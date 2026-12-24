@@ -18,7 +18,7 @@ independently of string length.
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
-  | missingStringHelper (name : Name)
+  | stringHelpers (error : ResidentString.LinkError)
   | reservedDeclaration (name : Name)
   | incompatibleExternal (name : Name)
   | incompatibleMemory
@@ -227,10 +227,9 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
   let declarations := externalDeclarations.filter fun declaration =>
     module.imports.any (·.declaration? == some declaration)
   if declarations.isEmpty then return module
-  if declarations.contains `String.hash then
-    for name in #[ResidentString.validateName, ResidentString.byteLengthName] do
-      unless module.functions.any (·.name == name) do
-        throw (.missingStringHelper name)
+  let module ← if declarations.contains `String.hash then
+      ResidentString.ensureHelpers module |>.mapError .stringHelpers
+    else pure module
   for declaration in declarations do
     let imports := module.imports.filter (·.declaration? == some declaration)
     let some expected := expectedSignature? declaration |

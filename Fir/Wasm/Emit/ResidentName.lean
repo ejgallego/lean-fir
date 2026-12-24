@@ -19,7 +19,8 @@ omitted; structural equality is the semantic authority.
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
-  | missingHelper (name : Name)
+  | stringHelpers (error : ResidentString.LinkError)
+  | missingNumericHelper (name : Name)
   | reservedDeclaration (name : Name)
   | incompatibleExternal
   | incompatibleMemory
@@ -172,10 +173,11 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
   unless imports.size == 1 && imports[0]!.signature == {
       params := #[.tobject, .tobject], results := #[.uint8] } do
     throw .incompatibleExternal
-  for name in #[ResidentString.externalName `String.decEq,
-      ResidentBigNumeric.externalName `Nat.decEq] do
-    unless module.functions.any (·.name == name) do
-      throw (.missingHelper name)
+  let module ← ResidentString.ensureHelpers module #[`String.decEq]
+    |>.mapError .stringHelpers
+  let natDecEq := ResidentBigNumeric.externalName `Nat.decEq
+  unless module.functions.any (·.name == natDecEq) do
+    throw (.missingNumericHelper natDecEq)
   if module.functions.any (·.name == helperName) ||
       module.exports.contains helperName then
     throw (.reservedDeclaration helperName)

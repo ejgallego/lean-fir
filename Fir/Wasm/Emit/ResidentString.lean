@@ -2277,6 +2277,48 @@ private def sourceProviderCompatible (helper provider : Signature) : Bool :=
   helper.params == provider.params &&
     Fir.Wasm.kindsRefine helper.results provider.results
 
+/-- Helpers of the given operations, with the helpers that they call. -/
+private def implementationHelperNames (declarations : Array Name) : Array Name :=
+  let names := declarations.map externalName
+  let names := if declarations.contains `String.append then
+    Fir.Wasm.addUnique names (externalName `String.Internal.append)
+  else names
+  let names := if declarations.contains `String.push then
+    Fir.Wasm.addUnique names (externalName `String.Internal.pushn)
+  else names
+  let names := if declarations.contains `String.length then
+    Fir.Wasm.addUnique names (externalName `String.Internal.length)
+  else names
+  let names := if declarations.contains `String.decEq ||
+      declarations.contains `String.decidableLT then
+    Fir.Wasm.addUnique names (externalName `String.compare)
+  else names
+  let names := if declarations.contains `String.Pos.next ||
+      declarations.contains `String.Pos.Raw.next then
+    Fir.Wasm.addUnique names (externalName `String.Internal.next)
+  else names
+  let names := if declarations.contains `String.Pos.Raw.extract ||
+      declarations.contains `String.extract then
+    Fir.Wasm.addUnique names (externalName `String.Internal.extract)
+  else names
+  if declarations.contains `String.Pos.Raw.get then
+    Fir.Wasm.addUnique names (externalName `String.decodeChar)
+  else names
+
+private def checkPrerequisites (module : Module) : Except LinkError Unit := do
+  for name in ResidentNumeric.helperNames do
+    unless module.functions.any (·.name == name) do
+      throw (.missingNumericHelper name)
+  unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
+    throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
+
+private def checkUnreserved (module : Module) (names : Array Name) : Except LinkError Unit := do
+  for name in names do
+    if module.imports.any (·.declaration? == some name) ||
+        module.functions.any (·.name == name) ||
+        module.exports.contains name then
+      throw (.reservedDeclaration name)
+
 private def internalizeSelected (module : Module) (declarations : Array Name)
     (validate : Bool) :
     Except LinkError Module := do
@@ -2303,51 +2345,17 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
         |>.mapError fun _ =>
           .missingOwnershipHelper ResidentScalarBox.unboxUInt32Name
     else pure module
-  for name in ResidentNumeric.helperNames do
-    unless module.functions.any (·.name == name) do
-      throw (.missingNumericHelper name)
-  unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
-    throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
+  checkPrerequisites module
   if declarations.contains `String.ofList then
     unless module.functions.any
         (·.name == ResidentReferenceCount.incrementOnceName) do
       throw (.missingOwnershipHelper ResidentReferenceCount.incrementOnceName)
     unless module.functions.any (·.name == ResidentScalarBox.unboxUInt32Name) do
       throw (.missingOwnershipHelper ResidentScalarBox.unboxUInt32Name)
-  let selectedExternalHelperNames := declarations.map externalName
-  let selectedImplementationHelperNames :=
-    let names := selectedExternalHelperNames
-    let names := if declarations.contains `String.append then
-      Fir.Wasm.addUnique names (externalName `String.Internal.append)
-    else names
-    let names := if declarations.contains `String.push then
-      Fir.Wasm.addUnique names (externalName `String.Internal.pushn)
-    else names
-    let names := if declarations.contains `String.length then
-      Fir.Wasm.addUnique names (externalName `String.Internal.length)
-    else names
-    let names := if declarations.contains `String.decEq ||
-        declarations.contains `String.decidableLT then
-      Fir.Wasm.addUnique names (externalName `String.compare)
-    else names
-    let names := if declarations.contains `String.Pos.next ||
-        declarations.contains `String.Pos.Raw.next then
-      Fir.Wasm.addUnique names (externalName `String.Internal.next)
-    else names
-    let names := if declarations.contains `String.Pos.Raw.extract ||
-        declarations.contains `String.extract then
-      Fir.Wasm.addUnique names (externalName `String.Internal.extract)
-    else names
-    if declarations.contains `String.Pos.Raw.get then
-      Fir.Wasm.addUnique names (externalName `String.decodeChar)
-    else names
+  let selectedImplementationHelperNames := implementationHelperNames declarations
   let selectedHelperNames :=
     internalHelperNames ++ selectedImplementationHelperNames
-  for name in selectedHelperNames do
-    if module.imports.any (·.declaration? == some name) ||
-        module.functions.any (·.name == name) ||
-        module.exports.contains name then
-      throw (.reservedDeclaration name)
+  checkUnreserved module selectedHelperNames
   for declaration in declarations do
     let imports := module.imports.filter (·.declaration? == some declaration)
     unless imports.size == 1 do
@@ -2395,6 +2403,32 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     module.imports.any (·.declaration? == some declaration)
   if declarations.isEmpty then return module
   internalizeSelected module declarations validate
+
+/-- Install the internal helpers, and those of the given operations, that the
+module does not have yet. A helper family calls this for the String helpers in
+its own bodies, since the source program need not use a String operation.
+`String.ofList` has more prerequisites and is not available here. -/
+def ensureHelpers (module : Module) (declarations : Array Name := #[]) :
+    Except LinkError Module := do
+  if declarations.contains `String.ofList then
+    throw (.missingOwnershipHelper ResidentReferenceCount.incrementOnceName)
+  let required := implementationHelperNames declarations
+  let internal := if module.functions.any (·.name == validateName) then #[]
+    else internalFunctions
+  let external := externalFunctions.filter fun function =>
+    required.contains function.name &&
+      !module.functions.any (·.name == function.name)
+  let added := internal ++ external
+  if added.isEmpty then return module
+  checkPrerequisites module
+  let names := added.map (·.name)
+  checkUnreserved module names
+  let functions := module.functions ++ added
+  return {
+    module with
+    functions
+    exports := names.foldl Fir.Wasm.addUnique module.exports
+    runtimeOperations := Fir.Wasm.collectRuntimeOps functions }
 
 private def externalTypes? (declaration : Name) : Option ExternalTypes :=
   let object := LCNF.ImpureType.object

@@ -6,4 +6,5 @@ import Fir.Compiler.ContractProbes
 import Fir.Compiler.Primitives
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapClosures
+import Fir.Compiler.InventoryProbes
 import Fir.Wasm
