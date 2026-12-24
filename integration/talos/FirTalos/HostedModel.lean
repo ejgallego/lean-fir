@@ -1,4 +1,5 @@
 import FirTalos.HostedExecution
+import Fir.Compiler.EmptyStart
 import FirTalos.HostedSlotted
 import FirTalos.HostedCacheState
 
@@ -201,5 +202,49 @@ theorem ScalarProgram.meetsContract
     exact noExhaustion input init legal related trivial tr w ev ((runs init _).mp run)
   · intro input init legal related tr w ev cut
     exact hostedModel.cut_real cut
+
+open private concreteOfScalar from Fir.Compiler.EmptyStart
+
+/-- The contract applies to a real input at every unary scalar signature.
+Every scalar value has a physical lane, and execution from the initial
+memory and empty cache terminates with a concrete result and no events. -/
+theorem ScalarProgram.unary_terminates
+    (fragment : ScalarProgram mod.program)
+    (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
+    {param : Spec.Param} (unary : decl.params = #[param])
+    (value : Spec.ScalarValue .bits32)
+    (paramType : ImpureType.ofExpr? param.type = some (.scalar value.type))
+    (services : HostServices) (oracle : TargetOracle) :
+    let model := hostedModel services
+    let input : SourceInput := ⟨#[.scalar value], [], {}⟩
+    ∃ arg result : ConcreteValue,
+      let init : TargetInit := ⟨#[arg], [], ⟨MemoryState.initial, []⟩, 0⟩
+      LegalInput mod entry (model.slots compiled.artifact) src
+        (model.HeapRel compiled.artifact) model.AbiMatches compiled.abi input ∧
+      RelatedStart (model.HeapRel compiled.artifact) compiled input init ∧
+      ∀ out, model.Behaves oracle compiled.artifact compiled.exportSymbol init out ↔
+        out = .terminates #[] 0 ⟨⟨init.state,result⟩,[]⟩ := by
+  obtain ⟨legal, related⟩ := regularUnaryScalarInput_legal_and_relatedStart
+    (slots := instanceSlots compiled.artifact) (src := src)
+    compiled (hostedBackend_abi compiled (accepted_start accepted).1)
+    found unary paramType regular (ClosureTables.ofModule compiled.artifact.symbolic)
+  have mem : decl ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  obtain ⟨_,_,code,chain⟩ := fragment _ mem
+  have noCache : entry ∉ cachedDeclarationNames mod.program := by
+    rw [fragment.no_cache (mod := mod)]
+    simp
+  obtain ⟨_,empty,resolved⟩ := fragment.compiled compiled accepted
+  obtain ⟨_,result,_,_,_,_,_,runs⟩ := direct_behavior compiled accepted admissible found
+    regular code chain scalar noCache resolved (services.externals oracle) (services.trap oracle)
+    (services.observe oracle) legal related
+  refine ⟨concreteOfScalar value,result,live_legal_iff.mpr legal,
+    (live_start_iff legal).mpr related,?_⟩
+  intro out
+  exact (hostedModel.behaves_empty services oracle compiled resolved empty _ out).trans (runs out)
 
 end FirTalos.HostedSteps
