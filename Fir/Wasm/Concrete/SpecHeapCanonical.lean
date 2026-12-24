@@ -38,7 +38,7 @@ theorem exactWords_of_bytes_eq {hdr : Header} (exact : hdr.ExactWords s.memory a
     rw [bytes _ (by omega) (by omega), bytes _ (by omega) (by omega), bytes _ (by omega) (by omega),
       bytes _ (by omega) (by omega)]
 
-/-- Count updates and shallow releases write whole headers. -/
+/-- Count updates, marking and shallow releases write whole headers. -/
 theorem CanonicalHeaders.stable : CountStable tables m fun h s => CanonicalHeaders h s m := by
   intro h s l c a hdr next new t rel atCell alive map read post counted ok inv
   have lt := (Array.getElem?_eq_some_iff.mp atCell).1
@@ -61,7 +61,7 @@ theorem CanonicalHeaders.stable : CountStable tables m fun h s => CanonicalHeade
     have written := Header.read_of_write_eq_ok _ _ _ _ bound write
     cases raw.symm.trans written
     exact ⟨(inv.header l c a hdr atCell alive map read).1, .ofWrite_eq_ok bound write,
-      fun p => by rw [counted liveD] at p; cases p⟩
+      counted liveD⟩
   · rw [array_getElem?_setIfInBounds_other h next eq] at atD
     obtain ⟨old, oldRead, _⟩ := rel.at_live atD liveD mapD
     have disj := rel.disjoint _ _ _ _ _ _ _ _ eq atD liveD atCell alive mapD map oldRead read

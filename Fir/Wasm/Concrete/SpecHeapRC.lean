@@ -137,15 +137,15 @@ private theorem exact_count {n : Nat}
   rw [cf, Header.isFrozen_eq_false_iff]
   simpa only [exactN] using fits
 
-/-- A property of related heaps that survives every count update of an object
-that is not persistent, and every shallow release. -/
+/-- A property of related heaps that survives every header write by which counts
+change, objects become persistent, or a block is released. -/
 def CountStable (tables : ClosureTables) (m : AddrMap)
     (I : Spec.Heap .bits32 → MemoryState → Prop) : Prop :=
   ∀ {h s l c a hdr next new t}, HeapRel tables h s m → h[l]? = some c → c.live = true → m l = some a →
     s.readLiveHeader a = .ok hdr →
     (next.live = true → next.object = c.object ∧
       new = {hdr with persistent := new.persistent, refCount := new.refCount} ∧ SpecRcRel new next) →
-    (next.live = true → new.persistent = false) →
+    (next.live = true → new.persistent = true → new.refCount = 0) →
     writeLiveHeader s a new = .ok t → I h s → I (h.setIfInBounds l next) t
 
 theorem HeapRel.update_with (rel : HeapRel tables h s m)
@@ -156,7 +156,7 @@ theorem HeapRel.update_with (rel : HeapRel tables h s m)
     (post : next.live = true → next.object = c.object ∧
       new = {hdr with persistent := new.persistent, refCount := new.refCount} ∧
       SpecRcRel new next)
-    (counted : next.live = true → new.persistent = false) :
+    (counted : next.live = true → new.persistent = true → new.refCount = 0) :
     ∃ t, writeLiveHeader s a new = .ok t ∧ t.heapCursor = s.heapCursor ∧
       HeapRel tables (h.setIfInBounds l next) t m ∧ I (h.setIfInBounds l next) t := by
   obtain ⟨t, ok, cursor, next⟩ := rel.update_header atCell alive map read post
@@ -220,11 +220,11 @@ theorem HeapRel.inc_with (rel : HeapRel tables h s m)
         · have small : ¬cell.rc + n > Spec.maxExactRC := by rw [bits32_maxExactRC_eq]; omega
           rw [ite_eq_left fit, ite_eq_right small]
           exact rel.update_with stable inv atCell alive map read (fun _ =>
-            ⟨rfl, rfl, exact_count flags.1 cp cf (by omega) fit⟩) fun _ => flags.1
+            ⟨rfl, rfl, exact_count flags.1 cp cf (by omega) fit⟩) fun _ p => Bool.noConfusion (flags.1.symm.trans p)
         · have large : cell.rc + n > Spec.maxExactRC := by rw [bits32_maxExactRC_eq]; omega
           rw [ite_eq_right fit, ite_eq_left large]
           exact rel.update_with stable inv atCell alive map read (fun _ =>
-            ⟨rfl, rfl, pers, Header.isFrozen_frozenRefCount head, Or.inr (Or.inl ⟨cp, rfl⟩)⟩) fun _ => flags.1
+            ⟨rfl, rfl, pers, Header.isFrozen_frozenRefCount head, Or.inr (Or.inl ⟨cp, rfl⟩)⟩) fun _ p => Bool.noConfusion (flags.1.symm.trans p)
   · simp [bind, Except.bind] at step
 
 theorem CountStable.trivial : CountStable tables m fun _ _ => True :=
@@ -351,7 +351,7 @@ private theorem release_at (depth : Nat)
                 (next := {cell with rc := cell.rc - 1})
                 (new := {head with refCount := UInt32.ofNat (cell.rc - 1)}) (fun _ =>
                   ⟨rfl, rfl, exact_count (pers.trans flags.1) flags.1 flags.2 (by omega) (by omega)⟩)
-                  fun _ => pers.trans flags.1
+                  fun _ p => Bool.noConfusion ((pers.trans flags.1).symm.trans p)
               exact ⟨t, ok, cursor, Nat.le_of_eq (liveCount_update_live atCell rfl), result⟩
             · rw [ite_eq_right many]
               have fold : cell.object.fields.toList.foldlM (Spec.releaseAt depth) dead = .ok h' := by
