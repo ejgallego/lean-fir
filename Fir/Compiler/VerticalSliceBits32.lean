@@ -352,6 +352,20 @@ run_cmd do
     addAndCompile decl
     enableRealizationsForConst `Fir.Compiler.VerticalSliceBits32.sliceArtifact
 
+-- Verify at elaboration time that the encoded kernel artifact `sliceArtifact`
+-- matches a fresh `Fir.Compiler.Lcnf.compileEntry ``sliceEntry #[]` run.
+run_cmd do
+  let art ← liftCoreM <| withoutModifyingEnv <|
+    Fir.Compiler.Lcnf.compileEntry ``sliceEntry #[]
+  let a := sliceArtifact
+  let metaEq :=
+    art.entry == a.entry &&
+    art.externalNames == a.externalNames &&
+    art.forms == a.forms
+  let declsEq := art.program.decls == a.program.decls
+  unless metaEq && declsEq do
+    throwError "captured sliceArtifact differs from fresh Lcnf.compileEntry output"
+
 end Capture
 
 /-! ## Exported Captured Program, Spec Module, and Lowered Wasm Module -/

@@ -1442,14 +1442,31 @@ def SliceResultRel (tRes : MemoryState × Word32) (sRes : Spec.ObservableValue .
 /-- Genuine run-indexed `ValidCut` for `.heapMemory` exhaustion: asserts an
 actual `FinitePath` of exact length `ev.stepIndex` in Talos's
 `StructuredWasmStep` from `sliceTargetStart init` to a reached Talos state `st`
-where `SpecAllocExhaustedCut` holds on the actual failing `allocateConstructor` call. -/
+whose next instruction is the constructor-allocation import (`.call 2`) and where
+`SpecAllocExhaustedCut` holds for that import's constructor and its operand on the
+stack. No other constructor or program point can justify exhaustion. -/
 def SliceValidCut (tgtOracle : SliceTargetOracle) (init : SliceTargetInit)
     (tTrace : Array (Spec.Event .bits32)) (tWorld : Nat) (ev : ExhaustionWitness) : Prop :=
-  ∃ (st : StructuredWasmState SliceHostState) (info : LCNF.CtorInfo) (fields : Array Word32),
+  ∃ (st : StructuredWasmState SliceHostState) (locals : Wasm.Locals)
+      (rest : Wasm.Program) (field : Word32) (values : List Wasm.Value),
     FinitePath (StructuredWasmStep sliceExpectedWasm (sliceHostEnv tgtOracle))
       ev.stepIndex (sliceTargetStart init) st ∧
-    SpecAllocExhaustedCut st.store.host.mem info fields
+    st.control = .running locals (.call 2 :: rest) ∧
+    locals.values = .i32 (UInt32.ofNat field.value) :: values ∧
+    SpecAllocExhaustedCut st.store.host.mem sliceWrapCtorInfo #[field]
       st.store.host.trace st.store.host.world ev.stepIndex tTrace tWorld ev
+
+/-- Non-vacuous cut soundness: every `SliceValidCut` necessarily requests the
+exact 40-byte `SliceBox.wrap` allocation and occurs in a reached state with
+fewer than 40 bytes of remaining 32-bit address space. -/
+theorem sliceValidCut_sound
+    {tgtOracle : SliceTargetOracle} {init : SliceTargetInit}
+    {tTrace : Array (Spec.Event .bits32)} {tWorld : Nat} {ev : ExhaustionWitness}
+    (hCut : SliceValidCut tgtOracle init tTrace tWorld ev) :
+    ev.requested = 40 ∧ ev.available < 40 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hReq, _, _⟩ := hCut
+  rw [sliceWrapCtorInfo_allocBytes] at hReq
+  exact ⟨hReq, hReq ▸ ev.exceeded⟩
 
 /-- Headroom sufficiency predicate for `NoExhaustionWithinHeadroom`: remaining
 32-bit address space covers the 40-byte `SliceBox.wrap` constructor allocation. -/
@@ -2555,7 +2572,7 @@ theorem sliceTarget_mode0_exhausted
       (mem1.heapCursor + (ConstructorLayout.ofInfo sliceWrapCtorInfo).allocationBytes) rfl hAllocErr hEx1
   have hPath9 := targetAtTime_to_finitePath hAt9
   have hCut : SliceValidCut tgtOracle init #[] world ev :=
-    ⟨_, sliceWrapCtorInfo, #[w], hPath9, rfl, rfl, rfl, rfl, rfl, rfl, _, hAllocErr⟩
+    ⟨_, _, _, w, [], hPath9, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, hAllocErr⟩
   refine ⟨ev, rfl, rfl, rfl, by simp [ev, hCur1], .finite hAt10, hCut⟩
 
 /-! ### Mode 1 (`SliceMode.silent`): Infinite Silent Recursion on Both Sides -/

@@ -68,4 +68,5 @@ import FirTalos.ConcreteTerminalExtraction
 import FirTalos.ConcreteTerminalSimulation
 import FirTalos.ConcreteRootResult
 import FirTalos.Counterexamples.AddressSpaceZero
+import FirTalos.VerticalSliceBits32
 import FirTalos.TrustAudit
