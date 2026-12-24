@@ -49,328 +49,16 @@ open Fir.LeanIR Fir.Compiler Fir.Compiler.ControlReusePreservedScalar
 open Fir.Wasm Fir.Wasm.Concrete
 open FirTalos FirTalos.Correctness FirTalos.ValidateLaws
 
-open private firstDuplicateIndexed? validateModuleShapeWithIndex
-  validateLazyCacheInitializers validateFunctionWithIndex from Fir.Wasm.Validate
+open private firstDuplicateIndexed? hashSetOfArray validateModuleShapeWithIndex
+  validateLazyCacheInitializers validateFunctionWithIndex insertDeclarationCall
+  checkBinaryPhysical from Fir.Wasm.Validate
+open private reuseCollectRuntimeOps from Fir.Compiler.ControlReusePreservedScalar
+open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
+  from Init.Data.ToString.Name
 
 namespace FirTalos.ControlReusePreservedScalar
 
-/-! ## Section 1: Verified Adaptation, `TargetBackend .bits32`, and `CompiledArtifact` -/
-
-section Adaptation
-
-private theorem bool_rec_ff (b : Bool) : Bool.rec false false b = false := by
-  cases b <;> rfl
-
-private theorem bool_rec_tt (b : Bool) : Bool.rec true true b = true := by
-  cases b <;> rfl
-
-theorem reuseEntryName_toString :
-    reuseEntryName.toString = "Fir.Compiler.ControlReusePreservedScalar.updateReuseBox" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "updateReuseBox" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
-
-local instance : LawfulBEq LCNF.LitValue where
-  rfl := by intro a; cases a <;> simp [BEq.beq, LCNF.instBEqLitValue.beq]
-  eq_of_beq := by intro a b h; cases a <;> cases b <;> simp_all [BEq.beq, LCNF.instBEqLitValue.beq]
-
-local instance : LawfulBEq LCNF.CtorInfo where
-  rfl := by
-    intro a
-    change ((a.name == a.name) && ((a.cidx == a.cidx) &&
-      ((a.size == a.size) && ((a.usize == a.usize) && (a.ssize == a.ssize))))) = true
-    simp
-  eq_of_beq := by
-    intro a b h
-    change ((a.name == b.name) && ((a.cidx == b.cidx) &&
-      ((a.size == b.size) && ((a.usize == b.usize) && (a.ssize == b.ssize))))) = true at h
-    cases a; cases b
-    simpa [Bool.and_eq_true] using h
-
-deriving instance ReflBEq, LawfulBEq for AbiKind
-deriving instance ReflBEq, LawfulBEq for RuntimeOp
-deriving instance ReflBEq, LawfulBEq for ImportKey
-
-local instance : LawfulHashable ImportKey where
-  hash_eq := by
-    intro a b h
-    have : a = b := LawfulBEq.eq_of_beq h
-    subst this
-    rfl
-
-private theorem reuseNoDupImportKeys :
-    firstDuplicateIndexed? (reuseExpectedWasmModule.imports.map (·.key)) = none := by
-  apply firstDuplicateIndexed_eq_none_of_nodup
-  have hList : (reuseExpectedWasmModule.imports.map (·.key)).toList =
-      [ .runtime (.objectProj 0 .tobject),
-        .runtime (.usizeProj 1),
-        .runtime (.scalarProj 2 0 .uint32),
-        .runtime .isShared,
-        .runtime (.inc 1 true),
-        .runtime (.dec 1 true none),
-        .runtime (.allocCtor reuseCtorInfo #[.tobject] .object),
-        .runtime (.usizeSet 1),
-        .runtime (.scalarSet 2 0 .uint32),
-        .runtime (.scalarSet 2 4 .uint32) ] := by cbv
-  rw [hList]
-  simp [List.nodup_cons]
-
-private theorem reuseNoDupFunctionNames :
-    firstDuplicateIndexed? (reuseExpectedWasmModule.functions.map (·.name)) = none := by
-  apply firstDuplicateIndexed_eq_none_of_nodup
-  have hList : (reuseExpectedWasmModule.functions.map (·.name)).toList = [reuseEntryName] := by
-    cbv
-  rw [hList]
-  simp [List.nodup_cons]
-
-private theorem reuseNoDupExports :
-    firstDuplicateIndexed? reuseExpectedWasmModule.exports = none := by
-  apply firstDuplicateIndexed_eq_none_of_nodup
-  have hList : reuseExpectedWasmModule.exports.toList = [reuseEntryName] := rfl
-  rw [hList]
-  simp [List.nodup_cons]
-
-private theorem reuseNoDupInitializers :
-    firstDuplicateIndexed? reuseExpectedWasmModule.initializers = none := by
-  apply firstDuplicateIndexed_eq_none_of_nodup
-  simp [reuseExpectedWasmModule]
-
-private theorem reuseShapeValid :
-    validateModuleShapeWithIndex reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule = .ok () := by
-  unfold validateModuleShapeWithIndex
-  simp only [reuseNoDupImportKeys, reuseNoDupFunctionNames, reuseNoDupExports, reuseNoDupInitializers]
-  cbv
-
-private theorem reuseCacheValid :
-    validateLazyCacheInitializers reuseExpectedWasmModule = .ok () := by
-  cbv
-
-private def uFVar (n : Nat) : FVarId := ⟨Name.num `_uniq n⟩
-
-private theorem uFVar_ne {a b : Nat} (h : a ≠ b) : uFVar a ≠ uFVar b := by
-  intro heq
-  have hn : Name.num `_uniq a = Name.num `_uniq b := congrArg FVarId.name heq
-  injection hn with _ hab
-  exact h hab
-
-private theorem reuseFn0Valid :
-    validateFunctionWithIndex reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule
-      reuseExpectedWasmModule.functions[0]! = .ok () := by
-  have hVars : ((reuseExpectedWasmModule.functions[0]!.params ++
-      reuseExpectedWasmModule.functions[0]!.locals).map (·.fst)) =
-      #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6, uFVar 7, uFVar 8, uFVar 10, uFVar 12] := by
-    cbv
-  have noDupVars : firstDuplicateIndexed?
-      #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6, uFVar 7, uFVar 8, uFVar 10, uFVar 12] = none :=
-    firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-  have hLabels : (collectLabels reuseExpectedWasmModule.functions[0]!.body).toArray =
-      #[uFVar 11, uFVar 9] := by
-    cbv
-  have noDupLabels : firstDuplicateIndexed? #[uFVar 11, uFVar 9] = none :=
-    firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-  unfold validateFunctionWithIndex
-  simp only [hVars, noDupVars, hLabels, noDupLabels]
-  set_option maxRecDepth 4096 in cbv
-
-/-- Symbolic Wasm validation succeeds for the lowered `updateReuseBox` module. -/
-theorem reuseWasmModule_valid :
-    Fir.Wasm.validateModule reuseWasmModule = .ok () := by
-  rw [reuseWasmModule_eq]
-  unfold Fir.Wasm.validateModule
-  simp only [reuseShapeValid, reuseCacheValid, Bind.bind, Except.bind]
-  change reuseExpectedWasmModule.functions.toList.forM
-    (validateFunctionWithIndex reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule) = .ok ()
-  have hList : reuseExpectedWasmModule.functions.toList =
-      [reuseExpectedWasmModule.functions[0]!] := rfl
-  rw [hList]
-  simp only [List.forM, Bind.bind, Except.bind, reuseFn0Valid]
-  rfl
-
-/-- Concrete Talos Wasm32 module adapted directly from `reuseWasmModule`. -/
-def reuseAdaptedModule : AdaptedModule :=
-  match FirTalos.adapt reuseWasmModule with
-  | .ok m => m
-  | .error _ => { wasmModule := default, sourceMap := default }
-
-/-- Explicit Talos `Wasm.Module` produced by adapting `reuseWasmModule`. -/
-def reuseExpectedWasm : Wasm.Module :=
-  { imports :=
-      [ { module := "fir", name := "oproj_0", params := [.i32], results := [.i32] },
-        { module := "fir", name := "uproj_1", params := [.i32], results := [.i32] },
-        { module := "fir", name := "sproj_2", params := [.i32], results := [.i32] },
-        { module := "fir", name := "is_shared_3", params := [.i32], results := [.i32] },
-        { module := "fir", name := "inc_4", params := [.i32], results := [] },
-        { module := "fir", name := "dec_5", params := [.i32], results := [] },
-        { module := "fir", name := "alloc_ctor_6", params := [.i32], results := [.i32] },
-        { module := "fir", name := "uset_7", params := [.i32, .i32], results := [] },
-        { module := "fir", name := "sset_8", params := [.i32, .i32], results := [] },
-        { module := "fir", name := "sset_9", params := [.i32, .i32], results := [] } ]
-    funcs :=
-      [ { params := [.i32, .i32]
-          locals := [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32]
-          results := [.i32]
-          body :=
-            [ .localGet 0, .call 0, .localSet 2,
-              .localGet 0, .call 1, .localSet 3,
-              .localGet 0, .call 2, .localSet 4,
-              .block 0 0
-                [ .localGet 0, .call 3, .localSet 9,
-                  .localGet 9, .const 0, .eq,
-                  .iff 0 0
-                    [ .localGet 0, .localGet 9, .localSet 6, .localSet 5, .br 1 ]
-                    [ .localGet 9, .const 1, .eq,
-                      .iff 0 0
-                        [ .localGet 2, .call 4,
-                          .localGet 0, .call 5,
-                          .const 0, .localGet 9, .localSet 6, .localSet 5, .br 2 ]
-                        [ .unreachable ] ] ],
-              .block 0 0
-                [ .localGet 6, .const 0, .eq,
-                  .iff 0 0
-                    [ .localGet 5, .localSet 7, .br 1 ]
-                    [ .localGet 6, .const 1, .eq,
-                      .iff 0 0
-                        [ .localGet 2, .call 6, .localSet 8,
-                          .localGet 8, .localGet 3, .call 7,
-                          .localGet 8, .localGet 4, .call 8,
-                          .localGet 8, .localSet 7, .br 2 ]
-                        [ .unreachable ] ] ],
-              .localGet 7, .localGet 1, .call 9,
-              .localGet 7, .ret ] } ]
-    exports :=
-      [ { name := "Fir.Compiler.ControlReusePreservedScalar.updateReuseBox", funcIdx := 10 } ]
-    memory := none
-    memoryExports := []
-    globals := [] }
-
-theorem reuseExpectedWasm_valid : reuseExpectedWasm.validate = .ok () := by
-  set_option maxRecDepth 4096 in cbv
-
-theorem reuseAdaptedModule_eq_expected :
-    FirTalos.adapt reuseWasmModule = .ok
-      { wasmModule := reuseExpectedWasm
-        sourceMap := {
-          functionOrigins :=
-            reuseExpectedWasmModule.imports.map (FunctionOrigin.import ·.key) ++
-            reuseExpectedWasmModule.functions.map (FunctionOrigin.definition ·.name) } } := by
-  unfold FirTalos.adapt
-  rw [reuseWasmModule_valid]
-  rw [reuseWasmModule_eq]
-  have hFuncs :
-      reuseExpectedWasmModule.functions.toList.mapM (FirTalos.function reuseExpectedWasmModule) =
-      .ok reuseExpectedWasm.funcs := by
-    set_option maxRecDepth 4096 in cbv
-  simp only [hFuncs, Bind.bind, Except.bind, pure, Except.pure]
-  have hImports :
-      reuseExpectedWasmModule.imports.toList.map importDecl = reuseExpectedWasm.imports := by
-    cbv
-  have hExports :
-      (reuseExpectedWasmModule.exports.toList.filterMap fun name =>
-        (reuseExpectedWasmModule.functions.findIdx? (·.name == name)).map fun index =>
-          { name := name.toString, funcIdx := reuseExpectedWasmModule.imports.size + index : Wasm.Export }) =
-      reuseExpectedWasm.exports := by
-    have hList : reuseExpectedWasmModule.exports.toList = [reuseEntryName] := rfl
-    rw [hList]
-    simp only [List.filterMap_cons, List.filterMap_nil, reuseEntryName_toString]
-    cbv
-  have hMod :
-      ({ funcs := reuseExpectedWasm.funcs
-         imports := reuseExpectedWasmModule.imports.toList.map importDecl
-         exports := reuseExpectedWasmModule.exports.toList.filterMap fun name =>
-           (reuseExpectedWasmModule.functions.findIdx? (·.name == name)).map fun index =>
-             { name := name.toString, funcIdx := reuseExpectedWasmModule.imports.size + index : Wasm.Export }
-         memory := reuseExpectedWasmModule.memory.map fun memory =>
-           { pagesMin := memory.pagesMin
-             pagesMax := memory.pagesMax
-             data := reuseExpectedWasmModule.dataSegments.toList.map dataSegment }
-         memoryExports := reuseExpectedWasmModule.memory.toList.filterMap fun memory =>
-           memory.exportName.map fun name => (name, 0)
-         globals := globalDecls reuseExpectedWasmModule } : Wasm.Module) = reuseExpectedWasm := by
-    have hGlobals : globalDecls reuseExpectedWasmModule = [] := by cbv
-    rw [hImports, hExports, hGlobals]
-    rfl
-  rw [hMod, reuseExpectedWasm_valid]
-
-theorem reuseAdaptedModule_adapted :
-    FirTalos.adapt reuseWasmModule = .ok reuseAdaptedModule := by
-  simp [reuseAdaptedModule, reuseAdaptedModule_eq_expected]
-
-theorem reuseAdaptedModule_wasm_eq :
-    reuseAdaptedModule.wasmModule = reuseExpectedWasm := by
-  simp [reuseAdaptedModule, reuseAdaptedModule_eq_expected]
-
-end Adaptation
-
-/-- Real Wasm32-to-Talos `TargetBackend .bits32` running `Fir.Wasm.lower` and
-`FirTalos.adapt` (enforcing both `Fir.Wasm.validateModule` and Talos
-`Wasm.Module.validate`). -/
-def reuseWasm32Backend : Fir.Compiler.TargetBackend .bits32 where
-  Artifact := AdaptedModule
-  Export := Nat
-  EntryAbi := List Wasm.ValueType × List Wasm.ValueType
-  CompileError := String
-  compile := fun program entries =>
-    match Fir.Wasm.lower program with
-    | .error e => .error (reprStr e)
-    | .ok wasmMod =>
-        match FirTalos.adapt wasmMod with
-        | .error e => .error (reprStr e)
-        | .ok adapted =>
-            if entries.all (fun name => adapted.wasmModule.exports.any (·.name == name.toString)) then
-              .ok adapted
-            else
-              .error "missing requested export"
-  lookupExport := fun adapted entry =>
-    match adapted.wasmModule.exports.find? (·.name == entry.toString) with
-    | none => none
-    | some exp =>
-        match adapted.wasmModule.funcs[exp.funcIdx - adapted.wasmModule.imports.length]? with
-        | none => none
-        | some fn => some (exp.funcIdx, (fn.params, fn.results))
-  Supported := fun program entries =>
-    Fir.LeanIR.Spec.checkTypedImpureProgram .bits32 .leanC program = true ∧
-    entries.all (fun name => (program.findDecl? name).isSome) = true
-
-/-- Fixed compiled artifact for `updateReuseBox` through `Lcnf.compileEntry` →
-`Fir.Wasm.lower` → `FirTalos.adapt`. -/
-def reuseCompiledArtifact :
-    Fir.Compiler.CompiledArtifact reuseWasm32Backend reuseProgram #[reuseEntryName] reuseEntryName where
-  artifact := reuseAdaptedModule
-  exportSymbol := (10 : Nat)
-  abi := (([.i32, .i32], [.i32]) : List Wasm.ValueType × List Wasm.ValueType)
-  compiled := by
-    change (match Fir.Wasm.lower reuseProgram with
-      | Except.error e => Except.error (reprStr e)
-      | Except.ok wasmMod =>
-          match FirTalos.adapt wasmMod with
-          | Except.error e => Except.error (reprStr e)
-          | Except.ok adapted =>
-              if (#[reuseEntryName].all fun name =>
-                  adapted.wasmModule.exports.any (·.name == name.toString)) then
-                Except.ok adapted
-              else
-                Except.error "missing requested export") = Except.ok reuseAdaptedModule
-    rw [reuseWasmModule_lowered]; dsimp only
-    rw [reuseAdaptedModule_adapted]; dsimp only
-    rw [reuseAdaptedModule_wasm_eq]
-    have hAll : (#[reuseEntryName].all fun name =>
-        reuseExpectedWasm.exports.any (·.name == name.toString)) = true := by
-      simp [reuseExpectedWasm, reuseEntryName_toString]
-    rw [hAll]
-    rfl
-  exported := by
-    change (match reuseAdaptedModule.wasmModule.exports.find? (·.name == reuseEntryName.toString) with
-      | none => none
-      | some exp =>
-          match reuseAdaptedModule.wasmModule.funcs[exp.funcIdx - reuseAdaptedModule.wasmModule.imports.length]? with
-          | none => none
-          | some fn => some (exp.funcIdx, (fn.params, fn.results))) =
-      some (10, ([.i32, .i32], [.i32]))
-    rw [reuseAdaptedModule_wasm_eq]
-    simp [reuseExpectedWasm, reuseEntryName_toString]
-
-/-! ## Section 2: Concrete Pure Wasm32 Talos Host State & Host Environment -/
+/-! ## Section 0: Data Types & Total Deterministic Small-Step Machine (Top-of-File) -/
 
 /-- Typed trap causes surfaced by concrete runtime host imports. -/
 inductive ReuseTrapReason where
@@ -384,14 +72,33 @@ structure ReuseHostState where
   trace : Array (Spec.Event .bits32) := #[]
   lastTrap? : Option ReuseTrapReason := none
 
+/-- Source input to `updateReuseBox` in `Fir.LeanIR.Spec`. -/
+structure ReuseSourceInput where
+  boxLoc : Spec.Location
+  newMod : UInt32
+  rt : Spec.Runtime .bits32
+
+/-- Concrete Talos Wasm32 start configuration for `updateReuseBox`. -/
+structure ReuseTargetInit where
+  boxWord : Word32
+  newMod : UInt32
+  mem : MemoryState
+  world : Nat
+
+private inductive SmallWasmInstr where
+  | localGet (idx : Nat)
+  | localSet (idx : Nat)
+  | const (v : UInt32)
+  | eq
+  | call (id : Nat)
+  | br (l : Nat)
+  | ret
+  | unreachable
+  | block (p r : Nat) (body : List SmallWasmInstr) (pt rt : List Wasm.ValueType)
+  | iff (p r : Nat) (t e : List SmallWasmInstr) (pt rt : List Wasm.ValueType)
+
 private def word32OfUInt32 (u : UInt32) : Word32 :=
   Word32.ofUInt32 u
-
-@[simp] theorem word32OfUInt32_ofNat (w : Word32) :
-    word32OfUInt32 (UInt32.ofNat w.value) = w := by
-  rcases w with ⟨val, hLt⟩
-  have hLt' : val < UInt32.size := hLt
-  simp [word32OfUInt32, Word32.ofUInt32, UInt32.toNat_ofNat_of_lt' hLt']
 
 private def reuseHostFunc0 : Wasm.HostFn ReuseHostState :=
   { params := [.i32], results := [.i32]
@@ -559,40 +266,6 @@ def reuseInitialStore (mem : MemoryState) (world : Nat) : Wasm.Store ReuseHostSt
     mem := { pages := 0, bytes := fun _ => 0 }
     host := { mem := mem, world := world, trace := #[], lastTrap? := none } }
 
-private theorem reuseExpectedWasm_imp0 :
-    reuseExpectedWasm.imports[0]? = some { module := "fir", name := "oproj_0", params := [.i32], results := [.i32] } := rfl
-private theorem reuseExpectedWasm_imp1 :
-    reuseExpectedWasm.imports[1]? = some { module := "fir", name := "uproj_1", params := [.i32], results := [.i32] } := rfl
-private theorem reuseExpectedWasm_imp2 :
-    reuseExpectedWasm.imports[2]? = some { module := "fir", name := "sproj_2", params := [.i32], results := [.i32] } := rfl
-private theorem reuseExpectedWasm_imp3 :
-    reuseExpectedWasm.imports[3]? = some { module := "fir", name := "is_shared_3", params := [.i32], results := [.i32] } := rfl
-private theorem reuseExpectedWasm_imp4 :
-    reuseExpectedWasm.imports[4]? = some { module := "fir", name := "inc_4", params := [.i32], results := [] } := rfl
-private theorem reuseExpectedWasm_imp5 :
-    reuseExpectedWasm.imports[5]? = some { module := "fir", name := "dec_5", params := [.i32], results := [] } := rfl
-private theorem reuseExpectedWasm_imp6 :
-    reuseExpectedWasm.imports[6]? = some { module := "fir", name := "alloc_ctor_6", params := [.i32], results := [.i32] } := rfl
-private theorem reuseExpectedWasm_imp7 :
-    reuseExpectedWasm.imports[7]? = some { module := "fir", name := "uset_7", params := [.i32, .i32], results := [] } := rfl
-private theorem reuseExpectedWasm_imp8 :
-    reuseExpectedWasm.imports[8]? = some { module := "fir", name := "sset_8", params := [.i32, .i32], results := [] } := rfl
-private theorem reuseExpectedWasm_imp9 :
-    reuseExpectedWasm.imports[9]? = some { module := "fir", name := "sset_9", params := [.i32, .i32], results := [] } := rfl
-
-private theorem reuseHostEnv_func0 : reuseHostEnv.funcs[0]? = some reuseHostFunc0 := rfl
-private theorem reuseHostEnv_func1 : reuseHostEnv.funcs[1]? = some reuseHostFunc1 := rfl
-private theorem reuseHostEnv_func2 : reuseHostEnv.funcs[2]? = some reuseHostFunc2 := rfl
-private theorem reuseHostEnv_func3 : reuseHostEnv.funcs[3]? = some reuseHostFunc3 := rfl
-private theorem reuseHostEnv_func4 : reuseHostEnv.funcs[4]? = some reuseHostFunc4 := rfl
-private theorem reuseHostEnv_func5 : reuseHostEnv.funcs[5]? = some reuseHostFunc5 := rfl
-private theorem reuseHostEnv_func6 : reuseHostEnv.funcs[6]? = some reuseHostFunc6 := rfl
-private theorem reuseHostEnv_func7 : reuseHostEnv.funcs[7]? = some reuseHostFunc7 := rfl
-private theorem reuseHostEnv_func8 : reuseHostEnv.funcs[8]? = some reuseHostFunc8 := rfl
-private theorem reuseHostEnv_func9 : reuseHostEnv.funcs[9]? = some reuseHostFunc9 := rfl
-
-/-! ## Section 3: Total Deterministic Small-Step Talos Machine & Maximal-Run Semantics -/
-
 /-- Target behavior type for the `updateReuseBox` Wasm32 machine. -/
 abbrev ReuseTargetBehavior :=
   Fir.Compiler.Behavior (Spec.Event .bits32) (MemoryState × Word32) ExhaustionWitness
@@ -628,10 +301,6 @@ def isReuseAtomic : Wasm.Instruction → Bool
   | .localGet _ | .localSet _ | .const _ | .eq | .unreachable => true
   | _ => false
 
-private theorem isReuseAtomic_emitted {inst : Wasm.Instruction} (h : isReuseAtomic inst = true) :
-    IsEmittedAtomicInstruction inst := by
-  cases inst <;> simp [isReuseAtomic] at h <;> trivial
-
 /-- Shared total deterministic stepper specialized to the reuse control's
 host state, terminal result, accepted atomic instructions, and trap classifier. -/
 def reuseTargetStep (mod : Wasm.Module) (env : Wasm.HostEnv ReuseHostState)
@@ -643,135 +312,1030 @@ def reuseTargetStep (mod : Wasm.Module) (env : Wasm.HostEnv ReuseHostState)
       (store.host.mem, word32OfUInt32 w))
     classifyReuseTrap mod env stepIdx st
 
+/-- Indexed finite prefix of deterministic Talos execution on an arbitrary
+compiled module `mod`. -/
+def reuseTargetAtTimeFor (mod : Wasm.Module)
+    (st : StructuredWasmState ReuseHostState) :
+    Nat → Sum ReuseTargetBehavior (StructuredWasmState ReuseHostState)
+  | 0 => .inr st
+  | n + 1 =>
+      match reuseTargetAtTimeFor mod st n with
+      | .inl b => .inl b
+      | .inr s => reuseTargetStep mod reuseHostEnv n s
+
+/-- Infinite path of deterministic Talos execution on an arbitrary module `mod`. -/
+structure ReuseTargetPathFor (mod : Wasm.Module)
+    (st : StructuredWasmState ReuseHostState)
+    (states : Nat → StructuredWasmState ReuseHostState) : Prop where
+  start : states 0 = st
+  follows : ∀ n, reuseTargetStep mod reuseHostEnv n (states n) = .inr (states (n + 1))
+
+/-- Maximal-run behavioral semantics on an arbitrary compiled module `mod`. -/
+inductive ReuseTargetRunsFor (mod : Wasm.Module)
+    (st : StructuredWasmState ReuseHostState) : ReuseTargetBehavior → Prop where
+  | finite {n b} : reuseTargetAtTimeFor mod st n = .inl b → ReuseTargetRunsFor mod st b
+  | silent {states} : ReuseTargetPathFor mod st states →
+      ReuseTargetRunsFor mod st (.silentDiverges st.store.host.trace st.store.host.world)
+
+/-! ## Section 1: Verified Adaptation, `TargetBackend .bits32`, and `CompiledArtifact` -/
+
+section Adaptation
+
+private def exceptIsOk {ε α : Type} : Except ε α → Bool
+  | .ok _ => true
+  | .error _ => false
+
+private theorem except_eq_ok_unit {ε : Type} {e : Except ε Unit} (h : exceptIsOk e = true) :
+    e = .ok () := by
+  cases e with
+  | ok u => cases u; rfl
+  | error _ => cases h
+
+private def listEqBy {α : Type} (eq : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | a :: as, b :: bs => eq a b && listEqBy eq as bs
+  | _, _ => false
+
+private theorem listEqBy_eq {α : Type} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) :
+    ∀ {xs ys : List α}, listEqBy eq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by
+      simp only [listEqBy, Bool.and_eq_true] at h
+      rw [heq h.1, listEqBy_eq heq h.2]
+
+private theorem arrayEqBy_eq {α : Type} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) {xs ys : Array α}
+    (h : listEqBy eq xs.toList ys.toList = true) : xs = ys := by
+  cases xs; cases ys
+  exact congrArg Array.mk (listEqBy_eq heq h)
+
+private def exceptOkEq {ε α : Type} (eq : α → α → Bool) (e : Except ε α) (expected : α) : Bool :=
+  match e with
+  | .ok a => eq a expected
+  | .error _ => false
+
+private theorem exceptOkEq_eq {ε α : Type} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) {e : Except ε α} {expected : α}
+    (h : exceptOkEq eq e expected = true) : e = .ok expected := by
+  cases e with
+  | error _ => cases h
+  | ok a => exact congrArg Except.ok (heq h)
+
+private theorem escapePart_of_toList (s : String)
+    (h1 : 0 < s.utf8ByteSize)
+    (h2 : Lean.isIdFirst (s.front?.getD 'A') = true)
+    (h3 : (s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest = true) :
+    Lean.Name.escapePart s false = some s := by
+  have hall : (s.toRawSubstring.drop 1).all Lean.isIdRest = true := by
+    rw [Substring.Raw.all, String.Slice.all_bool_eq]
+    exact h3
+  simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, h1, h2, hall]
+
+private theorem name_toString_4 (s1 s2 s3 s4 : String)
+    (e1 : Lean.Name.escapePart s1 false = some s1)
+    (e2 : Lean.Name.escapePart s2 false = some s2)
+    (e3 : Lean.Name.escapePart s3 false = some s3)
+    (e4 : Lean.Name.escapePart s4 false = some s4) :
+    (Name.str (Name.str (Name.str (Name.str .anonymous s1) s2) s3) s4).toString =
+      s1 ++ "." ++ s2 ++ "." ++ s3 ++ "." ++ s4 := by
+  unfold Name.toString Name.toStringWithToken
+  generalize (true && _ && _ && _) = esc
+  cases esc <;> simp [Name.toStringWithSep, Lean.Name.toStringWithSep.maybeEscape, e1, e2, e3, e4]
+
+theorem reuseEntryName_toString :
+    reuseEntryName.toString = "Fir.Compiler.ControlReusePreservedScalar.updateReuseBox" :=
+  name_toString_4 "Fir" "Compiler" "ControlReusePreservedScalar" "updateReuseBox"
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
+
+local instance : LawfulBEq ImportKey where
+  rfl := by
+    intro a; cases a with
+    | runtime op => exact beq_self_eq_true op
+    | external n => exact beq_self_eq_true n
+  eq_of_beq := by
+    intro a b h
+    cases a <;> cases b
+    · exact congrArg ImportKey.runtime (LawfulBEq.eq_of_beq h)
+    · cases h
+    · cases h
+    · exact congrArg ImportKey.external (LawfulBEq.eq_of_beq h)
+
+local instance : LawfulHashable ImportKey where
+  hash_eq := by
+    intro a b h
+    have : a = b := LawfulBEq.eq_of_beq h
+    subst this
+    rfl
+
+private theorem reuseNoDupImportKeys :
+    firstDuplicateIndexed? (reuseExpectedWasmModule.imports.map (·.key)) = none := by
+  apply firstDuplicateIndexed_eq_none_of_nodup
+  have hList : (reuseExpectedWasmModule.imports.map (·.key)).toList =
+      [ .runtime (.objectProj 0 .tobject),
+        .runtime (.usizeProj 1),
+        .runtime (.scalarProj 2 0 .uint32),
+        .runtime .isShared,
+        .runtime (.inc 1 true),
+        .runtime (.dec 1 true none),
+        .runtime (.allocCtor reuseCtorInfo #[.tobject] .object),
+        .runtime (.usizeSet 1),
+        .runtime (.scalarSet 2 0 .uint32),
+        .runtime (.scalarSet 2 4 .uint32) ] :=
+    listEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  rw [hList]
+  simp [List.nodup_cons]
+
+private theorem reuseNoDupFunctionNames :
+    firstDuplicateIndexed? (reuseExpectedWasmModule.functions.map (·.name)) = none := by
+  apply firstDuplicateIndexed_eq_none_of_nodup
+  have hList : (reuseExpectedWasmModule.functions.map (·.name)).toList = [reuseEntryName] :=
+    listEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  rw [hList]
+  simp [List.nodup_cons]
+
+private theorem reuseNoDupExports :
+    firstDuplicateIndexed? reuseExpectedWasmModule.exports = none := by
+  apply firstDuplicateIndexed_eq_none_of_nodup
+  have hList : reuseExpectedWasmModule.exports.toList = [reuseEntryName] := rfl
+  rw [hList]
+  simp [List.nodup_cons]
+
+private theorem reuseNoDupInitializers :
+    firstDuplicateIndexed? reuseExpectedWasmModule.initializers = none := by
+  apply firstDuplicateIndexed_eq_none_of_nodup
+  simp [reuseExpectedWasmModule]
+
+private theorem foldl_hashSet_insert_contains [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α]
+    (xs : List α) (s : Std.HashSet α) (x : α) (h : s.contains x = true ∨ x ∈ xs) :
+    (xs.foldl (fun acc a => acc.insert a) s).contains x = true := by
+  induction xs generalizing s with
+  | nil => simpa using h
+  | cons a rest ih =>
+      simp only [List.foldl_cons]
+      apply ih
+      rcases h with hs | hm
+      · exact Or.inl (by simp [Std.HashSet.contains_insert, hs])
+      · rcases List.mem_cons.mp hm with rfl | hm'
+        · exact Or.inl (by simp [Std.HashSet.contains_insert])
+        · exact Or.inr hm'
+
+private theorem hashSetOfArray_contains_of_mem [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α]
+    (xs : Array α) (x : α) (h : x ∈ xs.toList) :
+    (hashSetOfArray xs).contains x = true := by
+  unfold hashSetOfArray
+  rw [← Array.foldl_toList]
+  exact foldl_hashSet_insert_contains xs.toList _ x (Or.inr h)
+
+private theorem firstDuplicateIndexed_empty [BEq α] [Hashable α] :
+    firstDuplicateIndexed? (#[] : Array α) = none := by
+  unfold firstDuplicateIndexed?
+  rfl
+
+private theorem reuseShapeValid :
+    validateModuleShapeWithIndex reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule = .ok () := by
+  have noDupEmptyName : firstDuplicateIndexed? (#[] : Array Name) = none :=
+    firstDuplicateIndexed_empty
+  have noDupEmptyDesc : firstDuplicateIndexed? (#[] : Array (Array AbiKind)) = none :=
+    firstDuplicateIndexed_empty
+  have hImpNames : (reuseExpectedWasmModule.imports.map fun imp => (imp.moduleName, imp.itemName)) =
+      #[("fir", "oproj_0"), ("fir", "uproj_1"), ("fir", "sproj_2"), ("fir", "is_shared_3"),
+        ("fir", "inc_4"), ("fir", "dec_5"), ("fir", "alloc_ctor_6"), ("fir", "uset_7"),
+        ("fir", "sset_8"), ("fir", "sset_9")] :=
+    arrayEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have noDupImpNames : firstDuplicateIndexed?
+      #[("fir", "oproj_0"), ("fir", "uproj_1"), ("fir", "sproj_2"), ("fir", "is_shared_3"),
+        ("fir", "inc_4"), ("fir", "dec_5"), ("fir", "alloc_ctor_6"), ("fir", "uset_7"),
+        ("fir", "sset_8"), ("fir", "sset_9")] = none :=
+    firstDuplicateIndexed_eq_none_of_nodup _ (by simp [List.nodup_cons])
+  have hExtNames : reuseExpectedWasmModule.imports.filterMap (·.declaration?) = #[] :=
+    arrayEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have hDeclNames : (#[] ++ reuseExpectedWasmModule.functions.map (·.name)) = #[reuseEntryName] :=
+    arrayEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have noDupDecls : firstDuplicateIndexed? #[reuseEntryName] = none :=
+    firstDuplicateIndexed_eq_none_of_nodup _ (by simp [List.nodup_cons])
+  have hFnNames : (reuseExpectedWasmModule.functions.map (·.name)).toList = [reuseEntryName] :=
+    listEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have hExpContains : (hashSetOfArray (reuseExpectedWasmModule.functions.map (·.name))).contains reuseEntryName = true :=
+    hashSetOfArray_contains_of_mem _ _ (by rw [hFnNames]; simp)
+  have hClosCheck :
+      (forIn reuseExpectedWasmModule.runtimeOperations () fun (operation : RuntimeOp) () =>
+        (do
+          if let some name := operation.closureTarget? then
+            unless (hashSetOfArray reuseExpectedWasmModule.closureDispatch).contains name do
+              throw (SymbolicError.missingClosureTarget name)
+          if let some descriptor := operation.closureDescriptor? then
+            unless (hashSetOfArray reuseExpectedWasmModule.closureDescriptors).contains descriptor do
+              throw (SymbolicError.missingClosureDescriptor descriptor)
+          pure (ForInStep.yield ()) : Except SymbolicError (ForInStep Unit))) = Except.ok () := by
+    rw [← Array.forIn_toList]
+    have hOps : reuseExpectedWasmModule.runtimeOperations.toList.all
+        (fun op => op.closureTarget?.isNone && op.closureDescriptor?.isNone) = true := by
+      decide +kernel
+    have go : ∀ (ops : List RuntimeOp),
+        ops.all (fun op => op.closureTarget?.isNone && op.closureDescriptor?.isNone) = true →
+        (forIn ops () fun (operation : RuntimeOp) () =>
+          (do
+            if let some name := operation.closureTarget? then
+              unless (hashSetOfArray reuseExpectedWasmModule.closureDispatch).contains name do
+                throw (SymbolicError.missingClosureTarget name)
+            if let some descriptor := operation.closureDescriptor? then
+              unless (hashSetOfArray reuseExpectedWasmModule.closureDescriptors).contains descriptor do
+                throw (SymbolicError.missingClosureDescriptor descriptor)
+            pure (ForInStep.yield ()) : Except SymbolicError (ForInStep Unit))) = Except.ok () := by
+      intro ops hall
+      induction ops with
+      | nil => rfl
+      | cons op rest ih =>
+          simp only [List.all_cons, Bool.and_eq_true, Option.isNone_iff_eq_none] at hall
+          simp only [List.forIn_cons, hall.1.1, hall.1.2, pure, Except.pure, Bind.bind, Except.bind]
+          exact ih hall.2
+    exact go _ hOps
+  unfold validateModuleShapeWithIndex
+  simp only [reuseNoDupImportKeys, reuseNoDupFunctionNames, reuseNoDupExports,
+    reuseNoDupInitializers, hImpNames, noDupImpNames, hExtNames, hDeclNames, noDupDecls]
+  have hCD : reuseExpectedWasmModule.closureDispatch = #[] := rfl
+  have hCDesc : reuseExpectedWasmModule.closureDescriptors = #[] := rfl
+  simp only [hCD, hCDesc, noDupEmptyName, noDupEmptyDesc, Bind.bind, Except.bind,
+    pure, Except.pure]
+  erw [hClosCheck]
+  have hExpLoop :
+      (forIn reuseExpectedWasmModule.exports () fun (name : Name) () =>
+        (do
+          unless (hashSetOfArray (reuseExpectedWasmModule.functions.map (·.name))).contains name do
+            throw (SymbolicError.unknownExport name)
+          pure (ForInStep.yield ()) : Except SymbolicError (ForInStep Unit))) = Except.ok () := by
+    rw [← Array.forIn_toList]
+    have hExpList : reuseExpectedWasmModule.exports.toList = [reuseEntryName] := rfl
+    rw [hExpList]
+    simp only [List.forIn_cons, List.forIn_nil, hExpContains, ↓reduceIte,
+      pure, Except.pure, Bind.bind, Except.bind]
+  erw [hExpLoop]
+  have hOpsEq : collectRuntimeOps reuseExpectedWasmModule.functions =
+      reuseExpectedWasmModule.runtimeOperations := reuseCollectRuntimeOps
+  rw [hOpsEq]
+  exact except_eq_ok_unit (by decide +kernel)
+
+private theorem reuseCacheValid :
+    validateLazyCacheInitializers reuseExpectedWasmModule = .ok () :=
+  except_eq_ok_unit (by decide +kernel)
+
+private def uFVar (n : Nat) : FVarId := ⟨Name.num `_uniq n⟩
+
+private theorem uFVar_ne {a b : Nat} (h : a ≠ b) : uFVar a ≠ uFVar b := by
+  intro heq
+  have hn : Name.num `_uniq a = Name.num `_uniq b := congrArg FVarId.name heq
+  injection hn with _ hab
+  exact h hab
+
+mutual
+private def isUsedFirInstr : Fir.Wasm.Instruction → Bool
+  | .i32Const _ _ | .i64Const _ _ | .localGet _ | .localGetObject _ | .localSet _
+  | .call _ | .i32Eq | .i64Eq | .br _ | .ret | .unreachable => true
+  | .block _ body => isUsedFirCode body
+  | .ifElse t e => isUsedFirCode t && isUsedFirCode e
+  | _ => false
+
+private def isUsedFirCode : List Fir.Wasm.Instruction → Bool
+  | [] => true
+  | inst :: rest => isUsedFirInstr inst && isUsedFirCode rest
+end
+
+mutual
+private theorem checkInstruction_eq_of_used
+    {c₁ c₂ : CheckContext}
+    (hFunc : c₁.function = c₂.function)
+    (hLabels : c₁.labels = c₂.labels)
+    (hLoc : ∀ id, c₁.localKind? id = c₂.localKind? id)
+    (hCall : ∀ tgt, c₁.callSignature? tgt = c₂.callSignature? tgt)
+    (stack? : Option OperandStack) (inst : Fir.Wasm.Instruction)
+    (hUsed : isUsedFirInstr inst = true) :
+    checkInstruction c₁ stack? inst = checkInstruction c₂ stack? inst := by
+  unfold isUsedFirInstr at hUsed
+  split at hUsed
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction, hFunc, hLoc]
+  · simp only [checkInstruction, hFunc, hLoc]
+  · simp only [checkInstruction, hFunc, hLoc]
+  · simp only [checkInstruction, hFunc, hCall]
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction, checkBinaryPhysical, hFunc]
+  · simp only [checkInstruction, CheckContext.findLabel?, hFunc, hLabels]
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction]
+  · rename_i label body
+    have hBody := checkInstructions_eq_of_used
+      (c₁ := { c₁ with labels := { fvarId := label, stack? } :: c₁.labels })
+      (c₂ := { c₂ with labels := { fvarId := label, stack? } :: c₂.labels })
+      hFunc (by simp [hLabels])
+      (fun id => by simpa [CheckContext.localKind?] using hLoc id)
+      (fun tgt => by simpa [CheckContext.callSignature?] using hCall tgt)
+      stack? body hUsed
+    simp only [checkInstruction]
+    rw [hBody, hFunc]
+  · rename_i t e
+    simp only [Bool.and_eq_true] at hUsed
+    have hT := fun stk => checkInstructions_eq_of_used hFunc hLabels hLoc hCall stk t hUsed.1
+    have hE := fun stk => checkInstructions_eq_of_used hFunc hLabels hLoc hCall stk e hUsed.2
+    simp only [checkInstruction, hFunc, hT, hE]
+  · cases hUsed
+
+private theorem checkInstructions_eq_of_used
+    {c₁ c₂ : CheckContext}
+    (hFunc : c₁.function = c₂.function)
+    (hLabels : c₁.labels = c₂.labels)
+    (hLoc : ∀ id, c₁.localKind? id = c₂.localKind? id)
+    (hCall : ∀ tgt, c₁.callSignature? tgt = c₂.callSignature? tgt)
+    (stack? : Option OperandStack) :
+    ∀ (code : List Fir.Wasm.Instruction), isUsedFirCode code = true →
+    checkInstructions c₁ stack? code = checkInstructions c₂ stack? code
+  | [], _ => rfl
+  | inst :: rest, hUsed => by
+      simp only [isUsedFirCode, Bool.and_eq_true] at hUsed
+      have hOne := checkInstruction_eq_of_used hFunc hLabels hLoc hCall stack? inst hUsed.1
+      have hRest := fun stk => checkInstructions_eq_of_used hFunc hLabels hLoc hCall stk rest hUsed.2
+      simp only [checkInstructions_cons, hOne, hRest]
+end
+
+private theorem foldl_localIndex_eq
+    (xs : List (FVarId × AbiKind)) (m : Std.HashMap Name AbiKind) (id : FVarId)
+    (hNodup : (xs.map (·.1.name)).Nodup)
+    (hFresh : ∀ p ∈ xs, p.1.name ∉ m) :
+    (xs.foldl (fun acc (fvarId, kind) => acc.insert fvarId.name kind) m).get? id.name =
+      match xs.find? (·.1.name == id.name) with
+      | some (_, k) => some k
+      | none => m.get? id.name := by
+  induction xs generalizing m with
+  | nil => rfl
+  | cons p rest ih =>
+      rcases p with ⟨fid, k⟩
+      simp only [List.map_cons, List.nodup_cons] at hNodup
+      simp only [List.foldl_cons, List.find?_cons]
+      have hRestFresh : ∀ q ∈ rest, q.1.name ∉ m.insert fid.name k := by
+        intro q hq
+        simp only [Std.HashMap.mem_insert, not_or]
+        refine ⟨fun heq => hNodup.1 ?_, hFresh q (List.mem_cons_of_mem _ hq)⟩
+        have hEqName : fid.name = q.1.name := LawfulBEq.eq_of_beq heq
+        exact hEqName ▸ List.mem_map.mpr ⟨q, hq, rfl⟩
+      rw [ih (m.insert fid.name k) hNodup.2 hRestFresh]
+      by_cases hEq : fid.name = id.name
+      · have hBeq : (fid.name == id.name) = true := by simp [hEq]
+        have hNotInRest : rest.find? (·.1.name == id.name) = none := by
+          rw [List.find?_eq_none]
+          intro q hq hbeq
+          have hqEq : q.1.name = id.name := LawfulBEq.eq_of_beq hbeq
+          exact hNodup.1 (List.mem_map.mpr ⟨q, hq, hqEq.trans hEq.symm⟩)
+        rw [hBeq, hNotInRest]
+        simp [Std.HashMap.get?_eq_getElem?, hEq]
+      · have hBeq : (fid.name == id.name) = false := beq_false_of_ne hEq
+        rw [hBeq]
+        cases rest.find? (·.1.name == id.name) with
+        | some pair => rfl
+        | none =>
+            simp [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert, hBeq]
+
+private theorem foldl_runtimeCalls_contains
+    (imps : List Fir.Wasm.Import) (s : Std.HashSet RuntimeOp) (op : RuntimeOp) :
+    (imps.foldl (fun calls import_ =>
+      match import_.operation? with
+      | some operation => calls.insert operation
+      | none => calls) s).contains op =
+      (s.contains op || imps.any (fun imp => imp.key == ImportKey.runtime op)) := by
+  induction imps generalizing s with
+  | nil => simp
+  | cons imp rest ih =>
+      simp only [List.foldl_cons, List.any_cons]
+      cases hKey : imp.key with
+      | external n =>
+          have hOp : imp.operation? = none := by simp [Fir.Wasm.Import.operation?, hKey]
+          have hBeq : (ImportKey.external n == ImportKey.runtime op) = false := rfl
+          simpa [hOp, hBeq] using ih s
+      | runtime op' =>
+          have hOp : imp.operation? = some op' := by simp [Fir.Wasm.Import.operation?, hKey]
+          have hBeq : (ImportKey.runtime op' == ImportKey.runtime op) = (op' == op) := rfl
+          rw [hOp, ih (s.insert op'), hBeq, Std.HashSet.contains_insert]
+          cases op' == op <;> cases s.contains op <;> simp
+
+private theorem foldl_insertDecl_get?
+    (rows : List (Name × Signature)) (m : Std.HashMap Name Signature) (n : Name) :
+    (rows.foldl (fun calls (name, sig) => insertDeclarationCall calls name sig) m).get? n =
+      (m.get? n <|> (rows.find? (·.1 == n)).map (·.2)) := by
+  induction rows generalizing m with
+  | nil => simp
+  | cons p rest ih =>
+      rcases p with ⟨k, sig⟩
+      simp only [List.foldl_cons, List.find?_cons]
+      rw [ih]
+      unfold insertDeclarationCall
+      by_cases hMem : m.contains k = true
+      · simp only [hMem, ↓reduceIte]
+        by_cases hkn : k = n
+        · subst hkn
+          cases hGet : m[k]? with
+          | none =>
+              have := Std.HashMap.contains_eq_isSome_getElem? (m := m) (a := k)
+              rw [hGet, hMem] at this; cases this
+          | some v =>
+              simp [Std.HashMap.get?_eq_getElem?, hGet]
+        · simp [beq_false_of_ne hkn]
+      · simp only [hMem, Bool.false_eq_true, ↓reduceIte]
+        by_cases hkn : k = n
+        · subst hkn
+          cases hGet : m[k]? with
+          | some v =>
+              have := Std.HashMap.contains_eq_isSome_getElem? (m := m) (a := k)
+              rw [hGet] at this; exact absurd this hMem
+          | none =>
+              simp [Std.HashMap.get?_eq_getElem?, hGet]
+        · have hBeq : (k == n) = false := beq_false_of_ne hkn
+          simp [hBeq, Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]
+
+private theorem foldl_importDecl_get?
+    (imps : List Fir.Wasm.Import) (m : Std.HashMap Name Signature) (n : Name) :
+    (imps.foldl (fun calls import_ =>
+      match import_.declaration? with
+      | some name => insertDeclarationCall calls name import_.signature
+      | none => calls) m).get? n =
+      (m.get? n <|> (imps.find? (fun imp => imp.declaration? == some n)).map (·.signature)) := by
+  induction imps generalizing m with
+  | nil => simp
+  | cons imp rest ih =>
+      simp only [List.foldl_cons, List.find?_cons]
+      cases hDecl : imp.declaration? with
+      | none =>
+          have hBeq : ((none : Option Name) == some n) = false := rfl
+          simpa [hDecl, hBeq] using ih m
+      | some k =>
+          have hBeq : ((some k : Option Name) == some n) = (k == n) := rfl
+          rw [ih, hBeq]
+          unfold insertDeclarationCall
+          by_cases hMem : m.contains k = true
+          · simp only [hMem, ↓reduceIte]
+            by_cases hkn : k = n
+            · subst hkn
+              cases hGet : m[k]? with
+              | none =>
+                  have := Std.HashMap.contains_eq_isSome_getElem? (m := m) (a := k)
+                  rw [hGet, hMem] at this; cases this
+              | some v =>
+                  simp [Std.HashMap.get?_eq_getElem?, hGet]
+            · simp [beq_false_of_ne hkn]
+          · simp only [hMem, Bool.false_eq_true, ↓reduceIte]
+            by_cases hkn : k = n
+            · subst hkn
+              cases hGet : m[k]? with
+              | some v =>
+                  have := Std.HashMap.contains_eq_isSome_getElem? (m := m) (a := k)
+                  rw [hGet] at this; exact absurd this hMem
+              | none =>
+                  simp [Std.HashMap.get?_eq_getElem?, hGet]
+            · have hBeq' : (k == n) = false := beq_false_of_ne hkn
+              simp [hBeq', Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]
+
+private theorem checkIndex_callSignature_eq (m : Fir.Wasm.Module) (tgt : CallTarget) :
+    m.checkIndex.callSignature? tgt = m.callSignature? tgt := by
+  cases tgt with
+  | runtime op =>
+      unfold Module.checkIndex CheckIndex.callSignature? Module.callSignature?
+      dsimp only
+      rw [← Array.foldl_toList]
+      have hC := foldl_runtimeCalls_contains m.imports.toList
+        (Std.HashSet.emptyWithCapacity m.runtimeOperations.size) op
+      erw [hC]
+      simp only [Std.HashSet.contains_emptyWithCapacity, Bool.false_or]
+      rw [← Array.any_toList]
+  | declaration name =>
+      unfold Module.checkIndex CheckIndex.callSignature? Module.callSignature?
+      dsimp only
+      rw [← Array.foldl_toList, ← Array.foldl_toList]
+      have hFuncs : ∀ (fs : List Fir.Wasm.Function) (acc : Std.HashMap Name Signature),
+          (fs.foldl (fun calls fn => insertDeclarationCall calls fn.name fn.signature) acc).get? name =
+            (acc.get? name <|> (fs.find? (·.name == name)).map (·.signature)) := by
+        intro fs
+        induction fs with
+        | nil => intro acc; simp
+        | cons f rest ih =>
+            intro acc
+            simp only [List.foldl_cons, List.find?_cons]
+            rw [ih]
+            unfold insertDeclarationCall
+            by_cases hMem : acc.contains f.name = true
+            · simp only [hMem, ↓reduceIte]
+              by_cases hkn : f.name = name
+              · subst hkn
+                cases hGet : acc[f.name]? with
+                | none =>
+                    have := Std.HashMap.contains_eq_isSome_getElem? (m := acc) (a := f.name)
+                    rw [hGet, hMem] at this; cases this
+                | some v => simp [Std.HashMap.get?_eq_getElem?, hGet]
+              · simp [beq_false_of_ne hkn]
+            · simp only [hMem, Bool.false_eq_true, ↓reduceIte]
+              by_cases hkn : f.name = name
+              · subst hkn
+                cases hGet : acc[f.name]? with
+                | some v =>
+                    have := Std.HashMap.contains_eq_isSome_getElem? (m := acc) (a := f.name)
+                    rw [hGet] at this; exact absurd this hMem
+                | none => simp [Std.HashMap.get?_eq_getElem?, hGet]
+              · have hBeq : (f.name == name) = false := beq_false_of_ne hkn
+                simp [hBeq, Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]
+      rw [hFuncs]
+      have hImps := foldl_importDecl_get? m.imports.toList
+        (Std.HashMap.emptyWithCapacity (m.imports.size + m.functions.size)) name
+      erw [hImps]
+      simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_emptyWithCapacity]
+      rw [← Array.find?_toList, ← Array.find?_toList]
+      cases m.imports.toList.find? (fun imp => imp.declaration? == some name) <;> rfl
+
+private theorem findLocalKind_eq_find (xs : List (FVarId × AbiKind)) (id : FVarId) :
+    findLocalKind? xs id =
+      match xs.find? (·.1.name == id.name) with
+      | some (_, k) => some k
+      | none => none := by
+  induction xs with
+  | nil => rfl
+  | cons p rest ih =>
+      rcases p with ⟨fid, k⟩
+      simp only [findLocalKind?, List.find?_cons]
+      cases fid.name == id.name <;> simp [ih]
+
+private def fvarEq (a b : FVarId) : Bool := a.name == b.name
+
+private theorem fvarEq_eq {a b : FVarId} (h : fvarEq a b = true) : a = b := by
+  cases a; cases b
+  exact congrArg FVarId.mk (LawfulBEq.eq_of_beq h)
+
+private theorem reuseFn0Valid :
+    validateFunctionWithIndex reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule
+      reuseExpectedWasmModule.functions[0]! = .ok () := by
+  have hVars : ((reuseExpectedWasmModule.functions[0]!.params ++
+      reuseExpectedWasmModule.functions[0]!.locals).map (·.fst)) =
+      #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6, uFVar 7, uFVar 8, uFVar 10, uFVar 12] :=
+    arrayEqBy_eq fvarEq_eq (by decide +kernel)
+  have noDupVars : firstDuplicateIndexed?
+      #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6, uFVar 7, uFVar 8, uFVar 10, uFVar 12] = none :=
+    firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
+  have hLabels : (collectLabels reuseExpectedWasmModule.functions[0]!.body).toArray =
+      #[uFVar 11, uFVar 9] :=
+    arrayEqBy_eq fvarEq_eq (by decide +kernel)
+  have noDupLabels : firstDuplicateIndexed? #[uFVar 11, uFVar 9] = none :=
+    firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
+  unfold validateFunctionWithIndex
+  simp only [hVars, noDupVars, hLabels, noDupLabels]
+  have hCheckEq :
+      checkInstructions
+        (validationContext reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule
+          reuseExpectedWasmModule.functions[0]!)
+        (some []) reuseExpectedWasmModule.functions[0]!.body =
+      checkInstructions
+        { module := reuseExpectedWasmModule
+          function := reuseExpectedWasmModule.functions[0]!
+          locals := (reuseExpectedWasmModule.functions[0]!.params ++
+            reuseExpectedWasmModule.functions[0]!.locals).toList }
+        (some []) reuseExpectedWasmModule.functions[0]!.body := by
+    apply checkInstructions_eq_of_used (c₁ := validationContext reuseExpectedWasmModule.checkIndex
+        reuseExpectedWasmModule reuseExpectedWasmModule.functions[0]!)
+      (c₂ := { module := reuseExpectedWasmModule
+               function := reuseExpectedWasmModule.functions[0]!
+               locals := (reuseExpectedWasmModule.functions[0]!.params ++
+                 reuseExpectedWasmModule.functions[0]!.locals).toList }) rfl rfl
+    · intro id
+      simp only [validationContext, CheckContext.localKind?]
+      rw [← Array.foldl_toList, foldl_localIndex_eq]
+      · rw [findLocalKind_eq_find]
+        simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_emptyWithCapacity]
+      · have hN : ((reuseExpectedWasmModule.functions[0]!.params ++
+            reuseExpectedWasmModule.functions[0]!.locals).toList.map (·.1.name)) =
+            [Name.num `_uniq 1, Name.num `_uniq 2, Name.num `_uniq 3, Name.num `_uniq 4,
+             Name.num `_uniq 5, Name.num `_uniq 6, Name.num `_uniq 7, Name.num `_uniq 8,
+             Name.num `_uniq 10, Name.num `_uniq 12] := by decide +kernel
+        rw [hN]; simp [List.nodup_cons]
+      · intro p _; simp
+    · intro tgt
+      simp only [validationContext, CheckContext.callSignature?]
+      exact checkIndex_callSignature_eq reuseExpectedWasmModule tgt
+    · decide +kernel
+  rw [hCheckEq]
+  exact except_eq_ok_unit (by decide +kernel)
+
+/-- Symbolic Wasm validation succeeds for the lowered `updateReuseBox` module. -/
+theorem reuseWasmModule_valid :
+    Fir.Wasm.validateModule reuseWasmModule = .ok () := by
+  rw [reuseWasmModule_eq]
+  unfold Fir.Wasm.validateModule
+  simp only [reuseShapeValid, reuseCacheValid, Bind.bind, Except.bind]
+  change reuseExpectedWasmModule.functions.toList.forM
+    (validateFunctionWithIndex reuseExpectedWasmModule.checkIndex reuseExpectedWasmModule) = .ok ()
+  have hList : reuseExpectedWasmModule.functions.toList =
+      [reuseExpectedWasmModule.functions[0]!] := rfl
+  rw [hList]
+  simp only [List.forM, Bind.bind, Except.bind, reuseFn0Valid]
+  rfl
+
+/-- Concrete Talos Wasm32 module adapted directly from `reuseWasmModule`. -/
+def reuseAdaptedModule : AdaptedModule :=
+  match FirTalos.adapt reuseWasmModule with
+  | .ok m => m
+  | .error _ => { wasmModule := default, sourceMap := default }
+
+/-- Explicit Talos `Wasm.Module` produced by adapting `reuseWasmModule`. -/
+def reuseExpectedWasm : Wasm.Module :=
+  { imports :=
+      [ { module := "fir", name := "oproj_0", params := [.i32], results := [.i32] },
+        { module := "fir", name := "uproj_1", params := [.i32], results := [.i32] },
+        { module := "fir", name := "sproj_2", params := [.i32], results := [.i32] },
+        { module := "fir", name := "is_shared_3", params := [.i32], results := [.i32] },
+        { module := "fir", name := "inc_4", params := [.i32], results := [] },
+        { module := "fir", name := "dec_5", params := [.i32], results := [] },
+        { module := "fir", name := "alloc_ctor_6", params := [.i32], results := [.i32] },
+        { module := "fir", name := "uset_7", params := [.i32, .i32], results := [] },
+        { module := "fir", name := "sset_8", params := [.i32, .i32], results := [] },
+        { module := "fir", name := "sset_9", params := [.i32, .i32], results := [] } ]
+    funcs :=
+      [ { params := [.i32, .i32]
+          locals := [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32]
+          results := [.i32]
+          body :=
+            [ .localGet 0, .call 0, .localSet 2,
+              .localGet 0, .call 1, .localSet 3,
+              .localGet 0, .call 2, .localSet 4,
+              .block 0 0
+                [ .localGet 0, .call 3, .localSet 9,
+                  .localGet 9, .const 0, .eq,
+                  .iff 0 0
+                    [ .localGet 0, .localGet 9, .localSet 6, .localSet 5, .br 1 ]
+                    [ .localGet 9, .const 1, .eq,
+                      .iff 0 0
+                        [ .localGet 2, .call 4,
+                          .localGet 0, .call 5,
+                          .const 0, .localGet 9, .localSet 6, .localSet 5, .br 2 ]
+                        [ .unreachable ] ] ],
+              .block 0 0
+                [ .localGet 6, .const 0, .eq,
+                  .iff 0 0
+                    [ .localGet 5, .localSet 7, .br 1 ]
+                    [ .localGet 6, .const 1, .eq,
+                      .iff 0 0
+                        [ .localGet 2, .call 6, .localSet 8,
+                          .localGet 8, .localGet 3, .call 7,
+                          .localGet 8, .localGet 4, .call 8,
+                          .localGet 8, .localSet 7, .br 2 ]
+                        [ .unreachable ] ] ],
+              .localGet 7, .localGet 1, .call 9,
+              .localGet 7, .ret ] } ]
+    exports :=
+      [ { name := "Fir.Compiler.ControlReusePreservedScalar.updateReuseBox", funcIdx := 10 } ]
+    memory := none
+    memoryExports := []
+    globals := [] }
+
+mutual
+private def toSmallWasmInstr : Wasm.Instruction → Option SmallWasmInstr
+  | .localGet a => some (.localGet a)
+  | .localSet a => some (.localSet a)
+  | .const a => some (.const a)
+  | .eq => some .eq
+  | .call a => some (.call a)
+  | .br a => some (.br a)
+  | .ret => some .ret
+  | .unreachable => some .unreachable
+  | .block p r b pt rt => (toSmallWasmProg b).map (fun b' => .block p r b' pt rt)
+  | .iff p r t e pt rt =>
+      match toSmallWasmProg t, toSmallWasmProg e with
+      | some t', some e' => some (.iff p r t' e' pt rt)
+      | _, _ => none
+  | _ => none
+
+private def toSmallWasmProg : List Wasm.Instruction → Option (List SmallWasmInstr)
+  | [] => some []
+  | a :: as =>
+      match toSmallWasmInstr a, toSmallWasmProg as with
+      | some a', some as' => some (a' :: as')
+      | _, _ => none
+end
+
+mutual
+private def smallWasmInstrEq : SmallWasmInstr → SmallWasmInstr → Bool
+  | .localGet a, .localGet b => a == b
+  | .localSet a, .localSet b => a == b
+  | .const a, .const b => a == b
+  | .eq, .eq => true
+  | .call a, .call b => a == b
+  | .br a, .br b => a == b
+  | .ret, .ret => true
+  | .unreachable, .unreachable => true
+  | .block p₁ r₁ b₁ pt₁ rt₁, .block p₂ r₂ b₂ pt₂ rt₂ =>
+      p₁ == p₂ && r₁ == r₂ && smallWasmProgEq b₁ b₂ && decide (pt₁ = pt₂) && decide (rt₁ = rt₂)
+  | .iff p₁ r₁ t₁ e₁ pt₁ rt₁, .iff p₂ r₂ t₂ e₂ pt₂ rt₂ =>
+      p₁ == p₂ && r₁ == r₂ && smallWasmProgEq t₁ t₂ && smallWasmProgEq e₁ e₂ && decide (pt₁ = pt₂) && decide (rt₁ = rt₂)
+  | _, _ => false
+
+private def smallWasmProgEq : List SmallWasmInstr → List SmallWasmInstr → Bool
+  | [], [] => true
+  | a :: as, b :: bs => smallWasmInstrEq a b && smallWasmProgEq as bs
+  | _, _ => false
+end
+
+mutual
+private theorem smallWasmInstrEq_eq : ∀ {a b : SmallWasmInstr}, smallWasmInstrEq a b = true → a = b := by
+  intro a b h
+  cases a <;> cases b <;> simp [smallWasmInstrEq] at h
+  all_goals first
+    | exact congrArg _ h
+    | rfl
+    | (obtain ⟨⟨⟨⟨rfl, rfl⟩, hb⟩, rfl⟩, rfl⟩ := h; rw [smallWasmProgEq_eq hb])
+    | (obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, ht⟩, he⟩, rfl⟩, rfl⟩ := h; rw [smallWasmProgEq_eq ht, smallWasmProgEq_eq he])
+
+private theorem smallWasmProgEq_eq : ∀ {xs ys : List SmallWasmInstr}, smallWasmProgEq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by
+      simp only [smallWasmProgEq, Bool.and_eq_true] at h
+      rw [smallWasmInstrEq_eq h.1, smallWasmProgEq_eq h.2]
+end
+
+mutual
+private def fromSmallWasmInstr : SmallWasmInstr → Wasm.Instruction
+  | .localGet a => .localGet a
+  | .localSet a => .localSet a
+  | .const a => .const a
+  | .eq => .eq
+  | .call a => .call a
+  | .br a => .br a
+  | .ret => .ret
+  | .unreachable => .unreachable
+  | .block p r b pt rt => .block p r (fromSmallWasmProg b) pt rt
+  | .iff p r t e pt rt => .iff p r (fromSmallWasmProg t) (fromSmallWasmProg e) pt rt
+
+private def fromSmallWasmProg : List SmallWasmInstr → List Wasm.Instruction
+  | [] => []
+  | a :: as => fromSmallWasmInstr a :: fromSmallWasmProg as
+end
+
+mutual
+private theorem toSmallWasmInstr_sound :
+    ∀ {a : Wasm.Instruction} {s : SmallWasmInstr},
+      toSmallWasmInstr a = some s → fromSmallWasmInstr s = a := by
+  intro a s ha
+  unfold toSmallWasmInstr at ha
+  split at ha
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · rename_i p r b pt rt
+    cases hB : toSmallWasmProg b with
+    | none => simp [hB] at ha
+    | some b' =>
+        simp [hB] at ha; subst ha
+        simp only [fromSmallWasmInstr, toSmallWasmProg_sound hB]
+  · rename_i p r t e pt rt
+    cases hT : toSmallWasmProg t <;> cases hE : toSmallWasmProg e <;> simp [hT, hE] at ha
+    subst ha
+    simp only [fromSmallWasmInstr, toSmallWasmProg_sound hT, toSmallWasmProg_sound hE]
+  · cases ha
+
+private theorem toSmallWasmProg_sound :
+    ∀ {xs : List Wasm.Instruction} {ss : List SmallWasmInstr},
+      toSmallWasmProg xs = some ss → fromSmallWasmProg ss = xs
+  | [], ss, h => by simp [toSmallWasmProg] at h; subst h; rfl
+  | x :: xs, ss, h => by
+      simp only [toSmallWasmProg] at h
+      cases hx : toSmallWasmInstr x <;> cases hxs : toSmallWasmProg xs <;> simp [hx, hxs] at h
+      subst h
+      simp only [fromSmallWasmProg, toSmallWasmInstr_sound hx, toSmallWasmProg_sound hxs]
+end
+
+private def wasmProgEq (xs ys : List Wasm.Instruction) : Bool :=
+  match toSmallWasmProg xs, toSmallWasmProg ys with
+  | some xs', some ys' => smallWasmProgEq xs' ys'
+  | _, _ => false
+
+private theorem wasmProgEq_eq {xs ys : List Wasm.Instruction} (h : wasmProgEq xs ys = true) :
+    xs = ys := by
+  unfold wasmProgEq at h
+  cases hx : toSmallWasmProg xs <;> cases hy : toSmallWasmProg ys <;> simp [hx, hy] at h
+  have hEq := smallWasmProgEq_eq h
+  subst hEq
+  exact (toSmallWasmProg_sound hx).symm.trans (toSmallWasmProg_sound hy)
+
+private def wasmFuncEq (a b : Wasm.Function) : Bool :=
+  decide (a.params = b.params) && decide (a.locals = b.locals) &&
+    decide (a.results = b.results) && decide (a.typeIdx = b.typeIdx) &&
+    wasmProgEq a.body b.body
+
+private theorem wasmFuncEq_eq {a b : Wasm.Function} (h : wasmFuncEq a b = true) : a = b := by
+  cases a; cases b
+  simp only [wasmFuncEq, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  rw [h1, h2, h3, h4, wasmProgEq_eq h5]
+
+private def wasmImportEq (a b : Wasm.ImportDecl) : Bool :=
+  a.module == b.module && a.name == b.name &&
+    decide (a.params = b.params) && decide (a.results = b.results)
+
+private theorem wasmImportEq_eq {a b : Wasm.ImportDecl} (h : wasmImportEq a b = true) : a = b := by
+  cases a; cases b
+  simp only [wasmImportEq, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  rw [h1, h2, h3, h4]
+
+private def wasmExportEq (a b : Wasm.Export) : Bool :=
+  a.name == b.name && a.funcIdx == b.funcIdx
+
+private theorem wasmExportEq_eq {a b : Wasm.Export} (h : wasmExportEq a b = true) : a = b := by
+  cases a; cases b
+  simp only [wasmExportEq, Bool.and_eq_true, beq_iff_eq] at h
+  rw [h.1, h.2]
+
+theorem reuseExpectedWasm_valid : reuseExpectedWasm.validate = .ok () :=
+  except_eq_ok_unit (by decide +kernel)
+
+theorem reuseAdaptedModule_eq_expected :
+    FirTalos.adapt reuseWasmModule = .ok
+      { wasmModule := reuseExpectedWasm
+        sourceMap := {
+          functionOrigins :=
+            reuseExpectedWasmModule.imports.map (FunctionOrigin.import ·.key) ++
+            reuseExpectedWasmModule.functions.map (FunctionOrigin.definition ·.name) } } := by
+  unfold FirTalos.adapt
+  rw [reuseWasmModule_valid]
+  rw [reuseWasmModule_eq]
+  have hFuncs :
+      reuseExpectedWasmModule.functions.toList.mapM (FirTalos.function reuseExpectedWasmModule) =
+      .ok reuseExpectedWasm.funcs :=
+    exceptOkEq_eq (listEqBy_eq wasmFuncEq_eq) (by decide +kernel)
+  simp only [hFuncs, Bind.bind, Except.bind, pure, Except.pure]
+  have hImports :
+      reuseExpectedWasmModule.imports.toList.map importDecl = reuseExpectedWasm.imports :=
+    listEqBy_eq wasmImportEq_eq (by decide +kernel)
+  have hExports :
+      (reuseExpectedWasmModule.exports.toList.filterMap fun name =>
+        (reuseExpectedWasmModule.functions.findIdx? (·.name == name)).map fun index =>
+          { name := name.toString, funcIdx := reuseExpectedWasmModule.imports.size + index : Wasm.Export }) =
+      reuseExpectedWasm.exports := by
+    have hList : reuseExpectedWasmModule.exports.toList = [reuseEntryName] := rfl
+    rw [hList]
+    simp only [List.filterMap_cons, List.filterMap_nil, reuseEntryName_toString]
+    exact listEqBy_eq wasmExportEq_eq (by decide +kernel)
+  have hMod :
+      ({ funcs := reuseExpectedWasm.funcs
+         imports := reuseExpectedWasmModule.imports.toList.map importDecl
+         exports := reuseExpectedWasmModule.exports.toList.filterMap fun name =>
+           (reuseExpectedWasmModule.functions.findIdx? (·.name == name)).map fun index =>
+             { name := name.toString, funcIdx := reuseExpectedWasmModule.imports.size + index : Wasm.Export }
+         memory := reuseExpectedWasmModule.memory.map fun memory =>
+           { pagesMin := memory.pagesMin
+             pagesMax := memory.pagesMax
+             data := reuseExpectedWasmModule.dataSegments.toList.map dataSegment }
+         memoryExports := reuseExpectedWasmModule.memory.toList.filterMap fun memory =>
+           memory.exportName.map fun name => (name, 0)
+         globals := globalDecls reuseExpectedWasmModule } : Wasm.Module) = reuseExpectedWasm := by
+    have hGlobals : globalDecls reuseExpectedWasmModule = [] := rfl
+    rw [hImports, hExports, hGlobals]
+    rfl
+  rw [hMod, reuseExpectedWasm_valid]
+
+theorem reuseAdaptedModule_adapted :
+    FirTalos.adapt reuseWasmModule = .ok reuseAdaptedModule := by
+  simp [reuseAdaptedModule, reuseAdaptedModule_eq_expected]
+
+theorem reuseAdaptedModule_wasm_eq :
+    reuseAdaptedModule.wasmModule = reuseExpectedWasm := by
+  simp [reuseAdaptedModule, reuseAdaptedModule_eq_expected]
+
+end Adaptation
+
+/-- Real Wasm32-to-Talos `TargetBackend .bits32` running `Fir.Wasm.lower` and
+`FirTalos.adapt` (enforcing both `Fir.Wasm.validateModule` and Talos
+`Wasm.Module.validate`). -/
+def reuseWasm32Backend : Fir.Compiler.TargetBackend .bits32 where
+  Artifact := AdaptedModule
+  Export := Nat
+  EntryAbi := List Wasm.ValueType × List Wasm.ValueType
+  CompileError := String
+  compile := fun program entries =>
+    match Fir.Wasm.lower program with
+    | .error e => .error (reprStr e)
+    | .ok wasmMod =>
+        match FirTalos.adapt wasmMod with
+        | .error e => .error (reprStr e)
+        | .ok adapted =>
+            if entries.all (fun name => adapted.wasmModule.exports.any (·.name == name.toString)) then
+              .ok adapted
+            else
+              .error "missing requested export"
+  lookupExport := fun adapted entry =>
+    match adapted.wasmModule.exports.find? (·.name == entry.toString) with
+    | none => none
+    | some exp =>
+        match adapted.wasmModule.funcs[exp.funcIdx - adapted.wasmModule.imports.length]? with
+        | none => none
+        | some fn => some (exp.funcIdx, (fn.params, fn.results))
+  Supported := fun program entries =>
+    Fir.LeanIR.Spec.checkTypedImpureProgram .bits32 .leanC program = true ∧
+    entries.all (fun name => (program.findDecl? name).isSome) = true
+
+/-- Fixed compiled artifact for `updateReuseBox` through `Lcnf.compileEntry` →
+`Fir.Wasm.lower` → `FirTalos.adapt`. -/
+def reuseCompiledArtifact :
+    Fir.Compiler.CompiledArtifact reuseWasm32Backend reuseProgram #[reuseEntryName] reuseEntryName where
+  artifact := reuseAdaptedModule
+  exportSymbol := (10 : Nat)
+  abi := (([.i32, .i32], [.i32]) : List Wasm.ValueType × List Wasm.ValueType)
+  compiled := by
+    change (match Fir.Wasm.lower reuseProgram with
+      | Except.error e => Except.error (reprStr e)
+      | Except.ok wasmMod =>
+          match FirTalos.adapt wasmMod with
+          | Except.error e => Except.error (reprStr e)
+          | Except.ok adapted =>
+              if (#[reuseEntryName].all fun name =>
+                  adapted.wasmModule.exports.any (·.name == name.toString)) then
+                Except.ok adapted
+              else
+                Except.error "missing requested export") = Except.ok reuseAdaptedModule
+    rw [reuseWasmModule_lowered]; dsimp only
+    rw [reuseAdaptedModule_adapted]; dsimp only
+    rw [reuseAdaptedModule_wasm_eq]
+    have hAll : (#[reuseEntryName].all fun name =>
+        reuseExpectedWasm.exports.any (·.name == name.toString)) = true := by
+      simp [reuseExpectedWasm, reuseEntryName_toString]
+    rw [hAll]
+    rfl
+  exported := by
+    change (match reuseAdaptedModule.wasmModule.exports.find? (·.name == reuseEntryName.toString) with
+      | none => none
+      | some exp =>
+          match reuseAdaptedModule.wasmModule.funcs[exp.funcIdx - reuseAdaptedModule.wasmModule.imports.length]? with
+          | none => none
+          | some fn => some (exp.funcIdx, (fn.params, fn.results))) =
+      some (10, ([.i32, .i32], [.i32]))
+    rw [reuseAdaptedModule_wasm_eq]
+    simp [reuseExpectedWasm, reuseEntryName_toString]
+
+/-! ## Section 2: Concrete Pure Wasm32 Talos Host Accessors -/
+
+@[simp] theorem word32OfUInt32_ofNat (w : Word32) :
+    word32OfUInt32 (UInt32.ofNat w.value) = w := by
+  rcases w with ⟨val, hLt⟩
+  have hLt' : val < UInt32.size := hLt
+  simp [word32OfUInt32, Word32.ofUInt32, UInt32.toNat_ofNat_of_lt' hLt']
+
+private theorem reuseExpectedWasm_imp0 :
+    reuseExpectedWasm.imports[0]? = some { module := "fir", name := "oproj_0", params := [.i32], results := [.i32] } := rfl
+private theorem reuseExpectedWasm_imp1 :
+    reuseExpectedWasm.imports[1]? = some { module := "fir", name := "uproj_1", params := [.i32], results := [.i32] } := rfl
+private theorem reuseExpectedWasm_imp2 :
+    reuseExpectedWasm.imports[2]? = some { module := "fir", name := "sproj_2", params := [.i32], results := [.i32] } := rfl
+private theorem reuseExpectedWasm_imp3 :
+    reuseExpectedWasm.imports[3]? = some { module := "fir", name := "is_shared_3", params := [.i32], results := [.i32] } := rfl
+private theorem reuseExpectedWasm_imp4 :
+    reuseExpectedWasm.imports[4]? = some { module := "fir", name := "inc_4", params := [.i32], results := [] } := rfl
+private theorem reuseExpectedWasm_imp5 :
+    reuseExpectedWasm.imports[5]? = some { module := "fir", name := "dec_5", params := [.i32], results := [] } := rfl
+private theorem reuseExpectedWasm_imp6 :
+    reuseExpectedWasm.imports[6]? = some { module := "fir", name := "alloc_ctor_6", params := [.i32], results := [.i32] } := rfl
+private theorem reuseExpectedWasm_imp7 :
+    reuseExpectedWasm.imports[7]? = some { module := "fir", name := "uset_7", params := [.i32, .i32], results := [] } := rfl
+private theorem reuseExpectedWasm_imp8 :
+    reuseExpectedWasm.imports[8]? = some { module := "fir", name := "sset_8", params := [.i32, .i32], results := [] } := rfl
+private theorem reuseExpectedWasm_imp9 :
+    reuseExpectedWasm.imports[9]? = some { module := "fir", name := "sset_9", params := [.i32, .i32], results := [] } := rfl
+
+private theorem reuseHostEnv_func0 : reuseHostEnv.funcs[0]? = some reuseHostFunc0 := rfl
+private theorem reuseHostEnv_func1 : reuseHostEnv.funcs[1]? = some reuseHostFunc1 := rfl
+private theorem reuseHostEnv_func2 : reuseHostEnv.funcs[2]? = some reuseHostFunc2 := rfl
+private theorem reuseHostEnv_func3 : reuseHostEnv.funcs[3]? = some reuseHostFunc3 := rfl
+private theorem reuseHostEnv_func4 : reuseHostEnv.funcs[4]? = some reuseHostFunc4 := rfl
+private theorem reuseHostEnv_func5 : reuseHostEnv.funcs[5]? = some reuseHostFunc5 := rfl
+private theorem reuseHostEnv_func6 : reuseHostEnv.funcs[6]? = some reuseHostFunc6 := rfl
+private theorem reuseHostEnv_func7 : reuseHostEnv.funcs[7]? = some reuseHostFunc7 := rfl
+private theorem reuseHostEnv_func8 : reuseHostEnv.funcs[8]? = some reuseHostFunc8 := rfl
+private theorem reuseHostEnv_func9 : reuseHostEnv.funcs[9]? = some reuseHostFunc9 := rfl
+
+/-! ## Section 3: Small-Step Soundness, Trace Preservation & Maximal-Run Semantics -/
+
+private theorem isReuseAtomic_emitted {inst : Wasm.Instruction} (h : isReuseAtomic inst = true) :
+    IsEmittedAtomicInstruction inst := by
+  unfold isReuseAtomic at h
+  split at h <;> first | trivial | cases h
+
 /-- Soundness: every non-terminal transition of `reuseTargetStep` is a genuine
 Talos `StructuredWasmStep`. -/
 theorem reuseTargetStep_sound
     {mod : Wasm.Module} {env : Wasm.HostEnv ReuseHostState} {stepIdx : Nat}
     {st next : StructuredWasmState ReuseHostState}
     (hStep : reuseTargetStep mod env stepIdx st = .inr next) :
-    StructuredWasmStep mod env st next := by
-  rcases st with ⟨store, ctrl, frames⟩
-  cases ctrl with
-  | halted vs =>
-      cases frames <;> cases vs <;> try (simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
-      all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
-  | breaking level locals =>
-      cases frames with
-      | nil => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-      | cons f rest =>
-          cases f with
-          | label r below rprog =>
-              cases level with
-              | zero =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLabelZero
-              | succ l =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLabelSucc
-          | loop p r below body rprog =>
-              cases level with
-              | zero =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLoopZero
-              | succ l =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLoopSucc
-          | call _ _ _ _ => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-  | returning vs =>
-      cases frames with
-      | nil =>
-          simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-          subst hStep; exact .haltReturn
-      | cons f rest =>
-          cases f with
-          | label _ _ _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .returnLabel
-          | loop _ _ _ _ _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .returnLoop
-          | call _ _ _ _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .returnCall
-  | running locals prog =>
-      cases prog with
-      | nil =>
-          cases frames with
-          | nil =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .haltFallthrough
-          | cons f rest =>
-              cases f with
-              | label _ _ _ =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .leaveLabel
-              | loop _ _ _ _ _ =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .leaveLoop
-              | call _ _ _ _ =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .leaveCall
-      | cons inst rest =>
-          cases inst with
-          | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact .enterBlock
-          | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact .enterLoop
-          | iff p r thenBody elseBody pt rt =>
-              cases pt with
-              | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              | nil =>
-                  cases rt with
-                  | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                  | nil =>
-                      rcases locals with ⟨ps, ls, vals⟩
-                      cases vals with
-                      | nil => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                      | cons v vs =>
-                          cases v with
-                          | i32 c =>
-                              by_cases hc : c = 0
-                              · subst hc
-                                simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep
-                                exact StructuredWasmStep.enterIffElse (locals := { params := ps, locals := ls, values := vs })
-                              · simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep
-                                exact StructuredWasmStep.enterIffThen (locals := { params := ps, locals := ls, values := vs }) hc
-                          | _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-          | br level =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .beginBreak
-          | ret =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .beginReturn
-          | call id =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              cases hImp : mod.imports[id]? with
-              | some imp =>
-                  rw [hImp] at hStep
-                  cases hExec : Wasm.execOne 1 mod store locals (.call id) env <;>
-                    rw [hExec] at hStep <;> try cases hStep
-                  exact .importedCall hImp hExec
-              | none =>
-                  rw [hImp] at hStep
-                  cases hFn : mod.funcs[id - mod.imports.length]? with
-                  | none => rw [hFn] at hStep; cases hStep
-                  | some fn =>
-                      rw [hFn] at hStep
-                      simp only [Sum.inr.injEq] at hStep
-                      subst hStep
-                      exact .enterCall hImp hFn
-          | _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              split at hStep
-              · rename_i hAt
-                cases hExec : Wasm.execOne 1 mod store locals _ env <;>
-                  rw [hExec] at hStep <;> try cases hStep
-                exact .atomic (isReuseAtomic_emitted hAt) hExec
-              · cases hStep
+    StructuredWasmStep mod env st next :=
+  FirTalos.GenericTargetMachine.targetStep_sound isReuseAtomic_emitted hStep
 
 private theorem execOne_reuseAtomic_preserves_host
     {mod : Wasm.Module} {env : Wasm.HostEnv ReuseHostState}
@@ -780,7 +1344,8 @@ private theorem execOne_reuseAtomic_preserves_host
     (hAt : isReuseAtomic inst = true)
     (hExec : Wasm.execOne 1 mod st locals inst env = .Fallthrough nextStore nextLocals) :
     nextStore.host = st.host := by
-  cases inst <;> try (change false = true at hAt; cases hAt)
+  unfold isReuseAtomic at hAt
+  split at hAt
   · rename_i idx
     unfold Wasm.execOne at hExec
     cases h : locals.get idx <;> rw [h] at hExec <;> cases hExec; rfl
@@ -803,6 +1368,7 @@ private theorem execOne_reuseAtomic_preserves_host
         | cons v2 rest2 =>
             cases v2 <;> cases hExec; rfl
   · unfold Wasm.execOne at hExec; cases hExec
+  · cases hAt
 
 /-- Every non-terminal step of `reuseTargetStep` on `reuseExpectedWasm` and
 `reuseHostEnv` preserves both `trace` and `world` (pure runtime imports only). -/
@@ -810,214 +1376,139 @@ theorem reuseTargetStep_preserves_trace_world
     {stepIdx : Nat} {st next : StructuredWasmState ReuseHostState}
     (hStep : reuseTargetStep reuseExpectedWasm reuseHostEnv stepIdx st = .inr next) :
     next.store.host.trace = st.store.host.trace ∧ next.store.host.world = st.store.host.world := by
-  rcases st with ⟨store, ctrl, frames⟩
-  cases ctrl with
-  | halted vs =>
-      cases frames <;> cases vs <;> try (simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
-      all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
-  | breaking level locals =>
-      cases frames with
-      | nil => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-      | cons f rest =>
-          cases f with
-          | label _ _ _ => cases level <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
-          | loop _ _ _ _ _ => cases level <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
-          | call _ _ _ _ => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-  | returning vs =>
-      cases frames with
-      | nil => simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
-      | cons f rest =>
-          cases f <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
-  | running locals prog =>
-      cases prog with
-      | nil =>
-          cases frames with
-          | nil => simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
-          | cons f rest =>
-              cases f <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
-      | cons inst rest =>
-          cases inst with
-          | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact ⟨rfl, rfl⟩
-          | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact ⟨rfl, rfl⟩
-          | iff p r thenBody elseBody pt rt =>
-              cases pt with
-              | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              | nil =>
-                  cases rt with
-                  | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                  | nil =>
-                      rcases locals with ⟨ps, ls, vals⟩
-                      cases vals with
-                      | nil => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                      | cons v vs =>
-                          cases v with
-                          | i32 c =>
-                              by_cases hc : c = 0
-                              · subst hc; simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep; exact ⟨rfl, rfl⟩
-                              · simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep; exact ⟨rfl, rfl⟩
-                          | _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-          | br level =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
-          | ret =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
-          | call id =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              cases hImp : reuseExpectedWasm.imports[id]? with
-              | none =>
-                  rw [hImp] at hStep
-                  cases hFn : reuseExpectedWasm.funcs[id - reuseExpectedWasm.imports.length]? with
-                  | none => rw [hFn] at hStep; cases hStep
-                  | some fn =>
-                      rw [hFn] at hStep
-                      simp only [Sum.inr.injEq] at hStep
-                      subst hStep; exact ⟨rfl, rfl⟩
-              | some imp =>
-                  rw [hImp] at hStep
-                  cases hExec : Wasm.execOne 1 reuseExpectedWasm store locals (.call id) reuseHostEnv with
-                  | Fallthrough nextStore nextLocals =>
-                      rw [hExec] at hStep; simp only [Sum.inr.injEq] at hStep; subst hStep
-                      unfold Wasm.execOne at hExec
-                      cases hRun : Wasm.run 0 reuseExpectedWasm id store locals.values reuseHostEnv <;>
-                        rw [hRun] at hExec <;> try cases hExec
-                      have hLt : id < 10 := by
-                        have := (List.getElem?_eq_some_iff.mp hImp).1
-                        simpa [reuseExpectedWasm] using this
-                      have hCases : id = 0 ∨ id = 1 ∨ id = 2 ∨ id = 3 ∨ id = 4 ∨
-                          id = 5 ∨ id = 6 ∨ id = 7 ∨ id = 8 ∨ id = 9 := by omega
-                      rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp0, reuseHostEnv_func0] at hRun
-                        dsimp only [reuseHostFunc0, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : readObjectField store.host.mem _ 0 <;> rw [hOp] at hRun <;> cases hRun
-                            exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp1, reuseHostEnv_func1] at hRun
-                        dsimp only [reuseHostFunc1, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : readUSizeSlot store.host.mem _ 1 <;> rw [hOp] at hRun <;> cases hRun
-                            exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp2, reuseHostEnv_func2] at hRun
-                        dsimp only [reuseHostFunc2, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : readScalarUInt32Field store.host.mem _ 2 0 <;> rw [hOp] at hRun <;> cases hRun
-                            exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp3, reuseHostEnv_func3] at hRun
-                        dsimp only [reuseHostFunc3, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : readIsShared store.host.mem _ <;> rw [hOp] at hRun <;> cases hRun
-                            exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp4, reuseHostEnv_func4] at hRun
-                        dsimp only [reuseHostFunc4, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : incrementReference store.host.mem _ 1 true <;> rw [hOp] at hRun <;> cases hRun
-                            exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp5, reuseHostEnv_func5] at hRun
-                        dsimp only [reuseHostFunc5, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : decrementReferenceOnce store.host.mem _ true <;> rw [hOp] at hRun <;> cases hRun
-                            exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp6, reuseHostEnv_func6] at hRun
-                        dsimp only [reuseHostFunc6, List.length] at hRun
-                        cases hA : (locals.values.take 1).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
-                            dsimp only at hRun
-                            cases hOp : allocateConstructor store.host.mem reuseCtorInfo _ with
-                            | ok res => rw [hOp] at hRun; cases hRun; exact ⟨rfl, rfl⟩
-                            | error err =>
-                                rw [hOp] at hRun
-                                cases err with
-                                | target tf => cases tf <;> cases hRun
-                                | _ => cases hRun
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp7, reuseHostEnv_func7] at hRun
-                        dsimp only [reuseHostFunc7, List.length] at hRun
-                        cases hA : (locals.values.take 2).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> try cases hRun
-                            cases as with
-                            | nil => cases hRun
-                            | cons b bs =>
-                                cases b <;> cases bs <;> try cases hRun
-                                dsimp only at hRun
-                                cases hOp : writeUSizeSlot store.host.mem _ 1 _ <;> rw [hOp] at hRun <;> cases hRun
-                                exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp8, reuseHostEnv_func8] at hRun
-                        dsimp only [reuseHostFunc8, List.length] at hRun
-                        cases hA : (locals.values.take 2).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> try cases hRun
-                            cases as with
-                            | nil => cases hRun
-                            | cons b bs =>
-                                cases b <;> cases bs <;> try cases hRun
-                                dsimp only at hRun
-                                cases hOp : writeScalarUInt32Field store.host.mem _ 2 0 _ <;> rw [hOp] at hRun <;> cases hRun
-                                exact ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [reuseExpectedWasm_imp9, reuseHostEnv_func9] at hRun
-                        dsimp only [reuseHostFunc9, List.length] at hRun
-                        cases hA : (locals.values.take 2).reverse with
-                        | nil => rw [hA] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hA] at hRun; cases a <;> try cases hRun
-                            cases as with
-                            | nil => cases hRun
-                            | cons b bs =>
-                                cases b <;> cases bs <;> try cases hRun
-                                dsimp only at hRun
-                                cases hOp : writeScalarUInt32Field store.host.mem _ 2 4 _ <;> rw [hOp] at hRun <;> cases hRun
-                                exact ⟨rfl, rfl⟩
-                  | _ => rw [hExec] at hStep; cases hStep
-          | _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              split at hStep
-              · rename_i hAt
-                cases hExec : Wasm.execOne 1 reuseExpectedWasm store locals _ reuseHostEnv <;>
-                  rw [hExec] at hStep <;> try cases hStep
-                have hHost := execOne_reuseAtomic_preserves_host hAt hExec
-                exact ⟨by rw [hHost], by rw [hHost]⟩
-              · cases hStep
+  refine FirTalos.GenericTargetMachine.targetStep_store_rel
+    (P := fun s₁ s₂ => s₂.host.trace = s₁.host.trace ∧ s₂.host.world = s₁.host.world)
+    (fun _ => ⟨rfl, rfl⟩) ?_ ?_ hStep
+  · intro id imp locals nextStore nextLocals hImp hExec
+    unfold Wasm.execOne at hExec
+    cases hRun : Wasm.run 0 reuseExpectedWasm id st.store locals.values reuseHostEnv <;>
+      rw [hRun] at hExec <;> try cases hExec
+    have hLt : id < 10 := by
+      have := (List.getElem?_eq_some_iff.mp hImp).1
+      simpa [reuseExpectedWasm] using this
+    have hCases : id = 0 ∨ id = 1 ∨ id = 2 ∨ id = 3 ∨ id = 4 ∨
+        id = 5 ∨ id = 6 ∨ id = 7 ∨ id = 8 ∨ id = 9 := by omega
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp0, reuseHostEnv_func0] at hRun
+      dsimp only [reuseHostFunc0, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : readObjectField st.store.host.mem _ 0 <;> rw [hOp] at hRun <;> cases hRun
+          exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp1, reuseHostEnv_func1] at hRun
+      dsimp only [reuseHostFunc1, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : readUSizeSlot st.store.host.mem _ 1 <;> rw [hOp] at hRun <;> cases hRun
+          exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp2, reuseHostEnv_func2] at hRun
+      dsimp only [reuseHostFunc2, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : readScalarUInt32Field st.store.host.mem _ 2 0 <;> rw [hOp] at hRun <;> cases hRun
+          exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp3, reuseHostEnv_func3] at hRun
+      dsimp only [reuseHostFunc3, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : readIsShared st.store.host.mem _ <;> rw [hOp] at hRun <;> cases hRun
+          exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp4, reuseHostEnv_func4] at hRun
+      dsimp only [reuseHostFunc4, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : incrementReference st.store.host.mem _ 1 true <;> rw [hOp] at hRun <;> cases hRun
+          exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp5, reuseHostEnv_func5] at hRun
+      dsimp only [reuseHostFunc5, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : decrementReferenceOnce st.store.host.mem _ true <;> rw [hOp] at hRun <;> cases hRun
+          exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp6, reuseHostEnv_func6] at hRun
+      dsimp only [reuseHostFunc6, List.length] at hRun
+      cases hA : (locals.values.take 1).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> cases as <;> try cases hRun
+          dsimp only at hRun
+          cases hOp : allocateConstructor st.store.host.mem reuseCtorInfo _ with
+          | ok res => rw [hOp] at hRun; cases hRun; exact ⟨rfl, rfl⟩
+          | error err =>
+              rw [hOp] at hRun
+              cases err with
+              | target tf => cases tf <;> cases hRun
+              | _ => cases hRun
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp7, reuseHostEnv_func7] at hRun
+      dsimp only [reuseHostFunc7, List.length] at hRun
+      cases hA : (locals.values.take 2).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> try cases hRun
+          cases as with
+          | nil => cases hRun
+          | cons b bs =>
+              cases b <;> cases bs <;> try cases hRun
+              dsimp only at hRun
+              cases hOp : writeUSizeSlot st.store.host.mem _ 1 _ <;> rw [hOp] at hRun <;> cases hRun
+              exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp8, reuseHostEnv_func8] at hRun
+      dsimp only [reuseHostFunc8, List.length] at hRun
+      cases hA : (locals.values.take 2).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> try cases hRun
+          cases as with
+          | nil => cases hRun
+          | cons b bs =>
+              cases b <;> cases bs <;> try cases hRun
+              dsimp only at hRun
+              cases hOp : writeScalarUInt32Field st.store.host.mem _ 2 0 _ <;> rw [hOp] at hRun <;> cases hRun
+              exact ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [reuseExpectedWasm_imp9, reuseHostEnv_func9] at hRun
+      dsimp only [reuseHostFunc9, List.length] at hRun
+      cases hA : (locals.values.take 2).reverse with
+      | nil => rw [hA] at hRun; cases hRun
+      | cons a as =>
+          rw [hA] at hRun; cases a <;> try cases hRun
+          cases as with
+          | nil => cases hRun
+          | cons b bs =>
+              cases b <;> cases bs <;> try cases hRun
+              dsimp only at hRun
+              cases hOp : writeScalarUInt32Field st.store.host.mem _ 2 4 _ <;> rw [hOp] at hRun <;> cases hRun
+              exact ⟨rfl, rfl⟩
+  · intro inst locals nextStore nextLocals hAt hExec
+    have hHost := execOne_reuseAtomic_preserves_host hAt hExec
+    exact ⟨by rw [hHost], by rw [hHost]⟩
 
 /-- Shared executable step family for this control and host environment. -/
 def reuseTargetMachineStep (n : Nat) (st : StructuredWasmState ReuseHostState) :=
@@ -1112,19 +1603,6 @@ theorem ReuseTargetRuns.unique {st b c}
 
 /-! ## Section 4: Source/Target Contract Definitions & Strict `ReuseValidCut` -/
 
-/-- Source input to `updateReuseBox` in `Fir.LeanIR.Spec`. -/
-structure ReuseSourceInput where
-  boxLoc : Spec.Location
-  newMod : UInt32
-  rt : Spec.Runtime .bits32
-
-/-- Concrete Talos Wasm32 start configuration for `updateReuseBox`. -/
-structure ReuseTargetInit where
-  boxWord : Word32
-  newMod : UInt32
-  mem : MemoryState
-  world : Nat
-
 /-- Canonical Talos entry state for `updateReuseBox` (function index 10 = `funcs[0]`).
 Wasm calling convention pushes parameters in order so stack top is `newMod`
 above `boxWord`; `functionEntry` reverses `args.take 2` into locals `[boxWord, newMod]`. -/
@@ -1133,31 +1611,6 @@ def reuseTargetStart (init : ReuseTargetInit) : StructuredWasmState ReuseHostSta
     reuseExpectedWasm.funcs[0]!
     (reuseInitialStore init.mem init.world)
     [.i32 init.newMod, .i32 (UInt32.ofNat init.boxWord.value)]
-
-/-- Indexed finite prefix of deterministic Talos execution on an arbitrary
-compiled module `mod`. -/
-def reuseTargetAtTimeFor (mod : Wasm.Module)
-    (st : StructuredWasmState ReuseHostState) :
-    Nat → Sum ReuseTargetBehavior (StructuredWasmState ReuseHostState)
-  | 0 => .inr st
-  | n + 1 =>
-      match reuseTargetAtTimeFor mod st n with
-      | .inl b => .inl b
-      | .inr s => reuseTargetStep mod reuseHostEnv n s
-
-/-- Infinite path of deterministic Talos execution on an arbitrary module `mod`. -/
-structure ReuseTargetPathFor (mod : Wasm.Module)
-    (st : StructuredWasmState ReuseHostState)
-    (states : Nat → StructuredWasmState ReuseHostState) : Prop where
-  start : states 0 = st
-  follows : ∀ n, reuseTargetStep mod reuseHostEnv n (states n) = .inr (states (n + 1))
-
-/-- Maximal-run behavioral semantics on an arbitrary compiled module `mod`. -/
-inductive ReuseTargetRunsFor (mod : Wasm.Module)
-    (st : StructuredWasmState ReuseHostState) : ReuseTargetBehavior → Prop where
-  | finite {n b} : reuseTargetAtTimeFor mod st n = .inl b → ReuseTargetRunsFor mod st b
-  | silent {states} : ReuseTargetPathFor mod st states →
-      ReuseTargetRunsFor mod st (.silentDiverges st.store.host.trace st.store.host.world)
 
 /-- Resolve export index `exp` in `mod` and construct the canonical Talos entry
 state for `init`. Returns `none` if `exp` is an import or out of range. -/
@@ -1400,7 +1853,7 @@ def ReuseFitsHeadroom (input : ReuseSourceInput) (init : ReuseTargetInit) : Prop
 section Simulation
 
 private theorem reuseProgram_find_entry :
-    reuseProgram.findDecl? reuseEntryName = some reuseProgram.decls[0]! := by cbv
+    reuseProgram.findDecl? reuseEntryName = some reuseProgram.decls[0]! := rfl
 
 private theorem array_mapM_singleton {α β ε : Type} (f : α → Except ε β) (a : α) (b : β)
     (h : f a = .ok b) : (#[a]).mapM f = .ok #[b] := by

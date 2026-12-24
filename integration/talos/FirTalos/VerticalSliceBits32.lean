@@ -37,83 +37,271 @@ open Fir.LeanIR Fir.Compiler Fir.Compiler.VerticalSliceBits32
 open Fir.Wasm Fir.Wasm.Concrete
 open FirTalos FirTalos.Correctness FirTalos.ValidateLaws
 
-open private firstDuplicateIndexed? validateModuleShapeWithIndex
-  validateLazyCacheInitializers validateFunctionWithIndex from Fir.Wasm.Validate
+open private firstDuplicateIndexed? hashSetOfArray validateModuleShapeWithIndex
+  validateLazyCacheInitializers validateFunctionWithIndex insertDeclarationCall
+  checkBinaryPhysical from Fir.Wasm.Validate
+open private sliceCollectRuntimeOps from Fir.Compiler.VerticalSliceBits32
+open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
+  from Init.Data.ToString.Name
 
 namespace FirTalos.VerticalSliceBits32
+
+/-! ## Section 0: Data Types (Top-of-File) -/
+
+/-- Typed trap causes surfaced by concrete runtime and external host imports. -/
+inductive SliceTrapReason where
+  | heapExhausted (info : LCNF.CtorInfo) (fields : Array Word32) (requestedEnd : Nat)
+  | externalRefusal (name : Name) (message : String)
+  | externalPanic (message : String)
+  | runtimeFault (message : String)
+
+/-- Host store state threaded through Talos `Wasm.Store SliceHostState`. -/
+structure SliceHostState where
+  mem : MemoryState
+  world : Nat
+  trace : Array (Spec.Event .bits32) := #[]
+  lastTrap? : Option SliceTrapReason := none
+
+/-- Target-side reply for the public host import `slicePulse`.
+The post-call world is `event.worldAfter` by construction. -/
+inductive SliceTargetReply where
+  | ok (result : Word32) (mem : MemoryState) (event : Spec.Event .bits32)
+  | refuse (reason : String)
+  | panic (message : String)
+
+/-- Source input to `sliceEntry` in `Fir.LeanIR.Spec`. -/
+structure SliceSourceInput where
+  mode : UInt8
+  arg : Spec.Value .bits32
+  rt : Spec.Runtime .bits32
+
+/-- Concrete Talos Wasm32 start configuration for `sliceEntry`. -/
+structure SliceTargetInit where
+  mode : UInt8
+  argWord : Word32
+  mem : MemoryState
+  world : Nat
+
+private inductive SmallWasmInstr where
+  | localGet (idx : Nat)
+  | localSet (idx : Nat)
+  | const (v : UInt32)
+  | constI64 (v : UInt64)
+  | eq
+  | eqI64
+  | call (id : Nat)
+  | br (l : Nat)
+  | ret
+  | unreachable
+  | block (p r : Nat) (body : List SmallWasmInstr) (pt rt : List Wasm.ValueType)
+  | iff (p r : Nat) (t e : List SmallWasmInstr) (pt rt : List Wasm.ValueType)
+
+/-- One lockstep iteration snapshot of `pulseLoop` across source and target. -/
+private structure PulseSnapshot where
+  payload : Nat
+  bound : payload ≤ WordSize.bits32.maxTaggedPayload
+  heap : Spec.Heap .bits32
+  mem : MemoryState
+  addrMap : AddrMap
+  world : Nat
+  trace : Array (Spec.Event .bits32)
+  heapRel : SpecHeapRel heap mem addrMap
+  traceAllPulse : ∀ i (hi : i < trace.size), (GetElem.getElem trace i hi).name = slicePulseName
 
 /-! ## Section 1: Verified Adaptation, `TargetBackend .bits32`, and `CompiledArtifact` -/
 
 section Adaptation
 
-private theorem bool_rec_ff (b : Bool) : Bool.rec false false b = false := by
-  cases b <;> rfl
+private def exceptIsOk {ε α : Type} : Except ε α → Bool
+  | .ok _ => true
+  | .error _ => false
 
-private theorem bool_rec_tt (b : Bool) : Bool.rec true true b = true := by
-  cases b <;> rfl
+private theorem except_eq_ok_unit {ε : Type} {e : Except ε Unit} (h : exceptIsOk e = true) :
+    e = .ok () := by
+  cases e with
+  | ok u => cases u; rfl
+  | error _ => cases h
+
+private def listEqBy {α : Type} (eq : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | a :: as, b :: bs => eq a b && listEqBy eq as bs
+  | _, _ => false
+
+private theorem listEqBy_eq {α : Type} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) :
+    ∀ {xs ys : List α}, listEqBy eq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by
+      simp only [listEqBy, Bool.and_eq_true] at h
+      rw [heq h.1, listEqBy_eq heq h.2]
+
+private theorem arrayEqBy_eq {α : Type} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) {xs ys : Array α}
+    (h : listEqBy eq xs.toList ys.toList = true) : xs = ys := by
+  cases xs; cases ys
+  exact congrArg Array.mk (listEqBy_eq heq h)
+
+private def exceptOkEq {ε α : Type} (eq : α → α → Bool) (e : Except ε α) (expected : α) : Bool :=
+  match e with
+  | .ok a => eq a expected
+  | .error _ => false
+
+private theorem exceptOkEq_eq {ε α : Type} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) {e : Except ε α} {expected : α}
+    (h : exceptOkEq eq e expected = true) : e = .ok expected := by
+  cases e with
+  | error _ => cases h
+  | ok a => exact congrArg Except.ok (heq h)
+
+private theorem escapePart_of_toList (s : String)
+    (h1 : 0 < s.utf8ByteSize)
+    (h2 : Lean.isIdFirst (s.front?.getD 'A') = true)
+    (h3 : (s.toRawSubstring.drop 1).toSlice?.get!.copy.toList.all Lean.isIdRest = true) :
+    Lean.Name.escapePart s false = some s := by
+  have hall : (s.toRawSubstring.drop 1).all Lean.isIdRest = true := by
+    rw [Substring.Raw.all, String.Slice.all_bool_eq]
+    exact h3
+  simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, h1, h2, hall]
+
+private theorem name_toString_4 (s1 s2 s3 s4 : String)
+    (e1 : Lean.Name.escapePart s1 false = some s1)
+    (e2 : Lean.Name.escapePart s2 false = some s2)
+    (e3 : Lean.Name.escapePart s3 false = some s3)
+    (e4 : Lean.Name.escapePart s4 false = some s4) :
+    (Name.str (Name.str (Name.str (Name.str .anonymous s1) s2) s3) s4).toString =
+      s1 ++ "." ++ s2 ++ "." ++ s3 ++ "." ++ s4 := by
+  unfold Name.toString Name.toStringWithToken
+  generalize (true && _ && _ && _) = esc
+  cases esc <;> simp [Name.toStringWithSep, Lean.Name.toStringWithSep.maybeEscape, e1, e2, e3, e4]
+
+private theorem escapePart_Fir : Lean.Name.escapePart "Fir" false = some "Fir" :=
+  escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel)
+
+private theorem escapePart_Compiler : Lean.Name.escapePart "Compiler" false = some "Compiler" :=
+  escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel)
+
+private theorem escapePart_VerticalSliceBits32 :
+    Lean.Name.escapePart "VerticalSliceBits32" false = some "VerticalSliceBits32" :=
+  escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel)
 
 theorem sliceEntryName_toString :
-    sliceEntryName.toString = "Fir.Compiler.VerticalSliceBits32.sliceEntry" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "sliceEntry" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
+    sliceEntryName.toString = "Fir.Compiler.VerticalSliceBits32.sliceEntry" :=
+  name_toString_4 "Fir" "Compiler" "VerticalSliceBits32" "sliceEntry"
+    escapePart_Fir escapePart_Compiler escapePart_VerticalSliceBits32
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
 
 theorem sliceWrapBoxName_toString :
-    sliceWrapBoxName.toString = "Fir.Compiler.VerticalSliceBits32.wrapBox" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "wrapBox" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
+    sliceWrapBoxName.toString = "Fir.Compiler.VerticalSliceBits32.wrapBox" :=
+  name_toString_4 "Fir" "Compiler" "VerticalSliceBits32" "wrapBox"
+    escapePart_Fir escapePart_Compiler escapePart_VerticalSliceBits32
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
 
 theorem sliceUnwrapBoxName_toString :
-    sliceUnwrapBoxName.toString = "Fir.Compiler.VerticalSliceBits32.unwrapBox" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "unwrapBox" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
+    sliceUnwrapBoxName.toString = "Fir.Compiler.VerticalSliceBits32.unwrapBox" :=
+  name_toString_4 "Fir" "Compiler" "VerticalSliceBits32" "unwrapBox"
+    escapePart_Fir escapePart_Compiler escapePart_VerticalSliceBits32
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
 
 theorem sliceSpinSilentName_toString :
-    sliceSpinSilentName.toString = "Fir.Compiler.VerticalSliceBits32.spinSilent" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "spinSilent" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
+    sliceSpinSilentName.toString = "Fir.Compiler.VerticalSliceBits32.spinSilent" :=
+  name_toString_4 "Fir" "Compiler" "VerticalSliceBits32" "spinSilent"
+    escapePart_Fir escapePart_Compiler escapePart_VerticalSliceBits32
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
 
 theorem slicePulseLoopName_toString :
-    slicePulseLoopName.toString = "Fir.Compiler.VerticalSliceBits32.pulseLoop" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "pulseLoop" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
+    slicePulseLoopName.toString = "Fir.Compiler.VerticalSliceBits32.pulseLoop" :=
+  name_toString_4 "Fir" "Compiler" "VerticalSliceBits32" "pulseLoop"
+    escapePart_Fir escapePart_Compiler escapePart_VerticalSliceBits32
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
 
 theorem slicePulseName_toString :
-    slicePulseName.toString = "Fir.Compiler.VerticalSliceBits32.slicePulse" := by
-  cbv
-  simp only [bool_rec_ff, Bool.false_eq_true, ↓reduceIte]
-  cases String.Internal.contains "slicePulse" '✝' <;>
-    (cbv; try simp only [bool_rec_tt, ↓reduceIte]; try cbv)
+    slicePulseName.toString = "Fir.Compiler.VerticalSliceBits32.slicePulse" :=
+  name_toString_4 "Fir" "Compiler" "VerticalSliceBits32" "slicePulse"
+    escapePart_Fir escapePart_Compiler escapePart_VerticalSliceBits32
+    (escapePart_of_toList _ (by decide) (by decide +kernel) (by decide +kernel))
 
-local instance : LawfulBEq LCNF.LitValue where
-  rfl := by intro a; cases a <;> simp [BEq.beq, LCNF.instBEqLitValue.beq]
-  eq_of_beq := by intro a b h; cases a <;> cases b <;> simp_all [BEq.beq, LCNF.instBEqLitValue.beq]
+private def splitOnDotFuel : Nat → String → String.Pos.Raw → String.Pos.Raw → List String → List String
+  | 0, _, _, _, r => r.reverse
+  | fuel + 1, s, b, i, r =>
+      if String.Pos.Raw.atEnd s i then
+        (String.Pos.Raw.extract s b i :: r).reverse
+      else
+        if String.Pos.Raw.get s i == '.' then
+          let i' := String.Pos.Raw.next s i
+          splitOnDotFuel fuel s i' i' (String.Pos.Raw.extract s b (i'.unoffsetBy ⟨1⟩) :: r)
+        else
+          splitOnDotFuel fuel s b (String.Pos.Raw.next s i) r
 
-local instance : LawfulBEq LCNF.CtorInfo where
+private theorem splitOnAux_dot_eq_fuel (fuel : Nat) (s : String) (b i : String.Pos.Raw) (r : List String)
+    (hFuel : s.utf8ByteSize - i.byteIdx < fuel) :
+    s.splitOnAux "." b i 0 r = splitOnDotFuel fuel s b i r := by
+  induction fuel generalizing b i r with
+  | zero => omega
+  | succ fuel ih =>
+      rw [String.splitOnAux.eq_1, splitOnDotFuel]
+      by_cases hEnd : String.Pos.Raw.atEnd s i = true
+      · simp [hEnd]
+      · have hEndF : String.Pos.Raw.atEnd s i = false := by
+          cases h : String.Pos.Raw.atEnd s i <;> simp_all
+        have hLt : i.byteIdx < s.utf8ByteSize := by
+          unfold String.Pos.Raw.atEnd at hEndF
+          simp only [decide_eq_false_iff_not, Nat.not_le] at hEndF
+          exact hEndF
+        have hNextGt : i.byteIdx < (String.Pos.Raw.next s i).byteIdx := by
+          have := String.Pos.Raw.lt_next s i
+          exact this
+        have hGetDot : String.Pos.Raw.get "." 0 = '.' := by decide
+        have hNextDot : String.Pos.Raw.next "." 0 = ⟨1⟩ := by decide
+        have hAtEndDot : String.Pos.Raw.atEnd "." ⟨1⟩ = true := by decide
+        have hUnoff0 : i.unoffsetBy 0 = i := by
+          cases i; simp [String.Pos.Raw.unoffsetBy]
+        simp only [hEndF, Bool.false_eq_true, ↓reduceIte, hGetDot, hNextDot, hAtEndDot, hUnoff0]
+        by_cases hEq : (String.Pos.Raw.get s i == '.') = true
+        · simp only [hEq, ↓reduceIte]
+          exact ih _ _ _ (by omega)
+        · have hEqF : (String.Pos.Raw.get s i == '.') = false := by
+            cases h : (String.Pos.Raw.get s i == '.') <;> simp_all
+          simp only [hEqF, Bool.false_eq_true, ↓reduceIte]
+          exact ih _ _ _ (by omega)
+
+private theorem slicePulseName_spelling :
+    Fir.Wasm.Symbol.spelling slicePulseName = "Fir.Compiler.VerticalSliceBits32.slicePulse" := by
+  have hSplit : "Fir.Compiler.VerticalSliceBits32.slicePulse".splitOn "." =
+      ["Fir", "Compiler", "VerticalSliceBits32", "slicePulse"] := by
+    unfold String.splitOn
+    have hNe : ("." == "") = false := by decide
+    simp only [hNe, Bool.false_eq_true, ↓reduceIte]
+    rw [splitOnAux_dot_eq_fuel 50 _ 0 0 [] (by decide)]
+    decide +kernel
+  have hN1 : "Fir".toNat? = none := by cbv
+  have hN2 : "Compiler".toNat? = none := by cbv
+  have hN3 : "VerticalSliceBits32".toNat? = none := by cbv
+  have hN4 : "slicePulse".toNat? = none := by cbv
+  have hStarts : "Fir.Compiler.VerticalSliceBits32.slicePulse".startsWith "#fir$" = false := by decide +kernel
+  have hOrd : Fir.Wasm.Symbol.ordinary slicePulseName = true := by
+    unfold Fir.Wasm.Symbol.ordinary
+    rw [slicePulseName_toString]
+    simp only [hStarts, Bool.not_false, Bool.and_true]
+    change (List.foldl (fun parent part => match part.toNat? with
+      | some n => Name.num parent n | none => Name.str parent part)
+      .anonymous ("Fir.Compiler.VerticalSliceBits32.slicePulse".splitOn ".") == slicePulseName) = true
+    rw [hSplit]
+    simp only [List.foldl_cons, List.foldl_nil, hN1, hN2, hN3, hN4]
+    decide
+  simp [Fir.Wasm.Symbol.spelling, hOrd, slicePulseName_toString]
+
+local instance : LawfulBEq ImportKey where
   rfl := by
-    intro a
-    change ((a.name == a.name) && ((a.cidx == a.cidx) &&
-      ((a.size == a.size) && ((a.usize == a.usize) && (a.ssize == a.ssize))))) = true
-    simp
+    intro a; cases a with
+    | runtime op => exact beq_self_eq_true op
+    | external n => exact beq_self_eq_true n
   eq_of_beq := by
     intro a b h
-    change ((a.name == b.name) && ((a.cidx == b.cidx) &&
-      ((a.size == b.size) && ((a.usize == b.usize) && (a.ssize == b.ssize))))) = true at h
-    cases a; cases b
-    simpa [Bool.and_eq_true] using h
-
-deriving instance ReflBEq, LawfulBEq for AbiKind
-deriving instance ReflBEq, LawfulBEq for RuntimeOp
-deriving instance ReflBEq, LawfulBEq for ImportKey
+    cases a <;> cases b
+    · exact congrArg ImportKey.runtime (LawfulBEq.eq_of_beq h)
+    · cases h
+    · cases h
+    · exact congrArg ImportKey.external (LawfulBEq.eq_of_beq h)
 
 local instance : LawfulHashable ImportKey where
   hash_eq := by
@@ -131,7 +319,8 @@ private theorem sliceNoDupImportKeys :
        .runtime (.allocCtor sliceWrapCtorInfo #[.tobject] .object),
        .runtime .getTag,
        .runtime (.objectProj 0 .tobject),
-       .external slicePulseName] := by cbv
+       .external slicePulseName] :=
+    listEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
   rw [hList]
   simp [List.nodup_cons]
 
@@ -139,8 +328,8 @@ private theorem sliceNoDupFunctionNames :
     firstDuplicateIndexed? (sliceExpectedWasmModule.functions.map (·.name)) = none := by
   apply firstDuplicateIndexed_eq_none_of_nodup
   have hList : (sliceExpectedWasmModule.functions.map (·.name)).toList =
-      [sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName, sliceSpinSilentName, slicePulseLoopName] := by
-    cbv
+      [sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName, sliceSpinSilentName, slicePulseLoopName] :=
+    listEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
   rw [hList]
   simp [List.nodup_cons, sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName,
     sliceSpinSilentName, slicePulseLoopName]
@@ -159,15 +348,136 @@ private theorem sliceNoDupInitializers :
   apply firstDuplicateIndexed_eq_none_of_nodup
   simp [sliceExpectedWasmModule]
 
+private theorem firstDuplicateIndexed_empty [BEq α] [Hashable α] :
+    firstDuplicateIndexed? (#[] : Array α) = none := by
+  unfold firstDuplicateIndexed?
+  rfl
+
+private theorem foldl_hashSet_insert_contains [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α]
+    (xs : List α) (s : Std.HashSet α) (x : α) (h : s.contains x = true ∨ x ∈ xs) :
+    (xs.foldl (fun acc a => acc.insert a) s).contains x = true := by
+  induction xs generalizing s with
+  | nil => simpa using h
+  | cons a rest ih =>
+      simp only [List.foldl_cons]
+      apply ih
+      rcases h with hs | hm
+      · exact Or.inl (by simp [Std.HashSet.contains_insert, hs])
+      · rcases List.mem_cons.mp hm with rfl | hm'
+        · exact Or.inl (by simp [Std.HashSet.contains_insert])
+        · exact Or.inr hm'
+
+private theorem hashSetOfArray_contains_of_mem [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α]
+    (xs : Array α) (x : α) (h : x ∈ xs.toList) :
+    (hashSetOfArray xs).contains x = true := by
+  unfold hashSetOfArray
+  rw [← Array.foldl_toList]
+  exact foldl_hashSet_insert_contains xs.toList _ x (Or.inr h)
+
 private theorem sliceShapeValid :
     validateModuleShapeWithIndex sliceExpectedWasmModule.checkIndex sliceExpectedWasmModule = .ok () := by
+  have noDupEmptyName : firstDuplicateIndexed? (#[] : Array Name) = none :=
+    firstDuplicateIndexed_empty
+  have noDupEmptyDesc : firstDuplicateIndexed? (#[] : Array (Array AbiKind)) = none :=
+    firstDuplicateIndexed_empty
+  have hImpNames : (sliceExpectedWasmModule.imports.map fun imp => (imp.moduleName, imp.itemName)) =
+      #[("fir", "inc_0"), ("fir", "dec_1"), ("fir", "alloc_ctor_2"),
+        ("fir", "get_tag_3"), ("fir", "oproj_4"),
+        ("lean.extern", "Fir.Compiler.VerticalSliceBits32.slicePulse")] := by
+    simp only [sliceExpectedWasmModule, slicePulseName_spelling]
+    exact arrayEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have noDupImpNames : firstDuplicateIndexed?
+      #[("fir", "inc_0"), ("fir", "dec_1"), ("fir", "alloc_ctor_2"),
+        ("fir", "get_tag_3"), ("fir", "oproj_4"),
+        ("lean.extern", "Fir.Compiler.VerticalSliceBits32.slicePulse")] = none :=
+    firstDuplicateIndexed_eq_none_of_nodup _ (by simp [List.nodup_cons])
+  have hExtNames : sliceExpectedWasmModule.imports.filterMap (·.declaration?) = #[slicePulseName] :=
+    arrayEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have hDeclNames : (#[slicePulseName] ++ sliceExpectedWasmModule.functions.map (·.name)) =
+      #[slicePulseName, sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName,
+        sliceSpinSilentName, slicePulseLoopName] :=
+    arrayEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have noDupDecls : firstDuplicateIndexed?
+      #[slicePulseName, sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName,
+        sliceSpinSilentName, slicePulseLoopName] = none :=
+    firstDuplicateIndexed_eq_none_of_nodup _ (by
+      simp [List.nodup_cons, slicePulseName, sliceEntryName, sliceWrapBoxName,
+        sliceUnwrapBoxName, sliceSpinSilentName, slicePulseLoopName])
+  have hFnNames : (sliceExpectedWasmModule.functions.map (·.name)).toList =
+      [sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName, sliceSpinSilentName, slicePulseLoopName] :=
+    listEqBy_eq (fun h => LawfulBEq.eq_of_beq h) (by decide +kernel)
+  have hClosCheck :
+      (forIn sliceExpectedWasmModule.runtimeOperations () fun (operation : RuntimeOp) () =>
+        (do
+          if let some name := operation.closureTarget? then
+            unless (hashSetOfArray sliceExpectedWasmModule.closureDispatch).contains name do
+              throw (SymbolicError.missingClosureTarget name)
+          if let some descriptor := operation.closureDescriptor? then
+            unless (hashSetOfArray sliceExpectedWasmModule.closureDescriptors).contains descriptor do
+              throw (SymbolicError.missingClosureDescriptor descriptor)
+          pure (ForInStep.yield ()) : Except SymbolicError (ForInStep Unit))) = Except.ok () := by
+    rw [← Array.forIn_toList]
+    have hOps : sliceExpectedWasmModule.runtimeOperations.toList.all
+        (fun op => op.closureTarget?.isNone && op.closureDescriptor?.isNone) = true := by
+      decide +kernel
+    have go : ∀ (ops : List RuntimeOp),
+        ops.all (fun op => op.closureTarget?.isNone && op.closureDescriptor?.isNone) = true →
+        (forIn ops () fun (operation : RuntimeOp) () =>
+          (do
+            if let some name := operation.closureTarget? then
+              unless (hashSetOfArray sliceExpectedWasmModule.closureDispatch).contains name do
+                throw (SymbolicError.missingClosureTarget name)
+            if let some descriptor := operation.closureDescriptor? then
+              unless (hashSetOfArray sliceExpectedWasmModule.closureDescriptors).contains descriptor do
+                throw (SymbolicError.missingClosureDescriptor descriptor)
+            pure (ForInStep.yield ()) : Except SymbolicError (ForInStep Unit))) = Except.ok () := by
+      intro ops hall
+      induction ops with
+      | nil => rfl
+      | cons op rest ih =>
+          simp only [List.all_cons, Bool.and_eq_true, Option.isNone_iff_eq_none] at hall
+          simp only [List.forIn_cons, hall.1.1, hall.1.2, pure, Except.pure, Bind.bind, Except.bind]
+          exact ih hall.2
+    exact go _ hOps
   unfold validateModuleShapeWithIndex
-  simp only [sliceNoDupImportKeys, sliceNoDupFunctionNames, sliceNoDupExports, sliceNoDupInitializers]
-  cbv
+  simp only [sliceNoDupImportKeys, sliceNoDupFunctionNames, sliceNoDupExports,
+    sliceNoDupInitializers, hImpNames, noDupImpNames, hExtNames, hDeclNames, noDupDecls]
+  have hCD : sliceExpectedWasmModule.closureDispatch = #[] := rfl
+  have hCDesc : sliceExpectedWasmModule.closureDescriptors = #[] := rfl
+  simp only [hCD, hCDesc, noDupEmptyName, noDupEmptyDesc, Bind.bind, Except.bind,
+    pure, Except.pure]
+  erw [hClosCheck]
+  have hExpLoop :
+      (forIn sliceExpectedWasmModule.exports () fun (name : Name) () =>
+        (do
+          unless (hashSetOfArray (sliceExpectedWasmModule.functions.map (·.name))).contains name do
+            throw (SymbolicError.unknownExport name)
+          pure (ForInStep.yield ()) : Except SymbolicError (ForInStep Unit))) = Except.ok () := by
+    rw [← Array.forIn_toList]
+    have hExpList : sliceExpectedWasmModule.exports.toList =
+        [sliceEntryName, sliceWrapBoxName, sliceUnwrapBoxName, sliceSpinSilentName, slicePulseLoopName] := rfl
+    rw [hExpList]
+    have hC0 : (hashSetOfArray (sliceExpectedWasmModule.functions.map (·.name))).contains sliceEntryName = true :=
+      hashSetOfArray_contains_of_mem _ _ (by rw [hFnNames]; simp)
+    have hC1 : (hashSetOfArray (sliceExpectedWasmModule.functions.map (·.name))).contains sliceWrapBoxName = true :=
+      hashSetOfArray_contains_of_mem _ _ (by rw [hFnNames]; simp)
+    have hC2 : (hashSetOfArray (sliceExpectedWasmModule.functions.map (·.name))).contains sliceUnwrapBoxName = true :=
+      hashSetOfArray_contains_of_mem _ _ (by rw [hFnNames]; simp)
+    have hC3 : (hashSetOfArray (sliceExpectedWasmModule.functions.map (·.name))).contains sliceSpinSilentName = true :=
+      hashSetOfArray_contains_of_mem _ _ (by rw [hFnNames]; simp)
+    have hC4 : (hashSetOfArray (sliceExpectedWasmModule.functions.map (·.name))).contains slicePulseLoopName = true :=
+      hashSetOfArray_contains_of_mem _ _ (by rw [hFnNames]; simp)
+    simp only [List.forIn_cons, List.forIn_nil, hC0, hC1, hC2, hC3, hC4, ↓reduceIte,
+      pure, Except.pure, Bind.bind, Except.bind]
+  erw [hExpLoop]
+  have hOpsEq : collectRuntimeOps sliceExpectedWasmModule.functions =
+      sliceExpectedWasmModule.runtimeOperations := sliceCollectRuntimeOps
+  rw [hOpsEq]
+  exact except_eq_ok_unit (by decide +kernel)
 
 private theorem sliceCacheValid :
-    validateLazyCacheInitializers sliceExpectedWasmModule = .ok () := by
-  cbv
+    validateLazyCacheInitializers sliceExpectedWasmModule = .ok () :=
+  except_eq_ok_unit (by decide +kernel)
 
 private def uFVar (n : Nat) : FVarId := ⟨Name.num `_uniq n⟩
 
@@ -177,61 +487,357 @@ private theorem uFVar_ne {a b : Nat} (h : a ≠ b) : uFVar a ≠ uFVar b := by
   injection hn with _ hab
   exact h hab
 
--- Function validation reads the import key and signature. Computing the
--- wire name at every instruction obscures that independence.
-attribute [local cbv_opaque] Fir.Wasm.Symbol.spelling in
+private def fvarEq (a b : FVarId) : Bool := a.name == b.name
+
+private theorem fvarEq_eq {a b : FVarId} (h : fvarEq a b = true) : a = b := by
+  cases a; cases b
+  exact congrArg FVarId.mk (LawfulBEq.eq_of_beq h)
+
+mutual
+private def isUsedFirInstr : Fir.Wasm.Instruction → Bool
+  | .i32Const _ _ | .i64Const _ _ | .localGet _ | .localGetObject _ | .localSet _
+  | .call _ | .i32Eq | .i64Eq | .br _ | .ret | .unreachable => true
+  | .block _ body => isUsedFirCode body
+  | .ifElse t e => isUsedFirCode t && isUsedFirCode e
+  | _ => false
+
+private def isUsedFirCode : List Fir.Wasm.Instruction → Bool
+  | [] => true
+  | inst :: rest => isUsedFirInstr inst && isUsedFirCode rest
+end
+
+mutual
+private theorem checkInstruction_eq_of_used
+    {c₁ c₂ : CheckContext}
+    (hFunc : c₁.function = c₂.function)
+    (hLabels : c₁.labels = c₂.labels)
+    (hLoc : ∀ id, c₁.localKind? id = c₂.localKind? id)
+    (hCall : ∀ tgt, c₁.callSignature? tgt = c₂.callSignature? tgt)
+    (stack? : Option OperandStack) (inst : Fir.Wasm.Instruction)
+    (hUsed : isUsedFirInstr inst = true) :
+    checkInstruction c₁ stack? inst = checkInstruction c₂ stack? inst := by
+  unfold isUsedFirInstr at hUsed
+  split at hUsed
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction, hFunc, hLoc]
+  · simp only [checkInstruction, hFunc, hLoc]
+  · simp only [checkInstruction, hFunc, hLoc]
+  · simp only [checkInstruction, hFunc, hCall]
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction, checkBinaryPhysical, hFunc]
+  · simp only [checkInstruction, CheckContext.findLabel?, hFunc, hLabels]
+  · simp only [checkInstruction, hFunc]
+  · simp only [checkInstruction]
+  · rename_i label body
+    have hBody := checkInstructions_eq_of_used
+      (c₁ := { c₁ with labels := { fvarId := label, stack? } :: c₁.labels })
+      (c₂ := { c₂ with labels := { fvarId := label, stack? } :: c₂.labels })
+      hFunc (by simp [hLabels])
+      (fun id => by simpa [CheckContext.localKind?] using hLoc id)
+      (fun tgt => by simpa [CheckContext.callSignature?] using hCall tgt)
+      stack? body hUsed
+    simp only [checkInstruction]
+    rw [hBody, hFunc]
+  · rename_i t e
+    simp only [Bool.and_eq_true] at hUsed
+    have hT := fun stk => checkInstructions_eq_of_used hFunc hLabels hLoc hCall stk t hUsed.1
+    have hE := fun stk => checkInstructions_eq_of_used hFunc hLabels hLoc hCall stk e hUsed.2
+    simp only [checkInstruction, hFunc, hT, hE]
+  · cases hUsed
+
+private theorem checkInstructions_eq_of_used
+    {c₁ c₂ : CheckContext}
+    (hFunc : c₁.function = c₂.function)
+    (hLabels : c₁.labels = c₂.labels)
+    (hLoc : ∀ id, c₁.localKind? id = c₂.localKind? id)
+    (hCall : ∀ tgt, c₁.callSignature? tgt = c₂.callSignature? tgt)
+    (stack? : Option OperandStack) :
+    ∀ (code : List Fir.Wasm.Instruction), isUsedFirCode code = true →
+    checkInstructions c₁ stack? code = checkInstructions c₂ stack? code
+  | [], _ => rfl
+  | inst :: rest, hUsed => by
+      simp only [isUsedFirCode, Bool.and_eq_true] at hUsed
+      have hOne := checkInstruction_eq_of_used hFunc hLabels hLoc hCall stack? inst hUsed.1
+      have hRest := fun stk => checkInstructions_eq_of_used hFunc hLabels hLoc hCall stk rest hUsed.2
+      simp only [checkInstructions_cons, hOne, hRest]
+end
+
+private theorem foldl_localIndex_eq
+    (xs : List (FVarId × AbiKind)) (m : Std.HashMap Name AbiKind) (id : FVarId)
+    (hNodup : (xs.map (·.1.name)).Nodup)
+    (hFresh : ∀ p ∈ xs, p.1.name ∉ m) :
+    (xs.foldl (fun acc (fvarId, kind) => acc.insert fvarId.name kind) m).get? id.name =
+      match xs.find? (·.1.name == id.name) with
+      | some (_, k) => some k
+      | none => m.get? id.name := by
+  induction xs generalizing m with
+  | nil => rfl
+  | cons p rest ih =>
+      rcases p with ⟨fid, k⟩
+      simp only [List.map_cons, List.nodup_cons] at hNodup
+      simp only [List.foldl_cons, List.find?_cons]
+      have hRestFresh : ∀ q ∈ rest, q.1.name ∉ m.insert fid.name k := by
+        intro q hq
+        simp only [Std.HashMap.mem_insert, not_or]
+        refine ⟨fun heq => hNodup.1 ?_, hFresh q (List.mem_cons_of_mem _ hq)⟩
+        have hEqName : fid.name = q.1.name := LawfulBEq.eq_of_beq heq
+        exact hEqName ▸ List.mem_map.mpr ⟨q, hq, rfl⟩
+      rw [ih (m.insert fid.name k) hNodup.2 hRestFresh]
+      by_cases hEq : fid.name = id.name
+      · have hBeq : (fid.name == id.name) = true := by simp [hEq]
+        have hNotInRest : rest.find? (·.1.name == id.name) = none := by
+          rw [List.find?_eq_none]
+          intro q hq hbeq
+          have hqEq : q.1.name = id.name := LawfulBEq.eq_of_beq hbeq
+          exact hNodup.1 (List.mem_map.mpr ⟨q, hq, hqEq.trans hEq.symm⟩)
+        rw [hBeq, hNotInRest]
+        simp [Std.HashMap.get?_eq_getElem?, hEq]
+      · have hBeq : (fid.name == id.name) = false := beq_false_of_ne hEq
+        rw [hBeq]
+        cases rest.find? (·.1.name == id.name) with
+        | some pair => rfl
+        | none =>
+            simp [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert, hBeq]
+
+private theorem foldl_runtimeCalls_contains
+    (imps : List Fir.Wasm.Import) (s : Std.HashSet RuntimeOp) (op : RuntimeOp) :
+    (imps.foldl (fun calls import_ =>
+      match import_.operation? with
+      | some operation => calls.insert operation
+      | none => calls) s).contains op =
+      (s.contains op || imps.any (fun imp => imp.key == ImportKey.runtime op)) := by
+  induction imps generalizing s with
+  | nil => simp
+  | cons imp rest ih =>
+      simp only [List.foldl_cons, List.any_cons]
+      cases hKey : imp.key with
+      | external n =>
+          have hOp : imp.operation? = none := by simp [Fir.Wasm.Import.operation?, hKey]
+          have hBeq : (ImportKey.external n == ImportKey.runtime op) = false := rfl
+          simpa [hOp, hBeq] using ih s
+      | runtime op' =>
+          have hOp : imp.operation? = some op' := by simp [Fir.Wasm.Import.operation?, hKey]
+          have hBeq : (ImportKey.runtime op' == ImportKey.runtime op) = (op' == op) := rfl
+          rw [hOp, ih (s.insert op'), hBeq, Std.HashSet.contains_insert]
+          cases op' == op <;> cases s.contains op <;> simp
+
+private theorem foldl_importDecl_get?
+    (imps : List Fir.Wasm.Import) (m : Std.HashMap Name Signature) (n : Name) :
+    (imps.foldl (fun calls import_ =>
+      match import_.declaration? with
+      | some name => insertDeclarationCall calls name import_.signature
+      | none => calls) m).get? n =
+      (m.get? n <|> (imps.find? (fun imp => imp.declaration? == some n)).map (·.signature)) := by
+  induction imps generalizing m with
+  | nil => simp
+  | cons imp rest ih =>
+      simp only [List.foldl_cons, List.find?_cons]
+      cases hDecl : imp.declaration? with
+      | none =>
+          have hBeq : ((none : Option Name) == some n) = false := rfl
+          simpa [hDecl, hBeq] using ih m
+      | some k =>
+          have hBeq : ((some k : Option Name) == some n) = (k == n) := rfl
+          rw [ih, hBeq]
+          unfold insertDeclarationCall
+          by_cases hMem : m.contains k = true
+          · simp only [hMem, ↓reduceIte]
+            by_cases hkn : k = n
+            · subst hkn
+              cases hGet : m[k]? with
+              | none =>
+                  have := Std.HashMap.contains_eq_isSome_getElem? (m := m) (a := k)
+                  rw [hGet, hMem] at this; cases this
+              | some v =>
+                  simp [Std.HashMap.get?_eq_getElem?, hGet]
+            · simp [beq_false_of_ne hkn]
+          · simp only [hMem, Bool.false_eq_true, ↓reduceIte]
+            by_cases hkn : k = n
+            · subst hkn
+              cases hGet : m[k]? with
+              | some v =>
+                  have := Std.HashMap.contains_eq_isSome_getElem? (m := m) (a := k)
+                  rw [hGet] at this; exact absurd this hMem
+              | none =>
+                  simp [Std.HashMap.get?_eq_getElem?, hGet]
+            · have hBeq' : (k == n) = false := beq_false_of_ne hkn
+              simp [hBeq', Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]
+
+private theorem checkIndex_callSignature_eq (m : Fir.Wasm.Module) (tgt : CallTarget) :
+    m.checkIndex.callSignature? tgt = m.callSignature? tgt := by
+  cases tgt with
+  | runtime op =>
+      unfold Module.checkIndex CheckIndex.callSignature? Module.callSignature?
+      dsimp only
+      rw [← Array.foldl_toList]
+      have hC := foldl_runtimeCalls_contains m.imports.toList
+        (Std.HashSet.emptyWithCapacity m.runtimeOperations.size) op
+      erw [hC]
+      simp only [Std.HashSet.contains_emptyWithCapacity, Bool.false_or]
+      rw [← Array.any_toList]
+  | declaration name =>
+      unfold Module.checkIndex CheckIndex.callSignature? Module.callSignature?
+      dsimp only
+      rw [← Array.foldl_toList, ← Array.foldl_toList]
+      have hFuncs : ∀ (fs : List Fir.Wasm.Function) (acc : Std.HashMap Name Signature),
+          (fs.foldl (fun calls fn => insertDeclarationCall calls fn.name fn.signature) acc).get? name =
+            (acc.get? name <|> (fs.find? (·.name == name)).map (·.signature)) := by
+        intro fs
+        induction fs with
+        | nil => intro acc; simp
+        | cons f rest ih =>
+            intro acc
+            simp only [List.foldl_cons, List.find?_cons]
+            rw [ih]
+            unfold insertDeclarationCall
+            by_cases hMem : acc.contains f.name = true
+            · simp only [hMem, ↓reduceIte]
+              by_cases hkn : f.name = name
+              · subst hkn
+                cases hGet : acc[f.name]? with
+                | none =>
+                    have := Std.HashMap.contains_eq_isSome_getElem? (m := acc) (a := f.name)
+                    rw [hGet, hMem] at this; cases this
+                | some v => simp [Std.HashMap.get?_eq_getElem?, hGet]
+              · simp [beq_false_of_ne hkn]
+            · simp only [hMem, Bool.false_eq_true, ↓reduceIte]
+              by_cases hkn : f.name = name
+              · subst hkn
+                cases hGet : acc[f.name]? with
+                | some v =>
+                    have := Std.HashMap.contains_eq_isSome_getElem? (m := acc) (a := f.name)
+                    rw [hGet] at this; exact absurd this hMem
+                | none => simp [Std.HashMap.get?_eq_getElem?, hGet]
+              · have hBeq : (f.name == name) = false := beq_false_of_ne hkn
+                simp [hBeq, Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]
+      rw [hFuncs]
+      have hImps := foldl_importDecl_get? m.imports.toList
+        (Std.HashMap.emptyWithCapacity (m.imports.size + m.functions.size)) name
+      erw [hImps]
+      simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_emptyWithCapacity]
+      rw [← Array.find?_toList, ← Array.find?_toList]
+      cases m.imports.toList.find? (fun imp => imp.declaration? == some name) <;> rfl
+
+private theorem findLocalKind_eq_find (xs : List (FVarId × AbiKind)) (id : FVarId) :
+    findLocalKind? xs id =
+      match xs.find? (·.1.name == id.name) with
+      | some (_, k) => some k
+      | none => none := by
+  induction xs with
+  | nil => rfl
+  | cons p rest ih =>
+      rcases p with ⟨fid, k⟩
+      simp only [findLocalKind?, List.find?_cons]
+      cases fid.name == id.name <;> simp [ih]
+
+private theorem sliceFnCheck_unindexed (fn : Fir.Wasm.Function)
+    (hNodup : ((fn.params ++ fn.locals).toList.map (·.1.name)).Nodup)
+    (hUsed : isUsedFirCode fn.body = true) :
+    checkInstructions (validationContext sliceExpectedWasmModule.checkIndex sliceExpectedWasmModule fn)
+      (some []) fn.body =
+    checkInstructions
+      { module := sliceExpectedWasmModule
+        function := fn
+        locals := (fn.params ++ fn.locals).toList } (some []) fn.body := by
+  apply checkInstructions_eq_of_used
+    (c₁ := validationContext sliceExpectedWasmModule.checkIndex sliceExpectedWasmModule fn)
+    (c₂ := { module := sliceExpectedWasmModule
+             function := fn
+             locals := (fn.params ++ fn.locals).toList }) rfl rfl
+  · intro id
+    simp only [validationContext, CheckContext.localKind?]
+    rw [← Array.foldl_toList, foldl_localIndex_eq _ _ _ hNodup (fun _ _ => by simp)]
+    rw [findLocalKind_eq_find]
+    simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_emptyWithCapacity]
+  · intro tgt
+    simp only [validationContext, CheckContext.callSignature?]
+    exact checkIndex_callSignature_eq sliceExpectedWasmModule tgt
+  · exact hUsed
+
 private theorem sliceFnValid (i : Nat) (hi : i < 5) :
     validateFunctionWithIndex sliceExpectedWasmModule.checkIndex sliceExpectedWasmModule
       sliceExpectedWasmModule.functions[i]! = .ok () := by
   have noDupEmpty : firstDuplicateIndexed? (#[] : Array FVarId) = none :=
-    firstDuplicateFVarIds_eq_none_of_nodup #[] (by simp)
+    firstDuplicateIndexed_empty
   have hIdx : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
   rcases hIdx with rfl | rfl | rfl | rfl | rfl
   · have hVars : ((sliceExpectedWasmModule.functions[0]!.params ++
         sliceExpectedWasmModule.functions[0]!.locals).map (·.fst)) =
-        #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6] := by cbv
+        #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
     have noDup : firstDuplicateIndexed? #[uFVar 1, uFVar 2, uFVar 3, uFVar 4, uFVar 5, uFVar 6] = none :=
       firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-    have hLabels : (collectLabels sliceExpectedWasmModule.functions[0]!.body).toArray = #[] := by cbv
+    have hLabels : (collectLabels sliceExpectedWasmModule.functions[0]!.body).toArray = #[] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
+    have hNames : ((sliceExpectedWasmModule.functions[0]!.params ++
+        sliceExpectedWasmModule.functions[0]!.locals).toList.map (·.1.name)) =
+        [Name.num `_uniq 1, Name.num `_uniq 2, Name.num `_uniq 3,
+         Name.num `_uniq 4, Name.num `_uniq 5, Name.num `_uniq 6] := by decide +kernel
     unfold validateFunctionWithIndex
     simp only [hVars, noDup, hLabels, noDupEmpty]
-    cbv
+    rw [sliceFnCheck_unindexed _ (by rw [hNames]; simp [List.nodup_cons]) (by decide +kernel)]
+    exact except_eq_ok_unit (by decide +kernel)
   · have hVars : ((sliceExpectedWasmModule.functions[1]!.params ++
         sliceExpectedWasmModule.functions[1]!.locals).map (·.fst)) =
-        #[uFVar 1, uFVar 2] := by cbv
+        #[uFVar 1, uFVar 2] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
     have noDup : firstDuplicateIndexed? #[uFVar 1, uFVar 2] = none :=
       firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-    have hLabels : (collectLabels sliceExpectedWasmModule.functions[1]!.body).toArray = #[] := by cbv
+    have hLabels : (collectLabels sliceExpectedWasmModule.functions[1]!.body).toArray = #[] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
+    have hNames : ((sliceExpectedWasmModule.functions[1]!.params ++
+        sliceExpectedWasmModule.functions[1]!.locals).toList.map (·.1.name)) =
+        [Name.num `_uniq 1, Name.num `_uniq 2] := by decide +kernel
     unfold validateFunctionWithIndex
     simp only [hVars, noDup, hLabels, noDupEmpty]
-    cbv
+    rw [sliceFnCheck_unindexed _ (by rw [hNames]; simp [List.nodup_cons]) (by decide +kernel)]
+    exact except_eq_ok_unit (by decide +kernel)
   · have hVars : ((sliceExpectedWasmModule.functions[2]!.params ++
         sliceExpectedWasmModule.functions[2]!.locals).map (·.fst)) =
-        #[uFVar 1, uFVar 2, uFVar 3] := by cbv
+        #[uFVar 1, uFVar 2, uFVar 3] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
     have noDup : firstDuplicateIndexed? #[uFVar 1, uFVar 2, uFVar 3] = none :=
       firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-    have hLabels : (collectLabels sliceExpectedWasmModule.functions[2]!.body).toArray = #[] := by cbv
+    have hLabels : (collectLabels sliceExpectedWasmModule.functions[2]!.body).toArray = #[] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
+    have hNames : ((sliceExpectedWasmModule.functions[2]!.params ++
+        sliceExpectedWasmModule.functions[2]!.locals).toList.map (·.1.name)) =
+        [Name.num `_uniq 1, Name.num `_uniq 2, Name.num `_uniq 3] := by decide +kernel
     unfold validateFunctionWithIndex
     simp only [hVars, noDup, hLabels, noDupEmpty]
-    cbv
+    rw [sliceFnCheck_unindexed _ (by rw [hNames]; simp [List.nodup_cons]) (by decide +kernel)]
+    exact except_eq_ok_unit (by decide +kernel)
   · have hVars : ((sliceExpectedWasmModule.functions[3]!.params ++
         sliceExpectedWasmModule.functions[3]!.locals).map (·.fst)) =
-        #[uFVar 1, uFVar 2, uFVar 3] := by cbv
+        #[uFVar 1, uFVar 2, uFVar 3] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
     have noDup : firstDuplicateIndexed? #[uFVar 1, uFVar 2, uFVar 3] = none :=
       firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-    have hLabels : (collectLabels sliceExpectedWasmModule.functions[3]!.body).toArray = #[] := by cbv
+    have hLabels : (collectLabels sliceExpectedWasmModule.functions[3]!.body).toArray = #[] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
+    have hNames : ((sliceExpectedWasmModule.functions[3]!.params ++
+        sliceExpectedWasmModule.functions[3]!.locals).toList.map (·.1.name)) =
+        [Name.num `_uniq 1, Name.num `_uniq 2, Name.num `_uniq 3] := by decide +kernel
     unfold validateFunctionWithIndex
     simp only [hVars, noDup, hLabels, noDupEmpty]
-    cbv
+    rw [sliceFnCheck_unindexed _ (by rw [hNames]; simp [List.nodup_cons]) (by decide +kernel)]
+    exact except_eq_ok_unit (by decide +kernel)
   · have hVars : ((sliceExpectedWasmModule.functions[4]!.params ++
         sliceExpectedWasmModule.functions[4]!.locals).map (·.fst)) =
-        #[uFVar 1, uFVar 2, uFVar 3] := by cbv
+        #[uFVar 1, uFVar 2, uFVar 3] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
     have noDup : firstDuplicateIndexed? #[uFVar 1, uFVar 2, uFVar 3] = none :=
       firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [List.nodup_cons, uFVar_ne])
-    have hLabels : (collectLabels sliceExpectedWasmModule.functions[4]!.body).toArray = #[] := by cbv
+    have hLabels : (collectLabels sliceExpectedWasmModule.functions[4]!.body).toArray = #[] :=
+      arrayEqBy_eq fvarEq_eq (by decide +kernel)
+    have hNames : ((sliceExpectedWasmModule.functions[4]!.params ++
+        sliceExpectedWasmModule.functions[4]!.locals).toList.map (·.1.name)) =
+        [Name.num `_uniq 1, Name.num `_uniq 2, Name.num `_uniq 3] := by decide +kernel
     unfold validateFunctionWithIndex
     simp only [hVars, noDup, hLabels, noDupEmpty]
-    cbv
+    rw [sliceFnCheck_unindexed _ (by rw [hNames]; simp [List.nodup_cons]) (by decide +kernel)]
+    exact except_eq_ok_unit (by decide +kernel)
 
 /-- Symbolic Wasm validation succeeds for the lowered vertical-slice module. -/
 theorem sliceWasmModule_valid :
@@ -339,8 +945,178 @@ def sliceExpectedWasm : Wasm.Module :=
     memoryExports := []
     globals := [] }
 
-theorem sliceExpectedWasm_valid : sliceExpectedWasm.validate = .ok () := by
-  cbv
+mutual
+private def toSmallWasmInstr : Wasm.Instruction → Option SmallWasmInstr
+  | .localGet a => some (.localGet a)
+  | .localSet a => some (.localSet a)
+  | .const a => some (.const a)
+  | .constI64 a => some (.constI64 a)
+  | .eq => some .eq
+  | .eqI64 => some .eqI64
+  | .call a => some (.call a)
+  | .br a => some (.br a)
+  | .ret => some .ret
+  | .unreachable => some .unreachable
+  | .block p r b pt rt => (toSmallWasmProg b).map (fun b' => .block p r b' pt rt)
+  | .iff p r t e pt rt =>
+      match toSmallWasmProg t, toSmallWasmProg e with
+      | some t', some e' => some (.iff p r t' e' pt rt)
+      | _, _ => none
+  | _ => none
+
+private def toSmallWasmProg : List Wasm.Instruction → Option (List SmallWasmInstr)
+  | [] => some []
+  | a :: as =>
+      match toSmallWasmInstr a, toSmallWasmProg as with
+      | some a', some as' => some (a' :: as')
+      | _, _ => none
+end
+
+mutual
+private def smallWasmInstrEq : SmallWasmInstr → SmallWasmInstr → Bool
+  | .localGet a, .localGet b => a == b
+  | .localSet a, .localSet b => a == b
+  | .const a, .const b => a == b
+  | .constI64 a, .constI64 b => a == b
+  | .eq, .eq => true
+  | .eqI64, .eqI64 => true
+  | .call a, .call b => a == b
+  | .br a, .br b => a == b
+  | .ret, .ret => true
+  | .unreachable, .unreachable => true
+  | .block p₁ r₁ b₁ pt₁ rt₁, .block p₂ r₂ b₂ pt₂ rt₂ =>
+      p₁ == p₂ && r₁ == r₂ && smallWasmProgEq b₁ b₂ && decide (pt₁ = pt₂) && decide (rt₁ = rt₂)
+  | .iff p₁ r₁ t₁ e₁ pt₁ rt₁, .iff p₂ r₂ t₂ e₂ pt₂ rt₂ =>
+      p₁ == p₂ && r₁ == r₂ && smallWasmProgEq t₁ t₂ && smallWasmProgEq e₁ e₂ && decide (pt₁ = pt₂) && decide (rt₁ = rt₂)
+  | _, _ => false
+
+private def smallWasmProgEq : List SmallWasmInstr → List SmallWasmInstr → Bool
+  | [], [] => true
+  | a :: as, b :: bs => smallWasmInstrEq a b && smallWasmProgEq as bs
+  | _, _ => false
+end
+
+mutual
+private theorem smallWasmInstrEq_eq : ∀ {a b : SmallWasmInstr}, smallWasmInstrEq a b = true → a = b := by
+  intro a b h
+  cases a <;> cases b <;> simp [smallWasmInstrEq] at h
+  all_goals first
+    | exact congrArg _ h
+    | rfl
+    | (obtain ⟨⟨⟨⟨rfl, rfl⟩, hb⟩, rfl⟩, rfl⟩ := h; rw [smallWasmProgEq_eq hb])
+    | (obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, ht⟩, he⟩, rfl⟩, rfl⟩ := h; rw [smallWasmProgEq_eq ht, smallWasmProgEq_eq he])
+
+private theorem smallWasmProgEq_eq : ∀ {xs ys : List SmallWasmInstr}, smallWasmProgEq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by
+      simp only [smallWasmProgEq, Bool.and_eq_true] at h
+      rw [smallWasmInstrEq_eq h.1, smallWasmProgEq_eq h.2]
+end
+
+mutual
+private def fromSmallWasmInstr : SmallWasmInstr → Wasm.Instruction
+  | .localGet a => .localGet a
+  | .localSet a => .localSet a
+  | .const a => .const a
+  | .constI64 a => .constI64 a
+  | .eq => .eq
+  | .eqI64 => .eqI64
+  | .call a => .call a
+  | .br a => .br a
+  | .ret => .ret
+  | .unreachable => .unreachable
+  | .block p r b pt rt => .block p r (fromSmallWasmProg b) pt rt
+  | .iff p r t e pt rt => .iff p r (fromSmallWasmProg t) (fromSmallWasmProg e) pt rt
+
+private def fromSmallWasmProg : List SmallWasmInstr → List Wasm.Instruction
+  | [] => []
+  | a :: as => fromSmallWasmInstr a :: fromSmallWasmProg as
+end
+
+mutual
+private theorem toSmallWasmInstr_sound :
+    ∀ {a : Wasm.Instruction} {s : SmallWasmInstr},
+      toSmallWasmInstr a = some s → fromSmallWasmInstr s = a := by
+  intro a s ha
+  unfold toSmallWasmInstr at ha
+  split at ha
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · cases ha; rfl
+  · rename_i p r b pt rt
+    cases hB : toSmallWasmProg b with
+    | none => simp [hB] at ha
+    | some b' =>
+        simp [hB] at ha; subst ha
+        simp only [fromSmallWasmInstr, toSmallWasmProg_sound hB]
+  · rename_i p r t e pt rt
+    cases hT : toSmallWasmProg t <;> cases hE : toSmallWasmProg e <;> simp [hT, hE] at ha
+    subst ha
+    simp only [fromSmallWasmInstr, toSmallWasmProg_sound hT, toSmallWasmProg_sound hE]
+  · cases ha
+
+private theorem toSmallWasmProg_sound :
+    ∀ {xs : List Wasm.Instruction} {ss : List SmallWasmInstr},
+      toSmallWasmProg xs = some ss → fromSmallWasmProg ss = xs
+  | [], ss, h => by simp [toSmallWasmProg] at h; subst h; rfl
+  | x :: xs, ss, h => by
+      simp only [toSmallWasmProg] at h
+      cases hx : toSmallWasmInstr x <;> cases hxs : toSmallWasmProg xs <;> simp [hx, hxs] at h
+      subst h
+      simp only [fromSmallWasmProg, toSmallWasmInstr_sound hx, toSmallWasmProg_sound hxs]
+end
+
+private def wasmProgEq (xs ys : List Wasm.Instruction) : Bool :=
+  match toSmallWasmProg xs, toSmallWasmProg ys with
+  | some xs', some ys' => smallWasmProgEq xs' ys'
+  | _, _ => false
+
+private theorem wasmProgEq_eq {xs ys : List Wasm.Instruction} (h : wasmProgEq xs ys = true) :
+    xs = ys := by
+  unfold wasmProgEq at h
+  cases hx : toSmallWasmProg xs <;> cases hy : toSmallWasmProg ys <;> simp [hx, hy] at h
+  have hEq := smallWasmProgEq_eq h
+  subst hEq
+  exact (toSmallWasmProg_sound hx).symm.trans (toSmallWasmProg_sound hy)
+
+private def wasmFuncEq (a b : Wasm.Function) : Bool :=
+  decide (a.params = b.params) && decide (a.locals = b.locals) &&
+    decide (a.results = b.results) && decide (a.typeIdx = b.typeIdx) &&
+    wasmProgEq a.body b.body
+
+private theorem wasmFuncEq_eq {a b : Wasm.Function} (h : wasmFuncEq a b = true) : a = b := by
+  cases a; cases b
+  simp only [wasmFuncEq, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  rw [h1, h2, h3, h4, wasmProgEq_eq h5]
+
+private def wasmImportEq (a b : Wasm.ImportDecl) : Bool :=
+  a.module == b.module && a.name == b.name &&
+    decide (a.params = b.params) && decide (a.results = b.results)
+
+private theorem wasmImportEq_eq {a b : Wasm.ImportDecl} (h : wasmImportEq a b = true) : a = b := by
+  cases a; cases b
+  simp only [wasmImportEq, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  rw [h1, h2, h3, h4]
+
+private def wasmExportEq (a b : Wasm.Export) : Bool :=
+  a.name == b.name && a.funcIdx == b.funcIdx
+
+private theorem wasmExportEq_eq {a b : Wasm.Export} (h : wasmExportEq a b = true) : a = b := by
+  cases a; cases b
+  simp only [wasmExportEq, Bool.and_eq_true, beq_iff_eq] at h
+  rw [h.1, h.2]
+
+theorem sliceExpectedWasm_valid : sliceExpectedWasm.validate = .ok () :=
+  except_eq_ok_unit (by decide +kernel)
 
 theorem sliceAdaptedModule_eq_expected :
     FirTalos.adapt sliceWasmModule = .ok
@@ -354,13 +1130,13 @@ theorem sliceAdaptedModule_eq_expected :
   rw [sliceWasmModule_eq]
   have hFuncs :
       sliceExpectedWasmModule.functions.toList.mapM (FirTalos.function sliceExpectedWasmModule) =
-      .ok sliceExpectedWasm.funcs := by cbv
+      .ok sliceExpectedWasm.funcs :=
+    exceptOkEq_eq (listEqBy_eq wasmFuncEq_eq) (by decide +kernel)
   simp only [hFuncs, Bind.bind, Except.bind, pure, Except.pure]
   have hImports :
       sliceExpectedWasmModule.imports.toList.map importDecl = sliceExpectedWasm.imports := by
-    simp only [sliceExpectedWasmModule, Fir.Wasm.Symbol.spelling,
-      Fir.Wasm.Symbol.ordinary, slicePulseName_toString]
-    cbv
+    simp only [sliceExpectedWasmModule, slicePulseName_spelling]
+    exact listEqBy_eq wasmImportEq_eq (by decide +kernel)
   have hExports :
       (sliceExpectedWasmModule.exports.toList.filterMap fun name =>
         (sliceExpectedWasmModule.functions.findIdx? (·.name == name)).map fun index =>
@@ -372,7 +1148,7 @@ theorem sliceAdaptedModule_eq_expected :
     simp only [List.filterMap_cons, List.filterMap_nil,
       sliceEntryName_toString, sliceWrapBoxName_toString, sliceUnwrapBoxName_toString,
       sliceSpinSilentName_toString, slicePulseLoopName_toString]
-    cbv
+    exact listEqBy_eq wasmExportEq_eq (by decide +kernel)
   have hMod :
       ({ funcs := sliceExpectedWasm.funcs
          imports := sliceExpectedWasmModule.imports.toList.map importDecl
@@ -386,7 +1162,7 @@ theorem sliceAdaptedModule_eq_expected :
          memoryExports := sliceExpectedWasmModule.memory.toList.filterMap fun memory =>
            memory.exportName.map fun name => (name, 0)
          globals := globalDecls sliceExpectedWasmModule } : Wasm.Module) = sliceExpectedWasm := by
-    have hGlobals : globalDecls sliceExpectedWasmModule = [] := by cbv
+    have hGlobals : globalDecls sliceExpectedWasmModule = [] := rfl
     rw [hImports, hExports, hGlobals]
     rfl
   rw [hMod, sliceExpectedWasm_valid]
@@ -469,28 +1245,7 @@ def sliceCompiledArtifact :
     rw [sliceAdaptedModule_wasm_eq]
     simp [sliceExpectedWasm, sliceEntryName_toString]
 
-/-! ## Section 2: Concrete Pure Wasm32 Talos Host State & Host Environment -/
-
-/-- Typed trap causes surfaced by concrete runtime and external host imports. -/
-inductive SliceTrapReason where
-  | heapExhausted (info : LCNF.CtorInfo) (fields : Array Word32) (requestedEnd : Nat)
-  | externalRefusal (name : Name) (message : String)
-  | externalPanic (message : String)
-  | runtimeFault (message : String)
-
-/-- Host store state threaded through Talos `Wasm.Store SliceHostState`. -/
-structure SliceHostState where
-  mem : MemoryState
-  world : Nat
-  trace : Array (Spec.Event .bits32) := #[]
-  lastTrap? : Option SliceTrapReason := none
-
-/-- Target-side reply for the public host import `slicePulse`.
-The post-call world is `event.worldAfter` by construction. -/
-inductive SliceTargetReply where
-  | ok (result : Word32) (mem : MemoryState) (event : Spec.Event .bits32)
-  | refuse (reason : String)
-  | panic (message : String)
+/-! ## Section 2: Concrete Pure Wasm32 Talos Host Environment -/
 
 /-- Deterministic target-side oracle for `slicePulse`. -/
 abbrev SliceTargetOracle := Word32 → MemoryState → Nat → SliceTargetReply
@@ -727,7 +1482,8 @@ def isSliceAtomic : Wasm.Instruction → Bool
 
 private theorem isSliceAtomic_emitted {inst : Wasm.Instruction} (h : isSliceAtomic inst = true) :
     IsEmittedAtomicInstruction inst := by
-  cases inst <;> simp [isSliceAtomic] at h <;> trivial
+  unfold isSliceAtomic at h
+  split at h <;> first | trivial | cases h
 
 /-- Shared total deterministic stepper specialized to this control's host
 state, terminal result, accepted atomic instructions, and trap classifier. -/
@@ -746,129 +1502,8 @@ theorem sliceTargetStep_sound
     {mod : Wasm.Module} {env : Wasm.HostEnv SliceHostState} {stepIdx : Nat}
     {st next : StructuredWasmState SliceHostState}
     (hStep : sliceTargetStep mod env stepIdx st = .inr next) :
-    StructuredWasmStep mod env st next := by
-  rcases st with ⟨store, ctrl, frames⟩
-  cases ctrl with
-  | halted vs =>
-      cases frames <;> cases vs <;> try (simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
-      all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
-  | breaking level locals =>
-      cases frames with
-      | nil => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-      | cons f rest =>
-          cases f with
-          | label r below rprog =>
-              cases level with
-              | zero =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLabelZero
-              | succ l =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLabelSucc
-          | loop p r below body rprog =>
-              cases level with
-              | zero =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLoopZero
-              | succ l =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .breakLoopSucc
-          | call _ _ _ _ => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-  | returning vs =>
-      cases frames with
-      | nil =>
-          simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-          subst hStep; exact .haltReturn
-      | cons f rest =>
-          cases f with
-          | label _ _ _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .returnLabel
-          | loop _ _ _ _ _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .returnLoop
-          | call _ _ _ _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .returnCall
-  | running locals prog =>
-      cases prog with
-      | nil =>
-          cases frames with
-          | nil =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .haltFallthrough
-          | cons f rest =>
-              cases f with
-              | label _ _ _ =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .leaveLabel
-              | loop _ _ _ _ _ =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .leaveLoop
-              | call _ _ _ _ =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-                  subst hStep; exact .leaveCall
-      | cons inst rest =>
-          cases inst with
-          | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact .enterBlock
-          | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact .enterLoop
-          | iff p r thenBody elseBody pt rt =>
-              cases pt with
-              | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              | nil =>
-                  cases rt with
-                  | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                  | nil =>
-                      rcases locals with ⟨ps, ls, vals⟩
-                      cases vals with
-                      | nil => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                      | cons v vs =>
-                          cases v with
-                          | i32 c =>
-                              by_cases hc : c = 0
-                              · subst hc
-                                simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep
-                                exact StructuredWasmStep.enterIffElse (locals := { params := ps, locals := ls, values := vs })
-                              · simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep
-                                exact StructuredWasmStep.enterIffThen (locals := { params := ps, locals := ls, values := vs }) hc
-                          | _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-          | br level =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .beginBreak
-          | ret =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .beginReturn
-          | call id =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              cases hImp : mod.imports[id]? with
-              | some imp =>
-                  rw [hImp] at hStep
-                  cases hExec : Wasm.execOne 1 mod store locals (.call id) env <;>
-                    rw [hExec] at hStep <;> try cases hStep
-                  exact .importedCall hImp hExec
-              | none =>
-                  rw [hImp] at hStep
-                  cases hFn : mod.funcs[id - mod.imports.length]? with
-                  | none => rw [hFn] at hStep; cases hStep
-                  | some fn =>
-                      rw [hFn] at hStep
-                      simp only [Sum.inr.injEq] at hStep
-                      subst hStep
-                      exact .enterCall hImp hFn
-          | _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              split at hStep
-              · rename_i hAt
-                cases hExec : Wasm.execOne 1 mod store locals _ env <;>
-                  rw [hExec] at hStep <;> try cases hStep
-                exact .atomic (isSliceAtomic_emitted hAt) hExec
-              · cases hStep
+    StructuredWasmStep mod env st next :=
+  FirTalos.GenericTargetMachine.targetStep_sound isSliceAtomic_emitted hStep
 
 /-- Every non-terminal step of `sliceTargetStep` on `sliceExpectedWasm` and
 `sliceHostEnv tgtOracle` either preserves `(trace, world)` or appends one
@@ -884,7 +1519,8 @@ private theorem execOne_sliceAtomic_preserves_host
     (hAt : isSliceAtomic inst = true)
     (hExec : Wasm.execOne 1 mod st locals inst env = .Fallthrough nextStore nextLocals) :
     nextStore.host = st.host := by
-  cases inst <;> try (change false = true at hAt; cases hAt)
+  unfold isSliceAtomic at hAt
+  split at hAt
   · -- localGet
     rename_i idx
     unfold Wasm.execOne at hExec
@@ -928,190 +1564,112 @@ private theorem execOne_sliceAtomic_preserves_host
             rfl
   · -- unreachable
     unfold Wasm.execOne at hExec; cases hExec
+  · cases hAt
 
 theorem sliceTargetStep_records
     {tgtOracle : SliceTargetOracle} {stepIdx : Nat}
     {st next : StructuredWasmState SliceHostState}
     (hStep : sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) stepIdx st = .inr next) :
     TargetRecords st.store.host next.store.host := by
-  rcases st with ⟨store, ctrl, frames⟩
-  cases ctrl with
-  | halted vs =>
-      cases frames <;> cases vs <;> try (simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
-      all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
-  | breaking level locals =>
-      cases frames with
-      | nil => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-      | cons f rest =>
-          cases f with
-          | label _ _ _ => cases level <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
-          | loop _ _ _ _ _ => cases level <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
-          | call _ _ _ _ => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-  | returning vs =>
-      cases frames with
-      | nil => simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩
-      | cons f rest =>
-          cases f <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
-  | running locals prog =>
-      cases prog with
-      | nil =>
-          cases frames with
-          | nil => simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩
-          | cons f rest =>
-              cases f <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
-      | cons inst rest =>
-          cases inst with
-          | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact .inl ⟨rfl, rfl⟩
-          | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              subst hStep; exact .inl ⟨rfl, rfl⟩
-          | iff p r thenBody elseBody pt rt =>
-              cases pt with
-              | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              | nil =>
-                  cases rt with
-                  | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                  | nil =>
-                      rcases locals with ⟨ps, ls, vals⟩
-                      cases vals with
-                      | nil => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-                      | cons v vs =>
-                          cases v with
-                          | i32 c =>
-                              by_cases hc : c = 0
-                              · subst hc; simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep; exact .inl ⟨rfl, rfl⟩
-                              · simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
-                                subst hStep; exact .inl ⟨rfl, rfl⟩
-                          | _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-          | br level =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .inl ⟨rfl, rfl⟩
-          | ret =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
-              subst hStep; exact .inl ⟨rfl, rfl⟩
-          | call id =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              cases hImp : sliceExpectedWasm.imports[id]? with
-              | none =>
-                  rw [hImp] at hStep
-                  cases hFn : sliceExpectedWasm.funcs[id - sliceExpectedWasm.imports.length]? with
-                  | none => rw [hFn] at hStep; cases hStep
-                  | some fn =>
-                      rw [hFn] at hStep
-                      simp only [Sum.inr.injEq] at hStep
-                      subst hStep; exact .inl ⟨rfl, rfl⟩
-              | some imp =>
-                  rw [hImp] at hStep
-                  cases hExec : Wasm.execOne 1 sliceExpectedWasm store locals (.call id) (sliceHostEnv tgtOracle) with
-                  | Fallthrough nextStore nextLocals =>
-                      rw [hExec] at hStep
-                      simp only [Sum.inr.injEq] at hStep
-                      subst hStep
-                      unfold Wasm.execOne at hExec
-                      cases hRun : Wasm.run 0 sliceExpectedWasm id store locals.values (sliceHostEnv tgtOracle) <;>
-                        rw [hRun] at hExec <;> try cases hExec
-                      have hLt : id < 6 := by
-                        have := (List.getElem?_eq_some_iff.mp hImp).1
-                        simpa [sliceExpectedWasm] using this
-                      have hCases : id = 0 ∨ id = 1 ∨ id = 2 ∨ id = 3 ∨ id = 4 ∨ id = 5 := by omega
-                      rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl
-                      · unfold Wasm.run at hRun
-                        rw [sliceExpectedWasm_imp0, sliceHostEnv_func0] at hRun
-                        dsimp only [sliceHostFunc0, List.length] at hRun
-                        cases hArgs : (locals.values.take 1).reverse with
-                        | nil => rw [hArgs] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hArgs] at hRun
-                            cases a <;> cases as <;> try cases hRun
-                            rename_i w
-                            dsimp only at hRun
-                            cases hOp : incrementReference store.host.mem (word32OfUInt32 w) 1 true <;>
-                              rw [hOp] at hRun <;> cases hRun
-                            exact .inl ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [sliceExpectedWasm_imp1, sliceHostEnv_func1] at hRun
-                        dsimp only [sliceHostFunc1, List.length] at hRun
-                        cases hArgs : (locals.values.take 1).reverse with
-                        | nil => rw [hArgs] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hArgs] at hRun
-                            cases a <;> cases as <;> try cases hRun
-                            rename_i w
-                            dsimp only at hRun
-                            cases hOp : decrementReferenceOnce store.host.mem (word32OfUInt32 w) true <;>
-                              rw [hOp] at hRun <;> cases hRun
-                            exact .inl ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [sliceExpectedWasm_imp2, sliceHostEnv_func2] at hRun
-                        dsimp only [sliceHostFunc2, List.length] at hRun
-                        cases hArgs : (locals.values.take 1).reverse with
-                        | nil => rw [hArgs] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hArgs] at hRun
-                            cases a <;> cases as <;> try cases hRun
-                            rename_i w
-                            dsimp only at hRun
-                            cases hOp : allocateConstructor store.host.mem sliceWrapCtorInfo #[word32OfUInt32 w] with
-                            | ok res =>
-                                rw [hOp] at hRun; cases hRun
-                                exact .inl ⟨rfl, rfl⟩
-                            | error err =>
-                                rw [hOp] at hRun
-                                cases err with
-                                | target tf => cases tf <;> cases hRun
-                                | _ => cases hRun
-                      · unfold Wasm.run at hRun
-                        rw [sliceExpectedWasm_imp3, sliceHostEnv_func3] at hRun
-                        dsimp only [sliceHostFunc3, List.length] at hRun
-                        cases hArgs : (locals.values.take 1).reverse with
-                        | nil => rw [hArgs] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hArgs] at hRun
-                            cases a <;> cases as <;> try cases hRun
-                            rename_i w
-                            dsimp only at hRun
-                            cases hOp : readTag store.host.mem (word32OfUInt32 w) <;>
-                              rw [hOp] at hRun <;> cases hRun
-                            exact .inl ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [sliceExpectedWasm_imp4, sliceHostEnv_func4] at hRun
-                        dsimp only [sliceHostFunc4, List.length] at hRun
-                        cases hArgs : (locals.values.take 1).reverse with
-                        | nil => rw [hArgs] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hArgs] at hRun
-                            cases a <;> cases as <;> try cases hRun
-                            rename_i w
-                            dsimp only at hRun
-                            cases hOp : readObjectField store.host.mem (word32OfUInt32 w) 0 <;>
-                              rw [hOp] at hRun <;> cases hRun
-                            exact .inl ⟨rfl, rfl⟩
-                      · unfold Wasm.run at hRun
-                        rw [sliceExpectedWasm_imp5, sliceHostEnv_func5] at hRun
-                        dsimp only [sliceHostFunc5, List.length] at hRun
-                        cases hArgs : (locals.values.take 1).reverse with
-                        | nil => rw [hArgs] at hRun; cases hRun
-                        | cons a as =>
-                            rw [hArgs] at hRun
-                            cases a <;> cases as <;> try cases hRun
-                            rename_i w
-                            dsimp only at hRun
-                            cases hOp : tgtOracle (word32OfUInt32 w) store.host.mem store.host.world <;>
-                              rw [hOp] at hRun <;> cases hRun
-                            exact .inr ⟨_, rfl, rfl⟩
-                  | _ => rw [hExec] at hStep; cases hStep
-          | _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
-              split at hStep
-              · rename_i hAt
-                cases hExec : Wasm.execOne 1 sliceExpectedWasm store locals _ (sliceHostEnv tgtOracle) <;>
-                  rw [hExec] at hStep <;> try cases hStep
-                have hHost := execOne_sliceAtomic_preserves_host hAt hExec
-                exact .inl ⟨by rw [hHost], by rw [hHost]⟩
-              · cases hStep
+  refine FirTalos.GenericTargetMachine.targetStep_store_rel
+    (P := fun s₁ s₂ => TargetRecords s₁.host s₂.host)
+    (fun _ => .inl ⟨rfl, rfl⟩) ?_ ?_ hStep
+  · intro id imp locals nextStore nextLocals hImp hExec
+    unfold Wasm.execOne at hExec
+    cases hRun : Wasm.run 0 sliceExpectedWasm id st.store locals.values (sliceHostEnv tgtOracle) <;>
+      rw [hRun] at hExec <;> try cases hExec
+    have hLt : id < 6 := by
+      have := (List.getElem?_eq_some_iff.mp hImp).1
+      simpa [sliceExpectedWasm] using this
+    have hCases : id = 0 ∨ id = 1 ∨ id = 2 ∨ id = 3 ∨ id = 4 ∨ id = 5 := by omega
+    rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl
+    · unfold Wasm.run at hRun
+      rw [sliceExpectedWasm_imp0, sliceHostEnv_func0] at hRun
+      dsimp only [sliceHostFunc0, List.length] at hRun
+      cases hArgs : (locals.values.take 1).reverse with
+      | nil => rw [hArgs] at hRun; cases hRun
+      | cons a as =>
+          rw [hArgs] at hRun
+          cases a <;> cases as <;> try cases hRun
+          rename_i w
+          dsimp only at hRun
+          cases hOp : incrementReference st.store.host.mem (word32OfUInt32 w) 1 true <;>
+            rw [hOp] at hRun <;> cases hRun
+          exact .inl ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [sliceExpectedWasm_imp1, sliceHostEnv_func1] at hRun
+      dsimp only [sliceHostFunc1, List.length] at hRun
+      cases hArgs : (locals.values.take 1).reverse with
+      | nil => rw [hArgs] at hRun; cases hRun
+      | cons a as =>
+          rw [hArgs] at hRun
+          cases a <;> cases as <;> try cases hRun
+          rename_i w
+          dsimp only at hRun
+          cases hOp : decrementReferenceOnce st.store.host.mem (word32OfUInt32 w) true <;>
+            rw [hOp] at hRun <;> cases hRun
+          exact .inl ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [sliceExpectedWasm_imp2, sliceHostEnv_func2] at hRun
+      dsimp only [sliceHostFunc2, List.length] at hRun
+      cases hArgs : (locals.values.take 1).reverse with
+      | nil => rw [hArgs] at hRun; cases hRun
+      | cons a as =>
+          rw [hArgs] at hRun
+          cases a <;> cases as <;> try cases hRun
+          rename_i w
+          dsimp only at hRun
+          cases hOp : allocateConstructor st.store.host.mem sliceWrapCtorInfo #[word32OfUInt32 w] with
+          | ok res =>
+              rw [hOp] at hRun; cases hRun
+              exact .inl ⟨rfl, rfl⟩
+          | error err =>
+              rw [hOp] at hRun
+              cases err with
+              | target tf => cases tf <;> cases hRun
+              | _ => cases hRun
+    · unfold Wasm.run at hRun
+      rw [sliceExpectedWasm_imp3, sliceHostEnv_func3] at hRun
+      dsimp only [sliceHostFunc3, List.length] at hRun
+      cases hArgs : (locals.values.take 1).reverse with
+      | nil => rw [hArgs] at hRun; cases hRun
+      | cons a as =>
+          rw [hArgs] at hRun
+          cases a <;> cases as <;> try cases hRun
+          rename_i w
+          dsimp only at hRun
+          cases hOp : readTag st.store.host.mem (word32OfUInt32 w) <;>
+            rw [hOp] at hRun <;> cases hRun
+          exact .inl ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [sliceExpectedWasm_imp4, sliceHostEnv_func4] at hRun
+      dsimp only [sliceHostFunc4, List.length] at hRun
+      cases hArgs : (locals.values.take 1).reverse with
+      | nil => rw [hArgs] at hRun; cases hRun
+      | cons a as =>
+          rw [hArgs] at hRun
+          cases a <;> cases as <;> try cases hRun
+          rename_i w
+          dsimp only at hRun
+          cases hOp : readObjectField st.store.host.mem (word32OfUInt32 w) 0 <;>
+            rw [hOp] at hRun <;> cases hRun
+          exact .inl ⟨rfl, rfl⟩
+    · unfold Wasm.run at hRun
+      rw [sliceExpectedWasm_imp5, sliceHostEnv_func5] at hRun
+      dsimp only [sliceHostFunc5, List.length] at hRun
+      cases hArgs : (locals.values.take 1).reverse with
+      | nil => rw [hArgs] at hRun; cases hRun
+      | cons a as =>
+          rw [hArgs] at hRun
+          cases a <;> cases as <;> try cases hRun
+          rename_i w
+          dsimp only at hRun
+          cases hOp : tgtOracle (word32OfUInt32 w) st.store.host.mem st.store.host.world <;>
+            rw [hOp] at hRun <;> cases hRun
+          exact .inr ⟨_, rfl, rfl⟩
+  · intro inst locals nextStore nextLocals hAt hExec
+    have hHost := execOne_sliceAtomic_preserves_host hAt hExec
+    exact .inl ⟨by rw [hHost], by rw [hHost]⟩
 
 /-- Shared executable step family for a concrete artifact and target oracle. -/
 def sliceTargetMachineStep (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
@@ -1292,19 +1850,6 @@ theorem TargetRuns.unique {tgtOracle st b c}
   exact FirTalos.GenericTargetMachine.TraceRuns.unique (sliceTraceStepLaw tgtOracle) x y
 
 /-! ## Section 4: Source/Target Contract Definitions -/
-
-/-- Source input to `sliceEntry` in `Fir.LeanIR.Spec`. -/
-structure SliceSourceInput where
-  mode : UInt8
-  arg : Spec.Value .bits32
-  rt : Spec.Runtime .bits32
-
-/-- Concrete Talos Wasm32 start configuration for `sliceEntry`. -/
-structure SliceTargetInit where
-  mode : UInt8
-  argWord : Word32
-  mem : MemoryState
-  world : Nat
 
 /-- Canonical Talos entry state for `sliceEntry` (function index 6 = `funcs[0]`).
 Wasm calling convention pushes parameters in order so stack top is `argWord`
@@ -1532,23 +2077,25 @@ def SliceOracleRel (srcOracle : Spec.ExternalOracle .bits32) (tgtOracle : SliceT
 section Simulation
 
 private theorem sliceProgram_find_entry :
-    sliceProgram.findDecl? sliceEntryName = some sliceProgram.decls[0]! := by cbv
+    sliceProgram.findDecl? sliceEntryName = some sliceProgram.decls[0]! := rfl
 private theorem sliceProgram_find_wrap :
-    sliceProgram.findDecl? sliceWrapBoxName = some sliceProgram.decls[1]! := by cbv
+    sliceProgram.findDecl? sliceWrapBoxName = some sliceProgram.decls[1]! := rfl
 private theorem sliceProgram_find_unwrap :
-    sliceProgram.findDecl? sliceUnwrapBoxName = some sliceProgram.decls[2]! := by cbv
+    sliceProgram.findDecl? sliceUnwrapBoxName = some sliceProgram.decls[2]! := rfl
 private theorem sliceProgram_find_spin :
-    sliceProgram.findDecl? sliceSpinSilentName = some sliceProgram.decls[3]! := by cbv
+    sliceProgram.findDecl? sliceSpinSilentName = some sliceProgram.decls[3]! := rfl
 private theorem sliceProgram_find_pulseLoop :
-    sliceProgram.findDecl? slicePulseLoopName = some sliceProgram.decls[4]! := by cbv
+    sliceProgram.findDecl? slicePulseLoopName = some sliceProgram.decls[4]! := rfl
 private theorem sliceProgram_find_pulse :
-    sliceProgram.findDecl? slicePulseName = some sliceProgram.decls[5]! := by cbv
+    sliceProgram.findDecl? slicePulseName = some sliceProgram.decls[5]! := rfl
 
 private theorem sliceSpec_isPublic_pulse (args : Array (Spec.ObservableValue .bits32))
     (res : Spec.ObservableValue .bits32) (w : Nat) (rep : Option String) :
     Spec.isPublic sliceSpecModule ⟨slicePulseName, args, res, w, rep⟩ = true := by
   simp only [Spec.isPublic, sliceSpecModule, Spec.Module.ofProgram, sliceProgram_find_pulse]
-  cases rep <;> cbv
+  cases rep with
+  | some _ => rfl
+  | none => decide +kernel
 
 private theorem sliceSpec_publicTrace_allPulse (tr : Array (Spec.Event .bits32))
     (hAll : ∀ i (hi : i < tr.size), tr[i].name = slicePulseName) :
@@ -2912,18 +3459,6 @@ theorem sliceTarget_mode1 (tgtOracle : SliceTargetOracle)
 
 /-! ### Mode 2 (`SliceMode.reactive`): Lockstep Reactive I/O & External Refusal / Panic -/
 
-/-- One lockstep iteration snapshot of `pulseLoop` across source and target. -/
-private structure PulseSnapshot where
-  payload : Nat
-  bound : payload ≤ WordSize.bits32.maxTaggedPayload
-  heap : Spec.Heap .bits32
-  mem : MemoryState
-  addrMap : AddrMap
-  world : Nat
-  trace : Array (Spec.Event .bits32)
-  heapRel : SpecHeapRel heap mem addrMap
-  traceAllPulse : ∀ i (hi : i < trace.size), (GetElem.getElem trace i hi).name = slicePulseName
-
 /-- Advance one iteration of `pulseLoop`, or halt with a defined failure
 (`externalRefusal` or `panic`) agreed upon by both `srcOracle` and `tgtOracle`. -/
 private noncomputable def pulseNext
@@ -3137,9 +3672,9 @@ private theorem source_pulse_one_iter
     have hBind : Spec.bindParams (a := .bits32) [] sliceProgram.decls[5]!.params #[argVal] =
         .ok [(uFVar 1, argVal)] := rfl
     have hTy : ImpureType.ofExpr? sliceProgram.decls[5]!.type = some .tobject := rfl
-    have hInit : (sliceSpecModule.metaOf slicePulseName).initClass = .regular := by cbv
-    have hPub : (sliceSpecModule.metaOf slicePulseName).publicIO = true := by cbv
-    have hResMode : (sliceSpecModule.metaOf slicePulseName).resultMode = .owned := by cbv
+    have hInit : (sliceSpecModule.metaOf slicePulseName).initClass = .regular := by decide +kernel
+    have hPub : (sliceSpecModule.metaOf slicePulseName).publicIO = true := by decide +kernel
+    have hResMode : (sliceSpecModule.metaOf slicePulseName).resultMode = .owned := by decide +kernel
     have hVal : sliceProgram.decls[5]!.value =
         .extern (match sliceProgram.decls[5]!.value with | .extern a => a | _ => { entries := [] }) := rfl
     rw [hBind, hTy, hInit, hPub, hResMode, hVal]
@@ -3152,7 +3687,8 @@ private theorem source_pulse_one_iter
     rw [show (sliceProgram.decls[5]!.params.mapM _) = .ok #[argVal] from hParamsMap]
     dsimp only [Bind.bind, Except.bind, Spec.external]
     have hNotPanic : Spec.isPanicCore slicePulseName
-        (match sliceProgram.decls[5]!.value with | .extern a => a | _ => { entries := [] }) = false := by cbv
+        (match sliceProgram.decls[5]!.value with | .extern a => a | _ => { entries := [] }) = false := by
+      decide +kernel
     rw [hNotPanic]
     simp only [show (!#[argVal].isEmpty) = true from rfl, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       pure, Except.pure]

@@ -875,4 +875,204 @@ theorem cut_is_real {σ E R : Type}
     silent generic cut genericNoWrong
   simpa [targetStep, listTerminal] using result
 
+/-- Every non-terminal transition of `targetStepWithTerminal` is a genuine
+Talos `StructuredWasmStep`, proved by splitting the matcher directly (avoiding
+case-splitting all ~200 `Wasm.Instruction` constructors). -/
+theorem targetStepWithTerminal_sound {σ E R : Type}
+    {isAtomic : Wasm.Instruction → Bool}
+    {trace : Wasm.Store σ → Array E}
+    {terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness}
+    {classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness}
+    (atomicEmitted : ∀ {inst}, isAtomic inst = true → IsEmittedAtomicInstruction inst)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {stepIdx : Nat}
+    {st next : StructuredWasmState σ}
+    (hStep : targetStepWithTerminal isAtomic trace terminal classifyTrap mod env stepIdx st = .inr next) :
+    StructuredWasmStep mod env st next := by
+  rcases st with ⟨store, ctrl, frames⟩
+  unfold targetStepWithTerminal at hStep
+  dsimp only at hStep
+  split at hStep
+  · cases hStep
+  · cases hStep
+  · cases hStep; exact .haltFallthrough
+  · cases hStep; exact .leaveLabel
+  · cases hStep; exact .leaveLoop
+  · cases hStep; exact .leaveCall
+  · cases hStep; exact .haltReturn
+  · cases hStep; exact .returnLabel
+  · cases hStep; exact .returnLoop
+  · cases hStep; exact .returnCall
+  · cases hStep; exact .breakLabelZero
+  · cases hStep; exact .breakLabelSucc
+  · cases hStep; exact .breakLoopZero
+  · cases hStep; exact .breakLoopSucc
+  · cases hStep
+  · cases hStep; exact .enterBlock
+  · cases hStep
+  · cases hStep; exact .enterLoop
+  · cases hStep
+  · rename_i locals p r thenBody elseBody rest
+    rcases locals with ⟨ps, ls, vals⟩
+    cases vals with
+    | nil => cases hStep
+    | cons v vs =>
+        cases v with
+        | i32 c =>
+            dsimp only at hStep
+            by_cases hc : c = 0
+            · subst hc
+              simp only [↓reduceIte, Sum.inr.injEq] at hStep
+              subst hStep
+              exact StructuredWasmStep.enterIffElse (locals := { params := ps, locals := ls, values := vs })
+            · simp only [hc, ↓reduceIte, Sum.inr.injEq] at hStep
+              subst hStep
+              exact StructuredWasmStep.enterIffThen (locals := { params := ps, locals := ls, values := vs }) hc
+        | _ => cases hStep
+  · cases hStep
+  · cases hStep; exact .beginBreak
+  · cases hStep; exact .beginReturn
+  · rename_i locals id rest
+    cases hImp : mod.imports[id]? with
+    | some imp =>
+        rw [hImp] at hStep
+        cases hExec : Wasm.execOne 1 mod store locals (.call id) env <;>
+          rw [hExec] at hStep <;> cases hStep
+        exact .importedCall hImp hExec
+    | none =>
+        rw [hImp] at hStep
+        cases hFn : mod.funcs[id - mod.imports.length]? with
+        | none => rw [hFn] at hStep; cases hStep
+        | some fn =>
+            rw [hFn] at hStep
+            cases hStep
+            exact .enterCall hImp hFn
+  · rename_i locals inst rest _ _ _ _ _ _ _ _ _
+    split at hStep
+    · rename_i hAt
+      cases hExec : Wasm.execOne 1 mod store locals inst env <;>
+        rw [hExec] at hStep <;> cases hStep
+      exact .atomic (atomicEmitted hAt) hExec
+    · cases hStep
+
+/-- Soundness of the `i32`-terminal specialization `targetStep`. -/
+theorem targetStep_sound {σ E R : Type}
+    {isAtomic : Wasm.Instruction → Bool}
+    {trace : Wasm.Store σ → Array E}
+    {terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness}
+    {classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness}
+    (atomicEmitted : ∀ {inst}, isAtomic inst = true → IsEmittedAtomicInstruction inst)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {stepIdx : Nat}
+    {st next : StructuredWasmState σ}
+    (hStep : targetStep isAtomic trace terminal classifyTrap mod env stepIdx st = .inr next) :
+    StructuredWasmStep mod env st next :=
+  targetStepWithTerminal_sound atomicEmitted hStep
+
+/-- Every non-terminal transition of `targetStepWithTerminal` either leaves
+`st.store` unchanged or executes an imported call or accepted atomic
+instruction, proved by splitting the matcher directly without enumerating all
+`Wasm.Instruction` constructors. -/
+theorem targetStepWithTerminal_store_rel {σ E R : Type}
+    {isAtomic : Wasm.Instruction → Bool}
+    {trace : Wasm.Store σ → Array E}
+    {terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness}
+    {classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness}
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {stepIdx : Nat}
+    {st next : StructuredWasmState σ}
+    {P : Wasm.Store σ → Wasm.Store σ → Prop}
+    (hRefl : ∀ s, P s s)
+    (hImport : ∀ id imp locals nextStore nextLocals,
+      mod.imports[id]? = some imp →
+      Wasm.execOne 1 mod st.store locals (.call id) env = .Fallthrough nextStore nextLocals →
+      P st.store nextStore)
+    (hAtomic : ∀ inst locals nextStore nextLocals,
+      isAtomic inst = true →
+      Wasm.execOne 1 mod st.store locals inst env = .Fallthrough nextStore nextLocals →
+      P st.store nextStore)
+    (hStep : targetStepWithTerminal isAtomic trace terminal classifyTrap mod env stepIdx st = .inr next) :
+    P st.store next.store := by
+  rcases st with ⟨store, ctrl, frames⟩
+  unfold targetStepWithTerminal at hStep
+  dsimp only at hStep
+  split at hStep
+  · cases hStep
+  · cases hStep
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · cases hStep
+  · cases hStep; exact hRefl store
+  · cases hStep
+  · cases hStep; exact hRefl store
+  · cases hStep
+  · rename_i locals p r thenBody elseBody rest
+    rcases locals with ⟨ps, ls, vals⟩
+    cases vals with
+    | nil => cases hStep
+    | cons v vs =>
+        cases v with
+        | i32 c =>
+            dsimp only at hStep
+            by_cases hc : c = 0
+            · simp only [hc, ↓reduceIte, Sum.inr.injEq] at hStep
+              subst hStep; exact hRefl store
+            · simp only [hc, ↓reduceIte, Sum.inr.injEq] at hStep
+              subst hStep; exact hRefl store
+        | _ => cases hStep
+  · cases hStep
+  · cases hStep; exact hRefl store
+  · cases hStep; exact hRefl store
+  · rename_i locals id rest
+    cases hImp : mod.imports[id]? with
+    | some imp =>
+        rw [hImp] at hStep
+        cases hExec : Wasm.execOne 1 mod store locals (.call id) env <;>
+          rw [hExec] at hStep <;> cases hStep
+        exact hImport id imp locals _ _ hImp hExec
+    | none =>
+        rw [hImp] at hStep
+        cases hFn : mod.funcs[id - mod.imports.length]? with
+        | none => rw [hFn] at hStep; cases hStep
+        | some fn =>
+            rw [hFn] at hStep
+            cases hStep
+            exact hRefl store
+  · rename_i locals inst rest _ _ _ _ _ _ _ _ _
+    split at hStep
+    · rename_i hAt
+      cases hExec : Wasm.execOne 1 mod store locals inst env <;>
+        rw [hExec] at hStep <;> cases hStep
+      exact hAtomic inst locals _ _ hAt hExec
+    · cases hStep
+
+/-- Store-relation helper specialized to `targetStep`. -/
+theorem targetStep_store_rel {σ E R : Type}
+    {isAtomic : Wasm.Instruction → Bool}
+    {trace : Wasm.Store σ → Array E}
+    {terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness}
+    {classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness}
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {stepIdx : Nat}
+    {st next : StructuredWasmState σ}
+    {P : Wasm.Store σ → Wasm.Store σ → Prop}
+    (hRefl : ∀ s, P s s)
+    (hImport : ∀ id imp locals nextStore nextLocals,
+      mod.imports[id]? = some imp →
+      Wasm.execOne 1 mod st.store locals (.call id) env = .Fallthrough nextStore nextLocals →
+      P st.store nextStore)
+    (hAtomic : ∀ inst locals nextStore nextLocals,
+      isAtomic inst = true →
+      Wasm.execOne 1 mod st.store locals inst env = .Fallthrough nextStore nextLocals →
+      P st.store nextStore)
+    (hStep : targetStep isAtomic trace terminal classifyTrap mod env stepIdx st = .inr next) :
+    P st.store next.store :=
+  targetStepWithTerminal_store_rel hRefl hImport hAtomic hStep
+
 end FirTalos.GenericTargetMachine
