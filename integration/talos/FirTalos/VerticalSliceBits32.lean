@@ -750,102 +750,102 @@ theorem sliceTargetStep_sound
   rcases st with ⟨store, ctrl, frames⟩
   cases ctrl with
   | halted vs =>
-      cases frames <;> cases vs <;> try (simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep)
+      cases frames <;> cases vs <;> try (simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
       all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
   | breaking level locals =>
       cases frames with
-      | nil => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+      | nil => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
       | cons f rest =>
           cases f with
           | label r below rprog =>
               cases level with
               | zero =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLabelZero
               | succ l =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLabelSucc
           | loop p r below body rprog =>
               cases level with
               | zero =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLoopZero
               | succ l =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLoopSucc
-          | call _ _ _ _ => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+          | call _ _ _ _ => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
   | returning vs =>
       cases frames with
       | nil =>
-          simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+          simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
           subst hStep; exact .haltReturn
       | cons f rest =>
           cases f with
           | label _ _ _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .returnLabel
           | loop _ _ _ _ _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .returnLoop
           | call _ _ _ _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .returnCall
   | running locals prog =>
       cases prog with
       | nil =>
           cases frames with
           | nil =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .haltFallthrough
           | cons f rest =>
               cases f with
               | label _ _ _ =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .leaveLabel
               | loop _ _ _ _ _ =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .leaveLoop
               | call _ _ _ _ =>
-                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .leaveCall
       | cons inst rest =>
           cases inst with
           | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact .enterBlock
           | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact .enterLoop
           | iff p r thenBody elseBody pt rt =>
               cases pt with
-              | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               | nil =>
                   cases rt with
-                  | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                  | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                   | nil =>
                       rcases locals with ⟨ps, ls, vals⟩
                       cases vals with
-                      | nil => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                      | nil => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                       | cons v vs =>
                           cases v with
                           | i32 c =>
                               by_cases hc : c = 0
                               · subst hc
-                                simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, ↓reduceIte, Sum.inr.injEq] at hStep
+                                simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep
                                 exact StructuredWasmStep.enterIffElse (locals := { params := ps, locals := ls, values := vs })
-                              · simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, hc, ↓reduceIte, Sum.inr.injEq] at hStep
+                              · simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep
                                 exact StructuredWasmStep.enterIffThen (locals := { params := ps, locals := ls, values := vs }) hc
-                          | _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                          | _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
           | br level =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .beginBreak
           | ret =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .beginReturn
           | call id =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               cases hImp : mod.imports[id]? with
               | some imp =>
                   rw [hImp] at hStep
@@ -862,7 +862,7 @@ theorem sliceTargetStep_sound
                       subst hStep
                       exact .enterCall hImp hFn
           | _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               split at hStep
               · rename_i hAt
                 cases hExec : Wasm.execOne 1 mod store locals _ env <;>
@@ -937,63 +937,63 @@ theorem sliceTargetStep_records
   rcases st with ⟨store, ctrl, frames⟩
   cases ctrl with
   | halted vs =>
-      cases frames <;> cases vs <;> try (simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep)
+      cases frames <;> cases vs <;> try (simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
       all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
   | breaking level locals =>
       cases frames with
-      | nil => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+      | nil => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
       | cons f rest =>
           cases f with
-          | label _ _ _ => cases level <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
-          | loop _ _ _ _ _ => cases level <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
-          | call _ _ _ _ => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+          | label _ _ _ => cases level <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
+          | loop _ _ _ _ _ => cases level <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
+          | call _ _ _ _ => cases level <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
   | returning vs =>
       cases frames with
-      | nil => simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩
+      | nil => simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩
       | cons f rest =>
-          cases f <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
+          cases f <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
   | running locals prog =>
       cases prog with
       | nil =>
           cases frames with
-          | nil => simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩
+          | nil => simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩
           | cons f rest =>
-              cases f <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
+              cases f <;> (simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact .inl ⟨rfl, rfl⟩)
       | cons inst rest =>
           cases inst with
           | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact .inl ⟨rfl, rfl⟩
           | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact .inl ⟨rfl, rfl⟩
           | iff p r thenBody elseBody pt rt =>
               cases pt with
-              | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               | nil =>
                   cases rt with
-                  | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                  | cons _ _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                   | nil =>
                       rcases locals with ⟨ps, ls, vals⟩
                       cases vals with
-                      | nil => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                      | nil => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                       | cons v vs =>
                           cases v with
                           | i32 c =>
                               by_cases hc : c = 0
-                              · subst hc; simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, ↓reduceIte, Sum.inr.injEq] at hStep
+                              · subst hc; simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep; exact .inl ⟨rfl, rfl⟩
-                              · simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, hc, ↓reduceIte, Sum.inr.injEq] at hStep
+                              · simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep; exact .inl ⟨rfl, rfl⟩
-                          | _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                          | _ => simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
           | br level =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .inl ⟨rfl, rfl⟩
           | ret =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .inl ⟨rfl, rfl⟩
           | call id =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               cases hImp : sliceExpectedWasm.imports[id]? with
               | none =>
                   rw [hImp] at hStep
@@ -1104,7 +1104,7 @@ theorem sliceTargetStep_records
                             exact .inr ⟨_, rfl, rfl⟩
                   | _ => rw [hExec] at hStep; cases hStep
           | _ =>
-              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               split at hStep
               · rename_i hAt
                 cases hExec : Wasm.execOne 1 sliceExpectedWasm store locals _ (sliceHostEnv tgtOracle) <;>
@@ -1143,72 +1143,72 @@ private theorem sliceTargetStep_complete {mod env n}
             cases resultEq : Wasm.execOne 1 mod store locals (.localGet idx) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | localSet idx =>
             cases resultEq : Wasm.execOne 1 mod store locals (.localSet idx) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | const value =>
             cases resultEq : Wasm.execOne 1 mod store locals (.const value) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | constI64 value =>
             cases resultEq : Wasm.execOne 1 mod store locals (.constI64 value) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | eq =>
             cases resultEq : Wasm.execOne 1 mod store locals .eq env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | eqI64 =>
             cases resultEq : Wasm.execOne 1 mod store locals .eqI64 env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | unreachable =>
             cases resultEq : Wasm.execOne 1 mod store locals .unreachable env with
             | Fallthrough nextStore' nextLocals' =>
                 cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]
+                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
             | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isSliceAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
         | _ => simp [isSliceAtomic] at accepted
       · right
         cases inst
@@ -1220,7 +1220,7 @@ private theorem sliceTargetStep_complete {mod env n}
           first | exact at_.elim | exact ⟨_, rfl⟩
         all_goals first | exact at_.elim | exact absurd rfl accepted | exact ⟨_, rfl⟩
   | @importedCall fuel id imp store nextStore locals nextLocals rest frames actualImp exec =>
-      simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, actualImp]
+      simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, actualImp]
       cases resultEq : Wasm.execOne 1 mod store locals (.call id) env with
       | Fallthrough nextStore' nextLocals' =>
           cases sliceExecOne_agree exec resultEq (by simp)
@@ -1229,10 +1229,10 @@ private theorem sliceTargetStep_complete {mod env n}
           cases sliceExecOne_agree exec resultEq (by simp)
       | _ => exact .inr ⟨_, rfl⟩
   | enterCall notImported found =>
-      left; simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, notImported, found]
+      left; simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, notImported, found]
   | enterIffThen nonzero =>
-      left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, nonzero]
-  | _ => left; first | rfl | simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+      left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, nonzero]
+  | _ => left; first | rfl | simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
 
 /-- Shared executable step family for a concrete artifact and target oracle. -/
 def sliceTargetMachineStep (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
@@ -1299,31 +1299,78 @@ abbrev TargetPath (tgtOracle : SliceTargetOracle)
   FirTalos.GenericTargetMachine.Path
     (sliceTargetMachineStep sliceExpectedWasm tgtOracle) st states
 
-def TargetEmits (states : Nat → StructuredWasmState SliceHostState)
+abbrev TargetEmits (states : Nat → StructuredWasmState SliceHostState)
     (events : Nat → Spec.Event .bits32) : Prop :=
-  (∀ n i, i < (states n).store.host.trace.size →
-    (states n).store.host.trace[i]? = some (events i)) ∧
-  (∀ i, ∃ n, i < (states n).store.host.trace.size)
+  FirTalos.GenericTargetMachine.PathEmits
+    (fun s => s.store.host.trace) states events
 
-def TargetSettles (states : Nat → StructuredWasmState SliceHostState)
+abbrev TargetSettles (states : Nat → StructuredWasmState SliceHostState)
     (tr : Array (Spec.Event .bits32)) (w : Nat) : Prop :=
-  ∃ cut, ∀ n, cut ≤ n →
-    (states n).store.host.trace = tr ∧ (states n).store.host.world = w
+  FirTalos.GenericTargetMachine.PathSettles
+    (fun s => s.store.host.trace) (fun s => s.store.host.world) states tr w
 
-/-- Maximal-run behavioral semantics of the Talos Wasm32 target machine,
-mirroring `Fir.LeanIR.Spec.Runs`. -/
-inductive TargetRuns (tgtOracle : SliceTargetOracle)
-    (st : StructuredWasmState SliceHostState) : SliceTargetBehavior → Prop where
-  | finite {n b} : targetAtTime tgtOracle st n = .inl b → TargetRuns tgtOracle st b
-  | silent {states tr w} : TargetPath tgtOracle st states → TargetSettles states tr w →
-      TargetRuns tgtOracle st (.silentDiverges tr w)
-  | reactive {states events} : TargetPath tgtOracle st states → TargetEmits states events →
-      TargetRuns tgtOracle st (.reacts events)
+/-- Maximal-run behavioral semantics is the generic trace-aware run relation
+specialized to this host's trace, world, and actual structured stepper. -/
+abbrev TargetRuns (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState) : SliceTargetBehavior → Prop :=
+  FirTalos.GenericTargetMachine.TraceRuns
+    (sliceTargetMachineStep sliceExpectedWasm tgtOracle)
+    (fun s => s.store.host.trace) (fun s => s.store.host.world) st
+
+namespace TargetRuns
+
+theorem finite {tgtOracle : SliceTargetOracle} {st : StructuredWasmState SliceHostState}
+    {n : Nat} {b : SliceTargetBehavior}
+    (h : targetAtTime tgtOracle st n = .inl b) : TargetRuns tgtOracle st b :=
+  FirTalos.GenericTargetMachine.TraceRuns.finite h
+
+theorem silent {tgtOracle : SliceTargetOracle} {st : StructuredWasmState SliceHostState}
+    {states : Nat → StructuredWasmState SliceHostState} {tr : Array (Spec.Event .bits32)} {w}
+    (p : TargetPath tgtOracle st states) (h : TargetSettles states tr w) :
+    TargetRuns tgtOracle st (.silentDiverges tr w) :=
+  FirTalos.GenericTargetMachine.TraceRuns.silent p h
+
+theorem reactive {tgtOracle : SliceTargetOracle} {st : StructuredWasmState SliceHostState}
+    {states : Nat → StructuredWasmState SliceHostState} {events : Nat → Spec.Event .bits32}
+    (p : TargetPath tgtOracle st states) (h : TargetEmits states events) :
+    TargetRuns tgtOracle st (.reacts events) :=
+  FirTalos.GenericTargetMachine.TraceRuns.reactive p h
+
+end TargetRuns
 
 theorem TargetPath.atTime_eq {tgtOracle st states}
     (p : TargetPath tgtOracle st states) (n : Nat) :
     targetAtTime tgtOracle st n = .inr (states n) := by
   simpa [targetAtTime] using FirTalos.GenericTargetMachine.Path.atTime_eq p n
+
+private theorem sliceTraceStepLaw (tgtOracle : SliceTargetOracle) :
+    FirTalos.GenericTargetMachine.TraceStepLaw
+      (sliceTargetMachineStep sliceExpectedWasm tgtOracle)
+      (fun s => s.store.host.trace) (fun s => s.store.host.world) := by
+  intro n s t h
+  change sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n s = .inr t at h
+  rcases sliceTargetStep_records h with ⟨traceEq, worldEq⟩ | ⟨event, tracePush, _⟩
+  · refine ⟨?_, ?_, ?_⟩
+    · dsimp only
+      rw [traceEq]
+      exact Nat.le_refl _
+    · intro i hi
+      dsimp only
+      rw [traceEq]
+    · intro _
+      exact ⟨traceEq, worldEq⟩
+  · have grows : s.store.host.trace.size < t.store.host.trace.size := by
+      rw [tracePush, Array.size_push]
+      omega
+    refine ⟨Nat.le_of_lt grows, ?_, ?_⟩
+    · intro i hi
+      dsimp only
+      rw [tracePush]
+      simp [Array.getElem?_push, Nat.ne_of_lt hi]
+    · intro equal
+      dsimp only at equal ⊢
+      rw [tracePush, Array.size_push] at equal
+      omega
 
 theorem TargetPath.extendsTrace {tgtOracle st states}
     (p : TargetPath tgtOracle st states) {n k : Nat} (le : n ≤ k) :
@@ -1332,65 +1379,22 @@ theorem TargetPath.extendsTrace {tgtOracle st states}
     x.trace.size ≤ y.trace.size ∧
     (∀ i, i < x.trace.size → y.trace[i]? = x.trace[i]?) ∧
     (x.trace.size = y.trace.size → y.trace = x.trace ∧ y.world = x.world) := by
-  induction le with
-  | refl => exact ⟨Nat.le_refl _, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
-  | @step k _ ih =>
-      obtain ⟨mono, prev, same⟩ := ih
-      dsimp only
-      rcases sliceTargetStep_records (p.follows k) with ⟨tr, w⟩ | ⟨e, tr, _⟩
-      · rw [tr, w]; exact ⟨mono, prev, same⟩
-      · rw [tr, Array.size_push]
-        refine ⟨by omega, fun i hi => ?_, by omega⟩
-        rw [Array.getElem?_push, ite_eq_right (by omega), prev i hi]
+  simpa only using FirTalos.GenericTargetMachine.Path.extendsTrace p
+    (fun s => s.store.host.trace) (fun s => s.store.host.world)
+    (sliceTraceStepLaw tgtOracle) le
 
 theorem TargetPath.outcome {tgtOracle st states}
     (p : TargetPath tgtOracle st states) :
     ∃ b, TargetRuns tgtOracle st b := by
-  by_cases stable : ∃ n, ∀ k, n ≤ k →
-      (states n).store.host.trace.size = (states k).store.host.trace.size
-  · obtain ⟨n, fixed⟩ := stable
-    exact ⟨_, .silent p ⟨n, fun k hk => (p.extendsTrace hk).2.2 (fixed k hk)⟩⟩
-  have more (n : Nat) : ∃ k, (states n).store.host.trace.size < (states k).store.host.trace.size := by
-    apply Classical.byContradiction
-    intro none
-    exact stable ⟨n, fun k le => Nat.le_antisymm (p.extendsTrace le).1
-      (Nat.le_of_not_gt fun lt => none ⟨k, lt⟩)⟩
-  have grows (i : Nat) : ∃ n, i < (states n).store.host.trace.size := by
-    induction i with
-    | zero =>
-        obtain ⟨k, hk⟩ := more 0
-        exact ⟨k, by omega⟩
-    | succ i ih =>
-        obtain ⟨n, hn⟩ := ih
-        obtain ⟨k, hk⟩ := more n
-        exact ⟨k, by omega⟩
-  let stream := fun i => (states (grows i).choose).store.host.trace[i]'(grows i).choose_spec
-  refine ⟨_, .reactive (events := stream) p ⟨?_, grows⟩⟩
-  intro n i hi
-  let k := (grows i).choose
-  have hk := (grows i).choose_spec
-  have eq : (states n).store.host.trace[i]? = (states k).store.host.trace[i]? := by
-    rcases Nat.le_total n k with le | le
-    · exact ((p.extendsTrace le).2.1 i hi).symm
-    · exact (p.extendsTrace le).2.1 i hk
-  rw [eq, Array.getElem?_eq_getElem hk]
+  obtain ⟨b, outcome⟩ := FirTalos.GenericTargetMachine.traceOutcome_total p
+    (fun s => s.store.host.trace) (fun s => s.store.host.world)
+    (sliceTraceStepLaw tgtOracle)
+  exact ⟨b, FirTalos.GenericTargetMachine.RunsWithOutcome.infinite p outcome⟩
 
 theorem targetRuns_total (tgtOracle : SliceTargetOracle)
     (st : StructuredWasmState SliceHostState) :
-    ∃ b, TargetRuns tgtOracle st b := by
-  by_cases stops : ∃ n b, targetAtTime tgtOracle st n = .inl b
-  · obtain ⟨n, b, eq⟩ := stops; exact ⟨b, .finite eq⟩
-  have live (n : Nat) : ∃ s, targetAtTime tgtOracle st n = .inr s := by
-    cases e : targetAtTime tgtOracle st n with
-    | inl b => exact False.elim (stops ⟨n, b, e⟩)
-    | inr s => exact ⟨s, rfl⟩
-  let path := fun n => (live n).choose
-  have p : TargetPath tgtOracle st path := by
-    refine ⟨(Sum.inr.inj (live 0).choose_spec).symm, fun n => ?_⟩
-    have next : targetAtTime tgtOracle st (n + 1) = .inr (path (n + 1)) := (live (n + 1)).choose_spec
-    rw [targetAtTime_succ_eq, (live n).choose_spec] at next
-    exact next
-  exact p.outcome
+    ∃ b, TargetRuns tgtOracle st b :=
+  FirTalos.GenericTargetMachine.TraceRuns.total st (sliceTraceStepLaw tgtOracle)
 
 private theorem targetStopped {tgtOracle st n k b}
     (e : targetAtTime tgtOracle st n = .inl b) (le : n ≤ k) :
@@ -1399,50 +1403,9 @@ private theorem targetStopped {tgtOracle st n k b}
   | refl => exact e
   | step _ ih => rw [targetAtTime_succ_eq, ih]
 
-private theorem TargetPath.unique {tgtOracle st xs ys}
-    (p : TargetPath tgtOracle st xs) (q : TargetPath tgtOracle st ys) : xs = ys :=
-  funext fun n => Sum.inr.inj ((p.atTime_eq n).symm.trans (q.atTime_eq n))
-
-private theorem TargetSettles.bounded {tgtOracle st states tr w events}
-    (stays : TargetSettles states tr w) (emits : TargetEmits states events)
-    (p : TargetPath tgtOracle st states) : False := by
-  obtain ⟨cut, stable⟩ := stays
-  obtain ⟨n, gt⟩ := emits.2 tr.size
-  have le := (p.extendsTrace (Nat.le_max_left n cut)).1
-  rw [(stable _ (Nat.le_max_right n cut)).1] at le
-  omega
-
 theorem TargetRuns.unique {tgtOracle st b c}
     (x : TargetRuns tgtOracle st b) (y : TargetRuns tgtOracle st c) : b = c := by
-  cases x with
-  | @finite n b e =>
-      cases y with
-      | @finite k c f =>
-          exact Sum.inl.inj ((targetStopped e (Nat.le_max_left n k)).symm.trans
-            (targetStopped f (Nat.le_max_right n k)))
-      | silent p _ | reactive p _ => rw [p.atTime_eq] at e; contradiction
-  | @silent xs t w p quiet =>
-      cases y with
-      | finite e => rw [p.atTime_eq] at e; contradiction
-      | reactive q loud => cases p.unique q; exact False.elim (quiet.bounded loud p)
-      | silent q quiet' =>
-          cases p.unique q
-          obtain ⟨i, hi⟩ := quiet
-          obtain ⟨j, hj⟩ := quiet'
-          obtain ⟨u, v⟩ := hi _ (Nat.le_max_left i j)
-          obtain ⟨r, s⟩ := hj _ (Nat.le_max_right i j)
-          rw [← u, ← v, r, s]
-  | @reactive xs f p loud =>
-      cases y with
-      | finite e => rw [p.atTime_eq] at e; contradiction
-      | silent q quiet => cases p.unique q; exact False.elim (quiet.bounded loud p)
-      | @reactive ys g q more =>
-          cases p.unique q
-          have eq : f = g := by
-            funext i
-            obtain ⟨n, hi⟩ := loud.2 i
-            exact Option.some.inj ((loud.1 n i hi).symm.trans (more.1 n i hi))
-          rw [eq]
+  exact FirTalos.GenericTargetMachine.TraceRuns.unique (sliceTraceStepLaw tgtOracle) x y
 
 /-! ## Section 4: Source/Target Contract Definitions -/
 
@@ -1482,13 +1445,11 @@ abbrev TargetPathFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
   FirTalos.GenericTargetMachine.Path (sliceTargetMachineStep mod tgtOracle) st states
 
 /-- Maximal-run behavioral semantics on an arbitrary compiled module `mod`. -/
-inductive TargetRunsFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
-    (st : StructuredWasmState SliceHostState) : SliceTargetBehavior → Prop where
-  | finite {n b} : targetAtTimeFor mod tgtOracle st n = .inl b → TargetRunsFor mod tgtOracle st b
-  | silent {states tr w} : TargetPathFor mod tgtOracle st states → TargetSettles states tr w →
-      TargetRunsFor mod tgtOracle st (.silentDiverges tr w)
-  | reactive {states events} : TargetPathFor mod tgtOracle st states → TargetEmits states events →
-      TargetRunsFor mod tgtOracle st (.reacts events)
+abbrev TargetRunsFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState) : SliceTargetBehavior → Prop :=
+  FirTalos.GenericTargetMachine.TraceRuns
+    (sliceTargetMachineStep mod tgtOracle)
+    (fun s => s.store.host.trace) (fun s => s.store.host.world) st
 
 /-- Resolve export index `exp` in `mod` and construct the canonical Talos
 entry state for `init`. Returns `none` if `exp` is an import or out of range. -/
@@ -1511,27 +1472,10 @@ def SliceTargetBehaves (tgtOracle : SliceTargetOracle)
   | none => b = .goesWrong #[]
   | some st => TargetRunsFor art.wasmModule tgtOracle st b
 
-private theorem targetAtTimeFor_expected (tgtOracle : SliceTargetOracle)
-    (st : StructuredWasmState SliceHostState) (n : Nat) :
-    targetAtTimeFor sliceExpectedWasm tgtOracle st n = targetAtTime tgtOracle st n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [targetAtTimeFor, targetAtTime, ih]
-
 private theorem targetRunsFor_expected_iff (tgtOracle : SliceTargetOracle)
     (st : StructuredWasmState SliceHostState) (b : SliceTargetBehavior) :
     TargetRunsFor sliceExpectedWasm tgtOracle st b ↔ TargetRuns tgtOracle st b := by
-  constructor
-  · intro h
-    cases h with
-    | finite hAt => exact .finite (targetAtTimeFor_expected _ _ _ ▸ hAt)
-    | silent p s => exact .silent ⟨p.start, p.follows⟩ s
-    | reactive p e => exact .reactive ⟨p.start, p.follows⟩ e
-  · intro h
-    cases h with
-    | finite hAt => exact .finite ((targetAtTimeFor_expected _ _ _).symm ▸ hAt)
-    | silent p s => exact .silent ⟨p.start, p.follows⟩ s
-    | reactive p e => exact .reactive ⟨p.start, p.follows⟩ e
+  rfl
 
 theorem sliceTargetBehaves_compiled (tgtOracle : SliceTargetOracle)
     (init : SliceTargetInit) (b : SliceTargetBehavior) :
@@ -2116,7 +2060,7 @@ private theorem targetStep_localGet (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.localGet idx :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := v :: locals.values } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.localGet idx) (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := v :: locals.values } := by
@@ -2131,7 +2075,7 @@ private theorem targetStep_localSet (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.localSet idx :: rest), frames⟩ =
     .inr ⟨st, .running { s' with values := vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.localSet idx) (sliceHostEnv tgtOracle) =
       .Fallthrough st { s' with values := vs } := by
@@ -2144,7 +2088,7 @@ private theorem targetStep_const (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.const c :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 c :: locals.values } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.const c) (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := .i32 c :: locals.values } := by
@@ -2157,7 +2101,7 @@ private theorem targetStep_constI64 (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.constI64 c :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i64 c :: locals.values } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.constI64 c) (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := .i64 c :: locals.values } := by
@@ -2171,7 +2115,7 @@ private theorem targetStep_eq (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.eq :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 (if a = b then 1 else 0) :: vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals .eq (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := .i32 (if a = b then 1 else 0) :: vs } := by
@@ -2194,7 +2138,7 @@ private theorem targetStep_eqI64 (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.eqI64 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 (if a = b then 1 else 0) :: vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals .eqI64 (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := .i32 (if a = b then 1 else 0) :: vs } := by
@@ -2208,7 +2152,7 @@ private theorem targetStep_iff_zero (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.iff 0 0 thenBody elseBody :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := vs } elseBody, .label 0 vs rest :: frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [hVals]; rfl
 
 private theorem targetStep_iff_one (tgtOracle : SliceTargetOracle) (n : Nat)
@@ -2218,7 +2162,7 @@ private theorem targetStep_iff_one (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.iff 0 0 thenBody elseBody :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := vs } thenBody, .label 0 vs rest :: frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [hVals]; rfl
 
 private theorem targetStep_unreachable (tgtOracle : SliceTargetOracle) (n : Nat)
@@ -2228,7 +2172,7 @@ private theorem targetStep_unreachable (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.unreachable :: rest), frames⟩ =
     .inl (.goesWrong st.host.trace) := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, isSliceAtomic]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals .unreachable (sliceHostEnv tgtOracle) =
       .Trap st "unreachable" := by
@@ -2269,7 +2213,7 @@ private theorem targetStep_halted_i32 (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .halted [.i32 (UInt32.ofNat w.value)], []⟩ =
     .inl (.terminates st.host.trace st.host.world (st.host.mem, w)) := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [word32OfUInt32_ofNat]
 
 private theorem targetStep_call_func7 (tgtOracle : SliceTargetOracle) (n : Nat)
@@ -2282,7 +2226,7 @@ private theorem targetStep_call_func7 (tgtOracle : SliceTargetOracle) (n : Nat)
           .running { params := [v], locals := [.i32 0], values := [] }
             sliceExpectedWasm.funcs[1]!.body,
           .call 1 [] locals rest :: frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp_ge6 (by decide), sliceExpectedWasm_imports_len]
   simp only [Nat.reduceSub, sliceExpectedWasm_fn1, hVals]
   rfl
@@ -2297,7 +2241,7 @@ private theorem targetStep_call_func8 (tgtOracle : SliceTargetOracle) (n : Nat)
           .running { params := [v0, v1], locals := [.i32 0], values := [] }
             sliceExpectedWasm.funcs[2]!.body,
           .call 1 [] locals rest :: frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp_ge6 (by decide), sliceExpectedWasm_imports_len]
   simp only [Nat.reduceSub, sliceExpectedWasm_fn2, hVals]
   rfl
@@ -2312,7 +2256,7 @@ private theorem targetStep_call_func9 (tgtOracle : SliceTargetOracle) (n : Nat)
           .running { params := [v0, v1], locals := [.i32 0], values := [] }
             sliceExpectedWasm.funcs[3]!.body,
           .call 1 [] locals rest :: frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp_ge6 (by decide), sliceExpectedWasm_imports_len]
   simp only [Nat.reduceSub, sliceExpectedWasm_fn3, hVals]
   rfl
@@ -2327,7 +2271,7 @@ private theorem targetStep_call_func10 (tgtOracle : SliceTargetOracle) (n : Nat)
           .running { params := [v0], locals := [.i32 0, .i32 0], values := [] }
             sliceExpectedWasm.funcs[4]!.body,
           .call 1 [] locals rest :: frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp_ge6 (by decide), sliceExpectedWasm_imports_len]
   simp only [Nat.reduceSub, sliceExpectedWasm_fn4, hVals]
   rfl
@@ -2342,7 +2286,7 @@ private theorem targetStep_call_inc (tgtOracle : SliceTargetOracle) (n : Nat)
       ⟨st, .running locals (.call 0 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
           .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp0]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 0) (sliceHostEnv tgtOracle) =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2364,7 +2308,7 @@ private theorem targetStep_call_dec (tgtOracle : SliceTargetOracle) (n : Nat)
       ⟨st, .running locals (.call 1 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
           .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp1]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 1) (sliceHostEnv tgtOracle) =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2386,7 +2330,7 @@ private theorem targetStep_call_alloc_ok (tgtOracle : SliceTargetOracle) (n : Na
       ⟨st, .running locals (.call 2 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
           .running { locals with values := .i32 (UInt32.ofNat addr.value) :: vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp2]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 2) (sliceHostEnv tgtOracle) =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2416,7 +2360,7 @@ private theorem targetStep_call_alloc_exhausted (tgtOracle : SliceTargetOracle) 
         requested := (ConstructorLayout.ofInfo sliceWrapCtorInfo).allocationBytes
         available := wordModulus - st.host.mem.heapCursor
         exceeded := hEx }) := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp2]
   have hExec : Wasm.execOne 1 sliceExpectedWasm st locals (.call 2) (sliceHostEnv tgtOracle) =
       .Trap { st with host := { st.host with
@@ -2441,7 +2385,7 @@ private theorem targetStep_call_getTag (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.call 3 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i64 tag :: vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp3]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 3) (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := .i64 tag :: vs } := by
@@ -2460,7 +2404,7 @@ private theorem targetStep_call_oproj (tgtOracle : SliceTargetOracle) (n : Nat)
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.call 4 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 (UInt32.ofNat fw.value) :: vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp4]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 4) (sliceHostEnv tgtOracle) =
       .Fallthrough st { locals with values := .i32 (UInt32.ofNat fw.value) :: vs } := by
@@ -2485,7 +2429,7 @@ private theorem targetStep_call_pulse_ok (tgtOracle : SliceTargetOracle) (n : Na
               trace := st.host.trace.push ev
               lastTrap? := none } },
           .running { locals with values := .i32 (UInt32.ofNat resWord.value) :: vs } rest, frames⟩ := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp5]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 5) (sliceHostEnv tgtOracle) =
       .Fallthrough { st with host := {
@@ -2507,7 +2451,7 @@ private theorem targetStep_call_pulse_refuse (tgtOracle : SliceTargetOracle) (n 
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.call 5 :: rest), frames⟩ =
     .inl (.definedFail st.host.trace st.host.world (.externalRefusal slicePulseName reason)) := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp5]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 5) (sliceHostEnv tgtOracle) =
       .Trap { st with host := { st.host with lastTrap? := some (.externalRefusal slicePulseName reason) } }
@@ -2528,7 +2472,7 @@ private theorem targetStep_call_pulse_panic (tgtOracle : SliceTargetOracle) (n :
     sliceTargetStep sliceExpectedWasm (sliceHostEnv tgtOracle) n
       ⟨st, .running locals (.call 5 :: rest), frames⟩ =
     .inl (.definedFail st.host.trace st.host.world (.panic msg)) := by
-  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [sliceExpectedWasm_imp5]
   have hEx : Wasm.execOne 1 sliceExpectedWasm st locals (.call 5) (sliceHostEnv tgtOracle) =
       .Trap { st with host := { st.host with lastTrap? := some (.externalPanic msg) } } msg := by
@@ -3892,6 +3836,9 @@ theorem slice_mode2_simulation
       rw [hSame, hSrcAtK]
       exact Array.getElem?_eq_getElem (by rw [hSzSnap]; omega)
     have hTgtEmits : TargetEmits tPath events := by
+      change (∀ n i, i < (tPath n).store.host.trace.size →
+        (tPath n).store.host.trace[i]? = some (events i)) ∧
+        (∀ i, ∃ n, i < (tPath n).store.host.trace.size)
       refine ⟨?_, fun i => ⟨14 + 5 * (i + 1), by rw [hTgtAtK, hSzSnap]; omega⟩⟩
       intro n i hi
       let k := 14 + 5 * (i + 1)

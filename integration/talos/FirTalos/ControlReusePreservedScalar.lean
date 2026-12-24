@@ -653,102 +653,102 @@ theorem reuseTargetStep_sound
   rcases st with ⟨store, ctrl, frames⟩
   cases ctrl with
   | halted vs =>
-      cases frames <;> cases vs <;> try (simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep)
+      cases frames <;> cases vs <;> try (simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
       all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
   | breaking level locals =>
       cases frames with
-      | nil => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+      | nil => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
       | cons f rest =>
           cases f with
           | label r below rprog =>
               cases level with
               | zero =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLabelZero
               | succ l =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLabelSucc
           | loop p r below body rprog =>
               cases level with
               | zero =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLoopZero
               | succ l =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .breakLoopSucc
-          | call _ _ _ _ => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+          | call _ _ _ _ => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
   | returning vs =>
       cases frames with
       | nil =>
-          simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+          simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
           subst hStep; exact .haltReturn
       | cons f rest =>
           cases f with
           | label _ _ _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .returnLabel
           | loop _ _ _ _ _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .returnLoop
           | call _ _ _ _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .returnCall
   | running locals prog =>
       cases prog with
       | nil =>
           cases frames with
           | nil =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .haltFallthrough
           | cons f rest =>
               cases f with
               | label _ _ _ =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .leaveLabel
               | loop _ _ _ _ _ =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .leaveLoop
               | call _ _ _ _ =>
-                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+                  simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
                   subst hStep; exact .leaveCall
       | cons inst rest =>
           cases inst with
           | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact .enterBlock
           | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact .enterLoop
           | iff p r thenBody elseBody pt rt =>
               cases pt with
-              | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               | nil =>
                   cases rt with
-                  | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                  | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                   | nil =>
                       rcases locals with ⟨ps, ls, vals⟩
                       cases vals with
-                      | nil => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                      | nil => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                       | cons v vs =>
                           cases v with
                           | i32 c =>
                               by_cases hc : c = 0
                               · subst hc
-                                simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, ↓reduceIte, Sum.inr.injEq] at hStep
+                                simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep
                                 exact StructuredWasmStep.enterIffElse (locals := { params := ps, locals := ls, values := vs })
-                              · simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, hc, ↓reduceIte, Sum.inr.injEq] at hStep
+                              · simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep
                                 exact StructuredWasmStep.enterIffThen (locals := { params := ps, locals := ls, values := vs }) hc
-                          | _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                          | _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
           | br level =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .beginBreak
           | ret =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep
               subst hStep; exact .beginReturn
           | call id =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               cases hImp : mod.imports[id]? with
               | some imp =>
                   rw [hImp] at hStep
@@ -765,7 +765,7 @@ theorem reuseTargetStep_sound
                       subst hStep
                       exact .enterCall hImp hFn
           | _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               split at hStep
               · rename_i hAt
                 cases hExec : Wasm.execOne 1 mod store locals _ env <;>
@@ -813,61 +813,61 @@ theorem reuseTargetStep_preserves_trace_world
   rcases st with ⟨store, ctrl, frames⟩
   cases ctrl with
   | halted vs =>
-      cases frames <;> cases vs <;> try (simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep)
+      cases frames <;> cases vs <;> try (simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep)
       all_goals cases ‹Wasm.Value› <;> cases ‹List Wasm.Value› <;> simp at hStep
   | breaking level locals =>
       cases frames with
-      | nil => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+      | nil => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
       | cons f rest =>
           cases f with
-          | label _ _ _ => cases level <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
-          | loop _ _ _ _ _ => cases level <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
-          | call _ _ _ _ => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+          | label _ _ _ => cases level <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
+          | loop _ _ _ _ _ => cases level <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
+          | call _ _ _ _ => cases level <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
   | returning vs =>
       cases frames with
-      | nil => simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
+      | nil => simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
       | cons f rest =>
-          cases f <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
+          cases f <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
   | running locals prog =>
       cases prog with
       | nil =>
           cases frames with
-          | nil => simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
+          | nil => simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
           | cons f rest =>
-              cases f <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
+              cases f <;> (simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩)
       | cons inst rest =>
           cases inst with
           | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact ⟨rfl, rfl⟩
           | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              cases pt <;> cases rt <;> simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               subst hStep; exact ⟨rfl, rfl⟩
           | iff p r thenBody elseBody pt rt =>
               cases pt with
-              | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               | nil =>
                   cases rt with
-                  | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                  | cons _ _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                   | nil =>
                       rcases locals with ⟨ps, ls, vals⟩
                       cases vals with
-                      | nil => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                      | nil => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
                       | cons v vs =>
                           cases v with
                           | i32 c =>
                               by_cases hc : c = 0
-                              · subst hc; simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, ↓reduceIte, Sum.inr.injEq] at hStep
+                              · subst hc; simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep; exact ⟨rfl, rfl⟩
-                              · simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, hc, ↓reduceIte, Sum.inr.injEq] at hStep
+                              · simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hc, ↓reduceIte, Sum.inr.injEq] at hStep
                                 subst hStep; exact ⟨rfl, rfl⟩
-                          | _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+                          | _ => simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
           | br level =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
           | ret =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, Sum.inr.injEq] at hStep; subst hStep; exact ⟨rfl, rfl⟩
           | call id =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               cases hImp : reuseExpectedWasm.imports[id]? with
               | none =>
                   rw [hImp] at hStep
@@ -1010,7 +1010,7 @@ theorem reuseTargetStep_preserves_trace_world
                                 exact ⟨rfl, rfl⟩
                   | _ => rw [hExec] at hStep; cases hStep
           | _ =>
-              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep] at hStep
+              simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal] at hStep
               split at hStep
               · rename_i hAt
                 cases hExec : Wasm.execOne 1 reuseExpectedWasm store locals _ reuseHostEnv <;>
@@ -1055,52 +1055,52 @@ private theorem reuseTargetStep_complete {mod env n}
             cases resultEq : Wasm.execOne 1 mod store locals (.localGet idx) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]
+                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
             | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
         | localSet idx =>
             cases resultEq : Wasm.execOne 1 mod store locals (.localSet idx) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]
+                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
             | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
         | const value =>
             cases resultEq : Wasm.execOne 1 mod store locals (.const value) env with
             | Fallthrough nextStore' nextLocals' =>
                 cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]
+                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
             | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
         | eq =>
             cases resultEq : Wasm.execOne 1 mod store locals .eq env with
             | Fallthrough nextStore' nextLocals' =>
                 cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]
+                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
             | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
         | unreachable =>
             cases resultEq : Wasm.execOne 1 mod store locals .unreachable env with
             | Fallthrough nextStore' nextLocals' =>
                 cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]
+                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
             | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
             | _ =>
                 right
                 exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, isReuseAtomic, resultEq]⟩
+                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
         | _ => simp [isReuseAtomic] at accepted
       · right
         cases inst
@@ -1112,7 +1112,7 @@ private theorem reuseTargetStep_complete {mod env n}
           first | exact at_.elim | exact ⟨_, rfl⟩
         all_goals first | exact at_.elim | exact absurd rfl accepted | exact ⟨_, rfl⟩
   | @importedCall fuel id imp store nextStore locals nextLocals rest frames actualImp exec =>
-      simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, actualImp]
+      simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, actualImp]
       cases resultEq : Wasm.execOne 1 mod store locals (.call id) env with
       | Fallthrough nextStore' nextLocals' =>
           cases reuseExecOne_agree exec resultEq (by simp)
@@ -1121,10 +1121,10 @@ private theorem reuseTargetStep_complete {mod env n}
           cases reuseExecOne_agree exec resultEq (by simp)
       | _ => exact .inr ⟨_, rfl⟩
   | enterCall notImported found =>
-      left; simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, notImported, found]
+      left; simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, notImported, found]
   | enterIffThen nonzero =>
-      left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, nonzero]
-  | _ => left; first | rfl | simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+      left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, nonzero]
+  | _ => left; first | rfl | simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
 
 private theorem reuseTargetMachine_complete {mod env} :
     FirTalos.GenericTargetMachine.Complete isReuseAtomic
@@ -1773,7 +1773,7 @@ private theorem reuseStep_localGet (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.localGet idx :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := v :: locals.values } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.localGet idx) reuseHostEnv =
       .Fallthrough st { locals with values := v :: locals.values } := by
@@ -1788,7 +1788,7 @@ private theorem reuseStep_localSet (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.localSet idx :: rest), frames⟩ =
     .inr ⟨st, .running { s' with values := vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.localSet idx) reuseHostEnv =
       .Fallthrough st { s' with values := vs } := by
@@ -1801,7 +1801,7 @@ private theorem reuseStep_const (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.const c :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 c :: locals.values } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.const c) reuseHostEnv =
       .Fallthrough st { locals with values := .i32 c :: locals.values } := by
@@ -1815,7 +1815,7 @@ private theorem reuseStep_eq (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.eq :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 (if a = b then 1 else 0) :: vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, isReuseAtomic]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic]
   simp only [↓reduceIte]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals .eq reuseHostEnv =
       .Fallthrough st { locals with values := .i32 (if a = b then 1 else 0) :: vs } := by
@@ -1828,7 +1828,7 @@ private theorem reuseStep_block (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.block 0 0 body [] [] :: rest), frames⟩ =
     .inr ⟨st, .running locals body, .label 0 locals.values rest :: frames⟩ := by
-  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
 
 private theorem reuseStep_iff_zero (n : Nat)
     (st : Wasm.Store ReuseHostState) (locals : Wasm.Locals) (vs : List Wasm.Value)
@@ -1837,7 +1837,7 @@ private theorem reuseStep_iff_zero (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.iff 0 0 thenBody elseBody [] [] :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := vs } elseBody, .label 0 vs rest :: frames⟩ := by
-  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, hVals]
+  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hVals]
 
 private theorem reuseStep_iff_one (n : Nat)
     (st : Wasm.Store ReuseHostState) (locals : Wasm.Locals) (vs : List Wasm.Value)
@@ -1846,7 +1846,7 @@ private theorem reuseStep_iff_one (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.iff 0 0 thenBody elseBody [] [] :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := vs } thenBody, .label 0 vs rest :: frames⟩ := by
-  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, hVals]
+  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, hVals]
 
 private theorem reuseStep_br (n : Nat)
     (st : Wasm.Store ReuseHostState) (locals : Wasm.Locals) (level : Nat)
@@ -1885,7 +1885,7 @@ private theorem reuseStep_halted_ok (n : Nat)
     (st : Wasm.Store ReuseHostState) (w : Word32) :
     reuseTargetStep reuseExpectedWasm reuseHostEnv n ⟨st, .halted [.i32 (UInt32.ofNat w.value)], []⟩ =
     .inl (.terminates st.host.trace st.host.world (st.host.mem, w)) := by
-  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
 
 /-! #### Fast O(1) Target Import Call Lemmas (`call 0` .. `call 9`) -/
 
@@ -1898,7 +1898,7 @@ private theorem reuseStep_call0_oproj (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.call 0 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 (UInt32.ofNat fieldW.value) :: vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp0]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 0) reuseHostEnv =
       .Fallthrough st { locals with values := .i32 (UInt32.ofNat fieldW.value) :: vs } := by
@@ -1916,7 +1916,7 @@ private theorem reuseStep_call1_uproj (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.call 1 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 u :: vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp1]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 1) reuseHostEnv =
       .Fallthrough st { locals with values := .i32 u :: vs } := by
@@ -1934,7 +1934,7 @@ private theorem reuseStep_call2_sproj (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.call 2 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 v :: vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp2]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 2) reuseHostEnv =
       .Fallthrough st { locals with values := .i32 v :: vs } := by
@@ -1952,7 +1952,7 @@ private theorem reuseStep_call3_isShared (n : Nat)
     reuseTargetStep reuseExpectedWasm reuseHostEnv n
       ⟨st, .running locals (.call 3 :: rest), frames⟩ =
     .inr ⟨st, .running { locals with values := .i32 (UInt32.ofNat flag.toNat) :: vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp3]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 3) reuseHostEnv =
       .Fallthrough st { locals with values := .i32 (UInt32.ofNat flag.toNat) :: vs } := by
@@ -1971,7 +1971,7 @@ private theorem reuseStep_call4_inc (n : Nat)
       ⟨st, .running locals (.call 4 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
       .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp4]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 4) reuseHostEnv =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -1991,7 +1991,7 @@ private theorem reuseStep_call5_dec (n : Nat)
       ⟨st, .running locals (.call 5 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
       .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp5]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 5) reuseHostEnv =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2011,7 +2011,7 @@ private theorem reuseStep_call6_alloc_ok (n : Nat)
       ⟨st, .running locals (.call 6 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
       .running { locals with values := .i32 (UInt32.ofNat addr.value) :: vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp6]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 6) reuseHostEnv =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2039,7 +2039,7 @@ private theorem reuseStep_call6_alloc_exhausted (n : Nat)
         requested := (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes
         available := wordModulus - st.host.mem.heapCursor
         exceeded := hEx }) := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp6]
   have hExec : Wasm.execOne 1 reuseExpectedWasm st locals (.call 6) reuseHostEnv =
       .Trap { st with host := { st.host with
@@ -2061,7 +2061,7 @@ private theorem reuseStep_call7_uset (n : Nat)
       ⟨st, .running locals (.call 7 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
       .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp7]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 7) reuseHostEnv =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2081,7 +2081,7 @@ private theorem reuseStep_call8_sset0 (n : Nat)
       ⟨st, .running locals (.call 8 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
       .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp8]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 8) reuseHostEnv =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }
@@ -2101,7 +2101,7 @@ private theorem reuseStep_call9_sset4 (n : Nat)
       ⟨st, .running locals (.call 9 :: rest), frames⟩ =
     .inr ⟨{ st with host := { st.host with mem := mem', lastTrap? := none } },
       .running { locals with values := vs } rest, frames⟩ := by
-  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep]
+  dsimp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
   rw [reuseExpectedWasm_imp9]
   have hEx : Wasm.execOne 1 reuseExpectedWasm st locals (.call 9) reuseHostEnv =
       .Fallthrough { st with host := { st.host with mem := mem', lastTrap? := none } }

@@ -165,7 +165,7 @@ theorem atTime_eq {σ E R : Type}
 
 end Path
 
-private theorem stopped {σ E R : Type}
+theorem stopped {σ E R : Type}
     {step : Nat → StructuredWasmState σ →
       Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
     {st : StructuredWasmState σ} {n k : Nat} {b : Behavior E R ExhaustionWitness}
@@ -246,6 +246,253 @@ theorem uniqueWithOutcome {σ E R : Type}
             Sum.inr.inj ((p.atTime_eq n).symm.trans (q.atTime_eq n))
           cases sameStates
           exact pathUnique hOut hOut'
+
+/-- Observation law for an actual machine step: visible traces only append,
+existing positions keep their values, and a step that does not append also
+preserves the observed world. -/
+def TraceStepLaw {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat) : Prop :=
+  ∀ n s t, step n s = .inr t →
+    (trace s).size ≤ (trace t).size ∧
+    (∀ i, i < (trace s).size → (trace t)[i]? = (trace s)[i]?) ∧
+    ((trace s).size = (trace t).size → trace t = trace s ∧ world t = world s)
+
+/-- Every finite segment of an infinite path obeys its actual stepper's
+append-only trace and stable-world guarantees. -/
+theorem Path.extendsTrace {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ}
+    (p : Path step st states)
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat)
+    (law : TraceStepLaw (fun n s => step n s) trace world)
+    {n k : Nat} (le : n ≤ k) :
+    (trace (states n)).size ≤ (trace (states k)).size ∧
+    (∀ i, i < (trace (states n)).size →
+      (trace (states k))[i]? = (trace (states n))[i]?) ∧
+    ((trace (states n)).size = (trace (states k)).size →
+      trace (states k) = trace (states n) ∧ world (states k) = world (states n)) := by
+  induction le with
+  | refl => exact ⟨Nat.le_refl _, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
+  | @step k _ ih =>
+      obtain ⟨mono, prev, same⟩ := ih
+      obtain ⟨nextMono, nextPrev, nextSame⟩ := law k (states k) (states (Nat.succ k)) (p.follows k)
+      change (trace (states k)).size ≤ (trace (states k.succ)).size at nextMono
+      change ((trace (states k)).size = (trace (states k.succ)).size →
+        trace (states k.succ) = trace (states k) ∧ world (states k.succ) = world (states k)) at nextSame
+      refine ⟨Nat.le_trans mono nextMono, fun i hi => ?_, ?_⟩
+      · exact (nextPrev i (Nat.lt_of_lt_of_le hi mono)).trans (prev i hi)
+      · intro equal
+        have previousEqual : (trace (states n)).size = (trace (states k)).size := by omega
+        have nextEqual : (trace (states k)).size = (trace (states k.succ)).size := by omega
+        obtain ⟨tracePrev, worldPrev⟩ := same previousEqual
+        obtain ⟨traceNext, worldNext⟩ := nextSame nextEqual
+        exact ⟨traceNext.trans tracePrev, worldNext.trans worldPrev⟩
+
+/-- An infinite path settles at a finite visible trace and world. -/
+def PathSettles {σ E : Type}
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat)
+    (states : Nat → StructuredWasmState σ)
+    (tr : Array E) (w : Nat) : Prop :=
+  ∃ cut, ∀ n, cut ≤ n → trace (states n) = tr ∧ world (states n) = w
+
+/-- An infinite path emits every position of an event stream, consistently
+across all finite prefixes. -/
+def PathEmits {σ E : Type}
+    (trace : StructuredWasmState σ → Array E)
+    (states : Nat → StructuredWasmState σ)
+    (events : Nat → E) : Prop :=
+  (∀ n i, i < (trace (states n)).size →
+    (trace (states n))[i]? = some (events i)) ∧
+  (∀ i, ∃ n, i < (trace (states n)).size)
+
+/-- The client-visible classification of an infinite trace path. -/
+def TraceOutcome {σ E R : Type}
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat)
+    (states : Nat → StructuredWasmState σ) : Behavior E R ExhaustionWitness → Prop
+  | .silentDiverges tr w => PathSettles trace world states tr w
+  | .reacts events => PathEmits trace states events
+  | _ => False
+
+/-- Every infinite path under `TraceStepLaw` is either silent after a finite
+prefix or emits an infinite, prefix-consistent event stream. -/
+theorem traceOutcome_total {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ}
+    (p : Path step st states)
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat)
+    (law : TraceStepLaw (fun n s => step n s) trace world) :
+    ∃ b : Behavior E R ExhaustionWitness, TraceOutcome (R := R) trace world states b := by
+  by_cases stable : ∃ n, ∀ k, n ≤ k →
+      (trace (states n)).size = (trace (states k)).size
+  · obtain ⟨n, fixed⟩ := stable
+    exact ⟨.silentDiverges (trace (states n)) (world (states n)),
+      ⟨n, fun k hk => (p.extendsTrace trace world law hk).2.2 (fixed k hk)⟩⟩
+  have more (n : Nat) : ∃ k, (trace (states n)).size < (trace (states k)).size := by
+    apply Classical.byContradiction
+    intro none
+    exact stable ⟨n, fun k le => Nat.le_antisymm (p.extendsTrace trace world law le).1
+      (Nat.le_of_not_gt fun lt => none ⟨k, lt⟩)⟩
+  have grows (i : Nat) : ∃ n, i < (trace (states n)).size := by
+    induction i with
+    | zero =>
+        obtain ⟨k, hk⟩ := more 0
+        exact ⟨k, by omega⟩
+    | succ i ih =>
+        obtain ⟨n, hn⟩ := ih
+        obtain ⟨k, hk⟩ := more n
+        exact ⟨k, by omega⟩
+  let stream := fun i => (trace (states (grows i).choose))[i]'(grows i).choose_spec
+  refine ⟨.reacts stream, ⟨?_, grows⟩⟩
+  intro n i hi
+  let k := (grows i).choose
+  have hk := (grows i).choose_spec
+  have eq : (trace (states n))[i]? = (trace (states k))[i]? := by
+    rcases Nat.le_total n k with le | le
+    · exact ((p.extendsTrace trace world law le).2.1 i hi).symm
+    · exact (p.extendsTrace trace world law le).2.1 i hk
+  rw [eq, Array.getElem?_eq_getElem hk]
+
+/-- Silent and reactive outcomes on one path are incompatible, and each class
+has at most one trace/world result under the same actual step law. -/
+theorem traceOutcome_unique {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ}
+    (p : Path step st states)
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat)
+    (law : TraceStepLaw (fun n s => step n s) trace world)
+    {b c : Behavior E R ExhaustionWitness}
+    (hb : TraceOutcome (R := R) trace world states b)
+    (hc : TraceOutcome (R := R) trace world states c) : b = c := by
+  cases b with
+  | terminates tr w result => cases hb
+  | definedFail tr w failure => cases hb
+  | goesWrong tr => cases hb
+  | exhausted tr w evidence => cases hb
+  | silentDiverges tr w =>
+      cases c with
+      | terminates tr' w' result => cases hc
+      | definedFail tr' w' failure => cases hc
+      | goesWrong tr' => cases hc
+      | exhausted tr' w' evidence => cases hc
+      | silentDiverges tr' w' =>
+          obtain ⟨i, stable⟩ := hb
+          obtain ⟨j, stable'⟩ := hc
+          obtain ⟨trEq, wEq⟩ := stable (max i j) (Nat.le_max_left i j)
+          obtain ⟨trEq', wEq'⟩ := stable' (max i j) (Nat.le_max_right i j)
+          have ht : tr = tr' := trEq.symm.trans trEq'
+          have hw : w = w' := wEq.symm.trans wEq'
+          cases ht; cases hw; rfl
+      | reacts events =>
+          obtain ⟨cut, settled⟩ := hb
+          obtain ⟨emits, unbounded⟩ := hc
+          obtain ⟨n, grows⟩ := unbounded tr.size
+          have monotone := (p.extendsTrace trace world law (Nat.le_max_left n cut)).1
+          rw [(settled (max n cut) (Nat.le_max_right n cut)).1] at monotone
+          omega
+  | reacts events =>
+      cases c with
+      | terminates tr w result => cases hc
+      | definedFail tr w failure => cases hc
+      | goesWrong tr => cases hc
+      | exhausted tr w evidence => cases hc
+      | silentDiverges tr w =>
+          obtain ⟨cut, settled⟩ := hc
+          obtain ⟨emits, unbounded⟩ := hb
+          obtain ⟨n, grows⟩ := unbounded tr.size
+          have monotone := (p.extendsTrace trace world law (Nat.le_max_left n cut)).1
+          rw [(settled (max n cut) (Nat.le_max_right n cut)).1] at monotone
+          omega
+      | reacts events' =>
+          obtain ⟨emits, unbounded⟩ := hb
+          obtain ⟨emits', unbounded'⟩ := hc
+          have eq : events = events' := by
+            funext i
+            obtain ⟨n, hi⟩ := unbounded i
+            exact Option.some.inj ((emits n i hi).symm.trans (emits' n i hi))
+          rw [eq]
+
+/-- Maximal runs classified by generic append-only trace and world observers. -/
+abbrev TraceRuns {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (trace : StructuredWasmState σ → Array E)
+    (world : StructuredWasmState σ → Nat)
+    (st : StructuredWasmState σ) : Behavior E R ExhaustionWitness → Prop :=
+  RunsWithOutcome step (fun {_st states} _p b => TraceOutcome trace world states b) st
+
+namespace TraceRuns
+
+theorem finite {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {trace : StructuredWasmState σ → Array E}
+    {world : StructuredWasmState σ → Nat}
+    {st : StructuredWasmState σ} {n b}
+    (h : atTime step st n = .inl b) : TraceRuns step trace world st b :=
+  RunsWithOutcome.finite h
+
+theorem silent {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {trace : StructuredWasmState σ → Array E}
+    {world : StructuredWasmState σ → Nat}
+    {st : StructuredWasmState σ} {states tr w}
+    (p : Path step st states) (h : PathSettles trace world states tr w) :
+    TraceRuns step trace world st (.silentDiverges tr w) := .infinite p h
+
+theorem reactive {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {trace : StructuredWasmState σ → Array E}
+    {world : StructuredWasmState σ → Nat}
+    {st : StructuredWasmState σ} {states events}
+    (p : Path step st states) (h : PathEmits trace states events) :
+    TraceRuns step trace world st (.reacts events) := .infinite p h
+
+theorem total {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {trace : StructuredWasmState σ → Array E}
+    {world : StructuredWasmState σ → Nat}
+    (st : StructuredWasmState σ)
+    (law : TraceStepLaw (fun n s => step n s) trace world) :
+    ∃ b, TraceRuns step trace world st b := by
+  apply totalWithOutcome st
+  intro states p
+  exact traceOutcome_total p trace world law
+
+theorem unique {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {trace : StructuredWasmState σ → Array E}
+    {world : StructuredWasmState σ → Nat}
+    {st : StructuredWasmState σ} {b c}
+    (law : TraceStepLaw (fun n s => step n s) trace world)
+    (x : TraceRuns step trace world st b) (y : TraceRuns step trace world st c) : b = c := by
+  let outcome : ∀ {s : StructuredWasmState σ} {states}, Path step s states →
+      Behavior E R ExhaustionWitness → Prop :=
+    fun {_s states} _p b => TraceOutcome (R := R) trace world states b
+  change RunsWithOutcome step outcome st b at x
+  change RunsWithOutcome step outcome st c at y
+  apply uniqueWithOutcome (st := st) (pathOutcome := outcome)
+  · intro states p q b c hb hc
+    dsimp [outcome] at hb hc
+    exact traceOutcome_unique p trace world law hb hc
+  · exact x
+  · exact y
+
+end TraceRuns
 
 /-- The ordinary silent-loop specialization of `RunsWithOutcome`. -/
 abbrev Runs {σ E R : Type}
