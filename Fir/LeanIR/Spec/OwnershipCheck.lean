@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipReset
+import Fir.LeanIR.Spec.OwnershipReuse
 import Fir.LeanIR.Spec.OwnershipWalk
 import Fir.LeanIR.Spec.OwnershipExchange
 
@@ -48,7 +48,8 @@ def Filling (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (resul
 Any ordinary instruction ends this construction phase. -/
 def checkPrefix (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (x : FVarId) (l : ConstructorLayout) (k : Code)
-    (resume : ∀ Δ b, sizeOf b ≤ sizeOf k → CheckResult (Checked tier a m names result J Δ b)) :
+    (resume : ∀ Δ b, sizeOf b ≤ sizeOf k → CheckResult (Checked tier a m names result J Δ b))
+    (finish : ∀ b, sizeOf b ≤ sizeOf k → CheckResult (Filling tier a m names result J Γ x l b)) :
     CheckResult (Filling tier a m names result J Γ x l k) := do
   match k with
   | .uset z i y rest =>
@@ -58,6 +59,7 @@ def checkPrefix (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (r
     let ty ← require (t = .scalar .usize) "word representation"
     let fits ← require (l.numObjs ≤ i ∧ i < l.numObjs + l.numUSizes) "word slot"
     let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+        (fun b h => finish b (by simp; omega))
     return ⟨fun R calls => by
       rw [same.down]
       exact fill soft.down (.inl ⟨_,_,_,rfl⟩) (fillWord (ty.down ▸ use) fits.down) (tail.down R calls)⟩
@@ -71,6 +73,7 @@ def checkPrefix (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (r
       let fits ← require (st ≠ .usize ∧ i = l.numObjs + l.numUSizes ∧
         off + st.byteWidth a ≤ l.scalarBytes) "scalar slot"
       let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+        (fun b h => finish b (by simp; omega))
       return ⟨fun R calls => by
         rw [same.down]
         exact fill soft.down (.inr (.inl ⟨_,_,_,_,_,rfl⟩))
@@ -81,6 +84,7 @@ def checkPrefix (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (r
     let same ← require (z = x) "unproved receiver"
     let valid ← require (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag) "tag bound"
     let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+        (fun b h => finish b (by simp; omega))
     return ⟨fun R calls => by
       rw [same.down]
       exact fill soft.down (.inr (.inr ⟨_,_,rfl⟩)) (fillTag valid.down) (tail.down R calls)⟩
@@ -131,9 +135,7 @@ def checkPrefix (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (r
         exact exposeField soft.down (by rw [rhs,slot.down,source.down]) ty small.down
           (exchangeField soft.down diff.down arg.down use valid.down keep (tail.down R calls))⟩
     | _ => throw "unpaid store"
-  | b =>
-    let proof ← resume Γ b (Nat.le_refl _)
-    return ⟨fun R calls => initialized (proof.down R calls)⟩
+  | b => finish b (Nat.le_refl _)
 
 private def checkLet (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (d : LCNF.LetDecl .impure) (k : Code)
@@ -164,7 +166,9 @@ private def checkLet (tier : Bool) (a : WordSize) (m : Module) (names : List Nam
       let obj ← require (ImpureType.ofExpr? d.type = some .object) "constructor type"
       let ⟨Δ,ev⟩ ← get (arguments Γ (fields args.toList) args.toList) "constructor arguments"
       let tail ← checkPrefix tier a m names result J (bind Δ d .object) d.fvarId
-        ⟨info.size,info.usize,info.ssize⟩ k after
+        ⟨info.size,info.usize,info.ssize⟩ k after (fun b h => do
+          let proof ← after (bind Δ d .object) b h
+          return ⟨fun R calls => initialized (proof.down R calls)⟩)
       return ⟨fun R calls => constructor_ok obj.down rhs ref layout.down size.down ev (tail.down R calls)⟩
     else
       leaf .tagged (enum_ok rhs (Bool.eq_false_iff.mpr ref) layout.down size.down)
@@ -289,6 +293,108 @@ private def matchSlow (j x flag : FVarId) (k : Code) :
     return ⟨check,by rw [same.down,jump.down]⟩
   | _ => throw "slow release"
 
+
+private def HasReceiver (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (x : FVarId) (k : Code) : Prop :=
+  ∀ R : Assumptions a tier,
+    (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+      Reusing R m result J Γ x k
+
+private def reuseBody (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (x : FVarId) (k : Code)
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → CheckResult (Checked tier a m names result J Θ b)) :
+    CheckResult (HasReceiver tier a m names result J Γ x k) := do
+  match k with
+  | .uset z slot y rest =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "reuse owner"
+    let ⟨(t,_),read⟩ ← get (access .read y Γ) "reuse operand"
+    let ty ← require (t = .scalar .usize) "word representation"
+    let tail ← resume Γ rest (by simp; omega)
+    return ⟨fun R calls => by
+      rw [same.down]; exact reuseWord soft.down (ty.down ▸ read) (tail.down R calls)⟩
+  | _ => throw "reuse body"
+
+/-- Check the reuse continuation against the actual residual captures. -/
+private def reuseEdge (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure) (n : Nat)
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → CheckResult (Checked tier a m names result J Θ b))
+    (Γ : Context) (x : FVarId) (k : Code) :
+    CheckResult (HasReceiver tier a m names result ((d,n)::J) Γ x k) := do
+  match k, ps : d.params.toList with
+  | .jmp j args, [p] =>
+    let jump ← require (j = d.fvarId) "reuse jump"
+    let ty ← require (ImpureType.ofExpr? p.type = some .object) "reuse parameter"
+    match vs : args.toList with
+    | [.fvar y] =>
+      let same ← require (y = x) "reuse source"
+      let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "unowned reuse"
+      let obj ← require (t = .object) "reuse representation"
+      let drop ← require (spent (Δ.take (Δ.length - n))) "reuse locals"
+      let tail ← reuseBody tier a m names result J (receiver p Δ n) p.fvarId d.value resume
+      have param : d.params = #[p] := by rw [asList d.params,ps]
+      return ⟨fun R calls => by
+        rw [asList args,vs,same.down,jump.down]
+        exact reuseJump (by simp [site]) param ty.down (obj.down ▸ use) drop.down (tail.down R calls)⟩
+    | _ => throw "reuse arguments"
+  | _, _ => throw "reuse edge"
+
+private def freshEdge (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure)
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → CheckResult (Checked tier a m names result J Θ b))
+    (Γ : Context) (k : Code) :
+    CheckResult (Checked tier a m names result ((d,Γ.length)::J) Γ k) := do
+  match k with
+  | .let e rest =>
+    match rhs : e.value with
+    | .ctor info args =>
+      let ty ← require (ImpureType.ofExpr? e.type = some .object) "fresh receiver"
+      let ref ← require info.isRef "fresh enum"
+      let fits ← require (layoutFits a .leanC info) "fresh layout"
+      let size ← require (args.size = info.size) "fresh arity"
+      let ⟨Δ,pass⟩ ← get (arguments Γ (fields args.toList) args.toList) "fresh fields"
+      let tail ← checkPrefix tier a m names result ((d,Γ.length)::J) (bind Δ e .object)
+        e.fvarId ⟨info.size,info.usize,info.ssize⟩ rest (fun _ _ _ => .error "lost receiver")
+        (fun b _ => do
+          let jump ← reuseEdge tier a m names result J d Γ.length resume (bind Δ e .object) e.fvarId b
+          return ⟨fun R calls => reuseFresh (jump.down R calls)⟩)
+      return ⟨fun R calls => constructor_ok ty.down rhs ref.down fits.down size.down pass (tail.down R calls)⟩
+    | _ => throw "reuse allocation"
+  | _ => throw "reuse allocation"
+
+private def activeReset (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (x y : FVarId) (fast : Bool) (k : Code)
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → CheckResult (Checked tier a m names result J Θ b)) :
+    CheckResult (∀ R : Assumptions a tier,
+      (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+        Reset.Active R m result J Γ x y fast k) := do
+  match k with
+  | .let e rest =>
+    match rhs : e.value with
+    | .lit (.usize u) =>
+      let ty ← require (ImpureType.ofExpr? e.type = some (.scalar .usize)) "word value"
+      let nx ← require (e.fvarId ≠ x) "shadowed reset"
+      let ny ← require (e.fvarId ≠ y) "shadowed flag"
+      let tail ← activeReset tier a m names result J (bind Γ e (.scalar .usize)) x y fast rest
+        (fun Θ b _ => resume Θ b (by simp; omega))
+      return ⟨fun R calls => Reset.activeWord rhs ty.down nx.down ny.down (tail.down R calls)⟩
+    | _ => throw "reset effect"
+  | .jp d (.cases cs) =>
+    let same ← require (cs.discr = y) "reuse discriminator"
+    have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.cases cs)) := by
+      cases d; simp [LCNF.FunDecl.value]; omega
+    let cont := fun Θ b h => resume Θ b (Nat.lt_trans h lt)
+    match fast with
+    | true =>
+      let ⟨b,pick,_⟩ ← arm cs true
+      let edge ← reuseEdge tier a m names result J d Γ.length cont Γ x b
+      return ⟨fun R calls => Reset.activeJoin (Reset.activeFast same.down pick (edge.down R calls))⟩
+    | false =>
+      let ⟨b,pick,_⟩ ← arm cs false
+      let edge ← freshEdge tier a m names result J d cont Γ b
+      return ⟨fun R calls => Reset.activeJoin (Reset.activeSlow same.down pick (edge.down R calls))⟩
+  | _ => throw "reset continuation"
+
 private def resetArm (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Δ : Context) (tok flag : Param) (fast : Bool) (k : Code)
     (resume : ∀ Θ b, sizeOf b < sizeOf k → CheckResult (Checked tier a m names result J Θ b)) :
@@ -301,7 +407,11 @@ private def resetArm (tier : Bool) (a : WordSize) (m : Module) (names : List Nam
     let ⟨b,pick,lt⟩ ← arm cs fast
     let here ← resume (Reset.ctx tok flag fast Δ) b lt
     return ⟨fun R calls => Reset.consume same.down pick (here.down R calls)⟩
-  | _ => throw "reset consumer"
+  | b =>
+    let ne ← require (flag.fvarId ≠ tok.fvarId) "duplicate reset parameter"
+    let proof ← activeReset tier a m names result J (Reset.ctx tok flag fast Δ)
+      tok.fvarId flag.fvarId fast b resume
+    return ⟨fun R calls => Reset.activate ne.down (proof.down R calls)⟩
 
 private def checkReset (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure) (k : Code)

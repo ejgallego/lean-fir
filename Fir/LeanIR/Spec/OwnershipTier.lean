@@ -42,6 +42,11 @@ inductive ShapeGuard : State a → Prop where
        (∃ i off, d.value = .sproj i off x) ∨ d.value = .unbox x ∨ d.value = .isShared x) →
       ImpureType.ofExpr? d.type = some t → ¬ ReadShape rt.heap v t d.value →
       ShapeGuard ⟨.code sc (.let d k),fr,rt⟩
+  | word {rt : Runtime a} {sc : Scope a} {fr x slot y k i c} :
+      sc.get x = .ok (.object (.heap i)) → rt.heap[i]? = some c → c.exclusive →
+      (¬ ∃ obj : Constructor a, c.object = .ctor obj ∧ obj.layout.numObjs ≤ slot ∧
+        slot < obj.layout.numObjs + obj.layout.numUSizes) →
+      ShapeGuard ⟨.code sc (.uset x slot y k),fr,rt⟩
   | cache {rt : Runtime a} {sc fr x t k v} :
       checkedValue v t = .error .invalid →
       ShapeGuard ⟨.ret v,.bind sc x t k :: fr,rt⟩

@@ -776,6 +776,19 @@ private def reportOwnership (label : String) (expected : Nat × Nat)
   unless total accepted == expected && total results == (443,725) do
     throwError "review ownership coverage for {label}"
 
+-- Exercise both paths into the same reuse join in a real capture.
+-- The replacement allocation adds a cell only on the shared path.
+private def packedRun (a : WordSize) (m : Module) (entry : Name)
+    (policy : ExclusivityPolicy a) (cells : Nat) : Bool := Id.run do
+  let mut st := start m entry #[.scalar (.uint32 4294967295)]
+  for _ in [:60] do
+    match step m policy deny st with
+    | .inr next => st := next
+    | .inl (.terminates #[] 0 (.scalar (.uint32 y))) =>
+      return y == 4294967295 && st.rt.heap.size == cells && st.rt.heap.all (!·.live)
+    | .inl _ => return false
+  return false
+
 /-- Audit each distinct capture once, isolating compiler state across entries.
 The compiler installs the implementation of an implemented_by dependency.
 Report the substitution explicitly, and require every requested body to be present. -/
@@ -802,6 +815,12 @@ def audit : CoreM Unit := do
     let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry c.entry deps
     unless art.program.contains c.entry && deps.all art.program.contains do
       throwError "incomplete capture at {c.id}"
+    if c.entry == ``Fir.Validation.Corpus.Source.packedPreserve then
+      let m := Module.ofProgram art.program
+      for a in [WordSize.bits32,.bits64] do
+        unless (checkTier1Ownership a m c.entry).isOk &&
+            packedRun a m c.entry (stickyRcPolicy a) 1 && packedRun a m c.entry (alwaysShared a) 2 do
+          throwError "expanded reset did not preserve the scalar field at {repr a}"
     let own32 := ownership .bits32 art.program c.entry
     let own64 := ownership .bits64 art.program c.entry
     unless own32 == own64 do
@@ -821,7 +840,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (357,600) results.reverse
+  reportOwnership "Tier 1" (358,601) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"
