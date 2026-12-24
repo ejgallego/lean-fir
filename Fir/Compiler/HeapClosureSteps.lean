@@ -151,6 +151,26 @@ theorem HeapRel.closure_room (rel : HeapRel tables h s m)
   simp only [liftMemory, Bind.bind, Except.bind, written]
   rfl
 
+/-- The aligned block offsets and the source charge agree for all physically
+typed captures, including original arguments to erased binders. -/
+theorem HeapRel.closure_of_captures
+    (rel : HeapRel tables h s m) (budget : WithinCharge s h)
+    (caps : Captures m ks xs lanes) (res : tables.resolves f ks = true)
+    (lt : xs.size < arity) (fits : arity < UInt32.size)
+    (room : heapBase + heapBytes (Spec.alloc h (.closure f arity xs)).1 ≤ wordModulus) :
+    ∃ t a next, allocateClosure s tables.dispatch tables.descriptors f arity ks lanes = .ok (t, a) ∧
+      let result := Spec.alloc h (.closure f arity xs)
+      m.Extends next ∧ HeapRel tables result.1 t next ∧
+      SpecValueRel next (.word32 a) result.2 ∧ WithinCharge t result.1 := by
+  unfold WithinCharge at budget
+  rw [heapBytes_alloc, objectBytes_closure _ _ _ ks caps.count] at room
+  obtain ⟨t, a, ok⟩ := rel.closure_room caps lt fits res (by omega)
+  obtain ⟨ext, image, val, spent⟩ := rel.alloc_closure caps lt fits res ok
+  refine ⟨t, a, _, ok, ext, image, val, ?_⟩
+  unfold WithinCharge
+  rw [spent, heapBytes_alloc]
+  omega
+
 /-- A partial-application shape from the module, in the argument relation
 used at calls. The source charge buys the actual target allocation and
 maintains the cursor invariant for later steps. -/
@@ -167,16 +187,8 @@ theorem HeapRel.closure_of_charge {mod : Fir.Wasm.Module}
       let result := Spec.alloc h (.closure f arity xs)
       m.Extends next ∧ HeapRel (.ofModule mod) result.1 t next ∧
       SpecValueRel next (.word32 a) result.2 ∧ WithinCharge t result.1 := by
-  have caps := Captures.of_args count fit values
-  have res := (mem_moduleClosures.mp shape).2
-  unfold WithinCharge at budget
-  rw [heapBytes_alloc, objectBytes_closure _ _ _ ks count] at room
-  obtain ⟨t, a, ok⟩ := rel.closure_room caps lt fits res (by omega)
-  obtain ⟨ext, image, val, spent⟩ := rel.alloc_closure caps lt fits res ok
-  refine ⟨t, a, _, ok, ext, image, val, ?_⟩
-  unfold WithinCharge
-  rw [spent, heapBytes_alloc]
-  omega
+  exact rel.closure_of_captures budget (Captures.of_args count fit values)
+    (mem_moduleClosures.mp shape).2 lt fits room
 
 /-- Everything needed to dispatch or snapshot a closure. These facts hold
 at the current heap, including after extension and RC changes. -/

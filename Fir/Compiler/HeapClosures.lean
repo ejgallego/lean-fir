@@ -59,6 +59,95 @@ theorem descriptor_lookup {t : ClosureDescriptorTable} {ks : Array AbiKind} {id 
 def ClosureTables.resolves (t : ClosureTables) (f : Name) (ks : Array AbiKind) : Bool :=
   (closureTargetId t.dispatch f).isOk && (closureDescriptorId t.descriptors ks).isOk
 
+private def firstUses {α : Type} [BEq α] (ops : Array RuntimeOp)
+    (key : RuntimeOp → Option α) : Array α :=
+  ops.foldl (init := #[]) fun keys op =>
+    match key op with
+    | none => keys
+    | some x => if keys.contains x then keys else keys.push x
+
+/-- The first-use table contains each extracted key. Its size is bounded
+by the number of source operations, regardless of duplicate keys. -/
+private theorem collected {α : Type} [BEq α] [LawfulBEq α]
+    (ops : Array RuntimeOp) (key : RuntimeOp → Option α) :
+    let table := firstUses ops key
+    table.size ≤ ops.size ∧ ∀ op ∈ ops, ∀ x, key op = some x → x ∈ table := by
+  let add := fun (keys : Array α) (op : RuntimeOp) =>
+    match key op with
+    | none => keys
+    | some x => if keys.contains x then keys else keys.push x
+  have done := Array.foldl_induction (as := ops) (init := #[]) (f := add)
+    (fun n table => table.size ≤ n ∧
+      ∀ i : Fin ops.size, i.val < n → ∀ x, key ops[i] = some x → x ∈ table)
+    (by simp) (by
+      intro i table ih
+      refine ⟨?_, ?_⟩
+      · unfold add
+        cases key ops[i] with
+        | none => exact Nat.le.step ih.1
+        | some x =>
+          dsimp only
+          split
+          · exact Nat.le.step ih.1
+          · rw [Array.size_push]; exact Nat.succ_le_succ ih.1
+      · intro j lt x get
+        unfold add
+        by_cases eq : j = i
+        · subst j
+          rw [get]
+          dsimp only
+          split
+          next contains => simpa using contains
+          next => simp
+        · have old := ih.2 j (by omega) x get
+          cases key ops[i] with
+          | none => exact old
+          | some y =>
+            dsimp only
+            split
+            · exact old
+            · exact Array.mem_push.mpr (.inl old))
+  refine ⟨done.1, ?_⟩
+  intro op mem x get
+  obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
+  exact done.2 ⟨i, lt⟩ lt x get
+
+private theorem checked_lookup {α : Type} [BEq α] [LawfulBEq α]
+    {table : Array α} {x : α} (mem : x ∈ table) (small : table.size ≤ UInt32.size) :
+    ∃ i, table.findIdx? (· == x) = some i ∧ i < UInt32.size := by
+  have found : table.findIdx? (· == x) = some (table.findIdx (· == x)) :=
+    Array.findIdx?_eq_some_of_exists ⟨x, mem, by simp⟩
+  exact ⟨_, found, Nat.lt_of_lt_of_le (Array.findIdx?_eq_some_iff_getElem.mp found).1 small⟩
+
+/-- Every emitted partial application survives checked lookup when both
+first-use tables were built from the given operation array. The bound
+concerns module indexing, independently of the run's heap budget. -/
+theorem ClosureTables.collected_resolves {ops : Array RuntimeOp}
+    {f : Name} {ks : Array AbiKind} {arity fixed result}
+    (member : RuntimeOp.partialApply f arity fixed ks result ∈ ops)
+    (small : ops.size ≤ UInt32.size) :
+    (ClosureTables.mk (collectClosureDispatch ops) (collectClosureDescriptors ops)).resolves
+      f ks = true := by
+  obtain ⟨nd, dispatch⟩ := collected ops RuntimeOp.closureTarget?
+  obtain ⟨nk, descriptors⟩ := collected ops RuntimeOp.closureDescriptor?
+  obtain ⟨i, left, ilt⟩ := checked_lookup (dispatch _ member f rfl) (Nat.le_trans nd small)
+  obtain ⟨j, right, jlt⟩ := checked_lookup (descriptors _ member ks rfl) (Nat.le_trans nk small)
+  have dispatchEq : firstUses ops RuntimeOp.closureTarget? = collectClosureDispatch ops := by
+    unfold firstUses collectClosureDispatch
+    congr 1
+    funext keys op
+    cases op <;> rfl
+  have descriptorsEq : firstUses ops RuntimeOp.closureDescriptor? = collectClosureDescriptors ops := by
+    unfold firstUses collectClosureDescriptors
+    congr 1
+    funext keys op
+    cases op <;> rfl
+  rw [dispatchEq] at left
+  rw [descriptorsEq] at right
+  simp [ClosureTables.resolves, closureTargetId, closureDescriptorId,
+    ClosureDispatchTable.resolve?, ClosureDescriptorTable.resolve?, left, right,
+    uint32Field, ilt, jlt, Except.isOk, Except.toBool]
+
 private def shape? (t : ClosureTables) : RuntimeOp → Option (Name × Array AbiKind)
   | .partialApply f _ _ fields _ => if t.resolves f fields then some (f, fields) else none
   | _ => none
