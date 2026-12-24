@@ -51,3 +51,4 @@ import Fir.Wasm.Concrete.SpecHeapOwned
 import Fir.Wasm.Concrete.SpecHeapRC
 import Fir.Wasm.Concrete.SpecHeapRead
 import Fir.Wasm.Concrete.SpecHeapCapacity
+import Fir.Wasm.Concrete.SpecHeapCtor

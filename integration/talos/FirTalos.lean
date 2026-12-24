@@ -72,4 +72,5 @@ import FirTalos.Counterexamples.AddressSpaceZero
 import FirTalos.VerticalSliceBits32
 import FirTalos.ControlReusePreservedScalar
 import FirTalos.HostedBackend
+import FirTalos.Simulation
 import FirTalos.TrustAudit
