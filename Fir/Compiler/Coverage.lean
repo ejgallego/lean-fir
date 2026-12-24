@@ -272,4 +272,48 @@ theorem validateModule_of_lowerWithTailCalls_success
           cases success
           exact valid
 
+/-- A source local returned from a function has a validator-compatible
+singleton stack whenever its resolved kind is compatible with the declared
+result kind. This is the stack condition used by the emitted `localGet; ret`
+return case. -/
+theorem stackMatches_singleton_of_leanCompatible
+    (actual expected : AbiKind)
+    (compatible : actual.leanCompatible expected = true) :
+    stackMatches [actual] [expected] = true := by
+  simp [stackMatches, compatible]
+
+/-- Check the exact straight-line instruction sequence for a resolved source
+return. The premise names the validator environment's successful lookup and
+the function's (possibly coarser object-family) result ABI. -/
+theorem checkInstructions_localGet_ret
+    (context : CheckContext) (fvarId : FVarId)
+    (actual result : AbiKind)
+    (resolved : context.localKind? fvarId = some actual)
+    (compatible : actual.leanCompatible result = true)
+    (functionResult : context.function.results = #[result]) :
+    checkInstructions context (some []) [.localGet fvarId, .ret] =
+      .ok { fallthrough := none, branches := [] } := by
+  have stackValid := stackMatches_singleton_of_leanCompatible actual result compatible
+  simp [checkInstructions, checkInstruction, resolved, functionResult, stackValid]
+  rfl
+
+/-- Compose production return lowering with symbolic validation for arbitrary
+compiler and checker environments. Successful `getLocal` supplies the exact
+instruction; the checker premises discharge lookup and result-stack validity. -/
+theorem compileCode_return_checkInstructions
+    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
+    {fvarId : FVarId} {actual result : AbiKind}
+    (localCompiled : getLocal compileContext fvarId =
+      .ok (.localGet fvarId, actual))
+    (resolved : checkContext.localKind? fvarId = some actual)
+    (compatible : actual.leanCompatible result = true)
+    (functionResult : checkContext.function.results = #[result]) :
+    ∃ instructions,
+      compileCode compileContext (.return fvarId) = .ok instructions ∧
+      checkInstructions checkContext (some []) instructions =
+        .ok { fallthrough := none, branches := [] } := by
+  refine ⟨[.localGet fvarId, .ret], compileCode_return localCompiled, ?_⟩
+  exact checkInstructions_localGet_ret checkContext fvarId actual result
+    resolved compatible functionResult
+
 end Fir.Compiler.Coverage
