@@ -568,4 +568,261 @@ private def fallthroughExampleModule : Module := {
   | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
   | .error _ => false
 
+/-! ### Agreement of assignment analysis with validated control flow -/
+
+private def FlowAgrees (a : AssignmentFlow) (f : Flow) : Prop :=
+  a.fallthrough.isSome = f.fallthrough.isSome ∧
+  a.branches.map Prod.fst = f.branches
+
+private theorem simple_agrees (names assigned needs : FVarNames)
+    (context : CheckContext) (stack : OperandStack) (op : Instruction)
+    (flow : Flow) (simple : op.hasSimpleFallthrough)
+    (ok : checkInstruction context (some stack) op = .ok flow) :
+    FlowAgrees (analyzeInstruction names assigned needs op) flow := by
+  refine ⟨analyzeInstruction_simpleFallthrough_of_checked names assigned needs
+    context stack op flow simple ok, ?_⟩
+  rw [checkInstruction_branches_nil_of_simple context _ op simple flow ok]
+  cases op <;> simp only [Instruction.hasSimpleFallthrough] at simple
+  all_goals try contradiction
+  all_goals simp [analyzeInstruction] <;> split <;> rfl
+
+private theorem escaping_eq (label : FVarId) (bs : List (FVarId × FVarNames)) :
+    (bs.filter (fun (x, _) => !sameFVar x label)).map Prod.fst =
+      (bs.map Prod.fst).filter (·.name != label.name) := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    simp only [List.filter_cons, List.map_cons, sameFVar, bne]
+    split <;> simp_all [sameFVar,bne]
+
+private theorem exits_eq (label : FVarId) (bs : List (FVarId × FVarNames))
+    (initial : Option FVarNames) :
+    ((bs.filter fun (x, _) => sameFVar x label).foldl
+      (fun acc (_, a) => mergeAssigned acc a) initial).isSome =
+      (initial.isSome || (bs.map Prod.fst).any (·.name == label.name)) := by
+  induction bs generalizing initial with
+  | nil => simp
+  | cons b bs ih =>
+    simp only [List.filter_cons, List.map_cons, List.any_cons]
+    split
+    next matched =>
+      rw [List.foldl_cons, ih]
+      simp only [sameFVar] at matched
+      cases initial <;> simp [mergeAssigned,matched]
+    next missed =>
+      rw [ih]
+      have neg : (b.1.name == label.name) = false := Bool.eq_false_iff.mpr missed
+      rw [neg]
+      rfl
+
+private theorem join_agrees {a : AssignmentFlow} {f : Flow} (ok : FlowAgrees a f)
+    (label : FVarId) (stack : OperandStack) :
+    FlowAgrees
+      { fallthrough := (a.branches.filter fun (x, _) => sameFVar x label).foldl
+          (fun acc (_, s) => mergeAssigned acc s) a.fallthrough
+        branches := a.branches.filter fun (x, _) => !sameFVar x label
+        needsInitialization := a.needsInitialization }
+      { fallthrough := if f.fallthrough.isSome || f.branches.any (·.name == label.name)
+          then some stack else none
+        branches := f.branches.filter (·.name != label.name) } := by
+  simp only [FlowAgrees, exits_eq, escaping_eq, ok.1, ok.2]
+  split <;> simp_all
+
+
+private theorem checkBind {α β : Type} {act : Except SymbolicError α}
+    {k : α → Except SymbolicError β} {b : β}
+    (ok : (act >>= k) = .ok b) : ∃ a, act = .ok a ∧ k a = .ok b := by
+  cases act with
+  | error => cases ok
+  | ok a => exact ⟨a,rfl,ok⟩
+
+private theorem block_agrees {a : AssignmentFlow}
+    {context : CheckContext} {stack : OperandStack} {flow inside : Flow}
+    {label : FVarId} {body : List Instruction}
+    (inner : checkInstructions
+      {context with labels := ⟨label,some stack⟩ :: context.labels} (some stack) body = .ok inside)
+    (matchBody : FlowAgrees a inside)
+    (ok : checkInstruction context (some stack) (.block label body) = .ok flow) :
+    FlowAgrees
+      { fallthrough := (a.branches.filter fun (x, _) => sameFVar x label).foldl
+          (fun acc (_, s) => mergeAssigned acc s) a.fallthrough
+        branches := a.branches.filter fun (x, _) => !sameFVar x label
+        needsInitialization := a.needsInitialization } flow := by
+  have good := join_agrees matchBody label stack
+  cases fall : inside.fallthrough with
+  | none =>
+    simp only [checkInstruction, inner, fall, bind, Except.bind, pure, Except.pure] at ok
+    cases ok
+    simpa only [fall, Option.isSome_none] using good
+  | some out =>
+    cases val : stackEquivalent out stack <;>
+      simp only [checkInstruction, inner, fall, val, Bool.false_eq_true, ↓reduceIte,
+        bind, Except.bind, pure, Except.pure] at ok <;> cases ok
+    simpa only [fall, Option.isSome_some] using good
+
+private theorem loop_agrees {a : AssignmentFlow}
+    {context : CheckContext} {stack : OperandStack} {flow inside : Flow}
+    {label : FVarId} {body : List Instruction}
+    (inner : checkInstructions
+      {context with labels := ⟨label,some stack⟩ :: context.labels} (some stack) body = .ok inside)
+    (matchBody : FlowAgrees a inside)
+    (ok : checkInstruction context (some stack) (.loop label body) = .ok flow) :
+    FlowAgrees {a with branches := a.branches.filter fun (x, _) => !sameFVar x label}
+      flow := by
+  cases fall : inside.fallthrough with
+  | none =>
+    simp only [checkInstruction, inner, fall, bind, Except.bind, pure, Except.pure] at ok
+    cases ok
+    simp [FlowAgrees, matchBody.1, matchBody.2, escaping_eq, fall]
+  | some out =>
+    cases val : stackEquivalent out stack <;>
+      simp only [checkInstruction, inner, fall, val, Bool.false_eq_true, ↓reduceIte,
+        bind, Except.bind, pure, Except.pure] at ok <;> cases ok
+    simp [FlowAgrees, matchBody.1, matchBody.2, escaping_eq, fall]
+
+
+private theorem merge_some (name : Name) {l r merged : Option OperandStack}
+    (ok : mergeFallthrough name l r = .ok merged) :
+    merged.isSome = (l.isSome || r.isSome) := by
+  cases l <;> cases r <;> try (cases ok; rfl)
+  simp only [mergeFallthrough] at ok
+  split at ok <;> cases ok
+  rfl
+
+private theorem alternatives_agree {a b : AssignmentFlow}
+    {left right : Flow} {out : Option OperandStack}
+    (goodL : FlowAgrees a left) (goodR : FlowAgrees b right) (name : Name)
+    (merge : mergeFallthrough name left.fallthrough right.fallthrough = .ok out) :
+    FlowAgrees
+      { fallthrough := match a.fallthrough, b.fallthrough with
+        | none, none => none
+        | some x, none | none, some x => some x
+        | some x, some y => some (intersectFVars x y)
+        branches := a.branches ++ b.branches
+        needsInitialization := b.needsInitialization }
+      { fallthrough := out, branches := left.branches ++ right.branches } := by
+  constructor
+  · simp only [merge_some name merge, ← goodL.1, ← goodR.1]
+    cases a.fallthrough <;> cases b.fallthrough <;> rfl
+  · simp [goodL.2,goodR.2]
+
+private theorem instruction_agrees (names assigned needs : FVarNames)
+    (context : CheckContext) (stack : OperandStack) (op : Instruction) (flow : Flow)
+    (ok : checkInstruction context (some stack) op = .ok flow)
+    (children : ∀ (body : List Instruction), sizeOf body < sizeOf op →
+      ∀ (ctx : CheckContext) (s : OperandStack) (sub : Flow),
+        checkInstructions ctx (some s) body = .ok sub →
+        ∀ (need : FVarNames), FlowAgrees (analyzeInstructions names assigned need body) sub) :
+    FlowAgrees (analyzeInstruction names assigned needs op) flow := by
+  by_cases simple : op.hasSimpleFallthrough
+  · exact simple_agrees names assigned needs context stack op flow simple ok
+  cases op
+  case block label body =>
+    have result := ok
+    rw [checkInstruction] at result
+    obtain ⟨g,inner,_⟩ := checkBind result
+    rw [analyzeInstruction]
+    exact block_agrees inner (children body (by simp; omega) _ _ _ inner needs) ok
+  case loop label body =>
+    have result := ok
+    rw [checkInstruction] at result
+    obtain ⟨g,inner,_⟩ := checkBind result
+    rw [analyzeInstruction]
+    exact loop_agrees inner (children body (by simp; omega) _ _ _ inner needs) ok
+  case ifElse l r =>
+    rw [checkInstruction] at ok
+    obtain ⟨branch,cond,ok⟩ := checkBind ok
+    obtain ⟨input,rfl⟩ : ∃ s, branch = some s := by
+      cases pop : popKinds context.function.name stack [.uint32] with
+      | error => simp [Option.mapM, pop, Functor.map, Except.map] at cond
+      | ok s => exact ⟨s,by simpa [Option.mapM, pop, Functor.map, Except.map] using cond.symm⟩
+    obtain ⟨left,lok,ok⟩ := checkBind ok
+    obtain ⟨right,rok,ok⟩ := checkBind ok
+    obtain ⟨merged,combine,ok⟩ := checkBind ok
+    have al := children l (by simp;omega) context input left lok needs
+    have ar := children r (by simp;omega) context input right rok
+      (analyzeInstructions names assigned needs l).needsInitialization
+    have agree := alternatives_agree al ar context.function.name combine
+    rw [analyzeInstruction]
+    cases merged with
+    | none => cases ok; exact agree
+    | some result =>
+      simp only at ok
+      split at ok <;> cases ok
+      exact agree
+  case ret =>
+    rw [checkInstruction] at ok
+    simp only at ok
+    split at ok <;> cases ok
+    simp [FlowAgrees, analyzeInstruction]
+  case unreachable =>
+    cases ok
+    simp [FlowAgrees, analyzeInstruction]
+  case br label =>
+    rw [checkInstruction] at ok
+    split at ok
+    · rename_i target _
+      repeat' split at ok
+      all_goals try contradiction
+      all_goals cases ok
+      simp [FlowAgrees, analyzeInstruction]
+    · cases ok
+  all_goals exact False.elim (simple trivial)
+
+
+private theorem instructions_agree (names assigned needs : FVarNames)
+    (context : CheckContext) (stack : OperandStack) (code : List Instruction) (flow : Flow)
+    (ok : checkInstructions context (some stack) code = .ok flow) :
+    FlowAgrees (analyzeInstructions names assigned needs code) flow := by
+  cases code with
+  | nil =>
+    rw [checkInstructions_nil] at ok
+    cases ok
+    simp [FlowAgrees, analyzeInstructions]
+  | cons op rest =>
+    rw [checkInstructions_cons] at ok
+    obtain ⟨head,first,ok⟩ := checkBind ok
+    obtain ⟨tail,last,eq⟩ := checkBind ok
+    cases eq
+    have h := instruction_agrees names assigned needs context stack op head first
+      (fun body smaller ctx s f checked news =>
+        instructions_agree names assigned news ctx s body f checked)
+    let a := analyzeInstruction names assigned needs op
+    rw [analyzeInstructions]
+    cases fall : head.fallthrough with
+    | none =>
+      rw [fall] at last
+      have no := checkInstructions_branches_nil_of_unreachable context rest tail last
+      have ends := checkInstructions_fallthrough_none_of_unreachable context rest tail last
+      have stop : a.fallthrough = none := by
+        have := h.1
+        rw [fall] at this
+        simpa [a] using this
+      dsimp only [a] at stop
+      simp only [stop,FlowAgrees,no,ends,List.append_nil,h.2,Option.isSome_none]
+      exact ⟨trivial,trivial⟩
+    | some s =>
+      rw [fall] at last
+      have continues : ∃ locals, a.fallthrough = some locals := by
+        have := h.1
+        rw [fall] at this
+        exact Option.isSome_iff_exists.mp this
+      obtain ⟨locals,go⟩ := continues
+      have t := instructions_agree names locals a.needsInitialization context s rest tail last
+      dsimp only [a] at go t
+      simp only [go, FlowAgrees, List.map_append, h.2, t.1, t.2]
+      exact ⟨trivial,trivial⟩
+termination_by sizeOf code
+decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
+/-- The actual optimizer's decision to append a return agrees with the
+validator on every successfully checked function body. -/
+private theorem functionBodyFallsThrough_of_checked
+    {idx : CheckIndex} {m : Module} {f : Function} {flow : Flow}
+    (checked : checkInstructions (validationContext idx m f) (some []) f.body = .ok flow) :
+    functionBodyFallsThrough f = flow.fallthrough.isSome := by
+  unfold functionBodyFallsThrough
+  exact (instructions_agree _ _ _ _ _ _ _ checked).1
+
+
 end Fir.Wasm.Emit.TailCall
