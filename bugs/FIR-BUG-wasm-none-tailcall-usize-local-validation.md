@@ -3,6 +3,7 @@ id: FIR-BUG-wasm-none-tailcall-usize-local-validation
 status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
+lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
 phase: wasm
 pass: Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls
 discovered-by: invariant-check

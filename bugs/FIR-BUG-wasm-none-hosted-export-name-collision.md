@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-24
 reproduction: integration/talos/FirTalos/Adapter.lean
-regression: none
+regression: integration/talos/FirTalos/HostedBackend.lean
 ---
 
 # Summary

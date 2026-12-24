@@ -3,6 +3,7 @@ id: FIR-BUG-wasm-tailcall-fallthrough-stack-validation
 status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
+lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
 phase: wasm
 pass: Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls
 discovered-by: invariant-check
@@ -73,6 +74,12 @@ constant mismatch repaired, the checked pass rejects it with the exact stack
 mismatch above. This is a separate whole-pass counterexample from the
 `usize` local-initializer defect. Whether the lowerer emits this shape under
 its supported domain is a separate obligation.
+
+## Semantic impact
+
+A valid symbolic function with one recursive tail and one implicit return
+can fail compilation. The witness rules out a general preservation theorem
+for the original pass even if the current lowerer makes every return explicit.
 
 ## Classification and triage
 
