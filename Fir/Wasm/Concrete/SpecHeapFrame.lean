@@ -34,22 +34,20 @@ private theorem limbs_frame {m n : LinearMemory} {base index count : Nat}
 variable {tables : ClosureTables} {s t : MemoryState} {m n : AddrMap}
   {a : Word32} {c : Spec.HeapCell .bits32}
 
-/-- A bytewise frame for one live object. The map may gain new addresses. -/
-theorem CellRel.of_bytes_eq (rel : CellRel tables s m a c)
+/-- Payloads survive an ownership update, provided the new header is
+readable and the new source count agrees. This applies to every layout. -/
+theorem ObjectRel.of_payload_eq {hdr : Header} {p : Bool} {count : UInt32}
+    {next : Spec.HeapCell .bits32} (obj : ObjectRel tables s m a hdr c)
+    (same : next.object = c.object)
     (ext : m.Extends n) (cursor : s.heapCursor ≤ t.heapCursor)
-    (size : s.memory.size ≤ t.memory.size)
-    (frame : ∀ hdr, s.readLiveHeader a = .ok hdr →
-      ∀ off, a.value ≤ off → off < a.value + hdr.allocationBytes.toNat →
+    (read : s.readLiveHeader a = .ok hdr)
+    (get : t.readLiveHeader a = .ok {hdr with persistent := p, refCount := count})
+    (rc : SpecRcRel {hdr with persistent := p, refCount := count} next)
+    (bytes : ∀ off, a.value + headerBytes ≤ off → off < a.value + hdr.allocationBytes.toNat →
         t.memory.readByte off = s.memory.readByte off) :
-    CellRel tables t n a c := by
-  obtain ⟨hdr, read, limit, rc, obj⟩ := rel
-  have minimum := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read).2.2.2.1
-  have header := readLiveHeader_of_bytes_eq size read (fun off lo hi =>
-    frame hdr read off lo (by omega))
-  refine ⟨hdr, header, Nat.le_trans limit cursor, rc, ?_⟩
-  have bytes := frame hdr read
-  cases e : c.object <;> simp only [ObjectRel, e] at obj ⊢
-  case ctor => exact obj.of_bytes_eq ext cursor size frame
+    ObjectRel tables t n a {hdr with persistent := p, refCount := count} next := by
+  cases e : c.object <;> simp only [ObjectRel, same, e] at obj ⊢
+  case ctor => exact obj.of_payload_eq ext cursor read get rc bytes
   case closure f arity xs =>
     obtain ⟨kind, dispatch, ar, len, bound, kinds, desc, count, fields⟩ := obj
     refine ⟨kind, dispatch, ar, len, bound, kinds, desc, count, ?_⟩
@@ -110,6 +108,22 @@ theorem CellRel.of_bytes_eq (rel : CellRel tables s m a c)
     rw [← show hdr.allocationBytes.toNat = align8 _ from bound] at capBound
     simp only [target] at capBound ⊢
     apply bytes <;> omega
+
+/-- A bytewise frame for one live object. The map may gain new addresses. -/
+theorem CellRel.of_bytes_eq (rel : CellRel tables s m a c)
+    (ext : m.Extends n) (cursor : s.heapCursor ≤ t.heapCursor)
+    (size : s.memory.size ≤ t.memory.size)
+    (frame : ∀ hdr, s.readLiveHeader a = .ok hdr →
+      ∀ off, a.value ≤ off → off < a.value + hdr.allocationBytes.toNat →
+        t.memory.readByte off = s.memory.readByte off) :
+    CellRel tables t n a c := by
+  obtain ⟨hdr, read, limit, rc, obj⟩ := rel
+  have minimum := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read).2.2.2.1
+  have header := readLiveHeader_of_bytes_eq size read (fun off lo hi =>
+    frame hdr read off lo (by omega))
+  refine ⟨hdr, header, Nat.le_trans limit cursor, rc, ?_⟩
+  exact obj.of_payload_eq (p := hdr.persistent) (count := hdr.refCount)
+    rfl ext cursor read header rc (fun off lo hi => frame hdr read off (by omega) hi)
 
 variable {h : Spec.Heap .bits32}
 

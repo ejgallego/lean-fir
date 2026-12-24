@@ -413,34 +413,33 @@ theorem readLiveHeader_of_bytes_eq {s₁ s₂ : MemoryState} {addr : Word32} {hd
     hLive, hMin, hAlign, hInBounds₂]
   rfl
 
-/-- Any memory transition that preserves all bytes inside a live constructor's
-extent (and does not shrink `heapCursor` or `memory.size`) preserves
-`SpecCtorCellRel` verbatim. -/
-theorem SpecCtorCellRel.of_bytes_eq
+/-- Updating ownership metadata leaves all reads of a constructor payload
+unchanged. Location maps may grow while the object stays at the same address. -/
+theorem SpecCtorCellRel.of_payload_eq
     {s₁ s₂ : MemoryState} {m₁ m₂ : AddrMap} {addr : Word32}
-    {cell : Spec.HeapCell .bits32} {c : Spec.Constructor .bits32}
+    {cell next : Spec.HeapCell .bits32} {c : Spec.Constructor .bits32}
+    {hdr : Header} {p : Bool} {rc : UInt32}
     (hRel : SpecCtorCellRel s₁ m₁ addr cell c)
     (hExt : m₁.Extends m₂)
     (hCursor : s₁.heapCursor ≤ s₂.heapCursor)
-    (hSize : s₁.memory.size ≤ s₂.memory.size)
-    (hBytes : ∀ hdr, s₁.readLiveHeader addr = .ok hdr →
-      ∀ off, addr.value ≤ off → off < addr.value + hdr.allocationBytes.toNat →
-        s₂.memory.readByte off = s₁.memory.readByte off) :
-    SpecCtorCellRel s₂ m₂ addr cell c := by
-  obtain ⟨hdr, hRead, hKind, hAllocGe, hExtent, hAux0, hAux1, hAux2, hAux3, hRc⟩ := hRel.header
-  have hMin : headerBytes ≤ hdr.allocationBytes.toNat :=
-    (MemoryState.PrefixExtension.readLiveHeader_facts s₁ addr hdr hRead).2.2.2.1
-  have hRead₂ : s₂.readLiveHeader addr = .ok hdr :=
-    readLiveHeader_of_bytes_eq hSize hRead (fun off hLo hHi =>
-      hBytes hdr hRead off hLo (by omega))
+    (hRead : s₁.readLiveHeader addr = .ok hdr)
+    (hRead₂ : s₂.readLiveHeader addr = .ok {hdr with persistent := p, refCount := rc})
+    (hRc : SpecRcRel {hdr with persistent := p, refCount := rc} next)
+    (hBytes : ∀ off, addr.value + headerBytes ≤ off →
+      off < addr.value + hdr.allocationBytes.toNat →
+      s₂.memory.readByte off = s₁.memory.readByte off) :
+    SpecCtorCellRel s₂ m₂ addr next c := by
+  obtain ⟨old, get, hKind, hAllocGe, hExtent, hAux0, hAux1, hAux2, hAux3, _⟩ := hRel.header
+  rw [hRead] at get
+  cases get
   have hCtorHdr₁ := readConstructorHeader_eq_ok_of_readLiveHeader s₁ addr hdr hRead hKind
-  have hCtorHdr₂ := readConstructorHeader_eq_ok_of_readLiveHeader s₂ addr hdr hRead₂ hKind
+  have hCtorHdr₂ := readConstructorHeader_eq_ok_of_readLiveHeader s₂ addr _ hRead₂ hKind
   have hRawLe : headerBytes + target.semanticSlotBytes *
       (c.objectFields.size + c.usizeFields.size) + c.scalarBytes.size ≤
       hdr.allocationBytes.toNat :=
     Nat.le_trans (specCtorAllocationBytes_ge_raw c) hAllocGe
   refine {
-    header := ⟨hdr, hRead₂, hKind, hAllocGe, Nat.le_trans hExtent hCursor,
+    header := ⟨_, hRead₂, hKind, hAllocGe, Nat.le_trans hExtent hCursor,
       hAux0, hAux1, hAux2, hAux3, hRc⟩
     objectFields := ?_
     usizeFields := ?_
@@ -455,7 +454,7 @@ theorem SpecCtorCellRel.of_bytes_eq
       simp only [Bind.bind, Except.bind, hAux1, hi, ↓reduceIte]
       change liftMemory (s₂.memory.readWord32 _) = liftMemory (s₁.memory.readWord32 _)
       rw [readWord32_of_bytes_eq (fun k hk =>
-        hBytes hdr hRead _ (by simp [target]; omega) (by simp [target] at hRawLe ⊢; omega))]
+        hBytes _ (by simp [target]; omega) (by simp [target] at hRawLe ⊢; omega))]
     rw [hEq]
     exact hFieldRead
   · intro i u hu
@@ -466,13 +465,36 @@ theorem SpecCtorCellRel.of_bytes_eq
       simp only [Bind.bind, Except.bind, hAux1, hAux2, hi, ↓reduceIte]
       change liftMemory (s₂.memory.readUInt32 _) = liftMemory (s₁.memory.readUInt32 _)
       rw [readUInt32_of_bytes_eq (fun k hk =>
-        hBytes hdr hRead _ (by simp [target]; omega) (by simp [target] at hRawLe ⊢; omega))]
+        hBytes _ (by simp [target]; omega) (by simp [target] at hRawLe ⊢; omega))]
     rw [hEq]
     exact hRel.usizeFields i u hu
   · intro off b hb
     have hoff : off < c.scalarBytes.size := (Array.getElem?_eq_some_iff.mp hb).1
-    rw [hBytes hdr hRead _ (by simp [target]; omega) (by simp [target] at hRawLe ⊢; omega)]
+    rw [hBytes _ (by simp [target]; omega) (by simp [target] at hRawLe ⊢; omega)]
     exact hRel.scalarBytes off b hb
+
+/-- Any memory transition that preserves all bytes inside a live constructor's
+extent (and does not shrink `heapCursor` or `memory.size`) preserves
+`SpecCtorCellRel` verbatim. -/
+theorem SpecCtorCellRel.of_bytes_eq
+    {s₁ s₂ : MemoryState} {m₁ m₂ : AddrMap} {addr : Word32}
+    {cell : Spec.HeapCell .bits32} {c : Spec.Constructor .bits32}
+    (hRel : SpecCtorCellRel s₁ m₁ addr cell c)
+    (hExt : m₁.Extends m₂)
+    (hCursor : s₁.heapCursor ≤ s₂.heapCursor)
+    (hSize : s₁.memory.size ≤ s₂.memory.size)
+    (hBytes : ∀ hdr, s₁.readLiveHeader addr = .ok hdr →
+      ∀ off, addr.value ≤ off → off < addr.value + hdr.allocationBytes.toNat →
+        s₂.memory.readByte off = s₁.memory.readByte off) :
+    SpecCtorCellRel s₂ m₂ addr cell c := by
+  obtain ⟨hdr, hRead, _, _, _, _, _, _, _, hRc⟩ := hRel.header
+  have hMin : headerBytes ≤ hdr.allocationBytes.toNat :=
+    (MemoryState.PrefixExtension.readLiveHeader_facts s₁ addr hdr hRead).2.2.2.1
+  have hRead₂ : s₂.readLiveHeader addr = .ok hdr :=
+    readLiveHeader_of_bytes_eq hSize hRead (fun off hLo hHi =>
+      hBytes hdr hRead off hLo (by omega))
+  exact hRel.of_payload_eq (p := hdr.persistent) (rc := hdr.refCount) hExt hCursor hRead
+    hRead₂ hRc (fun off lo hi => hBytes hdr hRead off (by omega) hi)
 
 /-! ## Helper Lemmas for `Spec` Unfolding -/
 
@@ -2406,6 +2428,57 @@ private theorem specCtorCellRel_readOwnedReferences
   exact specObjectFields_ofFnM c.objectFields (fun i => readObjectField state addr i.val)
     (fun i => hCellRel.objectFields i.val c.objectFields[i.val] (Array.getElem?_eq_getElem i.isLt))
 
+/-- Thread the same location map and remaining depth through successive
+children. A child can decrease the live count without consuming sibling depth. -/
+theorem release_children {addrMap : AddrMap} {depth fuel : Nat}
+    (descriptors : ClosureDescriptorTable) (R : Spec.Heap .bits32 → MemoryState → Prop)
+    (step : ∀ {h h' state w v}, R h state → SpecObjectRel addrMap w v →
+      liveCount h ≤ fuel → Spec.releaseAt depth h v = .ok h' →
+      ∃ t, decrementReferenceOnceFuel fuel state w true descriptors = .ok t ∧
+        t.heapCursor = state.heapCursor ∧ liveCount h' ≤ liveCount h ∧ R h' t) :
+  ∀ (ws : List Word32) (vs : List (Spec.Value .bits32))
+      (hCur hEnd : Spec.Heap .bits32) (stCur : MemoryState),
+      ws.length = vs.length →
+      (∀ (i : Nat) w v', ws[i]? = some w → vs[i]? = some v' → SpecObjectRel addrMap w v') →
+      R hCur stCur →
+      liveCount hCur ≤ fuel →
+      vs.foldlM (Spec.releaseAt depth) hCur = .ok hEnd →
+      ∃ stEnd : MemoryState,
+        ws.foldlM (init := stCur) (fun st child =>
+          decrementReferenceOnceFuel fuel st child true descriptors) = .ok stEnd ∧
+        stEnd.heapCursor = stCur.heapCursor ∧
+        liveCount hEnd ≤ liveCount hCur ∧
+        R hEnd stEnd := by
+    intro ws
+    induction ws with
+    | nil =>
+      intro vs hCur hEnd stCur hLen _ hRelCur _ hFold
+      cases vs with
+      | nil =>
+        simp [pure, Except.pure] at hFold; subst hFold
+        exact ⟨stCur, rfl, rfl, Nat.le_refl _, hRelCur⟩
+      | cons _ _ => simp at hLen
+    | cons w ws' ihW =>
+      intro vs hCur hEnd stCur hLen hPair hRelCur hFuelCur hFold
+      cases vs with
+      | nil => simp at hLen
+      | cons v' vs' =>
+        simp only [List.foldlM_cons, Bind.bind, Except.bind] at hFold ⊢
+        cases hStep : Spec.releaseAt depth hCur v' with
+        | error e => rw [hStep] at hFold; contradiction
+        | ok hMid =>
+          rw [hStep] at hFold
+          have hHeadRel : SpecObjectRel addrMap w v' := hPair 0 w v' rfl rfl
+          obtain ⟨stMid, hDecMid, hCurMid, hLiveMid, hRelMid⟩ :=
+            step hRelCur hHeadRel hFuelCur hStep
+          rw [hDecMid]
+          obtain ⟨stEnd, hDecEnd, hCurEnd, hLiveEnd, hRelEnd⟩ :=
+            ihW vs' hMid hEnd stMid (by simp at hLen; exact hLen)
+              (fun i w0 v0 hw0 hv0 => hPair (i + 1) w0 v0 hw0 hv0)
+              hRelMid (Nat.le_trans hLiveMid hFuelCur) hFold
+          exact ⟨stEnd, hDecEnd, hCurEnd.trans hCurMid,
+            Nat.le_trans hLiveEnd hLiveMid, hRelEnd⟩
+
 /-- Fold-level release refinement helper: `Spec.releaseAt` refines
 `Concrete.decrementReferenceOnceFuel` for any `fuel ≥ liveCount h`. -/
 private theorem spec_releaseAt_refines_fuel :
@@ -2717,48 +2790,9 @@ private theorem spec_releaseAt_refines_fuel :
                     hm₁ hm₂ hRO₁ hRO₂
               have hLiveDrop : liveCount h₁ + 1 = liveCount h := liveCount_markDead hAt hCellLive
               have hFuel' : liveCount h₁ ≤ fuel' := by omega
-              have hFoldRel : ∀ (ws : List Word32) (vs : List (Spec.Value .bits32))
-                  (hCur hEnd : Spec.Heap .bits32) (stCur : MemoryState),
-                  ws.length = vs.length →
-                  (∀ (i : Nat) w v', ws[i]? = some w → vs[i]? = some v' → SpecObjectRel addrMap w v') →
-                  SpecHeapRel hCur stCur addrMap →
-                  liveCount hCur ≤ fuel' →
-                  vs.foldlM (Spec.releaseAt depth) hCur = .ok hEnd →
-                  ∃ stEnd : MemoryState,
-                    ws.foldlM (init := stCur) (fun st child =>
-                      decrementReferenceOnceFuel fuel' st child true) = .ok stEnd ∧
-                    stEnd.heapCursor = stCur.heapCursor ∧
-                    liveCount hEnd ≤ liveCount hCur ∧
-                    SpecHeapRel hEnd stEnd addrMap := by
-                intro ws
-                induction ws with
-                | nil =>
-                  intro vs hCur hEnd stCur hLen _ hRelCur _ hFold
-                  cases vs with
-                  | nil =>
-                    simp [pure, Except.pure] at hFold; subst hFold
-                    exact ⟨stCur, rfl, rfl, Nat.le_refl _, hRelCur⟩
-                  | cons _ _ => simp at hLen
-                | cons w ws' ihW =>
-                  intro vs hCur hEnd stCur hLen hPair hRelCur hFuelCur hFold
-                  cases vs with
-                  | nil => simp at hLen
-                  | cons v' vs' =>
-                    simp only [List.foldlM_cons, Bind.bind, Except.bind] at hFold ⊢
-                    cases hStep : Spec.releaseAt depth hCur v' with
-                    | error e => rw [hStep] at hFold; contradiction
-                    | ok hMid =>
-                      rw [hStep] at hFold
-                      have hHeadRel : SpecObjectRel addrMap w v' := hPair 0 w v' rfl rfl
-                      obtain ⟨stMid, hDecMid, hCurMid, hLiveMid, hRelMid⟩ :=
-                        ih hRelCur hHeadRel hFuelCur (fun _ => rfl) hStep
-                      rw [hDecMid]
-                      obtain ⟨stEnd, hDecEnd, hCurEnd, hLiveEnd, hRelEnd⟩ :=
-                        ihW vs' hMid hEnd stMid (by simp at hLen; exact hLen)
-                          (fun i w0 v0 hw0 hv0 => hPair (i + 1) w0 v0 hw0 hv0)
-                          hRelMid (Nat.le_trans hLiveMid hFuelCur) hFold
-                      exact ⟨stEnd, hDecEnd, hCurEnd.trans hCurMid,
-                        Nat.le_trans hLiveEnd hLiveMid, hRelEnd⟩
+              have hFoldRel := release_children (addrMap := addrMap) (depth := depth)
+                (fuel := fuel') #[] (fun h s => SpecHeapRel h s addrMap)
+                (fun rel obj count ok => ih rel obj count (fun _ => rfl) ok)
               have hSpecFold : c.objectFields.toList.foldlM (Spec.releaseAt depth) h₁ = .ok h' := by
                 have hFieldsEq : cell.object.fields = c.objectFields := by
                   simp [hObjCtor, Spec.HeapObject.fields]
@@ -2795,21 +2829,11 @@ private theorem spec_releaseAt_refines_fuel :
               rw [hWLH]
               exact hFoldOk
 
-/-- `dec` / `Spec.release`: concrete `decrementReferenceOnce` refines
-`Spec.release` (handling erased/tagged no-ops, persistent/frozen no-ops,
-`rc > 1` decrement, and recursive `rc == 1` release) with automatic fuel
-sufficiency from `SpecHeapRel`. -/
-theorem spec_dec_refines
-    {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
-    (hRel : SpecHeapRel h state addrMap)
-    {objWord : Word32} {v : Spec.Value .bits32}
-    (hObjRel : SpecObjectRel addrMap objWord v)
-    {check : Bool} {known : Option Nat} {h' : Spec.Heap .bits32}
-    (hRelease : Spec.release h v check known = .ok h') :
-    ∃ state' : MemoryState,
-      decrementReferenceOnce state objWord check = .ok state' ∧
-      state'.heapCursor = state.heapCursor ∧
-      SpecHeapRel h' state' addrMap := by
+/-- Expose the two facts supplied by the source release guards. -/
+theorem spec_release_decompose {h h' : Spec.Heap .bits32} {v : Spec.Value .bits32}
+    {check : Bool} {known : Option Nat} (hRelease : Spec.release h v check known = .ok h') :
+    ((v = .erased ∨ (∃ p b, v = .object (.tagged p b))) → check = true) ∧
+    Spec.releaseAt h.size h v = .ok h' := by
   have hCheckOk : (v = .erased ∨ (∃ p b, v = .object (.tagged p b))) → check = true := by
     intro hNonHeap
     cases known with
@@ -2853,6 +2877,24 @@ theorem spec_dec_refines
         by_cases hSome : v.loc?.isSome = true
         · simpa [hSome] using hRelease
         · simp [hSome] at hRelease
+  exact ⟨hCheckOk, hReleaseAt⟩
+
+/-- `dec` / `Spec.release`: concrete `decrementReferenceOnce` refines
+`Spec.release` (handling erased/tagged no-ops, persistent/frozen no-ops,
+`rc > 1` decrement, and recursive `rc == 1` release) with automatic fuel
+sufficiency from `SpecHeapRel`. -/
+theorem spec_dec_refines
+    {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
+    (hRel : SpecHeapRel h state addrMap)
+    {objWord : Word32} {v : Spec.Value .bits32}
+    (hObjRel : SpecObjectRel addrMap objWord v)
+    {check : Bool} {known : Option Nat} {h' : Spec.Heap .bits32}
+    (hRelease : Spec.release h v check known = .ok h') :
+    ∃ state' : MemoryState,
+      decrementReferenceOnce state objWord check = .ok state' ∧
+      state'.heapCursor = state.heapCursor ∧
+      SpecHeapRel h' state' addrMap := by
+  obtain ⟨hCheckOk, hReleaseAt⟩ := spec_release_decompose hRelease
   have hFuel : liveCount h ≤ state.heapCursor / headerBytes + 1 :=
     Nat.le_trans hRel.liveCount_le_fuel (Nat.le_succ _)
   obtain ⟨state', hDec, hCur, _, hRel'⟩ :=
