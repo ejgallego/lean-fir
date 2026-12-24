@@ -155,13 +155,18 @@ theorem fillScalar {slot off st e}
   simp [runCode,get,read,ty,be,modifyCtor,Value.loc?,need,ensure,live_of old live,ex,obj,
     act,Bind.bind,Except.bind,pure,Except.pure]
 
-theorem shared {d : LCNF.LetDecl .impure}
+def shareFlag (fast : Bool) : Value a := .scalar (.uint8 (if fast then 0 else 1))
+
+theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ}
     (soft : tier = true) (rhs : d.value = .isShared x)
     (ty : ImpureType.ofExpr? d.type = some (.scalar .uint8))
-    (accessed : access .read x Γ = some (t,Δ))
-    (tail : Body R m result (bind Γ d (.scalar .uint8)) k J) :
-    Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+    (stack : Stack m base fr σ) (model : Models (locals σ base).owned Γ γ)
+    (eq : sc.env = env γ) {act : Action} (accessed : access act x Γ = some (t,Δ))
+    (tail : ∀ fast : Bool, (fast → ∃ i c, sc.get x = .ok (.object (.heap i)) ∧
+      rt.heap[i]? = some c ∧ c.exclusive) →
+      Ready R m base ⟨.code (boundScope sc d.fvarId (shareFlag fast)) k,fr,rt⟩
+        (cut ((⟨d.fvarId,shareFlag fast,.own 0⟩ :: γ) ++ σ))) :
+    Ready R m base ⟨.code sc (.let d k),fr,rt⟩ (cut (γ ++ σ)) := by
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
@@ -176,15 +181,31 @@ theorem shared {d : LCNF.LetDecl .impure}
   | some i =>
     obtain ⟨c,old,live⟩ := pre.live (extend read _) loc
     let w : Value a := .scalar (.uint8 (if p.choose c then 0 else 1))
-    have val : HasType w (.scalar .uint8) := rfl
     have act : runCode m p ⟨.code sc (.let d k),fr,rt⟩ sc (.let d k) =
         .ok ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩ := by
       simp [runCode,evalLet,rhs,ty,op.lookup,loc,need,live_of old live,Bind.bind,Except.bind,
         pure,Except.pure]; rfl
     have al : (boundScope sc d.fvarId w).env = env (⟨d.fvarId,w,.own 0⟩ :: γ) :=
       congrArg ((d.fvarId,w) :: ·) eq
-    have post := model.own d.fvarId val
-    apply readOnly act (stack.align al) _ (tail stack cont _ _ _ post al res js.push) soft pre
-    exact ⟨.refl _,fun _ mem => .inl mem⟩
+    apply readOnly (γ := γ ++ σ) act (stack.align al) ⟨.refl _,fun _ mem => .inl mem⟩ (tail (p.choose c) ?_) soft pre
+    intro choose
+    refine ⟨i,c,?_,old,p.sound c choose⟩
+    rw [op.lookup]
+    cases v with
+    | object q => cases q <;> first | contradiction | cases loc; rfl
+    | _ => contradiction
+
+theorem shared {d : LCNF.LetDecl .impure}
+    (soft : tier = true) (rhs : d.value = .isShared x)
+    (ty : ImpureType.ofExpr? d.type = some (.scalar .uint8))
+    (accessed : access .read x Γ = some (t,Δ))
+    (tail : Body R m result (bind Γ d (.scalar .uint8)) k J) :
+    Body R m result Γ (.let d k) J := by
+  intro base fr σ stack cont rt sc γ model eq res js
+  apply sharedAt soft rhs ty stack model eq accessed
+  intro fast _
+  have val : HasType (a := a) (shareFlag fast) (.scalar .uint8) := rfl
+  exact tail stack cont rt _ _ (model.own d.fvarId val)
+    (congrArg ((d.fvarId,shareFlag fast) :: ·) eq) res js.push
 
 end Fir.LeanIR.Spec.RC

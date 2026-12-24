@@ -290,6 +290,11 @@ private def expanded (fast : Arg) (useDefault := false) (otherJoin := false) : D
 #guard accepts #[expanded (.fvar x)]
 #guard accepts #[expanded (.fvar x) true true]
 #guard !accepts #[expanded .erased]
+private def checkedReset (d : Decl) :=
+  (checkTier1Ownership .bits32 (Module.ofProgram ⟨#[d]⟩) `expanded).isOk
+#guard checkedReset (expanded (.fvar x))
+#guard checkedReset (expanded (.fvar x) true true)
+#guard !checkedReset (expanded .erased)
 
 private def runExpanded (p : ExclusivityPolicy .bits32) :=
   let m := Module.ofProgram ⟨#[expanded (.fvar x)]⟩

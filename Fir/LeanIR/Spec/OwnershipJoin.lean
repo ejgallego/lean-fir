@@ -80,11 +80,51 @@ theorem noNewLoans {ps : List Param} {vs : List (Value a)} (ok : unborrowed ps) 
         ih (by simpa [unborrowed] using ok.2)]
       cases h : v.loc? <;> simp [Roots.add,h,ok.1]
 
+
+/-- A tobj join parameter can receive an explicitly erased argument.
+Keep that precision for this invocation, including at an outer jump. -/
+def specializeParams : List Param → List Arg → List Param
+  | p :: ps, .erased :: xs =>
+    (if ImpureType.ofExpr? p.type = some .tobject then
+      {p with type := LCNF.ImpureType.erased} else p) :: specializeParams ps xs
+  | p :: ps, _ :: xs => p :: specializeParams ps xs
+  | ps, _ => ps
+
+private theorem specialize_sound {ps : List Param} {xs : List Arg} {vs : List (Value a)}
+    (inputs : Inputs (specializeParams ps xs) vs) :
+    Inputs ps vs ∧ pairs ps vs = pairs (specializeParams ps xs) vs := by
+  induction ps generalizing xs vs with
+  | nil => cases xs <;> exact ⟨inputs,rfl⟩
+  | cons p ps ih =>
+    cases xs with
+    | nil => exact ⟨inputs,rfl⟩
+    | cons x xs =>
+      have keep (ok : Inputs (p :: specializeParams ps xs) vs) :
+          Inputs (p :: ps) vs ∧ pairs (p :: ps) vs = pairs (p :: specializeParams ps xs) vs := by
+        cases ok with
+        | cons ty val rest =>
+          obtain ⟨next,same⟩ := ih rest
+          exact ⟨.cons ty val next,by simpa [pairs] using same⟩
+      cases x with
+      | type => contradiction
+      | fvar => exact keep inputs
+      | erased =>
+        by_cases tagged : ImpureType.ofExpr? p.type = some .tobject
+        · simp only [specializeParams,tagged,↓reduceIte] at inputs ⊢
+          cases inputs with
+          | @cons _ v t _ vs ty val rest =>
+            obtain ⟨next,same⟩ := ih rest
+            have e : some ImpureType.erased = some t := ty
+            cases e
+            exact ⟨.cons tagged (val.widen (.inr ⟨rfl,rfl⟩)) next,by simpa [pairs] using same⟩
+        · simp only [specializeParams,tagged,↓reduceIte] at inputs ⊢
+          exact keep inputs
+
 theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
-    (unique : unborrowed d.params.toList)
-    (arg : arguments Γ (signature d.params.toList) args.toList = some Δ)
+    (unique : unborrowed (specializeParams d.params.toList args.toList))
+    (arg : arguments Γ (signature (specializeParams d.params.toList args.toList)) args.toList = some Δ)
     (drop : spent (Δ.take (Δ.length - n)))
-    (tail : Body R m result (parameters d.params.toList (Δ.drop (Δ.length - n))) d.value L) :
+    (tail : Body R m result (parameters (specializeParams d.params.toList args.toList) (Δ.drop (Δ.length - n))) d.value L) :
     Body R m result Γ (.jmp j args) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   obtain ⟨b,old,front,whereAt,len,decomp,saved⟩ := js.find ev
@@ -97,11 +137,14 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
   obtain ⟨inputs,perm⟩ := pass.call (locals (δ.drop (Δ.length - n)) (locals σ base).owned)
   obtain ⟨out,new,envEq,roots⟩ := inputs.enter valid
     (by rw [noNewLoans unique]; exact valid.loans)
-  let scope : Scope a := ⟨(pairs d.params.toList vs.toList).reverse ++ b,old,sc.result⟩
+  let scope : Scope a := ⟨(pairs (specializeParams d.params.toList args.toList) vs.toList).reverse ++ b,old,sc.result⟩
+  obtain ⟨original,sameArgs⟩ := specialize_sound inputs
+  have bound := original.bindAt b
+  rw [sameArgs] at bound
   have al : scope.env = env out := by rw [envEq,show Δ.length - n = front.length by omega,align]
   apply ready
   intro _ p
-  refine ⟨cut (out ++ σ),.control (.jump whereAt (extendArgs ops σ) (inputs.bindAt b)
+  refine ⟨cut (out ++ σ),.control (.jump whereAt (extendArgs ops σ) bound
     ⟨stack.align (sc := scope) al,?_,fun i mem => .inr ⟨stack.backed new i mem,fun _ => rfl⟩⟩),?_⟩
   · change (codeRoots m fr (out ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned
     rw [stack.owners,stack.owners,roots]
@@ -109,7 +152,7 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
     exact perm.trans move.symm
   · intro o _ next e
     have run := code_step e
-    simp [runCode,whereAt,need,ops.1,inputs.bindAt b,Bind.bind,Except.bind,pure,Except.pure] at run
+    simp [runCode,whereAt,need,ops.1,bound,Bind.bind,Except.bind,pure,Except.pure] at run
     subst next
     exact tail stack cont rt scope out new al res (saved.prepend _)
 

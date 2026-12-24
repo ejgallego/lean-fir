@@ -1,3 +1,4 @@
+import Fir.LeanIR.Spec.OwnershipReset
 import Fir.LeanIR.Spec.OwnershipWalk
 import Fir.LeanIR.Spec.OwnershipExchange
 
@@ -250,6 +251,87 @@ def addPlan (rest : Plans tier a m names result J) (f : LCNF.FunDecl .impure) (l
     exact body
   · exact rest j d n L (by simpa [site,same] using ev)
 
+
+private def arm (cs : LCNF.Cases .impure) (fast : Bool) :
+    Except String {k : Code // Reset.Pick cs fast k ∧ sizeOf k < sizeOf (LCNF.Code.cases cs)} := do
+  let ⟨alt,found⟩ ← get (cs.alts.find? (chooses (Reset.tag fast))) "reset arm"
+  let ordinary ← require (Reset.simple alt) "reference flag"
+  return ⟨alt.getCode,⟨⟨alt,found,ordinary.down,rfl⟩⟩,by
+    have mem := Array.mem_of_find?_eq_some found
+    have sm := List.sizeOf_lt_of_mem (show alt ∈ cs.alts.toList by simpa using mem)
+    have lt : sizeOf alt.getCode < sizeOf alt := by cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+    rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts] <;> omega⟩
+
+private theorem asList {α : Type} (xs : Array α) : xs = xs.toList.toArray := Array.toArray_toList.symm
+
+private def matchJump (j x flag : FVarId) (fast : Bool) (k : Code) :
+    CheckResult (k = Reset.send j x flag fast) := do
+  match k with
+  | .jmp l args =>
+    let same ← require (l = j) "reset target"
+    match fast, vals : args.toList with
+    | true, [.fvar z,.fvar v] =>
+      let matchArgs ← require (z = x ∧ v = flag) "fast arguments"
+      return ⟨by
+        rw [same.down,asList args,vals,matchArgs.down.1,matchArgs.down.2]; rfl⟩
+    | false, [.erased,.fvar v] =>
+      let matchArgs ← require (v = flag) "slow arguments"
+      return ⟨by rw [same.down,asList args,vals,matchArgs.down]; rfl⟩
+    | _, _ => throw "reset arguments"
+  | _ => throw "reset jump"
+
+private def matchSlow (j x flag : FVarId) (k : Code) :
+    Except String {check : Bool // k = .dec x 1 check false none (Reset.send j x flag false)} := do
+  match k with
+  | .dec z 1 check false none k =>
+    let same ← require (z = x) "slow release"
+    let jump ← matchJump j x flag false k
+    return ⟨check,by rw [same.down,jump.down]⟩
+  | _ => throw "slow release"
+
+private def resetArm (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Δ : Context) (tok flag : Param) (fast : Bool) (k : Code)
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → CheckResult (Checked tier a m names result J Θ b)) :
+    CheckResult (∀ R : Assumptions a tier,
+      (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+        Reset.Consumer R m result J Δ tok flag fast k) := do
+  match k with
+  | .cases cs =>
+    let same ← require (cs.discr = flag.fvarId) "reset consumer flag"
+    let ⟨b,pick,lt⟩ ← arm cs fast
+    let here ← resume (Reset.ctx tok flag fast Δ) b lt
+    return ⟨fun R calls => Reset.consume same.down pick (here.down R calls)⟩
+  | _ => throw "reset consumer"
+
+private def checkReset (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure) (k : Code)
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → CheckResult (Checked tier a m names result J Θ b)) :
+    CheckResult (Checked tier a m names result J Γ (.jp d k)) := do
+  let soft ← require (tier = true) "reset"
+  match ps : d.params.toList, k with
+  | [tok,flag], .let e (.cases cs) =>
+    match rhs : e.value with
+    | .isShared x =>
+      let tokenTy ← require (ImpureType.ofExpr? tok.type = some .tobject) "reset token"
+      let flagTy ← require (ImpureType.ofExpr? flag.type = some (.scalar .uint8)) "reset flag"
+      let ty ← require (ImpureType.ofExpr? e.type = some (.scalar .uint8)) "sharing result"
+      let diff ← require (e.fvarId ≠ x) "shadowed reset owner"
+      let name ← require (cs.discr = e.fvarId) "reset discriminator"
+      let ⟨b,yes,_⟩ ← arm cs true
+      let ⟨c,no,_⟩ ← arm cs false
+      let fast ← matchJump d.fvarId x e.fvarId true b
+      let ⟨check,slow⟩ ← matchSlow d.fvarId x e.fvarId c
+      let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "unowned reset"
+      let obj ← require (t = .object) "reset representation"
+      let left ← resetArm tier a m names result J Δ tok flag true d.value resume
+      let right ← resetArm tier a m names result J Δ tok flag false d.value resume
+      have pair : d.params = #[tok,flag] := by rw [asList d.params,ps]
+      return ⟨fun R calls => Reset.split (check := check) soft.down pair tokenTy.down flagTy.down rhs ty.down
+        diff.down name.down (fast.down ▸ yes) (slow ▸ no) (obj.down ▸ use)
+        (by intro go; cases go; exact right.down R calls; exact left.down R calls)⟩
+    | _ => throw "reset test"
+  | _, _ => throw "reset shape"
+
 mutual
 def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (plans : Plans tier a m names result J) (Γ : Context) : (k : Code) → CheckResult (Checked tier a m names result J Γ k)
@@ -286,15 +368,19 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
     return ⟨fun R calls => skipped soft.down (.inr ⟨x,check,count,rfl⟩) (tail.down R calls)⟩
   | .inc .. | .dec .. => throw "RC count"
   | .jp d k => do
+    if let .ok proof := checkReset tier a m names result J Γ d k
+        (fun Θ b _ => checkCode tier a m names result J plans Θ b) then
+      return proof
     let more := addPlan plans d Γ.length fun Δ => checkCode tier a m names result J plans Δ d.value
     let tail ← checkCode tier a m names result ((d,Γ.length)::J) more Γ k
     return ⟨fun R calls => declareJoin (tail.down R calls)⟩
   | .jmp j args => do
     let ⟨(d,n,L),ev⟩ ← get (site j J) "jump target"
-    let owned ← require (unborrowed d.params.toList) "borrowed join parameter"
-    let ⟨Δ,pass⟩ ← get (arguments Γ (signature d.params.toList) args.toList) "jump arguments"
+    let ps := specializeParams d.params.toList args.toList
+    let owned ← require (unborrowed ps) "borrowed join parameter"
+    let ⟨Δ,pass⟩ ← get (arguments Γ (signature ps) args.toList) "jump arguments"
     let drop ← require (spent (Δ.take (Δ.length - n))) "leaked jump locals"
-    let proof ← plans j d n L ev (parameters d.params.toList (Δ.drop (Δ.length - n)))
+    let proof ← plans j d n L ev (parameters ps (Δ.drop (Δ.length - n)))
     return ⟨fun R calls => jump ev owned.down pass drop.down (proof.down R calls)⟩
   | .cases cs => do
     let ⟨(t,_),use⟩ ← get (access .read cs.discr Γ) "branch after move"
@@ -310,7 +396,7 @@ termination_by k => sizeOf k
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_wf; simp only [LCNF.FunDecl.value]; omega
+    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
     | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
 
 def checkArms (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
@@ -477,7 +563,7 @@ termination_by k => sizeOf k
 decreasing_by
   all_goals simp_all <;> try omega
   all_goals first
-    | cases d; simp_wf; simp only [LCNF.FunDecl.value]; omega
+    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
     | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
 
 def armCallees : List (LCNF.Alt .impure) → List Name

@@ -58,7 +58,7 @@ theorem covered {cs : LCNF.Cases .impure} (ty : HasType v t) (ok : covers t cs.a
     | ctorAlt i _ => intro ref; simp [ref] at this
     | default => trivial
 
-private theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
+theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
     (get : sc.get cs.discr = .ok v)
     (act : runCode m p st sc (.cases cs) = .ok s) :
     ∃ n alt, discriminator st.rt.heap v = .ok n ∧ cs.alts.find? (chooses n) = some alt ∧
