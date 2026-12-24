@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { concreteFormatExternalRegistry } from "./concrete-format-external-registry.mjs";
 import { ConcreteHost } from "./concrete-host.mjs";
+import { legacyTagFixture } from "./legacy-tag-fixture.mjs";
 
 const [wasmPath, oraclePath] = process.argv.slice(2);
 assert.ok(wasmPath && oraclePath,
@@ -36,7 +37,8 @@ const inputs = {
   bigNat: host.allocateNatural(2n ** 80n),
   bigInt: host.allocateInteger(-(2n ** 80n)),
 };
-const promotedNatural = host.encodeTagged(0x80000000n);
+const firstLargeNat = host.allocateNatural(0x80000000n);
+const promotedNatural = legacyTagFixture(host, 0x80000000n);
 
 const encodeNat = (value) => 2 * value + 1;
 const before = new Uint8Array(exports.memory.buffer).slice();
@@ -46,6 +48,8 @@ for (const readTag of [exports.readObjectTag, readHostTag]) {
   for (const [label, word] of Object.entries(inputs)) {
     assert.equal(readTag(0, word) >>> 0, encodeNat(oracle[label]), label);
   }
+  assert.equal(readTag(0, firstLargeNat) >>> 0, encodeNat(oracle.bigNat),
+    "first non-immediate Nat uses the ordinary natural layout");
   assert.equal(readTag(0, promotedNatural) >>> 0, encodeNat(250),
     "wasm32 promoted natural retains the Lean heap tag");
 }

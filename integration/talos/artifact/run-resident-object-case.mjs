@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 import { ConcreteHost } from "./concrete-host.mjs";
+import { legacyTagFixture } from "./legacy-tag-fixture.mjs";
 
 const path = process.argv[2];
 if (path === undefined) {
@@ -24,11 +25,11 @@ const constructorZero = host.encode("tobject", { kind: "tagged", payload: 0n });
 assert.equal(instance.exports.main(constructorZero) >>> 0, 0,
   "resident object-case did not select constructor tag zero");
 
-const promotedUInt32Size = host.encode("tobject", {
-  kind: "tagged",
-  payload: 0x100000000n,
-});
+const largest = host.encode("tobject", { kind: "tagged", payload: 0x7fffffffn });
+assert.equal(instance.exports.main(largest) >>> 0, 5,
+  "resident object-case did not select the default for the largest tag");
+const promotedUInt32Size = legacyTagFixture(host, 0x100000000n);
 assert.equal(instance.exports.main(promotedUInt32Size) >>> 0, 5,
   "resident object-case truncated UInt32.size to constructor tag zero");
 
-console.log("PASS resident generated object-case preserves promoted UInt64 tag");
+console.log("PASS resident object-case handles Wasm32 tags and the legacy wide discriminator");

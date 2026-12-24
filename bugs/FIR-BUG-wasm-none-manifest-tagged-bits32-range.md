@@ -112,3 +112,14 @@ fixture using `UInt32.size`. The manifest corpus now exercises the maximum
 representable tag and checks rejection of that earlier payload. The direct
 resident object-case test still checks the wide comparison independently
 of manifest construction.
+
+The JavaScript entry points at `5228f35a7` still accepted oversized
+tags passed directly to `host.encode("tobject", { kind: "tagged", payload })`.
+At `2^31` both hosts returned a handle. The concrete host allocated 40 bytes
+with the obsolete persistent marker. At `2^64` the semantic host preserved
+the invalid number and the concrete host read it back as zero.
+
+Both host adapters now check a single Wasm32 bound at argument and runtime
+decoding and at direct encoding. The object-case test writes a raw historical
+header only for the wide comparison regression. The first large natural
+goes through `allocateNatural` and has an ordinary reference count.

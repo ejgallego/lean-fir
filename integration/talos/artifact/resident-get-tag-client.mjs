@@ -1,4 +1,5 @@
 import { ConcreteHost } from "./concrete-host.mjs";
+import { legacyTagFixture } from "./legacy-tag-fixture.mjs";
 
 function expect(condition, message) {
   if (!condition) {
@@ -54,7 +55,7 @@ async function checkConcreteHostAttachment(module, entry, memoryExport) {
 
   const beforeAttach = new ConcreteHost();
   const beforeConstructor = allocateConstructor(beforeAttach, 11);
-  const beforePromoted = beforeAttach.encodeTagged(0x100000000n);
+  const beforePromoted = legacyTagFixture(beforeAttach, 0x100000000n);
   const beforeInstance = await WebAssembly.instantiate(module, {});
   beforeAttach.attachMemory(beforeInstance.exports[memoryExport]);
   expect(beforeAttach.buffer === beforeInstance.exports[memoryExport].buffer,
@@ -75,7 +76,7 @@ async function checkConcreteHostAttachment(module, entry, memoryExport) {
   const memory = afterInstance.exports[memoryExport];
   afterAttach.attachMemory(memory);
   const afterConstructor = allocateConstructor(afterAttach, 13);
-  const afterPromoted = afterAttach.encodeTagged(0x100000001n);
+  const afterPromoted = legacyTagFixture(afterAttach, 0x100000001n);
   expect(afterInstance.exports[entry](afterConstructor) === 13n,
     "resident getTag cannot read a constructor allocated after attachment");
   expect(afterInstance.exports[entry](afterPromoted) === 0x100000001n,

@@ -1,6 +1,14 @@
 import assert from "./wasm_assert.mjs";
 
-const MAX_TAGGED_PAYLOAD = 0x7fffffffn;
+export const MAX_TAGGED_PAYLOAD = 0x7fffffffn;
+
+export function checkedTaggedPayload(payload) {
+  const value = BigInt(payload);
+  assert.ok(value >= 0n && value <= MAX_TAGGED_PAYLOAD,
+    `tagged payload does not fit wasm32: ${value}`);
+  return value;
+}
+
 const OBJECT_KINDS = new Set(["object", "tagged", "tobject"]);
 const SCALAR_WIDTHS = new Map([
   ["uint8", 8],
@@ -213,7 +221,7 @@ export function manifestValue(argument) {
   assert.ok(argument && typeof argument === "object", "manifest argument must be an object");
   switch (argument.kind) {
     case "tagged":
-      return { kind: "tagged", payload: BigInt(argument.payload) };
+      return { kind: "tagged", payload: checkedTaggedPayload(argument.payload) };
     case "usize":
       return { kind: "usize", value: BigInt(argument.value) };
     case "scalar":
@@ -260,7 +268,7 @@ function runtimeValue(value) {
       assert.ok(value.reference && typeof value.reference === "object",
         "runtime object reference must be an object");
       if (value.reference.kind === "tagged") {
-        return { kind: "tagged", payload: BigInt(value.reference.payload) };
+        return { kind: "tagged", payload: checkedTaggedPayload(value.reference.payload) };
       }
       if (value.reference.kind === "heap") {
         assert.ok(Number.isSafeInteger(value.reference.location) && value.reference.location >= 0,
@@ -474,6 +482,7 @@ export class SemanticHost {
     }
     assert.ok(OBJECT_KINDS.has(kind) || kind === "reuseToken", `unsupported handle kind: ${kind}`);
     assert.ok(this.accepts(kind, value), `${value.kind} does not refine ${kind}`);
+    if (value.kind === "tagged") checkedTaggedPayload(value.payload);
     const key = this.valueKey(value);
     const existing = this.valueHandles.get(key);
     if (existing !== undefined) {
@@ -562,6 +571,7 @@ export class SemanticHost {
 
   natural(value) {
     const payload = BigInt(value);
+    assert.ok(payload >= 0n, "expected a nonnegative natural");
     return payload <= MAX_TAGGED_PAYLOAD
       ? { kind: "tagged", payload }
       : this.alloc({ kind: "natural", value: payload });

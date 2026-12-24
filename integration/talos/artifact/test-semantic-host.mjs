@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   SemanticFault,
   SemanticHost,
+  manifestValue,
 } from "../../../scripts/wasm_semantic_host.mjs";
+import { ConcreteHost, concreteManifestValue } from "./concrete-host.mjs";
 import {
   validationExternalRegistry,
 } from "../../../scripts/wasm_validation_externals.mjs";
@@ -47,6 +49,41 @@ function ctorRuntime() {
       },
     ],
   };
+}
+
+{
+  const semantic = new SemanticHost();
+  const concrete = new ConcreteHost();
+  for (const host of [semantic, concrete]) {
+    const largest = tagged(0x7fffffffn);
+    assert.deepStrictEqual(host.decode("tobject", host.encode("tobject", largest)), largest);
+  }
+  const cursor = concrete.heapCursor;
+  const next = semantic.nextHandle;
+  const invalid = /tagged payload does not fit wasm32/;
+  const runtime = ctorRuntime();
+  runtime.heap[0].object.scalarFields = [];
+  assert.doesNotThrow(() => new SemanticHost(runtime));
+  assert.doesNotThrow(() => new ConcreteHost([], runtime));
+  for (const payload of [-1n, 0x80000000n, 0x100000000n, 1n << 64n]) {
+    const value = tagged(payload);
+    runtime.heap[0].object.objectFields[1].reference.payload = payload.toString();
+    for (const parse of [manifestValue, concreteManifestValue]) {
+      assert.throws(() => parse(value), invalid);
+    }
+    assert.throws(() => new SemanticHost(runtime), invalid);
+    assert.throws(() => new ConcreteHost([], runtime), invalid);
+    for (const host of [semantic, concrete]) {
+      assert.throws(() => host.encode("tobject", value), invalid);
+      assert.throws(() => host.allocCtor({
+        tag: payload, size: 0, usize: 0, ssize: 0, fields: [], result: "tagged",
+      }, []), invalid);
+    }
+  }
+  assert.equal(concrete.heapCursor, cursor);
+  assert.equal(semantic.nextHandle, next);
+  assert.throws(() => semantic.natural(-1n), /nonnegative natural/);
+  assert.throws(() => concrete.allocateNatural(-1n), invalid);
 }
 
 {

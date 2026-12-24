@@ -1,4 +1,5 @@
 import { ConcreteHost } from "./concrete-host.mjs";
+import { legacyTagFixture } from "./legacy-tag-fixture.mjs";
 
 function expect(condition, message) {
   if (!condition) {
@@ -57,7 +58,10 @@ async function checkConcreteHost(module, entry, memoryExport) {
   expect((isShared(constructor) >>> 0) === 1,
     "resident isShared did not recognize a non-unique concrete allocation");
 
-  const promoted = host.encodeTagged(0x80000000n);
+  const firstLargeNat = host.allocateNatural(0x80000000n);
+  expect((isShared(firstLargeNat) >>> 0) === 0,
+    "the first heap natural must start unique");
+  const promoted = legacyTagFixture(host, 0x80000000n);
   expect((isShared(promoted) >>> 0) === 1,
     "resident isShared did not recognize a persistent promoted tag");
 }

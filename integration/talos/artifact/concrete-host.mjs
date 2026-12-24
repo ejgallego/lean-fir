@@ -1,5 +1,7 @@
 import assert from "../../../scripts/wasm_assert.mjs";
 import {
+  MAX_TAGGED_PAYLOAD,
+  checkedTaggedPayload,
   float32FromBits,
   float32ToBits,
   float64FromBits,
@@ -14,8 +16,6 @@ const OBJECT_SLOT_BYTES = 4;
 const NATURAL_LIMB_BYTES = 8;
 const BOXED_PAYLOAD_BYTES = 8;
 const CAPTURE_SLOT_BYTES = 8;
-const MAX_IMMEDIATE_PAYLOAD = 0x7fffffffn;
-const MAX_TAGGED_PAYLOAD = MAX_IMMEDIATE_PAYLOAD;
 const STRING_UTF8_MARKER = 1;
 const INTEGER_SIGN_MAGNITUDE_MARKER = 1;
 const ARRAY_MARKER = 0x41525259;
@@ -118,7 +118,7 @@ export function concreteManifestValue(argument) {
   assert.ok(argument && typeof argument === "object", "manifest argument must be an object");
   switch (argument.kind) {
     case "tagged":
-      return { kind: "tagged", payload: BigInt(argument.payload) };
+      return { kind: "tagged", payload: checkedTaggedPayload(argument.payload) };
     case "usize":
       return { kind: "usize", value: BigInt(argument.value) };
     case "scalar":
@@ -752,9 +752,7 @@ export class ConcreteHost {
   }
 
   encodeImmediate(payload) {
-    const value = BigInt(payload);
-    assert.ok(value >= 0n && value <= MAX_IMMEDIATE_PAYLOAD,
-      `tagged payload does not fit wasm32: ${value}`);
+    const value = checkedTaggedPayload(payload);
     return unsigned32(value * 2n + 1n);
   }
 
@@ -966,14 +964,7 @@ export class ConcreteHost {
   }
 
   encodeTagged(payload) {
-    const value = BigInt(payload);
-    if (value <= MAX_IMMEDIATE_PAYLOAD) {
-      return this.encodeImmediate(value);
-    }
-    const address = this.allocate(KIND.natural, NATURAL_LIMB_BYTES, { aux0: 1, aux1: 1 },
-      { persistent: true, logical: false });
-    this.writeU64(address + HEADER_BYTES, value);
-    return address;
+    return this.encodeImmediate(payload);
   }
 
   taggedPayload(word) {
