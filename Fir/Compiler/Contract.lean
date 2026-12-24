@@ -413,12 +413,20 @@ theorem relatedStart_exists {backend : TargetBackend .bits32}
 /-- Bytes of an object in Wasm32, an upper bound. -/
 def objectBytes : Spec.HeapObject .bits32 → Nat
   | .ctor c => headerBytes + 4 * (c.objectFields.size + c.usizeFields.size) + c.scalarBytes.size + 8
-  | .closure _ _ xs | .array xs => headerBytes + 4 * xs.size + 16
+  | .closure _ _ xs => align8 (headerBytes + captureSlotBytes * xs.size)
+  | .array xs => headerBytes + 4 * xs.size + 16
   | .boxed _ | .opaque _ => headerBytes + 16
   | .string s => headerBytes + s.utf8ByteSize + 16
   | .natural n => headerBytes + Nat.log2 n / 8 + 16
   | .integer i => headerBytes + Nat.log2 i.natAbs / 8 + 16
   | .byteArray b => headerBytes + b.size + 16
+
+/-- A descriptor with one slot per capture incurs exactly the block charged
+by the closure allocator, including alignment. -/
+theorem objectBytes_closure (f : Name) (arity : Nat) (xs : Array (Spec.Value .bits32))
+    (kinds : Array Fir.Wasm.AbiKind) (size : kinds.size = xs.size) :
+    objectBytes (.closure f arity xs) = (ClosureLayout.ofCaptures kinds).allocationBytes := by
+  simp only [objectBytes, ClosureLayout.ofCaptures, size]
 
 /-- Total allocation. Locations are never reused, so freed cells count too. -/
 def heapBytes (h : Spec.Heap .bits32) : Nat := h.foldl (fun n c => n + objectBytes c.object) 0

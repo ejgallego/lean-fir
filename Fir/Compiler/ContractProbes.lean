@@ -235,13 +235,21 @@ theorem slot_mapped {h : Spec.Heap .bits32} {l} (size : h.size ≤ 2 ^ 20) (live
   refine ⟨_,dite_eq_left le,?_⟩
   simp [Word32.classify,target]; omega
 
+-- Five captures are the first case where four-byte fields plus sixteen
+-- spare bytes underestimate the actual closure allocation.
+example (f : Name) (xs : Array V) (len : xs.size = 5) :
+    objectBytes (.closure f 5 xs) = 72 := by
+  rw [objectBytes_closure f 5 xs (Array.replicate 5 .erased) (by simp [len])]
+  rfl
+
 theorem size_le (h : Spec.Heap .bits32) : h.size ≤ heapBytes h := by
   have grow (xs : List (Spec.HeapCell .bits32)) : ∀ n, n + xs.length ≤ xs.foldl (fun n c => n + objectBytes c.object) n := by
     induction xs with
     | nil => simp
     | cons c xs ih =>
       intro n
-      have : 1 ≤ objectBytes c.object := by cases c.object <;> simp only [objectBytes] <;> omega
+      have : 1 ≤ objectBytes c.object := by
+        cases c.object <;> simp only [objectBytes, align8, headerBytes, captureSlotBytes] <;> omega
       have := ih (n + objectBytes c.object)
       simp only [List.length_cons,List.foldl_cons]; omega
   have := grow h.toList 0
