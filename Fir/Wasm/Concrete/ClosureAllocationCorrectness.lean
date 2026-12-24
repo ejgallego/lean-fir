@@ -171,7 +171,7 @@ theorem LinearMemory.writeClosureCaptures_spec (memory : LinearMemory)
         typed 0 kind value (by simp)
       have slotInBounds : slot + 7 < memory.size := by
         simp only [List.length_cons] at inBounds
-        simp [slot, closureCaptureAddress, target] at inBounds ⊢
+        simp [slot, closureCaptureAddress] at inBounds ⊢
         omega
       obtain ⟨slotMemory, slotWrite, slotPost⟩ :=
         memory.writeClosureCapture_spec slot kind value currentTyped slotInBounds
@@ -187,7 +187,7 @@ theorem LinearMemory.writeClosureCaptures_spec (memory : LinearMemory)
             slotMemory.size := by
         rw [slotPost.size]
         simp only [List.length_cons] at inBounds
-        simp [closureCaptureAddress, target] at inBounds ⊢
+        simp [closureCaptureAddress] at inBounds ⊢
         omega
       obtain ⟨result, tailWrite, tailPost⟩ :=
         ih slotMemory (index + 1) tailTyped tailInBounds
@@ -209,7 +209,7 @@ theorem LinearMemory.writeClosureCaptures_spec (memory : LinearMemory)
                   intro byte byteLt
                   apply tailPost.byteFrame
                   left
-                  simp [closureCaptureAddress, target]
+                  simp [closureCaptureAddress]
                   omega
                 _ = .ok value := slotPost.read
           | succ offset =>
@@ -223,10 +223,10 @@ theorem LinearMemory.writeClosureCaptures_spec (memory : LinearMemory)
           have tailSeparated :
               other < closureCaptureAddress base (index + 1) ∨
                 closureCaptureAddress base (index + 1 + rest.length) ≤ other := by
-            simp [closureCaptureAddress, target] at separated ⊢
+            simp [closureCaptureAddress] at separated ⊢
             omega
           have slotSeparated : other < slot ∨ slot + 7 < other := by
-            simp [slot, closureCaptureAddress, target] at separated ⊢
+            simp [slot, closureCaptureAddress] at separated ⊢
             omega
           calc
             result.readByte other = slotMemory.readByte other :=
@@ -271,7 +271,7 @@ theorem Header.read_of_writeClosureCaptures
       after.readUInt32 (address.value + offset) =
         before.readUInt32 (address.value + offset) := by
     apply post.readUInt32_prefix
-    simp [closureCaptureAddress, target]
+    simp [closureCaptureAddress]
     omega
   unfold Header.read
   dsimp only
@@ -419,6 +419,194 @@ theorem Array.lookup_zip_toList_of
   · simpa using kindAt
   · simpa using valueAt
 
+/-- Facts about the block installed by `allocateClosure`, independent of the
+source value representation. The two heap bridges use the same header,
+frontier and slot reads. -/
+structure ClosureBlockPost (state result : MemoryState) (address : Word32)
+    (targetId descriptorId : UInt32) (arity : Nat)
+    (kinds : Array AbiKind) (captures : Array LaneValue) : Prop where
+  frontier : result.FrontierInvariant
+  frame : state.PrefixExtension result
+  fresh : address.value = state.heapCursor
+  extent : result.heapCursor = address.value + (ClosureLayout.ofCaptures kinds).allocationBytes
+  bytes : (UInt32.ofNat (ClosureLayout.ofCaptures kinds).allocationBytes).toNat =
+    (ClosureLayout.ofCaptures kinds).allocationBytes
+  heap : address.classify = .heap
+  header : result.readLiveHeader address = .ok
+    (Header.forAllocation .closure (ClosureLayout.ofCaptures kinds).allocationBytes false
+      targetId (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId)
+  capture : ∀ (i : Nat) k lane, kinds[i]? = some k → captures[i]? = some lane →
+    result.memory.readClosureCapture (closureCaptureAddress address.value i) k = .ok lane
+
+theorem allocateClosure_block
+    (state result : MemoryState) (dispatch : ClosureDispatchTable)
+    (descriptors : ClosureDescriptorTable)
+    (function : Lean.Name) (arity : Nat) (captureKinds : Array AbiKind)
+    (captures : Array LaneValue) (address : Word32) (targetId descriptorId : UInt32)
+    (valid : state.FrontierInvariant)
+    (count : captureKinds.size = captures.size)
+    (capturesLtArity : captures.size < arity)
+    (targetIdEq : closureTargetId dispatch function = .ok targetId)
+    (descriptorIdEq : closureDescriptorId descriptors captureKinds = .ok descriptorId)
+    (arityFits : arity < UInt32.size)
+    (fixedFits : captures.size < UInt32.size)
+    (captureTyped : ∀ (index : Nat) (kind : AbiKind) (lane : LaneValue),
+      captureKinds[index]? = some kind →
+      captures[index]? = some lane →
+      lane.valueType = kind.valueType)
+    (allocated : allocateClosure state dispatch descriptors function arity
+      captureKinds captures = .ok (result, address)) :
+    ClosureBlockPost state result address targetId descriptorId arity captureKinds captures := by
+  let layout := ClosureLayout.ofCaptures captureKinds
+  let captureList := captureKinds.toList.zip captures.toList
+  have layoutMinimum : headerBytes ≤ layout.allocationBytes := by
+    dsimp only [layout]
+    simp only [ClosureLayout.ofCaptures]
+    exact Nat.le_trans (by omega) (align8_ge _)
+  have layoutAligned : align8 layout.allocationBytes = layout.allocationBytes := by
+    apply align8_eq_of_mod_eq_zero
+    have aligned := ClosureLayout.ofCaptures_aligned captureKinds
+    simpa only [layout, target] using aligned
+  have allocationEq :
+      align8 (headerBytes + (layout.allocationBytes - headerBytes)) =
+        layout.allocationBytes := by
+    rw [Nat.add_sub_of_le layoutMinimum, layoutAligned]
+  have layoutExact :
+      layout.allocationBytes = headerBytes + captureSlotBytes * captures.size := by
+    dsimp only [layout]
+    simp only [ClosureLayout.ofCaptures]
+    rw [count]
+    apply align8_eq_of_mod_eq_zero
+    simp [headerBytes]
+  obtain ⟨middle, objectAllocation, captureWrite, cursorEq⟩ :=
+    allocateClosure_decompose state result dispatch descriptors function arity
+      captureKinds captures address targetId descriptorId count capturesLtArity
+      targetIdEq descriptorIdEq arityFits fixedFits allocated
+  have middleValid := valid.allocateObject objectAllocation
+  have captureListLength : captureList.length = captures.size := by
+    simp [captureList, count]
+  have captureListTyped : ∀ (index : Nat) (kind : AbiKind) (lane : LaneValue),
+      captureList[index]? = some (kind, lane) →
+      lane.valueType = kind.valueType := by
+    intro index kind lane atIndex
+    obtain ⟨kindAt, laneAt⟩ := Array.lookup_zip_toList atIndex
+    exact captureTyped index kind lane kindAt laneAt
+  have objectExtent := MemoryState.allocateObject_extent objectAllocation
+  have middleExtent : middle.heapCursor = address.value + layout.allocationBytes := by
+    rw [objectExtent, allocationEq]
+  have captureEnd : closureCaptureAddress address.value
+      (0 + captureList.length) ≤ middle.memory.size := by
+    rw [Nat.zero_add, captureListLength]
+    have endEq : closureCaptureAddress address.value captures.size =
+        middle.heapCursor := by
+      rw [middleExtent, layoutExact]
+      simp [closureCaptureAddress]
+      omega
+    rw [endEq]
+    exact middleValid.cursorInBounds
+  have capturePost := LinearMemory.writeClosureCaptures_post middle.memory
+    result.memory address.value 0 captureList captureListTyped captureEnd captureWrite
+  have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
+    cases middle
+    cases result
+    simp_all
+  have finalValidMiddle :
+      ({ middle with memory := result.memory } : MemoryState).FrontierInvariant := by
+    refine {
+      cursorAligned := middleValid.cursorAligned
+      cursorInBounds := by simpa [capturePost.size] using middleValid.cursorInBounds
+      unusedZero := ?_ }
+    intro byte afterCursor finalInBounds
+    have middleInBounds : byte < middle.memory.size := by
+      rw [← capturePost.size]
+      exact finalInBounds
+    have middleZero := middleValid.unusedZero byte afterCursor middleInBounds
+    have afterCaptures :
+        closureCaptureAddress address.value (0 + captureList.length) ≤ byte := by
+      rw [Nat.zero_add, captureListLength]
+      have endEq : closureCaptureAddress address.value captures.size =
+          middle.heapCursor := by
+        rw [middleExtent, layoutExact]
+        simp [closureCaptureAddress]
+        omega
+      rw [endEq]
+      exact afterCursor
+    have framed := capturePost.byteFrame byte (.inr afterCaptures)
+    cases finalByte : result.memory[byte]? with
+    | none => simp [LinearMemory.readByte, finalByte, middleZero] at framed
+    | some value =>
+        simp [LinearMemory.readByte, finalByte, middleZero] at framed
+        subst value
+        rfl
+  have finalValid : result.FrontierInvariant := by
+    simpa [stateEq] using finalValidMiddle
+  have headerBefore :=
+    MemoryState.readLiveHeader_of_allocateObject_eq_ok state middle .closure
+      (layout.allocationBytes - headerBytes) false targetId
+      (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId address
+      objectAllocation
+  have headerAfter := MemoryState.readLiveHeader_of_writeClosureCaptures middle
+    result.memory address captureList capturePost
+  have exactHeader : result.readLiveHeader address = .ok
+      (Header.forAllocation .closure layout.allocationBytes false targetId
+        (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId) := by
+    rw [← stateEq, headerAfter]
+    simpa [allocationEq] using headerBefore
+  have addressHeap : address.classify = .heap := by
+    have checked := exactHeader
+    unfold MemoryState.readLiveHeader at checked
+    split at checked
+    next heap => exact heap
+    next => contradiction
+  obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
+    MemoryState.allocateObject_header state middle .closure
+      (layout.allocationBytes - headerBytes) false targetId
+      (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId address
+      objectAllocation
+  have allocationPost := MemoryState.allocate_spec state rawState
+    (align8 (headerBytes + (layout.allocationBytes - headerBytes))) address
+      rawAllocation
+  have layoutLt : layout.allocationBytes < UInt32.size := by
+    have endWithin := allocationPost.endWithinAddressSpace
+    have allocatedBytesEq :
+        align8 (align8 (headerBytes + (layout.allocationBytes - headerBytes))) =
+          layout.allocationBytes := by
+      rw [align8_align8, allocationEq]
+    have nonzero : address.value ≠ 0 := by
+      intro zero
+      simp [Word32.classify, zero] at addressHeap
+    have allocatedLt :
+        align8 (align8 (headerBytes + (layout.allocationBytes - headerBytes))) <
+          wordModulus := by
+      omega
+    rw [allocatedBytesEq] at allocatedLt
+    simpa [wordModulus] using allocatedLt
+  have allocationBytesToNat :
+      (UInt32.ofNat layout.allocationBytes).toNat = layout.allocationBytes :=
+    UInt32.toNat_ofNat_of_lt' layoutLt
+  have objectExtension := valid.allocateObject_prefixExtension objectAllocation
+  have freshAddress := valid.allocateObject_address objectAllocation
+  have frame : state.PrefixExtension result := by
+    refine {
+      cursor := by simpa [cursorEq] using objectExtension.cursor
+      memorySize := by
+        calc
+          state.memory.size ≤ middle.memory.size := objectExtension.memorySize
+          _ = result.memory.size := capturePost.size.symm
+      readByte := ?_ }
+    intro byte beforeCursor
+    calc
+      result.memory.readByte byte = middle.memory.readByte byte :=
+        capturePost.byteFrame byte (.inl (by
+          simp [closureCaptureAddress, freshAddress]
+          omega))
+      _ = state.memory.readByte byte := objectExtension.readByte byte beforeCursor
+  refine ⟨finalValid, frame, freshAddress, cursorEq.trans middleExtent, allocationBytesToNat,
+    addressHeap, exactHeader, ?_⟩
+  intro i kind lane kindAt laneAt
+  have read := capturePost.captureAt i kind lane (Array.lookup_zip_toList_of kindAt laneAt)
+  simpa only [Nat.zero_add] using read
+
 /-- Successful concrete closure allocation installs validated dispatch
 metadata and every typed capture slot under the fresh closure witness. -/
 theorem allocateClosure_objectRel
@@ -460,150 +648,36 @@ theorem allocateClosure_objectRel
         (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId) ∧
     closureCaptureAddress address.value semantic.size ≤ result.heapCursor := by
   let layout := ClosureLayout.ofCaptures captureKinds
-  let captureList := captureKinds.toList.zip captures.toList
-  have layoutMinimum : headerBytes ≤ layout.allocationBytes := by
-    dsimp only [layout]
-    simp only [ClosureLayout.ofCaptures]
-    exact Nat.le_trans (by omega) (align8_ge _)
-  have layoutAligned : align8 layout.allocationBytes = layout.allocationBytes := by
-    apply align8_eq_of_mod_eq_zero
-    have aligned := ClosureLayout.ofCaptures_aligned captureKinds
-    simpa only [layout, target] using aligned
-  have allocationEq :
-      align8 (headerBytes + (layout.allocationBytes - headerBytes)) =
-        layout.allocationBytes := by
-    rw [Nat.add_sub_of_le layoutMinimum, layoutAligned]
-  have layoutExact :
-      layout.allocationBytes = headerBytes + captureSlotBytes * captures.size := by
-    dsimp only [layout]
-    simp only [ClosureLayout.ofCaptures]
-    rw [count]
-    apply align8_eq_of_mod_eq_zero
-    simp [target, headerBytes]
-  obtain ⟨middle, objectAllocation, captureWrite, cursorEq⟩ :=
-    allocateClosure_decompose state result dispatch descriptors function arity
-      captureKinds captures address targetId descriptorId count capturesLtArity
-      targetIdEq descriptorIdEq arityFits fixedFits allocated
-  have middleValid := valid.allocateObject objectAllocation
-  have captureListLength : captureList.length = captures.size := by
-    simp [captureList, count]
-  have captureListTyped : ∀ (index : Nat) (kind : AbiKind) (lane : LaneValue),
-      captureList[index]? = some (kind, lane) →
+  have typed : ∀ (index : Nat) (kind : AbiKind) (lane : LaneValue),
+      captureKinds[index]? = some kind → captures[index]? = some lane →
       lane.valueType = kind.valueType := by
-    intro index kind lane atIndex
-    obtain ⟨kindAt, laneAt⟩ := Array.lookup_zip_toList atIndex
+    intro index kind lane kindAt laneAt
     obtain ⟨indexLt, _⟩ := Array.getElem?_eq_some_iff.mp laneAt
     have semanticIndex : index < semantic.size := by omega
     let value := semantic[index]'semanticIndex
     have valueAt : semantic[index]? = some value := by
       simp [value, semanticIndex]
     exact (captureRelated index kind lane value kindAt laneAt valueAt).physical_type
-  have objectExtent := MemoryState.allocateObject_extent objectAllocation
-  have middleExtent : middle.heapCursor = address.value + layout.allocationBytes := by
-    rw [objectExtent, allocationEq]
-  have captureEnd : closureCaptureAddress address.value
-      (0 + captureList.length) ≤ middle.memory.size := by
-    rw [Nat.zero_add, captureListLength]
-    have endEq : closureCaptureAddress address.value captures.size =
-        middle.heapCursor := by
-      rw [middleExtent, layoutExact]
-      simp [closureCaptureAddress, target]
-      omega
-    rw [endEq]
-    exact middleValid.cursorInBounds
-  have capturePost := LinearMemory.writeClosureCaptures_post middle.memory
-    result.memory address.value 0 captureList captureListTyped captureEnd captureWrite
-  have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
-    cases middle
-    cases result
-    simp_all
-  have finalValidMiddle :
-      ({ middle with memory := result.memory } : MemoryState).FrontierInvariant := by
-    refine {
-      cursorAligned := middleValid.cursorAligned
-      cursorInBounds := by simpa [capturePost.size] using middleValid.cursorInBounds
-      unusedZero := ?_ }
-    intro byte afterCursor finalInBounds
-    have middleInBounds : byte < middle.memory.size := by
-      rw [← capturePost.size]
-      exact finalInBounds
-    have middleZero := middleValid.unusedZero byte afterCursor middleInBounds
-    have afterCaptures :
-        closureCaptureAddress address.value (0 + captureList.length) ≤ byte := by
-      rw [Nat.zero_add, captureListLength]
-      have endEq : closureCaptureAddress address.value captures.size =
-          middle.heapCursor := by
-        rw [middleExtent, layoutExact]
-        simp [closureCaptureAddress, target]
-        omega
-      rw [endEq]
-      exact afterCursor
-    have framed := capturePost.byteFrame byte (.inr afterCaptures)
-    cases finalByte : result.memory[byte]? with
-    | none => simp [LinearMemory.readByte, finalByte, middleZero] at framed
-    | some value =>
-        simp [LinearMemory.readByte, finalByte, middleZero] at framed
-        subst value
-        rfl
-  have finalValid : result.FrontierInvariant := by
-    simpa [stateEq] using finalValidMiddle
-  have headerBefore :=
-    MemoryState.readLiveHeader_of_allocateObject_eq_ok state middle .closure
-      (layout.allocationBytes - headerBytes) false targetId
-      (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId address
-      objectAllocation
-  have headerAfter := MemoryState.readLiveHeader_of_writeClosureCaptures middle
-    result.memory address captureList capturePost
-  have exactHeader : result.readLiveHeader address = .ok
-      (Header.forAllocation .closure layout.allocationBytes false targetId
-        (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId) := by
-    rw [← stateEq, headerAfter]
-    simpa [allocationEq] using headerBefore
-  have addressHeap : address.classify = .heap := by
-    have checked := exactHeader
-    unfold MemoryState.readLiveHeader at checked
-    split at checked
-    next heap => exact heap
-    next => contradiction
+  have post := allocateClosure_block state result dispatch descriptors function arity
+    captureKinds captures address targetId descriptorId valid count capturesLtArity
+    targetIdEq descriptorIdEq arityFits fixedFits typed allocated
+  have exactHeader := post.header
+  change result.readLiveHeader address = .ok (Header.forAllocation .closure layout.allocationBytes false targetId
+    (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId) at exactHeader
+  have addressHeap := post.heap
+  have allocationBytesToNat :
+      (UInt32.ofNat layout.allocationBytes).toNat = layout.allocationBytes := post.bytes
   have arityToNat : (UInt32.ofNat arity).toNat = arity :=
     UInt32.toNat_ofNat_of_lt' arityFits
   have fixedToNat : (UInt32.ofNat captures.size).toNat = captures.size :=
     UInt32.toNat_ofNat_of_lt' fixedFits
-  obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
-    MemoryState.allocateObject_header state middle .closure
-      (layout.allocationBytes - headerBytes) false targetId
-      (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId address
-      objectAllocation
-  have allocationPost := MemoryState.allocate_spec state rawState
-    (align8 (headerBytes + (layout.allocationBytes - headerBytes))) address
-      rawAllocation
-  have layoutLt : layout.allocationBytes < UInt32.size := by
-    have endWithin := allocationPost.endWithinAddressSpace
-    have allocatedBytesEq :
-        align8 (align8 (headerBytes + (layout.allocationBytes - headerBytes))) =
-          layout.allocationBytes := by
-      rw [align8_align8, allocationEq]
-    have nonzero : address.value ≠ 0 := by
-      intro zero
-      simp [Word32.classify, zero] at addressHeap
-    have allocatedLt :
-        align8 (align8 (headerBytes + (layout.allocationBytes - headerBytes))) <
-          wordModulus := by
-      omega
-    rw [allocatedBytesEq] at allocatedLt
-    simpa [wordModulus] using allocatedLt
-  have allocationBytesToNat :
-      (UInt32.ofNat layout.allocationBytes).toNat = layout.allocationBytes :=
-    UInt32.toNat_ofNat_of_lt' layoutLt
-  have requiredBytes :
-      align8 (headerBytes + captureSlotBytes * captures.size) =
-        layout.allocationBytes := by
-    rw [← layoutExact, layoutAligned]
+  have requiredBytes : align8 (headerBytes + captureSlotBytes * captures.size) =
+      layout.allocationBytes := by simp only [layout, ClosureLayout.ofCaptures, count]
   have closureHeader : readClosureHeader result address = .ok
       (Header.forAllocation .closure layout.allocationBytes false targetId
         (UInt32.ofNat arity) (UInt32.ofNat captures.size) descriptorId) := by
     unfold readClosureHeader
-    simp only [addressHeap, if_true]
+    simp only [addressHeap, ite_true]
     rw [exactHeader]
     simp only [liftMemory, Bind.bind, Except.bind]
     have requiredBytes' :
@@ -611,7 +685,7 @@ theorem allocateClosure_objectRel
       simpa [captureSlotBytes_eq] using requiredBytes
     simp [Header.forAllocation, arityToNat, fixedToNat, allocationBytesToNat,
       capturesLtArity, requiredBytes']
-    rw [if_pos (by decide)]
+    rw [ite_eq_left (by decide)]
     rfl
   let metadata : ClosureMetadata := {
     header := Header.forAllocation .closure layout.allocationBytes false targetId
@@ -652,23 +726,14 @@ theorem allocateClosure_objectRel
       let lane := captures[index]'captureIndex
       have laneAt : captures[index]? = some lane := by
         simp [lane, captureIndex]
-      have listAt : captureList[index]? = some (kind, lane) := by
-        apply Array.lookup_zip_toList_of kindAt laneAt
-      have read := capturePost.captureAt index kind lane listAt
-      exact ⟨lane, by simpa only [Nat.zero_add] using read,
+      have read := post.capture index kind lane kindAt laneAt
+      exact ⟨lane, read,
         (captureRelated index kind lane value kindAt laneAt valueAt).witnessExtension
           extension⟩
-  have semanticExtent : closureCaptureAddress address.value semantic.size ≤
-      result.heapCursor := by
-    have endAtMiddle : closureCaptureAddress address.value captures.size =
-        middle.heapCursor := by
-      rw [middleExtent, layoutExact]
-      simp [closureCaptureAddress, target]
-      omega
-    rw [semanticCount, cursorEq, endAtMiddle]
-    omega
-  exact ⟨finalValid, objectRelated, by simpa [layout] using exactHeader,
-    semanticExtent⟩
+  refine ⟨post.frontier, objectRelated, exactHeader, ?_⟩
+  rw [semanticCount, post.extent]
+  simp only [closureCaptureAddress, ClosureLayout.ofCaptures, count, Nat.add_assoc]
+  exact Nat.add_le_add_left (align8_ge _) _
 
 /-- The strengthened allocation postcondition assembles the canonical fresh
 semantic closure cell. Exact module-table agreement prevents the local
@@ -784,65 +849,9 @@ theorem allocateClosure_prefixExtension
     (allocated : allocateClosure state dispatch descriptors function arity
       captureKinds captures = .ok (result, address)) :
     state.PrefixExtension result := by
-  let layout := ClosureLayout.ofCaptures captureKinds
-  let captureList := captureKinds.toList.zip captures.toList
-  have layoutMinimum : headerBytes ≤ layout.allocationBytes := by
-    dsimp only [layout]
-    simp only [ClosureLayout.ofCaptures]
-    exact Nat.le_trans (by omega) (align8_ge _)
-  have layoutAligned : align8 layout.allocationBytes = layout.allocationBytes := by
-    apply align8_eq_of_mod_eq_zero
-    have aligned := ClosureLayout.ofCaptures_aligned captureKinds
-    simpa only [layout, target] using aligned
-  have allocationEq :
-      align8 (headerBytes + (layout.allocationBytes - headerBytes)) =
-        layout.allocationBytes := by
-    rw [Nat.add_sub_of_le layoutMinimum, layoutAligned]
-  obtain ⟨middle, objectAllocation, captureWrite, cursorEq⟩ :=
-    allocateClosure_decompose state result dispatch descriptors function arity
-      captureKinds captures address targetId descriptorId count capturesLtArity
-      targetIdEq descriptorIdEq arityFits fixedFits allocated
-  have objectExtension := valid.allocateObject_prefixExtension objectAllocation
-  have middleValid := valid.allocateObject objectAllocation
-  have captureListLength : captureList.length = captures.size := by
-    simp [captureList, count]
-  have listTyped : ∀ (index : Nat) (kind : AbiKind) (lane : LaneValue),
-      captureList[index]? = some (kind, lane) →
-      lane.valueType = kind.valueType := by
-    intro index kind lane atIndex
-    obtain ⟨kindAt, laneAt⟩ := Array.lookup_zip_toList atIndex
-    exact captureTyped index kind lane kindAt laneAt
-  have objectExtent := MemoryState.allocateObject_extent objectAllocation
-  have captureEnd : closureCaptureAddress address.value
-      (0 + captureList.length) ≤ middle.memory.size := by
-    have endAtCursor : closureCaptureAddress address.value captures.size ≤
-        middle.heapCursor := by
-      unfold closureCaptureAddress
-      rw [objectExtent, allocationEq]
-      dsimp only [layout, ClosureLayout.ofCaptures]
-      rw [count]
-      simpa only [Nat.add_assoc] using Nat.add_le_add_left
-        (align8_ge (headerBytes + captureSlotBytes * captures.size))
-        address.value
-    rw [Nat.zero_add, captureListLength]
-    exact Nat.le_trans endAtCursor middleValid.cursorInBounds
-  have capturePost := LinearMemory.writeClosureCaptures_post middle.memory
-    result.memory address.value 0 captureList listTyped captureEnd captureWrite
-  have freshAddress := valid.allocateObject_address objectAllocation
-  refine {
-    cursor := by simpa [cursorEq] using objectExtension.cursor
-    memorySize := by
-      calc
-        state.memory.size ≤ middle.memory.size := objectExtension.memorySize
-        _ = result.memory.size := capturePost.size.symm
-    readByte := ?_ }
-  intro byte beforeCursor
-  calc
-    result.memory.readByte byte = middle.memory.readByte byte :=
-      capturePost.byteFrame byte (.inl (by
-        simp [closureCaptureAddress, target, freshAddress]
-        omega))
-    _ = state.memory.readByte byte := objectExtension.readByte byte beforeCursor
+  exact (allocateClosure_block state result dispatch descriptors function arity captureKinds
+    captures address targetId descriptorId valid count capturesLtArity targetIdEq
+    descriptorIdEq arityFits fixedFits captureTyped allocated).frame
 
 def semanticClosureCell (function : Lean.Name) (arity : Nat)
     (captures : Array Value) : HeapCell := {
