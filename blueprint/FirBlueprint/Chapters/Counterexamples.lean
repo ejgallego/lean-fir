@@ -59,12 +59,12 @@ canonical `LCNF.ImpureType.*` constants (including `lcVoid`) and rejects
 non-empty universe lists.
 :::
 
-:::theorem "probe-nat-pow-not-frugal" (parent := "counterexamples") (owner := "root") (lean := "Fir.Compiler.Primitives.nat_pow_leaf, Fir.Compiler.Primitives.pow_answer, Fir.Compiler.Primitives.pow_not_frugal")
-Proves that `Frugal` forbids exhaustion on every related heap—including an
-already full linear memory—so any program declaring an allocating primitive
-such as `Nat.pow` has no frugal host (`pow_not_frugal`), making the contract's
-headroom clause vacuous for such primitives until headroom accounts for
-primitive allocation budgets.
+:::theorem "probe-nat-pow-not-frugal" (parent := "counterexamples") (owner := "root") (lean := "Fir.Compiler.Primitives.nat_pow_leaf, Fir.Compiler.Primitives.pow_answer, Fir.Compiler.Primitives.pow_must_exhaust_on_full_heap, Fir.Compiler.Primitives.pow_has_frugal_host")
+Proves that any host implementing `Nat.pow` as Lean defines it must exhaust
+memory on an already full 32-bit linear memory (`pow_must_exhaust_on_full_heap`),
+and that under the frozen headroom-conditioned `Contract.Frugal`, every module
+admits a related frugal host for the full `scalarPrimitives` table
+(`pow_has_frugal_host`).
 :::
 
 # Legacy v1 refutations and isolated draft holes

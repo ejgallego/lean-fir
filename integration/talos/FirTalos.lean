@@ -125,5 +125,6 @@ import FirTalos.HostedReadModule
 import FirTalos.HostedImportSequence
 import FirTalos.HostedAllocateStep
 import FirTalos.HostedIncrement
+import FirTalos.ResidentArrayReads
 import FirTalos.Simulation
 import FirTalos.TrustAudit
