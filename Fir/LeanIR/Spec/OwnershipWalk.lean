@@ -27,13 +27,16 @@ def Call (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : Impure
 def Recur (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
   ∀ b s c, Call R m f d t b s c → R b s c
 
-def Segment (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+def SimpleSegment (R : Assumptions a tier) (m : Module) (result : ImpureType)
     (Γ : Context) (k : Code) : Prop :=
-  Recur R m f d result → ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
+  ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
     Keeps R m base fr σ anchor fund result → (∀ i ∈ anchor, i ∈ (locals σ base).owned) →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a), Models fund Γ γ → sc.env = env γ →
       sc.result = some result → Backing rt.heap anchor fund → ∀ h0, RootFrame h0 rt.heap anchor →
       Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+
+def Segment (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+    (Γ : Context) (k : Code) : Prop := Recur R m f d result → SimpleSegment R m result Γ k
 
 theorem choose {cs : LCNF.Cases .impure} (soft : tier = true)
     (get : access .read cs.discr Γ = some (t,Δ))
@@ -194,6 +197,44 @@ theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t resu
     simp [step,advance,runCode,op.lookup,res,check,Bind.bind,Except.bind,pure,Except.pure] at e
     subst next; exact cont h0 _ _ val back sameHeap
 
+theorem retSimple (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
+    (done : spent Δ) : SimpleSegment R m result Γ (.return x) := by
+  intro base fr σ anchor fund stack cont root rt sc γ model eq res back h0 sameHeap
+  obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_frame (locals σ base).owned model get
+  have op := operand read eq
+  obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
+  case inr =>
+    apply readyWith
+    intro pre p
+    exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
+      fun o next h => by
+        simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
+  have check : checkedValue v result = .ok v := val
+  apply ready
+  intro _ p
+  refine ⟨cut σ,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
+    (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩
+  · change (locals γ (locals σ base).owned).owned.Perm
+      (tokens v ++ (locals δ (locals σ base).owned).owned) at move
+    have nil := post.allSpent done
+    rw [(changeBase δ _).1] at nil
+    have nocost : (locals δ []).owned = [] := List.append_cancel_right (nil.trans (List.nil_append _).symm)
+    rw [(changeBase δ _).1,nocost,List.nil_append] at move
+    simp only [atCut,State.roots,codeRoots,stack.saved]
+    constructor
+    · rw [(splitRoots γ σ base).1]
+      change ((locals σ base).add v false).owned.Perm _
+      cases e : v.loc? <;> simpa [Roots.add,tokens,e] using move.symm
+    · intro i mem
+      left
+      rw [(splitRoots γ σ base).2]
+      apply List.mem_append_right
+      change i ∈ ((locals σ base).add v false).borrowed at mem
+      cases e : v.loc? <;> simpa [Roots.add,tokens,e] using mem
+  · intro o _ next e
+    simp [step,advance,runCode,op.lookup,res,check,Bind.bind,Except.bind,pure,Except.pure] at e
+    subst next; exact cont h0 _ _ val back sameHeap
+
 theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
     (ty : ImpureType.ofExpr? e.type = some (.scalar stp))
     (accessed : access .read x Γ = some (u,Δ))
@@ -247,6 +288,38 @@ theorem retain {n check} (use : access (.inc n) x Γ = some (t,Δ)) (valid : rcT
       fun i b => (widen (anchors stack δ root) b).live sg ok
     have frame := sameHeap.trans (RootFrame.ofSubgraph (SameObjects.retain_run act) sg live)
     exact tail again stack cont root _ sc δ post align res
+      (afterRC sg (anchors stack δ root) ok back) h0 frame
+
+theorem retainSimple {n check} (use : access (.inc n) x Γ = some (t,Δ))
+    (valid : rcType t check) (tail : SimpleSegment R m result Δ k) :
+    SimpleSegment R m result Γ (.inc x (n+1) check false k) := by
+  intro base fr σ anchor fund stack cont root rt sc γ model eq res back h0 sameHeap
+  obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_frame (locals σ base).owned model use
+  obtain ⟨obj,guard⟩ := rc_repr ty valid
+  have op := operand read eq
+  have align := eq.trans same.symm
+  let r := codeRoots m fr (γ ++ σ) base
+  let s := codeRoots m fr (δ ++ σ) base
+  have paid : s.owned.Perm (tokens v (n+1) ++ r.owned) := by
+    unfold s r; rw [stack.owners,stack.owners]; exact move
+  apply ready
+  intro pre p
+  refine ⟨cut (δ ++ σ),.data (.inc ⟨op.lookup,extend read _⟩ obj (Nat.succ_pos _) guard
+    (dest stack post align root back) paid),?_⟩
+  intro o _ next stepEq
+  have run := code_step stepEq
+  simp only [runCode,op.lookup,Bind.bind,Except.bind] at run
+  cases act : retains rt.heap v (n+1) check <;> rw [act] at run
+  · contradiction
+  · cases run
+    rename_i heap
+    have ok : Maintained m heap noSlots s.shares := by
+      rw [tokenShares paid]; exact pre.heap.maintained.retain act
+    have sg := Subgraph.retain_run act
+    have live : ∀ i, Backed rt.heap {owned := anchor} i → LiveAt heap i :=
+      fun i b => (widen (anchors stack δ root) b).live sg ok
+    have frame := sameHeap.trans (RootFrame.ofSubgraph (SameObjects.retain_run act) sg live)
+    exact tail stack cont root _ sc δ post align res
       (afterRC sg (anchors stack δ root) ok back) h0 frame
 
 theorem push {h : Heap a} (c : HeapCell a) (back : Backing h anchor fund) :
@@ -634,6 +707,53 @@ private theorem enter (found : m.program.findDecl? f = some d)
     simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
     subst next; exact proof again stack cont root rt sc γ model al rfl back h0 sameHeap
+
+private theorem enterSimple (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
+    (all : d.params.toList.all (·.borrow))
+    (proof : SimpleSegment R m result (parameters d.params.toList) k)
+    (stack : Stack m base fr σ fund) (cont : Keeps R m base fr σ anchor fund result)
+    {xs : Array (Value a)} (ok : Inputs d.params.toList xs.toList)
+    (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned) (back : Backing rt.heap anchor fund)
+    (h0 : Heap a) (sameHeap : RootFrame h0 rt.heap anchor)
+    (args : ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) :
+    Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
+  obtain ⟨γ,model,eq,localsEq⟩ := ok.enter (Γ := []) (base := fund) .nil
+    (by rw [borrowedOnly _ _ _ all]; simpa [locals] using args)
+  rw [borrowedOnly _ _ _ all] at localsEq
+  have nodue := congrArg Roots.owned localsEq
+  have lns := congrArg Roots.borrowed localsEq
+  simp only [locals,(changeBase γ fund).1,(changeBase γ fund).2,List.append_nil] at nodue lns
+  have nil : (locals γ []).owned = [] := List.append_cancel_right (nodue.trans (List.nil_append _).symm)
+  have empty := (changeBase γ (locals σ base).owned).1
+  rw [nil,List.nil_append] at empty
+  let sc : Scope a := {env := (pairs d.params.toList xs.toList).reverse,result := some result}
+  have al : sc.env = env γ := by simpa [env,sc] using eq.symm
+  have len : d.params.size = xs.size := by simpa using ok.length
+  have size : xs.isEmpty = false := by simpa [Array.isEmpty,len] using ne
+  apply ready
+  intro _ p
+  refine ⟨cut (γ ++ σ),.control (.enter ⟨found,reg,size,ty,ok.bind⟩ body
+    ⟨stack.align al,?_⟩),?_⟩
+  · simp only [atCut,State.roots,stack.saved,actual_roots found]
+    rw [borrowedOnly _ _ _ all]
+    refine ⟨by rw [(splitRoots γ σ base).1,empty],?_⟩
+    rw [(splitRoots γ σ base).2,(changeBase γ _).2,lns]
+    exact fun i mem => .inl mem
+  · intro o _ next e
+    simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
+      Except.bind,pure,Except.pure] at e
+    subst next; exact proof stack cont root rt sc γ model al rfl back h0 sameHeap
+
+theorem simpleInvoke (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
+    (all : d.params.toList.all (·.borrow))
+    (proof : SimpleSegment R m result (parameters d.params.toList) k) :
+    Invoke R m f d result true := by
+  intro base fr σ anchor fund stack cont root xs rt ok back h0 sameHeap args
+  exact .inl (enterSimple found reg ne ty body all proof stack cont ok root back h0 sameHeap (args rfl))
 
 def Pending (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) :
     Assumptions a tier := ⟨fun b s c => ∃ S : Assumptions a tier,

@@ -825,6 +825,26 @@ def Walking (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (res
     (Γ : Context) (k : Code) : Prop :=
   ∀ R : Assumptions a tier, Walk.Segment R m f d result Γ k
 
+private def SimpleWalking (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
+    (Γ : Context) (k : Code) : Prop :=
+  ∀ R : Assumptions a tier, Walk.SimpleSegment R m result Γ k
+
+private def checkSimpleWalk (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
+    (Γ : Context) : (k : Code) → CheckResult (SimpleWalking tier a m result Γ k)
+  | .return x => do
+    let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "callee return without ownership"
+    let fit ← require (edgeFits tier t result) "callee return type"
+    let done ← require (spent Δ) "callee outstanding shares"
+    return ⟨fun R => Walk.retSimple use fit.down done.down⟩
+  | .inc x (n+1) check false k => do
+    let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "callee retain after move"
+    let valid ← require (rcType t check) "callee retain representation"
+    let tail ← checkSimpleWalk tier a m result Δ k
+    return ⟨fun R => Walk.retainSimple use valid.down (tail.down R)⟩
+  | _ => throw "callee frame"
+termination_by k => sizeOf k
+decreasing_by all_goals simp <;> omega
+
 mutual
 def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
@@ -886,7 +906,14 @@ def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (r
           return ⟨fun R => Walk.send hit rhs ty fit.down pass.down (by simp)
             (fun _ => Walk.foreign hit reg.down ne.down repr kind unique.down leaf.down value.down mode.down)
             (tail.down R)⟩
-        | _ => throw "traversal callee"
+        | .code body => do
+          let all ← require (decl.params.toList.all (·.borrow)) "owned helper parameters"
+          let src ← require (Walk.lentArgs Γ args) "unbacked helper call"
+          let proof ← checkSimpleWalk tier a m t (parameters decl.params.toList) body
+          let tail ← next (bind Γ e (boundType t u))
+          return ⟨fun R => Walk.send hit rhs ty fit.down pass.down (fun _ => src.down)
+            (fun _ => Walk.simpleInvoke hit reg.down ne.down repr kind all.down (proof.down R))
+            (tail.down R)⟩
     | _ => throw "traversal effect"
   | .inc x (n+1) check false k => do
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
