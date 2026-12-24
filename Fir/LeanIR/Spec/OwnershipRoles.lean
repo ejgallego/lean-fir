@@ -90,7 +90,7 @@ def adjust (act : Action) (t : ImpureType) : Role → Option Role
     | .inc k => some (.loan (k+1+n))
   | .own n => some (match act with
     | .read => .own n
-    | .spend => match n with | 0 => .moved | k+1 => .own k
+    | .spend => match n with | 0 => if Check.mayHeap t then .moved else .own 0 | k+1 => .own k
     | .inc k => .own (k+1+n))
 
 def access (act : Action) (x : FVarId) : Context → Option (ImpureType × Context)
@@ -146,7 +146,15 @@ private theorem single {act : Action} {s : Role} (ty : HasType v t)
     cases act with
     | read => cases e; exact ⟨by simp,fun h => h.elim,.refl _⟩
     | spend =>
-      cases n <;> cases e <;> refine ⟨by simp,fun h => h.elim,?_⟩ <;>
+      cases n with
+      | zero =>
+        cases small : Check.mayHeap t <;> simp [adjust,small] at e <;> subst s
+        · exact ⟨by simp,fun h => h.elim,by simp [Change,tokens,ty.noLoc small]⟩
+        · refine ⟨by simp,fun h => h.elim,?_⟩
+          cases eq : v.loc? <;> simp [Change,locals,tokens,eq]
+      | succ n =>
+        cases e
+        refine ⟨by simp,fun h => h.elim,?_⟩
         cases eq : v.loc? <;> simp [Change,locals,tokens,eq,List.replicate_succ]
     | inc k =>
       cases e

@@ -559,6 +559,25 @@ example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits3
     (out : q.boundsPanic rt.heap) : ¬ LeafPost m rt caller q o v h w none :=
   fun post => by have e := post.bounds out; cases e
 
+namespace Flow
+private def wrap (k : Code) := Module.ofProgram ⟨#[unary k]⟩
+private def send := wrap (.jp ⟨j,`j,#[param y tobject],tobject,.return y⟩ (.jmp j #[.fvar x]))
+private def missing := wrap (.jp ⟨j,`j,#[],tobject,.return x⟩
+  (.let ⟨y,`y,object,.ctor spill #[.fvar x]⟩ (.jmp j #[])))
+private def choose (alts : Array (LCNF.Alt .impure)) :=
+  Module.ofProgram ⟨#[fn `test #[param x uint8] uint8 (.cases ⟨`Bool,uint8,x,alts⟩)]⟩
+#guard (checkOwnership .bits32 send `test).isOk
+#guard (checkTier1Ownership .bits32 send `test).isOk
+#guard !(checkTier1Ownership .bits32 missing `test).isOk
+#guard (checkOwnership .bits32 (choose #[.default (.return x)]) `test).isOk
+#guard !(checkOwnership .bits32 (choose #[]) `test).isOk
+#guard (checkTier1Ownership .bits32 (choose #[]) `test).isOk
+#guard !(checkOwnership .bits32 (wrap (.unreach tobject)) `test).isOk
+#guard (checkTier1Ownership .bits32 (wrap (.unreach tobject)) `test).isOk
+#guard !(checkTier1Ownership .bits32 (wrap (.cases ⟨`T,tobject,x,
+  #[.default (.dec x 1 true false none (.return x))]⟩)) `test).isOk
+end Flow
+
 namespace Recursion
 
 /-! Positive and negative control programs. Only the compiler input spin

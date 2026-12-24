@@ -7,9 +7,9 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {f : Name} {d : Decl} {t : ImpureType}
   {k : Code} {base : List Location} {rt : Runtime a} {ps : Array Param}
-  {R : List Location → State a → Cut a → Prop}
+  {tier : Bool} {R : Assumptions a tier} {J : Sites}
 
-def Target {a : WordSize} (R : List Location → State a → Cut a → Prop) (m : Module) (f : Name) (ps : Array Param) : Prop :=
+def Target {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) : Prop :=
   ∀ {base : List Location} (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
     (∀ i ∈ (actuals ps.toList xs.toList {owned := base}).borrowed, i ∈ base) →
     Ready R m base ⟨.call f xs,[],rt⟩ (cut [])
@@ -52,7 +52,7 @@ private theorem cold {frame : Frame a} (found : m.program.findDecl? f = some d)
   cases e
   have stack : Stack m base [frame] ([] : Locals a) :=
     ⟨by cases plan <;> rfl,by cases plan <;> intro <;> rfl,by simp [locals]⟩
-  exact proof stack (persist plan) rt {result := some t} [] .nil rfl rfl
+  exact proof stack (persist plan) rt {result := some t} [] .nil rfl rfl .nil
 
 theorem constant (found : m.program.findDecl? f = some d) (empty : d.params = #[])
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)

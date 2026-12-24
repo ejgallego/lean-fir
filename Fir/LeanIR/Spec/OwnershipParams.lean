@@ -74,11 +74,11 @@ def pairs (ps : List Param) (vs : List (Value a)) : Env a :=
 theorem Inputs.length (ok : Inputs ps vs) : ps.length = vs.length := by
   induction ok <;> simp_all
 
-theorem Inputs.bind {ps : Array Param} {vs : Array (Value a)} (ok : Inputs ps.toList vs.toList) :
-    bindParams [] ps vs = .ok (pairs ps.toList vs.toList).reverse := by
+theorem Inputs.bindAt (scope : Env a) {ps : Array Param} {vs : Array (Value a)} (ok : Inputs ps.toList vs.toList) :
+    bindParams scope ps vs = .ok ((pairs ps.toList vs.toList).reverse ++ scope) := by
   rw [bind_eq _ (by simpa using ok.length)]
   suffices ∀ env, bindList env ps.toList vs.toList =
-      .ok ((pairs ps.toList vs.toList).reverse ++ env) by simpa using this []
+      .ok ((pairs ps.toList vs.toList).reverse ++ env) by exact this scope
   generalize ps.toList = ps' at *
   generalize vs.toList = vs' at *
   induction ok with
@@ -87,6 +87,10 @@ theorem Inputs.bind {ps : Array Param} {vs : Array (Value a)} (ok : Inputs ps.to
     intro env
     unfold HasType at val
     simp [bindList,ty,need,val,Bind.bind,Except.bind,ih,pairs]
+
+theorem Inputs.bind {ps : Array Param} {vs : Array (Value a)} (ok : Inputs ps.toList vs.toList) :
+    bindParams [] ps vs = .ok (pairs ps.toList vs.toList).reverse := by
+  simpa using ok.bindAt []
 
 scoped instance : LawfulBEq FVarId where
   rfl := by intro x; cases x with | mk n => exact (show (n == n) = true by simp)

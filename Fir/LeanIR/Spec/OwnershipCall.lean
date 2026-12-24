@@ -8,16 +8,16 @@ open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a}
   {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a} {t u result : ImpureType}
   {k : Code} {f : Name} {d : Decl} {ps : Array Param}
-  {R : List Location → State a → Cut a → Prop}
+  {tier : Bool} {R : Assumptions a tier} {J : Sites}
 
-def Callable {a : WordSize} (R : List Location → State a → Cut a → Prop) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+def Callable {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
 
 /-- A checked declaration really takes its first step. -/
-def Enters {a : WordSize} (R : List Location → State a → Cut a → Prop) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+def Enters {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
@@ -75,7 +75,7 @@ theorem regular (found : m.program.findDecl? f = some d)
   · intro o _ next e
     simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
-    subst next; exact proof stack cont rt sc γ model align rfl
+    subst next; exact proof stack cont rt sc γ model align rfl .nil
 
 private theorem host_type {q : Request a} {o : ExternalOracle a} {rt out : Runtime a}
     {v : Value a} (rule : HostRule m q) (run : external o q rt = .ok (out,v)) :
@@ -179,8 +179,8 @@ theorem suspend {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
 
 theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
     (cont : Returns R m base fr σ result)
-    (model : Models (locals σ base).owned Γ γ) (align : sc.env = env γ) (res : sc.result = some result)
-    (fit : fits t u) (tail : Body R m result (bind Γ decl t) k) :
+    (model : Models (locals σ base).owned Γ γ) (align : sc.env = env γ) (res : sc.result = some result) (js : Captured J sc.joins sc.env)
+    (fit : fits t u) (tail : Body R m result (bind Γ decl t) k J) :
     Returns R m base (.bind sc decl.fvarId u k :: fr) (γ ++ σ) t := by
   intro v rt val
   have ck : checkedValue v u = .ok v := fits_sound fit val
@@ -198,7 +198,7 @@ theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
   · exact fun i mem => .inr ⟨stack.backed post i mem,fun _ => rfl⟩
   · intro o _ next e
     simp [step,advance,continueLet,ck,Bind.bind,Except.bind,pure,Except.pure] at e
-    subst next; exact tail stack cont _ _ _ post eq res
+    subst next; exact tail stack cont _ _ _ post eq res js.push
 
 theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     (rhs : decl.value = .fap f args) (ty : ImpureType.ofExpr? decl.type = some u)
@@ -206,8 +206,8 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     (call : Callable R m f d.params t) (fit : fits t u)
     (argsOk : arguments Γ (signature d.params.toList) args.toList = some Δ)
     (kept : held Δ d.params.toList args.toList)
-    (tail : Body R m result (bind Δ decl t) k) : Body R m result Γ (.let decl k) := by
-  intro base fr σ stack cont rt sc γ model eq res
+    (tail : Body R m result (bind Δ decl t) k J) : Body R m result Γ (.let decl k) J := by
+  intro base fr σ stack cont rt sc γ model eq res js
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq argsOk
   have align := eq.trans same.symm
   have saved := suspend (decl := decl) (t := u) (k := k) stack post align
@@ -239,49 +239,49 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
     subst next
-    exact call saved (resume stack cont post align res fit tail) vs rt inputs back
+    exact call saved (resume stack cont post align res js fit tail) vs rt inputs back
 
 /-! Recursion. Pending is the greatest set of calls to declarations in P
 whose continuations are ready assuming Pending. A call is a guarded use:
 invoking the callee is itself a step. -/
 def Calls (P : Name → Decl → ImpureType → Prop) (m : Module)
-    (R : List Location → State a → Cut a → Prop) (base : List Location) (s : State a) (c : Cut a) : Prop :=
+    (R : Assumptions a tier) (base : List Location) (s : State a) (c : Cut a) : Prop :=
   ∃ (f : Name) (d : Decl) (t : ImpureType) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a) (σ : Locals a),
     P f d t ∧ s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
     Stack m base fr σ ∧ Returns R m base fr σ t ∧ Inputs d.params.toList xs.toList ∧
     ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned
 
-def Pending (P : Name → Decl → ImpureType → Prop) (m : Module)
-    (base : List Location) (s : State a) (c : Cut a) : Prop :=
-  ∃ Y : List Location → State a → Cut a → Prop,
-    (∀ b s c, Y b s c → Calls P m Y b s c) ∧ Y base s c
+def Pending {a : WordSize} {tier : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)
+    : Assumptions a tier := ⟨fun base s c =>
+  ∃ Y : Assumptions a tier,
+    (∀ b s c, Y b s c → Calls P m Y b s c) ∧ Y base s c⟩
 
 variable {P : Name → Decl → ImpureType → Prop}
 
-theorem Calls.mono {S : List Location → State a → Cut a → Prop} {s : State a} {c : Cut a}
+theorem Calls.mono {S : Assumptions a tier} {s : State a} {c : Cut a}
     (sub : ∀ b s c, R b s c → S b s c) (h : Calls P m R base s c) : Calls P m S base s c := by
   obtain ⟨f,d,t,xs,fr,rt,σ,p,e,e',stack,cont,rest⟩ := h
   exact ⟨f,d,t,xs,fr,rt,σ,p,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
 
-theorem Pending.open {s : State a} {c : Cut a} (h : Pending P m base s c) :
-    Calls P m (Pending P m) base s c := by
+theorem Pending.open {s : State a} {c : Cut a} (h : Pending (tier := tier) P m base s c) :
+    Calls P m (Pending (tier := tier) P m) base s c := by
   obtain ⟨Y,closed,here⟩ := h
   exact (closed _ _ _ here).mono fun _ _ _ y => ⟨Y,closed,y⟩
 
-theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending P m) base s c) :
-    Pending P m base s c :=
-  ⟨Calls P m (Pending P m),fun _ _ _ h => h.mono fun _ _ _ => Pending.open,h⟩
+theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending (tier := tier) P m) base s c) :
+    Pending (tier := tier) P m base s c :=
+  ⟨⟨Calls P m (Pending (tier := tier) P m)⟩,fun _ _ _ h => h.mono fun _ _ _ => Pending.open,h⟩
 
 /-- Every declaration may be called from the bodies while they are checked. -/
-theorem assumed (p : P f d t) : Callable (a := a) (Pending P m) m f d.params t := by
+theorem assumed (p : P f d t) : Callable (a := a) (Pending (tier := tier) P m) m f d.params t := by
   intro base fr σ stack cont xs rt inputs back
-  exact .inr (.close ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩)
+  exact .inr (Pending.close ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩)
 
-theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending P m) m f d.params t) :
-    WellOwned m (Ready (a := a) (Pending P m) m base) base := by
+theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending (tier := tier) P m) m f d.params t) :
+    Rules tier m (Ready (a := a) (Pending (tier := tier) P m) m base) base := by
   apply collapse
   intro s c h
-  obtain ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩ := h.open
+  obtain ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩ := Pending.open h
   exact bodies f d t p stack cont xs rt inputs back
 
 end Fir.LeanIR.Spec.RC

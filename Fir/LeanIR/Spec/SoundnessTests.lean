@@ -471,7 +471,28 @@ private theorem borrowedAccept : checkOwnership .bits32 borrowed `roundtrip = .o
   have wf : checkModule .bits32 borrowed = true := by
     simp [checkModule,checkTypedImpureProgram,show borrowed.program.decls = #[borrowDecl] from rfl,
       hyg,dec,md,show borrowed.initOrder = [] from rfl]
-  rw [checkOwnership,wf]
+  rw [checkOwnership,checkWith,wf]
+  have lookup : borrowed.program.findDecl? `roundtrip = some borrowDecl := rfl
+  have declTy : ImpureType.ofExpr? borrowDecl.type = some .object := rfl
+  have find : RC.bodyCallees borrowed `roundtrip = [] := by
+    simp [RC.bodyCallees, lookup, borrowDecl, identity, RC.callees]
+  have names : RC.reach borrowed (borrowed.program.decls.size+1) [`roundtrip] [`roundtrip] = [`roundtrip] := by
+    rw [RC.reach]; simp [find]
+  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
+      RC.get opt msg = .ok ⟨u,h⟩ := by cases h; rfl
+  have all : ∃ q, RC.checkAll false .bits32 borrowed
+      (RC.reach borrowed (borrowed.program.decls.size+1) [`roundtrip] [`roundtrip])
+      (RC.reach borrowed (borrowed.program.decls.size+1) [`roundtrip] [`roundtrip]) = .ok q := by
+    rw [names]
+    simp only [RC.checkAll,RC.checkDecl,got lookup,got declTy,RC.require,Bind.bind,Except.bind,
+      pure,Except.pure,show (borrowed.metaOf `roundtrip).initClass = .regular from rfl,
+      show borrowDecl.params.isEmpty = false from rfl,↓reduceDIte]
+    simp only [borrowDecl,identity,RC.checkCode]
+    exact ⟨_,rfl⟩
+  have mem : `roundtrip ∈ RC.reach borrowed (borrowed.program.decls.size+1) [`roundtrip] [`roundtrip] := by rw [names]; simp
+  obtain ⟨q,ok⟩ := all
+  simp only [RC.certify,got lookup,got declTy,RC.require,show borrowed.initOrder = [] from rfl,
+    show borrowDecl.params.isEmpty = false from rfl,↓reduceDIte,Bind.bind,Except.bind,pure,Except.pure,ok,mem]
   rfl
 
 example (p : ExclusivityPolicy .bits32) :
