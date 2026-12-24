@@ -82,6 +82,7 @@ theorem externalImport_targetStep_of_related
       am.Extends am' ∧ H h' final.host.runtime.heap am' ∧ SpecValueRel am' c v ∧
       final.host.runtime.heap.heapCursor + heapBytes rt.heap ≤
         store.host.runtime.heap.heapCursor + heapBytes h' ∧
+      final.host.externals = externalImplOfOracle oracle ∧
       final.host.runtime.world = w' ∧
       final.host.runtime.trace = store.host.runtime.trace.push
         ((concreteExternalRequest operation resultKind concreteArgs.toArray).event c.toLaneValue w') ∧
@@ -114,7 +115,7 @@ theorem externalImport_targetStep_of_related
     module env terminal classify id imp operation resultKind store final locals physicalArgs
     below concreteArgs c mem w' rest frames n imported selected arity stack decoded called
     (resultLane post.typed abi rel) resultArity rfl
-  refine ⟨final, c, am', step, ext, preserved, rel, bound, rfl, rfl, ?_⟩
+  refine ⟨final, c, am', step, ext, preserved, rel, bound, adapter, rfl, rfl, ?_⟩
   change (store.host.runtime.trace.push (request.event c.toLaneValue w')).map _ = _
   rw [Array.map_push, seen]
 
