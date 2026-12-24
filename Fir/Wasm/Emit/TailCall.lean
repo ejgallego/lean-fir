@@ -392,6 +392,361 @@ private theorem restartInstructions_noRuntimeOps
   rw [collectRuntimeInstruction_initializations]
   exact collectRuntimeInstruction_br _ _
 
+private theorem checkLocalSet_of_popKinds
+    (context : CheckContext) (stack : OperandStack) (localId : FVarId)
+    (kind : AbiKind) (remaining : OperandStack)
+    (lookup : context.localKind? localId = some kind)
+    (pop : popKinds context.function.name stack [kind] = .ok remaining) :
+    checkInstruction context (some stack) (.localSet localId) =
+      .ok { fallthrough := some remaining } := by
+  simp [checkInstruction, lookup, pop]
+  rfl
+
+private theorem checkInstructions_append
+    (context : CheckContext) (stack? : Option OperandStack)
+    (left right : List Instruction) :
+    checkInstructions context stack? (left ++ right) = do
+      let first ← checkInstructions context stack? left
+      let tail ← checkInstructions context first.fallthrough right
+      return { fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches } := by
+  induction left generalizing stack? with
+  | nil =>
+      simp only [List.nil_append, Fir.Wasm.checkInstructions_nil,
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
+      cases checked : checkInstructions context stack? right <;> rfl
+  | cons instruction rest ih =>
+      simp only [List.cons_append, checkInstructions_cons, ih]
+      simp
+
+private theorem popKinds_append_single
+    (function : Name) (stackPrefix : OperandStack) (actual expected : AbiKind)
+    (compatible : actual.leanCompatible expected = true) :
+    popKinds function (stackPrefix ++ [actual]) [expected] = .ok stackPrefix := by
+  simp [popKinds, stackMatches, compatible]
+  rfl
+
+private inductive KindsCompatible : OperandStack → List (FVarId × AbiKind) → Prop
+  | nil : KindsCompatible [] []
+  | cons {actual rest entry params}
+      (head : actual.leanCompatible entry.2 = true)
+      (tail : KindsCompatible rest params) :
+      KindsCompatible (actual :: rest) (entry :: params)
+
+private theorem checkInstructions_singleLocalSet
+    (context : CheckContext) (stack : OperandStack) (localId : FVarId)
+    (kind : AbiKind) (remaining : OperandStack)
+    (lookup : context.localKind? localId = some kind)
+    (pop : popKinds context.function.name stack [kind] = .ok remaining) :
+    checkInstructions context (some stack) [.localSet localId] =
+      .ok { fallthrough := some remaining } := by
+  rw [Fir.Wasm.checkInstructions_cons]
+  rw [checkLocalSet_of_popKinds context stack localId kind remaining lookup pop]
+  simp only [Fir.Wasm.checkInstructions_nil, Bind.bind, Except.bind,
+    Pure.pure, Except.pure]
+  simp
+
+private theorem checkParameterAssignments
+    (context : CheckContext) (stackPrefix : OperandStack)
+    (params : List (FVarId × AbiKind)) (actualKinds : List AbiKind)
+    (compatible : KindsCompatible actualKinds params)
+    (lookup : ∀ entry ∈ params, context.localKind? entry.1 = some entry.2) :
+    checkInstructions context (some (stackPrefix ++ actualKinds))
+      (params.reverse.map fun entry => Instruction.localSet entry.1) =
+      .ok { fallthrough := some stackPrefix } := by
+  induction params generalizing stackPrefix actualKinds with
+  | nil =>
+      cases actualKinds with
+      | nil =>
+          cases compatible
+          simp [Fir.Wasm.checkInstructions_nil]
+      | cons actual rest => cases compatible
+  | cons entry rest ih =>
+      cases actualKinds with
+      | nil => cases compatible
+      | cons actual actualRest =>
+          cases compatible with
+          | cons headCompatible restCompatible =>
+              have entryLookup := lookup entry (by simp)
+              have restLookup : ∀ item ∈ rest, context.localKind? item.1 = some item.2 :=
+                fun item member => lookup item (by simp [member])
+              simp only [List.reverse_cons, List.map_append, List.map_cons, List.map_nil]
+              rw [checkInstructions_append]
+              have ih' : checkInstructions context
+                  (some (stackPrefix ++ actual :: actualRest))
+                  (rest.reverse.map fun item => Instruction.localSet item.1) =
+                  .ok { fallthrough := some (stackPrefix ++ [actual]) } := by
+                simpa using ih (stackPrefix ++ [actual]) actualRest restCompatible restLookup
+              rw [ih']
+              simp only [Bind.bind, Except.bind]
+              rw [checkInstructions_singleLocalSet context (stackPrefix ++ [actual]) entry.1
+                entry.2 stackPrefix entryLookup
+                (popKinds_append_single context.function.name stackPrefix actual entry.2
+                  headCompatible)]
+              simp only [Pure.pure, Except.pure]
+              rfl
+
+private theorem checkParameterAssignments_none
+    (context : CheckContext) (params : List (FVarId × AbiKind))
+    (lookup : ∀ entry ∈ params, context.localKind? entry.1 = some entry.2) :
+    checkInstructions context none
+      (params.reverse.map fun entry => Instruction.localSet entry.1) =
+      .ok { fallthrough := none } := by
+  induction params with
+  | nil => simp [Fir.Wasm.checkInstructions_nil]
+  | cons entry rest ih =>
+      simp only [List.reverse_cons, List.map_append, List.map_cons, List.map_nil]
+      rw [checkInstructions_append]
+      have restLookup : ∀ item ∈ rest,
+          context.localKind? item.1 = some item.2 :=
+        fun item member => lookup item (by simp [member])
+      rw [ih restLookup]
+      simp only [Bind.bind, Except.bind]
+      have entryChecked :
+          checkInstructions context none [.localSet entry.1] =
+            .ok { fallthrough := none } := by
+        simp [checkInstructions, checkInstruction, Option.mapM,
+          lookup entry (by simp), Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [entryChecked]
+      rfl
+
+private theorem checkZeroValue_stack
+    (context : CheckContext) (stack : OperandStack) (kind : AbiKind) :
+    checkInstructions context (some stack) (zeroValue kind) =
+      .ok { fallthrough := some (stack ++ [kind]) } := by
+  cases kind with
+  | object | tagged | tobject | erased | reuseToken | uint8 | uint16 | uint32 | usize | uint64 | float =>
+      simp [checkInstructions, checkInstruction, zeroValue,
+        AbiKind.valueType, Bind.bind, Except.bind, Pure.pure, Except.pure] <;> rfl
+  | float32 =>
+    change checkInstructions context (some stack)
+      [.i32Const .uint32 0, .f32ReinterpretI32 .float32] =
+      .ok { fallthrough := some (stack ++ [.float32]) }
+    rw [Fir.Wasm.checkInstructions_cons]
+    have constantChecked :
+        checkInstruction context (some stack) (.i32Const .uint32 0) =
+          .ok { fallthrough := some (stack ++ [.uint32]) } := by
+      simp [checkInstruction, AbiKind.valueType, Pure.pure, Except.pure] <;> rfl
+    rw [constantChecked]
+    simp only [Bind.bind, Except.bind]
+    have reinterpretChecked :
+        checkInstruction context (some (stack ++ [.uint32]))
+          (.f32ReinterpretI32 .float32) =
+          .ok { fallthrough := some (stack ++ [.float32]) } := by
+      simp [checkInstruction, AbiKind.valueType, List.length_append,
+        Pure.pure, Except.pure] <;> rfl
+    rw [Fir.Wasm.checkInstructions_cons]
+    rw [reinterpretChecked]
+    simp [Fir.Wasm.checkInstructions_nil, Bind.bind, Except.bind,
+      Pure.pure, Except.pure]
+
+private theorem checkZeroValue_none
+    (context : CheckContext) (kind : AbiKind) :
+    checkInstructions context none (zeroValue kind) =
+      .ok { fallthrough := none } := by
+  cases kind <;>
+    simp [checkInstructions, checkInstruction, zeroValue,
+      AbiKind.valueType, Pure.pure, Except.pure]
+  all_goals rfl
+
+private theorem checkInstructions_singleLocalSet_none
+    (context : CheckContext) (localId : FVarId) (kind : AbiKind)
+    (lookup : context.localKind? localId = some kind) :
+    checkInstructions context none [.localSet localId] =
+      .ok { fallthrough := none } := by
+  simp [checkInstructions, checkInstruction, lookup, Option.mapM, Bind.bind,
+    Except.bind, Pure.pure, Except.pure]
+
+private theorem checkLocalInitialization
+    (context : CheckContext) (stack? : Option OperandStack)
+    (entry : FVarId × AbiKind) (selected : FVarId → Bool)
+    (lookup : context.localKind? entry.1 = some entry.2) :
+    checkInstructions context stack?
+      (if selected entry.1 then zeroValue entry.2 ++ [.localSet entry.1] else []) =
+      .ok { fallthrough := stack? } := by
+  by_cases initialized : selected entry.1 = true
+  · rw [ite_eq_left initialized]
+    cases stack? with
+    | none =>
+        rw [checkInstructions_append]
+        rw [checkZeroValue_none]
+        simp only [Bind.bind, Except.bind]
+        rw [checkInstructions_singleLocalSet_none context entry.1 entry.2 lookup]
+        simp only [Pure.pure, Except.pure]
+        rfl
+    | some stack =>
+        rw [checkInstructions_append]
+        rw [checkZeroValue_stack]
+        simp only [Bind.bind, Except.bind]
+        rw [checkInstructions_singleLocalSet context (stack ++ [entry.2]) entry.1
+          entry.2 stack lookup
+          (popKinds_append_single context.function.name stack entry.2 entry.2
+            (by cases entry.2 <;> rfl))]
+        simp only [Pure.pure, Except.pure]
+        rfl
+  · rw [ite_eq_right initialized]
+    simp [Fir.Wasm.checkInstructions_nil]
+
+private theorem checkLocalInitializationList
+    (context : CheckContext) (stack? : Option OperandStack)
+    (entries : List (FVarId × AbiKind)) (selected : FVarId → Bool)
+    (lookup : ∀ entry ∈ entries, context.localKind? entry.1 = some entry.2) :
+    checkInstructions context stack?
+      (entries.flatMap fun entry =>
+        if selected entry.1 then zeroValue entry.2 ++ [.localSet entry.1] else []) =
+      .ok { fallthrough := stack? } := by
+  induction entries with
+  | nil => simp [Fir.Wasm.checkInstructions_nil]
+  | cons entry rest ih =>
+      change checkInstructions context stack?
+        ((if selected entry.1 then zeroValue entry.2 ++ [.localSet entry.1] else []) ++
+          (rest.flatMap fun item =>
+            if selected item.1 then zeroValue item.2 ++ [.localSet item.1] else [])) = _
+      rw [checkInstructions_append]
+      have entryChecked := checkLocalInitialization context stack? entry selected
+        (lookup entry (by simp))
+      have restLookup : ∀ item ∈ rest,
+          context.localKind? item.1 = some item.2 :=
+        fun item member => lookup item (by simp [member])
+      rw [entryChecked]
+      simp only [Bind.bind, Except.bind]
+      rw [ih restLookup]
+      rfl
+
+private theorem checkBranchToLoop
+    (context : CheckContext) (stack? : Option OperandStack)
+    (loopLabel : FVarId)
+    (lookup : context.findLabel? loopLabel =
+      some { fvarId := loopLabel, stack? := some [] })
+    (stackEmpty : ∀ stack, stack? = some stack → stack = []) :
+    checkInstructions context stack? [.br loopLabel] =
+      .ok { fallthrough := none, branches := if stack?.isSome then [loopLabel] else [] } := by
+  cases stack? with
+  | none => simp [checkInstructions, checkInstruction, lookup, Bind.bind, Except.bind,
+      Pure.pure, Except.pure]
+  | some stack =>
+      have stackIsEmpty := stackEmpty stack rfl
+      subst stack
+      simp [checkInstructions, checkInstruction, lookup, stackEquivalent,
+        stackMatches, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+private theorem stackMatches_of_compatiblePairs
+    (actual expected : OperandStack)
+    (lengthEq : actual.length = expected.length)
+    (compatible : ∀ left right, (left, right) ∈ actual.zip expected →
+      left.leanCompatible right = true) :
+    stackMatches actual expected = true := by
+  unfold stackMatches
+  simp only [Bool.and_eq_true]
+  constructor
+  · simp [lengthEq]
+  · apply List.all_eq_true.mpr
+    intro pair member
+    rcases pair with ⟨left, right⟩
+    exact compatible left right member
+
+private theorem kindsCompatible_of_stackMatches
+    (actualKinds : OperandStack) (params : List (FVarId × AbiKind))
+    (matched : stackMatches actualKinds (params.map Prod.snd) = true) :
+    KindsCompatible actualKinds params := by
+  induction params generalizing actualKinds with
+  | nil =>
+      cases actualKinds with
+      | nil => exact .nil
+      | cons actual rest => simp [stackMatches] at matched
+  | cons entry rest ih =>
+      cases actualKinds with
+      | nil => simp [stackMatches] at matched
+      | cons actual actualRest =>
+          have matchedParts := by simpa [stackMatches] using matched
+          rcases matchedParts with ⟨lengthEq, headCompatible, tailCompatible⟩
+          have lengthEq' : actualRest.length = (rest.map Prod.snd).length := by
+            simpa using lengthEq
+          have tailMatched : stackMatches actualRest (rest.map Prod.snd) = true :=
+            stackMatches_of_compatiblePairs actualRest (rest.map Prod.snd)
+              lengthEq' tailCompatible
+          exact .cons headCompatible (ih actualRest tailMatched)
+
+/-- The emitted restart sequence type checks from unreachable flow or from a
+stack matching the function's parameter kinds. It always terminates the
+current path and records a loop edge only for a reachable input stack. -/
+private theorem restartInstructions_checked
+    (context : CheckContext) (function : Function) (loopLabel : FVarId)
+    (stack? : Option OperandStack)
+    (parameterLookup : ∀ entry ∈ function.params.toList,
+      context.localKind? entry.1 = some entry.2)
+    (localLookup : ∀ entry ∈ function.locals.toList,
+      context.localKind? entry.1 = some entry.2)
+    (loopLookup : context.findLabel? loopLabel =
+      some { fvarId := loopLabel, stack? := some [] })
+    (stackMatchesParameters : ∀ actualKinds, stack? = some actualKinds →
+      stackMatches actualKinds (function.params.toList.map Prod.snd) = true) :
+    checkInstructions context stack? (restartInstructions function loopLabel) =
+      .ok { fallthrough := none, branches := if stack?.isSome then [loopLabel] else [] } := by
+  cases stack? with
+  | none =>
+      have parametersChecked :
+          checkInstructions context none (parameterAssignments function) =
+            .ok { fallthrough := none } := by
+        unfold parameterAssignments
+        exact checkParameterAssignments_none context function.params.toList parameterLookup
+      have localsChecked :
+          checkInstructions context none (localInitializations function) =
+            .ok { fallthrough := none } := by
+        unfold localInitializations
+        exact checkLocalInitializationList context none function.locals.toList
+          (fun id => containsFVar (localsNeedingInitialization function) id)
+          localLookup
+      have prefixChecked :
+          checkInstructions context none
+            (parameterAssignments function ++ localInitializations function) =
+            .ok { fallthrough := none } := by
+        rw [checkInstructions_append]
+        rw [parametersChecked]
+        simp only [Bind.bind, Except.bind]
+        rw [localsChecked]
+        rfl
+      have branchChecked := checkBranchToLoop context none loopLabel loopLookup
+        (by intro stack h; cases h)
+      unfold restartInstructions
+      rw [checkInstructions_append]
+      rw [prefixChecked]
+      simp only [Bind.bind, Except.bind]
+      rw [branchChecked]
+      rfl
+  | some actualKinds =>
+      have parametersChecked :
+          checkInstructions context (some actualKinds) (parameterAssignments function) =
+            .ok { fallthrough := some [] } := by
+        simpa [parameterAssignments] using
+          checkParameterAssignments context [] function.params.toList actualKinds
+            (kindsCompatible_of_stackMatches actualKinds function.params.toList
+              (stackMatchesParameters actualKinds rfl)) parameterLookup
+      have localsChecked :
+          checkInstructions context (some []) (localInitializations function) =
+            .ok { fallthrough := some [] } := by
+        unfold localInitializations
+        exact checkLocalInitializationList context (some []) function.locals.toList
+          (fun id => containsFVar (localsNeedingInitialization function) id)
+          localLookup
+      have prefixChecked :
+          checkInstructions context (some actualKinds)
+            (parameterAssignments function ++ localInitializations function) =
+            .ok { fallthrough := some [] } := by
+        rw [checkInstructions_append]
+        rw [parametersChecked]
+        simp only [Bind.bind, Except.bind]
+        rw [localsChecked]
+        rfl
+      have branchChecked := checkBranchToLoop context (some []) loopLabel loopLookup
+        (by intro stack h; cases h; rfl)
+      unfold restartInstructions
+      rw [checkInstructions_append]
+      rw [prefixChecked]
+      simp only [Bind.bind, Except.bind]
+      rw [branchChecked]
+      rfl
+
+
 /--
 Turn direct self calls in Wasm tail position into parameter reassignment,
 non-parameter-local reinitialization, and a branch to a structured
