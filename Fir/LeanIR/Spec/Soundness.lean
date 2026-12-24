@@ -59,7 +59,7 @@ private theorem retainCodeStep {out : State a} {sc : Scope a} {fr : List (Frame 
     advance m policy oracle ⟨.code sc body,fr,rt⟩ = .ok (.inr out) := by
   simp only [advance,run]; rfl
 
-private theorem retainFacts (c : HeapCell a) (n : Nat) :
+theorem retainFacts (c : HeapCell a) (n : Nat) :
     (c.retain n).live = c.live ∧ (c.retain n).object = c.object ∧
       (c.persistent → (c.retain n).persistent) ∧
       (c.frozen → (c.retain n).frozen) := by
@@ -79,7 +79,7 @@ private theorem retainFacts (c : HeapCell a) (n : Nat) :
     unfold HeapCell.retain
     simp [frozen]
 
-private theorem slotCount_retainRun {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+theorem slotCount_retainRun {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
     (run : retains h v n check = .ok k) (o : OpenSlots) (i : Location) :
     slotCount k o i = slotCount h o i := by
   unfold retains at run
@@ -114,7 +114,7 @@ private theorem slotCount_retainRun {h k : Heap a} {v : Value a} {n : Nat} {chec
       rw [row] at eq
       omega
 
-private theorem retainFrameCell {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+theorem retainFrameCell {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
     {i : Location} (run : retains h v n check = .ok k) (away : v.loc? ≠ some i) :
     k[i]? = h[i]? := by
   unfold retains at run
