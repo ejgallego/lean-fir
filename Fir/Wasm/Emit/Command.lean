@@ -11,6 +11,7 @@ syntax (name := firWasmEmitCase) "#fir_wasm_emit_case " str " to " str : command
 declare_syntax_cat firWasmArg
 syntax "erased" : firWasmArg
 syntax "tagged" "(" num ")" : firWasmArg
+syntax "nat" "(" num ")" : firWasmArg
 syntax "uint8" "(" num ")" : firWasmArg
 syntax "uint16" "(" num ")" : firWasmArg
 syntax "uint32" "(" num ")" : firWasmArg
@@ -41,7 +42,9 @@ private def elabArgument (runtime : Fir.LeanIR.Impure.RuntimeState) :
   | `(firWasmArg| erased) => pure (runtime, .erased)
   | `(firWasmArg| tagged($value:num)) => do
       pure (runtime, .object (.tagged (UInt64.ofNat
-        (← checkedNat "tagged" value 18446744073709551615))))
+        (← checkedNat "tagged" value Fir.LeanIR.Impure.maxTaggedPayload))))
+  | `(firWasmArg| nat($value:num)) => do
+      return Fir.LeanIR.Impure.literal runtime (.nat (← naturalLiteral value))
   | `(firWasmArg| uint8($value:num)) => do
       pure (runtime, .scalar (.uint8 (UInt8.ofNat (← checkedNat "uint8" value 255))))
   | `(firWasmArg| uint16($value:num)) => do

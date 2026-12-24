@@ -183,6 +183,14 @@ end Fir.Wasm.Emit.SourceFixture
 
 #fir_wasm_emit Fir.Validation.Corpus.Source.litNat to "_build/source-nat.wasm"
 
+/-- error: tagged argument exceeds 2147483647 -/
+#guard_msgs in
+#fir_wasm_emit Fir.Validation.Corpus.Source.idNat with [tagged(2147483648)]
+  to "_build/invalid-large-tag.wasm"
+
+#fir_wasm_emit Fir.Validation.Corpus.Source.firstNat with [nat(2147483648), tagged(2147483647)]
+  to "_build/source-large-nat-input.wasm"
+
 #fir_wasm_emit_case "usize-roundtrip"
   to "_build/source-usize-id.wasm"
 

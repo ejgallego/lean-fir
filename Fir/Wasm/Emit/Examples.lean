@@ -592,6 +592,16 @@ private def isManifestError : Except String Lean.Json → Bool
   | .ok _ => false
   | .error _ => true
 
+-- Explicit tags must be immediately representable, including in nested fields.
+#guard (Manifest.argumentJson .tagged (.object (.tagged 2147483647))).isOk
+#guard isManifestError <| Manifest.argumentJson .tagged (.object (.tagged 2147483648))
+#guard isManifestError <| Manifest.argumentJsonWithRuntime {} .tobject
+  (.object (.tagged 2147483648))
+#guard isManifestError <| Manifest.runtimeJson
+  (alloc {} (.array #[.object (.tagged 2147483648)] 1)).1
+#guard (Manifest.runtimeJson (alloc {} (.array #[.object (.tagged 2147483647)] 1)).1).isOk
+#guard (Manifest.runtimeJson (literal {} (.nat 2147483648)).1).isOk
+
 #guard Fir.Wasm.Emit.Manifest.scalarValueJson
   (.float32Bits 0x7fc00001) == float32NaNPayloadJson
 #guard Fir.Wasm.Emit.Manifest.scalarValueJson

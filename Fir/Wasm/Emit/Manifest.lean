@@ -245,7 +245,16 @@ private def validateHeap (runtime : RuntimeState) : Except String Unit := do
         loop rest (location :: seen)
   loop runtime.heap []
 
+private def validateTaggedPayload (payload : UInt64) : Except String Unit := do
+  unless payload.toNat ≤ maxTaggedPayload do
+    throw s!"tagged payload {payload} exceeds the wasm32 limit {maxTaggedPayload}"
+
+private def taggedArgumentJson (payload : UInt64) : Except String Json := do
+  validateTaggedPayload payload
+  return Json.mkObj [("kind", "tagged"), ("payload", s!"{payload}")]
+
 private def validateRuntimeValue (runtime : RuntimeState) : Value → Except String Unit
+  | .object (.tagged payload) => validateTaggedPayload payload
   | .object (.heap location) | .reuseToken (some location) =>
       getLiveCell runtime location
         |>.map (fun _ => ())
@@ -283,8 +292,7 @@ def argumentJsonWithRuntime (runtime : RuntimeState) (kind : AbiKind)
   unless kind.acceptsValue value do
     throw s!"argument {repr value} does not match ABI kind {repr kind}"
   match value with
-  | .object (.tagged payload) =>
-      return Json.mkObj [("kind", "tagged"), ("payload", s!"{payload}")]
+  | .object (.tagged payload) => taggedArgumentJson payload
   | .object (.heap location) =>
       requireLiveLocation runtime location
       return Json.mkObj [("kind", "heap"), ("location", location)]
@@ -312,8 +320,7 @@ def argumentJson (kind : AbiKind) (value : Value) : Except String Json := do
   unless kind.acceptsValue value do
     throw s!"argument {repr value} does not match ABI kind {repr kind}"
   match value with
-  | .object (.tagged payload) =>
-      return Json.mkObj [("kind", "tagged"), ("payload", s!"{payload}")]
+  | .object (.tagged payload) => taggedArgumentJson payload
   | .object (.heap _) => throw "heap-backed arguments require an explicit initial runtime"
   | .usize value => return Json.mkObj [("kind", "usize"), ("value", s!"{value}")]
   | .scalar (.uint8 value) =>

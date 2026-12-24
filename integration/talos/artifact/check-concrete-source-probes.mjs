@@ -56,6 +56,14 @@ export const CONCRETE_SOURCE_EXPECTATIONS = Object.freeze({
     result: "uint32",
     expected: scalar("uint32", 42),
   }),
+  "source-large-nat-input": Object.freeze({
+    mode: "invocation",
+    fixture: "Fir.Validation.Corpus.Source.firstNat",
+    sourceEntry: "Fir.Validation.Corpus.Source.firstNat",
+    params: Object.freeze(["tobject", "tobject"]),
+    result: "tobject",
+    expected: natural(2147483648n),
+  }),
   "source-nat": Object.freeze({
     mode: "invocation",
     fixture: "Fir.Validation.Corpus.Source.litNat",
