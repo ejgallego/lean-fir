@@ -201,6 +201,34 @@ theorem HeapRel.inc (rel : HeapRel tables h s m)
             ⟨rfl, rfl, pers, Header.isFrozen_frozenRefCount head, Or.inr (Or.inl ⟨cp, rfl⟩)⟩
   · simp [bind, Except.bind] at step
 
+/-- Bulk increment on any related object-or-erased value. Checked retains of
+`.erased` (physical zero sentinel) and tagged immediates are no-ops; heap
+objects update their header or freeze at `2^31 - 1`. -/
+theorem HeapRel.inc_value (rel : HeapRel tables h s m)
+    {v : Spec.Value .bits32} (val : SpecObjectRel m a v)
+    {n : Nat} {check : Bool} {h' : Spec.Heap .bits32}
+    (step : Spec.retains h v n check = .ok h') :
+    ∃ t, incrementReference s a n check = .ok t ∧ t.heapCursor = s.heapCursor ∧
+      HeapRel tables h' t m := by
+  cases val with
+  | erased =>
+    unfold Spec.retains Spec.ensure at step
+    split at step
+    · cases check with
+      | false => simp [bind, Except.bind] at step
+      | true =>
+        simp only [↓reduceIte, bind, Except.bind, pure, Except.pure,
+          Except.ok.injEq] at step
+        subst h'
+        refine ⟨s, ?_, rfl, rel⟩
+        rw [incrementReference, Word32.classify_zero]
+        rfl
+    · simp [bind, Except.bind] at step
+  | tagged v fit =>
+    exact rel.inc (.tagged v fit) step
+  | heap l a map heap =>
+    exact rel.inc (.heap l a map heap) step
+
 private theorem release_at (depth : Nat)
     {fuel : Nat} {h' : Spec.Heap .bits32} {v : Spec.Value .bits32} {check : Bool}
     (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)

@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-hosted-void-import-resolution
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: d5cb44133a2bbe5e75869fb5a51f4326540a41e6
@@ -82,5 +82,10 @@ none
 
 ## Resolution and regression
 
-Unresolved. The permanent regression is tracked in
-`integration/talos/FirTalos/HostedReadResolver.lean`.
+Fixed. `FirTalos.Concrete.externalVoidFn` and `resolveImports` now support
+validated zero-result (`void`) external imports alongside single-result
+external imports, `resolveHosts_ok_of_validated` discharges resolution for
+every validated module without an external-result-count premise, and
+`FirTalos.ReadResolverProbe` in
+`integration/talos/FirTalos/HostedReadResolver.lean` verifies successful
+resolution of `voidExternal`.

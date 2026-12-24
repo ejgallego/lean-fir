@@ -8242,7 +8242,8 @@ theorem ConcreteStructuredCodeFocus.advance_external_stage_of_shape
   obtain ⟨operation, resolvedResultKind, targetImport, operationName,
       operationMatches, resultSignature, imported, inBounds, contracted,
       parameterCount, resultCount⟩ :=
-    spec.externalCall declarationFound site.declarationExternal callFound
+    spec.externalCallSingleton declarationFound site.declarationExternal callFound
+      site.parameterSignature
   have parameterSignature :
       operation.signature = {
         params := site.parameterKinds

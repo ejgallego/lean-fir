@@ -100,16 +100,20 @@ def ConcreteExternalCallsAligned
     program.findDecl? name = some declaration →
       (∃ metadata, declaration.value = .extern metadata) →
       callIndex? sourceModule (.declaration name) = some id →
-      ∃ operation resultKind imp,
+      ∃ operation resultKind? imp,
         operation.name = name ∧
           ExternalOperationMatchesDeclaration operation declaration ∧
-          operation.signature.results = #[resultKind] ∧
+          operation.signature.results =
+            (match resultKind? with | none => #[] | some k => #[k]) ∧
           target.wasmModule.imports[id]? = some imp ∧
           id < target.wasmModule.imports.length ∧
           hosts.spec.contracts[id]? =
-            some (externalContract operation resultKind) ∧
+            some (match resultKind? with
+              | none => externalVoidContract operation
+              | some resultKind => externalContract operation resultKind) ∧
           imp.params.length = operation.signature.params.size ∧
-          imp.results.length = 1
+          imp.results.length =
+            (match resultKind? with | none => 0 | some _ => 1)
 
 /-- Static whole-pipeline evidence for one concrete generated function.
 
@@ -344,6 +348,43 @@ theorem ConcreteSupportedFunction.externalCall
     (external : ∃ metadata, declaration.value = .extern metadata)
     (callFound :
       callIndex? sourceModule (.declaration name) = some id) :
+    ∃ operation resultKind? imp,
+      operation.name = name ∧
+        ExternalOperationMatchesDeclaration operation declaration ∧
+        operation.signature.results =
+          (match resultKind? with | none => #[] | some k => #[k]) ∧
+        target.wasmModule.imports[id]? = some imp ∧
+        id < target.wasmModule.imports.length ∧
+        hosts.spec.contracts[id]? =
+          some (match resultKind? with
+            | none => externalVoidContract operation
+            | some resultKind => externalContract operation resultKind) ∧
+        imp.params.length = operation.signature.params.size ∧
+        imp.results.length =
+          (match resultKind? with | none => 0 | some _ => 1) :=
+  spec.externalCallsAligned found external callFound
+
+theorem ConcreteSupportedFunction.externalCallSingleton
+    {program : Fir.LeanIR.ImpureProgram}
+    {context : Fir.Wasm.Context}
+    {code : LCNF.Code .impure}
+    {sourceModule : Fir.Wasm.Module}
+    {sourceFunction : Fir.Wasm.Function}
+    {target : AdaptedModule}
+    {hosts : ResolvedHosts}
+    (spec :
+      ConcreteSupportedFunction program context code sourceModule
+        sourceFunction target hosts)
+    {name : Lean.Name} {declaration : LCNF.Decl .impure} {id : Nat}
+    {paramKinds : Array AbiKind} {expectedKind : AbiKind}
+    (found : program.findDecl? name = some declaration)
+    (external : ∃ metadata, declaration.value = .extern metadata)
+    (callFound :
+      callIndex? sourceModule (.declaration name) = some id)
+    (sig : ExternalTypes.signature {
+      params := declaration.params.map (·.type)
+      result := declaration.type } =
+        .ok { params := paramKinds, results := #[expectedKind] }) :
     ∃ operation resultKind imp,
       operation.name = name ∧
         ExternalOperationMatchesDeclaration operation declaration ∧
@@ -353,8 +394,21 @@ theorem ConcreteSupportedFunction.externalCall
         hosts.spec.contracts[id]? =
           some (externalContract operation resultKind) ∧
         imp.params.length = operation.signature.params.size ∧
-        imp.results.length = 1 :=
-  spec.externalCallsAligned found external callFound
+        imp.results.length = 1 := by
+  obtain ⟨operation, resultKind?, imp, operationName, operationMatches,
+      resultSignature, imported, inBounds, contracted, parameterCount,
+      resultCount⟩ := spec.externalCall found external callFound
+  have sigEq : operation.signature = { params := paramKinds, results := #[expectedKind] } :=
+    (Except.ok.inj (sig.symm.trans operationMatches.signature)).symm
+  cases resultKind? with
+  | none =>
+      have : (#[expectedKind] : Array AbiKind) = #[] := by
+        simpa [sigEq] using resultSignature
+      cases this
+  | some resultKind =>
+      exact ⟨operation, resultKind, imp, operationName, operationMatches,
+        resultSignature, imported, inBounds, contracted, parameterCount,
+        resultCount⟩
 
 /--
 Resolver/adaptor alignment specializes to the exact value-preserving cache

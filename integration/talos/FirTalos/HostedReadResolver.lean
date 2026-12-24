@@ -31,13 +31,12 @@ def ConcreteRuntimeImportResolves (operation : RuntimeOp) : Prop :=
     function.params = operation.signature.params.toList.map FirTalos.abiKind ∧
     function.results = operation.signature.results.toList.map FirTalos.abiKind
 
-/-- The current resolver builds external hosts from one result kind. Symbolic
-validation supplies the external type metadata and signature equality; a
-singleton result is the remaining external shape condition. -/
+/-- The resolver supports both zero-result (`void`) and single-result external
+imports, which covers every signature produced by `ExternalTypes.signature`. -/
 def ExternalImportResolverShape (sourceImport : Fir.Wasm.Import) : Prop :=
   match sourceImport.key with
   | .runtime _ => True
-  | .external _ => sourceImport.signature.results.size = 1
+  | .external _ => sourceImport.signature.results.size ≤ 1
 
 def RuntimeImportResolverShape (sourceImport : Fir.Wasm.Import) : Prop :=
   match sourceImport.key with
@@ -111,6 +110,29 @@ private theorem externalParamFold_size (types : List Expr)
       have restSize := ih intermediate result restValid
       rw [List.length_cons]
       omega
+
+private theorem externalTypes_signature_results_size_le_one
+    (types : Fir.Wasm.ExternalTypes) {signature : Fir.Wasm.Signature}
+    (valid : types.signature = .ok signature) :
+    signature.results.size ≤ 1 := by
+  unfold Fir.Wasm.ExternalTypes.signature at valid
+  obtain ⟨params, _, afterParams⟩ := validator_bind_ok valid
+  obtain ⟨results, resultsOk, finished⟩ := validator_bind_ok afterParams
+  have signatureResults : signature.results = results := by
+    cases finished
+    rfl
+  rw [signatureResults]
+  unfold Fir.Wasm.resultKinds at resultsOk
+  obtain ⟨kind?, _, okEq⟩ := validator_bind_ok resultsOk
+  cases kind? with
+  | none =>
+      change Except.ok #[] = Except.ok results at okEq
+      cases okEq
+      simp
+  | some kind =>
+      change Except.ok #[kind] = Except.ok results at okEq
+      cases okEq
+      simp
 
 private theorem externalTypes_signature_params_size
     (types : Fir.Wasm.ExternalTypes) {signature : Fir.Wasm.Signature}
@@ -342,13 +364,11 @@ private theorem list_map_some_injective {α : Type} {left right : List α}
           subst otherHead
           exact congrArg (List.cons head) (ih tailEqual)
 
-theorem validatedResolverShapes
+theorem validatedResolverShapes_unconditional
     (source : Fir.Wasm.Module)
     (validated : Fir.Wasm.validateModule source = .ok ())
     (runtimeHosts : ∀ operation ∈ source.runtimeOperations.toList,
-      ConcreteRuntimeImportResolves operation)
-    (externalOneResult : ∀ sourceImport ∈ source.imports.toList,
-      ExternalImportResolverShape sourceImport) :
+      ConcreteRuntimeImportResolves operation) :
     (∀ sourceImport ∈ source.imports.toList,
       RuntimeImportResolverShape sourceImport) ∧
     (∀ sourceImport ∈ source.imports.toList,
@@ -416,7 +436,18 @@ theorem validatedResolverShapes
     · have ⟨_, _, keyEq, _, _⟩ := externalFacts sourceImport externalMember
       simp [RuntimeImportResolverShape, keyEq]
   constructor
-  · exact externalOneResult
+  · intro sourceImport member
+    have member' : sourceImport ∈ rows.map (fun row => row.2) ++ suffix := by
+      simpa [importsEq] using member
+    rcases List.mem_append.mp member' with runtimeMember | externalMember
+    · obtain ⟨row, rowMember, sourceImportEq⟩ := List.mem_map.mp runtimeMember
+      subst sourceImport
+      have keyEq := (rowFacts row rowMember).1
+      simp [ExternalImportResolverShape, keyEq]
+    · obtain ⟨_, types, keyEq, _, signatureEq⟩ :=
+        externalFacts sourceImport externalMember
+      have resultsLe := externalTypes_signature_results_size_le_one types signatureEq
+      simp [ExternalImportResolverShape, keyEq, resultsLe]
   · intro sourceImport member
     have member' : sourceImport ∈ rows.map (fun row => row.2) ++ suffix := by
       simpa [importsEq] using member
@@ -429,6 +460,21 @@ theorem validatedResolverShapes
         externalFacts sourceImport externalMember
       have paramsSize := externalTypes_signature_params_size types signatureEq
       simp [ExternalImportResolverMetadata, keyEq, typesEq, paramsSize]
+
+theorem validatedResolverShapes
+    (source : Fir.Wasm.Module)
+    (validated : Fir.Wasm.validateModule source = .ok ())
+    (runtimeHosts : ∀ operation ∈ source.runtimeOperations.toList,
+      ConcreteRuntimeImportResolves operation)
+    (_externalOneResult : ∀ sourceImport ∈ source.imports.toList,
+      ExternalImportResolverShape sourceImport) :
+    (∀ sourceImport ∈ source.imports.toList,
+      RuntimeImportResolverShape sourceImport) ∧
+    (∀ sourceImport ∈ source.imports.toList,
+      ExternalImportResolverShape sourceImport) ∧
+    (∀ sourceImport ∈ source.imports.toList,
+      ExternalImportResolverMetadata sourceImport) :=
+  validatedResolverShapes_unconditional source validated runtimeHosts
 
 private theorem resolveImports_ok_of_resolverShapes
     {index : Nat} {imports : List Fir.Wasm.Import}
@@ -467,27 +513,40 @@ private theorem resolveImports_ok_of_resolverShapes
           simp [resolveImports, key, signatureEq, abiWellFormed, hostFn,
             paramsEq, resultsEq, tailResolved]
       | external declaration =>
-          have externalHead' : sourceImport.signature.results.size = 1 := by
+          have externalHead' : sourceImport.signature.results.size ≤ 1 := by
             simpa [ExternalImportResolverShape, key] using externalHead
           have metadataHead' : ∃ types,
               sourceImport.externalTypes? = some types ∧
                 types.params.size = sourceImport.signature.params.size := by
             simpa [ExternalImportResolverMetadata, key] using metadataHead
-          have resultSize := externalHead'
           rcases metadataHead' with ⟨types, typesEq, paramsSize⟩
-          obtain ⟨resultKind, resultsEq⟩ :=
-            Array.size_eq_one_iff.mp resultSize
           let operation : ExternalOperation := {
             name := declaration
             paramTypes := types.params
             resultType := types.result
             signature := sourceImport.signature }
-          let resolvedHead : ResolvedHost := {
-            key := sourceImport.key
-            function := externalFn operation resultKind }
-          refine ⟨resolvedHead :: tailHosts, ?_⟩
-          simp [resolveImports, key, typesEq, resultsEq, paramsSize,
-            tailResolved, resolvedHead, operation]
+          cases hres : sourceImport.signature.results.toList with
+          | nil =>
+              let resolvedHead : ResolvedHost := {
+                key := sourceImport.key
+                function := externalVoidFn operation }
+              refine ⟨resolvedHead :: tailHosts, ?_⟩
+              simp [resolveImports, key, typesEq, paramsSize, hres,
+                tailResolved, resolvedHead, operation]
+          | cons resultKind rest =>
+              cases rest with
+              | nil =>
+                  let resolvedHead : ResolvedHost := {
+                    key := sourceImport.key
+                    function := externalFn operation resultKind }
+                  refine ⟨resolvedHead :: tailHosts, ?_⟩
+                  simp [resolveImports, key, typesEq, paramsSize, hres,
+                    tailResolved, resolvedHead, operation]
+              | cons _ _ =>
+                  have : sourceImport.signature.results.toList.length ≤ 1 := by
+                    simpa using externalHead'
+                  rw [hres] at this
+                  simp at this
 
 theorem resolveHosts_ok_of_validated_resolverShapes
     (source : Fir.Wasm.Module)
@@ -506,21 +565,31 @@ theorem resolveHosts_ok_of_validated_resolverShapes
   refine ⟨{ hosts }, ?_⟩
   simp [resolved]
 
+/-- Every validated module whose declared runtime operations have concrete
+hosts resolves unconditionally, including zero-result (`void`) external imports. -/
+theorem resolveHosts_ok_of_validated
+    (source : Fir.Wasm.Module)
+    (validated : Fir.Wasm.validateModule source = .ok ())
+    (runtimeHosts : ∀ operation ∈ source.runtimeOperations.toList,
+      ConcreteRuntimeImportResolves operation) :
+    ∃ hosts, resolveHosts source = .ok hosts := by
+  obtain ⟨runtimeShape, externalShape, externalMetadata⟩ :=
+    validatedResolverShapes_unconditional source validated runtimeHosts
+  exact resolveHosts_ok_of_validated_resolverShapes source validated
+    runtimeShape externalShape externalMetadata
+
 /-- A validated module has the runtime/external import shapes needed by the
 concrete resolver, given host availability for each declared runtime
-operation and a singleton result for each external import. -/
+operation. -/
 theorem resolveHosts_ok_of_validated_readShapes
     (source : Fir.Wasm.Module)
     (validated : Fir.Wasm.validateModule source = .ok ())
     (runtimeHosts : ∀ operation ∈ source.runtimeOperations.toList,
       ConcreteRuntimeImportResolves operation)
-    (externalOneResult : ∀ sourceImport ∈ source.imports.toList,
+    (_externalOneResult : ∀ sourceImport ∈ source.imports.toList,
       ExternalImportResolverShape sourceImport) :
-    ∃ hosts, resolveHosts source = .ok hosts := by
-  obtain ⟨runtimeShape, externalShape, externalMetadata⟩ :=
-    validatedResolverShapes source validated runtimeHosts externalOneResult
-  exact resolveHosts_ok_of_validated_resolverShapes source validated
-    runtimeShape externalShape externalMetadata
+    ∃ hosts, resolveHosts source = .ok hosts :=
+  resolveHosts_ok_of_validated source validated runtimeHosts
 
 end FirTalos.Concrete
 
@@ -542,8 +611,8 @@ def readWithVoidExternalModule? : Option Fir.Wasm.Module :=
   | .error _ => none
 
 /- Regression for FIR-BUG-wasm-none-hosted-void-import-resolution: production lowering
-emits a validator-accepted zero-result external that the concrete resolver
-currently rejects after the supported scalar projection import. -/
+emits a validator-accepted zero-result external that the concrete resolver now
+resolves to a zero-result host function after the scalar projection import. -/
 #guard Fir.Wasm.supportedProgram readWithVoidExternalProgram
 #guard readWithVoidExternalModule?.any fun module =>
   module.runtimeOperations.size == 1 &&
@@ -563,7 +632,12 @@ currently rejects after the supported scalar projection import. -/
   (Fir.Wasm.validateModule module).isOk
 #guard readWithVoidExternalModule?.any fun module =>
   match FirTalos.Concrete.resolveHosts module with
-  | .error (.malformedExternalImport 1 `voidExternal) => true
-  | _ => false
+  | .ok hosts =>
+      hosts.hosts.length == 2 &&
+      hosts.hosts[1]?.any fun host =>
+        host.key == .external `voidExternal &&
+        host.function.params.isEmpty &&
+        host.function.results.isEmpty
+  | .error _ => false
 
 end FirTalos.ReadResolverProbe

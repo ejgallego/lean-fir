@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-hosted-erased-increment
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: e99b5fdd9a41f5f99b9b4b16d1e6cb7bd530f508
@@ -74,5 +74,13 @@ none
 
 ## Resolution and regression
 
-Open. Keep the concrete sentinel invariant in view when reviewing the
-producer of the checked operation and its runtime interpretation.
+Fixed. Both `Fir.Wasm.Concrete.incrementReference` and
+`Fir.Wasm.Emit.ResidentReferenceCount.heapBody` now treat the physical zero
+sentinel (`Word32.zero`) as a no-op when `check = true` and continue trapping
+with `expectedObject` / `unreachable` when `check = false`, matching
+`decrementReferenceOnceFuel`, `ResidentRelease`, and `Spec.retains`.
+`HeapRel.inc_value` and `CodeImage.inc_hostInvocation_of_nonScalar` cover both
+objects and erased values; `FirTalos.ErasedIncrementProbe`,
+`Fir/Wasm/Concrete/Examples.lean`, and
+`integration/talos/artifact/resident-increment-client.mjs` check both checked
+no-op and unchecked trap behavior.

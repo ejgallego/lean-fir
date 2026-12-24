@@ -562,6 +562,13 @@ preserves the complete concrete state. -/
 
 /- Tagged references retain their no-ownership representation contract:
 checked increments are no-ops and unchecked increments reject them. -/
+#guard match incrementReference MemoryState.initial Word32.zero 1 true,
+    incrementReference MemoryState.initial Word32.zero 1 false with
+  | .ok result, .error (.source .expectedObject) =>
+      result.heapCursor == MemoryState.initial.heapCursor &&
+        result.memory == MemoryState.initial.memory
+  | _, _ => false
+
 #guard match smallTagged, promotedTagged with
   | .ok (immediateState, immediate), .ok (promotedState, promoted) =>
       match incrementReference immediateState immediate 1 true,

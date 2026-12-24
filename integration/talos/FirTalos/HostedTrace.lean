@@ -408,6 +408,32 @@ theorem externalFn_return_law (operation : ExternalOperation) (resultKind : AbiK
           · simp [decoded, request, ConcreteExternalImpl.invoke, called,
               laneMatches, trap] at returned
 
+/-- Every successful concrete zero-result external function appends one actual
+request event. -/
+theorem externalVoidFn_return_law (operation : ExternalOperation) :
+    HostReturnLaw (externalVoidFn operation) := by
+  intro before args values after returned
+  change externalVoidStep operation before args = .Return values after at returned
+  unfold externalVoidStep at returned
+  cases decoded : decodePhysicalLanes 0 operation.signature.params.toList args with
+  | error failure => simp [decoded, trap] at returned
+  | ok concreteArgs =>
+      let request := concreteExternalRequest operation .erased concreteArgs.toArray
+      cases called : before.host.externals.call request before.host.runtime with
+      | error failure =>
+          simp [decoded, request, ConcreteExternalImpl.invoke, called, trap] at returned
+      | ok response =>
+          by_cases laneMatches : response.value.valueType == AbiKind.erased.valueType
+          · have returnedEq : [] = values ∧
+                replaceRuntime before
+                  (before.host.runtime.applyExternalResponse request response) = after := by
+              simpa [decoded, request, ConcreteExternalImpl.invoke, called, laneMatches]
+                using returned
+            rcases returnedEq with ⟨_, rfl⟩
+            exact StoreObservationLaw.of_externalResponse before request response
+          · simp [decoded, request, ConcreteExternalImpl.invoke, called,
+              laneMatches, trap] at returned
+
 /-! The generic step proof below accepts a store-observation fact for each
 successful imported call. Concrete resolver lemmas later specialize that
 premise to the selected host function and its actual `HostFn.invoke`. -/
@@ -590,24 +616,29 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
       intro before args values after returned
       exact runtimeReturns hostFnAt returned
   | external name =>
-      obtain ⟨types, resultKind, selectedHost, _typesSelected, _resultSelected,
+      obtain ⟨types, resultKind?, selectedHost, _typesSelected, _resultSelected,
           _paramsSize, selectedAt, functionSelected⟩ :=
         FirTalos.Concrete.resolveHosts_external_at resolved sourceAt sourceKey
       have sameHost : selectedHost = host := by
         exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
-      have functionSelected' : host.function = externalFn {
-          name
-          paramTypes := types.params
-          resultType := types.result
-          signature := sourceImport.signature } resultKind := by
-        simpa [sameHost] using functionSelected
-      rw [functionEq, functionSelected']
-      intro before args values after returned
-      exact externalFn_return_law {
-        name
-        paramTypes := types.params
-        resultType := types.result
-        signature := sourceImport.signature } resultKind returned
+      rw [sameHost] at functionSelected
+      cases resultKind? with
+      | none =>
+          rw [functionEq, functionSelected]
+          intro before args values after returned
+          exact externalVoidFn_return_law {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature } returned
+      | some resultKind =>
+          rw [functionEq, functionSelected]
+          intro before args values after returned
+          exact externalFn_return_law {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature } resultKind returned
 
 /-- The local-control operation domain suffices for the imported-call law
 when every runtime import in the source module has one of those identities. -/
@@ -646,24 +677,29 @@ theorem resolvedHostReturnLaw_of_localControlRuntimeOps
       intro before args values after returned
       exact localControlRuntimeReturnLaw allowed hostFnAt returned
   | external name =>
-      obtain ⟨types, resultKind, selectedHost, _typesSelected, _resultSelected,
+      obtain ⟨types, resultKind?, selectedHost, _typesSelected, _resultSelected,
           _paramsSize, selectedAt, functionSelected⟩ :=
         FirTalos.Concrete.resolveHosts_external_at resolved sourceAt sourceKey
       have sameHost : selectedHost = host := by
         exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
-      have functionSelected' : host.function = externalFn {
-          name
-          paramTypes := types.params
-          resultType := types.result
-          signature := sourceImport.signature } resultKind := by
-        simpa [sameHost] using functionSelected
-      rw [functionEq, functionSelected']
-      intro before args values after returned
-      exact externalFn_return_law {
-        name
-        paramTypes := types.params
-        resultType := types.result
-        signature := sourceImport.signature } resultKind returned
+      rw [sameHost] at functionSelected
+      cases resultKind? with
+      | none =>
+          rw [functionEq, functionSelected]
+          intro before args values after returned
+          exact externalVoidFn_return_law {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature } returned
+      | some resultKind =>
+          rw [functionEq, functionSelected]
+          intro before args values after returned
+          exact externalFn_return_law {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature } resultKind returned
 
 
 /-- For the actual shared machine, all control/frame and direct-call steps

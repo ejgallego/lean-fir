@@ -2330,6 +2330,42 @@ theorem externalFn_satisfies_contract
       ((externalFn operation resultKind).invoke initial args) := by
   rfl
 
+/-- Execute one resolved zero-result (`void`) foreign import over concrete
+runtime state. The external request uses `AbiKind.erased` as its logical
+result lane and returns zero physical Wasm values. -/
+def externalVoidStep (operation : ExternalOperation)
+    (store : Wasm.Store Host) (physicalArgs : List Wasm.Value) :
+    Wasm.HostResult Host :=
+  match decodePhysicalLanes 0 operation.signature.params.toList physicalArgs with
+  | .error failure => trap (clearFailure store) failure
+  | .ok args =>
+      let request := concreteExternalRequest operation .erased args.toArray
+      match store.host.externals.invoke request store.host.runtime with
+      | .error failure => trap (clearFailure store) (.runtime failure.toTrap)
+      | .ok (runtime, result) =>
+          if result.valueType == AbiKind.erased.valueType then
+            .Return [] (replaceRuntime store runtime)
+          else
+            trap (clearFailure store)
+              (.resultLaneMismatch AbiKind.erased.valueType result.valueType)
+
+def externalVoidFn (operation : ExternalOperation) :
+    Wasm.HostFn Host := {
+  params := operation.signature.params.toList.map FirTalos.abiKind
+  results := []
+  invoke := externalVoidStep operation }
+
+def externalVoidContract (operation : ExternalOperation) :
+    Wasm.HostContract Host :=
+  fun initial args result =>
+    result = externalVoidStep operation initial args
+
+theorem externalVoidFn_satisfies_contract
+    (operation initial args) :
+    externalVoidContract operation initial args
+      ((externalVoidFn operation).invoke initial args) := by
+  rfl
+
 theorem physicalOfLane_related
     {witness : RefinementWitness} {kind : AbiKind} {lane : LaneValue}
     {semantic : Value} (related : ValueRel witness kind lane semantic) :

@@ -213,19 +213,24 @@ private def resolveImports (index : Nat) :
         | .external declaration =>
             let some types := sourceImport.externalTypes? |
               throw (.malformedExternalImport index declaration)
-            let some resultKind := sourceImport.signature.results[0]? |
-              throw (.malformedExternalImport index declaration)
-            if types.params.size != sourceImport.signature.params.size ||
-                sourceImport.signature.results.size != 1 then
+            if types.params.size != sourceImport.signature.params.size then
               throw (.malformedExternalImport index declaration)
             let operation : ExternalOperation := {
               name := declaration
               paramTypes := types.params
               resultType := types.result
               signature := sourceImport.signature }
-            pure {
-              key := sourceImport.key
-              function := externalFn operation resultKind }
+            match sourceImport.signature.results.toList with
+            | [] =>
+                pure {
+                  key := sourceImport.key
+                  function := externalVoidFn operation }
+            | [resultKind] =>
+                pure {
+                  key := sourceImport.key
+                  function := externalFn operation resultKind }
+            | _ =>
+                throw (.malformedExternalImport index declaration)
       return resolved :: (← resolveImports (index + 1) imports)
 
 /-- Validate and resolve every source import in declaration order. A successful
@@ -357,58 +362,121 @@ private theorem resolveImports_external_at {offset : Nat}
     {index : Nat} {sourceImport : Import} {name : Lean.Name}
     (found : imports[index]? = some sourceImport)
     (external : sourceImport.key = .external name) :
-    ∃ types resultKind host,
+    ∃ types resultKind? host,
       sourceImport.externalTypes? = some types ∧
-      sourceImport.signature.results = #[resultKind] ∧
+      sourceImport.signature.results =
+        (match resultKind? with | none => #[] | some k => #[k]) ∧
       types.params.size = sourceImport.signature.params.size ∧
       resolved[index]? = some host ∧
-      host.function = externalFn {
-        name
-        paramTypes := types.params
-        resultType := types.result
-        signature := sourceImport.signature } resultKind := by
+      host.function = (match resultKind? with
+        | none => externalVoidFn {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature }
+        | some resultKind => externalFn {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature } resultKind) := by
   induction imports generalizing offset resolved index with
   | nil => simp at found
   | cons imp rest ih =>
-    simp only [resolveImports, Bind.bind, Except.bind, pure, Except.pure,
-      throw] at h
-    repeat' split at h
-    all_goals simp_all
-    all_goals
-      subst resolved
-      cases index with
-      | zero =>
-          simp only [List.getElem?_cons_zero, Option.some.injEq] at found
-          subst sourceImport
-          simp_all
-          all_goals
-            have resultSize : imp.signature.results.size = 1 := by omega
-            obtain ⟨single, singleEq⟩ := Array.size_eq_one_iff.mp resultSize
-            refine ⟨single, singleEq, ?_⟩
-            simp_all
-      | succ index =>
-          simp only [List.getElem?_cons_succ] at found ⊢
-          exact ih (by assumption) found
+    cases hkey : imp.key with
+    | runtime operation =>
+        cases index with
+        | zero =>
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+            subst sourceImport
+            rw [hkey] at external
+            cases external
+        | succ index =>
+            simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
+              throw] at h
+            repeat' split at h
+            all_goals simp_all
+            all_goals
+              subst resolved
+              simp only [List.getElem?_cons_succ] at found ⊢
+              exact ih (by assumption) found
+    | external declaration =>
+        simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
+          throw] at h
+        cases htypes : imp.externalTypes? with
+        | none => simp [htypes] at h
+        | some types =>
+            simp only [htypes] at h
+            split at h
+            · simp at h
+            · rename_i hparams
+              have paramsEq : types.params.size = imp.signature.params.size := by
+                simpa using hparams
+              cases hres : imp.signature.results.toList with
+              | nil =>
+                  simp only [hres] at h
+                  cases htail : resolveImports (offset + 1) rest with
+                  | error => simp [htail] at h
+                  | ok tail =>
+                      simp only [htail, Except.ok.injEq] at h
+                      subst resolved
+                      cases index with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+                          subst sourceImport
+                          rw [hkey] at external
+                          cases external
+                          exact ⟨types, none, _, htypes,
+                            Array.toList_inj.mp (by simpa using hres), paramsEq, rfl, rfl⟩
+                      | succ index =>
+                          exact ih htail found
+              | cons resultKind restRes =>
+                  cases restRes with
+                  | nil =>
+                      simp only [hres] at h
+                      cases htail : resolveImports (offset + 1) rest with
+                      | error => simp [htail] at h
+                      | ok tail =>
+                          simp only [htail, Except.ok.injEq] at h
+                          subst resolved
+                          cases index with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+                              subst sourceImport
+                              rw [hkey] at external
+                              cases external
+                              exact ⟨types, some resultKind, _, htypes,
+                                Array.toList_inj.mp (by simpa using hres), paramsEq, rfl, rfl⟩
+                          | succ index =>
+                              exact ih htail found
+                  | cons _ _ =>
+                      simp [hres] at h
 
 /-- Successful resolution selects the external host built from the exact
-source import metadata at its original position. The singleton result and
-parameter-count facts are consequences of the resolver's validation. -/
+source import metadata at its original position, supporting both zero-result
+(`void`) and single-result validated external imports. -/
 theorem resolveHosts_external_at
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
     (resolved : resolveHosts source = .ok hosts)
     {index : Nat} {sourceImport : Import} {name : Lean.Name}
     (found : source.imports[index]? = some sourceImport)
     (external : sourceImport.key = .external name) :
-    ∃ types resultKind host,
+    ∃ types resultKind? host,
       sourceImport.externalTypes? = some types ∧
-      sourceImport.signature.results = #[resultKind] ∧
+      sourceImport.signature.results =
+        (match resultKind? with | none => #[] | some k => #[k]) ∧
       types.params.size = sourceImport.signature.params.size ∧
       hosts.hosts[index]? = some host ∧
-      host.function = externalFn {
-        name
-        paramTypes := types.params
-        resultType := types.result
-        signature := sourceImport.signature } resultKind := by
+      host.function = (match resultKind? with
+        | none => externalVoidFn {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature }
+        | some resultKind => externalFn {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature } resultKind) := by
   cases valid : validateModule source <;>
     simp [resolveHosts, valid, Bind.bind, Except.bind, pure, Except.pure,
       throw] at resolved

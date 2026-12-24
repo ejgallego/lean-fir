@@ -61,6 +61,7 @@ export async function checkResidentIncrements(bytes) {
   exports.resident_inc_checked(checkedAddress);
   exports.resident_inc_unchecked(uncheckedAddress);
   exports.resident_inc_checked(3);
+  exports.resident_inc_checked(0);
   exports.resident_inc_checked(persistentAddress);
   exports.resident_inc_unchecked(persistentAddress);
   exports.resident_inc_checked(promotedAddress);
@@ -100,8 +101,8 @@ export async function checkResidentIncrements(bytes) {
   };
   await invalid(
     () => {},
-    (candidate) => candidate.resident_inc_checked(0),
-    "zero checked increment",
+    (candidate) => candidate.resident_inc_unchecked(0),
+    "zero unchecked increment",
   );
   await invalid(
     (memory) => writeHeader(memory, checkedAddress),

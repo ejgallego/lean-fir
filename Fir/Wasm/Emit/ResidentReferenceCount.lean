@@ -106,7 +106,7 @@ private def heapBody (amount : Nat) (check : Bool) : List Instruction :=
   [.localGet objectParam] ++
   equalsConst .tobject 0 ++
   [.ifElse
-    [.unreachable]
+    (checkedImmediateBody check)
     ([.localGet objectParam,
       .i32Const .uint32 (u32 (target.heapAlignment - 1)),
       .i32And] ++
@@ -164,10 +164,10 @@ private def rewriteInstruction
 termination_by instruction => sizeOf instruction
 
 /--
-Internalize nonrecursive reference-count increments. Checked immediate and
-promoted-tag representations are no-ops; their unchecked variants trap.
-Persistent heap objects are no-ops, while ordinary live heap objects receive
-an overflow-checked direct reference-count update.
+Internalize nonrecursive reference-count increments. Checked immediate,
+promoted-tag, and erased zero-sentinel representations are no-ops; their
+unchecked variants trap. Persistent heap objects are no-ops, while ordinary
+live heap objects receive an overflow-checked direct reference-count update.
 -/
 def internalizeIncrements (module : Module) (validate : Bool := true) :
     Except LinkError Module := do

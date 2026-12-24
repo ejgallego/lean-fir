@@ -49,7 +49,7 @@ theorem concreteExternalCallsAligned_ofPipeline
     simpa [Fir.LeanIR.Program.findDecl?] using matching
   have externalKey : imp.key = .external name := by
     simpa [declarationName] using key
-  obtain ⟨types, resultKind, host, typesSelected, resultSelected, paramsSize,
+  obtain ⟨types, resultKind?, host, typesSelected, resultSelected, paramsSize,
       hostSelected, hostFunction⟩ :=
     resolveHosts_external_at resolved selected externalKey
   have typesEq : types = {
@@ -67,15 +67,14 @@ theorem concreteExternalCallsAligned_ofPipeline
     paramTypesSize := paramsSize
     signature }
   have targetFound := adaptedImport_at adapted selected
-  refine ⟨operation, resultKind, importDecl imp, rfl, operationMatches,
+  refine ⟨operation, resultKind?, importDecl imp, rfl, operationMatches,
     resultSelected, targetFound, ?_, ?_, ?_, ?_⟩
   · exact List.getElem?_eq_some_iff.mp targetFound |>.1
   · simp only [ResolvedHosts.spec, List.getElem?_map, hostSelected,
       Option.map_some, Option.some.injEq]
     unfold FirTalos.Concrete.ResolvedHost.contract
-    rw [hostFunction]
-    rfl
+    cases resultKind? <;> rw [hostFunction] <;> rfl
   · simp [importDecl, operation]
-  · simp [importDecl, resultSelected]
+  · cases resultKind? <;> simp [importDecl, resultSelected]
 
 end FirTalos.Concrete

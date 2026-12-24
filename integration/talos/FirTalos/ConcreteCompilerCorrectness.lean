@@ -12088,7 +12088,7 @@ theorem
   obtain ⟨externalOperation, resultKind, imp, operationName,
       operationMatches, resultSignature, imported, inBounds, contracted,
       parameterCount, resultCount⟩ :=
-    spec.externalCall programTargetFound targetExternal callFound
+    spec.externalCallSingleton programTargetFound targetExternal callFound signature
   have operationSignature :
       externalOperation.signature =
         { params := argumentKinds, results := #[.tobject] } := by
@@ -12369,7 +12369,7 @@ theorem
   obtain ⟨externalOperation, resultKind, imp, operationName,
       operationMatches, resultSignature, imported, inBounds, contracted,
       parameterCount, resultCount⟩ :=
-    spec.externalCall programTargetFound targetExternal callFound
+    spec.externalCallSingleton programTargetFound targetExternal callFound signature
   have operationSignature :
       externalOperation.signature =
         { params := argumentKinds, results := #[.tobject] } := by
@@ -12650,7 +12650,7 @@ theorem
   obtain ⟨externalOperation, resultKind, imp, operationName,
       operationMatches, resultSignature, imported, inBounds, contracted,
       parameterCount, resultCount⟩ :=
-    spec.externalCall programTargetFound targetExternal callFound
+    spec.externalCallSingleton programTargetFound targetExternal callFound signature
   have operationSignature :
       externalOperation.signature = {
         params := argumentKinds

@@ -311,11 +311,12 @@ def writeLiveHeader (state : MemoryState) (address : Word32) (header : Header) :
   let memory ← liftMemory <| header.write state.memory address
   return { state with memory }
 
-/-- Concrete nonrecursive increment. Promoted tags retain semantic tagged
-behavior even though their physical word classifies as a heap address.
-Persistent and sticky-frozen objects are no-ops; increments that would exceed
-`stickyRefCountThreshold` (`2^31 - 1`) transition cleanly to `frozenRefCount`
-(`0x80000000`) without wrapping or trapping. -/
+/-- Concrete reference-count increment. Checked increments treat immediate
+tagged references, promoted tags, and the erased zero sentinel as no-ops,
+matching `decrementReferenceOnce` and `Spec.retains`; unchecked increments
+reject them. Persistent and sticky-frozen objects are no-ops; increments that
+would exceed `stickyRefCountThreshold` (`2^31 - 1`) transition cleanly to
+`frozenRefCount` (`0x80000000`) without wrapping or trapping. -/
 def incrementReference (state : MemoryState) (object : Word32)
     (amount : Nat) (check : Bool) : Except ConcreteError MemoryState := do
   match object.classify with
@@ -333,7 +334,9 @@ def incrementReference (state : MemoryState) (object : Word32)
       else
         writeLiveHeader state object
           { header with refCount := frozenRefCount }
-  | .sentinel | .invalid => throw (.source .expectedObject)
+  | .sentinel =>
+      if check then return state else throw (.source .expectedObject)
+  | .invalid => throw (.source .expectedObject)
 
 /-- Concrete FIR boxing. `UInt64`, `USize`, `Float32`, and `Float` follow
 upstream's heap-only type-specific APIs. Other integer kinds use the source
