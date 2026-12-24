@@ -590,4 +590,132 @@ theorem CodeImage.scalarUInt8_twoCase_second_segment
   exact ⟨sourceStep, ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
     (by omega) targetRun branchImage time⟩⟩
 
+/-- A direct scalar return inside one case label still reaches the machine's
+list-valued terminal callback. Return unwinds the structured label before
+the halted state invokes the callback. -/
+theorem target_return_one_case_label {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    {store : Wasm.Store σ} {locals : Wasm.Locals} {index : Nat}
+    {word : UInt32} {rest : Wasm.Program}
+    (found : locals.get index = some (.i32 word)) (empty : locals.values = []) :
+    atTime (fun n state => targetStepWithTerminal isAtomic trace terminal classify mod env n state)
+      ⟨store, .running locals [.localGet index, .ret], [.label 0 [] rest]⟩ 5 =
+      .inl (terminal store [.i32 word]) := by
+  let machine := fun n state =>
+    targetStepWithTerminal isAtomic trace terminal classify mod env n state
+  let s1 : StructuredWasmState σ :=
+    ⟨store, .running {locals with values := [.i32 word]} [.ret], [.label 0 [] rest]⟩
+  let s2 : StructuredWasmState σ := ⟨store, .returning [.i32 word], [.label 0 [] rest]⟩
+  let s3 : StructuredWasmState σ := ⟨store, .returning [.i32 word], []⟩
+  let s4 : StructuredWasmState σ := ⟨store, .halted [.i32 word], []⟩
+  have load : Wasm.execOne 1 mod store locals (.localGet index) env =
+      .Fallthrough store {locals with values := [.i32 word]} := by
+    simp only [Wasm.execOne.eq_def, found, empty]
+  have step0 : machine 0
+      ⟨store, .running locals [.localGet index, .ret], [.label 0 [] rest]⟩ = .inr s1 := by
+    simp [machine, s1, targetStepWithTerminal, getAtomic index, load]
+  have step1 : machine 1 s1 = .inr s2 := by
+    simp [machine, s1, s2, targetStepWithTerminal]
+  have step2 : machine 2 s2 = .inr s3 := by
+    simp [machine, s2, s3, targetStepWithTerminal]
+  have step3 : machine 3 s3 = .inr s4 := by
+    simp [machine, s3, s4, targetStepWithTerminal]
+  have step4 : machine 4 s4 = .inl (terminal store [.i32 word]) := by
+    simp [machine, s4, targetStepWithTerminal]
+  have at1 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret], [.label 0 [] rest]⟩ 1 = .inr s1 := by
+    rw [show (1 : Nat) = 0 + 1 by omega, atTime_succ, atTime_zero]
+    exact step0
+  have at2 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret], [.label 0 [] rest]⟩ 2 = .inr s2 := by
+    rw [show (2 : Nat) = 1 + 1 by omega, atTime_succ, at1]
+    exact step1
+  have at3 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret], [.label 0 [] rest]⟩ 3 = .inr s3 := by
+    rw [show (3 : Nat) = 2 + 1 by omega, atTime_succ, at2]
+    exact step2
+  have at4 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret], [.label 0 [] rest]⟩ 4 = .inr s4 := by
+    rw [show (4 : Nat) = 3 + 1 by omega, atTime_succ, at3]
+    exact step3
+  rw [show (5 : Nat) = 4 + 1 by omega, atTime_succ, at4]
+  exact step4
+
+/-- The same direct return unwinds the two nested labels emitted for the
+second arm of the compiler's two-alternative comparison chain. -/
+theorem target_return_two_case_labels {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    {store : Wasm.Store σ} {locals : Wasm.Locals} {index : Nat}
+    {word : UInt32} {innerRest outerRest : Wasm.Program}
+    (found : locals.get index = some (.i32 word)) (empty : locals.values = []) :
+    atTime (fun n state => targetStepWithTerminal isAtomic trace terminal classify mod env n state)
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ 6 =
+      .inl (terminal store [.i32 word]) := by
+  let machine := fun n state =>
+    targetStepWithTerminal isAtomic trace terminal classify mod env n state
+  let s1 : StructuredWasmState σ :=
+    ⟨store, .running {locals with values := [.i32 word]} [.ret],
+      [.label 0 [] innerRest, .label 0 [] outerRest]⟩
+  let s2 : StructuredWasmState σ :=
+    ⟨store, .returning [.i32 word], [.label 0 [] innerRest, .label 0 [] outerRest]⟩
+  let s3 : StructuredWasmState σ :=
+    ⟨store, .returning [.i32 word], [.label 0 [] outerRest]⟩
+  let s4 : StructuredWasmState σ := ⟨store, .returning [.i32 word], []⟩
+  let s5 : StructuredWasmState σ := ⟨store, .halted [.i32 word], []⟩
+  have load : Wasm.execOne 1 mod store locals (.localGet index) env =
+      .Fallthrough store {locals with values := [.i32 word]} := by
+    simp only [Wasm.execOne.eq_def, found, empty]
+  have step0 : machine 0
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ = .inr s1 := by
+    simp [machine, s1, targetStepWithTerminal, getAtomic index, load]
+  have step1 : machine 1 s1 = .inr s2 := by
+    simp [machine, s1, s2, targetStepWithTerminal]
+  have step2 : machine 2 s2 = .inr s3 := by
+    simp [machine, s2, s3, targetStepWithTerminal]
+  have step3 : machine 3 s3 = .inr s4 := by
+    simp [machine, s3, s4, targetStepWithTerminal]
+  have step4 : machine 4 s4 = .inr s5 := by
+    simp [machine, s4, s5, targetStepWithTerminal]
+  have step5 : machine 5 s5 = .inl (terminal store [.i32 word]) := by
+    simp [machine, s5, targetStepWithTerminal]
+  have at1 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ 1 = .inr s1 := by
+    rw [show (1 : Nat) = 0 + 1 by omega, atTime_succ, atTime_zero]
+    exact step0
+  have at2 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ 2 = .inr s2 := by
+    rw [show (2 : Nat) = 1 + 1 by omega, atTime_succ, at1]
+    exact step1
+  have at3 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ 3 = .inr s3 := by
+    rw [show (3 : Nat) = 2 + 1 by omega, atTime_succ, at2]
+    exact step2
+  have at4 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ 4 = .inr s4 := by
+    rw [show (4 : Nat) = 3 + 1 by omega, atTime_succ, at3]
+    exact step3
+  have at5 : atTime machine
+      ⟨store, .running locals [.localGet index, .ret],
+        [.label 0 [] innerRest, .label 0 [] outerRest]⟩ 5 = .inr s5 := by
+    rw [show (5 : Nat) = 4 + 1 by omega, atTime_succ, at4]
+    exact step4
+  rw [show (6 : Nat) = 5 + 1 by omega, atTime_succ, at5]
+  exact step5
+
 end FirTalos.HostedSteps
