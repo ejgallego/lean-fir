@@ -4,6 +4,7 @@ import Fir.Compiler.TargetProbes
 import Fir.Compiler.Contract
 import Fir.Compiler.ContractProbes
 import Fir.Compiler.Coverage
+import Fir.Compiler.RuntimeOps
 import Fir.Compiler.Simulation
 import Fir.Compiler.Primitives
 import Fir.Compiler.HeapRepresents
@@ -11,5 +12,6 @@ import Fir.Compiler.HeapClosures
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapClosureSteps
 import Fir.Compiler.HeapClosureCall
+import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.InventoryProbes
 import Fir.Wasm
