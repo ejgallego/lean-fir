@@ -7,6 +7,7 @@ import Fir.Compiler.Contract
 import Fir.Compiler.Simulation.Ranked
 import Fir.Wasm.LowerInversion
 import Fir.Compiler.HeapHeadroom
+import Fir.Compiler.HeapResult
 import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.PrimitiveString
@@ -21,6 +22,7 @@ import FirTalos.HostedConstructors
 import FirTalos.HostedReads
 import FirTalos.HostedTrace
 import FirTalos.HostedContinuation
+import FirTalos.HostedReturn
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -291,7 +293,7 @@ went wrong. The classifier must identify an actual resource failure to
 justify exhaustion.
 :::
 
-:::theorem "v2-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.LeanIR.Spec.step_private_world, Fir.Compiler.Simulation.tier1Evidence_of_check, Fir.Compiler.Simulation.Tier1TraceSegmentSimulation.liftFiniteOutcome, Fir.Compiler.Simulation.Tier1PublicTraceSegmentSimulation.liftPath_public_behavior_refines, FirTalos.Simulation.publicSegmentPath_runsWithTraceOutcomeWithTerminal, FirTalos.Simulation.validCut_refines_publicSourcePath, FirTalos.HostedSteps.advanceOfTime")
+:::theorem "v2-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.LeanIR.Spec.step_private_world, Fir.Compiler.Simulation.cofinalTracePath_behavior_refines, Fir.Compiler.Simulation.tier1Evidence_of_check, Fir.Compiler.Simulation.Tier1TraceSegmentSimulation.liftFiniteOutcome, Fir.Compiler.Simulation.Tier1PublicTraceSegmentSimulation.liftPath_public_behavior_refines, FirTalos.Simulation.publicSegmentPath_runsWithTraceOutcomeWithTerminal, FirTalos.Simulation.validCut_refines_publicSourcePath, FirTalos.HostedSteps.advanceOfTime")
 One source step may span several target instructions. A successful local
 execution gives a segment at any absolute machine index. Given related
 endpoints and a nonempty segment for each step, concatenating the segments
@@ -328,7 +330,7 @@ the same prefix reaches the actual failing import. A matched prefix to
 the first load suffices to exclude earlier undefined behavior.
 :::
 
-:::theorem "v2-ranked-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Simulation.cofinalTracePath_behavior_refines, Fir.Compiler.Simulation.cofinal_of_rank, Fir.Compiler.Simulation.path_of_intervals, Fir.Compiler.Simulation.tier1_ranked_public_refinement")
+:::theorem "v2-ranked-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Simulation.RankedAdvance.ofSegment, Fir.Compiler.Simulation.RankedAdvance.append, Fir.Compiler.Simulation.cofinal_of_rank, Fir.Compiler.Simulation.path_of_intervals, Fir.Compiler.Simulation.tier1_ranked_public_refinement")
 A source instruction can disappear during lowering. The simulation may
 then repeat a target state at the same time if a natural number assigned
 to the source strictly decreases. An infinite source path still reaches
@@ -363,13 +365,31 @@ small run, host resolution and the imported-call observation condition.
 Persistent updates consume no instructions and decrease the source code size.
 :::
 
-:::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias")
-String equality agrees on live strings. The base mixed heap relation
-also permits a dead location to alias a live address. When both requests
-are well formed the source may refuse one and return one for the other,
-while the target sees identical arguments. This limits the choice of heap
-relation for the host agreement theorem. It leaves reachability from a
-checked caller open.
+:::theorem "v2-owned-return" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Contract.Same.of_live, Fir.Compiler.Contract.ResultRel.of_owned_return, Fir.Compiler.Contract.source_of_owned_return, Fir.Compiler.Contract.closed_final_of_no_owned, Fir.Compiler.Contract.owned_return_refines")
+A reached return with closed ownership supplies the source termination
+and the full result comparison. The ranking on live fields also covers
+closure captures. Caller addresses survive through the address map.
+This step needs the concrete heap and value relations and genuine,
+matching cache contents. A final cut without owned roots is closed.
+:::
+
+:::theorem "v2-hosted-return" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.returnedLane_physical, FirTalos.HostedSteps.CodeImage.return_at, FirTalos.HostedSteps.CodeImage.return_refines, FirTalos.HostedSteps.CodeImage.local_return_refines")
+From a matched code boundary, the covered prefix can be followed by a
+top-level return. Loading the local, returning, halting and reading the
+result take four more steps. The combined proof covers immediate results,
+empty caller shares, no cached constants, an empty target stack and no
+enclosing frame. It assumes a kept result, successful source steps,
+small-run bounds, successful adaptation and host resolution, and the
+imported-call observation condition. Entry and general call stacks remain open.
+:::
+
+:::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveMappedStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias_fromSignature, Fir.Compiler.Primitives.stringDecEqOracleRel_liveMapped, Fir.Compiler.Primitives.StringDecEqSignature.domain, Fir.Compiler.Primitives.StringDecEqSignature.hosts")
+The base heap relation can map a dead location and a live string to the
+same address. A two-borrowed-object declaration gives well-formed requests
+that the target then cannot distinguish. Restricting the map to live cells
+and using that signature yields an admissible, frugal host pair for the
+String equality table. This leaves composition with the other primitives
+and preservation of the live mapping at calls open.
 :::
 
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
@@ -380,7 +400,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-prefix, v2-ranked-public-paths, v2-string-live, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-ranked-public-paths, v2-string-live, v2-public-paths")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
