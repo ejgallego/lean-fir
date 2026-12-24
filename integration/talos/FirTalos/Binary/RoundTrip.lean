@@ -2081,7 +2081,7 @@ private theorem assembleModule (m : Fir.Wasm.Module) (rs : List BodyRow)
       decoded.memory = (m.memory.map fun mem =>
         { pagesMin := mem.pagesMin, pagesMax := mem.pagesMax
           data := m.dataSegments.toList.map FirTalos.dataSegment }) ∧
-      decoded.extraMemories = [] ∧ decoded.tables = [] ∧
+      decoded.extraMemories = [] ∧ decoded.tables = [] ∧ decoded.elements = [] ∧ decoded.tags = [] ∧
       decoded.globals.map (·.init) = (FirTalos.globalDecls m).map (·.init) := by
   have globals : ((globalRows m).map binaryGlobal).map (·.init) =
       (FirTalos.globalDecls m).map (·.init) := by
@@ -2130,6 +2130,8 @@ structure DecodedLayout (source : Fir.Wasm.Module) (rows : List Wasm.Function)
       { name := name.toString, funcIdx := source.imports.size + n }
   extraMemories : decoded.extraMemories = []
   tables : decoded.tables = []
+  elements : decoded.elements = []
+  tags : decoded.tags = []
   globals : decoded.globals.map (·.init) = (FirTalos.globalDecls source).map (·.init)
   length : decoded.funcs.length = rows.length
   funcs : ∀ (i : Nat) (g : Wasm.Function), rows[i]? = some g →
@@ -2156,12 +2158,12 @@ theorem decodeModule_of_translated (source : Fir.Wasm.Module) (gs : List Wasm.Fu
     (fun f hf => Nat.lt_of_le_of_lt (by have := cost_le_sum functionByteBound hf; omega) bounds.code)
   have fields := emitted_moduleChoices source rs indices fs encoded
   have chain := moduleChain source rs indices bounds fs (fun r hr => ⟨(each r hr).1, (each r hr).2.1⟩)
-  obtain ⟨decoded, assembled, imports, exports, funcs, memory, extra, tables, globals⟩ :=
+  obtain ⟨decoded, assembled, imports, exports, funcs, memory, extra, tables, elements, tags, globals⟩ :=
     assembleModule source rs fs data
   have result := (encodeValidated_sections source).trans (congrArg (Except.map _) fields)
   refine ⟨_, decoded, result, encodeValidated_header _ _ result,
     decodeModule_production _ _ _ _ _ result fields chain assembled,
-    memory, imports, exports, extra, tables, globals, by simp [funcs, ← gsEq], ?_⟩
+    memory, imports, exports, extra, tables, elements, tags, globals, by simp [funcs, ← gsEq], ?_⟩
   intro i g found
   simp only [← gsEq, List.getElem?_map] at found
   cases pos : rs[i]? with

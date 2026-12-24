@@ -165,6 +165,13 @@ private theorem core_execution_eq {α : Type} {adapted decoded : Wasm.Module}
     exact ⟨step, program, run_eq_of_exec_eq agreement env (fuel + 1) program
       (by intros; simpa only [runTail] using ihRun _ _ _)⟩
 
+/-- Every call has the same result in both modules, for each amount of fuel. -/
+theorem run_eq_of_coreModuleAgreement {α : Type} {adapted decoded : Wasm.Module}
+    (agreement : CoreModuleAgreement adapted decoded) (env : HostEnv α)
+    (fuel entry : Nat) (store : Store α) (args : List Wasm.Value) :
+    run fuel adapted entry store args env = run fuel decoded entry store args env :=
+  (core_execution_eq agreement env fuel).2.2 entry store args
+
 /-- Direct-call executions preserve the complete final store and result
 through type-index annotation and the decoder's dead terminal padding. -/
 theorem terminatesWith_of_decodedCoreModule {α : Type}
@@ -175,7 +182,7 @@ theorem terminatesWith_of_decodedCoreModule {α : Type}
     TerminatesWith env decoded entry store args post := by
   obtain ⟨fuel, runs⟩ := execution
   refine ⟨fuel, fun n hn => ?_⟩
-  rw [← (core_execution_eq agreement env n).2.2 entry store args]
+  rw [← run_eq_of_coreModuleAgreement agreement env n entry store args]
   exact runs n hn
 
 end FirTalos.Binary.Transport
