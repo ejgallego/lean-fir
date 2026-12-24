@@ -75,6 +75,15 @@ theorem encode_eq_encodeValidated_of_valid (source : Fir.Wasm.Module)
   unfold Fir.Wasm.Emit.encode Fir.Wasm.Emit.encodeValidated
   simp [encodeCore, valid, Bind.bind, Except.bind]
 
+theorem encode_success_valid (source : Fir.Wasm.Module) (bytes : ByteArray)
+    (encoded : Fir.Wasm.Emit.encode source = .ok bytes) :
+    Fir.Wasm.validateModule source = .ok () := by
+  unfold Fir.Wasm.Emit.encode at encoded
+  cases valid : Fir.Wasm.validateModule source with
+  | error error =>
+      simp [encodeCore, valid, Bind.bind, Except.bind] at encoded
+  | ok _ => simp
+
 theorem encodedClosedModule_decodes_withoutImports
     (source : Fir.Wasm.Module) (adapted : FirTalos.AdaptedModule)
     (valid : Fir.Wasm.validateModule source = .ok ())
@@ -177,8 +186,7 @@ theorem reserveRange_hasMemory
   repeat' first
     | split at success
     | simp_all [Bind.bind, Except.bind, throw_eq_error]
-  all_goals
-    simpa using validateOutput_hasMemory _ final (by simp) success
+  simpa using validateOutput_hasMemory _ final (by simp) success
 
 theorem residentReportLink_hasMemory
     (config : Fir.Wasm.Emit.ResidentPanicReport.Config)
@@ -257,8 +265,7 @@ theorem compileBinary_success_has_closed_encoded_module
 /-- The successful production encoder is decoded by the concrete Talos
 adapter on modules satisfying these explicit round-trip side conditions. -/
 def closedModuleAdapterRoundTrip (source : Fir.Wasm.Module) : Prop :=
-  ∃ adapted, Fir.Wasm.validateModule source = .ok () ∧
-    FirTalos.adapt source = .ok adapted ∧
+  ∃ adapted, FirTalos.adapt source = .ok adapted ∧
     ModuleIndexAgreement source ∧ ModuleInstructionsFit source ∧ ModuleByteBounds source
 
 theorem compileBinary_success_decodes_closed_of_roundTrip
@@ -269,7 +276,8 @@ theorem compileBinary_success_decodes_closed_of_roundTrip
     ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = [] := by
   obtain ⟨source, sourceImports, sourceMemory, encoded⟩ :=
     compileBinary_success_has_closed_encoded_module program entries bytes success
-  obtain ⟨adapted, valid, adapt, indices, fits, bounds⟩ :=
+  have valid := encode_success_valid source bytes encoded
+  obtain ⟨adapted, adapt, indices, fits, bounds⟩ :=
     roundTrip source sourceImports encoded
   exact encodedClosedModule_decodes_withoutImports source adapted valid adapt indices fits bounds
     (Or.inr sourceMemory) sourceImports bytes encoded
