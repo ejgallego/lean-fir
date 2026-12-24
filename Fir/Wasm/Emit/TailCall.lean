@@ -134,6 +134,26 @@ termination_by instruction => sizeOf instruction
 decreasing_by all_goals simp_wf <;> omega
 end
 
+private theorem analyzeInstruction_simpleFallthrough_of_checked
+    (localNames assigned needsInitialization : FVarNames)
+    (context : CheckContext) (stack : OperandStack)
+    (instruction : Instruction) (flow : Flow)
+    (simple : instruction.hasSimpleFallthrough)
+    (checked : checkInstruction context (some stack) instruction = .ok flow) :
+    (analyzeInstruction localNames assigned needsInitialization instruction).fallthrough.isSome =
+      flow.fallthrough.isSome := by
+  have analyzedSome :
+      (analyzeInstruction localNames assigned needsInitialization instruction).fallthrough.isSome =
+        true := by
+    cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
+    all_goals try contradiction
+    all_goals
+      simp [analyzeInstruction]
+      try split <;> rfl
+  have checkedSome := Fir.Wasm.checkInstruction_fallthrough_some_of_simple
+    context stack instruction simple flow checked
+  rw [analyzedSome, checkedSome]
+
 private def localsNeedingInitialization (function : Function) : FVarNames :=
   let localNames := functionLocalNames function
   let empty := Std.HashSet.emptyWithCapacity function.locals.size

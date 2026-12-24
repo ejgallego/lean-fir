@@ -1,4 +1,5 @@
 import Fir.Wasm.Emit.Binary
+import Fir.Wasm.RuntimeOpLaws
 
 /-!
 # Exports of cached constants
@@ -37,6 +38,63 @@ private def freshEvaluator (module : Module) (name : Name) : Name :=
       | _ => n
     .num stem next
 
+private def evaluatorSuffixStep (stem : Name) (n : Nat) (candidate : Name) : Nat :=
+  match candidate with
+  | .num parent i => if parent == stem then max n (i + 1) else n
+  | _ => n
+
+private theorem evaluatorSuffix_member_bound (used : Array Name) (stem : Name) (i : Nat)
+    (member : Name.num stem i ∈ used) :
+    i + 1 ≤ used.foldl (init := 0) (evaluatorSuffixStep stem) := by
+  have memberList : Name.num stem i ∈ used.toList := by simpa using member
+  obtain ⟨leftPart, rightPart, usedEq⟩ := List.mem_iff_append.mp memberList
+  rw [← Array.foldl_toList]
+  rw [usedEq, List.foldl_append, List.foldl_cons]
+  have hit : i + 1 ≤ evaluatorSuffixStep stem (leftPart.foldl (evaluatorSuffixStep stem) 0)
+      (.num stem i) := by
+    simpa [evaluatorSuffixStep] using
+      (Nat.le_max_right (leftPart.foldl (evaluatorSuffixStep stem) 0) (i + 1))
+  have suffixMonotone : ∀ (xs : List Name) (start : Nat),
+      start ≤ xs.foldl (evaluatorSuffixStep stem) start := by
+    intro xs
+    induction xs with
+    | nil => intro start; exact Nat.le_refl _
+    | cons candidate rest ih =>
+        intro start
+        simp only [List.foldl_cons]
+        exact Nat.le_trans (by
+          cases candidate with
+          | anonymous => exact Nat.le_refl _
+          | str parent part => exact Nat.le_refl _
+          | num parent i =>
+              cases same : parent == stem <;>
+                simp [evaluatorSuffixStep, same] <;> omega) (ih _)
+  exact Nat.le_trans hit (suffixMonotone rightPart
+    (evaluatorSuffixStep stem (leftPart.foldl (evaluatorSuffixStep stem) 0) (.num stem i)))
+
+/-- Fresh evaluator names do not collide with the functions or declaration
+names used to choose them. -/
+private theorem freshEvaluator_not_used (module : Module) (name : Name) :
+    freshEvaluator module name ∉
+      (module.functions.map (·.name) ++ module.imports.filterMap (·.declaration?)) := by
+  let stem := evaluateName name
+  let used := module.functions.map (·.name) ++ module.imports.filterMap (·.declaration?)
+  change (if !used.contains stem then stem else
+      .num stem (used.foldl (init := 0) (evaluatorSuffixStep stem))) ∉ used
+  cases collision : used.contains stem with
+  | false =>
+    simp
+    intro member
+    have present : used.contains stem = true := Array.contains_eq_true_of_mem member
+    rw [collision] at present
+    contradiction
+  | true =>
+    simp
+    intro member
+    have bound := evaluatorSuffix_member_bound used stem
+      (used.foldl (init := 0) (evaluatorSuffixStep stem)) member
+    exact Nat.not_succ_le_self _ bound
+
 /-- Read slot `slot`, after filling it if necessary. -/
 def loadBody (name : Name) (slot : Nat) (kind : AbiKind)
     (evaluator : Name := evaluateName name) : List Instruction := [
@@ -50,6 +108,59 @@ def loadBody (name : Name) (slot : Nat) (kind : AbiKind)
       .globalSet (2 * slot) .uint32],
   .globalGet (2 * slot + 1) kind,
   .ret]
+
+private theorem setThenPush_preserves_cacheGuard
+    (module : Module) (stepName target : Name) (index slot : Nat) (kind : AbiKind)
+    (selectedBelow : index < module.functions.size)
+    (targetRow : ∃ function ∈ module.functions, function.name = target)
+    (guard : ∀ function ∈ module.functions, function.name = target →
+      ∃ valueKind, function.results = #[valueKind] ∧
+        RuntimeOp.cacheSet target valueKind ∈ module.runtimeOperations) :
+    ∀ function ∈ (module.functions.setIfInBounds index
+        { name := module.functions[index]!.name,
+          params := module.functions[index]!.params,
+          results := module.functions[index]!.results,
+          locals := #[],
+          body := loadBody stepName slot kind (freshEvaluator module stepName) }).push
+        { name := freshEvaluator module stepName,
+          params := module.functions[index]!.params,
+          results := module.functions[index]!.results,
+          locals := module.functions[index]!.locals,
+          body := module.functions[index]!.body },
+      function.name = target →
+      ∃ valueKind, function.results = #[valueKind] ∧
+        RuntimeOp.cacheSet target valueKind ∈ module.runtimeOperations := by
+  intro function functionMember functionName
+  rcases Array.mem_push.mp functionMember with fromUpdated | evaluatorEq
+  · rcases Array.mem_or_eq_of_mem_setIfInBounds fromUpdated with oldMember | loadEq
+    · exact guard function oldMember functionName
+    · subst function
+      have selectedMember : module.functions[index]! ∈ module.functions := by
+        have ordinary : module.functions[index]? = some module.functions[index] :=
+          Array.getElem?_eq_some_getElem module.functions index selectedBelow
+        have bang : module.functions[index]? = some module.functions[index]! :=
+          Array.getElem?_eq_some_getElem! module.functions index selectedBelow
+        exact Array.mem_iff_getElem.mpr ⟨index, selectedBelow,
+          Option.some.inj (ordinary.symm.trans bang)⟩
+      have selectedMatches : module.functions[index]!.name = target := by
+        simpa using functionName
+      obtain ⟨valueKind, resultShape, operationMember⟩ :=
+        guard module.functions[index]! selectedMember selectedMatches
+      refine ⟨valueKind, ?_, operationMember⟩
+      simp [resultShape]
+  · subst function
+    have targetUsed : target ∈
+        (module.functions.map (·.name) ++ module.imports.filterMap (·.declaration?)) := by
+      rcases targetRow with ⟨old, oldMember, oldName⟩
+      have mapped : old.name ∈ module.functions.map (·.name) :=
+        Array.mem_map_of_mem oldMember
+      have mappedTarget : target ∈ module.functions.map (·.name) := by
+        rw [oldName] at mapped
+        exact mapped
+      exact Array.mem_append.mpr (Or.inl mappedTarget)
+    have freshEq : freshEvaluator module stepName = target := by
+      simpa using functionName
+    exact False.elim ((freshEvaluator_not_used module stepName) (freshEq.symm ▸ targetUsed))
 
 /-- Extract the sole ABI result lane of a cached constant function. -/
 private def singletonResult? (results : Array AbiKind) : Option AbiKind :=
@@ -97,6 +208,16 @@ private def routeOne (module : Module) (name : Name) : Except String Module := d
 /-- Route the given exports through their cache slots. -/
 def route (module : Module) (exports : Array Name) : Except String Module :=
   exports.foldlM routeOne module
+
+def RouteNamesHaveRows (module : Module) (names : List Name) : Prop :=
+  ∀ target ∈ names, ∃ function ∈ module.functions, function.name = target
+
+def RouteNamesHaveCacheGuard (module : Module) (initializers : Array Name)
+    (names : List Name) : Prop :=
+  ∀ target ∈ names, target ∈ initializers →
+    ∀ function ∈ module.functions, function.name = target →
+      ∃ kind, function.results = #[kind] ∧
+        RuntimeOp.cacheSet target kind ∈ module.runtimeOperations
 
 private def sample : Module := {
   imports := #[runtimeImport 0 (.cacheSet `constant .tobject)]
@@ -170,6 +291,141 @@ private def functionShape (function : Fir.Wasm.Function) :=
 private def functionShapeAt (functions : Array Fir.Wasm.Function) (index : Nat) :=
   functions[index]?.map functionShape
 
+/-- A route step cannot fail when every matching internal initializer already
+has the singleton result and cache-set operation that the route installs. -/
+theorem routeOne_success_of_guard
+    (module : Module) (name : Name)
+    (guard : ∀ function ∈ module.functions, function.name = name →
+      ∃ kind, function.results = #[kind] ∧
+        RuntimeOp.cacheSet name kind ∈ module.runtimeOperations) :
+    ∃ out, routeOne module name = .ok out := by
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none => exact ⟨module, by simp [routeOne, slotFound, pure, Except.pure]⟩
+  | some slot =>
+      cases functionFound : module.functions.findIdx? (·.name == name) with
+      | none => exact ⟨module, by simp [routeOne, slotFound, functionFound, pure, Except.pure]⟩
+      | some index =>
+          obtain ⟨indexBelow, nameEq, _⟩ :=
+            Array.findIdx?_eq_some_iff_getElem.mp functionFound
+          have bangEq : module.functions[index]! = module.functions[index] := by
+            have bang := Array.getElem?_eq_some_getElem! module.functions index indexBelow
+            have ordinary := Array.getElem?_eq_some_getElem module.functions index indexBelow
+            exact Option.some.inj (bang.symm.trans ordinary)
+          have nameMatches : module.functions[index]!.name = name := by
+            rw [bangEq]
+            exact beq_iff_eq.mp nameEq
+          have functionMember : module.functions[index]! ∈ module.functions := by
+            have memberList : module.functions[index]! ∈ module.functions.toList := by
+              rw [bangEq]
+              exact Array.getElem_mem_toList indexBelow
+            exact Array.mem_toList_iff.mp memberList
+          obtain ⟨kind, resultShape, operationMember⟩ :=
+            guard module.functions[index]! functionMember nameMatches
+          have resultKind : singletonResult? module.functions[index]!.results = some kind := by
+            rw [resultShape]
+            rfl
+          cases routeResult : routeOne module name with
+          | error error =>
+              simp [routeOne, slotFound, functionFound, resultKind, operationMember,
+                pure, Except.pure] at routeResult
+              split at routeResult
+              · split at routeResult <;> cases routeResult
+              · cases routeResult
+          | ok out => exact ⟨out, rfl⟩
+
+/-- A successful cache-route step does not change the required runtime-operation
+table. -/
+theorem routeOne_preserves_runtimeOperations
+    (module : Module) (name : Name) (out : Module)
+    (routed : routeOne module name = .ok out) :
+    out.runtimeOperations = module.runtimeOperations := by
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none =>
+      simp [routeOne, slotFound] at routed
+      injection routed with outEq
+      subst out
+      rfl
+  | some slot =>
+      cases functionFound : module.functions.findIdx? (·.name == name) with
+      | none =>
+          simp [routeOne, slotFound, functionFound] at routed
+          injection routed with outEq
+          subst out
+          rfl
+      | some index =>
+          cases resultKind : singletonResult? module.functions[index]!.results with
+          | none => simp [routeOne, slotFound, functionFound, resultKind] at routed
+          | some kind =>
+              cases operation : module.runtimeOperations.contains (.cacheSet name kind) with
+              | false =>
+                  have operationAbsent :
+                      ¬ RuntimeOp.cacheSet name kind ∈ module.runtimeOperations := by
+                    intro present
+                    have contains : module.runtimeOperations.contains (.cacheSet name kind) = true :=
+                      Array.contains_eq_true_of_mem present
+                    rw [operation] at contains
+                    contradiction
+                  simp [routeOne, slotFound, functionFound, resultKind, operationAbsent] at routed
+                  exfalso
+                  change Except.error _ = Except.ok out at routed
+                  cases routed
+              | true =>
+                  have operationPresent :
+                      RuntimeOp.cacheSet name kind ∈ module.runtimeOperations :=
+                    Array.mem_of_contains_eq_true operation
+                  simp [routeOne, slotFound, functionFound, resultKind, operationPresent] at routed
+                  split at routed
+                  · split at routed <;> injection routed with outEq <;> subst out <;> rfl
+                  · injection routed with outEq
+                    subst out
+                    rfl
+
+/-- The cache route retains its initializer-name table. -/
+theorem routeOne_preserves_initializers
+    (module : Module) (name : Name) (out : Module)
+    (routed : routeOne module name = .ok out) :
+    out.initializers = module.initializers := by
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none =>
+      simp [routeOne, slotFound] at routed
+      injection routed with outEq
+      subst out
+      rfl
+  | some slot =>
+      cases functionFound : module.functions.findIdx? (·.name == name) with
+      | none =>
+          simp [routeOne, slotFound, functionFound] at routed
+          injection routed with outEq
+          subst out
+          rfl
+      | some index =>
+          cases resultKind : singletonResult? module.functions[index]!.results with
+          | none => simp [routeOne, slotFound, functionFound, resultKind] at routed
+          | some kind =>
+              cases operation : module.runtimeOperations.contains (.cacheSet name kind) with
+              | false =>
+                  have operationAbsent :
+                      ¬ RuntimeOp.cacheSet name kind ∈ module.runtimeOperations := by
+                    intro present
+                    have contains : module.runtimeOperations.contains (.cacheSet name kind) = true :=
+                      Array.contains_eq_true_of_mem present
+                    rw [operation] at contains
+                    contradiction
+                  simp [routeOne, slotFound, functionFound, resultKind, operationAbsent] at routed
+                  exfalso
+                  change Except.error _ = Except.ok out at routed
+                  cases routed
+              | true =>
+                  have operationPresent :
+                      RuntimeOp.cacheSet name kind ∈ module.runtimeOperations :=
+                    Array.mem_of_contains_eq_true operation
+                  simp [routeOne, slotFound, functionFound, resultKind, operationPresent] at routed
+                  split at routed
+                  · split at routed <;> injection routed with outEq <;> subst out <;> rfl
+                  · injection routed with outEq
+                    subst out
+                    rfl
+
 private theorem setThenPush_preserves_functionShape
     (functions : Array Fir.Wasm.Function) (selected index : Nat)
     (load evaluator : Fir.Wasm.Function)
@@ -216,12 +472,22 @@ theorem routeOne_preserves_functionShape
           (Array.findIdx?_eq_some_iff_findIdx_eq.mp functionFound).1
         cases operation : module.runtimeOperations.contains (.cacheSet name kind) with
         | false =>
-            simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+            have operationAbsent :
+                ¬ RuntimeOp.cacheSet name kind ∈ module.runtimeOperations := by
+              intro member
+              have present : module.runtimeOperations.contains (.cacheSet name kind) = true :=
+                Array.contains_eq_true_of_mem member
+              rw [operation] at present
+              contradiction
+            simp [routeOne, slotFound, functionFound, resultKind, operationAbsent] at routed
             exfalso
             change Except.error _ = Except.ok out at routed
             cases routed
         | true =>
-            simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+            have operationPresent :
+                RuntimeOp.cacheSet name kind ∈ module.runtimeOperations :=
+              Array.mem_of_contains_eq_true operation
+            simp [routeOne, slotFound, functionFound, resultKind, operationPresent] at routed
             split at routed
             · split at routed
               · injection routed with outEq
@@ -289,6 +555,221 @@ theorem routeOne_functionSize_le
       exact (Nat.not_le_of_gt shorter) sizeLe'
     rw [outAtNone] at row
     exact False.elim (sourceAtSome row.symm)
+
+private theorem routeOne_preserves_namedRow
+    (module : Module) (name target : Name) (out : Module)
+    (routed : routeOne module name = .ok out)
+    (oldMember : ∃ function ∈ module.functions, function.name = target) :
+    ∃ function ∈ out.functions, function.name = target := by
+  obtain ⟨old, oldMember, oldName⟩ := oldMember
+  obtain ⟨index, below, oldAt⟩ := Array.mem_iff_getElem.mp oldMember
+  have rowShape := routeOne_preserves_functionShape module name index out routed below
+  unfold functionShapeAt at rowShape
+  have oldAt? : module.functions[index]? = some old := by
+    simpa [oldAt] using Array.getElem?_eq_some_getElem module.functions index below
+  rw [oldAt?] at rowShape
+  cases newAt : out.functions[index]? with
+  | none => simp [newAt] at rowShape
+  | some current =>
+      have sameShape : functionShape current = functionShape old :=
+        Option.some.inj (by simpa [newAt] using rowShape)
+      have sameName : current.name = old.name := by
+        simpa [functionShape] using congrArg Prod.fst sameShape
+      have outBelow : index < out.functions.size :=
+        Nat.lt_of_lt_of_le below (routeOne_functionSize_le module name out routed)
+      have currentAt : out.functions[index] = current :=
+        Option.some.inj ((Array.getElem?_eq_some_getElem out.functions index outBelow).symm.trans newAt)
+      exact ⟨current, Array.mem_iff_getElem.mpr ⟨index, outBelow, currentAt⟩,
+        sameName.trans oldName⟩
+
+private theorem routeOne_success_of_routeGuard
+    (module : Module) (name : Name) (initializers : Array Name) (names : List Name)
+    (rows : RouteNamesHaveRows module names)
+    (guard : RouteNamesHaveCacheGuard module initializers names)
+    (stepMember : name ∈ names)
+    (initializersEq : module.initializers = initializers) :
+    ∃ out, routeOne module name = .ok out := by
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none => exact ⟨module, by simp [routeOne, slotFound, pure, Except.pure]⟩
+  | some slot =>
+      have stepInitializer : name ∈ initializers := by
+        have inModule : name ∈ module.initializers := by
+          obtain ⟨below, nameEq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp slotFound
+          exact Array.mem_iff_getElem.mpr ⟨slot, below, beq_iff_eq.mp nameEq⟩
+        simpa [initializersEq] using inModule
+      have stepRow := rows name stepMember
+      cases functionFound : module.functions.findIdx? (·.name == name) with
+      | none =>
+          have any : module.functions.any (fun function => function.name == name) = true :=
+            Array.any_eq_true'.mpr (by
+              obtain ⟨function, member, functionName⟩ := stepRow
+              exact ⟨function, member, by simp [functionName]⟩)
+          have foundIsSome :
+              (module.functions.findIdx? (·.name == name)).isSome = true := by
+            simpa [Array.findIdx?_isSome] using any
+          rw [functionFound] at foundIsSome
+          simp at foundIsSome
+      | some index =>
+          obtain ⟨selectedBelow, selectedNameEq, _⟩ :=
+            Array.findIdx?_eq_some_iff_getElem.mp functionFound
+          have selectedName : module.functions[index]!.name = name :=
+            by
+              have bangEq : module.functions[index]! = module.functions[index] := by
+                exact Option.some.inj ((Array.getElem?_eq_some_getElem! module.functions index selectedBelow).symm.trans
+                  (Array.getElem?_eq_some_getElem module.functions index selectedBelow))
+              rw [bangEq]
+              exact beq_iff_eq.mp selectedNameEq
+          have selectedMember : module.functions[index]! ∈ module.functions := by
+            have ordinary := Array.getElem?_eq_some_getElem module.functions index selectedBelow
+            have bang := Array.getElem?_eq_some_getElem! module.functions index selectedBelow
+            exact Array.mem_iff_getElem.mpr ⟨index, selectedBelow,
+              Option.some.inj (ordinary.symm.trans bang)⟩
+          obtain ⟨kind, resultShape, operationMember⟩ :=
+            guard name stepMember stepInitializer module.functions[index]! selectedMember selectedName
+          have resultKind : singletonResult? module.functions[index]!.results = some kind := by
+            rw [resultShape]
+            rfl
+          exact routeOne_success_of_guard module name (by
+            intro function member functionName
+            exact guard name stepMember stepInitializer function member functionName)
+
+/-- A successful route step preserves the existence of every requested
+function row and the singleton/cache-operation facts for requested names that
+were initializers at the start of the route. -/
+private theorem routeOne_preserves_routeGuard
+    (module : Module) (name : Name) (out : Module) (initializers : Array Name)
+    (names : List Name)
+    (rows : RouteNamesHaveRows module names)
+    (guard : RouteNamesHaveCacheGuard module initializers names)
+    (stepMember : name ∈ names)
+    (initializersEq : module.initializers = initializers)
+    (routed : routeOne module name = .ok out) :
+    RouteNamesHaveRows out names ∧
+      RouteNamesHaveCacheGuard out initializers names ∧ out.initializers = initializers := by
+  have outInitializers : out.initializers = module.initializers :=
+    routeOne_preserves_initializers module name out routed
+  have outOps : out.runtimeOperations = module.runtimeOperations :=
+    routeOne_preserves_runtimeOperations module name out routed
+  have stepRow := rows name stepMember
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none =>
+      simp [routeOne, slotFound] at routed
+      injection routed with outEq
+      subst out
+      exact ⟨rows, guard, initializersEq⟩
+  | some slot =>
+      have stepInitializer : name ∈ initializers := by
+        have inModule : name ∈ module.initializers := by
+          obtain ⟨below, nameEq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp slotFound
+          exact Array.mem_iff_getElem.mpr ⟨slot, below, beq_iff_eq.mp nameEq⟩
+        simpa [initializersEq] using inModule
+      cases functionFound : module.functions.findIdx? (·.name == name) with
+      | none =>
+          have any : module.functions.any (fun function => function.name == name) = true :=
+            Array.any_eq_true'.mpr (by
+              obtain ⟨function, member, functionName⟩ := stepRow
+              exact ⟨function, member, by simp [functionName]⟩)
+          have foundIsSome :
+              (module.functions.findIdx? (·.name == name)).isSome = true := by
+            simpa [Array.findIdx?_isSome] using any
+          rw [functionFound] at foundIsSome
+          simp at foundIsSome
+      | some index =>
+          obtain ⟨selectedBelow, selectedNameEq, _⟩ :=
+            Array.findIdx?_eq_some_iff_getElem.mp functionFound
+          have selectedName : module.functions[index]!.name = name := by
+            have bangEq : module.functions[index]! = module.functions[index] := by
+              exact Option.some.inj ((Array.getElem?_eq_some_getElem! module.functions index selectedBelow).symm.trans
+                (Array.getElem?_eq_some_getElem module.functions index selectedBelow))
+            rw [bangEq]
+            exact beq_iff_eq.mp selectedNameEq
+          have selectedMember : module.functions[index]! ∈ module.functions := by
+            have ordinary := Array.getElem?_eq_some_getElem module.functions index selectedBelow
+            have bang := Array.getElem?_eq_some_getElem! module.functions index selectedBelow
+            exact Array.mem_iff_getElem.mpr ⟨index, selectedBelow,
+              Option.some.inj (ordinary.symm.trans bang)⟩
+          obtain ⟨kind, resultShape, operationMember⟩ :=
+            guard name stepMember stepInitializer module.functions[index]! selectedMember selectedName
+          have resultKind : singletonResult? module.functions[index]!.results = some kind := by
+            rw [resultShape]
+            rfl
+          have operationPresent : RuntimeOp.cacheSet name kind ∈ module.runtimeOperations :=
+            operationMember
+          have preservedRows : RouteNamesHaveRows out names := by
+            intro target member
+            exact routeOne_preserves_namedRow module name target out routed (rows target member)
+          simp [routeOne, slotFound, functionFound, resultKind, operationPresent] at routed
+          split at routed
+          · split at routed
+            · injection routed with outEq
+              subst out
+              exact ⟨rows, guard, initializersEq⟩
+            · injection routed with outEq
+              subst out
+              constructor
+              · exact preservedRows
+              · constructor
+                · intro target member inInitializers function functionMember functionName
+                  have targetRow := rows target member
+                  have targetGuard := guard target member inInitializers
+                  obtain ⟨resultShape, operationMember⟩ :=
+                    setThenPush_preserves_cacheGuard module name target index slot kind
+                      selectedBelow targetRow targetGuard function functionMember functionName
+                  exact ⟨resultShape, outOps ▸ operationMember⟩
+                · simp [initializersEq]
+          · injection routed with outEq
+            subst out
+            constructor
+            · exact preservedRows
+            · constructor
+              · intro target member inInitializers function functionMember functionName
+                have targetRow := rows target member
+                have targetGuard := guard target member inInitializers
+                obtain ⟨resultShape, operationMember⟩ :=
+                  setThenPush_preserves_cacheGuard module name target index slot kind
+                    selectedBelow targetRow targetGuard function functionMember functionName
+                exact ⟨resultShape, outOps ▸ operationMember⟩
+              · simp [initializersEq]
+
+private theorem routeList_success_of_guard (names : List Name) (module : Module)
+    (initializers : Array Name)
+    (rows : RouteNamesHaveRows module names)
+    (guard : RouteNamesHaveCacheGuard module initializers names)
+    (initializersEq : module.initializers = initializers) :
+    ∃ out, names.foldlM routeOne module = .ok out := by
+  induction names generalizing module with
+  | nil => exact ⟨module, rfl⟩
+  | cons name rest ih =>
+      have stepMember : name ∈ name :: rest := by simp
+      obtain ⟨next, step⟩ := routeOne_success_of_routeGuard module name initializers
+        (name :: rest) rows guard stepMember initializersEq
+      have preserved := routeOne_preserves_routeGuard module name next initializers (name :: rest)
+        rows guard stepMember initializersEq step
+      obtain ⟨rowsNext, guardNext, nextInitializersEq⟩ := preserved
+      have restRows : RouteNamesHaveRows next rest := by
+        intro target member
+        exact rowsNext target (by simp [member])
+      have restGuard : RouteNamesHaveCacheGuard next initializers rest := by
+        intro target member cached function functionMember functionName
+        exact guardNext target (by simp [member]) cached function functionMember functionName
+      obtain ⟨out, restRouted⟩ := ih next restRows restGuard nextInitializersEq
+      refine ⟨out, ?_⟩
+      simp only [List.foldlM_cons, Bind.bind, Except.bind, step]
+      exact restRouted
+
+/-- The full route succeeds when each requested name has an original function
+row and every requested initializer row has one result and a registered
+cache-set operation. -/
+theorem route_success_of_guard (module : Module) (entries : Array Name)
+    (rows : RouteNamesHaveRows module entries.toList)
+    (guard : RouteNamesHaveCacheGuard module module.initializers entries.toList) :
+    ∃ out, route module entries = .ok out := by
+  obtain ⟨out, routed⟩ := routeList_success_of_guard entries.toList module module.initializers
+    rows guard rfl
+  exact ⟨out, by
+    change entries.foldlM routeOne module = .ok out
+    rw [← Array.foldlM_toList]
+    exact routed⟩
 
 private theorem routeList_preserves_functionShape (names : List Name)
     (module : Module) (out : Module) (index : Nat)

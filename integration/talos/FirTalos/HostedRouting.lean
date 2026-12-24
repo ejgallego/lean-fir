@@ -46,10 +46,18 @@ private theorem route_one_uncached
       | some kind =>
         cases op : src.runtimeOperations.contains (.cacheSet name kind) with
         | false =>
-          simp [routeOne, slot, found, result, op] at ok
+          have absent : Fir.Wasm.RuntimeOp.cacheSet name kind ∉ src.runtimeOperations := by
+            intro member
+            have present : src.runtimeOperations.contains (.cacheSet name kind) = true :=
+              Array.contains_eq_true_of_mem member
+            rw [op] at present
+            contradiction
+          simp [routeOne, slot, found, result, absent] at ok
           contradiction
         | true =>
-          simp [routeOne, slot, found, result, op] at ok
+          have present : Fir.Wasm.RuntimeOp.cacheSet name kind ∈ src.runtimeOperations :=
+            Array.mem_of_contains_eq_true op
+          simp [routeOne, slot, found, result, present] at ok
           split at ok
           · split at ok
             · injection ok; contradiction

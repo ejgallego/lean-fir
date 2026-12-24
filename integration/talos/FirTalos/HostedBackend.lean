@@ -552,12 +552,23 @@ private theorem routeOne_preserves_exports
           | some kind =>
               cases operation : module.runtimeOperations.contains (.cacheSet name kind) with
               | false =>
-                  simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+                  have operationAbsent :
+                      ¬ Fir.Wasm.RuntimeOp.cacheSet name kind ∈ module.runtimeOperations := by
+                    intro member
+                    have contains :
+                        module.runtimeOperations.contains (.cacheSet name kind) = true :=
+                      Array.contains_eq_true_of_mem member
+                    rw [operation] at contains
+                    contradiction
+                  simp [routeOne, slotFound, functionFound, resultKind, operationAbsent] at routed
                   exfalso
                   change Except.error _ = Except.ok out at routed
                   cases routed
               | true =>
-                  simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+                  have operationPresent :
+                      Fir.Wasm.RuntimeOp.cacheSet name kind ∈ module.runtimeOperations :=
+                    Array.mem_of_contains_eq_true operation
+                  simp [routeOne, slotFound, functionFound, resultKind, operationPresent] at routed
                   split at routed
                   · split at routed
                     · injection routed with outEq
@@ -1184,6 +1195,70 @@ theorem hostedBackend_compiles_and_resolves_of_successful_stages
         compiled := compiled
         exported := lookupResult
       }⟩
+
+private theorem hostedRouteNamesHaveRows_of_lower_success
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {lowered : Fir.Wasm.Module}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered) :
+    Fir.Wasm.Emit.CachedExport.RouteNamesHaveRows lowered entries.toList := by
+  obtain ⟨raw, rawSuccess, _imports, _exports, _initializers, _operations, functionTable⟩ :=
+    Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowerSuccess
+  obtain ⟨_wasmSupported, _entriesUnique, entriesHaveCode⟩ := supportedEntries
+  intro name member
+  obtain ⟨declaration, declarationMember, declarationName, code, isCode⟩ :=
+    entriesHaveCode name (Array.mem_toList_iff.mp member)
+  obtain ⟨function, declarationLowered⟩ := lower_success_has_code_row
+    rawSuccess declarationMember isCode
+  have functionMember := Fir.Compiler.Coverage.lower_success_emitted_function_member
+    rawSuccess declarationMember declarationLowered
+  have ⟨_params, _results, _paramsAdded, _resultsSelected, functionName,
+      _functionParams, _functionResults⟩ :=
+    Fir.Compiler.Coverage.lowerDecl_code_success_signature isCode declarationLowered
+  let rewritten := (Fir.Wasm.Emit.TailCall.rewriteFunction function).1
+  have rewrittenMember : rewritten ∈ raw.functions.map
+      fun row => (Fir.Wasm.Emit.TailCall.rewriteFunction row).1 := by
+    simpa [rewritten] using Array.mem_map_of_mem functionMember
+  rw [← functionTable] at rewrittenMember
+  have rewrittenName : rewritten.name = function.name := by
+    simpa [rewritten] using
+      (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape function).1
+  exact ⟨rewritten, rewrittenMember, rewrittenName.trans (functionName.trans declarationName)⟩
+
+/-- Supported code entries give every route target a persistent function row.
+The only remaining route premise is the producer fact that each matching
+initializer row has its singleton result and registered cache-set operation. -/
+theorem hostedBackend_route_success_of_lower_guard
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {lowered : Fir.Wasm.Module}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
+    (cacheGuard : Fir.Wasm.Emit.CachedExport.RouteNamesHaveCacheGuard
+      lowered lowered.initializers entries.toList) :
+    ∃ routed, Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed := by
+  exact Fir.Wasm.Emit.CachedExport.route_success_of_guard lowered entries
+    (hostedRouteNamesHaveRows_of_lower_success supportedEntries lowerSuccess) cacheGuard
+
+/-- The cache-route success premise can be discharged from the concrete
+lowered initializer rows. Adaptation is still required to succeed on the
+result returned by the route. -/
+theorem hostedBackend_compiles_and_resolves_of_lower_guard
+    {program : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program.program entries)
+    (entryMember : entry ∈ entries)
+    {lowered : Fir.Wasm.Module}
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program.program = .ok lowered)
+    (cacheGuard : Fir.Wasm.Emit.CachedExport.RouteNamesHaveCacheGuard
+      lowered lowered.initializers entries.toList)
+    (adaptedAfterRoute : ∀ {routed},
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed →
+      ∃ target, FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+    Nonempty (CompiledArtifact hostedBackend program.program entries entry) := by
+  obtain ⟨routed, routeSuccess⟩ := hostedBackend_route_success_of_lower_guard
+    supportedEntries lowerSuccess cacheGuard
+  obtain ⟨target, adaptedSuccess⟩ := adaptedAfterRoute routeSuccess
+  exact hostedBackend_compiles_and_resolves_of_successful_stages supportedEntries entryMember
+    lowerSuccess routeSuccess adaptedSuccess
 
 /-- Recover the checked source declaration and its exact pre-rewrite row.
 An uncached entry exposes the rewritten body at the real lookup index. -/

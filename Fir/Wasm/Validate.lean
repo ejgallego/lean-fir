@@ -974,6 +974,166 @@ def checkInstructions (context : CheckContext) (stack? : Option OperandStack) :
 
 end
 
+/-- Instructions without structured control flow or a terminator always leave
+some fallthrough when checked from a reachable operand stack. -/
+def Instruction.hasSimpleFallthrough : Instruction → Prop
+  | .block _ _ | .loop _ _ | .ifElse _ _ | .br _ | .ret | .unreachable => False
+  | _ => True
+
+private theorem fallthrough_some_of_except_map {α ε : Type} (map : α → Flow)
+    (action : Except ε α) (flow : Flow)
+    (mapSome : ∀ value, (map value).fallthrough.isSome = true)
+    (checked : map <$> action = .ok flow) : flow.fallthrough.isSome = true := by
+  cases action with
+  | error err =>
+    change Except.error err = .ok flow at checked
+    cases checked
+  | ok value =>
+    change Except.ok (map value) = .ok flow at checked
+    cases checked
+    exact mapSome value
+
+set_option maxHeartbeats 2000000 in
+/-- The single-instruction checker preserves reachability for ordinary
+instructions. This exposes the stack-shape fact needed by proofs that reason
+about control-flow fallthrough without duplicating opcode validation. -/
+theorem checkInstruction_fallthrough_some_of_simple
+    (context : CheckContext) (stack : OperandStack) (instruction : Instruction)
+    (simple : instruction.hasSimpleFallthrough)
+    (flow : Flow)
+    (checked : checkInstruction context (some stack) instruction = .ok flow) :
+    flow.fallthrough.isSome = true := by
+  cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
+  all_goals try contradiction
+  all_goals
+    simp only [checkInstruction] at checked
+    repeat' (first | split at checked | simp_all [checkUnaryPhysical,
+      checkBinaryPhysical, checkLoadPhysical, checkStorePhysical])
+    try simp_all [checkInstruction, checkUnaryPhysical, checkBinaryPhysical,
+      checkLoadPhysical, checkStorePhysical]
+  all_goals
+    try
+      change (Except.ok _ : Except SymbolicError Flow) = .ok flow at checked
+      cases checked
+      rfl
+    try
+      change (Except.error _ : Except SymbolicError Flow) = .ok flow at checked
+      cases checked
+  all_goals
+    try exact fallthrough_some_of_except_map _ _ _ (by intro; rfl) checked
+
+set_option maxHeartbeats 2000000 in
+/-- Ordinary instructions preserve the absent fallthrough after a terminator. -/
+theorem checkInstruction_fallthrough_none_of_unreachable_simple
+    (context : CheckContext) (instruction : Instruction) (flow : Flow)
+    (simple : instruction.hasSimpleFallthrough)
+    (checked : checkInstruction context none instruction = .ok flow) :
+    flow.fallthrough = none := by
+  cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
+  all_goals try contradiction
+  all_goals
+    simp_all [checkInstruction, checkUnaryPhysical, checkBinaryPhysical,
+      checkLoadPhysical, checkStorePhysical, pure, Except.pure, bind, Except.bind]
+    repeat' (first | split at checked)
+    all_goals
+      try simp_all
+      try cases checked
+      all_goals rfl
+
+set_option maxHeartbeats 2000000 in
+/-- No instruction can restore a reachable operand stack after checking has
+already entered unreachable code. -/
+theorem checkInstruction_fallthrough_none_of_unreachable
+    (context : CheckContext) (instruction : Instruction) (flow : Flow)
+    (checked : checkInstruction context none instruction = .ok flow) :
+    flow.fallthrough = none := by
+  by_cases simple : instruction.hasSimpleFallthrough
+  · exact checkInstruction_fallthrough_none_of_unreachable_simple
+      context instruction flow simple checked
+  · cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
+    all_goals try contradiction
+    case block label body =>
+      cases innerChecked : checkInstructions
+          { context with labels := { fvarId := label, stack? := none } :: context.labels }
+          none body with
+      | error err =>
+        simp [checkInstruction, innerChecked, bind, Except.bind] at checked
+      | ok innerFlow =>
+        cases innerFall : innerFlow.fallthrough with
+        | none =>
+          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+            bind, Except.bind] at checked
+          cases checked
+          rfl
+        | some output =>
+          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+            bind, Except.bind] at checked
+    case loop label body =>
+      cases innerChecked : checkInstructions
+          { context with labels := { fvarId := label, stack? := none } :: context.labels }
+          none body with
+      | error err =>
+        simp [checkInstruction, innerChecked, bind, Except.bind] at checked
+      | ok innerFlow =>
+        cases innerFall : innerFlow.fallthrough with
+        | none =>
+          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+            bind, Except.bind] at checked
+          cases checked
+          rfl
+        | some output =>
+          simp [checkInstruction, innerChecked, innerFall, pure, Except.pure,
+            bind, Except.bind] at checked
+    case ifElse thenBody elseBody =>
+      cases thenChecked : checkInstructions context none thenBody with
+      | error err =>
+        simp [checkInstruction, thenChecked, pure, Except.pure, bind, Except.bind] at checked
+      | ok thenFlow =>
+        cases elseChecked : checkInstructions context none elseBody with
+        | error err =>
+          simp [checkInstruction, thenChecked, elseChecked, pure, Except.pure,
+            bind, Except.bind] at checked
+        | ok elseFlow =>
+          cases thenFall : thenFlow.fallthrough with
+          | none =>
+            cases elseFall : elseFlow.fallthrough with
+            | none =>
+              simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                mergeFallthrough, pure, Except.pure, bind, Except.bind] at checked
+              cases checked
+              rfl
+            | some output =>
+              simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                mergeFallthrough, pure, Except.pure, bind, Except.bind] at checked
+          | some thenOutput =>
+            cases elseFall : elseFlow.fallthrough with
+            | none =>
+              simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                mergeFallthrough, pure, Except.pure, bind, Except.bind] at checked
+            | some elseOutput =>
+              cases equivalent : stackEquivalent thenOutput elseOutput with
+              | false =>
+                simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                  mergeFallthrough, equivalent, pure, Except.pure, bind, Except.bind] at checked
+              | true =>
+                simp [checkInstruction, thenChecked, elseChecked, thenFall, elseFall,
+                  mergeFallthrough, equivalent, pure, Except.pure, bind, Except.bind] at checked
+    case br label =>
+      cases labelLookup : context.findLabel? label with
+      | none => simp [checkInstruction, labelLookup] at checked
+      | some target =>
+        simp [checkInstruction, labelLookup, pure, Except.pure] at checked
+        cases checked
+        rfl
+    case ret =>
+      simp [checkInstruction, pure, Except.pure] at checked
+      cases checked
+      rfl
+    case unreachable =>
+      simp [checkInstruction, pure, Except.pure] at checked
+      cases checked
+      rfl
+
 /-- Checking an empty instruction list preserves the incoming fallthrough. -/
 theorem checkInstructions_nil (context : CheckContext) (stack? : Option OperandStack) :
     checkInstructions context stack? [] = .ok { fallthrough := stack? } := by
@@ -989,6 +1149,33 @@ theorem checkInstructions_cons (context : CheckContext) (stack? : Option Operand
       let tail ← checkInstructions context first.fallthrough rest
       return { fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches }) := by
   simp only [checkInstructions]
+
+theorem checkInstructions_fallthrough_none_of_unreachable
+    (context : CheckContext) (instructions : List Instruction) (flow : Flow)
+    (checked : checkInstructions context none instructions = .ok flow) :
+    flow.fallthrough = none := by
+  induction instructions generalizing flow with
+  | nil =>
+    simp only [checkInstructions] at checked
+    cases checked
+    rfl
+  | cons instruction rest ih =>
+    rw [checkInstructions_cons] at checked
+    cases first : checkInstruction context none instruction with
+    | error err => simp [first, bind, Except.bind] at checked
+    | ok firstFlow =>
+      have firstFall := checkInstruction_fallthrough_none_of_unreachable
+        context instruction firstFlow first
+      cases tail : checkInstructions context none rest with
+      | error err =>
+        simp [first, firstFall, tail, bind, Except.bind] at checked
+      | ok tailFlow =>
+        simp [first, firstFall, tail, pure, Except.pure, bind, Except.bind] at checked
+        have fallEq : tailFlow.fallthrough = flow.fallthrough := by
+          cases checked
+          rfl
+        rw [← fallEq]
+        exact ih tailFlow tail
 
 def validationContext (index : CheckIndex) (module : Module) (function : Function) :
     CheckContext :=

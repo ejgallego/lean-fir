@@ -1323,6 +1323,312 @@ theorem lowerDecl_code_success_signature
                           · exact (congrArg Fir.Wasm.Function.params fields).symm
                           · exact (congrArg Fir.Wasm.Function.results fields).symm
 
+private theorem bind_success {α β ε : Type} {v : Except ε α}
+    {k : α → Except ε β} {result : β}
+    (success : (v >>= k) = .ok result) :
+    ∃ value, v = .ok value ∧ k value = .ok result := by
+  cases v with
+  | error fault => simp [Bind.bind, Except.bind] at success
+  | ok value => exact ⟨value, rfl, success⟩
+
+/-- Invert successful production lowering of any code declaration. The exact
+compiler body and local rows are carried out of the successful declaration
+construction for downstream consumers. -/
+theorem lowerDecl_code_success_fields
+    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (isCode : decl.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∃ params collected refined body results,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      Fir.Wasm.collectLocals [] code = .ok collected ∧
+      Fir.Wasm.refineNamedCallLocalKinds program collected code = .ok refined ∧
+      Fir.Wasm.compileCode
+        (Fir.Wasm.Context.mk program (params.reverse ++ refined.reverse) []
+          cachedDeclarations closureCandidates?) code = .ok body ∧
+      (match Fir.Wasm.effectiveDeclarationResultKind? decl with
+        | some kind => results = #[kind]
+        | none => Fir.Wasm.resultKinds decl.type = .ok results) ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.results = results ∧
+      function.locals = refined.reverse.toArray ∧
+      function.body = body := by
+  unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
+  rw [isCode] at lowered
+  obtain ⟨params, paramsOk, lowered⟩ := bind_success lowered
+  obtain ⟨collected, collectedOk, lowered⟩ := bind_success lowered
+  obtain ⟨refined, refinedOk, lowered⟩ := bind_success lowered
+  obtain ⟨body, bodyOk, lowered⟩ := bind_success lowered
+  cases resultKind : Fir.Wasm.effectiveDeclarationResultKind? decl with
+  | some kind =>
+      simp only [resultKind, Bind.bind, Except.bind, pure, Except.pure] at lowered
+      have fields : Fir.Wasm.Function.mk decl.name params.reverse.toArray
+          #[kind] refined.reverse.toArray body = function := by
+        injection lowered with someEq
+        injection someEq
+      refine ⟨params, collected, refined, body, #[kind], paramsOk, collectedOk,
+        refinedOk, bodyOk, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · simp
+      · exact (congrArg Fir.Wasm.Function.name fields).symm
+      · exact (congrArg Fir.Wasm.Function.params fields).symm
+      · exact (congrArg Fir.Wasm.Function.results fields).symm
+      · exact (congrArg Fir.Wasm.Function.locals fields).symm
+      · exact (congrArg Fir.Wasm.Function.body fields).symm
+  | none =>
+      cases resultsResult : Fir.Wasm.resultKinds decl.type with
+      | error error =>
+          simp [resultKind, resultsResult, Bind.bind, Except.bind,
+            pure, Except.pure] at lowered
+      | ok results =>
+          simp only [resultKind, resultsResult, Bind.bind, Except.bind,
+            pure, Except.pure] at lowered
+          have fields : Fir.Wasm.Function.mk decl.name params.reverse.toArray
+              results refined.reverse.toArray body = function := by
+            injection lowered with someEq
+            injection someEq
+          refine ⟨params, collected, refined, body, results, paramsOk, collectedOk,
+            refinedOk, bodyOk, ?_, ?_, ?_, ?_, ?_, ?_⟩
+          · simp
+          · exact (congrArg Fir.Wasm.Function.name fields).symm
+          · exact (congrArg Fir.Wasm.Function.params fields).symm
+          · exact (congrArg Fir.Wasm.Function.results fields).symm
+          · exact (congrArg Fir.Wasm.Function.locals fields).symm
+          · exact (congrArg Fir.Wasm.Function.body fields).symm
+
+private theorem insertLocal_names_sublist
+    (locals : Fir.Wasm.LocalKinds) (fvarId : FVarId) (kind : AbiKind) :
+    ((Fir.Wasm.insertLocal locals fvarId kind).map fun entry => entry.fst.name).Sublist
+      (fvarId.name :: (locals.map fun entry => entry.fst.name)) := by
+  unfold Fir.Wasm.insertLocal
+  simp only [List.map_cons]
+  have filteredSublist :
+      List.Sublist
+        ((locals.filter fun entry => entry.fst.name != fvarId.name).map
+          (fun entry => entry.fst.name))
+        (locals.map (fun entry => entry.fst.name)) :=
+    List.filter_sublist.map (fun entry : FVarId × AbiKind => entry.fst.name)
+  exact List.Sublist.cons_cons _ filteredSublist
+
+private theorem checkedDeclarationParamFold_names_mem
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (parameters : List (LCNF.Param .impure))
+    (initial : Fir.Wasm.LocalKinds) {result : Fir.Wasm.LocalKinds}
+    (success : parameters.foldlM (checkedDeclarationParamStep program decl)
+      initial = .ok result) :
+    ∀ entry ∈ result, entry.fst.name ∈
+      (parameters.map fun param => param.fvarId.name) ++
+        (initial.map fun entry => entry.fst.name) := by
+  induction parameters generalizing initial result with
+  | nil =>
+      change Except.ok initial = .ok result at success
+      cases success
+      intro entry member
+      exact List.mem_append_right _
+        (List.mem_map.mpr ⟨entry, member, rfl⟩)
+  | cons param rest ih =>
+      simp only [List.foldlM_cons] at success
+      cases headResult : checkedDeclarationParamStep program decl initial param with
+      | error error => simp [headResult, Bind.bind, Except.bind] at success
+      | ok next =>
+          have tailSuccess : rest.foldlM
+              (checkedDeclarationParamStep program decl) next = .ok result := by
+            simpa [headResult, Bind.bind, Except.bind] using success
+          have nextShape : ∃ kind, next = Fir.Wasm.insertLocal initial
+              param.fvarId kind := by
+            cases kindResult : checkedDeclarationParamKind program decl param with
+            | error error =>
+                simp [checkedDeclarationParamStep, kindResult,
+                  Bind.bind, Except.bind] at headResult
+            | ok kind =>
+                have equal : Except.ok
+                    (Fir.Wasm.insertLocal initial param.fvarId kind) =
+                    (Except.ok next : Except CompileError Fir.Wasm.LocalKinds) := by
+                  simpa [checkedDeclarationParamStep, kindResult,
+                    Bind.bind, Except.bind, pure, Except.pure] using headResult
+                exact ⟨kind, (Except.ok.inj equal).symm⟩
+          obtain ⟨kind, nextEq⟩ := nextShape
+          intro entry member
+          have tailMember := ih next tailSuccess entry member
+          change entry.fst.name ∈
+            (rest.map fun item => item.fvarId.name) ++
+              (next.map fun item => item.fst.name) at tailMember
+          change entry.fst.name ∈ param.fvarId.name ::
+            ((rest.map fun item => item.fvarId.name) ++
+              (initial.map fun item => item.fst.name))
+          rcases List.mem_append.mp tailMember with inRest | inNext
+          · exact List.mem_cons.mpr (Or.inr (List.mem_append.mpr (Or.inl inRest)))
+          · have insertedMember : entry.fst.name ∈
+                param.fvarId.name :: (initial.map fun row => row.fst.name) := by
+              rw [nextEq] at inNext
+              exact (insertLocal_names_sublist initial param.fvarId kind).mem inNext
+            rcases List.mem_cons.mp insertedMember with isParam | inInitial
+            · exact List.mem_cons.mpr (Or.inl isParam)
+            · exact List.mem_cons.mpr (Or.inr (List.mem_append.mpr (Or.inr inInitial)))
+
+private theorem addDeclarationParams_names_mem
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (params : Fir.Wasm.LocalKinds)
+    (success : Fir.Wasm.addDeclarationParams program decl = .ok params) :
+    ∀ entry ∈ params, entry.fst.name ∈
+      (decl.params.toList.map fun param => param.fvarId.name) := by
+  unfold Fir.Wasm.addDeclarationParams at success
+  rw [← Array.foldlM_toList] at success
+  have membership := checkedDeclarationParamFold_names_mem program decl
+    decl.params.toList [] success
+  intro entry member
+  have sourceOrInitial := membership entry member
+  simpa using sourceOrInitial
+
+private theorem applyLocalKindInsertions_names_sublist
+    (locals : Fir.Wasm.LocalKinds)
+    (insertions : List (FVarId × AbiKind)) :
+    ((Fir.Wasm.applyLocalKindInsertions locals insertions).map
+        fun entry => entry.fst.name).Sublist
+      ((insertions.reverse.map fun entry => entry.fst.name) ++
+        (locals.map fun entry => entry.fst.name)) := by
+  induction insertions generalizing locals with
+  | nil => simp [Fir.Wasm.applyLocalKindInsertions]
+  | cons insertion rest ih =>
+      obtain ⟨fvarId, kind⟩ := insertion
+      change ((Fir.Wasm.applyLocalKindInsertions
+          (Fir.Wasm.insertLocal locals fvarId kind) rest).map
+          fun entry => entry.fst.name).Sublist _
+      have restRows := ih (Fir.Wasm.insertLocal locals fvarId kind)
+      have insertedRows := insertLocal_names_sublist locals fvarId kind
+      apply restRows.trans
+      simpa [List.map_append, List.reverse_cons, List.append_assoc] using
+        (List.Sublist.append (List.Sublist.refl
+          (rest.reverse.map fun entry => entry.fst.name)) insertedRows)
+
+private theorem refineNamedCallLocalKinds_names
+    (program : ImpureProgram) (locals : Fir.Wasm.LocalKinds)
+    (code : LCNF.Code .impure) (refined : Fir.Wasm.LocalKinds)
+    (success : Fir.Wasm.refineNamedCallLocalKinds program locals code = .ok refined) :
+    (refined.map fun entry => entry.fst.name) =
+      (locals.map fun entry => entry.fst.name) := by
+  unfold Fir.Wasm.refineNamedCallLocalKinds at success
+  cases updatesResult : Fir.Wasm.collectEffectiveLocalKindUpdates program code with
+  | error error => simp [updatesResult] at success; cases success
+  | ok updates =>
+      simp [updatesResult, Bind.bind, Except.bind, pure, Except.pure] at success
+      subst refined
+      exact Fir.Wasm.applyEffectiveLocalKindUpdates_names locals updates
+
+/-- Successful local collection only emits names from the raw insertion list,
+which the production collector relates to the source code's binder traversal. -/
+private theorem collectLocals_names_mem_codeBinders
+    (code : LCNF.Code .impure) (locals : Fir.Wasm.LocalKinds)
+    (success : Fir.Wasm.collectLocals [] code = .ok locals) :
+    ∀ entry ∈ locals, entry.fst.name ∈
+      (Fir.LeanIR.ImpureHygiene.codeBinders code).map FVarId.name := by
+  unfold Fir.Wasm.collectLocals at success
+  cases insertionsResult : Fir.Wasm.collectLocalKindInsertions code with
+  | error error => simp [insertionsResult, Bind.bind, Except.bind] at success
+  | ok insertions =>
+      simp [insertionsResult, Bind.bind, Except.bind, pure, Except.pure] at success
+      subst locals
+      have outputSublist := applyLocalKindInsertions_names_sublist [] insertions
+      have rawSublist :=
+        Fir.Wasm.collectLocalKindInsertions_names_sublist code insertions insertionsResult
+      have rawNamesSublist :
+          (insertions.map fun entry => entry.fst.name).Sublist
+            ((Fir.LeanIR.ImpureHygiene.codeBinders code).map FVarId.name) := by
+        simpa [List.map_map, Function.comp_def] using rawSublist.map FVarId.name
+      intro entry member
+      have entryNameMember : entry.fst.name ∈
+          (Fir.Wasm.applyLocalKindInsertions [] insertions).map
+            (fun row => row.fst.name) := List.mem_map.mpr ⟨entry, member, rfl⟩
+      have rawNameMember : entry.fst.name ∈ insertions.reverse.map
+          (fun row => row.fst.name) := by
+        have mapped := outputSublist.mem entryNameMember
+        simpa using mapped
+      exact rawNamesSublist.mem (by simpa using rawNameMember)
+
+/-- Every emitted local row of a successfully lowered code declaration comes
+from a binder in that declaration's source body. -/
+theorem lowerDecl_code_function_local_names_mem
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (isCode : decl.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∀ entry ∈ function.locals, entry.fst.name ∈
+      (Fir.LeanIR.ImpureHygiene.codeBinders code).map FVarId.name := by
+  obtain ⟨params, collected, refined, body, results, paramsOk, collectedOk,
+      refinedOk, bodyOk, resultShape, functionName, functionParams,
+      functionResults, functionLocals, functionBody⟩ :=
+    lowerDecl_code_success_fields isCode lowered
+  have refinedNames := refineNamedCallLocalKinds_names program collected code
+    refined refinedOk
+  have collectedNames := collectLocals_names_mem_codeBinders code collected collectedOk
+  intro entry member
+  have reversedMember : entry ∈ refined.reverse := by
+    simpa [functionLocals] using member
+  have refinedMember : entry ∈ refined := by simpa using reversedMember
+  have refinedNameMember : entry.fst.name ∈
+      refined.map (fun row => row.fst.name) := List.mem_map.mpr ⟨entry, refinedMember, rfl⟩
+  have collectedNameMember : entry.fst.name ∈
+      collected.map (fun row => row.fst.name) := by
+    rw [← refinedNames]
+    exact refinedNameMember
+  obtain ⟨row, rowMember, nameEq⟩ := List.mem_map.mp collectedNameMember
+  rw [← nameEq]
+  exact collectedNames row rowMember
+
+private theorem collectLocals_names_nodup
+    (code : LCNF.Code .impure) (locals : Fir.Wasm.LocalKinds)
+    (success : Fir.Wasm.collectLocals [] code = .ok locals) :
+    (locals.map fun entry => entry.fst.name).Nodup := by
+  unfold Fir.Wasm.collectLocals at success
+  cases insertionsResult : Fir.Wasm.collectLocalKindInsertions code with
+  | error error => simp [insertionsResult, Bind.bind, Except.bind] at success
+  | ok insertions =>
+      simp [insertionsResult, Bind.bind, Except.bind, pure, Except.pure] at success
+      subst locals
+      exact Fir.Wasm.applyLocalKindInsertions_names_nodup [] insertions (by simp)
+
+private theorem refinedLocal_names_mem_codeBinders
+    (program : ImpureProgram) (code : LCNF.Code .impure)
+    (collected refined : Fir.Wasm.LocalKinds)
+    (collectedOk : Fir.Wasm.collectLocals [] code = .ok collected)
+    (refinedOk : Fir.Wasm.refineNamedCallLocalKinds program collected code =
+      .ok refined) :
+    ∀ entry ∈ refined, entry.fst.name ∈
+      (Fir.LeanIR.ImpureHygiene.codeBinders code).map FVarId.name := by
+  have refinedNames := refineNamedCallLocalKinds_names program collected code refined refinedOk
+  have collectedNames := collectLocals_names_mem_codeBinders code collected collectedOk
+  intro entry member
+  have refinedNameMember : entry.fst.name ∈
+      refined.map (fun row => row.fst.name) := List.mem_map.mpr ⟨entry, member, rfl⟩
+  have collectedNameMember : entry.fst.name ∈
+      collected.map (fun row => row.fst.name) := by
+    rw [← refinedNames]
+    exact refinedNameMember
+  obtain ⟨row, rowMember, nameEq⟩ := List.mem_map.mp collectedNameMember
+  rw [← nameEq]
+  exact collectedNames row rowMember
+
+private theorem binderNames_nodup
+    (binders : List FVarId)
+    (unique : Fir.LeanIR.ImpureHygiene.BinderNamesUnique binders) :
+    (binders.map FVarId.name).Nodup := by
+  induction binders with
+  | nil => simp
+  | cons head tail ih =>
+      have pairwise := List.pairwise_cons.mp unique
+      rw [List.map_cons, List.nodup_cons]
+      constructor
+      · intro member
+        obtain ⟨other, otherMember, same⟩ := List.mem_map.mp member
+        exact pairwise.1 other otherMember same.symm
+      · exact ih pairwise.2
+
 /-- Successful compilation of a source return can only come from a successful
 local lookup, and its instruction is exactly the lookup's `localGet` followed
 by `ret`. -/
@@ -1634,6 +1940,154 @@ private theorem localIds_nodup_of_names_nodup
         apply namesUnique.1
         exact List.mem_map.mpr ⟨row, rowMember, congrArg (fun id => id.name) idEq⟩
       · exact ih namesUnique.2
+
+/-- Admission hygiene and the actual local-row constructors establish
+duplicate-free physical IDs for every supported code declaration. No emitted
+table uniqueness premise is needed from the caller. -/
+theorem lowerDecl_supported_code_localIds_nodup
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isCode : decl.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup := by
+  obtain ⟨params, collected, refined, body, results, paramsOk, collectedOk,
+      refinedOk, bodyOk, resultShape, functionName, functionParams,
+      functionResults, functionLocals, functionBody⟩ :=
+    lowerDecl_code_success_fields isCode lowered
+  have declarationSupported := WasmSupported.supportedDecl_of_mem supported member
+  simp only [Fir.Wasm.supportedDecl, Bool.and_eq_true] at declarationSupported
+  have declarationHygiene := declarationSupported.1
+  cases supportedParams : addSupportedDeclarationParams? program decl with
+  | none => simp [supportedParams] at declarationSupported
+  | some sourceParams =>
+      have foldSupported : decl.params.toList.foldlM
+          (supportedDeclarationParamStep program decl) [] = some sourceParams := by
+        unfold addSupportedDeclarationParams? at supportedParams
+        rw [← Array.foldlM_toList] at supportedParams
+        exact supportedParams
+      have paramsKnown := supportedDeclarationParamFold_known program decl
+        decl.params.toList [] foldSupported
+      have checkedParams := addSupportedDeclarationParams?_to_checked program decl
+        paramsKnown supportedParams
+      have paramsEq : params = sourceParams :=
+        Except.ok.inj (paramsOk.symm.trans checkedParams)
+      have paramsNamesUnique :
+          (params.map fun entry => entry.fst.name).Nodup := by
+        rw [paramsEq]
+        exact supportedDeclarationParamFold_names_nodup program decl
+          decl.params.toList [] (by simp) foldSupported
+      have refinedNamesUnique :
+          (refined.map fun entry => entry.fst.name).Nodup := by
+        rw [refineNamedCallLocalKinds_names program collected code refined refinedOk]
+        exact collectLocals_names_nodup code collected collectedOk
+      have paramsNamesUniqueRev :
+          (params.reverse.map fun entry => entry.fst.name).Nodup := by
+        simpa [List.map_reverse] using list_nodup_reverse paramsNamesUnique
+      have refinedNamesUniqueRev :
+          (refined.reverse.map fun entry => entry.fst.name).Nodup := by
+        simpa [List.map_reverse] using list_nodup_reverse refinedNamesUnique
+      have paramsNamesMem := addDeclarationParams_names_mem program decl params paramsOk
+      have refinedNamesMem := refinedLocal_names_mem_codeBinders program code
+        collected refined collectedOk refinedOk
+      have hygieneNames := Fir.LeanIR.ImpureHygiene.declHygienic_binderNamesUnique
+        declarationHygiene
+      have sourceBinderNames : Fir.LeanIR.ImpureHygiene.BinderNamesUnique
+          (Fir.LeanIR.ImpureHygiene.paramIds decl.params ++
+            Fir.LeanIR.ImpureHygiene.codeBinders code) := by
+        simpa [Fir.LeanIR.ImpureHygiene.declBinders, isCode] using hygieneNames
+      have sourceCross := (List.pairwise_append.mp sourceBinderNames).2.2
+      have combinedNamesUnique :
+          ((params.reverse.map fun entry => entry.fst.name) ++
+            (refined.reverse.map fun entry => entry.fst.name)).Nodup := by
+        rw [List.nodup_append]
+        refine ⟨paramsNamesUniqueRev, refinedNamesUniqueRev, ?_⟩
+        intro paramName paramMember localName localMember same
+        have paramMember' : paramName ∈ params.map (fun row => row.fst.name) := by
+          simpa using paramMember
+        have localMember' : localName ∈ refined.map (fun row => row.fst.name) := by
+          simpa using localMember
+        obtain ⟨paramRow, paramRowMem, paramNameEq⟩ := List.mem_map.mp paramMember'
+        obtain ⟨localRow, localRowMem, localNameEq⟩ := List.mem_map.mp localMember'
+        have paramSourceMember := paramsNamesMem paramRow paramRowMem
+        have localSourceMember := refinedNamesMem localRow localRowMem
+        obtain ⟨paramId, paramIdMem, paramSourceEq⟩ :=
+          List.mem_map.mp paramSourceMember
+        obtain ⟨localId, localIdMem, localSourceEq⟩ :=
+          List.mem_map.mp localSourceMember
+        have paramFvarMem : paramId.fvarId ∈
+            Fir.LeanIR.ImpureHygiene.paramIds decl.params := by
+          change paramId.fvarId ∈ decl.params.toList.map (fun row => row.fvarId)
+          exact List.mem_map.mpr ⟨paramId, paramIdMem, rfl⟩
+        apply sourceCross paramId.fvarId paramFvarMem localId localIdMem
+        calc
+          paramId.fvarId.name = paramRow.fst.name := paramSourceEq
+          _ = paramName := paramNameEq
+          _ = localName := same
+          _ = localRow.fst.name := localNameEq.symm
+          _ = localId.name := localSourceEq.symm
+      have rowsUnique := localIds_nodup_of_names_nodup
+        (params.reverse ++ refined.reverse) (by
+          simpa [List.map_append] using combinedNamesUnique)
+      simpa [functionParams, functionLocals] using rowsUnique
+
+/-- Validate a supported scalar-literal chain from the actual declaration
+lowering result. The generated function body linkage and physical local-ID
+uniqueness both come from the production compiler and source hygiene. -/
+theorem validateFunction_loweredScalarLiteralLetChain
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {function : Fir.Wasm.Function} {module : Fir.Wasm.Module}
+    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
+    {actual result : AbiKind}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isChain : decl.value = .code (scalarLiteralLetChainCode lets returnId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function))
+    (returnLocalCompiled : Fir.Wasm.getLocal
+      (Fir.Wasm.Context.mk program
+        (function.params.toList ++ function.locals.toList) []
+        cachedDeclarations closureCandidates?) returnId =
+          .ok (.localGet returnId, actual))
+    (returnResolved :
+      (Fir.Wasm.validationContext module.checkIndex module function).localKind?
+        returnId = some actual)
+    (returnCompatible : actual.leanCompatible result = true)
+    (functionResult : function.results = #[result])
+    (literalPremise : ∀ decl, decl ∈ lets →
+      ∃ literal kind valueInstructions,
+        decl.value = .lit literal ∧
+        Fir.Wasm.letValueKind decl = .ok kind ∧
+        kind.isScalar = true ∧
+        Fir.Wasm.compileLetValue
+          (Fir.Wasm.Context.mk program
+            (function.params.toList ++ function.locals.toList) []
+            cachedDeclarations closureCandidates?) decl = .ok valueInstructions ∧
+        (Fir.Wasm.validationContext module.checkIndex module function).localKind?
+          decl.fvarId = some kind) :
+    Fir.Wasm.validateFunction module function = .ok () := by
+  obtain ⟨params, collected, refined, body, results, paramsOk, collectedOk,
+      refinedOk, bodyOk, resultShape, functionName, functionParams,
+      functionResults, functionLocals, functionBody⟩ :=
+    lowerDecl_code_success_fields (code := scalarLiteralLetChainCode lets returnId)
+      isChain lowered
+  have localsUnique := lowerDecl_supported_code_localIds_nodup
+    supported member isChain lowered
+  have functionRows : function.params.toList ++ function.locals.toList =
+      params.reverse ++ refined.reverse := by
+    simp [functionParams, functionLocals]
+  let compileContext := Fir.Wasm.Context.mk program
+    (function.params.toList ++ function.locals.toList) []
+    cachedDeclarations closureCandidates?
+  have bodyCompiled : Fir.Wasm.compileCode compileContext
+      (scalarLiteralLetChainCode lets returnId) = .ok function.body := by
+    simpa [compileContext, functionRows, functionBody] using bodyOk
+  exact validateFunction_scalarLiteralLetChain localsUnique bodyCompiled
+    returnLocalCompiled returnResolved returnCompatible functionResult literalPremise
 
 private theorem return_validation
     {program : ImpureProgram} {decl : LCNF.Decl .impure} {fvarId : FVarId}
