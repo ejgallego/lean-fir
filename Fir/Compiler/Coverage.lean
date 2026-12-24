@@ -456,6 +456,90 @@ theorem checkInstructions_localGet_ret
   simp [checkInstructions, checkInstruction, resolved, functionResult, stackValid]
   rfl
 
+private theorem checkInstructions_append
+    (context : CheckContext) (stack? : Option OperandStack)
+    (headInstructions suffix : List Instruction) :
+    checkInstructions context stack? (headInstructions ++ suffix) = (do
+      let first ← checkInstructions context stack? headInstructions
+      let tail ← checkInstructions context first.fallthrough suffix
+      pure ({ fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches } : Flow)) := by
+  induction headInstructions generalizing stack? with
+  | nil => simp [checkInstructions]
+  | cons instruction rest ih =>
+      rw [List.cons_append]
+      rw [checkInstructions_cons]
+      rw [checkInstructions_cons]
+      cases checked : checkInstruction context stack? instruction with
+      | error error => rfl
+      | ok first =>
+          simp only [checked, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
+          rw [ih first.fallthrough]
+          cases restChecked : checkInstructions context first.fallthrough rest with
+          | error error =>
+              simp [restChecked, Bind.bind, Except.bind, pure, Except.pure,
+                Functor.map, Except.map]
+          | ok restFlow =>
+              cases suffixChecked : checkInstructions context restFlow.fallthrough suffix with
+              | error error =>
+                  simp [restChecked, suffixChecked, Bind.bind, Except.bind,
+                    pure, Except.pure, Functor.map, Except.map]
+              | ok suffixFlow =>
+                  simp [restChecked, suffixChecked, List.append_assoc, Bind.bind,
+                    Except.bind, pure, Except.pure, Functor.map, Except.map]
+
+/-- One recursive checker step for an emitted scalar let. Any instruction
+sequence that leaves exactly the stored scalar can be followed by the
+compiler's localSet and an independently checked continuation. -/
+theorem checkInstructions_scalarLet_continuation
+    (context : CheckContext) (fvarId : FVarId) (kind : AbiKind)
+    (valueInstructions continuationInstructions : List Instruction)
+    (flow : Flow)
+    (valueChecked : checkInstructions context (some []) valueInstructions =
+      .ok { fallthrough := some [kind], branches := [] })
+    (localResolved : context.localKind? fvarId = some kind)
+    (continuationChecked : checkInstructions context (some [])
+      continuationInstructions = .ok flow) :
+    checkInstructions context (some [])
+      (valueInstructions ++ ([.localSet fvarId] ++ continuationInstructions)) =
+        .ok flow := by
+  have selfRefines : kind.refines kind = true := by
+    cases kind <;> rfl
+  have appendValue := checkInstructions_append context (some [])
+    valueInstructions ([.localSet fvarId] ++ continuationInstructions)
+  rw [appendValue, valueChecked]
+  simp only [Bind.bind, Except.bind, pure, Except.pure]
+  have appendStore := checkInstructions_append context (some [kind])
+    [.localSet fvarId] continuationInstructions
+  rw [appendStore]
+  simp [checkInstructions, checkInstruction, localResolved, popKinds,
+    continuationChecked, stackMatches, AbiKind.leanCompatible, selfRefines]
+
+/-- Consume the production `compileCode_let` equation at the symbolic checker
+boundary. The value and arbitrary continuation are checked compositionally,
+with `localSet` discharging the scalar left by the value. -/
+theorem compileCode_let_checkInstructions
+    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
+    {decl : LCNF.LetDecl .impure} {continuation : LCNF.Code .impure}
+    {valueInstructions continuationInstructions : List Instruction}
+    {kind : AbiKind} {flow : Flow}
+    (valueCompiled : Fir.Wasm.compileLetValue compileContext decl = .ok valueInstructions)
+    (continuationCompiled : Fir.Wasm.compileCode compileContext continuation =
+      .ok continuationInstructions)
+    (valueChecked : checkInstructions checkContext (some []) valueInstructions =
+      .ok { fallthrough := some [kind], branches := [] })
+    (localResolved : checkContext.localKind? decl.fvarId = some kind)
+    (continuationChecked : checkInstructions checkContext (some [])
+      continuationInstructions = .ok flow) :
+    ∃ instructions,
+      Fir.Wasm.compileCode compileContext (.let decl continuation) = .ok instructions ∧
+      checkInstructions checkContext (some []) instructions = .ok flow := by
+  refine ⟨valueInstructions ++ [.localSet decl.fvarId] ++ continuationInstructions,
+    Fir.Wasm.compileCode_let valueCompiled continuationCompiled, ?_⟩
+  simpa [List.append_assoc] using
+    checkInstructions_scalarLet_continuation checkContext decl.fvarId kind
+      valueInstructions continuationInstructions flow valueChecked localResolved
+      continuationChecked
+
 /-- Compose production return lowering with symbolic validation for arbitrary
 compiler and checker environments. Successful `getLocal` supplies the exact
 instruction; the checker premises discharge lookup and result-stack validity. -/
