@@ -194,7 +194,7 @@ theorem externalFap_panic_simulation
     by simpa [sameDeclaration] using targetCallStep, heap, world, trace⟩
 
 /-- Under `Frugal`, an oracle reply for a successful source external call
-cannot be exhausted when the source growth fits the concrete address space. -/
+cannot be exhausted when the source growth and requested capacity fit the concrete address space. -/
 theorem frugal_excludes_external_exhaustion
     (frugal : Frugal m HeapRel sourceOracle oracle)
     (rule : Spec.HostRule m q)
@@ -202,7 +202,7 @@ theorem frugal_excludes_external_exhaustion
     (args : TraceRel (SpecValueRel am)
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
     (reply : sourceOracle q sourceHeap sourceWorld = .ok value nextHeap nextWorld report)
-    (headroom : concreteHeap.heapCursor + heapBytes nextHeap ≤
+    (headroom : concreteHeap.heapCursor + heapBytes nextHeap + requestBytes sourceHeap q ≤
       wordModulus + heapBytes sourceHeap) :
     ∀ witness, oracle q.name (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
       concreteHeap sourceWorld ≠ .exhausted witness := by

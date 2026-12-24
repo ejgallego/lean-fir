@@ -31,6 +31,30 @@ variable {mod : Spec.Module} {tables : ClosureTables} {seed am am' : AddrMap}
   {input : SourceInput} {oracle : Spec.ExternalOracle .bits32}
   {E : Type} {view : Array ConcreteExternalEvent → Array E} {rel : E → Observed → Prop}
 
+/-- Execute just the caller assignment. This part is independent of the
+resource bound carried by the enclosing simulation. -/
+theorem CodeImage.resumeEffectLocal {dest : Nat} {x : FVarId} {last : Wasm.Program}
+    (image : LocalImage am sc (fun _ => True) fn ls)
+    (values : ls.values = stack)
+    (found : findFVar? (fn.params.toList ++ fn.locals.toList) x = some dest)
+    (grow : am.Extends am') (val : SpecValueRel am' c v)
+    (atSet : atTime (returnMachine cache trap wm env) start time =
+      .inr ⟨store,.running {ls with values := physicalOfLane c.toLaneValue :: ls.values}
+        (.localSet dest :: last),frames⟩) :
+    ∃ locals, atTime (returnMachine cache trap wm env) start (time + 1) =
+        .inr ⟨store,.running locals last,frames⟩ ∧
+      locals.values = stack ∧
+      Nonempty (LocalImage am' (Spec.boundScope sc x v) (fun _ => True) fn locals) := by
+  obtain ⟨locals,write,pars,size,pops,_,step⟩ :=
+    assign_step hostedAtomic (fun b => b.host.runtime.trace) (readReturn cache)
+      (classifyHeapTrap (viewEvents id) trap) found ls (by simpa using image.shape)
+      rfl (physicalOfLane c.toLaneValue) wm env store last frames
+  have newImage := image.assign found grow val write pars size
+  refine ⟨locals,?_,pops.trans values,
+    ⟨{newImage with reads := fun _ read => newImage.reads (.inr trivial) read}⟩⟩
+  rw [atTime_succ,atSet]
+  exact step _
+
 /-- The local assignment at the tail of a call. Heap, charge and trace
 are needed at the return, not throughout the called computation. -/
 theorem CodeImage.resumeEffect {dest : Nat} {x : FVarId}
@@ -52,16 +76,10 @@ theorem CodeImage.resumeEffect {dest : Nat} {x : FVarId}
       after.store = store ∧
       CodeImage mod tables seed ctx source fn labels stack outer frames view rel
         ⟨.code (Spec.boundScope sc x v) tail,saved,rt⟩ after := by
-  obtain ⟨locals,write,pars,size,pops,_,step⟩ :=
-    assign_step hostedAtomic (fun b => b.host.runtime.trace) (readReturn cache)
-      (classifyHeapTrap (viewEvents id) trap) found ls (by simpa using image.shape)
-      rfl (physicalOfLane c.toLaneValue) wm env store (last ++ outer) frames
-  have newImage := image.assign found grow val write pars size
-  refine ⟨⟨store,.running locals (last ++ outer),frames⟩,?_,rfl,trace,world,rfl,
-    _,tail,rest,last,locals,am',rfl,cont,final,rfl,pops.trans values,savedMap.trans grow,
-    heap,charge,⟨{newImage with reads := fun _ read => newImage.reads (.inr trivial) read}⟩⟩
-  rw [atTime_succ,atSet]
-  exact step _
+  obtain ⟨locals,step,stackEq,assigned⟩ :=
+    CodeImage.resumeEffectLocal image values found grow val atSet
+  exact ⟨_,step,rfl,trace,world,rfl,_,tail,rest,last,locals,am',rfl,cont,final,rfl,
+    stackEq,savedMap.trans grow,heap,charge,assigned⟩
 
 /-- Static and dynamic facts at the beginning of a generated guard.
 The label context and any existing caller frames are arbitrary. -/

@@ -10,7 +10,7 @@ import FirTalos.HostedCacheSite
 
 The actual dispatch consumes the arguments of the code image. The source
 and target oracles may allocate or change the world. The observer law
-identifies the returned event, and frugality recovers the charge invariant.
+identifies the returned event, and frugality recovers the budget including requested capacity.
 -/
 
 namespace FirTalos.HostedSteps
@@ -194,7 +194,7 @@ theorem CodeImage.advance_externalCall
     (frugal : Frugal mod (LiveMappedHeapRel tables) src oracle)
     (owns : Spec.Ownership mod st.rt (Spec.requestRoots caller q) o)
     (closed : ∀ l, Spec.Reachable st.rt.heap q.args l → Spec.Closed o l)
-    (room : before.store.host.runtime.heap.heapCursor + heapBytes h ≤
+    (room : before.store.host.runtime.heap.heapCursor + heapBytes h + requestBytes st.rt.heap q ≤
       wordModulus + heapBytes st.rt.heap)
     (reply : src q st.rt.heap st.rt.world = .ok v h world report)
     (visible : (q.publicIO || report.isSome) = true)
@@ -223,8 +223,17 @@ theorem CodeImage.advance_externalCall
       atTime (returnMachine cache trap target.wasmModule hosts.env)
         start (time + q.params.size + 2) = .inr after ∧
       after.store.host.externals = externalImplOfOracle oracle ∧
-      CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels [] outer frames
-        id (fun e o => services.observe oracle e = o) out after := by
+      WithinBudget after.store.host.runtime.heap next ∧
+      TraceRel (fun e o => services.observe oracle e = o)
+        after.store.host.runtime.trace (publicObservedTrace mod next.trace) ∧
+      after.store.host.runtime.world = next.world ∧ after.frames = frames ∧
+      (∃ locals am',
+        after.control = .running locals (s.restProgram ++ outer) ∧ locals.values = [] ∧
+        s.am.Extends am' ∧ LiveMappedHeapRel tables next.heap after.store.host.runtime.heap am' ∧
+        Nonempty (LocalImage am' (Spec.boundScope sc d.fvarId v) (fun _ => True) fn locals)) ∧
+      ((WithinCharge after.store.host.runtime.heap h ∨ requestBytes st.rt.heap q = 0) →
+        CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels [] outer frames
+          id (fun e o => services.observe oracle e = o) out after) := by
   have ready := rule.valid
   obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
     rule ctrl resultType call operands paramsTyped signature
@@ -272,11 +281,19 @@ theorem CodeImage.advance_externalCall
     current.trace ((externalEvent_isPublic rule).trans visible) observer concrete rfl
   dsimp only [id, request, lanes] at trace
   rw [← outTrace] at trace
-  have hr : HeapRel tables h final.host.runtime.heap am' := outHeap.symm ▸ preserved.1
-  have charge : WithinCharge final.host.runtime.heap h := by
-    have charge := s.charge
+  have hr : LiveMappedHeapRel tables h final.host.runtime.heap am' := by
     rw [outHeap]
-    unfold WithinCharge at *
+    exact preserved
+  rw [← outHeap] at bound
+  -- WithinBudget.external is specialized to HeapRel. Hosted oracles use
+  -- LiveMappedHeapRel, so use their frugality bound at this live map.
+  have budget : WithinBudget final.host.runtime.heap
+      ⟨h,st.rt.globals,world,st.rt.trace.push ⟨q.name,xs,r,world,report⟩⟩ := by
+    have initial := WithinCharge.budget (rt := st.rt) s.charge
+    have cost := bound
+    simp only [requestBytes,inputs] at cost
+    unfold WithinBudget at *
+    simp only [traceBytes_push]
     omega
   rw [params] at called
   have setAt : atTime (returnMachine cache trap target.wasmModule hosts.env)
@@ -285,11 +302,19 @@ theorem CodeImage.advance_externalCall
       (.localSet s.destination :: (s.restProgram ++ outer)),frames⟩ := by
     rw [s.valuesEmpty]
     exact called
-  obtain ⟨after,atAfter,same,image⟩ := CodeImage.resumeEffect
-    (rt := ⟨h,st.rt.globals,world,st.rt.trace.push ⟨q.name,xs,r,world,report⟩⟩)
-    (saved := st.frames) (view := id) (outer := outer) s.localImage s.valuesEmpty s.ext
-    s.destinationResolved s.tailCompiled s.tailEmitted ext val hr charge trace outWorld setAt
-  exact ⟨after,atAfter,by rw [same]; exact outAdapter,image⟩
+  obtain ⟨locals,atAfter,stack,assigned⟩ := CodeImage.resumeEffectLocal
+    s.localImage s.valuesEmpty s.destinationResolved ext val setAt
+  refine ⟨_,atAfter,outAdapter,budget,trace,outWorld,rfl,
+    ⟨locals,am',rfl,stack,ext,hr,assigned⟩,?_⟩
+  intro stronger
+  have charge : WithinCharge final.host.runtime.heap h := by
+    rcases stronger with charged | free
+    · exact charged
+    · have original := s.charge
+      unfold WithinCharge at *
+      omega
+  exact ⟨trace,outWorld,rfl,_,tail,s.restCode,s.restProgram,locals,am',rfl,
+    s.tailCompiled,s.tailEmitted,rfl,stack,s.ext.trans ext,hr.1,charge,assigned⟩
 
 /- Failures on the same reached code image. The first two cases use the
 source reply and preserve its classified failure. Exhaustion is a target
