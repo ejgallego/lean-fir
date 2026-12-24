@@ -44,21 +44,29 @@ inductive ReadBinding (d : LCNF.LetDecl .impure) : Prop where
       (kind : ∃ t, ImpureType.ofExpr? d.type = some (.scalar t))
   | shared (x) (rhs : d.value = .isShared x)
 
-private theorem ReadBinding.lower (read : ReadBinding d)
+/-- Runtime operations emitted by a read binding. -/
+inductive ReadOp : RuntimeOp → Prop where
+  | object (i k) : ReadOp (.objectProj i k)
+  | usize (i) : ReadOp (.usizeProj i)
+  | scalar (i off k) : ReadOp (.scalarProj i off k)
+  | unbox (k) : ReadOp (.unbox k)
+  | shared : ReadOp .isShared
+
+theorem ReadBinding.lower (read : ReadBinding d)
     (compiled : compileLetValue ctx d = .ok code) :
-    ∃ x op, code = [.localGet x, .call (.runtime op)] := by
+    ∃ x op, ReadOp op ∧ code = [.localGet x, .call (.runtime op)] := by
   cases read with
   | object i x rhs _ =>
     obtain ⟨k, eq⟩ := projection_compiled rhs compiled
-    exact ⟨x, _, eq⟩
-  | usize i x rhs => exact ⟨x, _, usize_compiled rhs compiled⟩
+    exact ⟨x, _, .object _ _, eq⟩
+  | usize i x rhs => exact ⟨x, _, .usize _, usize_compiled rhs compiled⟩
   | scalar i off x rhs kind =>
     obtain ⟨t, eq⟩ := kind
-    exact ⟨x, _, scalar_compiled rhs eq compiled⟩
+    exact ⟨x, _, .scalar _ _ _, scalar_compiled rhs eq compiled⟩
   | unbox x rhs kind =>
     obtain ⟨t, eq⟩ := kind
-    exact ⟨x, _, unbox_compiled rhs eq compiled⟩
-  | shared x rhs => exact ⟨x, _, shared_compiled rhs compiled⟩
+    exact ⟨x, _, .unbox _, unbox_compiled rhs eq compiled⟩
+  | shared x rhs => exact ⟨x, _, .shared, shared_compiled rhs compiled⟩
 
 private theorem ReadBinding.run
     (read : ReadBinding d)
@@ -157,7 +165,7 @@ theorem ReadBody.unchanged (chain : ReadBody body count cost)
       | _ => exact ih (code := rest) last
     | read kind _ ih =>
       obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv ok
-      obtain ⟨_,_,rfl⟩ := kind.lower head
+      obtain ⟨_,_,_,rfl⟩ := kind.lower head
       exact ih (code := rest) last
     | persistent skip _ ih =>
       rw [Elided.lower skip] at ok
