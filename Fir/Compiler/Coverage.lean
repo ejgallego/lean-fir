@@ -457,6 +457,347 @@ theorem lowerDecl_return_success_fields
                   · simpa using (congrArg Fir.Wasm.Function.locals fields).symm
                   · exact (congrArg Fir.Wasm.Function.body fields).symm
 
+private def supportedDeclarationParamStep (program : ImpureProgram)
+    (decl : LCNF.Decl .impure) (locals : Fir.Wasm.LocalKinds)
+    (param : LCNF.Param .impure) : Option Fir.Wasm.LocalKinds := do
+  if !abiTypeKnown param.type then none
+  let kind ← declarationParamKind? program decl param
+  some (insertLocal locals param.fvarId kind)
+
+private def checkedDeclarationParamStep (program : ImpureProgram)
+    (decl : LCNF.Decl .impure) (locals : Fir.Wasm.LocalKinds)
+    (param : LCNF.Param .impure) : Except CompileError Fir.Wasm.LocalKinds := do
+  let kind ← checkedDeclarationParamKind program decl param
+  return insertLocal locals param.fvarId kind
+
+private theorem checkedDeclarationParamStep_matches
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (param : LCNF.Param .impure)
+    (known : abiTypeKnown param.type = true) :
+    ∃ kind,
+      declarationParamKind? program decl param = some kind ∧
+      checkedDeclarationParamKind program decl param = .ok kind := by
+  unfold abiTypeKnown at known
+  cases abiResult : abiKind? param.type with
+  | error error => simp [abiResult] at known
+  | ok kind? =>
+      cases kind? with
+      | none =>
+          have checked : checkedDeclarationParamKind program decl param = .ok .erased := by
+            unfold checkedDeclarationParamKind checkedAbiKind?
+            rw [abiResult]
+            rfl
+          exact ⟨.erased, by simp [declarationParamKind?, abiResult], checked⟩
+      | some kind =>
+          by_cases erased : erasedOnlyParameter program decl param = true
+          · have checked : checkedDeclarationParamKind program decl param = .ok .erased := by
+              simp [checkedDeclarationParamKind, checkedAbiKind?, abiResult, erased,
+                pure, Except.pure, Bind.bind, Except.bind]
+            exact ⟨.erased, by simp [declarationParamKind?, abiResult, erased], checked⟩
+          · have checked : checkedDeclarationParamKind program decl param = .ok kind := by
+              have erasedFalse : erasedOnlyParameter program decl param = false := by
+                exact Bool.eq_false_iff.mpr erased
+              simp [checkedDeclarationParamKind, checkedAbiKind?, abiResult,
+                erasedFalse, pure, Except.pure, Bind.bind, Except.bind]
+            exact ⟨kind, by simp [declarationParamKind?, abiResult, erased], checked⟩
+
+private theorem supportedDeclarationParamStep_matches
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (locals : Fir.Wasm.LocalKinds) (param : LCNF.Param .impure)
+    (known : abiTypeKnown param.type = true) {result : Fir.Wasm.LocalKinds}
+    (supported : supportedDeclarationParamStep program decl locals param = some result) :
+    checkedDeclarationParamStep program decl locals param = .ok result := by
+  cases kindResult : declarationParamKind? program decl param with
+  | none => simp [supportedDeclarationParamStep, known, kindResult] at supported
+  | some kind =>
+      obtain ⟨supportedKind, supportedKindResult, checkedKind⟩ :=
+        checkedDeclarationParamStep_matches program decl param known
+      have supportedKindEq : supportedKind = kind := by
+        have same : some supportedKind = some kind := by
+          rw [← supportedKindResult, kindResult]
+        exact Option.some.inj same
+      subst supportedKind
+      have expected : supportedDeclarationParamStep program decl locals param =
+          some (insertLocal locals param.fvarId kind) := by
+        simp [supportedDeclarationParamStep, known, kindResult]
+      rw [expected] at supported
+      cases supported
+      simp [checkedDeclarationParamStep, checkedKind, pure, Except.pure, Bind.bind, Except.bind]
+
+private theorem listFoldM_option_to_except
+    {α σ ε : Type} (optionStep : σ → α → Option σ)
+    (exceptStep : σ → α → Except ε σ) (params : List α) (initial : σ)
+    {result : σ} (known : ∀ param ∈ params, True)
+    (stepMatches : ∀ param ∈ params, ∀ state next,
+      optionStep state param = some next → exceptStep state param = .ok next)
+    (supported : params.foldlM optionStep initial = some result) :
+    params.foldlM exceptStep initial = .ok result := by
+  induction params generalizing initial result with
+  | nil =>
+      change some initial = some result at supported
+      cases supported
+      rfl
+  | cons param rest ih =>
+      have headKnown := known param (by simp)
+      have tailKnown : ∀ item ∈ rest, True := by
+        intro item member
+        exact known item (by simp [member])
+      have headMatches := stepMatches param (by simp) initial
+      simp only [List.foldlM_cons] at supported ⊢
+      cases headResult : optionStep initial param with
+      | none =>
+          have impossible : False := by simpa [headResult] using supported
+          exact False.elim impossible
+      | some next =>
+          have checkedHead := headMatches next headResult
+          have tailSupported : rest.foldlM optionStep next = some result := by
+            simpa [headResult] using supported
+          cases tailResult : rest.foldlM optionStep next with
+          | none =>
+              rw [tailResult] at tailSupported
+              cases tailSupported
+          | some final =>
+              rw [tailResult] at tailSupported
+              cases tailSupported
+              simp only [checkedHead, Except.bind]
+              exact ih next tailKnown
+                (fun item member state nextValue success =>
+                  stepMatches item (by simp [member]) state nextValue success)
+                tailResult
+
+private theorem supportedDeclarationParamFold_to_checked
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (params : List (LCNF.Param .impure)) (initial : Fir.Wasm.LocalKinds)
+    {result : Fir.Wasm.LocalKinds}
+    (known : ∀ param ∈ params, abiTypeKnown param.type = true)
+    (supported : params.foldlM (supportedDeclarationParamStep program decl)
+      initial = some result) :
+    params.foldlM (checkedDeclarationParamStep program decl) initial = .ok result := by
+  exact listFoldM_option_to_except _ _ params initial
+    (fun param member => True.intro)
+    (fun param member state next step =>
+      supportedDeclarationParamStep_matches program decl state param
+        (known param member) step)
+    supported
+
+private theorem supportedDeclarationParamFold_known
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (params : List (LCNF.Param .impure)) (initial : Fir.Wasm.LocalKinds)
+    {result : Fir.Wasm.LocalKinds}
+    (supported : params.foldlM (supportedDeclarationParamStep program decl)
+      initial = some result) :
+    ∀ param ∈ params, abiTypeKnown param.type = true := by
+  induction params generalizing initial result with
+  | nil => intro param member; simp at member
+  | cons param rest ih =>
+      simp only [List.foldlM_cons] at supported
+      cases headResult : supportedDeclarationParamStep program decl initial param with
+      | none => simp [headResult] at supported
+      | some next =>
+          have headKnown : abiTypeKnown param.type = true := by
+            by_cases known : abiTypeKnown param.type = true
+            · exact known
+            · have unknown : abiTypeKnown param.type = false := Bool.eq_false_iff.mpr known
+              simp [supportedDeclarationParamStep, unknown] at headResult
+          have tailSupported : rest.foldlM (supportedDeclarationParamStep program decl)
+              next = some result := by
+            simpa [headResult] using supported
+          intro item member
+          rcases List.mem_cons.mp member with same | tail
+          · cases same
+            exact headKnown
+          · exact ih next tailSupported item tail
+
+private theorem supportedDeclarationParamFold_names_nodup
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    (params : List (LCNF.Param .impure)) (initial : Fir.Wasm.LocalKinds)
+    (initialUnique : (initial.map fun entry => entry.fst.name).Nodup)
+    {result : Fir.Wasm.LocalKinds}
+    (supported : params.foldlM (supportedDeclarationParamStep program decl)
+      initial = some result) :
+    (result.map fun entry => entry.fst.name).Nodup := by
+  induction params generalizing initial result with
+  | nil =>
+      change some initial = some result at supported
+      cases supported
+      exact initialUnique
+  | cons param rest ih =>
+      simp only [List.foldlM_cons] at supported
+      cases headResult : supportedDeclarationParamStep program decl initial param with
+      | none => simp [headResult] at supported
+      | some next =>
+          have stepShape : ∃ kind, next = insertLocal initial param.fvarId kind := by
+            by_cases known : abiTypeKnown param.type = true
+            · cases kindResult : declarationParamKind? program decl param with
+              | none => simp [supportedDeclarationParamStep, known, kindResult] at headResult
+              | some kind =>
+                  have shape : some (insertLocal initial param.fvarId kind) = some next := by
+                    simpa [supportedDeclarationParamStep, known, kindResult] using headResult
+                  exact ⟨kind, (Option.some.inj shape).symm⟩
+            · have unknown : abiTypeKnown param.type = false := Bool.eq_false_iff.mpr known
+              simp [supportedDeclarationParamStep, unknown] at headResult
+          obtain ⟨kind, nextEq⟩ := stepShape
+          have nextUnique : (next.map fun entry => entry.fst.name).Nodup := by
+            rw [nextEq]
+            exact insertLocal_names_nodup initial param.fvarId kind initialUnique
+          have tailSupported : rest.foldlM (supportedDeclarationParamStep program decl)
+              next = some result := by
+            simpa [headResult] using supported
+          exact ih next nextUnique tailSupported
+
+private theorem addSupportedDeclarationParams?_to_checked
+    (program : ImpureProgram) (decl : LCNF.Decl .impure)
+    {result : Fir.Wasm.LocalKinds}
+    (known : ∀ param ∈ decl.params.toList, abiTypeKnown param.type = true)
+    (supported : addSupportedDeclarationParams? program decl = some result) :
+    addDeclarationParams program decl = .ok result := by
+  unfold addSupportedDeclarationParams? at supported
+  unfold addDeclarationParams
+  rw [← Array.foldlM_toList] at supported ⊢
+  exact supportedDeclarationParamFold_to_checked program decl decl.params.toList []
+    known supported
+
+private theorem findLocalKind?_append (left right : Fir.Wasm.LocalKinds)
+    (query : FVarId) :
+    Fir.Wasm.findLocalKind? (left ++ right) query =
+      match Fir.Wasm.findLocalKind? left query with
+      | some kind => some kind
+      | none => Fir.Wasm.findLocalKind? right query := by
+  induction left with
+  | nil => rfl
+  | cons entry rest ih =>
+      obtain ⟨candidate, kind⟩ := entry
+      by_cases same : candidate.name = query.name
+      · simp [Fir.Wasm.findLocalKind?, same]
+      · simp [Fir.Wasm.findLocalKind?, same, ih]
+
+private theorem findLocalKind?_none_of_names_differ
+    (locals : Fir.Wasm.LocalKinds) (query : FVarId)
+    (different : ∀ entry ∈ locals, entry.fst.name ≠ query.name) :
+    Fir.Wasm.findLocalKind? locals query = none := by
+  induction locals with
+  | nil => rfl
+  | cons entry rest ih =>
+      obtain ⟨candidate, kind⟩ := entry
+      have headDifferent := different (candidate, kind) (by simp)
+      have restDifferent : ∀ entry ∈ rest, entry.fst.name ≠ query.name := by
+        intro entry member
+        exact different entry (by simp [member])
+      simp [Fir.Wasm.findLocalKind?, headDifferent, ih restDifferent]
+
+private theorem findLocalKind?_reverse_of_names_nodup
+    (locals : Fir.Wasm.LocalKinds) (query : FVarId)
+    (unique : (locals.map fun entry => entry.fst.name).Nodup) :
+    Fir.Wasm.findLocalKind? locals.reverse query =
+      Fir.Wasm.findLocalKind? locals query := by
+  induction locals with
+  | nil => rfl
+  | cons entry rest ih =>
+      obtain ⟨candidate, kind⟩ := entry
+      have uniqueCons := List.nodup_cons.mp unique
+      have restUnique : (rest.map fun entry => entry.fst.name).Nodup := uniqueCons.2
+      have restAvoidsCandidate : ∀ item ∈ rest, item.fst.name ≠ candidate.name := by
+        intro item member
+        intro same
+        exact uniqueCons.1 (List.mem_map.mpr ⟨item, member, same⟩)
+      by_cases headMatches : candidate.name = query.name
+      · rw [List.reverse_cons, findLocalKind?_append]
+        have restAvoidsQuery : ∀ item ∈ rest, item.fst.name ≠ query.name := by
+          intro item member same
+          apply restAvoidsCandidate item member
+          exact same.trans headMatches.symm
+        have restNone := findLocalKind?_none_of_names_differ rest.reverse query (by
+          intro item member
+          have original : item ∈ rest := by simpa using member
+          exact restAvoidsQuery item original)
+        simp [Fir.Wasm.findLocalKind?, headMatches, restNone]
+      · rw [List.reverse_cons, findLocalKind?_append, ih restUnique]
+        have testFalse : (candidate.name == query.name) = false :=
+          beq_eq_false_iff_ne.mpr headMatches
+        cases found : Fir.Wasm.findLocalKind? rest query <;>
+          simp [Fir.Wasm.findLocalKind?, testFalse, found]
+
+private theorem list_nodup_reverse {α : Type} {items : List α}
+    (unique : items.Nodup) : items.reverse.Nodup := by
+  induction items with
+  | nil => simp
+  | cons item rest ih =>
+      have uniqueCons := List.nodup_cons.mp unique
+      rw [List.reverse_cons, List.nodup_append]
+      refine ⟨ih uniqueCons.2, by simp, ?_⟩
+      intro left leftMem right rightMem
+      simp only [List.mem_singleton] at rightMem
+      subst right
+      intro same
+      subst left
+      exact uniqueCons.1 (by simpa using leftMem)
+
+private def indexLocalKinds (locals : Fir.Wasm.LocalKinds)
+    (initial : Std.HashMap Name AbiKind) : Std.HashMap Name AbiKind :=
+  locals.foldl (fun index row => index.insert row.fst.name row.snd) initial
+
+private theorem indexLocalKinds_get?
+    (locals : Fir.Wasm.LocalKinds) (initial : Std.HashMap Name AbiKind)
+    (query : FVarId)
+    (unique : (locals.map fun entry => entry.fst.name).Nodup) :
+    (indexLocalKinds locals initial).get? query.name =
+      match findLocalKind? locals query with
+      | some kind => some kind
+      | none => initial.get? query.name := by
+  induction locals generalizing initial with
+  | nil => simp [indexLocalKinds, findLocalKind?]
+  | cons entry rest ih =>
+      obtain ⟨candidate, kind⟩ := entry
+      have uniqueCons := List.nodup_cons.mp unique
+      have restUnique : (rest.map fun entry => entry.fst.name).Nodup := uniqueCons.2
+      change (indexLocalKinds rest (initial.insert candidate.name kind)).get? query.name = _
+      rw [ih (initial.insert candidate.name kind) restUnique]
+      by_cases headMatches : candidate.name = query.name
+      · have restAvoids : ∀ item ∈ rest, item.fst.name ≠ query.name := by
+          intro item member same
+          have itemCandidate : item.fst.name = candidate.name := same.trans headMatches.symm
+          exact uniqueCons.1 (List.mem_map.mpr ⟨item, member, itemCandidate⟩)
+        have restNone := findLocalKind?_none_of_names_differ rest query restAvoids
+        simp [findLocalKind?, headMatches, restNone, Std.HashMap.get?_insert]
+      · have headTest : (candidate.name == query.name) = false :=
+          beq_eq_false_iff_ne.mpr headMatches
+        cases found : findLocalKind? rest query with
+        | some foundKind => simp [findLocalKind?, headTest, found]
+        | none =>
+            simp [findLocalKind?, headTest, found]
+            change (initial.insert candidate.name kind).get? query.name = initial.get? query.name
+            rw [Std.HashMap.get?_insert]
+            simp [headTest]
+
+private theorem supportedDecl_return_facts
+    (program : ImpureProgram) (decl : LCNF.Decl .impure) (fvarId : FVarId)
+    (accepted : supportedDecl program decl = true)
+    (isReturn : decl.value = .code (.return fvarId)) :
+    ∃ locals actual expected,
+      addSupportedDeclarationParams? program decl = some locals ∧
+      findLocalKind? locals fvarId = some actual ∧
+      effectiveDeclarationResultKind? decl = some expected ∧
+      actual.leanCompatible expected = true := by
+  unfold supportedDecl at accepted
+  simp only [Bool.and_eq_true] at accepted
+  have supportedBody := accepted.2
+  have supportedMatch := supportedBody.2
+  rw [isReturn] at supportedMatch
+  cases paramsResult : addSupportedDeclarationParams? program decl with
+  | none => simp [paramsResult] at supportedMatch
+  | some locals =>
+      cases resultKind : effectiveDeclarationResultKind? decl with
+      | none => simp [paramsResult, resultKind, supportedCode, supportedCodeWithJoins] at supportedMatch
+      | some expected =>
+          cases localKind : findLocalKind? locals fvarId with
+          | none => simp [paramsResult, resultKind, localKind,
+              supportedCode, supportedCodeWithJoins] at supportedMatch
+          | some actual =>
+              simp [paramsResult, resultKind, localKind,
+                supportedCode, supportedCodeWithJoins] at supportedMatch
+              exact ⟨locals, actual, expected, rfl, localKind, rfl,
+                supportedMatch⟩
+
 set_option linter.unusedSimpArgs false in
 /-- For any successful internal declaration lowering, the emitted signature is
 the checked parameter list and the result ABI selected by production lowering.
@@ -597,6 +938,146 @@ theorem lowerDecl_return_success_instructions
   refine ⟨params, actual, paramsResult, ?_, nameEq, paramsEq, localsEq, ?_⟩
   · exact localResult
   · rw [bodyEq, instructionEq]
+
+theorem WasmSupported.supportedDecl_of_mem
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    (supported : WasmSupported program) (member : decl ∈ program.decls) :
+    supportedDecl program decl = true := by
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at supported
+  exact (Array.all_eq_true'.mp supported.1.1) decl member
+
+/-- Admission supplies the local and singleton result premises for the exact
+return body produced by declaration lowering. -/
+theorem lowerDecl_supported_return_facts
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {fvarId : FVarId} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∃ params actual expected,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      Fir.Wasm.getLocal
+        (Fir.Wasm.Context.mk program params.reverse [] cachedDeclarations
+          closureCandidates?) fvarId = .ok (.localGet fvarId, actual) ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.locals = #[] ∧
+      function.body = [.localGet fvarId, .ret] ∧
+      function.results = #[expected] ∧
+      AbiKind.leanCompatible actual expected = true ∧
+      (params.map fun entry => entry.fst.name).Nodup := by
+  have declSupported := WasmSupported.supportedDecl_of_mem supported member
+  obtain ⟨locals, supportedActual, expected, paramsSupported, sourceLocal,
+      sourceResult, compatible⟩ :=
+    supportedDecl_return_facts program decl fvarId declSupported isReturn
+  have foldSupported : decl.params.toList.foldlM
+      (supportedDeclarationParamStep program decl) [] = some locals := by
+    unfold addSupportedDeclarationParams? at paramsSupported
+    rw [← Array.foldlM_toList] at paramsSupported
+    exact paramsSupported
+  have known := supportedDeclarationParamFold_known program decl decl.params.toList [] foldSupported
+  have unique := supportedDeclarationParamFold_names_nodup program decl
+    decl.params.toList [] (by simp) foldSupported
+  obtain ⟨params, loweredActual, paramsResult, localResult,
+      functionName, functionParams, functionLocals, functionBody⟩ :=
+    lowerDecl_return_success_instructions isReturn lowered
+  have paramsEq : params = locals := by
+    exact Except.ok.inj (paramsResult.symm.trans
+      (addSupportedDeclarationParams?_to_checked program decl known paramsSupported))
+  subst params
+  have supportedLookup : Fir.Wasm.getLocal
+      (Fir.Wasm.Context.mk program locals.reverse [] cachedDeclarations
+        closureCandidates?) fvarId = .ok (.localGet fvarId, supportedActual) := by
+    unfold Fir.Wasm.getLocal
+    rw [findLocalKind?_reverse_of_names_nodup locals fvarId unique, sourceLocal]
+  have actualEq : loweredActual = supportedActual := by
+    have rows := Except.ok.inj (localResult.symm.trans supportedLookup)
+    exact congrArg Prod.snd rows
+  have signature := lowerDecl_code_success_signature isReturn lowered
+  obtain ⟨signatureParams, results, signatureParamsResult, resultShape,
+      _, _, functionResults⟩ := signature
+  have resultsEq : results = #[expected] := by
+    rw [sourceResult] at resultShape
+    exact resultShape
+  refine ⟨locals, supportedActual, expected, ?_, supportedLookup, functionName,
+    functionParams, functionLocals, functionBody, ?_, compatible, unique⟩
+  · exact addSupportedDeclarationParams?_to_checked program decl known paramsSupported
+  · exact functionResults.trans resultsEq
+
+/-- This is the indexed local context built by `validateFunctionWithIndex`.
+The local rows and index are shared with that consumer. -/
+def indexedFunctionCheckContext (module : Fir.Wasm.Module)
+    (function : Fir.Wasm.Function) : Fir.Wasm.CheckContext :=
+  let locals := function.params ++ function.locals
+  {
+    module
+    function
+    locals := locals.toList
+    localIndex? := some <| locals.foldl
+      (init := Std.HashMap.emptyWithCapacity locals.size)
+      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
+    index? := some module.checkIndex
+  }
+
+/-- A supported source return resolves in the exact indexed checker context
+constructed for its emitted function, and its compiled body checks. -/
+theorem lowerDecl_supported_return_checkInstructions
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {fvarId : FVarId} {function : Fir.Wasm.Function} {module : Fir.Wasm.Module}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∃ params actual expected,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.locals = #[] ∧
+      function.body = [.localGet fvarId, .ret] ∧
+      function.results = #[expected] ∧
+      AbiKind.leanCompatible actual expected = true ∧
+      (let checkContext := indexedFunctionCheckContext module function
+       Fir.Wasm.checkInstructions checkContext (some []) function.body =
+         .ok { fallthrough := none, branches := [] }) := by
+  obtain ⟨params, actual, expected, paramsResult, sourceLocalResult, functionName, functionParams,
+      functionLocals, functionBody, functionResults, compatible, unique⟩ :=
+    lowerDecl_supported_return_facts supported member isReturn lowered
+  have localFind : Fir.Wasm.findLocalKind? params.reverse fvarId = some actual := by
+    unfold Fir.Wasm.getLocal at sourceLocalResult
+    cases found : Fir.Wasm.findLocalKind? params.reverse fvarId with
+    | none => simp [found] at sourceLocalResult
+    | some foundKind =>
+        simp [found] at sourceLocalResult
+        have kindEq : foundKind = actual := sourceLocalResult
+        exact congrArg some kindEq
+  have reverseUnique : (params.reverse.map fun entry => entry.fst.name).Nodup := by
+    simpa [List.map_reverse] using list_nodup_reverse unique
+  let checkContext := indexedFunctionCheckContext module function
+  have resolved : checkContext.localKind? fvarId = some actual := by
+    have rows : function.params ++ function.locals = params.reverse.toArray := by
+      rw [functionParams, functionLocals]
+      simp
+    dsimp [checkContext, indexedFunctionCheckContext, Fir.Wasm.CheckContext.localKind?]
+    rw [rows]
+    rw [← Array.foldl_toList]
+    rw [List.toList_toArray]
+    change (indexLocalKinds params.reverse
+      (Std.HashMap.emptyWithCapacity (params.reverse.toArray).size)).get? fvarId.name =
+        some actual
+    rw [indexLocalKinds_get? params.reverse
+      (Std.HashMap.emptyWithCapacity (params.reverse.toArray).size) fvarId reverseUnique]
+    simp [localFind]
+  have checked := checkInstructions_localGet_ret checkContext fvarId actual expected
+    resolved compatible (by change function.results = #[expected]; exact functionResults)
+  refine ⟨params, actual, expected, paramsResult, functionName, functionParams,
+    functionLocals, functionBody, functionResults, compatible, ?_⟩
+  rw [functionBody]
+  exact checked
 
 /-- The actual declaration return branch passes symbolic validation when the
 validator environment resolves its local and the emitted singleton result ABI
