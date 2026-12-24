@@ -271,7 +271,8 @@ theorem owned_adapted (vars : f.params.toList ++ f.locals.toList = names)
       slots_adapted loop (vars ▸ address_at) (vars ▸ count_at) (vars ▸ cursor_at) (vars ▸ index_at) call labels
     have closures (labels : FirTalos.LabelContext) :
         FirTalos.instructions sm f labels cases_ = .ok (shapeProgram self 0 shapes.toList) :=
-      shapes_adapted (vars ▸ address_at) (vars ▸ captures_at) (vars ▸ shape_at) call shapes.size 0 rfl shaped labels
+      shapes_adapted (vars ▸ address_at) (vars ▸ captures_at) (vars ▸ shape_at) call shapes.size 0 rfl shaped
+        labels
     have test (code : UInt32) (labels : FirTalos.LabelContext) :
         FirTalos.instructions sm f labels ([.localGet kindLocal] ++ equalsConst .uint32 code) =
           .ok [.localGet 3, .const code, .eq] := by
@@ -372,7 +373,8 @@ theorem writeMarked {s : MemoryState} {mem : Wasm.Mem} {a : Word32} {hdr : Heade
     have keep (k : Nat) (word : UInt32) (large : 3 ≤ k) (small : k < 8) (is : hdr.words[k]? = some word) :
         after.write32 (UInt32.ofNat a.value + UInt32.ofNat (4 * k)) word = after := by
       have read : after.read32 (UInt32.ofNat a.value + UInt32.ofNat (4 * k)) = word := by
-        rw [← mem2, ResidentMemoryRel.read32_write32_disjoint _ _ _ _ (.inl (by rw [place 2 (by omega), place k small]; omega)),
+        rw [← mem2, ResidentMemoryRel.read32_write32_disjoint _ _ _ _
+            (.inl (by rw [place 2 (by omega), place k small]; omega)),
           ResidentMemoryRel.read32_write32_disjoint _ _ _ _ (.inl (by rw [place 1 (by omega), place k small]; omega))]
         exact at_.word k word is
       rw [← read, ResidentMemoryRel.write32_read32_self]
@@ -391,5 +393,481 @@ theorem writeMarked {s : MemoryState} {mem : Wasm.Mem} {a : Word32} {hdr : Heade
         next 4, keep 5 _ (by decide) (by decide) rfl, next 5, keep 6 _ (by decide) (by decide) rfl, next 6,
         keep 7 _ (by decide) (by decide) rfl]
     rwa [same] at full
+
+/-- The two stores leave the later header words alone. -/
+theorem kept {mem : Wasm.Mem} {a x y : UInt32} {hdr : Header} (at_ : HeaderAt mem a hdr)
+    (fits : a.toNat + headerBytes ≤ UInt32.size) {k : Nat} {word : UInt32} (large : 3 ≤ k)
+    (is : hdr.words[k]? = some word) :
+    ((mem.write32 (a + UInt32.ofNat (4 * 1)) x).write32 (a + UInt32.ofNat (4 * 2)) y).read32
+      (a + UInt32.ofNat (4 * k)) = word := by
+  have small : k < 8 := by simpa [Header.words] using (List.getElem?_eq_some_iff.mp is).1
+  have place (k : Nat) (small : k < 8) : (a + UInt32.ofNat (4 * k)).toNat = a.toNat + 4 * k := by
+    unfold headerBytes at fits
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega),
+      Nat.mod_eq_of_lt (by unfold UInt32.size at fits; omega)]
+  rw [ResidentMemoryRel.read32_write32_disjoint _ _ _ _ (.inl (by rw [place 2 (by omega), place k small]; omega)),
+    ResidentMemoryRel.read32_write32_disjoint _ _ _ _ (.inl (by rw [place 1 (by omega), place k small]; omega))]
+  exact at_.word k word is
+
+/-! ## Running it -/
+
+/-- Every memory related to `t` is an acceptable result. -/
+def Done (Q : Wasm.Assertion host) (st : Wasm.Store host) (t : MemoryState) : Prop :=
+  ∀ mem, ResidentMemoryRel t mem → Q (.Return { st with mem := mem } [])
+
+/-- A branch whose paths all return. -/
+theorem wp_into {c : UInt32} {vs : List Wasm.Value} {locals : Wasm.Locals} {yes no : Wasm.Program}
+    {now : Wasm.Store host} {t : MemoryState} (done : Done Q st t)
+    (body : ∀ R : Wasm.Assertion host, Done R st t →
+      Wasm.wp module (if c ≠ 0 then yes else no) R now { locals with values := vs } env) :
+    Wasm.wp module (.iff 0 0 yes no :: rest) Q now { locals with values := .i32 c :: vs } env := by
+  apply Wasm.wp_iff_cons rfl
+  exact body _ done
+
+/-- What a call of the function on `w` does. -/
+def Visits (module : Wasm.Module) (env : Wasm.HostEnv host) (self : Nat) (st : Wasm.Store host)
+    (s : MemoryState) (w : Word32) (t : MemoryState) : Prop :=
+  ∀ mem tail, ResidentMemoryRel s mem →
+    Wasm.TerminatesWith env module self { st with mem := mem } (.i32 (UInt32.ofNat w.value) :: tail)
+      (fun final values => values = tail ∧ ∃ mem', final = { st with mem := mem' } ∧ ResidentMemoryRel t mem')
+
+/-- Load a child and mark it. -/
+theorem wp_visit {s t : MemoryState} {mem : Wasm.Mem} {w : Word32} {at_ : Nat} {x off : UInt32} {self : Nat}
+    {locals : Wasm.Locals} {vs : List Wasm.Value} (rel : ResidentMemoryRel s mem)
+    (read : s.memory.readWord32 at_ = .ok w) (place : x.toNat + off.toNat = at_)
+    (visit : Visits module env self st s w t)
+    (next : ∀ mem', ResidentMemoryRel t mem' →
+      Wasm.wp module rest Q { st with mem := mem' } { locals with values := vs } env) :
+    Wasm.wp module (.load32 off :: .call self :: rest) Q { st with mem := mem }
+      { locals with values := .i32 x :: vs } env := by
+  have inside := read_inside read
+  have size := rel.size_eq
+  have most := rel.size_le
+  have sum : x + off = UInt32.ofNat at_ := by
+    rw [← place, UInt32.ofNat_add, UInt32.ofNat_toNat, UInt32.ofNat_toNat]
+  simp only [Wasm.wp_load32_cons]
+  rw [ite_eq_right (by unfold wasmPageBytes at size; omega), sum, rel.readWord32_eq_read32 (by omega) read]
+  refine Wasm.wp_call_tw (visit mem vs rel) ?_
+  rintro _ _ ⟨rfl, mem', rfl, rel'⟩
+  exact next mem' rel'
+
+/-- The locals once the header has been read. -/
+def frame (a flags kind count captures shape cursor index : UInt32) : Wasm.Locals :=
+  ⟨[.i32 a], [.i32 a, .i32 flags, .i32 kind, .i32 count, .i32 captures, .i32 shape, .i32 0, .i32 0,
+    .i32 cursor, .i32 index], []⟩
+
+section
+variable {a : Word32} {flags kind count captures shape cursor index : UInt32} {u : Nat → MemoryState}
+  {w : Nat → Word32} {self : Nat} {mem : Wasm.Mem}
+
+/-- The loop over the slots of a constructor or an array. -/
+theorem wp_slots
+    (reads : ∀ i, i < count.toNat → (u i).memory.readWord32
+      (a.value + (headerBytes + Fir.Wasm.Concrete.target.semanticSlotBytes * i)) = .ok (w i))
+    (visits : ∀ i, i < count.toNat → Visits module env self st (u i) (w i) (u (i + 1)))
+    (rel : ResidentMemoryRel (u 0) mem) (done : Done Q st (u count.toNat)) :
+    Wasm.wp module (slotsProgram self) Q { st with mem := mem }
+      (frame (UInt32.ofNat a.value) flags kind count captures shape cursor index) env := by
+  have four : Fir.Wasm.Concrete.target.semanticSlotBytes = 4 := rfl
+  have slot : objectSlotBytes = 4 := rfl
+  have head : headerBytes = 32 := rfl
+  have countLt := count.toNat_lt
+  simp only [slotsProgram, frame, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_add_cons,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil, List.getElem?_cons_succ,
+    List.getElem?_cons_zero, List.set_cons_succ, List.set_cons_zero, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
+    ite_true, ite_false]
+  refine Wasm.wp_loop_cons
+    (fun st' L => ∃ i mem, i ≤ count.toNat ∧ st' = { st with mem := mem } ∧ ResidentMemoryRel (u i) mem ∧
+      L = frame (UInt32.ofNat a.value) flags kind count captures shape (UInt32.ofNat (a.value + (32 + 4 * i)))
+        (UInt32.ofNat i))
+    (fun _ (L : Wasm.Locals) =>
+      match L.locals[9]? with | some (Wasm.Value.i32 x) => count.toNat - x.toNat | _ => 0) ?_ ?_
+  · refine ⟨0, mem, Nat.zero_le _, rfl, rel, ?_⟩
+    simp only [frame, head, Nat.mul_zero, Nat.add_zero, UInt32.ofNat_add]
+    simp [UInt32.add_comm]
+  · rintro _ _ ⟨i, mem, le, rfl, rel, rfl⟩
+    have small : (UInt32.ofNat i).toNat = i := UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)
+    simp only [slotLoop, frame, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      List.getElem?_cons_succ, List.getElem?_cons_zero, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ite_true,
+      ite_false, Wasm.wp_ltU_cons]
+    apply Wasm.wp_iff_cons rfl
+    by_cases more : i < count.toNat
+    · rw [ite_eq_left (c := UInt32.ofNat i < count) (by rw [UInt32.lt_iff_toNat_lt, small]; exact more),
+        ite_eq_left (by decide)]
+      have read := reads i more
+      rw [head, four] at read
+      have inside := read_inside read
+      have most := rel.size_le
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+        List.getElem?_cons_succ, List.getElem?_cons_zero, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ite_true,
+        ite_false]
+      refine wp_visit (locals := frame (UInt32.ofNat a.value) flags kind count captures shape
+          (UInt32.ofNat (a.value + (32 + 4 * i))) (UInt32.ofNat i)) (vs := []) rel read ?_ (visits i more)
+        fun mem' rel' => ?_
+      · rw [UInt32.toNat_ofNat_of_lt' (by omega)]; rfl
+      · simp only [frame, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_add_cons,
+          Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil, List.getElem?_cons_succ,
+          List.getElem?_cons_zero, List.set_cons_succ, List.set_cons_zero, Nat.reduceAdd, Nat.reduceSub,
+          Nat.reduceLT, ite_true, ite_false, Wasm.wp_br_cons, List.take_zero, List.drop_zero, List.nil_append]
+        have next : (1 : UInt32) + UInt32.ofNat i = UInt32.ofNat (i + 1) := by
+          rw [UInt32.ofNat_add, UInt32.add_comm]; rfl
+        have advance : UInt32.ofNat objectSlotBytes + UInt32.ofNat (a.value + (32 + 4 * i)) =
+            UInt32.ofNat (a.value + (32 + 4 * (i + 1))) := by
+          rw [← UInt32.ofNat_add, slot]; congr 1; omega
+        have small' : (UInt32.ofNat (i + 1)).toNat = i + 1 :=
+          UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)
+        rw [next, advance, small', small]
+        exact ⟨⟨i + 1, mem', more, rfl, rel', rfl⟩, by omega⟩
+    · have last : i = count.toNat := by omega
+      rw [ite_eq_right (c := UInt32.ofNat i < count) (by rw [UInt32.lt_iff_toNat_lt, small]; exact more),
+        ite_eq_right (by decide)]
+      simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_ret_cons]
+      exact done mem (last ▸ rel)
+
+/-- The captures of a closure, one after the other. -/
+theorem wp_captures (ks : List AbiKind) {locals : Wasm.Locals} (i n : Nat) (all : i + ks.length = n)
+    (object : ∀ k ∈ ks, k.isObjectField = true) (values : locals.values = [])
+    (address : locals.get 1 = some (.i32 (UInt32.ofNat a.value)))
+    (reads : ∀ i, i < n → (u i).memory.readWord32 (a.value + (headerBytes + captureSlotBytes * i)) = .ok (w i))
+    (visits : ∀ i, i < n → Visits module env self st (u i) (w i) (u (i + 1)))
+    (rel : ResidentMemoryRel (u i) mem) (done : Done Q st (u n)) :
+    Wasm.wp module (captureProgram self i ks ++ [.ret]) Q { st with mem := mem } locals env := by
+  induction ks generalizing i mem with
+  | nil =>
+    cases all
+    rw [captureProgram, List.nil_append, Wasm.wp_ret_cons, values]
+    exact done mem rel
+  | cons k ks ih =>
+    rw [List.length_cons] at all
+    rw [captureProgram, ite_eq_left (object k (List.mem_cons_self ..))]
+    simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, address]
+    have read := reads i (by omega)
+    have inside := read_inside read
+    have most := rel.size_le
+    refine wp_visit (locals := locals) (vs := locals.values) rel read ?_ (visits i (by omega)) fun mem' rel' => ?_
+    · rw [UInt32.toNat_ofNat_of_lt' (by omega), UInt32.toNat_ofNat_of_lt' (by omega)]
+    · exact ih (i + 1) (by omega) (fun k mem => object k (List.mem_cons_of_mem _ mem)) rel'
+
+/-- The chain of shape tests ends in the arm of the closure's shape. -/
+theorem wp_shapes (ds : List (Array AbiKind)) {kinds : Array AbiKind} (i : Nat) (le : i ≤ shape.toNat)
+    (here : ds[shape.toNat - i]? = some kinds) (size : captures.toNat = kinds.size)
+    (object : ∀ k ∈ kinds, k.isObjectField = true)
+    (reads : ∀ i, i < kinds.size → (u i).memory.readWord32
+      (a.value + (headerBytes + captureSlotBytes * i)) = .ok (w i))
+    (visits : ∀ i, i < kinds.size → Visits module env self st (u i) (w i) (u (i + 1)))
+    (rel : ResidentMemoryRel (u 0) mem) (done : Done Q st (u kinds.size)) :
+    Wasm.wp module (shapeProgram self i ds) Q { st with mem := mem }
+      (frame (UInt32.ofNat a.value) flags kind count captures shape cursor index) env := by
+  induction ds generalizing i Q with
+  | nil => simp at here
+  | cons d ds ih =>
+    have shapeLt := shape.toNat_lt
+    have small : (UInt32.ofNat i).toNat = i := UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)
+    simp only [shapeProgram, Wasm.wp_localGet_cons, Wasm.wp_const_cons, Wasm.wp_eq_cons,
+      show (frame (UInt32.ofNat a.value) flags kind count captures shape cursor index).get 6 =
+        some (.i32 shape) from rfl]
+    refine wp_into done fun R done => ?_
+    by_cases same : shape = UInt32.ofNat i
+    · have zero : shape.toNat - i = 0 := by rw [same, small]; omega
+      rw [zero, List.getElem?_cons_zero] at here
+      obtain rfl := Option.some.inj here
+      have sizeEq : captures = UInt32.ofNat d.size := by rw [← size, UInt32.ofNat_toNat]
+      rw [ite_eq_left (c := shape = _) same, ite_eq_left (by decide)]
+      simp only [Wasm.wp_localGet_cons, Wasm.wp_const_cons, Wasm.wp_eq_cons,
+        show ({ frame (UInt32.ofNat a.value) flags kind count captures shape cursor index with values :=
+          (frame (UInt32.ofNat a.value) flags kind count captures shape cursor index).values } : Wasm.Locals).get 5 =
+          some (.i32 captures) from rfl]
+      refine wp_into done fun R done => ?_
+      rw [ite_eq_left (c := captures = _) sizeEq, ite_eq_left (by decide)]
+      exact wp_captures d.toList 0 d.size (by simp) (fun k mem => object k (Array.mem_toList_iff.mp mem)) rfl rfl
+        reads visits rel done
+    · have ne : shape.toNat ≠ i := fun e => same (by rw [← e, UInt32.ofNat_toNat])
+      rw [ite_eq_right (c := shape = _) same, ite_eq_right (by decide)]
+      refine ih (i + 1) (by omega) ?_ done
+      rw [show shape.toNat - i = (shape.toNat - (i + 1)) + 1 by omega, List.getElem?_cons_succ] at here
+      exact here
+
+/-- Which code runs for the children of each kind of object. -/
+theorem wp_children {tables : ClosureTables} {hdr : Header} {n : Nat} {at_ : Nat → Nat}
+    (slots : ChildSlots tables hdr n at_)
+    (reads : ∀ i, i < n → (u i).memory.readWord32 (a.value + at_ i) = .ok (w i))
+    (visits : ∀ i, i < n → Visits module env self st (u i) (w i) (u (i + 1)))
+    (bound : (UInt32.ofNat a.value).toNat + headerBytes ≤ mem.pages * wasmPageBytes)
+    (marker : mem.read32 (UInt32.ofNat a.value + UInt32.ofNat (4 * 4)) = hdr.aux0)
+    (rel : ResidentMemoryRel (u 0) mem) (done : Done Q st (u n)) :
+    Wasm.wp module (childrenProgram self tables.descriptors.toList) Q { st with mem := mem }
+      (frame (UInt32.ofNat a.value) flags hdr.kind.code hdr.aux1 hdr.aux2 hdr.aux3 cursor index) env := by
+  have code (k k' : Fir.Wasm.Concrete.ObjectKind) (ne : k ≠ k') : k.code ≠ k'.code := by
+    cases k <;> cases k' <;> first | exact absurd rfl ne | decide
+  let L := frame (UInt32.ofNat a.value) flags hdr.kind.code hdr.aux1 hdr.aux2 hdr.aux3 cursor index
+  have test (k : Fir.Wasm.Concrete.ObjectKind) {yes no : Wasm.Program} {R : Wasm.Assertion host}
+      (done : Done R st (u n))
+      (same : hdr.kind = k → ∀ R, Done R st (u n) → Wasm.wp module yes R { st with mem := mem } L env)
+      (other : hdr.kind ≠ k → ∀ R, Done R st (u n) → Wasm.wp module no R { st with mem := mem } L env) :
+      Wasm.wp module [.localGet 3, .const k.code, .eq, .iff 0 0 yes no] R { st with mem := mem } L env := by
+    simp only [Wasm.wp_localGet_cons, show L.get 3 = some (.i32 hdr.kind.code) from rfl, Wasm.wp_const_cons,
+      Wasm.wp_eq_cons]
+    refine wp_into done fun R done => ?_
+    rcases Classical.em (hdr.kind = k) with is | isNot
+    · rw [ite_eq_left (c := hdr.kind.code = _) (by rw [is]), ite_eq_left (by decide)]
+      exact same is R done
+    · rw [ite_eq_right (c := hdr.kind.code = _) (code _ _ isNot), ite_eq_right (by decide)]
+      exact other isNot R done
+  have clash {k k' : Fir.Wasm.Concrete.ObjectKind} {P : Prop} (is : hdr.kind = k) (is' : hdr.kind = k')
+      (ne : k.code ≠ k'.code) : P := absurd (by rw [← is, ← is']) ne
+  have bodyRuns : ∀ R, Done R st (u n) → (hdr.kind = .constructor ∨ (hdr.kind = .opaque ∧ hdr.aux0 =
+      residentArrayMarker)) → Wasm.wp module (slotsProgram self) R { st with mem := mem } L env := by
+    intro R done kind
+    cases slots with
+    | words _ => exact wp_slots reads visits rel done
+    | captures _ is => rcases kind with kind | ⟨kind, _⟩ <;> exact clash is kind (by decide)
+    | leaf _ no _ no' => rcases kind with kind | ⟨kind, _⟩; exacts [absurd kind no, absurd kind no']
+  unfold childrenProgram
+  refine test .constructor done (fun is R done => bodyRuns R done (.inl is)) fun noCtor R done =>
+    test .closure done (fun is R done => ?_) fun noClosure R done =>
+      test .opaque done (fun is R done => ?_) fun noOpaque R done => ?_
+  · cases slots with
+    | words kind => rcases kind with kind | ⟨kind, _⟩ <;> exact clash is kind (by decide)
+    | captures kinds _ look size object =>
+      refine wp_shapes _ 0 (Nat.zero_le _) ?_ size object reads visits rel done
+      rw [Nat.sub_zero, Array.getElem?_toList]
+      exact look
+    | leaf _ _ no => exact absurd is no
+  · have mark : hdr.aux0 = residentArrayMarker := by
+      cases slots with
+      | words kind => rcases kind with kind | ⟨_, mark⟩; exacts [absurd kind noCtor, mark]
+      | captures _ kind => exact absurd kind noClosure
+      | leaf _ _ _ no => exact absurd is no
+    have small : (UInt32.ofNat (4 * 4)).toNat = 16 := rfl
+    simp only [Wasm.wp_localGet_cons, show L.get 1 = some (.i32 (UInt32.ofNat a.value)) from rfl,
+      Wasm.wp_load32_cons, small]
+    rw [ite_eq_right (by unfold headerBytes wasmPageBytes at bound; omega), marker, mark]
+    simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons, ite_true]
+    refine wp_into done fun R done => ?_
+    rw [ite_eq_left (by decide)]
+    exact bodyRuns R done (.inr ⟨is, mark⟩)
+  · rw [Wasm.wp_ret_cons]
+    cases slots with
+    | words kind => rcases kind with kind | ⟨kind, _⟩; exacts [absurd kind noCtor, absurd kind noOpaque]
+    | captures _ kind => exact absurd kind noClosure
+    | leaf => exact done mem rel
+
+end
+
+theorem classify_shape (a : Word32) : match a.classify with
+    | .immediate => a.value % 2 = 1
+    | .sentinel => a.value = 0
+    | .heap => a.value ≠ 0 ∧ a.value % 2 ≠ 1 ∧ a.value % 8 = 0
+    | .invalid => True := by
+  unfold Word32.classify
+  by_cases zero : a.value = 0
+  · simp [zero]
+  by_cases odd : a.value % 2 = 1
+  · simp [zero, odd]
+  by_cases low : a.value % Fir.Wasm.Concrete.target.heapAlignment = 0
+  · simp only [zero, odd, low, ite_true, ite_false]
+    exact ⟨zero, odd, low⟩
+  · simp [zero, odd, low]
+
+/-- Every recorded marking is what the emitted function does. -/
+theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {self : Nat} {tables : ClosureTables}
+    {s t : MemoryState} {a : Word32}
+    (emitted : markPersistentFunction tables.descriptors = .ok f)
+    (adapted : FirTalos.function sm f = .ok tf)
+    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
+    (notImport : module.imports[self]? = none)
+    (found : module.funcs[self - module.imports.length]? = some tf)
+    (marks : Marks tables s a t) : Visits module env self st s a t := by
+  obtain ⟨dead, body⟩ := mark_adapted emitted adapted call
+  obtain ⟨_, _, _, _, p, r, l⟩ := emitted_shape emitted
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  have params : tf.params.length = 1 := by rw [paramsEq]; simpa using p
+  have results : tf.results.length = 0 := by rw [resultsEq]; simpa using r
+  have locals_ : tf.locals.map Wasm.ValueType.zero = List.replicate 10 (.i32 0) := by
+    rw [localsEq, show f.locals.toList.map _ = (f.locals.toList.map (·.2)).map _ from (List.map_map ..).symm, l]; rfl
+  -- enter the function, and treat the odd and the zero words
+  have enter (s : MemoryState) (a : Word32) (t : MemoryState)
+      (small : a.value % 2 = 1 ∨ a.value = 0 → s = t)
+      (large : a.value % 2 ≠ 1 → a.value ≠ 0 → ∀ mem (Q : Wasm.Assertion host), ResidentMemoryRel s mem →
+        Done Q st t → Wasm.wp module (heapProgram self tables.descriptors.toList dead) Q { st with mem := mem }
+          ⟨[.i32 (UInt32.ofNat a.value)], List.replicate 10 (.i32 0), []⟩ env) :
+      Visits module env self st s a t := by
+    intro mem tail rel
+    apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+    have word : (UInt32.ofNat a.value).toNat = a.value :=
+      UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
+    have finish : Done (FirTalos.Correctness.FunctionBodyPost tf (.i32 (UInt32.ofNat a.value) :: tail)
+        (fun final values => values = tail ∧ ∃ mem', final = { st with mem := mem' } ∧ ResidentMemoryRel t mem'))
+        st t := by
+      intro mem' rel'
+      simp only [FirTalos.Correctness.FunctionBodyPost, results, Wasm.Function.numParams, params, List.take_zero,
+        List.nil_append, List.drop_succ_cons, List.drop_zero]
+      exact ⟨trivial, mem', rfl, rel'⟩
+    rw [body]
+    simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_, List.take_succ_cons,
+      List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append]
+    simp only [markProgram, List.cons_append, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      List.length_singleton, Nat.zero_lt_one, ite_true, List.getElem?_cons_zero, Wasm.wp_const_cons,
+      Wasm.wp_and_cons]
+    have odd : ((1 : UInt32) &&& UInt32.ofNat a.value) = if a.value % 2 = 1 then 1 else 0 := by
+      apply UInt32.toNat_inj.mp
+      rw [UInt32.toNat_and, word, Nat.and_comm]
+      have : a.value &&& (1 : UInt32).toNat = a.value % 2 := Nat.and_two_pow_sub_one_eq_mod a.value 1
+      rw [this]
+      split <;> simp <;> omega
+    rw [odd]
+    refine wp_into (locals := ⟨[.i32 (UInt32.ofNat a.value)], List.replicate 10 (.i32 0), []⟩) finish
+      fun R finish => ?_
+    by_cases isOdd : a.value % 2 = 1
+    · rw [ite_eq_left (c := a.value % 2 = 1) isOdd, ite_eq_left (by decide), Wasm.wp_ret_cons]
+      exact finish mem (small (.inl isOdd) ▸ rel)
+    rw [ite_eq_right (c := a.value % 2 = 1) isOdd, ite_eq_right (by decide)]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_singleton, Nat.zero_lt_one, ite_true,
+      List.getElem?_cons_zero, Wasm.wp_const_cons, Wasm.wp_eq_cons]
+    refine wp_into (locals := ⟨[.i32 (UInt32.ofNat a.value)], List.replicate 10 (.i32 0), []⟩) finish
+      fun R finish => ?_
+    by_cases zero : a.value = 0
+    · rw [ite_eq_left (c := _ = _) (by rw [zero]; rfl), ite_eq_left (by decide), Wasm.wp_ret_cons]
+      exact finish mem (small (.inr zero) ▸ rel)
+    rw [ite_eq_right (c := _ = _) (fun e => zero (by rw [← word, e]; rfl)), ite_eq_right (by decide)]
+    exact large isOdd zero mem R rel finish
+  -- a heap object: read its flags
+  have object (s : MemoryState) (a : Word32) (t : MemoryState) (hdr : Header)
+      (read : s.readLiveHeader a = .ok hdr) (base : heapBase ≤ a.value) (exact_ : hdr.ExactWords s.memory a)
+      (next : ∀ mem (Q : Wasm.Assertion host), ResidentMemoryRel s mem →
+        HeaderAt mem (UInt32.ofNat a.value) hdr → Done Q st t →
+        Wasm.wp module (liveProgram self tables.descriptors.toList) Q { st with mem := mem }
+          (frame (UInt32.ofNat a.value) hdr.flags 0 0 0 0 0 0) env) :
+      Visits module env self st s a t := by
+    obtain ⟨heap, _, live, minimum, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+    have shape := classify_shape a
+    rw [heap] at shape
+    obtain ⟨nonzero, even, aligned⟩ := shape
+    refine enter s a t (fun no => absurd no (by omega)) fun _ _ mem Q rel done => ?_
+    have at_ := headerAt rel exact_ (by omega)
+    have word : (UInt32.ofNat a.value).toNat = a.value :=
+      UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
+    have above : ¬ UInt32.ofNat a.value < UInt32.ofNat heapBase := by
+      rw [UInt32.lt_iff_toNat_lt, word, show (UInt32.ofNat heapBase).toNat = heapBase from
+        UInt32.toNat_ofNat_of_lt' (by decide)]
+      exact Nat.not_lt.mpr base
+    have low : UInt32.ofNat (Fir.Wasm.Concrete.target.heapAlignment - 1) &&& UInt32.ofNat a.value = 0 := by
+      apply UInt32.toNat_inj.mp
+      rw [UInt32.and_comm, UInt32.toNat_and, word]
+      exact (Nat.and_two_pow_sub_one_eq_mod a.value 3).trans aligned
+    have flagsLive : liveFlag &&& hdr.flags = liveFlag := by
+      unfold Header.flags; rw [live]; cases hdr.persistent <;> decide
+    let L : Wasm.Locals := ⟨[.i32 (UInt32.ofNat a.value)], List.replicate 10 (.i32 0), []⟩
+    have get (vs : List Wasm.Value) : ({ L with values := vs } : Wasm.Locals).get 0 =
+      some (.i32 (UInt32.ofNat a.value)) := rfl
+    unfold heapProgram
+    show Wasm.wp module _ Q _ { L with values := [] } env
+    simp only [Wasm.wp_localGet_cons, get, Wasm.wp_const_cons, Wasm.wp_ltU_cons]
+    rw [ite_eq_right (c := _ < _) above]
+    refine wp_when (locals := L) ?_
+    simp only [Wasm.wp_localGet_cons, get, Wasm.wp_const_cons, Wasm.wp_and_cons]
+    rw [low]
+    refine wp_when (locals := L) ?_
+    rw [Wasm.wp_localGet_cons, get]
+    simp only []
+    rw [Wasm.wp_const_cons, Wasm.wp_add_cons]
+    simp only [UInt32.zero_add]
+    rw [Wasm.wp_localSet_cons]
+    show Wasm.wp module _ Q _ { frame (UInt32.ofNat a.value) 0 0 0 0 0 0 0 with values := [] } env
+    refine wp_field (i := 1) at_ rfl rfl ?_
+    simp only [Wasm.wp_localSet_cons]
+    show Wasm.wp module _ Q _ (frame (UInt32.ofNat a.value) hdr.flags 0 0 0 0 0 0) env
+    simp only [Wasm.wp_localGet_cons, show (frame (UInt32.ofNat a.value) hdr.flags 0 0 0 0 0 0).get 2 =
+      some (.i32 hdr.flags) from rfl, Wasm.wp_const_cons, Wasm.wp_and_cons, flagsLive, Wasm.wp_eq_cons, ite_true]
+    refine wp_into done fun R done => ?_
+    rw [ite_eq_left (by decide)]
+    exact next mem R rel at_ done
+  induction marks with
+  | @skip s a word =>
+    refine enter s a s (fun _ => rfl) fun even nonzero => ?_
+    have shape := classify_shape a
+    rcases word with word | word <;> rw [word] at shape
+    · exact absurd shape even
+    · exact absurd shape nonzero
+  | @done s a hdr read base exact_ per =>
+    refine object s a s hdr read base exact_ fun mem Q rel at_ done => ?_
+    have live := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read).2.2.1
+    have flagsPer : persistentFlag &&& hdr.flags = persistentFlag := by
+      unfold Header.flags; rw [live, per]; decide
+    unfold liveProgram
+    simp only [Wasm.wp_localGet_cons, show (frame (UInt32.ofNat a.value) hdr.flags 0 0 0 0 0 0).get 2 =
+      some (.i32 hdr.flags) from rfl, Wasm.wp_const_cons, Wasm.wp_and_cons, flagsPer, Wasm.wp_eq_cons, ite_true]
+    refine wp_into done fun R done => ?_
+    rw [ite_eq_left (by decide), Wasm.wp_ret_cons]
+    exact done mem rel
+  | @mark s a hdr n at_ u w read base exact_ counted written slots reads _ visits =>
+    refine object s a (u n) hdr read base exact_ fun mem Q rel header done => ?_
+    obtain ⟨_, _, live, minimum, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+    have flags : hdr.flags = liveFlag := by unfold Header.flags; rw [live, counted]; decide
+    have word : (UInt32.ofNat a.value).toNat = a.value :=
+      UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
+    have bound := header.bound
+    have fits : (UInt32.ofNat a.value).toNat + headerBytes ≤ UInt32.size := by
+      rw [word]; exact Nat.le_trans (by omega) rel.size_le
+    have rel' := writeMarked rel exact_ live (by omega) written
+    have marker := kept (x := liveFlag + persistentFlag) (y := 0) header fits (k := 4) (by decide) rfl
+    rw [flags]
+    unfold liveProgram
+    simp only [Wasm.wp_localGet_cons, show (frame (UInt32.ofNat a.value) liveFlag 0 0 0 0 0 0).get 2 =
+      some (.i32 liveFlag) from rfl, Wasm.wp_const_cons, Wasm.wp_and_cons, Wasm.wp_eq_cons]
+    rw [ite_eq_right (c := persistentFlag &&& liveFlag = persistentFlag) (by decide)]
+    refine wp_into done fun R done => ?_
+    rw [ite_eq_right (by decide)]
+    unfold updateProgram
+    simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
+      show (frame (UInt32.ofNat a.value) liveFlag 0 0 0 0 0 0).get 2 = some (.i32 liveFlag) from rfl,
+      Wasm.wp_const_cons, Wasm.wp_eq_cons, ite_true]
+    refine wp_unless (by decide) (wp_field (i := 0) header rfl rfl ?_)
+    simp only [Wasm.wp_localSet_cons]
+    show Wasm.wp module _ R _ { frame (UInt32.ofNat a.value) liveFlag hdr.kind.code 0 0 0 0 0 with
+      values := [] } env
+    refine wp_field (i := 5) header rfl rfl ?_
+    simp only [Wasm.wp_localSet_cons]
+    show Wasm.wp module _ R _ { frame (UInt32.ofNat a.value) liveFlag hdr.kind.code hdr.aux1 0 0 0 0 with
+      values := [] } env
+    refine wp_field (i := 6) header rfl rfl ?_
+    simp only [Wasm.wp_localSet_cons]
+    show Wasm.wp module _ R _ { frame (UInt32.ofNat a.value) liveFlag hdr.kind.code hdr.aux1 hdr.aux2 0 0 0 with
+      values := [] } env
+    refine wp_field (i := 7) header rfl rfl ?_
+    simp only [Wasm.wp_localSet_cons]
+    show Wasm.wp module _ R _ (frame (UInt32.ofNat a.value) liveFlag hdr.kind.code hdr.aux1 hdr.aux2 hdr.aux3 0 0)
+      env
+    have one : (UInt32.ofNat (4 * 1)).toNat = 4 := rfl
+    have two : (UInt32.ofNat (4 * 2)).toNat = 8 := rfl
+    have get (vs : List Wasm.Value) : ({ frame (UInt32.ofNat a.value) liveFlag hdr.kind.code hdr.aux1 hdr.aux2
+      hdr.aux3 0 0 with values := vs } : Wasm.Locals).get 1 = some (.i32 (UInt32.ofNat a.value)) := rfl
+    show Wasm.wp module _ R _ { frame (UInt32.ofNat a.value) liveFlag hdr.kind.code hdr.aux1 hdr.aux2 hdr.aux3 0 0
+      with values := [] } env
+    simp only [Wasm.wp_localGet_cons, get, Wasm.wp_const_cons, Wasm.wp_store32_cons, one, two,
+      ResidentMemoryRel.write32_pages]
+    rw [ite_eq_right (by unfold headerBytes wasmPageBytes at bound; omega),
+      ite_eq_right (by unfold headerBytes wasmPageBytes at bound; omega)]
+    exact wp_children slots reads visits bound marker rel' done
+
+/-- Marking a constant's value: when the source marks `v` and everything
+reachable from it, the emitted function returns nothing and leaves a memory
+that represents the marked heap, with every object at its old address. -/
+theorem persist_implements {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {self : Nat}
+    {tables : ClosureTables} {s : MemoryState} {m : AddrMap} {h h' : Fir.LeanIR.Spec.Heap .bits32}
+    {v : Fir.LeanIR.Spec.Value .bits32} {a : Word32} {tail : List Wasm.Value}
+    (emitted : markPersistentFunction tables.descriptors = .ok f)
+    (adapted : FirTalos.function sm f = .ok tf)
+    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
+    (notImport : module.imports[self]? = none)
+    (found : module.funcs[self - module.imports.length]? = some tf)
+    (rel : HeapRel tables h s m) (canonical : CanonicalHeaders h s m) (val : SpecObjectRel m a v)
+    (memory : ResidentMemoryRel s st.mem) (step : Fir.LeanIR.Spec.persistAt h.size h v = .ok h') :
+    ∃ t, HeapRel tables h' t m ∧ CanonicalHeaders h' t m ∧ t.heapCursor = s.heapCursor ∧
+      Wasm.TerminatesWith env module self st (.i32 (UInt32.ofNat a.value) :: tail)
+        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem) := by
+  obtain ⟨t, _, marks, cursor, next, canonical'⟩ := rel.persist_marks canonical val step
+  exact ⟨t, next, canonical', cursor,
+    mark_runs emitted adapted call notImport found marks st.mem tail memory⟩
 
 end FirTalos.ResidentMark
