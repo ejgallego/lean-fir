@@ -1,3 +1,4 @@
+import FirTalos.HostedClosureContract
 import FirTalos.HostedClosureUnaryOwnership
 
 /-!
@@ -28,7 +29,7 @@ variable {mod : Spec.Module} {entries : Array Name} {entry f : Name} {arity : Na
 remaining candidate chain can contain any number of other declarations. -/
 structure Routed (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (f : Name) (arity : Nat) : Prop where
-  empty : art.artifact.symbolic.initializers = #[]
+  uncached : cachedDeclarationNames mod.program = #[]
   hosts : ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts
   shape : (f,#[]) ∈ moduleClosures art.artifact.symbolic
   code : ∃ fn makeId matchId invoke otherwise,
@@ -142,9 +143,9 @@ theorem Routed.behavior
     (services : HostServices) (tgt : TargetOracle)
     (start : RelatedStart (HeapRel (.ofModule art.artifact.symbolic)) art input init) :
     Outcome art input init services tgt (result input.rt.heap f arity x) := by
-  obtain ⟨empty,⟨hosts,resolved⟩,shape,fn,makeId,matchId,invoke,otherwise,
+  obtain ⟨uncached,⟨hosts,resolved⟩,shape,fn,makeId,matchId,invoke,otherwise,
     selected,locals,body,makeAt,matchAt,call⟩ := route
-  apply outcome_of_run empty resolved selected args typed services tgt start
+  apply outcome_of_run (noClosureInitializers uncached art) resolved selected args typed services tgt start
   intro m arg initial val store entryState wm caches image
   have atEntry : entryState = ⟨store,.running (initialLocals arg)
       (dispatch makeId matchId invoke otherwise),[]⟩ := by

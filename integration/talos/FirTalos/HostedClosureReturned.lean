@@ -34,7 +34,7 @@ def program (id : Nat) : Wasm.Program :=
 
 structure Routed (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (f : Name) (arity : Nat) : Prop where
-  empty : art.artifact.symbolic.initializers = #[]
+  uncached : cachedDeclarationNames mod.program = #[]
   hosts : ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts
   shape : (f,#[.tobject]) ∈ moduleClosures art.artifact.symbolic
   code : ∃ fn id, art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some fn ∧
@@ -48,8 +48,8 @@ theorem Routed.behavior
     (services : HostServices) (tgt : TargetOracle)
     (start : RelatedStart (HeapRel (.ofModule art.artifact.symbolic)) art input init) :
     Outcome art input init services tgt (Spec.alloc input.rt.heap (.closure f arity #[x])) := by
-  obtain ⟨empty,⟨hosts,resolved⟩,shape,fn,id,selected,locals,body,call⟩ := route
-  apply outcome_of_run empty resolved selected args typed services tgt start
+  obtain ⟨uncached,⟨hosts,resolved⟩,shape,fn,id,selected,locals,body,call⟩ := route
+  apply outcome_of_run (noClosureInitializers uncached art) resolved selected args typed services tgt start
   intro m arg initial val store first wm caches image
   let ls : Wasm.Locals := ⟨[word arg],[.i32 0],[]⟩
   let machine := returnMachine (fun _ => caches) (services.trap tgt) wm hosts.env
@@ -112,6 +112,44 @@ theorem preserve
     intro i c old _ _
     have ne := Nat.ne_of_lt (Array.getElem?_eq_some_iff.mp old).1
     simp [Spec.alloc,Array.getElem?_push,ne,old]
+
+/-- A caller that returns a fresh one-capture closure satisfies the hosted
+contract for every legal input, including heap pointers and erased values.
+The callee may have any larger boxed arity and an arbitrary body. -/
+theorem Routed.meetsContract {d : LCNF.LetDecl .impure}
+    {target : Spec.Decl} {first : Spec.Param}
+    (route : Routed art f target.params.size)
+    (noInit : mod.initOrder = [])
+    (entryFound : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (unary : decl.params = #[p]) (own : p.borrow = false)
+    (inputTy : ImpureType.ofExpr? p.type = some .tobject)
+    (outputTy : ImpureType.ofExpr? decl.type = some .object)
+    (entryBody : decl.value = .code (.let d (.return d.fvarId)))
+    (pap : d.value = .pap f #[.fvar p.fvarId])
+    (papType : ImpureType.ofExpr? d.type = some .object)
+    (found : mod.program.findDecl? f = some target)
+    (metadata : (mod.metaOf f).boxedABI = true)
+    (boxed : Spec.boxedABI target = true) (more : 1 < target.params.size)
+    (slot : target.params[0]? = some first)
+    (slotTy : ImpureType.ofExpr? first.type = some .tobject)
+    (services : HostServices) (tgt : TargetOracle) :
+    MeetsContract (hostedModel services) art oracle tgt := by
+  obtain ⟨fits,formed⟩ := first_slot found metadata boxed slot slotTy rfl
+  apply meetsContract_of_outcome
+    (fun h v => Spec.alloc h (.closure f target.params.size #[v]))
+    entryFound unary inputTy services tgt
+  · intro src v args typed initial genuine
+    exact preserve entryFound unary own args initial genuine (formed v typed more)
+  · intro v typed rt src
+    have inputs : Spec.RC.Inputs decl.params.toList #[v].toList := by
+      rw [unary]
+      exact .cons inputTy typed .nil
+    exact ⟨4,pap_return_atTime4 (input := ⟨#[v],[],rt⟩) (oracle := src)
+      noInit entryFound regular unary rfl outputTy inputTy entryBody rfl rfl pap papType
+      inputs found metadata boxed more slot slotTy⟩
+  · intro input init v args typed start
+    exact route.behavior more fits args typed services tgt start
 
 end ReturnedClosure
 end FirTalos.HostedSteps
