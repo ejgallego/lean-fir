@@ -1403,31 +1403,31 @@ private def under (idx : CheckIndex) (m : Module) (f : Function)
   {validationContext idx m f with labels := ls}
 
 set_option maxHeartbeats 3000000 in
-private theorem checkIndexed_eq (idx : CheckIndex) (f : Function)
+private theorem checkIndexed_eq (idx : CheckIndex) (f : Function) (updated : List Instruction)
     (memory : left.memory = right.memory) (ls : List LabelTarget)
     (stack : Option OperandStack) (code : List Instruction) :
     checkInstructions (under idx left f ls) stack code =
-      checkInstructions (under idx right f ls) stack code := by
+      checkInstructions (under idx right {f with body := updated} ls) stack code := by
   cases code with
   | nil => rfl
   | cons op rest =>
-    have tail := fun stk => checkIndexed_eq idx f memory ls stk rest
+    have tail := fun stk => checkIndexed_eq idx f updated memory ls stk rest
     have one : checkInstruction (under idx left f ls) stack op =
-        checkInstruction (under idx right f ls) stack op := by
+        checkInstruction (under idx right {f with body := updated} ls) stack op := by
       cases op
       case block label body =>
-        have nested := checkIndexed_eq idx f memory (⟨label,stack⟩ :: ls) stack body
+        have nested := checkIndexed_eq idx f updated memory (⟨label,stack⟩ :: ls) stack body
         simp only [checkInstruction, under] at nested ⊢
         rw [nested]
         rfl
       case loop label body =>
-        have nested := checkIndexed_eq idx f memory (⟨label,stack⟩ :: ls) stack body
+        have nested := checkIndexed_eq idx f updated memory (⟨label,stack⟩ :: ls) stack body
         simp only [checkInstruction, under] at nested ⊢
         rw [nested]
         rfl
       case ifElse a b =>
-        have thn := fun stk => checkIndexed_eq idx f memory ls stk a
-        have els := fun stk => checkIndexed_eq idx f memory ls stk b
+        have thn := fun stk => checkIndexed_eq idx f updated memory ls stk a
+        have els := fun stk => checkIndexed_eq idx f updated memory ls stk b
         simp only [checkInstruction, thn, els]
         rfl
       all_goals
@@ -1443,7 +1443,7 @@ when the lookup tables and memory are preserved. Includes error results. -/
 theorem validateFunction_context_eq (f : Function)
     (index : left.checkIndex = right.checkIndex) (memory : left.memory = right.memory) :
     validateFunction left f = validateFunction right f := by
-  have same := checkIndexed_eq right.checkIndex f memory [] (some []) f.body
+  have same := checkIndexed_eq right.checkIndex f f.body memory [] (some []) f.body
   unfold validateFunction validateFunctionWithIndex
   rw [index]
   change checkInstructions (validationContext right.checkIndex left f) (some []) f.body =
@@ -1502,43 +1502,43 @@ theorem checkInstruction_branches_nil_of_unreachable
   case block label body =>
     let nested := { context with labels := { fvarId := label, stack? := none } :: context.labels }
     cases inner : checkInstructions nested none body with
-    | error err => simp [checkInstruction, nested, inner, pure, Except.pure,
-        bind, Except.bind, Except.map] at checked
+    | error err => simp [checkInstruction, nested, inner,
+        bind, Except.bind] at checked
     | ok innerFlow =>
       have innerFall := checkInstructions_fallthrough_none_of_unreachable
         nested body innerFlow inner
       have innerBranches := checkInstructions_branches_nil_of_unreachable
         nested body innerFlow inner
       simp [checkInstruction, nested, inner, innerFall, innerBranches,
-        pure, Except.pure, bind, Except.bind, Except.map] at checked
+        pure, Except.pure, bind, Except.bind] at checked
       cases checked
       rfl
   case loop label body =>
     let nested := { context with labels := { fvarId := label, stack? := none } :: context.labels }
     cases inner : checkInstructions nested none body with
-    | error err => simp [checkInstruction, nested, inner, pure, Except.pure,
-        bind, Except.bind, Except.map] at checked
+    | error err => simp [checkInstruction, nested, inner,
+        bind, Except.bind] at checked
     | ok innerFlow =>
       have innerFall := checkInstructions_fallthrough_none_of_unreachable
         nested body innerFlow inner
       have innerBranches := checkInstructions_branches_nil_of_unreachable
         nested body innerFlow inner
       simp [checkInstruction, nested, inner, innerFall, innerBranches,
-        pure, Except.pure, bind, Except.bind, Except.map] at checked
+        pure, Except.pure, bind, Except.bind] at checked
       cases checked
       rfl
   case ifElse thenBody elseBody =>
     cases thenCheck : checkInstructions context none thenBody with
     | error err => simp [checkInstruction, thenCheck, pure, Except.pure,
-        bind, Except.bind, Except.map] at checked
+        bind, Except.bind] at checked
     | ok thenFlow =>
       have thenFall := checkInstructions_fallthrough_none_of_unreachable
         context thenBody thenFlow thenCheck
       have thenBranches := checkInstructions_branches_nil_of_unreachable
         context thenBody thenFlow thenCheck
       cases elseCheck : checkInstructions context none elseBody with
-      | error err => simp [checkInstruction, thenCheck, thenFall, thenBranches,
-          elseCheck, pure, Except.pure, bind, Except.bind, Except.map] at checked
+      | error err => simp [checkInstruction, thenCheck,
+          elseCheck, pure, Except.pure, bind, Except.bind] at checked
       | ok elseFlow =>
         have elseFall := checkInstructions_fallthrough_none_of_unreachable
           context elseBody elseFlow elseCheck
@@ -1546,27 +1546,26 @@ theorem checkInstruction_branches_nil_of_unreachable
           context elseBody elseFlow elseCheck
         simp [checkInstruction, thenCheck, thenFall, thenBranches,
           elseCheck, elseFall, elseBranches, mergeFallthrough, pure,
-          Except.pure, bind, Except.bind, Except.map] at checked
+          Except.pure, bind, Except.bind] at checked
         cases checked
         rfl
   case br label =>
     cases labelLookup : context.findLabel? label with
     | none => simp [checkInstruction, labelLookup] at checked
     | some target =>
-      simp [checkInstruction, labelLookup, pure, Except.pure, bind,
-        Except.bind, Except.map] at checked
+      simp [checkInstruction, labelLookup, pure, Except.pure] at checked
       cases checked
       rfl
   case ret =>
-    simp [checkInstruction, pure, Except.pure, bind, Except.bind, Except.map] at checked
+    simp [checkInstruction, pure, Except.pure] at checked
     cases checked
     rfl
   case unreachable =>
-    simp [checkInstruction, pure, Except.pure, bind, Except.bind, Except.map] at checked
+    simp [checkInstruction, pure, Except.pure] at checked
     cases checked
     rfl
   all_goals exact False.elim (simple trivial)
-termination_by context instruction flow checked => sizeOf instruction
+termination_by context instruction flow _checked => sizeOf instruction
 decreasing_by all_goals subst_vars <;> simp_wf <;> omega
 
 theorem checkInstructions_branches_nil_of_unreachable
@@ -1581,7 +1580,7 @@ theorem checkInstructions_branches_nil_of_unreachable
   | cons instruction rest =>
     rw [checkInstructions_cons] at checked
     cases first : checkInstruction context none instruction with
-    | error err => simp [first, pure, Except.pure, bind, Except.bind, Except.map] at checked
+    | error err => simp [first, bind, Except.bind] at checked
     | ok firstFlow =>
       have firstFall := checkInstruction_fallthrough_none_of_unreachable
         context instruction firstFlow first
@@ -1589,16 +1588,16 @@ theorem checkInstructions_branches_nil_of_unreachable
         context instruction firstFlow first
       cases tail : checkInstructions context none rest with
       | error err =>
-        simp [first, firstFall, firstBranches, tail, pure, Except.pure,
-          bind, Except.bind, Except.map] at checked
+        simp [first, firstFall, tail,
+          bind, Except.bind] at checked
       | ok tailFlow =>
         have tailBranches := checkInstructions_branches_nil_of_unreachable
           context rest tailFlow tail
         simp [first, firstFall, firstBranches, tail, tailBranches, pure,
-          Except.pure, bind, Except.bind, Except.map] at checked
+          Except.pure, bind, Except.bind] at checked
         cases checked
         rfl
-termination_by context instructions flow checked => sizeOf instructions
+termination_by context instructions flow _checked => sizeOf instructions
 decreasing_by all_goals subst_vars <;> simp_wf <;> omega
 
 end
@@ -1664,5 +1663,43 @@ theorem checkInstructions_append_labels
     exact result
 termination_by sizeOf code
 decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
+/-- The checker never consults the original function body while
+validating its replacement in the same indexed context. -/
+theorem checkInstructions_change_body (index : CheckIndex) (m : Module) (f : Function)
+    (updated code : List Instruction) (stack : Option OperandStack) :
+    checkInstructions (validationContext index m f) stack code =
+      checkInstructions (validationContext index m {f with body := updated}) stack code :=
+  checkIndexed_eq index f updated (left := m) (right := m) rfl [] stack code
+
+/-- The validator supplies all the invariants needed to validate a
+body transformation that preserves the function header. -/
+theorem validateFunction_facts {m : Module} {f : Function}
+    (valid : validateFunction m f = .ok ()) :
+    ((f.params ++ f.locals).map (·.fst)).toList.Nodup ∧
+    (collectLabels f.body).Nodup ∧
+    ∃ flow, checkInstructions (validationContext m.checkIndex m f) (some []) f.body =
+        .ok flow ∧ flow.branches = [] ∧ ∀ stack, flow.fallthrough = some stack →
+          stackMatches stack f.results.toList = true := by
+  obtain ⟨flow, checked⟩ := checkInstructions_ok_of_validateFunction m f valid
+  unfold validateFunction validateFunctionWithIndex at valid
+  cases ids : firstDuplicateIndexed? ((f.params ++ f.locals).map (·.fst)) with
+  | some x => simp only [ids, bind, Except.bind] at valid; cases valid
+  | none =>
+    refine ⟨firstDuplicateIndexed?_none_nodup _ ids,?_⟩
+    cases labels : firstDuplicateIndexed? (collectLabels f.body).toArray with
+    | some x => simp only [ids, labels, bind, Except.bind] at valid; cases valid
+    | none =>
+      refine ⟨by simpa using firstDuplicateIndexed?_none_nodup _ labels,flow,checked,?_⟩
+      simp only [ids, labels, checked, bind, Except.bind] at valid
+      cases branches : flow.branches with
+      | cons x xs => simp [branches] at valid
+      | nil =>
+        refine ⟨rfl,?_⟩
+        intro stack fall
+        cases matchStack : stackMatches stack f.results.toList with
+        | false => simp [branches, fall, matchStack] at valid
+        | true => rfl
+
 
 end Fir.Wasm
