@@ -1,5 +1,5 @@
 import FirTalos.Correctness.Semantics
-import Fir.Wasm.Concrete
+import Fir.Wasm.Concrete.ImpureProofs
 import Fir.Wasm.Concrete.StringHeapCorrectness
 import Interpreter.Wasm.Spec.Termination
 
