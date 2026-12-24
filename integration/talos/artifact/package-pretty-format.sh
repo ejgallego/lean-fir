@@ -41,7 +41,7 @@ fi
 source_artifact="$here/_build/source-pretty-format-trace-resident-closed.wasm"
 source_inventory="$source_artifact.inventory.json"
 source_function_sidecar="$source_artifact.functions.json"
-binaryen="$root/.deps/lcnf-c-wasm/emsdk/upstream/bin"
+binaryen="$(bash "$root/scripts/fir-binaryen-dir.sh" --repo-root "$root" --tool wasm-opt)"
 function_index_tool="$root/tooling/wasm/function-index.mjs"
 
 file_digest() {
