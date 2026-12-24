@@ -719,19 +719,12 @@ def releaseChildProgramAt (stride decrementIndex index : Nat) : Wasm.Program := 
   .const 1,
   .call decrementIndex]
 
-abbrev releaseChildProgram (decrementIndex index : Nat) : Wasm.Program :=
-  releaseChildProgramAt objectSlotBytes decrementIndex index
-
-/-- Direct sequential traversal used by closure descriptors and by the
-selected-field core of constructor release. -/
+/-- Direct sequential traversal used by closure descriptors. -/
 def releaseChildrenProgramAt (stride decrementIndex : Nat) : List Nat → Wasm.Program
   | [] => []
   | index :: rest =>
       releaseChildProgramAt stride decrementIndex index ++
         releaseChildrenProgramAt stride decrementIndex rest
-
-abbrev releaseChildrenProgram (decrementIndex : Nat) : List Nat → Wasm.Program :=
-  releaseChildrenProgramAt objectSlotBytes decrementIndex
 
 /-- Exact source-state payload reads paired with the physical indices visited
 by resident ownership release.  The retained-allocation and memory bounds are
@@ -1415,186 +1408,41 @@ theorem OwnershipValuesRel.releaseChildrenRun_refines
                   (by rw [← memoryRelated.size_eq]; exact memoryRelated.size_le)
                   residentHead.2 targetCall tailRun
 
-/-- Per-index guard used by the fixed-width constructor release frontier. -/
-def guardedReleaseChildProgram
-    (decrementIndex countLocal index : Nat) : Wasm.Program := [
-  .const (UInt32.ofNat index),
-  .localGet countLocal,
-  .ltU,
-  .iff 0 0 (releaseChildProgram decrementIndex index) []]
-
-/-- Guarded traversal of a finite physical index frontier. -/
-def guardedReleaseChildrenProgram
-    (decrementIndex countLocal : Nat) : List Nat → Wasm.Program
-  | [] => []
-  | index :: rest =>
-      guardedReleaseChildProgram decrementIndex countLocal index ++
-        guardedReleaseChildrenProgram decrementIndex countLocal rest
-
-/-- Exact fixed-frontier constructor-owned release body. -/
-def constructorReleaseProgram (decrementIndex : Nat) : Wasm.Program := [
-  .const (UInt32.ofNat
-    Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit),
+/-- Loop body used by W7 to release the live prefix of a resident generic
+Array.  The cursor advances in semantic-slot units while the logical index is
+used only for the unsigned termination test. -/
+def arrayReleaseLoopBody (decrementIndex : Nat) : Wasm.Program := [
+  .localGet arrayIndex,
   .localGet countIndex,
   .ltU,
-  .iff 0 0 [.unreachable]
-    (guardedReleaseChildrenProgram decrementIndex countIndex
-      (List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit) ++
-      [.ret])]
+  .iff 0 0 [
+    .localGet arrayCursorIndex,
+    .load32 0,
+    .const 1,
+    .call decrementIndex,
+    .localGet arrayCursorIndex,
+    .const (UInt32.ofNat target.semanticSlotBytes),
+    .add,
+    .localSet arrayCursorIndex,
+    .localGet arrayIndex,
+    .const 1,
+    .add,
+    .localSet arrayIndex,
+    .br 1] []]
 
-/-- Store-indexed execution evidence for a guarded child frontier.  Taken
-entries carry the same exact load/call contract as direct descriptor fields;
-skipped entries preserve the current store. -/
-inductive GuardedReleaseChildrenRun
-    {host : Type} (env : Wasm.HostEnv host) (module : Wasm.Module)
-    (decrementIndex : Nat) (object count : UInt32) :
-    List Nat → Wasm.Store host → Wasm.Store host → Prop where
-  | nil (store : Wasm.Store host) :
-      GuardedReleaseChildrenRun env module decrementIndex object count
-        [] store store
-  | skip {index : Nat} {indices : List Nat}
-      {initial final : Wasm.Store host}
-      (notTaken : ¬(UInt32.ofNat index < count))
-      (tail : GuardedReleaseChildrenRun env module decrementIndex object count
-        indices initial final) :
-      GuardedReleaseChildrenRun env module decrementIndex object count
-        (index :: indices) initial final
-  | take {index : Nat} {indices : List Nat}
-      {initial middle final : Wasm.Store host} {child : UInt32}
-      (taken : UInt32.ofNat index < count)
-      (inBounds :
-        ¬(object.toNat +
-          (UInt32.ofNat
-            (headerBytes + target.semanticSlotBytes * index)).toNat + 4 >
-          initial.mem.pages * wasmPageBytes))
-      (read : initial.mem.read32
-        (object + UInt32.ofNat
-          (headerBytes + target.semanticSlotBytes * index)) = child)
-      (call : Wasm.TerminatesWith env module decrementIndex initial
-        [.i32 1, .i32 child]
-        (fun next values => next = middle ∧ values = []))
-      (tail : GuardedReleaseChildrenRun env module decrementIndex object count
-        indices middle final) :
-      GuardedReleaseChildrenRun env module decrementIndex object count
-        (index :: indices) initial final
+/-- Exact target spelling of W7's resident generic-Array release loop. -/
+def arrayReleaseProgram (decrementIndex : Nat) : Wasm.Program := [
+  .localGet addressIndex,
+  .const (UInt32.ofNat headerBytes),
+  .add,
+  .localSet arrayCursorIndex,
+  .const 0,
+  .localSet arrayIndex,
+  .loop 0 0 (arrayReleaseLoopBody decrementIndex),
+  .ret]
 
-/-- Direct child-call evidence embeds into guarded traversal when every named
-index is below the physical count. -/
-theorem ReleaseChildrenRun.toGuarded
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {decrementIndex : Nat} {object count : UInt32}
-    {indices : List Nat} {initial final : Wasm.Store host}
-    (runs : ReleaseChildrenRun env module decrementIndex object
-      indices initial final)
-    (taken : ∀ index ∈ indices, UInt32.ofNat index < count) :
-    GuardedReleaseChildrenRun env module decrementIndex object count
-      indices initial final := by
-  induction runs with
-  | nil store => exact .nil store
-  | @cons index indices initial middle final child inBounds _ read call tail ih =>
-      apply GuardedReleaseChildrenRun.take (taken index (by simp))
-        inBounds read call
-      exact ih (by
-        intro next member
-        exact taken next (by simp [member]))
-
-/-- A list of uniformly out-of-range indices forms a store-preserving guarded
-suffix. -/
-theorem GuardedReleaseChildrenRun.skipAll
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {decrementIndex : Nat} {object count : UInt32}
-    (indices : List Nat) (store : Wasm.Store host)
-    (notTaken : ∀ index ∈ indices, ¬(UInt32.ofNat index < count)) :
-    GuardedReleaseChildrenRun env module decrementIndex object count
-      indices store store := by
-  induction indices with
-  | nil => exact .nil store
-  | cons index indices ih =>
-      apply GuardedReleaseChildrenRun.skip (notTaken index (by simp))
-      exact ih (by
-        intro next member
-        exact notTaken next (by simp [member]))
-
-/-- Guarded child-call chains compose at their exact intermediate store. -/
-theorem GuardedReleaseChildrenRun.append
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {decrementIndex : Nat} {object count : UInt32}
-    {left right : List Nat} {initial middle final : Wasm.Store host}
-    (leftRun : GuardedReleaseChildrenRun env module decrementIndex object count
-      left initial middle)
-    (rightRun : GuardedReleaseChildrenRun env module decrementIndex object count
-      right middle final) :
-    GuardedReleaseChildrenRun env module decrementIndex object count
-      (left ++ right) initial final := by
-  induction leftRun with
-  | nil store => simpa using rightRun
-  | skip notTaken tail ih =>
-      exact .skip notTaken (ih rightRun)
-  | take taken inBounds read call tail ih =>
-      exact .take taken inBounds read call (ih rightRun)
-
-/-- Complete the fixed constructor frontier from exact evidence for its live
-fields.  Indices below `fieldCount` execute recursive decrements; every
-remaining physical slot up to W7's limit is skipped without touching the
-store. -/
-theorem ReleaseChildrenRun.completeConstructorFrontier
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {decrementIndex fieldCount : Nat} {object count : UInt32}
-    {initial final : Wasm.Store host}
-    (runs : ReleaseChildrenRun env module decrementIndex object
-      (List.range fieldCount) initial final)
-    (fieldCountFits : fieldCount < UInt32.size)
-    (withinLimit :
-      fieldCount ≤ Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
-    (countEq : count = UInt32.ofNat fieldCount) :
-    GuardedReleaseChildrenRun env module decrementIndex object count
-      (List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
-      initial final := by
-  have active :
-      GuardedReleaseChildrenRun env module decrementIndex object count
-        (List.range fieldCount) initial final :=
-    runs.toGuarded (by
-      intro index member
-      have indexLt : index < fieldCount := List.mem_range.mp member
-      rw [UInt32.lt_iff_toNat_lt,
-        UInt32.toNat_ofNat_of_lt' (indexLt.trans fieldCountFits), countEq,
-        UInt32.toNat_ofNat_of_lt' fieldCountFits]
-      exact indexLt)
-  let remaining :=
-    List.map (fun offset => fieldCount + offset)
-      (List.range
-        (Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit - fieldCount))
-  have skipped :
-      GuardedReleaseChildrenRun env module decrementIndex object count
-        remaining final final :=
-    GuardedReleaseChildrenRun.skipAll remaining final (by
-      intro index member below
-      rcases List.mem_map.mp member with ⟨offset, offsetMember, rfl⟩
-      have offsetLt :
-          offset <
-            Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit - fieldCount :=
-        List.mem_range.mp offsetMember
-      have indexLt :
-          fieldCount + offset <
-            Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit := by
-        omega
-      have indexFits : fieldCount + offset < UInt32.size :=
-        indexLt.trans (by decide)
-      rw [countEq, UInt32.lt_iff_toNat_lt,
-        UInt32.toNat_ofNat_of_lt' indexFits,
-        UInt32.toNat_ofNat_of_lt' fieldCountFits] at below
-      omega)
-  have combined := active.append skipped
-  have frontierEq :
-      List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit =
-        List.range fieldCount ++ remaining := by
-    rw [show Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit =
-      fieldCount +
-        (Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit - fieldCount) by
-          omega,
-      List.range_add]
-  rw [frontierEq]
-  exact combined
+/-- Constructor fields are released by the same loop. -/
+abbrev constructorReleaseProgram := arrayReleaseProgram
 
 /-- Ordinary release control flow.  The count-zero and last-reference paths
 remain explicit but opaque: the hot theorem below proves they are not entered. -/
@@ -2537,13 +2385,13 @@ theorem instructions_ownedReleaseBody
     ownedGenerated, constructorAdapted, closureAdapted, opaqueAdapted]
   rfl
 
-/-- One generated owned-child release adapts to the exact recursive call.
-The generated function fixes the address local while installation resolves
-the recursive declaration to its concrete module index. -/
-theorem instructions_releaseChild
+/-- W7's production release loop adapts exactly to the canonical target
+program used by the concrete ownership proof.  The source loop label
+disappears into the target branch depth selected by `instructions`. -/
+theorem instructions_slotReleaseBody (loop : Lean.FVarId)
     {sourceModule : Fir.Wasm.Module}
     {descriptors : Array (Array Fir.Wasm.AbiKind)}
-    {sourceFunction : Fir.Wasm.Function} {decrementIndex index : Nat}
+    {sourceFunction : Fir.Wasm.Function} {decrementIndex : Nat}
     (generated :
       Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors =
         .ok sourceFunction)
@@ -2551,21 +2399,59 @@ theorem instructions_releaseChild
       (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
         some decrementIndex) :
     FirTalos.instructions sourceModule sourceFunction labels
-      (Fir.Wasm.Emit.ResidentRelease.releaseChild index) =
-        .ok (releaseChildProgram decrementIndex index) := by
+      (Fir.Wasm.Emit.ResidentRelease.slotReleaseBody loop) =
+        .ok (arrayReleaseProgram decrementIndex) := by
   have addressFound : FirTalos.findFVar?
       (sourceFunction.params.toList ++ sourceFunction.locals.toList)
       sourceFunction.locals[0]!.1 = some addressIndex := by
     simpa [addressIndex] using
       generatedDecrementOnceFunction_localFound generated (0 : Fin 10)
-  have sourceShape : Fir.Wasm.Emit.ResidentRelease.releaseChild index =
-      [.localGet sourceFunction.locals[0]!.1,
-        .i32Load .tobject
-          (Fir.Wasm.Emit.ResidentRelease.u32
-            (headerBytes + target.semanticSlotBytes * index)),
-        .i32Const .uint32 1,
-        .call (.declaration
-          Fir.Wasm.Emit.ResidentRelease.decrementOnceName)] := by
+  have countFound : FirTalos.findFVar?
+      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
+      sourceFunction.locals[2]!.1 = some countIndex := by
+    simpa [countIndex] using
+      generatedDecrementOnceFunction_localFound generated (2 : Fin 10)
+  have cursorFound : FirTalos.findFVar?
+      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
+      sourceFunction.locals[8]!.1 = some arrayCursorIndex := by
+    simpa [arrayCursorIndex] using
+      generatedDecrementOnceFunction_localFound generated (8 : Fin 10)
+  have indexFound : FirTalos.findFVar?
+      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
+      sourceFunction.locals[9]!.1 = some arrayIndex := by
+    simpa [arrayIndex] using
+      generatedDecrementOnceFunction_localFound generated (9 : Fin 10)
+  have sourceShape :
+        Fir.Wasm.Emit.ResidentRelease.slotReleaseBody loop = [
+          .localGet sourceFunction.locals[0]!.1,
+          .i32Const .uint32
+            (Fir.Wasm.Emit.ResidentRelease.u32 headerBytes),
+          .i32Add,
+          .localSet sourceFunction.locals[8]!.1,
+          .i32Const .uint32 0,
+          .localSet sourceFunction.locals[9]!.1,
+          .loop loop [
+            .localGet sourceFunction.locals[9]!.1,
+            .localGet sourceFunction.locals[2]!.1,
+            .i32LtU,
+            .ifElse [
+              .localGet sourceFunction.locals[8]!.1,
+              .i32Load .tobject 0,
+              .i32Const .uint32 1,
+              .call (.declaration
+                Fir.Wasm.Emit.ResidentRelease.decrementOnceName),
+              .localGet sourceFunction.locals[8]!.1,
+              .i32Const .uint32
+                (Fir.Wasm.Emit.ResidentRelease.u32
+                  Fir.Wasm.Concrete.target.semanticSlotBytes),
+              .i32Add,
+              .localSet sourceFunction.locals[8]!.1,
+              .localGet sourceFunction.locals[9]!.1,
+              .i32Const .uint32 1,
+              .i32Add,
+              .localSet sourceFunction.locals[9]!.1,
+              .br loop] []],
+          .ret] := by
     have generatedEq := generated
     unfold Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction at generatedEq
     split at generatedEq
@@ -2577,49 +2463,12 @@ theorem instructions_releaseChild
         subst sourceFunction
         rfl
   rw [sourceShape]
-  simp [releaseChildProgram, releaseChildProgramAt, objectSlotBytes,
+  simp [arrayReleaseProgram, arrayReleaseLoopBody,
     Fir.Wasm.Emit.ResidentRelease.u32, FirTalos.instructions,
-    FirTalos.instruction, addressFound, selfFound, Bind.bind, Except.bind,
-    pure, Except.pure]
+    FirTalos.instruction, addressFound, countFound, cursorFound, indexFound,
+    selfFound, FirTalos.findLabel?, Bind.bind, Except.bind, pure, Except.pure]
 
-/-- One generated constructor-frontier guard adapts compositionally from its
-recursive child release. -/
-theorem instructions_guardedReleaseChild
-    {sourceModule : Fir.Wasm.Module}
-    {descriptors : Array (Array Fir.Wasm.AbiKind)}
-    {sourceFunction : Fir.Wasm.Function} {decrementIndex index : Nat}
-    (generated :
-      Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors =
-        .ok sourceFunction)
-    (selfFound : FirTalos.callIndex? sourceModule
-      (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
-        some decrementIndex) :
-    FirTalos.instructions sourceModule sourceFunction labels
-      [.i32Const .uint32 (Fir.Wasm.Emit.ResidentRelease.u32 index),
-        .localGet sourceFunction.locals[2]!.1,
-        .i32LtU,
-        .ifElse (Fir.Wasm.Emit.ResidentRelease.releaseChild index) []] =
-      .ok (guardedReleaseChildProgram decrementIndex countIndex index) := by
-  have countFound : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-      sourceFunction.locals[2]!.1 = some countIndex := by
-    simpa [countIndex] using
-      generatedDecrementOnceFunction_localFound generated (2 : Fin 10)
-  have childAdapted := instructions_releaseChild
-    (sourceModule := sourceModule) (labels := none :: labels)
-      (index := index) generated selfFound
-  have emptyAdapted : FirTalos.instructions sourceModule sourceFunction
-      (none :: labels) [] = .ok [] := by
-    simp [FirTalos.instructions, pure, Except.pure]
-  have branchAdapted := FirTalos.Correctness.instruction_ifElse
-    childAdapted emptyAdapted
-  simp [guardedReleaseChildProgram, Fir.Wasm.Emit.ResidentRelease.u32,
-    FirTalos.instructions, FirTalos.instruction, countFound, branchAdapted,
-    Bind.bind, Except.bind, pure, Except.pure]
-
-/-- Generated guarded child releases adapt homomorphically over any physical
-field frontier. -/
-theorem instructions_guardedReleaseChildren
+theorem instructions_arrayReleaseBody
     {sourceModule : Fir.Wasm.Module}
     {descriptors : Array (Array Fir.Wasm.AbiKind)}
     {sourceFunction : Fir.Wasm.Function} {decrementIndex : Nat}
@@ -2628,29 +2477,12 @@ theorem instructions_guardedReleaseChildren
         .ok sourceFunction)
     (selfFound : FirTalos.callIndex? sourceModule
       (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
-        some decrementIndex)
-    (indices : List Nat) :
+        some decrementIndex) :
     FirTalos.instructions sourceModule sourceFunction labels
-      (indices.flatMap fun index =>
-        [.i32Const .uint32 (Fir.Wasm.Emit.ResidentRelease.u32 index),
-          .localGet sourceFunction.locals[2]!.1,
-          .i32LtU,
-          .ifElse (Fir.Wasm.Emit.ResidentRelease.releaseChild index) []]) =
-      .ok (guardedReleaseChildrenProgram decrementIndex countIndex indices) := by
-  induction indices with
-  | nil =>
-      simp [guardedReleaseChildrenProgram, FirTalos.instructions,
-        pure, Except.pure]
-  | cons index indices ih =>
-      simp only [List.flatMap_cons]
-      rw [FirTalos.Correctness.instructions_append_of_success
-        (instructions_guardedReleaseChild
-          (sourceModule := sourceModule) (index := index) generated selfFound)
-        ih]
-      rfl
+      Fir.Wasm.Emit.ResidentRelease.arrayReleaseBody =
+        .ok (arrayReleaseProgram decrementIndex) :=
+  instructions_slotReleaseBody _ generated selfFound
 
-/-- The generated fixed constructor frontier adapts to the exact target body
-used by the constructor ownership proof. -/
 theorem instructions_constructorReleaseBody
     {sourceModule : Fir.Wasm.Module}
     {descriptors : Array (Array Fir.Wasm.AbiKind)}
@@ -2663,95 +2495,8 @@ theorem instructions_constructorReleaseBody
         some decrementIndex) :
     FirTalos.instructions sourceModule sourceFunction labels
       Fir.Wasm.Emit.ResidentRelease.constructorReleaseBody =
-        .ok (constructorReleaseProgram decrementIndex) := by
-  have countFound : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-      sourceFunction.locals[2]!.1 = some countIndex := by
-    simpa [countIndex] using
-      generatedDecrementOnceFunction_localFound generated (2 : Fin 10)
-  have sourceShape : Fir.Wasm.Emit.ResidentRelease.constructorReleaseBody =
-      [.i32Const .uint32 (Fir.Wasm.Emit.ResidentRelease.u32
-          Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit),
-        .localGet sourceFunction.locals[2]!.1,
-        .i32LtU,
-        .ifElse [.unreachable]
-          (((List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit).flatMap
-            fun index =>
-              [.i32Const .uint32 (Fir.Wasm.Emit.ResidentRelease.u32 index),
-                .localGet sourceFunction.locals[2]!.1,
-                .i32LtU,
-                .ifElse (Fir.Wasm.Emit.ResidentRelease.releaseChild index) []]) ++
-            [.ret])] := by
-    have generatedEq := generated
-    unfold Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction at generatedEq
-    split at generatedEq
-    · contradiction
-    · simp only [Bind.bind, Except.bind] at generatedEq
-      split at generatedEq
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at generatedEq
-        subst sourceFunction
-        rfl
-  have fieldsAdapted := instructions_guardedReleaseChildren
-    (sourceModule := sourceModule) (labels := none :: labels)
-      generated selfFound
-      (List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
-  have returnAdapted : FirTalos.instructions sourceModule sourceFunction
-      (none :: labels) [.ret] = .ok [.ret] := by
-    simp [FirTalos.instructions, FirTalos.instruction, Bind.bind,
-      Except.bind, pure, Except.pure]
-  have fieldsReturned := FirTalos.Correctness.instructions_append_of_success
-    fieldsAdapted returnAdapted
-  have trapAdapted : FirTalos.instructions sourceModule sourceFunction
-      (none :: labels) [.unreachable] = .ok [.unreachable] := by
-    simp [FirTalos.instructions, FirTalos.instruction, Bind.bind,
-      Except.bind, pure, Except.pure]
-  have branchAdapted := FirTalos.Correctness.instruction_ifElse
-    trapAdapted fieldsReturned
-  rw [sourceShape]
-  have limitAdapted : FirTalos.instruction sourceModule sourceFunction labels
-      (.i32Const .uint32 (Fir.Wasm.Emit.ResidentRelease.u32
-        Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)) =
-      .ok (.const (Fir.Wasm.Emit.ResidentRelease.u32
-        Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)) := by
-    simp [FirTalos.instruction, pure, Except.pure]
-  have countAdapted := FirTalos.Correctness.instruction_localGet
-    (sourceModule := sourceModule) (labels := labels) countFound
-  have lessAdapted : FirTalos.instruction sourceModule sourceFunction labels
-      .i32LtU = .ok .ltU := by
-    simp [FirTalos.instruction, pure, Except.pure]
-  simp only [FirTalos.instructions, limitAdapted, countAdapted, lessAdapted,
-    branchAdapted, Bind.bind, Except.bind, pure, Except.pure]
-  rfl
-
-/-- Generated direct child releases adapt homomorphically over any physical
-index list.  Closure descriptors reuse this theorem after filtering their
-object-valued captures. -/
-theorem instructions_releaseChildren
-    {sourceModule : Fir.Wasm.Module}
-    {descriptors : Array (Array Fir.Wasm.AbiKind)}
-    {sourceFunction : Fir.Wasm.Function} {decrementIndex : Nat}
-    (generated :
-      Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors =
-        .ok sourceFunction)
-    (selfFound : FirTalos.callIndex? sourceModule
-      (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
-        some decrementIndex)
-    (indices : List Nat) :
-    FirTalos.instructions sourceModule sourceFunction labels
-      (indices.flatMap Fir.Wasm.Emit.ResidentRelease.releaseChild) =
-        .ok (releaseChildrenProgram decrementIndex indices) := by
-  induction indices with
-  | nil =>
-      simp [releaseChildrenProgram, releaseChildrenProgramAt,
-        FirTalos.instructions, pure, Except.pure]
-  | cons index indices ih =>
-      simp only [List.flatMap_cons]
-      rw [FirTalos.Correctness.instructions_append_of_success
-        (instructions_releaseChild
-          (sourceModule := sourceModule) (index := index) generated selfFound)
-        ih]
-      rfl
+        .ok (constructorReleaseProgram decrementIndex) :=
+  instructions_slotReleaseBody _ generated selfFound
 
 theorem instructions_releaseCaptureChild
     {sourceModule : Fir.Wasm.Module}
@@ -3911,41 +3656,6 @@ theorem ReleaseChildrenRunAt.wp
       rcases completed with ⟨rfl, rfl⟩
       exact ih continued
 
-abbrev ReleaseChildrenRun.wp := @ReleaseChildrenRunAt.wp objectSlotBytes
-
-/-- Loop body used by W7 to release the live prefix of a resident generic
-Array.  The cursor advances in semantic-slot units while the logical index is
-used only for the unsigned termination test. -/
-def arrayReleaseLoopBody (decrementIndex : Nat) : Wasm.Program := [
-  .localGet arrayIndex,
-  .localGet countIndex,
-  .ltU,
-  .iff 0 0 [
-    .localGet arrayCursorIndex,
-    .load32 0,
-    .const 1,
-    .call decrementIndex,
-    .localGet arrayCursorIndex,
-    .const (UInt32.ofNat target.semanticSlotBytes),
-    .add,
-    .localSet arrayCursorIndex,
-    .localGet arrayIndex,
-    .const 1,
-    .add,
-    .localSet arrayIndex,
-    .br 1] []]
-
-/-- Exact target spelling of W7's resident generic-Array release loop. -/
-def arrayReleaseProgram (decrementIndex : Nat) : Wasm.Program := [
-  .localGet addressIndex,
-  .const (UInt32.ofNat headerBytes),
-  .add,
-  .localSet arrayCursorIndex,
-  .const 0,
-  .localSet arrayIndex,
-  .loop 0 0 (arrayReleaseLoopBody decrementIndex),
-  .ret]
-
 /-- Exact marker dispatcher for ordinary opaque objects versus resident
 generic Arrays. -/
 def opaqueReleaseProgram (decrementIndex : Nat) : Wasm.Program := [
@@ -3953,90 +3663,6 @@ def opaqueReleaseProgram (decrementIndex : Nat) : Wasm.Program := [
   .const residentArrayMarker,
   .eq,
   .iff 0 0 (arrayReleaseProgram decrementIndex) [.ret]]
-
-/-- W7's production Array-release loop adapts exactly to the canonical target
-program used by the concrete ownership proof.  The existential source loop
-label disappears into the target branch depth selected by `instructions`. -/
-theorem instructions_arrayReleaseBody
-    {sourceModule : Fir.Wasm.Module}
-    {descriptors : Array (Array Fir.Wasm.AbiKind)}
-    {sourceFunction : Fir.Wasm.Function} {decrementIndex : Nat}
-    (generated :
-      Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors =
-        .ok sourceFunction)
-    (selfFound : FirTalos.callIndex? sourceModule
-      (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
-        some decrementIndex) :
-    FirTalos.instructions sourceModule sourceFunction labels
-      Fir.Wasm.Emit.ResidentRelease.arrayReleaseBody =
-        .ok (arrayReleaseProgram decrementIndex) := by
-  have addressFound : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-      sourceFunction.locals[0]!.1 = some addressIndex := by
-    simpa [addressIndex] using
-      generatedDecrementOnceFunction_localFound generated (0 : Fin 10)
-  have countFound : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-      sourceFunction.locals[2]!.1 = some countIndex := by
-    simpa [countIndex] using
-      generatedDecrementOnceFunction_localFound generated (2 : Fin 10)
-  have cursorFound : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-      sourceFunction.locals[8]!.1 = some arrayCursorIndex := by
-    simpa [arrayCursorIndex] using
-      generatedDecrementOnceFunction_localFound generated (8 : Fin 10)
-  have indexFound : FirTalos.findFVar?
-      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
-      sourceFunction.locals[9]!.1 = some arrayIndex := by
-    simpa [arrayIndex] using
-      generatedDecrementOnceFunction_localFound generated (9 : Fin 10)
-  obtain ⟨loopLabel, sourceShape⟩ :
-      ∃ loopLabel,
-        Fir.Wasm.Emit.ResidentRelease.arrayReleaseBody = [
-          .localGet sourceFunction.locals[0]!.1,
-          .i32Const .uint32
-            (Fir.Wasm.Emit.ResidentRelease.u32 headerBytes),
-          .i32Add,
-          .localSet sourceFunction.locals[8]!.1,
-          .i32Const .uint32 0,
-          .localSet sourceFunction.locals[9]!.1,
-          .loop loopLabel [
-            .localGet sourceFunction.locals[9]!.1,
-            .localGet sourceFunction.locals[2]!.1,
-            .i32LtU,
-            .ifElse [
-              .localGet sourceFunction.locals[8]!.1,
-              .i32Load .tobject 0,
-              .i32Const .uint32 1,
-              .call (.declaration
-                Fir.Wasm.Emit.ResidentRelease.decrementOnceName),
-              .localGet sourceFunction.locals[8]!.1,
-              .i32Const .uint32
-                (Fir.Wasm.Emit.ResidentRelease.u32
-                  Fir.Wasm.Concrete.target.semanticSlotBytes),
-              .i32Add,
-              .localSet sourceFunction.locals[8]!.1,
-              .localGet sourceFunction.locals[9]!.1,
-              .i32Const .uint32 1,
-              .i32Add,
-              .localSet sourceFunction.locals[9]!.1,
-              .br loopLabel] []],
-          .ret] := by
-    have generatedEq := generated
-    unfold Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction at generatedEq
-    split at generatedEq
-    · contradiction
-    · simp only [Bind.bind, Except.bind] at generatedEq
-      split at generatedEq
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at generatedEq
-        subst sourceFunction
-        exact ⟨_, rfl⟩
-  rw [sourceShape]
-  simp [arrayReleaseProgram, arrayReleaseLoopBody,
-    Fir.Wasm.Emit.ResidentRelease.u32, FirTalos.instructions,
-    FirTalos.instruction, addressFound, countFound, cursorFound, indexFound,
-    selfFound, FirTalos.findLabel?, Bind.bind, Except.bind, pure, Except.pure]
 
 /-- The production opaque-object dispatcher adapts exactly as well: the Array
 marker selects the canonical release loop, while ordinary opaque objects
@@ -4976,133 +4602,6 @@ theorem wp_closureDescriptorReleaseProgram_of_getElem?
           intro continuation completed
           cases continuation <;> simp_all [TerminalPost]
 
-/-- Execute the finite guarded child frontier from its store-indexed call
-chain, preserving the parent frame and composing with an arbitrary suffix. -/
-theorem GuardedReleaseChildrenRun.wp
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {Q : Wasm.Assertion host} {initial final : Wasm.Store host}
-    {object check flags descriptor refCount kind marker count
-      captureCount : UInt32}
-    {decrementIndex : Nat} {indices : List Nat} {rest : Wasm.Program}
-    (runs : GuardedReleaseChildrenRun env module decrementIndex object count
-      indices initial final)
-    (continued : Wasm.wp module rest Q final
-      (ownedEntry object check flags descriptor refCount kind marker count
-        captureCount) env) :
-    Wasm.wp module
-      (guardedReleaseChildrenProgram decrementIndex countIndex indices ++ rest)
-      Q initial
-      (ownedEntry object check flags descriptor refCount kind marker count
-        captureCount) env := by
-  induction runs with
-  | nil store =>
-      simpa [guardedReleaseChildrenProgram] using continued
-  | @skip index indices initial final notTaken tail ih =>
-      have countFound (values : List Wasm.Value) :
-          ({ ownedEntry object check flags descriptor refCount kind marker count
-              captureCount with values } : Wasm.Locals).get countIndex =
-            some (.i32 count) := by rfl
-      simp only [guardedReleaseChildrenProgram, guardedReleaseChildProgram,
-        List.cons_append, List.nil_append, Wasm.wp_const_cons,
-        Wasm.wp_localGet_cons, countFound, Wasm.wp_ltU_cons, if_neg notTaken]
-      apply Wasm.wp_iff_cons rfl
-      rw [if_neg (by decide : ¬(0 : UInt32) ≠ 0)]
-      simpa only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append] using
-        ih continued
-  | @take index indices initial middle final child taken inBounds read call tail ih =>
-      have countFound (values : List Wasm.Value) :
-          ({ ownedEntry object check flags descriptor refCount kind marker count
-              captureCount with values } : Wasm.Locals).get countIndex =
-            some (.i32 count) := by rfl
-      have addressFound (values : List Wasm.Value) :
-          ({ ownedEntry object check flags descriptor refCount kind marker count
-              captureCount with values } : Wasm.Locals).get addressIndex =
-            some (.i32 object) := by rfl
-      have inBounds' :
-          ¬(object.toNat +
-            (UInt32.ofNat
-              (headerBytes + objectSlotBytes * index)).toNat + 4 >
-            initial.mem.pages * 65536) := by
-        simpa [wasmPageBytes, objectSlotBytes] using inBounds
-      simp only [guardedReleaseChildrenProgram, guardedReleaseChildProgram,
-        List.cons_append, List.nil_append, Wasm.wp_const_cons,
-        Wasm.wp_localGet_cons, countFound, Wasm.wp_ltU_cons, if_pos taken]
-      apply Wasm.wp_iff_cons rfl
-      rw [if_pos (by decide : (1 : UInt32) ≠ 0)]
-      simp only [List.take_zero, List.drop_zero, List.nil_append,
-        releaseChildProgram, releaseChildProgramAt, Wasm.wp_localGet_cons,
-        addressFound, Wasm.wp_load32_cons]
-      have read' :
-          initial.mem.read32
-            (object + UInt32.ofNat (headerBytes + objectSlotBytes * index)) =
-          child := by
-        simpa [objectSlotBytes] using read
-      rw [if_neg inBounds', read']
-      simp only [Wasm.wp_const_cons]
-      apply Wasm.wp_call_tw call
-      intro next values completed
-      rcases completed with ⟨rfl, rfl⟩
-      simpa only [Wasm.wp_nil] using ih continued
-
-/-- A bounded constructor frontier takes the nontrapping arm, executes its
-guarded child chain, and returns the chain's exact final store. -/
-theorem wp_constructorReleaseProgram
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {Q : Wasm.Assertion host} {initial final : Wasm.Store host}
-    {object check flags descriptor refCount kind marker count
-      captureCount : UInt32}
-    {decrementIndex : Nat}
-    (withinLimit :
-      ¬(UInt32.ofNat
-        Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit < count))
-    (runs : GuardedReleaseChildrenRun env module decrementIndex object count
-      (List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
-      initial final)
-    (returned : Q (.Return final [])) :
-    Wasm.wp module (constructorReleaseProgram decrementIndex) Q initial
-      (ownedEntry object check flags descriptor refCount kind marker count
-        captureCount) env := by
-  have countFound (values : List Wasm.Value) :
-      ({ ownedEntry object check flags descriptor refCount kind marker count
-          captureCount with values } : Wasm.Locals).get countIndex =
-        some (.i32 count) := by rfl
-  unfold constructorReleaseProgram
-  simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, countFound,
-    Wasm.wp_ltU_cons, if_neg withinLimit]
-  apply Wasm.wp_iff_cons rfl
-  rw [if_neg (by decide : ¬(0 : UInt32) ≠ 0)]
-  apply runs.wp
-  simpa only [List.take_zero, List.drop_zero, List.nil_append,
-    Wasm.wp_ret_cons, ownedEntry] using returned
-
-/-- Execute the fixed constructor body from recursive-call evidence for only
-the semantically live fields.  The theorem derives both the outer limit check
-and the skipped physical suffix from the exact field count. -/
-theorem wp_constructorReleaseProgram_of_children
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {Q : Wasm.Assertion host} {initial final : Wasm.Store host}
-    {object check flags descriptor refCount kind marker count
-      captureCount : UInt32}
-    {decrementIndex fieldCount : Nat}
-    (runs : ReleaseChildrenRun env module decrementIndex object
-      (List.range fieldCount) initial final)
-    (fieldCountFits : fieldCount < UInt32.size)
-    (withinLimit :
-      fieldCount ≤ Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
-    (countEq : count = UInt32.ofNat fieldCount)
-    (returned : Q (.Return final [])) :
-    Wasm.wp module (constructorReleaseProgram decrementIndex) Q initial
-      (ownedEntry object check flags descriptor refCount kind marker count
-        captureCount) env := by
-  apply wp_constructorReleaseProgram
-  · intro tooMany
-    rw [countEq, UInt32.lt_iff_toNat_lt,
-      UInt32.toNat_ofNat_of_lt' (by decide),
-      UInt32.toNat_ofNat_of_lt' fieldCountFits] at tooMany
-    omega
-  · exact runs.completeConstructorFrontier fieldCountFits withinLimit countEq
-  · exact returned
-
 /-- A constructor header selects exactly the supplied constructor body; the
 closure and opaque branches remain unreachable. -/
 theorem wp_ownedReleaseProgram_constructor
@@ -5208,34 +4707,8 @@ theorem wp_ownedReleaseProgram_opaque
   intro continuation terminal
   cases continuation <;> simp_all [TerminalPost]
 
-/-- Constructor dispatch composed with the fixed-frontier child-release
-implementation. -/
-theorem wp_ownedReleaseProgram_constructorRelease
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {Q : Wasm.Assertion host} {initial final : Wasm.Store host}
-    {object check flags descriptor refCount kind marker count
-      captureCount : UInt32}
-    {decrementIndex : Nat} {closureBody opaqueBody : Wasm.Program}
-    (constructorKind : kind = ObjectKind.constructor.code)
-    (withinLimit :
-      ¬(UInt32.ofNat
-        Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit < count))
-    (runs : GuardedReleaseChildrenRun env module decrementIndex object count
-      (List.range Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
-      initial final)
-    (returned : Q (.Return final [])) :
-    Wasm.wp module
-      (ownedReleaseProgram (constructorReleaseProgram decrementIndex)
-        closureBody opaqueBody) Q initial
-      (ownedEntry object check flags descriptor refCount kind marker count
-        captureCount) env := by
-  apply wp_ownedReleaseProgram_constructor constructorKind
-  apply wp_constructorReleaseProgram withinLimit runs
-  simpa [TerminalPost] using returned
-
 /-- Constructor dispatch from evidence for exactly the semantic fields.  This
-is the target-level recursive interface consumed by the heap refinement: it
-does not expose W7's padded 32-slot traversal. -/
+is the target-level recursive interface consumed by the heap refinement. -/
 theorem wp_ownedReleaseProgram_constructorRelease_of_children
     {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
     {Q : Wasm.Assertion host} {initial final : Wasm.Store host}
@@ -5247,8 +4720,6 @@ theorem wp_ownedReleaseProgram_constructorRelease_of_children
     (runs : ReleaseChildrenRun env module decrementIndex object
       (List.range fieldCount) initial final)
     (fieldCountFits : fieldCount < UInt32.size)
-    (withinLimit :
-      fieldCount ≤ Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
     (countEq : count = UInt32.ofNat fieldCount)
     (returned : Q (.Return final [])) :
     Wasm.wp module
@@ -5257,8 +4728,8 @@ theorem wp_ownedReleaseProgram_constructorRelease_of_children
       (ownedEntry object check flags descriptor refCount kind marker count
         captureCount) env := by
   apply wp_ownedReleaseProgram_constructor constructorKind
-  apply wp_constructorReleaseProgram_of_children runs fieldCountFits withinLimit
-    countEq
+  subst countEq
+  apply wp_arrayReleaseProgram_of_run fieldCountFits runs
   simpa [TerminalPost] using returned
 
 /-- The complete last-reference body for a nonrecursive representation loads
@@ -7587,8 +7058,6 @@ theorem LiveHeapRel.decrementOnceProgram_constructor_refines
     (headerKind : header.kind = .constructor)
     (refCount : header.refCount.toNat = cell.rc)
     (persistent : header.persistent = cell.persistent)
-    (withinLimit : info.size ≤
-      Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
     (check : Bool) (checkWord : UInt32)
     (semanticOperation :
       Fir.LeanIR.Impure.decLocationFuel (fuel + 1) runtime location =
@@ -7741,7 +7210,7 @@ theorem LiveHeapRel.decrementOnceProgram_constructor_refines
           header.aux3 header.refCount header.kind.code header.aux0
           header.aux1 header.aux2) env := by
     apply wp_ownedReleaseProgram_constructorRelease_of_children
-      (by simp [headerKind]) childRuns fieldCountFits withinLimit countEq
+      (by simp [headerKind]) childRuns fieldCountFits countEq
     rfl
   have physicalExecution :
       Wasm.wp module
@@ -8097,8 +7566,6 @@ theorem LiveHeapRel.wp_installedDecrementConstructor
     (headerKind : header.kind = .constructor)
     (refCount : header.refCount.toNat = cell.rc)
     (persistent : header.persistent = cell.persistent)
-    (withinLimit : info.size ≤
-      Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
     (check : Bool) (checkWord : UInt32)
     (semanticOperation :
       Fir.LeanIR.Impure.decLocationFuel (fuel + 1) runtime location =
@@ -8130,7 +7597,7 @@ theorem LiveHeapRel.wp_installedDecrementConstructor
           witness.closureDescriptors.toList 0)
         (opaqueBody := opaqueTarget) related memoryRelated canonicalHeaders
           mapped found live ordinary one descriptor objectEq objectRelated
-          headerRead headerKind refCount persistent withinLimit check checkWord
+          headerRead headerKind refCount persistent check checkWord
           semanticOperation step releaseRun
     apply Wasm.wp.conseq _ execution
     intro continuation returned
@@ -9369,8 +8836,6 @@ theorem LiveHeapRel.terminatesWith_installedDecrementConstructor
     (headerKind : header.kind = .constructor)
     (refCount : header.refCount.toNat = cell.rc)
     (persistent : header.persistent = cell.persistent)
-    (withinLimit : info.size ≤
-      Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit)
     (check : Bool) (checkWord : UInt32)
     (semanticOperation :
       Fir.LeanIR.Impure.decLocationFuel (fuel + 1) runtime location =
@@ -9394,7 +8859,7 @@ theorem LiveHeapRel.terminatesWith_installedDecrementConstructor
   exact LiveHeapRel.wp_installedDecrementConstructor installation related
     memoryRelated canonicalHeaders mapped found live ordinary one descriptor
     objectEq objectRelated headerRead headerKind refCount persistent
-    withinLimit check checkWord semanticOperation step releaseRun
+    check checkWord semanticOperation step releaseRun
 
 /-- Public installed-call refinement for a count-one closure.  Static
 descriptor admission and recursive capture release are hidden behind the same

@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-constructor-field-limit-trap
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,14 +9,14 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-24
 reproduction: bugs/repro/WideConstructor.lean
-regression: none
+regression: integration/talos/artifact/resident-release-client.mjs
 ---
 
 # Summary
 
 FIR accepts programs with constructors of up to 255 object fields. The emitted
-helpers that release a constructor or mark it permanent execute `unreachable`
-when it has more than 32. A valid program then traps where native Lean returns.
+helpers that release a constructor or mark it permanent executed `unreachable`
+when it had more than 32. A valid program then trapped where native Lean returns.
 
 ## Minimal reproduction
 
@@ -68,6 +68,7 @@ none
 
 ## Resolution and regression
 
-Open. Proposed: visit the fields in a loop, as the release of arrays does. A refusal
-at compile time would be sound too, but it would exclude programs for no reason in the
-target.
+Both helpers now visit the fields in a loop. Release uses the loop that arrays
+already had, so its proof covers constructors, and the theorems about
+`fir_dec_once` no longer assume at most 32 fields. `resident-release-client.mjs` and
+`resident-cache-client.mjs` check constructors with 33 and 255 fields.

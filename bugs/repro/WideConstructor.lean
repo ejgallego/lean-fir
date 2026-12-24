@@ -5,8 +5,8 @@ import Fir.Wasm.Emit.ResidentLinker
 Reproduction for `FIR-BUG-wasm-none-constructor-field-limit-trap`.
 
 `WIDE_WASM=out.wasm lake env lean --run bugs/repro/WideConstructor.lean` writes the
-closed module and prints the native results. In the module `drop32(5)` returns 36
-and `drop33(5)` traps.
+closed module and prints the native results, 36 and 37. The module used to trap in
+`drop33(5)`.
 -/
 
 open Lean Lean.Elab.Command

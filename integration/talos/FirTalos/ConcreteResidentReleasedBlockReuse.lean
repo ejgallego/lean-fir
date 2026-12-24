@@ -182,15 +182,10 @@ theorem finishReleaseBody_standalone_shape :
 /-- Constructor children are traversed before the allocator-private link may
 overwrite the released payload. -/
 theorem constructorReleaseBody_recycling_shape :
-    Fir.Wasm.Emit.ResidentRelease.constructorReleaseBody true = [
-      .i32Const .uint32 (UInt32.ofNat
-        Fir.Wasm.Emit.ResidentRelease.constructorFieldLimit),
-      .localGet ⟨`count⟩,
-      .i32LtU,
-      .ifElse
-        [.unreachable]
-        (Fir.Wasm.Emit.ResidentRelease.releaseConstructorFields ++
-          Fir.Wasm.Emit.ResidentRelease.finishReleaseBody true)] := rfl
+    ∃ release, Fir.Wasm.Emit.ResidentRelease.constructorReleaseBody true =
+      release ++ Fir.Wasm.Emit.ResidentRelease.finishReleaseBody true ∧
+      Fir.Wasm.Emit.ResidentRelease.constructorReleaseBody false = release ++ [.ret] :=
+  ⟨_, rfl, rfl⟩
 
 /-- Transferred Array retirement performs every canonical dead-header store
 before publishing the container to the reuse index. -/

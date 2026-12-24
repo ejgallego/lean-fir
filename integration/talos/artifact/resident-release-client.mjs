@@ -226,6 +226,26 @@ export async function checkResidentReleases(bytes) {
     },
     (candidate) => candidate.resident_dec_checked(parent),
     "cyclic constructor release");
+
+  // A constructor has up to 255 object fields.
+  for (const count of [33, 255]) {
+    const { exports: wide } = await WebAssembly.instantiate(module, {});
+    const bytes = (32 + 4 * count + 7) & ~7;
+    const child = (index) => parent + bytes + 32 * index;
+    writeHeader(wide.memory, parent, { allocationBytes: bytes, aux1: count });
+    for (let index = 0; index < count; index++) {
+      writeHeader(wide.memory, child(index), { refCount: 1 + index % 2 });
+      writeSlot(wide.memory, parent, index, child(index));
+    }
+    wide.resident_dec_checked(parent);
+    expectReleased(wide.memory, parent, bytes, `constructor of ${count}`);
+    for (let index = 0; index < count; index++) {
+      const label = `constructor of ${count}, child ${index}`;
+      if (index % 2 === 0) expectReleased(wide.memory, child(index), 32, label);
+      else equal(view(wide.memory).getUint32(child(index) + 8, true), 1, label);
+    }
+  }
+
   await expectTrap(module,
     () => {},
     (candidate) => candidate.resident_delete(3),

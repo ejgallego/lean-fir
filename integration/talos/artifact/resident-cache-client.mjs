@@ -3,6 +3,7 @@ import { ConcreteHost } from "./concrete-host.mjs";
 const HEADER_BYTES = 32;
 const OBJECT_SLOT_BYTES = 4;
 const CAPTURE_SLOT_BYTES = 8;
+const ARRAY_MARKER = 0x41525259;
 
 function expect(condition, message) {
   if (!condition) throw new Error(message);
@@ -323,18 +324,48 @@ export async function checkResidentCache(bytes) {
     (candidate) => candidate.resident_cache_set(parent),
     "closure descriptor count mismatch",
   );
-  await expectTrap(
-    module,
-    (candidate) => {
-      writeHeader(candidate.memory, parent, {
-        allocationBytes: 296,
-        aux1: 33,
-      });
-      setFrontier(candidate, 1320);
-    },
-    (candidate) => candidate.resident_cache_set(parent),
-    "constructor beyond resident cache field limit",
-  );
+  // A constructor has up to 255 object fields, and an array has any number of
+  // elements. The slots behind the count are not references.
+  for (const [label, header, count, capacity] of [
+    ["constructor", { kind: 1 }, 33, 33],
+    ["constructor", { kind: 1 }, 255, 255],
+    ["array", { kind: 8, aux0: ARRAY_MARKER }, 0, 0],
+    ["array", { kind: 8, aux0: ARRAY_MARKER }, 3, 5],
+    ["array", { kind: 8, aux0: ARRAY_MARKER }, 300, 300],
+  ]) {
+    const { exports: wide } = await WebAssembly.instantiate(module, {});
+    const bytes = (HEADER_BYTES + OBJECT_SLOT_BYTES * capacity + 7) & ~7;
+    const child = (index) => parent + bytes + HEADER_BYTES * index;
+    writeHeader(wide.memory, parent, {
+      ...header, allocationBytes: bytes, aux1: count,
+      aux2: header.kind === 8 ? capacity : 0,
+    });
+    for (let index = 0; index < capacity; index++) {
+      writeHeader(wide.memory, child(index), { refCount: 2 });
+      writeSlot(wide.memory, parent, index, child(index));
+    }
+    setFrontier(wide, child(capacity));
+    equal(wide.resident_cache_set(parent) >>> 0, parent, `${label} ${count} result`);
+    expectPersistent(wide.memory, parent, `${label} of ${count}`);
+    for (let index = 0; index < count; index++) {
+      expectPersistent(wide.memory, child(index), `${label} ${count} child ${index}`);
+    }
+    for (let index = count; index < capacity; index++) {
+      equal(view(wide.memory).getUint32(child(index) + 8, true), 2,
+        `${label} ${count} spare slot ${index}`);
+    }
+  }
+
+  // Other opaque objects own nothing.
+  const { exports: plain } = await WebAssembly.instantiate(module, {});
+  writeHeader(plain.memory, parent, { kind: 8, allocationBytes: 40, aux1: 1 });
+  writeSlot(plain.memory, parent, 0, parent + 40);
+  writeHeader(plain.memory, parent + 40);
+  setFrontier(plain, parent + 72);
+  plain.resident_cache_set(parent);
+  expectPersistent(plain.memory, parent, "opaque object");
+  equal(view(plain.memory).getUint32(parent + 48, true), 1,
+    "opaque object payload");
 
   return "PASS zero-import recursive Wasm-resident lazy-cache publication";
 }

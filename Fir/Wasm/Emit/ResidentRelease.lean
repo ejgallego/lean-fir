@@ -20,6 +20,7 @@ private def markerLocal : FVarId := ⟨`marker⟩
 private def arrayCursorLocal : FVarId := ⟨`arrayCursor⟩
 private def arrayIndexLocal : FVarId := ⟨`arrayIndex⟩
 private def arrayReleaseLoop : FVarId := ⟨`arrayReleaseLoop⟩
+private def constructorReleaseLoop : FVarId := ⟨`constructorReleaseLoop⟩
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
@@ -48,14 +49,6 @@ def releaseName (ordinal : Nat) : Name :=
 
 def releaseHeaderName : Name := `fir_release_header
 def decrementOnceName : Name := `fir_dec_once
-
-/--
-The compiler-produced `prettyM` graph has at most five constructor object
-fields. The resident recursive helper accepts a much wider 32-field frontier
-and traps before reading any object beyond it. This is a generation boundary,
-not a replacement for a future unbounded release loop instruction.
--/
-def constructorFieldLimit : Nat := 32
 
 /-!
 The definitions in this section form the reduction-visible proof surface for
@@ -130,41 +123,21 @@ def finishReleaseBody (recycle : Bool := false) : List Instruction :=
     .call (.declaration ResidentAllocator.recycleName)]
   else []) ++ [.ret]
 
-def releaseChild (index : Nat) : List Instruction :=
-  [.localGet addressLocal,
-    .i32Load .tobject (u32 (headerBytes + objectSlotBytes * index)),
-    .i32Const .uint32 1,
-    .call (.declaration decrementOnceName)]
-
 def releaseCaptureChild (index : Nat) : List Instruction :=
   [.localGet addressLocal,
     .i32Load .tobject (u32 (headerBytes + captureSlotBytes * index)),
     .i32Const .uint32 1,
     .call (.declaration decrementOnceName)]
 
-def releaseConstructorFields : List Instruction :=
-  (List.range constructorFieldLimit).flatMap fun index =>
-    [.i32Const .uint32 (u32 index),
-      .localGet countLocal,
-      .i32LtU,
-      .ifElse (releaseChild index) []]
-
-def constructorReleaseBody (recycle : Bool := false) : List Instruction :=
-  [.i32Const .uint32 (u32 constructorFieldLimit),
-    .localGet countLocal,
-    .i32LtU,
-    .ifElse
-      [.unreachable]
-      (releaseConstructorFields ++ finishReleaseBody recycle)]
-
-def arrayReleaseBody (recycle : Bool := false) : List Instruction := [
+/-- Release the first `countLocal` slots behind the header, then the block. -/
+def slotReleaseBody (loop : FVarId) (recycle : Bool := false) : List Instruction := [
   .localGet addressLocal,
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
   .localSet arrayCursorLocal,
   .i32Const .uint32 0,
   .localSet arrayIndexLocal,
-  .loop arrayReleaseLoop [
+  .loop loop [
     .localGet arrayIndexLocal,
     .localGet countLocal,
     .i32LtU,
@@ -181,7 +154,15 @@ def arrayReleaseBody (recycle : Bool := false) : List Instruction := [
       .i32Const .uint32 1,
       .i32Add,
       .localSet arrayIndexLocal,
-      .br arrayReleaseLoop] []]] ++ finishReleaseBody recycle
+      .br loop] []]] ++ finishReleaseBody recycle
+
+def arrayReleaseBody (recycle : Bool := false) : List Instruction :=
+  slotReleaseBody arrayReleaseLoop recycle
+
+/-- Constructor fields and array elements have the same slots, and `aux1` is the
+count of both. -/
+def constructorReleaseBody (recycle : Bool := false) : List Instruction :=
+  slotReleaseBody constructorReleaseLoop recycle
 
 def opaqueReleaseBody (recycle : Bool := false) : List Instruction :=
   [.localGet markerLocal] ++
@@ -797,7 +778,6 @@ def manifest : Json :=
       Json.mkObj [("entry", exampleCheckedCaller.name.toString)],
       Json.mkObj [("entry", exampleUncheckedCaller.name.toString)],
       Json.mkObj [("entry", exampleDeleteCaller.name.toString)]]),
-    ("constructorFieldLimit", constructorFieldLimit),
     ("closureDescriptors", Json.arr <|
       exampleDescriptors.map fun descriptor =>
         Json.arr (descriptor.map fun kind => Json.str (toString (repr kind)))),

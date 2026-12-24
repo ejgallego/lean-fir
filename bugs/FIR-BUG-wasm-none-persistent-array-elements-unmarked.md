@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-persistent-array-elements-unmarked
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,12 +9,12 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-24
 reproduction: Fir/Wasm/Emit/ResidentCache.lean
-regression: none
+regression: integration/talos/artifact/resident-cache-client.mjs
 ---
 
 # Summary
 
-`fir_mark_persistent` marks an array but not its elements. Lean and the source
+`fir_mark_persistent` marked an array but not its elements. Lean and the source
 semantics (`Spec.persistAt`) mark everything reachable from the value.
 
 ## Minimal reproduction
@@ -63,5 +63,6 @@ none
 
 ## Resolution and regression
 
-Open. Proposed: visit the array's elements in a loop, together with the loop for
-constructor fields in `FIR-BUG-wasm-none-constructor-field-limit-trap`.
+The helper visits the elements up to the array's size, with the same code as for
+constructor fields. `resident-cache-client.mjs` checks arrays with and without spare
+capacity, and an opaque object that is not an array.

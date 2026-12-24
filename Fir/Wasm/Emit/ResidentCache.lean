@@ -1,5 +1,6 @@
 import Fir.Wasm.Emit.ResidentAllocator
 import Fir.Wasm.Emit.ResidentConstructor
+import Fir.Wasm.Emit.ResidentContainerLayout
 
 namespace Fir.Wasm.Emit.ResidentCache
 
@@ -16,6 +17,10 @@ private def captureCountLocal : FVarId := ⟨`captureCount⟩
 private def descriptorLocal : FVarId := ⟨`descriptor⟩
 private def allocationBytesLocal : FVarId := ⟨`allocationBytes⟩
 private def allocationEndLocal : FVarId := ⟨`allocationEnd⟩
+private def cursorLocal : FVarId := ⟨`cursor⟩
+private def indexLocal : FVarId := ⟨`index⟩
+private def constructorLoop : FVarId := ⟨`constructorLoop⟩
+private def arrayLoop : FVarId := ⟨`arrayLoop⟩
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
@@ -46,13 +51,6 @@ private def markPersistentName : Name := `fir_mark_persistent
 def unsafeEagerPersistentInitializerName : Name :=
   `fir_initialize_persistent_caches
 
-/--
-The compiler-produced `prettyM` cache graph has at most five constructor
-object fields. As with resident release, keep a substantially wider explicit
-frontier until the symbolic instruction layer grows loops.
--/
-def constructorFieldLimit : Nat := 32
-
 private def equalsConst (kind : AbiKind) (value : UInt32) :
     List Instruction :=
   [.i32Const kind value, .i32Eq]
@@ -63,28 +61,45 @@ private def trapWhenTrue (condition : List Instruction) : List Instruction :=
 private def requireTrue (condition : List Instruction) : List Instruction :=
   condition ++ [.ifElse [] [.unreachable]]
 
-private def markChild (index : Nat) : List Instruction := [
-  .localGet addressLocal,
-  .i32Load .tobject (u32 (headerBytes + objectSlotBytes * index)),
-  .call (.declaration markPersistentName)]
-
 private def markCaptureChild (index : Nat) : List Instruction := [
   .localGet addressLocal,
   .i32Load .tobject (u32 (headerBytes + captureSlotBytes * index)),
   .call (.declaration markPersistentName)]
 
-private def markConstructorFields : List Instruction :=
-  (List.range constructorFieldLimit).flatMap fun index =>
-    [.i32Const .uint32 (u32 index),
-      .localGet countLocal,
-      .i32LtU,
-      .ifElse (markChild index) []]
-
-private def constructorBody : List Instruction :=
-  [.i32Const .uint32 (u32 constructorFieldLimit),
+/-- Mark the first `countLocal` slots behind the header: the fields of a
+constructor or the elements of an array. -/
+private def markSlots (loop : FVarId) : List Instruction := [
+  .localGet addressLocal,
+  .i32Const .uint32 (u32 headerBytes),
+  .i32Add,
+  .localSet cursorLocal,
+  .i32Const .uint32 0,
+  .localSet indexLocal,
+  .loop loop [
+    .localGet indexLocal,
     .localGet countLocal,
     .i32LtU,
-    .ifElse [.unreachable] (markConstructorFields ++ [.ret])]
+    .ifElse [
+      .localGet cursorLocal,
+      .i32Load .tobject 0,
+      .call (.declaration markPersistentName),
+      .localGet cursorLocal,
+      .i32Const .uint32 (u32 objectSlotBytes),
+      .i32Add,
+      .localSet cursorLocal,
+      .localGet indexLocal,
+      .i32Const .uint32 1,
+      .i32Add,
+      .localSet indexLocal,
+      .br loop] []],
+  .ret]
+
+/-- Among opaque objects only arrays own references. -/
+private def opaqueBody : List Instruction :=
+  [.localGet addressLocal,
+    .i32Load .uint32 (u32 headerAux0Offset)] ++
+  equalsConst .uint32 ResidentContainerLayout.arrayMarker ++
+  [.ifElse (markSlots arrayLoop) [.ret]]
 
 private def descriptorOwnedFields (descriptor : Array AbiKind) :
     List Instruction :=
@@ -119,10 +134,13 @@ private def ownedBody (descriptors : Array (Array AbiKind)) :
     [.localGet kindLocal] ++
     equalsConst .uint32 ObjectKind.constructor.code ++
     [.ifElse
-      constructorBody
+      (markSlots constructorLoop)
       ([.localGet kindLocal] ++
         equalsConst .uint32 ObjectKind.closure.code ++
-        [.ifElse closureBody [.ret]])])
+        [.ifElse closureBody
+          ([.localGet kindLocal] ++
+            equalsConst .uint32 ObjectKind.opaque.code ++
+            [.ifElse opaqueBody [.ret]])])])
 
 private def canonicalFreedBody : List Instruction :=
   requireTrue (
@@ -234,7 +252,9 @@ private def markPersistentFunction
       (captureCountLocal, .uint32),
       (descriptorLocal, .uint32),
       (allocationBytesLocal, .uint32),
-      (allocationEndLocal, .uint32)]
+      (allocationEndLocal, .uint32),
+      (cursorLocal, .uint32),
+      (indexLocal, .uint32)]
     body := [
       .localGet objectParam,
       .i32Const .uint32 1,
@@ -766,7 +786,6 @@ def manifest : Json :=
       unsafeEagerPersistentInitializerName.toString),
     ("persistentEntry", persistentExampleCallerName.toString),
     ("value", "object"),
-    ("constructorFieldLimit", constructorFieldLimit),
     ("cacheAwareRewind", true),
     ("status", "generation-ready; W6 recursive cache-persistence publication proved")]
 
