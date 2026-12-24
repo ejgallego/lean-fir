@@ -1,4 +1,6 @@
+import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.Contract
+import Fir.Compiler.Coverage
 import Fir.Compiler.ContractProbes
 import FirTalos.Correctness.Exports
 
@@ -14,6 +16,10 @@ the source-map function origin with the physical function signature.
 namespace FirTalos
 
 open Lean Lean.Compiler Fir.Compiler
+open private functionShape from Fir.Wasm.Emit.CachedExport
+open private functionShapeAt from Fir.Wasm.Emit.CachedExport
+open private routeOne from Fir.Wasm.Emit.CachedExport
+open private singletonResult? from Fir.Wasm.Emit.CachedExport
 
 /-- The symbolic input and the concrete output of the designated adapter. -/
 structure HostedArtifact where
@@ -73,6 +79,53 @@ private theorem pairwise_map_name_nodup {α : Type} (name : α → Name) :
         rcases List.mem_map.mp member with ⟨value, valueMember, sameName⟩
         exact (pair.1 value valueMember) sameName.symm
       · exact ih pair.2
+
+private theorem pairwise_name_eq_of_mem {α : Type} (name : α → Name) :
+    ∀ (values : List α), List.Pairwise (fun left right => name left ≠ name right) values →
+      ∀ {left right}, left ∈ values → right ∈ values → name left = name right → left = right := by
+  intro values
+  induction values with
+  | nil => intro pairwise left right leftMem; cases leftMem
+  | cons head rest ih =>
+      intro pairwise left right leftMem rightMem sameName
+      have pair := List.pairwise_cons.mp pairwise
+      rcases List.mem_cons.mp leftMem with leftHead | leftTail
+      · subst left
+        rcases List.mem_cons.mp rightMem with rightHead | rightTail
+        · subst right; rfl
+        · exact False.elim ((pair.1 right rightTail) sameName)
+      · rcases List.mem_cons.mp rightMem with rightHead | rightTail
+        · subst right
+          exact False.elim ((pair.1 left leftTail) sameName.symm)
+        · exact ih pair.2 leftTail rightTail sameName
+
+private theorem findDecl_of_nameUnique_mem
+    {program : Fir.LeanIR.ImpureProgram} {entry : Name}
+    {declaration : Lean.Compiler.LCNF.Decl .impure}
+    (namesUnique : program.NamesUnique)
+    (member : declaration ∈ program.decls)
+    (declarationName : declaration.name = entry) :
+    program.findDecl? entry = some declaration := by
+  cases found : program.findDecl? entry with
+  | none =>
+      have existsMatch :
+          (program.decls.find? (fun candidate => candidate.name == entry)).isSome = true :=
+        Array.find?_isSome.mpr ⟨declaration, member, by simp [declarationName]⟩
+      unfold Fir.LeanIR.Program.findDecl? at found
+      simp [found] at existsMatch
+  | some existing =>
+      unfold Fir.LeanIR.Program.findDecl? at found
+      have foundFacts := Array.find?_eq_some_iff_getElem.mp found
+      have existingName : existing.name = entry := by simpa using foundFacts.1
+      have existingMember : existing ∈ program.decls := Array.mem_of_find?_eq_some found
+      have existingListMember : existing ∈ program.decls.toList := by simpa using existingMember
+      have declarationListMember : declaration ∈ program.decls.toList := by simpa using member
+      have namesPairwise : List.Pairwise (fun left right => left.name ≠ right.name)
+          program.decls.toList := by simpa [Fir.LeanIR.Program.NamesUnique] using namesUnique
+      have same : existing = declaration := pairwise_name_eq_of_mem (fun d => d.name)
+        program.decls.toList namesPairwise existingListMember declarationListMember
+        (existingName.trans declarationName.symm)
+      exact congrArg some same
 
 /-- The exact `TargetModel.abi` premise flows through `checkModule_sound` to
 declaration hygiene. Hygiene checks the declaration parameters together with
@@ -283,6 +336,159 @@ private theorem sourceEntryAbi_of_loweredFields
               simp [sourceEntryAbi?, found, parameterRowsEq, Except.toOption, paramsEq,
                 functionResultEq, symbolicFunctionAbi, effective, resultKinds]
 
+private theorem sourceEntryAbi_of_lowerDecl_success
+    {module : Fir.LeanIR.Spec.Module} {entry : Name}
+    {declaration : Lean.Compiler.LCNF.Decl .impure} {code : Lean.Compiler.LCNF.Code .impure}
+    {function : Fir.Wasm.Function} {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (Lean.Compiler.LCNF.Decl .impure))}
+    (checked : Fir.LeanIR.Spec.checkModule .bits32 module)
+    (declarationMember : declaration ∈ module.program.decls)
+    (declarationName : declaration.name = entry)
+    (isCode : declaration.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates module.program cachedDeclarations
+      closureCandidates? declaration = .ok (some function)) :
+    sourceEntryAbi? module.program entry = some (symbolicFunctionAbi function) := by
+  have namesUnique := (Fir.LeanIR.Spec.checkModule_sound checked).typed.names
+  have found := findDecl_of_nameUnique_mem namesUnique declarationMember declarationName
+  obtain ⟨parameterLocals, abiResults, paramsAdded, resultsSelected,
+      _functionName, functionParams, functionResults⟩ :=
+    Fir.Compiler.Coverage.lowerDecl_code_success_signature isCode lowered
+  exact sourceEntryAbi_of_loweredFields found
+    (checkedModule_declarationParams_nodup checked found)
+    paramsAdded resultsSelected functionParams functionResults
+
+private theorem filterMapM_source_of_mem
+    {α β ε : Type} {f : α → Except ε (Option β)}
+    {xs : List α} {ys : List β} {y : β}
+    (mapped : xs.filterMapM f = .ok ys)
+    (member : y ∈ ys) :
+    ∃ x ∈ xs, f x = .ok (some y) := by
+  induction xs generalizing ys y with
+  | nil =>
+      simp only [List.filterMapM_nil, pure, Except.pure,
+        Except.ok.injEq] at mapped
+      subst ys
+      simp at member
+  | cons head tail ih =>
+      cases headResult : f head with
+      | error error =>
+          simp only [List.filterMapM_cons, headResult, Bind.bind,
+            Except.bind] at mapped
+          contradiction
+      | ok headOption =>
+          cases tailResult : tail.filterMapM f with
+          | error error =>
+              cases headOption <;>
+                simp only [List.filterMapM_cons, headResult, Bind.bind,
+                  Except.bind, tailResult] at mapped <;> contradiction
+          | ok mappedTail =>
+              cases headOption with
+              | none =>
+                  simp only [List.filterMapM_cons, headResult, tailResult,
+                    Bind.bind, Except.bind, tailResult, Except.ok.injEq] at mapped
+                  subst ys
+                  obtain ⟨input, inputMem, selected⟩ := ih tailResult member
+                  exact ⟨input, by simp [inputMem], selected⟩
+              | some headValue =>
+                  simp only [List.filterMapM_cons, headResult, tailResult,
+                    Bind.bind, Except.bind, tailResult, pure, Except.pure,
+                    Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp member with rfl | tailMember
+                  · exact ⟨head, by simp, headResult⟩
+                  · obtain ⟨input, inputMem, selected⟩ := ih tailResult tailMember
+                    exact ⟨input, by simp [inputMem], selected⟩
+
+private theorem lower_functions_of_success
+    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
+    (lowered : Fir.Wasm.lower program = .ok source) :
+    program.decls.filterMapM
+        (Fir.Wasm.lowerDecl program
+          (Fir.Wasm.cachedDeclarationNames program)) = .ok source.functions := by
+  unfold Fir.Wasm.lower at lowered
+  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
+  simp only [Option.map, Bind.bind, Except.bind] at lowered
+  split at lowered
+  · contradiction
+  · split at lowered
+    · split at lowered
+      · contradiction
+      · simp only [pure, Except.pure, Except.ok.injEq] at lowered
+        cases lowered
+        change program.decls.filterMapM
+            (Fir.Wasm.lowerDeclWithClosureCandidates program
+              (Fir.Wasm.cachedDeclarationNames program) none) = .ok _
+        assumption
+    · contradiction
+
+private theorem routeOne_preserves_exports
+    (module : Fir.Wasm.Module) (name : Name) (out : Fir.Wasm.Module)
+    (routed : routeOne module name = .ok out) : out.exports = module.exports := by
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none =>
+      simp [routeOne, slotFound] at routed
+      cases routed
+      rfl
+  | some slot =>
+      cases functionFound : module.functions.findIdx? (·.name == name) with
+      | none =>
+          simp [routeOne, slotFound, functionFound] at routed
+          cases routed
+          rfl
+      | some index =>
+          cases resultKind :
+              singletonResult? module.functions[index]!.results with
+          | none =>
+              simp [routeOne, slotFound, functionFound, resultKind] at routed
+          | some kind =>
+              cases operation : module.runtimeOperations.contains (.cacheSet name kind) with
+              | false =>
+                  simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+                  exfalso
+                  change Except.error _ = Except.ok out at routed
+                  cases routed
+              | true =>
+                  simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+                  split at routed
+                  · split at routed
+                    · injection routed with outEq
+                      subst out
+                      rfl
+                    · injection routed with outEq
+                      subst out
+                      rfl
+                  · injection routed with outEq
+                    subst out
+                    rfl
+
+private theorem routeList_preserves_exports (names : List Name)
+    (module : Fir.Wasm.Module) (out : Fir.Wasm.Module)
+    (routed : names.foldlM routeOne module = .ok out) :
+    out.exports = module.exports := by
+  induction names generalizing module out with
+  | nil =>
+      simp only [List.foldlM_nil, pure, Except.pure] at routed
+      have outEq := Except.ok.inj routed
+      subst out
+      rfl
+  | cons name rest ih =>
+      simp only [List.foldlM_cons, Bind.bind, Except.bind] at routed
+      cases step : routeOne module name with
+      | error error => simp [step] at routed
+      | ok next =>
+          have restRouted : rest.foldlM routeOne next = .ok out := by
+            simpa [step, pure, Except.pure, Bind.bind, Except.bind] using routed
+          exact (ih next out restRouted).trans
+            (routeOne_preserves_exports module name next step)
+
+private theorem route_preserves_exports
+    (module : Fir.Wasm.Module) (names : Array Name) (out : Fir.Wasm.Module)
+    (routed : Fir.Wasm.Emit.CachedExport.route module names = .ok out) :
+    out.exports = module.exports := by
+  change names.foldlM routeOne module = .ok out at routed
+  rw [← Array.foldlM_toList] at routed
+  exact routeList_preserves_exports names.toList module out routed
+
 /-- The honest source-declaration ABI relation consumed by
 `TargetModel.abi`. -/
 def HostedAbiMatches (abi : HostedAbi) (module : Fir.LeanIR.Spec.Module)
@@ -295,6 +501,16 @@ def adaptHosted (source : Fir.Wasm.Module) : Except String HostedArtifact := do
   | .error error => throw (reprStr error)
   | .ok adapted =>
       return { symbolic := source, adapted, adaptedFromSource := adaptedResult }
+
+private theorem adaptHosted_symbolic
+    {source : Fir.Wasm.Module} {artifact : HostedArtifact}
+    (adapted : adaptHosted source = .ok artifact) : artifact.symbolic = source := by
+  unfold adaptHosted at adapted
+  split at adapted
+  · contradiction
+  · simp only [pure, Except.pure, Except.ok.injEq] at adapted
+    cases adapted
+    rfl
 
 private def originMatchesSourceName : Option FunctionOrigin → Name → Bool
   | some (.definition actual), expected => actual == expected
@@ -315,10 +531,96 @@ def hostedLookupExport (artifact : HostedArtifact) (sourceName : Name) :
   let abi ← module.funcSig? index
   pure (HostedExport.mk sourceName index sourceIndex symbolicFunction, abi)
 
+private theorem hostedLookupExport_source_fields
+    {artifact : HostedArtifact} {entry : Name} {exp : HostedExport} {abi : HostedAbi}
+    (lookup : hostedLookupExport artifact entry = some (exp, abi)) :
+    ∃ index,
+      artifact.adapted.wasmModule.findExport (Fir.Wasm.Symbol.spelling entry) = some index ∧
+      artifact.symbolic.functions[exp.sourceIndex]? = some exp.symbolicFunction ∧
+      exp.functionIndex = index ∧
+      exp.sourceIndex = index - artifact.adapted.wasmModule.imports.length ∧
+      exp.symbolicFunction.name = entry := by
+  unfold hostedLookupExport at lookup
+  cases findEq : artifact.adapted.wasmModule.findExport (Fir.Wasm.Symbol.spelling entry) with
+  | none => simp [findEq] at lookup
+  | some index =>
+      cases functionAt : artifact.symbolic.functions[
+          index - artifact.adapted.wasmModule.imports.length]? with
+      | none => simp [findEq, functionAt] at lookup
+      | some function =>
+          cases origin : originMatchesSourceName
+              (artifact.adapted.sourceMap.origin? index) entry with
+          | false => simp [findEq, functionAt, origin] at lookup
+          | true =>
+              cases functionName : (function.name == entry) with
+              | false =>
+                  have functionNameNe : function.name ≠ entry := by
+                    intro equal
+                    subst entry
+                    simp at functionName
+                  simp [findEq, functionAt, origin, functionNameNe] at lookup
+              | true =>
+                  have functionNameEq : function.name = entry :=
+                    beq_iff_eq.mp functionName
+                  cases signature : artifact.adapted.wasmModule.funcSig? index with
+                  | none => simp [findEq, functionAt, origin, functionNameEq, signature] at lookup
+                  | some actualAbi =>
+                      simp [findEq, functionAt, origin, signature] at lookup
+                      rcases lookup with ⟨pairEq, _abiEq⟩
+                      have indexEq : exp.functionIndex = index := by
+                        exact (congrArg (fun hostedExport : HostedExport =>
+                          hostedExport.functionIndex) pairEq).symm
+                      have sourceIndexEq : exp.sourceIndex =
+                          index - artifact.adapted.wasmModule.imports.length := by
+                        exact (congrArg (fun hostedExport : HostedExport =>
+                          hostedExport.sourceIndex) pairEq).symm
+                      have functionEq : exp.symbolicFunction = function := by
+                        exact (congrArg (fun hostedExport : HostedExport =>
+                          hostedExport.symbolicFunction) pairEq).symm
+                      refine ⟨index, rfl, ?_, indexEq, sourceIndexEq, ?_⟩
+                      · simpa [sourceIndexEq, functionEq] using functionAt
+                      · simpa [functionEq] using functionNameEq
+
 /-- The hosted backend uses `FirTalos.adapt` and the concrete Talos export and
 function-signature tables. -/
 def hostedBackend : TargetBackend .bits32 :=
   Fir.Compiler.Contract.hostedBackend adaptHosted hostedLookupExport
+
+private theorem hostedCompile_lower_and_route
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {artifact : HostedArtifact}
+    (compiled : hostedBackend.compile program entries = .ok artifact) :
+    ∃ lowered,
+      Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok artifact.symbolic := by
+  change (do
+    let lowered ← Fir.Compiler.Contract.lowerWithTailCalls program
+    let routed ← Fir.Wasm.Emit.CachedExport.route lowered entries
+    let adapted ← adaptHosted routed
+    if entries.all (fun name => (hostedLookupExport adapted name).isSome) then
+      return adapted
+    else throw "missing requested export in adapted Wasm32 module") = .ok artifact at compiled
+  cases lowerResult : Fir.Compiler.Contract.lowerWithTailCalls program with
+  | error error => simp [lowerResult, Bind.bind, Except.bind] at compiled
+  | ok lowered =>
+      simp only [lowerResult, Bind.bind, Except.bind] at compiled
+      cases routeResult : Fir.Wasm.Emit.CachedExport.route lowered entries with
+      | error error => simp [routeResult, Bind.bind, Except.bind] at compiled
+      | ok routed =>
+          simp only [routeResult, Bind.bind, Except.bind] at compiled
+          cases adapterResult : adaptHosted routed with
+          | error error => simp [adapterResult, Bind.bind, Except.bind] at compiled
+          | ok adapted =>
+              cases lookupResult :
+                  entries.all (fun name => (hostedLookupExport adapted name).isSome) with
+              | false => simp [adapterResult, lookupResult, Bind.bind, Except.bind] at compiled
+              | true =>
+                  rw [adapterResult] at compiled
+                  simp only [lookupResult, ↓reduceIte, pure, Except.pure] at compiled
+                  have artifactEq : artifact = adapted := (Except.ok.inj compiled).symm
+                  subst artifact
+                  have symbolicEq := adaptHosted_symbolic adapterResult
+                  exact ⟨lowered, rfl, by simpa [symbolicEq] using routeResult⟩
 
 /-- A successful adapter run cannot identify two distinct exported source
 names through the same Wasm string. This is established by Talos validation,
@@ -340,6 +642,45 @@ theorem adapted_lookup_export_index
     target.wasmModule.findExport (Fir.Wasm.Symbol.spelling name) =
       some (source.imports.size + index) :=
   Correctness.adapt_findExport_of_sourceExport adapted exported found
+
+private theorem adapted_export_lookup_source
+    {source : Fir.Wasm.Module} {target : AdaptedModule}
+    {entry : Name} {targetIndex : Nat}
+    (adapted : FirTalos.adapt source Fir.Wasm.Symbol.spelling = .ok target)
+    (found : target.wasmModule.findExport (Fir.Wasm.Symbol.spelling entry) =
+      some targetIndex) :
+    ∃ sourceIndex, entry ∈ source.exports ∧
+      source.functions.findIdx? (·.name == entry) = some sourceIndex ∧
+      targetIndex = source.imports.size + sourceIndex := by
+  obtain ⟨_, _, layout⟩ := Correctness.adapt_preserves_module_layout adapted
+  rw [layout] at found
+  unfold Wasm.Module.findExport at found
+  let targetExports := source.exports.toList.filterMap fun sourceName =>
+    (source.functions.findIdx? (·.name == sourceName)).map fun sourceIndex =>
+      { name := Fir.Wasm.Symbol.spelling sourceName,
+        funcIdx := source.imports.size + sourceIndex : Wasm.Export }
+  change (targetExports.find? (fun item =>
+    decide (item.name = Fir.Wasm.Symbol.spelling entry))).map (·.funcIdx) =
+      some targetIndex at found
+  obtain ⟨item, itemFound, itemIndex⟩ := Option.map_eq_some_iff.mp found
+  have itemFacts := List.find?_eq_some_iff_getElem.mp itemFound
+  have itemName : item.name = Fir.Wasm.Symbol.spelling entry := of_decide_eq_true itemFacts.1
+  rcases itemFacts.2 with ⟨position, positionBound, itemAt, _⟩
+  have itemMember : item ∈ targetExports := by
+    rw [← itemAt]
+    exact List.getElem_mem positionBound
+  rcases List.mem_filterMap.mp itemMember with ⟨sourceName, sourceMember, mapped⟩
+  obtain ⟨sourceIndex, sourceIndexFound, itemEq⟩ := Option.map_eq_some_iff.mp mapped
+  have sourceNameEq : sourceName = entry := by
+    apply Fir.Wasm.Symbol.spelling_inj
+    calc
+      Fir.Wasm.Symbol.spelling sourceName = item.name := by
+        simpa [targetExports] using congrArg Wasm.Export.name itemEq
+      _ = Fir.Wasm.Symbol.spelling entry := itemName
+  subst sourceName
+  have sourceMemberArray : entry ∈ source.exports := by simpa using sourceMember
+  exact ⟨sourceIndex, sourceMemberArray, sourceIndexFound,
+    itemIndex.symm.trans (congrArg Wasm.Export.funcIdx itemEq).symm⟩
 
 private theorem list_mapM_getElem?
     {α β ε : Type} {f : α → Except ε β} :
@@ -535,15 +876,179 @@ theorem hostedAbiMatches_of_loweredEntryAbi
   have abiEq : abi = symbolicFunctionAbi function := congrArg Prod.snd pairEq
   exact abiEq ▸ sourceAbi
 
-/-- `TargetModel.abi` for the hosted backend, quantified over every compiled
-artifact. The only remaining premise is the precise source-lowering bridge
-captured by `LoweredEntryAbi`. -/
+private theorem routed_index_shape_of_below
+    {source lowered routed : Fir.Wasm.Module} {entries : Array Name}
+    (lowerTables : lowered.functions = source.functions.map fun function =>
+      (Fir.Wasm.Emit.TailCall.rewriteFunction function).1)
+    (routedSuccessfully : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    {index : Nat} (below : index < source.functions.size) :
+    ∃ sourceFunction routedFunction,
+      source.functions[index]? = some sourceFunction ∧
+      routed.functions[index]? = some routedFunction ∧
+      routedFunction.name = sourceFunction.name ∧
+      routedFunction.params = sourceFunction.params ∧
+      routedFunction.results = sourceFunction.results := by
+  have sourceAt : source.functions[index]? = some source.functions[index] := by
+    simp [below]
+  have loweredBelow : index < lowered.functions.size := by
+    rw [lowerTables]
+    simpa using below
+  have loweredAt : lowered.functions[index]? =
+      some ((Fir.Wasm.Emit.TailCall.rewriteFunction source.functions[index]).1) := by
+    rw [lowerTables]
+    simp [below]
+  have routeShape := Fir.Wasm.Emit.CachedExport.route_preserves_functionShape
+    lowered entries index routed routedSuccessfully loweredBelow
+  unfold functionShapeAt at routeShape
+  rw [loweredAt] at routeShape
+  cases routedAt : routed.functions[index]? with
+  | none => simp [routedAt] at routeShape
+  | some routedFunction =>
+      have shapeEq : functionShape routedFunction =
+          functionShape ((Fir.Wasm.Emit.TailCall.rewriteFunction source.functions[index]).1) :=
+        Option.some.inj (by simpa [routedAt] using routeShape)
+      simp only [functionShape, Prod.mk.injEq] at shapeEq
+      rcases shapeEq with ⟨routedName, routedParams, routedResults⟩
+      rcases Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape source.functions[index]
+        with ⟨nameEq, paramsEq, resultsEq, _localsEq⟩
+      have finalName : routedFunction.name = source.functions[index].name := by
+        exact routedName.trans nameEq
+      have finalParams : routedFunction.params = source.functions[index].params := by
+        exact routedParams.trans paramsEq
+      have finalResults : routedFunction.results = source.functions[index].results := by
+        exact routedResults.trans resultsEq
+      refine ⟨source.functions[index], routedFunction, ?_, ?_, ?_, ?_, ?_⟩
+      · exact sourceAt
+      · rfl
+      · exact finalName
+      · exact finalParams
+      · exact finalResults
+
+private theorem hostedCompiled_loweredEntryAbi
+    {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
+    (artifact : CompiledArtifact hostedBackend module.program entries entry)
+    (checked : Fir.LeanIR.Spec.checkModule .bits32 module) :
+    LoweredEntryAbi module.program entry artifact.artifact.symbolic := by
+  obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route artifact.compiled
+  obtain ⟨targetIndex, targetFind, functionAtLookup, _exportIndex, sourceIndexEq,
+      functionName⟩ := hostedLookupExport_source_fields artifact.exported
+  obtain ⟨finalIndex, finalExported, finalFind, targetIndexEq⟩ :=
+    adapted_export_lookup_source artifact.artifact.adaptedFromSource targetFind
+  have importCount := Correctness.adapt_preserves_import_count
+    artifact.artifact.adaptedFromSource
+  have finalSourceIndex : artifact.exportSymbol.sourceIndex = finalIndex := by
+    rw [sourceIndexEq, targetIndexEq]
+    simp [importCount]
+  have finalAt : artifact.artifact.symbolic.functions[finalIndex]? =
+      some artifact.exportSymbol.symbolicFunction := by
+    simpa [finalSourceIndex] using functionAtLookup
+  have finalName : artifact.exportSymbol.symbolicFunction.name = entry := functionName
+  have routeExports := route_preserves_exports lowered entries artifact.artifact.symbolic
+    routeSuccess
+  have lowerTables := Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables
+    lowerSuccess
+  obtain ⟨source, sourceLowered, _importsEq, exportsEq, _initializersEq,
+      _runtimeOperationsEq, functionsEq⟩ := lowerTables
+  have lowerExported : entry ∈ source.exports := by
+    rw [← exportsEq, ← routeExports]
+    exact finalExported
+  have lowerFields := Fir.Compiler.Coverage.lower_success_field_equations sourceLowered
+  have sourceFunctionMember : entry ∈ source.functions.map (·.name) := by
+    rw [← lowerFields.1]
+    exact lowerExported
+  obtain ⟨someFunction, someFunctionMember, someFunctionName⟩ :=
+    Array.mem_map.mp sourceFunctionMember
+  have sourceAny : source.functions.any (fun function => function.name == entry) = true :=
+    Array.any_eq_true'.mpr ⟨someFunction, someFunctionMember, by simp [someFunctionName]⟩
+  have sourceFindIsSome :
+      (source.functions.findIdx? (·.name == entry)).isSome = true := by
+    simpa [Array.findIdx?_isSome] using sourceAny
+  cases sourceFind : source.functions.findIdx? (·.name == entry) with
+  | none => simp [sourceFind] at sourceFindIsSome
+  | some sourceIndex =>
+      obtain ⟨sourceIndexBound, sourceMatches, _sourceEarlier⟩ :=
+        Array.findIdx?_eq_some_iff_getElem.mp sourceFind
+      have sourceName : source.functions[sourceIndex].name = entry :=
+        beq_iff_eq.mp sourceMatches
+      have shapeAtSource := routed_index_shape_of_below functionsEq routeSuccess
+        sourceIndexBound
+      obtain ⟨sourceFunction, routedFunction, sourceAt, routedAt, routedName, _params,
+          _results⟩ := shapeAtSource
+      obtain ⟨_sourceAtBound, sourceAtValue⟩ := Array.getElem?_eq_some_iff.mp sourceAt
+      have sourceFunctionName : sourceFunction.name = entry := by
+        rw [← sourceAtValue]
+        exact sourceName
+      have routedNameEntry : routedFunction.name = entry := routedName.trans sourceFunctionName
+      have routedMatches : (routedFunction.name == entry) = true := by
+        simp [routedNameEntry]
+      obtain ⟨_routedAtBound, routedAtValue⟩ := Array.getElem?_eq_some_iff.mp routedAt
+      have indexedRoutedMatches :
+          (artifact.artifact.symbolic.functions[sourceIndex].name == entry) = true := by
+        simpa [routedAtValue] using routedMatches
+      obtain ⟨_finalIndexBound, _finalMatches, finalEarlier⟩ :=
+        Array.findIdx?_eq_some_iff_getElem.mp finalFind
+      have finalIndexLe : finalIndex ≤ sourceIndex := Nat.le_of_not_gt (by
+        intro finalTooLate
+        exact finalEarlier sourceIndex finalTooLate indexedRoutedMatches)
+      have finalIndexBound : finalIndex < source.functions.size :=
+        Nat.lt_of_le_of_lt finalIndexLe sourceIndexBound
+      obtain ⟨rawFunction, routedAtFinal, rawAtFinal, routedAtFinalProof, rawNameFinal,
+          rawParamsFinal, rawResultsFinal⟩ :=
+        routed_index_shape_of_below functionsEq routeSuccess finalIndexBound
+      have routedEq : routedAtFinal = artifact.exportSymbol.symbolicFunction :=
+        Option.some.inj (routedAtFinalProof.symm.trans finalAt)
+      have rawMember : rawFunction ∈ source.functions := by
+        obtain ⟨bound, valueEq⟩ := Array.getElem?_eq_some_iff.mp rawAtFinal
+        exact Array.mem_iff_getElem.mpr ⟨finalIndex, bound, valueEq⟩
+      have rawMemberList : rawFunction ∈ source.functions.toList :=
+        Array.mem_toList_iff.mpr rawMember
+      have listLowered :
+          List.filterMapM
+            (Fir.Wasm.lowerDecl module.program (Fir.Wasm.cachedDeclarationNames module.program))
+            module.program.decls.toList = .ok source.functions.toList := by
+        rw [← Array.toList_filterMapM]
+        rw [lower_functions_of_success sourceLowered]
+        rfl
+      obtain ⟨declaration, declarationMemberList, declarationLowered⟩ :=
+        filterMapM_source_of_mem listLowered rawMemberList
+      have declarationMember : declaration ∈ module.program.decls :=
+        Array.mem_toList_iff.mp declarationMemberList
+      cases valueEq : declaration.value with
+      | extern external =>
+          have noFunction := declarationLowered
+          simp only [Fir.Wasm.lowerDecl, Fir.Wasm.lowerDeclWithClosureCandidates,
+            valueEq, pure, Except.pure, Except.ok.injEq] at noFunction
+          cases noFunction
+      | code code =>
+          have declarationSignature := Fir.Compiler.Coverage.lowerDecl_code_success_signature
+            valueEq declarationLowered
+          obtain ⟨_params, _results, _paramsAdded, _resultsSelected, declarationName,
+              _functionParams, _functionResults⟩ := declarationSignature
+          have declarationNameEntry : declaration.name = entry :=
+            declarationName.symm.trans (by
+              calc
+                rawFunction.name = routedAtFinal.name := rawNameFinal.symm
+                _ = artifact.exportSymbol.symbolicFunction.name := by rw [routedEq]
+                _ = entry := finalName)
+          have sourceAbi := sourceEntryAbi_of_lowerDecl_success checked declarationMember
+            declarationNameEntry valueEq declarationLowered
+          have abiShape : symbolicFunctionAbi rawFunction =
+              symbolicFunctionAbi artifact.exportSymbol.symbolicFunction := by
+            cases routedEq
+            simp [symbolicFunctionAbi, rawParamsFinal.symm, rawResultsFinal.symm]
+          refine ⟨finalIndex, artifact.exportSymbol.symbolicFunction,
+            finalAt, finalName, finalFind, finalExported, ?_⟩
+          rw [sourceAbi, abiShape]
+
+/-- Concrete `TargetModel.abi`: every successful hosted compilation resolves
+through Talos's real export lookup to the checked LCNF declaration ABI. -/
 theorem hostedBackend_abi
     {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact hostedBackend module.program entries entry)
-    (lowered : LoweredEntryAbi module.program entry artifact.artifact.symbolic) :
+    (checked : Fir.LeanIR.Spec.checkModule .bits32 module) :
     HostedAbiMatches artifact.abi module entry := by
-  exact hostedAbiMatches_of_loweredEntryAbi artifact.exported lowered
+  exact hostedAbiMatches_of_loweredEntryAbi artifact.exported
+    (hostedCompiled_loweredEntryAbi artifact checked)
 
 private def hostedLookupCarriesOrigin (artifact : HostedArtifact) (name : Name) : Bool :=
   match hostedLookupExport artifact name with
