@@ -116,7 +116,7 @@ theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
     rw [same]
     intro j mem
     rcases List.mem_append.mp mem with now | prev
-    · obtain ⟨l,c,ptr,old,lc,field⟩ := fact
+    · obtain ⟨l,c,ptr,old,lc,field,_⟩ := fact
       have hit : pointsTo w j := by simpa [pointsTo,tokens] using now
       refine .field ?_ old lc field hit
       rcases List.mem_append.mp (read.root (base := (locals σ base).owned) ptr) with own | loan

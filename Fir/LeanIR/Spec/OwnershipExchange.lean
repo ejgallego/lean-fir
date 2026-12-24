@@ -24,7 +24,8 @@ theorem takeField (old : h[i]? = some c) (ex : c.exclusive) (field : c.object.fi
 
 /-- No incoming edge can point at an exclusive cell with a local share.
 Raise its rank above every other cell when attaching a new child. -/
-theorem storeEdge (ok : Maintained m h noSlots r)
+theorem storeEdge (ok : Maintained m h o r)
+    (othersClosed : ∀ n, n ≠ j → o i n = false) (elsewhere : ∀ q n, q ≠ i → o q n = false)
     (old : h[i]? = some c) (ex : c.exclusive) (owner : 0 < s i)
     (paid : r = pay s v) (val : v.matchesType .tobject)
     (obj : c.object = .ctor b) (field : b.objectFields[j]? = some w) :
@@ -36,7 +37,7 @@ theorem storeEdge (ok : Maintained m h noSlots r)
   obtain ⟨wf,rc⟩ := ok.account.atCell old lc
   simp [ValidRC,hp,hf,one] at rc
   have num : r i = s i + if v.loc? = some i then 1 else 0 := by rw [paid]; rfl
-  have empty : slotCount h noSlots i = 0 := by omega
+  have empty : slotCount h o i = 0 := by omega
   have neq : ¬ pointsTo v i := by
     intro pt
     rw [show v.loc? = some i from pt] at num; simp at num; omega
@@ -67,15 +68,20 @@ theorem storeEdge (ok : Maintained m h noSlots r)
     exact row
   · obtain ⟨rank,edges,bounded⟩ := ok.bounded
     have other {q : Nat} {c : HeapCell a} {n : Nat} {u l} (cell : h[q]? = some c) (alive : c.live)
-        (get : c.object.fields[n]? = some u) (pt : pointsTo u l) : l ≠ i := by
+        (get : c.object.fields[n]? = some u) (closed : o q n = false) (pt : pointsTo u l) : l ≠ i := by
       intro eq; subst l
-      have pos := edge_count cell alive get (o := noSlots) rfl pt
+      have pos := edge_count cell alive get closed pt
       omega
     refine ⟨fun l => if l = i then h.size else rank l,?_,?_⟩
-    · intro q cell n u l atQ alive get _ pt
-      obtain ⟨below,perm⟩ := edges q cell n u l atQ alive get rfl pt
+    · intro q cell n u l atQ alive get cl pt
+      have closed : o q n = false := by
+        by_cases same : q = i
+        · subst q
+          exact othersClosed n (by intro e; subst n; simp [expose] at cl)
+        · exact elsewhere q n same
+      obtain ⟨below,perm⟩ := edges q cell n u l atQ alive get closed pt
       dsimp only
-      rw [ite_eq_right (other atQ alive get pt)]
+      rw [ite_eq_right (other atQ alive get closed pt)]
       split
       · exact ⟨Nat.lt_trans below (bounded q ⟨cell,atQ,alive⟩),perm⟩
       · exact ⟨below,perm⟩
@@ -89,8 +95,8 @@ theorem storeEdge (ok : Maintained m h noSlots r)
         exact bounded l (live l pt)
       · rw [others _ eq] at get
         have edge : c.object.fields[n]? = some u := by rw [obj]; exact get
-        rw [ite_eq_right (other old lc edge pt)]
-        exact Nat.lt_trans (edges i c n u l old lc edge rfl pt).1 (bounded i ⟨c,old,lc⟩)
+        rw [ite_eq_right (other old lc edge (othersClosed n eq) pt)]
+        exact Nat.lt_trans (edges i c n u l old lc edge (othersClosed n eq) pt).1 (bounded i ⟨c,old,lc⟩)
 
 /-- Freeze the projected binding until its source slot is consumed. -/
 def Exchange (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
@@ -195,7 +201,7 @@ theorem exchangeField {ty}
       exact h _ loan
   have perm : Maintained m rt.heap noSlots (codeRoots m fr (γ ++ σ) base).shares :=
     pre.heap.maintained
-  obtain ⟨row,att⟩ := storeEdge perm old ex owner paid vr obj field
+  obtain ⟨row,att⟩ := storeEdge perm (fun _ _ => rfl) (fun _ _ _ => rfl) old ex owner paid vr obj field
   refine advanceTo (dst := cut ((⟨z,w,.own 0⟩::δ) ++ σ))
     (next := ⟨.code (boundScope sc z w) k,fr,out⟩) soft ?_ (stack.align al) ?_
     (tail stack cont out _ _ new al res js.push)

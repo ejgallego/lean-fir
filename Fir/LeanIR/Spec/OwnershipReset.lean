@@ -20,10 +20,10 @@ def simple : LCNF.Alt .impure → Bool
 structure Pick (cs : LCNF.Cases .impure) (fast : Bool) (k : Code) : Prop where
   arm : ∃ alt, cs.alts.find? (chooses (tag fast)) = some alt ∧ simple alt ∧ alt.getCode = k
 
-theorem select (stack : Stack m base fr σ)
+theorem select {o : OpenSlots} (stack : Stack m base fr σ)
     (align : sc.env = env γ) (op : Operand γ sc cs.discr (shareFlag fast))
-    (pick : Pick cs fast k) (tail : Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))) :
-    Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) := by
+    (pick : Pick cs fast k) (tail : Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,o⟩) :
+    Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ ⟨γ ++ σ,o⟩ := by
   obtain ⟨alt,found,ordinary,rfl⟩ := pick.arm
   have discr : discriminator rt.heap (shareFlag fast) = .ok (tag fast) := by cases fast <;> rfl
   have av : AltReady (a := a) (shareFlag fast) alt := by
@@ -33,7 +33,7 @@ theorem select (stack : Stack m base fr σ)
     | default => trivial
   apply ready
   intro _ p
-  refine ⟨cut (γ ++ σ),.control (.branch ⟨op.lookup,extend op.live _⟩ discr found av
+  refine ⟨⟨γ ++ σ,o⟩,.control (.branch ⟨op.lookup,extend op.live _⟩ discr found av
     ⟨stack.align align,.refl _,fun _ mem => .inl mem⟩),?_⟩
   intro o _ next stepEq
   obtain ⟨n,alt',act,picked,_,rfl⟩ := branch_run op.lookup (code_step stepEq)
@@ -66,6 +66,54 @@ theorem consume (name : cs.discr = flag.fvarId) (pick : Pick cs fast k)
   · exact tail stack cont rt scope dst ((model.own _ val).own _ rfl) al res js.push.push
   · rw [name]; exact ⟨by simp [scope,boundScope,Scope.get,need],.here (by decide)⟩
 
+theorem jumpPairAt {args : Array Arg} {scope : Scope a} {o : OpenSlots}
+    (params : d.params = #[tok,flag]) (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
+    (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
+    (stack : Stack m base fr σ)
+    (model : Models (locals σ base).owned Δ δ)
+    (eq : sc.env = env δ) (res : scope.result = sc.result)
+    (hit : scope.joins.lookup d.fvarId = some ⟨d,sc.env,sc.joins⟩)
+    (closed : ∀ i ∈ (locals σ base).owned, Closed o i)
+    (val : HasType v (if fast then .object else .erased))
+    (ops : Operands γ scope args #[v,shareFlag fast])
+    (move : (locals γ (locals σ base).owned).owned.Perm
+      (tokens v ++ (locals δ (locals σ base).owned).owned))
+    (tail : Ready R m base
+      ⟨.code (boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag fast)) d.value,fr,rt⟩
+      ⟨(⟨flag.fvarId,shareFlag fast,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ) ++ σ,o⟩) :
+    Ready R m base ⟨.code scope (.jmp d.fvarId args),fr,rt⟩ ⟨γ ++ σ,o⟩ := by
+  let target := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag fast)
+  let dst : Locals a := ⟨flag.fvarId,shareFlag fast,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
+  have al : target.env = env dst := by simp [target,boundScope,eq,env,dst]
+  have post : Models (locals σ base).owned (ctx tok flag fast Δ) dst :=
+    (model.own _ val).own _ rfl
+  have pair : Inputs d.params.toList [v,shareFlag fast] := by
+    rw [params]
+    exact .cons tokenTy (val.widen (.inr ⟨rfl,by cases fast <;> rfl⟩)) (.cons flagTy rfl .nil)
+  have bound : bindParams sc.env d.params #[v,shareFlag fast] = .ok target.env := by
+    rw [Inputs.bindAt sc.env (vs := #[v,shareFlag fast]) pair,params]; rfl
+  have saved : ∀ i ∈ (codeRoots m fr (dst ++ σ) base).borrowed, Closed o i := by
+    rw [codeRoots,stack.saved,(splitRoots dst σ base).2]
+    intro i mem
+    exact closed i ((List.mem_append.mp mem).elim (post.loans i) (stack.loans i))
+  have align : Aligned (dst ++ σ) (.code ⟨target.env, sc.joins, scope.result⟩ d.value) fr := by
+    rw [res]; exact stack.align (sc := target) al
+  apply ready
+  intro _ p
+  refine ⟨⟨dst ++ σ,o⟩,.control (.jump hit (extendArgs ops σ) bound
+    ⟨align,?_,fun i mem => .inr ⟨stack.backed post i mem,saved i mem⟩⟩),?_⟩
+  · change (codeRoots m fr (dst ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned
+    rw [stack.owners,stack.owners]
+    change (locals (⟨tok.fvarId,v,.own 0⟩ :: δ) _).owned.Perm _
+    rw [ownTokens]; exact move.symm
+  · intro o _ next e
+    have run := code_step e
+    change runCode _ _ _ scope _ = _ at run
+    have act : args.mapM scope.arg = .ok #[v,shareFlag fast] := ops.1
+    simp only [runCode,hit,need,act,bound,Bind.bind,Except.bind,pure,Except.pure] at run
+    rw [res] at run
+    cases run; exact tail
+
 theorem jumpPair {args : Array Arg}
     (params : d.params = #[tok,flag]) (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
@@ -80,34 +128,9 @@ theorem jumpPair {args : Array Arg}
     (tail : Consumer R m result J Δ tok flag fast d.value) :
     Ready R m base ⟨.code (boundScope (extendJoin sc d) y (shareFlag fast)) (.jmp d.fvarId args),
       fr,rt⟩ (cut (γ ++ σ)) := by
-  let scope := boundScope (extendJoin sc d) y (shareFlag fast)
-  let target := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag fast)
-  let dst : Locals a := ⟨flag.fvarId,shareFlag fast,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
-  have al : target.env = env dst := by simp [target,boundScope,eq,env,dst]
-  have post : Models (locals σ base).owned (ctx tok flag fast Δ) dst :=
-    (model.own _ val).own _ rfl
-  have pair : Inputs d.params.toList [v,shareFlag fast] := by
-    rw [params]
-    exact .cons tokenTy (val.widen (.inr ⟨rfl,by cases fast <;> rfl⟩)) (.cons flagTy rfl .nil)
-  have bound : bindParams sc.env d.params #[v,shareFlag fast] = .ok target.env := by
-    rw [Inputs.bindAt sc.env (vs := #[v,shareFlag fast]) pair,params]; rfl
-  have hit : scope.joins.lookup d.fvarId = some ⟨d,sc.env,sc.joins⟩ := by
-    simp [scope,boundScope,extendJoin]
-  apply ready
-  intro _ p
-  refine ⟨cut (dst ++ σ),.control (.jump hit (extendArgs ops σ) bound
-    ⟨stack.align (sc := target) al,?_,fun i mem => .inr ⟨stack.backed post i mem,fun _ => rfl⟩⟩),?_⟩
-  · change (codeRoots m fr (dst ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned
-    rw [stack.owners,stack.owners]
-    change (locals (⟨tok.fvarId,v,.own 0⟩ :: δ) _).owned.Perm _
-    rw [ownTokens]; exact move.symm
-  · intro o _ next e
-    have run := code_step e
-    change runCode _ _ _ scope _ = _ at run
-    have act : args.mapM scope.arg = .ok #[v,shareFlag fast] := ops.1
-    simp only [runCode,hit,need,act,bound,Bind.bind,Except.bind,pure,Except.pure] at run
-    cases run
-    exact tail stack cont rt sc δ v model eq res js val ex
+  exact jumpPairAt params tokenTy flagTy stack model eq rfl
+    (by simp [boundScope,extendJoin]) (fun _ _ _ => rfl) val ops move
+    (tail stack cont rt sc δ v model eq res js val ex)
 
 def send (j x flag : FVarId) (fast : Bool) : Code :=
   .jmp j #[if fast then .fvar x else .erased,.fvar flag]

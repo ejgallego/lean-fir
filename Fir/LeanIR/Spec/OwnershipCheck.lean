@@ -1,6 +1,5 @@
-import Fir.LeanIR.Spec.OwnershipFields
+import Fir.LeanIR.Spec.OwnershipSlots
 import Fir.LeanIR.Spec.OwnershipWalk
-import Fir.LeanIR.Spec.OwnershipExchange
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
 The structural module check and the ownership analysis are separate
@@ -522,6 +521,68 @@ private def slowEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
       rw [slow]
       exact Fields.release params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
 
+private def pendingStore {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Δ : Context) (tok flag : Param) (j : Nat) (k : Code)
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
+    Memo σ (∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+      Fields.PendingStore R m result J Δ tok flag j k) := do
+  match k with
+  | .jp d (.cases cs) =>
+    let ne ← require (flag.fvarId ≠ tok.fvarId) "shadowed token"
+    let same ← require (cs.discr = flag.fvarId) "reuse discriminator"
+    let ⟨b,pick,_⟩ ← arm cs true
+    have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.cases cs)) := by
+      cases d; simp [LCNF.FunDecl.value]; omega
+    let Γ := Reset.ctx tok flag true Δ
+    match b with
+    | .oset x slot (.fvar z) rest =>
+      let soft ← require (tier = true) "object update"
+      let hit ← require (x = tok.fvarId ∧ slot = j) "unmatched open slot"
+      let ⟨(u,after),use⟩ ← get (access .spend z Γ) "unowned object field"
+      let ref ← require u.isObjectField "object representation"
+      let ⟨(_, _),keep⟩ ← get (access .read tok.fvarId after) "lost open owner"
+      let edge ← reuseEdge tier a m names result J d Γ.length
+        (fun Θ b h => resume Θ b (Nat.lt_trans h lt)) after tok.fvarId rest
+      return ⟨fun R calls => Fields.selectStore ne.down same.down pick (by
+        rw [hit.down.1,hit.down.2]
+        exact Fields.fillSlot soft.down use ref.down keep (edge.down R calls))⟩
+    | _ => throw "open slot not filled"
+  | _ => throw "open slot escape"
+
+private def fastEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
+    (x y : FVarId) (tok flag : Param) (params : d.params = #[tok,flag])
+    (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
+    (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8)) (diff : y ≠ x)
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (k : Code) : Memo σ (OnEdge tier a m names result J Γ d x y true k) := do
+  let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close Γ)) "unowned reset"
+  let obj ← require (t = .object) "reset representation"
+  match k with
+  | .let e (.dec z 1 check false none rest) =>
+    match rhs : e.value with
+    | .oproj j src =>
+      let soft ← require (tier = true) "slot release"
+      let same ← require (src = x ∧ z = e.fvarId) "unmatched release"
+      let nx ← require (e.fvarId ≠ x) "shadowed token"
+      let ny ← require (e.fvarId ≠ y) "shadowed flag"
+      let ⟨u,ty⟩ ← get (ImpureType.ofExpr? e.type) "field type"
+      let small ← require (u ≠ .erased ∧ u ≠ .void) "erased projection"
+      let valid ← require (rcType u check) "field release representation"
+      let jump ← matchJump d.fvarId x y true rest
+      let tail ← pendingStore tier a m names result J Δ tok flag j d.value resume
+      return ⟨fun R calls => by
+        rw [same.down.2,jump.down]
+        exact Fields.replace soft.down params tokenTy flagTy diff (obj.down ▸ use)
+          (same.down.1 ▸ rhs) ty small.down valid.down nx.down ny.down (tail.down R calls)⟩
+    | _ => throw "open field"
+  | b =>
+    let fast ← matchJump d.fvarId x y true b
+    let tail ← resetArm tier a m names result J Δ tok flag true d.value resume
+    return ⟨fun R calls => by
+      rw [fast.down]
+      exact Fields.exclusive params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
+
 private def WithFields (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (k : Code) : Prop :=
   ∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
@@ -575,15 +636,12 @@ private def checkFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
       let ⟨c,no,_⟩ ← arm cs false
       let ⟨(_, _),read⟩ ← get (access .read x Γ) "reset after move"
       have pair : d.params = #[tok,flag] := by rw [asList d.params,ps]
-      let fast ← matchJump d.fvarId x e.fvarId true b
-      let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close Γ)) "unowned reset"
-      let obj ← require (t = .object) "reset representation"
-      let left ← resetArm tier a m names result J Δ tok flag true d.value cont
+      let left ← fastEdge tier a m names result J Γ d x e.fvarId tok flag pair
+        tokenTy.down flagTy.down diff.down cont b
       let right ← slowEdge tier a m names result J Γ d x e.fvarId tok flag pair
         tokenTy.down flagTy.down diff.down cont c
-      return ⟨fun R calls => Fields.split soft.down rhs ty.down name.down read
-        (fast.down ▸ yes) no (Fields.exclusive pair tokenTy.down flagTy.down diff.down
-          (obj.down ▸ use) (left.down R calls)) (right.down R calls)⟩
+      return ⟨fun R calls => Fields.split soft.down rhs ty.down name.down read yes no
+        (left.down R calls) (right.down R calls)⟩
     | _, _ => throw "reset signature"
   | _ => throw "field loan"
 termination_by sizeOf k
@@ -630,6 +688,9 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
     return ⟨fun R calls => skipped soft.down (.inr ⟨x,check,count,rfl⟩) (tail.down R calls)⟩
   | .inc .. | .dec .. => throw "RC count"
   | .jp d k => do
+    if let some proof ← attempt (checkFields tier a m names result J Γ (.jp d k)
+        (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)) then
+      return ⟨fun R calls => Fields.enter (proof.down R calls)⟩
     if let some proof ← attempt (checkReset tier a m names result J Γ d k
         (fun Θ b _ => checkCode tier a m names result J plans Θ b)) then
       return proof

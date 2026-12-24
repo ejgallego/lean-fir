@@ -147,7 +147,7 @@ theorem projectAt (soft : tier = true) (rhs : d.value = .oproj i x)
     (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
     (stack : Stack m base fr σ) (eq : sc.env = env γ) (read : Reads x v γ)
     (tail : ∀ w, HasType w t →
-      (∃ l c, pointsTo v l ∧ rt.heap[l]? = some c ∧ c.live ∧ c.object.fields[i]? = some w) →
+      (∃ l c, pointsTo v l ∧ rt.heap[l]? = some c ∧ c.live ∧ c.object.fields[i]? = some w ∧ ∃ b, c.object = .ctor b) →
       Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
       (cut ((⟨d.fvarId,w,.loan⟩ :: γ) ++ σ))) :
     Ready R m base ⟨.code sc (.let d k),fr,rt⟩ (cut (γ ++ σ)) := by
@@ -189,7 +189,7 @@ theorem projectAt (soft : tier = true) (rhs : d.value = .oproj i x)
     · intro o _ next e
       have stepEq := code_step e
       rw [run] at stepEq; cases stepEq
-      exact tail w ck ⟨l,cell,rfl,(live_ok live).1,(live_ok live).2,by rw [shape]; exact field⟩
+      exact tail w ck ⟨l,cell,rfl,(live_ok live).1,(live_ok live).2,by rw [shape]; exact field,_,shape⟩
   · refine stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
       (.inl ⟨_,rhs⟩) ty ok) ?_
     intro o next e
