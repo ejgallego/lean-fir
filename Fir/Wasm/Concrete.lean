@@ -44,3 +44,4 @@ import Fir.Wasm.Concrete.PersistenceCorrectness
 import Fir.Wasm.Concrete.ExternalCorrectness
 import Fir.Wasm.Concrete.FaultCorrectness
 import Fir.Wasm.Concrete.SpecBridge
+import Fir.Wasm.Concrete.SpecHeap
