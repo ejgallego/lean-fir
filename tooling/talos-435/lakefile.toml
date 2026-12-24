@@ -18,4 +18,4 @@ name = "FirTalos"
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
-rev = "0c200c9b54fe785fbaeea52be8f47c60245788bc"
+rev = "58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf"

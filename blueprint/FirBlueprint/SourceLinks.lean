@@ -52,8 +52,8 @@ def capture (model : RenderModel) : IO Snapshot := do
         | throw <| IO.userError s!"associated declaration has no source range: {ref.canonical}"
       let reference : Reference := {
         declaration := ref.canonical.toString
-        firstLine := range.pos.line
-        lastLine := range.endPos.line }
+        firstLine := range.start.line + 1
+        lastLine := range.end.line + 1 }
       let moduleName := moduleName.toString
       if let some previous := files.find? (·.moduleName == moduleName) then
         unless previous.path == path do

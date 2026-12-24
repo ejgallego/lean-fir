@@ -26,6 +26,12 @@ private def uint8ArrayGetExternalTrace?
   else if toolchain == "leanprover/lean4:v4.37.0-rc2" &&
       githash == "97c12b4b3a30da846df0acb6ea9bedffa21428ea" then
     some #[``Array.get!Internal]
+  else if toolchain == "leanprover/lean4:v4.37.0" &&
+      githash == "8ace68f13a4e75a6379035dc8cb6366221ca8c1d" then
+    some #[``Array.get!Internal]
+  else if toolchain == "leanprover/lean4:v4.37.1" &&
+      githash == "6be762c4573d467cf3159beda61a8e74cc269a36" then
+    some #[``Array.get!Internal]
   else
     none
 
@@ -37,6 +43,14 @@ private def uint8ArrayGetExternalTrace?
 #guard uint8ArrayGetExternalTrace?
   "leanprover/lean4:v4.37.0-rc2" "97c12b4b3a30da846df0acb6ea9bedffa21428ea" ==
     some #[``Array.get!Internal]
+#guard uint8ArrayGetExternalTrace?
+  "leanprover/lean4:v4.37.0" "8ace68f13a4e75a6379035dc8cb6366221ca8c1d" ==
+    some #[``Array.get!Internal]
+#guard uint8ArrayGetExternalTrace?
+  "leanprover/lean4:v4.37.1" "6be762c4573d467cf3159beda61a8e74cc269a36" ==
+    some #[``Array.get!Internal]
+#guard (uint8ArrayGetExternalTrace?
+  "leanprover/lean4:v4.37.1" "97c12b4b3a30da846df0acb6ea9bedffa21428ea").isNone
 #guard (uint8ArrayGetExternalTrace?
   "leanprover/lean4:v4.37.0-rc2" "0b77e12952ad39077d80d8bd6b66d601f225c321").isNone
 #guard (uint8ArrayGetExternalTrace?

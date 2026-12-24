@@ -113,7 +113,9 @@ if [[ "$lean_commit" != "$FIR_LCNF_C_LEAN_COMMIT" ]]; then
   exit 1
 fi
 
-if [[ "$FIR_LCNF_C_LEAN_COMMIT" == 97c12b4b3a30da846df0acb6ea9bedffa21428ea ]]; then
+if [[ "$FIR_LCNF_C_LEAN_COMMIT" == 97c12b4b3a30da846df0acb6ea9bedffa21428ea ||
+      "$FIR_LCNF_C_LEAN_COMMIT" == 8ace68f13a4e75a6379035dc8cb6366221ca8c1d ||
+      "$FIR_LCNF_C_LEAN_COMMIT" == 6be762c4573d467cf3159beda61a8e74cc269a36 ]]; then
   # Both UV stubs are fixed upstream in Lean 4.37.0-rc2, but Emscripten needs:
   # 1) -D_GNU_SOURCE for libuv v1.53.0's pthread_{get,set}name_np in thread.c;
   # 2) guarding <linux/fs.h> and SYS_renameat2 in stage0/src/runtime/io.cpp.

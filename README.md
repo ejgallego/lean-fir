@@ -47,7 +47,7 @@ checks, see the [evaluation cases](blueprint/FirBlueprint/Chapters/Evaluation.le
 
 ## Requirements
 
-- Lean `v4.37.0-rc2`, pinned in [lean-toolchain](lean-toolchain)
+- Lean `v4.37.1`, pinned in [lean-toolchain](lean-toolchain)
 - Lake from the pinned Lean toolchain
 - `rg` for the placeholder scan
 - Python 3 for the validation orchestrator
@@ -72,7 +72,7 @@ decisions. Send actionable handoffs directly to the owner.
 
 The optional Talos bridge is outside the default dependency graph.
 `make talos-setup` prepares the pinned upstream Talos sources with a
-worktree-local Lean and Mathlib `v4.37.0-rc2` overlay. `make talos-check` builds
+worktree-local Lean and Mathlib `v4.37.1` overlay. `make talos-check` builds
 the adapter and proofs and forces direct elaboration of the compiled axiom
 audit. `make proof-trust` prepares the same project and runs the audit
 independently.

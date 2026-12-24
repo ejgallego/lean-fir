@@ -8,12 +8,12 @@ scratch="$root/.deps/talos-434"
 talos="$scratch/talos"
 project="$scratch/project"
 talos_rev=80644390de3ad4db3055445259a034413ae41577
-mathlib_rev=0c200c9b54fe785fbaeea52be8f47c60245788bc
+mathlib_rev=58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf
 source "$legacy/identity-checks.sh"
 
 check_hash b45cdb52a2573023f0b3ce8e8e2bf15c799993ee91fb511dc65cf884ef647f6f "$legacy/float-normalization.patch"
 check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 "$legacy/interpreter-lake-manifest.json"
-check_hash e2d1231caa578fb778f66a2318d599cf58921f866f79e1240c38a56567e58847 "$overlay/lake-manifest.json"
+check_hash c6736023120bdac3799ab5e8ac32982b21e28894c1881c317da2f91cfd133765 "$overlay/lake-manifest.json"
 float_source="$root/integration/talos/FirTalos/ConcreteResidentFloat.lean"
 float_hash="$(sha256sum "$float_source" | cut -d' ' -f1)"
 case "$float_hash" in
@@ -47,9 +47,9 @@ check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 \
 blueprint="$root/blueprint"
 blueprint_override=
 if [[ -f "$blueprint/lean-toolchain" &&
-      "$(tr -d '\r\n' < "$blueprint/lean-toolchain")" == leanprover/lean4:v4.37.0-rc2 ]]; then
-  check_hash 912232e42cc4e5aeaf549a373bee10c4c1f04f8923ee54054abf4b0932973e98 "$blueprint/lake-manifest.json"
-  check_hash ed8a8d3f0fdd026fbd7d8ff3a075dd383ce96fdf486ec190eddcf7ecabe7f55c "$blueprint/lakefile.lean"
+      "$(tr -d '\r\n' < "$blueprint/lean-toolchain")" == leanprover/lean4:v4.37.1 ]]; then
+  check_hash 9b07d1d9387e7b9a7156ea11a9383908374fbcd413af87135a4535316ad342f3 "$blueprint/lake-manifest.json"
+  check_hash 87b4eab0567d983680b365d933c435a4b9dcfe0b212b913137fafff6401e33c1 "$blueprint/lakefile.lean"
   locked_dir="$blueprint/../.deps/talos-434/project/../talos/interpreter"
   if [[ -L "$blueprint/.lake" || -L "$project/.lake" || -L "$talos/interpreter/.lake" ||
         "$(realpath -m -- "$locked_dir")" != "$talos/interpreter" ||
@@ -109,5 +109,5 @@ check_hash "$expected_float_hash" "$project/FirTalos/ConcreteResidentFloat.lean"
 if [[ -d "$talos/.lake/packages/mathlib/.git" ]]; then
   check_revision "$mathlib_rev" "$talos/.lake/packages/mathlib" Mathlib
 fi
-check_toolchain leanprover/lean4:v4.37.0-rc2 "$project/lean-toolchain"
+check_toolchain leanprover/lean4:v4.37.1 "$project/lean-toolchain"
 echo "Talos project ready with $(cat "$project/lean-toolchain"), Talos $talos_rev, mathlib $mathlib_rev"

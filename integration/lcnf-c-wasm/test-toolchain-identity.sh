@@ -84,3 +84,10 @@ fir_lcnf_c_parse_lean_identity "$accepted_437_rc2"
 if fir_lcnf_c_parse_lean_identity "${accepted_437_rc2/97c12b4b3a30da846df0acb6ea9bedffa21428ea/eb6cafb7290e8bd5f2937522d8d804f58f02bafc}" 2>/dev/null; then
   echo 'crossed 4.37.0-rc2 identity accepted' >&2; exit 1
 fi
+accepted_437_1='Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)'
+fir_lcnf_c_parse_lean_identity "$accepted_437_1"
+[[ "$FIR_LCNF_C_LEAN_VERSION" == 4.37.1 ]]
+[[ "$FIR_LCNF_C_LEAN_COMMIT" == 6be762c4573d467cf3159beda61a8e74cc269a36 ]]
+if fir_lcnf_c_parse_lean_identity "${accepted_437_1/6be762c4573d467cf3159beda61a8e74cc269a36/97c12b4b3a30da846df0acb6ea9bedffa21428ea}" 2>/dev/null; then
+  echo 'crossed 4.37.1 identity accepted' >&2; exit 1
+fi
