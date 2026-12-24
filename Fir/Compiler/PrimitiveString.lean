@@ -1,4 +1,5 @@
 import Fir.Compiler.Primitives
+import Fir.Compiler.HeapRepresents
 import Fir.Wasm.Concrete.SpecHeapRead
 
 /-!
@@ -213,6 +214,242 @@ def LiveMappedHeapRel (tables : ClosureTables) : HeapRelation :=
   fun h mem addrMap =>
     HeapRel tables h mem addrMap ∧
       ∀ l addr, addrMap l = some addr → Spec.LiveAt h l
+
+/-- Remove stale entries from an address map at a closed heap boundary. The
+result agrees with the old map at every live location and every entry in the
+new map names a live location. It need not extend the old map: retired
+locations deliberately lose their addresses. -/
+def restrictAddrMapToLive (h : Spec.Heap .bits32) (addrMap : AddrMap) : AddrMap :=
+  fun l => match h[l]? with
+    | some cell => if cell.live then addrMap l else none
+    | none => none
+
+theorem restrictAddrMapToLive_preserves
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {l : Spec.Location}
+    (live : Spec.LiveAt h l) : restrictAddrMapToLive h addrMap l = addrMap l := by
+  obtain ⟨cell, atCell, alive⟩ := live
+  simp [restrictAddrMapToLive, atCell, alive]
+
+theorem restrictAddrMapToLive_entry_isLive
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {l : Spec.Location} {addr : Word32}
+    (mapped : restrictAddrMapToLive h addrMap l = some addr) : Spec.LiveAt h l := by
+  unfold restrictAddrMapToLive at mapped
+  cases atCell : h[l]? with
+  | none => simp [atCell] at mapped
+  | some cell =>
+    by_cases alive : cell.live
+    · exact ⟨cell, atCell, alive⟩
+    · simp [atCell, alive] at mapped
+
+/-- The restriction preserves every root mapping at a closed ownership
+boundary. Deleted dead-location mappings are intentionally not described by
+`AddrMap.Extends`; callers must not use extension across that deletion. -/
+theorem restrictAddrMapToLive_closedRoots
+    {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots) (addrMap : AddrMap) :
+    (∀ l ∈ roots.owned ++ roots.borrowed,
+      restrictAddrMapToLive rt.heap addrMap l = addrMap l) ∧
+    (∀ l addr, restrictAddrMapToLive rt.heap addrMap l = some addr →
+      Spec.LiveAt rt.heap l) := by
+  constructor
+  · intro l member
+    exact restrictAddrMapToLive_preserves (own.rootsLive l member)
+  · intro l addr mapped
+    exact restrictAddrMapToLive_entry_isLive mapped
+
+private theorem closedOwnedFieldLive
+    {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    {parent : Spec.Location} {cell : Spec.HeapCell .bits32} {i child : Spec.Location}
+    {value : Spec.Value .bits32}
+    (atCell : rt.heap[parent]? = some cell) (alive : cell.live = true)
+    (atField : cell.object.fields[i]? = some value)
+    (points : Spec.pointsTo value child) : Spec.LiveAt rt.heap child := by
+  obtain ⟨rank, edge⟩ := own.graph
+  obtain ⟨target, targetAt, targetLive, _, _⟩ :=
+    edge parent cell i value child atCell alive atField (by simp [Spec.noSlots]) points
+  exact ⟨target, targetAt, targetLive⟩
+
+private theorem specObjectRel_restrictLive
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {word : Word32}
+    {value : Spec.Value .bits32}
+    (related : SpecObjectRel addrMap word value)
+    (liveRef : ∀ loc, Spec.pointsTo value loc → Spec.LiveAt h loc) :
+    SpecObjectRel (restrictAddrMapToLive h addrMap) word value := by
+  cases related with
+  | tagged payload bound => exact .tagged payload bound
+  | heap loc _ mapped isHeap =>
+      have live := liveRef loc rfl
+      refine .heap loc word ?_ isHeap
+      rw [restrictAddrMapToLive_preserves (addrMap := addrMap) live]
+      exact mapped
+  | erased => exact .erased
+
+/-- Transport a value relation through a dead-entry map restriction when its
+source references are live. This preserves caller arguments and cache values
+without asserting extension across removed locations. -/
+theorem SpecValueRel.restrictAtLive
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {concrete : ConcreteValue}
+    {value : Spec.Value .bits32}
+    (related : SpecValueRel addrMap concrete value)
+    (liveRef : ∀ loc, Spec.pointsTo value loc → Spec.LiveAt h loc) :
+    SpecValueRel (restrictAddrMapToLive h addrMap) concrete value := by
+  cases related with
+  | tagged payload bound => exact .tagged payload bound
+  | heap loc _ mapped isHeap =>
+      have live := liveRef loc rfl
+      refine .heap loc _ ?_ isHeap
+      rw [restrictAddrMapToLive_preserves (addrMap := addrMap) live]
+      exact mapped
+  | erased => exact .erased
+  | uint8 value => exact .uint8 value
+  | uint16 value => exact .uint16 value
+  | uint32 value => exact .uint32 value
+  | usize value => exact .usize value
+  | uint64 value => exact .uint64 value
+  | float32 bits => exact .float32 bits
+  | float bits => exact .float bits
+
+/-- A value whose references occur in the closed roots keeps its concrete
+address when the map drops dead entries. This is the common boundary lemma
+for caller arguments and cached values. -/
+theorem SpecValueRel.restrictAtOwnedRoots
+    {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    {addrMap : AddrMap} {concrete : ConcreteValue} {value : Spec.Value .bits32}
+    (rooted : ∀ loc, Spec.pointsTo value loc → loc ∈ roots.owned ++ roots.borrowed)
+    (related : SpecValueRel addrMap concrete value) :
+    SpecValueRel (restrictAddrMapToLive rt.heap addrMap) concrete value := by
+  apply SpecValueRel.restrictAtLive related
+  intro loc points
+  exact own.rootsLive loc (rooted loc points)
+
+private theorem wordsRel_restrictLive
+    {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
+    {base stride : Nat} {values : Array (Spec.Value .bits32)}
+    (related : WordsRel state addrMap base stride values)
+    (liveRef : ∀ (i : Nat) (value : Spec.Value .bits32), values[i]? = some value →
+      ∀ loc, Spec.pointsTo value loc → Spec.LiveAt h loc) :
+    WordsRel state (restrictAddrMapToLive h addrMap) base stride values := by
+  intro i value atValue
+  obtain ⟨word, read, objectRel⟩ := related i value atValue
+  exact ⟨word, read, specObjectRel_restrictLive objectRel (liveRef i value atValue)⟩
+
+private theorem objectRel_restrictAtClosed
+    {tables : ClosureTables} {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    {state : MemoryState} {addrMap : AddrMap} {parent : Spec.Location}
+    {cell : Spec.HeapCell .bits32} {addr : Word32} {hdr : Header}
+    (atCell : rt.heap[parent]? = some cell) (alive : cell.live = true)
+    (related : ObjectRel tables state addrMap addr hdr cell) :
+    ObjectRel tables state (restrictAddrMapToLive rt.heap addrMap) addr hdr cell := by
+  cases cell with
+  | mk object rc persistent frozen liveFlag =>
+    cases object with
+    | ctor ctor =>
+      simp only [ObjectRel] at related ⊢
+      refine ⟨related.header, ?_, related.usizeFields, related.scalarBytes⟩
+      intro i value atField
+      obtain ⟨word, read, valueRel⟩ := related.objectFields i value atField
+      refine ⟨word, read, ?_⟩
+      apply specObjectRel_restrictLive valueRel
+      intro loc points
+      exact closedOwnedFieldLive own atCell alive
+        (by simpa [Spec.HeapObject.fields] using atField) points
+    | closure f arity captures =>
+      rcases related with
+        ⟨kind, dispatch, arityFits, captureCount, extent, kinds, descriptor,
+          descriptorCount, fields⟩
+      refine ⟨kind, dispatch, arityFits, captureCount, extent, kinds, descriptor,
+        descriptorCount, ?_⟩
+      intro i abiKind value kindAt valueAt
+      obtain ⟨fieldKind, fieldRel⟩ := fields i abiKind value kindAt valueAt
+      obtain ⟨word, read, valueRel⟩ := fieldRel
+      refine ⟨fieldKind, word, read, ?_⟩
+      apply specObjectRel_restrictLive valueRel
+      intro loc points
+      exact closedOwnedFieldLive own atCell alive
+        (by simpa [Spec.HeapObject.fields] using valueAt) points
+    | boxed scalar => exact related
+    | string string => exact related
+    | natural value => exact related
+    | integer value => exact related
+    | byteArray bytes => exact related
+    | array values =>
+      rcases related with ⟨kind, marker, count, capacity, unused, allocation, words⟩
+      refine ⟨kind, marker, count, capacity, unused, allocation, ?_⟩
+      apply wordsRel_restrictLive words
+      intro i value atValue loc points
+      exact closedOwnedFieldLive own atCell alive
+        (by simpa [Spec.HeapObject.fields] using atValue) points
+    | «opaque» name => exact False.elim related
+
+private theorem cellRel_restrictAtClosed
+    {tables : ClosureTables} {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    {state : MemoryState} {addrMap : AddrMap} {parent : Spec.Location}
+    {cell : Spec.HeapCell .bits32} {addr : Word32}
+    (atCell : rt.heap[parent]? = some cell) (alive : cell.live = true)
+    (related : CellRel tables state addrMap addr cell) :
+    CellRel tables state (restrictAddrMapToLive rt.heap addrMap) addr cell := by
+  obtain ⟨hdr, headerRead, extent, rcRel, objectRel⟩ := related
+  exact ⟨hdr, headerRead, extent, rcRel,
+    objectRel_restrictAtClosed own atCell alive objectRel⟩
+
+private theorem heapRel_restrictAtClosed
+    {tables : ClosureTables} {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    {state : MemoryState} {addrMap : AddrMap}
+    (related : HeapRel tables rt.heap state addrMap) :
+    HeapRel tables rt.heap state (restrictAddrMapToLive rt.heap addrMap) := by
+  refine ⟨related.frontier, related.cursorPos, ?_, ?_, ?_⟩
+  · intro loc addr mapped
+    have live := restrictAddrMapToLive_entry_isLive mapped
+    have oldMap := restrictAddrMapToLive_preserves (addrMap := addrMap) live
+    rw [oldMap] at mapped
+    exact related.domainBound loc addr mapped
+  · intro loc cell atCell alive
+    obtain ⟨addr, mapped, heap, cellRel⟩ := related.live loc cell atCell alive
+    have live : Spec.LiveAt rt.heap loc := ⟨cell, atCell, alive⟩
+    refine ⟨addr, ?_, heap, ?_⟩
+    · rw [restrictAddrMapToLive_preserves (addrMap := addrMap) live]
+      exact mapped
+    · exact cellRel_restrictAtClosed own atCell alive cellRel
+  · intro l₁ l₂ c₁ c₂ a₁ a₂ hdr₁ hdr₂ different at₁ live₁ at₂ live₂ map₁ map₂ read₁ read₂
+    have l₁Live : Spec.LiveAt rt.heap l₁ := ⟨c₁, at₁, live₁⟩
+    have l₂Live : Spec.LiveAt rt.heap l₂ := ⟨c₂, at₂, live₂⟩
+    rw [restrictAddrMapToLive_preserves (addrMap := addrMap) l₁Live] at map₁
+    rw [restrictAddrMapToLive_preserves (addrMap := addrMap) l₂Live] at map₂
+    exact related.disjoint l₁ l₂ c₁ c₂ a₁ a₂ hdr₁ hdr₂ different at₁ live₁ at₂ live₂
+      map₁ map₂ read₁ read₂
+
+/-- Any existing `HeapRel` can be restricted at a closed ownership boundary.
+Ownership's closed field graph makes every embedded heap pointer live, so all
+reads and caller-visible mappings keep their original addresses. -/
+theorem HeapRel.restrictAtClosed
+    {tables : ClosureTables} {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    {state : MemoryState} {addrMap : AddrMap}
+    (related : HeapRel tables rt.heap state addrMap) :
+    LiveMappedHeapRel tables rt.heap state (restrictAddrMapToLive rt.heap addrMap) := by
+  refine ⟨heapRel_restrictAtClosed own related, ?_⟩
+  exact fun _ _ mapped => restrictAddrMapToLive_entry_isLive mapped
+
+/-- The ordinary target representation theorem yields the stronger
+live-mapped relation after restricting dead-location entries at the closed
+ownership boundary. -/
+theorem liveMappedHeap_represents
+    {tables : ClosureTables} {closures : List (Name × Array Fir.Wasm.AbiKind)}
+    {m : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
+    (cover : tables.Cover closures)
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
+    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true →
+      Contract.Known closures c.object) :
+    ∃ mem addrMap, LiveMappedHeapRel tables rt.heap mem addrMap := by
+  obtain ⟨mem, addrMap, heapRel⟩ := HeapRel.represents cover own small known
+  let restricted := restrictAddrMapToLive rt.heap addrMap
+  exact ⟨mem, restricted, HeapRel.restrictAtClosed own heapRel⟩
 
 private theorem readStringPayload_refuses_kind
     {state : MemoryState} {addr : Word32} {hdr : Header}
@@ -822,5 +1059,9 @@ theorem noStringOracleRel_deadAlias_fromSignature
 #print axioms stringDecEqTarget_live
 #print axioms stringDecEqLiveAgreement
 #print axioms stringDecEqOracleRel_liveMapped
+#print axioms SpecValueRel.restrictAtLive
+#print axioms SpecValueRel.restrictAtOwnedRoots
+#print axioms HeapRel.restrictAtClosed
+#print axioms liveMappedHeap_represents
 
 end Fir.Compiler.Primitives
