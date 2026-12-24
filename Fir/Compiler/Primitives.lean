@@ -14,16 +14,16 @@ namespace Fir.Compiler.Primitives
 open Lean Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler.Contract
 open Lean.Compiler.LCNF.ImpureType (object uint8)
 
-private def stringPairParams (ps : List Spec.Param) : Bool :=
+def stringPairParams (ps : List Spec.Param) : Bool :=
   match ps with
   | [p, q] => p.borrow && q.borrow
   | _ => false
 
-private def stringEqRequestShape (req : Spec.Request .bits32) : Bool :=
+def stringEqRequestShape (req : Spec.Request .bits32) : Bool :=
   decide (req.name = ``String.decEq) && decide (req.result = .scalar .uint8) &&
     decide (req.resultMode = .owned) && stringPairParams req.params.toList
 
-private def stringPair (h : Spec.Heap .bits32) (args : Array (Spec.Value .bits32)) :
+def stringPair (h : Spec.Heap .bits32) (args : Array (Spec.Value .bits32)) :
     Option (String × String) := do
   let [.object (.heap i), .object (.heap j)] := args.toList | none
   let some c := h[i]? | none
