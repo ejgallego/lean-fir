@@ -1281,6 +1281,95 @@ structure DirectTailCallTransferLaws (function : Function) (loopLabel : FVarId) 
       (restartInstructions function loopLabel) = .ok after ∧
       FlowAgreementExcept loopLabel before after
 
+private theorem transferBind {α β : Type} {act : Except SymbolicError α}
+    {k : α → Except SymbolicError β} {b : β}
+    (ok : (act >>= k) = .ok b) : ∃ a, act = .ok a ∧ k a = .ok b := by
+  cases act with
+  | error => cases ok
+  | ok a => exact ⟨a,rfl,ok⟩
+
+
+/-- A block accepts the same normal flow after its body is rewritten.
+Only branches to the enclosing restart may be added. -/
+theorem blockTransfer {context : CheckContext} {stack : Option OperandStack}
+    {loopLabel label : FVarId} {body body' : List Instruction} {inside inside' before : Flow}
+    (old : checkInstructions {context with labels := ⟨label,stack⟩ :: context.labels}
+      stack body = .ok inside)
+    (new : checkInstructions {context with labels := ⟨label,stack⟩ :: context.labels}
+      stack body' = .ok inside')
+    (agree : FlowAgreementExcept loopLabel inside inside')
+    (ne : label.name ≠ loopLabel.name)
+    (ok : checkInstruction context stack (.block label body) = .ok before) :
+    ∃ after, checkInstruction context stack (.block label body') = .ok after ∧
+      FlowAgreementExcept loopLabel before after := by
+  simp only [checkInstruction, old, bind, Except.bind, pure, Except.pure] at ok
+  simp only [checkInstruction, new, ← agree.1, ← branchAny_name_eq_of_agreementExcept agree ne,
+    bind, Except.bind, pure, Except.pure]
+  repeat' split at ok
+  all_goals try contradiction
+  all_goals
+    cases ok
+    try simp_all only [↓reduceIte]
+    refine ⟨_,rfl,rfl,?_⟩
+    exact fun _ h => branchNameMem_filter_transfer agree h
+
+/-- A loop accepts the same normal flow after its body is rewritten.
+Only branches to the enclosing restart may be added. -/
+theorem loopTransfer {context : CheckContext} {stack : Option OperandStack}
+    {loopLabel label : FVarId} {body body' : List Instruction} {inside inside' before : Flow}
+    (old : checkInstructions {context with labels := ⟨label,stack⟩ :: context.labels}
+      stack body = .ok inside)
+    (new : checkInstructions {context with labels := ⟨label,stack⟩ :: context.labels}
+      stack body' = .ok inside')
+    (agree : FlowAgreementExcept loopLabel inside inside')
+    (_ne : label.name ≠ loopLabel.name)
+    (ok : checkInstruction context stack (.loop label body) = .ok before) :
+    ∃ after, checkInstruction context stack (.loop label body') = .ok after ∧
+      FlowAgreementExcept loopLabel before after := by
+  simp only [checkInstruction, old, bind, Except.bind, pure, Except.pure] at ok
+  simp only [checkInstruction, new, ← agree.1, bind, Except.bind, pure, Except.pure]
+  repeat' split at ok
+  all_goals try contradiction
+  all_goals
+    cases ok
+    try simp_all only [↓reduceIte]
+    refine ⟨_,rfl,rfl,?_⟩
+    exact fun _ h => branchNameMem_filter_transfer agree h
+
+
+/-- Both arms are checked at the popped condition stack. Their identical
+fallthrough stacks give the same merge and final stack check, and branch
+membership is the disjunction of the two arm memberships. -/
+theorem ifElseTransfer {context : CheckContext} {stack : Option OperandStack}
+    {loopLabel : FVarId} {l l' r r' : List Instruction} {before : Flow}
+    (left : ∀ s fl, checkInstructions context s l = .ok fl →
+      ∃ out, checkInstructions context s l' = .ok out ∧ FlowAgreementExcept loopLabel fl out)
+    (right : ∀ s fl, checkInstructions context s r = .ok fl →
+      ∃ out, checkInstructions context s r' = .ok out ∧ FlowAgreementExcept loopLabel fl out)
+    (ok : checkInstruction context stack (.ifElse l r) = .ok before) :
+    ∃ after, checkInstruction context stack (.ifElse l' r') = .ok after ∧
+      FlowAgreementExcept loopLabel before after := by
+  rw [checkInstruction] at ok
+  obtain ⟨input,cond,ok⟩ := transferBind ok
+  obtain ⟨a,ha,ok⟩ := transferBind ok
+  obtain ⟨b,hb,ok⟩ := transferBind ok
+  obtain ⟨merged,hm,ok⟩ := transferBind ok
+  obtain ⟨a',ha',ra⟩ := left _ _ ha
+  obtain ⟨b',hb',rb⟩ := right _ _ hb
+  simp only [checkInstruction,cond,ha',hb',← ra.1,← rb.1,hm,bind,Except.bind,pure,Except.pure]
+  have branches : ∀ n, n ≠ loopLabel.name →
+      (n ∈ (a.branches ++ b.branches).map (·.name) ↔
+        n ∈ (a'.branches ++ b'.branches).map (·.name)) := by
+    intro n different
+    rw [branchNames_append_mem, branchNames_append_mem, ra.2 n different, rb.2 n different]
+  simp only [bind,Except.bind,pure,Except.pure] at ok
+  repeat' split at ok
+  all_goals try contradiction
+  all_goals
+    cases ok
+    try simp_all only [↓reduceIte]
+    exact ⟨_,rfl,rfl,branches⟩
+
 private theorem findLabel_cons_preserved {context : CheckContext} {loopLabel label : FVarId}
     {stack? : Option OperandStack} {target : LabelTarget}
     (labelNe : label.name ≠ loopLabel.name)
