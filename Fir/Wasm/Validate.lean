@@ -229,9 +229,10 @@ private theorem duplicatePass_absent_of_nodup [BEq α] [Hashable α]
       have tailAbsent := ih (seen.insert head) duplicates unique'.2 tailFresh duplicatesAbsent
       simpa [List.foldl_cons, duplicatePassStep, headAbsent] using tailAbsent
 
-private theorem firstDuplicateIndexed?_none_nodup (values : Array FVarId)
+private theorem firstDuplicateIndexed?_none_nodup {α : Type} [BEq α] [Hashable α]
+    [LawfulBEq α] [LawfulHashable α] (values : Array α)
     (noDuplicate : firstDuplicateIndexed? values = none) : values.toList.Nodup := by
-  let initial : Std.HashSet FVarId := Std.HashSet.emptyWithCapacity values.size
+  let initial : Std.HashSet α := Std.HashSet.emptyWithCapacity values.size
   let duplicates := (values.toList.foldl duplicatePassStep (initial, initial)).2
   by_cases unique : values.toList.Nodup
   · exact unique
@@ -1700,6 +1701,155 @@ theorem validateFunction_facts {m : Module} {f : Function}
         cases matchStack : stackMatches stack f.results.toList with
         | false => simp [branches, fall, matchStack] at valid
         | true => rfl
+
+
+/-! ### Indexed name resolution on validated modules -/
+
+private abbrev LocalTable := Std.HashMap Name AbiKind
+private def putLocal (t : LocalTable) (p : FVarId × AbiKind) := t.insert p.1.name p.2
+
+private theorem putLocal_away (xs : LocalKinds) (t : LocalTable) (n : Name)
+    (absent : n ∉ xs.map (·.1.name)) :
+    (xs.foldl putLocal t).get? n = t.get? n := by
+  induction xs generalizing t with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at absent
+    rw [List.foldl_cons, ih _ absent.2]
+    unfold putLocal
+    rw [Std.HashMap.get?_insert]
+    simp [Ne.symm absent.1]
+
+private theorem putLocal_mem (xs : LocalKinds) (t : LocalTable) (entry : FVarId × AbiKind)
+    (unique : (xs.map (·.1.name)).Nodup) (member : entry ∈ xs) :
+    (xs.foldl putLocal t).get? entry.1.name = some entry.2 := by
+  induction xs generalizing t with
+  | nil => cases member
+  | cons p ps ih =>
+    rw [List.map_cons, List.nodup_cons] at unique
+    rw [List.foldl_cons]
+    rcases List.mem_cons.mp member with rfl | more
+    · rw [putLocal_away _ _ _ unique.1]
+      unfold putLocal
+      rw [Std.HashMap.get?_insert]
+      simp
+    · exact ih _ unique.2 more
+
+/-- The local index resolves every parameter and local in a validated
+function, independently of the enclosing label stack. -/
+theorem validationContext_localKind_of_nodup (index : CheckIndex) (m : Module)
+    (f : Function) (labels : List LabelTarget)
+    (unique : ((f.params ++ f.locals).toList.map (·.1.name)).Nodup)
+    (entry : FVarId × AbiKind) (member : entry ∈ (f.params ++ f.locals).toList) :
+    ({validationContext index m f with labels}).localKind? entry.1 = some entry.2 := by
+  have found := putLocal_mem _ (Std.HashMap.emptyWithCapacity (f.params ++ f.locals).size)
+    entry unique member
+  rw [Array.foldl_toList] at found
+  exact found
+
+private theorem shape_throw {α β : Type} (e : SymbolicError) (k : α → Except SymbolicError β) :
+    ((throw e : Except SymbolicError α) >>= k) = .error e := rfl
+
+set_option maxHeartbeats 1000000 in
+private theorem declarationNames_nodup {m : Module} (ok : validateModule m = .ok ()) :
+    ((m.imports.filterMap (·.declaration?)) ++ (m.functions.map (·.name))).toList.Nodup := by
+  apply firstDuplicateIndexed?_none_nodup
+  unfold validateModule at ok
+  obtain ⟨_,shape,_⟩ := validator_bind_ok ok
+  cases dup : firstDuplicateIndexed?
+      (m.imports.filterMap (·.declaration?) ++ m.functions.map (·.name)) with
+  | none => rfl
+  | some name =>
+    simp only [validateModuleShapeWithIndex, dup, shape_throw] at shape
+    repeat' first
+      | contradiction
+      | obtain ⟨_,_,shape⟩ := validator_bind_ok shape
+      | split at shape
+
+private abbrev CallTable := Std.HashMap Name Signature
+
+private def addExternal (t : CallTable) (i : Import) : CallTable :=
+  match i.declaration? with
+  | some n => insertDeclarationCall t n i.signature
+  | none => t
+
+private def addFunction (t : CallTable) (f : Function) : CallTable :=
+  insertDeclarationCall t f.name f.signature
+
+private theorem freshCall (t : CallTable) (n k : Name) (s : Signature)
+    (fresh : n ∉ t) (ne : k ≠ n) : n ∉ insertDeclarationCall t k s := by
+  unfold insertDeclarationCall
+  split
+  · exact fresh
+  · simp [fresh, ne]
+
+private theorem external_fresh (imports : List Import) (t : CallTable) (n : Name)
+    (fresh : n ∉ t) (absent : n ∉ imports.filterMap (·.declaration?)) :
+    n ∉ imports.foldl addExternal t := by
+  induction imports generalizing t with
+  | nil => exact fresh
+  | cons i is ih =>
+    rw [List.foldl_cons]
+    apply ih
+    · unfold addExternal
+      split
+      case h_1 k someName =>
+        apply freshCall _ _ _ _ fresh
+        intro eq
+        subst k
+        exact absent (List.mem_filterMap.mpr ⟨i, by simp, someName⟩)
+      · exact fresh
+    · intro mem
+      obtain ⟨j,member,hit⟩ := List.mem_filterMap.mp mem
+      exact absent (List.mem_filterMap.mpr ⟨j,List.mem_cons_of_mem _ member,hit⟩)
+
+private theorem functions_keep (fs : List Function) (t : CallTable) (n : Name)
+    (miss : n ∉ fs.map (·.name)) :
+    (fs.foldl addFunction t).get? n = t.get? n := by
+  induction fs generalizing t with
+  | nil => rfl
+  | cons f fs ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at miss
+    rw [List.foldl_cons, ih _ miss.2]
+    unfold addFunction insertDeclarationCall
+    split
+    · rfl
+    · rw [Std.HashMap.get?_insert]
+      simp [Ne.symm miss.1]
+
+private theorem functions_find (fs : List Function) (t : CallTable) (f : Function)
+    (fresh : f.name ∉ t) (unique : (fs.map (·.name)).Nodup) (mem : f ∈ fs) :
+    (fs.foldl addFunction t).get? f.name = some f.signature := by
+  induction fs generalizing t with
+  | nil => cases mem
+  | cons g gs ih =>
+    rw [List.map_cons, List.nodup_cons] at unique
+    rw [List.foldl_cons]
+    rcases List.mem_cons.mp mem with rfl | member
+    · rw [functions_keep _ _ _ unique.1]
+      unfold addFunction insertDeclarationCall
+      rw [if_neg (by simpa using fresh), Std.HashMap.get?_insert]
+      simp
+    · apply ih _ _ unique.2 member
+      apply freshCall _ _ _ _ fresh
+      intro same
+      exact unique.1 (List.mem_map.mpr ⟨_, member, same.symm⟩)
+
+/-- Every validated function sees its own signature at a self-call,
+including in the presence of unrelated runtime and foreign imports. -/
+theorem checkIndex_self_of_validateModule (m : Module) (f : Function)
+    (ok : validateModule m = .ok ()) (member : f ∈ m.functions.toList) :
+    m.checkIndex.callSignature? (.declaration f.name) = some f.signature := by
+  have unique := declarationNames_nodup ok
+  rw [Array.toList_append, Array.toList_filterMap, Array.toList_map, List.nodup_append] at unique
+  have absent : f.name ∉ m.imports.toList.filterMap (·.declaration?) := by
+    intro mem
+    exact unique.2.2 _ mem _ (List.mem_map.mpr ⟨_,member,rfl⟩) rfl
+  let start : CallTable := Std.HashMap.emptyWithCapacity (m.imports.size + m.functions.size)
+  have fresh := external_fresh m.imports.toList start _ (by simp [start]) absent
+  have found := functions_find _ _ _ fresh unique.2.1 member
+  rw [Array.foldl_toList, Array.foldl_toList] at found
+  exact found
 
 
 end Fir.Wasm
