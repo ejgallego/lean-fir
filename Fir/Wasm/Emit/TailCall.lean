@@ -1831,8 +1831,17 @@ private def rewriteStep (acc : Array Function × Nat) (f : Function) : Array Fun
   let (g, n) := rewriteFunction f
   (acc.1.push g, acc.2 + n)
 
-private theorem rewriteFold (fs : Array Function) :
-    (fs.foldl rewriteStep (#[], 0)).1 = fs.map (fun f => (rewriteFunction f).1) := by
+/-- The checked pass folds each rewritten function onto the output table in
+source order, with one output row for every input function. -/
+theorem rewriteFold (functions : Array Function) :
+    (functions.foldl (init := (#[], 0)) fun (output, count) function =>
+      let (rewritten, rewrittenCount) :=
+        rewriteFunction function
+      (output.push rewritten, count + rewrittenCount)).1 =
+    functions.map fun function =>
+      (rewriteFunction function).1 := by
+  let fs := functions
+  change (fs.foldl rewriteStep (#[], 0)).1 = fs.map (fun f => (rewriteFunction f).1)
   have go (xs : List Function) (acc : Array Function × Nat) :
       (xs.foldl rewriteStep acc).1.toList =
         acc.1.toList ++ xs.map (fun f => (rewriteFunction f).1) := by
@@ -1854,7 +1863,9 @@ private theorem runBoth (m : Module)
   let result : Result := ⟨{m with functions := pair.1}, pair.2⟩
   have valid : validateModule result.module = .ok () := by
     change validateModule {m with functions := (m.functions.foldl rewriteStep (#[],0)).1} = _
-    rw [rewriteFold]
+    have table : (m.functions.foldl rewriteStep (#[], 0)).1 =
+        m.functions.map fun f => (rewriteFunction f).1 := rewriteFold m.functions
+    rw [table]
     exact output
   refine ⟨result, ?_, rfl, valid⟩
   unfold eliminateDirectSelfCalls

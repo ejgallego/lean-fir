@@ -262,25 +262,8 @@ theorem tailCall_fold_function_table (functions : Array Fir.Wasm.Function) :
         Fir.Wasm.Emit.TailCall.rewriteFunction function
       (output.push rewritten, count + rewrittenCount)).1 =
     functions.map fun function =>
-      (Fir.Wasm.Emit.TailCall.rewriteFunction function).1 := by
-  apply Array.toList_inj.mp
-  simpa only [← Array.foldl_toList, Array.toList_map, List.nil_append] using
-    tailCallFoldToList functions.toList #[] 0
-where
-  tailCallFoldToList (functions : List Fir.Wasm.Function)
-      (output : Array Fir.Wasm.Function) (count : Nat) :
-      ((functions.foldl (fun (state : Array Fir.Wasm.Function × Nat) function =>
-        let (rewritten, rewrittenCount) :=
-          Fir.Wasm.Emit.TailCall.rewriteFunction function
-        (state.1.push rewritten, state.2 + rewrittenCount)) (output, count)).1).toList =
-      output.toList ++ functions.map fun function =>
-        (Fir.Wasm.Emit.TailCall.rewriteFunction function).1 := by
-    induction functions generalizing output count with
-    | nil => simp
-    | cons function rest ih =>
-        simpa [Array.toList_push, List.append_assoc] using
-          ih (output.push (Fir.Wasm.Emit.TailCall.rewriteFunction function).1)
-            (count + (Fir.Wasm.Emit.TailCall.rewriteFunction function).2)
+      (Fir.Wasm.Emit.TailCall.rewriteFunction function).1 :=
+  Fir.Wasm.Emit.TailCall.rewriteFold functions
 
 theorem tailCall_preserves_module_tables {source : Fir.Wasm.Module}
     {result : Fir.Wasm.Emit.TailCall.Result}
