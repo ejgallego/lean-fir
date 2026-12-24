@@ -6,6 +6,7 @@ import Fir.Wasm.Concrete.SpecHeapAlloc
 import Fir.Wasm.Concrete.SpecHeapOwned
 import Fir.Wasm.Concrete.SpecHeapRC
 import Fir.Wasm.Concrete.SpecHeapCanonical
+import Fir.Wasm.Concrete.SpecHeapArray
 import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
 import Fir.Wasm.Concrete.SpecHeapUpdate
 import Fir.Wasm.Concrete.SpecHeapPersist
