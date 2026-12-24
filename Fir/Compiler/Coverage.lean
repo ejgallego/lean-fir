@@ -1007,21 +1007,6 @@ theorem lowerDecl_supported_return_facts
   · exact addSupportedDeclarationParams?_to_checked program decl known paramsSupported
   · exact functionResults.trans resultsEq
 
-/-- This is the indexed local context built by `validateFunctionWithIndex`.
-The local rows and index are shared with that consumer. -/
-def indexedFunctionCheckContext (module : Fir.Wasm.Module)
-    (function : Fir.Wasm.Function) : Fir.Wasm.CheckContext :=
-  let locals := function.params ++ function.locals
-  {
-    module
-    function
-    locals := locals.toList
-    localIndex? := some <| locals.foldl
-      (init := Std.HashMap.emptyWithCapacity locals.size)
-      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
-    index? := some module.checkIndex
-  }
-
 /-- A supported source return resolves in the exact indexed checker context
 constructed for its emitted function, and its compiled body checks. -/
 theorem lowerDecl_supported_return_checkInstructions
@@ -1041,7 +1026,7 @@ theorem lowerDecl_supported_return_checkInstructions
       function.body = [.localGet fvarId, .ret] ∧
       function.results = #[expected] ∧
       AbiKind.leanCompatible actual expected = true ∧
-      (let checkContext := indexedFunctionCheckContext module function
+      (let checkContext := Fir.Wasm.validationContext module.checkIndex module function
        Fir.Wasm.checkInstructions checkContext (some []) function.body =
          .ok { fallthrough := none, branches := [] }) := by
   obtain ⟨params, actual, expected, paramsResult, sourceLocalResult, functionName, functionParams,
@@ -1057,12 +1042,12 @@ theorem lowerDecl_supported_return_checkInstructions
         exact congrArg some kindEq
   have reverseUnique : (params.reverse.map fun entry => entry.fst.name).Nodup := by
     simpa [List.map_reverse] using list_nodup_reverse unique
-  let checkContext := indexedFunctionCheckContext module function
+  let checkContext := Fir.Wasm.validationContext module.checkIndex module function
   have resolved : checkContext.localKind? fvarId = some actual := by
     have rows : function.params ++ function.locals = params.reverse.toArray := by
       rw [functionParams, functionLocals]
       simp
-    dsimp [checkContext, indexedFunctionCheckContext, Fir.Wasm.CheckContext.localKind?]
+    dsimp [checkContext, Fir.Wasm.validationContext, Fir.Wasm.CheckContext.localKind?]
     rw [rows]
     rw [← Array.foldl_toList]
     rw [List.toList_toArray]
@@ -1078,6 +1063,77 @@ theorem lowerDecl_supported_return_checkInstructions
     functionLocals, functionBody, functionResults, compatible, ?_⟩
   rw [functionBody]
   exact checked
+
+private theorem collectLocals_return_empty (fvarId : FVarId) :
+    Fir.Wasm.collectLocals [] (.return fvarId) = .ok [] := by
+  simp [Fir.Wasm.collectLocals, Fir.Wasm.collectLocalKindInsertions,
+    Fir.Wasm.applyLocalKindInsertions, Functor.map]
+  rfl
+
+private theorem refineNamedCallLocalKinds_return_empty
+    (program : ImpureProgram) (fvarId : FVarId) :
+    Fir.Wasm.refineNamedCallLocalKinds program [] (.return fvarId) = .ok [] := by
+  simp [Fir.Wasm.refineNamedCallLocalKinds,
+    Fir.Wasm.collectEffectiveLocalKindUpdates,
+    Fir.Wasm.applyEffectiveLocalKindUpdates, Functor.map]
+  rfl
+
+/-- Every supported direct return declaration lowers successfully. This closes
+the per-declaration success premise for this body form without requiring a
+module traversal success theorem. -/
+theorem lowerDecl_supported_return_success
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {fvarId : FVarId} {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId)) :
+    ∃ function : Fir.Wasm.Function,
+      Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+        closureCandidates? decl = .ok (some function) := by
+  have declSupported := WasmSupported.supportedDecl_of_mem supported member
+  obtain ⟨locals, actual, expected, paramsSupported, sourceLocal, sourceResult,
+      compatible⟩ :=
+    supportedDecl_return_facts program decl fvarId declSupported isReturn
+  have foldSupported : decl.params.toList.foldlM
+      (supportedDeclarationParamStep program decl) [] = some locals := by
+    unfold addSupportedDeclarationParams? at paramsSupported
+    rw [← Array.foldlM_toList] at paramsSupported
+    exact paramsSupported
+  have known := supportedDeclarationParamFold_known program decl decl.params.toList [] foldSupported
+  have unique := supportedDeclarationParamFold_names_nodup program decl
+    decl.params.toList [] (by simp) foldSupported
+  have paramsChecked := addSupportedDeclarationParams?_to_checked program decl known paramsSupported
+  have sourceLocalReverse : Fir.Wasm.findLocalKind? locals.reverse fvarId = some actual := by
+    rw [findLocalKind?_reverse_of_names_nodup locals fvarId unique, sourceLocal]
+  have sourceLocalGet : Fir.Wasm.getLocal
+      (Fir.Wasm.Context.mk program locals.reverse [] cachedDeclarations closureCandidates?)
+      fvarId = .ok (.localGet fvarId, actual) := by
+    unfold Fir.Wasm.getLocal
+    rw [sourceLocalReverse]
+  let function : Fir.Wasm.Function := {
+    name := decl.name
+    params := locals.reverse.toArray
+    results := #[expected]
+    locals := #[]
+    body := [.localGet fvarId, .ret] }
+  have bodyCompiled : Fir.Wasm.compileCode
+      (Fir.Wasm.Context.mk program locals.reverse [] cachedDeclarations closureCandidates?)
+      (.return fvarId) = .ok [.localGet fvarId, .ret] :=
+    Fir.Wasm.compileCode_return sourceLocalGet
+  refine ⟨function, ?_⟩
+  unfold Fir.Wasm.lowerDeclWithClosureCandidates
+  rw [isReturn]
+  simp only [Bind.bind, Except.bind, pure, Except.pure]
+  rw [paramsChecked]
+  simp only [Bind.bind, Except.bind, pure, Except.pure]
+  rw [collectLocals_return_empty]
+  simp only [Bind.bind, Except.bind, pure, Except.pure]
+  rw [refineNamedCallLocalKinds_return_empty]
+  simp only [Bind.bind, Except.bind, pure, Except.pure,
+    List.reverse_nil, List.append_nil]
+  rw [bodyCompiled]
+  simp only [sourceResult]
+  rfl
 
 /-- The actual declaration return branch passes symbolic validation when the
 validator environment resolves its local and the emitted singleton result ABI
