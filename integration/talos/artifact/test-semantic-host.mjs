@@ -65,6 +65,17 @@ function ctorRuntime() {
   runtime.heap[0].object.scalarFields = [];
   assert.doesNotThrow(() => new SemanticHost(runtime));
   assert.doesNotThrow(() => new ConcreteHost([], runtime));
+  const badArray = ctorRuntime();
+  badArray.heap[0].object = {
+    kind: "array", capacity: 2, elements: badArray.heap[0].object.objectFields,
+  };
+  assert.doesNotThrow(() => new ConcreteHost([], badArray));
+  for (const input of [runtime, badArray]) {
+    const forward = new ConcreteHost([], { ...input, heap: [...input.heap].reverse() });
+    const first = forward.addressOf(0) + 32;
+    assert.equal(forward.readWordSlot(first), forward.addressOf(1));
+    assert.equal(forward.readWordSlot(first + 4), forward.encodeImmediate(7n));
+  }
   for (const payload of [-1n, 0x80000000n, 0x100000000n, 1n << 64n]) {
     const value = tagged(payload);
     runtime.heap[0].object.objectFields[1].reference.payload = payload.toString();
@@ -73,6 +84,15 @@ function ctorRuntime() {
     }
     assert.throws(() => new SemanticHost(runtime), invalid);
     assert.throws(() => new ConcreteHost([], runtime), invalid);
+    badArray.heap[0].object.elements[1].reference.payload = payload.toString();
+    for (const malformed of [runtime, badArray]) {
+      const probe = new ConcreteHost();
+      const before = probe.heapCursor;
+      assert.throws(() => probe.loadInitialRuntime(malformed), invalid);
+      assert.equal(probe.heapCursor, before);
+      assert.equal(probe.allocations.length, 0);
+      assert.equal(probe.locationAddresses.size, 0);
+    }
     for (const host of [semantic, concrete]) {
       assert.throws(() => host.encode("tobject", value), invalid);
       assert.throws(() => host.allocCtor({

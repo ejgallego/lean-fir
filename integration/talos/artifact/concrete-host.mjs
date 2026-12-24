@@ -372,10 +372,16 @@ export class ConcreteHost {
     return limbs;
   }
 
-  initialObjectFieldKind(value) {
-    if (value.kind === "object") return "tobject";
-    if (value.kind === "erased") return "erased";
-    throw new Error(`unsupported concrete initial constructor field: ${value.kind}`);
+  initialObjectField(value) {
+    if (value.kind === "erased") return { kind: "erased", word: 0 };
+    assert.equal(value.kind, "object", "initial field must be object-like");
+    const ref = value.reference;
+    assert.ok(ref && typeof ref === "object", "initial object reference must be an object");
+    if (ref.kind === "tagged") {
+      return { kind: "tobject", word: this.encodeTagged(ref.payload) };
+    }
+    assert.equal(ref.kind, "heap", "expected an initial heap reference");
+    return { kind: "tobject", location: ref.location };
   }
 
   initialScalarField(field, fixedSlots) {
@@ -436,13 +442,13 @@ export class ConcreteHost {
         const tag = BigInt(object.tag);
         assert.ok(tag >= 0n && tag <= 0xffffffffn,
           "initial constructor tag must fit UInt32");
-        const fieldKinds = object.objectFields.map((value) =>
-          this.initialObjectFieldKind(value));
+        const fields = object.objectFields.map((value) => this.initialObjectField(value));
         const fixedSlots = object.objectFields.length + object.usizeFields.length;
         const { scalarFields, scalarBytes } =
           this.initialScalarLayout(object.scalarFields, fixedSlots);
         return {
           kind: KIND.constructor,
+          fields,
           payloadBytes: OBJECT_SLOT_BYTES * fixedSlots + scalarBytes,
           auxiliaries: {
             aux0: Number(tag),
@@ -452,7 +458,7 @@ export class ConcreteHost {
           },
           descriptor: {
             kind: "constructor",
-            fieldKinds,
+            fieldKinds: fields.map((field) => field.kind),
             scalarFields: scalarFields.map(({ width, offset, kind }) =>
               ({ width, offset, kind })),
           },
@@ -545,10 +551,10 @@ export class ConcreteHost {
         assert.ok(Number.isSafeInteger(object.capacity) &&
           object.capacity >= object.elements.length && object.capacity <= 0xffffffff,
         "initial Array capacity must cover its live elements and fit UInt32");
-        const fieldKinds = object.elements.map((value) =>
-          this.initialObjectFieldKind(value));
+        const fields = object.elements.map((value) => this.initialObjectField(value));
         return {
           kind: KIND.opaque,
+          fields,
           payloadBytes: OBJECT_SLOT_BYTES * object.capacity,
           auxiliaries: {
             aux0: ARRAY_MARKER,
@@ -556,29 +562,12 @@ export class ConcreteHost {
             aux2: object.capacity,
             aux3: 0,
           },
-          descriptor: { kind: "array", fieldKinds },
+          descriptor: { kind: "array", fieldKinds: fields.map((field) => field.kind) },
         };
       }
       default:
         throw new Error(`unsupported concrete initial-runtime heap object: ${object.kind}`);
     }
-  }
-
-  initialObjectWord(value) {
-    if (value.kind === "erased") return 0;
-    assert.equal(value.kind, "object", "initial constructor field must be object-like");
-    assert.ok(value.reference && typeof value.reference === "object",
-      "initial object reference must be an object");
-    if (value.reference.kind === "tagged") {
-      return this.encodeTagged(BigInt(value.reference.payload));
-    }
-    if (value.reference.kind === "heap") {
-      const address = this.locationAddresses.get(value.reference.location);
-      assert.notEqual(address, undefined,
-        `initial object references unknown location ${value.reference.location}`);
-      return address;
-    }
-    throw new Error(`unsupported initial object reference: ${value.reference.kind}`);
   }
 
   writeInitialScalarField(address, fixedSlots, field) {
@@ -629,27 +618,35 @@ export class ConcreteHost {
       "initialRuntime.nextLocation must be a nonnegative safe integer");
     assert.ok(Array.isArray(runtime.heap), "initialRuntime.heap must be an array");
     const layouts = new Map();
-    const locations = new Set();
-
+    // Resolve immediate fields in every layout before allocating. Heap
+    // references may point forward and need the complete address map.
     for (const cell of [...runtime.heap].reverse()) {
       assert.ok(cell && typeof cell === "object", "initial heap cell must be an object");
       assert.ok(Number.isSafeInteger(cell.location) && cell.location >= 0 &&
         cell.location < runtime.nextLocation,
       "initial heap location must be below nextLocation");
-      assert.ok(!locations.has(cell.location), `duplicate initial heap location ${cell.location}`);
-      locations.add(cell.location);
+      assert.ok(!layouts.has(cell.location), `duplicate initial heap location ${cell.location}`);
       assert.ok(Number.isSafeInteger(cell.rc) && cell.rc >= 0 && cell.rc <= 0xffffffff,
         "initial reference count must fit UInt32");
       assert.equal(typeof cell.persistent, "boolean", "initial persistent flag must be boolean");
       assert.equal(typeof cell.live, "boolean", "initial live flag must be boolean");
-      const layout = this.initialCellLayout(cell);
+      layouts.set(cell.location, this.initialCellLayout(cell));
+    }
+    for (const layout of layouts.values()) {
+      for (const field of layout.fields ?? []) {
+        if (field.word === undefined) {
+          assert.ok(layouts.has(field.location),
+            `initial object references unknown location ${field.location}`);
+        }
+      }
+    }
+    for (const [location, layout] of layouts) {
       const address = this.allocate(layout.kind, layout.payloadBytes, layout.auxiliaries,
         { logical: false });
-      this.addressLocations.set(address, cell.location);
-      this.locationAddresses.set(cell.location, address);
+      this.addressLocations.set(address, location);
+      this.locationAddresses.set(location, address);
       this.allocations.unshift(address);
       this.recordDescriptor(address, layout.descriptor);
-      layouts.set(cell.location, layout);
     }
 
     this.nextLocation = runtime.nextLocation;
@@ -658,10 +655,10 @@ export class ConcreteHost {
       const layout = layouts.get(cell.location);
       assert.notEqual(address, undefined, `missing initial address for location ${cell.location}`);
       assert.ok(layout, `missing initial layout for location ${cell.location}`);
+      layout.fields?.forEach((field, index) =>
+        this.writeWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
+          field.word ?? this.locationAddresses.get(field.location)));
       if (cell.object.kind === "ctor") {
-        cell.object.objectFields.forEach((value, index) =>
-          this.writeWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
-            this.initialObjectWord(value)));
         cell.object.usizeFields.forEach((value, index) => {
           const parsed = BigInt(value);
           assert.ok(parsed >= 0n && parsed < (1n << 32n),
@@ -682,10 +679,6 @@ export class ConcreteHost {
           .set(layout.bytes);
       } else if (cell.object.kind === "boxed") {
         this.writeU64(address + HEADER_BYTES, layout.payload);
-      } else if (cell.object.kind === "array") {
-        cell.object.elements.forEach((value, index) =>
-          this.writeWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
-            this.initialObjectWord(value)));
       }
       const header = this.readHeader(address);
       this.writeHeader(address, {

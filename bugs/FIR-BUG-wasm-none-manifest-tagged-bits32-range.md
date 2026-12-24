@@ -123,3 +123,9 @@ Both host adapters now check a single Wasm32 bound at argument and runtime
 decoding and at direct encoding. The object-case test writes a raw historical
 header only for the wide comparison regression. The first large natural
 goes through `allocateNatural` and has an ordinary reference count.
+
+At `fed2cae7e`, calling `loadInitialRuntime` on an existing host advanced
+the cursor from 1024 to 1112 before a bad nested tag failed. Layout
+construction now encodes immediate fields before allocating any blocks.
+The host test checks the cursor, allocation list and location map after
+rejected constructor and array fields.
