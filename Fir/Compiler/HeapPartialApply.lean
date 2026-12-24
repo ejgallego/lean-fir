@@ -131,4 +131,106 @@ theorem compiled_capture_kinds {ctx : Fir.Wasm.Context} {d : Spec.Decl}
         exact ⟨kind, rfl, partial_field field compiled⟩)
     simpa [count, Nat.min_eq_right (Nat.le_of_lt lt), Nat.min_eq_left (Nat.le_of_lt lt)] using good
 
+variable {m : AddrMap} {ks : Array AbiKind} {xs : Array (Spec.Value .bits32)}
+  {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {f : Name} {raw : Array Spec.Arg}
+  {sc : Spec.Scope .bits32} {st next : Spec.State .bits32} {mod : Spec.Module}
+  {policy : Spec.ExclusivityPolicy .bits32} {oracle : Spec.ExternalOracle .bits32}
+  {tail : Spec.Code} {args : Array ConcreteValue}
+
+/-- The descriptor is allowed to refine the parameter ABI. The mixed
+relation only needs object-shaped slots and object-shaped source values. -/
+theorem Captures.of_fields (count : ks.size = xs.size)
+    (fields : ∀ k ∈ ks, k.isObjectField = true)
+    (objects : ∀ v ∈ xs, v.matchesType .tobject = true)
+    (values : TraceRel (SpecValueRel m) args xs) :
+    Captures m ks xs (args.map ConcreteValue.toLaneValue) := by
+  refine ⟨count, by rw [Array.size_map, values.1], ?_⟩
+  intro i k v hk hv
+  have ix := (Array.getElem?_eq_some_iff.mp hv).1
+  have ia : i < args.size := by rw [values.1]; exact ix
+  have value := values.2 i ia ix
+  rw [(Array.getElem?_eq_some_iff.mp hv).2] at value
+  have obj := objects v (Array.mem_of_getElem? hv)
+  refine ⟨fields k (Array.mem_of_getElem? hk), ?_⟩
+  rw [Array.getElem?_map, Array.getElem?_eq_getElem ia]
+  generalize args[i] = lane at value ⊢
+  cases value with
+  | tagged p b => exact ⟨_, rfl, .tagged p b⟩
+  | erased => exact ⟨_, rfl, .erased⟩
+  | heap l a map heap => exact ⟨_, rfl, .heap l a map heap⟩
+  | _ => contradiction
+
+/-- Extract the exact call at the end of the production let lowering. -/
+private theorem compiled_pap {d : Spec.Decl} {code : List Instruction}
+    (pap : decl.value = .pap f raw) (found : ctx.program.findDecl? f = some d)
+    (lt : raw.size < d.params.size) (boxed : Spec.boxedABI d = true)
+    (ok : compileLetValue ctx decl = .ok code) :
+    ∃ inst ks result, code = inst ++
+        [.call (.runtime (.partialApply f d.params.size raw.size ks result))] ∧
+      compilePartialArguments ctx d raw = .ok (inst, ks) ∧
+      ks.size = raw.size ∧ ∀ k ∈ ks, k.isObjectField = true := by
+  unfold compileLetValue at ok
+  rw [pap] at ok
+  cases res : letValueKind decl with
+  | error => simp [res, bind, Except.bind] at ok
+  | ok result =>
+    simp only [res, bind, Except.bind, found, ite_eq_right (Nat.not_le_of_lt lt)] at ok
+    cases call : compilePartialArguments ctx d raw with
+    | error => simp [call] at ok
+    | ok pair =>
+      obtain ⟨inst, kinds⟩ := pair
+      simp only [call, pure, Except.pure, Except.ok.injEq] at ok
+      exact ⟨inst, kinds, result, ok.symm, rfl, compiled_capture_kinds boxed lt call⟩
+
+/-- A successful PAP transition binds the new heap reference to this let
+variable. Discarding a heap reference through an erased binder would have
+failed the actual checked binding. -/
+private theorem source_pap
+    (pap : decl.value = .pap f raw) (ctrl : st.control = .code sc (.let decl tail))
+    (step : Spec.step mod policy oracle st = .inr next) :
+    ∃ (d : Spec.Decl) (xs : Array (Spec.Value .bits32)),
+      mod.program.findDecl? f = some d ∧ Spec.boxedABI d = true ∧
+      raw.size < d.params.size ∧ raw.mapM sc.arg = .ok xs ∧
+      xs.size = raw.size ∧ (∀ x ∈ xs, x.matchesType .tobject = true) ∧
+      let result := Spec.alloc st.rt.heap (.closure f d.params.size xs)
+      next = { st with
+        rt.heap := result.1
+        control := .code {sc with env := (decl.fvarId, result.2) :: sc.env} tail } := by
+  have run : Spec.advance mod policy oracle st = .ok (.inr next) := by
+    unfold Spec.step at step
+    split at step <;> cases step; assumption
+  simp only [Spec.advance, ctrl, Spec.runCode] at run
+  obtain ⟨_, eval, run⟩ := Spec.bind_ok run
+  cases run
+  unfold Spec.evalLet at eval
+  obtain ⟨ty, _, eval⟩ := Spec.bind_ok eval
+  dsimp only at eval
+  rw [pap] at eval
+  dsimp only at eval
+  obtain ⟨d, find, eval⟩ := Spec.bind_ok eval
+  obtain ⟨_, guard, eval⟩ := Spec.bind_ok eval
+  have sig := Spec.ensure_ok guard
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at sig
+  obtain ⟨⟨_, boxed⟩, lt⟩ := sig
+  obtain ⟨xs, mapped, eval⟩ := Spec.bind_ok eval
+  obtain ⟨env, bound, eval⟩ := Spec.bind_ok eval
+  obtain ⟨size, obj⟩ := Spec.RC.boxed_prefix_fields boxed bound
+  have len : xs.size = raw.size := by
+    rw [← size]
+    simp [Nat.min_eq_left (Nat.le_of_lt lt)]
+  refine ⟨d, xs, Spec.need_ok find, boxed, lt, mapped, len, obj, ?_⟩
+  simp only [pure_bind, Spec.continueLet, Spec.alloc] at eval
+  obtain ⟨v, checked, eval⟩ := Spec.bind_ok eval
+  have loc := Spec.checkedValue_loc checked
+  cases eval
+  cases v with
+  | object ref =>
+    cases ref with
+    | tagged => contradiction
+    | heap l =>
+      simp [Spec.Value.loc?] at loc
+      subst l
+      rfl
+  | _ => contradiction
+
 end Fir.Wasm.Concrete.SpecHeap
