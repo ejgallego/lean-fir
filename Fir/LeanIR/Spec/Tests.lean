@@ -559,6 +559,53 @@ example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits3
     (out : q.boundsPanic rt.heap) : ¬ LeafPost m rt caller q o v h w none :=
   fun post => by have e := post.bounds out; cases e
 
+namespace Recursion
+
+/-! Positive and negative control programs. Only the compiler input spin
+is partial. No control evaluates spin or assumes that its call returns. -/
+private def name (i : Nat) := Name.num `chain i
+private def decl (i : Nat) (k : Code) (b := false) := fn (name i) #[param x object b] object k
+private def call (i : Nat) (k : Code) : Code :=
+  .let ⟨y,`y,object,.fap (name i) #[.fvar x]⟩ k
+private def one (k : Code) (b := false) := Module.ofProgram ⟨#[decl 0 k b]⟩
+private def mutualCalls := Module.ofProgram ⟨#[decl 0 (call 1 (.return y)),decl 1 (call 0 (.return y))]⟩
+private def verdict (m : Module) : String :=
+  match checkOwnership .bits32 m (name 0) with | .ok _ => "ok" | .error why => why
+
+#guard verdict (one (call 0 (.return y))) == "ok"
+#guard verdict mutualCalls == "ok"
+#guard verdict (one (call 0 (.return x))) == "return without ownership"
+#guard verdict (one (.inc x 1 false false (call 0 (.return y)))) == "outstanding shares"
+#guard verdict (one (.inc x 1 false false (call 0 (.dec y 1 false false none (.return x))))) == "ok"
+#guard verdict (one (.inc x 1 false false (.return x)) true) == "ok"
+#guard verdict (one (.inc x 2 false false (.return x)) true) == "outstanding shares"
+#guard verdict (one (.inc x 1 false false (.dec x 1 false false none (.return x))) true) ==
+  "return without ownership"
+#guard verdict (one (.return x) true) == "return without ownership"
+
+-- Two calls per level. Unfolding the callee at each site would take 2^200 visits.
+private def chain (n : Nat) : Module := Module.ofProgram ⟨Id.run do
+  let mut ds := #[decl 0 (.return x)]
+  let z : FVarId := ⟨`z⟩
+  for i in [0:n] do
+    ds := ds.push (decl (i+1) (call i
+      (.let ⟨z,`z,object,.fap (name i) #[.fvar y]⟩ (.return z))))
+  return ds⟩
+
+#guard (checkOwnership .bits32 (chain 200) (name 200)).isOk
+
+@[noinline] partial def spin (s : String) : String := spin (s.push 'a')
+def loanReuse (s : @& String) : String × Nat := let t := s.push 'a'; (t, s.length)
+
+run_cmd Lean.Elab.Command.liftCoreM do
+  for entry in [``spin,``loanReuse] do
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry #[]
+    for a in [WordSize.bits32,.bits64] do
+      if let .error why := checkOwnership a (Module.ofProgram art.program) entry then
+        throwError "ownership rejected {entry} at {repr a} on {why}"
+
+end Recursion
+
 private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
   if !(decide (p.decls.toList.Pairwise fun x y => x.name ≠ y.name)) then return "duplicate"
   for d in p.decls do

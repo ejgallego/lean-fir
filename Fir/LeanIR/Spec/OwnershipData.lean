@@ -6,6 +6,7 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {Γ Δ : Context} {t u result : ImpureType}
   {k : Code} {d : LCNF.LetDecl .impure}
+  {R : List Location → State a → Cut a → Prop}
 
 def bind (Γ : Context) (d : LCNF.LetDecl .impure) (t : ImpureType) : Context :=
   ⟨d.fvarId,t,.own 0⟩ :: Γ
@@ -20,8 +21,8 @@ def Atomic (a : WordSize) (m : Module) (Γ : Context) (d : LCNF.LetDecl .impure)
     ∃ g v, Leaf h sc (γ ++ σ) d.value g v ∧ LeafEffect m h g v ∧ HasType v t
 
 theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
-    (rhs : Atomic a m Γ d t) (tail : Body a m result (bind Γ d t) k) :
-    Body a m result Γ (.let d k) := by
+    (rhs : Atomic a m Γ d t) (tail : Body R m result (bind Γ d t) k) :
+    Body R m result Γ (.let d k) := by
   intro base fr σ stack cont rt sc γ model eq res
   obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ model eq
   have ck := fits_sound fit val
@@ -111,7 +112,7 @@ theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     (rhs : d.value = .ctor info args) (ref : info.isRef)
     (layout : layoutFits a .leanC info) (size : args.size = info.size)
     (ev : arguments Γ (fields args.toList) args.toList = some Δ)
-    (tail : Body a m result (bind Δ d .object) k) : Body a m result Γ (.let d k) := by
+    (tail : Body R m result (bind Δ d .object) k) : Body R m result Γ (.let d k) := by
   intro base fr σ stack cont rt sc γ model eq res
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq ev
   obtain ⟨rfl,all⟩ := pass.fields_ok

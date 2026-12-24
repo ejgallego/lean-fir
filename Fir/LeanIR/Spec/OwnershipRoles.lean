@@ -17,15 +17,19 @@ variable {a : WordSize} {base : List Location} {Γ Δ : Context} {γ δ : Locals
 
 def env (γ : Locals a) := γ.map fun b => (b.name,b.value)
 
+def _root_.Fir.LeanIR.Spec.Role.borrows : Role → Prop
+  | .loan _ => True
+  | _ => False
+
 inductive Models (base : List Location) : Context → Locals a → Prop where
   | nil : Models base [] []
   | cons {x v t r Γ γ : _} : HasType v t →
-      (r = Role.loan → ∀ i, pointsTo v i → i ∈ base) →
+      (r.borrows → ∀ i, pointsTo v i → i ∈ base) →
       Models base Γ γ → Models base (⟨x,t,r⟩ :: Γ) (⟨x,v,r⟩ :: γ)
 
 theorem Models.own (ok : Models base Γ γ) (x : FVarId) (ty : HasType v t) :
     Models base (⟨x,t,.own 0⟩ :: Γ) (⟨x,v,.own 0⟩ :: γ) :=
-  .cons ty (by intro h; contradiction) ok
+  .cons ty (by intro h; exact h.elim) ok
 
 theorem Models.kept (ok : Models base Γ γ) :
     ∀ i ∈ base, i ∈ (locals γ base).owned := by
@@ -44,11 +48,11 @@ theorem Models.loans (ok : Models base Γ γ) :
     intro i mem
     cases r <;> cases e : v.loc? <;> simp [locals,e] at mem <;> try exact ih i mem
     rcases mem with rfl | m
-    · exact loan rfl _ e
+    · exact loan trivial _ e
     · exact ih i m
 
 def spent (Γ : Context) : Bool := Γ.all fun b =>
-  !(Check.mayHeap b.type) || match b.role with | .own _ => false | _ => true
+  !(Check.mayHeap b.type) || match b.role with | .own _ | .loan (_+1) => false | _ => true
 
 theorem Models.allSpent (ok : Models base Γ γ) (done : spent Γ) :
     (locals γ base).owned = base := by
@@ -57,9 +61,8 @@ theorem Models.allSpent (ok : Models base Γ γ) (done : spent Γ) :
   | @cons x v t r Γ γ ty _ _ ih =>
     change (_ && spent Γ) = true at done
     obtain ⟨small,rest⟩ := Bool.and_eq_true_iff.mp done
-    cases r <;> cases e : v.loc? <;> simp [locals,e,ih rest]
-    simp at small
-    rw [ty.noLoc small] at e; contradiction
+    rcases r with _ | (_ | n) | n <;> cases e : v.loc? <;> simp [locals,e,ih rest] <;>
+      (simp at small; rw [ty.noLoc small] at e; contradiction)
 
 theorem lookup (read : Reads x v γ) : (env γ).lookup x = some v := by
   induction read with
@@ -79,10 +82,12 @@ inductive Action where
 
 def adjust (act : Action) (t : ImpureType) : Role → Option Role
   | .moved => none
-  | .loan => match act with
-    | .read => some .loan
-    | .spend => if Check.mayHeap t then none else some .loan
-    | .inc n => some (.own n)
+  | .loan n => match act with
+    | .read => some (.loan n)
+    | .spend => match n with
+      | 0 => if Check.mayHeap t then none else some .loan
+      | k+1 => some (.loan k)
+    | .inc k => some (.loan (k+1+n))
   | .own n => some (match act with
     | .read => .own n
     | .spend => match n with | 0 => .moved | k+1 => .own k
@@ -113,33 +118,39 @@ theorem Change.frame {xs ys : List Location} {act : Action}
   · exact (move.append_left _).trans (swap _ _)
 
 private theorem single {act : Action} {s : Role} (ty : HasType v t)
-    (loan : r = .loan → ∀ i, pointsTo v i → i ∈ base)
+    (loan : r.borrows → ∀ i, pointsTo v i → i ∈ base)
     (e : adjust act t r = some s) (γ : Locals a) (x : FVarId) :
-    r ≠ .moved ∧ (s = .loan → ∀ i, pointsTo v i → i ∈ base) ∧
+    r ≠ .moved ∧ (s.borrows → ∀ i, pointsTo v i → i ∈ base) ∧
     Change v (locals (⟨x,v,r⟩ :: γ) base).owned
       (locals (⟨x,v,s⟩ :: γ) base).owned act := by
   cases r with
   | moved => contradiction
-  | loan =>
+  | loan n =>
     cases act with
-    | read => cases e; exact ⟨by decide,loan,.refl _⟩
+    | read => cases e; exact ⟨by simp,loan,.refl _⟩
     | spend =>
-      simp [adjust] at e
-      obtain ⟨small,rfl⟩ := e
-      exact ⟨by decide,loan,by simp [Change,tokens,ty.noLoc small]⟩
-    | inc n =>
-      cases e
-      refine ⟨by decide,by intro h; contradiction,?_⟩
-      cases eq : v.loc? <;> simp [Change,tokens,locals,eq]
-  | own n =>
-    cases act with
-    | read => cases e; exact ⟨by simp,by intro h; contradiction,.refl _⟩
-    | spend =>
-      cases n <;> cases e <;> refine ⟨by simp,by intro h; contradiction,?_⟩ <;>
+      cases n with
+      | zero =>
+        simp [adjust] at e
+        obtain ⟨small,rfl⟩ := e
+        exact ⟨by simp,loan,by simp [Change,tokens,ty.noLoc small]⟩
+      | succ k =>
+        cases e
+        refine ⟨by simp,loan,?_⟩
         cases eq : v.loc? <;> simp [Change,locals,tokens,eq,List.replicate_succ]
     | inc k =>
       cases e
-      refine ⟨by simp,by intro h; contradiction,?_⟩
+      refine ⟨by simp,loan,?_⟩
+      cases eq : v.loc? <;> simp [Change,locals,tokens,eq,← List.append_assoc]
+  | own n =>
+    cases act with
+    | read => cases e; exact ⟨by simp,fun h => h.elim,.refl _⟩
+    | spend =>
+      cases n <;> cases e <;> refine ⟨by simp,fun h => h.elim,?_⟩ <;>
+        cases eq : v.loc? <;> simp [Change,locals,tokens,eq,List.replicate_succ]
+    | inc k =>
+      cases e
+      refine ⟨by simp,fun h => h.elim,?_⟩
       cases eq : v.loc? <;> simp [Change,locals,tokens,eq,Nat.add_assoc,← List.append_assoc]
 
 def Subreads (γ δ : Locals a) := ∀ y w, Reads y w δ → Reads y w γ
@@ -195,7 +206,7 @@ theorem Inputs.enter {ps : List Param} {vs : List (Value a)} (ok : Inputs ps vs)
   induction ok generalizing Γ γ with
   | nil => exact ⟨_,model,rfl,rfl⟩
   | @cons p v t ps vs ty val tail ih =>
-    let r := if p.borrow then Role.loan else .own 0
+    let r := if p.borrow then Role.loan 0 else .own 0
     let b : Binding a := ⟨p.fvarId,v,r⟩
     have eq : locals (b :: γ) base = (locals γ base).add v p.borrow := by
       cases e : v.loc? <;> cases br : p.borrow <;> simp [b,r,locals,br,e,Roots.add]
@@ -206,7 +217,8 @@ theorem Inputs.enter {ps : List Param} {vs : List (Value a)} (ok : Inputs ps vs)
       intro isLoan i pt
       apply back
       have mem : i ∈ (locals (b :: γ) base).borrowed := by
-        simp [b,locals,isLoan,show v.loc? = some i from pt]
+        cases br : p.borrow <;> simp [r,br,Role.borrows] at isLoan
+        simp [b,r,br,locals,show v.loc? = some i from pt]
       unfold actuals
       generalize locals (b :: γ) base = roots at *
       clear ih eq back

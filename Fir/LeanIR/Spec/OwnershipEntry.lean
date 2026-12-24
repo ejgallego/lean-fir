@@ -7,18 +7,19 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {f : Name} {d : Decl} {t : ImpureType}
   {k : Code} {base : List Location} {rt : Runtime a} {ps : Array Param}
+  {R : List Location → State a → Cut a → Prop}
 
-def Target (a : WordSize) (m : Module) (f : Name) (ps : Array Param) : Prop :=
+def Target {a : WordSize} (R : List Location → State a → Cut a → Prop) (m : Module) (f : Name) (ps : Array Param) : Prop :=
   ∀ {base : List Location} (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
     (∀ i ∈ (actuals ps.toList xs.toList {owned := base}).borrowed, i ∈ base) →
-    Ready m base ⟨.call f xs,[],rt⟩ (cut [])
+    Ready R m base ⟨.call f xs,[],rt⟩ (cut [])
 
-theorem Callable.target (call : Callable a m f ps t) : Target a m f ps := by
+theorem Enters.target (call : Enters R m f ps t) : Target R m f ps := by
   intro base xs rt inputs back
   exact call ⟨rfl,fun _ => rfl,by simp [locals]⟩ (fun v rt _ => finish v rt) xs rt inputs back
 
 private theorem persist {frame : Frame a} (plan : GroundFrame m rt f frame) :
-    Returns m base [frame] [] (a := a) t := by
+    Returns R m base [frame] [] (a := a) t := by
   intro v out _
   apply ready
   intro _ p
@@ -40,9 +41,9 @@ private theorem persist {frame : Frame a} (plan : GroundFrame m rt f frame) :
 
 private theorem cold {frame : Frame a} (found : m.program.findDecl? f = some d)
     (empty : d.params = #[]) (ty : ImpureType.ofExpr? d.type = some t)
-    (body : d.value = .code k) (proof : Body a m t [] k)
+    (body : d.value = .code k) (proof : Body R m t [] k)
     (plan : GroundFrame m rt f frame) :
-    Ready m base ⟨.call f #[],[],rt⟩ (cut []) := by
+    Ready R m base ⟨.call f #[],[],rt⟩ (cut []) := by
   apply ready
   intro _ p
   refine ⟨cut [],.ground (.enter found empty ty body plan),?_⟩
@@ -55,10 +56,10 @@ private theorem cold {frame : Frame a} (found : m.program.findDecl? f = some d)
 
 theorem constant (found : m.program.findDecl? f = some d) (empty : d.params = #[])
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
-    (proof : Body a m t [] k)
+    (proof : Body R m t [] k)
     (kind : (m.metaOf f).initClass = .simpleGround ∨
       (m.metaOf f).initClass = .closedLazy ∧ (m.metaOf f).eager = false) :
-    Target a m f d.params := by
+    Target R m f d.params := by
   intro base xs rt inputs _
   have len := inputs.length
   rw [empty] at len

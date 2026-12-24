@@ -10,7 +10,8 @@ open Lean Lean.Compiler
 
 inductive Role where
   | moved
-  | loan
+  /-- A loan, plus shares retained through it. -/
+  | loan (extra : Nat := 0)
   | own (extra : Nat := 0)
   deriving DecidableEq
 
@@ -32,7 +33,7 @@ def locals (γ : Locals a) (base : List Location := []) : Roots :=
     let tail := locals bs base
     match b.role, b.value.loc? with
     | .own n, some i => {tail with owned := List.replicate (n+1) i ++ tail.owned}
-    | .loan, some i => {tail with borrowed := i :: tail.borrowed}
+    | .loan n, some i => {owned := List.replicate n i ++ tail.owned, borrowed := i :: tail.borrowed}
     | _, _ => tail
 
 def bindings (ctrl : Control a) (frames : List (Frame a)) : Env a :=

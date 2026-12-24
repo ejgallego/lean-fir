@@ -8,32 +8,57 @@ open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {s : State a} {c : Cut a}
   {γ δ σ : Locals a} {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a}
   {t u result : ImpureType} {x : FVarId} {k : Code} {rt : Runtime a}
+  {R : List Location → State a → Cut a → Prop}
 
-/-- The union of all locally closed invariants. A checker success proves
-membership starting at the actual entry cut. -/
-def Ready (m : Module) (base : List Location) (s : State a) (c : Cut a) : Prop :=
-  ∃ inv, WellOwned m inv base ∧ inv s c
+/-- One checked instruction, landing in a later set. -/
+def Steps (m : Module) (base : List Location) (later : State a → Cut a → Prop)
+    (s : State a) (c : Cut a) : Prop :=
+  Owned m s c.vars c.slots base → ∀ p : ExclusivityPolicy a, ∃ dst, Instruction m base s c dst ∧
+    ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
+      ∀ next, step m p o s = .inr next → later next dst
 
-theorem ready_rules : WellOwned m (Ready (a := a) m base) base := by
-  rintro s c ⟨inv,rules,here⟩ pre p
+/-- States that are safe assuming R after at least one step. With R empty
+this is membership in a WellOwned invariant. Assumptions close recursion. -/
+def Ready (R : List Location → State a → Cut a → Prop) (m : Module) (base : List Location)
+    (s : State a) (c : Cut a) : Prop :=
+  ∃ inv : State a → Cut a → Prop,
+    (∀ s c, inv s c → Steps m base (fun t d => inv t d ∨ R base t d) s c) ∧ inv s c
+
+abbrev Soon (R : List Location → State a → Cut a → Prop) (m : Module) (base : List Location)
+    (s : State a) (c : Cut a) : Prop := Ready R m base s c ∨ R base s c
+
+theorem ready_step (here : Ready R m base s c) : Steps m base (Soon R m base) s c := by
+  obtain ⟨inv,rules,here⟩ := here
+  intro pre p
   obtain ⟨dst,rule,more⟩ := rules s c here pre p
-  exact ⟨dst,rule,fun o adm next e => ⟨inv,rules,more o adm next e⟩⟩
+  exact ⟨dst,rule,fun o adm next e => (more o adm next e).imp (fun h => ⟨inv,rules,h⟩) id⟩
 
-theorem ready (h : Owned m s c.vars c.slots base →
-    ∀ p : ExclusivityPolicy a, ∃ dst, Instruction m base s c dst ∧
-      ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
-        ∀ next, step m p o s = .inr next → Ready m base next dst) :
-    Ready m base s c := by
-  refine ⟨fun st src => (st = s ∧ src = c) ∨ Ready m base st src,?_,.inl ⟨rfl,rfl⟩⟩
-  rintro st src here pre p
-  have plan : ∃ dst, Instruction m base st src dst ∧
-      ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
-        ∀ next, step m p o st = .inr next → Ready m base next dst := by
+theorem soon (h : Steps m base (Soon R m base) s c) : Ready R m base s c := by
+  refine ⟨fun st src => (st = s ∧ src = c) ∨ Ready R m base st src,?_,.inl ⟨rfl,rfl⟩⟩
+  intro st src here pre p
+  have plan : Steps m base (Soon R m base) st src := by
     rcases here with ⟨rfl,rfl⟩ | valid
-    · exact h pre p
-    · exact ready_rules _ _ valid pre p
-  obtain ⟨dst,rule,next⟩ := plan
-  exact ⟨dst,rule,fun o adm st e => .inr (next o adm st e)⟩
+    · exact h
+    · exact ready_step valid
+  obtain ⟨dst,rule,next⟩ := plan pre p
+  exact ⟨dst,rule,fun o adm st e => (next o adm st e).imp .inr id⟩
+
+theorem ready (h : Steps m base (Ready R m base) s c) : Ready R m base s c :=
+  soon fun pre p => let ⟨d,rule,next⟩ := h pre p; ⟨d,rule,fun o adm st e => .inl (next o adm st e)⟩
+
+theorem Ready.mono {S : List Location → State a → Cut a → Prop}
+    (sub : ∀ b s c, R b s c → S b s c) (h : Ready R m base s c) : Ready S m base s c := by
+  obtain ⟨inv,rules,here⟩ := h
+  refine ⟨inv,fun s c h pre p => ?_,here⟩
+  obtain ⟨d,rule,next⟩ := rules s c h pre p
+  exact ⟨d,rule,fun o adm st e => (next o adm st e).imp id (sub _ _ _)⟩
+
+/-- Assumptions that are themselves Ready can be discharged. -/
+theorem collapse (all : ∀ s c, R base s c → Ready R m base s c) :
+    WellOwned m (Ready R m base) base := by
+  intro s c here pre p
+  obtain ⟨d,rule,next⟩ := ready_step here pre p
+  exact ⟨d,rule,fun o adm st e => (next o adm st e).elim id (all _ _)⟩
 
 abbrev cut (γ : Locals a) : Cut a := ⟨γ,noSlots⟩
 
@@ -43,15 +68,15 @@ structure Stack (m : Module) (base : List Location) (fr : List (Frame a))
   saved : ∀ r, savedRoots m fr r = r
   loans : ∀ i ∈ (locals σ base).borrowed, i ∈ (locals σ base).owned
 
-def Returns (m : Module) (base : List Location) (fr : List (Frame a)) (σ : Locals a)
+def Returns (R : List Location → State a → Cut a → Prop) (m : Module) (base : List Location) (fr : List (Frame a)) (σ : Locals a)
     (t : ImpureType) : Prop :=
-  ∀ v rt, HasType v t → Ready m base ⟨.ret v,fr,rt⟩ (cut σ)
+  ∀ v rt, HasType v t → Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
-def Body (a : WordSize) (m : Module) (result : ImpureType) (Γ : Context) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns m base fr σ result →
+def Body {a : WordSize} (R : List Location → State a → Cut a → Prop) (m : Module) (result : ImpureType) (Γ : Context) (k : Code) : Prop :=
+  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
-      Ready m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+      Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
 
 theorem splitRoots (γ σ : Locals a) (base : List Location) :
     (locals (γ ++ σ) base).owned = (locals γ (locals σ base).owned).owned ∧
@@ -96,7 +121,7 @@ theorem extendArgs {args : Array Arg} {vs : Array (Value a)}
   obtain ⟨v,read⟩ := ops.2 x h
   exact ⟨_,extend read _⟩
 
-theorem finish (v : Value a) (rt : Runtime a) : Ready m base ⟨.ret v,[],rt⟩ (cut []) := by
+theorem finish (v : Value a) (rt : Runtime a) : Ready R m base ⟨.ret v,[],rt⟩ (cut []) := by
   apply ready
   intro _ p
   refine ⟨cut [],.finish,?_⟩
@@ -107,7 +132,7 @@ theorem finish (v : Value a) (rt : Runtime a) : Ready m base ⟨.ret v,[],rt⟩ 
   | error fault => rw [obs] at e; cases fault <;> contradiction
 
 theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : fits t result)
-    (done : spent Δ) : Body a m result Γ (.return x) := by
+    (done : spent Δ) : Body R m result Γ (.return x) := by
   intro base fr σ stack cont rt sc γ model eq res
   obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_sound model get
   have op := operand read eq
@@ -161,7 +186,7 @@ theorem rc_repr {v : Value a} {check : Bool} (ty : HasType v t) (valid : rcType 
 
 theorem inc {n : Nat} {check : Bool}
     (get : access (.inc n) x Γ = some (t,Δ)) (valid : rcType t check)
-    (tail : Body a m result Δ k) : Body a m result Γ (.inc x (n+1) check false k) := by
+    (tail : Body R m result Δ k) : Body R m result Γ (.inc x (n+1) check false k) := by
   intro base fr σ stack cont rt sc γ model eq res
   obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_sound model get
   obtain ⟨obj,guard⟩ := rc_repr ty valid
@@ -181,7 +206,7 @@ theorem inc {n : Nat} {check : Bool}
 
 theorem dec {check : Bool}
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
-    (tail : Body a m result Δ k) : Body a m result Γ (.dec x 1 check false none k) := by
+    (tail : Body R m result Δ k) : Body R m result Γ (.dec x 1 check false none k) := by
   intro base fr σ stack cont rt sc γ model eq res
   obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_sound model get
   obtain ⟨obj,guard⟩ := rc_repr ty valid
