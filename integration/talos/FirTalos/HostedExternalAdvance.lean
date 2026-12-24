@@ -1,5 +1,5 @@
 import Batteries.Tactic.OpenPrivate
-import FirTalos.HostedExternalSource
+import FirTalos.HostedExternalFailures
 import FirTalos.HostedExternalReplies
 import FirTalos.HostedExternalVisibility
 import FirTalos.HostedExternalSite
@@ -88,6 +88,89 @@ private theorem decodeExternalArgs {am : AddrMap} {ps : List Spec.Param}
           exact ⟨by simp [length], by
             simp [decodePhysicalLanes,lane,decoded,Bind.bind,Except.bind,pure,Except.pure]⟩
 
+/-- Construct the call site and the source oracle request from the same
+nonempty declaration application. The caller can now apply either reply
+rule to this site, given liveness of its map at the oracle boundary. -/
+theorem CodeImage.prepareExternal {src : Spec.ExternalOracle .bits32} {decl : Spec.Decl} {idx : Nat}
+    (current : CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels
+      [] outer frames id (fun e o => services.observe oracle e = o) st before)
+    (ctrl : st.control = .code sc (.let d tail))
+    (resultType : ImpureType.ofExpr? d.type = some ty)
+    (call : d.value = .fap q.name args)
+    (nonempty : args.isEmpty = false)
+    (operands : args.mapM sc.arg = .ok q.args)
+    (located : mod.program.findDecl? q.name = some decl)
+    (external : decl.value = .extern q.attr)
+    (regular : (mod.metaOf q.name).initClass = .regular)
+    (parameters : decl.params.isEmpty = false)
+    (result : ImpureType.ofExpr? decl.type = some q.result)
+    (params : q.params = decl.params)
+    (io : q.publicIO = (mod.metaOf q.name).publicIO)
+    (mode : q.resultMode = (mod.metaOf q.name).resultMode)
+    (inputs : Spec.RC.Inputs q.params.toList q.args.toList)
+    (unique : (decl.params.toList.map (·.fvarId)).Nodup)
+    (ordinary : Spec.isPanicCore q.name q.attr = false)
+    (used : (q.result == .erased || q.result == .void) = false)
+    (erased : ∀ (i : Nat) p a, decl.params[i]? = some p → args[i]? = some a →
+      ImpureType.ofExpr? p.type = some .erased → a = .erased)
+    (adapted : adapt source spell = .ok target)
+    (index : callIndex? source (.declaration q.name) = some idx)
+    (found : source.imports[idx]? = some sourceImport)
+    (reached : atTime (returnMachine cache trap target.wasmModule hosts.env)
+      start time = .inr before) :
+    Spec.HostRule mod q ∧
+    ∃ s : ExternalCallSite mod tables seed source target fn labels outer frames
+      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      sc d tail q.name args st before start cache trap hosts.env spell time src,
+      source.imports[s.callIndex]? = some sourceImport ∧
+      TraceRel (SpecValueRel s.am) s.concreteArgs.toArray q.args := by
+  have checked : Spec.RC.Inputs decl.params.toList q.args.toList := params ▸ inputs
+  have rule := externalCallRule_of_declaration (q := q) located external regular
+    parameters result rfl rfl params rfl io mode checked unique ordinary used
+  have suspended := source_fap_suspends (m := mod) (policy := Spec.stickyRcPolicy .bits32)
+    (oracle := src) ctrl resultType call operands
+  obtain ⟨s⟩ := current.externalSite (oracle := src) ctrl call nonempty located
+    ⟨_,external⟩ ⟨ty,resultType,suspended⟩ checked.bind erased adapted reached rfl
+  have eq := Option.some.inj (s.callResolved.symm.trans index)
+  exact ⟨rule,s,by rw [eq]; exact found,
+    s.argumentTrace_of_rule rule rfl ⟨ty,resultType,suspended⟩ inputs⟩
+
+private theorem ExternalCallSite.operandFacts
+    (s : ExternalCallSite mod tables seed source target fn labels outer frames
+      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      sc d tail q.name args st before start cache trap hosts.env spell time src)
+    (rule : Spec.HostRule mod q)
+    (ctrl : st.control = .code sc (.let d tail))
+    (resultType : ImpureType.ofExpr? d.type = some ty)
+    (call : d.value = .fap q.name args)
+    (operands : args.mapM sc.arg = .ok q.args)
+    (paramsTyped : Spec.RC.Inputs q.params.toList q.args.toList)
+    (signature : q.params.toList.mapM (fun p =>
+       (ImpureType.ofExpr? p.type).bind impureTypeToAbiKind?) =
+        some sourceImport.signature.params.toList) :
+    s.calleeDecl.params = q.params ∧
+    TraceRel (SpecValueRel s.am) s.concreteArgs.toArray q.args ∧
+    (importDecl sourceImport).params.length =
+      (s.concreteArgs.map fun c => physicalOfLane c.toLaneValue).length ∧
+    decodePhysicalLanes 0 sourceImport.signature.params.toList
+      (s.concreteArgs.map fun c => physicalOfLane c.toLaneValue) =
+        .ok (s.concreteArgs.map ConcreteValue.toLaneValue) := by
+  have ready := rule.valid
+  have params : s.calleeDecl.params = q.params := by
+    obtain ⟨_,decl,found',_,params,_⟩ := ready
+    have same := Option.some.inj (s.declarationFound.symm.trans found')
+    subst decl
+    exact params.symm
+  have suspended := source_fap_suspends (policy := Spec.stickyRcPolicy .bits32)
+    (oracle := src) (m := mod) ctrl resultType call operands
+  have aligned := s.argumentTrace_of_rule rule rfl ⟨_,resultType,suspended⟩ paramsTyped
+  obtain ⟨arity',decoded⟩ := decodeExternalArgs (i := 0) paramsTyped signature
+    (by simpa only [Array.toArray_toList] using aligned :
+      TraceRel (SpecValueRel s.am) s.concreteArgs.toArray q.args.toList.toArray)
+  have arity : (importDecl sourceImport).params.length = q.params.size := by
+    simpa [importDecl] using arity'
+  exact ⟨params,aligned,by rw [List.length_map,s.concreteArgsLength,params,arity],decoded⟩
+
 private theorem concrete_roundtrip (cs : List ConcreteValue) :
     (cs.map ConcreteValue.toLaneValue).toArray.map ConcreteValue.ofLaneValue = cs.toArray := by
   simp [List.map_map, Function.comp_def]
@@ -143,11 +226,8 @@ theorem CodeImage.advance_externalCall
       CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels [] outer frames
         id (fun e o => services.observe oracle e = o) out after := by
   have ready := rule.valid
-  have params : s.calleeDecl.params = q.params := by
-    obtain ⟨_,decl,found',_,params,_⟩ := ready
-    have same := Option.some.inj (s.declarationFound.symm.trans found')
-    subst decl
-    exact params.symm
+  obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
+    rule ctrl resultType call operands paramsTyped signature
   have post := admissible.preserves st.rt caller q o ready owns closed v h world report reply
   have checked : Spec.checkedValue v q.result = .ok v := by
     simp [Spec.checkedValue,rule.value,Spec.ensure,post.typed,Bind.bind,Except.bind,
@@ -159,12 +239,6 @@ theorem CodeImage.advance_externalCall
   have event := external_ok_event rule reply checked post.monotone worldOK inputs output
   have suspended := source_fap_suspends (policy := Spec.stickyRcPolicy .bits32)
     (oracle := src) (m := mod) ctrl resultType call operands
-  have aligned := s.argumentTrace_of_rule rule rfl ⟨_,resultType,suspended⟩ paramsTyped
-  obtain ⟨arity',decoded⟩ := decodeExternalArgs (i := 0) paramsTyped signature
-    (by simpa only [Array.toArray_toList] using aligned :
-      TraceRel (SpecValueRel s.am) s.concreteArgs.toArray q.args.toList.toArray)
-  have arity : (importDecl sourceImport).params.length = q.params.size := by
-    simpa [importDecl] using arity'
   obtain ⟨step,bind⟩ := externalCall_success_then_resume (policy := Spec.stickyRcPolicy .bits32)
     (frames := st.frames) (sc := sc) (binder := d.fvarId) (tail := tail) rule event binding
   refine ⟨?_,?_⟩
@@ -189,9 +263,6 @@ theorem CodeImage.advance_externalCall
         .ok c mem world (some (observed mod ⟨q.name,xs,r,world,report⟩)) := by
     rw [current.world,concrete_roundtrip]
     exact ok
-  have count : (importDecl sourceImport).params.length =
-      (s.concreteArgs.map fun c => physicalOfLane c.toLaneValue).length := by
-    rw [List.length_map,s.concreteArgsLength,params,arity]
   obtain ⟨final,called,outHeap,outWorld,outTrace,outAdapter⟩ :=
     externalImport_oracle_ok_atTime (below := []) s.adapted resolved found external metadata
       result adapter count (List.append_nil _).symm decoded (resultLane post.typed abi val)
@@ -219,5 +290,97 @@ theorem CodeImage.advance_externalCall
     (saved := st.frames) (view := id) (outer := outer) s.localImage s.valuesEmpty s.ext
     s.destinationResolved s.tailCompiled s.tailEmitted ext val hr charge trace outWorld setAt
   exact ⟨after,atAfter,by rw [same]; exact outAdapter,image⟩
+
+/- Failures on the same reached code image. The first two cases use the
+source reply and preserve its classified failure. Exhaustion is a target
+reply and exposes exactly the fallback chosen by the service. -/
+set_option maxHeartbeats 1200000 in
+theorem CodeImage.advance_externalFailures
+    (current : CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels
+      [] outer frames id (fun e o => services.observe oracle e = o) st before)
+    (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+      (Spec.start mod entry input.args input.rt) n = .inr st)
+    (ctrl : st.control = .code sc (.let d tail))
+    (resultType : ImpureType.ofExpr? d.type = some ty)
+    (call : d.value = .fap q.name args)
+    (operands : args.mapM sc.arg = .ok q.args)
+    (s : ExternalCallSite mod tables seed source target fn labels outer frames
+      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      sc d tail q.name args st before start cache (services.trap oracle) hosts.env spell time src)
+    (rule : Spec.HostRule mod q)
+    (related : OracleRel mod (LiveMappedHeapRel tables) src oracle)
+    (law : ExternalOracleTrapLaw services oracle)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (external : sourceImport.key = .external q.name)
+    (metadata : sourceImport.externalTypes? = some types)
+    (result : sourceImport.signature.results = #[kind])
+    (adapter : before.store.host.externals = externalImplOfOracle oracle)
+    (live : ∀ l a, s.am l = some a → Spec.LiveAt st.rt.heap l)
+    (paramsTyped : Spec.RC.Inputs q.params.toList q.args.toList)
+    (found : source.imports[s.callIndex]? = some sourceImport)
+    (signature : q.params.toList.mapM (fun p =>
+       (ImpureType.ofExpr? p.type).bind impureTypeToAbiKind?) =
+        some sourceImport.signature.params.toList) :
+    (∀ msg, src q st.rt.heap st.rt.world = .refuse msg →
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+        (Spec.start mod entry input.args input.rt) (n + 2) =
+          .inl (.definedFail st.rt.trace st.rt.world (.externalRefusal q.name msg)) ∧
+      atTime (returnMachine cache (services.trap oracle) target.wasmModule hosts.env)
+        start (time + q.params.size + 1) =
+          .inl (.definedFail before.store.host.runtime.trace st.rt.world (.externalRefusal q.name msg))) ∧
+    (∀ msg, src q st.rt.heap st.rt.world = .panic msg →
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+        (Spec.start mod entry input.args input.rt) (n + 2) =
+          .inl (.definedFail st.rt.trace st.rt.world (.panic msg)) ∧
+      atTime (returnMachine cache (services.trap oracle) target.wasmModule hosts.env)
+        start (time + q.params.size + 1) =
+          .inl (.definedFail before.store.host.runtime.trace st.rt.world (.panic msg))) ∧
+    (∀ witness, oracle q.name s.concreteArgs.toArray before.store.host.runtime.heap
+        st.rt.world = .exhausted witness →
+      atTime (returnMachine cache (services.trap oracle) target.wasmModule hosts.env)
+        start (time + q.params.size + 1) =
+        .inl (services.trap oracle (time + q.params.size)
+          (externalTrapStore before.store
+            (.source (.runtime (.malformed "target oracle exhausted")))))) := by
+  have ready := rule.valid
+  obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
+    rule ctrl resultType call operands paramsTyped signature
+  have heap : LiveMappedHeapRel tables st.rt.heap before.store.host.runtime.heap s.am :=
+    ⟨s.heap,live⟩
+  have argsRel : TraceRel (SpecValueRel s.am)
+      ((s.concreteArgs.map ConcreteValue.toLaneValue).toArray.map ConcreteValue.ofLaneValue)
+      q.args := by rw [concrete_roundtrip]; exact aligned
+  have atCall := s.atCall
+  rw [params] at atCall
+  refine ⟨?_,?_,?_⟩
+  · intro msg reply
+    obtain ⟨susp,step,failed,_⟩ := externalFap_refusal_simulation
+      (policy := Spec.stickyRcPolicy .bits32) (below := []) ctrl resultType call operands
+      rfl rfl rule reply heap current.world services current.trace argsRel related law
+      s.adapted resolved found external metadata result rfl adapter count
+      (List.append_nil _).symm decoded atCall
+    rw [current.world] at failed
+    refine ⟨?_,failed⟩
+    rw [Spec.atTime,Spec.atTime,sourceAt]
+    simp only [susp,step]
+  · intro msg reply
+    obtain ⟨susp,step,failed,_⟩ := externalFap_panic_simulation
+      (policy := Spec.stickyRcPolicy .bits32) (below := []) ctrl resultType call operands
+      rfl rfl rule reply heap current.world services current.trace argsRel related law
+      s.adapted resolved found external metadata result rfl adapter count
+      (List.append_nil _).symm decoded atCall
+    rw [current.world] at failed
+    refine ⟨?_,failed⟩
+    rw [Spec.atTime,Spec.atTime,sourceAt]
+    simp only [susp,step]
+  · intro witness reply
+    have actual : oracle q.name
+        ((s.concreteArgs.map ConcreteValue.toLaneValue).toArray.map ConcreteValue.ofLaneValue)
+        before.store.host.runtime.heap before.store.host.runtime.world =
+          .exhausted witness := by rw [current.world,concrete_roundtrip]; exact reply
+    obtain ⟨failed,rfl,step⟩ := externalCall_oracle_exhaustion_fallback (q := q) (below := [])
+      s.adapted resolved found external metadata result rfl adapter count
+      (List.append_nil _).symm decoded actual atCall
+    exact step
 
 end FirTalos.HostedSteps
