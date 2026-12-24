@@ -149,18 +149,24 @@ theorem localBehaves_iff_terminal
 /-- A cut starts from this export's actual entry frame, follows the
 structured reduction relation for the witness's exact step count and
 traps on a real import. Its observation comes from the resulting store. -/
-def localCut (externals : ConcreteExternalImpl)
+def cutAt
     (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Observed)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
-    (trace : Array Observed) (world : Nat) (witness : ExhaustionWitness) : Prop :=
+    (store : Wasm.Store Host) (trace : Array Observed) (world : Nat) (witness : ExhaustionWitness) : Prop :=
   ∃ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function)
     (raw : Array ConcreteExternalEvent),
     FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts ∧
     art.adapted.wasmModule.funcs[symbol.sourceIndex]? = some f ∧
     ∃ cut : ValidCut (classifyHeapTrap (viewEvents id) trap) art.adapted.wasmModule
-        hosts.env (entryFrame (entryStore art init externals) f init) witness.stepIndex,
+        hosts.env (entryFrame store f init) witness.stepIndex,
       classifyHeapTrap (viewEvents id) trap witness.stepIndex cut.trapStore =
         .exhausted raw world witness ∧ raw.map observe = trace
+
+/-- The same cut for a call with no cache effects. -/
+abbrev localCut (externals : ConcreteExternalImpl)
+    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Observed)
+    (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit) :=
+  cutAt trap observe art symbol init (entryStore art init externals)
 
 /-- Following the independent structured prefix either reaches the failed
 import or detects an earlier unsupported step of the hosted machine. -/
