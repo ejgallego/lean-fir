@@ -1,0 +1,233 @@
+import FirTalos.HostedContinuation
+import FirTalos.ConcreteCompilerCorrectness
+
+/-!
+# Executing the compiler's scalar constructor case chain
+
+This module isolates the first branching case of the hosted simulation. The
+compiler emits a nested comparison chain for scalar `UInt8` constructor tags;
+the proof below extracts that exact chain from successful compilation and
+adaptation, then executes the selected test in the structured target machine.
+-/
+
+namespace FirTalos.HostedSteps
+
+open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Simulation
+open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
+
+variable {E R : Type} {view : Array ConcreteExternalEvent → Array E}
+  {event : E → Fir.Compiler.Contract.Observed → Prop}
+  {tables : ClosureTables} {seed m : AddrMap}
+  {mod : Spec.Module} {entry : Name} {input : SourceInput}
+  {st : Spec.State .bits32} {ctx : Fir.Wasm.Context}
+  {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {labels : LabelContext}
+  {stack : List Wasm.Value} {outer : Wasm.Program}
+  {frames : List StructuredWasmFrame} {before : StructuredWasmState Host}
+
+private theorem LocalImage.uint8
+    {m : AddrMap} {scope : Spec.Scope .bits32}
+    {need : FVarId → Prop} {fn : Fir.Wasm.Function} {ls : Wasm.Locals}
+    {x : FVarId} {value : UInt8}
+    (image : LocalImage m scope need fn ls) (needed : need x)
+    (read : scope.get x = .ok (.scalar (.uint8 value))) :
+    ∃ index, findFVar? (functionBindings fn) x = some index ∧
+      ls.get index = some (.i32 (UInt32.ofNat value.toNat)) := by
+  obtain ⟨concrete, locals, related⟩ := image.reads needed read
+  cases related with
+  | uint8 _ =>
+    obtain ⟨index, found, physical⟩ := image.physical locals
+    refine ⟨index, found, ?_⟩
+    simpa [ConcreteValue.toLaneValue, physicalOfLane, Word32.ofUInt8_value] using physical
+
+/-- Successful compilation and adaptation of a two-alternative scalar case
+exposes the exact nested tests and the actual adapted bodies. No emitted target
+program is supplied independently. -/
+theorem CodeImage.scalarUInt8_twoCase_shape
+    {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {scope : Spec.Scope .bits32}
+    {value : UInt8}
+    (current : CodeImage mod tables seed ctx source fn labels stack outer frames view event st before)
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (mode : Fir.Wasm.caseDiscriminatorMode ctx cases.discr = .scalarUInt8)
+    (fit0 : Fir.Wasm.constructorTagFitsUInt8 info0 = true)
+    (fit1 : Fir.Wasm.constructorTagFitsUInt8 info1 = true) :
+    ∃ then0 then1 index nested program ls,
+      CodeAdapted ctx source fn (none :: labels) body0 then0 ∧
+      CodeAdapted ctx source fn (none :: none :: labels) body1 then1 ∧
+      findFVar? (functionBindings fn) cases.discr = some index ∧
+      before.control = .running ls (program ++ outer) ∧
+      ls.values = stack ∧
+      ls.get index = some (.i32 (UInt32.ofNat value.toNat)) ∧
+      program = [.localGet index, .const (UInt32.ofNat info0.cidx), .eq,
+        .iff 0 0 then0 nested] ∧
+      nested = [.localGet index, .const (UInt32.ofNat info1.cidx), .eq,
+        .iff 0 0 then1 (List.singleton .unreachable)] := by
+  rcases current with ⟨_, _, _, ⟨scope', body, compiled, program, ls, m', state,
+    compiledOk, adaptedOk, running, values, _, _, _, imageExists⟩⟩
+  rw [ctrl] at state
+  injection state with scopeEq bodyEq
+  subst scope'
+  subst body
+  have adapted : CodeAdapted ctx source fn labels (.cases cases) program :=
+    ⟨compiled, compiledOk, adaptedOk⟩
+  rcases FirTalos.Concrete.CodeAdapted.cases_eq adapted with
+    ⟨fallback, fallbackCompiled, chain⟩
+  rw [alts] at fallbackCompiled chain
+  have fallbackEq : fallback = [.unreachable] := by
+    simp [Fir.Wasm.compileCaseFallback, Fir.Wasm.compileCaseFallbackWithM,
+      Fir.Wasm.isDefaultAlt] at fallbackCompiled
+    exact (Except.ok.inj fallbackCompiled).symm
+  subst fallback
+  rcases FirTalos.Concrete.CaseChainAdapted.scalarUInt8Constructor_eq
+      mode fit0 chain with
+    ⟨then0, else0, index, adapted0, chain1, found0, programEq0⟩
+  have chain1' : CaseChainAdapted ctx source fn (none :: labels)
+      cases.discr [.ctorAlt info1 body1] [.unreachable] else0 := by
+    simpa only [alts] using chain1
+  rcases FirTalos.Concrete.CaseChainAdapted.scalarUInt8Constructor_eq
+      mode fit1 chain1' with
+    ⟨then1, else1, index1, adapted1, emptyChain, found1, programEq1⟩
+  have emptyAdapted : instructions source fn (none :: none :: labels)
+      [.unreachable] = .ok else1 :=
+    FirTalos.Concrete.CaseChainAdapted.nil_eq emptyChain
+  have else1Eq : else1 = [.unreachable] := by
+    have adapted' := emptyAdapted
+    simp only [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind,
+      Pure.pure, Except.pure] at adapted'
+    injection adapted' with output
+    exact output.symm
+  have indexEq : index1 = index := by
+    rw [found0] at found1
+    exact (Option.some.inj found1).symm
+  obtain ⟨slot, slotFound, physical'⟩ :=
+    (Classical.choice imageExists).uint8 (x := cases.discr) (by trivial) discriminator
+  have slotEq : slot = index := by
+    have same : some slot = some index := slotFound.symm.trans found0
+    exact Option.some.inj same
+  subst slot
+  subst index1
+  subst else1
+  refine ⟨then0, then1, index, else0, program, ls, adapted0, adapted1,
+    found0, running, values, physical', ?_, ?_⟩
+  · rw [programEq0]
+  · exact programEq1
+
+/-- The hosted machine executes one actual scalar constructor test in four
+steps: local read, constant, equality, and structured branch. Its state after
+the test keeps the original stack and records the chosen body in a real label
+frame. -/
+theorem scalarUInt8_test_exec {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    (constAtomic : ∀ value, isAtomic (.const value) = true)
+    (eqAtomic : isAtomic .eq = true)
+    {store : Wasm.Store σ} {locals : Wasm.Locals}
+    {index : Nat} {actual tag : UInt32}
+    {thenBody elseBody rest : Wasm.Program}
+    {frames : List StructuredWasmFrame}
+    (found : locals.get index = some (.i32 actual)) :
+    atTime (fun n state =>
+      targetStepWithTerminal isAtomic trace terminal classify mod env n state)
+      ⟨store, .running locals
+        ([.localGet index, .const tag, .eq, .iff 0 0 thenBody elseBody] ++ rest), frames⟩ 4 =
+    .inr ⟨store, .running locals
+      (if actual = tag then thenBody else elseBody),
+      .label 0 locals.values rest :: frames⟩ := by
+  let s0 : StructuredWasmState σ :=
+    ⟨store, .running locals
+      ([.localGet index, .const tag, .eq, .iff 0 0 thenBody elseBody] ++ rest), frames⟩
+  let s1 : StructuredWasmState σ :=
+    ⟨store, .running {locals with values := .i32 actual :: locals.values}
+      ([.const tag, .eq, .iff 0 0 thenBody elseBody] ++ rest), frames⟩
+  let s2 : StructuredWasmState σ :=
+    ⟨store, .running {locals with values := .i32 tag :: .i32 actual :: locals.values}
+      ([.eq, .iff 0 0 thenBody elseBody] ++ rest), frames⟩
+  let s3 : StructuredWasmState σ :=
+    ⟨store, .running {locals with values := .i32 (if actual = tag then 1 else 0) :: locals.values}
+      ([.iff 0 0 thenBody elseBody] ++ rest), frames⟩
+  have executed0 : Wasm.execOne 1 mod store locals (.localGet index) env =
+      .Fallthrough store {locals with values := .i32 actual :: locals.values} := by
+    simp only [Wasm.execOne.eq_def, found]
+  have executed1 : Wasm.execOne 1 mod store
+      {locals with values := .i32 actual :: locals.values} (.const tag) env =
+      .Fallthrough store
+        {locals with values := .i32 tag :: .i32 actual :: locals.values} := by
+    simp [Wasm.execOne.eq_def]
+  have executed2 : Wasm.execOne 1 mod store
+      {locals with values := .i32 tag :: .i32 actual :: locals.values} .eq env =
+      .Fallthrough store
+        {locals with values := .i32 (if actual = tag then 1 else 0) :: locals.values} := by
+    simp [Wasm.execOne.eq_def]
+  have step0 : targetStepWithTerminal isAtomic trace terminal classify mod env 0 s0 = .inr s1 := by
+    simp [s0, s1, targetStepWithTerminal, getAtomic index, executed0]
+  have step1 : targetStepWithTerminal isAtomic trace terminal classify mod env 1 s1 = .inr s2 := by
+    simp [s1, s2, targetStepWithTerminal, constAtomic tag, executed1]
+  have step2 : targetStepWithTerminal isAtomic trace terminal classify mod env 2 s2 = .inr s3 := by
+    simp [s2, s3, targetStepWithTerminal, eqAtomic, executed2]
+  have step3 : targetStepWithTerminal isAtomic trace terminal classify mod env 3 s3 =
+      .inr ⟨store, .running locals
+        (if actual = tag then thenBody else elseBody),
+        .label 0 locals.values rest :: frames⟩ := by
+    by_cases hit : actual = tag <;>
+      simp [s3, targetStepWithTerminal, hit]
+  let machine := fun n state =>
+    targetStepWithTerminal isAtomic trace terminal classify mod env n state
+  change atTime machine s0 4 = _
+  have at1 : atTime machine s0 1 = .inr s1 := by
+    rw [show (1 : Nat) = 0 + 1 by omega, atTime_succ, atTime_zero]
+    exact step0
+  have at2 : atTime machine s0 2 = .inr s2 := by
+    rw [show (2 : Nat) = 1 + 1 by omega, atTime_succ, at1]
+    exact step1
+  have at3 : atTime machine s0 3 = .inr s3 := by
+    rw [show (3 : Nat) = 2 + 1 by omega, atTime_succ, at2]
+    exact step2
+  calc
+    atTime machine s0 4 =
+        (match atTime machine s0 3 with
+        | .inl behavior => .inl behavior
+        | .inr state => machine 3 state) := by
+          rw [show (4 : Nat) = 3 + 1 by omega, atTime_succ]
+          rfl
+    _ = .inr ⟨store, .running locals
+          (if actual = tag then thenBody else elseBody),
+          .label 0 locals.values rest :: frames⟩ := by
+            rw [at3]
+            exact step3
+
+/-- Source semantics selects the first exact tag from the two constructor
+alternatives when the scalar discriminator carries that tag. -/
+theorem source_scalarUInt8_twoCase_first
+    {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32}
+    {scope : Spec.Scope .bits32} {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {value : UInt8}
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (selected : value.toNat = info0.cidx)
+    (notRef : info0.isRef = false) :
+    Spec.step mod policy oracle st =
+      .inr {st with control := .code scope body0} := by
+  have altsArray : cases.alts =
+      #[.ctorAlt info0 body0, .ctorAlt info1 body1] :=
+    Array.toList_inj.mp alts
+  have runCodeEq : Spec.runCode mod policy st scope (.cases cases) =
+      .ok {st with control := .code scope body0} := by
+    simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
+      selected, notRef, Spec.need, LCNF.Alt.getCode,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simp [Spec.step, Spec.advance, ctrl, runCodeEq]
+
+end FirTalos.HostedSteps
