@@ -10,3 +10,5 @@ import FirTalos.Binary.HelperExports
 import FirTalos.Binary.CompiledEntry
 import FirTalos.Binary.BinaryModel
 import FirTalos.Binary.BinaryModelProbes
+import FirTalos.Binary.BinaryPureBridge
+import FirTalos.Binary.BinaryScalarContract
