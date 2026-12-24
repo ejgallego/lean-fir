@@ -354,6 +354,8 @@ structure ConcreteExternalEvent where
   args : Array LaneValue
   resultKind : AbiKind
   result : LaneValue
+  /-- The world returned by the callback, observable even after later calls. -/
+  worldAfter : Nat
 
 structure ConcreteExternalEventRel (witness : RefinementWitness)
     (concrete : ConcreteExternalEvent) (semantic : ExternalEvent) : Prop where

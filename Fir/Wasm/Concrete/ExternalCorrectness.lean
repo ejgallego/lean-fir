@@ -17,12 +17,13 @@ structure ConcreteExternalRequest where
   args : Array LaneValue
 
 def ConcreteExternalRequest.event (request : ConcreteExternalRequest)
-    (result : LaneValue) : ConcreteExternalEvent := {
+    (result : LaneValue) (worldAfter : Nat) : ConcreteExternalEvent := {
   name := request.name
   paramKinds := request.paramKinds
   args := request.args
   resultKind := request.resultKind
-  result }
+  result
+  worldAfter }
 
 def semanticExternalEvent (request : ExternalRequest)
     (result : Value) : ExternalEvent := {
@@ -69,8 +70,9 @@ theorem ConcreteExternalRequestRel.event
     {concreteResult : LaneValue} {semanticResult : Value}
     (extension : before.Extends after)
     (requestRelated : ConcreteExternalRequestRel before concrete semantic)
-    (resultRelated : ValueRel after concrete.resultKind concreteResult semanticResult) :
-    ConcreteExternalEventRel after (concrete.event concreteResult)
+    (resultRelated : ValueRel after concrete.resultKind concreteResult semanticResult)
+    (worldAfter : Nat) :
+    ConcreteExternalEventRel after (concrete.event concreteResult worldAfter)
       (semanticExternalEvent semantic semanticResult) := {
   name := requestRelated.name
   paramKindsSize := requestRelated.paramKindsSize
@@ -116,7 +118,7 @@ def ConcreteRuntimeState.applyExternalResponse
   before with
   heap := response.heap
   world := response.world
-  trace := before.trace.push (request.event response.value) }
+  trace := before.trace.push (request.event response.value response.world) }
 
 def ConcreteExternalImpl.invoke (implementation : ConcreteExternalImpl)
     (request : ConcreteExternalRequest) (before : ConcreteRuntimeState) :
@@ -174,7 +176,7 @@ theorem ConcreteRuntimeRel.applyExternalResponse
         have traceRelated := runtimeRelated.trace.witnessExtension
           responseRelated.witnessExtension
         have eventRelated := requestRelated.event
-          responseRelated.witnessExtension responseRelated.value
+          responseRelated.witnessExtension responseRelated.value concreteResponse.world
         simpa [ConcreteRuntimeState.applyExternalResponse,
           semanticExternalRuntimeAfter] using traceRelated.push eventRelated }
   · exact responseRelated.value
@@ -251,7 +253,7 @@ structure ConcretePureExternalPost
       semanticBefore.world
   concreteTrace :
     (concreteBefore.applyExternalResponse concreteRequest concreteResponse).trace =
-      concreteBefore.trace.push (concreteRequest.event concreteResponse.value)
+      concreteBefore.trace.push (concreteRequest.event concreteResponse.value concreteResponse.world)
   semanticTrace :
     (semanticExternalRuntimeAfter semanticRequest semanticBefore semanticResponse).trace =
       semanticBefore.trace.push

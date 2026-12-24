@@ -69,14 +69,14 @@ def externalImplOfOracle (oracle : TargetOracle) : ConcreteExternalImpl where
   simp [externalImplOfOracle, ExternalOracleReply, reply]
 
 /-- A successful public call must project the concrete event to the exact
-observation carried by the contract oracle reply. The observer receives no
-pre-state or post-world argument, so this premise is per actual call. -/
+observation carried by the contract oracle reply. The event contains the
+post-call world, even if later calls advance the state again. -/
 def ExternalOracleObservationLaw (services : HostServices) (oracle : TargetOracle) : Prop :=
   ∀ (request : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
     (value : ConcreteValue) (heap : MemoryState) (world : Nat) (observed : Observed),
     oracle request.name (request.args.map ConcreteValue.ofLaneValue)
       runtime.heap runtime.world = .ok value heap world (some observed) →
-    services.observe oracle (request.event value.toLaneValue) = observed
+    services.observe oracle (request.event value.toLaneValue world) = observed
 
 /-- Exact concrete success at one external import. The resolver-selected
 `externalFn` converts the response back to a Wasm result lane and updates the
@@ -199,7 +199,7 @@ def PublicStableExternalObservationLaw (services : HostServices)
   ∀ (request : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
     (value : ConcreteValue) (sourceEvent : Fir.LeanIR.Spec.Event .bits32),
     PublicStableOracleReply m oracle request runtime value sourceEvent →
-    services.observe oracle (request.event value.toLaneValue) = observed m sourceEvent
+    services.observe oracle (request.event value.toLaneValue runtime.world) = observed m sourceEvent
 
 /-- Consume the public, non-allocating, world-stable reply contract at the
 real imported `Wasm.execOne` call. The resolver-selected host must be the
@@ -247,7 +247,7 @@ theorem externalImport_targetStep_publicStable_success
         [physicalOfLane value.toLaneValue] ++ below } rest, frames⟩ ∧
     services.observe oracle
       ((concreteExternalRequest operation resultKind concreteArgs.toArray).event
-        value.toLaneValue) = observed sourceModule sourceEvent := by
+        value.toLaneValue runtime.world) = observed sourceModule sourceEvent := by
   have oracleAnswer := reply.2.2.2
   have called : store.host.externals.call
       (concreteExternalRequest operation resultKind concreteArgs.toArray)
@@ -295,12 +295,13 @@ def worldEchoOracle : TargetOracle := fun name args mem world =>
     .ok (.word64 90) mem (world + 1) (some (echoObservation (world + 1)))
   else .refuse "unexpected external request"
 
-def echoConcreteEvent : ConcreteExternalEvent := {
+def echoConcreteEvent (worldAfter : Nat) : ConcreteExternalEvent := {
   name := `external
   paramKinds := #[.uint64]
   args := #[.word64 90]
   resultKind := .uint64
-  result := .word64 90 }
+  result := .word64 90
+  worldAfter }
 
 def collisionExternalSource : Fir.Wasm.Module :=
   match Fir.Wasm.lowerSupported externalProgram with
@@ -335,7 +336,8 @@ def collisionExternalRunMatches (world : Nat) : Bool :=
       result == 90 && store.host.runtime.world == world + 1 &&
         store.host.runtime.trace.size == 1 &&
         store.host.runtime.trace[0]?.any fun event =>
-          event.name == `external && event.paramKinds == #[.uint64] &&
+          event.worldAfter == world + 1 && event.name == `external &&
+            event.paramKinds == #[.uint64] &&
             event.args.size == 1 && event.args[0]?.any (fun arg =>
               match arg with
               | .word64 argument => argument == 90
@@ -356,18 +358,20 @@ theorem collisionExternalSource_is_public :
     ((Fir.LeanIR.Spec.Module.ofProgram externalProgram).metaOf `external).publicIO = true := by
   rfl
 
-theorem observer_world_collision (observer : TargetOracle → ConcreteExternalEvent → Observed)
-    (atZero : observer worldEchoOracle echoConcreteEvent = echoObservation 1)
-    (atOne : observer worldEchoOracle echoConcreteEvent = echoObservation 2) : False := by
-  have observationsEqual : echoObservation 1 = echoObservation 2 := atZero.symm.trans atOne
-  cases observationsEqual
+/-- One observer works for every successful call of this oracle, including
+the two previously indistinguishable executions above. -/
+theorem worldEchoOracle_observer (services : HostServices) :
+    ExternalOracleObservationLaw
+      { services with observe := fun _ e => echoObservation e.worldAfter } worldEchoOracle := by
+  intro request runtime value heap world seen reply
+  unfold worldEchoOracle at reply
+  split at reply
+  · cases reply
+    rfl
+  · contradiction
 
-theorem worldEchoOracle_has_no_fixed_observer_law :
-    ¬ ∃ observer : TargetOracle → ConcreteExternalEvent → Observed,
-      observer worldEchoOracle echoConcreteEvent = echoObservation 1 ∧
-      observer worldEchoOracle echoConcreteEvent = echoObservation 2 := by
-  intro existsObserver
-  rcases existsObserver with ⟨observer, atZero, atOne⟩
-  exact observer_world_collision observer atZero atOne
+theorem echoConcreteEvent_records_world (w : Nat) :
+    echoObservation (echoConcreteEvent w).worldAfter = observed echoSpecModule (echoSpecEvent w) :=
+  echoObservation_is_source_observation w
 
 end FirTalos.HostedSteps

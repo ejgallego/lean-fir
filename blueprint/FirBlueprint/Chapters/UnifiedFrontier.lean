@@ -656,8 +656,8 @@ excludes exhaustion on the physical path even in that case.
 For public replies that preserve heap and world, the selected import
 calls the oracle adapter, returns the physical result, and records the
 concrete event. Identifying that event with the source observation
-requires the stated observer law. The event omits the post-call world,
-so a fixed observer cannot recover it for arbitrary oracle replies.
+requires the stated observer law. Each event records the response world,
+so the observer can recover that value after subsequent calls.
 :::
 
 :::theorem "v2-tailcall-validation" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.validateModule_replaceFunctions, Fir.Wasm.Emit.TailCall.validateFunction_rewriteFunction, Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls_total, Fir.Compiler.Coverage.lowerWithTailCalls_eq_of_valid, Fir.Compiler.Coverage.lowerWithTailCalls_success_iff")

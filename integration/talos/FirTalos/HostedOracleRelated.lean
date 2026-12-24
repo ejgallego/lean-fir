@@ -5,8 +5,8 @@ import Fir.Wasm.ValidateLaws
 # A hosted call with related source and target oracles
 
 The result and the heap can change. The observer only needs to recognize
-the reply at the actual call site. This matters because the concrete event
-does not record the new world.
+the reply at the actual call site. The event carries the post-call world
+returned by the target oracle.
 -/
 
 namespace FirTalos.HostedSteps
@@ -65,7 +65,7 @@ theorem externalImport_targetStep_of_related
       oracle q.name (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
         store.host.runtime.heap rt.world = .ok c mem w' (some seen) →
       services.observe oracle ((concreteExternalRequest operation resultKind
-        concreteArgs.toArray).event c.toLaneValue) = seen)
+        concreteArgs.toArray).event c.toLaneValue w') = seen)
     (imported : module.imports[id]? = some imp)
     (selected : env.funcs[id]? = some (externalFn operation resultKind))
     (arity : imp.params.length = physicalArgs.length)
@@ -84,7 +84,7 @@ theorem externalImport_targetStep_of_related
         store.host.runtime.heap.heapCursor + heapBytes h' ∧
       final.host.runtime.world = w' ∧
       final.host.runtime.trace = store.host.runtime.trace.push
-        ((concreteExternalRequest operation resultKind concreteArgs.toArray).event c.toLaneValue) ∧
+        ((concreteExternalRequest operation resultKind concreteArgs.toArray).event c.toLaneValue w') ∧
       (final.host.runtime.trace.map (services.observe oracle)) =
         (store.host.runtime.trace.map (services.observe oracle)).push
           (observed m ⟨q.name,xs,r,w',report⟩) := by
@@ -115,7 +115,7 @@ theorem externalImport_targetStep_of_related
     below concreteArgs c mem w' rest frames n imported selected arity stack decoded called
     (resultLane post.typed abi rel) resultArity rfl
   refine ⟨final, c, am', step, ext, preserved, rel, bound, rfl, rfl, ?_⟩
-  change (store.host.runtime.trace.push (request.event c.toLaneValue)).map _ = _
+  change (store.host.runtime.trace.push (request.event c.toLaneValue w')).map _ = _
   rw [Array.map_push, seen]
 
 end FirTalos.HostedSteps
