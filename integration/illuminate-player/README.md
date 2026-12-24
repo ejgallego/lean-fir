@@ -223,7 +223,7 @@ physical resident allocator-call count.
 Animation projection and encoding happen once per player. The adapter first
 measures the exact graph, obtains one contiguous resident allocation, and
 suballocates its Lean objects locally while encoding. The recursively
-persistent animation graph and a fixed 448-byte `PlayerState` slot live below
+persistent animation graph and a fixed 424-byte `PlayerState` slot live below
 the checkpoint. This removes one JavaScript-to-Wasm allocator call per graph
 object without changing the Lean layout or public adapter contract. State
 stays in Wasm: the adapter copies each Lean-produced

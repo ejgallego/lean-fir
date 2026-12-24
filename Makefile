@@ -56,6 +56,7 @@ validate-harness:
 	@bash scripts/quiet-run.sh validation-parallel-test -- python3 scripts/test_validation_parallel.py
 	@bash scripts/quiet-run.sh float-transport-test -- node scripts/test_wasm_bit_exact_float_transport.mjs
 	@bash scripts/quiet-run.sh wasm-externals-test -- node scripts/test_wasm_validation_externals.mjs
+	@bash scripts/quiet-run.sh wasm-browser-layout-test -- node --test scripts/test_wasm_browser_layout.mjs
 
 validate: validate-harness
 	@bash scripts/quiet-run.sh validate-native-lcnf -- python3 scripts/validate_interpreters.py --plan validation-plans/native-lcnf.json

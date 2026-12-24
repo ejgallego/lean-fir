@@ -10,7 +10,7 @@ export const ILLUMINATE_HIT_SCENE_OWNERSHIP_VERSION =
 const PAGE_BYTES = 65536;
 const HEAP_BASE = 1024;
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const OBJECT_SLOT_BYTES = 4;
 const MAX_UINT32 = 0xffffffff;
 const MAX_IMMEDIATE = 0x7fffffffn;
 const BIG_NATURAL_MARKER = 2;
@@ -123,7 +123,6 @@ function writeHeader(view, address, { kind, bytes, flags, aux0 = 0,
 
 function writeWord(view, address, value) {
   view.setUint32(address, u32(value), true);
-  view.setUint32(address + 4, 0, true);
 }
 
 class Encoder {
@@ -181,7 +180,7 @@ class Encoder {
     requireCondition(scalars instanceof Uint8Array,
       `${label} scalar payload must be bytes`);
     if (fields.length === 0 && scalars.length === 0) return immediate(tag);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * fields.length +
+    const bytes = align8(HEADER_BYTES + OBJECT_SLOT_BYTES * fields.length +
       scalars.length);
     const address = this.allocate(bytes, label);
     const view = new DataView(this.memory.buffer);
@@ -189,23 +188,23 @@ class Encoder {
       flags: this.flags, aux0: tag, aux1: fields.length,
       aux3: scalars.length });
     fields.forEach((field, index) =>
-      writeWord(view, address + HEADER_BYTES + SLOT_BYTES * index, field));
+      writeWord(view, address + HEADER_BYTES + OBJECT_SLOT_BYTES * index, field));
     new Uint8Array(this.memory.buffer,
-      address + HEADER_BYTES + SLOT_BYTES * fields.length,
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES * fields.length,
       scalars.length).set(scalars);
     return address;
   }
 
   array(values, label) {
     requireArray(values, label);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * values.length);
+    const bytes = align8(HEADER_BYTES + OBJECT_SLOT_BYTES * values.length);
     const address = this.allocate(bytes, label);
     const view = new DataView(this.memory.buffer);
     writeHeader(view, address, { kind: KIND.opaque, bytes,
       flags: this.flags, aux0: ARRAY_MARKER, aux1: values.length,
       aux2: values.length });
     values.forEach((value, index) =>
-      writeWord(view, address + HEADER_BYTES + SLOT_BYTES * index, value));
+      writeWord(view, address + HEADER_BYTES + OBJECT_SLOT_BYTES * index, value));
     return address;
   }
 
@@ -376,10 +375,7 @@ function readHeader(view, word, label) {
 }
 
 function readWord(view, address, label) {
-  const result = readU32(view, address, label);
-  requireCondition(readU32(view, address + 4, label) === 0,
-    `${label} has nonzero slot padding`);
-  return result;
+  return readU32(view, address, label);
 }
 
 function readNatural(view, word, label) {
@@ -421,7 +417,7 @@ function decodeResult(memory, decoder, word) {
   "result is not HitSceneResult.tag");
   const value = readWord(view, header.address + HEADER_BYTES,
     "HitSceneResult.tag.value");
-  const label = readWord(view, header.address + HEADER_BYTES + SLOT_BYTES,
+  const label = readWord(view, header.address + HEADER_BYTES + OBJECT_SLOT_BYTES,
     "HitSceneResult.tag.label");
   return {
     kind: "tag",

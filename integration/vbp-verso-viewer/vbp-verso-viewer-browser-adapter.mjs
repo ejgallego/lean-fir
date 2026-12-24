@@ -36,7 +36,8 @@ export const VBP_VERSO_VIEWER_BRIDGE_ENTRIES =
 const PAGE_BYTES = 65536;
 const HEAP_BASE = 1024;
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const OBJECT_SLOT_BYTES = 4;
+const LIMB_BYTES = 8;
 const LIVE_FLAGS = 2;
 const STRING_MARKER = 1;
 const INTEGER_MARKER = 1;
@@ -170,7 +171,6 @@ function writeHeader(view, address, { kind, bytes, flags = LIVE_FLAGS,
 
 function writeWord(view, address, value) {
   view.setUint32(address, u32(value), true);
-  view.setUint32(address + 4, 0, true);
 }
 
 function classify(word) {
@@ -188,10 +188,7 @@ function readU32(view, address, label) {
 }
 
 function readWord(view, address, label) {
-  const word = readU32(view, address, label);
-  requireCondition(readU32(view, address + 4, label) === 0,
-    `${label} has nonzero word padding`);
-  return word;
+  return readU32(view, address, label);
 }
 
 function readHeader(view, word, label) {
@@ -225,13 +222,13 @@ function readConstructor(view, word, tag, fields, scalarBytes, label) {
   const header = readHeader(view, word, label);
   requireCondition(header.kind === KIND.constructor && header.aux0 === tag &&
     header.aux1 === fields && header.aux2 === 0 && header.aux3 === scalarBytes &&
-    HEADER_BYTES + SLOT_BYTES * fields + scalarBytes <= header.bytes,
+    HEADER_BYTES + OBJECT_SLOT_BYTES * fields + scalarBytes <= header.bytes,
   `${label} has an unexpected constructor layout`);
   return {
     fields: Array.from({ length: fields }, (_, index) =>
-      readWord(view, header.address + HEADER_BYTES + SLOT_BYTES * index,
+      readWord(view, header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
         `${label}.field[${index}]`)),
-    scalarAddress: header.address + HEADER_BYTES + SLOT_BYTES * fields,
+    scalarAddress: header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * fields,
   };
 }
 
@@ -256,12 +253,12 @@ function readNatural(view, word, label) {
     return view.getBigUint64(header.address + HEADER_BYTES, true);
   }
   requireCondition(header.aux0 === 2 && header.aux1 > 0 &&
-    header.bytes === align8(HEADER_BYTES + SLOT_BYTES * header.aux1),
+    header.bytes === align8(HEADER_BYTES + LIMB_BYTES * header.aux1),
   `${label} has a malformed multi-limb Natural`);
   let result = 0n;
   for (let index = header.aux1 - 1; index >= 0; --index) {
     result = (result << 64n) + view.getBigUint64(
-      header.address + HEADER_BYTES + SLOT_BYTES * index, true);
+      header.address + HEADER_BYTES + LIMB_BYTES * index, true);
   }
   return result;
 }
@@ -277,7 +274,7 @@ function readInteger(view, word, label) {
   let magnitude = 0n;
   for (let index = header.aux1 - 1; index >= 0; --index) {
     magnitude = (magnitude << 64n) + view.getBigUint64(
-      header.address + HEADER_BYTES + SLOT_BYTES * index, true);
+      header.address + HEADER_BYTES + LIMB_BYTES * index, true);
   }
   return header.aux2 === 1 ? -magnitude : magnitude;
 }
@@ -286,10 +283,10 @@ function readArray(view, word, label, maximumNodes) {
   const header = readHeader(view, word, label);
   requireCondition(header.kind === KIND.opaque && header.aux0 === ARRAY_MARKER &&
     header.aux1 <= maximumNodes && header.aux2 >= header.aux1 &&
-    HEADER_BYTES + SLOT_BYTES * header.aux1 <= header.bytes,
+    HEADER_BYTES + OBJECT_SLOT_BYTES * header.aux1 <= header.bytes,
   `${label} is not a resident Array`);
   return Array.from({ length: header.aux1 }, (_, index) =>
-    readWord(view, header.address + HEADER_BYTES + SLOT_BYTES * index,
+    readWord(view, header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
       `${label}[${index}]`));
 }
 
@@ -367,13 +364,13 @@ class LeanWriter {
     const n = parseNatural(value, label);
     if (n <= MAX_IMMEDIATE) return immediate(Number(n));
     const words = limbs(n);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * words.length);
+    const bytes = align8(HEADER_BYTES + LIMB_BYTES * words.length);
     const address = this.allocate(bytes, label);
     const view = this.runtime.view();
     writeHeader(view, address, { kind: KIND.natural, bytes,
       aux0: 2, aux1: words.length });
     words.forEach((word, index) => view.setBigUint64(
-      address + HEADER_BYTES + SLOT_BYTES * index, word, true));
+      address + HEADER_BYTES + LIMB_BYTES * index, word, true));
     return address;
   }
 
@@ -384,13 +381,13 @@ class LeanWriter {
     }
     const negative = n < 0n;
     const words = limbs(negative ? -n : n);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * words.length);
+    const bytes = align8(HEADER_BYTES + LIMB_BYTES * words.length);
     const address = this.allocate(bytes, label);
     const view = this.runtime.view();
     writeHeader(view, address, { kind: KIND.integer, bytes,
       aux0: INTEGER_MARKER, aux1: words.length, aux2: negative ? 1 : 0 });
     words.forEach((word, index) => view.setBigUint64(
-      address + HEADER_BYTES + SLOT_BYTES * index, word, true));
+      address + HEADER_BYTES + LIMB_BYTES * index, word, true));
     return address;
   }
 
@@ -410,15 +407,15 @@ class LeanWriter {
     requireCondition(Array.isArray(fields) && scalars instanceof Uint8Array,
       `${label} constructor payload is invalid`);
     if (fields.length === 0 && scalars.length === 0) return immediate(tag);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * fields.length + scalars.length);
+    const bytes = align8(HEADER_BYTES + OBJECT_SLOT_BYTES * fields.length + scalars.length);
     const address = this.allocate(bytes, label);
     const view = this.runtime.view();
     writeHeader(view, address, { kind: KIND.constructor, bytes,
       aux0: tag, aux1: fields.length, aux3: scalars.length });
     fields.forEach((field, index) => writeWord(view,
-      address + HEADER_BYTES + SLOT_BYTES * index, field));
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES * index, field));
     new Uint8Array(this.runtime.memory.buffer,
-      address + HEADER_BYTES + SLOT_BYTES * fields.length,
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES * fields.length,
       scalars.length).set(scalars);
     return address;
   }

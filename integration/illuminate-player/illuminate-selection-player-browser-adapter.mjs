@@ -15,7 +15,8 @@ const PAGE_BYTES = 65536;
 const HEAP_BASE = 1024;
 const FLOAT64_BITS = new DataView(new ArrayBuffer(8));
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const OBJECT_SLOT_BYTES = 4;
+const LIMB_BYTES = 8;
 const MAX_UINT32 = 0xffffffff;
 const MAX_IMMEDIATE = 0x7fffffffn;
 const BIG_NATURAL_MARKER = 2;
@@ -148,7 +149,6 @@ function writeHeader(view, address, {
 
 function writeWord(view, address, value) {
   view.setUint32(address, u32(value), true);
-  view.setUint32(address + 4, 0, true);
 }
 
 function immediate(tag) {
@@ -236,11 +236,11 @@ class Encoder {
 
   ctorBytes(fields, scalarBytes) {
     if (fields === 0 && scalarBytes === 0) return 0;
-    return align8(HEADER_BYTES + SLOT_BYTES * fields + scalarBytes);
+    return align8(HEADER_BYTES + OBJECT_SLOT_BYTES * fields + scalarBytes);
   }
 
   arrayBytes(values) {
-    return align8(HEADER_BYTES + SLOT_BYTES * values);
+    return align8(HEADER_BYTES + OBJECT_SLOT_BYTES * values);
   }
 
   paramBindingBytes(binding, label) {
@@ -340,7 +340,7 @@ class Encoder {
     requireCondition(scalarBytes instanceof Uint8Array,
       `${label} scalar payload must be bytes`);
     if (fields.length === 0 && scalarBytes.length === 0) return immediate(tag);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * fields.length +
+    const bytes = align8(HEADER_BYTES + OBJECT_SLOT_BYTES * fields.length +
       scalarBytes.length);
     const address = this.allocate(bytes, label);
     const view = new DataView(this.memory.buffer);
@@ -354,16 +354,16 @@ class Encoder {
       aux3: scalarBytes.length,
     });
     fields.forEach((field, index) =>
-      writeWord(view, address + HEADER_BYTES + SLOT_BYTES * index, field));
+      writeWord(view, address + HEADER_BYTES + OBJECT_SLOT_BYTES * index, field));
     new Uint8Array(this.memory.buffer,
-      address + HEADER_BYTES + SLOT_BYTES * fields.length,
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES * fields.length,
       scalarBytes.length).set(scalarBytes);
     return address;
   }
 
   array(values, label) {
     requireCondition(Array.isArray(values), `${label} must be an array`);
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * values.length);
+    const bytes = align8(HEADER_BYTES + OBJECT_SLOT_BYTES * values.length);
     const address = this.allocate(bytes, label);
     const view = new DataView(this.memory.buffer);
     writeHeader(view, address, {
@@ -376,7 +376,7 @@ class Encoder {
       aux2: values.length,
     });
     values.forEach((value, index) =>
-      writeWord(view, address + HEADER_BYTES + SLOT_BYTES * index, value));
+      writeWord(view, address + HEADER_BYTES + OBJECT_SLOT_BYTES * index, value));
     return address;
   }
 
@@ -508,11 +508,7 @@ function readHeader(view, word, label) {
 }
 
 function readWord(view, address, label) {
-  const result = readU32(view, address, label);
-  const padding = readU32(view, address + 4, label);
-  requireCondition(padding === 0,
-    `${label} has nonzero slot padding ${padding} at ${address} (word ${result})`);
-  return result;
+  return readU32(view, address, label);
 }
 
 function readConstructor(view, word, tag, fields, scalarBytes, label) {
@@ -527,9 +523,9 @@ function readConstructor(view, word, tag, fields, scalarBytes, label) {
   `${label} has an unexpected constructor layout`);
   return {
     fields: Array.from({ length: fields }, (_, index) =>
-      readWord(view, header.address + HEADER_BYTES + SLOT_BYTES * index,
+      readWord(view, header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
         `${label} field ${index}`)),
-    scalarAddress: header.address + HEADER_BYTES + SLOT_BYTES * fields,
+    scalarAddress: header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * fields,
   };
 }
 
@@ -541,7 +537,7 @@ function readNatural(view, word, label) {
   let value = 0n;
   for (let index = header.aux1 - 1; index >= 0; --index) {
     value = (value << 64n) + view.getBigUint64(
-      header.address + HEADER_BYTES + SLOT_BYTES * index, true);
+      header.address + HEADER_BYTES + LIMB_BYTES * index, true);
   }
   return value;
 }
@@ -567,10 +563,10 @@ function readArray(view, word, label, maximumNodes) {
   const header = readHeader(view, word, label);
   requireCondition(header.kind === KIND.opaque && header.aux0 === ARRAY_MARKER &&
     header.aux1 <= maximumNodes && header.aux2 >= header.aux1 &&
-    HEADER_BYTES + SLOT_BYTES * header.aux1 <= header.bytes,
+    HEADER_BYTES + OBJECT_SLOT_BYTES * header.aux1 <= header.bytes,
   `${label} is not a resident Array`);
   return Array.from({ length: header.aux1 }, (_, index) =>
-    readWord(view, header.address + HEADER_BYTES + SLOT_BYTES * index,
+    readWord(view, header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
       `${label}[${index}]`));
 }
 
@@ -616,22 +612,23 @@ function allocatePersistentStateSlot(writer) {
     writeWord(view, address + HEADER_BYTES, naturalAddresses[3 + index]);
     return address;
   });
-  const stateAddress = writer.allocate(88, "persistent PlayerState");
+  const stateBytes = writer.ctorBytes(6, 3);
+  const stateAddress = writer.allocate(stateBytes, "persistent PlayerState");
   view = new DataView(writer.memory.buffer);
   writeHeader(view, stateAddress, {
     kind: KIND.constructor,
-    bytes: 88,
+    bytes: stateBytes,
     aux0: 0,
     aux1: 6,
     aux3: 3,
   });
   writeWord(view, stateAddress + HEADER_BYTES, naturalAddresses[0]);
-  writeWord(view, stateAddress + HEADER_BYTES + SLOT_BYTES, naturalAddresses[1]);
-  writeWord(view, stateAddress + HEADER_BYTES + 2 * SLOT_BYTES, immediate(0));
-  writeWord(view, stateAddress + HEADER_BYTES + 3 * SLOT_BYTES,
+  writeWord(view, stateAddress + HEADER_BYTES + OBJECT_SLOT_BYTES, naturalAddresses[1]);
+  writeWord(view, stateAddress + HEADER_BYTES + 2 * OBJECT_SLOT_BYTES, immediate(0));
+  writeWord(view, stateAddress + HEADER_BYTES + 3 * OBJECT_SLOT_BYTES,
     naturalAddresses[2]);
-  writeWord(view, stateAddress + HEADER_BYTES + 4 * SLOT_BYTES, immediate(0));
-  writeWord(view, stateAddress + HEADER_BYTES + 5 * SLOT_BYTES, immediate(0));
+  writeWord(view, stateAddress + HEADER_BYTES + 4 * OBJECT_SLOT_BYTES, immediate(0));
+  writeWord(view, stateAddress + HEADER_BYTES + 5 * OBJECT_SLOT_BYTES, immediate(0));
   return Object.freeze({
     stateAddress,
     naturalAddresses,
@@ -707,11 +704,11 @@ function copyPlayerStateToSlot(view, word, slot, label) {
   }
   writeWord(view, slot.stateAddress + HEADER_BYTES,
     naturalWords[0]);
-  writeWord(view, slot.stateAddress + HEADER_BYTES + SLOT_BYTES,
+  writeWord(view, slot.stateAddress + HEADER_BYTES + OBJECT_SLOT_BYTES,
     naturalWords[1]);
-  writeWord(view, slot.stateAddress + HEADER_BYTES + 2 * SLOT_BYTES,
+  writeWord(view, slot.stateAddress + HEADER_BYTES + 2 * OBJECT_SLOT_BYTES,
     startTimeBits === null ? immediate(0) : slot.floatSomeAddress);
-  writeWord(view, slot.stateAddress + HEADER_BYTES + 3 * SLOT_BYTES,
+  writeWord(view, slot.stateAddress + HEADER_BYTES + 3 * OBJECT_SLOT_BYTES,
     naturalWords[2]);
   if (naturalWords[3] !== null) {
     writeWord(view, slot.naturalSomeAddresses[0] + HEADER_BYTES,
@@ -721,11 +718,11 @@ function copyPlayerStateToSlot(view, word, slot, label) {
     writeWord(view, slot.naturalSomeAddresses[1] + HEADER_BYTES,
       naturalWords[4]);
   }
-  writeWord(view, slot.stateAddress + HEADER_BYTES + 4 * SLOT_BYTES,
+  writeWord(view, slot.stateAddress + HEADER_BYTES + 4 * OBJECT_SLOT_BYTES,
     naturals[3] === null ? immediate(0) : slot.naturalSomeAddresses[0]);
-  writeWord(view, slot.stateAddress + HEADER_BYTES + 5 * SLOT_BYTES,
+  writeWord(view, slot.stateAddress + HEADER_BYTES + 5 * OBJECT_SLOT_BYTES,
     naturals[4] === null ? immediate(0) : slot.naturalSomeAddresses[1]);
-  const stateScalars = slot.stateAddress + HEADER_BYTES + 6 * SLOT_BYTES;
+  const stateScalars = slot.stateAddress + HEADER_BYTES + 6 * OBJECT_SLOT_BYTES;
   view.setUint8(stateScalars, playback);
   view.setUint8(stateScalars + 1, loopExitPending);
   view.setUint8(stateScalars + 2, loopAfterTarget);
