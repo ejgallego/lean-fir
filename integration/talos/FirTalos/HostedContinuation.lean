@@ -129,7 +129,8 @@ theorem CodeImage.advance_let {n : Nat}
       terminal (classifyHeapTrap (viewEvents view) fallback) target.wasmModule hosts.env law
     Nonempty (SegmentAdvance (target := machine)
       (CodeImage mod tables seed ctx source fn labels stack outer frames view event)
-      next time before) := by
+      next time before) ∧
+      next.frames = st.frames ∧ next.rt.globals = st.rt.globals := by
   intro machine
   obtain ⟨initial, pc, fs⟩ := before
   obtain ⟨trace, world, saved, sc', body, code, program, ls, m, state, ok, emitted,
@@ -147,8 +148,11 @@ theorem CodeImage.advance_let {n : Nat}
   suffices localRun : Nonempty (SegmentAdvance (target := machine) result next time
       ⟨initial, .running ls (first ++ (last ++ outer)), frames⟩) by
     obtain ⟨segment, begins, starts, related⟩ := localRun
-    exact ⟨segment, begins, starts,
-      reenter trace world continued final same ext related⟩
+    refine ⟨⟨segment, begins, starts,
+      reenter trace world continued final same ext related⟩, ?_⟩
+    obtain ⟨_, _, _, bound, _⟩ := related
+    rw [bound]
+    exact ⟨rfl, rfl⟩
   cases kind with
   | literal l rhs =>
     exact literal_segment small reached ctrl rhs step compiled adapted resolved emit heap
@@ -290,17 +294,21 @@ theorem CodeImage.advance {n : Nat}
     (time : Nat) :
     Nonempty (RankedAdvance (target := localMachine finish trap imported)
       (CodeImage mod tables seed ctx source fn labels stack outer frames id eventRel)
-      codeRank st next time before) := by
+      codeRank st next time before) ∧
+      next.frames = st.frames ∧ next.rt.globals = st.rt.globals := by
   cases kind with
   | binding ctrl rhs =>
-    obtain ⟨move⟩ := current.advance_let (isAtomic := hostedAtomic) (terminal := finish)
+    obtain ⟨⟨move⟩, stable⟩ := current.advance_let (isAtomic := hostedAtomic) (terminal := finish)
       (fallback := trap) ctrl rhs accepted admissible entryArgs owned small reached step
       adapted resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
       (targetTraceStepLaw imported) time
-    exact ⟨.ofSegment move⟩
+    exact ⟨⟨.ofSegment move⟩, stable⟩
   | persistent ctrl skip =>
     obtain ⟨same, less⟩ := current.elided ctrl skip step
-    exact ⟨.erased less same⟩
+    have eq := (skip.source_step ctrl step).1
+    refine ⟨⟨.erased less same⟩, ?_⟩
+    rw [eq]
+    exact ⟨rfl, rfl⟩
 
 /-- Any nonempty finite sequence of these bindings and persistent updates
 executes as one actual target interval. Successful execution at the final
@@ -324,7 +332,8 @@ theorem CodeImage.advance_prefix {n count : Nat}
     (time : Nat) :
     Nonempty (RankedAdvance (target := localMachine finish trap imported)
       (CodeImage mod tables seed ctx source fn labels stack outer frames id eventRel)
-      codeRank st next time before) := by
+      codeRank st next time before) ∧
+      next.frames = st.frames ∧ next.rt.globals = st.rt.globals := by
   induction count generalizing next with
   | zero =>
     rw [Spec.atTime, reached] at final
@@ -337,10 +346,10 @@ theorem CodeImage.advance_prefix {n count : Nat}
     | inl => rw [run] at final; contradiction
     | inr middle =>
       rw [run] at final
-      obtain ⟨earlier⟩ := ih run (fun i le => domain i (Nat.le_succ_of_le le))
-      obtain ⟨one⟩ := advance (finish := finish) (trap := trap) accepted admissible entryArgs
+      obtain ⟨⟨earlier⟩, fs, gs⟩ := ih run (fun i le => domain i (Nat.le_succ_of_le le))
+      obtain ⟨⟨one⟩, fs', gs'⟩ := advance (finish := finish) (trap := trap) accepted admissible entryArgs
         owned small adapted resolved imported earlier.related run final
         (domain _ (Nat.le_refl _) _ run) earlier.last
-      exact ⟨earlier.append one⟩
+      exact ⟨⟨earlier.append one⟩, fs'.trans fs, gs'.trans gs⟩
 
 end FirTalos.HostedSteps
