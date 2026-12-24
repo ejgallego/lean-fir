@@ -361,15 +361,27 @@ async function runHostCase(module, descriptor, args, drain) {
 const isHostCall = ({ overflow }) => overflow === undefined;
 const bytesOf = (events) => printed(events.map(({ bytes }) => bytes));
 
+/**
+ * The first read of `hostAlternate` fails and lends its default. Native Lean
+ * takes a share of that default which nobody releases; the module does not
+ * (FIR-BUG-wasm-none-array-get-bang-borrowed-default-leak).
+ */
+function withoutLeakedDefault({ output, messages: reported }) {
+  if (output === "") return { output, messages: reported };
+  const spare = `${hex(encode("fallback"))}:`;
+  assert.equal(output.split(`${spare}2`).length, 2, "native default references");
+  return { output: output.replace(`${spare}2`, `${spare}1`), messages: reported };
+}
+
 /** Reports alternate with calls of the one import, which the host may observe. */
 async function checkHostCalls(bytes, descriptor, native) {
   const module = await WebAssembly.compile(bytes);
   for (const ownership of ownerships) {
-    const complete = native("hostAlternate", ownership, "0");
+    const complete = withoutLeakedDefault(native("hostAlternate", ownership, "0"));
     for (const stop of ["0", "1", "2", "3", "4", "5"]) {
       const args = ["hostAlternate", ownership, stop];
       const label = args.join(" ");
-      const expected = native(...args);
+      const expected = withoutLeakedDefault(native(...args));
       // The C program logs host calls and messages to one stream.
       const drained = await runHostCase(module, descriptor, args, true);
       assert.deepEqual(bytesOf(drained.events), expected.messages, label);

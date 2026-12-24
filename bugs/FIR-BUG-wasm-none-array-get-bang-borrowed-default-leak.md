@@ -90,4 +90,6 @@ none
 `getBangOutOfBounds` retains the default only for `Array.get!Internal`, whose result
 is owned. `checkGetBangBounds` in `resident-array-client.mjs` checks both variants at
 every index: a borrowed default keeps its count, and an owned one gains one share.
-Native Lean still leaks the share.
+Native Lean still leaks the share, so `resident-panic-source-client.mjs` expects one
+share less than the native program for the default of the first read in
+`hostAlternate`.
