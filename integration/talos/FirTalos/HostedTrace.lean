@@ -33,9 +33,9 @@ theorem StoreObservationLaw.of_same
     (worldEq : after.host.runtime.world = before.host.runtime.world) :
     StoreObservationLaw before after := by
   constructor
-  · refine ⟨by simpa [traceEq], ?_⟩
+  · refine ⟨by simp [traceEq], ?_⟩
     intro i hiBefore hiAfter
-    simpa [traceEq]
+    simp [traceEq]
   · intro _
     exact worldEq
 
@@ -45,7 +45,7 @@ theorem StoreObservationLaw.of_push
     StoreObservationLaw before after := by
   constructor
   · constructor
-    · simpa [traceEq]
+    · simp [traceEq]
     · intro i hiBefore hiAfter
       have hiNe : i ≠ before.host.runtime.trace.size := Nat.ne_of_lt hiBefore
       have same : before.host.runtime.trace[i]? = after.host.runtime.trace[i]? := by
@@ -92,7 +92,7 @@ private theorem execOne_hostedAtomic_preserves_host
   cases inst <;> try (change false = true at accepted; cases accepted)
   · rename_i idx
     unfold Wasm.execOne at executed
-    cases h : locals.get idx <;> rw [h] at executed <;> cases executed <;> rfl
+    cases h : locals.get idx <;> rw [h] at executed <;> cases executed; rfl
   · rename_i idx
     unfold Wasm.execOne at executed
     cases hv : locals.values with
@@ -100,7 +100,7 @@ private theorem execOne_hostedAtomic_preserves_host
     | cons v vs =>
         rw [hv] at executed
         dsimp only at executed
-        cases hs : locals.set? idx v <;> rw [hs] at executed <;> cases executed <;> rfl
+        cases hs : locals.set? idx v <;> rw [hs] at executed <;> cases executed; rfl
   · unfold Wasm.execOne at executed; cases executed; rfl
   · unfold Wasm.execOne at executed; cases executed; rfl
   · unfold Wasm.execOne at executed
@@ -111,7 +111,7 @@ private theorem execOne_hostedAtomic_preserves_host
         cases v1 <;> try cases executed
         cases rest1 with
         | nil => cases executed
-        | cons v2 rest2 => cases v2 <;> cases executed <;> rfl
+        | cons v2 rest2 => cases v2 <;> cases executed; rfl
   · unfold Wasm.execOne at executed
     cases hv : locals.values with
     | nil => rw [hv] at executed; cases executed
@@ -120,7 +120,7 @@ private theorem execOne_hostedAtomic_preserves_host
         cases v1 <;> try cases executed
         cases rest1 with
         | nil => cases executed
-        | cons v2 rest2 => cases v2 <;> cases executed <;> rfl
+        | cons v2 rest2 => cases v2 <;> cases executed; rfl
   · unfold Wasm.execOne at executed; cases executed
 
 theorem hostedAtomic_observation
@@ -454,7 +454,7 @@ theorem targetStepWithTerminal_sound
               | some imp =>
                   rw [found] at step
                   cases executed : Wasm.execOne 1 mod store locals (.call id) env <;>
-                    rw [executed] at step <;> try cases step
+                    rw [executed] at step <;> cases step
                   exact .importedCall found executed
               | none =>
                   rw [found] at step
@@ -470,7 +470,7 @@ theorem targetStepWithTerminal_sound
               split at step
               · rename_i accepted
                 cases executed : Wasm.execOne 1 mod store locals _ env <;>
-                  rw [executed] at step <;> try cases step
+                  rw [executed] at step <;> cases step
                 exact .atomic (hostedAtomic_emitted accepted) executed
               · cases step
 
