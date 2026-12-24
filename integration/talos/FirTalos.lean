@@ -130,6 +130,12 @@ import FirTalos.HostedUpdateSteps
 import FirTalos.HostedBalancedRC
 import FirTalos.HostedDirectCall
 import FirTalos.HostedDirectCallContract
+import FirTalos.HostedCacheContract
+import FirTalos.HostedClosureCreateAdvance
+import FirTalos.HostedClosureReturned
+import FirTalos.HostedClosureSaturatedAdvance
+import FirTalos.HostedClosureUnaryContract
+import FirTalos.HostedClosureUnderAdvance
 import FirTalos.ResidentIncrement
 import FirTalos.ResidentArrayReads
 import FirTalos.ResidentArrayOwned
