@@ -8,6 +8,7 @@ import Fir.Compiler.RuntimeOps
 import Fir.Compiler.Simulation
 import Fir.Compiler.Primitives
 import Fir.Compiler.PrimitiveString
+import Fir.Compiler.LiveBoundary
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapResult
 import Fir.Compiler.HeapClosures
