@@ -1393,4 +1393,63 @@ theorem initializerResultKind_of_validateModule
       have resultPresent : 0 < signature.results.size := by omega
       exact ⟨signature.results[0], by simp [resultPresent]⟩
 
+/-! ### The module inputs to indexed function validation -/
+
+section
+variable {left right : Module}
+
+private def under (idx : CheckIndex) (m : Module) (f : Function)
+    (ls : List LabelTarget) : CheckContext :=
+  {validationContext idx m f with labels := ls}
+
+set_option maxHeartbeats 3000000 in
+private theorem checkIndexed_eq (idx : CheckIndex) (f : Function)
+    (memory : left.memory = right.memory) (ls : List LabelTarget)
+    (stack : Option OperandStack) (code : List Instruction) :
+    checkInstructions (under idx left f ls) stack code =
+      checkInstructions (under idx right f ls) stack code := by
+  cases code with
+  | nil => rfl
+  | cons op rest =>
+    have tail := fun stk => checkIndexed_eq idx f memory ls stk rest
+    have one : checkInstruction (under idx left f ls) stack op =
+        checkInstruction (under idx right f ls) stack op := by
+      cases op
+      case block label body =>
+        have nested := checkIndexed_eq idx f memory (⟨label,stack⟩ :: ls) stack body
+        simp only [checkInstruction, under] at nested ⊢
+        rw [nested]
+        rfl
+      case loop label body =>
+        have nested := checkIndexed_eq idx f memory (⟨label,stack⟩ :: ls) stack body
+        simp only [checkInstruction, under] at nested ⊢
+        rw [nested]
+        rfl
+      case ifElse a b =>
+        have thn := fun stk => checkIndexed_eq idx f memory ls stk a
+        have els := fun stk => checkIndexed_eq idx f memory ls stk b
+        simp only [checkInstruction, thn, els]
+        rfl
+      all_goals
+        first
+        | rfl
+        | (cases left; cases right; cases memory; rfl)
+    simp only [checkInstructions_cons, one, tail]
+termination_by sizeOf code
+decreasing_by all_goals simp_wf; omega
+
+/-- Replacing other function bodies cannot affect the indexed validator
+when the lookup tables and memory are preserved. Includes error results. -/
+theorem validateFunction_context_eq (f : Function)
+    (index : left.checkIndex = right.checkIndex) (memory : left.memory = right.memory) :
+    validateFunction left f = validateFunction right f := by
+  have same := checkIndexed_eq right.checkIndex f memory [] (some []) f.body
+  unfold validateFunction validateFunctionWithIndex
+  rw [index]
+  change checkInstructions (validationContext right.checkIndex left f) (some []) f.body =
+    checkInstructions (validationContext right.checkIndex right f) (some []) f.body at same
+  simp only [same]
+
+end
+
 end Fir.Wasm
