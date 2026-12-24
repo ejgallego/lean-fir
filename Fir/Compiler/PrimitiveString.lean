@@ -590,6 +590,126 @@ theorem StringDecEqSignature.request_wellFormed {m : Spec.Module}
       [.object (.heap i), .object (.heap j)]).reverse, ?_⟩
     simpa [StringDecEqSignature.request, paramsEq] using inputs.bind
 
+private theorem checked_object_arg {v w : Spec.Value .bits32}
+    (ok : Spec.checkedValue v .object = .ok w) : ∃ i, v = .object (.heap i) := by
+  cases v with
+  | object ref =>
+    cases ref with
+    | heap i => exact ⟨i, rfl⟩
+    | tagged => contradiction
+  | erased | scalar => contradiction
+
+private theorem two_object_args {args : Array (Spec.Value .bits32)}
+    {p q : Spec.Param} {env : Spec.Env .bits32}
+    (left : ImpureType.ofExpr? p.type = some .object)
+    (right : ImpureType.ofExpr? q.type = some .object)
+    (ok : Spec.bindParams [] #[p, q] args = .ok env) :
+    ∃ i j, args = #[.object (.heap i), .object (.heap j)] := by
+  have size : args.size = 2 := by
+    unfold Spec.bindParams at ok
+    obtain ⟨_, valid, _⟩ := Spec.bind_ok ok
+    exact (eq_of_beq (Spec.ensure_ok valid)).symm
+  have pair : ∃ v w, args = #[v, w] := by
+    have len : args.toList.length = 2 := by simpa using size
+    apply (show (∃ v w, args.toList = [v, w]) → _ from fun ⟨v, w, h⟩ =>
+      ⟨v, w, Array.toList_inj.mp h⟩)
+    generalize args.toList = xs at len ⊢
+    match xs with
+    | [v, w] => exact ⟨v, w, rfl⟩
+    | [] | [_] | _ :: _ :: _ :: _ => simp at len
+  obtain ⟨v, w, rfl⟩ := pair
+  unfold Spec.bindParams at ok
+  rw [show Spec.ensure .fir (#[p,q].size == #[v,w].size) = .ok () by rfl] at ok
+  have one : Std.Stream.next? (Std.toStream #[v,w]) =
+      some (v, (Std.toStream #[v,w]).drop 1) := rfl
+  have two : Std.Stream.next? ((Std.toStream #[v,w]).drop 1) =
+      some (w, ((Std.toStream #[v,w]).drop 1).drop 1) := rfl
+  simp only [← Array.forIn_toList, one, List.forIn_cons, left, right,
+    Spec.need, Bind.bind, Except.bind, pure, Except.pure] at ok
+  cases a : Spec.checkedValue v .object with
+  | error => rw [a] at ok; contradiction
+  | ok x =>
+    simp only [a, two] at ok
+    cases b : Spec.checkedValue w .object with
+    | error => rw [b] at ok; contradiction
+    | ok y =>
+      obtain ⟨i, rfl⟩ := checked_object_arg a
+      obtain ⟨j, rfl⟩ := checked_object_arg b
+      exact ⟨i, j, rfl⟩
+
+/-- The module declaration determines all well-formed requests, including
+the types of both arguments. No call-site shape hypothesis remains. -/
+theorem StringDecEqSignature.domain {m : Spec.Module} (sig : StringDecEqSignature m) :
+    StringDecEqRequestDomain m := by
+  intro req wf name
+  obtain ⟨_, d, found, _, params, type, io, mode, env, bind⟩ := wf
+  rw [name, sig.present] at found
+  cases found
+  rw [name, sig.privateIO] at io
+  rw [name, sig.ownedResult] at mode
+  rw [sig.result] at type
+  obtain ⟨p, q, eq, bp, bq, pty, qty⟩ := sig.params
+  rw [eq] at params
+  rw [params] at bind
+  obtain ⟨i, j, args⟩ := two_object_args pty qty bind
+  refine ⟨io.symm, ?_, .heap i, .heap j, args⟩
+  simp [stringEqRequestShape, name, (Option.some.inj type).symm, mode.symm,
+    params, stringPairParams, bp, bq]
+
+private theorem stringReply (name : Name) (args : Array ConcreteValue) (mem : MemoryState)
+    (w : Nat) :
+    (∃ s, stringDecEqTargetOracle name args mem w = .refuse s) ∨
+      ∃ v, stringDecEqTargetOracle name args mem w = .ok v mem w none := by
+  unfold stringDecEqTargetOracle
+  split
+  · obtain ⟨xs⟩ := args
+    match xs with
+    | [x, y] =>
+      cases x <;> cases y <;> try exact .inl ⟨_, rfl⟩
+      rename_i i j
+      let clean := fun reply : TargetReply =>
+        (∃ s, reply = .refuse s) ∨ ∃ v, reply = .ok v mem w none
+      change clean (match readStringPayload mem i, readStringPayload mem j with
+        | .ok u, .ok v => .ok (.word32 (Word32.ofUInt8 (if u == v then 1 else 0))) mem w none
+        | _, _ => .refuse "String.decEq: expected two live String objects")
+      cases readStringPayload mem i <;> cases readStringPayload mem j <;>
+        first | exact .inl ⟨_, rfl⟩ | exact .inr ⟨_, rfl⟩
+    | [] => exact .inl ⟨_, rfl⟩
+    | [_] => exact .inl ⟨_, rfl⟩
+    | _ :: _ :: _ :: _ => exact .inl ⟨_, rfl⟩
+  · exact .inl ⟨_, rfl⟩
+
+/-- This oracle pair neither exhausts nor advances the heap cursor.
+Refusals for other names and malformed arguments are included. -/
+theorem stringDecEq_frugal {m : Spec.Module} {H : HeapRelation} :
+    Frugal m H stringDecEqMeaning stringDecEqTargetOracle := by
+  intro req h mem am args w _ _ _
+  constructor
+  · intro e
+    rcases stringReply req.name args mem w with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> intro h <;> cases h
+  · intro v h' w' report x mem' z e a b
+    have source : h' = h := by
+      unfold stringDecEqMeaning at a
+      split at a
+      · split at a <;> cases a
+        rfl
+      · contradiction
+    have target : mem' = mem := by
+      rcases stringReply req.name args mem w with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] at b <;> cases b
+      rfl
+    rw [source, target]
+    exact Nat.le_refl _
+
+/-- The two-borrowed-object signature suffices for an admissible, frugal
+host pair for the fixed String equality table on the live address domain. -/
+theorem StringDecEqSignature.hosts {m : Spec.Module} (sig : StringDecEqSignature m)
+    (tables : ClosureTables) :
+    Hosts m stringDecEqPrimitives (LiveMappedHeapRel tables)
+      stringDecEqMeaning stringDecEqTargetOracle ∧
+    Frugal m (LiveMappedHeapRel tables) stringDecEqMeaning stringDecEqTargetOracle :=
+  ⟨⟨stringDecEqPrimitives.admissible m, fun _ _ _ _ _ => rfl,
+    stringDecEqOracleRel_liveMapped sig.domain⟩, stringDecEq_frugal⟩
+
 /-- Concrete contract counterexample: `OracleRel` admits two requests whose
 source arguments differ only by a dead heap location, while `TraceRel` maps
 both argument arrays to the same concrete words. One source call succeeds and
