@@ -321,6 +321,184 @@ def rewriteFunction (function : Function) : Function × Nat :=
     let body := if bodyFallsThrough then body ++ [.ret] else body
     ({ function with body := [.loop loopLabel body] }, count)
 
+/--
+Turn direct self calls in Wasm tail position into parameter reassignment,
+non-parameter-local reinitialization, and a branch to a structured
+function-body loop. This keeps the standard Wasm MVP instruction set while
+making native call-stack usage independent of the number of tail-recursive
+steps. Reinitializing locals preserves the fresh zeroed locals supplied by a
+real Wasm call.
+
+The pass recognizes both the direct `call; return` form and Lean final LCNF's
+single-result `call; local.set; local.get; return` round trip. It validates the
+symbolic module on both sides of the rewrite.
+-/
+def eliminateDirectSelfCalls (module : Module) (validate : Bool := true) :
+    Except String Result := do
+  if validate then
+    match Fir.Wasm.validateModule module with
+    | .ok () => pure ()
+    | .error error => throw s!"tail-call input module is invalid: {repr error}"
+  let (functions, count) := module.functions.foldl
+    (init := (#[], 0)) fun (functions, count) function =>
+      let (function, rewritten) := rewriteFunction function
+      (functions.push function, count + rewritten)
+  let result := { module with functions }
+  if validate then
+    match Fir.Wasm.validateModule result with
+    | .ok () => pure ()
+    | .error error => throw s!"tail-call output module is invalid: {repr error}"
+  return { module := result, rewrittenCalls := count }
+
+/-- A successful checked run validates the original module before rewriting. -/
+theorem validateInput_of_eliminateDirectSelfCalls
+    {module : Module} {result : Result}
+    (checked : eliminateDirectSelfCalls module true = .ok result) :
+    Fir.Wasm.validateModule module = .ok () := by
+  unfold eliminateDirectSelfCalls at checked
+  simp only [ite_true, Bind.bind, Except.bind] at checked
+  cases input : Fir.Wasm.validateModule module with
+  | error error => simp [input] at checked
+  | ok value => cases value; rfl
+
+/-- Every output returned by the checked tail-call pass passed the module
+validator after the rewrite. -/
+theorem validateOutput_of_eliminateDirectSelfCalls
+    {module : Module} {result : Result}
+    (checked : eliminateDirectSelfCalls module true = .ok result) :
+    Fir.Wasm.validateModule result.module = .ok () := by
+  unfold eliminateDirectSelfCalls at checked
+  simp only [ite_true, Bind.bind, Except.bind] at checked
+  cases input : Fir.Wasm.validateModule module with
+  | error error => simp [input] at checked
+  | ok _ =>
+      rw [input] at checked
+      let folded := module.functions.foldl
+        (init := (#[], 0)) fun (functions, count) function =>
+          let (function, rewritten) := rewriteFunction function
+          (functions.push function, count + rewritten)
+      let outputModule := { module with functions := folded.1 }
+      cases output : Fir.Wasm.validateModule outputModule with
+      | error error => rw [output] at checked; cases checked
+      | ok value =>
+          rw [output] at checked
+          injection checked with resultEq
+          cases resultEq
+          cases value
+          simpa [outputModule, folded] using output
+
+private def argument : FVarId := ⟨`argument⟩
+private def resultLocal : FVarId := ⟨`result⟩
+private def scratchLocal : FVarId := ⟨`scratch⟩
+private def exampleName : Name := `tail_recursive_example
+
+private def exampleFunction : Function := {
+  name := exampleName
+  params := #[(argument, .uint32)]
+  results := #[.uint32]
+  locals := #[(resultLocal, .uint32), (scratchLocal, .uint32)]
+  body := [
+    .localGet argument,
+    .i32Const .uint32 0,
+    .i32Eq,
+    .ifElse
+      [.localGet scratchLocal, .ret]
+      [.i32Const .uint32 1,
+        .localSet scratchLocal,
+        .localGet argument,
+        .i32Const .uint32 1,
+        .i32Sub,
+        .call (.declaration exampleName),
+        .localSet resultLocal,
+        .localGet resultLocal,
+        .ret]] }
+
+private def exampleModule : Module := {
+  imports := #[]
+  functions := #[exampleFunction]
+  exports := #[exampleName]
+  initializers := #[]
+  runtimeOperations := #[] }
+
+private def usizeArgument : FVarId := ⟨`usizeArgument⟩
+private def usizeScratch : FVarId := ⟨`usizeScratch⟩
+private def usizeExampleFunction : Function := {
+  name := `usize_tail_recursive_example
+  params := #[(usizeArgument, .usize)]
+  results := #[]
+  locals := #[(usizeScratch, .usize)]
+  body := [
+    .localGet usizeScratch,
+    .localSet usizeArgument,
+    .localGet usizeArgument,
+    .call (.declaration `usize_tail_recursive_example),
+    .ret] }
+
+private def usizeExampleModule : Module := {
+  imports := #[]
+  functions := #[usizeExampleFunction]
+  exports := #[`usize_tail_recursive_example]
+  initializers := #[]
+  runtimeOperations := #[] }
+
+private def fallthroughExampleArgument : FVarId := ⟨`fallthroughExampleArgument⟩
+private def fallthroughExampleFunction : Function := {
+  name := `tail_recursive_fallthrough_example
+  params := #[(fallthroughExampleArgument, .uint32)]
+  results := #[.uint32]
+  locals := #[]
+  body := [
+    .localGet fallthroughExampleArgument,
+    .i32Eqz,
+    .ifElse []
+      [.localGet fallthroughExampleArgument,
+        .call (.declaration `tail_recursive_fallthrough_example), .ret],
+    .i32Const .uint32 0] }
+
+private def fallthroughExampleModule : Module := {
+  imports := #[]
+  functions := #[fallthroughExampleFunction]
+  exports := #[`tail_recursive_fallthrough_example]
+  initializers := #[]
+  runtimeOperations := #[] }
+
+#guard match eliminateDirectSelfCalls exampleModule with
+  | .ok result =>
+      result.rewrittenCalls == 1 && match result.module.functions[0]!.body with
+        | [.loop loopLabel
+            [.localGet actualArgument, .i32Const .uint32 0, .i32Eq,
+              .ifElse _ elseBody]] =>
+            sameFVar actualArgument argument && elseBody ==
+              [.i32Const .uint32 1,
+                .localSet scratchLocal,
+                .localGet argument,
+                .i32Const .uint32 1,
+                .i32Sub,
+                .localSet argument,
+                .i32Const .uint32 0,
+                .localSet scratchLocal,
+                .br loopLabel]
+        | _ => false
+  | .error _ => false
+
+#guard zeroValue .object == [.i32Const .object 0]
+#guard zeroValue .uint64 == [.i64Const .uint64 0]
+#guard zeroValue .float32 == [.i32Const .uint32 0, .f32ReinterpretI32 .float32]
+#guard zeroValue .float == [.f64Const 0]
+#guard (localsNeedingInitialization exampleFunction).contains scratchLocal.name
+#guard (validateModule usizeExampleModule).isOk
+#guard match eliminateDirectSelfCalls usizeExampleModule with
+  | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
+  | .error _ => false
+#guard (validateModule fallthroughExampleModule).isOk
+#guard !functionBodyFallsThrough exampleFunction
+#guard functionBodyFallsThrough fallthroughExampleFunction
+#guard match eliminateDirectSelfCalls fallthroughExampleModule with
+  | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
+  | .error _ => false
+
+/-! ### Header preservation and validation of the restart code -/
+
 /-- Tail-call rewriting preserves the function's validation context; only its
 body field changes. -/
 theorem rewriteFunction_preservesHeader (function : Function) :
@@ -746,183 +924,6 @@ private theorem restartInstructions_checked
       rw [branchChecked]
       rfl
 
-
-/--
-Turn direct self calls in Wasm tail position into parameter reassignment,
-non-parameter-local reinitialization, and a branch to a structured
-function-body loop. This keeps the standard Wasm MVP instruction set while
-making native call-stack usage independent of the number of tail-recursive
-steps. Reinitializing locals preserves the fresh zeroed locals supplied by a
-real Wasm call.
-
-The pass recognizes both the direct `call; return` form and Lean final LCNF's
-single-result `call; local.set; local.get; return` round trip. It validates the
-symbolic module on both sides of the rewrite.
--/
-def eliminateDirectSelfCalls (module : Module) (validate : Bool := true) :
-    Except String Result := do
-  if validate then
-    match Fir.Wasm.validateModule module with
-    | .ok () => pure ()
-    | .error error => throw s!"tail-call input module is invalid: {repr error}"
-  let (functions, count) := module.functions.foldl
-    (init := (#[], 0)) fun (functions, count) function =>
-      let (function, rewritten) := rewriteFunction function
-      (functions.push function, count + rewritten)
-  let result := { module with functions }
-  if validate then
-    match Fir.Wasm.validateModule result with
-    | .ok () => pure ()
-    | .error error => throw s!"tail-call output module is invalid: {repr error}"
-  return { module := result, rewrittenCalls := count }
-
-/-- A successful checked run validates the original module before rewriting. -/
-theorem validateInput_of_eliminateDirectSelfCalls
-    {module : Module} {result : Result}
-    (checked : eliminateDirectSelfCalls module true = .ok result) :
-    Fir.Wasm.validateModule module = .ok () := by
-  unfold eliminateDirectSelfCalls at checked
-  simp only [ite_true, Bind.bind, Except.bind] at checked
-  cases input : Fir.Wasm.validateModule module with
-  | error error => simp [input] at checked
-  | ok value => cases value; rfl
-
-/-- Every output returned by the checked tail-call pass passed the module
-validator after the rewrite. -/
-theorem validateOutput_of_eliminateDirectSelfCalls
-    {module : Module} {result : Result}
-    (checked : eliminateDirectSelfCalls module true = .ok result) :
-    Fir.Wasm.validateModule result.module = .ok () := by
-  unfold eliminateDirectSelfCalls at checked
-  simp only [ite_true, Bind.bind, Except.bind] at checked
-  cases input : Fir.Wasm.validateModule module with
-  | error error => simp [input] at checked
-  | ok _ =>
-      rw [input] at checked
-      let folded := module.functions.foldl
-        (init := (#[], 0)) fun (functions, count) function =>
-          let (function, rewritten) := rewriteFunction function
-          (functions.push function, count + rewritten)
-      let outputModule := { module with functions := folded.1 }
-      cases output : Fir.Wasm.validateModule outputModule with
-      | error error => rw [output] at checked; cases checked
-      | ok value =>
-          rw [output] at checked
-          injection checked with resultEq
-          cases resultEq
-          cases value
-          simpa [outputModule, folded] using output
-
-private def argument : FVarId := ⟨`argument⟩
-private def resultLocal : FVarId := ⟨`result⟩
-private def scratchLocal : FVarId := ⟨`scratch⟩
-private def exampleName : Name := `tail_recursive_example
-
-private def exampleFunction : Function := {
-  name := exampleName
-  params := #[(argument, .uint32)]
-  results := #[.uint32]
-  locals := #[(resultLocal, .uint32), (scratchLocal, .uint32)]
-  body := [
-    .localGet argument,
-    .i32Const .uint32 0,
-    .i32Eq,
-    .ifElse
-      [.localGet scratchLocal, .ret]
-      [.i32Const .uint32 1,
-        .localSet scratchLocal,
-        .localGet argument,
-        .i32Const .uint32 1,
-        .i32Sub,
-        .call (.declaration exampleName),
-        .localSet resultLocal,
-        .localGet resultLocal,
-        .ret]] }
-
-private def exampleModule : Module := {
-  imports := #[]
-  functions := #[exampleFunction]
-  exports := #[exampleName]
-  initializers := #[]
-  runtimeOperations := #[] }
-
-private def usizeArgument : FVarId := ⟨`usizeArgument⟩
-private def usizeScratch : FVarId := ⟨`usizeScratch⟩
-private def usizeExampleFunction : Function := {
-  name := `usize_tail_recursive_example
-  params := #[(usizeArgument, .usize)]
-  results := #[]
-  locals := #[(usizeScratch, .usize)]
-  body := [
-    .localGet usizeScratch,
-    .localSet usizeArgument,
-    .localGet usizeArgument,
-    .call (.declaration `usize_tail_recursive_example),
-    .ret] }
-
-private def usizeExampleModule : Module := {
-  imports := #[]
-  functions := #[usizeExampleFunction]
-  exports := #[`usize_tail_recursive_example]
-  initializers := #[]
-  runtimeOperations := #[] }
-
-private def fallthroughExampleArgument : FVarId := ⟨`fallthroughExampleArgument⟩
-private def fallthroughExampleFunction : Function := {
-  name := `tail_recursive_fallthrough_example
-  params := #[(fallthroughExampleArgument, .uint32)]
-  results := #[.uint32]
-  locals := #[]
-  body := [
-    .localGet fallthroughExampleArgument,
-    .i32Eqz,
-    .ifElse []
-      [.localGet fallthroughExampleArgument,
-        .call (.declaration `tail_recursive_fallthrough_example), .ret],
-    .i32Const .uint32 0] }
-
-private def fallthroughExampleModule : Module := {
-  imports := #[]
-  functions := #[fallthroughExampleFunction]
-  exports := #[`tail_recursive_fallthrough_example]
-  initializers := #[]
-  runtimeOperations := #[] }
-
-#guard match eliminateDirectSelfCalls exampleModule with
-  | .ok result =>
-      result.rewrittenCalls == 1 && match result.module.functions[0]!.body with
-        | [.loop loopLabel
-            [.localGet actualArgument, .i32Const .uint32 0, .i32Eq,
-              .ifElse _ elseBody]] =>
-            sameFVar actualArgument argument && elseBody ==
-              [.i32Const .uint32 1,
-                .localSet scratchLocal,
-                .localGet argument,
-                .i32Const .uint32 1,
-                .i32Sub,
-                .localSet argument,
-                .i32Const .uint32 0,
-                .localSet scratchLocal,
-                .br loopLabel]
-        | _ => false
-  | .error _ => false
-
-#guard zeroValue .object == [.i32Const .object 0]
-#guard zeroValue .uint64 == [.i64Const .uint64 0]
-#guard zeroValue .float32 == [.i32Const .uint32 0, .f32ReinterpretI32 .float32]
-#guard zeroValue .float == [.f64Const 0]
-#guard (localsNeedingInitialization exampleFunction).contains scratchLocal.name
-#guard (validateModule usizeExampleModule).isOk
-#guard match eliminateDirectSelfCalls usizeExampleModule with
-  | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
-  | .error _ => false
-#guard (validateModule fallthroughExampleModule).isOk
-#guard !functionBodyFallsThrough exampleFunction
-#guard functionBodyFallsThrough fallthroughExampleFunction
-#guard match eliminateDirectSelfCalls fallthroughExampleModule with
-  | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
-  | .error _ => false
-
 /-! ### Agreement of assignment analysis with validated control flow -/
 
 private def FlowAgrees (a : AssignmentFlow) (f : Flow) : Prop :=
@@ -983,7 +984,6 @@ private theorem join_agrees {a : AssignmentFlow} {f : Flow} (ok : FlowAgrees a f
   simp only [FlowAgrees, exits_eq, escaping_eq, ok.1, ok.2]
   split <;> simp_all
 
-
 private theorem checkBind {α β : Type} {act : Except SymbolicError α}
     {k : α → Except SymbolicError β} {b : β}
     (ok : (act >>= k) = .ok b) : ∃ a, act = .ok a ∧ k a = .ok b := by
@@ -1034,7 +1034,6 @@ private theorem loop_agrees {a : AssignmentFlow}
       simp only [checkInstruction, inner, fall, val, Bool.false_eq_true, ↓reduceIte,
         bind, Except.bind, pure, Except.pure] at ok <;> cases ok
     simp [FlowAgrees, matchBody.1, matchBody.2, escaping_eq, fall]
-
 
 private theorem merge_some (name : Name) {l r merged : Option OperandStack}
     (ok : mergeFallthrough name l r = .ok merged) :
@@ -1124,7 +1123,6 @@ private theorem instruction_agrees (names assigned needs : FVarNames)
     · cases ok
   all_goals exact False.elim (simple trivial)
 
-
 private theorem instructions_agree (names assigned needs : FVarNames)
     (context : CheckContext) (stack : OperandStack) (code : List Instruction) (flow : Flow)
     (ok : checkInstructions context (some stack) code = .ok flow) :
@@ -1178,7 +1176,6 @@ private theorem functionBodyFallsThrough_of_checked
     functionBodyFallsThrough f = flow.fallthrough.isSome := by
   unfold functionBodyFallsThrough
   exact (instructions_agree _ _ _ _ _ _ _ checked).1
-
 
 /-! ### Label preservation and validation of the enclosing loop -/
 
@@ -1290,7 +1287,6 @@ private theorem rewrite_labels (f : Function) (label : FVarId) (code : List Inst
 termination_by sizeOf code
 decreasing_by all_goals subst_vars <;> simp_wf <;> omega
 
-
 private theorem checkFinalReturn {ctx : CheckContext} {stk : Option OperandStack}
     {ops : List Instruction} {fl : Flow} {s : OperandStack}
     (ok : checkInstructions ctx stk ops = .ok fl)
@@ -1328,7 +1324,6 @@ private theorem checkWrapper {ctx : CheckContext} {label : FVarId}
     simp [onlyRestart b mem]
   simp only [checkInstructions_cons, checkInstruction, checked,bind, Except.bind, noFall, caught]
   rfl
-
 
 /-! ### The validated tail has exactly the parameter stack -/
 
@@ -1412,7 +1407,6 @@ private theorem roundTripHeight (ctx : CheckContext) (x : FVarId) :
       rw [(popShape pop).1]
       simpa using size
 
-
 /-- Returning the declared number of results forces every operand
 below this self-call's arguments to have been consumed already. -/
 private theorem tailArguments {ctx : CheckContext} {f : Function}
@@ -1442,7 +1436,6 @@ private theorem tailArguments {ctx : CheckContext} {f : Function}
     simp only [List.length_append, Array.length_toList, Function.signature, same] at size
     have matchesArgs := (popShape pop).2 (by omega)
     simpa only [Function.signature, Array.toList_map] using matchesArgs
-
 
 private abbrev insideRestart (m : Module) (f : Function) : CheckContext :=
   {validationContext m.checkIndex m f with labels := [⟨freshLoopLabel f, some []⟩]}
@@ -1615,8 +1608,7 @@ def RestartContextValid (function : Function) (loopLabel : FVarId)
     context.localKind? localEntry.1 = some localEntry.2)
 
 /-- The two recognized direct suffixes are the only nonrecursive cases of
-the `rewriteInstructions` induction. The helper lemmas in the tail-call
-proof lane discharge these laws from each suffix's successful source check. -/
+the `rewriteInstructions` induction that can replace a suffix with a restart. -/
 structure DirectTailCallTransferLaws (function : Function) (loopLabel : FVarId) : Prop where
   callRet : ∀ {context : CheckContext} {stack : Option OperandStack} {before : Flow},
     RestartContextValid function loopLabel context →
@@ -1682,7 +1674,6 @@ theorem loopTransfer {context : CheckContext} {stack : Option OperandStack}
     try simp_all only [↓reduceIte]
     refine ⟨_,rfl,rfl,?_⟩
     exact fun _ h => branchNameMem_filter_transfer agree h
-
 
 /-- Both arms are checked at the popped condition stack. Their identical
 fallthrough stacks give the same merge and final stack check, and branch
@@ -1785,8 +1776,6 @@ private theorem freshIfElse_bodies {loopLabel : FVarId}
   · change (boundLabels elseBody).any (sameFVar loopLabel) = false
     exact thenElse.2
 
-
-
 /-- The surrounding loop provides the restart target, the validated
 index resolves the self-call, and the parameter and local rows keep
 their declared kinds under the new label. -/
@@ -1836,7 +1825,6 @@ private theorem closeRestart {label : FVarId} {before after : Flow}
   have escaped := (agrees.2 b.name different).mpr (List.mem_map.mpr ⟨_,member,rfl⟩)
   simp [closed] at escaped
 
-
 /-! ### The checked and unchecked executable passes -/
 
 private def rewriteStep (acc : Array Function × Nat) (f : Function) : Array Function × Nat :=
@@ -1875,7 +1863,6 @@ private theorem runBoth (m : Module)
     | .ok () => Except.ok result
     | .error error => Except.error s!"tail-call output module is invalid: {repr error}") = _
   rw [valid]
-
 
 /-! ### The module tables depend only on preserved function data -/
 
@@ -2114,7 +2101,5 @@ theorem rewriteFunctions_preservesCheckIndex (module : Module) :
   intro calls function
   rcases rewriteFunction_preservesHeader function with ⟨name, params, results, _locals⟩
   simp [Function.signature, name, params, results]
-
-
 
 end Fir.Wasm.Emit.TailCall
