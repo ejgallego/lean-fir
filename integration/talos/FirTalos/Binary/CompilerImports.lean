@@ -14,11 +14,325 @@ open FirTalos.Binary.BinaryRoundTrip.ClosedBinary
 open private functionEncodeContext IndexAgreement from FirTalos.Binary.RoundTrip
 open private Context from Fir.Wasm.Emit.Binary
 open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
-open private encodeCore from Fir.Wasm.Emit.Binary
-open private EncodeIndex EncodeIndex.functionTargets buildEncodeIndex encodeExport
+open private encodeCore encodeU32 encodeSection from Fir.Wasm.Emit.Binary
+open private EncodeIndex EncodeIndex.functionTargets buildEncodeIndex encodeExport encodeFunctionBody
   from Fir.Wasm.Emit.Binary
 open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport
 open private throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
+open private encodeValidated_sections emittedSections emittedChoices selectSections frameSections
+  decodeSection_production
+  from FirTalos.Binary.RoundTrip
+open private Sections Sections.imports parseSection readSections assemble
+  from FirTalos.Binary.Decoder
+open private Sections.mk from FirTalos.Binary.Decoder
+open private imports from FirTalos.Binary.Decoder
+
+private def emptySections : Sections := Sections.mk [] [] [] [] [] [] [] none [] [] []
+
+private theorem byteNatLocal (value : Nat) (bounded : value < 256) :
+    (UInt8.ofNat value).toNat = value :=
+  UInt8.toNat_ofNat_of_lt bounded
+
+private theorem decodeLEBContinueLocal (signed : Bool) (width value : Nat)
+    (wide : 7 < width) (low : 128 ≤ value) (high : value < 256) (input : List UInt8) :
+    decodeLEB signed width (UInt8.ofNat value :: input) =
+      (decodeLEB signed (width - 7) input).map
+        (fun (upper, rest) => (value - 128 + 128 * upper, rest)) := by
+  rw [decodeLEB.eq_def]
+  simp only [byteNatLocal _ high, low, wide, if_pos]
+  cases decodeLEB signed (width - 7) input <;> rfl
+
+private theorem encodeU32ListLocal (value : Nat) :
+    (encodeU32 value).toList = encodeUnsigned value := by
+  induction value using Nat.strongRecOn with
+  | ind value ih =>
+      rw [encodeU32.eq_def, encodeUnsigned.eq_def]
+      split
+      · next small => simp [Nat.mod_eq_of_lt small]
+      · next large =>
+          have decreases : value / 128 < value := Nat.div_lt_self (by omega) (by decide)
+          simp [ih _ decreases]
+
+private theorem decodeLEB_noOk_of_large (width value : Nat)
+    (large : 2 ^ width ≤ value) (rest : List UInt8) :
+    ∀ result, decodeLEB false width (encodeUnsigned value ++ rest) ≠ .ok result := by
+  induction width using Nat.strongRecOn generalizing value rest with
+  | ind width ih =>
+      by_cases wide : 7 < width
+      · have valueLarge : 128 ≤ value := by
+          have pow : 128 ≤ 2 ^ width := by
+            have widthGe : 8 ≤ width := by omega
+            calc
+              128 = 2 ^ 7 := by norm_num
+              _ ≤ 2 ^ width := Nat.pow_le_pow_right (by decide) (by omega)
+          omega
+        have quotientLarge : 2 ^ (width - 7) ≤ value / 128 := by
+          have powEq : 2 ^ width = 128 * 2 ^ (width - 7) := by
+            have widthEq : width = 7 + (width - 7) := by omega
+            rw [widthEq, Nat.pow_add]
+            norm_num
+          omega
+        rw [encodeUnsigned.eq_def]
+        simp only [if_neg (show ¬value < 128 by omega), List.cons_append]
+        have byteBound : value % 128 + 128 < 256 := by omega
+        rw [decodeLEBContinueLocal false width (value % 128 + 128)
+          wide (by omega) byteBound (encodeUnsigned (value / 128) ++ rest)]
+        intro result
+        cases inner : decodeLEB false (width - 7)
+            (encodeUnsigned (value / 128) ++ rest) with
+        | error error =>
+            change (Except.error error : Except String (Nat × List UInt8)) ≠ .ok result
+            simp
+        | ok decoded =>
+            have impossible := ih (width - 7) (by omega) (value / 128)
+              quotientLarge rest decoded
+            exact False.elim (impossible inner)
+      · have narrow : width ≤ 7 := by omega
+        by_cases continuation : 128 ≤ value
+        · rw [encodeUnsigned.eq_def]
+          simp only [if_neg (show ¬value < 128 by omega), List.cons_append]
+          intro result decoded
+          rw [decodeLEB.eq_def] at decoded
+          have byteBound : value % 128 + 128 < 256 := by omega
+          simp only [byteNatLocal _ byteBound, show 128 ≤ value % 128 + 128 by omega,
+            show ¬(7 < width) by omega, if_pos, if_false] at decoded
+          simp at decoded
+        · have terminal : value < 128 := by omega
+          rw [encodeUnsigned.eq_def]
+          simp only [if_pos terminal, List.cons_append]
+          intro result decoded
+          rw [decodeLEB.eq_def] at decoded
+          have byteBound : value < 256 := by omega
+          simp only [byteNatLocal _ byteBound, show ¬(128 ≤ value) by omega,
+            Bool.false_eq_true, if_false] at decoded
+          have terminalTooLarge : ¬value < 2 ^ width := by omega
+          simp [terminalTooLarge] at decoded
+
+private theorem decodeSection_noOk_of_large (id : UInt8) (payload : Fir.Wasm.Emit.Bytes)
+    (rest : List UInt8) (large : 2 ^ 32 ≤ payload.size) :
+    ∀ result, decodeSection ((encodeSection id payload).toList ++ rest) ≠ .ok result := by
+  intro result success
+  have input : (encodeSection id payload).toList ++ rest =
+      id :: ((encodeU32 payload.size).toList ++ payload.toList ++ rest) := by
+    simp [encodeSection, Array.toList_append, List.append_assoc]
+  rw [input, decodeSection] at success
+  simp only [Bind.bind, StateT.bind, readByte, Except.bind, Pure.pure,
+    StateT.pure, Except.pure] at success
+  rw [encodeU32ListLocal] at success
+  have lengthBad := decodeLEB_noOk_of_large 32 payload.size large
+    (payload.toList ++ rest)
+  -- The decoder's size read is the first operation after consuming the id.
+  cases length : decodeU32 (encodeUnsigned payload.size ++ (payload.toList ++ rest)) with
+  | error error =>
+      rw [List.append_assoc, length] at success
+      cases success
+  | ok pair =>
+      rcases pair with ⟨count, tail⟩
+      have leb : decodeLEB false 32
+          (encodeUnsigned payload.size ++ (payload.toList ++ rest)) = .ok (count, tail) := by
+        simpa only [decodeU32] using length
+      exact False.elim (lengthBad (count, tail) leb)
+
+private theorem parseSection_preserves_imports (sections next : Sections) (id : UInt8)
+    (payload : List UInt8) (parsed : parseSection sections id payload = .ok next)
+    (notImport : id ≠ 2) : imports next = imports sections := by
+  unfold parseSection at parsed
+  split at parsed <;> try contradiction
+  all_goals
+    simp only [Bind.bind, Except.bind] at parsed
+    split at parsed
+    all_goals
+      cases parsed
+      all_goals rfl
+
+private theorem emittedSections_has_no_import (source : Fir.Wasm.Module)
+    (closed : source.imports = #[]) (fields : List (UInt8 × Fir.Wasm.Emit.Bytes))
+    (emitted : emittedSections source = .ok fields) :
+    ∀ payload, (2, payload) ∉ fields := by
+  unfold emittedSections at emitted
+  cases choiceResult : emittedChoices source with
+  | error error =>
+      rw [choiceResult] at emitted
+      change (Except.error error : Except EncodeError (List (UInt8 × Fir.Wasm.Emit.Bytes))) = .ok fields at emitted
+      cases emitted
+  | ok rows =>
+      have fieldsEq : selectSections rows = fields := by
+        rw [choiceResult] at emitted
+        change (Except.ok (selectSections rows) : Except EncodeError (List (UInt8 × Fir.Wasm.Emit.Bytes))) =
+          .ok fields at emitted
+        exact Except.ok.inj emitted
+      subst fields
+      unfold emittedChoices at choiceResult
+      cases exports : source.exports.toList.mapM (encodeExport (buildEncodeIndex source)) with
+      | error error =>
+          simp only [Bind.bind, Except.bind, exports] at choiceResult
+          cases choiceResult
+      | ok exportRows =>
+          cases code : source.functions.toList.mapM
+              (encodeFunctionBody source source.checkIndex (buildEncodeIndex source)) with
+          | error error =>
+              simp only [Bind.bind, Except.bind, exports, code] at choiceResult
+              cases choiceResult
+          | ok codeRows =>
+              cases memory : source.memory with
+              | none =>
+                  simp only [Bind.bind, Except.bind, exports, code, memory] at choiceResult
+                  have rowsEq := Except.ok.inj choiceResult
+                  subst rows
+                  intro payload member
+                  simp [selectSections, closed] at member
+              | some decl =>
+                  simp only [Bind.bind, Except.bind, exports, code, memory] at choiceResult
+                  have rowsEq := Except.ok.inj choiceResult
+                  subst rows
+                  intro payload member
+                  simp [selectSections, closed] at member
+
+private theorem encodeSection_toList (id : UInt8) (payload : Fir.Wasm.Emit.Bytes) :
+    (encodeSection id payload).toList =
+      id :: ((encodeU32 payload.size).toList ++ payload.toList) := by
+  simp [encodeSection, Array.toList_append]
+
+private theorem readSections_cons_eq (fuel : Nat) (previous : UInt8)
+    (sections : Sections) (byte : UInt8) (bytes : List UInt8) :
+    readSections (Nat.succ fuel) previous sections (byte :: bytes) = (do
+      let ((id, payload), rest) ← decodeSection (byte :: bytes)
+      if id != 0 && id ≤ previous then
+        throw "duplicate or out-of-order section"
+      let next ← parseSection sections id payload
+      readSections fuel (max previous id) next rest) := by
+  rfl
+
+private theorem readSections_preserves_imports_of_framed
+    (fields : List (UInt8 × Fir.Wasm.Emit.Bytes)) (fuel : Nat)
+    (previous : UInt8) (sections final : Sections)
+    (noImport : ∀ payload, (2, payload) ∉ fields)
+    (parsed : readSections fuel previous sections (frameSections fields).toList = .ok final) :
+    imports final = imports sections := by
+  induction fields generalizing fuel previous sections final with
+  | nil =>
+      simp only [frameSections, Array.toList_empty] at parsed
+      unfold readSections at parsed
+      cases parsed
+      rfl
+  | cons field rest ih =>
+      rcases field with ⟨id, payload⟩
+      cases fuel with
+      | zero =>
+          simp [readSections, frameSections, encodeSection] at parsed
+      | succ fuel =>
+          have framed :
+              (frameSections ((id, payload) :: rest)).toList =
+                (encodeSection id payload).toList ++ (frameSections rest).toList := by
+            simp [frameSections, Array.toList_append]
+          have frameInput :
+              (encodeSection id payload).toList ++ (frameSections rest).toList =
+                id :: ((encodeU32 payload.size).toList ++ payload.toList ++
+                  (frameSections rest).toList) := by
+            rw [encodeSection_toList]
+            simp only [List.cons_append]
+          have fuelPlus : fuel + 1 = Nat.succ fuel := by omega
+          have idNoImport : id ≠ 2 := by
+            intro equal
+            subst id
+            exact noImport payload (by simp)
+          have bounded : payload.size < 2 ^ 32 := by
+            by_contra notBounded
+            have large : 2 ^ 32 ≤ payload.size := by omega
+            have noOk := decodeSection_noOk_of_large id payload
+              (frameSections rest).toList large
+            rw [frameInput] at noOk
+            have noOk' : ∀ result, decodeSection
+                (id :: ((encodeU32 payload.size).toList ++
+                  (payload.toList ++ (frameSections rest).toList))) ≠ .ok result := by
+              intro result
+              simpa only [List.append_assoc] using noOk result
+            have parsed' := parsed
+            rw [framed, fuelPlus, frameInput] at parsed'
+            rw [readSections_cons_eq] at parsed'
+            cases first : decodeSection
+                (id :: ((encodeU32 payload.size).toList ++
+                  (payload.toList ++ (frameSections rest).toList))) with
+            | error error => simp [first, Bind.bind, Except.bind] at parsed'
+            | ok result => exact (noOk' result first).elim
+          have frame := decodeSection_production id payload (frameSections rest).toList bounded
+          rw [frameInput] at frame
+          rw [framed, fuelPlus, frameInput] at parsed
+          rw [readSections_cons_eq] at parsed
+          simp only [frame, Bind.bind, Except.bind] at parsed
+          split at parsed
+          · simp at parsed
+          · cases sectionResult : parseSection sections id payload.toList with
+            | error error => simp [sectionResult] at parsed
+            | ok next =>
+                have tailParsed :
+                    readSections fuel (max previous id) next (frameSections rest).toList = .ok final := by
+                  simpa [sectionResult, Bind.bind, Except.bind] using parsed
+                have tailNoImport : ∀ nextPayload, (2, nextPayload) ∉ rest :=
+                  fun nextPayload member => noImport nextPayload
+                    (List.mem_cons_of_mem _ member)
+                have tailImports := ih fuel (max previous id) next final tailNoImport tailParsed
+                have stepImports := parseSection_preserves_imports sections next id
+                  payload.toList sectionResult idNoImport
+                exact tailImports.trans stepImports
+
+private theorem assemble_imports_empty (sections : Sections) (decoded : Wasm.Module)
+    (empty : imports sections = []) (assembled : assemble sections = .ok decoded) :
+    decoded.imports = [] := by
+  unfold assemble at assembled
+  simp only [Bind.bind, Except.bind] at assembled
+  split at assembled
+  · simp at assembled
+  · split at assembled
+    · simp at assembled
+    · split at assembled
+      · simp at assembled
+      · have recordEq := Except.ok.inj assembled
+        simpa [empty] using congrArg Wasm.Module.imports recordEq
+
+theorem decodeWasmModule_imports_empty_of_encoded_closed
+    (source : Fir.Wasm.Module) (bytes : ByteArray) (decoded : Wasm.Module)
+    (sourceClosed : source.imports = #[])
+    (encoded : Fir.Wasm.Emit.encodeValidated source = .ok bytes)
+    (decodedOk : decodeWasmModule bytes = .ok decoded) :
+    decoded.imports = [] := by
+  rw [encodeValidated_sections] at encoded
+  cases fieldsResult : emittedSections source with
+  | error error => simp [fieldsResult, Except.map] at encoded
+  | ok fields =>
+      have fieldsNoImport := emittedSections_has_no_import source sourceClosed fields fieldsResult
+      have encodedFields := encoded
+      rw [fieldsResult] at encodedFields
+      change (Except.ok (ByteArray.mk (Fir.Wasm.Emit.header ++ frameSections fields)) :
+        Except Fir.Wasm.Emit.EncodeError ByteArray) = Except.ok bytes at encodedFields
+      have bytesEq : ByteArray.mk (Fir.Wasm.Emit.header ++ frameSections fields) = bytes :=
+        Except.ok.inj encodedFields
+      have decoded' := decodedOk
+      rw [← bytesEq] at decoded'
+      unfold decodeWasmModule at decoded'
+      simp only [Array.toList_append, Fir.Wasm.Emit.header, List.cons_append,
+        List.nil_append, Bind.bind, Except.bind] at decoded'
+      cases parsed : readSections (frameSections fields).size 0 emptySections
+          (frameSections fields).toList with
+      | error error =>
+          change (do
+            let final ← readSections (frameSections fields).size 0 emptySections
+              (frameSections fields).toList
+            assemble final) = .ok decoded at decoded'
+          simp [parsed, Bind.bind, Except.bind] at decoded'
+      | ok final =>
+          change (do
+            let result ← readSections (frameSections fields).size 0 emptySections
+              (frameSections fields).toList
+            assemble result) = .ok decoded at decoded'
+          simp only [parsed, Bind.bind, Except.bind] at decoded'
+          have assembled : assemble final = .ok decoded := by
+            simpa using decoded'
+          have finalEmpty : imports final = [] := by
+            have importsEq := readSections_preserves_imports_of_framed fields
+              (frameSections fields).size 0 emptySections final fieldsNoImport parsed
+            simpa [emptySections] using importsEq
+          exact assemble_imports_empty final decoded finalEmpty assembled
 
 def decodedImportNames (parseName : String → Lean.Name) (bytes : ByteArray) : List Lean.Name :=
   match decodeWasmModule bytes with
@@ -344,26 +658,21 @@ theorem compileBinary_success_has_closed_encoded_module
           residentReportLink_hasMemory config policy prepared linked descriptor report, ?_⟩
         assumption
 
-/-- The successful production encoder is decoded by the concrete Talos
-adapter on modules satisfying these explicit round-trip side conditions. -/
-def closedModuleAdapterRoundTrip (source : Fir.Wasm.Module) : Prop :=
-  ∃ adapted, FirTalos.adapt source = .ok adapted ∧
-    ModuleInstructionsFit source ∧ ModuleByteBounds source
-
-theorem compileBinary_success_decodes_closed_of_roundTrip
+theorem compileBinary_success_decodedImportNames_empty
+    (parseName : String → Lean.Name)
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
-    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    (roundTrip : ∀ source, source.imports = #[] →
-      Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
-    ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = [] := by
-  obtain ⟨source, sourceImports, sourceMemory, encoded⟩ :=
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
+    decodedImportNames parseName bytes = [] := by
+  obtain ⟨source, sourceImports, _sourceMemory, encoded⟩ :=
     compileBinary_success_has_closed_encoded_module program entries bytes success
   have valid := encode_success_valid source bytes encoded
-  obtain ⟨adapted, adapt, fits, bounds⟩ :=
-    roundTrip source sourceImports encoded
-  have indices := moduleIndexAgreement_of_valid_closed source valid sourceImports bytes encoded
-  exact encodedClosedModule_decodes_withoutImports source adapted valid adapt indices fits bounds
-    (Or.inr sourceMemory) sourceImports bytes encoded
+  rw [encode_eq_encodeValidated_of_valid source valid] at encoded
+  cases decoded : decodeWasmModule bytes with
+  | error error => simp [decodedImportNames, decoded]
+  | ok module =>
+      have noImports := decodeWasmModule_imports_empty_of_encoded_closed
+        source bytes module sourceImports encoded decoded
+      simp [decodedImportNames, decoded, noImports]
 
 theorem selfContained_of_binaryDecoderClosed
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
@@ -372,30 +681,26 @@ theorem selfContained_of_binaryDecoderClosed
     (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
     (compiledClosed : ∀ program entries bytes,
       Fir.Compiler.Contract.compileBinary program entries = .ok bytes →
-        ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = []) :
+        decodedImportNames parseName bytes = []) :
     Fir.Compiler.Contract.SelfContained T := by
   intro m entries entry art f imported
   obtain ⟨bytes, compiled, artifactEq⟩ :=
     binaryBackend_compile_ok_decomp lookupExport art.compiled
-  obtain ⟨decoded, decodedOk, closed⟩ := compiledClosed m.program entries bytes compiled
   have noModelImports : T.imports art.artifact = [] := by
     rw [← artifactEq]
     rw [modelImports bytes]
-    simp [decodedImportNames, decodedOk, closed]
+    exact compiledClosed m.program entries bytes compiled
   rw [noModelImports] at imported
   cases imported
 
-theorem binaryBackend_selfContained_of_roundTrip
+theorem binaryBackend_selfContained
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
     (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
     (parseName : String → Lean.Name)
-    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
-    (roundTrip : ∀ source, source.imports = #[] →
-      ∀ bytes, Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
+    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes) :
     Fir.Compiler.Contract.SelfContained T := by
   apply selfContained_of_binaryDecoderClosed T parseName modelImports
   intro program entries bytes success
-  exact compileBinary_success_decodes_closed_of_roundTrip program entries bytes success
-    (fun source closed encoded => roundTrip source closed bytes encoded)
+  exact compileBinary_success_decodedImportNames_empty parseName program entries bytes success
 
 end FirTalos.Binary.CompilerImports
