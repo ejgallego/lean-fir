@@ -54,9 +54,9 @@ theorem CellRel.of_bytes_eq (rel : CellRel tables s m a c)
     obtain ⟨kind, dispatch, ar, len, bound, kinds, desc, count, fields⟩ := obj
     refine ⟨kind, dispatch, ar, len, bound, kinds, desc, count, ?_⟩
     intro i k v hk hv
-    obtain ⟨w, get, val⟩ := fields i k v hk hv
+    obtain ⟨field, w, get, val⟩ := fields i k v hk hv
     have lt := (Array.getElem?_eq_some_iff.mp hv).1
-    refine ⟨w, ?_, val.mono ext⟩
+    refine ⟨field, w, ?_, val.mono ext⟩
     rw [LinearMemory.readClosureCapture_of_byteFrame s.memory t.memory _ k, get]
     intro j hj
     simp only [closureCaptureAddress, captureSlotBytes_eq]
@@ -106,7 +106,9 @@ theorem CellRel.of_bytes_eq (rel : CellRel tables s m a c)
     refine ⟨w, ?_, val.mono ext⟩
     rw [readWord32_of_bytes_eq (m₁ := s.memory), get]
     intro j hj
-    simp only [target] at bound ⊢
+    have capBound := align8_ge (headerBytes + target.semanticSlotBytes * hdr.aux2.toNat)
+    rw [← show hdr.allocationBytes.toNat = align8 _ from bound] at capBound
+    simp only [target] at capBound ⊢
     apply bytes <;> omega
 
 variable {h : Spec.Heap .bits32}

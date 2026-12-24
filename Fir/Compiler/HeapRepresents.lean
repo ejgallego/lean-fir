@@ -326,9 +326,13 @@ theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Co
     · simp only [Shape.header,UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt arityFits
     · rw [extent]; exact room
     · intro n k v hk hv
+      have field : k.isObjectField = true := by
+        have compatible := each n k v hk hv
+        unfold Contract.captureFits at compatible
+        split at compatible <;> first | rfl | contradiction
       obtain ⟨width,boxed⟩ := capture_width (each n k v hk hv)
       have cap := (stored.entry (k := 8) (fun _ _ => rfl) (by simpa using hv)).capture width
-      exact ⟨wordOf am v,cap,wordOf_rel (mapped v (Array.mem_of_getElem? hv)) boxed⟩
+      exact ⟨field,wordOf am v,cap,wordOf_rel (mapped v (Array.mem_of_getElem? hv)) boxed⟩
   | boxed s =>
     rw [e] at room extent small
     have bits : s.bits < 2 ^ 64 := by
@@ -390,7 +394,9 @@ theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Co
     · exact flatMap_width (wordImage am) 4 xs.toList fun _ => rfl
     intro state addr read heap inside rc stored
     refine ⟨rfl,rfl,count,Nat.le_of_eq count.symm,rfl,?_,?_⟩
-    · rw [extent]; simp only [Shape.header,count]; exact room
+    · rw [extent]
+      simp only [Shape.header,count]
+      rfl
     · exact wordsRel_of_stored stored mapped (fun v hv => not_scalar (wf v hv))
   | «opaque» n => rw [e] at known; exact known.elim
 

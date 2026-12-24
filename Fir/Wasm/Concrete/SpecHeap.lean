@@ -53,6 +53,7 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
       headerBytes + 8 * xs.size ≤ hdr.allocationBytes.toNat ∧
       ∃ kinds, tables.descriptors.lookup? hdr.aux3 = some kinds ∧ kinds.size = xs.size ∧
         ∀ (i : Nat) k v, kinds[i]? = some k → xs[i]? = some v →
+          k.isObjectField = true ∧
           ∃ w, state.memory.readClosureCapture (closureCaptureAddress addr.value i) k = .ok (.word32 w) ∧
             SpecObjectRel addrMap w v
   | .boxed s =>
@@ -82,7 +83,7 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
   | .array xs =>
       hdr.kind = .opaque ∧ hdr.aux0 = residentArrayMarker ∧
       hdr.aux1.toNat = xs.size ∧ xs.size ≤ hdr.aux2.toNat ∧ hdr.aux3 = 0 ∧
-      headerBytes + target.semanticSlotBytes * hdr.aux2.toNat ≤ hdr.allocationBytes.toNat ∧
+      hdr.allocationBytes.toNat = residentArrayAllocationBytes hdr.aux2.toNat ∧
       WordsRel state addrMap (addr.value + headerBytes) target.semanticSlotBytes xs
   | .opaque _ => False
 
