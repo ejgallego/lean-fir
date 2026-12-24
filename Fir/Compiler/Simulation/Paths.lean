@@ -439,6 +439,136 @@ theorem toPath_at_endpoint (chain : FiniteTraceSegmentChain machine start)
 
 end FiniteTraceSegmentChain
 
+/-- A monotone cofinal clock can repeat target indices when the compiler
+erases a source instruction. Observation at those indices still determines
+both settled and reactive behavior. -/
+theorem cofinalTracePath_behavior_refines
+    {TargetResult SourceResult TargetExhaust SourceExhaust : Type}
+    {target source : TraceMachine} {targetStart : target.State}
+    {sourceStart : source.State}
+    (targetPath : TracePath target targetStart)
+    (sourcePath : TracePath source sourceStart)
+    (clock : Nat → Nat)
+    (mono : ∀ {i j}, i ≤ j → clock i ≤ clock j)
+    (cofinal : ∀ k, ∃ n, k ≤ clock n)
+    (eventRel : target.Event → source.Event → Prop)
+    (observes : ∀ n,
+      TraceRel eventRel (target.trace (targetPath.states (clock n)))
+        (source.trace (sourcePath.states n)) ∧
+      target.world (targetPath.states (clock n)) = source.world (sourcePath.states n)) :
+    Behavior.Refines eventRel (fun _ _ => True) (fun _ _ _ => False)
+      (targetPath.behavior (Result := TargetResult) (Exhaust := TargetExhaust))
+      (sourcePath.behavior (Result := SourceResult) (Exhaust := SourceExhaust)) := by
+  classical
+  let stableTarget : Prop := ∃ n, ∀ k, n ≤ k →
+    (target.trace (targetPath.states n)).size =
+      (target.trace (targetPath.states k)).size
+  let stableSource : Prop := ∃ n, ∀ k, n ≤ k →
+    (source.trace (sourcePath.states n)).size =
+      (source.trace (sourcePath.states k)).size
+  have sourceStable_of_target (h : stableTarget) : stableSource := by
+    obtain ⟨t, hStable⟩ := h
+    obtain ⟨n, ht⟩ := cofinal t
+    refine ⟨n, fun k hk => ?_⟩
+    have endpointsLe := mono hk
+    calc
+      (source.trace (sourcePath.states n)).size =
+          (target.trace (targetPath.states (clock n))).size :=
+        (observes n).1.1.symm
+      _ = (target.trace (targetPath.states (clock k))).size :=
+        (hStable (clock n) ht).symm.trans
+          (hStable (clock k) (Nat.le_trans ht endpointsLe))
+      _ = (source.trace (sourcePath.states k)).size := (observes k).1.1
+  have targetStable_of_source (h : stableSource) : stableTarget := by
+    obtain ⟨n, hStable⟩ := h
+    refine ⟨clock n, fun k hk => ?_⟩
+    obtain ⟨j₀, hkEnd₀⟩ := cofinal k
+    let j := max n j₀
+    have nj : n ≤ j := Nat.le_max_left _ _
+    have hkEnd : k ≤ clock j := Nat.le_trans hkEnd₀ (mono (Nat.le_max_right _ _))
+    have baseEnd :
+        (target.trace (targetPath.states (clock n))).size =
+          (target.trace (targetPath.states (clock j))).size := by
+      calc
+        (target.trace (targetPath.states (clock n))).size =
+            (source.trace (sourcePath.states n)).size := (observes n).1.1
+        _ = (source.trace (sourcePath.states j)).size := hStable j nj
+        _ = (target.trace (targetPath.states (clock j))).size :=
+          (observes j).1.1.symm
+    have leftLe := (targetPath.traceExtends hk).1.1
+    have rightLe := (targetPath.traceExtends hkEnd).1.1
+    exact Nat.le_antisymm leftLe
+      (Nat.le_trans rightLe (Nat.le_of_eq baseEnd.symm))
+  by_cases stableT : stableTarget
+  · have stableS := sourceStable_of_target stableT
+    rw [targetPath.behavior_silent stableT, sourcePath.behavior_silent stableS]
+    let t := stableT.choose
+    let hT := stableT.choose_spec
+    let s := stableS.choose
+    let hS := stableS.choose_spec
+    obtain ⟨n0, ht⟩ := cofinal t
+    let n := max n0 s
+    have n0Le : n0 ≤ n := Nat.le_max_left _ _
+    have sLe : s ≤ n := Nat.le_max_right _ _
+    have tLe : t ≤ clock n :=
+      Nat.le_trans ht (mono n0Le)
+    have targetSize := hT (clock n) tLe
+    have sourceSize := hS n sLe
+    have tExt := targetPath.traceExtends tLe
+    have sExt := sourcePath.traceExtends sLe
+    have tEq := tExt.1.eq_of_size_eq targetSize
+    have sEq := sExt.1.eq_of_size_eq sourceSize
+    have atEndpoint := observes n
+    refine ⟨?_, ?_⟩
+    · refine ⟨?_, ?_⟩
+      · calc
+          (target.trace (targetPath.states t)).size =
+              (target.trace (targetPath.states (clock n))).size := tEq.1
+          _ = (source.trace (sourcePath.states n)).size := atEndpoint.1.1
+          _ = (source.trace (sourcePath.states s)).size := sEq.1.symm
+      · intro i hiT hiS
+        have hiTE : i < (target.trace (targetPath.states (clock n))).size :=
+          tEq.1 ▸ hiT
+        have hiSE : i < (source.trace (sourcePath.states n)).size := sEq.1 ▸ hiS
+        have leftEq := tEq.2 i hiT hiTE
+        have rightEq := sEq.2 i hiS hiSE
+        have rel := atEndpoint.1.2 i hiTE hiSE
+        change eventRel (target.trace (targetPath.states t))[i]
+          (source.trace (sourcePath.states s))[i]
+        rw [leftEq, rightEq]
+        exact rel
+    · calc
+        target.world (targetPath.states t) =
+            target.world (targetPath.states (clock n)) := tExt.2 targetSize
+        _ = source.world (sourcePath.states n) := atEndpoint.2
+        _ = source.world (sourcePath.states s) := (sExt.2 sourceSize).symm
+  · have stableS : ¬ stableSource := by
+      intro h
+      exact stableT (targetStable_of_source h)
+    obtain ⟨tStream, tBehavior, tPrefix, tUnbounded⟩ :=
+      targetPath.behavior_reactive stableT
+    obtain ⟨sStream, sBehavior, sPrefix, sUnbounded⟩ :=
+      sourcePath.behavior_reactive stableS
+    rw [tBehavior, sBehavior]
+    intro i
+    obtain ⟨n, hiSource⟩ := sUnbounded i
+    have atN := observes n
+    have hiTarget : i <
+        (target.trace (targetPath.states (clock n))).size :=
+      atN.1.1 ▸ hiSource
+    have tValue := tPrefix (clock n) i hiTarget
+    have sValue := sPrefix n i hiSource
+    have tElem :
+        (target.trace (targetPath.states (clock n)))[i] = tStream i := by
+      rw [Array.getElem?_eq_getElem hiTarget] at tValue
+      exact Option.some.inj tValue
+    have sElem : (source.trace (sourcePath.states n))[i] = sStream i := by
+      rw [Array.getElem?_eq_getElem hiSource] at sValue
+      exact Option.some.inj sValue
+    have rel := atN.1.2 i hiTarget hiSource
+    rw [tElem, sElem] at rel
+    exact rel
+
 /-- Pointwise observations at each state make the induced infinite behaviors
 refine each other. The theorem covers both a settled silent suffix and an
 unbounded reactive stream. -/
@@ -456,92 +586,8 @@ theorem tracePaths_behavior_refines
     Behavior.Refines eventRel (fun _ _ => True) (fun _ _ _ => False)
       (targetPath.behavior (Result := TargetResult) (Exhaust := TargetExhaust))
       (sourcePath.behavior (Result := SourceResult) (Exhaust := SourceExhaust)) := by
-  classical
-  let stableTarget : Prop := ∃ n, ∀ k, n ≤ k →
-    (target.trace (targetPath.states n)).size =
-      (target.trace (targetPath.states k)).size
-  let stableSource : Prop := ∃ n, ∀ k, n ≤ k →
-    (source.trace (sourcePath.states n)).size =
-      (source.trace (sourcePath.states k)).size
-  have sourceStable_of_target (h : stableTarget) : stableSource := by
-    obtain ⟨n, hStable⟩ := h
-    refine ⟨n, fun k hk => ?_⟩
-    calc
-      (source.trace (sourcePath.states n)).size =
-          (target.trace (targetPath.states n)).size := (observes n).1.1.symm
-      _ = (target.trace (targetPath.states k)).size := hStable k hk
-      _ = (source.trace (sourcePath.states k)).size := (observes k).1.1
-  have targetStable_of_source (h : stableSource) : stableTarget := by
-    obtain ⟨n, hStable⟩ := h
-    refine ⟨n, fun k hk => ?_⟩
-    calc
-      (target.trace (targetPath.states n)).size =
-          (source.trace (sourcePath.states n)).size := (observes n).1.1
-      _ = (source.trace (sourcePath.states k)).size := hStable k hk
-      _ = (target.trace (targetPath.states k)).size := (observes k).1.1.symm
-  by_cases stableT : stableTarget
-  · have stableS := sourceStable_of_target stableT
-    rw [targetPath.behavior_silent stableT, sourcePath.behavior_silent stableS]
-    let nT := stableT.choose
-    let hStableT := stableT.choose_spec
-    let nS := stableS.choose
-    let hStableS := stableS.choose_spec
-    let k := max nT nS
-    have nTle : nT ≤ k := Nat.le_max_left _ _
-    have nSle : nS ≤ k := Nat.le_max_right _ _
-    have tExt := targetPath.traceExtends nTle
-    have sExt := sourcePath.traceExtends nSle
-    have tSize := hStableT k nTle
-    have sSize := hStableS k nSle
-    have tEq := tExt.1.eq_of_size_eq tSize
-    have sEq := sExt.1.eq_of_size_eq sSize
-    have atK := observes k
-    refine ⟨?_, ?_⟩
-    · refine ⟨?_, ?_⟩
-      · calc
-          (target.trace (targetPath.states nT)).size =
-              (target.trace (targetPath.states k)).size := tEq.1
-          _ = (source.trace (sourcePath.states k)).size := atK.1.1
-          _ = (source.trace (sourcePath.states nS)).size := sEq.1.symm
-      · intro i hiT hiS
-        have hiTK : i < (target.trace (targetPath.states k)).size := tEq.1 ▸ hiT
-        have hiSK : i < (source.trace (sourcePath.states k)).size := sEq.1 ▸ hiS
-        have leftEq := tEq.2 i hiT hiTK
-        have rightEq := sEq.2 i hiS hiSK
-        have rel := atK.1.2 i hiTK hiSK
-        change eventRel (target.trace (targetPath.states nT))[i]
-          (source.trace (sourcePath.states nS))[i]
-        rw [leftEq, rightEq]
-        exact rel
-    · calc
-        target.world (targetPath.states nT) = target.world (targetPath.states k) :=
-          tExt.2 tSize
-        _ = source.world (sourcePath.states k) := atK.2
-        _ = source.world (sourcePath.states nS) := (sExt.2 sSize).symm
-  · have stableS : ¬ stableSource := by
-      intro h
-      exact stableT (targetStable_of_source h)
-    obtain ⟨tStream, tBehavior, tPrefix, tUnbounded⟩ :=
-      targetPath.behavior_reactive stableT
-    obtain ⟨sStream, sBehavior, sPrefix, sUnbounded⟩ :=
-      sourcePath.behavior_reactive stableS
-    rw [tBehavior, sBehavior]
-    intro i
-    obtain ⟨n, hiSource⟩ := sUnbounded i
-    have atN := observes n
-    have hiTarget : i < (target.trace (targetPath.states n)).size :=
-      atN.1.1 ▸ hiSource
-    have tValue := tPrefix n i hiTarget
-    have sValue := sPrefix n i hiSource
-    have tElem : (target.trace (targetPath.states n))[i] = tStream i := by
-      rw [Array.getElem?_eq_getElem hiTarget] at tValue
-      exact Option.some.inj tValue
-    have sElem : (source.trace (sourcePath.states n))[i] = sStream i := by
-      rw [Array.getElem?_eq_getElem hiSource] at sValue
-      exact Option.some.inj sValue
-    have rel := atN.1.2 i hiTarget hiSource
-    rw [tElem, sElem] at rel
-    exact rel
+  exact cofinalTracePath_behavior_refines targetPath sourcePath id (fun h => h)
+    (fun k => ⟨k, Nat.le_refl _⟩) eventRel observes
 
 /-- Endpoint observations suffice when every source step is matched by a
 nonempty finite target segment. The flattened path covers every actual target
@@ -563,128 +609,11 @@ theorem segmentedTracePath_behavior_refines
     Behavior.Refines eventRel (fun _ _ => True) (fun _ _ _ => False)
       ((chain.toPath).behavior (Result := TargetResult) (Exhaust := TargetExhaust))
       (sourcePath.behavior (Result := SourceResult) (Exhaust := SourceExhaust)) := by
-  classical
-  let targetPath := chain.toPath
-  have observes : ∀ n,
-      TraceRel eventRel (target.trace (targetPath.states (chain.endpoints n)))
-        (source.trace (sourcePath.states n)) ∧
-      target.world (targetPath.states (chain.endpoints n)) =
-        source.world (sourcePath.states n) := by
-    intro n
-    rw [chain.toPath_at_endpoint]
-    exact observesEndpoint n
-  let stableTarget : Prop := ∃ n, ∀ k, n ≤ k →
-    (target.trace (targetPath.states n)).size =
-      (target.trace (targetPath.states k)).size
-  let stableSource : Prop := ∃ n, ∀ k, n ≤ k →
-    (source.trace (sourcePath.states n)).size =
-      (source.trace (sourcePath.states k)).size
-  have sourceStable_of_target (h : stableTarget) : stableSource := by
-    obtain ⟨t, hStable⟩ := h
-    obtain ⟨n, ht⟩ := chain.endpoint_cofinal t
-    refine ⟨n, fun k hk => ?_⟩
-    have endpointsLe := chain.endpoint_mono hk
-    calc
-      (source.trace (sourcePath.states n)).size =
-          (target.trace (targetPath.states (chain.endpoints n))).size :=
-        (observes n).1.1.symm
-      _ = (target.trace (targetPath.states (chain.endpoints k))).size :=
-        (hStable (chain.endpoints n) ht).symm.trans
-          (hStable (chain.endpoints k) (Nat.le_trans ht endpointsLe))
-      _ = (source.trace (sourcePath.states k)).size := (observes k).1.1
-  have targetStable_of_source (h : stableSource) : stableTarget := by
-    obtain ⟨n, hStable⟩ := h
-    refine ⟨chain.endpoints n, fun k hk => ?_⟩
-    obtain ⟨j, hkEnd⟩ := chain.endpoint_cofinal k
-    have nj : n ≤ j := by
-      apply Nat.le_of_not_gt
-      intro jLt
-      have endLt : chain.endpoints j < chain.endpoints n :=
-        Nat.lt_of_lt_of_le (chain.endpoint_strict j)
-          (chain.endpoint_mono (Nat.succ_le_of_lt jLt))
-      omega
-    have baseEnd :
-        (target.trace (targetPath.states (chain.endpoints n))).size =
-          (target.trace (targetPath.states (chain.endpoints j))).size := by
-      calc
-        (target.trace (targetPath.states (chain.endpoints n))).size =
-            (source.trace (sourcePath.states n)).size := (observes n).1.1
-        _ = (source.trace (sourcePath.states j)).size := hStable j nj
-        _ = (target.trace (targetPath.states (chain.endpoints j))).size :=
-          (observes j).1.1.symm
-    have leftLe := (targetPath.traceExtends hk).1.1
-    have rightLe := (targetPath.traceExtends hkEnd).1.1
-    exact Nat.le_antisymm leftLe
-      (Nat.le_trans rightLe (Nat.le_of_eq baseEnd.symm))
-  by_cases stableT : stableTarget
-  · have stableS := sourceStable_of_target stableT
-    rw [targetPath.behavior_silent stableT, sourcePath.behavior_silent stableS]
-    let t := stableT.choose
-    let hT := stableT.choose_spec
-    let s := stableS.choose
-    let hS := stableS.choose_spec
-    obtain ⟨n0, ht⟩ := chain.endpoint_cofinal t
-    let n := max n0 s
-    have n0Le : n0 ≤ n := Nat.le_max_left _ _
-    have sLe : s ≤ n := Nat.le_max_right _ _
-    have tLe : t ≤ chain.endpoints n :=
-      Nat.le_trans ht (chain.endpoint_mono n0Le)
-    have targetSize := hT (chain.endpoints n) tLe
-    have sourceSize := hS n sLe
-    have tExt := targetPath.traceExtends tLe
-    have sExt := sourcePath.traceExtends sLe
-    have tEq := tExt.1.eq_of_size_eq targetSize
-    have sEq := sExt.1.eq_of_size_eq sourceSize
-    have atEndpoint := observes n
-    refine ⟨?_, ?_⟩
-    · refine ⟨?_, ?_⟩
-      · calc
-          (target.trace (targetPath.states t)).size =
-              (target.trace (targetPath.states (chain.endpoints n))).size := tEq.1
-          _ = (source.trace (sourcePath.states n)).size := atEndpoint.1.1
-          _ = (source.trace (sourcePath.states s)).size := sEq.1.symm
-      · intro i hiT hiS
-        have hiTE : i < (target.trace (targetPath.states (chain.endpoints n))).size :=
-          tEq.1 ▸ hiT
-        have hiSE : i < (source.trace (sourcePath.states n)).size := sEq.1 ▸ hiS
-        have leftEq := tEq.2 i hiT hiTE
-        have rightEq := sEq.2 i hiS hiSE
-        have rel := atEndpoint.1.2 i hiTE hiSE
-        change eventRel (target.trace (targetPath.states t))[i]
-          (source.trace (sourcePath.states s))[i]
-        rw [leftEq, rightEq]
-        exact rel
-    · calc
-        target.world (targetPath.states t) =
-            target.world (targetPath.states (chain.endpoints n)) := tExt.2 targetSize
-        _ = source.world (sourcePath.states n) := atEndpoint.2
-        _ = source.world (sourcePath.states s) := (sExt.2 sourceSize).symm
-  · have stableS : ¬ stableSource := by
-      intro h
-      exact stableT (targetStable_of_source h)
-    obtain ⟨tStream, tBehavior, tPrefix, tUnbounded⟩ :=
-      targetPath.behavior_reactive stableT
-    obtain ⟨sStream, sBehavior, sPrefix, sUnbounded⟩ :=
-      sourcePath.behavior_reactive stableS
-    rw [tBehavior, sBehavior]
-    intro i
-    obtain ⟨n, hiSource⟩ := sUnbounded i
-    have atN := observes n
-    have hiTarget : i <
-        (target.trace (targetPath.states (chain.endpoints n))).size :=
-      atN.1.1 ▸ hiSource
-    have tValue := tPrefix (chain.endpoints n) i hiTarget
-    have sValue := sPrefix n i hiSource
-    have tElem :
-        (target.trace (targetPath.states (chain.endpoints n)))[i] = tStream i := by
-      rw [Array.getElem?_eq_getElem hiTarget] at tValue
-      exact Option.some.inj tValue
-    have sElem : (source.trace (sourcePath.states n))[i] = sStream i := by
-      rw [Array.getElem?_eq_getElem hiSource] at sValue
-      exact Option.some.inj sValue
-    have rel := atN.1.2 i hiTarget hiSource
-    rw [tElem, sElem] at rel
-    exact rel
+  apply cofinalTracePath_behavior_refines chain.toPath sourcePath chain.endpoints
+    chain.endpoint_mono chain.endpoint_cofinal eventRel
+  intro n
+  rw [chain.toPath_at_endpoint]
+  exact observesEndpoint n
 
 private def privatePublicIndex : Nat → Nat
   | 0 => 0
