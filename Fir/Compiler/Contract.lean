@@ -5,149 +5,175 @@ import Fir.Wasm.Lower
 import Fir.Wasm.Concrete.SpecBridge
 import Fir.Wasm.Emit.TailCall
 import Fir.Wasm.Emit.ResidentLinker
+import Fir.Wasm.Emit.ResidentPanicReport
 import Fir.Wasm.Emit.Binary
 
 /-!
-# Frozen Compiler Correctness Contracts (Tier 1 Hosted Wasm32 & Tier 3 Public Binary)
+# Compiler correctness contracts (Tier 1 hosted Wasm32, Tier 3 public binary)
 
-Exact, CompCert/CakeML-hardened theorem statements frozen prior to general Tier 1
-and Tier 3 proofs:
+FIR's theorem starts at Final Impure LCNF and ends at Wasm32.
 
-1. **Source & Host-Preserving Result Contract:** `FrozenSourceInput` (entry args,
-   host-held shares `base`, initial `Spec.Runtime .bits32`), `FrozenLegalInput`
-   (`Spec.EntryArgs` + `Spec.Owned` with `base` + `Spec.HeapWF` + `rt.trace = #[]`),
-   and `HostPreservingResultRel` (relates BOTH the returned `ObservableValue` AND
-   the post-call `ObservableValue` of EVERY host-held share in `base` — Fable C2 #2).
-2. **Deterministic Oracle Contract (`FrozenOracleRel`):** enforces `AddrMap.Extends`
-   across mapped heap locations and allows concrete `.exhausted` target host
-   replies for allocating externs (Fable C1 follow-up).
-3. **Pipeline 1 — Milestone Target (`wasm32HostedPipeline`):**
-   `Fir.Wasm.lower` → `TailCall.eliminateDirectSelfCalls` → `adapt` (`FirTalos.adapt`),
-   specifying `Tier1CompilerRefinement` and `Tier1CompilerCoverage`.
-4. **Pipeline 2 — Final Public Goal (`wasm32BinaryPipeline`):**
-   `Fir.Wasm.lower` → `TailCall.eliminateDirectSelfCalls` →
-   `ResidentLinker.linkModule` → `Fir.Wasm.Emit.encode`, specifying
-   `CompilerV2Refinement` and `CompilerV2Coverage` on decoded `.wasm` bytes with
-   resident memory and ZERO private runtime host imports.
-5. **FRO End-to-End Composition (`compose_fro_with_compiler_v2`):** proved directly
-   from `ArtifactRefines.trans`, `NoExhaustionWithinHeadroom.trans`, and
-   `ValidCutIsReal.trans`.
+1. A call starts from a source runtime and a related target instance. The
+   instance includes the lazy caches of constants, so the target starts from
+   the same cached values as the source (`RelatedStart`).
+2. A finished call ends in a target instance that represents a well-owned
+   source runtime with the same contents: result, host-held objects, closure
+   captures, caches (`ResultRel`). `ResultRel.legalNext` starts the next call.
+3. Private primitives have one fixed meaning (`Primitives`). The host is
+   arbitrary only for public I/O.
+4. A target model must satisfy the laws in `TargetModel`. They exclude models
+   that match no ABI, represent no heap, or admit no headroom.
+5. Panic reports that reach Final Impure LCNF stay visible. The theorem says
+   nothing about reports that Lean dropped earlier (`SameIO`).
+
+Not covered: threads, callbacks into Lean, `IO.Ref`, and calling an exported
+constant whose cache slot is already filled (see `LegalInput.entryUncached`).
 -/
 
 namespace Fir.Compiler.Contract
 
 open Lean Fir.LeanIR Fir.Wasm.Concrete
 
-/-! ## 1. Source Boundary, Host-Preserving Results, and Source Semantics -/
+abbrev HeapRelation := Spec.Heap .bits32 → MemoryState → AddrMap → Prop
 
-/-- Elementwise relation between two lists of equal length (mirrors `TraceRel`). -/
+/-! ## 1. Calls and results -/
+
+/-- What an observer sees. A private function that panics or reads out of
+bounds shows its message only, since a module without imports records no more.
+Public I/O shows the whole event. -/
+inductive Observed where
+  | io (event : Spec.Event .bits32)
+  | report (message : String)
+
+def observed (m : Spec.Module) (e : Spec.Event .bits32) : Observed :=
+  let panicCore := match (m.program.findDecl? e.name).map (·.value) with
+    | some (.extern attr) => Spec.isPanicCore e.name attr
+    | _ => false
+  if panicCore then
+    match e.args.back? with
+    | some (.string message) => .report message
+    | _ => .io e
+  else if (m.metaOf e.name).publicIO then .io e
+  else match e.report? with
+    | some message => .report message
+    | none => .io e
+
+def mapEvents {E F R X : Type} (f : E → F) : Behavior E R X → Behavior F R X
+  | .terminates t w r => .terminates (t.map f) w r
+  | .definedFail t w e => .definedFail (t.map f) w e
+  | .silentDiverges t w => .silentDiverges (t.map f) w
+  | .reacts s => .reacts (f ∘ s)
+  | .goesWrong t => .goesWrong (t.map f)
+  | .exhausted t w e => .exhausted (t.map f) w e
+
+/-- Elementwise relation between two lists of equal length. -/
 def ListRel {α β : Type} (R : α → β → Prop) (xs : List α) (ys : List β) : Prop :=
   xs.length = ys.length ∧ ∀ (i : Nat) (h₁ : i < xs.length) (h₂ : i < ys.length), R xs[i] ys[i]
 
-/-- Frozen entry input at `arch = .bits32`: entry arguments, caller's retained
-host-held shares `base`, and initial `Spec.Runtime .bits32`. -/
-structure FrozenSourceInput where
+/-- `base` lists the shares the host keeps during the call. -/
+structure SourceInput where
   args : Array (Spec.Value .bits32)
   base : List Spec.Location
   rt : Spec.Runtime .bits32
 
-/-- Concrete Pure Wasm32 start state corresponding to `FrozenSourceInput`.
-`hostAddrs` pins the exact concrete linear-memory addresses of `input.base`. -/
-structure FrozenTargetInit where
+/-- The mutable state of an instance between calls. `caches` holds the filled
+slots of lazy constants, in the order of the source globals. An instantiation
+ignores names for which the artifact has no slot. -/
+structure InstanceState where
+  mem : MemoryState
+  caches : List (Name × ConcreteValue) := []
+
+structure TargetInit where
   args : Array ConcreteValue
   hostAddrs : List Word32
-  mem : MemoryState
+  state : InstanceState
   world : Nat
 
-/-- Post-call source result carrying BOTH the returned value's deep observation
-AND the post-call deep observations of every host-held share in `base`. -/
-structure FrozenSourceResult where
-  returned : Spec.ObservableValue .bits32
-  hostObserved : List (Spec.ObservableValue .bits32)
+/-- The final runtime itself, not an observation of it. An observation hides
+reference counts and closure captures. -/
+structure SourceResult where
+  final : Spec.Runtime .bits32
+  returned : Spec.Value .bits32
+  mode : Spec.ResultMode
+  base : List Spec.Location
 
-/-- Post-call target result carrying final concrete linear memory, the returned
-Wasm32 lane value, and the caller's concrete `hostAddrs` from `FrozenTargetInit`. -/
-structure FrozenTargetResult where
-  finalMemory : MemoryState
+/-- What the target semantics produces. The contract adds the host addresses. -/
+structure RawTargetResult where
+  final : InstanceState
   returned : ConcreteValue
+
+structure TargetResult extends RawTargetResult where
   hostAddrs : List Word32
 
-abbrev FrozenTargetBehavior := Behavior (Spec.Event .bits32) FrozenTargetResult ExhaustionWitness
-abbrev FrozenSourceBehavior := Behavior (Spec.Event .bits32) FrozenSourceResult Empty
+abbrev SourceBehavior := Behavior Observed SourceResult Empty
+abbrev RawTargetBehavior := Behavior Observed RawTargetResult ExhaustionWitness
+abbrev TargetBehavior := Behavior Observed TargetResult ExhaustionWitness
 
-/-- Frozen legal input predicate for `m` at `entry`:
-ABI match, empty initial trace, `Spec.EntryArgs`, `Spec.Owned` (with host-held
-shares `base`), `Spec.HeapWF`, and target-heap realizability under `HeapRel`. -/
-def FrozenLegalInput
-    (m : Spec.Module) (entry : Name)
-    (HeapRel : Spec.Heap .bits32 → MemoryState → AddrMap → Prop)
-    (EntryAbi : Type) (AbiMatches : EntryAbi → Spec.Module → Name → Prop)
-    (abi : EntryAbi) (input : FrozenSourceInput) : Prop :=
-  AbiMatches abi m entry ∧
-  input.rt.trace = #[] ∧
-  Spec.EntryArgs m entry input.args input.base ∧
-  Spec.Owned m (Spec.start m entry input.args input.rt) [] Spec.noSlots input.base ∧
-  Spec.HeapWF m input.rt (Spec.Roots.arguments { owned := input.base } m entry input.args) ∧
-  (∃ mem addrMap, HeapRel input.rt.heap mem addrMap)
+/-- The caller's addresses cannot change during a call. -/
+def keepHost (init : TargetInit) : RawTargetBehavior → TargetBehavior
+  | .terminates t w r => .terminates t w ⟨r,init.hostAddrs⟩
+  | .definedFail t w f => .definedFail t w f
+  | .silentDiverges t w => .silentDiverges t w
+  | .reacts s => .reacts s
+  | .goesWrong t => .goesWrong t
+  | .exhausted t w e => .exhausted t w e
 
-/-- Start-state relation linking `FrozenSourceInput` to `FrozenTargetInit` via
-one shared initial `addrMap` and `HeapRel`: arguments match via `SpecValueRel`
-and every host-held share in `input.base` maps to its exact concrete address in
-`init.hostAddrs`. -/
-def FrozenRelatedStart
-    {backend : TargetBackend .bits32} {program : ImpureProgram}
-    {entries : Array Name} {entry : Name}
-    (HeapRel : Spec.Heap .bits32 → MemoryState → AddrMap → Prop)
+/-- Same constants cached, in the same order, with related values. -/
+def CachesRel (addrMap : AddrMap) (globals : List (Name × Spec.Value .bits32))
+    (caches : List (Name × ConcreteValue)) : Prop :=
+  ListRel (fun g c => c.1 = g.1 ∧ SpecValueRel addrMap c.2 g.2) globals caches
+
+/-- The same object without its fields. -/
+def shape : Spec.HeapObject .bits32 → Spec.HeapObject .bits32
+  | .ctor c => .ctor { c with objectFields := c.objectFields.map fun _ => .erased }
+  | .closure f n xs => .closure f n (xs.map fun _ => .erased)
+  | .array xs => .array (xs.map fun _ => .erased)
+  | o => o
+
+/-- Two values with the same complete contents, closure captures included.
+Reference counts and sharing are ignored: `Ownership` covers the former, and
+Lean programs cannot see the latter. -/
+inductive Same (h k : Spec.Heap .bits32) : Spec.Value .bits32 → Spec.Value .bits32 → Prop
+  | erased : Same h k .erased .erased
+  | scalar (s) : Same h k (.scalar s) (.scalar s)
+  | tagged (n) (p q) : Same h k (.object (.tagged n p)) (.object (.tagged n q))
+  | heap {i j c d} : h[i]? = some c → k[j]? = some d → c.live = true → d.live = true →
+      shape c.object = shape d.object →
+      (∀ (n : Nat) (v w), c.object.fields[n]? = some v → d.object.fields[n]? = some w → Same h k v w) →
+      Same h k (.object (.heap i)) (.object (.heap j))
+
+/-- One address map relates the heap, the caches and the host's shares. -/
+structure StateRel (HeapRel : HeapRelation) (addrMap : AddrMap) (rt : Spec.Runtime .bits32)
+    (state : InstanceState) (base : List Spec.Location) (hostAddrs : List Word32) : Prop where
+  heap : HeapRel rt.heap state.mem addrMap
+  caches : CachesRel addrMap rt.globals state.caches
+  host : ListRel (fun l addr => addrMap l = some addr ∧ addr.classify = .heap) base hostAddrs
+
+def RelatedStart {backend : TargetBackend .bits32} {program : ImpureProgram}
+    {entries : Array Name} {entry : Name} (HeapRel : HeapRelation)
     (_art : CompiledArtifact backend program entries entry)
-    (input : FrozenSourceInput) (init : FrozenTargetInit) : Prop :=
-  init.world = input.rt.world ∧
-  ∃ addrMap,
-    HeapRel input.rt.heap init.mem addrMap ∧
-    TraceRel (SpecValueRel addrMap) init.args input.args ∧
-    ListRel (fun l addr => addrMap l = some addr ∧ addr.classify = .heap)
-      input.base init.hostAddrs
+    (input : SourceInput) (init : TargetInit) : Prop :=
+  init.world = input.rt.world ∧ ∃ addrMap,
+    StateRel HeapRel addrMap input.rt init.state input.base init.hostAddrs ∧
+    TraceRel (SpecValueRel addrMap) init.args input.args
 
-/-- Host-preserving result relation (closing Fable C2 #2):
-in ONE shared post-call `(h, addrMap)` realizing `tRes.finalMemory`, BOTH
-`tRes.returned` observes to `sRes.returned` AND every caller-retained address in
-`tRes.hostAddrs` still observes to the matching post-call `Spec.ObservableValue`
-in `sRes.hostObserved`. -/
-def HostPreservingResultRel
-    (HeapRel : Spec.Heap .bits32 → MemoryState → AddrMap → Prop)
-    (tRes : FrozenTargetResult) (sRes : FrozenSourceResult) : Prop :=
-  ∃ (h : Spec.Heap .bits32) (addrMap : AddrMap) (v : Spec.Value .bits32),
-    HeapRel h tRes.finalMemory addrMap ∧
-    SpecValueRel addrMap tRes.returned v ∧
-    Spec.observe h v = .ok sRes.returned ∧
-    ListRel (fun addr obs => ∃ l : Spec.Location,
-        addrMap l = some addr ∧ addr.classify = .heap ∧ Spec.observe h (.object (.heap l)) = .ok obs)
-      tRes.hostAddrs sRes.hostObserved
-
-/-- Maximal-run source semantics extending `Spec.Executes` with post-call
-observations of every host-held share in `input.base` at the exact terminal
-return heap. Non-terminating and failing outcomes match `Spec.Executes` verbatim. -/
-def FrozenSourceBehaves (m : Spec.Module)
-    (policy : Spec.ExclusivityPolicy .bits32)
-    (oracle : Spec.ExternalOracle .bits32)
-    (entry : Name) (input : FrozenSourceInput)
-    (b : FrozenSourceBehavior) : Prop :=
-  input.rt.trace = #[] ∧
-  ∃ raw,
+/-- Maximal runs of `Spec`, keeping the runtime at the final return. -/
+def SourceBehaves (m : Spec.Module) (policy : Spec.ExclusivityPolicy .bits32)
+    (oracle : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput)
+    (b : SourceBehavior) : Prop :=
+  input.rt.trace = #[] ∧ ∃ raw,
     Spec.Runs m policy oracle (Spec.start m entry input.args input.rt) raw ∧
     match raw with
-    | .terminates tr w sObs =>
-        ∃ n v mode rtFinal,
-          Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) n =
-            .inr ⟨.ret v mode, [], rtFinal⟩ ∧
-          Spec.step m policy oracle ⟨.ret v mode, [], rtFinal⟩ = .inl (.terminates tr w sObs) ∧
-          match input.base.mapM (fun l => Spec.observe rtFinal.heap (.object (.heap l))) with
-          | .ok hostObs => b = .terminates (Spec.publicTrace m tr) w ⟨sObs, hostObs⟩
-          | .error _ => b = .goesWrong (Spec.publicTrace m tr)
-    | .definedFail tr w f => b = .definedFail (Spec.publicTrace m tr) w f
-    | .silentDiverges tr w => b = .silentDiverges (Spec.publicTrace m tr) w
-    | .reacts stream =>
-        b = Spec.publicBehavior (R := FrozenSourceResult) (X := Empty) m input.rt.world (.reacts stream)
-    | .goesWrong tr => b = .goesWrong (Spec.publicTrace m tr)
+    | .terminates tr w obs => ∃ n v mode final,
+        Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) n =
+          .inr ⟨.ret v mode, [], final⟩ ∧
+        Spec.step m policy oracle ⟨.ret v mode, [], final⟩ = .inl (.terminates tr w obs) ∧
+        b = .terminates ((Spec.publicTrace m tr).map (observed m)) w ⟨final,v,mode,input.base⟩
+    | .definedFail tr w f => b = .definedFail ((Spec.publicTrace m tr).map (observed m)) w f
+    | .silentDiverges tr w => b = .silentDiverges ((Spec.publicTrace m tr).map (observed m)) w
+    | .reacts stream => b =
+        mapEvents (observed m) (Spec.publicBehavior (R := SourceResult) (X := Empty) m input.rt.world (.reacts stream))
+    | .goesWrong tr => b = .goesWrong ((Spec.publicTrace m tr).map (observed m))
     | .exhausted _ _ e => Empty.elim e
 
 private theorem specStep_terminates_shape
@@ -198,387 +224,519 @@ private theorem specAtTime_terminates_exists_step
       | inl _ => rw [hPrev] at hAt; cases hAt; exact ih hPrev
       | inr s => rw [hPrev] at hAt; exact ⟨k, s, hPrev, hAt⟩
 
-/-- Sanity theorem: `FrozenSourceBehaves` is total and deterministic whenever
-`input.rt.trace = #[]`, matching `Spec.executes_unique`. -/
-theorem frozenSourceBehaves_unique (m : Spec.Module)
+/-- The source semantics is total and deterministic. -/
+theorem sourceBehaves_unique (m : Spec.Module)
     (policy : Spec.ExclusivityPolicy .bits32) (oracle : Spec.ExternalOracle .bits32)
-    (entry : Name) (input : FrozenSourceInput) (hEmpty : input.rt.trace = #[]) :
-    ∃ b, FrozenSourceBehaves m policy oracle entry input b ∧
-      ∀ c, FrozenSourceBehaves m policy oracle entry input c → b = c := by
+    (entry : Name) (input : SourceInput) (hEmpty : input.rt.trace = #[]) :
+    ∃ b, SourceBehaves m policy oracle entry input b ∧
+      ∀ c, SourceBehaves m policy oracle entry input c → b = c := by
   obtain ⟨raw, hRun⟩ := Spec.runs_total m policy oracle (Spec.start m entry input.args input.rt)
   cases raw with
   | terminates tr w sObs =>
-      cases hRun with
-      | @finite k _ hAt =>
-          obtain ⟨n, s, hAtN, hStepS⟩ := specAtTime_terminates_exists_step hAt
-          obtain ⟨v, mode, hCtrl, hFrames⟩ := specStep_terminates_shape hStepS
-          rcases s with ⟨ctrl, frames, rtFinal⟩
-          dsimp only at hCtrl hFrames; subst hCtrl; subst hFrames
-          let b : FrozenSourceBehavior :=
-            match input.base.mapM (fun l => Spec.observe rtFinal.heap (.object (.heap l))) with
-            | .ok hostObs => .terminates (Spec.publicTrace m tr) w ⟨sObs, hostObs⟩
-            | .error _ => .goesWrong (Spec.publicTrace m tr)
-          refine ⟨b, ⟨hEmpty, .terminates tr w sObs, .finite hAt, n, v, mode, rtFinal, hAtN, hStepS, ?_⟩, ?_⟩
-          · dsimp only [b]; cases input.base.mapM (fun l => Spec.observe rtFinal.heap (.object (.heap l))) <;> rfl
-          · rintro c ⟨_, raw', hRun', hRest⟩
-            have hEqRaw : Behavior.terminates tr w sObs = raw' := (Spec.Runs.finite hAt).unique hRun'
-            subst hEqRaw
-            obtain ⟨n', v', mode', rtFinal', hAtN', hStepS', hC⟩ := hRest
-            have hEqN : n = n' := by
-              by_cases hLt : n < n'
-              · have hStop : Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) (n + 1) =
-                    .inl (.terminates tr w sObs) := by simp only [Spec.atTime, hAtN, hStepS]
-                have hInl := specAtTime_stopped hStop hLt
-                rw [hAtN'] at hInl; cases hInl
-              · by_cases hGt : n' < n
-                · have hStop : Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) (n' + 1) =
-                      .inl (.terminates tr w sObs) := by simp only [Spec.atTime, hAtN', hStepS']
-                  have hInl := specAtTime_stopped hStop hGt
-                  rw [hAtN] at hInl; cases hInl
-                · omega
-            subst hEqN; rw [hAtN] at hAtN'; cases hAtN'
-            dsimp only [b]
-            cases hObs : input.base.mapM (fun l => Spec.observe rtFinal.heap (.object (.heap l))) <;>
-              simp [hObs] at hC <;> exact hC.symm
-  | definedFail tr w f =>
-      exact ⟨.definedFail (Spec.publicTrace m tr) w f, ⟨hEmpty, _, hRun, rfl⟩,
-        fun _ ⟨_, _, hR', hC⟩ => by cases hRun.unique hR'; exact hC.symm⟩
-  | silentDiverges tr w =>
-      exact ⟨.silentDiverges (Spec.publicTrace m tr) w, ⟨hEmpty, _, hRun, rfl⟩,
-        fun _ ⟨_, _, hR', hC⟩ => by cases hRun.unique hR'; exact hC.symm⟩
-  | reacts stream =>
-      exact ⟨Spec.publicBehavior (R := FrozenSourceResult) (X := Empty) m input.rt.world (.reacts stream),
-        ⟨hEmpty, _, hRun, rfl⟩,
-        fun _ ⟨_, _, hR', hC⟩ => by cases hRun.unique hR'; exact hC.symm⟩
-  | goesWrong tr =>
-      exact ⟨.goesWrong (Spec.publicTrace m tr), ⟨hEmpty, _, hRun, rfl⟩,
-        fun _ ⟨_, _, hR', hC⟩ => by cases hRun.unique hR'; exact hC.symm⟩
+    have ⟨k,hAt⟩ : ∃ k, Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) k =
+        .inl (.terminates tr w sObs) := by cases hRun with | finite h => exact ⟨_,h⟩
+    obtain ⟨n, s, hAtN, hStepS⟩ := specAtTime_terminates_exists_step hAt
+    obtain ⟨v, mode, hCtrl, hFrames⟩ := specStep_terminates_shape hStepS
+    rcases s with ⟨ctrl, frames, final⟩
+    dsimp only at hCtrl hFrames; subst hCtrl; subst hFrames
+    refine ⟨_, ⟨hEmpty, _, hRun, n, v, mode, final, hAtN, hStepS, rfl⟩, ?_⟩
+    rintro c ⟨_, raw', hRun', hRest⟩
+    cases hRun.unique hRun'
+    obtain ⟨n', v', mode', final', hAtN', hStepS', rfl⟩ := hRest
+    have stop {i j s t} (hi : Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) i = .inr s)
+        (hs : Spec.step m policy oracle s = .inl (.terminates tr w sObs))
+        (hj : Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) j = .inr t) : j ≤ i := by
+      apply Nat.le_of_not_lt; intro lt
+      have : Spec.atTime m policy oracle (Spec.start m entry input.args input.rt) (i+1) =
+          .inl (.terminates tr w sObs) := by simp only [Spec.atTime,hi,hs]
+      rw [specAtTime_stopped this lt] at hj; cases hj
+    cases Nat.le_antisymm (stop hAtN' hStepS' hAtN) (stop hAtN hStepS hAtN')
+    rw [hAtN] at hAtN'; cases hAtN'; rfl
   | exhausted _ _ e => exact Empty.elim e
+  | _ => exact ⟨_, ⟨hEmpty, _, hRun, rfl⟩, fun _ ⟨_, _, hR', hC⟩ => by cases hRun.unique hR'; exact hC.symm⟩
 
-/-! ## 2. Deterministic Oracle Contract (`FrozenOracleRel`) -/
+/-- A cached value is genuine if evaluating its constant produced it. The
+earlier evaluation itself started from genuine caches. -/
+inductive Genuine (m : Spec.Module) (src : Spec.ExternalOracle .bits32) :
+    Spec.Heap .bits32 → Name → Spec.Value .bits32 → Prop
+  | run {h n v rt roots tr w} {r : SourceResult} :
+      rt.globals.lookup n = none → Spec.HeapWF m rt roots →
+      (∀ g ∈ rt.globals, Genuine m src rt.heap g.1 g.2) →
+      SourceBehaves m (Spec.stickyRcPolicy .bits32) src n ⟨#[],[],rt⟩ (.terminates tr w r) →
+      Same r.final.heap h r.returned v → Genuine m src h n v
 
-/-- Deterministic target-side reply for an external/public-I/O host call.
-Supports `.exhausted` so allocating external host functions can signal concrete
-machine exhaustion without breaking oracle correspondence (Fable C1 follow-up). -/
-inductive FrozenTargetReply where
+def GenuineCaches (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (rt : Spec.Runtime .bits32) : Prop :=
+  ∀ g ∈ rt.globals, Genuine m src rt.heap g.1 g.2
+
+/-- Legal calls. `heapWF` follows, see `LegalInput.heapWF`. -/
+structure LegalInput (m : Spec.Module) (entry : Name) (src : Spec.ExternalOracle .bits32)
+    (HeapRel : HeapRelation) {EntryAbi : Type} (AbiMatches : EntryAbi → Spec.Module → Name → Prop)
+    (abi : EntryAbi) (input : SourceInput) : Prop where
+  abi : AbiMatches abi m entry
+  trace : input.rt.trace = #[]
+  args : Spec.EntryArgs m entry input.args input.base
+  owned : Spec.Owned m (Spec.start m entry input.args input.rt) [] Spec.noSlots input.base
+  caches : GenuineCaches m src input.rt
+  /-- The export of a constant evaluates its body and ignores the cache slot,
+  so it would repeat a panic report. Routing such exports through the cache
+  would remove this restriction. -/
+  entryUncached : input.rt.globals.lookup entry = none
+  representable : ∃ mem addrMap, HeapRel input.rt.heap mem addrMap
+
+/-- The target ends in a representation of some runtime `rt`. It need not be
+the final source heap itself: the source makes a permanent copy of ground data
+at each use, the target only one. The contents are the same, the counts are
+exact for the host's shares and the result, and the caches are genuine. -/
+def ResultRel (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (HeapRel : HeapRelation)
+    (t : TargetResult) (s : SourceResult) : Prop :=
+  ∃ rt v base addrMap,
+    StateRel HeapRel addrMap rt t.final base t.hostAddrs ∧ SpecValueRel addrMap t.returned v ∧
+    rt.world = s.final.world ∧ rt.trace = #[] ∧
+    Spec.Owned m ⟨.ret v s.mode,[],rt⟩ [] Spec.noSlots base ∧ GenuineCaches m src rt ∧
+    Same s.final.heap rt.heap s.returned v ∧
+    ListRel (fun l k => Same s.final.heap rt.heap (.object (.heap l)) (.object (.heap k))) s.base base
+
+variable {m : Spec.Module} {entry : Name} {H : HeapRelation} {Abi : Type}
+  {M : Abi → Spec.Module → Name → Prop} {abi : Abi} {src : Spec.ExternalOracle .bits32}
+
+theorem LegalInput.heapWF {input} (ok : LegalInput m entry src H M abi input) :
+    Spec.HeapWF m input.rt (Spec.Roots.arguments { owned := input.base } m entry input.args) :=
+  ⟨_,ok.owned.heap⟩
+
+/-- The host may call again on the instance it got back. It owns its earlier
+shares and an owned result, and chooses arguments that these roots cover. -/
+theorem ResultRel.legalNext {t : TargetResult} {s : SourceResult} (rel : ResultRel m src H t s) :
+    ∃ rt v base addrMap, StateRel H addrMap rt t.final base t.hostAddrs ∧
+      SpecValueRel addrMap t.returned v ∧
+      Spec.Ownership m rt (Spec.Roots.add { owned := base } v (s.mode == .borrowed)) Spec.noSlots ∧
+      ∀ (next : Name) (abi : Abi) (args : Array (Spec.Value .bits32)) (held : List Spec.Location),
+        M abi m next → Spec.EntryArgs m next args held → rt.globals.lookup next = none →
+        Spec.Ownership m rt (Spec.Roots.arguments { owned := held } m next args) Spec.noSlots →
+        LegalInput m next src H M abi ⟨args,held,rt⟩ := by
+  obtain ⟨rt,v,base,am,st,vr,_,tr,own,gen,_,_⟩ := rel
+  exact ⟨rt,v,base,am,st,vr,own.heap,fun next abi args held a e u o =>
+    ⟨a,tr,e,⟨rfl,o⟩,gen,u,_,_,st.heap⟩⟩
+
+theorem add_mono {r : Spec.Roots} {v : Spec.Value .bits32} {b l} (h : l ∈ r.owned ++ r.borrowed) :
+    l ∈ (r.add v b).owned ++ (r.add v b).borrowed := by
+  unfold Spec.Roots.add; split <;> (try split) <;> simp_all <;> grind
+
+private theorem fold_mono (ps : List (Spec.Param × Spec.Value .bits32)) : ∀ {r : Spec.Roots} {l},
+    l ∈ r.owned ++ r.borrowed →
+    let q := ps.foldl (fun acc (p,v) => acc.add v p.borrow) r
+    l ∈ q.owned ++ q.borrowed := by
+  induction ps with
+  | nil => exact fun h => h
+  | cons p ps ih => exact fun h => ih (add_mono h)
+
+private theorem fold_mem : ∀ (ps : List Spec.Param) (vs : List (Spec.Value .bits32)) (r : Spec.Roots) (v l),
+    ps.length = vs.length → v ∈ vs → Spec.pointsTo v l →
+    let q := (ps.zip vs).foldl (fun acc (p,v) => acc.add v p.borrow) r
+    l ∈ q.owned ++ q.borrowed
+  | [], [], _, _, _, _, h, _ => by cases h
+  | p::ps, w::vs, r, v, l, len, h, pt => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact fold_mono (ps.zip vs) (Spec.Roots.add_live pt)
+    · exact fold_mem ps vs _ v l (by simpa using len) h pt
+
+theorem LegalInput.live {input} (ok : LegalInput m entry src H M abi input) :
+    (∀ v ∈ input.args.toList, ∀ l, Spec.pointsTo v l → Spec.LiveAt input.rt.heap l) ∧
+    ∀ l ∈ input.base, Spec.LiveAt input.rt.heap l := by
+  obtain ⟨d,found,ins⟩ := ok.args.params
+  obtain ⟨_,own⟩ := ok.heapWF
+  have eq : Spec.Roots.arguments { owned := input.base } m entry input.args =
+      (d.params.toList.zip input.args.toList).foldl (fun acc (p,v) => acc.add v p.borrow) { owned := input.base } := by
+    simp only [Spec.Roots.arguments,found]
+    rw [← Array.foldl_toList,Array.toList_zip]
+  rw [eq] at own
+  exact ⟨fun v h l pt => own.rootsLive l (fold_mem _ _ _ v l ins.length h pt),
+    fun l h => own.rootsLive l (fold_mono _ (by simpa using h))⟩
+
+private theorem value_related {m : Spec.Module} {rt : Spec.Runtime .bits32} {r o} {addrMap : AddrMap}
+    (mapped : ∀ {l}, Spec.LiveAt rt.heap l → ∃ addr, addrMap l = some addr ∧ addr.classify = .heap)
+    (_ : Spec.Ownership m rt r o) (v : Spec.Value .bits32)
+    (live : ∀ l, Spec.pointsTo v l → Spec.LiveAt rt.heap l) : ∃ c, SpecValueRel addrMap c v := by
+  cases v with
+  | erased => exact ⟨_,.erased⟩
+  | object q => cases q with
+    | tagged p b => exact ⟨_,.tagged p b⟩
+    | heap l =>
+      obtain ⟨addr,e,c⟩ := mapped (live l rfl)
+      exact ⟨_,.heap l addr e c⟩
+  | scalar s => cases s <;> exact ⟨_,by constructor⟩
+
+private theorem choose_list {α β : Type} {R : α → β → Prop} : (xs : List α) → (∀ x ∈ xs, ∃ y, R x y) →
+    ∃ ys, ListRel R xs ys
+  | [], _ => ⟨[],rfl,by simp⟩
+  | x :: xs, all => by
+    obtain ⟨y,hy⟩ := all x List.mem_cons_self
+    obtain ⟨ys,len,hs⟩ := choose_list xs fun z hz => all z (List.mem_cons_of_mem _ hz)
+    refine ⟨y::ys,by simp [len],fun i a b => ?_⟩
+    cases i with
+    | zero => exact hy
+    | succ i => exact hs i _ _
+
+theorem relatedStart_exists {backend : TargetBackend .bits32}
+    (mapped : ∀ {h mem addrMap l}, H h mem addrMap → Spec.LiveAt h l →
+      ∃ addr, addrMap l = some addr ∧ addr.classify = .heap) {entries}
+    (art : CompiledArtifact backend m.program entries entry) (input : SourceInput)
+    (ok : LegalInput m entry src H M abi input) : ∃ init, RelatedStart H art input init := by
+  obtain ⟨mem,addrMap,h⟩ := ok.representable
+  have own := ok.owned.heap
+  have args : ∀ v ∈ input.args.toList, ∃ c, SpecValueRel addrMap c v := fun v mem =>
+    value_related (mapped h) own v fun l pt => ok.live.1 v mem l pt
+  obtain ⟨xs,len,hx⟩ := choose_list (R := fun v c => SpecValueRel addrMap c v) _ args
+  obtain ⟨cs,hc⟩ := choose_list (R := fun (g : Name × Spec.Value .bits32) (c : Name × ConcreteValue) =>
+      c.1 = g.1 ∧ SpecValueRel addrMap c.2 g.2) input.rt.globals fun g hg => by
+    obtain ⟨c,hc⟩ := value_related (mapped h) own g.2 fun l pt => by
+      obtain ⟨d,e,lc,_⟩ := own.global g hg l pt; exact ⟨d,e,lc⟩
+    exact ⟨(g.1,c),rfl,hc⟩
+  obtain ⟨bs,hb⟩ := choose_list (R := fun l addr => addrMap l = some addr ∧ addr.classify = .heap)
+    input.base fun l hl => mapped h (ok.live.2 l hl)
+  exact ⟨⟨xs.toArray,bs,⟨mem,cs⟩,input.rt.world⟩,rfl,addrMap,⟨h,hc,hb⟩,
+    by simpa using len.symm,fun i a b => hx i (by simpa using b) (by simpa using a)⟩
+/-! ## 2. Host functions and private primitives -/
+
+/-- Bytes of an object in Wasm32, an upper bound. -/
+def objectBytes : Spec.HeapObject .bits32 → Nat
+  | .ctor c => headerBytes + 4 * (c.objectFields.size + c.usizeFields.size) + c.scalarBytes.size + 8
+  | .closure _ _ xs | .array xs => headerBytes + 4 * xs.size + 16
+  | .boxed _ | .opaque _ => headerBytes + 16
+  | .string s => headerBytes + s.utf8ByteSize + 16
+  | .natural n => headerBytes + Nat.log2 n / 8 + 16
+  | .integer i => headerBytes + Nat.log2 i.natAbs / 8 + 16
+  | .byteArray b => headerBytes + b.size + 16
+
+/-- Total allocation. Locations are never reused, so freed cells count too. -/
+def heapBytes (h : Spec.Heap .bits32) : Nat := h.foldl (fun n c => n + objectBytes c.object) 0
+
+inductive TargetReply where
   | ok (result : ConcreteValue) (mem : MemoryState) (world : Nat)
-      (event? : Option (Spec.Event .bits32))
+      (event? : Option Observed)
   | refuse (reason : String)
   | panic (message : String)
   | exhausted (witness : ExhaustionWitness)
 
-/-- Deterministic target external oracle indexed by callee name, concrete
-arguments, linear memory, and host world. -/
-abbrev FrozenTargetOracle :=
-  Name → Array ConcreteValue → MemoryState → Nat → FrozenTargetReply
+abbrev TargetOracle := Name → Array ConcreteValue → MemoryState → Nat → TargetReply
 
-/-- CakeML-style deterministic oracle relation between `srcOracle` and `tgtOracle`:
-1. Requires `addrMap.Extends addrMap'` across mapped heap locations so every
-   live pointer keeps its exact concrete address across external calls (Fable C1).
-2. Allows `.exhausted witness` replies for allocating externs (governed by
-   `ValidCutIsReal` and `NoExhaustionWithinHeadroom`).
-3. Matches public-I/O events (and recoverable bounds panic reports) verbatim
-   against `Spec.external` / `Spec.isPublic`. -/
-def FrozenOracleRel
-    (m : Spec.Module)
-    (HeapRel : Spec.Heap .bits32 → MemoryState → AddrMap → Prop)
-    (srcOracle : Spec.ExternalOracle .bits32) (tgtOracle : FrozenTargetOracle) : Prop :=
+/-- The two hosts agree on every request. A successful call may instead run out
+of resources on the target. `Frugal` hosts never do. `panicCore` is not a
+request: `Runs` itself reports the message and continues. -/
+def OracleRel (m : Spec.Module) (HeapRel : HeapRelation)
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
   ∀ (req : Spec.Request .bits32) (h : Spec.Heap .bits32)
     (mem : MemoryState) (addrMap : AddrMap) (tArgs : Array ConcreteValue) (world : Nat),
-    req.wellFormed m →
-    HeapRel h mem addrMap →
+    req.wellFormed m → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
-    match srcOracle req h world with
-    | .refuse reason => tgtOracle req.name tArgs mem world = .refuse reason
-    | .panic msg => tgtOracle req.name tArgs mem world = .panic msg
+    match src req h world with
+    | .refuse reason => tgt req.name tArgs mem world = .refuse reason
+    | .panic msg => tgt req.name tArgs mem world = .panic msg
     | .ok resVal h' w' report? =>
-        (∃ witness, tgtOracle req.name tArgs mem world = .exhausted witness) ∨
+        (∃ witness, tgt req.name tArgs mem world = .exhausted witness) ∨
         (∃ tRes mem' addrMap' event?,
-          tgtOracle req.name tArgs mem world = .ok tRes mem' w' event? ∧
-          h.size ≤ h'.size ∧
-          addrMap.Extends addrMap' ∧
-          HeapRel h' mem' addrMap' ∧
+          tgt req.name tArgs mem world = .ok tRes mem' w' event? ∧
+          h.size ≤ h'.size ∧ addrMap.Extends addrMap' ∧ HeapRel h' mem' addrMap' ∧
           SpecValueRel addrMap' tRes resVal ∧
           if req.publicIO || report?.isSome then
-            ∃ ev, event? = some ev ∧
-              ev.name = req.name ∧ ev.worldAfter = w' ∧ ev.report? = report? ∧
-              (∀ obsArgs obsRes,
-                req.args.mapM (Spec.observe h) = .ok obsArgs →
-                Spec.observe h' resVal = .ok obsRes →
-                ev.args = obsArgs ∧ ev.result = obsRes)
-          else
-            event? = none)
+            ∀ xs r, req.args.mapM (Spec.observe h) = .ok xs → Spec.observe h' resVal = .ok r →
+              event? = some (observed m ⟨req.name,xs,r,w',report?⟩)
+          else event? = none)
 
-/-! ## 3. Shared Target Contract & Pipelines (Tier 1 Hosted & Tier 3 Binary) -/
+/-- This host never runs out of resources and allocates no more memory than the
+source heap grows. Without the second condition a healthy host could fill the
+address space. -/
+def Frugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle .bits32)
+    (tgt : TargetOracle) : Prop :=
+  ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m → HeapRel h mem addrMap →
+    TraceRel (SpecValueRel addrMap) tArgs req.args →
+    (∀ e, tgt req.name tArgs mem w ≠ .exhausted e) ∧
+    ∀ v h' w' r x mem' z e, src req h w = .ok v h' w' r → tgt req.name tArgs mem w = .ok x mem' z e →
+      mem'.heapCursor + heapBytes h ≤ mem.heapCursor + heapBytes h'
 
-/-- Target-side semantic interface shared by Tier 1 (hosted) and Tier 3 (binary).
-`TargetBehaves` is syntactically bound to `backend.Artifact` and `backend.Export`. -/
-structure Wasm32TargetContract (backend : TargetBackend .bits32) where
-  HeapRel : Spec.Heap .bits32 → MemoryState → AddrMap → Prop
+/-- The meaning of the private primitives: Lean's definitions, as functions of
+the contents of the arguments. This is one fixed table for all programs. -/
+structure Primitives where
+  meaning : Spec.ExternalOracle .bits32
+  admissible : ∀ m, Spec.ExternalOracle.Admissible m meaning
+  pure : ∀ (req : Spec.Request .bits32) ys h k w z,
+    TraceRel (Same h k) req.args ys →
+    match meaning req h w, meaning { req with args := ys } k z with
+    | .ok v h' w' r, .ok u k' z' s => Same h' k' v u ∧ r = s ∧ w' = w ∧ z' = z
+    | .refuse a, .refuse b | .panic a, .panic b => a = b
+    | _, _ => False
+
+/-- The public host stays arbitrary. -/
+def Interprets (m : Spec.Module) (prims : Primitives) (src : Spec.ExternalOracle .bits32) : Prop :=
+  ∀ req h w, req.wellFormed m → req.publicIO = false → src req h w = prims.meaning req h w
+
+structure Hosts (m : Spec.Module) (prims : Primitives) (HeapRel : HeapRelation)
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop where
+  admissible : Spec.ExternalOracle.Admissible m src
+  interprets : Interprets m prims src
+  related : OracleRel m HeapRel src tgt
+
+/-! ## 3. Target models and their laws -/
+
+/-- Every target must have room for runs this small. -/
+def floorBytes : Nat := 2 ^ 20
+def floorDepth : Nat := 1000
+def floorReportBytes : Nat := 2 ^ 16
+
+/-- Payload of the panic report range: a 4-byte count and the message. -/
+def reportBytes (m : Spec.Module) (t : Array (Spec.Event .bits32)) : Nat :=
+  (Spec.publicTrace m t).foldl (fun n e => match observed m e with
+    | .report s => n + 4 + s.utf8ByteSize
+    | .io _ => n) 0
+
+def SmallRun (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput) : Prop :=
+  ∀ n s, Spec.atTime m (Spec.stickyRcPolicy .bits32) src (Spec.start m entry input.args input.rt) n = .inr s →
+    heapBytes s.rt.heap ≤ floorBytes ∧ s.frames.length ≤ floorDepth ∧
+    reportBytes m s.rt.trace ≤ floorReportBytes
+
+/-- The meaning of artifacts. `Runs` is the trusted semantics of the target:
+Talos for Tier 1, decoded Wasm for Tier 3. The laws are obligations on it.
+
+Panic reports: `Runs` turns each record appended to the report range into an
+`Observed.report`. When a message does not fit, the run ends there with
+`exhausted` and `ResourceKind.other "panic report"`, although the module goes
+on. A host that finds the overflow flag set has no guarantee past that point. -/
+structure TargetModel (backend : TargetBackend .bits32) where
+  HeapRel : HeapRelation
   AbiMatches : backend.EntryAbi → Spec.Module → Name → Prop
-  TargetBehaves :
-    FrozenTargetOracle → backend.Artifact → backend.Export →
-      FrozenTargetInit → FrozenTargetBehavior → Prop
-  ValidCut :
-    FrozenTargetOracle → backend.Artifact → backend.Export →
-      FrozenTargetInit → Array (Spec.Event .bits32) → Nat → ExhaustionWitness → Prop
-  FitsHeadroom : Spec.Module → Name → FrozenSourceInput → FrozenTargetInit → Prop
+  Runs : TargetOracle → backend.Artifact → backend.Export → TargetInit → RawTargetBehavior → Prop
+  ValidCut : TargetOracle → backend.Artifact → backend.Export → TargetInit →
+    Array Observed → Nat → ExhaustionWitness → Prop
+  /-- Sees the host, whose exhaustion also ends a run. -/
+  FitsHeadroom : TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop
+  /-- Function imports that the artifact expects from its host. -/
+  imports : backend.Artifact → List Name
+  /-- Live source cells have heap addresses. -/
+  mapped : ∀ {h mem addrMap l}, HeapRel h mem addrMap → Spec.LiveAt h l →
+    ∃ addr, addrMap l = some addr ∧ addr.classify = .heap
+  /-- Every small well-formed heap is representable, for all kinds of objects. -/
+  represents : ∀ {m rt roots}, Spec.HeapWF m rt roots → heapBytes rt.heap ≤ floorBytes →
+    ∃ mem addrMap, HeapRel rt.heap mem addrMap
+  /-- A compiled export has the ABI of its declaration. -/
+  abi : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry),
+    Spec.checkModule .bits32 m → AbiMatches art.abi m entry
+  total : ∀ tgt art exp init, ∃ b, Runs tgt art exp init b
+  deterministic : ∀ {tgt art exp init b c}, Runs tgt art exp init b → Runs tgt art exp init c → b = c
+  /-- Small runs fit whenever the host itself does not run out. -/
+  roomy : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry)
+    {prims src tgt input}, Hosts m prims HeapRel src tgt → Frugal m HeapRel src tgt →
+    LegalInput m entry src HeapRel AbiMatches art.abi input → SmallRun m src entry input →
+    ∃ init, RelatedStart HeapRel art input init ∧ FitsHeadroom tgt m entry input init
 
-/-- Core per-artifact correctness bundle: `ArtifactRefines` (with
-`HostPreservingResultRel`), `NoExhaustionWithinHeadroom`, and `ValidCutIsReal`. -/
-def ArtifactMeetsContract
-    {backend : TargetBackend .bits32} {entries : Array Name} {entry : Name}
-    (m : Spec.Module) (target : Wasm32TargetContract backend)
+namespace TargetModel
+variable {backend : TargetBackend .bits32}
+
+def Behaves (T : TargetModel backend) (tgt : TargetOracle) (art : backend.Artifact) (exp : backend.Export)
+    (init : TargetInit) (b : TargetBehavior) : Prop :=
+  ∃ raw, T.Runs tgt art exp init raw ∧ b = keepHost init raw
+
+/-- Every legal input has a target start. It follows from the laws. -/
+theorem startExists (T : TargetModel backend) {m : Spec.Module} {entries entry}
+    (art : CompiledArtifact backend m.program entries entry) (input : SourceInput)
+    (ok : LegalInput m entry src T.HeapRel T.AbiMatches art.abi input) :
+    ∃ init, RelatedStart T.HeapRel art input init := relatedStart_exists T.mapped art input ok
+end TargetModel
+
+/-! ## 4. The statement -/
+
+variable {backend : TargetBackend .bits32}
+
+/-- Correctness of one compiled entry. -/
+def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : TargetModel backend)
     (art : CompiledArtifact backend m.program entries entry)
-    (srcOracle : Spec.ExternalOracle .bits32) (tgtOracle : FrozenTargetOracle) : Prop :=
-  let legal := FrozenLegalInput m entry target.HeapRel backend.EntryAbi target.AbiMatches
-  let relStart := FrozenRelatedStart target.HeapRel
-  let srcBeh := FrozenSourceBehaves m (Spec.stickyRcPolicy .bits32) srcOracle entry
-  let tgtBeh := target.TargetBehaves tgtOracle
-  let cut := target.ValidCut tgtOracle art.artifact art.exportSymbol
-  ArtifactRefines art Eq (HostPreservingResultRel target.HeapRel) cut legal relStart srcBeh tgtBeh ∧
-  NoExhaustionWithinHeadroom art legal relStart (target.FitsHeadroom m entry) tgtBeh ∧
-  ValidCutIsReal art cut legal relStart tgtBeh
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
+  let legal := fun abi input => LegalInput m entry src T.HeapRel T.AbiMatches abi input
+  let cut := T.ValidCut tgt art.artifact art.exportSymbol
+  ArtifactRefines art Eq (ResultRel m src T.HeapRel) cut legal (RelatedStart T.HeapRel)
+    (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry) (T.Behaves tgt) ∧
+  NoExhaustionWithinHeadroom art legal (RelatedStart T.HeapRel) (T.FitsHeadroom tgt m entry) (T.Behaves tgt) ∧
+  ValidCutIsReal art cut legal (RelatedStart T.HeapRel) (T.Behaves tgt)
 
-/-- Shared front half of both Wasm32 pipelines: `Fir.Wasm.lower` followed by
-`TailCall.eliminateDirectSelfCalls` (validated on both sides). -/
+/-- The domain: what A5 certifies. The checker also excludes initializers. -/
+def Accepted (m : Spec.Module) (entry : Name) : Prop := Spec.checkTier1Ownership .bits32 m entry = .ok ()
+
+/-- The compiler does not see the metadata. A function marked as public I/O
+must therefore really be imported, and not computed inside the module. -/
+def PublicImported (m : Spec.Module) (imports : List Name) : Prop :=
+  ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → Spec.isPanicCore d.name attr = false →
+    (m.metaOf d.name).publicIO = true → d.name ∈ imports
+
+/-- Every artifact of every accepted program is correct, for all related hosts. -/
+def Correct (T : TargetModel backend) (prims : Primitives) : Prop :=
+  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name), Accepted m entry → entry ∈ entries →
+    ∀ art : CompiledArtifact backend m.program entries entry, PublicImported m (T.imports art.artifact) →
+    ∀ src tgt, Hosts m prims T.HeapRel src tgt → MeetsContract T art src tgt
+
+/-- The compiler succeeds on every accepted and supported program. -/
+def Covers (backend : TargetBackend .bits32) : Prop :=
+  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
+    Accepted m entry → backend.Supported m.program entries → entry ∈ entries →
+    Nonempty (CompiledArtifact backend m.program entries entry)
+
+/-- Private primitives are compiled into the module. -/
+def SelfContained (T : TargetModel backend) : Prop :=
+  ∀ (m : Spec.Module) (entries : Array Name) (entry : Name)
+    (art : CompiledArtifact backend m.program entries entry),
+    ∀ f ∈ T.imports art.artifact, (m.metaOf f).publicIO = true
+
+/-! ## 5. The two pipelines -/
+
 def lowerWithTailCalls (program : ImpureProgram) : Except String Fir.Wasm.Module := do
   let lowered ← Fir.Wasm.lower program |>.mapError reprStr
   return (← Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls lowered true).module
 
-/-- Current A4 ownership-checker acceptance predicate (generalized by A5). -/
-abbrev CurrentOwnershipAccepted (m : Spec.Module) (entry : Name) : Prop :=
-  Spec.checkOwnership .bits32 m entry = .ok ()
+/-- The linker rejects a repeated export, and only code can be exported. -/
+def SupportedEntries (program : ImpureProgram) (entries : Array Name) : Prop :=
+  Fir.Wasm.WasmSupported program ∧ entries.toList.Nodup ∧
+    ∀ e ∈ entries, ∃ d ∈ program.decls, d.name = e ∧ ∃ code, d.value = .code code
 
-/-- **Pipeline 1 — Milestone Target (Tier 1 Hosted Wasm32):**
-`Fir.Wasm.lower` → `TailCall.eliminateDirectSelfCalls` → `adapt` (`FirTalos.adapt`). -/
-def wasm32HostedPipeline
-    {HostedArtifact HostedExport HostedAbi : Type}
-    (adapt : Fir.Wasm.Module → Except String HostedArtifact)
-    (lookupExport : HostedArtifact → Name → Option (HostedExport × HostedAbi))
-    (Supported : ImpureProgram → Array Name → Prop) : TargetBackend .bits32 where
-  Artifact := HostedArtifact
-  Export := HostedExport
-  EntryAbi := HostedAbi
+/-- Tier 1. `integration/talos` supplies `adapt` (`FirTalos.adapt`), the
+export lookup and the Talos model. -/
+def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Except String Artifact)
+    (lookupExport : Artifact → Name → Option (Export × Abi)) : TargetBackend .bits32 where
+  Artifact := Artifact
+  Export := Export
+  EntryAbi := Abi
   CompileError := String
   compile := fun program entries => do
     let adapted ← adapt (← lowerWithTailCalls program)
     if entries.all (fun name => (lookupExport adapted name).isSome) then return adapted
     else throw "missing requested export in adapted Wasm32 module"
   lookupExport := lookupExport
-  Supported := Supported
+  Supported := SupportedEntries
 
-/-- **Tier 1 Milestone Refinement Contract:**
-Universally quantified over EVERY ownership-accepted `(m, entry)`, EVERY compiled
-hosted Wasm32 artifact `art`, and EVERY related admissible deterministic oracle pair. -/
-def Tier1CompilerRefinement
-    {HostedArtifact HostedExport HostedAbi : Type}
-    (adapt : Fir.Wasm.Module → Except String HostedArtifact)
-    (lookupExport : HostedArtifact → Name → Option (HostedExport × HostedAbi))
-    (Supported : ImpureProgram → Array Name → Prop)
-    (OwnershipAccepted : Spec.Module → Name → Prop)
-    (target : Wasm32TargetContract (wasm32HostedPipeline adapt lookupExport Supported)) : Prop :=
-  let backend := wasm32HostedPipeline adapt lookupExport Supported
-  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
-    OwnershipAccepted m entry → entry ∈ entries →
-    ∀ (art : CompiledArtifact backend m.program entries entry)
-      (srcOracle : Spec.ExternalOracle .bits32) (tgtOracle : FrozenTargetOracle),
-      Spec.ExternalOracle.Admissible m srcOracle →
-      FrozenOracleRel m target.HeapRel srcOracle tgtOracle →
-      ArtifactMeetsContract m target art srcOracle tgtOracle
+/-- Lower, link the resident runtime with panic reports, encode. -/
+def compileBinary (program : ImpureProgram) (entries : Array Name) : Except String ByteArray := do
+  let module ← lowerWithTailCalls program
+  let (linked,_) ← Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
+    (Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy module entries) module
+    |>.mapError reprStr
+  unless linked.memory.isSome do throw "module without resident linear memory"
+  unless linked.runtimeOperations.isEmpty do throw "unlinked runtime operations"
+  unless linked.imports.all (·.operation?.isNone) do throw "private runtime imports"
+  Fir.Wasm.Emit.encode linked |>.mapError reprStr
 
-/-- **Tier 1 Milestone Coverage Contract:**
-Every supported, ownership-accepted `(m, entry)` compiles cleanly through
-`wasm32HostedPipeline` and exports `entry` with a matching ABI. -/
-def Tier1CompilerCoverage
-    {HostedArtifact HostedExport HostedAbi : Type}
-    (adapt : Fir.Wasm.Module → Except String HostedArtifact)
-    (lookupExport : HostedArtifact → Name → Option (HostedExport × HostedAbi))
-    (Supported : ImpureProgram → Array Name → Prop)
-    (OwnershipAccepted : Spec.Module → Name → Prop)
-    (AbiMatches : HostedAbi → Spec.Module → Name → Prop) : Prop :=
-  let backend := wasm32HostedPipeline adapt lookupExport Supported
-  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
-    OwnershipAccepted m entry → backend.Supported m.program entries → entry ∈ entries →
-    ∃ (art : CompiledArtifact backend m.program entries entry), AbiMatches art.abi m entry
-
-/-- **Pipeline 2 — Final Public Goal (Tier 3 Self-Contained Wasm32 Binary):**
-`Fir.Wasm.lower` → `TailCall.eliminateDirectSelfCalls` →
-`ResidentLinker.linkModule` → `Fir.Wasm.Emit.encode`.
-Produces raw `.wasm` bytes (`ByteArray`) with module-owned resident linear memory
-and ZERO private runtime operations or runtime host imports. -/
-def wasm32BinaryPipeline
-    {BinaryExport BinaryAbi : Type}
-    (policyFor : Fir.Wasm.Module → Array Name → Fir.Wasm.Emit.ResidentLinker.Policy)
-    (decodeExport : ByteArray → Name → Option (BinaryExport × BinaryAbi))
-    (Supported : ImpureProgram → Array Name → Prop) : TargetBackend .bits32 where
+/-- Tier 3: `.wasm` bytes. `lookupExport` is the trusted decoder. Coverage asks
+only for primitives that the linker implements. -/
+def binaryBackend {Export Abi : Type} (lookupExport : ByteArray → Name → Option (Export × Abi)) :
+    TargetBackend .bits32 where
   Artifact := ByteArray
-  Export := BinaryExport
-  EntryAbi := BinaryAbi
+  Export := Export
+  EntryAbi := Abi
   CompileError := String
   compile := fun program entries => do
-    let tailMod ← lowerWithTailCalls program
-    let linked ← Fir.Wasm.Emit.ResidentLinker.linkModule (policyFor tailMod entries) tailMod
-      |>.mapError reprStr
-    unless linked.memory.isSome do
-      throw "binary pipeline produced module without resident linear memory"
-    unless linked.runtimeOperations.isEmpty do
-      throw "binary pipeline retained private runtime operations"
-    unless linked.imports.all (fun imp => imp.operation?.isNone) do
-      throw "binary pipeline retained private runtime host imports"
-    let bytes ← Fir.Wasm.Emit.encode linked |>.mapError reprStr
-    if entries.all (fun name => (decodeExport bytes name).isSome) then return bytes
+    let bytes ← compileBinary program entries
+    if entries.all (fun name => (lookupExport bytes name).isSome) then return bytes
     else throw "missing requested export in decoded .wasm binary"
-  lookupExport := decodeExport
-  Supported := Supported
+  lookupExport := lookupExport
+  Supported := fun program entries => SupportedEntries program entries ∧
+    ∀ d ∈ program.decls, ∀ attr, d.value = .extern attr →
+      d.name ∈ Fir.Wasm.Emit.ResidentLinker.closedApplicationExternalDeclarations ∧
+      d.name ∉ Fir.Wasm.Emit.ExternalRuntime.mathDeclarations
 
-/-- **Final Public Goal (Tier 3 Decoded `.wasm` Binary) — Compiler Refinement Contract:**
-Universally quantified over EVERY accepted `(m, entry)`, EVERY compiled `.wasm`
-binary (`art.artifact : ByteArray`), and EVERY admissible public-I/O deterministic
-oracle pair. Asserts zero private runtime host imports on the decoded `.wasm`
-bytes together with `ArtifactRefines`, `NoExhaustionWithinHeadroom`, and
-`ValidCutIsReal`. -/
-def CompilerV2Refinement
-    {BinaryExport BinaryAbi : Type}
-    (policyFor : Fir.Wasm.Module → Array Name → Fir.Wasm.Emit.ResidentLinker.Policy)
-    (decodeExport : ByteArray → Name → Option (BinaryExport × BinaryAbi))
-    (Supported : ImpureProgram → Array Name → Prop)
-    (OwnershipAccepted : Spec.Module → Name → Prop)
-    (HasNoPrivateRuntimeImports : ByteArray → Prop)
-    (target : Wasm32TargetContract (wasm32BinaryPipeline policyFor decodeExport Supported)) : Prop :=
-  let backend := wasm32BinaryPipeline policyFor decodeExport Supported
-  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
-    OwnershipAccepted m entry → entry ∈ entries →
-    ∀ (art : CompiledArtifact backend m.program entries entry)
-      (srcOracle : Spec.ExternalOracle .bits32) (tgtOracle : FrozenTargetOracle),
-      Spec.ExternalOracle.Admissible m srcOracle →
-      FrozenOracleRel m target.HeapRel srcOracle tgtOracle →
-      HasNoPrivateRuntimeImports art.artifact ∧
-      ArtifactMeetsContract m target art srcOracle tgtOracle
+/-- Tier 1 goal. Prove it for the Talos model and the primitive table. -/
+def Tier1Goal {Artifact Export Abi : Type} {adapt : Fir.Wasm.Module → Except String Artifact}
+    {lookupExport : Artifact → Name → Option (Export × Abi)}
+    (T : TargetModel (hostedBackend adapt lookupExport)) (prims : Primitives) : Prop :=
+  Correct T prims ∧ Covers (hostedBackend adapt lookupExport)
 
-/-- **Final Public Goal (Tier 3 Decoded `.wasm` Binary) — Compiler Coverage Contract:**
-Every supported, accepted `(m, entry)` compiles cleanly through
-`wasm32BinaryPipeline` to a `.wasm` binary exporting `entry` with a matching ABI
-and zero private runtime host imports. -/
-def CompilerV2Coverage
-    {BinaryExport BinaryAbi : Type}
-    (policyFor : Fir.Wasm.Module → Array Name → Fir.Wasm.Emit.ResidentLinker.Policy)
-    (decodeExport : ByteArray → Name → Option (BinaryExport × BinaryAbi))
-    (Supported : ImpureProgram → Array Name → Prop)
-    (OwnershipAccepted : Spec.Module → Name → Prop)
-    (HasNoPrivateRuntimeImports : ByteArray → Prop)
-    (AbiMatches : BinaryAbi → Spec.Module → Name → Prop) : Prop :=
-  let backend := wasm32BinaryPipeline policyFor decodeExport Supported
-  ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
-    OwnershipAccepted m entry → backend.Supported m.program entries → entry ∈ entries →
-    ∃ (art : CompiledArtifact backend m.program entries entry),
-      AbiMatches art.abi m entry ∧ HasNoPrivateRuntimeImports art.artifact
+/-- Final goal. Prove it for the decoded-Wasm model and the primitive table. -/
+def CompilerV2Goal {Export Abi : Type} {lookupExport : ByteArray → Name → Option (Export × Abi)}
+    (T : TargetModel (binaryBackend lookupExport)) (prims : Primitives) : Prop :=
+  Correct T prims ∧ Covers (binaryBackend lookupExport) ∧ SelfContained T
 
-/-! ## 4. End-to-End FRO Composition (`Lean → Final Impure LCNF → Decoded .wasm`) -/
+/-! ## 6. Composition with Lean's own compiler -/
 
-/-- Upstream FRO (`Lean → Final Impure LCNF`) refinement interface for one
-compiled module `m` and entry `entry`.
+/-- Remove the panic reports from a behavior. `world` is the world after an
+event. A run that ends in panic reports only is silent from there on. -/
+inductive EraseReports {E R X : Type} (isReport : E → Bool) (world : E → Nat) (initial : Nat) :
+    Behavior E R X → Behavior E R X → Prop
+  | terminates (t w r) : EraseReports isReport world initial (.terminates t w r)
+      (.terminates (t.filter (!isReport ·)) w r)
+  | definedFail (t w e) : EraseReports isReport world initial (.definedFail t w e)
+      (.definedFail (t.filter (!isReport ·)) w e)
+  | silent (t w) : EraseReports isReport world initial (.silentDiverges t w)
+      (.silentDiverges (t.filter (!isReport ·)) w)
+  | wrong (t) : EraseReports isReport world initial (.goesWrong t) (.goesWrong (t.filter (!isReport ·)))
+  | exhausted (t w e) : EraseReports isReport world initial (.exhausted t w e)
+      (.exhausted (t.filter (!isReport ·)) w e)
+  | reacts (s : Nat → E) (f : Nat → Nat) : (∀ n, f n < f (n+1)) →
+      (∀ i, isReport (s i) = false ↔ ∃ n, f n = i) →
+      EraseReports isReport world initial (.reacts s) (.reacts (s ∘ f))
+  | quiet (s : Nat → E) (k : Nat) : (∀ i, k ≤ i → isReport (s i) = true) →
+      EraseReports isReport world initial (.reacts s)
+        (.silentDiverges ((Array.ofFn fun i : Fin k => s i).filter (!isReport ·))
+          (match k with | 0 => initial | k+1 => world (s k)))
 
-### FRO Data-Shape Obligations (at the `Lean → Final Impure LCNF` boundary)
-1. **Inductive tag coverage for `cases`:** every reachable constructor value
-   scrutinized by `cases` has a tag covered by the emitted arms (or default arm).
-2. **Constructor shape for `oproj` / `unbox` / scalar projections:** every
-   projected operand is a live heap constructor (or boxed scalar) matching the
-   expected field count and scalar layout.
-3. **Exact constructor `numObjs` for shallow `del` (per `a5-delete.lean`):**
-   every shallow `del` / sized `dec` supplies the exact runtime constructor
-   `objectFields.size` required by `Spec.release`.
-4. **Ownership acceptance & legal intermediate inputs:** FRO emits a `Spec.Module`
-   satisfying `OwnershipAccepted m entry` and maps every legal Lean input to a
-   legal `FrozenSourceInput` (`EntryArgs`, `Owned` with `base`, `HeapWF`,
-   `rt.trace = #[]`, and heap realizability).
+/-- Equal apart from panic reports. Lean deletes an unused panicking
+computation, as in `let _ := (panic! "x" : Nat); n`, before FIR sees it, and
+it treats such code as pure in general. An upstream theorem can therefore not
+promise its reports. The I/O, its order and the outcome agree exactly. -/
+def SameIO {E R X : Type} (isReport : E → Bool) (world : E → Nat) (initial : Nat)
+    (a b : Behavior E R X) : Prop :=
+  ∃ c, EraseReports isReport world initial a c ∧ EraseReports isReport world initial b c
 
-### Explicit Exclusions
-Threads (`IO.asTask`, `Thunk.get` concurrency), re-entrant host-to-Wasm /
-C-to-Lean callbacks, and cyclic `IO.Ref` graphs are explicitly excluded from
-this single-threaded acyclic-heap contract. -/
-structure FroUpstreamRefines
-    {BinaryAbi LeanEvent LeanResult LeanExhaust LeanInput : Type}
-    (m : Spec.Module) (entry : Name)
-    (HeapRel : Spec.Heap .bits32 → MemoryState → AddrMap → Prop)
-    (AbiMatches : BinaryAbi → Spec.Module → Name → Prop)
-    (OwnershipAccepted : Spec.Module → Name → Prop)
-    (srcOracle : Spec.ExternalOracle .bits32)
-    (LeanEventRel : Spec.Event .bits32 → LeanEvent → Prop)
-    (LeanResultRel : FrozenSourceResult → LeanResult → Prop)
-    (LeanValidCut : FrozenSourceInput → Array (Spec.Event .bits32) → Nat → Empty → Prop)
-    (LegalLeanInput : BinaryAbi → LeanInput → Prop)
-    (RelatedLeanToLcnf : LeanInput → FrozenSourceInput → Prop)
-    (LeanBehaves : LeanInput → Behavior LeanEvent LeanResult LeanExhaust → Prop) : Prop where
-  accepted : OwnershipAccepted m entry
-  midExists :
-    ∀ abi leanInput, LegalLeanInput abi leanInput →
-      ∃ lcnfInput, RelatedLeanToLcnf leanInput lcnfInput ∧
-        FrozenLegalInput m entry HeapRel BinaryAbi AbiMatches abi lcnfInput
-  refines :
-    ∀ abi leanInput lcnfInput,
-      LegalLeanInput abi leanInput →
-      FrozenLegalInput m entry HeapRel BinaryAbi AbiMatches abi lcnfInput →
-      RelatedLeanToLcnf leanInput lcnfInput →
-      ∀ lcnfBeh, FrozenSourceBehaves m (Spec.stickyRcPolicy .bits32) srcOracle entry lcnfInput lcnfBeh →
-        ∃ leanBeh, LeanBehaves leanInput leanBeh ∧
-          Behavior.Refines LeanEventRel LeanResultRel (LeanValidCut lcnfInput) lcnfBeh leanBeh
+/-- Lean's own semantics, with its panic reports left open. -/
+structure LeanSemantics where
+  Event : Type
+  Result : Type
+  Exhaust : Type
+  Input : Type
+  Behaves : Input → Behavior Event Result Exhaust → Prop
+  isReport : Event → Bool
+  world : Event → Nat
+  initial : Input → Nat
 
-/-- **End-to-End FRO + FIR Composition Corollary:**
-Composes ANY upstream FRO `Lean → Final Impure LCNF` refinement theorem with
-`CompilerV2Refinement` directly via `ArtifactRefines.trans` (plus
-`NoExhaustionWithinHeadroom.trans` and `ValidCutIsReal.trans`), yielding full
-`Lean → decoded .wasm bytes` refinement, headroom-bounded non-exhaustion,
-cut honesty, and zero private runtime host imports. -/
-theorem compose_fro_with_compiler_v2
-    {BinaryExport BinaryAbi LeanEvent LeanResult LeanExhaust LeanInput : Type}
-    {policyFor : Fir.Wasm.Module → Array Name → Fir.Wasm.Emit.ResidentLinker.Policy}
-    {decodeExport : ByteArray → Name → Option (BinaryExport × BinaryAbi)}
-    {Supported : ImpureProgram → Array Name → Prop}
-    {OwnershipAccepted : Spec.Module → Name → Prop}
-    {HasNoPrivateRuntimeImports : ByteArray → Prop}
-    {target : Wasm32TargetContract (wasm32BinaryPipeline policyFor decodeExport Supported)}
-    (hV2 : CompilerV2Refinement policyFor decodeExport Supported OwnershipAccepted
-      HasNoPrivateRuntimeImports target)
+def LeanSemantics.IOBehaves (L : LeanSemantics) (input : L.Input)
+    (b : Behavior L.Event L.Result L.Exhaust) : Prop :=
+  ∃ full, L.Behaves input full ∧ SameIO L.isReport L.world (L.initial input) full b
+
+/-- The theorem expected from the Lean → Final Impure LCNF half, for one
+program. `refines` already forces the data-shape duties (covered `cases`,
+correct projections, exact sizes at `del`): an LCNF run that goes wrong cannot
+refine a safe Lean run. -/
+structure UpstreamRefines {EntryAbi : Type} (L : LeanSemantics) (m : Spec.Module) (entry : Name)
+    (src : Spec.ExternalOracle .bits32) (HeapRel : HeapRelation)
+    (AbiMatches : EntryAbi → Spec.Module → Name → Prop)
+    (EventRel : Observed → L.Event → Prop) (LeanResultRel : SourceResult → L.Result → Prop)
+    (Legal : EntryAbi → L.Input → Prop) (Related : L.Input → SourceInput → Prop) : Prop where
+  accepted : Accepted m entry
+  /-- A report corresponds to a report, and an I/O event to an I/O event. -/
+  reports : ∀ o e, EventRel o e → (L.isReport e = true ↔ ∃ s, o = .report s)
+  midExists : ∀ abi input, Legal abi input →
+    ∃ mid, Related input mid ∧ LegalInput m entry src HeapRel AbiMatches abi mid
+  refines : ∀ abi input mid, Legal abi input → LegalInput m entry src HeapRel AbiMatches abi mid →
+    Related input mid → ∀ b, SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry mid b →
+      ∃ c, L.IOBehaves input c ∧ Behavior.Refines EventRel LeanResultRel (fun _ _ _ => False) b c
+
+/-- Lean → target, with exact I/O. The promise about panic reports is the
+FIR theorem itself, from Final Impure LCNF on. -/
+theorem Correct.compose {T : TargetModel backend} {prims : Primitives} (fir : Correct T prims)
     {m : Spec.Module} {entry : Name} {entries : Array Name} (hEntry : entry ∈ entries)
-    (art : CompiledArtifact (wasm32BinaryPipeline policyFor decodeExport Supported)
-      m.program entries entry)
-    {srcOracle : Spec.ExternalOracle .bits32} {tgtOracle : FrozenTargetOracle}
-    (hAdm : Spec.ExternalOracle.Admissible m srcOracle)
-    (hOracle : FrozenOracleRel m target.HeapRel srcOracle tgtOracle)
-    {LeanEventRel : Spec.Event .bits32 → LeanEvent → Prop}
-    {LeanResultRel : FrozenSourceResult → LeanResult → Prop}
-    {LeanValidCut : FrozenSourceInput → Array (Spec.Event .bits32) → Nat → Empty → Prop}
-    {LegalLeanInput : BinaryAbi → LeanInput → Prop}
-    {RelatedLeanToLcnf : LeanInput → FrozenSourceInput → Prop}
-    {LeanBehaves : LeanInput → Behavior LeanEvent LeanResult LeanExhaust → Prop}
-    {LeanFitsHeadroom : LeanInput → FrozenTargetInit → Prop}
-    (hFro : FroUpstreamRefines m entry target.HeapRel target.AbiMatches OwnershipAccepted
-      srcOracle LeanEventRel LeanResultRel LeanValidCut LegalLeanInput
-      RelatedLeanToLcnf LeanBehaves)
-    (hFits : ∀ leanInput lcnfInput targetInit,
-      LegalLeanInput art.abi leanInput →
-      FrozenLegalInput m entry target.HeapRel BinaryAbi target.AbiMatches art.abi lcnfInput →
-      RelatedLeanToLcnf leanInput lcnfInput →
-      FrozenRelatedStart target.HeapRel art lcnfInput targetInit →
-      LeanFitsHeadroom leanInput targetInit →
-      target.FitsHeadroom m entry lcnfInput targetInit) :
-    let relStart := RelatedStartComp
-      (FrozenLegalInput m entry target.HeapRel BinaryAbi target.AbiMatches)
-      RelatedLeanToLcnf (FrozenRelatedStart target.HeapRel)
-    let cut := target.ValidCut tgtOracle art.artifact art.exportSymbol
-    HasNoPrivateRuntimeImports art.artifact ∧
-    ArtifactRefines art
-      (RelComp Eq LeanEventRel) (RelComp (HostPreservingResultRel target.HeapRel) LeanResultRel)
-      cut LegalLeanInput relStart LeanBehaves (target.TargetBehaves tgtOracle) ∧
-    NoExhaustionWithinHeadroom art LegalLeanInput relStart LeanFitsHeadroom
-      (target.TargetBehaves tgtOracle) ∧
-    ValidCutIsReal art cut LegalLeanInput relStart (target.TargetBehaves tgtOracle) := by
-  obtain ⟨hNoPriv, hRef, hNoEx, hCutReal⟩ :=
-    hV2 m entry entries hFro.accepted hEntry art srcOracle tgtOracle hAdm hOracle
-  exact ⟨hNoPriv,
-    hRef.trans (hFro.midExists art.abi) (hFro.refines art.abi),
-    hNoEx.trans hFits,
-    hCutReal.trans⟩
+    (art : CompiledArtifact backend m.program entries entry)
+    (pub : PublicImported m (T.imports art.artifact))
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle} (hosts : Hosts m prims T.HeapRel src tgt)
+    {L : LeanSemantics} {EventRel : Observed → L.Event → Prop}
+    {LeanResultRel : SourceResult → L.Result → Prop}
+    {Legal : backend.EntryAbi → L.Input → Prop} {Related : L.Input → SourceInput → Prop}
+    (up : UpstreamRefines L m entry src T.HeapRel T.AbiMatches EventRel LeanResultRel Legal Related)
+    {Fits : L.Input → TargetInit → Prop}
+    (hFits : ∀ input mid init, Legal art.abi input →
+      LegalInput m entry src T.HeapRel T.AbiMatches art.abi mid → Related input mid →
+      RelatedStart T.HeapRel art mid init → Fits input init → T.FitsHeadroom tgt m entry mid init) :
+    let start := RelatedStartComp
+      (fun abi mid => LegalInput m entry src T.HeapRel T.AbiMatches abi mid) Related (RelatedStart T.HeapRel)
+    let cut := T.ValidCut tgt art.artifact art.exportSymbol
+    ArtifactRefines art (RelComp Eq EventRel) (RelComp (ResultRel m src T.HeapRel) LeanResultRel)
+      cut Legal start L.IOBehaves (T.Behaves tgt) ∧
+    NoExhaustionWithinHeadroom art Legal start Fits (T.Behaves tgt) ∧
+    ValidCutIsReal art cut Legal start (T.Behaves tgt) := by
+  obtain ⟨ref,room,real⟩ := fir m entry entries up.accepted hEntry art pub src tgt hosts
+  exact ⟨ref.trans (ValidCut₂ := fun _ _ _ _ => False) (up.midExists art.abi) (up.refines art.abi),
+    room.trans hFits,real.trans⟩
 
 end Fir.Compiler.Contract

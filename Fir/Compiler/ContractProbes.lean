@@ -1,0 +1,277 @@
+import Fir.Compiler.Contract
+
+/-!
+# Contract probes
+
+Regression checks for `Contract.lean`: wrong caches, wrong reference counts,
+hidden closure captures and starving hosts are rejected, the laws of
+`TargetModel` are consistent, and `Correct` has consequences under every model.
+-/
+
+namespace Fir.Compiler.ContractProbes
+open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm.Concrete
+open Lean.Compiler.LCNF.ImpureType (object tobject)
+
+abbrev V := Spec.Value .bits32
+def tag (n : Nat) (h : n ≤ WordSize.bits32.maxTaggedPayload := by decide) : V := .object (.tagged n h)
+def y : FVarId := ⟨`y⟩
+/-- `def zero : Nat := 0` -/
+def constDecl : Spec.Decl :=
+  {name := `zero, params := #[], levelParams := [], type := tobject, inlineAttr? := none,
+   value := .code (.let ⟨y,`y,tobject,.lit (.nat 0)⟩ (.return y))}
+def constMod : Spec.Module := Spec.Module.ofProgram ⟨#[constDecl]⟩ (fun _ => {initClass := .closedLazy})
+def pol := Spec.stickyRcPolicy .bits32
+def start (rt : Spec.Runtime .bits32) := Spec.start constMod `zero #[] rt
+
+#guard (Spec.checkTier1Ownership .bits32 constMod `zero).isOk
+def at_ (src) (rt : Spec.Runtime .bits32) := Spec.atTime constMod pol src (start rt)
+
+/-! ## Constants -/
+
+theorem at_succ {src rt n s} (h : at_ src rt n = .inr s) : at_ src rt (n+1) = Spec.step constMod pol src s := by
+  simp only [at_,Spec.atTime] at h ⊢; rw [h]
+
+/-- `zero` returns 0 from every runtime in which it is not cached yet. -/
+theorem zero_run (src) {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) :
+    at_ src rt 5 = .inr ⟨.ret (tag 0) .owned,[],{ rt with globals := (`zero,tag 0) :: rt.globals }⟩ := by
+  have found : constMod.program.findDecl? `zero = some constDecl := rfl
+  have kind : (constMod.metaOf `zero).initClass = .closedLazy := rfl
+  have eager : (constMod.metaOf `zero).eager = false := rfl
+  have ty : ImpureType.ofExpr? constDecl.type = some .tobject := rfl
+  have binds : Spec.bindParams [] constDecl.params (#[] : Array V) = .ok [] := rfl
+  have s1 : at_ src rt 1 = .inr ⟨.call `zero #[],[],rt⟩ := rfl
+  have s2 : at_ src rt 2 = .inr ⟨.code {env := [],result := some .tobject}
+      (.let ⟨y,`y,tobject,.lit (.nat 0)⟩ (.return y)),[.cache `zero],rt⟩ := by
+    rw [at_succ s1]
+    simp only [Spec.step,Spec.advance,Spec.invoke,found,kind,eager,ty,binds,miss,Spec.need,Spec.ensure,Bind.bind,Except.bind]
+    rfl
+  have s3 : at_ src rt 3 = .inr ⟨.code {env := [(y,tag 0)],result := some .tobject} (.return y),[.cache `zero],rt⟩ := by
+    rw [at_succ s2]; rfl
+  have s4 : at_ src rt 4 = .inr ⟨.ret (tag 0) .owned,[.cache `zero],rt⟩ := by rw [at_succ s3]; rfl
+  have keep : Spec.persistAt rt.heap.size rt.heap (tag 0) = .ok rt.heap := by
+    cases rt.heap.size <;> simp [Spec.persistAt,tag]
+  rw [at_succ s4]
+  simp only [Spec.step,Spec.advance,Spec.cache,keep,Bind.bind,Except.bind]; rfl
+
+theorem zero_result {src} {rt : Spec.Runtime .bits32} (miss : rt.globals.lookup `zero = none) {b}
+    (beh : SourceBehaves constMod pol src `zero ⟨#[],[],rt⟩ b) :
+    b = .terminates #[] rt.world
+      ⟨{ rt with globals := (`zero,tag 0) :: rt.globals },tag 0,.owned,[]⟩ := by
+  have other : SourceBehaves constMod pol src `zero ⟨#[],[],rt⟩ (.terminates #[] rt.world
+      ⟨{ rt with globals := (`zero,tag 0) :: rt.globals },tag 0,.owned,[]⟩) := by
+    have t := beh.1; dsimp only at t
+    have last : Spec.step constMod pol src ⟨.ret (tag 0) .owned,[],{ rt with globals := (`zero,tag 0) :: rt.globals }⟩ =
+        .inl (.terminates #[] rt.world (.tagged 0)) := by
+      have obs : Spec.observe rt.heap (tag 0) = .ok (.tagged 0) := by
+        simp [Spec.observe,Spec.observeAt,tag]
+      simp only [Spec.step,Spec.advance,obs,t,Bind.bind,Except.bind]; rfl
+    exact ⟨beh.1,.terminates #[] rt.world (.tagged 0),.finite (n := 6) ((at_succ (zero_run src miss)).trans last),
+      5,_,_,_,zero_run src miss,last,by simp [Spec.publicTrace]⟩
+  obtain ⟨c,_,uniq⟩ := sourceBehaves_unique constMod pol src `zero ⟨#[],[],rt⟩ beh.1
+  exact (uniq _ beh).symm.trans (uniq _ other)
+
+/-- A cache that holds 1 for `zero` is not legal. -/
+theorem stale_rejected {src} {h : Spec.Heap .bits32} : ¬ Genuine constMod src h `zero (tag 1) := by
+  rintro ⟨miss,_,_,run,same⟩
+  have := zero_result miss run
+  simp only [Behavior.terminates.injEq] at this
+  obtain ⟨_,_,rfl⟩ := this
+  cases same
+
+theorem args0 (m : Spec.Module) (f : Name) (b) :
+    Spec.Roots.arguments {owned := b} m f (#[] : Array V) = {owned := b} := by
+  simp [Spec.Roots.arguments]; split <;> rfl
+
+theorem empty_owned (m : Spec.Module) : Spec.Ownership m ({} : Spec.Runtime .bits32) {} Spec.noSlots := by
+  refine ⟨by simp,by simp,by simp,?_,by simp [Spec.noSlots],⟨fun _ => 0,?_⟩⟩
+  · intro l c e; simp at e
+  · intro l c j v ch e; simp at e
+
+/-- A correct cache is accepted. -/
+theorem genuine_accepted {src} : Genuine constMod src #[] `zero (tag 0) := by
+  obtain ⟨b,beh,_⟩ := sourceBehaves_unique constMod pol src `zero ⟨#[],[],{}⟩ rfl
+  have e := zero_result (rt := {}) rfl beh
+  subst e
+  exact .run (rt := {}) (roots := {}) rfl ⟨_,empty_owned _⟩ (by simp) beh (.tagged _ _ _)
+
+/-! ## Results -/
+
+/-- Host and result hold two shares of cell 0, but the count is 1. -/
+def short : Spec.Heap .bits32 := #[{object := .ctor ⟨7,#[],#[],#[]⟩, rc := 1}]
+
+theorem undercount_rejected {m : Spec.Module} {src H} {mem addr}
+    (only : ∀ h am, H h mem am → h = short ∧ ∀ i, am i = some addr → i = 0) (s : SourceResult)
+    (own : s.mode = .owned) :
+    ¬ ResultRel m src H ⟨⟨⟨mem,[]⟩,.word32 addr⟩,[addr]⟩ s ∨ ∃ l, s.returned ≠ .object (.heap l) := by
+  by_cases ptr : ∃ l, s.returned = .object (.heap l)
+  · obtain ⟨l,ptr⟩ := ptr
+    left; rintro ⟨rt,v,base,am,st,vr,_,_,ok,_,same,_⟩
+    obtain ⟨eq,zero⟩ := only _ _ st.heap
+    rw [ptr] at same
+    cases same with
+    | @heap i j =>
+    have hj : j = 0 := by cases vr with | heap _ _ h _ => exact zero _ h
+    subst hj
+    obtain ⟨len,hb⟩ := st.host
+    match base, len with
+    | [k], _ =>
+      have hk : k = 0 := zero _ (hb 0 (by simp) (by simp)).1
+      subst hk
+      have c := (ok.heap.coherent 0 _ (by rw [eq]; rfl) rfl).2
+      rw [own] at c
+      rcases c with ⟨h,_⟩ | ⟨_,h,_⟩ | ⟨_,_,_,_,h⟩
+      · cases h
+      · cases h
+      · change 1 = 2 + _ at h; omega
+  · exact .inr ⟨0,fun h => ptr ⟨0,h⟩⟩
+
+/-- Two closures with different captures are not the same result. -/
+theorem captures_visible (f : Name) (n : Nat) :
+    ¬ Same #[{object := .closure f n #[tag 1]}] #[{object := .closure f n #[tag 2]}]
+      (.object (.heap 0)) (.object (.heap 0)) := by
+  intro h
+  cases h with
+  | heap a b _ _ _ all =>
+    simp at a b; subst a; subst b
+    cases all 0 (tag 1) (tag 2) rfl rfl
+
+/-! ## Hosts -/
+
+/-- A host that always reports exhaustion gives no excuse within headroom. -/
+theorem starving_not_frugal {m H src} {req : Spec.Request .bits32} {h mem am xs}
+    (wf : req.wellFormed m) (hr : H h mem am) (ar : TraceRel (SpecValueRel am) xs req.args) (e : ExhaustionWitness) :
+    ¬ Frugal m H src (fun _ _ _ _ => .exhausted e) :=
+  fun f => (f req h mem am xs 0 wf hr ar).1 e rfl
+
+def refuse : Primitives where
+  meaning _ _ _ := .refuse ""
+  admissible m := ⟨by simp,fun _ _ _ _ _ _ _ _ => rfl⟩
+  pure _ _ _ _ _ _ _ := rfl
+def refusing : TargetOracle := fun _ _ _ _ => .refuse ""
+
+theorem refusing_hosts (m H) : Hosts m refuse H refuse.meaning refusing :=
+  ⟨refuse.admissible m,fun _ _ _ _ _ => rfl,fun _ _ _ _ _ _ _ _ _ => rfl⟩
+theorem refusing_frugal (m H) : Frugal m H refuse.meaning refusing :=
+  by
+  intro _ _ _ _ _ _ _ _ _
+  exact ⟨nofun,nofun⟩
+
+/-! ## `Correct` has consequences -/
+
+variable {backend : TargetBackend .bits32}
+
+theorem zero_legal {H : HeapRelation} {Abi} {M : Abi → Spec.Module → Name → Prop} {abi src}
+    (a : M abi constMod `zero) (r : ∃ mem am, H #[] mem am) :
+    LegalInput constMod `zero src H M abi ⟨#[],[],{}⟩ :=
+  { abi := a, trace := rfl
+    args := ⟨⟨constDecl,rfl,.nil⟩,by intro i h; rw [args0] at h; cases h⟩
+    owned := ⟨rfl,by
+      show Spec.Ownership _ _ (Spec.Roots.arguments {owned := []} constMod `zero #[]) _
+      rw [args0]; exact empty_owned _⟩
+    caches := by intro g h; cases h
+    entryUncached := rfl
+    representable := r }
+
+theorem zero_small (src) : SmallRun constMod src `zero ⟨#[],[],{}⟩ := by
+  intro n s h
+  change at_ src {} n = .inr s at h
+  rcases n with _|_|_|_|_|_|n
+  iterate 6 (cases h; decide)
+  exfalso
+  have stop : ∀ k, at_ src {} (k+6) = .inl (.terminates #[] 0 (.tagged 0)) := by
+    intro k; induction k with
+    | zero => rfl
+    | succ k ih =>
+      show Spec.atTime constMod pol src (start {}) (k+6+1) = _
+      rw [Spec.atTime,show Spec.atTime constMod pol src (start {}) (k+6) = _ from ih]
+  rw [stop] at h; cases h
+
+/-- Under every model that satisfies the laws, a correct compiler returns 0
+for `zero`. No choice of ABI, heap relation or headroom avoids this. -/
+theorem correct_zero (T : TargetModel backend) (ok : Correct T refuse) (acc : Accepted constMod `zero)
+    {entries} (mem : `zero ∈ entries) (art : CompiledArtifact backend constMod.program entries `zero) :
+    ∃ init r, T.Runs refusing art.artifact art.exportSymbol init (.terminates #[] 0 r) ∧
+      r.returned = .word32 (Word32.encodeImmediate 0 (by decide)) := by
+  have wf : Spec.checkModule .bits32 constMod := by
+    cases h : Spec.checkModule .bits32 constMod with
+    | true => rfl
+    | false => simp [Accepted,Spec.checkTier1Ownership,Spec.checkWith,h] at acc
+  have lg : LegalInput constMod `zero refuse.meaning T.HeapRel T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
+    zero_legal (T.abi art wf) (T.represents ⟨_,empty_owned constMod⟩ (by decide))
+  have hosts := refusing_hosts constMod T.HeapRel
+  obtain ⟨init,rel,fits⟩ := T.roomy art hosts (refusing_frugal _ _) lg (zero_small _)
+  have pub : PublicImported constMod (T.imports art.artifact) := by
+    intro d h a e; simp [constMod,Spec.Module.ofProgram] at h; subst h; cases e
+  obtain ⟨ref,room,_⟩ := ok constMod `zero entries acc mem art pub _ _ hosts
+  obtain ⟨b,run⟩ := ref.targetTotal _ _ lg rel
+  obtain ⟨s,beh,r⟩ := ref.allRelatedRefine _ _ lg rel b run
+  have e := zero_result (rt := {}) rfl beh
+  subst e
+  cases b with
+  | terminates t w res =>
+    obtain ⟨raw,hr,e⟩ := run
+    cases raw <;> cases e
+    obtain ⟨tr,rfl,rt,v,base,am,_,vr,_,_,_,_,same,_⟩ := r
+    obtain rfl : _ = #[] := Array.eq_empty_of_size_eq_zero tr.1
+    refine ⟨init,_,hr,?_⟩
+    cases same; dsimp only at vr; generalize RawTargetResult.returned _ = c at vr ⊢; cases vr; rfl
+  | exhausted t w e => exact (room _ _ lg rel fits t w e run).elim
+  | _ => exact r.elim
+
+/-! ## The laws are consistent -/
+
+theorem slot_fits {l : Nat} (h : l ≤ 2 ^ 20) : 8 * (l + 1) < wordModulus := by
+  have : wordModulus = 4294967296 := by decide
+  omega
+
+def slot (l : Spec.Location) : Option Word32 :=
+  if h : l ≤ 2 ^ 20 then some ⟨8 * (l + 1),slot_fits h⟩ else none
+
+theorem slot_mapped {h : Spec.Heap .bits32} {l} (size : h.size ≤ 2 ^ 20) (live : Spec.LiveAt h l) :
+    ∃ addr, slot l = some addr ∧ addr.classify = .heap := by
+  obtain ⟨c,e,_⟩ := live
+  have := (Array.getElem?_eq_some_iff.1 e).1
+  have le : l ≤ 2 ^ 20 := Nat.le_trans (Nat.le_of_lt this) size
+  refine ⟨_,dite_eq_left le,?_⟩
+  simp [Word32.classify,target]; omega
+
+theorem size_le (h : Spec.Heap .bits32) : h.size ≤ heapBytes h := by
+  have grow (xs : List (Spec.HeapCell .bits32)) : ∀ n, n + xs.length ≤ xs.foldl (fun n c => n + objectBytes c.object) n := by
+    induction xs with
+    | nil => simp
+    | cons c xs ih =>
+      intro n
+      have : 1 ≤ objectBytes c.object := by cases c.object <;> simp only [objectBytes] <;> omega
+      have := ih (n + objectBytes c.object)
+      simp only [List.length_cons,List.foldl_cons]; omega
+  have := grow h.toList 0
+  simpa [heapBytes] using this
+
+/-- A model of a target that always goes wrong. It satisfies every law, so the
+laws have a model, and `Correct` still rejects it (`wrong_target_rejected`). -/
+def wrongTarget (backend : TargetBackend .bits32) : TargetModel backend where
+  HeapRel h _ am := h.size ≤ 2 ^ 20 ∧ am = slot
+  AbiMatches _ _ _ := True
+  Runs _ _ _ _ b := b = .goesWrong #[]
+  ValidCut _ _ _ _ _ _ _ := False
+  FitsHeadroom _ _ _ _ _ := True
+  imports _ := []
+  mapped := by rintro h _ _ l ⟨size,rfl⟩ live; exact slot_mapped size live
+  represents _ le := ⟨{},slot,Nat.le_trans (size_le _) le,rfl⟩
+  abi _ _ := trivial
+  total _ _ _ _ := ⟨_,rfl⟩
+  deterministic a b := a.trans b.symm
+  roomy := by
+    intro _ _ _ art _ _ _ _ _ _ ok _
+    obtain ⟨init,rel⟩ := relatedStart_exists (H := fun h _ am => h.size ≤ 2 ^ 20 ∧ am = slot)
+      (by rintro h _ _ l ⟨size,rfl⟩ live; exact slot_mapped size live) art _ ok
+    exact ⟨init,rel,trivial⟩
+
+theorem wrong_target_rejected (acc : Accepted constMod `zero) {entries} (mem : `zero ∈ entries)
+    (art : CompiledArtifact backend constMod.program entries `zero) :
+    ¬ Correct (wrongTarget backend) refuse := by
+  intro ok
+  obtain ⟨_,_,run,_⟩ := correct_zero _ ok acc mem art
+  change Behavior.terminates _ _ _ = Behavior.goesWrong _ at run; cases run
+
+end Fir.Compiler.ContractProbes
