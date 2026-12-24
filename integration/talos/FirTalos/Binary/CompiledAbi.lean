@@ -488,26 +488,32 @@ theorem entry_type {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {bytes : ByteArray} {lowered : Fir.Wasm.Module}
     (lowering : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    (size : bytes.size ≤ CompiledDecode.maxBytes)
     {f : Fir.Wasm.Function} (hf : f ∈ lowered.functions) (requested : f.name ∈ entries) :
     ∃ i, CompiledDecode.typedExportLookup bytes (Fir.Wasm.Symbol.binaryName f.name) =
       some (i, FirTalos.symbolicFunctionAbi f) := by
-  unfold Fir.Compiler.Contract.compileBinary at success
-  rw [lowering] at success
-  obtain ⟨_, eq, success⟩ := boundOk success
+  have size : bytes.size ≤ CompiledDecode.maxBytes :=
+    Fir.Compiler.Contract.compileBinary_size_le success
+  obtain ⟨art, hArt, rfl⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
+  unfold Fir.Compiler.Contract.compileBinaryArtifact at hArt
+  rw [lowering] at hArt
+  obtain ⟨_, eq, hArt⟩ := boundOk hArt
   cases eq
-  dsimp only at success
-  obtain ⟨⟨linked, d⟩, link, success⟩ := boundOk success
+  dsimp only at hArt
+  obtain ⟨⟨linked, d⟩, link, hArt⟩ := boundOk hArt
   replace link := mapError_ok link
-  have encoded : Fir.Wasm.Emit.encode linked = .ok bytes := by
-    peel success
-    all_goals exact mapError_ok success
-  have valid := CompilerImports.encode_success_valid linked bytes encoded
+  have encoded : Fir.Wasm.Emit.encode linked = .ok art.bytes ∧ art.linked = linked := by
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
+      MonadExceptOf.throw] at hArt
+    repeat' first
+      | split at hArt
+      | cases hArt
+    all_goals exact ⟨by assumption, rfl⟩
+  have valid := CompilerImports.encode_success_valid linked art.bytes encoded.1
   have closed := CompilerImports.residentReportLink_imports_empty_of_zero _ _ _ _ _
     (by simp [ResidentLinker.closedApplicationAvailablePolicy]) link
   have hasMemory := CompilerImports.residentReportLink_hasMemory _ _ _ _ _ link
   have exports := residentReportLink_exports_eq _ _ _ _ _ _ rfl link
-  obtain ⟨rows, decoded, decodes⟩ := CompiledDecode.decodes_of_encoded closed hasMemory encoded size
+  obtain ⟨rows, decoded, decodes⟩ := CompiledDecode.decodes_of_encoded closed hasMemory encoded.1 size
   obtain ⟨i, g, atG, named, found⟩ := CompiledDecode.entry_resolves_in decodes exports requested
   obtain ⟨k, inside, atF⟩ := Array.mem_iff_getElem.mp hf
   obtain ⟨p, atP, pName, pParams, pResults⟩ :=
@@ -522,9 +528,10 @@ theorem entry_type {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
 theorem requested_of_resolved {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {bytes : ByteArray} {entry : Name} {found : Nat × FirTalos.HostedAbi}
     (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    (size : bytes.size ≤ CompiledDecode.maxBytes)
     (resolved : CompiledDecode.typedExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
       some found) : entry ∈ entries := by
+  have size : bytes.size ≤ CompiledDecode.maxBytes :=
+    Fir.Compiler.Contract.compileBinary_size_le success
   obtain ⟨source, _, closed, hasMemory, exports, encoded⟩ :=
     CompilerExports.compileBinary_success_has_linked_output _ _ _ success
   obtain ⟨rows, decoded, d⟩ := CompiledDecode.decodes_of_encoded closed hasMemory encoded size

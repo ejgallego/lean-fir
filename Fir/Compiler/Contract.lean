@@ -464,14 +464,17 @@ def OracleRel (m : Spec.Module) (HeapRel : HeapRelation)
               event? = some (observed m ⟨req.name,xs,r,w',report?⟩)
           else event? = none)
 
-/-- This host never runs out of resources and allocates no more memory than the
+/-- This host runs out of memory only when the memory above the cursor cannot
+hold the growth of the source heap, and allocates no more memory than the
 source heap grows. Without the second condition a healthy host could fill the
 address space. -/
 def Frugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle .bits32)
     (tgt : TargetOracle) : Prop :=
   ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
-    (∀ e, tgt req.name tArgs mem w ≠ .exhausted e) ∧
+    (∀ v h' w' r, src req h w = .ok v h' w' r →
+      mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h →
+      ∀ e, tgt req.name tArgs mem w ≠ .exhausted e) ∧
     ∀ v h' w' r x mem' z e, src req h w = .ok v h' w' r → tgt req.name tArgs mem w = .ok x mem' z e →
       mem'.heapCursor + heapBytes h ≤ mem.heapCursor + heapBytes h'
 
@@ -620,11 +623,13 @@ def Correct (T : TargetModel backend) (prims : Primitives) : Prop :=
     ∀ art : CompiledArtifact backend m.program entries entry, PublicImported m (T.imports art.artifact) →
     ∀ src tgt, Hosts m prims (T.HeapRel art.artifact) src tgt → MeetsContract T art src tgt
 
-/-- The compiler succeeds on every accepted and supported program. -/
+/-- The compiler succeeds on every accepted and supported program, or refuses
+with an explicit `tooLarge` error when the target format limit is exceeded. -/
 def Covers (backend : TargetBackend .bits32) : Prop :=
   ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
     Accepted m entry → backend.Supported m.program entries → entry ∈ entries →
-    Nonempty (CompiledArtifact backend m.program entries entry)
+    (∃ _ : CompiledArtifact backend m.program entries entry, True) ∨
+      ∃ e, backend.compile m.program entries = .error e ∧ backend.tooLarge e
 
 /-- Private primitives are compiled into the module. -/
 def SelfContained (T : TargetModel backend) : Prop :=
@@ -659,10 +664,28 @@ def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Exce
   lookupExport := lookupExport
   Supported := SupportedEntries
 
+/-- Explicit size limit (256 MiB) for closed `.wasm` binaries. -/
+def maxBinaryBytes : Nat := 2 ^ 28
+
+/-- Refusal returned when an encoded `.wasm` binary exceeds `maxBinaryBytes`. -/
+def binaryTooLargeError : String :=
+  "encoded .wasm binary exceeds 256 MiB limit"
+
+/-- A compiled `.wasm` binary paired with the linked symbolic module that
+encoded to it. Decoding and execution inspect only `bytes`; `linked` carries
+the module's source-level metadata (cache slots, closure tables). -/
+structure BinaryArtifact where
+  bytes : ByteArray
+  linked : Fir.Wasm.Module
+  encodes : Fir.Wasm.Emit.encode linked = .ok bytes
+
 /-- Protect source symbols before installing resident helpers. The linker
 routes exported constants through their cache slots. The decoder gets the
-same physical export name that this pipeline requests from the linker. -/
-def compileBinary (program : ImpureProgram) (entries : Array Name) : Except String ByteArray := do
+same physical export name that this pipeline requests from the linker.
+Binaries exceeding `maxBinaryBytes` (256 MiB) are refused with
+`binaryTooLargeError`. -/
+def compileBinaryArtifact (program : ImpureProgram) (entries : Array Name) :
+    Except String BinaryArtifact := do
   let module := Fir.Wasm.Emit.BinaryNames.prepare (← lowerWithTailCalls program)
   let exports := entries.map Fir.Wasm.Symbol.binaryName
   let (linked,_) ← Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
@@ -671,26 +694,93 @@ def compileBinary (program : ImpureProgram) (entries : Array Name) : Except Stri
   unless linked.memory.isSome do throw "module without resident linear memory"
   unless linked.runtimeOperations.isEmpty do throw "unlinked runtime operations"
   unless linked.imports.all (·.operation?.isNone) do throw "private runtime imports"
-  Fir.Wasm.Emit.encode linked |>.mapError reprStr
+  match hEnc : Fir.Wasm.Emit.encode linked with
+  | .error e => throw (reprStr e)
+  | .ok bytes =>
+    if bytes.size ≤ maxBinaryBytes then
+      return ⟨bytes, linked, hEnc⟩
+    else
+      throw binaryTooLargeError
 
-/-- Tier 3: `.wasm` bytes. `lookupExport` is the trusted decoder. Coverage asks
-only for primitives that the linker implements. -/
+def compileBinary (program : ImpureProgram) (entries : Array Name) : Except String ByteArray :=
+  (compileBinaryArtifact program entries).map (·.bytes)
+
+theorem compileBinaryArtifact_size_le {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} (h : compileBinaryArtifact program entries = .ok art) :
+    art.bytes.size ≤ maxBinaryBytes := by
+  unfold compileBinaryArtifact at h
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
+    MonadExceptOf.throw] at h
+  repeat' first
+    | split at h
+    | cases h
+  assumption
+
+theorem compileBinary_eq_ok_iff {program : ImpureProgram} {entries : Array Name}
+    {bytes : ByteArray} :
+    compileBinary program entries = .ok bytes ↔
+      ∃ art, compileBinaryArtifact program entries = .ok art ∧ art.bytes = bytes := by
+  unfold compileBinary
+  cases h : compileBinaryArtifact program entries with
+  | error e => simp [Except.map]
+  | ok art => simp [Except.map, eq_comm]
+
+theorem compileBinary_size_le {program : ImpureProgram} {entries : Array Name}
+    {bytes : ByteArray} (h : compileBinary program entries = .ok bytes) :
+    bytes.size ≤ maxBinaryBytes := by
+  obtain ⟨art, hArt, rfl⟩ := compileBinary_eq_ok_iff.mp h
+  exact compileBinaryArtifact_size_le hArt
+
+/-- The linker implements this extern at the signature that lowering gives it. -/
+def residentExtern (d : Spec.Decl) : Bool :=
+  match Fir.Wasm.externalImport d with
+  | .ok i => Fir.Wasm.Emit.ResidentLinker.implements d.name i.signature
+  | .error _ => false
+
+/-- Tier 3: `.wasm` bytes paired with their linked module. `lookupExport` is
+the trusted decoder and inspects only `art.bytes`. Coverage asks only for
+primitives that the linker implements, at the signatures it implements, and
+allows `binaryTooLargeError` above `maxBinaryBytes`. -/
 def binaryBackend {Export Abi : Type} (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     TargetBackend .bits32 where
-  Artifact := ByteArray
+  Artifact := BinaryArtifact
   Export := Export
   EntryAbi := Abi
   CompileError := String
   compile := fun program entries => do
-    let bytes ← compileBinary program entries
-    if entries.all (fun name => (lookupExport bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then
-      return bytes
+    let art ← compileBinaryArtifact program entries
+    if entries.all (fun name => (lookupExport art.bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then
+      return art
     else throw "missing requested export in decoded .wasm binary"
-  lookupExport := fun bytes name => lookupExport bytes (Fir.Wasm.Symbol.binaryName name)
+  lookupExport := fun art name => lookupExport art.bytes (Fir.Wasm.Symbol.binaryName name)
   Supported := fun program entries => SupportedEntries program entries ∧
-    ∀ d ∈ program.decls, ∀ attr, d.value = .extern attr →
-      d.name ∈ Fir.Wasm.Emit.ResidentLinker.closedApplicationExternalDeclarations ∧
-      d.name ∉ Fir.Wasm.Emit.ExternalRuntime.mathDeclarations
+    ∀ d ∈ program.decls, ∀ attr, d.value = .extern attr → residentExtern d = true
+  tooLarge := fun e => e = binaryTooLargeError
+
+/-- Target execution for the binary backend depends only on the encoded `.wasm`
+bytes, not on the companion `linked` symbolic module or its encoding proof. -/
+def BytesOnlyRuns {Export Abi : Type} {lookupExport : ByteArray → Name → Option (Export × Abi)}
+    (T : TargetModel (binaryBackend lookupExport)) : Prop :=
+  ∀ tgt (a b : BinaryArtifact) exp init beh, a.bytes = b.bytes →
+    (T.Runs tgt a exp init beh ↔ T.Runs tgt b exp init beh)
+
+/-- Tier 1 coverage is unconditional because `hostedBackend.tooLarge` is `False`. -/
+theorem hostedBackend_covers_iff {Artifact Export Abi : Type}
+    (adapt : Fir.Wasm.Module → Except String Artifact)
+    (lookupExport : Artifact → Name → Option (Export × Abi)) :
+    Covers (hostedBackend adapt lookupExport) ↔
+      ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
+        Accepted m entry → (hostedBackend adapt lookupExport).Supported m.program entries →
+        entry ∈ entries →
+        Nonempty (CompiledArtifact (hostedBackend adapt lookupExport) m.program entries entry) := by
+  constructor
+  · intro h m entry entries acc sup mem
+    rcases h m entry entries acc sup mem with ⟨art, _⟩ | ⟨_, _, fls⟩
+    · exact ⟨art⟩
+    · exact False.elim fls
+  · intro h m entry entries acc sup mem
+    obtain ⟨art⟩ := h m entry entries acc sup mem
+    exact Or.inl ⟨art, trivial⟩
 
 /-- Tier 1 goal. Prove it for the Talos model and the primitive table. -/
 def Tier1Goal {Artifact Export Abi : Type} {adapt : Fir.Wasm.Module → Except String Artifact}
@@ -701,7 +791,7 @@ def Tier1Goal {Artifact Export Abi : Type} {adapt : Fir.Wasm.Module → Except S
 /-- Final goal. Prove it for the decoded-Wasm model and the primitive table. -/
 def CompilerV2Goal {Export Abi : Type} {lookupExport : ByteArray → Name → Option (Export × Abi)}
     (T : TargetModel (binaryBackend lookupExport)) (prims : Primitives) : Prop :=
-  Correct T prims ∧ Covers (binaryBackend lookupExport) ∧ SelfContained T
+  Correct T prims ∧ Covers (binaryBackend lookupExport) ∧ SelfContained T ∧ BytesOnlyRuns T
 
 /-! ## 6. Composition with Lean's own compiler -/
 

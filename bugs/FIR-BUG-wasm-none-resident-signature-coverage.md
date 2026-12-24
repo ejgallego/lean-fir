@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-resident-signature-coverage
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-24
 reproduction: bugs/repro/ResidentSignature.lean
-regression: none
+regression: Fir/Compiler/ContractProbes.lean
 ---
 
 # Summary
@@ -49,13 +49,12 @@ operation `Int.neg` succeeds.
 
 ## Proof or differential evidence
 
-In the reproducer, `admitted_implies_supported` connects the executable
-checks to `Accepted` and the exact support predicate for every decoder.
-`coverage_requires_bytes` then derives successful byte generation from
-the general coverage goal. Both proofs use only standard Lean axioms.
-The particular admission and linker results come from executing the
-compiler. The external is reached by a direct call, so removing unused
-imports cannot resolve this case.
+At `93e49fb5f` the reproducer proved `admitted_implies_supported`, which
+connects the executable checks to `Accepted` and the support predicate of
+that commit for every decoder. `coverage_requires_bytes` then derived
+successful byte generation from the general coverage goal. Both proofs used
+only standard Lean axioms. The external is reached by a direct call, so
+removing unused imports cannot resolve this case.
 
 ## Semantic impact
 
@@ -82,6 +81,14 @@ None.
 
 ## Resolution and regression
 
-Open. Decide whether typed resident eligibility belongs in the binary
-support contract or whether the compiler must emit defined refusals for
-incompatible declarations, with matching source and target behavior.
+Fixed in the Q1–Q4 Contract Freeze. The binary support predicate requires
+`residentExtern`: the linker implements the external at its lowered signature.
+`ResidentLinker.residentSignature?` takes that signature from the functions
+that the helper families use for their own checks, cross-checked against Lean's
+lowered signatures in `Fir/Compiler/InventoryProbes.lean`.
+
+`Fir/Compiler/ContractProbes.lean` proves that both unary programs are outside
+the binary domain and that the hosted backend supports a unary call whose
+program passes the lowering check. It also compiles both operations at their
+proper signatures. `bugs/repro/ResidentSignature.lean` verifies the updated
+probes.

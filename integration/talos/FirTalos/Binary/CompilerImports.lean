@@ -498,20 +498,23 @@ theorem encodedClosedModule_decodes_withoutImports
 
 theorem binaryBackend_compile_ok_decomp {Export Abi : Type}
     (lookupExport : ByteArray → Lean.Name → Option (Export × Abi))
-    {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name} {artifact : ByteArray}
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {artifact : Fir.Compiler.Contract.BinaryArtifact}
     (compiled : (Fir.Compiler.Contract.binaryBackend lookupExport).compile program entries = .ok artifact) :
-    ∃ bytes, Fir.Compiler.Contract.compileBinary program entries = .ok bytes ∧ bytes = artifact := by
+    Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok artifact ∧
+      Fir.Compiler.Contract.compileBinary program entries = .ok artifact.bytes := by
   change (do
-    let bytes ← Fir.Compiler.Contract.compileBinary program entries
+    let art ← Fir.Compiler.Contract.compileBinaryArtifact program entries
     if entries.all (fun name =>
-        (lookupExport bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then return bytes
+        (lookupExport art.bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then return art
     else throw "missing requested export in decoded .wasm binary") = .ok artifact at compiled
-  cases source : Fir.Compiler.Contract.compileBinary program entries with
+  cases source : Fir.Compiler.Contract.compileBinaryArtifact program entries with
   | error error => simp [source, Bind.bind, Except.bind] at compiled
-  | ok bytes =>
+  | ok art =>
     simp only [source, Bind.bind, Except.bind] at compiled
     split at compiled
-    · exact ⟨bytes, rfl, Except.ok.inj compiled⟩
+    · cases Except.ok.inj compiled
+      exact ⟨rfl, Fir.Compiler.Contract.compileBinary_eq_ok_iff.mpr ⟨artifact, source, rfl⟩⟩
     · simp at compiled
 
 theorem residentReportLink_imports_empty_of_zero
@@ -623,12 +626,13 @@ theorem residentReportLink_hasMemory
                   subst linked
                   exact reserveRange_hasMemory descriptor' _ _ reserved
 
-theorem compileBinary_success_has_closed_encoded_module
-    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
-    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
-    ∃ linked, linked.imports = #[] ∧ linked.memory.isSome ∧
-      Fir.Wasm.Emit.encode linked = .ok bytes := by
-  unfold Fir.Compiler.Contract.compileBinary at success
+theorem compileBinaryArtifact_success_has_closed_encoded_module
+    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
+    (art : Fir.Compiler.Contract.BinaryArtifact)
+    (success : Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok art) :
+    art.linked.imports = #[] ∧ art.linked.memory.isSome ∧
+      Fir.Wasm.Emit.encode art.linked = .ok art.bytes := by
+  unfold Fir.Compiler.Contract.compileBinaryArtifact at success
   cases lowered : Fir.Compiler.Contract.lowerWithTailCalls program with
   | error error => simp [lowered, Bind.bind, Except.bind] at success
   | ok source =>
@@ -648,14 +652,21 @@ theorem compileBinary_success_has_closed_encoded_module
           simp [policy, Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy]
         have closed := residentReportLink_imports_empty_of_zero config policy prepared linked
           descriptor zero report
-        simp [lowered, report, config, prepared, exports, policy, Bind.bind, Except.bind,
-          Except.mapError] at success
+        have hasMem := residentReportLink_hasMemory config policy prepared linked descriptor report
+        simp only [lowered, report, config, prepared, exports, policy, Bind.bind, Except.bind,
+          Except.mapError, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at success
         repeat' first
           | split at success
-          | simp_all
-        refine ⟨linked, closed,
-          residentReportLink_hasMemory config policy prepared linked descriptor report, ?_⟩
-        assumption
+          | cases success
+        all_goals exact ⟨closed, hasMem, by assumption⟩
+
+theorem compileBinary_success_has_closed_encoded_module
+    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
+    ∃ linked, linked.imports = #[] ∧ linked.memory.isSome ∧
+      Fir.Wasm.Emit.encode linked = .ok bytes := by
+  obtain ⟨art, hArt, rfl⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
+  exact ⟨art.linked, compileBinaryArtifact_success_has_closed_encoded_module program entries art hArt⟩
 
 /-- The successful production encoder is decoded by the concrete Talos
 adapter on modules satisfying these explicit round-trip side conditions. -/
@@ -701,18 +712,18 @@ theorem selfContained_of_empty_decodedImportNames
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
     (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
     (parseName : String → Lean.Name)
-    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
+    (modelImports : ∀ art : Fir.Compiler.Contract.BinaryArtifact,
+      T.imports art = decodedImportNames parseName art.bytes)
     (compiledClosed : ∀ program entries bytes,
       Fir.Compiler.Contract.compileBinary program entries = .ok bytes →
         decodedImportNames parseName bytes = []) :
     Fir.Compiler.Contract.SelfContained T := by
   intro m entries entry art f imported
-  obtain ⟨bytes, compiled, artifactEq⟩ :=
+  obtain ⟨_, compiled⟩ :=
     binaryBackend_compile_ok_decomp lookupExport art.compiled
   have noModelImports : T.imports art.artifact = [] := by
-    rw [← artifactEq]
-    rw [modelImports bytes]
-    exact compiledClosed m.program entries bytes compiled
+    rw [modelImports art.artifact]
+    exact compiledClosed m.program entries art.artifact.bytes compiled
   rw [noModelImports] at imported
   cases imported
 
@@ -720,7 +731,8 @@ theorem binaryBackend_selfContained
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
     (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
     (parseName : String → Lean.Name)
-    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes) :
+    (modelImports : ∀ art : Fir.Compiler.Contract.BinaryArtifact,
+      T.imports art = decodedImportNames parseName art.bytes) :
     Fir.Compiler.Contract.SelfContained T := by
   apply selfContained_of_empty_decodedImportNames T parseName modelImports
   intro program entries bytes success
@@ -730,7 +742,8 @@ theorem selfContained_of_binaryDecoderClosed
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
     (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
     (parseName : String → Lean.Name)
-    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
+    (modelImports : ∀ art : Fir.Compiler.Contract.BinaryArtifact,
+      T.imports art = decodedImportNames parseName art.bytes)
     (compiledClosed : ∀ program entries bytes,
       Fir.Compiler.Contract.compileBinary program entries = .ok bytes →
         ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = []) :
@@ -744,7 +757,8 @@ theorem binaryBackend_selfContained_of_roundTrip
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
     (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
     (parseName : String → Lean.Name)
-    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
+    (modelImports : ∀ art : Fir.Compiler.Contract.BinaryArtifact,
+      T.imports art = decodedImportNames parseName art.bytes)
     (roundTrip : ∀ source, source.imports = #[] →
       ∀ bytes, Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
     Fir.Compiler.Contract.SelfContained T := by

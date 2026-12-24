@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-artifact-names
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-24
 reproduction: bugs/repro/BinaryArtifactNames.lean
-regression: none
+regression: bugs/repro/BinaryArtifactNames.lean
 ---
 
 # Summary
@@ -64,6 +64,12 @@ None.
 
 ## Resolution and regression
 
-Open. The artifact can carry the linked symbolic module and a proof that the
-bytes are its encoding, as the hosted artifact does. Decoding and execution
-would still use the bytes only.
+Fixed in the Q1–Q4 Contract Freeze. `Fir/Compiler/Contract.lean` defines
+`BinaryArtifact` pairing `bytes : ByteArray` with `linked : Fir.Wasm.Module`
+and `encodes : Fir.Wasm.Emit.encode linked = .ok bytes`, and sets
+`binaryBackend.Artifact := BinaryArtifact`. `lookupExport` continues to decode
+`art.bytes` only, and `BytesOnlyRuns` (included in `CompilerV2Goal` and probed
+in `Fir/Compiler/ContractProbes.lean`) guarantees `Runs` depends only on
+`art.bytes`. `bugs/repro/BinaryArtifactNames.lean` verifies that equal-byte
+artifacts still expose distinct `linked.initializers` (`a` vs `b`) while
+preserving byte-only execution invariance.

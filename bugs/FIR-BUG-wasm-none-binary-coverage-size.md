@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-coverage-size
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-24
 reproduction: none
-regression: none
+regression: integration/talos/FirTalos/Binary/CompiledDecode.lean
 ---
 
 # Summary
@@ -71,6 +71,14 @@ None.
 
 ## Resolution and regression
 
-Open. This changes the goal, so the maintainer decides. A possible form is an
-encoder that refuses a file above a fixed limit with its own error, and a
-coverage goal that asks for an artifact or that error.
+Fixed in the Q1–Q4 Contract Freeze. `Fir/Compiler/Contract.lean` defines
+`maxBinaryBytes := 2 ^ 28` (256 MiB) and `binaryTooLargeError`, and
+`compileBinaryArtifact` refuses binaries exceeding `maxBinaryBytes` with
+`binaryTooLargeError` instead of emitting unrepresentable oversized bytes.
+`TargetBackend` adds `tooLarge : CompileError → Prop := fun _ => False`
+(leaving `hostedBackend` coverage unconditional via `hostedBackend_covers_iff`),
+`binaryBackend` sets `tooLarge := fun e => e = binaryTooLargeError`, and
+`Covers` permits either a `CompiledArtifact` or a `tooLarge` refusal.
+`integration/talos/FirTalos/Binary/CompiledDecode.lean` aligns
+`maxBytes := Fir.Compiler.Contract.maxBinaryBytes` and derives decoding and
+artifact formation directly from `compileBinary_size_le`.

@@ -124,7 +124,7 @@ def getTagFunction : Function := {
 
 def getObjTagNatDeclaration : Name := `getObjTagNat
 
-private def getObjTagNatSignature : Signature :=
+def getObjTagNatSignature : Signature :=
   { params := #[.erased, .tobject], results := #[.tagged] }
 
 private def heapKindLocal : FVarId := ⟨`heapKind⟩

@@ -48,6 +48,7 @@ theorem externalImport_targetStep_of_related
     (frames : List FirTalos.Correctness.StructuredWasmFrame) (n : Nat)
     (admissible : Spec.ExternalOracle.Admissible m src)
     (related : OracleRel m H src oracle) (frugal : Frugal m H src oracle)
+    (room : store.host.runtime.heap.heapCursor + heapBytes h' ≤ wordModulus + heapBytes rt.heap)
     (well : q.wellFormed m)
     (owns : Spec.Ownership m rt (Spec.requestRoots caller q) o)
     (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l)
@@ -94,7 +95,7 @@ theorem externalImport_targetStep_of_related
   have resources := frugal q rt.heap _ _ _ rt.world well heap args
   rw [reply] at pair
   rcases pair with ⟨w, exhausted⟩ | ⟨c, mem, am', event, ok, _, ext, preserved, rel, obs⟩
-  · exact False.elim (resources.1 w exhausted)
+  · exact False.elim (resources.1 v h' w' report reply room w exhausted)
   rw [ite_eq_left visible] at obs
   have observedEvent := obs xs r inputs output
   subst event

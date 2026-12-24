@@ -632,17 +632,16 @@ private theorem residentReportLink_exports_eq
                   rw [installBounds_preservesExports descriptor' intermediate]
                   exact intermediateExports
 
-theorem compileBinary_success_has_linked_exports
+theorem compileBinaryArtifact_success_has_linked_exports
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
-    (bytes : ByteArray)
-    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
-    ∃ linked,
-      linked.imports = #[] ∧ linked.memory.isSome ∧
-      linked.exports =
+    (art : Fir.Compiler.Contract.BinaryArtifact)
+    (success : Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok art) :
+    art.linked.imports = #[] ∧ art.linked.memory.isSome ∧
+      art.linked.exports =
         ((entries.map Fir.Wasm.Symbol.binaryName) ++ Fir.Wasm.Emit.ResidentLinker.allocatorExports).push
           Fir.Wasm.Emit.ResidentPanicReport.resetName ∧
-      Fir.Wasm.Emit.encode linked = .ok bytes := by
-  unfold Fir.Compiler.Contract.compileBinary at success
+      Fir.Wasm.Emit.encode art.linked = .ok art.bytes := by
+  unfold Fir.Compiler.Contract.compileBinaryArtifact at success
   cases lowered : Fir.Compiler.Contract.lowerWithTailCalls program with
   | error error => simp [lowered, Bind.bind, Except.bind] at success
   | ok source =>
@@ -672,13 +671,26 @@ theorem compileBinary_success_has_linked_exports
                 simp [policy, Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy]
               have linkedExports := residentReportLink_exports_eq config policy prepared linked
                 descriptor _ publicEq report
-              have encodedLinked : Fir.Wasm.Emit.encode linked = .ok bytes := by
-                simp [lowered, report, config, prepared, requestedExports, policy,
-                  Bind.bind, Except.bind, Except.mapError] at success
-                repeat' first
-                  | split at success
-                  | simp_all
-              exact ⟨linked, noImports, hasMemory, linkedExports, encodedLinked⟩
+              simp only [lowered, report, config, prepared, requestedExports, policy,
+                Bind.bind, Except.bind, Except.mapError, Pure.pure, Except.pure,
+                throw, throwThe, MonadExceptOf.throw] at success
+              repeat' first
+                | split at success
+                | cases success
+              all_goals exact ⟨noImports, hasMemory, linkedExports, by assumption⟩
+
+theorem compileBinary_success_has_linked_exports
+    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
+    (bytes : ByteArray)
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
+    ∃ linked,
+      linked.imports = #[] ∧ linked.memory.isSome ∧
+      linked.exports =
+        ((entries.map Fir.Wasm.Symbol.binaryName) ++ Fir.Wasm.Emit.ResidentLinker.allocatorExports).push
+          Fir.Wasm.Emit.ResidentPanicReport.resetName ∧
+      Fir.Wasm.Emit.encode linked = .ok bytes := by
+  obtain ⟨art, hArt, rfl⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
+  exact ⟨art.linked, compileBinaryArtifact_success_has_linked_exports program entries art hArt⟩
 
 /-- A successful `compileBinary` returns bytes encoded from a closed
 module with memory and the following export list. -/
@@ -871,51 +883,56 @@ theorem compileBinary_success_decoded_lookup_all_requested
     decodedOk success entry entryMem
 
 /-- Once the concrete decoder succeeds, the binary backend's real per-entry
-`findExport` gate accepts the exact bytes produced by `compileBinary`. -/
+`findExport` gate accepts the exact artifact produced by `compileBinaryArtifact`. -/
 theorem binaryBackend_decodedWasmLookup_compile_of_success
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
-    (bytes : ByteArray) (decoded : Wasm.Module)
-    (decodedOk : decodeWasmModule bytes = .ok decoded)
-    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
+    (art : Fir.Compiler.Contract.BinaryArtifact) (decoded : Wasm.Module)
+    (decodedOk : decodeWasmModule art.bytes = .ok decoded)
+    (success : Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok art) :
     (Fir.Compiler.Contract.binaryBackend decodedWasmExportLookup).compile program entries =
-      .ok bytes := by
+      .ok art := by
   change (do
-    let artifact ← Fir.Compiler.Contract.compileBinary program entries
+    let artifact ← Fir.Compiler.Contract.compileBinaryArtifact program entries
     if entries.all (fun entry =>
-        (decodedWasmExportLookup artifact (Fir.Wasm.Symbol.binaryName entry)).isSome) then
+        (decodedWasmExportLookup artifact.bytes (Fir.Wasm.Symbol.binaryName entry)).isSome) then
       return artifact
-    else throw "missing requested export in decoded .wasm binary") = .ok bytes
+    else throw "missing requested export in decoded .wasm binary") = .ok art
   simp only [success, Bind.bind, Except.bind]
-  rw [compileBinary_success_decoded_lookup_all_requested program entries bytes decoded
-    decodedOk success]
+  have bytesOk : Fir.Compiler.Contract.compileBinary program entries = .ok art.bytes :=
+    Fir.Compiler.Contract.compileBinary_eq_ok_iff.mpr ⟨art, success, rfl⟩
+  rw [compileBinary_success_decoded_lookup_all_requested program entries art.bytes decoded
+    decodedOk bytesOk]
   rfl
 
 /-- For a requested entry the two remaining coverage obligations are
-compilation to bytes and successful decoding. The lookup component
-checks presence using the decoded index. It carries no ABI evidence. -/
+compilation to a `BinaryArtifact` and successful decoding of its bytes. The
+lookup component checks presence using the decoded index. It carries no ABI
+evidence. -/
 theorem decodedArtifact_iff
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
     (entry : Lean.Name) (member : entry ∈ entries) :
     Nonempty (Fir.Compiler.CompiledArtifact
       (Fir.Compiler.Contract.binaryBackend decodedWasmExportLookup) program entries entry) ↔
-    ∃ bytes decoded, Fir.Compiler.Contract.compileBinary program entries = .ok bytes ∧
-      decodeWasmModule bytes = .ok decoded := by
+    ∃ art decoded, Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok art ∧
+      decodeWasmModule art.bytes = .ok decoded := by
   constructor
   · rintro ⟨art⟩
-    obtain ⟨bytes, ok, eq⟩ := FirTalos.Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    obtain ⟨ok, _⟩ := FirTalos.Binary.CompilerImports.binaryBackend_compile_ok_decomp
       decodedWasmExportLookup art.compiled
-    have found : decodedWasmExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
-        some (art.exportSymbol, art.abi) := eq.symm ▸ art.exported
-    cases result : decodeWasmModule bytes with
+    have found : decodedWasmExportLookup art.artifact.bytes (Fir.Wasm.Symbol.binaryName entry) =
+        some (art.exportSymbol, art.abi) := art.exported
+    cases result : decodeWasmModule art.artifact.bytes with
     | error err => simp [decodedWasmExportLookup, result, Except.toOption] at found
-    | ok decoded => exact ⟨bytes, decoded, ok, result⟩
-  · rintro ⟨bytes, decoded, ok, parsed⟩
+    | ok decoded => exact ⟨art.artifact, decoded, ok, result⟩
+  · rintro ⟨art, decoded, ok, parsed⟩
     have compiled := binaryBackend_decodedWasmLookup_compile_of_success
-      program entries bytes decoded parsed ok
-    have present := compileBinary_success_decoded_lookup_requested program entries bytes
-      decoded parsed ok entry member
-    cases found : decodedWasmExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) with
+      program entries art decoded parsed ok
+    have bytesOk : Fir.Compiler.Contract.compileBinary program entries = .ok art.bytes :=
+      Fir.Compiler.Contract.compileBinary_eq_ok_iff.mpr ⟨art, ok, rfl⟩
+    have present := compileBinary_success_decoded_lookup_requested program entries art.bytes
+      decoded parsed bytesOk entry member
+    cases found : decodedWasmExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) with
     | none => simp [found] at present
-    | some pair => exact ⟨⟨bytes, pair.1, pair.2, compiled, found⟩⟩
+    | some pair => exact ⟨⟨art, pair.1, pair.2, compiled, found⟩⟩
 
 end FirTalos.Binary.CompilerExports

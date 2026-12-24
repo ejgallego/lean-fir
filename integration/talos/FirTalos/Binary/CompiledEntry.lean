@@ -172,12 +172,13 @@ theorem entry_lowered {program : Fir.LeanIR.ImpureProgram} {entries : Array Name
     simp only [Array.toList_map, List.map_map]
     exact List.map_congr_left fun f _ =>
       (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f).1.symm
-  unfold Fir.Compiler.Contract.compileBinary at success
-  rw [lowering] at success
-  obtain ⟨_, eq, success⟩ := boundOk success
+  obtain ⟨art, hArt, rfl⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
+  unfold Fir.Compiler.Contract.compileBinaryArtifact at hArt
+  rw [lowering] at hArt
+  obtain ⟨_, eq, hArt⟩ := boundOk hArt
   cases eq
-  dsimp only at success
-  obtain ⟨⟨linked, d⟩, link, _⟩ := boundOk success
+  dsimp only at hArt
+  obtain ⟨⟨linked, d⟩, link, _⟩ := boundOk hArt
   replace link := mapError_ok link
   unfold ResidentPanicReport.link at link
   obtain ⟨⟨installed, d'⟩, install, link⟩ := boundOk link
@@ -205,9 +206,10 @@ theorem entry_defined {program : Fir.LeanIR.ImpureProgram} {entries : Array Name
     ∃ d ∈ program.decls, d.name = entry ∧ ∃ code, d.value = .code code := by
   cases lowering : Fir.Compiler.Contract.lowerWithTailCalls program with
   | error e =>
-    unfold Fir.Compiler.Contract.compileBinary at success
-    rw [lowering] at success
-    cases success
+    obtain ⟨art, hArt, _⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
+    unfold Fir.Compiler.Contract.compileBinaryArtifact at hArt
+    rw [lowering] at hArt
+    cases hArt
   | ok lowered =>
     obtain ⟨f, member, named⟩ := entry_lowered lowering success requested
     obtain ⟨raw, rawOk, _, _, _, _, functions⟩ :=
@@ -232,27 +234,25 @@ theorem entry_defined {program : Fir.LeanIR.ImpureProgram} {entries : Array Name
       exact ⟨d, Array.mem_toList_iff.mp inProgram, fName.symm.trans (name.symm.trans named),
         code, value⟩
 
-/-- `TargetModel.abi` for binaries, for a binary of at most 256 MiB: the
-export of an entry has the type of its declaration. -/
+/-- `TargetModel.abi` for binaries: the export of an entry has the type of its
+declaration. -/
 theorem binary_abi {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : Fir.Compiler.CompiledArtifact (Fir.Compiler.Contract.binaryBackend
       CompiledDecode.typedExportLookup) module.program entries entry)
-    (checked : Fir.LeanIR.Spec.checkModule .bits32 module)
-    (size : (show ByteArray from artifact.artifact).size ≤ CompiledDecode.maxBytes) :
+    (checked : Fir.LeanIR.Spec.checkModule .bits32 module) :
     FirTalos.HostedAbiMatches artifact.abi module entry := by
   have success : Fir.Compiler.Contract.compileBinary module.program entries =
-      .ok (show ByteArray from artifact.artifact) := by
-    obtain ⟨bytes, ok, rest⟩ := boundOk artifact.compiled
-    split at rest
-    · cases rest; exact ok
-    · cases rest
-  have requested := requested_of_resolved success size artifact.exported
+      .ok artifact.artifact.bytes :=
+    (CompilerImports.binaryBackend_compile_ok_decomp CompiledDecode.typedExportLookup
+      artifact.compiled).2
+  have requested := requested_of_resolved success artifact.exported
   obtain ⟨d, member, named, code, isCode⟩ := entry_defined success requested
   cases lowering : Fir.Compiler.Contract.lowerWithTailCalls module.program with
   | error e =>
-    unfold Fir.Compiler.Contract.compileBinary at success
-    rw [lowering] at success
-    cases success
+    obtain ⟨art, hArt, _⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
+    unfold Fir.Compiler.Contract.compileBinaryArtifact at hArt
+    rw [lowering] at hArt
+    cases hArt
   | ok lowered =>
     obtain ⟨raw, rawOk, _, _, _, _, functions⟩ :=
       Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowering
@@ -270,7 +270,7 @@ theorem binary_abi {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {ent
     obtain ⟨_, _, _, _, fName, _⟩ :=
       Fir.Compiler.Coverage.lowerDecl_code_success_signature isCode row
     have isEntry := name.trans (fName.trans named)
-    obtain ⟨i, found⟩ := entry_type lowering success size
+    obtain ⟨i, found⟩ := entry_type lowering success
       (f := (TailCall.rewriteFunction f).1)
       (by rw [functions]; exact Array.mem_map_of_mem inRaw) (isEntry ▸ requested)
     rw [isEntry] at found

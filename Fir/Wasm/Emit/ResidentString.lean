@@ -2202,7 +2202,7 @@ private def rewriteFunction (declarations : Array Name)
     (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction declarations) }
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `String.Internal.pushn then
     some {
       params := #[.object, .uint32, .tobject]
@@ -2227,7 +2227,7 @@ private def expectedSignature? (declaration : Name) : Option Signature :=
   else if declaration == `String.push then
     some { params := #[.object, .uint32], results := #[.object] }
   else if declaration == `String.length then
-    some { params := #[.object], results := #[.tobject] }
+    some { params := #[.object], results := #[.tagged] }
   else if declaration == `String.Pos.next then
     some {
       params := #[.object, .tobject, .erased]
@@ -2460,7 +2460,7 @@ private def externalTypes? (declaration : Name) : Option ExternalTypes :=
   else if declaration == `String.push then
     some { params := #[object, uint32], result := object }
   else if declaration == `String.length then
-    some { params := #[object], result := tobject }
+    some { params := #[object], result := LCNF.ImpureType.tagged }
   else if declaration == `String.Pos.next then
     some {
       params := #[object, tobject, LCNF.ImpureType.erased]

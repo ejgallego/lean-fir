@@ -57,6 +57,8 @@ def uint32DecEqName : Name := `fir_ext_UInt32_decEq
 
 def externalDeclarations : Array Name := #[`UInt32.decEq]
 
+def uint32DecEqSignature : Signature := { params := #[.uint32, .uint32], results := #[.uint8] }
+
 def helperNames : Array Name :=
   #[boxUInt8Name, boxUInt16Name, boxUInt16TaggedName, boxUInt32Name,
     boxUInt64Name, boxUInt64ObjectName,
@@ -638,8 +640,7 @@ def internalizeOperations (module : Module) (operations : Array RuntimeOp)
       (·.declaration? == some `UInt32.decEq)
     unless imports.size == 1 do
       throw (.missingExternal `UInt32.decEq)
-    unless imports[0]!.signature == {
-        params := #[.uint32, .uint32], results := #[.uint8] } do
+    unless imports[0]!.signature == uint32DecEqSignature do
       throw (.incompatibleExternal `UInt32.decEq)
   let bindings ← operations.mapM fun operation => do
     let some name := runtimeName? operation |

@@ -1137,7 +1137,7 @@ termination_by instruction => sizeOf instruction
 private def rewriteFunction (function : Function) : Function :=
   { function with body := function.body.map rewriteInstruction }
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `Int.ofNat || declaration == `Int.negSucc ||
       declaration == `Int.neg || declaration == `Int.natAbs then
     some { params := #[.tobject], results := #[.tobject] }

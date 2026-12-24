@@ -322,6 +322,36 @@ theorem leaf_hosts (m : Spec.Module) (table : Name → List Content → Option C
 /-- The table of private primitives, with nothing for other names. -/
 def scalarTable (f : Name) (args : List Content) : Option Content := do (← leafTable f) args
 
+/-- `leafHost` satisfies `Contract.Frugal`: it exhausts only when the source
+growth does not fit above the heap cursor, and spends at most the source charge. -/
+theorem leafHost_frugal (m : Spec.Module) (table : Name → List Content → Option Content) :
+    Frugal m (LiveMappedHeapRel tables) (leafPrimitives table).meaning (leafHost m table) := by
+  intro q h s am args w wf rel vals
+  obtain ⟨noEx, bound⟩ := leafHost_room m table wf rel vals
+  refine ⟨fun v h' w' r ok room e ex => ?_, bound⟩
+  obtain ⟨_, _, _, _, ok', lack⟩ := noEx e ex
+  rw [ok] at ok'
+  cases ok'
+  omega
+
+/-- Combining a frugal public host with `leafHost` stays frugal. -/
+theorem withPublicHost_frugal (m : Spec.Module) (table : Name → List Content → Option Content)
+    {src : ExternalOracle .bits32} {tgt : TargetOracle}
+    (pub : Frugal m (LiveMappedHeapRel tables) src tgt) :
+    Frugal m (LiveMappedHeapRel tables)
+      (withPublic (leafPrimitives table) src) (withPublicHost m table tgt) := by
+  intro q h s am args w wf rel vals
+  have io : (m.metaOf q.name).publicIO = q.publicIO := by
+    obtain ⟨_, _, _, _, _, _, io, _⟩ := wf
+    exact io
+  cases hPub : q.publicIO with
+  | true =>
+    have hF := pub q h s am args w wf rel vals
+    simpa only [withPublic, withPublicHost, io, hPub, ite_true] using hF
+  | false =>
+    have hF := leafHost_frugal (tables := tables) m table q h s am args w wf rel vals
+    simpa only [withPublic, withPublicHost, io, hPub, Bool.false_eq_true, ite_false] using hF
+
 /-- A program without public requests needs no other host. -/
 theorem scalar_hosts (m : Spec.Module) :
     Hosts m scalarPrimitives (LiveMappedHeapRel tables)
@@ -330,5 +360,14 @@ theorem scalar_hosts (m : Spec.Module) :
   leaf_hosts m scalarTable
     ⟨fun _ _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
     fun _ _ _ _ _ _ _ _ _ => rfl
+
+/-- The scalar primitive host is also `Frugal`, including for allocating
+primitives such as `Nat.pow`. -/
+theorem scalar_frugal (m : Spec.Module) :
+    Frugal m (LiveMappedHeapRel tables)
+      (withPublic scalarPrimitives fun _ _ _ => .refuse "no public host")
+      (withPublicHost m scalarTable fun _ _ _ _ => .refuse "no public host") :=
+  withPublicHost_frugal m scalarTable fun _ _ _ _ _ _ _ _ _ =>
+    ⟨fun _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ no => (nomatch no)⟩
 
 end Fir.Compiler.Primitives

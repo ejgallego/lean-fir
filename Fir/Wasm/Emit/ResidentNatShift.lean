@@ -31,6 +31,13 @@ private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 def declaration : Name := `Nat.shiftRight
 def helperName : Name := `fir_ext_Nat_shiftRight
 def log2Declaration : Name := `Nat.log2
+
+def expectedSignature? (candidate : Name) : Option Signature :=
+  if candidate == declaration then
+    some { params := #[.tobject, .tobject], results := #[.tobject] }
+  else if candidate == log2Declaration then
+    some { params := #[.tobject], results := #[.tobject] }
+  else none
 def log2HelperName : Name := `fir_ext_Nat_log2
 
 private def valueParam : FVarId := ⟨`value⟩
@@ -475,15 +482,13 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     let imports := module.imports.filter (·.declaration? == some declaration)
     unless imports.size == 1 do
       throw .missingExternal
-    unless imports[0]!.signature == {
-        params := #[.tobject, .tobject], results := #[.tobject] } do
+    unless expectedSignature? declaration == some imports[0]!.signature do
       throw .incompatibleExternal
   if needsLog2 then
     let imports := module.imports.filter (·.declaration? == some log2Declaration)
     unless imports.size == 1 do
       throw .missingExternal
-    unless imports[0]!.signature == {
-        params := #[.tobject], results := #[.tobject] } do
+    unless expectedSignature? log2Declaration == some imports[0]!.signature do
       throw .incompatibleExternal
   let callerRewrites := if needsShiftRight then callSiteRewrites else #[]
   let callerRewritten ←

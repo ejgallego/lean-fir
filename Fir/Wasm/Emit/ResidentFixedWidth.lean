@@ -685,7 +685,7 @@ def functions : Array Function := #[
   uint64CtzFastFunction,
   uint64ModFunction]
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if #[`UInt8.decEq, `UInt8.decLt, `UInt8.decLe].contains declaration then
     some { params := #[.uint8, .uint8], results := #[.uint8] }
   else if #[`UInt8.ofBitVec, `UInt8.ofNat].contains declaration then
@@ -697,7 +697,7 @@ private def expectedSignature? (declaration : Name) : Option Signature :=
   else if declaration == `UInt8.toBitVec then
     some { params := #[.uint8], results := #[.tobject] }
   else if declaration == `UInt8.toNat then
-    some { params := #[.uint8], results := #[.tobject] }
+    some { params := #[.uint8], results := #[.tagged] }
   else if declaration == `UInt8.toUInt32 then
     some { params := #[.uint8], results := #[.uint32] }
   else if declaration == `UInt8.toUInt64 then
@@ -940,25 +940,25 @@ def sourceDefinitionExampleModule : Except String Module := do
   internalizeAvailable module
     |>.mapError fun error => s!"fixed-width source definition: {repr error}"
 
-private def taggedUInt8ToNatSignature : Signature :=
-  functionSignature uint8ToNatFunction
+private def objectUInt8ToNatSignature : Signature :=
+  { params := #[.uint8], results := #[.tobject] }
 
-private def taggedUInt8ToNatExternalImport : Import := {
+private def objectUInt8ToNatExternalImport : Import := {
   key := .external `UInt8.toNat
   moduleName := "lean.extern"
   itemName := "UInt8.toNat"
-  signature := taggedUInt8ToNatSignature
-  externalTypes? := some <| externalTypesForSignature taggedUInt8ToNatSignature }
+  signature := objectUInt8ToNatSignature
+  externalTypes? := some <| externalTypesForSignature objectUInt8ToNatSignature }
 
 /-- Lean may capture `UInt8.toNat` with either its precise tagged result or
 the ordinary object-family `tobject` boundary. The same stricter resident
 helper is a valid implementation of both providers. -/
-def taggedUInt8ToNatExampleModule : Except String Module := do
+def objectUInt8ToNatExampleModule : Except String Module := do
   let numeric ← ResidentBigNumeric.residentExampleModule
   let module : Module := {
-    numeric with imports := numeric.imports.push taggedUInt8ToNatExternalImport }
+    numeric with imports := numeric.imports.push objectUInt8ToNatExternalImport }
   internalizeAvailable module
-    |>.mapError fun error => s!"tagged UInt8.toNat: {repr error}"
+    |>.mapError fun error => s!"tobject UInt8.toNat: {repr error}"
 
 def manifest : Json :=
   Json.mkObj [
@@ -1070,11 +1070,11 @@ private def usesTypedI64ResultBridge (function : Function) : Bool :=
       (Fir.Wasm.Emit.encode module).isOk
   | .error _ => false
 
-#guard match taggedUInt8ToNatExampleModule with
+#guard match objectUInt8ToNatExampleModule with
   | .ok module =>
       module.imports.isEmpty && module.runtimeOperations.isEmpty &&
       (module.functions.find? (·.name == externalName `UInt8.toNat)).any
-        fun function => functionSignature function == taggedUInt8ToNatSignature &&
+        fun function => functionSignature function == functionSignature uint8ToNatFunction &&
       (Fir.Wasm.validateModule module).isOk &&
       (Fir.Wasm.Emit.encode module).isOk
   | .error _ => false

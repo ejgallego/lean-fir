@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-contract-frugal-host-allocating-primitive
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -68,10 +68,12 @@ None.
 
 ## Resolution and regression
 
-Open. `Frugal` is a shared contract, so root decides. A possible form forbids
-exhaustion only when the memory above the cursor holds the growth of the source
-heap: if the source answers with heap `h'`, and
-`mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h`, then the host does
-not run out. The host for the whole table, `leafHost` in
-`Fir/Compiler/PrimitiveHost.lean`, meets this form: `leafHost_room` proves it for
-every module, together with the second condition of `Frugal`.
+Fixed in the Q1–Q4 Contract Freeze. `Contract.Frugal` in
+`Fir/Compiler/Contract.lean` now forbids exhaustion whenever the source call
+succeeds and the remaining linear memory above `mem.heapCursor` holds the
+source heap growth (`mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h`).
+`Fir/Compiler/PrimitiveHost.lean` proves `leafHost_frugal`,
+`withPublicHost_frugal`, and `scalar_frugal` directly from `leafHost_room`, and
+`Fir/Compiler/PrimitiveHeadroom.lean` verifies both that full-heap `Nat.pow`
+calls must exhaust (`pow_must_exhaust_on_full_heap`) and that a related frugal
+host exists for the whole scalar primitive table (`pow_has_frugal_host`).

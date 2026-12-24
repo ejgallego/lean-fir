@@ -27,6 +27,8 @@ inductive LinkError where
   deriving Inhabited, Repr
 
 def declaration : Name := `Nat.mod
+
+def signature : Signature := { params := #[.tobject, .tobject], results := #[.tobject] }
 def helperName : Name := `fir_ext_Nat_mod
 
 private def leftParam : FVarId := ⟨`left⟩
@@ -131,8 +133,7 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
   let imports := module.imports.filter (·.declaration? == some declaration)
   unless imports.size == 1 do
     throw .missingExternal
-  unless imports[0]!.signature == {
-      params := #[.tobject, .tobject], results := #[.tobject] } do
+  unless imports[0]!.signature == signature do
     throw .incompatibleExternal
   let functions := module.functions.map fun candidate =>
     { candidate with body := candidate.body.map rewriteInstruction }

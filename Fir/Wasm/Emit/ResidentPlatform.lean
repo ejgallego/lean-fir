@@ -27,6 +27,7 @@ inductive LinkError where
   deriving Inhabited, Repr
 
 def declaration : Name := `System.Platform.getNumBits
+def signature : Signature := { params := #[.tagged], results := #[.tobject] }
 def helperName : Name := `fir_ext_System_Platform_getNumBits
 
 private def unitParam : FVarId := ⟨`unit⟩
@@ -63,8 +64,7 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
   let imports := module.imports.filter (·.declaration? == some declaration)
   unless imports.size == 1 do
     throw .missingExternal
-  unless imports[0]!.signature == {
-      params := #[.tagged], results := #[.tobject] } do
+  unless imports[0]!.signature == signature do
     throw .incompatibleExternal
   let functions := module.functions.map fun candidate =>
     { candidate with body := candidate.body.map rewriteInstruction }

@@ -922,7 +922,7 @@ theorem stringDecEq_frugal {m : Spec.Module} {H : HeapRelation} :
     Frugal m H stringDecEqMeaning stringDecEqTargetOracle := by
   intro req h mem am args w _ _ _
   constructor
-  · intro e
+  · intro _ _ _ _ _ _ e
     rcases stringReply req.name args mem w with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> intro h <;> cases h
   · intro v h' w' report x mem' z e a b
     have source : h' = h := by

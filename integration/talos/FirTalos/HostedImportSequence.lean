@@ -71,10 +71,10 @@ private theorem visible_call
 on every call. The syntactic suffix of the target program and the initial
 time and store are independent of this relation. -/
 inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
-    (wm : Wasm.Module) (env : Wasm.HostEnv Host) :
+    (wm : Wasm.Module) (env : Wasm.HostEnv Host) (limit : Nat) :
     Spec.Runtime .bits32 → Spec.Value .bits32 → List (Nat × Spec.Request .bits32) →
     Spec.Runtime .bits32 → Spec.Value .bits32 → Prop where
-  | done (rt v) : PublicCalls m src wm env rt v [] rt v
+  | done (rt v) : PublicCalls m src wm env limit rt v [] rt v
   | call {rt last : Spec.Runtime .bits32} {a v result : Spec.Value .bits32}
       {q : Spec.Request .bits32} {caller : Spec.Roots} {o : Spec.OpenSlots}
       {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
@@ -92,21 +92,22 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       (selected : env.funcs[id]? = some (externalFn op k))
       (arity : imp.params.length = 1) (resultArity : imp.results.length = 1)
       (reply : src q rt.heap rt.world = .ok v h' w' report)
+      (fits : heapBytes h' ≤ limit)
       (visible : (q.publicIO || report.isSome) = true)
       (inputs : q.args.mapM (Spec.observe rt.heap) = .ok xs)
       (output : Spec.observe h' v = .ok r)
-      (tail : PublicCalls m src wm env
+      (tail : PublicCalls m src wm env limit
         { rt with heap := h', world := w', trace := rt.trace.push ⟨q.name,xs,r,w',report⟩ }
         v ids last result) :
-      PublicCalls m src wm env rt a ((id, q) :: ids) last result
+      PublicCalls m src wm env limit rt a ((id, q) :: ids) last result
 
 /-- Each actual source external reply costs one target step. All earlier public observations
 are retained. The bound on heap growth is cumulative over the whole run. -/
 theorem PublicCalls.run
     {m : Spec.Module} {H : HeapRelation} {src : Spec.ExternalOracle .bits32}
-    {oracle : TargetOracle} {wm : Wasm.Module} {env : Wasm.HostEnv Host}
+    {oracle : TargetOracle} {wm : Wasm.Module} {env : Wasm.HostEnv Host} {limit : Nat}
     {rt last : Spec.Runtime .bits32} {v result : Spec.Value .bits32} {ids : List (Nat × Spec.Request .bits32)}
-    (calls : PublicCalls m src wm env rt v ids last result)
+    (calls : PublicCalls m src wm env limit rt v ids last result)
     {services : HostServices}
     (admissible : Spec.ExternalOracle.Admissible m src)
     (related : OracleRel m H src oracle) (frugal : Frugal m H src oracle)
@@ -120,6 +121,7 @@ theorem PublicCalls.run
     (frames : List FirTalos.Correctness.StructuredWasmFrame)
     {am : AddrMap} {store : Wasm.Store Host} {c : ConcreteValue} {time : Nat}
     (heap : H rt.heap store.host.runtime.heap am) (value : SpecValueRel am c v)
+    (room : store.host.runtime.heap.heapCursor + limit ≤ wordModulus + heapBytes rt.heap)
     (world : store.host.runtime.world = rt.world)
     (adapter : store.host.externals = externalImplOfOracle oracle)
     (trace : store.host.runtime.trace.map (services.observe oracle) =
@@ -146,7 +148,7 @@ theorem PublicCalls.run
     exact ⟨rfl, store, c, am, reached, .refl _, heap, value, Nat.le_refl _, adapter, world, trace⟩
   | @call rt last a v result q caller o h' w' report xs r id imp op k input ty ids
       well owns closed args typed inputABI kinds name abi imported selected arity
-      resultArity reply visible inputs output tail ih =>
+      resultArity reply fits visible inputs output tail ih =>
     have argRel : TraceRel (SpecValueRel am)
         ([c.toLaneValue].toArray.map ConcreteValue.ofLaneValue) q.args := by
       rw [args]
@@ -165,7 +167,7 @@ theorem PublicCalls.run
         store { ls with values := physicalOfLane c.toLaneValue :: below }
         [physicalOfLane c.toLaneValue] below [c.toLaneValue]
         (ids.map (fun p => Wasm.Instruction.call p.1) ++ rest) frames time admissible related frugal
-        well owns closed reply visible inputs output name abi heap world argRel adapter
+        (by omega) well owns closed reply visible inputs output name abi heap world argRel adapter
         (by
           intro out mem event ok
           apply observe (concreteExternalRequest op k [c.toLaneValue].toArray)
@@ -174,7 +176,9 @@ theorem PublicCalls.run
           rw [name, world]
           exact ok) imported selected arity rfl decode resultArity
     obtain ⟨suffix, final, out, am', run, ext', preserved, rel, bound, finish, same, events⟩ :=
-      ih (time := time + 1) heap' val' world' adapter'
+      ih (time := time + 1) heap' val'
+        (by change next.host.runtime.heap.heapCursor + limit ≤ wordModulus + heapBytes h'; omega)
+        world' adapter'
         (by
           have vis := visible_call (xs := xs) (r := r) (w := w') well visible
           rw [seen, trace]

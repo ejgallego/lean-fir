@@ -1,5 +1,6 @@
 import Fir.Compiler.PrimitiveTable
 import Fir.Compiler.PrimitiveString
+import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.HeapHeadroom
 
 set_option autoImplicit false
@@ -7,10 +8,10 @@ set_option autoImplicit false
 /-!
 # A host that allocates must sometimes run out of memory
 
-`Frugal` forbids exhaustion on every related heap, also on a full one. A
-program that declares `Nat.pow` therefore has no frugal host, and the headroom
-guarantee of the contract says nothing about it. See
-`FIR-BUG-contract-frugal-host-allocating-primitive`.
+On a full 32-bit heap, any related host answering `Nat.pow 2 y` (for `y ≥ 9984`)
+must exhaust memory (`pow_must_exhaust_on_full_heap`). Under the headroom-conditioned
+`Contract.Frugal`, the whole-table host `leafHost` is both related and frugal
+(`pow_has_frugal_host`), resolving `FIR-BUG-contract-frugal-host-allocating-primitive`.
 -/
 
 namespace Fir.Compiler.Primitives
@@ -135,15 +136,19 @@ theorem pow_answer {y small params attr publicIO} (large : 31 ≤ y) (h : Heap .
 
 set_option exponentiation.threshold 10000 in
 /-- A host that answers `Nat.pow` as Lean defines it must sometimes run out of
-memory. No host of a program that declares `Nat.pow` is `Frugal`. -/
-theorem pow_not_frugal {m : Spec.Module} {tables : ClosureTables} {src : ExternalOracle .bits32}
-    {tgt : TargetOracle} {y small params attr publicIO} (large : 9984 ≤ y)
+memory on a full 32-bit heap. -/
+theorem pow_must_exhaust_on_full_heap {m : Spec.Module} {tables : ClosureTables}
+    {src : ExternalOracle .bits32} {tgt : TargetOracle} {y small params attr publicIO}
+    (large : 9984 ≤ y)
     (wf : (powRequest y small params attr publicIO).wellFormed m)
     (meaning : ∀ h w, src (powRequest y small params attr publicIO) h w =
       scalarPrimitives.meaning (powRequest y small params attr publicIO) h w)
     (related : OracleRel m (LiveMappedHeapRel tables) src tgt) :
-    ¬ Frugal m (LiveMappedHeapRel tables) src tgt := by
-  intro frugal
+    ∃ (h : Heap .bits32) (mem : MemoryState) (am : AddrMap) (args : Array ConcreteValue)
+      (e : ExhaustionWitness),
+      LiveMappedHeapRel tables h mem am ∧
+      TraceRel (SpecValueRel am) args (powRequest y small params attr publicIO).args ∧
+      tgt (powRequest y small params attr publicIO).name args mem 0 = .exhausted e := by
   obtain ⟨s, mem, am, a, len, first, start, rel⟩ := full_heap tables
   let args : Array ConcreteValue := #[.word32 (Word32.encodeImmediate 2 (by decide)),
     .word32 (Word32.encodeImmediate y small)]
@@ -156,11 +161,20 @@ theorem pow_not_frugal {m : Spec.Module} {tables : ClosureTables} {src : Externa
   have reply := related _ _ mem am args 0 wf rel values
   rw [meaning, pow_answer (Nat.le_trans (by decide) large)] at reply
   rcases reply with ⟨e, out⟩ | ⟨x, mem', am', ev, _, _, ext, ⟨rel', _⟩, val, _⟩
-  · exact (frugal _ _ mem am args 0 wf rel values).1 e out
+  · exact ⟨#[{ object := .string s }], mem, am, args, e, rel, values, out⟩
   · cases val with
     | heap _ b map _ =>
-      exact no_room (n := 2 ^ y) len (ext _ _ first) start map (by
+      exact False.elim (no_room (n := 2 ^ y) len (ext _ _ first) start map (by
         rw [show UInt64.size ^ 156 = 2 ^ (64 * 156) from (Nat.pow_mul 2 64 156).symm]
-        exact Nat.pow_le_pow_right (by decide) large) rel'
+        exact Nat.pow_le_pow_right (by decide) large) rel')
+
+/-- Under the headroom-conditioned `Contract.Frugal`, every module (including
+one declaring allocating primitives such as `Nat.pow`) admits a related, frugal
+host for the full `scalarPrimitives` table. -/
+theorem pow_has_frugal_host (m : Spec.Module) (tables : ClosureTables) :
+    ∃ src tgt,
+      Hosts m scalarPrimitives (LiveMappedHeapRel tables) src tgt ∧
+      Frugal m (LiveMappedHeapRel tables) src tgt :=
+  ⟨_, _, scalar_hosts (tables := tables) m, scalar_frugal (tables := tables) m⟩
 
 end Fir.Compiler.Primitives

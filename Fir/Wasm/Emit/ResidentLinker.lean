@@ -790,6 +790,53 @@ def closedApplicationExternalDeclarations : Array Name :=
     ResidentFallback.externalDeclarations
   declarations.foldl addUnique #[]
 
+/-- The helper families, each with its names and the function that it uses to
+check their signatures. -/
+def residentFamilies : List (Array Name × (Name → Option Signature)) := [
+  (ResidentNumeric.externalDeclarations, ResidentNumeric.expectedSignature?),
+  (ResidentNatArithmetic.externalDeclarations, ResidentNatArithmetic.expectedSignature?),
+  (ResidentFixedWidth.externalDeclarations, ResidentFixedWidth.expectedSignature?),
+  (ResidentFloat.externalDeclarations, ResidentFloat.expectedSignature?),
+  (#[ResidentRuntime.getObjTagNatDeclaration], fun _ => ResidentRuntime.getObjTagNatSignature),
+  (ResidentArray.availableExternalDeclarations, ResidentArray.expectedSignature?),
+  (ResidentByteArray.externalDeclarations, ResidentByteArray.expectedSignature?),
+  (#[ResidentNatMod.declaration], fun _ => ResidentNatMod.signature),
+  (#[ResidentNatShift.declaration, ResidentNatShift.log2Declaration],
+    ResidentNatShift.expectedSignature?),
+  (#[ResidentPlatform.declaration], fun _ => ResidentPlatform.signature),
+  (ResidentUSize.externalDeclarations, ResidentUSize.expectedSignature?),
+  (ResidentString.availableExternalDeclarations, ResidentString.expectedSignature?),
+  (ResidentHash.externalDeclarations, ResidentHash.expectedSignature?),
+  (#[ResidentName.declaration], fun _ => ResidentName.signature),
+  (ResidentScalarBox.externalDeclarations, fun _ => ResidentScalarBox.uint32DecEqSignature),
+  (ResidentFallback.externalDeclarations, ResidentFallback.expectedSignature?)]
+
+/-- The signature at which the binary backend implements a declaration. The
+math externals have a separate linker and are not included. -/
+def residentSignature? (name : Name) : Option Signature :=
+  if ExternalRuntime.mathDeclarations.contains name then none
+  else residentFamilies.findSome? fun (names, signature?) =>
+    if names.contains name then signature? name else none
+
+/-- The linker implements a declaration with this lowered signature. -/
+def implements (name : Name) (signature : Signature) : Bool :=
+  residentSignature? name == some signature
+
+/-- Every implemented declaration with its signature. -/
+def residentSignatures : Array (Name × Signature) :=
+  closedApplicationExternalDeclarations.filterMap fun name =>
+    (residentSignature? name).map (name, ·)
+
+-- Families that share a name agree on its signature.
+#guard residentFamilies.all fun (names, signature?) => names.all fun name =>
+  ExternalRuntime.mathDeclarations.contains name ||
+    ((signature? name).isSome && signature? name == residentSignature? name)
+
+-- Every name in the inventory has a signature.
+#guard residentSignatures.map (·.1) ==
+  closedApplicationExternalDeclarations.filter
+    (!ExternalRuntime.mathDeclarations.contains ·)
+
 def closedApplicationRetainedExternalNames : Array String :=
   closedApplicationExternalDeclarations.map Name.toString
 
@@ -846,6 +893,13 @@ def closedApplicationFrontierPolicy (sourceExports : Array Name) : Policy := {
 #guard !hasDuplicates prettyFormatPolicy.steps
 
 #guard !hasDuplicates (closedApplicationPolicy #[`entry]).steps
+
+-- The call-site rewrites require the same signatures.
+#guard closedApplicationFamilySteps.all fun step =>
+  (callSiteRewritesForStep step).all fun rewrite =>
+    match rewrite.target with
+    | .declaration name => implements name rewrite.signature
+    | .runtime _ => true
 
 #guard closedApplicationFamilySteps.contains .arraysTrustedAvailable
 

@@ -1056,6 +1056,11 @@ private def requiredHelpers : Array Name := #[
   ResidentReferenceCount.incrementOnceName,
   ResidentRelease.decrementOnceName]
 
+def expectedSignature? (declaration : Name) : Option Signature :=
+  if externalDeclarations.contains declaration then
+    some { params := #[.tobject, .tobject], results := #[.tobject] }
+  else none
+
 def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do
   if validate then
@@ -1072,8 +1077,8 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
       throw (.missingHelper helper)
   for declaration in present do
     let imports := module.imports.filter (·.declaration? == some declaration)
-    unless imports.size == 1 && imports[0]!.signature == {
-        params := #[.tobject, .tobject], results := #[.tobject] } do
+    unless imports.size == 1 &&
+        expectedSignature? declaration == some imports[0]!.signature do
       throw (.incompatibleExternal declaration)
     let helper := externalName declaration
     if module.imports.any (·.declaration? == some helper) ||

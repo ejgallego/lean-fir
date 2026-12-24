@@ -30,7 +30,7 @@ def externalName (declaration : Name) : Name :=
 
 def helperNames : Array Name := externalDeclarations.map externalName
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `panicCore then
     some {
       params := #[.erased, .tobject, .object]

@@ -59,6 +59,59 @@ private def compilesAs (entry : Name) : Bool :=
 #guard Fir.Wasm.Emit.ResidentLinker.closedApplicationExternalDeclarations.all
   fun n => Fir.Wasm.Symbol.binaryName n == n
 
+/-! ## Primitives at another signature
+
+The linker implements `Nat.add` with two parameters. A module can declare an
+extern with that name and one parameter. The hosted backend supports it. The
+binary backend does not, because the linker has no code for it. -/
+
+/-- `zero` calls the extern `name` with its own parameters. -/
+def externCall (name : Name) (params : List Expr) (result : Expr) : ImpureProgram :=
+  let ps := (params.mapIdx fun i t =>
+    (⟨⟨.num `x i⟩, `x, t, false⟩ : LCNF.Param .impure)).toArray
+  let call := .fap name (ps.map fun p => .fvar p.fvarId)
+  ⟨#[{ constDecl with
+        params := ps, type := result
+        value := .code (.let ⟨y,`y,result,call⟩ (.return y)) },
+     { constDecl with name, params := ps, type := result, value := .extern ⟨[]⟩ }]⟩
+
+def unaryCall (name : Name) := externCall name [tobject] tobject
+
+theorem unary_not_binary {Export Abi : Type} (lookup : ByteArray → Name → Option (Export × Abi))
+    {name : Name} (no : residentExtern { constDecl with
+      name, params := #[⟨⟨.num `x 0⟩, `x, tobject, false⟩], value := .extern ⟨[]⟩ } = false) :
+    ¬ (binaryBackend lookup).Supported (unaryCall name) #[`zero] := fun h =>
+  Bool.false_ne_true (no.symm.trans (h.2 _ (Array.mem_def.mpr (.tail _ (.head _))) _ rfl))
+
+theorem unary_natAdd_excluded {Export Abi : Type}
+    (lookup : ByteArray → Name → Option (Export × Abi)) :
+    ¬ (binaryBackend lookup).Supported (unaryCall `Nat.add) #[`zero] :=
+  unary_not_binary lookup (by decide +kernel)
+
+theorem unary_stringDecEq_excluded {Export Abi : Type}
+    (lookup : ByteArray → Name → Option (Export × Abi)) :
+    ¬ (binaryBackend lookup).Supported (unaryCall `String.decEq) #[`zero] :=
+  unary_not_binary lookup (by decide +kernel)
+
+theorem unary_hosted {A Export Abi : Type} (adapt : Fir.Wasm.Module → Except String A)
+    (lookup : A → Name → Option (Export × Abi)) {name : Name}
+    (ok : Fir.Wasm.supportedProgram (unaryCall name) = true) :
+    (hostedBackend adapt lookup).Supported (unaryCall name) #[`zero] :=
+  ⟨ok, by simp, by simp [unaryCall,externCall,constDecl]⟩
+
+private def externs (p : ImpureProgram) : Bool :=
+  p.decls.all fun d => match d.value with | .extern _ => residentExtern d | .code _ => true
+
+#guard [`Nat.add, `String.decEq].all fun name =>
+  let p := unaryCall name
+  Fir.Wasm.supportedProgram p && (lowerWithTailCalls p).isOk && !externs p &&
+    !(compileBinary p #[`zero]).isOk
+
+#guard [externCall `Nat.add [tobject,tobject] tobject,
+    externCall `String.decEq [object,object] LCNF.ImpureType.uint8].all fun p =>
+  Fir.Wasm.supportedProgram p && (lowerWithTailCalls p).isOk && externs p &&
+    (compileBinary p #[`zero]).isOk
+
 def at_ (src) (rt : Spec.Runtime .bits32) := Spec.atTime constMod pol src (start rt)
 
 /-! ## Constants -/
@@ -172,11 +225,15 @@ theorem captures_visible (f : Name) (n : Nat) :
 
 /-! ## Hosts -/
 
-/-- A host that always reports exhaustion gives no excuse within headroom. -/
-theorem starving_not_frugal {m H src} {req : Spec.Request .bits32} {h mem am xs}
-    (wf : req.wellFormed m) (hr : H h mem am) (ar : TraceRel (SpecValueRel am) xs req.args) (e : ExhaustionWitness) :
+/-- A host that always reports exhaustion gives no excuse when the source call
+succeeds within the remaining address space. -/
+theorem starving_not_frugal {m H src} {req : Spec.Request .bits32} {h mem am xs v h' w' r}
+    (wf : req.wellFormed m) (hr : H h mem am) (ar : TraceRel (SpecValueRel am) xs req.args)
+    (ok : src req h 0 = .ok v h' w' r)
+    (room : mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h)
+    (e : ExhaustionWitness) :
     ¬ Frugal m H src (fun _ _ _ _ => .exhausted e) :=
-  fun f => (f req h mem am xs 0 wf hr ar).1 e rfl
+  fun f => (f req h mem am xs 0 wf hr ar).1 v h' w' r ok room e rfl
 
 def refuse : Primitives where
   meaning _ _ _ := .refuse ""
@@ -186,10 +243,9 @@ def refusing : TargetOracle := fun _ _ _ _ => .refuse ""
 
 theorem refusing_hosts (m H) : Hosts m refuse H refuse.meaning refusing :=
   ⟨refuse.admissible m,fun _ _ _ _ _ => rfl,fun _ _ _ _ _ _ _ _ _ => rfl⟩
-theorem refusing_frugal (m H) : Frugal m H refuse.meaning refusing :=
-  by
+theorem refusing_frugal (m H) : Frugal m H refuse.meaning refusing := by
   intro _ _ _ _ _ _ _ _ _
-  exact ⟨nofun,nofun⟩
+  exact ⟨fun _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ no => (nomatch no)⟩
 
 /-! ## `Correct` has consequences -/
 
@@ -319,5 +375,25 @@ theorem wrong_target_rejected (acc : Accepted constMod `zero) {entries} (mem : `
   intro ok
   obtain ⟨_,_,run,_⟩ := correct_zero _ ok acc mem art
   change Behavior.terminates _ _ _ = Behavior.goesWrong _ at run; cases run
+
+/-! ## Binary artifact bytes-only execution invariance -/
+
+/-- Any `TargetModel` for `binaryBackend` whose `Runs` relation factors through
+`BinaryArtifact.bytes` satisfies `BytesOnlyRuns`: execution cannot depend on
+the companion `linked` module or encoding proof. -/
+theorem bytesOnlyRuns_of_factor {Export Abi : Type}
+    {lookup : ByteArray → Name → Option (Export × Abi)}
+    (T : TargetModel (binaryBackend lookup))
+    (rawRuns : TargetOracle → ByteArray → Export → TargetInit → RawTargetBehavior → Prop)
+    (hFactor : ∀ tgt art exp init beh,
+      T.Runs tgt art exp init beh ↔ rawRuns tgt art.bytes exp init beh) :
+    BytesOnlyRuns T := by
+  intro tgt a b exp init beh hBytes
+  rw [hFactor tgt a exp init beh, hFactor tgt b exp init beh, hBytes]
+
+theorem wrongTarget_binary_bytesOnly {Export Abi : Type}
+    (lookup : ByteArray → Name → Option (Export × Abi)) :
+    BytesOnlyRuns (wrongTarget (binaryBackend lookup)) :=
+  bytesOnlyRuns_of_factor _ (fun _ _ _ _ b => b = .goesWrong #[]) (fun _ _ _ _ _ => Iff.rfl)
 
 end Fir.Compiler.ContractProbes

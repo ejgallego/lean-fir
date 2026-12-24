@@ -30,6 +30,7 @@ inductive LinkError where
 private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
 def declaration : Name := `Lean.Name.beq
+def signature : Signature := { params := #[.tobject, .tobject], results := #[.uint8] }
 def helperName : Name := ResidentNumeric.externalName declaration
 
 private def leftParam : FVarId := ⟨`left⟩
@@ -170,8 +171,7 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     throw .incompatibleMemory
   let imports := module.imports.filter (·.declaration? == some declaration)
   if imports.isEmpty then return module
-  unless imports.size == 1 && imports[0]!.signature == {
-      params := #[.tobject, .tobject], results := #[.uint8] } do
+  unless imports.size == 1 && imports[0]!.signature == signature do
     throw .incompatibleExternal
   let module ← ResidentString.ensureHelpers module #[`String.decEq]
     |>.mapError .stringHelpers

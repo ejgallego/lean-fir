@@ -2,7 +2,9 @@ import Fir.Compiler.ContractProbes
 
 /-!
 Two accepted programs differ only in the name of a private cached constant.
-They have different cache slots and the same bytes.
+Their encoded `.wasm` bytes are identical, while `BinaryArtifact.linked`
+preserves their distinct cache slots (`a` vs `b`) and `BytesOnlyRuns` keeps
+execution invariant over equal bytes.
 -/
 
 namespace Fir.Compiler.BinaryArtifactNames
@@ -26,14 +28,26 @@ def accepted (c : Name) : Bool :=
   (Spec.checkTier1Ownership .bits32 (source c) `entry).isOk &&
     Fir.Wasm.supportedProgram (source c).program
 
+def artifact (c : Name) : Option BinaryArtifact :=
+  (compileBinaryArtifact (source c).program #[`entry]).toOption
+
 def slots (c : Name) : Option (Array Name) :=
-  (lowerWithTailCalls (source c).program).toOption.map (·.initializers)
+  (artifact c).map (·.linked.initializers)
 
 def bytes (c : Name) : Option (Array UInt8) :=
-  (compileBinary (source c).program #[`entry]).toOption.map (·.data)
+  (artifact c).map (·.bytes.data)
 
 #guard accepted `a && accepted `b
 #guard slots `a == some #[`a] && slots `b == some #[`b]
 #guard (bytes `a).isSome && bytes `a == bytes `b
+
+theorem equal_bytes_same_runs {Export Abi : Type}
+    {lookup : ByteArray → Name → Option (Export × Abi)}
+    {T : TargetModel (binaryBackend lookup)} (inv : BytesOnlyRuns T)
+    {a b : BinaryArtifact} (eq : a.bytes = b.bytes) (tgt exp init beh) :
+    T.Runs tgt a exp init beh ↔ T.Runs tgt b exp init beh :=
+  inv tgt a b exp init beh eq
+
+#print axioms equal_bytes_same_runs
 
 end Fir.Compiler.BinaryArtifactNames

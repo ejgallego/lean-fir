@@ -1249,7 +1249,7 @@ private partial def instructionContains (target : Instruction) :
 #guard (pushUInt64LEFunctionFor .trusted .trusted).body.any
   (instructionContains (.i32Store8 .uint8 0))
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `ByteArray.copySlice then
     some {
       params := #[.object, .tobject, .object, .tobject, .tobject, .uint8]

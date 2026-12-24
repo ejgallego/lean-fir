@@ -283,12 +283,11 @@ theorem run_eq (d : Decoded source bytes rows decoded) {α : Type} (env : Wasm.H
       Wasm.run fuel (translated source rows) index store args env :=
   (run_eq_of_coreModuleAgreement (agreement d) env fuel index store args).symm
 
-/-- A compiled binary of at most 256 MiB runs like its translated linked
-module. Each requested entry resolves to the function of that name, and a
-call of any function has the same result in both modules. -/
+/-- A compiled binary runs like its translated linked module. Each requested
+entry resolves to the function of that name, and a call of any function has
+the same result in both modules. -/
 theorem compileBinary_runs {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
-    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    (size : bytes.size ≤ maxBytes) :
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
     ∃ source rows decoded, Decoded source bytes rows decoded ∧
       (∀ entry ∈ entries, ∃ i fn, source.functions[i]? = some fn ∧
         fn.name = Fir.Wasm.Symbol.binaryName entry ∧
@@ -299,7 +298,7 @@ theorem compileBinary_runs {program : Fir.LeanIR.ImpureProgram} {entries : Array
       ∀ (α : Type) (env : Wasm.HostEnv α) fuel index store args,
         Wasm.run fuel decoded index store args env =
           Wasm.run fuel (translated source rows) index store args env := by
-  obtain ⟨source, rows, decoded, d, resolves⟩ := entry_resolves success size
+  obtain ⟨source, rows, decoded, d, resolves⟩ := entry_resolves success
   exact ⟨source, rows, decoded, d, resolves, fun _ _ => initialStore_eq d, fun _ => run_eq d⟩
 
 end FirTalos.Binary.CompiledTransport

@@ -454,6 +454,7 @@ structure TargetBackend (arch : WordSize) where
   compile : ImpureProgram → Array Name → Except CompileError Artifact
   lookupExport : Artifact → Name → Option (Export × EntryAbi)
   Supported : ImpureProgram → Array Name → Prop
+  tooLarge : CompileError → Prop := fun _ => False
 
 /-- A fixed compiled output returned by `backend.compile` and resolved for `entry`,
 pinning the artifact, export symbol, and ABI prior to any entry invocation. -/

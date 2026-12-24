@@ -192,7 +192,7 @@ def stringHashFunction : Function := {
 
 def functions : Array Function := #[stringHashFunction, mixHashFunction]
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `String.hash then
     some { params := #[.object], results := #[.uint64] }
   else if declaration == `mixHash then

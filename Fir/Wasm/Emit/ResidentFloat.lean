@@ -489,7 +489,7 @@ private partial def rewriteExternalInstruction (declarations : Array Name) :
         (elseBody.map (rewriteExternalInstruction declarations))
   | instruction => instruction
 
-private def expectedExternalSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `UInt64.toFloat || declaration == `Float.ofModel ||
       declaration == `Float.ofBits then
     some { params := #[.uint64], results := #[.float] }
@@ -528,7 +528,7 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
     let imports := module.imports.filter (·.declaration? == some declaration)
     unless imports.size == 1 do
       throw (.missingExternal declaration)
-    let some signature := expectedExternalSignature? declaration |
+    let some signature := expectedSignature? declaration |
       throw (.incompatibleExternal declaration)
     unless imports[0]!.signature == signature do
       throw (.incompatibleExternal declaration)
@@ -582,7 +582,7 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     let imports := module.imports.filter (·.declaration? == some declaration)
     unless imports.size == 1 do
       throw (.incompatibleExternal declaration)
-    let some signature := expectedExternalSignature? declaration |
+    let some signature := expectedSignature? declaration |
       throw (.incompatibleExternal declaration)
     unless imports[0]!.signature == signature do
       throw (.incompatibleExternal declaration)
@@ -631,7 +631,7 @@ private def externalTypes (signature : Signature) : ExternalTypes := {
   result := impureType signature.results[0]! }
 
 private def externalImport (declaration : Name) : Import :=
-  let signature := (expectedExternalSignature? declaration).get!
+  let signature := (expectedSignature? declaration).get!
   {
     key := .external declaration
     moduleName := "lean.extern"

@@ -1870,7 +1870,7 @@ private def rewriteInstruction (declarations : Array Name) : Instruction → Ins
   | instruction => instruction
 termination_by instruction => sizeOf instruction
 
-private def expectedSignature? (declaration : Name) : Option Signature :=
+def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `Array.size then
     some { params := #[.erased, .object], results := #[.tagged] }
   else if declaration == `Array.usize then
