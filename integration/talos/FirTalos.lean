@@ -3,6 +3,7 @@ import FirTalos.Codec
 import FirTalos.ValidateLaws
 import FirTalos.Binary
 import FirTalos.Binary.CompilerImports
+import FirTalos.Binary.CompilerExports
 import FirTalos.Resident.LinkFacts
 import FirTalos.Runtime
 import FirTalos.Differential
@@ -87,5 +88,9 @@ import FirTalos.HostedEntry
 import FirTalos.HostedScalarPrefix
 import FirTalos.HostedScalarModule
 import FirTalos.HostedDirect
+import FirTalos.HostedAdapterCoverage
+import FirTalos.HostedBoxes
+import FirTalos.HostedRuntimeLaws
+import FirTalos.HostedExecution
 import FirTalos.Simulation
 import FirTalos.TrustAudit
