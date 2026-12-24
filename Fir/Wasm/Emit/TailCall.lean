@@ -139,6 +139,11 @@ private def localsNeedingInitialization (function : Function) : FVarNames :=
   let empty := Std.HashSet.emptyWithCapacity function.locals.size
   (analyzeInstructions localNames empty empty function.body).needsInitialization
 
+private def functionBodyFallsThrough (function : Function) : Bool :=
+  let localNames := functionLocalNames function
+  let empty := Std.HashSet.emptyWithCapacity function.locals.size
+  (analyzeInstructions localNames empty empty function.body).fallthrough.isSome
+
 /-- Restore the fresh zeroed locals observable at a real Wasm call boundary. -/
 private def localInitializations (function : Function) : List Instruction :=
   let needed := localsNeedingInitialization function
@@ -287,10 +292,14 @@ def rewriteFunction (function : Function) : Function × Nat :=
     let loopLabel := freshLoopLabel function
     let restart := restartInstructions function loopLabel
     let (body, count) := rewriteInstructions function loopLabel restart function.body
+    let bodyFallsThrough := functionBodyFallsThrough function
     -- A function may return by falling through with its result stack. The
     -- synthetic loop itself must fall through with its entry stack (empty),
-    -- so make the original implicit return explicit inside the loop.
-    ({ function with body := [.loop loopLabel (body ++ [.ret])] }, count)
+    -- so make only a reachable original implicit return explicit inside the
+    -- loop. An unreachable appended return can still fail Wasm binary
+    -- validation when preceding structured control leaves an empty stack.
+    let body := if bodyFallsThrough then body ++ [.ret] else body
+    ({ function with body := [.loop loopLabel body] }, count)
 
 /--
 Turn direct self calls in Wasm tail position into parameter reassignment,
@@ -438,7 +447,7 @@ private def fallthroughExampleModule : Module := {
       result.rewrittenCalls == 1 && match result.module.functions[0]!.body with
         | [.loop loopLabel
             [.localGet actualArgument, .i32Const .uint32 0, .i32Eq,
-              .ifElse _ elseBody, .ret]] =>
+              .ifElse _ elseBody]] =>
             sameFVar actualArgument argument && elseBody ==
               [.i32Const .uint32 1,
                 .localSet scratchLocal,
@@ -462,6 +471,8 @@ private def fallthroughExampleModule : Module := {
   | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
   | .error _ => false
 #guard (validateModule fallthroughExampleModule).isOk
+#guard !functionBodyFallsThrough exampleFunction
+#guard functionBodyFallsThrough fallthroughExampleFunction
 #guard match eliminateDirectSelfCalls fallthroughExampleModule with
   | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
   | .error _ => false
