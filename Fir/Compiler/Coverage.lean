@@ -350,6 +350,42 @@ theorem lowerWithTailCalls_preserves_module_tables
           exact ⟨source, rfl, tables.1, tables.2.1, tables.2.2.1,
             tables.2.2.2.1, tables.2.2.2.2⟩
 
+/-- Once lowering produces a valid symbolic module, the production
+optimizer succeeds. Its output is the same module with the mapped bodies.
+There is no condition on the number or nesting of recursive calls. -/
+theorem lowerWithTailCalls_eq_of_valid
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    (raw : Fir.Wasm.lower program = .ok m)
+    (valid : Fir.Wasm.validateModule m = .ok ()) :
+    lowerWithTailCalls program = .ok
+      {m with functions := m.functions.map fun f => (Emit.TailCall.rewriteFunction f).1} := by
+  obtain ⟨r, checked, unchecked, _⟩ := Emit.TailCall.eliminateDirectSelfCalls_total m valid
+  have result : r.module =
+      {m with functions := m.functions.map fun f => (Emit.TailCall.rewriteFunction f).1} := by
+    unfold Emit.TailCall.eliminateDirectSelfCalls at unchecked
+    simp only [Bool.false_eq_true, ↓reduceIte, Pure.pure, Except.pure,
+      Except.ok.injEq] at unchecked
+    cases unchecked
+    simp only [tailCall_fold_function_table]
+  simp only [lowerWithTailCalls, raw, Except.mapError, Bind.bind, Except.bind, checked,
+    Pure.pure, Except.pure, result]
+
+/-- The validation premise for coverage is exactly validity of the raw
+lowered module. The optimizer introduces no further failure mode. -/
+theorem lowerWithTailCalls_success_iff (program : ImpureProgram) :
+    (∃ output, lowerWithTailCalls program = .ok output) ↔
+      ∃ m, Fir.Wasm.lower program = .ok m ∧ Fir.Wasm.validateModule m = .ok () := by
+  constructor
+  · rintro ⟨output, success⟩
+    obtain ⟨m, raw, _⟩ := lowerWithTailCalls_preserves_module_tables success
+    refine ⟨m, raw, ?_⟩
+    simp only [lowerWithTailCalls, raw, Except.mapError, Bind.bind, Except.bind] at success
+    cases pass : Emit.TailCall.eliminateDirectSelfCalls m true with
+    | error error => rw [pass] at success; cases success
+    | ok r => exact Emit.TailCall.validateInput_of_eliminateDirectSelfCalls pass
+  · rintro ⟨m, raw, valid⟩
+    exact ⟨_, lowerWithTailCalls_eq_of_valid raw valid⟩
+
 private theorem lowerWithTailCalls_preserves_closure_tables
     {program : ImpureProgram} {output : Fir.Wasm.Module}
     (success : Fir.Compiler.Contract.lowerWithTailCalls program = .ok output) :

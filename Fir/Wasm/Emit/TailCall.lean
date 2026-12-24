@@ -499,8 +499,8 @@ private def fallthroughExampleModule : Module := {
 
 /-! ### Header preservation and validation of the restart code -/
 
-/-- Tail-call rewriting preserves the function's validation context; only its
-body field changes. -/
+/-- Tail-call rewriting preserves the function's validation context.
+Only its body field changes. -/
 theorem rewriteFunction_preservesHeader (function : Function) :
     let rewritten := (rewriteFunction function).1
     rewritten.name = function.name ∧
@@ -1532,15 +1532,6 @@ private theorem flowAgreementExcept_refl (loopLabel : FVarId) (flow : Flow) :
   · intro name different
     rfl
 
-private theorem flowAgreementExcept_trans {loopLabel : FVarId} {left middle right : Flow}
-    (first : FlowAgreementExcept loopLabel left middle)
-    (second : FlowAgreementExcept loopLabel middle right) :
-    FlowAgreementExcept loopLabel left right := by
-  constructor
-  · exact first.1.trans second.1
-  · intro name different
-    exact (first.2 name different).trans (second.2 name different)
-
 private theorem branchNames_append_mem (name : Name) (left right : List FVarId) :
     name ∈ (left ++ right).map (·.name) ↔
       name ∈ left.map (·.name) ∨ name ∈ right.map (·.name) := by
@@ -1877,15 +1868,13 @@ private theorem runBoth (m : Module)
 
 /-! ### The module tables depend only on preserved function data -/
 
-private abbrev CollectorState := Array RuntimeOp × Std.HashSet RuntimeOp
-
 mutual
 
 private theorem rewriteInstructions_preservesRuntimeOps
     (function : Function) (loopLabel : FVarId) (restart : List Instruction)
-    (noRestart : ∀ state : CollectorState,
+    (noRestart : ∀ state : RuntimeOpState,
       restart.foldl collectRuntimeInstruction state = state)
-    (state : CollectorState) (instructions : List Instruction) :
+    (state : RuntimeOpState) (instructions : List Instruction) :
     ((rewriteInstructions function loopLabel restart instructions).1).foldl
       collectRuntimeInstruction state = instructions.foldl collectRuntimeInstruction state := by
   rw [rewriteInstructions.eq_def]
@@ -1916,9 +1905,9 @@ decreasing_by
 
 private theorem rewriteInstruction_preservesRuntimeOps
     (function : Function) (loopLabel : FVarId) (restart : List Instruction)
-    (noRestart : ∀ state : CollectorState,
+    (noRestart : ∀ state : RuntimeOpState,
       restart.foldl collectRuntimeInstruction state = state)
-    (state : CollectorState) (instruction : Instruction) :
+    (state : RuntimeOpState) (instruction : Instruction) :
     collectRuntimeInstruction state
         (rewriteInstruction function loopLabel restart instruction).1 =
       collectRuntimeInstruction state instruction := by
@@ -1955,7 +1944,7 @@ end
 /-- Rewriting one function preserves the ordered runtime-op collector state
 for every initial state. -/
 private theorem rewriteFunction_preservesRuntimeOpsState
-    (function : Function) (state : CollectorState) :
+    (function : Function) (state : RuntimeOpState) :
     ((rewriteFunction function).1.body).foldl collectRuntimeInstruction state =
       function.body.foldl collectRuntimeInstruction state := by
   unfold rewriteFunction
@@ -1965,7 +1954,7 @@ private theorem rewriteFunction_preservesRuntimeOpsState
     dsimp only
     let loopLabel := freshLoopLabel function
     let restart := restartInstructions function loopLabel
-    have hrestart : ∀ current : CollectorState,
+    have hrestart : ∀ current : RuntimeOpState,
         restart.foldl collectRuntimeInstruction current = current := by
       intro current
       exact restartInstructions_noRuntimeOps current function loopLabel
@@ -1995,7 +1984,7 @@ theorem collectRuntimeOps_rewriteFunctions (functions : Array Function) :
         function.body.foldl collectRuntimeInstruction current) := by
     funext current function
     exact rewriteFunction_preservesRuntimeOpsState function current
-  have hfold (initial : CollectorState) :
+  have hfold (initial : RuntimeOpState) :
       Array.foldl
         (fun current function =>
           function.body.foldl collectRuntimeInstruction current)
@@ -2112,5 +2101,169 @@ theorem rewriteFunctions_preservesCheckIndex (module : Module) :
   intro calls function
   rcases rewriteFunction_preservesHeader function with ⟨name, params, results, _locals⟩
   simp [Function.signature, name, params, results]
+
+/-! ### Recursion over the actual instruction rewrite -/
+
+private theorem checkInstructions_cons_inv
+    {context : CheckContext} {stack? : Option OperandStack}
+    {instruction : Instruction} {rest : List Instruction} {whole : Flow}
+    (checked : checkInstructions context stack? (instruction :: rest) = .ok whole) :
+    ∃ head tail, checkInstruction context stack? instruction = .ok head ∧
+      checkInstructions context head.fallthrough rest = .ok tail ∧
+      whole = ⟨tail.fallthrough, head.branches ++ tail.branches⟩ := by
+  change Except.bind (checkInstruction context stack? instruction) (fun head =>
+    Except.map (fun tail =>
+      (⟨tail.fallthrough, head.branches ++ tail.branches⟩ : Flow))
+      (checkInstructions context head.fallthrough rest)) = .ok whole at checked
+  cases firstEq : checkInstruction context stack? instruction with
+  | error err =>
+    rw [firstEq] at checked
+    simp only [Except.bind] at checked
+    change Except.error err = Except.ok whole at checked
+    cases checked
+  | ok head =>
+    rw [firstEq] at checked
+    simp only [Except.bind] at checked
+    cases tailEq : checkInstructions context head.fallthrough rest with
+    | error err =>
+      rw [tailEq] at checked
+      simp only [Except.map] at checked
+      change Except.error err = Except.ok whole at checked
+      cases checked
+    | ok result =>
+      rw [tailEq] at checked
+      simp only [Except.map] at checked
+      change Except.ok
+        (⟨result.fallthrough, head.branches ++ result.branches⟩ : Flow) =
+          Except.ok whole at checked
+      refine ⟨head, result, rfl, tailEq, ?_⟩
+      exact (Except.ok.inj checked).symm
+
+private theorem checkInstructions_cons_intro
+    {context : CheckContext} {stack? : Option OperandStack}
+    {instruction : Instruction} {rest : List Instruction}
+    {head tail : Flow}
+    (firstChecked : checkInstruction context stack? instruction = .ok head)
+    (tailChecked : checkInstructions context head.fallthrough rest = .ok tail) :
+    checkInstructions context stack? (instruction :: rest) =
+      .ok ⟨tail.fallthrough, head.branches ++ tail.branches⟩ := by
+  change Except.bind (checkInstruction context stack? instruction) (fun head =>
+    Except.map (fun tail =>
+      (⟨tail.fallthrough, head.branches ++ tail.branches⟩ : Flow))
+      (checkInstructions context head.fallthrough rest)) = _
+  rw [firstChecked]
+  simp only [Except.bind]
+  rw [tailChecked]
+  simp only [Except.map]
+
+private theorem rewriteInstructions_preserves_check
+    {f : Function} {label : FVarId}
+    (laws : DirectTailCallTransferLaws f label) {ctx : CheckContext}
+    {stk : Option OperandStack} {ops : List Instruction} {before : Flow}
+    (valid : RestartContextValid f label ctx)
+    (fresh : containsLabel label ops = false)
+    (checked : checkInstructions ctx stk ops = .ok before) :
+    ∃ after, checkInstructions ctx stk
+      (rewriteInstructions f label (restartInstructions f label) ops).1 = .ok after ∧
+      FlowAgreementExcept label before after := by
+  rw [rewriteInstructions.eq_def]
+  split
+  · split
+    · rename_i same
+      have eq := beq_iff_eq.mp same
+      subst_vars
+      exact laws.callRet valid checked
+    · exact ⟨_, checked, flowAgreementExcept_refl label before⟩
+  · split
+    · rename_i callee result returned same
+      obtain ⟨pair, arity⟩ := Bool.and_eq_true_iff.mp same
+      obtain ⟨calleeIs, sameLocal⟩ := Bool.and_eq_true_iff.mp pair
+      have calleeEq := beq_iff_eq.mp calleeIs
+      have sameId : result = returned := by
+        cases result; cases returned
+        simp [sameFVar] at sameLocal
+        cases sameLocal
+        rfl
+      subst_vars
+      exact laws.callRoundTrip (beq_iff_eq.mp arity) valid checked
+    · exact ⟨_, checked, flowAgreementExcept_refl label before⟩
+  · rename_i op rest miss₁ miss₂
+    clear miss₁ miss₂
+    have tailFresh : containsLabel label rest = false := by
+      simp only [containsLabel, labels_bound, labels_cons, List.any_append] at fresh ⊢
+      exact (bool_or_false fresh).2
+    obtain ⟨head, tail, headOk, tailOk, whole⟩ := checkInstructions_cons_inv checked
+    have one : ∃ newHead, checkInstruction ctx stk
+        (rewriteInstruction f label (restartInstructions f label) op).1 = .ok newHead ∧
+        FlowAgreementExcept label head newHead := by
+      cases op
+      case block name body =>
+        obtain ⟨ne, sub⟩ := freshBlock_body fresh
+        have diff : name.name ≠ label.name := by
+          intro same
+          simp [sameFVar, same] at ne
+        have h := headOk
+        rw [checkInstruction] at h
+        obtain ⟨inner, inside, _⟩ := checkBind h
+        obtain ⟨_, inside', agree⟩ := rewriteInstructions_preserves_check laws
+          (restartContextValid_consLabel valid diff) sub inside
+        simpa only [rewriteInstruction] using blockTransfer inside inside' agree diff headOk
+      case loop name body =>
+        obtain ⟨ne, sub⟩ := freshLoop_body fresh
+        have diff : name.name ≠ label.name := by
+          intro same
+          simp [sameFVar, same] at ne
+        have h := headOk
+        rw [checkInstruction] at h
+        obtain ⟨inner, inside, _⟩ := checkBind h
+        obtain ⟨_, inside', agree⟩ := rewriteInstructions_preserves_check laws
+          (restartContextValid_consLabel valid diff) sub inside
+        simpa only [rewriteInstruction] using loopTransfer inside inside' agree diff headOk
+      case ifElse l r =>
+        obtain ⟨lFresh, rFresh⟩ := freshIfElse_bodies fresh
+        simp only [rewriteInstruction]
+        exact ifElseTransfer
+          (fun _ _ h => rewriteInstructions_preserves_check laws valid lFresh h)
+          (fun _ _ h => rewriteInstructions_preserves_check laws valid rFresh h) headOk
+      all_goals
+        simp only [rewriteInstruction]
+        exact ⟨head, headOk, flowAgreementExcept_refl label head⟩
+    obtain ⟨head', newHead, agreeH⟩ := one
+    obtain ⟨tail', newTail, agreeT⟩ := rewriteInstructions_preserves_check laws valid tailFresh tailOk
+    rw [agreeH.1] at newTail
+    refine ⟨_, checkInstructions_cons_intro newHead newTail, ?_⟩
+    rw [whole]
+    refine ⟨agreeT.1, ?_⟩
+    intro n ne
+    rw [branchNames_append_mem, branchNames_append_mem, agreeH.2 n ne, agreeT.2 n ne]
+  · exact ⟨_, checked, flowAgreementExcept_refl label before⟩
+termination_by sizeOf ops
+decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
+/-- Rewriting a member of a validated module preserves all of the
+function validator's checks, including structured control and labels. -/
+theorem validateFunction_rewriteFunction (m : Module) (f : Function)
+    (member : f ∈ m.functions.toList) (valid : validateModule m = .ok ()) :
+    validateFunction m (rewriteFunction f).1 = .ok () := by
+  apply validateRewriteOfTransfer m f (validateFunction_ok_of_validateModule m f valid member)
+  intro before checked closed
+  obtain ⟨after, new, agrees⟩ := rewriteInstructions_preserves_check
+    (suffixesChecked f (freshLoopLabel f)) (entryRestart m f member valid)
+    (freshLoopLabel_not_contains f) checked
+  exact ⟨after, new, agrees.1, closeRestart closed agrees⟩
+
+/-- On every symbolically valid module both modes of the actual optimizer
+succeed with the same result, which is itself symbolically valid. -/
+theorem eliminateDirectSelfCalls_total (m : Module) (valid : validateModule m = .ok ()) :
+    ∃ r, eliminateDirectSelfCalls m true = .ok r ∧
+      eliminateDirectSelfCalls m false = .ok r ∧ validateModule r.module = .ok () := by
+  apply runBoth m valid
+  apply validateModule_replaceFunctions m _ valid (rewriteFunctions_preservesNames m.functions)
+    (collectRuntimeOps_rewriteFunctions m.functions) (rewriteFunctions_preservesCheckIndex m)
+    (rewriteFunctions_preservesLazyCacheInitializersValid m)
+  intro g member
+  rw [Array.toList_map] at member
+  obtain ⟨f, mem, rfl⟩ := List.mem_map.mp member
+  exact validateFunction_rewriteFunction m f mem valid
 
 end Fir.Wasm.Emit.TailCall
