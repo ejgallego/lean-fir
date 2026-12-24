@@ -1147,5 +1147,208 @@ private theorem validateRewriteOfTransfer (m : Module) (f : Function)
   · intro stack h
     contradiction
 
+/-! ### Recursive symbolic validation of rewritten instruction bodies -/
+
+/-- The recursive proof compares exactly the fallthrough stack and membership
+of every branch except the newly introduced restart label. -/
+def FlowAgreementExcept (loopLabel : FVarId) (before after : Flow) : Prop :=
+  before.fallthrough = after.fallthrough ∧
+  ∀ name, name ≠ loopLabel.name →
+    (name ∈ before.branches.map (·.name) ↔ name ∈ after.branches.map (·.name))
+
+private theorem branchNameMem_filter_iff (name : Name) (label : FVarId)
+    (branches : List FVarId) :
+    name ∈ (branches.filter (·.name != label.name)).map (·.name) ↔
+      name ≠ label.name ∧ name ∈ branches.map (·.name) := by
+  simp only [List.mem_map, List.mem_filter]
+  constructor
+  · rintro ⟨branch, ⟨member, notLabel⟩, same⟩
+    subst name
+    have notLabelProp : branch.name ≠ label.name := by
+      intro equal
+      rw [equal] at notLabel
+      simp at notLabel
+    exact ⟨notLabelProp, branch, member, rfl⟩
+  · rintro ⟨notLabel, branch, member, same⟩
+    subst name
+    have notLabelBool : (branch.name != label.name) = true := by
+      by_cases equal : branch.name = label.name
+      · exact False.elim (notLabel equal)
+      · simp [equal]
+    exact ⟨branch, ⟨member, notLabelBool⟩, rfl⟩
+
+private theorem flowAgreementExcept_refl (loopLabel : FVarId) (flow : Flow) :
+    FlowAgreementExcept loopLabel flow flow := by
+  constructor
+  · rfl
+  · intro name different
+    rfl
+
+private theorem flowAgreementExcept_trans {loopLabel : FVarId} {left middle right : Flow}
+    (first : FlowAgreementExcept loopLabel left middle)
+    (second : FlowAgreementExcept loopLabel middle right) :
+    FlowAgreementExcept loopLabel left right := by
+  constructor
+  · exact first.1.trans second.1
+  · intro name different
+    exact (first.2 name different).trans (second.2 name different)
+
+private theorem branchNames_append_mem (name : Name) (left right : List FVarId) :
+    name ∈ (left ++ right).map (·.name) ↔
+      name ∈ left.map (·.name) ∨ name ∈ right.map (·.name) := by
+  simp
+
+private theorem branchAny_name_eq_of_agreementExcept
+    {loopLabel : FVarId} {before after : Flow} {label : FVarId}
+    (agreement : FlowAgreementExcept loopLabel before after)
+    (different : label.name ≠ loopLabel.name) :
+    before.branches.any (·.name == label.name) =
+      after.branches.any (·.name == label.name) := by
+  have any_iff (branches : List FVarId) :
+      branches.any (·.name == label.name) = true ↔
+        label.name ∈ branches.map (·.name) := by
+    induction branches with
+    | nil => simp
+    | cons head tail ih =>
+      simp only [List.any_cons, Bool.or_eq_true, beq_iff_eq, ih,
+        List.map_cons, List.mem_cons]
+      constructor <;> intro h <;> rcases h with h | h
+      · exact Or.inl h.symm
+      · exact Or.inr h
+      · exact Or.inl h.symm
+      · exact Or.inr h
+  have members := agreement.2 label.name different
+  cases beforeAny : before.branches.any (·.name == label.name) <;>
+    cases afterAny : after.branches.any (·.name == label.name)
+  · rfl
+  · exfalso
+    have afterMember := any_iff after.branches |>.mp afterAny
+    have beforeMember := members.mpr afterMember
+    have : before.branches.any (·.name == label.name) = true :=
+      any_iff before.branches |>.mpr beforeMember
+    simp [beforeAny] at this
+  · exfalso
+    have beforeMember := any_iff before.branches |>.mp beforeAny
+    have afterMember := members.mp beforeMember
+    have : after.branches.any (·.name == label.name) = true :=
+      any_iff after.branches |>.mpr afterMember
+    simp [afterAny] at this
+  · rfl
+
+private theorem branchNameMem_filter_transfer
+    {loopLabel label : FVarId} {before after : Flow} {name : Name}
+    (agreement : FlowAgreementExcept loopLabel before after)
+    (nameDifferent : name ≠ loopLabel.name) :
+    (name ∈ (before.branches.filter (·.name != label.name)).map (·.name) ↔
+      name ∈ (after.branches.filter (·.name != label.name)).map (·.name)) := by
+  rw [branchNameMem_filter_iff, branchNameMem_filter_iff]
+  constructor
+  · rintro ⟨notLabel, member⟩
+    exact ⟨notLabel, (agreement.2 name nameDifferent).mp member⟩
+  · rintro ⟨notLabel, member⟩
+    exact ⟨notLabel, (agreement.2 name nameDifferent).mpr member⟩
+
+/-- Context facts needed to validate a restart at a nested instruction site. -/
+def RestartContextValid (function : Function) (loopLabel : FVarId)
+    (context : CheckContext) : Prop :=
+  context.findLabel? loopLabel = some { fvarId := loopLabel, stack? := some [] } ∧
+  context.callSignature? (.declaration function.name) = some function.signature ∧
+  context.function.results = function.results ∧
+  (∀ parameter ∈ function.params.toList,
+    context.localKind? parameter.1 = some parameter.2) ∧
+  (∀ localEntry ∈ function.locals.toList,
+    context.localKind? localEntry.1 = some localEntry.2)
+
+/-- The two recognized direct suffixes are the only nonrecursive cases of
+the `rewriteInstructions` induction. The helper lemmas in the tail-call
+proof lane discharge these laws from each suffix's successful source check. -/
+structure DirectTailCallTransferLaws (function : Function) (loopLabel : FVarId) : Prop where
+  callRet : ∀ {context : CheckContext} {stack : Option OperandStack} {before : Flow},
+    RestartContextValid function loopLabel context →
+    checkInstructions context stack
+      [.call (.declaration function.name), .ret] = .ok before →
+    ∃ after, checkInstructions context stack
+      (restartInstructions function loopLabel) = .ok after ∧
+      FlowAgreementExcept loopLabel before after
+  callRoundTrip : ∀ {context : CheckContext} {stack : Option OperandStack}
+    {result : FVarId} {before : Flow},
+    function.results.size = 1 →
+    RestartContextValid function loopLabel context →
+    checkInstructions context stack
+      [.call (.declaration function.name), .localSet result,
+        .localGet result, .ret] = .ok before →
+    ∃ after, checkInstructions context stack
+      (restartInstructions function loopLabel) = .ok after ∧
+      FlowAgreementExcept loopLabel before after
+
+private theorem findLabel_cons_preserved {context : CheckContext} {loopLabel label : FVarId}
+    {stack? : Option OperandStack} {target : LabelTarget}
+    (labelNe : label.name ≠ loopLabel.name)
+    (found : context.findLabel? loopLabel = some target) :
+    CheckContext.findLabel?
+      { context with labels := { fvarId := label, stack? } :: context.labels }
+      loopLabel = some target := by
+  unfold CheckContext.findLabel? at found ⊢
+  simp only [List.find?_cons]
+  have headMiss : (label.name == loopLabel.name) = false := by
+    simpa using labelNe
+  simp [headMiss, found]
+
+private theorem restartContextValid_consLabel
+    {function : Function} {loopLabel label : FVarId} {stack? : Option OperandStack}
+    {context : CheckContext}
+    (valid : RestartContextValid function loopLabel context)
+    (labelNe : label.name ≠ loopLabel.name) :
+    RestartContextValid function loopLabel
+      { context with labels := { fvarId := label, stack? } :: context.labels } := by
+  refine ⟨findLabel_cons_preserved labelNe valid.1, ?_, ?_, ?_, ?_⟩
+  · exact valid.2.1
+  · exact valid.2.2.1
+  · exact valid.2.2.2.1
+  · exact valid.2.2.2.2
+
+private theorem bool_or_false {left right : Bool} (h : (left || right) = false) :
+    left = false ∧ right = false := by
+  cases left <;> cases right <;> simp_all
+
+private theorem freshBlock_body {loopLabel label : FVarId} {body rest : List Instruction}
+    (fresh : containsLabel loopLabel (.block label body :: rest) = false) :
+    sameFVar loopLabel label = false ∧ containsLabel loopLabel body = false := by
+  change (boundLabels (.block label body :: rest)).any (sameFVar loopLabel) = false at fresh
+  simp only [boundLabels, List.any_cons, List.any_append] at fresh
+  have parts := bool_or_false fresh
+  have bodyAndRest := bool_or_false parts.2
+  constructor
+  · exact parts.1
+  · change (boundLabels body).any (sameFVar loopLabel) = false
+    exact bodyAndRest.1
+
+private theorem freshLoop_body {loopLabel label : FVarId} {body rest : List Instruction}
+    (fresh : containsLabel loopLabel (.loop label body :: rest) = false) :
+    sameFVar loopLabel label = false ∧ containsLabel loopLabel body = false := by
+  change (boundLabels (.loop label body :: rest)).any (sameFVar loopLabel) = false at fresh
+  simp only [boundLabels, List.any_cons, List.any_append] at fresh
+  have parts := bool_or_false fresh
+  have bodyAndRest := bool_or_false parts.2
+  constructor
+  · exact parts.1
+  · change (boundLabels body).any (sameFVar loopLabel) = false
+    exact bodyAndRest.1
+
+private theorem freshIfElse_bodies {loopLabel : FVarId}
+    {thenBody elseBody rest : List Instruction}
+    (fresh : containsLabel loopLabel (.ifElse thenBody elseBody :: rest) = false) :
+    containsLabel loopLabel thenBody = false ∧ containsLabel loopLabel elseBody = false := by
+  change (boundLabels (.ifElse thenBody elseBody :: rest)).any (sameFVar loopLabel) = false at fresh
+  simp only [boundLabels, List.any_append] at fresh
+  have parts := bool_or_false fresh
+  have thenElse := bool_or_false parts.1
+  constructor
+  · change (boundLabels thenBody).any (sameFVar loopLabel) = false
+    exact thenElse.1
+  · change (boundLabels elseBody).any (sameFVar loopLabel) = false
+    exact thenElse.2
+
+
 
 end Fir.Wasm.Emit.TailCall
