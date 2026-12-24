@@ -1,4 +1,5 @@
 import Fir.Compiler.Target
+import Fir.Compiler.Contract
 import Fir.LeanIR.Spec.Execution
 import Fir.LeanIR.Spec.OwnershipCheck
 
@@ -16,24 +17,85 @@ open Fir.Compiler
 open Fir.LeanIR
 open Fir.LeanIR.Spec
 
+/-- Contract-visible source observations. The source first filters private
+events, then applies the same panic/report projection used by `SourceBehaves`.
+-/
+def publicObservedTrace (m : Spec.Module) (trace : Array (Spec.Event .bits32)) :
+    Array Fir.Compiler.Contract.Observed :=
+  (Spec.publicTrace m trace).map (Fir.Compiler.Contract.observed m)
+
+/-- Relate a contract observation to the raw event from which it was built. -/
+def PublicObservedEventRel (m : Spec.Module)
+    (observed : Fir.Compiler.Contract.Observed) (event : Spec.Event .bits32) : Prop :=
+  observed = Fir.Compiler.Contract.observed m event
+
+/-- Panic reports are retained by the public filter, regardless of whether
+the source declaration is otherwise private. -/
+theorem reportedEvent_isPublic (m : Spec.Module) (event : Spec.Event .bits32)
+    (message : String) (reported : event.report? = some message) :
+    Spec.isPublic m event = true := by
+  simp [Spec.isPublic, reported]
+
+/-- The exact event relation used by the v2 contract, including report events.
+The raw side is explicitly the public projection of the full Spec trace. -/
+theorem publicObservedTrace_rel (m : Spec.Module)
+    (trace : Array (Spec.Event .bits32)) :
+    TraceRel (PublicObservedEventRel m) (publicObservedTrace m trace)
+      (Spec.publicTrace m trace) := by
+  refine ⟨by simp [publicObservedTrace], ?_⟩
+  intro i hiObserved hiRaw
+  simp only [publicObservedTrace, Array.getElem_map]
+  rfl
+
 /-- A machine whose successful transitions extend an append-only observable
 trace. Equal trace lengths imply that the visible world has not changed. -/
 structure TraceMachine where
   State : Type
   Event : Type
-  step : State → State → Prop
+  step : Nat → State → State → Prop
   trace : State → Array Event
   world : State → Nat
-  stepExtends : ∀ {before after}, step before after →
+  stepExtends : ∀ {n before after}, step n before after →
     TracePrefixRel Eq (trace before) (trace after)
-  stableWorld : ∀ {before after}, step before after →
+  stableWorld : ∀ {n before after}, step n before after →
     (trace before).size = (trace after).size → world before = world after
+
+/-- Turn a real sum-valued operational stepper into the path interface. A
+finite `.inl behavior` is deliberately not a path edge; only successful
+`.inr next` transitions extend infinite paths. This matches the generic
+structured Wasm target stepper. -/
+def TraceMachine.ofStepper {State Event Result : Type}
+    (stepper : Nat → State → Sum (Behavior Event Result ExhaustionWitness) State)
+    (trace : State → Array Event) (world : State → Nat)
+    (stepExtends : ∀ {n before after}, stepper n before = .inr after →
+      TracePrefixRel Eq (trace before) (trace after))
+    (stableWorld : ∀ {n before after}, stepper n before = .inr after →
+      (trace before).size = (trace after).size → world before = world after) :
+    TraceMachine where
+  State := State
+  Event := Event
+  step := fun n before after => stepper n before = .inr after
+  trace := trace
+  world := world
+  stepExtends := stepExtends
+  stableWorld := stableWorld
+
+@[simp] theorem TraceMachine.ofStepper_step {State Event Result : Type}
+    (stepper : Nat → State → Sum (Behavior Event Result ExhaustionWitness) State)
+    (trace : State → Array Event) (world : State → Nat)
+    (stepExtends : ∀ {n before after}, stepper n before = .inr after →
+      TracePrefixRel Eq (trace before) (trace after))
+    (stableWorld : ∀ {n before after}, stepper n before = .inr after →
+      (trace before).size = (trace after).size → world before = world after)
+    (n : Nat) (before after : State) :
+    (TraceMachine.ofStepper stepper trace world stepExtends stableWorld).step n before after ↔
+      stepper n before = .inr after := Iff.rfl
 
 /-- An infinite sequence of successful transitions. -/
 structure TracePath (machine : TraceMachine) (start : machine.State) where
   states : Nat → machine.State
   starts : states 0 = start
-  follows : ∀ n, machine.step (states n) (states (n + 1))
+  follows : ∀ n, machine.step n (states n) (states (n + 1))
 
 namespace TracePath
 
@@ -516,11 +578,11 @@ def specTraceMachine (m : Spec.Module) (policy : Spec.ExclusivityPolicy .bits32)
     (oracle : Spec.ExternalOracle .bits32) : TraceMachine where
   State := Spec.State .bits32
   Event := Spec.Event .bits32
-  step := fun before after => Spec.step m policy oracle before = .inr after
+  step := fun _ before after => Spec.step m policy oracle before = .inr after
   trace := fun state => state.rt.trace
   world := fun state => state.rt.world
   stepExtends := by
-    intro before after step
+    intro n before after step
     rcases Spec.step_records step with unchanged | emitted
     · rcases unchanged with ⟨traceEq, worldEq⟩
       refine ⟨by simp [traceEq], ?_⟩
@@ -540,12 +602,430 @@ def specTraceMachine (m : Spec.Module) (policy : Spec.ExclusivityPolicy .bits32)
         Array.getElem?_eq_getElem hiAfter] at same
       exact Option.some.inj same
   stableWorld := by
-    intro before after step sameSize
+    intro n before after step sameSize
     rcases Spec.step_records step with unchanged | emitted
     · exact unchanged.2.symm
     · rcases emitted with ⟨event, traceEq, _⟩
       rw [traceEq, Array.size_push] at sameSize
       omega
+
+/-- Publicly projected Spec transitions remain append-only. Equal public
+trace lengths preserve world either because the step did not emit an event,
+or because an emitted event was private and therefore kept the world fixed. -/
+def specPublicTraceMachine (m : Spec.Module) (policy : Spec.ExclusivityPolicy .bits32)
+    (oracle : Spec.ExternalOracle .bits32)
+    (privateStepWorld : ∀ {before after event},
+      Spec.step m policy oracle before = .inr after →
+      after.rt.trace = before.rt.trace.push event →
+      Spec.isPublic m event = false → before.rt.world = after.rt.world) : TraceMachine where
+  State := Spec.State .bits32
+  Event := Fir.Compiler.Contract.Observed
+  step := fun _ before after => Spec.step m policy oracle before = .inr after
+  trace := fun state => publicObservedTrace m state.rt.trace
+  world := fun state => state.rt.world
+  stepExtends := by
+    intro n before after step
+    rcases Spec.step_records step with unchanged | emitted
+    · rcases unchanged with ⟨traceEq, _⟩
+      rw [traceEq]
+      exact ⟨Nat.le_refl _, fun _ _ _ => rfl⟩
+    · rcases emitted with ⟨event, traceEq, _⟩
+      by_cases visible : Spec.isPublic m event = true
+      · have projected : publicObservedTrace m after.rt.trace =
+            (publicObservedTrace m before.rt.trace).push
+              (Fir.Compiler.Contract.observed m event) := by
+          simp [publicObservedTrace, Spec.publicTrace, traceEq, Array.map_push, visible]
+        refine ⟨by rw [projected]; simp, ?_⟩
+        intro i hiBefore hiAfter
+        simp only [projected, Array.getElem_push, dite_eq_left hiBefore]
+      · have notPublic : Spec.isPublic m event = false := by
+          exact Bool.eq_false_iff.mpr visible
+        have projected : publicObservedTrace m after.rt.trace =
+            publicObservedTrace m before.rt.trace := by
+          simp [publicObservedTrace, Spec.publicTrace, traceEq, notPublic]
+        rw [projected]
+        exact ⟨Nat.le_refl _, fun _ _ _ => rfl⟩
+  stableWorld := by
+    intro n before after step sameSize
+    rcases Spec.step_records step with unchanged | emitted
+    · exact unchanged.2.symm
+    · rcases emitted with ⟨event, traceEq, _⟩
+      by_cases visible : Spec.isPublic m event = true
+      · have sizeEq : (publicObservedTrace m after.rt.trace).size =
+            (publicObservedTrace m before.rt.trace).size + 1 := by
+          simp [publicObservedTrace, Spec.publicTrace, traceEq, Array.map_push, visible]
+        omega
+      · have notPublic : Spec.isPublic m event = false :=
+          Bool.eq_false_iff.mpr visible
+        exact privateStepWorld step traceEq notPublic
+
+/-- A real infinite Spec path induces the projected path used by the v2
+contract, provided private source events preserve the world. -/
+def specPublicTracePath {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {start : Spec.State .bits32}
+    {states : Nat → Spec.State .bits32}
+    (privateStepWorld : ∀ {before after event},
+      Spec.step m policy oracle before = .inr after →
+      after.rt.trace = before.rt.trace.push event →
+      Spec.isPublic m event = false → before.rt.world = after.rt.world)
+    (path : Spec.Path m policy oracle start states) :
+    TracePath (specPublicTraceMachine m policy oracle privateStepWorld) start :=
+  ⟨states, path.start, path.follows⟩
+
+/-- The host's private request guard prevents a private external event from
+changing the source world. -/
+private theorem external_private_world
+    {oracle : Spec.ExternalOracle .bits32} {req : Spec.Request .bits32}
+    {runtime : Spec.Runtime .bits32} {after : Spec.Runtime .bits32}
+    {value : Spec.Value .bits32}
+    (privateRequest : req.publicIO = false)
+    (notPanic : Spec.isPanicCore req.name req.attr = false)
+    (success : Spec.external oracle req runtime = .ok (after, value)) :
+    after.world = runtime.world := by
+  unfold Spec.external at success
+  rw [notPanic] at success
+  obtain ⟨reply, replyEq, success⟩ := Spec.bind_ok success
+  have replyEq' : reply = oracle req runtime.heap runtime.world := by
+    change Except.ok (oracle req runtime.heap runtime.world) = Except.ok reply at replyEq
+    exact (Except.ok.inj replyEq).symm
+  subst reply
+  cases reply : oracle req runtime.heap runtime.world with
+  | refuse reason => simp [reply] at success
+  | panic message => simp [reply] at success
+  | ok result heap world report =>
+      simp only [reply] at success
+      obtain ⟨checked, checkedOk, success⟩ := Spec.bind_ok success
+      obtain ⟨_, heapOk, success⟩ := Spec.bind_ok success
+      simp only [privateRequest, Bool.not_false, ite_eq_left] at success
+      obtain ⟨_, worldOk, success⟩ := Spec.bind_ok success
+      have worldEq : world = runtime.world := by
+        have check : (world == runtime.world) = true := by
+          simpa [Spec.ensure, privateRequest] using worldOk
+        exact beq_iff_eq.mp check
+      obtain ⟨_, argsOk, success⟩ := Spec.bind_ok success
+      obtain ⟨_, resultOk, success⟩ := Spec.bind_ok success
+      cases success
+      exact worldEq
+
+/-- The finite operational prefix has the same append-only trace and stable
+world properties as an infinite `Spec.Path`. -/
+theorem specAtTime_traceExtends
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {start : Spec.State .bits32}
+    {n k : Nat} {before after : Spec.State .bits32}
+    (atBefore : Spec.atTime m policy oracle start n = .inr before)
+    (atAfter : Spec.atTime m policy oracle start k = .inr after)
+    (le : n ≤ k) :
+    TracePrefixRel Eq before.rt.trace after.rt.trace ∧
+      (before.rt.trace.size = after.rt.trace.size →
+        before.rt.world = after.rt.world) := by
+  induction le generalizing before after with
+  | refl =>
+      have same : before = after := Sum.inr.inj (atBefore.symm.trans atAfter)
+      subst after
+      exact ⟨⟨Nat.le_refl _, fun _ _ _ => rfl⟩, fun _ => rfl⟩
+  | @step k le ih =>
+      obtain ⟨middle, atMiddle⟩ :
+          ∃ middle, Spec.atTime m policy oracle start k = .inr middle := by
+        cases mid : Spec.atTime m policy oracle start k with
+        | inl out => rw [Spec.atTime, mid] at atAfter; cases atAfter
+        | inr middle => exact ⟨middle, rfl⟩
+      have step : Spec.step m policy oracle middle = .inr after := by
+        rw [Spec.atTime, atMiddle] at atAfter
+        exact atAfter
+      have earlier := ih atBefore atMiddle
+      have later := (specTraceMachine m policy oracle).stepExtends (n := k) step
+      refine ⟨⟨Nat.le_trans earlier.1.1 later.1, ?_⟩, ?_⟩
+      · intro i hiBefore hiAfter
+        have hiMiddle : i < middle.rt.trace.size :=
+          Nat.lt_of_lt_of_le hiBefore earlier.1.1
+        exact (earlier.1.2 i hiBefore hiMiddle).trans
+          (later.2 i hiMiddle hiAfter)
+      · intro sameSize
+        have middleSize : before.rt.trace.size = middle.rt.trace.size := by
+          apply Nat.le_antisymm earlier.1.1
+          exact Nat.le_trans later.1 (Nat.le_of_eq sameSize.symm)
+        have afterSize : middle.rt.trace.size = after.rt.trace.size := by
+          apply Nat.le_antisymm later.1
+          exact Nat.le_of_eq (sameSize.symm.trans middleSize)
+        exact (earlier.2 middleSize).trans
+          ((specTraceMachine m policy oracle).stableWorld (n := k) step afterSize)
+
+/-- A terminating, refusing, or wrong Spec step reports the current runtime's
+trace and world. -/
+private theorem specAdvance_success_behavior
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {state : Spec.State .bits32}
+    {behavior : Spec.Outcome .bits32}
+    (advanced : Spec.advance m policy oracle state = .ok (.inl behavior)) :
+    ∃ value, behavior = .terminates state.rt.trace state.rt.world value := by
+  have mapInr_notInl {α β} (run : Except Spec.Fault α) (result : β)
+      (mapped : Except.map (Sum.inr : α → Sum β α) run = .ok (.inl result)) : False := by
+    cases run <;> simp [Except.map] at mapped
+  cases control : state.control with
+  | «initialize» ns entry args =>
+      simp only [Spec.advance, control] at advanced
+      have mapped :
+          Except.map (Sum.inr : Spec.State .bits32 →
+            Sum (Spec.Outcome .bits32) (Spec.State .bits32))
+            (Spec.initNext m state ns entry args) = .ok (.inl behavior) := by
+        change Except.map Sum.inr (Spec.initNext m state ns entry args) =
+          .ok (.inl behavior) at advanced
+        exact advanced
+      exact False.elim (mapInr_notInl _ _ mapped)
+  | call fn args =>
+      simp only [Spec.advance, control] at advanced
+      have mapped :
+          Except.map (Sum.inr : Spec.State .bits32 →
+            Sum (Spec.Outcome .bits32) (Spec.State .bits32))
+            (Spec.invoke m oracle state fn args) = .ok (.inl behavior) := by
+        change Except.map Sum.inr (Spec.invoke m oracle state fn args) =
+          .ok (.inl behavior) at advanced
+        exact advanced
+      exact False.elim (mapInr_notInl _ _ mapped)
+  | apply fn args =>
+      simp only [Spec.advance, control] at advanced
+      have mapped :
+          Except.map (Sum.inr : Spec.State .bits32 →
+            Sum (Spec.Outcome .bits32) (Spec.State .bits32))
+            (Spec.applyClosure m state fn args) = .ok (.inl behavior) := by
+        change Except.map Sum.inr (Spec.applyClosure m state fn args) =
+          .ok (.inl behavior) at advanced
+        exact advanced
+      exact False.elim (mapInr_notInl _ _ mapped)
+  | code scope code =>
+      simp only [Spec.advance, control] at advanced
+      have mapped :
+          Except.map (Sum.inr : Spec.State .bits32 →
+            Sum (Spec.Outcome .bits32) (Spec.State .bits32))
+            (Spec.runCode m policy state scope code) = .ok (.inl behavior) := by
+        change Except.map Sum.inr (Spec.runCode m policy state scope code) =
+          .ok (.inl behavior) at advanced
+        exact advanced
+      exact False.elim (mapInr_notInl _ _ mapped)
+  | ret value mode =>
+      cases frames : state.frames with
+      | nil =>
+          cases result : Spec.observe state.rt.heap value with
+          | error fault =>
+              simp only [Spec.advance, control, frames, result] at advanced
+              change Except.map
+                (fun observed => Sum.inl
+                  (Behavior.terminates state.rt.trace state.rt.world observed))
+                (Except.error fault) = .ok (.inl behavior) at advanced
+              simp [Except.map] at advanced
+          | ok observed =>
+              simp only [Spec.advance, control, frames, result] at advanced
+              have behaviorEq :
+                  Behavior.terminates state.rt.trace state.rt.world observed = behavior := by
+                change Except.map
+                  (fun observed => Sum.inl
+                    (Behavior.terminates state.rt.trace state.rt.world observed))
+                  (Except.ok observed) = .ok (.inl behavior) at advanced
+                simpa [Except.map] using advanced
+              exact ⟨observed, by cases behaviorEq; rfl⟩
+      | cons frame rest =>
+          cases frame with
+          | bind scope var type code =>
+              simp only [Spec.advance, control, frames] at advanced
+              have mapped :
+                  Except.map (Sum.inr : Spec.State .bits32 →
+                    Sum (Spec.Outcome .bits32) (Spec.State .bits32))
+                    (Spec.continueLet { state with frames := rest }
+                      scope var type code value) = .ok (.inl behavior) := by
+                  change Except.map Sum.inr
+                    (Spec.continueLet { state with frames := rest }
+                      scope var type code value) = .ok (.inl behavior) at advanced
+                  exact advanced
+              exact False.elim (mapInr_notInl _ _ mapped)
+          | apply args =>
+              simp only [Spec.advance, control, frames] at advanced
+              change Except.ok (Sum.inr (α := Spec.Outcome .bits32)
+                (⟨Spec.Control.apply value args, rest, state.rt⟩ : Spec.State .bits32)) =
+                Except.ok (Sum.inl (β := Spec.State .bits32) behavior) at advanced
+              cases advanced
+          | ground =>
+              simp only [Spec.advance, control, frames] at advanced
+              cases result : Spec.persistAt state.rt.heap.size state.rt.heap value with
+              | error fault =>
+                  rw [result] at advanced
+                  cases advanced
+              | ok heap =>
+                  rw [result] at advanced
+                  cases advanced
+          | cache fn =>
+              simp only [Spec.advance, control, frames] at advanced
+              cases result : Spec.cache state.rt fn value with
+              | error fault =>
+                  rw [result] at advanced
+                  cases advanced
+              | ok rt =>
+                  rw [result] at advanced
+                  cases advanced
+          | init name kind restNames entry args =>
+              simp only [Spec.advance, control, frames] at advanced
+              cases result : Spec.finishInit m state.rt name kind value with
+              | error fault =>
+                  rw [result] at advanced
+                  cases advanced
+              | ok rt =>
+                  rw [result] at advanced
+                  cases advanced
+
+theorem specStep_terminal_snapshot
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {state : Spec.State .bits32}
+    {behavior : Spec.Outcome .bits32}
+    (stop : Spec.step m policy oracle state = .inl behavior) :
+    TraceFuture behavior state.rt.trace state.rt.world := by
+  unfold Spec.step at stop
+  cases advanced : Spec.advance m policy oracle state with
+  | error fault =>
+      rw [advanced] at stop
+      cases fault with
+      | invalid =>
+          have finalEq : Behavior.goesWrong state.rt.trace = behavior := by injection stop
+          subst behavior
+          simp [TraceFuture, TracePrefixRel]
+      | failure why =>
+          have finalEq :
+              Behavior.definedFail state.rt.trace state.rt.world why = behavior := by
+            injection stop
+          subst behavior
+          simp [TraceFuture, TracePrefixRel]
+  | ok result =>
+      rw [advanced] at stop
+      cases result with
+      | inr next => simp at stop
+      | inl final =>
+          obtain ⟨value, finalEq⟩ := specAdvance_success_behavior advanced
+          subst final
+          have behaviorEq :
+              Behavior.terminates state.rt.trace state.rt.world value = behavior := by
+            injection stop
+          subst behavior
+          simp [TraceFuture, TracePrefixRel]
+
+/-- Pull a trace future back through an already related finite prefix. -/
+theorem traceFuture_of_prefix
+    {Event Result Exhaust : Type}
+    {behavior : Behavior Event Result Exhaust}
+    {current later : Array Event} {currentWorld laterWorld : Nat}
+    (preTrace : TracePrefixRel Eq current later)
+    (worldStable : current.size = later.size → currentWorld = laterWorld)
+    (future : TraceFuture behavior later laterWorld) :
+    TraceFuture behavior current currentWorld := by
+  have transPrefix {finalTrace : Array Event}
+      (first : TracePrefixRel Eq current later)
+      (second : TracePrefixRel Eq later finalTrace) :
+      TracePrefixRel Eq current finalTrace := by
+    refine ⟨Nat.le_trans first.1 second.1, ?_⟩
+    intro i hiCurrent hiFinal
+    have hiLater : i < later.size := Nat.lt_of_lt_of_le hiCurrent first.1
+    exact (first.2 i hiCurrent hiLater).trans (second.2 i hiLater hiFinal)
+  cases behavior with
+  | terminates finalTrace finalWorld result =>
+      rcases future with ⟨laterPrefix, laterWorldStable⟩
+      refine ⟨transPrefix preTrace laterPrefix, ?_⟩
+      intro sameSize
+      have currentLaterSize : current.size = later.size := by
+        apply Nat.le_antisymm preTrace.1
+        exact Nat.le_trans laterPrefix.1 (Nat.le_of_eq sameSize.symm)
+      exact (worldStable currentLaterSize).trans (laterWorldStable
+        (currentLaterSize.symm.trans sameSize))
+  | definedFail finalTrace finalWorld failure =>
+      rcases future with ⟨laterPrefix, laterWorldStable⟩
+      refine ⟨transPrefix preTrace laterPrefix, ?_⟩
+      intro sameSize
+      have currentLaterSize : current.size = later.size := by
+        apply Nat.le_antisymm preTrace.1
+        exact Nat.le_trans laterPrefix.1 (Nat.le_of_eq sameSize.symm)
+      exact (worldStable currentLaterSize).trans (laterWorldStable
+        (currentLaterSize.symm.trans sameSize))
+  | silentDiverges finalTrace finalWorld =>
+      rcases future with ⟨laterPrefix, laterWorldStable⟩
+      refine ⟨transPrefix preTrace laterPrefix, ?_⟩
+      intro sameSize
+      have currentLaterSize : current.size = later.size := by
+        apply Nat.le_antisymm preTrace.1
+        exact Nat.le_trans laterPrefix.1 (Nat.le_of_eq sameSize.symm)
+      exact (worldStable currentLaterSize).trans (laterWorldStable
+        (currentLaterSize.symm.trans sameSize))
+  | reacts stream =>
+      intro i hi
+      have hiLater := Nat.lt_of_lt_of_le hi preTrace.1
+      exact (preTrace.2 i hi hiLater).trans (future i hiLater)
+  | goesWrong finalTrace =>
+      exact transPrefix preTrace future
+  | exhausted finalTrace finalWorld evidence =>
+      rcases future with ⟨laterPrefix, laterWorldStable⟩
+      refine ⟨transPrefix preTrace laterPrefix, ?_⟩
+      intro sameSize
+      have currentLaterSize : current.size = later.size := by
+        apply Nat.le_antisymm preTrace.1
+        exact Nat.le_trans laterPrefix.1 (Nat.le_of_eq sameSize.symm)
+      exact (worldStable currentLaterSize).trans (laterWorldStable
+        (currentLaterSize.symm.trans sameSize))
+
+private theorem specAtTime_stopped
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {start : Spec.State .bits32}
+    {k n : Nat} {behavior : Spec.Outcome .bits32}
+    (stopped : Spec.atTime m policy oracle start k = .inl behavior)
+    (le : k ≤ n) :
+    Spec.atTime m policy oracle start n = .inl behavior := by
+  induction le with
+  | refl => exact stopped
+  | @step n le ih =>
+      rw [Spec.atTime, ih]
+
+private theorem specAtTime_live_lt_stop
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {start : Spec.State .bits32}
+    {n k : Nat} {state : Spec.State .bits32} {behavior : Spec.Outcome .bits32}
+    (live : Spec.atTime m policy oracle start n = .inr state)
+    (stopped : Spec.atTime m policy oracle start k = .inl behavior) : n < k := by
+  apply Nat.lt_of_not_ge
+  intro le
+  have stoppedAtN := specAtTime_stopped stopped le
+  rw [live] at stoppedAtN
+  cases stoppedAtN
+
+/-- A finite source run leaves every earlier reached state with exactly the
+remaining trace prefix and final-world facts needed by target exhaustion. -/
+theorem specFiniteRun_future_of_reached
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {start state : Spec.State .bits32}
+    {behavior : Spec.Outcome .bits32} {n stop : Nat}
+    (reached : Spec.atTime m policy oracle start n = .inr state)
+    (finite : Spec.atTime m policy oracle start stop = .inl behavior) :
+    TraceFuture behavior state.rt.trace state.rt.world := by
+  induction stop using Nat.strongRecOn generalizing n state with
+  | ind stop ih =>
+      cases stop with
+      | zero =>
+          simp [Spec.atTime] at finite
+      | succ stop =>
+          cases previous : Spec.atTime m policy oracle start stop with
+          | inl earlier =>
+              have liveLe : n < stop := specAtTime_live_lt_stop reached previous
+              have sameBehavior : earlier = behavior := by
+                have stoppedAtSucc := finite
+                rw [Spec.atTime, previous] at stoppedAtSucc
+                exact Sum.inl.inj stoppedAtSucc
+              subst earlier
+              exact ih stop (by omega) reached previous
+          | inr last =>
+              have sourceStop : Spec.step m policy oracle last = .inl behavior := by
+                rw [Spec.atTime, previous] at finite
+                exact finite
+              have lastFuture := specStep_terminal_snapshot sourceStop
+              have liveLe : n < stop + 1 :=
+                specAtTime_live_lt_stop reached finite
+              have liveLeStop : n ≤ stop := by omega
+              obtain ⟨preTrace, worldStable⟩ := specAtTime_traceExtends
+                reached previous liveLeStop
+              exact traceFuture_of_prefix preTrace worldStable lastFuture
 
 /-- A concrete infinite Spec path viewed as a generic trace path. -/
 def specTracePath {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
@@ -591,6 +1071,49 @@ theorem specPath_runs_exact
     rw [behaviorEq]
     exact .reactive path ⟨traceMatches, unbounded⟩
 
+/-- Every `Spec.Runs` outcome provides a `TraceFuture` from each reached
+finite prefix, including settled silent activity and the exact reactive
+stream. -/
+theorem specRuns_future_of_reached
+    {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {start state : Spec.State .bits32}
+    {behavior : Spec.Outcome .bits32} {n : Nat}
+    (run : Spec.Runs m policy oracle start behavior)
+    (reached : Spec.atTime m policy oracle start n = .inr state) :
+    TraceFuture behavior state.rt.trace state.rt.world := by
+  cases run with
+  | finite finite => exact specFiniteRun_future_of_reached reached finite
+  | @silent states trace world path settles =>
+      have stateEq : state = states n :=
+        Sum.inr.inj (reached.symm.trans (path.atTime_eq n))
+      subst state
+      rcases settles with ⟨cut, settled⟩
+      by_cases before : n ≤ cut
+      · have later := (specTracePath path).traceExtends before
+        have fixed := settled cut (Nat.le_refl _)
+        refine ⟨by simpa [specTracePath, specTraceMachine, fixed.1] using later.1, ?_⟩
+        intro sameSize
+        have currentCutSize : (states n).rt.trace.size = (states cut).rt.trace.size := by
+          exact sameSize.trans (congrArg Array.size fixed.1).symm
+        have worldNcut : (states n).rt.world = (states cut).rt.world := by
+          simpa [specTracePath, specTraceMachine] using later.2 currentCutSize
+        exact worldNcut.trans fixed.2
+      · have after : cut ≤ n := Nat.le_of_not_ge before
+        have fixed := settled n after
+        change TracePrefixRel Eq (states n).rt.trace trace ∧
+          ((states n).rt.trace.size = trace.size → (states n).rt.world = world)
+        rw [fixed.1]
+        exact ⟨⟨Nat.le_refl _, fun _ _ _ => rfl⟩, fun _ => fixed.2⟩
+  | @reactive states events path emits =>
+      have stateEq : state = states n :=
+        Sum.inr.inj (reached.symm.trans (path.atTime_eq n))
+      subst state
+      rcases emits with ⟨eventMatches, unbounded⟩
+      intro i hi
+      have event := eventMatches n i hi
+      rw [Array.getElem?_eq_getElem hi] at event
+      exact Option.some.inj event
+
 /-- In particular, every infinite Spec path has an infinite outcome. -/
 theorem specPath_has_infinite_run
     {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
@@ -612,8 +1135,17 @@ structure Tier1TraceSimulation
     (target : TraceMachine) where
   relation : Spec.State .bits32 → target.State → Prop
   eventRel : target.Event → Spec.Event .bits32 → Prop
+  publicEventRel : target.Event → Fir.Compiler.Contract.Observed → Prop
+  publicStepWorld : ∀ {before after event},
+    Spec.step m policy oracle before = .inr after →
+    after.rt.trace = before.rt.trace.push event →
+    Spec.isPublic m event = false → before.rt.world = after.rt.world
   observes : ∀ {source targetState}, relation source targetState →
     TraceRel eventRel (target.trace targetState) source.rt.trace ∧
+      target.world targetState = source.rt.world
+  observesPublic : ∀ {source targetState}, relation source targetState →
+    TraceRel publicEventRel (target.trace targetState)
+      (publicObservedTrace m source.rt.trace) ∧
       target.world targetState = source.rt.world
   advance : ∀ (n : Nat) (source : Spec.State .bits32) (targetState : target.State)
       (next : Spec.State .bits32),
@@ -625,7 +1157,7 @@ structure Tier1TraceSimulation
       (evidence.cuts (n + 1)).slots
       (Spec.locals (evidence.cuts n).vars base)
       (Spec.locals (evidence.cuts (n + 1)).vars base)) →
-      ∃ targetNext, target.step targetState targetNext ∧ relation next targetNext
+      ∃ targetNext, target.step n targetState targetNext ∧ relation next targetNext
 
 namespace Tier1TraceSimulation
 
@@ -640,9 +1172,9 @@ variable {m : Spec.Module} {entry : Lean.Name}
 proofs. -/
 structure LiftStep
     (simulation : Tier1TraceSimulation evidence target)
-    (sourceNext : Spec.State .bits32) (current : target.State) where
+    (sourceNext : Spec.State .bits32) (current : target.State) (n : Nat) where
   next : target.State
-  advances : target.step current next
+  advances : target.step n current next
   related : simulation.relation sourceNext next
 
 /-- Lift an infinite concrete Spec path by repeatedly applying the local
@@ -659,7 +1191,7 @@ theorem liftPath
   classical
   let nextAt (n : Nat) (current : target.State)
       (related : simulation.relation (states n) current) :
-      LiftStep simulation (states (n + 1)) current := by
+      LiftStep simulation (states (n + 1)) current n := by
     let hAt := sourcePath.atTime_eq n
     let hStep := sourcePath.follows n
     let hAdvance := simulation.advance n (states n) current
@@ -679,7 +1211,7 @@ theorem liftPath
     starts := by rfl
     follows := ?_ }, ?_⟩
   · intro n
-    change target.step (targetAt n).val (targetAt (n + 1)).val
+    change target.step n (targetAt n).val (targetAt (n + 1)).val
     dsimp only [targetAt]
     exact (nextAt n (targetAt n).val (targetAt n).property).advances
   · intro n
@@ -702,11 +1234,11 @@ theorem liftFinitePrefix
       targetAt 0 (Nat.zero_le length) = targetStart ∧
       (∀ n hn, simulation.relation (states n) (targetAt n hn)) ∧
       (∀ n hn,
-        target.step (targetAt n (Nat.le_of_succ_le hn)) (targetAt (n + 1) hn)) := by
+        target.step n (targetAt n (Nat.le_of_succ_le hn)) (targetAt (n + 1) hn)) := by
   classical
   let nextAt (n : Nat)
       (current : {targetState : target.State // simulation.relation (states n) targetState})
-      (hNext : n + 1 ≤ length) : LiftStep simulation (states (n + 1)) current.val := by
+      (hNext : n + 1 ≤ length) : LiftStep simulation (states (n + 1)) current.val n := by
     let hPrev : n ≤ length := Nat.le_of_succ_le hNext
     let hAt := sourceAt n hPrev
     let hStep := sourceStep n (Nat.lt_of_succ_le hNext)
@@ -731,7 +1263,7 @@ theorem liftFinitePrefix
   · intro n hn
     exact (targetSub n hn).property
   · intro n hn
-    change target.step (targetSub n (Nat.le_of_succ_le hn)).val
+    change target.step n (targetSub n (Nat.le_of_succ_le hn)).val
       (targetSub (n + 1) hn).val
     dsimp only [targetSub]
     exact (nextAt n (targetSub n (Nat.le_of_succ_le hn)) hn).advances
@@ -745,7 +1277,7 @@ structure FiniteTerminalSimulation
     (simulation : Tier1TraceSimulation evidence target) where
   resultRel : TargetResult → Spec.ObservableValue .bits32 → Prop
   validCut : target.State → Array target.Event → Nat → TargetExhaust → Prop
-  terminalStep : target.State → Behavior target.Event TargetResult TargetExhaust → Prop
+  terminalStep : Nat → target.State → Behavior target.Event TargetResult TargetExhaust → Prop
   advanceTerminal : ∀ (n : Nat) (source : Spec.State .bits32)
       (targetState : target.State) (sourceBehavior : Spec.Outcome .bits32),
     (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source) →
@@ -754,7 +1286,7 @@ structure FiniteTerminalSimulation
     (owned : Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base) →
     (guard : ∀ tr, Spec.step m policy oracle source = .inl (.goesWrong tr) →
       Spec.ShapeGuard m source) →
-    ∃ targetBehavior, terminalStep targetState targetBehavior ∧
+    ∃ targetBehavior, terminalStep n targetState targetBehavior ∧
       Behavior.Refines simulation.eventRel resultRel (validCut targetState)
         targetBehavior sourceBehavior
 
@@ -782,7 +1314,7 @@ theorem liftFiniteOutcome
       (∀ n hn, simulation.relation (states n) (targetAt n hn)) ∧
       ∃ sourceBehavior targetBehavior,
         Spec.step m policy oracle (states length) = .inl sourceBehavior ∧
-        terminal.terminalStep (targetAt length (Nat.le_refl _)) targetBehavior ∧
+        terminal.terminalStep length (targetAt length (Nat.le_refl _)) targetBehavior ∧
         Behavior.Refines simulation.eventRel terminal.resultRel
           (terminal.validCut (targetAt length (Nat.le_refl _)))
           targetBehavior sourceBehavior := by
@@ -806,13 +1338,13 @@ structure EarlyCutSimulation
     (simulation : Tier1TraceSimulation evidence target) where
   resultRel : TargetResult → Spec.ObservableValue .bits32 → Prop
   validCut : target.State → Array target.Event → Nat → TargetExhaust → Prop
-  terminalStep : target.State → Behavior target.Event TargetResult TargetExhaust → Prop
+  terminalStep : Nat → target.State → Behavior target.Event TargetResult TargetExhaust → Prop
   cutSound : ∀ (n : Nat) (source : Spec.State .bits32) (targetState : target.State)
       (trace : Array target.Event) (world : Nat) (cutEvidence : TargetExhaust),
     (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source) →
     simulation.relation source targetState →
     Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base →
-    terminalStep targetState (.exhausted trace world cutEvidence) →
+    terminalStep n targetState (.exhausted trace world cutEvidence) →
     validCut targetState trace world cutEvidence ∧
     TracePrefixRel simulation.eventRel trace source.rt.trace ∧
     world = target.world targetState
@@ -829,7 +1361,7 @@ theorem exhaustedRun_refines_infiniteSource
     (n : Nat) (targetState : target.State)
     (related : simulation.relation (states n) targetState)
     (trace : Array target.Event) (world : Nat) (cutEvidence : TargetExhaust)
-    (terminal : cut.terminalStep targetState
+    (terminal : cut.terminalStep n targetState
       (.exhausted trace world cutEvidence)) :
     Behavior.Refines simulation.eventRel cut.resultRel (cut.validCut targetState)
       (.exhausted trace world cutEvidence)
@@ -844,6 +1376,30 @@ theorem exhaustedRun_refines_infiniteSource
     (specTracePath sourcePath) simulation.eventRel cut.resultRel
     (cut.validCut targetState) n trace world cutEvidence
     (cutFacts.1) cutFacts.2.1 (cutFacts.2.2.trans worldAt)
+
+/-- The same early-cut consumer handles a finite source run by deriving its
+remaining trace and world facts from the actual `Spec.Runs` execution. -/
+theorem exhaustedRun_refines_sourceRun
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSimulation evidence target)
+    (cut : EarlyCutSimulation
+      (TargetResult := TargetResult) (TargetExhaust := TargetExhaust) simulation)
+    {sourceBehavior : Spec.Outcome .bits32}
+    (sourceRun : Spec.Runs m policy oracle (Spec.start m entry args rt) sourceBehavior)
+    (n : Nat) (source : Spec.State .bits32) (targetState : target.State)
+    (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source)
+    (related : simulation.relation source targetState)
+    (trace : Array target.Event) (world : Nat) (cutEvidence : TargetExhaust)
+    (terminal : cut.terminalStep n targetState (.exhausted trace world cutEvidence)) :
+    Behavior.Refines simulation.eventRel cut.resultRel (cut.validCut targetState)
+      (.exhausted trace world cutEvidence) sourceBehavior := by
+  have cutFacts := cut.cutSound n source targetState trace world cutEvidence
+    hAt related (evidence.preserved.owned n source hAt) terminal
+  have future := specRuns_future_of_reached sourceRun hAt
+  have worldAt := (simulation.observes related).2
+  exact exhausted_refines_of_future simulation.eventRel cut.resultRel
+    (cut.validCut targetState) trace world cutEvidence source.rt.trace source.rt.world
+    cutFacts.1 cutFacts.2.1 (cutFacts.2.2.trans worldAt) future
 
 /-- The lifted target path refines the actual Spec outcome it induces. This
 composes the local Tier 1 step premises with the generic silent/reactive path
@@ -871,6 +1427,32 @@ theorem liftPath_behavior_refines
     (TargetExhaust := TargetExhaust) (SourceExhaust := Empty)
     targetPath (specTracePath sourcePath) simulation.eventRel
     (fun n => simulation.observes (related n))
+
+/-- The report-aware public path counterpart. Private source events stutter in
+the projected trace, while target and source remain related at each state. -/
+theorem liftPath_public_behavior_refines
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ targetPath : TracePath target targetStart,
+      (∀ n, simulation.relation (states n) (targetPath.states n)) ∧
+      Spec.Runs m policy oracle (Spec.start m entry args rt)
+        ((specTracePath sourcePath).behavior
+          (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) ∧
+      Behavior.Refines simulation.publicEventRel (fun _ _ => True) (fun _ _ _ => False)
+        (targetPath.behavior (Result := TargetResult) (Exhaust := TargetExhaust))
+        ((specPublicTracePath simulation.publicStepWorld sourcePath).behavior
+          (Result := TargetResult) (Exhaust := TargetExhaust)) := by
+  obtain ⟨targetPath, related⟩ := simulation.liftPath sourcePath initial
+  refine ⟨targetPath, related, specPath_runs_exact sourcePath, ?_⟩
+  exact tracePaths_behavior_refines
+    (TargetResult := TargetResult) (SourceResult := TargetResult)
+    (TargetExhaust := TargetExhaust) (SourceExhaust := TargetExhaust)
+    targetPath (specPublicTracePath simulation.publicStepWorld sourcePath)
+    simulation.publicEventRel (fun n => simulation.observesPublic (related n))
 
 end Tier1TraceSimulation
 
