@@ -25,7 +25,7 @@ private def zeroValue : AbiKind → List Instruction
   | .uint16 => [.i32Const .uint16 0]
   | .uint32 => [.i32Const .uint32 0]
   | .uint64 => [.i64Const .uint64 0]
-  | .usize => [.i64Const .usize 0]
+  | .usize => [.i32Const .usize 0]
   | .float32 => [.i32Const .uint32 0, .f32ReinterpretI32 .float32]
   | .float => [.f64Const 0]
 
@@ -287,7 +287,10 @@ def rewriteFunction (function : Function) : Function × Nat :=
     let loopLabel := freshLoopLabel function
     let restart := restartInstructions function loopLabel
     let (body, count) := rewriteInstructions function loopLabel restart function.body
-    ({ function with body := [.loop loopLabel body] }, count)
+    -- A function may return by falling through with its result stack. The
+    -- synthetic loop itself must fall through with its entry stack (empty),
+    -- so make the original implicit return explicit inside the loop.
+    ({ function with body := [.loop loopLabel (body ++ [.ret])] }, count)
 
 /--
 Turn direct self calls in Wasm tail position into parameter reassignment,
@@ -388,12 +391,54 @@ private def exampleModule : Module := {
   initializers := #[]
   runtimeOperations := #[] }
 
+private def usizeArgument : FVarId := ⟨`usizeArgument⟩
+private def usizeScratch : FVarId := ⟨`usizeScratch⟩
+private def usizeExampleFunction : Function := {
+  name := `usize_tail_recursive_example
+  params := #[(usizeArgument, .usize)]
+  results := #[]
+  locals := #[(usizeScratch, .usize)]
+  body := [
+    .localGet usizeScratch,
+    .localSet usizeArgument,
+    .localGet usizeArgument,
+    .call (.declaration `usize_tail_recursive_example),
+    .ret] }
+
+private def usizeExampleModule : Module := {
+  imports := #[]
+  functions := #[usizeExampleFunction]
+  exports := #[`usize_tail_recursive_example]
+  initializers := #[]
+  runtimeOperations := #[] }
+
+private def fallthroughExampleArgument : FVarId := ⟨`fallthroughExampleArgument⟩
+private def fallthroughExampleFunction : Function := {
+  name := `tail_recursive_fallthrough_example
+  params := #[(fallthroughExampleArgument, .uint32)]
+  results := #[.uint32]
+  locals := #[]
+  body := [
+    .localGet fallthroughExampleArgument,
+    .i32Eqz,
+    .ifElse []
+      [.localGet fallthroughExampleArgument,
+        .call (.declaration `tail_recursive_fallthrough_example), .ret],
+    .i32Const .uint32 0] }
+
+private def fallthroughExampleModule : Module := {
+  imports := #[]
+  functions := #[fallthroughExampleFunction]
+  exports := #[`tail_recursive_fallthrough_example]
+  initializers := #[]
+  runtimeOperations := #[] }
+
 #guard match eliminateDirectSelfCalls exampleModule with
   | .ok result =>
       result.rewrittenCalls == 1 && match result.module.functions[0]!.body with
         | [.loop loopLabel
             [.localGet actualArgument, .i32Const .uint32 0, .i32Eq,
-              .ifElse _ elseBody]] =>
+              .ifElse _ elseBody, .ret]] =>
             sameFVar actualArgument argument && elseBody ==
               [.i32Const .uint32 1,
                 .localSet scratchLocal,
@@ -412,5 +457,13 @@ private def exampleModule : Module := {
 #guard zeroValue .float32 == [.i32Const .uint32 0, .f32ReinterpretI32 .float32]
 #guard zeroValue .float == [.f64Const 0]
 #guard (localsNeedingInitialization exampleFunction).contains scratchLocal.name
+#guard (validateModule usizeExampleModule).isOk
+#guard match eliminateDirectSelfCalls usizeExampleModule with
+  | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
+  | .error _ => false
+#guard (validateModule fallthroughExampleModule).isOk
+#guard match eliminateDirectSelfCalls fallthroughExampleModule with
+  | .ok result => result.rewrittenCalls == 1 && (validateModule result.module).isOk
+  | .error _ => false
 
 end Fir.Wasm.Emit.TailCall
