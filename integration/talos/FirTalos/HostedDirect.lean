@@ -146,6 +146,45 @@ theorem localBehaves_iff_terminal
   · intro eq
     exact ⟨hosts,f,behavior,resolved,selected,.finite terminal,eq⟩
 
+/-- A cut starts from this export's actual entry frame, follows the
+structured reduction relation for the witness's exact step count and
+traps on a real import. Its observation comes from the resulting store. -/
+def localCut (externals : ConcreteExternalImpl)
+    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Observed)
+    (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
+    (trace : Array Observed) (world : Nat) (witness : ExhaustionWitness) : Prop :=
+  ∃ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function)
+    (raw : Array ConcreteExternalEvent),
+    FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts ∧
+    art.adapted.wasmModule.funcs[symbol.sourceIndex]? = some f ∧
+    ∃ cut : ValidCut (classifyHeapTrap (viewEvents id) trap) art.adapted.wasmModule
+        hosts.env (entryFrame (entryStore art init externals) f init) witness.stepIndex,
+      classifyHeapTrap (viewEvents id) trap witness.stepIndex cut.trapStore =
+        .exhausted raw world witness ∧ raw.map observe = trace
+
+/-- Following the independent structured prefix either reaches the failed
+import or detects an earlier unsupported step of the hosted machine. -/
+theorem localCut.outcome
+    {art : HostedArtifact} {symbol : HostedExport} {trace : Array Observed}
+    {world : Nat} {witness : ExhaustionWitness}
+    (cut : localCut externals trap observe art symbol init trace world witness) :
+    localBehaves externals trap observe art symbol init (.exhausted trace world witness) ∨
+    ∃ t, localBehaves externals trap observe art symbol init (.goesWrong t) := by
+  obtain ⟨hosts, f, raw, resolved, selected, edge, classified, rfl⟩ := cut
+  let start := entryFrame (entryStore art init externals) f init
+  let step := localStepper art init hosts trap
+  rcases followWithTerminal hostedAtomic (fun s => s.host.runtime.trace)
+      (readReturn (fun _ => init.state.caches)) (classifyHeapTrap (viewEvents id) trap)
+      (completeWithTerminal _ _ _ _) edge.path with reached | ⟨t, wrong⟩
+  · have terminal : atTime step start (witness.stepIndex + 1) =
+        .inl (.exhausted raw world witness) := by
+      change atTime step start witness.stepIndex = .inr edge.state at reached
+      rw [atTime_succ, reached]
+      simp [step, localStepper, returnMachine, targetStepWithTerminal, edge.control,
+        edge.imported, edge.failed, classified]
+    exact .inl ⟨hosts, f, _, resolved, selected, .finite terminal, rfl⟩
+  · exact .inr ⟨_, hosts, f, _, resolved, selected, .finite wrong, rfl⟩
+
 variable {slots : List Name}
 
 /-- Direct scalar executions pair every related input with one concrete
@@ -199,7 +238,7 @@ theorem direct_artifact_refines
     let legal := fun abi input =>
       LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches abi input
     let target := localBehaves externals trap observe
-    let cut := fun (_ : TargetInit) (_ : Array Observed) (_ : Nat) (_ : ExhaustionWitness) => False
+    let cut := localCut externals trap observe art.artifact art.exportSymbol
     ArtifactRefines art Eq (ResultRel mod oracle (HeapRel tables)) cut legal
         (RelatedStart (HeapRel tables))
         (SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry) target ∧
@@ -231,7 +270,10 @@ theorem direct_artifact_refines
     obtain ⟨_,_,_,_,_,_,_,runs⟩ := execute legal start
     cases (runs _).mp exhausted
   · intro src dst legal start tr w e cut
-    contradiction
+    rcases localCut.outcome cut with exhausted | ⟨t, wrong⟩
+    · exact exhausted
+    · obtain ⟨_,_,_,_,_,_,_,runs⟩ := execute legal start
+      cases (runs _).mp wrong
 
 /-- The three fixed-artifact clauses for the scalar fragment. All imports
 and initializers are computed by the compiler. The conclusion uses the
@@ -250,7 +292,7 @@ theorem ScalarProgram.refines
     let slots := (cacheDeclarations art.artifact.symbolic).map Prod.fst
     let legal := LegalInput mod entry slots oracle heap HostedAbiMatches
     let target := localBehaves externals trap observe
-    let cut := fun (_ : TargetInit) (_ : Array Observed) (_ : Nat) (_ : ExhaustionWitness) => False
+    let cut := localCut externals trap observe art.artifact art.exportSymbol
     ArtifactRefines art Eq (ResultRel mod oracle heap) cut legal (RelatedStart heap)
         (SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry) target ∧
       NoExhaustionWithinHeadroom art legal (RelatedStart heap) (fun _ _ => True) target ∧
