@@ -204,6 +204,89 @@ theorem scalarUInt8_test_exec {σ E R : Type}
             rw [at3]
             exact step3
 
+private theorem atTime_add_of_successes {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {n k : Nat}
+    {start middle finish : StructuredWasmState σ}
+    (preRun : atTime step start n = .inr middle)
+    (suffix : atTime step middle k = .inr finish)
+    (stable : ∀ i state next, step i state = .inr next → ∀ j, step j state = .inr next) :
+    atTime step start (n + k) = .inr finish := by
+  induction k generalizing middle finish with
+  | zero =>
+    cases suffix
+    exact preRun
+  | succ k ih =>
+    cases prior : atTime step middle k with
+    | inl behavior =>
+        rw [Nat.add_succ, atTime_succ, prior] at suffix
+        cases suffix
+    | inr state =>
+        have edge : step k state = .inr finish := by
+          rw [atTime_succ, prior] at suffix
+          exact suffix
+        have reached := ih preRun prior
+        rw [Nat.add_succ, atTime_succ, reached]
+        exact stable k state finish edge (n + k)
+
+/-- The second alternative is reached by the real nested compiler chain after
+the first comparison misses; it reuses the same local and enters its adapted
+body with both anonymous if labels live on the target frame stack. -/
+theorem scalarUInt8_twoCase_second_exec {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    (constAtomic : ∀ value, isAtomic (.const value) = true)
+    (eqAtomic : isAtomic .eq = true)
+    {store : Wasm.Store σ} {locals : Wasm.Locals} {index : Nat}
+    {actual firstTag secondTag : UInt32}
+    {firstBody secondBody fallback outer secondTest : Wasm.Program}
+    {frames : List StructuredWasmFrame}
+    (found : locals.get index = some (.i32 actual))
+    (miss : actual ≠ firstTag) (hit : actual = secondTag)
+    (secondShape : secondTest =
+      [.localGet index, .const secondTag, .eq, .iff 0 0 secondBody fallback]) :
+    atTime (fun n state =>
+      targetStepWithTerminal isAtomic trace terminal classify mod env n state)
+      ⟨store, .running locals
+        ([.localGet index, .const firstTag, .eq,
+          .iff 0 0 firstBody secondTest] ++ outer), frames⟩ 8 =
+    .inr ⟨store, .running locals secondBody,
+      .label 0 locals.values [] :: .label 0 locals.values outer :: frames⟩ := by
+  let machine := fun n state =>
+    targetStepWithTerminal isAtomic trace terminal classify mod env n state
+  let firstFrame := StructuredWasmFrame.label 0 locals.values outer :: frames
+  let afterFirst : StructuredWasmState σ :=
+    ⟨store, .running locals secondTest, firstFrame⟩
+  let afterSecond : StructuredWasmState σ :=
+    ⟨store, .running locals secondBody,
+      .label 0 locals.values [] :: firstFrame⟩
+  have preRun : atTime machine
+      ⟨store, .running locals
+        ([.localGet index, .const firstTag, .eq,
+          .iff 0 0 firstBody secondTest] ++ outer), frames⟩ 4 = .inr afterFirst := by
+    simpa [machine, afterFirst, miss, secondShape] using
+      scalarUInt8_test_exec isAtomic trace terminal classify mod env getAtomic
+        constAtomic eqAtomic (actual := actual) (tag := firstTag)
+        (thenBody := firstBody) (elseBody := secondTest) (rest := outer)
+        (frames := frames) found
+  have suffix : atTime machine afterFirst 4 = .inr afterSecond := by
+    simpa [machine, afterFirst, afterSecond, hit, secondShape] using
+      scalarUInt8_test_exec isAtomic trace terminal classify mod env getAtomic
+        constAtomic eqAtomic (actual := actual) (tag := secondTag)
+        (thenBody := secondBody) (elseBody := fallback) (rest := [])
+        (frames := firstFrame) found
+  have stable : ∀ i state next, machine i state = .inr next → ∀ j,
+      machine j state = .inr next := by
+    intro i state next edge j
+    exact success_at_time edge j
+  have combined := atTime_add_of_successes preRun suffix stable
+  simpa [machine, afterSecond] using combined
+
 /-- Source semantics selects the first exact tag from the two constructor
 alternatives when the scalar discriminator carries that tag. -/
 theorem source_scalarUInt8_twoCase_first
@@ -227,6 +310,38 @@ theorem source_scalarUInt8_twoCase_first
       .ok {st with control := .code scope body0} := by
     simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
       selected, notRef, Spec.need, LCNF.Alt.getCode,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simp [Spec.step, Spec.advance, ctrl, runCodeEq]
+
+/-- Source semantics selects the second exact tag only when the first tag
+differs; with a two-alternative list and no default, every other value fails
+the source case and is deliberately outside this branch theorem. -/
+theorem source_scalarUInt8_twoCase_second
+    {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32}
+    {scope : Spec.Scope .bits32} {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {value : UInt8}
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (selected : value.toNat = info1.cidx)
+    (different : info0.cidx ≠ info1.cidx)
+    (notRef : info1.isRef = false) :
+    Spec.step mod policy oracle st =
+      .inr {st with control := .code scope body1} := by
+  have altsArray : cases.alts =
+      #[.ctorAlt info0 body0, .ctorAlt info1 body1] :=
+    Array.toList_inj.mp alts
+  have tagMismatch : (info0.cidx == info1.cidx) = false := by
+    cases tagEq : (info0.cidx == info1.cidx) with
+    | false => rfl
+    | true => exact (different (beq_iff_eq.mp tagEq)).elim
+  have runCodeEq : Spec.runCode mod policy st scope (.cases cases) =
+      .ok {st with control := .code scope body1} := by
+    simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
+      selected, tagMismatch, notRef, Spec.need, LCNF.Alt.getCode,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   simp [Spec.step, Spec.advance, ctrl, runCodeEq]
 
