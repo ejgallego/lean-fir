@@ -1,4 +1,5 @@
 import FirTalos.ConcreteResolver
+import FirTalos.ConcreteRuntimeAlignment
 import FirTalos.GenericTargetMachine
 import FirTalos.Simulation
 
@@ -63,6 +64,207 @@ def HostReturnLaw (function : Wasm.HostFn Host) : Prop :=
   ∀ {before args values after},
     function.invoke before args = .Return values after →
       StoreObservationLaw before after
+
+/-- Per-slot successful-return observations for the exact host list produced
+by the concrete resolver. -/
+def ResolvedHostReturnLaw (hosts : FirTalos.Concrete.ResolvedHosts) : Prop :=
+  ∀ {index : Nat} {function : Wasm.HostFn Host},
+    hosts.env.funcs[index]? = some function → HostReturnLaw function
+
+theorem StoreObservationLaw.of_replaceHeap (before : Wasm.Store Host)
+    (heap : MemoryState) :
+    StoreObservationLaw before (replaceHeap (clearFailure before) heap) := by
+  apply StoreObservationLaw.of_same <;> simp [replaceHeap, clearFailure]
+
+/-- Natural literal imports change only the concrete heap on success. -/
+theorem naturalLiteralFn_return_law (value : Nat) :
+    HostReturnLaw (naturalLiteralFn value) := by
+  intro before args values after returned
+  cases args with
+  | nil =>
+      cases allocated : allocateNatural (clearFailure before).host.runtime.heap value with
+      | error failure =>
+          simp [naturalLiteralFn, naturalLiteralStep, allocated, trap] at returned
+      | ok result =>
+          cases result with
+          | mk heap word =>
+              simp only [naturalLiteralFn, naturalLiteralStep, allocated] at returned
+              rcases returned with ⟨_, rfl⟩
+              exact StoreObservationLaw.of_replaceHeap before heap
+  | cons arg rest =>
+      simp [naturalLiteralFn, naturalLiteralStep, trap] at returned
+
+/-- String literal imports change only the concrete heap on success. -/
+theorem stringLiteralFn_return_law (value : String) :
+    HostReturnLaw (stringLiteralFn value) := by
+  intro before args values after returned
+  cases args with
+  | nil =>
+      cases allocated : allocateString (clearFailure before).host.runtime.heap value with
+      | error failure =>
+          simp [stringLiteralFn, stringLiteralStep, allocated, trap] at returned
+      | ok result =>
+          cases result with
+          | mk heap word =>
+              simp only [stringLiteralFn, stringLiteralStep, allocated] at returned
+              rcases returned with ⟨_, rfl⟩
+              exact StoreObservationLaw.of_replaceHeap before heap
+  | cons arg rest =>
+      simp [stringLiteralFn, stringLiteralStep, trap] at returned
+
+/-- A successful constructor call only replaces the host heap; this covers
+arbitrary constructor layouts and all physical field lists. -/
+theorem allocCtorFn_return_law (info : Lean.Compiler.LCNF.CtorInfo)
+    (fieldKinds : Array AbiKind) (resultKind : AbiKind) :
+    HostReturnLaw (allocCtorFn info fieldKinds resultKind) := by
+  intro before args values after returned
+  simp only [allocCtorFn] at returned
+  unfold allocCtorStep at returned
+  split at returned
+  · cases decoded : decodeConstructorWords 0 args with
+    | error failure => simp [decoded, trap] at returned
+    | ok fields =>
+        cases allocated : allocateConstructor
+            (clearFailure before).host.runtime.heap info fields.toArray with
+        | error failure => simp [decoded, allocated, trap] at returned
+        | ok result =>
+            cases result with
+            | mk heap word =>
+                have resultEq : [.i32 (UInt32.ofNat word.value)] = values ∧
+                    replaceHeap (clearFailure before) heap = after := by
+                  simpa [decoded, allocated] using returned
+                rcases resultEq with ⟨_, rfl⟩
+                exact StoreObservationLaw.of_replaceHeap before heap
+  · simp [trap] at returned
+
+/-- Read-only object projections clear only the private failure marker. -/
+theorem objectProjFn_return_law (index : Nat) :
+    HostReturnLaw (objectProjFn index) := by
+  intro before args values after returned
+  unfold objectProjFn objectProjStep at returned
+  split at returned
+  · dsimp only at returned
+    split at returned
+    · cases returned
+      exact StoreObservationLaw.of_same rfl rfl
+    · simp [trap] at returned
+  · simp [trap] at returned
+  · simp [trap] at returned
+
+/-- USize projections also return the just-cleared input store. -/
+theorem usizeProjFn_return_law (index : Nat) :
+    HostReturnLaw (usizeProjFn index) := by
+  intro before args values after returned
+  unfold usizeProjFn usizeProjStep at returned
+  split at returned
+  · dsimp only at returned
+    split at returned
+    · cases returned
+      exact StoreObservationLaw.of_same rfl rfl
+    · simp [trap] at returned
+  · simp [trap] at returned
+  · simp [trap] at returned
+
+/-- Sharing tests inspect the host heap and preserve trace and world. -/
+theorem isSharedFn_return_law : HostReturnLaw isSharedFn := by
+  intro before args values after returned
+  unfold isSharedFn isSharedStep at returned
+  split at returned
+  · dsimp only at returned
+    split at returned
+    · cases returned
+      exact StoreObservationLaw.of_same rfl rfl
+    · simp [trap] at returned
+  · simp [trap] at returned
+  · simp [trap] at returned
+
+/-- Tag reads preserve observations on successful concrete returns. -/
+theorem getTagFn_return_law : HostReturnLaw getTagFn := by
+  intro before args values after returned
+  unfold getTagFn getTagStep at returned
+  split at returned
+  · dsimp only at returned
+    split at returned
+    · cases returned
+      exact StoreObservationLaw.of_same rfl rfl
+    · simp [trap] at returned
+  · simp [trap] at returned
+  · simp [trap] at returned
+
+/-- The resolver's supported literal imports have concrete heap-only return
+laws, with the selected function checked against its actual runtime key. -/
+theorem literalHostReturnLaw
+    {value : Lean.Compiler.LCNF.LitValue} {result : AbiKind}
+    {function : Wasm.HostFn Host}
+    (selected : FirTalos.Concrete.hostFn? (.literal value result) = some function) :
+    HostReturnLaw function := by
+  cases value with
+  | nat value =>
+      have functionEq : function = naturalLiteralFn value := by
+        exact (Option.some.inj (by simpa [FirTalos.Concrete.hostFn?] using selected)).symm
+      rw [functionEq]
+      intro before args values after returned
+      exact naturalLiteralFn_return_law value returned
+  | str value =>
+      have functionEq : function = stringLiteralFn value := by
+        exact (Option.some.inj (by simpa [FirTalos.Concrete.hostFn?] using selected)).symm
+      rw [functionEq]
+      intro before args values after returned
+      exact stringLiteralFn_return_law value returned
+  | uint8 value => simp [FirTalos.Concrete.hostFn?] at selected
+  | uint16 value => simp [FirTalos.Concrete.hostFn?] at selected
+  | uint32 value => simp [FirTalos.Concrete.hostFn?] at selected
+  | uint64 value => simp [FirTalos.Concrete.hostFn?] at selected
+  | usize value => simp [FirTalos.Concrete.hostFn?] at selected
+
+/-- Every constructor allocation host selected from an exact constructor
+runtime identity preserves the observations on successful return. -/
+theorem constructorHostReturnLaw
+    {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array AbiKind} {result : AbiKind}
+    {function : Wasm.HostFn Host}
+    (selected : FirTalos.Concrete.hostFn? (.allocCtor info fields result) = some function) :
+    HostReturnLaw function := by
+  have functionEq : function = allocCtorFn info fields result :=
+    (Option.some.inj (by simpa [FirTalos.Concrete.hostFn?] using selected)).symm
+  rw [functionEq]
+  intro before args values after returned
+  exact allocCtorFn_return_law info fields result returned
+
+/-- A successful external response appends exactly its event. The returned
+world is the response world, so no equal-length world claim is needed. -/
+theorem StoreObservationLaw.of_externalResponse (before : Wasm.Store Host)
+    (request : ConcreteExternalRequest) (response : ConcreteExternalResponse) :
+    StoreObservationLaw before
+      (replaceRuntime before
+        (before.host.runtime.applyExternalResponse request response)) := by
+  apply StoreObservationLaw.of_push (request.event response.value)
+  simp [replaceRuntime, clearFailure, ConcreteRuntimeState.applyExternalResponse]
+
+/-- Every successful concrete external function appends one actual request
+event, including an implementation that changes the heap and world. -/
+theorem externalFn_return_law (operation : ExternalOperation) (resultKind : AbiKind) :
+    HostReturnLaw (externalFn operation resultKind) := by
+  intro before args values after returned
+  change externalStep operation resultKind before args = .Return values after at returned
+  unfold externalStep at returned
+  cases decoded : decodePhysicalLanes 0 operation.signature.params.toList args with
+  | error failure => simp [decoded, trap] at returned
+  | ok concreteArgs =>
+      let request := concreteExternalRequest operation resultKind concreteArgs.toArray
+      cases called : before.host.externals.call request before.host.runtime with
+      | error failure =>
+          simp [decoded, request, ConcreteExternalImpl.invoke, called, trap] at returned
+      | ok response =>
+          by_cases laneMatches : response.value.valueType == resultKind.valueType
+          · have returnedEq : [physicalOfLane response.value] = values ∧
+                replaceRuntime before
+                  (before.host.runtime.applyExternalResponse request response) = after := by
+              simpa [decoded, request, ConcreteExternalImpl.invoke, called, laneMatches]
+                using returned
+            rcases returnedEq with ⟨_, rfl⟩
+            exact StoreObservationLaw.of_externalResponse before request response
+          · simp [decoded, request, ConcreteExternalImpl.invoke, called,
+              laneMatches, trap] at returned
 
 /-! The generic step proof below accepts a store-observation fact for each
 successful imported call. Concrete resolver lemmas later specialize that
@@ -140,12 +342,129 @@ theorem hostedAtomic_observation
 property used by the target machine. The exact module and resolved host env
 are parameters, so the premise cannot silently refer to a model host. -/
 def ImportedCallObservationLaw (mod : Wasm.Module) (env : Wasm.HostEnv Host) : Prop :=
-  ∀ {fuel id : Nat} {imp : Wasm.ImportDecl} {before after : Wasm.Store Host}
+  ∀ {id : Nat} {imp : Wasm.ImportDecl} {before after : Wasm.Store Host}
     {locals nextLocals : Wasm.Locals},
     mod.imports[id]? = some imp →
-    Wasm.execOne fuel mod before locals (.call id) env =
+    Wasm.execOne 1 mod before locals (.call id) env =
       .Fallthrough after nextLocals →
     StoreObservationLaw before after
+
+/-- The Wasm call dispatcher preserves the host function's returned store.
+This exposes the exact invocation arguments computed from the actual import
+signature and stack, without a parallel call model. -/
+theorem importedCall_observation_of_hostReturn
+    {mod : Wasm.Module} {env : Wasm.HostEnv Host}
+    {id : Nat} {imp : Wasm.ImportDecl} {function : Wasm.HostFn Host}
+    {before after : Wasm.Store Host} {locals nextLocals : Wasm.Locals}
+    (imported : mod.imports[id]? = some imp)
+    (selected : env.funcs[id]? = some function)
+    (returned : HostReturnLaw function)
+    (executed : Wasm.execOne 1 mod before locals (.call id) env =
+      .Fallthrough after nextLocals) : StoreObservationLaw before after := by
+  cases invoked : function.invoke before
+      (locals.values.take imp.params.length).reverse with
+  | Return values final =>
+      have chosen : function.invoke before
+          (locals.values.take imp.params.length).reverse = .Return values final := invoked
+      simp only [Wasm.execOne.eq_def, Wasm.run.eq_def, imported, selected, invoked] at executed
+      cases executed
+      exact returned chosen
+  | Trap final message =>
+      simp only [Wasm.execOne.eq_def, Wasm.run.eq_def, imported, selected, invoked] at executed
+      cases executed
+  | Throw final tag arguments =>
+      simp only [Wasm.execOne.eq_def, Wasm.run.eq_def, imported, selected, invoked] at executed
+      cases executed
+
+/-- Successful adaptation and concrete host resolution lift per-slot host
+return laws to the imported-call premise for the real target module/env. -/
+theorem resolvedImportedCallObservationLaw
+    {source : Fir.Wasm.Module} {target : AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (adapted : adapt source = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (returns : ResolvedHostReturnLaw hosts) :
+    ImportedCallObservationLaw target.wasmModule hosts.env := by
+  intro id imp before after locals nextLocals imported executed
+  obtain ⟨_, _, layout⟩ := adapt_preserves_module_layout adapted
+  have targetLength : target.wasmModule.imports.length = source.imports.size := by
+    rw [layout]
+    simp
+  have inSource : id < source.imports.size := by
+    have inTarget := (List.getElem?_eq_some_iff.mp imported).1
+    omega
+  let sourceImport := source.imports[id]'inSource
+  have sourceAt : source.imports[id]? = some sourceImport :=
+    Array.getElem?_eq_getElem inSource
+  obtain ⟨host, hostAt, keyMatches⟩ :=
+    FirTalos.Concrete.resolveHosts_import_key_at resolved sourceAt
+  have selected : hosts.env.funcs[id]? = some host.function := by
+    simpa [FirTalos.Concrete.ResolvedHosts.env] using
+      congrArg (Option.map FirTalos.Concrete.ResolvedHost.function) hostAt
+  exact importedCall_observation_of_hostReturn imported selected
+    (returns selected) executed
+
+/-- Operation-indexed facts for successful concrete runtime imports. These
+facts concern only the exact executable selected by the resolver; all
+external functions are handled separately below. -/
+def RuntimeHostReturnLaws : Prop :=
+  ∀ {operation : RuntimeOp} {function : Wasm.HostFn Host},
+    FirTalos.Concrete.hostFn? operation = some function → HostReturnLaw function
+
+/-- Resolve each source import slot back to its concrete executable. Runtime
+slots use the supplied operation law, while external slots inherit the
+append-only response law proved from the concrete implementation. -/
+theorem resolvedHostReturnLaw_of_runtimeReturns
+    {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (runtimeReturns : RuntimeHostReturnLaws) :
+    ResolvedHostReturnLaw hosts := by
+  intro index function selected
+  have count := FirTalos.Concrete.resolveHosts_preserves_import_count resolved
+  have inSource : index < source.imports.size := by
+    have inHosts : index < hosts.env.funcs.length :=
+      (List.getElem?_eq_some_iff.mp selected).1
+    simpa [FirTalos.Concrete.ResolvedHosts.env, count] using inHosts
+  let sourceImport := source.imports[index]'inSource
+  have sourceAt : source.imports[index]? = some sourceImport :=
+    Array.getElem?_eq_getElem inSource
+  obtain ⟨host, hostAt, _keyMatches⟩ :=
+    FirTalos.Concrete.resolveHosts_import_key_at resolved sourceAt
+  have functionEq : function = host.function := by
+    have selected' : some host.function = some function := by
+      simpa [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
+        using selected
+    exact (Option.some.inj selected').symm
+  cases sourceKey : sourceImport.key with
+  | runtime operation =>
+      obtain ⟨selectedHost, selectedAt, hostFnSelected, _signature⟩ :=
+        FirTalos.Concrete.resolveHosts_runtime_at resolved sourceAt sourceKey
+      have sameHost : selectedHost = host := by
+        exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
+      have hostFnAt : FirTalos.Concrete.hostFn? operation = some host.function := by
+        simpa [sameHost] using hostFnSelected
+      rw [functionEq]
+      intro before args values after returned
+      exact runtimeReturns hostFnAt returned
+  | external name =>
+      obtain ⟨types, resultKind, selectedHost, _typesSelected, _resultSelected,
+          _paramsSize, selectedAt, functionSelected⟩ :=
+        FirTalos.Concrete.resolveHosts_external_at resolved sourceAt sourceKey
+      have sameHost : selectedHost = host := by
+        exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
+      have functionSelected' : host.function = externalFn {
+          name
+          paramTypes := types.params
+          resultType := types.result
+          signature := sourceImport.signature } resultKind := by
+        simpa [sameHost] using functionSelected
+      rw [functionEq, functionSelected']
+      intro before args values after returned
+      exact externalFn_return_law {
+        name
+        paramTypes := types.params
+        resultType := types.result
+        signature := sourceImport.signature } resultKind returned
 
 
 /-- For the actual shared machine, all control/frame and direct-call steps
