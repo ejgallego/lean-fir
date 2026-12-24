@@ -152,12 +152,16 @@ theorem array_adapted {sm : Fir.Wasm.Module} {f : Function} {labels : List (Opti
     Bind.bind, Except.bind, pure, Except.pure, headerFlagsOffset, headerRefCountOffset, headerKindOffset,
     headerAux0Offset, headerAux1Offset, headerAux2Offset, headerAux3Offset]
 
-/-- What the checks accept. -/
-structure ArrayHeader (a : UInt32) (hdr : Header) : Prop where
+/-- The header of a live object, as the emitted checks accept it. -/
+structure LiveHeader (a : UInt32) (hdr : Header) : Prop where
   base : heapBase ≤ a.toNat
   aligned : a &&& UInt32.ofNat (Fir.Wasm.Concrete.target.heapAlignment - 1) = 0
   live : hdr.live = true
   count : hdr.persistent = true ↔ hdr.refCount = 0
+
+/-- The header of a live array. -/
+structure ArrayHeader (a : UInt32) (hdr : Header) : Prop extends LiveHeader a hdr where
+  most : hdr.aux1.toNat < 1073741824
   kind : hdr.kind = .opaque
   marker : hdr.aux0 = residentArrayMarker
   spare : hdr.aux3 = 0
@@ -165,7 +169,7 @@ structure ArrayHeader (a : UInt32) (hdr : Header) : Prop where
 
 /-- The two arms that check the count of an ordinary and of a persistent object. -/
 theorem wp_branch {hdr : Header} {a : UInt32} {x : Nat} (at_ : HeaderAt st.mem a hdr)
-    (ok : ArrayHeader a hdr) (local_ : locals.get x = some (.i32 a))
+    (ok : LiveHeader a hdr) (local_ : locals.get x = some (.i32 a))
     (next : Q (.Fallthrough st { locals with values := vs })) :
     Wasm.wp module (if (if hdr.flags = liveFlag then (1 : UInt32) else 0) ≠ 0 then
         [.localGet x, .load32 (UInt32.ofNat (4 * 2)), .const 0, .eq, .iff 0 0 [.unreachable] []]
@@ -198,17 +202,29 @@ theorem wp_branch {hdr : Header} {a : UInt32} {x : Nat} (at_ : HeaderAt st.mem a
     rw [Wasm.wp_nil]
     exact next
 
-theorem wp_requireArray {hdr : Header} {a : UInt32} {x : Nat} (at_ : HeaderAt st.mem a hdr)
-    (ok : ArrayHeader a hdr) (local_ : locals.get x = some (.i32 a))
+/-- The checks that an address holds a live object. -/
+def requireLiveProgram (x : Nat) : Wasm.Program := [
+  .localGet x, .const (UInt32.ofNat heapBase), .ltU, .const 0, .eq, .iff 0 0 [] [.unreachable],
+  .localGet x, .const (UInt32.ofNat (Fir.Wasm.Concrete.target.heapAlignment - 1)), .and, .const 0, .eq,
+  .iff 0 0 [] [.unreachable],
+  .localGet x, .load32 (UInt32.ofNat (4 * 1)), .const liveFlag, .eq,
+  .iff 0 0
+    [.localGet x, .load32 (UInt32.ofNat (4 * 2)), .const 0, .eq, .iff 0 0 [.unreachable] []]
+    [.localGet x, .load32 (UInt32.ofNat (4 * 1)), .const (persistentFlag + liveFlag), .eq,
+      .iff 0 0 [] [.unreachable],
+      .localGet x, .load32 (UInt32.ofNat (4 * 2)), .iff 0 0 [.unreachable] []]]
+
+theorem wp_requireLive {hdr : Header} {a : UInt32} {x : Nat} (at_ : HeaderAt st.mem a hdr)
+    (ok : LiveHeader a hdr) (local_ : locals.get x = some (.i32 a))
     (next : Wasm.wp module rest Q st { locals with values := vs } env) :
-    Wasm.wp module (requireArrayProgram x ++ rest) Q st { locals with values := vs } env := by
+    Wasm.wp module (requireLiveProgram x ++ rest) Q st { locals with values := vs } env := by
   have get (l : List Wasm.Value) : ({ locals with values := l } : Wasm.Locals).get x = some (.i32 a) := by
     simpa using local_
   have base : ¬ a < UInt32.ofNat heapBase := by
     rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by decide)]
     exact Nat.not_lt.mpr ok.base
   have flags : hdr.words[1]? = some hdr.flags := rfl
-  simp only [requireArrayProgram, List.cons_append, List.nil_append]
+  simp only [requireLiveProgram, List.cons_append, List.nil_append]
   simp only [Wasm.wp_localGet_cons, get, Wasm.wp_const_cons, Wasm.wp_ltU_cons, base, ite_false,
     Wasm.wp_eq_cons, ite_true]
   refine wp_unless (by decide) ?_
@@ -218,7 +234,24 @@ theorem wp_requireArray {hdr : Header} {a : UInt32} {x : Nat} (at_ : HeaderAt st
   refine wp_unless (by decide) (wp_field at_ local_ flags ?_)
   simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons]
   apply Wasm.wp_iff_cons rfl
-  refine wp_branch (hdr := hdr) at_ ok local_ ?_
+  exact wp_branch (hdr := hdr) at_ ok local_ next
+
+/-- The checks that a live object is an array. -/
+def arrayChecks (x : Nat) : Wasm.Program := [
+  .localGet x, .load32 (UInt32.ofNat (4 * 0)), .const Fir.Wasm.Concrete.ObjectKind.opaque.code, .eq,
+  .iff 0 0 [] [.unreachable],
+  .localGet x, .load32 (UInt32.ofNat (4 * 4)), .const residentArrayMarker, .eq, .iff 0 0 [] [.unreachable],
+  .localGet x, .load32 (UInt32.ofNat (4 * 7)), .iff 0 0 [.unreachable] [],
+  .localGet x, .load32 (UInt32.ofNat (4 * 6)), .localGet x, .load32 (UInt32.ofNat (4 * 5)), .ltU,
+  .iff 0 0 [.unreachable] []]
+
+theorem wp_requireArray {hdr : Header} {a : UInt32} {x : Nat} (at_ : HeaderAt st.mem a hdr)
+    (ok : ArrayHeader a hdr) (local_ : locals.get x = some (.i32 a))
+    (next : Wasm.wp module rest Q st { locals with values := vs } env) :
+    Wasm.wp module (requireArrayProgram x ++ rest) Q st { locals with values := vs } env := by
+  rw [show requireArrayProgram x = requireLiveProgram x ++ arrayChecks x from rfl, List.append_assoc]
+  refine wp_requireLive at_ ok.toLiveHeader local_ ?_
+  simp only [arrayChecks, List.cons_append, List.nil_append]
   refine wp_field at_ local_ (i := 0) rfl ?_
   simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons, ok.kind, ite_true]
   refine wp_unless (by decide) (wp_field at_ local_ (i := 4) rfl ?_)
@@ -281,6 +314,40 @@ theorem usize_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat} {hdr 
 open Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm.Concrete.SpecHeap
 
+/-- A mapped live cell has a header that the emitted checks accept. -/
+theorem liveHeader {tables : ClosureTables} {s : MemoryState} {am : AddrMap} {h : Heap .bits32}
+    {l : Location} {a : Word32} {c : HeapCell .bits32}
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am) (map : am l = some a)
+    (cell : h[l]? = some c) (live : c.live = true) :
+    ∃ hdr, s.readLiveHeader a = .ok hdr ∧ hdr.ExactWords s.memory a ∧
+      a.value + headerBytes ≤ s.memory.size ∧ a.value + hdr.allocationBytes.toNat ≤ s.memory.size ∧
+      LiveHeader (UInt32.ofNat a.value) hdr ∧ ObjectRel tables s am a hdr c := by
+  obtain ⟨hdr, read, _, count, obj⟩ := rel.1.at_live cell live map
+  obtain ⟨base, exact, zero⟩ := canonical.header l c a hdr cell live map read
+  obtain ⟨heap, _, alive, minimum, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+  have word : (UInt32.ofNat a.value).toNat = a.value :=
+    UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
+  refine ⟨hdr, read, exact, Nat.le_trans (Nat.add_le_add_left minimum _) inside, inside,
+    ⟨by rw [word]; exact base, ?_, alive, ⟨zero, fun z => ?_⟩⟩, obj⟩
+  · have aligned : a.value % 8 = 0 := by
+      unfold Word32.classify at heap
+      split at heap <;> try cases heap
+      split at heap <;> try cases heap
+      split at heap
+      · assumption
+      · cases heap
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_and, word]
+    exact (Nat.and_two_pow_sub_one_eq_mod a.value 3).trans aligned
+  · obtain ⟨persistent, frozen, cases_⟩ := count
+    rcases cases_ with ⟨p, _⟩ | ⟨_, fr⟩ | ⟨_, _, one, _, eq⟩
+    · rw [persistent, p]
+    · rw [fr, Header.isFrozen_iff, z] at frozen
+      exact absurd frozen (by decide)
+    · rw [z] at eq
+      simp at eq
+      omega
+
 theorem arrayHeader {tables : ClosureTables} {s : MemoryState} {am : AddrMap} {h : Heap .bits32}
     {l : Location} {a : Word32} {n : Nat} {f : Nat → Option ConcreteValue}
     (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am) (map : am l = some a)
@@ -288,40 +355,22 @@ theorem arrayHeader {tables : ClosureTables} {s : MemoryState} {am : AddrMap} {h
     ∃ hdr, s.readLiveHeader a = .ok hdr ∧ hdr.aux1.toNat = n ∧ hdr.ExactWords s.memory a ∧
       a.value + headerBytes ≤ s.memory.size ∧ ArrayHeader (UInt32.ofNat a.value) hdr := by
   obtain ⟨c, cell, live⟩ := rel.2 l a map
-  obtain ⟨hdr, read, _, count, obj⟩ := rel.1.at_live cell live map
-  obtain ⟨base, exact, zero⟩ := canonical.header l c a hdr cell live map read
-  obtain ⟨heap, _, alive, minimum, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
-  have word : (UInt32.ofNat a.value).toNat = a.value :=
-    UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
+  obtain ⟨hdr, read, exact, bound, _, header, obj⟩ := liveHeader rel canonical map cell live
   unfold arrayBlock at block
   rw [read] at block
   have isOpaque : hdr.kind = .opaque ∧ hdr.aux1.toNat = n := by
     cases kind : hdr.kind <;> simp [kind] at block
     exact ⟨rfl, block.1⟩
-  refine ⟨hdr, read, isOpaque.2, exact, Nat.le_trans (Nat.add_le_add_left minimum _) inside, ?_⟩
+  refine ⟨hdr, read, isOpaque.2, exact, bound, ?_⟩
   cases o : c.object with
   | array xs =>
     simp only [ObjectRel, o] at obj
-    obtain ⟨kind, marker, size, capacity, spare, _⟩ := obj
-    refine ⟨by rw [word]; exact base, ?_, alive, ⟨zero, fun z => ?_⟩, kind, marker, spare, size ▸ capacity⟩
-    · have aligned : a.value % 8 = 0 := by
-        unfold Word32.classify at heap
-        split at heap <;> try cases heap
-        split at heap <;> try cases heap
-        split at heap
-        · assumption
-        · cases heap
-      apply UInt32.toNat_inj.mp
-      rw [UInt32.toNat_and, word]
-      exact (Nat.and_two_pow_sub_one_eq_mod a.value 3).trans aligned
-    · obtain ⟨persistent, frozen, cases_⟩ := count
-      rcases cases_ with ⟨p, _⟩ | ⟨_, fr⟩ | ⟨_, _, one, _, eq⟩
-      · rw [persistent, p]
-      · rw [fr, Header.isFrozen_iff, z] at frozen
-        exact absurd frozen (by decide)
-      · rw [z] at eq
-        simp at eq
-        omega
+    obtain ⟨kind, marker, size, capacity, spare, bytes, _⟩ := obj
+    refine { header with most := ?_, kind, marker, spare, size := size ▸ capacity }
+    have top := hdr.allocationBytes.toNat_lt
+    rw [bytes] at top
+    simp only [residentArrayAllocationBytes, align8, headerBytes, Fir.Wasm.Concrete.target] at top
+    omega
   | ctor x =>
     simp only [ObjectRel, o] at obj
     obtain ⟨hdr', read', kind, _⟩ := obj.header

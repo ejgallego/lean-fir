@@ -25,12 +25,12 @@ variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {st : Wa
 /-- The call at the end of an owned read, in a module that has the helper. -/
 theorem share_runs {sm : Fir.Wasm.Module} {ti : Wasm.Function} {inc : Nat} {tables : ClosureTables}
     {h : Heap .bits32} {s t : MemoryState} {am : AddrMap} {w z : Nat} {c x : ConcreteValue}
-    {event : Option Observed} {v : Word32} (rel : LiveMappedHeapRel tables h s am)
+    {event : Option Observed} {v : Word32} {r : Option String} (rel : LiveMappedHeapRel tables h s am)
     (canonical : CanonicalHeaders h s am) (memory : ResidentMemoryRel s st.mem) (word : c = .word32 v)
-    (val : ∃ y, SpecValueRel am c y ∧ y.matchesType .tobject = true) (answer : arrayAnswer s w (.item false c none) = .ok x t z event)
+    (val : ∃ y, SpecValueRel am c y ∧ y.matchesType .tobject = true) (answer : arrayAnswer s w (.item false c r) = .ok x t z event)
     (once_ : FirTalos.function sm once = .ok ti) (notImport : module.imports[inc]? = none)
     (found : module.funcs[inc - module.imports.length]? = some ti) :
-    z = w ∧ event = none ∧ x = .word32 v ∧ ∀ tail, Wasm.TerminatesWith env module inc st
+    z = w ∧ event = r.map .report ∧ x = .word32 v ∧ ∀ tail, Wasm.TerminatesWith env module inc st
       (.i32 (UInt32.ofNat v.value) :: tail)
       (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem) := by
   subst word
@@ -38,7 +38,7 @@ theorem share_runs {sm : Fir.Wasm.Module} {ti : Wasm.Function} {inc : Nat} {tabl
   split at answer
   case h_2 => cases answer
   next t' run =>
-  simp only [Option.map_none, TargetReply.ok.injEq] at answer
+  simp only [TargetReply.ok.injEq] at answer
   obtain ⟨rfl, rfl, rfl, rfl⟩ := answer
   refine ⟨rfl, rfl, rfl, fun tail => incrementOnce_runs once_ notImport found memory (fun hdr read => ?_) run⟩
   have heap := (MemoryState.PrefixExtension.readLiveHeader_facts s v hdr read).1
