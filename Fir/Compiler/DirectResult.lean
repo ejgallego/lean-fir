@@ -20,7 +20,7 @@ private theorem roots_add_count_ge (roots : Spec.Roots) (value : Spec.Value .bit
       cases borrow with
       | true => simp [Spec.Roots.add, locEq]
       | false =>
-          simp only [Spec.Roots.add, locEq, Bool.false_eq_true, if_false]
+          simp only [Spec.Roots.add, locEq, Bool.false_eq_true, ite_false]
           rw [List.count_cons]
           split <;> omega
 
@@ -52,14 +52,14 @@ private theorem outgoing_le_noSlots (heap : Spec.Heap .bits32)
     (slots : Spec.OpenSlots) (i l : Spec.Location) :
     Spec.outgoing slots i l heap[i]? ≤ Spec.outgoing Spec.noSlots i l heap[i]? := by
   cases cell : heap[i]? with
-  | none => simp [Spec.outgoing, cell]
+  | none => simp [Spec.outgoing]
   | some c =>
       by_cases live : c.live = true
-      · simp only [Spec.outgoing, cell, live, if_pos]
+      · simp only [Spec.outgoing, live, ite_eq_left]
         apply List.countP_mono_left
         intro j _ present
         exact Bool.right_eq_true_of_and_eq_true present
-      · simp [Spec.outgoing, cell, live]
+      · simp [Spec.outgoing, live]
 
 private theorem sum_map_mono (indices : List Nat) (f g : Nat → Nat)
     (step : ∀ i, f i ≤ g i) :
