@@ -1,11 +1,10 @@
-import FirTalos.HostedCachePublication
-import FirTalos.HostedCacheCallee
+import FirTalos.HostedCacheReturnImage
 
 /-!
 # A closed lazy call through a terminating initializer
 
 The recursive obligation begins at the actual internal entry and ends at its
-return to the guard. It does not assume publication or caller resumption.
+reached return instruction. It does not assume publication or caller resumption.
 -/
 
 namespace FirTalos.HostedSteps
@@ -61,6 +60,7 @@ theorem CodeImage.advanceCacheGeneralMiss
     (localCount : wasmFn.locals.length = callee.locals.size)
     (internal : callIndex? source (.declaration name) = some (source.imports.size + idx))
     (functionAt : target.wasmModule.funcs[idx]? = some wasmFn)
+    (abi : impureTypeToAbiKind? ty = some kind) (used : ty ≠ .erased)
     (evaluator : ∀ (s : CacheSite mod tables seed ctx source fn labels stack outer frames
         sc d tail rt before name slot kind) (after : StructuredWasmState Host),
       let src : Spec.State .bits32 := ⟨.code {result := some ty} body,
@@ -72,8 +72,22 @@ theorem CodeImage.advanceCacheGeneralMiss
       CodeImage mod tables s.am calleeCtx source callee [] [] (functionTerminal source callee)
         (.call 1 s.ls.values s.ls s.continuation :: s.guardLabel :: frames)
         view rel src after →
-      Nonempty (CacheReturn s view rel ty saved entry input oracle
-        (returnMachine cache trap target.wasmModule hosts.env) start (n + 2) (time + 3))) :
+      ∃ i j st a lc residual inner scope y ret value persisted,
+        n + 2 ≤ i ∧ time + 3 ≤ j ∧
+        Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+          (Spec.start mod entry input.args input.rt) i = .inr st ∧
+        atTime (returnMachine cache trap target.wasmModule hosts.env) start j = .inr a ∧
+        CodeImage mod tables s.am calleeCtx source callee lc [] residual
+          (inner ++ (.call 1 s.ls.values s.ls s.continuation :: s.guardLabel :: frames))
+          view rel st a ∧
+        st.control = .code scope (.return y) ∧
+        st.frames = .cache name :: .bind sc d.fvarId ty tail :: saved ∧
+        Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr ret ∧
+        KeepsResult scope ∧ scope.get y = .ok value ∧
+        Spec.checkedValue value ty = .ok value ∧
+        Spec.persistAt st.rt.heap.size st.rt.heap value = .ok persisted ∧
+        EmptySlot a.store name slot kind ∧
+        a.store.host.closureDescriptors = tables.descriptors ∧ AllLabels inner) :
     ∃ n' time' v c next after am,
       let src : Spec.State .bits32 :=
         ⟨.code (Spec.boundScope sc d.fvarId v) tail,saved,next⟩
@@ -96,7 +110,11 @@ theorem CodeImage.advanceCacheGeneralMiss
   obtain ⟨ls,src,tgt,image⟩ := CodeImage.enter_nullary compiled emitted bodyEq params arity
     resultArity localCount s.evaluatorAt callIndex imports noImport functionAt
     started atCall (.refl _) s.heap s.charge current.trace current.world
-  obtain ⟨r⟩ := evaluator s _ src tgt image
+  obtain ⟨i,j,st,a,lc,residual,inner,scope,y,ret,value,persisted,hi,hj,srcAt,tgtAt,
+    img,ctrl,fs,step,kept,read,typed,persist,slotFree,descriptors,valid⟩ :=
+    evaluator s _ src tgt image
+  obtain ⟨r⟩ := CacheReturn.ofReturnImage (s := s) img ctrl fs srcAt step kept read typed
+    abi used persist slotFree descriptors valid tgtAt hi hj
   obtain ⟨next,after,src',global,_,tgt',warm,image'⟩ := r.resume call adapted resolved
   have := r.sourceLater
   have := r.later
