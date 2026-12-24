@@ -218,8 +218,8 @@ def initialFixtures : List CorpusFixture := [
     args := #[.usize 4294967295] },
   { name := "ctor-projection", program := abiCtorProjectionProgram },
   { name := "case", program := abiCaseProgram },
-  { name := "promoted-tag-case", program := promotedObjectTagCaseProgram,
-    args := #[.object (.tagged (UInt64.ofNat UInt32.size))] },
+  { name := "max-immediate-tag-case", program := promotedObjectTagCaseProgram,
+    args := #[.object (.tagged (UInt64.ofNat maxTaggedPayload))] },
   { name := "default-case", program := abiDefaultCaseProgram },
   { name := "mutation", program := abiMutationProgram },
   { name := "object-mutation", program := abiObjectMutationProgram },
@@ -595,6 +595,7 @@ private def isManifestError : Except String Lean.Json → Bool
 -- Explicit tags must be immediately representable, including in nested fields.
 #guard (Manifest.argumentJson .tagged (.object (.tagged 2147483647))).isOk
 #guard isManifestError <| Manifest.argumentJson .tagged (.object (.tagged 2147483648))
+#guard isManifestError <| Manifest.argumentJson .tobject (.object (.tagged (UInt64.ofNat UInt32.size)))
 #guard isManifestError <| Manifest.argumentJsonWithRuntime {} .tobject
   (.object (.tagged 2147483648))
 #guard isManifestError <| Manifest.runtimeJson

@@ -106,3 +106,9 @@ probe passes `nat(2147483648)` and `tagged(2147483647)` through the compiled
 `firstNat` entry and checks the heap result. A focused replay using this
 initial runtime returned 2147483649 from resident `Nat.add` with operand 1.
 The resident numeric suite still tests rejection of the obsolete marker.
+
+The first full artifact run after adding the bound exposed an old invocation
+fixture using `UInt32.size`. The manifest corpus now exercises the maximum
+representable tag and checks rejection of that earlier payload. The direct
+resident object-case test still checks the wide comparison independently
+of manifest construction.
