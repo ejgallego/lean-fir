@@ -4797,6 +4797,6 @@ theorem smallRun_transport_resetReuse
         rw [Spec.atTime, hAtJ]; exact hStopStep
       have hStop := spec_stopped hAtNext hj
       rw [hAtK] at hStop; cases hStop
-  exact (small k s hAtK2).1
+  exact small.heap hAtK2
 
 end FirTalos.HostedSteps

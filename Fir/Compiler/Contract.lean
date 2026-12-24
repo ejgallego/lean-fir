@@ -411,16 +411,18 @@ theorem relatedStart_exists {backend : TargetBackend .bits32}
     by simpa using len.symm,fun i a b => hx i (by simpa using b) (by simpa using a)⟩
 /-! ## 2. Host functions and private primitives -/
 
-/-- Bytes of an object in Wasm32, an upper bound. -/
+/-- Bytes of an object in Wasm32, an upper bound. Arrays and byte arrays grow by
+doubling, so each element is charged twice. `reservedBytes` covers a capacity
+that the program asks for. -/
 def objectBytes : Spec.HeapObject .bits32 → Nat
   | .ctor c => headerBytes + 4 * (c.objectFields.size + c.usizeFields.size) + c.scalarBytes.size + 8
   | .closure _ _ xs => align8 (headerBytes + captureSlotBytes * xs.size)
-  | .array xs => headerBytes + 4 * xs.size + 16
+  | .array xs => headerBytes + 8 * xs.size + 16
   | .boxed _ | .opaque _ => headerBytes + 16
   | .string s => headerBytes + s.utf8ByteSize + 16
   | .natural n => headerBytes + Nat.log2 n / 8 + 16
   | .integer i => headerBytes + Nat.log2 i.natAbs / 8 + 16
-  | .byteArray b => headerBytes + b.size + 16
+  | .byteArray b => headerBytes + 2 * b.size + 16
 
 /-- A descriptor with one slot per capture incurs exactly the block charged
 by the closure allocator, including alignment. -/
@@ -431,6 +433,30 @@ theorem objectBytes_closure (f : Name) (arity : Nat) (xs : Array (Spec.Value .bi
 
 /-- Total allocation. Locations are never reused, so freed cells count too. -/
 def heapBytes (h : Spec.Heap .bits32) : Nat := h.foldl (fun n c => n + objectBytes c.object) 0
+
+/-- Bytes per slot of the primitives whose last argument asks for a capacity. -/
+def slotBytes : Name → Nat
+  | ``Array.mkEmpty | ``Array.emptyWithCapacity => 4
+  | ``ByteArray.emptyWithCapacity => 1
+  | _ => 0
+
+def askedCount : Spec.ObservableValue .bits32 → Nat
+  | .tagged n | .natural n => n
+  | _ => 0
+
+/-- Memory that a call reserves beyond its result. The source heap does not
+record it, since the result is an empty array for every capacity. -/
+def reservedBytes (f : Name) (args : Array (Spec.ObservableValue .bits32)) : Nat :=
+  slotBytes f * (args.back?.elim 0 askedCount)
+
+/-- What a request reserves, for its arguments in `h`. -/
+def requestBytes (h : Spec.Heap .bits32) (req : Spec.Request .bits32) : Nat :=
+  match req.args.mapM (Spec.observe h) with
+  | .ok xs => reservedBytes req.name xs
+  | .error _ => 0
+
+/-- What a run has reserved. The source trace records every call. -/
+def traceBytes (t : Array (Spec.Event .bits32)) : Nat := t.foldl (fun n e => n + reservedBytes e.name e.args) 0
 
 inductive TargetReply where
   | ok (result : ConcreteValue) (mem : MemoryState) (world : Nat)
@@ -465,18 +491,18 @@ def OracleRel (m : Spec.Module) (HeapRel : HeapRelation)
           else event? = none)
 
 /-- This host runs out of memory only when the memory above the cursor cannot
-hold the growth of the source heap, and allocates no more memory than the
-source heap grows. Without the second condition a healthy host could fill the
-address space. -/
+hold the growth of the source heap and the capacity that the call asks for, and
+allocates no more memory than that. Without the second condition a healthy host
+could fill the address space. -/
 def Frugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle .bits32)
     (tgt : TargetOracle) : Prop :=
   ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
     (∀ v h' w' r, src req h w = .ok v h' w' r →
-      mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h →
+      mem.heapCursor + heapBytes h' + requestBytes h req ≤ wordModulus + heapBytes h →
       ∀ e, tgt req.name tArgs mem w ≠ .exhausted e) ∧
     ∀ v h' w' r x mem' z e, src req h w = .ok v h' w' r → tgt req.name tArgs mem w = .ok x mem' z e →
-      mem'.heapCursor + heapBytes h ≤ mem.heapCursor + heapBytes h'
+      mem'.heapCursor + heapBytes h ≤ mem.heapCursor + heapBytes h' + requestBytes h req
 
 /-- The meaning of the private primitives: Lean's definitions, as functions of
 the contents of the arguments. This is one fixed table for all programs. -/
@@ -515,8 +541,13 @@ def reportBytes (m : Spec.Module) (t : Array (Spec.Event .bits32)) : Nat :=
 
 def SmallRun (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput) : Prop :=
   ∀ n s, Spec.atTime m (Spec.stickyRcPolicy .bits32) src (Spec.start m entry input.args input.rt) n = .inr s →
-    heapBytes s.rt.heap ≤ floorBytes ∧ s.frames.length ≤ floorDepth ∧
+    heapBytes s.rt.heap + traceBytes s.rt.trace ≤ floorBytes ∧ s.frames.length ≤ floorDepth ∧
     reportBytes m s.rt.trace ≤ floorReportBytes
+
+theorem SmallRun.heap {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {entry : Name} {input : SourceInput}
+    (small : SmallRun m src entry input) {n s} (at_ : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
+      (Spec.start m entry input.args input.rt) n = .inr s) : heapBytes s.rt.heap ≤ floorBytes :=
+  Nat.le_trans (Nat.le_add_right ..) (small n s at_).1
 
 /-- Values that a closure slot of the given kind can hold. -/
 def captureFits : Fir.Wasm.AbiKind → Spec.Value .bits32 → Bool

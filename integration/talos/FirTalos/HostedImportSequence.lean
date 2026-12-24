@@ -1,4 +1,5 @@
 import FirTalos.HostedOracleRelated
+import Fir.Compiler.HeapHeadroom
 
 /-!
 # Sequences of returning public imports
@@ -92,7 +93,7 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       (selected : env.funcs[id]? = some (externalFn op k))
       (arity : imp.params.length = 1) (resultArity : imp.results.length = 1)
       (reply : src q rt.heap rt.world = .ok v h' w' report)
-      (fits : heapBytes h' ≤ limit)
+      (fits : heapBytes h' + (traceBytes rt.trace + reservedBytes q.name xs) ≤ limit)
       (visible : (q.publicIO || report.isSome) = true)
       (inputs : q.args.mapM (Spec.observe rt.heap) = .ok xs)
       (output : Spec.observe h' v = .ok r)
@@ -102,7 +103,8 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       PublicCalls m src wm env limit rt a ((id, q) :: ids) last result
 
 /-- Each actual source external reply costs one target step. All earlier public observations
-are retained. The bound on heap growth is cumulative over the whole run. -/
+are retained. The bound on heap growth is cumulative over the whole run, and
+includes the capacity that the recorded calls asked for. -/
 theorem PublicCalls.run
     {m : Spec.Module} {H : HeapRelation} {src : Spec.ExternalOracle .bits32}
     {oracle : TargetOracle} {wm : Wasm.Module} {env : Wasm.HostEnv Host} {limit : Nat}
@@ -121,7 +123,8 @@ theorem PublicCalls.run
     (frames : List FirTalos.Correctness.StructuredWasmFrame)
     {am : AddrMap} {store : Wasm.Store Host} {c : ConcreteValue} {time : Nat}
     (heap : H rt.heap store.host.runtime.heap am) (value : SpecValueRel am c v)
-    (room : store.host.runtime.heap.heapCursor + limit ≤ wordModulus + heapBytes rt.heap)
+    (room : store.host.runtime.heap.heapCursor + limit ≤
+      wordModulus + heapBytes rt.heap + traceBytes rt.trace)
     (world : store.host.runtime.world = rt.world)
     (adapter : store.host.externals = externalImplOfOracle oracle)
     (trace : store.host.runtime.trace.map (services.observe oracle) =
@@ -138,8 +141,8 @@ theorem PublicCalls.run
           rest, frames⟩ ∧
       am.Extends am' ∧ H last.heap final.host.runtime.heap am' ∧
       SpecValueRel am' out result ∧
-      final.host.runtime.heap.heapCursor + heapBytes rt.heap ≤
-        store.host.runtime.heap.heapCursor + heapBytes last.heap ∧
+      final.host.runtime.heap.heapCursor + heapBytes rt.heap + traceBytes rt.trace ≤
+        store.host.runtime.heap.heapCursor + heapBytes last.heap + traceBytes last.trace ∧
       final.host.externals = externalImplOfOracle oracle ∧
       final.host.runtime.world = last.world ∧
       final.host.runtime.trace.map (services.observe oracle) = publicObservedTrace m last.trace := by
@@ -158,6 +161,8 @@ theorem PublicCalls.run
       have : i = 0 := by omega
       subst i
       simpa using value
+    have asked : requestBytes rt.heap q = reservedBytes q.name xs := by
+      simp only [requestBytes, inputs]
     have decode : decodePhysicalLanes 0 op.signature.params.toList
         [physicalOfLane c.toLaneValue] = .ok [c.toLaneValue] := by
       rw [kinds]
@@ -167,7 +172,7 @@ theorem PublicCalls.run
         store { ls with values := physicalOfLane c.toLaneValue :: below }
         [physicalOfLane c.toLaneValue] below [c.toLaneValue]
         (ids.map (fun p => Wasm.Instruction.call p.1) ++ rest) frames time admissible related frugal
-        (by omega) well owns closed reply visible inputs output name abi heap world argRel adapter
+        (by rw [asked]; omega) well owns closed reply visible inputs output name abi heap world argRel adapter
         (by
           intro out mem event ok
           apply observe (concreteExternalRequest op k [c.toLaneValue].toArray)
@@ -175,9 +180,15 @@ theorem PublicCalls.run
           change oracle op.name _ _ _ = _
           rw [name, world]
           exact ok) imported selected arity rfl decode resultArity
+    rw [asked] at charge
     obtain ⟨suffix, final, out, am', run, ext', preserved, rel, bound, finish, same, events⟩ :=
       ih (time := time + 1) heap' val'
-        (by change next.host.runtime.heap.heapCursor + limit ≤ wordModulus + heapBytes h'; omega)
+        (by
+          change next.host.runtime.heap.heapCursor + limit ≤
+            wordModulus + heapBytes h' + traceBytes (rt.trace.push _)
+          rw [Fir.Wasm.Concrete.SpecHeap.traceBytes_push]
+          dsimp only
+          omega)
         world' adapter'
         (by
           have vis := visible_call (xs := xs) (r := r) (w := w') well visible
@@ -193,8 +204,10 @@ theorem PublicCalls.run
       rw [call]
       exact suffix
     refine ⟨final, out, am', run, ext.trans ext', preserved, rel, ?_, finish, same, events⟩
-    change final.host.runtime.heap.heapCursor + heapBytes h' ≤
-      next.host.runtime.heap.heapCursor + heapBytes last.heap at bound
+    change final.host.runtime.heap.heapCursor + heapBytes h' + traceBytes (rt.trace.push _) ≤
+      next.host.runtime.heap.heapCursor + heapBytes last.heap + traceBytes last.trace at bound
+    rw [Fir.Wasm.Concrete.SpecHeap.traceBytes_push] at bound
+    dsimp only at bound
     omega
 
 

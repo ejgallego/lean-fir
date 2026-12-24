@@ -271,7 +271,7 @@ theorem meetsContract_of_outcome
     · obtain ⟨within,_,_,srcOracle,_,_,small⟩ := headroom
       obtain ⟨n,final⟩ := exec v typed src.rt srcOracle
       rw [← args] at final
-      exact (Nat.not_le_of_lt (lack within)) (small n _ final).1
+      exact (Nat.not_le_of_lt (lack within)) (small.heap final)
   · intro src dst legal start tr w e cut
     exact hostedModel.cut_real cut
 

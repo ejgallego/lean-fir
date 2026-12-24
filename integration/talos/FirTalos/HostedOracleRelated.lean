@@ -48,7 +48,8 @@ theorem externalImport_targetStep_of_related
     (frames : List FirTalos.Correctness.StructuredWasmFrame) (n : Nat)
     (admissible : Spec.ExternalOracle.Admissible m src)
     (related : OracleRel m H src oracle) (frugal : Frugal m H src oracle)
-    (room : store.host.runtime.heap.heapCursor + heapBytes h' ≤ wordModulus + heapBytes rt.heap)
+    (room : store.host.runtime.heap.heapCursor + heapBytes h' + requestBytes rt.heap q ≤
+      wordModulus + heapBytes rt.heap)
     (well : q.wellFormed m)
     (owns : Spec.Ownership m rt (Spec.requestRoots caller q) o)
     (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l)
@@ -82,7 +83,7 @@ theorem externalImport_targetStep_of_related
           [physicalOfLane c.toLaneValue] ++ below } rest, frames⟩ ∧
       am.Extends am' ∧ H h' final.host.runtime.heap am' ∧ SpecValueRel am' c v ∧
       final.host.runtime.heap.heapCursor + heapBytes rt.heap ≤
-        store.host.runtime.heap.heapCursor + heapBytes h' ∧
+        store.host.runtime.heap.heapCursor + heapBytes h' + requestBytes rt.heap q ∧
       final.host.externals = externalImplOfOracle oracle ∧
       final.host.runtime.world = w' ∧
       final.host.runtime.trace = store.host.runtime.trace.push

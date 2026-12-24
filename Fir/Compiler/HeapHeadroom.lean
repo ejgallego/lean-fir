@@ -33,7 +33,7 @@ theorem HeapRel.roomy_start {backend : TargetBackend .bits32} {m : Spec.Module}
     ∃ init, RelatedStart (HeapRel tables) art input init ∧
       WithinCharge init.state.mem input.rt.heap ∧
       init.state.mem.heapCursor ≤ heapBase + floorBytes := by
-  have limit : heapBytes input.rt.heap ≤ floorBytes := (small 0 _ rfl).1
+  have limit : heapBytes input.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
   obtain ⟨s, am, old⟩ := ok.representable
   obtain ⟨mem, addrMap, rel, bound⟩ := HeapRel.repack
     (rt := input.rt) ok.owned.heap limit old
@@ -47,16 +47,53 @@ theorem HeapRel.roomy_start {backend : TargetBackend .bits32} {m : Spec.Module}
   unfold WithinCharge at fits
   omega
 
-/-- The same cursor bound is preserved across a frugal external call. -/
-theorem WithinCharge.external {m : Spec.Module} {src tgt}
-    (frugal : Frugal m (HeapRel tables) src tgt) (initial : WithinCharge s h)
-    (rel : HeapRel tables h s am) {req : Spec.Request .bits32} (wf : req.wellFormed m)
-    {args w v w' report x z event} (values : TraceRel (SpecValueRel am) args req.args)
-    (source : src req h w = .ok v h' w' report)
-    (target : tgt req.name args s w = .ok x t z event) :
-    WithinCharge t h' := by
-  have cost := (frugal req h s am args w wf rel values).2 _ _ _ _ _ _ _ _ source target
-  unfold WithinCharge at *
+/-- The cursor bound for a run that also reserved capacity on request. -/
+def WithinBudget (s : MemoryState) (rt : Spec.Runtime .bits32) : Prop :=
+  s.heapCursor ≤ heapBase + heapBytes rt.heap + traceBytes rt.trace
+
+theorem WithinCharge.budget {rt : Spec.Runtime .bits32} (ok : WithinCharge s rt.heap) : WithinBudget s rt :=
+  Nat.le_trans ok (Nat.le_add_right ..)
+
+theorem traceBytes_push (tr : Array (Spec.Event .bits32)) (e : Spec.Event .bits32) :
+    traceBytes (tr.push e) = traceBytes tr + reservedBytes e.name e.args := by
+  simp [traceBytes]
+
+/-- A frugal external call stays within the budget. The recorded event pays
+for the capacity that the call asked for. -/
+theorem WithinBudget.external {m : Spec.Module} {src tgt} {rt : Spec.Runtime .bits32}
+    (frugal : Frugal m (HeapRel tables) src tgt) (initial : WithinBudget s rt)
+    (rel : HeapRel tables rt.heap s am) {req : Spec.Request .bits32} (wf : req.wellFormed m)
+    {args w v w' report x z event result ys} (values : TraceRel (SpecValueRel am) args req.args)
+    (source : src req rt.heap w = .ok v h' w' report)
+    (target : tgt req.name args s w = .ok x t z event)
+    (seen : req.args.mapM (Spec.observe rt.heap) = .ok ys) :
+    WithinBudget t { rt with
+      heap := h', world := w', trace := rt.trace.push ⟨req.name, ys, result, w', report⟩ } := by
+  have cost := (frugal req rt.heap s am args w wf rel values).2 _ _ _ _ _ _ _ _ source target
+  simp only [requestBytes, seen] at cost
+  unfold WithinBudget at *
+  simp only [traceBytes_push]
+  omega
+
+/-- In a small run, a frugal host never runs out. -/
+theorem WithinBudget.enough {m : Spec.Module} {src tgt entry input} {st : Spec.State .bits32}
+    (frugal : Frugal m (HeapRel tables) src tgt) (budget : WithinBudget s st.rt)
+    (small : SmallRun m src entry input) {n next}
+    (reached : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
+      (Spec.start m entry input.args input.rt) n = .inr next)
+    (rel : HeapRel tables st.rt.heap s am) {req : Spec.Request .bits32} (wf : req.wellFormed m)
+    {args v w' report result ys} (values : TraceRel (SpecValueRel am) args req.args)
+    (source : src req st.rt.heap st.rt.world = .ok v h' w' report)
+    (seen : req.args.mapM (Spec.observe st.rt.heap) = .ok ys)
+    (after : next.rt.heap = h' ∧ next.rt.trace = st.rt.trace.push ⟨req.name, ys, result, w', report⟩) :
+    ∀ e, tgt req.name args s st.rt.world ≠ .exhausted e := by
+  refine (frugal req st.rt.heap s am args _ wf rel values).1 _ _ _ _ source ?_
+  have fits := (small n next reached).1
+  have top : heapBase + floorBytes ≤ wordModulus := by decide
+  rw [after.1, after.2, traceBytes_push] at fits
+  simp only [requestBytes, seen]
+  unfold WithinBudget at budget
+  simp only at fits
   omega
 
 theorem heapBytes_alloc (obj : Spec.HeapObject .bits32) :
@@ -168,7 +205,7 @@ theorem run_of_small (p : Payload) (rel : HeapRel tables h s am)
     ∃ t a am', p.run s = .ok (t, a) ∧ am.Extends am' ∧ HeapRel tables next.rt.heap t am' ∧
       SpecValueRel am' (.word32 a) v ∧ WithinCharge t next.rt.heap := by
   apply p.run_of_charge rel budget source
-  exact Nat.le_trans (Nat.add_le_add_left (small n next reached).1 heapBase)
+  exact Nat.le_trans (Nat.add_le_add_left (small.heap reached) heapBase)
     (by decide : heapBase + floorBytes ≤ wordModulus)
 
 end Payload

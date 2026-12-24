@@ -860,7 +860,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art input init ∧
       binaryHeadroom tgt m entry input init := by
   have limit : heapBytes input.rt.heap ≤ floorBytes := by
-    simpa [Spec.start] using (small 0 _ rfl).1
+    exact small.heap (n := 0) rfl
   by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
   · obtain ⟨_, _, old⟩ := legal.representable
     obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr⟩ :=

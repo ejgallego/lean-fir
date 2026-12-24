@@ -272,7 +272,7 @@ theorem literal_let {entry : Name} {oracle : Spec.ExternalOracle .bits32}
         ∀ start time, atTime machine start time = .inr before →
           atTime machine start (time + 2) = .inr after := by
   have room : heapBase + heapBytes next.rt.heap ≤ wordModulus := by
-    have charge := (small (n + 1) next (by rw [Spec.atTime, reached]; exact step)).1
+    have charge := small.heap (n := n + 1) (s := next) (by rw [Spec.atTime, reached]; exact step)
     exact Nat.le_trans (Nat.add_le_add_left charge heapBase)
       (by decide : heapBase + floorBytes ≤ wordModulus)
   obtain ⟨k, mem, addr, m', value, shapeCode, ok, ext, image, within, related, state⟩ :=

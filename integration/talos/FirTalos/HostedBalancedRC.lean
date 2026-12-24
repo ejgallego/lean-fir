@@ -2256,7 +2256,7 @@ private theorem smallRun_transport_balancedRC
         rw [Spec.atTime, hAtJ]; exact hStopStep
       have hStop := spec_stopped hAtNext hj
       rw [hAtK] at hStop; cases hStop
-  exact (small k s hAtK2).1
+  exact small.heap hAtK2
 
 /-! ## Universally quantified `MeetsContract` theorem -/
 

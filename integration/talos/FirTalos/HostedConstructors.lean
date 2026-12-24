@@ -153,7 +153,7 @@ theorem constructor_segment
       image used constAtomic getAtomic
   have room : heapBase + heapBytes next.rt.heap ≤ wordModulus :=
     Nat.le_trans (Nat.add_le_add_left
-      (small (n + 1) next (by rw [Spec.atTime, reached]; exact step)).1 heapBase)
+      (small.heap (n := n + 1) (s := next) (by rw [Spec.atTime, reached]; exact step)) heapBase)
       (by decide : heapBase + floorBytes ≤ wordModulus)
   let alloc := Spec.alloc st.rt.heap (.ctor (newCtor info xs))
   have heapEq : next.rt.heap = alloc.1 := by rw [state]

@@ -328,7 +328,8 @@ theorem leafHost_frugal (m : Spec.Module) (table : Name → List Content → Opt
     Frugal m (LiveMappedHeapRel tables) (leafPrimitives table).meaning (leafHost m table) := by
   intro q h s am args w wf rel vals
   obtain ⟨noEx, bound⟩ := leafHost_room m table wf rel vals
-  refine ⟨fun v h' w' r ok room e ex => ?_, bound⟩
+  refine ⟨fun v h' w' r ok room e ex => ?_, fun _ _ _ _ _ _ _ _ src tgt =>
+    Nat.le_trans (bound _ _ _ _ _ _ _ _ src tgt) (Nat.le_add_right ..)⟩
   obtain ⟨_, _, _, _, ok', lack⟩ := noEx e ex
   rw [ok] at ok'
   cases ok'

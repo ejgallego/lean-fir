@@ -935,7 +935,7 @@ theorem stringDecEq_frugal {m : Spec.Module} {H : HeapRelation} :
       rcases stringReply req.name args mem w with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] at b <;> cases b
       rfl
     rw [source, target]
-    exact Nat.le_refl _
+    exact Nat.le_add_right ..
 
 /-- The two-borrowed-object signature suffices for an admissible, frugal
 host pair for the fixed String equality table on the live address domain. -/

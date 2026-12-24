@@ -2145,7 +2145,7 @@ theorem directCall_step
             (fun o' => by rw [step_code_oracle_indep (o₁ := o') (o₂ := oracle)]; exact hStep)
             o₂ (st.n + 1) (Nat.le_refl _)]
           exact hNextAtOracle
-        have hSmallBound := (hSmall (st.n + 1) next hNextAtO2).1
+        have hSmallBound := hSmall.heap hNextAtO2
         exact noRoom (st.chargeKeep hWithin)
           (Nat.le_trans (Nat.add_le_add_left hSmallBound heapBase)
             (by decide : heapBase + floorBytes ≤ wordModulus))

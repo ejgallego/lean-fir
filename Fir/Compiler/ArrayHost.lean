@@ -282,17 +282,17 @@ def besidePublic (m : Spec.Module) (own pub : TargetOracle) : TargetOracle := fu
   if (m.metaOf f).publicIO then pub f args s w else own f args s w
 
 /-- In every module, `tgt m` answers the private requests as `prims` does. It
-runs out of memory only if the result does not fit, and a result costs at most
-its charge in the source. -/
+runs out of memory only if the result and the requested capacity do not fit, and
+a result costs at most that. -/
 structure Serves (prims : Primitives) (tgt : Spec.Module → TargetOracle) : Prop where
   related : ∀ (m : Spec.Module) (tables : ClosureTables), OracleRel m (LiveMappedHeapRel tables)
     (withPublic prims denySource) (besidePublic m (tgt m) denyTarget)
   room : ∀ {m : Spec.Module} {tables : ClosureTables} {q : Request .bits32} {h s am args} {w : Nat},
     q.wellFormed m → LiveMappedHeapRel tables h s am → TraceRel (SpecValueRel am) args q.args →
     (∀ e, tgt m q.name args s w = .exhausted e → ∃ v h' w' r, prims.meaning q h w = .ok v h' w' r ∧
-      wordModulus + heapBytes h < s.heapCursor + heapBytes h') ∧
+      wordModulus + heapBytes h < s.heapCursor + heapBytes h' + requestBytes h q) ∧
     ∀ v h' w' r x t z e, prims.meaning q h w = .ok v h' w' r → tgt m q.name args s w = .ok x t z e →
-      t.heapCursor + heapBytes h ≤ s.heapCursor + heapBytes h'
+      t.heapCursor + heapBytes h ≤ s.heapCursor + heapBytes h' + requestBytes h q
 
 /-- Any related public host may stand beside the private one. -/
 theorem Serves.hosts {prims : Primitives} {own : Spec.Module → TargetOracle} (ok : Serves prims own)
@@ -347,7 +347,12 @@ theorem leaf_serves (table : Name → List Content → Option Content) :
   related m tables := (leaf_hosts m table (tables := tables) (src := denySource) (tgt := denyTarget)
     ⟨fun _ _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
     fun _ _ _ _ _ _ _ _ _ => rfl).related
-  room wf rel vals := leafHost_room _ table wf rel vals
+  room wf rel vals := by
+    obtain ⟨lack, cost⟩ := leafHost_room _ table wf rel vals
+    refine ⟨fun e ex => ?_, fun _ _ _ _ _ _ _ _ src tgt =>
+      Nat.le_trans (cost _ _ _ _ _ _ _ _ src tgt) (Nat.le_add_right ..)⟩
+    obtain ⟨v, h', w', r, ok, short⟩ := lack e ex
+    exact ⟨v, h', w', r, ok, Nat.lt_of_lt_of_le short (Nat.le_add_right ..)⟩
 
 theorem array_serves : Serves arrayPrimitives arrayHost where
   related m tables q h s am args w wf rel vals := by
@@ -382,7 +387,7 @@ theorem array_serves : Serves arrayPrimitives arrayHost where
         cases a
         cases b
         rw [cursor, bytes]
-        exact Nat.le_refl _
+        exact Nat.le_add_right ..
 
 /-! ## The whole table -/
 

@@ -4221,7 +4221,7 @@ theorem ResetReuseProgram.meetsContract
     intro src dst legal start headroom tr w ev exhausted
     obtain ⟨withinCharge, _, _, srcOracle, _, _, small⟩ := headroom
     have hCur0 : dst.state.mem.heapCursor ≤ heapBase + floorBytes := by
-      have hBytes0 : heapBytes src.rt.heap ≤ floorBytes := (small 0 _ rfl).1
+      have hBytes0 : heapBytes src.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
       unfold WithinCharge at withinCharge
       omega
     rcases chain.ends_or_validCut art accepted found regular isCode resolved empty

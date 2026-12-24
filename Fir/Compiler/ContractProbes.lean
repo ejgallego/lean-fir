@@ -230,10 +230,28 @@ succeeds within the remaining address space. -/
 theorem starving_not_frugal {m H src} {req : Spec.Request .bits32} {h mem am xs v h' w' r}
     (wf : req.wellFormed m) (hr : H h mem am) (ar : TraceRel (SpecValueRel am) xs req.args)
     (ok : src req h 0 = .ok v h' w' r)
-    (room : mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h)
+    (room : mem.heapCursor + heapBytes h' + requestBytes h req ≤ wordModulus + heapBytes h)
     (e : ExhaustionWitness) :
     ¬ Frugal m H src (fun _ _ _ _ => .exhausted e) :=
   fun f => (f req h mem am xs 0 wf hr ar).1 v h' w' r ok room e rfl
+
+/-- An empty array costs the same for every capacity. The request pays for the
+slots that it reserves, also when the capacity is a heap number. -/
+theorem capacity_charged :
+    reservedBytes ``Array.mkEmpty #[.erased, .tagged 1000] = 4000 ∧
+    reservedBytes ``Array.emptyWithCapacity #[.erased, .natural (2 ^ 31)] = 2 ^ 33 ∧
+    reservedBytes ``ByteArray.emptyWithCapacity #[.tagged 1000] = 1000 ∧
+    reservedBytes ``Array.push #[.erased, .array [], .tagged 1000] = 0 := by decide
+
+/-- The charge covers the block that the emitted code allocates for `cap` slots. -/
+theorem reserved_covers (cap : Nat) :
+    residentArrayAllocationBytes cap ≤ objectBytes (.array #[]) + 4 * cap := by
+  simp only [residentArrayAllocationBytes, align8, objectBytes, headerBytes, target, Array.size_empty]; omega
+
+/-- It also covers doubling: up to `2 * n` slots for `n` elements. -/
+theorem doubled_covers (xs : Array (Spec.Value .bits32)) {cap : Nat} (le : cap ≤ 2 * xs.size) :
+    residentArrayAllocationBytes cap ≤ objectBytes (.array xs) := by
+  simp only [residentArrayAllocationBytes, align8, objectBytes, headerBytes, target]; omega
 
 def refuse : Primitives where
   meaning _ _ _ := .refuse ""
