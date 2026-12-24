@@ -4,6 +4,8 @@ import VersoBlueprint
 import FirBlueprint.Chapters.Counterexamples
 import Fir.LeanIR.Spec
 import Fir.Compiler.Contract
+import Fir.Compiler.Simulation.Ranked
+import Fir.Wasm.LowerInversion
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapPartialApply
@@ -16,6 +18,9 @@ import FirTalos.HostedAllocation
 import FirTalos.HostedBindings
 import FirTalos.HostedConstants
 import FirTalos.HostedConstructors
+import FirTalos.HostedReads
+import FirTalos.HostedTrace
+import FirTalos.HostedContinuation
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -323,6 +328,41 @@ the same prefix reaches the actual failing import. A matched prefix to
 the first load suffices to exclude earlier undefined behavior.
 :::
 
+:::theorem "v2-ranked-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Simulation.cofinalTracePath_behavior_refines, Fir.Compiler.Simulation.cofinal_of_rank, Fir.Compiler.Simulation.path_of_intervals, Fir.Compiler.Simulation.tier1_ranked_public_refinement")
+A source instruction can disappear during lowering. The simulation may
+then repeat a target state at the same time if a natural number assigned
+to the source strictly decreases. An infinite source path still reaches
+every target time. Matching the public observations at the endpoints
+suffices for both silent and reactive behavior. This argument needs an
+advance proof for every running step of the source path.
+:::
+
+:::theorem "v2-hosted-observation" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedTrace.targetStepWithTerminal_sound, FirTalos.HostedTrace.targetTraceStepLaw, FirTalos.HostedTrace.hostedTraceRuns_total, FirTalos.HostedTrace.hostedTraceRuns_unique")
+For the hosted atomic operations, the structured control and frame
+transitions preserve the host observations. If successful imported calls
+extend the target trace and keep the world fixed when no event appears,
+the stepper has a unique behavior. The actual imported functions still
+need to meet this condition.
+:::
+
+:::theorem "v2-hosted-reads" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.object_projection_segment, FirTalos.HostedSteps.usize_projection_segment, FirTalos.HostedSteps.scalar_projection_segment, FirTalos.HostedSteps.unbox_segment, FirTalos.HostedSteps.isShared_segment")
+Object, word and scalar field projections, unboxing and the sticky
+reference-count test each execute three instructions. The proof connects
+the source read to the local load, resolved host call and destination
+write. It needs a represented receiver and successful compilation and
+adaptation. Object projection also requires a value-producing destination.
+:::
+
+:::theorem "v2-hosted-prefix" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.compileCode_let_inv, FirTalos.HostedSteps.CodeImage.advance_let, FirTalos.HostedSteps.CodeImage.elided, FirTalos.HostedSteps.CodeImage.advance_prefix")
+Any nonempty finite sequence of the covered bindings and persistent
+increments or decrements preserves the relation to the compiled suffix.
+The initial relation supplies the lowered and adapted body, represented
+locals, heap, addresses and observations. The proof recovers each
+instruction split and its intermediate machine state. It uses a checked
+small run, host resolution and the imported-call observation condition.
+Persistent updates consume no instructions and decrease the source code size.
+:::
+
 :::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias")
 String equality agrees on live strings. The base mixed heap relation
 also permits a dead location to alias a live address. When both requests
@@ -340,7 +380,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-string-live, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-prefix, v2-ranked-public-paths, v2-string-live, v2-public-paths")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
