@@ -222,7 +222,7 @@ private theorem foldCheckedParams_spec (program : Fir.LeanIR.ImpureProgram)
               intro row rowMem
               have nameNe : row.fst.name ≠ parameter.fvarId.name :=
                 Ne.symm (fresh parameter (by simp) row rowMem)
-              simpa [nameNe]
+              simp [nameNe]
             rw [filterEq]
           have restFresh : ∀ next ∈ rest, ∀ row ∈
               (parameter.fvarId, kind) :: locals, next.fvarId.name ≠ row.1.name := by
@@ -232,7 +232,7 @@ private theorem foldCheckedParams_spec (program : Fir.LeanIR.ImpureProgram)
               intro namesEq
               exact notMem (List.mem_map.mpr ⟨next, nextMem, namesEq⟩)
             · exact fresh next (by simp [nextMem]) row old
-          simp only [foldCheckedParams, kindResult, Bind.bind, Except.bind, pure, Except.pure]
+          simp only [foldCheckedParams, kindResult, Bind.bind, Except.bind]
           rw [insertHead]
           rw [ih ((parameter.fvarId, kind) :: locals) restUnique restFresh]
           have rowsCons : checkedParamRows program declaration (parameter :: rest) =
@@ -249,8 +249,8 @@ private theorem foldCheckedParams_spec (program : Fir.LeanIR.ImpureProgram)
                 simp [kindResult, Bind.bind, Except.bind, Except.map, pure, Except.pure]
           rw [rowsCons]
           cases restRows : checkedParamRows program declaration rest with
-          | error error => simp [restRows, Except.map, List.reverse_cons, List.append_assoc]
-          | ok rows => simp [restRows, Except.map, List.reverse_cons, List.append_assoc]
+          | error error => simp [Except.map]
+          | ok rows => simp [Except.map, List.reverse_cons, List.append_assoc]
 
 private theorem foldCheckedParams_eq_foldlM (program : Fir.LeanIR.ImpureProgram)
     (declaration : Lean.Compiler.LCNF.Decl .impure) :
@@ -318,7 +318,7 @@ private theorem sourceEntryAbi_of_loweredFields
           function.params.toList.map (abiKind ∘ Prod.snd) =
             rows.map (abiKind ∘ Prod.snd) := by
         rw [functionParams, localsEq]
-        simp [List.reverse_reverse, List.toList_toArray]
+        simp [List.reverse_reverse]
       cases effective : Fir.Wasm.effectiveDeclarationResultKind? declaration with
       | some kind =>
           have resultsEq : abiResults = #[kind] := by simpa [effective] using resultsSelected
@@ -385,13 +385,13 @@ private theorem filterMapM_source_of_mem
           | ok mappedTail =>
               cases headOption with
               | none =>
-                  simp only [List.filterMapM_cons, headResult, tailResult,
+                  simp only [List.filterMapM_cons, headResult,
                     Bind.bind, Except.bind, tailResult, Except.ok.injEq] at mapped
                   subst ys
                   obtain ⟨input, inputMem, selected⟩ := ih tailResult member
                   exact ⟨input, by simp [inputMem], selected⟩
               | some headValue =>
-                  simp only [List.filterMapM_cons, headResult, tailResult,
+                  simp only [List.filterMapM_cons, headResult,
                     Bind.bind, Except.bind, tailResult, pure, Except.pure,
                     Except.ok.injEq] at mapped
                   subst ys
@@ -453,25 +453,25 @@ private theorem lowerCodeDecl_success_isSome
   cases paramsResult : Fir.Wasm.addDeclarationParams program declaration with
   | error error => simp [paramsResult] at lowered
   | ok params =>
-      simp only [paramsResult, Bind.bind, Except.bind] at lowered
+      simp only [paramsResult] at lowered
       cases localsResult : Fir.Wasm.collectLocals [] code with
       | error error => simp [localsResult] at lowered
       | ok bodyLocals =>
-          simp only [localsResult, Bind.bind, Except.bind] at lowered
+          simp only [localsResult] at lowered
           cases refinedResult : Fir.Wasm.refineNamedCallLocalKinds program bodyLocals code with
           | error error => simp [refinedResult] at lowered
           | ok refinedLocals =>
-              simp only [refinedResult, Bind.bind, Except.bind] at lowered
+              simp only [refinedResult] at lowered
               cases bodyResult : Fir.Wasm.compileCode
                   { program := program, localKinds := params.reverse ++ refinedLocals.reverse,
                     cachedDeclarations := Fir.Wasm.cachedDeclarationNames program,
                     closureCandidates? := none } code with
               | error error => simp [bodyResult] at lowered
               | ok body =>
-                  simp only [bodyResult, Bind.bind, Except.bind] at lowered
+                  simp only [bodyResult] at lowered
                   cases resultKind : Fir.Wasm.effectiveDeclarationResultKind? declaration with
                   | some kind =>
-                      simp only [resultKind, Bind.bind, Except.bind, pure, Except.pure,
+                      simp only [resultKind, pure, Except.pure,
                         Except.ok.injEq] at lowered
                       exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
                         #[kind] refinedLocals.reverse.toArray body, lowered.symm⟩
@@ -479,7 +479,7 @@ private theorem lowerCodeDecl_success_isSome
                       cases resultKinds : Fir.Wasm.resultKinds declaration.type with
                       | error error => simp [resultKind, resultKinds] at lowered
                       | ok results =>
-                          simp only [resultKind, resultKinds, Bind.bind, Except.bind,
+                          simp only [resultKind, resultKinds,
                             pure, Except.pure, Except.ok.injEq] at lowered
                           exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
                             results refinedLocals.reverse.toArray body, lowered.symm⟩
@@ -672,7 +672,7 @@ private theorem hostedLookupExport_source_fields
                   have functionNameEq : function.name = entry :=
                     beq_iff_eq.mp functionName
                   cases signature : artifact.adapted.wasmModule.funcSig? index with
-                  | none => simp [findEq, functionAt, origin, functionNameEq, signature] at lookup
+                  | none => simp [findEq, functionAt, origin, signature] at lookup
                   | some actualAbi =>
                       simp [findEq, functionAt, origin, functionNameEq, signature] at lookup
                       rcases lookup with ⟨pairEq, _abiEq⟩
@@ -714,15 +714,15 @@ private theorem hostedCompile_lower_and_route
   | ok lowered =>
       simp only [lowerResult, Bind.bind, Except.bind] at compiled
       cases routeResult : Fir.Wasm.Emit.CachedExport.route lowered entries with
-      | error error => simp [routeResult, Bind.bind, Except.bind] at compiled
+      | error error => simp [routeResult] at compiled
       | ok routed =>
-          simp only [routeResult, Bind.bind, Except.bind] at compiled
+          simp only [routeResult] at compiled
           cases adapterResult : adaptHosted routed with
-          | error error => simp [adapterResult, Bind.bind, Except.bind] at compiled
+          | error error => simp [adapterResult] at compiled
           | ok adapted =>
               cases lookupResult :
                   entries.all (fun name => (hostedLookupExport adapted name).isSome) with
-              | false => simp [adapterResult, lookupResult, Bind.bind, Except.bind] at compiled
+              | false => simp [adapterResult, lookupResult] at compiled
               | true =>
                   rw [adapterResult] at compiled
                   simp only [lookupResult, ↓reduceIte, pure, Except.pure] at compiled
@@ -1151,12 +1151,7 @@ private theorem hostedCompile_of_successful_stages
     else throw "missing requested export in adapted Wasm32 module") = .ok artifact
   rw [lowerSuccess]
   simp only [Bind.bind, Except.bind]
-  rw [routeSuccess]
-  simp only [Bind.bind, Except.bind]
-  rw [adaptedHosted]
-  simp only [Bind.bind, Except.bind]
-  rw [if_pos allLookupsArtifact]
-  rfl
+  simp only [routeSuccess, adaptedHosted, allLookupsArtifact, ↓reduceIte, pure, Except.pure]
 
 /-- Every supported requested entry produces a hosted `CompiledArtifact` once
 the production lowerer, cache route, and Talos adapter return successfully.
