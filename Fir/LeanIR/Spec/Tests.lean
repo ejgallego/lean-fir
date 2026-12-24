@@ -567,6 +567,26 @@ private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
     if let .error why := Check.declaration a .leanC p d then return s!"{why}: {d.name}"
   return "unclassified"
 
+/-- Use the same empty schedule and lazy nullary metadata as the other
+capture tests. The artifact supplies a program without init metadata. -/
+private def ownership (a : WordSize) (p : ImpureProgram) (entry : Name) : String :=
+  let m := Module.ofProgram p fun f =>
+    if (p.findDecl? f).any (·.params.isEmpty) then {initClass := .closedLazy} else {}
+  match checkOwnership a m entry with
+  | .ok () => "accepted"
+  | .error why => why
+
+private def reportOwnership (results : List (String × Nat)) : CoreM Unit := do
+  IO.println "Ownership bits32/bits64 | result | entries | cases"
+  let mut accepted := (0,0)
+  for why in (results.map Prod.fst).eraseDups do
+    let group := results.filter (·.1 == why)
+    let count := (group.length,(group.map Prod.snd).sum)
+    if why == "accepted" then accepted := count
+    IO.println s!"Ownership bits32/bits64 | {why} | {count.1} | {count.2}"
+  unless accepted == (326,560) && (results.map Prod.snd).sum == 725 do
+    throwError "review ownership coverage"
+
 /-- Audit each distinct capture once, isolating compiler state across entries.
 The compiler installs the implementation of an implemented_by dependency.
 Report the substitution explicitly, and require every requested body to be present. -/
@@ -579,6 +599,7 @@ def audit : CoreM Unit := do
   let mut resolved := 0
   let mut pass32 := 0
   let mut pass64 := 0
+  let mut results := []
   for c in cases do
     let key := (c.entry,c.dependencies)
     if seen.contains key then continue
@@ -591,6 +612,14 @@ def audit : CoreM Unit := do
     let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry c.entry deps
     unless art.program.contains c.entry && deps.all art.program.contains do
       throwError "incomplete capture at {c.id}"
+    let own32 := ownership .bits32 art.program c.entry
+    let own64 := ownership .bits64 art.program c.entry
+    unless own32 == own64 do
+      throwError "ownership differs at {c.id}: bits32 {own32}, bits64 {own64}"
+    -- Ownership is a property of the entry. All argument cases sharing the
+    -- same capture receive its classification, independently of their data.
+    let count := (cases.filter fun q => (q.entry,q.dependencies) == key).size
+    results := (own32,count) :: results
     let ok32 := checkTypedImpureProgram .bits32 .leanC art.program
     let ok64 := checkTypedImpureProgram .bits64 .leanC art.program
     if ok32 then pass32 := pass32 + 1
@@ -599,6 +628,7 @@ def audit : CoreM Unit := do
       let why := fun a ok => if ok then "ok" else rejection a art.program
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
+  reportOwnership results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"

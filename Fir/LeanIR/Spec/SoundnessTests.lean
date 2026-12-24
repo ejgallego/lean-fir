@@ -426,9 +426,92 @@ example : Executes (loops false) policy echo `loop #[unitVal] (clocked 0)
   subst n
   exact ⟨rfl,_,pulsing false,h⟩
 
+-- Acceptance discharges the invariant even with a nonpersistent borrowed
+-- argument. The host retains the only initial share of this string.
+private def borrowDecl : Decl :=
+  {identity with
+    params := #[⟨x,`x,object,true⟩],
+    value := .code (.inc x 1 false false (.return x))}
+private def borrowed := Module.ofProgram ⟨#[borrowDecl]⟩
+private def borrowedStart := start borrowed `roundtrip #[ptr 0] input
+
+#guard (checkOwnership .bits32 borrowed `roundtrip).isOk
+#guard !(checkOwnership .bits32 invalid `roundtrip).isOk
+#guard !(checkOwnership .bits32 dangling `roundtrip).isOk
+
+private theorem borrowedArgs : EntryArgs borrowed `roundtrip #[ptr 0] [0] := by
+  refine ⟨⟨borrowDecl,rfl,.cons (t := .object) rfl rfl .nil⟩,?_⟩
+  intro i mem
+  simp [Roots.arguments,borrowed,Module.ofProgram,Program.findDecl?,borrowDecl,identity] at mem
+  exact mem
+
+private theorem borrowedOwned : Owned borrowed borrowedStart [] noSlots [0] := by
+  refine ⟨rfl,?_⟩
+  have before := stringInput borrowed
+  have eq : Roots.arguments {owned := [0]} borrowed `roundtrip #[ptr 0] =
+      {owned := [0], borrowed := [0]} := by
+    simp [Roots.arguments,borrowed,Module.ofProgram,Program.findDecl?,borrowDecl,identity]; rfl
+  change Ownership borrowed input (Roots.arguments {owned := [0]} borrowed `roundtrip #[ptr 0]) noSlots
+  rw [eq]
+  apply Maintained.ownership (by exact before.maintained)
+  · exact ⟨fun _ mem => .inl mem,by simp [noSlots]⟩
+  · exact before.global
+
+private theorem borrowedAccept : checkOwnership .bits32 borrowed `roundtrip = .ok () := by
+  have hyg : ImpureHygiene.declHygienic borrowDecl = true := by
+    simp [ImpureHygiene.declHygienic,borrowDecl,identity,ImpureHygiene.codeScoped,ImpureHygiene.codeBinders,
+      object,ImpureHygiene.paramIds,ImpureHygiene.bindersUnique,ImpureHygiene.bindersUnique.go]
+    rfl
+  have dec : (Check.declaration .bits32 .leanC borrowed.program borrowDecl).isOk := by
+    simp [Check.declaration,borrowDecl,identity,Check.code]
+    rfl
+  have md : borrowed.validDecl borrowDecl = true := by
+    simp [Module.validDecl,borrowed,Module.ofProgram,Program.findDecl?,borrowDecl,identity]
+    rfl
+  have wf : checkModule .bits32 borrowed = true := by
+    simp [checkModule,checkTypedImpureProgram,show borrowed.program.decls = #[borrowDecl] from rfl,
+      hyg,dec,md,show borrowed.initOrder = [] from rfl]
+  rw [checkOwnership,wf]
+  rfl
+
+example (p : ExclusivityPolicy .bits32) :
+    ∃ b, Executes borrowed p deny `roundtrip #[ptr 0] input b ∧ Fir.Compiler.Behavior.isSafe b ∧
+      ∀ c, Executes borrowed p deny `roundtrip #[ptr 0] input c → b = c :=
+  checked_executes borrowedAccept borrowedArgs borrowedOwned rfl (admissible _) p
+
+example (p : ExclusivityPolicy .bits32) :
+    ∃ g, Guided borrowed p deny borrowedStart g [0] :=
+  let ⟨g,guide,_⟩ := source_preservation borrowedAccept borrowedArgs borrowedOwned (admissible _) p
+  ⟨g,guide⟩
+
+private def withBody (k : Code) :=
+  Module.ofProgram ⟨#[{identity with value := .code k}]⟩
+private def repeated : Code :=
+  .let ⟨y,`y,object,.ctor {info with size := 3} #[.fvar x,.fvar x,.fvar x]⟩ (.return y)
+
+#guard (checkOwnership .bits32 (withBody (.inc x 2 false false repeated)) `roundtrip).isOk
+#guard !(checkOwnership .bits32 (withBody (.inc x 1 false false repeated)) `roundtrip).isOk
+#guard !(checkOwnership .bits32 (withBody (.inc x 3 false false repeated)) `roundtrip).isOk
+#guard (checkOwnership .bits32
+  (withBody (.inc x 1 false false (.dec x 1 false false none (.return x)))) `roundtrip).isOk
+#guard !(checkOwnership .bits32 (Module.ofProgram
+  ⟨#[{borrowDecl with value := .code (.return x)}]⟩) `roundtrip).isOk
+
+private def groundModule (value : LCNF.LetValue .impure) (kind : DeclInitClass) :=
+  Module.ofProgram ⟨#[{identity with
+    params := #[],type := tobject,
+    value := .code (.let ⟨y,`y,tobject,value⟩ (.return y))}]⟩ (fun _ => {initClass := kind})
+
+#guard (checkOwnership .bits32 (groundModule (.lit (.str "s")) .closedLazy) `roundtrip).isOk
+#guard (checkOwnership .bits32 (groundModule (.lit (.nat 4294967296)) .simpleGround) `roundtrip).isOk
+#guard (checkOwnership .bits64 (groundModule (.lit (.nat 4294967296)) .simpleGround) `roundtrip).isOk
+#guard (checkOwnership .bits32
+  (groundModule (.ctor {info with size := 0, cidx := 3} #[]) .closedLazy) `roundtrip).isOk
+
 namespace Swap
 
-/-! The compiler's slow path of a pair swap: `inc snd; inc fst; dec p`, p shared (rc 2). -/
+/-! Pair swap on the slow path with p shared (rc 2). The first retain
+must leave the other loan backed by a field of p. -/
 def f : FVarId := ⟨`f⟩
 def s : FVarId := ⟨`s⟩
 def p : FVarId := ⟨`p⟩

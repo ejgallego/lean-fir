@@ -1,0 +1,214 @@
+import Fir.LeanIR.Spec.Soundness
+
+/-! Relate the two-array parameter loop of the machine to list induction.
+This also recovers the ABI of every stored closure field from ObjectWF. -/
+namespace Fir.LeanIR.Spec.RC
+open Lean Lean.Compiler
+variable {a : WordSize} {m : Module} {ps : List Param} {vs : List (Value a)}
+  {v : Value a} {t u : ImpureType}
+
+def HasType (v : Value a) (t : ImpureType) : Prop := checkedValue v t = .ok v
+
+private theorem stream {s : Subarray (Value a)} (e : s.toList = v :: vs) :
+    ∃ rest, Std.Stream.next? s = some (v, rest) ∧ rest.toList = vs := by
+  have pos : 0 < s.size := by rw [← Subarray.length_toList,e]; simp
+  have lt : s.start < s.stop := by change 0 < s.stop - s.start at pos; omega
+  have eq : s[0] = v := by rw [Subarray.getElem_eq_getElem_toList]; simp [e]
+  simp only [Std.Stream.next?,lt,↓reduceDIte]
+  refine ⟨s.drop 1,?_,?_⟩
+  · simp [Subarray.getElem_eq_getElem_array] at eq
+    simp [eq,Subarray.drop,Nat.min_eq_left lt]; rfl
+  · simp [Subarray.toList_drop,e]
+
+private def loop (p : Param) (state : Env a × Subarray (Value a)) :
+    Exec (ForInStep (Env a × Subarray (Value a))) := do
+  match Std.Stream.next? state.2 with
+  | none => return .done state
+  | some (v, rest) =>
+    let t ← need (ImpureType.ofExpr? p.type)
+    return .yield ((p.fvarId, ← checkedValue v t) :: state.1, rest)
+
+private def bindList (env : Env a) : List Param → List (Value a) → Exec (Env a)
+  | [], _ => .ok env
+  | _, [] => .error .invalid
+  | p :: ps, v :: vs => do
+    let t ← need (ImpureType.ofExpr? p.type)
+    bindList ((p.fvarId, ← checkedValue v t) :: env) ps vs
+
+private theorem loop_eq (env : Env a) (s : Subarray (Value a)) (len : ps.length = vs.length)
+    (e : s.toList = vs) :
+    (do let r ← forIn ps (env,s) loop; pure r.1 : Exec _) = bindList env ps vs := by
+  induction ps generalizing env s vs with
+  | nil => rfl
+  | cons p ps ih =>
+    cases vs with
+    | nil => simp at len
+    | cons v vs =>
+      obtain ⟨rest,next,eq⟩ := stream e
+      simp only [List.forIn_cons,loop,next,bindList]
+      cases ty : need (ImpureType.ofExpr? p.type) with
+      | error => rfl
+      | ok t =>
+        simp only [Bind.bind, Except.bind]
+        cases ck : checkedValue v t with
+        | error => rfl
+        | ok w => exact ih _ rest (Nat.succ.inj len) eq
+
+private theorem bind_eq (env : Env a) {ps : Array Param} {vs : Array (Value a)}
+    (len : ps.size = vs.size) : bindParams env ps vs = bindList env ps.toList vs.toList := by
+  have h := loop_eq env (ps := ps.toList) (vs := vs.toList) vs[*...*]
+    (by simpa using len) Array.toList_mkSlice_rii
+  rw [Array.forIn_toList] at h
+  unfold bindParams
+  rw [show ensure .fir (ps.size == vs.size) = .ok () by simp [len,ensure]]
+  exact h
+
+inductive Inputs : List Param → List (Value a) → Prop where
+  | nil : Inputs [] []
+  | cons {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
+      HasType v t → Inputs ps vs → Inputs (p :: ps) (v :: vs)
+
+def pairs (ps : List Param) (vs : List (Value a)) : Env a :=
+  (ps.zip vs).map fun (p,v) => (p.fvarId,v)
+
+theorem Inputs.length (ok : Inputs ps vs) : ps.length = vs.length := by
+  induction ok <;> simp_all
+
+theorem Inputs.bind {ps : Array Param} {vs : Array (Value a)} (ok : Inputs ps.toList vs.toList) :
+    bindParams [] ps vs = .ok (pairs ps.toList vs.toList).reverse := by
+  rw [bind_eq _ (by simpa using ok.length)]
+  suffices ∀ env, bindList env ps.toList vs.toList =
+      .ok ((pairs ps.toList vs.toList).reverse ++ env) by simpa using this []
+  generalize ps.toList = ps' at *
+  generalize vs.toList = vs' at *
+  induction ok with
+  | nil => intro; rfl
+  | cons ty val _ ih =>
+    intro env
+    unfold HasType at val
+    simp [bindList,ty,need,val,Bind.bind,Except.bind,ih,pairs]
+
+scoped instance : LawfulBEq FVarId where
+  rfl := by intro x; cases x with | mk n => exact (show (n == n) = true by simp)
+  eq_of_beq := by
+    rintro ⟨n⟩ ⟨j⟩ eq
+    change (n == j) = true at eq; simp [beq_iff_eq.mp eq]
+
+private theorem lookup_pair {x : FVarId} {env : Env a}
+    (unique : (env.map Prod.fst).Nodup) (mem : (x,v) ∈ env) : env.lookup x = some v := by
+  induction env with
+  | nil => contradiction
+  | cons b env ih =>
+    simp only [List.map_cons,List.nodup_cons] at unique
+    rcases List.mem_cons.mp mem with eq | mem
+    · subst b; simp [List.lookup]
+    · have ne : x ≠ b.1 := by
+        intro e; exact unique.1 (List.mem_map.mpr ⟨_,mem,e⟩)
+      simp only [List.lookup,beq_eq_false_iff_ne.mpr ne,ih unique.2 mem]
+
+private theorem Inputs.keys (ok : Inputs ps vs) :
+    (pairs ps vs).map Prod.fst = ps.map (·.fvarId) := by
+  induction ok <;> simp_all [pairs,Function.comp_def]
+
+private theorem Inputs.map (ok : Inputs ps vs) (env : Env a)
+    (look : ∀ x v, (x,v) ∈ pairs ps vs → env.lookup x = some v) :
+    (ps.mapM fun p => need (env.lookup p.fvarId)) = .ok vs := by
+  induction ok with
+  | nil => rfl
+  | @cons p v t ps vs _ _ _ ih =>
+    have eq : pairs (p :: ps) (v :: vs) = (p.fvarId,v) :: pairs ps vs := rfl
+    rw [eq] at look
+    rw [List.mapM_cons,look _ _ List.mem_cons_self,ih (fun x w mem => look x w (List.mem_cons_of_mem _ mem))]
+    rfl
+
+theorem Inputs.dispatch {ps : Array Param} {vs : Array (Value a)}
+    (ok : Inputs ps.toList vs.toList) (unique : (ps.toList.map (·.fvarId)).Nodup) :
+    (ps.mapM fun p => need ((pairs ps.toList vs.toList).reverse.lookup p.fvarId)) = .ok vs := by
+  have look (x v) (mem : (x,v) ∈ pairs ps.toList vs.toList) :
+      (pairs ps.toList vs.toList).reverse.lookup x = some v :=
+    lookup_pair (by simpa [ok.keys] using
+      (List.reverse_perm (l := ps.toList.map (·.fvarId))).nodup_iff.mpr unique)
+      (List.mem_reverse.mpr mem)
+  rw [Array.mapM_eq_mapM_toList,ok.map _ look]
+  change Except.ok vs.toList.toArray = _
+  rw [Array.toArray_toList]
+
+theorem HasType.matches (ok : HasType v t) : v.matchesType t := by
+  unfold HasType checkedValue at ok
+  split at ok
+  next cond =>
+    obtain ⟨_,_,eq⟩ := bind_ok ok
+    cases eq
+    cases t <;> first | rfl | contradiction
+  next =>
+    obtain ⟨_,test,_⟩ := bind_ok ok
+    exact ensure_ok test
+
+theorem HasType.widen (ok : HasType v t) (fits : u = t ∨ u = .tobject ∧ t.isObjectField) :
+    HasType v u := by
+  rcases fits with rfl | ⟨rfl,ref⟩
+  · exact ok
+  have h := ok.matches
+  cases t <;> cases v with
+  | object o => cases o <;> first | rfl | contradiction
+  | scalar | erased => first | rfl | contradiction
+
+theorem HasType.noLoc (ok : HasType v t) (small : Check.mayHeap t = false) :
+    v.loc? = none := by
+  have h := ok.matches
+  cases v with
+  | object o => cases o <;> cases t <;> first | rfl | contradiction
+  | _ => rfl
+
+private theorem bindList_fields {env out : Env a}
+    (ok : bindList env ps vs = .ok out) (len : ps.length = vs.length)
+    (abi : ∀ p ∈ ps, (ImpureType.ofExpr? p.type).any (·.isObjectField)) :
+    ∀ x ∈ vs, x.matchesType .tobject := by
+  induction ps generalizing env vs with
+  | nil => cases vs <;> simp_all
+  | cons p ps ih =>
+    cases vs with
+    | nil => simp at len
+    | cons v vs =>
+      rw [bindList] at ok
+      obtain ⟨t,ty,rest⟩ := bind_ok ok
+      obtain ⟨w,ck,rest⟩ := bind_ok rest
+      have ref := abi p List.mem_cons_self
+      rw [need_ok ty] at ref
+      change t.isObjectField at ref
+      intro x mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · unfold checkedValue at ck
+        split at ck
+        · obtain ⟨_,test,_⟩ := bind_ok ck
+          exact (Bool.and_eq_true_iff.mp (ensure_ok test)).2
+        · obtain ⟨_,test,_⟩ := bind_ok ck
+          have h := ensure_ok test
+          cases t <;> cases x with
+          | object o => cases o <;> rfl
+          | scalar | erased => first | rfl | contradiction
+      · exact ih rest (Nat.succ.inj len) (fun p h => abi p (List.mem_cons_of_mem _ h)) x mem
+
+theorem referenceFields {rt : Runtime a} {r : Roots} (ok : Ownership m rt r noSlots) :
+    ReferenceFields rt.heap := by
+  intro i c cell live
+  have wf := (ok.coherent i c cell live).1
+  cases obj : c.object <;> rw [obj] at wf <;> simp only [ObjectWF] at wf <;>
+    simp only [HeapObject.fields]
+  case ctor => simpa using wf.2.2.2.2
+  case array => simpa using wf
+  case closure f n fixed =>
+    obtain ⟨d,_,abi,_,_,_,env,run⟩ := wf
+    have len : (d.params.extract 0 fixed.size).size = fixed.size := by
+      unfold bindParams at run
+      obtain ⟨_,test,_⟩ := bind_ok run
+      exact beq_iff_eq.mp (ensure_ok test)
+    rw [bind_eq _ len] at run
+    have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp abi).1).2
+    apply fun x mem => bindList_fields run (by simpa using len) ?_ x mem
+    intro p mem
+    refine (Bool.and_eq_true_iff.mp (Array.all_eq_true_iff_forall_mem.mp all p ?_)).2
+    simp at mem
+    simpa using List.mem_of_mem_take mem
+  all_goals simp
+end Fir.LeanIR.Spec.RC

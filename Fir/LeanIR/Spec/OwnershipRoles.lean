@@ -1,0 +1,225 @@
+import Fir.LeanIR.Spec.OwnershipParams
+
+/-! Abstract lexical bindings, aligned with the actual environment in stack
+order. Base loans are backed by the fixed embedder frame. An owned binding
+carries one plus its extra retained shares. Spending the last one leaves a
+moved binding in place, so shadowing never revives an older binding. -/
+namespace Fir.LeanIR.Spec.RC
+open Lean Lean.Compiler
+structure Reg where
+  name : FVarId
+  type : ImpureType
+  role : Role
+
+abbrev Context := List Reg
+variable {a : WordSize} {base : List Location} {Γ Δ : Context} {γ δ : Locals a}
+  {v : Value a} {x : FVarId} {t : ImpureType} {r : Role}
+
+def env (γ : Locals a) := γ.map fun b => (b.name,b.value)
+
+inductive Models (base : List Location) : Context → Locals a → Prop where
+  | nil : Models base [] []
+  | cons {x v t r Γ γ : _} : HasType v t →
+      (r = Role.loan → ∀ i, pointsTo v i → i ∈ base) →
+      Models base Γ γ → Models base (⟨x,t,r⟩ :: Γ) (⟨x,v,r⟩ :: γ)
+
+theorem Models.own (ok : Models base Γ γ) (x : FVarId) (ty : HasType v t) :
+    Models base (⟨x,t,.own 0⟩ :: Γ) (⟨x,v,.own 0⟩ :: γ) :=
+  .cons ty (by intro h; contradiction) ok
+
+theorem Models.kept (ok : Models base Γ γ) :
+    ∀ i ∈ base, i ∈ (locals γ base).owned := by
+  induction ok with
+  | nil => exact fun _ h => h
+  | @cons x v t r Γ γ _ _ _ ih =>
+    intro i mem
+    specialize ih i mem
+    cases r <;> cases e : v.loc? <;> simp [locals,e,ih]
+
+theorem Models.loans (ok : Models base Γ γ) :
+    ∀ i ∈ (locals γ base).borrowed, i ∈ base := by
+  induction ok with
+  | nil => simp [locals]
+  | @cons x v t r Γ γ _ loan _ ih =>
+    intro i mem
+    cases r <;> cases e : v.loc? <;> simp [locals,e] at mem <;> try exact ih i mem
+    rcases mem with rfl | m
+    · exact loan rfl _ e
+    · exact ih i m
+
+def spent (Γ : Context) : Bool := Γ.all fun b =>
+  !(Check.mayHeap b.type) || match b.role with | .own _ => false | _ => true
+
+theorem Models.allSpent (ok : Models base Γ γ) (done : spent Γ) :
+    (locals γ base).owned = base := by
+  induction ok with
+  | nil => rfl
+  | @cons x v t r Γ γ ty _ _ ih =>
+    change (_ && spent Γ) = true at done
+    obtain ⟨small,rest⟩ := Bool.and_eq_true_iff.mp done
+    cases r <;> cases e : v.loc? <;> simp [locals,e,ih rest]
+    simp at small
+    rw [ty.noLoc small] at e; contradiction
+
+theorem lookup (read : Reads x v γ) : (env γ).lookup x = some v := by
+  induction read with
+  | here => simp [env]
+  | @there b rest ne _ ih =>
+    change List.lookup x ((b.name,b.value) :: env rest) = some v
+    simp [List.lookup,beq_eq_false_iff_ne.mpr (Ne.symm ne),ih]
+
+theorem operand {sc : Scope a} (read : Reads x v γ) (eq : sc.env = env γ) :
+    Operand γ sc x v :=
+  ⟨by simp [Scope.get,eq,lookup read,need],read⟩
+
+inductive Action where
+  | read
+  | spend
+  | inc (extra : Nat)
+
+def adjust (act : Action) (t : ImpureType) : Role → Option Role
+  | .moved => none
+  | .loan => match act with
+    | .read => some .loan
+    | .spend => if Check.mayHeap t then none else some .loan
+    | .inc n => some (.own n)
+  | .own n => some (match act with
+    | .read => .own n
+    | .spend => match n with | 0 => .moved | k+1 => .own k
+    | .inc k => .own (k+1+n))
+
+def access (act : Action) (x : FVarId) : Context → Option (ImpureType × Context)
+  | [] => none
+  | b :: bs => do
+    if x == b.name then
+      return (b.type, {b with role := ← adjust act b.type b.role} :: bs)
+    let (t, rest) ← access act x bs
+    return (t,b :: rest)
+
+def Change (v : Value a) (before after : List Location) : Action → Prop
+  | .read => before.Perm after
+  | .spend => before.Perm (tokens v ++ after)
+  | .inc n => after.Perm (tokens v (n+1) ++ before)
+
+theorem Change.frame {xs ys : List Location} {act : Action}
+    (move : Change v xs ys act) (front : List Location) :
+    Change v (front ++ xs) (front ++ ys) act := by
+  have swap (l r : List Location) : (front ++ (l ++ r)).Perm (l ++ (front ++ r)) := by
+    rw [← List.append_assoc,← List.append_assoc]
+    exact List.perm_append_comm.append_right _
+  cases act <;> simp only [Change] at *
+  · exact move.append_left _
+  · exact (move.append_left _).trans (swap _ _)
+  · exact (move.append_left _).trans (swap _ _)
+
+private theorem single {act : Action} {s : Role} (ty : HasType v t)
+    (loan : r = .loan → ∀ i, pointsTo v i → i ∈ base)
+    (e : adjust act t r = some s) (γ : Locals a) (x : FVarId) :
+    r ≠ .moved ∧ (s = .loan → ∀ i, pointsTo v i → i ∈ base) ∧
+    Change v (locals (⟨x,v,r⟩ :: γ) base).owned
+      (locals (⟨x,v,s⟩ :: γ) base).owned act := by
+  cases r with
+  | moved => contradiction
+  | loan =>
+    cases act with
+    | read => cases e; exact ⟨by decide,loan,.refl _⟩
+    | spend =>
+      simp [adjust] at e
+      obtain ⟨small,rfl⟩ := e
+      exact ⟨by decide,loan,by simp [Change,tokens,ty.noLoc small]⟩
+    | inc n =>
+      cases e
+      refine ⟨by decide,by intro h; contradiction,?_⟩
+      cases eq : v.loc? <;> simp [Change,tokens,locals,eq]
+  | own n =>
+    cases act with
+    | read => cases e; exact ⟨by simp,by intro h; contradiction,.refl _⟩
+    | spend =>
+      cases n <;> cases e <;> refine ⟨by simp,by intro h; contradiction,?_⟩ <;>
+        cases eq : v.loc? <;> simp [Change,locals,tokens,eq,List.replicate_succ]
+    | inc k =>
+      cases e
+      refine ⟨by simp,by intro h; contradiction,?_⟩
+      cases eq : v.loc? <;> simp [Change,locals,tokens,eq,Nat.add_assoc,← List.append_assoc]
+
+def Subreads (γ δ : Locals a) := ∀ y w, Reads y w δ → Reads y w γ
+
+theorem access_sound {act : Action} (ok : Models base Γ γ)
+    (e : access act x Γ = some (t,Δ)) :
+    ∃ v δ, Reads x v γ ∧ HasType v t ∧ Models base Δ δ ∧ env δ = env γ ∧
+      Subreads γ δ ∧ Change v (locals γ base).owned (locals δ base).owned act := by
+  induction ok generalizing Δ with
+  | nil => contradiction
+  | @cons y w u r Γ γ ty loan tail ih =>
+    by_cases same : x = y
+    · subst y
+      cases changeRole : adjust act u r with
+      | none => simp [access,changeRole] at e
+      | some s =>
+        simp [access,changeRole] at e
+        obtain ⟨rfl,rfl⟩ := e
+        obtain ⟨live,loan',move⟩ := single ty loan changeRole γ x
+        refine ⟨w,_,.here live,ty,.cons ty loan' tail,rfl,?_,move⟩
+        intro z v h
+        cases h with
+        | here => exact .here live
+        | there ne read => exact .there ne read
+    · cases rest : access act x Γ with
+      | none => simp [access,same,rest] at e
+      | some pair =>
+        obtain ⟨u',Δ'⟩ := pair
+        simp [access,same,rest] at e
+        obtain ⟨rfl,rfl⟩ := e
+        obtain ⟨v,δ,read,val,post,eq,sub,move⟩ := ih rest
+        refine ⟨v,_,.there (Ne.symm same) read,val,.cons ty loan post,?_,?_,?_⟩
+        · exact congrArg ((y,w) :: ·) eq
+        · intro z q h
+          cases h with
+          | here live => exact .here live
+          | there ne read => exact .there ne (sub _ _ read)
+        · cases r <;> cases el : w.loc? <;> simp only [locals,el] <;> first | exact move | exact move.frame _
+
+def parameters (ps : List Param) (Γ : Context := []) : Context :=
+  ps.foldl (fun g p =>
+    ⟨p.fvarId,(ImpureType.ofExpr? p.type).getD .erased,if p.borrow then .loan else .own 0⟩ :: g) Γ
+
+def actuals (ps : List Param) (vs : List (Value a)) (r : Roots) : Roots :=
+  (ps.zip vs).foldl (fun r arg => r.add arg.2 arg.1.borrow) r
+
+theorem Inputs.enter {ps : List Param} {vs : List (Value a)} (ok : Inputs ps vs)
+    (model : Models base Γ γ)
+    (back : ∀ i ∈ (actuals ps vs (locals γ base)).borrowed, i ∈ base) :
+    ∃ δ, Models base (parameters ps Γ) δ ∧
+      env δ = (pairs ps vs).reverse ++ env γ ∧
+      locals δ base = actuals ps vs (locals γ base) := by
+  induction ok generalizing Γ γ with
+  | nil => exact ⟨_,model,rfl,rfl⟩
+  | @cons p v t ps vs ty val tail ih =>
+    let r := if p.borrow then Role.loan else .own 0
+    let b : Binding a := ⟨p.fvarId,v,r⟩
+    have eq : locals (b :: γ) base = (locals γ base).add v p.borrow := by
+      cases e : v.loc? <;> cases br : p.borrow <;> simp [b,r,locals,br,e,Roots.add]
+    change ∀ i ∈ (actuals ps vs ((locals γ base).add v p.borrow)).borrowed, i ∈ base at back
+    rw [← eq] at back
+    have next : Models base (⟨p.fvarId,t,r⟩ :: Γ) (b :: γ) := by
+      refine .cons val ?_ model
+      intro isLoan i pt
+      apply back
+      have mem : i ∈ (locals (b :: γ) base).borrowed := by
+        simp [b,locals,isLoan,show v.loc? = some i from pt]
+      unfold actuals
+      generalize locals (b :: γ) base = roots at *
+      clear ih eq back
+      generalize ps.zip vs = xs
+      induction xs generalizing roots with
+      | nil => exact mem
+      | cons h xs ih =>
+        apply ih
+        cases e : h.2.loc? <;> cases br : h.1.borrow <;> simp [Roots.add,e,br,mem]
+    obtain ⟨δ,post,envEq,roots⟩ := ih next back
+    refine ⟨δ,?_,?_,?_⟩
+    · simpa [parameters,ty,r] using post
+    · simpa [pairs,env,b] using envEq
+    · rw [eq] at roots; exact roots
+
+end Fir.LeanIR.Spec.RC
