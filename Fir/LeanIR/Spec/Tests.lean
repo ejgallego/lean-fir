@@ -903,16 +903,27 @@ private def packedRun (a : WordSize) (m : Module) (entry : Name)
     | .inl _ => return false
   return false
 
-/-- Audit each distinct capture once, isolating compiler state across entries.
-The compiler installs the implementation of an implemented_by dependency.
-Report the substitution explicitly, and require every requested body to be present. -/
+/-- Check both positions independently. The unrelated entry cannot pull in
+the implementation transitively and hide a dropped dependency. -/
+private def auditImplementedBy : CoreM Unit := do
+  let alias := ``Fir.Validation.Corpus.Source.record
+  let impl := ``Fir.Validation.Corpus.NativeEffects.recordImpl
+  let other := ``Fir.Validation.Corpus.Source.idUInt64
+  for (entry,deps,expected) in [(alias,#[],impl), (other,#[alias],other),
+      (alias,#[impl,alias],impl)] do
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry deps
+    unless art.entry == expected && art.program.contains expected &&
+        (art.program.decls.filter (·.name == impl)).size == 1 do
+      throwError "incomplete implemented_by capture at {entry}"
+
+/-- Audit each distinct capture once, isolating compiler state across entries. -/
 def audit : CoreM Unit := do
+  auditImplementedBy
   auditReport
   auditBorrow
   auditMap
   let cases := Fir.Validation.Corpus.cases
   let mut seen : List (Name × Array Name) := []
-  let mut resolved := 0
   let mut pass32 := 0
   let mut pass64 := 0
   let mut strict := []
@@ -921,13 +932,10 @@ def audit : CoreM Unit := do
     let key := (c.entry,c.dependencies)
     if seen.contains key then continue
     seen := key :: seen
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry c.entry c.dependencies
     let env ← getEnv
-    let deps := c.dependencies.map fun n => (Lean.Compiler.getImplementedBy? env n).getD n
-    if deps != c.dependencies then
-      resolved := resolved + 1
-      IO.println s!"RESOLVED {c.id} | {c.dependencies} → {deps}"
-    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry c.entry deps
-    unless art.program.contains c.entry && deps.all art.program.contains do
+    unless art.program.contains c.entry && c.dependencies.all (fun n =>
+        art.program.contains n || (Lean.Compiler.getImplementedBy? env n).any art.program.contains) do
       throwError "incomplete capture at {c.id}"
     if c.entry == ``Fir.Validation.Corpus.Source.packedPreserve then
       let m := Module.ofProgram art.program
@@ -956,8 +964,8 @@ def audit : CoreM Unit := do
   reportOwnership "Strict" (326,560) strict.reverse
   reportOwnership "Tier 1" (383,629) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
-      resolved == 1 && pass32 == seen.length && pass64 == seen.length do
-    throwError "review capture set, implementation substitutions and checker coverage"
+      pass32 == seen.length && pass64 == seen.length do
+    throwError "review capture set and checker coverage"
 
 end Fir.LeanIR.Spec.Tests
 run_cmd Lean.Elab.Command.liftCoreM Fir.LeanIR.Spec.Tests.audit

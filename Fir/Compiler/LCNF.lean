@@ -98,18 +98,22 @@ private def externDecl (sig : LCNF.Signature .impure) (data : ExternAttrData) :
     value := .extern data
     inlineAttr? := none }
 
-/-- Compile an entry and retain its complete local dependency closure plus imported extern stubs. -/
+/-- Compile an entry and retain its complete local dependency closure plus imported extern stubs.
+For an `@[implemented_by]` entry, `Artifact.entry` names the compiled implementation. -/
 def compileEntry (entry : Name) (dependencies : Array Name := #[]) : CoreM Artifact := do
   let roots := #[entry] ++ dependencies
   LCNF.main roots (← getOptions)
-  let (localDecls, externalSigs) ← LCNF.collectUsedDecls roots
+  -- Keep the original declarations for Lean's compilation and visibility pass.
+  -- Only their implementation symbols have final declarations or signatures.
   let env ← getEnv
+  let compiledName := fun n => (Compiler.getImplementedBy? env n).getD n
+  let (localDecls, externalSigs) ← LCNF.collectUsedDecls (roots.map compiledName)
   let externalDecls := externalSigs.map fun sig =>
     let data := getExternAttrData? env sig.name |>.getD { entries := [.opaque] }
     externDecl sig data
   let program : ImpureProgram := { decls := localDecls ++ externalDecls }
   return {
-    entry
+    entry := compiledName entry
     program
     externalNames := externalSigs.map (·.name)
     forms := collectForms program }
