@@ -484,6 +484,11 @@ theorem CodeImage.scalarUInt8_twoCase_first_segment
     (time : Nat) :
     Spec.step mod policy oracle st =
         .inr {st with control := .code scope body0} ∧
+      ∃ after, atTime (fun n state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env n state) before 4 = .inr after ∧
+      CodeImage mod tables seed ctx source fn (none :: labels) stack []
+        (.label 0 (caseLocals before).values outer :: before.frames) view event
+        {st with control := .code scope body0} after ∧
       Nonempty (SegmentAdvance (target := structuredTargetTraceMachineWithTerminal
       isAtomic trace (fun s => s.host.runtime.world) terminal classify
       targetModule env law)
@@ -533,8 +538,9 @@ theorem CodeImage.scalarUInt8_twoCase_first_segment
       (.label 0 (caseLocals before).values outer :: before.frames) view event
       {st with control := .code scope body0} after := by
     simpa [branchFrames, localsEq] using branchImageActual
-  exact ⟨sourceStep, ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
-    (by omega) targetRun branchImage time⟩⟩
+  exact ⟨sourceStep, ⟨after, targetRun, branchImage,
+    ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
+      (by omega) targetRun branchImage time⟩⟩⟩
 
 /-- The second arm is also an actual source and target segment. Its first
 comparison is proved to miss from the bounded UInt8 tag representation and
@@ -572,6 +578,12 @@ theorem CodeImage.scalarUInt8_twoCase_second_segment
     (time : Nat) :
     Spec.step mod policy oracle st =
         .inr {st with control := .code scope body1} ∧
+      ∃ after, atTime (fun n state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env n state) before 8 = .inr after ∧
+      CodeImage mod tables seed ctx source fn (none :: none :: labels) stack []
+        (.label 0 (caseLocals before).values [] ::
+          .label 0 (caseLocals before).values outer :: before.frames) view event
+        {st with control := .code scope body1} after ∧
       Nonempty (SegmentAdvance (target := structuredTargetTraceMachineWithTerminal
       isAtomic trace (fun s => s.host.runtime.world) terminal classify
       targetModule env law)
@@ -641,8 +653,9 @@ theorem CodeImage.scalarUInt8_twoCase_second_segment
         .label 0 (caseLocals before).values outer :: before.frames) view event
       {st with control := .code scope body1} after := by
     simpa [branchFrames, localsEq] using branchImageActual
-  exact ⟨sourceStep, ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
-    (by omega) targetRun branchImage time⟩⟩
+  exact ⟨sourceStep, ⟨after, targetRun, branchImage,
+    ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
+      (by omega) targetRun branchImage time⟩⟩⟩
 
 /-- A direct scalar return inside one case label still reaches the machine's
 list-valued terminal callback. Return unwinds the structured label before
@@ -890,5 +903,196 @@ theorem CodeImage.case_branch_return_two_labels
   refine ⟨v, c, m, sourceNext, ext, heap, related, ?_⟩
   exact target_return_two_case_labels isAtomic trace terminal classify
     targetModule env getAtomic atStart found empty
+
+/-- Compose the first compiler case test with a direct source return arm.
+From any reached case boundary and matching target state, the source takes
+the case step and return step, while the actual target reaches its terminal
+callback after the test and label unwind. -/
+theorem CodeImage.scalarUInt8_twoCase_first_directReturn
+    {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {scope : Spec.Scope .bits32} {value : UInt8} {x : FVarId}
+    {start : Spec.State .bits32} {n time : Nat}
+    (policy : Spec.ExclusivityPolicy .bits32)
+    (oracle : Spec.ExternalOracle .bits32)
+    (current : CodeImage mod tables seed ctx source fn [] [] outer [] view event st before)
+    (sourceAt : Spec.atTime mod policy oracle start n = .inr st)
+    (root : st.frames = [])
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (mode : Fir.Wasm.caseDiscriminatorMode ctx cases.discr = .scalarUInt8)
+    (fit0 : Fir.Wasm.constructorTagFitsUInt8 info0 = true)
+    (fit1 : Fir.Wasm.constructorTagFitsUInt8 info1 = true)
+    (selected : value.toNat = info0.cidx)
+    (notRef : info0.isRef = false)
+    (body0Return : body0 = .return x)
+    (kept : KeepsResult scope)
+    (returnStep : Spec.step mod policy oracle
+      {st with control := .code scope body0} = .inr next)
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store Host → Array E)
+    (terminal : Wasm.Store Host → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
+    (targetModule : Wasm.Module) (env : Wasm.HostEnv Host)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    (constAtomic : ∀ value, isAtomic (.const value) = true)
+    (eqAtomic : isAtomic .eq = true)
+    (law : TraceStepLaw
+      (fun k state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env k state)
+      (fun state => trace state.store) (fun state => state.store.host.runtime.world))
+    (initial : StructuredWasmState Host)
+    (targetAt : atTime (fun k state => targetStepWithTerminal isAtomic trace terminal classify
+      targetModule env k state) initial time = .inr before) :
+    ∃ (after : StructuredWasmState Host) (v : Spec.Value .bits32)
+      (c : ConcreteValue) (m : AddrMap),
+      Spec.atTime mod policy oracle start (n + 2) = .inr ⟨.ret v, [], st.rt⟩ ∧
+      seed.Extends m ∧
+      HeapRel tables st.rt.heap after.store.host.runtime.heap m ∧
+      SpecValueRel m c v ∧
+      atTime (fun k state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env k state) initial (time + 9) =
+        .inl (terminal after.store [physicalOfLane c.toLaneValue]) := by
+  obtain ⟨caseStep, after, localTarget, branchImage, _segment⟩ :=
+    current.scalarUInt8_twoCase_first_segment policy oracle ctrl alts discriminator mode
+      fit0 fit1 selected notRef isAtomic trace terminal classify targetModule env
+      getAtomic constAtomic eqAtomic law time
+  obtain ⟨_, _, _, _, _, _, _, _, _, runShape, values, _, _, _⟩ :=
+    current.scalarUInt8_twoCase_shape ctrl alts discriminator mode fit0 fit1
+  have localEmpty : (caseLocals before).values = [] := by
+    unfold caseLocals
+    rw [runShape]
+    simpa using values
+  have branchFrames : before.frames = [] := current.saved
+  have branchImage' : CodeImage mod tables seed ctx source fn [none] [] []
+      [.label 0 [] outer] view event {st with control := .code scope body0} after := by
+    simpa [localEmpty, branchFrames] using branchImage
+  let machine := fun k state =>
+    targetStepWithTerminal isAtomic trace terminal classify targetModule env k state
+  have stable : ∀ i state next, machine i state = .inr next → ∀ j,
+      machine j state = .inr next := by
+    intro i state next edge j
+    exact success_at_time edge j
+  have afterAt : atTime machine initial (time + 4) = .inr after := by
+    exact atTime_add_of_successes targetAt localTarget stable
+  have branchCtrl : ({st with control := .code scope body0}).control =
+      .code scope (.return x) := by
+    simp [body0Return]
+  obtain ⟨v, c, m, nextEq, ext, heap, related, targetFinal⟩ :=
+    branchImage'.case_branch_return_one_label (policy := policy) (oracle := oracle)
+      branchCtrl kept returnStep isAtomic trace terminal classify targetModule env getAtomic
+      (initial := initial) (time := time + 4) afterAt
+  have caseReached : Spec.atTime mod policy oracle start (n + 1) =
+      .inr {st with control := .code scope body0} := by
+    rw [show n + 1 = n + 1 by rfl, Spec.atTime, sourceAt]
+    exact caseStep
+  have finalReached : Spec.atTime mod policy oracle start (n + 2) =
+      .inr ⟨.ret v, [], st.rt⟩ := by
+    rw [show n + 2 = (n + 1) + 1 by omega, Spec.atTime, caseReached]
+    change Spec.step mod policy oracle {st with control := .code scope body0} =
+      .inr ⟨.ret v, [], st.rt⟩
+    rw [returnStep, nextEq]
+    simp [root]
+  refine ⟨after, v, c, m, finalReached, ext, ?_, related, ?_⟩
+  · simpa using heap
+  · simpa [Nat.add_assoc] using targetFinal
+
+/-- Compose the nested second compiler test with a direct source return arm.
+The result includes the source's two actual steps and the target terminal
+after both structured labels unwind. -/
+theorem CodeImage.scalarUInt8_twoCase_second_directReturn
+    {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {scope : Spec.Scope .bits32} {value : UInt8} {x : FVarId}
+    {start : Spec.State .bits32} {n time : Nat}
+    (policy : Spec.ExclusivityPolicy .bits32)
+    (oracle : Spec.ExternalOracle .bits32)
+    (current : CodeImage mod tables seed ctx source fn [] [] outer [] view event st before)
+    (sourceAt : Spec.atTime mod policy oracle start n = .inr st)
+    (root : st.frames = [])
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (mode : Fir.Wasm.caseDiscriminatorMode ctx cases.discr = .scalarUInt8)
+    (fit0 : Fir.Wasm.constructorTagFitsUInt8 info0 = true)
+    (fit1 : Fir.Wasm.constructorTagFitsUInt8 info1 = true)
+    (selected : value.toNat = info1.cidx)
+    (different : info0.cidx ≠ info1.cidx)
+    (notRef : info1.isRef = false)
+    (body1Return : body1 = .return x)
+    (kept : KeepsResult scope)
+    (returnStep : Spec.step mod policy oracle
+      {st with control := .code scope body1} = .inr next)
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store Host → Array E)
+    (terminal : Wasm.Store Host → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
+    (targetModule : Wasm.Module) (env : Wasm.HostEnv Host)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    (constAtomic : ∀ value, isAtomic (.const value) = true)
+    (eqAtomic : isAtomic .eq = true)
+    (law : TraceStepLaw
+      (fun k state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env k state)
+      (fun state => trace state.store) (fun state => state.store.host.runtime.world))
+    (initial : StructuredWasmState Host)
+    (targetAt : atTime (fun k state => targetStepWithTerminal isAtomic trace terminal classify
+      targetModule env k state) initial time = .inr before) :
+    ∃ (after : StructuredWasmState Host) (v : Spec.Value .bits32)
+      (c : ConcreteValue) (m : AddrMap),
+      Spec.atTime mod policy oracle start (n + 2) = .inr ⟨.ret v, [], st.rt⟩ ∧
+      seed.Extends m ∧
+      HeapRel tables st.rt.heap after.store.host.runtime.heap m ∧
+      SpecValueRel m c v ∧
+      atTime (fun k state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env k state) initial (time + 14) =
+        .inl (terminal after.store [physicalOfLane c.toLaneValue]) := by
+  obtain ⟨caseStep, after, localTarget, branchImage, _segment⟩ :=
+    current.scalarUInt8_twoCase_second_segment policy oracle ctrl alts discriminator mode
+      fit0 fit1 selected different notRef isAtomic trace terminal classify targetModule env
+      getAtomic constAtomic eqAtomic law time
+  obtain ⟨_, _, _, _, _, _, _, _, _, runShape, values, _, _, _⟩ :=
+    current.scalarUInt8_twoCase_shape ctrl alts discriminator mode fit0 fit1
+  have localEmpty : (caseLocals before).values = [] := by
+    unfold caseLocals
+    rw [runShape]
+    simpa using values
+  have branchFrames : before.frames = [] := current.saved
+  have branchImage' : CodeImage mod tables seed ctx source fn [none, none] [] []
+      [.label 0 [] [], .label 0 [] outer] view event
+      {st with control := .code scope body1} after := by
+    simpa [localEmpty, branchFrames] using branchImage
+  let machine := fun k state =>
+    targetStepWithTerminal isAtomic trace terminal classify targetModule env k state
+  have stable : ∀ i state next, machine i state = .inr next → ∀ j,
+      machine j state = .inr next := by
+    intro i state next edge j
+    exact success_at_time edge j
+  have afterAt : atTime machine initial (time + 8) = .inr after := by
+    exact atTime_add_of_successes targetAt localTarget stable
+  have branchCtrl : ({st with control := .code scope body1}).control =
+      .code scope (.return x) := by
+    simp [body1Return]
+  obtain ⟨v, c, m, nextEq, ext, heap, related, targetFinal⟩ :=
+    branchImage'.case_branch_return_two_labels (policy := policy) (oracle := oracle)
+      branchCtrl kept returnStep isAtomic trace terminal classify targetModule env getAtomic
+      (initial := initial) (time := time + 8) afterAt
+  have caseReached : Spec.atTime mod policy oracle start (n + 1) =
+      .inr {st with control := .code scope body1} := by
+    rw [show n + 1 = n + 1 by rfl, Spec.atTime, sourceAt]
+    exact caseStep
+  have finalReached : Spec.atTime mod policy oracle start (n + 2) =
+      .inr ⟨.ret v, [], st.rt⟩ := by
+    rw [show n + 2 = (n + 1) + 1 by omega, Spec.atTime, caseReached]
+    change Spec.step mod policy oracle {st with control := .code scope body1} =
+      .inr ⟨.ret v, [], st.rt⟩
+    rw [returnStep, nextEq]
+    simp [root]
+  refine ⟨after, v, c, m, finalReached, ext, ?_, related, ?_⟩
+  · simpa using heap
+  · simpa [Nat.add_assoc] using targetFinal
 
 end FirTalos.HostedSteps
