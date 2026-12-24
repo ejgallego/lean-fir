@@ -399,6 +399,114 @@ private theorem filterMapM_source_of_mem
                   · obtain ⟨input, inputMem, selected⟩ := ih tailResult tailMember
                     exact ⟨input, by simp [inputMem], selected⟩
 
+private theorem filterMapM_result_of_mem
+    {α β ε : Type} {f : α → Except ε (Option β)}
+    {xs : List α} {ys : List β} {x : α}
+    (mapped : xs.filterMapM f = .ok ys)
+    (member : x ∈ xs) :
+    ∃ result, f x = .ok result := by
+  induction xs generalizing ys with
+  | nil => simp at member
+  | cons head tail ih =>
+      cases headResult : f head with
+      | error error =>
+          simp only [List.filterMapM_cons, headResult, Bind.bind, Except.bind] at mapped
+          contradiction
+      | ok headOption =>
+          cases tailResult : tail.filterMapM f with
+          | error error =>
+              cases headOption <;>
+                simp only [List.filterMapM_cons, headResult, Bind.bind, Except.bind,
+                  tailResult] at mapped <;> contradiction
+          | ok mappedTail =>
+              cases headOption with
+              | none =>
+                  simp only [List.filterMapM_cons, headResult, tailResult, Bind.bind,
+                    Except.bind, Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp member with headEq | tailMember
+                  · subst x
+                    exact ⟨none, headResult⟩
+                  · obtain ⟨result, resultEq⟩ := ih tailResult tailMember
+                    exact ⟨result, resultEq⟩
+              | some value =>
+                  simp only [List.filterMapM_cons, headResult, tailResult, Bind.bind,
+                    Except.bind, pure, Except.pure, Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp member with headEq | tailMember
+                  · subst x
+                    exact ⟨some value, headResult⟩
+                  · obtain ⟨result, resultEq⟩ := ih tailResult tailMember
+                    exact ⟨result, resultEq⟩
+
+private theorem lowerCodeDecl_success_isSome
+    {program : Fir.LeanIR.ImpureProgram} {declaration : Lean.Compiler.LCNF.Decl .impure}
+    {code : Lean.Compiler.LCNF.Code .impure} {result : Option Fir.Wasm.Function}
+    (isCode : declaration.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none declaration = .ok result) :
+    ∃ function, result = some function := by
+  unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
+  rw [isCode] at lowered
+  simp only [Bind.bind, Except.bind] at lowered
+  cases paramsResult : Fir.Wasm.addDeclarationParams program declaration with
+  | error error => simp [paramsResult] at lowered
+  | ok params =>
+      simp only [paramsResult, Bind.bind, Except.bind] at lowered
+      cases localsResult : Fir.Wasm.collectLocals [] code with
+      | error error => simp [localsResult] at lowered
+      | ok bodyLocals =>
+          simp only [localsResult, Bind.bind, Except.bind] at lowered
+          cases refinedResult : Fir.Wasm.refineNamedCallLocalKinds program bodyLocals code with
+          | error error => simp [refinedResult] at lowered
+          | ok refinedLocals =>
+              simp only [refinedResult, Bind.bind, Except.bind] at lowered
+              cases bodyResult : Fir.Wasm.compileCode
+                  { program := program, localKinds := params.reverse ++ refinedLocals.reverse,
+                    cachedDeclarations := Fir.Wasm.cachedDeclarationNames program,
+                    closureCandidates? := none } code with
+              | error error => simp [bodyResult] at lowered
+              | ok body =>
+                  simp only [bodyResult, Bind.bind, Except.bind] at lowered
+                  cases resultKind : Fir.Wasm.effectiveDeclarationResultKind? declaration with
+                  | some kind =>
+                      simp only [resultKind, Bind.bind, Except.bind, pure, Except.pure,
+                        Except.ok.injEq] at lowered
+                      exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
+                        #[kind] refinedLocals.reverse.toArray body, lowered.symm⟩
+                  | none =>
+                      cases resultKinds : Fir.Wasm.resultKinds declaration.type with
+                      | error error => simp [resultKind, resultKinds] at lowered
+                      | ok results =>
+                          simp only [resultKind, resultKinds, Bind.bind, Except.bind,
+                            pure, Except.pure, Except.ok.injEq] at lowered
+                          exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
+                            results refinedLocals.reverse.toArray body, lowered.symm⟩
+
+private theorem lower_success_has_code_row
+    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
+    {declaration : Lean.Compiler.LCNF.Decl .impure} {code : Lean.Compiler.LCNF.Code .impure}
+    (lowered : Fir.Wasm.lower program = .ok source)
+    (declarationMember : declaration ∈ program.decls)
+    (isCode : declaration.value = .code code) :
+    ∃ function, Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none declaration = .ok (some function) := by
+  have listRows :
+      List.filterMapM
+        (Fir.Wasm.lowerDecl program (Fir.Wasm.cachedDeclarationNames program))
+        program.decls.toList = .ok source.functions.toList := by
+    rw [← Array.toList_filterMapM]
+    rw [lower_functions_of_success lowered]
+    rfl
+  have declarationListMember : declaration ∈ program.decls.toList :=
+    Array.mem_toList_iff.mpr declarationMember
+  obtain ⟨result, declarationLowered⟩ :=
+    filterMapM_result_of_mem listRows declarationListMember
+  obtain ⟨function, resultSome⟩ := lowerCodeDecl_success_isSome isCode
+    (by simpa [Fir.Wasm.lowerDecl] using declarationLowered)
+  subst result
+  exact ⟨function, by simpa [Fir.Wasm.lowerDecl] using declarationLowered⟩
+
 private theorem lower_functions_of_success
     {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
     (lowered : Fir.Wasm.lower program = .ok source) :
