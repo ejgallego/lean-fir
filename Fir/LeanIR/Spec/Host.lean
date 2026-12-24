@@ -5,7 +5,7 @@ A refusal or fatal panic is a defined outcome. A successful reply is handled
 using admissibility, including its bounds report, frame and result loan. -/
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {rt : Runtime a} {caller : Roots}
+variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {caller : Roots}
   {fr : List (Frame a)} {γ : Locals a} {policy : ExclusivityPolicy a}
   {oracle : ExternalOracle a} {q : Request a}
 
@@ -112,11 +112,11 @@ private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : Ho
 
 theorem HostRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
     (rule : HostRule m q)
-    (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ noSlots) :
-    Progress m policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ noSlots noSlots := by
+    (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ noSlots base) :
+    Progress m base policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ noSlots noSlots := by
   obtain ⟨_,d,find,_,ps,_,_,mode,_⟩ := rule.dispatch
-  let caller := codeRoots m fr γ
-  have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals γ) = requestRoots caller q := by
+  let caller := codeRoots m fr γ base
+  have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals γ base) = requestRoots caller q := by
     simp only [State.roots,Roots.arguments,find,requestRoots,ps]
     rfl
   have initial := pre.heap

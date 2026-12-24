@@ -20,13 +20,16 @@ structure Binding (a : WordSize) where
   role : Role
 
 abbrev Locals (a : WordSize) := List (Binding a)
-variable {a : WordSize} {m : Module} {rt : Runtime a} {o : OpenSlots} {r s : Roots}
+variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {o : OpenSlots} {r s : Roots}
   {st next : State a} {γ δ : Locals a} {i : Nat} {x : FVarId} {v : Value a}
 
-def locals : Locals a → Roots
-  | [] => {}
+/-- The embedder keeps these shares for the entire run. They count towards
+RC and back loans, but cannot be looked up as lexical operands. -/
+def locals (γ : Locals a) (base : List Location := []) : Roots :=
+  match γ with
+  | [] => {owned := base}
   | b :: bs =>
-    let tail := locals bs
+    let tail := locals bs base
     match b.role, b.value.loc? with
     | .own n, some i => {tail with owned := List.replicate (n+1) i ++ tail.owned}
     | .loan, some i => {tail with borrowed := i :: tail.borrowed}
@@ -53,15 +56,17 @@ structure Operand (γ : Locals a) (sc : Scope a) (x : FVarId) (v : Value a) : Pr
 def Operands (γ : Locals a) (sc : Scope a) (args : Array Arg) (vs : Array (Value a)) : Prop :=
   args.mapM sc.arg = .ok vs ∧ ∀ x, .fvar x ∈ args → ∃ v, Reads x v γ
 
-def atCut (m : Module) (ctrl : Control a) (frames : List (Frame a)) (γ : Locals a) : Roots :=
-  State.roots ⟨ctrl,frames,{}⟩ m (locals γ)
+def atCut (m : Module) (ctrl : Control a) (frames : List (Frame a)) (γ : Locals a)
+    (base : List Location := []) : Roots :=
+  State.roots ⟨ctrl,frames,{}⟩ m (locals γ base)
 
-structure Owned (m : Module) (st : State a) (γ : Locals a) (o : OpenSlots) : Prop where
+structure Owned (m : Module) (st : State a) (γ : Locals a) (o : OpenSlots)
+    (base : List Location := []) : Prop where
   aligned : Aligned γ st.control st.frames
-  heap : Ownership m st.rt (st.roots m (locals γ)) o
+  heap : Ownership m st.rt (st.roots m (locals γ base)) o
 
 theorem Reads.root (read : Reads x v γ) (pt : pointsTo v i) :
-    i ∈ (locals γ).owned ++ (locals γ).borrowed := by
+    i ∈ (locals γ base).owned ++ (locals γ base).borrowed := by
   unfold pointsTo at pt
   induction read with
   | @here role rest ne =>
@@ -86,12 +91,12 @@ private theorem inArguments (f : Name) (vs : Array (Value a)) (m : Module)
     | cons _ _ ih => exact ih (add _ _ _ prev)
 
 theorem Owned.live {sc : Scope a} {body : Code} {fr : List (Frame a)}
-    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ o) (read : Reads x v γ) (pt : pointsTo v i) :
+    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ o base) (read : Reads x v γ) (pt : pointsTo v i) :
     LiveAt rt.heap i := by
   apply ok.heap.rootsLive i
-  have mem := read.root pt
+  have mem := read.root (base := base) pt
   simp only [State.roots,savedRoots]
-  generalize locals γ = r at *
+  generalize locals γ base = r at *
   clear ok
   induction fr generalizing r with
   | nil => exact mem
@@ -214,15 +219,15 @@ variable {policy : ExclusivityPolicy a} {oracle : ExternalOracle a} {p : OpenSlo
 
 /-- The conclusion exposes the next instruction's concrete binding table.
 The current rule never takes a successful step or StepUse as input. -/
-inductive Progress (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+inductive Progress (m : Module) (base : List Location) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
     (st : State a) (γ δ : Locals a) (o p : OpenSlots) : Prop where
   | done {b} : step m policy oracle st = .inl b → Fir.Compiler.Behavior.isSafe b →
-      Progress m policy oracle st γ δ o p
+      Progress m base policy oracle st γ δ o p
   | more {next : _} : step m policy oracle st = .inr next →
-      StepUse m st next o p (locals γ) (locals δ) → Owned m next δ p →
-      Progress m policy oracle st γ δ o p
+      StepUse m st next o p (locals γ base) (locals δ base) → Owned m next δ p base →
+      Progress m base policy oracle st γ δ o p
 
-theorem Progress.safe (ok : Progress m policy oracle st γ δ o p) (t : Array (Event a)) :
+theorem Progress.safe (ok : Progress m base policy oracle st γ δ o p) (t : Array (Event a)) :
     step m policy oracle st ≠ .inl (.goesWrong t) := by
   intro bad
   cases ok with
@@ -230,22 +235,22 @@ theorem Progress.safe (ok : Progress m policy oracle st γ δ o p) (t : Array (E
   | more act => rw [act] at bad; contradiction
 
 theorem progress_more (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (pre : Owned m st γ o) (act : advance m policy oracle st = .ok (.inr next))
+    (pre : Owned m st γ o base) (act : advance m policy oracle st = .ok (.inr next))
     (align : Aligned δ next.control next.frames)
-    (transfer : Transfer m st next o p (st.roots m (locals γ)).shares
-      (next.roots m (locals δ)).shares)
-    (rights : Permissions next.rt.heap p (next.roots m (locals δ))) :
-    Progress m policy oracle st γ δ o p := by
+    (transfer : Transfer m st next o p (st.roots m (locals γ base)).shares
+      (next.roots m (locals δ base)).shares)
+    (rights : Permissions next.rt.heap p (next.roots m (locals δ base))) :
+    Progress m base policy oracle st γ δ o p := by
   have run : step m policy oracle st = .inr next := by rw [step,act]
-  have use : StepUse m st next o p (locals γ) (locals δ) :=
+  have use : StepUse m st next o p (locals γ base) (locals δ base) :=
     ⟨⟨_,_,_,_,.refl,transfer,.refl⟩,rights⟩
   exact .more run use ⟨align,step_ownership wf adm pre.heap use run⟩
 
 /-- A syntax-directed control transfer chooses a new annotation of the
 destination registers. No destination heap enters this judgment. -/
-structure Rebind (m : Module) (src : Roots) (o : OpenSlots)
+structure Rebind (m : Module) (base : List Location) (src : Roots) (o : OpenSlots)
     (ctrl : Control a) (frames : List (Frame a)) (δ : Locals a) : Prop where
   aligned : Aligned δ ctrl frames
-  move : Move o src (atCut m ctrl frames δ)
+  move : Move o src (atCut m ctrl frames δ base)
 
 end Fir.LeanIR.Spec

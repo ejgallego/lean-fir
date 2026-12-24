@@ -439,17 +439,17 @@ def str (n : Nat) : HeapCell .bits32 := {object := .string "s", rc := n}
 def rt (i j n : Nat) : Runtime .bits32 := {heap := #[str i,str j,cellP n]}
 def g (rs rf rp : Role) : Locals .bits32 := [⟨s,ptr 1,rs⟩,⟨f,ptr 0,rf⟩,⟨p,ptr 2,rp⟩]
 variable {m : Fir.LeanIR.Spec.Module} {k : Code}
-theorem inc1 : DataRule m (rt 1 1 2) [] sc (g .loan .loan (.own 1)) (g (.own 0) .loan (.own 1))
+theorem inc1 : DataRule m [] (rt 1 1 2) [] sc (g .loan .loan (.own 1)) (g (.own 0) .loan (.own 1))
     (.inc s 1 false false k) := by
   refine .inc (v := ptr 1) ⟨rfl,.here (by decide)⟩ rfl (by decide) rfl ⟨fun _ => rfl,?_⟩ (.refl _)
   intro i mem; change i ∈ [0] at mem; simp at mem; subst i
   exact .field (j := 2) (b := 0) (w := ptr 0) (.own (by decide : 2 ∈ [1,2,2])) rfl rfl rfl rfl
-theorem inc2 : DataRule m (rt 1 2 2) [] sc (g (.own 0) .loan (.own 1)) (g (.own 0) (.own 0) (.own 1))
+theorem inc2 : DataRule m [] (rt 1 2 2) [] sc (g (.own 0) .loan (.own 1)) (g (.own 0) (.own 0) (.own 1))
     (.inc f 1 false false k) := by
   refine .inc (v := ptr 0) ⟨rfl,.there (by simp [s,f]) (.here (by decide))⟩ rfl (by decide) rfl
     ⟨fun _ => rfl,?_⟩ (List.Perm.swap 0 1 [2,2])
   intro i mem; change i ∈ ([] : List Nat) at mem; contradiction
-theorem dec3 : DataRule m (rt 2 2 2) [] sc (g (.own 0) (.own 0) (.own 1)) (g (.own 0) (.own 0) (.own 0))
+theorem dec3 : DataRule m [] (rt 2 2 2) [] sc (g (.own 0) (.own 0) (.own 1)) (g (.own 0) (.own 0) (.own 0))
     (.dec p 1 true false none k) := by
   refine .dec (v := ptr 2) ⟨rfl,.there (by simp [s,p]) (.there (by simp [f,p]) (.here (by decide)))⟩ rfl rfl ?_
     ⟨fun _ => rfl,?_⟩ (by decide : [1,0,2,2].Perm [2,1,0,2])

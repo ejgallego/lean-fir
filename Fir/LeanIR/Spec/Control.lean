@@ -5,7 +5,7 @@ lexical scopes, including the saved caller. Jumps use the environment that
 was captured at the join definition, never a dynamically scoped substitute. -/
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {rt : Runtime a} {o : OpenSlots}
+variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {o : OpenSlots}
   {sc : Scope a} {γ δ : Locals a} {fr : List (Frame a)} {st : State a}
   {policy : ExclusivityPolicy a} {oracle : ExternalOracle a} {ctrl : Control a}
 
@@ -28,57 +28,57 @@ structure RegularArgs (m : Module) (f : Name) (xs : Array (Value a)) (d : Decl)
   result : ImpureType.ofExpr? d.type = some t
   binds : bindParams [] d.params xs = .ok env
 
-inductive ControlRule (m : Module) (rt : Runtime a) (γ δ : Locals a) (o : OpenSlots) :
+inductive ControlRule (m : Module) (base : List Location) (rt : Runtime a) (γ δ : Locals a) (o : OpenSlots) :
     Control a → List (Frame a) → Prop where
   | entry {f xs fr : _} :
-      Rebind m (atCut m (.initialize [] f xs) fr γ) o (.call f xs) fr δ →
-      ControlRule m rt γ δ o (.initialize [] f xs) fr
+      Rebind m base (atCut m (.initialize [] f xs) fr γ base) o (.call f xs) fr δ →
+      ControlRule m base rt γ δ o (.initialize [] f xs) fr
   | jp {sc d k fr : _} :
-      Rebind m (codeRoots m fr γ) o (.code (extendJoin sc d) k) fr δ →
-      ControlRule m rt γ δ o (.code sc (.jp d k)) fr
+      Rebind m base (codeRoots m fr γ base) o (.code (extendJoin sc d) k) fr δ →
+      ControlRule m base rt γ δ o (.code sc (.jp d k)) fr
   | jump {sc : Scope a} {j args fr vs env : _} {jc : Join a} :
       sc.joins.lookup j = some jc → Operands γ sc args vs →
       bindParams jc.env jc.decl.params vs = .ok env →
-      Rebind m (codeRoots m fr γ) o (.code ⟨env,jc.joins,sc.result⟩ jc.decl.value) fr δ →
-      ControlRule m rt γ δ o (.code sc (.jmp j args)) fr
+      Rebind m base (codeRoots m fr γ base) o (.code ⟨env,jc.joins,sc.result⟩ jc.decl.value) fr δ →
+      ControlRule m base rt γ δ o (.code sc (.jmp j args)) fr
   | branch {cs : LCNF.Cases .impure} {sc v n alt fr : _} :
       Operand γ sc cs.discr v → discriminator rt.heap v = .ok n →
       cs.alts.find? (chooses n) = some alt → AltReady v alt →
-      Rebind m (codeRoots m fr γ) o (.code sc alt.getCode) fr δ →
-      ControlRule m rt γ δ o (.code sc (.cases cs)) fr
+      Rebind m base (codeRoots m fr γ base) o (.code sc alt.getCode) fr δ →
+      ControlRule m base rt γ δ o (.code sc (.cases cs)) fr
   | send {d : LCNF.LetDecl .impure} {sc f args t k vs fr : _} :
       d.value = .fap f args → ImpureType.ofExpr? d.type = some t → Operands γ sc args vs →
-      Rebind m (codeRoots m fr γ) o (.call f vs) (.bind sc d.fvarId t k :: fr) δ →
-      ControlRule m rt γ δ o (.code sc (.let d k)) fr
+      Rebind m base (codeRoots m fr γ base) o (.call f vs) (.bind sc d.fvarId t k :: fr) δ →
+      ControlRule m base rt γ δ o (.code sc (.let d k)) fr
   | enter {f xs env t k fr : _} {d : Decl} :
       RegularArgs m f xs d env t → d.value = .code k →
-      Rebind m (atCut m (.call f xs) fr γ) o (.code {env,result := some t} k) fr δ →
-      ControlRule m rt γ δ o (.call f xs) fr
+      Rebind m base (atCut m (.call f xs) fr γ base) o (.code {env,result := some t} k) fr δ →
+      ControlRule m base rt γ δ o (.call f xs) fr
   | result {sc : Scope a} {x v w fr : _} :
       Operand γ sc x v →
       (match sc.result with | some t => checkedValue v t | none => pure v) = .ok w →
-      Rebind m (codeRoots m fr γ) o (.ret w) fr δ →
-      ControlRule m rt γ δ o (.code sc (.return x)) fr
+      Rebind m base (codeRoots m fr γ base) o (.ret w) fr δ →
+      ControlRule m base rt γ δ o (.code sc (.return x)) fr
   | resume {sc x t k v mode w fr : _} :
       checkedValue v t = .ok w →
-      Rebind m (atCut m (.ret v mode) (.bind sc x t k :: fr) γ) o
+      Rebind m base (atCut m (.ret v mode) (.bind sc x t k :: fr) γ base) o
         (.code (boundScope sc x w) k) fr δ →
-      ControlRule m rt γ δ o (.ret v mode) (.bind sc x t k :: fr)
+      ControlRule m base rt γ δ o (.ret v mode) (.bind sc x t k :: fr)
 
 private theorem control_progress {target : Control a} {fs : List (Frame a)}
     (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (ok : Owned m ⟨ctrl,fr,rt⟩ γ o)
-    (plan : Rebind m (atCut m ctrl fr γ) o target fs δ)
+    (ok : Owned m ⟨ctrl,fr,rt⟩ γ o base)
+    (plan : Rebind m base (atCut m ctrl fr γ base) o target fs δ)
     (run : advance m policy oracle ⟨ctrl,fr,rt⟩ = .ok (.inr ⟨target,fs,rt⟩))
     (legal : Transfer m ⟨ctrl,fr,rt⟩ ⟨target,fs,rt⟩ o o
-      (atCut m ctrl fr γ).shares (atCut m target fs δ).shares) :
-    Progress m policy oracle ⟨ctrl,fr,rt⟩ γ δ o o :=
+      (atCut m ctrl fr γ base).shares (atCut m target fs δ base).shares) :
+    Progress m base policy oracle ⟨ctrl,fr,rt⟩ γ δ o o :=
   progress_more wf adm ok run plan.aligned legal (plan.move.rights ok.heap)
 
 
 theorem ControlRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (ok : Owned m ⟨ctrl,fr,rt⟩ γ o) (rule : ControlRule m rt γ δ o ctrl fr) :
-    Progress m policy oracle ⟨ctrl,fr,rt⟩ γ δ o o := by
+    (ok : Owned m ⟨ctrl,fr,rt⟩ γ o base) (rule : ControlRule m base rt γ δ o ctrl fr) :
+    Progress m base policy oracle ⟨ctrl,fr,rt⟩ γ δ o o := by
   cases rule with
   | entry plan => exact control_progress wf adm ok plan rfl ⟨rfl,plan.move.shares⟩
   | jp plan => exact control_progress wf adm ok plan rfl ⟨rfl,plan.move.shares⟩
@@ -121,8 +121,8 @@ theorem Roots.add_live {r : Roots} {v : Value a} {b : Bool} {i : Nat}
   cases b <;> simp [Roots.add,pt]
 
 theorem final_progress {v : Value a} {mode : ResultMode}
-    (ok : Owned m ⟨.ret v mode,[],rt⟩ γ noSlots) :
-    Progress m policy oracle ⟨.ret v mode,[],rt⟩ γ δ noSlots noSlots := by
+    (ok : Owned m ⟨.ret v mode,[],rt⟩ γ noSlots base) :
+    Progress m base policy oracle ⟨.ret v mode,[],rt⟩ γ δ noSlots noSlots := by
   have safe (l) (ptr : pointsTo v l) : LiveAt rt.heap l :=
     ok.heap.rootsLive l (Roots.add_live ptr)
   obtain ⟨obs,act⟩ := ok.heap.maintained.observe_progress safe

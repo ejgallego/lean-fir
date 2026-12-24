@@ -5,7 +5,7 @@ rules mention only the incoming heap, operands and lexical destinations.
 Reference transfers are permutations of tokens, including duplicates. -/
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {rt : Runtime a} {o : OpenSlots}
+variable {a : WordSize} {base : List Location} {m : Module} {rt : Runtime a} {o : OpenSlots}
   {r s : Roots} {v : Value a} {sc : Scope a} {γ δ : Locals a}
   {fr : List (Frame a)} {body : Code} {policy : ExclusivityPolicy a}
   {oracle : ExternalOracle a}
@@ -46,12 +46,13 @@ def freshValue (h : Heap a) : Value a := .object (.heap h.size)
 def ctorObject (info : LCNF.CtorInfo) (vs : Array (Value a)) : HeapObject a :=
   .ctor ⟨info.cidx,vs,Array.replicate info.usize none,Array.replicate info.ssize none⟩
 
-abbrev codeRoots (m : Module) (fr : List (Frame a)) (γ : Locals a) : Roots :=
-  savedRoots m fr (locals γ)
+abbrev codeRoots (m : Module) (fr : List (Frame a)) (γ : Locals a) (base : List Location := []) : Roots :=
+  savedRoots m fr (locals γ base)
 
-structure Destination (m : Module) (h : Heap a) (sc : Scope a) (fr : List (Frame a)) (δ : Locals a) : Prop where
+structure Destination (m : Module) (base : List Location) (h : Heap a)
+    (sc : Scope a) (fr : List (Frame a)) (δ : Locals a) : Prop where
   aligned : ∀ k, Aligned δ (.code sc k) fr
-  sponsors : ∀ i ∈ (codeRoots m fr δ).borrowed, Backed h (codeRoots m fr δ) i
+  sponsors : ∀ i ∈ (codeRoots m fr δ base).borrowed, Backed h (codeRoots m fr δ base) i
 
 /-- Known-size decrements must match the concrete payload. The fast
 unchecked form needs a pointer. The checked form also accepts immediates. -/
@@ -97,38 +98,93 @@ private theorem fresh_layout {info : LCNF.CtorInfo} {vs : Array (Value a)}
   simp only [ObjectWF,ctorObject,Constructor.layout,Array.size_replicate,size]
   exact ⟨fits.1.1,fits.1.2,fits.2,by omega,fields⟩
 
-inductive DataRule (m : Module) (rt : Runtime a) (fr : List (Frame a))
+/-- Constant and boxing operations read no heap fields. The heap effect is
+either an immediate result or a fresh cell with no outgoing references. -/
+inductive Leaf (h : Heap a) (sc : Scope a) (γ : Locals a) :
+    LCNF.LetValue .impure → Heap a → Value a → Prop where
+  | lit {l g v} : literal h l = .ok (g,v) → Leaf h sc γ (.lit l) g v
+  | erased : Leaf h sc γ .erased h .erased
+  | enum {i : LCNF.CtorInfo} {xs : Array Arg} {v} :
+      i.isRef = false → layoutFits a .leanC i → xs.size = i.size →
+      tag i.cidx = .ok v → Leaf h sc γ (.ctor i xs) h v
+  | box {e x} {s : ScalarValue a} {g v} :
+      Operand γ sc x (.scalar s) → ImpureType.ofExpr? e = some (.scalar s.type) →
+      (if s.type.boxIsTagged a then (do pure (h, ← tag s.bits))
+       else pure (alloc h (.boxed s)) : Exec _) = .ok (g,v) →
+      Leaf h sc γ (.box e x) g v
+
+inductive LeafEffect (m : Module) (h : Heap a) : Heap a → Value a → Prop where
+  | immediate {v : Value a} : v.loc? = none → LeafEffect m h h v
+  | fresh {obj} : ObjectWF m obj → obj.fields = #[] →
+      LeafEffect m h (h.push {object := obj}) (freshValue h)
+
+theorem Leaf.run {d : LCNF.LetDecl .impure} {g t k}
+    (rule : Leaf rt.heap sc γ d.value g v) (ty : ImpureType.ofExpr? d.type = some t)
+    (val : checkedValue v t = .ok v) :
+    runCode m policy ⟨.code sc (.let d k),fr,rt⟩ sc (.let d k) =
+      .ok ⟨.code (boundScope sc d.fvarId v) k,fr,{rt with heap := g}⟩ := by
+  generalize rhs : d.value = r at rule
+  cases rule with
+  | lit ev =>
+    simp [runCode,evalLet,rhs,ty,ev,need,bind,Except.bind,continueLet,val]; rfl
+  | erased =>
+    simp [runCode,evalLet,rhs,ty,need,bind,Except.bind,
+          continueLet,pure,Except.pure,val]; rfl
+  | enum ref fits size ev =>
+    simp [runCode,evalLet,rhs,ty,ref,fits,size,ev,need,ensure,bind,Except.bind,
+          continueLet,pure,Except.pure,val]; rfl
+  | @box e x s g v op repr ev =>
+    have be : (ImpureType.scalar s.type == ImpureType.scalar s.type) = true := by cases s <;> rfl
+    cases b : s.type.boxIsTagged a <;> simp [b,bind,Except.bind,pure,Except.pure] at ev
+    · cases ev
+      simp [runCode,evalLet,rhs,ty,op.lookup,repr,be,b,alloc,need,ensure,bind,Except.bind,
+          continueLet,pure,Except.pure,val]; rfl
+    · cases et : tag (a := a) s.bits with
+      | error => rw [et] at ev; contradiction
+      | ok w =>
+        rw [et] at ev; cases ev
+        simp [runCode,evalLet,rhs,ty,op.lookup,repr,be,b,et,need,ensure,bind,Except.bind,
+          continueLet,pure,Except.pure,val]; rfl
+
+inductive DataRule (m : Module) (base : List Location) (rt : Runtime a) (fr : List (Frame a))
     (sc : Scope a) (γ δ : Locals a) : Code → Prop where
+  | leaf {d : LCNF.LetDecl .impure} {k g v t : _} :
+      Leaf rt.heap sc γ d.value g v → ImpureType.ofExpr? d.type = some t →
+      checkedValue v t = .ok v → LeafEffect m rt.heap g v →
+      Destination m base g (boundScope sc d.fvarId v) fr δ →
+      (codeRoots m fr δ base).owned.Perm (tokens v ++ (codeRoots m fr γ base).owned) →
+      DataRule m base rt fr sc γ δ (.let d k)
   | inc {x n k v : _} {check : Bool} : Operand γ sc x v → v.matchesType .tobject → 0 < n →
-      (check || v.loc?.isSome) → Destination m rt.heap sc fr δ →
-      (codeRoots m fr δ).owned.Perm (tokens v n ++ (codeRoots m fr γ).owned) →
-      DataRule m rt fr sc γ δ (.inc x n check false k)
+      (check || v.loc?.isSome) → Destination m base rt.heap sc fr δ →
+      (codeRoots m fr δ base).owned.Perm (tokens v n ++ (codeRoots m fr γ base).owned) →
+      DataRule m base rt fr sc γ δ (.inc x n check false k)
   | dec {x k v check count : _} : Operand γ sc x v → v.matchesType .tobject →
       ReleaseForm rt.heap v check count → ReferenceFields rt.heap →
-      Destination m rt.heap sc fr δ →
-      (codeRoots m fr γ).owned.Perm (tokens v ++ (codeRoots m fr δ).owned) →
-      DataRule m rt fr sc γ δ (.dec x 1 check false count k)
+      Destination m base rt.heap sc fr δ →
+      (codeRoots m fr γ base).owned.Perm (tokens v ++ (codeRoots m fr δ base).owned) →
+      DataRule m base rt fr sc γ δ (.dec x 1 check false count k)
   | ctor {d : LCNF.LetDecl .impure} {k info args vs : _} :
       d.value = .ctor info args → ImpureType.ofExpr? d.type = some .object →
       info.isRef → layoutFits a .leanC info → args.size = info.size →
       Operands γ sc args vs → (∀ v ∈ vs, v.matchesType .tobject) →
-      Destination m (rt.heap.push {object := ctorObject info vs}) (boundScope sc d.fvarId (freshValue rt.heap)) fr δ →
+      Destination m base (rt.heap.push {object := ctorObject info vs})
+        (boundScope sc d.fvarId (freshValue rt.heap)) fr δ →
       (frame : Roots) →
-      (codeRoots m fr γ).owned.Perm (vs.toList.filterMap Value.loc? ++ frame.owned) →
-      (codeRoots m fr δ).owned.Perm (tokens (freshValue rt.heap) ++ frame.owned) →
-      DataRule m rt fr sc γ δ (.let d k)
+      (codeRoots m fr γ base).owned.Perm (vs.toList.filterMap Value.loc? ++ frame.owned) →
+      (codeRoots m fr δ base).owned.Perm (tokens (freshValue rt.heap) ++ frame.owned) →
+      DataRule m base rt fr sc γ δ (.let d k)
   | project {d : LCNF.LetDecl .impure} {k x idx i c obj v t : _} :
       d.value = .oproj idx x → ImpureType.ofExpr? d.type = some t →
       Operand γ sc x (.object (.heap i)) → rt.heap[i]? = some c → c.object = .ctor obj →
       obj.objectFields[idx]? = some v → checkedValue v t = .ok v →
       Aligned δ (.code (boundScope sc d.fvarId v) k) fr →
-      (codeRoots m fr δ).owned.Perm (codeRoots m fr γ).owned →
-      (∀ l ∈ (codeRoots m fr δ).borrowed,
-        l ∈ (codeRoots m fr γ).borrowed ∨ pointsTo v l) →
-      DataRule m rt fr sc γ δ (.let d k)
+      (codeRoots m fr δ base).owned.Perm (codeRoots m fr γ base).owned →
+      (∀ l ∈ (codeRoots m fr δ base).borrowed,
+        l ∈ (codeRoots m fr γ base).borrowed ∨ pointsTo v l) →
+      DataRule m base rt fr sc γ δ (.let d k)
 
 private theorem retain_progress {n : Nat} {x : FVarId} {check : Bool}
-    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ o)
+    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ o base)
     (op : Operand γ sc x v) (obj : v.matchesType .tobject) (pos : 0 < n)
     (guarded : check || v.loc?.isSome) : ∃ k, retains rt.heap v n check = .ok k := by
   cases v with
@@ -151,12 +207,34 @@ private theorem codeStep {out : State a}
   simp only [advance,run]; rfl
 
 theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ noSlots) (rule : DataRule m rt fr sc γ δ body) :
-    Progress m policy oracle ⟨.code sc body,fr,rt⟩ γ δ noSlots noSlots := by
+    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ noSlots base) (rule : DataRule m base rt fr sc γ δ body) :
+    Progress m base policy oracle ⟨.code sc body,fr,rt⟩ γ δ noSlots noSlots := by
   cases rule with
+  | @leaf d k g v t rhs ty val effect dest move =>
+    have produce : Produce m rt.heap g noSlots (codeRoots m fr γ base).shares
+        (codeRoots m fr δ base).shares := by
+      cases effect with
+      | immediate imm =>
+        refine ⟨fun _ i => .inl ?_,fun obj eq => ?_⟩
+        · simpa [tokens,imm,Roots.shares] using (move.count_eq i).symm
+        · have := congrArg Array.size eq; simp at this
+      | fresh layout empty =>
+        refine ⟨fun eq => ?_,fun obj eq => ?_⟩
+        · have := congrArg Array.size eq; simp at this
+        · have := congrArg (fun xs => xs[rt.heap.size]?) eq
+          simp at this; subst obj
+          exact ⟨layout,fun _ => rfl,(codeRoots m fr γ base).shares,
+            by simp [empty],tokenShares move⟩
+    have growth : Grows rt.heap g := by
+      cases effect
+      · exact .inl rfl
+      · exact .inr ⟨_,rfl⟩
+    have post := growth.preserves ok.heap.maintained produce
+    exact progress_more wf adm ok (codeStep (rhs.run ty val)) (dest.aligned k)
+      ⟨rfl,produce⟩ (post.rights fun i mem => (dest.sponsors i mem).live (.refl _) post)
   | @inc x n k v check op obj pos guard dest move =>
     obtain ⟨h,act⟩ := retain_progress ok op obj pos guard
-    have post : Maintained m h noSlots (codeRoots m fr δ).shares := by
+    have post : Maintained m h noSlots (codeRoots m fr δ base).shares := by
       rw [tokenShares move]; exact ok.heap.maintained.retain act
     have rights := post.rights fun i mem => (dest.sponsors i mem).live (Subgraph.retain_run act) post
     let out : State a := ⟨.code sc k,fr,{rt with heap := h}⟩
@@ -167,11 +245,11 @@ theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
       intro u eq
       rw [op.lookup] at eq; cases eq; exact tokenShares move
   | @dec x k v check count op repr form refs dest move =>
-    have paid : Maintained m rt.heap noSlots (pay (codeRoots m fr δ).shares v) := by
+    have paid : Maintained m rt.heap noSlots (pay (codeRoots m fr δ base).shares v) := by
       rw [← tokenShares move]; exact ok.heap.maintained
-    have keep : Reserved noSlots (codeRoots m fr δ).shares := by simp [Reserved,noSlots,Closed]
+    have keep : Reserved noSlots (codeRoots m fr δ base).shares := by simp [Reserved,noSlots,Closed]
     obtain ⟨h,act⟩ := paid.release_progress keep refs repr
-    have post : Maintained m h noSlots (codeRoots m fr δ).shares := paid.release keep act
+    have post : Maintained m h noSlots (codeRoots m fr δ base).shares := paid.release keep act
     have rights := post.rights fun i mem => (dest.sponsors i mem).live (Subgraph.release_run act) post
     let out : State a := ⟨.code sc k,fr,{rt with heap := h}⟩
     refine progress_more (next := out) wf adm ok (codeStep ?_) (dest.aligned k)
@@ -183,7 +261,7 @@ theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
   | @ctor d k info args vs rhs ty ref fits size read fields dest frame used created =>
     let obj := ctorObject info vs
     let h := rt.heap.push {object := obj}
-    have post : Maintained m h noSlots (codeRoots m fr δ).shares := by
+    have post : Maintained m h noSlots (codeRoots m fr δ base).shares := by
       rw [tokenShares created]
       refine Maintained.alloc (r := frame.shares) ?_
         (fresh_layout ref fits ((arg_count read).trans size) fields) (fun _ => rfl)
