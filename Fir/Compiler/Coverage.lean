@@ -473,20 +473,18 @@ private theorem checkInstructions_append
       cases checked : checkInstruction context stack? instruction with
       | error error => rfl
       | ok first =>
-          simp only [checked, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
+          simp only [Bind.bind, Except.bind, pure, Except.pure]
           rw [ih first.fallthrough]
           cases restChecked : checkInstructions context first.fallthrough rest with
           | error error =>
-              simp [restChecked, Bind.bind, Except.bind, pure, Except.pure,
-                Functor.map, Except.map]
+              simp [Bind.bind, Except.bind]
           | ok restFlow =>
               cases suffixChecked : checkInstructions context restFlow.fallthrough suffix with
               | error error =>
-                  simp [restChecked, suffixChecked, Bind.bind, Except.bind,
-                    pure, Except.pure, Functor.map, Except.map]
+                  simp [suffixChecked, Bind.bind, Except.bind]
               | ok suffixFlow =>
-                  simp [restChecked, suffixChecked, List.append_assoc, Bind.bind,
-                    Except.bind, pure, Except.pure, Functor.map, Except.map]
+                  simp [suffixChecked, List.append_assoc, Bind.bind,
+                    Except.bind, pure, Except.pure]
 
 /-- One recursive checker step for an emitted scalar let. Any instruction
 sequence that leaves exactly the stored scalar can be followed by the
@@ -541,7 +539,8 @@ theorem compileCode_let_checkInstructions
       valueInstructions continuationInstructions flow valueChecked localResolved
       continuationChecked
 
-private def scalarLiteralLetChainCode : List (LCNF.LetDecl .impure) →
+/-- The source body made of the given bindings followed by a named return. -/
+def scalarLiteralLetChainCode : List (LCNF.LetDecl .impure) →
     FVarId → LCNF.Code .impure
   | [], returnId => .return returnId
   | decl :: rest, returnId => .let decl (scalarLiteralLetChainCode rest returnId)
@@ -600,7 +599,6 @@ private theorem checkInstructions_compileLiteral_scalar
       subst kind
       constructor
       · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
           checkInstructions, checkInstruction]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
@@ -612,7 +610,6 @@ private theorem checkInstructions_compileLiteral_scalar
       subst kind
       constructor
       · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
           checkInstructions, checkInstruction]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
@@ -624,7 +621,6 @@ private theorem checkInstructions_compileLiteral_scalar
       subst kind
       constructor
       · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
           checkInstructions, checkInstruction]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
@@ -636,7 +632,6 @@ private theorem checkInstructions_compileLiteral_scalar
       subst kind
       constructor
       · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
           checkInstructions, checkInstruction]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
@@ -648,7 +643,6 @@ private theorem checkInstructions_compileLiteral_scalar
       subst kind
       constructor
       · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
-          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
           checkInstructions, checkInstruction]
         rfl
       · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
@@ -689,7 +683,7 @@ private theorem checkInstructions_compiledScalarLiteral
     by simpa [instructionsEq] using shape.2⟩
 
 /-- The production return has a checked straight-line body with no labels. -/
-theorem compileCode_return_checkInstructions
+theorem compileCode_return_checked_labels
     {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
     {fvarId : FVarId} {actual result : AbiKind}
     (localCompiled : getLocal compileContext fvarId =
@@ -706,6 +700,25 @@ theorem compileCode_return_checkInstructions
   · exact checkInstructions_localGet_ret checkContext fvarId actual result
       resolved compatible functionResult
   · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction]
+
+/-- Compose production return lowering with symbolic validation for arbitrary
+compiler and checker environments. Successful `getLocal` supplies the exact
+instruction; the checker premises discharge lookup and result-stack validity. -/
+theorem compileCode_return_checkInstructions
+    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
+    {fvarId : FVarId} {actual result : AbiKind}
+    (localCompiled : getLocal compileContext fvarId =
+      .ok (.localGet fvarId, actual))
+    (resolved : checkContext.localKind? fvarId = some actual)
+    (compatible : actual.leanCompatible result = true)
+    (functionResult : checkContext.function.results = #[result]) :
+    ∃ instructions,
+      compileCode compileContext (.return fvarId) = .ok instructions ∧
+      checkInstructions checkContext (some []) instructions =
+        .ok { fallthrough := none, branches := [] } := by
+  obtain ⟨code,compiled,checked,_⟩ := compileCode_return_checked_labels
+    localCompiled resolved compatible functionResult
+  exact ⟨code,compiled,checked⟩
 
 /-- Validate any finite scalar literal let chain ending in a represented
 return. Each binder's emitted constant, local store and resolved kind are
@@ -733,7 +746,7 @@ theorem compileCode_scalarLiteralChain_checked
         .ok { fallthrough := none, branches := [] } ∧
       Fir.Wasm.collectLabels instructions = [] := by
   obtain ⟨returnInstructions, returnCompiled, returnChecked⟩ :=
-    compileCode_return_checkInstructions returnLocalCompiled returnResolved
+    compileCode_return_checked_labels returnLocalCompiled returnResolved
       returnCompatible functionResult
   induction lets with
   | nil =>
@@ -807,7 +820,7 @@ theorem validateFunction_scalarLiteralLetChain
   have bodyEq : instructions = function.body := Except.ok.inj (compiled.symm.trans bodyCompiled)
   subst instructions
   have labelsUnique : (Fir.Wasm.collectLabels function.body).Nodup := by
-    simpa [labels]
+    simp [labels]
   exact Fir.Wasm.validateFunction_ok_of_nodup module function localsUnique labelsUnique
     { fallthrough := none, branches := [] }
     (by simpa [checkContext] using checked)
