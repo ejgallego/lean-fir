@@ -1029,15 +1029,8 @@ private def functionEncodeContext (source : Fir.Wasm.Module) (index : EncodeInde
 
 private def encoderFunctionFlow (source : Fir.Wasm.Module) (checkIndex : Fir.Wasm.CheckIndex)
     (function : Fir.Wasm.Function) : Except Fir.Wasm.SymbolicError Fir.Wasm.Flow :=
-  let locals := function.params ++ function.locals
-  Fir.Wasm.checkInstructions {
-    module := source
-    function
-    locals := locals.toList
-    localIndex? := some <| locals.foldl
-      (init := Std.HashMap.emptyWithCapacity locals.size)
-      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
-    index? := some checkIndex } (some []) function.body
+  Fir.Wasm.checkInstructions (Fir.Wasm.validationContext checkIndex source function)
+    (some []) function.body
 
 private theorem decodeExpr_terminal {bytes : Fir.Wasm.Emit.Bytes} {program : Wasm.Program}
     (reads : ReadsProgram bytes program) (terminal : Bool) :
@@ -1509,8 +1502,6 @@ theorem decodeModule_production (source : Fir.Wasm.Module) (bytes : ByteArray)
     List.toList_toArray, List.cons_append, List.nil_append, Bind.bind, Except.bind,
     Array.length_toList, parsed, assembled]
 
-open private validateModuleShapeWithIndex validateLazyCacheInitializers validateFunctionWithIndex
-  from Fir.Wasm.Validate
 
 private def signatures (m : Fir.Wasm.Module) : List Fir.Wasm.Signature :=
   m.imports.toList.map (·.signature) ++ m.functions.toList.map Fir.Wasm.Function.signature
@@ -1590,40 +1581,11 @@ private theorem typeCount (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
 private theorem checkedFlow (m : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
     (valid : Fir.Wasm.validateFunction m fn = .ok ()) :
     ∃ flow, encoderFunctionFlow m m.checkIndex fn = .ok flow := by
-  cases h : encoderFunctionFlow m m.checkIndex fn with
-  | ok flow => exact ⟨flow, rfl⟩
-  | error err =>
-    unfold Fir.Wasm.validateFunction validateFunctionWithIndex at valid
-    unfold encoderFunctionFlow at h
-    simp only [Bind.bind, Except.bind] at valid
-    repeat' split at valid
-    all_goals first | contradiction | simp_all
+  exact Fir.Wasm.checkInstructions_ok_of_validateFunction m fn valid
 
 private theorem checkedFunctions (m : Fir.Wasm.Module) (valid : Fir.Wasm.validateModule m = .ok ()) :
-    ∀ fn ∈ m.functions.toList, Fir.Wasm.validateFunction m fn = .ok () := by
-  unfold Fir.Wasm.validateModule at valid
-  cases hs : validateModuleShapeWithIndex m.checkIndex m <;>
-    simp only [hs, Bind.bind, Except.bind, except_error_ne_ok] at valid
-  cases hc : validateLazyCacheInitializers m <;>
-    simp only [hc, except_error_ne_ok] at valid
-  have listRun : m.functions.toList.forM (Fir.Wasm.validateFunction m) = .ok () := by
-    change m.functions.forM (Fir.Wasm.validateFunction m) = .ok () at valid
-    have eq {α : Type} (a : Array α) (f : α → Except Fir.Wasm.SymbolicError PUnit) :
-        a.forM f = a.toList.forM f := by
-      obtain ⟨xs⟩ := a
-      rw [Array.forM_eq_forM, List.forM_toArray]
-    exact (eq _ _).symm.trans valid
-  generalize m.functions.toList = fs at listRun ⊢
-  induction fs with
-  | nil => simp
-  | cons f fs ih =>
-    rw [List.forM_eq_forM, List.forM_cons] at listRun
-    cases hf : Fir.Wasm.validateFunction m f <;>
-      simp only [hf, Bind.bind, Except.bind, except_error_ne_ok] at listRun
-    intro fn mem
-    rcases List.mem_cons.mp mem with rfl | h
-    · exact hf
-    · exact ih listRun _ h
+    ∀ fn ∈ m.functions.toList, Fir.Wasm.validateFunction m fn = .ok () :=
+  fun fn => Fir.Wasm.validateFunction_ok_of_validateModule m fn valid
 
 private structure BodyRow where
   fn : Fir.Wasm.Function
