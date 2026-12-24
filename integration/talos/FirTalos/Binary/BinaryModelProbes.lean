@@ -25,6 +25,9 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 /-! ## 1. Axiom checks -/
 
 #print axioms FirTalos.Binary.BinaryModel.binaryModel
+#print axioms FirTalos.Binary.BinaryModel.binaryHeapRel_represents
+#print axioms FirTalos.Binary.BinaryModel.binaryHeadroom_roomy
+#print axioms FirTalos.Binary.BinaryModel.reportDescriptor_eq_linked
 #print axioms FirTalos.Binary.BinaryModel.bytesOnly_binaryRuns
 #print axioms FirTalos.Binary.BinaryModel.binary_abi
 #print axioms FirTalos.Binary.BinaryModel.binary_selfContained

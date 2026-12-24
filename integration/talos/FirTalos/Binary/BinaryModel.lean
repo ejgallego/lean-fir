@@ -61,15 +61,233 @@ def binaryClosures (art : BinaryArtifact) : List (Name × Array AbiKind) :=
 def binaryImports (art : BinaryArtifact) : List Name :=
   decodedImportNames Lean.Name.mkSimple art.bytes
 
-/-- Live-mapped heap relation parameterized by the linked module's closure tables. -/
+/-- Start offset of the resident panic-report range computed from a symbolic
+`Fir.Wasm.Module`'s static data segments. Matches `reportRangeStart` on any
+decoded `Wasm.Module` of `m`. -/
+def linkedReportStart (m : Fir.Wasm.Module) : Nat :=
+  align8 (m.dataSegments.foldl
+    (fun low seg => max low (seg.offset.toNat + seg.bytes.size)) heapBase)
+
+/-- End offset (exclusive) of the resident panic-report range on `m`. -/
+def linkedReportFinish (m : Fir.Wasm.Module) : Nat :=
+  linkedReportStart m + align8 (ResidentPanicReport.reportHeaderBytes + floorReportBytes)
+
+private theorem foldl_max_ge {α : Type} (xs : List α) (f : α → Nat) (init : Nat) :
+    init ≤ xs.foldl (fun acc x => max acc (f x)) init := by
+  induction xs generalizing init with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    rw [List.foldl_cons]
+    exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+theorem linkedReportStart_ge_heapBase (m : Fir.Wasm.Module) :
+    heapBase ≤ linkedReportStart m := by
+  unfold linkedReportStart
+  rw [← Array.foldl_toList]
+  exact Nat.le_trans (foldl_max_ge _ _ heapBase) (align8_ge _)
+
+theorem linkedReportStart_mod (m : Fir.Wasm.Module) :
+    linkedReportStart m % 8 = 0 :=
+  align8_mod _
+
+theorem linkedReportFinish_pos (m : Fir.Wasm.Module) :
+    0 < linkedReportFinish m := by
+  have hGe := linkedReportStart_ge_heapBase m
+  unfold linkedReportFinish heapBase at *
+  omega
+
+theorem linkedReportFinish_mod (m : Fir.Wasm.Module) :
+    linkedReportFinish m % 8 = 0 := by
+  unfold linkedReportFinish
+  have h1 := linkedReportStart_mod m
+  have h2 := align8_mod (ResidentPanicReport.reportHeaderBytes + floorReportBytes)
+  omega
+
+/-- Live-mapped heap relation for Tier 3 binaries: in addition to
+`LiveMappedHeapRel`, whenever the resident panic-report range leaves at least
+`floorBytes` of wasm32 address space above it, all live heap objects and the
+allocator frontier lie in `[linkedReportFinish art.linked, wordModulus)` and
+linear memory fits in `wordModulus` bytes. This keeps live Lean objects
+disjoint from the resident panic-report header/payload and prevents 32-bit
+frontier wraparound in `syncInitialFrontier`. -/
 def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
-  LiveMappedHeapRel (ClosureTables.ofModule art.linked)
+  fun h mem addrMap =>
+    LiveMappedHeapRel (ClosureTables.ofModule art.linked) h mem addrMap ∧
+    (linkedReportFinish art.linked + floorBytes < wordModulus →
+      linkedReportFinish art.linked ≤ mem.heapCursor ∧
+      mem.heapCursor < wordModulus ∧
+      mem.memory.size ≤ wordModulus ∧
+      ∀ l addr, addrMap l = some addr → linkedReportFinish art.linked ≤ addr.value)
 
 theorem binaryHeapRel_mapped {art : BinaryArtifact} {h : Spec.Heap .bits32}
     {mem : MemoryState} {addrMap : AddrMap} {l : Spec.Location}
     (rel : binaryHeapRel art h mem addrMap) (live : Spec.LiveAt h l) :
     ∃ addr, addrMap l = some addr ∧ addr.classify = .heap :=
-  HeapRel.mapped rel.1 live
+  HeapRel.mapped rel.1.1 live
+
+/-- Place each live location sequentially starting at `base`. -/
+private def placeFromBase (base : Nat) (h : Spec.Heap .bits32) : AddrMap := fun l =>
+  match h[l]? with
+  | some c => if c.live then Word32.ofNat? (base + offset h l) else none
+  | none => none
+
+/-- Pack a small owned heap starting at any aligned `base` with room for `floorBytes`. -/
+private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
+    {rt : Spec.Runtime .bits32} {roots : Spec.Roots} {base : Nat}
+    (basePos : 0 < base) (baseMod : base % 8 = 0)
+    (baseRoom : base + floorBytes < wordModulus)
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    (small : heapBytes rt.heap ≤ floorBytes)
+    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true →
+      LayoutAvailable tables c.object) :
+    ∃ mem addrMap,
+      LiveMappedHeapRel tables rt.heap mem addrMap ∧
+      base ≤ mem.heapCursor ∧
+      mem.heapCursor ≤ base + heapBytes rt.heap ∧
+      mem.memory.size = mem.heapCursor ∧
+      ∀ l addr, addrMap l = some addr → base ≤ addr.value := by
+  generalize eh : rt.heap = h at small known
+  have total : offset h h.size ≤ floorBytes := Nat.le_trans (offset_le h) small
+  have lt_size : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → l < h.size :=
+    fun e => (Array.getElem?_eq_some_iff.mp e).1
+  have span : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → c.live = true →
+      spanAt h l = cellBytes c.object := by
+    intro l c e a; simp [spanAt, e, a]
+  have placed : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → c.live = true →
+      ∃ addr, placeFromBase base h l = some addr ∧ addr.value = base + offset h l ∧
+        addr.classify = .heap := by
+    intro l c e a
+    have next := offset_next h (lt_size e)
+    have mod := offset_mod h l
+    have fits : base + offset h l < wordModulus := by omega
+    refine ⟨⟨base + offset h l, fits⟩, by simp [placeFromBase, e, a, Word32.ofNat?, fits], rfl, ?_⟩
+    have nonzero : ¬ base + offset h l = 0 := by omega
+    have even : ¬ (base + offset h l) % 2 = 1 := by omega
+    have aligned : (base + offset h l) % target.heapAlignment = 0 := by
+      simp only [target]; omega
+    unfold Word32.classify
+    exact (ite_eq_right nonzero).trans ((ite_eq_right even).trans (ite_eq_left aligned))
+  have image : ∀ l : Nat, ∃ bs : List UInt8, bs.length = spanAt h l ∧
+      ∀ c, h[l]? = some c → c.live = true → ∃ s : Shape, ∀ (state : MemoryState) (addr : Word32),
+        addr.classify = .heap → state.heapCursor ≤ state.memory.size →
+        addr.value + cellBytes c.object ≤ state.heapCursor → Stored state.memory addr.value bs →
+        state.readLiveHeader addr = .ok (s.header c) ∧
+          (s.header c).allocationBytes.toNat = cellBytes c.object ∧
+          CellRel tables state (placeFromBase base h) addr c := by
+    intro l
+    cases e : h[l]? with
+    | none => exact ⟨[], by simp [spanAt, e], by simp⟩
+    | some c =>
+      cases a : c.live with
+      | false => exact ⟨[], by simp [spanAt, e, a], by simp [a]⟩
+      | true =>
+        have coh := own.coherent l c (by rw [eh]; exact e) a
+        have bound : cellBytes c.object < 2 ^ 32 := by
+          have := offset_next h (lt_size e); rw [span e a] at this
+          simp only [wordModulus] at baseRoom; omega
+        obtain ⟨s, len, rel⟩ := object_image (am := placeFromBase base h) coh.1
+          (known l c e a) bound (by
+            intro v hv child hc
+            obtain ⟨j, hj⟩ := Array.getElem?_of_mem hv
+            obtain ⟨rank, edge⟩ := own.graph
+            obtain ⟨d, hd, live, _⟩ := edge l c j v child (by rw [eh]; exact e) a hj rfl hc
+            obtain ⟨x, hx, _, heap⟩ := placed (by rw [← eh]; exact hd) live
+            exact ⟨x, hx, heap⟩)
+        have room : headerBytes + payloadBytes c.object ≤ cellBytes c.object := align8_ge _
+        refine ⟨headerImage (s.header c) ++
+          (s.payload ++ List.replicate (cellBytes c.object - (headerBytes + payloadBytes c.object)) 0),
+          ?_, ?_⟩
+        · rw [span e a]
+          simp only [List.length_append, headerImage_length, List.length_replicate, len]; omega
+        rintro _ ⟨⟩ _
+        refine ⟨s, ?_⟩
+        intro state addr heap within inside stored
+        have alloc : (s.header c).allocationBytes.toNat = cellBytes c.object := by
+          simp only [Shape.header, UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt bound
+        have read : state.readLiveHeader addr = .ok (s.header c) := by
+          have aligned : cellBytes c.object % 8 = 0 := align8_mod _
+          have top : headerBytes ≤ cellBytes c.object := by omega
+          have fit : addr.value + cellBytes c.object ≤ state.memory.size := by omega
+          have alive : (s.header c).live = true := rfl
+          simp [MemoryState.readLiveHeader, heap, stored.left.header, alive, alloc, target,
+            aligned, top, fit, bind, Except.bind, pure, Except.pure]
+        have rc := rcRel (s := s) coh.2
+        exact ⟨read, alloc, _, read, by rw [alloc]; exact inside, rc,
+          rel state addr read heap inside rc stored.right.left⟩
+  obtain ⟨g, hg⟩ := Classical.axiomOfChoice image
+  let bytes := List.replicate base (0 : UInt8) ++ (List.range h.size).flatMap g
+  have width : ∀ n, ((List.range n).flatMap g).length = offset h n := by
+    intro n
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [List.range_succ, List.flatMap_append, List.length_append, ih]
+      simp [offset, (hg n).1]
+  let state : MemoryState := ⟨bytes.toArray, base + offset h h.size⟩
+  have size : state.memory.size = state.heapCursor := by simp [state, bytes, width]
+  have stored : ∀ {l : Nat}, l < h.size → Stored state.memory (base + offset h l) (g l) := by
+    intro l lt
+    have all : Stored state.memory 0 bytes := by intro i b e; simpa [state] using e
+    have cells := all.right
+    rw [List.length_replicate, Nat.zero_add] at cells
+    exact cells.piece rfl (fun i => by simp [offset, (hg i).1]) lt
+  have cell : ∀ {l : Nat} {c : Spec.HeapCell .bits32} {addr : Word32},
+      h[l]? = some c → c.live = true → placeFromBase base h l = some addr →
+      addr.value = base + offset h l ∧ ∃ hdr, state.readLiveHeader addr = .ok hdr ∧
+        hdr.allocationBytes.toNat = spanAt h l ∧ addr.classify = .heap ∧
+        CellRel tables state (placeFromBase base h) addr c := by
+    intro l c addr e a at_
+    obtain ⟨x, hx, val, heap⟩ := placed e a
+    obtain rfl : x = addr := Option.some.inj (hx.symm.trans at_)
+    obtain ⟨s, ok⟩ := (hg l).2 c e a
+    have next := offset_next h (lt_size e)
+    rw [span e a] at next
+    obtain ⟨read, alloc, rel⟩ := ok state x heap (by omega)
+      (by simp only [state]; omega) (by rw [val]; exact stored (lt_size e))
+    exact ⟨val, _, read, by rw [alloc, span e a], heap, rel⟩
+  have hHeapRel : HeapRel tables h state (placeFromBase base h) := by
+    refine ⟨⟨?_, by omega, fun a lo hi => by omega⟩, by simp only [state]; omega, ?_, ?_, ?_⟩
+    · have := offset_mod h h.size; simp only [state, target]; omega
+    · intro l addr e
+      unfold placeFromBase at e
+      split at e
+      · next c at_ => exact lt_size at_
+      · cases e
+    · intro l c e a
+      obtain ⟨addr, at_, _⟩ := placed e a
+      obtain ⟨_, _, _, _, heap, rel⟩ := cell e a at_
+      exact ⟨addr, at_, heap, rel⟩
+    · intro l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂ ne e₁ v₁ e₂ v₂ p₁ p₂ r₁ r₂
+      obtain ⟨x₁, k₁, s₁, n₁, _⟩ := cell e₁ v₁ p₁
+      obtain ⟨x₂, k₂, s₂, n₂, _⟩ := cell e₂ v₂ p₂
+      obtain rfl := Except.ok.inj (s₁.symm.trans r₁)
+      obtain rfl := Except.ok.inj (s₂.symm.trans r₂)
+      rcases Nat.lt_or_gt_of_ne ne with lt | lt
+      · have := offset_next h lt; left; omega
+      · have := offset_next h lt; right; omega
+  have hLiveMap : ∀ l addr, placeFromBase base h l = some addr →
+      Spec.LiveAt h l ∧ base ≤ addr.value := by
+    intro l addr e
+    unfold placeFromBase at e
+    cases at_ : h[l]? with
+    | none => simp [at_] at e
+    | some c =>
+      rw [at_] at e
+      cases live : c.live with
+      | false => simp [live] at e
+      | true =>
+        simp only [live, ↓reduceIte, Word32.ofNat?] at e
+        split at e
+        · cases e
+          exact ⟨⟨c, at_, live⟩, Nat.le_add_right base _⟩
+        · cases e
+  refine ⟨state, placeFromBase base h,
+    ⟨by simpa [eh] using hHeapRel, fun l addr e => by
+      simpa [eh] using (hLiveMap l addr e).1⟩,
+    Nat.le_add_right base _,
+    by simpa [state, eh] using Nat.add_le_add_left (offset_le h) base,
+    size,
+    fun l addr e => (hLiveMap l addr e).2⟩
 
 theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     {rt : Spec.Runtime .bits32} {roots : Spec.Roots}
@@ -77,8 +295,16 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     (small : heapBytes rt.heap ≤ floorBytes)
     (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true →
       Known (binaryClosures art) c.object) :
-    ∃ mem addrMap, binaryHeapRel art rt.heap mem addrMap :=
-  liveMappedHeap_represents (ClosureTables.ofModule_cover art.linked) own small known
+    ∃ mem addrMap, binaryHeapRel art rt.heap mem addrMap := by
+  by_cases hFits : linkedReportFinish art.linked + floorBytes < wordModulus
+  · obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr⟩ :=
+      packFromBase (tables := ClosureTables.ofModule art.linked)
+        (linkedReportFinish_pos art.linked) (linkedReportFinish_mod art.linked) hFits own small
+        (fun l c e live => .of_known (ClosureTables.ofModule_cover art.linked) (known l c e live))
+    refine ⟨mem, addrMap, hLive, fun _ => ⟨hGe, by omega, by omega, hAddr⟩⟩
+  · obtain ⟨mem, addrMap, hLive⟩ :=
+      liveMappedHeap_represents (ClosureTables.ofModule_cover art.linked) own small known
+    exact ⟨mem, addrMap, hLive, fun h => False.elim (hFits h)⟩
 
 /-! ## 2. Resident panic-report range and linear memory conversion -/
 
@@ -116,6 +342,27 @@ private theorem foldl_dataSegments_eq (segments : Array Fir.Wasm.DataSegment) (i
           | none => acc) init =
       segments.foldl (fun low segment => max low (segmentEnd segment)) init := by
   rw [← Array.foldl_toList, List.foldl_map]
+  rfl
+
+/-- On any decoded compiled module, `reportDescriptor decoded` agrees with
+`linkedReportStart source` and `linkedReportFinish source`. -/
+theorem reportDescriptor_eq_linked {source : Fir.Wasm.Module} {bytes : ByteArray}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (d : Decoded source bytes rows decoded) :
+    (reportDescriptor decoded).start = linkedReportStart source ∧
+    (reportDescriptor decoded).finish = linkedReportFinish source := by
+  obtain ⟨memDecl, hMem⟩ := Option.isSome_iff_exists.mp d.hasMemory
+  have hDecMem : decoded.memory = some {
+      pagesMin := memDecl.pagesMin
+      pagesMax := memDecl.pagesMax
+      data := source.dataSegments.toList.map FirTalos.dataSegment } := by
+    rw [d.layout.memory, hMem]
+    rfl
+  have hStart : (reportDescriptor decoded).start = linkedReportStart source := by
+    simp only [reportDescriptor, reportRangeStart, linkedReportStart, hDecMem,
+      foldl_dataSegments_eq, segmentEnd]
+  refine ⟨hStart, ?_⟩
+  rw [ResidentPanicReport.Descriptor.finish, linkedReportFinish, hStart]
   rfl
 
 /-- On any decoded compiled module, `reportDescriptor decoded` equals the exact
@@ -588,10 +835,18 @@ theorem moduleValidCut_iff_exhausted {m : Wasm.Module} {exp : Nat} {init : Targe
 
 /-! ## 4. Complete `TargetModel` and `CompilerV2Goal` side-conditions -/
 
-/-- Sufficient headroom certificate for Tier 3, matching `HostedModel`'s `chargedBudget`. -/
-abbrev binaryHeadroom :
-    TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop :=
-  chargedBudget
+/-- Sufficient headroom certificate for Tier 3: the initial heap cursor sits
+within the source-heap charge above an aligned base leaving room for
+`floorBytes` inside `wordModulus`, backed by a frugal related host and a
+`SmallRun` witness. -/
+def binaryHeadroom (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
+    (src : SourceInput) (init : TargetInit) : Prop :=
+  (∃ base : Nat, base + floorBytes < wordModulus ∧
+      init.state.mem.heapCursor ≤ base + heapBytes src.rt.heap) ∧
+  ∃ (art : BinaryArtifact) (prims : Primitives) (source : Spec.ExternalOracle .bits32),
+    Hosts m prims (binaryHeapRel art) source oracle ∧
+    Frugal m (binaryHeapRel art) source oracle ∧
+    SmallRun m source entry src
 
 theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry)
@@ -604,8 +859,43 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
     (small : SmallRun m src entry input) :
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art input init ∧
       binaryHeadroom tgt m entry input init := by
-  obtain ⟨start, related, budget, _⟩ := live_roomy_start art legal small
-  exact ⟨start, related, budget, _, _, _, hosts, frugal, small⟩
+  have limit : heapBytes input.rt.heap ≤ floorBytes := by
+    simpa [Spec.start] using (small 0 _ rfl).1
+  by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
+  · obtain ⟨_, _, old⟩ := legal.representable
+    obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr⟩ :=
+      packFromBase (tables := ClosureTables.ofModule art.artifact.linked)
+        (linkedReportFinish_pos art.artifact.linked) (linkedReportFinish_mod art.artifact.linked)
+        hFits legal.owned.heap limit (fun l c e live => by
+          obtain ⟨_, _, _, _, _, _, _, obj⟩ := old.1.1.live l c e live
+          exact obj.layout)
+    have hLe' : mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes input.rt.heap := by
+      simpa [Spec.start] using hLe
+    let bounded : HeapRelation := fun h mem am =>
+      binaryHeapRel art.artifact h mem am ∧
+        mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes h
+    have hBin : binaryHeapRel art.artifact input.rt.heap mem addrMap :=
+      ⟨hLive, fun _ => ⟨hGe, by omega, by omega, hAddr⟩⟩
+    have valid : LegalInput m entry (binarySlots art.artifact) src bounded
+        HostedAbiMatches art.abi input :=
+      ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
+        mem, addrMap, hBin, hLe'⟩
+    obtain ⟨init, world, map, state, args⟩ :=
+      relatedStart_exists (H := bounded) (fun r => binaryHeapRel_mapped r.1) art input valid
+    obtain ⟨image, fits⟩ := state.heap
+    exact ⟨init, ⟨world, map, ⟨image, state.caches, state.host⟩, args⟩,
+      ⟨linkedReportFinish art.artifact.linked, hFits, fits⟩,
+      art.artifact, prims, src, hosts, frugal, small⟩
+  · have liveLegal : LegalInput m entry (binarySlots art.artifact) src
+        (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.linked))
+        HostedAbiMatches art.abi input :=
+      ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
+        let ⟨mem, am, r⟩ := legal.representable; ⟨mem, am, r.1⟩⟩
+    obtain ⟨start, ⟨world, map, state, args⟩, budget, _⟩ := live_roomy_start art liveLegal small
+    refine ⟨start, ⟨world, map, ⟨⟨state.heap, fun h => False.elim (hFits h)⟩,
+        state.caches, state.host⟩, args⟩,
+      ⟨heapBase, by decide, budget⟩,
+      art.artifact, prims, src, hosts, frugal, small⟩
 
 /-- `TargetModel.abi` for the Tier 3 binary model, directly from `CompiledEntry.binary_abi`. -/
 theorem binary_abi {m : Spec.Module} {entries : Array Name} {entry : Name}
