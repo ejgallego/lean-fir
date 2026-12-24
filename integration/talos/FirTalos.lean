@@ -130,6 +130,10 @@ import FirTalos.HostedUpdateSteps
 import FirTalos.HostedBalancedRC
 import FirTalos.HostedDirectCall
 import FirTalos.HostedDirectCallContract
+import FirTalos.HostedResetReuse
+import FirTalos.HostedResetReuseExec
+import FirTalos.HostedResetReuseContract
+import FirTalos.HostedResetReuseWitness
 import FirTalos.HostedCacheContract
 import FirTalos.HostedClosureCreateAdvance
 import FirTalos.HostedClosureReturned

@@ -522,7 +522,7 @@ theorem getTagStep_of_heapRel
           simp [getTagFn, getTagStep, hWordEq, clearFailure, hRead]
       | _ => rw [hObj] at hCtor; simp [throw, throwThe, MonadExceptOf.throw] at hCtor
 
-theorem objectTag_test_exec
+theorem objectTag_test_exec_frames
     {spell : Name → String} {src : Fir.Wasm.Module} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
@@ -4298,7 +4298,7 @@ private theorem run_or_exhaust_aux
                 simpa [ConcreteValue.toLaneValue, physicalOfLane] using physD
               have hInvoke := getTagStep_of_heapRel heap relDiscr ⟨ref, rfl⟩ hDiscr
               have hStepTest := atTime_add_of_returnMachine targetAt
-                (objectTag_test_exec adapted resolved hGetTagIdx hGetLs ready hInvoke)
+                (objectTag_test_exec_frames adapted resolved hGetTagIdx hGetLs ready hInvoke)
               rw [empty] at hStepTest
               have hTagLt : tag < 2 ^ 64 := by
                 cases ref with
