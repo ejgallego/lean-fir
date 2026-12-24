@@ -483,6 +483,28 @@ private theorem lowerCodeDecl_success_isSome
                           exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
                             results refinedLocals.reverse.toArray body, lowered.symm⟩
 
+private theorem lower_functions_of_success
+    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
+    (lowered : Fir.Wasm.lower program = .ok source) :
+    program.decls.filterMapM
+        (Fir.Wasm.lowerDecl program
+          (Fir.Wasm.cachedDeclarationNames program)) = .ok source.functions := by
+  unfold Fir.Wasm.lower at lowered
+  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
+  simp only [Option.map, Bind.bind, Except.bind] at lowered
+  split at lowered
+  · contradiction
+  · split at lowered
+    · split at lowered
+      · contradiction
+      · simp only [pure, Except.pure, Except.ok.injEq] at lowered
+        cases lowered
+        change program.decls.filterMapM
+            (Fir.Wasm.lowerDeclWithClosureCandidates program
+              (Fir.Wasm.cachedDeclarationNames program) none) = .ok _
+        assumption
+    · contradiction
+
 private theorem lower_success_has_code_row
     {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
     {declaration : Lean.Compiler.LCNF.Decl .impure} {code : Lean.Compiler.LCNF.Code .impure}
@@ -506,28 +528,6 @@ private theorem lower_success_has_code_row
     (by simpa [Fir.Wasm.lowerDecl] using declarationLowered)
   subst result
   exact ⟨function, by simpa [Fir.Wasm.lowerDecl] using declarationLowered⟩
-
-private theorem lower_functions_of_success
-    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
-    (lowered : Fir.Wasm.lower program = .ok source) :
-    program.decls.filterMapM
-        (Fir.Wasm.lowerDecl program
-          (Fir.Wasm.cachedDeclarationNames program)) = .ok source.functions := by
-  unfold Fir.Wasm.lower at lowered
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  simp only [Option.map, Bind.bind, Except.bind] at lowered
-  split at lowered
-  · contradiction
-  · split at lowered
-    · split at lowered
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at lowered
-        cases lowered
-        change program.decls.filterMapM
-            (Fir.Wasm.lowerDeclWithClosureCandidates program
-              (Fir.Wasm.cachedDeclarationNames program) none) = .ok _
-        assumption
-    · contradiction
 
 private theorem routeOne_preserves_exports
     (module : Fir.Wasm.Module) (name : Name) (out : Fir.Wasm.Module)
@@ -1031,6 +1031,176 @@ private theorem routed_index_shape_of_below
       · exact finalName
       · exact finalParams
       · exact finalResults
+
+private theorem hostedLookupExport_exists_of_sourceFunction
+    {source lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
+    {entries : Array Name} {name : Name}
+    (lowerTables : lowered.functions = source.functions.map fun function =>
+      (Fir.Wasm.Emit.TailCall.rewriteFunction function).1)
+    (lowerExports : lowered.exports = source.exports)
+    (routedSuccessfully : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (adaptedSuccessfully : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target)
+    (sourceExports : source.exports = source.functions.map (·.name))
+    (sourceFunctionMember : ∃ function, function ∈ source.functions ∧ function.name = name) :
+    ∃ exp abi,
+      hostedLookupExport ⟨routed, target, adaptedSuccessfully⟩ name = some (exp, abi) := by
+  obtain ⟨sourceFunction, sourceMember, sourceName⟩ := sourceFunctionMember
+  obtain ⟨sourceIndex, sourceIndexBound, sourceIndexValue⟩ :=
+    Array.mem_iff_getElem.mp sourceMember
+  have routeShape := routed_index_shape_of_below lowerTables routedSuccessfully sourceIndexBound
+  obtain ⟨shapeSourceFunction, routedFunction, shapeSourceAt, routedAt, routedName, _params,
+      _results⟩ := routeShape
+  have shapeSourceEq : shapeSourceFunction = sourceFunction := by
+    obtain ⟨_bound, shapeSourceValue⟩ := Array.getElem?_eq_some_iff.mp shapeSourceAt
+    exact shapeSourceValue.symm.trans sourceIndexValue
+  have routedNameEq : routedFunction.name = name := by
+    calc
+      routedFunction.name = shapeSourceFunction.name := routedName
+      _ = sourceFunction.name := by rw [shapeSourceEq]
+      _ = name := sourceName
+  have sourceExported : name ∈ source.exports := by
+    rw [sourceExports]
+    exact Array.mem_map.mpr ⟨sourceFunction, sourceMember, sourceName⟩
+  have routePreservesExports := route_preserves_exports lowered entries routed routedSuccessfully
+  have routedExported : name ∈ routed.exports := by
+    rw [routePreservesExports, lowerExports]
+    exact sourceExported
+  obtain ⟨routedIndexBound, routedIndexValue⟩ := Array.getElem?_eq_some_iff.mp routedAt
+  have routedFunctionMember : routedFunction ∈ routed.functions :=
+    Array.mem_iff_getElem.mpr ⟨sourceIndex, routedIndexBound, routedIndexValue⟩
+  have routedAny : routed.functions.any (fun function => function.name == name) = true :=
+    Array.any_eq_true'.mpr ⟨routedFunction, routedFunctionMember, by simp [routedNameEq]⟩
+  have routedFindIsSome :
+      (routed.functions.findIdx? (·.name == name)).isSome = true := by
+    simpa [Array.findIdx?_isSome] using routedAny
+  cases routedFind : routed.functions.findIdx? (·.name == name) with
+  | none => simp [routedFind] at routedFindIsSome
+  | some index =>
+      obtain ⟨indexBound, indexMatches, _earlier⟩ :=
+        Array.findIdx?_eq_some_iff_getElem.mp routedFind
+      have functionName : routed.functions[index].name = name :=
+        beq_iff_eq.mp indexMatches
+      have functionAt : routed.functions[index]? = some routed.functions[index] := by
+        simp [indexBound]
+      exact ⟨HostedExport.mk name (routed.imports.size + index) index routed.functions[index],
+        symbolicFunctionAbi routed.functions[index],
+        hostedLookupExport_of_adapted_function adaptedSuccessfully routedExported routedFind
+          functionAt functionName⟩
+
+private theorem hostedBackend_allLookups_of_successful_stages
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
+    (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+    entries.all (fun name =>
+      (hostedLookupExport ⟨routed, target, adaptedSuccess⟩ name).isSome) = true := by
+  rcases supportedEntries with ⟨_wasmSupported, _entriesUnique, entriesHaveCode⟩
+  obtain ⟨source, sourceLowered, _importsEq, lowerExports, _initializersEq,
+      _runtimeOperationsEq, functionsEq⟩ :=
+    Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowerSuccess
+  have sourceExports := Fir.Compiler.Coverage.lower_success_field_equations sourceLowered
+  apply Array.all_eq_true'.mpr
+  intro name nameMember
+  obtain ⟨declaration, declarationMember, declarationName, code, isCode⟩ :=
+    entriesHaveCode name (by simpa using nameMember)
+  obtain ⟨function, declarationLowered⟩ :=
+    lower_success_has_code_row sourceLowered declarationMember isCode
+  have functionMember := Fir.Compiler.Coverage.lower_success_emitted_function_member
+    sourceLowered declarationMember declarationLowered
+  obtain ⟨_params, _results, _paramsAdded, _resultsSelected, emittedName, _functionParams,
+      _functionResults⟩ := Fir.Compiler.Coverage.lowerDecl_code_success_signature
+        isCode declarationLowered
+  have functionName : function.name = name := emittedName.trans declarationName
+  obtain ⟨foundExport, foundAbi, lookup⟩ := hostedLookupExport_exists_of_sourceFunction
+    functionsEq lowerExports routeSuccess adaptedSuccess sourceExports.1
+    ⟨function, functionMember, functionName⟩
+  simp [lookup]
+
+private theorem hostedCompile_of_successful_stages
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
+    (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+    hostedBackend.compile program entries = .ok ⟨routed, target, adaptedSuccess⟩ := by
+  let artifact : HostedArtifact := ⟨routed, target, adaptedSuccess⟩
+  have allLookups := hostedBackend_allLookups_of_successful_stages supportedEntries
+    lowerSuccess routeSuccess adaptedSuccess
+  have allLookupsArtifact :
+      entries.all (fun name => (hostedLookupExport artifact name).isSome) = true := by
+    simpa [artifact] using allLookups
+  have adaptedHosted : adaptHosted routed = .ok artifact := by
+    unfold adaptHosted
+    split
+    · simp_all [artifact]
+    · rename_i adapted adapterResult
+      have targetEq : target = adapted :=
+        Except.ok.inj (adaptedSuccess.symm.trans adapterResult)
+      subst target
+      rfl
+  change (do
+    let lowered ← Fir.Compiler.Contract.lowerWithTailCalls program
+    let routed ← Fir.Wasm.Emit.CachedExport.route lowered entries
+    let adapted ← adaptHosted routed
+    if entries.all (fun name => (hostedLookupExport adapted name).isSome) then
+      return adapted
+    else throw "missing requested export in adapted Wasm32 module") = .ok artifact
+  rw [lowerSuccess]
+  simp only [Bind.bind, Except.bind]
+  rw [routeSuccess]
+  simp only [Bind.bind, Except.bind]
+  rw [adaptedHosted]
+  simp only [Bind.bind, Except.bind]
+  rw [if_pos allLookupsArtifact]
+  rfl
+
+private theorem hostedBackend_compiledArtifact_of_successful_stages
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {entry : Name}
+    {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (entryMember : entry ∈ entries)
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
+    (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+    Nonempty (CompiledArtifact hostedBackend program entries entry) := by
+  let artifact : HostedArtifact := ⟨routed, target, adaptedSuccess⟩
+  have compiled := hostedCompile_of_successful_stages supportedEntries
+    lowerSuccess routeSuccess adaptedSuccess
+  have allLookups := hostedBackend_allLookups_of_successful_stages supportedEntries
+    lowerSuccess routeSuccess adaptedSuccess
+  have entryLookup : (hostedLookupExport artifact entry).isSome = true := by
+    simpa [artifact] using (Array.all_eq_true'.mp allLookups) entry entryMember
+  cases lookupResult : hostedLookupExport artifact entry with
+  | none => simp [lookupResult] at entryLookup
+  | some result =>
+      rcases result with ⟨exportSymbol, abi⟩
+      exact ⟨{
+        artifact := artifact
+        exportSymbol := exportSymbol
+        abi := abi
+        compiled := compiled
+        exported := lookupResult
+      }⟩
+
+/-- Every supported requested entry produces a hosted `CompiledArtifact` once
+the production lowerer, cache route, and Talos adapter return successfully.
+All requested export lookups are derived from emitted code rows, the routed
+function table, and the adapter's real export resolver. -/
+theorem hostedBackend_compiles_and_resolves_of_successful_stages
+    {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
+    (_accepted : Fir.Compiler.Contract.Accepted module entry)
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries module.program entries)
+    (entryMember : entry ∈ entries)
+    {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls module.program = .ok lowered)
+    (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+    Nonempty (CompiledArtifact hostedBackend module.program entries entry) :=
+  hostedBackend_compiledArtifact_of_successful_stages supportedEntries entryMember
+    lowerSuccess routeSuccess adaptedSuccess
 
 private theorem hostedCompiled_loweredEntryAbi
     {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
