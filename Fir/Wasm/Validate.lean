@@ -1852,4 +1852,61 @@ theorem checkIndex_self_of_validateModule (m : Module) (f : Function)
   exact found
 
 
+/-! ### Reconstruction under a body-only transformation -/
+
+private theorem forM_ok_of_all (xs : Array Function) (check : Function → Except SymbolicError Unit)
+    (all : ∀ f ∈ xs.toList, check f = .ok ()) : xs.forM check = .ok () := by
+  simp only [Array.forM, ← Array.foldlM_toList]
+  generalize xs.toList = fs at all ⊢
+  induction fs with
+  | nil => rfl
+  | cons f fs ih =>
+    have first := all f (by simp)
+    have rest := ih (fun g mem => all g (List.mem_cons_of_mem _ mem))
+    simp only [List.foldlM_cons, first, bind, Except.bind, rest]
+
+private theorem sameModuleShape (m : Module) (fs : Array Function)
+    (names : fs.map (·.name) = m.functions.map (·.name))
+    (runtime : collectRuntimeOps fs = collectRuntimeOps m.functions)
+    (index : {m with functions := fs}.checkIndex = m.checkIndex) :
+    validateModuleShape {m with functions := fs} = validateModuleShape m := by
+  unfold validateModuleShape
+  rw [index]
+  simp (config := {zeta := false}) only [validateModuleShapeWithIndex, names, runtime]
+  rfl
+
+/-- Revalidate transformed functions against the original shared context.
+Name order, the runtime import order, the checker index and initializer
+checks account for every module-level dependency on the function table. -/
+theorem validateModule_replaceFunctions (m : Module) (fs : Array Function)
+    (valid : validateModule m = .ok ())
+    (names : fs.map (·.name) = m.functions.map (·.name))
+    (runtime : collectRuntimeOps fs = collectRuntimeOps m.functions)
+    (index : {m with functions := fs}.checkIndex = m.checkIndex)
+    (cache : {m with functions := fs}.lazyCacheInitializersValid = m.lazyCacheInitializersValid)
+    (checked : ∀ f ∈ fs.toList, validateFunction m f = .ok ()) :
+    validateModule {m with functions := fs} = .ok () := by
+  let output := {m with functions := fs}
+  have shape : validateModuleShape output = .ok () := by
+    rw [sameModuleShape m fs names runtime index]
+    obtain ⟨u,ok,_⟩ := validator_bind_ok valid
+    cases u
+    exact ok
+  have lazyOk : validateLazyCacheInitializers output = .ok () := by
+    have yes : output.lazyCacheInitializersValid = true :=
+      cache.trans (lazyCacheInitializersValid_of_validateModule valid)
+    simp [validateLazyCacheInitializers, yes]
+    rfl
+  have all : output.functions.forM (validateFunction output) = .ok () := by
+    apply forM_ok_of_all
+    intro f member
+    rw [validateFunction_context_eq f (left := output) (right := m) index rfl]
+    exact checked _ member
+  change (do validateModuleShape output
+             validateLazyCacheInitializers output
+             output.functions.forM (validateFunction output)) = .ok ()
+  rw [shape, lazyOk, all]
+  rfl
+
+
 end Fir.Wasm
