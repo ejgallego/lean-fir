@@ -27,7 +27,8 @@ FIR's theorem starts at Final Impure LCNF and ends at Wasm32.
 5. Panic reports that reach Final Impure LCNF stay visible. The theorem says
    nothing about reports that Lean dropped earlier (`SameIO`).
 
-Not covered: threads, callbacks into Lean and `IO.Ref`.
+Not covered: threads, callbacks into Lean, `IO.Ref`, and inputs that hold
+objects unknown to the module (`Known`).
 -/
 
 namespace Fir.Compiler.Contract
@@ -505,6 +506,21 @@ def SmallRun (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (entry : Name
     heapBytes s.rt.heap ≤ floorBytes ∧ s.frames.length ≤ floorDepth ∧
     reportBytes m s.rt.trace ≤ floorReportBytes
 
+/-- Values that a closure slot of the given kind can hold. -/
+def captureFits : Fir.Wasm.AbiKind → Spec.Value .bits32 → Bool
+  | .object, .object (.heap _) | .tagged, .object (.tagged ..) | .tobject, .object _ | .erased, .erased => true
+  | _, _ => false
+
+/-- Objects that a module can hold. A closure refers to the module's tables of
+functions and capture layouts, given here as pairs. The host can therefore not
+pass a closure of a shape that the module never packs. Opaque host objects
+have no layout yet. -/
+def Known (closures : List (Name × Array Fir.Wasm.AbiKind)) : Spec.HeapObject .bits32 → Prop
+  | .closure f _ xs => ∃ kinds, (f,kinds) ∈ closures ∧ kinds.size = xs.size ∧
+      ∀ (i : Nat) k v, kinds[i]? = some k → xs[i]? = some v → captureFits k v = true
+  | .opaque _ => False
+  | _ => True
+
 /-- The meaning of artifacts. `Runs` is the trusted semantics of the target:
 Talos for Tier 1, decoded Wasm for Tier 3. The laws are obligations on it.
 
@@ -513,7 +529,9 @@ Panic reports: `Runs` turns each record appended to the report range into an
 `exhausted` and `ResourceKind.other "panic report"`, although the module goes
 on. A host that finds the overflow flag set has no guarantee past that point. -/
 structure TargetModel (backend : TargetBackend .bits32) where
-  HeapRel : HeapRelation
+  /-- It depends on the artifact: a closure stores a number from the function
+  table of its module. -/
+  HeapRel : backend.Artifact → HeapRelation
   AbiMatches : backend.EntryAbi → Spec.Module → Name → Prop
   Runs : TargetOracle → backend.Artifact → backend.Export → TargetInit → RawTargetBehavior → Prop
   ValidCut : TargetOracle → backend.Artifact → backend.Export → TargetInit →
@@ -525,11 +543,15 @@ structure TargetModel (backend : TargetBackend .bits32) where
   /-- Constants with a cache slot in the artifact. -/
   slots : backend.Artifact → List Name
   /-- Live source cells have heap addresses. -/
-  mapped : ∀ {h mem addrMap l}, HeapRel h mem addrMap → Spec.LiveAt h l →
+  mapped : ∀ {art h mem addrMap l}, HeapRel art h mem addrMap → Spec.LiveAt h l →
     ∃ addr, addrMap l = some addr ∧ addr.classify = .heap
-  /-- Every small well-formed heap is representable, for all kinds of objects. -/
-  represents : ∀ {m rt roots}, Spec.HeapWF m rt roots → heapBytes rt.heap ≤ floorBytes →
-    ∃ mem addrMap, HeapRel rt.heap mem addrMap
+  /-- Closure shapes that the artifact packs: function and capture kinds. -/
+  closures : backend.Artifact → List (Name × Array Fir.Wasm.AbiKind)
+  /-- Every small well-formed heap is representable, for all kinds of objects
+  that the artifact knows. -/
+  represents : ∀ {art m rt roots}, Spec.HeapWF m rt roots → heapBytes rt.heap ≤ floorBytes →
+    (∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → Known (closures art) c.object) →
+    ∃ mem addrMap, HeapRel art rt.heap mem addrMap
   /-- A compiled export has the ABI of its declaration. -/
   abi : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry),
     Spec.checkModule .bits32 m → AbiMatches art.abi m entry
@@ -540,9 +562,9 @@ structure TargetModel (backend : TargetBackend .bits32) where
     Runs tgt art exp init (.terminates t w r) → ∀ c ∈ r.final.caches, c.1 ∈ slots art
   /-- Small runs fit whenever the host itself does not run out. -/
   roomy : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry)
-    {prims src tgt input}, Hosts m prims HeapRel src tgt → Frugal m HeapRel src tgt →
-    LegalInput m entry (slots art.artifact) src HeapRel AbiMatches art.abi input → SmallRun m src entry input →
-    ∃ init, RelatedStart HeapRel art input init ∧ FitsHeadroom tgt m entry input init
+    {prims src tgt input}, Hosts m prims (HeapRel art.artifact) src tgt → Frugal m (HeapRel art.artifact) src tgt →
+    LegalInput m entry (slots art.artifact) src (HeapRel art.artifact) AbiMatches art.abi input → SmallRun m src entry input →
+    ∃ init, RelatedStart (HeapRel art.artifact) art input init ∧ FitsHeadroom tgt m entry input init
 
 namespace TargetModel
 variable {backend : TargetBackend .bits32}
@@ -554,8 +576,8 @@ def Behaves (T : TargetModel backend) (tgt : TargetOracle) (art : backend.Artifa
 /-- Every legal input has a target start. It follows from the laws. -/
 theorem startExists (T : TargetModel backend) {m : Spec.Module} {entries entry}
     (art : CompiledArtifact backend m.program entries entry) (input : SourceInput)
-    (ok : LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches art.abi input) :
-    ∃ init, RelatedStart T.HeapRel art input init := relatedStart_exists T.mapped art input ok
+    (ok : LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches art.abi input) :
+    ∃ init, RelatedStart (T.HeapRel art.artifact) art input init := relatedStart_exists T.mapped art input ok
 end TargetModel
 
 /-! ## 4. The statement -/
@@ -566,12 +588,12 @@ variable {backend : TargetBackend .bits32}
 def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : TargetModel backend)
     (art : CompiledArtifact backend m.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
-  let legal := fun abi input => LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches abi input
+  let legal := fun abi input => LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches abi input
   let cut := T.ValidCut tgt art.artifact art.exportSymbol
-  ArtifactRefines art Eq (ResultRel m src T.HeapRel) cut legal (RelatedStart T.HeapRel)
+  ArtifactRefines art Eq (ResultRel m src (T.HeapRel art.artifact)) cut legal (RelatedStart (T.HeapRel art.artifact))
     (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry) (T.Behaves tgt) ∧
-  NoExhaustionWithinHeadroom art legal (RelatedStart T.HeapRel) (T.FitsHeadroom tgt m entry) (T.Behaves tgt) ∧
-  ValidCutIsReal art cut legal (RelatedStart T.HeapRel) (T.Behaves tgt)
+  NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom tgt m entry) (T.Behaves tgt) ∧
+  ValidCutIsReal art cut legal (RelatedStart (T.HeapRel art.artifact)) (T.Behaves tgt)
 
 /-- The domain: what A5 certifies. The checker also excludes initializers. -/
 def Accepted (m : Spec.Module) (entry : Name) : Prop := Spec.checkTier1Ownership .bits32 m entry = .ok ()
@@ -586,7 +608,7 @@ def PublicImported (m : Spec.Module) (imports : List Name) : Prop :=
 def Correct (T : TargetModel backend) (prims : Primitives) : Prop :=
   ∀ (m : Spec.Module) (entry : Name) (entries : Array Name), Accepted m entry → entry ∈ entries →
     ∀ art : CompiledArtifact backend m.program entries entry, PublicImported m (T.imports art.artifact) →
-    ∀ src tgt, Hosts m prims T.HeapRel src tgt → MeetsContract T art src tgt
+    ∀ src tgt, Hosts m prims (T.HeapRel art.artifact) src tgt → MeetsContract T art src tgt
 
 /-- The compiler succeeds on every accepted and supported program. -/
 def Covers (backend : TargetBackend .bits32) : Prop :=
@@ -738,19 +760,19 @@ theorem Correct.compose {T : TargetModel backend} {prims : Primitives} (fir : Co
     {m : Spec.Module} {entry : Name} {entries : Array Name} (hEntry : entry ∈ entries)
     (art : CompiledArtifact backend m.program entries entry)
     (pub : PublicImported m (T.imports art.artifact))
-    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle} (hosts : Hosts m prims T.HeapRel src tgt)
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle} (hosts : Hosts m prims (T.HeapRel art.artifact) src tgt)
     {L : LeanSemantics} {EventRel : Observed → L.Event → Prop}
     {LeanResultRel : SourceResult → L.Result → Prop}
     {Legal : backend.EntryAbi → L.Input → Prop} {Related : L.Input → SourceInput → Prop}
-    (up : UpstreamRefines L m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches EventRel LeanResultRel Legal Related)
+    (up : UpstreamRefines L m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches EventRel LeanResultRel Legal Related)
     {Fits : L.Input → TargetInit → Prop}
     (hFits : ∀ input mid init, Legal art.abi input →
-      LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches art.abi mid → Related input mid →
-      RelatedStart T.HeapRel art mid init → Fits input init → T.FitsHeadroom tgt m entry mid init) :
+      LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches art.abi mid → Related input mid →
+      RelatedStart (T.HeapRel art.artifact) art mid init → Fits input init → T.FitsHeadroom tgt m entry mid init) :
     let start := RelatedStartComp
-      (fun abi mid => LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches abi mid) Related (RelatedStart T.HeapRel)
+      (fun abi mid => LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches abi mid) Related (RelatedStart (T.HeapRel art.artifact))
     let cut := T.ValidCut tgt art.artifact art.exportSymbol
-    ArtifactRefines art (RelComp Eq EventRel) (RelComp (ResultRel m src T.HeapRel) LeanResultRel)
+    ArtifactRefines art (RelComp Eq EventRel) (RelComp (ResultRel m src (T.HeapRel art.artifact)) LeanResultRel)
       cut Legal start L.IOBehaves (T.Behaves tgt) ∧
     NoExhaustionWithinHeadroom art Legal start Fits (T.Behaves tgt) ∧
     ValidCutIsReal art cut Legal start (T.Behaves tgt) := by

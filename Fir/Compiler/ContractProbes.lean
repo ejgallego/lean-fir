@@ -196,9 +196,9 @@ theorem correct_zero (T : TargetModel backend) (ok : Correct T refuse) (acc : Ac
     cases h : Spec.checkModule .bits32 constMod with
     | true => rfl
     | false => simp [Accepted,Spec.checkTier1Ownership,Spec.checkWith,h] at acc
-  have lg : LegalInput constMod `zero (T.slots art.artifact) refuse.meaning T.HeapRel T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
-    zero_legal (T.abi art wf) (T.represents ⟨_,empty_owned constMod⟩ (by decide))
-  have hosts := refusing_hosts constMod T.HeapRel
+  have lg : LegalInput constMod `zero (T.slots art.artifact) refuse.meaning (T.HeapRel art.artifact) T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
+    zero_legal (T.abi art wf) (T.represents ⟨_,empty_owned constMod⟩ (by decide) (by simp))
+  have hosts := refusing_hosts constMod (T.HeapRel art.artifact)
   obtain ⟨init,rel,fits⟩ := T.roomy art hosts (refusing_frugal _ _) lg (zero_small _)
   have pub : PublicImported constMod (T.imports art.artifact) := by
     intro d h a e; simp [constMod,Spec.Module.ofProgram] at h; subst h; cases e
@@ -250,15 +250,16 @@ theorem size_le (h : Spec.Heap .bits32) : h.size ≤ heapBytes h := by
 /-- A model of a target that always goes wrong. It satisfies every law, so the
 laws have a model, and `Correct` still rejects it (`wrong_target_rejected`). -/
 def wrongTarget (backend : TargetBackend .bits32) : TargetModel backend where
-  HeapRel h _ am := h.size ≤ 2 ^ 20 ∧ am = slot
+  HeapRel _ h _ am := h.size ≤ 2 ^ 20 ∧ am = slot
   AbiMatches _ _ _ := True
   Runs _ _ _ _ b := b = .goesWrong #[]
   ValidCut _ _ _ _ _ _ _ := False
   FitsHeadroom _ _ _ _ _ := True
   imports _ := []
   slots _ := []
-  mapped := by rintro h _ _ l ⟨size,rfl⟩ live; exact slot_mapped size live
-  represents _ le := ⟨{},slot,Nat.le_trans (size_le _) le,rfl⟩
+  closures _ := []
+  mapped := by rintro _ h _ _ l ⟨size,rfl⟩ live; exact slot_mapped size live
+  represents _ le _ := ⟨{},slot,Nat.le_trans (size_le _) le,rfl⟩
   abi _ _ := trivial
   total _ _ _ _ := ⟨_,rfl⟩
   deterministic a b := a.trans b.symm
