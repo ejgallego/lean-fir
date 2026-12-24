@@ -39,7 +39,7 @@ private theorem decodeLEBContinueLocal (signed : Bool) (width value : Nat)
       (decodeLEB signed (width - 7) input).map
         (fun (upper, rest) => (value - 128 + 128 * upper, rest)) := by
   rw [decodeLEB.eq_def]
-  simp only [byteNatLocal _ high, low, wide, if_pos]
+  simp only [byteNatLocal _ high, low, wide, ite_eq_left]
   cases decodeLEB signed (width - 7) input <;> rfl
 
 private theorem encodeU32ListLocal (value : Nat) :
@@ -73,7 +73,7 @@ private theorem decodeLEB_noOk_of_large (width value : Nat)
             norm_num
           omega
         rw [encodeUnsigned.eq_def]
-        simp only [if_neg (show ¬value < 128 by omega), List.cons_append]
+        simp only [ite_eq_right (show ¬value < 128 by omega), List.cons_append]
         have byteBound : value % 128 + 128 < 256 := by omega
         rw [decodeLEBContinueLocal false width (value % 128 + 128)
           wide (by omega) byteBound (encodeUnsigned (value / 128) ++ rest)]
@@ -90,21 +90,21 @@ private theorem decodeLEB_noOk_of_large (width value : Nat)
       · have narrow : width ≤ 7 := by omega
         by_cases continuation : 128 ≤ value
         · rw [encodeUnsigned.eq_def]
-          simp only [if_neg (show ¬value < 128 by omega), List.cons_append]
+          simp only [ite_eq_right (show ¬value < 128 by omega), List.cons_append]
           intro result decoded
           rw [decodeLEB.eq_def] at decoded
           have byteBound : value % 128 + 128 < 256 := by omega
           simp only [byteNatLocal _ byteBound, show 128 ≤ value % 128 + 128 by omega,
-            show ¬(7 < width) by omega, if_pos, if_false] at decoded
+            show ¬(7 < width) by omega, ite_eq_left, ite_false] at decoded
           simp at decoded
         · have terminal : value < 128 := by omega
           rw [encodeUnsigned.eq_def]
-          simp only [if_pos terminal, List.cons_append]
+          simp only [ite_eq_left terminal, List.cons_append]
           intro result decoded
           rw [decodeLEB.eq_def] at decoded
           have byteBound : value < 256 := by omega
           simp only [byteNatLocal _ byteBound, show ¬(128 ≤ value) by omega,
-            Bool.false_eq_true, if_false] at decoded
+            Bool.false_eq_true, ite_false] at decoded
           have terminalTooLarge : ¬value < 2 ^ width := by omega
           simp [terminalTooLarge] at decoded
 
@@ -141,9 +141,8 @@ private theorem parseSection_preserves_imports (sections next : Sections) (id : 
   all_goals
     simp only [Bind.bind, Except.bind] at parsed
     split at parsed
-    all_goals
-      cases parsed
-      all_goals rfl
+  all_goals cases parsed
+  all_goals rfl
 
 private theorem emittedSections_has_no_import (source : Fir.Wasm.Module)
     (closed : source.imports = #[]) (fields : List (UInt8 × Fir.Wasm.Emit.Bytes))
@@ -658,6 +657,30 @@ theorem compileBinary_success_has_closed_encoded_module
           residentReportLink_hasMemory config policy prepared linked descriptor report, ?_⟩
         assumption
 
+/-- The successful production encoder is decoded by the concrete Talos
+adapter on modules satisfying these explicit round-trip side conditions. -/
+def closedModuleAdapterRoundTrip (source : Fir.Wasm.Module) : Prop :=
+  ∃ adapted, FirTalos.adapt source = .ok adapted ∧
+    ModuleInstructionsFit source ∧ ModuleByteBounds source
+
+theorem compileBinary_success_decodes_closed_of_roundTrip
+    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
+    (roundTrip : ∀ source, source.imports = #[] →
+      Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
+    ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = [] := by
+  obtain ⟨source, sourceImports, sourceMemory, encoded⟩ :=
+    compileBinary_success_has_closed_encoded_module program entries bytes success
+  have valid := encode_success_valid source bytes encoded
+  obtain ⟨adapted, adapt, fits, bounds⟩ :=
+    roundTrip source sourceImports encoded
+  have indices := moduleIndexAgreement_of_valid_closed source valid sourceImports bytes encoded
+  exact encodedClosedModule_decodes_withoutImports source adapted valid adapt indices fits bounds
+    (Or.inr sourceMemory) sourceImports bytes encoded
+
+/-- Decoding need not be assumed to prove the absence of imported
+names. On success the result follows from the actual section framing.
+The import-name projection itself returns an empty list on error. -/
 theorem compileBinary_success_decodedImportNames_empty
     (parseName : String → Lean.Name)
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
@@ -674,7 +697,7 @@ theorem compileBinary_success_decodedImportNames_empty
         source bytes module sourceImports encoded decoded
       simp [decodedImportNames, decoded, noImports]
 
-theorem selfContained_of_binaryDecoderClosed
+theorem selfContained_of_empty_decodedImportNames
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
     (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
     (parseName : String → Lean.Name)
@@ -699,8 +722,35 @@ theorem binaryBackend_selfContained
     (parseName : String → Lean.Name)
     (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes) :
     Fir.Compiler.Contract.SelfContained T := by
-  apply selfContained_of_binaryDecoderClosed T parseName modelImports
+  apply selfContained_of_empty_decodedImportNames T parseName modelImports
   intro program entries bytes success
   exact compileBinary_success_decodedImportNames_empty parseName program entries bytes success
+
+theorem selfContained_of_binaryDecoderClosed
+    {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
+    (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
+    (parseName : String → Lean.Name)
+    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
+    (compiledClosed : ∀ program entries bytes,
+      Fir.Compiler.Contract.compileBinary program entries = .ok bytes →
+        ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = []) :
+    Fir.Compiler.Contract.SelfContained T := by
+  apply selfContained_of_empty_decodedImportNames T parseName modelImports
+  intro program entries bytes success
+  obtain ⟨decoded, ok, closed⟩ := compiledClosed program entries bytes success
+  simp [decodedImportNames, ok, closed]
+
+theorem binaryBackend_selfContained_of_roundTrip
+    {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
+    (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
+    (parseName : String → Lean.Name)
+    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
+    (roundTrip : ∀ source, source.imports = #[] →
+      ∀ bytes, Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
+    Fir.Compiler.Contract.SelfContained T := by
+  apply selfContained_of_binaryDecoderClosed T parseName modelImports
+  intro program entries bytes success
+  exact compileBinary_success_decodes_closed_of_roundTrip program entries bytes success
+    (fun source closed encoded => roundTrip source closed bytes encoded)
 
 end FirTalos.Binary.CompilerImports

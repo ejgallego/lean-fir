@@ -250,54 +250,77 @@ silent when those reports are hidden.
 
 ## From checked instructions to target behaviors
 
-:::theorem "v2-direct-return" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.lowerDecl_supported_return_success, Fir.Compiler.Coverage.lowerDecl_supported_return_checkInstructions")
+:::theorem "v2-direct-return" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.lowerDecl_supported_return_success, Fir.Compiler.Coverage.lower_success_supported_return_checked, Fir.Compiler.Coverage.lower_success_supported_return_validator_shape")
 A supported declaration consisting of a direct return lowers successfully.
-Its body reads the correct parameter and returns a compatible result in
-the production validator's context. This checks the body of one declaration.
-Other code forms and module-wide validation remain open.
+When the module lowers, the function appears in its table. Its body reads
+the correct parameter and returns a compatible result in the production
+validator's context. The local identifiers and labels are unique. Other
+code forms and module-wide validation remain open.
 :::
 
-:::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.call_set, FirTalos.HostedSteps.literal_let")
-For a reachable natural or string binding in a small run, the concrete
-host call and the local write take two target steps. The same instruction
-sequence preserves the other locals and the operand stack. The proof uses
-successful lowering, adaptation and host resolution, an aligned local
-frame and the incoming heap invariant. The source bound supplies the
-space for the allocated value.
+:::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.all_literals, FirTalos.HostedSteps.LocalImage.assign, FirTalos.HostedSteps.literal_segment")
+Each of the seven literal forms in a reachable small run takes two
+target steps. The machine loads an immediate or calls the selected
+runtime import, then writes the destination local. The proof supplies
+an indexed segment with a related continuation, preserving the other
+local bindings, operand stack, trace and world. It assumes successful
+compilation, adaptation, host resolution, an aligned local frame, the
+heap invariant and the stepper's observation law.
 :::
 
-:::theorem "v2-structured-runs" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.GenericTargetMachine.TraceRuns.total, FirTalos.GenericTargetMachine.TraceRuns.unique, FirTalos.GenericTargetMachine.cut_is_real_or_wrong, FirTalos.GenericTargetMachine.cut_is_real")
+:::theorem "v2-structured-runs" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.GenericTargetMachine.TraceRuns.total, FirTalos.GenericTargetMachine.TraceRuns.unique, FirTalos.GenericTargetMachine.completeWithTerminal, FirTalos.GenericTargetMachine.cut_is_real_or_wrong_with_terminal, FirTalos.GenericTargetMachine.cut_is_real_with_terminal")
 The structured stepper has a unique behavior under an append-only trace
 law that keeps the world fixed on silent steps. On an infinite path the
 visible trace stabilizes or supplies every position of a reactive stream.
-A reached import trap yields the classifier's result given step completeness
-and exclusion of earlier undefined behavior. The classifier must identify
-an actual resource failure to justify exhaustion.
+Every structured transition is executed or reports undefined behavior.
+A reached import trap gives the classifier's result if no earlier step
+went wrong. The classifier must identify an actual resource failure to
+justify exhaustion.
 :::
 
-:::theorem "v2-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.LeanIR.Spec.step_private_world, Fir.Compiler.Simulation.tier1Evidence_of_check, Fir.Compiler.Simulation.Tier1TraceSegmentSimulation.liftFiniteOutcome, Fir.Compiler.Simulation.Tier1PublicTraceSegmentSimulation.liftPath_public_behavior_refines, FirTalos.Simulation.targetPath_runsWithObservedOutcome")
-One source step may span several target instructions. Given related
-endpoints and a nonempty finite segment for each step, flattening those
-segments constructs an infinite path. The public proof compares projected
-traces at the endpoints. A private event can disappear while the next
-report remains visible. Concrete step, terminal and trap cases are still
-needed to instantiate the simulation.
+:::theorem "v2-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.LeanIR.Spec.step_private_world, Fir.Compiler.Simulation.tier1Evidence_of_check, Fir.Compiler.Simulation.Tier1TraceSegmentSimulation.liftFiniteOutcome, Fir.Compiler.Simulation.Tier1PublicTraceSegmentSimulation.liftPath_public_behavior_refines, FirTalos.Simulation.publicSegmentPath_runsWithTraceOutcomeWithTerminal, FirTalos.Simulation.validCut_refines_publicSourcePath, FirTalos.HostedSteps.advanceOfTime")
+One source step may span several target instructions. A successful local
+execution gives a segment at any absolute machine index. Given related
+endpoints and a nonempty segment for each step, concatenating the segments
+constructs an infinite path. The public proof compares projected traces.
+A private event can disappear while the next report remains visible.
+Additional step, terminal and trap cases are needed for a complete simulation.
 :::
 
-:::theorem "v2-hosted-abi" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Emit.CachedExport.route_preserves_functionShape, FirTalos.hostedLookupExport_of_adapted_function, FirTalos.hostedBackend_abi")
+:::theorem "v2-hosted-abi" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Emit.CachedExport.route_preserves_functionShape, FirTalos.hostedLookupExport_of_adapted_function, FirTalos.hostedBackend_abi, FirTalos.hostedBackend_compiles_and_resolves_of_successful_stages")
 For every successfully compiled hosted artifact, the source module check
 implies that its exported ABI matches the declaration. The proof follows
-the actual numeric lookup back through the source map, cached export
-routing, tail-call rewriting and the row emitted for that declaration.
-This discharges the hosted model's ABI law.
+the numeric lookup through the source map, cached export routing, tail-call
+rewriting and the original declaration. Conversely, for supported entries,
+successful lowering, routing and adaptation suffice to construct a compiled
+artifact. All requested export lookups then follow from the function table.
 :::
 
-:::theorem "v2-binary-imports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerImports.compileBinary_success_has_closed_encoded_module, FirTalos.Binary.CompilerImports.encode_success_valid, FirTalos.Binary.CompilerImports.compileBinary_success_decodes_closed_of_roundTrip, FirTalos.Binary.CompilerImports.binaryBackend_selfContained_of_roundTrip")
+:::theorem "v2-binary-imports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerImports.compileBinary_success_has_closed_encoded_module, FirTalos.Binary.CompilerImports.decodeWasmModule_imports_empty_of_encoded_closed, FirTalos.Binary.CompilerImports.compileBinary_success_decodedImportNames_empty, FirTalos.Binary.CompilerImports.binaryBackend_selfContained, FirTalos.Binary.CompilerImports.compileBinary_success_decodes_closed_of_roundTrip")
 Successful binary compilation produces an encoded module with memory and
-zero imports. The round-trip proof transfers closure to decoded bytes
-given successful adaptation and instruction and byte bounds. The model
-must also obtain its imports from the decoder. This conditional theorem
-does not establish compilation coverage.
+zero imports. Every successful decode of those bytes has zero imports.
+The import projection returns an empty list on a decoding error. This
+proves self-containment for a model using that projection. The separate
+positive decoding proof still requires successful adaptation and bounds
+on instructions and bytes. Compilation coverage remains open.
+:::
+
+:::theorem "v2-hosted-constructor" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.constructor_operands, FirTalos.HostedSteps.constructor_set, FirTalos.HostedSteps.constructor_cut, FirTalos.HostedSteps.constructor_run")
+Ownership after an accepted reference constructor step determines which
+words the emitted operands must supply. With these fields on the stack
+and enough charged space, the hosted call allocates a related cell and
+writes its address. At an actual shortage, the import and operand stack
+determine the allocator trap and the requested byte count. A prefix of
+length n with no earlier undefined behavior exhausts at step n + 1.
+:::
+
+:::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias")
+String equality agrees on live strings. The base mixed heap relation
+also permits a dead location to alias a live address. When both requests
+are well formed the source may refuse one and return one for the other,
+while the target sees identical arguments. This limits the choice of heap
+relation for the host agreement theorem. It leaves reachability from a
+checked caller open.
 :::
 
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
@@ -308,7 +331,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-string-live, v2-public-paths")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
