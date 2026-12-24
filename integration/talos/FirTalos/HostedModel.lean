@@ -1,0 +1,205 @@
+import FirTalos.HostedExecution
+import FirTalos.HostedSlotted
+import FirTalos.HostedCacheState
+
+/-!
+# Hosted target model and scalar module correctness
+
+A service implementation supplies the physical external-call boundary.
+This file proves the laws of the resulting model. The scalar fragment
+needs no assumption about external replies because its programs make
+no imports. It still uses the actual resolver, adapter and machine.
+-/
+
+namespace FirTalos.HostedSteps
+
+open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
+open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
+open FirTalos.HostedTrace
+open Fir.Compiler.Primitives
+
+variable {services : HostServices} {oracle : TargetOracle}
+  {art : HostedArtifact} {symbol : HostedExport} {init : TargetInit}
+  {mod : Spec.Module} {entry : Name} {entries : Array Name}
+  {src : Spec.ExternalOracle .bits32} {decl : Spec.Decl} {t : ScalarType}
+
+def instanceRuns (services : HostServices) (oracle : TargetOracle)
+    (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
+    (raw : RawTargetBehavior) : Prop :=
+  let store := initializeInstance art init (services.externals oracle)
+  if store.host.failure?.isSome then raw = .goesWrong #[]
+  else rawAt services oracle art symbol init store (readInstance art init) raw
+
+/-- The independent structured path must also be reachable by this
+machine's supported instructions. An unsupported instruction before the
+witness index would already have ended the run. -/
+def reachedPrefix (services : HostServices) (oracle : TargetOracle)
+    (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
+    (store : Wasm.Store Host) (length : Nat) : Prop :=
+  ∀ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function),
+    FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts →
+    art.adapted.wasmModule.funcs[symbol.sourceIndex]? = some f →
+    ∃ state, atTime (returnMachine (readInstance art init) (services.trap oracle)
+      art.adapted.wasmModule hosts.env) (entryFrame store f init) length = .inr state
+
+/-- Initialization must finish before execution reaches any import. -/
+def instanceCut (services : HostServices) (oracle : TargetOracle)
+    (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
+    (tr : Array Observed) (world : Nat) (ev : ExhaustionWitness) : Prop :=
+  let store := initializeInstance art init (services.externals oracle)
+  store.host.failure? = none ∧
+    reachedPrefix services oracle art symbol init store ev.stepIndex ∧
+    cutAt (services.trap oracle) (services.observe oracle) art symbol init store tr world ev
+
+def instanceSlots (art : HostedArtifact) : List Name :=
+  (cacheDeclarations art.symbolic).map Prod.fst
+
+theorem instanceRuns_slotted {tr : Array Observed} {w : Nat} {r : RawTargetResult}
+    (initial : ∀ c ∈ init.state.caches, c.1 ∈ instanceSlots art)
+    (run : instanceRuns services oracle art symbol init (.terminates tr w r)) :
+    ∀ c ∈ r.final.caches, c.1 ∈ instanceSlots art := by
+  unfold instanceRuns at run
+  dsimp only at run
+  split at run
+  · contradiction
+  unfold rawAt at run
+  cases resolved : FirTalos.Concrete.resolveHosts art.symbolic <;>
+    cases selected : art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;>
+    simp only [resolved, selected] at run
+  all_goals try contradiction
+  obtain ⟨out, steps, eq⟩ := run
+  cases out <;> simp only [mapEvents] at eq <;> try contradiction
+  cases eq
+  exact returnMachine_slotted (readInstance_slotted initial) (services.failed oracle) steps
+
+/-- A family of hosted models over the concrete Talos machine. Export
+indices and closure tables come from the compiled artifact. The budget
+is sufficient for a small run with a frugal host at a charged start. -/
+def hostedModel (services : HostServices) : TargetModel FirTalos.hostedBackend where
+  HeapRel a := LiveMappedHeapRel (ClosureTables.ofModule a.symbolic)
+  AbiMatches := HostedAbiMatches
+  Runs := instanceRuns services
+  ValidCut := instanceCut services
+  FitsHeadroom := chargedBudget
+  imports a := a.symbolic.imports.toList.filterMap (·.declaration?)
+  slots := instanceSlots
+  mapped := fun h live => HeapRel.mapped h.1 live
+  closures a := moduleClosures a.symbolic
+  represents := fun own small known => liveMappedHeap_represents (ClosureTables.ofModule_cover _) own small known
+  abi := hostedBackend_abi
+  total := by
+    intro tgt a exp start
+    unfold instanceRuns
+    dsimp only
+    by_cases failed : (initializeInstance a start (services.externals tgt)).host.failure?.isSome
+    · exact ⟨_, by rw [ite_eq_left failed]⟩
+    · simp only [ite_eq_right failed]
+      exact rawAt_total _ _ _ _ _ _ _
+  deterministic := by
+    intro tgt a exp start b c run other
+    unfold instanceRuns at run other
+    dsimp only at run other
+    split at run
+    next fail => rw [ite_eq_left fail] at other; exact run.trans other.symm
+    next ok => rw [ite_eq_right ok] at other; exact rawAt_unique run other
+  slotted := instanceRuns_slotted
+  roomy := by
+    intro m entries entry art prims src tgt input hosts frugal legal small
+    exact chargedBudget.roomy art hosts frugal legal small
+
+private theorem entry_no_failure (art : HostedArtifact) (init : TargetInit)
+    (ext : ConcreteExternalImpl) : (entryStore art init ext).host.failure? = none := rfl
+
+theorem hostedModel.behaves_empty (services : HostServices) (oracle : TargetOracle)
+    (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : FirTalos.Concrete.resolveHosts compiled.artifact.symbolic = .ok hosts)
+    (empty : compiled.artifact.symbolic.initializers = #[])
+    (init : TargetInit) (out : TargetBehavior) :
+    (hostedModel services).Behaves oracle compiled.artifact compiled.exportSymbol init out ↔
+      localBehaves (services.externals oracle) (services.trap oracle) (services.observe oracle)
+        compiled.artifact compiled.exportSymbol init out := by
+  obtain ⟨_,_,f,selected,_⟩ := compiled_function compiled
+  simp only [TargetModel.Behaves, hostedModel, instanceRuns, initializeInstance_empty empty,
+    readInstance_empty empty]
+  exact rawAt_iff_local services oracle resolved selected init out
+
+/-- Every strict cut, even outside the scalar fragment, produces the
+claimed target exhaustion. Only the prefix needs to be live. The final
+step follows from the independent direct import trap. -/
+theorem hostedModel.cut_real
+    {trace : Array Observed} {world : Nat} {ev : ExhaustionWitness}
+    (cut : (hostedModel services).ValidCut oracle art symbol init trace world ev) :
+    (hostedModel services).Behaves oracle art symbol init (.exhausted trace world ev) := by
+  let store := initializeInstance art init (services.externals oracle)
+  obtain ⟨ready, progress, hosts, f, raw, resolved, selected, edge, classified, rfl⟩ := cut
+  obtain ⟨state, live⟩ := progress hosts f resolved selected
+  let start := entryFrame store f init
+  let machine := returnMachine (readInstance art init) (services.trap oracle)
+    art.adapted.wasmModule hosts.env
+  have reached : atTime machine start ev.stepIndex = .inr edge.state := by
+    rcases followWithTerminal hostedAtomic (fun s => s.host.runtime.trace)
+        (readReturn (readInstance art init))
+        (classifyHeapTrap (viewEvents id) (services.trap oracle))
+        (completeWithTerminal _ _ _ _) edge.path with path | ⟨t, wrong⟩
+    · exact path
+    · change atTime machine start ev.stepIndex = .inl (.goesWrong t) at wrong
+      change atTime machine start ev.stepIndex = .inr state at live
+      rw [live] at wrong
+      contradiction
+  have terminal : atTime machine start (ev.stepIndex + 1) =
+      .inl (.exhausted raw world ev) := by
+    rw [atTime_succ, reached]
+    simp [machine,returnMachine,targetStepWithTerminal,edge.control,edge.imported,
+      edge.failed,classified]
+  refine ⟨mapEvents (services.observe oracle) (.exhausted raw world ev : HostedOutcome), ?_, rfl⟩
+  change instanceRuns services oracle art symbol init _
+  simp only [instanceRuns, ready, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+    rawAt, resolved, selected]
+  exact ⟨_,.finite terminal,rfl⟩
+
+private theorem change_cut_of_not_exhausted
+    {rel : TargetResult → SourceResult → Prop} {b : TargetBehavior} {s : SourceBehavior}
+    {first second : Array Observed → Nat → ExhaustionWitness → Prop}
+    (nonexhausted : ∀ tr w ev, b ≠ .exhausted tr w ev)
+    (ref : Behavior.Refines Eq rel first b s) : Behavior.Refines Eq rel second b s := by
+  cases b
+  case exhausted tr w ev => exact False.elim (nonexhausted tr w ev rfl)
+  all_goals cases s <;> exact ref
+
+/-- Every accepted regular entry returning a scalar in an arbitrary
+compiled scalar module meets the contract of the hosted model. This is
+independent of the host's answers, the cache snapshot, and the cursor. -/
+theorem ScalarProgram.meetsContract
+    (fragment : ScalarProgram mod.program)
+    (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
+    (services : HostServices) (oracle : TargetOracle) :
+    MeetsContract (hostedModel services) compiled src oracle := by
+  apply (live_meets_contract_iff (tables := ClosureTables.ofModule compiled.artifact.symbolic)
+    (hostedModel services) compiled rfl src oracle).mpr
+  obtain ⟨_, empty, resolved⟩ := fragment.compiled compiled accepted
+  have runs := hostedModel.behaves_empty services oracle compiled resolved empty
+  obtain ⟨refines, noExhaustion, _⟩ := fragment.refines compiled accepted admissible found
+    regular scalar (services.externals oracle) (services.trap oracle) (services.observe oracle)
+  refine ⟨⟨refines.startExists, ?_, ?_⟩, ?_, ?_⟩
+  · intro input init legal related
+    obtain ⟨b, execution⟩ := refines.targetTotal input init legal related
+    exact ⟨b, (runs init b).mpr execution⟩
+  · intro input init legal related b run
+    obtain ⟨s, source, ref⟩ := refines.allRelatedRefine input init legal related b
+      ((runs init b).mp run)
+    refine ⟨s,source,change_cut_of_not_exhausted ?_ ref⟩
+    intro tr w ev eq
+    subst b
+    exact noExhaustion input init legal related trivial tr w ev ((runs init _).mp run)
+  · intro input init legal related _ tr w ev run
+    exact noExhaustion input init legal related trivial tr w ev ((runs init _).mp run)
+  · intro input init legal related tr w ev cut
+    exact hostedModel.cut_real cut
+
+end FirTalos.HostedSteps
