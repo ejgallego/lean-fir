@@ -1,4 +1,5 @@
 import Fir.Compiler.Contract
+import Fir.Wasm.Validate
 
 /-!
 # Coverage obligations for the Tier 1 and compiler-v2 backends
@@ -755,22 +756,63 @@ theorem compileCode_scalarLiteralChain_checked
       obtain ⟨restInstructions, restCompiled, restChecked, restLabels⟩ :=
         ih restPremise
       have valueChecked := valueShape.2.1
-      refine ⟨valueInstructions ++ [.localSet decl.fvarId] ++ restInstructions,
-        ?_, ?_, ?_⟩
-      · simpa [scalarLiteralLetChainCode] using
-          (Fir.Wasm.compileCode_let valueCompiled restCompiled)
-      · have checked := checkInstructions_scalarLet_continuation checkContext
-          decl.fvarId kind valueInstructions restInstructions
-          { fallthrough := none, branches := [] } valueChecked localResolved restChecked
-        simpa [List.append_assoc] using checked
+      obtain ⟨instructions, compiled, checked⟩ :=
+        compileCode_let_checkInstructions valueCompiled restCompiled
+          valueChecked localResolved restChecked
+      have instructionsEq : instructions =
+          valueInstructions ++ [.localSet decl.fvarId] ++ restInstructions := by
+        exact Except.ok.inj (compiled.symm.trans
+          (Fir.Wasm.compileCode_let valueCompiled restCompiled))
+      refine ⟨instructions, ?_, checked, ?_⟩
+      · simpa [scalarLiteralLetChainCode] using compiled
       · have labelsEq : Fir.Wasm.collectLabels
             (valueInstructions ++ [.localSet decl.fvarId] ++ restInstructions) =
             Fir.Wasm.collectLabels valueInstructions ++
               Fir.Wasm.collectLabels [.localSet decl.fvarId] ++
               Fir.Wasm.collectLabels restInstructions := by
           rw [collectLabels_append, collectLabels_append]
-        rw [labelsEq, valueShape.2.2, restLabels]
+        rw [instructionsEq, labelsEq, valueShape.2.2, restLabels]
         simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction]
+
+/-- Apply the whole-list scalar literal result to the production validator.
+The local table's uniqueness and per-call lookups are explicit premises; the
+chain proof supplies the exact checked body and proves its labels empty. -/
+theorem validateFunction_scalarLiteralLetChain
+    {compileContext : Fir.Wasm.Context} {module : Fir.Wasm.Module}
+    {function : Fir.Wasm.Function}
+    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
+    {actual result : AbiKind}
+    (localsUnique : ((function.params ++ function.locals).map (·.fst)).toList.Nodup)
+    (bodyCompiled : Fir.Wasm.compileCode compileContext
+      (scalarLiteralLetChainCode lets returnId) = .ok function.body)
+    (returnLocalCompiled : Fir.Wasm.getLocal compileContext returnId =
+      .ok (.localGet returnId, actual))
+    (returnResolved : (Fir.Wasm.validationContext module.checkIndex module function).localKind?
+      returnId = some actual)
+    (returnCompatible : actual.leanCompatible result = true)
+    (functionResult : function.results = #[result])
+    (literalPremise : ∀ decl, decl ∈ lets →
+      ∃ literal kind valueInstructions,
+        decl.value = .lit literal ∧
+        Fir.Wasm.letValueKind decl = .ok kind ∧
+        kind.isScalar = true ∧
+        Fir.Wasm.compileLetValue compileContext decl = .ok valueInstructions ∧
+        (Fir.Wasm.validationContext module.checkIndex module function).localKind?
+          decl.fvarId = some kind) :
+    Fir.Wasm.validateFunction module function = .ok () := by
+  let checkContext := Fir.Wasm.validationContext module.checkIndex module function
+  obtain ⟨instructions, compiled, checked, labels⟩ :=
+    compileCode_scalarLiteralChain_checked (checkContext := checkContext)
+      returnLocalCompiled returnResolved returnCompatible functionResult literalPremise
+  have bodyEq : instructions = function.body := Except.ok.inj (compiled.symm.trans bodyCompiled)
+  subst instructions
+  have labelsUnique : (Fir.Wasm.collectLabels function.body).Nodup := by
+    simpa [labels]
+  exact Fir.Wasm.validateFunction_ok_of_nodup module function localsUnique labelsUnique
+    { fallthrough := none, branches := [] }
+    (by simpa [checkContext] using checked)
+    rfl
+    (by intro actual empty; cases empty)
 
 set_option linter.unusedSimpArgs false in
 /-- For an actual production declaration whose body is a return, successful
