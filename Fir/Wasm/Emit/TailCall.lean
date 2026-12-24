@@ -1877,4 +1877,244 @@ private theorem runBoth (m : Module)
   rw [valid]
 
 
+/-! ### The module tables depend only on preserved function data -/
+
+private abbrev CollectorState := Array RuntimeOp × Std.HashSet RuntimeOp
+
+mutual
+
+private theorem rewriteInstructions_preservesRuntimeOps
+    (function : Function) (loopLabel : FVarId) (restart : List Instruction)
+    (noRestart : ∀ state : CollectorState,
+      restart.foldl collectRuntimeInstruction state = state)
+    (state : CollectorState) (instructions : List Instruction) :
+    ((rewriteInstructions function loopLabel restart instructions).1).foldl
+      collectRuntimeInstruction state = instructions.foldl collectRuntimeInstruction state := by
+  rw [rewriteInstructions.eq_def]
+  split
+  · split
+    · rw [noRestart state]
+      simp [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+    · simp [collectRuntimeInstruction, Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+  · split
+    · rw [noRestart state]
+      simp [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+    · simp [collectRuntimeInstruction, Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+  · case h_3 _ instruction rest _ _ =>
+      simp only [List.foldl_cons]
+      rw [rewriteInstructions_preservesRuntimeOps function loopLabel restart
+        noRestart (collectRuntimeInstruction state
+          (rewriteInstruction function loopLabel restart instruction).1) rest]
+      rw [rewriteInstruction_preservesRuntimeOps function loopLabel restart
+        noRestart state instruction]
+  · rfl
+termination_by sizeOf instructions
+
+decreasing_by
+  all_goals
+    simp_wf
+    simp_all
+    omega
+
+private theorem rewriteInstruction_preservesRuntimeOps
+    (function : Function) (loopLabel : FVarId) (restart : List Instruction)
+    (noRestart : ∀ state : CollectorState,
+      restart.foldl collectRuntimeInstruction state = state)
+    (state : CollectorState) (instruction : Instruction) :
+    collectRuntimeInstruction state
+        (rewriteInstruction function loopLabel restart instruction).1 =
+      collectRuntimeInstruction state instruction := by
+  cases instruction
+  case block label body =>
+      simp only [rewriteInstruction.eq_def,
+        Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+      exact rewriteInstructions_preservesRuntimeOps function loopLabel restart
+        noRestart state body
+  case loop label body =>
+      simp only [rewriteInstruction.eq_def,
+        Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+      exact rewriteInstructions_preservesRuntimeOps function loopLabel restart
+        noRestart state body
+  case ifElse thenBody elseBody =>
+      simp only [rewriteInstruction.eq_def,
+        Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+      rw [rewriteInstructions_preservesRuntimeOps function loopLabel restart
+        noRestart state thenBody]
+      exact rewriteInstructions_preservesRuntimeOps function loopLabel restart
+        noRestart (thenBody.foldl collectRuntimeInstruction state) elseBody
+  all_goals simp [rewriteInstruction.eq_def,
+    Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+termination_by sizeOf instruction
+
+decreasing_by
+  all_goals
+    simp_wf
+    simp_all
+    omega
+
+end
+
+/-- Rewriting one function preserves the ordered runtime-op collector state
+for every initial state. -/
+private theorem rewriteFunction_preservesRuntimeOpsState
+    (function : Function) (state : CollectorState) :
+    ((rewriteFunction function).1.body).foldl collectRuntimeInstruction state =
+      function.body.foldl collectRuntimeInstruction state := by
+  unfold rewriteFunction
+  split
+  · rfl
+  · rename_i rewritten
+    dsimp only
+    let loopLabel := freshLoopLabel function
+    let restart := restartInstructions function loopLabel
+    have hrestart : ∀ current : CollectorState,
+        restart.foldl collectRuntimeInstruction current = current := by
+      intro current
+      exact restartInstructions_noRuntimeOps current function loopLabel
+    have hbody := rewriteInstructions_preservesRuntimeOps
+      function loopLabel restart hrestart state function.body
+    simp only [List.foldl_cons,
+      Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+    split
+    · simp only [List.foldl_append]
+      rw [hbody]
+      simp [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+    · rw [hbody]
+      simp only [List.foldl_nil]
+
+/-- The pass leaves first-use-ordered runtime-operation metadata unchanged
+when it rewrites every function in a module. -/
+theorem collectRuntimeOps_rewriteFunctions (functions : Array Function) :
+    Fir.Wasm.collectRuntimeOps
+        (functions.map fun function => (rewriteFunction function).1) =
+      Fir.Wasm.collectRuntimeOps functions := by
+  unfold Fir.Wasm.collectRuntimeOps Fir.Wasm.collectRuntimeOpsFrom
+  simp only [Array.size_map]
+  have hstep :
+      (fun current function =>
+        ((rewriteFunction function).1.body).foldl collectRuntimeInstruction current) =
+      (fun current function =>
+        function.body.foldl collectRuntimeInstruction current) := by
+    funext current function
+    exact rewriteFunction_preservesRuntimeOpsState function current
+  have hfold (initial : CollectorState) :
+      Array.foldl
+        (fun current function =>
+          function.body.foldl collectRuntimeInstruction current)
+        initial (functions.map fun function => (rewriteFunction function).1) 0
+          functions.size =
+      Array.foldl
+        (fun current function => function.body.foldl collectRuntimeInstruction current)
+        initial functions := by
+    have hsize :
+        (functions.map fun function => (rewriteFunction function).1).size = functions.size := by
+      simp only [Array.size_map]
+    calc
+      Array.foldl _ initial
+          (functions.map fun function => (rewriteFunction function).1) 0 functions.size =
+          Array.foldl _ initial
+            (functions.map fun function => (rewriteFunction function).1) 0
+              (functions.map fun function => (rewriteFunction function).1).size := by
+                rw [← hsize]
+      _ = Array.foldl
+            (fun current function =>
+              function.body.foldl collectRuntimeInstruction current)
+            initial functions := by
+              rw [Array.foldl_map, hstep]
+  rw [hfold]
+
+/-- Rewriting a function array preserves the declaration-name table. -/
+theorem rewriteFunctions_preservesNames (functions : Array Function) :
+    (functions.map fun function => (rewriteFunction function).1).map (·.name) =
+      functions.map (·.name) := by
+  simp only [Array.map_map]
+  congr 1
+  funext function
+  exact (rewriteFunction_preservesHeader function).1
+
+private theorem rewriteFunction_preservesSignature (function : Function) :
+    (rewriteFunction function).1.signature = function.signature := by
+  rcases rewriteFunction_preservesHeader function with
+    ⟨_name, params, results, _locals⟩
+  simp [Function.signature, params, results]
+
+/-- Function-name signature lookup is unchanged by rewriting the function
+table, including modules with repeated declaration names. -/
+theorem rewriteFunctions_preservesCallSignature (module : Module) (target : CallTarget) :
+    ({ module with functions :=
+        module.functions.map fun function => (rewriteFunction function).1 }).callSignature? target =
+      module.callSignature? target := by
+  cases target with
+  | runtime operation => simp [Module.callSignature?]
+  | declaration name =>
+      simp only [Module.callSignature?]
+      cases h : module.imports.find? (fun import_ => import_.declaration? == some name) with
+      | some _ => simp
+      | none =>
+          have hpred :
+              (fun function : Function => (rewriteFunction function).1.name == name) =
+                (fun function => function.name == name) := by
+            funext function
+            simp [(rewriteFunction_preservesHeader function).1]
+          simp only [Array.find?_map, Option.map_map]
+          change
+            Option.map (Function.signature ∘ fun function =>
+                (rewriteFunction function).1)
+                (Array.find? (fun function => (rewriteFunction function).1.name == name)
+                  module.functions) =
+              Option.map Function.signature
+                (Array.find? (fun function => function.name == name) module.functions)
+          rw [hpred]
+          cases hfind : module.functions.find? (fun function => function.name == name) with
+          | none => rfl
+          | some function => simp [rewriteFunction_preservesSignature]
+
+/-- The lazy-cache global prefix is unchanged by the tail-call pass. -/
+theorem rewriteFunctions_preservesCacheGlobalKinds (module : Module) :
+    ({ module with functions :=
+        module.functions.map fun function => (rewriteFunction function).1 }).cacheGlobalKinds =
+      module.cacheGlobalKinds := by
+  simp [Module.cacheGlobalKinds, rewriteFunctions_preservesCallSignature]
+
+/-- The validator's explicit lazy-cache initializer contract is preserved
+because the pass keeps every declaration lookup and signature unchanged. -/
+theorem rewriteFunctions_preservesLazyCacheInitializersValid (module : Module) :
+    ({ module with functions :=
+        module.functions.map fun function => (rewriteFunction function).1 }).lazyCacheInitializersValid =
+      module.lazyCacheInitializersValid := by
+  simp [Module.lazyCacheInitializersValid, rewriteFunctions_preservesCallSignature]
+
+private theorem array_foldl_map_eq_of_step
+    {α β σ : Type} (values : Array α) (mapValue : α → β)
+    (mappedStep : σ → β → σ) (sourceStep : σ → α → σ)
+    (initial : σ)
+    (stepEq : ∀ state value, mappedStep state (mapValue value) = sourceStep state value) :
+    Array.foldl mappedStep initial (values.map mapValue) 0 values.size =
+      Array.foldl sourceStep initial values := by
+  have sizeEq : (values.map mapValue).size = values.size := by simp
+  calc
+    Array.foldl mappedStep initial (values.map mapValue) 0 values.size =
+        Array.foldl mappedStep initial (values.map mapValue) 0
+          (values.map mapValue).size := by rw [← sizeEq]
+    _ = Array.foldl (fun state value => mappedStep state (mapValue value))
+          initial values := by rw [Array.foldl_map]
+    _ = Array.foldl sourceStep initial values := by
+          congr 1
+          funext state value
+          exact stepEq state value
+
+/-- Rewriting module functions leaves every module-level lookup index equal. -/
+theorem rewriteFunctions_preservesCheckIndex (module : Module) :
+    ({ module with functions :=
+        module.functions.map fun function => (rewriteFunction function).1 }).checkIndex =
+      module.checkIndex := by
+  simp [Module.checkIndex, Module.globalKinds,
+    rewriteFunctions_preservesCacheGlobalKinds]
+  apply array_foldl_map_eq_of_step
+  intro calls function
+  rcases rewriteFunction_preservesHeader function with ⟨name, params, results, _locals⟩
+  simp [Function.signature, name, params, results]
+
+
+
 end Fir.Wasm.Emit.TailCall
