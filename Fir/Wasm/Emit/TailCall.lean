@@ -1808,17 +1808,24 @@ private theorem restartTransfer {ctx : CheckContext} {f : Function} {label : FVa
     {stk : Option OperandStack} {fl : Flow} {tail : List Instruction}
     (returns : ReturnTail ctx tail)
     (valid : RestartContextValid f label ctx)
-    (ok : checkInstructions ctx stk (.call (.declaration f.name) :: tail) = .ok fl)
-    (restart : (∀ actual, stk = some actual →
-      stackMatches actual (f.params.toList.map Prod.snd) = true) →
-      checkInstructions ctx stk (restartInstructions f label) =
-        .ok {fallthrough := none, branches := if stk.isSome then [label] else []}) :
+    (ok : checkInstructions ctx stk (.call (.declaration f.name) :: tail) = .ok fl) :
     ∃ after, checkInstructions ctx stk (restartInstructions f label) = .ok after ∧
       FlowAgreementExcept label fl after := by
   obtain ⟨rfl, args⟩ := tailArguments valid.2.1 valid.2.2.1 returns ok
-  refine ⟨_,restart args,rfl,?_⟩
+  have restart := restartInstructions_checked ctx f label stk valid.2.2.2.1 valid.2.2.2.2 valid.1 args
+  refine ⟨_,restart,rfl,?_⟩
   intro n different
   cases stk <;> simp [different]
+
+/-- Both recognized tail positions implement a validated restart.
+The proof also covers suffixes following an unreachable instruction. -/
+private theorem suffixesChecked (f : Function) (label : FVarId) :
+    DirectTailCallTransferLaws f label := by
+  constructor
+  · intro context stack before valid ok
+    exact restartTransfer (retHeight context) valid ok
+  · intro context stack result before _ valid ok
+    exact restartTransfer (roundTripHeight context result) valid ok
 
 private theorem closeRestart {label : FVarId} {before after : Flow}
     (closed : before.branches = []) (agrees : FlowAgreementExcept label before after) :
