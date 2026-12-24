@@ -770,10 +770,13 @@ private def reportBounds (report? : Option Name) : List Instruction :=
   | some report => [.call (.declaration report)]
   | none => []
 
-/-- The failed `a[i]!`, in the order of Lean's `lean_array_get`. -/
-private def getBangOutOfBounds (report? : Option Name) : List Instruction := [
-  .localGet defaultParam,
-  .call (.declaration ResidentReferenceCount.incrementOnceName)] ++
+/-- The failed `a[i]!`, in the order of Lean's `lean_array_get`. A borrowed
+result is a loan of the default, so only the owned variant takes a share. -/
+private def getBangOutOfBounds (owned : Bool) (report? : Option Name) : List Instruction :=
+  (if owned then [
+    .localGet defaultParam,
+    .call (.declaration ResidentReferenceCount.incrementOnceName)]
+  else []) ++
   reportBounds report? ++ [
   .localGet defaultParam,
   .ret]
@@ -798,7 +801,7 @@ private def getBangBody (validation : InputValidation) (owned : Bool)
         else []) ++ [
         .localGet elementLocal,
         .ret])
-      (getBangOutOfBounds report?)]
+      (getBangOutOfBounds owned report?)]
 
 private def proofGetBody (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) (owned : Bool) :

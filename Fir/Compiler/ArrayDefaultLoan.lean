@@ -6,9 +6,9 @@ set_option autoImplicit false
 # A lent default must keep its count
 
 `Array.get!InternalBorrowed` lends its result. Out of bounds this is the default,
-so the source heap does not change. The emitted helper retains the default first,
-as `lean_array_get_borrowed` does. Nobody releases that share, and the memory
-then no longer represents the source heap.
+so the source heap does not change. A helper that retains the default first, as
+`lean_array_get_borrowed` does, takes a share that nobody releases, and the memory
+then no longer represents the source heap. The emitted helper does not.
 -/
 
 namespace Fir.Compiler.Primitives

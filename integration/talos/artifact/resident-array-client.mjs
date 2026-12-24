@@ -152,7 +152,8 @@ function dynamicIndices(exports) {
 
 /**
  * Check both `a[i]!` helpers. Every index at or beyond the size returns the
- * default with one added reference; neither the index nor the Array changes.
+ * default. Only the owned helper adds a reference to its result; neither the
+ * index nor the Array changes.
  */
 function checkGetBangBounds(exports, label) {
   const indices = dynamicIndices(exports);
@@ -178,8 +179,7 @@ function checkGetBangBounds(exports, label) {
       const result = get(0, fallback, array, index);
       const expected = selected === undefined ? fallback : elements[selected];
       equal(result, expected, `${context} result`);
-      const retained = selected === undefined || owned;
-      equal(refCount(fallback), selected === undefined ? 2 : 1,
+      equal(refCount(fallback), selected === undefined && owned ? 2 : 1,
         `${context} default references`);
       elements.forEach((element, position) => equal(refCount(element),
         position === selected && owned ? 2 : 1,
@@ -191,7 +191,7 @@ function checkGetBangBounds(exports, label) {
       if ((index & 1) === 0) {
         equal(refCount(index), indexReferences, `${context} index references`);
       }
-      if (retained) release(result);
+      if (owned) release(result);
       release(array);
       for (const element of elements) {
         equal(heapObjectState(exports.memory, element).kind, KIND_FREED,
@@ -630,11 +630,8 @@ export async function checkResidentArrays(bytes) {
   equal(getBangBorrowed(
     0, defaultChild, emptyGetBang, immediateNatural(0)),
   defaultChild, "Array.get!InternalBorrowed default result");
-  equal(heapObjectState(exports.memory, defaultChild).refCount, 2,
-    "Array.get!InternalBorrowed did not retain its default result");
-  release(defaultChild);
   equal(heapObjectState(exports.memory, defaultChild).refCount, 1,
-    "Array.get!InternalBorrowed default release consumed its parent reference");
+    "Array.get!InternalBorrowed retained its default result");
   release(emptyGetBang);
 
   const getBangChild = allocateOwnedOpaque(exports);

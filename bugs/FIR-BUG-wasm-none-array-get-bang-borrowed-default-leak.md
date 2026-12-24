@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-array-get-bang-borrowed-default-leak
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,13 +9,13 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-24
 reproduction: Fir/Compiler/ArrayDefaultLoan.lean
-regression: none
+regression: integration/talos/artifact/resident-array-client.mjs
 ---
 
 # Summary
 
-Out of bounds, the emitted helper for `Array.get!InternalBorrowed` retains the
-default it returns. The result is a loan, so no caller releases that share.
+Out of bounds, the emitted helper for `Array.get!InternalBorrowed` retained the
+default it returned. The result is a loan, so no caller releases that share.
 The memory then no longer represents the source heap, and the helper cannot
 satisfy `OracleRel`.
 
@@ -87,7 +87,7 @@ none
 
 ## Resolution and regression
 
-Proposed: retain the default only in the owned variant, and change the two checks
-of the borrowed default in `resident-array-client.mjs` to expect the count to stay at
-one. The alternative is to describe the leak in the source semantics. That would
-make a loan change the heap, in a contract that every proof uses.
+`getBangOutOfBounds` retains the default only for `Array.get!Internal`, whose result
+is owned. `checkGetBangBounds` in `resident-array-client.mjs` checks both variants at
+every index: a borrowed default keeps its count, and an owned one gains one share.
+Native Lean still leaks the share.
