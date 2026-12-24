@@ -83,4 +83,31 @@ theorem ClosureTransfer.dispatch (t : ClosureTransfer site mod next)
   simpa only [closureCandidateWithTransfer,f.symm,a.symm,k.symm,beq_self_eq_true,
     Bool.and_self,↓reduceIte,afterMatch,ClosureSite.branchFrames,suffix] using run
 
+/-- A successful source return rules out both dispatch to a callee and
+over-application, without an extra assumption about the arity. -/
+theorem ClosureTransfer.less_of_ret (t : ClosureTransfer site mod next)
+    {v : Spec.Value .bits32} (returned : next.control = .ret v) :
+    t.fixed.size + site.args.size < t.arity := by
+  rw [t.outcome] at returned
+  simp only [Array.size_append] at returned
+  split at returned
+  · assumption
+  · contradiction
+
+/-- Saturation dispatches to the callee without pushing the extra
+application frame that would carry surplus arguments. -/
+theorem ClosureTransfer.full_of_call (t : ClosureTransfer site mod next)
+    {f : Name} {args : Array (Spec.Value .bits32)} (called : next.control = .call f args)
+    (same : next.frames.length = pending.frames.length) :
+    t.fixed.size + site.args.size = t.arity := by
+  have out := t.outcome
+  simp only [Array.size_append] at out
+  split at out
+  · rw [out] at called
+    contradiction
+  · rw [out] at same
+    dsimp only at same
+    split at same <;> simp at same
+    omega
+
 end FirTalos.HostedSteps
