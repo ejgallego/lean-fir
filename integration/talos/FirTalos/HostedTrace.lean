@@ -201,7 +201,7 @@ theorem scalarProjFn_return_law (width offset : Nat) (kind : AbiKind) :
   repeat' split at returned
   all_goals
     cases returned
-    all_goals exact StoreObservationLaw.of_same rfl rfl
+    exact StoreObservationLaw.of_same rfl rfl
 
 /-- Typed unboxing reads the box payload and returns the unchanged concrete
 store on every successful lane. -/
@@ -213,7 +213,7 @@ theorem unboxFn_return_law (kind : Fir.Wasm.Concrete.BoxedScalarKind) :
   repeat' split at returned
   all_goals
     cases returned
-    all_goals exact StoreObservationLaw.of_same rfl rfl
+    exact StoreObservationLaw.of_same rfl rfl
 
 /-- The resolver's supported literal imports have concrete heap-only return
 laws, with the selected function checked against its actual runtime key. -/
