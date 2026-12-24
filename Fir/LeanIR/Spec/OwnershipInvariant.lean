@@ -143,12 +143,26 @@ theorem finish (v : Value a) (rt : Runtime a) : Ready R m base ⟨.ret v,[],rt�
   | ok => rw [obs] at e; contradiction
   | error fault => rw [obs] at e; cases fault <;> contradiction
 
-theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : fits t result)
+theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGuard m s)
+    (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next) :
+    ∃ dst, Permitted tier m base p s c dst ∧
+      ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
+        ∀ next, step m p o s = .inr next → Ready R m base next dst :=
+  ⟨c,.inr ⟨soft,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
+    fun o _ t e => (stop o t e).elim⟩
+
+theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
     (done : spent Δ) : Body R m result Γ (.return x) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_sound model get
   have op := operand read eq
-  have val := fits_sound fit ty
+  obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
+  case inr =>
+    apply readyWith
+    intro pre p
+    exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
+      fun o next h => by
+        simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
   have check : checkedValue v result = .ok v := val
   apply ready
   intro _ p

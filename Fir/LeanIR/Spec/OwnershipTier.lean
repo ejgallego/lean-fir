@@ -27,29 +27,40 @@ def ReadShape (h : Heap a) (v : Value a) (t : ImpureType) :
   | .isShared _ => v.loc?.isSome
   | _ => False
 
-inductive ShapeGuard : State a → Prop where
+inductive ShapeGuard (m : Module) : State a → Prop where
   | cases {rt : Runtime a} {sc : Scope a} {fr} {cs : LCNF.Cases .impure} {v} : sc.get cs.discr = .ok v → Readable rt v →
       (¬ ∃ n alt, discriminator rt.heap v = .ok n ∧ cs.alts.find? (chooses n) = some alt ∧
-        AltReady v alt) → ShapeGuard ⟨.code sc (.cases cs),fr,rt⟩
-  | unreach {sc fr rt e} : ShapeGuard ⟨.code sc (.unreach e),fr,rt⟩
+        AltReady v alt) → ShapeGuard m ⟨.code sc (.cases cs),fr,rt⟩
+  | unreach {sc fr rt e} : ShapeGuard m ⟨.code sc (.unreach e),fr,rt⟩
   | sized {rt : Runtime a} {sc : Scope a} {fr} {x k n check v} : sc.get x = .ok v → Readable rt v →
       ¬ ReleaseForm rt.heap v check (some n) →
-      ShapeGuard ⟨.code sc (.dec x 1 check false (some n) k),fr,rt⟩
+      ShapeGuard m ⟨.code sc (.dec x 1 check false (some n) k),fr,rt⟩
 
   | read {rt : Runtime a} {sc : Scope a} {fr k v x t} {d : LCNF.LetDecl .impure} :
       sc.get x = .ok v → Readable rt v →
       ((∃ i, d.value = .oproj i x) ∨ (∃ i, d.value = .uproj i x) ∨
        (∃ i off, d.value = .sproj i off x) ∨ d.value = .unbox x ∨ d.value = .isShared x) →
       ImpureType.ofExpr? d.type = some t → ¬ ReadShape rt.heap v t d.value →
-      ShapeGuard ⟨.code sc (.let d k),fr,rt⟩
+      ShapeGuard m ⟨.code sc (.let d k),fr,rt⟩
   | word {rt : Runtime a} {sc : Scope a} {fr x slot y k i c} :
       sc.get x = .ok (.object (.heap i)) → rt.heap[i]? = some c → c.exclusive →
       (¬ ∃ obj : Constructor a, c.object = .ctor obj ∧ obj.layout.numObjs ≤ slot ∧
         slot < obj.layout.numObjs + obj.layout.numUSizes) →
-      ShapeGuard ⟨.code sc (.uset x slot y k),fr,rt⟩
-  | cache {rt : Runtime a} {sc fr x t k v} :
+      ShapeGuard m ⟨.code sc (.uset x slot y k),fr,rt⟩
+  | argument {rt : Runtime a} {fr f d} {args : Array (Value a)} :
+      m.program.findDecl? f = some d → RC.Mismatch d.params.toList args.toList →
+      ShapeGuard m ⟨.call f args,fr,rt⟩
+  | jump {rt : Runtime a} {sc : Scope a} {fr j} {args : Array Arg} {vs : Array (Value a)} {jc : Join a} :
+      sc.joins.lookup j = some jc → args.mapM sc.arg = .ok vs →
+      RC.Mismatch jc.decl.params.toList vs.toList →
+      ShapeGuard m ⟨.code sc (.jmp j args),fr,rt⟩
+  | result {rt : Runtime a} {sc : Scope a} {fr x v t} :
+      sc.get x = .ok v → Readable rt v → sc.result = some t →
+      (t = .object ∨ t = .tagged) → RC.HasType v .tobject → checkedValue v t = .error .invalid →
+      ShapeGuard m ⟨.code sc (.return x),fr,rt⟩
+  | bind {rt : Runtime a} {sc fr x t k v} :
       checkedValue v t = .error .invalid →
-      ShapeGuard ⟨.ret v,.bind sc x t k :: fr,rt⟩
+      ShapeGuard m ⟨.ret v,.bind sc x t k :: fr,rt⟩
 
 namespace RC
 
@@ -62,7 +73,7 @@ def Permitted (tier : Bool) (m : Module) (base : List Location) (p : Exclusivity
       (∀ next, step m p o s = .inr next →
         Aligned dst.vars next.control next.frames ∧ StepUse m s next c.slots dst.slots
           (locals c.vars base) (locals dst.vars base)) ∧
-      (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard s)
+      (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s)
 
 def Rules (tier : Bool) (m : Module) (inv : State a → Cut a → Prop)
     (base : List Location) : Prop :=

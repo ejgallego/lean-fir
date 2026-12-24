@@ -152,7 +152,7 @@ theorem resumeConstant {decl : LCNF.LetDecl .impure} {n : Nat}
       | some l =>
         have ne : l ≠ i := by simpa [pointsTo,e] using pt
         simp [Roots.add,e,δ,locals,Roots.shares,ne,List.count_eq_zero,Ne.symm ne]
-  · apply stopped soft (.cache bad)
+  · apply stopped soft (.bind bad)
     intro o next e
     simp [step,advance,continueLet,bad,Bind.bind,Except.bind] at e
 

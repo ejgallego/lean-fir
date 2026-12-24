@@ -120,9 +120,37 @@ private theorem specialize_sound {ps : List Param} {xs : List Arg} {vs : List (V
         · simp only [specializeParams,tagged,↓reduceIte] at inputs ⊢
           exact keep inputs
 
+private theorem specialize_mismatch {ps : List Param} {xs : List Arg} {vs : List (Value a)}
+    (bad : Mismatch (specializeParams ps xs) vs) : Mismatch ps vs := by
+  induction ps generalizing xs vs with
+  | nil => cases xs <;> exact bad
+  | cons p ps ih =>
+    cases xs with
+    | nil => exact bad
+    | cons x xs =>
+      have keep (h : Mismatch (p :: specializeParams ps xs) vs) : Mismatch (p :: ps) vs := by
+        cases h with
+        | here ty kind orig wrong => exact .here ty kind orig wrong
+        | there ty val fail => exact .there ty val (ih fail)
+      cases x with
+      | type => contradiction
+      | fvar => exact keep bad
+      | erased =>
+        by_cases tagged : ImpureType.ofExpr? p.type = some .tobject
+        · simp only [specializeParams,tagged,↓reduceIte] at bad
+          cases bad with
+          | @here _ _ t _ _ ty kind _ _ =>
+            have e : some ImpureType.erased = some t := ty
+            cases e; simp at kind
+          | @there _ _ t _ _ ty val fail =>
+            have e : some ImpureType.erased = some t := ty
+            cases e; exact .there tagged (val.widen (.inr ⟨rfl,rfl⟩)) (ih fail)
+        · simp only [specializeParams,tagged,↓reduceIte] at bad
+          exact keep bad
+
 theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
     (unique : unborrowed (specializeParams d.params.toList args.toList))
-    (arg : arguments Γ (signature (specializeParams d.params.toList args.toList)) args.toList = some Δ)
+    (arg : arguments Γ (callSignature tier (specializeParams d.params.toList args.toList)) args.toList = some Δ)
     (drop : spent (Δ.take (Δ.length - n)))
     (tail : Body R m result (parameters (specializeParams d.params.toList args.toList) (Δ.drop (Δ.length - n))) d.value L) :
     Body R m result Γ (.jmp j args) J := by
@@ -134,7 +162,15 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
   have size := post.length
   rw [split,List.length_append,len] at size
   rw [split,show Δ.length - n = front.length by omega,List.drop_left] at align
-  obtain ⟨inputs,perm⟩ := pass.call (locals (δ.drop (Δ.length - n)) (locals σ base).owned)
+  obtain ⟨inputs,perm⟩ := pass.edge (locals (δ.drop (Δ.length - n)) (locals σ base).owned)
+  obtain inputs | ⟨soft,bad⟩ := inputs
+  case inr =>
+    have mismatch := specialize_mismatch bad
+    apply readyWith
+    intro _ _
+    exact stopped soft (.jump whereAt ops.1 mismatch) fun o next h => by
+      have e := code_step h
+      simp [runCode,whereAt,need,ops.1,mismatch.bindAt b,Bind.bind,Except.bind] at e
   obtain ⟨out,new,envEq,roots⟩ := inputs.enter valid
     (by rw [noNewLoans unique]; exact valid.loans)
   let scope : Scope a := ⟨(pairs (specializeParams d.params.toList args.toList) vs.toList).reverse ++ b,old,sc.result⟩

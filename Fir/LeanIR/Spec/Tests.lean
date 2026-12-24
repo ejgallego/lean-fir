@@ -564,6 +564,42 @@ example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits3
     (out : q.boundsPanic rt.heap) : ¬ LeafPost m rt caller q o v h w none :=
   fun post => by have e := post.bounds out; cases e
 
+
+namespace Narrowing
+@[noinline] def touch (s : String) := s.push 'a'
+def fstOnly (p : String × String) : String := p.1
+def fstPush (p : String × String) := touch p.1
+def orElse (s : Option String) (d : String) := match s with | some s => s | none => d
+def headD (xs : List String) (d : String) := match xs with | x :: _ => x | [] => d
+
+run_cmd Lean.Elab.Command.liftCoreM do
+  for e in [``fstOnly,``fstPush,``orElse,``headD] do
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry e #[]
+    for a in [WordSize.bits32,.bits64] do
+      let m := Module.ofProgram art.program
+      unless (checkTier1Ownership a m e).isOk && !(checkOwnership a m e).isOk do
+        throwError "wrong representation verdict for {e} at {repr a}"
+
+private def edge (ty : Expr) (jump : Bool) :=
+  let k : Code := if jump then .jp ⟨j,`j,#[param y ty],ty,.return y⟩ (.jmp j #[.fvar x])
+    else bindY ty (.fap `consume #[.fvar x])
+  Module.ofProgram ⟨#[fn `narrow #[param x tobject] ty k,fn `consume #[param z ty] ty (.return z)]⟩
+private def checkEdge (m : Module) (v : Value .bits32) (bad : Bool) :=
+  (checkTier1Ownership .bits32 m `narrow).isOk && !(checkOwnership .bits32 m `narrow).isOk &&
+  match run m deny (stickyRcPolicy _) 12
+      (start m `narrow #[v] {heap := #[{object := .string "heap"}]}) with
+  | some (.goesWrong #[]) => bad
+  | some (.terminates ..) => !bad
+  | _ => false
+#guard checkEdge narrow (tagged 3) true
+#guard checkEdge (edge object true) (tagged 3) true
+#guard checkEdge (edge object false) (tagged 3) true
+#guard checkEdge (edge object true) (ptr 0) false
+#guard checkEdge (edge object false) (ptr 0) false
+#guard checkEdge (edge LCNF.ImpureType.tagged false) (ptr 0) true
+#guard checkEdge (edge LCNF.ImpureType.tagged true) (tagged 3) false
+end Narrowing
+
 namespace TransferTests
 private def moduleFor (body : Code) :=
   Module.ofProgram ⟨#[fn `exchange #[param x object,param y object] tobject body]⟩

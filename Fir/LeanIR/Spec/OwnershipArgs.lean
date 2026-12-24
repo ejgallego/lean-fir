@@ -131,4 +131,67 @@ theorem arguments_sound {ts : List Expected} {args : Array Arg}
   refine ⟨vs.toArray,δ,ls,⟨?_,by simpa using read⟩,by simpa using pass,post,envEq,move⟩
   rw [Array.mapM_eq_mapM_toList,run]; rfl
 
+
+/-- Only the erased object-word edges have a dynamic representation test.
+Arity and payment of actual arguments use the original signature. -/
+def edgeFits (tier : Bool) (t u : ImpureType) := fits t u || (tier && Check.narrows t u)
+
+def expected (tier : Bool) (t : ImpureType) : ImpureType :=
+  if tier && Check.narrows .tobject t then .tobject else t
+
+def callSignature (tier : Bool) (ps : List Param) : List Expected :=
+  ps.map fun p => ((ImpureType.ofExpr? p.type).map (expected tier),p.borrow)
+
+theorem expected_type {tier : Bool} (ty : HasType v (expected tier t)) :
+    HasType v t ∨ tier = true ∧ (t = .object ∨ t = .tagged) ∧ HasType v .tobject ∧
+      checkedValue v t = .error .invalid := by
+  unfold expected at ty
+  split at ty
+  · rename_i h
+    obtain ⟨soft,test⟩ := Bool.and_eq_true_iff.mp h
+    have kind : t = .object ∨ t = .tagged := by cases t <;> first | contradiction | simp
+    by_cases ok : HasType v t
+    · exact .inl ok
+    refine .inr ⟨soft,kind,ty,?_⟩
+    have mt := ty.matches
+    rcases kind with rfl | rfl <;> cases v with
+    | object q => cases q <;> first | rfl | exact (ok rfl).elim
+    | erased => first | rfl | exact (ok rfl).elim
+    | scalar => contradiction
+  · exact .inl ty
+
+theorem edge_type {tier : Bool} (ty : HasType v t) (fit : edgeFits tier t u) :
+    HasType v u ∨ tier = true ∧ (u = .object ∨ u = .tagged) ∧ HasType v .tobject ∧
+      checkedValue v u = .error .invalid := by
+  rcases Bool.or_eq_true_iff.mp fit with ok | narrow
+  · exact .inl (fits_sound ok ty)
+  apply expected_type
+  obtain ⟨soft,repr⟩ := Bool.and_eq_true_iff.mp narrow
+  have eq : t = .tobject := by cases t <;> first | rfl | contradiction
+  subst t; simpa [expected,soft,repr] using ty
+
+theorem Passed.edge {tier : Bool} (args : Passed (callSignature tier ps) vs used) (r : Roots) :
+    (Inputs ps vs ∨ tier = true ∧ Mismatch ps vs) ∧
+    (actuals ps vs r).owned.Perm (used ++ r.owned) := by
+  induction ps generalizing r vs used with
+  | nil =>
+    cases args
+    exact ⟨.inl .nil,.refl _⟩
+  | cons p ps ih =>
+    simp only [callSignature,List.map_cons] at args
+    cases ty : ImpureType.ofExpr? p.type <;> rw [ty] at args
+    · cases args
+    simp only [Option.map_some] at args
+    cases args with
+    | @cons v _ _ _ vs ls val rest =>
+      obtain ⟨tail,perm⟩ := ih rest (r.add v p.borrow)
+      refine ⟨?_,perm.trans ?_⟩
+      · rcases expected_type val with good | ⟨soft,kind,orig,fail⟩
+        · rcases tail with ok | ⟨soft,bad⟩
+          · exact .inl (.cons ty good ok)
+          · exact .inr ⟨soft,.there ty good bad⟩
+        · exact .inr ⟨soft,.here ty kind orig fail⟩
+      · cases b : p.borrow <;> cases e : v.loc? <;>
+          simp [Roots.add,cost,tokens,e] <;> exact List.perm_middle
+
 end Fir.LeanIR.Spec.RC

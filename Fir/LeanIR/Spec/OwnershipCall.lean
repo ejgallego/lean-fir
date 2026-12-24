@@ -185,16 +185,25 @@ theorem suspend {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
   rw [codeRoots,stack.saved] at h
   exact h
 
+def boundType (t u : ImpureType) := if fits t u then t else u
+
 theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
     (cont : Returns R m base fr σ result)
     (model : Models (locals σ base).owned Γ γ) (align : sc.env = env γ) (res : sc.result = some result) (js : Captured J sc.joins sc.env)
-    (fit : fits t u) (tail : Body R m result (bind Γ decl t) k J) :
+    (fit : edgeFits tier t u) (tail : Body R m result (bind Γ decl (boundType t u)) k J) :
     Returns R m base (.bind sc decl.fvarId u k :: fr) (γ ++ σ) t := by
   intro v rt val
-  have ck : checkedValue v u = .ok v := fits_sound fit val
-  have post := model.own decl.fvarId val
+  obtain ck | ⟨soft,_,_,bad⟩ := edge_type val fit
+  case inr =>
+    apply readyWith
+    intro _ _
+    exact stopped soft (.bind bad) fun o next h => by
+      simp [step,advance,continueLet,bad,Bind.bind,Except.bind] at h
+  have repr : HasType v (boundType t u) := by unfold boundType; split <;> assumption
+  have post := model.own decl.fvarId repr
   have eq : (boundScope sc decl.fvarId v).env = env (⟨decl.fvarId,v,.own 0⟩ :: γ) :=
     congrArg ((decl.fvarId,v) :: ·) align
+  unfold HasType at ck
   apply ready
   intro _ p
   refine ⟨cut ((⟨decl.fvarId,v,.own 0⟩ :: γ) ++ σ),.control (.resume ck
@@ -211,10 +220,10 @@ theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
 theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     (rhs : decl.value = .fap f args) (ty : ImpureType.ofExpr? decl.type = some u)
     (found : m.program.findDecl? f = some d)
-    (call : Callable R m f d.params t) (ne : d.params.isEmpty = false) (fit : fits t u)
-    (argsOk : arguments Γ (signature d.params.toList) args.toList = some Δ)
+    (call : Callable R m f d.params t) (ne : d.params.isEmpty = false) (fit : edgeFits tier t u)
+    (argsOk : arguments Γ (callSignature tier d.params.toList) args.toList = some Δ)
     (kept : held Δ d.params.toList args.toList)
-    (tail : Body R m result (bind Δ decl t) k J) : Body R m result Γ (.let decl k) J := by
+    (tail : Body R m result (bind Δ decl (boundType t u)) k J) : Body R m result Γ (.let decl k) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq argsOk
   have align := eq.trans same.symm
@@ -232,7 +241,7 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
       rcases held_spec post align e kept (locals (δ ++ σ) base) i mem with loan | own
       · exact saved.loans i loan
       · rw [(splitRoots δ σ base).1]; exact own
-  obtain ⟨inputs,perm⟩ := pass.call (locals (δ ++ σ) base)
+  obtain ⟨inputs,perm⟩ := pass.edge (locals (δ ++ σ) base)
   apply soon
   intro _ p
   refine ⟨cut (δ ++ σ),.control (.send rhs ty (extendArgs ops σ)
@@ -247,8 +256,14 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
     subst next
-    exact call saved (fun v out val => resume stack cont post align res js fit tail v out
-      (by simpa [ne] using val)) vs rt inputs back
+    rcases inputs with good | ⟨soft,bad⟩
+    · exact call saved (fun v out val => resume stack cont post align res js fit tail v out
+        (by simpa [ne] using val)) vs rt good back
+    · left
+      apply readyWith
+      intro _ _
+      exact stopped soft (.argument found bad) fun o next h => by
+        simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
 /-! Recursion. Pending is the greatest set of calls to declarations in P
 whose continuations are ready assuming Pending. A call is a guarded use:

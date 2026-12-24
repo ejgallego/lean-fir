@@ -9,14 +9,6 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
   {J : Sites} {Γ Δ : Context} {t result : ImpureType} {x : FVarId} {k : Code}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
 
-theorem stopped (soft : tier = true) (guard : ShapeGuard s)
-    (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next) :
-    ∃ dst, Permitted tier m base p s c dst ∧
-      ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
-        ∀ next, step m p o s = .inr next → Ready R m base next dst :=
-  ⟨c,.inr ⟨soft,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
-    fun o _ t e => (stop o t e).elim⟩
-
 theorem unreachable_ok {e} (soft : tier = true) : Body R m result Γ (.unreach e) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   apply readyWith

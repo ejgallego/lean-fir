@@ -68,6 +68,31 @@ inductive Inputs : List Param → List (Value a) → Prop where
   | cons {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
       HasType v t → Inputs ps vs → Inputs (p :: ps) (v :: vs)
 
+
+/-- The first noncanonical value must be an object word of the wrong
+representation. A binding failure for any other reason is not a witness. -/
+inductive Mismatch : List Param → List (Value a) → Prop where
+  | here {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
+      (t = .object ∨ t = .tagged) → HasType v .tobject → checkedValue v t = .error .invalid →
+      Mismatch (p :: ps) (v :: vs)
+  | there {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
+      HasType v t → Mismatch ps vs → Mismatch (p :: ps) (v :: vs)
+
+theorem Mismatch.bindAt {ps : Array Param} {vs : Array (Value a)}
+    (bad : Mismatch ps.toList vs.toList) (env : Env a) :
+    bindParams env ps vs = .error .invalid := by
+  by_cases size : ps.size = vs.size
+  · rw [bind_eq _ size]
+    clear size
+    generalize ps.toList = xs at *
+    generalize vs.toList = ys at *
+    induction bad generalizing env with
+    | here ty _ _ fail => simp [bindList,ty,need,fail,Bind.bind,Except.bind]
+    | there ty val _ ih =>
+      unfold HasType at val
+      simp [bindList,ty,need,val,Bind.bind,Except.bind,ih]
+  · simp [bindParams,ensure,size,Bind.bind,Except.bind]
+
 def pairs (ps : List Param) (vs : List (Value a)) : Env a :=
   (ps.zip vs).map fun (p,v) => (p.fvarId,v)
 

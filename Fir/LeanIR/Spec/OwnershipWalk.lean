@@ -105,7 +105,7 @@ theorem finishLoan {check : Bool} (get : access .read x Γ = some (t,Δ))
     cases e : retains rt.heap v 1 check <;> rw [e] at run
     · contradiction
     · cases run
-      exact (ret use fit done stack cont _ sc δ good al res (J := []) (by rw [joins]; exact .nil)).mono fun _ _ _ => Or.inl
+      exact (ret use (by simp [edgeFits,fit]) done stack cont _ sc δ good al res (J := []) (by rw [joins]; exact .nil)).mono fun _ _ _ => Or.inl
 
 private theorem borrowedOnly (ps : List Param) (vs : List (Value a)) (r : Roots)
     (all : ps.all (·.borrow)) :
@@ -187,12 +187,12 @@ theorem recur {e : LCNF.LetDecl .impure} {args : Array Arg}
       exact loans h (by simpa using ops.2) eq empty
   have after : Body R m result (bind Θ e result) (.return e.fvarId) := by
     refine ret (t := result) (Δ := ⟨e.fvarId,result,
-      if Check.mayHeap result then .moved else .own 0⟩::Θ) ?_ (by simp [fits]) ?_
+      if Check.mayHeap result then .moved else .own 0⟩::Θ) ?_ (by simp [edgeFits,fits]) ?_
     · simp [bind,access,adjust]
     · cases h : Check.mayHeap result <;> simpa [spent,h] using done
-  have resumeAt := resume stack cont post al res
+  have resumeAt := resume (decl := e) (k := .return e.fvarId) stack cont post al res
     (show Captured [] sc.joins sc.env by rw [joins]; exact .nil)
-    (show fits result result by simp [fits]) after
+    (show edgeFits tier result result by simp [edgeFits,fits]) (by rw [show boundType result result = result from by simp [boundType]]; exact after)
   apply soon
   intro _ p
   refine ⟨cut (δ ++ σ),.control (.send rhs ty (extendArgs ops σ) ⟨saved.aligned,?_⟩),?_⟩

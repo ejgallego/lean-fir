@@ -218,11 +218,11 @@ private def checkLet {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
         (by simpa [Array.isEmpty] using empty) (calls f d' t ⟨listed.down,found,repr⟩) valid.down
         (tail.down R calls)⟩
     else
-      let fit ← require (fits t u) "call representation"
+      let fit ← require (edgeFits tier t u) "call representation"
       let ps := d'.params.toList
-      let ⟨Δ,ev⟩ ← get (arguments Γ (signature ps) args.toList) "call arguments"
+      let ⟨Δ,ev⟩ ← get (arguments Γ (callSignature tier ps) args.toList) "call arguments"
       let kept ← require (held Δ ps args.toList) "loan across move"
-      let tail ← next (bind Δ d t)
+      let tail ← next (bind Δ d (boundType t u))
       return ⟨fun R calls => send rhs ty found (calls f d' t ⟨listed.down,found,repr⟩) (Bool.eq_false_iff.mpr empty) fit.down ev kept.down (tail.down R calls)⟩
   | .oproj i x =>
     let soft ← require (tier = true) "object projection"
@@ -481,7 +481,7 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
       (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
   | .return x => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "return without ownership"
-    let fit ← require (fits t result) "return type"
+    let fit ← require (edgeFits tier t result) "return type"
     let done ← require (spent Δ) "outstanding shares"
     return ⟨fun _ _ => ret use fit.down done.down⟩
   | .inc x (n+1) check false k => do
@@ -520,7 +520,7 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
     let ⟨(d,n,L),ev⟩ ← get (site j J) "jump target"
     let ps := specializeParams d.params.toList args.toList
     let owned ← require (unborrowed ps) "borrowed join parameter"
-    let ⟨Δ,pass⟩ ← get (arguments Γ (signature ps) args.toList) "jump arguments"
+    let ⟨Δ,pass⟩ ← get (arguments Γ (callSignature tier ps) args.toList) "jump arguments"
     let drop ← require (spent (Δ.take (Δ.length - n))) "leaked jump locals"
     let proof ← plans j d n L ev (parameters ps (Δ.drop (Δ.length - n)))
     return ⟨fun R calls => jump ev owned.down pass drop.down (proof.down R calls)⟩
@@ -871,7 +871,7 @@ structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a
     StepUse m s next (g n).slots (g (n+1)).slots
       (locals (g n).vars base) (locals (g (n+1)).vars base)
   guard : ∀ n s, atTime m p o startState n = .inr s → ∀ tr,
-    step m p o s = .inl (.goesWrong tr) → ShapeGuard s
+    step m p o s = .inl (.goesWrong tr) → ShapeGuard m s
 
 theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
     (args : EntryArgs m entry xs base)
@@ -891,7 +891,7 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
       ∃ d : {d // valid (n+1) d}, ∀ s, atN n = .inr s →
         (∀ next, step m p o s = .inr next →
           StepUse m s next c.val.slots d.val.slots (locals c.val.vars base) (locals d.val.vars base)) ∧
-        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard s) := by
+        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) := by
     cases now : atN n with
     | inl =>
       refine ⟨⟨initial,?_⟩,by intros; contradiction⟩
@@ -902,7 +902,7 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
       have use : (∀ next, step m p o s = .inr next →
           Aligned dst.vars next.control next.frames ∧ StepUse m s next c.val.slots dst.slots
             (locals c.val.vars base) (locals dst.vars base)) ∧
-          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard s) := by
+          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) := by
         rcases rule with plain | ⟨_,soft⟩
         · have run := plain.progress (policy := p) wf adm own
           refine ⟨?_,fun tr bad => (run.safe tr bad).elim⟩
@@ -932,7 +932,7 @@ theorem tier1_safe (checked : checkTier1Ownership a m entry = .ok ())
     (init : Owned m (start m entry xs rt) [] noSlots base)
     (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a)
     (shape : ∀ n s, atTime m p o (start m entry xs rt) n = .inr s →
-      ¬ ShapeGuard s)
+      ¬ ShapeGuard m s)
     {b : Outcome a} (run : Executes m p o entry xs rt b) : Fir.Compiler.Behavior.isSafe b := by
   obtain ⟨_,_,_,proof,_⟩ := tier1_preservation checked args init adm p
   obtain ⟨_,raw,path,rfl⟩ := run
