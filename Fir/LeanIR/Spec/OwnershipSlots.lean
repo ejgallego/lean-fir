@@ -13,7 +13,7 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
   {sc : Scope a} {rt : Runtime a} {cs : LCNF.Cases .impure}
   {tok flag : Param} {v w : Value a} {h g : Heap a} {i j : Nat} {c : HeapCell a}
 
-private def Bound (i : Nat) (c : HeapCell a) (h : Heap a) : Prop :=
+def Bound (i : Nat) (c : HeapCell a) (h : Heap a) : Prop :=
   ∃ d, h[i]? = some d ∧ d.object = c.object ∧ d.persistent = c.persistent ∧
     d.frozen = c.frozen ∧ d.rc ≤ c.rc
 
@@ -28,7 +28,7 @@ private theorem lower {l} {b d : HeapCell a} (bound : Bound i c h) (old : h[l]? 
       frozen.trans fr,Nat.le_trans rc le⟩
   · exact ⟨b',by simp [eq,atI],ob,pe,fr,le⟩
 
-private theorem releaseBound {n} (bound : Bound i c h) (run : releaseAt n h v = .ok g) :
+theorem releaseBound {n} (bound : Bound i c h) (run : releaseAt n h v = .ok g) :
     Bound i c g := by
   induction n generalizing v h g with
   | zero =>
@@ -265,35 +265,6 @@ def PendingStore (R : Assumptions a tier) (m : Module) (result : ImpureType) (J 
       let v := Value.object (a := a) (.heap i)
       Ready R m base ⟨.code (boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag true)) k,fr,rt⟩
         ⟨(⟨flag.fvarId,shareFlag true,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ) ++ σ,mask i slots⟩
-
-theorem selectStore (nonempty : js ≠ []) (ne : flag.fvarId ≠ tok.fvarId) (name : cs.discr = flag.fvarId)
-    (pick : Pick cs true k)
-    (tail : Opened R m result ((d,(ctx tok flag true Δ).length)::J)
-      (ctx tok flag true Δ) tok.fvarId js k) :
-    PendingStore R m result J Δ tok flag js (.jp d (.cases cs)) := by
-  intro base fr σ stack cont rt sc δ i model eq res captured
-  let v := Value.object (a := a) (.heap i)
-  let scope := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag true)
-  let dst : Locals a := ⟨flag.fvarId,shareFlag true,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
-  have post : Models (locals σ base).owned (ctx tok flag true Δ) dst :=
-    (model.own tok.fvarId (show HasType v .object from rfl)).own _ rfl
-  have al : scope.env = env dst := by simp [scope,boundScope,eq,env,dst]
-  have look : scope.get tok.fvarId = .ok v := by
-    simp [scope,boundScope,Scope.get,List.lookup,need,beq_eq_false_iff_ne.mpr (Ne.symm ne)]
-  apply ready
-  intro _ p
-  refine ⟨⟨dst ++ σ,mask i js⟩,.control (.jp ⟨stack.align (sc := extendJoin scope d) al,
-    .refl _,fun _ mem => .inl mem⟩),?_⟩
-  intro o _ next ev
-  have run := code_step ev
-  cases run
-  have op : Operand dst (extendJoin scope d) cs.discr (shareFlag true) := by
-    rw [name]; exact ⟨by simp [scope,extendJoin,boundScope,Scope.get,need],.here (by decide)⟩
-  apply select (sc := extendJoin scope d) stack al op pick
-  apply tail stack cont rt (extendJoin scope d) dst post al res _ i look (fun h => (nonempty h).elim)
-  have len : scope.env.length = (ctx tok flag true Δ).length := by rw [al,post.length]
-  rw [← len]
-  exact .cons d [] captured.push.push
 
 theorem replace {fs : Facts} {check : Bool} (soft : tier = true) (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)

@@ -218,7 +218,7 @@ private theorem bindList_fields {env out : Env a}
           | scalar | erased => first | rfl | contradiction
       · exact ih rest (Nat.succ.inj len) (fun p h => abi p (List.mem_cons_of_mem _ h)) x mem
 
-theorem referenceFields {rt : Runtime a} {r : Roots} (ok : Ownership m rt r noSlots) :
+theorem referenceFields {rt : Runtime a} {r : Roots} {slots : OpenSlots} (ok : Ownership m rt r slots) :
     ReferenceFields rt.heap := by
   intro i c cell live
   have wf := (ok.coherent i c cell live).1

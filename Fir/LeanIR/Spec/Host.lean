@@ -29,17 +29,80 @@ private theorem argument_root {xs : List (Value a)} {ps : List Param} {x : Value
       · right
         cases e : v.loc? <;> cases b : p.borrow <;> simp [Roots.add,e,b] at * <;> grind
 
+variable {slots : OpenSlots}
+
+private theorem added {x : Value a} {l : Nat} {b : Bool} (pt : pointsTo x l) (r : Roots) :
+    l ∈ (r.add x b).borrowed ∨ r.owned.count l < (r.add x b).owned.count l := by
+  cases b <;> simp [Roots.add,show x.loc? = some l from pt]
+
+private theorem extra {xs : List (Param × Value a)} {x : Value a} {l : Nat}
+    (pt : pointsTo x l) (use : x ∈ xs.map Prod.snd) (r : Roots) :
+    let actual := xs.foldl (fun a p => a.add p.2 p.1.borrow) r
+    l ∈ actual.borrowed ∨ r.owned.count l < actual.owned.count l := by
+  suffices ∀ (ls : List (Param × Value a)) (s : Roots), r.owned.count l ≤ s.owned.count l → x ∈ ls.map Prod.snd ∨
+      l ∈ s.borrowed ∨ r.owned.count l < s.owned.count l →
+      let actual := ls.foldl (fun a p => a.add p.2 p.1.borrow) s
+      l ∈ actual.borrowed ∨ r.owned.count l < actual.owned.count l from
+    this xs r (Nat.le_refl _) (.inl use)
+  intro ls
+  induction ls with
+  | nil => simp
+  | cons p ls ih =>
+    intro s le h
+    apply ih
+    · cases b : p.1.borrow <;> cases e : p.2.loc? <;> simp [Roots.add,b,e,List.count_cons] <;> omega
+    rcases h with mem | old
+    · rcases List.mem_cons.mp mem with eq | mem
+      · subst x
+        have step := added (b := p.1.borrow) pt s
+        exact .inr (step.imp_right (Nat.lt_of_le_of_lt le))
+      · exact .inl mem
+    · right
+      cases b : p.1.borrow <;> cases e : p.2.loc? <;> simp [Roots.add,b,e,List.count_cons] <;>
+        first | exact old | grind
+
+theorem reservedClosed {r : Roots} {l : Nat} (init : Ownership m rt r slots)
+    (reserve : Reserved slots caller.shares)
+    (arg : l ∈ r.borrowed ∨ caller.owned.count l < r.owned.count l) : Closed slots l := by
+  intro j
+  by_cases op : slots l j
+  · have pos : 0 < caller.owned.count l := reserve l (fun h => by rw [h] at op; contradiction)
+    obtain ⟨one,_,no,_⟩ := init.permissions.openSlot l j op
+    exact False.elim (by have := arg.resolve_left no; omega)
+  · exact Bool.eq_false_iff.mpr op
+
+theorem requestClosed (req : q.wellFormed m) (reserve : Reserved slots caller.shares)
+    (init : Ownership m rt (requestRoots caller q) slots) :
+    ∀ l, Reachable rt.heap q.args l → Closed slots l := by
+  intro l path
+  induction path with
+  | root mem pt =>
+    obtain ⟨_,_,_,_,_,_,_,_,env,e⟩ := req
+    unfold bindParams at e
+    obtain ⟨_,test,_⟩ := bind_ok e
+    have arity := beq_iff_eq.mp (ensure_ok test)
+    apply reservedClosed init reserve
+    simp only [requestRoots,← Array.foldl_toList,Array.toList_zip]
+    apply extra pt
+    rw [List.map_snd_zip]; simpa using mem
+    simp [arity]
+  | field _ cell lc mem pt ih =>
+    obtain ⟨j,lt,ev⟩ := Array.getElem_of_mem mem
+    apply init.edgeClosed
+    exact edge_count cell lc (by rw [Array.getElem?_eq_getElem lt,ev]) (ih j) pt
+
 private theorem arguments_observable (req : q.wellFormed m)
-    (ok : Ownership m rt (requestRoots caller q) noSlots) :
+    (ok : Ownership m rt (requestRoots caller q) slots) (reserve : Reserved slots caller.shares) :
     ∃ obs, q.args.mapM (observe rt.heap) = .ok obs := by
+  have reqCopy := req
   obtain ⟨_,_,_,_,_,_,_,_,env,e⟩ := req
   unfold bindParams at e
   obtain ⟨_,test,_⟩ := bind_ok e
   have arity := beq_iff_eq.mp (ensure_ok test)
   have each (x) (mem : x ∈ q.args.toList) : ∃ y, observe rt.heap x = .ok y := by
-    apply ok.maintained.observe_progress
+    apply ok.snapshot
     intro i pt
-    apply ok.rootsLive
+    refine ⟨ok.rootsLive i ?_,requestClosed reqCopy reserve ok i (.root (by simpa using mem) pt)⟩
     simp only [requestRoots,← Array.foldl_toList,Array.toList_zip]
     exact argument_root pt (by simpa using arity) (.inl mem)
   obtain ⟨ys,all⟩ := map_progress each
@@ -82,7 +145,7 @@ theorem HostRule.advance_eq (rule : HostRule m q) :
   rw [mode]; cases external oracle q rt <;> rfl
 
 private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : HostRule m q)
-    (ok : Ownership m rt (requestRoots caller q) noSlots) :
+    (ok : Ownership m rt (requestRoots caller q) slots) (reserve : Reserved slots caller.shares) :
     (∃ why, external oracle q rt = .error (.failure why)) ∨
     ∃ out v, external oracle q rt = .ok (out,v) ∧ out ≠ rt := by
   unfold external
@@ -91,12 +154,13 @@ private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : Ho
   | refuse reason => exact .inl ⟨_,rfl⟩
   | panic msg => exact .inl ⟨_,rfl⟩
   | ok v h w report =>
-    have post := adm.preserves rt caller q noSlots rule.valid ok
-      (fun _ _ _ => rfl) v h w report reply
-    obtain ⟨xs,read⟩ := arguments_observable rule.valid ok
+    have post := adm.preserves rt caller q slots rule.valid ok
+      (requestClosed rule.valid reserve ok) v h w report reply
+    obtain ⟨xs,read⟩ := arguments_observable rule.valid ok reserve
     have safe (l) (pt : pointsTo v l) : LiveAt h l :=
       post.preserved.rootsLive l (Roots.add_live pt)
-    obtain ⟨obs,see⟩ := post.preserved.maintained.observe_progress safe
+    obtain ⟨obs,see⟩ := post.preserved.snapshot (v := v)
+      (fun l pt => ⟨safe l pt,reservedClosed post.preserved reserve (added pt caller)⟩)
     have typed : checkedValue v q.result = .ok v := by
       simp [checkedValue,rule.value,ensure,post.typed]; rfl
     have consistent := post.privateWorld
@@ -110,10 +174,11 @@ private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : Ho
       have := congrArg (fun st => st.trace.size) eq
       simp at this
 
-theorem HostRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
+theorem HostRule.progressReserved (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
     (rule : HostRule m q)
-    (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ noSlots base) :
-    Progress m base policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ noSlots noSlots := by
+    (reserve : Reserved slots (codeRoots m fr γ base).shares)
+    (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ slots base) :
+    Progress m base policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ slots slots := by
   obtain ⟨_,d,find,_,ps,_,_,mode,_⟩ := rule.dispatch
   let caller := codeRoots m fr γ base
   have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals γ base) = requestRoots caller q := by
@@ -121,12 +186,12 @@ theorem HostRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
     rfl
   have initial := pre.heap
   rw [args] at initial
-  rcases host_reply adm rule initial with ⟨why,error⟩ | ⟨out,v,run,changed⟩
+  rcases host_reply adm rule initial reserve with ⟨why,error⟩ | ⟨out,v,run,changed⟩
   · exact .done (b := .definedFail rt.trace rt.world why)
       (by rw [step,rule.advance_eq,error]; rfl) trivial
-  · have post := external_preserves adm rule.valid initial (fun _ _ _ => rfl) run
+  · have post := external_preserves adm rule.valid initial (requestClosed rule.valid reserve initial) run
     let next : State a := ⟨.ret v q.resultMode,fr,out⟩
-    refine progress_more (next := next) (δ := γ) (p := noSlots)
+    refine progress_more (next := next) (δ := γ) (p := slots)
       wf adm pre ?_ pre.aligned ?_ post.permissions
     · rw [rule.advance_eq,run]; rfl
     · refine ⟨rfl,fun eq => False.elim (changed eq),?_⟩
@@ -137,8 +202,14 @@ theorem HostRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
       cases ret
       rw [ite_eq_right (by simp [rule.leaf])]
       obtain ⟨_,_,_,_,_,_,_,_,bound⟩ := rule.valid
-      refine ⟨bound,fun _ _ _ => rfl,caller,
+      refine ⟨bound,requestClosed rule.valid reserve initial,caller,
         congrArg Roots.shares args,initial.permissions,?_⟩
       rw [← wf.mode find,mode]; rfl
+
+theorem HostRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
+    (rule : HostRule m q)
+    (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ noSlots base) :
+    Progress m base policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ noSlots noSlots := by
+  exact rule.progressReserved wf adm (by simp [Reserved,Closed,noSlots]) pre
 
 end Fir.LeanIR.Spec

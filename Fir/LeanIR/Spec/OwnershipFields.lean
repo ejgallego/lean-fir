@@ -154,12 +154,12 @@ theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
   · intro f mem
     rcases List.mem_cons.mp mem with rfl | mem
     · obtain ⟨l,c,ptr,old,_,field,shape⟩ := fact
-      have refl : v = .object (.heap l) := by
+      have ptrEq : v = .object (.heap l) := by
         cases v with
         | object r => cases r <;> first | contradiction | cases ptr; rfl
         | _ => contradiction
       have par := (operand read eq).lookup
-      rw [refl] at par
+      rw [ptrEq] at par
       refine ⟨l,c,w,?_,old,by simp [boundScope,Scope.get,need],field,shape⟩
       simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr (Ne.symm ne)] using par
     · exact known.push _ _ f mem

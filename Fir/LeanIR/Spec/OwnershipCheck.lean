@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipMove
+import Fir.LeanIR.Spec.OwnershipUpdate
 import Fir.LeanIR.Spec.OwnershipWalk
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
@@ -498,29 +498,6 @@ private def OnEdge (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
   ∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
     Fields.Edge R m result J Γ d x y fast k fs
 
-private def slowEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
-    (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
-    (x y : FVarId) (tok flag : Param) (params : d.params = #[tok,flag])
-    (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
-    (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8)) (diff : y ≠ x)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
-    (k : Code) : Memo σ (OnEdge tier a m names result J Γ d x y false k) := do
-  match k with
-  | .inc z (n+1) check false rest =>
-    let ne ← require (y ≠ z) "shadowed field"
-    let ⟨(t,Δ),use⟩ ← get (access (.inc n) z Γ) "retain after move"
-    let valid ← require (rcType t check) "field retain representation"
-    let tail ← slowEdge tier a m names result J Δ d x y tok flag params tokenTy flagTy diff resume rest
-    return ⟨fun R calls => Fields.pay ne.down use valid.down (tail.down R calls)⟩
-  | b =>
-    let ⟨check,slow⟩ ← matchSlow d.fvarId x y b
-    let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close Γ)) "unowned reset"
-    let obj ← require (t = .object) "reset representation"
-    let tail ← resetArm tier a m names result J Δ tok flag false d.value resume
-    return ⟨fun R calls => by
-      rw [slow]
-      exact Fields.release params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
-
 private def demand : Code → List Nat
   | .oset _ j _ k => j :: demand k
   | _ => []
@@ -563,24 +540,127 @@ private def stores {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names 
     | _ => throw "open slot not filled"
 termination_by slots
 
+private def reserved : Code → List Nat
+  | .let _ k | .dec (k := k) .. => reserved k
+  | .jp _ (.cases cs) =>
+    match cs.alts.find? (chooses (Reset.tag true)) with
+    | some alt => demand alt.getCode
+    | none => []
+  | _ => []
+
+private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (x y : FVarId) (fast : Bool) (slots : List Nat)
+    (k : Code) (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
+    Memo σ (∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+      Fields.Update R m result J Γ x y fast slots k) := do
+  let soft ← require (tier = true) "slot update"
+  match k with
+  | .let e rest =>
+    let ⟨u,ty⟩ ← get (ImpureType.ofExpr? e.type) "update result"
+    let nx ← require (e.fvarId ≠ x) "shadowed token"
+    let ny ← require (e.fvarId ≠ y) "shadowed flag"
+    let next := fun Δ => checkUpdate tier a m names result J Δ x y fast slots rest
+      (fun Θ b _ => resume Θ b (by simp; omega))
+    match rhs : e.value with
+    | .lit l =>
+      let fit ← require (fits (literalType a l) u) "literal representation"
+      let small ← require (Check.mayHeap (literalType a l) = false) "heap literal"
+      let tail ← next (bind Γ e (literalType a l))
+      return ⟨fun R calls => Fields.immediate soft.down ty fit.down (literal_ok rhs) small.down
+        nx.down ny.down (tail.down R calls)⟩
+    | .fap f args =>
+      let ⟨decl,hit⟩ ← get (m.program.findDecl? f) "unknown callee"
+      let ⟨t,repr⟩ ← get (ImpureType.ofExpr? decl.type) "import type"
+      let reg ← require ((m.metaOf f).initClass = .regular) "initializer"
+      let ne ← require (decl.params.isEmpty = false) "nullary import"
+      let unique ← require (decl.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
+      let value ← require ((t == .erased || t == .void) = false) "void import"
+      let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
+      let fit ← require (edgeFits tier t u) "import result"
+      let ⟨Δ,pass⟩ ← get (arguments Γ (callSignature tier decl.params.toList) args.toList)
+        "import arguments"
+      let ⟨survivors,protect⟩ ← get (if slots == [] then some Δ else (access .spend x Δ).map Prod.snd)
+        "open receiver passed to callee"
+      let kept ← require (held survivors decl.params.toList args.toList) "borrowed open field"
+      match kind : decl.value with
+      | .extern attr =>
+        let leaf ← require (isPanicCore f attr = false) "panicCore"
+        let tail ← next (bind Δ e (boundType t u))
+        return ⟨fun R calls => Fields.send soft.down rhs ty
+          ⟨hit,reg.down,ne.down,repr,⟨_,kind,leaf.down⟩,unique.down,value.down,mode.down⟩
+          fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
+      | _ => throw "call with open slots"
+    | _ => throw "update effect"
+  | .dec z 1 check false none rest =>
+    let ⟨(t,Δ),use⟩ ← get (access .spend z Γ) "release without ownership"
+    let valid ← require (rcType t check) "release representation"
+    let keep ← require (slots = [] ∨ (access .spend x Δ).isSome) "open receiver released"
+    let tail ← checkUpdate tier a m names result J Δ x y fast slots rest
+      (fun Θ b _ => resume Θ b (by simp; omega))
+    return ⟨fun R calls => Fields.drop soft.down use valid.down (by
+      intro h
+      obtain ⟨⟨_,_⟩,ev⟩ := Option.isSome_iff_exists.mp (keep.down.resolve_left h)
+      exact ⟨_,_,ev⟩) (tail.down R calls)⟩
+  | .jp d (.cases cs) =>
+    let same ← require (cs.discr = y) "reuse discriminator"
+    let ⟨(_, _),use⟩ ← get (access .read y Γ) "missing flag"
+    have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.cases cs)) := by
+      cases d; simp [LCNF.FunDecl.value]; omega
+    let more := fun Θ b h => resume Θ b (Nat.lt_trans h lt)
+    match fast with
+    | true =>
+      let ⟨b,pick,_⟩ ← arm cs true
+      let needed ← require (slots ≠ []) "empty slot reservation"
+      let proof ← stores tier a m names result J d Γ.length more Γ x slots b
+      return ⟨fun R calls => Fields.declare (Fields.choose same.down use pick
+        (fun _ => ⟨needed.down,proof.down R calls⟩) (by simp))⟩
+    | false =>
+      let ⟨b,pick,_⟩ ← arm cs false
+      let proof ← freshEdge tier a m names result J d more Γ b
+      return ⟨fun R calls => Fields.declare (Fields.choose same.down use pick
+        (by simp) (fun _ => proof.down R calls))⟩
+  | _ => throw "open slot escape"
+termination_by sizeOf k
+decreasing_by all_goals simp <;> omega
+
+private def slowEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
+    (x y : FVarId) (tok flag : Param) (params : d.params = #[tok,flag])
+    (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
+    (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8)) (diff : y ≠ x)
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (k : Code) : Memo σ (OnEdge tier a m names result J Γ d x y false k) := do
+  match k with
+  | .inc z (n+1) check false rest =>
+    let ne ← require (y ≠ z) "shadowed field"
+    let ⟨(t,Δ),use⟩ ← get (access (.inc n) z Γ) "retain after move"
+    let valid ← require (rcType t check) "field retain representation"
+    let tail ← slowEdge tier a m names result J Δ d x y tok flag params tokenTy flagTy diff resume rest
+    return ⟨fun R calls => Fields.pay ne.down use valid.down (tail.down R calls)⟩
+  | b =>
+    let ⟨check,slow⟩ ← matchSlow d.fvarId x y b
+    let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close Γ)) "unowned reset"
+    let obj ← require (t = .object) "reset representation"
+    if reserved d.value != [] then
+      let tail ← checkUpdate tier a m names result J (Reset.ctx tok flag false Δ)
+        tok.fvarId flag.fvarId false [] d.value resume
+      return ⟨fun R calls => by
+        rw [slow]
+        exact Fields.release params tokenTy flagTy diff (obj.down ▸ use) (Fields.slowToken (tail.down R calls))⟩
+    let tail ← resetArm tier a m names result J Δ tok flag false d.value resume
+    return ⟨fun R calls => by
+      rw [slow]
+      exact Fields.release params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
+
 private def pendingStore {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Δ : Context) (tok flag : Param) (slots : List Nat) (k : Code)
     (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
     Memo σ (∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
       Fields.PendingStore R m result J Δ tok flag slots k) := do
-  match k with
-  | .jp d (.cases cs) =>
-    let ne ← require (flag.fvarId ≠ tok.fvarId) "shadowed token"
-    let same ← require (cs.discr = flag.fvarId) "reuse discriminator"
-    let ⟨b,pick,_⟩ ← arm cs true
-    have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.cases cs)) := by
-      cases d; simp [LCNF.FunDecl.value]; omega
-    let Γ := Reset.ctx tok flag true Δ
-    let needed ← require (slots ≠ []) "empty slot reservation"
-    let proof ← stores tier a m names result J d Γ.length
-      (fun Θ b h => resume Θ b (Nat.lt_trans h lt)) Γ tok.fvarId slots b
-    return ⟨fun R calls => Fields.selectStore needed.down ne.down same.down pick (proof.down R calls)⟩
-  | _ => throw "open slot escape"
+  let ne ← require (flag.fvarId ≠ tok.fvarId) "shadowed token"
+  let proof ← checkUpdate tier a m names result J (Reset.ctx tok flag true Δ)
+    tok.fvarId flag.fvarId true slots k resume
+  return ⟨fun R calls => Fields.openToken ne.down (proof.down R calls)⟩
 
 private def fastEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
@@ -611,10 +691,8 @@ private def fastEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
     | _ => throw "open field"
   | b =>
     let fast ← matchJump d.fvarId x y true b
-    if let .jp _ (.cases cs) := d.value then
-      let ⟨armCode,_,_⟩ ← arm cs true
-      let slots := demand armCode
-      if needed : slots ≠ [] then
+    let slots := reserved d.value
+    if needed : slots ≠ [] then
         let ⟨taken,plan⟩ ← takeFields fs x Γ slots
         let ⟨(_,after),spend⟩ ← get (access .spend x (Fields.close taken)) "unowned receiver"
         let soft ← require (tier = true) "transfer"

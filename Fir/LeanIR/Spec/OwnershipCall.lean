@@ -141,7 +141,7 @@ def held (Γ : Context) (ps : List Param) (xs : List Arg) : Bool :=
     | .erased => true
     | .fvar y => (access .read y Γ).isSome
 
-private theorem held_spec {ps : List Param} {xs : List Arg} {vs : List (Value a)}
+theorem held_spec {ps : List Param} {xs : List Arg} {vs : List (Value a)}
     (model : Models base Γ γ) (align : sc.env = env γ)
     (act : xs.mapM sc.arg = .ok vs) (h : held Γ ps xs) (r : Roots) :
     ∀ i ∈ (actuals ps vs r).borrowed,

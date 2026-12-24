@@ -254,4 +254,18 @@ structure Rebind (m : Module) (base : List Location) (src : Roots) (o : OpenSlot
   aligned : Aligned δ ctrl frames
   move : Move o src (atCut m ctrl frames δ base)
 
+theorem Ownership.edgeClosed {rt : Runtime a} {s : Roots} (ok : Ownership m rt s o)
+    (l : Nat) (edge : 0 < slotCount rt.heap o l) : Closed o l := by
+  intro j
+  by_cases op : o l j
+  · have := (ok.permissions.openSlot l j op).2.1
+    omega
+  · exact Bool.eq_false_iff.mpr op
+
+theorem Ownership.snapshot {rt : Runtime a} {s : Roots} (ok : Ownership m rt s o)
+    (safe : ∀ l, pointsTo v l → LiveAt rt.heap l ∧ Closed o l) : ∃ y, observe rt.heap v = .ok y := by
+  obtain ⟨rank,ord,lt⟩ := ok.maintained.bounded
+  exact snapshotAt (depth := rt.heap.size) ok.maintained ord ok.edgeClosed fun l pt =>
+    ⟨(safe l pt).1,lt l (safe l pt).1,(safe l pt).2⟩
+
 end Fir.LeanIR.Spec

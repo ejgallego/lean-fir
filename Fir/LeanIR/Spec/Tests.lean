@@ -942,7 +942,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (378,624) results.reverse
+  reportOwnership "Tier 1" (381,627) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"
