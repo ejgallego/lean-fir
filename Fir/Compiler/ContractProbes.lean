@@ -36,6 +36,17 @@ private def compilesAs (entry : Name) : Bool :=
 #guard [`memory, `fir_heap_frontier, `fir_heap_set_frontier,
   `fir_panic_report_reset, `fir_panic_report_append].all compilesAs
 
+-- Both external names print as a».b. Validation checks uniqueness of the
+-- actual wire names before it attempts to rewrite tail calls.
+#guard
+  let ext := fun (name : Name) => { constDecl with name, value := .extern ⟨[]⟩ }
+  let p : ImpureProgram :=
+    ⟨#[constDecl, ext (.mkSimple "a».b"), ext (.str (.mkSimple "a»") "b")]⟩
+  let m := Spec.Module.ofProgram p fun n =>
+    if n == `zero then { initClass := .closedLazy } else { initClass := .simpleGround }
+  (Spec.checkTier1Ownership .bits32 m `zero).isOk && Fir.Wasm.supportedProgram p &&
+    (lowerWithTailCalls p).isOk
+
 -- Check that a caller, its lazy cache and both public exports agree on
 -- the renamed constant. Check the supported external inventory separately.
 #guard

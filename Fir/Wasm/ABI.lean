@@ -1,4 +1,5 @@
 import Fir.LeanIR.Phase
+import Fir.Wasm.Symbol
 
 namespace Fir.Wasm
 
@@ -442,8 +443,25 @@ def externalImport (decl : LCNF.Decl .impure) : Except AbiError Import := do
   return {
     key := .external decl.name
     moduleName := "lean.extern"
-    itemName := decl.name.toString
+    itemName := Symbol.spelling decl.name
     signature
     externalTypes? := some externalTypes }
+
+/-- The wire name is determined by the same source name as the semantic key. -/
+theorem externalImport_names {d : LCNF.Decl .impure} {i : Import}
+    (ok : externalImport d = .ok i) :
+    i.key = .external d.name ∧ i.moduleName = "lean.extern" ∧
+      i.itemName = Symbol.spelling d.name := by
+  unfold externalImport at ok
+  dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
+  split at ok <;> cases ok
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- Distinct Lean declarations cannot collide in the external import table. -/
+theorem externalImport_name_inj {a b : LCNF.Decl .impure} {i j : Import}
+    (left : externalImport a = .ok i) (right : externalImport b = .ok j)
+    (same : i.itemName = j.itemName) : a.name = b.name := by
+  rw [(externalImport_names left).2.2, (externalImport_names right).2.2] at same
+  exact Symbol.spelling_inj same
 
 end Fir.Wasm
