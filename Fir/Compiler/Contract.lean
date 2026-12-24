@@ -4,6 +4,7 @@ import Fir.LeanIR.Spec.OwnershipCheck
 import Fir.Wasm.Lower
 import Fir.Wasm.Concrete.SpecBridge
 import Fir.Wasm.Emit.TailCall
+import Fir.Wasm.Emit.CachedExport
 import Fir.Wasm.Emit.ResidentLinker
 import Fir.Wasm.Emit.ResidentPanicReport
 import Fir.Wasm.Emit.Binary
@@ -26,8 +27,7 @@ FIR's theorem starts at Final Impure LCNF and ends at Wasm32.
 5. Panic reports that reach Final Impure LCNF stay visible. The theorem says
    nothing about reports that Lean dropped earlier (`SameIO`).
 
-Not covered: threads, callbacks into Lean, `IO.Ref`, and calling an exported
-constant whose cache slot is already filled (see `LegalInput.entryUncached`).
+Not covered: threads, callbacks into Lean and `IO.Ref`.
 -/
 
 namespace Fir.Compiler.Contract
@@ -77,8 +77,7 @@ structure SourceInput where
   rt : Spec.Runtime .bits32
 
 /-- The mutable state of an instance between calls. `caches` holds the filled
-slots of lazy constants, in the order of the source globals. An instantiation
-ignores names for which the artifact has no slot. -/
+slots of lazy constants, in the order of the source globals. -/
 structure InstanceState where
   mem : MemoryState
   caches : List (Name × ConcreteValue) := []
@@ -269,7 +268,7 @@ def GenuineCaches (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (rt : Sp
   ∀ g ∈ rt.globals, Genuine m src rt.heap g.1 g.2
 
 /-- Legal calls. `heapWF` follows, see `LegalInput.heapWF`. -/
-structure LegalInput (m : Spec.Module) (entry : Name) (src : Spec.ExternalOracle .bits32)
+structure LegalInput (m : Spec.Module) (entry : Name) (slots : List Name) (src : Spec.ExternalOracle .bits32)
     (HeapRel : HeapRelation) {EntryAbi : Type} (AbiMatches : EntryAbi → Spec.Module → Name → Prop)
     (abi : EntryAbi) (input : SourceInput) : Prop where
   abi : AbiMatches abi m entry
@@ -277,10 +276,9 @@ structure LegalInput (m : Spec.Module) (entry : Name) (src : Spec.ExternalOracle
   args : Spec.EntryArgs m entry input.args input.base
   owned : Spec.Owned m (Spec.start m entry input.args input.rt) [] Spec.noSlots input.base
   caches : GenuineCaches m src input.rt
-  /-- The export of a constant evaluates its body and ignores the cache slot,
-  so it would repeat a panic report. Routing such exports through the cache
-  would remove this restriction. -/
-  entryUncached : input.rt.globals.lookup entry = none
+  /-- A constant without a cache slot is evaluated at every call. The export of
+  a constant with a slot reads the slot (`CachedExport.route`). -/
+  entrySlot : input.rt.globals.lookup entry = none ∨ entry ∈ slots
   representable : ∃ mem addrMap, HeapRel input.rt.heap mem addrMap
 
 /-- The target ends in a representation of some runtime `rt`. It need not be
@@ -297,25 +295,39 @@ def ResultRel (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (HeapRel : H
     ListRel (fun l k => Same s.final.heap rt.heap (.object (.heap l)) (.object (.heap k))) s.base base
 
 variable {m : Spec.Module} {entry : Name} {H : HeapRelation} {Abi : Type}
-  {M : Abi → Spec.Module → Name → Prop} {abi : Abi} {src : Spec.ExternalOracle .bits32}
+  {M : Abi → Spec.Module → Name → Prop} {abi : Abi} {slots : List Name} {src : Spec.ExternalOracle .bits32}
 
-theorem LegalInput.heapWF {input} (ok : LegalInput m entry src H M abi input) :
+theorem LegalInput.heapWF {input} (ok : LegalInput m entry slots src H M abi input) :
     Spec.HeapWF m input.rt (Spec.Roots.arguments { owned := input.base } m entry input.args) :=
   ⟨_,ok.owned.heap⟩
 
+/-- A name with a cached value on the source side has a filled slot. -/
+private theorem slotted_name {addrMap : AddrMap} {gs : List (Name × Spec.Value .bits32)}
+    {cs : List (Name × ConcreteValue)} (rel : CachesRel addrMap gs cs)
+    (slotted : ∀ c ∈ cs, c.1 ∈ slots) {n : Name} (hit : ¬ gs.lookup n = none) : n ∈ slots := by
+  have ⟨g,hg,e⟩ : ∃ g ∈ gs, g.1 = n := by
+    apply Classical.byContradiction; intro no
+    apply hit; rw [List.lookup_eq_none_iff]
+    intro p hp; simpa using fun h : n = p.1 => no ⟨p,hp,h.symm⟩
+  obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem hg
+  have hi' : i < cs.length := rel.1 ▸ hi
+  exact e ▸ (rel.2 i hi hi').1 ▸ slotted _ (List.getElem_mem hi')
+
 /-- The host may call again on the instance it got back. It owns its earlier
 shares and an owned result, and chooses arguments that these roots cover. -/
-theorem ResultRel.legalNext {t : TargetResult} {s : SourceResult} (rel : ResultRel m src H t s) :
+theorem ResultRel.legalNext {t : TargetResult} {s : SourceResult} (rel : ResultRel m src H t s)
+    (slotted : ∀ c ∈ t.final.caches, c.1 ∈ slots) :
     ∃ rt v base addrMap, StateRel H addrMap rt t.final base t.hostAddrs ∧
       SpecValueRel addrMap t.returned v ∧
       Spec.Ownership m rt (Spec.Roots.add { owned := base } v (s.mode == .borrowed)) Spec.noSlots ∧
       ∀ (next : Name) (abi : Abi) (args : Array (Spec.Value .bits32)) (held : List Spec.Location),
-        M abi m next → Spec.EntryArgs m next args held → rt.globals.lookup next = none →
+        M abi m next → Spec.EntryArgs m next args held →
         Spec.Ownership m rt (Spec.Roots.arguments { owned := held } m next args) Spec.noSlots →
-        LegalInput m next src H M abi ⟨args,held,rt⟩ := by
+        LegalInput m next slots src H M abi ⟨args,held,rt⟩ := by
   obtain ⟨rt,v,base,am,st,vr,_,tr,own,gen,_,_⟩ := rel
-  exact ⟨rt,v,base,am,st,vr,own.heap,fun next abi args held a e u o =>
-    ⟨a,tr,e,⟨rfl,o⟩,gen,u,_,_,st.heap⟩⟩
+  refine ⟨rt,v,base,am,st,vr,own.heap,fun next abi args held a e o =>
+    ⟨a,tr,e,⟨rfl,o⟩,gen,?_,_,_,st.heap⟩⟩
+  exact Classical.or_iff_not_imp_left.2 (slotted_name st.caches slotted)
 
 theorem add_mono {r : Spec.Roots} {v : Spec.Value .bits32} {b l} (h : l ∈ r.owned ++ r.borrowed) :
     l ∈ (r.add v b).owned ++ (r.add v b).borrowed := by
@@ -339,7 +351,7 @@ private theorem fold_mem : ∀ (ps : List Spec.Param) (vs : List (Spec.Value .bi
     · exact fold_mono (ps.zip vs) (Spec.Roots.add_live pt)
     · exact fold_mem ps vs _ v l (by simpa using len) h pt
 
-theorem LegalInput.live {input} (ok : LegalInput m entry src H M abi input) :
+theorem LegalInput.live {input} (ok : LegalInput m entry slots src H M abi input) :
     (∀ v ∈ input.args.toList, ∀ l, Spec.pointsTo v l → Spec.LiveAt input.rt.heap l) ∧
     ∀ l ∈ input.base, Spec.LiveAt input.rt.heap l := by
   obtain ⟨d,found,ins⟩ := ok.args.params
@@ -380,7 +392,7 @@ theorem relatedStart_exists {backend : TargetBackend .bits32}
     (mapped : ∀ {h mem addrMap l}, H h mem addrMap → Spec.LiveAt h l →
       ∃ addr, addrMap l = some addr ∧ addr.classify = .heap) {entries}
     (art : CompiledArtifact backend m.program entries entry) (input : SourceInput)
-    (ok : LegalInput m entry src H M abi input) : ∃ init, RelatedStart H art input init := by
+    (ok : LegalInput m entry slots src H M abi input) : ∃ init, RelatedStart H art input init := by
   obtain ⟨mem,addrMap,h⟩ := ok.representable
   have own := ok.owned.heap
   have args : ∀ v ∈ input.args.toList, ∃ c, SpecValueRel addrMap c v := fun v mem =>
@@ -510,6 +522,8 @@ structure TargetModel (backend : TargetBackend .bits32) where
   FitsHeadroom : TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop
   /-- Function imports that the artifact expects from its host. -/
   imports : backend.Artifact → List Name
+  /-- Constants with a cache slot in the artifact. -/
+  slots : backend.Artifact → List Name
   /-- Live source cells have heap addresses. -/
   mapped : ∀ {h mem addrMap l}, HeapRel h mem addrMap → Spec.LiveAt h l →
     ∃ addr, addrMap l = some addr ∧ addr.classify = .heap
@@ -521,10 +535,13 @@ structure TargetModel (backend : TargetBackend .bits32) where
     Spec.checkModule .bits32 m → AbiMatches art.abi m entry
   total : ∀ tgt art exp init, ∃ b, Runs tgt art exp init b
   deterministic : ∀ {tgt art exp init b c}, Runs tgt art exp init b → Runs tgt art exp init c → b = c
+  /-- A run fills only slots that exist. -/
+  slotted : ∀ {tgt art exp init t w r}, (∀ c ∈ init.state.caches, c.1 ∈ slots art) →
+    Runs tgt art exp init (.terminates t w r) → ∀ c ∈ r.final.caches, c.1 ∈ slots art
   /-- Small runs fit whenever the host itself does not run out. -/
   roomy : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry)
     {prims src tgt input}, Hosts m prims HeapRel src tgt → Frugal m HeapRel src tgt →
-    LegalInput m entry src HeapRel AbiMatches art.abi input → SmallRun m src entry input →
+    LegalInput m entry (slots art.artifact) src HeapRel AbiMatches art.abi input → SmallRun m src entry input →
     ∃ init, RelatedStart HeapRel art input init ∧ FitsHeadroom tgt m entry input init
 
 namespace TargetModel
@@ -537,7 +554,7 @@ def Behaves (T : TargetModel backend) (tgt : TargetOracle) (art : backend.Artifa
 /-- Every legal input has a target start. It follows from the laws. -/
 theorem startExists (T : TargetModel backend) {m : Spec.Module} {entries entry}
     (art : CompiledArtifact backend m.program entries entry) (input : SourceInput)
-    (ok : LegalInput m entry src T.HeapRel T.AbiMatches art.abi input) :
+    (ok : LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches art.abi input) :
     ∃ init, RelatedStart T.HeapRel art input init := relatedStart_exists T.mapped art input ok
 end TargetModel
 
@@ -549,7 +566,7 @@ variable {backend : TargetBackend .bits32}
 def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : TargetModel backend)
     (art : CompiledArtifact backend m.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
-  let legal := fun abi input => LegalInput m entry src T.HeapRel T.AbiMatches abi input
+  let legal := fun abi input => LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches abi input
   let cut := T.ValidCut tgt art.artifact art.exportSymbol
   ArtifactRefines art Eq (ResultRel m src T.HeapRel) cut legal (RelatedStart T.HeapRel)
     (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry) (T.Behaves tgt) ∧
@@ -603,13 +620,15 @@ def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Exce
   EntryAbi := Abi
   CompileError := String
   compile := fun program entries => do
-    let adapted ← adapt (← lowerWithTailCalls program)
+    let module ← lowerWithTailCalls program
+    let adapted ← adapt (← Fir.Wasm.Emit.CachedExport.route module entries)
     if entries.all (fun name => (lookupExport adapted name).isSome) then return adapted
     else throw "missing requested export in adapted Wasm32 module"
   lookupExport := lookupExport
   Supported := SupportedEntries
 
-/-- Lower, link the resident runtime with panic reports, encode. -/
+/-- Lower, link the resident runtime with panic reports, encode. The linker
+routes exported constants through their cache slots. -/
 def compileBinary (program : ImpureProgram) (entries : Array Name) : Except String ByteArray := do
   let module ← lowerWithTailCalls program
   let (linked,_) ← Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
@@ -699,7 +718,7 @@ def LeanSemantics.IOBehaves (L : LeanSemantics) (input : L.Input)
 program. `refines` already forces the data-shape duties (covered `cases`,
 correct projections, exact sizes at `del`): an LCNF run that goes wrong cannot
 refine a safe Lean run. -/
-structure UpstreamRefines {EntryAbi : Type} (L : LeanSemantics) (m : Spec.Module) (entry : Name)
+structure UpstreamRefines {EntryAbi : Type} (L : LeanSemantics) (m : Spec.Module) (entry : Name) (slots : List Name)
     (src : Spec.ExternalOracle .bits32) (HeapRel : HeapRelation)
     (AbiMatches : EntryAbi → Spec.Module → Name → Prop)
     (EventRel : Observed → L.Event → Prop) (LeanResultRel : SourceResult → L.Result → Prop)
@@ -708,8 +727,8 @@ structure UpstreamRefines {EntryAbi : Type} (L : LeanSemantics) (m : Spec.Module
   /-- A report corresponds to a report, and an I/O event to an I/O event. -/
   reports : ∀ o e, EventRel o e → (L.isReport e = true ↔ ∃ s, o = .report s)
   midExists : ∀ abi input, Legal abi input →
-    ∃ mid, Related input mid ∧ LegalInput m entry src HeapRel AbiMatches abi mid
-  refines : ∀ abi input mid, Legal abi input → LegalInput m entry src HeapRel AbiMatches abi mid →
+    ∃ mid, Related input mid ∧ LegalInput m entry slots src HeapRel AbiMatches abi mid
+  refines : ∀ abi input mid, Legal abi input → LegalInput m entry slots src HeapRel AbiMatches abi mid →
     Related input mid → ∀ b, SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry mid b →
       ∃ c, L.IOBehaves input c ∧ Behavior.Refines EventRel LeanResultRel (fun _ _ _ => False) b c
 
@@ -723,13 +742,13 @@ theorem Correct.compose {T : TargetModel backend} {prims : Primitives} (fir : Co
     {L : LeanSemantics} {EventRel : Observed → L.Event → Prop}
     {LeanResultRel : SourceResult → L.Result → Prop}
     {Legal : backend.EntryAbi → L.Input → Prop} {Related : L.Input → SourceInput → Prop}
-    (up : UpstreamRefines L m entry src T.HeapRel T.AbiMatches EventRel LeanResultRel Legal Related)
+    (up : UpstreamRefines L m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches EventRel LeanResultRel Legal Related)
     {Fits : L.Input → TargetInit → Prop}
     (hFits : ∀ input mid init, Legal art.abi input →
-      LegalInput m entry src T.HeapRel T.AbiMatches art.abi mid → Related input mid →
+      LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches art.abi mid → Related input mid →
       RelatedStart T.HeapRel art mid init → Fits input init → T.FitsHeadroom tgt m entry mid init) :
     let start := RelatedStartComp
-      (fun abi mid => LegalInput m entry src T.HeapRel T.AbiMatches abi mid) Related (RelatedStart T.HeapRel)
+      (fun abi mid => LegalInput m entry (T.slots art.artifact) src T.HeapRel T.AbiMatches abi mid) Related (RelatedStart T.HeapRel)
     let cut := T.ValidCut tgt art.artifact art.exportSymbol
     ArtifactRefines art (RelComp Eq EventRel) (RelComp (ResultRel m src T.HeapRel) LeanResultRel)
       cut Legal start L.IOBehaves (T.Behaves tgt) ∧

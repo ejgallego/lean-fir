@@ -25,6 +25,7 @@ import Fir.Wasm.Emit.ResidentScalarBox
 import Fir.Wasm.Emit.ResidentString
 import Fir.Wasm.Emit.ResidentUSize
 import Fir.Wasm.Emit.Source
+import Fir.Wasm.Emit.CachedExport
 import Fir.Wasm.Emit.TailCall
 
 namespace Fir.Wasm.Emit.ResidentLinker
@@ -537,6 +538,9 @@ def linkModule (policy : Policy) (module : Module) :
   | .ok () => pure ()
   | .error error =>
       throw (.manifest s!"resident linker received an invalid module: {repr error}")
+  let module ← match policy.publicExports with
+    | none => pure module
+    | some exports => CachedExport.route module exports |>.mapError .manifest
   /-
   Propagate every reviewed call-result fact while all original declarations
   and runtime releases are still present. Persistent planning may materialize

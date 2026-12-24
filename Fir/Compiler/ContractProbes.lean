@@ -160,16 +160,16 @@ theorem refusing_frugal (m H) : Frugal m H refuse.meaning refusing :=
 
 variable {backend : TargetBackend .bits32}
 
-theorem zero_legal {H : HeapRelation} {Abi} {M : Abi → Spec.Module → Name → Prop} {abi src}
+theorem zero_legal {H : HeapRelation} {Abi} {M : Abi → Spec.Module → Name → Prop} {abi src slots}
     (a : M abi constMod `zero) (r : ∃ mem am, H #[] mem am) :
-    LegalInput constMod `zero src H M abi ⟨#[],[],{}⟩ :=
+    LegalInput constMod `zero slots src H M abi ⟨#[],[],{}⟩ :=
   { abi := a, trace := rfl
     args := ⟨⟨constDecl,rfl,.nil⟩,by intro i h; rw [args0] at h; cases h⟩
     owned := ⟨rfl,by
       show Spec.Ownership _ _ (Spec.Roots.arguments {owned := []} constMod `zero #[]) _
       rw [args0]; exact empty_owned _⟩
     caches := by intro g h; cases h
-    entryUncached := rfl
+    entrySlot := .inl rfl
     representable := r }
 
 theorem zero_small (src) : SmallRun constMod src `zero ⟨#[],[],{}⟩ := by
@@ -196,7 +196,7 @@ theorem correct_zero (T : TargetModel backend) (ok : Correct T refuse) (acc : Ac
     cases h : Spec.checkModule .bits32 constMod with
     | true => rfl
     | false => simp [Accepted,Spec.checkTier1Ownership,Spec.checkWith,h] at acc
-  have lg : LegalInput constMod `zero refuse.meaning T.HeapRel T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
+  have lg : LegalInput constMod `zero (T.slots art.artifact) refuse.meaning T.HeapRel T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
     zero_legal (T.abi art wf) (T.represents ⟨_,empty_owned constMod⟩ (by decide))
   have hosts := refusing_hosts constMod T.HeapRel
   obtain ⟨init,rel,fits⟩ := T.roomy art hosts (refusing_frugal _ _) lg (zero_small _)
@@ -256,11 +256,13 @@ def wrongTarget (backend : TargetBackend .bits32) : TargetModel backend where
   ValidCut _ _ _ _ _ _ _ := False
   FitsHeadroom _ _ _ _ _ := True
   imports _ := []
+  slots _ := []
   mapped := by rintro h _ _ l ⟨size,rfl⟩ live; exact slot_mapped size live
   represents _ le := ⟨{},slot,Nat.le_trans (size_le _) le,rfl⟩
   abi _ _ := trivial
   total _ _ _ _ := ⟨_,rfl⟩
   deterministic a b := a.trans b.symm
+  slotted _ run := nomatch run
   roomy := by
     intro _ _ _ art _ _ _ _ _ _ ok _
     obtain ⟨init,rel⟩ := relatedStart_exists (H := fun h _ am => h.size ≤ 2 ^ 20 ∧ am = slot)
