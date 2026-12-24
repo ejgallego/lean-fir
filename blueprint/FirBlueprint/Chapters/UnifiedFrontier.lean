@@ -95,6 +95,15 @@ and a unique safe public behavior. At the A6 checkpoint the checker accepts
 326 of 443 entries and 560 of 725 cases at both word sizes.
 :::
 
+:::theorem "v2-framed-retain" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.DataRule.retainProgressAt, Fir.LeanIR.Spec.RC.Fields.noOpenReceiver_mask, Fir.LeanIR.Spec.RC.Walk.retainSimple, Fir.LeanIR.Spec.RC.Walk.simpleFrameInvokeAt, Fir.LeanIR.Spec.RC.Fields.sendAt")
+A borrowed callee can retain a value and return it while the caller has
+an open field. The arguments cannot reach the open receiver. The frame
+preserves saved roots and the unfinished update across the call. A7
+checks this case on a compiled two-string record at both widths. The
+corpus counts are unchanged. Passing an owned recursive argument during
+the update is still outside this rule.
+:::
+
 :::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkTier1Ownership, Fir.LeanIR.Spec.Preserved, Fir.LeanIR.Spec.tier1_preservation, Fir.LeanIR.Spec.tier1_safe")
 For every entry accepted by `checkTier1Ownership`, supply canonical entry
 arguments, initial ownership and an admissible oracle. For any exclusivity
@@ -380,7 +389,18 @@ result take four more steps. The combined proof covers immediate results,
 empty caller shares, no cached constants, an empty target stack and no
 enclosing frame. It assumes a kept result, successful source steps,
 small-run bounds, successful adaptation and host resolution, and the
-imported-call observation condition. Entry and general call stacks remain open.
+imported-call observation condition.
+:::
+
+:::theorem "v2-hosted-entry" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.entry_locals, FirTalos.HostedSteps.regular_entry, FirTalos.HostedSteps.scalar_return, FirTalos.HostedSteps.compiled_function, FirTalos.HostedSteps.compiled_scalar_return")
+For a compiled regular declaration whose export still has its directly
+lowered body, the actual Talos lookup supplies the callee. Arguments
+match the numeric slots and the source enters the body in two steps.
+Given a covered prefix ending in a scalar return, the result guard is
+impossible. A charged related start exists and every such start refines.
+This uses the small-run bound, a legal input without caches or caller
+shares, host resolution and the imported-call observation law. Arbitrary
+initial cursors, transformed bodies and nested calls still need proofs.
 :::
 
 :::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveMappedStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias_fromSignature, Fir.Compiler.Primitives.stringDecEqOracleRel_liveMapped, Fir.Compiler.Primitives.StringDecEqSignature.domain, Fir.Compiler.Primitives.StringDecEqSignature.hosts")
@@ -400,7 +420,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-ranked-public-paths, v2-string-live, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-public-paths")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
