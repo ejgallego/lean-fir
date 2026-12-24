@@ -131,5 +131,6 @@ import FirTalos.HostedBalancedRC
 import FirTalos.ResidentIncrement
 import FirTalos.ResidentArrayReads
 import FirTalos.ResidentArrayOwned
+import FirTalos.ResidentArrayBang
 import FirTalos.Simulation
 import FirTalos.TrustAudit
