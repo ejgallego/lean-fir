@@ -51,7 +51,8 @@ theorem runtimeImport_at_of_callIndex
 /-- Adaptation retains the source import at its exact numeric slot. -/
 theorem adaptedImport_at
     {source : Fir.Wasm.Module} {target : AdaptedModule}
-    (adapted : adapt source = .ok target)
+    {spell : Lean.Name → String}
+    (adapted : adapt source spell = .ok target)
     {index : Nat} {imp : Fir.Wasm.Import}
     (found : source.imports[index]? = some imp) :
     target.wasmModule.imports[index]? = some (importDecl imp) := by

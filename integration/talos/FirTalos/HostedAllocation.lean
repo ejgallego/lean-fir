@@ -11,6 +11,8 @@ trap and the unchanged cursor to reconstruct a strict byte shortage.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
@@ -103,7 +105,7 @@ variable (isAtomic : Wasm.Instruction → Bool)
 import, well-formed layout, operand count and capacity inequality. There
 is no trap, cut, classifier equation or target run among the premises. -/
 theorem constructor_cut
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (called : callIndex? source (.runtime (.allocCtor info kinds result)) = some id)
     (rel : HeapRel tables h initial.host.runtime.heap m)
@@ -162,7 +164,7 @@ private theorem alloc_return (count : fields.length = kinds.size)
 of a new related cell and writes it to the actual destination. The caller
 provides the field lanes in declaration order on top of the operand stack. -/
 theorem constructor_set
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (emitted : instructions source fn labels
       [.call (.runtime (.allocCtor info kinds result)), .localSet x] = .ok program)
@@ -209,7 +211,7 @@ theorem constructor_set
 time `n+1`. A different instruction that the target excludes could already
 have gone wrong earlier. Only that possibility is excluded here. -/
 theorem constructor_run
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (called : callIndex? source (.runtime (.allocCtor info kinds result)) = some id)
     (rel : HeapRel tables h initial.host.runtime.heap m)

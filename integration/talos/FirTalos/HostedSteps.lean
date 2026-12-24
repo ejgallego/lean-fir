@@ -12,6 +12,8 @@ then consumes the arguments in stack order and continues with the result.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
@@ -23,7 +25,7 @@ variable {source : Fir.Wasm.Module} {target : AdaptedModule} {hosts : FirTalos.C
 /-- The production adapter and resolver choose the same function at the
 same numeric import. The import sets the argument and result counts. -/
 theorem resolved_call
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
     (selected : FirTalos.Concrete.hostFn? op = some hf) :
@@ -42,7 +44,7 @@ theorem resolved_call
   · simp [importDecl, signature]
 
 theorem exec_call
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
     (selected : FirTalos.Concrete.hostFn? op = some hf)
@@ -72,7 +74,7 @@ variable {E R : Type}
 /-- Successful execution is simultaneously a structured transition and
 one exact step of the target machine at every program time. -/
 theorem return_step
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
     (selected : FirTalos.Concrete.hostFn? op = some hf)
@@ -97,7 +99,7 @@ theorem return_step
 /-- Resolve actual traps at the same boundary. The classifier sees the
 failing store. This does not classify arbitrary traps as exhaustion. -/
 theorem trap_step {message : String}
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
     (selected : FirTalos.Concrete.hostFn? op = some hf)
@@ -171,7 +173,7 @@ theorem assign_step {index : Nat} {bindings : List (FVarId × AbiKind)}
 /-- A returned value commits to its local in two exact transitions.
 The reachability statement composes at arbitrary absolute machine time. -/
 theorem call_set
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (emitted : instructions source fn labels [.call (.runtime op), .localSet x] = .ok program)
     (selected : FirTalos.Concrete.hostFn? op = some hf)
@@ -245,7 +247,7 @@ theorem literal_let {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     (literal : decl.value = .lit lit) (runtime : RuntimeLiteral lit p)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (compiled : compileLetValue ctx decl = .ok code)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)

@@ -12,6 +12,8 @@ their old numeric slots and their representation under an extended map.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open scoped Fir.LeanIR.Spec.RC
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
@@ -129,7 +131,7 @@ theorem literal_segment {lit : LCNF.LitValue}
     (literal : decl.value = .lit lit)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (compiled : compileLetValue ctx decl = .ok code)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)

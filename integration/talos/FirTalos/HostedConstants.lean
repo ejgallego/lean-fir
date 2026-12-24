@@ -10,6 +10,8 @@ take two machine steps, including for a 64-bit result.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
@@ -97,7 +99,7 @@ theorem all_literals {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     (literal : decl.value = .lit lit)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (compiled : compileLetValue ctx decl = .ok code)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)

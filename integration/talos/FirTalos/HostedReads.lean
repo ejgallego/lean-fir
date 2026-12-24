@@ -14,6 +14,8 @@ share a variable name.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
@@ -71,7 +73,7 @@ theorem read_segment {op : RuntimeOp} {a : Word32} {c : ConcreteValue}
     (input : op.signature.params.size = 1) (output : op.signature.results.size = 1)
     (invoke : hf.invoke initial [.i32 (UInt32.ofNat a.value)] =
       .Return [physicalOfLane c.toLaneValue] (clearFailure initial))
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
@@ -175,7 +177,7 @@ theorem object_projection_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
@@ -269,7 +271,7 @@ theorem usize_projection_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
@@ -374,7 +376,7 @@ theorem scalar_projection_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
@@ -468,7 +470,7 @@ theorem unbox_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
@@ -554,7 +556,7 @@ theorem isShared_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)

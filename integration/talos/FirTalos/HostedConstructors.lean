@@ -15,6 +15,8 @@ machine instruction.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
@@ -126,7 +128,7 @@ theorem constructor_segment
     (used : ∀ x, (.fvar x : Spec.Arg) ∈ raw → need x)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
@@ -194,7 +196,7 @@ theorem constructor_exhaustion
     (used : ∀ x, (.fvar x : Spec.Arg) ∈ raw → need x)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (lack : wordModulus - initial.host.runtime.heap.heapCursor <

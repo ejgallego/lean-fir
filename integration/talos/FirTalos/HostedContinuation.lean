@@ -15,6 +15,8 @@ binding must recover the same relation on the actual compiled suffix.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
@@ -113,7 +115,7 @@ theorem CodeImage.advance_let {n : Nat}
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr st)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (longAtomic : ∀ v, isAtomic (.constI64 v) = true)
@@ -283,7 +285,7 @@ theorem CodeImage.advance {n : Nat}
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (small : SmallRun mod oracle entry input)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (imported : ImportedCallObservationLaw target.wasmModule hosts.env)
     (current : CodeImage mod tables seed ctx source fn labels stack outer frames id eventRel st before)
@@ -319,7 +321,7 @@ theorem CodeImage.advance_prefix {n count : Nat}
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (small : SmallRun mod oracle entry input)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (imported : ImportedCallObservationLaw target.wasmModule hosts.env)
     (current : CodeImage mod tables seed ctx source fn labels stack outer frames id eventRel st before)

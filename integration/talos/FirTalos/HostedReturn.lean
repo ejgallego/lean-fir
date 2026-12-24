@@ -12,6 +12,8 @@ the reached store.
 
 namespace FirTalos.HostedSteps
 
+variable {spell : Lean.Name → String}
+
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
@@ -256,7 +258,7 @@ theorem CodeImage.local_return_refines {count : Nat} {last : Spec.State .bits32}
     (ctrl : last.control = .code sc (.return x)) (kept : KeepsResult sc)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle last =
       .inr {last with control := .ret v}) (immediate : v.loc? = none)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (imported : ImportedCallObservationLaw target.wasmModule hosts.env)
     (reached : atTime (returnMachine (fun _ => []) trap target.wasmModule hosts.env)
