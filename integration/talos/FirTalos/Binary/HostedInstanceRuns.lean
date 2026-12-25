@@ -1,5 +1,4 @@
-import FirTalos.Binary.HostedEntryRuns
-import FirTalos.HostedExternalServiceBridge
+import FirTalos.Binary.InternalRuns
 import FirTalos.Binary.BinaryNamesPass
 import FirTalos.HostedCompileResolves
 import FirTalos.HostedScalarModule
@@ -300,6 +299,27 @@ def ClosedOutcome (initial : Nat) : SourceBehavior → Prop
   | .reacts _ => True
   | _ => False
 
+/-- A source fault that refines to a run with no events has an empty
+observable prefix. All other matched outcomes preserve the world. -/
+theorem InternalOutcome.matched {raw : RawTargetBehavior} {source : SourceBehavior}
+    {input : TargetInit} {rel : TargetResult → SourceResult → Prop}
+    {cut : Array Observed → Nat → ExhaustionWitness → Prop}
+    (internal : InternalOutcome input.world raw)
+    (sim : Behavior.Refines Eq rel cut (keepHost input raw) source) :
+    ClosedOutcome input.world source ∨ source = .goesWrong #[] := by
+  cases raw <;> simp only [InternalOutcome] at internal
+  all_goals
+    cases source <;> simp only [Behavior.Refines, keepHost, Behavior.MatchesWrongPrefix,
+      ClosedOutcome] at sim ⊢
+  all_goals first
+    | exact .inl (sim.2.1.symm.trans internal.2)
+    | exact .inl (sim.2.symm.trans internal.2)
+    | (right
+       have length := sim.1
+       first | rw [internal.1] at length | rw [internal] at length
+       simp only [Array.size_empty, Nat.le_zero] at length
+       rw [Array.eq_empty_of_size_eq_zero length])
+
 private theorem replay_closed {raw : RawTargetBehavior} {source : SourceBehavior}
     {input : TargetInit} {rel : TargetResult → SourceResult → Prop}
     {cut : Array Observed → Nat → ExhaustionWitness → Prop}
@@ -416,7 +436,7 @@ theorem binaryArtifactRefines_of_hosted
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
       ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
-        ∃ u, source input u ∧ ClosedOutcome input.rt.world u ∧
+        ∃ u, source input u ∧ (ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) ∧
           Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
             (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
             (keepHost initial b) u) →
@@ -440,6 +460,10 @@ theorem binaryArtifactRefines_of_hosted
     tgt hosted sym initial
   obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
     ⟨world, am, state, args⟩ blocks ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩ raw run
+  rcases closed with closed | eq
+  case inr =>
+    subst u
+    exact ⟨_, behavior, binary_refines_initial_fault binary⟩
   rw [← world] at closed
   obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
   have linked := hostedInstance_binaryRuns (tgt := tgt) (init := init) compiled d
@@ -474,7 +498,7 @@ theorem binaryArtifactRefines_of_compiled
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
       ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial b →
-        ∃ u, source input u ∧ ClosedOutcome input.rt.world u ∧
+        ∃ u, source input u ∧ (ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) ∧
           Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
             (instanceCutIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial)
             (keepHost initial b) u) →
@@ -513,8 +537,8 @@ theorem binaryHostedInit_related
     (linkedReportFinish_fits_of_empty_data heap.data) size, args⟩
 
 /-- Consume the standard hosted refinement at its own legal inputs and
-related starts. Closure of the source behaviors is separate from the
-simulation. No assumption on the binary caller's headers is needed
+related starts. Only modules with imports require an independent proof
+that the source preserves the caller's world. No assumption on the binary caller's headers is needed
 beyond membership in the binary model. -/
 theorem binaryArtifactRefines_of_hostedRefinement
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -533,7 +557,8 @@ theorem binaryArtifactRefines_of_hostedRefinement
       ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
       ResidentOperations art h.artifact code ρ rows hosts tgt init) →
-    (∀ input, legal artifact.abi input → ∀ u, source input u → ClosedOutcome input.rt.world u) →
+    (art.source.imports ≠ #[] → ∀ input, legal artifact.abi input →
+      ∀ u, source input u → ClosedOutcome input.rt.world u) →
     let T := hostedModelIn (.lists CallGuard.strict) hostedServices
     ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
       (T.ValidCut tgt h.artifact h.exportSymbol)
@@ -560,7 +585,12 @@ theorem binaryArtifactRefines_of_hostedRefinement
     exact ok.entrySlot
   obtain ⟨u, behavior, result⟩ := simulation.allRelatedRefine input initial valid hostedStart
     (keepHost initial b) ⟨b, run, rfl⟩
-  refine ⟨u, behavior, closed input ok u behavior, ?_⟩
+  refine ⟨u, behavior, ?_, ?_⟩
+  · by_cases bare : art.source.imports = #[]
+    · have internal := internal_instance (by rw [same, empty]) (by rw [same]; exact bare) run
+      rw [← hostedStart.1]
+      exact internal.matched (input := initial) result
+    · exact .inl (closed bare input ok u behavior)
   rw [← same]
   exact result
 

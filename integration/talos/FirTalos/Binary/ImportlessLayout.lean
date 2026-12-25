@@ -1,5 +1,6 @@
 import FirTalos.Binary.HostedInstanceRuns
 import FirTalos.Binary.HelperStays
+import FirTalos.HostedGeneralEntry
 
 /-!
 # Linking programs with internal calls
@@ -205,7 +206,6 @@ theorem binaryArtifactRefines_internal
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
-    (∀ input, legal artifact.abi input → ∀ u, source input u → ClosedOutcome input.rt.world u) →
     let T := hostedModelIn (.lists CallGuard.strict) hostedServices
     ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
       (T.ValidCut tgt h.artifact h.exportSymbol)
@@ -214,17 +214,80 @@ theorem binaryArtifactRefines_internal
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
       (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
       source (binaryModel.Behaves tgt) := by
-  intro art legal source closed T sim
+  intro art legal source T sim
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   obtain ⟨link, same, _⟩ := EntryLink.compiled ok h empty
   obtain ⟨c, ρ, layout⟩ := Linker.compiled_importless_layout ok link.rows empty bare program
   refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout nonvoid
-    ?_ closed sim
+    ?_ (fun ne => (ne bare).elim) sim
   intro _ _ hosts _ rows _ _ input init _ _
   have noImports : h.artifact.adapted.wasmModule.imports = [] := by
     rw [link.rows.imports, (Binary.BinaryPureBridge.prepare_preserves_metadata _).2.2.2.2.1 bare]
     rfl
   intro g _ _ _ _ j k imp q _ hit
   simp [noImports] at hit
+
+open Lean.Compiler
+open Fir.Wasm.Concrete.SpecHeap
+open private lowerWithClosureTargetFilter_fields from FirTalos.HostedGeneralInternalFallback
+
+/-- All source externals have import rows. Hence no well-formed request
+exists in an import-free program, even for a target oracle unrelated to
+the source oracle. -/
+theorem no_request_internal {mod : Spec.Module} {entry : Name} {entries : Array Name}
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (bare : h.artifact.symbolic.imports = #[]) (req : Spec.Request .bits32) :
+    ¬ req.wellFormed mod := by
+  rintro ⟨_, decl, found, extern, _⟩
+  obtain ⟨_, _, at_, _⟩ := ExternalImportMap.of_compiled h _ _ _ found extern
+  simp [bare] at at_
+
+/-- The regular entry of a module unchanged by the tail pass needs no
+separate hosted simulation, source behavior assumption or oracle relation.
+The source oracle is admissible as in the compiler contract. -/
+theorem binaryArtifactRefines_internal_regular
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (bare : artifact.artifact.source.imports = #[])
+    (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
+      Linker.emitted f.body = true ∧ Linker.TailStable f)
+    (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
+    (noGround : NoSimpleGround mod)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (isCode : decl.value = .code body)
+    (repr : ImpureType.ofExpr? decl.type = some ty)
+    (kept : ty ≠ .void) :
+    let art := artifact.artifact
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol)
+      (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
+      (RelatedStart (binaryHeapRel art))
+      (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry) (binaryModel.Behaves tgt) := by
+  have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
+  have raw : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok h.artifact.symbolic := by
+    rw [same]
+    exact lower
+  have uncached : entry ∉ Fir.Wasm.cachedDeclarationNames mod.program := by
+    rw [← (lowerWithClosureTargetFilter_fields raw).2, same, empty]
+    simp
+  obtain ⟨_, _, f, lookup, made, eq⟩ := hostedCompiled_origin h (accepted_start accepted).1
+  cases Option.some.inj (lookup.symm.trans found)
+  obtain ⟨_, results, _⟩ := lowerDeclWithClosureCandidates_resultKind_sound_not_void
+    isCode repr kept (closureCands := none) (fn := f) made
+  have nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size := by
+    rw [eq uncached, (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f).2.2.1, results]
+    simp
+  apply binaryArtifactRefines_internal artifact h accepted empty bare program nonvoid
+  exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
+    h raw accepted noGround admissible found regular isCode repr kept tgt
+    (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)).1
 
 end FirTalos.Linking
