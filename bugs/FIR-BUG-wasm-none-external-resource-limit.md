@@ -56,7 +56,7 @@ host tried to allocate. The ordinary adapter returned the same message,
 
 ## Proof or differential evidence
 
-At `516f5b4c6`, `different_limits` proved equality of the concrete
+Before the adapter fix, `different_limits` proved equality of the concrete
 replies even though the two resource kinds differed. The problem appeared
 before the observation function ran.
 
