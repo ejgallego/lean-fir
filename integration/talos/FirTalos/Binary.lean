@@ -30,6 +30,7 @@ import FirTalos.Binary.LinkerScalarProj
 import FirTalos.Binary.LinkerUnbox
 import FirTalos.Binary.LinkerClosureRead
 import FirTalos.Binary.HostedNumbers
+import FirTalos.Binary.HostedDelete
 import FirTalos.Binary.HostedRelease
 import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
