@@ -162,6 +162,7 @@ import FirTalos.HostedProtocolLazy
 import FirTalos.HostedProtocolWarm
 import FirTalos.HostedProtocolCold
 import FirTalos.HostedProtocolColdFits
+import FirTalos.HostedProtocolRoutedAdapt
 import FirTalos.HostedProtocolRegular
 import FirTalos.Simulation
 import FirTalos.TrustAudit
