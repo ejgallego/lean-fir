@@ -2,6 +2,7 @@ import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedDirectCallContract
 import FirTalos.HostedBoxes
 import FirTalos.HostedUpdateSteps
+import FirTalos.HostedMemRel
 
 /-!
 # Hosted Wave 5: General Hosted Simulation Helpers
@@ -30,6 +31,7 @@ helpers powering `HostedGeneralSimulation.lean`:
 
 namespace FirTalos.HostedSteps
 
+open Fir.Compiler.Primitives (MemRel)
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
   Fir.Compiler.Primitives
 open scoped Fir.LeanIR.Spec.RC
@@ -1193,7 +1195,7 @@ theorem oset_step_exec_frames
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
-    (heap : HeapRel tables rt.heap store.host.runtime.heap am)
+    (heap : MemRel reuse tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ secondInstr fieldKind restCode restProg mem,
@@ -1203,7 +1205,7 @@ theorem oset_step_exec_frames
       code = (.localGet x :: secondInstr :: [.call (.runtime (.objectSet i fieldKind))]) ++ restCode ∧
       next = { rt := { rt with heap := next.rt.heap }, control := .code sc tail, frames := sFrames } ∧
       PersistentPreserved rt.heap next.rt.heap ∧
-      HeapRel tables next.rt.heap mem am ∧
+      MemRel reuse tables next.rt.heap mem am ∧
       (∀ reserve : Nat, store.host.runtime.heap.heapCursor ≤ heapBase + heapBytes rt.heap + reserve →
         mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + reserve) ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) initial (time + 3) =
@@ -1281,7 +1283,7 @@ theorem oset_step_exec_frames
             | float64 _ => cases relField with | float => exact False.elim (fieldNonScalar _ rfl)
   obtain ⟨w, secondInstr, rfl, hSecond, objField, exec2⟩ := argPrepared
   obtain ⟨mem, invoke, cursor, postHeap⟩ :=
-    objectSetStep_of_heapRel (fieldKind := fieldKind) heap relObj objField hMod
+    heap.objectSet (k := fieldKind) relObj objField hMod
   have done := exec_binary_void_call (op := .objectSet i fieldKind)
     (hf := objectSetFn i fieldKind) (isAtomic := hostedAtomic)
     (trace := fun s => s.host.runtime.trace) (terminal := readReturn cache)
@@ -1320,7 +1322,7 @@ theorem uset_step_exec_frames
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
-    (heap : HeapRel tables rt.heap store.host.runtime.heap am)
+    (heap : MemRel reuse tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ restCode restProg mem,
@@ -1329,7 +1331,7 @@ theorem uset_step_exec_frames
       code = [.localGet x, .localGet y, .call (.runtime (.usizeSet i))] ++ restCode ∧
       next = { rt := { rt with heap := next.rt.heap }, control := .code sc tail, frames := sFrames } ∧
       PersistentPreserved rt.heap next.rt.heap ∧
-      HeapRel tables next.rt.heap mem am ∧
+      MemRel reuse tables next.rt.heap mem am ∧
       (∀ reserve : Nat, store.host.runtime.heap.heapCursor ≤ heapBase + heapBytes rt.heap + reserve →
         mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + reserve) ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) initial (time + 3) =
@@ -1373,7 +1375,7 @@ theorem uset_step_exec_frames
             { ls with values := Wasm.Value.i32 (UInt32.ofNat a.value) :: ls.values } idx2 =
             some (.i32 (UInt32.ofBitVec u)) from physU]
         simp only [returnMachine, targetStepWithTerminal, hostedAtomic, ↓reduceIte, execGet]
-      obtain ⟨mem, invoke, cursor, postHeap⟩ := usizeSetStep_of_heapRel heap relObj hMod
+      obtain ⟨mem, invoke, cursor, postHeap⟩ := heap.usizeSet relObj hMod
       have done := exec_binary_void_call (op := .usizeSet i) (hf := usizeSetFn i)
         (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
         (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
@@ -1412,7 +1414,7 @@ theorem sset_step_exec_frames
     (kindSound : KindSound (fn.params.toList ++ fn.locals.toList) sc)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
-    (heap : HeapRel tables rt.heap store.host.runtime.heap am)
+    (heap : MemRel reuse tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ fieldKind restCode restProg mem,
@@ -1421,7 +1423,7 @@ theorem sset_step_exec_frames
       code = [.localGet x, .localGet y, .call (.runtime (.scalarSet width offset fieldKind))] ++ restCode ∧
       next = { rt := { rt with heap := next.rt.heap }, control := .code sc tail, frames := sFrames } ∧
       PersistentPreserved rt.heap next.rt.heap ∧
-      HeapRel tables next.rt.heap mem am ∧
+      MemRel reuse tables next.rt.heap mem am ∧
       (∀ reserve : Nat, store.host.runtime.heap.heapCursor ≤ heapBase + heapBytes rt.heap + reserve →
         mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + reserve) ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) initial (time + 3) =
@@ -1489,7 +1491,7 @@ theorem sset_step_exec_frames
     cases hTy : sv.type with
     | usize => exact False.elim (notUSize hTy)
     | _ => rfl
-  obtain ⟨mem, invoke, cursor, postHeap⟩ := scalarSetStep_of_heapRel heap relObj relY hMod
+  obtain ⟨mem, invoke, cursor, postHeap⟩ := heap.scalarSet relObj relY hMod
   have done := exec_binary_void_call (op := .scalarSet width offset (scalarKind sv.type).abiKind)
     (hf := scalarSetFn width offset (scalarKind sv.type).abiKind)
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
@@ -1525,7 +1527,7 @@ theorem setTag_step_exec_frames
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
-    (heap : HeapRel tables rt.heap store.host.runtime.heap am)
+    (heap : MemRel reuse tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ restCode restProg mem,
@@ -1534,7 +1536,7 @@ theorem setTag_step_exec_frames
       code = [.localGet x, .call (.runtime (.setTag tag))] ++ restCode ∧
       next = { rt := { rt with heap := next.rt.heap }, control := .code sc tail, frames := sFrames } ∧
       PersistentPreserved rt.heap next.rt.heap ∧
-      HeapRel tables next.rt.heap mem am ∧
+      MemRel reuse tables next.rt.heap mem am ∧
       (∀ reserve : Nat, store.host.runtime.heap.heapCursor ≤ heapBase + heapBytes rt.heap + reserve →
         mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + reserve) ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) initial (time + 2) =
@@ -1550,7 +1552,7 @@ theorem setTag_step_exec_frames
     intro idx found'
     cases Option.some.inj (found'.symm.trans found1)
     simpa [ConcreteValue.toLaneValue, physicalOfLane] using phys1
-  obtain ⟨mem, invoke, cursor, postHeap⟩ := setTagStep_of_heapRel fits heap relObj hMod
+  obtain ⟨mem, invoke, cursor, postHeap⟩ := heap.setTag fits relObj hMod
   have done := exec_unary_void_call (op := .setTag tag) (hf := setTagFn tag)
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
     (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
@@ -1584,8 +1586,8 @@ theorem del_step_exec_frames
     (emitted : instructions source fn labels code = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
-    (heap : HeapRel tables rt.heap store.host.runtime.heap am)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (heap : MemRel reuse tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ restCode restProg mem,
@@ -1594,7 +1596,7 @@ theorem del_step_exec_frames
       code = [.localGet x, .call (.runtime .delete)] ++ restCode ∧
       next = { rt := { rt with heap := next.rt.heap }, control := .code sc tail, frames := sFrames } ∧
       PersistentPreserved rt.heap next.rt.heap ∧
-      HeapRel tables next.rt.heap mem am ∧
+      MemRel reuse tables next.rt.heap mem am ∧
       (∀ reserve : Nat, store.host.runtime.heap.heapCursor ≤ heapBase + heapBytes rt.heap + reserve →
         mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + reserve) ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) initial (time + 2) =
@@ -1615,12 +1617,12 @@ theorem del_step_exec_frames
         intro idx found'
         cases Option.some.inj (found'.symm.trans found1)
         simpa [ConcreteValue.toLaneValue, physicalOfLane] using phys1
-      obtain ⟨mem, invoke, cursor, postHeap⟩ := deleteStep_of_objectRel heap objRel hDel
-      have done := exec_unary_void_call (op := .delete) (hf := deleteFn)
+      obtain ⟨host, selected, mem, invoke, cursor, postHeap⟩ := heap.delete objRel hDel
+      have done := exec_unary_void_call (op := .delete) (hf := host)
         (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
         (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
         (rest := last ++ outer) (frames := wFrames)
-        adapted resolved emitFirst rfl rfl rfl load1 invoke (fun _ => rfl)
+        adapted resolved emitFirst selected rfl rfl load1 invoke (fun _ => rfl)
       rw [List.append_assoc] at targetAt
       have hLater := atTime_compose_returnMachine targetAt done
       refine ⟨restCode, last, mem, hCompiledTail, emitLast, hCodeEq, hNextEq,

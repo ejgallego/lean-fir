@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedCompileResolves
+import FirTalos.HostedMemSteps
 import FirTalos.HostedGeneralErasure
 import FirTalos.HostedGeneralLiteral
 import FirTalos.HostedGeneralSimulationHelpers
@@ -89,6 +90,8 @@ structured hosted machine (`hostedModel services`).
 
 namespace FirTalos.HostedSteps
 
+open Fir.Compiler.Primitives (MemRel hostHeapRel hostMapped)
+open FirTalos.HostedReuse (literal_ends box_ends ctor_ends)
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
   Fir.Compiler.Primitives
 open scoped Fir.LeanIR.Spec.RC
@@ -503,7 +506,7 @@ structure SimStateRel
     (CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop)
     (budgetGuard : Prop)
     (input : SourceInput) (init : TargetInit) (am0 : AddrMap)
-    (initial : StructuredWasmState Host) where
+    (initial : StructuredWasmState Host) (reuse : Bool := false) where
   n : Nat
   time : Nat
   decl : Spec.Decl
@@ -577,7 +580,7 @@ structure SimStateRel
     PersistentPreserved rt.heap h' →
     GenuineCaches mod oracle { rt with heap := h' }
   amExt : am0.Extends am
-  heapRel : HeapRel tables rt.heap store.host.runtime.heap am
+  heapRel : MemRel reuse tables rt.heap store.host.runtime.heap am
   descriptors : store.host.closureDescriptors = tables.descriptors
   ready : clearFailure store = store
   chargeKeep : budgetGuard → WithinBudget init.state.mem input.rt →
@@ -588,9 +591,9 @@ structure SimStateRel
 
 /-- Current compiler `Fir.Wasm.Context` for a matched `SimStateRel`. -/
 def SimStateRel.ctx {mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-    budgetGuard input init am0 initial}
+    budgetGuard input init am0 initial reuse}
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-      budgetGuard input init am0 initial) : Fir.Wasm.Context :=
+      budgetGuard input init am0 initial reuse) : Fir.Wasm.Context :=
   { program := mod.program
     localKinds := st.fn.params.toList ++ st.fn.locals.toList
     joins := st.joinsCtx
@@ -602,9 +605,9 @@ def SimStateRel.ctx {mod entry art tables hosts services oracle tgt caches closu
 `CodeImage.advance_pap`, `CodeImage.advanceUnder`, `CodeImage.advanceSaturated`,
 `CodeImage.advanceCacheHit`, `CodeImage.advanceCacheMiss`, and `CodeImage.advance_*`! -/
 theorem SimStateRel.toCodeImage {mod entry art tables hosts services oracle tgt caches closureCands
-    CustomFrame budgetGuard input init am0 initial}
+    CustomFrame budgetGuard input init am0 initial reuse}
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-      budgetGuard input init am0 initial)
+      budgetGuard input init am0 initial reuse)
     (hGuard : budgetGuard)
     (hWithin : WithinCharge init.state.mem input.rt.heap)
     (hZero : traceBytes st.rt.trace = 0) :
@@ -615,7 +618,7 @@ theorem SimStateRel.toCodeImage {mod entry art tables hosts services oracle tgt 
   ⟨st.traceRel, st.worldEq, rfl,
     st.sc, st.body, st.code, st.prog, st.ls, st.am,
     rfl, st.compiled, st.emitted, rfl, st.emptyStack, st.amExt,
-    st.heapRel,
+    st.heapRel.heap,
     (by
       have hB := st.chargeKeep hGuard (WithinCharge.budget hWithin)
       unfold WithinBudget at hB
@@ -638,8 +641,9 @@ inductive GeneralStepOutcome
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
+    {reuse : Bool}
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-      budgetGuard input init am0 initial) : Type where
+      budgetGuard input init am0 initial reuse) : Type where
   | topReturn
       (finalN finalTime : Nat) (finalRt : Spec.Runtime .bits32)
       (v : Spec.Value .bits32) (c : ConcreteValue) (am' : AddrMap)
@@ -653,7 +657,7 @@ inductive GeneralStepOutcome
       (hCaches : CacheView (instanceSlots art) am' finalRt.globals (readInstance art init finalStore))
       (hGenuine : GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt)
       (hExt : am0.Extends am')
-      (hHeap : HeapRel tables finalRt.heap finalStore.host.runtime.heap am')
+      (hHeap : MemRel reuse tables finalRt.heap finalStore.host.runtime.heap am')
       (hVal : SpecValueRel am' c v)
       (hTerm : atTime (returnMachine (readInstance art init) (services.trap tgt)
           art.adapted.wasmModule hosts.env) initial finalTime =
@@ -712,7 +716,7 @@ inductive GeneralStepOutcome
       GeneralStepOutcome st
   | next
       (st' : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-        budgetGuard input init am0 initial)
+        budgetGuard input init am0 initial reuse)
       (hN : st.n < st'.n)
       (hTimeGe : st.time ≤ st'.time)
       (hProg : st.time < st'.time ∨ sizeOf st'.body < sizeOf st.body) :
@@ -728,7 +732,7 @@ structure OpenStepObligations
     (CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop)
     (budgetGuard : Prop)
     (input : SourceInput) (init : TargetInit) (am0 : AddrMap)
-    (initial : StructuredWasmState Host) where
+    (initial : StructuredWasmState Host) (reuse : Bool := false) where
   /-- `AddrMap` monotonicity for any custom call-stack frames. -/
   customFrameMono :
     ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk
@@ -739,14 +743,14 @@ structure OpenStepObligations
   /-- A cold nullary constant call. Hits are handled by the general theorem. -/
   cachedCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
+        CustomFrame budgetGuard input init am0 initial reuse)
       (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
       st.body = .let d tail → d.value = .fap callee #[] →
       st.rt.globals.lookup callee = none → Nonempty (GeneralStepOutcome st)
   /-- 2. External / primitive / `panicCore` `.fap` calls (host `oracle` / `PrimitiveTable`). -/
   externalCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
+        CustomFrame budgetGuard input init am0 initial reuse)
       (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
       (calleeDecl : Spec.Decl) (attr : ExternAttrData),
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
@@ -756,7 +760,7 @@ structure OpenStepObligations
       return types or declarations absent from `internalFunc?`). -/
   internalCallFallback :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
+        CustomFrame budgetGuard input init am0 initial reuse)
       (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
       (calleeDecl : Spec.Decl) (calleeBody : Spec.Code)
       (hMem : calleeDecl ∈ mod.program.decls) (hCode : calleeDecl.value = .code calleeBody),
@@ -771,7 +775,7 @@ structure OpenStepObligations
   /-- 4. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
   customFrameReturn :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
+        CustomFrame budgetGuard input init am0 initial reuse)
       (x : FVarId),
       st.body = .return x → CustomFrame st.sFrames st.restWasm st.am st.retKind →
       (∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) →
@@ -1321,17 +1325,17 @@ theorem general_step
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (art : HostedArtifact)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (openObs : OpenStepObligations mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial) :
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse) :
     Nonempty (GeneralStepOutcome st) := by
   have hValidatedMod := adapt_source_valid art.adaptedFromSource
   have hCheckedMod := (accepted_start accepted).1
@@ -1518,13 +1522,13 @@ theorem general_step
                     st.ls.get i = some (.i32 (UInt32.ofNat a.value)) := by
                   intro i found'; cases Option.some.inj (found'.symm.trans found)
                   simpa [ConcreteValue.toLaneValue, physicalOfLane] using phys
-                obtain ⟨mem, invoke, cursor, postHeap⟩ := incrementStep_of_objectRel st.heapRel objRel retained
+                obtain ⟨mem, invoke, cursor, postHeap⟩ := st.heapRel.increment objRel retained
                 have done := exec_unary_void_call (op := .inc amount check) (hf := incrementFn amount check)
                   (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
                   (terminal := readReturn (readInstance art init))
                   (classify := classifyHeapTrap (viewEvents id) (services.trap tgt))
                   (rest := last ++ st.outer) (frames := st.curLabels ++ st.restWasm)
-                  art.adaptedFromSource resolved emitFirst rfl rfl rfl loadX invoke (fun _ => rfl)
+                  art.adaptedFromSource resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl loadX invoke (fun _ => rfl)
                 have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
                 have hLater := atTime_compose_returnMachine hTargetAt done
                 have hVal0 := st.validated; rw [hCodeEq] at hVal0
@@ -1618,15 +1622,15 @@ theorem general_step
                     st.ls.get i = some (.i32 (UInt32.ofNat a.value)) := by
                   intro i found'; cases Option.some.inj (found'.symm.trans found)
                   simpa [ConcreteValue.toLaneValue, physicalOfLane] using phys
-                obtain ⟨mem, invoke, cursor, postHeap⟩ :=
-                  decrementStep_of_objectRel st.heapRel st.descriptors objRel released
+                obtain ⟨host, selected, mem, invoke, cursor, postHeap⟩ :=
+                  st.heapRel.decrement st.descriptors objRel released
                 have done := exec_unary_void_call (op := .dec 1 check known)
-                  (hf := decrementFn 1 check known)
+                  (hf := host)
                   (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
                   (terminal := readReturn (readInstance art init))
                   (classify := classifyHeapTrap (viewEvents id) (services.trap tgt))
                   (rest := last ++ st.outer) (frames := st.curLabels ++ st.restWasm)
-                  art.adaptedFromSource resolved emitFirst rfl rfl rfl loadX invoke (fun _ => rfl)
+                  art.adaptedFromSource resolved emitFirst selected rfl rfl loadX invoke (fun _ => rfl)
                 have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
                 have hLater := atTime_compose_returnMachine hTargetAt done
                 have hVal0 := st.validated; rw [hCodeEq] at hVal0
@@ -1955,7 +1959,7 @@ theorem general_step
         obtain ⟨branchCode, branchProg, branchLabels, branchOuter, extraLabels, branchFlow, steps,
           hBComp, hBEmit, hBVal, hBrSub, ⟨nNone, rfl, hExLen⟩, hExtraEmpty, hProgOrSize, hAfterCases⟩ :=
           cases_step_exec_general (_mod := mod) resolved st.nodup hNorm hComp st.emitted st.validated
-            st.image st.emptyStack st.kindSound st.heapRel st.ready hGet hDiscr hFind st.targetAt
+            st.image st.emptyStack st.kindSound st.heapRel.heap st.ready hGet hDiscr hFind st.targetAt
         have hAltMem : chosenAlt ∈ cs.alts.toList :=
           Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some hFind)
         have hAltChk := hAltsChk chosenAlt hAltMem
@@ -2406,7 +2410,7 @@ theorem general_step
           by_cases hRtLit : ∃ p, RuntimeLiteral lit p
           · obtain ⟨p, hP⟩ := hRtLit
             have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
-            rcases literal_step_exec_frames hP hVal hTyDecl hStep head part st.image
+            rcases literal_ends hP hVal hTyDecl hStep head part st.image
               art.adaptedFromSource resolved st.heapRel hTargetAt with
               ⟨v, out, mem, am', nextEq, obj, _, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
               ⟨failAt, witness, cut, noRoom, idxEq, classified, live, stopped⟩
@@ -2597,14 +2601,14 @@ theorem general_step
               case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
               obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
               obtain ⟨kEnum, hValEq⟩ := enum_compiled hVal head
-              have invoke := enum_call hRef hBound st.store kEnum
+              obtain ⟨host, selected, invoke⟩ := st.heapRel.enum hRef hBound kEnum
               rw [st.ready] at invoke; rw [hValEq] at part
               obtain ⟨idx, out, found, write, pars, locals, stackEq, _, run⟩ := call_set (args := [])
                 hostedAtomic (fun s => s.host.runtime.trace)
                 (readReturn (readInstance art init))
                 (classifyHeapTrap (viewEvents id) (services.trap tgt))
                 art.adaptedFromSource resolved part
-                (hf := allocCtorFn info #[] kEnum) rfl rfl rfl invoke st.ls st.image.shape (fun _ => rfl)
+                (hf := host) selected rfl rfl invoke st.ls st.image.shape (fun _ => rfl)
                 (last ++ st.outer) (st.curLabels ++ st.restWasm)
               have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
               have hLater := run initial st.time hTargetAt
@@ -2677,9 +2681,9 @@ theorem general_step
               obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
               obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
               have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
-              rcases refCtor_step_exec_frames_budget accepted admissible entryArgs owned hSrcAt hVal hRef hStep
+              rcases ctor_ends accepted admissible entryArgs owned hSrcAt hVal hRef hStep
                 head part st.image art.adaptedFromSource resolved st.heapRel hTargetAt with
-                ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
+                ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, _, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
                 ⟨failAt, witness, cut, noRoom, idxEq, classified, live, stopped⟩
               · obtain ⟨kinds, kResult, hCtorCode, hSzKinds⟩ := compiled_constructor hVal head
                 have hVal0 := st.validated; rw [hCodeEq, hCtorCode] at hVal0
@@ -2814,7 +2818,7 @@ theorem general_step
               next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
               advance.segment.last = st.time + 3 :=
             object_projection_segment hVal hKept rfl hStep head part trivial
-              st.heapRel st.image art.adaptedFromSource resolved
+              st.heapRel.heap st.image art.adaptedFromSource resolved
               (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
               (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
           obtain ⟨adv, len⟩ := seg
@@ -2913,7 +2917,7 @@ theorem general_step
               next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
               advance.segment.last = st.time + 3 :=
             usize_projection_segment hVal rfl hStep head part trivial
-              st.heapRel st.image art.adaptedFromSource resolved
+              st.heapRel.heap st.image art.adaptedFromSource resolved
               (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
               (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
           obtain ⟨adv, len⟩ := seg
@@ -3033,7 +3037,7 @@ theorem general_step
               next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
               advance.segment.last = st.time + 3 :=
             scalar_projection_segment hVal rfl hStep head part trivial
-              st.heapRel st.image art.adaptedFromSource resolved
+              st.heapRel.heap st.image art.adaptedFromSource resolved
               (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
               (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
           obtain ⟨adv, len⟩ := seg
@@ -3140,7 +3144,7 @@ theorem general_step
               next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
               advance.segment.last = st.time + 3 :=
             unbox_segment hVal rfl hStep head part trivial
-              st.heapRel st.image art.adaptedFromSource resolved
+              st.heapRel.heap st.image art.adaptedFromSource resolved
               (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
               (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
           obtain ⟨adv, len⟩ := seg
@@ -3232,7 +3236,7 @@ theorem general_step
               next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
               advance.segment.last = st.time + 3 :=
             isShared_segment hVal rfl hStep head part trivial
-              st.heapRel st.image art.adaptedFromSource resolved
+              st.heapRel.heap st.image art.adaptedFromSource resolved
               (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
               (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
           obtain ⟨adv, len⟩ := seg
@@ -3335,7 +3339,7 @@ theorem general_step
           case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
           obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
-          rcases box_step_exec_frames hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep head part st.image
+          rcases box_ends hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep head part st.image
             art.adaptedFromSource resolved st.heapRel hTargetAt with
             ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, hVMatch, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
             ⟨failAt, witness, cut, noRoom, idxEq, classified, live, stopped⟩
@@ -4106,9 +4110,56 @@ private theorem hostFn?_noFailure {op : RuntimeOp} {hf : Wasm.HostFn Host}
         all_goals cases hTrap
         all_goals rfl
 
-private theorem resolvedHosts_noFailure
+private theorem allocStep_noFailure {op : MemoryState → Except ConcreteError (MemoryState × Word32)}
+    {before : Wasm.Store Host} :
+    (∀ {values after}, allocStep op before = .Return values after → after.host.failure? = none) ∧
+    (∀ {out msg}, allocStep op before = .Trap out msg → out.host.runtime.trace = before.host.runtime.trace) := by
+  unfold allocStep
+  constructor
+  · intro values after ran; split at ran <;> cases ran; rfl
+  · intro out msg ran; split at ran <;> cases ran; rfl
+
+private theorem releaseStep_noFailure
+    {op : MemoryState × ReleasedBlockIndex → Except ConcreteError (MemoryState × ReleasedBlockIndex)}
+    {before : Wasm.Store Host} :
+    (∀ {values after}, releaseStep op before = .Return values after → after.host.failure? = none) ∧
+    (∀ {out msg}, releaseStep op before = .Trap out msg → out.host.runtime.trace = before.host.runtime.trace) := by
+  unfold releaseStep
+  constructor
+  · intro values after ran; split at ran <;> cases ran; rfl
+  · intro out msg ran; split at ran <;> cases ran; rfl
+
+private theorem hostFnIn?_noFailure {reuse : Bool} {op : RuntimeOp} {hf : Wasm.HostFn Host}
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf) : HostNoFailure hf := by
+  cases reuse
+  · exact hostFn?_noFailure selected
+  · simp only [FirTalos.Concrete.hostFnIn?, Option.map_eq_some_iff] at selected
+    obtain ⟨f, plain, rfl⟩ := selected
+    cases step : reuseStep? op with
+    | none => exact hostFn?_noFailure plain
+    | some invoke =>
+      unfold reuseStep? at step
+      split at step <;> try cases step
+      all_goals try (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp step)
+      all_goals
+        constructor
+        all_goals
+          intros
+          rename_i ran
+          simp only [naturalLiteralReuse, stringLiteralReuse, allocCtorReuse, partialApplyReuse, boxReuse,
+            decrementReuse, deleteReuse] at ran
+          repeat' split at ran
+          all_goals first
+            | exact allocStep_noFailure.1 ran
+            | exact releaseStep_noFailure.1 ran
+            | exact (allocStep_noFailure.2 ran).trans rfl
+            | exact (releaseStep_noFailure.2 ran).trans rfl
+            | (cases ran; done)
+            | (cases ran; rfl)
+
+private theorem resolvedHosts_noFailure {reuse : Bool}
     {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
     ∀ {idx : Nat} {hf}, hosts.env.funcs[idx]? = some hf → HostNoFailure hf := by
   intro idx hf hSel
   have hCount := FirTalos.Concrete.resolveHosts_preserves_import_count resolved
@@ -4125,13 +4176,13 @@ private theorem resolvedHosts_noFailure
   cases hKey : source.imports[idx].key with
   | runtime op =>
       obtain ⟨host', hHostAt', hFnSel, _⟩ :=
-        FirTalos.Concrete.resolveHosts_runtime_at resolved hImpAt hKey
+        FirTalos.Concrete.resolveHostsIn_runtime_at resolved hImpAt hKey
       have hSame : host' = host := Option.some.inj (hHostAt'.symm.trans hHostAt)
       subst hSame
-      exact hostFn?_noFailure hFnSel
+      exact hostFnIn?_noFailure hFnSel
   | external declName =>
       obtain ⟨types, resKind?, host', _, _, _, hHostAt', hEqFn⟩ :=
-        FirTalos.Concrete.resolveHosts_external_at resolved hImpAt hKey
+        FirTalos.Concrete.resolveHostsIn_external_at resolved hImpAt hKey
       have hSame : host' = host := Option.some.inj (hHostAt'.symm.trans hHostAt)
       subst hSame
       rw [hEqFn]
@@ -4210,12 +4261,12 @@ private theorem execOne_hostedAtomic_trap_store
   | unreachable => unfold Wasm.execOne at hTrap; cases hTrap; rfl
   | _ => cases hAt
 
-private theorem returnMachine_step_preserves_noFailure
+private theorem returnMachine_step_preserves_noFailure {reuse : Bool}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts} {cache : CacheProjection}
     {trap : Nat → Wasm.Store Host → HostedOutcome}
     (_adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     {k : Nat} {st next : StructuredWasmState Host}
     (hReady : st.store.host.failure? = none)
     (hStep : returnMachine cache trap target.wasmModule hosts.env k st = .inr next) :
@@ -4291,12 +4342,12 @@ private theorem returnMachine_step_preserves_noFailure
       | _ => rw [hExec] at hStep; cases hStep
     · cases hStep
 
-private theorem returnMachine_stop_extends_trace
+private theorem returnMachine_stop_extends_trace {reuse : Bool}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts} {cache : CacheProjection}
     {trap : Nat → Wasm.Store Host → HostedOutcome}
     (_adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (trapTrace : TrapPreservesTrace trap)
     {k : Nat} {st : StructuredWasmState Host} {raw : HostedOutcome}
     (hStop : returnMachine cache trap target.wasmModule hosts.env k st = .inl raw) :
@@ -4436,11 +4487,11 @@ private theorem returnMachine_stop_extends_trace
           simp [Behavior.finiteTrace?, hostedTrace]
     · cases hStop; simp [Behavior.finiteTrace?, hostedTrace]
 
-private theorem target_exhausted_validCut
+private theorem target_exhausted_validCut {reuse : Bool}
     {hosts : FirTalos.Concrete.ResolvedHosts} {f : Wasm.Function}
     (services : HostServices) (tgt : TargetOracle)
     (art : HostedArtifact) (expSym : HostedExport) (init : TargetInit)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (hInitReady : (initializeInstance art init (services.externals tgt)).host.failure? = none)
     (ordinary : OrdinaryTraps (services.trap tgt))
@@ -4449,7 +4500,7 @@ private theorem target_exhausted_validCut
         art.adapted.wasmModule hosts.env)
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) k =
       .inl (.exhausted tTr tW wit)) :
-    (hostedModel services).ValidCut tgt art expSym init
+    (hostedModelIn reuse services).ValidCut tgt art expSym init
       (tTr.filterMap (services.observe tgt)) tW wit := by
   let store0 := initializeInstance art init (services.externals tgt)
   let initFrame := entryFrame store0 f init
@@ -4591,27 +4642,26 @@ private theorem target_exhausted_validCut
       ⟨s_m, locals, rest, id, imp, trapStore, msg, hPath, hCtrl, hImp, hExec⟩, hClass, rfl⟩
 
 /-- Convenience lemma: under `resolveHosts = .ok hosts`, `selected`, and
-`store0.host.failure? = none`, `(hostedModel services).Behaves` is equivalent to
+`store0.host.failure? = none`, `(hostedModelIn reuse services).Behaves` is equivalent to
 a `TraceRuns` on `returnMachine (readInstance art init) (services.trap tgt)`. -/
-theorem hostedModel_behaves_iff
+theorem hostedModel_behaves_iff {reuse : Bool}
     {hosts : FirTalos.Concrete.ResolvedHosts} {f : Wasm.Function}
     (services : HostServices) (tgt : TargetOracle)
     (art : HostedArtifact) (expSym : HostedExport)
     (init : TargetInit)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (hReady : (initializeInstance art init (services.externals tgt)).host.failure? = none)
     (out : TargetBehavior) :
-    (hostedModel services).Behaves tgt art expSym init out ↔
+    (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
       ∃ raw,
         TraceRuns (returnMachine (readInstance art init) (services.trap tgt)
             art.adapted.wasmModule hosts.env)
           hostedTrace hostedWorld
           (entryFrame (initializeInstance art init (services.externals tgt)) f init) raw ∧
         out = keepHost init (filterMapEvents (services.observe tgt) init.world raw) := by
-  have resolvedIn : FirTalos.Concrete.resolveHostsIn false art.symbolic = .ok hosts := resolved
-  simp only [TargetModel.Behaves, hostedModel, hostedModelIn, instanceRunsIn, hReady, Option.isSome_none,
-    Bool.false_eq_true, ↓reduceIte, rawAtIn, resolvedIn, selected]
+  simp only [TargetModel.Behaves, hostedModelIn, instanceRunsIn, hReady, Option.isSome_none,
+    Bool.false_eq_true, ↓reduceIte, rawAtIn, resolved, selected]
   constructor
   · rintro ⟨_, ⟨raw, hRun, rfl⟩, rfl⟩; exact ⟨raw, hRun, rfl⟩
   · rintro ⟨raw, hRun, rfl⟩; exact ⟨_, ⟨raw, hRun, rfl⟩, rfl⟩
@@ -4619,7 +4669,7 @@ theorem hostedModel_behaves_iff
 /-- Core of `general_behavior` parameterized directly over `art : HostedArtifact`,
 using `WithinBudget` and `filterMapEvents` (`HostServices.observe : ... → Option Observed`),
 requiring ONLY `Accepted` (ZERO `NoFault` / `checkOwnership`!). -/
-private theorem general_behavior_core
+private theorem general_behavior_core {reuse : Bool}
     {mod : Spec.Module} {entry : Name}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -4630,7 +4680,7 @@ private theorem general_behavior_core
     (art : HostedArtifact) (expSym : HostedExport)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (hInitReady : (initializeInstance art init (services.externals tgt)).host.failure? = none)
     (hTrace : input.rt.trace = #[])
@@ -4638,10 +4688,10 @@ private theorem general_behavior_core
     (hOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (st0 : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
-      (entryFrame (initializeInstance art init (services.externals tgt)) f init))
+      (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse)
     (openObs : OpenStepObligations mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
-      (entryFrame (initializeInstance art init (services.externals tgt)) f init)) :
+      (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) :
     (∃ (finalN : Nat) (finalRt : Spec.Runtime .bits32) (v : Spec.Value .bits32)
         (c : ConcreteValue) (am' : AddrMap) (finalStore : Wasm.Store Host),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -4653,9 +4703,9 @@ private theorem general_behavior_core
       CacheView (instanceSlots art) am' finalRt.globals (readInstance art init finalStore) ∧
       (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt) ∧
       am0.Extends am' ∧
-      HeapRel tables finalRt.heap finalStore.host.runtime.heap am' ∧
+      MemRel reuse tables finalRt.heap finalStore.host.runtime.heap am' ∧
       SpecValueRel am' c v ∧
-      ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = .terminates (finalStore.host.runtime.trace.filterMap (services.observe tgt))
           finalRt.world
           ⟨⟨⟨finalStore.host.runtime.heap, readInstance art init finalStore⟩, c⟩,
@@ -4668,7 +4718,7 @@ private theorem general_behavior_core
       TraceRel Eq
         (finalTgtTr.filterMap (services.observe tgt))
         (publicObservedTrace mod finalTr) ∧
-      ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = .definedFail (finalTgtTr.filterMap (services.observe tgt)) finalWorld why) ∨
     (∃ (srcN : Nat) (srcSt : Spec.State .bits32) (witness : ExhaustionWitness),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -4677,25 +4727,25 @@ private theorem general_behavior_core
         (∀ n s, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
           (Spec.start mod entry input.args input.rt) n = .inr s →
           heapBytes s.rt.heap + traceBytes s.rt.trace ≤ floorBytes) → False) ∧
-      (hostedModel services).ValidCut tgt art expSym init
+      (hostedModelIn reuse services).ValidCut tgt art expSym init
         (publicObservedTrace mod srcSt.rt.trace) srcSt.rt.world witness ∧
-      ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = .exhausted (publicObservedTrace mod srcSt.rt.trace) srcSt.rt.world witness) ∨
     (∃ (faultN : Nat) (faultTr : Array (Spec.Event .bits32)),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong faultTr) ∧
       (OrdinaryTraps (services.trap tgt) →
         TrapPreservesTrace (services.trap tgt) →
-        ∀ out, (hostedModel services).Behaves tgt art expSym init out →
-          Behavior.MatchesWrongPrefix Eq ((hostedModel services).ValidCut tgt art expSym init)
+        ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out →
+          Behavior.MatchesWrongPrefix Eq ((hostedModelIn reuse services).ValidCut tgt art expSym init)
             out (publicObservedTrace mod faultTr))) ∨
     (∃ (tr : Array Observed) (w : Nat),
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input (.silentDiverges tr w) ∧
-      ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = .silentDiverges tr w) ∨
     (∃ (stream : Nat → Observed),
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input (.reacts stream) ∧
-      ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = .reacts stream) := by
   let store0 := initializeInstance art init (services.externals tgt)
   let initFrame := entryFrame store0 f init
@@ -4707,7 +4757,7 @@ private theorem general_behavior_core
   have law := targetTraceStepLaw (terminal := readReturn (readInstance art init))
     (classifyTrap := classifyHeapTrap (viewEvents id) (services.trap tgt)) imported
   let St := SimStateRel mod entry art tables hosts services oracle tgt
-    caches closureCands CustomFrame budgetGuard input init am0 initFrame
+    caches closureCands CustomFrame budgetGuard input init am0 initFrame reuse
   let Done :=
     Sum
       (Sum
@@ -4721,7 +4771,7 @@ private theorem general_behavior_core
           CacheView (instanceSlots art) p.2.2.2.2.2.1 p.2.2.1.globals (readInstance art init p.2.2.2.2.2.2) ∧
           (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle p.2.2.1) ∧
           am0.Extends p.2.2.2.2.2.1 ∧
-          HeapRel tables p.2.2.1.heap p.2.2.2.2.2.2.host.runtime.heap p.2.2.2.2.2.1 ∧
+          MemRel reuse tables p.2.2.1.heap p.2.2.2.2.2.2.host.runtime.heap p.2.2.2.2.2.1 ∧
           SpecValueRel p.2.2.2.2.2.1 p.2.2.2.2.1 p.2.2.2.1 ∧
           atTime stepper initFrame p.2.1 =
             .inl (.terminates p.2.2.2.2.2.2.host.runtime.trace p.2.2.2.2.2.2.host.runtime.world
@@ -4783,7 +4833,7 @@ private theorem general_behavior_core
         (fun cur' _ _ _ => .inr cur'))
   let seq : Nat → Sum Done St := fun k => Nat.rec (.inr st0) (fun _ acc => advance acc) k
   have hBehavesOfAtTime : ∀ {k b}, atTime stepper initFrame k = .inl b →
-      ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = keepHost init (filterMapEvents (services.observe tgt) init.world b) := by
     intro k b hStop out
     rw [hostedModel_behaves_iff services tgt art expSym init resolved selected hInitReady]
@@ -4921,7 +4971,7 @@ private theorem general_behavior_core
               obtain ⟨hEmitsAt, _⟩ := hOut
               have hAtT : states tTime = tSt := Sum.inr.inj ((hPath.atTime_eq tTime).symm.trans hTAt)
               rw [← hMapPre]
-              exact filterMapEvents_matchesPrefix init ((hostedModel services).ValidCut tgt art expSym init)
+              exact filterMapEvents_matchesPrefix init ((hostedModelIn reuse services).ValidCut tgt art expSym init)
                 (services.observe tgt) (fun i hi => by
                   have hEv := hEmitsAt tTime i (by rw [hAtT]; exact hi)
                   rw [hAtT] at hEv; exact hEv)
@@ -5027,7 +5077,7 @@ private theorem general_behavior_core
     obtain ⟨rawTgt, hTgtOut⟩ := traceOutcome_total hTPath hostedTrace hostedWorld law
     have hTgtRuns : TraceRuns stepper hostedTrace hostedWorld initFrame rawTgt :=
       .infinite hTPath hTgtOut
-    have hTgtUnique : ∀ out, (hostedModel services).Behaves tgt art expSym init out ↔
+    have hTgtUnique : ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = keepHost init (filterMapEvents (services.observe tgt) init.world rawTgt) := by
       intro out
       rw [hostedModel_behaves_iff services tgt art expSym init resolved selected hInitReady]
@@ -5446,7 +5496,7 @@ private theorem general_behavior_core
 /-- **Hosted Wave 5 general 6-way behavioral theorem (`general_behavior`):**
 Given any starting matched `SimStateRel` `st0` and `OpenStepObligations`, under
 `Accepted` alone (NO `NoFault` / `checkOwnership` and NO `OrdinaryTraps`), the
-target run on `hostedModel services` matches the source run in ALL six cases:
+target run on `hostedModelIn reuse services` matches the source run in ALL six cases:
 1. Terminates with matching public trace, world, caches, `GenuineCaches`, `HeapRel`, and return value.
 2. Defined failure (`definedFail`) with matching public trace, world, and failure.
 3. Genuine heap exhaustion cut (`ValidCut`), ruled out under `WithinBudget` + `Hosts` + `Frugal` +
@@ -5455,7 +5505,7 @@ target run on `hostedModel services` matches the source run in ALL six cases:
    behavior under `OrdinaryTraps (services.trap tgt)` and `TrapPreservesTrace (services.trap tgt)`.
 5. Silently diverges with matching public trace and world (including infinite hidden-event tails).
 6. Reactively diverges with matching infinite public event stream! -/
-theorem general_behavior
+theorem general_behavior {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -5466,7 +5516,7 @@ theorem general_behavior
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (selected : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f)
     (hInitReady : (initializeInstance art.artifact init (services.externals tgt)).host.failure? = none)
     (hTrace : input.rt.trace = #[])
@@ -5474,10 +5524,10 @@ theorem general_behavior
     (hOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (st0 : SimStateRel mod entry art.artifact tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
-      (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init))
+      (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse)
     (openObs : OpenStepObligations mod entry art.artifact tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
-      (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) :
+      (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) :
     (∃ (finalN : Nat) (finalRt : Spec.Runtime .bits32) (v : Spec.Value .bits32)
         (c : ConcreteValue) (am' : AddrMap) (finalStore : Wasm.Store Host),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -5489,9 +5539,9 @@ theorem general_behavior
       CacheView (instanceSlots art.artifact) am' finalRt.globals (readInstance art.artifact init finalStore) ∧
       (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt) ∧
       am0.Extends am' ∧
-      HeapRel tables finalRt.heap finalStore.host.runtime.heap am' ∧
+      MemRel reuse tables finalRt.heap finalStore.host.runtime.heap am' ∧
       SpecValueRel am' c v ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out ↔
         out = .terminates (finalStore.host.runtime.trace.filterMap (services.observe tgt))
           finalRt.world
           ⟨⟨⟨finalStore.host.runtime.heap, readInstance art.artifact init finalStore⟩, c⟩,
@@ -5504,7 +5554,7 @@ theorem general_behavior
       TraceRel Eq
         (finalTgtTr.filterMap (services.observe tgt))
         (publicObservedTrace mod finalTr) ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out ↔
         out = .definedFail (finalTgtTr.filterMap (services.observe tgt)) finalWorld why) ∨
     (∃ (srcN : Nat) (srcSt : Spec.State .bits32) (witness : ExhaustionWitness),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -5513,26 +5563,26 @@ theorem general_behavior
         (∀ n s, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
           (Spec.start mod entry input.args input.rt) n = .inr s →
           heapBytes s.rt.heap + traceBytes s.rt.trace ≤ floorBytes) → False) ∧
-      (hostedModel services).ValidCut tgt art.artifact art.exportSymbol init
+      (hostedModelIn reuse services).ValidCut tgt art.artifact art.exportSymbol init
         (publicObservedTrace mod srcSt.rt.trace) srcSt.rt.world witness ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out ↔
         out = .exhausted (publicObservedTrace mod srcSt.rt.trace) srcSt.rt.world witness) ∨
     (∃ (faultN : Nat) (faultTr : Array (Spec.Event .bits32)),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong faultTr) ∧
       (OrdinaryTraps (services.trap tgt) →
         TrapPreservesTrace (services.trap tgt) →
-        ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out →
+        ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out →
           Behavior.MatchesWrongPrefix Eq
-            ((hostedModel services).ValidCut tgt art.artifact art.exportSymbol init)
+            ((hostedModelIn reuse services).ValidCut tgt art.artifact art.exportSymbol init)
             out (publicObservedTrace mod faultTr))) ∨
     (∃ (tr : Array Observed) (w : Nat),
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input (.silentDiverges tr w) ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out ↔
         out = .silentDiverges tr w) ∨
     (∃ (stream : Nat → Observed),
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input (.reacts stream) ∧
-      ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
+      ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out ↔
         out = .reacts stream) :=
   general_behavior_core art.artifact art.exportSymbol accepted admissible resolved
     selected hInitReady hTrace hArgs hOwned st0 openObs
@@ -6057,7 +6107,7 @@ theorem owned_return_of_accepted_any
                         exact owned_return_of_accepted accepted found hRegular repr entryArgs initial
                           admissible reached hHasTy
 
-private theorem general_refines_artifact_core
+private theorem general_refines_artifact_core {reuse : Bool}
     {mod : Spec.Module} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6067,7 +6117,7 @@ private theorem general_refines_artifact_core
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (services : HostServices) (tgt : TargetOracle)
     {src : SourceInput} {dst : TargetInit} {am0 : AddrMap}
@@ -6076,23 +6126,23 @@ private theorem general_refines_artifact_core
         (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr)) →
       OrdinaryTraps (services.trap tgt) ∧ TrapPreservesTrace (services.trap tgt))
     (legal : LegalInput mod entry (instanceSlots art) oracle
-      (HeapRel (ClosureTables.ofModule art.symbolic)) HostedAbiMatches abi src)
-    (related : StateRel (HeapRel (ClosureTables.ofModule art.symbolic))
+      (MemRel reuse (ClosureTables.ofModule art.symbolic)) HostedAbiMatches abi src)
+    (related : StateRel (MemRel reuse (ClosureTables.ofModule art.symbolic))
       am0 src.rt dst.state src.base dst.hostAddrs)
     (hInitReady : (initializeInstance art dst (services.externals tgt)).host.failure? = none)
     (st0 : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst))
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     (openObs : OpenStepObligations mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst))
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     {out : TargetBehavior}
-    (run : (hostedModel services).Behaves tgt art expSym dst out) :
+    (run : (hostedModelIn reuse services).Behaves tgt art expSym dst out) :
     ∃ sBeh,
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry src sBeh ∧
       Behavior.Refines Eq
-        (ResultRel mod oracle (HeapRel (ClosureTables.ofModule art.symbolic)))
-        ((hostedModel services).ValidCut tgt art expSym dst) out sBeh := by
+        (ResultRel mod oracle (MemRel reuse (ClosureTables.ofModule art.symbolic)))
+        ((hostedModelIn reuse services).ValidCut tgt art expSym dst) out sBeh := by
   rcases general_behavior_core art expSym accepted admissible resolved
       selected hInitReady legal.trace legal.args legal.owned st0 openObs with
     ⟨finalN, finalRt, v, c, am', finalStore, final, hTr, hW, hCaches, hGenuine, hExt, fHeap, fVal, runs⟩ |
@@ -6391,7 +6441,7 @@ THE real base theorem of Part 1! Proves per-input refinement on raw pre-tail-cal
 alone (NO `checkOwnership`/`NoFault`, NO `Frugal`, NO `ownedReturn`, and NO assumption
 that a second `CompiledArtifact` exists!). Composes directly with `TailCallRefinement`
 and `ExportRoutingRefinement`. -/
-theorem general_refines_artifact
+theorem general_refines_artifact {reuse : Bool}
     {mod : Spec.Module} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6401,30 +6451,30 @@ theorem general_refines_artifact
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (services : HostServices) (tgt : TargetOracle)
     (ordinary : OrdinaryTraps (services.trap tgt))
     (trapTrace : TrapPreservesTrace (services.trap tgt))
     {src : SourceInput} {dst : TargetInit} {am0 : AddrMap}
     (legal : LegalInput mod entry (instanceSlots art) oracle
-      (HeapRel (ClosureTables.ofModule art.symbolic)) HostedAbiMatches abi src)
-    (related : StateRel (HeapRel (ClosureTables.ofModule art.symbolic))
+      (MemRel reuse (ClosureTables.ofModule art.symbolic)) HostedAbiMatches abi src)
+    (related : StateRel (MemRel reuse (ClosureTables.ofModule art.symbolic))
       am0 src.rt dst.state src.base dst.hostAddrs)
     (hInitReady : (initializeInstance art dst (services.externals tgt)).host.failure? = none)
     (st0 : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst))
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     (openObs : OpenStepObligations mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst))
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     {out : TargetBehavior}
-    (run : (hostedModel services).Behaves tgt art expSym dst out) :
+    (run : (hostedModelIn reuse services).Behaves tgt art expSym dst out) :
     ∃ sBeh,
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry src sBeh ∧
       Behavior.Refines Eq
-        (ResultRel mod oracle (HeapRel (ClosureTables.ofModule art.symbolic)))
-        ((hostedModel services).ValidCut tgt art expSym dst) out sBeh :=
+        (ResultRel mod oracle (MemRel reuse (ClosureTables.ofModule art.symbolic)))
+        ((hostedModelIn reuse services).ValidCut tgt art expSym dst) out sBeh :=
   general_refines_artifact_core art expSym abi accepted admissible resolved selected
     services tgt (fun _ => ⟨ordinary, trapTrace⟩) legal related hInitReady st0 openObs run
 
@@ -6433,7 +6483,7 @@ Proves absence of heap exhaustion on a raw `(art : HostedArtifact) (expSym : Hos
 for ANY frugal admissible source oracle `frugalOracle` at `ClosureTables.ofModule art.symbolic`
 (requires NO `GenuineCaches mod frugalOracle src.rt`!). Used as Run 2 in two-run
 `general_meetsContract`, tied to Run 1 by target determinism. -/
-theorem general_noExhaustion
+theorem general_noExhaustion {reuse : Bool}
     {mod : Spec.Module} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6443,7 +6493,7 @@ theorem general_noExhaustion
     (art : HostedArtifact) (expSym : HostedExport)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (services : HostServices) (tgt : TargetOracle)
     {src : SourceInput} {dst : TargetInit} {am0 : AddrMap}
@@ -6456,17 +6506,17 @@ theorem general_noExhaustion
     (hInitReady : (initializeInstance art dst (services.externals tgt)).host.failure? = none)
     (st0 : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services frugalOracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst))
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     (openObs : OpenStepObligations mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services frugalOracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst))
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness}
     (noExhaustOnSourceFault :
       ∀ {faultN : Nat} {faultTr : Array (Spec.Event .bits32)},
         Spec.atTime mod (Spec.stickyRcPolicy .bits32) frugalOracle
           (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr) →
-        ¬ (hostedModel services).Behaves tgt art expSym dst (.exhausted tr w ev))
-    (exhausted : (hostedModel services).Behaves tgt art expSym dst (.exhausted tr w ev)) :
+        ¬ (hostedModelIn reuse services).Behaves tgt art expSym dst (.exhausted tr w ev))
+    (exhausted : (hostedModelIn reuse services).Behaves tgt art expSym dst (.exhausted tr w ev)) :
     False := by
   rcases general_behavior_core art expSym accepted admissible resolved selected
       hInitReady hTrace hArgs hOwned st0 openObs with
@@ -6484,9 +6534,9 @@ theorem general_noExhaustion
   · cases (runs _).mp exhausted
 
 /-- **Tier-1 `ArtifactRefines` (`general_artifactRefines`):**
-Proves the `ArtifactRefines` component of `MeetsContract (hostedModel services) art oracle tgt`
+Proves the `ArtifactRefines` component of `MeetsContract (hostedModelIn reuse services) art oracle tgt`
 for a Tier-1 accepted entry, given the entry relation, open cases, host resolution and trap laws. -/
-theorem general_artifactRefines
+theorem general_artifactRefines {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6496,7 +6546,7 @@ theorem general_artifactRefines
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (services : HostServices) (tgt : TargetOracle)
     (ordinary : OrdinaryTraps (services.trap tgt))
     (trapTrace : TrapPreservesTrace (services.trap tgt))
@@ -6507,7 +6557,7 @@ theorem general_artifactRefines
         Spec.EntryArgs mod entry input.args input.base →
         Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base →
         init.world = input.rt.world →
-        StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
+        StateRel (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic))
           am0 input.rt init.state input.base init.hostAddrs →
         TraceRel (SpecValueRel am0) init.args input.args →
         CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
@@ -6515,30 +6565,30 @@ theorem general_artifactRefines
           (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services oracle tgt caches closureCands CustomFrame budgetGuard input init am0
-          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) ∧
+          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) ∧
         Nonempty (OpenStepObligations mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services oracle tgt caches closureCands CustomFrame budgetGuard input init am0
-          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init))) :
+          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse)) :
     ArtifactRefines art Eq
-      (ResultRel mod oracle ((hostedModel services).HeapRel art.artifact))
-      ((hostedModel services).ValidCut tgt art.artifact art.exportSymbol)
-      (LegalInput mod entry ((hostedModel services).slots art.artifact) oracle
-        ((hostedModel services).HeapRel art.artifact) (hostedModel services).AbiMatches)
-      (RelatedStart ((hostedModel services).HeapRel art.artifact))
+      (ResultRel mod oracle ((hostedModelIn reuse services).HeapRel art.artifact))
+      ((hostedModelIn reuse services).ValidCut tgt art.artifact art.exportSymbol)
+      (LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) oracle
+        ((hostedModelIn reuse services).HeapRel art.artifact) (hostedModelIn reuse services).AbiMatches)
+      (RelatedStart ((hostedModelIn reuse services).HeapRel art.artifact))
       (SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry)
-      ((hostedModel services).Behaves tgt) := by
+      ((hostedModelIn reuse services).Behaves tgt) := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  change ArtifactRefines art Eq (ResultRel mod oracle (LiveMappedHeapRel tables)) _
-    (LegalInput mod entry ((hostedModel services).slots art.artifact) oracle
-      (LiveMappedHeapRel tables) (hostedModel services).AbiMatches)
-    (RelatedStart (LiveMappedHeapRel tables)) _ _
-  rw [live_artifact_iff]
+  change ArtifactRefines art Eq (ResultRel mod oracle (hostHeapRel reuse tables)) _
+    (LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) oracle
+      (hostHeapRel reuse tables) (hostedModelIn reuse services).AbiMatches)
+    (RelatedStart (hostHeapRel reuse tables)) _ _
+  rw [(hostMapped reuse tables).artifact_iff]
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨?_, ?_, ?_⟩
   · intro src legal
-    exact relatedStart_exists (fun h live => HeapRel.mapped h live) art src legal
+    exact relatedStart_exists (fun h live => HeapRel.mapped h.heap live) art src legal
   · intro src dst legal start
-    obtain ⟨b, runs⟩ := (hostedModel services).total tgt art.artifact art.exportSymbol dst
+    obtain ⟨b, runs⟩ := (hostedModelIn reuse services).total tgt art.artifact art.exportSymbol dst
     exact ⟨_, b, runs, rfl⟩
   · intro src dst legal start out run
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
@@ -6552,26 +6602,34 @@ theorem general_artifactRefines
       legal related hInitReady st0 openObs run
 
 /-- Unconditional `ValidCutIsReal` for any hosted compiled artifact. -/
-theorem general_validCutIsReal
+theorem general_validCutIsReal {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (services : HostServices) (oracle : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
     ValidCutIsReal art
-      ((hostedModel services).ValidCut tgt art.artifact art.exportSymbol)
-      (LegalInput mod entry ((hostedModel services).slots art.artifact) oracle
-        ((hostedModel services).HeapRel art.artifact) (hostedModel services).AbiMatches)
-      (RelatedStart ((hostedModel services).HeapRel art.artifact))
-      ((hostedModel services).Behaves tgt) := by
+      ((hostedModelIn reuse services).ValidCut tgt art.artifact art.exportSymbol)
+      (LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) oracle
+        ((hostedModelIn reuse services).HeapRel art.artifact) (hostedModelIn reuse services).AbiMatches)
+      (RelatedStart ((hostedModelIn reuse services).HeapRel art.artifact))
+      ((hostedModelIn reuse services).Behaves tgt) := by
   intro _ _ _ _ _ _ _ cut
   exact hostedModel.cut_real cut
 
+private theorem resolveHostsIn_of_accepted {reuse : Bool} {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    (accepted : Accepted mod entry) (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
+    ∃ hosts, FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts := by
+  obtain ⟨hosts, resolved⟩ := FirTalos.HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted art
+  cases reuse
+  · exact ⟨hosts, resolved⟩
+  · exact FirTalos.Concrete.resolveHosts_reuse resolved
+
 /-- **Hosted Wave 5 v3 general two-run contract theorem (`general_meetsContract`):**
-Universally quantified `MeetsContract (hostedModel services) art oracle tgt`
+Universally quantified `MeetsContract (hostedModelIn reuse services) art oracle tgt`
 with `Accepted`, the open cases and the additional hypotheses below.
 - **Run 1** runs the simulation on the caller's `oracle` (possibly non-frugal) to prove
   `ArtifactRefines` (using `CacheView.result` + `legal.caches`).
 - **Run 2** runs the simulation on the frugal oracle from `headroom` (without needing
-  `GenuineCaches` for that oracle) with `budgetGuard := Frugal mod (LiveMappedHeapRel tables) srcOracle tgt`
+  `GenuineCaches` for that oracle) with `budgetGuard := Frugal mod (hostHeapRel reuse tables) srcOracle tgt`
   to prove `NoExhaustionWithinHeadroom`; target determinism ties both runs to the same behavior.
 
 The checked compilation supplies the resolver and its exact result to `initAndObs`.
@@ -6585,7 +6643,7 @@ The six remaining hypotheses beyond `Contract.Correct` are
 6. `initAndObs`: entry-frame `SimStateRel` and `OpenStepObligations`; the compiled cache
    rows, physical image and initialization readiness follow from the legal input.
    for any admissible source oracle. -/
-theorem general_meetsContract
+theorem general_meetsContract {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
@@ -6599,25 +6657,25 @@ theorem general_meetsContract
     (trapTrace : TrapPreservesTrace (services.trap tgt))
     (headroomFrugal :
       ∀ {src : SourceInput} {dst : TargetInit},
-        (hostedModel services).FitsHeadroom tgt mod entry src dst →
+        (hostedModelIn reuse services).FitsHeadroom tgt mod entry src dst →
         ∃ frugalOracle,
           Spec.ExternalOracle.Admissible mod frugalOracle ∧
-          Frugal mod (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) frugalOracle tgt ∧
+          Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) frugalOracle tgt ∧
           SmallRun mod frugalOracle entry src)
     (noExhaustOnSourceFault :
       ∀ {srcOracle : Spec.ExternalOracle .bits32} {src : SourceInput} {dst : TargetInit}
         {faultN : Nat} {faultTr : Array (Spec.Event .bits32)}
         {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness},
         Spec.ExternalOracle.Admissible mod srcOracle →
-        Frugal mod (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
+        Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
         WithinCharge dst.state.mem src.rt.heap →
         SmallRun mod srcOracle entry src →
         Spec.atTime mod (Spec.stickyRcPolicy .bits32) srcOracle
           (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr) →
-        ¬ (hostedModel services).Behaves tgt art.artifact art.exportSymbol dst (.exhausted tr w ev))
+        ¬ (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol dst (.exhausted tr w ev))
     (initAndObs :
       ∀ {hosts : FirTalos.Concrete.ResolvedHosts},
-      FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts →
+      FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts →
       ∀ (srcOracle : Spec.ExternalOracle .bits32)
         (input : SourceInput) (init : TargetInit) (am0 : AddrMap) (f : Wasm.Function),
         NoSimpleGround mod →
@@ -6627,7 +6685,7 @@ theorem general_meetsContract
         Spec.EntryArgs mod entry input.args input.base →
         Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base →
         init.world = input.rt.world →
-        StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
+        StateRel (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic))
           am0 input.rt init.state input.base init.hostAddrs →
         TraceRel (SpecValueRel am0) init.args input.args →
         CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
@@ -6635,17 +6693,17 @@ theorem general_meetsContract
           (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame
-          (Frugal mod (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
+          (Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
           input init am0
-          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) ∧
+          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) ∧
         Nonempty (OpenStepObligations mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame
-          (Frugal mod (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
+          (Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
           input init am0
-          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init))) :
-    MeetsContract (hostedModel services) art oracle tgt := by
+          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse)) :
+    MeetsContract (hostedModelIn reuse services) art oracle tgt := by
   obtain ⟨hosts, resolved⟩ :=
-    FirTalos.HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted art
+    resolveHostsIn_of_accepted (reuse := reuse) accepted art
   let tables := ClosureTables.ofModule art.artifact.symbolic
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨general_artifactRefines art accepted admissible resolved services tgt ordinary trapTrace
@@ -6655,8 +6713,8 @@ theorem general_meetsContract
   -- Run 2: frugal oracle from `headroom`, tied to the target behavior via determinism!
   intro src dst legal start headroom tr w ev exhausted
   have legal' : LegalInput mod entry (instanceSlots art.artifact) oracle
-      (HeapRel tables) HostedAbiMatches art.abi src := live_legal_iff.mp legal
-  have start' : RelatedStart (HeapRel tables) art src dst := (live_start_iff legal').mp start
+      (MemRel reuse tables) HostedAbiMatches art.abi src := (hostMapped reuse tables).legal_iff.mp legal
+  have start' : RelatedStart (MemRel reuse tables) art src dst := ((hostMapped reuse tables).start_iff legal').mp start
   obtain ⟨hWorld, am0, related, hArgs⟩ := start'
   have hWithin : WithinCharge dst.state.mem src.rt.heap := headroom.1
   obtain ⟨frugalOracle, hAdm2, hFrugal2, hSmall2⟩ := headroomFrugal headroom
@@ -6674,7 +6732,7 @@ theorem general_meetsContract
 /-- Convenience two-run corollary for `Spec.checkOwnership`-checked programs with
 no external-call headroom dependence (`budgetGuard := True`): discharges
 `noExhaustOnSourceFault`, `ordinary`, `trapTrace`, `headroomFrugal`, AND `noGround`! -/
-theorem general_meetsContract_of_checkOwnership
+theorem general_meetsContract_of_checkOwnership {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6684,7 +6742,7 @@ theorem general_meetsContract_of_checkOwnership
     (accepted : Accepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (services : HostServices) (tgt : TargetOracle)
     (initAndObs :
       ∀ (srcOracle : Spec.ExternalOracle .bits32)
@@ -6695,7 +6753,7 @@ theorem general_meetsContract_of_checkOwnership
         Spec.EntryArgs mod entry input.args input.base →
         Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base →
         init.world = input.rt.world →
-        StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
+        StateRel (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic))
           am0 input.rt init.state input.base init.hostAddrs →
         TraceRel (SpecValueRel am0) init.args input.args →
         CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
@@ -6703,19 +6761,19 @@ theorem general_meetsContract_of_checkOwnership
           (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame True input init am0
-          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) ∧
+          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) ∧
         Nonempty (OpenStepObligations mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame True input init am0
-          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init))) :
-    MeetsContract (hostedModel services) art oracle tgt := by
+          (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse)) :
+    MeetsContract (hostedModelIn reuse services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply ((hostMapped reuse tables).meets_contract_iff (hostedModelIn reuse services) art rfl oracle tgt).mpr
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
   · intro src legal
-    exact relatedStart_exists (fun h live => HeapRel.mapped h live) art src legal
+    exact relatedStart_exists (fun h live => HeapRel.mapped h.heap live) art src legal
   · intro src dst legal start
-    obtain ⟨b, runs⟩ := (hostedModel services).total tgt art.artifact art.exportSymbol dst
+    obtain ⟨b, runs⟩ := (hostedModelIn reuse services).total tgt art.artifact art.exportSymbol dst
     exact ⟨_, b, runs, rfl⟩
   · intro src dst legal start out run
     have safe := noFault_of_checkOwnership strict legal.args legal.owned legal.trace admissible
