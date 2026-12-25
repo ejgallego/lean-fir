@@ -109,13 +109,19 @@ theorem eliminateDirectSelfCalls_module_eq
     cases h
     simp [hFns]
 
+theorem resolveHostsIn_eliminateDirectSelfCalls (reuse : Bool)
+    {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
+    (h : eliminateDirectSelfCalls m true = .ok res) :
+    FirTalos.Concrete.resolveHostsIn reuse res.module = FirTalos.Concrete.resolveHostsIn reuse m := by
+  obtain ⟨hIn, hOut, hMod⟩ := eliminateDirectSelfCalls_module_eq h
+  unfold FirTalos.Concrete.resolveHostsIn
+  rw [hIn, hOut, hMod]
+
 theorem resolveHosts_eliminateDirectSelfCalls
     {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
     (h : eliminateDirectSelfCalls m true = .ok res) :
-    FirTalos.Concrete.resolveHosts res.module = FirTalos.Concrete.resolveHosts m := by
-  obtain ⟨hIn, hOut, hMod⟩ := eliminateDirectSelfCalls_module_eq h
-  unfold FirTalos.Concrete.resolveHosts FirTalos.Concrete.resolveHostsIn
-  rw [hIn, hOut, hMod]
+    FirTalos.Concrete.resolveHosts res.module = FirTalos.Concrete.resolveHosts m :=
+  resolveHostsIn_eliminateDirectSelfCalls false h
 
 theorem findIdx_map_eq {α β : Type} (xs : Array α) (g : α → β) (p : β → Bool) (q : α → Bool)
     (hpq : ∀ x, p (g x) = q x) :
@@ -392,16 +398,69 @@ structure AdaptedTailCallAlignment
              [.loop 0 0 (if functionBodyFallsThrough f then postBody ++ [.ret] else postBody)] ++
                functionTerminal res.module (rewriteFunction f).1))
 
-theorem adapt_eliminateDirectSelfCalls
+/-- The exact target module assembled by `adapt` after function translation.
+Its validation is deliberately not included. -/
+def adaptedWasmLayout (source : Fir.Wasm.Module) (spell : Name → String)
+    (functions : List Wasm.Function) : Wasm.Module := {
+  funcs := functions
+  imports := source.imports.toList.map importDecl
+  exports := source.exports.toList.filterMap fun name =>
+    (source.functions.findIdx? (·.name == name)).map fun index =>
+      { name := spell name, funcIdx := source.imports.size + index : Wasm.Export }
+  memory := source.memory.map fun memory =>
+    { pagesMin := memory.pagesMin
+      pagesMax := memory.pagesMax
+      data := source.dataSegments.toList.map dataSegment }
+  memoryExports := source.memory.toList.filterMap fun memory =>
+    memory.exportName.map fun name => (name, 0)
+  globals := globalDecls source
+}
+
+def adaptedSourceMap (source : Fir.Wasm.Module) : SourceMap := {
+  functionOrigins :=
+    source.imports.map (FunctionOrigin.import ·.key) ++
+    source.functions.map (FunctionOrigin.definition ·.name)
+}
+
+/-- Module layout exposed by translation, independent of whether Talos accepts
+its resulting physical module. -/
+def AdaptedLayout (source : Fir.Wasm.Module) (spell : Name → String)
+    (adapted : AdaptedModule) : Prop :=
+  ∃ functions : List Wasm.Function,
+    source.functions.toList.mapM (function source) = .ok functions ∧
+    adapted.wasmModule = adaptedWasmLayout source spell functions ∧
+    adapted.sourceMap = adaptedSourceMap source
+
+private theorem sourceMap_of_adapt {source : Fir.Wasm.Module} {spell : Name → String}
+    {adapted : AdaptedModule} (ok : FirTalos.adapt source spell = .ok adapted) :
+    adapted.sourceMap = adaptedSourceMap source := by
+  unfold FirTalos.adapt at ok
+  cases hv : validateModule source <;> simp [hv, Bind.bind, Except.bind] at ok
+  cases hf : source.functions.toList.mapM (function source) <;> simp [hf] at ok
+  split at ok
+  · simp [pure, Except.pure] at ok
+    subst adapted
+    rfl
+  · simp at ok
+
+theorem layout_of_adapt {source : Fir.Wasm.Module} {spell : Name → String}
+    {adapted : AdaptedModule} (ok : FirTalos.adapt source spell = .ok adapted) :
+    AdaptedLayout source spell adapted := by
+  obtain ⟨functions, translated, moduleEq⟩ := adapt_preserves_module_layout ok
+  refine ⟨functions, translated, ?_, sourceMap_of_adapt ok⟩
+  rw [moduleEq]
+  rfl
+
+theorem adapt_eliminateDirectSelfCalls_of_layout
     {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
     {spell : Name → String} {pre post : AdaptedModule}
     (hElim : eliminateDirectSelfCalls m true = .ok res)
-    (hPre : FirTalos.adapt m spell = .ok pre)
-    (hPost : FirTalos.adapt res.module spell = .ok post) :
+    (hPreLayout : AdaptedLayout m spell pre)
+    (hPostLayout : AdaptedLayout res.module spell post) :
     AdaptedTailCallAlignment m res pre post := by
+  obtain ⟨preFns, hPreMap, hPreMod, hPreSourceMap⟩ := hPreLayout
+  obtain ⟨postFns, hPostMap, hPostMod, hPostSourceMap⟩ := hPostLayout
   obtain ⟨hIn, hOut, hMod⟩ := eliminateDirectSelfCalls_module_eq hElim
-  obtain ⟨preFns, hPreMap, hPreMod⟩ := adapt_preserves_module_layout hPre
-  obtain ⟨postFns, hPostMap, hPostMod⟩ := adapt_preserves_module_layout hPost
   have hGlobals : globalDecls res.module = globalDecls m := by
     rw [hMod]
     simp only [globalDecls, rewriteFunctions_preservesCacheGlobalKinds]
@@ -419,32 +478,19 @@ theorem adapt_eliminateDirectSelfCalls
       (fun f => by simp [(rewriteFunction_preservesHeader f).1])]
   have hModPatch : post.wasmModule = { pre.wasmModule with funcs := post.wasmModule.funcs } := by
     rw [hPostMod, hPreMod]
-    dsimp only
+    dsimp only [adaptedWasmLayout]
     rw [hGlobals, hExports, hMod]
   have hPreLen : pre.wasmModule.funcs.length = m.functions.size := by
     rw [hPreMod]
-    simpa using list_mapM_length hPreMap
+    simpa [adaptedWasmLayout] using list_mapM_length hPreMap
   have hPostLen : post.wasmModule.funcs.length = m.functions.size := by
     rw [hPostMod]
     have hl := list_mapM_length hPostMap
-    simpa [hMod] using hl
+    simpa [adaptedWasmLayout, hMod] using hl
   have hSourceMap : pre.sourceMap = post.sourceMap := by
-    have extractSM : ∀ {s : Fir.Wasm.Module} {a : AdaptedModule},
-        FirTalos.adapt s spell = .ok a →
-        a.sourceMap = {
-          functionOrigins :=
-            s.imports.map (FunctionOrigin.import ·.key) ++
-            s.functions.map (FunctionOrigin.definition ·.name) } := by
-      intro s a ha
-      unfold FirTalos.adapt at ha
-      cases hv : validateModule s <;> simp [hv, Bind.bind, Except.bind] at ha
-      cases hf : s.functions.toList.mapM (FirTalos.function s) <;>
-        simp [hf] at ha
-      split at ha
-      · simp [pure, Except.pure] at ha
-        subst a; rfl
-      · simp at ha
-    rw [extractSM hPre, extractSM hPost, hMod]
+    rw [hPreSourceMap, hPostSourceMap]
+    unfold adaptedSourceMap
+    rw [hMod]
     congr 2
     rw [Array.map_map]
     congr 1
@@ -527,6 +573,16 @@ theorem adapt_eliminateDirectSelfCalls
             Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hBodyAdapt
           subst innerWasm
           exact ⟨preBody, postBody, hPreBody, rfl, hfPreBody, by simp [hfPostBody]⟩
+
+theorem adapt_eliminateDirectSelfCalls
+    {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
+    {spell : Name → String} {pre post : AdaptedModule}
+    (hElim : eliminateDirectSelfCalls m true = .ok res)
+    (hPre : FirTalos.adapt m spell = .ok pre)
+    (hPost : FirTalos.adapt res.module spell = .ok post) :
+    AdaptedTailCallAlignment m res pre post := by
+  exact adapt_eliminateDirectSelfCalls_of_layout hElim (layout_of_adapt hPre)
+    (layout_of_adapt hPost)
 
 /-! ### Validated module lookup facts: self-calls and unique local slots -/
 

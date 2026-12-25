@@ -586,6 +586,52 @@ theorem simState_traceRuns_match {σ E R : Type}
 
 /-! ### Section 2: Top-Level Pure Wasm-to-Wasm Refinement & Equivalence Theorems -/
 
+/-- The dynamic proof uses translation layouts and symbolic validation only. -/
+theorem tailCall_traceRuns_match_of_layout {σ E R : Type}
+    {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
+    {spell : Name → String} {pre post : AdaptedModule}
+    (hElim : eliminateDirectSelfCalls m true = .ok res)
+    (hPre : AdaptedLayout m spell pre)
+    (hPost : AdaptedLayout res.module spell post)
+    {fnIdx : Nat} {f : Fir.Wasm.Function} {fPre fPost : Wasm.Function}
+    (hFnAt : m.functions[fnIdx]? = some f)
+    (hPreAt : pre.wasmModule.funcs[fnIdx]? = some fPre)
+    (hPostAt : post.wasmModule.funcs[fnIdx]? = some fPost)
+    (env : Wasm.HostEnv σ)
+    (hHostArity : HostAritySound pre.wasmModule env)
+    (isAtomic : Wasm.Instruction → Bool)
+    (hRestartAtomic : RestartInstructionsAtomic isAtomic m)
+    (traceObs : Wasm.Store σ → Array E)
+    (worldObs : Wasm.Store σ → Nat)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (store : Wasm.Store σ) (args : List Wasm.Value)
+    (hArgsLen : args.length = f.params.size) :
+    let stepPre := targetStepWithTerminal isAtomic traceObs terminal classifyTrap pre.wasmModule env
+    let stepPost := targetStepWithTerminal isAtomic traceObs terminal classifyTrap post.wasmModule env
+    let startPre : StructuredWasmState σ := ⟨store, .running (fPre.toLocals args) fPre.body, []⟩
+    let startPost : StructuredWasmState σ := ⟨store, .running (fPost.toLocals args) fPost.body, []⟩
+    (∀ bPost, TraceRuns stepPost (fun s => traceObs s.store) (fun s => worldObs s.store) startPost bPost →
+      ∃ bPre, TraceRuns stepPre (fun s => traceObs s.store) (fun s => worldObs s.store) startPre bPre ∧
+        BehaviorMatch classifyTrap bPost bPre) ∧
+    (∀ bPre, TraceRuns stepPre (fun s => traceObs s.store) (fun s => worldObs s.store) startPre bPre →
+      ∃ bPost, TraceRuns stepPost (fun s => traceObs s.store) (fun s => worldObs s.store) startPost bPost ∧
+        BehaviorMatch classifyTrap bPost bPre) ∧
+    (∀ bPost bPre,
+      TraceRuns stepPost (fun s => traceObs s.store) (fun s => worldObs s.store) startPost bPost →
+      TraceRuns stepPre (fun s => traceObs s.store) (fun s => worldObs s.store) startPre bPre →
+      BehaviorMatch classifyTrap bPost bPre) := by
+  have align := adapt_eliminateDirectSelfCalls_of_layout hElim hPre hPost
+  have hPreImports : pre.wasmModule.imports = m.imports.toList.map importDecl := by
+    obtain ⟨_, _, hMod, _⟩ := hPre
+    rw [hMod]
+    rfl
+  obtain ⟨kPost, midPost, hEnterPost, hInitSim⟩ :=
+    enter_function_sim (isAtomic := isAtomic) (trace := traceObs) (terminal := terminal)
+      (classifyTrap := classifyTrap) (env := env) align hFnAt hPreAt hPostAt store args hArgsLen
+      CallStackRel.nil
+  exact simState_traceRuns_match align hPreImports hHostArity hRestartAtomic hEnterPost hInitSim
+
 /-- **Top-level pure Wasm-to-Wasm behavioral equivalence (general `classifyTrap`)**:
 For ANY valid symbolic module `m : Fir.Wasm.Module` with
 `eliminateDirectSelfCalls m true = .ok res`, adapted before and after into
@@ -629,16 +675,10 @@ theorem tailCall_traceRuns_match {σ E R : Type}
     (∀ bPost bPre,
       TraceRuns stepPost (fun s => traceObs s.store) (fun s => worldObs s.store) startPost bPost →
       TraceRuns stepPre (fun s => traceObs s.store) (fun s => worldObs s.store) startPre bPre →
-      BehaviorMatch classifyTrap bPost bPre) := by
-  have align := adapt_eliminateDirectSelfCalls hElim hPre hPost
-  have hPreImports : pre.wasmModule.imports = m.imports.toList.map importDecl := by
-    obtain ⟨_, _, hMod⟩ := adapt_preserves_module_layout hPre
-    rw [hMod]
-  obtain ⟨kPost, midPost, hEnterPost, hInitSim⟩ :=
-    enter_function_sim (isAtomic := isAtomic) (trace := traceObs) (terminal := terminal)
-      (classifyTrap := classifyTrap) (env := env) align hFnAt hPreAt hPostAt store args hArgsLen
-      CallStackRel.nil
-  exact simState_traceRuns_match align hPreImports hHostArity hRestartAtomic hEnterPost hInitSim
+      BehaviorMatch classifyTrap bPost bPre) :=
+  tailCall_traceRuns_match_of_layout hElim (layout_of_adapt hPre) (layout_of_adapt hPost)
+    hFnAt hPreAt hPostAt env hHostArity isAtomic hRestartAtomic
+    traceObs worldObs terminal classifyTrap store args hArgsLen
 
 /-- **Exact Wasm-to-Wasm behavioral equivalence (`TraceRuns post ↔ TraceRuns pre`)**:
 Whenever `classifyTrap` does not depend on the step counter, `post.wasmModule`
@@ -822,18 +862,133 @@ private theorem concreteHostFn_arity {op : RuntimeOp} {hf : Wasm.HostFn Host}
     all_goals cases hRet
     simp [RuntimeOp.signature]
 
-/-- Every concrete host environment produced by `FirTalos.Concrete.resolveHosts`
-satisfies `HostAritySound` with respect to the adapted module's imports. -/
-theorem resolvedHosts_aritySound
-    {source : Fir.Wasm.Module} {spell : Name → String}
-    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-    (hAdapt : FirTalos.adapt source spell = .ok target)
-    (hResolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
-    HostAritySound target.wasmModule hosts.env := by
+private theorem allocStep_return_arity
+    {op : Fir.Wasm.Concrete.MemoryState → Except Fir.Wasm.Concrete.ConcreteError
+      (Fir.Wasm.Concrete.MemoryState × Word32)}
+    {store after : Wasm.Store Host} {vs : List Wasm.Value}
+    (ret : allocStep op store = .Return vs after) : 1 ≤ vs.length := by
+  unfold allocStep at ret
+  cases allocated : allocateIn op store.host.runtime.heap.released store.host.runtime.heap with
+  | error failure => simp [allocated, FirTalos.Concrete.trap] at ret
+  | ok result =>
+      rcases result with ⟨heap, released, word⟩
+      simp only [allocated, setHeap] at ret
+      injection ret with valuesEq storeEq
+      rw [← valuesEq]
+      simp
+
+theorem reuseStep_arity {op : RuntimeOp} {invoke : Wasm.Store Host → List Wasm.Value → Wasm.HostResult Host}
+    (hStep : reuseStep? op = some invoke) {store after : Wasm.Store Host} {args vs : List Wasm.Value}
+    (ret : invoke store args = .Return vs after) : op.signature.results.size ≤ vs.length := by
+  cases op with
+  | literal literal result =>
+      cases literal with
+      | nat value =>
+          have invokeEq : naturalLiteralReuse value = invoke := by
+            simpa [reuseStep?] using hStep
+          subst invoke
+          cases args with
+          | nil =>
+              have one := allocStep_return_arity (by simpa [naturalLiteralReuse] using ret)
+              simpa [RuntimeOp.signature] using one
+          | cons arg args => simp [naturalLiteralReuse, FirTalos.Concrete.trap] at ret
+      | str value =>
+          have invokeEq : stringLiteralReuse value = invoke := by
+            simpa [reuseStep?] using hStep
+          subst invoke
+          cases args with
+          | nil =>
+              have one := allocStep_return_arity (by simpa [stringLiteralReuse] using ret)
+              simpa [RuntimeOp.signature] using one
+          | cons arg args => simp [stringLiteralReuse, FirTalos.Concrete.trap] at ret
+      | uint8 value => simp [reuseStep?] at hStep
+      | uint16 value => simp [reuseStep?] at hStep
+      | uint32 value => simp [reuseStep?] at hStep
+      | uint64 value => simp [reuseStep?] at hStep
+      | usize value => simp [reuseStep?] at hStep
+  | allocCtor info fields result =>
+      have invokeEq : allocCtorReuse info fields = invoke := by
+        simpa [reuseStep?] using hStep
+      subst invoke
+      by_cases hLen : args.length = fields.size
+      · cases decoded : decodeConstructorWords 0 args with
+        | error failure => simp [allocCtorReuse, hLen, decoded, FirTalos.Concrete.trap] at ret
+        | ok decodedFields =>
+            have one : 1 ≤ vs.length := by
+              apply allocStep_return_arity
+              simpa [allocCtorReuse, hLen, decoded] using ret
+            simpa [RuntimeOp.signature] using one
+      · simp [allocCtorReuse, hLen, FirTalos.Concrete.trap] at ret
+  | partialApply function arity fixed fields result =>
+      have invokeEq : partialApplyReuse function arity fixed fields = invoke := by
+        simpa [reuseStep?] using hStep
+      subst invoke
+      by_cases hLen : args.length = fixed
+      · cases decoded : decodePhysicalLanes 0 fields.toList args with
+        | error failure => simp [partialApplyReuse, hLen, decoded, FirTalos.Concrete.trap] at ret
+        | ok captures =>
+            have one : 1 ≤ vs.length := by
+              apply allocStep_return_arity
+              simpa [partialApplyReuse, hLen, decoded] using ret
+            simpa [RuntimeOp.signature] using one
+      · simp [partialApplyReuse, hLen, FirTalos.Concrete.trap] at ret
+  | box scalar result =>
+      change (Option.map boxReuse _) = some invoke at hStep
+      obtain ⟨boxed, _, invokeEq⟩ := Option.map_eq_some_iff.mp hStep
+      subst invoke
+      cases args with
+      | nil => simp [boxReuse, FirTalos.Concrete.trap] at ret
+      | cons physical rest =>
+          cases rest with
+          | cons next more => simp [boxReuse, FirTalos.Concrete.trap] at ret
+          | nil =>
+              cases decoded : decodeBoxedScalar boxed physical with
+              | error failure => simp [boxReuse, decoded, FirTalos.Concrete.trap] at ret
+              | ok scalarValue =>
+                  have one : 1 ≤ vs.length := by
+                    apply allocStep_return_arity
+                    simpa [boxReuse, decoded] using ret
+                  simpa [RuntimeOp.signature] using one
+  | dec amount check objectFields? =>
+      have invokeEq : decrementReuse amount check = invoke := by
+        simpa [reuseStep?] using hStep
+      subst invoke
+      simp [RuntimeOp.signature]
+  | delete =>
+      have invokeEq : deleteReuse = invoke := by
+        simpa [reuseStep?] using hStep
+      subst invoke
+      simp [RuntimeOp.signature]
+  | objectProj index result => simp [reuseStep?] at hStep
+  | usizeProj index => simp [reuseStep?] at hStep
+  | scalarProj width offset result => simp [reuseStep?] at hStep
+  | cacheSet declaration value => simp [reuseStep?] at hStep
+  | closureApply args result => simp [reuseStep?] at hStep
+  | closureMatches function arity fixed => simp [reuseStep?] at hStep
+  | closureProj function arity fixed index result => simp [reuseStep?] at hStep
+  | reset objectFields => simp [reuseStep?] at hStep
+  | reuse info updateHeader fields result => simp [reuseStep?] at hStep
+  | unbox scalar => simp [reuseStep?] at hStep
+  | isShared => simp [reuseStep?] at hStep
+  | objectSet index field => simp [reuseStep?] at hStep
+  | usizeSet index => simp [reuseStep?] at hStep
+  | scalarSet width offset field => simp [reuseStep?] at hStep
+  | setTag tag => simp [reuseStep?] at hStep
+  | inc amount check => simp [reuseStep?] at hStep
+  | getTag => simp [reuseStep?] at hStep
+
+/-! Host arity soundness for a resolver table that may use the reusable
+allocation variants. The import row determines the runtime operation, and
+the selected executable is either its ordinary host or the corresponding
+reuse step. -/
+theorem resolvedHosts_aritySound_of_imports
+    {reuse : Bool} {source : Fir.Wasm.Module}
+    {target : Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (imports : target.imports = source.imports.toList.map importDecl)
+    (hResolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
+    HostAritySound target hosts.env := by
   intro id imp hf store args vs after hImp hHf hRet
-  obtain ⟨_, _, hMod⟩ := adapt_preserves_module_layout hAdapt
-  rw [hMod] at hImp
-  dsimp only at hImp
+  rw [imports] at hImp
   rw [List.getElem?_map, Option.map_eq_some_iff] at hImp
   obtain ⟨srcImp, hSrcAt, rfl⟩ := hImp
   have hSrcArr : source.imports[id]? = some srcImp := by simpa using hSrcAt
@@ -843,29 +998,67 @@ theorem resolvedHosts_aritySound
   obtain ⟨host, hHostAt, rfl⟩ := hHf
   cases hKey : srcImp.key with
   | runtime op =>
-    obtain ⟨host', hHostAt', hOpFn, hSigEq⟩ := resolveHosts_runtime_at hResolved hSrcArr hKey
-    rw [hHostAt] at hHostAt'; cases hHostAt'
-    have hAr := concreteHostFn_arity hOpFn hRet
-    simpa [importDecl, hSigEq] using hAr
+      obtain ⟨host', hHostAt', hOpFn, hSigEq⟩ :=
+        FirTalos.Concrete.resolveHostsIn_runtime_at (reuse := reuse)
+          hResolved hSrcArr hKey
+      rw [hHostAt] at hHostAt'
+      cases hHostAt'
+      cases reuse with
+      | false =>
+          have hAr := concreteHostFn_arity (by simpa using hOpFn) hRet
+          simpa [importDecl, hSigEq] using hAr
+      | true =>
+          cases hStep : reuseStep? op with
+          | none =>
+              have hBase : hostFn? op = some host.function := by
+                simpa [hostFnIn?, hStep] using hOpFn
+              have hAr := concreteHostFn_arity hBase hRet
+              simpa [importDecl, hSigEq] using hAr
+          | some invoke =>
+              have hSelected :
+                  (hostFn? op).map (fun f => { f with invoke := invoke }) =
+                    some host.function := by
+                simpa [hostFnIn?, hStep] using hOpFn
+              obtain ⟨base, _, hEq⟩ := Option.map_eq_some_iff.mp hSelected
+              have hInvoke : host.function.invoke = invoke := by
+                exact (congrArg (fun f : Wasm.HostFn Host => f.invoke) hEq).symm
+              have hRet' : invoke store args = .Return vs after := by
+                simpa [hInvoke] using hRet
+              have hAr := reuseStep_arity hStep hRet'
+              simpa [importDecl, hSigEq] using hAr
   | external decl =>
-    obtain ⟨types, resKind?, host', _, hResArr, _, hHostAt', hHostFn⟩ :=
-      resolveHosts_external_at hResolved hSrcArr hKey
-    rw [hHostAt] at hHostAt'; cases hHostAt'
-    cases resKind? with
-    | none =>
-      simp only [hHostFn] at hRet
-      unfold externalVoidFn externalVoidStep at hRet
-      dsimp only at hRet
-      repeat' split at hRet
-      all_goals cases hRet
-      simp [importDecl, hResArr]
-    | some rk =>
-      simp only [hHostFn] at hRet
-      unfold externalFn externalStep at hRet
-      dsimp only at hRet
-      repeat' split at hRet
-      all_goals cases hRet
-      simp [importDecl, hResArr]
+      obtain ⟨types, resultKind?, host', _, hResArr, _, hHostAt', hHostFn⟩ :=
+        FirTalos.Concrete.resolveHostsIn_external_at (reuse := reuse)
+          hResolved hSrcArr hKey
+      rw [hHostAt] at hHostAt'
+      cases hHostAt'
+      cases resultKind? with
+      | none =>
+          simp only [hHostFn] at hRet
+          unfold externalVoidFn externalVoidStep at hRet
+          dsimp only at hRet
+          repeat' split at hRet
+          all_goals cases hRet
+          simp [importDecl, hResArr]
+      | some rk =>
+          simp only [hHostFn] at hRet
+          unfold externalFn externalStep at hRet
+          dsimp only at hRet
+          repeat' split at hRet
+          all_goals cases hRet
+          simp [importDecl, hResArr]
+
+/-- Every concrete host environment produced by `FirTalos.Concrete.resolveHosts`
+satisfies `HostAritySound` with respect to the adapted module's imports. -/
+theorem resolvedHosts_aritySound
+    {source : Fir.Wasm.Module} {spell : Name → String}
+    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (hAdapt : FirTalos.adapt source spell = .ok target)
+    (hResolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
+    HostAritySound target.wasmModule hosts.env := by
+  refine resolvedHosts_aritySound_of_imports (reuse := false) (target := target.wasmModule) ?_ hResolved
+  obtain ⟨_, _, hMod⟩ := adapt_preserves_module_layout hAdapt
+  rw [hMod]
 
 /-- The hosted interpreter accepts every instruction inserted to restart
 a self call, including both encodings of floating-point zero. -/
