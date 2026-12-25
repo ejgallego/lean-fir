@@ -2582,14 +2582,18 @@ theorem ResetReuseBody.ends_or_validCut
         subst run
         left
         intro tr w ev hExh
-        cases rawOut <;> simp [mapEvents, keepHost] at hExh
-        exact hNo _ _ _ rfl
+        cases rawOut with
+        | exhausted t z e => exact hNo t z e rfl
+        | reacts events =>
+          simp only [filterMapEvents] at hExh
+          split at hExh <;> contradiction
+        | _ => cases hExh
       · rw [hostedModel.behaves_empty services tgt art resolved empty,
           localBehaves_iff_terminal resolved selected hTerm] at run
         subst run
         rw [hEq]
         right
-        refine ⟨rawTr.map (services.observe tgt), w, ev, by simp [mapEvents, keepHost], ?_, ?_⟩
+        refine ⟨rawTr.filterMap (services.observe tgt), w, ev, by simp [filterMapEvents, keepHost], ?_, ?_⟩
         · refine ⟨by simp [initializeInstance_empty empty, entryStore, initialStore, initialHost], ?_, ?_⟩
           · intro hosts' f' hRes' hSel'
             rw [resolved] at hRes'; cases hRes'
@@ -4082,7 +4086,7 @@ theorem resetReuse_behavior_or_exhaust
         intro out
         rw [hostedModel.behaves_empty services tgt art resolved empty,
           localBehaves_iff_terminal resolved selected fTerm]
-        simp [mapEvents, keepHost, store0, entryStore, initialStore, initialHost, world]
+        simp [filterMapEvents, keepHost, store0, entryStore, initialStore, initialHost, world]
       · right
         have fresh : store0.host.runtime.trace = #[] := rfl
         have worldStore0 : store0.host.runtime.world = input.rt.world := by
@@ -4107,7 +4111,7 @@ theorem resetReuse_behavior_or_exhaust
         · intro out
           rw [hostedModel.behaves_empty services tgt art resolved empty,
             localBehaves_iff_terminal resolved selected stopped]
-          simp [mapEvents, keepHost]
+          simp [filterMapEvents, keepHost]
 
 /-! ## Section 4: Universally quantified `MeetsContract` theorems -/
 

@@ -33,7 +33,7 @@ structure PanicCoreServiceLaw (services : HostServices) (oracle : TargetOracle)
       .ok {value := defaultArg.toLaneValue,heap := mem,world := rt.world} ∧
     am.Extends am' ∧ HeapRel tables sourceHeap mem am' ∧ WithinCharge mem sourceHeap
   report : services.observe oracle (request.event defaultArg.toLaneValue rt.world) =
-    .report message
+    some (.report message)
 
 variable {mod : Spec.Module} {tables : ClosureTables} {seed : AddrMap}
   {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {labels : LabelContext}
@@ -56,7 +56,7 @@ variable {mod : Spec.Module} {tables : ClosureTables} {seed : AddrMap}
 set_option maxHeartbeats 1200000 in
 theorem CodeImage.advance_panicCore
     (current : CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels
-      [] outer frames id (fun e o => services.observe oracle e = o) st before)
+      [] outer frames (fun tr => tr.filterMap (services.observe oracle)) Eq st before)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
       (Spec.start mod entry input.args input.rt) n = .inr st)
     (ctrl : st.control = .code sc (.let d tail))
@@ -64,7 +64,7 @@ theorem CodeImage.advance_panicCore
     (call : d.value = .fap `panicCore args)
     (operands : args.mapM sc.arg = .ok #[.erased,v,msg])
     (s : ExternalCallSite mod tables seed source target fn labels outer frames
-      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail `panicCore args st before start cache trap hosts.env spell time src)
     (callee : s.calleeDecl = decl) (external : decl.value = .extern attr)
     (regular : (mod.metaOf `panicCore).initClass = .regular)
@@ -110,7 +110,7 @@ theorem CodeImage.advance_panicCore
         start (time + decl.params.size + 2) = .inr after ∧
       after.store.host.externals = services.externals oracle ∧
       CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels [] outer frames
-        id (fun e o => services.observe oracle e = o) out after := by
+        (fun tr => tr.filterMap (services.observe oracle)) Eq out after := by
   have located : mod.program.findDecl? `panicCore = some decl :=
     s.declarationFound.trans (congrArg some callee)
   have suspended := source_fap_suspends (policy := Spec.stickyRcPolicy .bits32)
@@ -133,7 +133,9 @@ theorem CodeImage.advance_panicCore
     simp [Spec.isPublic,event,located,external,Spec.isPanicCore]
   have obs : observed mod event = .report message := by
     simp [observed,event,located,external,Spec.isPanicCore,last]
-  have trace := traceRel_pushVisible current.trace pub (service.report.trans obs.symm)
+  have trace := traceRel_pushObserved (sourceEvent := event)
+    (targetEvent := req.event c.toLaneValue before.store.host.runtime.world)
+    current.trace (by rw [pub, ite_eq_left rfl, obs]; exact service.report)
   obtain ⟨mem,m,reply,ext,heap,charge⟩ := service.reply
   rw [← configured] at reply
   obtain ⟨imported,selected⟩ := resolvedExternalImportAt s.adapted resolved found key
@@ -162,7 +164,8 @@ theorem CodeImage.advance_panicCore
     exact step
   obtain ⟨after,atAfter,same,image⟩ := CodeImage.resumeEffect
     (rt := ⟨h,st.rt.globals,st.rt.world,st.rt.trace.push event⟩)
-    (saved := st.frames) (view := id) (outer := outer) (store := final)
+    (saved := st.frames) (view := fun tr => tr.filterMap (services.observe oracle))
+    (outer := outer) (store := final)
     s.localImage s.valuesEmpty s.ext s.destinationResolved s.tailCompiled s.tailEmitted
     ext (defaultArg.mono ext) heap charge trace current.world setAt
   exact ⟨after,atAfter,by rw [same]; exact configured,image⟩

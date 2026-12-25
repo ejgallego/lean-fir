@@ -3300,7 +3300,7 @@ theorem DirectCallProgram.behavior
       intro out
       rw [hostedModel.behaves_empty services tgt art resolved empty,
         localBehaves_iff_terminal resolved selected hTerm]
-      simp [mapEvents, keepHost, world]
+      simp [filterMapEvents, keepHost, world]
     · right; left
       rw [world] at hClass hStopAt
       rcases witness with ⟨res, op, stepIdx, req, room, lt⟩
@@ -3321,7 +3321,7 @@ theorem DirectCallProgram.behavior
       · intro out
         rw [hostedModel.behaves_empty services tgt art resolved empty,
           localBehaves_iff_terminal resolved selected hStopAt]
-        simp [mapEvents, keepHost]
+        simp [filterMapEvents, keepHost]
   · right; right
     have hAlive : ∀ k, ∃ cur : St, seq k = .inr cur := by
       intro k
@@ -3455,10 +3455,10 @@ theorem DirectCallProgram.behavior
           (fun {_} {p} {_} {_} {_} h1 h2 => traceOutcome_unique p hostedTrace hostedWorld law h1 h2)
           run hTgtRun
       subst b
-      simp [mapEvents, keepHost, world]
+      simp [filterMapEvents, keepHost, world]
     · intro hOut; subst out
       refine ⟨hosts, f, .silentDiverges #[] init.world, resolved, selected, hTgtRun, ?_⟩
-      simp [mapEvents, keepHost, world]
+      simp [filterMapEvents, keepHost, world]
 
 /-! ## 8. Universally quantified multi-function `MeetsContract` theorem -/
 

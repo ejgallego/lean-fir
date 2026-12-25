@@ -68,15 +68,21 @@ def externalImplOfOracle (oracle : TargetOracle) : ConcreteExternalImpl where
       .error (.source (.malformed message)) := by
   simp [externalImplOfOracle, ExternalOracleReply, reply]
 
-/-- A successful public call must project the concrete event to the exact
-observation carried by the contract oracle reply. The event contains the
-post-call world, even if later calls advance the state again. -/
-def ExternalOracleObservationLaw (services : HostServices) (oracle : TargetOracle) : Prop :=
-  ∀ (request : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
-    (value : ConcreteValue) (heap : MemoryState) (world : Nat) (observed : Observed),
+/-- At the reached request and runtime the service must return precisely
+the reply's optional observation. No condition on other calls, including
+the separately implemented panicCore protocol, is needed for this step. -/
+def ExternalOracleObservationAt (services : HostServices) (oracle : TargetOracle)
+    (request : ConcreteExternalRequest) (runtime : ConcreteRuntimeState) : Prop :=
+  ∀ (value : ConcreteValue) (heap : MemoryState) (world : Nat)
+    (observed : Option Observed),
     oracle request.name (request.args.map ConcreteValue.ofLaneValue)
-      runtime.heap runtime.world = .ok value heap world (some observed) →
+      runtime.heap runtime.world = .ok value heap world observed →
     services.observe oracle (request.event value.toLaneValue world) = observed
+
+/-- A uniform law for services that can recover all their observations
+from the recorded events. Silent calls must project to `none`. -/
+def ExternalOracleObservationLaw (services : HostServices) (oracle : TargetOracle) : Prop :=
+  ∀ request runtime, ExternalOracleObservationAt services oracle request runtime
 
 /-- Exact concrete success at one external import. The resolver-selected
 `externalFn` converts the response back to a Wasm result lane and updates the
@@ -199,7 +205,8 @@ def PublicStableExternalObservationLaw (services : HostServices)
   ∀ (request : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
     (value : ConcreteValue) (sourceEvent : Fir.LeanIR.Spec.Event .bits32),
     PublicStableOracleReply m oracle request runtime value sourceEvent →
-    services.observe oracle (request.event value.toLaneValue runtime.world) = observed m sourceEvent
+    services.observe oracle (request.event value.toLaneValue runtime.world) =
+      some (observed m sourceEvent)
 
 /-- Consume the public, non-allocating, world-stable reply contract at the
 real imported `Wasm.execOne` call. The resolver-selected host must be the
@@ -247,7 +254,7 @@ theorem externalImport_targetStep_publicStable_success
         [physicalOfLane value.toLaneValue] ++ below } rest, frames⟩ ∧
     services.observe oracle
       ((concreteExternalRequest operation resultKind concreteArgs.toArray).event
-        value.toLaneValue runtime.world) = observed sourceModule sourceEvent := by
+        value.toLaneValue runtime.world) = some (observed sourceModule sourceEvent) := by
   have oracleAnswer := reply.2.2.2
   have called : store.host.externals.call
       (concreteExternalRequest operation resultKind concreteArgs.toArray)
@@ -362,7 +369,7 @@ theorem collisionExternalSource_is_public :
 the two previously indistinguishable executions above. -/
 theorem worldEchoOracle_observer (services : HostServices) :
     ExternalOracleObservationLaw
-      { services with observe := fun _ e => echoObservation e.worldAfter } worldEchoOracle := by
+      { services with observe := fun _ e => some (echoObservation e.worldAfter) } worldEchoOracle := by
   intro request runtime value heap world seen reply
   unfold worldEchoOracle at reply
   split at reply

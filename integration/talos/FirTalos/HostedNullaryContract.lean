@@ -140,7 +140,7 @@ private theorem nullary_behavior
     · intro out
       rw [hostedModel.behaves_empty services target art resolved empty,
         localBehaves_iff_terminal resolved selected terminal]
-      simp [keepHost, mapEvents, entryStore, world, FirTalos.Concrete.initialStore,
+      simp [keepHost, filterMapEvents, entryStore, world, FirTalos.Concrete.initialStore,
         FirTalos.Concrete.initialHost]
 
 /-- All legal calls to a nullary scalar export satisfy the hosted contract,

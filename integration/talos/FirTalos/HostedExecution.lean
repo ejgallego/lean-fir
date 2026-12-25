@@ -23,11 +23,12 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace
 open Fir.Compiler.Primitives
 
-/-- Host functions and their observation and failure policies. A trap can
-never manufacture a successful return. -/
+/-- Host functions and their observation and failure policies. An observer
+returns `none` for a silent import and `some` for a public call or report.
+A trap can never manufacture a successful return. -/
 structure HostServices where
   externals : TargetOracle → ConcreteExternalImpl
-  observe : TargetOracle → ConcreteExternalEvent → Observed
+  observe : TargetOracle → ConcreteExternalEvent → Option Observed
   trap : TargetOracle → Nat → Wasm.Store Host → HostedOutcome
   failed : ∀ tgt n s tr world r, trap tgt n s ≠ .terminates tr world r
 
@@ -44,7 +45,7 @@ def rawAt (services : HostServices) (oracle : TargetOracle)
   | .ok hosts, some f =>
     ∃ out, TraceRuns (returnMachine read (services.trap oracle) art.adapted.wasmModule hosts.env)
       hostedTrace hostedWorld (entryFrame store f init) out ∧
-      raw = mapEvents (services.observe oracle) out
+      raw = filterMapEvents (services.observe oracle) init.world out
   | _, _ => raw = .goesWrong #[]
 
 theorem rawAt_total (services : HostServices) (oracle : TargetOracle) (art : HostedArtifact)
@@ -75,7 +76,7 @@ theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
   obtain ⟨v, second, rfl⟩ := b
   have eq := TraceRuns.unique
     (HostedRuntimeLaws.resolvedTargetTraceStepLaw art.adaptedFromSource resolved) first second
-  exact congrArg (mapEvents (services.observe oracle)) eq
+  exact congrArg (filterMapEvents (services.observe oracle) init.world) eq
 
 /-- A sufficient budget certificate based on the actual cursor, a source
 meter for heap, frames and panic reports, and a frugal related host. -/

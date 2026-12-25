@@ -113,7 +113,7 @@ theorem outcome_of_run {hosts : FirTalos.Concrete.ResolvedHosts} {fn : Wasm.Func
     intro b
     rw [hostedModel.behaves_empty services tgt art resolved empty,
       localBehaves_iff_terminal resolved selected done]
-    simp [mapEvents,keepHost,entryStore,world,initialStore,initialHost]
+    simp [filterMapEvents,keepHost,entryStore,world,initialStore,initialHost]
   · have now : store.host.runtime.world = input.rt.world := world
     rw [now] at classify stop
     refine .inr ⟨e,?_,?_,?_⟩
@@ -135,7 +135,7 @@ theorem outcome_of_run {hosts : FirTalos.Concrete.ResolvedHosts} {fn : Wasm.Func
     · intro b
       rw [hostedModel.behaves_empty services tgt art resolved empty,
         localBehaves_iff_terminal resolved selected stop]
-      simp [mapEvents,keepHost]
+      simp [filterMapEvents,keepHost]
 
 theorem Routed.behavior
     (route : Routed art f arity) (pos : 0 < arity) (fits : arity < UInt32.size)

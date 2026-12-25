@@ -50,8 +50,8 @@ theorem externalFap_refusal_simulation
     (heap : HeapRel state.rt.heap store.host.runtime.heap am)
     (world : store.host.runtime.world = state.rt.world)
     (services : HostServices)
-    (trace : TraceRel (fun event observed => services.observe oracle event = observed)
-      store.host.runtime.trace (publicObservedTrace m state.rt.trace))
+    (trace : TraceRel Eq (store.host.runtime.trace.filterMap (services.observe oracle))
+      (publicObservedTrace m state.rt.trace))
     (args : TraceRel (SpecValueRel am)
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
     (oracleRelated : OracleRel m HeapRel sourceOracle oracle)
@@ -83,8 +83,8 @@ theorem externalFap_refusal_simulation
           (.externalRefusal q.name reason)) ∧
       HeapRel state.rt.heap store.host.runtime.heap am ∧
       store.host.runtime.world = state.rt.world ∧
-      TraceRel (fun event observed => services.observe oracle event = observed)
-        store.host.runtime.trace (publicObservedTrace m state.rt.trace) := by
+      TraceRel Eq (store.host.runtime.trace.filterMap (services.observe oracle))
+        (publicObservedTrace m state.rt.trace) := by
   have suspended := source_fap_suspends (m := m) (policy := policy)
     (oracle := sourceOracle) control resultType fap operands
   let sourceCall : Spec.State .bits32 :=
@@ -129,8 +129,8 @@ theorem externalFap_panic_simulation
     (heap : HeapRel state.rt.heap store.host.runtime.heap am)
     (world : store.host.runtime.world = state.rt.world)
     (services : HostServices)
-    (trace : TraceRel (fun event observed => services.observe oracle event = observed)
-      store.host.runtime.trace (publicObservedTrace m state.rt.trace))
+    (trace : TraceRel Eq (store.host.runtime.trace.filterMap (services.observe oracle))
+      (publicObservedTrace m state.rt.trace))
     (args : TraceRel (SpecValueRel am)
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
     (oracleRelated : OracleRel m HeapRel sourceOracle oracle)
@@ -160,8 +160,8 @@ theorem externalFap_panic_simulation
         .inl (.definedFail store.host.runtime.trace store.host.runtime.world (.panic message)) ∧
       HeapRel state.rt.heap store.host.runtime.heap am ∧
       store.host.runtime.world = state.rt.world ∧
-      TraceRel (fun event observed => services.observe oracle event = observed)
-        store.host.runtime.trace (publicObservedTrace m state.rt.trace) := by
+      TraceRel Eq (store.host.runtime.trace.filterMap (services.observe oracle))
+        (publicObservedTrace m state.rt.trace) := by
   have suspended := source_fap_suspends (m := m) (policy := policy)
     (oracle := sourceOracle) control resultType fap operands
   let sourceCall : Spec.State .bits32 :=

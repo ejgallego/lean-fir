@@ -70,7 +70,8 @@ theorem instanceRuns_slotted {tr : Array Observed} {w : Nat} {r : RawTargetResul
     simp only [resolved, selected] at run
   all_goals try contradiction
   obtain ⟨out, steps, eq⟩ := run
-  cases out <;> simp only [mapEvents] at eq <;> try contradiction
+  cases out <;> simp only [filterMapEvents] at eq <;> try contradiction
+  case reacts => split at eq <;> contradiction
   cases eq
   exact returnMachine_slotted (readInstance_slotted initial) (services.failed oracle) steps
 
@@ -155,7 +156,7 @@ theorem hostedModel.cut_real
     rw [atTime_succ, reached]
     simp [machine,returnMachine,targetStepWithTerminal,edge.control,edge.imported,
       edge.failed,classified]
-  refine ⟨mapEvents (services.observe oracle) (.exhausted raw world ev : HostedOutcome), ?_, rfl⟩
+  refine ⟨filterMapEvents (services.observe oracle) init.world (.exhausted raw world ev : HostedOutcome), ?_, rfl⟩
   change instanceRuns services oracle art symbol init _
   simp only [instanceRuns, ready, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
     rawAt, resolved, selected]

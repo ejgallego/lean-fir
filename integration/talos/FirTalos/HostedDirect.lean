@@ -23,7 +23,7 @@ variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.
   {body : Spec.Code} {count : Nat} {t : ScalarType} {input : SourceInput} {init : TargetInit}
   {oracle : Spec.ExternalOracle .bits32} {tables : ClosureTables}
   {hosts : FirTalos.Concrete.ResolvedHosts} {externals : ConcreteExternalImpl}
-  {trap : Nat → Wasm.Store Host → HostedOutcome} {observe : ConcreteExternalEvent → Observed}
+  {trap : Nat → Wasm.Store Host → HostedOutcome} {observe : ConcreteExternalEvent → Option Observed}
   {behavior : HostedOutcome} {target : AdaptedModule} {f : Wasm.Function}
   {store : Wasm.Store Host} {fn : Fir.Wasm.Function}
 
@@ -119,7 +119,7 @@ theorem direct_execution {am : AddrMap}
 the concrete function row, environment, frame and machine determine its
 behavior. Source behavior and source values are absent. -/
 def localBehaves (externals : ConcreteExternalImpl)
-    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Observed)
+    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Option Observed)
     (artifact : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (out : TargetBehavior) : Prop :=
   ∃ hosts f behavior,
@@ -127,7 +127,7 @@ def localBehaves (externals : ConcreteExternalImpl)
     artifact.adapted.wasmModule.funcs[symbol.sourceIndex]? = some f ∧
     TraceRuns (localStepper artifact init hosts trap) hostedTrace hostedWorld
       (entryFrame (entryStore artifact init externals) f init) behavior ∧
-    out = keepHost init (mapEvents observe behavior)
+    out = keepHost init (filterMapEvents observe init.world behavior)
 
 theorem localBehaves_iff_terminal
     {art : HostedArtifact} {symbol : HostedExport} {n : Nat} {out : TargetBehavior}
@@ -136,7 +136,7 @@ theorem localBehaves_iff_terminal
     (terminal : atTime (localStepper art init hosts trap)
       (entryFrame (entryStore art init externals) f init) n = .inl behavior) :
     localBehaves externals trap observe art symbol init out ↔
-      out = keepHost init (mapEvents observe behavior) := by
+      out = keepHost init (filterMapEvents observe init.world behavior) := by
   constructor
   · rintro ⟨hs,g,b,eq,row,run,rfl⟩
     rw [resolved] at eq
@@ -151,7 +151,7 @@ theorem localBehaves_iff_terminal
 structured reduction relation for the witness's exact step count and
 traps on a real import. Its observation comes from the resulting store. -/
 def cutAt
-    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Observed)
+    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Option Observed)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (store : Wasm.Store Host) (trace : Array Observed) (world : Nat) (witness : ExhaustionWitness) : Prop :=
   ∃ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function)
@@ -161,11 +161,11 @@ def cutAt
     ∃ cut : ValidCut (classifyHeapTrap (viewEvents id) trap) art.adapted.wasmModule
         hosts.env (entryFrame store f init) witness.stepIndex,
       classifyHeapTrap (viewEvents id) trap witness.stepIndex cut.trapStore =
-        .exhausted raw world witness ∧ raw.map observe = trace
+        .exhausted raw world witness ∧ raw.filterMap observe = trace
 
 /-- The same cut for a call with no cache effects. -/
 abbrev localCut (externals : ConcreteExternalImpl)
-    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Observed)
+    (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Option Observed)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit) :=
   cutAt trap observe art symbol init (entryStore art init externals)
 
@@ -206,7 +206,7 @@ theorem direct_behavior
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
-    (observe : ConcreteExternalEvent → Observed)
+    (observe : ConcreteExternalEvent → Option Observed)
     (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi input)
     (start : RelatedStart (HeapRel tables) art input init) :
     ∃ v c am, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -225,7 +225,7 @@ theorem direct_behavior
   refine ⟨v,c,am,final,immediate,val,related,?_⟩
   intro out
   rw [localBehaves_iff_terminal resolved selected terminal]
-  simp [mapEvents, keepHost, world]
+  simp [filterMapEvents, keepHost, world]
 
 /-- The compiled target obligations for a regular scalar literal chain.
 Every target run terminates. Zero allocation means all cursors fit and
@@ -239,7 +239,7 @@ theorem direct_artifact_refines
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
-    (observe : ConcreteExternalEvent → Observed) (slots : List Name) (tables : ClosureTables) :
+    (observe : ConcreteExternalEvent → Option Observed) (slots : List Name) (tables : ClosureTables) :
     let legal := fun abi input =>
       LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches abi input
     let target := localBehaves externals trap observe
@@ -292,7 +292,7 @@ theorem ScalarProgram.refines
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
-    (observe : ConcreteExternalEvent → Observed) :
+    (observe : ConcreteExternalEvent → Option Observed) :
     let heap := HeapRel (ClosureTables.ofModule art.artifact.symbolic)
     let slots := (cacheDeclarations art.artifact.symbolic).map Prod.fst
     let legal := LegalInput mod entry slots oracle heap HostedAbiMatches

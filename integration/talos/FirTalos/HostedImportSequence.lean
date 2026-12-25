@@ -127,7 +127,7 @@ theorem PublicCalls.run
       wordModulus + heapBytes rt.heap + traceBytes rt.trace)
     (world : store.host.runtime.world = rt.world)
     (adapter : store.host.externals = externalImplOfOracle oracle)
-    (trace : store.host.runtime.trace.map (services.observe oracle) =
+    (trace : store.host.runtime.trace.filterMap (services.observe oracle) =
       publicObservedTrace m rt.trace)
     (reached : atTime (targetStepWithTerminal hostedAtomic (fun s => s.host.runtime.trace)
         terminal classify wm env) start time =
@@ -145,7 +145,8 @@ theorem PublicCalls.run
         store.host.runtime.heap.heapCursor + heapBytes last.heap + traceBytes last.trace ∧
       final.host.externals = externalImplOfOracle oracle ∧
       final.host.runtime.world = last.world ∧
-      final.host.runtime.trace.map (services.observe oracle) = publicObservedTrace m last.trace := by
+      final.host.runtime.trace.filterMap (services.observe oracle) =
+        publicObservedTrace m last.trace := by
   induction calls generalizing am store c time with
   | done rt v =>
     exact ⟨rfl, store, c, am, reached, .refl _, heap, value, Nat.le_refl _, adapter, world, trace⟩

@@ -349,7 +349,7 @@ theorem ReadBody.behavior
     rw [hostedModel.behaves_empty services tgt art resolved empty,
       localBehaves_iff_terminal resolved selected terminal]
     have fresh : (entryStore art.artifact init (services.externals tgt)).host.runtime.trace = #[] := rfl
-    simp [mapEvents, keepHost, fresh]
+    simp [filterMapEvents, keepHost, fresh]
     simp [entryStore, world]
 
 end FirTalos.HostedSteps

@@ -6,7 +6,7 @@ import FirTalos.HostedExternalSite
 import FirTalos.HostedCacheSite
 
 /-!
-# Public I/O and reported primitives at nonempty named calls
+# Silent, public and reporting primitives at nonempty named calls
 
 The actual dispatch consumes the arguments of the code image. The source
 and target oracles may allocate or change the world. The observer law
@@ -93,7 +93,7 @@ nonempty declaration application. The caller can now apply either reply
 rule to this site, given liveness of its map at the oracle boundary. -/
 theorem CodeImage.prepareExternal {src : Spec.ExternalOracle .bits32} {decl : Spec.Decl} {idx : Nat}
     (current : CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels
-      [] outer frames id (fun e o => services.observe oracle e = o) st before)
+      [] outer frames (fun tr => tr.filterMap (services.observe oracle)) Eq st before)
     (ctrl : st.control = .code sc (.let d tail))
     (resultType : ImpureType.ofExpr? d.type = some ty)
     (call : d.value = .fap q.name args)
@@ -120,7 +120,7 @@ theorem CodeImage.prepareExternal {src : Spec.ExternalOracle .bits32} {decl : Sp
       start time = .inr before) :
     Spec.HostRule mod q ∧
     ∃ s : ExternalCallSite mod tables seed source target fn labels outer frames
-      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache trap hosts.env spell time src,
       source.imports[s.callIndex]? = some sourceImport ∧
       TraceRel (SpecValueRel s.am) s.concreteArgs.toArray q.args := by
@@ -137,7 +137,7 @@ theorem CodeImage.prepareExternal {src : Spec.ExternalOracle .bits32} {decl : Sp
 
 private theorem ExternalCallSite.operandFacts
     (s : ExternalCallSite mod tables seed source target fn labels outer frames
-      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache trap hosts.env spell time src)
     (rule : Spec.HostRule mod q)
     (ctrl : st.control = .code sc (.let d tail))
@@ -178,7 +178,7 @@ private theorem concrete_roundtrip (cs : List ConcreteValue) :
 set_option maxHeartbeats 1200000 in
 theorem CodeImage.advance_externalCall
     (current : CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels
-      [] outer frames id (fun e o => services.observe oracle e = o) st before)
+      [] outer frames (fun tr => tr.filterMap (services.observe oracle)) Eq st before)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
       (Spec.start mod entry input.args input.rt) n = .inr st)
     (ctrl : st.control = .code sc (.let d tail))
@@ -186,7 +186,7 @@ theorem CodeImage.advance_externalCall
     (call : d.value = .fap q.name args)
     (operands : args.mapM sc.arg = .ok q.args)
     (s : ExternalCallSite mod tables seed source target fn labels outer frames
-      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache trap hosts.env spell time src)
     (rule : Spec.HostRule mod q)
     (admissible : Spec.ExternalOracle.Admissible mod src)
@@ -197,7 +197,6 @@ theorem CodeImage.advance_externalCall
     (room : before.store.host.runtime.heap.heapCursor + heapBytes h + requestBytes st.rt.heap q ≤
       wordModulus + heapBytes st.rt.heap)
     (reply : src q st.rt.heap st.rt.world = .ok v h world report)
-    (visible : (q.publicIO || report.isSome) = true)
     (inputs : q.args.mapM (Spec.observe st.rt.heap) = .ok xs)
     (output : Spec.observe h v = .ok r)
     (binding : Spec.checkedValue v ty = .ok v)
@@ -207,7 +206,9 @@ theorem CodeImage.advance_externalCall
     (result : sourceImport.signature.results = #[kind])
     (abi : impureTypeToAbiKind? q.result = some kind)
     (adapter : before.store.host.externals = externalImplOfOracle oracle)
-    (observer : ExternalOracleObservationLaw services oracle)
+    (observer : ExternalOracleObservationAt services oracle
+      (concreteExternalRequest (externalOperationOfImport q.name types sourceImport) kind
+        (s.concreteArgs.map ConcreteValue.toLaneValue).toArray) before.store.host.runtime)
     (live : ∀ l a, s.am l = some a → Spec.LiveAt st.rt.heap l)
     (paramsTyped : Spec.RC.Inputs q.params.toList q.args.toList)
     (found : source.imports[s.callIndex]? = some sourceImport)
@@ -224,8 +225,8 @@ theorem CodeImage.advance_externalCall
         start (time + q.params.size + 2) = .inr after ∧
       after.store.host.externals = externalImplOfOracle oracle ∧
       WithinBudget after.store.host.runtime.heap next ∧
-      TraceRel (fun e o => services.observe oracle e = o)
-        after.store.host.runtime.trace (publicObservedTrace mod next.trace) ∧
+      TraceRel Eq (after.store.host.runtime.trace.filterMap (services.observe oracle))
+        (publicObservedTrace mod next.trace) ∧
       after.store.host.runtime.world = next.world ∧ after.frames = frames ∧
       (∃ locals am',
         after.control = .running locals (s.restProgram ++ outer) ∧ locals.values = [] ∧
@@ -233,7 +234,7 @@ theorem CodeImage.advance_externalCall
         Nonempty (LocalImage am' (Spec.boundScope sc d.fvarId v) (fun _ => True) fn locals)) ∧
       ((WithinCharge after.store.host.runtime.heap h ∨ requestBytes st.rt.heap q = 0) →
         CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels [] outer frames
-          id (fun e o => services.observe oracle e = o) out after) := by
+          (fun tr => tr.filterMap (services.observe oracle)) Eq out after) := by
   have ready := rule.valid
   obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
     rule ctrl resultType call operands paramsTyped signature
@@ -260,26 +261,33 @@ theorem CodeImage.advance_externalCall
   rw [reply] at pair
   rcases pair with ⟨w,exhausted⟩ | ⟨c,mem,am',obs,ok,_,ext,preserved,val,seen⟩
   · exact False.elim (resources.1 v h world report reply room w exhausted)
-  rw [ite_eq_left visible] at seen
-  have obsEq := seen xs r inputs output
-  subst obs
+  have obsEq : obs = if Spec.isPublic mod ⟨q.name,xs,r,world,report⟩ then
+      some (observed mod ⟨q.name,xs,r,world,report⟩) else none := by
+    rw [externalEvent_isPublic rule]
+    split
+    next visible =>
+      rw [ite_eq_left visible] at seen
+      exact seen xs r inputs output
+    next hidden =>
+      rw [ite_eq_right hidden] at seen
+      exact seen
   have bound := resources.2 _ _ _ _ _ _ _ _ reply ok
   let lanes := s.concreteArgs.map ConcreteValue.toLaneValue
   let request := concreteExternalRequest (externalOperationOfImport q.name types sourceImport)
     kind lanes.toArray
   have concrete : oracle q.name (lanes.toArray.map ConcreteValue.ofLaneValue)
       before.store.host.runtime.heap before.store.host.runtime.world =
-        .ok c mem world (some (observed mod ⟨q.name,xs,r,world,report⟩)) := by
+        .ok c mem world obs := by
     rw [current.world,concrete_roundtrip]
     exact ok
   obtain ⟨final,called,outHeap,outWorld,outTrace,outAdapter⟩ :=
     externalImport_oracle_ok_atTime (below := []) s.adapted resolved found external metadata
       result adapter count (List.append_nil _).symm decoded (resultLane post.typed abi val)
       concrete s.atCall
-  have trace := traceRel_pushPublicExternalReply (runtime := before.store.host.runtime)
+  have trace := traceRel_pushExternalReply (runtime := before.store.host.runtime)
     (request := request) (sourceEvent := ⟨q.name,xs,r,world,report⟩)
-    current.trace ((externalEvent_isPublic rule).trans visible) observer concrete rfl
-  dsimp only [id, request, lanes] at trace
+    current.trace observer concrete obsEq
+  dsimp only [request, lanes] at trace
   rw [← outTrace] at trace
   have hr : LiveMappedHeapRel tables h final.host.runtime.heap am' := by
     rw [outHeap]
@@ -322,7 +330,7 @@ reply and exposes exactly the fallback chosen by the service. -/
 set_option maxHeartbeats 1200000 in
 theorem CodeImage.advance_externalFailures
     (current : CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels
-      [] outer frames id (fun e o => services.observe oracle e = o) st before)
+      [] outer frames (fun tr => tr.filterMap (services.observe oracle)) Eq st before)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
       (Spec.start mod entry input.args input.rt) n = .inr st)
     (ctrl : st.control = .code sc (.let d tail))
@@ -330,7 +338,7 @@ theorem CodeImage.advance_externalFailures
     (call : d.value = .fap q.name args)
     (operands : args.mapM sc.arg = .ok q.args)
     (s : ExternalCallSite mod tables seed source target fn labels outer frames
-      ConcreteExternalEvent id (fun e o => services.observe oracle e = o)
+      Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache (services.trap oracle) hosts.env spell time src)
     (rule : Spec.HostRule mod q)
     (related : OracleRel mod (LiveMappedHeapRel tables) src oracle)

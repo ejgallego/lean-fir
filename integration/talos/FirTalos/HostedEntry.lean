@@ -217,7 +217,7 @@ theorem regular_lower
 open FirTalos.Simulation FirTalos.HostedTrace
 
 variable {tables : ClosureTables} {store : Wasm.Store Host}
-  {observe : ConcreteExternalEvent → Observed}
+  {observe : ConcreteExternalEvent → Option Observed}
 
 def entryFrame (store : Wasm.Store Host) (f : Wasm.Function) (init : TargetInit) :
     StructuredWasmState Host :=
@@ -243,7 +243,7 @@ theorem regular_entry
         (Spec.start mod entry input.args input.rt) 2 = .inr st ∧
       st.frames = [] ∧ st.rt = input.rt ∧
       CodeImage mod tables am (entryContext mod fn caches targets) source fn [] []
-        (functionTerminal source fn) [] id (fun e a => observe e = a) st (entryFrame store f init) := by
+        (functionTerminal source fn) [] id (fun e a => observe e = some a) st (entryFrame store f init) := by
   obtain ⟨d,declFound,inputs⟩ := entryArgs.params
   rw [found] at declFound
   cases declFound
@@ -344,7 +344,7 @@ theorem regular_scalar_return_refines {count : Nat} {t : ScalarType}
     (cut : Array Observed → Nat → ExhaustionWitness → Prop) :
     ∃ b, SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input b ∧
       Behavior.Refines Eq (ResultRel mod oracle (HeapRel tables)) cut
-        (keepHost init (mapEvents observe behavior)) b := by
+        (keepHost init (filterMapEvents observe init.world behavior)) b := by
   obtain ⟨st,sourceAt,root,rt,current⟩ :=
     regular_entry (oracle := oracle) (observe := observe) accepted entryArgs found regular isCode
       lowered translated fresh emptyTrace world atWorld heap start args budget
@@ -418,7 +418,7 @@ theorem compiled_scalar_return {count : Nat} {t : ScalarType} {slots : List Name
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (imported : ImportedCallObservationLaw art.artifact.adapted.wasmModule hosts.env)
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
-    (observe : ConcreteExternalEvent → Observed)
+    (observe : ConcreteExternalEvent → Option Observed)
     (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop) :
     (∃ init, RelatedStart (HeapRel tables) art input init ∧
        WithinCharge init.state.mem input.rt.heap) ∧
@@ -429,7 +429,7 @@ theorem compiled_scalar_return {count : Nat} {t : ScalarType} {slots : List Name
           exportRuns art.artifact f init externals hosts trap behavior →
           ∃ b, SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input b ∧
             Behavior.Refines Eq (ResultRel mod oracle (HeapRel tables)) (cut init)
-              (keepHost init (mapEvents observe behavior)) b) := by
+              (keepHost init (filterMapEvents observe init.world behavior)) b) := by
   obtain ⟨i,related,budget,_⟩ := HeapRel.roomy_start art legal small
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   refine ⟨⟨i,related,budget⟩,f,selected,?_⟩

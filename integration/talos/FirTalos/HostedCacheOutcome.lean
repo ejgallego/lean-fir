@@ -62,7 +62,7 @@ theorem CacheLoad.behaves
     simp only [instanceRuns, healthy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
       rawAt, resolved, selected]
     refine ⟨_,.finite terminal,?_⟩
-    simp [raw,mapEvents,trace,world,heap,project]
+    simp [raw,filterMapEvents,trace,world,heap,project]
   intro b
   constructor
   · rintro ⟨_,other,rfl⟩

@@ -268,6 +268,10 @@ theorem ReadBody.noExhaustion (chain : ReadBody body count cost)
       localBehaves_iff_terminal resolved selected terminal]
     cases b with
     | exhausted t z e => exact False.elim (ok t z e rfl)
+    | reacts events =>
+      intro eq
+      simp only [filterMapEvents] at eq
+      split at eq <;> contradiction
     | _ => intro eq; cases eq
 
 

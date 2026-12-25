@@ -2343,7 +2343,7 @@ private theorem balancedRC_behavior_or_exhaust
         intro out
         rw [hostedModel.behaves_empty services tgt art resolved empty,
           localBehaves_iff_terminal resolved selected fTerm]
-        simp [mapEvents, keepHost, store0, entryStore, initialStore, initialHost, world]
+        simp [filterMapEvents, keepHost, store0, entryStore, initialStore, initialHost, world]
       · right
         have fresh : store0.host.runtime.trace = #[] := rfl
         have worldStore0 : store0.host.runtime.world = input.rt.world := by
@@ -2369,7 +2369,7 @@ private theorem balancedRC_behavior_or_exhaust
         · intro out
           rw [hostedModel.behaves_empty services tgt art resolved empty,
             localBehaves_iff_terminal resolved selected stopped]
-          simp [mapEvents, keepHost]
+          simp [filterMapEvents, keepHost]
 
 /-- **Universally quantified `MeetsContract` theorem for `BalancedRCProgram`.**
 

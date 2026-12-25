@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-silent-private-event
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,13 +9,13 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-24
 reproduction: integration/talos/FirTalos/HostedExternalVisibility.lean
-regression: integration/talos/FirTalos/HostedExternalReplies.lean
+regression: integration/talos/FirTalos/HostedExternalAdvance.lean
 ---
 
 # Summary
 
-The hosted observer produces one observation per raw event. A successful
-private primitive with no report produces no public source observation.
+The hosted observer used to produce one observation per raw event. A
+successful private primitive with no report has no public source observation.
 
 ## Minimal reproduction
 
@@ -33,7 +33,7 @@ export TMPDIR="$PWD/.deps/tmp"
 export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
 make talos-setup
 cd .deps/talos-434/project
-lake build FirTalos.HostedExternalVisibility FirTalos.HostedExternalReplies
+lake build FirTalos.HostedExternalVisibility FirTalos.HostedExternalAdvance FirTalos.HostedPanicAdvance
 ```
 
 ## Expected semantics
@@ -44,23 +44,21 @@ report, and public I/O should remain visible.
 
 ## Actual behavior
 
-`HostedExecution.rawAt` uses `mapEvents` with a total observer.
+At `e6d726dbd`, `HostedExecution.rawAt` used `mapEvents` with a total observer.
 From empty traces this yields one target observation and zero public
 source observations. The mismatch is independent of the observation
 chosen by the service.
 
 ## Proof or differential evidence
 
-`externalImport_oracle_ok_atTime` proves that a real resolved import pushes
-the concrete event on success. `privateNoReportEvent_isPrivate` proves the
-matching event is filtered out by the source projection.
-`traceRel_privateNoReport_externalObstruction` shows the resulting length
-contradiction for every related prefix. These are local transition facts.
-They do not assert that a particular checked entry reaches such a call.
+At `e6d726dbd`, `privateNoReportEvent_isPrivate` and
+`traceRel_privateNoReport_externalObstruction` showed the length mismatch
+for every related prefix. The real resolved import still appends its event,
+as proved by `externalImport_oracle_ok_atTime`.
 
 ## Semantic impact
 
-Exact public trace preservation across a silent primitive call fails even
+Exact public trace preservation across a silent primitive call failed even
 if both heaps, return values and worlds agree.
 
 ## Classification and triage
@@ -71,7 +69,7 @@ must preserve public calls and private reports, including their order.
 
 ## Workaround
 
-The visible call rule requires public I/O or a report.
+Previously the call rule required public I/O or a report. That premise has been removed.
 
 ## Upstream tracking
 
@@ -79,5 +77,23 @@ None.
 
 ## Resolution and regression
 
-Open. Keep the raw-event append fact. Check that a revised projection
-hides the event while preserving visibility for reports and public I/O.
+The hosted service returns an optional observation. `filterMapEvents`
+projects finite behavior traces and exhaustion cuts in order. An infinite
+sequence of imports with a final hidden tail diverges silently after the
+last visible world, or at the initial world when every import is hidden.
+
+`CodeImage.advance_externalCall` uses `externalEvent_isPublic`, `OracleRel`
+and `traceRel_pushExternalReply` to handle both visibility cases in one
+transition. The service must agree with the optional oracle observation
+at the reached call. The raw event still contributes to the capacity budget.
+
+The four `checkImportProjection` guards in `HostedExternalVisibility.lean`
+run the same scalar call through the source steps and the resolved Wasm
+import. Both executions return 90 at world 17 and record one raw event.
+The public projection is empty for a private call without a report, contains
+the report for a private reporting call, and retains a public I/O event
+with its original report field for both public cases.
+
+The separate `panicCore` protocol still requires the service to report the
+pre-release message at the invocation. This fix supplies no general way
+to recover that message from a pointer in a raw event.

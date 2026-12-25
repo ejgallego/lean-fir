@@ -63,9 +63,9 @@ theorem externalImport_targetStep_of_related
     (world : store.host.runtime.world = rt.world)
     (args : TraceRel (SpecValueRel am) (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
     (adapter : store.host.externals = externalImplOfOracle oracle)
-    (observer : ∀ c mem seen,
+    (observer : ∀ c mem (seen : Option Observed),
       oracle q.name (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
-        store.host.runtime.heap rt.world = .ok c mem w' (some seen) →
+        store.host.runtime.heap rt.world = .ok c mem w' seen →
       services.observe oracle ((concreteExternalRequest operation resultKind
         concreteArgs.toArray).event c.toLaneValue w') = seen)
     (imported : module.imports[id]? = some imp)
@@ -88,8 +88,8 @@ theorem externalImport_targetStep_of_related
       final.host.runtime.world = w' ∧
       final.host.runtime.trace = store.host.runtime.trace.push
         ((concreteExternalRequest operation resultKind concreteArgs.toArray).event c.toLaneValue w') ∧
-      (final.host.runtime.trace.map (services.observe oracle)) =
-        (store.host.runtime.trace.map (services.observe oracle)).push
+      (final.host.runtime.trace.filterMap (services.observe oracle)) =
+        (store.host.runtime.trace.filterMap (services.observe oracle)).push
           (observed m ⟨q.name,xs,r,w',report⟩) := by
   have post := admissible.preserves rt caller q o well owns closed v h' w' report reply
   have pair := related q rt.heap _ _ _ rt.world well heap args
@@ -118,7 +118,7 @@ theorem externalImport_targetStep_of_related
     below concreteArgs c mem w' rest frames n imported selected arity stack decoded called
     (resultLane post.typed abi rel) resultArity rfl
   refine ⟨final, c, am', step, ext, preserved, rel, bound, adapter, rfl, rfl, ?_⟩
-  change (store.host.runtime.trace.push (request.event c.toLaneValue w')).map _ = _
-  rw [Array.map_push, seen]
+  change (store.host.runtime.trace.push (request.event c.toLaneValue w')).filterMap _ = _
+  rw [Array.filterMap_push (by simp), seen]
 
 end FirTalos.HostedSteps
