@@ -1,6 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.CacheArity
-import FirTalos.HostedProtocolColdFits
+import FirTalos.HostedProtocolRoutedAdapt
 import FirTalos.HostedNullaryContract
 
 /-!
@@ -98,9 +98,6 @@ private theorem regular_protocol
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (kept : ty ≠ .void)
-    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
-      route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
     (m : Fir.Wasm.Module) (pre : AdaptedModule)
     (lower : Fir.Wasm.lower mod.program = .ok m)
     (valid : validateModule m = .ok ())
@@ -117,7 +114,8 @@ private theorem regular_protocol
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init
         (.exhausted tr w ev)) := by
   obtain ⟨n, r, order⟩ := reordered_of_compile_eq art lower
-  obtain ⟨mid, adapted⟩ := adaptable m n lower order.routed
+  obtain ⟨mid, adapted⟩ :=
+    adapt_routed_of_compiled art (accepted_start accepted).1 m n lower order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
   have uncached := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
@@ -183,8 +181,7 @@ private theorem regular_protocol
 
 /-- Regular, non-void hosted exports after both compiler transformations.
 Only names requiring a slot must be free of simple ground initializers.
-The only intermediate compilation condition
-is successful adaptation of the routed module before tail elimination. -/
+Pre-tail adaptation follows from the compiled export. -/
 theorem compiled_meetsContract_of_regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
@@ -197,13 +194,10 @@ theorem compiled_meetsContract_of_regular_protocol
     (regular : (mod.metaOf entry).initClass = .regular)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
-    (kept : ty ≠ .void)
-    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
-      route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+    (kept : ty ≠ .void) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   have both := regular_protocol art src tgt accepted noGround admissible relatedHost
-    found regular code repr kept adaptable
+    found regular code repr kept
   exact compiled_meetsContract_of_protocol art src tgt (fun _ _ _ _ => True)
     (fun m pre lower valid layout input init legal start =>
       (both m pre lower valid layout input init legal start).1)
@@ -260,17 +254,14 @@ theorem compiled_meetsContract_of_nonvoid_protocol
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (covered : (mod.metaOf entry).initClass = .regular ∨
       (entry ∈ entries ∧ entry ∈ instanceSlots art.artifact))
-    (result : (art.abi : HostedAbi).results ≠ [])
-    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
-      route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+    (result : (art.abi : HostedAbi).results ≠ []) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   obtain ⟨d, body, t, found, code, repr, kept⟩ := compiled_nonvoid_entry art accepted
     (hostedBackend_abi art (accepted_start accepted).1) result
   cases empty : d.params.isEmpty with
   | false =>
     exact compiled_meetsContract_of_regular_protocol art src tgt accepted noGround admissible
-      relatedHost found (regular_of_nonempty_params accepted found empty) code repr kept adaptable
+      relatedHost found (regular_of_nonempty_params accepted found empty) code repr kept
   | true =>
     have nullary : d.params = #[] := by simpa using empty
     obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted found nullary
@@ -283,7 +274,7 @@ theorem compiled_meetsContract_of_nonvoid_protocol
       rwa [cacheDeclarationNames art.artifact, hostedArtifact_initializers_eq art.compiled,
         Array.mem_toList_iff] at slotted
     have lazy := (kind.resolve_left (noGround _ mem)).1
-    exact compiled_meetsContract_of_closedLazy_cold_closed art src tgt request accepted
-      noGround admissible relatedHost slotted found nullary repr lazy code kept adaptable
+    exact compiled_meetsContract_of_closedLazy_cold_full art src tgt request accepted
+      noGround admissible relatedHost slotted found nullary repr lazy code kept
 
 end FirTalos.HostedSteps

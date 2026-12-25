@@ -309,8 +309,8 @@ theorem internal_entry {mod : Spec.Module} {entry : Name}
   exact compiled_nonvoid_entry h accepted source result
 
 /-- The binary contract also applies when the first tail pass changes
-the code. Neither oracle has any obligations. It suffices to adapt the intermediate module. The compiler
-ensures that the second pass preserves the prepared functions. -/
+the code. Both oracles are unrestricted. The compiler ensures that
+the second pass preserves the prepared functions. -/
 theorem binaryMeetsContract_internal_protocol
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -318,9 +318,6 @@ theorem binaryMeetsContract_internal_protocol
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (bare : artifact.artifact.source.imports = #[])
-    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
-      Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     MeetsContract binaryModel artifact src tgt := by
@@ -334,6 +331,6 @@ theorem binaryMeetsContract_internal_protocol
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
   exact (decls.regular_contract h src tgt accepted (by rw [same, empty])
-    found regular isCode repr kept adaptable).1
+    found regular isCode repr kept).1
 
 end FirTalos.Linking.Internal

@@ -5950,7 +5950,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_full {reuse : FirTalos.Concret
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)

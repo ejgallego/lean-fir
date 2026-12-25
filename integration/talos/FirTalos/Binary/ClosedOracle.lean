@@ -153,10 +153,7 @@ theorem InternalDecls.regular_contract
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : d.value = .code body)
     (repr : ImpureType.ofExpr? d.type = some ty)
-    (kept : ty ≠ .void)
-    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
-      Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+    (kept : ty ≠ .void) :
     MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt := by
   have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
     rw [← hostedArtifact_initializers_eq h.compiled, empty]
@@ -166,6 +163,6 @@ theorem InternalDecls.regular_contract
   intro oracle admissible
   exact compiled_meetsContract_of_regular_protocol h oracle tgt accepted noGround admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
-    found regular isCode repr kept adaptable
+    found regular isCode repr kept
 
 end FirTalos.Linking

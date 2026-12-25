@@ -348,9 +348,6 @@ theorem binaryArtifactRefines_regular_runtime
     (empty : artifact.artifact.source.initializers = #[])
     (runtime : RuntimeOnly artifact.artifact.source)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
-      Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     let art := artifact.artifact
@@ -378,6 +375,6 @@ theorem binaryArtifactRefines_regular_runtime
     | returns | diverges => exact .inl rfl
     | fault => exact .inr rfl
   exact (decls.regular_contract h src tgt accepted (by rw [same, empty])
-    found regular isCode repr kept adaptable).1
+    found regular isCode repr kept).1
 
 end FirTalos.Linking
