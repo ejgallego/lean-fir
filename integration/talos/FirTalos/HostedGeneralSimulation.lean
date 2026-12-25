@@ -70,7 +70,7 @@ structured hosted machine (`hostedModel services`).
   strict ownership check or an external return-ownership proof.
 
 ### Main public theorems:
-1. `general_step`: single-step simulation (6 outcomes including `.sourceFault`) over arbitrary `Code`
+1. `general_step`: single-step simulation (both immediate and post-effect source faults) over arbitrary `Code`
    and arbitrary call/label stacks, given `Accepted`, a related state and the open cases.
 2. `general_behavior`: 6-way behavioral correspondence (`terminates`, `definedFail`, `exhausted`,
    `silentDiverges`, `reacts`, `sourceFault`) over arbitrary traces, worlds, and `CacheView`.
@@ -692,6 +692,19 @@ inductive GeneralStepOutcome
       (hFault : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong faultTr))
       (hTrEq : faultTr = st.rt.trace) :
+      GeneralStepOutcome st
+  /-- A callback can publish its event before the receiving let rejects a
+  narrowed value. Use the actual target state where the same public prefix
+  is already visible. -/
+  | sourceFaultAfter
+      (faultN : Nat) (faultTr : Array (Spec.Event .bits32))
+      (hFault : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+        (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong faultTr))
+      (time : Nat) (state : StructuredWasmState Host)
+      (atTarget : atTime (returnMachine (readInstance art init) (services.trap tgt)
+        art.adapted.wasmModule hosts.env) initial time = .inr state)
+      (trace : TraceRel Eq ((hostedTrace state).filterMap (services.observe tgt))
+        (publicObservedTrace mod faultTr)) :
       GeneralStepOutcome st
   | next
       (st' : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
@@ -4706,6 +4719,8 @@ private theorem general_behavior_core
           .inl (.inr (.inr ⟨(faultN, faultTr, cur.time,
             ⟨cur.store, .running cur.ls (cur.prog ++ cur.outer), cur.curLabels ++ cur.restWasm⟩),
             hFault, cur.targetAt, hTrEq ▸ cur.traceRel⟩)))
+        (fun faultN faultTr hFault time state atTarget trace =>
+          .inl (.inr (.inr ⟨(faultN, faultTr, time, state), hFault, atTarget, trace⟩)))
         (fun cur' _ _ _ => .inr cur'))
   let seq : Nat → Sum Done St := fun k => Nat.rec (.inr st0) (fun _ acc => advance acc) k
   have hBehavesOfAtTime : ∀ {k b}, atTime stepper initFrame k = .inl b →
@@ -4874,7 +4889,8 @@ private theorem general_behavior_core
       | topReturn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
       | definedFail _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
       | exhaustion _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
-      | sourceFault _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
+      | sourceFault _ _ _ _ | sourceFaultAfter _ _ _ _ _ _ _ =>
+          rw [hOut] at hNextEq; cases hNextEq
       | next cur' hN hTGe hProg =>
           rw [hOut] at hNextEq
           have hEq : cur' = S (k + 1) := Sum.inr.inj hNextEq
