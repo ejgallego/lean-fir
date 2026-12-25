@@ -890,9 +890,9 @@ theorem rawAt_tailCall_behaviorMatch
     (hPreRun : rawAt services oracle preArt symbol init store read rawPre) :
     rawPost = rawPre ∨
     ∃ nPost nPre trapStore,
-      rawPost = mapEvents (services.observe oracle)
+      rawPost = filterMapEvents (services.observe oracle) init.world
         (classifyHeapTrap (viewEvents id) (services.trap oracle) nPost trapStore) ∧
-      rawPre = mapEvents (services.observe oracle)
+      rawPre = filterMapEvents (services.observe oracle) init.world
         (classifyHeapTrap (viewEvents id) (services.trap oracle) nPre trapStore) := by
   have hPostAdapt : FirTalos.adapt res.module Fir.Wasm.Symbol.spelling = .ok postArt.adapted := by
     rw [← hPostSym]; exact postArt.adaptedFromSource
@@ -960,9 +960,9 @@ theorem rawAt_tailCall_iff_of_noExhaust
     rawAt services oracle preArt symbol init store read raw := by
   have hSame : ∀ {r1 r2 : RawTargetBehavior},
       (r1 = r2 ∨ ∃ n1 n2 trapStore,
-        r1 = mapEvents (services.observe oracle)
+        r1 = filterMapEvents (services.observe oracle) init.world
           (classifyHeapTrap (viewEvents id) (services.trap oracle) n1 trapStore) ∧
-        r2 = mapEvents (services.observe oracle)
+        r2 = filterMapEvents (services.observe oracle) init.world
           (classifyHeapTrap (viewEvents id) (services.trap oracle) n2 trapStore)) →
       (∀ tr w e, r1 ≠ .exhausted tr w e) ∨ (∀ tr w e, r2 ≠ .exhausted tr w e) →
       r1 = r2 := by
@@ -988,8 +988,8 @@ theorem rawAt_tailCall_iff_of_noExhaust
                 · rename_i hShort
                   simp only [hShort, ↓reduceDIte] at h2
                   rcases hNoEx with hN1 | hN2
-                  · exact False.elim (hN1 _ _ _ (by simpa [mapEvents] using h1))
-                  · exact False.elim (hN2 _ _ _ (by simpa [mapEvents] using h2))
+                  · exact False.elim (hN1 _ _ _ (by simpa [filterMapEvents] using h1))
+                  · exact False.elim (hN2 _ _ _ (by simpa [filterMapEvents] using h2))
                 · rename_i hNotShort
                   simp only [hNotShort, ↓reduceDIte] at h2
                   rw [h1, h2, hTrapIndep n1 n2 trapStore]

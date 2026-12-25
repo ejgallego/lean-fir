@@ -150,5 +150,6 @@ import FirTalos.ResidentArrayReads
 import FirTalos.ResidentArrayOwned
 import FirTalos.ResidentArrayBang
 import FirTalos.ResidentMark
+import FirTalos.TailCallRefinement
 import FirTalos.Simulation
 import FirTalos.TrustAudit
