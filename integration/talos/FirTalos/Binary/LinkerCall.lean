@@ -1,0 +1,127 @@
+import FirTalos.Binary.Linking
+
+/-!
+# A call of a helper as an operation
+
+A proof about a helper is about `Wasm.run`: called with these arguments, it
+returns these results. `operation_call` turns this into the premise of the
+linking theorem, for an operation whose code is a call of the helper.
+-/
+
+set_option autoImplicit false
+namespace FirTalos.Linking
+open Wasm FirTalos.Correctness FirTalos.ExecSteps FirTalos.Binary.Endless
+
+variable {α : Type} {m : Module} {env : HostEnv α}
+
+/-- One step above the frame of a call. The frame can have any code and any frames below it. -/
+theorem lift_step {x y : StructuredWasmState α} (h : StructuredWasmStep m env x y) (r : Nat) (below : List Value) (s : Locals)
+    (rest : Program) (frames : List StructuredWasmFrame) (fs : List StructuredWasmFrame)
+    (at_ : x.frames = fs ++ [.call r below s []]) :
+    (∃ gs, y.frames = gs ++ [.call r below s []] ∧
+      StructuredWasmStep m env ⟨x.store, x.control, fs ++ .call r below s rest :: frames⟩
+        ⟨y.store, y.control, gs ++ .call r below s rest :: frames⟩) ∨
+    ∃ s', y = ⟨y.store, .running s' [], []⟩ ∧
+      StructuredWasmStep m env ⟨x.store, x.control, fs ++ .call r below s rest :: frames⟩ ⟨y.store, .running s' rest, frames⟩ := by
+  cases h <;> dsimp only at at_ ⊢
+  case importedCall => subst at_; exact .inl ⟨_, rfl, .importedCall (by assumption) (by assumption)⟩
+  all_goals first
+    | (subst at_; exact .inl ⟨_, rfl, by constructor! <;> assumption⟩)
+    | (subst at_; exact .inl ⟨_ :: fs, rfl, by constructor! <;> assumption⟩)
+    | (cases fs with
+        | nil => simp at at_
+        | cons g gs => simp at at_)
+    | (cases fs with
+        | nil => cases at_; exact .inr ⟨_, rfl, by constructor!⟩
+        | cons g gs => cases at_; exact .inl ⟨gs, rfl, by constructor!⟩)
+    | (cases fs with
+        | nil => cases at_
+        | cons g gs => cases at_; exact .inl ⟨_ :: gs, rfl, by constructor!⟩)
+    | (cases fs with
+        | nil => cases at_
+        | cons g gs => cases at_; exact .inl ⟨gs, rfl, by constructor!⟩)
+
+theorem depth_above (fs : List StructuredWasmFrame) (r : Nat) (below : List Value) (s : Locals) (rest : Program)
+    (frames : List StructuredWasmFrame) : callDepth frames < callDepth (fs ++ .call r below s rest :: frames) := by
+  induction fs with
+  | nil => simp [callDepth]
+  | cons f fs ih => cases f <;> simp only [List.cons_append, callDepth] <;> omega
+
+/-- A call that comes back, seen as a walk that stays above its caller. -/
+theorem lift_path {n : Module} {count : Nat} {x y : StructuredWasmState Unit} (path : FinitePath (StructuredWasmStep n {}) count x y)
+    {s' : Locals} (last : y = ⟨y.store, .running s' [], []⟩) {r : Nat} {below : List Value} {s : Locals} (rest : Program)
+    (frames : List StructuredWasmFrame) {new old : StructuredWasmState Unit → Prop}
+    (above : ∀ z, callDepth frames < callDepth z.frames → old z) : ∀ {fs : List StructuredWasmFrame},
+    x.frames = fs ++ [.call r below s []] →
+    Walk n new old ⟨x.store, x.control, fs ++ .call r below s rest :: frames⟩ ⟨y.store, .running s' rest, frames⟩ := by
+  induction path with
+  | refl => intro fs at_; rw [last] at at_; simp at at_
+  | cons first tail ih =>
+    intro fs at_
+    obtain ⟨gs, at', step⟩ | ⟨t, eq, step⟩ := lift_step first r below s rest frames fs at_
+    · exact .before step (above _ (depth_above ..)) (ih last at')
+    · cases tail with
+      | refl => rw [last] at eq; cases eq; rw [last] at step ⊢; exact .one step
+      | cons second more =>
+        rw [eq] at second
+        cases second
+        cases more with
+        | refl => cases last
+        | cons third _ => cases third
+
+/-- An operation whose code is a call of the function `i` of the linked module. -/
+theorem operation_call {H V : Type} {m n : Module} {env : HostEnv H} {R : Store H → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store H → Prop} {z : Shape} {k i : Nat} {g : Function}
+    (closed : n.imports = []) (emitted : Emitted n) (found : n.funcs[i]? = some g)
+    (returns : ∀ {a a' : Store H} {b : Store Unit} {vs vs' : List Value} {fuel : Nat}, R a b →
+      run fuel m k a vs env = .Success vs' a' →
+      (∃ fuel b', run fuel n i b vs {} = .Success vs' b' ∧ R a' b') ∨
+        ∃ fuel b' msg, run fuel n i b vs {} = .Trap b' msg ∧ full b' ∧ view b' = view b)
+    (traps : ∀ {a a' : Store H} {b : Store Unit} {vs : List Value} {fuel : Nat} {msg : String}, R a b →
+      run fuel m k a vs env = .Trap a' msg → ends a' →
+      ∃ fuel b' msg, run fuel n i b vs {} = .Trap b' msg ∧ full b' ∧ view b' = view b) :
+    Operation m n env R view full ends z k [.call i] where
+  returns {a a' b s s' t fuel} rel more done := by
+    cases fuel with
+    | zero => rw [execOne.eq_def] at done; cases done
+    | succ fuel =>
+    rw [execOne_call_eq] at done
+    split at done
+    case h_1 vs' st ran =>
+      cases done
+      rw [← more.values] at ran
+      obtain ⟨f, b', ran', rel'⟩ | ⟨f, b', msg, ran', full', same⟩ := returns rel ran
+      · refine .inl ⟨b', { t with values := vs' }, rel', more.withValues _, fun rest frames => ?_⟩
+        obtain ⟨count, path⟩ := run_steps (rest := []) (frames := []) emitted ran'
+        have at_ : n.funcs[i - n.imports.length]? = some g := by rw [closed]; exact found
+        generalize e : (⟨b', .running { t with values := vs' } [], []⟩ : StructuredWasmState Unit) = y at path
+        have store : y.store = b' := by rw [← e]
+        cases path with
+        | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
+        | cons first tail =>
+          cases first with
+          | atomic atom => exact atom.elim
+          | importedCall imp => rw [closed] at imp; simp at imp
+          | enterCall none' found' =>
+            have := lift_path tail (by rw [← e]) rest frames (old := Quiet view (callDepth frames) b)
+              (new := Quiet view (callDepth frames) b') (fun z h => .inl h) (fs := []) rfl
+            rw [store] at this
+            exact .before (.enterCall none' found') (.inl (by simp [callDepth])) this
+      · refine .inr fun rest frames => ?_
+        obtain ⟨last, path, trap⟩ := run_traps (rest := rest) (frames := frames) emitted ran'
+        exact ⟨last, b', msg, path, trap, full', same⟩
+    all_goals cases done
+  traps {a a' b s t fuel msg} rel more done ended rest frames := by
+    cases fuel with
+    | zero => rw [execOne.eq_def] at done; cases done
+    | succ fuel =>
+    rw [execOne_call_eq] at done
+    split at done
+    case h_2 st msg' ran =>
+      cases done
+      rw [← more.values] at ran
+      obtain ⟨f, b', msg', ran', full', same⟩ := traps rel ran ended
+      obtain ⟨last, path, trap⟩ := run_traps (rest := rest) (frames := frames) emitted ran'
+      exact ⟨last, b', msg', path, trap, full', same⟩
+    all_goals cases done
+end FirTalos.Linking
