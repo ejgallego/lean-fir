@@ -485,17 +485,17 @@ theorem slots_apart {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ()) 
       exact ih.cons_cons _
 
 theorem resolveImports_ren {m : Mod} (S : Separate m ρ) (ok : validateModule m = .ok ()) (l : List Import) (i : Nat)
-    (known : ∀ j ∈ l, ∀ op, j.key = .runtime op → Declared m op) {hs : List ResolvedHost} (res : resolveImports i l = .ok hs) :
-    ∃ hs', resolveImports i (l.map (renImport ρ)) = .ok hs' ∧ hs'.length = hs.length ∧
+    (known : ∀ j ∈ l, ∀ op, j.key = .runtime op → Declared m op) {hs : List ResolvedHost} (res : resolveImports false i l = .ok hs) :
+    ∃ hs', resolveImports false i (l.map (renImport ρ)) = .ok hs' ∧ hs'.length = hs.length ∧
       ∀ (k : Nat) (h : ResolvedHost), hs[k]? = some h → ∃ h' : ResolvedHost, hs'[k]? = some h' ∧ Follows m ρ h.function h'.function := by
   induction l generalizing i hs with
   | nil => cases res; exact ⟨[], rfl, rfl, fun k h eq => by simp at eq⟩
   | cons j l ih =>
     have ih := fun {hs} => ih (i + 1) (hs := hs) fun j h => known j (List.mem_cons_of_mem _ h)
-    have build : ∀ {h h' : ResolvedHost} {t : List ResolvedHost}, resolveImports (i + 1) l = .ok t →
-        ((resolveImports (i + 1) (l.map (renImport ρ)) >>= fun t => pure (h' :: t)) =
-          resolveImports i ((j :: l).map (renImport ρ))) →
-        Follows m ρ h.function h'.function → hs = h :: t → ∃ hs', resolveImports i ((j :: l).map (renImport ρ)) = .ok hs' ∧
+    have build : ∀ {h h' : ResolvedHost} {t : List ResolvedHost}, resolveImports false (i + 1) l = .ok t →
+        ((resolveImports false (i + 1) (l.map (renImport ρ)) >>= fun t => pure (h' :: t)) =
+          resolveImports false i ((j :: l).map (renImport ρ))) →
+        Follows m ρ h.function h'.function → hs = h :: t → ∃ hs', resolveImports false i ((j :: l).map (renImport ρ)) = .ok hs' ∧
           hs'.length = hs.length ∧ ∀ (k : Nat) (h : ResolvedHost), hs[k]? = some h →
             ∃ h' : ResolvedHost, hs'[k]? = some h' ∧ Follows m ρ h.function h'.function := by
       intro h h' t more eq follows same
@@ -520,13 +520,13 @@ theorem resolveImports_ren {m : Mod} (S : Separate m ρ) (ok : validateModule m 
       split at res
       · cases res
       next shape =>
-      obtain ⟨t, more, res⟩ := ok_bind (x := resolveImports (i + 1) l) res
+      obtain ⟨t, more, res⟩ := ok_bind (x := resolveImports false (i + 1) l) res
       cases res
       obtain ⟨fn', found', ps, rs⟩ := hostFn_ren (ρ := ρ) found
       refine build (h' := { key := (renImport ρ j).key, function := fn' }) more ?_ ⟨ps, rs, fun st args N =>
         operation_ren S (slots_apart S.toApart ok) (known j (by simp) op key) found found' N args⟩ rfl
       rw [List.map_cons, resolveImports]
-      simp only [key', sig, renOp_signature, renOp_wellFormed, fine, found', ps, rs, shape, Bool.false_eq_true, ite_false]
+      simp only [hostFnIn?, key', sig, renOp_signature, renOp_wellFormed, fine, found', ps, rs, shape, Bool.false_eq_true, ite_false]
       rfl
     · next n key =>
       have same : renImport ρ j = j := by unfold renImport; rw [key]
@@ -538,14 +538,14 @@ theorem resolveImports_ren {m : Mod} (S : Separate m ρ) (ok : validateModule m 
       next size =>
       split at res
       · next none_ =>
-        obtain ⟨t, more, res⟩ := ok_bind (x := resolveImports (i + 1) l) res
+        obtain ⟨t, more, res⟩ := ok_bind (x := resolveImports false (i + 1) l) res
         cases res
         refine build (h' := ⟨j.key, externalVoidFn _⟩) more ?_ (externalVoid_ren m _) rfl
         rw [List.map_cons, resolveImports, same]
         simp only [key, ext, size, none_, Bool.false_eq_true, ite_false]
         rfl
       · next k one =>
-        obtain ⟨t, more, res⟩ := ok_bind (x := resolveImports (i + 1) l) res
+        obtain ⟨t, more, res⟩ := ok_bind (x := resolveImports false (i + 1) l) res
         cases res
         refine build (h' := ⟨j.key, externalFn _ k⟩) more ?_ (external_ren m _ _) rfl
         rw [List.map_cons, resolveImports, same]
@@ -559,7 +559,7 @@ theorem resolveHosts_ren {m : Mod} (S : Separate m ρ) (known : ∀ op ∈ m.run
     (res : FirTalos.Concrete.resolveHosts m = .ok hs) :
     ∃ hs' : FirTalos.Concrete.ResolvedHosts, FirTalos.Concrete.resolveHosts (renMod m ρ) = .ok hs' ∧ hs'.env.funcs.length = hs.env.funcs.length ∧
       ∀ (k : Nat) f, hs.env.funcs[k]? = some f → ∃ f', hs'.env.funcs[k]? = some f' ∧ Follows m ρ f f' := by
-  unfold FirTalos.Concrete.resolveHosts at res
+  unfold FirTalos.Concrete.resolveHosts FirTalos.Concrete.resolveHostsIn at res
   split at res
   case h_2 => cases res
   next ok =>
@@ -568,7 +568,7 @@ theorem resolveHosts_ren {m : Mod} (S : Separate m ρ) (known : ∀ op ∈ m.run
   obtain ⟨l', imports', len, each⟩ := resolveImports_ren S ok _ 0
     (fun j h op key => known op (first j (by simpa using h) op key)) imports
   refine ⟨⟨l'⟩, ?_, by simp [FirTalos.Concrete.ResolvedHosts.env, len], fun k f at_ => ?_⟩
-  · unfold FirTalos.Concrete.resolveHosts
+  · unfold FirTalos.Concrete.resolveHosts FirTalos.Concrete.resolveHostsIn
     rw [valid_ren S ok]
     have is : (renMod m ρ).imports.toList = m.imports.toList.map (renImport ρ) := by
       rw [renMod_eq]; dsimp only; rw [Array.toList_map]

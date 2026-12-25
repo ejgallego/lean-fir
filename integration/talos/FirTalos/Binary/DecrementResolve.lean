@@ -27,7 +27,7 @@ inductive Hosted : List Instruction → Prop
   | ifElse {c d p : List Instruction} : Hosted c → Hosted d → Hosted p → Hosted (.ifElse c d :: p)
 
 theorem imports_resolve {l : List Import} : ∀ {offset : Nat} {r : List FirTalos.Concrete.ResolvedHost},
-    resolveImports offset l = .ok r → ∀ {i : Import} {op : RuntimeOp}, i ∈ l → i.key = .runtime op →
+    resolveImports false offset l = .ok r → ∀ {i : Import} {op : RuntimeOp}, i ∈ l → i.key = .runtime op →
       ConcreteRuntimeImportResolves op := by
   induction l with
   | nil => intro _ _ _ i op h; cases h
@@ -63,7 +63,7 @@ theorem imports_resolve {l : List Import} : ∀ {offset : Nat} {r : List FirTalo
 theorem import_resolves {m : Module} {hosts : FirTalos.Concrete.ResolvedHosts}
     (resolved : FirTalos.Concrete.resolveHosts m = .ok hosts) {i : Import} {op : RuntimeOp}
     (mem : i ∈ m.imports.toList) (key : i.key = .runtime op) : ConcreteRuntimeImportResolves op := by
-  unfold FirTalos.Concrete.resolveHosts at resolved
+  unfold FirTalos.Concrete.resolveHosts FirTalos.Concrete.resolveHostsIn at resolved
   split at resolved
   · simp only [bind, Except.bind, pure, Except.pure] at resolved
     split at resolved

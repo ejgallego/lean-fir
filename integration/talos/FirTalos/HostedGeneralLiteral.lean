@@ -314,7 +314,7 @@ theorem literal_step_exec_frames
       cases runtime with
       | nat n => exact Payload.natural_insufficient n heap lack
       | str str => exact Payload.string_insufficient str heap lack
-    obtain ⟨hf, message, hSelected, hInvoke⟩ := runtimeLiteral_trap runtime hFail
+    obtain ⟨hf, message, hSelected, hInvoke⟩ := runtimeLiteral_trap (kind := kind) runtime hFail
     obtain ⟨row, hFoundImp, _⟩ := runtimeImport_at_of_callIndex hCallIdx
     obtain ⟨hExecTrap, hStepTrap⟩ :=
       trap_step (args := []) hostedAtomic (fun s => s.host.runtime.trace)
