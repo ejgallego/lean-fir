@@ -1,6 +1,7 @@
 import FirTalos.Binary.HostedInstanceRuns
 import FirTalos.Binary.HelperStays
 import FirTalos.HostedGeneralEntry
+import Fir.Compiler.CacheArity
 
 /-!
 # Linking programs with internal calls
@@ -229,8 +230,6 @@ theorem binaryArtifactRefines_internal
 
 open Lean.Compiler
 open Fir.Wasm.Concrete.SpecHeap
-open private lowerWithClosureTargetFilter_fields from FirTalos.HostedGeneralInternalFallback
-
 /-- All source externals have import rows. Hence no well-formed request
 exists in an import-free program, even for a target oracle unrelated to
 the source oracle. -/
@@ -241,6 +240,27 @@ theorem no_request_internal {mod : Spec.Module} {entry : Name} {entries : Array 
   rintro ⟨_, decl, found, extern, _⟩
   obtain ⟨_, _, at_, _⟩ := ExternalImportMap.of_compiled h _ _ _ found extern
   simp [bare] at at_
+
+/-- Derive a nonempty public result vector independently of self-tail
+rewriting or the presence of cache slots in other declarations. -/
+theorem hosted_regular_result
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (isCode : decl.value = .code body)
+    (repr : ImpureType.ofExpr? decl.type = some ty)
+    (kept : ty ≠ .void) :
+    0 < h.exportSymbol.symbolicFunction.results.size := by
+  have uncached := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
+  obtain ⟨_, _, f, lookup, made, eq⟩ := hostedCompiled_origin h (accepted_start accepted).1
+  cases Option.some.inj (lookup.symm.trans found)
+  obtain ⟨_, results, _⟩ := lowerDeclWithClosureCandidates_resultKind_sound_not_void
+    isCode repr kept (closureCands := none) (fn := f) made
+  rw [eq uncached, (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f).2.2.1, results]
+  simp
 
 /-- The regular entry of a module unchanged by the tail pass needs no
 separate hosted simulation, source behavior assumption or oracle relation.
@@ -275,17 +295,8 @@ theorem binaryArtifactRefines_internal_regular
   have raw : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok h.artifact.symbolic := by
     rw [same]
     exact lower
-  have uncached : entry ∉ Fir.Wasm.cachedDeclarationNames mod.program := by
-    rw [← (lowerWithClosureTargetFilter_fields raw).2, same, empty]
-    simp
-  obtain ⟨_, _, f, lookup, made, eq⟩ := hostedCompiled_origin h (accepted_start accepted).1
-  cases Option.some.inj (lookup.symm.trans found)
-  obtain ⟨_, results, _⟩ := lowerDeclWithClosureCandidates_resultKind_sound_not_void
-    isCode repr kept (closureCands := none) (fn := f) made
-  have nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size := by
-    rw [eq uncached, (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f).2.2.1, results]
-    simp
-  apply binaryArtifactRefines_internal artifact h accepted empty bare program nonvoid
+  apply binaryArtifactRefines_internal artifact h accepted empty bare program
+    (hosted_regular_result h accepted found regular isCode repr kept)
   exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
     h raw accepted noGround admissible found regular isCode repr kept tgt
     (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)).1

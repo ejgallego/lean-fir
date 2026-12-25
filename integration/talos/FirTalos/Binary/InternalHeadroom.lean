@@ -1,4 +1,5 @@
 import FirTalos.Binary.InternalCode
+import FirTalos.HostedProtocolRegular
 
 /-!
 # Resource safety of internal calls on decoded binaries
@@ -235,6 +236,27 @@ theorem compiled_not_exhausted
   exact not_exhausted closed calls (compiled_clear ok d rel) ⟨_, live, eq⟩ tr w ev
     ((binaryRuns_eq_translated d tgt artifact.exportSymbol init _).mp run)
 
+theorem internal_headroom
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (bare : artifact.artifact.source.imports = #[])
+    (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
+      Linker.emitted f.body = true ∧ Linker.TailStable f)
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
+    let art := artifact.artifact
+    NoExhaustionWithinHeadroom artifact
+      (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
+      (RelatedStart (binaryHeapRel art)) (binaryModel.FitsHeadroom art tgt mod entry)
+      (binaryModel.Behaves tgt) := by
+  intro art input initial _ start _ tr w ev behavior
+  obtain ⟨_, am, state, _⟩ := start
+  obtain ⟨blocks, related⟩ := state.heap
+  obtain ⟨raw, run, out⟩ := behavior
+  cases raw <;> cases out
+  exact compiled_not_exhausted (tgt := tgt) (init := initial) artifact h empty bare program related tr w ev run
+
 /-- Whole binary contract for regular, non-void, import-free entries
 in the linker's instruction fragment, with unchanged direct lowering.
 All three contract clauses refer to the same compiled artifact. -/
@@ -258,14 +280,45 @@ theorem binaryMeetsContract_internal_regular
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (kept : ty ≠ .void) :
     MeetsContract binaryModel artifact src tgt := by
-  refine ⟨binaryArtifactRefines_internal_regular artifact h accepted empty bare program
-    lower noGround admissible found regular isCode repr kept, ?_,
+  exact ⟨binaryArtifactRefines_internal_regular artifact h accepted empty bare program
+    lower noGround admissible found regular isCode repr kept,
+    internal_headroom artifact h empty bare program src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
-  intro input initial _ start _ tr w ev behavior
-  obtain ⟨_, am, state, _⟩ := start
-  obtain ⟨blocks, related⟩ := state.heap
-  obtain ⟨raw, run, out⟩ := behavior
-  cases raw <;> cases out
-  exact compiled_not_exhausted (tgt := tgt) (init := initial) artifact h empty bare program related tr w ev run
+
+/-- The binary contract also applies when the first tail pass changes
+the code. It suffices to adapt the intermediate module. Only the second
+pass inside the linker must be stable on prepared functions. -/
+theorem binaryMeetsContract_internal_protocol
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (bare : artifact.artifact.source.imports = #[])
+    (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
+      Linker.emitted f.body = true ∧ Linker.TailStable f)
+    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
+      Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
+      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    (noGround : NoSimpleGround mod)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (isCode : decl.value = .code body)
+    (repr : ImpureType.ofExpr? decl.type = some ty)
+    (kept : ty ≠ .void) :
+    MeetsContract binaryModel artifact src tgt := by
+  have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
+  refine ⟨binaryArtifactRefines_internal artifact h accepted empty bare program
+    (hosted_regular_result h accepted found regular isCode repr kept) ?_,
+    internal_headroom artifact h empty bare program src tgt,
+    binaryModel_validCutIsReal artifact src tgt⟩
+  exact (compiled_meetsContract_of_regular_protocol (reuse := .lists FirTalos.Concrete.CallGuard.strict)
+    h src tgt accepted noGround admissible
+    (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)
+    found regular isCode repr kept adaptable).1
 
 end FirTalos.Linking.Internal
