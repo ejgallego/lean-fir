@@ -92,7 +92,8 @@ structure Built (tables : ClosureTables) (t : MemoryState) (m : AddrMap) (a : Wo
 
 /-- Placing an object in a released block. -/
 theorem HeapRel.place (rel : HeapRel tables h s m) (free : Blocks (b :: rest) h s m) {obj : Spec.HeapObject .bits32}
-    (built : Built tables t (m.extend h.size b.address) a b.bytes obj) :
+    {am : AddrMap} (built : Built tables t am a b.bytes obj)
+    (vals : ∀ v ∈ obj.fields, ∀ w, SpecObjectRel am w v → SpecObjectRel m w v) :
     m.Extends (m.extend h.size b.address) ∧
       HeapRel tables (Spec.alloc h obj).1 (s.moveTo t a b) (m.extend h.size b.address) ∧
       SpecValueRel (m.extend h.size b.address) (.word32 b.address) (Spec.alloc h obj).2 ∧
@@ -128,7 +129,7 @@ theorem HeapRel.place (rel : HeapRel tables h s m) (free : Blocks (b :: rest) h 
       refine rel.frontier.unusedZero x lo ?_
       rwa [show (s.moveTo t a b).memory.size = s.memory.size from LinearMemory.paste_size ..] at hi }
   have cell : CellRel tables (s.moveTo t a b) (m.extend h.size b.address) b.address { object := obj } :=
-    CellRel.moved ⟨hdr, read, end_, rc, body⟩ heap (fun hdr' read' => by
+    CellRel.moved ⟨hdr, read, end_, rc, body⟩ heap (fun v mem w val => (vals v mem w val).mono ext) (fun hdr' read' => by
       cases read.symm.trans read'
       exact ⟨copied, Nat.le_trans (Nat.add_le_add_left size _) limit⟩) frontier.cursorInBounds
   have newHeader : ∀ {r x}, (s.moveTo t a b).readLiveHeader b.address = .ok r → Apart b x →
@@ -258,12 +259,40 @@ theorem Blocks.grow (rel : HeapRel tables h s m) (free : Blocks blocks h s m) {b
       cases read.symm.trans (new.growth.readLiveHeader_eq_ok w r' (by omega) read')
       exact free.live b mem l c w r atOld alive map read'
 
-/-- An allocation, in a released block or at the frontier. The two premises say what the
-operation does in the heap `s` and in an empty heap. -/
+/-- The same heap with every object dead. It is related to the empty memory, with the same map. -/
+def allDead (h : Spec.Heap .bits32) : Spec.Heap .bits32 := h.map fun c => { c with live := false }
+
+theorem HeapRel.scratch (rel : HeapRel tables h s m) : HeapRel tables (allDead h) .initial m := by
+  have dead {l : Nat} {c : Spec.HeapCell .bits32} (atCell : (allDead h)[l]? = some c) (alive : c.live = true) : False := by
+    simp only [allDead, Array.getElem?_map, Option.map_eq_some_iff] at atCell
+    obtain ⟨_, _, rfl⟩ := atCell
+    cases alive
+  exact {
+    frontier := MemoryState.initial_frontierInvariant
+    cursorPos := by decide
+    domainBound := fun l w map => by simpa [allDead] using rel.domainBound l w map
+    live := fun l c atCell alive => (dead atCell alive).elim
+    disjoint := fun _ _ _ _ _ _ _ _ _ atCell alive => (dead atCell alive).elim }
+
+/-- A value that has a word in `m` keeps it in every larger map. -/
+theorem _root_.Fir.Wasm.Concrete.SpecObjectRel.known {m n : AddrMap} {w w' : Word32} {v : Spec.Value .bits32}
+    (known : SpecObjectRel m w' v) (ext : m.Extends n) (val : SpecObjectRel n w v) : SpecObjectRel m w v := by
+  cases val with
+  | tagged p b => exact .tagged p b
+  | erased => exact .erased
+  | heap l _ map heap =>
+    cases known with
+    | heap _ _ map' _ =>
+      cases (ext _ _ map').symm.trans map
+      exact .heap l w map' heap
+
+/-- An allocation, in a released block or at the frontier. The premise `ok` describes the operation
+on any related heap. -/
 theorem HeapRel.allocateIn (rel : HeapRel tables h s m) (free : Blocks blocks h s m)
     {op : MemoryState → Except ConcreteError (MemoryState × Word32)} {bytes : Nat} {obj : Spec.HeapObject .bits32}
-    (plain : ∀ {t a}, op s = .ok (t, a) → Allocates tables s t (m.extend h.size a) a bytes obj)
-    (alone : ∀ {t a} (q : Word32), op .initial = .ok (t, a) → Allocates tables .initial t (m.extend h.size q) a bytes obj)
+    (known : ∀ v ∈ obj.fields, ∃ w, SpecObjectRel m w v)
+    (ok : ∀ {h₀ s₀ t₀ a₀}, HeapRel tables h₀ s₀ m → h₀.size = h.size → op s₀ = .ok (t₀, a₀) →
+      Allocates tables s₀ t₀ (m.extend h.size a₀) a₀ bytes obj)
     (ran : Fir.Wasm.Concrete.allocateIn op blocks s = .ok (t, rest, a)) :
     m.Extends (m.extend h.size a) ∧ HeapRel tables (Spec.alloc h obj).1 t (m.extend h.size a) ∧
       SpecValueRel (m.extend h.size a) (.word32 a) (Spec.alloc h obj).2 ∧
@@ -279,7 +308,7 @@ theorem HeapRel.allocateIn (rel : HeapRel tables h s m) (free : Blocks blocks h 
     | ok r =>
       rw [done] at ran
       cases ran
-      have new := plain done
+      have new := ok rel rfl done
       obtain ⟨ext, next, val⟩ := rel.alloc new.frontier new.growth new.fresh new.heap new.cell
       exact ⟨ext, next, val, free.grow rel new, new.growth.cursor, Nat.le_of_eq new.spent⟩
   unfold Fir.Wasm.Concrete.allocateIn at ran
@@ -292,11 +321,12 @@ theorem HeapRel.allocateIn (rel : HeapRel tables h s m) (free : Blocks blocks h 
     · next b rest' found =>
       cases ran
       have take := ReleasedBlockIndex.takeExact_sound found
-      have new := alone b.address done
+      have new := ok rel.scratch (by simp [allDead]) done
       have size : b.bytes = bytes := by
         rw [take.selectedExact, new.spent]
         omega
       obtain ⟨ext, next, val, left⟩ := rel.place (free.perm (takeExact_perm take)) (size ▸ new.built)
+        fun v mem w val => (known v mem).elim fun _ k => k.known (m.extend_extends h.size a₀ rel.fresh) val
       exact ⟨ext, next, val, left, Nat.le_refl _, Nat.le_add_right ..⟩
 
 /-- With a released block of the right size, the allocation does not look at the frontier. -/

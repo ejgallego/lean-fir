@@ -75,17 +75,19 @@ theorem Copied.live (same : Copied s.memory t.memory p.value q.value hdr.allocat
   rw [same.header least, raw]
   simp [heap, alive, least, mod, inside, bind, Except.bind, pure, Except.pure]
 
-theorem CellRel.moved (rel : CellRel tables s am p c) (heap : q.classify = .heap)
+/-- The map may change if the values in the object keep their words. -/
+theorem CellRel.moved {am' : AddrMap} (rel : CellRel tables s am p c) (heap : q.classify = .heap)
+    (vals : ∀ v ∈ c.object.fields, ∀ w, SpecObjectRel am w v → SpecObjectRel am' w v)
     (same : ∀ hdr, s.readLiveHeader p = .ok hdr → Copied s.memory t.memory p.value q.value hdr.allocationBytes.toNat ∧
       q.value + hdr.allocationBytes.toNat ≤ t.heapCursor)
-    (bound : t.heapCursor ≤ t.memory.size) : CellRel tables t am q c := by
+    (bound : t.heapCursor ≤ t.memory.size) : CellRel tables t am' q c := by
   obtain ⟨hdr, read, limit, rc, obj⟩ := rel
   obtain ⟨same, limit'⟩ := same hdr read
   have read' := same.live read heap (Nat.le_trans limit' bound)
   refine ⟨hdr, read', limit', rc, ?_⟩
   have h32 : headerBytes = 32 := rfl
   have slot : target.semanticSlotBytes = 4 := rfl
-  cases e : c.object <;> simp only [ObjectRel, e] at obj ⊢
+  cases e : c.object <;> simp only [ObjectRel, e, Spec.HeapObject.fields] at obj vals ⊢
   case ctor k =>
     obtain ⟨old, get, kind, least, _, tag, objs, usizes, scalars, _⟩ := obj.header
     rw [read] at get
@@ -98,7 +100,7 @@ theorem CellRel.moved (rel : CellRel tables s am p c) (heap : q.classify = .heap
     · intro i v at_
       have lt := (Array.getElem?_eq_some_iff.mp at_).1
       obtain ⟨w, get, val⟩ := obj.objectFields i v at_
-      refine ⟨w, ?_, val⟩
+      refine ⟨w, ?_, vals v (Array.mem_of_getElem? at_) w val⟩
       rw [← get]
       unfold readObjectField
       rw [one, two]
@@ -123,7 +125,7 @@ theorem CellRel.moved (rel : CellRel tables s am p c) (heap : q.classify = .heap
     refine ⟨kind, dispatch, ar, len, bound', kinds, desc, count, fun i k v hk hv => ?_⟩
     obtain ⟨field, w, get, val⟩ := fields i k v hk hv
     have lt := (Array.getElem?_eq_some_iff.mp hv).1
-    refine ⟨field, w, ?_, val⟩
+    refine ⟨field, w, ?_, vals v (Array.mem_of_getElem? hv) w val⟩
     simp only [closureCaptureAddress, captureSlotBytes_eq, Nat.add_assoc] at get ⊢
     exact same.capture (by omega) get
   case boxed =>
@@ -160,7 +162,7 @@ theorem CellRel.moved (rel : CellRel tables s am p c) (heap : q.classify = .heap
     refine ⟨kind, mark, len, cap, zero, size, fun i v at_ => ?_⟩
     have lt := (Array.getElem?_eq_some_iff.mp at_).1
     obtain ⟨w, get, val⟩ := fields i v at_
-    refine ⟨w, ?_, val⟩
+    refine ⟨w, ?_, vals v (Array.mem_of_getElem? at_) w val⟩
     have room := align8_ge (headerBytes + target.semanticSlotBytes * hdr.aux2.toNat)
     rw [← show hdr.allocationBytes.toNat = align8 _ from size, slot] at room
     rw [← get, Nat.add_assoc, Nat.add_assoc p.value]
