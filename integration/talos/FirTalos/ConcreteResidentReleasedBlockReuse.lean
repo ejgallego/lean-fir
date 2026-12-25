@@ -108,9 +108,9 @@ theorem recycleFunction_shape (frontierIndex : Nat) :
     (Fir.Wasm.Emit.ResidentAllocator.recycleFunction frontierIndex).body =
       recyclerSource frontierIndex := rfl
 
-/-- Standard rewind clears the complete segregated-head table before moving
-the frontier.  This implements the abstract contract's conservative empty
-invalidation policy. -/
+/-- Standard rewind checks the page bound before clearing the complete
+segregated-head table and moving the frontier. This implements the abstract
+contract's conservative empty invalidation policy. -/
 theorem rewindFunction_shape (frontierIndex : Nat) :
     (Fir.Wasm.Emit.ResidentAllocator.rewindFunction frontierIndex).body =
       [.globalGet frontierIndex .uint32,
@@ -124,12 +124,14 @@ theorem rewindFunction_shape (frontierIndex : Nat) :
         .i32Const .uint32 (UInt32.ofNat heapBase),
         .i32LtU] ++
       ResidentAllocator.requireAlignedSource addressId ++
+      ResidentAllocator.trapWhenTrueSource
+        ([.memorySize] ++ ResidentAllocator.pagesForEndSource addressId ++ [.i32LtU]) ++
       Fir.Wasm.Emit.ResidentAllocator.clearFreeListsBody ++ [
         .localGet addressId,
         .globalSet frontierIndex .uint32,
         .ret] := rfl
 
-/-- Cache-aware rewind has the same clear-before-frontier-update boundary. -/
+/-- Cache-aware rewind checks the clamped address before clearing any list. -/
 theorem cacheAwareRewindFunction_shape
     (frontierIndex persistentFloorIndex : Nat) :
     (Fir.Wasm.Emit.ResidentAllocator.cacheAwareRewindFunction
@@ -157,6 +159,8 @@ theorem cacheAwareRewindFunction_shape
         .i32Const .uint32 (UInt32.ofNat heapBase),
         .i32LtU] ++
       ResidentAllocator.requireAlignedSource addressId ++
+      ResidentAllocator.trapWhenTrueSource
+        ([.memorySize] ++ ResidentAllocator.pagesForEndSource addressId ++ [.i32LtU]) ++
       Fir.Wasm.Emit.ResidentAllocator.clearFreeListsBody ++ [
         .localGet addressId,
         .globalSet frontierIndex .uint32,
