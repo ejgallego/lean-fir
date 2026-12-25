@@ -15,6 +15,7 @@ import FirTalos.Binary.Linking
 import FirTalos.Binary.LinkedRuns
 import FirTalos.Binary.LinkerFinal
 import FirTalos.Binary.LinkerFlow
+import FirTalos.Binary.LinkerClosureTables
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement
