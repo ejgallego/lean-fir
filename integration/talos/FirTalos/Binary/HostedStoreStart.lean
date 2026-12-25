@@ -1,0 +1,819 @@
+import FirTalos.Binary.HostedStoreRel
+import FirTalos.Binary.LinkerStart
+import FirTalos.HostedEntry
+import FirTalos.HostedMemRel
+
+/-!
+# Initial `HostedStoreRel` and `Related` on `binaryInitialStore`
+
+Constructs a sanitized hosted start heap `sanitizeStartHeap` from an arbitrary
+`BinaryBlocks` caller memory — including arbitrary live objects and arbitrary
+released blocks — and proves that:
+
+1. `sanitizeStartHeap` preserves `LiveMappedHeapRel` (`HeapRel` + live-mapped
+   addresses), `Blocks`, and (when the caller starts with `CanonicalFrom 0`)
+   `MemRel true`;
+2. `binaryInitialStore (translated art.linked rows) init` satisfies `ZeroTail`,
+   `ReportImage ... #[]`, `b.mem.pages ≤ b.memoryCap n 0`, `StoreView`, and the
+   full `HostedStoreRel` over `sanitizeStartHeap`;
+3. For any `compileBinaryArtifact` output, `compiled_hostedStoreRel_start`
+   produces `∃ k, HeapStart art.linked k ∧ ...` using `LinkerStart.compiled_frontierSetter`;
+4. `binaryInitialStore_observerView` and `binaryInitialStore_related` supply
+   `ObserverView` and `Related` (`Related.store` + `Related.code`) directly for
+   `Linked.hosted_runs`.
+
+All global-separation premises are kept finite (`∀ i, i < a₀.globals.globals.length →
+T.global i ≠ k`), compatible with `T.global = id`.
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Linking
+
+open Lean Wasm Fir.LeanIR Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.Resident.Reuse
+open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledTransport FirTalos.Binary.CompiledDecode
+open FirTalos.Binary.BinaryPureBridge FirTalos.Linker
+open Fir.Wasm.Emit
+open FirTalos.Binary.Endless (Observer)
+open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
+
+/-! ## 1. Sanitizing an arbitrary `BinaryBlocks` heap for the hosted store -/
+
+/-- Build the hosted start `MemoryState` from an arbitrary `BinaryBlocks` caller
+memory `ms`: zero the private low range `[0, start)`, preserve every byte in
+`[start, ms.memory.size)`, zero-pad to `pages * wasmPageBytes`, and retain
+`ms.heapCursor` and `blocks`. -/
+def sanitizeStartHeap (start : Nat) (blocks : ReleasedBlockIndex) (ms : MemoryState)
+    (pages : Nat) : MemoryState where
+  memory := Array.ofFn (n := pages * wasmPageBytes) fun i =>
+    if i.val < start then 0 else ms.memory[i.val]?.getD 0
+  heapCursor := ms.heapCursor
+  released := blocks
+
+@[simp] theorem sanitizeStartHeap_size (start : Nat) (blocks : ReleasedBlockIndex)
+    (ms : MemoryState) (pages : Nat) :
+    (sanitizeStartHeap start blocks ms pages).memory.size = pages * wasmPageBytes := by
+  simp [sanitizeStartHeap]
+
+theorem sanitizeStartHeap_pageAlign (start : Nat) (blocks : ReleasedBlockIndex)
+    (ms : MemoryState) (pages : Nat) :
+    (sanitizeStartHeap start blocks ms pages).memory.size % wasmPageBytes = 0 := by
+  rw [sanitizeStartHeap_size]
+  exact Nat.mul_mod_left pages wasmPageBytes
+
+@[simp] theorem sanitizeStartHeap_heapCursor (start : Nat) (blocks : ReleasedBlockIndex)
+    (ms : MemoryState) (pages : Nat) :
+    (sanitizeStartHeap start blocks ms pages).heapCursor = ms.heapCursor := rfl
+
+@[simp] theorem sanitizeStartHeap_released (start : Nat) (blocks : ReleasedBlockIndex)
+    (ms : MemoryState) (pages : Nat) :
+    (sanitizeStartHeap start blocks ms pages).released = blocks := rfl
+
+theorem sanitizeStartHeap_getElem?_low {start : Nat} {blocks : ReleasedBlockIndex}
+    {ms : MemoryState} {pages x : Nat}
+    (hLow : x < start) (hLt : x < pages * wasmPageBytes) :
+    (sanitizeStartHeap start blocks ms pages).memory[x]? = some 0 := by
+  simp [sanitizeStartHeap, hLt, hLow]
+
+theorem sanitizeStartHeap_getElem?_high {start : Nat} {blocks : ReleasedBlockIndex}
+    {ms : MemoryState} {pages x : Nat}
+    (hHigh : start ≤ x) (hLt : x < pages * wasmPageBytes) :
+    (sanitizeStartHeap start blocks ms pages).memory[x]? = some (ms.memory[x]?.getD 0) := by
+  have hNotLow : ¬ x < start := Nat.not_lt.mpr hHigh
+  simp [sanitizeStartHeap, hLt, hNotLow]
+
+theorem sanitizeStartHeap_getElem?_inBounds {start : Nat} {blocks : ReleasedBlockIndex}
+    {ms : MemoryState} {pages x : Nat}
+    (hHigh : start ≤ x) (hLt : x < ms.memory.size)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    (sanitizeStartHeap start blocks ms pages).memory[x]? = ms.memory[x]? := by
+  rw [sanitizeStartHeap_getElem?_high hHigh (Nat.lt_of_lt_of_le hLt hSizeLe)]
+  simp [Array.getElem?_eq_getElem hLt]
+
+theorem sanitizeStartHeap_readByte_inBounds {start : Nat} {blocks : ReleasedBlockIndex}
+    {ms : MemoryState} {pages x : Nat}
+    (hHigh : start ≤ x) (hLt : x < ms.memory.size)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    (sanitizeStartHeap start blocks ms pages).memory.readByte x = ms.memory.readByte x :=
+  readByte_of_get (sanitizeStartHeap_getElem?_inBounds hHigh hLt hSizeLe) hLt
+
+theorem sanitizeStartHeap_frontierInvariant {start : Nat} {blocks : ReleasedBlockIndex}
+    {ms : MemoryState} {pages : Nat}
+    (hFront : ms.FrontierInvariant)
+    (hStartLe : start ≤ ms.heapCursor)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    (sanitizeStartHeap start blocks ms pages).FrontierInvariant where
+  cursorAligned := hFront.cursorAligned
+  cursorInBounds := by
+    rw [sanitizeStartHeap_heapCursor, sanitizeStartHeap_size]
+    exact Nat.le_trans hFront.cursorInBounds hSizeLe
+  unusedZero := by
+    intro addr hGe hLt
+    rw [sanitizeStartHeap_heapCursor] at hGe
+    rw [sanitizeStartHeap_size] at hLt
+    rw [sanitizeStartHeap_getElem?_high (Nat.le_trans hStartLe hGe) hLt]
+    by_cases hIn : addr < ms.memory.size
+    · rw [hFront.unusedZero addr hGe hIn]
+      rfl
+    · rw [Array.getElem?_eq_none (Nat.le_of_not_lt hIn)]
+      rfl
+
+/-- `sanitizeStartHeap` preserves `HeapRel` whenever all live objects and the
+heap frontier lie at or above `start` and `pages * wasmPageBytes` covers
+`ms.memory.size`. -/
+theorem sanitizeStartHeap_heapRel {tables : ClosureTables} {h : Spec.Heap .bits32}
+    {ms : MemoryState} {addrMap : AddrMap} {start pages : Nat}
+    {blocks : ReleasedBlockIndex}
+    (rel : HeapRel tables h ms addrMap)
+    (hStartLe : start ≤ ms.heapCursor)
+    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    HeapRel tables h (sanitizeStartHeap start blocks ms pages) addrMap := by
+  let s := sanitizeStartHeap start blocks ms pages
+  have hSize : ms.memory.size ≤ s.memory.size := by
+    simpa [s] using hSizeLe
+  have hKept {l : Spec.Location} {c : Spec.HeapCell .bits32} {w : Word32}
+      (atCell : h[l]? = some c) (live : c.live = true) (map : addrMap l = some w) :
+      ∃ r, ms.readLiveHeader w = .ok r ∧ s.readLiveHeader w = .ok r ∧
+        CellRel tables s addrMap w c := by
+    obtain ⟨w', map', _, cellRel⟩ := rel.live l c atCell live
+    cases map.symm.trans map'
+    have hAbove : start ≤ w.value := hAddrs l w map
+    have hFrame : ∀ r, ms.readLiveHeader w = .ok r →
+        ∀ x, w.value ≤ x → x < w.value + r.allocationBytes.toNat →
+          s.memory.readByte x = ms.memory.readByte x := by
+      intro r read x lo hi
+      have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w r read).2.2.2.2.2
+      exact sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo)
+        (Nat.lt_of_lt_of_le hi hExt) hSizeLe
+    have hNext := cellRel.of_bytes_eq (t := s) (AddrMap.Extends.refl _)
+      (Nat.le_refl _) hSize hFrame
+    obtain ⟨r, read, _⟩ := cellRel
+    have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w r read).2.2.2.1
+    exact ⟨r, read,
+      readLiveHeader_of_bytes_eq hSize read (fun x lo hi => hFrame r read x lo (by omega)),
+      hNext⟩
+  refine ⟨sanitizeStartHeap_frontierInvariant rel.frontier hStartLe hSizeLe,
+    rel.cursorPos, rel.domainBound, ?_, ?_⟩
+  · intro l c atCell live
+    obtain ⟨w, map, cls, _⟩ := rel.live l c atCell live
+    obtain ⟨_, _, _, cellRel⟩ := hKept atCell live map
+    exact ⟨w, map, cls, cellRel⟩
+  · intro l₁ l₂ c₁ c₂ w₁ w₂ r₁ r₂ ne at₁ live₁ at₂ live₂ map₁ map₂ read₁ read₂
+    obtain ⟨_, before₁, after₁, _⟩ := hKept at₁ live₁ map₁
+    obtain ⟨_, before₂, after₂, _⟩ := hKept at₂ live₂ map₂
+    cases read₁.symm.trans after₁
+    cases read₂.symm.trans after₂
+    exact rel.disjoint _ _ _ _ _ _ _ _ ne at₁ live₁ at₂ live₂ map₁ map₂ before₁ before₂
+
+theorem sanitizeStartHeap_liveMappedHeapRel {tables : ClosureTables} {h : Spec.Heap .bits32}
+    {ms : MemoryState} {addrMap : AddrMap} {start pages : Nat}
+    {blocks : ReleasedBlockIndex}
+    (rel : LiveMappedHeapRel tables h ms addrMap)
+    (hStartLe : start ≤ ms.heapCursor)
+    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    LiveMappedHeapRel tables h (sanitizeStartHeap start blocks ms pages) addrMap :=
+  ⟨sanitizeStartHeap_heapRel rel.1 hStartLe hAddrs hSizeLe, rel.2⟩
+
+/-- `sanitizeStartHeap` preserves `Blocks` from any `BinaryBlocks` start. -/
+theorem sanitizeStartHeap_blocks {tables : ClosureTables} {h : Spec.Heap .bits32}
+    {ms : MemoryState} {addrMap : AddrMap} {start pages : Nat}
+    {blocks : ReleasedBlockIndex}
+    (rel : HeapRel tables h ms addrMap)
+    (free : Blocks blocks h ms addrMap)
+    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    Blocks blocks h (sanitizeStartHeap start blocks ms pages) addrMap := by
+  let s := sanitizeStartHeap start blocks ms pages
+  have hSize : ms.memory.size ≤ s.memory.size := by
+    simpa [s] using hSizeLe
+  refine ⟨free.fits, free.apart, ?_⟩
+  intro b mem l c w hdr atCell live map read
+  obtain ⟨w', map', _, old, before, _, _⟩ := rel.live l c atCell live
+  cases map.symm.trans map'
+  have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.1
+  have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.2.2
+  have hAbove := hAddrs l w map
+  have hKept := readLiveHeader_of_bytes_eq hSize before fun x lo hi =>
+    sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo) (by omega) hSizeLe
+  cases read.symm.trans hKept
+  exact free.live b mem l c w hdr atCell live map before
+
+/-- `sanitizeStartHeap` preserves `CanonicalFrom low` on live headers. -/
+theorem sanitizeStartHeap_canonicalFrom {tables : ClosureTables} {h : Spec.Heap .bits32}
+    {ms : MemoryState} {addrMap : AddrMap} {low start pages : Nat}
+    {blocks : ReleasedBlockIndex}
+    (rel : HeapRel tables h ms addrMap)
+    (canon : CanonicalFrom low h ms addrMap)
+    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    CanonicalFrom low h (sanitizeStartHeap start blocks ms pages) addrMap := by
+  let s := sanitizeStartHeap start blocks ms pages
+  have hSize : ms.memory.size ≤ s.memory.size := by
+    simpa [s] using hSizeLe
+  refine ⟨canon.cursor, ?_⟩
+  intro l c w hdr atCell live map read
+  obtain ⟨w', map', _, old, before, _, _⟩ := rel.live l c atCell live
+  cases map.symm.trans map'
+  have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.1
+  have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.2.2
+  have hAbove := hAddrs l w map
+  have hBytes : ∀ off, w.value ≤ off → off < w.value + headerBytes →
+      s.memory.readByte off = ms.memory.readByte off := fun off lo hi =>
+    sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo) (by omega) hSizeLe
+  have hKept := readLiveHeader_of_bytes_eq hSize before hBytes
+  cases read.symm.trans hKept
+  obtain ⟨hLo, hExact, hZero⟩ := canon.header l c w hdr atCell live map before
+  exact ⟨hLo, exactWords_of_bytes_eq hExact hBytes, hZero⟩
+
+/-- For `reuse = false`, `sanitizeStartHeap` satisfies `MemRel false` directly
+from `BinaryBlocks` alone. -/
+theorem sanitizeStartHeap_memRel_frontier {art : BinaryArtifact}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {ms : MemoryState}
+    {addrMap : AddrMap} {pages : Nat}
+    (related : BinaryBlocks art blocks h ms addrMap)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    MemRel false (ClosureTables.ofModule art.source) h
+      (sanitizeStartHeap (linkedReportFinish art.linked) blocks ms pages) addrMap := by
+  obtain ⟨hLow, _, _, hAddrs, _⟩ := related.2 fits
+  exact sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe
+
+/-- For `reuse = true`, `sanitizeStartHeap` satisfies `MemRel true` from
+`BinaryBlocks` together with `CanonicalFrom 0` on the caller heap (which
+`BinaryBlocks` itself does not currently include). -/
+theorem sanitizeStartHeap_memRel_reuse {art : BinaryArtifact}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {ms : MemoryState}
+    {addrMap : AddrMap} {pages : Nat}
+    (related : BinaryBlocks art blocks h ms addrMap)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (canon : CanonicalFrom 0 h ms addrMap)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    MemRel true (ClosureTables.ofModule art.source) h
+      (sanitizeStartHeap (linkedReportFinish art.linked) blocks ms pages) addrMap := by
+  obtain ⟨hLow, _, _, hAddrs, hRelBlocks⟩ := related.2 fits
+  exact ⟨sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe,
+    sanitizeStartHeap_blocks related.1.1 hRelBlocks.free hAddrs hSizeLe,
+    sanitizeStartHeap_canonicalFrom related.1.1 canon hAddrs hSizeLe⟩
+
+/-- `StateRel` lifts from `BinaryBlocks` to `MemRel false` under `sanitizeStartHeap`. -/
+theorem sanitizeStartHeap_stateRel_frontier {art : BinaryArtifact}
+    {blocks : ReleasedBlockIndex} {addrMap : AddrMap} {rt : Spec.Runtime .bits32}
+    {state : InstanceState} {base : List Spec.Location} {hostAddrs : List Word32}
+    {pages : Nat}
+    (rel : StateRel (BinaryBlocks art blocks) addrMap rt state base hostAddrs)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (hSizeLe : state.mem.memory.size ≤ pages * wasmPageBytes) :
+    StateRel (MemRel false (ClosureTables.ofModule art.source)) addrMap rt
+      { state with mem := sanitizeStartHeap (linkedReportFinish art.linked) blocks state.mem pages }
+      base hostAddrs :=
+  ⟨sanitizeStartHeap_memRel_frontier rel.heap fits hSizeLe, rel.caches, rel.host⟩
+
+/-- `StateRel` lifts from `BinaryBlocks` + `CanonicalFrom 0` to `MemRel true`
+under `sanitizeStartHeap`. -/
+theorem sanitizeStartHeap_stateRel_reuse {art : BinaryArtifact}
+    {blocks : ReleasedBlockIndex} {addrMap : AddrMap} {rt : Spec.Runtime .bits32}
+    {state : InstanceState} {base : List Spec.Location} {hostAddrs : List Word32}
+    {pages : Nat}
+    (rel : StateRel (BinaryBlocks art blocks) addrMap rt state base hostAddrs)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (canon : CanonicalFrom 0 rt.heap state.mem addrMap)
+    (hSizeLe : state.mem.memory.size ≤ pages * wasmPageBytes) :
+    StateRel (MemRel true (ClosureTables.ofModule art.source)) addrMap rt
+      { state with mem := sanitizeStartHeap (linkedReportFinish art.linked) blocks state.mem pages }
+      base hostAddrs :=
+  ⟨sanitizeStartHeap_memRel_reuse rel.heap fits canon hSizeLe, rel.caches, rel.host⟩
+
+/-! ## 2. Properties of `binaryInitialStore` on a linked module -/
+
+private theorem linkedReportStart_of_empty_data {source : Fir.Wasm.Module}
+    (hData : source.dataSegments = #[]) :
+    linkedReportStart source = 1024 := by
+  simp [linkedReportStart, hData, align8, heapBase]
+
+private theorem linkedReportFinish_of_empty_data {source : Fir.Wasm.Module}
+    (hData : source.dataSegments = #[]) :
+    linkedReportFinish source = 66568 := by
+  simp [linkedReportFinish, linkedReportStart_of_empty_data hData,
+    ResidentPanicReport.reportHeaderBytes, floorReportBytes]
+
+private theorem linkedReportFinish_fits_of_empty_data {source : Fir.Wasm.Module}
+    (hData : source.dataSegments = #[]) :
+    linkedReportFinish source + floorBytes < wordModulus := by
+  rw [linkedReportFinish_of_empty_data hData]
+  decide
+
+private theorem initialStore_mem_eq_empty2 {source : Fir.Wasm.Module} {rows : List Wasm.Function}
+    (hData : source.dataSegments = #[])
+    (hMem : source.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 }) :
+    ((translated source rows).initialStore : Store Unit).mem =
+      { pages := 2, bytes := fun _ => 0 } := by
+  simp [Wasm.Module.initialStore, translated, hMem, hData, Wasm.Mem.empty]
+
+private theorem initialStore_memoryCaps_eq {source : Fir.Wasm.Module} {rows : List Wasm.Function}
+    (hMem : source.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 }) :
+    ((translated source rows).initialStore : Store Unit).memoryCaps =
+      [Wasm.Module.memoryHardCap] := by
+  simp [Wasm.Module.initialStore, translated, hMem, ResidentRuntime.residentMemory]
+
+private theorem reportDescriptor_translated_eq {source : Fir.Wasm.Module} {bytes : ByteArray}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (d : Decoded source bytes rows decoded)
+    (hData : source.dataSegments = #[]) :
+    (reportDescriptor (translated source rows)).start = 1024 ∧
+    (reportDescriptor (translated source rows)).byteLength = 65544 ∧
+    (reportDescriptor (translated source rows)).finish = 66568 := by
+  have hDescEq : reportDescriptor (translated source rows) = reportDescriptor decoded :=
+    (binary_transport_step d).2.1.symm
+  obtain ⟨hStart, hFin⟩ := reportDescriptor_eq_linked d
+  rw [hDescEq, hStart, hFin, linkedReportStart_of_empty_data hData,
+    linkedReportFinish_of_empty_data hData]
+  refine ⟨rfl, ?_, rfl⟩
+  simp [reportDescriptor, align8, ResidentPanicReport.reportHeaderBytes, floorReportBytes]
+
+private theorem binaryInitialStore_eq_of_blocks {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (related : BinaryBlocks art blocks h init.state.mem addrMap) :
+    binaryInitialStore (translated art.linked rows) init =
+      setFrontierStore
+        { ((translated art.linked rows).initialStore : Store Unit) with
+          mem := resetReportHeader
+            (loadMemory ((translated art.linked rows).initialStore : Store Unit).mem init.state.mem)
+            (reportDescriptor (translated art.linked rows)) }
+        k (UInt32.ofNat init.state.mem.heapCursor) := by
+  obtain ⟨hLow, hHigh, hSize, _, _⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
+  exact binaryInitialStore_eq d.closed setter hLow hHigh
+    related.1.1.frontier.cursorAligned related.1.1.frontier.cursorInBounds hSize
+
+/-- Page, size, and memory-cap bounds on `binaryInitialStore`. Notice that
+`b.mem.pages ≤ b.memoryCap n 0` holds unconditionally because `residentMemory`
+has `pagesMax = none` (`memoryCap = 65536`) and `init.state.mem.memory.size ≤ wordModulus`. -/
+theorem binaryInitialStore_pages_bounds {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap) :
+    let n := translated art.linked rows
+    let b := binaryInitialStore n init
+    2 ≤ b.mem.pages ∧
+    init.state.mem.memory.size ≤ b.mem.pages * wasmPageBytes ∧
+    b.mem.pages ≤ 65536 ∧
+    b.mem.pages * wasmPageBytes ≤ UInt32.size ∧
+    b.mem.pages ≤ b.memoryCap n 0 := by
+  dsimp only
+  obtain ⟨_, _, hSize, _, _⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
+  have hStore := binaryInitialStore_eq_of_blocks d setter hData related
+  have hBaseMem := initialStore_mem_eq_empty2 (rows := rows) hData hMem
+  have hCaps := initialStore_memoryCaps_eq (rows := rows) hMem
+  have hPages : (binaryInitialStore (translated art.linked rows) init).mem.pages =
+      max 2 ((init.state.mem.memory.size + wasmPageBytes - 1) / wasmPageBytes) := by
+    rw [hStore]
+    simp [setFrontierStore, resetReportHeader_pages, loadMemory, hBaseMem]
+  have hGe2 : 2 ≤ (binaryInitialStore (translated art.linked rows) init).mem.pages := by
+    rw [hPages]; exact Nat.le_max_left ..
+  have hSizeLe : init.state.mem.memory.size ≤
+      (binaryInitialStore (translated art.linked rows) init).mem.pages * wasmPageBytes := by
+    rw [hPages]
+    have h1 : (init.state.mem.memory.size + wasmPageBytes - 1) / wasmPageBytes ≤
+        max 2 ((init.state.mem.memory.size + wasmPageBytes - 1) / wasmPageBytes) :=
+      Nat.le_max_right ..
+    have h2 : init.state.mem.memory.size ≤
+        ((init.state.mem.memory.size + wasmPageBytes - 1) / wasmPageBytes) * wasmPageBytes := by
+      simp only [wasmPageBytes]; omega
+    exact Nat.le_trans h2 (Nat.mul_le_mul_right wasmPageBytes h1)
+  have hLe65536 : (binaryInitialStore (translated art.linked rows) init).mem.pages ≤ 65536 := by
+    rw [hPages]
+    simp only [wasmPageBytes, wordModulus] at hSize ⊢
+    omega
+  have hMulLe : (binaryInitialStore (translated art.linked rows) init).mem.pages * wasmPageBytes ≤
+      UInt32.size := by
+    simp only [wasmPageBytes, UInt32.size]
+    omega
+  have hCapEq : (binaryInitialStore (translated art.linked rows) init).memoryCap
+      (translated art.linked rows) 0 = 65536 := by
+    rw [hStore]
+    simp [Wasm.Store.memoryCap, setFrontierStore, hCaps, Wasm.Module.memoryHardCap]
+  exact ⟨hGe2, hSizeLe, hLe65536, hMulLe, by rw [hCapEq]; exact hLe65536⟩
+
+/-- Above the report range (`66568 ≤ x`), `binaryInitialStore` has the exact
+bytes of `init.state.mem` padded with zeros. -/
+theorem binaryInitialStore_bytes_ge_start {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    {x : Nat} (hGe : linkedReportFinish art.linked ≤ x) :
+    (binaryInitialStore (translated art.linked rows) init).mem.bytes x =
+      init.state.mem.memory[x]?.getD 0 := by
+  have hStore := binaryInitialStore_eq_of_blocks d setter hData related
+  have hBaseMem := initialStore_mem_eq_empty2 (rows := rows) hData hMem
+  obtain ⟨_, hLen, hFin⟩ := reportDescriptor_translated_eq d hData
+  have hFinishVal : linkedReportFinish art.linked = 66568 := linkedReportFinish_of_empty_data hData
+  rw [hStore]
+  simp only [setFrontierStore]
+  rw [resetReportHeader_bytes (by rw [hLen]; decide) (by rw [hFin]; decide)
+    (.inr (by rw [hFin, ← hFinishVal]; exact hGe))]
+  simp only [loadMemory, hBaseMem]
+  cases init.state.mem.memory[x]? <;> rfl
+
+/-- `binaryInitialStore` satisfies `ZeroTail` unconditionally on any
+`BinaryBlocks` start. -/
+theorem binaryInitialStore_zeroTail {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap) :
+    ZeroTail (binaryInitialStore (translated art.linked rows) init) := by
+  intro x hOut
+  obtain ⟨hGe2, hSizeLe, _, _, _⟩ := binaryInitialStore_pages_bounds d setter hData hMem related
+  have hFinish : linkedReportFinish art.linked = 66568 := linkedReportFinish_of_empty_data hData
+  have hGeStart : linkedReportFinish art.linked ≤ x := by
+    rw [hFinish]
+    simp only [wasmPageBytes] at hOut
+    omega
+  rw [binaryInitialStore_bytes_ge_start d setter hData hMem related hGeStart]
+  rw [Array.getElem?_eq_none (Nat.le_trans hSizeLe hOut)]
+  rfl
+
+/-- `binaryInitialStore` satisfies `ReportImage ... #[]` unconditionally on any
+`BinaryBlocks` start because `resetReportHeader` zeroes the report header. -/
+theorem binaryInitialStore_reportImage {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {observe : ConcreteExternalEvent → Option Observed}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap) :
+    ReportImage (translated art.linked rows) observe
+      (binaryInitialStore (translated art.linked rows) init).mem.bytes #[] := by
+  have hStore := binaryInitialStore_eq_of_blocks d setter hData related
+  have hBaseMem := initialStore_mem_eq_empty2 (rows := rows) hData hMem
+  obtain ⟨hStart, _, hFin⟩ := reportDescriptor_translated_eq d hData
+  have hLoadPages : (loadMemory ((translated art.linked rows).initialStore : Store Unit).mem
+      init.state.mem).pages ≥ 2 := by
+    simp [loadMemory, hBaseMem]
+  have hFits : (reportDescriptor (translated art.linked rows)).finish ≤
+      (loadMemory ((translated art.linked rows).initialStore : Store Unit).mem init.state.mem).pages *
+        wasmPageBytes := by
+    rw [hFin]
+    simp only [wasmPageBytes]
+    omega
+  have hMemEq : (binaryInitialStore (translated art.linked rows) init).mem =
+      ((loadMemory ((translated art.linked rows).initialStore : Store Unit).mem init.state.mem).write32
+        (UInt32.ofNat (reportDescriptor (translated art.linked rows)).start) 0).write32
+        (UInt32.ofNat ((reportDescriptor (translated art.linked rows)).start +
+          ResidentPanicReport.overflowOffset)) 0 := by
+    rw [hStore]
+    simp [setFrontierStore, resetReportHeader, hFits]
+  refine ReportImage.empty ?_ ?_
+  · rw [hMemEq, hStart]
+    simp [Wasm.Mem.read32, Wasm.Mem.write32, ResidentPanicReport.overflowOffset]
+  · rw [hMemEq, hStart]
+    simp [Wasm.Mem.read32, Wasm.Mem.write32, ResidentPanicReport.overflowOffset]
+
+/-- `sanitizeStartHeap` mirrors the linear memory of `binaryInitialStore`. -/
+theorem binaryInitialStore_mirrors {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap) :
+    let n := translated art.linked rows
+    let b := binaryInitialStore n init
+    let s := sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem b.mem.pages
+    let t : MemoryState := { memory := readLinearMemory b.mem, heapCursor := init.state.mem.heapCursor }
+    ResidentMemoryRel t b.mem ∧
+    Mirrors (linkedReportFinish art.linked) s t := by
+  dsimp only
+  let n := translated art.linked rows
+  let b := binaryInitialStore n init
+  let s := sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem b.mem.pages
+  let t : MemoryState := { memory := readLinearMemory b.mem, heapCursor := init.state.mem.heapCursor }
+  obtain ⟨hLow, _, _, _, hRelBlocks⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
+  obtain ⟨_, hSizeLe, _, hMulLe, _⟩ := binaryInitialStore_pages_bounds d setter hData hMem related
+  have hRes : ResidentMemoryRel t b.mem := {
+    size_eq := by simp [t, readLinearMemory]
+    size_le := by simpa [t, readLinearMemory] using hMulLe
+    byte_eq := fun addr hIn => by simp [t, readLinearMemory]
+  }
+  have hTFront : t.FrontierInvariant := {
+    cursorAligned := related.1.1.frontier.cursorAligned
+    cursorInBounds := by
+      show init.state.mem.heapCursor ≤ (readLinearMemory b.mem).size
+      rw [show (readLinearMemory b.mem).size = b.mem.pages * wasmPageBytes by simp [readLinearMemory]]
+      exact Nat.le_trans related.1.1.frontier.cursorInBounds hSizeLe
+    unusedZero := fun addr hGe hLt => by
+      change (readLinearMemory b.mem)[addr]? = some 0
+      have hLtPages : addr < b.mem.pages * wasmPageBytes := by
+        simpa [t, readLinearMemory] using hLt
+      rw [show (readLinearMemory b.mem)[addr]? = some (b.mem.bytes addr) by
+        simp [readLinearMemory, hLtPages]]
+      rw [binaryInitialStore_bytes_ge_start d setter hData hMem related (Nat.le_trans hLow hGe)]
+      by_cases hIn : addr < init.state.mem.memory.size
+      · rw [related.1.1.frontier.unusedZero addr hGe hIn]; rfl
+      · rw [Array.getElem?_eq_none (Nat.le_of_not_lt hIn)]; rfl
+  }
+  have hMir : Mirrors (linkedReportFinish art.linked) s t := {
+    bytes := fun x hOwn hLt => by
+      have hLtPages : x < b.mem.pages * wasmPageBytes := by
+        simpa [s] using hLt
+      rw [sanitizeStartHeap_getElem?_high hOwn.1 hLtPages]
+      change (readLinearMemory b.mem)[x]? = some (init.state.mem.memory[x]?.getD 0)
+      rw [show (readLinearMemory b.mem)[x]? = some (b.mem.bytes x) by
+        simp [readLinearMemory, hLtPages]]
+      rw [binaryInitialStore_bytes_ge_start d setter hData hMem related hOwn.1]
+    size := by simp [s, t, readLinearMemory]
+    cursor := rfl
+    frontier := hTFront
+    low := fun x hLowX v hGot => by
+      have hLtPages : x < b.mem.pages * wasmPageBytes := by
+        have hLt := (Array.getElem?_eq_some_iff.mp hGot).1
+        simpa [s] using hLt
+      rw [sanitizeStartHeap_getElem?_low hLowX hLtPages] at hGot
+      exact (Option.some.inj hGot).symm
+    aligned := linkedReportFinish_mod art.linked
+    least := hRelBlocks.lists.least
+  }
+  exact ⟨hRes, hMir⟩
+
+/-- `StoreView` holds between any hosted store `a₀` carrying `sanitizeStartHeap`
+and `binaryInitialStore (translated art.linked rows) init`. -/
+theorem binaryInitialStore_storeView {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {a₀ : Store Host}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hHeap : a₀.host.runtime.heap =
+      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) init).mem.pages) :
+    StoreView (linkedReportFinish art.linked) k a₀
+      (binaryInitialStore (translated art.linked rows) init) := by
+  obtain ⟨hLists, hFront⟩ :=
+    binaryInitialStore_ready d setter (linkedReportFinish_fits_of_empty_data hData) related
+  obtain ⟨hRes, hMir⟩ := binaryInitialStore_mirrors d setter hData hMem related
+  refine ⟨⟨_, hRes, ?_⟩, ?_, ?_⟩
+  · rw [hHeap]; exact hMir
+  · rw [hHeap]; exact hLists
+  · rw [hHeap]; exact hFront.global
+
+/-- Non-frontier globals agree after `binaryInitialStore` whenever `a₀`'s globals
+match `n.initialStore.globals` via `T.global` and stay disjoint from the
+frontier global `k` on `a₀`'s finite global range. -/
+theorem binaryInitialStore_globals_transport {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table} {a₀ : Store Host}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
+    ∀ i v, a₀.globals.globals[i]? = some v →
+      (binaryInitialStore (translated art.linked rows) init).globals.globals[T.global i]? = some v := by
+  intro i v hAt
+  have hLt : i < a₀.globals.globals.length := (List.getElem?_eq_some_iff.mp hAt).1
+  rw [binaryInitialStore_eq_of_blocks d setter hData related]
+  simp only [setFrontierStore]
+  rw [List.getElem?_set_ne (Ne.symm (hSep i hLt))]
+  exact hGlobals i v hAt
+
+/-! ## 3. Main initial `HostedStoreRel`, `ObserverView`, and `Related` theorems -/
+
+/-- Main initial-store theorem: on ANY `BinaryBlocks` start (arbitrary live heap
+and arbitrary released blocks), `HostedStoreRel` holds between a hosted store
+`a₀` carrying `sanitizeStartHeap` and `binaryInitialStore (translated art.linked rows) init`. -/
+theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {observe : ConcreteExternalEvent → Option Observed} {a₀ : Store Host}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hHeap : a₀.host.runtime.heap =
+      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) init).mem.pages)
+    (hWorld : a₀.host.runtime.world = init.world)
+    (hTrace : a₀.host.runtime.trace = #[])
+    (hDispatch : a₀.host.closureDispatch = dispatch)
+    (hDescriptors : a₀.host.closureDescriptors = descriptors)
+    (hNoFailure : a₀.host.failure? = none)
+    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
+    HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
+      init.world dispatch descriptors (ReportImage (translated art.linked rows) observe)
+      a₀ (binaryInitialStore (translated art.linked rows) init) := by
+  obtain ⟨hLow, _, _, _, hRelBlocks⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
+  obtain ⟨_, hSizeLe, _, _, hCap⟩ := binaryInitialStore_pages_bounds d setter hData hMem related
+  refine {
+    store := binaryInitialStore_storeView d setter hData hMem related hHeap
+    startBase := linkedReportFinish_ge_heapBase art.linked
+    startLe := by rw [hHeap]; exact hLow
+    releasedAbove := by rw [hHeap]; exact hRelBlocks.above
+    frontier := by
+      rw [hHeap]
+      exact sanitizeStartHeap_frontierInvariant related.1.1.frontier hLow hSizeLe
+    pageAlign := by
+      rw [hHeap]
+      exact sanitizeStartHeap_pageAlign ..
+    zeroTail := binaryInitialStore_zeroTail d setter hData hMem related
+    cap := hCap
+    globals := binaryInitialStore_globals_transport d setter hData related hGlobals hSep
+    world := hWorld
+    low := by
+      rw [hTrace]
+      exact binaryInitialStore_reportImage d setter hData hMem related
+    dispatchEq := hDispatch
+    descriptorsEq := hDescriptors
+    noFailure := hNoFailure
+  }
+
+/-- Compiled-artifact specialization: for EVERY artifact produced by
+`compileBinaryArtifact`, `LinkerStart.compiled_frontierSetter` provides the
+frontier global `k` and `HeapStart art.linked k`, discharging `setter`,
+`dataSegments = #[]`, and `memory = some { residentMemory with pagesMin := 2 }`
+automatically. -/
+theorem compiled_hostedStoreRel_start {program : Fir.LeanIR.ImpureProgram}
+    {entries : Array Name} {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {observe : ConcreteExternalEvent → Option Observed} {a₀ : Store Host}
+    (ok : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hHeap : a₀.host.runtime.heap =
+      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) init).mem.pages)
+    (hWorld : a₀.host.runtime.world = init.world)
+    (hTrace : a₀.host.runtime.trace = #[])
+    (hDispatch : a₀.host.closureDispatch = dispatch)
+    (hDescriptors : a₀.host.closureDescriptors = descriptors)
+    (hNoFailure : a₀.host.failure? = none)
+    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hSep : ∀ k, HeapStart art.linked k → ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
+    ∃ k, HeapStart art.linked k ∧
+      HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
+        init.world dispatch descriptors (ReportImage (translated art.linked rows) observe)
+        a₀ (binaryInitialStore (translated art.linked rows) init) := by
+  obtain ⟨k, setter, hStart⟩ := compiled_frontierSetter ok d
+  exact ⟨k, hStart, binaryInitialStore_hostedStoreRel d setter hStart.data hStart.memory related
+    hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals (hSep k hStart)⟩
+
+/-- Specialize `binaryInitialStore_hostedStoreRel` to the concrete hosted entry
+store `HostedSteps.entryStore hostedArt hostedInit externals` on the sanitized
+caller input `hostedInit`. Discharges `heap`, `world`, `trace`, `dispatch`,
+`descriptors`, and `failure?` automatically. -/
+theorem entryStore_hostedStoreRel_start {art : BinaryArtifact}
+    {hostedArt : HostedArtifact} {externals : ConcreteExternalImpl}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table}
+    {observe : ConcreteExternalEvent → Option Observed}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hGlobals : ∀ i v,
+      (hostedArt.adapted.wasmModule.initialStore (α := Host)).globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hSep : ∀ i,
+      i < (hostedArt.adapted.wasmModule.initialStore (α := Host)).globals.globals.length →
+      T.global i ≠ k) :
+    let hostedInit : TargetInit :=
+      { init with
+        state :=
+          { init.state with
+            mem := sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+              (binaryInitialStore (translated art.linked rows) init).mem.pages } }
+    HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
+      init.world (closureDispatch hostedArt.symbolic) (closureDescriptors hostedArt.symbolic)
+      (ReportImage (translated art.linked rows) observe)
+      (entryStore hostedArt hostedInit externals)
+      (binaryInitialStore (translated art.linked rows) init) :=
+  binaryInitialStore_hostedStoreRel d setter hData hMem related
+    rfl rfl rfl rfl rfl rfl hGlobals hSep
+
+/-! ## 4. Direct consumers for `Linked.hosted_runs` (`ObserverView` and `Related`) -/
+
+/-- Initial `ObserverView` on `binaryInitialStore`, plugging directly into
+`HostedAgrees.hostedAgrees` and `Linked.hosted_runs`. -/
+theorem binaryInitialStore_observerView {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {observe : ConcreteExternalEvent → Option Observed} {cache : CacheProjection}
+    {a₀ : Store Host}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hHeap : a₀.host.runtime.heap =
+      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) init).mem.pages)
+    (hWorld : a₀.host.runtime.world = init.world)
+    (hTrace : a₀.host.runtime.trace = #[])
+    (hDispatch : a₀.host.closureDispatch = dispatch)
+    (hDescriptors : a₀.host.closureDescriptors = descriptors)
+    (hNoFailure : a₀.host.failure? = none)
+    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k)
+    (hCaches : ¬ (observer (translated art.linked rows) init).full
+      (binaryInitialStore (translated art.linked rows) init) →
+      init.state.caches = cache a₀) :
+    ObserverView (translated art.linked rows) init observe cache
+      (linkedReportFinish art.linked) k a₀
+      (binaryInitialStore (translated art.linked rows) init) :=
+  hostedStoreRel_observerView
+    (binaryInitialStore_hostedStoreRel d setter hData hMem related
+      hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals hSep)
+    hCaches
+
+/-- Full initial `Related` state (both `Related.store` and `Related.code`) for
+`Linked.hosted_runs` at `Observer.start (T.func expH) (binaryInitialStore n init) (binaryEntryArgs init)`. -/
+theorem binaryInitialStore_related {art : BinaryArtifact}
+    {m : Wasm.Module} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {k expH j : Nat}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {observe : ConcreteExternalEvent → Option Observed} {a₀ : Store Host}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (setter : FrontierSetter art.linked rows k)
+    (hData : art.linked.dataSegments = #[])
+    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hHeap : a₀.host.runtime.heap =
+      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) init).mem.pages)
+    (hWorld : a₀.host.runtime.world = init.world)
+    (hTrace : a₀.host.runtime.trace = #[])
+    (hDispatch : a₀.host.closureDispatch = dispatch)
+    (hDescriptors : a₀.host.closureDescriptors = descriptors)
+    (hNoFailure : a₀.host.failure? = none)
+    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k)
+    (hShape : T.shape j = ⟨0, 0⟩)
+    (hLocal : m.imports[expH]? = none)
+    (hKept : T.kept expH) :
+    Related T m
+      (HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
+        init.world dispatch descriptors (ReportImage (translated art.linked rows) observe))
+      ⟨a₀, .running ⟨[], [], binaryEntryArgs init⟩ [.call expH], []⟩
+      (Observer.start (T.func expH)
+        (binaryInitialStore (translated art.linked rows) init)
+        (binaryEntryArgs init)) where
+  store := binaryInitialStore_hostedStoreRel d setter hData hMem related
+    hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals hSep
+  code := ⟨j,
+    .running
+      { params := rfl
+        locals := ⟨[], by rw [hShape]; rfl, rfl⟩
+        own := by rw [hShape]; rfl
+        values := rfl }
+      (.call hLocal hKept .nil),
+    .nil⟩
+
+end FirTalos.Linking
