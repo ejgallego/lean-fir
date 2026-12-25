@@ -1300,6 +1300,8 @@ theorem Calls.append {p q : List Instruction} : Calls P (p ++ q) ↔ Calls P p �
 
 open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
 
+open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
+
 /-- The code has no call of `n` that is followed by the end. -/
 def Open (f : Function) (p : List Instruction) : Prop := containsDirectSelfTailCall f p = false
 
@@ -1423,8 +1425,8 @@ theorem body_fine (f : Function) (name : f.name = decrementOnceName) {ds : Array
 open ResidentRelease ResidentAllocator in
 /-- The helpers that release an object call each other only. -/
 theorem release_group {ds : Array (Array AbiKind)} {g : Nat} {df : Function} (made : decrementOnceFunction ds true = .ok df) :
-    Group [recycleFunction g, releaseHeaderFunction, df] ∧ df.name = decrementOnceName ∧
-      ∀ f ∈ [recycleFunction g, releaseHeaderFunction, df], f.body ≠ [] ∧ isHelper f.name = true := by
+    Group [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df] ∧ df.name = decrementOnceName ∧
+      ∀ f ∈ [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df], f.body ≠ [] ∧ isHelper f.name = true := by
   unfold decrementOnceFunction at made
   split at made
   · cases made
@@ -1437,25 +1439,30 @@ theorem release_group {ds : Array (Array AbiKind)} {g : Nat} {df : Function} (ma
   have recycles : Fine (recycleFunction g) (recycleFunction g).body := by
     simp only [recycleFunction, validateCandidateBody, bucketAddressBody, List.cons_append, List.nil_append]
     fine
+  have setter : Fine (setFrontierFunction g) (setFrontierFunction g).body := by
+    simp only [setFrontierFunction, trapWhenTrue, requireAligned, pagesForEnd, List.cons_append, List.nil_append]
+    fine
   have headers : Fine releaseHeaderFunction releaseHeaderFunction.body := by
     simp only [releaseHeaderFunction, List.cons_append, List.nil_append]
     fine
   refine ⟨?_, name, ?_⟩
-  · have known : ∀ n, releaseCall n → ∃ h ∈ [recycleFunction g, releaseHeaderFunction, df], h.name = n := by
+  · have known : ∀ n, releaseCall n → ∃ h ∈ [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df], h.name = n := by
       rintro n (rfl | rfl | rfl)
       · exact ⟨df, by simp, name⟩
-      · exact ⟨_, List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl⟩
+      · exact ⟨releaseHeaderFunction, by simp, rfl⟩
       · exact ⟨_, List.mem_cons_self .., rfl⟩
     intro f mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl
+    rcases mem with rfl | rfl | rfl | rfl
     · exact ⟨⟨by show ResidentAllocator.recycleName ≠ _; decide +kernel, Calls.imp named _ recycles.1, recycles.2⟩, Calls.imp known _ recycles.1⟩
+    · exact ⟨⟨by show setFrontierName ≠ _; decide +kernel, Calls.imp named _ setter.1, setter.2⟩, Calls.imp known _ setter.1⟩
     · exact ⟨⟨by decide +kernel, Calls.imp named _ headers.1, headers.2⟩, Calls.imp known _ headers.1⟩
     · exact ⟨⟨by rw [name]; decide +kernel, Calls.imp named _ good.1, good.2⟩, Calls.imp known _ good.1⟩
   · intro f mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl
+    rcases mem with rfl | rfl | rfl | rfl
     · exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide +kernel⟩
+    · exact ⟨by simp [setFrontierFunction], by show isHelper setFrontierName = true; decide +kernel⟩
     · exact ⟨by simp [releaseHeaderFunction, releaseHeaderBody], by decide +kernel⟩
     · refine ⟨fun e => ?_, by rw [name]; decide +kernel⟩
       rw [e] at ok
@@ -1472,11 +1479,12 @@ theorem Named.stay {m out : Fir.Wasm.Module} {n : Name} (h : Named m n) (stay : 
   ⟨g, at_, same.name.trans name, same.settled ok⟩
 
 theorem allocator_new (m : Fir.Wasm.Module) :
-    Post (fun out => ∃ g, ResidentAllocator.recycleFunction g ∈ out.functions) (ResidentAllocator.install m false) := by
+    Post (fun out => ∃ g, ResidentAllocator.recycleFunction g ∈ out.functions ∧ ResidentAllocator.setFrontierFunction g ∈ out.functions) (ResidentAllocator.install m false) := by
   unfold ResidentAllocator.install
   simp only [Bool.false_eq_true, ite_false]
   post
-  all_goals exact ⟨m.cacheGlobalKinds.size + m.globals.size, Array.mem_append_right _ (by simp [ResidentAllocator.functions])⟩
+  all_goals exact ⟨m.cacheGlobalKinds.size + m.globals.size, Array.mem_append_right _ (by simp [ResidentAllocator.functions]),
+    Array.mem_append_right _ (by simp [ResidentAllocator.functions])⟩
 
 open ResidentRelease in
 theorem releases_new (m : Fir.Wasm.Module) (named : Named m ResidentAllocator.recycleName) :
@@ -1500,6 +1508,7 @@ open FirTalos.Linker (bind_ok PlanResult persistentPlan probeModule)
 open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep requiresMaterializedBodies
   from Fir.Wasm.Emit.ResidentLinker
 
+open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 theorem recycle_settled (g : Nat) : Settled (recycleFunction g) := by
   have fine : Fine (recycleFunction g) (recycleFunction g).body := by
     simp only [recycleFunction, validateCandidateBody, bucketAddressBody, List.cons_append, List.nil_append]
@@ -1510,15 +1519,18 @@ theorem recycle_settled (g : Nat) : Settled (recycleFunction g) := by
 /-- The descriptors in the module. -/
 abbrev Table (m : Fir.Wasm.Module) (ds : Array (Array AbiKind)) : Prop := m.closureDescriptors = ds
 
-theorem has_single {a : Array Function} {f : Function} (h : f ∈ a) : Has a [f] := by
-  intro g mem
-  cases List.mem_singleton.mp mem
-  exact ⟨_, h, .refl _⟩
+theorem has_two {a : Array Function} {f g : Function} (h : f ∈ a ∧ g ∈ a) : Has a [f, g] := by
+  intro x mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl
+  · exact ⟨_, h.1, .refl _⟩
+  · exact ⟨_, h.2, .refl _⟩
 
 theorem step_table {s : ResidentLinker.Step} {m out : Fir.Wasm.Module} (ok : applyStep false s m = .ok out) : out.closureDescriptors = m.closureDescriptors :=
   congrArg Prod.snd (ClosureTables.step s m _ ok)
 
-theorem alloc_step {m out : Fir.Wasm.Module} (ok : applyStep false .allocator m = .ok out) : ∃ g, recycleFunction g ∈ out.functions := by
+theorem alloc_step {m out : Fir.Wasm.Module} (ok : applyStep false .allocator m = .ok out) :
+    ∃ g, recycleFunction g ∈ out.functions ∧ setFrontierFunction g ∈ out.functions := by
   unfold applyStep at ok
   exact HelperExports.transform_post (allocator_new m) _ ok
 
@@ -1540,22 +1552,34 @@ theorem recycle_silent (g : Nat) : Calls (fun _ => False) (recycleFunction g).bo
     | refine silent_if ?_ ?_
     | (simp [CallsOne]; done)
 
-theorem recycle_group (g : Nat) : Group [recycleFunction g] := by
+theorem recycle_group (g : Nat) : Group [recycleFunction g, setFrontierFunction g] := by
   intro f mem
-  cases List.mem_singleton.mp mem
-  refine ⟨recycle_settled g, ?_⟩
-  exact Calls.imp (fun _ => False.elim) _ (recycle_silent g)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl
+  · exact ⟨recycle_settled g, Calls.imp (fun _ => False.elim) _ (recycle_silent g)⟩
+  · have silent : Calls (fun _ => False) (setFrontierFunction g).body := by
+      simp only [setFrontierFunction, trapWhenTrue, requireAligned, pagesForEnd, List.cons_append, List.nil_append]
+      repeat' first
+        | exact silent_nil
+        | refine silent_cons ?_ ?_
+        | refine silent_if ?_ ?_
+        | (simp [CallsOne]; done)
+    have fine : Fine (setFrontierFunction g) (setFrontierFunction g).body := by
+      simp only [setFrontierFunction, trapWhenTrue, requireAligned, pagesForEnd, List.cons_append, List.nil_append]
+      fine
+    exact ⟨⟨by show setFrontierName ≠ _; decide +kernel, Calls.imp (fun _ => False.elim) _ silent, fine.2⟩,
+      Calls.imp (fun _ => False.elim) _ silent⟩
 
 /-- The helpers that `made` gives. -/
 abbrev Release (ds : Array (Array AbiKind)) (a : Array Function) : Prop :=
-  ∃ g df, decrementOnceFunction ds true = .ok df ∧ Has a [recycleFunction g, releaseHeaderFunction, df]
+  ∃ g df, decrementOnceFunction ds true = .ok df ∧ Has a [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df]
 
 theorem Release.stay {ds : Array (Array AbiKind)} {a b : Array Function} (h : Release ds a) (stay : Stay a b) : Release ds b :=
   let ⟨g, df, made, has⟩ := h
   ⟨g, df, made, has.stay (release_group made).1 stay⟩
 
-theorem recycle_named {m : Fir.Wasm.Module} {g : Nat} (h : Has m.functions [recycleFunction g]) : Named m recycleName :=
-  let ⟨f, mem, same⟩ := h _ (List.mem_singleton_self _)
+theorem recycle_named {m : Fir.Wasm.Module} {g : Nat} (h : Has m.functions [recycleFunction g, setFrontierFunction g]) : Named m recycleName :=
+  let ⟨f, mem, same⟩ := h _ (List.mem_cons_self ..)
   ⟨f, mem, same.name, same.settled (recycle_settled g)⟩
 
 /-- Steps with the releases, after the allocator. -/
@@ -1577,25 +1601,27 @@ theorem steps_release : ∀ (xs : List ResidentLinker.Step) (m p : Fir.Wasm.Modu
         rcases mem with rfl | rfl
         · exact one
         · exact two
-      exact steps xs a p run f at_ (settled f (List.mem_cons_of_mem _ mem)).1
+      exact steps xs a p run f at_ (settled f (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem))).1
     · have mem : .releases ∈ xs := (List.mem_cons.mp mem).resolve_left (Ne.symm here)
       obtain ⟨df, made, has⟩ := steps_release xs a p mem (named.stay (step s m a first)) run
       exact ⟨df, by rw [← step_table first]; exact made, has⟩
 
 /-- The allocator, and the releases if they come later. -/
 theorem steps_allocator : ∀ (pre mid : List ResidentLinker.Step) (m p : Fir.Wasm.Module), applySteps false (pre ++ .allocator :: mid) m = .ok p →
-    ∃ g, Has p.functions [recycleFunction g] ∧ (.releases ∈ mid →
-      ∃ df, decrementOnceFunction m.closureDescriptors true = .ok df ∧ Has p.functions [recycleFunction g, releaseHeaderFunction, df])
+    ∃ g, Has p.functions [recycleFunction g, setFrontierFunction g] ∧ (.releases ∈ mid →
+      ∃ df, decrementOnceFunction m.closureDescriptors true = .ok df ∧ Has p.functions [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df])
   | [], mid, m, p, ok => by
     rw [List.nil_append, applySteps] at ok
     obtain ⟨a, first, ok⟩ := bind_ok ok
     obtain ⟨g, mem⟩ := alloc_step first
-    have has := (has_single mem).stay (recycle_group g) (steps mid a p ok)
+    have has := (has_two mem).stay (recycle_group g) (steps mid a p ok)
     refine ⟨g, has, fun later => ?_⟩
-    obtain ⟨df, made, more⟩ := steps_release mid a p later (recycle_named (has_single mem)) ok
+    obtain ⟨df, made, more⟩ := steps_release mid a p later (recycle_named (has_two mem)) ok
     refine ⟨df, by rw [← step_table first]; exact made, fun f mem => ?_⟩
     rcases List.mem_cons.mp mem with rfl | mem
-    · exact has _ (List.mem_singleton_self _)
+    · exact has _ (List.mem_cons_self ..)
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact has _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     · exact more f mem
   | s :: pre, mid, m, p, ok => by
     rw [List.cons_append, applySteps] at ok
@@ -1612,16 +1638,18 @@ theorem plan_keeps {xs : Array ResidentLinker.Step} {m n : Fir.Wasm.Module} (ok 
 theorem plan_table {xs : Array ResidentLinker.Step} {m n : Fir.Wasm.Module} (ok : applyPersistentPlan xs m = .ok n) :
     n.closureDescriptors = m.closureDescriptors := congrArg Prod.snd (ClosureTables.persistent xs m n ok)
 
-theorem recycle_real (g : Nat) : ∀ f ∈ [recycleFunction g], f.body ≠ [] ∧ isHelper f.name = true := by
+theorem recycle_real (g : Nat) : ∀ f ∈ [recycleFunction g, setFrontierFunction g], f.body ≠ [] ∧ isHelper f.name = true := by
   intro f mem
-  cases List.mem_singleton.mp mem
-  exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide +kernel⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl
+  · exact ⟨by simp [recycleFunction], by show isHelper recycleName = true; decide +kernel⟩
+  · exact ⟨by simp [setFrontierFunction], by show isHelper setFrontierName = true; decide +kernel⟩
 
 /-- A plan with the allocator in it. -/
 theorem plan_allocator {xs : Array ResidentLinker.Step} {pre mid : List ResidentLinker.Step} (eq : xs.toList = pre ++ .allocator :: mid)
     {m n : Fir.Wasm.Module} (ok : applyPersistentPlan xs m = .ok n) :
-    ∃ g, Has n.functions [recycleFunction g] ∧ (.releases ∈ mid →
-      ∃ df, decrementOnceFunction m.closureDescriptors true = .ok df ∧ Has n.functions [recycleFunction g, releaseHeaderFunction, df]) := by
+    ∃ g, Has n.functions [recycleFunction g, setFrontierFunction g] ∧ (.releases ∈ mid →
+      ∃ df, decrementOnceFunction m.closureDescriptors true = .ok df ∧ Has n.functions [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df]) := by
   rcases persistentPlan xs m n ok with ⟨none, _⟩ | ⟨p, plan, r⟩
   · have : xs.toList = [] := by simpa using none
     rw [this] at eq; simp at eq
@@ -1632,21 +1660,23 @@ theorem plan_allocator {xs : Array ResidentLinker.Step} {pre mid : List Resident
 
 /-- A plan with the releases in it, after a plan with the allocator. -/
 theorem plan_release {xs : Array ResidentLinker.Step} (mem : .releases ∈ xs.toList) {m n : Fir.Wasm.Module} {g : Nat}
-    (has : Has m.functions [recycleFunction g]) (ok : applyPersistentPlan xs m = .ok n) : Release m.closureDescriptors n.functions := by
+    (has : Has m.functions [recycleFunction g, setFrontierFunction g]) (ok : applyPersistentPlan xs m = .ok n) : Release m.closureDescriptors n.functions := by
   have kept := plan_keeps ok (recycle_group g) has
   rcases persistentPlan xs m n ok with ⟨none, _⟩ | ⟨p, plan, r⟩
   · have : xs.toList = [] := by simpa using none
     rw [this] at mem; cases mem
   · have named : Named (probeModule m) recycleName := by
-      obtain ⟨f, at_, same⟩ := has _ (List.mem_singleton_self _)
+      obtain ⟨f, at_, same⟩ := has _ (List.mem_cons_self ..)
       refine ⟨{ f with body := [] }, ?_, same.name, ⟨(same.settled (recycle_settled g)).name, by rw [Calls]; trivial, ?_⟩⟩
       · exact Array.mem_push_of_mem _ (Array.mem_map.mpr ⟨f, at_, rfl⟩)
       · exact Fine.nil.2
     obtain ⟨df, made, has⟩ := steps_release xs.toList (probeModule m) p mem named r.steps
     refine ⟨g, df, made, fun f mem => ?_⟩
     rcases List.mem_cons.mp mem with rfl | mem
-    · exact kept _ (List.mem_singleton_self _)
-    · exact plan_new r has (fun f mem => (release_group (g := g) made).2.2 f (List.mem_cons_of_mem _ mem)) f mem
+    · exact kept _ (List.mem_cons_self ..)
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact kept _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    · exact plan_new r has (fun f mem => (release_group (g := g) made).2.2 f (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem))) f mem
 
 theorem tails_stay (n : Nat) (m : Fir.Wasm.Module) : Stay m.functions (helperTailCalls n m).functions := by
   intro f mem ok
@@ -1680,7 +1710,7 @@ theorem Release.planned {ds : Array (Array AbiKind)} {n : Nat} {xs : List Reside
 
 theorem planned_release (n : Nat) (steps_ : List ResidentLinker.Step) :
     ∀ (pending : Array ResidentLinker.Step) (m out : Fir.Wasm.Module) (g : Nat), applyStepsPlanned n steps_ pending m = .ok out →
-      Has m.functions [recycleFunction g] → .releases ∈ pending.toList ++ steps_ → Release m.closureDescriptors out.functions := by
+      Has m.functions [recycleFunction g, setFrontierFunction g] → .releases ∈ pending.toList ++ steps_ → Release m.closureDescriptors out.functions := by
   induction steps_ with
   | nil =>
     intro pending m out g ok has mem
@@ -1782,6 +1812,7 @@ end
 /-! ## The binary -/
 
 section
+open private trapWhenTrue requireAligned pagesForEnd from Fir.Wasm.Emit.ResidentAllocator
 open ResidentRelease ResidentAllocator
 open FirTalos.Linker (bind_ok regl reglOne place prune_shape Free installBounds_keeps reserveRange_keeps installBounds_names reserveRange_names)
 open private applyStepsPlanned sourceTailCalls helperTailCalls availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
@@ -1853,6 +1884,10 @@ theorem body_still {ds : Array (Array AbiKind)} {p : List Instruction} (ok : dec
 /-- The helpers are in the module, except for those that are not used. -/
 def Kept (a : Array Function) (fs : List Function) : Prop := ∀ f ∈ fs, (∃ g ∈ a, g.name = f.name) → ∃ g ∈ a, Same f g
 
+theorem setter_place (ρ : Nat → Nat) (g : Nat) : regl ρ (setFrontierFunction g).body = (setFrontierFunction (ρ g)).body := by
+  simp only [setFrontierFunction, trapWhenTrue, requireAligned, pagesForEnd, List.cons_append, List.nil_append]
+  simp [regl, reglOne]
+
 theorem recycle_place (ρ : Nat → Nat) (g : Nat) : regl ρ (recycleFunction g).body = (recycleFunction (ρ g)).body := by
   have rest : ∀ g, ∃ p, (recycleFunction g).body = .globalGet g .uint32 :: p ∧ Still p ∧ ∀ g', (recycleFunction g').body = .globalGet g' .uint32 :: p := by
     intro g
@@ -1864,12 +1899,12 @@ theorem recycle_place (ρ : Nat → Nat) (g : Nat) : regl ρ (recycleFunction g)
 
 theorem kept_prune {ds : Array (Array AbiKind)} {m out : Fir.Wasm.Module} {exports : Array Name} (h : Release ds m.functions)
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok out) :
-    ∃ g df, decrementOnceFunction ds true = .ok df ∧ Kept out.functions [recycleFunction g, releaseHeaderFunction, df] := by
+    ∃ g df, decrementOnceFunction ds true = .ok df ∧ Kept out.functions [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df] := by
   obtain ⟨g, df, made, has⟩ := h
   obtain ⟨live, names, at_, old, new, pruned⟩ := prune_shape ok
   generalize place names at_ old new = ρ at pruned
   refine ⟨ρ g, df, made, ?_⟩
-  have key : ∀ f ∈ [recycleFunction g, releaseHeaderFunction, df], ∀ f', f'.name = f.name → f'.params = f.params → f'.results = f.results →
+  have key : ∀ f ∈ [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df], ∀ f', f'.name = f.name → f'.params = f.params → f'.results = f.results →
       f'.locals = f.locals → f'.body = regl ρ f.body → (∃ h ∈ out.functions, h.name = f'.name) → ∃ h ∈ out.functions, Same f' h := by
     intro f mem f' name params results locals body ⟨h, there, same⟩
     obtain ⟨k, in_, kept⟩ := has f mem
@@ -1886,8 +1921,9 @@ theorem kept_prune {ds : Array (Array AbiKind)} {m out : Fir.Wasm.Module} {expor
     simpa using this
   intro f mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl | rfl
+  rcases mem with rfl | rfl | rfl | rfl
   · exact key (recycleFunction g) (by simp) _ rfl rfl rfl rfl (recycle_place ρ g).symm
+  · exact key (setFrontierFunction g) (by simp) _ rfl rfl rfl rfl (setter_place ρ g).symm
   · refine key releaseHeaderFunction (by simp) _ rfl rfl rfl rfl ?_
     have : Still releaseHeaderFunction.body := by
       simp only [releaseHeaderFunction, releaseHeaderBody, List.cons_append, List.nil_append]
@@ -1908,7 +1944,7 @@ theorem Kept.of_has {a : Array Function} {fs : List Function} (h : Has a fs) : K
 
 /-- The release helpers are in the output as they were generated, except for those that are not used. -/
 abbrev Shipped (ds : Array (Array AbiKind)) (a : Array Function) : Prop :=
-  ∃ g df, decrementOnceFunction ds true = .ok df ∧ Kept a [recycleFunction g, releaseHeaderFunction, df]
+  ∃ g df, decrementOnceFunction ds true = .ok df ∧ Kept a [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df]
 
 /-- The steps have the releases after the allocator. -/
 abbrev Ordered (xs : Array ResidentLinker.Step) : Prop :=
@@ -1983,8 +2019,10 @@ theorem link_ships {config : ResidentPanicReport.Config} {policy : ResidentLinke
   refine ⟨g, df, table ▸ made, fun f mem ⟨h, at_, same⟩ => ?_⟩
   have free : Free f.name := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl
+    rcases mem with rfl | rfl | rfl | rfl
     · show Free recycleName
+      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+    · show Free setFrontierName
       exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     · show Free releaseHeaderName
       exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩

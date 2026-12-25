@@ -1,4 +1,5 @@
 import FirTalos.Binary.ReleaseRecursion
+import FirTalos.Binary.HelperStays
 
 /-!
 # The decrement in the linked module
@@ -144,8 +145,53 @@ theorem closureCode {n : Wasm.Module} {descriptors : Array (Array Fir.Wasm.AbiKi
 
 /-! ## The functions around the recursion -/
 
-theorem installed {n : Wasm.Module} {g : Nat} {descriptors : Array (Array Fir.Wasm.AbiKind)} {df : Fir.Wasm.Function} {gf rf cf : Function}
-    (closed : n.imports = []) (made : decrementOnceFunction descriptors true = .ok df)
+mutual
+theorem adapted_find {d e : Fir.Wasm.Function}
+    (find : ∀ v, FirTalos.findFVar? (e.params.toList ++ e.locals.toList) v = FirTalos.findFVar? (d.params.toList ++ d.locals.toList) v) :
+    ∀ (p : List Fir.Wasm.Instruction) (L : FirTalos.LabelContext), FirTalos.instructions sm e L p = FirTalos.instructions sm d L p
+  | [], _ => by rw [FirTalos.instructions, FirTalos.instructions]
+  | i :: p, L => by rw [FirTalos.instructions, FirTalos.instructions, adaptedOne_find find i L, adapted_find find p L]
+termination_by p => sizeOf p
+theorem adaptedOne_find {d e : Fir.Wasm.Function}
+    (find : ∀ v, FirTalos.findFVar? (e.params.toList ++ e.locals.toList) v = FirTalos.findFVar? (d.params.toList ++ d.locals.toList) v) :
+    ∀ (i : Fir.Wasm.Instruction) (L : FirTalos.LabelContext), FirTalos.instruction sm e L i = FirTalos.instruction sm d L i
+  | i, L => by
+    cases i with
+    | block l b => rw [FirTalos.instruction, FirTalos.instruction, adapted_find find b]
+    | loop l b => rw [FirTalos.instruction, FirTalos.instruction, adapted_find find b]
+    | ifElse a b => rw [FirTalos.instruction, FirTalos.instruction, adapted_find find a, adapted_find find b]
+    | _ => simp only [FirTalos.instruction, find]
+termination_by i => sizeOf i
+end
+
+/-- The adapter sees only the names of the locals. -/
+theorem adapted_same {d e : Fir.Wasm.Function} (same : FirTalos.Binary.HelperStays.Same d e) :
+    ∀ (p : List Fir.Wasm.Instruction) (L : FirTalos.LabelContext), FirTalos.instructions sm e L p = FirTalos.instructions sm d L p := by
+  have find : ∀ v, FirTalos.findFVar? (e.params.toList ++ e.locals.toList) v = FirTalos.findFVar? (d.params.toList ++ d.locals.toList) v := by
+    have core : ∀ (xs ys : List (Lean.FVarId × Fir.Wasm.AbiKind)) (v : Lean.FVarId), xs.map (·.1) = ys.map (·.1) →
+        FirTalos.findFVar? xs v = FirTalos.findFVar? ys v := by
+      intro xs
+      induction xs with
+      | nil => intro ys v h; cases ys with | nil => rfl | cons => cases h
+      | cons x xs ih =>
+        intro ys v h
+        cases ys with
+        | nil => cases h
+        | cons y ys =>
+          rw [List.map_cons, List.map_cons] at h
+          injection h with h t
+          obtain ⟨x, _⟩ := x; obtain ⟨y, _⟩ := y
+          dsimp only at h; subst h
+          simp only [FirTalos.findFVar?, ih ys v t]
+    intro v
+    have names : e.locals.toList.map (·.1) = d.locals.toList.map (·.1) := by
+      have := congrArg (List.map Prod.fst) same.locals
+      simpa [Linker.slots, Function.comp_def] using this
+    exact core _ _ v (by rw [List.map_append, List.map_append, same.params, names])
+  exact adapted_find find
+
+theorem installed {n : Wasm.Module} {g : Nat} {descriptors : Array (Array Fir.Wasm.AbiKind)} {d df : Fir.Wasm.Function} {gf rf cf : Function}
+    (closed : n.imports = []) (made : decrementOnceFunction descriptors true = .ok d) (same : FirTalos.Binary.HelperStays.Same d df)
     (own : FirTalos.callIndex? sm (.declaration decrementOnceName) = some self)
     (one : FirTalos.callIndex? sm (.declaration releaseHeaderName) = some release)
     (two : FirTalos.callIndex? sm (.declaration recycleName) = some recycle)
@@ -156,6 +202,12 @@ theorem installed {n : Wasm.Module} {g : Nat} {descriptors : Array (Array Fir.Wa
   enter {b b' w check} body := by
     have shape : gf.params = [.i32, .i32] ∧ gf.locals = List.replicate 10 .i32 ∧ gf.results = [] := by
       obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+      have kinds : df.locals.toList.map (fun x : Lean.FVarId × Fir.Wasm.AbiKind => FirTalos.abiKind x.2) = d.locals.toList.map (fun x : Lean.FVarId × Fir.Wasm.AbiKind => FirTalos.abiKind x.2) := by
+        have := congrArg (List.map fun x : Lean.FVarId × Fir.Wasm.ValueType => FirTalos.valueType x.2) same.locals
+        simpa [Linker.slots, Function.comp_def, FirTalos.abiKind] using this
+      rw [same.params] at paramsEq
+      rw [same.results] at resultsEq
+      replace localsEq := localsEq.trans kinds
       unfold decrementOnceFunction at made
       split at made
       · cases made
@@ -173,7 +225,7 @@ theorem installed {n : Wasm.Module} {g : Nat} {descriptors : Array (Array Fir.Wa
           c, bind, Except.bind] at made
         cases made
     have code := ResidentPrimitives.adaptedFunction_body_of_exact adapted
-      (decrementOnce_adapted made own one two closures (closure_adapted (localsAt made) own two _ _ _ closures))
+      ((adapted_same same _ _).trans <| same.body ▸ decrementOnce_adapted made own one two closures (closure_adapted (localsAt made) own two _ _ _ closures))
     obtain ⟨params, locals_, results⟩ := shape
     refine FirTalos.Correctness.terminatesWith_of_wp_body_at (by rw [closed]; rfl) (by rw [closed]; exact found) ?_
     rw [code]
@@ -291,26 +343,16 @@ variable {V : Type} {m n : Wasm.Module} {env : HostEnv Host} {R : Store Host →
 /-- The decrement in the linked module does what the hosted decrement does. The checker allows only the amount 1.
 `table` says that the linked module was built with the descriptor table that the hosts use. -/
 theorem operation_decrement_linked {ordinal : Nat} {check : Bool} {known : Option Nat} {descriptors : Array (Array Fir.Wasm.AbiKind)}
-    {df : Fir.Wasm.Function} {gd rf cf : Function} (writing : Writing R ends start g)
+    (writing : Writing R ends start g)
     (table : ∀ {a b}, R a b → a.host.closureDescriptors = descriptors) (closed : n.imports = []) (emitted : Emitted n)
     (wrapper : decrementWrapper ordinal 1 check = .ok f) (wrapperAdapted : FirTalos.function sm f = .ok gf) (found : n.funcs[i]? = some gf)
-    (made : decrementOnceFunction descriptors true = .ok df)
+    (small : descriptors.size ≤ UInt32.size)
     (own : FirTalos.callIndex? sm (.declaration decrementOnceName) = some self)
-    (one : FirTalos.callIndex? sm (.declaration releaseHeaderName) = some release)
-    (two : FirTalos.callIndex? sm (.declaration recycleName) = some recycle)
-    (adapted : FirTalos.function sm df = .ok gd) (decrementFound : n.funcs[self]? = some gd)
-    (releaseAdapted : FirTalos.function sm releaseHeaderFunction = .ok rf) (releaseFound : n.funcs[release]? = some rf)
-    (recycleAdapted : FirTalos.function sm (recycleFunction g) = .ok cf) (recycleFound : n.funcs[recycle]? = some cf)
+    (functions : Installed n self release recycle g (closureProgram self recycle descriptors.toList 0))
     (imported : m.imports[k]? = some imp)
     (host : env.funcs[k]? = some (CallGuard.strict.wrap (.dec 1 check known)
       { decrementFn 1 check known with invoke := decrementReuse 1 check })) :
     Operation m n env R view full ends z k [.call i] := by
-  have functions := installed closed made own one two adapted decrementFound releaseAdapted releaseFound recycleAdapted recycleFound
-  have small : descriptors.size ≤ UInt32.size := by
-    unfold decrementOnceFunction at made
-    split at made
-    · cases made
-    · omega
   have main {a : Store Host} {b : Store Unit} {args : List Value} (rel : R a b) (ok : Justified (.dec 1 check known) a args) :
       ∃ (w : Word32) (r' : MemoryState × ReleasedBlockIndex) (mem' : Mem), args = [objectArg w] ∧ decrementReuse 1 check a [objectArg w] = .Return [] (setHeap a r'.1 r'.2) ∧
         StoreView start g (setHeap a r'.1 r'.2) { b with mem := mem' } ∧

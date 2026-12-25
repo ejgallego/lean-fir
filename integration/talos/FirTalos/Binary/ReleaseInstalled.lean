@@ -1,0 +1,133 @@
+import FirTalos.Binary.HostedDecrement
+import FirTalos.Binary.LinkerStart
+import FirTalos.Binary.LinkerTable
+
+/-!
+# The release helpers in every compiled binary
+
+`release_installed` gives, for every program that compiles to a module without imports, what
+`operation_decrement_linked` asks of the module: the decrement helper runs the code that was proved right, with the
+closure table of the lowered program, and recycles through the global that holds the heap frontier.
+Nothing is assumed of the program.
+-/
+
+set_option autoImplicit false
+namespace FirTalos.Linking
+open Lean Wasm
+open Fir.Wasm.Emit.ResidentRelease
+open Fir.Wasm.Emit.ResidentAllocator (recycleName recycleFunction setFrontierName setFrontierFunction)
+open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
+open FirTalos.Binary.HelperStays (Same)
+open FirTalos.Linker (Rows rows find_name defined_target targets targetsOne targets_found HeapStart compiled_heapStart)
+
+/-- The terminal after a function that ends in a return is empty. -/
+theorem terminal_ret {m : Fir.Wasm.Module} {f : Fir.Wasm.Function} (last : f.body.getLast? = some .ret) : FirTalos.functionTerminal m f = [] := by
+  unfold FirTalos.functionTerminal
+  dsimp only
+  split
+  · rw [last]; simp
+  · rfl
+
+/-- The adapter gives the same function when only the kinds of locals differ. -/
+theorem function_same {m : Fir.Wasm.Module} {d e : Fir.Wasm.Function} (same : Same d e) (last : d.body.getLast? = some .ret) :
+    FirTalos.function m e = FirTalos.function m d := by
+  have kinds : e.locals.toList.map (fun x => FirTalos.abiKind x.2) = d.locals.toList.map (fun x => FirTalos.abiKind x.2) := by
+    have := congrArg (List.map fun x : FVarId × Fir.Wasm.ValueType => FirTalos.valueType x.2) same.locals
+    simpa [Linker.slots, Function.comp_def, FirTalos.abiKind] using this
+  unfold FirTalos.function
+  rw [adapted_same same, same.body, terminal_ret last, terminal_ret (same.body ▸ last), same.params, same.results]
+  simp only [kinds]
+
+/-- A function of a module without imports is found by its name. -/
+theorem found_by_name {m : Fir.Wasm.Module} {w : Wasm.Module} (r : Rows m w) (closed : m.imports = #[]) {f : Fir.Wasm.Function} (mem : f ∈ m.functions) :
+    ∃ i f', FirTalos.callIndex? m (.declaration f.name) = some i ∧ w.funcs[i]? = some f' ∧ FirTalos.function m f = .ok f' := by
+  obtain ⟨i, index, at_, _⟩ := find_name r.valid mem
+  obtain ⟨f', here, made⟩ := r.row i f at_
+  refine ⟨i, f', ?_, here, made⟩
+  simp [FirTalos.callIndex?, FirTalos.findImportTarget?, FirTalos.findFunctionTarget?, closed, index]
+
+theorem targets_append (p q : List Fir.Wasm.Instruction) : targets (p ++ q) = targets p ++ targets q := by
+  induction p with
+  | nil => simp [targets]
+  | cons i p ih => rw [List.cons_append, targets, targets, ih, List.append_assoc]
+
+/-- The decrement helper calls the other two. -/
+theorem release_calls {ds : Array (Array Fir.Wasm.AbiKind)} {df : Fir.Wasm.Function} (made : decrementOnceFunction ds true = .ok df) :
+    .declaration releaseHeaderName ∈ targets df.body ∧ .declaration recycleName ∈ targets df.body := by
+  unfold decrementOnceFunction at made
+  split at made
+  · cases made
+  obtain ⟨body, ok, made⟩ := FirTalos.Linker.bind_ok made
+  cases made
+  unfold decrementOnceBody alignedReleaseBody liveReleaseBody ordinaryReleaseBody lastReferenceReleaseBody ownedReleaseBody at ok
+  simp only [bind_assoc, pure_bind] at ok
+  obtain ⟨closure, _, ok⟩ := FirTalos.Linker.bind_ok ok
+  cases ok
+  simp only [targets_append, targets, targetsOne, finishReleaseBody, ite_true, List.mem_append, List.mem_cons, List.append_assoc]
+  simp
+
+/-- **The decrement helper of every binary is the one that was proved right.** -/
+theorem release_installed {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact} {spell : Name → String}
+    {a : FirTalos.AdaptedModule} (success : compileBinaryArtifact program entries = .ok art)
+    (adapted : FirTalos.adapt art.linked spell = .ok a) (closed : art.linked.imports = #[]) {self : Nat}
+    (own : FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self) :
+    ∃ release recycle k, HeapStart art.linked k ∧ art.source.closureDescriptors.size ≤ UInt32.size ∧
+      Installed a.wasmModule self release recycle k (closureProgram self recycle art.source.closureDescriptors.toList 0) := by
+  obtain ⟨g, df, made, kept⟩ := FirTalos.Binary.HelperStays.compiled_ships success
+  obtain ⟨k, start⟩ := compiled_heapStart success
+  have r := rows adapted
+  have empty : a.wasmModule.imports = [] := by rw [r.imports, closed]; rfl
+  have name := (FirTalos.Binary.HelperStays.release_group (g := g) made).2.1
+  have there : ∀ {n : Name} {i : Nat}, FirTalos.callIndex? art.linked (.declaration n) = some i → ∃ f ∈ art.linked.functions, f.name = n := by
+    intro n i index
+    obtain ⟨j, lt, eq, _⟩ := defined_target index (by simp [closed])
+    injection eq with eq
+    exact ⟨_, Array.getElem_mem lt, eq.symm⟩
+  -- the frontier
+  have exported : setFrontierName ∈ art.linked.exports := by
+    rw [(FirTalos.Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ success).2.2.1]
+    simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
+  have setter := start.setFrontier exported
+  obtain ⟨s, memS, sameS⟩ := kept (setFrontierFunction g) (by simp) ⟨_, setter, rfl⟩
+  have same : g = k := by
+    obtain ⟨_, _, _, one⟩ := find_name r.valid memS
+    obtain ⟨_, _, _, two⟩ := find_name r.valid setter
+    have names : s.name = (setFrontierFunction k).name := sameS.name
+    rw [names, two] at one
+    have body := sameS.body
+    rw [← Option.some.inj one] at body
+    simp only [setFrontierFunction, List.cons_append] at body
+    injection body with head _
+    injection head with head
+    exact head.symm
+  subst same
+  -- the decrement
+  obtain ⟨e, memE, sameE⟩ := kept df (by simp) (by rw [name]; exact there own)
+  obtain ⟨i, gd, index, found, code⟩ := found_by_name r closed memE
+  rw [sameE.name, name, own] at index
+  cases index
+  have targets_ : ∀ t ∈ targets df.body, ∃ i, FirTalos.callIndex? art.linked t = some i := by
+    unfold FirTalos.function at code
+    obtain ⟨q, code, _⟩ := FirTalos.Linker.bind_ok code
+    rw [← sameE.body]
+    exact targets_found _ _ _ code
+  obtain ⟨one, two⟩ := release_calls made
+  obtain ⟨release, one⟩ := targets_ _ one
+  obtain ⟨recycle, two⟩ := targets_ _ two
+  obtain ⟨h, memH, sameH⟩ := kept releaseHeaderFunction (by simp) (there one)
+  obtain ⟨c, memC, sameC⟩ := kept (recycleFunction g) (by simp) (there two)
+  obtain ⟨_, rf, index, foundH, codeH⟩ := found_by_name r closed memH
+  rw [sameH.name, show releaseHeaderFunction.name = releaseHeaderName from rfl, one] at index
+  cases index
+  obtain ⟨_, cf, index, foundC, codeC⟩ := found_by_name r closed memC
+  rw [sameC.name, show (recycleFunction g).name = recycleName from rfl, two] at index
+  cases index
+  rw [function_same sameH (by simp [releaseHeaderFunction, releaseHeaderBody])] at codeH
+  rw [function_same sameC (by simp only [recycleFunction, List.getLast?_append]; rfl)] at codeC
+  refine ⟨release, recycle, g, start, ?_, installed empty made sameE own one two code found codeH foundH codeC foundC⟩
+  unfold decrementOnceFunction at made
+  split at made
+  · cases made
+  · omega
+
+end FirTalos.Linking
