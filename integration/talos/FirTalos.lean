@@ -154,5 +154,6 @@ import FirTalos.ResidentMark
 import FirTalos.TailCallRefinement
 import FirTalos.HostedCompileResolves
 import FirTalos.HostedGeneralSimulationWitness
+import FirTalos.HostedGeneralCases
 import FirTalos.Simulation
 import FirTalos.TrustAudit
