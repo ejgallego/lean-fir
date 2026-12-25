@@ -495,6 +495,8 @@ theorem allocateConstructor_nonempty_objectRel
     fieldsEnd fieldWrite
   dsimp only at completed
   rcases completed with ⟨finalValid, headerRead, payloadPost, remainingZero⟩
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateConstructor _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result

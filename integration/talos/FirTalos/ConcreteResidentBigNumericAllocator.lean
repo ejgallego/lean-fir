@@ -532,6 +532,8 @@ theorem wp_allocateObjectProgram_of_allocateObject
       (UInt32.ofNat limbCount)
   have finalRelatedRaw := writeAllocationHeaderStore_refines middleRelated
     allocationWord addressBase headerInBounds headerWritten
+  have listEq : after.released = middle.released :=
+    (Keeps.allocateObject _ allocated).trans (Keeps.allocate _ rawAllocation).symm
   have stateEq : ({ middle with memory := after.memory } : MemoryState) =
       after := by
     cases middle

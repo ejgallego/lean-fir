@@ -1,4 +1,5 @@
 import Fir.Wasm.Concrete.AllocationCorrectness
+import Fir.Wasm.Concrete.Released
 
 namespace Fir.Wasm.Concrete
 
@@ -13,6 +14,13 @@ structure MemoryState.FrontierInvariant (state : MemoryState) : Prop where
     state.heapCursor ≤ address →
     address < state.memory.size →
     state.memory[address]? = some 0
+
+/-- The invariant depends on the bytes and the cursor only. -/
+theorem MemoryState.FrontierInvariant.congr {s t : MemoryState} (valid : s.FrontierInvariant)
+    (memory : t.memory = s.memory) (cursor : t.heapCursor = s.heapCursor) : t.FrontierInvariant where
+  cursorAligned := by rw [cursor]; exact valid.cursorAligned
+  cursorInBounds := by rw [cursor, memory]; exact valid.cursorInBounds
+  unusedZero := by rw [cursor, memory]; exact valid.unusedZero
 
 @[simp] theorem align8_eq_of_mod_eq_zero (bytes : Nat) (aligned : bytes % 8 = 0) :
     align8 bytes = bytes := by
@@ -145,12 +153,7 @@ theorem MemoryState.FrontierInvariant.allocateObject
     rw [allocationPost.addressValue, allocationPost.cursor, allocationAligned]
     have := align8_ge (headerBytes + payloadBytes)
     omega
-  have finalValid := middleValid.writeHeader headerBeforeFrontier headerWrite
-  have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
-    cases middle
-    cases result
-    simp_all
-  simpa [stateEq] using finalValid
+  exact (middleValid.writeHeader headerBeforeFrontier headerWrite).congr rfl cursorEq
 
 /-- Before kind-specific payload writers run, every byte after the installed
 header and before the new allocation end is still zero. -/

@@ -239,6 +239,8 @@ theorem allocateBoxedScalar_objectRel
     (address.value + headerBytes) scalar.payload payloadInBounds payloadWrite
   have payloadRead := LinearMemory.readUInt64_of_writeUInt64_eq_ok middle.memory
     result.memory (address.value + headerBytes) scalar.payload payloadInBounds payloadWrite
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateBoxedScalar _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result

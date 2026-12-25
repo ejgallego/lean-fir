@@ -18,13 +18,6 @@ could denote the newly allocated target object.  Keeping that obligation
 explicit avoids weakening ordinary dead-object decoding.
 -/
 
-/-- One exact physical allocation that may be returned by the resident
-allocator. `bytes` includes the common header and final alignment. -/
-structure ReleasedBlock where
-  address : Word32
-  bytes : Nat
-  deriving Repr
-
 namespace ReleasedBlock
 
 /-- A reusable entry names one complete canonical dead allocation below the

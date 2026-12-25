@@ -666,6 +666,8 @@ theorem spec_allocCtor_refines
       omega
     obtain ⟨hFinalValid, hFreshHdr, hFieldPost, _⟩ :=
       hRel.frontier.allocateObject_writeObjectFields hObjAlloc hFieldsEnd hFieldWrite
+    have hListEq : state'.released = middle.released :=
+      (Keeps.allocateConstructor _ hAlloc).trans (Keeps.allocateObject _ hObjAlloc).symm
     have hStateEq : ({ middle with memory := state'.memory } : MemoryState) = state' := by
       cases middle; cases state'; simp_all
     have hFrontier' : state'.FrontierInvariant := by simpa [hStateEq] using hFinalValid

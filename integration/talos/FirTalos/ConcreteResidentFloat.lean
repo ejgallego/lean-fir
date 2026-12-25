@@ -1812,6 +1812,8 @@ theorem wp_float32BoxProgram_of_allocateBoxedScalar
         headerStore.mem.write32 payloadAddress bits :=
     write64_toUInt64_eq_write32_of_high_zero headerStore.mem payloadAddress
       bits payloadNonwrap payloadHighZero
+  have rawListEq : objectState.released = rawState.released :=
+    (Keeps.allocateObject _ objectAllocation).trans (Keeps.allocate _ rawAllocation).symm
   have headerStateEq :
       ({ rawState with memory := objectState.memory } : MemoryState) =
         objectState := by
@@ -1863,6 +1865,8 @@ theorem wp_float32BoxProgram_of_allocateBoxedScalar
     rw [payloadMemoryEq]
   simp only [BoxedScalar.payload] at payloadRelatedRaw
   rw [payloadStoreEq] at payloadRelatedRaw
+  have listEq : after.released = objectState.released :=
+    (Keeps.allocateBoxedScalar _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have finalStateEq :
       ({ objectState with memory := after.memory } : MemoryState) = after := by
     cases objectState
@@ -1979,6 +1983,8 @@ theorem wp_floatBoxProgram_of_allocateBoxedScalar
       BoxedScalarKind.float.code 8 nonwrap zeroed
       (freshWordZero headerAux2Offset (by decide))
       (freshWordZero headerAux3Offset (by decide))
+  have rawListEq : objectState.released = rawState.released :=
+    (Keeps.allocateObject _ objectAllocation).trans (Keeps.allocate _ rawAllocation).symm
   have headerStateEq :
       ({ rawState with memory := objectState.memory } : MemoryState) =
         objectState := by
@@ -2015,6 +2021,8 @@ theorem wp_floatBoxProgram_of_allocateBoxedScalar
   let finalStore := floatBoxStore allocatedStore physicalAddress bits
   have payloadRelatedRaw := headerRelated.writeUInt64 (by omega) payloadInBounds
     payloadWrite
+  have listEq : after.released = objectState.released :=
+    (Keeps.allocateBoxedScalar _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have finalStateEq :
       ({ objectState with memory := after.memory } : MemoryState) = after := by
     cases objectState

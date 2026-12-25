@@ -141,6 +141,8 @@ theorem allocateResidentArray_objectRel
   let header := Header.forAllocation .opaque
     (residentArrayAllocationBytes capacity) false residentArrayMarker
       (UInt32.ofNat words.size) (UInt32.ofNat capacity) 0
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateResidentArray _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result

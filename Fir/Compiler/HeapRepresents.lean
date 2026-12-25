@@ -640,7 +640,7 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
     induction n with
     | zero => rfl
     | succ n ih => rw [List.range_succ,List.flatMap_append,List.length_append,ih]; simp [offset,(hg n).1]
-  let state : MemoryState := ⟨bytes.toArray,heapBase + offset h h.size⟩
+  let state : MemoryState := ⟨bytes.toArray,heapBase + offset h h.size,[]⟩
   have size : state.memory.size = state.heapCursor := by simp [state,bytes,width]
   have stored : ∀ {l : Nat}, l < h.size → Stored state.memory (heapBase + offset h l) (g l) := by
     intro l lt

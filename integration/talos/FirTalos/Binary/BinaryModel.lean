@@ -227,7 +227,7 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
     | succ n ih =>
       rw [List.range_succ, List.flatMap_append, List.length_append, ih]
       simp [offset, (hg n).1]
-  let state : MemoryState := ⟨bytes.toArray, base + offset h h.size⟩
+  let state : MemoryState := ⟨bytes.toArray, base + offset h h.size, []⟩
   have size : state.memory.size = state.heapCursor := by simp [state, bytes, width]
   have stored : ∀ {l : Nat}, l < h.size → Stored state.memory (base + offset h l) (g l) := by
     intro l lt

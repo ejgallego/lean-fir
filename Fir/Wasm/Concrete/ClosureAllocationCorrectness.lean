@@ -506,6 +506,8 @@ theorem allocateClosure_block
     exact middleValid.cursorInBounds
   have capturePost := LinearMemory.writeClosureCaptures_post middle.memory
     result.memory address.value 0 captureList captureListTyped captureEnd captureWrite
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateClosure _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result

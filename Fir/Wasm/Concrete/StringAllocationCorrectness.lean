@@ -529,6 +529,8 @@ theorem allocateString_objectRel
     Nat.le_trans payloadEnd middleValid.cursorInBounds
   have payloadPost := writeStringBytes_post middle.memory result.memory
     address.value 0 (stringUtf8Bytes value) payloadInBounds byteWrite
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateString _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result

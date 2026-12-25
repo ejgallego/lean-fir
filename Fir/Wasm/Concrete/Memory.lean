@@ -623,12 +623,24 @@ def Header.read (memory : LinearMemory) (address : Word32) : Except MemoryError 
     aux2
     aux3 }
 
+/-- One exact physical allocation that may be returned by the resident
+allocator. `bytes` includes the common header and final alignment. -/
+structure ReleasedBlock where
+  address : Word32
+  bytes : Nat
+  deriving Repr
+
 /-- Concrete state owned by the linear-memory runtime. World, trace, globals,
 and structured faults are added in their W6 slices; allocation itself depends
-only on bytes and the monotone heap cursor. -/
+only on bytes and the monotone heap cursor.
+
+`released` lists the blocks that an allocation may use again, the latest first.
+The emitted allocator keeps this list in the bytes. Only the host functions in
+`ConcreteReuse` read or change the field. -/
 structure MemoryState where
   memory : LinearMemory := LinearMemory.withPages 1
   heapCursor : Nat := heapBase
+  released : List ReleasedBlock := []
   deriving Inhabited
 
 def MemoryState.initial : MemoryState := {}
@@ -647,7 +659,7 @@ def MemoryState.allocate (state : MemoryState) (requestedBytes : Nat) :
   unless address.classify = .heap do
     throw (.invalidObjectAddress address)
   let memory := state.memory.growToFit requestedEnd
-  return ({ memory, heapCursor := requestedEnd }, address)
+  return ({ state with memory, heapCursor := requestedEnd }, address)
 
 def Header.forAllocation (kind : ObjectKind) (allocationBytes : Nat)
     (persistent := false) (aux0 : UInt32 := 0) (aux1 : UInt32 := 0)

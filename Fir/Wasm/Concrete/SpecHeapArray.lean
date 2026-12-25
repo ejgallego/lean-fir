@@ -49,6 +49,8 @@ theorem HeapRel.alloc_array (rel : HeapRel tables h s m) {xs : Array (Spec.Value
     allocateResidentArray_decompose s t words capacity a fits small large ok
   obtain ⟨valid, read, post, _⟩ :=
     rel.frontier.allocateObject_writeObjectFields alloc (slotsEnd fits) write
+  have list : t.released = mid.released :=
+    (Keeps.allocateResidentArray _ ok).trans (Keeps.allocateObject _ alloc).symm
   have same : ({ mid with memory := t.memory } : MemoryState) = t := by
     cases mid; cases t; simp_all
   rw [same] at valid read

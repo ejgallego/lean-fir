@@ -1019,6 +1019,8 @@ theorem allocateNatural_heap_objectRel
         middle.memory.size := Nat.le_trans payloadEnd middleValid.cursorInBounds
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
     address.value 0 (naturalLimbs value) payloadInBounds limbWrite
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateNatural _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result
@@ -1141,6 +1143,8 @@ theorem allocateNatural_heap_validatorAdmission
         middle.memory.size := Nat.le_trans payloadEnd middleValid.cursorInBounds
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
     address.value 0 (naturalLimbs value) payloadInBounds limbWrite
+  have listEq : result.released = middle.released :=
+    (Keeps.allocateNatural _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := result.memory } : MemoryState) = result := by
     cases middle
     cases result

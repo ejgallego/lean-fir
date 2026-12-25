@@ -444,6 +444,8 @@ theorem allocateBoxedScalar_uint64_admission
   have payloadRead := LinearMemory.readUInt64_of_writeUInt64_eq_ok middle.memory
     after.memory (address.value + headerBytes) payload payloadInBounds
       payloadWrite
+  have listEq : after.released = middle.released :=
+    (Keeps.allocateBoxedScalar _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have stateEq : ({ middle with memory := after.memory } : MemoryState) =
       after := by
     cases middle
@@ -1788,6 +1790,8 @@ theorem wp_boxUInt64Program_of_allocateBoxedScalar
     exact Nat.le_trans related.frontierBase (align8_ge before.heapCursor)
   let physicalAddress := UInt32.ofNat address.value
   let headerStore := writeHeaderStore allocatedStore physicalAddress
+  have rawListEq : objectState.released = rawState.released :=
+    (Keeps.allocateObject _ objectAllocation).trans (Keeps.allocate _ rawAllocation).symm
   have headerStateEq :
       ({ rawState with memory := objectState.memory } : MemoryState) =
         objectState := by
@@ -1814,6 +1818,8 @@ theorem wp_boxUInt64Program_of_allocateBoxedScalar
   let finalStore := writePayloadStore allocatedStore physicalAddress payload
   have payloadRelatedRaw :=
     headerRelated.writeUInt64 (by omega) payloadInBounds payloadWrite
+  have listEq : after.released = objectState.released :=
+    (Keeps.allocateBoxedScalar _ allocated).trans (Keeps.allocateObject _ objectAllocation).symm
   have finalStateEq :
       ({ objectState with memory := after.memory } : MemoryState) = after := by
     cases objectState

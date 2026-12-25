@@ -58,7 +58,7 @@ theorem MemoryState.allocate_spec (state result : MemoryState)
         contradiction
     | some actual =>
         rw [hword] at allocated
-        let next : MemoryState := {
+        let next : MemoryState := { state with
           memory := state.memory.growToFit
             (align8 state.heapCursor + align8 requestedBytes)
           heapCursor := align8 state.heapCursor + align8 requestedBytes }
@@ -219,7 +219,7 @@ theorem MemoryState.allocate_eq_ok_of_capacity
       omega
     simp [Word32.classify, address, alignedCursor,
       cursorNe, cursorNotOdd, cursorMod8, cursorAligned]
-  let result : MemoryState := {
+  let result : MemoryState := { state with
     memory := state.memory.growToFit
       (align8 state.heapCursor + align8 requestedBytes)
     heapCursor := align8 state.heapCursor + align8 requestedBytes }
