@@ -25,6 +25,7 @@ import FirTalos.Binary.LinkerGetTag
 import FirTalos.Binary.LinkerMutation
 import FirTalos.Binary.HostedView
 import FirTalos.Binary.HostedWrite
+import FirTalos.Binary.HostedIncrement
 import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
 import FirTalos.Binary.BinaryNamesPass
