@@ -11,6 +11,7 @@ Final Impure LCNF
 Wasm with ideal runtime operations, before the tail-call pass
    | 2. module passes           tail calls, export routing (Wasm to Wasm)
 Wasm with ideal runtime operations, as compiled        = Tier 1
+   | 2. module passes           names, decrements (inside the linker)
    | 3. linking                 one theorem, one premise per runtime operation
 Linked Wasm with emitted helpers
    | 4. encoding                decoding the bytes gives the linked module
@@ -22,6 +23,11 @@ Linked Wasm with emitted helpers
    return into each kind of frame.
 2. **Module passes.** No source program appears. The tail-call pass turns a
    function body into a loop, so the simulation cannot describe its output.
+   The linker starts with two more passes of this kind. `BinaryNames.prepare`
+   renames functions. `specializeCheckedDecrements` drops a decrement or its check
+   where the kind of the local allows it. The choice depends on the call site, so
+   it cannot be a premise about one operation. Its proof needs an invariant: a
+   local of kind `object` or `tagged` holds such a value.
 3. **Linking.** If every emitted helper refines its ideal operation, then the
    linked module refines the module with ideal operations. A helper proof is a
    premise of this theorem and mentions no program. The theorem is
@@ -35,7 +41,7 @@ Linked Wasm with emitted helpers
 | --- | --- | --- |
 | 1 | Open fields of `OpenStepObligations` | Every instruction is proved |
 | 1 | Hypotheses of the general theorem that `Correct` does not give | It proves `Correct` |
-| 2 | Passes without a refinement theorem | Tier 1 holds for the real compiler |
+| 2 | Passes without a refinement theorem | Parts 1 and 3 fit together |
 | 3 | Runtime operations without a helper proof | Every helper is proved |
 | 3 | Hypotheses of the linking theorem other than helper proofs | It proves Tier 3 |
 
