@@ -8,8 +8,8 @@ import FirTalos.HostedMemRel
 
 The hosted heap masks the private report area, preserves the caller's
 live objects and released blocks, and extends to a whole number of pages.
-`BinaryBlocks` suffices for the initial store relation. The separate
-`MemRel true` statement assumes canonical headers on the caller heap.
+`BinaryBlocks` supplies the canonical headers needed by `MemRel true`
+as well as the initial relation between stores.
 
 Only existing hosted globals need distinct slots away from the frontier.
 -/
@@ -231,21 +231,20 @@ theorem sanitizeStartHeap_memRel_frontier {art : BinaryArtifact}
   exact sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe
 
 /-- For `reuse = true`, `sanitizeStartHeap` satisfies `MemRel true` from
-`BinaryBlocks` together with `CanonicalFrom 0` on the caller heap (see
+`BinaryBlocks` using the canonical headers of its live objects (see
 `BinaryBlocks.canonical`). -/
 theorem sanitizeStartHeap_memRel_reuse {art : BinaryArtifact}
     {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {ms : MemoryState}
     {addrMap : AddrMap} {pages : Nat}
     (related : BinaryBlocks art blocks h ms addrMap)
     (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
-    (canon : CanonicalFrom 0 h ms addrMap)
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     MemRel true (ClosureTables.ofModule art.source) h
       (sanitizeStartHeap (linkedReportFinish art.linked) blocks ms pages) addrMap := by
   obtain ⟨hLow, _, _, hAddrs, hRelBlocks, _⟩ := related.2 fits
   exact ⟨sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe,
     sanitizeStartHeap_blocks related.1.1 hRelBlocks.free hAddrs hSizeLe,
-    sanitizeStartHeap_canonicalFrom related.1.1 canon hAddrs hSizeLe⟩
+    sanitizeStartHeap_canonicalFrom related.1.1 (related.canonical fits) hAddrs hSizeLe⟩
 
 /-- `StateRel` lifts from `BinaryBlocks` to `MemRel false` under `sanitizeStartHeap`. -/
 theorem sanitizeStartHeap_stateRel_frontier {art : BinaryArtifact}
@@ -260,7 +259,7 @@ theorem sanitizeStartHeap_stateRel_frontier {art : BinaryArtifact}
       base hostAddrs :=
   ⟨sanitizeStartHeap_memRel_frontier rel.heap fits hSizeLe, rel.caches, rel.host⟩
 
-/-- `StateRel` lifts from `BinaryBlocks` + `CanonicalFrom 0` to `MemRel true`
+/-- `StateRel` lifts from `BinaryBlocks` to `MemRel true`
 under `sanitizeStartHeap`. -/
 theorem sanitizeStartHeap_stateRel_reuse {art : BinaryArtifact}
     {blocks : ReleasedBlockIndex} {addrMap : AddrMap} {rt : Spec.Runtime .bits32}
@@ -268,12 +267,11 @@ theorem sanitizeStartHeap_stateRel_reuse {art : BinaryArtifact}
     {pages : Nat}
     (rel : StateRel (BinaryBlocks art blocks) addrMap rt state base hostAddrs)
     (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
-    (canon : CanonicalFrom 0 rt.heap state.mem addrMap)
     (hSizeLe : state.mem.memory.size ≤ pages * wasmPageBytes) :
     StateRel (MemRel true (ClosureTables.ofModule art.source)) addrMap rt
       { state with mem := sanitizeStartHeap (linkedReportFinish art.linked) blocks state.mem pages }
       base hostAddrs :=
-  ⟨sanitizeStartHeap_memRel_reuse rel.heap fits canon hSizeLe, rel.caches, rel.host⟩
+  ⟨sanitizeStartHeap_memRel_reuse rel.heap fits hSizeLe, rel.caches, rel.host⟩
 
 /-! ## 2. Properties of `binaryInitialStore` on a linked module -/
 

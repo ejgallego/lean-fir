@@ -412,8 +412,8 @@ theorem binaryArtifactRefines_of_hosted
       legal artifact.abi input → starts input init →
       ResidentOperations art hosted code ρ rows hosts tgt init) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
-      legal artifact.abi input → starts input init → ∀ blocks am,
-      BinaryBlocks art blocks input.rt.heap init.state.mem am →
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
       ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
         ∃ u, source input u ∧ ClosedOutcome input.rt.world u ∧
@@ -439,7 +439,7 @@ theorem binaryArtifactRefines_of_hosted
   obtain ⟨raw, run⟩ := (hostedModelIn (.lists CallGuard.strict) hostedServices).total
     tgt hosted sym initial
   obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
-    ⟨world, am, state, args⟩ blocks am related raw run
+    ⟨world, am, state, args⟩ blocks ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩ raw run
   rw [← world] at closed
   obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
   have linked := hostedInstance_binaryRuns (tgt := tgt) (init := init) compiled d
@@ -470,8 +470,8 @@ theorem binaryArtifactRefines_of_compiled
       ResidentOperations art h.artifact code ρ rows hosts tgt init) →
     (h.artifact.symbolic = art.source →
       ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
-      legal artifact.abi input → starts input init → ∀ blocks am,
-      BinaryBlocks art blocks input.rt.heap init.state.mem am →
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
       ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial b →
         ∃ u, source input u ∧ ClosedOutcome input.rt.world u ∧
@@ -489,5 +489,79 @@ theorem binaryArtifactRefines_of_compiled
   obtain ⟨hosts, strict⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolved
   exact binaryArtifactRefines_of_hosted artifact link layout strict nonvoid
     (ops same tables hosts strict) (simulation same)
+
+open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
+
+/-- The binary caller's address map, arguments, caches and host roots are
+also valid for the compiled hosted entry on the sanitized pages. -/
+theorem binaryHostedInit_related
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (same : h.artifact.symbolic = artifact.artifact.source)
+    {blocks : ReleasedBlockIndex} {input : SourceInput}
+    (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded)
+    (start : RelatedStart (BinaryBlocks artifact.artifact blocks) artifact input init) :
+    RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input
+      (binaryHostedInit artifact.artifact rows blocks init) := by
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨k, setter, heap⟩ := Linker.compiled_frontierSetter compiled d
+  obtain ⟨world, am, state, args⟩ := start
+  have size := (binaryInitialStore_pages_bounds (init := init) d setter heap.data heap.memory state.heap).2.1
+  rw [same]
+  exact ⟨world, am, sanitizeStartHeap_stateRel_reuse state
+    (linkedReportFinish_fits_of_empty_data heap.data) size, args⟩
+
+/-- Consume the standard hosted refinement at its own legal inputs and
+related starts. Closure of the source behaviors is separate from the
+simulation. No assumption on the binary caller's headers is needed
+beyond membership in the binary model. -/
+theorem binaryArtifactRefines_of_hostedRefinement
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (h.artifact.symbolic = art.source →
+      Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) →
+      ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      ResidentOperations art h.artifact code ρ rows hosts tgt init) →
+    (∀ input, legal artifact.abi input → ∀ u, source input u → ClosedOutcome input.rt.world u) →
+    let T := hostedModelIn (.lists CallGuard.strict) hostedServices
+    ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
+      (T.ValidCut tgt h.artifact h.exportSymbol)
+      (LegalInput mod entry (T.slots h.artifact) src (T.HeapRel h.artifact) T.AbiMatches)
+      (RelatedStart (T.HeapRel h.artifact)) source (T.Behaves tgt) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source ops closed T simulation
+  apply binaryArtifactRefines_of_compiled artifact h accepted empty layout nonvoid ops
+  intro same rs dec d input init ok _ blocks start initial b run
+  have hostedStart := binaryHostedInit_related artifact h same d start
+  have checked : Spec.checkModule .bits32 mod = true := by
+    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
+    cases eq : Spec.checkModule .bits32 mod with
+    | false => simp [eq] at accepted
+    | true => rfl
+  have valid : LegalInput mod entry (instanceSlots h.artifact) src
+      (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input := by
+    obtain ⟨_, am, state, _⟩ := hostedStart
+    refine ⟨hostedBackend_abi h checked, ok.trace, ok.args, ok.owned, ok.caches, ?_, _, am, state.heap⟩
+    unfold FirTalos.HostedSteps.instanceSlots
+    rw [same]
+    exact ok.entrySlot
+  obtain ⟨u, behavior, result⟩ := simulation.allRelatedRefine input initial valid hostedStart
+    (keepHost initial b) ⟨b, run, rfl⟩
+  refine ⟨u, behavior, closed input ok u behavior, ?_⟩
+  rw [← same]
+  exact result
 
 end FirTalos.Linking
