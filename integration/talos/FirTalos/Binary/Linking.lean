@@ -30,11 +30,9 @@ structure Shape where
 
 /-- Where the linker puts things. Functions go by their old index. -/
 structure Table where
-  /-- The code that replaces a call of an imported operation in one function. -/
-  code : Nat → Nat → Program
+  /-- Code that replaces a call of an imported operation in one function. -/
+  code : Nat → Nat → Program → Prop
   shape : Nat → Shape
-  /-- The operations that a function calls. -/
-  uses : Nat → Nat → Prop
   /-- The functions that the linker keeps. It drops those that nothing calls. -/
   kept : Nat → Prop
   /-- The new index of a function, by its old index. -/
@@ -64,8 +62,8 @@ inductive Plain (T : Table) : Instruction → Instruction → Prop
 inductive Code (T : Table) (m : Module) (j : Nat) : Program → Program → Prop
   | nil : Code T m j [] []
   | plain {i i' : Instruction} {p q : Program} : Plain T i i' → Code T m j p q → Code T m j (i :: p) (i' :: q)
-  | operation {k : Nat} {imp : ImportDecl} {p q : Program} : m.imports[k]? = some imp →
-      T.uses j k → Code T m j p q → Code T m j (.call k :: p) (T.code j k ++ q)
+  | operation {k : Nat} {imp : ImportDecl} {c p q : Program} : m.imports[k]? = some imp →
+      T.code j k c → Code T m j p q → Code T m j (.call k :: p) (c ++ q)
   | call {k : Nat} {p q : Program} : m.imports[k]? = none → T.kept k → Code T m j p q →
       Code T m j (.call k :: p) (.call (T.func k) :: q)
   | block {a r : Nat} {b c p q : Program} : Code T m j b c → Code T m j p q →
@@ -160,7 +158,7 @@ structure Linked (T : Table) (m n : Module) (env : HostEnv H) (R : Store H → S
   closed : n.imports = []
   funcs : ∀ k f, T.kept k → m.imports[k]? = none → m.funcs[k - m.imports.length]? = some f →
     ∃ g, n.funcs[T.func k]? = some g ∧ Func T m k f g
-  operations : ∀ j k imp, T.uses j k → m.imports[k]? = some imp → Operation m n env R view full ends (T.shape j) k (T.code j k)
+  operations : ∀ j k imp c, T.code j k c → m.imports[k]? = some imp → Operation m n env R view full ends (T.shape j) k c
   globalGet : ∀ {a b} (i : Nat) (v : Value), R a b → a.globals.globals[i]? = some v →
     b.globals.globals[T.global i]? = some v
   globalSet : ∀ {a b} (i : Nat) (v : Value), R a b →
@@ -302,7 +300,7 @@ theorem Linked.step (L : Linked T m n env R view full ends) {a a' : StructuredWa
     | running locals code =>
       cases code with
       | operation imported' used code =>
-        rcases (L.operations _ _ _ used imported').returns stores locals done with ⟨b', t', stores', locals', walk⟩ | out
+        rcases (L.operations _ _ _ _ used imported').returns stores locals done with ⟨b', t', stores', locals', walk⟩ | out
         case inr => exact .inr (out _ _)
         exact .inl ⟨⟨b', .running t' _, frames⟩, ⟨stores', _, .running locals' code, frs⟩, walk _ _⟩
       | call local_ => rw [imported] at local_; cases local_
@@ -435,7 +433,7 @@ theorem Linked.trap (L : Linked T m n env R view full ends) {a : StructuredWasmS
   cases ctl with
   | running locals code =>
     cases code with
-    | operation imported' used code => exact (L.operations _ _ _ used imported').traps stores locals trap out _ _
+    | operation imported' used code => exact (L.operations _ _ _ _ used imported').traps stores locals trap out _ _
     | call local_ => rw [imported] at local_; cases local_
     | plain kept => cases kept
 

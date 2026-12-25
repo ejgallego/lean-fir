@@ -74,7 +74,7 @@ structure Fits (T : FirTalos.Linking.Table) (m n : Mod) (w : Wasm.Module) (j : N
     findFVar? (g.params.toList ++ g.locals.toList) v = some i
   /-- A call of an import becomes the code of the table. -/
   operation : ∀ t k L q, callIndex? m t = some k → k < m.imports.size →
-    instructions n g L (regl ρ (c t)) = .ok q → T.uses j k ∧ q = T.code j k
+    instructions n g L (regl ρ (c t)) = .ok q → T.code j k q
   /-- A call of another function stays. -/
   call : ∀ t k L q, callIndex? m t = some k → m.imports.size ≤ k →
     instructions n g L (regl ρ (c t)) = .ok q → T.kept k ∧ q = [.call (T.func k)]
@@ -108,7 +108,7 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       · next k at_ =>
         cases h
         rcases Nat.lt_or_ge k m.imports.size with lt | ge
-        · obtain ⟨uses, rfl⟩ := F.operation t k L b at_ lt h'
+        · have uses := F.operation t k L b at_ lt h'
           cases hk : w.imports[k]? with
           | none => exact absurd ((F.imports k).mp hk) (by omega)
           | some imp => exact .operation hk uses rest
