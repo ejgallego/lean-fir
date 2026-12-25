@@ -917,7 +917,7 @@ theorem binary_covers_of_linked_encode {program : ImpureProgram} {entries : Arra
     residentReportLink_exports_eq _ _ _ _ _ _ rfl hLink
   by_cases hSize : bytes.size ≤ maxBinaryBytes
   · left
-    let built : BinaryArtifact := ⟨bytes, linked, hEnc⟩
+    let built : BinaryArtifact := ⟨bytes, linked, lowered, hEnc⟩
     have hCA : compileBinaryArtifact program entries = .ok built := by
       unfold compileBinaryArtifact
       simp only [hLower, hLink, hMem, hNoOps, hClosed, Array.all_empty, ↓reduceIte,

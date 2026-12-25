@@ -22,7 +22,7 @@ Design invariants:
    trap that leaves `exhaustedFrontier` in the heap frontier. Other traps are wrong.
 2. `BytesOnlyRuns binaryModel` therefore holds by construction.
 3. `binarySlots`, `binaryClosures`, and `binaryHeapRel` project source-level
-   metadata from `art.linked`, matching `HostedModel`. Because core `.wasm`
+   metadata from `art.source`, matching `HostedModel`. Because core `.wasm`
    binaries carry no global name section, `BytesOnlyRuns` together with
    `TargetModel.slotted` forces `binaryRuns` not to fabricate new cache slot
    names beyond `init.state.caches`; multi-call caching of newly filled internal
@@ -55,13 +55,13 @@ open FirTalos.Resident.Reuse (FreeLists Watched free_lists_frame free_lists_empt
 abbrev typedBinaryBackend : TargetBackend .bits32 :=
   Fir.Compiler.Contract.binaryBackend CompiledDecode.typedExportLookup
 
-/-- Constants with a cache slot in the linked symbolic module. -/
+/-- Constants with a cache slot, with their source names. -/
 def binarySlots (art : BinaryArtifact) : List Name :=
-  (cacheDeclarations art.linked).map Prod.fst
+  (cacheDeclarations art.source).map Prod.fst
 
-/-- Closure shapes packed by the linked symbolic module. -/
+/-- Closure shapes that the program builds. The linked module has no operations that name them. -/
 def binaryClosures (art : BinaryArtifact) : List (Name × Array AbiKind) :=
-  moduleClosures art.linked
+  moduleClosures art.source
 
 /-- Function imports expected by the decoded `.wasm` binary (bytes-only). -/
 def binaryImports (art : BinaryArtifact) : List Name :=
@@ -219,19 +219,19 @@ frontier wraparound in `syncInitialFrontier`.
 The free lists of the emitted allocator also describe `blocks` (`ReleasedBlocks`). The
 allocator follows them without a check of their origin, so a start with other
 bytes there would trap at the first allocation. -/
-def BinaryBlocks (linked : Fir.Wasm.Module) (blocks : ReleasedBlockIndex) : HeapRelation :=
+def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRelation :=
   fun h mem addrMap =>
-    LiveMappedHeapRel (ClosureTables.ofModule linked) h mem addrMap ∧
-    (linkedReportFinish linked + floorBytes < wordModulus →
-      linkedReportFinish linked ≤ mem.heapCursor ∧
+    LiveMappedHeapRel (ClosureTables.ofModule art.source) h mem addrMap ∧
+    (linkedReportFinish art.linked + floorBytes < wordModulus →
+      linkedReportFinish art.linked ≤ mem.heapCursor ∧
       mem.heapCursor < wordModulus ∧
       mem.memory.size ≤ wordModulus ∧
-      (∀ l addr, addrMap l = some addr → linkedReportFinish linked ≤ addr.value) ∧
-      ReleasedBlocks (linkedReportFinish linked) h mem addrMap blocks)
+      (∀ l addr, addrMap l = some addr → linkedReportFinish art.linked ≤ addr.value) ∧
+      ReleasedBlocks (linkedReportFinish art.linked) h mem addrMap blocks)
 
 /-- The heap relation of the binary model: `BinaryBlocks` for some list of released blocks. -/
 def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
-  fun h mem addrMap => ∃ blocks, BinaryBlocks art.linked blocks h mem addrMap
+  fun h mem addrMap => ∃ blocks, BinaryBlocks art blocks h mem addrMap
 
 theorem binaryHeapRel_mapped {art : BinaryArtifact} {h : Spec.Heap .bits32}
     {mem : MemoryState} {addrMap : AddrMap} {l : Spec.Location}
@@ -415,13 +415,13 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     ∃ mem addrMap, binaryHeapRel art rt.heap mem addrMap := by
   by_cases hFits : linkedReportFinish art.linked + floorBytes < wordModulus
   · obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero⟩ :=
-      packFromBase (tables := ClosureTables.ofModule art.linked)
+      packFromBase (tables := ClosureTables.ofModule art.source)
         (linkedReportFinish_pos art.linked) (linkedReportFinish_mod art.linked) hFits own small
-        (fun l c e live => .of_known (ClosureTables.ofModule_cover art.linked) (known l c e live))
+        (fun l c e live => .of_known (ClosureTables.ofModule_cover art.source) (known l c e live))
     refine ⟨mem, addrMap, [], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
       .empty (by omega) fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))⟩⟩
   · obtain ⟨mem, addrMap, hLive⟩ :=
-      liveMappedHeap_represents (ClosureTables.ofModule_cover art.linked) own small known
+      liveMappedHeap_represents (ClosureTables.ofModule_cover art.source) own small known
     exact ⟨mem, addrMap, [], hLive, fun h => False.elim (hFits h)⟩
 
 /-! ## 2. Resident panic-report range and linear memory conversion -/
@@ -912,7 +912,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
   by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
   · obtain ⟨_, _, _, old⟩ := legal.representable
     obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero⟩ :=
-      packFromBase (tables := ClosureTables.ofModule art.artifact.linked)
+      packFromBase (tables := ClosureTables.ofModule art.artifact.source)
         (linkedReportFinish_pos art.artifact.linked) (linkedReportFinish_mod art.artifact.linked)
         hFits legal.owned.heap limit (fun l c e live => by
           obtain ⟨_, _, _, _, _, _, _, obj⟩ := old.1.1.live l c e live
@@ -936,7 +936,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       ⟨linkedReportFinish art.artifact.linked, hFits, fits⟩,
       prims, src, hosts, frugal, small⟩
   · have liveLegal : LegalInput m entry (binarySlots art.artifact) src
-        (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.linked))
+        (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.source))
         HostedAbiMatches art.abi input :=
       ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
         let ⟨mem, am, _, r⟩ := legal.representable; ⟨mem, am, r.1⟩⟩

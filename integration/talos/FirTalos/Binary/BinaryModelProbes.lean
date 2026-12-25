@@ -145,4 +145,41 @@ private def scalarSecondInit : TargetInit :=
       | _, _ => false
     | _, _, _ => false
 
+/-! ## The source names of cache slots and closure targets
+
+The linked module has other names for `fir_const` and `fir_second`, and it has no
+operation that builds a closure. The model takes both from `BinaryArtifact.source`. The
+closure tables of the linked module are those of the source in the same order, so the
+numbers in the emitted code select the same entries. -/
+
+namespace SourceNames
+open Lean.Compiler.LCNF
+
+private def param (n : Name) (borrow : Bool := false) : Param .impure :=
+  { fvarId := ⟨n⟩, binderName := n, type := ImpureType.tobject, borrow }
+
+private def bind (n : Name) (type : Expr) (value : LetValue .impure) : LetDecl .impure :=
+  { fvarId := ⟨n⟩, binderName := n, type, value }
+
+private def decl (name : Name) (type : Expr) (params : Array (Param .impure)) (code : Code .impure) : Decl .impure :=
+  { name, levelParams := [], type, params, value := .code code, inlineAttr? := none }
+
+private def program : ImpureProgram := { decls := #[
+  decl `fir_const ImpureType.object #[] (.let (bind `s ImpureType.object (.lit (.str "x"))) (.return ⟨`s⟩)),
+  decl `fir_second ImpureType.tobject #[param `x, param `y] (.dec ⟨`x⟩ 1 true false none (.return ⟨`y⟩)),
+  decl `readConst ImpureType.object #[param `p true]
+    (.let (bind `y ImpureType.object (.fap `fir_const #[])) (.return ⟨`y⟩)),
+  decl `makeClosure ImpureType.object #[param `p]
+    (.let (bind `y ImpureType.object (.pap `fir_second #[.fvar ⟨`p⟩])) (.return ⟨`y⟩))] }
+
+#guard match compileBinaryArtifact program #[`readConst, `makeClosure] with
+  | .error _ => false
+  | .ok art =>
+    binarySlots art == [`fir_const] && (binaryClosures art).map Prod.fst == [`fir_second] &&
+      art.linked.closureDispatch == art.source.closureDispatch.map Symbol.binaryName &&
+      art.linked.closureDescriptors == art.source.closureDescriptors &&
+      art.linked.initializers == art.source.initializers.map Symbol.binaryName
+
+end SourceNames
+
 end FirTalos.Binary.BinaryModelProbes

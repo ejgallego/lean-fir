@@ -3281,7 +3281,8 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
       simp [linkedReportFinish, linkedReportStart, hRData, align8, heapBase, target,
         ResidentPanicReport.reportHeaderBytes, floorReportBytes]
     slots_empty := by
-      simp [binarySlots, cacheDeclarations, hRInit]
+      have same : lowered = art.artifact.source := Except.ok.inj (hLower.symm.trans (compileBinaryArtifact_source hArt))
+      simp [binarySlots, cacheDeclarations, ← same, hPure.inits_empty]
     frontier_mem := hFFinal
     setFrontier_mem := hSFFinal
     frontier_export := hFrontExp
@@ -3677,7 +3678,7 @@ theorem binaryInitialStore_ready {art : BinaryArtifact} {rows : List Wasm.Functi
     {k : Nat} (setter : FrontierSetter art.linked rows k)
     (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
-    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
+    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
     FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
     AtFrontier (binaryInitialStore (translated art.linked rows) init) k init.state.mem.heapCursor := by
   obtain ⟨low, high, size, _, free⟩ := related.2 fits
@@ -3788,7 +3789,7 @@ theorem binaryInitialStore_pure_ready {art : BinaryArtifact} {rows : List Wasm.F
     {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
     (pc : BinaryPureCompiled art rows decoded exp fn)
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
-    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
+    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
     FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
     AtFrontier (binaryInitialStore (translated art.linked rows) init) 0 init.state.mem.heapCursor :=
   binaryInitialStore_ready pc.decoded_ok pc.frontierSetter (by rw [pc.report_finish]; decide) related
@@ -3799,12 +3800,12 @@ theorem binaryInitialStore_pure_blocks {art : BinaryArtifact} {rows : List Wasm.
     {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
     (pc : BinaryPureCompiled art rows decoded exp fn)
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
-    {blocks : ReleasedBlockIndex} (hRel : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
+    {blocks : ReleasedBlockIndex} (hRel : BinaryBlocks art blocks h init.state.mem addrMap) :
     let tm := translated art.linked rows
     let st := binaryInitialStore tm init
     readPanicReports st.mem (reportDescriptor tm) = .ok (#[], false) ∧
     readFrontier tm st init.state.mem.heapCursor = init.state.mem.heapCursor ∧
-    BinaryBlocks art.linked blocks h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
+    BinaryBlocks art blocks h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
   intro tm st
   have hFitsFloor : linkedReportFinish art.linked + floorBytes < wordModulus := by
     rw [pc.report_finish]; decide
@@ -3906,7 +3907,7 @@ theorem binaryInitialStore_pure_blocks {art : BinaryArtifact} {rows : List Wasm.
       exact hZ
     · rw [hBytesBeyond addr (Nat.le_trans hGe hLo) (Nat.le_of_not_lt hIn), hBaseMem]
       rfl
-  have hOutHeapRel : HeapRel (ClosureTables.ofModule art.linked) h outMem addrMap := by
+  have hOutHeapRel : HeapRel (ClosureTables.ofModule art.source) h outMem addrMap := by
     refine ⟨⟨by rw [hOutCursor]; exact hAlign,
         by rw [hOutCursor]; exact Nat.le_trans hCurLeSize hSizeGrow,
         hUnusedZero⟩,

@@ -218,7 +218,7 @@ theorem compiled_ready {program : Fir.LeanIR.ImpureProgram} {entries : Array Nam
     {rows : List Wasm.Function} {decoded : Wasm.Module}
     (ok : compileBinaryArtifact program entries = .ok art) (d : CompiledDecode.Decoded art.linked art.bytes rows decoded)
     {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
-    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
+    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
     ∃ k, HeapStart art.linked k ∧
       Resident.Reuse.FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
       Resident.Reuse.AtFrontier (binaryInitialStore (translated art.linked rows) init) k init.state.mem.heapCursor := by
