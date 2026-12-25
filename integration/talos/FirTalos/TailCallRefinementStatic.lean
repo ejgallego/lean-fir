@@ -109,7 +109,7 @@ theorem eliminateDirectSelfCalls_module_eq
     cases h
     simp [hFns]
 
-theorem resolveHostsIn_eliminateDirectSelfCalls (reuse : Bool)
+theorem resolveHostsIn_eliminateDirectSelfCalls (reuse : FirTalos.Concrete.Hosting)
     {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
     (h : eliminateDirectSelfCalls m true = .ok res) :
     FirTalos.Concrete.resolveHostsIn reuse res.module = FirTalos.Concrete.resolveHostsIn reuse m := by
@@ -121,7 +121,7 @@ theorem resolveHosts_eliminateDirectSelfCalls
     {m : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
     (h : eliminateDirectSelfCalls m true = .ok res) :
     FirTalos.Concrete.resolveHosts res.module = FirTalos.Concrete.resolveHosts m :=
-  resolveHostsIn_eliminateDirectSelfCalls false h
+  resolveHostsIn_eliminateDirectSelfCalls .frontier h
 
 theorem findIdx_map_eq {α β : Type} (xs : Array α) (g : α → β) (p : β → Bool) (q : α → Bool)
     (hpq : ∀ x, p (g x) = q x) :

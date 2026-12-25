@@ -1327,7 +1327,7 @@ theorem generalFrameV2_erasedCall_enter
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt
@@ -1362,7 +1362,7 @@ theorem generalFrameV2_erasedBind_return
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands (GeneralFrameV2 mod art caches closureCands) budgetGuard input init am0 initial reuse)
     {x : FVarId}

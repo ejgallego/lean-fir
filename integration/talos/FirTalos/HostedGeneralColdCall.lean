@@ -188,7 +188,7 @@ theorem generalFrameV2_coldCall
     {closureTargets? : Option (Array Name)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
     (accepted : Accepted mod entry)

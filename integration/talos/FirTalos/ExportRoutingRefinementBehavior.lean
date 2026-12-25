@@ -89,7 +89,7 @@ variable {m n : Fir.Wasm.Module} {entries : Array Name} {res : Fir.Wasm.Emit.Tai
 
 /-- Compare all outcomes from any selected definition, including a private
 evaluator. A missing row or an unresolved host fails before both runs. -/
-theorem route_tail_raw (reuse : Bool)
+theorem route_tail_raw (reuse : FirTalos.Concrete.Hosting)
     (valid : validateModule m = .ok ())
     (routed : route m entries = .ok n)
     (elim : eliminateDirectSelfCalls n true = .ok res)

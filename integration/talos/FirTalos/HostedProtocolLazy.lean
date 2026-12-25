@@ -9,7 +9,7 @@ import FirTalos.HostedCacheGenuine
 # Plain protocol cold-miss reachability for routed lazy exports
 
 Derives the reached pre-tail evaluator state on a cold cache miss directly on
-`ExportRoutingRefinement.protocolStep` over BOTH allocators (`{reuse : Bool}`),
+`ExportRoutingRefinement.protocolStep` over BOTH allocators (`{reuse : FirTalos.Concrete.Hosting}`),
 using ONLY the plain lowering (`Fir.Wasm.lower mod.program = .ok m`),
 symbolic validation (`validateModule m = .ok ()`), and `AdaptedLayout` (NO
 `hLower` on routed code and NO assumed successful `adapt` of the raw lowering):
@@ -24,14 +24,14 @@ symbolic validation (`validateModule m = .ok ()`), and `AdaptedLayout` (NO
    and `protocol_slot_publish_step`: exact protocol-machine stepping on
    `protocolStep` for arbitrary guard-nesting depth `k ≥ 0` (handling repeated
    export requests cleanly without relying on opaque `BEq` reflexivity), plus
-   8-step cache publication over `{reuse : Bool}` using only `Tables m pre`.
+   8-step cache publication over `{reuse : FirTalos.Concrete.Hosting}` using only `Tables m pre`.
 4. `ProtocolColdMissReached` and `protocol_coldMiss_reached`: bundles the
    complete reached pre-tail evaluator state at `(n = 2, time = 3 * guards.length)`
    on a cold miss (`input.rt.globals.lookup entry = none`), with `InstanceImage`,
    `CacheRows`, `MemRel`, `LocalImage`, `KindSound`, and `BinderNamesUnique`.
 5. `compiled_meetsContract_of_closedLazy_protocol`: consuming theorem wired
    directly into `ExportRoutingRefinement.compiled_meetsContract_of_protocol`
-   over `{reuse : Bool}`, exposing the exact remaining protocol-step
+   over `{reuse : FirTalos.Concrete.Hosting}`, exposing the exact remaining protocol-step
    continuation and warm-hit premises explicitly.
 -/
 
@@ -64,8 +64,8 @@ abbrev protocolMachine (p : Plan) (pre : Wasm.Module) (env : Wasm.HostEnv Host)
     (classifyHeapTrap (viewEvents id) trap)
 
 /-- Unconditional concrete host resolution on the plain lowering `m` over BOTH
-allocators (`reuse = false` and `reuse = true`). -/
-theorem resolveHostsIn_of_lowerProgram (reuse : Bool)
+allocators (`reuse = .frontier` and `reuse = .lists _`). -/
+theorem resolveHostsIn_of_lowerProgram (reuse : FirTalos.Concrete.Hosting)
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     (typed : Spec.TypedImpureProgram .bits32 program)
     (lowered : Fir.Wasm.lower program = .ok m)
@@ -74,8 +74,8 @@ theorem resolveHostsIn_of_lowerProgram (reuse : Bool)
   obtain ⟨hosts, hRes⟩ :=
     FirTalos.HostedCompileResolves.resolveHosts_of_lowerProgram typed lowered valid
   cases reuse with
-  | false => exact ⟨hosts, hRes⟩
-  | true => exact FirTalos.Concrete.resolveHosts_reuse hRes
+  | frontier => exact ⟨hosts, hRes⟩
+  | lists _ => exact FirTalos.Concrete.resolveHosts_reuse hRes
 
 /-- Any compiled artifact whose plain lowering equals `m` matches `reordered_of_compile`
 at that exact `m` (by determinism of `Fir.Wasm.lower`). -/
@@ -500,7 +500,7 @@ theorem protocol_path_miss_to_original
 /-- Protocol-level import call step using ONLY `Tables m pre` and
 `resolveHostsIn reuse m = .ok hosts` (NO `adapt m` required!). -/
 theorem protocol_runtime_return_step
-    {reuse : Bool} {m : Fir.Wasm.Module} {pre : Wasm.Module}
+    {reuse : FirTalos.Concrete.Hosting} {m : Fir.Wasm.Module} {pre : Wasm.Module}
     {p : Plan} {hosts : FirTalos.Concrete.ResolvedHosts}
     {op : RuntimeOp} {id : Nat} {hf : Wasm.HostFn Host}
     {initial final : Wasm.Store Host} {args results : List Wasm.Value}
@@ -542,10 +542,10 @@ theorem protocol_runtime_return_step
   simp only [targetStepWithTerminal, hImpAt, hExec]
 
 /-- Eight-step publication of a returned value in `protocolMachine` over BOTH
-allocators (`{reuse : Bool}`) using ONLY `Tables m pre` and `resolveHostsIn reuse m`
+allocators (`{reuse : FirTalos.Concrete.Hosting}`) using ONLY `Tables m pre` and `resolveHostsIn reuse m`
 (NO `adapt m` required!). -/
 theorem protocol_slot_publish_step
-    {reuse : Bool} {m : Fir.Wasm.Module} {pre : Wasm.Module}
+    {reuse : FirTalos.Concrete.Hosting} {m : Fir.Wasm.Module} {pre : Wasm.Module}
     {p : Plan} {hosts : FirTalos.Concrete.ResolvedHosts}
     (s : Slot) (cache : CacheProjection)
     (trap : Nat → Wasm.Store Host → HostedOutcome)
@@ -558,6 +558,8 @@ theorem protocol_slot_publish_step
     {valueCellValue flagCellValue : Wasm.Value}
     (valueCell : store.globals.globals[2 * s.slot + 1]? = some valueCellValue)
     (flagCell : store.globals.globals[2 * s.slot]? = some flagCellValue)
+    {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
+    (hMem : MemRel reuse memTables memHeap store.host.runtime.heap memMap)
     (operation : cacheSetStep s.name s.kind store [physical] =
       .Return [physical] afterCacheStore)
     (reached : atTime (protocolMachine p pre hosts.env cache trap) start time = .inr
@@ -599,12 +601,12 @@ theorem protocol_slot_publish_step
     simp [returnMachine, targetStepWithTerminal, afterEvaluatorReturn, branchFrames]
   have at1 := proto_step_atTime reached s1
   have hHostSel : FirTalos.Concrete.hostFnIn? reuse (.cacheSet s.name s.kind) =
-      some (cacheSetFn s.name s.kind) := by
-    cases reuse <;> rfl
+      some (reuse.wrap (.cacheSet s.name s.kind) (cacheSetFn s.name s.kind)) :=
+    (hostFnIn?_plain (op := .cacheSet s.name s.kind) rfl reuse).trans rfl
   have s2 : protocolMachine p pre hosts.env cache trap (time + 1)
       afterEvaluatorReturn = .inr afterCacheReturn := by
     have hStep := protocol_runtime_return_step (p := p) before resolved called hHostSel
-      rfl rfl (by simpa [cacheSetFn] using operation) cache trap locals [] publishRest
+      rfl rfl ((FirTalos.Concrete.Hosting.wrap_quiet hMem rfl).trans (by simpa [cacheSetFn] using operation)) cache trap locals [] publishRest
       branchFrames (time + 1)
     simpa [afterEvaluatorReturn, afterCacheReturn, branchFrames, publishRest,
       valueIndex, flagIndex, Slot.publish, List.reverse_cons, List.reverse_nil,
@@ -707,12 +709,12 @@ theorem protocol_slot_publish_step
 
 /-- Complete reached pre-tail evaluator state on a cold cache miss
 (`input.rt.globals.lookup entry = none`) in `protocolMachine (plan m entries) pre.wasmModule`,
-for arbitrary `{reuse : Bool}`, using ONLY `Fir.Wasm.lower mod.program = .ok m`,
+for arbitrary `{reuse : FirTalos.Concrete.Hosting}`, using ONLY `Fir.Wasm.lower mod.program = .ok m`,
 `validateModule m = .ok ()`, and `AdaptedLayout m Fir.Wasm.Symbol.spelling pre`.
 Bundles EVERY invariant required to drive a `protocolStep` source-step simulation
 induction from `(n = 2, time = 3 * guards.length)`. -/
 structure ProtocolColdMissReached
-    (reuse : Bool) (mod : Spec.Module) (entries : Array Name) (entry : Name)
+    (reuse : FirTalos.Concrete.Hosting) (mod : Spec.Module) (entries : Array Name) (entry : Name)
     (decl : Spec.Decl) (body : Spec.Code) (evalTy : ImpureType)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (m : Fir.Wasm.Module) (pre : AdaptedModule)
@@ -783,14 +785,14 @@ structure ProtocolColdMissReached
   descriptors : store.host.closureDescriptors = (ClosureTables.ofModule m).descriptors
 
 /-- **Main cold-miss reachability theorem on the plain protocol (`protocol_coldMiss_reached`):**
-For ANY `{reuse : Bool}`, ANY `services`, ANY `srcOracle` and `tgt`, given ONLY
+For ANY `{reuse : FirTalos.Concrete.Hosting}`, ANY `services`, ANY `srcOracle` and `tgt`, given ONLY
 `compiled_meetsContract_of_protocol`'s hypotheses (`lowered`, `valid`, `layout`,
 `legal`, `start`) plus `accepted` and a cold `.closedLazy` entry
 (`hMiss : input.rt.globals.lookup entry = none`), derives the complete
 `ProtocolColdMissReached` state at the pre-tail evaluator `(n = 2, time = 3 * guards.length)`
 with ZERO `hLower` on routed code and ZERO `adapt m`! -/
 theorem protocol_coldMiss_reached
-    {reuse : Bool} {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {evalTy : ImpureType}
     {m : Fir.Wasm.Module} {pre : AdaptedModule}
     {services : HostServices} {legalOracle srcOracle : Spec.ExternalOracle .bits32}
@@ -1018,8 +1020,8 @@ theorem protocol_coldMiss_reached
     have hHost : hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)
         input.rt.heap init.state.mem am0 := hRel.heap
     cases reuse with
-    | false => exact hHost.1
-    | true => exact ⟨hHost.1.1, hHost.2⟩
+    | frontier => exact hHost.1
+    | lists _ => exact ⟨hHost.1.1, hHost.2⟩
   exact ⟨{
     hosts := hosts
     resolved := hResolved
@@ -1069,7 +1071,7 @@ theorem protocol_coldMiss_reached
 /-! ## 5. Direct Consumer of `ExportRoutingRefinement.compiled_meetsContract_of_protocol` -/
 
 /-- **Consuming theorem plugging directly into `ExportRoutingRefinement.compiled_meetsContract_of_protocol`:**
-Over BOTH allocators (`{reuse : Bool}`), transfers `MeetsContract` for any
+Over BOTH allocators (`{reuse : FirTalos.Concrete.Hosting}`), transfers `MeetsContract` for any
 Tier-1 `Accepted` nullary `.closedLazy` export (with kept result `evalTy ≠ .void`)
 using ONLY the plain lowering `m` and `AdaptedLayout m Fir.Wasm.Symbol.spelling pre`
 (NO `hLower` on routed code and NO `adapt m`).
@@ -1080,7 +1082,7 @@ Exposes the exact minimal remaining premises explicitly:
    `ProtocolColdMissReached` (at `n = 2, time = 3 * guards.length`);
 2. `warmSimulation` / `warmFits`: warm cache-hit (`input.rt.globals.lookup entry = some v`)
    discharging (handled separately alongside the compiled public guard). -/
-theorem compiled_meetsContract_of_closedLazy_protocol {reuse : Bool}
+theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {evalTy : ImpureType}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)

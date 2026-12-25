@@ -1,4 +1,4 @@
-import FirTalos.ConcreteReuse
+import FirTalos.Hosting
 
 namespace FirTalos.Concrete
 
@@ -84,21 +84,26 @@ def reuseStep? : RuntimeOp → Option (Wasm.Store Host → List Wasm.Value → W
   | .delete => some deleteReuse
   | _ => none
 
-/-- The host function of an operation, with or without the reuse of released blocks. -/
-def hostFnIn? : Bool → RuntimeOp → Option (Wasm.HostFn Host)
-  | false, op => hostFn? op
-  | true, op => (hostFn? op).map fun f =>
+/-- The host function of an operation that uses released blocks, without a guard. -/
+def reusingFn? (op : RuntimeOp) : Option (Wasm.HostFn Host) :=
+  (hostFn? op).map fun f =>
     match reuseStep? op with
     | some invoke => { f with invoke }
     | none => f
 
-@[simp] theorem hostFnIn?_false (op : RuntimeOp) : hostFnIn? false op = hostFn? op := rfl
+/-- The host function of an operation. -/
+def hostFnIn? : Hosting → RuntimeOp → Option (Wasm.HostFn Host)
+  | .frontier, op => hostFn? op
+  | .lists guard, op => (reusingFn? op).map (guard.wrap op)
 
-/-- An operation that neither allocates nor releases has one host function. -/
-theorem hostFnIn?_plain {op : RuntimeOp} (plain : reuseStep? op = none) (reuse : Bool) : hostFnIn? reuse op = hostFn? op := by
+@[simp] theorem hostFnIn?_frontier (op : RuntimeOp) : hostFnIn? .frontier op = hostFn? op := rfl
+
+/-- An operation that neither allocates nor releases has one host function. Only the guard differs. -/
+theorem hostFnIn?_plain {op : RuntimeOp} (plain : reuseStep? op = none) (reuse : Hosting) :
+    hostFnIn? reuse op = (hostFn? op).map (reuse.wrap op) := by
   cases reuse
-  · rfl
-  · rw [hostFnIn?, plain]; cases hostFn? op <;> rfl
+  · simp only [hostFnIn?]; cases hostFn? op <;> rfl
+  · simp only [hostFnIn?, reusingFn?, plain]; cases hostFn? op <;> rfl
 
 /-- Every generated reset identity resolves to the count-indexed concrete
 reset host. -/
@@ -222,7 +227,7 @@ def initialStore (source : Fir.Wasm.Module) (target : Wasm.Module)
     Wasm.Store Host :=
   { target.initialStore (α := Host) with host := initialHost source externals }
 
-private def resolveImports (reuse : Bool) (index : Nat) :
+private def resolveImports (reuse : Hosting) (index : Nat) :
     List Import → Except ResolverError (List ResolvedHost)
   | [] => .ok []
   | sourceImport :: imports => do
@@ -262,7 +267,7 @@ private def resolveImports (reuse : Bool) (index : Nat) :
                 throw (.malformedExternalImport index declaration)
       return resolved :: (← resolveImports reuse (index + 1) imports)
 
-variable {reuse : Bool}
+variable {reuse : Hosting}
 
 private theorem resolveImports_cons_runtime_eq_ok
     {index : Nat} {imp : Import} {rest : List Import} {resolved : List ResolvedHost}
@@ -358,14 +363,14 @@ private theorem resolveImports_cons_external_eq_ok
 /-- Validate and resolve every source import in declaration order. A successful
 result is sufficient to instantiate the adapted Talos module with the W6
 linear-memory host; unsupported fragment cases fail before execution. -/
-def resolveHostsIn (reuse : Bool) (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := do
+def resolveHostsIn (reuse : Hosting) (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := do
   match validateModule source with
   | .ok _ => pure ()
   | .error error => throw (.invalidModule error)
   return { hosts := ← resolveImports reuse 0 source.imports.toList }
 
 /-- The hosts that allocate at the frontier only. -/
-abbrev resolveHosts (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := resolveHostsIn false source
+abbrev resolveHosts (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := resolveHostsIn .frontier source
 
 theorem ResolvedHosts.satisfies (resolved : ResolvedHosts) (module : Wasm.Module)
     (aligned : module.imports.length = resolved.hosts.length) :
@@ -381,13 +386,15 @@ theorem ResolvedHosts.satisfies (resolved : ResolvedHosts) (module : Wasm.Module
 
 /-- The version with reuse exists for the same operations and has the same signature. -/
 theorem hostFnIn?_reuse {op : RuntimeOp} {f : Wasm.HostFn Host} (some_ : hostFn? op = some f) :
-    ∃ g, hostFnIn? true op = some g ∧ g.params = f.params ∧ g.results = f.results := by
-  simp only [hostFnIn?, some_, Option.map_some]
-  split <;> exact ⟨_, rfl, rfl, rfl⟩
+    ∃ g, hostFnIn? reuse op = some g ∧ g.params = f.params ∧ g.results = f.results := by
+  cases reuse
+  · exact ⟨f, some_, rfl, rfl⟩
+  · simp only [hostFnIn?, reusingFn?, some_, Option.map_some]
+    split <;> exact ⟨_, rfl, rfl, rfl⟩
 
 private theorem resolveImports_reuse {index : Nat} {imports : List Import} {resolved : List ResolvedHost}
-    (h : resolveImports false index imports = .ok resolved) :
-    ∃ resolved', resolveImports true index imports = .ok resolved' := by
+    (h : resolveImports .frontier index imports = .ok resolved) :
+    ∃ resolved', resolveImports reuse index imports = .ok resolved' := by
   induction imports generalizing index resolved with
   | nil => exact ⟨[], rfl⟩
   | cons imp rest ih =>
@@ -411,7 +418,7 @@ private theorem resolveImports_reuse {index : Nat} {imports : List Import} {reso
     | runtime op =>
       obtain ⟨f, _, _, some_, ok, _⟩ := resolveImports_cons_runtime_eq_ok key h
       obtain ⟨tail', ok'⟩ := ih ok
-      obtain ⟨g, some', params, results⟩ := hostFnIn?_reuse some_
+      obtain ⟨g, some', params, results⟩ := hostFnIn?_reuse (reuse := reuse) some_
       simp only [resolveImports, key, ok, ok', some_, some', params, results, bind, Except.bind, pure, Except.pure, throw,
         throwThe, MonadExceptOf.throw] at h ⊢
       by_cases sig : (imp.signature != op.signature || !op.abiWellFormed) = true
@@ -423,15 +430,15 @@ private theorem resolveImports_reuse {index : Nat} {imports : List Import} {reso
         · simp only [shape, Bool.false_eq_true, ↓reduceIte]
           exact ⟨_, rfl⟩
 
-/-- A module that resolves with the frontier-only hosts also resolves with reuse. -/
+/-- A module that resolves with the frontier-only hosts also resolves with all others. -/
 theorem resolveHosts_reuse {source : Fir.Wasm.Module} {hosts : ResolvedHosts} (resolved : resolveHosts source = .ok hosts) :
-    ∃ hosts', resolveHostsIn true source = .ok hosts' := by
+    ∃ hosts', resolveHostsIn reuse source = .ok hosts' := by
   simp only [resolveHosts, resolveHostsIn, bind, Except.bind, pure, Except.pure] at resolved ⊢
   cases valid : validateModule source with
   | error => simp [valid, throw, throwThe, MonadExceptOf.throw] at resolved
   | ok =>
     simp only [valid] at resolved ⊢
-    cases ran : resolveImports false 0 source.imports.toList with
+    cases ran : resolveImports .frontier 0 source.imports.toList with
     | error => simp [ran] at resolved
     | ok => obtain ⟨hs, ok⟩ := resolveImports_reuse ran; rw [ok]; exact ⟨_, rfl⟩
 
@@ -562,7 +569,7 @@ theorem resolveHosts_runtime_at
     ∃ host, hosts.hosts[index]? = some host ∧
       hostFn? operation = some host.function ∧
       sourceImport.signature = operation.signature :=
-  resolveHostsIn_runtime_at (reuse := false) resolved found runtime
+  resolveHostsIn_runtime_at (reuse := .frontier) resolved found runtime
 
 private theorem resolveImports_external_at {offset : Nat}
     {imports : List Import} {resolved : List ResolvedHost}
@@ -681,6 +688,6 @@ theorem resolveHosts_external_at
             resultType := types.result
             signature := sourceImport.signature
             isPanicCore := types.isPanicCore } resultKind) :=
-  resolveHostsIn_external_at (reuse := false) resolved found external
+  resolveHostsIn_external_at (reuse := .frontier) resolved found external
 
 end FirTalos.Concrete

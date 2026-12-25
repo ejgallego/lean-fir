@@ -19,7 +19,7 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 
 variable {source : Fir.Wasm.Module} {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-  {reuse : Bool} {op : RuntimeOp} {id : Nat} {hf : Wasm.HostFn Host}
+  {reuse : FirTalos.Concrete.Hosting} {op : RuntimeOp} {id : Nat} {hf : Wasm.HostFn Host}
   {initial final : Wasm.Store Host} {args results : List Wasm.Value}
 
 /-- The production adapter and resolver choose the same function at the

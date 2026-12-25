@@ -12,7 +12,7 @@ Proves pure source-level `GenuineCaches` preservation along `Spec.atTime`
 (`genuineCaches_of_atTime` / `genuineLift_of_atTime`) and discharges
 `OpenStepObligations.customFrameReturn` for ALL THREE cache return shapes in
 `GeneralFrameV2` (`cacheTop`, `cacheBind`, `cacheNested`), polymorphically over
-`{reuse : Bool}` (both bump and free-list reuse hosts) directly against
+`{reuse : FirTalos.Concrete.Hosting}` (both bump and free-list reuse hosts) directly against
 `st.cachesRel : InstanceImage` and `st.heapRel : MemRel reuse`.
 
 ## Main Public Exports
@@ -24,7 +24,7 @@ Proves pure source-level `GenuineCaches` preservation along `Spec.atTime`
    - `genuineLift_of_atTime`: builds `SimStateRel.genuineLift` at any reached state
      for arbitrary `OpenSlots` (not restricted to `noSlots`).
 
-2. **Real Cache Return Proofs (`{reuse : Bool}`, preserving `InstanceImage`, `MemRel reuse`, `WithinBudget`):**
+2. **Real Cache Return Proofs (`{reuse : FirTalos.Concrete.Hosting}`, preserving `InstanceImage`, `MemRel reuse`, `WithinBudget`):**
    - `generalFrameV2_cacheTop_return`: top-level routed `closedLazy` export miss
      (`cachePublishProg` + `cacheReadRetProg` → `.topReturn`)
    - `generalFrameV2_cacheBind_return`: direct inline `closedLazy` call miss
@@ -1957,7 +1957,7 @@ private theorem instanceImage_dedup_head
 /-- Lift `HeapRel` preservation across `cacheSetStep` to `MemRel reuse` (both bump
 and free-list reuse hosts) via `MemRel.persist`. -/
 private theorem cachePayload_republish_memRel
-    {reuse : Bool} {tables : ClosureTables} {am : AddrMap}
+    {reuse : FirTalos.Concrete.Hosting} {tables : ClosureTables} {am : AddrMap}
     {sourceHeap persisted : Spec.Heap .bits32} {store afterCache : Wasm.Store Host}
     {name : Name} {kind : AbiKind} {c : ConcreteValue} {v : Spec.Value .bits32}
     (payload : CachePayload am kind c v)
@@ -2006,11 +2006,11 @@ private theorem cachePayload_republish_memRel
           exact hMemRel.persist objRel hPersist hMark hHeap'
 
 /-- Unified single-slot republish step (works for BOTH empty and previously published
-slots, for EVERY `AbiKind ≠ .reuseToken` including `.erased`, and for BOTH `reuse = false`
-and `reuse = true` hosts!), producing the exact `cacheSetStep` transition, updated
+slots, for EVERY `AbiKind ≠ .reuseToken` including `.erased`, and for BOTH `reuse = .frontier`
+and `reuse = .lists _` hosts!), producing the exact `cacheSetStep` transition, updated
 `MemRel reuse`, preserved `heapCursor`/`heapBytes`, `PublishedSlot`, and updated `InstanceImage`! -/
 private theorem republish_step_and_image
-    {reuse : Bool} {art : HostedArtifact} {tables : ClosureTables} {init : TargetInit}
+    {reuse : FirTalos.Concrete.Hosting} {art : HostedArtifact} {tables : ClosureTables} {init : TargetInit}
     {am : AddrMap} {rt : Spec.Runtime .bits32} {persisted : Spec.Heap .bits32}
     {store : Wasm.Store Host}
     {name : Name} {slot setId : Nat} {kind : AbiKind}
@@ -2144,7 +2144,7 @@ private theorem republish_step_and_image
   exact ⟨oldFlag, oldVal, afterCache, hOldFlag, hOldVal, hOp, hRel', hCur, hBytes,
     hPubSlot, hInstImg', hW, hTr, hFail, hDesc'⟩
 
-/-! ## 4. Target Machine Step Helpers for Cache Returns (Polymorphic `{reuse : Bool}`) -/
+/-! ## 4. Target Machine Step Helpers for Cache Returns (Polymorphic `{reuse : FirTalos.Concrete.Hosting}`) -/
 
 private theorem cache_return_to_returning
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
@@ -2182,15 +2182,17 @@ private theorem cacheTop_finish_returning
   simp only [returnMachine, targetStepWithTerminal, readReturn, returnedLane_physical]
 
 /-- 6-step cache publication sequence (`call cacheSet`, `globalSet val`, `const 1`,
-`globalSet flag`, label exit, `globalGet val`) polymorphic over `{reuse : Bool}`. -/
+`globalSet flag`, label exit, `globalGet val`) polymorphic over `{reuse : FirTalos.Concrete.Hosting}`. -/
 private theorem cacheMiss_publishAfterEvaluator_in
-    {reuse : Bool} {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : FirTalos.Concrete.Hosting} {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {name : Name} {kind : AbiKind} {slot setId : Nat}
     {physical value oldFlag : Wasm.Value}
     {afterEval afterCache : Wasm.Store Host}
     {start : StructuredWasmState Host} {locals : Wasm.Locals}
     {rest : Wasm.Program} {callerFrames : List StructuredWasmFrame} {time : Nat}
+    {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
+    (hMem : MemRel reuse memTables memHeap afterEval.host.runtime.heap memMap)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (called : callIndex? art.symbolic (.runtime (.cacheSet name kind)) = some setId)
     (operation : cacheSetStep name kind afterEval [physical] =
@@ -2224,17 +2226,17 @@ private theorem cacheMiss_publishAfterEvaluator_in
   let afterLoad : StructuredWasmState Host :=
     ⟨publishedStore, .running { locals with values := physical :: locals.values } rest, callerFrames⟩
   have hSel : FirTalos.Concrete.hostFnIn? reuse (.cacheSet name kind) =
-      some (cacheSetFn name kind) :=
+      some (reuse.wrap (.cacheSet name kind) (cacheSetFn name kind)) :=
     (hostFnIn?_plain (op := .cacheSet name kind) rfl reuse).trans rfl
   have cacheFacts := return_step
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
     (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
     (adapted := art.adaptedFromSource) (resolved := resolved) (called := called) (selected := hSel)
     (op := .cacheSet name kind) (id := setId)
-    (hf := cacheSetFn name kind) (initial := afterEval) (final := afterCache)
+    (hf := reuse.wrap (.cacheSet name kind) (cacheSetFn name kind)) (initial := afterEval) (final := afterCache)
     (args := [physical]) (results := [physical])
     (params := by rfl) (output := by rfl)
-    (invoke := by simpa [cacheSetFn] using operation)
+    (invoke := (FirTalos.Concrete.Hosting.wrap_quiet hMem rfl).trans operation)
     (ls := locals) (below := locals.values)
     (rest := [.globalSet valueIndex, .const 1, .globalSet flagIndex])
     (frames := branchFrames)
@@ -2282,14 +2284,16 @@ private theorem cacheMiss_publishAfterEvaluator_in
   simpa [step, valueIndex, flagIndex, afterLoad, publishedStore, valueStore, Nat.add_assoc] using finalAt
 
 /-- 8-step wrapper publication + read-return (`cacheTop` and inner `cacheNested`),
-polymorphic over `{reuse : Bool}`. -/
+polymorphic over `{reuse : FirTalos.Concrete.Hosting}`. -/
 private theorem cacheWrapper_publish_and_ret_in
-    {reuse : Bool} {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : FirTalos.Concrete.Hosting} {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {initial : StructuredWasmState Host} {store afterCache : Wasm.Store Host}
     {name : Name} {slot setId : Nat} {kind : AbiKind}
     {physical oldFlag oldVal : Wasm.Value}
     {guardLs : Wasm.Locals} {restFrames : List StructuredWasmFrame} {time : Nat}
+    {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
+    (hMem : MemRel reuse memTables memHeap store.host.runtime.heap memMap)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (slotRef : CacheSlotRef art name slot kind setId)
     (hGuardEmpty : guardLs.values = [])
@@ -2309,13 +2313,13 @@ private theorem cacheWrapper_publish_and_ret_in
         .label 0 guardLs.values (.globalGet (2 * slot + 1) :: [.ret]) :: restFrames⟩ := by
     rw [atTime_succ, hAt]
     simp [returnMachine, targetStepWithTerminal, cachePublishProg, cacheReadRetProg, hGuardEmpty]
-  have hPublished := cacheMiss_publishAfterEvaluator_in resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
+  have hPublished := cacheMiss_publishAfterEvaluator_in hMem resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
   have hEq8 : time + 8 = (time + 1 + 6) + 1 := by omega
   rw [hEq8, atTime_succ, hPublished]
   simp [returnMachine, targetStepWithTerminal, hGuardEmpty]
 
 private theorem cacheBind_publish_and_set
-    {reuse : Bool} {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : FirTalos.Concrete.Hosting} {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {initial : StructuredWasmState Host} {store afterCache : Wasm.Store Host}
     {name : Name} {slot setId yIdx : Nat} {kind : AbiKind}
@@ -2324,6 +2328,8 @@ private theorem cacheBind_publish_and_set
     {callerFn : Fir.Wasm.Function} {callerLs : Wasm.Locals}
     {callerRest : Wasm.Program} {restFrames : List StructuredWasmFrame}
     {oldFlag oldVal : Wasm.Value} {time : Nat}
+    {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
+    (hMem : MemRel reuse memTables memHeap store.host.runtime.heap memMap)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (slotRef : CacheSlotRef art name slot kind setId)
     (hOp : cacheSetStep name kind store [physicalOfLane c.toLaneValue] =
@@ -2365,7 +2371,7 @@ private theorem cacheBind_publish_and_set
         .running { baseLs with values := [physicalOfLane c.toLaneValue] }
           (.localSet yIdx :: callerRest),
         restFrames⟩ :=
-    cacheMiss_publishAfterEvaluator_in resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
+    cacheMiss_publishAfterEvaluator_in hMem resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
   -- Step 8: `.localSet yIdx`
   have hValid : yIdx < callerLs.params.length + callerLs.locals.length := by
     have hLt := findFVar?_lt_length hSlot
@@ -2500,7 +2506,7 @@ private theorem persistAt_error_eq_invalid (d : Nat) (h : Spec.Heap .bits32)
                               exact ihL mid hF
                     exact hFold c.object.fields.toList _ (by simpa [← Array.foldlM_toList] using hE)
 
-/-- **Return theorem for `GeneralFrameV2.cacheTop` (`{reuse : Bool}`):**
+/-- **Return theorem for `GeneralFrameV2.cacheTop` (`{reuse : FirTalos.Concrete.Hosting}`):**
 Top-level routed `closedLazy` export miss. Executes evaluator return, label unwind,
 `cacheWrapper_publish_and_ret_in` (`cacheSetStep` + Wasm value/flag writes + read & return),
 and top-level termination, directly against `st.cachesRel : InstanceImage` and
@@ -2513,7 +2519,7 @@ theorem generalFrameV2_cacheTop_return
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
       CustomFrame budgetGuard input init am0 initial reuse}
     {x : FVarId} {name : Name} {slot setId : Nat}
@@ -2577,7 +2583,7 @@ theorem generalFrameV2_cacheTop_return
       have hTgt0 := st.targetAt
       rw [hProgRet, hWFrames] at hTgt0
       have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
-      have hAfterPub := cacheWrapper_publish_and_ret_in resolved slotRef hGuardEmpty hOp
+      have hAfterPub := cacheWrapper_publish_and_ret_in st.heapRel resolved slotRef hGuardEmpty hOp
         hOldFlag hOldVal hReturning
       have hTerm := cacheTop_finish_returning hAfterPub
       have hGenuineFinal : GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt :=
@@ -2592,7 +2598,7 @@ theorem generalFrameV2_cacheTop_return
           publishedStore hAtRet2 hTrFinal hWorldFinal hInstImg'.view hGenuineFinal st.amExt
           hMemRel' hValRel hTerm⟩
 
-/-- **Return theorem for `GeneralFrameV2.cacheBind` (`{reuse : Bool}`):**
+/-- **Return theorem for `GeneralFrameV2.cacheBind` (`{reuse : FirTalos.Concrete.Hosting}`):**
 Direct inline `closedLazy` call miss. Executes evaluator return, label unwind,
 caller's `cachePublishProg` (`cacheSetStep` + Wasm value/flag writes), guard label exit,
 `.globalGet (2 * slot + 1)`, and `.localSet yIdx`, resuming the caller continuation `tail`
@@ -2605,7 +2611,7 @@ theorem generalFrameV2_cacheBind_return
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
       CustomFrame budgetGuard input init am0 initial reuse}
     {x : FVarId} {sRest : List (Spec.Frame .bits32)} {wRest : List StructuredWasmFrame}
@@ -2719,7 +2725,7 @@ theorem generalFrameV2_cacheBind_return
         rw [hProgRet, hWFrames] at hTgt0
         have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set resolved slotRef hOp hOldFlag hOldVal hReturning
+          cacheBind_publish_and_set st.heapRel resolved slotRef hOp hOldFlag hOldVal hReturning
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
@@ -2779,7 +2785,7 @@ theorem generalFrameV2_cacheBind_return
           (.inl (by dsimp only [st']; omega))⟩
       · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl⟩
 
-/-- **Return theorem for `GeneralFrameV2.cacheNested` (`{reuse : Bool}`):**
+/-- **Return theorem for `GeneralFrameV2.cacheNested` (`{reuse : FirTalos.Concrete.Hosting}`):**
 Double-publication routed inline miss. Private evaluator returns first to the routed
 wrapper's `cachePublishProg` + `cacheReadRetProg` (first publication), then to the caller's
 inline `cachePublishProg` + `.globalGet` + `.localSet` (second publication, via
@@ -2793,7 +2799,7 @@ theorem generalFrameV2_cacheNested_return
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
       CustomFrame budgetGuard input init am0 initial reuse}
     {x : FVarId} {sRest : List (Spec.Frame .bits32)} {wRest : List StructuredWasmFrame}
@@ -2923,10 +2929,10 @@ theorem generalFrameV2_cacheNested_return
         have hTgt0 := st.targetAt
         rw [hProgRet, hWFrames] at hTgt0
         have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
-        have hAfterInner := cacheWrapper_publish_and_ret_in resolved slotRef hGuardEmpty hOp1
+        have hAfterInner := cacheWrapper_publish_and_ret_in st.heapRel resolved slotRef hGuardEmpty hOp1
           hOldFlag1 hOldVal1 hReturning
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
+          cacheBind_publish_and_set hMemRel1 resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
@@ -2992,7 +2998,7 @@ theorem generalFrameV2_cacheNested_return
           (.inl (by dsimp only [st']; omega))⟩
       · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl⟩
 
-/-- **Unified 3-way cache-frame return discharge (`{reuse : Bool}`):**
+/-- **Unified 3-way cache-frame return discharge (`{reuse : FirTalos.Concrete.Hosting}`):**
 Discharges ALL non-`erasedBind` `GeneralFrameV2` frames (`cacheTop`, `cacheBind`, `cacheNested`)
 directly against `st.cachesRel : InstanceImage` and `st.heapRel : MemRel reuse`, eliminating
 the `cacheFrameReturn` obligation from `HostedGeneralCases.lean` completely! -/
@@ -3003,7 +3009,7 @@ theorem generalFrameV2_cacheFrame_return
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)

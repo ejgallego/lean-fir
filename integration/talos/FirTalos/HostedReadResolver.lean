@@ -484,7 +484,7 @@ private theorem resolveImports_ok_of_resolverShapes
       ExternalImportResolverShape sourceImport)
     (externalMetadata : ∀ sourceImport ∈ imports,
       ExternalImportResolverMetadata sourceImport) :
-    ∃ hosts, resolveImports false index imports = .ok hosts := by
+    ∃ hosts, resolveImports .frontier index imports = .ok hosts := by
   induction imports generalizing index with
   | nil => exact ⟨[], rfl⟩
   | cons sourceImport imports ih =>

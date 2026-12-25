@@ -19,9 +19,10 @@ variable {spell : Lean.Name → String}
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
+open Fir.Compiler.Primitives (MemRel)
 open FirTalos.HostedOperands
 
-variable {E R : Type} {isAtomic : Wasm.Instruction → Bool}
+variable {reuse : Hosting} {E R : Type} {isAtomic : Wasm.Instruction → Bool}
   {trace : Wasm.Store Host → Array E} {world : Wasm.Store Host → Nat}
   {terminal : Wasm.Store Host → List Wasm.Value → Behavior E R ExhaustionWitness}
   {classify : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness}
@@ -200,7 +201,7 @@ theorem object_projection_segment
     (compiled : compileLetValue ctx decl = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
-    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
+    (rel : MemRel reuse tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
@@ -219,14 +220,14 @@ theorem object_projection_segment
         advance.segment.last = time + 3 := by
   obtain ⟨v, obj, w, get, ctor, field, state⟩ := step_projection rhs observable ctrl step
   obtain ⟨a, lookup, arg⟩ := image.receiver used get ctor
-  obtain ⟨b, read, _, val⟩ := rel.oproj arg ctor field
+  obtain ⟨b, read, _, val⟩ := rel.heap.oproj arg ctor field
   obtain ⟨kind, rfl⟩ := projection_compiled rhs compiled
   have selected : FirTalos.Concrete.hostFn? (.objectProj i kind) = some (objectProjFn i) := rfl
   have invoke : (objectProjFn i).invoke initial [.i32 (UInt32.ofNat a.value)] =
       .Return [.i32 (UInt32.ofNat b.value)] (clearFailure initial) := by
     simp only [objectProjFn, objectProjStep, clearFailure, Word32.ofUInt32_ofNat_value, read]
   exact read_segment (op := .objectProj i kind) image lookup state val
-    emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
+    emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans (congrArg _ selected)) rfl rfl ((Hosting.wrap_objectProj rel arg ctor field).trans invoke) adapted resolved constAtomic getAtomic setAtomic law
     rest frames time
 
 private theorem usize_compiled
@@ -293,7 +294,7 @@ theorem usize_projection_segment
     (compiled : compileLetValue ctx decl = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
-    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
+    (rel : MemRel reuse tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
@@ -312,7 +313,7 @@ theorem usize_projection_segment
         advance.segment.last = time + 3 := by
   obtain ⟨v, obj, j, w, get, ctor, slot, field, state⟩ := step_usize rhs ctrl step
   obtain ⟨a, lookup, arg⟩ := image.receiver used get ctor
-  obtain ⟨read, val⟩ := rel.uproj arg ctor slot field
+  obtain ⟨read, val⟩ := rel.heap.uproj arg ctor slot field
   obtain rfl := usize_compiled rhs compiled
   have selected : FirTalos.Concrete.hostFn? (.usizeProj i) = some (usizeProjFn i) := rfl
   have invoke : (usizeProjFn i).invoke initial [.i32 (UInt32.ofNat a.value)] =
@@ -321,7 +322,7 @@ theorem usize_projection_segment
     simp only [usizeProjFn, usizeProjStep, clearFailure, Word32.ofUInt32_ofNat_value, read,
       physicalOfLane, ConcreteValue.toLaneValue, Word32.ofUInt32_value, UInt32.ofNat_toNat]
   exact read_segment (op := .usizeProj i) image lookup state val
-    emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
+    emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans (congrArg _ selected)) rfl rfl ((Hosting.wrap_usizeProj rel arg ctor slot field).trans invoke) adapted resolved constAtomic getAtomic setAtomic law
     rest frames time
 
 variable {off : Nat} {ty : ScalarType}
@@ -397,7 +398,7 @@ theorem scalar_projection_segment
     (compiled : compileLetValue ctx decl = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
-    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
+    (rel : MemRel reuse tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
@@ -416,13 +417,13 @@ theorem scalar_projection_segment
         advance.segment.last = time + 3 := by
   obtain ⟨v, obj, t, w, shape, get, ctor, field, state⟩ := step_scalar rhs ctrl step
   obtain ⟨a, lookup, arg⟩ := image.receiver used get ctor
-  obtain ⟨c, read, val⟩ := rel.sproj arg ctor field
+  obtain ⟨c, read, val⟩ := rel.heap.sproj arg ctor field
   obtain rfl := scalar_compiled rhs shape compiled
   have selected : FirTalos.Concrete.hostFn? (.scalarProj i off (scalarKind t).abiKind) =
       some (scalarProjFn i off (scalarKind t).abiKind) := by
     cases t <;> first | rfl | contradiction
   exact read_segment (op := .scalarProj i off (scalarKind t).abiKind) image
-    lookup state val emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl (scalar_invoke read) adapted resolved
+    lookup state val emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans (congrArg _ selected)) rfl rfl ((Hosting.wrap_scalarProj rel arg ctor field).trans (scalar_invoke read)) adapted resolved
     constAtomic getAtomic setAtomic law rest frames time
 
 private theorem unbox_compiled
@@ -490,7 +491,7 @@ theorem unbox_segment
     (compiled : compileLetValue ctx decl = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
-    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
+    (rel : MemRel reuse tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
@@ -500,7 +501,8 @@ theorem unbox_segment
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic trace terminal classify target.wasmModule hosts.env)
       (fun s => trace s.store) (fun s => world s.store))
-    (rest : Wasm.Program) (frames : List StructuredWasmFrame) (time : Nat) :
+    (rest : Wasm.Program) (frames : List StructuredWasmFrame) (time : Nat)
+    (large : reuse = .frontier ∨ FirTalos.Concrete.BoxedLarge st.rt.heap := by exact .inl rfl) :
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
@@ -509,7 +511,7 @@ theorem unbox_segment
         advance.segment.last = time + 3 := by
   obtain ⟨v, t, w, shape, get, ok, state⟩ := step_unbox rhs ctrl step
   obtain ⟨a, lookup, arg⟩ := image.unboxing used get ok
-  have read := rel.unbox arg ok
+  have read := rel.heap.unbox arg ok
   obtain rfl := unbox_compiled rhs shape compiled
   have selected : FirTalos.Concrete.hostFn? (.unbox (scalarKind t).abiKind) =
       some (unboxFn (scalarKind t)) := by cases t <;> rfl
@@ -519,7 +521,7 @@ theorem unbox_segment
     simp only [unboxFn, unboxStep, clearFailure, Word32.ofUInt32_ofNat_value, read]
     cases w <;> rfl
   exact read_segment (op := .unbox (scalarKind t).abiKind) image
-    lookup state (unbox_result w) emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved
+    lookup state (unbox_result w) emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans (congrArg _ selected)) rfl rfl ((Hosting.wrap_unbox rel arg ok large).trans invoke) adapted resolved
     constAtomic getAtomic setAtomic law rest frames time
 
 private theorem shared_compiled
@@ -575,7 +577,7 @@ theorem isShared_segment
     (compiled : compileLetValue ctx decl = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
-    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
+    (rel : MemRel reuse tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
@@ -596,7 +598,7 @@ theorem isShared_segment
   obtain ⟨cv, lookup, arg⟩ := image.reads used get
   cases arg with
   | heap _ a mapped heap =>
-    have read := rel.isShared (.heap _ _ mapped heap) live
+    have read := rel.heap.isShared (.heap _ _ mapped heap) live
     obtain rfl := shared_compiled rhs compiled
     have selected : FirTalos.Concrete.hostFn? .isShared = some isSharedFn := rfl
     let flag : UInt8 := if (Spec.stickyRcPolicy .bits32).choose c then 0 else 1
@@ -606,7 +608,7 @@ theorem isShared_segment
       simp only [isSharedFn, isSharedStep, clearFailure, Word32.ofUInt32_ofNat_value, read, flag]
       split <;> rfl
     exact read_segment (op := .isShared) image lookup state
-      (.uint8 flag) emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved
+      (.uint8 flag) emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans (congrArg _ selected)) rfl rfl ((Hosting.wrap_isShared rel (.heap _ _ mapped heap) live).trans invoke) adapted resolved
       constAtomic getAtomic setAtomic law rest frames time
 
 end FirTalos.HostedSteps

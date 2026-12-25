@@ -498,7 +498,7 @@ theorem CodeImage.advance_inc_nonScalar
     (ctrl : st.control = .code sc (.inc x amount check false tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn .frontier source = .ok hosts)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -546,7 +546,7 @@ theorem CodeImage.advance_inc_nonScalar
       (terminal := terminal)
       (classify := classifyHeapTrap (viewEvents view) fallback)
       (rest := last ++ outer) (frames := frames)
-      adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl physicalWord invoke getAtomic
+      adapted resolved emitFirst rfl rfl rfl physicalWord invoke getAtomic
     rw [List.append_assoc]
     have postCharge : WithinCharge mem next.rt.heap := by
       unfold WithinCharge at charge ⊢

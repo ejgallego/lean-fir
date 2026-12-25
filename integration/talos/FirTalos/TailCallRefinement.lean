@@ -982,7 +982,7 @@ allocation variants. The import row determines the runtime operation, and
 the selected executable is either its ordinary host or the corresponding
 reuse step. -/
 theorem resolvedHosts_aritySound_of_imports
-    {reuse : Bool} {source : Fir.Wasm.Module}
+    {reuse : FirTalos.Concrete.Hosting} {source : Fir.Wasm.Module}
     {target : Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
     (imports : target.imports = source.imports.toList.map importDecl)
     (hResolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
@@ -1004,23 +1004,27 @@ theorem resolvedHosts_aritySound_of_imports
       rw [hHostAt] at hHostAt'
       cases hHostAt'
       cases reuse with
-      | false =>
+      | frontier =>
           have hAr := concreteHostFn_arity (by simpa using hOpFn) hRet
           simpa [importDecl, hSigEq] using hAr
-      | true =>
+      | lists guard =>
+          obtain ⟨raw, hOpFn, hWrap⟩ := Option.map_eq_some_iff.mp hOpFn
+          have hRet : raw.invoke store args = .Return vs after := by
+            rw [← hWrap] at hRet
+            exact (Hosting.wrap_returns hRet).2
           cases hStep : reuseStep? op with
           | none =>
-              have hBase : hostFn? op = some host.function := by
-                simpa [hostFnIn?, hStep] using hOpFn
+              have hBase : hostFn? op = some raw := by
+                simpa [reusingFn?, hStep] using hOpFn
               have hAr := concreteHostFn_arity hBase hRet
               simpa [importDecl, hSigEq] using hAr
           | some invoke =>
               have hSelected :
                   (hostFn? op).map (fun f => { f with invoke := invoke }) =
-                    some host.function := by
-                simpa [hostFnIn?, hStep] using hOpFn
+                    some raw := by
+                simpa [reusingFn?, hStep] using hOpFn
               obtain ⟨base, _, hEq⟩ := Option.map_eq_some_iff.mp hSelected
-              have hInvoke : host.function.invoke = invoke := by
+              have hInvoke : raw.invoke = invoke := by
                 exact (congrArg (fun f : Wasm.HostFn Host => f.invoke) hEq).symm
               have hRet' : invoke store args = .Return vs after := by
                 simpa [hInvoke] using hRet
@@ -1056,7 +1060,7 @@ theorem resolvedHosts_aritySound
     (hAdapt : FirTalos.adapt source spell = .ok target)
     (hResolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
     HostAritySound target.wasmModule hosts.env := by
-  refine resolvedHosts_aritySound_of_imports (reuse := false) (target := target.wasmModule) ?_ hResolved
+  refine resolvedHosts_aritySound_of_imports (reuse := .frontier) (target := target.wasmModule) ?_ hResolved
   obtain ⟨_, _, hMod⟩ := adapt_preserves_module_layout hAdapt
   rw [hMod]
 
@@ -1106,10 +1110,10 @@ theorem rawAt_tailCall_behaviorMatch
     rw [← hPostSym]; exact postArt.adaptedFromSource
   have align := adapt_eliminateDirectSelfCalls hElim preArt.adaptedFromSource hPostAdapt
   unfold rawAt rawAtIn at hPostRun hPreRun
-  have sameHosts : FirTalos.Concrete.resolveHostsIn false res.module =
-      FirTalos.Concrete.resolveHostsIn false preArt.symbolic := align.resolveHostsEq
+  have sameHosts : FirTalos.Concrete.resolveHostsIn .frontier res.module =
+      FirTalos.Concrete.resolveHostsIn .frontier preArt.symbolic := align.resolveHostsEq
   rw [hPostSym, sameHosts] at hPostRun
-  cases hRes : FirTalos.Concrete.resolveHostsIn false preArt.symbolic with
+  cases hRes : FirTalos.Concrete.resolveHostsIn .frontier preArt.symbolic with
   | error e =>
     rw [hRes] at hPostRun hPreRun
     exact Or.inl (hPostRun.trans hPreRun.symm)

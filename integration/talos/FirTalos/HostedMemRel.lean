@@ -15,7 +15,7 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.HostedSteps
 
-variable {reuse : Bool} {tables : ClosureTables} {h h' : Spec.Heap .bits32} {mem : MemoryState} {m : AddrMap}
+variable {reuse : FirTalos.Concrete.Hosting} {tables : ClosureTables} {h h' : Spec.Heap .bits32} {mem : MemoryState} {m : AddrMap}
   {store : Wasm.Store Host} {a : Word32}
 
 theorem _root_.Fir.Compiler.Primitives.MemRel.toStore (rel : MemRel true tables h store.host.runtime.heap m) :
@@ -27,7 +27,7 @@ theorem StoreRel.toMem (rel : StoreRel tables h (replaceHeap store mem) m) : Mem
 /-! ## Steps without a result -/
 
 /-- The host function returns nothing, allocates nothing and keeps the relation. -/
-def Changed (reuse : Bool) (tables : ClosureTables) (h' : Spec.Heap .bits32) (store : Wasm.Store Host) (m : AddrMap)
+def Changed (reuse : FirTalos.Concrete.Hosting) (tables : ClosureTables) (h' : Spec.Heap .bits32) (store : Wasm.Store Host) (m : AddrMap)
     (result : Wasm.HostResult Host) : Prop :=
   ∃ mem, result = .Return [] (replaceHeap store mem) ∧ mem.heapCursor = store.host.runtime.heap.heapCursor ∧
     MemRel reuse tables h' mem m
@@ -90,7 +90,8 @@ theorem _root_.Fir.Compiler.Primitives.MemRel.decrement (descriptors : store.hos
   · obtain ⟨mem, ok, cursor, heap⟩ := decrementStep_of_objectRel rel.heap descriptors object released
     exact ⟨_, rfl, mem, ok, cursor, heap⟩
   · obtain ⟨mem, blocks, ok, cursor, post⟩ := decrement_step rel.toStore descriptors object released
-    exact ⟨_, rfl, { mem with released := blocks }, ok, cursor, post.toMem⟩
+    exact ⟨_, rfl, { mem with released := blocks },
+      (Hosting.wrap_decrement rel descriptors object released).trans ok, cursor, post.toMem⟩
 
 /-- The same for the deletion of an object. -/
 theorem _root_.Fir.Compiler.Primitives.MemRel.delete (object : SpecObjectRel m a v) (step : specDel h v = .ok h') :
@@ -100,6 +101,7 @@ theorem _root_.Fir.Compiler.Primitives.MemRel.delete (object : SpecObjectRel m a
   · obtain ⟨mem, ok, cursor, heap⟩ := deleteStep_of_objectRel rel.heap object step
     exact ⟨_, rfl, mem, ok, cursor, heap⟩
   · refine ⟨_, rfl, ?_⟩
+    refine Eq.mpr (congrArg (Changed _ tables h' store m) (Hosting.wrap_delete rel object step)) ?_
     cases object with
     | erased =>
         simp only [specDel, pure, Except.pure, Except.ok.injEq] at step
@@ -129,8 +131,8 @@ theorem _root_.Fir.Compiler.Primitives.MemRel.persist {out : MemoryState} {v : S
     (ok : markPersistent mem a tables.descriptors = .ok out) (heap : HeapRel tables h' out m) :
     MemRel reuse tables h' out m :=
   match reuse, rel with
-  | false, _ => heap
-  | true, rel => ⟨heap, by
+  | .frontier, _ => heap
+  | .lists _, rel => ⟨heap, by
     rw [show out.released = _ from Keeps.markPersistent _ ok]
     exact rel.1.persist_blocks val step ok rel.2⟩
 

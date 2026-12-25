@@ -104,19 +104,19 @@ private theorem ReadBinding.run
   have const : ∀ i, hostedAtomic (.const i) = true := fun _ => rfl
   cases read with
   | object i x rhs kept =>
-    exact object_projection_segment rhs kept ctrl step compiled emitted trivial heap image
+    exact object_projection_segment (reuse := .frontier) rhs kept ctrl step compiled emitted trivial heap image
       adapted resolved const load save law outer [] time
   | usize i x rhs =>
-    exact usize_projection_segment rhs ctrl step compiled emitted trivial heap image
+    exact usize_projection_segment (reuse := .frontier) rhs ctrl step compiled emitted trivial heap image
       adapted resolved const load save law outer [] time
   | scalar i off x rhs _ =>
-    exact scalar_projection_segment rhs ctrl step compiled emitted trivial heap image
+    exact scalar_projection_segment (reuse := .frontier) rhs ctrl step compiled emitted trivial heap image
       adapted resolved const load save law outer [] time
   | unbox x rhs _ =>
-    exact unbox_segment rhs ctrl step compiled emitted trivial heap image
+    exact unbox_segment (reuse := .frontier) rhs ctrl step compiled emitted trivial heap image
       adapted resolved const load save law outer [] time
   | shared x rhs =>
-    exact isShared_segment rhs ctrl step compiled emitted trivial heap image
+    exact isShared_segment (reuse := .frontier) rhs ctrl step compiled emitted trivial heap image
       adapted resolved const load save law outer [] time
 
 

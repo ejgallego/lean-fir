@@ -26,7 +26,7 @@ open FirTalos.HostedTrace
 /-! ## Canonical Module- & Artifact-Independent `hostedServices : HostServices` -/
 
 /-- Canonical, module- and artifact-independent `HostServices` working for
-both bump (`reuse = false`) and free-list reuse (`reuse = true`) hosts:
+both bump (`reuse = .frontier`) and free-list reuse (`reuse = .lists _`) hosts:
 - Routes `req.isPanicCore = true` to retain-default + list-updating string release
   (`releaseOnce (mid, mid.released) ptr true #[]`, putting the freed string block
   onto `mem.released` just like `decrementReuse`, while staying descriptor-independent
@@ -128,7 +128,7 @@ theorem hostedServices_ordinaryExternalServiceLaw (mod : Spec.Module) (tgt : Tar
         store witness hFail, hRt]
       rfl
 
-/-! ## Unconditional `PanicCoreReporterLaw` (Polymorphic `{reuse : Bool}`, List-Updating Release) -/
+/-! ## Unconditional `PanicCoreReporterLaw` (Polymorphic `{reuse : FirTalos.Concrete.Hosting}`, List-Updating Release) -/
 
 private theorem fromUTF8?_stringUtf8Bytes (s : String) :
     String.fromUTF8? (ByteArray.mk (stringUtf8Bytes s).toArray) = some s := by
@@ -312,9 +312,9 @@ private theorem releaseOnce_string_eq (mem : MemoryState) (bs : ReleasedBlockInd
 
 /-- `hostedServices` unconditionally satisfies `PanicCoreReporterLaw` for every
 module `mod`, every `ClosureTables` `tables`, every `TargetOracle` `tgt`, and
-both `reuse = false` (bump) and `reuse = true` (free-list reuse). -/
+both `reuse = .frontier` (bump) and `reuse = .lists _` (free-list reuse). -/
 theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : ClosureTables)
-    (tgt : TargetOracle) (reuse : Bool) :
+    (tgt : TargetOracle) (reuse : FirTalos.Concrete.Hosting) :
     PanicCoreReporterLaw hostedServices mod tables tgt reuse where
   reportCall := by
     intro decl attr req runtime am sourceHeap retainedHeap nextHeap v msg defaultArg ptr message
@@ -343,7 +343,7 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
     obtain ⟨s, hCellSrcStr⟩ := objectRel_string_of_header_kind hHdr0 hKind0 hObjRelSrc
     have hCellRetStr : cellRet.object = .string s := hObjEq.symm.trans hCellSrcStr
     cases reuse with
-    | false =>
+    | frontier =>
         obtain ⟨mid, hInc, hCurMid, hHeapMid⟩ := hHeap.inc_value hObjV hRet
         obtain ⟨finalMem, hDec, hCurFin, hHeapFin⟩ := hHeapMid.dec hObjMsg hRel
         obtain ⟨addr1, hMap1, _, hdrMid, hReadMid, _, _, hObjRelMid⟩ :=
@@ -373,7 +373,7 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
                 Bind.bind, Except.bind, pure, Except.pure]
             · simp [hostedServices, ConcreteExternalRequest.event, hIsPanic, hArgs, hRead,
                 fromUTF8?_stringUtf8Bytes]
-    | true =>
+    | lists _ =>
         obtain ⟨mid, hInc, hCurMid, hHeapMid, hBlocksMid⟩ :=
           hHeap.1.inc_value_with (I := fun h s => Blocks runtime.heap.released h s am)
             Blocks.stable hHeap.2 hObjV hRet
@@ -406,7 +406,7 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
 
 /-- Recover the external imports and initial service from compilation
 and initialization. Entry ownership and live fields concern the source. -/
-theorem hostedServices_externalCallContext {reuse : Bool}
+theorem hostedServices_externalCallContext {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -435,8 +435,8 @@ theorem hostedServices_externalCallContext {reuse : Bool}
   fields := fields
 
 /-- Concrete consumer theorem discharging `OpenStepObligations.externalCall` on
-`hostedServices` for any compiled hosted artifact and any `reuse : Bool`. -/
-theorem hostedServices_externalCall_obligation {reuse : Bool}
+`hostedServices` for any compiled hosted artifact and any `reuse : FirTalos.Concrete.Hosting`. -/
+theorem hostedServices_externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}

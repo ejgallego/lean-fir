@@ -110,7 +110,7 @@ open FirTalos.TailCallRefinement Fir.Wasm.Emit.CachedExport
 
 /-- Include the initialized instance, the public entry row and the exact
 cache projection in the comparison of all maximal behaviors. -/
-theorem Reordered.instances (reuse : Bool)
+theorem Reordered.instances (reuse : FirTalos.Concrete.Hosting)
     {mod : Fir.LeanIR.Spec.Module} {entry : Name} {entries : Array Name}
     {m n : Fir.Wasm.Module} {res : Fir.Wasm.Emit.TailCall.Result}
     {art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry}

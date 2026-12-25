@@ -219,10 +219,10 @@ structure RoutedLazyEvaluator
 
 /-! ## Case 2: Public `closedLazy` Warm Cache-Hit Entry (Direct Terminal Match) -/
 
-/-- Polymorphic `{reuse : Bool}` version of `rawAt_of_return`: a successful top-level
+/-- Polymorphic `{reuse : FirTalos.Concrete.Hosting}` version of `rawAt_of_return`: a successful top-level
 physical return uniquely determines `rawAtIn reuse`. -/
 private theorem rawAtIn_of_return
-    {reuse : Bool} {art : HostedArtifact} {expSym : HostedExport}
+    {reuse : FirTalos.Concrete.Hosting} {art : HostedArtifact} {expSym : HostedExport}
     {hosts : FirTalos.Concrete.ResolvedHosts} {store : Wasm.Store Host}
     {value : Wasm.Value} {f : Wasm.Function}
     (services : HostServices) (tgt : TargetOracle)
@@ -246,9 +246,9 @@ private theorem rawAtIn_of_return
 /-- On a warm cache hit (`input.rt.globals.lookup entry = some v`), the routed
 public wrapper immediately returns the related concrete value `c` in 5+2 target
 steps with unchanged heap, world, empty trace, and preserved `InstanceImage`,
-uniformly over `{reuse : Bool}`. -/
+uniformly over `{reuse : FirTalos.Concrete.Hosting}`. -/
 theorem target_closedLazy_hit_behaves
-    {reuse : Bool} {mod : Spec.Module} {art : HostedArtifact} {expSym : HostedExport}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {art : HostedArtifact} {expSym : HostedExport}
     {hosts : FirTalos.Concrete.ResolvedHosts} {entry : Name}
     {s : ExportRoutingRefinement.Slot} {services : HostServices} {tgt : TargetOracle}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {v : Spec.Value .bits32}
@@ -312,7 +312,7 @@ theorem target_closedLazy_hit_behaves
 /-- Immediate non-exhaustion for a warm `closedLazy` public cache hit (zero
 allocations, terminates in 7 steps; needs no `FitsHeadroom` or `SmallRun`). -/
 theorem entry_noExhaustion_of_closedLazy_hit
-    {reuse : Bool} {mod : Spec.Module} {art : HostedArtifact} {expSym : HostedExport}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {art : HostedArtifact} {expSym : HostedExport}
     {hosts : FirTalos.Concrete.ResolvedHosts} {entry : Name}
     {s : ExportRoutingRefinement.Slot} {services : HostServices} {tgt : TargetOracle}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {v : Spec.Value .bits32}
@@ -338,9 +338,9 @@ target routed-wrapper hit, proving:
 - unique target termination with related `c` (`SpecValueRel am0 c v`),
 - `ResultRel` via `InstanceImage.view` and `CacheView.result`,
 - `Behavior.Refines` matching `general_refines_artifact`, and
-- unconditional `NoExhaustion` over arbitrary `{reuse : Bool}`. -/
+- unconditional `NoExhaustion` over arbitrary `{reuse : FirTalos.Concrete.Hosting}`. -/
 theorem entry_terminal_of_closedLazy_hit
-    {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {evalTy : ImpureType} {art : HostedArtifact} {expSym : HostedExport}
     {abi : HostedAbi} {hosts : FirTalos.Concrete.ResolvedHosts}
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
@@ -413,7 +413,7 @@ theorem entry_terminal_of_closedLazy_hit
 /-- Exact per-input refinement statement matching `general_refines_artifact` for a
 warm `closedLazy` cache hit. -/
 theorem entry_refines_of_closedLazy_hit
-    {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {evalTy : ImpureType} {art : HostedArtifact} {expSym : HostedExport}
     {abi : HostedAbi} {hosts : FirTalos.Concrete.ResolvedHosts}
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
@@ -448,14 +448,14 @@ theorem entry_refines_of_closedLazy_hit
 /-! ## Case 1: Public `closedLazy` Cold Cache-Miss Entry (`SimStateRel` + `cacheTop`) -/
 
 /-- **Case 1 — Public `closedLazy` cold cache-miss entry (`entry_simStateRel_of_closedLazy_miss`):**
-For ANY `{reuse : Bool}`, ANY `budgetGuard : Prop`, and ANY admissible `oracle`
+For ANY `{reuse : FirTalos.Concrete.Hosting}`, ANY `budgetGuard : Prop`, and ANY admissible `oracle`
 (usable for BOTH Run 1 on the caller's oracle and Run 2 on the frugal oracle — no
 `GenuineCaches` required!), when `input.rt.globals.lookup entry = none`, steps the
 routed wrapper guard (`ExportRoutingRefinement.Slot.entry_miss_to_evaluator`) into
 the translated evaluator body (`RoutedLazyEvaluator`) and builds the exact initial
 `SimStateRel` with `GeneralFrameV2.cacheTop` on `st.sFrames`/`st.restWasm`. -/
 noncomputable def entry_simStateRel_of_closedLazy_miss
-    {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {body : Spec.Code} {evalTy : ImpureType} {art : HostedArtifact}
     {expSym : HostedExport} {hosts : FirTalos.Concrete.ResolvedHosts}
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
@@ -680,7 +680,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
 /-- The `SimStateRel` constructed by `entry_simStateRel_of_closedLazy_miss` sits on
 top of the exact `GeneralFrameV2.cacheTop` frame shape (`[.cache entry]`). -/
 theorem entry_simStateRel_of_closedLazy_miss_frames
-    {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {body : Spec.Code} {evalTy : ImpureType} {art : HostedArtifact}
     {expSym : HostedExport} {hosts : FirTalos.Concrete.ResolvedHosts}
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
@@ -724,9 +724,9 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
 /-- Unified per-input refinement for a routed `closedLazy` public export covering
 BOTH warm cache hits (`entry_refines_of_closedLazy_hit`, no evaluator entered) AND
 cold cache misses (`entry_simStateRel_of_closedLazy_miss` + `general_refines_artifact`),
-uniformly over `{reuse : Bool}`. -/
+uniformly over `{reuse : FirTalos.Concrete.Hosting}`. -/
 theorem routed_closedLazy_refines
-    {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {body : Spec.Code} {evalTy : ImpureType} {art : HostedArtifact}
     {expSym : HostedExport} {abi : HostedAbi} {hosts : FirTalos.Concrete.ResolvedHosts}
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
@@ -785,9 +785,9 @@ theorem routed_closedLazy_refines
 /-- Unified per-input non-exhaustion for a routed `closedLazy` public export covering
 BOTH warm cache hits (unconditional, zero allocations) AND cold cache misses
 (`entry_simStateRel_of_closedLazy_miss` + `general_noExhaustion`), uniformly over
-`{reuse : Bool}`. -/
+`{reuse : FirTalos.Concrete.Hosting}`. -/
 theorem routed_closedLazy_noExhaustion
-    {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
+    {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {body : Spec.Code} {evalTy : ImpureType} {art : HostedArtifact}
     {expSym : HostedExport} {hosts : FirTalos.Concrete.ResolvedHosts}
     {s : ExportRoutingRefinement.Slot} {services : HostServices}

@@ -1291,6 +1291,7 @@ theorem cases_step_exec
                           simpa [ConcreteValue.toLaneValue, physicalOfLane] using hPhys
                         have hStep5 := objectTag_test_exec (cache := cache) (trap := trap)
                           art.adaptedFromSource hResolved hGetTagIdx hLsGet hReadTag hReady
+                          (Fir.Compiler.Primitives.MemRel.plain hHeap) hValRel hDisNotScalar hDiscr
                           (expectedTag := UInt64.ofNat info.cidx)
                           (thenBody := thenProg) (elseBody := elseProg) (rest := curOuter)
                           (frames := (accLabels ++ curLabels) ++ restWasm)
@@ -2195,23 +2196,23 @@ theorem directCall_step
           advance.segment.last = st.time + 3 := by
         cases kind with
         | object i x rhs keptD =>
-            exact object_projection_segment rhs keptD rfl hStep head part trivial st.heapRel st.image
+            exact object_projection_segment (reuse := .frontier) rhs keptD rfl hStep head part trivial st.heapRel st.image
               art.artifact.adaptedFromSource resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
               law (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
         | usize i x rhs =>
-            exact usize_projection_segment rhs rfl hStep head part trivial st.heapRel st.image
+            exact usize_projection_segment (reuse := .frontier) rhs rfl hStep head part trivial st.heapRel st.image
               art.artifact.adaptedFromSource resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
               law (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
         | scalar i off x rhs _ =>
-            exact scalar_projection_segment rhs rfl hStep head part trivial st.heapRel st.image
+            exact scalar_projection_segment (reuse := .frontier) rhs rfl hStep head part trivial st.heapRel st.image
               art.artifact.adaptedFromSource resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
               law (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
         | unbox x rhs _ =>
-            exact unbox_segment rhs rfl hStep head part trivial st.heapRel st.image
+            exact unbox_segment (reuse := .frontier) rhs rfl hStep head part trivial st.heapRel st.image
               art.artifact.adaptedFromSource resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
               law (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
         | shared x rhs =>
-            exact isShared_segment rhs rfl hStep head part trivial st.heapRel st.image
+            exact isShared_segment (reuse := .frontier) rhs rfl hStep head part trivial st.heapRel st.image
               art.artifact.adaptedFromSource resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
               law (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
       obtain ⟨adv, len⟩ := seg

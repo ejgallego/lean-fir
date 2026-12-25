@@ -37,7 +37,7 @@ variable {services : HostServices} {oracle : TargetOracle}
   {store : Wasm.Store Host} {read : CacheProjection} {x y : RawTargetBehavior}
 
 /-- Maximal target behaviors before the contract restores caller addresses. -/
-def rawAtIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
+def rawAtIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) : Prop :=
   match FirTalos.Concrete.resolveHostsIn reuse art.symbolic,
@@ -48,9 +48,9 @@ def rawAtIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
       raw = filterMapEvents (services.observe oracle) init.world out
   | _, _ => raw = .goesWrong #[]
 
-@[inherit_doc rawAtIn] abbrev rawAt := rawAtIn false
+@[inherit_doc rawAtIn] abbrev rawAt := rawAtIn .frontier
 
-theorem rawAtIn_total (reuse : Bool) (services : HostServices) (oracle : TargetOracle) (art : HostedArtifact)
+theorem rawAtIn_total (reuse : FirTalos.Concrete.Hosting) (services : HostServices) (oracle : TargetOracle) (art : HostedArtifact)
     (symbol : HostedExport) (init : TargetInit) (store : Wasm.Store Host)
     (read : CacheProjection) :
     ∃ b, rawAtIn reuse services oracle art symbol init store read b := by
@@ -67,7 +67,7 @@ theorem rawAtIn_total (reuse : Bool) (services : HostServices) (oracle : TargetO
         art.adaptedFromSource resolved (entryFrame store f init)
       exact ⟨_, out, run, rfl⟩
 
-theorem rawAtIn_unique {reuse : Bool} (a : rawAtIn reuse services oracle art symbol init store read x)
+theorem rawAtIn_unique {reuse : FirTalos.Concrete.Hosting} (a : rawAtIn reuse services oracle art symbol init store read x)
     (b : rawAtIn reuse services oracle art symbol init store read y) : x = y := by
   unfold rawAtIn at a b
   cases resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic <;>
@@ -84,7 +84,7 @@ theorem rawAt_total (services : HostServices) (oracle : TargetOracle) (art : Hos
     (symbol : HostedExport) (init : TargetInit) (store : Wasm.Store Host)
     (read : CacheProjection) :
     ∃ b, rawAt services oracle art symbol init store read b :=
-  rawAtIn_total false services oracle art symbol init store read
+  rawAtIn_total .frontier services oracle art symbol init store read
 
 theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
     (b : rawAt services oracle art symbol init store read y) : x = y := rawAtIn_unique a b
@@ -93,7 +93,7 @@ theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
 meter for heap, frames and panic reports, and a frugal related host. The
 witness must come from a compilation of this very program and entry. Its
 export selection can differ, since routing preserves both closure tables. -/
-def chargedBudgetIn (reuse : Bool) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
+def chargedBudgetIn (reuse : FirTalos.Concrete.Hosting) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
     (src : SourceInput) (init : TargetInit) : Prop :=
   WithinCharge init.state.mem src.rt.heap ∧
   ∃ (build : Σ entries, CompiledArtifact FirTalos.hostedBackend m.program entries entry), ∃ prims source,
@@ -101,7 +101,7 @@ def chargedBudgetIn (reuse : Bool) (oracle : TargetOracle) (m : Spec.Module) (en
     Hosts m prims (hostHeapRel reuse tables) source oracle ∧
       Frugal m (hostHeapRel reuse tables) source oracle ∧ SmallRun m source entry src
 
-@[inherit_doc chargedBudgetIn] abbrev chargedBudget := chargedBudgetIn false
+@[inherit_doc chargedBudgetIn] abbrev chargedBudget := chargedBudgetIn .frontier
 
 /-- When the initial frame has no cache operations to process, the
 raw export semantics agrees with the direct read-only execution proof.
@@ -128,7 +128,7 @@ theorem rawAt_iff_local
     cases sg
     exact ⟨_,⟨b,run,rfl⟩,rfl⟩
 
-theorem chargedBudgetIn.roomy {reuse : Bool}
+theorem chargedBudgetIn.roomy {reuse : FirTalos.Concrete.Hosting}
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     {prims : Primitives} {source : Spec.ExternalOracle .bits32} {input : SourceInput}
     {slots : List Name} (art : CompiledArtifact FirTalos.hostedBackend m.program entries entry)

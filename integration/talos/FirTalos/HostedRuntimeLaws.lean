@@ -626,11 +626,16 @@ theorem reuseStep_return_law {operation : RuntimeOp} {invoke : Wasm.Store Host �
   all_goals cases returned
   all_goals exact StoreObservationLaw.of_same rfl rfl
 
-theorem runtimeHostReturnLawsIn (reuse : Bool) : RuntimeHostReturnLaws reuse := by
+theorem runtimeHostReturnLawsIn (reuse : FirTalos.Concrete.Hosting) : RuntimeHostReturnLaws reuse := by
   cases reuse
   · exact runtimeHostReturnLaws
-  · intro operation function selected
-    obtain ⟨f, old, same⟩ := Option.map_eq_some_iff.mp selected
+  · rename_i guard
+    intro operation function selected before args values after returned
+    obtain ⟨f, picked, rfl⟩ : ∃ f, reusingFn? operation = some f ∧ guard.wrap operation f = function := Option.map_eq_some_iff.mp selected
+    replace returned := (Hosting.wrap_returns returned).2
+    revert before args values after
+    simp only [FirTalos.Concrete.reusingFn?, Option.map_eq_some_iff] at picked
+    obtain ⟨f, old, same⟩ := picked
     cases step : reuseStep? operation with
     | none => simp only [step] at same; subst same; exact runtimeHostReturnLaws old
     | some invoke =>
@@ -642,7 +647,7 @@ theorem runtimeHostReturnLawsIn (reuse : Bool) : RuntimeHostReturnLaws reuse := 
 /-- Every successful concrete resolution satisfies the imported-call
 observation premise without a source-operation restriction. -/
 theorem resolvedHostReturnLaw
-    {reuse : Bool} {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : FirTalos.Concrete.Hosting} {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
     ResolvedHostReturnLaw hosts :=
   resolvedHostReturnLaw_of_runtimeReturns resolved (runtimeHostReturnLawsIn reuse)
@@ -650,7 +655,7 @@ theorem resolvedHostReturnLaw
 /-- The shared target-machine trace law composes with the exact resolver for
 any source module whose imports are accepted by that resolver. -/
 theorem resolvedTargetTraceStepLaw
-    {R : Type} {reuse : Bool} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
+    {R : Type} {reuse : FirTalos.Concrete.Hosting} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
     {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {terminal : Wasm.Store Host → List Wasm.Value →
       Behavior ConcreteExternalEvent R ExhaustionWitness}
@@ -670,7 +675,7 @@ theorem resolvedTargetTraceStepLaw
 /-- Total reactive runs for every resolver-accepted module consume the
 unrestricted runtime table theorem above. -/
 theorem resolvedHostedTraceRuns_total
-    {R : Type} {reuse : Bool} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
+    {R : Type} {reuse : FirTalos.Concrete.Hosting} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
     {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {terminal : Wasm.Store Host → List Wasm.Value →
       Behavior ConcreteExternalEvent R ExhaustionWitness}

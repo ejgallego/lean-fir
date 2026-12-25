@@ -460,7 +460,7 @@ theorem voidCallee_impossible_at_let
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code}
     (hChecked : Spec.checkModule .bits32 mod = true)
@@ -602,7 +602,7 @@ theorem nonRegular_fap_sourceFault
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
@@ -730,7 +730,7 @@ theorem voidLet_fap_impossible
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
@@ -759,7 +759,7 @@ theorem argFault_fap_sourceFault
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
@@ -907,7 +907,7 @@ theorem erasedCall_enter_obligation
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hCheckedMod : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (hPushErased : PushesErasedBind mod art caches closureCands CustomFrame)
@@ -1142,7 +1142,7 @@ theorem erasedBind_return_obligation
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hCustomMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
@@ -1271,7 +1271,7 @@ private theorem erased_type_iff_of_entry
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
@@ -1489,7 +1489,7 @@ theorem internalCallFallback_obligation
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())

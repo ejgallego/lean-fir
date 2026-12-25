@@ -54,7 +54,7 @@ namespace HostedSteps
 /-- Recover both host laws for the artifact whose execution is being
 simulated. The initial cache contents may have been justified by another
 source oracle. -/
-theorem chargedBudgetIn.for_artifact {reuse : Bool}
+theorem chargedBudgetIn.for_artifact {reuse : FirTalos.Concrete.Hosting}
     {m : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
     {input : SourceInput} {init : TargetInit} {tgt : TargetOracle}
     (art : CompiledArtifact FirTalos.hostedBackend m.program entries entry)

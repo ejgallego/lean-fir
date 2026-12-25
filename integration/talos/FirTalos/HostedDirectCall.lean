@@ -2971,7 +2971,7 @@ theorem directCall_enter
 `i64.const`, `i64.eq`, `if`) in 5 steps on `returnMachine`. -/
 theorem objectTag_test_exec
     {source : Fir.Wasm.Module} {target : AdaptedModule}
-    {reuse : Bool} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : FirTalos.Concrete.Hosting} {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {store : Wasm.Store Host} {ls : Wasm.Locals}
     {discrIdx getTagIdx : Nat} {w : Word32} {actualTag expectedTag : UInt64}
@@ -2981,7 +2981,11 @@ theorem objectTag_test_exec
     (hGetTag : callIndex? source (.runtime .getTag) = some getTagIdx)
     (hFound : ls.get discrIdx = some (.i32 (UInt32.ofNat w.value)))
     (hRead : readTag store.host.runtime.heap w = .ok actualTag)
-    (hReady : clearFailure store = store) :
+    (hReady : clearFailure store = store)
+    {tables : ClosureTables} {h : Spec.Heap .bits32} {am : AddrMap} {v : Spec.Value .bits32}
+    (heap : Fir.Compiler.Primitives.MemRel reuse tables h store.host.runtime.heap am)
+    (val : SpecValueRel am (.word32 w) v) {n : Nat}
+    (object : ∀ s, v ≠ .scalar s) (tag : Spec.discriminator h v = .ok n) :
     atTime (returnMachine cache trap target.wasmModule hosts.env)
       ⟨store, .running ls
         ([.localGet discrIdx, .call getTagIdx, .constI64 expectedTag, .eqI64,
@@ -3017,7 +3021,8 @@ theorem objectTag_test_exec
   obtain ⟨_, hCallStep⟩ := return_step (args := [.i32 (UInt32.ofNat w.value)])
     (results := [.i64 actualTag]) hostedAtomic (fun s => s.host.runtime.trace)
     (readReturn cache) (classifyHeapTrap (viewEvents id) trap)
-    adapted resolved hGetTag (hf := getTagFn) (FirTalos.Concrete.hostFnIn?_plain rfl reuse) rfl rfl hInvoke ls ls.values
+    adapted resolved hGetTag (hf := reuse.wrap .getTag getTagFn) ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl
+    ((FirTalos.Concrete.Hosting.wrap_getTag heap val object tag).trans hInvoke) ls ls.values
     (.constI64 expectedTag :: .eqI64 :: .iff 0 0 thenBody elseBody :: rest) frames
   have hExec2 : Wasm.execOne 1 target.wasmModule store
       { ls with values := .i64 actualTag :: ls.values } (.constI64 expectedTag) hosts.env =

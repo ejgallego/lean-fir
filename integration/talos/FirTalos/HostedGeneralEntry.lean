@@ -118,9 +118,9 @@ private theorem entry_binderNamesUnique
 Constructs `SimStateRel` at `(n = 2, time = 0)` for any regular `.code` entry
 (`ty ≠ .void`) whose symbolic function row `fnSym ∈ art.symbolic.functions` is
 directly lowered by `lowerDeclWithClosureCandidates mod.program caches closureCands decl`.
-Works polymorphically over `{reuse : Bool}`, arbitrary `caches`, arbitrary `closureCands`,
+Works polymorphically over `{reuse : FirTalos.Concrete.Hosting}`, arbitrary `caches`, arbitrary `closureCands`,
 arbitrary `art.symbolic.initializers`, arbitrary `CustomFrame`, and arbitrary `budgetGuard`. -/
-theorem mkInitialSimState_of_row {reuse : Bool}
+theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {art : HostedArtifact} {fnSym : Fir.Wasm.Function}
@@ -265,9 +265,9 @@ theorem mkInitialSimState_of_row {reuse : Bool}
 
 /-- **Direct general replacement for `HostedGeneralSimulationWitness.mkInitialSimState`:**
 Takes `GeneralInternalFuncEntry mod art caches closureCands decl body` with arbitrary
-`caches`, `closureCands`, `art.symbolic.initializers`, `{reuse : Bool}`, `CustomFrame`,
+`caches`, `closureCands`, `art.symbolic.initializers`, `{reuse : FirTalos.Concrete.Hosting}`, `CustomFrame`,
 and `budgetGuard` (NO `hNoInit`, NO `#[]`/`none` restrictions, NO `ty ≠ .erased` needed!). -/
-theorem mkInitialSimState_general {reuse : Bool}
+theorem mkInitialSimState_general {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {art : HostedArtifact} {expSym : HostedExport}
@@ -309,7 +309,7 @@ theorem mkInitialSimState_general {reuse : Bool}
 Automatically derives `art.exportSymbol.symbolicFunction ∈ art.artifact.symbolic.functions`
 and `FirTalos.function ... = .ok f` from `art : CompiledArtifact FirTalos.hostedBackend ...`
 and `hSelected : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f`. -/
-theorem mkInitialSimState_of_compiled {reuse : Bool}
+theorem mkInitialSimState_of_compiled {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -352,7 +352,7 @@ theorem mkInitialSimState_of_compiled {reuse : Bool}
     hFnMem hLowerDirect hTrans' rfl hTrace hEntryArgs hOwned hWorld related hArgs rows image
 
 /-- Exact `GeneralInternalFuncEntry` specialization of `mkInitialSimState_of_compiled`. -/
-theorem mkInitialSimState_of_compiled_entry {reuse : Bool}
+theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -397,7 +397,7 @@ Given `art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry`,
 - `hUnchanged : ∀ decl raw, mod.program.findDecl? entry = some decl → lowerDecl mod.program (cachedDeclarationNames mod.program) decl = .ok (some raw) → (Fir.Wasm.Emit.TailCall.rewriteFunction raw).1 = raw`,
 derives `decl`, `body`, `ty`, direct lowering, `translated`, and `SimStateRel` at
 `caches = cachedDeclarationNames mod.program` and `closureCands = none`. -/
-theorem mkInitialSimState_of_uncached_noSelfTail {reuse : Bool}
+theorem mkInitialSimState_of_uncached_noSelfTail {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -452,7 +452,7 @@ theorem mkInitialSimState_of_uncached_noSelfTail {reuse : Bool}
 Constructs `SimStateRel` directly from `hLower : lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic`
 for any regular `.code` entry (`ty ≠ .void`) whose export points to the lowered function row
 (matching `generalFrameV2_openStepObligations` in `HostedGeneralCases.lean`). -/
-theorem mkInitialSimState_of_lower {reuse : Bool}
+theorem mkInitialSimState_of_lower {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {art : HostedArtifact} {expSym : HostedExport}
@@ -538,7 +538,7 @@ theorem mkInitialSimState_of_lower {reuse : Bool}
 /-- **Combined `(SimStateRel, OpenStepObligations)` producer for `GeneralFrameV2`:**
 Combines `mkInitialSimState_of_lower` with `generalFrameV2_openStepObligations` in ONE
 call. The remaining callback is the external service step. -/
-theorem generalFrameV2_entry_and_openStepObligations {reuse : Bool}
+theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {art : HostedArtifact} {expSym : HostedExport}
@@ -608,7 +608,7 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : Bool}
 entry with an unchanged lowering, no target-step cases remain to be supplied
 by the caller. Live fields at source host calls, source faults, and repeated
 ground evaluation remain explicit conditions. -/
-theorem generalFrameV2_compiled_meetsContract {reuse : Bool}
+theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     {oracle : Spec.ExternalOracle .bits32}

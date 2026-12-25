@@ -27,7 +27,7 @@ inductive Hosted : List Instruction → Prop
   | ifElse {c d p : List Instruction} : Hosted c → Hosted d → Hosted p → Hosted (.ifElse c d :: p)
 
 theorem imports_resolve {l : List Import} : ∀ {offset : Nat} {r : List FirTalos.Concrete.ResolvedHost},
-    resolveImports false offset l = .ok r → ∀ {i : Import} {op : RuntimeOp}, i ∈ l → i.key = .runtime op →
+    resolveImports .frontier offset l = .ok r → ∀ {i : Import} {op : RuntimeOp}, i ∈ l → i.key = .runtime op →
       ConcreteRuntimeImportResolves op := by
   induction l with
   | nil => intro _ _ _ i op h; cases h

@@ -1285,11 +1285,11 @@ theorem oset_step_exec_frames
   obtain ⟨mem, invoke, cursor, postHeap⟩ :=
     heap.objectSet (k := fieldKind) relObj objField hMod
   have done := exec_binary_void_call (op := .objectSet i fieldKind)
-    (hf := objectSetFn i fieldKind) (isAtomic := hostedAtomic)
+    (hf := reuse.wrap (.objectSet i fieldKind) (objectSetFn i fieldKind)) (isAtomic := hostedAtomic)
     (trace := fun s => s.host.runtime.trace) (terminal := readReturn cache)
     (classify := classifyHeapTrap (viewEvents id) trap)
     (rest := last ++ outer) (frames := wFrames)
-    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke (fun _ => rfl)
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 ((Hosting.wrap_objectSet heap relObj objField hMod).trans invoke) (fun _ => rfl)
   rw [List.append_assoc] at targetAt
   have hLater := atTime_compose_returnMachine targetAt done
   refine ⟨secondInstr, fieldKind, restCode, last, mem, hSecond, hCompiledTail, emitLast,
@@ -1376,11 +1376,11 @@ theorem uset_step_exec_frames
             some (.i32 (UInt32.ofBitVec u)) from physU]
         simp only [returnMachine, targetStepWithTerminal, hostedAtomic, ↓reduceIte, execGet]
       obtain ⟨mem, invoke, cursor, postHeap⟩ := heap.usizeSet relObj hMod
-      have done := exec_binary_void_call (op := .usizeSet i) (hf := usizeSetFn i)
+      have done := exec_binary_void_call (op := .usizeSet i) (hf := reuse.wrap (.usizeSet i) (usizeSetFn i))
         (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
         (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
         (rest := last ++ outer) (frames := wFrames)
-        adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke (fun _ => rfl)
+        adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 ((Hosting.wrap_usizeSet heap relObj hMod).trans invoke) (fun _ => rfl)
       rw [List.append_assoc] at targetAt
       have hLater := atTime_compose_returnMachine targetAt done
       refine ⟨restCode, last, mem, hCompiledTail, emitLast, hCodeEq, hNextEq,
@@ -1493,11 +1493,11 @@ theorem sset_step_exec_frames
     | _ => rfl
   obtain ⟨mem, invoke, cursor, postHeap⟩ := heap.scalarSet relObj relY hMod
   have done := exec_binary_void_call (op := .scalarSet width offset (scalarKind sv.type).abiKind)
-    (hf := scalarSetFn width offset (scalarKind sv.type).abiKind)
+    (hf := reuse.wrap (.scalarSet width offset (scalarKind sv.type).abiKind) (scalarSetFn width offset (scalarKind sv.type).abiKind))
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
     (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
     (rest := last ++ outer) (frames := wFrames)
-    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl load1 exec2 invoke (fun _ => rfl)
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans (congrArg _ selected)) rfl rfl load1 exec2 ((Hosting.wrap_scalarSet heap relObj relY hMod).trans invoke) (fun _ => rfl)
   rw [List.append_assoc] at targetAt
   have hLater := atTime_compose_returnMachine targetAt done
   refine ⟨(scalarKind sv.type).abiKind, restCode, last, mem, hCompiledTail, emitLast,
@@ -1553,11 +1553,11 @@ theorem setTag_step_exec_frames
     cases Option.some.inj (found'.symm.trans found1)
     simpa [ConcreteValue.toLaneValue, physicalOfLane] using phys1
   obtain ⟨mem, invoke, cursor, postHeap⟩ := heap.setTag fits relObj hMod
-  have done := exec_unary_void_call (op := .setTag tag) (hf := setTagFn tag)
+  have done := exec_unary_void_call (op := .setTag tag) (hf := reuse.wrap (.setTag tag) (setTagFn tag))
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
     (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
     (rest := last ++ outer) (frames := wFrames)
-    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 invoke (fun _ => rfl)
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 ((Hosting.wrap_setTag heap relObj hMod).trans invoke) (fun _ => rfl)
   rw [List.append_assoc] at targetAt
   have hLater := atTime_compose_returnMachine targetAt done
   refine ⟨restCode, last, mem, hCompiledTail, emitLast, hCodeEq, hNextEq,
@@ -2982,7 +2982,7 @@ theorem cases_step_exec_general
     (hImage : LocalImage am sc (fun _ => True) fn ls)
     (hEmpty : ls.values = [])
     (hKindSound : KindSound (fn.params.toList ++ fn.locals.toList) sc)
-    (hHeap : HeapRel tables rt.heap store.host.runtime.heap am)
+    (hHeap : MemRel reuse tables rt.heap store.host.runtime.heap am)
     (hReady : clearFailure store = store)
     (hGet : sc.get cs.discr = .ok discr)
     (hDiscr : Spec.discriminator rt.heap discr = .ok tag)
@@ -3203,14 +3203,14 @@ theorem cases_step_exec_general
                     | word32 w =>
                         have hObjRel := hValRel.toObjectRel hDisNotScalar
                         obtain ⟨hReadTag, hTag64ToNat⟩ :=
-                          HeapRel.readTag_of_discriminator hHeap hObjRel hDiscr
+                          HeapRel.readTag_of_discriminator hHeap.heap hObjRel hDiscr
                         obtain ⟨slot, hSlotEq, hPhys⟩ := hImage.physical hLocC
                         have hIdxSame : slot = discrIdx := Option.some.inj (hSlotEq.symm.trans hDiscrSlot)
                         subst slot
                         have hLsGet : ls.get discrIdx = some (.i32 (UInt32.ofNat w.value)) := by
                           simpa [ConcreteValue.toLaneValue, physicalOfLane] using hPhys
                         have hStep5 := objectTag_test_exec (cache := cache) (trap := trap)
-                          art.adaptedFromSource hResolved hGetTagIdx hLsGet hReadTag hReady
+                          art.adaptedFromSource hResolved hGetTagIdx hLsGet hReadTag hReady hHeap hValRel hDisNotScalar hDiscr
                           (expectedTag := UInt64.ofNat info.cidx)
                           (thenBody := thenProg) (elseBody := elseProg) (rest := curOuter)
                           (frames := (accLabels ++ curLabels) ++ restWasm)

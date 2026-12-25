@@ -851,7 +851,7 @@ theorem CodeImage.advance_oset
     (ctrl : st.control = .code sc (.oset x i arg tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn .frontier source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
@@ -971,7 +971,7 @@ theorem CodeImage.advance_oset
     (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
     (classify := classifyHeapTrap (viewEvents view) fallback)
     (rest := last ++ outer) (frames := frames)
-    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke getAtomic
+    adapted resolved emitFirst rfl rfl rfl load1 exec2 invoke getAtomic
   rw [List.append_assoc]
   have postCharge : WithinCharge mem next.rt.heap := by
     unfold WithinCharge at charge ⊢
@@ -1019,7 +1019,7 @@ theorem CodeImage.advance_uset
     (ctrl : st.control = .code sc (.uset x i y tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn .frontier source = .ok hosts)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -1092,7 +1092,7 @@ theorem CodeImage.advance_uset
         (isAtomic := isAtomic) (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
         (classify := classifyHeapTrap (viewEvents view) fallback)
         (rest := last ++ outer) (frames := frames)
-        adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke getAtomic
+        adapted resolved emitFirst rfl rfl rfl load1 exec2 invoke getAtomic
       rw [List.append_assoc]
       have postCharge : WithinCharge mem next.rt.heap := by
         unfold WithinCharge at charge ⊢
@@ -1141,7 +1141,7 @@ theorem CodeImage.advance_sset
     (kindAligned : ∀ sv, sc.get y = .ok (.scalar sv) →
       findLocalKind? ctx.localKinds y = some (scalarKind sv.type).abiKind)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn .frontier source = .ok hosts)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -1218,7 +1218,7 @@ theorem CodeImage.advance_sset
     (isAtomic := isAtomic) (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
     (classify := classifyHeapTrap (viewEvents view) fallback)
     (rest := last ++ outer) (frames := frames)
-    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl load1 exec2 invoke getAtomic
+    adapted resolved emitFirst (selected) rfl rfl load1 exec2 invoke getAtomic
   rw [List.append_assoc]
   have postCharge : WithinCharge mem next.rt.heap := by
     unfold WithinCharge at charge ⊢
@@ -1258,7 +1258,7 @@ theorem CodeImage.advance_setTag
     (ctrl : st.control = .code sc (.setTag x tag tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn .frontier source = .ok hosts)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -1300,7 +1300,7 @@ theorem CodeImage.advance_setTag
     (isAtomic := isAtomic) (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
     (classify := classifyHeapTrap (viewEvents view) fallback)
     (rest := last ++ outer) (frames := frames)
-    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 invoke getAtomic
+    adapted resolved emitFirst rfl rfl rfl load1 invoke getAtomic
   rw [List.append_assoc]
   have postCharge : WithinCharge mem next.rt.heap := by
     unfold WithinCharge at charge ⊢

@@ -2935,19 +2935,19 @@ private theorem run_or_exhaust_aux
           advance.segment.last = time + 3 := by
         cases kind with
         | object i x rhs keptD =>
-            exact object_projection_segment rhs keptD rfl step head part trivial heap image
+            exact object_projection_segment (reuse := .frontier) rhs keptD rfl step head part trivial heap image
               adapted resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law (last ++ outer) frames time
         | usize i x rhs =>
-            exact usize_projection_segment rhs rfl step head part trivial heap image
+            exact usize_projection_segment (reuse := .frontier) rhs rfl step head part trivial heap image
               adapted resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law (last ++ outer) frames time
         | scalar i off x rhs _ =>
-            exact scalar_projection_segment rhs rfl step head part trivial heap image
+            exact scalar_projection_segment (reuse := .frontier) rhs rfl step head part trivial heap image
               adapted resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law (last ++ outer) frames time
         | unbox x rhs _ =>
-            exact unbox_segment rhs rfl step head part trivial heap image
+            exact unbox_segment (reuse := .frontier) rhs rfl step head part trivial heap image
               adapted resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law (last ++ outer) frames time
         | shared x rhs =>
-            exact isShared_segment rhs rfl step head part trivial heap image
+            exact isShared_segment (reuse := .frontier) rhs rfl step head part trivial heap image
               adapted resolved (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law (last ++ outer) frames time
       obtain ⟨adv, len⟩ := seg
       have atEnd : atTime (returnMachine cache trap target.wasmModule hosts.env) initial

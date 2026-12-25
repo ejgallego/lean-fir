@@ -8,7 +8,7 @@ The ONLY remaining open semantic input is a named external call (`externalCall`)
 The unmodified lowerer supplies internal functions, both cache entry paths use
 the slot image of the reached instance, and all four `GeneralFrameV2` return
 shapes (`erasedBind`, `cacheTop`, `cacheBind`, `cacheNested`) are discharged
-directly over `{reuse : Bool}`.
+directly over `{reuse : FirTalos.Concrete.Hosting}`.
 -/
 
 set_option autoImplicit false
@@ -29,7 +29,7 @@ noncomputable def generalFrameV2_openStepObligations
     {closureTargets? : Option (Array Name)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
     (accepted : Accepted mod entry)
@@ -138,7 +138,7 @@ theorem generalFrameV2_general_step
     {closureTargets? : Option (Array Name)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host} {reuse : Bool}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
     (accepted : Accepted mod entry)

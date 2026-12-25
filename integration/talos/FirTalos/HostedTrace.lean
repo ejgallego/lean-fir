@@ -574,7 +574,7 @@ theorem resolvedImportedCallObservationLaw
     {source : Fir.Wasm.Module} {target : AdaptedModule}
     {spell : Lean.Name → String}
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    {reuse : Bool} (adapted : adapt source spell = .ok target)
+    {reuse : FirTalos.Concrete.Hosting} (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (returns : ResolvedHostReturnLaw hosts) :
     ImportedCallObservationLaw target.wasmModule hosts.env := by
@@ -600,7 +600,7 @@ theorem resolvedImportedCallObservationLaw
 /-- Operation-indexed facts for successful concrete runtime imports. These
 facts concern only the exact executable selected by the resolver; all
 external functions are handled separately below. -/
-def RuntimeHostReturnLaws (reuse : Bool := false) : Prop :=
+def RuntimeHostReturnLaws (reuse : FirTalos.Concrete.Hosting := .frontier) : Prop :=
   ∀ {operation : RuntimeOp} {function : Wasm.HostFn Host},
     FirTalos.Concrete.hostFnIn? reuse operation = some function → HostReturnLaw function
 
@@ -608,7 +608,7 @@ def RuntimeHostReturnLaws (reuse : Bool := false) : Prop :=
 slots use the supplied operation law, while external slots inherit the
 append-only response law proved from the concrete implementation. -/
 theorem resolvedHostReturnLaw_of_runtimeReturns
-    {reuse : Bool} {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : FirTalos.Concrete.Hosting} {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (runtimeReturns : RuntimeHostReturnLaws reuse) :
     ResolvedHostReturnLaw hosts := by

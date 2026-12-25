@@ -20,7 +20,7 @@ open FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation FirT
 open private failedStore classified from FirTalos.HostedAllocation
 open private boxedScalarKind? from FirTalos.ConcreteResolver
 
-variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {store : Wasm.Store Host}
+variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {store : Wasm.Store Host} {guard : CallGuard}
 
 /-- A step that returns the related value `v` in a store with released blocks. -/
 def Grown (tables : ClosureTables) (h h' : Spec.Heap .bits32) (store : Wasm.Store Host) (m : AddrMap)
@@ -141,27 +141,31 @@ theorem payload_step (rel : StoreRel tables h store m) {p : Payload} (direct : D
 
 /-! ## The three host functions -/
 
-theorem literal_host {lit : LCNF.LitValue} {p : Payload} (kind : AbiKind) (runtime : RuntimeLiteral lit p) :
-    Direct p ∧ ∃ f, hostFnIn? true (.literal lit kind) = some f ∧ ∀ store, f.invoke store [] = allocStep (p.run ·) store := by
+theorem literal_host {lit : LCNF.LitValue} {p : Payload} (kind : AbiKind) (runtime : RuntimeLiteral lit p)
+    (rel : StoreRel tables h store m) :
+    Direct p ∧ ∃ f, hostFnIn? (.lists guard) (.literal lit kind) = some f ∧ f.invoke store [] = allocStep (p.run ·) store := by
+  have mem : Fir.Compiler.Primitives.MemRel (Hosting.lists guard) tables h store.host.runtime.heap m := ⟨rel.heap, rel.free⟩
   cases runtime with
-  | nat n => exact ⟨trivial, _, rfl, fun _ => allocStep_clear _⟩
-  | str s => exact ⟨trivial, _, rfl, fun _ => allocStep_clear _⟩
+  | nat n => exact ⟨trivial, _, rfl, (Hosting.wrap_quiet mem rfl).trans (allocStep_clear _)⟩
+  | str s => exact ⟨trivial, _, rfl, (Hosting.wrap_quiet mem rfl).trans (allocStep_clear _)⟩
 
 theorem box_host {x : Spec.ScalarValue .bits32} (result : AbiKind) {arg : Wasm.Value}
-    (decoded : decodeBoxedScalar (boxKind x) arg = .ok (boxInput x)) :
-    ∃ f, hostFnIn? true (.box (boxKind x).abiKind result) = some f ∧
-      ∀ store, f.invoke store [arg] = allocStep ((Payload.box x).run ·) store := by
+    (decoded : decodeBoxedScalar (boxKind x) arg = .ok (boxInput x)) (rel : StoreRel tables h store m) :
+    ∃ f, hostFnIn? (.lists guard) (.box (boxKind x).abiKind result) = some f ∧
+      f.invoke store [arg] = allocStep ((Payload.box x).run ·) store := by
   have key : boxedScalarKind? (boxKind x).abiKind = some (boxKind x) := by cases boxKind x <;> rfl
-  refine ⟨{ boxFn (boxKind x) result with invoke := boxReuse (boxKind x) }, ?_, fun store => ?_⟩
-  · simp only [hostFnIn?, hostFn?, reuseStep?, key, Option.map_some]
-  · simp only [boxReuse, decoded]
+  refine ⟨guard.wrap (.box (boxKind x).abiKind result) { boxFn (boxKind x) result with invoke := boxReuse (boxKind x) }, ?_, ?_⟩
+  · simp only [hostFnIn?, reusingFn?, hostFn?, reuseStep?, key, Option.map_some]
+  · refine (Hosting.wrap_quiet (hosting := .lists guard) (tables := tables) (h := h) (am := m) ⟨rel.heap, rel.free⟩ rfl).trans ?_
+    simp only [boxReuse, decoded]
     exact allocStep_clear _
 
 theorem ctor_host {info : LCNF.CtorInfo} {kinds : Array AbiKind} (result : AbiKind) {fields : List Word32}
-    (count : fields.length = kinds.size) :
-    ∃ f, hostFnIn? true (.allocCtor info kinds result) = some f ∧
-      ∀ store, f.invoke store (fieldValues fields) = allocStep (allocateConstructor · info fields.toArray) store := by
-  refine ⟨_, rfl, fun store => ?_⟩
+    (count : fields.length = kinds.size) (rel : StoreRel tables h store m) :
+    ∃ f, hostFnIn? (.lists guard) (.allocCtor info kinds result) = some f ∧
+      f.invoke store (fieldValues fields) = allocStep (allocateConstructor · info fields.toArray) store := by
+  refine ⟨_, rfl, ?_⟩
+  refine (Hosting.wrap_quiet (hosting := .lists guard) (tables := tables) (h := h) (am := m) ⟨rel.heap, rel.free⟩ rfl).trans ?_
   have size : (fieldValues fields).length = kinds.size := by simp [fieldValues, count]
   change allocCtorReuse info kinds store (fieldValues fields) = _
   simp only [allocCtorReuse, size, ↓reduceIte, decode_fieldValues]
@@ -190,7 +194,7 @@ theorem ctor_grown (rel : StoreRel tables h store m) {info : LCNF.CtorInfo} {fie
 /-! ## The end of a run at a full address space -/
 
 /-- A call that fails for lack of room ends the run with that report. -/
-theorem full_call {source : Fir.Wasm.Module} {target : AdaptedModule} {spell : Name → String} {reuse : Bool}
+theorem full_call {source : Fir.Wasm.Module} {target : AdaptedModule} {spell : Name → String} {reuse : FirTalos.Concrete.Hosting}
     {hosts : FirTalos.Concrete.ResolvedHosts} {op : RuntimeOp} {f : Wasm.HostFn Host} {call bytes time : Nat}
     {args : List Wasm.Value} {ls : Wasm.Locals} {rest : Wasm.Program} {frames : List StructuredWasmFrame}
     {cache : CacheProjection} {fallback : Nat → Wasm.Store Host → HostedOutcome} {initial : StructuredWasmState Host}

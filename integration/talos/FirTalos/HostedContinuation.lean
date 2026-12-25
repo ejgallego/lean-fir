@@ -166,7 +166,7 @@ theorem CodeImage.advance_let {n : Nat}
       (last ++ outer) frames time
     exact ⟨advance⟩
   | object i x rhs kept =>
-    obtain ⟨advance, _⟩ := object_projection_segment
+    obtain ⟨advance, _⟩ := object_projection_segment (reuse := .frontier)
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs kept ctrl step compiled emit trivial
       heap image adapted resolved
@@ -174,7 +174,7 @@ theorem CodeImage.advance_let {n : Nat}
     exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
       advance.relatedAtEnd.binding heap charge⟩
   | usize i x rhs =>
-    obtain ⟨advance, _⟩ := usize_projection_segment
+    obtain ⟨advance, _⟩ := usize_projection_segment (reuse := .frontier)
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
       heap image adapted resolved
@@ -182,7 +182,7 @@ theorem CodeImage.advance_let {n : Nat}
     exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
       advance.relatedAtEnd.binding heap charge⟩
   | scalar i off x rhs =>
-    obtain ⟨advance, _⟩ := scalar_projection_segment
+    obtain ⟨advance, _⟩ := scalar_projection_segment (reuse := .frontier)
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
       heap image adapted resolved
@@ -190,7 +190,7 @@ theorem CodeImage.advance_let {n : Nat}
     exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
       advance.relatedAtEnd.binding heap charge⟩
   | unbox x rhs =>
-    obtain ⟨advance, _⟩ := unbox_segment
+    obtain ⟨advance, _⟩ := unbox_segment (reuse := .frontier)
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
       heap image adapted resolved
@@ -198,7 +198,7 @@ theorem CodeImage.advance_let {n : Nat}
     exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
       advance.relatedAtEnd.binding heap charge⟩
   | shared x rhs =>
-    obtain ⟨advance, _⟩ := isShared_segment
+    obtain ⟨advance, _⟩ := isShared_segment (reuse := .frontier)
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
       heap image adapted resolved

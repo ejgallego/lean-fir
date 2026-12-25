@@ -25,19 +25,19 @@ variable {services : HostServices} {oracle : TargetOracle}
   {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {src : Spec.ExternalOracle .bits32} {decl : Spec.Decl} {t : ScalarType}
 
-def instanceRunsIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
+def instanceRunsIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (raw : RawTargetBehavior) : Prop :=
   let store := initializeInstance art init (services.externals oracle)
   if store.host.failure?.isSome then raw = .goesWrong #[]
   else rawAtIn reuse services oracle art symbol init store (readInstance art init) raw
 
-@[inherit_doc instanceRunsIn] abbrev instanceRuns := instanceRunsIn false
+@[inherit_doc instanceRunsIn] abbrev instanceRuns := instanceRunsIn .frontier
 
 /-- The independent structured path must also be reachable by this
 machine's supported instructions. An unsupported instruction before the
 witness index would already have ended the run. -/
-def reachedPrefixIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
+def reachedPrefixIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (store : Wasm.Store Host) (length : Nat) : Prop :=
   ∀ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function),
@@ -46,10 +46,10 @@ def reachedPrefixIn (reuse : Bool) (services : HostServices) (oracle : TargetOra
     ∃ state, atTime (returnMachine (readInstance art init) (services.trap oracle)
       art.adapted.wasmModule hosts.env) (entryFrame store f init) length = .inr state
 
-@[inherit_doc reachedPrefixIn] abbrev reachedPrefix := reachedPrefixIn false
+@[inherit_doc reachedPrefixIn] abbrev reachedPrefix := reachedPrefixIn .frontier
 
 /-- Initialization must finish before execution reaches any import. -/
-def instanceCutIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
+def instanceCutIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (tr : Array Observed) (world : Nat) (ev : ExhaustionWitness) : Prop :=
   let store := initializeInstance art init (services.externals oracle)
@@ -57,12 +57,12 @@ def instanceCutIn (reuse : Bool) (services : HostServices) (oracle : TargetOracl
     reachedPrefixIn reuse services oracle art symbol init store ev.stepIndex ∧
     cutAtIn reuse (services.trap oracle) (services.observe oracle) art symbol init store tr world ev
 
-@[inherit_doc instanceCutIn] abbrev instanceCut := instanceCutIn false
+@[inherit_doc instanceCutIn] abbrev instanceCut := instanceCutIn .frontier
 
 def instanceSlots (art : HostedArtifact) : List Name :=
   (cacheDeclarations art.symbolic).map Prod.fst
 
-theorem instanceRuns_slotted {reuse : Bool} {tr : Array Observed} {w : Nat} {r : RawTargetResult}
+theorem instanceRuns_slotted {reuse : FirTalos.Concrete.Hosting} {tr : Array Observed} {w : Nat} {r : RawTargetResult}
     (initial : ∀ c ∈ init.state.caches, c.1 ∈ instanceSlots art)
     (run : instanceRunsIn reuse services oracle art symbol init (.terminates tr w r)) :
     ∀ c ∈ r.final.caches, c.1 ∈ instanceSlots art := by
@@ -86,7 +86,7 @@ indices and closure tables come from the compiled artifact. The budget
 records the heap charge, small-run bounds and frugal-host premises.
 Absence of exhaustion under these premises is a separate obligation.
 With `reuse` the hosts allocate in released blocks, as the emitted code does. -/
-def hostedModelIn (reuse : Bool) (services : HostServices) : TargetModel FirTalos.hostedBackend where
+def hostedModelIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) : TargetModel FirTalos.hostedBackend where
   HeapRel a := hostHeapRel reuse (ClosureTables.ofModule a.symbolic)
   AbiMatches := HostedAbiMatches
   Runs := instanceRunsIn reuse services
@@ -120,7 +120,7 @@ def hostedModelIn (reuse : Bool) (services : HostServices) : TargetModel FirTalo
     intro m entries entry art prims src tgt input hosts frugal legal small
     exact chargedBudgetIn.roomy art hosts frugal legal small
 
-@[inherit_doc hostedModelIn] abbrev hostedModel := hostedModelIn false
+@[inherit_doc hostedModelIn] abbrev hostedModel := hostedModelIn .frontier
 
 private theorem entry_no_failure (art : HostedArtifact) (init : TargetInit)
     (ext : ConcreteExternalImpl) : (entryStore art init ext).host.failure? = none := rfl
@@ -142,7 +142,7 @@ theorem hostedModel.behaves_empty (services : HostServices) (oracle : TargetOrac
 /-- Every strict cut, even outside the scalar fragment, produces the
 claimed target exhaustion. Only the prefix needs to be live. The final
 step follows from the independent direct import trap. -/
-theorem hostedModel.cut_real {reuse : Bool}
+theorem hostedModel.cut_real {reuse : FirTalos.Concrete.Hosting}
     {trace : Array Observed} {world : Nat} {ev : ExhaustionWitness}
     (cut : (hostedModelIn reuse services).ValidCut oracle art symbol init trace world ev) :
     (hostedModelIn reuse services).Behaves oracle art symbol init (.exhausted trace world ev) := by

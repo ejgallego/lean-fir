@@ -29,7 +29,7 @@ variable {tables : ClosureTables} {spell : Name → String} {source : Fir.Wasm.M
   {store : Wasm.Store Host} {wFrames : List StructuredWasmFrame} {initial : StructuredWasmState Host}
   {ls : Wasm.Locals} {am : AddrMap} {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
   {sc : Spec.Scope .bits32} {x : FVarId} {v : Spec.Value .bits32} {h h' : Spec.Heap .bits32}
-  {program outer : Wasm.Program} {time : Nat}
+  {program outer : Wasm.Program} {time : Nat} {guard : CallGuard}
 
 /-- The two ends of an allocating step that starts with source heap `h` and ends with `h'`. -/
 def Allocated (tables : ClosureTables) (target : AdaptedModule) (hosts : FirTalos.Concrete.ResolvedHosts)
@@ -57,9 +57,9 @@ def Allocated (tables : ClosureTables) (target : AdaptedModule) (hosts : FirTalo
 
 /-- One allocating call and the assignment of its result. -/
 theorem call_grown {op : RuntimeOp} {f : Wasm.HostFn Host} {args : List Wasm.Value} {bytes : Nat}
-    (adapted : adapt source spell = .ok target) (resolved : FirTalos.Concrete.resolveHostsIn true source = .ok hosts)
+    (adapted : adapt source spell = .ok target) (resolved : FirTalos.Concrete.resolveHostsIn (.lists guard) source = .ok hosts)
     (emitted : instructions source fn labels [.call (.runtime op), .localSet x] = .ok program)
-    (selected : FirTalos.Concrete.hostFnIn? true op = some f)
+    (selected : FirTalos.Concrete.hostFnIn? (.lists guard) op = some f)
     (params : op.signature.params.size = args.length) (output : op.signature.results.size = 1)
     (image : LocalImage am sc (fun _ => True) fn ls)
     (cost : heapBytes h + bytes ≤ heapBytes h')
@@ -95,7 +95,7 @@ theorem literal_allocated {lit : LCNF.LitValue} {p : Payload} (runtime : Runtime
     (compiled : compileLetValue ctx d = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet d.fvarId]) = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls) (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn true source = .ok hosts) (rel : StoreRel tables rt.heap store am)
+    (resolved : FirTalos.Concrete.resolveHostsIn (.lists guard) source = .ok hosts) (rel : StoreRel tables rt.heap store am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ v, next = ⟨.code (Spec.boundScope sc d.fvarId v) tail, sFrames, { rt with heap := next.rt.heap }⟩ ∧
@@ -105,7 +105,7 @@ theorem literal_allocated {lit : LCNF.LitValue} {p : Payload} (runtime : Runtime
   obtain ⟨v, payload, matched, object, state⟩ := source_runtimeLiteral_step runtime literal type rfl step compiled
   obtain ⟨kind, _, _, shape⟩ := literal_compiled literal compiled
   cases shape.trans (runtime.emitted kind)
-  obtain ⟨direct, f, selected, run⟩ := literal_host kind runtime
+  obtain ⟨direct, f, selected, run⟩ := literal_host (guard := guard) kind runtime rel
   refine ⟨v, state, payload, object, matched, call_grown (args := []) (bytes := p.bytes) adapted resolved
     (by simpa using emitted) selected rfl rfl image (p.cost payload) ?_ (by simpa using targetAt)⟩
   rw [run]
@@ -117,7 +117,7 @@ theorem box_allocated {type : Expr} {y : FVarId} (boxed : d.value = .box type y)
     (compiled : compileLetValue ctx d = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet d.fvarId]) = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls) (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn true source = .ok hosts) (rel : StoreRel tables rt.heap store am)
+    (resolved : FirTalos.Concrete.resolveHostsIn (.lists guard) source = .ok hosts) (rel : StoreRel tables rt.heap store am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ v scalar, next = ⟨.code (Spec.boundScope sc d.fvarId v) tail, sFrames, { rt with heap := next.rt.heap }⟩ ∧
@@ -140,7 +140,7 @@ theorem box_allocated {type : Expr} {y : FVarId} (boxed : d.value = .box type y)
   have decoded : decodeBoxedScalar (boxKind scalar) (physicalOfLane c.toLaneValue) = .ok (boxInput scalar) := by
     rw [← boxInput_kind scalar, scalar_lane related]
     exact decodeBoxedScalar_physicalOfLane (boxInput scalar)
-  obtain ⟨f, selected, run⟩ := box_host result decoded
+  obtain ⟨f, selected, run⟩ := box_host (guard := guard) result decoded rel
   have loaded : Wasm.execOne 1 target.wasmModule store ls (.localGet index) hosts.env =
       .Fallthrough store { ls with values := physicalOfLane c.toLaneValue :: ls.values } := by
     simp only [Wasm.execOne.eq_def, physical]
@@ -172,7 +172,7 @@ theorem ctor_allocated {entry : Name} {input : SourceInput} {n : Nat} {info : LC
     (compiled : compileLetValue ctx d = .ok code)
     (emitted : instructions source fn labels (code ++ [.localSet d.fvarId]) = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls) (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn true source = .ok hosts) (rel : StoreRel tables rt.heap store am)
+    (resolved : FirTalos.Concrete.resolveHostsIn (.lists guard) source = .ok hosts) (rel : StoreRel tables rt.heap store am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
     ∃ xs, let new := Spec.alloc rt.heap (.ctor (newCtor info xs))
@@ -183,7 +183,7 @@ theorem ctor_allocated {entry : Name} {input : SourceInput} {n : Nat} {info : LC
     load_constructor (isAtomic := hostedAtomic) (viewEvents id) (readReturn cache) trap target
       hosts store outer wFrames accepted admissible entryArgs owned reached rfl ctor ref step
       compiled emitted image (fun _ _ => trivial) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨f, selected, run⟩ := ctor_host (info := info) result count
+  obtain ⟨f, selected, run⟩ := ctor_host (guard := guard) (info := info) result count rel
   refine ⟨xs, state, ?_⟩
   rw [show time + (raw.size + 2) = time + raw.size + 2 by omega]
   refine call_grown (args := fieldValues fields) adapted resolved post selected

@@ -59,7 +59,7 @@ theorem CacheLoad.behaves
       (entry,c) :: init.state.caches.filter (fun p => decide (p.1 ≠ entry))},c⟩
   have done : (hostedModel services).Runs target art.artifact art.exportSymbol init raw := by
     change instanceRuns services target art.artifact art.exportSymbol init raw
-    have resolvedIn : FirTalos.Concrete.resolveHostsIn false art.artifact.symbolic = .ok _ := resolved
+    have resolvedIn : FirTalos.Concrete.resolveHostsIn .frontier art.artifact.symbolic = .ok _ := resolved
     simp only [instanceRuns, instanceRunsIn, healthy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
       rawAtIn, resolvedIn, selected]
     refine ⟨_,.finite terminal,?_⟩

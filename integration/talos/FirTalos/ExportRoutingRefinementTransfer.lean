@@ -21,7 +21,7 @@ open Lean Fir.Compiler Fir.Compiler.Contract FirTalos.GenericTargetMachine
 
 open private target_exhausted_validCut from FirTalos.HostedGeneralSimulation
 
-theorem validCut_of_exhausted {reuse : Bool} {services : HostServices} {tgt : TargetOracle}
+theorem validCut_of_exhausted {reuse : FirTalos.Concrete.Hosting} {services : HostServices} {tgt : TargetOracle}
     {art : HostedArtifact} {symbol : HostedExport} {init : TargetInit}
     {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness}
     (ordinary : OrdinaryTraps (services.trap tgt))
@@ -128,7 +128,7 @@ theorem Retimed.refines {after before : TargetBehavior} {source : SourceBehavior
   | limit tr w ev n =>
     cases source <;> exact ⟨actual _ _ _ rfl,proof.2⟩
 
-variable {reuse : Bool} {services : HostServices} {tgt : TargetOracle}
+variable {reuse : FirTalos.Concrete.Hosting} {services : HostServices} {tgt : TargetOracle}
   {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {src : Spec.ExternalOracle .bits32}
 
@@ -189,7 +189,7 @@ namespace FirTalos.ExportRoutingRefinement
 open Lean Fir.LeanIR Fir.Wasm Fir.Wasm.Emit.CachedExport Fir.Compiler Fir.Compiler.Contract
 open FirTalos.HostedSteps FirTalos.TailCallRefinement FirTalos.HostedTrace
 
-variable {reuse : Bool} {services : HostServices} {tgt : TargetOracle}
+variable {reuse : FirTalos.Concrete.Hosting} {services : HostServices} {tgt : TargetOracle}
   {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {src : Spec.ExternalOracle .bits32} {init : TargetInit}
   {art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry}
@@ -219,7 +219,7 @@ theorem RawMatch.retimed {post old : RawTargetBehavior}
 
 /-- Behavior of the original rows with the dispatch plan computed from
 the original module and the export requests. -/
-def ProtocolBehaves (reuse : Bool) (services : HostServices) (tgt : TargetOracle)
+def ProtocolBehaves (reuse : FirTalos.Concrete.Hosting) (services : HostServices) (tgt : TargetOracle)
     (m : Fir.Wasm.Module) (entries : Array Name) (pre : AdaptedModule)
     (symbol : HostedExport) (init : TargetInit) (out : TargetBehavior) : Prop :=
   ∃ raw, protocolInstanceFromIn reuse (plan m entries) m pre.wasmModule
@@ -244,7 +244,7 @@ theorem Reordered.behaviors (reordered : Reordered art m n res)
 /-- For any compiled entry, both directions and the comparison of any two
 given runs hold for the actual target service. The theorem uses neither a
 second compilation of the source nor an assumption about the linked code. -/
-theorem compiled_behaviors (reuse : Bool)
+theorem compiled_behaviors (reuse : FirTalos.Concrete.Hosting)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
     ∃ m pre, Fir.Wasm.lower mod.program = .ok m ∧ validateModule m = .ok () ∧
@@ -266,7 +266,7 @@ theorem compiled_behaviors (reuse : Bool)
 the plain lowering to the actual public export. Both hypotheses concern
 runs before either transformation. The proof obtains each final exhaustion
 cut from the reached import, independently of the earlier step number. -/
-theorem compiled_meetsContract_of_protocol {reuse : Bool}
+theorem compiled_meetsContract_of_protocol {reuse : FirTalos.Concrete.Hosting}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop)

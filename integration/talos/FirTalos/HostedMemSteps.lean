@@ -17,7 +17,7 @@ open private persistentPreserved_payload_literal from FirTalos.HostedGeneralLite
 open private PersistentPreserved persistentPreserved_alloc from FirTalos.HostedBalancedRC
 open private no_fields from FirTalos.HostedInline
 
-variable {reuse : Bool} {tables : ClosureTables} {m : AddrMap} {store : Wasm.Store Host}
+variable {guard : CallGuard} {reuse : FirTalos.Concrete.Hosting} {tables : ClosureTables} {m : AddrMap} {store : Wasm.Store Host}
 
 /-! ## Steps that allocate -/
 
@@ -32,7 +32,7 @@ variable {spell : Name → String} {source : Fir.Wasm.Module} {target : AdaptedM
   {ctx : Fir.Wasm.Context} {code : List Fir.Wasm.Instruction}
 
 /-- The two ends of `let d := …` when the value is a new object. `P` keeps what the case knows about the value. -/
-def LetEnds (reuse : Bool) (tables : ClosureTables) (target : AdaptedModule) (hosts : FirTalos.Concrete.ResolvedHosts)
+def LetEnds (reuse : FirTalos.Concrete.Hosting) (tables : ClosureTables) (target : AdaptedModule) (hosts : FirTalos.Concrete.ResolvedHosts)
     (fn : Fir.Wasm.Function) (cache : CacheProjection) (trap : Nat → Wasm.Store Host → HostedOutcome)
     (initial : StructuredWasmState Host) (store : Wasm.Store Host) (ls : Wasm.Locals) (outer : Wasm.Program)
     (wFrames : List StructuredWasmFrame) (am : AddrMap) (d : LCNF.LetDecl .impure) (tail : Spec.Code)
@@ -66,7 +66,7 @@ private theorem Allocated.ends {v : Spec.Value .bits32} {P : Spec.Value .bits32 
     (object : ∃ obj, v = .object obj) (known : P v) (persistent : PersistentPreserved rt.heap next.rt.heap)
     (ends : Allocated tables target hosts fn cache trap initial store ls outer wFrames m rt.heap next.rt.heap
       (Spec.boundScope sc d.fvarId v) finish) :
-    LetEnds true tables target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt next P finish := by
+    LetEnds (.lists guard) tables target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt next P finish := by
   rcases ends with ⟨out, heap, blocks, am', ext, rel, room, image, values, at_⟩ | failed
   · exact .inl ⟨v, out, { heap with released := blocks }, am', state, object, known, persistent, ext, rel.toMem, room,
       image, values, at_⟩
@@ -128,7 +128,7 @@ theorem ctor_ends {entry : Name} {input : SourceInput} {n : Nat} {info : LCNF.Ct
     LetEnds reuse tables target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt next
       (fun _ => True) (time + (raw.size + 2)) := by
   cases reuse
-  · simpa only [LetEnds, MemRel, true_and] using
+  · simpa only [LetEnds, MemRel, Hosting.reuses, true_and] using
       refCtor_step_exec_frames_budget accepted admissible entryArgs owned reached ctor ref step compiled emitted image
         adapted resolved rel.heap targetAt
   · obtain ⟨xs, state, ends⟩ := ctor_allocated accepted admissible entryArgs owned reached ctor ref step compiled
@@ -145,14 +145,14 @@ theorem _root_.Fir.Compiler.Primitives.MemRel.enum {h : Spec.Heap .bits32} {info
         (Word32.encodeImmediate info.cidx bound)).toLaneValue] (clearFailure store) := by
   cases reuse
   · exact ⟨_, rfl, enum_call tag bound store kind⟩
-  · obtain ⟨f, selected, run⟩ := ctor_host (info := info) (kinds := #[]) kind (fields := []) rfl
+  · obtain ⟨f, selected, run⟩ := ctor_host (info := info) (kinds := #[]) kind (fields := []) rfl rel.toStore
     refine ⟨f, selected, ?_⟩
     obtain ⟨size, usize, ssize⟩ := no_fields tag
     change info.cidx ≤ maxImmediatePayload at bound
     have fits : Spec.layoutFits .bits32 .leanC info := by simp [Spec.layoutFits, tag, bound]
     have u32 : info.cidx < UInt32.size := Nat.lt_of_le_of_lt bound (by decide)
     have u64 : info.cidx < UInt64.size := Nat.lt_of_le_of_lt bound (by decide)
-    refine (run store).trans (tagged_step rel.toStore fun s => ?_)
+    refine run.trans (tagged_step rel.toStore fun s => ?_)
     simp [allocateConstructor, size, usize, ssize, fits, uint32Field, u32, UInt32.toNat_ofNat_of_lt' u32,
       UInt64.toNat_ofNat_of_lt' u64, encodeTagged, bound, bind, Except.bind]
 

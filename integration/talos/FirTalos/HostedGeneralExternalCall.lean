@@ -335,20 +335,24 @@ private theorem reuseStep?_preserves_externals {op : RuntimeOp}
       all_goals first | cases hRet | exact (releaseStep_preserves_externals hRet).trans rfl
   | _ => simp [FirTalos.Concrete.reuseStep?] at hReuse
 
-private theorem hostFnIn?_preserves_externals {reuse : Bool} {op : RuntimeOp} {hf : Wasm.HostFn Host}
+private theorem hostFnIn?_preserves_externals {reuse : FirTalos.Concrete.Hosting} {op : RuntimeOp} {hf : Wasm.HostFn Host}
     (hSel : FirTalos.Concrete.hostFnIn? reuse op = some hf) : HostPreservesExternals hf := by
   cases reuse with
-  | false => exact hostFn?_preserves_externals hSel
-  | true =>
-      simp only [FirTalos.Concrete.hostFnIn?, Option.map_eq_some_iff] at hSel
+  | frontier => exact hostFn?_preserves_externals hSel
+  | lists guard =>
+      simp only [FirTalos.Concrete.hostFnIn?, FirTalos.Concrete.reusingFn?, Option.map_map, Option.map_eq_some_iff] at hSel
       obtain ⟨f0, hF0, rfl⟩ := hSel
+      intro before args vals after hRet
+      replace hRet := (Hosting.wrap_returns (guard := guard) hRet).2
       cases hR : FirTalos.Concrete.reuseStep? op with
-      | none => exact hostFn?_preserves_externals hF0
+      | none =>
+          rw [hR] at hRet
+          exact hostFn?_preserves_externals hF0 hRet
       | some invFn =>
-          intro before args vals after hRet
+          rw [hR] at hRet
           exact reuseStep?_preserves_externals hR hRet
 
-private theorem resolvedHosts_preserves_externals {reuse : Bool}
+private theorem resolvedHosts_preserves_externals {reuse : FirTalos.Concrete.Hosting}
     {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
     ∀ {idx : Nat} {hf}, hosts.env.funcs[idx]? = some hf → HostPreservesExternals hf := by
@@ -394,7 +398,7 @@ private theorem resolvedHosts_preserves_externals {reuse : Bool}
 
 /-- Every live step of `returnMachine` under resolved hosts (with or without reuse)
 preserves `store.host.externals`. -/
-theorem returnMachine_step_preserves_externals {reuse : Bool}
+theorem returnMachine_step_preserves_externals {reuse : FirTalos.Concrete.Hosting}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts} {cache : CacheProjection}
     {trap : Nat → Wasm.Store Host → HostedOutcome}
@@ -474,7 +478,7 @@ theorem returnMachine_step_preserves_externals {reuse : Bool}
     · cases hStep
 
 /-- Any reachable `returnMachine` state inherits `initial.store.host.externals`. -/
-theorem returnMachine_atTime_preserves_externals {reuse : Bool}
+theorem returnMachine_atTime_preserves_externals {reuse : FirTalos.Concrete.Hosting}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts} {cache : CacheProjection}
     {trap : Nat → Wasm.Store Host → HostedOutcome}
@@ -1606,7 +1610,7 @@ private theorem liveMapped_post_merge
     exact hHeapNew.1.disjoint l₁ l₂ c₁ c₂ addr1 addr2 h₁ h₂ hNe hAt1 hLive1 hAt2 hLive2
       hMap1 hMap2 hR1 hR2
 
-private theorem resolvedExternalImportAt_in {reuse : Bool}
+private theorem resolvedExternalImportAt_in {reuse : FirTalos.Concrete.Hosting}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {index : Nat} {sourceImport : Fir.Wasm.Import} {declaration : Name}
@@ -1640,7 +1644,7 @@ private theorem resolvedExternalImportAt_in {reuse : Bool}
   · simp [FirTalos.Concrete.ResolvedHosts.env, hostAt, function, typesEq,
       resultKindEq, externalOperationOfImport]
 
-private theorem externalImport_oracle_error_atTime_in {reuse : Bool}
+private theorem externalImport_oracle_error_atTime_in {reuse : FirTalos.Concrete.Hosting}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
@@ -1684,7 +1688,7 @@ private theorem externalImport_oracle_error_atTime_in {reuse : Bool}
   simp only [returnMachine, targetStepWithTerminal, imported, failed]
   rfl
 
-private theorem liveMapped_restrict_args_in {reuse : Bool}
+private theorem liveMapped_restrict_args_in {reuse : FirTalos.Concrete.Hosting}
     {tables : ClosureTables} {mod : Spec.Module} {rt : Spec.Runtime .bits32}
     {caller : Spec.Roots} {q : Spec.Request .bits32}
     {mem : MemoryState} {am : AddrMap} {cs : Array ConcreteValue}
@@ -1701,7 +1705,7 @@ private theorem liveMapped_restrict_args_in {reuse : Bool}
   intro loc hPt
   exact owns.rootsLive _ (requestRoots_contains_arg_loc hLen (Array.getElem_mem h2) hPt)
 
-private theorem liveMapped_post_merge_in {reuse : Bool}
+private theorem liveMapped_post_merge_in {reuse : FirTalos.Concrete.Hosting}
     {tables : ClosureTables} {mod : Spec.Module} {rt : Spec.Runtime .bits32}
     {caller : Spec.Roots} {q : Spec.Request .bits32}
     {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
@@ -1724,8 +1728,8 @@ private theorem liveMapped_post_merge_in {reuse : Bool}
     liveMapped_post_merge hLen owns fields post hHeapOld.heap hExtLive hHeapNew.live hValLive
   refine ⟨hExt, ?_, hVal'⟩
   cases reuse with
-  | false => exact hHeap'
-  | true =>
+  | frontier => exact hHeap'
+  | lists _ =>
       refine ⟨hHeap', hHeapNew.2.fits, hHeapNew.2.apart, ?_⟩
       intro b hb l cell a hdr hAt hLive hMap hRead
       obtain ⟨addrLive, hMapLive, _, _⟩ := hHeapNew.1.1.live l cell hAt hLive
@@ -1806,15 +1810,15 @@ structure OrdinaryExternalServiceLaw (services : HostServices) (mod : Spec.Modul
             .exhausted runtime.trace runtime.world { witness with stepIndex := stepIdx }
 
 /-- Uniform service contract for `panicCore` declarations (`Spec.isPanicCore req.name attr = true`),
-polymorphic over `{reuse : Bool}` (`MemRel reuse tables`).
+polymorphic over `{reuse : FirTalos.Concrete.Hosting}` (`MemRel reuse tables`).
 Generalized beyond `HostedPanicAdvance.PanicCoreServiceLaw`:
 1. Supports any declaration with `Spec.isPanicCore name attr = true` (including
    `@[extern "lean_panic_fn_borrowed"]`),
 2. Works directly under `WithinBudget` (requiring only `mem.heapCursor ≤ runtime.heap.heapCursor`
    or `WithinCharge mem nextHeap`, so prior external calls with `traceBytes > 0` are preserved!),
-3. Preserves `MemRel reuse tables` (including `Blocks mem.released` when `reuse = true`). -/
+3. Preserves `MemRel reuse tables` (including `Blocks mem.released` when `reuse = .lists _`). -/
 structure PanicCoreReporterLaw (services : HostServices) (mod : Spec.Module)
-    (tables : ClosureTables) (tgt : TargetOracle) (reuse : Bool := false) : Prop where
+    (tables : ClosureTables) (tgt : TargetOracle) (reuse : FirTalos.Concrete.Hosting := .frontier) : Prop where
   reportCall : ∀ (decl : Spec.Decl) (attr : ExternAttrData) (req : ConcreteExternalRequest)
       (runtime : ConcreteRuntimeState) (am : AddrMap)
       (sourceHeap retainedHeap nextHeap : Spec.Heap .bits32)
@@ -1859,7 +1863,7 @@ structure HostedExternalCallContext
     (CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop)
     (budgetGuard : Prop)
     (input : SourceInput) (init : TargetInit) (am0 : AddrMap)
-    (initial : StructuredWasmState Host) (reuse : Bool := false) : Prop where
+    (initial : StructuredWasmState Host) (reuse : FirTalos.Concrete.Hosting := .frontier) : Prop where
   /-- Every `.extern` declaration in `mod.program` is present in `art.symbolic.imports`.
       Discharged unconditionally for compiled artifacts by `ExternalImportMap.of_compiled`. -/
   externalImports : ExternalImportMap mod art
@@ -3245,7 +3249,7 @@ set_option maxHeartbeats 1600000 in
 default for an erased return. This statement concerns those local
 hypotheses without assuming Tier 1 acceptance, which would exclude the
 call. The main simulation uses the checker exclusion directly. -/
-theorem panicCore_externalCall_outcome {reuse : Bool}
+theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -3855,7 +3859,7 @@ set_option maxHeartbeats 1600000 in
 /-- Match pre-call faults, host refusal or panic, a reached resource limit,
 and successful imports. A successful import can still be followed by a
 source binding fault. In that case preserve the post-call observation. -/
-theorem ordinary_externalCall_outcome {reuse : Bool}
+theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -4431,7 +4435,7 @@ theorem ordinary_externalCall_outcome {reuse : Bool}
 
 /-- The checker rules out reached calls to a panic reporter. All other
 calls use the ordinary host service with the checked argument graph. -/
-theorem externalCall_obligation {reuse : Bool}
+theorem externalCall_obligation {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
