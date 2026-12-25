@@ -1,6 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.CacheArity
 import FirTalos.HostedProtocolColdFits
+import FirTalos.HostedNullaryContract
 
 /-!
 # Regular public entries through export routing and tail elimination
@@ -132,11 +133,7 @@ private theorem regular_protocol
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache : CacheLayout mod before (cachedDeclarationNames mod.program) := by
-    refine ⟨rowsN, ?_⟩
-    intro name _ slot _ index
-    obtain ⟨bound, same, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp index
-    exact noGround _ (beq_iff_eq.mp same ▸ Array.getElem_mem bound)
+  have cache := rowsN.withSlotPolicy noGround
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel reuse (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -212,5 +209,81 @@ theorem compiled_meetsContract_of_regular_protocol
       (both m pre lower valid layout input init legal start).1)
     (fun m pre lower valid layout input init legal start =>
       (both m pre lower valid layout input init legal start).2)
+
+open private checkedParamRows from FirTalos.HostedBackend
+
+/-- The lookup ABI, whether hosted or decoded, rules out void. The same
+compiled row rules out an external declaration. -/
+theorem compiled_nonvoid_entry
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    {abi : HostedAbi} (source : sourceEntryAbi? mod.program entry = some abi)
+    (result : abi.results ≠ []) :
+    ∃ d b t, mod.program.findDecl? entry = some d ∧ d.value = .code b ∧
+      ImpureType.ofExpr? d.type = some t ∧ t ≠ .void := by
+  have checked := (accepted_start accepted).1
+  obtain ⟨_, d, raw, found, made, _⟩ := hostedCompiled_origin h checked
+  have member : d ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  obtain ⟨t, _, repr, _⟩ := (Spec.checkModule_sound checked).typed.declarations d member
+  cases code : d.value with
+  | extern _ =>
+    simp only [lowerDecl, lowerDeclWithClosureCandidates, code, pure, Except.pure,
+      Except.ok.injEq] at made
+    cases made
+  | code body =>
+    refine ⟨d, body, t, found, code, repr, ?_⟩
+    intro void
+    subst t
+    have none : Fir.Wasm.abiKind? d.type = .ok none := by
+      simpa [Fir.Wasm.impureTypeToAbiKind?] using
+        Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void repr
+    unfold sourceEntryAbi? at source
+    rw [found] at source
+    cases rows : checkedParamRows mod.program d d.params.toList with
+    | error => simp [rows, Except.toOption] at source
+    | ok ps =>
+      simp [rows, Except.toOption, Fir.Wasm.effectiveDeclarationResultKind?, none,
+        Fir.Wasm.resultKinds, bind, Except.bind, pure, Except.pure] at source
+      exact result (congrArg Wasm.FuncType.results source.symm)
+
+/-- A regular export or a requested export with a slot, for both hosting
+modes. The checked module and the public ABI determine the declaration,
+its parameters, its result representation and the correct entry path. -/
+theorem compiled_meetsContract_of_nonvoid_protocol
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
+    (accepted : Accepted mod entry)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (relatedHost : OracleRel mod
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    (covered : (mod.metaOf entry).initClass = .regular ∨
+      (entry ∈ entries ∧ entry ∈ instanceSlots art.artifact))
+    (result : (art.abi : HostedAbi).results ≠ [])
+    (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
+      route m entries = .ok n →
+      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+    MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
+  obtain ⟨d, body, t, found, code, repr, kept⟩ := compiled_nonvoid_entry art accepted
+    (hostedBackend_abi art (accepted_start accepted).1) result
+  cases empty : d.params.isEmpty with
+  | false =>
+    exact compiled_meetsContract_of_regular_protocol art src tgt accepted noGround admissible
+      relatedHost found (regular_of_nonempty_params accepted found empty) code repr kept adaptable
+  | true =>
+    have nullary : d.params = #[] := by simpa using empty
+    obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted found nullary
+    obtain ⟨request, slotted⟩ := covered.resolve_left (by
+      intro eq
+      rw [eq] at kind
+      simp at kind)
+    have mem : entry ∈ cachedDeclarationNames mod.program := by
+      unfold instanceSlots at slotted
+      rwa [cacheDeclarationNames art.artifact, hostedArtifact_initializers_eq art.compiled,
+        Array.mem_toList_iff] at slotted
+    have lazy := (kind.resolve_left (noGround _ mem)).1
+    exact compiled_meetsContract_of_closedLazy_cold_closed art src tgt request accepted
+      noGround admissible relatedHost slotted found nullary repr lazy code kept adaptable
 
 end FirTalos.HostedSteps

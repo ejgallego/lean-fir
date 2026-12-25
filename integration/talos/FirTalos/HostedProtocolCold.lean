@@ -46,8 +46,8 @@ routed module `n` (`CachedExport.route m entries = .ok n`).
 ## Explicit Audit of Remaining Premises vs `HostedProtocolWarm`
 Beyond `compiled_meetsContract_of_closedLazy_cold` (and distinct `coldFits`),
 this module takes only 5 explicit premises:
-1. `noGround : NoSimpleGround mod` — required by `HostedGeneralSimulation`
-   (separate source-to-source pass for `simpleGround`).
+1. Cache discovery must omit simple ground names. Ground declarations
+   without a cache slot are allowed.
 2. `admissible : Spec.ExternalOracle.Admissible mod src` — supplied by `Contract.Correct`.
 3. `relatedHost : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt`
    — supplied by `Contract.Correct`.
@@ -678,6 +678,17 @@ private theorem routed_artN_protocolBehaves_iff
     exact ⟨raw, (hRawIff raw).mp hRaw, rfl⟩
   · rintro ⟨raw, hRaw, rfl⟩
     exact ⟨raw, (hRawIff raw).mpr hRaw, rfl⟩
+
+/-- A cache policy is needed only for names selected by cache discovery.
+A declaration outside the table cannot be reached through a cache slot. -/
+theorem CacheRows.withSlotPolicy {mod : Spec.Module} {art : HostedArtifact} {names : Array Name}
+    (rows : CacheRows mod art names)
+    (noGround : ∀ n ∈ names, (mod.metaOf n).initClass ≠ .simpleGround) :
+    CacheLayout mod art names := by
+  refine ⟨rows, ?_⟩
+  intro name _ slot _ index
+  obtain ⟨bound, same, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp index
+  exact noGround _ (beq_iff_eq.mp same ▸ Array.getElem_mem bound)
 
 private theorem routed_artN_cacheRows
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -2297,7 +2308,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -2357,8 +2368,8 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     simpa [hTablesArt] using relatedHost
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
     (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := False)
-    accepted noGround admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
-    legal.trace legal.args legal.owned start.1 hRelN hRowsN hImageN' hMiss
+    accepted admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
+    legal.trace legal.args legal.owned start.1 hRelN (hRowsN.withSlotPolicy noGround) hImageN' hMiss
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := False)
     (init := init) (am0 := start.2.choose)
     (entryFn := s.entry artN.adapted.wasmModule.imports.length)
@@ -2393,7 +2404,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)

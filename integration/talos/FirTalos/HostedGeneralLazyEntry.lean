@@ -463,7 +463,6 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -479,7 +478,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     (hWorld : init.world = input.rt.world)
     (related : StateRel (MemRel reuse (ClosureTables.ofModule art.symbolic))
       am0 input.rt init.state input.base init.hostAddrs)
-    (rows : CacheRows mod art (cachedDeclarationNames mod.program))
+    (layout : CacheLayout mod art (cachedDeclarationNames mod.program))
     (image : InstanceImage art init am0 input.rt.globals
       (initializeInstance art init (services.externals tgt)))
     (hMiss : input.rt.globals.lookup entry = none) :
@@ -666,7 +665,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     worldEq := hStoreWorld.trans hWorld
     hiddenWorld := hHiddenWorld
     cachesRel := image
-    cacheLayout := rows.withPolicy noGround
+    cacheLayout := layout
     genuineLift := fun hGen0 hPres =>
       genuineLift_of_atTime accepted entryArgs owned admissible hSource2 hGen0 hPres
     amExt := .refl am0
@@ -710,8 +709,8 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
     (hMiss : input.rt.globals.lookup entry = none) :
     let st0 := entry_simStateRel_of_closedLazy_miss (hosts := hosts) (services := services)
       (oracle := oracle) (tgt := tgt) (budgetGuard := budgetGuard)
-      accepted noGround admissible found nullary declTy lazy declCode routed eval
-      hTrace entryArgs owned hWorld related rows image hMiss
+      accepted admissible found nullary declTy lazy declCode routed eval
+      hTrace entryArgs owned hWorld related (rows.withPolicy noGround) image hMiss
     st0.sFrames = [.cache entry] ∧
     st0.restWasm =
       [.call 1 [] (entryLocals (s.entry art.adapted.wasmModule.imports.length) init)
@@ -776,8 +775,8 @@ theorem routed_closedLazy_refines
   | none =>
       let st0 := entry_simStateRel_of_closedLazy_miss (hosts := hosts) (services := services)
         (oracle := oracle) (tgt := tgt) (budgetGuard := budgetGuard)
-        accepted noGround admissible found nullary declTy lazy declCode routed eval
-        legal.trace legal.args legal.owned hWorld related rows image hLook
+        accepted admissible found nullary declTy lazy declCode routed eval
+        legal.trace legal.args legal.owned hWorld related (rows.withPolicy noGround) image hLook
       exact general_refines_artifact art expSym abi accepted admissible resolved
         routed.publicRow services tgt ordinary trapTrace legal related image.initialReady
         st0 (openObsOnMiss hLook) run
@@ -834,8 +833,8 @@ theorem routed_closedLazy_noExhaustion
   | none =>
       let st0 := entry_simStateRel_of_closedLazy_miss (hosts := hosts) (services := services)
         (oracle := frugalOracle) (tgt := tgt) (budgetGuard := budgetGuard)
-        accepted noGround admissible found nullary declTy lazy declCode routed eval
-        hTrace entryArgs owned hWorld related rows image hLook
+        accepted admissible found nullary declTy lazy declCode routed eval
+        hTrace entryArgs owned hWorld related (rows.withPolicy noGround) image hLook
       exact general_noExhaustion art expSym accepted admissible resolved routed.publicRow
         services tgt hTrace entryArgs owned hGuard hWithin hSmall image.initialReady
         st0 (openObsOnMiss hLook) exhausted

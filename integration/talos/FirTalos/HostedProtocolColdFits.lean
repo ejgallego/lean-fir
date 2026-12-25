@@ -61,7 +61,7 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -117,8 +117,8 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
     simpa [hTablesArt] using hFrugal
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
     (services := hostedServices) (oracle := source) (tgt := tgt) (budgetGuard := True)
-    accepted noGround hHosts.admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
-    legal.trace legal.args legal.owned start.1 hRelN hRowsN hImageN' hMiss
+    accepted hHosts.admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
+    legal.trace legal.args legal.owned start.1 hRelN (hRowsN.withSlotPolicy noGround) hImageN' hMiss
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := True)
     (init := init) (am0 := start.2.choose)
     (entryFn := s.entry artN.adapted.wasmModule.imports.length)
@@ -146,7 +146,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -247,7 +247,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)

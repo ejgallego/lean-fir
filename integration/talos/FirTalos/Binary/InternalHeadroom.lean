@@ -280,8 +280,6 @@ theorem binaryMeetsContract_internal_regular
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
 
-open private checkedParamRows from FirTalos.HostedBackend
-
 /-- A nonempty decoded result list selects a non-void source declaration.
 The source function is recovered from actual export lookup, and the
 typed binary lookup checks the signature of that very row. -/
@@ -297,7 +295,7 @@ theorem internal_entry {mod : Spec.Module} {entry : Name}
     typedExportLookup artifact.compiled
   have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   have checked := (accepted_start accepted).1
-  obtain ⟨⟨i, f, row, name, _, _, source⟩, d, raw, found, made, _⟩ :=
+  obtain ⟨⟨i, f, row, name, _, _, source⟩, _, _, _, _, _⟩ :=
     hostedCompiled_origin h checked
   rw [same] at row
   obtain ⟨_, lookup⟩ := Binary.CompiledAbi.entry_type (compileBinaryArtifact_source ok)
@@ -308,25 +306,7 @@ theorem internal_entry {mod : Spec.Module} {entry : Name}
   have abi : (artifact.abi : HostedAbi) = symbolicFunctionAbi f :=
     congrArg Prod.snd (Option.some.inj lookup)
   rw [← abi] at source
-  have member : d ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  obtain ⟨t, _, repr, _⟩ := (Spec.checkModule_sound checked).typed.declarations d member
-  rcases FirTalos.Renaming.function_row made with ⟨_, _, no⟩ | ⟨body, _, code, _⟩
-  · cases no
-  refine ⟨d, body, t, found, code, repr, ?_⟩
-  intro void
-  subst t
-  have none : Fir.Wasm.abiKind? d.type = .ok none := by
-    simpa [Fir.Wasm.impureTypeToAbiKind?] using
-      Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void repr
-  unfold sourceEntryAbi? at source
-  rw [found] at source
-  cases rows : checkedParamRows mod.program d d.params.toList with
-  | error => simp [rows, Except.toOption] at source
-  | ok ps =>
-    simp [rows, Except.toOption, Fir.Wasm.effectiveDeclarationResultKind?, none,
-      Fir.Wasm.resultKinds, bind, Except.bind, pure, Except.pure] at source
-    exact result (congrArg Wasm.FuncType.results (Option.some.inj source).symm)
+  exact compiled_nonvoid_entry h accepted source result
 
 /-- The binary contract also applies when the first tail pass changes
 the code. Neither oracle has any obligations. It suffices to adapt the intermediate module. The compiler
