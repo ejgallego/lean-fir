@@ -75,7 +75,7 @@ theorem rawAt_pass_resolved (refined : ∀ f, Refined f (g f)) (passed : after.s
   have adapted := before.adaptedFromSource
   have L := adapted_linked refined adapted adapted' resolved resolved'
   have run₀ := run'
-  unfold rawAt at run run'
+  unfold rawAt rawAtIn at run run'
   simp only [resolved, resolved'] at run run'
   cases found : before.symbolic.functions[symbol.sourceIndex]? with
   | none =>
@@ -94,7 +94,7 @@ theorem rawAt_pass_resolved (refined : ∀ f, Refined f (g f)) (passed : after.s
       (tagged_drops adapted resolved empty (tagged found a))).1 out run
     have : old = filterMapEvents (services.observe oracle) init.world out' := by
       refine rawAt_unique run₀ ?_
-      unfold rawAt
+      unfold rawAt rawAtIn
       simp only [resolved, a]
       exact ⟨out', run₁, rfl⟩
     subst this
