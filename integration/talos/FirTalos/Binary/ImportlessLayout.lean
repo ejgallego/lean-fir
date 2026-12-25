@@ -1,5 +1,5 @@
 import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.HelperStays
+import FirTalos.Binary.TailStable
 import FirTalos.HostedGeneralEntry
 import Fir.Compiler.CacheArity
 
@@ -90,9 +90,6 @@ private theorem installed {m p : Mod} {d : ResidentPanicReport.Descriptor}
   cases ‹(Except.ok m : Except ResidentPanicReport.Error _) = .ok _›
   exact ⟨rfl, fun f mem => Array.mem_append_left _ mem⟩
 
-/-- The second tail call pass has no direct self call left to rewrite. -/
-def TailStable (f : Fn) : Prop := containsDirectSelfTailCall f f.body = false
-
 private theorem tail_fixed {f g : Fn} (k : Kept keep f g) (stable : TailStable f) :
     (TailCall.rewriteFunction g).1 = g := by
   have h : containsDirectSelfTailCall g g.body = false := by
@@ -152,8 +149,8 @@ theorem compiled_link {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art
   exact mapError_ok link
 
 /-- With no imported calls or lazy slots, the linker supplies the entire
-layout on the emitted instruction fragment stable under the second tail
-pass. Pruning need only preserve the functions the linker keeps. -/
+layout on the emitted instruction fragment. The compiler ensures that
+the second tail pass is inert. Pruning need only preserve retained functions. -/
 theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {w : Wasm.Module}
     (ok : compileBinaryArtifact p entries = .ok art)
@@ -161,7 +158,7 @@ theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Arr
     (empty : art.source.initializers = #[])
     (bare : art.source.imports = #[])
     (program : ∀ f ∈ (BinaryNames.prepare art.source).functions,
-      emitted f.body = true ∧ TailStable f) :
+      emitted f.body = true) :
     ∃ c ρ, Layout (BinaryNames.prepare art.source) art.linked c ρ := by
   obtain ⟨d, linked⟩ := compiled_link ok
   obtain ⟨p, s, install, front, c, ρ, shape⟩ := link_shape rfl linked
@@ -173,14 +170,15 @@ theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Arr
       ((∃ g ∈ art.linked.functions, g.name = f.name) →
         ∃ g ∈ art.linked.functions, Placed c ρ f g) := by
     obtain ⟨g, atG, k⟩ := front.internal (unchanged.trans (init empty))
-      (sub f mem) (rows.noRuntime none mem) (program f mem).2
+      (sub f mem) (rows.noRuntime none mem) (Stability.prepared_stable
+        (compileBinaryArtifact_source ok) bare mem)
     obtain ⟨stays, kept⟩ := shape g atG (by rw [k.name]; exact prepared_free mem)
     rw [k.name] at stays kept
     refine ⟨stays, fun found => ?_⟩
     obtain ⟨h, atH, placed⟩ := kept found
     exact ⟨h, atH, placed.afterKeep k⟩
   exact ⟨c, ρ, fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-    fun f mem => (program f mem).1, fun _ _ _ lt => by simp [none] at lt,
+    program, fun _ _ _ lt => by simp [none] at lt,
     (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
 
 end FirTalos.Linker
@@ -202,7 +200,7 @@ theorem binaryArtifactRefines_internal
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true ∧ Linker.TailStable f)
+      Linker.emitted f.body = true)
     (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
@@ -275,7 +273,7 @@ theorem binaryArtifactRefines_internal_regular
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true ∧ Linker.TailStable f)
+      Linker.emitted f.body = true)
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
     (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)

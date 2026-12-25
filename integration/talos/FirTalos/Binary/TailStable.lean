@@ -1,0 +1,470 @@
+import FirTalos.Binary.HelperStays
+import FirTalos.Binary.LinkerTable
+import FirTalos.Binary.BinaryNamesProgram
+
+/-!
+# Stability of the second self-tail pass
+
+A second pass can see a new tail call if the first makes an implicit
+return explicit. Lowered bodies end in an explicit terminator or a
+structured conditional. Replacing a tail call ends the list with a branch.
+Neither change can expose a call just before the optional extra return.
+-/
+
+set_option autoImplicit false
+open private zeroValue from Fir.Wasm.Emit.TailCall
+private theorem restart_zero (k : Fir.Wasm.AbiKind) (i : Fir.Wasm.Instruction)
+    (h : i ∈ zeroValue k) :
+    (∃ t v, i = .i32Const t v) ∨ (∃ t v, i = .i64Const t v) ∨
+      i = .f64Const 0 ∨ i = .f32ReinterpretI32 .float32 := by
+  cases k <;> simp [zeroValue] at h <;> rcases h with (rfl | rfl) <;> simp
+
+namespace FirTalos.Linker
+
+open Lean (Name FVarId)
+open Lean.Compiler Fir.LeanIR Fir.Wasm.Emit
+open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
+  rewriteInstructions rewriteInstruction localInitializations parameterAssignments
+  restartInstructions functionBodyFallsThrough freshLoopLabel sameFVar
+  from Fir.Wasm.Emit.TailCall
+
+/-- The second tail call pass has no direct self call left to rewrite. -/
+def TailStable (f : Fn) : Prop := containsDirectSelfTailCall f f.body = false
+
+namespace Stability
+
+variable {f : Fn} {i : Ins} {p q : List Ins} {l : FVarId}
+
+private def Last : Ins → Prop
+  | .ret | .br _ | .unreachable | .ifElse .. => True
+  | _ => False
+
+private def Ends (p : List Ins) : Prop := ∃ xs i, p = xs ++ [i] ∧ Last i
+
+private theorem Ends.append (h : Ends p) (pre : List Ins) : Ends (pre ++ p) := by
+  obtain ⟨xs, i, rfl, hi⟩ := h
+  exact ⟨pre ++ xs, i, by rw [List.append_assoc], hi⟩
+
+private theorem Ends.cons (h : Ends p) (i : Ins) : Ends (i :: p) := h.append [i]
+
+private theorem Ends.cases (h : Ends (i :: p)) : (p = [] ∧ Last i) ∨ Ends p := by
+  obtain ⟨xs, j, eq, hj⟩ := h
+  cases xs with
+  | nil => cases eq; exact .inl ⟨rfl, hj⟩
+  | cons k xs => exact .inr ⟨xs, j, (List.cons.inj eq).2, hj⟩
+
+private def Quiet (f : Fn) (p : List Ins) : Prop :=
+  containsDirectSelfTailCall f p = false
+
+private theorem quiet_cons (a : instructionContainsDirectSelfTailCall f i = false)
+    (b : Quiet f p)
+    (two : ∀ n, i = .call (.declaration n) → p = [.ret] → (n == f.name) = false)
+    (four : ∀ n x y, i = .call (.declaration n) →
+      p = [.localSet x, .localGet y, .ret] →
+      (n == f.name && sameFVar x y && f.results.size == 1) = false) :
+    Quiet f (i :: p) := by
+  unfold Quiet containsDirectSelfTailCall
+  split
+  · next eq => cases eq; exact two _ rfl rfl
+  · next eq => cases eq; exact four _ _ _ rfl rfl
+  · next eq => cases eq; rw [a, b]; rfl
+  · rfl
+
+private def PlainInit (i : Ins) : Prop :=
+  (∀ n, i ≠ .call (.declaration n)) ∧ ∀ f, instructionContainsDirectSelfTailCall f i = false
+
+private theorem init_quiet (h : ∀ i ∈ p, PlainInit i) (f : Fn) : Quiet f p := by
+  induction p with
+  | nil => rfl
+  | cons i p ih =>
+    obtain ⟨nc, ok⟩ := h i (by simp)
+    exact quiet_cons (ok _) (ih fun j mem => h j (List.mem_cons_of_mem _ mem))
+      (fun n e => (nc n e).elim) (fun n _ _ e => (nc n e).elim)
+
+private theorem restart_quiet (f : Fn) (l : FVarId) : Quiet f (restartInstructions f l) := by
+  apply init_quiet
+  intro i mem
+  simp only [restartInstructions, parameterAssignments, localInitializations, List.mem_append,
+    List.mem_map, List.mem_flatMap, List.mem_singleton] at mem
+  rcases mem with ((⟨x, _, rfl⟩ | ⟨⟨x, k⟩, _, mem⟩) | rfl)
+  · exact ⟨by simp, fun _ => rfl⟩
+  · split at mem
+    · simp only [List.mem_append, List.mem_singleton] at mem
+      rcases mem with hz | rfl
+      · rcases restart_zero _ _ hz with (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl | rfl) <;>
+          exact ⟨by simp, fun _ => rfl⟩
+      · exact ⟨by simp, fun _ => rfl⟩
+    · contradiction
+  · exact ⟨by simp, fun _ => rfl⟩
+
+private def Short : Ins → Prop
+  | .ret | .localSet _ | .localGet _ => True
+  | _ => False
+
+private structure Good (f : Fn) (p q : List Ins) : Prop where
+  quiet : Quiet f q
+  ends : Ends p → Ends q
+  reflect : (∀ i ∈ q, Short i) → q = p
+
+private structure GoodOne (f : Fn) (i j : Ins) : Prop where
+  quiet : instructionContainsDirectSelfTailCall f j = false
+  last : Last i → Last j
+  reflect : Short j → j = i
+  call : ∀ n, j = .call (.declaration n) → i = .call (.declaration n)
+
+private theorem restart_good (p : List Ins) (f : Fn) (l : FVarId) :
+    Good f p (restartInstructions f l) := by
+  refine ⟨restart_quiet f l, fun _ => ⟨_, .br l, rfl, trivial⟩, ?_⟩
+  intro h
+  exact False.elim (h (.br l) (by simp [restartInstructions]))
+
+private theorem good_cons {j : Ins} (a : GoodOne f i j) (b : Good f p q)
+    (two : ∀ n, i = .call (.declaration n) → p ≠ [.ret])
+    (four : ∀ n x y, i = .call (.declaration n) → p ≠ [.localSet x, .localGet y, .ret])
+    (nil : p = [] → q = []) :
+    Good f (i :: p) (j :: q) := by
+  refine ⟨quiet_cons a.quiet b.quiet ?_ ?_, ?_, ?_⟩
+  · rintro n h rfl
+    have eq := b.reflect (by simp [Short])
+    exact (two n (a.call n h) eq.symm).elim
+  · rintro n x y h rfl
+    have eq := b.reflect (by simp [Short])
+    exact (four n x y (a.call n h) eq.symm).elim
+  · intro ends
+    rcases ends.cases with ⟨empty, last⟩ | rest
+    · rw [nil empty]; exact ⟨[], j, rfl, a.last last⟩
+    · exact (b.ends rest).cons j
+  · intro all
+    rw [a.reflect (all j (by simp)), b.reflect (fun k h => all k (List.mem_cons_of_mem _ h))]
+
+mutual
+private theorem rewritten (f : Fn) (l : FVarId) (p : List Ins) :
+    Good f p (rewriteInstructions f l (restartInstructions f l) p).1 := by
+  rw [rewriteInstructions.eq_def]
+  split
+  · split
+    · exact restart_good _ _ _
+    · next h =>
+      exact ⟨by unfold Quiet; rw [containsDirectSelfTailCall]; simpa using h, id, fun _ => rfl⟩
+  · split
+    · exact restart_good _ _ _
+    · next h =>
+      exact ⟨by unfold Quiet; rw [containsDirectSelfTailCall]; simpa using h, id, fun _ => rfl⟩
+  · next i p a b =>
+    exact good_cons (rewrittenOne f l i) (rewritten f l p)
+      (fun n h e => by cases h; cases e; exact a _ rfl rfl)
+      (fun n x y h e => by cases h; cases e; exact b _ _ _ rfl rfl)
+      (fun h => by cases h; rw [rewriteInstructions.eq_def])
+  · exact ⟨rfl, id, fun _ => rfl⟩
+termination_by sizeOf p
+decreasing_by
+  all_goals subst_vars
+  all_goals simp_wf
+  omega
+
+private theorem rewrittenOne (f : Fn) (l : FVarId) (i : Ins) :
+    GoodOne f i (rewriteInstruction f l (restartInstructions f l) i).1 := by
+  rw [rewriteInstruction.eq_def]
+  split
+  · next x p =>
+    exact ⟨by simp only [instructionContainsDirectSelfTailCall]; exact (rewritten f l p).quiet,
+      id, fun h => False.elim h, by simp⟩
+  · next x p =>
+    exact ⟨by simp only [instructionContainsDirectSelfTailCall]; exact (rewritten f l p).quiet,
+      id, fun h => False.elim h, by simp⟩
+  · next a b =>
+    refine ⟨?_, id, fun h => False.elim h, by simp⟩
+    simp only [instructionContainsDirectSelfTailCall, Bool.or_eq_false_iff]
+    exact ⟨(rewritten f l a).quiet, (rewritten f l b).quiet⟩
+  · next j h1 h2 h3 =>
+    refine ⟨?_, id, fun _ => rfl, fun _ => id⟩
+    rw [instructionContainsDirectSelfTailCall.eq_def]
+    split <;> simp_all
+termination_by sizeOf i
+decreasing_by
+  all_goals subst_vars
+  all_goals simp_wf
+  omega
+end
+
+private theorem parts (h : Quiet f (i :: p)) :
+    instructionContainsDirectSelfTailCall f i = false ∧ Quiet f p := by
+  unfold Quiet containsDirectSelfTailCall at h
+  split at h
+  · next e => cases e; exact ⟨rfl, rfl⟩
+  · next e => cases e; exact ⟨rfl, rfl⟩
+  · next e => cases e; exact Bool.or_eq_false_iff.mp h
+  · contradiction
+
+private theorem quiet_ret (h : Quiet f p) (ends : Ends p) : Quiet f (p ++ [.ret]) := by
+  induction p with
+  | nil => rfl
+  | cons i p ih =>
+    obtain ⟨a, b⟩ := parts h
+    rw [List.cons_append]
+    apply quiet_cons a
+    · rcases ends.cases with ⟨rfl, _⟩ | tail
+      · rfl
+      · exact ih b tail
+    · rintro n rfl eq
+      have empty : p = [] := List.append_cancel_right eq
+      subst p
+      rcases ends.cases with ⟨_, bad⟩ | ⟨xs, j, impossible, _⟩
+      · contradiction
+      · simp at impossible
+    · rintro n x y rfl eq
+      have pair : p = [.localSet x, .localGet y] := List.append_cancel_right eq
+      subst p
+      rcases ends.cases with ⟨bad, _⟩ | rest
+      · contradiction
+      rcases rest.cases with ⟨bad, _⟩ | rest
+      · contradiction
+      rcases rest.cases with ⟨_, bad⟩ | ⟨xs, j, impossible, _⟩
+      · contradiction
+      · simp at impossible
+
+private theorem tail_stable (f : Fn) (ends : Ends f.body) :
+    TailStable (TailCall.rewriteFunction f).1 := by
+  unfold TailCall.rewriteFunction
+  split
+  · next h => simpa [TailStable] using h
+  · let l := freshLoopLabel f
+    let body := (rewriteInstructions f l (restartInstructions f l) f.body).1
+    have ok : Quiet f body ∧ Ends body := ⟨(rewritten f l _).quiet, (rewritten f l _).ends ends⟩
+    let newBody := if functionBodyFallsThrough f then body ++ [.ret] else body
+    have inner : Quiet f newBody := by
+      unfold newBody
+      split
+      · exact quiet_ret ok.1 ok.2
+      · exact ok.1
+    have loop : Quiet f [.loop l newBody] :=
+      quiet_cons (by rw [instructionContainsDirectSelfTailCall]; exact inner)
+        rfl (by simp) (by simp)
+    change containsDirectSelfTailCall { f with body := [.loop l newBody] } [.loop l newBody] = false
+    rw [FirTalos.Binary.HelperStays.tail_congr (f := f) (g := { f with body := [.loop l newBody] }) rfl rfl]
+    exact loop
+
+open FirTalos.Renaming Fir.Wasm Fir.Compiler.Contract Fir.Compiler.Coverage
+open FirTalos.Correctness
+
+private theorem jump_ends {ctx : Context} {x : FVarId} {args : Array (LCNF.Arg .impure)}
+    (ok : compileJump ctx x args = .ok p) : Ends p := by
+  unfold compileJump at ok
+  split at ok
+  case h_2 => cases ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  obtain ⟨_, _, ok⟩ := ok_bind ok
+  cases ok
+  exact ⟨_, .br _, rfl, trivial⟩
+
+private theorem chain_ends {compile : LCNF.Code .impure → CompileM (List Ins)}
+    {mode : CaseDiscriminatorMode} {x : FVarId} {alts : List (LCNF.Alt .impure)}
+    (last : Ends p) (ok : compileCaseChainWithM compile mode x alts p = some (.ok q)) :
+    Ends q := by
+  induction alts generalizing q with
+  | nil => rw [compileCaseChainWithM.eq_def] at ok; cases ok; exact last
+  | cons a alts ih =>
+    rw [compileCaseChainWithM.eq_def] at ok
+    cases a with
+    | alt _ _ _ h => contradiction
+    | default c => exact ih ok
+    | ctorAlt i c =>
+      dsimp only at ok
+      split at ok
+      · obtain ⟨a, _, ok⟩ := core_bind ok
+        obtain ⟨b, _, ok⟩ := core_bind ok
+        cases ok
+        apply Ends.append
+        exact ⟨[_], .ifElse a b, rfl, trivial⟩
+      · cases ok
+
+private theorem core_ends (code : LCNF.Code .impure) {ctx : Context} {out : List Ins}
+    (ok : compileCodeCore ctx code = some (.ok out)) : Ends out := by
+  rw [compileCodeCore.eq_def] at ok
+  cases code with
+  | «fun» _ _ h => contradiction
+  | «let» d k | setTag _ _ k | del _ k =>
+    obtain ⟨_, _, ok⟩ := core_bind ok
+    obtain ⟨_, tail, ok⟩ := core_bind ok
+    cases ok
+    exact (core_ends k tail).append _
+  | jp d k =>
+    obtain ⟨_, _, ok⟩ := core_bind ok
+    obtain ⟨_, tail, ok⟩ := core_bind ok
+    cases ok
+    have := fun_sizeOf d k
+    exact (core_ends d.value tail).cons _
+  | jmp _ _ => exact jump_ends (lifted ok)
+  | cases cs =>
+    obtain ⟨fb, h, ok⟩ := core_bind ok
+    refine chain_ends ?_ ok
+    unfold compileCaseFallbackWithM at h
+    split at h
+    · next d found =>
+      have : sizeOf d < sizeOf (LCNF.Code.cases cs) :=
+        Nat.lt_trans (by simp_wf) (alt_sizeOf (List.mem_of_find?_eq_some found))
+      exact core_ends d h
+    · contradiction
+    · cases h; exact ⟨[], .unreachable, rfl, trivial⟩
+    · cases h; exact ⟨[], .unreachable, rfl, trivial⟩
+  | «return» _ =>
+    obtain ⟨_, _, ok⟩ := core_bind ok
+    cases ok
+    exact ⟨[_], .ret, rfl, trivial⟩
+  | unreach => cases ok; exact ⟨[], .unreachable, rfl, trivial⟩
+  | oset _ _ _ k | uset _ _ _ k | sset _ _ _ _ _ k =>
+    obtain ⟨_, _, ok⟩ := core_bind ok
+    obtain ⟨_, _, ok⟩ := core_bind ok
+    obtain ⟨_, tail, ok⟩ := core_bind ok
+    cases ok
+    exact (core_ends k tail).append _
+  | inc _ _ _ _ k | dec _ _ _ _ _ k =>
+    obtain ⟨_, tail, ok⟩ := core_bind ok
+    dsimp only at ok
+    split at ok
+    · cases ok; exact core_ends k tail
+    · obtain ⟨_, _, ok⟩ := core_bind ok
+      cases ok
+      exact (core_ends k tail).append _
+termination_by sizeOf code
+decreasing_by
+  all_goals subst code
+  all_goals first | assumption | decreasing_tactic
+
+private theorem lowered_ends {prog : ImpureProgram} {cached : Array Name}
+    {d : LCNF.Decl .impure}
+    (ok : lowerDeclWithClosureCandidates prog cached none d = .ok (some f)) :
+    Ends f.body := by
+  unfold lowerDeclWithClosureCandidates at ok
+  split at ok
+  · cases ok
+  · next c eq =>
+    obtain ⟨_, _, ok⟩ := ok_bind ok
+    obtain ⟨_, _, ok⟩ := ok_bind ok
+    obtain ⟨_, _, ok⟩ := ok_bind ok
+    dsimp only at ok
+    obtain ⟨_, code, ok⟩ := ok_bind ok
+    have ends := core_ends c (finishCompileResult_eq_ok_iff.mp code)
+    split at ok
+    · cases ok; exact ends
+    · split at ok
+      · cases ok; exact ends
+      · cases ok
+
+/-- The first pass already removes all direct self tails, including
+those under loops, blocks and both arms of any conditional. -/
+theorem lowered_stable {prog : ImpureProgram} {m : Mod}
+    (ok : lowerWithTailCalls prog = .ok m) (mem : f ∈ m.functions) : TailStable f := by
+  obtain ⟨raw, lower, valid⟩ := (lowerWithTailCalls_success_iff prog).mp ⟨m, ok⟩
+  have out := Except.ok.inj (ok.symm.trans (lowerWithTailCalls_eq_of_valid lower valid))
+  have rows : m.functions = raw.functions.map fun g => (TailCall.rewriteFunction g).1 := by rw [out]
+  rw [rows] at mem
+  obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
+  obtain ⟨_, _, made⟩ := (collected_array (lower_tables lower).1).1 _ atG
+  exact tail_stable _ (lowered_ends made)
+
+private theorem short_code {ρ : Name → Name}
+    (all : ∀ j ∈ renCode ρ p, Short j) : renCode ρ p = p := by
+  induction p with
+  | nil => exact renCode_nil ρ
+  | cons i p ih =>
+    rw [renCode_cons] at all ⊢
+    rw [ih (fun j h => all j (List.mem_cons_of_mem _ h))]
+    have ok := all _ (List.mem_cons_self ..)
+    by_cases flat : FirTalos.Renaming.flat i = true
+    · rw [renInstr_flat flat]
+    · cases i <;> first | exact absurd rfl flat | exact False.elim ok
+
+private theorem ren_call {ρ : Name → Name} {n : Name}
+    (h : renInstr ρ i = .call (.declaration n)) :
+    ∃ k, i = .call (.declaration k) ∧ ρ k = n := by
+  cases i with
+  | call t => cases t <;> simp [renInstr, renTarget] at h ⊢; exact h
+  | _ => cases h
+
+private def Reflects (ρ : Name → Name) (f : Fn) (p : List Ins) : Prop :=
+  ∀ n, .declaration n ∈ callees p → ρ n = ρ f.name → n = f.name
+
+private theorem Reflects.eq {ρ : Name → Name} {n : Name}
+    (h : Reflects ρ f [.call (.declaration n)]) :
+    (ρ n == (renFun ρ f).name) = (n == f.name) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+  exact ⟨h n (by simp [callees]), congrArg ρ⟩
+
+mutual
+private theorem ren_quiet (ρ : Name → Name) (p : List Ins)
+    (names : Reflects ρ f p) (h : Quiet f p) : Quiet (renFun ρ f) (renCode ρ p) := by
+  cases p with
+  | nil => rw [renCode_nil]; rfl
+  | cons i p =>
+    have one : Reflects ρ f [i] := fun n atI => names n
+      (by rw [callees_cons]; exact List.mem_append_left _ atI)
+    have rest : Reflects ρ f p := fun n atP => names n
+      (by rw [callees_cons]; exact List.mem_append_right _ atP)
+    obtain ⟨a, b⟩ := parts h
+    rw [renCode_cons]
+    refine quiet_cons (ren_quiet_one ρ i one a) (ren_quiet ρ p rest b) ?_ ?_
+    · intro n call eq
+      obtain ⟨k, rfl, rfl⟩ := ren_call call
+      have back := short_code (p := p) (ρ := ρ) (by rw [eq]; simp [Short])
+      cases back.symm.trans eq
+      rw [one.eq]
+      unfold Quiet at h
+      rw [containsDirectSelfTailCall] at h
+      exact h
+    · intro n x y call eq
+      obtain ⟨k, rfl, rfl⟩ := ren_call call
+      have back := short_code (p := p) (ρ := ρ) (by rw [eq]; simp [Short])
+      cases back.symm.trans eq
+      rw [one.eq]
+      unfold Quiet at h
+      rw [containsDirectSelfTailCall] at h
+      exact h
+termination_by sizeOf p
+
+private theorem ren_quiet_one (ρ : Name → Name) (i : Ins)
+    (names : Reflects ρ f [i]) (h : instructionContainsDirectSelfTailCall f i = false) :
+    instructionContainsDirectSelfTailCall (renFun ρ f) (renInstr ρ i) = false := by
+  cases i with
+  | block _ b | loop _ b =>
+    simp only [renInstr, instructionContainsDirectSelfTailCall] at h ⊢
+    exact ren_quiet ρ b (by simpa [Reflects, callees] using names) h
+  | ifElse a b =>
+    simp only [renInstr, instructionContainsDirectSelfTailCall, Bool.or_eq_false_iff] at h ⊢
+    simp only [Reflects, callees, List.append_nil] at names
+    exact ⟨ren_quiet ρ a (fun n mem => names n (List.mem_append_left _ mem)) h.1,
+      ren_quiet ρ b (fun n mem => names n (List.mem_append_right _ mem)) h.2⟩
+  | _ => rfl
+termination_by sizeOf i
+end
+
+private theorem reflects_reference {m : Mod} (valid : validateModule m = .ok ())
+    (bare : m.imports = #[]) (mem : f ∈ m.functions) :
+    Reflects (BinaryNames.reference m) f f.body := by
+  have ok := Fir.Wasm.validateFunction_ok_of_validateModule m f valid (by simpa using mem)
+  obtain ⟨_, _, _, checked, _⟩ := validateFunction_facts ok
+  intro n called eq
+  obtain ⟨_, sig⟩ := checked_calls checked _ called
+  obtain ⟨_, idx⟩ := resolved_of_signature ((checkIndex_signature m (.declaration n)).symm.trans sig)
+  obtain ⟨i, lt, name, _⟩ := defined_target idx (by simp [bare])
+  have src : f.name ∈ defined m := List.mem_map.mpr ⟨f, by simpa using mem, rfl⟩
+  have dst : n ∈ defined m := List.mem_map.mpr
+    ⟨m.functions[i], by simp, (CallTarget.declaration.inj name).symm⟩
+  rw [reference_defined src, reference_defined dst] at eq
+  exact binaryName_injective eq
+
+/-- Names of both the caller and the callee refer to definitions. Hence
+preparing the module for linking cannot turn a different call into a
+direct self call, even if an external name would collide. -/
+theorem prepared_stable {prog : ImpureProgram} {m : Mod}
+    (ok : lowerWithTailCalls prog = .ok m) (bare : m.imports = #[])
+    (mem : f ∈ (BinaryNames.prepare m).functions) : TailStable f := by
+  rw [prepare_eq, renMod_eq] at mem
+  obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
+  exact ren_quiet _ _ (reflects_reference (validateModule_of_lowerWithTailCalls_success ok)
+    bare atG) (lowered_stable ok atG)
+
+end Stability
+end FirTalos.Linker

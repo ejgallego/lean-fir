@@ -211,7 +211,7 @@ theorem compiled_not_exhausted
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (code : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      emitted f.body = true ∧ TailStable f)
+      emitted f.body = true)
     (rel : BinaryBlocks artifact.artifact blocks heap init.state.mem am)
     (tr : Array Observed) (w : Nat) (ev : ExhaustionWitness) :
     ¬ binaryRuns tgt artifact.artifact artifact.exportSymbol init (.exhausted tr w ev) := by
@@ -243,7 +243,7 @@ theorem internal_headroom
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true ∧ Linker.TailStable f)
+      Linker.emitted f.body = true)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
     let art := artifact.artifact
     NoExhaustionWithinHeadroom artifact
@@ -270,7 +270,7 @@ theorem binaryMeetsContract_internal_regular
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true ∧ Linker.TailStable f)
+      Linker.emitted f.body = true)
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
     (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
@@ -286,8 +286,8 @@ theorem binaryMeetsContract_internal_regular
     binaryModel_validCutIsReal artifact src tgt⟩
 
 /-- The binary contract also applies when the first tail pass changes
-the code. It suffices to adapt the intermediate module. Only the second
-pass inside the linker must be stable on prepared functions. -/
+the code. It suffices to adapt the intermediate module. The compiler
+ensures that the second pass preserves the prepared functions. -/
 theorem binaryMeetsContract_internal_protocol
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -298,7 +298,7 @@ theorem binaryMeetsContract_internal_protocol
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true ∧ Linker.TailStable f)
+      Linker.emitted f.body = true)
     (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
       ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
