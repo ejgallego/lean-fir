@@ -434,17 +434,6 @@ private theorem zero40_then_float32_eq_writeBoxBytes (mem : Wasm.Mem) (addr bits
       hW32 _ 4 (by decide) _ (hOutOff 4 (by decide)),
       hW32 _ 0 (by decide) _ (hOutOff 0 (by decide))]
 
-/-- Direct-call trap propagation in `Wasm.wp`. -/
-private theorem wp_call_trap {host : Type} {m : Wasm.Module} {env : Wasm.HostEnv host}
-    {id : Nat} {rest : Wasm.Program} {st st' : Wasm.Store host} {s : Wasm.Locals} {msg : String}
-    (hTrap : ∃ N, ∀ fuel ≥ N, Wasm.run fuel m id st s.values env = .Trap st' msg) :
-    Wasm.wp m (.call id :: rest) (fun c => c = .Trap st' msg) st s env := by
-  unfold Wasm.wp
-  obtain ⟨N, hN⟩ := hTrap
-  refine ⟨N + 1, fun fuel hfuel => ?_⟩
-  obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
-  rw [Wasm.exec_call_cons, hN f (by omega)]
-
 /-- Shared WP lemma for the 14-instruction scratch-word-0 retype sequence
 (`ResidentScalarBox.retypeRaw` and `ResidentFloat.retypeAddress`). Requires
 only `0 < st.mem.pages` and leaves `st` completely unchanged via
@@ -1212,7 +1201,7 @@ private theorem boxHeap_outcome_of_wp
           simp only [Wasm.Function.numParams, hParams, Wasm.Function.toLocals, hLocals,
             List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append,
             Wasm.wp_const_cons]
-          exact wp_call_trap hOom
+          exact wp_call_trap hOom rfl
         · -- Case 2b: Already enough pages (`pagesFor (frontier + 40) ≤ b.mem.pages`), no grow!
           have hNoGrow : pagesFor (frontier + 40) ≤ b.mem.pages := Nat.le_of_not_lt hNeedGrow
           have hBase : 1024 ≤ frontier := hHere.base
@@ -1288,7 +1277,7 @@ private theorem boxHeap_outcome_of_wp
       simp only [Wasm.Function.numParams, hParams, Wasm.Function.toLocals, hLocals,
         List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append,
         Wasm.wp_const_cons]
-      exact wp_call_trap hOom
+      exact wp_call_trap hOom rfl
 
 /-- `ResidentScalarBox.boxUInt32Function` handles reuse, bump, and OOM via
 `FreeListsCode`. -/
