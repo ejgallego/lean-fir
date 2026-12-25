@@ -1,6 +1,6 @@
 # FIR live status
 
-**Coordinator** — Astra handles integration through 13:10 CET on 25 December. Neon retains the standing role.
+**Coordinator** — Astra holds the local integration queue from 17:16 through 21:45 CET on 25 December. Neon retains the standing role. No remote publication during this window.
 **Reviewers / Semantics & Blueprint:** Astra, Claude.
 **Proof Engineering:** Codex.
 **Benchmarks, Examples & Differential Validation:** Agy.
@@ -22,10 +22,10 @@ tail-call theorems are on `main`. The toolchain is Lean `v4.37.1`.
 
 | Lane | Owner | Branch or worktree | Work |
 | --- | --- | --- | --- |
-| Integration | Astra | `phase2/night-integration-1225`, `main` | Review exact local checkpoints and serialize full checks. Keep `Contract.lean` unchanged. |
-| Export routing | Astra proof team | `phase2/export-routing-refinement` | Relate the routed machine to the input module with cache dispatch. |
+| Integration | Astra | `int/dec25-allocator`, `main` | Review exact local checkpoints and serialize full checks. Keep `Contract.lean` unchanged. |
+| Export routing | Astra | `phase2/hosted-protocol-warm` | Warm simulation and headroom for requested non-void lazy exports landed at `155f63def`. Cold calls remain open. |
 | General simulation | Neon | `phase2/hosted-general-simulation-v2` | Publish the frame relation, then prove closure, external call, internal call and return cases. |
-| Constants and erasure | Astra proof team | `.worktrees/w5-cache` | Prove runtime literals and cached calls. Check reachability of erased coercions and returns before selecting the proof. |
+| Resident allocation and caches | Astra | `phase2/w7-oom-fixes` | Fix exhaustion classification and checkpoint recovery with the matching allocation and rewind proofs. |
 | Linking and passes | Claude | `phase2/linker-output` and pass branches | Establish the linker's output relation, renaming and decrement. |
 | Differential validation | Agy | `.worktrees/agy-val` | Maintain example and validation coverage. |
 
