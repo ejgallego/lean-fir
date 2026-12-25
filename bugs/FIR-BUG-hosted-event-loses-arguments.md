@@ -1,9 +1,9 @@
 ---
 id: FIR-BUG-hosted-event-loses-arguments
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
-lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
+lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
 phase: wasm
 pass: none
 discovered-by: refinement-proof
@@ -68,6 +68,20 @@ None. Lean is not involved.
 
 ## Resolution and regression
 
-The event should also store the heap and the world before the call. The observer
-can then ask the host again and take the observation from its reply, and read the
-message of a panic. Both laws then hold by definition.
+Fixed by adding `heapBefore : MemoryState` and `worldBefore : Nat` snapshots to
+`ConcreteExternalEvent` (`Fir/Wasm/Concrete/GlobalCorrectness.lean`), threading
+them through `ConcreteExternalRequest.event` and
+`ConcreteRuntimeState.applyExternalResponse`
+(`Fir/Wasm/Concrete/ExternalCorrectness.lean`), and updating direct hosted
+event consumers (`HostedTrace`, `HostedOracleBridge`, `HostedExternalReplies`,
+`HostedExternalVisibility`, `HostedOracleRelated`, `HostedPanicAdvance`).
+
+`bugs/repro/HostedEventArguments.lean` now verifies both regressions with
+concrete `HostServices` inhabitants (`panicServices` and `publicServices`):
+- `panic_service_reporter_law` and `panic_service_distinguishes_same_address`:
+  recovers the UTF-8 message from `e.heapBefore`, distinguishing `"a"` vs `"b"`
+  at address `1024` with unchanged world `0`.
+- `public_service_observer_law` and `public_service_distinguishes_same_address`:
+  re-queries `tgt` with `e.heapBefore` and `e.worldBefore`, proving
+  `ExternalOracleObservationLaw` for every `TargetOracle` and distinguishing
+  two strings at address `1024`.

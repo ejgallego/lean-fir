@@ -77,7 +77,7 @@ def ExternalOracleObservationAt (services : HostServices) (oracle : TargetOracle
     (observed : Option Observed),
     oracle request.name (request.args.map ConcreteValue.ofLaneValue)
       runtime.heap runtime.world = .ok value heap world observed →
-    services.observe oracle (request.event value.toLaneValue world) = observed
+    services.observe oracle (request.event runtime.heap runtime.world value.toLaneValue world) = observed
 
 /-- A uniform law for services that can recover all their observations
 from the recorded events. Silent calls must project to `none`. -/
@@ -205,7 +205,7 @@ def PublicStableExternalObservationLaw (services : HostServices)
   ∀ (request : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
     (value : ConcreteValue) (sourceEvent : Fir.LeanIR.Spec.Event .bits32),
     PublicStableOracleReply m oracle request runtime value sourceEvent →
-    services.observe oracle (request.event value.toLaneValue runtime.world) =
+    services.observe oracle (request.event runtime.heap runtime.world value.toLaneValue runtime.world) =
       some (observed m sourceEvent)
 
 /-- Consume the public, non-allocating, world-stable reply contract at the
@@ -254,7 +254,8 @@ theorem externalImport_targetStep_publicStable_success
         [physicalOfLane value.toLaneValue] ++ below } rest, frames⟩ ∧
     services.observe oracle
       ((concreteExternalRequest operation resultKind concreteArgs.toArray).event
-        value.toLaneValue runtime.world) = some (observed sourceModule sourceEvent) := by
+        runtime.heap runtime.world value.toLaneValue runtime.world) =
+      some (observed sourceModule sourceEvent) := by
   have oracleAnswer := reply.2.2.2
   have called : store.host.externals.call
       (concreteExternalRequest operation resultKind concreteArgs.toArray)
@@ -302,12 +303,15 @@ def worldEchoOracle : TargetOracle := fun name args mem world =>
     .ok (.word64 90) mem (world + 1) (some (echoObservation (world + 1)))
   else .refuse "unexpected external request"
 
-def echoConcreteEvent (worldAfter : Nat) : ConcreteExternalEvent := {
+def echoConcreteEvent (heapBefore : MemoryState) (worldBefore worldAfter : Nat) :
+    ConcreteExternalEvent := {
   name := `external
   paramKinds := #[.uint64]
   args := #[.word64 90]
   resultKind := .uint64
   result := .word64 90
+  heapBefore
+  worldBefore
   worldAfter }
 
 def collisionExternalSource : Fir.Wasm.Module :=
@@ -377,8 +381,8 @@ theorem worldEchoOracle_observer (services : HostServices) :
     rfl
   · contradiction
 
-theorem echoConcreteEvent_records_world (w : Nat) :
-    echoObservation (echoConcreteEvent w).worldAfter = observed echoSpecModule (echoSpecEvent w) :=
+theorem echoConcreteEvent_records_world (mem : MemoryState) (w0 w : Nat) :
+    echoObservation (echoConcreteEvent mem w0 w).worldAfter = observed echoSpecModule (echoSpecEvent w) :=
   echoObservation_is_source_observation w
 
 end FirTalos.HostedSteps

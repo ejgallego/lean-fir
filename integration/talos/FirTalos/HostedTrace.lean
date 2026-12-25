@@ -379,7 +379,8 @@ theorem StoreObservationLaw.of_externalResponse (before : Wasm.Store Host)
     StoreObservationLaw before
       (replaceRuntime before
         (before.host.runtime.applyExternalResponse request response)) := by
-  apply StoreObservationLaw.of_push (request.event response.value response.world)
+  apply StoreObservationLaw.of_push
+    (request.event before.host.runtime.heap before.host.runtime.world response.value response.world)
   simp [replaceRuntime, clearFailure, ConcreteRuntimeState.applyExternalResponse]
 
 /-- Every successful concrete external function appends one actual request

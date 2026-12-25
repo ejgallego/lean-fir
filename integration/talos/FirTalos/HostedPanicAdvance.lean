@@ -32,7 +32,7 @@ structure PanicCoreServiceLaw (services : HostServices) (oracle : TargetOracle)
     (services.externals oracle).call request rt =
       .ok {value := defaultArg.toLaneValue,heap := mem,world := rt.world} ∧
     am.Extends am' ∧ HeapRel tables sourceHeap mem am' ∧ WithinCharge mem sourceHeap
-  report : services.observe oracle (request.event defaultArg.toLaneValue rt.world) =
+  report : services.observe oracle (request.event rt.heap rt.world defaultArg.toLaneValue rt.world) =
     some (.report message)
 
 variable {mod : Spec.Module} {tables : ClosureTables} {seed : AddrMap}
@@ -134,7 +134,8 @@ theorem CodeImage.advance_panicCore
   have obs : observed mod event = .report message := by
     simp [observed,event,located,external,Spec.isPanicCore,last]
   have trace := traceRel_pushObserved (sourceEvent := event)
-    (targetEvent := req.event c.toLaneValue before.store.host.runtime.world)
+    (targetEvent := req.event before.store.host.runtime.heap before.store.host.runtime.world
+      c.toLaneValue before.store.host.runtime.world)
     current.trace (by rw [pub, ite_eq_left rfl, obs]; exact service.report)
   obtain ⟨mem,m,reply,ext,heap,charge⟩ := service.reply
   rw [← configured] at reply

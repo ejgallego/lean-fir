@@ -67,7 +67,8 @@ theorem externalImport_targetStep_of_related
       oracle q.name (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
         store.host.runtime.heap rt.world = .ok c mem w' seen →
       services.observe oracle ((concreteExternalRequest operation resultKind
-        concreteArgs.toArray).event c.toLaneValue w') = seen)
+        concreteArgs.toArray).event store.host.runtime.heap store.host.runtime.world
+        c.toLaneValue w') = seen)
     (imported : module.imports[id]? = some imp)
     (selected : env.funcs[id]? = some (externalFn operation resultKind))
     (arity : imp.params.length = physicalArgs.length)
@@ -87,7 +88,8 @@ theorem externalImport_targetStep_of_related
       final.host.externals = externalImplOfOracle oracle ∧
       final.host.runtime.world = w' ∧
       final.host.runtime.trace = store.host.runtime.trace.push
-        ((concreteExternalRequest operation resultKind concreteArgs.toArray).event c.toLaneValue w') ∧
+        ((concreteExternalRequest operation resultKind concreteArgs.toArray).event
+          store.host.runtime.heap store.host.runtime.world c.toLaneValue w') ∧
       (final.host.runtime.trace.filterMap (services.observe oracle)) =
         (store.host.runtime.trace.filterMap (services.observe oracle)).push
           (observed m ⟨q.name,xs,r,w',report⟩) := by
@@ -118,7 +120,8 @@ theorem externalImport_targetStep_of_related
     below concreteArgs c mem w' rest frames n imported selected arity stack decoded called
     (resultLane post.typed abi rel) resultArity rfl
   refine ⟨final, c, am', step, ext, preserved, rel, bound, adapter, rfl, rfl, ?_⟩
-  change (store.host.runtime.trace.push (request.event c.toLaneValue w')).filterMap _ = _
+  change (store.host.runtime.trace.push
+    (request.event store.host.runtime.heap store.host.runtime.world c.toLaneValue w')).filterMap _ = _
   rw [Array.filterMap_push (by simp), seen]
 
 end FirTalos.HostedSteps

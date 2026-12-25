@@ -48,7 +48,7 @@ theorem traceRel_pushExternalReply
         runtime.heap runtime.world = .ok value heap world observation)
     (sameObservation : observation =
       if Spec.isPublic m sourceEvent then some (observed m sourceEvent) else none) :
-    TraceRel Eq ((targetTrace.push (request.event value.toLaneValue world)).filterMap
+    TraceRel Eq ((targetTrace.push (request.event runtime.heap runtime.world value.toLaneValue world)).filterMap
       (services.observe oracle)) (publicObservedTrace m (sourceTrace.push sourceEvent)) := by
   exact traceRel_pushObserved related
     ((observer value heap world observation reply).trans sameObservation)
@@ -64,7 +64,7 @@ private def checkImportProjection (io : Bool) (report : Option String) : Bool :=
     if io then some (Observed.io {echoSpecEvent e.worldAfter with report? := report})
     else report.map Observed.report
   let target : TargetOracle := fun _ _ mem w =>
-    .ok (.word64 90) mem w (project (echoConcreteEvent w))
+    .ok (.word64 90) mem w (project (echoConcreteEvent mem w w))
   let .ok () := Spec.checkTier1Ownership .bits32 m `main | return false
   let .ok art := FirTalos.hostedBackend.compile m.program #[`main] | return false
   let some (exp, _) := FirTalos.hostedLookupExport art `main | return false

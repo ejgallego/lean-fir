@@ -137,7 +137,7 @@ theorem externalImport_oracle_ok_atTime
       final.host.runtime.heap = heap ∧
       final.host.runtime.world = world ∧
       final.host.runtime.trace = store.host.runtime.trace.push
-        (request.event value.toLaneValue world) ∧
+        (request.event store.host.runtime.heap store.host.runtime.world value.toLaneValue world) ∧
       final.host.externals = externalImplOfOracle oracle := by
   obtain ⟨imported, selected⟩ := resolvedExternalImportAt adapted resolved found
     external metadata result

@@ -354,6 +354,10 @@ structure ConcreteExternalEvent where
   args : Array LaneValue
   resultKind : AbiKind
   result : LaneValue
+  /-- Pre-call heap snapshot so observers can inspect object arguments. -/
+  heapBefore : MemoryState
+  /-- Pre-call world snapshot so observers can replay oracle queries faithfully. -/
+  worldBefore : Nat
   /-- The world returned by the callback, observable even after later calls. -/
   worldAfter : Nat
 
