@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-narrow-box-justification
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-25
 reproduction: integration/talos/FirTalos/Binary/LinkerBox.lean
-regression: none
+regression: integration/talos/FirTalos/Hosting.lean
 ---
 
 # Summary
@@ -58,9 +58,7 @@ witness demonstrates a miscompilation of a well-typed source scalar.
 
 ## Classification and triage
 
-The hosted guard needs the scalar range evidence established at source calls.
-The two narrow cases remain outside the unconditional coverage count until a
-compiled consumer discharges the premise.
+The hosted guard lacked the scalar range evidence that source calls have.
 
 ## Workaround
 
@@ -72,4 +70,8 @@ none
 
 ## Resolution and regression
 
-Open. Retain both unguarded witnesses when checking a guard change.
+`Hosting.Fine` now asks for a related source scalar of the boxed kind. The
+general simulation supplies it at each boxing call. `Justified.box_scalar` and
+`Justified.box_range` derive the argument and its range, and `operation_box`
+no longer has the `narrowRange` premise. The two unguarded witnesses stay as
+the record of why the guard is needed.

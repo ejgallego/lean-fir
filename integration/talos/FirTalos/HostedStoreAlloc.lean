@@ -149,14 +149,15 @@ theorem literal_host {lit : LCNF.LitValue} {p : Payload} (kind : AbiKind) (runti
   | nat n => exact ⟨trivial, _, rfl, (Hosting.wrap_quiet mem rfl).trans (allocStep_clear _)⟩
   | str s => exact ⟨trivial, _, rfl, (Hosting.wrap_quiet mem rfl).trans (allocStep_clear _)⟩
 
-theorem box_host {x : Spec.ScalarValue .bits32} (result : AbiKind) {arg : Wasm.Value}
-    (decoded : decodeBoxedScalar (boxKind x) arg = .ok (boxInput x)) (rel : StoreRel tables h store m) :
+theorem box_host {x : Spec.ScalarValue .bits32} (result : AbiKind) {c : ConcreteValue}
+    (scalar : SpecValueRel m c (.scalar x))
+    (decoded : decodeBoxedScalar (boxKind x) (physicalOfLane c.toLaneValue) = .ok (boxInput x)) (rel : StoreRel tables h store m) :
     ∃ f, hostFnIn? (.lists guard) (.box (boxKind x).abiKind result) = some f ∧
-      f.invoke store [arg] = allocStep ((Payload.box x).run ·) store := by
+      f.invoke store [physicalOfLane c.toLaneValue] = allocStep ((Payload.box x).run ·) store := by
   have key : boxedScalarKind? (boxKind x).abiKind = some (boxKind x) := by cases boxKind x <;> rfl
   refine ⟨guard.wrap (.box (boxKind x).abiKind result) { boxFn (boxKind x) result with invoke := boxReuse (boxKind x) }, ?_, ?_⟩
   · simp only [hostFnIn?, reusingFn?, hostFn?, reuseStep?, key, Option.map_some]
-  · refine (Hosting.wrap_quiet (hosting := .lists guard) (tables := tables) (h := h) (am := m) ⟨rel.heap, rel.free⟩ rfl).trans ?_
+  · refine (Hosting.wrap_box (hosting := .lists guard) (tables := tables) (h := h) (am := m) ⟨rel.heap, rel.free⟩ scalar).trans ?_
     simp only [boxReuse, decoded]
     exact allocStep_clear _
 

@@ -23,12 +23,11 @@ resident box functions** (`ResidentScalarBox.boxUInt8Function`,
    - **Host-vs-resident discrepancy witnesses (`boxUInt8_mismatch_256`,
      `boxUInt16_mismatch_65536`):** Because `decodeBoxedScalar` truncates `.i32`
      operands modulo `256`/`65536` while `boxUInt8Function`/`boxUInt16Function`
-     compute `2 * bits + 1` without masking, unguarded (and current
-     `CallGuard.strict`, where `Fine _ _ _ _ _ (.box ..) = True`) `boxReuse` and
-     `boxStep` return `.i32 1` on `256`/`65536` whereas the emitted helpers
+     compute `2 * bits + 1` without masking, unguarded `boxReuse` and `boxStep`
+     return `.i32 1` on `256`/`65536` whereas the emitted helpers
      return `.i32 513`/`.i32 131073`. On every `SpecValueRel`-justified call,
-     `bits.toNat < 256` / `< 65536` holds; `operation_box` makes this narrow
-     range premise explicit for `.uint8`/`.uint16`.
+     `bits.toNat < 256` / `< 65536` holds. The strict guard accepts only these
+     calls (`Justified.box_range`).
 2. **Heap-allocating kinds (`.uint32`, `.uint64`, `.usize`, `.float32`, `.float`):**
    - `boxUInt32_runs`, `boxUInt64_runs`, `boxUInt64Object_runs`, `boxUSize_runs`,
      `boxFloat32_runs`, and `boxFloat_runs` reuse `FreeListsCode.alloc_reuse`,
@@ -41,8 +40,8 @@ resident box functions** (`ResidentScalarBox.boxUInt8Function`,
      `[heapBase .. start)`, and all non-frontier globals.
 3. **Unified `Linking.Operation` (`operation_box`):**
    - Gives `Operation m n env R view full ends z k [.call i]` under the store
-     interface and `narrowRange`. The narrow cases need source range evidence
-     at the guard. See `bugs/FIR-BUG-wasm-none-narrow-box-justification.md`.
+     interface. The range of the narrow cases comes from the strict guard.
+     See `bugs/FIR-BUG-wasm-none-narrow-box-justification.md`.
 -/
 
 set_option autoImplicit false
@@ -2572,8 +2571,8 @@ structure BoxStoreRel {V : Type} (n : Wasm.Module) (R : Store Host → Store Uni
     R (setHeap (clearFailure a) s' rest) b'
   oomFull : ∀ {a b}, R a b → full (setFrontierStore b g ResidentAllocator.oomFrontierMark)
   oomView : ∀ {a b}, R a b → view (setFrontierStore b g ResidentAllocator.oomFrontierMark) = view b
-  /-- Non-OOM traps (only reachable while `Hosting.Fine _ _ _ _ _ (.box ..) = True`
-  admits ill-typed argument lists to `decodeBoxedScalar`). -/
+  /-- Non-OOM traps (the strict guard excludes ill-typed arguments, see
+  `Justified.box_scalar`, so this field can be derived). -/
   nonOomTrap : ∀ {a b failure}, R a b →
     (∀ req, failure ≠ .runtime (ConcreteError.ofMemory (.addressSpaceExhausted req)).toTrap) →
     ¬ ends { clearFailure a with host := { (clearFailure a).host with failure? := some failure } }
@@ -2583,10 +2582,10 @@ structure BoxStoreRel {V : Type} (n : Wasm.Module) (R : Store Host → Store Uni
 across **all 7 `BoxedScalarKind`s** (`.uint8`, `.uint16`, `.uint16` `.tagged`,
 `.uint32`, `.uint64`, `.uint64` `.object`, `.usize`, `.float32`, `.float`) under
 `CallGuard.strict.wrap (.box kind.abiKind resultKind) { boxFn .. with invoke := boxReuse kind }`.
-- For `.uint8` / `.uint16`, `narrowRange` supplies the `SpecValueRel` width
+- For `.uint8` / `.uint16`, the strict guard supplies the `SpecValueRel` width
   bound (`bits.toNat < 256` / `bits.toNat < 65536`; see `boxUInt8_mismatch_256`
   and `boxUInt16_mismatch_65536`).
-- For all 5 heap-allocating kinds, `narrowRange` is vacuously `True`, and the
+- For all 5 heap-allocating kinds, no range is needed, and the
   proof handles reuse, bump (preserving `final.mem.pages ≤ b.memoryCap n 0` and
   `ZeroTail`), and OOM exhaustion uniformly via `FreeListsCode`. -/
 theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
@@ -2597,9 +2596,6 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
     (bsr : BoxStoreRel n R view full ends start g)
     (spec : BoxFunctionSpec kind resultKind f)
-    (narrowRange : ∀ {a b} {bits : UInt32}, R a b →
-      Justified (.box kind.abiKind resultKind) a [.i32 bits] →
-      (kind = .uint8 → bits.toNat < 256) ∧ (kind = .uint16 → bits.toNat < 65536))
     (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
     (hAllocIdx : kind.allowsTaggedRepresentation = false →
       FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some allocIdx)
@@ -2644,12 +2640,12 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                     cases kind <;> cases physical <;> simp [decodeBoxedScalar] at hDec <;>
                       subst hDec <;> simp [BoxedScalar.lane, physicalOfLane]
                     · -- uint8
-                      have hLt := (narrowRange rel hJust).1 rfl
+                      have hLt := hJust.box_range.1 rfl
                       have hU32 : UInt32.size = 4294967296 := rfl
                       apply UInt32.toNat_inj.mp
                       rw [UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt hLt]
                     · -- uint16
-                      have hLt := (narrowRange rel hJust).2 rfl
+                      have hLt := hJust.box_range.2 rfl
                       have hU32 : UInt32.size = 4294967296 := rfl
                       apply UInt32.toNat_inj.mp
                       rw [UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt hLt]

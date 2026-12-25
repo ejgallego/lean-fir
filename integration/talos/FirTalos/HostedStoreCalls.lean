@@ -140,7 +140,7 @@ theorem box_allocated {type : Expr} {y : FVarId} (boxed : d.value = .box type y)
   have decoded : decodeBoxedScalar (boxKind scalar) (physicalOfLane c.toLaneValue) = .ok (boxInput scalar) := by
     rw [← boxInput_kind scalar, scalar_lane related]
     exact decodeBoxedScalar_physicalOfLane (boxInput scalar)
-  obtain ⟨f, selected, run⟩ := box_host (guard := guard) result decoded rel
+  obtain ⟨f, selected, run⟩ := box_host (guard := guard) result related decoded rel
   have loaded : Wasm.execOne 1 target.wasmModule store ls (.localGet index) hosts.env =
       .Fallthrough store { ls with values := physicalOfLane c.toLaneValue :: ls.values } := by
     simp only [Wasm.execOne.eq_def, physical]

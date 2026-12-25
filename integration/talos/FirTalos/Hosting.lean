@@ -63,11 +63,36 @@ def Fine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap) (store 
   | .dec _ check known => store.host.closureDescriptors = tables.descriptors ∧ ∃ w v h', args = [objectArg w] ∧
       SpecObjectRel am w v ∧ Spec.release h v check known = .ok h'
   | .delete => ∃ w v h', args = [objectArg w] ∧ SpecObjectRel am w v ∧ specDel h v = .ok h'
+  | .box kind _ => ∃ c x, args = [physicalOfLane c.toLaneValue] ∧ SpecValueRel am c (.scalar x) ∧ kind = (scalarKind x.type).abiKind
   | _ => True
 
 /-- A source heap that is related to the store justifies the call. -/
 def Justified (op : RuntimeOp) (store : Wasm.Store Host) (args : List Wasm.Value) : Prop :=
   ∃ tables h am, MemRel true tables h store.host.runtime.heap am ∧ Fine tables h am store args op
+
+/-- The argument of a justified boxing call is the word of a scalar of that kind. So the host can read it, and a small
+scalar is in its range. The emitted code relies on the range, because it tags the whole word. -/
+theorem Justified.box_scalar {kind : BoxedScalarKind} {result : AbiKind} {store : Wasm.Store Host} {args : List Wasm.Value}
+    (ok : Justified (.box kind.abiKind result) store args) :
+    ∃ scalar : BoxedScalar, scalar.kind = kind ∧ args = [physicalOfLane scalar.lane] := by
+  obtain ⟨_, _, _, _, c, x, rfl, rel, same⟩ := ok
+  refine ⟨boxInput x, ?_, ?_⟩
+  · rw [boxInput_kind]
+    cases kind <;> cases x <;> first | rfl | cases same
+  · cases rel <;> rfl
+
+theorem Justified.box_range {kind : BoxedScalarKind} {result : AbiKind} {store : Wasm.Store Host} {bits : UInt32}
+    (ok : Justified (.box kind.abiKind result) store [.i32 bits]) :
+    (kind = .uint8 → bits.toNat < 256) ∧ (kind = .uint16 → bits.toNat < 65536) := by
+  obtain ⟨scalar, rfl, eq⟩ := ok.box_scalar
+  cases scalar <;> refine ⟨fun e => ?_, fun e => ?_⟩ <;> first | (cases e; done) | skip
+  all_goals
+    next v =>
+    have lt := v.toNat_lt
+    injection eq with eq _
+    injection eq with eq
+    rw [eq]
+    refine Nat.lt_of_le_of_lt (Nat.le_of_eq (UInt32.toNat_ofNat_of_lt' (Nat.lt_trans lt (by decide)))) lt
 
 /-- A test that accepts at least the justified calls. -/
 structure CallGuard where
@@ -218,9 +243,14 @@ theorem wrap_delete {v : Spec.Value .bits32} {h' : Spec.Heap .bits32}
     (hosting.wrap (.delete) f).invoke store [objectArg w] = f.invoke store [objectArg w] :=
   wrap_invoke (op := .delete) rel ⟨w, v, h', rfl, object, step⟩
 
+theorem wrap_box {result : AbiKind} {c : ConcreteValue} {x : Spec.ScalarValue .bits32} (scalar : SpecValueRel am c (.scalar x)) :
+    (hosting.wrap (.box (scalarKind x.type).abiKind result) f).invoke store [physicalOfLane c.toLaneValue] =
+      f.invoke store [physicalOfLane c.toLaneValue] :=
+  wrap_invoke (op := .box (scalarKind x.type).abiKind result) rel ⟨c, x, rfl, scalar, rfl⟩
+
 /-- The operations without a condition on their arguments. -/
 def quiet : RuntimeOp → Bool
-  | .literal .. | .allocCtor .. | .box .. | .cacheSet .. => true
+  | .literal .. | .allocCtor .. | .cacheSet .. => true
   | _ => false
 
 theorem wrap_quiet (shape : quiet op = true) : (hosting.wrap op f).invoke store args = f.invoke store args := by
