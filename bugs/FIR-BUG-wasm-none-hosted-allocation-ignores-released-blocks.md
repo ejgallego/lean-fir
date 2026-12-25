@@ -73,4 +73,8 @@ none
 The hosted model gets a list of released blocks. `Fir.Wasm.Concrete.allocateIn`
 takes the first block of the exact size and `releaseOnce` returns the blocks in
 the order of the emitted release. `HeapRel.alloc_in` and `HeapRel.dec_blocks`
-prove that both keep the heap relation. The host functions do not use them yet.
+prove that both keep the heap relation. `resolveHostsIn true` selects the
+reusing host functions. `FirTalos.HostedReuse` proves their individual
+steps. The general simulation still uses the original frontier allocator.
+It must carry the released blocks through every operation before switching
+the resolver.
