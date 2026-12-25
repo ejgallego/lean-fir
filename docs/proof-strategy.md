@@ -24,7 +24,9 @@ Linked Wasm with emitted helpers
    function body into a loop, so the simulation cannot describe its output.
 3. **Linking.** If every emitted helper refines its ideal operation, then the
    linked module refines the module with ideal operations. A helper proof is a
-   premise of this theorem and mentions no program.
+   premise of this theorem and mentions no program. The theorem is
+   `Linking.Linked.runs`. Open: the output of `ResidentLinker` satisfies `Linked`,
+   the hosted model satisfies `Ideal.Laws` and `Agrees`, and the operations.
 4. **Encoding.** Done for closed modules (`BinaryModel.binary_transport_step`).
 
 ## The counts

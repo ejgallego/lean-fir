@@ -1,4 +1,5 @@
 import FirTalos.Binary.BinaryModel
+import FirTalos.Binary.LinkedRuns
 
 /-!
 # Tier 3 binary target-model probes and axiom checks
@@ -45,6 +46,7 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 #print axioms FirTalos.Binary.BinaryModel.moduleRuns_of_run_success
 #print axioms FirTalos.Binary.BinaryModel.moduleRuns_of_run_exhausted
 #print axioms FirTalos.Binary.Endless.Observer.runs_same
+#print axioms FirTalos.Linking.Linked.runs
 
 /-! ## 2. Panic-report extraction probes -/
 

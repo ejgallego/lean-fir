@@ -8,9 +8,9 @@ closed: each such call is replaced by a fixed list of instructions, and helper
 functions are added. `Operation` says that one list implements one operation. It
 mentions no program. Given that for every operation, each step of the ideal
 module is a walk of the linked module, or the linked module runs out of memory
-(`Linked.step`).
+(`Linked.step`). `LinkedRuns` puts the walks together.
 
-Open: whole runs, and that the output of `ResidentLinker` satisfies `Linked`.
+Open: that the output of `ResidentLinker` satisfies `Linked`, and the operations.
 -/
 
 set_option autoImplicit false
@@ -19,7 +19,7 @@ namespace FirTalos.Linking
 
 open Wasm FirTalos.Correctness FirTalos.Binary.Endless
 
-variable {H E : Type}
+variable {H V : Type}
 
 /-- Where the linker puts things. -/
 structure Table where
@@ -98,51 +98,53 @@ structure Related (T : Table) (m : Module) (R : Store H → Store Unit → Prop)
   control : Control T m a.control b.control
   frames : Frames T m a.frames b.frames
 
-/-- At least one step. The states in between are `quiet`. -/
-inductive Walk (m : Module) (quiet : StructuredWasmState Unit → Prop) :
-    StructuredWasmState Unit → StructuredWasmState Unit → Prop
-  | one {a b : StructuredWasmState Unit} : StructuredWasmStep m {} a b → Walk m quiet a b
-  | more {a b c : StructuredWasmState Unit} : StructuredWasmStep m {} a b → quiet b → Walk m quiet b c →
-      Walk m quiet a c
+/-- At least one step. The states in between are first `old` and then `new`. -/
+inductive Walk (m : Module) (new : StructuredWasmState Unit → Prop) :
+    (StructuredWasmState Unit → Prop) → StructuredWasmState Unit → StructuredWasmState Unit → Prop
+  | one {old : StructuredWasmState Unit → Prop} {a b : StructuredWasmState Unit} :
+      StructuredWasmStep m {} a b → Walk m new old a b
+  | before {old : StructuredWasmState Unit → Prop} {a b c : StructuredWasmState Unit} :
+      StructuredWasmStep m {} a b → old b → Walk m new old b c → Walk m new old a c
+  | after {old : StructuredWasmState Unit → Prop} {a b c : StructuredWasmState Unit} :
+      StructuredWasmStep m {} a b → new b → Walk m new new b c → Walk m new old a c
 
-/-- Between two states, code runs in a call below `depth`, or its report is one
-of the two at the ends. Without this, a run that never comes back could be seen
-in the middle of an operation. -/
-def Quiet (events : Store Unit → Array E) (depth : Nat) (before after : Store Unit)
+/-- Code runs in a call below `depth`, or its memory shows the same as `st`. A
+run that never comes back can be seen in the middle of an operation, but only at
+the depth of its caller. -/
+def Quiet {V : Type} (view : Store Unit → V) (depth : Nat) (st : Store Unit)
     (s : StructuredWasmState Unit) : Prop :=
-  depth < callDepth s.frames ∨
-    (callDepth s.frames = depth ∧ (events s.store = events before ∨ events s.store = events after))
+  depth < callDepth s.frames ∨ view s.store = view st
 
 /-- The linked code traps for lack of memory: `full` holds of the memory at the
-trap, and the report is still the one of `before`. -/
-def Exhausts (n : Module) (events : Store Unit → Array E) (full : Store Unit → Prop) (before : Store Unit)
+trap, and it shows the same as `before`. -/
+def Exhausts (n : Module) (view : Store Unit → V) (full : Store Unit → Prop) (before : Store Unit)
     (b : StructuredWasmState Unit) : Prop :=
   ∃ last st msg, FiniteReaches (StructuredWasmStep n {}) b last ∧ ExecSteps.Traps n {} last st msg ∧
-    full st ∧ events st = events before
+    full st ∧ view st = view before
 
 /-- `code` implements the imported operation `k`. The linked module can run out
-of memory first, since it also holds the report. It must run out when the ideal
+of memory first, since it also holds the panic report. It must run out when the ideal
 operation does: `ends` says that the ideal trap is for lack of memory. -/
 structure Operation (m n : Module) (env : HostEnv H) (R : Store H → Store Unit → Prop)
-    (events : Store Unit → Array E) (full : Store Unit → Prop) (ends : Store H → Prop) (k : Nat)
+    (view : Store Unit → V) (full : Store Unit → Prop) (ends : Store H → Prop) (k : Nat)
     (code : Program) : Prop where
   returns : ∀ {a a' : Store H} {b : Store Unit} {s s' t : Locals} {fuel : Nat}, R a b → More s t →
     execOne fuel m a s (.call k) env = .Fallthrough a' s' →
     (∃ b' t', R a' b' ∧ More s' t' ∧ ∀ rest frames,
-      Walk n (Quiet events (callDepth frames) b b') ⟨b, .running t (code ++ rest), frames⟩
+      Walk n (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b) ⟨b, .running t (code ++ rest), frames⟩
         ⟨b', .running t' rest, frames⟩) ∨
-    ∀ rest frames, Exhausts n events full b ⟨b, .running t (code ++ rest), frames⟩
+    ∀ rest frames, Exhausts n view full b ⟨b, .running t (code ++ rest), frames⟩
   traps : ∀ {a a' : Store H} {b : Store Unit} {s t : Locals} {fuel : Nat} {msg : String}, R a b → More s t →
     execOne fuel m a s (.call k) env = .Trap a' msg → ends a' →
-    ∀ rest frames, Exhausts n events full b ⟨b, .running t (code ++ rest), frames⟩
+    ∀ rest frames, Exhausts n view full b ⟨b, .running t (code ++ rest), frames⟩
 
 /-- Everything that the linking theorem needs. -/
 structure Linked (T : Table) (m n : Module) (env : HostEnv H) (R : Store H → Store Unit → Prop)
-    (events : Store Unit → Array E) (full : Store Unit → Prop) (ends : Store H → Prop) : Prop where
+    (view : Store Unit → V) (full : Store Unit → Prop) (ends : Store H → Prop) : Prop where
   closed : n.imports = []
   funcs : ∀ k f, m.imports[k]? = none → m.funcs[k - m.imports.length]? = some f →
     ∃ g, n.funcs[T.func k]? = some g ∧ Func T m f g
-  operations : ∀ k imp, m.imports[k]? = some imp → Operation m n env R events full ends k (T.code k)
+  operations : ∀ k imp, m.imports[k]? = some imp → Operation m n env R view full ends k (T.code k)
   globalGet : ∀ {a b} (i : Nat) (v : Value), R a b → a.globals.globals[i]? = some v →
     b.globals.globals[T.global i]? = some v
   globalSet : ∀ {a b} (i : Nat) (v : Value), R a b →
@@ -150,7 +152,7 @@ structure Linked (T : Table) (m n : Module) (env : HostEnv H) (R : Store H → S
       { b with globals := { globals := b.globals.globals.set (T.global i) v } }
 
 variable {T : Table} {m n : Module} {env : HostEnv H} {R : Store H → Store Unit → Prop}
-  {events : Store Unit → Array E} {full : Store Unit → Prop} {ends : Store H → Prop}
+  {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store H → Prop}
 
 theorem More.get {s t : Locals} {i : Nat} {v : Value} (h : More s t) (found : s.get i = some v) :
     t.get i = some v := by
@@ -193,7 +195,7 @@ theorem More.leave {s t : Locals} (h : More s t) (r : Nat) (below : List Value) 
   ⟨h.1, h.2.1, by rw [h.2.2]⟩
 
 /-- A kept instruction does the same in the linked module. -/
-theorem Linked.plain (L : Linked T m n env R events full ends) {i j : Instruction} (kept : Plain T i j) {fuel : Nat}
+theorem Linked.plain (L : Linked T m n env R view full ends) {i j : Instruction} (kept : Plain T i j) {fuel : Nat}
     {a a' : Store H} {b : Store Unit} {s s' t : Locals} (stores : R a b) (locals : More s t)
     (done : execOne fuel m a s i env = .Fallthrough a' s') :
     ∃ b' t', execOne 1 n b t j {} = .Fallthrough b' t' ∧ R a' b' ∧ More s' t' := by
@@ -223,7 +225,10 @@ theorem Linked.plain (L : Linked T m n env R events full ends) {i j : Instructio
   | globalGet i =>
     dsimp only at done ⊢
     split at done
-    · next v found => cases done; rw [L.globalGet i v stores found, vals]; exact ⟨_, _, rfl, stores, locals.values _⟩
+    · next v found =>
+      cases done
+      rw [L.globalGet i v stores found, vals]
+      exact ⟨_, _, rfl, stores, locals.values _⟩
     · cases done
   | globalSet i =>
     dsimp only at done ⊢
@@ -251,10 +256,10 @@ theorem Plain.atomic {i j : Instruction} (h : Plain T i j) : IsEmittedAtomicInst
 
 /-- Each step of the ideal module is a walk of the linked module, or the linked
 module runs out of memory. -/
-theorem Linked.step (L : Linked T m n env R events full ends) {a a' : StructuredWasmState H} {b : StructuredWasmState Unit}
+theorem Linked.step (L : Linked T m n env R view full ends) {a a' : StructuredWasmState H} {b : StructuredWasmState Unit}
     (rel : Related T m R a b) (s : StructuredWasmStep m env a a') :
-    (∃ b', Related T m R a' b' ∧ Walk n (Quiet events (callDepth b.frames) b.store b'.store) b b') ∨
-      Exhausts n events full b.store b := by
+    (∃ b', Related T m R a' b' ∧ Walk n (Quiet view (callDepth b'.frames) b'.store) (Quiet view (callDepth b'.frames) b.store) b b') ∨
+      Exhausts n view full b.store b := by
   obtain ⟨st, control, frames⟩ := b
   obtain ⟨stores, ctl, frs⟩ := rel
   dsimp only at stores ctl frs
@@ -391,11 +396,11 @@ theorem Linked.step (L : Linked T m n env R events full ends) {a a' : Structured
     | call saved code frs => exact .inl ⟨_, ⟨stores, .running (saved.values _) code, frs⟩, .one .returnCall⟩
 
 /-- If the ideal module runs out of memory, so does the linked module. -/
-theorem Linked.trap (L : Linked T m n env R events full ends) {a : StructuredWasmState H}
+theorem Linked.trap (L : Linked T m n env R view full ends) {a : StructuredWasmState H}
     {b : StructuredWasmState Unit} (rel : Related T m R a b) {fuel k : Nat} {imp : ImportDecl} {s : Locals}
     {rest : Program} {st : Store H} {msg : String} (at_ : a.control = .running s (.call k :: rest))
     (imported : m.imports[k]? = some imp) (trap : execOne fuel m a.store s (.call k) env = .Trap st msg)
-    (out : ends st) : Exhausts n events full b.store b := by
+    (out : ends st) : Exhausts n view full b.store b := by
   obtain ⟨sb, control, frames⟩ := b
   obtain ⟨stores, ctl, frs⟩ := rel
   rw [at_] at ctl
