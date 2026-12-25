@@ -1064,19 +1064,22 @@ Matches `ExportRoutingRefinement.Slot.read` identically. -/
 def cacheReadRetProg (slot : Nat) : Wasm.Program :=
   [.globalGet (2 * slot + 1), .ret]
 
-/-- The initializer slot and concrete import index for its publication. -/
+/-- The declared cache row and concrete import index for its publication. -/
 structure CacheSlotRef (art : HostedArtifact) (name : Name) (slot : Nat)
     (kind : AbiKind) (setId : Nat) : Prop where
-  slotAt : art.symbolic.initializers[slot]? = some name
+  slotAt : (cacheDeclarations art.symbolic)[slot]? = some (name, kind)
   setCall : callIndex? art.symbolic (.runtime (.cacheSet name kind)) = some setId
 
 /-- The continuations carried by the custom part of `GeneralFrameStackRel`.
 
-* `erasedBind` resumes a caller expecting an erased value.
-* `cacheTop` returns through the exported guard's publication and read.
-* `cacheBind` returns through the inline guard and a local write.
+* `erasedBind` resumes a caller expecting an erased value
+  (constructed by `HostedGeneralInternalFallback`).
+* `cacheTop` returns through the exported guard's publication and read
+  (constructed by routed export entry miss `ExportRoutingRefinementEntry`).
+* `cacheBind` returns through the inline guard and a local write
+  (constructed by `HostedGeneralColdCall`).
 * `cacheNested` retains both continuations if the inline guard calls a routed
-  wrapper for the same slot. -/
+  wrapper for the same slot (constructed by routed inline double-publication miss). -/
 inductive GeneralFrameV2
     (mod : Spec.Module) (art : HostedArtifact)
     (caches : Array Name) (closureCands : Option (Array Spec.Decl)) :
@@ -1173,6 +1176,7 @@ inductive GeneralFrameV2
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
       (callerResEq : callerSc.result = some callerResTy)
+      (callerLetKept : letTy ≠ .erased ∧ letTy ≠ .void)
       (callerCompiled : compileCode
         { program := mod.program
           localKinds := callerFn.params.toList ++ callerFn.locals.toList
@@ -1235,6 +1239,7 @@ inductive GeneralFrameV2
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
       (callerResEq : callerSc.result = some callerResTy)
+      (callerLetKept : letTy ≠ .erased ∧ letTy ≠ .void)
       (callerCompiled : compileCode
         { program := mod.program
           localKinds := callerFn.params.toList ++ callerFn.locals.toList
@@ -1295,11 +1300,11 @@ theorem GeneralFrameV2.mono
         (callerHygiene := a19) (callerLabelStack := a20) (amExt := amExt.trans hExt) tailStack
   | cacheTop s1 d1 d2 d3 d4 g1 =>
       exact .cacheTop s1 d1 d2 d3 d4 g1
-  | cacheBind s1 d1 d2 d3 d4 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 amExt tailStack =>
-      exact .cacheBind s1 d1 d2 d3 d4 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21
+  | cacheBind s1 d1 d2 d3 d4 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 amExt tailStack =>
+      exact .cacheBind s1 d1 d2 d3 d4 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22
         (amExt.trans hExt) tailStack
-  | cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 amExt tailStack =>
-      exact .cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21
+  | cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 amExt tailStack =>
+      exact .cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22
         (amExt.trans hExt) tailStack
 
 /-- Exact instantiation of `PushesErasedBind` for `GeneralFrameV2`. -/
@@ -1378,9 +1383,9 @@ theorem generalFrameV2_erasedBind_return
     cases hFrame with
     | erasedBind a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 amExt tailStack =>
         exact .mk a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 amExt tailStack
-    | cacheTop _ _ _ _ _ _ => cases hSf
-    | cacheBind _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => cases hSf
-    | cacheNested _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => cases hSf
+    | cacheTop => cases hSf
+    | cacheBind => cases hSf
+    | cacheNested => cases hSf
   exact erasedBind_return_obligation
     (CustomFrame := GeneralFrameV2 mod art caches closureCands)
     (fun h hE => GeneralFrameV2.mono h hE) st hBody hResEr hData hValErased

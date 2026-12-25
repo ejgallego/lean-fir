@@ -229,7 +229,7 @@ theorem generalFrameV2_coldCall
   have hProducer : Spec.RC.KeptProducer mod st.sc d :=
     checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
-  obtain ⟨constantBody, _kept⟩ := hProducer.2 trivial
+  obtain ⟨constantBody, kept⟩ := hProducer.2 trivial
   obtain ⟨constantDecl, calleeBody, constantFound, calleeCode, classCase⟩ := constantBody
   have sameDecl : constantDecl = calleeDecl := Option.some.inj (constantFound.symm.trans found)
   subst constantDecl
@@ -253,13 +253,7 @@ theorem generalFrameV2_coldCall
     hCalleeMem calleeCode hCalleeTy hNotVoid
   obtain ⟨hResults, hRetSound⟩ :=
     lowerCode_effective_result_kind_sound calleeCode hCalleeTy result e.lowered
-  have hCacheName : ((cacheDeclarations art.symbolic).map Prod.fst)[slot]? = some callee := by
-    rw [List.getElem?_map]
-    simpa using congrArg (Option.map Prod.fst) selected
-  have hSlotAt : art.symbolic.initializers[slot]? = some callee := by
-    rw [cacheDeclarationNames art] at hCacheName
-    simpa using hCacheName
-  let slotRef : CacheSlotRef art callee slot kind setId := ⟨hSlotAt, setCall⟩
+  let slotRef : CacheSlotRef art callee slot kind setId := ⟨selected, setCall⟩
   have emptySlot := st.cachesRel.slot_miss selected hMiss
   have atColdGuard : atTime (returnMachine (readInstance art init) (services.trap tgt)
       art.adapted.wasmModule hosts.env) initial st.time =
@@ -299,7 +293,7 @@ theorem generalFrameV2_coldCall
         (st.curLabels ++ st.restWasm)) st.am kind := by
     exact .cacheBind slotRef hCalleeMem hCalleeName lazyAndNotEager.1 hCalleeTy
       st.declMem st.declCode st.lowered st.results (.letTail (hBody ▸ st.bodySub))
-      ⟨g', hChkRest⟩ st.declTy st.resEq restCompiled restEmitted tailValid
+      ⟨g', hChkRest⟩ st.declTy st.resEq (kept tDecl hTyDecl) restCompiled restEmitted tailValid
       localLookup findKind compatible st.nodup st.retSound st.emptyStack st.image st.kindSound
       hHyg
       (st.labelStack.weakenFlow branches) (.refl st.am) st.stackRel
