@@ -25,6 +25,29 @@ def WithinCharge (s : MemoryState) (h : Spec.Heap .bits32) : Prop :=
 /-- The heap part of `TargetModel.roomy`. The legal witness can have an
 arbitrarily large cursor. Build a fresh image before choosing the target
 arguments, cache values and caller-owned addresses. -/
+theorem HeapRel.roomy_start_canonical {backend : TargetBackend .bits32} {m : Spec.Module}
+    {entries entry slots src input} {M : backend.EntryAbi → Spec.Module → Name → Prop}
+    (art : CompiledArtifact backend m.program entries entry)
+    (ok : LegalInput m entry slots src (HeapRel tables) M art.abi input)
+    (small : SmallRun m src entry input) :
+    ∃ init, RelatedStart (fun h mem am => HeapRel tables h mem am ∧ CanonicalHeaders h mem am) art input init ∧
+      WithinCharge init.state.mem input.rt.heap ∧
+      init.state.mem.heapCursor ≤ heapBase + floorBytes := by
+  have limit : heapBytes input.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
+  obtain ⟨s, am, old⟩ := ok.representable
+  obtain ⟨mem, addrMap, rel, bound, canonical⟩ := HeapRel.repack
+    (rt := input.rt) ok.owned.heap limit old
+  let bounded : HeapRelation := fun h mem am =>
+    (HeapRel tables h mem am ∧ CanonicalHeaders h mem am) ∧ WithinCharge mem h
+  have valid : LegalInput m entry slots src bounded M art.abi input :=
+    ⟨ok.abi, ok.trace, ok.args, ok.owned, ok.caches, ok.entrySlot, mem, addrMap, ⟨rel, canonical⟩, bound⟩
+  obtain ⟨init, world, map, state, args⟩ :=
+    relatedStart_exists (H := bounded) (fun r => r.1.1.mapped) art input valid
+  obtain ⟨image, fits⟩ := state.heap
+  refine ⟨init, ⟨world, map, ⟨image, state.caches, state.host⟩, args⟩, fits, ?_⟩
+  unfold WithinCharge at fits
+  omega
+
 theorem HeapRel.roomy_start {backend : TargetBackend .bits32} {m : Spec.Module}
     {entries entry slots src input} {M : backend.EntryAbi → Spec.Module → Name → Prop}
     (art : CompiledArtifact backend m.program entries entry)
@@ -33,19 +56,8 @@ theorem HeapRel.roomy_start {backend : TargetBackend .bits32} {m : Spec.Module}
     ∃ init, RelatedStart (HeapRel tables) art input init ∧
       WithinCharge init.state.mem input.rt.heap ∧
       init.state.mem.heapCursor ≤ heapBase + floorBytes := by
-  have limit : heapBytes input.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
-  obtain ⟨s, am, old⟩ := ok.representable
-  obtain ⟨mem, addrMap, rel, bound⟩ := HeapRel.repack
-    (rt := input.rt) ok.owned.heap limit old
-  let bounded : HeapRelation := fun h mem am => HeapRel tables h mem am ∧ WithinCharge mem h
-  have valid : LegalInput m entry slots src bounded M art.abi input :=
-    ⟨ok.abi, ok.trace, ok.args, ok.owned, ok.caches, ok.entrySlot, mem, addrMap, rel, bound⟩
-  obtain ⟨init, world, map, state, args⟩ :=
-    relatedStart_exists (H := bounded) (fun r => r.1.mapped) art input valid
-  obtain ⟨image, fits⟩ := state.heap
-  refine ⟨init, ⟨world, map, ⟨image, state.caches, state.host⟩, args⟩, fits, ?_⟩
-  unfold WithinCharge at fits
-  omega
+  obtain ⟨init, ⟨world, map, state, args⟩, room⟩ := HeapRel.roomy_start_canonical art ok small
+  exact ⟨init, ⟨world, map, ⟨state.heap.1, state.caches, state.host⟩, args⟩, room⟩
 
 /-- The cursor bound for a run that also reserved capacity on request. -/
 def WithinBudget (s : MemoryState) (rt : Spec.Runtime .bits32) : Prop :=

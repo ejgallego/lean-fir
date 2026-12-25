@@ -1,3 +1,4 @@
+import Fir.Wasm.Concrete.SpecHeapCanonical
 import Fir.Compiler.Contract
 import Fir.Wasm.Concrete.SpecHeap
 
@@ -119,6 +120,10 @@ theorem Stored.limbs {M : LinearMemory} {base : Nat} {ls : List UInt64} {k : Nat
 def headerImage (hdr : Header) : List UInt8 := hdr.words.flatMap le32
 
 @[simp] theorem headerImage_length (hdr) : (headerImage hdr).length = headerBytes := rfl
+
+theorem Stored.exactWords {M : LinearMemory} {addr : Word32} {hdr : Header}
+    (h : Stored M addr.value (headerImage hdr)) : hdr.ExactWords M addr :=
+  ⟨fun _ _ e => (h.entry (fun x _ => le32_length x) e).u32⟩
 
 theorem Stored.header {M : LinearMemory} {addr : Word32} {hdr : Header}
     (h : Stored M addr.value (headerImage hdr)) : Header.read M addr = .ok hdr := by
@@ -545,7 +550,7 @@ theorem Stored.piece {g : Nat → List UInt8} {off : Nat → Nat} {M : LinearMem
       simpa using r
 
 /-- Where the image puts location `l`. -/
-def place (h : Spec.Heap .bits32) : AddrMap := fun l =>
+def imageAt (h : Spec.Heap .bits32) : AddrMap := fun l =>
   match h[l]? with
   | some c => if c.live then Word32.ofNat? (heapBase + offset h l) else none
   | none => none
@@ -565,13 +570,21 @@ theorem rcRel {s : Shape} {cell : Spec.HeapCell .bits32} {n} (ok : Spec.ValidRC 
     · rw [f]; simp only [Header.isFrozen,Shape.header,rcWord,p]; simp; omega
     · simp only [Shape.header,rcWord,p]; exact exact_
 
+theorem header_persistent {s : Shape} {cell : Spec.HeapCell .bits32} {n} (ok : Spec.ValidRC cell n)
+    (persistent : (s.header cell).persistent = true) : (s.header cell).refCount = 0 := by
+  rcases ok with ⟨p,_,z⟩ | ⟨p,_,_⟩ | ⟨p,_,_,_,_⟩
+  · simp [Shape.header,rcWord,p,z]
+  · simp [Shape.header,p] at persistent
+  · simp [Shape.header,p] at persistent
+
 /-- The constructed image occupies at most the contract charge, in addition
 to the reserved prefix. -/
 theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {roots}
     (own : Spec.Ownership m rt roots Spec.noSlots)
     (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
     (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → LayoutAvailable tables c.object) :
-    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ mem.heapCursor ≤ heapBase + Contract.heapBytes rt.heap := by
+    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ mem.heapCursor ≤ heapBase + Contract.heapBytes rt.heap ∧
+      CanonicalHeaders rt.heap mem addrMap := by
   generalize eh : rt.heap = h at small known
   have total : offset h h.size ≤ 2 ^ 20 := by
     have := offset_le h; simp only [Contract.floorBytes] at small; omega
@@ -581,12 +594,12 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
   have span : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → c.live = true → spanAt h l = cellBytes c.object := by
     intro l c e a; simp [spanAt,e,a]
   have placed : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → c.live = true →
-      ∃ addr, place h l = some addr ∧ addr.value = heapBase + offset h l ∧ addr.classify = .heap := by
+      ∃ addr, imageAt h l = some addr ∧ addr.value = heapBase + offset h l ∧ addr.classify = .heap := by
     intro l c e a
     have next := offset_next h (lt_size e)
     have mod := offset_mod h l
     have fits : heapBase + offset h l < wordModulus := by simp only [wordModulus]; omega
-    refine ⟨⟨heapBase + offset h l,fits⟩,by simp [place,e,a,Word32.ofNat?,fits],rfl,?_⟩
+    refine ⟨⟨heapBase + offset h l,fits⟩,by simp [imageAt,e,a,Word32.ofNat?,fits],rfl,?_⟩
     have nonzero : ¬ heapBase + offset h l = 0 := by omega
     have even : ¬ (heapBase + offset h l) % 2 = 1 := by omega
     have aligned : (heapBase + offset h l) % target.heapAlignment = 0 := by simp only [target]; omega
@@ -597,7 +610,8 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
         addr.classify = .heap → state.heapCursor ≤ state.memory.size →
         addr.value + cellBytes c.object ≤ state.heapCursor → Stored state.memory addr.value bs →
         state.readLiveHeader addr = .ok (s.header c) ∧ (s.header c).allocationBytes.toNat = cellBytes c.object ∧
-          CellRel tables state (place h) addr c := by
+          CellRel tables state (imageAt h) addr c ∧ (s.header c).ExactWords state.memory addr ∧
+          ((s.header c).persistent = true → (s.header c).refCount = 0) := by
     intro l
     cases e : h[l]? with
     | none => exact ⟨[],by simp [spanAt,e],by simp⟩
@@ -608,7 +622,7 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
         have coh := own.coherent l c (by rw [eh]; exact e) a
         have bound : cellBytes c.object < 2 ^ 32 := by
           have := offset_next h (lt_size e); rw [span e a] at this; omega
-        obtain ⟨s,len,rel⟩ := object_image (am := place h) coh.1 (known l c e a) bound (by
+        obtain ⟨s,len,rel⟩ := object_image (am := imageAt h) coh.1 (known l c e a) bound (by
           intro v hv child hc
           obtain ⟨j,hj⟩ := Array.getElem?_of_mem hv
           obtain ⟨rank,edge⟩ := own.graph
@@ -631,7 +645,8 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
           simp [MemoryState.readLiveHeader,heap,stored.left.header,alive,alloc,target,aligned,top,fit,
             bind,Except.bind,pure,Except.pure]
         have rc := rcRel (s := s) coh.2
-        exact ⟨read,alloc,_,read,by rw [alloc]; exact inside,rc,rel state addr read heap inside rc stored.right.left⟩
+        exact ⟨read,alloc,⟨_,read,by rw [alloc]; exact inside,rc,rel state addr read heap inside rc stored.right.left⟩,
+          stored.left.exactWords,header_persistent coh.2⟩
   have pick := Classical.axiomOfChoice image
   obtain ⟨g,hg⟩ := pick
   let bytes := List.replicate heapBase (0 : UInt8) ++ (List.range h.size).flatMap g
@@ -649,8 +664,9 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
     rw [List.length_replicate,Nat.zero_add] at cells
     exact cells.piece rfl (fun i => by simp [offset,(hg i).1]) lt
   have cell : ∀ {l : Nat} {c : Spec.HeapCell .bits32} {addr : Word32}, h[l]? = some c → c.live = true →
-      place h l = some addr → addr.value = heapBase + offset h l ∧ ∃ hdr, state.readLiveHeader addr = .ok hdr ∧
-        hdr.allocationBytes.toNat = spanAt h l ∧ addr.classify = .heap ∧ CellRel tables state (place h) addr c := by
+      imageAt h l = some addr → addr.value = heapBase + offset h l ∧ ∃ hdr, state.readLiveHeader addr = .ok hdr ∧
+        hdr.allocationBytes.toNat = spanAt h l ∧ addr.classify = .heap ∧ CellRel tables state (imageAt h) addr c ∧
+        hdr.ExactWords state.memory addr ∧ (hdr.persistent = true → hdr.refCount = 0) := by
     intro l c addr e a at_
     obtain ⟨x,hx,val,heap⟩ := placed e a
     obtain rfl : x = addr := Option.some.inj (hx.symm.trans at_)
@@ -659,17 +675,22 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
     rw [span e a] at next
     obtain ⟨read,alloc,rel⟩ := ok state x heap (by omega) (by simp only [state]; omega) (by rw [val]; exact stored (lt_size e))
     exact ⟨val,_,read,by rw [alloc,span e a],heap,rel⟩
-  refine ⟨state,place h,?_,Nat.add_le_add_left (offset_le h) heapBase⟩
+  refine ⟨state,imageAt h,?_,Nat.add_le_add_left (offset_le h) heapBase,by simp only [state]; omega,?_⟩
+  rotate_left
+  · intro l c a hdr e v at_ get
+    obtain ⟨val,_,read,_,_,_,words,count⟩ := cell e v at_
+    cases read.symm.trans get
+    exact ⟨by omega,words,count⟩
   refine ⟨⟨?_,by omega,fun a lo hi => by omega⟩,by simp only [state]; omega,?_,?_,?_⟩
   · have := offset_mod h h.size; simp only [state,target]; omega
   · intro l addr e
-    unfold place at e
+    unfold imageAt at e
     split at e
     · next c at_ => exact lt_size at_
     · cases e
   · intro l c e a
     obtain ⟨addr,at_,_⟩ := placed e a
-    obtain ⟨_,_,_,_,heap,rel⟩ := cell e a at_
+    obtain ⟨_,_,_,_,heap,rel,_⟩ := cell e a at_
     exact ⟨addr,at_,heap,rel⟩
   · intro l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂ ne e₁ v₁ e₂ v₂ p₁ p₂ r₁ r₂
     obtain ⟨x₁,k₁,s₁,n₁,_⟩ := cell e₁ v₁ p₁
@@ -681,13 +702,21 @@ theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {r
     · have := offset_next h lt; right; omega
 
 /-- The law `TargetModel.represents`. -/
+theorem HeapRel.represents_canonical {tables : ClosureTables} {closures m} {rt : Spec.Runtime .bits32} {roots}
+    (cover : tables.Cover closures) (own : Spec.Ownership m rt roots Spec.noSlots)
+    (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
+    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → Contract.Known closures c.object) :
+    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ CanonicalHeaders rt.heap mem addrMap := by
+  obtain ⟨mem,am,rel,_,canonical⟩ := HeapRel.pack (tables := tables) own small
+    (fun l c e live => .of_known cover (known l c e live))
+  exact ⟨mem,am,rel,canonical⟩
+
 theorem HeapRel.represents {tables : ClosureTables} {closures m} {rt : Spec.Runtime .bits32} {roots}
     (cover : tables.Cover closures) (own : Spec.Ownership m rt roots Spec.noSlots)
     (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
     (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → Contract.Known closures c.object) :
     ∃ mem addrMap, HeapRel tables rt.heap mem addrMap := by
-  obtain ⟨mem,am,rel,_⟩ := HeapRel.pack (tables := tables) own small
-    (fun l c e live => .of_known cover (known l c e live))
+  obtain ⟨mem,am,rel,_⟩ := HeapRel.represents_canonical cover own small known
   exact ⟨mem,am,rel⟩
 
 /-- Rebuild the initial image from any legal representation. This is an
@@ -696,7 +725,8 @@ theorem HeapRel.repack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} 
     (own : Spec.Ownership m rt roots Spec.noSlots)
     (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
     {s am} (old : HeapRel tables rt.heap s am) :
-    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ mem.heapCursor ≤ heapBase + Contract.heapBytes rt.heap := by
+    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ mem.heapCursor ≤ heapBase + Contract.heapBytes rt.heap ∧
+      CanonicalHeaders rt.heap mem addrMap := by
   apply HeapRel.pack own small
   intro l c e live
   obtain ⟨_,_,_,_,_,_,_,obj⟩ := old.live l c e live
