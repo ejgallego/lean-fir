@@ -186,8 +186,6 @@ theorem mkInitialSimState
   let store0 := initializeInstance art.artifact init (services.externals tgt)
   have hStoreEq : store0 = entryStore art.artifact init (services.externals tgt) :=
     initializeInstance_empty hNoInit
-  have hReadEq : readInstance art.artifact init store0 = init.state.caches := by
-    rw [readInstance_empty hNoInit]
   have hTarget0 : atTime
       (returnMachine (readInstance art.artifact init) (services.trap tgt)
         art.artifact.adapted.wasmModule hosts.env)
@@ -219,8 +217,13 @@ theorem mkInitialSimState
     have hI0 : i = 0 := by omega
     subst i
     rw [hStoreEq]; rfl
-  have hCaches0 : CacheView (instanceSlots art.artifact) am0 input.rt.globals (readInstance art.artifact init store0) := by
-    rw [hReadEq]; exact CacheView.exactView related.caches
+  have hEmpty : cacheDeclarations art.artifact.symbolic = [] := by
+    have names := cacheDeclarationNames art.artifact
+    simpa [hNoInit] using names
+  have hCaches0 : InstanceImage art.artifact init am0 input.rt.globals store0 := by
+    apply initializeInstance_image _ _ _ _ _ related.caches
+    · simp [CacheValues, hEmpty]
+    · simp [hEmpty]
   have hDesc0 : store0.host.closureDescriptors = tables.descriptors := by
     rw [hStoreEq, tablesEq]; rfl
   have hReady0 : clearFailure store0 = store0 := by
@@ -248,6 +251,7 @@ theorem mkInitialSimState
       labelStack := .nil, stackRel := .nil
       sourceAt := entered
       traceRel := hTrace0, worldEq := hWorld0, hiddenWorld := hHiddenWorld0, cachesRel := hCaches0
+      cacheLayout := by simp [CacheLayout]
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDesc0
       ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩

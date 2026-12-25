@@ -3,7 +3,8 @@ import FirTalos.HostedCompileResolves
 import FirTalos.HostedGeneralErasure
 import FirTalos.HostedGeneralLiteral
 import FirTalos.HostedGeneralSimulationHelpers
-import FirTalos.HostedCacheView
+import FirTalos.HostedInstanceStart
+import FirTalos.HostedCacheCompiled
 import FirTalos.HostedReadControl
 import FirTalos.HostedResetReuseContract
 
@@ -53,9 +54,9 @@ structured hosted machine (`hostedModel services`).
   Guarded by `budgetGuard : Prop` (instantiated with `Frugal mod (LiveMappedHeapRel tables) oracle tgt`
   in `general_meetsContract` / `general_noExhaustion`), so non-frugal Run 1 never needs `WithinBudget`
   at external calls while frugal Run 2 gets `WithinBudget` automatically.
-- **Order-independent `CacheView` (`FirTalos.HostedCacheView`):**
-  Replaces positional `CachesRel` in `SimStateRel` with `CacheView (instanceSlots art) am rt.globals
-  (readInstance art init store)`, using `CacheView.mono` on extension and `CacheView.result` at return.
+- **Typed cache slots** (`InstanceImage`):
+  Physical globals and host slots represent the initialized source values.
+  The derived `CacheView` also preserves entries outside the compiled module.
 - **No `simpleGround` in this simulation (`NoSimpleGround mod`):**
   On a second use of a heap ground constant, `Spec` allocates a second live cell while Wasm shares
   one cached object (violating `HeapRel.disjoint`). `simpleGround` is therefore excluded here via the
@@ -486,13 +487,23 @@ can allocate a second live cell while Wasm shares one cached object, violating
 def NoSimpleGround (mod : Spec.Module) : Prop :=
   ∀ d ∈ mod.program.decls, (mod.metaOf d.name).initClass ≠ .simpleGround
 
+/-- A cached call's index in the compiler context selects exactly the row
+with that name and result kind in the generated instance. Ground initializers
+are outside the supported cache semantics. -/
+def CacheLayout (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name) : Prop :=
+  ∀ name decl kind slot, mod.program.findDecl? name = some decl →
+    effectiveDeclarationResultKind? decl = some kind →
+    caches.findIdx? (· == name) = some slot →
+    (cacheDeclarations art.symbolic)[slot]? = some (name, kind) ∧
+      (mod.metaOf name).initClass ≠ .simpleGround
+
 /-- General multi-function simulation state relating an arbitrary `Spec.State .bits32`
 at `.code sc body` (arbitrary `body : LCNF.Code .impure`, arbitrary `sFrames`,
 arbitrary `rt`) to a `StructuredWasmState Host` on `hostedModel services`.
 Uses:
 - `Fir.Wasm.Concrete.SpecHeap.WithinBudget` guarded by `budgetGuard` (instantiated
   with `Frugal mod (LiveMappedHeapRel tables) oracle tgt` in `general_meetsContract`),
-- order-independent `CacheView (instanceSlots art)` from `FirTalos.HostedCacheView`,
+- physical slots and typed cache values from `FirTalos.HostedInstanceImage`,
 - guarded `genuineLift` (requiring `GenuineCaches mod oracle input.rt`, so Run 2 on
   a frugal `chargedBudget` oracle needs no `GenuineCaches`),
 - optional observation filtering `store.host.runtime.trace.filterMap (services.observe tgt)`,
@@ -574,7 +585,8 @@ structure SimStateRel
        match store.host.runtime.trace[k]? with
        | some e => e.worldAfter
        | none => init.world) = store.host.runtime.world
-  cachesRel : CacheView (instanceSlots art) am rt.globals (readInstance art init store)
+  cachesRel : InstanceImage art init am rt.globals store
+  cacheLayout : CacheLayout mod art caches
   genuineLift : ∀ {h' : Spec.Heap .bits32}, GenuineCaches mod oracle input.rt →
     PersistentPreserved rt.heap h' →
     GenuineCaches mod oracle { rt with heap := h' }
@@ -1353,7 +1365,7 @@ theorem general_step
         sc, body, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
         resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
         compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
-        labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld, cachesRel,
+        labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld, cachesRel, cacheLayout,
         genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
       dsimp only at hBody; subst body
       have hFixed : Spec.RC.ReturnFixed sc x :=
@@ -1400,7 +1412,7 @@ theorem general_step
             simp only [List.append_nil] at hTargetAt
             have hTerm := directCall_return_top (c := c) labelStack.allLabels hTargetAt hXPhys emptyStack
             exact ⟨.topReturn (n + 1) (time + curLabels.length + 4) rt v c am store
-              hAtRet1 traceRel worldEq cachesRel
+              hAtRet1 traceRel worldEq cachesRel.view
               (fun hGen => genuineLift hGen (persistentPreserved_refl rt.heap))
               amExt heapRel hValRel hTerm⟩
         | @bind sRest wRest callerDecl callerBody tail callerFn callerLabels callerJoinsCtx
@@ -1447,7 +1459,7 @@ theorem general_step
                   stackRel := hTailStack.mono openObs.customFrameMono hAmSavedExt
                   sourceAt := hAtRet2
                   traceRel := traceRel, worldEq := worldEq, hiddenWorld := hiddenWorld
-                  cachesRel := cachesRel, genuineLift := genuineLift
+                  cachesRel := cachesRel, cacheLayout := cacheLayout, genuineLift := genuineLift
                   amExt := amExt, heapRel := heapRel
                   descriptors := descriptors, ready := ready
                   chargeKeep := chargeKeep, targetAt := hTargetNext }
@@ -1460,7 +1472,7 @@ theorem general_step
                 resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
                 compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
                 labelStack, .custom hCustom, sourceAt, traceRel, worldEq, hiddenWorld,
-                cachesRel, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
+                cachesRel, cacheLayout, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
               x rfl hCustom ⟨v, hGet, hVMatches⟩
       · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
   | inc x amount check persistent tail =>
@@ -1548,7 +1560,7 @@ theorem general_step
                     validated := hValRest, hygiene := hHyg
                     labelStack := st.labelStack.weakenFlow hBrSub
                     sourceAt := hAtNext
-                    cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+                    cachesRel := st.cachesRel.replaceHeap (.refl _) _
                     genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                     heapRel := postHeap, ready := rfl
                     chargeKeep := fun hG b => by
@@ -1650,7 +1662,7 @@ theorem general_step
                     validated := hValRest, hygiene := hHyg
                     labelStack := st.labelStack.weakenFlow hBrSub
                     sourceAt := hAtNext
-                    cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+                    cachesRel := st.cachesRel.replaceHeap (.refl _) _
                     genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                     heapRel := postHeap, ready := rfl
                     chargeKeep := fun hG b => by
@@ -1710,7 +1722,7 @@ theorem general_step
             validated := hValRest, hygiene := hHyg
             labelStack := st.labelStack.weakenFlow hBrSub
             sourceAt := hAtNext
-            cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+            cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
             chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -1768,7 +1780,7 @@ theorem general_step
             validated := hValRest, hygiene := hHyg
             labelStack := st.labelStack.weakenFlow hBrSub
             sourceAt := hAtNext
-            cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+            cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
             chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -1841,7 +1853,7 @@ theorem general_step
             validated := hValRest, hygiene := hHyg
             labelStack := st.labelStack.weakenFlow hBrSub
             sourceAt := hAtNext
-            cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+            cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
             chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -1891,7 +1903,7 @@ theorem general_step
             validated := hValRest, hygiene := hHyg
             labelStack := st.labelStack.weakenFlow hBrSub
             sourceAt := hAtNext
-            cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+            cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
             chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -1941,7 +1953,7 @@ theorem general_step
             validated := hValRest, hygiene := hHyg
             labelStack := st.labelStack.weakenFlow hBrSub
             sourceAt := hAtNext
-            cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel
+            cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
             chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -2444,7 +2456,7 @@ theorem general_step
                   labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
                   stackRel := st.stackRel.mono openObs.customFrameMono ext
                   sourceAt := hAtNext
-                  cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel.mono ext
+                  cachesRel := st.cachesRel.replaceHeap ext _
                   genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                   amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
                   chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -2747,7 +2759,7 @@ theorem general_step
                     labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
                     stackRel := st.stackRel.mono openObs.customFrameMono ext
                     sourceAt := hAtNext
-                    cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel.mono ext
+                    cachesRel := st.cachesRel.replaceHeap ext _
                     genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                     amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
                     chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -3420,7 +3432,7 @@ theorem general_step
                 labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
                 stackRel := st.stackRel.mono openObs.customFrameMono ext
                 sourceAt := hAtNext
-                cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel.mono ext
+                cachesRel := st.cachesRel.replaceHeap ext _
                 genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                 amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
                 chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
@@ -3682,7 +3694,7 @@ theorem general_step
                                       sourceAt := hAt2
                                       traceRel := st.traceRel, worldEq := st.worldEq
                                       hiddenWorld := st.hiddenWorld
-                                      cachesRel := st.cachesRel, genuineLift := st.genuineLift
+                                      cachesRel := st.cachesRel, cacheLayout := st.cacheLayout, genuineLift := st.genuineLift
                                       amExt := st.amExt, heapRel := st.heapRel
                                       descriptors := st.descriptors, ready := st.ready
                                       chargeKeep := st.chargeKeep, targetAt := hAfterCall }
