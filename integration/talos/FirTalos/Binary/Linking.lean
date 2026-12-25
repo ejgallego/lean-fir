@@ -54,6 +54,8 @@ inductive Plain (T : Table) : Instruction → Instruction → Prop
   | globalSet (i : Nat) : Plain T (.globalSet i) (.globalSet (T.global i))
   | const (n : UInt32) : Plain T (.const n) (.const n)
   | constI64 (n : UInt64) : Plain T (.constI64 n) (.constI64 n)
+  | float64 (x : UInt64) : Plain T (.f64Const x) (.f64Const x)
+  | reinterpret32 : Plain T .f32ReinterpretI32 .f32ReinterpretI32
   | eq : Plain T .eq .eq
   | eqI64 : Plain T .eqI64 .eqI64
   | unreachable : Plain T .unreachable .unreachable
@@ -264,8 +266,8 @@ theorem Linked.plain (L : Linked T m n env R view full ends) {i j : Instruction}
         exact ⟨_, _, rfl, L.globalSet i v stores found, locals.withValues _⟩
       · cases done
     · cases done
-  | const | constI64 => cases done; exact ⟨_, _, rfl, stores, by rw [vals]; exact locals.withValues _⟩
-  | eq | eqI64 =>
+  | const | constI64 | float64 => cases done; exact ⟨_, _, rfl, stores, by rw [vals]; exact locals.withValues _⟩
+  | eq | eqI64 | reinterpret32 =>
     dsimp only at done ⊢
     rw [vals]
     split at done

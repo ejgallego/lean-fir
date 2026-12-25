@@ -122,6 +122,8 @@ inductive Local : Wasm.Instruction → Prop
   | read (i : Nat) : Local (.globalGet i)
   | const (x : UInt32) : Local (.const x)
   | const64 (x : UInt64) : Local (.constI64 x)
+  | float64 (x : UInt64) : Local (.f64Const x)
+  | reinterpret32 : Local .f32ReinterpretI32
   | eq : Local .eq
   | eq64 : Local .eqI64
   | unreachable : Local .unreachable

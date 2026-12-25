@@ -1,3 +1,4 @@
+import FirTalos.Binary.EmittedCode
 import FirTalos.Binary.LinkerKeep
 import FirTalos.Binary.Linking
 import FirTalos.Adapter
@@ -8,7 +9,6 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean
 open Fir.Wasm (CallTarget)
-abbrev Ins := Fir.Wasm.Instruction
 abbrev Fn := Fir.Wasm.Function
 abbrev Mod := Fir.Wasm.Module
 
@@ -32,21 +32,6 @@ theorem regl_append (ρ : Nat → Nat) (p q : List Ins) : regl ρ (p ++ q) = reg
   induction p with
   | nil => simp [regl]
   | cons i p ih => simp [regl, ih]
-
-mutual
-/-- Code as the compiler emits it for a program. -/
-def emitted : List Ins → Bool
-  | [] => true
-  | i :: is => emittedOne i && emitted is
-termination_by p => sizeOf p
-def emittedOne : Ins → Bool
-  | .localGet _ | .localGetObject _ | .localSet _ | .globalGet .. | .globalSet .. | .i32Const .. | .i64Const ..
-  | .i32Eq | .i64Eq | .unreachable | .ret | .br _ | .call _ => true
-  | .block _ b | .loop _ b => emitted b
-  | .ifElse a b => emitted a && emitted b
-  | _ => false
-termination_by i => sizeOf i
-end
 
 theorem instructions_cons {m : Mod} {f : Fn} {L : LabelContext} {i : Ins} {is : List Ins} {q : Wasm.Program}
     (h : instructions m f L (i :: is) = .ok q) :
@@ -169,6 +154,7 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
              first
               | exact .ret rest
               | exact .plain (.const _) rest | exact .plain (.constI64 _) rest
+              | exact .plain (.float64 _) rest | exact .plain .reinterpret32 rest
               | exact .plain .eq rest | exact .plain .eqI64 rest | exact .plain .unreachable rest
               | (rw [← F.global]; exact .plain (.globalGet _) rest)
               | (rw [← F.global]; exact .plain (.globalSet _) rest))
