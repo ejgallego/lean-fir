@@ -10,6 +10,19 @@ See `bugs/FIR-BUG-contract-open-field-at-external-call.md`.
 
 open Lean Fir.Wasm Fir.Wasm.Emit Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 
+/-- The same stale field violates the exact source hypothesis used by the
+external-call simulation, even if the argument graph itself is closed. -/
+theorem stale_field {h : Spec.Heap .bits32} {l k : Spec.Location}
+    {c : Spec.HeapCell .bits32} {o : Spec.Constructor .bits32} {i : Nat}
+    (at_ : h[l]? = some c) (live : c.live = true) (ctor : c.object = .ctor o)
+    (field : o.objectFields[i]? = some (.object (.heap k))) (dead : ¬ Spec.LiveAt h k) :
+    ¬ Fir.Compiler.Primitives.LiveFields h := by
+  intro fields
+  apply dead
+  apply fields (i := i) (value := .object (.heap k)) at_ live _ rfl
+  rw [ctor]
+  exact field
+
 /-- A live constructor that points to a released object rules out every map of live objects. -/
 theorem no_live_map {tables : ClosureTables} {h : Spec.Heap .bits32} {l k : Spec.Location} {c : Spec.HeapCell .bits32}
     {o : Spec.Constructor .bits32} {i : Nat} (at_ : h[l]? = some c) (live : c.live = true) (ctor : c.object = .ctor o)

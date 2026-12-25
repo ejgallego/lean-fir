@@ -33,12 +33,24 @@ theorem MemRel.heap {reuse : Bool} (rel : MemRel reuse tables h mem am) : HeapRe
   · exact rel
   · exact rel.1
 
+/-- Restrict a memory relation at a boundary whose live object fields point
+only to live source locations. With reuse, the released-block facts are
+preserved because the restriction agrees at every live location. -/
+theorem MemRel.restrictAtLiveFields {reuse : Bool} (liveFields : LiveFields h)
+    (rel : MemRel reuse tables h mem am) :
+    hostHeapRel reuse tables h mem (restrictAddrMapToLive h am) := by
+  cases reuse
+  · exact HeapRel.restrictAtLiveFields liveFields rel
+  · refine ⟨HeapRel.restrictAtLiveFields liveFields rel.1, ?_⟩
+    refine ⟨rel.2.fits, rel.2.apart, fun b mem l c a hdr cell live at_ => ?_⟩
+    exact rel.2.live b mem l c a hdr cell live
+      ((restrictAddrMapToLive_preserves ⟨c, cell, live⟩).symm.trans at_)
+
 theorem hostMapped (reuse : Bool) (tables : ClosureTables) : LiveMap (hostHeapRel reuse tables) (MemRel reuse tables) := by
   cases reuse
   · exact liveMapped tables
-  · refine ⟨fun rel => ⟨rel.1.1, rel.2⟩, fun own rel => ⟨HeapRel.restrictAtClosed own rel.1, ?_⟩⟩
-    refine ⟨rel.2.fits, rel.2.apart, fun b mem l c a hdr cell live at_ => ?_⟩
-    exact rel.2.live b mem l c a hdr cell live ((restrictAddrMapToLive_preserves ⟨c, cell, live⟩).symm.trans at_)
+  · refine ⟨fun rel => ⟨rel.1.1, rel.2⟩, fun own rel => ?_⟩
+    exact MemRel.restrictAtLiveFields (LiveFields.of_owned own) rel
 
 theorem hostHeapRel.live {reuse : Bool} (rel : hostHeapRel reuse tables h mem am) : LiveMappedHeapRel tables h mem am := by
   cases reuse
@@ -69,5 +81,6 @@ theorem hostHeapRel.roomy {reuse : Bool} {backend : TargetBackend .bits32} {entr
   obtain ⟨init, ⟨world, map, rel, args⟩, room, _⟩ := live_roomy_start art (legal_of_hostHeapRel ok) small
   exact ⟨{ init with state := { init.state with mem := { init.state.mem with released := [] } } },
     ⟨world, map, ⟨hostHeapRel.emptied reuse rel.heap, rel.caches, rel.host⟩, args⟩, room⟩
+
 
 end Fir.Compiler.Primitives
