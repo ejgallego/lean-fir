@@ -432,9 +432,10 @@ def checkedDecrementLocal (value : FVarId) : List Instruction :=
 /-
 Preserve the object-family precision already present on symbolic function
 locals before release operations are collapsed into shared `tobject`
-wrappers. A checked decrement of a definite tagged immediate is a no-op. A
-definite heap object can use the existing unchecked operation; only a genuine
-`tobject` keeps the checked wrapper.
+wrappers. A checked decrement of a definite tagged immediate is a no-op. Every
+other local keeps the checked operation. The kind `object` does not suffice for
+the unchecked one: lowering also gives it to some join parameters of type
+`tobject`, and a small number can reach those.
 
 Production lowering emits the release operand as the immediately preceding
 `localGet`. Other stack shapes remain unchanged and retain the complete
@@ -447,10 +448,6 @@ private def specializeCheckedDecrementInstructions
       .call (.runtime (.dec amount true objectFields?)) :: rest =>
       match findLocalKind? locals value with
       | some .tagged => specializeCheckedDecrementInstructions locals rest
-      | some .object =>
-          .localGet value ::
-            .call (.runtime (.dec amount false objectFields?)) ::
-              specializeCheckedDecrementInstructions locals rest
       | _ =>
           .localGet value ::
             .call (.runtime (.dec amount true objectFields?)) ::
@@ -479,8 +476,7 @@ def specializeCheckedDecrementFunction (function : Function) : Function :=
 
 /-- Specialize checked decrement operands across a module and refresh the
 runtime frontier immediately. Resident planning must call this before it
-inventories operations: specialization can select an unchecked decrement that
-was not present in the original module. -/
+inventories operations: specialization can remove the last use of an operation. -/
 def specializeCheckedDecrements (module : Module) : Module :=
   let functions := module.functions.map specializeCheckedDecrementFunction
   let runtimeOperations := Fir.Wasm.collectRuntimeOps functions
@@ -625,9 +621,7 @@ def internalizeReleases (module : Module) (validate : Bool := true) :
     specialized.runtimeOperations.filter isRelease
   /-
   Preserve the input module's reviewed first-use order for surviving release
-  operations. Specialization may introduce an unchecked variant that was not
-  previously present; append only such genuinely new operations in their new
-  first-use order.
+  operations. Specialization only removes operations.
   -/
   let operations := encounteredOperations.foldl
     (init := specialized.runtimeOperations.filter fun operation =>
@@ -828,10 +822,7 @@ def manifest : Json :=
   exampleCheckedCaller.body
 
 #guard (specializeCheckedDecrementFunction
-    examplePreciseObjectCheckedCaller).body == [
-  .localGet objectParam,
-  .call (.runtime (.dec 1 false none)),
-  .ret]
+    examplePreciseObjectCheckedCaller).body == examplePreciseObjectCheckedCaller.body
 
 #guard (specializeCheckedDecrementFunction
     examplePreciseTaggedCheckedCaller).body == [
@@ -854,7 +845,7 @@ def manifest : Json :=
       (module.functions.find? (fun function =>
         function.name == releaseName 0)).any
           (fun function => function.body ==
-            decrementOnceCall false ++ [.ret])
+            checkedDecrementCalls (decrementOnceCall true) ++ [.ret])
   | .error _ => false
 
 #guard match decrementWrapper 1 1 false with

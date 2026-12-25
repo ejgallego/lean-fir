@@ -20,7 +20,7 @@ open private boundOk from FirTalos.HostedAdapterCoverage
 open private list_mapM_getElem? from FirTalos.HostedBackend
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open private entry_name_unique resident_prefix from FirTalos.Binary.CompiledDecode
-open private rewriteFunctionBatch applyPersistentPlan applyStepsPlanned applyStep transform
+open private rewriteFunctionBatch applyPersistentPlan applyStepsPlanned applyStep transform helperTailCalls sourceTailCalls
   requiresMaterializedBodies checkPostconditions from Fir.Wasm.Emit.ResidentLinker
 open private refineFunctionLocalsOnce RefinementState RefinementState.function RefinementState.mk
   from Fir.Wasm.Emit.ResidentCallSite
@@ -66,6 +66,10 @@ theorem Kept.push (a : Array Fir.Wasm.Function) (g : Fir.Wasm.Function) : Kept a
 theorem Kept.map (a : Array Fir.Wasm.Function) (φ : Fir.Wasm.Function → Fir.Wasm.Function)
     (same : ∀ f, f.name ≠ ResidentAllocator.rewindName → SameHeader f (φ f)) : Kept a (a.map φ) :=
   fun i f at_ named => ⟨φ f, by simp [at_], same f named⟩
+
+theorem Kept.mapIdx (a : Array Fir.Wasm.Function) (φ : Nat → Fir.Wasm.Function → Fir.Wasm.Function)
+    (same : ∀ i f, f.name ≠ ResidentAllocator.rewindName → SameHeader f (φ i f)) : Kept a (a.mapIdx φ) :=
+  fun i f at_ named => ⟨φ i f, by simp [at_], same i f named⟩
 
 theorem mapM_at {ε : Type} {φ : Fir.Wasm.Function → Except ε Fir.Wasm.Function}
     {a b : Array Fir.Wasm.Function} (ok : a.mapM φ = .ok b) :
@@ -195,9 +199,26 @@ theorem step_kept {step : ResidentLinker.Step} {m out : Fir.Wasm.Module}
       cases ok
       exact tailCalls_kept (mapError_ok (by assumption))
 
-theorem steps_kept (steps : List ResidentLinker.Step) :
+theorem rewriteFunction_header (f : Fir.Wasm.Function) : SameHeader f (TailCall.rewriteFunction f).1 := by
+  obtain ⟨name, params, results, _⟩ := Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f
+  exact ⟨name, params, results⟩
+
+theorem helperTailCalls_kept (n : Nat) (m : Fir.Wasm.Module) :
+    Kept m.functions (helperTailCalls n m).functions := by
+  refine Kept.mapIdx _ _ fun i f _ => ?_
+  split
+  · exact ⟨rfl, rfl, rfl⟩
+  · exact rewriteFunction_header f
+
+theorem sourceTailCalls_kept {steps : Array ResidentLinker.Step} {m out : Fir.Wasm.Module}
+    (ok : sourceTailCalls steps m = .ok out) : Kept m.functions out.functions := by
+  rcases ResidentLinker.sourceTailCalls_ok ok with rfl | rfl
+  · exact .refl _
+  · exact .map _ _ fun f _ => rewriteFunction_header f
+
+theorem steps_kept (n : Nat) (steps : List ResidentLinker.Step) :
     ∀ (pending : Array ResidentLinker.Step) (m out : Fir.Wasm.Module),
-      applyStepsPlanned steps pending m = .ok out → Kept m.functions out.functions := by
+      applyStepsPlanned n steps pending m = .ok out → Kept m.functions out.functions := by
   induction steps with
   | nil =>
     intro pending m out ok
@@ -206,6 +227,9 @@ theorem steps_kept (steps : List ResidentLinker.Step) :
   | cons step steps ih =>
     intro pending m out ok
     rw [applyStepsPlanned] at ok
+    split at ok
+    · obtain ⟨a, first, ok⟩ := boundOk ok
+      exact ((persistent_kept first).trans (helperTailCalls_kept n a)).trans (ih _ _ _ ok)
     split at ok
     · next materialized =>
       obtain ⟨a, first, ok⟩ := boundOk ok
@@ -304,7 +328,8 @@ theorem linkModule_keeps {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Modu
     cases ok
     refine ⟨_, ?_, prune_pruned (transform_ok (by assumption)),
       postconditions_ok public_ (by assumption)⟩
-    refine Kept.trans ?_ (steps_kept _ _ _ _ (by assumption))
+    refine Kept.trans ?_ (steps_kept _ _ _ _ _ (by assumption))
+    refine Kept.trans ?_ (sourceTailCalls_kept (by assumption))
     refine (route_kept (mapError_ok (by assumption))).trans ?_
     split
     · exact (Kept.map _ (ResidentCallSite.refineFunctionLocals _) fun f _ =>

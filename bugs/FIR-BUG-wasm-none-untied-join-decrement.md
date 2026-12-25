@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-untied-join-decrement
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
@@ -14,13 +14,13 @@ regression: bugs/repro/UntiedJoinDecrement.lean
 
 # Summary
 
-An accepted program compiles to code that traps where the source returns. The
-compiler takes a small number for a heap object, and releases it without a check.
+An accepted program compiled to code that trapped where the source returns. The
+compiler took a small number for a heap object, and released it without a check.
 
 ## Minimal reproduction
 
 `f x := jp j p g := (if g is false then dec p; return 7); jump j x false`. On the
-number 5 the source returns 7. The compiled module traps.
+number 5 the source returns 7. The compiled module trapped.
 
 ## Exact commands
 
@@ -53,17 +53,19 @@ With a second arm that also uses `p`, the kind stays `tobject` and the program r
 
 ## Semantic impact
 
-Wrong code. `Correct` is false for the binary backend. Tier 1 is not affected, since
+Wrong code. `Correct` was false for the binary backend. Tier 1 is not affected, since
 the decrement pass runs in the linker. The reset code of Lean ties the flag to the
 value, and no Lean source is known that gives an untied jump.
 
 ## Classification and triage
 
-Two repairs were considered, and none is applied.
+Two repairs were considered. The first is applied.
 
 1. Specialize only locals of kind `tagged`. No accepted program can break this, and
    it makes the proof of the pass smaller. The cost is an inline test at a decrement
-   of an `object` local. This is the proposal.
+   of an `object` local. The kind `tagged` is safe: only a declared type or the result
+   of a helper gives it, and the source goes wrong when it binds a heap object to a
+   variable of that type.
 2. Refuse a jump whose flag is not tied to the value, in `compileJump` and in
    `supportedJumpArgs`. The generated code does not change. The proof then needs
    the tie as an invariant of the simulation.
@@ -78,5 +80,5 @@ None.
 
 ## Resolution and regression
 
-Open. After the repair, the first line of the expected output becomes
-`target returns 7`, or `target not compiled` with the second repair.
+Fixed. `specializeCheckedDecrements` leaves every decrement alone that is not on a
+`tagged` local. Both lines of the reproduction return 7.

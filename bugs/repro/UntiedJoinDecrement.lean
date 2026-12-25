@@ -43,7 +43,7 @@ def target (p : ImpureProgram) : String :=
       | _ => "other"
     | _, _ => "no export"
 /--
-info: other arm false: accepted; source returns 7; target trap: unreachable
+info: other arm false: accepted; source returns 7; target returns 7
 other arm true: accepted; source returns 7; target returns 7
 -/
 #guard_msgs in

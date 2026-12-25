@@ -754,7 +754,7 @@ end
 /-! ## The linker -/
 
 section
-open private applyStep applySteps applyPersistentPlan applyStepsPlanned transform
+open private applyStep applySteps applyPersistentPlan applyStepsPlanned transform sourceTailCalls helperTailCalls
  
   requiresMaterializedBodies from Fir.Wasm.Emit.ResidentLinker
 open private route_preserves_exports from FirTalos.HostedBackend
@@ -875,14 +875,16 @@ theorem persistent_grown (steps : Array ResidentLinker.Step) (m : Fir.Wasm.Modul
     have grown := plainSteps_grown _ _ _ ‹applySteps _ _ _ = .ok _›
     exact grown
 
-theorem plannedSteps_grown (steps : List ResidentLinker.Step) :
+theorem plannedSteps_grown (n : Nat) (steps : List ResidentLinker.Step) :
     ∀ (pending : Array ResidentLinker.Step) (m : Fir.Wasm.Module),
-      Post (fun out => Grown m.exports out.exports) (applyStepsPlanned steps pending m) := by
+      Post (fun out => Grown m.exports out.exports) (applyStepsPlanned n steps pending m) := by
   induction steps with
   | nil => intro pending m; rw [applyStepsPlanned]; exact persistent_grown _ _
   | cons step steps ih =>
     intro pending m
     rw [applyStepsPlanned]
+    split
+    · exact .bind _ (persistent_grown _ _) fun a first => fun out e => first.trans (ih _ (helperTailCalls n a) out e)
     split
     · exact .bind _ (persistent_grown _ _) fun a first => .bind _ (step_grown step a)
         fun b second => fun out e => (first.trans second).trans (ih _ _ out e)
@@ -911,6 +913,10 @@ theorem prune_available {m out : Fir.Wasm.Module} {exports : Array Name}
     · rw [ite_eq_right has] at loop
       cases loop
 
+theorem sourceTailCalls_exports {steps : Array ResidentLinker.Step} {m out : Fir.Wasm.Module}
+    (ok : sourceTailCalls steps m = .ok out) : out.exports = m.exports := by
+  rcases ResidentLinker.sourceTailCalls_ok ok with rfl | rfl <;> rfl
+
 /-- The linker exports a requested name only if its input does, or a helper has it. -/
 theorem linkModule_available {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
     {exports : Array Name} (public_ : policy.publicExports = some exports)
@@ -924,7 +930,8 @@ theorem linkModule_available {policy : ResidentLinker.Policy} {m out : Fir.Wasm.
   all_goals
     intro n requested
     have present := prune_available (transform_ok (by assumption)) n requested
-    have grown := plannedSteps_grown _ _ _ _ ‹applyStepsPlanned _ _ _ = .ok _› n present
+    have grown := plannedSteps_grown _ _ _ _ _ ‹applyStepsPlanned _ _ _ _ = .ok _› n present
+    rw [sourceTailCalls_exports ‹sourceTailCalls _ _ = .ok _›] at grown
     rw [← route_preserves_exports _ _ _ (mapError_ok (by assumption))]
     split at grown <;> exact grown
 end

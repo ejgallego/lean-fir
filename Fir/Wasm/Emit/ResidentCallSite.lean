@@ -249,6 +249,15 @@ private structure RefinementState where
   function : Function
   facts : LocalFacts
 
+/-- The code reads this local as an object. The validator allows that only for a
+local of kind `tobject`. -/
+private def readsAsObject (localId : FVarId) : Instruction → Bool
+  | .localGetObject actual => actual.name == localId.name
+  | .block _ body | .loop _ body => body.any (readsAsObject localId)
+  | .ifElse yes no => yes.any (readsAsObject localId) || no.any (readsAsObject localId)
+  | _ => false
+termination_by instruction => sizeOf instruction
+
 private def refinementFact? (refinement : ConditionalResultRefinement) :
     Option ValueFact :=
   if refinement.kind == .tagged then some .fitsTaggedNat
@@ -273,7 +282,9 @@ private def refineFunctionLocalsOnce (rewrites : Array Rewrite)
       else none
     match applicable[0]? with
     | some kind =>
-        if applicable.all (· == kind) then (entry.1, kind) else entry
+        if applicable.all (· == kind) && !function.body.any (readsAsObject entry.1) then
+          (entry.1, kind)
+        else entry
     | none => entry
   let function := { function with locals }
   let facts := function.locals.foldl (init := state.facts) fun facts entry =>

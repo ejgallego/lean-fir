@@ -1,7 +1,7 @@
 import Fir.Compiler.Contract
 
 /-!
-The linker narrows a local to `tagged`, and then refuses its own module.
+The linker narrowed a local to `tagged`, and then refused its own module.
 See `bugs/FIR-BUG-wasm-none-narrowed-local-read.md`.
 -/
 
@@ -27,7 +27,7 @@ def program (t : Expr) : ImpureProgram := { decls := #[natSub,
       .let (ld `l t (.lit (.nat 9))) <| .let (ld `s Ty (.fap `Nat.sub #[.fvar ⟨`l⟩, .fvar ⟨`x⟩])) <|
       .let (ld `b Bit (.lit (.uint8 0))) (.jmp ⟨`j⟩ #[.fvar ⟨`s⟩, .fvar ⟨`b⟩]) }] }
 /--
-info: literal of type tagged: accepted, supported true, invalidLocalRefinement true
+info: literal of type tagged: accepted, supported true, compiles
 literal of type tobject: accepted, supported true, compiles
 -/
 #guard_msgs in

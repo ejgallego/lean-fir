@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-narrowed-local-read
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
@@ -14,8 +14,8 @@ regression: bugs/repro/NarrowedLocalRead.lean
 
 # Summary
 
-An accepted and supported program does not compile to bytes. The linker narrows
-the kind of a local, and then finds its own module invalid. No wrong code is produced.
+An accepted and supported program did not compile to bytes. The linker narrowed
+the kind of a local, and then found its own module invalid. No wrong code was produced.
 
 ## Minimal reproduction
 
@@ -49,11 +49,11 @@ literal of type `tobject` there is no narrowing, and the program compiles.
 
 ## Semantic impact
 
-None on compiled programs. `Covers` is false for the binary backend.
+None on compiled programs. `Covers` was false for the binary backend.
 
 ## Classification and triage
 
-A small repair is to keep the kind of a local that is read by `localGetObject`.
+The repair keeps the kind of a local that is read by `localGetObject`.
 The same join parameters cause `FIR-BUG-wasm-none-untied-join-decrement`.
 
 ## Workaround
@@ -66,4 +66,4 @@ None.
 
 ## Resolution and regression
 
-Open. After the repair, the first line of the expected output ends with `compiles`.
+Fixed in `refineFunctionLocals`. Both lines of the reproduction compile.

@@ -491,17 +491,33 @@ private def applyPersistentPlan (steps : Array Step) (module : Module) :
     imports := runtimeOperations.mapIdx Fir.Wasm.runtimeImport ++ externalImports
     runtimeOperations }
 
-private def applyStepsPlanned (steps : List Step) (pending : Array Step)
+private def isTailCallStep : Step → Bool
+  | .directSelfTailCallsRequired
+  | .directSelfTailCallsAvailable => true
+  | _ => false
+
+/-- Remove direct self tail calls from the helpers, which stand behind the first
+`sources` functions. -/
+private def helperTailCalls (sources : Nat) (module : Module) : Module :=
+  { module with functions := module.functions.mapIdx fun index function =>
+      if index < sources then function else (TailCall.rewriteFunction function).1 }
+
+/-- The first `sources` functions come from the program. Their tail calls are
+gone before any step runs, so the steps only replace calls in them. -/
+private def applyStepsPlanned (sources : Nat) (steps : List Step) (pending : Array Step)
     (module : Module) : Except Source.CompileError Module := do
   match steps with
   | [] => applyPersistentPlan pending module
   | step :: steps =>
-      if requiresMaterializedBodies step then
+      if isTailCallStep step then
+        let module ← applyPersistentPlan pending module
+        applyStepsPlanned sources steps #[] (helperTailCalls sources module)
+      else if requiresMaterializedBodies step then
         let module ← applyPersistentPlan pending module
         let module ← applyStep false step module
-        applyStepsPlanned steps #[] module
+        applyStepsPlanned sources steps #[] module
       else
-        applyStepsPlanned steps (pending.push step) module
+        applyStepsPlanned sources steps (pending.push step) module
 
 private def checkPostconditions (policy : Policy) (module : Module) :
     Except Source.CompileError Unit := do
@@ -544,6 +560,31 @@ private theorem checkPostconditions_imports_empty_of_zero
       · simp [checkPostconditions, valid, resident, zero, importsEmpty,
           Bind.bind, Except.bind] at success
 
+/-- Remove direct self tail calls from the functions of the program, if the
+policy has such a step. -/
+private def sourceTailCalls (steps : Array Step) (module : Module) :
+    Except Source.CompileError Module :=
+  if steps.any isTailCallStep then do
+    let result ← TailCall.eliminateDirectSelfCalls module false
+      |>.mapError Source.CompileError.manifest
+    if steps.contains .directSelfTailCallsRequired && result.rewrittenCalls == 0 then
+      throw (.manifest "resident linker found no direct self-tail calls")
+    else return result.module
+  else return module
+
+theorem sourceTailCalls_ok {steps : Array Step} {module out : Module}
+    (ok : sourceTailCalls steps module = .ok out) :
+    out = module ∨ out = { module with
+      functions := module.functions.map fun f => (TailCall.rewriteFunction f).1 } := by
+  unfold sourceTailCalls at ok
+  split at ok
+  · simp only [TailCall.eliminateDirectSelfCalls, Bool.false_eq_true, ↓reduceIte, bind, Except.bind,
+      Except.mapError, pure, Except.pure, TailCall.rewriteFold] at ok
+    split at ok
+    · cases ok
+    · cases ok; exact .inr rfl
+  · cases ok; exact .inl rfl
+
 /-- Apply a resident-link policy to one symbolic module and validate its closure. -/
 def linkModule (policy : Policy) (module : Module) :
     Except Source.CompileError Module := do
@@ -571,13 +612,18 @@ def linkModule (policy : Policy) (module : Module) :
     functions := module.functions.map
       (ResidentCallSite.refineFunctionLocals callSiteRewrites) }
   /-
-  Operand specialization can introduce an unchecked decrement that was not in
-  the original operation inventory. Refresh the frontier before persistent
-  planning so the releases step sees and internalizes every selected form.
+  Operand specialization can remove the last use of an operation. Refresh the
+  frontier before persistent planning.
   -/
   let module := if policy.steps.contains .releases then
       ResidentRelease.specializeCheckedDecrements module
     else module
+  /-
+  A decrement that is gone can leave a self call in tail position. Remove these
+  calls now, while the code of the program still calls runtime operations. The
+  steps below then only replace calls in it.
+  -/
+  let module ← sourceTailCalls policy.steps module
   match Fir.Wasm.validateModule module with
   | .ok () => pure ()
   | .error error =>
@@ -586,7 +632,7 @@ def linkModule (policy : Policy) (module : Module) :
   let module ← if policy.validateEachStep then
       applySteps true policy.steps.toList module
     else do
-      applyStepsPlanned policy.steps.toList
+      applyStepsPlanned module.functions.size policy.steps.toList
         #[] module
   let module ← match policy.publicExports with
     | none => pure module
@@ -974,5 +1020,39 @@ private def expandingRewriteProbePolicy (validateEachStep : Bool) : Policy := {
           plannedBytes == materializedBytes
       | _, _ => false
   | _, _ => false
+
+/-- `f x := let y := 7; release x; let r := f y; release y; return r`. The number
+needs no release, and without it the self call is in tail position. -/
+private def droppedReleaseExample : Module :=
+  let x : FVarId := ⟨`x⟩
+  let y : FVarId := ⟨`y⟩
+  let r : FVarId := ⟨`r⟩
+  let release : Instruction := .call (.runtime (.dec 1 true none))
+  { imports := #[Fir.Wasm.runtimeImport 0 (.dec 1 true none)]
+    functions := #[{
+      name := `f, params := #[(x, .tobject)], results := #[.tobject]
+      locals := #[(y, .tagged), (r, .tobject)]
+      body := [.i32Const .tagged 15, .localSet y, .localGet x, release,
+        .localGet y, .call (.declaration `f), .localSet r,
+        .localGet y, release, .localGet r, .ret] }]
+    exports := #[`f]
+    initializers := #[]
+    runtimeOperations := #[.dec 1 true none]
+    memory := some ResidentRuntime.residentMemory }
+
+/-- The self call becomes a loop, and the later steps still reach the release of `x`. -/
+private def droppedReleaseLinks (steps : Array Step) : Bool :=
+  match linkModule { steps } droppedReleaseExample with
+  | .ok linked =>
+      match linked.functions.map (·.body) |>.getD 0 [] with
+      | [Instruction.loop _ body] =>
+          linked.runtimeOperations.isEmpty &&
+            body.any (fun | .call (.declaration name) => name != `f | _ => false) &&
+            !body.any fun | .call (.declaration name) => name == `f | _ => false
+      | _ => false
+  | .error _ => false
+
+#guard droppedReleaseLinks #[.releases, .directSelfTailCallsAvailable]
+#guard droppedReleaseLinks #[.releases, .directSelfTailCallsRequired]
 
 end Fir.Wasm.Emit.ResidentLinker

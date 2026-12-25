@@ -183,11 +183,11 @@ theorem collectRuntimeOps_eq_empty_of_noRuntime {fs : Array Fir.Wasm.Function}
 /-! ## 2. Exact preservation through `BinaryNames.prepare` and resident passes -/
 
 open private BinaryNames.instructions BinaryNames.rewrite from Fir.Wasm.Emit.BinaryNames
-open private instructionCalls refinedResultLocals refineFunctionLocalsOnce assignedLocals
+open private instructionCalls refinedResultLocals refineFunctionLocalsOnce assignedLocals readsAsObject
   RefinementState RefinementState.function RefinementState.facts RefinementState.mk
   from Fir.Wasm.Emit.ResidentCallSite
 open private rewriteFunctionBatch rewriteInstructionsBatch rewriteInstructionBatch
-  applyPersistentPlan applyStepsPlanned applyStep applySteps transform
+  applyPersistentPlan applyStepsPlanned applyStep applySteps transform helperTailCalls sourceTailCalls isTailCallStep
   requiresMaterializedBodies checkPostconditions RewritePlan
   RewritePlan.callRewrites RewritePlan.callSiteRewrites
   availableCallSiteRewrites rewriteProbeName rewriteProbeLabel
@@ -437,7 +437,10 @@ private theorem refineFunctionLocalsOnce_of_callFree (rs : Array ResidentCallSit
           some candidate.1.kind
         else none
       match applicable[0]? with
-      | some kind => if applicable.all (· == kind) then (entry.1, kind) else entry
+      | some kind =>
+        if applicable.all (· == kind) && !(RefinementState.function s).body.any (readsAsObject entry.1) then
+          (entry.1, kind)
+        else entry
       | none => entry) = (RefinementState.function s).locals := by
     refine (Array.map_congr_left fun entry _ => ?_).trans (Array.map_id _)
     have hApp : ((rs.filterMap fun rewrite =>
@@ -1362,9 +1365,9 @@ private theorem persistent_preserves_globals {steps : Array ResidentLinker.Step}
       | (have h := applySteps_preserves_data_and_init _ ‹applySteps _ _ _ = .ok _›; exact h.2.2 hNoGlob)
   exact hPost out ok
 
-private theorem applyStepsPlanned_preserves_data_and_init (steps : List ResidentLinker.Step) :
+private theorem applyStepsPlanned_preserves_data_and_init (n : Nat) (steps : List ResidentLinker.Step) :
     ∀ (pending : Array ResidentLinker.Step) {m out : Fir.Wasm.Module},
-      applyStepsPlanned steps pending m = .ok out →
+      applyStepsPlanned n steps pending m = .ok out →
       out.dataSegments = m.dataSegments ∧ out.initializers = m.initializers := by
   induction steps with
   | nil =>
@@ -1374,6 +1377,11 @@ private theorem applyStepsPlanned_preserves_data_and_init (steps : List Resident
   | cons s rest ih =>
     intro pending m out ok
     rw [applyStepsPlanned] at ok
+    split at ok
+    · obtain ⟨a, h1, ok⟩ := boundOk ok
+      have p1 := persistent_preserves_data_and_init h1
+      have p3 := ih #[] ok
+      exact ⟨p3.1.trans p1.1, p3.2.trans p1.2⟩
     split at ok
     · obtain ⟨a, h1, ok⟩ := boundOk ok
       obtain ⟨b, h2, ok⟩ := boundOk ok
@@ -2316,43 +2324,45 @@ private theorem availableCommonSteps_of_empty {m : Fir.Wasm.Module}
   simp [ResidentLinker.availableCommonSteps, ResidentLinker.commonSteps,
     ResidentLinker.closedApplicationFamilySteps, preCacheSteps, postCacheSteps, hOps]
 
-private theorem applyStepsPlanned_append_nonMat (xs : List ResidentLinker.Step)
-    (hNonMat : ∀ s ∈ xs, requiresMaterializedBodies s = false)
+private theorem applyStepsPlanned_append_nonMat (n : Nat) (xs : List ResidentLinker.Step)
+    (hNonMat : ∀ s ∈ xs, requiresMaterializedBodies s = false ∧ isTailCallStep s = false)
     (ys : List ResidentLinker.Step) (pending : Array ResidentLinker.Step) (m : Fir.Wasm.Module) :
-    applyStepsPlanned (xs ++ ys) pending m = applyStepsPlanned ys (pending ++ xs.toArray) m := by
+    applyStepsPlanned n (xs ++ ys) pending m = applyStepsPlanned n ys (pending ++ xs.toArray) m := by
   induction xs generalizing pending with
   | nil => simp
   | cons s rest ih =>
     rw [List.cons_append, applyStepsPlanned]
     have hF := hNonMat s (by simp)
-    simp only [hF, Bool.false_eq_true, ↓reduceIte]
+    simp only [hF.1, hF.2, Bool.false_eq_true, ↓reduceIte]
     rw [ih (fun t ht => hNonMat t (List.mem_cons_of_mem _ ht))]
     congr 1
     apply Array.toList_inj.mp
     simp
 
 private theorem applyStepsPlanned_closedApp_empty
-    {m out : Fir.Wasm.Module}
+    {n : Nat} {m out : Fir.Wasm.Module}
     (hImp : m.imports = #[]) (hOps : m.runtimeOperations = #[])
     (hInit : m.initializers = #[]) (hGlob : m.globals = #[])
     (hDesc : m.closureDescriptors = #[])
     (hAll : ∀ f ∈ m.functions, NoRuntimeCall f.body)
-    (ok : applyStepsPlanned
+    (ok : applyStepsPlanned n
         (preCacheSteps.toList ++ (.cacheSets :: (postCacheSteps.toList ++
           [.directSelfTailCallsAvailable]))) #[] m = .ok out) :
     KeptExact m.functions out.functions ∧
     out.globals.size = 1 ∧
     ResidentAllocator.frontierFunction 0 ∈ out.functions ∧
     ResidentAllocator.setFrontierFunction 0 ∈ out.functions := by
-  have hPreNonMat : ∀ s ∈ preCacheSteps.toList, requiresMaterializedBodies s = false := by
+  have hPreNonMat : ∀ s ∈ preCacheSteps.toList,
+      requiresMaterializedBodies s = false ∧ isTailCallStep s = false := by
     intro s hs
     simp only [preCacheSteps, List.toList_toArray, List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  have hPostNonMat : ∀ s ∈ postCacheSteps.toList, requiresMaterializedBodies s = false := by
+    rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+  have hPostNonMat : ∀ s ∈ postCacheSteps.toList,
+      requiresMaterializedBodies s = false ∧ isTailCallStep s = false := by
     intro s hs
     simp only [postCacheSteps, List.toList_toArray, List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl <;> rfl
+      rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
   have hPostNoGlob : ∀ s ∈ postCacheSteps.toList,
       s ≠ .allocator ∧ s ≠ .closureProjections ∧ s ≠ .closureMatches ∧ s ≠ .cacheSets := by
     intro s hs
@@ -2360,18 +2370,19 @@ private theorem applyStepsPlanned_closedApp_empty
     rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl <;>
       exact ⟨(by intro h; cases h), (by intro h; cases h), (by intro h; cases h), (by intro h; cases h)⟩
-  rw [applyStepsPlanned_append_nonMat _ hPreNonMat] at ok
+  rw [applyStepsPlanned_append_nonMat _ _ hPreNonMat] at ok
   simp only [Array.empty_append, Array.toArray_toList] at ok
   rw [applyStepsPlanned] at ok
-  simp only [requiresMaterializedBodies, ↓reduceIte] at ok
+  simp only [requiresMaterializedBodies, isTailCallStep, Bool.false_eq_true, ↓reduceIte] at ok
   obtain ⟨m1, h1, ok⟩ := boundOk ok
   obtain ⟨m2, h2, ok⟩ := boundOk ok
-  rw [applyStepsPlanned_append_nonMat _ hPostNonMat] at ok
+  rw [applyStepsPlanned_append_nonMat _ _ hPostNonMat] at ok
   simp only [Array.empty_append, Array.toArray_toList] at ok
   rw [applyStepsPlanned] at ok
-  simp only [requiresMaterializedBodies, ↓reduceIte] at ok
+  simp only [requiresMaterializedBodies, isTailCallStep, Bool.false_eq_true, ↓reduceIte] at ok
   obtain ⟨m3, h3, ok⟩ := boundOk ok
-  obtain ⟨m4, h4, ok⟩ := boundOk ok
+  let m4 := helperTailCalls n m3
+  change applyStepsPlanned n [] #[] m4 = .ok out at ok
   rw [applyStepsPlanned] at ok
   have h5 : out = m4 := by
     unfold applyPersistentPlan at ok
@@ -2382,43 +2393,13 @@ private theorem applyStepsPlanned_closedApp_empty
   subst m2
   have h3Kept : KeptExact m1.functions m3.functions := persistent_keptExact h3
   have h3Glob : m3.globals = m1.globals := persistent_preserves_globals hPostNoGlob h3
-  have h4Glob : m4.globals = m3.globals :=
-    (step_preserves_data_and_init .directSelfTailCallsAvailable m3 m4 h4).2.2
-      (by intro h; cases h) (by intro h; cases h) (by intro h; cases h) (by intro h; cases h)
+  have h4Glob : m4.globals = m3.globals := rfl
   have h4Kept : KeptExact m3.functions m4.functions := by
-    unfold applyStep at h4
-    dsimp only at h4
-    obtain ⟨res, hRes, hEq⟩ := boundOk h4
-    cases hEq
-    replace hRes := CompiledAbi.mapError_ok hRes
-    unfold TailCall.eliminateDirectSelfCalls at hRes
-    simp only [Bool.false_eq_true, ite_false] at hRes
-    cases hRes
-    have hFoldMap : ∀ (xs init : Array Fir.Wasm.Function) (accN : Nat),
-        (xs.foldl (fun p fn => (p.1.push (TailCall.rewriteFunction fn).1,
-          p.2 + (TailCall.rewriteFunction fn).2)) (init, accN)).1 =
-        init ++ xs.map (fun fn => (TailCall.rewriteFunction fn).1) := by
-      intro xs init accN
-      rw [← Array.foldl_toList]
-      have hGo : ∀ (l : List Fir.Wasm.Function) (init : Array Fir.Wasm.Function) (accN : Nat),
-          (l.foldl (fun p fn => (p.1.push (TailCall.rewriteFunction fn).1,
-            p.2 + (TailCall.rewriteFunction fn).2)) (init, accN)).1 =
-          init ++ (l.map (fun fn => (TailCall.rewriteFunction fn).1)).toArray := by
-        intro l
-        induction l with
-        | nil => intro init accN; simp
-        | cons x xs ih =>
-          intro init accN
-          rw [List.foldl_cons, ih]
-          apply Array.toList_inj.mp
-          simp
-      rw [hGo xs.toList init accN]
-      congr 1
-      apply Array.toList_inj.mp
-      simp
-    dsimp only
-    rw [hFoldMap m3.functions #[] 0, Array.empty_append]
-    exact KeptExact.map _ _ fun f hcf _ => tailCall_rewriteFunction_of_callFree f hcf
+    intro i f at_ hcf _
+    simp only [m4, helperTailCalls, Array.getElem?_mapIdx, at_, Option.map_some]
+    split
+    · rfl
+    · rw [tailCall_rewriteFunction_of_callFree f hcf]
   have hKeptAll : KeptExact m1.functions m4.functions := h3Kept.trans h4Kept
   have hMemKept : ∀ f ∈ m1.functions, CallFree f.body → f.name ≠ ResidentAllocator.rewindName →
       f ∈ m4.functions := by
@@ -3004,6 +2985,91 @@ private theorem installFunctions_pure_spec {prep inst : Fir.Wasm.Module}
         · exact noRuntimeCall_resetFunction _
   exact hPostInst (inst, desc') hInst
 
+section SourceTailCalls
+open private rewriteInstructions rewriteInstruction restartInstructions parameterAssignments
+  localInitializations freshLoopLabel from Fir.Wasm.Emit.TailCall
+
+private theorem noRuntimeCall_restart (f : Fir.Wasm.Function) (l : FVarId) :
+    NoRuntimeCall (restartInstructions f l) := by
+  refine noRuntimeCall_append (noRuntimeCall_append ?_ ?_) (noRuntimeCall_of_listBool rfl)
+  · intro i hi
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hi
+    rw [NoRuntimeCallInst.eq_def]; trivial
+  · intro i hi
+    unfold localInitializations at hi
+    obtain ⟨⟨x, kind⟩, _, hi⟩ := List.mem_flatMap.mp hi
+    dsimp only at hi
+    split at hi
+    · refine noRuntimeCall_append ?_ (noRuntimeCall_of_listBool rfl) i hi
+      exact noRuntimeCall_of_listBool (by cases kind <;> rfl)
+    · cases hi
+
+mutual
+private theorem rewriteInstructions_noRuntime (f : Fir.Wasm.Function) (l : FVarId) {r : List Fir.Wasm.Instruction}
+    (hr : NoRuntimeCall r) : ∀ is, NoRuntimeCall is → NoRuntimeCall (rewriteInstructions f l r is).1 := by
+  intro is h
+  rw [rewriteInstructions.eq_def]
+  split
+  · split
+    · exact hr
+    · exact h
+  · split
+    · exact hr
+    · exact h
+  · next i rest _ _ =>
+    intro j hj
+    rcases List.mem_cons.mp hj with rfl | hj
+    · exact rewriteInstruction_noRuntime f l hr i (h i (by simp))
+    · exact rewriteInstructions_noRuntime f l hr rest (fun k hk => h k (by simp [hk])) j hj
+  · exact h
+termination_by is => sizeOf is
+decreasing_by all_goals (simp_all <;> omega)
+
+private theorem rewriteInstruction_noRuntime (f : Fir.Wasm.Function) (l : FVarId) {r : List Fir.Wasm.Instruction}
+    (hr : NoRuntimeCall r) : ∀ i, NoRuntimeCallInst i → NoRuntimeCallInst (rewriteInstruction f l r i).1 := by
+  intro i h
+  cases i with
+  | block _ b | loop _ b =>
+    rw [rewriteInstruction.eq_def]
+    rw [NoRuntimeCallInst.eq_def] at h ⊢
+    exact rewriteInstructions_noRuntime f l hr b h
+  | ifElse a b =>
+    rw [rewriteInstruction.eq_def]
+    rw [NoRuntimeCallInst.eq_def] at h ⊢
+    exact ⟨rewriteInstructions_noRuntime f l hr a h.1, rewriteInstructions_noRuntime f l hr b h.2⟩
+  | _ => rw [rewriteInstruction.eq_def]; exact h
+termination_by i => sizeOf i
+end
+
+private theorem rewriteFunction_noRuntime (f : Fir.Wasm.Function) (h : NoRuntimeCall f.body) :
+    NoRuntimeCall (TailCall.rewriteFunction f).1.body := by
+  unfold TailCall.rewriteFunction
+  split
+  · exact h
+  · dsimp only
+    intro i hi
+    obtain rfl := List.mem_singleton.mp hi
+    rw [NoRuntimeCallInst.eq_def]
+    have body := rewriteInstructions_noRuntime f (freshLoopLabel f) (noRuntimeCall_restart f (freshLoopLabel f)) f.body h
+    show NoRuntimeCall _
+    split
+    · exact noRuntimeCall_append body (noRuntimeCall_of_listBool rfl)
+    · exact body
+
+/-- The early tail-call pass on a module without runtime operations. -/
+private theorem sourceTailCalls_spec {steps : Array ResidentLinker.Step} {m out : Fir.Wasm.Module}
+    (ok : sourceTailCalls steps m = .ok out) (hAll : ∀ f ∈ m.functions, NoRuntimeCall f.body) :
+    out.imports = m.imports ∧ out.runtimeOperations = m.runtimeOperations ∧ out.initializers = m.initializers ∧
+    out.globals = m.globals ∧ out.closureDescriptors = m.closureDescriptors ∧ out.dataSegments = m.dataSegments ∧
+    (∀ f ∈ out.functions, NoRuntimeCall f.body) ∧ KeptExact m.functions out.functions := by
+  rcases ResidentLinker.sourceTailCalls_ok ok with rfl | rfl
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hAll, .refl _⟩
+  · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun f hf => ?_,
+      .map _ _ fun f hcf _ => tailCall_rewriteFunction_of_callFree f hcf⟩
+    obtain ⟨g, hg, rfl⟩ := Array.mem_map.mp hf
+    exact rewriteFunction_noRuntime g (hAll g hg)
+end SourceTailCalls
+
 private theorem linkModule_pure_spec {prep inst linked0 : Fir.Wasm.Module}
     {entries : Array Name} {entry : Name} {fn : Fir.Wasm.Function} {iFn : Nat}
     (hPrepOps : prep.runtimeOperations = #[])
@@ -3092,7 +3158,9 @@ private theorem linkModule_pure_spec {prep inst linked0 : Fir.Wasm.Module}
     obtain ⟨_, _, hLM'⟩ := boundOk hLM'
     rw [hRefId, hInstWithFn, hHasRel] at hLM'
     simp only [↓reduceIte, hSpecId] at hLM'
-    cases hVal2 : Fir.Wasm.validateModule inst with
+    obtain ⟨early, hEarly, hLM'⟩ := boundOk hLM'
+    obtain ⟨hEImp, hEOps, hEInit, hEGlob, hEDesc, hEData, hEAll, hEKept⟩ := sourceTailCalls_spec hEarly hInstAll
+    cases hVal2 : Fir.Wasm.validateModule early with
     | error e =>
       rw [hVal2] at hLM'
       cases hLM'
@@ -3105,18 +3173,20 @@ private theorem linkModule_pure_spec {prep inst linked0 : Fir.Wasm.Module}
       obtain ⟨_, _, hRet⟩ := boundOk hLM'
       have hLinkedEq : pruned = linked0 := Except.ok.inj hRet
       subst hLinkedEq
-      have hMidMeta := applyStepsPlanned_preserves_data_and_init _ #[] hPlanned
+      have hMidMeta := applyStepsPlanned_preserves_data_and_init _ _ #[] hPlanned
       rw [availableCommonSteps_of_empty hPrepOps] at hPlanned
       obtain ⟨hMidKept, hMidG1, hMidF, hMidSF⟩ :=
-        applyStepsPlanned_closedApp_empty hInstImp hInstOps hInstInit hInstGlob hInstDesc hInstAll hPlanned
+        applyStepsPlanned_closedApp_empty (hEImp.trans hInstImp) (hEOps.trans hInstOps) (hEInit.trans hInstInit)
+          (hEGlob.trans hInstGlob) (hEDesc.trans hInstDesc) hEAll hPlanned
       have hFnMid : { fn with name := Fir.Wasm.Symbol.binaryName entry } ∈ mid.functions := by
-        have hAt := (hInstKept.trans hMidKept) iFn
+        have hAt := ((hInstKept.trans hEKept).trans hMidKept) iFn
           { fn with name := Fir.Wasm.Symbol.binaryName entry } hFnPrepAt hCF
           (CompiledDecode.binaryName_ne_replaced entry).1
         exact Array.mem_of_getElem? hAt
       replace hPruneMap := CompiledAbi.transform_ok hPruneMap
       obtain ⟨hPData, hPInit, hPGlob, hPExp, hPMem⟩ :=
-        pruneToExports_preserves_pure (hMidMeta.1.trans hInstData) (hMidMeta.2.trans hInstInit) hPruneMap
+        pruneToExports_preserves_pure (hMidMeta.1.trans (hEData.trans hInstData))
+          (hMidMeta.2.trans (hEInit.trans hInstInit)) hPruneMap
       refine ⟨hPData, hPInit, by rw [hPGlob, hMidG1], hPExp, ?_, ?_, ?_⟩
       · exact hPMem _ hFnMid (Array.mem_push.mpr (.inl (Array.mem_append.mpr
           (.inl (Array.mem_map_of_mem hReq)))))
