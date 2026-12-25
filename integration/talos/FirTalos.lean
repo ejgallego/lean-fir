@@ -155,5 +155,8 @@ import FirTalos.TailCallRefinement
 import FirTalos.HostedCompileResolves
 import FirTalos.HostedGeneralSimulationWitness
 import FirTalos.HostedGeneralCases
+import FirTalos.HostedGeneralEntry
+import FirTalos.HostedGeneralLazyEntry
+import FirTalos.ExportRoutingRefinementTransfer
 import FirTalos.Simulation
 import FirTalos.TrustAudit
