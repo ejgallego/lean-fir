@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedCompileResolves
+import FirTalos.HostedHeadroom
 import FirTalos.HostedMemSteps
 import FirTalos.HostedGeneralErasure
 import FirTalos.HostedGeneralLiteral
@@ -6623,26 +6624,16 @@ private theorem resolveHostsIn_of_accepted {reuse : Bool} {mod : Spec.Module} {e
   · exact ⟨hosts, resolved⟩
   · exact FirTalos.Concrete.resolveHosts_reuse resolved
 
-/-- **Hosted Wave 5 v3 general two-run contract theorem (`general_meetsContract`):**
-Universally quantified `MeetsContract (hostedModelIn reuse services) art oracle tgt`
-with `Accepted`, the open cases and the additional hypotheses below.
-- **Run 1** runs the simulation on the caller's `oracle` (possibly non-frugal) to prove
-  `ArtifactRefines` (using `CacheView.result` + `legal.caches`).
-- **Run 2** runs the simulation on the frugal oracle from `headroom` (without needing
-  `GenuineCaches` for that oracle) with `budgetGuard := Frugal mod (hostHeapRel reuse tables) srcOracle tgt`
-  to prove `NoExhaustionWithinHeadroom`; target determinism ties both runs to the same behavior.
+/-- The caller's oracle supplies refinement. The oracle witnessing the
+budget supplies non-exhaustion. Both agree with the target on the closure
+tables of this compilation. Only the first has to justify the initial
+source caches.
 
-The checked compilation supplies the resolver and its exact result to `initAndObs`.
-The six remaining hypotheses beyond `Contract.Correct` are
-1. `noGround`: `NoSimpleGround mod` (repeated evaluation may be observable)
-2. `ordinary`: `OrdinaryTraps (services.trap tgt)` (only needed on source fault)
-3. `trapTrace`: `TrapPreservesTrace (services.trap tgt)` (only needed on source fault)
-4. `headroomFrugal`: bridges `chargedBudget`'s existential `tables₂` to `art`'s own
-   `ClosureTables.ofModule art.artifact.symbolic` (becomes `rfl` once `TargetModel.FitsHeadroom` takes `art`)
-5. `noExhaustOnSourceFault`: isolates the `ShapeGuard.argument` Tier-1 counterexample
-6. `initAndObs`: entry-frame `SimStateRel` and `OpenStepObligations`; the compiled cache
-   rows, physical image and initialization readiness follow from the legal input.
-   for any admissible source oracle. -/
+The target service must preserve the trace on ordinary traps and reserve
+resource exhaustion for the classifier. Repeated ground evaluation and
+source faults still have explicit hypotheses. Initialization and the
+remaining step obligations can use the host relation for the corresponding
+run. -/
 theorem general_meetsContract {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6653,15 +6644,9 @@ theorem general_meetsContract {reuse : Bool}
     (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
+    (relatedHost : OracleRel mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
     (ordinary : OrdinaryTraps (services.trap tgt))
     (trapTrace : TrapPreservesTrace (services.trap tgt))
-    (headroomFrugal :
-      ∀ {src : SourceInput} {dst : TargetInit},
-        (hostedModelIn reuse services).FitsHeadroom tgt mod entry src dst →
-        ∃ frugalOracle,
-          Spec.ExternalOracle.Admissible mod frugalOracle ∧
-          Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) frugalOracle tgt ∧
-          SmallRun mod frugalOracle entry src)
     (noExhaustOnSourceFault :
       ∀ {srcOracle : Spec.ExternalOracle .bits32} {src : SourceInput} {dst : TargetInit}
         {faultN : Nat} {faultTr : Array (Spec.Event .bits32)}
@@ -6680,6 +6665,7 @@ theorem general_meetsContract {reuse : Bool}
         (input : SourceInput) (init : TargetInit) (am0 : AddrMap) (f : Wasm.Function),
         NoSimpleGround mod →
         Spec.ExternalOracle.Admissible mod srcOracle →
+        OracleRel mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
         art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f →
         input.rt.trace = #[] →
         Spec.EntryArgs mod entry input.args input.base →
@@ -6708,22 +6694,23 @@ theorem general_meetsContract {reuse : Bool}
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨general_artifactRefines art accepted admissible resolved services tgt ordinary trapTrace
       (fun input init am0 f' hSel hTr hArgs hOwn hW hRel hAR rows image =>
-        initAndObs resolved oracle input init am0 f' noGround admissible hSel hTr hArgs hOwn hW hRel hAR rows image),
+        initAndObs resolved oracle input init am0 f' noGround admissible relatedHost hSel hTr hArgs hOwn hW hRel hAR rows image),
     ?_, general_validCutIsReal art services oracle tgt⟩
-  -- Run 2: frugal oracle from `headroom`, tied to the target behavior via determinism!
+  -- The same target run is compared with the budget witness in the second run.
   intro src dst legal start headroom tr w ev exhausted
   have legal' : LegalInput mod entry (instanceSlots art.artifact) oracle
       (MemRel reuse tables) HostedAbiMatches art.abi src := (hostMapped reuse tables).legal_iff.mp legal
   have start' : RelatedStart (MemRel reuse tables) art src dst := ((hostMapped reuse tables).start_iff legal').mp start
   obtain ⟨hWorld, am0, related, hArgs⟩ := start'
   have hWithin : WithinCharge dst.state.mem src.rt.heap := headroom.1
-  obtain ⟨frugalOracle, hAdm2, hFrugal2, hSmall2⟩ := headroomFrugal headroom
+  obtain ⟨_, frugalOracle, hosts2, hFrugal2, hSmall2⟩ := chargedBudgetIn.for_artifact art headroom
+  have hAdm2 := hosts2.admissible
   -- The original oracle witnessed the input caches before this run.
   obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
     art accepted legal'.caches related.caches (services.externals tgt)
   have hInitReady := image.initialReady
   obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
-    initAndObs resolved frugalOracle src dst am0 f noGround hAdm2 selected
+    initAndObs resolved frugalOracle src dst am0 f noGround hAdm2 hosts2.related selected
       legal'.trace legal'.args legal'.owned hWorld related hArgs rows image
   exact general_noExhaustion art.artifact art.exportSymbol accepted hAdm2 resolved selected
     services tgt legal'.trace legal'.args legal'.owned hFrugal2 hWithin hSmall2
@@ -6731,7 +6718,7 @@ theorem general_meetsContract {reuse : Bool}
 
 /-- Convenience two-run corollary for `Spec.checkOwnership`-checked programs with
 no external-call headroom dependence (`budgetGuard := True`): discharges
-`noExhaustOnSourceFault`, `ordinary`, `trapTrace`, `headroomFrugal`, AND `noGround`! -/
+`noExhaustOnSourceFault`, `ordinary`, `trapTrace`, and `noGround`. -/
 theorem general_meetsContract_of_checkOwnership {reuse : Bool}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
