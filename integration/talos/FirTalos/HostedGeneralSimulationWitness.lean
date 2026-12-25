@@ -113,7 +113,7 @@ theorem mkInitialSimState
   have hLowerExport : lowerDeclWithClosureCandidates mod.program #[] none decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
     rw [hSameSym]; exact hEntry.lowered
-  obtain ⟨retKind, _, hRetSound⟩ :=
+  obtain ⟨retKind, hResults, hRetSound⟩ :=
     lowerDeclWithClosureCandidates_resultKind_sound isCode repr kept hLowerExport
   have hLowerReg : lowerDecl mod.program #[] decl = .ok (some art.exportSymbol.symbolicFunction) :=
     hLowerExport
@@ -240,7 +240,8 @@ theorem mkInitialSimState
       outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction
       curLabels := [], restWasm := []
       resTy := ty, retKind := retKind
-      declMem := hDeclMem, declCode := isCode, bodySub := .refl body, checkCode := ⟨g0, hChk0⟩
+      declMem := hDeclMem, declCode := isCode, lowered := hLowerExport, results := hResults
+      bodySub := .refl body, checkCode := ⟨g0, hChk0⟩
       declTy := repr, resEq := rfl, retSound := hRetSound
       compiled := compiled, emitted := hEmitted, validated := hValFlow, nodup := hNodup
       image := image, emptyStack := rfl, kindSound := hKS, hygiene := hEntryHyg
@@ -1827,7 +1828,7 @@ noncomputable def GeneralDirectProgram.openObligations
             rw [hVal] at v; cases v
         | read k _ => cases k <;> (rw [hVal] at *; cases ‹_ = _›)
         | persistent skip _ => cases skip
-      customFrameReturn := fun _ _ _ hCF => False.elim hCF }
+      customFrameReturn := fun _ _ _ hCF _ => False.elim hCF }
 
 private theorem generalDirect_initAndObs
     {mod : Spec.Module} {entries : Array Name} {entry : Name}

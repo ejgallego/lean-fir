@@ -417,6 +417,9 @@ inductive GeneralFrameStackRel
       {amSaved am : AddrMap} {calleeRetKind callerRetKind ky : AbiKind}
       (callerMem : callerDecl ∈ mod.program.decls)
       (callerCode : callerDecl.value = .code callerBody)
+      (callerLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl =
+        .ok (some callerFn))
+      (callerResults : callerFn.results = #[callerRetKind])
       (callerTailSub : SubCode tail callerBody)
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -469,8 +472,8 @@ theorem GeneralFrameStackRel.mono {mod art caches closureCands CustomFrame
     GeneralFrameStackRel mod art caches closureCands CustomFrame sFrames wFrames am' retKind := by
   cases hStack with
   | nil => exact .nil
-  | bind a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 amExt tailStack =>
-      exact .bind a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19
+  | bind a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 amExt tailStack =>
+      exact .bind a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21
         (amExt.trans hExt) tailStack
   | custom hC => exact .custom (hCustomMono hC hExt)
 
@@ -529,6 +532,9 @@ structure SimStateRel
   retKind : AbiKind
   declMem : decl ∈ mod.program.decls
   declCode : decl.value = .code declBody
+  /-- Keep the declaration that produced the local slots across calls and jumps. -/
+  lowered : lowerDeclWithClosureCandidates mod.program caches closureCands decl = .ok (some fn)
+  results : fn.results = #[retKind]
   bodySub : SubCode body declBody
   checkCode : ∃ g, Spec.Check.code g body = .ok ()
   declTy : ImpureType.ofExpr? decl.type = some resTy
@@ -771,6 +777,7 @@ structure OpenStepObligations
         CustomFrame budgetGuard input init am0 initial)
       (x : FVarId),
       st.body = .return x → CustomFrame st.sFrames st.restWasm st.am st.retKind →
+      (∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) →
       Nonempty (GeneralStepOutcome st)
 
 
@@ -1344,7 +1351,7 @@ theorem general_step
   | «return» x =>
       rcases st with ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
         sc, body, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
-        resTy, retKind, declMem, declCode, bodySub, checkCode, declTy, resEq, retSound,
+        resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
         compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
         labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld, cachesRel,
         genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
@@ -1398,7 +1405,7 @@ theorem general_step
               amExt heapRel hValRel hTerm⟩
         | @bind sRest wRest callerDecl callerBody tail callerFn callerLabels callerJoinsCtx
             callerCheckLabels callerFlow callerSc y letTy callerResTy yIdx restCode restProg
-            callerOuter callerLs callerCurLabels amSaved _ _ callerRetKind ky hCMem hCCode
+            callerOuter callerLs callerCurLabels amSaved _ _ callerRetKind ky hCMem hCCode hCLowered hCResults
             hCTailSub hCCheck hCDeclTy hCResEq hCLetKept hCComp hCEmit hCRestChk hCYSlot hCYKind
             hCCompat hCNodup hCRetSound hCImg hCKS hCHyg hCLblStack hAmSavedExt hTailStack =>
             rcases return_frame_progress_or_fault hAtRet1 hCLetKept with ⟨_, hStepPop⟩ | hFaultPop
@@ -1429,7 +1436,8 @@ theorem general_step
                   code := restCode, prog := restProg, outer := callerOuter
                   curLabels := callerCurLabels, restWasm := wRest
                   resTy := callerResTy, retKind := callerRetKind
-                  declMem := hCMem, declCode := hCCode, bodySub := hCTailSub, checkCode := hCCheck
+                  declMem := hCMem, declCode := hCCode, lowered := hCLowered, results := hCResults
+                  bodySub := hCTailSub, checkCode := hCCheck
                   declTy := hCDeclTy, resEq := hCResEq, retSound := hCRetSound
                   compiled := hCComp, emitted := hCEmit, validated := hCRestChk, nodup := hCNodup
                   image := hCallerImg', emptyStack := hCallerEmpty
@@ -1449,11 +1457,11 @@ theorem general_step
             exact openObs.customFrameReturn
               ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
                 sc, .return x, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
-                resTy, retKind, declMem, declCode, bodySub, checkCode, declTy, resEq, retSound,
+                resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
                 compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
                 labelStack, .custom hCustom, sourceAt, traceRel, worldEq, hiddenWorld,
                 cachesRel, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
-              x rfl hCustom
+              x rfl hCustom ⟨v, hGet, hVMatches⟩
       · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
   | inc x amount check persistent tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
@@ -3657,6 +3665,7 @@ theorem general_step
                                         (st.curLabels ++ st.restWasm)
                                       resTy := calleeTy, retKind := calleeRetKind
                                       declMem := hCalleeMem, declCode := hCalleeVal
+                                      lowered := hEntry.lowered, results := hCalleeResEq
                                       bodySub := .refl calleeBody
                                       checkCode := ⟨gCallee, hChkCallee⟩
                                       declTy := hCalleeTy, resEq := rfl, retSound := hCalleeRetSound
@@ -3664,7 +3673,8 @@ theorem general_step
                                       validated := hCalleeValFlow, nodup := hCalleeNodup
                                       image := hCalleeImg, emptyStack := hCalleeEmpty, kindSound := hCalleeKS
                                       hygiene := hCalleeHyg, labelStack := .nil
-                                      stackRel := .bind st.declMem st.declCode (.letTail (hBody ▸ st.bodySub))
+                                      stackRel := .bind st.declMem st.declCode st.lowered st.results
+                                        (.letTail (hBody ▸ st.bodySub))
                                         ⟨g', hChkRest⟩ st.declTy st.resEq hLetKept hRestComp hRestEmit
                                         hValRest hYSlot hFindY hCompatY st.nodup st.retSound hCallerAtCallImg
                                         st.kindSound hHyg (st.labelStack.weakenFlow hBrSub)
