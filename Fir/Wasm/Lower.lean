@@ -215,7 +215,92 @@ inductive Instruction where
   | br (label : FVarId)
   | ret
   | unreachable
-  deriving Inhabited, BEq
+  deriving Inhabited
+
+/-- Equality of instructions without nested code. Instructions without operands
+are equal when their constructors are. `Fir.Wasm.InstructionLaws` proves that this is equality. -/
+def Instruction.sameLeaf : Instruction → Instruction → Bool
+  | .i32Const x y, .i32Const x' y' => x == x' && y == y'
+  | .i64Const x y, .i64Const x' y' => x == x' && y == y'
+  | .f32Const x, .f32Const x' => x == x'
+  | .f64Const x, .f64Const x' => x == x'
+  | .localGet x, .localGet x' => x == x'
+  | .localGetObject x, .localGetObject x' => x == x'
+  | .localSet x, .localSet x' => x == x'
+  | .globalGet x y, .globalGet x' y' => x == x' && y == y'
+  | .globalSet x y, .globalSet x' y' => x == x' && y == y'
+  | .call x, .call x' => x == x'
+  | .i32Load x y, .i32Load x' y' => x == x' && y == y'
+  | .i32Load8S x y, .i32Load8S x' y' => x == x' && y == y'
+  | .i32Load8U x y, .i32Load8U x' y' => x == x' && y == y'
+  | .i32Load16S x y, .i32Load16S x' y' => x == x' && y == y'
+  | .i32Load16U x y, .i32Load16U x' y' => x == x' && y == y'
+  | .i64Load x y, .i64Load x' y' => x == x' && y == y'
+  | .i64Load8S x y, .i64Load8S x' y' => x == x' && y == y'
+  | .i64Load8U x y, .i64Load8U x' y' => x == x' && y == y'
+  | .i64Load16S x y, .i64Load16S x' y' => x == x' && y == y'
+  | .i64Load16U x y, .i64Load16U x' y' => x == x' && y == y'
+  | .i64Load32S x y, .i64Load32S x' y' => x == x' && y == y'
+  | .i64Load32U x y, .i64Load32U x' y' => x == x' && y == y'
+  | .f32Load x, .f32Load x' => x == x'
+  | .f64Load x, .f64Load x' => x == x'
+  | .i32Store8 x y, .i32Store8 x' y' => x == x' && y == y'
+  | .i32Store16 x y, .i32Store16 x' y' => x == x' && y == y'
+  | .i32Store x y, .i32Store x' y' => x == x' && y == y'
+  | .i64Store8 x y, .i64Store8 x' y' => x == x' && y == y'
+  | .i64Store16 x y, .i64Store16 x' y' => x == x' && y == y'
+  | .i64Store32 x y, .i64Store32 x' y' => x == x' && y == y'
+  | .i64Store x y, .i64Store x' y' => x == x' && y == y'
+  | .f32Store x, .f32Store x' => x == x'
+  | .f64Store x, .f64Store x' => x == x'
+  | .i32WrapI64 x, .i32WrapI64 x' => x == x'
+  | .i64ExtendI32S x, .i64ExtendI32S x' => x == x'
+  | .i64ExtendI32U x, .i64ExtendI32U x' => x == x'
+  | .i32Extend8S x, .i32Extend8S x' => x == x'
+  | .i32Extend16S x, .i32Extend16S x' => x == x'
+  | .i64Extend8S x, .i64Extend8S x' => x == x'
+  | .i64Extend16S x, .i64Extend16S x' => x == x'
+  | .i64Extend32S x, .i64Extend32S x' => x == x'
+  | .i32TruncF32S x, .i32TruncF32S x' => x == x'
+  | .i32TruncF32U x, .i32TruncF32U x' => x == x'
+  | .i32TruncF64S x, .i32TruncF64S x' => x == x'
+  | .i32TruncF64U x, .i32TruncF64U x' => x == x'
+  | .i64TruncF32S x, .i64TruncF32S x' => x == x'
+  | .i64TruncF32U x, .i64TruncF32U x' => x == x'
+  | .i64TruncF64S x, .i64TruncF64S x' => x == x'
+  | .i64TruncF64U x, .i64TruncF64U x' => x == x'
+  | .i32TruncSatF32S x, .i32TruncSatF32S x' => x == x'
+  | .i32TruncSatF32U x, .i32TruncSatF32U x' => x == x'
+  | .i32TruncSatF64S x, .i32TruncSatF64S x' => x == x'
+  | .i32TruncSatF64U x, .i32TruncSatF64U x' => x == x'
+  | .i64TruncSatF32S x, .i64TruncSatF32S x' => x == x'
+  | .i64TruncSatF32U x, .i64TruncSatF32U x' => x == x'
+  | .i64TruncSatF64S x, .i64TruncSatF64S x' => x == x'
+  | .i64TruncSatF64U x, .i64TruncSatF64U x' => x == x'
+  | .i32ReinterpretF32 x, .i32ReinterpretF32 x' => x == x'
+  | .i64ReinterpretF64 x, .i64ReinterpretF64 x' => x == x'
+  | .f32ReinterpretI32 x, .f32ReinterpretI32 x' => x == x'
+  | .f64ReinterpretI64 x, .f64ReinterpretI64 x' => x == x'
+  | .br x, .br x' => x == x'
+  | .block _ _, _ | .loop _ _, _ | .ifElse _ _, _ => false
+  | x, y => x.ctorIdx == y.ctorIdx
+
+mutual
+/-- Equality of instructions. The derived one is a `partial` function, about which
+nothing can be proved, because the type is nested. -/
+def Instruction.same : Instruction → Instruction → Bool
+  | .block x y, .block x' y' => x == x' && sameCode y y'
+  | .loop x y, .loop x' y' => x == x' && sameCode y y'
+  | .ifElse x y, .ifElse x' y' => sameCode x x' && sameCode y y'
+  | x, y => x.sameLeaf y
+
+def Instruction.sameCode : List Instruction → List Instruction → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => x.same y && sameCode xs ys
+  | _, _ => false
+end
+
+instance : BEq Instruction := ⟨Instruction.same⟩
 
 structure Function where
   name : Name

@@ -375,23 +375,22 @@ private structure AllocatorGlobals where
   persistentFloor : Option Nat
 
 /--
-Recognize the linked allocator by its exact function bodies. Pruning may have
+Recognize the linked allocator by its exact functions. Pruning may have
 removed any function other than allocation; an unknown rewind is an error,
 because its lower bound would be unknown too.
 -/
 private def allocatorGlobals? (module : Module) : Option AllocatorGlobals := do
-  let body? (name : Name) := module.functions.find? (·.name == name) |>.map (·.body)
+  let find? (name : Name) := module.functions.find? (·.name == name)
   let indices := (List.range module.globals.size).map (module.cacheGlobalKinds.size + ·)
-  let allocate ← body? ResidentAllocator.allocateName
-  let frontier ← indices.find? fun index =>
-    (ResidentAllocator.allocateFunction index).body == allocate
-  let sameBody (function : Function) := (body? function.name).all (· == function.body)
-  guard <| sameBody (ResidentAllocator.frontierFunction frontier)
-  guard <| sameBody (ResidentAllocator.setFrontierFunction frontier)
-  if sameBody (ResidentAllocator.rewindFunction frontier) then
+  let allocate ← find? ResidentAllocator.allocateName
+  let frontier ← indices.find? fun index => ResidentAllocator.allocateFunction index == allocate
+  let same (function : Function) := (find? function.name).all (· == function)
+  guard <| same (ResidentAllocator.frontierFunction frontier)
+  guard <| same (ResidentAllocator.setFrontierFunction frontier)
+  if same (ResidentAllocator.rewindFunction frontier) then
     return { frontier, persistentFloor := none }
   let floor ← indices.find? fun index =>
-    sameBody (ResidentAllocator.cacheAwareRewindFunction frontier index)
+    same (ResidentAllocator.cacheAwareRewindFunction frontier index)
   return { frontier, persistentFloor := some floor }
 
 private def heapStartGlobal : GlobalDecl :=
