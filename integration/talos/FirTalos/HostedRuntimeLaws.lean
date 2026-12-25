@@ -246,6 +246,7 @@ theorem selectedUnboxFunction
 
 theorem runtimeHostReturnLaws : RuntimeHostReturnLaws := by
   intro operation function selected
+  change FirTalos.Concrete.hostFn? operation = some function at selected
   cases operation with
   | literal value result =>
       exact literalHostReturnLaw selected
@@ -601,25 +602,62 @@ theorem runtimeHostReturnLaws : RuntimeHostReturnLaws := by
       intro before args values after returned
       exact getTagFn_return_law returned
 
+theorem setHeap_observes (store : Wasm.Store Host) (heap : MemoryState) (blocks : ReleasedBlockIndex) :
+    StoreObservationLaw store (setHeap store heap blocks) :=
+  StoreObservationLaw.of_same rfl rfl
+
+/-- The reusing hosts change the heap and the released blocks only. -/
+theorem reuseStep_return_law {operation : RuntimeOp} {invoke : Wasm.Store Host → List Wasm.Value → Wasm.HostResult Host}
+    (selected : reuseStep? operation = some invoke) {before after : Wasm.Store Host} {args values : List Wasm.Value}
+    (returned : invoke before args = .Return values after) : StoreObservationLaw before after := by
+  unfold reuseStep? at selected
+  split at selected
+  case h_5 =>
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp selected
+    simp only [boxReuse, allocStep] at returned
+    repeat' split at returned
+    all_goals cases returned
+    all_goals exact StoreObservationLaw.of_same rfl rfl
+  all_goals
+    cases selected
+    try simp only [naturalLiteralReuse, stringLiteralReuse, allocCtorReuse, partialApplyReuse, decrementReuse,
+      deleteReuse, allocStep, releaseStep] at returned
+    try repeat' split at returned
+  all_goals cases returned
+  all_goals exact StoreObservationLaw.of_same rfl rfl
+
+theorem runtimeHostReturnLawsIn (reuse : Bool) : RuntimeHostReturnLaws reuse := by
+  cases reuse
+  · exact runtimeHostReturnLaws
+  · intro operation function selected
+    obtain ⟨f, old, same⟩ := Option.map_eq_some_iff.mp selected
+    cases step : reuseStep? operation with
+    | none => simp only [step] at same; subst same; exact runtimeHostReturnLaws old
+    | some invoke =>
+      simp only [step] at same
+      subst same
+      intro before args values after returned
+      exact reuseStep_return_law step returned
+
 /-- Every successful concrete resolution satisfies the imported-call
 observation premise without a source-operation restriction. -/
 theorem resolvedHostReturnLaw
-    {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
+    {reuse : Bool} {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
     ResolvedHostReturnLaw hosts :=
-  resolvedHostReturnLaw_of_runtimeReturns resolved runtimeHostReturnLaws
+  resolvedHostReturnLaw_of_runtimeReturns resolved (runtimeHostReturnLawsIn reuse)
 
 /-- The shared target-machine trace law composes with the exact resolver for
 any source module whose imports are accepted by that resolver. -/
 theorem resolvedTargetTraceStepLaw
-    {R : Type} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
+    {R : Type} {reuse : Bool} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
     {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {terminal : Wasm.Store Host → List Wasm.Value →
       Behavior ConcreteExternalEvent R ExhaustionWitness}
     {classifyTrap : Nat → Wasm.Store Host →
       Behavior ConcreteExternalEvent R ExhaustionWitness}
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) :
     TraceStepLaw
       (fun n s => targetStepWithTerminal hostedAtomic
         (fun store => store.host.runtime.trace) terminal classifyTrap
@@ -632,14 +670,14 @@ theorem resolvedTargetTraceStepLaw
 /-- Total reactive runs for every resolver-accepted module consume the
 unrestricted runtime table theorem above. -/
 theorem resolvedHostedTraceRuns_total
-    {R : Type} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
+    {R : Type} {reuse : Bool} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
     {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {terminal : Wasm.Store Host → List Wasm.Value →
       Behavior ConcreteExternalEvent R ExhaustionWitness}
     {classifyTrap : Nat → Wasm.Store Host →
       Behavior ConcreteExternalEvent R ExhaustionWitness}
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (start : StructuredWasmState Host) :
     ∃ behavior, TraceRuns
       (fun n s => targetStepWithTerminal hostedAtomic

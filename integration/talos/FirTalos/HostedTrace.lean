@@ -574,8 +574,8 @@ theorem resolvedImportedCallObservationLaw
     {source : Fir.Wasm.Module} {target : AdaptedModule}
     {spell : Lean.Name → String}
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    {reuse : Bool} (adapted : adapt source spell = .ok target)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (returns : ResolvedHostReturnLaw hosts) :
     ImportedCallObservationLaw target.wasmModule hosts.env := by
   intro id imp before after locals nextLocals imported executed
@@ -600,17 +600,24 @@ theorem resolvedImportedCallObservationLaw
 /-- Operation-indexed facts for successful concrete runtime imports. These
 facts concern only the exact executable selected by the resolver; all
 external functions are handled separately below. -/
-def RuntimeHostReturnLaws : Prop :=
+def RuntimeHostReturnLaws (reuse : Bool := false) : Prop :=
   ∀ {operation : RuntimeOp} {function : Wasm.HostFn Host},
-    FirTalos.Concrete.hostFn? operation = some function → HostReturnLaw function
+    FirTalos.Concrete.hostFnIn? reuse operation = some function → HostReturnLaw function
+
+theorem forgetting_return_law {function : Wasm.HostFn Host} (law : HostReturnLaw function) (reuse : Bool) :
+    HostReturnLaw (forgetting reuse function) := by
+  cases reuse
+  · exact law
+  · intro before args values after returned
+    exact law (before := { before with host := { before.host with blocks := [] } }) returned
 
 /-- Resolve each source import slot back to its concrete executable. Runtime
 slots use the supplied operation law, while external slots inherit the
 append-only response law proved from the concrete implementation. -/
 theorem resolvedHostReturnLaw_of_runtimeReturns
-    {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
-    (runtimeReturns : RuntimeHostReturnLaws) :
+    {reuse : Bool} {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
+    (runtimeReturns : RuntimeHostReturnLaws reuse) :
     ResolvedHostReturnLaw hosts := by
   intro index function selected
   have count := FirTalos.Concrete.resolveHosts_preserves_import_count resolved
@@ -631,10 +638,10 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
   cases sourceKey : sourceImport.key with
   | runtime operation =>
       obtain ⟨selectedHost, selectedAt, hostFnSelected, _signature⟩ :=
-        FirTalos.Concrete.resolveHosts_runtime_at resolved sourceAt sourceKey
+        FirTalos.Concrete.resolveHostsIn_runtime_at resolved sourceAt sourceKey
       have sameHost : selectedHost = host := by
         exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
-      have hostFnAt : FirTalos.Concrete.hostFn? operation = some host.function := by
+      have hostFnAt : FirTalos.Concrete.hostFnIn? reuse operation = some host.function := by
         simpa [sameHost] using hostFnSelected
       rw [functionEq]
       intro before args values after returned
@@ -642,13 +649,15 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
   | external name =>
       obtain ⟨types, resultKind?, selectedHost, _typesSelected, _resultSelected,
           _paramsSize, selectedAt, functionSelected⟩ :=
-        FirTalos.Concrete.resolveHosts_external_at resolved sourceAt sourceKey
+        FirTalos.Concrete.resolveHostsIn_external_at resolved sourceAt sourceKey
       have sameHost : selectedHost = host := by
         exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
       rw [sameHost] at functionSelected
       cases resultKind? with
       | none =>
           rw [functionEq, functionSelected]
+          intro before args values after returned
+          refine forgetting_return_law ?_ reuse returned
           intro before args values after returned
           exact externalVoidFn_return_law {
             name
@@ -658,6 +667,8 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
             isPanicCore := types.isPanicCore } returned
       | some resultKind =>
           rw [functionEq, functionSelected]
+          intro before args values after returned
+          refine forgetting_return_law ?_ reuse returned
           intro before args values after returned
           exact externalFn_return_law {
             name

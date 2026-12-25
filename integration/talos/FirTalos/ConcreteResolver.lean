@@ -94,6 +94,12 @@ def hostFnIn? : Bool → RuntimeOp → Option (Wasm.HostFn Host)
 
 @[simp] theorem hostFnIn?_false (op : RuntimeOp) : hostFnIn? false op = hostFn? op := rfl
 
+/-- An operation that neither allocates nor releases has one host function. -/
+theorem hostFnIn?_plain {op : RuntimeOp} (plain : reuseStep? op = none) (reuse : Bool) : hostFnIn? reuse op = hostFn? op := by
+  cases reuse
+  · rfl
+  · rw [hostFnIn?, plain]; cases hostFn? op <;> rfl
+
 /-- Every generated reset identity resolves to the count-indexed concrete
 reset host. -/
 @[simp] theorem hostFn?_reset (count : Nat) :
@@ -247,11 +253,11 @@ private def resolveImports (reuse : Bool) (index : Nat) :
             | [] =>
                 pure {
                   key := sourceImport.key
-                  function := externalVoidFn operation }
+                  function := forgetting reuse (externalVoidFn operation) }
             | [resultKind] =>
                 pure {
                   key := sourceImport.key
-                  function := externalFn operation resultKind }
+                  function := forgetting reuse (externalFn operation resultKind) }
             | _ =>
                 throw (.malformedExternalImport index declaration)
       return resolved :: (← resolveImports reuse (index + 1) imports)
@@ -301,7 +307,7 @@ private theorem resolveImports_cons_external_eq_ok
       resolveImports reuse (index + 1) rest = .ok tail ∧
       resolved = {
         key := imp.key
-        function := match resultKind? with
+        function := forgetting reuse (match resultKind? with
           | none => externalVoidFn {
               name := declaration
               paramTypes := types.params
@@ -313,7 +319,7 @@ private theorem resolveImports_cons_external_eq_ok
               paramTypes := types.params
               resultType := types.result
               signature := imp.signature
-              isPanicCore := types.isPanicCore } resultKind } :: tail := by
+              isPanicCore := types.isPanicCore } resultKind) } :: tail := by
   simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
     throw] at h
   cases htypes : imp.externalTypes? with
@@ -570,7 +576,7 @@ private theorem resolveImports_external_at {offset : Nat}
         (match resultKind? with | none => #[] | some k => #[k]) ∧
       types.params.size = sourceImport.signature.params.size ∧
       resolved[index]? = some host ∧
-      host.function = (match resultKind? with
+      host.function = forgetting reuse (match resultKind? with
         | none => externalVoidFn {
             name
             paramTypes := types.params
@@ -616,9 +622,43 @@ private theorem resolveImports_external_at {offset : Nat}
 /-- Successful resolution selects the external host built from the exact
 source import metadata at its original position, supporting both zero-result
 (`void`) and single-result validated external imports. -/
-theorem resolveHosts_external_at
+theorem resolveHostsIn_external_at
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
     (resolved : resolveHostsIn reuse source = .ok hosts)
+    {index : Nat} {sourceImport : Import} {name : Lean.Name}
+    (found : source.imports[index]? = some sourceImport)
+    (external : sourceImport.key = .external name) :
+    ∃ types resultKind? host,
+      sourceImport.externalTypes? = some types ∧
+      sourceImport.signature.results =
+        (match resultKind? with | none => #[] | some k => #[k]) ∧
+      types.params.size = sourceImport.signature.params.size ∧
+      hosts.hosts[index]? = some host ∧
+      host.function = forgetting reuse (match resultKind? with
+        | none => externalVoidFn {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore }
+        | some resultKind => externalFn {
+            name
+            paramTypes := types.params
+            resultType := types.result
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } resultKind) := by
+  cases valid : validateModule source <;>
+    simp [resolveHostsIn, valid, Bind.bind, Except.bind, pure, Except.pure,
+      throw] at resolved
+  cases selected : resolveImports reuse 0 source.imports.toList <;>
+    simp [selected] at resolved
+  subst hosts
+  exact resolveImports_external_at selected (by simpa using found) external
+
+/-- The same for the hosts without reuse. -/
+theorem resolveHosts_external_at
+    {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
+    (resolved : resolveHosts source = .ok hosts)
     {index : Nat} {sourceImport : Import} {name : Lean.Name}
     (found : source.imports[index]? = some sourceImport)
     (external : sourceImport.key = .external name) :
@@ -640,13 +680,7 @@ theorem resolveHosts_external_at
             paramTypes := types.params
             resultType := types.result
             signature := sourceImport.signature
-            isPanicCore := types.isPanicCore } resultKind) := by
-  cases valid : validateModule source <;>
-    simp [resolveHostsIn, valid, Bind.bind, Except.bind, pure, Except.pure,
-      throw] at resolved
-  cases selected : resolveImports reuse 0 source.imports.toList <;>
-    simp [selected] at resolved
-  subst hosts
-  exact resolveImports_external_at selected (by simpa using found) external
+            isPanicCore := types.isPanicCore } resultKind) :=
+  resolveHostsIn_external_at (reuse := false) resolved found external
 
 end FirTalos.Concrete

@@ -88,4 +88,10 @@ def deleteReuse (store : Wasm.Store Host) (args : List Wasm.Value) : Wasm.HostRe
   | [_] => trap store (.laneMismatch 0 .i32)
   | args => trap store (.arityMismatch 1 args.length)
 
+/-- An external host may put new objects anywhere outside the live ones, also
+in released blocks. With reuse, such a call therefore forgets the blocks. -/
+def forgetting : Bool → Wasm.HostFn Host → Wasm.HostFn Host
+  | false, f => f
+  | true, f => { f with invoke := fun store args => f.invoke { store with host := { store.host with blocks := [] } } args }
+
 end FirTalos.Concrete
