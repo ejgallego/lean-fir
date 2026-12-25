@@ -1,0 +1,121 @@
+import FirTalos.Binary.LinkerSubst
+import Fir.Wasm.RuntimeOpLaws
+import Fir.Wasm.ValidateLaws
+
+/-! # What a successful persistent plan returns -/
+
+set_option autoImplicit false
+namespace FirTalos.Linker
+open Lean Fir.Wasm.Emit
+open Fir.Wasm (Instruction Function CallTarget RuntimeOp collectRuntimeOps runtimeImport)
+open private rewriteFunctionBatch applyPersistentPlan RewritePlan applySteps rewriteProbeName rewriteProbeLabel
+  availableCallSiteRewrites addUnique rewriteInstructionBatch from Fir.Wasm.Emit.ResidentLinker
+
+theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β} (h : (x >>= f) = .ok b) :
+    ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x with
+  | error => cases h
+  | ok a => exact ⟨a, rfl, h⟩
+
+theorem forIn_inv {ε α β : Type} (Inv : β → Prop) (g : α → β → Except ε (ForInStep β)) :
+    ∀ (xs : List α) (s out : β), (∀ x ∈ xs, ∀ s r, g x s = .ok r → Inv s → ∃ s', r = .yield s' ∧ Inv s') →
+      forIn xs s g = .ok out → Inv s → Inv out
+  | [], s, out, _, h, i => by cases h; exact i
+  | x :: xs, s, out, each, h, i => by
+    rw [List.forIn_cons] at h
+    obtain ⟨r, hr, h⟩ := bind_ok h
+    obtain ⟨s', rfl, i'⟩ := each x (List.mem_cons_self ..) s r hr i
+    exact forIn_inv Inv g xs s' out (fun y hy => each y (List.mem_cons_of_mem _ hy)) h i'
+
+/-- The targets whose calls the plan can replace. -/
+def planTargets (m : Fir.Wasm.Module) : Array CallTarget :=
+  m.runtimeOperations.map CallTarget.runtime ++
+    ((m.imports.filterMap (·.declaration?)).foldl (init := m.functions.map (·.name)) addUnique).map CallTarget.declaration
+
+/-- The module that the steps see: the headers of all functions, and a function
+that calls each target once. -/
+def probeModule (m : Fir.Wasm.Module) : Fir.Wasm.Module :=
+  let probe : Function := {
+    name := rewriteProbeName, params := #[], results := #[], locals := #[]
+    body := (planTargets m).toList.zipIdx.map fun (t, i) => Instruction.block (rewriteProbeLabel i) [.call t] }
+  { m with functions := (m.functions.map fun f => { f with body := [] }).push probe }
+
+/-- The result of a persistent plan, read from the module `p` that the steps give
+on the probe. -/
+structure PlanResult (steps : Array ResidentLinker.Step) (m n p : Fir.Wasm.Module) (plan : RewritePlan) : Prop where
+  steps : applySteps false steps.toList (probeModule m) = .ok p
+  /-- The code of a target stands in the probe. Other calls stay. -/
+  code : ∀ t, planCode plan t = [.call t] ∨
+    ∃ (i : Nat) (l : FVarId), (planTargets m)[i]? = some t ∧ (p.functions[m.functions.size]!).body[i]? = some (Instruction.block l (planCode plan t))
+  size : m.functions.size + 1 ≤ p.functions.size
+  functions : ∃ fs, m.functions.mapM (rewriteFunctionBatch plan) = .ok fs ∧
+    n.functions = fs ++ p.functions.extract (m.functions.size + 1)
+  rest : n.exports = p.exports ∧ n.initializers = p.initializers ∧ n.memory = p.memory ∧
+    n.dataSegments = p.dataSegments ∧ n.globals = p.globals
+
+theorem persistentPlan (steps : Array ResidentLinker.Step) (m n : Fir.Wasm.Module)
+    (h : applyPersistentPlan steps m = .ok n) : (steps.isEmpty ∧ n = m) ∨ ∃ p plan, PlanResult steps m n p plan := by
+  unfold applyPersistentPlan at h
+  split at h
+  · next e => cases h; exact .inl ⟨e, rfl⟩
+  extract_lets exts decls targets probe skeletons prefixSize empty sites k₁ at h
+  split at h
+  · cases h
+  simp only [k₁] at h
+  obtain ⟨p, applied, h⟩ := bind_ok h
+  have sk : skeletons.size = m.functions.size := by simp [skeletons]
+  split at h
+  case isFalse => cases h
+  next large =>
+  obtain ⟨_, _, h⟩ := bind_ok h
+  split at h
+  case isFalse => cases h
+  next shape =>
+  obtain ⟨table, loop, h⟩ := bind_ok h
+  obtain ⟨_, _, h⟩ := bind_ok h
+  obtain ⟨fs, mapped, h⟩ := bind_ok h
+  cases h
+  refine .inr ⟨p, _, applied, ?_, by simp only [prefixSize, sk] at large; exact large, ⟨fs, mapped, ?_⟩, rfl, rfl, rfl, rfl, rfl⟩
+  · have inv : ∀ t, table.getD t [.call t] = [.call t] ∨
+        ∃ (i : Nat) (l : FVarId), targets[i]? = some t ∧
+          (p.functions[skeletons.size]!).body[i]? = some (Instruction.block l (table.getD t [.call t])) := by
+      rw [← Array.forIn_toList] at loop
+      refine forIn_inv (fun s => ∀ t, s.getD t [.call t] = [.call t] ∨
+        ∃ (i : Nat) (l : FVarId), targets[i]? = some t ∧
+          (p.functions[skeletons.size]!).body[i]? = some (Instruction.block l (s.getD t [.call t]))) _ _ _ _ ?_ loop ?_
+      · rintro ⟨⟨t, ins⟩, i⟩ mem s r step inv
+        have at_ : targets[i]? = some t ∧ (p.functions[skeletons.size]!).body[i]? = some ins := by
+          have := Array.mem_zipIdx_iff_getElem?.mp (Array.mem_toList_iff.mp mem)
+          have := Array.getElem?_zip_eq_some.mp this
+          exact ⟨this.1, by simpa using this.2⟩
+        dsimp only at step
+        split at step
+        case h_2 => cases step
+        next l body =>
+        split at step
+        case isFalse => cases step
+        have done : r = .yield s ∨ r = .yield (s.insert t body) := by
+          split at step
+          · split at step
+            · cases step; exact .inl rfl
+            · cases step; exact .inr rfl
+          · rw [ite_eq_right_iff.mpr (fun h => nomatch h)] at step
+            cases step; exact .inr rfl
+        rcases done with rfl | rfl
+        · exact ⟨s, rfl, inv⟩
+        · clear step
+          refine ⟨_, rfl, fun t' => ?_⟩
+          by_cases eq : t = t'
+          · subst eq
+            exact .inr ⟨i, l, at_.1, by simpa using at_.2⟩
+          · have : ∀ d, (s.insert t body).getD t' d = s.getD t' d := fun d => by
+              rw [Std.HashMap.getD_insert]; simp [eq]
+            simp only [this]; exact inv t'
+      · intro t; left; simp [empty]
+    intro t
+    have eq : ∀ q : RewritePlan, planCode q t = rewriteInstructionBatch q (.call t) := fun _ => rfl
+    rw [eq, ← sk]
+    simp only [rewriteInstructionBatch]
+    exact inv t
+  · simp only [prefixSize, sk]
+end FirTalos.Linker
