@@ -101,14 +101,14 @@ theorem HeapRel.replace_ctor (rel : HeapRel tables h s m) (atCell : h[l]? = some
     exact rel.disjoint _ _ _ _ _ _ _ _ ne atI liveI atJ liveJ mapD mapE getI getJ
 
 /-- The header of the replaced object is the only one that needs a proof. -/
-theorem CanonicalHeaders.replace (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.replace {low : Nat} (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     (atCell : h[l]? = some c) (live : c.live = true) (map : m l = some a)
     (read : s.readLiveHeader a = .ok hdr)
     (writes : WritesOnly s t a.value (a.value + hdr.allocationBytes.toNat))
     {next : Spec.HeapCell .bits32}
     (own : ∀ r, t.readLiveHeader a = .ok r →
       r.ExactWords t.memory a ∧ (r.persistent = true → r.refCount = 0)) :
-    CanonicalHeaders (h.setIfInBounds l next) t m where
+    CanonicalFrom low (h.setIfInBounds l next) t m where
   cursor := by rw [writes.cursor]; exact inv.cursor
   header i d w r atD liveD mapped get := by
     by_cases eq : i = l
@@ -176,7 +176,7 @@ theorem HeapRel.update_ctor (rel : HeapRel tables h s m) (val : SpecValueRel m (
     (inside : ∀ hdr t, CtorExtent s a hdr → run = .ok t →
       WritesOnly s t (a.value + headerBytes) (a.value + hdr.allocationBytes.toNat)) :
     ∃ t, run = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧
-      (CanonicalHeaders h s m → CanonicalHeaders h' t m) ∧
+      (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
       ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
   obtain ⟨l, c, k, k', rfl, atCell, live, _, obj, _, rfl⟩ := spec_modifyCtor_decompose step
   obtain ⟨t, ok, cursor, sub⟩ := sub
@@ -234,7 +234,7 @@ theorem HeapRel.oset (rel : HeapRel tables h s m) (val : SpecValueRel m (.word32
       Spec.ensure .cUB (i < c.objectFields.size)
       return { c with objectFields := c.objectFields.setIfInBounds i x }) = .ok h') :
     ∃ t, writeObjectField s a i w = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧
-      (CanonicalHeaders h s m → CanonicalHeaders h' t m) ∧
+      (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
       ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
   refine rel.update_ctor val step (spec_oset_refines rel.constructors val field (modifyCtor_view step)) ?_
   intro hdr t ext ok
@@ -263,7 +263,7 @@ theorem HeapRel.uset (rel : HeapRel tables h s m) (val : SpecValueRel m (.word32
       let idx ← c.usizeIndex slot
       return { c with usizeFields := c.usizeFields.setIfInBounds idx (some u) }) = .ok h') :
     ∃ t, writeUSizeSlot s a slot (UInt32.ofBitVec u) = .ok t ∧ t.heapCursor = s.heapCursor ∧
-      HeapRel tables h' t m ∧ (CanonicalHeaders h s m → CanonicalHeaders h' t m) ∧
+      HeapRel tables h' t m ∧ (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
       ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
   refine rel.update_ctor val step (spec_uset_refines rel.constructors val u (modifyCtor_view step)) ?_
   intro hdr t ext ok
@@ -333,7 +333,7 @@ theorem HeapRel.sset (rel : HeapRel tables h s m) (val : SpecValueRel m (.word32
     {cv : ConcreteValue} {sv : Spec.ScalarValue .bits32} (scalar : SpecValueRel m cv (.scalar sv))
     {slot off : Nat} (step : Spec.modifyCtor h v (·.write slot off sv) = .ok h') :
     ∃ t, writeScalarField s a slot off cv sv.type = .ok t ∧ t.heapCursor = s.heapCursor ∧
-      HeapRel tables h' t m ∧ (CanonicalHeaders h s m → CanonicalHeaders h' t m) ∧
+      HeapRel tables h' t m ∧ (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
       ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
   refine rel.update_ctor val step
     (spec_sset_refines rel.constructors val scalar (modifyCtor_view step)) ?_
@@ -353,7 +353,7 @@ theorem HeapRel.setTag (rel : HeapRel tables h s m) (val : SpecValueRel m (.word
     {tag : Nat} (fits : tag < UInt32.size)
     (step : Spec.modifyCtor h v (fun c => .ok { c with tag := tag }) = .ok h') :
     ∃ t, writeTag s a tag = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧
-      (CanonicalHeaders h s m → CanonicalHeaders h' t m) ∧
+      (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
       ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
   obtain ⟨t, ok, cursor, sub⟩ := spec_setTag_refines rel.constructors val fits (modifyCtor_view step)
   obtain ⟨l, c, k, k', rfl, atCell, live, _, obj, _, rfl⟩ := spec_modifyCtor_decompose step

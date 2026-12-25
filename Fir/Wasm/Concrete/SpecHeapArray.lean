@@ -87,11 +87,11 @@ theorem HeapRel.alloc_array (rel : HeapRel tables h s m) {xs : Array (Spec.Value
     have := post.fieldAt i w (by simpa using atWord)
     simpa [objectFieldAddress] using this
 
-theorem CanonicalHeaders.alloc_array (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.alloc_array {low : Nat} (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     {xs : Array (Spec.Value .bits32)}
     (ok : allocateResidentArray s words capacity = .ok (t, a))
     (ext : m.Extends m') (val : SpecValueRel m' (.word32 a) (Spec.alloc h (.array xs)).2) :
-    CanonicalHeaders (Spec.alloc h (.array xs)).1 t m' := by
+    CanonicalFrom low (Spec.alloc h (.array xs)).1 t m' := by
   obtain ⟨fits, small, large⟩ := allocateResidentArray_bounds ok
   obtain ⟨mid, alloc, write, _⟩ :=
     allocateResidentArray_decompose s t words capacity a fits small large ok

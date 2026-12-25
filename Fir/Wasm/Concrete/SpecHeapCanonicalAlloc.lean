@@ -16,16 +16,16 @@ namespace Fir.Wasm.Concrete.SpecHeap
 
 open Fir.LeanIR
 
-variable {tables : ClosureTables} {s mid t : MemoryState} {m m' : AddrMap}
+variable {low : Nat} {tables : ClosureTables} {s mid t : MemoryState} {m m' : AddrMap}
   {a : Word32} {h h' : Spec.Heap .bits32} {v : Spec.Value .bits32}
 
-theorem CanonicalHeaders.object (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.object (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     {obj : Spec.HeapObject .bits32} {kind : ObjectKind} {n : Nat} {a0 a1 a2 a3 : UInt32}
     (alloc : s.allocateObject kind n false a0 a1 a2 a3 = .ok (mid, a))
     (growth : s.PrefixExtension t) (size : t.memory.size = mid.memory.size)
     (frame : ∀ off, off < a.value + headerBytes → t.memory.readByte off = mid.memory.readByte off)
     (ext : m.Extends m') (val : SpecValueRel m' (.word32 a) (Spec.alloc h obj).2) :
-    CanonicalHeaders (Spec.alloc h obj).1 t m' := by
+    CanonicalFrom low (Spec.alloc h obj).1 t m' := by
   have new : m' h.size = some a := by cases val with | heap _ _ map _ => exact map
   have read := readLiveHeader_of_bytes_eq (s₂ := t) (Nat.le_of_eq size.symm)
     (MemoryState.readLiveHeader_of_allocateObject_eq_ok _ _ _ _ _ _ _ _ _ _ alloc)
@@ -35,9 +35,9 @@ theorem CanonicalHeaders.object (inv : CanonicalHeaders h s m) (rel : HeapRel ta
     fun no => by cases no
 
 /-- Strings, naturals, integers and boxed scalars, on the heap or immediate. -/
-theorem CanonicalHeaders.payload (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m) (p : Payload)
+theorem CanonicalFrom.payload (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m) (p : Payload)
     (ok : p.run s = .ok (t, a)) (source : p.source h = .ok (h', v))
-    (ext : m.Extends m') (val : SpecValueRel m' (.word32 a) v) : CanonicalHeaders h' t m' := by
+    (ext : m.Extends m') (val : SpecValueRel m' (.word32 a) v) : CanonicalFrom low h' t m' := by
   have room {mid : MemoryState} {kind : ObjectKind} {n : Nat} {a0 a1 a2 a3 : UInt32}
       (alloc : s.allocateObject kind n false a0 a1 a2 a3 = .ok (mid, a)) :
       a.value + headerBytes + n ≤ mid.memory.size := by
@@ -104,13 +104,13 @@ theorem CanonicalHeaders.payload (inv : CanonicalHeaders h s m) (rel : HeapRel t
         (fun off high => LinearMemory.readByte_of_writeUInt64_eq_ok_other _ _ _ _ bound write off
           (.inl high)) ext val
 
-theorem CanonicalHeaders.alloc_ctor (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.alloc_ctor (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array Word32} {xs : Array (Spec.Value .bits32)}
     (fits : Spec.layoutFits .bits32 .leanC info = true) (arity : fields.size = info.size)
     (ok : allocateConstructor s info fields = .ok (t, a))
     (source : (if info.isRef then pure (Spec.alloc h (.ctor (newCtor info xs)))
       else (do pure (h, ← Spec.tag info.cidx)) : Spec.Exec _) = .ok (h', v))
-    (ext : m.Extends m') (val : SpecValueRel m' (.word32 a) v) : CanonicalHeaders h' t m' := by
+    (ext : m.Extends m') (val : SpecValueRel m' (.word32 a) v) : CanonicalFrom low h' t m' := by
   by_cases ref : info.isRef
   · simp only [ref, ↓reduceIte] at source
     cases source

@@ -190,7 +190,7 @@ theorem HeapRel.marks (depth : Nat) {fuel : Nat} (rel : HeapRel tables h s m) (c
           simp only [counted, Bool.false_eq_true, ↓reduceIte, ← Array.foldlM_toList] at step
           obtain ⟨words, owned, len, children⟩ := obj.owned read
           obtain ⟨slot, slots, slotEq⟩ := obj.childSlots read
-          obtain ⟨mid, marked, cursor, next, canonical'⟩ := rel.update_with CanonicalHeaders.stable canonical
+          obtain ⟨mid, marked, cursor, next, canonical'⟩ := rel.update_with CanonicalFrom.stable canonical
             atCell alive map read (next := { cell with persistent := true, rc := 0, frozen := false })
             (new := { head with persistent := true, refCount := 0 })
             (fun _ => ⟨rfl, rfl, rfl, by simp [Header.isFrozen], .inl ⟨rfl, rfl, rfl⟩⟩) (fun _ _ => rfl)

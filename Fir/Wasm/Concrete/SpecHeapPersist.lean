@@ -138,14 +138,14 @@ private theorem mark_at (depth : Nat) {fuel : Nat} (stable : CountStable tables 
 theorem HeapRel.persist (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
     (step : Spec.persistAt h.size h v = .ok h') :
     ∃ t, markPersistent s a tables.descriptors = .ok t ∧ t.heapCursor = s.heapCursor ∧
-      HeapRel tables h' t m ∧ (CanonicalHeaders h s m → CanonicalHeaders h' t m) := by
+      HeapRel tables h' t m ∧ (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) := by
   have enough : unmarked h ≤ s.heapCursor / headerBytes + 1 :=
     Nat.le_trans unmarked_le (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _))
   obtain ⟨t, ok, cursor, _, next, _⟩ :=
     mark_at (I := fun _ _ => True) h.size CountStable.trivial rel True.intro val enough step
-  refine ⟨t, ok, cursor, next, fun inv => ?_⟩
+  refine ⟨t, ok, cursor, next, fun {low} inv => ?_⟩
   obtain ⟨t', ok', _, _, _, result⟩ :=
-    mark_at (I := fun h s => CanonicalHeaders h s m) h.size CanonicalHeaders.stable rel inv val enough step
+    mark_at (I := fun h s => CanonicalFrom low h s m) h.size CanonicalFrom.stable rel inv val enough step
   cases ok.symm.trans ok'
   exact result
 

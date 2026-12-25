@@ -17,11 +17,16 @@ open Fir.LeanIR
 variable {tables : ClosureTables} {s t : MemoryState} {m : AddrMap}
   {a : Word32} {h : Spec.Heap .bits32}
 
-structure CanonicalHeaders (h : Spec.Heap .bits32) (s : MemoryState) (m : AddrMap) : Prop where
-  cursor : heapBase ≤ s.heapCursor
+/-- The headers of live objects have canonical words, and no object is below `low`. -/
+structure CanonicalFrom (low : Nat) (h : Spec.Heap .bits32) (s : MemoryState) (m : AddrMap) : Prop where
+  cursor : low ≤ s.heapCursor
   header : ∀ (l : Spec.Location) c a hdr, h[l]? = some c → c.live = true → m l = some a →
     s.readLiveHeader a = .ok hdr →
-    heapBase ≤ a.value ∧ hdr.ExactWords s.memory a ∧ (hdr.persistent = true → hdr.refCount = 0)
+    low ≤ a.value ∧ hdr.ExactWords s.memory a ∧ (hdr.persistent = true → hdr.refCount = 0)
+
+abbrev CanonicalHeaders := CanonicalFrom heapBase
+
+variable {low : Nat}
 
 theorem CanonicalHeaders.initial : CanonicalHeaders #[] MemoryState.initial AddrMap.empty where
   cursor := by decide
@@ -39,7 +44,7 @@ theorem exactWords_of_bytes_eq {hdr : Header} (exact : hdr.ExactWords s.memory a
       bytes _ (by omega) (by omega)]
 
 /-- Count updates, marking and shallow releases write whole headers. -/
-theorem CanonicalHeaders.stable : CountStable tables m fun h s => CanonicalHeaders h s m := by
+theorem CanonicalFrom.stable : CountStable tables m fun h s => CanonicalFrom low h s m := by
   intro h s l c a hdr next new t rel atCell alive map read post counted ok inv
   have lt := (Array.getElem?_eq_some_iff.mp atCell).1
   obtain ⟨hdr', get, limit, _, _⟩ := rel.at_live atCell alive map
@@ -76,8 +81,8 @@ theorem CanonicalHeaders.stable : CountStable tables m fun h s => CanonicalHeade
     exact ⟨base, exactWords_of_bytes_eq (t := { s with memory }) exact bytes, zero⟩
 
 /-- Without an allocation only the address map can grow. -/
-theorem CanonicalHeaders.mono (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m) {m' : AddrMap}
-    (ext : m.Extends m') : CanonicalHeaders h s m' where
+theorem CanonicalFrom.mono (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m) {m' : AddrMap}
+    (ext : m.Extends m') : CanonicalFrom low h s m' where
   cursor := inv.cursor
   header l c w r cell live map get := by
     obtain ⟨w', old, _⟩ := rel.live l c cell live
@@ -85,13 +90,13 @@ theorem CanonicalHeaders.mono (inv : CanonicalHeaders h s m) (rel : HeapRel tabl
     exact inv.header l c w r cell live old get
 
 /-- Every allocation path writes a whole header and keeps the old memory. -/
-theorem CanonicalHeaders.alloc (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.alloc (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     {obj : Spec.HeapObject .bits32} {hdr : Header} {m' : AddrMap}
     (ext : m.Extends m') (new : m' h.size = some a)
     (growth : s.PrefixExtension t) (fresh : s.heapCursor ≤ a.value)
     (read : t.readLiveHeader a = .ok hdr) (exact : hdr.ExactWords t.memory a)
     (count : hdr.persistent = true → hdr.refCount = 0) :
-    CanonicalHeaders (Spec.alloc h obj).1 t m' where
+    CanonicalFrom low (Spec.alloc h obj).1 t m' where
   cursor := Nat.le_trans inv.cursor growth.cursor
   header l c w r atCell live map get := by
     by_cases eq : l = h.size
@@ -116,21 +121,21 @@ theorem CanonicalHeaders.alloc (inv : CanonicalHeaders h s m) (rel : HeapRel tab
       exact ⟨base, words.prefixExtension growth (by omega), zero⟩
 
 /-- `Spec.retains` and `incrementReference` together. -/
-theorem CanonicalHeaders.inc_value (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.inc_value (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     {v : Spec.Value .bits32} (val : SpecObjectRel m a v) {n : Nat} {check : Bool} {h' : Spec.Heap .bits32}
     (step : Spec.retains h v n check = .ok h') (run : incrementReference s a n check = .ok t) :
-    HeapRel tables h' t m ∧ CanonicalHeaders h' t m := by
-  obtain ⟨t', ok, _, next⟩ := rel.inc_value_with (I := fun h s => CanonicalHeaders h s m) stable inv val step
+    HeapRel tables h' t m ∧ CanonicalFrom low h' t m := by
+  obtain ⟨t', ok, _, next⟩ := rel.inc_value_with (I := fun h s => CanonicalFrom low h s m) stable inv val step
   cases run.symm.trans ok
   exact next
 
 /-- `Spec.release` and the recursive decrement together. -/
-theorem CanonicalHeaders.dec (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+theorem CanonicalFrom.dec (inv : CanonicalFrom low h s m) (rel : HeapRel tables h s m)
     {v : Spec.Value .bits32} (val : SpecObjectRel m a v) {check : Bool} {known : Option Nat}
     {h' : Spec.Heap .bits32} (step : Spec.release h v check known = .ok h')
     (run : decrementReferenceOnce s a check tables.descriptors = .ok t) :
-    HeapRel tables h' t m ∧ CanonicalHeaders h' t m := by
-  obtain ⟨t', ok, _, next⟩ := rel.dec_with (I := fun h s => CanonicalHeaders h s m) stable inv val step
+    HeapRel tables h' t m ∧ CanonicalFrom low h' t m := by
+  obtain ⟨t', ok, _, next⟩ := rel.dec_with (I := fun h s => CanonicalFrom low h s m) stable inv val step
   cases run.symm.trans ok
   exact next
 
