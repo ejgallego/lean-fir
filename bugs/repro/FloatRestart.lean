@@ -38,13 +38,13 @@ def supported (kind : AbiKind) : Bool :=
 
 #guard restarts .float32
 #guard restarts .float
-#guard !supported .float32
-#guard !supported .float
+#guard supported .float32
+#guard supported .float
 #guard supported .uint32
 #guard supported .uint64
 
-theorem missing : hostedAtomic .f32ReinterpretI32 = false ∧
-    hostedAtomic (.f64Const 0) = false := ⟨rfl, rfl⟩
+theorem supported_ops : hostedAtomic .f32ReinterpretI32 = true ∧
+    hostedAtomic (.f64Const 0) = true := ⟨rfl, rfl⟩
 
-#print axioms missing
+#print axioms supported_ops
 end FirTalos.FloatRestart

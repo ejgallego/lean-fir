@@ -443,6 +443,7 @@ These operations update only the Wasm value stack, locals, or Wasm globals
 (never the host state). -/
 def hostedAtomic : Wasm.Instruction → Bool
   | .localGet _ | .localSet _ | .globalGet _ | .globalSet _
+  | .f32ReinterpretI32 | .f64Const _
   | .const _ | .constI64 _ | .eq | .eqI64 | .unreachable => true
   | _ => false
 
@@ -486,6 +487,12 @@ private theorem execOne_hostedAtomic_preserves_host
           cases hg : before.globals.globals[idx]? <;> rw [hg] at executed <;> cases executed; rfl
   | const _ => unfold Wasm.execOne at executed; cases executed; rfl
   | constI64 _ => unfold Wasm.execOne at executed; cases executed; rfl
+  | f64Const _ => unfold Wasm.execOne at executed; cases executed; rfl
+  | f32ReinterpretI32 =>
+      unfold Wasm.execOne at executed
+      cases hv : locals.values with
+      | nil => rw [hv] at executed; cases executed
+      | cons v vs => rw [hv] at executed; cases v <;> cases executed; rfl
   | eq =>
       unfold Wasm.execOne at executed
       cases hv : locals.values with

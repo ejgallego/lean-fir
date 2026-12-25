@@ -4120,6 +4120,12 @@ private theorem execOne_hostedAtomic_trap_store
         cases hg : before.globals.globals[idx]? <;> rw [hg] at hTrap <;> cases hTrap
   | const _ => unfold Wasm.execOne at hTrap; cases hTrap
   | constI64 _ => unfold Wasm.execOne at hTrap; cases hTrap
+  | f64Const _ => unfold Wasm.execOne at hTrap; cases hTrap
+  | f32ReinterpretI32 =>
+      unfold Wasm.execOne at hTrap
+      cases hv : locals.values with
+      | nil => rw [hv] at hTrap; cases hTrap
+      | cons v vs => rw [hv] at hTrap; cases v <;> cases hTrap
   | eq =>
       unfold Wasm.execOne at hTrap
       cases hv : locals.values <;> rw [hv] at hTrap

@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-hosted-restart-float
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,12 +9,12 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-25
 reproduction: bugs/repro/FloatRestart.lean
-regression: none
+regression: integration/talos/FirTalos/TailCallRefinement.lean
 ---
 
 # Summary
 
-The hosted instruction predicate rejects two operations that the checked
+The hosted instruction predicate rejected two operations that the checked
 tail-call pass emits when a floating-point local must start at zero on each
 recursive entry.
 
@@ -78,5 +78,7 @@ None.
 
 ## Resolution and regression
 
-Check the floating-point resets and prove the restart premise for every
-symbolic module.
+`hostedAtomic` now accepts the two instructions. The success and trap
+proofs show that they preserve the host. `hostedRestartAtomic` proves
+the general restart premise and `rawAt_tailCall_behaviorMatch` applies it.
+The regression checks both floating-point cases and both integer controls.

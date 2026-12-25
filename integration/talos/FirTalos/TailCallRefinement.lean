@@ -19,6 +19,7 @@ with zero reference to Lean source semantics:
      `classifyTrap` is step-index-independent)
 4. **`HostedSteps.rawAt` corollaries**:
    - `resolvedHosts_aritySound` (every concrete resolved host satisfies `HostAritySound`)
+   - `hostedRestartAtomic` (all local initializations for all ABI kinds)
    - `rawAt_tailCall_behaviorMatch` (exact equality on all non-trap outcomes and
      identical `trapStore` on traps)
    - `rawAt_tailCall_iff_of_noExhaust` (exact `rawAt post ↔ rawAt pre` for non-exhausting
@@ -866,10 +867,25 @@ theorem resolvedHosts_aritySound
       all_goals cases hRet
       simp [importDecl, hResArr]
 
+/-- The hosted interpreter accepts every instruction inserted to restart
+a self call, including both encodings of floating-point zero. -/
+theorem hostedRestartAtomic (m : Fir.Wasm.Module) :
+    RestartInstructionsAtomic hostedAtomic m := by
+  refine ⟨fun _ => rfl, fun _ => rfl, fun f _ _ inst h => ?_⟩
+  unfold wasmLocalInits at h
+  obtain ⟨j, hj, slot⟩ := List.mem_flatMap.mp h
+  rw [Array.getElem?_eq_getElem (List.mem_range.mp hj)] at slot
+  rcases pair : f.locals[j]'(List.mem_range.mp hj) with ⟨fv, k⟩
+  rw [pair] at slot
+  dsimp only at slot
+  split at slot
+  · cases k <;> simp [wasmZeroValue] at slot
+    all_goals repeat' first | rfl | rcases slot with rfl | slot
+  · cases slot
+
 /-- **`HostedSteps.rawAt` behavioral matching**:
-For ANY two `HostedArtifact`s related by `eliminateDirectSelfCalls`, any export
-`symbol` whose argument count matches the function's parameter count, and
-`RestartInstructionsAtomic hostedAtomic preArt.symbolic`:
+For ANY two `HostedArtifact`s related by `eliminateDirectSelfCalls` and any
+export `symbol` whose argument count matches the function's parameter count,
 - On every terminating, silent-divergent, reactive, or goesWrong run, `postArt`
   and `preArt` produce the **exact same** `RawTargetBehavior`.
 - On traps, `postArt` and `preArt` trap at the **exact same** `trapStore`
@@ -884,7 +900,6 @@ theorem rawAt_tailCall_behaviorMatch
     {store : Wasm.Store Host} {read : CacheProjection}
     (hArgsLen : ∀ f, preArt.symbolic.functions[symbol.sourceIndex]? = some f →
       init.args.size = f.params.size)
-    (hRestartAtomic : RestartInstructionsAtomic hostedAtomic preArt.symbolic)
     {rawPost rawPre : RawTargetBehavior}
     (hPostRun : rawAt services oracle postArt symbol init store read rawPost)
     (hPreRun : rawAt services oracle preArt symbol init store read rawPre) :
@@ -931,7 +946,7 @@ theorem rawAt_tailCall_behaviorMatch
       have hArgEq : (init.args.toList.map fun c => physicalOfLane c.toLaneValue).length = f.params.size := by
         simp [hArgsLen f hFn]
       obtain ⟨_, _, hBoth⟩ := tailCall_traceRuns_match hElim preArt.adaptedFromSource hPostAdapt
-        hFn hPreAt hPostAt hosts.env hArity hostedAtomic hRestartAtomic
+        hFn hPreAt hPostAt hosts.env hArity hostedAtomic (hostedRestartAtomic _)
         (fun s => s.host.runtime.trace) (fun s => s.host.runtime.world)
         (readReturn read) (classifyHeapTrap (viewEvents id) (services.trap oracle))
         store (init.args.toList.map fun c => physicalOfLane c.toLaneValue) hArgEq
@@ -952,7 +967,6 @@ theorem rawAt_tailCall_iff_of_noExhaust
     {store : Wasm.Store Host} {read : CacheProjection}
     (hArgsLen : ∀ f, preArt.symbolic.functions[symbol.sourceIndex]? = some f →
       init.args.size = f.params.size)
-    (hRestartAtomic : RestartInstructionsAtomic hostedAtomic preArt.symbolic)
     (hTrapIndep : ∀ n₁ n₂ s, services.trap oracle n₁ s = services.trap oracle n₂ s)
     {raw : RawTargetBehavior}
     (hNotExhaust : ∀ tr w e, raw ≠ .exhausted tr w e) :
@@ -1008,12 +1022,12 @@ theorem rawAt_tailCall_iff_of_noExhaust
   constructor
   · intro hPost
     obtain ⟨rawPre, hPre⟩ := rawAt_total services oracle preArt symbol init store read
-    have hEq := hSame (rawAt_tailCall_behaviorMatch hElim hPostSym hArgsLen hRestartAtomic hPost hPre)
+    have hEq := hSame (rawAt_tailCall_behaviorMatch hElim hPostSym hArgsLen hPost hPre)
       (Or.inl hNotExhaust)
     rwa [hEq]
   · intro hPre
     obtain ⟨rawPost, hPost⟩ := rawAt_total services oracle postArt symbol init store read
-    have hEq := hSame (rawAt_tailCall_behaviorMatch hElim hPostSym hArgsLen hRestartAtomic hPost hPre)
+    have hEq := hSame (rawAt_tailCall_behaviorMatch hElim hPostSym hArgsLen hPost hPre)
       (Or.inr hNotExhaust)
     rwa [← hEq]
 
@@ -1157,30 +1171,6 @@ private theorem exampleModule_rewrittenCalls_eq_one :
     rw [Nat.zero_add, rewriteFunction]
     simp only [exampleFunction_containsSelfTailCall, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact exampleFunction_rewrite_count _ _
-
-private theorem exampleModule_restartAtomic :
-    RestartInstructionsAtomic hostedAtomic exampleModule := by
-  refine ⟨fun _ => rfl, fun _ => rfl, fun f hf _ inst hInst => ?_⟩
-  have hFEq : f = exampleFunction := by
-    simp [exampleModule] at hf; exact hf
-  subst hFEq
-  unfold wasmLocalInits at hInst
-  rw [List.mem_flatMap] at hInst
-  obtain ⟨j, hjRange, hInstSlot⟩ := hInst
-  rw [List.mem_range] at hjRange
-  have hj : j < exampleFunction.locals.size := hjRange
-  rw [Array.getElem?_eq_getElem hj] at hInstSlot
-  have hKind : (exampleFunction.locals[j]'hj).2 = .uint32 := by
-    have : j = 0 ∨ j = 1 := by simp [exampleFunction] at hj; omega
-    rcases this with rfl | rfl <;> rfl
-  rcases hEntry : exampleFunction.locals[j]'hj with ⟨fv, kd⟩
-  rw [hEntry] at hKind hInstSlot
-  subst hKind
-  dsimp only at hInstSlot
-  split at hInstSlot
-  · simp [wasmZeroValue] at hInstSlot
-    rcases hInstSlot with rfl | rfl <;> rfl
-  · cases hInstSlot
 
 private theorem forIn_ok_of_all {α : Type} (xs : List α)
     (step : α → PUnit → Except String (ForInStep PUnit))
@@ -1605,10 +1595,10 @@ theorem tailCall_nonVacuity_exampleModule :
     intro σ id imp hf store args vs after _ hHf _
     simp at hHf
   refine ⟨res, pre, post, fPre, fPost, hElimOk, by omega, hPreOk, hPostOk, hPreAt, hPostAt,
-    exampleModule_restartAtomic, ?_⟩
+    (hostedRestartAtomic exampleModule), ?_⟩
   intro σ E R store arg traceObs worldObs terminal classifyTrap b
   exact tailCall_traceRuns_iff hElimOk hPreOk hPostOk hFnAt hPreAt hPostAt
-    { funcs := [] } hHostArity hostedAtomic exampleModule_restartAtomic traceObs worldObs terminal
+    { funcs := [] } hHostArity hostedAtomic (hostedRestartAtomic exampleModule) traceObs worldObs terminal
     (fun _ => classifyTrap) (fun _ _ _ => rfl) store [arg] rfl b
 
 end FirTalos.TailCallRefinement
