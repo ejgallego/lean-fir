@@ -538,8 +538,9 @@ theorem binaryHostedInit_related
 
 /-- Consume the standard hosted refinement at its own legal inputs and
 related starts. Only modules with imports require an independent proof
-that the source preserves the caller's world. No assumption on the binary caller's headers is needed
-beyond membership in the binary model. -/
+that the source preserves the caller's world or faults with an empty
+prefix. No assumption on the binary caller's headers is needed beyond
+membership in the binary model. -/
 theorem binaryArtifactRefines_of_hostedRefinement
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -558,7 +559,7 @@ theorem binaryArtifactRefines_of_hostedRefinement
       legal artifact.abi input → starts input init →
       ResidentOperations art h.artifact code ρ rows hosts tgt init) →
     (art.source.imports ≠ #[] → ∀ input, legal artifact.abi input →
-      ∀ u, source input u → ClosedOutcome input.rt.world u) →
+      ∀ u, source input u → ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) →
     let T := hostedModelIn (.lists CallGuard.strict) hostedServices
     ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
       (T.ValidCut tgt h.artifact h.exportSymbol)
@@ -590,7 +591,7 @@ theorem binaryArtifactRefines_of_hostedRefinement
     · have internal := internal_instance (by rw [same, empty]) (by rw [same]; exact bare) run
       rw [← hostedStart.1]
       exact internal.matched (input := initial) result
-    · exact .inl (closed bare input ok u behavior)
+    · exact closed bare input ok u behavior
   rw [← same]
   exact result
 
