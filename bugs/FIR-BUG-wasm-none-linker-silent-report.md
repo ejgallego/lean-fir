@@ -88,3 +88,8 @@ finite runs, silent paths, streams with infinitely many observations and
 streams with only a finite visible prefix. `Linked.hosted_runs` uses this
 projection and the closed resident world. Comparing that result to an
 actual hosted behavior additionally requires world agreement.
+
+At the artifact boundary, `binaryArtifactRefines_of_hosted` derives the
+world condition from `ClosedOutcome` on the source side. Linking retains
+the binary run's actual cut. The theorem assumes a hosted simulation and
+the operation implementations for non-void calls without lazy slots.
