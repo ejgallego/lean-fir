@@ -20,8 +20,25 @@ def hostHeapRel : Bool → ClosureTables → HeapRelation
   | false, tables => LiveMappedHeapRel tables
   | true, tables => fun h mem m => LiveMappedHeapRel tables h mem m ∧ Blocks mem.released h mem m
 
+/-- The same without the condition on dead objects: `HeapRel`, and with reuse also a correct list. -/
+def MemRel : Bool → ClosureTables → HeapRelation
+  | false, tables => HeapRel tables
+  | true, tables => fun h mem m => HeapRel tables h mem m ∧ Blocks mem.released h mem m
+
 variable {tables : ClosureTables} {h : Spec.Heap .bits32} {mem : MemoryState} {am : AddrMap}
   {m : Spec.Module} {entry : Name} {slots : List Name} {oracle : Spec.ExternalOracle .bits32}
+
+theorem MemRel.heap {reuse : Bool} (rel : MemRel reuse tables h mem am) : HeapRel tables h mem am := by
+  cases reuse
+  · exact rel
+  · exact rel.1
+
+theorem hostMapped (reuse : Bool) (tables : ClosureTables) : LiveMap (hostHeapRel reuse tables) (MemRel reuse tables) := by
+  cases reuse
+  · exact liveMapped tables
+  · refine ⟨fun rel => ⟨rel.1.1, rel.2⟩, fun own rel => ⟨HeapRel.restrictAtClosed own rel.1, ?_⟩⟩
+    refine ⟨rel.2.fits, rel.2.apart, fun b mem l c a hdr cell live at_ => ?_⟩
+    exact rel.2.live b mem l c a hdr cell live ((restrictAddrMapToLive_preserves ⟨c, cell, live⟩).symm.trans at_)
 
 theorem hostHeapRel.live {reuse : Bool} (rel : hostHeapRel reuse tables h mem am) : LiveMappedHeapRel tables h mem am := by
   cases reuse

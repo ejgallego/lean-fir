@@ -15,6 +15,7 @@ open FirTalos.Concrete FirTalos.HostedSteps FirTalos.HostedTrace
 open FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open private persistentPreserved_payload_literal from FirTalos.HostedGeneralLiteral
 open private PersistentPreserved persistentPreserved_alloc from FirTalos.HostedBalancedRC
+open private no_fields from FirTalos.HostedInline
 
 variable {reuse : Bool} {tables : ClosureTables} {m : AddrMap} {store : Wasm.Store Host}
 
@@ -84,7 +85,7 @@ theorem literal_ends {lit : LCNF.LitValue} {p : Payload} (runtime : RuntimeLiter
     LetEnds reuse tables target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt next
       (fun v => v.matchesType tDecl = true) (time + 2) := by
   cases reuse
-  · simpa only [LetEnds, memRel_false] using
+  · exact
       literal_step_exec_frames runtime literal type step compiled emitted image adapted resolved rel.heap targetAt
   · obtain ⟨v, state, payload, object, matched, ends⟩ :=
       literal_allocated runtime literal type step compiled emitted image adapted resolved rel.toStore targetAt
@@ -103,7 +104,7 @@ theorem box_ends {type : Expr} {y : FVarId} (boxed : d.value = .box type y)
     LetEnds reuse tables target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt next
       (fun v => v.matchesType tDecl = true) (time + 3) := by
   cases reuse
-  · simpa only [LetEnds, memRel_false] using
+  · exact
       box_step_exec_frames boxed typed kept step compiled emitted image adapted resolved rel.heap targetAt
   · obtain ⟨v, scalar, state, payload, object, matched, ends⟩ :=
       box_allocated boxed typed kept step compiled emitted image adapted resolved rel.toStore targetAt
@@ -127,7 +128,7 @@ theorem ctor_ends {entry : Name} {input : SourceInput} {n : Nat} {info : LCNF.Ct
     LetEnds reuse tables target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt next
       (fun _ => True) (time + (raw.size + 2)) := by
   cases reuse
-  · simpa only [LetEnds, memRel_false, true_and] using
+  · simpa only [LetEnds, MemRel, true_and] using
       refCtor_step_exec_frames_budget accepted admissible entryArgs owned reached ctor ref step compiled emitted image
         adapted resolved rel.heap targetAt
   · obtain ⟨xs, state, ends⟩ := ctor_allocated accepted admissible entryArgs owned reached ctor ref step compiled
@@ -135,6 +136,25 @@ theorem ctor_ends {entry : Name} {input : SourceInput} {n : Nat} {info : LCNF.Ct
     have heap : next.rt.heap = (Spec.alloc rt.heap (.ctor (newCtor info xs))).1 := by rw [state]
     rw [← heap] at ends
     exact ends.ends (by rw [heap]; exact state) ⟨_, rfl⟩ trivial (heap ▸ persistentPreserved_alloc)
+
+/-- A constructor without an object is a tagged word. The heap stays as it is. -/
+theorem _root_.Fir.Compiler.Primitives.MemRel.enum {h : Spec.Heap .bits32} {info : LCNF.CtorInfo} (rel : MemRel reuse tables h store.host.runtime.heap m)
+    (tag : info.isRef = false) (bound : info.cidx ≤ WordSize.bits32.maxTaggedPayload) (kind : AbiKind) :
+    ∃ f, FirTalos.Concrete.hostFnIn? reuse (.allocCtor info #[] kind) = some f ∧
+      f.invoke store [] = .Return [physicalOfLane (ConcreteValue.word32
+        (Word32.encodeImmediate info.cidx bound)).toLaneValue] (clearFailure store) := by
+  cases reuse
+  · exact ⟨_, rfl, enum_call tag bound store kind⟩
+  · obtain ⟨f, selected, run⟩ := ctor_host (info := info) (kinds := #[]) kind (fields := []) rfl
+    refine ⟨f, selected, ?_⟩
+    obtain ⟨size, usize, ssize⟩ := no_fields tag
+    change info.cidx ≤ maxImmediatePayload at bound
+    have fits : Spec.layoutFits .bits32 .leanC info := by simp [Spec.layoutFits, tag, bound]
+    have u32 : info.cidx < UInt32.size := Nat.lt_of_le_of_lt bound (by decide)
+    have u64 : info.cidx < UInt64.size := Nat.lt_of_le_of_lt bound (by decide)
+    refine (run store).trans (tagged_step rel.toStore fun s => ?_)
+    simp [allocateConstructor, size, usize, ssize, fits, uint32Field, u32, UInt32.toNat_ofNat_of_lt' u32,
+      UInt64.toNat_ofNat_of_lt' u64, encodeTagged, bound, bind, Except.bind]
 
 end Allocate
 end FirTalos.HostedReuse
