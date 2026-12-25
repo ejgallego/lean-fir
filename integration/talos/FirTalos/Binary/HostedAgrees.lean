@@ -1,4 +1,4 @@
-import FirTalos.Binary.IdealLaws
+import FirTalos.Binary.ProjectedIdeal
 import FirTalos.Binary.HostedView
 import FirTalos.Binary.BinaryPureBridge
 import FirTalos.Binary.PanicReportProof
@@ -100,18 +100,15 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
 
 /-! ## Report area and exhaustion marker -/
 
-def ReportEvent (observe : ConcreteExternalEvent → Option Observed)
-    (e : Observed) (f : ConcreteExternalEvent) : Prop := observe f = some e
-
-/-- The bytes of the report area account for every hosted event until
+/-- The bytes of the report area account for each public event until
 overflow. A larger memory with the same bytes gives the same answer. -/
 def ReportImage (n : Wasm.Module) (observe : ConcreteExternalEvent → Option Observed)
     (bytes : Nat → UInt8) (trace : Array ConcreteExternalEvent) : Prop :=
   ∃ reports overflow,
     (∀ pages, (reportDescriptor n).finish ≤ pages * wasmPageBytes →
       readPanicReports ⟨pages, bytes⟩ (reportDescriptor n) = .ok (reports, overflow)) ∧
-    TracePrefixRel (ReportEvent observe) reports trace ∧
-    (overflow = false → reports.size = trace.size)
+    TracePrefixRel Eq reports (trace.filterMap observe) ∧
+    (overflow = false → reports.size = (trace.filterMap observe).size)
 
 theorem ReportImage.frame {bytes bytes' : Nat → UInt8} {trace : Array ConcreteExternalEvent}
     (rep : ReportImage n observe bytes trace)
@@ -132,6 +129,15 @@ theorem ReportImage.empty {mem : Wasm.Mem}
     ReportImage n observe mem.bytes #[] := by
   refine ⟨#[], false, fun pages bound => ?_, (by simp [TracePrefixRel]), fun _ => rfl⟩
   exact readPanicReports_empty bound ((Nat.le_add_right _ _).trans (align8_ge _)) used flag
+
+/-- A private reply adds one hosted log entry without consuming a report
+slot, even if the report area has already overflowed. -/
+theorem ReportImage.silent {bytes : Nat → UInt8} {trace : Array ConcreteExternalEvent}
+    {e : ConcreteExternalEvent} (rep : ReportImage n observe bytes trace)
+    (silent : observe e = none) : ReportImage n observe bytes (trace.push e) := by
+  unfold ReportImage
+  rw [Array.filterMap_push (by simp), silent]
+  exact rep
 
 def FrontierMarked (g : Nat) (b : Store Unit) : Prop :=
   b.globals.globals[g]? = some (.i32 oomFrontierMark)
@@ -238,8 +244,8 @@ theorem StoreView.readReports (view : StoreView start g a b)
     (high : (reportDescriptor n).finish ≤ start) :
     ∃ reports overflow,
       readPanicReports b.mem (reportDescriptor n) = .ok (reports, overflow) ∧
-      TracePrefixRel (ReportEvent observe) reports a.host.runtime.trace ∧
-      (overflow = false → reports.size = a.host.runtime.trace.size) := by
+      TracePrefixRel Eq reports (a.host.runtime.trace.filterMap observe) ∧
+      (overflow = false → reports.size = (a.host.runtime.trace.filterMap observe).size) := by
   obtain ⟨t, resident, mirror⟩ := view.memory
   have fit := mirror.frontier.cursorInBounds
   rw [mirror.cursor, resident.size_eq] at fit
@@ -249,8 +255,8 @@ theorem StoreView.readReports (view : StoreView start g a b)
 theorem ObserverView.returned (view : ObserverView n init observe cache start g a b)
     (front : FrontierExport n g) (high : (reportDescriptor n).finish ≤ start)
     {vs : List Wasm.Value} (safe : (readReturn cache a vs).isSafe) :
-    Behavior.Refines (ReportEvent observe) (LinkedResult start) (fun _ _ _ => True)
-      (returnedBehavior n init b vs) (readReturn cache a vs) := by
+    Behavior.Refines Eq (LinkedResult start) (fun _ _ _ => True)
+      (returnedBehavior n init b vs) (projectOutcome observe init.world (readReturn cache a vs)) := by
   obtain ⟨reports, overflow, read, pre, complete⟩ := view.store.readReports view.low view.reports high
   unfold returnedBehavior
   rw [read]
@@ -258,12 +264,12 @@ theorem ObserverView.returned (view : ObserverView n init observe cache start g 
   | true =>
     obtain ⟨r, eq⟩ := readReturn_safe_terminates cache safe
     rw [eq]
-    exact ⟨trivial, pre, fun _ => view.world.symm⟩
+    exact ⟨trivial, pre, fun _ => rfl⟩
   | false =>
     have clear : ¬ (observer n init).full b := by
       rintro ⟨other, h⟩
       rw [read] at h; cases h
-    have trace : TraceRel (ReportEvent observe) reports a.host.runtime.trace :=
+    have trace : TraceRel Eq reports (a.host.runtime.trace.filterMap observe) :=
       ⟨complete rfl, pre.2⟩
     match vs with
     | [w] =>
@@ -271,7 +277,7 @@ theorem ObserverView.returned (view : ObserverView n init observe cache start g 
       | none => simp [readReturn, lane, Behavior.isSafe] at safe
       | some v =>
         simp only [readReturn, lane]
-        exact ⟨trace, view.world.symm, view.store.readResult view.base view.low view.above
+        exact ⟨trace, rfl, view.store.readResult view.base view.low view.above
           front (view.caches clear) v⟩
     | [] | _ :: _ :: _ => exact False.elim safe
 
@@ -323,10 +329,11 @@ theorem hostedAgrees {m : Wasm.Module} {env : HostEnv Host}
     (views : ∀ {a b}, R a b → ObserverView n init observe cache start g a b)
     (front : FrontierExport n g) (high : (reportDescriptor n).finish ≤ start)
     (unsafeFallback : UnsafeTrapFallback fallback) :
-    Agrees (observer n init) (hostedIdeal cache fallback) m env R (ReadableMarked n g)
-      HostedExhausted (ReportEvent observe) (LinkedResult start) where
-  unique h h' := Option.some.inj (Eq.trans (Eq.symm h) h')
-  world rel := (views rel).world
+    Agrees (observer n init) ((hostedIdeal cache fallback).project observe init.world)
+      m env R (ReadableMarked n g)
+      HostedExhausted Eq (LinkedResult start) where
+  unique h h' := h.trans h'.symm
+  world _ := rfl
   report {a b} rel := by
     have view := views rel
     obtain ⟨reports, overflow, read, pre, complete⟩ :=
@@ -337,10 +344,10 @@ theorem hostedAgrees {m : Wasm.Module} {env : HostEnv Host}
     cases overflow with
     | false => rfl
     | true => exact False.elim (clear ⟨reports, read⟩)
-  returned _ rel safe := (views rel).returned front high safe
+  returned _ rel safe := (views rel).returned front high (projectOutcome_safe.mp safe)
   trapped k _ mark same := mark.trapped front same k
   classified rel kind trap safe :=
-    hostedIdeal_trap_classified unsafeFallback (views rel).clean kind trap safe
+    hostedIdeal_trap_classified unsafeFallback (views rel).clean kind trap (projectOutcome_safe.mp safe)
 
 open FirTalos.GenericTargetMachine FirTalos.ExecSteps FirTalos.Binary.Endless
 
@@ -363,10 +370,16 @@ theorem Linked.hosted_runs {T : Table} {art : HostedArtifact} {reuse : Hosting} 
     (hosted : TraceRuns (returnMachine cache fallback art.adapted.wasmModule hosts.env)
       hostedTrace hostedWorld s c) (safe : c.isSafe)
     (binary : moduleRuns n exp init d) :
-    Behavior.Refines (ReportEvent observe) (LinkedResult start) (moduleValidCut n exp init) d c := by
-  have sim := link.runs (hostedArtifact_ideal_laws art cache resolved unsafeFallback.safe)
-    (hostedAgrees views front high unsafeFallback) emitted rel (Observer.start_fits ..)
-    enough hosted safe binary
-  cases d <;> cases c <;> first | exact sim | exact ⟨binary, sim.2⟩
+    Behavior.Refines Eq (LinkedResult start) (moduleValidCut n exp init)
+      d (projectOutcome observe init.world c) := by
+  have laws := hostedArtifact_ideal_laws art cache resolved unsafeFallback.safe
+  have sim := link.runs laws.project (hostedAgrees views front high unsafeFallback) emitted rel
+    (Observer.start_fits ..) (fun i x at_ => enough i x (by
+      rw [Ideal.project_atTime] at at_
+      cases eq : atTime ((hostedIdeal cache fallback).step art.adapted.wasmModule hosts.env) s i <;> rw [eq] at at_ <;> cases at_
+      exact eq))
+    (laws.project_runs hosted) (projectOutcome_safe.mpr safe) binary
+  generalize projectOutcome observe init.world c = result at sim ⊢
+  cases d <;> cases result <;> first | exact sim | exact ⟨binary, sim.2⟩
 
 end FirTalos.Linking

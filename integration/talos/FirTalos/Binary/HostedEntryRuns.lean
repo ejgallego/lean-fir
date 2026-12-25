@@ -193,11 +193,13 @@ theorem afterEntryCall_safe (safe : c.isSafe) : (afterEntryCall c).isSafe := by
 
 /-- The step index in the ideal witness does not affect the report prefix,
 the world or the validity of the binary cut. -/
-theorem afterEntryCall_refines {E R X : Type} {ev : E → ConcreteExternalEvent → Prop}
-    {res : R → RawTargetResult → Prop} {cut : Array E → Nat → X → Prop}
-    {out : Behavior E R X} (refines : Behavior.Refines ev res cut out (afterEntryCall c)) :
-    Behavior.Refines ev res cut out c := by
-  cases c <;> cases out <;> exact refines
+theorem afterEntryCall_refines {R X : Type} {res : R → RawTargetResult → Prop}
+    {observe : ConcreteExternalEvent → Option Observed} {world : Nat}
+    {cut : Array Observed → Nat → X → Prop} {out : Behavior Observed R X}
+    (refines : Behavior.Refines Eq res cut out (projectOutcome observe world (afterEntryCall c))) :
+    Behavior.Refines Eq res cut out (projectOutcome observe world c) := by
+  cases c <;> try exact refines
+  cases out <;> exact refines
 
 /-- The top call has no locals or caller frames. The index just past the
 last function gives the zero scratch shape in the actual linker table. -/
@@ -295,8 +297,8 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
     TraceRuns (returnMachine cache fallback m hosts.env) hostedTrace hostedWorld
       (entryFrame (entryStore hosted input externals) f input) c → c.isSafe →
     binaryRuns tgt art (T.func k) init out →
-    Behavior.Refines (ReportEvent observe) (LinkedResult start)
-      (binaryValidCut tgt art (T.func k) init) out c := by
+    Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art (T.func k) init)
+      out (projectOutcome observe init.world c) := by
   intro n m T start gs R input kept globals distinct sep operations caches run safe binary
   let initial := entryStore hosted input externals
   obtain ⟨g, hStart, rel⟩ := compiled_hostedStoreRel_start (a₀ := initial)

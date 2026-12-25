@@ -61,7 +61,8 @@ theorem hostedStore_binaryRuns {art : BinaryArtifact} {hosted : HostedArtifact}
     (∀ i x, atTime machine s i = .inr x → Supplied m x) →
     TraceRuns machine hostedTrace hostedWorld s c → c.isSafe →
     binaryRuns tgt art exp init out →
-    Behavior.Refines (ReportEvent observe) (LinkedResult start) (binaryValidCut tgt art exp init) out c := by
+    Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art exp init)
+      out (projectOutcome observe init.world c) := by
   intro n m T start R machine front operations caches entry enough run safe binary
   have initial : R s.store (binaryInitialStore n init) := entry.store
   have fits : start ≤ UInt32.size := initial.startLe.trans (Nat.le_of_lt initial.store.lists.fits)
