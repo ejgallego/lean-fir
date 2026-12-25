@@ -280,13 +280,60 @@ theorem binaryMeetsContract_internal_regular
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
 
+open private checkedParamRows from FirTalos.HostedBackend
+
+/-- A nonempty decoded result list selects a non-void source declaration.
+The source function is recovered from actual export lookup, and the
+typed binary lookup checks the signature of that very row. -/
+theorem internal_entry {mod : Spec.Module} {entry : Name}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (same : h.artifact.symbolic = artifact.artifact.source)
+    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    ∃ d b t, mod.program.findDecl? entry = some d ∧ d.value = .code b ∧
+      ImpureType.ofExpr? d.type = some t ∧ t ≠ .void := by
+  obtain ⟨ok, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled
+  have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
+  have checked := (accepted_start accepted).1
+  obtain ⟨⟨i, f, row, name, _, _, source⟩, d, raw, found, made, _⟩ :=
+    hostedCompiled_origin h checked
+  rw [same] at row
+  obtain ⟨_, lookup⟩ := Binary.CompiledAbi.entry_type (compileBinaryArtifact_source ok)
+    bytes (Array.mem_of_getElem? row) (name.symm ▸ requested)
+  have exported : typedExportLookup artifact.artifact.bytes (Fir.Wasm.Symbol.binaryName entry) =
+      some (artifact.exportSymbol, artifact.abi) := artifact.exported
+  rw [name, exported] at lookup
+  have abi : (artifact.abi : HostedAbi) = symbolicFunctionAbi f :=
+    congrArg Prod.snd (Option.some.inj lookup)
+  rw [← abi] at source
+  have member : d ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  obtain ⟨t, _, repr, _⟩ := (Spec.checkModule_sound checked).typed.declarations d member
+  rcases FirTalos.Renaming.function_row made with ⟨_, _, no⟩ | ⟨body, _, code, _⟩
+  · cases no
+  refine ⟨d, body, t, found, code, repr, ?_⟩
+  intro void
+  subst t
+  have none : Fir.Wasm.abiKind? d.type = .ok none := by
+    simpa [Fir.Wasm.impureTypeToAbiKind?] using
+      Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void repr
+  unfold sourceEntryAbi? at source
+  rw [found] at source
+  cases rows : checkedParamRows mod.program d d.params.toList with
+  | error => simp [rows, Except.toOption] at source
+  | ok ps =>
+    simp [rows, Except.toOption, Fir.Wasm.effectiveDeclarationResultKind?, none,
+      Fir.Wasm.resultKinds, bind, Except.bind, pure, Except.pure] at source
+    exact result (congrArg Wasm.FuncType.results (Option.some.inj source).symm)
+
 /-- The binary contract also applies when the first tail pass changes
 the code. It suffices to adapt the intermediate module. The compiler
 ensures that the second pass preserves the prepared functions. -/
 theorem binaryMeetsContract_internal_protocol
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
-    {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -294,17 +341,18 @@ theorem binaryMeetsContract_internal_protocol
     (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
       ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
-    (isCode : decl.value = .code body)
-    (repr : ImpureType.ofExpr? decl.type = some ty)
-    (kept : ty ≠ .void) :
+    (result : (artifact.abi : HostedAbi).results ≠ []) :
     MeetsContract binaryModel artifact src tgt := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have empty := no_slots_of_compilation accepted ok bare
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
+  obtain ⟨_, _, _, found, isCode, repr, kept⟩ := internal_entry artifact h accepted same result
+  have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
+    rw [← hostedArtifact_initializers_eq h.compiled, same, empty]
+  have noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
+      (mod.metaOf n).initClass ≠ .simpleGround := by simp [slots]
   refine ⟨binaryArtifactRefines_internal artifact h accepted bare
     (hosted_regular_result h accepted found regular isCode repr kept) ?_,
     internal_headroom artifact h empty bare src tgt,

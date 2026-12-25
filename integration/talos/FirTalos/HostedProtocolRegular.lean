@@ -88,7 +88,7 @@ private theorem regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -132,6 +132,11 @@ private theorem regular_protocol
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
+  have cache : CacheLayout mod before (cachedDeclarationNames mod.program) := by
+    refine ⟨rowsN, ?_⟩
+    intro name _ slot _ index
+    obtain ⟨bound, same, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp index
+    exact noGround _ (beq_iff_eq.mp same ▸ Array.getElem_mem bound)
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel reuse (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -144,8 +149,8 @@ private theorem regular_protocol
   have ready (oracle : Spec.ExternalOracle .bits32) (guard : Prop) :=
     mkInitialSimState_of_row (art := before) (hosts := hosts) (services := hostedServices)
       (oracle := oracle) (tgt := tgt) (CustomFrame := frame) (budgetGuard := guard)
-      accepted noGround found regular code repr kept mem lowered translated rfl
-      legal.trace legal.args legal.owned world relN args rowsN imageN
+      accepted found regular code repr kept mem lowered translated rfl
+      legal.trace legal.args legal.owned world relN args cache imageN
   constructor
   · intro b run
     have hostN : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) src tgt := by
@@ -180,13 +185,14 @@ private theorem regular_protocol
       imageN.initialReady st steps (runs _ run)
 
 /-- Regular, non-void hosted exports after both compiler transformations.
-Other exports may have slots. The only intermediate compilation condition
+Only names requiring a slot must be free of simple ground initializers.
+The only intermediate compilation condition
 is successful adaptation of the routed module before tail elimination. -/
 theorem compiled_meetsContract_of_regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)

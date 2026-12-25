@@ -119,7 +119,8 @@ Constructs `SimStateRel` at `(n = 2, time = 0)` for any regular `.code` entry
 (`ty ≠ .void`) whose symbolic function row `fnSym ∈ art.symbolic.functions` is
 directly lowered by `lowerDeclWithClosureCandidates mod.program caches closureCands decl`.
 Works polymorphically over `{reuse : FirTalos.Concrete.Hosting}`, arbitrary `caches`, arbitrary `closureCands`,
-arbitrary `art.symbolic.initializers`, arbitrary `CustomFrame`, and arbitrary `budgetGuard`. -/
+arbitrary `art.symbolic.initializers`, arbitrary `CustomFrame`, and arbitrary `budgetGuard`.
+The cache policy only needs to cover rows the lowering can select. -/
 theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
@@ -131,7 +132,6 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -147,7 +147,7 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     (hWorld : init.world = input.rt.world)
     (related : StateRel (MemRel reuse tables) am0 input.rt init.state input.base init.hostAddrs)
     (hArgs : TraceRel (SpecValueRel am0) init.args input.args)
-    (rows : CacheRows mod art caches)
+    (layout : CacheLayout mod art caches)
     (image : InstanceImage art init am0 input.rt.globals
       (initializeInstance art init (services.externals tgt))) :
     Nonempty (SimStateRel mod entry art tables hosts services oracle tgt
@@ -258,7 +258,7 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
       labelStack := .nil, stackRel := .nil
       sourceAt := entered
       traceRel := hTrace0, worldEq := hWorld0, hiddenWorld := hHiddenWorld0, cachesRel := image
-      cacheLayout := rows.withPolicy noGround
+      cacheLayout := layout
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDescEq
       ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩
@@ -300,10 +300,10 @@ theorem mkInitialSimState_general {reuse : FirTalos.Concrete.Hosting}
     Nonempty (SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) :=
-  mkInitialSimState_of_row accepted noGround found regular isCode repr hNotVoid
+  mkInitialSimState_of_row accepted found regular isCode repr hNotVoid
     (hSameSym ▸ Array.mem_of_getElem? hEntry.symAt)
     (hSameSym ▸ hEntry.lowered)
-    translated tablesEq hTrace hEntryArgs hOwned hWorld related hArgs rows image
+    translated tablesEq hTrace hEntryArgs hOwned hWorld related hArgs (rows.withPolicy noGround) image
 
 /-- **Compiled-artifact drop-in for `general_meetsContract.initAndObs` (`mkInitialSimState_of_compiled`):**
 Automatically derives `art.exportSymbol.symbolicFunction ∈ art.artifact.symbolic.functions`
@@ -348,8 +348,8 @@ theorem mkInitialSimState_of_compiled {reuse : FirTalos.Concrete.Hosting}
   obtain ⟨_, _, hAtSym, _, _, _⟩ := hostedLookupExport_source_fields art.exported
   have hFnMem : art.exportSymbol.symbolicFunction ∈ art.artifact.symbolic.functions :=
     Array.mem_of_getElem? hAtSym
-  exact mkInitialSimState_of_row accepted noGround found regular isCode repr hNotVoid
-    hFnMem hLowerDirect hTrans' rfl hTrace hEntryArgs hOwned hWorld related hArgs rows image
+  exact mkInitialSimState_of_row accepted found regular isCode repr hNotVoid
+    hFnMem hLowerDirect hTrans' rfl hTrace hEntryArgs hOwned hWorld related hArgs (rows.withPolicy noGround) image
 
 /-- Exact `GeneralInternalFuncEntry` specialization of `mkInitialSimState_of_compiled`. -/
 theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
