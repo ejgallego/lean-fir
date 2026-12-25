@@ -1227,6 +1227,22 @@ structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a
       (locals (g n).vars base) (locals (g (n+1)).vars base)
   guard : ∀ n s, atTime m p o startState n = .inr s → ∀ tr,
     step m p o s = .inl (.goesWrong tr) → ShapeGuard m s
+  closedCall : ∀ n s, atTime m p o startState n = .inr s → ClosedCall m s (g n).slots
+
+/-- At every external call of the run, the caller owns or borrows the arguments
+and no object that they reach has an open field. Other objects may have some. -/
+theorem Preserved.externalCall {m : Module} {p : ExclusivityPolicy a} {o : ExternalOracle a}
+    {startState : State a} {base : List Location} {g : Nat → Cut a} (ok : Preserved m p o startState base g)
+    {n : Nat} {q : Request a} {fr : List (Frame a)} {rt : Runtime a}
+    (at_ : atTime m p o startState n = .inr ⟨.call q.name q.args,fr,rt⟩) (rule : HostRule m q) :
+    Ownership m rt (requestRoots (codeRoots m fr (g n).vars base) q) (g n).slots ∧
+      ∀ l, Reachable rt.heap q.args l → Closed (g n).slots l := by
+  refine ⟨?_,ok.closedCall n _ at_ q rfl rule⟩
+  obtain ⟨_,d,find,_,ps,_⟩ := rule.dispatch
+  have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals (g n).vars base) =
+      requestRoots (codeRoots m fr (g n).vars base) q := by
+    simp only [State.roots,Roots.arguments,find,requestRoots,ps]
+  exact args ▸ (ok.owned n _ at_).heap
 
 theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
     (args : EntryArgs m entry xs base)
@@ -1247,7 +1263,7 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
       ∃ d : {d // valid (n+1) d}, ∀ s, atN n = .inr s →
         (∀ next, step m p o s = .inr next →
           StepUse m s next c.val.slots d.val.slots (locals c.val.vars base) (locals d.val.vars base)) ∧
-        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) := by
+        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ ClosedCall m s c.val.slots := by
     cases now : atN n with
     | inl =>
       refine ⟨⟨initial,?_⟩,by intros; contradiction⟩
@@ -1258,15 +1274,15 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
       have use : (∀ next, step m p o s = .inr next →
           Aligned dst.vars next.control next.frames ∧ StepUse m s next c.val.slots dst.slots
             (locals c.val.vars base) (locals dst.vars base)) ∧
-          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) := by
-        rcases rule with plain | ⟨_,soft⟩
+          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ ClosedCall m s c.val.slots := by
+        rcases rule with plain | ⟨_,shut,soft⟩
         · have run := plain.progress (policy := p) wf adm own
-          refine ⟨?_,fun tr bad => (run.safe tr bad).elim⟩
+          refine ⟨?_,fun tr bad => (run.safe tr bad).elim,plain.closedCall⟩
           intro t e
           cases run with
           | done act => rw [act] at e; contradiction
           | more act paid post => rw [act] at e; cases e; exact ⟨post.aligned,paid⟩
-        · exact soft o adm wf
+        · exact ⟨(soft o adm wf).1,(soft o adm wf).2,shut⟩
       refine ⟨⟨dst,?_⟩,fun t e => by cases e; exact ⟨fun u h => (use.1 u h).2,use.2⟩⟩
       intro t e
       unfold atN at now e; rw [atTime,now] at e
@@ -1279,7 +1295,8 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
     ⟨rfl,fun n s e => ((seq n).property s e).1.represented,
      fun n s e => ((seq n).property s e).2,
      fun n s e => ((extend n (seq n)).choose_spec s e).1,
-     fun n s e => ((extend n (seq n)).choose_spec s e).2⟩,
+     fun n s e => ((extend n (seq n)).choose_spec s e).2.1,
+     fun n s e => ((extend n (seq n)).choose_spec s e).2.2⟩,
     fun n s e => ((seq n).property s e).1⟩
 
 /-- The extra premise only concerns the representation guards left to

@@ -19,7 +19,7 @@ theorem advanceTo (soft : tier = true)
     (tail : Ready R m base next dst) :
     ∃ out, Permitted tier m base p s c out ∧ ∀ o, ExternalOracle.Admissible m o →
       ∀ st, step m p o s = .inr st → Ready R m base st out := by
-  refine ⟨dst,.inr ⟨soft,fun o _ _ => ⟨?_,fun _ e => by rw [act] at e; contradiction⟩⟩,?_⟩
+  refine ⟨dst,.inr ⟨soft,.of_step act,fun o _ _ => ⟨?_,fun _ e => by rw [act] at e; contradiction⟩⟩,?_⟩
   · intro st e; rw [act] at e; cases e; exact ⟨al,use⟩
   · intro o _ st e; rw [act] at e; cases e; exact tail
 

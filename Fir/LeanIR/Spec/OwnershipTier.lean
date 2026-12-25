@@ -68,13 +68,73 @@ inductive ShapeGuard (m : Module) : State a → Prop where
       checkedValue v t = .error .invalid →
       ShapeGuard m ⟨.ret v,.bind sc x t k :: fr,rt⟩
 
+/-- The arguments of an external call reach no object with an open field. This
+does not depend on the reply: the host may also refuse or panic. -/
+def ClosedCall (m : Module) (s : State a) (o : OpenSlots) : Prop :=
+  ∀ q : Request a, s.control = .call q.name q.args → HostRule m q →
+    ∀ l, Reachable s.rt.heap q.args l → Closed o l
+
+theorem ClosedCall.of_code {m : Module} {s : State a} {o : OpenSlots} (code : ∀ f xs, s.control ≠ .call f xs) :
+    ClosedCall m s o := fun _ at_ => (code _ _ at_).elim
+
+theorem ClosedCall.none {m : Module} {s : State a} : ClosedCall m s noSlots := fun _ _ _ _ _ _ => rfl
+
+/-- An instruction that continues for every host is not an external call. -/
+theorem ClosedCall.of_step {m : Module} {p : ExclusivityPolicy a} {s next : State a} {o : OpenSlots}
+    (act : ∀ host, step m p host s = .inr next) : ClosedCall m s o := by
+  intro q at_ rule
+  have run := act fun _ _ _ => .refuse ""
+  obtain ⟨_, fr, rt⟩ := s
+  cases at_
+  rw [step, rule.advance_eq] at run
+  simp [external, rule.leaf, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at run
+
+theorem HostRule.closed {m : Module} {q : Request a} {γ : Locals a} {fr : List (Frame a)} {rt : Runtime a}
+    {o : OpenSlots} {base : List Location} (rule : HostRule m q)
+    (reserve : Reserved o (codeRoots m fr γ base).shares)
+    (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ o base) :
+    ∀ l, Reachable rt.heap q.args l → Closed o l := by
+  obtain ⟨_,d,find,_,ps,_⟩ := rule.dispatch
+  have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals γ base) =
+      requestRoots (codeRoots m fr γ base) q := by
+    simp only [State.roots,Roots.arguments,find,requestRoots,ps]
+  exact requestClosed rule.valid reserve (args ▸ pre.heap)
+
+theorem Instruction.closedCall {m : Module} {base : List Location} {s : State a} {c dst : Cut a}
+    (rule : Instruction m base s c dst) : ClosedCall m s c.slots := by
+  cases rule with
+  | data | host | ground => exact .none
+  | framedRetain | finish => exact .of_code nofun
+  | control rule =>
+    cases rule with
+    | enter args code =>
+      intro q at_ host
+      cases at_
+      obtain ⟨_,d,find,ext,_⟩ := host.dispatch
+      cases args.found.symm.trans find
+      rw [code] at ext; cases ext
+    | _ => exact .of_code nofun
+
+/-- A call whose arguments do not fit is not an external call. -/
+theorem ShapeGuard.closedCall {m : Module} {s : State a} {o : OpenSlots} (guard : ShapeGuard m s) :
+    ClosedCall m s o := by
+  cases guard with
+  | argument found bad =>
+    intro q at_ rule
+    cases at_
+    obtain ⟨_,_,find,_,_,_,_,_,_,bound,_⟩ := rule.dispatch
+    cases found.symm.trans find
+    rw [RC.Mismatch.bindAt bad []] at bound
+    cases bound
+  | _ => exact .of_code nofun
+
 namespace RC
 
 /-- A plain instruction or a checked Tier 1 step. The latter must account
 for every continuing transition and explain any undefined behavior. -/
 def Permitted (tier : Bool) (m : Module) (base : List Location) (p : ExclusivityPolicy a)
     (s : State a) (c dst : Cut a) : Prop :=
-  Instruction m base s c dst ∨ tier = true ∧
+  Instruction m base s c dst ∨ tier = true ∧ ClosedCall m s c.slots ∧
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o → m.WF a →
       (∀ next, step m p o s = .inr next →
         Aligned dst.vars next.control next.frames ∧ StepUse m s next c.slots dst.slots

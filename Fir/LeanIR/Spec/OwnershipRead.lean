@@ -104,7 +104,7 @@ theorem readOnly {δ : Locals a} {scope : Scope a}
         step m p o ⟨.code sc (.let d k),fr,rt⟩ = .inr next → Ready R m base next dst := by
   have act (o) : step m p o ⟨.code sc (.let d k),fr,rt⟩ =
       .inr ⟨.code scope k,fr,rt⟩ := by simp only [step,advance,run]; rfl
-  refine ⟨cut δ,.inr ⟨soft,fun o _ _ => ⟨?_,fun _ h => by rw [act] at h; contradiction⟩⟩,?_⟩
+  refine ⟨cut δ,.inr ⟨soft,.of_code nofun,fun o _ _ => ⟨?_,fun _ h => by rw [act] at h; contradiction⟩⟩,?_⟩
   · intro next eq; rw [act] at eq; cases eq
     refine ⟨al,⟨_,_,_,_,.refl,⟨rfl,fun _ i => .inl (congrFun move.shares i).symm,?_⟩,.refl⟩,
       move.rights pre.heap⟩

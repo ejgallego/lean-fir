@@ -3641,7 +3641,7 @@ theorem owned_return_of_accepted
                   intro o
                   simp [Spec.step, Spec.advance, frSent, Spec.continueLet, hV, sc',
                     bind, Except.bind, pure, Except.pure]
-                refine ⟨dst, .inr ⟨rfl, fun o _ _ => ⟨?_, ?_⟩⟩, ?_⟩
+                refine ⟨dst, .inr ⟨rfl, .of_code nofun, fun o _ _ => ⟨?_, ?_⟩⟩, ?_⟩
                 · intro next hStep
                   rw [hStepEq o] at hStep; cases hStep
                   have hRootsEq :
@@ -3776,7 +3776,7 @@ theorem owned_return_of_accepted
                                   ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
                                   cPrev.slots dst.slots
                                   (Spec.locals cPrev.vars input.base) (Spec.locals dst.vars input.base) := by
-                              rcases rule with plain | ⟨_, soft⟩
+                              rcases rule with plain | ⟨_, _, soft⟩
                               · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownPrev
                                 cases run with
                                 | done act => rw [act] at hStepF; cases hStepF
@@ -3806,7 +3806,7 @@ theorem owned_return_of_accepted
                       Spec.StepUse mod ⟨.ret v, [frSent], rt⟩ ⟨.code scFinal kSent, [], rt⟩
                         cK.slots dst.slots
                         (Spec.locals cK.vars input.base) (Spec.locals dst.vars input.base) := by
-                    rcases rule with plain | ⟨_, soft⟩
+                    rcases rule with plain | ⟨_, _, soft⟩
                     · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownK
                       cases run with
                       | done act => rw [act] at hFinalStep; cases hFinalStep
@@ -3825,7 +3825,7 @@ theorem owned_return_of_accepted
                         ⟨.code scFinal kSent, [], rt⟩ = .inl (.goesWrong rt.trace) := by
                       simp [Spec.step, Spec.advance, Spec.runCode, scFinal, kSent, Spec.need,
                         throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-                    rcases ruleBad with plain | ⟨_, soft⟩
+                    rcases ruleBad with plain | ⟨_, _, soft⟩
                     · exact False.elim ((plain.progress (policy := Spec.stickyRcPolicy .bits32)
                         wf admissible hOwnFinal).safe rt.trace hGoesWrong)
                     · have hSG := (soft oracle admissible wf).2 rt.trace hGoesWrong

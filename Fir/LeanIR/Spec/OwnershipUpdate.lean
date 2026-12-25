@@ -293,7 +293,11 @@ theorem host {q : Request a} (soft : tier = true) (rule : HostRule m q) (mode : 
     Ready R m base ⟨.call q.name q.args,fr,rt⟩ ⟨γ,mask i js⟩ := by
   apply readyWith
   intro pre p
-  refine ⟨⟨γ,mask i js⟩,.inr ⟨soft,fun o adm wf => ?_⟩,?_⟩
+  refine ⟨⟨γ,mask i js⟩,.inr ⟨soft,?_,fun o adm wf => ?_⟩,?_⟩
+  · intro q' at_ rule'
+    obtain ⟨name,params,result,args,io,attr,mode'⟩ := q'
+    cases at_
+    exact rule'.closed keep pre
   · have progress := rule.progressReserved (policy := p) wf adm keep pre
     refine ⟨?_,fun tr h => (progress.safe tr h).elim⟩
     intro next act

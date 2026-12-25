@@ -5831,7 +5831,7 @@ theorem owned_return_of_accepted_any
                                                 intro o
                                                 simp [Spec.step, Spec.advance, frSent, Spec.continueLet, hV, sc',
                                                   bind, Except.bind, pure, Except.pure]
-                                              refine ⟨dst, .inr ⟨rfl, fun o _ _ => ⟨?_, ?_⟩⟩, ?_⟩
+                                              refine ⟨dst, .inr ⟨rfl, .of_code nofun, fun o _ _ => ⟨?_, ?_⟩⟩, ?_⟩
                                               · intro nxt hStep
                                                 rw [hStepEq o] at hStep; cases hStep
                                                 have hRootsEq :
@@ -5943,7 +5943,7 @@ theorem owned_return_of_accepted_any
                                                             ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
                                                             cPrev.slots dst.slots
                                                             (Spec.locals cPrev.vars inBase) (Spec.locals dst.vars inBase) := by
-                                                        rcases rule with plain | ⟨_, soft⟩
+                                                        rcases rule with plain | ⟨_, _, soft⟩
                                                         · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownPrev
                                                           cases run with
                                                           | done act => rw [act] at hStepF; cases hStepF
@@ -5970,7 +5970,7 @@ theorem owned_return_of_accepted_any
                                                 Spec.StepUse mod ⟨.ret v, [frSent], rtMid⟩ ⟨.code scFinal kSent, [], rtMid⟩
                                                   cM.slots dst.slots
                                                   (Spec.locals cM.vars inBase) (Spec.locals dst.vars inBase) := by
-                                              rcases rule with plain | ⟨_, soft⟩
+                                              rcases rule with plain | ⟨_, _, soft⟩
                                               · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownM
                                                 cases run with
                                                 | done act => rw [act] at hFinalStep; cases hFinalStep
@@ -5987,7 +5987,7 @@ theorem owned_return_of_accepted_any
                                                     ⟨.code scFinal kSent, [], rtMid⟩ = .inl (.goesWrong rtMid.trace) := by
                                                   simp [Spec.step, Spec.advance, Spec.runCode, scFinal, kSent, Spec.need,
                                                     bind, Except.bind]
-                                                rcases ruleBad with plain | ⟨_, soft⟩
+                                                rcases ruleBad with plain | ⟨_, _, soft⟩
                                                 · exact False.elim ((plain.progress (policy := Spec.stickyRcPolicy .bits32)
                                                     wf admissible hOwnFinal).safe rtMid.trace hGoesWrong)
                                                 · have hSG := (soft oracle admissible wf).2 rtMid.trace hGoesWrong

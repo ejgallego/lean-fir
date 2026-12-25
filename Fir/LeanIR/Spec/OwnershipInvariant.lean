@@ -288,7 +288,7 @@ theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGua
     ∃ dst, Permitted tier m base p s c dst ∧
       ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
         ∀ next, step m p o s = .inr next → Ready R m base next dst :=
-  ⟨c,.inr ⟨soft,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
+  ⟨c,.inr ⟨soft,guard.closedCall,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
     fun o _ t e => (stop o t e).elim⟩
 
 theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
