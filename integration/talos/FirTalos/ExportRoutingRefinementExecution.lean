@@ -40,10 +40,10 @@ theorem Dispatch.steps (d : Dispatch p pre post) (env : Wasm.HostEnv σ)
 
 /-- Run a protocol entry at a definition index. Missing definitions and
 unresolved imports have exactly the hosted machine's failure behavior. -/
-def protocolRawFrom (p : Plan) (m : Fir.Wasm.Module) (pre : Wasm.Module) (index : Nat)
+def protocolRawFromIn (reuse : Bool) (p : Plan) (m : Fir.Wasm.Module) (pre : Wasm.Module) (index : Nat)
     (services : HostServices) (oracle : TargetOracle) (init : TargetInit)
     (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) : Prop :=
-  match FirTalos.Concrete.resolveHosts m, p.lookup pre index with
+  match FirTalos.Concrete.resolveHostsIn reuse m, p.lookup pre index with
   | .ok hosts, some f =>
     ∃ out, TraceRuns
       (protocolStep p pre hosts.env (fun s => s.host.runtime.trace) (readReturn read)
@@ -51,6 +51,8 @@ def protocolRawFrom (p : Plan) (m : Fir.Wasm.Module) (pre : Wasm.Module) (index 
       hostedTrace hostedWorld (entryFrame store f init) out ∧
       raw = filterMapEvents (services.observe oracle) init.world out
   | _, _ => raw = .goesWrong #[]
+
+@[inherit_doc protocolRawFromIn] abbrev protocolRawFrom := protocolRawFromIn false
 
 /-- Specialization when a separately adapted input artifact is available. -/
 abbrev protocolRawAt (p : Plan) (art : HostedArtifact) :=
@@ -72,10 +74,9 @@ theorem Dispatch.rawFrom (d : Dispatch p pre after.adapted.wasmModule)
     (init : TargetInit) (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) :
     rawAt services oracle after symbol init store read raw ↔
       protocolRawFrom p m pre symbol.sourceIndex services oracle init store read raw := by
-  have resolve := img.resolver valid
+  have resolve := img.resolverIn false valid
     (adapt_source_valid after.adaptedFromSource)
-  unfold HostedSteps.rawAt HostedSteps.rawAtIn protocolRawFrom
-  unfold FirTalos.Concrete.resolveHosts at resolve ⊢
+  unfold HostedSteps.rawAt HostedSteps.rawAtIn protocolRawFrom protocolRawFromIn
   rw [resolve, d.lookup]
   cases FirTalos.Concrete.resolveHostsIn false m <;>
     cases p.lookup pre symbol.sourceIndex <;> try rfl
@@ -102,7 +103,7 @@ theorem protocolRawAt_empty (art : HostedArtifact)
     (init : TargetInit) (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) :
     protocolRawAt (.empty art.symbolic) art symbol.sourceIndex services oracle init store read raw ↔
       rawAt services oracle art symbol init store read raw := by
-  simp only [protocolRawAt, protocolRawFrom, rawAt, rawAtIn, FirTalos.Concrete.resolveHosts, Plan.lookup_empty, protocolStep_empty, returnMachine]
+  simp only [protocolRawAt, protocolRawFrom, protocolRawFromIn, rawAt, rawAtIn, Plan.lookup_empty, protocolStep_empty, returnMachine]
   cases FirTalos.Concrete.resolveHostsIn false art.symbolic <;>
     cases art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;> rfl
 

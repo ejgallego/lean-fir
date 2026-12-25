@@ -37,10 +37,15 @@ theorem Image.declarations (img : Image m n p) (valid : validateModule m = .ok (
   obtain ⟨_,ok⟩ := initializerResultKind_of_validateModule valid member
   rw [img.stable.known (name := name) (by intro h; rw [h] at ok; contradiction)]
 
+theorem Image.resolverIn (reuse : Bool) (img : Image m n p) (pre : validateModule m = .ok ())
+    (post : validateModule n = .ok ()) :
+    FirTalos.Concrete.resolveHostsIn reuse n = FirTalos.Concrete.resolveHostsIn reuse m := by
+  simp only [FirTalos.Concrete.resolveHostsIn, post, pre, img.stable.imports]
+
 theorem Image.resolver (img : Image m n p) (pre : validateModule m = .ok ())
     (post : validateModule n = .ok ()) :
-    FirTalos.Concrete.resolveHosts n = FirTalos.Concrete.resolveHosts m := by
-  simp only [FirTalos.Concrete.resolveHosts, FirTalos.Concrete.resolveHostsIn, post, pre, img.stable.imports]
+    FirTalos.Concrete.resolveHosts n = FirTalos.Concrete.resolveHosts m :=
+  img.resolverIn false pre post
 
 theorem Image.start {σ : Type} [Inhabited σ] (img : Image m n p)
     (pre : adapt m spell = .ok a) (post : adapt n spell = .ok b) :

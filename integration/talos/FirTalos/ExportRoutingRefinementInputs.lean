@@ -37,12 +37,16 @@ def projectInput (m : Fir.Wasm.Module) (init : TargetInit) : CacheProjection :=
     readDeclaredCaches ds store ++
       init.state.caches.filter (fun c => decide (c.1 ∉ ds.map Prod.fst))
 
-def protocolInstanceFrom (p : Plan) (m : Fir.Wasm.Module) (pre : Wasm.Module)
+/-- Reserve the routing rows and restore the input before entering the
+original module with the selected allocator. -/
+def protocolInstanceFromIn (reuse : Bool) (p : Plan) (m : Fir.Wasm.Module) (pre : Wasm.Module)
     (index : Nat) (services : HostServices) (oracle : TargetOracle) (init : TargetInit)
     (raw : RawTargetBehavior) : Prop :=
   let store := p.reserve pre.imports.length (restoreInput m pre init (services.externals oracle))
   if store.host.failure?.isSome then raw = .goesWrong #[]
-  else protocolRawFrom p m pre index services oracle init store (projectInput m init) raw
+  else protocolRawFromIn reuse p m pre index services oracle init store (projectInput m init) raw
+
+@[inherit_doc protocolInstanceFromIn] abbrev protocolInstanceFrom := protocolInstanceFromIn false
 
 /-- This is definitionally the protocol on an independently adapted input,
 when such an artifact is supplied. -/
@@ -81,7 +85,9 @@ theorem Dispatch.instanceFrom (d : Dispatch p pre after.adapted.wasmModule)
   have read : readInstance after init = projectInput m init := by
     funext store
     simp only [readInstance, projectInput, img.declarations valid]
-  simp only [HostedSteps.instanceRuns, HostedSteps.instanceRunsIn, protocolInstanceFrom, img.restoreInput valid start, read,
-    d.rawFrom img valid]
+  simp only [HostedSteps.instanceRuns, HostedSteps.instanceRunsIn, protocolInstanceFrom, protocolInstanceFromIn, img.restoreInput valid start, read,
+    show ∀ store read, rawAtIn false services oracle after symbol init store read raw ↔
+      protocolRawFromIn false p m pre symbol.sourceIndex services oracle init store read raw from
+        fun store read => d.rawFrom img valid services oracle symbol init store read raw]
 
 end FirTalos.ExportRoutingRefinement
