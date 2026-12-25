@@ -715,11 +715,13 @@ def binaryTooLargeError : String :=
   "encoded .wasm binary exceeds 256 MiB limit"
 
 /-- A compiled `.wasm` binary paired with the linked symbolic module that
-encoded to it. Decoding and execution inspect only `bytes`; `linked` carries
-the module's source-level metadata (cache slots, closure tables). -/
+encoded to it. Decoding and execution inspect only `bytes`. -/
 structure BinaryArtifact where
   bytes : ByteArray
   linked : Fir.Wasm.Module
+  /-- The lowered module before renaming and linking. It has the source names of the
+  cache slots and closure targets, and the operations that build closures. -/
+  source : Fir.Wasm.Module
   encodes : Fir.Wasm.Emit.encode linked = .ok bytes
 
 /-- Protect source symbols before installing resident helpers. The linker
@@ -729,7 +731,8 @@ Binaries exceeding `maxBinaryBytes` (256 MiB) are refused with
 `binaryTooLargeError`. -/
 def compileBinaryArtifact (program : ImpureProgram) (entries : Array Name) :
     Except String BinaryArtifact := do
-  let module := Fir.Wasm.Emit.BinaryNames.prepare (← lowerWithTailCalls program)
+  let source ← lowerWithTailCalls program
+  let module := Fir.Wasm.Emit.BinaryNames.prepare source
   let exports := entries.map Fir.Wasm.Symbol.binaryName
   let (linked,_) ← Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
     (Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy module exports) module
@@ -741,7 +744,7 @@ def compileBinaryArtifact (program : ImpureProgram) (entries : Array Name) :
   | .error e => throw (reprStr e)
   | .ok bytes =>
     if bytes.size ≤ maxBinaryBytes then
-      return ⟨bytes, linked, hEnc⟩
+      return ⟨bytes, linked, source, hEnc⟩
     else
       throw binaryTooLargeError
 
@@ -758,6 +761,21 @@ theorem compileBinaryArtifact_size_le {program : ImpureProgram} {entries : Array
     | split at h
     | cases h
   assumption
+
+/-- The artifact carries the lowering of its program. -/
+theorem compileBinaryArtifact_source {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} (h : compileBinaryArtifact program entries = .ok art) :
+    lowerWithTailCalls program = .ok art.source := by
+  unfold compileBinaryArtifact at h
+  cases lowered : lowerWithTailCalls program with
+  | error e => simp [lowered, Bind.bind, Except.bind] at h
+  | ok m =>
+    simp only [lowered, Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
+      MonadExceptOf.throw] at h
+    repeat' first
+      | split at h
+      | cases h
+    rfl
 
 theorem compileBinary_eq_ok_iff {program : ImpureProgram} {entries : Array Name}
     {bytes : ByteArray} :
