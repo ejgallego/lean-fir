@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-contract-open-field-at-external-call
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
@@ -74,7 +74,8 @@ None. Lean is not involved.
 
 ## Resolution and regression
 
-Open. Proposal: `OracleRel` and `Frugal` cover the requests whose reachable
-objects are all live, and the model uses `HeapRel` itself, without the condition
-on released objects. This changes `Contract.lean` and needs the maintainer's
-approval.
+Fixed in the contract, with the maintainer's approval (2026-12-25).
+`OracleRel` and `Frugal` cover the requests whose reachable objects are all live
+(`LiveArgs`). The hosted model uses `HeapRel` itself, without the condition on
+released objects. `Ownership.liveArgs` proves `LiveArgs` for every checked call,
+also when other objects have open fields.

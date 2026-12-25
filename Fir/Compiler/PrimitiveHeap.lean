@@ -296,23 +296,11 @@ theorem allocateLeaf_enough (rel : HeapRel tables h s am) {o : HeapObject .bits3
   | byteArray b => exact byteArray_enough rel b room
   | _ => cases leaf
 
-/-- A new block extends the relation, also in its form for live addresses. -/
+/-- A new block extends the relation. -/
 theorem Placed.related {o : HeapObject .bits32} (new : Placed tables s t a o)
-    (rel : LiveMappedHeapRel tables h s am) :
-    am.Extends (am.extend h.size a) ∧
-      LiveMappedHeapRel tables (alloc h o).1 t (am.extend h.size a) ∧
-      SpecValueRel (am.extend h.size a) (.word32 a) (alloc h o).2 := by
-  obtain ⟨wider, next, val⟩ := rel.1.alloc new.frontier new.growth new.fresh new.heap (new.cell _)
-  refine ⟨wider, ⟨next, ?_⟩, val⟩
-  intro l addr map
-  by_cases last : l = h.size
-  · subst last
-    exact ⟨{ object := o }, by simp [alloc], rfl⟩
-  · rw [AddrMap.extend_other _ _ last] at map
-    obtain ⟨c, cell, live⟩ := rel.2 l addr map
-    refine ⟨c, ?_, live⟩
-    have lt := (Array.getElem?_eq_some_iff.mp cell).1
-    simp only [alloc]
-    rw [Array.getElem?_push_lt lt, ← cell, Array.getElem?_eq_getElem lt]
+    (rel : HeapRel tables h s am) :
+    am.Extends (am.extend h.size a) ∧ HeapRel tables (alloc h o).1 t (am.extend h.size a) ∧
+      SpecValueRel (am.extend h.size a) (.word32 a) (alloc h o).2 :=
+  rel.alloc new.frontier new.growth new.fresh new.heap (new.cell _)
 
 end Fir.Compiler.Primitives

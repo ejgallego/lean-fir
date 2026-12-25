@@ -44,9 +44,10 @@ target sees the same name, arguments, memory and world for both.
 ## Proof or differential evidence
 
 `liveStringHeap_exists` constructs the initial pair of heaps.
-`HeapRel.pushDeadAlias` preserves the base relation. The checked theorem
-`noStringOracleRel_deadAlias` takes well-formedness of both requests as
-premises. `stringDecEqLiveAgreement` proves agreement for live strings.
+`HeapRel.pushDeadAlias` preserves the base relation. The theorem
+`noStringOracleRel_deadAlias` derived the contradiction from the old law, at
+revision `96ccaa33f`. It is no longer true with the repair below.
+`stringDecEqOracleRel` proves the repaired law for the same function.
 
 ## Semantic impact
 
@@ -63,9 +64,8 @@ target model.
 
 ## Workaround
 
-At the host boundary, investigate a concrete representation in which
-every mapped location is live. Check representability and preservation
-through host calls before using that representation.
+The hosted model first used `LiveMappedHeapRel`, where every mapped location is
+live. That was too strong, see `FIR-BUG-contract-open-field-at-external-call`.
 
 ## Upstream tracking
 
@@ -73,5 +73,6 @@ Local proof obligation. No upstream issue filed.
 
 ## Resolution and regression
 
-The shared contract and mixed heap relation remain unchanged. Keep both
-the live comparison and the dead-alias theorem in the compiler build.
+Draft for the maintainer's approval, on branch `phase2/open-field-draft`:
+`OracleRel` and `Frugal` cover the requests whose reachable objects are live.
+A request with a released argument is outside the law.

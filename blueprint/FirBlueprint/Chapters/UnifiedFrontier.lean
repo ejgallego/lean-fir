@@ -494,24 +494,24 @@ shares, host resolution and the imported-call observation law. Arbitrary
 initial cursors, transformed bodies and nested calls still need proofs.
 :::
 
-:::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveMappedStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias_fromSignature, Fir.Compiler.Primitives.stringDecEqOracleRel_liveMapped, Fir.Compiler.Primitives.StringDecEqSignature.domain, Fir.Compiler.Primitives.StringDecEqSignature.hosts")
-The base heap relation can map a dead location and a live string to the
-same address. A two-borrowed-object declaration gives well-formed requests
-that the target then cannot distinguish. Restricting the map to live cells
-and using that signature yields an admissible, frugal host pair for the
+:::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveMappedStringHeap_exists, Fir.Compiler.Primitives.stringDecEqOracleRel, Fir.Compiler.Primitives.StringDecEqSignature.domain, Fir.Compiler.Primitives.StringDecEqSignature.hosts")
+The heap relation can map a dead location and a live string to the same
+address. The host law therefore covers requests whose arguments reach live
+objects only. A two-borrowed-object declaration then yields an admissible,
+frugal host pair for the
 String equality table. Composition across the full leaf primitive table is
 discharged by {bpref "v2-leaf-primitive-table"}[] and
 {bpref "v2-leaf-primitive-host"}[]; non-leaf primitives (such as arrays)
-and preservation of the live mapping at calls remain open.
+remain open.
 :::
 
-:::theorem "v2-live-boundary" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.HeapRel.restrictAtClosed, Fir.Compiler.Primitives.live_start_iff, Fir.Compiler.Primitives.live_result_iff, Fir.Compiler.Primitives.live_roomy_start, Fir.Compiler.Primitives.live_artifact_iff, Fir.Compiler.Primitives.live_meets_contract_iff")
+:::theorem "v2-live-boundary" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.HeapRel.restrictAtClosed, Fir.Compiler.Primitives.live_start_iff, Fir.Compiler.Primitives.live_roomy_start, Fir.Compiler.Contract.Accepted.externalCall")
 At a closed call or return boundary, restricting a map to live locations
 keeps every heap field, cache value and caller address represented.
-Legal inputs, related target starts and result pairs stay the same. All
-three fixed-artifact obligations transfer with the original runs, cuts
-and headroom. This equivalence does not extend to the separate host-law
-quantifiers or to arbitrary intermediate heaps with open fields.
+Legal inputs and related target starts stay the same. This does not hold
+inside a run: a live object can have an open field at an external call.
+The host law therefore speaks about live arguments, and every external
+call of an accepted program has them.
 :::
 
 :::theorem "v2-closed-runtime" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Contract.owned_return_noSlots_of_covered_roots, Fir.Compiler.Contract.owned_scalar_return")

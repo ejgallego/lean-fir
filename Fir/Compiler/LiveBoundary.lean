@@ -24,6 +24,71 @@ variable {L H : HeapRelation} {m : Spec.Module} {entry : Name} {slots : List Nam
   {art : CompiledArtifact backend m.program entries entry}
   {input : SourceInput} {init : TargetInit}
 
+/-- The arguments of every checked call are live: the caller owns or borrows
+them, and no object that they reach has an open field. Other objects may have
+open fields. -/
+theorem _root_.Fir.LeanIR.Spec.Ownership.liveArgs {caller : Spec.Roots} {q : Spec.Request .bits32} {o : Spec.OpenSlots}
+    (owned : Spec.Ownership m rt (Spec.requestRoots caller q) o) (wf : q.wellFormed m)
+    (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l) : LiveArgs rt.heap q.args := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, bound⟩ := wf
+  have size := (Spec.RC.bindParams_typed bound).1
+  have held (ps : List (Spec.Param × Spec.Value .bits32)) : ∀ (r : Spec.Roots) l,
+      (l ∈ r.owned ++ r.borrowed ∨ ∃ p ∈ ps, Spec.pointsTo p.2 l) →
+      l ∈ (ps.foldl (fun acc (p, v) => acc.add v p.borrow) r).owned ++
+        (ps.foldl (fun acc (p, v) => acc.add v p.borrow) r).borrowed := by
+    induction ps with
+    | nil =>
+      rintro r l (old | ⟨_, no, _⟩)
+      · exact old
+      · cases no
+    | cons p ps ih =>
+      intro r l from_
+      refine ih _ l ?_
+      rcases from_ with old | ⟨p', at_, points⟩
+      · refine .inl ?_
+        obtain ⟨p, v⟩ := p
+        simp only [Spec.Roots.add]
+        cases v.loc? with
+        | none => exact old
+        | some k =>
+          rcases List.mem_append.mp old with own | lent <;> cases p.borrow <;> simp_all
+      · rcases List.mem_cons.mp at_ with rfl | later
+        · refine .inl ?_
+          exact Spec.Roots.add_live points
+        · exact .inr ⟨p', later, points⟩
+  intro l reach
+  induction reach with
+  | @root v l at_ points =>
+    refine owned.rootsLive l ?_
+    unfold Spec.requestRoots
+    rw [← Array.foldl_toList, Array.toList_zip]
+    refine held _ caller l (.inr ?_)
+    obtain ⟨i, lt, rfl⟩ := Array.getElem_of_mem at_
+    refine ⟨(q.params[i]'(size ▸ lt), q.args[i]), ?_, points⟩
+    rw [← Array.toList_zip, Array.mem_toList_iff]
+    refine Array.mem_of_getElem (i := i) (h := by simp only [Array.size_zip]; omega) ?_
+    simp
+  | @field l c v k reach cell live at_ points ih =>
+    obtain ⟨_, graph⟩ := owned.graph
+    obtain ⟨j, lt, rfl⟩ := Array.getElem_of_mem at_
+    obtain ⟨d, child, alive, _⟩ := graph l c j _ k cell live (Array.getElem?_eq_getElem lt) (closed l reach j) points
+    exact ⟨d, child, alive⟩
+
+/-- The host law covers every external call that an accepted program reaches,
+for every host. The caller may have objects with open fields at that moment. -/
+theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Value .bits32)}
+    (accepted : Accepted m entry) (args : Spec.EntryArgs m entry xs base)
+    (owned : Spec.Owned m (Spec.start m entry xs rt) [] Spec.noSlots base)
+    (adm : Spec.ExternalOracle.Admissible m oracle) {n : Nat} {q : Spec.Request .bits32}
+    {frames : List (Spec.Frame .bits32)} {now : Spec.Runtime .bits32}
+    (at_ : Spec.atTime m (Spec.stickyRcPolicy .bits32) oracle (Spec.start m entry xs rt) n =
+      .inr ⟨.call q.name q.args, frames, now⟩) (rule : Spec.HostRule m q) :
+    LiveArgs now.heap q.args ∧ ∃ caller o, Spec.Ownership m now (Spec.requestRoots caller q) o ∧
+      ∀ l, Spec.Reachable now.heap q.args l → Spec.Closed o l := by
+  obtain ⟨_, _, _, ok, _⟩ := Spec.tier1_preservation accepted args owned adm (Spec.stickyRcPolicy .bits32)
+  obtain ⟨own, closed⟩ := ok.externalCall at_ rule
+  exact ⟨own.liveArgs rule.valid closed, _, _, own, closed⟩
+
 /-- `L` is `H` for maps without dead objects: a closed state related by `H`
 is related by `L` after its map drops the dead objects. -/
 structure LiveMap (L H : HeapRelation) : Prop where
@@ -82,99 +147,7 @@ theorem LiveMap.start_iff (pair : LiveMap L H)
     exact SpecValueRel.restrictAtLive (args.2 i left right)
       (ok.live.1 _ (Array.mem_toList_iff.mpr (Array.getElem_mem right)))
 
-/-- Terminal ownership also supports restricting a result's address map.
-The source graph and the concrete final state themselves stay fixed. -/
-theorem LiveMap.result_iff (pair : LiveMap L H) {target : TargetResult} {source : SourceResult} :
-    ResultRel m oracle L target source ↔
-      ResultRel m oracle H target source := by
-  constructor
-  · rintro ⟨rt,v,base,map,rel,val,rest⟩
-    exact ⟨rt,v,base,map,⟨pair.weaken rel.heap,rel.caches,rel.host⟩,val,rest⟩
-  · rintro ⟨rt,v,base,map,rel,val,world,fresh,owned,rest⟩
-    have held : ∀ l ∈ base, Spec.LiveAt rt.heap l := by
-      intro l mem
-      apply owned.heap.rootsLive l
-      change l ∈ (Spec.Roots.add {owned := base} v (source.mode == .borrowed)).owned ++
-        (Spec.Roots.add {owned := base} v (source.mode == .borrowed)).borrowed
-      cases atLoc : v.loc? <;> cases borrow : source.mode == .borrowed <;>
-        simp [Spec.Roots.add,atLoc,mem]
-    exact ⟨rt,v,base,_,pair.closed_state owned.heap held rel,
-      SpecValueRel.restrictAtOwnedRoots owned.heap (fun _ h => Spec.Roots.add_live h) val,
-      world,fresh,owned,rest⟩
-
-/-- With the same compiled code, execution and cuts, either choice of
-address-map domain proves exactly the same artifact refinement statement.
-The separate oracle law still distinguishes these domains. -/
-theorem LiveMap.artifact_iff (pair : LiveMap L H)
-    (art : CompiledArtifact backend m.program entries entry)
-    (M : backend.EntryAbi → Spec.Module → Name → Prop)
-    (target : backend.Artifact → backend.Export → TargetInit → TargetBehavior → Prop)
-    (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop)
-    (slots : List Name) (oracle : Spec.ExternalOracle .bits32) :
-    ArtifactRefines art Eq (ResultRel m oracle L) cut
-      (LegalInput m entry slots oracle L M)
-      (RelatedStart L)
-      (SourceBehaves m (Spec.stickyRcPolicy .bits32) oracle entry) target ↔
-    ArtifactRefines art Eq (ResultRel m oracle H) cut
-      (LegalInput m entry slots oracle H M)
-      (RelatedStart H)
-      (SourceBehaves m (Spec.stickyRcPolicy .bits32) oracle entry) target := by
-  have result : ResultRel m oracle L =
-      ResultRel m oracle H :=
-    funext fun _ => funext fun _ => propext pair.result_iff
-  have legal : LegalInput m entry slots oracle L M =
-      LegalInput m entry slots oracle H M :=
-    funext fun _ => funext fun _ => propext pair.legal_iff
-  rw [result, legal]
-  constructor
-  · intro ref
-    refine ⟨?_,?_,?_⟩
-    · intro src ok
-      obtain ⟨init,h⟩ := ref.startExists src ok
-      exact ⟨init,(pair.start_iff ok).mp h⟩
-    · exact fun src init ok h => ref.targetTotal src init ok ((pair.start_iff ok).mpr h)
-    · exact fun src init ok h => ref.allRelatedRefine src init ok ((pair.start_iff ok).mpr h)
-  · intro ref
-    refine ⟨?_,?_,?_⟩
-    · intro src ok
-      obtain ⟨init,h⟩ := ref.startExists src ok
-      exact ⟨init,(pair.start_iff ok).mpr h⟩
-    · exact fun src init ok h => ref.targetTotal src init ok ((pair.start_iff ok).mp h)
-    · exact fun src init ok h => ref.allRelatedRefine src init ok ((pair.start_iff ok).mp h)
-
-/-- All three clauses of the fixed-artifact contract transport. In
-particular cut honesty and headroom are quantified over the very same
-target initial states as before. This does not transfer a host-law proof
-or change any operations of the target model. -/
-theorem LiveMap.meets_contract_iff (pair : LiveMap L H)
-    (T : TargetModel backend)
-    (art : CompiledArtifact backend m.program entries entry)
-    (live : T.HeapRel art.artifact = L)
-    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
-    MeetsContract T art src tgt ↔
-      let legal := LegalInput m entry (T.slots art.artifact) src H T.AbiMatches
-      let cut := T.ValidCut tgt art.artifact art.exportSymbol
-      ArtifactRefines art Eq (ResultRel m src H) cut legal
-        (RelatedStart H) (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry)
-        (T.Behaves tgt) ∧
-      NoExhaustionWithinHeadroom art legal (RelatedStart H)
-        (T.FitsHeadroom tgt m entry) (T.Behaves tgt) ∧
-      ValidCutIsReal art cut legal (RelatedStart H) (T.Behaves tgt) := by
-  have legal : LegalInput m entry (T.slots art.artifact) src L T.AbiMatches =
-      LegalInput m entry (T.slots art.artifact) src H T.AbiMatches :=
-    funext fun _ => funext fun _ => propext pair.legal_iff
-  unfold MeetsContract
-  simp only [live]
-  rw [pair.artifact_iff, legal]
-  refine and_congr_right fun _ => ⟨?_,?_⟩
-  · rintro ⟨safe,real⟩
-    exact ⟨fun i j ok h => safe i j ok ((pair.start_iff ok).mpr h),
-      fun i j ok h => real i j ok ((pair.start_iff ok).mpr h)⟩
-  · rintro ⟨safe,real⟩
-    exact ⟨fun i j ok h => safe i j ok ((pair.start_iff ok).mp h),
-      fun i j ok h => real i j ok ((pair.start_iff ok).mp h)⟩
-
-/-! ## The heap relation of the hosted model without reuse -/
+/-! ## `HeapRel` -/
 
 theorem restrict_state
     (owned : Spec.Ownership m rt roots Spec.noSlots)
@@ -192,26 +165,6 @@ theorem live_start_iff
     RelatedStart (LiveMappedHeapRel tables) art input init ↔
       RelatedStart (HeapRel tables) art input init := (liveMapped tables).start_iff ok
 
-theorem live_result_iff {target : TargetResult} {source : SourceResult} :
-    ResultRel m oracle (LiveMappedHeapRel tables) target source ↔
-      ResultRel m oracle (HeapRel tables) target source := (liveMapped tables).result_iff
-
-theorem live_artifact_iff
-    (art : CompiledArtifact backend m.program entries entry)
-    (M : backend.EntryAbi → Spec.Module → Name → Prop)
-    (target : backend.Artifact → backend.Export → TargetInit → TargetBehavior → Prop)
-    (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop)
-    (slots : List Name) (oracle : Spec.ExternalOracle .bits32) (tables : ClosureTables) :
-    ArtifactRefines art Eq (ResultRel m oracle (LiveMappedHeapRel tables)) cut
-      (LegalInput m entry slots oracle (LiveMappedHeapRel tables) M)
-      (RelatedStart (LiveMappedHeapRel tables))
-      (SourceBehaves m (Spec.stickyRcPolicy .bits32) oracle entry) target ↔
-    ArtifactRefines art Eq (ResultRel m oracle (HeapRel tables)) cut
-      (LegalInput m entry slots oracle (HeapRel tables) M)
-      (RelatedStart (HeapRel tables))
-      (SourceBehaves m (Spec.stickyRcPolicy .bits32) oracle entry) target :=
-  (liveMapped tables).artifact_iff art M target cut slots oracle
-
 /-- The small-run packing witness works for the live relation at the
 same charge and with the same concrete memory. -/
 theorem live_roomy_start {M : backend.EntryAbi → Spec.Module → Name → Prop}
@@ -225,20 +178,22 @@ theorem live_roomy_start {M : backend.EntryAbi → Spec.Module → Name → Prop
   obtain ⟨i,start,rest⟩ := HeapRel.roomy_start art legal small
   exact ⟨i,(live_start_iff legal).mpr start,rest⟩
 
-theorem live_meets_contract_iff
+/-- The three clauses of the contract, for a model that uses `H`. -/
+theorem meets_contract_iff
     (T : TargetModel backend)
     (art : CompiledArtifact backend m.program entries entry)
-    (live : T.HeapRel art.artifact = LiveMappedHeapRel tables)
+    (same : T.HeapRel art.artifact = H)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) :
     MeetsContract T art src tgt ↔
-      let legal := LegalInput m entry (T.slots art.artifact) src (HeapRel tables) T.AbiMatches
+      let legal := LegalInput m entry (T.slots art.artifact) src H T.AbiMatches
       let cut := T.ValidCut tgt art.artifact art.exportSymbol
-      ArtifactRefines art Eq (ResultRel m src (HeapRel tables)) cut legal
-        (RelatedStart (HeapRel tables)) (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry)
+      ArtifactRefines art Eq (ResultRel m src H) cut legal
+        (RelatedStart H) (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry)
         (T.Behaves tgt) ∧
-      NoExhaustionWithinHeadroom art legal (RelatedStart (HeapRel tables))
-        (T.FitsHeadroom tgt m entry) (T.Behaves tgt) ∧
-      ValidCutIsReal art cut legal (RelatedStart (HeapRel tables)) (T.Behaves tgt) :=
-  (liveMapped tables).meets_contract_iff T art live src tgt
+      NoExhaustionWithinHeadroom art legal (RelatedStart H)
+        (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
+      ValidCutIsReal art cut legal (RelatedStart H) (T.Behaves tgt) := by
+  subst same
+  exact Iff.rfl
 
 end Fir.Compiler.Primitives

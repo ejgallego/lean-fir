@@ -468,14 +468,20 @@ inductive TargetReply where
 
 abbrev TargetOracle := Name → Array ConcreteValue → MemoryState → Nat → TargetReply
 
-/-- The two hosts agree on every request. A successful call may instead run out
+/-- Every object that the arguments of a request can reach is live. Calls of an
+accepted program satisfy this. Other objects may still point to released ones:
+a program can call out before it writes a new value into a used-up field. -/
+def LiveArgs (h : Spec.Heap .bits32) (args : Array (Spec.Value .bits32)) : Prop :=
+  ∀ l, Spec.Reachable h args l → Spec.LiveAt h l
+
+/-- The two hosts agree on every request with live arguments. A successful call may instead run out
 of resources on the target. `Frugal` hosts never do. `panicCore` is not a
 request: `Runs` itself reports the message and continues. -/
 def OracleRel (m : Spec.Module) (HeapRel : HeapRelation)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
   ∀ (req : Spec.Request .bits32) (h : Spec.Heap .bits32)
     (mem : MemoryState) (addrMap : AddrMap) (tArgs : Array ConcreteValue) (world : Nat),
-    req.wellFormed m → HeapRel h mem addrMap →
+    req.wellFormed m → LiveArgs h req.args → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
     match src req h world with
     | .refuse reason => tgt req.name tArgs mem world = .refuse reason
@@ -497,7 +503,8 @@ allocates no more memory than that. Without the second condition a healthy host
 could fill the address space. -/
 def Frugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle .bits32)
     (tgt : TargetOracle) : Prop :=
-  ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m → HeapRel h mem addrMap →
+  ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m →
+    LiveArgs h req.args → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
     (∀ v h' w' r, src req h w = .ok v h' w' r →
       mem.heapCursor + heapBytes h' + requestBytes h req ≤ wordModulus + heapBytes h →
@@ -540,7 +547,10 @@ def reportBytes (m : Spec.Module) (t : Array (Spec.Event .bits32)) : Nat :=
     | .report s => n + 4 + s.utf8ByteSize
     | .io _ => n) 0
 
+/-- A run that never goes wrong and stays small. A source run stops where it goes wrong, so its heap says
+nothing about the memory that the compiled code uses after that point. -/
 def SmallRun (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (entry : Name) (input : SourceInput) : Prop :=
+  (∀ n t, Spec.atTime m (Spec.stickyRcPolicy .bits32) src (Spec.start m entry input.args input.rt) n ≠ .inl (.goesWrong t)) ∧
   ∀ n s, Spec.atTime m (Spec.stickyRcPolicy .bits32) src (Spec.start m entry input.args input.rt) n = .inr s →
     heapBytes s.rt.heap + traceBytes s.rt.trace ≤ floorBytes ∧ s.frames.length ≤ floorDepth ∧
     reportBytes m s.rt.trace ≤ floorReportBytes
@@ -548,7 +558,7 @@ def SmallRun (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (entry : Name
 theorem SmallRun.heap {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {entry : Name} {input : SourceInput}
     (small : SmallRun m src entry input) {n s} (at_ : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
       (Spec.start m entry input.args input.rt) n = .inr s) : heapBytes s.rt.heap ≤ floorBytes :=
-  Nat.le_trans (Nat.le_add_right ..) (small n s at_).1
+  Nat.le_trans (Nat.le_add_right ..) (small.2 n s at_).1
 
 /-- Values that a closure slot of the given kind can hold. -/
 def captureFits : Fir.Wasm.AbiKind → Spec.Value .bits32 → Bool
@@ -580,8 +590,9 @@ structure TargetModel (backend : TargetBackend .bits32) where
   Runs : TargetOracle → backend.Artifact → backend.Export → TargetInit → RawTargetBehavior → Prop
   ValidCut : TargetOracle → backend.Artifact → backend.Export → TargetInit →
     Array Observed → Nat → ExhaustionWitness → Prop
-  /-- Sees the host, whose exhaustion also ends a run. -/
-  FitsHeadroom : TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop
+  /-- Sees the host, whose exhaustion also ends a run, and the artifact, whose tables decide which
+  hosts are related. -/
+  FitsHeadroom : backend.Artifact → TargetOracle → Spec.Module → Name → SourceInput → TargetInit → Prop
   /-- Function imports that the artifact expects from its host. -/
   imports : backend.Artifact → List Name
   /-- Constants with a cache slot in the artifact. -/
@@ -609,7 +620,7 @@ structure TargetModel (backend : TargetBackend .bits32) where
   roomy : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry)
     {prims src tgt input}, Hosts m prims (HeapRel art.artifact) src tgt → Frugal m (HeapRel art.artifact) src tgt →
     LegalInput m entry (slots art.artifact) src (HeapRel art.artifact) AbiMatches art.abi input → SmallRun m src entry input →
-    ∃ init, RelatedStart (HeapRel art.artifact) art input init ∧ FitsHeadroom tgt m entry input init
+    ∃ init, RelatedStart (HeapRel art.artifact) art input init ∧ FitsHeadroom art.artifact tgt m entry input init
 
 namespace TargetModel
 variable {backend : TargetBackend .bits32}
@@ -637,7 +648,7 @@ def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : T
   let cut := T.ValidCut tgt art.artifact art.exportSymbol
   ArtifactRefines art Eq (ResultRel m src (T.HeapRel art.artifact)) cut legal (RelatedStart (T.HeapRel art.artifact))
     (SourceBehaves m (Spec.stickyRcPolicy .bits32) src entry) (T.Behaves tgt) ∧
-  NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom tgt m entry) (T.Behaves tgt) ∧
+  NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
   ValidCutIsReal art cut legal (RelatedStart (T.HeapRel art.artifact)) (T.Behaves tgt)
 
 /-- The domain: what A5 certifies. The checker also excludes initializers. -/
@@ -903,7 +914,7 @@ theorem Correct.compose {T : TargetModel backend} {prims : Primitives} (fir : Co
     {Fits : L.Input → TargetInit → Prop}
     (hFits : ∀ input mid init, Legal art.abi input →
       LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches art.abi mid → Related input mid →
-      RelatedStart (T.HeapRel art.artifact) art mid init → Fits input init → T.FitsHeadroom tgt m entry mid init) :
+      RelatedStart (T.HeapRel art.artifact) art mid init → Fits input init → T.FitsHeadroom art.artifact tgt m entry mid init) :
     let start := RelatedStartComp
       (fun abi mid => LegalInput m entry (T.slots art.artifact) src (T.HeapRel art.artifact) T.AbiMatches abi mid) Related (RelatedStart (T.HeapRel art.artifact))
     let cut := T.ValidCut tgt art.artifact art.exportSymbol

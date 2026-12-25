@@ -44,9 +44,13 @@ def hostReader (s : MemoryState) : Reader ConcreteValue where
     | .scalar _ => false
     | _ => true
 
-/-- An argument in both worlds, at its declared type. -/
-def Typed (am : AddrMap) (p : Spec.Param) (c : ConcreteValue) (v : Value .bits32) : Prop :=
-  SpecValueRel am c v ∧ ∃ w, checkedValue v (paramType p) = .ok w
+/-- The same live value in both worlds. -/
+def LiveRel (h : Heap .bits32) (am : AddrMap) (c : ConcreteValue) (v : Value .bits32) : Prop :=
+  SpecValueRel am c v ∧ LiveValue h v
+
+/-- An argument in both worlds, at its declared type. All that it reaches is live. -/
+def Typed (h : Heap .bits32) (am : AddrMap) (p : Spec.Param) (c : ConcreteValue) (v : Value .bits32) : Prop :=
+  SpecValueRel am c v ∧ LiveArgs h #[v] ∧ ∃ w, checkedValue v (paramType p) = .ok w
 
 theorem arrayBlock_eq (rel : HeapRel tables h s am) {l : Location} {a : Word32}
     {c : HeapCell .bits32} (map : am l = some a) (cell : h[l]? = some c) (live : c.live = true) :
@@ -84,10 +88,10 @@ theorem arrayBlock_eq (rel : HeapRel tables h s am) {l : Location} {a : Word32}
     simp only [ObjectRel, o] at obj
     exact .inl ⟨by simp [obj.1], rfl⟩
 
-theorem host_agree (rel : LiveMappedHeapRel tables h s am) :
-    Agree (Typed am) (SpecValueRel am) (hostReader s) (sourceReader h) where
+theorem host_agree (rel : HeapRel tables h s am) :
+    Agree (Typed h am) (LiveRel h am) (hostReader s) (sourceReader h) where
   array {p c v} typed := by
-    obtain ⟨val, w, ok⟩ := typed
+    obtain ⟨val, alive, w, ok⟩ := typed
     simp only [hostReader, sourceReader]
     generalize paramType p = t at ok
     cases t with
@@ -98,10 +102,19 @@ theorem host_agree (rel : LiveMappedHeapRel tables h s am) :
       have word := checked_word (by intro u e; cases e) ok
       cases val with
       | heap l a map heap =>
-        obtain ⟨d, cell, live⟩ := rel.2 l a map
-        rcases arrayBlock_eq rel.1 map cell live with ⟨x, y⟩ | ⟨xs, f, x, y, each⟩
+        have root : Reachable h #[.object (.heap l)] l := .root (Array.mem_singleton.mpr rfl) rfl
+        obtain ⟨d, cell, live⟩ := alive l root
+        rcases arrayBlock_eq rel map cell live with ⟨x, y⟩ | ⟨xs, f, x, y, each⟩
         · exact .inl ⟨x, by rw [y]; rfl⟩
-        · exact .inr ⟨xs.size, f, _, x, by rw [y]; rfl, each⟩
+        · refine .inr ⟨xs.size, f, _, x, by rw [y]; rfl, fun i => ?_⟩
+          rcases each i with none | ⟨c, v, first, second, val⟩
+          · exact .inl none
+          · refine .inr ⟨c, v, first, second, val, fun k points => alive k (.field root cell live ?_ points)⟩
+            obtain ⟨_, _, same, cell', _, obj⟩ := arrayAt_some y
+            cases same
+            cases cell.symm.trans cell'
+            rw [obj]
+            exact Array.mem_of_getElem? (elementOf_some second).1
       | tagged n p =>
         refine .inl ⟨?_, rfl⟩
         simp [arrayBlock, MemoryState.readLiveHeader, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
@@ -110,10 +123,10 @@ theorem host_agree (rel : LiveMappedHeapRel tables h s am) :
         simp [arrayBlock, MemoryState.readLiveHeader, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
       | _ => exact absurd rfl (word _)
   index {p c v} typed := by
-    obtain ⟨val, w, ok⟩ := typed
-    simp only [hostReader, sourceReader, (decode_eq rel val ok).1]
+    obtain ⟨val, alive, w, ok⟩ := typed
+    simp only [hostReader, sourceReader, (decode_eq rel (LiveArgs.value alive (Array.mem_singleton.mpr rfl)) val ok).1]
   isWord {p c v} typed := by
-    obtain ⟨val, w, ok⟩ := typed
+    obtain ⟨val, alive, w, ok⟩ := typed
     simp only [hostReader, sourceReader]
     generalize paramType p = t at ok
     cases t with
@@ -124,7 +137,7 @@ theorem host_agree (rel : LiveMappedHeapRel tables h s am) :
       | scalar x => exact absurd rfl (word x)
       | erased => rfl
       | object r => cases r <;> rfl
-  same typed := typed.1
+  same typed := ⟨typed.1, LiveArgs.value typed.2.1 (Array.mem_singleton.mpr rfl)⟩
 
 /-! ## The host -/
 
@@ -171,34 +184,37 @@ def arrayHost (m : Spec.Module) : TargetOracle := fun f args s w =>
     else .refuse "unsupported array read"
 
 theorem typed_pairs {ps : Array Spec.Param} {vs : Array (Value .bits32)} {cs : Array ConcreteValue}
-    {env out : Env .bits32} (typed : bindParams env ps vs = .ok out)
+    {env out : Env .bits32} (live : LiveArgs h vs) (typed : bindParams env ps vs = .ok out)
     (vals : TraceRel (SpecValueRel am) cs vs) :
-    Pairs (Typed am) (ps.toList.zip cs.toList) (ps.toList.zip vs.toList) := by
+    Pairs (Typed h am) (ps.toList.zip cs.toList) (ps.toList.zip vs.toList) := by
   obtain ⟨_, types⟩ := RC.bindParams_typed typed
   have pairs := pairs_of ps.toList vals
-  clear vals typed
+  have each : ∀ q ∈ ps.toList.zip vs.toList, LiveArgs h #[q.2] :=
+    fun q mem => LiveArgs.one live (Array.mem_toList_iff.mp (List.of_mem_zip mem).2)
+  clear vals typed live
   generalize ps.toList.zip cs.toList = xs at pairs
-  generalize ps.toList.zip vs.toList = ys at pairs types
+  generalize ps.toList.zip vs.toList = ys at pairs types each
   induction pairs with
   | nil => exact .nil
   | @cons p c v _ _ rel _ ih =>
     obtain ⟨t, w, ty, ok⟩ := types (p, v) (by simp)
-    refine .cons ⟨rel, w, ?_⟩ (ih fun q mem => types q (List.mem_cons_of_mem _ mem))
+    refine .cons ⟨rel, each (p, v) (by simp), w, ?_⟩ (ih (fun q mem => types q (List.mem_cons_of_mem _ mem))
+      fun q mem => each q (List.mem_cons_of_mem _ mem))
     have type : paramType p = t := by simp only at ty; simp [paramType, ty]
     rw [type]
     exact ok
 
 /-- Both sides refuse with the same reason, or both answer, without allocation. -/
 theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
-    (wf : q.wellFormed m) (rel : LiveMappedHeapRel tables h s am)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
     (vals : TraceRel (SpecValueRel am) args q.args) :
     (∃ r, arrayMeaning q h w = .refuse r ∧ arrayHost m q.name args s w = .refuse r) ∨
     ∃ v h' r x t, arrayMeaning q h w = .ok v h' w r ∧
       arrayHost m q.name args s w = .ok x t w (r.map .report) ∧ h'.size = h.size ∧
-      LiveMappedHeapRel tables h' t am ∧ SpecValueRel am x v ∧ t.heapCursor = s.heapCursor ∧
+      HeapRel tables h' t am ∧ SpecValueRel am x v ∧ t.heapCursor = s.heapCursor ∧
       heapBytes h' = heapBytes h := by
   obtain ⟨_, d, found, _, params, type, _, mode, env, typed⟩ := wf
-  have lent := (arguments_eq rel typed vals).2
+  have lent := (arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals).2
   unfold arrayMeaning arrayHost
   simp only [found, ← params, type, mode, lent, Option.any_some]
   cases allLent q.params q.args with
@@ -209,7 +225,7 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
     | none => exact .inl ⟨_, rfl, rfl⟩
     | some op =>
       simp only [Option.bind_some]
-      have both := find_agree (host_agree rel) op (typed_pairs typed vals)
+      have both := find_agree (host_agree rel) op (typed_pairs live typed vals)
       have item := @find_item h op q.params.toList q.args.toList
       generalize find (hostReader s) op _ = x at both
       generalize find (sourceReader h) op _ = y at both item
@@ -233,7 +249,8 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
               rw [ite_eq_right (by decide), dite_eq_left fine.2]
             rw [eq]
             exact .tagged n fine.2
-      | @item c v l r val =>
+      | @item c v l r both =>
+        obtain ⟨val, alive⟩ := both
         simp only
         rw [show admits q.resultMode q.result (.item l c r) = admits q.resultMode q.result (.item l v r) from rfl]
         cases admits q.resultMode q.result (.item l v r) with
@@ -247,7 +264,7 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
             have run : ∃ k, retains h v = .ok k := by
               cases val with
               | heap l a map _ =>
-                obtain ⟨d, cell, live⟩ := rel.2 l a map
+                obtain ⟨d, cell, live⟩ := alive l rfl
                 rw [retains_cell, cell]
                 simp only [live, ite_true]
                 exact ⟨_, rfl⟩
@@ -261,16 +278,12 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
               | erased => exact ⟨_, rfl, .erased⟩
               | _ => cases word
             obtain ⟨a, rfl, obj⟩ := obj
-            obtain ⟨t, inc, cursor, next⟩ := rel.1.inc_value obj run
+            obtain ⟨t, inc, cursor, next⟩ := rel.inc_value obj run
             refine .inr ⟨v, k, r, .word32 a, t, by simp only [finish, run], by simp only [arrayAnswer, inc],
-              retains_size run, ⟨next, ?_⟩, val, cursor, ?_⟩
-            · intro l addr map
-              obtain ⟨d, cell, live⟩ := rel.2 l addr map
-              obtain ⟨d', cell', live', _⟩ := retainsPreserveCell run cell
-              exact ⟨d', cell', live'.trans live⟩
-            · exact heapBytes_objects (retains_size run) fun i c cell => by
-                obtain ⟨d', cell', _, obj, _⟩ := retainsPreserveCell run cell
-                exact ⟨d', cell', obj⟩
+              retains_size run, next, val, cursor, ?_⟩
+            exact heapBytes_objects (retains_size run) fun i c cell => by
+              obtain ⟨d', cell', _, obj, _⟩ := retainsPreserveCell run cell
+              exact ⟨d', cell', obj⟩
 
 /-! ## Hosts side by side -/
 
@@ -285,10 +298,10 @@ def besidePublic (m : Spec.Module) (own pub : TargetOracle) : TargetOracle := fu
 runs out of memory only if the result and the requested capacity do not fit, and
 a result costs at most that. -/
 structure Serves (prims : Primitives) (tgt : Spec.Module → TargetOracle) : Prop where
-  related : ∀ (m : Spec.Module) (tables : ClosureTables), OracleRel m (LiveMappedHeapRel tables)
+  related : ∀ (m : Spec.Module) (tables : ClosureTables), OracleRel m (HeapRel tables)
     (withPublic prims denySource) (besidePublic m (tgt m) denyTarget)
   room : ∀ {m : Spec.Module} {tables : ClosureTables} {q : Request .bits32} {h s am args} {w : Nat},
-    q.wellFormed m → LiveMappedHeapRel tables h s am → TraceRel (SpecValueRel am) args q.args →
+    q.wellFormed m → LiveArgs h q.args → HeapRel tables h s am → TraceRel (SpecValueRel am) args q.args →
     (∀ e, tgt m q.name args s w = .exhausted e → ∃ v h' w' r, prims.meaning q h w = .ok v h' w' r ∧
       wordModulus + heapBytes h < s.heapCursor + heapBytes h' + requestBytes h q) ∧
     ∀ v h' w' r x t z e, prims.meaning q h w = .ok v h' w' r → tgt m q.name args s w = .ok x t z e →
@@ -298,8 +311,8 @@ structure Serves (prims : Primitives) (tgt : Spec.Module → TargetOracle) : Pro
 theorem Serves.hosts {prims : Primitives} {own : Spec.Module → TargetOracle} (ok : Serves prims own)
     (m : Spec.Module) {src : ExternalOracle .bits32} {pub : TargetOracle}
     (admissible : ExternalOracle.Admissible m src)
-    (related : OracleRel m (LiveMappedHeapRel tables) src pub) :
-    Hosts m prims (LiveMappedHeapRel tables) (withPublic prims src) (besidePublic m (own m) pub) := by
+    (related : OracleRel m (HeapRel tables) src pub) :
+    Hosts m prims (HeapRel tables) (withPublic prims src) (besidePublic m (own m) pub) := by
   have mine := prims.admissible m
   refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
   · intro rt caller q o wf pre closed v h w r reply
@@ -314,12 +327,12 @@ theorem Serves.hosts {prims : Primitives} {own : Spec.Module → TargetOracle} (
     · simpa only [pub] using admissible.equivariant ρ q args h k w heaps vals
   · intro q h w _ priv
     simp [withPublic, priv]
-  · intro q h s am args w wf rel vals
+  · intro q h s am args w wf live rel vals
     have io : (m.metaOf q.name).publicIO = q.publicIO := by
       obtain ⟨_, _, _, _, _, _, io, _⟩ := wf
       exact io
-    have a := related q h s am args w wf rel vals
-    have b := ok.related m tables q h s am args w wf rel vals
+    have a := related q h s am args w wf live rel vals
+    have b := ok.related m tables q h s am args w wf live rel vals
     cases pub : q.publicIO <;>
       simp only [withPublic, besidePublic, io, pub, Bool.false_eq_true, ite_true, ite_false] at a b ⊢
     · exact b
@@ -330,15 +343,15 @@ theorem Serves.select {first second : Primitives} {one two : Spec.Module → Tar
     (a : Serves first one) (b : Serves second two) (mine : Name → Bool) :
     Serves (Contract.Primitives.select mine first second)
       fun m f args s w => if mine f then one m f args s w else two m f args s w where
-  related m tables q h s am args w wf rel vals := by
-    have a := a.related m tables q h s am args w wf rel vals
-    have b := b.related m tables q h s am args w wf rel vals
+  related m tables q h s am args w wf live rel vals := by
+    have a := a.related m tables q h s am args w wf live rel vals
+    have b := b.related m tables q h s am args w wf live rel vals
     cases e : mine q.name <;> cases pub : (m.metaOf q.name).publicIO <;>
       simp only [withPublic, besidePublic, Contract.Primitives.select, e, pub, Bool.false_eq_true,
         ite_true, ite_false] at a b ⊢ <;> assumption
-  room {m tables q h s am args w} wf rel vals := by
-    have a := a.room (w := w) wf rel vals
-    have b := b.room (w := w) wf rel vals
+  room {m tables q h s am args w} wf live rel vals := by
+    have a := a.room (w := w) wf live rel vals
+    have b := b.room (w := w) wf live rel vals
     cases e : mine q.name <;>
       simp only [Contract.Primitives.select, e, Bool.false_eq_true, ite_true, ite_false] <;> assumption
 
@@ -346,18 +359,18 @@ theorem leaf_serves (table : Name → List Content → Option Content) :
     Serves (leafPrimitives table) (leafHost · table) where
   related m tables := (leaf_hosts m table (tables := tables) (src := denySource) (tgt := denyTarget)
     ⟨fun _ _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
-    fun _ _ _ _ _ _ _ _ _ => rfl).related
-  room wf rel vals := by
-    obtain ⟨lack, cost⟩ := leafHost_room _ table wf rel vals
+    fun _ _ _ _ _ _ _ _ _ _ => rfl).related
+  room wf live rel vals := by
+    obtain ⟨lack, cost⟩ := leafHost_room _ table wf live rel vals
     refine ⟨fun e ex => ?_, fun _ _ _ _ _ _ _ _ src tgt =>
       Nat.le_trans (cost _ _ _ _ _ _ _ _ src tgt) (Nat.le_add_right ..)⟩
     obtain ⟨v, h', w', r, ok, short⟩ := lack e ex
     exact ⟨v, h', w', r, ok, Nat.lt_of_lt_of_le short (Nat.le_add_right ..)⟩
 
 theorem array_serves : Serves arrayPrimitives arrayHost where
-  related m tables q h s am args w wf rel vals := by
+  related m tables q h s am args w wf live rel vals := by
     have core := wf.1
-    have both := arrayHost_agrees m w wf rel vals
+    have both := arrayHost_agrees m w wf live rel vals
     obtain ⟨_, d, found, ext, _, _, io, _⟩ := wf
     simp only [withPublic, besidePublic, io]
     cases pub : q.publicIO with
@@ -374,8 +387,8 @@ theorem array_serves : Serves arrayPrimitives arrayHost where
           simp only [Option.isSome_some, Bool.or_true, ite_true, Option.map_some]
           intro _ _ _ _
           simp [observed, found, ext, core, io, pub]
-  room {m tables q h s am args w} wf rel vals := by
-    rcases arrayHost_agrees m w wf rel vals with
+  room {m tables q h s am args w} wf live rel vals := by
+    rcases arrayHost_agrees m w wf live rel vals with
       ⟨r, src, tgt⟩ | ⟨v, h', r, x, t, src, tgt, _, _, _, cursor, bytes⟩
     · refine ⟨fun _ no => ?_, fun _ _ _ _ _ _ _ _ no => ?_⟩
       · rw [tgt] at no; cases no
@@ -404,8 +417,8 @@ theorem table_serves : Serves tablePrimitives tableHost :=
 /-- For every module and every related public host. -/
 theorem table_hosts (m : Spec.Module) {src : ExternalOracle .bits32} {pub : TargetOracle}
     (admissible : ExternalOracle.Admissible m src)
-    (related : OracleRel m (LiveMappedHeapRel tables) src pub) :
-    Hosts m tablePrimitives (LiveMappedHeapRel tables) (withPublic tablePrimitives src)
+    (related : OracleRel m (HeapRel tables) src pub) :
+    Hosts m tablePrimitives (HeapRel tables) (withPublic tablePrimitives src)
       (besidePublic m (tableHost m) pub) :=
   table_serves.hosts m admissible related
 

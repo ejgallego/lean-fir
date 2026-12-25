@@ -529,7 +529,7 @@ private theorem readStringPayload_success_object
     {tables : ClosureTables} {h : Spec.Heap .bits32} {mem : MemoryState}
     {addrMap : AddrMap} {addr : Word32} {ref : Spec.ObjectRef .bits32}
     (heapRel : HeapRel tables h mem addrMap)
-    (liveMap : ∀ l a, addrMap l = some a → Spec.LiveAt h l)
+    (alive : ∀ l, ref = .heap l → Spec.LiveAt h l)
     (related : SpecValueRel addrMap (.word32 addr) (.object ref))
     {bytes : List UInt8} (success : readStringPayload mem addr = .ok bytes) :
     ∃ loc cell str, ref = .heap loc ∧ h[loc]? = some cell ∧
@@ -546,7 +546,7 @@ private theorem readStringPayload_success_object
         cases immediate)
       success
   | heap loc _ mapped isHeap =>
-    obtain ⟨cell, cellAt, alive⟩ := liveMap loc addr mapped
+    obtain ⟨cell, cellAt, alive⟩ := alive loc rfl
     obtain ⟨str, object⟩ := readStringPayload_success_string heapRel mapped isHeap
       cellAt alive ⟨bytes, success⟩
     exact ⟨loc, cell, str, rfl, cellAt, alive, object⟩
@@ -562,14 +562,14 @@ def StringDecEqRequestDomain (m : Spec.Module) : Prop :=
         req.args = #[.object leftRef, .object rightRef]
 
 /-- Concrete String equality discharges the complete OracleRel clause on the
-exact-live-map host domain. Heap references mapped by the target are live;
+heap relation. The arguments of a request are live;
 valid immediate words fail the concrete string decoder just as the source
 rejects non-String object arguments. -/
-theorem stringDecEqOracleRel_liveMapped
+theorem stringDecEqOracleRel
     {tables : ClosureTables} {m : Spec.Module}
     (requestDomain : StringDecEqRequestDomain m) :
-    OracleRel m (LiveMappedHeapRel tables) stringDecEqMeaning stringDecEqTargetOracle := by
-  intro req h mem addrMap tArgs world reqWf representation related
+    OracleRel m (HeapRel tables) stringDecEqMeaning stringDecEqTargetOracle := by
+  intro req h mem addrMap tArgs world reqWf live representation related
   by_cases name : req.name = ``String.decEq
   · obtain ⟨privateIO, shape, args⟩ := requestDomain req reqWf name
     obtain ⟨leftRef, rightRef, argsEq⟩ := args
@@ -577,7 +577,12 @@ theorem stringDecEqOracleRel_liveMapped
         #[.object leftRef, .object rightRef] := by simpa [argsEq] using related
     obtain ⟨leftAddr, rightAddr, tArgsEq, leftVal, rightVal⟩ :=
       traceRel_objectPair pairRelated
-    have liveMap : ∀ l addr, addrMap l = some addr → Spec.LiveAt h l := representation.2
+    have leftLive : ∀ l, leftRef = .heap l → Spec.LiveAt h l := by
+      rintro l rfl
+      exact live l (.root (v := .object (.heap l)) (by simp [argsEq]) rfl)
+    have rightLive : ∀ l, rightRef = .heap l → Spec.LiveAt h l := by
+      rintro l rfl
+      exact live l (.root (v := .object (.heap l)) (by simp [argsEq]) rfl)
     cases pair : stringPair h req.args with
     | none =>
       have sourceRefuse : stringDecEqMeaning req h world =
@@ -588,9 +593,9 @@ theorem stringDecEqOracleRel_liveMapped
           readStringPayload mem rightAddr = .ok rightBytes → False := by
         intro leftBytes rightBytes leftRead rightRead
         obtain ⟨leftLoc, leftCell, leftString, leftRefEq, leftAt, leftAlive, leftObject⟩ :=
-          readStringPayload_success_object representation.1 liveMap leftVal leftRead
+          readStringPayload_success_object representation leftLive leftVal leftRead
         obtain ⟨rightLoc, rightCell, rightString, rightRefEq, rightAt, rightAlive, rightObject⟩ :=
-          readStringPayload_success_object representation.1 liveMap rightVal rightRead
+          readStringPayload_success_object representation rightLive rightVal rightRead
         have sourceArgs : req.args = #[.object (.heap leftLoc), .object (.heap rightLoc)] := by
           rw [argsEq, leftRefEq, rightRefEq]
         have successfulPair : stringPair h req.args = some (leftString, rightString) := by
@@ -641,7 +646,7 @@ theorem stringDecEqOracleRel_liveMapped
       have sourceEq : stringDecEqMeaning req h world =
           .ok (.scalar (.uint8 (if left == right then 1 else 0))) h world none := by
         simp [stringDecEqMeaning, shape, pair]
-      have targetEq := stringDecEqTarget_live (world := world) representation.1 name
+      have targetEq := stringDecEqTarget_live (world := world) representation name
         sourceArgsEq (spec_live_iff.mpr ⟨sourceLeftAt, sourceLeftAlive⟩) sourceLeftObject
         (spec_live_iff.mpr ⟨sourceRightAt, sourceRightAlive⟩) sourceRightObject related
       rw [sourceEq]
@@ -938,7 +943,7 @@ private theorem stringReply (name : Name) (args : Array ConcreteValue) (mem : Me
 Refusals for other names and malformed arguments are included. -/
 theorem stringDecEq_frugal {m : Spec.Module} {H : HeapRelation} :
     Frugal m H stringDecEqMeaning stringDecEqTargetOracle := by
-  intro req h mem am args w _ _ _
+  intro req h mem am args w _ _ _ _
   constructor
   · intro _ _ _ _ _ _ e
     rcases stringReply req.name args mem w with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> intro h <;> cases h
@@ -956,127 +961,19 @@ theorem stringDecEq_frugal {m : Spec.Module} {H : HeapRelation} :
     exact Nat.le_add_right ..
 
 /-- The two-borrowed-object signature suffices for an admissible, frugal
-host pair for the fixed String equality table on the live address domain. -/
+host pair for the fixed String equality table. -/
 theorem StringDecEqSignature.hosts {m : Spec.Module} (sig : StringDecEqSignature m)
     (tables : ClosureTables) :
-    Hosts m stringDecEqPrimitives (LiveMappedHeapRel tables)
+    Hosts m stringDecEqPrimitives (HeapRel tables)
       stringDecEqMeaning stringDecEqTargetOracle ∧
-    Frugal m (LiveMappedHeapRel tables) stringDecEqMeaning stringDecEqTargetOracle :=
+    Frugal m (HeapRel tables) stringDecEqMeaning stringDecEqTargetOracle :=
   ⟨⟨stringDecEqPrimitives.admissible m, fun _ _ _ _ _ => rfl,
-    stringDecEqOracleRel_liveMapped sig.domain⟩, stringDecEq_frugal⟩
-
-/-- Concrete contract counterexample: `OracleRel` admits two requests whose
-source arguments differ only by a dead heap location, while `TraceRel` maps
-both argument arrays to the same concrete words. One source call succeeds and
-the other refuses, so no deterministic target oracle can satisfy both clauses.
-The explicit well-formedness premises isolate the missing liveness guarantee
-from the unrelated module declaration shape. -/
-theorem noStringOracleRel_deadAlias
-    {tables : ClosureTables} {h : Spec.Heap .bits32} {mem : MemoryState}
-    {addrMap : AddrMap} (heapRel : HeapRel tables h mem addrMap)
-    {i : Spec.Location} {c : Spec.HeapCell .bits32} {value : String}
-    (live : Spec.live h i = .ok c) (string : c.object = .string value)
-    {m : Spec.Module} {req : Spec.Request .bits32}
-    (name : req.name = ``String.decEq)
-    (result : req.result = .scalar .uint8)
-    (resultMode : req.resultMode = .owned)
-    (params : ∃ p q, req.params = #[p, q] ∧ p.borrow = true ∧ q.borrow = true)
-    (liveWf : ({ req with args := #[.object (.heap i), .object (.heap i)] } :
-      Spec.Request .bits32).wellFormed m)
-    (deadWf : ({ req with args := #[.object (.heap h.size), .object (.heap h.size)] } :
-      Spec.Request .bits32).wellFormed m) :
-    ¬ ∃ tgt, OracleRel m (HeapRel tables) stringDecEqMeaning tgt := by
-  intro hosted
-  obtain ⟨tgt, oracle⟩ := hosted
-  obtain ⟨p, q, paramsEq, pBorrow, qBorrow⟩ := params
-  obtain ⟨atCell, alive⟩ := spec_live_iff.mp live
-  obtain ⟨addr, mapped, addrHeap, _⟩ := heapRel.live i c atCell alive
-  let liveReq : Spec.Request .bits32 :=
-    { req with args := #[.object (.heap i), .object (.heap i)] }
-  let deadReq : Spec.Request .bits32 :=
-    { req with args := #[.object (.heap h.size), .object (.heap h.size)] }
-  let deadHeap : Spec.Heap .bits32 := h.push { object := .string "dead", live := false }
-  let deadMap : AddrMap := deadAliasMap addrMap h.size addr
-  let tArgs : Array ConcreteValue := #[.word32 addr, .word32 addr]
-  have liveValue : SpecValueRel addrMap (.word32 addr) (.object (.heap i)) :=
-    .heap i addr mapped addrHeap
-  have deadValue : SpecValueRel deadMap (.word32 addr) (.object (.heap h.size)) := by
-    apply SpecValueRel.heap
-    · simp [deadMap, deadAliasMap]
-    · exact addrHeap
-  have liveTrace : TraceRel (SpecValueRel addrMap) tArgs liveReq.args := by
-    change TraceRel (SpecValueRel addrMap)
-      #[.word32 addr, .word32 addr] #[.object (.heap i), .object (.heap i)]
-    refine ⟨rfl, ?_⟩
-    intro n hn₁ hn₂
-    have choices : n = 0 ∨ n = 1 := by simp at hn₁; omega
-    rcases choices with rfl | rfl <;> simpa using liveValue
-  have deadTrace : TraceRel (SpecValueRel deadMap) tArgs deadReq.args := by
-    change TraceRel (SpecValueRel deadMap)
-      #[.word32 addr, .word32 addr]
-      #[.object (.heap h.size), .object (.heap h.size)]
-    refine ⟨rfl, ?_⟩
-    intro n hn₁ hn₂
-    have choices : n = 0 ∨ n = 1 := by simp at hn₁; omega
-    rcases choices with rfl | rfl <;> simpa using deadValue
-  have deadHeapRel : HeapRel tables deadHeap mem deadMap := by
-    exact HeapRel.pushDeadAlias heapRel (.string "dead") addr
-  have sourceLive : stringDecEqMeaning liveReq h 0 =
-      .ok (.scalar (.uint8 1)) h 0 none := by
-    have liveName : liveReq.name = ``String.decEq := name
-    have liveParams : ∃ p q, liveReq.params = #[p, q] ∧ p.borrow = true ∧ q.borrow = true :=
-      ⟨p, q, by simpa [liveReq] using paramsEq, pBorrow, qBorrow⟩
-    simpa using stringDecEqMeaning_live (req := liveReq) (world := 0)
-      liveName result resultMode liveParams rfl atCell alive string atCell alive string
-  have sourceDead : stringDecEqMeaning deadReq deadHeap 0 =
-      .refuse "String.decEq: expected two live String objects" := by
-    simp [stringDecEqMeaning, stringEqRequestShape, stringPairParams, stringPair,
-      deadReq, deadHeap, name, result, resultMode, paramsEq, pBorrow, qBorrow]
-  have liveOracle := oracle liveReq h mem addrMap tArgs 0 liveWf heapRel liveTrace
-  rw [sourceLive] at liveOracle
-  have deadOracle := oracle deadReq deadHeap mem deadMap tArgs 0 deadWf deadHeapRel deadTrace
-  rw [sourceDead] at deadOracle
-  have liveNotRefuse : tgt req.name tArgs mem 0 ≠
-      .refuse "String.decEq: expected two live String objects" := by
-    intro refused
-    rcases liveOracle with ⟨witness, exhausted⟩ | ⟨r, mem', map', event?, reply, _, _, _, _, _⟩
-    · rw [refused] at exhausted
-      cases exhausted
-    · rw [refused] at reply
-      cases reply
-  apply liveNotRefuse
-  simpa [deadReq] using deadOracle
-
-/-- The dead-alias counterexample's live and dead requests are both
-well-formed from one general two-borrowed-String declaration. -/
-theorem noStringOracleRel_deadAlias_fromSignature
-    {tables : ClosureTables} {h : Spec.Heap .bits32} {mem : MemoryState}
-    {addrMap : AddrMap} (heapRel : HeapRel tables h mem addrMap)
-    {i : Spec.Location} {c : Spec.HeapCell .bits32} {value : String}
-    (live : Spec.live h i = .ok c) (string : c.object = .string value)
-    {m : Spec.Module} (sig : StringDecEqSignature m) :
-    ¬ ∃ tgt, OracleRel m (HeapRel tables) stringDecEqMeaning tgt := by
-  let req := sig.request i i
-  obtain ⟨p, q, paramsEq, pBorrow, qBorrow, _, _⟩ := sig.params
-  have name : req.name = ``String.decEq := rfl
-  have result : req.result = .scalar .uint8 := rfl
-  have resultMode : req.resultMode = .owned := rfl
-  have params : ∃ p q, req.params = #[p, q] ∧ p.borrow = true ∧ q.borrow = true :=
-    ⟨p, q, by simpa [req, StringDecEqSignature.request] using paramsEq,
-      pBorrow, qBorrow⟩
-  have liveWf : ({ req with args := #[.object (.heap i), .object (.heap i)] } :
-      Spec.Request .bits32).wellFormed m := by
-    simpa [req, StringDecEqSignature.request] using sig.request_wellFormed i i
-  have deadWf : ({ req with args := #[.object (.heap h.size), .object (.heap h.size)] } :
-      Spec.Request .bits32).wellFormed m := by
-    simpa [req, StringDecEqSignature.request] using sig.request_wellFormed h.size h.size
-  exact noStringOracleRel_deadAlias heapRel live string name result resultMode
-    params liveWf deadWf
+    stringDecEqOracleRel sig.domain⟩, stringDecEq_frugal⟩
 
 /-! This is the actual checked consumer of the concrete reader bridge. -/
 #print axioms stringDecEqTarget_live
 #print axioms stringDecEqLiveAgreement
-#print axioms stringDecEqOracleRel_liveMapped
+#print axioms stringDecEqOracleRel
 #print axioms SpecValueRel.restrictAtLive
 #print axioms SpecValueRel.restrictAtOwnedRoots
 #print axioms LiveFields.of_owned

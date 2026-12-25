@@ -228,12 +228,12 @@ theorem captures_visible (f : Name) (n : Nat) :
 /-- A host that always reports exhaustion gives no excuse when the source call
 succeeds within the remaining address space. -/
 theorem starving_not_frugal {m H src} {req : Spec.Request .bits32} {h mem am xs v h' w' r}
-    (wf : req.wellFormed m) (hr : H h mem am) (ar : TraceRel (SpecValueRel am) xs req.args)
+    (wf : req.wellFormed m) (live : LiveArgs h req.args) (hr : H h mem am) (ar : TraceRel (SpecValueRel am) xs req.args)
     (ok : src req h 0 = .ok v h' w' r)
     (room : mem.heapCursor + heapBytes h' + requestBytes h req ≤ wordModulus + heapBytes h)
     (e : ExhaustionWitness) :
     ¬ Frugal m H src (fun _ _ _ _ => .exhausted e) :=
-  fun f => (f req h mem am xs 0 wf hr ar).1 v h' w' r ok room e rfl
+  fun f => (f req h mem am xs 0 wf live hr ar).1 v h' w' r ok room e rfl
 
 /-- An empty array costs the same for every capacity. The request pays for the
 slots that it reserves, also when the capacity is a heap number. -/
@@ -266,9 +266,9 @@ def refuse : Primitives where
 def refusing : TargetOracle := fun _ _ _ _ => .refuse ""
 
 theorem refusing_hosts (m H) : Hosts m refuse H refuse.meaning refusing :=
-  ⟨refuse.admissible m,fun _ _ _ _ _ => rfl,fun _ _ _ _ _ _ _ _ _ => rfl⟩
+  ⟨refuse.admissible m,fun _ _ _ _ _ => rfl,fun _ _ _ _ _ _ _ _ _ _ => rfl⟩
 theorem refusing_frugal (m H) : Frugal m H refuse.meaning refusing := by
-  intro _ _ _ _ _ _ _ _ _
+  intro _ _ _ _ _ _ _ _ _ _
   exact ⟨fun _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ no => (nomatch no)⟩
 
 /-! ## `Correct` has consequences -/
@@ -288,18 +288,23 @@ theorem zero_legal {H : HeapRelation} {Abi} {M : Abi → Spec.Module → Name �
     representable := r }
 
 theorem zero_small (src) : SmallRun constMod src `zero ⟨#[],[],{}⟩ := by
-  intro n s h
-  change at_ src {} n = .inr s at h
-  rcases n with _|_|_|_|_|_|n
-  iterate 6 (cases h; decide)
-  exfalso
   have stop : ∀ k, at_ src {} (k+6) = .inl (.terminates #[] 0 (.tagged 0)) := by
     intro k; induction k with
     | zero => rfl
     | succ k ih =>
       show Spec.atTime constMod pol src (start {}) (k+6+1) = _
       rw [Spec.atTime,show Spec.atTime constMod pol src (start {}) (k+6) = _ from ih]
-  rw [stop] at h; cases h
+  constructor
+  · intro n t h
+    change at_ src {} n = .inl (.goesWrong t) at h
+    rcases n with _|_|_|_|_|_|n
+    iterate 6 (cases h)
+    rw [stop] at h; cases h
+  · intro n s h
+    change at_ src {} n = .inr s at h
+    rcases n with _|_|_|_|_|_|n
+    iterate 6 (cases h; decide)
+    rw [stop] at h; cases h
 
 /-- Under every model that satisfies the laws, a correct compiler returns 0
 for `zero`. No choice of ABI, heap relation or headroom avoids this. -/
@@ -377,7 +382,7 @@ def wrongTarget (backend : TargetBackend .bits32) : TargetModel backend where
   AbiMatches _ _ _ := True
   Runs _ _ _ _ b := b = .goesWrong #[]
   ValidCut _ _ _ _ _ _ _ := False
-  FitsHeadroom _ _ _ _ _ := True
+  FitsHeadroom _ _ _ _ _ _ := True
   imports _ := []
   slots _ := []
   closures _ := []

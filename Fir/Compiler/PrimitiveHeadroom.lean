@@ -143,7 +143,7 @@ theorem pow_must_exhaust_on_full_heap {m : Spec.Module} {tables : ClosureTables}
     (wf : (powRequest y small params attr publicIO).wellFormed m)
     (meaning : ∀ h w, src (powRequest y small params attr publicIO) h w =
       scalarPrimitives.meaning (powRequest y small params attr publicIO) h w)
-    (related : OracleRel m (LiveMappedHeapRel tables) src tgt) :
+    (related : OracleRel m (HeapRel tables) src tgt) :
     ∃ (h : Heap .bits32) (mem : MemoryState) (am : AddrMap) (args : Array ConcreteValue)
       (e : ExhaustionWitness),
       LiveMappedHeapRel tables h mem am ∧
@@ -158,9 +158,9 @@ theorem pow_must_exhaust_on_full_heap {m : Spec.Module} {tables : ClosureTables}
     rcases this with rfl | rfl
     · exact .tagged 2 _
     · exact .tagged y _
-  have reply := related _ _ mem am args 0 wf rel values
+  have reply := related _ _ mem am args 0 wf (rel.args values) rel.1 values
   rw [meaning, pow_answer (Nat.le_trans (by decide) large)] at reply
-  rcases reply with ⟨e, out⟩ | ⟨x, mem', am', ev, _, _, ext, ⟨rel', _⟩, val, _⟩
+  rcases reply with ⟨e, out⟩ | ⟨x, mem', am', ev, _, _, ext, rel', val, _⟩
   · exact ⟨#[{ object := .string s }], mem, am, args, e, rel, values, out⟩
   · cases val with
     | heap _ b map _ =>
@@ -173,8 +173,8 @@ one declaring allocating primitives such as `Nat.pow`) admits a related, frugal
 host for the full `scalarPrimitives` table. -/
 theorem pow_has_frugal_host (m : Spec.Module) (tables : ClosureTables) :
     ∃ src tgt,
-      Hosts m scalarPrimitives (LiveMappedHeapRel tables) src tgt ∧
-      Frugal m (LiveMappedHeapRel tables) src tgt :=
+      Hosts m scalarPrimitives (HeapRel tables) src tgt ∧
+      Frugal m (HeapRel tables) src tgt :=
   ⟨_, _, scalar_hosts (tables := tables) m, scalar_frugal (tables := tables) m⟩
 
 end Fir.Compiler.Primitives
