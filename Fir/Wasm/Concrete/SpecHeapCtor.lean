@@ -99,6 +99,38 @@ def newCtor (info : LCNF.CtorInfo) (xs : Array (Spec.Value .bits32)) :
     Spec.Constructor .bits32 :=
   ⟨info.cidx, xs, Array.replicate info.usize none, Array.replicate info.ssize none⟩
 
+/-- A constructor with an allocation. The new object is at the returned address. -/
+theorem HeapRel.alloc_ctor_new (rel : HeapRel tables h s m)
+    {info : LCNF.CtorInfo} {fields : Array Word32} {xs : Array (Spec.Value .bits32)}
+    (fits : Spec.layoutFits .bits32 .leanC info = true) (ref : info.isRef = true)
+    (arity : fields.size = info.size) (count : xs.size = info.size)
+    (words : ∀ (i : Nat) (x : Spec.Value .bits32), xs[i]? = some x →
+      ∃ w, fields[i]? = some w ∧ SpecObjectRel m w x)
+    (ok : allocateConstructor s info fields = .ok (t, a)) :
+    let result := Spec.alloc h (.ctor (newCtor info xs))
+    m.Extends (m.extend h.size a) ∧ HeapRel tables result.1 t (m.extend h.size a) ∧
+      SpecValueRel (m.extend h.size a) (.word32 a) result.2 := by
+  have sub := spec_allocCtor_refines rel.constructors info fields xs fits arity count words ok
+  simp only [ref, ↓reduceIte, constructors_size] at sub
+  obtain ⟨nonempty, tag, size, usize, ssize⟩ := layoutFits_bits32_ref_bounds fits ref
+  have growth := allocateConstructor_nonempty_prefixExtension s t info fields a
+    rel.frontier arity nonempty tag size usize ssize ok
+  obtain ⟨_, alloc, _, _⟩ := allocateConstructor_nonempty_decompose s t info fields a
+    arity nonempty tag size usize ssize ok
+  have fresh := rel.frontier.allocateObject_address alloc
+  let ctor := newCtor info xs
+  let next : Spec.HeapCell .bits32 := { object := .ctor ctor }
+  have atCell : (Spec.alloc (SpecHeap.constructors h) (.ctor ctor)).1[h.size]? = some next := by
+    change ((SpecHeap.constructors h).push next)[h.size]? = some next
+    rw [Array.getElem?_push, ite_eq_left constructors_size.symm]
+  obtain ⟨w, map, heap, obj⟩ := sub.2.1.liveMapped h.size next atCell rfl
+  rw [AddrMap.extend_self] at map
+  cases map
+  change SpecCtorCellRel t (m.extend h.size a) a next ctor at obj
+  obtain ⟨hdr, read, _, _, extent, _, _, _, _, rc⟩ := obj.header
+  exact rel.alloc (obj := .ctor ctor) sub.2.1.frontier growth (by omega)
+    heap ⟨hdr, read, extent, rc, obj⟩
+
 theorem HeapRel.alloc_ctor (rel : HeapRel tables h s m)
     {info : LCNF.CtorInfo} {fields : Array Word32} {xs : Array (Spec.Value .bits32)}
     (fits : Spec.layoutFits .bits32 .leanC info = true)
@@ -110,28 +142,11 @@ theorem HeapRel.alloc_ctor (rel : HeapRel tables h s m)
       (if info.isRef then pure (Spec.alloc h (.ctor (newCtor info xs)))
        else (do pure (h, ← Spec.tag info.cidx)) : Spec.Exec _) = .ok (h', v) ∧
       m.Extends m' ∧ HeapRel tables h' t m' ∧ SpecValueRel m' (.word32 a) v := by
-  have sub := spec_allocCtor_refines rel.constructors info fields xs fits arity count words ok
   by_cases ref : info.isRef
-  · simp only [ref, ↓reduceIte, constructors_size] at sub ⊢
-    obtain ⟨nonempty, tag, size, usize, ssize⟩ := layoutFits_bits32_ref_bounds fits ref
-    have growth := allocateConstructor_nonempty_prefixExtension s t info fields a
-      rel.frontier arity nonempty tag size usize ssize ok
-    obtain ⟨_, alloc, _, _⟩ := allocateConstructor_nonempty_decompose s t info fields a
-      arity nonempty tag size usize ssize ok
-    have fresh := rel.frontier.allocateObject_address alloc
-    let ctor := newCtor info xs
-    let next : Spec.HeapCell .bits32 := { object := .ctor ctor }
-    have atCell : (Spec.alloc (SpecHeap.constructors h) (.ctor ctor)).1[h.size]? = some next := by
-      change ((SpecHeap.constructors h).push next)[h.size]? = some next
-      rw [Array.getElem?_push, ite_eq_left constructors_size.symm]
-    obtain ⟨w, map, heap, obj⟩ := sub.2.1.liveMapped h.size next atCell rfl
-    rw [AddrMap.extend_self] at map
-    cases map
-    change SpecCtorCellRel t (m.extend h.size a) a next ctor at obj
-    obtain ⟨hdr, read, _, _, extent, _, _, _, _, rc⟩ := obj.header
-    exact ⟨_, _, _, rfl, rel.alloc (obj := .ctor ctor) sub.2.1.frontier growth (by omega)
-      heap ⟨hdr, read, extent, rc, obj⟩⟩
-  · simp only [ref] at sub ⊢
+  · obtain ⟨ext, next, val⟩ := rel.alloc_ctor_new fits ref arity count words ok
+    exact ⟨_, _, _, by rw [ite_eq_left ref]; rfl, ext, next, val⟩
+  · have sub := spec_allocCtor_refines rel.constructors info fields xs fits arity count words ok
+    simp only [ref] at sub ⊢
     obtain ⟨bound, eq, _, _, val⟩ := sub
     refine ⟨h, .object (.tagged info.cidx bound), m, ?_, .refl _, ?_, val⟩
     · simp only [Spec.tag, bound, ↓reduceDIte]

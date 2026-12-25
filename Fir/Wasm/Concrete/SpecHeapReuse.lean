@@ -83,6 +83,18 @@ def releaseOnce (r : MemoryState × ReleasedBlockIndex) (a : Word32) (check : Bo
     (descriptors : ClosureDescriptorTable := #[]) : Except ConcreteError (MemoryState × ReleasedBlockIndex) :=
   releaseFuel descriptors (r.1.heapCursor / headerBytes + 1) r a check
 
+/-- `decrementReference` with the list of released blocks. -/
+def releaseMany (r : MemoryState × ReleasedBlockIndex) (a : Word32) (amount : Nat) (check : Bool)
+    (descriptors : ClosureDescriptorTable := #[]) : Except ConcreteError (MemoryState × ReleasedBlockIndex) :=
+  (List.replicate amount a).foldlM (init := r) fun r a => releaseOnce r a check descriptors
+
+/-- `deleteObject` with the list of released blocks. -/
+def deleteIn (r : MemoryState × ReleasedBlockIndex) (a : Word32) : Except ConcreteError (MemoryState × ReleasedBlockIndex) :=
+  (deleteObject r.1 a).map fun s =>
+    match r.1.readLiveHeader a with
+    | .ok hdr => if a == Word32.zero then (s, r.2) else (s, r.2.free a hdr)
+    | .error _ => (s, r.2)
+
 private theorem map_pair {α β ε : Type} (x : Except ε α) (b : β) : (x.map (·, b)).map Prod.fst = x := by cases x <;> rfl
 
 private theorem fold_state {β : Type} {f : MemoryState × β → Word32 → Except ConcreteError (MemoryState × β)}
@@ -132,6 +144,18 @@ theorem releaseFuel_state (descriptors : ClosureDescriptorTable) (fuel : Nat) (r
 theorem releaseOnce_state (r : MemoryState × ReleasedBlockIndex) (a : Word32) (check : Bool) (descriptors : ClosureDescriptorTable) :
     (releaseOnce r a check descriptors).map Prod.fst = decrementReferenceOnce r.1 a check descriptors :=
   releaseFuel_state ..
+
+theorem releaseMany_state (r : MemoryState × ReleasedBlockIndex) (a : Word32) (amount : Nat) (check : Bool)
+    (descriptors : ClosureDescriptorTable) :
+    (releaseMany r a amount check descriptors).map Prod.fst = decrementReference r.1 a amount check descriptors :=
+  fold_state (fun r w => releaseOnce_state r w check descriptors) _ r
+
+theorem deleteIn_state (r : MemoryState × ReleasedBlockIndex) (a : Word32) :
+    (deleteIn r a).map Prod.fst = deleteObject r.1 a := by
+  unfold deleteIn
+  cases deleteObject r.1 a with
+  | error => rfl
+  | ok => simp only [Except.map]; split <;> (try split) <;> rfl
 
 namespace SpecHeap
 open Fir.LeanIR
@@ -314,6 +338,15 @@ theorem Allocates.built {bytes : Nat} {obj : Spec.HeapObject .bits32} (new : All
   have := new.spent
   omega
 
+/-- The object of an allocation, from the relation on the new heap. -/
+theorem Allocates.of_rel {bytes : Nat} {obj : Spec.HeapObject .bits32} (next : HeapRel tables (Spec.alloc h obj).1 t (m.extend h.size a))
+    (growth : s.PrefixExtension t) (fresh : s.heapCursor ≤ a.value) (spent : t.heapCursor = s.heapCursor + bytes) :
+    Allocates tables s t (m.extend h.size a) a bytes obj := by
+  obtain ⟨w, map, heap, cell⟩ := next.live h.size { object := obj } (by simp [Spec.alloc]) rfl
+  rw [AddrMap.extend_self] at map
+  cases map
+  exact ⟨next.frontier, growth, fresh, heap, cell, spent⟩
+
 /-- Blocks stay free when an object is allocated at the frontier. -/
 theorem Blocks.grow (rel : HeapRel tables h s m) (free : Blocks blocks h s m) {bytes : Nat} {obj : Spec.HeapObject .bits32}
     (new : Allocates tables s t (m.extend h.size a) a bytes obj) :
@@ -369,7 +402,7 @@ theorem _root_.Fir.Wasm.Concrete.SpecObjectRel.known {m n : AddrMap} {w w' : Wor
 
 /-- An allocation, in a released block or at the frontier. The premise `ok` describes the operation
 on any related heap. -/
-theorem HeapRel.allocateIn (rel : HeapRel tables h s m) (free : Blocks blocks h s m)
+theorem HeapRel.alloc_in (rel : HeapRel tables h s m) (free : Blocks blocks h s m)
     {op : MemoryState → Except ConcreteError (MemoryState × Word32)} {bytes : Nat} {obj : Spec.HeapObject .bits32}
     (known : ∀ v ∈ obj.fields, ∃ w, SpecObjectRel m w v)
     (ok : ∀ {h₀ s₀ t₀ a₀}, HeapRel tables h₀ s₀ m → h₀.size = h.size → op s₀ = .ok (t₀, a₀) →

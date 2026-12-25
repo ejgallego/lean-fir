@@ -149,4 +149,15 @@ theorem HeapRel.persist (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
   cases ok.symm.trans ok'
   exact result
 
+/-- Released blocks stay free when objects become persistent. -/
+theorem HeapRel.persist_blocks (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
+    (step : Spec.persistAt h.size h v = .ok h') (ok : markPersistent s a tables.descriptors = .ok t)
+    {blocks : ReleasedBlockIndex} (free : Blocks blocks h s m) : Blocks blocks h' t m := by
+  have enough : unmarked h ≤ s.heapCursor / headerBytes + 1 :=
+    Nat.le_trans unmarked_le (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _))
+  obtain ⟨t', ok', _, _, _, result⟩ :=
+    mark_at (I := fun h s => Blocks blocks h s m) h.size Blocks.stable rel free val enough step
+  cases ok.symm.trans ok'
+  exact result
+
 end Fir.Wasm.Concrete.SpecHeap
