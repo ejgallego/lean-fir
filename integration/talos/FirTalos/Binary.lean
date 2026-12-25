@@ -18,6 +18,10 @@ import FirTalos.Binary.LinkerFlow
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement
+import FirTalos.Binary.LinkerSameMemory
+import FirTalos.Binary.LinkerIsShared
+import FirTalos.Binary.LinkerObjectProj
+import FirTalos.Binary.LinkerGetTag
 import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
 import FirTalos.Binary.BinaryNamesPass
