@@ -1,0 +1,410 @@
+import FirTalos.Binary.HostedView
+import FirTalos.Binary.LinkerMutation
+import FirTalos.Binary.HeapMask
+import FirTalos.HostedUpdateSteps
+
+/-!
+# Writes into live objects as operations of the linked module
+
+An operation that changes one live object writes only bytes of that object. The
+same writes on the linked memory give a memory that still mirrors the hosted
+one, and they do not touch the free lists or the panic report.
+-/
+
+set_option autoImplicit false
+namespace FirTalos.Linking
+open Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open Lean Wasm FirTalos.HostedSteps FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps Fir.Compiler.Primitives FirTalos.Resident.Reuse
+
+variable {start g : Nat} {tables : ClosureTables} {h h' : Spec.Heap .bits32} {am : AddrMap}
+
+/-- The bytes of the hosted memory that the linked memory has too. The linked memory can be larger. -/
+def Mine (start : Nat) (s : MemoryState) (x : Nat) : Prop := Own start s.released x ∧ x < s.memory.size
+
+/-- `s'` is `s` except for bytes of one live object. The step may also change nothing. -/
+structure InObject (h : Spec.Heap .bits32) (am : AddrMap) (s s' : MemoryState) : Prop where
+  size : s'.memory.size = s.memory.size
+  cursor : s'.heapCursor = s.heapCursor
+  released : s'.released = s.released
+  bytes : s'.memory = s.memory ∨ ∃ (l : Spec.Location) (c : Spec.HeapCell .bits32) (a : Word32) (hdr : Header),
+    h[l]? = some c ∧ c.live = true ∧ am l = some a ∧ s.readLiveHeader a = .ok hdr ∧
+    ∀ x, x < a.value ∨ a.value + hdr.allocationBytes.toNat ≤ x → s'.memory[x]? = s.memory[x]?
+
+/-- A changed byte belongs to the program, and it is not in the header or the link of a released block. -/
+theorem InObject.away {s s' t : MemoryState} (view : Mirrors start s t) (free : Blocks s.released h s am)
+    (inside : InObject h am s s') {x : Nat}
+    (out : x < start ∨ ∃ b ∈ s.released, b.address.value ≤ x ∧ x < b.address.value + b.bytes) : s'.memory[x]? = s.memory[x]? := by
+  rcases inside.bytes with same | ⟨l, c, a, hdr, cell, live, map, read, frame⟩
+  · rw [same]
+  · refine frame x ?_
+    rcases out with low | ⟨b, mem, lo, hi⟩
+    · have := view.above read; omega
+    · rcases free.live b mem l c a hdr cell live map read with apart | apart <;> dsimp only at apart <;> omega
+
+/-- The hosted memory and the linked memory after the same write. -/
+theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState} {mem' : Mem}
+    (view : StoreView start g a b) (memory : ResidentMemoryRel u b.mem) (mirrors : Mirrors start a.host.runtime.heap u)
+    (rel : HeapRel tables h a.host.runtime.heap am) (free : Blocks a.host.runtime.heap.released h a.host.runtime.heap am)
+    (inside : InObject h am a.host.runtime.heap s') (inside' : InObject h am u u')
+    (shares : Shares (Mine start a.host.runtime.heap) s'.memory u'.memory)
+    (memory' : ResidentMemoryRel u' mem') (valid : u'.FrontierInvariant) (base : heapBase ≤ start) :
+    StoreView start g (replaceHeap a s') { b with mem := mem' } := by
+  have free' : ∀ x, (x < start ∨ ∃ r ∈ a.host.runtime.heap.released, r.address.value ≤ x ∧ x < r.address.value + r.bytes) →
+      u'.memory[x]? = u.memory[x]? := by
+    intro x out
+    rcases inside'.bytes with same | ⟨l, c, w, hdr, cell, live, map, read, frame⟩
+    · rw [same]
+    · obtain ⟨w', map', _, old, readOld, _⟩ := rel.live l c cell live
+      cases map.symm.trans map'
+      have extent : hdr = old := by
+        have own := fun x lo hi => mirrors.own free cell live map readOld (x := x) lo hi
+        have facts := MemoryState.PrefixExtension.readLiveHeader_facts _ w old readOld
+        have again := readLiveHeader_of_bytes_eq (s₂ := u) mirrors.size readOld fun off lo hi =>
+          readByte_of_get (mirrors.bytes off (own off lo (by omega)) (by omega)) (by omega)
+        exact Except.ok.inj (read.symm.trans again)
+      subst extent
+      refine frame x ?_
+      rcases out with low | ⟨r, mem, lo, hi⟩
+      · have := mirrors.above readOld; omega
+      · rcases free.live r mem l c w hdr cell live map readOld with apart | apart <;> dsimp only at apart <;> omega
+  have bytes : ∀ x, (x < start ∨ ∃ r ∈ a.host.runtime.heap.released, r.address.value ≤ x ∧ x < r.address.value + r.bytes) →
+      x < u.memory.size → mem'.bytes x = b.mem.bytes x := by
+    intro x out lt
+    have lt' : x < u'.memory.size := by rw [inside'.size]; exact lt
+    rw [memory'.byte_eq x lt', memory.byte_eq x lt]
+    have := free' x out
+    rw [Array.getElem?_eq_getElem lt, Array.getElem?_eq_getElem lt'] at this
+    exact Option.some.inj this
+  refine ⟨⟨u', memory', ?_⟩, ?_, ?_⟩
+  · exact {
+      bytes := fun x own lt => shares x ⟨by simpa only [replaceHeap, inside.released] using own, by simpa only [replaceHeap, inside.size] using lt⟩
+      size := by
+        have := mirrors.size
+        simp only [replaceHeap, inside.size, inside'.size]; exact this
+      cursor := by simp only [replaceHeap, inside.cursor, inside'.cursor]; exact mirrors.cursor
+      frontier := valid
+      low := fun x lt v got => mirrors.low x lt v (by rwa [← inside.away mirrors free (.inl lt)])
+      aligned := mirrors.aligned
+      least := fun r mem => mirrors.least r (by simpa only [replaceHeap, inside.released] using mem) }
+  · have top : 65536 ≤ u.memory.size := by
+      have pos := rel.cursorPos
+      have := mirrors.frontier.cursorInBounds
+      rw [mirrors.cursor] at this
+      have pages := memory.size_eq
+      simp only [wasmPageBytes] at pages
+      omega
+    have small := view.lists.fits
+    simp only [replaceHeap, inside.cursor, inside.released]
+    have word {n : Nat} (lt : n < UInt32.size) (out : ∀ k, n ≤ k → k < n + 4 → (k < start ∨
+        ∃ r ∈ a.host.runtime.heap.released, r.address.value ≤ k ∧ k < r.address.value + r.bytes) ∧ k < u.memory.size) :
+        mem'.read32 (UInt32.ofNat n) = b.mem.read32 (UInt32.ofNat n) :=
+      read32_congr lt fun k lo hi => bytes k (out k lo hi).1 (out k lo hi).2
+    have within : ∀ r ∈ a.host.runtime.heap.released, r.address.value + r.bytes ≤ u.memory.size ∧
+        r.address.value + r.bytes < UInt32.size ∧ 36 ≤ r.bytes := fun r mem => by
+      have low := (view.lists.dead r mem).limit
+      have := mirrors.frontier.cursorInBounds
+      rw [mirrors.cursor] at this
+      have : 36 ≤ r.bytes := view.lists.least r mem
+      omega
+    refine ⟨small, fun r mem => (view.lists.dead r mem).congr (Nat.le_refl _) fun i lt => ?_, view.lists.least, view.lists.apart,
+      fun i lt => ?_⟩
+    · have := within r mem
+      exact word (by omega) fun k lo hi => ⟨.inr ⟨r, mem, by omega, by omega⟩, by omega⟩
+    · have table : mem'.read32 (entryAt i) = b.mem.read32 (entryAt i) := by
+        have : heapBase = 1024 := rfl
+        have : UInt32.size = 4294967296 := rfl
+        exact word (by omega) fun k lo hi => ⟨.inl (by omega), by omega⟩
+      rw [table]
+      refine (view.lists.chain i lt).congr fun r mem => ?_
+      have mem := (List.mem_filter.mp mem).1
+      have := within r mem
+      have : headerBytes = 32 := rfl
+      exact word (by omega) fun k lo hi => ⟨.inr ⟨r, mem, by omega, by omega⟩, by omega⟩
+  · simpa only [replaceHeap, inside.cursor] using view.frontier
+
+/-! ## One write in both memories -/
+
+/-- A write that only depends on, and only changes, the bytes from `lo` to `hi`. -/
+def Writes (lo hi : Nat) (write : LinearMemory → Except MemoryError LinearMemory) : Prop :=
+  ∀ {P : Nat → Prop}, (∀ x, lo ≤ x → x < hi → P x) → Carries P write
+
+variable {s u : MemoryState}
+
+theorem Mirrors.sameHeader (mirrors : Mirrors start s u) (free : Blocks s.released h s am) {l : Spec.Location}
+    {c : Spec.HeapCell .bits32} {a : Word32} {hdr : Header} (cell : h[l]? = some c) (live : c.live = true)
+    (map : am l = some a) (read : s.readLiveHeader a = .ok hdr) : u.readLiveHeader a = .ok hdr := by
+  have facts := MemoryState.PrefixExtension.readLiveHeader_facts _ a hdr read
+  exact readLiveHeader_of_bytes_eq mirrors.size read fun off lo hi =>
+    readByte_of_get (mirrors.bytes off (mirrors.own free cell live map read lo (by omega)) (by omega)) (by omega)
+
+/-- A write into a live object also succeeds in the linked memory, with the same effect. -/
+theorem Mirrors.write (mirrors : Mirrors start s u) (rel : HeapRel tables h s am) (free : Blocks s.released h s am) {l : Spec.Location}
+    {c : Spec.HeapCell .bits32} {a : Word32} {hdr : Header} (cell : h[l]? = some c) (live : c.live = true)
+    (map : am l = some a) (read : s.readLiveHeader a = .ok hdr) {write : LinearMemory → Except MemoryError LinearMemory}
+    (writes : Writes a.value (a.value + hdr.allocationBytes.toNat) write) {r : LinearMemory} (ran : write s.memory = .ok r) :
+    ∃ r', write u.memory = .ok r' ∧ InObject h am s { s with memory := r } ∧ InObject h am u { u with memory := r' } ∧
+      Shares (Mine start s) r r' ∧ MemoryState.FrontierInvariant { u with memory := r' } := by
+  have facts := MemoryState.PrefixExtension.readLiveHeader_facts _ a hdr read
+  obtain ⟨_, read', limit, _⟩ := rel.at_live cell live map
+  cases read.symm.trans read'
+  have mine : ∀ x, a.value ≤ x → x < a.value + hdr.allocationBytes.toNat → Mine start s x := fun x lo hi =>
+    ⟨mirrors.own free cell live map read lo hi, by omega⟩
+  obtain ⟨r', ran', shares, _⟩ := writes mine (fun x own => mirrors.bytes x own.1 own.2) ran
+  obtain ⟨_, again, _, keeps⟩ := writes (P := fun x => a.value ≤ x ∧ x < a.value + hdr.allocationBytes.toNat)
+    (fun x lo hi => ⟨lo, hi⟩) (fun _ _ => rfl) ran
+  cases ran.symm.trans again
+  obtain ⟨_, again', _, keeps'⟩ := writes (P := fun x => a.value ≤ x ∧ x < a.value + hdr.allocationBytes.toNat)
+    (fun x lo hi => ⟨lo, hi⟩) (fun _ _ => rfl) ran'
+  cases ran'.symm.trans again'
+  have frame {m m' : LinearMemory} (keeps : KeepsPrivate (fun x => a.value ≤ x ∧ x < a.value + hdr.allocationBytes.toNat) m m')
+      (x : Nat) (out : x < a.value ∨ a.value + hdr.allocationBytes.toNat ≤ x) : m'[x]? = m[x]? :=
+    keeps.same x (by omega)
+  refine ⟨r', ran', ⟨keeps.size, rfl, rfl, .inr ⟨l, c, a, hdr, cell, live, map, read, frame keeps⟩⟩,
+    ⟨keeps'.size, rfl, rfl, .inr ⟨l, c, a, hdr, cell, live, map, mirrors.sameHeader free cell live map read, frame keeps'⟩⟩,
+    shares, ?_⟩
+  have old := mirrors.frontier
+  have size := keeps'.size
+  exact ⟨old.cursorAligned, by simp only [size]; exact old.cursorInBounds, fun x lo hi => by
+    simp only [size] at hi
+    exact (frame keeps' x (.inr (by have := mirrors.cursor; simp only at lo; omega))).trans (old.unusedZero x lo hi)⟩
+
+/-! ## Operations that write -/
+
+/-- On a justified call, `f` writes into one live object, with the same effect in both memories. -/
+def Mutates (start : Nat) (op : Fir.Wasm.RuntimeOp) (f : HostFn Host) : Prop :=
+  ∀ {tables h am} {a : Store Host} {u : MemoryState} {args : List Value},
+    HeapRel tables h a.host.runtime.heap am → HeapRel tables h u am →
+    Blocks a.host.runtime.heap.released h a.host.runtime.heap am → Mirrors start a.host.runtime.heap u →
+    Fine tables h am a args op →
+    ∃ vs s' u', f.invoke a args = .Return vs (replaceHeap a s') ∧
+      f.invoke (replaceHeap a u) args = .Return vs (replaceHeap a u') ∧
+      InObject h am a.host.runtime.heap s' ∧ InObject h am u u' ∧
+      Shares (Mine start a.host.runtime.heap) s'.memory u'.memory ∧ u'.FrontierInvariant
+
+/-- What a write needs of the relation between the two stores. -/
+structure Writing (R : Store Host → Store Unit → Prop) (ends : Store Host → Prop) (start g : Nat) : Prop
+    extends Reading R ends start g where
+  base : heapBase ≤ start
+  /-- The rest of the relation does not depend on the contents of the objects. -/
+  replace : ∀ {a b s' mem}, R a b → StoreView start g (replaceHeap a s') { b with mem := mem } →
+    R (replaceHeap a s') { b with mem := mem }
+
+/-- The two memories are equal, and the rest of the linked store is that of `b`. -/
+def SameAs (b : Store Unit) (x : Store Host) (y : Store Unit) : Prop :=
+  ResidentMemoryRel x.host.runtime.heap y.mem ∧ ∃ mem, y = { b with mem := mem }
+
+variable {V : Type} {m n : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
+  {full : Store Unit → Prop} {ends : Store Host → Prop} {z : Shape} {k : Nat} {imp : ImportDecl} {op : Fir.Wasm.RuntimeOp}
+  {f : HostFn Host} {code : Program}
+
+/-- A helper that is right for equal memories is right for the relation of the linked module. -/
+theorem operation_write (mutates : Mutates start op f) (writing : Writing R ends start g)
+    (imported : m.imports[k]? = some imp) (host : env.funcs[k]? = some (CallGuard.strict.wrap op f))
+    (helper : ∀ b₀, Operation m n (withHost env k f) (SameAs b₀) view full (fun _ => False) z k code) :
+    Operation m n env R view full ends z k code where
+  returns {a a' b s s' t fuel} rel more done := by
+    obtain ⟨vs, invoked, rfl⟩ := execOne_host imported host done
+    obtain ⟨⟨tables, h, am, mem, fine⟩, raw⟩ := strict_return invoked
+    have store := writing.store rel
+    obtain ⟨u, same, mirrors⟩ := store.memory
+    obtain ⟨_, s', u', first, again, inside, inside', shares, valid⟩ :=
+      mutates mem.1 (mirrors.heapRel mem.1 mem.2) mem.2 mirrors fine
+    cases first.symm.trans raw
+    refine ((helper b).returns (a := replaceHeap a u) (b := b) ⟨same, b.mem, rfl⟩ more
+      (execOne_host_eq imported (withHost_at host) again)).imp ?_ id
+    rintro ⟨_, t', ⟨same', mem', rfl⟩, more', walk⟩
+    exact ⟨_, t', writing.replace rel (store.write same mirrors mem.1 mem.2 inside inside' shares same' valid writing.base),
+      more', walk⟩
+  traps _ _ done ended := by
+    rcases strict_trap (execOne_host_trap imported host done) with rfl | ⟨⟨tables, h, am, mem, fine⟩, raw⟩
+    · exact absurd ended (writing.refusal _)
+    · rename_i rel _
+      obtain ⟨u, same, mirrors⟩ := (writing.store rel).memory
+      obtain ⟨_, _, _, first, _⟩ := mutates mem.1 (mirrors.heapRel mem.1 mem.2) mem.2 mirrors fine
+      cases first.symm.trans raw
+
+/-! ## Writes into constructors -/
+
+theorem writes_byte {lo hi p : Nat} {v : UInt8} (low : lo ≤ p) (high : p + 1 ≤ hi) : Writes lo hi (·.writeByte p v) :=
+  fun inside => carries_byte v (inside p low (by omega))
+
+theorem writes_word {lo hi p : Nat} {v : UInt32} (low : lo ≤ p) (high : p + 4 ≤ hi) : Writes lo hi (·.writeUInt32 p v) :=
+  fun inside => carries_word v fun i lt => inside (p + i) (by omega) (by omega)
+
+theorem writes_half {lo hi p : Nat} {v : UInt16} (low : lo ≤ p) (high : p + 2 ≤ hi) : Writes lo hi (·.writeUInt16 p v) :=
+  fun inside => Carries.bind (carries_byte _ (inside p low (by omega))) (carries_byte _ (inside (p + 1) (by omega) (by omega)))
+
+theorem writes_long {lo hi p : Nat} {v : UInt64} (low : lo ≤ p) (high : p + 8 ≤ hi) : Writes lo hi (·.writeUInt64 p v) :=
+  fun inside => Carries.bind (carries_word _ fun i lt => inside (p + i) (by omega) (by omega))
+    (carries_word _ fun i lt => inside (p + 4 + i) (by omega) (by omega))
+
+theorem writes_words {lo hi p : Nat} {vs : List UInt32} (low : lo ≤ p) (high : p + 4 * vs.length ≤ hi) :
+    Writes lo hi (·.writeUInt32s p vs) :=
+  fun inside => carries_words vs fun i lt => inside (p + i) (by omega) (by omega)
+
+/-- `run` finds the header of a constructor and writes inside of this object. -/
+def WritesCtor (a : Word32) (run : MemoryState → Except ConcreteError MemoryState) : Prop :=
+  ∀ hdr : Header, headerBytes + target.semanticSlotBytes * (hdr.aux1.toNat + hdr.aux2.toNat) + hdr.aux3.toNat ≤
+      hdr.allocationBytes.toNat →
+    ∃ write, ∀ {s t}, readConstructorHeader s a = .ok hdr → run s = .ok t →
+      Writes a.value (a.value + hdr.allocationBytes.toNat) write ∧ ∃ r, write s.memory = .ok r ∧ t = { s with memory := r }
+
+theorem Mirrors.writeCtor (mirrors : Mirrors start s u) (rel : HeapRel tables h s am) (rel' : HeapRel tables h u am)
+    (free : Blocks s.released h s am) {a : Word32} {v : Spec.Value .bits32}
+    {f : Spec.Constructor .bits32 → Spec.Exec (Spec.Constructor .bits32)} (val : SpecValueRel am (.word32 a) v)
+    (step : Spec.modifyCtor h v f = .ok h') {run : MemoryState → Except ConcreteError MemoryState} (writes : WritesCtor a run)
+    {s' u' : MemoryState} (ran : run s = .ok s') (ran' : run u = .ok u') :
+    InObject h am s s' ∧ InObject h am u u' ∧ Shares (Mine start s) s'.memory u'.memory ∧ u'.FrontierInvariant := by
+  obtain ⟨l, c, k, k', rfl, cell, live, _, obj, _, rfl⟩ := spec_modifyCtor_decompose step
+  cases val with
+  | heap _ _ map _ =>
+    obtain ⟨hdr, read, _⟩ := rel.at_live cell live map
+    have ext := rel.ctor_extent cell live map obj read
+    have ext' := rel'.ctor_extent cell live map obj (mirrors.sameHeader free cell live map read)
+    obtain ⟨write, spec⟩ := writes hdr ext.fields
+    obtain ⟨inside, r, wrote, rfl⟩ := spec ext.read ran
+    obtain ⟨_, r', wrote', rfl⟩ := spec ext'.read ran'
+    obtain ⟨_, again, one, two, shares, valid⟩ := mirrors.write rel free cell live map read inside wrote
+    cases wrote'.symm.trans again
+    exact ⟨one, two, shares, valid⟩
+
+theorem lifted {x : Except MemoryError LinearMemory} {r : LinearMemory} (ok : liftMemory x = .ok r) : x = .ok r := by
+  cases x with
+  | error e => simp [liftMemory] at ok
+  | ok y => simpa [liftMemory] using ok
+
+theorem writes_objectField {a w : Word32} {i : Nat} : WritesCtor a (writeObjectField · a i w) := by
+  intro hdr room
+  refine ⟨fun m => m.writeUInt32 (objectFieldAddress a.value i) (UInt32.ofNat w.value), fun {s t} read ran => ?_⟩
+  simp only [writeObjectField, readObjectField, read, bind, Except.bind, pure, Except.pure] at ran
+  by_cases lt : i < hdr.aux1.toNat
+  · simp only [lt, ↓reduceIte] at ran
+    split at ran
+    · cases ran
+    split at ran
+    · cases ran
+    next r wrote =>
+    cases ran
+    exact ⟨writes_word (by simp only [objectFieldAddress]; omega)
+      (by simp only [objectFieldAddress, target] at room ⊢; omega), r, lifted wrote, rfl⟩
+  · simp [lt, throw, throwThe, MonadExceptOf.throw] at ran
+
+theorem writes_tag {a : Word32} {tag : Nat} : WritesCtor a (writeTag · a tag) := by
+  intro hdr room
+  refine ⟨fun m => { hdr with aux0 := UInt32.ofNat tag }.write m a, fun {s t} read ran => ?_⟩
+  simp only [writeTag, read, uint32Field, bind, Except.bind, pure, Except.pure] at ran
+  by_cases fits : tag < UInt32.size
+  · simp only [fits, ↓reduceIte] at ran
+    split at ran
+    · cases ran
+    next r wrote =>
+    cases ran
+    refine ⟨writes_words (Nat.le_refl _) ?_, r, lifted wrote, rfl⟩
+    have : headerBytes = 32 := rfl
+    simp only [Header.words, List.length_cons, List.length_nil]
+    omega
+  · simp [fits] at ran
+
+theorem writes_scalar {a : Word32} {slot off n : Nat} {put : LinearMemory → Nat → Except MemoryError LinearMemory}
+    (inside : ∀ {lo hi p}, lo ≤ p → p + n ≤ hi → Writes lo hi (put · p)) :
+    WritesCtor a (fun s => do
+      let header ← readConstructorHeader s a
+      let address ← scalarFieldAddress a header slot off n
+      let memory ← liftMemory (put s.memory address)
+      return { s with memory }) := by
+  intro hdr room
+  refine ⟨fun m => put m (a.value + headerBytes + target.semanticSlotBytes * slot + off), fun {s t} read ran => ?_⟩
+  simp only [read, bind, Except.bind, pure, Except.pure] at ran
+  split at ran
+  · cases ran
+  next p at_ =>
+  split at ran
+  · cases ran
+  next r wrote =>
+  cases ran
+  unfold scalarFieldAddress at at_
+  by_cases eq : slot = hdr.aux1.toNat + hdr.aux2.toNat
+  · by_cases fit : off + n ≤ hdr.aux3.toNat
+    · simp only [eq, fit, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at at_
+      subst eq
+      subst at_
+      exact ⟨inside (by omega) (by omega), r, lifted wrote, rfl⟩
+    · simp [eq, fit, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at at_
+  · simp [eq, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at at_
+
+theorem writes_scalarField {a : Word32} {slot off : Nat} {c : ConcreteValue} {ty : ScalarType} :
+    WritesCtor a (writeScalarField · a slot off c ty) := by
+  unfold writeScalarField
+  split
+  · exact writes_scalar (n := 1) (put := fun m p => m.writeByte p _) writes_byte
+  · exact writes_scalar (n := 2) (put := fun m p => m.writeUInt16 p _) writes_half
+  · exact writes_scalar (n := 4) (put := fun m p => m.writeUInt32 p _) writes_word
+  · exact writes_scalar (n := 8) (put := fun m p => m.writeUInt64 p _) writes_long
+  · exact writes_scalar (n := 4) (put := fun m p => m.writeUInt32 p _) writes_word
+  · exact writes_scalar (n := 8) (put := fun m p => m.writeUInt64 p _) writes_long
+  · intro hdr _; exact ⟨fun _ => .error (.unknownObjectKind 0), fun _ ran => by cases ran⟩
+
+theorem mutates_objectSet {i : Nat} {kind : Fir.Wasm.AbiKind} : Mutates start (.objectSet i kind) (objectSetFn i kind) := by
+  rintro tables h am a u _ rel rel' free mirrors ⟨w, v, y, x, h', rfl, val, field, step⟩
+  obtain ⟨s', ran, _⟩ := rel.oset val field step
+  obtain ⟨u', ran', _⟩ := rel'.oset val field step
+  refine ⟨[], s', u', ?_, ?_, mirrors.writeCtor rel rel' free val step writes_objectField ran ran'⟩
+  · simp [objectSetFn, objectSetStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran, replaceHeap]
+  · simp [objectSetFn, objectSetStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran', replaceHeap]
+
+theorem mutates_setTag {tag : Nat} (fits : tag < UInt32.size) : Mutates start (.setTag tag) (setTagFn tag) := by
+  rintro tables h am a u _ rel rel' free mirrors ⟨w, v, h', rfl, val, step⟩
+  obtain ⟨s', ran, _⟩ := rel.setTag val fits step
+  obtain ⟨u', ran', _⟩ := rel'.setTag val fits step
+  refine ⟨[], s', u', ?_, ?_, mirrors.writeCtor rel rel' free val step writes_tag ran ran'⟩
+  · simp [setTagFn, setTagStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran, replaceHeap]
+  · simp [setTagFn, setTagStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran', replaceHeap]
+
+theorem scalarSet_invoke {a : Store Host} {w : Word32} {c : ConcreteValue} {x : Spec.ScalarValue .bits32} {slot off : Nat}
+    {t : MemoryState} (scalar : SpecValueRel am c (.scalar x))
+    (ran : writeScalarField a.host.runtime.heap w slot off c x.type = .ok t) :
+    (scalarSetFn slot off (scalarKind x.type).abiKind).invoke a [objectArg w, physicalOfLane c.toLaneValue] =
+      .Return [] (replaceHeap a t) := by
+  cases scalar with
+  | usize n => simp [writeScalarField, Spec.ScalarValue.type] at ran
+  | _ =>
+    simp only [writeScalarField, Spec.ScalarValue.type] at ran
+    simp only [scalarSetFn, scalarSetStep, objectArg, clearFailure, Spec.ScalarValue.type, scalarKind, BoxedScalarKind.abiKind,
+      ConcreteValue.toLaneValue, physicalOfLane, Word32.ofUInt32_ofNat_value, ran, replaceHeap]
+
+theorem mutates_scalarSet {slot off : Nat} {kind : Fir.Wasm.AbiKind} :
+    Mutates start (.scalarSet slot off kind) (scalarSetFn slot off kind) := by
+  rintro tables h am a u _ rel rel' free mirrors ⟨w, v, c, x, h', rfl, val, scalar, rfl, step⟩
+  obtain ⟨s', ran, _⟩ := rel.sset val scalar step
+  obtain ⟨u', ran', _⟩ := rel'.sset val scalar step
+  exact ⟨[], s', u', scalarSet_invoke scalar ran, scalarSet_invoke (a := replaceHeap a u) scalar ran',
+    mirrors.writeCtor rel rel' free val step writes_scalarField ran ran'⟩
+
+/-! ## The linked operations -/
+
+theorem SameAs.write {b₀ b : Store Unit} {a : Store Host} {t : MemoryState} {mem : Mem} (rel : SameAs b₀ a b)
+    (memory : ResidentMemoryRel t mem) : SameAs b₀ (replaceHeap a t) { b with mem := mem } := by
+  obtain ⟨_, _, rfl⟩ := rel
+  exact ⟨memory, mem, rfl⟩
+
+theorem operation_objectSet_linked {i ordinal index : Nat} {field : Fir.Wasm.AbiKind} {sm : Fir.Wasm.Module}
+    {f' : Fir.Wasm.Function} {g' : Wasm.Function} (writing : Writing R ends start g) (closed : n.imports = [])
+    (emitted : Emitted n) (function : Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.objectSet index field) = .ok f')
+    (adapted : FirTalos.function sm f' = .ok g') (found : n.funcs[i]? = some g') (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.objectSet index field) (objectSetFn index field))) :
+    Operation m n env R view full ends z k [.call i] :=
+  operation_write mutates_objectSet writing imported host fun _ =>
+    operation_objectSet (fun rel => rel.1) (fun rel _ => rel.write) (fun _ _ no => no) closed emitted function adapted found
+      imported (withHost_at host)
+
+theorem operation_scalarSet_linked {i ordinal width off : Nat} {field : Fir.Wasm.AbiKind} {sm : Fir.Wasm.Module}
+    {f' : Fir.Wasm.Function} {g' : Wasm.Function} (writing : Writing R ends start g) (closed : n.imports = [])
+    (emitted : Emitted n) (function : Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.scalarSet width off field) = .ok f')
+    (adapted : FirTalos.function sm f' = .ok g') (found : n.funcs[i]? = some g') (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.scalarSet width off field) (scalarSetFn width off field))) :
+    Operation m n env R view full ends z k [.call i] :=
+  operation_write mutates_scalarSet writing imported host fun _ =>
+    operation_scalarSet (fun rel => rel.1) (fun rel _ => rel.write) (fun _ _ no => no) closed emitted function adapted found
+      imported (withHost_at host)
+
+end FirTalos.Linking
