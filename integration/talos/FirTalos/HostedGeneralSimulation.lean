@@ -26,18 +26,17 @@ structured hosted machine (`hostedModel services`).
   - `.box` (tagged AND heap-allocated scalar boxing with both success & exhaustion cut)
   - internal regular direct `.fap` calls (multi-frame stack entry, pre-tail-call lowering)
   - `.reset`, `.reuse` (discharged via `.sourceFault`)
+  - `.pap` and `.fvar` cannot be reached under the current ownership checker.
 - `.inc`, `.dec` (both persistent elision AND non-persistent sticky RC)
 - `.del`, `.oset`, `.uset`, `.sset`, `.setTag` (all 5 exclusive mutation & shallow-delete ops)
 - `.cases` (`scalarUInt8` and `objectTag` via `getTag`, arbitrary normalized arms)
 - `.jp` and `.jmp` (direct `.block`/`.br` join-point lowering & parameter transfer!)
 
 ### Remaining semantic cases
-1. `partialApply`: `.let` with `.pap f args` (compatible with `CodeImage.advance_pap`)
-2. `closureApply`: `.let` with `.fvar x args` (compatible with `CodeImage.advanceUnder`/`advanceSaturated`)
-3. `cachedCall`: `.let` with nullary `.fap callee #[]` (compatible with `CodeImage.advanceCacheHit`/`advanceCacheMiss`)
-4. `externalCall`: `.let` with `.fap callee args` targeting `.extern attr` (`oracle`/`PrimitiveTable`/`panicCore`)
-5. `internalCallFallback`: nonempty `.code` `.fap` outside direct regular `GeneralInternalFuncEntry`
-6. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
+1. `cachedCall`: `.let` with nullary `.fap callee #[]` (compatible with `CodeImage.advanceCacheHit`/`advanceCacheMiss`)
+2. `externalCall`: `.let` with `.fap callee args` targeting `.extern attr` (`oracle`/`PrimitiveTable`/`panicCore`)
+3. `internalCallFallback`: nonempty `.code` `.fap` outside direct regular `GeneralInternalFuncEntry`
+4. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
 
 ### Architectural alignment (v3 — Claude review + Astra integration):
 - **Pre-tail-call base theorem (`general_refines_artifact`):** `general_refines_artifact`
@@ -720,21 +719,7 @@ structure OpenStepObligations
   internalFunc? : ∀ (d : Spec.Decl) (body : Spec.Code),
     d ∈ mod.program.decls → d.value = .code body →
     Option (GeneralInternalFuncEntry mod art caches closureCands d body)
-  /-- 1. Closure allocation (`.pap f args`; plugs into `CodeImage.advance_pap`). -/
-  partialApply :
-    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (f : Name) (args : Array Spec.Arg) (tail : Spec.Code),
-      st.body = .let d tail → d.value = .pap f args →
-      Nonempty (GeneralStepOutcome st)
-  /-- 2. Closure application (`.fvar x args`; plugs into `CodeImage.advanceUnder`/`advanceSaturated`). -/
-  closureApply :
-    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (x : FVarId) (args : Array Spec.Arg) (tail : Spec.Code),
-      st.body = .let d tail → d.value = .fvar x args → args.isEmpty = false →
-      Nonempty (GeneralStepOutcome st)
-  /-- 3. Lazy nullary constant cache (`closedLazy` `CachedExport` hit/miss; plugs into
+  /-- 1. Lazy nullary constant cache (`closedLazy` `CachedExport` hit/miss; plugs into
       `CodeImage.advanceCacheHit`/`advanceCacheMiss`). -/
   cachedCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -742,7 +727,7 @@ structure OpenStepObligations
       (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
       st.body = .let d tail → d.value = .fap callee #[] →
       Nonempty (GeneralStepOutcome st)
-  /-- 4. External / primitive / `panicCore` `.fap` calls (host `oracle` / `PrimitiveTable`). -/
+  /-- 2. External / primitive / `panicCore` `.fap` calls (host `oracle` / `PrimitiveTable`). -/
   externalCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
@@ -751,7 +736,7 @@ structure OpenStepObligations
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
       mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
       Nonempty (GeneralStepOutcome st)
-  /-- 5. Non-direct internal `.fap` fallback (non-regular `initClass`, erased/void let or
+  /-- 3. Non-direct internal `.fap` fallback (non-regular `initClass`, erased/void let or
       return types, erased-param coercions, or declarations absent from `internalFunc?`). -/
   internalCallFallback :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -769,7 +754,7 @@ structure OpenStepObligations
           ImpureType.ofExpr? p.type = some .erased ∧ st.sc.arg a ≠ .ok .erased)) →
       Nonempty (GeneralStepOutcome st)
 
-  /-- 6. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
+  /-- 4. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
   customFrameReturn :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
@@ -3438,18 +3423,8 @@ theorem general_step
                     Nat.add_le_add_left hSmallBound heapBase
                   have hW : heapBase + floorBytes ≤ wordModulus := by decide
                   omega)
-      | pap f args =>
-          exact openObs.partialApply st d f args tail hBody hVal
-      | fvar x args =>
-          cases hEmptyArgs : args.isEmpty with
-          | false => exact openObs.closureApply st d x args tail hBody hVal hEmptyArgs
-          | true =>
-              -- Vacuous under `Spec.Check`: `.fvar x #[]` fails `!xs.isEmpty`!
-              exfalso
-              unfold Spec.Check.letDecl at hLetChk; rw [hVal] at hLetChk
-              obtain ⟨_, hReq, _⟩ := validator_bind_ok hLetChk
-              unfold Spec.Check.requireThat at hReq
-              simp [hEmptyArgs] at hReq
+      | pap _ _ | fvar _ _ =>
+          simp [Spec.RC.KeptProducer, hVal] at hProducer
       | fap callee args =>
           cases hEmptyArgs : args.isEmpty with
           | true =>

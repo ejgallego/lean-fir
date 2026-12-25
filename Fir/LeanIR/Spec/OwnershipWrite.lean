@@ -172,7 +172,7 @@ theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ fund}
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
-  refine ⟨keptProducer_of_type ty (by simp),?_⟩
+  refine ⟨keptProducer_of_type ty (by simp) (by rw [rhs]; trivial),?_⟩
   intro pre p
   cases loc : v.loc? with
   | none =>

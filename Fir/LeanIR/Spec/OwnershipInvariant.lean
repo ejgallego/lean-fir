@@ -17,24 +17,31 @@ def Steps (tier : Bool) (m : Module) (base : List Location) (later : State a →
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
       ∀ next, step m p o s = .inr next → later next dst
 
-/-- The ownership checker rejects an erased destination for these producers.
-A value read from a field, for example, must already have the representation
-used by the continuation. -/
+/-- The ownership checker accepts direct calls only. This fact must survive
+calls, returns and jumps to checked continuations. -/
+@[simp] def DirectProducer : LCNF.LetValue .impure → Prop
+  | .pap .. | .fvar .. => False
+  | _ => True
+
+/-- A checked binding cannot introduce a closure operation. For producers
+which require a kept destination, the checker also ensures that the
+continuation receives the original value. -/
 def KeptProducer (d : LCNF.LetDecl .impure) : Prop :=
   match d.value with
   | .lit _ | .ctor .. | .box .. | .oproj .. =>
       ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void
-  | _ => True
+  | other => DirectProducer other
 
 theorem keptProducer_of_type {d : LCNF.LetDecl .impure}
-    (ty : ImpureType.ofExpr? d.type = some t) (kept : t ≠ .erased ∧ t ≠ .void) :
+    (ty : ImpureType.ofExpr? d.type = some t) (kept : t ≠ .erased ∧ t ≠ .void)
+    (direct : DirectProducer d.value) :
     KeptProducer d := by
   have all : ∀ u, ImpureType.ofExpr? d.type = some u → u ≠ .erased ∧ u ≠ .void := by
     intro u h
     cases ty.symm.trans h
     exact kept
   unfold KeptProducer
-  cases d.value <;> first | exact all | trivial
+  cases eq : d.value <;> first | exact all | rw [eq] at direct; exact direct
 
 /-- On a successful return, `checkedValue` preserves the local. A failing
 representation guard has no successful outcome to preserve. -/

@@ -142,7 +142,7 @@ theorem exposeField {d : LCNF.LetDecl .impure} (soft : tier = true)
   have ct : ctorAt rt.heap (.object (.heap i)) = .ok b := by
     simp [ctorAt,Value.loc?,need,live_of old live,obj,Bind.bind,Except.bind,pure,Except.pure]
   apply readyWith
-  refine ⟨keptProducer_of_type ty small,?_⟩
+  refine ⟨keptProducer_of_type ty small (by rw [rhs]; trivial),?_⟩
   intro pre p
   by_cases shape : ReadShape rt.heap (.object (.heap i)) t d.value
   · rw [rhs] at shape

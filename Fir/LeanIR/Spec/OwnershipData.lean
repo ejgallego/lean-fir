@@ -52,7 +52,9 @@ theorem keptProducer_of_leaf {h g : Heap a} {sc : Scope a} {γ : Locals a} {v : 
   by_cases erase : u = .erased ∨ u = .void
   · rw [ck.erased_eq erase] at rule
     simp [KeptProducer,leaf_erased rule]
-  · exact keptProducer_of_type ty (not_or.mp erase)
+  · apply keptProducer_of_type ty (not_or.mp erase)
+    generalize d.value = val at rule ⊢
+    cases rule <;> trivial
 
 theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
     (rhs : Atomic a m Γ d t) (tail : Body R m result (bind Γ d t) k J) :
@@ -174,7 +176,7 @@ theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     congrArg ((d.fvarId,v) :: ·) (eq.trans same.symm)
   have next : Models (locals σ base).owned (bind Δ d .object) δ' := post.own _ rfl
   apply ready
-  refine ⟨keptProducer_of_type ty (by simp),?_⟩
+  refine ⟨keptProducer_of_type ty (by simp) (by rw [rhs]; trivial),?_⟩
   intro _ p
   refine ⟨cut (δ' ++ σ),.data (.ctor rhs ty ref layout size (extendArgs ops σ)
     (by simpa using all) (stack.dest next align) (locals δ (locals σ base).owned) ?_ ?_),?_⟩

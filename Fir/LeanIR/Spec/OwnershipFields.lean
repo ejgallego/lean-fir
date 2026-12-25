@@ -421,7 +421,7 @@ theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
-  refine ⟨keptProducer_of_type ty (by simp),?_⟩
+  refine ⟨keptProducer_of_type ty (by simp) rhs.direct,?_⟩
   intro pre p
   by_cases ok : ReadShape rt.heap v (.scalar stp) e.value
   · obtain ⟨w,val,run⟩ := scalar_run (m := m) (p := p) (fr := fr) (k := k) rhs ty op.lookup ok

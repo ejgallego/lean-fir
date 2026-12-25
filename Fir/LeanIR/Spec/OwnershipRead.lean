@@ -14,6 +14,9 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier} {J :
 def ScalarRead (d : LCNF.LetDecl .impure) (x : FVarId) :=
   (∃ i, d.value = .uproj i x) ∨ (∃ i off, d.value = .sproj i off x) ∨ d.value = .unbox x
 
+theorem ScalarRead.direct (rhs : ScalarRead d x) : DirectProducer d.value := by
+  rcases rhs with ⟨_,eq⟩ | ⟨_,_,eq⟩ | eq <;> rw [eq] <;> trivial
+
 theorem continue_value {v : Value a} {out : State a} (small : t ≠ .erased ∧ t ≠ .void)
     (run : continueLet st sc x t k v = .ok out) :
     HasType v t ∧ out = {st with control := .code (boundScope sc x v) k} := by
@@ -118,7 +121,7 @@ theorem scalar {stp : ScalarType}
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
-  refine ⟨keptProducer_of_type ty (by simp),?_⟩
+  refine ⟨keptProducer_of_type ty (by simp) rhs.direct,?_⟩
   intro pre p
   by_cases ok : ReadShape rt.heap v (.scalar stp) d.value
   · obtain ⟨w,val,run⟩ := scalar_run (m := m) (p := p) (fr := fr) (k := k) rhs ty op.lookup ok
@@ -145,7 +148,7 @@ theorem projectAt {fund} (soft : tier = true) (rhs : d.value = .oproj i x)
     Ready R m base ⟨.code sc (.let d k),fr,rt⟩ (cut (γ ++ σ)) := by
   have op := operand read eq
   apply readyWith
-  refine ⟨keptProducer_of_type ty small,?_⟩
+  refine ⟨keptProducer_of_type ty small (by rw [rhs]; trivial),?_⟩
   intro pre p
   by_cases ok : ReadShape rt.heap v t d.value
   · rw [rhs] at ok
