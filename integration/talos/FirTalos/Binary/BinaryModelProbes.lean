@@ -42,6 +42,9 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 #print axioms FirTalos.Binary.BinaryModel.binaryRuns_eq_translated
 #print axioms FirTalos.Binary.BinaryModel.binaryRuns_eq_adapted
 #print axioms FirTalos.Binary.BinaryModel.compileBinary_binaryRuns_eq_translated
+#print axioms FirTalos.Binary.BinaryModel.moduleRuns_of_run_success
+#print axioms FirTalos.Binary.BinaryModel.moduleRuns_of_run_exhausted
+#print axioms FirTalos.Binary.Endless.Observer.runs_same
 
 /-! ## 2. Panic-report extraction probes -/
 

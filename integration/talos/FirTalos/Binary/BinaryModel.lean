@@ -2,6 +2,7 @@ import FirTalos.Binary.CompiledTransport
 import FirTalos.Binary.CompiledEntry
 import FirTalos.ConcreteResidentMemory
 import FirTalos.HostedModel
+import FirTalos.Binary.EndlessTransport
 
 /-!
 # Tier 3 binary target model
@@ -13,9 +14,11 @@ Design invariants:
 1. `binaryRuns` and `binaryValidCut` inspect **only** `art.bytes`: they decode
    the binary via `WasmBinaryDecoder.decodeWasmModule`, derive the resident
    panic-report range from the decoded module's memory data segments, initialize
-   Talos linear memory and allocator frontier, execute `Wasm.run` with an empty
-   host environment (`{}`), and drain committed panic-report records (turning
-   the overflow flag into `Behavior.exhausted` with `ResourceKind.other "panic report"`).
+   Talos linear memory and allocator frontier, and run the step machine of the
+   hosted model with an empty host environment (`{}`). A run that ends reads the
+   panic reports from its last memory, and a run without an end from its settled
+   states (`Endless`). A report without room is `Behavior.exhausted`, and so is a
+   trap that leaves `exhaustedFrontier` in the heap frontier. Other traps are wrong.
 2. `BytesOnlyRuns binaryModel` therefore holds by construction.
 3. `binarySlots`, `binaryClosures`, and `binaryHeapRel` project source-level
    metadata from `art.linked`, matching `HostedModel`. Because core `.wasm`
@@ -42,6 +45,7 @@ open Fir.Compiler.Primitives
 open FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.CompiledTransport FirTalos.Binary.CompilerImports
+open FirTalos.Binary.Endless (Observer)
 
 /-! ## 1. Binary backend metadata and heap relation -/
 
@@ -517,19 +521,6 @@ theorem readMemoryState_residentMemoryRel (m : Wasm.Module) (store : Wasm.Store 
 
 /-! ## 3. Decoded-Wasm execution semantics (`moduleRuns`, `binaryRuns`, `binaryValidCut`) -/
 
-/-- Boolean test distinguishing fuel exhaustion from any definite `Wasm.run` outcome. -/
-def isTerminatingResult {α : Type} : Wasm.Result α → Bool
-  | .OutOfFuel => false
-  | _ => true
-
-theorem isTerminatingResult_eq_true_iff {α : Type} {res : Wasm.Result α} :
-    isTerminatingResult res = true ↔ res ≠ .OutOfFuel := by
-  cases res <;> simp [isTerminatingResult]
-
-theorem isTerminatingResult_eq_false_iff {α : Type} {res : Wasm.Result α} :
-    isTerminatingResult res = false ↔ res = .OutOfFuel := by
-  cases res <;> simp [isTerminatingResult]
-
 /-- Exhaustion witness emitted when the resident panic-report range overflows. -/
 def panicReportOverflowWitness (desc : ResidentPanicReport.Descriptor) (stepIndex : Nat) :
     ExhaustionWitness where
@@ -540,87 +531,71 @@ def panicReportOverflowWitness (desc : ResidentPanicReport.Descriptor) (stepInde
   available := desc.capacity
   exceeded := Nat.lt_succ_self desc.capacity
 
-/-- Interpret one definite `Wasm.run` result into a `RawTargetBehavior`,
-extracting panic reports from the resident report range in linear memory. -/
-def interpretResult (m : Wasm.Module) (init : TargetInit) (stepIndex : Nat) :
-    Wasm.Result Unit → RawTargetBehavior
-  | .Success values finalStore =>
-    let desc := reportDescriptor m
-    match readPanicReports finalStore.mem desc with
-    | .error _ => .goesWrong #[]
-    | .ok (reports, true) =>
-      .exhausted reports init.world (panicReportOverflowWitness desc stepIndex)
-    | .ok (reports, false) =>
-      match values with
-      | [val] =>
-        match returnedLane val with
-        | some concreteVal =>
-          let finalMem := readMemoryState m finalStore init.state.mem.heapCursor
-          .terminates reports init.world ⟨⟨finalMem, init.state.caches⟩, concreteVal⟩
-        | none => .goesWrong reports
-      | _ => .goesWrong reports
-  | .Trap trapStore _ =>
-    let desc := reportDescriptor m
-    match readPanicReports trapStore.mem desc with
-    | .error _ => .goesWrong #[]
-    | .ok (reports, true) =>
-      .exhausted reports init.world (panicReportOverflowWitness desc stepIndex)
-    | .ok (reports, false) => .goesWrong reports
-  | .Invalid _ => .goesWrong #[]
-  | .Thrown _ _ _ => .goesWrong #[]
-  | .OutOfFuel => .silentDiverges #[] init.world
+/-- The emitted code leaves this heap frontier before it traps for lack of memory.
+It is not aligned, so no other code writes it. -/
+def exhaustedFrontier : Nat := wordModulus - 1
 
-/-- Canonical least fuel at which `Wasm.run` produces a non-`OutOfFuel` result. -/
-def MinTerminatingFuel (m : Wasm.Module) (exp : Nat) (store : Wasm.Store Unit)
-    (args : List Wasm.Value) (fuel : Nat) : Prop :=
-  isTerminatingResult (Wasm.run fuel m exp store args {}) = true ∧
-    ∀ k < fuel, isTerminatingResult (Wasm.run k m exp store args {}) = false
+/-- Evidence for a trap that leaves `exhaustedFrontier`. -/
+def heapExhaustionWitness (stepIndex : Nat) : ExhaustionWitness where
+  kind := .heapMemory
+  operation := "fir_heap_allocate"
+  stepIndex := stepIndex
+  requested := wordModulus + 1
+  available := wordModulus
+  exceeded := Nat.lt_succ_self wordModulus
 
-theorem MinTerminatingFuel.unique {m : Wasm.Module} {exp : Nat}
-    {store : Wasm.Store Unit} {args : List Wasm.Value} {f₁ f₂ : Nat}
-    (h₁ : MinTerminatingFuel m exp store args f₁)
-    (h₂ : MinTerminatingFuel m exp store args f₂) : f₁ = f₂ := by
-  by_contra hNe
-  rcases Nat.lt_or_gt_of_ne hNe with hLt | hGt
-  · have hFalse := h₂.2 f₁ hLt
-    rw [h₁.1] at hFalse
-    cases hFalse
-  · have hFalse := h₁.2 f₂ hGt
-    rw [h₂.1] at hFalse
-    cases hFalse
+/-- A trap with a complete report. `marked` says that memory ran out. -/
+def trapBehavior (reports : Array Observed) (world stepIndex : Nat) : Bool → RawTargetBehavior
+  | true => .exhausted reports world (heapExhaustionWitness stepIndex)
+  | false => .goesWrong reports
 
-theorem MinTerminatingFuel.exists_of_terminating {m : Wasm.Module} {exp : Nat}
-    {store : Wasm.Store Unit} {args : List Wasm.Value} {fuel : Nat}
-    (hTerm : isTerminatingResult (Wasm.run fuel m exp store args {}) = true) :
-    ∃ minFuel, minFuel ≤ fuel ∧ MinTerminatingFuel m exp store args minFuel ∧
-      Wasm.run minFuel m exp store args {} = Wasm.run fuel m exp store args {} := by
-  classical
-  have hEx : ∃ k, isTerminatingResult (Wasm.run k m exp store args {}) = true := ⟨fuel, hTerm⟩
-  let minFuel := Nat.find hEx
-  have hSpec : isTerminatingResult (Wasm.run minFuel m exp store args {}) = true :=
-    Nat.find_spec hEx
-  have hMin : ∀ k < minFuel, isTerminatingResult (Wasm.run k m exp store args {}) = false := by
-    intro k hLt
-    cases hEq : isTerminatingResult (Wasm.run k m exp store args {}) with
-    | false => rfl
-    | true => exact False.elim (Nat.find_min hEx hLt hEq)
-  have hLe : minFuel ≤ fuel := Nat.find_min' hEx hTerm
-  have hNe : Wasm.run minFuel m exp store args {} ≠ .OutOfFuel :=
-    isTerminatingResult_eq_true_iff.mp hSpec
-  have hEq := Wasm.run_fuel_mono (m := m) (env := ({} : Wasm.HostEnv Unit))
-    (id := exp) (initial := store) (args := args) hLe hNe
-  exact ⟨minFuel, hLe, ⟨hSpec, hMin⟩, hEq.symm⟩
+theorem trapBehavior_ne {reports t : Array Observed} {world stepIndex w : Nat} {r : RawTargetResult}
+    {marked : Bool} (h : .terminates t w r = trapBehavior reports world stepIndex marked) : False := by
+  cases marked <;> cases h
+
+/-- A run that returned `values`, read from its last memory. -/
+def returnedBehavior (m : Wasm.Module) (init : TargetInit) (store : Wasm.Store Unit)
+    (values : List Wasm.Value) : RawTargetBehavior :=
+  match readPanicReports store.mem (reportDescriptor m) with
+  | .error _ => .goesWrong #[]
+  | .ok (reports, true) =>
+    .exhausted reports init.world (panicReportOverflowWitness (reportDescriptor m) 0)
+  | .ok (reports, false) =>
+    match values with
+    | [value] =>
+      match returnedLane value with
+      | some result =>
+        .terminates reports init.world
+          ⟨⟨readMemoryState m store init.state.mem.heapCursor, init.state.caches⟩, result⟩
+      | none => .goesWrong reports
+    | _ => .goesWrong reports
+
+/-- A run that trapped, read from the memory at the trap. -/
+def trappedBehavior (m : Wasm.Module) (init : TargetInit) (stepIndex : Nat)
+    (store : Wasm.Store Unit) : RawTargetBehavior :=
+  match readPanicReports store.mem (reportDescriptor m) with
+  | .error _ => .goesWrong #[]
+  | .ok (reports, true) =>
+    .exhausted reports init.world (panicReportOverflowWitness (reportDescriptor m) stepIndex)
+  | .ok (reports, false) =>
+    trapBehavior reports init.world stepIndex (readFrontier m store 0 == exhaustedFrontier)
+
+/-- What is observed of a run of `m`. -/
+def observer (m : Wasm.Module) (init : TargetInit) : Observer Observed RawTargetResult where
+  world := init.world
+  events store := match readPanicReports store.mem (reportDescriptor m) with
+    | .ok (reports, _) => reports
+    | .error _ => #[]
+  full store := ∃ reports, readPanicReports store.mem (reportDescriptor m) = .ok (reports, true)
+  witness := panicReportOverflowWitness (reportDescriptor m)
+  returned := returnedBehavior m init
+  trapped := trappedBehavior m init
 
 /-- Maximal behavior of executing export index `exp` on a `Wasm.Module` with an
 empty host environment (`{}`). -/
 def moduleRuns (m : Wasm.Module) (exp : Nat) (init : TargetInit)
     (raw : RawTargetBehavior) : Prop :=
-  let store := binaryInitialStore m init
-  let args := binaryEntryArgs init
-  (∃ fuel, MinTerminatingFuel m exp store args fuel ∧
-    raw = interpretResult m init fuel (Wasm.run fuel m exp store args {})) ∨
-  ((∀ fuel, isTerminatingResult (Wasm.run fuel m exp store args {}) = false) ∧
-    raw = .silentDiverges #[] init.world)
+  (observer m init).Runs m (Observer.start exp (binaryInitialStore m init) (binaryEntryArgs init)) raw
 
 /-- Tier 3 decoded-Wasm execution semantics. Inspects **only** `art.bytes`. -/
 def binaryRuns (_tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
@@ -629,20 +604,11 @@ def binaryRuns (_tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
   | .error _ => raw = .goesWrong #[]
   | .ok decoded => moduleRuns decoded exp init raw
 
-/-- Concrete exhaustion cut on a `Wasm.Module`: execution terminates (`.Success`
-or `.Trap`) at minimal fuel `fuel` with the panic-report overflow flag set. -/
+/-- A run ends with this evidence: the panic report is full, or a trap left
+`exhaustedFrontier`. -/
 def moduleValidCut (m : Wasm.Module) (exp : Nat) (init : TargetInit)
     (tr : Array Observed) (world : Nat) (ev : ExhaustionWitness) : Prop :=
-  let store := binaryInitialStore m init
-  let args := binaryEntryArgs init
-  let desc := reportDescriptor m
-  ∃ fuel finalStore,
-    MinTerminatingFuel m exp store args fuel ∧
-    ((∃ vs, Wasm.run fuel m exp store args {} = .Success vs finalStore) ∨
-     (∃ msg, Wasm.run fuel m exp store args {} = .Trap finalStore msg)) ∧
-    readPanicReports finalStore.mem desc = .ok (tr, true) ∧
-    world = init.world ∧
-    ev = panicReportOverflowWitness desc fuel
+  moduleRuns m exp init (.exhausted tr world ev)
 
 /-- Tier 3 valid exhaustion cut. Inspects **only** `art.bytes`. -/
 def binaryValidCut (_tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
@@ -652,35 +618,13 @@ def binaryValidCut (_tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
   | .ok decoded => moduleValidCut decoded exp init tr world ev
 
 theorem moduleRuns_total (m : Wasm.Module) (exp : Nat) (init : TargetInit) :
-    ∃ b, moduleRuns m exp init b := by
-  classical
-  let store := binaryInitialStore m init
-  let args := binaryEntryArgs init
-  by_cases hEx : ∃ fuel, isTerminatingResult (Wasm.run fuel m exp store args {}) = true
-  · obtain ⟨fuel, hTerm⟩ := hEx
-    obtain ⟨minFuel, _, hMin, _⟩ := MinTerminatingFuel.exists_of_terminating hTerm
-    exact ⟨interpretResult m init minFuel (Wasm.run minFuel m exp store args {}),
-      .inl ⟨minFuel, hMin, rfl⟩⟩
-  · refine ⟨.silentDiverges #[] init.world, .inr ⟨?_, rfl⟩⟩
-    intro fuel
-    cases hRes : isTerminatingResult (Wasm.run fuel m exp store args {}) with
-    | false => rfl
-    | true => exact False.elim (hEx ⟨fuel, hRes⟩)
+    ∃ b, moduleRuns m exp init b :=
+  Observer.runs_total _ _ _
 
 theorem moduleRuns_deterministic {m : Wasm.Module} {exp : Nat} {init : TargetInit}
     {b c : RawTargetBehavior}
-    (hb : moduleRuns m exp init b) (hc : moduleRuns m exp init c) : b = c := by
-  rcases hb with ⟨f₁, hMin₁, rfl⟩ | ⟨hDiv₁, rfl⟩
-  · rcases hc with ⟨f₂, hMin₂, rfl⟩ | ⟨hDiv₂, rfl⟩
-    · cases hMin₁.unique hMin₂; rfl
-    · have hFalse := hDiv₂ f₁
-      rw [hMin₁.1] at hFalse
-      cases hFalse
-  · rcases hc with ⟨f₂, hMin₂, rfl⟩ | ⟨_, rfl⟩
-    · have hFalse := hDiv₁ f₂
-      rw [hMin₂.1] at hFalse
-      cases hFalse
-    · rfl
+    (hb : moduleRuns m exp init b) (hc : moduleRuns m exp init c) : b = c :=
+  Observer.runs_unique hb hc
 
 theorem binaryRuns_total (tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
     (init : TargetInit) : ∃ b, binaryRuns tgt art exp init b := by
@@ -701,53 +645,38 @@ theorem binaryRuns_deterministic {tgt : TargetOracle} {art : BinaryArtifact} {ex
     rw [hDec] at hb hc
     exact moduleRuns_deterministic hb hc
 
-private theorem interpretResult_terminates_caches {m : Wasm.Module} {init : TargetInit}
-    {stepIndex : Nat} {res : Wasm.Result Unit} {t : Array Observed} {w : Nat}
-    {r : RawTargetResult}
-    (hEq : .terminates t w r = interpretResult m init stepIndex res) :
+theorem returnedBehavior_caches {m : Wasm.Module} {init : TargetInit} {store : Wasm.Store Unit}
+    {values : List Wasm.Value} {t : Array Observed} {w : Nat} {r : RawTargetResult}
+    (h : .terminates t w r = returnedBehavior m init store values) :
     r.final.caches = init.state.caches := by
-  cases res with
-  | Success values finalStore =>
-    simp only [interpretResult] at hEq
-    cases hRep : readPanicReports finalStore.mem (reportDescriptor m) with
-    | error _ => simp [hRep] at hEq
-    | ok pair =>
-      rcases pair with ⟨reports, overflow⟩
-      cases overflow with
-      | true => simp [hRep] at hEq
-      | false =>
-        simp only [hRep] at hEq
-        cases values with
-        | nil => simp at hEq
-        | cons val rest =>
-          cases rest with
-          | cons _ _ => simp at hEq
-          | nil =>
-            cases hLane : returnedLane val with
-            | none => simp [hLane] at hEq
-            | some concreteVal =>
-              simp only [hLane] at hEq
-              cases hEq
-              rfl
-  | Trap trapStore _ =>
-    simp only [interpretResult] at hEq
-    cases hRep : readPanicReports trapStore.mem (reportDescriptor m) with
-    | error _ => simp [hRep] at hEq
-    | ok pair =>
-      rcases pair with ⟨reports, overflow⟩
-      cases overflow <;> simp [hRep] at hEq
-  | Invalid _ | Thrown _ _ _ | OutOfFuel =>
-    simp [interpretResult] at hEq
+  unfold returnedBehavior at h
+  split at h
+  · nomatch h
+  · nomatch h
+  · split at h
+    · split at h
+      · rw [(Behavior.terminates.inj h).2.2]
+      · nomatch h
+    · nomatch h
+
+theorem trappedBehavior_ne {m : Wasm.Module} {init : TargetInit} {n : Nat} {store : Wasm.Store Unit}
+    {t : Array Observed} {w : Nat} {r : RawTargetResult} :
+    .terminates t w r ≠ trappedBehavior m init n store := by
+  intro h
+  unfold trappedBehavior at h
+  split at h
+  · nomatch h
+  · nomatch h
+  · exact trapBehavior_ne h
 
 theorem moduleRuns_slotted {m : Wasm.Module} {exp : Nat} {init : TargetInit}
     {t : Array Observed} {w : Nat} {r : RawTargetResult} {slots : List Name}
     (hInit : ∀ c ∈ init.state.caches, c.1 ∈ slots)
     (hRun : moduleRuns m exp init (.terminates t w r)) :
     ∀ c ∈ r.final.caches, c.1 ∈ slots := by
-  rcases hRun with ⟨fuel, _, hEq⟩ | ⟨_, hEq⟩
-  · rw [interpretResult_terminates_caches hEq]
-    exact hInit
-  · cases hEq
+  rcases Observer.runs_ends hRun with ⟨_, _, hEq⟩ | ⟨_, _, hEq⟩
+  · rw [returnedBehavior_caches hEq]; exact hInit
+  · exact (trappedBehavior_ne hEq).elim
 
 theorem binaryRuns_slotted {tgt : TargetOracle} {art : BinaryArtifact} {exp : Nat}
     {init : TargetInit} {t : Array Observed} {w : Nat} {r : RawTargetResult}
@@ -761,11 +690,11 @@ theorem binaryRuns_slotted {tgt : TargetOracle} {art : BinaryArtifact} {exp : Na
     rw [hDec] at hRun
     exact moduleRuns_slotted hInit hRun
 
-/-- Any terminating fuel that succeeds without panic-report overflow directly
-witnesses `moduleRuns` (independent of computing the minimal fuel). -/
+/-- A run of emitted code that returns without filling the panic report. -/
 theorem moduleRuns_of_run_success {m : Wasm.Module} {exp : Nat} {init : TargetInit}
     {fuel : Nat} {val : Wasm.Value} {finalStore : Wasm.Store Unit}
     {reports : Array Observed} {concreteVal : ConcreteValue}
+    (emitted : ExecSteps.Emitted m)
     (hRun : Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {} =
       .Success [val] finalStore)
     (hReports : readPanicReports finalStore.mem (reportDescriptor m) = .ok (reports, false))
@@ -774,64 +703,34 @@ theorem moduleRuns_of_run_success {m : Wasm.Module} {exp : Nat} {init : TargetIn
       (.terminates reports init.world
         ⟨⟨readMemoryState m finalStore init.state.mem.heapCursor, init.state.caches⟩,
           concreteVal⟩) := by
-  have hTerm : isTerminatingResult
-      (Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {}) = true := by
-    rw [hRun]; rfl
-  obtain ⟨minFuel, _, hMin, hMinEq⟩ := MinTerminatingFuel.exists_of_terminating hTerm
-  refine .inl ⟨minFuel, hMin, ?_⟩
-  rw [hMinEq, hRun]
-  simp [interpretResult, hReports, hLane]
+  have seen : (observer m init).returned finalStore [val] = .terminates reports init.world
+      ⟨⟨readMemoryState m finalStore init.state.mem.heapCursor, init.state.caches⟩, concreteVal⟩ := by
+    change returnedBehavior m init finalStore [val] = _
+    unfold returnedBehavior
+    rw [hReports]; dsimp only; rw [hLane]
+  exact seen ▸ Observer.runs_of_success (o := observer m init) emitted hRun
+
+/-- A trap of emitted code that marks the heap as full is an exhaustion. -/
+theorem moduleRuns_of_run_exhausted {m : Wasm.Module} {exp : Nat} {init : TargetInit}
+    {fuel : Nat} {trapStore : Wasm.Store Unit} {msg : String} {reports : Array Observed}
+    (emitted : ExecSteps.Emitted m) (closed : m.imports = [])
+    (hRun : Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {} =
+      .Trap trapStore msg)
+    (hReports : readPanicReports trapStore.mem (reportDescriptor m) = .ok (reports, false))
+    (mark : (readFrontier m trapStore 0 == exhaustedFrontier) = true) :
+    ∃ n, moduleRuns m exp init (.exhausted reports init.world (heapExhaustionWitness n)) := by
+  obtain ⟨n, h⟩ := Observer.runs_of_trap (o := observer m init) emitted closed hRun
+  have seen : (observer m init).trapped n trapStore =
+      .exhausted reports init.world (heapExhaustionWitness n) := by
+    change trappedBehavior m init n trapStore = _
+    unfold trappedBehavior
+    rw [hReports]; dsimp only; rw [mark]; rfl
+  exact ⟨n, seen ▸ h⟩
 
 theorem moduleValidCut_iff_exhausted {m : Wasm.Module} {exp : Nat} {init : TargetInit}
     {tr : Array Observed} {world : Nat} {ev : ExhaustionWitness} :
-    moduleValidCut m exp init tr world ev ↔ moduleRuns m exp init (.exhausted tr world ev) := by
-  constructor
-  · rintro ⟨fuel, finalStore, hMin, hOutcome, hRep, rfl, rfl⟩
-    refine .inl ⟨fuel, hMin, ?_⟩
-    rcases hOutcome with ⟨vs, hRun⟩ | ⟨msg, hRun⟩
-    · rw [hRun]; simp [interpretResult, hRep]
-    · rw [hRun]; simp [interpretResult, hRep]
-  · intro hRun
-    rcases hRun with ⟨fuel, hMin, hEq⟩ | ⟨_, hEq⟩
-    · cases hRes : Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {} with
-      | Success vs finalStore =>
-        rw [hRes] at hEq
-        simp only [interpretResult] at hEq
-        cases hRep : readPanicReports finalStore.mem (reportDescriptor m) with
-        | error _ => simp [hRep] at hEq
-        | ok pair =>
-          rcases pair with ⟨reports, overflow⟩
-          cases overflow with
-          | true =>
-            simp only [hRep] at hEq
-            cases hEq
-            exact ⟨fuel, finalStore, hMin, .inl ⟨vs, hRes⟩, hRep, rfl, rfl⟩
-          | false =>
-            simp only [hRep] at hEq
-            cases vs with
-            | nil => simp at hEq
-            | cons v rest =>
-              cases rest with
-              | cons _ _ => simp at hEq
-              | nil =>
-                cases hLane : returnedLane v <;> simp [hLane] at hEq
-      | Trap finalStore msg =>
-        rw [hRes] at hEq
-        simp only [interpretResult] at hEq
-        cases hRep : readPanicReports finalStore.mem (reportDescriptor m) with
-        | error _ => simp [hRep] at hEq
-        | ok pair =>
-          rcases pair with ⟨reports, overflow⟩
-          cases overflow with
-          | true =>
-            simp only [hRep] at hEq
-            cases hEq
-            exact ⟨fuel, finalStore, hMin, .inr ⟨msg, hRes⟩, hRep, rfl, rfl⟩
-          | false => simp [hRep] at hEq
-      | Invalid _ | Thrown _ _ _ | OutOfFuel =>
-        rw [hRes] at hEq
-        simp [interpretResult] at hEq
-    · cases hEq
+    moduleValidCut m exp init tr world ev ↔ moduleRuns m exp init (.exhausted tr world ev) :=
+  Iff.rfl
 
 /-! ## 4. Complete `TargetModel` and `CompilerV2Goal` side-conditions -/
 
@@ -1066,6 +965,12 @@ theorem binary_transport_step {source : Fir.Wasm.Module} {bytes : ByteArray}
     | some idx => dsimp only; rw [hRun]
   exact ⟨hInitStore, hDesc, hBinInit, hReadMem, hRun⟩
 
+/-- The translated functions of a compiled module are emitted code. -/
+theorem translated_emitted {source : Fir.Wasm.Module} {bytes : ByteArray}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (d : Decoded source bytes rows decoded) : ExecSteps.Emitted (translated source rows) :=
+  ExecSteps.functions_fit d.translated
+
 /-- Full execution equivalence between `decoded` and `CompiledTransport.translated source rows`. -/
 theorem moduleRuns_eq_translated {source : Fir.Wasm.Module} {bytes : ByteArray}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
@@ -1073,18 +978,19 @@ theorem moduleRuns_eq_translated {source : Fir.Wasm.Module} {bytes : ByteArray}
     (raw : RawTargetBehavior) :
     moduleRuns decoded exp init raw ↔
       moduleRuns (translated source rows) exp init raw := by
-  obtain ⟨_, hDesc, hInit, hReadMem, hRun⟩ := binary_transport_step d
-  have hInterp : ∀ fuel res,
-      interpretResult decoded init fuel res =
-        interpretResult (translated source rows) init fuel res := by
-    intro fuel res
-    cases res with
-    | Success values finalStore =>
-      simp only [interpretResult, hDesc, hReadMem]
-    | Trap trapStore msg =>
-      simp only [interpretResult, hDesc]
-    | Invalid _ | Thrown _ _ _ | OutOfFuel => rfl
-  simp only [moduleRuns, MinTerminatingFuel, hInit, hRun, hInterp]
+  obtain ⟨_, hDesc, hInit, hReadMem, _⟩ := binary_transport_step d
+  have hFrontier : ∀ store fb, readFrontier decoded store fb =
+      readFrontier (translated source rows) store fb :=
+    fun store fb => congrArg MemoryState.heapCursor (hReadMem store fb)
+  have hReturned : returnedBehavior decoded init = returnedBehavior (translated source rows) init := by
+    funext store values; unfold returnedBehavior; simp only [hDesc, hReadMem]
+  have hTrapped : trappedBehavior decoded init = trappedBehavior (translated source rows) init := by
+    funext n store; unfold trappedBehavior; simp only [hDesc, hFrontier]
+  have hObserver : observer decoded init = observer (translated source rows) init := by
+    unfold observer; rw [hReturned, hTrapped, hDesc]
+  have hClosed : (translated source rows).imports = [] := by simp [translated, d.closed]
+  simp only [moduleRuns, hObserver, hInit]
+  exact (Observer.runs_same (agreement d) hClosed (translated_emitted d) exp _ _ raw).symm
 
 /-- `binaryRuns` on `art.bytes` agrees identically with `moduleRuns` on
 `CompiledTransport.translated art.linked rows`. -/

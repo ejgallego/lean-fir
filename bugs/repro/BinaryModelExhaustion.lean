@@ -1,8 +1,7 @@
 import FirTalos.Binary.BinaryModel
 
 /-!
-How does `binaryModel` read a run that uses up its memory, or that reports a
-panic and then never ends?
+How does `binaryModel` read a run that uses up its memory?
 See `bugs/FIR-BUG-wasm-none-binary-model-exhaustion.md`.
 -/
 
@@ -10,36 +9,22 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Concre
 open FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 open Lean.Compiler.LCNF
 
-/-! ## The two readings -/
+/-! ## How a trap is read -/
 
-/-- A trap whose report area has not overflowed is read as a wrong run. -/
-theorem trap_wrong {m : Wasm.Module} {init : TargetInit} {n : Nat} {st : Wasm.Store Unit} {msg : String}
+/-- A trap that does not mark the heap as full is read as a wrong run. -/
+theorem unmarked_wrong {m : Wasm.Module} {init : TargetInit} {n : Nat} {st : Wasm.Store Unit}
     {reports : Array Observed}
-    (clean : readPanicReports st.mem (reportDescriptor m) = .ok (reports, false)) :
-    interpretResult m init n (.Trap st msg) = .goesWrong reports := by
-  simp [interpretResult, clean]
+    (clean : readPanicReports st.mem (reportDescriptor m) = .ok (reports, false))
+    (unmarked : (readFrontier m st 0 == exhaustedFrontier) = false) :
+    trappedBehavior m init n st = .goesWrong reports := by
+  unfold trappedBehavior
+  rw [clean]; dsimp only; rw [unmarked]; rfl
 
 /-- A wrong run never refines a source run that returns. -/
 theorem wrong_not_returns {E₁ E₂ R₁ R₂ X₁ : Type} {ev : E₁ → E₂ → Prop} {res : R₁ → R₂ → Prop}
     {cut : Array E₁ → Nat → X₁ → Prop} {t : Array E₁} {s : Array E₂} {w : Nat} {r : R₂} :
     ¬ Behavior.Refines ev res cut (.goesWrong t) (.terminates s w r : Behavior E₂ R₂ Unit) := by
   simp [Behavior.Refines]
-
-/-- A run without an end is always read with an empty trace. -/
-theorem endless_empty {m : Wasm.Module} {exp : Nat} {init : TargetInit} {raw : RawTargetBehavior}
-    (endless : ∀ fuel, isTerminatingResult
-      (Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {}) = false)
-    (runs : moduleRuns m exp init raw) : raw = .silentDiverges #[] init.world := by
-  rcases runs with ⟨n, min, _⟩ | ⟨_, eq⟩
-  · have := min.1; rw [endless n] at this; cases this
-  · exact eq
-
-/-- It does not refine a source run that reports a panic and then loops. -/
-theorem empty_not_reported {res : RawTargetResult → Unit → Prop}
-    {cut : Array Observed → Nat → ExhaustionWitness → Prop} {w w' : Nat} {e : Observed} :
-    ¬ Behavior.Refines Eq res cut (.silentDiverges #[] w)
-      (.silentDiverges #[e] w' : Behavior Observed Unit ExhaustionWitness) := by
-  simp [Behavior.Refines, TraceRel]
 
 /-! ## A compiled and accepted program: `fun x y => (x, y)` -/
 def par (n : Name) : Param .impure :=
@@ -73,7 +58,9 @@ def report : IO Unit := do
           | .Trap _ m => s!"trap: {m}" | .Success .. => "success" | .Invalid m => s!"invalid {m}"
           | .OutOfFuel => "fuel" | _ => "thrown"
         let b := match r with
-          | .Success .. => "returns" | r => showB (interpretResult d start 1 r)
+          | .Success vs last => showB (returnedBehavior d start last vs)
+          | .Trap last _ => showB (trappedBehavior d start 1 last)
+          | _ => "not read"
         IO.println s!"{what}: {msg}; read as: {b}"
       go "empty heap" st
       -- all of the 4 GiB in use: 65536 pages, and the next free address 8 bytes below the end
@@ -81,7 +68,7 @@ def report : IO Unit := do
       go "full heap" (syncInitialFrontier d full (4294967296 - 8))
     | _, _ => IO.println "no export"
 /-- info: accepted
-empty heap: success; read as: returns
+empty heap: success; read as: returns, 0 reports
 full heap: trap: unreachable; read as: goes wrong, 0 reports -/
 #guard_msgs in
 #eval report

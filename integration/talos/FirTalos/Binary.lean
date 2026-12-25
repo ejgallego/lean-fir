@@ -8,6 +8,9 @@ import FirTalos.Binary.CompiledTransport
 import FirTalos.Binary.CompiledAbi
 import FirTalos.Binary.HelperExports
 import FirTalos.Binary.CompiledEntry
+import FirTalos.Binary.ExecSteps
+import FirTalos.Binary.Endless
+import FirTalos.Binary.EndlessTransport
 import FirTalos.Binary.BinaryModel
 import FirTalos.Binary.BinaryModelProbes
 import FirTalos.Binary.BinaryPureBridge

@@ -14,11 +14,13 @@ regression: none
 
 # Summary
 
-`binaryModel` reads two kinds of legal runs as behaviors that no source run
-allows, so `Contract.Correct binaryModel prims` is false as stated:
+`binaryModel` read two kinds of legal runs as behaviors that no source run
+allows, so `Contract.Correct binaryModel prims` was false as stated:
 
-1. A run that uses up its memory is read as `goesWrong`.
-2. A run that never ends is read with an empty trace, even if it reported a panic.
+1. A run that uses up its memory is read as `goesWrong`. The model can now read a
+   mark that the emitted code does not write yet.
+2. A run that never ends was read with an empty trace, even if it reported a
+   panic. This is repaired.
 
 The programs proved so far do not allocate and do not report, so their proofs
 are not affected.
@@ -27,7 +29,7 @@ are not affected.
 
 `fun x y => (x, y)`, compiled to bytes and accepted by the ownership checker. The
 next free address is 8 bytes below 4 GiB. The source returns a pair. The bytes
-trap in the allocator, and `interpretResult` answers `goesWrong`.
+trap in the allocator, and `trappedBehavior` answers `goesWrong`.
 
 ## Exact commands
 
@@ -46,16 +48,15 @@ on small runs. A silent divergence must keep the panics reported before it.
 ## Actual behavior
 
 - The emitted allocator ends with `unreachable`, as every other check in the
-  helpers does. `moduleValidCut` knows only the overflow of the panic report.
-- `Wasm.run` returns no store when its fuel ends, so `moduleRuns` cannot see the
-  report of a run without an end, and uses `#[]`. It also reads a run that
-  reports forever as silent.
+  helpers does, and leaves nothing that tells the two apart.
+- Before the repair, `moduleRuns` used `Wasm.run`, which returns no store when its
+  fuel ends. So it could not see the report of a run without an end, and used
+  `#[]`. It also read a run that reports forever as silent.
 
 ## Proof or differential evidence
 
-The reproduction proves that such a trap is read as `goesWrong`, that this never
-refines a source run that returns, and that the empty trace does not refine a
-source run that reported something. It also runs the compiled pair. The full
+The reproduction proves that a trap without the mark is read as `goesWrong`, and
+that this never refines a source run that returns. It also runs the compiled pair. The full
 heap in that run is built by hand: 65536 pages, and the frontier set with the
 module's own `fir_heap_set_frontier`. The existence of a legal start with that
 heap is argued from `binaryHeapRel`, and not proved.
@@ -68,9 +69,9 @@ model before the model changes.
 ## Classification and triage
 
 A defect of the target model, and one piece of missing information in the emitted
-code. Proposed repair:
+code. The repair has two parts. The first is done, the second is open.
 
-1. `binaryRuns` uses the step machine of the hosted model on the decoded module.
+1. Done, in `FirTalos/Binary/Endless.lean` and `BinaryModel.lean`: `binaryRuns` uses the step machine of the hosted model on the decoded module.
    A run that ends reads the report range at its end, as today. A run without an
    end reads it only at settled states: those from which the call depth never
    falls below its current value. A helper call that returns has no settled state,
@@ -88,7 +89,8 @@ Reading every trap as `exhausted` would be wrong: it would hide real errors.
 
 ## Workaround
 
-None. Proofs about programs that allocate or report must not use `binaryRuns` yet.
+None. Proofs about programs that allocate cannot reach `Correct` before the second
+part. Proofs about programs that report can use `binaryRuns`.
 
 ## Upstream tracking
 
@@ -96,5 +98,6 @@ None.
 
 ## Resolution and regression
 
-Open. The regression will be the full-heap run of the reproduction, read as
+Open until the emitted code writes the mark. `moduleRuns_of_run_exhausted` proves
+that a marked trap is read as `exhausted`. The regression will be the full-heap run of the reproduction, read as
 `exhausted`.

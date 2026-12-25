@@ -3849,7 +3849,7 @@ theorem binaryModel_behaves_of_pure_run {art : BinaryArtifact} {rows : List Wasm
   let outMem := readMemoryState tm st init.state.mem.heapCursor
   have hModRuns : moduleRuns tm exp init
       (.terminates #[] init.world ⟨⟨outMem, init.state.caches⟩, c⟩) :=
-    moduleRuns_of_run_success hRun hRep hLane
+    moduleRuns_of_run_success (translated_emitted pc.decoded_ok) hRun hRep hLane
   refine ⟨outMem, ⟨hOutHeap, hState.caches, hState.host⟩, fun tgt out => ?_⟩
   rw [binaryModel_behaves_eq_translated pc.decoded_ok]
   constructor
