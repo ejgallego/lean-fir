@@ -75,8 +75,9 @@ theorem Dispatch.rawFrom (d : Dispatch p pre after.adapted.wasmModule)
   have resolve := img.resolver valid
     (adapt_source_valid after.adaptedFromSource)
   unfold HostedSteps.rawAt HostedSteps.rawAtIn protocolRawFrom
+  unfold FirTalos.Concrete.resolveHosts at resolve ⊢
   rw [resolve, d.lookup]
-  cases FirTalos.Concrete.resolveHosts m <;>
+  cases FirTalos.Concrete.resolveHostsIn false m <;>
     cases p.lookup pre symbol.sourceIndex <;> try rfl
   simp only [returnMachine, d.steps]
 
@@ -101,8 +102,8 @@ theorem protocolRawAt_empty (art : HostedArtifact)
     (init : TargetInit) (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) :
     protocolRawAt (.empty art.symbolic) art symbol.sourceIndex services oracle init store read raw ↔
       rawAt services oracle art symbol init store read raw := by
-  simp only [protocolRawAt, protocolRawFrom, rawAt, rawAtIn, Plan.lookup_empty, protocolStep_empty, returnMachine]
-  cases FirTalos.Concrete.resolveHosts art.symbolic <;>
+  simp only [protocolRawAt, protocolRawFrom, rawAt, rawAtIn, FirTalos.Concrete.resolveHosts, Plan.lookup_empty, protocolStep_empty, returnMachine]
+  cases FirTalos.Concrete.resolveHostsIn false art.symbolic <;>
     cases art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;> rfl
 
 theorem protocolInstanceRuns_empty (art : HostedArtifact)
