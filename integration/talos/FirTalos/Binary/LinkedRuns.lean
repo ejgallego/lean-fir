@@ -172,11 +172,13 @@ structure Laws (p : Ideal H E₀ R₀) (m : Module) (env : HostEnv H) : Prop whe
     (∃ r, c = .terminates (p.trace s.store) (p.world s.store) r) ∨
     ∃ e, c = .exhausted (p.trace s.store) (p.world s.store) e
 
-/-- A safe end is a return, or a trap that is classified. -/
+/-- A safe end is a return or a classified trap. The stepper can reach
+`execOne` only for an atomic instruction or a direct call to an import. -/
 theorem step_end {p : Ideal H E₀ R₀} {m : Module} {env : HostEnv H} {k : Nat} {s : StructuredWasmState H}
     {c : Behavior E₀ R₀ ExhaustionWitness} (h : p.step m env k s = .inl c) (safe : c.isSafe) :
     (∃ vs, s.control = .halted vs ∧ c = p.terminal s.store vs) ∨
     ∃ l i rest st msg, s.control = .running l (i :: rest) ∧
+      (p.atomic i = true ∨ ∃ id imp, i = .call id ∧ m.imports[id]? = some imp) ∧
       execOne 1 m s.store l i env = .Trap st msg ∧ c = p.classify k st := by
   obtain ⟨store, control, frames⟩ := s
   unfold step targetStepWithTerminal at h
@@ -186,7 +188,9 @@ theorem step_end {p : Ideal H E₀ R₀} {m : Module} {env : HostEnv H} {k : Nat
     | cases h; done
     | (cases h; exact safe.elim)
     | (cases h; exact .inl ⟨_, rfl, rfl⟩)
-    | (cases h; exact .inr ⟨_, _, _, _, _, rfl, by assumption, rfl⟩)
+    | (cases h
+       refine .inr ⟨_, _, _, _, _, rfl, ?_, by assumption, rfl⟩
+       first | exact .inl (by assumption) | exact .inr ⟨_, _, rfl, by assumption⟩)
 
 end Ideal
 
@@ -210,7 +214,9 @@ structure Agrees (o : Observer E R) (p : Ideal H E₀ R₀) (m : Module) (env : 
     Behavior.Refines Ev Res (fun _ _ _ => True) (o.returned b vs) (p.terminal a vs)
   trapped : ∀ {a b st} k, Rel a b → full st → shows o st = shows o b →
     ∃ e, o.trapped k st = .exhausted (o.events b) o.world e
-  classified : ∀ {a b l i a' msg k}, Rel a b → execOne 1 m a l i env = .Trap a' msg →
+  classified : ∀ {a b l i a' msg k}, Rel a b →
+    (p.atomic i = true ∨ ∃ id, i = .call id) →
+    execOne 1 m a l i env = .Trap a' msg →
     (p.classify k a').isSafe → ends a' ∧ ∃ id imp, i = .call id ∧ m.imports[id]? = some imp
 
 /-- What the ideal run has shown is the start of what it shows in the end. -/
@@ -352,7 +358,7 @@ theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Law
         | inr s => rw [h'] at h; exact ⟨N, s, h', h⟩
     rcases follow k s at_ with ⟨x, here⟩ | done
     case inr => exact done
-    rcases Ideal.step_end last safe with ⟨vs, ctl, rfl⟩ | ⟨l, i, rest, st, msg, ctl, trap, rfl⟩
+    rcases Ideal.step_end last safe with ⟨vs, ctl, rfl⟩ | ⟨l, i, rest, st, msg, ctl, allowed, trap, rfl⟩
     · obtain ⟨⟨st, control, frames⟩, time⟩ := x
       obtain ⟨⟨stores, j, control', frs⟩, fits, at'⟩ := here
       dsimp only at stores control' frs at' ⊢
@@ -371,7 +377,9 @@ theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Law
         have stop : atTime (o.step n) b (time + 1) = .inl (o.returned st vs) := by rw [atTime_succ, at']; rfl
         cases Observer.runs_unique linked (.finite stop)
         exact agree.returned vs stores safe
-    · obtain ⟨over, id, imp, rfl, imported⟩ := agree.classified here.related.store trap safe
+    · have kind : p.atomic i = true ∨ ∃ id, i = .call id :=
+        allowed.imp_right fun ⟨id, _, call, _⟩ => ⟨id, call⟩
+      obtain ⟨over, id, imp, rfl, imported⟩ := agree.classified here.related.store kind trap safe
       exact out at_ here (L.trap here.related ctl imported trap over)
   | @infinite states _ path shown =>
     have run := path.atTime_eq
