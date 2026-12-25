@@ -231,8 +231,8 @@ theorem sanitizeStartHeap_memRel_frontier {art : BinaryArtifact}
   exact sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe
 
 /-- For `reuse = true`, `sanitizeStartHeap` satisfies `MemRel true` from
-`BinaryBlocks` together with `CanonicalFrom 0` on the caller heap (which
-`BinaryBlocks` itself does not currently include). -/
+`BinaryBlocks` together with `CanonicalFrom 0` on the caller heap (see
+`BinaryBlocks.canonical`). -/
 theorem sanitizeStartHeap_memRel_reuse {art : BinaryArtifact}
     {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {ms : MemoryState}
     {addrMap : AddrMap} {pages : Nat}
@@ -242,7 +242,7 @@ theorem sanitizeStartHeap_memRel_reuse {art : BinaryArtifact}
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     MemRel true (ClosureTables.ofModule art.source) h
       (sanitizeStartHeap (linkedReportFinish art.linked) blocks ms pages) addrMap := by
-  obtain ⟨hLow, _, _, hAddrs, hRelBlocks⟩ := related.2 fits
+  obtain ⟨hLow, _, _, hAddrs, hRelBlocks, _⟩ := related.2 fits
   exact ⟨sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe,
     sanitizeStartHeap_blocks related.1.1 hRelBlocks.free hAddrs hSizeLe,
     sanitizeStartHeap_canonicalFrom related.1.1 canon hAddrs hSizeLe⟩
@@ -502,7 +502,7 @@ theorem binaryInitialStore_mirrors {art : BinaryArtifact}
   let b := binaryInitialStore n init
   let s := sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem b.mem.pages
   let t : MemoryState := { memory := readLinearMemory b.mem, heapCursor := init.state.mem.heapCursor }
-  obtain ⟨hLow, _, _, _, hRelBlocks⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
+  obtain ⟨hLow, _, _, _, hRelBlocks, _⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
   obtain ⟨_, hSizeLe, _, hMulLe, _⟩ := binaryInitialStore_pages_bounds d setter hData hMem related
   have hRes : ResidentMemoryRel t b.mem := {
     size_eq := by simp [t, readLinearMemory]
@@ -628,7 +628,7 @@ theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
     HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
       init.world dispatch descriptors (ReportImage (translated art.linked rows) observe)
       a₀ (binaryInitialStore (translated art.linked rows) init) := by
-  obtain ⟨hLow, _, _, _, hRelBlocks⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
+  obtain ⟨hLow, _, _, _, hRelBlocks, _⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
   obtain ⟨_, hSizeLe, _, _, hCap⟩ := binaryInitialStore_pages_bounds d setter hData hMem related
   refine {
     store := binaryInitialStore_storeView d setter hData hMem related hHeap

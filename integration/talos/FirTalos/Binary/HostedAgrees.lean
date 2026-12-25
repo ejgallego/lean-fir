@@ -54,6 +54,22 @@ private theorem Mirrors.blocks {s t : MemoryState} {h : Spec.Heap .bits32} {am :
   cases read.symm.trans kept
   exact free.live r mem l c w hdr atCell live map before
 
+/-- The headers of live objects have the same words in both memories. -/
+private theorem Mirrors.canonical {s t : MemoryState} {h : Spec.Heap .bits32} {am : AddrMap}
+    {tables : ClosureTables} (mirror : Mirrors start s t) (heap : HeapRel tables h s am)
+    (free : Blocks s.released h s am) (canonical : CanonicalFrom 0 h s am) : CanonicalFrom 0 h t am := by
+  refine ⟨Nat.zero_le _, fun l c w hdr atCell live map read => ?_⟩
+  obtain ⟨w', map', _, old, before, bound, _⟩ := heap.live l c atCell live
+  cases map.symm.trans map'
+  have least := (MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ before).2.2.2.1
+  have inside := heap.frontier.cursorInBounds
+  have frame : ∀ x, w.value ≤ x → x < w.value + old.allocationBytes.toNat →
+      t.memory.readByte x = s.memory.readByte x := fun x lo hi =>
+    readByte_of_get (mirror.bytes x (mirror.own free atCell live map before lo (by omega)) (by omega)) (by omega)
+  cases read.symm.trans (readLiveHeader_of_bytes_eq mirror.size before fun x lo hi => frame x lo (by omega))
+  obtain ⟨_, words, zero⟩ := canonical.header l c w _ atCell live map before
+  exact ⟨Nat.zero_le _, exactWords_of_bytes_eq words fun x lo hi => frame x lo (by omega), zero⟩
+
 /-- Transfer a closed hosted result to the public binary result relation.
 This includes the caller's retained shares and the free lists required at
 the next call. -/
@@ -82,11 +98,16 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
     intro r mem l c w hdr atCell live map read
     rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
     exact old.live r mem l c w hdr atCell live map read
+  have canonical : CanonicalFrom 0 rt.heap hosted.final.mem (restrictAddrMapToLive rt.heap am) := by
+    refine ⟨Nat.zero_le _, fun l c w hdr atCell live map read => ?_⟩
+    rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
+    exact state.heap.2.headers.header l c w hdr atCell live map read
   refine ⟨rt, v, base, restrictAddrMapToLive rt.heap am, ⟨?_, ?_, mapped.host⟩,
     ?_, world, trace, owned, genuine, same, held⟩
   · refine ⟨hosted.final.mem.released, ⟨link.mirror.heapRel mapped.heap.1 free, mapped.heap.2⟩,
-      fun _ => ⟨link.low, link.lists.fits, link.size, ?_, link.lists,
-        link.mirror.blocks mapped.heap.1 free, link.above⟩⟩
+      fun _ => ⟨link.low, link.lists.fits, link.size, ?_,
+        ⟨link.lists, link.mirror.blocks mapped.heap.1 free, link.above⟩,
+        link.mirror.canonical mapped.heap.1 free canonical⟩⟩
     intro l w map
     obtain ⟨c, atCell, live⟩ := mapped.heap.2 l w map
     obtain ⟨w', map', _, hdr, read, _⟩ := mapped.heap.1.live l c atCell live

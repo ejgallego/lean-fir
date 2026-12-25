@@ -3681,7 +3681,7 @@ theorem binaryInitialStore_ready {art : BinaryArtifact} {rows : List Wasm.Functi
     {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
     FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
     AtFrontier (binaryInitialStore (translated art.linked rows) init) k init.state.mem.heapCursor := by
-  obtain ⟨low, high, size, _, free⟩ := related.2 fits
+  obtain ⟨low, high, size, _, free, _⟩ := related.2 fits
   have aligned : init.state.mem.heapCursor % 8 = 0 := related.1.1.frontier.cursorAligned
   have inside := related.1.1.frontier.cursorInBounds
   obtain ⟨room, pages⟩ := initialMemory_pages (reportDescriptor (translated art.linked rows)) setter.pages size
@@ -3809,7 +3809,7 @@ theorem binaryInitialStore_pure_blocks {art : BinaryArtifact} {rows : List Wasm.
   intro tm st
   have hFitsFloor : linkedReportFinish art.linked + floorBytes < wordModulus := by
     rw [pc.report_finish]; decide
-  obtain ⟨hGe, hCurLt, hSizeLe, hAddrs, hFree⟩ := hRel.2 hFitsFloor
+  obtain ⟨hGe, hCurLt, hSizeLe, hAddrs, hFree, hCanon⟩ := hRel.2 hFitsFloor
   have hGeFin := hGe
   have hAddrsFin := hAddrs
   rw [pc.report_finish] at hGe hAddrs
@@ -3937,9 +3937,22 @@ theorem binaryInitialStore_pure_blocks {art : BinaryArtifact} {rows : List Wasm.
         (hBack at₁ live₁ map₁ read₁) (hBack at₂ live₂ map₂ read₂)
   refine ⟨hStRep, hReadFront, ⟨hOutHeapRel, hRel.1.2⟩, fun _ => ?_⟩
   refine ⟨by rw [hOutCursor]; exact hGeFin, by rw [hOutCursor]; exact hCurLt, hOutSizeLe, hAddrsFin,
-    hFree.frame hRel.1.1 (linkedReportFinish_ge_heapBase _) hGeFin hAddrsFin hOutCursor hSizeGrow fun off place => ?_⟩
-  rw [pc.report_finish] at place
-  exact hByteFrame off place
+    hFree.frame hRel.1.1 (linkedReportFinish_ge_heapBase _) hGeFin hAddrsFin hOutCursor hSizeGrow (fun off place => ?_),
+    Nat.zero_le _, fun l c a hdr atCell live map read => ?_⟩
+  · rw [pc.report_finish] at place
+    exact hByteFrame off place
+  · obtain ⟨w, map', _, r, readIn, bound, _⟩ := hRel.1.1.live l c atCell live
+    cases map.symm.trans map'
+    have least := (MemoryState.PrefixExtension.readLiveHeader_facts init.state.mem a r readIn).2.2.2.1
+    have frame : ∀ off, a.value ≤ off → off < a.value + headerBytes →
+        outMem.memory.readByte off = init.state.mem.memory.readByte off := fun off lo hi =>
+      hByteFrame off (.inr (Nat.le_trans (hAddrs l a map) lo))
+        (Nat.lt_of_lt_of_le (by omega) (Nat.le_trans bound hCurLeSize))
+    cases (readLiveHeader_of_bytes_eq hSizeGrow readIn fun off lo hi =>
+      hByteFrame off (.inr (Nat.le_trans (hAddrs l a map) lo))
+        (Nat.lt_of_lt_of_le (by omega) (Nat.le_trans bound hCurLeSize))).symm.trans read
+    obtain ⟨_, words, zero⟩ := hCanon.header l c a _ atCell live map readIn
+    exact ⟨Nat.zero_le _, exactWords_of_bytes_eq words frame, zero⟩
 
 /-- `binaryInitialStore_pure_blocks` for the heap relation of the binary model. -/
 theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.Function}

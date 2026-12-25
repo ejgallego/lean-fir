@@ -1417,13 +1417,13 @@ theorem preserve_liveMappedHeapRel_of_disjoint_update
     rel.2⟩
 
 theorem preserve_canonicalHeaders_of_disjoint_update
-    {h : Spec.Heap .bits32} {t t' : MemoryState} {am : AddrMap} {bound : Nat}
-    (canonical : CanonicalHeaders h t am)
+    {h : Spec.Heap .bits32} {t t' : MemoryState} {am : AddrMap} {bound low : Nat}
+    (canonical : CanonicalFrom low h t am)
     (hAddrsAbove : ∀ l addr, am l = some addr → bound ≤ addr.value)
     (hCursorEq : t'.heapCursor = t.heapCursor)
     (hSizeEq : t'.memory.size = t.memory.size)
     (hBytesAbove : ∀ addr, bound ≤ addr → t'.memory.readByte addr = t.memory.readByte addr) :
-    CanonicalHeaders h t' am where
+    CanonicalFrom low h t' am where
   cursor := by rw [hCursorEq]; exact canonical.cursor
   header l c addr hdr atCell alive map read' := by
     have hGe := hAddrsAbove l addr map
@@ -1446,7 +1446,7 @@ theorem preserve_binaryHeapRel_of_disjoint_update
     (hBytesAbove : ∀ addr, desc.finish ≤ addr → t'.memory.readByte addr = t.memory.readByte addr) :
     BinaryBlocks art blocks h t' am := by
   obtain ⟨hLive, hDisj⟩ := rel
-  obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree⟩ := hDisj hRoom
+  obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon⟩ := hDisj hRoom
   refine ⟨preserve_liveMappedHeapRel_of_disjoint_update hLive
       (Nat.le_trans hDescLe hCursorGe)
       (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
@@ -1455,7 +1455,9 @@ theorem preserve_binaryHeapRel_of_disjoint_update
   exact ⟨by rw [hCursorEq]; exact hCursorGe, by rw [hCursorEq]; exact hCursorLt,
     by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
     hFree.frame hLive.1 (linkedReportFinish_ge_heapBase _) hCursorGe hAddrsGe hCursorEq (Nat.le_of_eq hSizeEq.symm)
-      fun addr place _ => place.elim (hBytesBelow addr) fun ge => hBytesAbove addr (Nat.le_trans hDescLe ge)⟩
+      (fun addr place _ => place.elim (hBytesBelow addr) fun ge => hBytesAbove addr (Nat.le_trans hDescLe ge)),
+    preserve_canonicalHeaders_of_disjoint_update hCanon (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
+      hCursorEq hSizeEq hBytesAbove⟩
 
 /-- Corollary: `resetFunction desc` preserves `BinaryBlocks`, `LiveMappedHeapRel`,
 `CanonicalHeaders`, and resets `readPanicReports` to `.ok (#[], false)`. -/
@@ -1746,7 +1748,7 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
       | erased => exact .erased
       | _ => cases hTy
     obtain ⟨hLive, hDisj⟩ := rel
-    obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree⟩ := hDisj hRoom
+    obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon⟩ := hDisj hRoom
     have hAbove : v.classify = .heap → linkedReportFinish art.linked ≤ v.value := by
       intro hHeap
       cases hObj with
@@ -1803,7 +1805,7 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
         · exact ⟨d, (array_getElem?_setIfInBounds_other h _ hEq).trans cell, live⟩
     refine ⟨h', ⟨⟨hHeap', hLiveMap'⟩, fun _ => ⟨by rw [hCursorEq]; exact hCursorGe,
       by rw [hCursorEq]; exact hCursorLt, by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
-      hFree'⟩⟩,
+      hFree', hCan'.weaken⟩⟩,
       hCan', hCursorEq, hSizeEq, hBytesBelow⟩
 
 /-- **End-to-end Tier 3 composition with `ResidentArrayBang.bang_implements`:**

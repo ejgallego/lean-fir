@@ -218,7 +218,11 @@ frontier wraparound in `syncInitialFrontier`.
 
 The free lists of the emitted allocator also describe `blocks` (`ReleasedBlocks`). The
 allocator follows them without a check of their origin, so a start with other
-bytes there would trap at the first allocation. -/
+bytes there would trap at the first allocation.
+
+The headers of live objects have exactly the words that FIR writes (`CanonicalFrom`). `HeapRel`
+ignores the count of a persistent object and unknown bits of the flags, but the emitted array and
+number helpers trap when that count is not zero. -/
 def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRelation :=
   fun h mem addrMap =>
     LiveMappedHeapRel (ClosureTables.ofModule art.source) h mem addrMap ∧
@@ -227,7 +231,15 @@ def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRela
       mem.heapCursor < wordModulus ∧
       mem.memory.size ≤ wordModulus ∧
       (∀ l addr, addrMap l = some addr → linkedReportFinish art.linked ≤ addr.value) ∧
-      ReleasedBlocks (linkedReportFinish art.linked) h mem addrMap blocks)
+      ReleasedBlocks (linkedReportFinish art.linked) h mem addrMap blocks ∧
+      CanonicalFrom 0 h mem addrMap)
+
+/-- A start of the binary has canonical headers. Without this field of the relation, every artifact had a
+related start with a persistent string whose count is 1. -/
+theorem BinaryBlocks.canonical {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32}
+    {mem : MemoryState} {addrMap : AddrMap} (related : BinaryBlocks art blocks h mem addrMap)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus) : CanonicalFrom 0 h mem addrMap :=
+  (related.2 fits).2.2.2.2.2
 
 /-- The heap relation of the binary model: `BinaryBlocks` for some list of released blocks. -/
 def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
@@ -261,7 +273,8 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
       mem.heapCursor ≤ base + heapBytes rt.heap ∧
       mem.memory.size = mem.heapCursor ∧
       (∀ l addr, addrMap l = some addr → base ≤ addr.value) ∧
-      ∀ n < base, mem.memory[n]? = some 0 := by
+      (∀ n < base, mem.memory[n]? = some 0) ∧
+      CanonicalFrom 0 rt.heap mem addrMap := by
   generalize eh : rt.heap = h at small known
   have total : offset h h.size ≤ floorBytes := Nat.le_trans (offset_le h) small
   have lt_size : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → l < h.size :=
@@ -289,7 +302,8 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
         addr.value + cellBytes c.object ≤ state.heapCursor → Stored state.memory addr.value bs →
         state.readLiveHeader addr = .ok (s.header c) ∧
           (s.header c).allocationBytes.toNat = cellBytes c.object ∧
-          CellRel tables state (placeFromBase base h) addr c := by
+          CellRel tables state (placeFromBase base h) addr c ∧
+          (s.header c).ExactWords state.memory addr ∧ ((s.header c).persistent = true → (s.header c).refCount = 0) := by
     intro l
     cases e : h[l]? with
     | none => exact ⟨[], by simp [spanAt, e], by simp⟩
@@ -328,8 +342,9 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
           simp [MemoryState.readLiveHeader, heap, stored.left.header, alive, alloc, target,
             aligned, top, fit, bind, Except.bind, pure, Except.pure]
         have rc := rcRel (s := s) coh.2
-        exact ⟨read, alloc, _, read, by rw [alloc]; exact inside, rc,
-          rel state addr read heap inside rc stored.right.left⟩
+        exact ⟨read, alloc, ⟨_, read, by rw [alloc]; exact inside, rc,
+          rel state addr read heap inside rc stored.right.left⟩, stored.left.exactWords,
+          fun p => by have p : c.persistent = true := p; simp [Shape.header, rcWord, p]⟩
   obtain ⟨g, hg⟩ := Classical.axiomOfChoice image
   let bytes := List.replicate base (0 : UInt8) ++ (List.range h.size).flatMap g
   have width : ∀ n, ((List.range n).flatMap g).length = offset h n := by
@@ -351,16 +366,17 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
       h[l]? = some c → c.live = true → placeFromBase base h l = some addr →
       addr.value = base + offset h l ∧ ∃ hdr, state.readLiveHeader addr = .ok hdr ∧
         hdr.allocationBytes.toNat = spanAt h l ∧ addr.classify = .heap ∧
-        CellRel tables state (placeFromBase base h) addr c := by
+        CellRel tables state (placeFromBase base h) addr c ∧
+        hdr.ExactWords state.memory addr ∧ (hdr.persistent = true → hdr.refCount = 0) := by
     intro l c addr e a at_
     obtain ⟨x, hx, val, heap⟩ := placed e a
     obtain rfl : x = addr := Option.some.inj (hx.symm.trans at_)
     obtain ⟨s, ok⟩ := (hg l).2 c e a
     have next := offset_next h (lt_size e)
     rw [span e a] at next
-    obtain ⟨read, alloc, rel⟩ := ok state x heap (by omega)
+    obtain ⟨read, alloc, rel, canonical⟩ := ok state x heap (by omega)
       (by simp only [state]; omega) (by rw [val]; exact stored (lt_size e))
-    exact ⟨val, _, read, by rw [alloc, span e a], heap, rel⟩
+    exact ⟨val, _, read, by rw [alloc, span e a], heap, rel, canonical⟩
   have hHeapRel : HeapRel tables h state (placeFromBase base h) := by
     refine ⟨⟨?_, by omega, fun a lo hi => by omega⟩, by simp only [state]; omega, ?_, ?_, ?_⟩
     · have := offset_mod h h.size; simp only [state, target]; omega
@@ -371,7 +387,7 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
       · cases e
     · intro l c e a
       obtain ⟨addr, at_, _⟩ := placed e a
-      obtain ⟨_, _, _, _, heap, rel⟩ := cell e a at_
+      obtain ⟨_, _, _, _, heap, rel, _⟩ := cell e a at_
       exact ⟨addr, at_, heap, rel⟩
     · intro l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂ ne e₁ v₁ e₂ v₂ p₁ p₂ r₁ r₂
       obtain ⟨x₁, k₁, s₁, n₁, _⟩ := cell e₁ v₁ p₁
@@ -404,7 +420,11 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
     by simpa [state, eh] using Nat.add_le_add_left (offset_le h) base,
     size,
     fun l addr e => (hLiveMap l addr e).2,
-    fun n lt => by simp [state, bytes, List.getElem?_append_left, lt]⟩
+    fun n lt => by simp [state, bytes, List.getElem?_append_left, lt],
+    Nat.zero_le _, fun l c a hdr e live at_ read => ?_⟩
+  obtain ⟨_, _, read', _, _, _, words, zero⟩ := cell (c := c) (l := l) (by first | exact e | (rw [eh] at e; exact e)) live at_
+  cases read'.symm.trans read
+  exact ⟨Nat.zero_le _, words, zero⟩
 
 theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     {rt : Spec.Runtime .bits32} {roots : Spec.Roots}
@@ -414,12 +434,12 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
       Known (binaryClosures art) c.object) :
     ∃ mem addrMap, binaryHeapRel art rt.heap mem addrMap := by
   by_cases hFits : linkedReportFinish art.linked + floorBytes < wordModulus
-  · obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero⟩ :=
+  · obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero, hCanon⟩ :=
       packFromBase (tables := ClosureTables.ofModule art.source)
         (linkedReportFinish_pos art.linked) (linkedReportFinish_mod art.linked) hFits own small
         (fun l c e live => .of_known (ClosureTables.ofModule_cover art.source) (known l c e live))
     refine ⟨mem, addrMap, [], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
-      .empty (by omega) fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))⟩⟩
+      .empty (by omega) (fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))), hCanon⟩⟩
   · obtain ⟨mem, addrMap, hLive⟩ :=
       liveMappedHeap_represents (ClosureTables.ofModule_cover art.source) own small known
     exact ⟨mem, addrMap, [], hLive, fun h => False.elim (hFits h)⟩
@@ -911,7 +931,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
     exact small.heap (n := 0) rfl
   by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
   · obtain ⟨_, _, _, old⟩ := legal.representable
-    obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero⟩ :=
+    obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero, hCanon⟩ :=
       packFromBase (tables := ClosureTables.ofModule art.artifact.source)
         (linkedReportFinish_pos art.artifact.linked) (linkedReportFinish_mod art.artifact.linked)
         hFits legal.owned.heap limit (fun l c e live => by
@@ -924,7 +944,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
         mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes h
     have hBin : binaryHeapRel art.artifact input.rt.heap mem addrMap :=
       ⟨[], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
-      .empty (by omega) fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))⟩⟩
+      .empty (by omega) (fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))), hCanon⟩⟩
     have valid : LegalInput m entry (binarySlots art.artifact) src bounded
         HostedAbiMatches art.abi input :=
       ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
