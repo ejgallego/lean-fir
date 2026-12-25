@@ -19,20 +19,20 @@ namespace Fir.Wasm.Concrete
 def Shares (P : Nat → Prop) (m m' : LinearMemory) : Prop := ∀ x, P x → m'[x]? = m[x]?
 
 /-- The private bytes have not changed. -/
-structure Keeps (P : Nat → Prop) (m m' : LinearMemory) : Prop where
+structure KeepsPrivate (P : Nat → Prop) (m m' : LinearMemory) : Prop where
   size : m'.size = m.size
   same : ∀ x, ¬ P x → m'[x]? = m[x]?
 
 variable {P : Nat → Prop} {m m' r : LinearMemory}
 
-theorem Keeps.refl : Keeps P m m := ⟨rfl, fun _ _ => rfl⟩
+theorem KeepsPrivate.refl : KeepsPrivate P m m := ⟨rfl, fun _ _ => rfl⟩
 
-theorem Keeps.trans {m₁ m₂ m₃ : LinearMemory} (a : Keeps P m₁ m₂) (b : Keeps P m₂ m₃) : Keeps P m₁ m₃ :=
+theorem KeepsPrivate.trans {m₁ m₂ m₃ : LinearMemory} (a : KeepsPrivate P m₁ m₂) (b : KeepsPrivate P m₂ m₃) : KeepsPrivate P m₁ m₃ :=
   ⟨b.size.trans a.size, fun x h => (b.same x h).trans (a.same x h)⟩
 
 /-- A write into the bytes of the program has the same effect on both memories. -/
 def Carries (P : Nat → Prop) (write : LinearMemory → Except MemoryError LinearMemory) : Prop :=
-  ∀ {m m' r}, Shares P m m' → write m = .ok r → ∃ r', write m' = .ok r' ∧ Shares P r r' ∧ Keeps P m' r'
+  ∀ {m m' r}, Shares P m m' → write m = .ok r → ∃ r', write m' = .ok r' ∧ Shares P r r' ∧ KeepsPrivate P m' r'
 
 theorem Carries.bind {f g : LinearMemory → Except MemoryError LinearMemory} (first : Carries P f) (second : Carries P g) :
     Carries P (fun m => f m >>= g) := by
@@ -160,7 +160,7 @@ theorem SharesHeap.header (shares : SharesHeap P s s') {a : Word32} {hdr : Heade
 /-- A write of a header, on both sides. -/
 theorem SharesHeap.write (shares : SharesHeap P s s') {a : Word32} {hdr : Header}
     (inside : ∀ i, i < headerBytes → P (a.value + i)) (ran : writeLiveHeader s a hdr = .ok t) :
-    ∃ t', writeLiveHeader s' a hdr = .ok t' ∧ SharesHeap P t t' ∧ Keeps P s'.memory t'.memory := by
+    ∃ t', writeLiveHeader s' a hdr = .ok t' ∧ SharesHeap P t t' ∧ KeepsPrivate P s'.memory t'.memory := by
   unfold writeLiveHeader at ran ⊢
   cases h : hdr.write s.memory a with
   | error e => rw [h] at ran; cases e <;> cases ran
@@ -179,7 +179,7 @@ theorem SharesHeap.write (shares : SharesHeap P s s') {a : Word32} {hdr : Header
 theorem SharesHeap.increment (shares : SharesHeap P s s') {a : Word32} {amount : Nat} {check : Bool}
     (inside : ∀ hdr, s.readLiveHeader a = .ok hdr → ∀ i, i < headerBytes → P (a.value + i))
     (ran : incrementReference s a amount check = .ok t) :
-    ∃ t', incrementReference s' a amount check = .ok t' ∧ SharesHeap P t t' ∧ Keeps P s'.memory t'.memory := by
+    ∃ t', incrementReference s' a amount check = .ok t' ∧ SharesHeap P t t' ∧ KeepsPrivate P s'.memory t'.memory := by
   unfold incrementReference at ran ⊢
   split at ran
   case h_2 =>
