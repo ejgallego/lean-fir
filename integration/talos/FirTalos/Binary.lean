@@ -28,6 +28,7 @@ import FirTalos.Binary.LinkerGetTag
 import FirTalos.Binary.LinkerMutation
 import FirTalos.Binary.HostedView
 import FirTalos.Binary.HostedWrite
+import FirTalos.Binary.HostedClosureMatches
 import FirTalos.Binary.HostedIncrement
 import FirTalos.Binary.LinkerScalarProj
 import FirTalos.Binary.LinkerUnbox

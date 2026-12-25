@@ -52,10 +52,33 @@ closures with `allocationBytes ≥ 36`. Meanwhile
 
 ## Proof or differential evidence
 
-`bugs/repro/ClosureApplicationRecycleMismatch.lean` verifies both
-`reuseStep? (.closureMatches ...) = none` and `reuseStep? (.closureProj ...) = none`,
-while `ResidentRuntime.internalizeClosureProjections` emits calls to
-`ResidentAllocator.recycleName` when `fir_heap_recycle` is present.
+1. `bugs/repro/ClosureApplicationRecycleMismatch.lean` verifies both
+   `reuseStep? (.closureMatches ...) = none` and
+   `reuseStep? (.closureProj ...) = none`, while
+   `ResidentRuntime.internalizeClosureProjections` emits calls to
+   `ResidentAllocator.recycleName` when `fir_heap_recycle` is present.
+2. `integration/talos/FirTalos/Binary/HostedClosureMatches.lean` formally proves
+   both post-match `HostedStoreRel` falsifications directly on `bc9f93538`
+   (zero `sorry`, standard axioms `{propext, Classical.choice, Quot.sound}`):
+   - **Mid-prefix memory divergence (`projectedCaptureCount > 0`):**
+     `FirTalos.Linking.hostedStoreRel_closureMatches_exclusive_post_memory_diverges`
+     proves that when `takeClosureApplication` runs on an exclusive closure
+     (`md.header.persistent = false`, `md.header.refCount = 1`) at an owned
+     address `bits`, the host immediately calls `deleteObject` (writing
+     `ObjectKind.freed.code` at `bits` while leaving `released` unchanged),
+     whereas emitted `beginClosureApplication` leaves
+     `b'.mem.read32 bits = ObjectKind.closure.code` (setting only `refCount := 0`
+     and deferring deletion/recycling until the final `closureProj`); hence
+     `¬ HostedStoreRel ... a' b'`.
+   - **Free-list divergence (`projectedCaptureCount = 0`, `fixed ≥ 1`):**
+     `FirTalos.Linking.hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges`
+     proves that because `reuseStep? (.closureMatches fn arity fixed) = none`,
+     an initially empty `a.host.runtime.heap.released = []` remains `[]` in `a'`,
+     whereas emitted `beginClosureApplication` with `recycle = true` pushes the
+     freed block (`allocationBytes ≥ 40 ≥ leastReusable`) onto the Wasm free
+     list (`b'.mem.read32 (entryAt (slot allocBytes)) = bits ≠ 0`), directly
+     falsifying `HostedStoreRel.store.lists` (`FreeLists`), so
+     `¬ HostedStoreRel ... a' b'`.
 
 ## Semantic impact
 
