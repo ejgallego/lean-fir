@@ -160,5 +160,6 @@ import FirTalos.HostedGeneralLazyEntry
 import FirTalos.ExportRoutingRefinementTransfer
 import FirTalos.HostedProtocolLazy
 import FirTalos.HostedProtocolWarm
+import FirTalos.HostedProtocolCold
 import FirTalos.Simulation
 import FirTalos.TrustAudit
