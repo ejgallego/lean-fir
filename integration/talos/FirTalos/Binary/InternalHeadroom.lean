@@ -1,5 +1,5 @@
 import FirTalos.Binary.InternalCode
-import FirTalos.HostedProtocolRegular
+import FirTalos.Binary.ClosedOracle
 
 /-!
 # Resource safety of internal calls on decoded binaries
@@ -329,7 +329,7 @@ theorem internal_entry {mod : Spec.Module} {entry : Name}
     exact result (congrArg Wasm.FuncType.results (Option.some.inj source).symm)
 
 /-- The binary contract also applies when the first tail pass changes
-the code. It suffices to adapt the intermediate module. The compiler
+the code. Neither oracle has any obligations. It suffices to adapt the intermediate module. The compiler
 ensures that the second pass preserves the prepared functions. -/
 theorem binaryMeetsContract_internal_protocol
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -341,7 +341,6 @@ theorem binaryMeetsContract_internal_protocol
     (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
       ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (admissible : Spec.ExternalOracle.Admissible mod src)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     MeetsContract binaryModel artifact src tgt := by
@@ -349,17 +348,12 @@ theorem binaryMeetsContract_internal_protocol
   have empty := no_slots_of_compilation accepted ok bare
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
   obtain ⟨_, _, _, found, isCode, repr, kept⟩ := internal_entry artifact h accepted same result
-  have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq h.compiled, same, empty]
-  have noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by simp [slots]
+  have decls := RuntimeOnly.internal h (by unfold RuntimeOnly; rw [same, bare]; simp)
   refine ⟨binaryArtifactRefines_internal artifact h accepted bare
     (hosted_regular_result h accepted found regular isCode repr kept) ?_,
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
-  exact (compiled_meetsContract_of_regular_protocol (reuse := .lists FirTalos.Concrete.CallGuard.strict)
-    h src tgt accepted noGround admissible
-    (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)
+  exact (decls.regular_contract h src tgt accepted (by rw [same, empty])
     found regular isCode repr kept adaptable).1
 
 end FirTalos.Linking.Internal

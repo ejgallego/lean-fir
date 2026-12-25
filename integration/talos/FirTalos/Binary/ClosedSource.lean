@@ -17,10 +17,6 @@ namespace FirTalos.Linking
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract FirTalos.HostedSteps
 
-/-- A declaration lookup never resolves to an external. -/
-def InternalDecls (m : Spec.Module) : Prop :=
-  ∀ f d, m.program.findDecl? f = some d → ∀ a, d.value ≠ .extern a
-
 namespace ClosedSource
 
 open private NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_live
@@ -338,24 +334,6 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-/-- Check the import keys of the same module that gets linked. -/
-def RuntimeOnly (s : Fir.Wasm.Module) : Prop :=
-  ∀ i ∈ s.imports, ∃ op, i.key = .runtime op
-
-theorem RuntimeOnly.internal {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (runtime : RuntimeOnly h.artifact.symbolic) : InternalDecls mod := by
-  intro f d found a ext
-  obtain ⟨_, i, at_, key, _⟩ := ExternalImportMap.of_compiled h _ _ _ found ext
-  obtain ⟨_, rt⟩ := runtime i (Array.mem_of_getElem? at_)
-  rw [key] at rt
-  cases rt
-
-theorem InternalDecls.no_request {mod : Spec.Module} (decls : InternalDecls mod)
-    (req : Spec.Request .bits32) : ¬ req.wellFormed mod := by
-  rintro ⟨_, decl, found, extern, _⟩
-  exact decls _ decl found _ extern
-
 /-- Regular nonvoid exports with resident runtime operations. The import
 keys discharge the source world and fault-prefix conditions as well as
 the host relation. Layout and the implementations of the operations are
@@ -373,7 +351,6 @@ theorem binaryArtifactRefines_regular_runtime
     (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
       ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (admissible : Spec.ExternalOracle.Admissible mod src)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     let art := artifact.artifact
@@ -394,18 +371,13 @@ theorem binaryArtifactRefines_regular_runtime
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
   have decls := RuntimeOnly.internal h (by rw [same]; exact runtime)
   obtain ⟨_, _, _, found, isCode, repr, kept⟩ := Internal.internal_entry artifact h accepted same result
-  have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq h.compiled, same, empty]
-  have noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by simp [slots]
   refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout
     (hosted_regular_result h accepted found regular isCode repr kept) ops ?_ ?_
   · intro _ input _ u run
     cases ClosedSource.outcome decls (accepted_start accepted).2 run with
     | returns | diverges => exact .inl rfl
     | fault => exact .inr rfl
-  exact (compiled_meetsContract_of_regular_protocol (reuse := .lists CallGuard.strict)
-    h src tgt accepted noGround admissible (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
+  exact (decls.regular_contract h src tgt accepted (by rw [same, empty])
     found regular isCode repr kept adaptable).1
 
 end FirTalos.Linking
