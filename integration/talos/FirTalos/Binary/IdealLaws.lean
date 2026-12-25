@@ -667,132 +667,7 @@ theorem classifyHeapTrap_safe_exhausted
     exact hFall k store _ rfl safe
   · exact ⟨{ w with stepIndex := k }, by simpa [viewEvents] using hw k⟩
 
-private theorem hostedIdeal_step_end_cases
-    {cache : CacheProjection} {fallback : Nat → Wasm.Store Host → HostedOutcome}
-    {mod : Wasm.Module} {env : Wasm.HostEnv Host} {k : Nat}
-    {s : StructuredWasmState Host} {c : HostedOutcome}
-    (hStep : (hostedIdeal cache fallback).step mod env k s = .inl c)
-    (safe : c.isSafe) :
-    (∃ vs, s.control = .halted vs ∧ c = readReturn cache s.store vs) ∨
-    ∃ l i rest st msg,
-      s.control = .running l (i :: rest) ∧
-      (hostedAtomic i = true ∨ ∃ id imp, i = .call id ∧ mod.imports[id]? = some imp) ∧
-      Wasm.execOne 1 mod s.store l i env = .Trap st msg ∧
-      c = classifyHeapTrap (viewEvents id) fallback k st := by
-  obtain ⟨store, control, frames⟩ := s
-  change targetStepWithTerminal hostedAtomic (fun st => st.host.runtime.trace)
-    (readReturn cache) (classifyHeapTrap (viewEvents id) fallback)
-    mod env k ⟨store, control, frames⟩ = .inl c at hStep
-  cases control with
-  | halted vs =>
-      cases frames with
-      | nil =>
-          simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep
-          exact .inl ⟨vs, rfl, hStep.symm⟩
-      | cons _ _ =>
-          simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep
-          rw [← hStep] at safe; exact safe.elim
-  | breaking level locals =>
-      cases frames with
-      | nil =>
-          cases level <;> (simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep; rw [← hStep] at safe; exact safe.elim)
-      | cons frame rest =>
-          cases frame with
-          | label _ _ _ => cases level <;> simp [targetStepWithTerminal] at hStep
-          | loop _ _ _ _ _ => cases level <;> simp [targetStepWithTerminal] at hStep
-          | call _ _ _ _ =>
-              cases level <;> (simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep; rw [← hStep] at safe; exact safe.elim)
-  | returning vs =>
-      cases frames with
-      | nil => simp [targetStepWithTerminal] at hStep
-      | cons frame rest => cases frame <;> simp [targetStepWithTerminal] at hStep
-  | running locals program =>
-      cases program with
-      | nil =>
-          cases frames with
-          | nil => simp [targetStepWithTerminal] at hStep
-          | cons frame rest => cases frame <;> simp [targetStepWithTerminal] at hStep
-      | cons inst rest =>
-          cases inst with
-          | block p r body pt rt =>
-              cases pt <;> cases rt <;> simp only [targetStepWithTerminal] at hStep
-              · cases hStep
-              · cases hStep; exact safe.elim
-              · cases hStep; exact safe.elim
-              · cases hStep; exact safe.elim
-          | loop p r body pt rt =>
-              cases pt <;> cases rt <;> simp only [targetStepWithTerminal] at hStep
-              · cases hStep
-              · cases hStep; exact safe.elim
-              · cases hStep; exact safe.elim
-              · cases hStep; exact safe.elim
-          | iff p r thenBody elseBody pt rt =>
-              cases pt with
-              | cons _ _ =>
-                  simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep
-                  rw [← hStep] at safe; exact safe.elim
-              | nil =>
-                  cases rt with
-                  | cons _ _ =>
-                      simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep
-                      rw [← hStep] at safe; exact safe.elim
-                  | nil =>
-                      rcases locals with ⟨ps, ls, values⟩
-                      cases values with
-                      | nil =>
-                          simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep
-                          rw [← hStep] at safe; exact safe.elim
-                      | cons v vs =>
-                          cases v with
-                          | i32 cond =>
-                              by_cases hc : cond = 0 <;> simp [targetStepWithTerminal, hc] at hStep
-                          | _ =>
-                              simp only [targetStepWithTerminal, Sum.inl.injEq] at hStep
-                              rw [← hStep] at safe; exact safe.elim
-          | br level => simp [targetStepWithTerminal] at hStep
-          | ret => simp [targetStepWithTerminal] at hStep
-          | call id =>
-              simp only [targetStepWithTerminal] at hStep
-              cases hImp : mod.imports[id]? with
-              | none =>
-                  rw [hImp] at hStep
-                  cases hFn : mod.funcs[id - mod.imports.length]? with
-                  | some _ => rw [hFn] at hStep; cases hStep
-                  | none =>
-                      rw [hFn] at hStep
-                      simp only [Sum.inl.injEq] at hStep
-                      rw [← hStep] at safe; exact safe.elim
-              | some imp =>
-                  rw [hImp] at hStep
-                  cases hExec : Wasm.execOne 1 mod store locals (.call id) env with
-                  | Fallthrough _ _ => rw [hExec] at hStep; cases hStep
-                  | Trap st msg =>
-                      rw [hExec] at hStep
-                      simp only [Sum.inl.injEq] at hStep
-                      exact .inr ⟨locals, .call id, rest, st, msg, rfl,
-                        .inr ⟨id, imp, rfl, hImp⟩, hExec, hStep.symm⟩
-                  | _ =>
-                      rw [hExec] at hStep
-                      simp only [Sum.inl.injEq] at hStep
-                      rw [← hStep] at safe; exact safe.elim
-          | _ =>
-              simp only [targetStepWithTerminal] at hStep
-              split at hStep
-              · rename_i hAtomic
-                cases hExec : Wasm.execOne 1 mod store locals _ env with
-                | Fallthrough _ _ => rw [hExec] at hStep; cases hStep
-                | Trap st msg =>
-                    rw [hExec] at hStep
-                    simp only [Sum.inl.injEq] at hStep
-                    exact .inr ⟨locals, _, rest, st, msg, rfl, .inl hAtomic, hExec, hStep.symm⟩
-                | _ =>
-                    rw [hExec] at hStep
-                    simp only [Sum.inl.injEq] at hStep
-                    rw [← hStep] at safe; exact safe.elim
-              · simp only [Sum.inl.injEq] at hStep
-                rw [← hStep] at safe; exact safe.elim
-
-/-- Count 3b (`Ideal.Laws`): the concrete hosted machine satisfies
+/-- The concrete hosted machine satisfies
 `Linking.Ideal.Laws` for every adapted module, every hosting mode
 (`Hosting.frontier` or `Hosting.lists guard`), every resolved host table,
 every cache projection, and every `SafeTrapFallback`. -/
@@ -809,7 +684,7 @@ theorem hostedIdeal_laws
   emitted h := hostedAtomic_isEmitted h
   grows := HostedRuntimeLaws.resolvedTargetTraceStepLaw adapted resolved
   ends {k s c} hStep safe := by
-    rcases hostedIdeal_step_end_cases hStep safe with
+    rcases Ideal.step_end hStep safe with
       ⟨vs, _, rfl⟩ | ⟨l, i, rest, st, msg, _, hAllowed, hTrap, rfl⟩
     · exact .inl (readReturn_safe_terminates cache safe)
     · have hRt := execOne_hosted_trap_preserves_runtime resolved hAllowed hTrap
