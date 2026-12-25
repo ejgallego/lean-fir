@@ -140,6 +140,11 @@ import FirTalos.HostedClosureReturned
 import FirTalos.HostedClosureSaturatedAdvance
 import FirTalos.HostedClosureUnaryContract
 import FirTalos.HostedClosureUnderAdvance
+import FirTalos.HostedCacheAllocCheck
+import FirTalos.HostedCacheGeneralAdvance
+import FirTalos.HostedClosureExcessCheck
+import FirTalos.HostedClosureRoundTrip
+import FirTalos.HostedPanicAdvance
 import FirTalos.ResidentIncrement
 import FirTalos.ResidentArrayReads
 import FirTalos.ResidentArrayOwned
