@@ -22,6 +22,9 @@ import FirTalos.Binary.LinkerSameMemory
 import FirTalos.Binary.LinkerIsShared
 import FirTalos.Binary.LinkerObjectProj
 import FirTalos.Binary.LinkerGetTag
+import FirTalos.Binary.LinkerMutation
+import FirTalos.Binary.HostedView
+import FirTalos.Binary.HostedWrite
 import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
 import FirTalos.Binary.BinaryNamesPass
