@@ -338,7 +338,6 @@ inductive GeneralDirectBody (program : ImpureProgram) (selfName : Name) : Spec.C
       (rest : GeneralDirectBody program selfName tail) :
       GeneralDirectBody program selfName (.del x tail)
   | jp {d : LCNF.FunDecl .impure} {k : Spec.Code}
-      (noErasedParams : ∀ p ∈ d.params.toList, ImpureType.ofExpr? p.type ≠ some .erased)
       (bodyOk : GeneralDirectBody program selfName d.value)
       (contOk : GeneralDirectBody program selfName k) :
       GeneralDirectBody program selfName (.jp d k)
@@ -351,9 +350,6 @@ inductive GeneralDirectBody (program : ImpureProgram) (selfName : Name) : Spec.C
       (targetFound : program.findDecl? callee = some calleeDecl)
       (targetCode : calleeDecl.value = .code calleeBody)
       (kept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void)
-      (erasedArgs : ∀ (i : Nat) (p : Spec.Param) (a : Spec.Arg),
-        calleeDecl.params[i]? = some p → args[i]? = some a →
-        ImpureType.ofExpr? p.type = some .erased → a = .erased)
       (notSelfTail : callee ≠ selfName ∨ GeneralNotDirectReturn d.fvarId tail)
       (rest : GeneralDirectBody program selfName tail) :
       GeneralDirectBody program selfName (.let d tail)
@@ -392,7 +388,7 @@ theorem GeneralDirectBody.of_subCode {program : ImpureProgram} {selfName : Name}
   | letTail _ ih =>
       cases ih hRoot with
       | erased _ r | literal _ _ r | enumCtor _ _ _ r | refCtor _ _ r
-      | read _ r | box _ _ r | directCall _ _ _ _ _ _ _ r => exact r
+      | read _ r | box _ _ r | directCall _ _ _ _ _ _ r => exact r
       | persistent skip _ => cases skip
   | incTail _ ih =>
       cases ih hRoot with
@@ -430,11 +426,11 @@ theorem GeneralDirectBody.of_subCode {program : ImpureProgram} {selfName : Name}
       | persistent skip _ => cases skip
   | jpBody _ ih =>
       cases ih hRoot with
-      | jp _ bOk _ => exact bOk
+      | jp bOk _ => exact bOk
       | persistent skip _ => cases skip
   | jpCont _ ih =>
       cases ih hRoot with
-      | jp _ _ cOk => exact cOk
+      | jp _ cOk => exact cOk
       | persistent skip _ => cases skip
 
 private theorem SubCode.trans {a b c : Spec.Code} (h1 : SubCode a b) (h2 : SubCode b c) :
@@ -500,11 +496,11 @@ private theorem generalDirectBody_no_cache {program : ImpureProgram} {selfName :
       simpa [collectCachedCallsCode] using generalDirectBody_no_cache rest names
   | _, .del rest, names => by
       simpa [collectCachedCallsCode] using generalDirectBody_no_cache rest names
-  | _, .jp _ bodyOk contOk, names => by
+  | _, .jp bodyOk contOk, names => by
       simp [collectCachedCallsCode, generalDirectBody_no_cache bodyOk,
         generalDirectBody_no_cache contOk]
   | _, .jmp, names => by simp [collectCachedCallsCode]
-  | _, .directCall value nonempty _ _ _ _ _ rest, names => by
+  | _, .directCall value nonempty _ _ _ _ rest, names => by
       simp [collectCachedCallsCode, value, nonempty, generalDirectBody_no_cache rest names]
   | _, .cases altsOk, names => by
       simp only [collectCachedCallsCode]
@@ -927,7 +923,7 @@ private theorem generalDirectBody_no_selfTail {program : ImpureProgram} (fn : Fi
       rw [bodyEq]
       simpa [containsDirectSelfTailCall, instructionContainsDirectSelfTailCall] using
         generalDirectBody_no_selfTail fn rest restCompiled
-  | _, .jp _ bodyOk contOk, _, _, compiled => by
+  | _, .jp bodyOk contOk, _, _, compiled => by
       obtain ⟨entryCode, bodyCode, hEntry, hBody, bodyEq⟩ := compileCode_jp_inv_gen compiled
       rw [bodyEq]
       exact containsDirectSelfTailCall_block_cons fn
@@ -940,7 +936,7 @@ private theorem generalDirectBody_no_selfTail {program : ImpureProgram} (fn : Fi
       rw [← List.map_reverse]
       exact containsDirectSelfTailCall_localSets fn
         (by simp [containsDirectSelfTailCall, instructionContainsDirectSelfTailCall])
-  | _, .directCall (d := d) (callee := callee) value nonempty _ _ _ _ notSelfTail rest, _, _, compiled => by
+  | _, .directCall (d := d) (callee := callee) value nonempty _ _ _ notSelfTail rest, _, _, compiled => by
       obtain ⟨_, argCode, _, restCode, _, hArgs, hRest, rfl⟩ :=
         directCall_lowered value nonempty compiled
       rw [List.append_assoc]
@@ -1439,7 +1435,7 @@ theorem GeneralDirectBody.only_runtime_ops {program : ImpureProgram} {selfName :
       simp [onlyGeneralDirectRuntime, GeneralDirectRuntimeOp.delete,
         GeneralDirectBody.only_runtime_ops rest tailChecked restCompiled
           (fun x w off y ty t hSub => hNoU x w off y ty t (hSub.trans (.delTail (.refl _))))]
-  | _, .jp _ bodyOk contOk, _, _, _, checked, compiled, hNoU => by
+  | _, .jp bodyOk contOk, _, _, _, checked, compiled, hNoU => by
       obtain ⟨⟨gB, hCB⟩, ⟨gK, hCK⟩⟩ := check_jp_inv checked
       obtain ⟨entryCode, bodyCode, hEntry, hBody, bodyEq⟩ := compileCode_jp_inv_gen compiled
       rw [bodyEq]
@@ -1454,7 +1450,7 @@ theorem GeneralDirectBody.only_runtime_ops {program : ImpureProgram} {selfName :
       apply onlyGeneralDirectRuntime_jumpArgs hArgs
       rw [← List.map_reverse]
       exact onlyGeneralDirectRuntime_localSets (by simp [onlyGeneralDirectRuntime])
-  | _, .directCall value nonempty _ _ _ _ _ rest, _, _, _, checked, compiled, hNoU => by
+  | _, .directCall value nonempty _ _ _ _ rest, _, _, _, checked, compiled, hNoU => by
       obtain ⟨_, _, _, _, tailChecked⟩ := check_let_tail_dc checked
       obtain ⟨_, argCode, _, restCode, _, hArgs, hRest, rfl⟩ :=
         directCall_lowered value nonempty compiled
@@ -1793,7 +1789,7 @@ noncomputable def GeneralDirectProgram.openObligations
       cachedCall := fun st d callee tail hBody hVal => by
         have hB := hBodyOf st; rw [hBody] at hB
         cases hB with
-        | directCall v hNe _ _ _ _ _ _ =>
+        | directCall v hNe _ _ _ _ _ =>
             rw [hVal] at v; cases v; simp at hNe
         | erased v _ | literal v _ _ | enumCtor v _ _ _ | refCtor v _ _ | box v _ _ =>
             rw [hVal] at v; cases v
@@ -1802,7 +1798,7 @@ noncomputable def GeneralDirectProgram.openObligations
       externalCall := fun st d callee args tail calleeDecl attr hBody hVal _ hFind hExt => by
         have hB := hBodyOf st; rw [hBody] at hB
         cases hB with
-        | directCall v _ hFound hCode _ _ _ _ =>
+        | directCall v _ hFound hCode _ _ _ =>
             rw [hVal] at v; cases v; rw [hFind] at hFound; cases hFound
             rw [hExt] at hCode; cases hCode
         | erased v _ | literal v _ _ | enumCtor v _ _ _ | refCtor v _ _ | box v _ _ =>
@@ -1814,9 +1810,9 @@ noncomputable def GeneralDirectProgram.openObligations
         have hCalleeName : calleeDecl.name = callee := by
           have hP := Array.find?_some hFind; simpa using hP
         cases hB with
-        | directCall v _ hFound _ hKept hErArgs _ _ =>
+        | directCall v _ hFound _ hKept _ _ =>
             rw [hVal] at v; cases v; rw [hFind] at hFound; cases hFound
-            rcases hGuard with hNone | hNotReg | ⟨t, hTy, hBad⟩ | ⟨t, hTy, hBad⟩ | ⟨i, p, a, hP, hA, hPTy, hArgNe⟩
+            rcases hGuard with hNone | hNotReg | ⟨t, hTy, hBad⟩ | ⟨t, hTy, hBad⟩
             · cases hNone
             · rcases fragment calleeDecl hMem with ⟨hReg, _, _, _, _⟩ | ⟨_, hExt⟩
               · rw [hCalleeName] at hReg; exact False.elim (hNotReg hReg)
@@ -1827,9 +1823,6 @@ noncomputable def GeneralDirectProgram.openObligations
               · rw [hTy] at hTy'; cases hTy'
                 rcases hBad with rfl | rfl <;> contradiction
               · rw [hCode] at hExt; cases hExt
-            · have hAIsEr : a = .erased := hErArgs i p a hP hA hPTy
-              subst a
-              exact False.elim (hArgNe rfl)
         | erased v _ | literal v _ _ | enumCtor v _ _ _ | refCtor v _ _ | box v _ _ =>
             rw [hVal] at v; cases v
         | read k _ => cases k <;> (rw [hVal] at *; cases ‹_ = _›)
@@ -1977,8 +1970,8 @@ theorem DirectCallBody.toGeneralDirectBody {program : ImpureProgram} {selfName :
   | _, .inc r => .inc r.toGeneralDirectBody
   | _, .dec r => .dec r.toGeneralDirectBody
   | _, .persistent s r => .persistent s r.toGeneralDirectBody
-  | _, .directCall v ne tf tc k ea nst r =>
-      .directCall v ne tf tc k ea (nst.imp id NotDirectReturn.toGeneral) r.toGeneralDirectBody
+  | _, .directCall v ne tf tc k _ nst r =>
+      .directCall v ne tf tc k (nst.imp id NotDirectReturn.toGeneral) r.toGeneralDirectBody
   | _, .cases altsOk => .cases fun alt hMem => (altsOk alt hMem).toGeneralDirectAlt
 
 theorem DirectCallAlt.toGeneralDirectAlt {program : ImpureProgram} {selfName : Name} :
@@ -2189,20 +2182,13 @@ private theorem jpBoxProgram_in_fragment : GeneralDirectProgram jpBoxModule := b
   · rcases List.mem_cons.mp hTail with rfl | hNil
     · left
       refine ⟨rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-      refine .jp (by intro p hp; simp [funDecl, LCNF.FunDecl.params, param] at hp; subst p; decide)
+      refine .jp
         (.done _) (.cases ?_)
       intro alt hAlt
       rcases List.mem_cons.mp hAlt with rfl | hAlt2
       · refine .ctor (.literal rfl (fun ⟨_, h⟩ => nomatch h)
           (.directCall (calleeDecl := jpBoxHelperDecl) (calleeBody := _)
             rfl rfl rfl rfl (by intro t h; cases h; exact ⟨by decide, by decide⟩)
-            (by intro i p a hP _ hPTy
-                cases i with
-                | zero => simp [jpBoxHelperDecl, decl, param] at hP; subst hP; cases hPTy
-                | succ i' =>
-                    cases i' with
-                    | zero => simp [jpBoxHelperDecl, decl, param] at hP; subst hP; cases hPTy
-                    | succ _ => simp [jpBoxHelperDecl, decl, param] at hP)
             (.inl (by decide))
             .jmp))
       · rcases List.mem_cons.mp hAlt2 with rfl | hNil2
@@ -2782,20 +2768,10 @@ private theorem kitchenSinkProgram_in_fragment : GeneralDirectProgram kitchenSin
   · rcases List.mem_cons.mp hTail with rfl | hNil
     · left
       refine ⟨rfl, ⟨.tobject, rfl, by decide, by decide⟩, _, rfl, ?_⟩
-      refine .jp (by intro p hp; simp [funDecl, LCNF.FunDecl.params, param] at hp; subst p; decide)
+      refine .jp
         (.done _)
         (.directCall (calleeDecl := kitchenHelperDecl) (calleeBody := _)
           rfl rfl rfl rfl (by intro t h; cases h; exact ⟨by decide, by decide⟩)
-          (by intro i p a hP _ hPTy
-              cases i with
-              | zero => simp [kitchenHelperDecl, decl, param] at hP; subst hP; cases hPTy
-              | succ i' =>
-                  cases i' with
-                  | zero => simp [kitchenHelperDecl, decl, param] at hP; subst hP; cases hPTy
-                  | succ i'' =>
-                      cases i'' with
-                      | zero => simp [kitchenHelperDecl, decl, param] at hP; subst hP; cases hPTy
-                      | succ _ => simp [kitchenHelperDecl, decl, param] at hP)
           (.inl (by decide))
           (.cases ?_))
       intro alt hAlt

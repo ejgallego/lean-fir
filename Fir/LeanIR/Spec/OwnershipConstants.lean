@@ -159,13 +159,20 @@ theorem resumeConstant {decl : LCNF.LetDecl .impure} {n : Nat}
 theorem sendConstant {decl : LCNF.LetDecl .impure} {n : Nat}
     (soft : tier = true) (rhs : decl.value = .fap f #[]) (ty : ImpureType.ofExpr? decl.type = some u)
     (found : m.program.findDecl? f = some d) (empty : d.params = #[])
-    (call : Callable R m f d.params t) (repr : u ≠ .erased ∧ u ≠ .void)
+    (call : Callable R m f d.params t) (body : ConstantBody m f) (repr : u ≠ .erased ∧ u ≠ .void)
     (tail : Body R m result (⟨decl.fvarId,u,.own n⟩::Γ) k J) :
     Body R m result Γ (.let decl k) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   have saved := suspend (decl := decl) (t := u) (k := k) stack model eq
   apply soon
-  refine ⟨by simp [KeptProducer,rhs],?_⟩
+  refine ⟨?_,?_⟩
+  · simp only [KeptProducer,rhs]
+    refine ⟨⟨d,#[],[],tier,found,?_,?_⟩,fun _ => ⟨body,?_⟩⟩
+    · simp; rfl
+    · rw [empty]; exact .nil
+    intro v eq
+    cases ty.symm.trans eq
+    exact repr
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.send (vs := #[]) rhs ty ⟨by simp; rfl,by simp⟩
     ⟨saved.aligned,?_⟩),?_⟩

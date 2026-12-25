@@ -3711,11 +3711,11 @@ theorem owned_return_of_accepted
                 ⟨rfl, fun _ => rfl, fun _ h => by cases h⟩
               have hBodies : ∀ f d t, Spec.RC.Listed mod names f d t →
                   Spec.RC.Enters (a := .bits32) Rcomb mod f d.params t :=
-                fun f d t hp => hGood f hp.1 d t hp.2.1 hp.2.2 Rcomb (fun _ _ _ hq => PendingPlus.assumed hq)
+                fun f d t hp => (hGood f hp.1 d t hp.2.1 hp.2.2).2 Rcomb (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
               have hReady0 : Spec.RC.Ready Rcomb mod input.base
                   ⟨.call entry input.args, [frSent], input.rt⟩ (Spec.RC.cut []) :=
-                hGood entry hEntryIn decl ty found repr Rcomb
-                  (fun _ _ _ hq => PendingPlus.assumed hq) hStack hRec input.args input.rt hInputs hHeld
+                (hGood entry hEntryIn decl ty found repr).2 Rcomb
+                  (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq)) hStack hRec input.args input.rt hInputs hHeld
               have hOwn0 : Spec.Owned mod ⟨.call entry input.args, [frSent], input.rt⟩
                   [] Spec.noSlots input.base := by
                 have hStartEq : Spec.start mod entry input.args input.rt =

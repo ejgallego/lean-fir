@@ -737,7 +737,7 @@ structure OpenStepObligations
       mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
       Nonempty (GeneralStepOutcome st)
   /-- 3. Non-direct internal `.fap` fallback (non-regular `initClass`, erased/void let or
-      return types, erased-param coercions, or declarations absent from `internalFunc?`). -/
+      return types or declarations absent from `internalFunc?`). -/
   internalCallFallback :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
@@ -749,9 +749,7 @@ structure OpenStepObligations
       (internalFunc? calleeDecl calleeBody hMem hCode = none ∨
         (mod.metaOf callee).initClass ≠ .regular ∨
         (∃ t, ImpureType.ofExpr? d.type = some t ∧ (t = .erased ∨ t = .void)) ∨
-        (∃ t, ImpureType.ofExpr? calleeDecl.type = some t ∧ (t = .erased ∨ t = .void)) ∨
-        (∃ (i : Nat) (p : Spec.Param) (a : Spec.Arg), calleeDecl.params[i]? = some p ∧ args[i]? = some a ∧
-          ImpureType.ofExpr? p.type = some .erased ∧ st.sc.arg a ≠ .ok .erased)) →
+        (∃ t, ImpureType.ofExpr? calleeDecl.type = some t ∧ (t = .erased ∨ t = .void))) →
       Nonempty (GeneralStepOutcome st)
 
   /-- 4. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
@@ -2313,7 +2311,7 @@ theorem general_step
         fun v => EnvExtends.cons_fresh fun p hp => hFreshD p.1 (List.mem_map.mpr ⟨p, hp, rfl⟩)
       obtain ⟨g0, hChk0⟩ := st.checkCode; rw [hBody] at hChk0
       obtain ⟨tDecl, g', hTyDecl, hLetChk, hChkRest⟩ := check_let_tail_dc' hChk0
-      have hProducer : Spec.RC.KeptProducer d :=
+      have hProducer : Spec.RC.KeptProducer mod st.sc d :=
         checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
       cases hVal : d.value with
       | proj _ _ _ h => nomatch h
@@ -3488,10 +3486,10 @@ theorem general_step
                       | some hEntry =>
                           by_cases hReg : (mod.metaOf callee).initClass = .regular
                           · by_cases hLetKept : tDecl ≠ .erased ∧ tDecl ≠ .void
-                            · by_cases hErArgs : ∀ (i : Nat) p a,
+                            · suffices hErArgs : ∀ (i : Nat) p a,
                                 calleeDecl.params[i]? = some p → args[i]? = some a →
-                                ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased
-                              · rcases directCall_progress_or_fault hSrcAt hVal hFind hReg hCalleeVal with
+                                ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased by
+                                rcases directCall_progress_or_fault hSrcAt hVal hFind hReg hCalleeVal with
                                   ⟨letTy, rawVals, calleeTy, calleeEnv, hLetTy, hRaw, hCalleeTy, hBind⟩ | ⟨faultN, hFaultDC⟩
                                 case inr => exact ⟨.sourceFault faultN st.rt.trace hFaultDC rfl⟩
                                 have hSameLet : letTy = tDecl := Option.some.inj (hLetTy.symm.trans hTyDecl)
@@ -3674,12 +3672,10 @@ theorem general_step
                                       · exact False.elim (hCTyKept ⟨h1, h2⟩)
                                   exact openObs.internalCallFallback st d callee args tail calleeDecl calleeBody
                                     hCalleeMem hCalleeVal hBody hVal hEmptyArgs hFind
-                                    (.inr (.inr (.inr (.inl ⟨calleeTy, hCalleeTy, hCTyEv⟩))))
-                              · push Not at hErArgs
-                                obtain ⟨i, p, a, hP, hA, hEr, hNe⟩ := hErArgs
-                                exact openObs.internalCallFallback st d callee args tail calleeDecl calleeBody
-                                  hCalleeMem hCalleeVal hBody hVal hEmptyArgs hFind
-                                  (.inr (.inr (.inr (.inr ⟨i, p, a, hP, hA, hEr, hNe⟩))))
+                                    (.inr (.inr (.inr ⟨calleeTy, hCalleeTy, hCTyEv⟩)))
+                              intro i p a hp ha he
+                              simp only [Spec.RC.KeptProducer, hVal] at hProducer
+                              exact named_erased_argument hProducer.1 hFind hp ha he
                             · have hLetEv : tDecl = .erased ∨ tDecl = .void := by
                                 by_cases h1 : tDecl = .erased
                                 · exact .inl h1
@@ -6673,8 +6669,8 @@ theorem owned_return_of_accepted_any
                                             let Rcomb := PendingPlus (Spec.RC.Listed mod names) mod R0
                                             have hBodies : ∀ f d t, Spec.RC.Listed mod names f d t →
                                                 Spec.RC.Enters (a := .bits32) Rcomb mod f d.params t :=
-                                              fun f d t hp => hGood f hp.1 d t hp.2.1 hp.2.2 Rcomb
-                                                (fun _ _ _ hq => PendingPlus.assumed hq)
+                                              fun f d t hp => (hGood f hp.1 d t hp.2.1 hp.2.2).2 Rcomb
+                                                (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
                                             have hRetSent : Spec.RC.Returns Rcomb mod inBase [frSent] [] ty := by
                                               intro v' rt' hV
                                               change Spec.checkedValue v' ty = .ok v' at hV
@@ -6748,7 +6744,7 @@ theorem owned_return_of_accepted_any
                                               ⟨rfl, fun _ => rfl, fun _ h => by cases h⟩
                                             have hReadySent0 : Spec.RC.Ready Rcomb mod inBase
                                                 ⟨.code { result := some ty } body, [frSent], inRt⟩ (Spec.RC.cut []) :=
-                                              hChecked Rcomb (fun _ _ _ hq => PendingPlus.assumed hq)
+                                              hChecked Rcomb (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
                                                 hStackSent hRetSent inRt { result := some ty } [] .nil rfl rfl .nil
                                             have hOwnSent0 : Spec.Owned mod ⟨.code { result := some ty } body, [frSent], inRt⟩
                                                 [] Spec.noSlots inBase := by

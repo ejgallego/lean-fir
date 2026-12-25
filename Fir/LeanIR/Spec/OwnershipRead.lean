@@ -14,7 +14,7 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier} {J :
 def ScalarRead (d : LCNF.LetDecl .impure) (x : FVarId) :=
   (∃ i, d.value = .uproj i x) ∨ (∃ i off, d.value = .sproj i off x) ∨ d.value = .unbox x
 
-theorem ScalarRead.direct (rhs : ScalarRead d x) : DirectProducer d.value := by
+theorem ScalarRead.direct (rhs : ScalarRead d x) : NonCall d.value := by
   rcases rhs with ⟨_,eq⟩ | ⟨_,_,eq⟩ | eq <;> rw [eq] <;> trivial
 
 theorem continue_value {v : Value a} {out : State a} (small : t ≠ .erased ∧ t ≠ .void)

@@ -696,6 +696,7 @@ private theorem loans {ps : List Param} {args : List Arg} {vs : List (Value a)}
 theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
     (found : m.program.findDecl? g = some decl) (rhs : e.value = .fap g args)
     (ty : ImpureType.ofExpr? e.type = some u) (fit : edgeFits tier t u)
+    (nonempty : decl.params.isEmpty = false)
     (arg : arguments Γ (callSignature tier decl.params.toList) args.toList = some Γ)
     (source : recursive → lentArgs Γ args)
     (invokeProof : Recur R m f d result → Invoke R m g decl t recursive)
@@ -736,7 +737,7 @@ theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
           simp only [lentArgs,Array.all_eq_true_iff_forall_mem] at hs
           exact hs (.fvar x) (by simpa using hx)
   apply soon
-  refine ⟨by simp [KeptProducer,rhs],?_⟩
+  refine ⟨keptProducer_call rhs found nonempty ops.1 pass,?_⟩
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.send rhs ty (extendArgs ops σ) ⟨saved.aligned,?_⟩),?_⟩
   · simp only [atCut,State.roots,saved.saved,actual_roots found,codeRoots,stack.saved]

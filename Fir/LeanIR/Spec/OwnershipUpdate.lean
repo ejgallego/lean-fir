@@ -341,7 +341,7 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
     rw [(splitRoots δ σ base).1] at perm
     exact perm.trans move.symm
   apply ready
-  refine ⟨by simp [KeptProducer,rhs],?_⟩
+  refine ⟨keptProducer_call rhs leaf.found leaf.ne ops.1 paid,?_⟩
   intro pre p
   have one (ne : js ≠ []) : (codeRoots m fr (δ ++ σ) base).owned.count i ≤ 1 := by
     obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js ne

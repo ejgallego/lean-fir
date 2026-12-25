@@ -48,7 +48,7 @@ private theorem leaf_erased {h g : Heap a} {sc : Scope a} {γ : Locals a}
 
 theorem keptProducer_of_leaf {h g : Heap a} {sc : Scope a} {γ : Locals a} {v : Value a}
     (rule : Leaf h sc γ d.value g v) (ty : ImpureType.ofExpr? d.type = some u)
-    (ck : HasType v u) : KeptProducer d := by
+    (ck : HasType v u) : KeptProducer m sc d := by
   by_cases erase : u = .erased ∨ u = .void
   · rw [ck.erased_eq erase] at rule
     simp [KeptProducer,leaf_erased rule]
