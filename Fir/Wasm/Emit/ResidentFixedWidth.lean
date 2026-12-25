@@ -818,8 +818,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
       throw (.reservedDeclaration name)
   for declaration in declarations do
     let imports := module.imports.filter (·.declaration? == some declaration)
-    let definitions := module.functions.filter (·.name == declaration)
-    unless imports.size + definitions.size == 1 do
+    unless imports.size == 1 do
       throw (.missingExternal declaration)
     let some expected := expectedSignature? declaration |
       throw (.incompatibleExternal declaration)
@@ -828,14 +827,8 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
     let helperSignature := functionSignature helper
     unless sourceProviderCompatible helperSignature expected do
       throw (.incompatibleExternal declaration)
-    match imports[0]?, definitions[0]? with
-    | some import_, none =>
-        unless sourceProviderCompatible helperSignature import_.signature do
-          throw (.incompatibleExternal declaration)
-    | none, some function =>
-        unless sourceProviderCompatible helperSignature (functionSignature function) do
-          throw (.incompatibleExternal declaration)
-    | _, _ => throw (.missingExternal declaration)
+    unless sourceProviderCompatible helperSignature imports[0]!.signature do
+      throw (.incompatibleExternal declaration)
   let linkedFunctions := module.functions.map fun function =>
     { function with body := function.body.map (rewriteInstruction declarations) }
   let linkedFunctions := linkedFunctions ++ functions.filter fun function =>
@@ -859,8 +852,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
 /-- Internalize exactly the supported fixed-width operations present. -/
 def internalizeAvailable (module : Module) (validate : Bool := true) : Except LinkError Module :=
   let declarations := externalDeclarations.filter fun declaration =>
-    module.imports.any (·.declaration? == some declaration) ||
-      module.functions.any (·.name == declaration)
+    module.imports.any (·.declaration? == some declaration)
   if declarations.isEmpty then pure module else internalizeSelected module declarations validate
 
 private def impureType (kind : AbiKind) : Expr :=
@@ -928,8 +920,8 @@ private def sourceUInt32OfNatCaller : Function := {
     .localGet uint32ResultLocal,
     .ret] }
 
-/-- The same checked fixed-width implementation replaces a captured source
-definition as well as an external import. -/
+/-- A module that defines `UInt32.ofNat` itself. This definition is not Lean's,
+so the helper must not replace it. -/
 def sourceDefinitionExampleModule : Except String Module := do
   let numeric ← ResidentBigNumeric.residentExampleModule
   let module : Module := {
@@ -968,7 +960,7 @@ def manifest : Json :=
         ("sourceEntry", declaration.toString),
         ("entry", externalName declaration |>.toString)]),
     ("imports", Json.arr #[]),
-    ("providers", Json.arr #["external", "source-definition"]),
+    ("providers", Json.arr #["external"]),
     ("scalarStrategy", "direct-core-wasm"),
     ("structuredScalarLoops", 0),
     ("status", "generation-ready; W6 fixed-width contract proofs pending")]
@@ -1062,10 +1054,8 @@ private def usesTypedI64ResultBridge (function : Function) : Bool :=
 #guard match sourceDefinitionExampleModule with
   | .ok module =>
       module.imports.isEmpty && module.runtimeOperations.isEmpty &&
-      module.functions.any (·.name == externalName `UInt32.ofNat) &&
-      (module.functions.find? (·.name == sourceUInt32OfNatCaller.name)).any
-        fun function => function.body.contains
-          (.call (.declaration (externalName `UInt32.ofNat)) ) &&
+      !module.functions.any (·.name == externalName `UInt32.ofNat) &&
+      module.functions.contains sourceUInt32OfNatCaller &&
       (Fir.Wasm.validateModule module).isOk &&
       (Fir.Wasm.Emit.encode module).isOk
   | .error _ => false

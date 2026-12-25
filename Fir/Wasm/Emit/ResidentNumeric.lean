@@ -1119,25 +1119,26 @@ def internalFunctions : Array Function := #[
   integerDifferenceFunction,
   integerCombineFunction]
 
-private def rewriteInstruction : Instruction → Instruction
+/-- Redirect the calls of the given externals to their helpers. -/
+private def rewriteInstruction (present : Array Name) : Instruction → Instruction
   | .call (.declaration declaration) =>
-      if externalDeclarations.contains declaration then
+      if present.contains declaration then
         .call (.declaration (externalName declaration))
       else
         .call (.declaration declaration)
   | .block label body =>
-      .block label (body.map rewriteInstruction)
+      .block label (body.map (rewriteInstruction present))
   | .loop label body =>
-      .loop label (body.map rewriteInstruction)
+      .loop label (body.map (rewriteInstruction present))
   | .ifElse thenBody elseBody =>
       .ifElse
-        (thenBody.map rewriteInstruction)
-        (elseBody.map rewriteInstruction)
+        (thenBody.map (rewriteInstruction present))
+        (elseBody.map (rewriteInstruction present))
   | instruction => instruction
 termination_by instruction => sizeOf instruction
 
-private def rewriteFunction (function : Function) : Function :=
-  { function with body := function.body.map rewriteInstruction }
+private def rewriteFunction (present : Array Name) (function : Function) : Function :=
+  { function with body := function.body.map (rewriteInstruction present) }
 
 def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `Int.ofNat || declaration == `Int.negSucc ||
@@ -1183,7 +1184,7 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
     unless imports[0]!.signature == signature do
       throw (.incompatibleExternal declaration)
   let functions :=
-    module.functions.map rewriteFunction ++ internalFunctions ++ externalFunctions
+    module.functions.map (rewriteFunction present) ++ internalFunctions ++ externalFunctions
   let imports := module.imports.filter fun import_ =>
     match import_.declaration? with
     | some declaration => !externalDeclarations.contains declaration
@@ -1231,7 +1232,7 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     unless imports[0]!.signature == signature do
       throw (.incompatibleExternal declaration)
   let functions :=
-    module.functions.map rewriteFunction ++ internalFunctions ++ externalFunctions
+    module.functions.map (rewriteFunction present) ++ internalFunctions ++ externalFunctions
   let imports := module.imports.filter fun import_ =>
     match import_.declaration? with
     | some declaration => !present.contains declaration

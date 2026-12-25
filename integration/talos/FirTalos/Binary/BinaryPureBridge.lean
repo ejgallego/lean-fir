@@ -2140,8 +2140,7 @@ private theorem preCache_persistent_spec {m out : Fir.Wasm.Module}
       have hProbeAll : ∀ f ∈ (m.functions.map (fun fn => { fn with body := [] })).push
           { name := rewriteProbeName, params := #[], results := #[], locals := #[],
             body := (m.runtimeOperations.map CallTarget.runtime ++
-              ((m.imports.filterMap (·.declaration?)).foldl
-                (init := m.functions.map (·.name)) ResidentLinker.addUnique).map
+              ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map
                 CallTarget.declaration).toList.zipIdx.map fun (t, idx) =>
                 .block (rewriteProbeLabel idx) [.call t] },
           NoRuntimeCall f.body := by
@@ -2155,13 +2154,11 @@ private theorem preCache_persistent_spec {m out : Fir.Wasm.Module}
           rw [NoRuntimeCallInst.eq_def]
           intro j hj; simp only [List.mem_singleton] at hj; subst j
           have ht' : t ∈ (m.runtimeOperations.map CallTarget.runtime ++
-              ((m.imports.filterMap (·.declaration?)).foldl
-                (init := m.functions.map (·.name)) ResidentLinker.addUnique).map CallTarget.declaration).toList := by
+              ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map CallTarget.declaration).toList := by
             obtain ⟨k, hk, hAt⟩ := List.mem_iff_getElem.mp ht
             simp only [List.getElem_zipIdx] at hAt
             have hT : (m.runtimeOperations.map CallTarget.runtime ++
-              ((m.imports.filterMap (·.declaration?)).foldl
-                (init := m.functions.map (·.name)) ResidentLinker.addUnique).map
+              ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map
                 CallTarget.declaration).toList[k]'(by rw [List.length_zipIdx] at hk; exact hk) = t :=
               congrArg Prod.fst hAt
             rw [← hT]
@@ -2174,8 +2171,7 @@ private theorem preCache_persistent_spec {m out : Fir.Wasm.Module}
       let probeFn : Fir.Wasm.Function :=
         { name := rewriteProbeName, params := #[], results := #[], locals := #[],
           body := (m.runtimeOperations.map CallTarget.runtime ++
-            ((m.imports.filterMap (·.declaration?)).foldl
-              (init := m.functions.map (·.name)) ResidentLinker.addUnique).map
+            ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map
               CallTarget.declaration).toList.zipIdx.map fun (t, idx) =>
               .block (rewriteProbeLabel idx) [.call t] }
       obtain ⟨_, _, hPlanAll, _, hPlanAlloc, _⟩ :=
@@ -2196,22 +2192,19 @@ private theorem preCache_persistent_spec {m out : Fir.Wasm.Module}
       have hProbeNR : NoRuntimeCall (planned.functions[(m.functions.map fun fn => { fn with body := [] }).size]!).body :=
         hPlanAll _ hProbeInPlan
       have hZipNR : ∀ e ∈ (((m.runtimeOperations.map CallTarget.runtime ++
-          ((m.imports.filterMap (·.declaration?)).foldl
-            (init := m.functions.map (·.name)) ResidentLinker.addUnique).map CallTarget.declaration).zip
+          ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map CallTarget.declaration).zip
           (planned.functions[(m.functions.map fun fn => { fn with body := [] }).size]!).body.toArray).zipIdx).toList,
           NoRuntimeCallInst e.1.2 := by
         intro e he
         rcases e with ⟨⟨t, inst⟩, idx⟩
         have hZipMem : (t, inst) ∈ ((m.runtimeOperations.map CallTarget.runtime ++
-            ((m.imports.filterMap (·.declaration?)).foldl
-              (init := m.functions.map (·.name)) ResidentLinker.addUnique).map CallTarget.declaration).zip
+            ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map CallTarget.declaration).zip
             (planned.functions[(m.functions.map fun fn => { fn with body := [] }).size]!).body.toArray) := by
           have := Array.mem_toList_iff.mp he
           obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp this
           rw [Array.getElem_zipIdx] at hEq
           have hP : ((m.runtimeOperations.map CallTarget.runtime ++
-              ((m.imports.filterMap (·.declaration?)).foldl
-                (init := m.functions.map (·.name)) ResidentLinker.addUnique).map CallTarget.declaration).zip
+              ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map CallTarget.declaration).zip
               (planned.functions[(m.functions.map fun fn => { fn with body := [] }).size]!).body.toArray)[k]'(by
                 rw [Array.size_zipIdx] at hk; exact hk) = (t, inst) := congrArg Prod.fst hEq
           rw [← hP]

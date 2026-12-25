@@ -22,8 +22,10 @@ structure Kept (c : Code) (f g : Function) : Prop where
   results : g.results = f.results
   locals : ∃ extra, slots g.locals = slots f.locals ++ extra
   body : g.body = subst c f.body
+  /-- Calls of this function stay. -/
+  stays : c (.declaration f.name) = [.call (.declaration f.name)]
 
-theorem Kept.refl (f : Function) : Kept keep f f := ⟨rfl, rfl, rfl, ⟨[], by simp⟩, (subst_keep _).symm⟩
+theorem Kept.refl (f : Function) : Kept keep f f := ⟨rfl, rfl, rfl, ⟨[], by simp⟩, (subst_keep _).symm, rfl⟩
 
 theorem keep_then (c : Code) : andThen keep c = c := by
   funext t; simp only [andThen, keep, subst_single, substOne]
@@ -32,7 +34,8 @@ theorem Kept.trans {c d : Code} {f g h : Function} (a : Kept c f g) (b : Kept d 
   obtain ⟨x, hx⟩ := a.locals
   obtain ⟨y, hy⟩ := b.locals
   exact ⟨b.name.trans a.name, b.params.trans a.params, b.results.trans a.results,
-    ⟨x ++ y, by rw [hy, hx, List.append_assoc]⟩, by rw [b.body, a.body, subst_subst]⟩
+    ⟨x ++ y, by rw [hy, hx, List.append_assoc]⟩, by rw [b.body, a.body, subst_subst],
+    by rw [andThen, a.stays, subst_single, substOne, ← a.name, b.stays]⟩
 
 theorem refines_valueType {a b : AbiKind} (h : a.refines b = true) : a.valueType = b.valueType := by
   cases a <;> cases b <;> first | rfl | (exact absurd h (by decide))
@@ -81,16 +84,17 @@ theorem refineLocals_keeps (rw_ : Array ResidentCallSite.Rewrite) (f : Function)
   unfold ResidentCallSite.refineFunctionLocals
   extract_lets start
   obtain ⟨a, b, c, d, e⟩ := refineLoop rw_ (f.locals.size * (rw_.size + 1)) start
-  exact ⟨a, b, c, ⟨[], by rw [List.append_nil]; exact e⟩, by rw [subst_keep]; exact d⟩
+  exact ⟨a, b, c, ⟨[], by rw [List.append_nil]; exact e⟩, by rw [subst_keep]; exact d, rfl⟩
 
 theorem reserveLocals_keeps {rw_ : Array ResidentCallSite.Rewrite} {f g : Function}
     (h : ResidentCallSite.reserveLocals rw_ f = .ok g) : Kept keep f g := by
   unfold ResidentCallSite.reserveLocals at h
   obtain ⟨req, _, h⟩ := bind_ok h
   cases h
-  exact ⟨rfl, rfl, rfl, ⟨slots req, by simp [slots]⟩, (subst_keep _).symm⟩
+  exact ⟨rfl, rfl, rfl, ⟨slots req, by simp [slots]⟩, (subst_keep _).symm, rfl⟩
 
-theorem rewriteFunctionBatch_keeps {plan : RewritePlan} {f g : Function} (h : rewriteFunctionBatch plan f = .ok g) :
+theorem rewriteFunctionBatch_keeps {plan : RewritePlan} {f g : Function}
+    (stays : planCode plan (.declaration f.name) = [.call (.declaration f.name)]) (h : rewriteFunctionBatch plan f = .ok g) :
     Kept (planCode plan) f g := by
   unfold rewriteFunctionBatch at h
   obtain ⟨f₁, reserved, h⟩ := bind_ok h
@@ -109,9 +113,10 @@ theorem rewriteFunctionBatch_keeps {plan : RewritePlan} {f g : Function} (h : re
       simp only [planCode, rewriteInstructionBatch, keep]
       exact Std.HashMap.getD_of_isEmpty none_
     rw [this]
-    obtain ⟨a, b, c, d, e⟩ := k₁
-    exact ⟨a, b, c, d, e⟩
+    obtain ⟨a, b, c, d, e, _⟩ := k₁
+    exact ⟨a, b, c, d, e, rfl⟩
   · cases h
     rw [← keep_then (planCode plan)]
-    exact Kept.trans (d := planCode plan) k₁ ⟨rfl, rfl, rfl, ⟨[], by simp⟩, batch_subst plan _⟩
+    exact Kept.trans (d := planCode plan) k₁ ⟨rfl, rfl, rfl, ⟨[], by simp⟩, batch_subst plan _,
+      by rw [k₁.name]; exact stays⟩
 end FirTalos.Linker

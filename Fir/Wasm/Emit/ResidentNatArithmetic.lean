@@ -1032,15 +1032,16 @@ def externalFunctions : Array Function := #[
 def internalFunctions : Array Function := #[
   mulGenericFunction, divGenericFunction, modGenericFunction]
 
-private def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction (present : Array Name) : Instruction → Instruction
   | .call (.declaration declaration) =>
-      if externalDeclarations.contains declaration then
+      if present.contains declaration then
         .call (.declaration (externalName declaration))
       else .call (.declaration declaration)
-  | .block label body => .block label (body.map rewriteInstruction)
-  | .loop label body => .loop label (body.map rewriteInstruction)
+  | .block label body => .block label (body.map (rewriteInstruction present))
+  | .loop label body => .loop label (body.map (rewriteInstruction present))
   | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map rewriteInstruction) (elseBody.map rewriteInstruction)
+      .ifElse (thenBody.map (rewriteInstruction present))
+        (elseBody.map (rewriteInstruction present))
   | instruction => instruction
 
 private def requiredHelpers : Array Name := #[
@@ -1116,7 +1117,7 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     ResidentCallSite.rewriteModuleFunctions callerRewrites module
       |>.mapError LinkError.callSite
   let functions := callerRewritten.map fun function =>
-    { function with body := function.body.map rewriteInstruction }
+    { function with body := function.body.map (rewriteInstruction present) }
   let functions := functions ++ selectedInternalFunctions ++ selectedExternalFunctions
   let result : Module := {
     module with

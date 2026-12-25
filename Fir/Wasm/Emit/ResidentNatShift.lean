@@ -438,15 +438,16 @@ private partial def containsInstruction (needle : Instruction) :
 #guard shiftRightCallSiteRewrite.body.any
   (containsInstruction (.call (.declaration helperName)))
 
-private def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction (shiftRight log2 : Bool) : Instruction → Instruction
   | .call (.declaration candidate) =>
-      if candidate == declaration then .call (.declaration helperName)
-      else if candidate == log2Declaration then .call (.declaration log2HelperName)
+      if shiftRight && candidate == declaration then .call (.declaration helperName)
+      else if log2 && candidate == log2Declaration then .call (.declaration log2HelperName)
       else .call (.declaration candidate)
-  | .block label body => .block label (body.map rewriteInstruction)
-  | .loop label body => .loop label (body.map rewriteInstruction)
+  | .block label body => .block label (body.map (rewriteInstruction shiftRight log2))
+  | .loop label body => .loop label (body.map (rewriteInstruction shiftRight log2))
   | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map rewriteInstruction) (elseBody.map rewriteInstruction)
+      .ifElse (thenBody.map (rewriteInstruction shiftRight log2))
+        (elseBody.map (rewriteInstruction shiftRight log2))
   | instruction => instruction
 
 /-- Internalize the available generic Nat bit-position operations. -/
@@ -495,7 +496,7 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     ResidentCallSite.rewriteModuleFunctions callerRewrites module
       |>.mapError LinkError.callSite
   let linkedFunctions := callerRewritten.map fun candidate =>
-    { candidate with body := candidate.body.map rewriteInstruction }
+    { candidate with body := candidate.body.map (rewriteInstruction needsShiftRight needsLog2) }
   let functions := if needsShiftRight then linkedFunctions.push function
     else linkedFunctions
   let functions := if needsLog2 then functions.push log2Function else functions

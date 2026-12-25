@@ -30,7 +30,18 @@ theorem forIn_inv {ε α β : Type} (Inv : β → Prop) (g : α → β → Excep
 /-- The targets whose calls the plan can replace. -/
 def planTargets (m : Fir.Wasm.Module) : Array CallTarget :=
   m.runtimeOperations.map CallTarget.runtime ++
-    ((m.imports.filterMap (·.declaration?)).foldl (init := m.functions.map (·.name)) addUnique).map CallTarget.declaration
+    ((m.imports.filterMap (·.declaration?)).filter fun name => !m.functions.any (·.name == name)).map CallTarget.declaration
+
+/-- The plan does not touch the calls of a function that the module defines. -/
+theorem planTargets_defined {m : Fir.Wasm.Module} {f : Function} (mem : f ∈ m.functions) :
+    CallTarget.declaration f.name ∉ planTargets m := by
+  intro bad
+  rcases Array.mem_append.mp bad with bad | bad
+  · obtain ⟨_, _, eq⟩ := Array.mem_map.mp bad; cases eq
+  · obtain ⟨n, at_, eq⟩ := Array.mem_map.mp bad; cases eq
+    have := (Array.mem_filter.mp at_).2
+    simp only [Bool.not_eq_true', Array.any_eq_false'] at this
+    exact this f mem (by simp)
 
 /-- The module that the steps see: the headers of all functions, and a function
 that calls each target once. -/
@@ -58,7 +69,7 @@ theorem persistentPlan (steps : Array ResidentLinker.Step) (m n : Fir.Wasm.Modul
   unfold applyPersistentPlan at h
   split at h
   · next e => cases h; exact .inl ⟨e, rfl⟩
-  extract_lets exts decls targets probe skeletons prefixSize empty sites k₁ at h
+  extract_lets exts targets probe skeletons prefixSize empty sites k₁ at h
   split at h
   · cases h
   simp only [k₁] at h

@@ -1,7 +1,7 @@
 import Fir.Compiler.Contract
 
 /-!
-The linker replaces calls of functions that the program defines itself.
+The linker replaced calls of functions that the program defines itself.
 See `bugs/FIR-BUG-wasm-none-defined-helper-name.md`.
 -/
 
@@ -30,11 +30,11 @@ partial def calls (is : List Fir.Wasm.Instruction) : List Name := is.flatMap fun
   | _ => []
 /--
 info: mine: accepted, supported true, f calls [fir_big_ext_Nat_sub, mine, fir_release_0]
-Int.decEq: accepted, supported true, f calls [fir_big_ext_Nat_sub, fir_big_ext_Int_decEq, fir_release_0]
-Nat.decEq: accepted, supported true, refused
-Nat.decLt: accepted, supported true, refused
-UInt32.decEq: accepted, supported true, refused
-UInt8.ofNat: accepted, supported true, refused
+Int.decEq: accepted, supported true, f calls [fir_big_ext_Nat_sub, Int.decEq, fir_release_0]
+Nat.decEq: accepted, supported true, f calls [fir_big_ext_Nat_sub, Nat.decEq, fir_release_0]
+Nat.decLt: accepted, supported true, f calls [fir_big_ext_Nat_sub, Nat.decLt, fir_release_0]
+UInt32.decEq: accepted, supported true, f calls [fir_big_ext_Nat_sub, UInt32.decEq, fir_release_0]
+UInt8.ofNat: accepted, supported true, f calls [fir_big_ext_Nat_sub, UInt8.ofNat, fir_release_0]
 -/
 #guard_msgs in
 #eval show IO Unit from do

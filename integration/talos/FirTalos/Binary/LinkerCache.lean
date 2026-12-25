@@ -37,10 +37,10 @@ theorem Keeps.map {c : Code} (a : Array Function) (φ : Function → Function)
   fun i f at_ named => ⟨φ f, by simp [at_], same f named⟩
 
 theorem Keeps.mapM {ε : Type} {c : Code} {φ : Function → Except ε Function} {a b : Array Function}
-    (ok : a.mapM φ = .ok b) (same : ∀ f g, φ f = .ok g → Kept c f g) : Keeps c a b := by
+    (ok : a.mapM φ = .ok b) (same : ∀ f ∈ a, ∀ g, φ f = .ok g → Kept c f g) : Keeps c a b := by
   intro i f at_ _
   obtain ⟨g, atG, eq⟩ := list_mapM_getElem? (Binary.CompiledAbi.mapM_at ok) (index := i) (x := f) (by simpa using at_)
-  exact ⟨g, by simpa using atG, same f g eq⟩
+  exact ⟨g, by simpa using atG, same f (Array.mem_of_getElem? at_) g eq⟩
 
 /-- What the cache step puts in place of a call. -/
 def cacheCode (rs : List (RuntimeOp × Name)) : Code := fun t => [rewriteInstruction rs (.call t)]
@@ -83,7 +83,8 @@ theorem cacheSets_keeps {m out : Fir.Wasm.Module} (ok : ResidentCache.internaliz
       Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs) ++ p ++ w) := by
     intro rs p w
     have a : Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs)) :=
-      .map _ _ fun f _ => ⟨rfl, rfl, rfl, ⟨[], by simp [rewriteFunction]⟩, cache_subst rs _⟩
+      .map _ _ fun f _ => ⟨rfl, rfl, rfl, ⟨[], by simp [rewriteFunction]⟩, cache_subst rs _,
+        by simp [cacheCode, rewriteInstruction]⟩
     rw [← then_keep (cacheCode rs), ← then_keep (cacheCode rs)]
     exact (a.trans (.append _ p)).trans (.append _ w)
   unfold ResidentCache.internalizeCacheSets at ok
@@ -103,5 +104,8 @@ theorem persistentPlan_keeps {steps : Array ResidentLinker.Step} {m out : Fir.Wa
     rw [eq]
     refine ⟨planCode plan, ?_⟩
     rw [← then_keep (planCode plan)]
-    exact Keeps.trans (.mapM mapped fun _ _ => rewriteFunctionBatch_keeps) (.append _ _)
+    refine Keeps.trans (.mapM mapped fun f mem _ => rewriteFunctionBatch_keeps ?_) (.append _ _)
+    rcases r.code (.declaration f.name) with stays | ⟨i, _, at_, _⟩
+    · exact stays
+    · exact absurd (Array.mem_of_getElem? at_) (planTargets_defined mem)
 end FirTalos.Linker

@@ -428,11 +428,12 @@ private def applyPersistentPlan (steps : Array Step) (module : Module) :
   if steps.isEmpty then return module
   if module.functions.any (·.name == rewriteProbeName) then
     throw (.manifest s!"reserved linker rewrite-probe declaration {rewriteProbeName}")
-  let externalDeclarations := module.imports.filterMap (·.declaration?)
-  let declarations := externalDeclarations.foldl
-    (init := module.functions.map (·.name)) addUnique
+  /- Only imports can be replaced. A call of a function that the module defines
+  stays, whatever the name of the function is. -/
+  let externals := (module.imports.filterMap (·.declaration?)).filter fun name =>
+    !module.functions.any (·.name == name)
   let targets := module.runtimeOperations.map CallTarget.runtime ++
-    declarations.map CallTarget.declaration
+    externals.map CallTarget.declaration
   let probe : Function := {
     name := rewriteProbeName
     params := #[]
