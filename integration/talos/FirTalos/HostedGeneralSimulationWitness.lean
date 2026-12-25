@@ -251,7 +251,7 @@ theorem mkInitialSimState
       labelStack := .nil, stackRel := .nil
       sourceAt := entered
       traceRel := hTrace0, worldEq := hWorld0, hiddenWorld := hHiddenWorld0, cachesRel := hCaches0
-      cacheLayout := by simp [CacheLayout]
+      cacheLayout := CacheLayout.empty _ _
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDesc0
       ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩
@@ -1858,7 +1858,9 @@ private theorem generalDirect_initAndObs
       StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
         am0 input.rt init.state input.base init.hostAddrs →
       TraceRel (SpecValueRel am0) init.args input.args →
-      (initializeInstance art.artifact init (services.externals tgt)).host.failure? = none ∧
+      CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
+      InstanceImage art.artifact init am0 input.rt.globals
+        (initializeInstance art.artifact init (services.externals tgt)) →
       Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
         hosts services srcOracle tgt #[] none (fun _ _ _ _ => False) True input init am0
         (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) ∧
@@ -1884,13 +1886,10 @@ private theorem generalDirect_initAndObs
       rw [← hEntry.nameEq] at hB'
       exact hEqRew.trans (hB'.unchanged hEntry.compiled)
     · rw [isCode] at hExt; cases hExt
-  intro srcOracle input init am0 f _ hSel hTrace hEntryArgs hOwned hWorld related hArgs
+  intro srcOracle input init am0 f _ hSel hTrace hEntryArgs hOwned hWorld related hArgs _ _
   have hFeq : f = f0 := Option.some.inj (hSel.symm.trans hSel0)
   subst hFeq
-  have hInitReady : (initializeInstance art.artifact init (services.externals tgt)).host.failure? = none := by
-    rw [initializeInstance_empty hNoInit]; rfl
-  exact ⟨hInitReady,
-    mkInitialSimState art accepted found regular isCode repr kept hNoInit hEntry hSameSym
+  exact ⟨mkInitialSimState art accepted found regular isCode repr kept hNoInit hEntry hSameSym
       hTrans0 rfl hTrace hEntryArgs hOwned hWorld related hArgs,
     ⟨fragment.openObligations art accepted⟩⟩
 

@@ -4,7 +4,7 @@ import FirTalos.HostedGeneralErasure
 import FirTalos.HostedGeneralLiteral
 import FirTalos.HostedGeneralSimulationHelpers
 import FirTalos.HostedGeneralResultType
-import FirTalos.HostedInstanceStart
+import FirTalos.HostedCacheGenuine
 import FirTalos.HostedCacheCompiled
 import FirTalos.HostedCacheSourceStep
 import FirTalos.HostedReadControl
@@ -482,23 +482,6 @@ theorem GeneralFrameStackRel.mono {mod art caches closureCands CustomFrame
   | custom hC => exact .custom (hCustomMono hC hExt)
 
 /-! ## 3. General Simulation Invariant (`SimStateRel`) -/
-
-/-- Explicit module premise excluding `simpleGround` declarations from the
-general hosted simulation. On a second use of a heap ground constant, `Spec`
-can allocate a second live cell while Wasm shares one cached object, violating
-`HeapRel.disjoint`. -/
-def NoSimpleGround (mod : Spec.Module) : Prop :=
-  ∀ d ∈ mod.program.decls, (mod.metaOf d.name).initClass ≠ .simpleGround
-
-/-- A cached call's index in the compiler context selects exactly the row
-with that name and result kind in the generated instance. Ground initializers
-are outside the supported cache semantics. -/
-def CacheLayout (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name) : Prop :=
-  ∀ name decl kind slot, mod.program.findDecl? name = some decl →
-    effectiveDeclarationResultKind? decl = some kind →
-    caches.findIdx? (· == name) = some slot →
-    (cacheDeclarations art.symbolic)[slot]? = some (name, kind) ∧
-      (mod.metaOf name).initClass ≠ .simpleGround
 
 /-- General multi-function simulation state relating an arbitrary `Spec.State .bits32`
 at `.code sc body` (arbitrary `body : LCNF.Code .impure`, arbitrary `sFrames`,
@@ -3472,8 +3455,8 @@ theorem general_step
                     shape, tailValid, branches⟩ :=
                   cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
                     rfl hVal hComp st.emitted st.nodup st.validated
-                obtain ⟨selected, notGround⟩ :=
-                  st.cacheLayout callee calleeDecl kind slot found result index
+                have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
+                have notGround := st.cacheLayout.nonGround callee calleeDecl slot found index
                 simp only [Spec.RC.KeptProducer, hVal] at hProducer
                 obtain ⟨⟨_, _, _, _, cls⟩, kept⟩ := hProducer.2 trivial
                 have hLazy := (cls.resolve_left notGround).1
@@ -6526,7 +6509,9 @@ theorem general_artifactRefines
         StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
           am0 input.rt init.state input.base init.hostAddrs →
         TraceRel (SpecValueRel am0) init.args input.args →
-        (initializeInstance art.artifact init (services.externals tgt)).host.failure? = none ∧
+        CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
+        InstanceImage art.artifact init am0 input.rt.globals
+          (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services oracle tgt caches closureCands CustomFrame budgetGuard input init am0
           (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) ∧
@@ -6556,8 +6541,11 @@ theorem general_artifactRefines
     exact ⟨_, b, runs, rfl⟩
   · intro src dst legal start out run
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
-    obtain ⟨hInitReady, ⟨st0⟩, ⟨openObs⟩⟩ :=
-      initAndObs src dst am0 f selected legal.trace legal.args legal.owned hWorld related hArgs
+    obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
+      art accepted legal.caches related.caches (services.externals tgt)
+    have hInitReady := image.initialReady
+    obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
+      initAndObs src dst am0 f selected legal.trace legal.args legal.owned hWorld related hArgs rows image
     exact general_refines_artifact art.artifact art.exportSymbol art.abi
       accepted admissible resolved selected services tgt ordinary trapTrace
       legal related hInitReady st0 openObs run
@@ -6593,7 +6581,8 @@ The six remaining hypotheses beyond `Contract.Correct` are
 4. `headroomFrugal`: bridges `chargedBudget`'s existential `tables₂` to `art`'s own
    `ClosureTables.ofModule art.artifact.symbolic` (becomes `rfl` once `TargetModel.FitsHeadroom` takes `art`)
 5. `noExhaustOnSourceFault`: isolates the `ShapeGuard.argument` Tier-1 counterexample
-6. `initAndObs`: entry-frame `SimStateRel` + `OpenStepObligations` + `initializeInstance` readiness
+6. `initAndObs`: entry-frame `SimStateRel` and `OpenStepObligations`; the compiled cache
+   rows, physical image and initialization readiness follow from the legal input.
    for any admissible source oracle. -/
 theorem general_meetsContract
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -6640,7 +6629,9 @@ theorem general_meetsContract
         StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
           am0 input.rt init.state input.base init.hostAddrs →
         TraceRel (SpecValueRel am0) init.args input.args →
-        (initializeInstance art.artifact init (services.externals tgt)).host.failure? = none ∧
+        CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
+        InstanceImage art.artifact init am0 input.rt.globals
+          (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame
           (Frugal mod (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
@@ -6657,8 +6648,8 @@ theorem general_meetsContract
   let tables := ClosureTables.ofModule art.artifact.symbolic
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨general_artifactRefines art accepted admissible resolved services tgt ordinary trapTrace
-      (fun input init am0 f' hSel hTr hArgs hOwn hW hRel hAR =>
-        initAndObs resolved oracle input init am0 f' noGround admissible hSel hTr hArgs hOwn hW hRel hAR),
+      (fun input init am0 f' hSel hTr hArgs hOwn hW hRel hAR rows image =>
+        initAndObs resolved oracle input init am0 f' noGround admissible hSel hTr hArgs hOwn hW hRel hAR rows image),
     ?_, general_validCutIsReal art services oracle tgt⟩
   -- Run 2: frugal oracle from `headroom`, tied to the target behavior via determinism!
   intro src dst legal start headroom tr w ev exhausted
@@ -6668,9 +6659,13 @@ theorem general_meetsContract
   obtain ⟨hWorld, am0, related, hArgs⟩ := start'
   have hWithin : WithinCharge dst.state.mem src.rt.heap := headroom.1
   obtain ⟨frugalOracle, hAdm2, hFrugal2, hSmall2⟩ := headroomFrugal headroom
-  obtain ⟨hInitReady, ⟨st0⟩, ⟨openObs⟩⟩ :=
+  -- The original oracle witnessed the input caches before this run.
+  obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
+    art accepted legal'.caches related.caches (services.externals tgt)
+  have hInitReady := image.initialReady
+  obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
     initAndObs resolved frugalOracle src dst am0 f noGround hAdm2 selected
-      legal'.trace legal'.args legal'.owned hWorld related hArgs
+      legal'.trace legal'.args legal'.owned hWorld related hArgs rows image
   exact general_noExhaustion art.artifact art.exportSymbol accepted hAdm2 resolved selected
     services tgt legal'.trace legal'.args legal'.owned hFrugal2 hWithin hSmall2
     hInitReady st0 openObs (noExhaustOnSourceFault hAdm2 hFrugal2 hWithin hSmall2) exhausted
@@ -6702,7 +6697,9 @@ theorem general_meetsContract_of_checkOwnership
         StateRel (HeapRel (ClosureTables.ofModule art.artifact.symbolic))
           am0 input.rt init.state input.base init.hostAddrs →
         TraceRel (SpecValueRel am0) init.args input.args →
-        (initializeInstance art.artifact init (services.externals tgt)).host.failure? = none ∧
+        CacheRows mod art.artifact (cachedDeclarationNames mod.program) →
+        InstanceImage art.artifact init am0 input.rt.globals
+          (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame True input init am0
           (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) ∧
@@ -6722,8 +6719,11 @@ theorem general_meetsContract_of_checkOwnership
   · intro src dst legal start out run
     have safe := noFault_of_checkOwnership strict legal.args legal.owned legal.trace admissible
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
-    obtain ⟨hInitReady, ⟨st0⟩, ⟨openObs⟩⟩ :=
-      initAndObs oracle src dst am0 f admissible selected legal.trace legal.args legal.owned hWorld related hArgs
+    obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
+      art accepted legal.caches related.caches (services.externals tgt)
+    have hInitReady := image.initialReady
+    obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
+      initAndObs oracle src dst am0 f admissible selected legal.trace legal.args legal.owned hWorld related hArgs rows image
     exact general_refines_artifact_core art.artifact art.exportSymbol art.abi
       accepted admissible resolved selected services tgt
       (fun ⟨n, tr, hF⟩ => False.elim (safe n tr hF))
@@ -6732,9 +6732,12 @@ theorem general_meetsContract_of_checkOwnership
     obtain ⟨withinCharge, _, _, srcOracle, hHosts2, _, small2⟩ := headroom
     have safe2 := noFault_of_checkOwnership strict legal.args legal.owned legal.trace hHosts2.admissible
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
-    obtain ⟨hInitReady, ⟨st0⟩, ⟨openObs⟩⟩ :=
+    obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
+      art accepted legal.caches related.caches (services.externals tgt)
+    have hInitReady := image.initialReady
+    obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
       initAndObs srcOracle src dst am0 f hHosts2.admissible selected
-        legal.trace legal.args legal.owned hWorld related hArgs
+        legal.trace legal.args legal.owned hWorld related hArgs rows image
     exact general_noExhaustion art.artifact art.exportSymbol accepted hHosts2.admissible resolved selected
       services tgt legal.trace legal.args legal.owned trivial withinCharge small2
       hInitReady st0 openObs (fun hF _ => False.elim (safe2 _ _ hF)) exhausted
