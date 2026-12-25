@@ -438,9 +438,10 @@ def ExternalTypes.signature (types : ExternalTypes) : Except AbiError Signature 
   return { params, results := ← resultKinds types.result }
 
 def externalImport (decl : LCNF.Decl .impure) : Except AbiError Import := do
-  let signature ← ExternalTypes.signature {
+  let types : ExternalTypes := {
     params := decl.params.map (·.type)
     result := decl.type }
+  let signature ← types.signature
   let isPanicCore := match decl.value with
     | .extern attr => Fir.LeanIR.Spec.isPanicCore decl.name attr
     | .code _ => false
@@ -449,10 +450,7 @@ def externalImport (decl : LCNF.Decl .impure) : Except AbiError Import := do
     moduleName := "lean.extern"
     itemName := Symbol.spelling decl.name
     signature
-    externalTypes? := some {
-      params := decl.params.map (·.type)
-      result := decl.type
-      isPanicCore } }
+    externalTypes? := some { types with isPanicCore } }
 
 /-- The wire name is determined by the same source name as the semantic key. -/
 theorem externalImport_names {d : LCNF.Decl .impure} {i : Import}
