@@ -35,6 +35,7 @@ import FirTalos.Binary.LinkerPartialApply
 import FirTalos.Binary.LinkerBox
 import FirTalos.Binary.HostedNumbers
 import FirTalos.Binary.HostedDelete
+import FirTalos.Binary.ReleaseCode
 import FirTalos.Binary.HostedRelease
 import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
