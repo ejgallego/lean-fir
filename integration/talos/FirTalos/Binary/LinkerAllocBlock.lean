@@ -1,4 +1,5 @@
 import FirTalos.Binary.HostedView
+import FirTalos.Binary.LinkerCall
 import FirTalos.Resident.FreeListsCode
 import FirTalos.ConcreteReuse
 
@@ -31,7 +32,8 @@ set_option autoImplicit false
 namespace FirTalos.Linking
 
 open Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
-open FirTalos.Concrete FirTalos.Resident.Reuse
+open FirTalos.Concrete FirTalos.Resident.Reuse FirTalos.Correctness FirTalos.ExecSteps
+open FirTalos.Binary.Endless
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.ResidentAllocator
 
@@ -118,6 +120,107 @@ theorem mem_write32_byte_inside {mem : Wasm.Mem} {a v : UInt32} {r : Nat}
       Nat.and_two_pow_sub_one_eq_mod _ 8
     change ((v.toNat >>> 24) &&& 255) % 256 = (v.toNat >>> 24) % 256
     rw [hAnd]; simp
+
+theorem mem_write64_byte_outside {mem : Wasm.Mem} {a : UInt32} {v : UInt64} {x : Nat}
+    (out : x < a.toNat ∨ a.toNat + 8 ≤ x) :
+    (mem.write64 a v).bytes x = mem.bytes x := by
+  simp only [Wasm.Mem.write64]
+  have h0 : x ≠ a.toNat := by omega
+  have h1 : x ≠ a.toNat + 1 := by omega
+  have h2 : x ≠ a.toNat + 2 := by omega
+  have h3 : x ≠ a.toNat + 3 := by omega
+  have h4 : x ≠ a.toNat + 4 := by omega
+  have h5 : x ≠ a.toNat + 5 := by omega
+  have h6 : x ≠ a.toNat + 6 := by omega
+  have h7 : x ≠ a.toNat + 7 := by omega
+  simp [h0, h1, h2, h3, h4, h5, h6, h7]
+
+theorem mem_write64_byte_inside {mem : Wasm.Mem} {a : UInt32} {v : UInt64} {r : Nat}
+    (hr : r < 8) :
+    (mem.write64 a v).bytes (a.toNat + r) =
+      if r < 4 then LinearMemory.byte32 v.toUInt32 (8 * r)
+      else LinearMemory.byte32 (v >>> (32 : UInt64)).toUInt32 (8 * (r - 4)) := by
+  have hAnd255 : ∀ n : Nat, (n &&& 255) % 256 = n % 256 := fun n => by
+    have h := Nat.and_two_pow_sub_one_eq_mod n 8
+    have h' : n &&& 255 = n % 256 := by simpa using h
+    rw [h', Nat.mod_mod]
+  have hShiftMod : ∀ (n k : Nat), k < 4 →
+      (n % 4294967296 / 2 ^ (8 * k)) % 256 = (n / 2 ^ (8 * k)) % 256 := by
+    intro n k hk
+    interval_cases k <;> omega
+  have hHighMod : ∀ (n k : Nat), k < 4 →
+      ((n / 2 ^ 32) % 4294967296 / 2 ^ (8 * k)) % 256 = (n / 2 ^ (32 + 8 * k)) % 256 := by
+    intro n k hk
+    interval_cases k <;> omega
+  have hShift : ∀ (n s : Nat), n >>> s = n / 2 ^ s := Nat.shiftRight_eq_div_pow
+  interval_cases r
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32, Nat.add_zero, show 0 < 4 by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt32.toNat_shiftRight,
+      UInt64.toNat_toUInt32]
+    change (v.toNat &&& 255) % 256 = ((v.toNat % 4294967296) >>> 0) % 256
+    rw [hAnd255, hShift, hShiftMod v.toNat 0 (by decide)]; simp
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 1 ≠ a.toNat by omega, show 1 < 4 by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32]
+    change ((v.toNat >>> 8) &&& 255) % 256 = ((v.toNat % 4294967296) >>> 8) % 256
+    rw [hAnd255, hShift, hShift, hShiftMod v.toNat 1 (by decide)]
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 2 ≠ a.toNat by omega, show a.toNat + 2 ≠ a.toNat + 1 by omega,
+      show 2 < 4 by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32]
+    change ((v.toNat >>> 16) &&& 255) % 256 = ((v.toNat % 4294967296) >>> 16) % 256
+    rw [hAnd255, hShift, hShift, hShiftMod v.toNat 2 (by decide)]
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 3 ≠ a.toNat by omega, show a.toNat + 3 ≠ a.toNat + 1 by omega,
+      show a.toNat + 3 ≠ a.toNat + 2 by omega, show 3 < 4 by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32]
+    change ((v.toNat >>> 24) &&& 255) % 256 = ((v.toNat % 4294967296) >>> 24) % 256
+    rw [hAnd255, hShift, hShift, hShiftMod v.toNat 3 (by decide)]
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 4 ≠ a.toNat by omega, show a.toNat + 4 ≠ a.toNat + 1 by omega,
+      show a.toNat + 4 ≠ a.toNat + 2 by omega, show a.toNat + 4 ≠ a.toNat + 3 by omega,
+      show ¬ (4 < 4) by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight]
+    change ((v.toNat >>> 32) &&& 255) % 256 = (((v.toNat >>> 32) % 4294967296) >>> 0) % 256
+    rw [hAnd255, hShift, hShift, hHighMod v.toNat 0 (by decide)]
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 5 ≠ a.toNat by omega, show a.toNat + 5 ≠ a.toNat + 1 by omega,
+      show a.toNat + 5 ≠ a.toNat + 2 by omega, show a.toNat + 5 ≠ a.toNat + 3 by omega,
+      show a.toNat + 5 ≠ a.toNat + 4 by omega, show ¬ (5 < 4) by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight]
+    change ((v.toNat >>> 40) &&& 255) % 256 = (((v.toNat >>> 32) % 4294967296) >>> 8) % 256
+    rw [hAnd255, hShift, hShift, hShift, hHighMod v.toNat 1 (by decide)]
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 6 ≠ a.toNat by omega, show a.toNat + 6 ≠ a.toNat + 1 by omega,
+      show a.toNat + 6 ≠ a.toNat + 2 by omega, show a.toNat + 6 ≠ a.toNat + 3 by omega,
+      show a.toNat + 6 ≠ a.toNat + 4 by omega, show a.toNat + 6 ≠ a.toNat + 5 by omega,
+      show ¬ (6 < 4) by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight]
+    change ((v.toNat >>> 48) &&& 255) % 256 = (((v.toNat >>> 32) % 4294967296) >>> 16) % 256
+    rw [hAnd255, hShift, hShift, hShift, hHighMod v.toNat 2 (by decide)]
+  · simp only [Wasm.Mem.write64, LinearMemory.byte32,
+      show a.toNat + 7 ≠ a.toNat by omega, show a.toNat + 7 ≠ a.toNat + 1 by omega,
+      show a.toNat + 7 ≠ a.toNat + 2 by omega, show a.toNat + 7 ≠ a.toNat + 3 by omega,
+      show a.toNat + 7 ≠ a.toNat + 4 by omega, show a.toNat + 7 ≠ a.toNat + 5 by omega,
+      show a.toNat + 7 ≠ a.toNat + 6 by omega, show ¬ (7 < 4) by decide, ↓reduceIte]
+    apply UInt8.toNat_inj.mp
+    rw [UInt64.toNat_toUInt8, UInt32.toNat_toUInt8, UInt64.toNat_and, UInt64.toNat_shiftRight,
+      UInt32.toNat_shiftRight, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight]
+    change ((v.toNat >>> 56) &&& 255) % 256 = (((v.toNat >>> 32) % 4294967296) >>> 24) % 256
+    rw [hAnd255, hShift, hShift, hShift, hHighMod v.toNat 3 (by decide)]
 
 theorem writeUInt32s_facts {m m' : LinearMemory} {base : Nat} {ws : List UInt32}
     (hWr : m.writeUInt32s base ws = .ok m') :
@@ -468,6 +571,7 @@ theorem allocBlock_storeView_bump {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {a : Store Host} {b : Store Unit}
     (sv : StoreView start g a b)
     (hBase : heapBase ≤ a.host.runtime.heap.heapCursor)
+    (hCap : b.mem.pages ≤ b.memoryCap n 0)
     (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
     (allocNotImport : n.imports[allocFnIdx]? = none)
     (allocFound : n.funcs[allocFnIdx - n.imports.length]? = some gAlloc)
@@ -481,11 +585,18 @@ theorem allocBlock_storeView_bump {sm : Fir.Wasm.Module} {n : Wasm.Module}
     let b1 := bumped b g (frontier + bytes)
     AtFrontier b1 g (frontier + bytes) ∧
     FreeLists b1.mem (frontier + bytes) a.host.runtime.heap.released ∧
+    b1.mem.pages ≤ b1.memoryCap n 0 ∧
     TerminatesWith {} n allocFnIdx b [.i32 (UInt32.ofNat bytes)]
       (fun st' values => st' = b1 ∧ values = [.i32 (UInt32.ofNat frontier)]) := by
   have hHere := atFrontier_of_storeView sv hBase
-  exact alloc_bump (env := {}) (m := n) (sourceModule := sm) allocAdapted allocNotImport allocFound
-    memory32 hHere sv.lists hTake hLeast hAligned hFits hRoom
+  obtain ⟨hAt, hLists, hRuns⟩ :=
+    alloc_bump (env := {}) (m := n) (sourceModule := sm) allocAdapted allocNotImport allocFound
+      memory32 hHere sv.lists hTake hLeast hAligned hFits hRoom
+  have hCap' : (bumped b g (a.host.runtime.heap.heapCursor + bytes)).mem.pages ≤
+      (bumped b g (a.host.runtime.heap.heapCursor + bytes)).memoryCap n 0 := by
+    change max b.mem.pages (pagesFor (a.host.runtime.heap.heapCursor + bytes)) ≤ b.memoryCap n 0
+    exact Nat.max_le.mpr ⟨hCap, hRoom⟩
+  exact ⟨hAt, hLists, hCap', hRuns⟩
 
 /-- Every byte of `b.mem` at or above its active linear-memory byte size is `0`.
 Together with `StoreView start g a b` and `a.host.runtime.heap.FrontierInvariant`,
@@ -697,5 +808,159 @@ theorem allocBlock_storeView_oom {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hHere := atFrontier_of_storeView sv hBase
   exact alloc_oom (env := {}) (m := n) (sourceModule := sm) allocAdapted allocNotImport allocFound
     memory32 hHere sv.lists hTake hLeast hAligned hFits hOom
+
+/-! ## 3. Shared `Allocating` interface for all allocating resident operations -/
+
+/-- Shared store-relation interface for all allocating resident helpers
+(`allocCtor`, `partialApply`, `box`, etc.) over `StoreView start g` and `ZeroTail`.
+Proved once for the concrete store relation `R`, and consumed directly by every
+allocating `Linking.Operation` proof under `CallGuard.strict.wrap`. -/
+structure Allocating {V : Type} (n : Wasm.Module)
+    (R : Store Host → Store Unit → Prop) (view : Store Unit → V)
+    (full : Store Unit → Prop) (ends : Store Host → Prop) (start g : Nat) : Prop where
+  store : ∀ {a b}, R a b → StoreView start g a b
+  startBase : heapBase ≤ start
+  startLe : ∀ {a b}, R a b → start ≤ a.host.runtime.heap.heapCursor
+  releasedAbove : ∀ {a b}, R a b → ∀ blk ∈ a.host.runtime.heap.released, start ≤ blk.address.value
+  frontier : ∀ {a b}, R a b → a.host.runtime.heap.FrontierInvariant
+  pageAlign : ∀ {a b}, R a b → a.host.runtime.heap.memory.size % wasmPageBytes = 0
+  zeroTail : ∀ {a b}, R a b → ZeroTail b
+  cap : ∀ {a b}, R a b → b.mem.pages ≤ b.memoryCap n 0
+  keep : ∀ {a b b'} {heap : MemoryState} {blocks : ReleasedBlockIndex}, R a b →
+    StoreView start g (setHeap (clearFailure a) heap blocks) b' →
+    (∀ blk ∈ blocks, start ≤ blk.address.value) →
+    ({ heap with released := blocks } : MemoryState).FrontierInvariant →
+    heap.memory.size % wasmPageBytes = 0 →
+    ZeroTail b' →
+    b'.mem.pages ≤ b'.memoryCap n 0 →
+    R (setHeap (clearFailure a) heap blocks) b'
+  oom : ∀ {a b}, R a b →
+    full (setFrontierStore b g oomFrontierMark) ∧
+    view (setFrontierStore b g oomFrontierMark) = view b
+  /-- On the ideal side, `ends` holds only for genuine exhaustion traps
+  (`addressSpaceExhausted` or `hostExhausted`), ruling out guard refusals,
+  arity/lane mismatches, and closure/constructor metadata errors. -/
+  endsIsOom : ∀ {a : Store Host}, ends a →
+    (∃ requestedEnd, a.host.failure? =
+      some (.runtime (.target (.memory (.addressSpaceExhausted requestedEnd))))) ∨
+    (∃ witness, a.host.failure? =
+      some (.runtime (.target (.hostExhausted witness))))
+
+theorem Allocating.not_ends_refused {V : Type} {n : Wasm.Module}
+    {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store Host → Prop} {start g : Nat}
+    (alloc : Allocating n R view full ends start g) (a : Store Host) :
+    ¬ ends (refused a) := by
+  intro h
+  rcases alloc.endsIsOom h with ⟨_, hEq⟩ | ⟨_, hEq⟩ <;>
+    simp [refused, ConcreteError.toTrap] at hEq
+
+/-- Lift a helper-call proof where the call site pushes two `i32` constants
+before calling `i` (`[.const c1, .const c2, .call i]`, as emitted by
+`ResidentClosureAllocation` for `.partialApply`) to `Linking.Operation`. -/
+theorem operation_push2_call {H V : Type} {m n : Wasm.Module} {env : HostEnv H}
+    {R : Store H → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store H → Prop}
+    {z : Shape} {k i : Nat} {c1 c2 : UInt32}
+    {imp : ImportDecl} {hf : HostFn H}
+    (closed : n.imports = []) (emitted : Emitted n)
+    (imported : m.imports[k]? = some imp) (host : env.funcs[k]? = some hf)
+    (returns : ∀ {a a' : Store H} {b : Store Unit} {args vs tail : List Value},
+      R a b → hf.invoke a args = .Return vs a' →
+      TerminatesWith {} n i b (.i32 c2 :: .i32 c1 :: args.reverse ++ tail)
+        (fun b' out => out = vs.take imp.results.length ++ tail ∧ R a' b') ∨
+      ∃ fuel b' msg,
+        Wasm.run fuel n i b (.i32 c2 :: .i32 c1 :: args.reverse ++ tail) {} = .Trap b' msg ∧
+        full b' ∧ view b' = view b)
+    (traps : ∀ {a a' : Store H} {b : Store Unit} {args tail : List Value} {msg : String},
+      R a b → hf.invoke a args = .Trap a' msg → ends a' →
+      ∃ fuel b' msg',
+        Wasm.run fuel n i b (.i32 c2 :: .i32 c1 :: args.reverse ++ tail) {} = .Trap b' msg' ∧
+        full b' ∧ view b' = view b) :
+    Operation m n env R view full ends z k [.const c1, .const c2, .call i] where
+  returns {a a' b s s' t fuel} rel more done := by
+    obtain ⟨vs, invoked, rfl⟩ := execOne_host imported host done
+    have hSplit : (s.values.take imp.params.length).reverse.reverse ++ s.values.drop imp.params.length =
+        t.values := by
+      rw [List.reverse_reverse, List.take_append_drop, more.values]
+    have hExecConst : ∀ (l : Locals) (c : UInt32),
+        execOne 1 n b l (.const c) {} = .Fallthrough b { l with values := .i32 c :: l.values } :=
+      fun _ _ => by rw [execOne.eq_def]
+    have hStep1 : ∀ rest frames,
+        StructuredWasmStep n {}
+          ⟨b, .running t (.const c1 :: .const c2 :: .call i :: rest), frames⟩
+          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩ :=
+      fun rest frames => .atomic (by trivial) (hExecConst t c1)
+    have hStep2 : ∀ rest frames,
+        StructuredWasmStep n {}
+          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩
+          ⟨b, .running { t with values := .i32 c2 :: .i32 c1 :: t.values } (.call i :: rest), frames⟩ :=
+      fun rest frames => .atomic (by trivial) (hExecConst _ c2)
+    rcases returns (tail := s.values.drop imp.params.length) rel invoked with hTerm | hOom
+    · obtain ⟨N, hTerm⟩ := hTerm
+      obtain ⟨out, b', ran', rfl, rel'⟩ := hTerm N (Nat.le_refl _)
+      rw [List.cons_append, List.cons_append, hSplit] at ran'
+      refine .inl ⟨b', { t with values := vs.take imp.results.length ++ s.values.drop imp.params.length },
+        rel', more.withValues _, fun rest frames => ?_⟩
+      let s2 : Locals := { t with values := .i32 c2 :: .i32 c1 :: t.values }
+      have hCallWalk : ∀ (l : Locals) (hEq : l = s2),
+          Walk n (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b)
+            ⟨b, .running l (.call i :: rest), frames⟩
+            ⟨b', .running { l with values := vs.take imp.results.length ++ s.values.drop imp.params.length } rest, frames⟩ := by
+        intro l hEq
+        have ran'' : Wasm.run N n i b l.values {} =
+            .Success (vs.take imp.results.length ++ s.values.drop imp.params.length) b' := by
+          rw [hEq]; exact ran'
+        obtain ⟨count, path⟩ := run_steps (s := l) (rest := []) (frames := []) emitted ran''
+        generalize e :
+          (⟨b', .running { l with values := vs.take imp.results.length ++ s.values.drop imp.params.length } [], []⟩ :
+            StructuredWasmState Unit) = y at path
+        have hSt : y.store = b' := by rw [← e]
+        cases path with
+        | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
+        | cons first tail =>
+          cases first with
+          | atomic atom => exact atom.elim
+          | importedCall imp' => rw [closed] at imp'; simp at imp'
+          | enterCall none' found' =>
+            have hLift := lift_path tail (by rw [← e]) rest frames
+              (old := Quiet view (callDepth frames) b)
+              (new := Quiet view (callDepth frames) b') (fun z h => .inl h) (fs := []) rfl
+            rw [hSt] at hLift
+            exact .before (.enterCall none' found') (.inl (by simp [callDepth])) hLift
+      exact .before (hStep1 rest frames) (.inr rfl)
+        (.before (hStep2 rest frames) (.inr rfl) (hCallWalk s2 rfl))
+    · obtain ⟨N, b', msg, ran', full', same⟩ := hOom
+      rw [List.cons_append, List.cons_append, hSplit] at ran'
+      refine .inr fun rest frames => ?_
+      obtain ⟨last, ⟨count, path⟩, trap⟩ := run_traps
+        (s := { t with values := .i32 c2 :: .i32 c1 :: t.values }) (rest := rest) (frames := frames)
+        emitted ran'
+      exact ⟨last, b', msg, ⟨count + 2, .cons (hStep1 rest frames) (.cons (hStep2 rest frames) path)⟩,
+        trap, full', same⟩
+  traps {a a' b s t fuel msg} rel more done ended rest frames := by
+    have invoked := execOne_host_trap imported host done
+    have hSplit : (s.values.take imp.params.length).reverse.reverse ++ s.values.drop imp.params.length =
+        t.values := by
+      rw [List.reverse_reverse, List.take_append_drop, more.values]
+    obtain ⟨N, b', msg', ran', full', same⟩ := traps (tail := s.values.drop imp.params.length) rel invoked ended
+    rw [List.cons_append, List.cons_append, hSplit] at ran'
+    have hExecConst : ∀ (l : Locals) (c : UInt32),
+        execOne 1 n b l (.const c) {} = .Fallthrough b { l with values := .i32 c :: l.values } :=
+      fun _ _ => by rw [execOne.eq_def]
+    have hStep1 :
+        StructuredWasmStep n {}
+          ⟨b, .running t (.const c1 :: .const c2 :: .call i :: rest), frames⟩
+          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩ :=
+      .atomic (by trivial) (hExecConst t c1)
+    have hStep2 :
+        StructuredWasmStep n {}
+          ⟨b, .running { t with values := .i32 c1 :: t.values } (.const c2 :: .call i :: rest), frames⟩
+          ⟨b, .running { t with values := .i32 c2 :: .i32 c1 :: t.values } (.call i :: rest), frames⟩ :=
+      .atomic (by trivial) (hExecConst _ c2)
+    obtain ⟨last, ⟨count, path⟩, trap⟩ := run_traps
+      (s := { t with values := .i32 c2 :: .i32 c1 :: t.values }) (rest := rest) (frames := frames)
+      emitted ran'
+    exact ⟨last, b', msg', ⟨count + 2, .cons hStep1 (.cons hStep2 path)⟩, trap, full', same⟩
 
 end FirTalos.Linking
