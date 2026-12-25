@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-external-resource-limit
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -17,6 +17,8 @@ regression: bugs/repro/HostedEventArguments.lean
 The proposed hosted service at `c30041ba4` and the service fixture at
 `f4304a2bb` discard an external oracle's exhaustion witness. They report
 a linear-memory request of 2^32 + 1 bytes regardless of the resource.
+The existing `externalImplOfOracle` adapter also loses the witness by
+encoding exhaustion as a malformed-source error.
 
 ## Minimal reproduction
 
@@ -47,20 +49,23 @@ set when the target reaches the call.
 
 ## Actual behavior
 
-Both calls produce the same error. The classifier labels it
-`heapMemory` and `allocateObject` even when neither host tries to allocate.
+Before the fix both calls produced the same error. The fixture led the
+classifier to report `heapMemory` and `allocateObject` even when neither
+host tried to allocate. The ordinary adapter returned the same message,
+`target oracle exhausted`, for both limits.
 
 ## Proof or differential evidence
 
-`different_limits` compares the concrete replies for the two witnesses.
-The problem appears before the observation function is run.
+At `516f5b4c6`, `different_limits` proved equality of the concrete
+replies even though the two resource kinds differed. The problem appeared
+before the observation function ran.
 
 ## Semantic impact
 
 A host refusal and exhaustion are already distinct. Distinguishing them
 does not ensure that an exhaustion cut describes the reached limit.
-The defect concerns the proposed service and its regression fixture.
-It does not exhibit a failure of the source checker.
+The defect concerns the external adapter, the proposed service and
+the regression fixture. The source checker is unaffected.
 
 ## Classification and triage
 
@@ -69,7 +74,7 @@ The ordinary memory allocator is not involved.
 
 ## Workaround
 
-Do not use this service to diagnose which resource the host exhausted.
+None required after the fix.
 
 ## Upstream tracking
 
@@ -77,6 +82,9 @@ None.
 
 ## Resolution and regression
 
-Carry the oracle's witness through the concrete failure and reindex it
-when the interpreter observes the failing call. Check both resource
-categories above and the general classification rule.
+`ConcreteError.hostExhausted` carries the witness through the import to
+`classifyHeapTrap`. The interpreter supplies the reached step index.
+`different_limits` now proves the two replies differ. For an arbitrary
+oracle witness, `external_limit_observed` checks the adapter and classifier
+and `externalImport_oracle_exhausted_atTime` checks the import step,
+including the trace and world.

@@ -19,8 +19,9 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 
 variable {E R : Type}
 
-/-- Classify just the concrete linear-memory limit. All unrelated failures
-stay with the caller's trap policy, including malformed header metadata. -/
+/-- Recognize a checked linear-memory shortage or an explicit external
+limit. The interpreter supplies the step index in both cases. The host
+supplies the resource, operation and quantities for the latter. -/
 def classifyHeapTrap (observe : ConcreteRuntimeState → Array E)
     (fallback : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
     (n : Nat) (store : Wasm.Store Host) : Behavior E R ExhaustionWitness :=
@@ -33,7 +34,62 @@ def classifyHeapTrap (observe : ConcreteRuntimeState → Array E)
     if shortage : room < bytes then
       .exhausted (observe state) state.world ⟨.heapMemory, "allocateObject", n, bytes, room, shortage⟩
     else fallback n store
+  | some (.runtime (.target (.hostExhausted witness))) =>
+    .exhausted (observe store.host.runtime) store.host.runtime.world
+      { witness with stepIndex := n }
   | _ => fallback n store
+
+/-- A host limit preserves its evidence and all observations up to the
+call, including when it is reached at a different interpreter step. -/
+theorem classify_host_exhaustion (observe : ConcreteRuntimeState → Array E)
+    (fallback : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
+    (n : Nat) (store : Wasm.Store Host) (witness : ExhaustionWitness)
+    (reported : store.host.failure? = some (.runtime (.target (.hostExhausted witness)))) :
+    classifyHeapTrap observe fallback n store =
+      .exhausted (observe store.host.runtime) store.host.runtime.world
+        { witness with stepIndex := n } := by
+  simp [classifyHeapTrap, reported]
+
+/-- Changing the interpreter's clock either runs the ordinary trap policy
+or updates just the step index of a fixed resource witness. -/
+theorem classifyHeapTrap_cases (observe : ConcreteRuntimeState → Array E)
+    (fallback : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
+    (store : Wasm.Store Host) :
+    (∀ n, classifyHeapTrap observe fallback n store = fallback n store) ∨
+    ∃ witness : ExhaustionWitness, ∀ n, classifyHeapTrap observe fallback n store =
+      .exhausted (observe store.host.runtime) store.host.runtime.world
+        { witness with stepIndex := n } := by
+  unfold classifyHeapTrap
+  cases store.host.failure? with
+  | none => exact .inl fun _ => rfl
+  | some fail =>
+    cases fail with
+    | runtime tr =>
+      cases tr with
+      | target tf =>
+        cases tf with
+        | hostExhausted w => exact .inr ⟨w, fun _ => rfl⟩
+        | memory mem =>
+          cases mem with
+          | addressSpaceExhausted limit =>
+            let cursor := store.host.runtime.heap.heapCursor
+            by_cases short : wordModulus - cursor < limit - cursor
+            · exact .inr ⟨⟨.heapMemory, "allocateObject", 0, limit - cursor, wordModulus - cursor,
+                short⟩, fun _ => by dsimp [cursor] at short; simp [short, cursor]⟩
+            · exact .inl fun _ => by dsimp [cursor] at short; simp [short]
+          | _ => exact .inl fun _ => rfl
+        | _ => exact .inl fun _ => rfl
+      | _ => exact .inl fun _ => rfl
+    | _ => exact .inl fun _ => rfl
+
+/-- All concrete errors which can introduce a resource cut. -/
+inductive CapacityFault where
+  | allocation (requestedEnd : Nat)
+  | external (witness : ExhaustionWitness)
+
+def CapacityFault.error : CapacityFault → ConcreteError
+  | .allocation n => .target (.addressSpaceExhausted n)
+  | .external w => .hostExhausted w
 
 private def failedStore (initial : Wasm.Store Host) (bytes : Nat) : Wasm.Store Host :=
   let requestedEnd := initial.host.runtime.heap.heapCursor + bytes

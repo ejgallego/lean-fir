@@ -985,42 +985,13 @@ theorem rawAt_tailCall_iff_of_noExhaust
     intro r1 r2 hOr hNoEx
     rcases hOr with rfl | ⟨n1, n2, trapStore, h1, h2⟩
     · rfl
-    · unfold classifyHeapTrap at h1 h2
-      cases hFail : trapStore.host.failure? with
-      | none =>
-        simp only [hFail] at h1 h2
-        rw [h1, h2, hTrapIndep n1 n2 trapStore]
-      | some fail =>
-        cases fail with
-        | runtime rt =>
-          cases rt with
-          | target tgt =>
-            cases tgt with
-            | memory mem =>
-              cases mem with
-              | addressSpaceExhausted reqEnd =>
-                simp only [hFail] at h1 h2
-                split at h1
-                · rename_i hShort
-                  simp only [hShort, ↓reduceDIte] at h2
-                  rcases hNoEx with hN1 | hN2
-                  · exact False.elim (hN1 _ _ _ (by simpa [filterMapEvents] using h1))
-                  · exact False.elim (hN2 _ _ _ (by simpa [filterMapEvents] using h2))
-                · rename_i hNotShort
-                  simp only [hNotShort, ↓reduceDIte] at h2
-                  rw [h1, h2, hTrapIndep n1 n2 trapStore]
-              | _ =>
-                simp only [hFail] at h1 h2
-                rw [h1, h2, hTrapIndep n1 n2 trapStore]
-            | _ =>
-              simp only [hFail] at h1 h2
-              rw [h1, h2, hTrapIndep n1 n2 trapStore]
-          | _ =>
-            simp only [hFail] at h1 h2
-            rw [h1, h2, hTrapIndep n1 n2 trapStore]
-        | _ =>
-          simp only [hFail] at h1 h2
-          rw [h1, h2, hTrapIndep n1 n2 trapStore]
+    · rcases classifyHeapTrap_cases (viewEvents id) (services.trap oracle) trapStore with
+        other | ⟨w,limit⟩
+      · rw [h1, h2, other, other, hTrapIndep n1 n2 trapStore]
+      · rw [limit] at h1 h2
+        rcases hNoEx with hN1 | hN2
+        · exact False.elim (hN1 _ _ _ (by simpa [filterMapEvents] using h1))
+        · exact False.elim (hN2 _ _ _ (by simpa [filterMapEvents] using h2))
   constructor
   · intro hPost
     obtain ⟨rawPre, hPre⟩ := rawAt_total services oracle preArt symbol init store read

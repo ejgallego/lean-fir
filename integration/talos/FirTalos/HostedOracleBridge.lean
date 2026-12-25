@@ -23,10 +23,7 @@ abbrev ExternalOracleReply (oracle : TargetOracle)
 
 /-- The concrete implementation which delegates each decoded request to the
 contract oracle. Refusal and panic occupy distinct, lossless source-fault
-encodings; the host trap callback can recover their tags from `HostFailure`.
-Exhaustion is left as a target-side malformed marker because it has no direct
-`ConcreteError` constructor; `Frugal` calls exclude that reply at the contract
-boundary. -/
+encodings; oracle exhaustion retains its resource witness as a target failure. -/
 def externalImplOfOracle (oracle : TargetOracle) : ConcreteExternalImpl where
   call request runtime :=
     match ExternalOracleReply oracle request runtime with
@@ -36,7 +33,7 @@ def externalImplOfOracle (oracle : TargetOracle) : ConcreteExternalImpl where
         world }
     | .refuse reason => .error (.source (.externalFailure request.name reason))
     | .panic message => .error (.source (.malformed message))
-    | .exhausted _ => .error (.source (.malformed "target oracle exhausted"))
+    | .exhausted witness => .error (.hostExhausted witness)
 
 @[simp] theorem externalImplOfOracle_ok
     (oracle : TargetOracle) (request : ConcreteExternalRequest)
@@ -66,6 +63,14 @@ def externalImplOfOracle (oracle : TargetOracle) : ConcreteExternalImpl where
       runtime.heap runtime.world = .panic message) :
     (externalImplOfOracle oracle).call request runtime =
       .error (.source (.malformed message)) := by
+  simp [externalImplOfOracle, ExternalOracleReply, reply]
+
+@[simp] theorem externalImplOfOracle_exhausted
+    (oracle : TargetOracle) (request : ConcreteExternalRequest)
+    (runtime : ConcreteRuntimeState) (witness : ExhaustionWitness)
+    (reply : oracle request.name (request.args.map ConcreteValue.ofLaneValue)
+      runtime.heap runtime.world = .exhausted witness) :
+    (externalImplOfOracle oracle).call request runtime = .error (.hostExhausted witness) := by
   simp [externalImplOfOracle, ExternalOracleReply, reply]
 
 /-- At the reached request and runtime the service must return precisely

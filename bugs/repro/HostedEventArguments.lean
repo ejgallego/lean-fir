@@ -255,7 +255,7 @@ def unifiedHostedServices (tables : ClosureTables) : HostServices where
         | .ok value heap world _ => .ok { value := value.toLaneValue, heap, world }
         | .refuse reason => .error (.source (.externalFailure req.name reason))
         | .panic message => .error (.source (.malformed message))
-        | .exhausted _ => .error (.target (.addressSpaceExhausted (runtime.heap.heapCursor + wordModulus + 1))) }
+        | .exhausted witness => .error (.hostExhausted witness) }
   observe tgt e :=
     if e.isPanicCore then
       match e.args.toList with
@@ -340,8 +340,7 @@ theorem unified_ordinary_failure_steps (tables : ClosureTables) (tgt : TargetOra
     (∀ message, reply = .panic message →
       called = .error (.source (.malformed message))) ∧
     (∀ witness, reply = .exhausted witness →
-      called = .error (.target (.addressSpaceExhausted
-        (runtime.heap.heapCursor + wordModulus + 1)))) := by
+      called = .error (.hostExhausted witness)) := by
   dsimp only
   refine ⟨?_, ?_, ?_⟩ <;> intro _ hReply <;>
     simp [unifiedHostedServices, hFlag, hReply]
@@ -355,14 +354,40 @@ private def codeLimit : ExhaustionWitness :=
 private def refusedByLimit (limit : ExhaustionWitness) : TargetOracle :=
   fun _ _ _ _ => .exhausted limit
 
-/-- The two distinct limits are indistinguishable to the original service. -/
+/-- The two limits survive the service boundary as distinct errors. -/
 theorem different_limits (tables : ClosureTables) (req : ConcreteExternalRequest)
     (runtime : ConcreteRuntimeState) (hFlag : req.isPanicCore = false) :
     stackLimit.kind ≠ codeLimit.kind ∧
-    ((unifiedHostedServices tables).externals (refusedByLimit stackLimit)).call req runtime =
+    ((unifiedHostedServices tables).externals (refusedByLimit stackLimit)).call req runtime ≠
       ((unifiedHostedServices tables).externals (refusedByLimit codeLimit)).call req runtime := by
-  exact ⟨by decide, by simp [unifiedHostedServices, hFlag, ExternalOracleReply, refusedByLimit]⟩
+  have distinct : stackLimit ≠ codeLimit := by
+    intro h
+    exact (show stackLimit.kind ≠ codeLimit.kind by decide) (congrArg ExhaustionWitness.kind h)
+  exact ⟨by decide, by simp [unifiedHostedServices, hFlag, ExternalOracleReply, refusedByLimit,
+    distinct]⟩
 
+/-- The oracle's witness reaches the classifier intact. Only the location of
+the call in the enclosing interpreter can change. -/
+theorem external_limit_observed (oracle : TargetOracle) (req : ConcreteExternalRequest)
+    (store : Wasm.Store Host) (witness : ExhaustionWitness) (time : Nat)
+    (fallback : Nat → Wasm.Store Host → HostedOutcome)
+    (reply : ExternalOracleReply oracle req store.host.runtime = .exhausted witness) :
+    (externalImplOfOracle oracle).call req store.host.runtime = .error (.hostExhausted witness) ∧
+    ∀ (err : ConcreteError),
+      (externalImplOfOracle oracle).call req store.host.runtime = .error err →
+      classifyHeapTrap (viewEvents id) fallback time
+          {store with host.failure? := some (.runtime err.toTrap)} =
+        .exhausted store.host.runtime.trace store.host.runtime.world
+          {witness with stepIndex := time} := by
+  have call : (externalImplOfOracle oracle).call req store.host.runtime =
+      .error (.hostExhausted witness) := by
+    simp [externalImplOfOracle, reply]
+  refine ⟨call, ?_⟩
+  intro err h
+  cases Except.error.inj (call.symm.trans h)
+  rfl
+
+#print axioms external_limit_observed
 #print axioms different_limits
 
 /-- The declaration name alone cannot distinguish the two protocols.

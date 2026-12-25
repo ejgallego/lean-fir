@@ -372,9 +372,8 @@ theorem CodeImage.advance_externalFailures
         st.rt.world = .exhausted witness →
       atTime (returnMachine cache (services.trap oracle) target.wasmModule hosts.env)
         start (time + q.params.size + 1) =
-        .inl (services.trap oracle (time + q.params.size)
-          (externalTrapStore before.store
-            (.source (.runtime (.malformed "target oracle exhausted")))))) := by
+        .inl (.exhausted before.store.host.runtime.trace before.store.host.runtime.world
+          { witness with stepIndex := time + q.params.size })) := by
   have ready := rule.valid
   obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
     rule ctrl resultType call operands paramsTyped signature
@@ -411,7 +410,7 @@ theorem CodeImage.advance_externalFailures
         ((s.concreteArgs.map ConcreteValue.toLaneValue).toArray.map ConcreteValue.ofLaneValue)
         before.store.host.runtime.heap before.store.host.runtime.world =
           .exhausted witness := by rw [current.world,concrete_roundtrip]; exact reply
-    obtain ⟨failed,rfl,step⟩ := externalCall_oracle_exhaustion_fallback (q := q) (below := [])
+    have step := externalCall_oracle_exhaustion_atTime (q := q) (below := [])
       s.adapted resolved found external metadata result rfl adapter count
       (List.append_nil _).symm decoded actual atCall
     exact step

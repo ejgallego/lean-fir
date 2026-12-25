@@ -212,10 +212,10 @@ theorem frugal_excludes_external_exhaustion
     rule.valid heap args).1
     value nextHeap nextWorld report reply headroom witness
 
-/-- Without the `Frugal` headroom premise, the exhausted arm of `OracleRel`
-is an actual fallback at the reached import. This theorem preserves the
-adapter's exact malformed marker and delegates its classification to `trap`. -/
-theorem externalCall_oracle_exhaustion_fallback
+/-- Without the `Frugal` headroom premise, an exhausted oracle reply reaches
+the real import and produces an evidenced target exhaustion at that call's
+step, preserving the concrete trace and world. -/
+theorem externalCall_oracle_exhaustion_atTime
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (found : source.imports[index]? = some sourceImport)
@@ -232,20 +232,18 @@ theorem externalCall_oracle_exhaustion_fallback
       store.host.runtime.heap store.host.runtime.world = .exhausted witness)
     (reached : atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
       .inr ⟨store, .running locals (.call index :: rest), targetFrames⟩) :
-    ∃ failedStore,
-      failedStore = externalTrapStore store
-        (.source (.runtime (.malformed "target oracle exhausted"))) ∧
-      atTime (returnMachine cache trap target.wasmModule hosts.env) start (time + 1) =
-        .inl (trap time failedStore) := by
+    atTime (returnMachine cache trap target.wasmModule hosts.env) start (time + 1) =
+      .inl (.exhausted store.host.runtime.trace store.host.runtime.world
+        { witness with stepIndex := time }) := by
   have importedReply : oracle declaration
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
       store.host.runtime.heap store.host.runtime.world = .exhausted witness := by
     simpa [sameDeclaration] using reply
-  obtain ⟨failedStore, failureEq, stepped, _, _⟩ :=
+  obtain ⟨_, _, stepped, _, _⟩ :=
     externalImport_oracle_exhausted_atTime (adapted := adapted) (resolved := resolved)
       (found := found) (external := external) (metadata := metadata) (result := result)
       (externals := externals) (arity := arity) (stack := stack) (decoded := decoded)
       (witness := witness) importedReply reached
-  exact ⟨failedStore, failureEq, stepped⟩
+  exact stepped
 
 end FirTalos.HostedSteps

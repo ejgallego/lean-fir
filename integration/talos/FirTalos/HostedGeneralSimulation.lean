@@ -4371,30 +4371,11 @@ private theorem returnMachine_stop_extends_trace {reuse : Bool}
             ∀ i, i < (hostedTrace st).size → tr[i]? = (hostedTrace st)[i]?
         | none => False := by
       simpa [hostedTrace, hTrEq] using trapTrace k ts (trap k ts) rfl
-    unfold classifyHeapTrap
-    cases hFail : ts.host.failure? with
-    | none => exact hFall
-    | some fail =>
-        cases fail with
-        | runtime trp =>
-            cases trp with
-            | target tf =>
-                cases tf with
-                | memory me =>
-                    cases me with
-                    | addressSpaceExhausted requestedEnd =>
-                        dsimp only
-                        by_cases shortage :
-                            wordModulus - ts.host.runtime.heap.heapCursor <
-                              requestedEnd - ts.host.runtime.heap.heapCursor
-                        · simp only [shortage, ↓reduceDIte]
-                          simp [Behavior.finiteTrace?, viewEvents, hostedTrace, hTrEq]
-                        · simp only [shortage, ↓reduceDIte]
-                          exact hFall
-                    | _ => exact hFall
-                | _ => exact hFall
-            | _ => exact hFall
-        | _ => exact hFall
+    rcases classifyHeapTrap_cases (viewEvents _root_.id) trap ts with other | ⟨w,limit⟩
+    · rw [other]
+      exact hFall
+    · rw [limit]
+      simp [Behavior.finiteTrace?, viewEvents, hostedTrace, hTrEq]
   rcases st with ⟨store, ctrl, frames⟩
   unfold returnMachine targetStepWithTerminal at hStop
   dsimp only at hStop
@@ -4609,29 +4590,14 @@ private theorem target_exhausted_validCut {reuse : Bool}
         | _ => rw [hExec] at hStepM; cases hStepM
       · cases hStepM
   obtain ⟨locals, rest, id, imp, trapStore, msg, hCtrl, hImp, hExec, hClass⟩ := hCutInfo
-  -- Show `wit.stepIndex = m` from `hClass` + `ordinary`!
   have hIdx : wit.stepIndex = m := by
-    unfold classifyHeapTrap at hClass
-    cases hF : trapStore.host.failure? with
-    | none => rw [hF] at hClass; exact False.elim (ordinary m trapStore tTr tW wit hClass)
-    | some f' =>
-        rw [hF] at hClass
-        cases f' with
-        | runtime rf =>
-            cases rf with
-            | target tf =>
-                cases tf with
-                | memory mf =>
-                    cases mf with
-                    | addressSpaceExhausted reqEnd =>
-                        dsimp only at hClass
-                        split at hClass
-                        · cases hClass; rfl
-                        · exact False.elim (ordinary m trapStore tTr tW wit hClass)
-                    | _ => exact False.elim (ordinary m trapStore tTr tW wit hClass)
-                | _ => exact False.elim (ordinary m trapStore tTr tW wit hClass)
-            | _ => exact False.elim (ordinary m trapStore tTr tW wit hClass)
-        | _ => exact False.elim (ordinary m trapStore tTr tW wit hClass)
+    rcases classifyHeapTrap_cases (viewEvents _root_.id) (services.trap tgt) trapStore with
+      other | ⟨w,limit⟩
+    · rw [other] at hClass
+      exact False.elim (ordinary m trapStore tTr tW wit hClass)
+    · rw [limit] at hClass
+      cases hClass
+      rfl
   rcases wit with ⟨res, op, stepIdx, req, room, lt⟩
   dsimp only at hIdx; subst stepIdx
   refine ⟨hInitReady, ?_, ?_⟩

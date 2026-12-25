@@ -34,8 +34,10 @@ private theorem no_shortage (ordinary : OrdinaryTraps fallback) (ok : Plain stor
     classifyHeapTrap (viewEvents id) fallback n store ≠ .exhausted tr w ev := by
   unfold classifyHeapTrap
   split
-  · rename_i bytes eq
-    exact False.elim (ok bytes eq)
+  · rename_i requestedEnd eq
+    exact False.elim (ok (.allocation requestedEnd) eq)
+  · rename_i witness eq
+    exact False.elim (ok (.external witness) eq)
   · exact ordinary _ _ _ _ _
 
 private inductive ReadCode (wm : Wasm.Module) (env : Wasm.HostEnv Host) :

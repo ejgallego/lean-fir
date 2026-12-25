@@ -171,8 +171,8 @@ theorem externalImport_oracle_ok_atTime
   · simp [replaceRuntime, clearFailure, externals]
 
 /-- A failed oracle reply reaches the concrete trap store at the very next
-machine step. The classifier remains explicit, which is essential for the
-adapter's distinct exhaustion marker. -/
+machine step. The classifier remains explicit so source faults and target
+resource exhaustion follow their separate policies. -/
 theorem externalImport_oracle_error_atTime
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -380,9 +380,9 @@ theorem externalImport_oracle_panic_classified_atTime
         exact trapLaw.panic time failedStore message failureStored
   rw [stepped, classified]
 
-/-- Oracle exhaustion is carried by the adapter's explicit malformed marker.
-It is not interpreted as a panic: the generic heap classifier leaves this
-non-allocator trap to the supplied fallback policy. -/
+/-- Oracle exhaustion carries its resource witness through the actual import.
+The classifier replaces the host-supplied step index with the index of the
+reached Wasm call, and reports the exact event view and world at that point. -/
 theorem externalImport_oracle_exhausted_atTime
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -402,12 +402,12 @@ theorem externalImport_oracle_exhausted_atTime
     (reached : atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
       .inr ⟨store, .running locals (.call index :: rest), frames⟩) :
     ∃ failedStore,
-      failedStore = externalTrapStore store
-        (.source (.runtime (.malformed "target oracle exhausted"))) ∧
+      failedStore = externalTrapStore store (.target (.hostExhausted witness)) ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) start (time + 1) =
-        .inl (trap time failedStore) ∧
+        .inl (.exhausted (viewEvents id store.host.runtime) store.host.runtime.world
+          { witness with stepIndex := time }) ∧
       failedStore.host.failure? = some
-        (.runtime (.source (.runtime (.malformed "target oracle exhausted")))) ∧
+        (.runtime (.target (.hostExhausted witness))) ∧
       failedStore.host.runtime = store.host.runtime := by
   let operation := externalOperationOfImport declaration types sourceImport
   let request := concreteExternalRequest operation resultKind concreteArgs.toArray
@@ -415,22 +415,24 @@ theorem externalImport_oracle_exhausted_atTime
       store.host.runtime.heap store.host.runtime.world = .exhausted witness := by
     simpa [request, operation, externalOperationOfImport, concreteExternalRequest] using reply
   have called : store.host.externals.call
-      request store.host.runtime =
-      .error (.source (.malformed "target oracle exhausted")) := by
+      request store.host.runtime = .error (.hostExhausted witness) := by
     rw [externals]
-    simp [externalImplOfOracle, ExternalOracleReply, request, reply']
+    exact externalImplOfOracle_exhausted oracle request store.host.runtime witness reply'
   have generic := externalImport_oracle_error_atTime adapted resolved found external
     metadata result arity stack decoded
-    (.source (.malformed "target oracle exhausted")) called reached
+    (.hostExhausted witness) called reached
   rcases generic with ⟨failedStore, failedEq, machineStep, failureStored, runtimePreserved⟩
-  have classifier : classifyHeapTrap (viewEvents id) trap time failedStore =
-      trap time failedStore := by
-    have stored : failedStore.host.failure? = some
-        (.runtime (.source (.runtime (.malformed "target oracle exhausted")))) := by
-      simpa [ConcreteError.toTrap] using failureStored
-    unfold classifyHeapTrap
-    rw [stored]
-  exact ⟨failedStore, failedEq, by simpa [classifier] using machineStep,
-    failureStored, runtimePreserved⟩
+  have failureStored' : failedStore.host.failure? =
+      some (.runtime (.target (.hostExhausted witness))) := by
+    simpa [ConcreteError.toTrap] using failureStored
+  have classified := classify_host_exhaustion (viewEvents id) trap time failedStore
+    witness failureStored'
+  have classified' : classifyHeapTrap (viewEvents id) trap time failedStore =
+      .exhausted (viewEvents id store.host.runtime) store.host.runtime.world
+        { witness with stepIndex := time } := by
+    rw [classified, runtimePreserved]
+  refine ⟨failedStore, ?_, ?_, failureStored', runtimePreserved⟩
+  · simpa [ConcreteError.toTrap] using failedEq
+  · simpa [classified'] using machineStep
 
 end FirTalos.HostedSteps

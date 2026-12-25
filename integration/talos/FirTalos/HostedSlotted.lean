@@ -14,36 +14,11 @@ private theorem classifyHeapTrap_ne_terminates
     (world : Nat) (r : RawTargetResult) :
     classifyHeapTrap (viewEvents id) trap n store ≠ .terminates tr world r := by
   intro classified
-  cases hf : store.host.failure? with
-  | none => exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-  | some hostFailure =>
-    cases hostFailure with
-    | runtime concreteTrap =>
-      cases concreteTrap with
-      | source sourceFailure =>
-        exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-      | target targetFailure =>
-        cases targetFailure with
-        | global globalFailure =>
-          exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-        | memory memoryFailure =>
-          cases memoryFailure
-          case addressSpaceExhausted requestedEnd =>
-            simp only [classifyHeapTrap, hf] at classified
-            by_cases shortage : wordModulus - store.host.runtime.heap.heapCursor <
-                requestedEnd - store.host.runtime.heap.heapCursor
-            · simp [shortage] at classified
-            · exact failure n store tr world r (by simpa [shortage] using classified)
-          all_goals
-            exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-    | arityMismatch expected actual =>
-      exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-    | laneMismatch index expected =>
-      exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-    | resultLaneMismatch expected actual =>
-      exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
-    | unsupportedScalarKind kind =>
-      exact failure n store tr world r (by simpa [classifyHeapTrap, hf] using classified)
+  rcases classifyHeapTrap_cases (viewEvents id) trap store with other | ⟨w,limit⟩
+  · rw [other] at classified
+    exact failure n store tr world r classified
+  · rw [limit] at classified
+    contradiction
 
 private theorem readReturn_caches
     {cache : CacheProjection} {store : Wasm.Store Host}

@@ -11,29 +11,45 @@ namespace FirTalos.HostedSteps.ReadSafety
 
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 
-private def Avoid {ε α : Type} (bad : Nat → ε) (x : Except ε α) : Prop :=
-  ∀ n, x ≠ .error (bad n)
+private def Avoid {ι ε α : Type} (bad : ι → ε) (x : Except ε α) : Prop :=
+  ∀ i, x ≠ .error (bad i)
 
-private theorem seq {ε α β : Type} {bad : Nat → ε} {x : Except ε α} {f : α → Except ε β}
+private theorem seq {ι ε α β : Type} {bad : ι → ε} {x : Except ε α} {f : α → Except ε β}
     (a : Avoid bad x) (b : ∀ y, Avoid bad (f y)) : Avoid bad (x >>= f) := by
   cases x with
   | ok y => exact b y
-  | error e => intro n eq; cases eq; exact a n rfl
+  | error e => intro i eq; cases eq; exact a i rfl
 
 private abbrev Mem {α : Type} (x : Except MemoryError α) :=
-  Avoid MemoryError.addressSpaceExhausted x
+  Avoid (fun n => MemoryError.addressSpaceExhausted n) x
 
 private abbrev Safe {α : Type} (x : Except ConcreteError α) :=
-  Avoid (fun n => .target (.addressSpaceExhausted n)) x
+  Avoid CapacityFault.error x
+
+private theorem safeSeq {α β : Type} {x : Except ConcreteError α}
+    {f : α → Except ConcreteError β} (a : Safe x) (b : ∀ y, Safe (f y)) :
+    Safe (x >>= f) :=
+  seq (bad := CapacityFault.error) a b
 
 private theorem lift {α : Type} {x : Except MemoryError α} (ok : Mem x) :
     Safe (liftMemory x) := by
-  intro n eq
-  cases x with
-  | ok => cases eq
-  | error e =>
-    cases e <;> cases eq
-    exact ok n rfl
+  intro fault
+  cases fault with
+  | allocation n =>
+      intro eq
+      have failed : x = .error (.addressSpaceExhausted n) := by
+        cases x with
+        | ok value => cases eq
+        | error e =>
+            cases e <;> simp [liftMemory, ConcreteError.ofMemory, CapacityFault.error] at eq
+            simpa [liftMemory, ConcreteError.ofMemory, CapacityFault.error] using eq
+      exact ok n failed
+  | external witness =>
+      intro eq
+      cases x with
+      | ok value => cases eq
+      | error e =>
+          cases e <;> simp [liftMemory, ConcreteError.ofMemory, CapacityFault.error] at eq
 
 variable (m : LinearMemory) (a : Nat) (s : MemoryState) (w : Word32)
   (i off : Nat) (h : Header)
@@ -73,89 +89,90 @@ private theorem live : Mem (s.readLiveHeader w) := by
 
 private theorem ctor : Safe (readConstructorHeader s w) := by
   unfold readConstructorHeader
-  repeat' first | apply lift | exact live _ _ | refine seq ?_ (fun _ => ?_) | dsimp only | split | (intro _ eq; cases eq)
+  repeat' first | apply lift | exact live _ _ | refine safeSeq ?_ (fun _ => ?_) | dsimp only | split | (intro fault eq; cases fault <;> cases eq)
 
 private theorem tag : Safe (readTag s w) := by
   unfold readTag
   repeat' first
     | exact lift (live _ _) | exact lift (u64 _ _)
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem boxed : Safe (readHeapBoxedScalar s w h) := by
   unfold readHeapBoxedScalar
   repeat' first
     | exact lift (u64 _ _)
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | dsimp only
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem unbox (kind : BoxedScalarKind) : Safe (readBoxedScalar s kind w) := by
   unfold readBoxedScalar
   repeat' first
     | exact lift (live _ _) | exact tag _ _ | exact boxed _ _ _
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | dsimp only
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem shared : Safe (readIsShared s w) := by
   unfold readIsShared
   repeat' first
     | exact lift (live _ _)
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem field : Safe (readObjectField s w i) := by
   unfold readObjectField
   repeat' first
     | exact ctor _ _ | exact lift (word _ _)
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | dsimp only
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem usize : Safe (readUSizeSlot s w i) := by
   unfold readUSizeSlot readUSizeField
   repeat' first
     | exact ctor _ _ | exact lift (u32 _ _)
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | dsimp only
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem addr (n : Nat) : Safe (scalarFieldAddress w h i off n) := by
   unfold scalarFieldAddress
   repeat' first
-    | refine seq ?_ (fun _ => ?_)
+    | refine safeSeq ?_ (fun _ => ?_)
     | dsimp only
     | split
-    | (intro _ eq; cases eq)
+    | (intro fault eq; cases fault <;> cases eq)
 
 private theorem scalar8 : Safe (readScalarUInt8Field s w i off) := by
   unfold readScalarUInt8Field
-  exact seq (ctor _ _) fun _ => seq (addr _ _ _ _ _) fun _ => lift (byte _ _)
+  exact safeSeq (ctor _ _) fun _ => safeSeq (addr _ _ _ _ _) fun _ => lift (byte _ _)
 
 private theorem scalar16 : Safe (readScalarUInt16Field s w i off) := by
   unfold readScalarUInt16Field
-  exact seq (ctor _ _) fun _ => seq (addr _ _ _ _ _) fun _ => lift (u16 _ _)
+  exact safeSeq (ctor _ _) fun _ => safeSeq (addr _ _ _ _ _) fun _ => lift (u16 _ _)
 
 private theorem scalar32 : Safe (readScalarUInt32Field s w i off) := by
   unfold readScalarUInt32Field
-  exact seq (ctor _ _) fun _ => seq (addr _ _ _ _ _) fun _ => lift (u32 _ _)
+  exact safeSeq (ctor _ _) fun _ => safeSeq (addr _ _ _ _ _) fun _ => lift (u32 _ _)
 
 private theorem scalar64 : Safe (readScalarUInt64Field s w i off) := by
   unfold readScalarUInt64Field
-  exact seq (ctor _ _) fun _ => seq (addr _ _ _ _ _) fun _ => lift (u64 _ _)
+  exact safeSeq (ctor _ _) fun _ => safeSeq (addr _ _ _ _ _) fun _ => lift (u64 _ _)
 
 
-/-- Includes failures with a diagnostic, excluding a fabricated allocation
-request. No precondition on the stack, cursor or memory contents. -/
+/-- A returned store cannot carry either a concrete allocation shortage or a
+host-reported resource limit. No precondition on stack or memory contents. -/
 def Plain (store : Wasm.Store Host) : Prop :=
-  ∀ n, store.host.failure? ≠ some (.runtime (.target (.memory (.addressSpaceExhausted n))))
+  ∀ fault : CapacityFault,
+    store.host.failure? ≠ some (.runtime fault.error.toTrap)
 
 def PlainResult : Wasm.HostResult Host → Prop
   | .Return _ store | .Trap store _ | .Throw store _ _ => Plain store
@@ -163,13 +180,19 @@ def PlainResult : Wasm.HostResult Host → Prop
 def PlainInvoke (hf : Wasm.HostFn Host) : Prop :=
   ∀ store args, PlainResult (hf.invoke store args)
 
+private theorem concreteError_toTrap_inj {left right : ConcreteError}
+    (same : left.toTrap = right.toTrap) : left = right := by
+  cases left <;> cases right <;> cases same <;> rfl
+
 private theorem ordinary {α : Type} {x : Except ConcreteError α}
     {err : ConcreteError} (ok : Safe x) (result : x = .error err)
     (store : Wasm.Store Host) :
     PlainResult (trap store (.runtime err.toTrap)) := by
-  intro n eq
-  cases err <;> cases eq
-  exact ok n result
+  intro fault eq
+  have trapEq : err.toTrap = fault.error.toTrap := by
+    simpa [PlainResult, Plain, trap] using eq
+  have errEq : err = fault.error := concreteError_toTrap_inj trapEq
+  exact ok fault (by rw [result, errEq])
 
 theorem objectProj_safe (index : Nat) : PlainInvoke (objectProjFn index) := by
   intro store args

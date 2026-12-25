@@ -57,7 +57,8 @@ open private compileJump_prefix_simple resetReuseAlts_mem
 /-- A concrete host function is budget-safe for `delta` bytes when:
 - every successful `.Return` clears `failure?` and increases `heapCursor` by at
   most `delta` bytes; and
-- every `.Trap` carrying `.addressSpaceExhausted` implies `heapCursor + delta > wordModulus`. -/
+- an allocation exhaustion implies `heapCursor + delta > wordModulus`; and
+- an external host exhaustion is impossible. -/
 def HostBudgetSafe (hf : Wasm.HostFn Host) (delta : Nat) : Prop :=
   ∀ store args,
     match hf.invoke store args with
@@ -65,38 +66,80 @@ def HostBudgetSafe (hf : Wasm.HostFn Host) (delta : Nat) : Prop :=
         last.host.failure? = none ∧
         last.host.runtime.heap.heapCursor ≤ store.host.runtime.heap.heapCursor + delta
     | .Trap last _ =>
-        ∀ n, last.host.failure? =
-            some (.runtime (.target (.memory (.addressSpaceExhausted n)))) →
-          wordModulus < store.host.runtime.heap.heapCursor + delta
+        ∀ fault : CapacityFault,
+          last.host.failure? = some (.runtime fault.error.toTrap) →
+          match fault with
+          | .allocation _ => wordModulus < store.host.runtime.heap.heapCursor + delta
+          | .external _ => False
     | .Throw _ _ _ => True
 
 private def NoExhMem {α : Type} (x : Except MemoryError α) : Prop :=
   ∀ n, x ≠ .error (.addressSpaceExhausted n)
 
-private def NoExhErr {α : Type} (x : Except ConcreteError α) : Prop :=
-  ∀ n, x ≠ .error (.target (.addressSpaceExhausted n))
+private def capacityFaultOfIndex : Nat ⊕ ExhaustionWitness → CapacityFault
+  | .inl n => .allocation n
+  | .inr witness => .external witness
 
-private theorem noExh_pure {ε α : Type} {bad : Nat → ε} (a : α) :
-    ∀ n, (pure a : Except ε α) ≠ .error (bad n) := by
+private def NoExhErr {α : Type} (x : Except ConcreteError α) : Prop :=
+  ∀ index, x ≠ .error (capacityFaultOfIndex index).error
+
+private def NoExternalExh {α : Type} (x : Except ConcreteError α) : Prop :=
+  ∀ witness, x ≠ .error (.hostExhausted witness)
+
+private theorem noExh_pure {ι ε α : Type} {bad : ι → ε} (a : α) :
+    ∀ i, (pure a : Except ε α) ≠ .error (bad i) := by
   intro _ h; cases h
 
-private theorem noExh_bind {ε α β : Type} {bad : Nat → ε}
+private theorem noExh_bind {ι ε α β : Type} {bad : ι → ε}
     {x : Except ε α} {f : α → Except ε β}
-    (hx : ∀ n, x ≠ .error (bad n)) (hf : ∀ y n, f y ≠ .error (bad n)) :
-    ∀ n, (x >>= f) ≠ .error (bad n) := by
+    (hx : ∀ i, x ≠ .error (bad i)) (hf : ∀ y i, f y ≠ .error (bad i)) :
+    ∀ i, (x >>= f) ≠ .error (bad i) := by
   cases x with
   | ok y => exact hf y
-  | error e => intro n h; cases h; exact hx n rfl
+  | error e => intro i h; cases h; exact hx i rfl
+
+private theorem noExternalExh_pure {α : Type} (a : α) :
+    NoExternalExh (pure a : Except ConcreteError α) := by
+  intro _ h; cases h
+
+private theorem noExternalExh_bind {α β : Type}
+    {x : Except ConcreteError α} {f : α → Except ConcreteError β}
+    (hx : NoExternalExh x) (hf : ∀ y, NoExternalExh (f y)) :
+    NoExternalExh (x >>= f) := by
+  cases x with
+  | ok y => exact hf y
+  | error e => intro w h; cases h; exact hx w rfl
+
+private theorem noExternalExh_error {α : Type} {err : ConcreteError}
+    (h : ∀ witness, err ≠ .hostExhausted witness) :
+    NoExternalExh (Except.error err : Except ConcreteError α) := by
+  intro witness heq
+  exact h witness (Except.error.inj heq)
+
+private theorem noExternalExh_liftMemory {α : Type} {x : Except MemoryError α} :
+    NoExternalExh (liftMemory x) := by
+  intro witness h
+  cases x with
+  | ok _ => cases h
+  | error e => cases e <;> simp [liftMemory, ConcreteError.ofMemory] at h
 
 private theorem noExh_liftMemory {α : Type} {x : Except MemoryError α}
     (hx : NoExhMem x) : NoExhErr (liftMemory x) := by
-  intro n h
+  intro fault h
   cases x with
   | ok _ => cases h
   | error e =>
-      cases e <;> simp [liftMemory, ConcreteError.ofMemory] at h
-      subst h
-      exact hx _ rfl
+      cases fault with
+      | inl n =>
+          cases e with
+          | addressSpaceExhausted requestedEnd =>
+              have same : requestedEnd = n := by
+                simpa [liftMemory, ConcreteError.ofMemory, capacityFaultOfIndex, CapacityFault.error] using h
+              subst requestedEnd
+              exact hx n rfl
+          | _ => simp [liftMemory, ConcreteError.ofMemory, capacityFaultOfIndex, CapacityFault.error] at h
+      | inr witness =>
+          cases e <;> simp [liftMemory, ConcreteError.ofMemory, capacityFaultOfIndex, CapacityFault.error] at h
 
 private theorem noExh_writeByte (m : LinearMemory) (a : Nat) (v : UInt8) :
     NoExhMem (m.writeByte a v) := by
@@ -184,26 +227,58 @@ private theorem noExh_readLiveHeader (s : MemoryState) (w : Word32) :
 private theorem noExh_readCtorHeader (s : MemoryState) (w : Word32) :
     NoExhErr (readConstructorHeader s w) := by
   unfold readConstructorHeader
-  repeat' first | apply noExh_liftMemory | exact noExh_readLiveHeader _ _ | refine noExh_bind ?_ (fun _ => ?_) | dsimp only | split | (intro _ h; cases h) | exact noExh_pure _
+  repeat' first | apply noExh_liftMemory | exact noExh_readLiveHeader _ _ | refine noExh_bind ?_ (fun _ => ?_) | dsimp only | split | (intro i h; cases i <;> cases h) | exact noExh_pure _
 
 private theorem noExh_readTag (s : MemoryState) (w : Word32) :
     NoExhErr (readTag s w) := by
   unfold readTag
-  repeat' first | exact noExh_liftMemory (noExh_readLiveHeader _ _) | exact noExh_liftMemory (noExh_readUInt64 _ _) | refine noExh_bind ?_ (fun _ => ?_) | split | (intro _ h; cases h) | exact noExh_pure _
+  repeat' first | exact noExh_liftMemory (noExh_readLiveHeader _ _) | exact noExh_liftMemory (noExh_readUInt64 _ _) | refine noExh_bind ?_ (fun _ => ?_) | split | (intro i h; cases i <;> cases h) | exact noExh_pure _
 
 private theorem noExh_readObjectField (s : MemoryState) (w : Word32) (i : Nat) :
     NoExhErr (readObjectField s w i) := by
   unfold readObjectField
-  repeat' first | exact noExh_readCtorHeader _ _ | exact noExh_liftMemory (noExh_readWord32 _ _) | refine noExh_bind ?_ (fun _ => ?_) | dsimp only | split | (intro _ h; cases h) | exact noExh_pure _
+  repeat' first | exact noExh_readCtorHeader _ _ | exact noExh_liftMemory (noExh_readWord32 _ _) | refine noExh_bind ?_ (fun _ => ?_) | dsimp only | split | (intro i h; cases i <;> cases h) | exact noExh_pure _
 
 private theorem noExh_scalarFieldAddress (w : Word32) (h : Header) (slot off width : Nat) :
     NoExhErr (scalarFieldAddress w h slot off width) := by
   unfold scalarFieldAddress
-  repeat' first | refine noExh_bind ?_ (fun _ => ?_) | dsimp only | split | (intro _ h; cases h) | exact noExh_pure _
+  repeat' first | refine noExh_bind ?_ (fun _ => ?_) | dsimp only | split | (intro i h; cases i <;> cases h) | exact noExh_pure _
 
 private theorem noExh_uint32Field (field : String) (v : Nat) :
     NoExhErr (uint32Field field v) := by
-  unfold uint32Field; split <;> intro _ h <;> cases h
+  unfold uint32Field
+  split
+  · exact noExh_pure _
+  · intro i h
+    cases i <;> simp [capacityFaultOfIndex, CapacityFault.error] at h
+
+private theorem noExternalExh_uint32Field (field : String) (v : Nat) :
+    NoExternalExh (uint32Field field v) := by
+  unfold uint32Field
+  split
+  · exact noExternalExh_pure _
+  · exact noExternalExh_error (by intro witness; simp)
+
+private theorem noExternalExh_encodeTagged (state : MemoryState) (payload : UInt64) :
+    NoExternalExh (encodeTagged state payload) := by
+  unfold encodeTagged
+  split
+  · exact noExternalExh_pure _
+  · exact noExternalExh_error (by intro witness; simp)
+
+private theorem noExternalExh_allocateConstructor (state : MemoryState)
+    (info : LCNF.CtorInfo) (fields : Array Word32) :
+    NoExternalExh (allocateConstructor state info fields) := by
+  unfold allocateConstructor
+  repeat' first
+    | refine noExternalExh_bind ?_ (fun _ => ?_)
+    | exact noExternalExh_uint32Field _ _
+    | exact noExternalExh_encodeTagged _ _
+    | exact noExternalExh_liftMemory
+    | exact noExternalExh_pure _
+    | exact noExternalExh_error (by intro witness; simp)
+    | dsimp only
+    | split
 
 private theorem noExh_listOfFnM {α : Type} {n : Nat} {f : Fin n → Except ConcreteError α}
     (hf : ∀ i, NoExhErr (f i)) : NoExhErr (List.ofFnM f) := by
@@ -224,7 +299,7 @@ private theorem noExh_readClosureOwned (s : MemoryState) (w : Word32) (idx : Nat
       · refine noExh_bind (noExh_liftMemory (noExh_readClosureCapture _ _ _)) fun lane => ?_
         cases lane with
         | word32 _ => exact noExh_bind (ih _) fun _ => noExh_pure _
-        | word64 _ | float32Bits _ | float64Bits _ => intro _ h; cases h
+        | word64 _ | float32Bits _ | float64Bits _ => intro i h; cases i <;> cases h
       · exact ih _
 
 private theorem noExh_readResidentArrayOwned (s : MemoryState) (w : Word32) (h : Header) :
@@ -236,7 +311,7 @@ private theorem noExh_readResidentArrayOwned (s : MemoryState) (w : Word32) (h :
   · simp only [hc, ↓reduceIte, bind, Except.bind, pure, Except.pure]
     exact noExh_listOfFnM fun _ => noExh_liftMemory (noExh_readWord32 _ _)
   · simp only [hc, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-    intro _ eq; cases eq
+    intro i eq; cases i <;> cases eq
 
 private theorem noExh_readOwnedReferences (s : MemoryState) (w : Word32) (h : Header)
     (descs : ClosureDescriptorTable) : NoExhErr (readOwnedReferences s w h descs) := by
@@ -245,19 +320,19 @@ private theorem noExh_readOwnedReferences (s : MemoryState) (w : Word32) (h : He
   | constructor => exact noExh_listOfFnM fun _ => noExh_readObjectField _ _ _
   | closure =>
       cases hL : descs.lookup? h.aux3 with
-      | none => simp [hL, throw, throwThe, MonadExceptOf.throw]; intro _ eq; cases eq
+      | none => simp [hL, throw, throwThe, MonadExceptOf.throw]; intro i eq; cases i <;> cases eq
       | some ks =>
           simp only [hL]
           by_cases hc : (ks.size == h.aux2.toNat) = true
           · simp only [hc, ↓reduceIte, bind, Except.bind, pure, Except.pure]
             exact noExh_readClosureOwned _ _ _ _
           · simp only [hc, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-            intro _ eq; cases eq
+            intro i eq; cases i <;> cases eq
   | «opaque» =>
       by_cases hM : (h.aux0 == residentArrayMarker) = true
       · simp only [hM, ↓reduceIte]; exact noExh_readResidentArrayOwned _ _ _
       · simp only [hM, ↓reduceIte]; exact noExh_pure _
-  | freed => intro _ eq; cases eq
+  | freed => intro i eq; cases i <;> cases eq
   | boxed | string | natural | integer | byteArray => exact noExh_pure _
 
 private theorem noExh_writeObjectFields (m : LinearMemory) (base idx : Nat) (fs : List Word32) :
@@ -289,15 +364,15 @@ private theorem incrementReference_safe (s : MemoryState) (w : Word32) (amt : Na
   | immediate | sentinel =>
       cases chk with
       | true => exact ⟨noExh_pure _, fun s' h => by cases h; rfl⟩
-      | false => exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
-  | invalid => exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+      | false => exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
+  | invalid => exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
   | heap =>
       constructor
       · refine noExh_bind (noExh_liftMemory (noExh_readLiveHeader _ _)) fun hdr => ?_
         split
         · cases chk with
           | true => exact noExh_pure _
-          | false => intro _ h; cases h
+          | false => intro i h; cases i <;> cases h
         · split
           · exact noExh_pure _
           · split <;> exact (writeLiveHeader_safe _ _ _).1
@@ -326,16 +401,16 @@ private theorem decrementReferenceOnceFuel_safe (fuel : Nat) (s : MemoryState) (
       | immediate | sentinel =>
           cases chk with
           | true => exact ⟨noExh_pure _, fun s' h => by cases h; rfl⟩
-          | false => exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
-      | invalid => exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+          | false => exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
+      | invalid => exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
       | heap =>
           constructor
           · refine noExh_bind (noExh_liftMemory (noExh_readLiveHeader _ _)) fun _ => ?_
             split
             · cases chk with
               | true => exact noExh_pure _
-              | false => intro _ h; cases h
-            · intro _ h; cases h
+              | false => intro i h; cases i <;> cases h
+            · intro i h; cases i <;> cases h
           · intro s' ok
             cases hR : liftMemory (s.readLiveHeader w) with
             | error _ => simp [hR, bind, Except.bind] at ok
@@ -352,8 +427,8 @@ private theorem decrementReferenceOnceFuel_safe (fuel : Nat) (s : MemoryState) (
       | immediate | sentinel =>
           cases chk with
           | true => exact ⟨noExh_pure _, fun s' h => by cases h; rfl⟩
-          | false => exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
-      | invalid => exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+          | false => exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
+      | invalid => exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
       | heap =>
           have hFold : ∀ (xs : List Word32) (s0 : MemoryState),
               NoExhErr (xs.foldlM (fun st child => decrementReferenceOnceFuel fuel st child true descs) s0) ∧
@@ -378,11 +453,11 @@ private theorem decrementReferenceOnceFuel_safe (fuel : Nat) (s : MemoryState) (
             split
             · cases chk with
               | true => exact noExh_pure _
-              | false => intro _ h; cases h
+              | false => intro i h; cases i <;> cases h
             · split
               · exact noExh_pure _
               · split
-                · intro _ h; cases h
+                · intro i h; cases i <;> cases h
                 · split
                   · exact (writeLiveHeader_safe _ _ _).1
                   · exact noExh_bind (noExh_readOwnedReferences _ _ _ _) fun owned =>
@@ -447,7 +522,7 @@ private theorem deleteObject_safe (s : MemoryState) (w : Word32) :
       constructor
       · refine noExh_bind (noExh_liftMemory (noExh_readLiveHeader _ _)) fun hdr => ?_
         cases hdr.isPromotedTag with
-        | true => intro _ h; cases h
+        | true => intro i h; cases i <;> cases h
         | false => exact (writeLiveHeader_safe _ _ _).1
       · intro s' ok
         cases hR : liftMemory (s.readLiveHeader w) with
@@ -460,7 +535,7 @@ private theorem deleteObject_safe (s : MemoryState) (w : Word32) :
                 simp only [hP, Bool.false_eq_true, ↓reduceIte] at ok
                 exact (writeLiveHeader_safe _ _ _).2 s' ok
     · simp only [hcl, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-      exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+      exact ⟨(fun i h => by cases i <;> cases h), (fun _ h => by cases h)⟩
 
 private theorem writeTag_safe (s : MemoryState) (w : Word32) (tag : Nat) :
     NoExhErr (writeTag s w tag) ∧
@@ -513,7 +588,7 @@ private theorem writeUSizeField_safe (s : MemoryState) (w : Word32) (i : Nat) (v
     · simp only [hLt, ↓reduceIte, bind, Except.bind, pure, Except.pure]
       exact noExh_bind (noExh_liftMemory (noExh_writeUInt32 _ _ _)) fun _ => noExh_pure _
     · simp only [hLt, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-      intro _ h; cases h
+      intro i h; cases i <;> cases h
   · intro s' ok
     cases hR : readConstructorHeader s w with
     | error _ => simp [hR, bind, Except.bind] at ok
@@ -542,7 +617,7 @@ private theorem writeUSizeSlot_safe (s : MemoryState) (w : Word32) (slot : Nat) 
         cases h1 : decide (hdr.aux1.toNat ≤ slot) <;> cases h2 : decide (slot < hdr.aux1.toNat + hdr.aux2.toNat)
         all_goals first | rfl | (exfalso; exact hIn ⟨of_decide_eq_true h1, of_decide_eq_true h2⟩)
       simp only [hFalse, Bool.false_eq_true, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-      intro _ h; cases h
+      intro i h; cases i <;> cases h
   · intro s' ok
     cases hR : readConstructorHeader s w with
     | error _ => simp [hR, bind, Except.bind] at ok
@@ -655,10 +730,16 @@ private theorem trap_plain_of_noExh {α : Type} {x : Except ConcreteError α}
     ReadSafety.Plain last := by
   simp only [trap, Wasm.HostResult.Trap.injEq] at hTrap
   rw [← hTrap.1]
-  intro n eq
-  cases err <;> simp [ConcreteError.toTrap] at eq
-  subst eq
-  exact safe n hErr
+  intro fault eq
+  cases fault with
+  | allocation n =>
+      have errEq : err = .target (.addressSpaceExhausted n) := by
+        cases err <;> simp_all [ConcreteError.toTrap, CapacityFault.error]
+      exact safe (.inl n) (by simp [hErr, errEq, capacityFaultOfIndex, CapacityFault.error])
+  | external witness =>
+      have errEq : err = .hostExhausted witness := by
+        cases err <;> simp_all [ConcreteError.toTrap, CapacityFault.error]
+      exact safe (.inr witness) (by simp [hErr, errEq, capacityFaultOfIndex, CapacityFault.error])
 
 private theorem hostBudgetSafe_zero_of_read
     {hf : Wasm.HostFn Host} (plain : ReadSafety.PlainInvoke hf)
@@ -673,8 +754,9 @@ private theorem hostBudgetSafe_zero_of_read
       exact ⟨hF, by omega⟩
   | Trap last msg =>
       rw [hI] at hP
-      intro n hEq
-      exact False.elim (hP n hEq)
+      change ReadSafety.Plain last at hP
+      intro fault hEq
+      exact False.elim (hP fault hEq)
   | Throw _ _ _ => trivial
 
 private theorem objectProjFn_budgetSafe (i : Nat) : HostBudgetSafe (objectProjFn i) 0 := by
@@ -750,8 +832,8 @@ private theorem hostBudgetSafe_zero_of_step
       obtain ⟨hF, hC⟩ := hRet res last hI
       exact ⟨hF, by omega⟩
   | Trap last msg =>
-      intro n hEq
-      exact False.elim (hTrap last msg hI n hEq)
+      intro fault hEq
+      exact False.elim (hTrap last msg hI fault hEq)
   | Throw _ _ _ => trivial
 
 private theorem hostBudgetSafe_zero_of_unary_mem
@@ -1104,7 +1186,7 @@ private theorem allocateConstructor_budget_ref {info : LCNF.CtorInfo} (ref : inf
       | error e =>
           simp only [hT, Except.error.injEq] at hA
           subst hA
-          exact False.elim (noExh_uint32Field _ _ n hT)
+          exact False.elim (noExh_uint32Field _ _ (.inl n) hT)
       | ok tag32 =>
           simp only [hT] at hA
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hA
@@ -1115,21 +1197,21 @@ private theorem allocateConstructor_budget_ref {info : LCNF.CtorInfo} (ref : inf
           | error e =>
               simp only [hO, Except.error.injEq] at hA
               subst hA
-              exact False.elim (noExh_uint32Field _ _ n hO)
+              exact False.elim (noExh_uint32Field _ _ (.inl n) hO)
           | ok o32 =>
               simp only [hO] at hA
               cases hU : uint32Field "usize-field count" info.usize with
               | error e =>
                   simp only [hU, Except.error.injEq] at hA
                   subst hA
-                  exact False.elim (noExh_uint32Field _ _ n hU)
+                  exact False.elim (noExh_uint32Field _ _ (.inl n) hU)
               | ok u32 =>
                   simp only [hU] at hA
                   cases hS : uint32Field "scalar byte count" info.ssize with
                   | error e =>
                       simp only [hS, Except.error.injEq] at hA
                       subst hA
-                      exact False.elim (noExh_uint32Field _ _ n hS)
+                      exact False.elim (noExh_uint32Field _ _ (.inl n) hS)
                   | ok s32 =>
                       simp only [hS] at hA
                       cases hRaw : state.allocateObject .constructor
@@ -1141,7 +1223,7 @@ private theorem allocateConstructor_budget_ref {info : LCNF.CtorInfo} (ref : inf
                           | ok _ => simp [hWF] at hA
                           | error e =>
                               simp only [hWF, Except.error.injEq] at hA
-                              exact False.elim (noExh_liftMemory (noExh_writeObjectFields _ _ _ _) n
+                              exact False.elim (noExh_liftMemory (noExh_writeObjectFields _ _ _ _) (.inl n)
                                 (by rw [hWF, liftMemory]; exact congrArg Except.error hA))
                       | error memErr =>
                           simp only [hRaw, liftMemory] at hA
@@ -1251,9 +1333,24 @@ private theorem refCtorFn_budgetSafe {info : LCNF.CtorInfo} (ref : info.isRef = 
             | error err =>
                 simp only [hA, trap, Wasm.HostResult.Trap.injEq] at hI
                 rw [← hI.1] at hEq
-                cases err <;> simp [ConcreteError.toTrap] at hEq
-                subst hEq
-                exact (hB fs.toArray).2 n hA
+                cases n with
+                | allocation requestedEnd =>
+                    cases err with
+                    | target failure =>
+                        cases failure with
+                        | addressSpaceExhausted actualEnd =>
+                            have sameEnd : actualEnd = requestedEnd := by
+                              simpa [ConcreteError.toTrap, CapacityFault.error] using hEq
+                            subst actualEnd
+                            exact (hB fs.toArray).2 requestedEnd hA
+                        | _ => simp [ConcreteError.toTrap, CapacityFault.error] at hEq
+                    | _ => simp [ConcreteError.toTrap, CapacityFault.error] at hEq
+                | external witness =>
+                    have errEq : err = .hostExhausted witness := by
+                      cases err <;> simp_all [ConcreteError.toTrap, CapacityFault.error]
+                    have noExternal := noExternalExh_allocateConstructor
+                      (clearFailure store).host.runtime.heap info fs.toArray witness
+                    exact False.elim (noExternal (by rw [hA, errEq]))
       · simp only [hLen, ↓reduceIte, trap, Wasm.HostResult.Trap.injEq] at hI; rw [← hI.1] at hEq; simp at hEq
 
 /-! ## Section 2: Target-only termination, `ValidCut`, and static budget bound -/
@@ -1494,7 +1591,8 @@ private theorem step_host_call_budget
                       cases me with
                       | addressSpaceExhausted reqEnd =>
                           have hGt : wordModulus < store.host.runtime.heap.heapCursor + delta :=
-                            hSafe reqEnd hFail
+                            hSafe (.allocation reqEnd)
+                              (by simpa [CapacityFault.error, ConcreteError.toTrap] using hFail)
                           by_cases hShort : wordModulus - last.host.runtime.heap.heapCursor <
                               reqEnd - last.host.runtime.heap.heapCursor
                           · have hCl : classifyHeapTrap (viewEvents id) fallback time last =
@@ -1529,6 +1627,10 @@ private theorem step_host_call_budget
                       | _ =>
                           refine ⟨time + 1, classifyHeapTrap (viewEvents id) fallback time last, hStop, .inl ?_⟩
                           intro tr w ev; simp only [classifyHeapTrap, hFail]; exact ordinary time last tr w ev
+                  | hostExhausted witness =>
+                      have impossible : False := hSafe (.external witness)
+                        (by simpa [CapacityFault.error, ConcreteError.toTrap] using hFail)
+                      exact False.elim impossible
                   | _ =>
                       refine ⟨time + 1, classifyHeapTrap (viewEvents id) fallback time last, hStop, .inl ?_⟩
                       intro tr w ev; simp only [classifyHeapTrap, hFail]; exact ordinary time last tr w ev
