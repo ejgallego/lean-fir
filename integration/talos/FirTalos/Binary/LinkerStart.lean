@@ -20,7 +20,7 @@ open private applyStepsPlanned_preserves_data_and_init findExport_of_mem_exports
   from FirTalos.Binary.BinaryPureBridge
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open private routeOne from Fir.Wasm.Emit.CachedExport
-open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open private applyStepsPlanned sourceTailCalls from Fir.Wasm.Emit.ResidentLinker
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 
@@ -48,6 +48,10 @@ theorem prune_data {m out : Fir.Wasm.Module} {exports : Array Name}
   peel ok
   all_goals (cases ok; rfl)
 
+private theorem sourceTailCalls_data {steps : Array ResidentLinker.Step} {m out : Fir.Wasm.Module}
+    (ok : sourceTailCalls steps m = .ok out) : out.dataSegments = m.dataSegments := by
+  rcases ResidentLinker.sourceTailCalls_ok ok with rfl | rfl <;> rfl
+
 /-- The linker keeps the static data. -/
 theorem linkModule_data {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
     (once : policy.validateEachStep = false) (ok : ResidentLinker.linkModule policy m = .ok out) :
@@ -62,7 +66,8 @@ theorem linkModule_data {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Modul
       cases ok
       cases ‹pure _ = Except.ok out›
       cases ‹pure m = Except.ok _›
-      refine (applyStepsPlanned_preserves_data_and_init _ _ ‹applyStepsPlanned _ _ _ = .ok _›).1.trans ?_
+      refine (applyStepsPlanned_preserves_data_and_init _ _ #[] ‹applyStepsPlanned _ _ #[] _ = .ok _›).1.trans ?_
+      refine (sourceTailCalls_data ‹sourceTailCalls _ _ = .ok _›).trans ?_
       split <;> rfl
   | some exports =>
     simp only [public_, once] at ok
@@ -71,8 +76,9 @@ theorem linkModule_data {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Modul
     all_goals
       cases ok
       refine (prune_data (transform_ok (by assumption))).trans
-        ((applyStepsPlanned_preserves_data_and_init _ _ ‹applyStepsPlanned _ _ _ = .ok _›).1.trans ?_)
+        ((applyStepsPlanned_preserves_data_and_init _ _ #[] ‹applyStepsPlanned _ _ #[] _ = .ok _›).1.trans ?_)
       have routed := route_data (mapError_ok (φ := Source.CompileError.manifest) (x := CachedExport.route m exports) (by assumption))
+      refine (sourceTailCalls_data ‹sourceTailCalls _ _ = .ok _›).trans ?_
       split <;> exact routed
 
 theorem install_data {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
