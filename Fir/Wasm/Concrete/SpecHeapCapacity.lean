@@ -143,8 +143,41 @@ private theorem block_exhausted (rel : HeapRel tables h s m)
   rw [align8_align8, aligned, ite_eq_right (by omega), ite_eq_left (by omega)]
   rfl
 
-/-- A length that cannot be installed in the checked UInt32 header fails
-before any allocation. This case cannot justify an exhaustion cut. -/
+/-- The String allocator reports the exact aligned request even if the
+UTF-8 byte count itself would overflow the header. -/
+theorem string_insufficient (str : String) (rel : HeapRel tables h s m)
+    (lack : wordModulus - s.heapCursor < (string str).bytes) :
+    (string str).run s = .error (.target (.addressSpaceExhausted
+      (s.heapCursor + (string str).bytes))) := by
+  rw [bytes] at lack
+  by_cases fit : (stringUtf8Bytes str).length < UInt32.size
+  · have fail := block_exhausted rel .string _ stringUtf8Marker
+      (UInt32.ofNat (stringUtf8Bytes str).length) 0 lack
+    simp only [run, allocateString, checkedPayloadCount, uint32Field_eq_ok _ _ fit,
+      Except.mapError, bind, Except.bind, fail, liftMemory, bytes, ConcreteError.ofMemory]
+  · simp only [run, allocateString, checkedPayloadCount, uint32Field, ite_eq_right fit,
+      Except.mapError, ite_eq_left lack, bind, Except.bind, bytes]
+
+/-- Likewise for heap naturals. An immediate natural never needs space. -/
+theorem natural_insufficient (n : Nat) (rel : HeapRel tables h s m)
+    (lack : wordModulus - s.heapCursor < (natural n).bytes) :
+    (natural n).run s = .error (.target (.addressSpaceExhausted
+      (s.heapCursor + (natural n).bytes))) := by
+  by_cases tag : n ≤ Impure.maxTaggedPayload
+  · simp [bytes, naturalAllocationBytes, tag] at lack
+  rw [bytes, naturalAllocationBytes, ite_eq_right tag] at lack
+  by_cases fit : (naturalLimbs n).length < UInt32.size
+  · have fail := block_exhausted rel .natural _ bigNaturalMarker
+      (UInt32.ofNat (naturalLimbs n).length) 0 lack
+    simp only [run, allocateNatural, tag, ↓reduceIte, checkedPayloadCount,
+      uint32Field_eq_ok _ _ fit, Except.mapError, bind, Except.bind, fail,
+      liftMemory, bytes, naturalAllocationBytes, ConcreteError.ofMemory]
+  · simp only [run, allocateNatural, ite_eq_right tag, checkedPayloadCount, uint32Field,
+      ite_eq_right fit, Except.mapError, ite_eq_left lack, bind, Except.bind, bytes,
+      naturalAllocationBytes]
+
+/-- An independent overflow in a payload header is not exhaustion. This
+alternative remains for heap integers. -/
 def Overflow (p : Payload) (s : MemoryState) : Prop :=
   ∃ field count, UInt32.size ≤ count ∧
     p.run s = .error (.target (.headerValueOverflow field count))
@@ -154,16 +187,7 @@ theorem insufficient (p : Payload) (rel : HeapRel tables h s m)
     p.run s = .error (.target (.addressSpaceExhausted (s.heapCursor + p.bytes))) ∨
       p.Overflow s := by
   cases p with
-  | string str =>
-    by_cases fit : (stringUtf8Bytes str).length < UInt32.size
-    · left
-      have fail := block_exhausted rel .string _ stringUtf8Marker
-        (UInt32.ofNat (stringUtf8Bytes str).length) 0 lack
-      simp only [run, allocateString, uint32Field_eq_ok _ _ fit, bind, Except.bind, fail,
-        liftMemory, bytes, ConcreteError.ofMemory]
-    · right
-      refine ⟨"string UTF-8 byte count", _, Nat.le_of_not_gt fit, ?_⟩
-      simp [run, allocateString, uint32Field, fit, bind, Except.bind]
+  | string str => exact .inl (string_insufficient str rel lack)
   | heapInteger z =>
     by_cases fit : (naturalLimbs (integerMagnitude z)).length < UInt32.size
     · left
@@ -174,20 +198,7 @@ theorem insufficient (p : Payload) (rel : HeapRel tables h s m)
     · right
       refine ⟨"integer limb count", _, Nat.le_of_not_gt fit, ?_⟩
       simp [run, allocateInteger, uint32Field, fit, bind, Except.bind]
-  | natural n =>
-    by_cases tag : n ≤ Impure.maxTaggedPayload
-    · have immediate : n ≤ maxImmediatePayload := tag
-      simp [bytes, naturalAllocationBytes, tag, immediate] at lack
-    rw [bytes, naturalAllocationBytes, ite_eq_right tag] at lack
-    by_cases fit : (naturalLimbs n).length < UInt32.size
-    · left
-      have fail := block_exhausted rel .natural _ bigNaturalMarker
-        (UInt32.ofNat (naturalLimbs n).length) 0 lack
-      simp only [run, allocateNatural, tag, ↓reduceIte, uint32Field_eq_ok _ _ fit, bind,
-        Except.bind, fail, liftMemory, bytes, naturalAllocationBytes, ConcreteError.ofMemory]
-    · right
-      refine ⟨"natural limb count", _, Nat.le_of_not_gt fit, ?_⟩
-      simp [run, allocateNatural, tag, uint32Field, fit, bind, Except.bind]
+  | natural n => exact .inl (natural_insufficient n rel lack)
   | box x =>
     by_cases tag : x.type.boxIsTagged .bits32
     · simp [bytes, tag] at lack

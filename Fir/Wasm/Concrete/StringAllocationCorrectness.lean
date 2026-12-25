@@ -270,7 +270,7 @@ theorem MemoryState.FrontierInvariant.allocateString_eq_ok_of_capacity
   unfold allocateString
   change
     (do
-      let byteCount ← uint32Field "string UTF-8 byte count" bytes.length
+      let byteCount ← checkedPayloadCount state bytes.length "string UTF-8 byte count" bytes.length
       let (state, address) ← liftMemory <|
         state.allocateObject .string bytes.length false stringUtf8Marker
           byteCount
@@ -278,7 +278,7 @@ theorem MemoryState.FrontierInvariant.allocateString_eq_ok_of_capacity
         Fir.Wasm.Concrete.writeStringBytes state.memory address.value 0 bytes
       return ({ state with memory }, address)) =
         .ok ({ middle with memory }, address)
-  rw [byteCount]
+  rw [checkedPayloadCount, byteCount, Except.mapError]
   simp only [Bind.bind, Except.bind]
   rw [objectAllocation]
   simp only [liftMemory, Bind.bind, Except.bind]
@@ -304,10 +304,10 @@ theorem allocateString_decompose
   cases countResult :
       uint32Field "string UTF-8 byte count" (stringUtf8Bytes value).length with
   | error failure =>
-      rw [countResult] at allocated
+      rw [checkedPayloadCount, countResult, Except.mapError] at allocated
       contradiction
   | ok byteCount =>
-      rw [countResult] at allocated
+      rw [checkedPayloadCount, countResult, Except.mapError] at allocated
       simp only [Bind.bind, Except.bind] at allocated
       cases objectAllocation : state.allocateObject .string
           (stringUtf8Bytes value).length false stringUtf8Marker byteCount with

@@ -593,6 +593,21 @@ def readNaturalLimbs (memory : LinearMemory) (base index : Nat) :
       let rest ← readNaturalLimbs memory base (index + 1) count
       return limb.toNat + UInt64.size * rest
 
+/-- Count fields for variable-size payloads are checked before allocation.
+If the count overflows, report exhaustion exactly when the aligned allocation
+it describes exceeds the remaining address space. Keep all other header
+diagnostics and leave the ordinary allocation path unchanged. -/
+def checkedPayloadCount (state : MemoryState) (payloadBytes : Nat)
+    (field : String) (count : Nat) : Except ConcreteError UInt32 :=
+  (uint32Field field count).mapError fun failure =>
+    match failure with
+    | .target (.headerValueOverflow _ _) =>
+      let request := align8 (headerBytes + payloadBytes)
+      if wordModulus - state.heapCursor < request then
+        .target (.addressSpaceExhausted (state.heapCursor + request))
+      else failure
+    | _ => failure
+
 /-- Concrete natural literal allocation. Values within the source semantic
 tagged range use `encodeTagged`; larger values use a little-endian array of
 64-bit limbs in a normal reference-counted natural allocation. -/
@@ -602,7 +617,8 @@ def allocateNatural (state : MemoryState) (value : Nat) :
     encodeTagged state (UInt64.ofNat value)
   else
     let limbs := naturalLimbs value
-    let limbCount ← uint32Field "natural limb count" limbs.length
+    let limbCount ← checkedPayloadCount state (naturalLimbBytes * limbs.length)
+      "natural limb count" limbs.length
     let (state, address) ← liftMemory <|
       state.allocateObject .natural (naturalLimbBytes * limbs.length)
         false bigNaturalMarker limbCount
@@ -702,7 +718,7 @@ part of the semantic payload. -/
 def allocateString (state : MemoryState) (value : String) :
     Except ConcreteError (MemoryState × Word32) := do
   let bytes := stringUtf8Bytes value
-  let byteCount ← uint32Field "string UTF-8 byte count" bytes.length
+  let byteCount ← checkedPayloadCount state bytes.length "string UTF-8 byte count" bytes.length
   let (state, address) ← liftMemory <|
     state.allocateObject .string bytes.length false stringUtf8Marker byteCount
   let memory ← liftMemory <|

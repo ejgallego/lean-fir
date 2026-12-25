@@ -52,41 +52,34 @@ theorem string_request_never_fits (value : String)
   have request := string_request_exceeds_address_space value tooLong
   omega
 
-/-- The production allocator fails at `uint32Field` before it asks the
-allocator for the oversized aligned request. -/
-theorem string_payload_is_header_overflow (value : String) (state : MemoryState)
+/-- Even an unrepresentable count produces the exact aligned exhaustion request. -/
+theorem string_payload_exhausted (value : String) (state : MemoryState)
     (tooLong : UInt32.size ≤ (stringUtf8Bytes value).length) :
-    Payload.Overflow (.string value) state := by
-  refine ⟨"string UTF-8 byte count", (stringUtf8Bytes value).length, tooLong, ?_⟩
-  have countNotLt : ¬ (stringUtf8Bytes value).length < UInt32.size :=
-    Nat.not_lt.mpr tooLong
-  simp [Payload.run, allocateString, uint32Field, countNotLt, Bind.bind, Except.bind]
+    Payload.run state (.string value) =
+      .error (.target (.addressSpaceExhausted
+        (state.heapCursor + Payload.bytes (.string value)))) := by
+  have short := string_request_never_fits value tooLong state.heapCursor
+  have overflow := Nat.not_lt.mpr tooLong
+  rw [Payload.bytes] at short
+  simp only [Payload.run, Payload.bytes, allocateString, checkedPayloadCount,
+    uint32Field, ite_eq_right overflow, Except.mapError, ite_eq_left short, Bind.bind, Except.bind]
 
-theorem string_payload_has_no_cut (value : String) (state : MemoryState)
+theorem string_payload_has_cut (value : String) (state : MemoryState)
     (tooLong : UInt32.size ≤ (stringUtf8Bytes value).length)
     (trace : Array Observed) (world step : Nat) :
-    ¬ ∃ ev, Payload.Cut (.string value) state trace world step trace world ev := by
-  intro impossible
-  rcases impossible with ⟨ev, _, _, _, _, _, _, _, run⟩
-  rcases string_payload_is_header_overflow value state tooLong with
-    ⟨_, _, _, headerFailure⟩
-  rw [headerFailure] at run
-  cases run
+    ∃ ev, Payload.Cut (.string value) state trace world step trace world ev :=
+  ⟨⟨.heapMemory, "allocateString", step, Payload.bytes (.string value),
+      wordModulus - state.heapCursor, string_request_never_fits value tooLong _⟩,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, string_payload_exhausted value state tooLong⟩
 
-/-- The actual resolved host step traps with the header-value failure, not
-with the address-space failure consumed by `classifyHeapTrap`. -/
-theorem string_literal_step_header_trap (value : String) (store : Wasm.Store Host)
+theorem string_literal_step_exhausted (value : String) (store : Wasm.Store Host)
     (tooLong : UInt32.size ≤ (stringUtf8Bytes value).length) :
     stringLiteralStep value store [] =
       trap (clearFailure store)
-        (.runtime (.target (.memory
-          (.headerValueOverflow "string UTF-8 byte count" (stringUtf8Bytes value).length)))) := by
-  have countNotLt : ¬ (stringUtf8Bytes value).length < UInt32.size :=
-    Nat.not_lt.mpr tooLong
-  have allocation : allocateString (clearFailure store).host.runtime.heap value =
-      .error (.target (.headerValueOverflow "string UTF-8 byte count"
-        (stringUtf8Bytes value).length)) := by
-    simp [allocateString, uint32Field, countNotLt, Bind.bind, Except.bind]
+        (.runtime (.target (.memory (.addressSpaceExhausted
+          ((clearFailure store).host.runtime.heap.heapCursor + Payload.bytes (.string value)))))) := by
+  have allocation := string_payload_exhausted value (clearFailure store).host.runtime.heap tooLong
+  rw [Payload.run] at allocation
   simp [stringLiteralStep, allocation, ConcreteError.toTrap]
 
 /-- Any Nat whose canonical limb count overflows the same header has a
@@ -136,54 +129,48 @@ theorem natural_request_never_fits (value : Nat)
   have request := natural_request_exceeds_address_space value tooManyLimbs
   omega
 
-theorem natural_payload_is_header_overflow (value : Nat) (state : MemoryState)
+theorem natural_payload_exhausted (value : Nat) (state : MemoryState)
     (tooManyLimbs : UInt32.size ≤ (naturalLimbs value).length) :
-    Payload.Overflow (.natural value) state := by
-  refine ⟨"natural limb count", (naturalLimbs value).length, tooManyLimbs, ?_⟩
-  have notImmediate := natural_count_overflow_is_not_tagged value tooManyLimbs
-  have countNotLt : ¬ (naturalLimbs value).length < UInt32.size :=
-    Nat.not_lt.mpr tooManyLimbs
-  simp [Payload.run, allocateNatural, notImmediate, uint32Field, countNotLt,
-    Bind.bind, Except.bind]
+    Payload.run state (.natural value) =
+      .error (.target (.addressSpaceExhausted
+        (state.heapCursor + Payload.bytes (.natural value)))) := by
+  have short := natural_request_never_fits value tooManyLimbs state.heapCursor
+  have overflow := Nat.not_lt.mpr tooManyLimbs
+  have large := natural_count_overflow_is_not_tagged value tooManyLimbs
+  rw [Payload.bytes, naturalAllocationBytes, ite_eq_right large] at short
+  simp only [Payload.run, Payload.bytes, allocateNatural, naturalAllocationBytes, ite_eq_right large,
+    checkedPayloadCount,
+    uint32Field, ite_eq_right overflow, Except.mapError, ite_eq_left short, Bind.bind, Except.bind]
 
-theorem natural_payload_has_no_cut (value : Nat) (state : MemoryState)
+theorem natural_payload_has_cut (value : Nat) (state : MemoryState)
     (tooManyLimbs : UInt32.size ≤ (naturalLimbs value).length)
     (trace : Array Observed) (world step : Nat) :
-    ¬ ∃ ev, Payload.Cut (.natural value) state trace world step trace world ev := by
-  intro impossible
-  rcases impossible with ⟨ev, _, _, _, _, _, _, _, run⟩
-  rcases natural_payload_is_header_overflow value state tooManyLimbs with
-    ⟨_, _, _, headerFailure⟩
-  rw [headerFailure] at run
-  cases run
+    ∃ ev, Payload.Cut (.natural value) state trace world step trace world ev :=
+  ⟨⟨.heapMemory, "allocateNatural", step, Payload.bytes (.natural value),
+      wordModulus - state.heapCursor, natural_request_never_fits value tooManyLimbs _⟩,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, natural_payload_exhausted value state tooManyLimbs⟩
 
-theorem natural_literal_step_header_trap (value : Nat) (store : Wasm.Store Host)
+theorem natural_literal_step_exhausted (value : Nat) (store : Wasm.Store Host)
     (tooManyLimbs : UInt32.size ≤ (naturalLimbs value).length) :
     naturalLiteralStep value store [] =
       trap (clearFailure store)
-        (.runtime (.target (.memory
-          (.headerValueOverflow "natural limb count" (naturalLimbs value).length)))) := by
-  have notImmediate := natural_count_overflow_is_not_tagged value tooManyLimbs
-  have countNotLt : ¬ (naturalLimbs value).length < UInt32.size :=
-    Nat.not_lt.mpr tooManyLimbs
-  have allocation : allocateNatural (clearFailure store).host.runtime.heap value =
-      .error (.target (.headerValueOverflow "natural limb count"
-        (naturalLimbs value).length)) := by
-    simp [allocateNatural, notImmediate, uint32Field, countNotLt,
-      Bind.bind, Except.bind]
+        (.runtime (.target (.memory (.addressSpaceExhausted
+          ((clearFailure store).host.runtime.heap.heapCursor + Payload.bytes (.natural value)))))) := by
+  have allocation := natural_payload_exhausted value (clearFailure store).host.runtime.heap tooManyLimbs
+  rw [Payload.run] at allocation
   simp [naturalLiteralStep, allocation, ConcreteError.toTrap]
 
 #print axioms source_string_literal_succeeds
 #print axioms string_utf8_bytes_length
 #print axioms source_string_charge_exceeds_floor
 #print axioms string_request_exceeds_address_space
-#print axioms string_payload_is_header_overflow
-#print axioms string_payload_has_no_cut
-#print axioms string_literal_step_header_trap
+#print axioms string_payload_exhausted
+#print axioms string_payload_has_cut
+#print axioms string_literal_step_exhausted
 #print axioms source_natural_literal_succeeds
 #print axioms natural_request_exceeds_address_space
-#print axioms natural_payload_is_header_overflow
-#print axioms natural_payload_has_no_cut
-#print axioms natural_literal_step_header_trap
+#print axioms natural_payload_exhausted
+#print axioms natural_payload_has_cut
+#print axioms natural_literal_step_exhausted
 
 end FirTalos.OverflowLiteralProbe

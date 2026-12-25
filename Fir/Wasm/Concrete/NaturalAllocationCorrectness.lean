@@ -696,7 +696,8 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
       dsimp only
       change
         (do
-          let limbCount ← uint32Field "natural limb count" limbs.length
+          let limbCount ← checkedPayloadCount state (naturalLimbBytes * limbs.length)
+            "natural limb count" limbs.length
           let (state, address) ← liftMemory <|
             state.allocateObject .natural
               (naturalLimbBytes * limbs.length) false
@@ -706,7 +707,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
               state.memory address.value 0 limbs
           return ({ state with memory }, address)) =
           .ok (result, address)
-      rw [limbCount]
+      rw [checkedPayloadCount, limbCount, Except.mapError]
       simp only [Bind.bind, Except.bind]
       rw [objectAllocation]
       simp only [liftMemory]
@@ -745,10 +746,10 @@ theorem allocateNatural_heap_decompose
   dsimp only at allocated
   cases countResult : uint32Field "natural limb count" (naturalLimbs value).length with
   | error failure =>
-      rw [countResult] at allocated
+      rw [checkedPayloadCount, countResult, Except.mapError] at allocated
       contradiction
   | ok limbCount =>
-      rw [countResult] at allocated
+      rw [checkedPayloadCount, countResult, Except.mapError] at allocated
       simp only [Bind.bind, Except.bind] at allocated
       cases objectAllocation : state.allocateObject .natural
           (naturalLimbBytes * (naturalLimbs value).length) false
