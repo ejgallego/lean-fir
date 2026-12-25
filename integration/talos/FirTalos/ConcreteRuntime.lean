@@ -2295,7 +2295,8 @@ def concreteExternalRequest (operation : ExternalOperation)
   resultType := operation.resultType
   paramKinds := operation.signature.params
   resultKind
-  args }
+  args
+  isPanicCore := operation.isPanicCore }
 
 /-- Execute one resolved foreign import directly over concrete runtime state.
 The host implementation may replace the heap and world token; the shared

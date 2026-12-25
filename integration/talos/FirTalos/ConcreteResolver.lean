@@ -241,7 +241,8 @@ private def resolveImports (reuse : Bool) (index : Nat) :
               name := declaration
               paramTypes := types.params
               resultType := types.result
-              signature := sourceImport.signature }
+              signature := sourceImport.signature
+              isPanicCore := types.isPanicCore }
             match sourceImport.signature.results.toList with
             | [] =>
                 pure {
@@ -305,12 +306,14 @@ private theorem resolveImports_cons_external_eq_ok
               name := declaration
               paramTypes := types.params
               resultType := types.result
-              signature := imp.signature }
+              signature := imp.signature
+              isPanicCore := types.isPanicCore }
           | some resultKind => externalFn {
               name := declaration
               paramTypes := types.params
               resultType := types.result
-              signature := imp.signature } resultKind } :: tail := by
+              signature := imp.signature
+              isPanicCore := types.isPanicCore } resultKind } :: tail := by
   simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
     throw] at h
   cases htypes : imp.externalTypes? with
@@ -572,12 +575,14 @@ private theorem resolveImports_external_at {offset : Nat}
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature }
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore }
         | some resultKind => externalFn {
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature } resultKind) := by
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } resultKind) := by
   induction imports generalizing offset resolved index with
   | nil => simp at found
   | cons imp rest ih =>
@@ -628,12 +633,14 @@ theorem resolveHosts_external_at
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature }
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore }
         | some resultKind => externalFn {
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature } resultKind) := by
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } resultKind) := by
   cases valid : validateModule source <;>
     simp [resolveHostsIn, valid, Bind.bind, Except.bind, pure, Except.pure,
       throw] at resolved

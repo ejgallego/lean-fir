@@ -360,6 +360,8 @@ structure ConcreteExternalEvent where
   worldBefore : Nat
   /-- The world returned by the callback, observable even after later calls. -/
   worldAfter : Nat
+  /-- Whether the lowered external declaration satisfies `Spec.isPanicCore`. -/
+  isPanicCore : Bool := false
 
 structure ConcreteExternalEventRel (witness : RefinementWitness)
     (concrete : ConcreteExternalEvent) (semantic : ExternalEvent) : Prop where

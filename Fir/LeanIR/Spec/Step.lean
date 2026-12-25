@@ -354,11 +354,6 @@ def applyClosure (m : Module) (st : State a) (v : Value a) (args : Array (Value 
     else st.frames
   return { st with control := .call f (all.extract 0 arity), frames, rt.heap := h }
 
-def isPanicCore (name : Name) (attr : ExternAttrData) : Bool :=
-  name == `panicCore || match getExternEntryFor attr `c with
-    | some (.standard _ "lean_panic_fn_borrowed") => true
-    | _ => false
-
 /-- Init.Prelude.panicCore returns the borrowed Inhabited default. The
 message is consumed and remains visible in the pre-call event snapshot. -/
 def reportPanic (req : Request a) (rt : Runtime a) : Exec (Reply a) := do

@@ -1,4 +1,5 @@
 import Fir.Compiler.Target
+import Fir.LeanIR.Spec.PanicCore
 
 /-! The source machine at saveImpure. Locations index an append-only arena.
 A dead cell never names a new allocation. Open slots and loans belong to the

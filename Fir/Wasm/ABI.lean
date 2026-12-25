@@ -1,4 +1,5 @@
 import Fir.LeanIR.Phase
+import Fir.LeanIR.Spec.PanicCore
 import Fir.Wasm.Symbol
 
 namespace Fir.Wasm
@@ -245,6 +246,7 @@ the coarser physical Wasm lanes. -/
 structure ExternalTypes where
   params : Array Expr
   result : Expr
+  isPanicCore : Bool := false
   deriving Inhabited, BEq
 
 def Signature.physical (signature : Signature) : PhysicalSignature :=
@@ -436,16 +438,21 @@ def ExternalTypes.signature (types : ExternalTypes) : Except AbiError Signature 
   return { params, results := ← resultKinds types.result }
 
 def externalImport (decl : LCNF.Decl .impure) : Except AbiError Import := do
-  let externalTypes : ExternalTypes := {
+  let signature ← ExternalTypes.signature {
     params := decl.params.map (·.type)
     result := decl.type }
-  let signature ← externalTypes.signature
+  let isPanicCore := match decl.value with
+    | .extern attr => Fir.LeanIR.Spec.isPanicCore decl.name attr
+    | .code _ => false
   return {
     key := .external decl.name
     moduleName := "lean.extern"
     itemName := Symbol.spelling decl.name
     signature
-    externalTypes? := some externalTypes }
+    externalTypes? := some {
+      params := decl.params.map (·.type)
+      result := decl.type
+      isPanicCore } }
 
 /-- The wire name is determined by the same source name as the semantic key. -/
 theorem externalImport_names {d : LCNF.Decl .impure} {i : Import}

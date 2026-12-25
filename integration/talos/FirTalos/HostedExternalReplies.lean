@@ -23,7 +23,8 @@ def externalOperationOfImport (declaration : Name) (types : ExternalTypes)
   name := declaration
   paramTypes := types.params
   resultType := types.result
-  signature := sourceImport.signature }
+  signature := sourceImport.signature
+  isPanicCore := types.isPanicCore }
 
 /-- Adaptation preserves the source import slot, and successful resolution
 selects the concrete external host built from that same declaration metadata. -/

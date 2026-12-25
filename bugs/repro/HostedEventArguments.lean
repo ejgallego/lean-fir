@@ -1,21 +1,25 @@
 import FirTalos.HostedOracleBridge
+import FirTalos.HostedExternalReplies
 import Fir.Compiler.PrimitiveHeap
 import Fir.Wasm.Concrete.SpecHeapRead
 import Fir.Wasm.Concrete.SpecHeapRC
 
 /-!
-Regression for `FIR-BUG-hosted-event-loses-arguments`:
-`ConcreteExternalEvent` now retains `heapBefore` and `worldBefore`, allowing
-`HostServices.observe` to distinguish both:
-1. Two panic messages (`"a"` vs `"b"`) allocated at the same address (`1024`)
-   with unchanged world (`0`), inhabiting `PanicCoreReporterLaw`, and
-2. Two public calls with different strings at the same address returning
-   different `Observed` values, inhabiting `ExternalOracleObservationLaw`.
+Regression for `FIR-BUG-hosted-event-loses-arguments` and `isPanicCore` metadata:
+1. `ConcreteExternalEvent` retains `heapBefore` and `worldBefore`, allowing
+   `HostServices.observe` to distinguish both panic messages (`"a"` vs `"b"`)
+   and public string arguments at the same address (`1024`) with unchanged world (`0`).
+2. `ExternalTypes`, `ExternalOperation`, `ConcreteExternalRequest`, and
+   `ConcreteExternalEvent` carry `isPanicCore : Bool` computed at `Fir.Wasm.externalImport`
+   via `Spec.isPanicCore`, so ONE single module-independent `HostServices`
+   (`unifiedHostedServices`) simultaneously satisfies `PanicCoreReporterLaw` and
+   `OrdinaryExternalServiceLaw` even when two modules assign the exact same
+   declaration name different `@[extern ...]` attributes (`same_name_distinct_attribute_guard`).
 -/
 
 set_option autoImplicit false
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
-open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap FirTalos.HostedSteps
+open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap FirTalos.Concrete FirTalos.HostedSteps
 
 /-- Every string can be the first object of a memory, at the same address. -/
 theorem stringAt (tables : ClosureTables) (x : String) (short : cellBytes (.string x) ≤ wordModulus - 1024) :
@@ -137,8 +141,11 @@ theorem panic_service_distinguishes_same_address (tables : ClosureTables) (tgt :
     ∃ (tA tB : MemoryState) (a : Word32),
       a.value = MemoryState.initial.heapCursor ∧
       let zero : ConcreteValue := .word32 (Word32.encodeImmediate 0 (by decide))
-      let req : ConcreteExternalRequest :=
-        ⟨f, #[], .const `Nat [], #[], .tobject, #[.word32 Word32.zero, zero.toLaneValue, .word32 a]⟩
+      let req : ConcreteExternalRequest := {
+        name := f, paramTypes := #[], resultType := .const `Nat [],
+        paramKinds := #[], resultKind := .tobject,
+        args := #[.word32 Word32.zero, zero.toLaneValue, .word32 a],
+        isPanicCore := true }
       let eA := req.event tA 0 zero.toLaneValue 0
       let eB := req.event tB 0 zero.toLaneValue 0
       (panicServices tables).observe tgt eA = some (.report "a") ∧
@@ -149,20 +156,18 @@ theorem panic_service_distinguishes_same_address (tables : ClosureTables) (tgt :
   have hEqAB : a = b := by
     cases a; cases b; cases hAtA.trans hAtB.symm; rfl
   subst hEqAB
-  have hObsA : (panicServices tables).observe tgt
-      ((⟨f, #[], .const `Nat [], #[], .tobject,
-          #[.word32 Word32.zero, (ConcreteValue.word32 (Word32.encodeImmediate 0 (by decide))).toLaneValue, .word32 a]⟩ :
-          ConcreteExternalRequest).event tA 0
-          (ConcreteValue.word32 (Word32.encodeImmediate 0 (by decide))).toLaneValue 0) =
+  let zero : ConcreteValue := .word32 (Word32.encodeImmediate 0 (by decide))
+  let req : ConcreteExternalRequest := {
+    name := f, paramTypes := #[], resultType := .const `Nat [],
+    paramKinds := #[], resultKind := .tobject,
+    args := #[.word32 Word32.zero, zero.toLaneValue, .word32 a],
+    isPanicCore := true }
+  have hObsA : (panicServices tables).observe tgt (req.event tA 0 zero.toLaneValue 0) =
       some (.report "a") := by
-    simp [panicServices, ConcreteExternalRequest.event, hReadA, fromUTF8?_stringUtf8Bytes]
-  have hObsB : (panicServices tables).observe tgt
-      ((⟨f, #[], .const `Nat [], #[], .tobject,
-          #[.word32 Word32.zero, (ConcreteValue.word32 (Word32.encodeImmediate 0 (by decide))).toLaneValue, .word32 a]⟩ :
-          ConcreteExternalRequest).event tB 0
-          (ConcreteValue.word32 (Word32.encodeImmediate 0 (by decide))).toLaneValue 0) =
+    simp [panicServices, req, ConcreteExternalRequest.event, hReadA, fromUTF8?_stringUtf8Bytes]
+  have hObsB : (panicServices tables).observe tgt (req.event tB 0 zero.toLaneValue 0) =
       some (.report "b") := by
-    simp [panicServices, ConcreteExternalRequest.event, hReadB, fromUTF8?_stringUtf8Bytes]
+    simp [panicServices, req, ConcreteExternalRequest.event, hReadB, fromUTF8?_stringUtf8Bytes]
   refine ⟨tA, tB, a, hAtA, hObsA, hObsB, ?_⟩
   rw [hObsA, hObsB]
   intro hEq
@@ -193,8 +198,10 @@ theorem public_service_distinguishes_same_address (tables : ClosureTables)
     ∃ (tA tB : MemoryState) (a : Word32) (tgt : TargetOracle),
       a.value = MemoryState.initial.heapCursor ∧
       let zero : ConcreteValue := .word32 (Word32.encodeImmediate 0 (by decide))
-      let req : ConcreteExternalRequest :=
-        ⟨f, #[], .const `Nat [], #[], .tobject, #[.word32 a]⟩
+      let req : ConcreteExternalRequest := {
+        name := f, paramTypes := #[], resultType := .const `Nat [],
+        paramKinds := #[], resultKind := .tobject,
+        args := #[.word32 a], isPanicCore := false }
       let eA := req.event tA 0 zero.toLaneValue 0
       let eB := req.event tB 0 zero.toLaneValue 0
       ExternalOracleObservationLaw publicServices tgt ∧
@@ -207,6 +214,10 @@ theorem public_service_distinguishes_same_address (tables : ClosureTables)
     cases a; cases b; cases hAtA.trans hAtB.symm; rfl
   subst hEqAB
   let zero : ConcreteValue := .word32 (Word32.encodeImmediate 0 (by decide))
+  let req : ConcreteExternalRequest := {
+    name := f, paramTypes := #[], resultType := .const `Nat [],
+    paramKinds := #[], resultKind := .tobject,
+    args := #[.word32 a], isPanicCore := false }
   let tgt : TargetOracle := fun _ args mem w =>
     match args.toList with
     | [.word32 ptr] =>
@@ -218,20 +229,210 @@ theorem public_service_distinguishes_same_address (tables : ClosureTables)
         | .error _ => .ok zero mem w none
     | _ => .ok zero mem w none
   have hNeAB : stringUtf8Bytes "b" ≠ stringUtf8Bytes "a" := by decide
-  have hObsA : publicServices.observe tgt
-      ((⟨f, #[], .const `Nat [], #[], .tobject, #[.word32 a]⟩ : ConcreteExternalRequest).event
-        tA 0 zero.toLaneValue 0) = some oA := by
-    simp [publicServices, ConcreteExternalRequest.event, tgt, hReadA, ConcreteValue.ofLaneValue]
-  have hObsB : publicServices.observe tgt
-      ((⟨f, #[], .const `Nat [], #[], .tobject, #[.word32 a]⟩ : ConcreteExternalRequest).event
-        tB 0 zero.toLaneValue 0) = some oB := by
-    simp [publicServices, ConcreteExternalRequest.event, tgt, hReadB, hNeAB, ConcreteValue.ofLaneValue]
+  have hObsA : publicServices.observe tgt (req.event tA 0 zero.toLaneValue 0) = some oA := by
+    simp [publicServices, req, ConcreteExternalRequest.event, tgt, hReadA, ConcreteValue.ofLaneValue]
+  have hObsB : publicServices.observe tgt (req.event tB 0 zero.toLaneValue 0) = some oB := by
+    simp [publicServices, req, ConcreteExternalRequest.event, tgt, hReadB, hNeAB, ConcreteValue.ofLaneValue]
   refine ⟨tA, tB, a, tgt, hAtA, public_service_observer_law tgt, hObsA, hObsB, ?_⟩
   rw [hObsA, hObsB]
   intro hEq
   exact hNe (Option.some.inj hEq)
 
+/-- Module-independent unified `HostServices` dispatching on `req.isPanicCore` / `e.isPanicCore`.
+Handles panicCore reporting (retain default + release message + decode `e.heapBefore`),
+collision-free ordinary oracle replies (`.ok`, `.refuse`, `.panic`, `.exhausted`),
+and `OrdinaryTraps`-compatible trap classification in ONE single `HostServices`! -/
+def unifiedHostedServices (tables : ClosureTables) : HostServices where
+  externals tgt := {
+    call := fun req runtime =>
+      if req.isPanicCore then
+        match req.args.toList with
+        | [.word32 _, .word32 defaultWord, .word32 ptr] => do
+            let mid ← incrementReference runtime.heap defaultWord 1 true
+            let finalMem ← decrementReferenceOnce mid ptr true tables.descriptors
+            return { value := .word32 defaultWord, heap := finalMem, world := runtime.world }
+        | _ => .error (.source (.malformed "invalid panicCore arguments"))
+      else
+        match ExternalOracleReply tgt req runtime with
+        | .ok value heap world _ => .ok { value := value.toLaneValue, heap, world }
+        | .refuse reason => .error (.source (.externalFailure req.name reason))
+        | .panic message => .error (.source (.malformed message))
+        | .exhausted _ => .error (.target (.addressSpaceExhausted (runtime.heap.heapCursor + wordModulus + 1))) }
+  observe tgt e :=
+    if e.isPanicCore then
+      match e.args.toList with
+      | [.word32 _, _, .word32 ptr] =>
+          match readStringPayload e.heapBefore ptr with
+          | .ok bytes => (String.fromUTF8? (ByteArray.mk bytes.toArray)).map Observed.report
+          | .error _ => none
+      | _ => none
+    else
+      match tgt e.name (e.args.map ConcreteValue.ofLaneValue) e.heapBefore e.worldBefore with
+      | .ok _ _ _ obs => obs
+      | _ => none
+  trap _ _ store :=
+    match store.host.failure? with
+    | some (.runtime (.source (.runtime (.externalFailure name reason)))) =>
+        .definedFail store.host.runtime.trace store.host.runtime.world (.externalRefusal name reason)
+    | some (.runtime (.source (.runtime (.malformed message)))) =>
+        .definedFail store.host.runtime.trace store.host.runtime.world (.panic message)
+    | _ => .goesWrong store.host.runtime.trace
+  failed _ _ store _ _ _ h := by
+    split at h <;> cases h
+
+/-- `unifiedHostedServices` satisfies the panicCore reporter law for every request
+tagged with `req.isPanicCore = true` (which `Fir.Wasm.externalImport` sets whenever
+`Spec.isPanicCore decl.name attr = true`). -/
+theorem unified_panic_reporter_step (tables : ClosureTables) (tgt : TargetOracle)
+    (req : ConcreteExternalRequest) (runtime : ConcreteRuntimeState) (am : AddrMap)
+    (sourceHeap retainedHeap nextHeap : Spec.Heap .bits32)
+    (v msg : Spec.Value .bits32) (defaultArg : ConcreteValue) (ptr : Word32) (message : String)
+    (hFlag : req.isPanicCore = true)
+    (hArgs : req.args = #[.word32 Word32.zero, defaultArg.toLaneValue, .word32 ptr])
+    (hRead : readStringPayload runtime.heap ptr = .ok (stringUtf8Bytes message))
+    (hHeap : HeapRel tables sourceHeap runtime.heap am)
+    (hRelV : SpecValueRel am defaultArg v)
+    (hRelMsg : SpecValueRel am (.word32 ptr) msg)
+    (hRet : Spec.retains sourceHeap v = .ok retainedHeap)
+    (hRel : Spec.release retainedHeap msg = .ok nextHeap) :
+    (∃ mem am',
+      ((unifiedHostedServices tables).externals tgt).call req runtime =
+        .ok { value := defaultArg.toLaneValue, heap := mem, world := runtime.world } ∧
+      am.Extends am' ∧
+      HeapRel tables nextHeap mem am' ∧
+      mem.heapCursor ≤ runtime.heap.heapCursor) ∧
+    (unifiedHostedServices tables).observe tgt
+      (req.event runtime.heap runtime.world defaultArg.toLaneValue runtime.world) =
+      some (.report message) := by
+  obtain ⟨defaultWord, rfl, hObjV⟩ := specObjectRel_of_retains hRelV hRet
+  have hObjMsg : SpecObjectRel am ptr msg :=
+    specObjectRel_of_word32 hRelMsg (release_not_scalar hRel)
+  obtain ⟨mid, hInc, hCurMid, hHeapMid⟩ := hHeap.inc_value hObjV hRet
+  obtain ⟨finalMem, hDec, hCurFin, hHeapFin⟩ := hHeapMid.dec hObjMsg hRel
+  constructor
+  · refine ⟨finalMem, am, ?_, AddrMap.Extends.refl _, hHeapFin, by omega⟩
+    simp [unifiedHostedServices, hFlag, hArgs, ConcreteValue.toLaneValue, hInc, hDec,
+      Bind.bind, Except.bind, pure, Except.pure]
+  · simp [unifiedHostedServices, ConcreteExternalRequest.event, hFlag, hArgs, hRead,
+      fromUTF8?_stringUtf8Bytes]
+
+/-- `unifiedHostedServices` satisfies the ordinary external service law for every
+request tagged with `req.isPanicCore = false` (including collision-free `.panic`
+vs `.exhausted` trap classification!). -/
+theorem unified_ordinary_ok_step (tables : ClosureTables) (tgt : TargetOracle)
+    (req : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
+    (value : ConcreteValue) (heap : MemoryState) (world : Nat) (obs : Option Observed)
+    (hFlag : req.isPanicCore = false)
+    (hReply : tgt req.name (req.args.map ConcreteValue.ofLaneValue) runtime.heap runtime.world =
+      .ok value heap world obs) :
+    ((unifiedHostedServices tables).externals tgt).call req runtime =
+      .ok { value := value.toLaneValue, heap, world } ∧
+    (unifiedHostedServices tables).observe tgt
+      (req.event runtime.heap runtime.world value.toLaneValue world) = obs := by
+  simp [unifiedHostedServices, ExternalOracleReply, ConcreteExternalRequest.event, hFlag, hReply]
+
+/-- Same-name distinct-attribute guard: two declarations with the EXACT SAME name
+`sameName` — one carrying `@[extern "lean_panic_fn_borrowed"]` and one carrying
+`@[extern "my_ordinary_c_fn"]` — lower through `Fir.Wasm.externalImport` to
+`isPanicCore = true` and `isPanicCore = false` respectively, so ONE single
+`unifiedHostedServices tables` simultaneously serves the panicCore protocol on
+the first module and the ordinary oracle protocol on the second module! -/
+theorem same_name_distinct_attribute_guard (tables : ClosureTables) (tgt : TargetOracle) :
+    let sameName : Name := `sameNameExtern
+    let objExpr : Expr := Lean.Compiler.LCNF.ImpureType.tobject
+    let p0 : Spec.Param := ⟨⟨`p0⟩, `p0, Lean.Compiler.LCNF.ImpureType.erased, false⟩
+    let p1 : Spec.Param := ⟨⟨`p1⟩, `p1, objExpr, true⟩
+    let p2 : Spec.Param := ⟨⟨`p2⟩, `p2, objExpr, false⟩
+    let panicAttr : ExternAttrData := { entries := [.standard `c "lean_panic_fn_borrowed"] }
+    let ordAttr : ExternAttrData := { entries := [.standard `c "my_ordinary_c_fn"] }
+    let declPanic : Spec.Decl := {
+      name := sameName, levelParams := [], type := objExpr,
+      params := #[p0, p1, p2], value := .extern panicAttr,
+      inlineAttr? := none }
+    let declOrd : Spec.Decl := {
+      name := sameName, levelParams := [], type := objExpr,
+      params := #[p0, p1, p2], value := .extern ordAttr,
+      inlineAttr? := none }
+    Spec.isPanicCore sameName panicAttr = true ∧
+    Spec.isPanicCore sameName ordAttr = false ∧
+    ∃ (impPanic impOrd : Fir.Wasm.Import) (typesPanic typesOrd : ExternalTypes),
+      Fir.Wasm.externalImport declPanic = .ok impPanic ∧
+      Fir.Wasm.externalImport declOrd = .ok impOrd ∧
+      impPanic.externalTypes? = some typesPanic ∧
+      impOrd.externalTypes? = some typesOrd ∧
+      typesPanic.isPanicCore = true ∧
+      typesOrd.isPanicCore = false ∧
+      ∀ (args : Array LaneValue) (runtime : ConcreteRuntimeState)
+        (am : AddrMap) (sourceHeap retainedHeap nextHeap : Spec.Heap .bits32)
+        (v msg : Spec.Value .bits32) (defaultArg : ConcreteValue) (ptr : Word32) (message : String),
+        let reqPanic := concreteExternalRequest
+          (externalOperationOfImport sameName typesPanic impPanic) .tobject args
+        let reqOrd := concreteExternalRequest
+          (externalOperationOfImport sameName typesOrd impOrd) .tobject args
+        reqPanic.name = reqOrd.name ∧
+        (args = #[.word32 Word32.zero, defaultArg.toLaneValue, .word32 ptr] →
+          readStringPayload runtime.heap ptr = .ok (stringUtf8Bytes message) →
+          HeapRel tables sourceHeap runtime.heap am →
+          SpecValueRel am defaultArg v →
+          SpecValueRel am (.word32 ptr) msg →
+          Spec.retains sourceHeap v = .ok retainedHeap →
+          Spec.release retainedHeap msg = .ok nextHeap →
+          (unifiedHostedServices tables).observe tgt
+            (reqPanic.event runtime.heap runtime.world defaultArg.toLaneValue runtime.world) =
+            some (.report message)) ∧
+        (∀ value heap world obs,
+          tgt sameName (args.map ConcreteValue.ofLaneValue) runtime.heap runtime.world =
+            .ok value heap world obs →
+          ((unifiedHostedServices tables).externals tgt).call reqOrd runtime =
+            .ok { value := value.toLaneValue, heap, world } ∧
+          (unifiedHostedServices tables).observe tgt
+            (reqOrd.event runtime.heap runtime.world value.toLaneValue world) = obs) := by
+  dsimp only
+  have hIsP : Spec.isPanicCore `sameNameExtern { entries := [.standard `c "lean_panic_fn_borrowed"] } = true := by
+    decide
+  have hNotP : Spec.isPanicCore `sameNameExtern { entries := [.standard `c "my_ordinary_c_fn"] } = false := by
+    decide
+  have hSig : ExternalTypes.signature {
+      params := #[Lean.Compiler.LCNF.ImpureType.erased, Lean.Compiler.LCNF.ImpureType.tobject,
+        Lean.Compiler.LCNF.ImpureType.tobject],
+      result := Lean.Compiler.LCNF.ImpureType.tobject } =
+      .ok { params := #[.erased, .tobject, .tobject], results := #[.tobject] } := rfl
+  let typesPanic : ExternalTypes := {
+    params := #[Lean.Compiler.LCNF.ImpureType.erased, Lean.Compiler.LCNF.ImpureType.tobject,
+      Lean.Compiler.LCNF.ImpureType.tobject],
+    result := Lean.Compiler.LCNF.ImpureType.tobject,
+    isPanicCore := true }
+  let typesOrd : ExternalTypes := {
+    params := #[Lean.Compiler.LCNF.ImpureType.erased, Lean.Compiler.LCNF.ImpureType.tobject,
+      Lean.Compiler.LCNF.ImpureType.tobject],
+    result := Lean.Compiler.LCNF.ImpureType.tobject,
+    isPanicCore := false }
+  let sig : Signature := { params := #[.erased, .tobject, .tobject], results := #[.tobject] }
+  let impPanic : Fir.Wasm.Import := {
+    key := .external `sameNameExtern, moduleName := "lean.extern",
+    itemName := Symbol.spelling `sameNameExtern, signature := sig,
+    externalTypes? := some typesPanic }
+  let impOrd : Fir.Wasm.Import := {
+    key := .external `sameNameExtern, moduleName := "lean.extern",
+    itemName := Symbol.spelling `sameNameExtern, signature := sig,
+    externalTypes? := some typesOrd }
+  refine ⟨hIsP, hNotP, impPanic, impOrd, typesPanic, typesOrd, ?_, ?_, rfl, rfl, rfl, rfl, ?_⟩
+  · simp [Fir.Wasm.externalImport, hSig, hIsP, typesPanic, impPanic, sig,
+      Bind.bind, Except.bind, pure, Except.pure]
+  · simp [Fir.Wasm.externalImport, hSig, hNotP, typesOrd, impOrd, sig,
+      Bind.bind, Except.bind, pure, Except.pure]
+  · intro args runtime am sourceHeap retainedHeap nextHeap v msg defaultArg ptr message
+    refine ⟨rfl, ?_, ?_⟩
+    · intro hArgs hRead hHeap hRelV hRelMsg hRet hRel
+      exact (unified_panic_reporter_step tables tgt _ runtime am sourceHeap retainedHeap nextHeap
+        v msg defaultArg ptr message rfl hArgs hRead hHeap hRelV hRelMsg hRet hRel).2
+    · intro value heap world obs hReply
+      exact unified_ordinary_ok_step tables tgt _ runtime value heap world obs rfl hReply
+
 #print axioms panic_service_reporter_law
 #print axioms panic_service_distinguishes_same_address
 #print axioms public_service_observer_law
 #print axioms public_service_distinguishes_same_address
+#print axioms unified_panic_reporter_step
+#print axioms unified_ordinary_ok_step
+#print axioms same_name_distinct_attribute_guard

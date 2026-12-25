@@ -654,7 +654,8 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature } returned
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } returned
       | some resultKind =>
           rw [functionEq, functionSelected]
           intro before args values after returned
@@ -662,7 +663,8 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature } resultKind returned
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } resultKind returned
 
 /-- The local-control operation domain suffices for the imported-call law
 when every runtime import in the source module has one of those identities. -/
@@ -715,7 +717,8 @@ theorem resolvedHostReturnLaw_of_localControlRuntimeOps
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature } returned
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } returned
       | some resultKind =>
           rw [functionEq, functionSelected]
           intro before args values after returned
@@ -723,7 +726,8 @@ theorem resolvedHostReturnLaw_of_localControlRuntimeOps
             name
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature } resultKind returned
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore } resultKind returned
 
 
 /-- For the actual shared machine, all control/frame and direct-call steps

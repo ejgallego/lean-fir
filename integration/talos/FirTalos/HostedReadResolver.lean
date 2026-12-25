@@ -524,7 +524,8 @@ private theorem resolveImports_ok_of_resolverShapes
             name := declaration
             paramTypes := types.params
             resultType := types.result
-            signature := sourceImport.signature }
+            signature := sourceImport.signature
+            isPanicCore := types.isPanicCore }
           cases hres : sourceImport.signature.results.toList with
           | nil =>
               let resolvedHead : ResolvedHost := {

@@ -15,6 +15,7 @@ structure ConcreteExternalRequest where
   paramKinds : Array AbiKind
   resultKind : AbiKind
   args : Array LaneValue
+  isPanicCore : Bool := false
 
 def ConcreteExternalRequest.event (request : ConcreteExternalRequest)
     (heapBefore : MemoryState) (worldBefore : Nat)
@@ -26,7 +27,8 @@ def ConcreteExternalRequest.event (request : ConcreteExternalRequest)
   result
   heapBefore
   worldBefore
-  worldAfter }
+  worldAfter
+  isPanicCore := request.isPanicCore }
 
 def semanticExternalEvent (request : ExternalRequest)
     (result : Value) : ExternalEvent := {

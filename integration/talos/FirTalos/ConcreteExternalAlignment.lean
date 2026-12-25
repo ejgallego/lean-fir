@@ -15,7 +15,11 @@ theorem externalImport_metadata
     (imported : Fir.Wasm.externalImport declaration = .ok imp) :
     imp.key = .external declaration.name ∧
       imp.externalTypes? = some {
-        params := declaration.params.map (·.type), result := declaration.type } ∧
+        params := declaration.params.map (·.type)
+        result := declaration.type
+        isPanicCore := match declaration.value with
+          | .extern attr => Fir.LeanIR.Spec.isPanicCore declaration.name attr
+          | .code _ => false } ∧
       ExternalTypes.signature {
         params := declaration.params.map (·.type), result := declaration.type } =
           .ok imp.signature := by
@@ -53,13 +57,18 @@ theorem concreteExternalCallsAligned_ofPipeline
       hostSelected, hostFunction⟩ :=
     resolveHosts_external_at resolved selected externalKey
   have typesEq : types = {
-      params := declaration.params.map (·.type), result := declaration.type } :=
+      params := declaration.params.map (·.type)
+      result := declaration.type
+      isPanicCore := match declaration.value with
+        | .extern attr => Fir.LeanIR.Spec.isPanicCore declaration.name attr
+        | .code _ => false } :=
     Option.some.inj (typesSelected.symm.trans metadata)
   let operation : ExternalOperation := {
     name
     paramTypes := types.params
     resultType := types.result
-    signature := imp.signature }
+    signature := imp.signature
+    isPanicCore := types.isPanicCore }
   have operationMatches : ExternalOperationMatchesDeclaration operation declaration := {
     name := declarationName.symm
     paramTypes := congrArg ExternalTypes.params typesEq

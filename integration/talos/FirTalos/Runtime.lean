@@ -14,6 +14,7 @@ structure ExternalOperation where
   paramTypes : Array Lean.Expr
   resultType : Lean.Expr
   signature : Signature
+  isPanicCore : Bool := false
   deriving Inhabited, BEq
 
 /-- The deliberately small semantic-runtime fragment enabled by W2. -/
@@ -933,7 +934,8 @@ private def resolveImports (index : Nat) :
               name := declaration
               paramTypes := types.params
               resultType := types.result
-              signature := sourceImport.signature })
+              signature := sourceImport.signature
+              isPanicCore := types.isPanicCore })
       return operation :: (← resolveImports (index + 1) imports)
 
 /-- Resolve every FIR import exactly once, preserving declaration order. -/
