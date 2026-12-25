@@ -55,6 +55,84 @@ def allocateIn (op : MemoryState → Except ConcreteError (MemoryState × Word32
     | none => plain
     | some (b, rest) => .ok (s.moveTo t a b, rest, b.address)
 
+/-- The emitted allocator keeps the link to the next block behind the header. -/
+def leastReusable : Nat := headerBytes + 4
+
+/-- The list after the block of the object at `a` is released. -/
+def ReleasedBlockIndex.free (blocks : ReleasedBlockIndex) (a : Word32) (hdr : Header) : ReleasedBlockIndex :=
+  if leastReusable ≤ hdr.allocationBytes.toNat then ⟨a, hdr.allocationBytes.toNat⟩ :: blocks else blocks
+
+/-- `decrementReferenceOnceFuel` with the list of released blocks. The children are released
+in order, and then the block of the object itself. -/
+def releaseFuel (descriptors : ClosureDescriptorTable) : Nat → MemoryState × ReleasedBlockIndex → Word32 → Bool →
+    Except ConcreteError (MemoryState × ReleasedBlockIndex)
+  | 0, r, a, check => (decrementReferenceOnceFuel 0 r.1 a check descriptors).map (·, r.2)
+  | fuel + 1, r, a, check =>
+    let same := (decrementReferenceOnceFuel (fuel + 1) r.1 a check descriptors).map (·, r.2)
+    match a.classify, r.1.readLiveHeader a with
+    | .heap, .ok hdr =>
+      if hdr.isPromotedTag || (hdr.persistent || hdr.isFrozen) || hdr.refCount != 1 then same else do
+        let owned ← readOwnedReferences r.1 a hdr descriptors
+        let s ← writeLiveHeader r.1 a hdr.forRelease
+        let r ← owned.foldlM (init := (s, r.2)) fun r child => releaseFuel descriptors fuel r child true
+        return (r.1, r.2.free a hdr)
+    | _, _ => same
+
+/-- `decrementReferenceOnce` with the list of released blocks. -/
+def releaseOnce (r : MemoryState × ReleasedBlockIndex) (a : Word32) (check : Bool)
+    (descriptors : ClosureDescriptorTable := #[]) : Except ConcreteError (MemoryState × ReleasedBlockIndex) :=
+  releaseFuel descriptors (r.1.heapCursor / headerBytes + 1) r a check
+
+private theorem map_pair {α β ε : Type} (x : Except ε α) (b : β) : (x.map (·, b)).map Prod.fst = x := by cases x <;> rfl
+
+private theorem fold_state {β : Type} {f : MemoryState × β → Word32 → Except ConcreteError (MemoryState × β)}
+    {g : MemoryState → Word32 → Except ConcreteError MemoryState}
+    (same : ∀ r w, (f r w).map Prod.fst = g r.1 w) (ws : List Word32) (r : MemoryState × β) :
+    (ws.foldlM f r).map Prod.fst = ws.foldlM g r.1 := by
+  induction ws generalizing r with
+  | nil => rfl
+  | cons w ws ih =>
+    simp only [List.foldlM_cons, bind, Except.bind, ← same r w]
+    cases f r w with
+    | error => rfl
+    | ok r' => exact ih r'
+
+/-- The list of blocks has no effect on the state or on a failure. -/
+theorem releaseFuel_state (descriptors : ClosureDescriptorTable) (fuel : Nat) (r : MemoryState × ReleasedBlockIndex)
+    (a : Word32) (check : Bool) : (releaseFuel descriptors fuel r a check).map Prod.fst =
+      decrementReferenceOnceFuel fuel r.1 a check descriptors := by
+  induction fuel generalizing r a check with
+  | zero => exact map_pair ..
+  | succ fuel ih =>
+    rw [releaseFuel]
+    dsimp only
+    split
+    · next hdr class_ read =>
+      split
+      · exact map_pair ..
+      · next last =>
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, bne_eq_false_iff_eq] at last
+        obtain ⟨⟨tag, pers, froz⟩, one⟩ := last
+        rw [decrementReferenceOnceFuel, class_]
+        simp only [read, liftMemory, bind, Except.bind, tag, pers, froz, one, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+          show ((1 : UInt32) == 0) = false from rfl, show ¬ 1 < (1 : UInt32).toNat from by decide]
+        cases readOwnedReferences r.1 a hdr descriptors with
+        | error => rfl
+        | ok owned =>
+          dsimp only
+          cases writeLiveHeader r.1 a hdr.forRelease with
+          | error => rfl
+          | ok s =>
+            dsimp only
+            rw [← fold_state (g := fun s w => decrementReferenceOnceFuel fuel s w true descriptors)
+              (fun r w => ih r w true) owned (s, r.2)]
+            cases owned.foldlM (fun r child => releaseFuel descriptors fuel r child true) (s, r.2) <;> rfl
+    · exact map_pair ..
+
+theorem releaseOnce_state (r : MemoryState × ReleasedBlockIndex) (a : Word32) (check : Bool) (descriptors : ClosureDescriptorTable) :
+    (releaseOnce r a check descriptors).map Prod.fst = decrementReferenceOnce r.1 a check descriptors :=
+  releaseFuel_state ..
+
 namespace SpecHeap
 open Fir.LeanIR
 
@@ -77,6 +155,9 @@ theorem Blocks.none : Blocks [] h s m := ⟨by simp, .nil, by simp⟩
 
 theorem Blocks.perm {bs bs' : ReleasedBlockIndex} (blocks : Blocks bs h s m) (p : bs.Perm bs') : Blocks bs' h s m :=
   ⟨fun b x => blocks.fits b (p.mem_iff.mpr x), (p.pairwise_iff Apart.symm).mp blocks.apart, fun b x => blocks.live b (p.mem_iff.mpr x)⟩
+
+theorem Blocks.sub {bs bs' : ReleasedBlockIndex} (blocks : Blocks bs h s m) (sub : bs'.Sublist bs) : Blocks bs' h s m :=
+  ⟨fun b x => blocks.fits b (sub.subset x), blocks.apart.sublist sub, fun b x => blocks.live b (sub.subset x)⟩
 
 theorem takeExact_perm {bytes : Nat} (take : ReleasedBlockIndex.TakesExact bytes blocks b rest) : blocks.Perm (b :: rest) := by
   induction take with

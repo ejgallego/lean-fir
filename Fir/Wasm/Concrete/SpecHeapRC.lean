@@ -1,4 +1,5 @@
 import Fir.Wasm.Concrete.SpecHeapOwned
+import Fir.Wasm.Concrete.SpecHeapReuse
 
 /-!
 # Sticky RC on a mixed Wasm32 heap
@@ -277,31 +278,135 @@ theorem HeapRel.inc_value (rel : HeapRel tables h s m)
   obtain ⟨t, ok, cursor, next, _⟩ := rel.inc_value_with (I := fun _ _ => True) CountStable.trivial True.intro val step
   exact ⟨t, ok, cursor, next⟩
 
+/-- After the header of one object is written, every live object has the extent that it had before. -/
+theorem HeapRel.extent_back {t : MemoryState} {next d : Spec.HeapCell .bits32} {new r : Header} {i : Spec.Location} {w : Word32}
+    (rel : HeapRel tables h s m) (atCell : h[l]? = some c) (alive : c.live = true) (map : m l = some a)
+    (read : s.readLiveHeader a = .ok hdr)
+    (post : next.live = true → next.object = c.object ∧
+      new = {hdr with persistent := new.persistent, refCount := new.refCount} ∧ SpecRcRel new next)
+    (ok : writeLiveHeader s a new = .ok t) (atD : (h.setIfInBounds l next)[i]? = some d) (liveD : d.live = true)
+    (mapD : m i = some w) (readD : t.readLiveHeader w = .ok r) :
+    ∃ d₀ r₀, h[i]? = some d₀ ∧ d₀.live = true ∧ s.readLiveHeader w = .ok r₀ ∧ r.allocationBytes = r₀.allocationBytes ∧
+      (i = l → next.live = true) := by
+  have lt := (Array.getElem?_eq_some_iff.mp atCell).1
+  obtain ⟨hdr', get, limit, _, _⟩ := rel.at_live atCell alive map
+  cases read.symm.trans get
+  obtain ⟨_, _, live, minimum, _, _⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+  have bound : a.value + headerBytes ≤ s.memory.size := by
+    have := rel.frontier.cursorInBounds; omega
+  obtain ⟨memory, write, _⟩ := Header.write_spec s.memory a new bound
+  unfold writeLiveHeader at ok
+  rw [write] at ok
+  cases ok
+  by_cases eq : i = l
+  · subst i
+    rw [array_getElem?_setIfInBounds_same h next lt] at atD
+    cases atD
+    cases map.symm.trans mapD
+    have raw := (MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ readD).2.1
+    cases raw.symm.trans (Header.read_of_write_eq_ok _ _ _ _ bound write)
+    refine ⟨c, hdr, atCell, alive, read, ?_, fun _ => liveD⟩
+    rw [(post liveD).2.1]
+  · rw [array_getElem?_setIfInBounds_other h next eq] at atD
+    obtain ⟨old, oldRead, _⟩ := rel.at_live atD liveD mapD
+    have disj := rel.disjoint _ _ _ _ _ _ _ _ eq atD liveD atCell alive mapD map oldRead read
+    have small := (MemoryState.PrefixExtension.readLiveHeader_facts s w old oldRead).2.2.2.1
+    have bytes : ∀ off, w.value ≤ off → off < w.value + headerBytes →
+        memory.readByte off = s.memory.readByte off := fun off low high =>
+      Header.readByte_of_write_eq_ok_other s.memory memory a new off bound write (by omega)
+    have same := readLiveHeader_of_bytes_eq (s₂ := { s with memory })
+      (Nat.le_of_eq (Header.write_preserves_size _ _ _ _ bound write).symm) oldRead bytes
+    cases same.symm.trans readD
+    exact ⟨d, r, atD, liveD, oldRead, rfl, fun e => (eq e).elim⟩
+
+theorem writeLiveHeader_cursor {t : MemoryState} {new : Header} (ok : writeLiveHeader s a new = .ok t) :
+    t.heapCursor = s.heapCursor := by
+  unfold writeLiveHeader at ok
+  cases w : liftMemory (Header.write s.memory a new) with
+  | error => simp [w, bind, Except.bind] at ok
+  | ok => simp only [w, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at ok; subst ok; rfl
+
+/-- Released blocks stay free when the header of a live object is written. -/
+theorem Blocks.stable {blocks : ReleasedBlockIndex} : CountStable tables m fun h s => Blocks blocks h s m := by
+  intro h s l c a hdr next new t rel atCell alive map read post _ ok free
+  refine ⟨fun b mem => writeLiveHeader_cursor ok ▸ free.fits b mem, free.apart, fun b mem i d w r atD liveD mapD readD => ?_⟩
+  obtain ⟨d₀, r₀, at₀, live₀, read₀, size, _⟩ := rel.extent_back atCell alive map read post ok atD liveD mapD readD
+  rw [size]
+  exact free.live b mem i d₀ w r₀ at₀ live₀ mapD read₀
+
+/-- The block of an object that is released becomes free. -/
+theorem Blocks.dead {blocks : ReleasedBlockIndex} {t : MemoryState} {next : Spec.HeapCell .bits32} {new : Header}
+    (free : Blocks blocks h s m) (rel : HeapRel tables h s m) (atCell : h[l]? = some c) (alive : c.live = true)
+    (map : m l = some a) (read : s.readLiveHeader a = .ok hdr) (gone : next.live = false)
+    (ok : writeLiveHeader s a new = .ok t) :
+    Blocks (⟨a, hdr.allocationBytes.toNat⟩ :: blocks) (h.setIfInBounds l next) t m := by
+  have none_ {p : Prop} (x : next.live = true) : p := by rw [gone] at x; cases x
+  have keep := Blocks.stable rel atCell alive map read (new := new) none_ none_ ok free
+  obtain ⟨_, map', heap, hdr', read', limit, _⟩ := rel.live l c atCell alive
+  cases map.symm.trans map'
+  cases read.symm.trans read'
+  have least := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read).2.2.2.1
+  refine ⟨?_, List.pairwise_cons.mpr ⟨fun b mem => (free.live b mem l c a hdr atCell alive map read).symm, free.apart⟩, ?_⟩
+  · intro b mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨heap, writeLiveHeader_cursor ok ▸ limit, least⟩
+    · exact keep.fits b mem
+  · intro b mem i d w r atD liveD mapD readD
+    rcases List.mem_cons.mp mem with rfl | mem
+    · obtain ⟨d₀, r₀, at₀, live₀, read₀, size, other⟩ := rel.extent_back atCell alive map read (new := new) none_ ok atD liveD mapD readD
+      have ne : l ≠ i := fun e => none_ (other e.symm)
+      rw [size]
+      exact rel.disjoint _ _ _ _ _ _ _ _ ne atCell alive at₀ live₀ map mapD read read₀
+    · exact keep.live b mem i d w r atD liveD mapD readD
+
+private theorem release_list {depth fuel : Nat} (R : Spec.Heap .bits32 → MemoryState × ReleasedBlockIndex → Prop)
+    (step : ∀ {h h' r w v}, R h r → SpecObjectRel m w v → liveCount h ≤ fuel → Spec.releaseAt depth h v = .ok h' →
+      ∃ r', releaseFuel tables.descriptors fuel r w true = .ok r' ∧ r'.1.heapCursor = r.1.heapCursor ∧
+        liveCount h' ≤ liveCount h ∧ R h' r') :
+    ∀ (ws : List Word32) (vs : List (Spec.Value .bits32)) (h h' : Spec.Heap .bits32) (r : MemoryState × ReleasedBlockIndex),
+      ws.length = vs.length → (∀ (i : Nat) w v, ws[i]? = some w → vs[i]? = some v → SpecObjectRel m w v) →
+      R h r → liveCount h ≤ fuel → vs.foldlM (Spec.releaseAt depth) h = .ok h' →
+      ∃ r', ws.foldlM (fun r child => releaseFuel tables.descriptors fuel r child true) r = .ok r' ∧
+        r'.1.heapCursor = r.1.heapCursor ∧ liveCount h' ≤ liveCount h ∧ R h' r'
+  | [], [], h, h', r, _, _, inv, _, fold => by cases fold; exact ⟨r, rfl, rfl, Nat.le_refl _, inv⟩
+  | w :: ws, v :: vs, h, h', r, len, pair, inv, enough, fold => by
+    simp only [List.foldlM_cons, bind, Except.bind] at fold ⊢
+    cases one : Spec.releaseAt depth h v with
+    | error => rw [one] at fold; cases fold
+    | ok mid =>
+      rw [one] at fold
+      obtain ⟨r₁, ok, cursor, count, inv⟩ := step inv (pair 0 w v rfl rfl) enough one
+      obtain ⟨r₂, ok', cursor', count', inv⟩ := release_list R step ws vs mid h' r₁ (Nat.succ.inj len)
+        (fun i w v hw hv => pair (i + 1) w v hw hv) inv (Nat.le_trans count enough) fold
+      rw [ok]
+      exact ⟨r₂, ok', cursor'.trans cursor, Nat.le_trans count' count, inv⟩
+
+/-- `held` are the blocks of the objects whose children are being released. -/
 private theorem release_at (depth : Nat)
-    {fuel : Nat} {h' : Spec.Heap .bits32} {v : Spec.Value .bits32} {check : Bool}
+    {fuel : Nat} {h' : Spec.Heap .bits32} {v : Spec.Value .bits32} {check : Bool} {held blocks : ReleasedBlockIndex}
     {I : Spec.Heap .bits32 → MemoryState → Prop} (stable : CountStable tables m I)
-    (rel : HeapRel tables h s m) (inv : I h s) (val : SpecObjectRel m a v)
+    (rel : HeapRel tables h s m) (inv : I h s) (free : Blocks (held ++ blocks) h s m) (val : SpecObjectRel m a v)
     (enough : liveCount h ≤ fuel)
     (checks : (v = .erased ∨ ∃ p b, v = .object (.tagged p b)) → check = true)
     (step : Spec.releaseAt depth h v = .ok h') :
-    ∃ t, decrementReferenceOnceFuel fuel s a check tables.descriptors = .ok t ∧
-      t.heapCursor = s.heapCursor ∧ liveCount h' ≤ liveCount h ∧
-      HeapRel tables h' t m ∧ I h' t := by
-  induction depth using Nat.strongRecOn generalizing h h' s a fuel v check with
+    ∃ r, releaseFuel tables.descriptors fuel (s, blocks) a check = .ok r ∧
+      r.1.heapCursor = s.heapCursor ∧ liveCount h' ≤ liveCount h ∧
+      HeapRel tables h' r.1 m ∧ I h' r.1 ∧ Blocks (held ++ r.2) h' r.1 m := by
+  induction depth using Nat.strongRecOn generalizing h h' s a fuel v check held blocks with
   | ind depth ih =>
     cases val with
     | erased =>
       have chk := checks (.inl rfl)
       simp [Spec.releaseAt] at step
       subst h'
-      refine ⟨s, ?_, rfl, Nat.le_refl _, rel, inv⟩
-      cases fuel <;> (rw [decrementReferenceOnceFuel, Word32.classify_zero, chk]; rfl)
+      refine ⟨(s, blocks), ?_, rfl, Nat.le_refl _, rel, inv, free⟩
+      cases fuel <;> (simp only [releaseFuel, decrementReferenceOnceFuel, Word32.classify_zero, chk]; rfl)
     | tagged p b =>
       have chk := checks (.inr ⟨p, b, rfl⟩)
       simp [Spec.releaseAt] at step
       subst h'
-      refine ⟨s, ?_, rfl, Nat.le_refl _, rel, inv⟩
-      cases fuel <;> (rw [decrementReferenceOnceFuel, classify_encodeImmediate_bits32, chk]; rfl)
+      refine ⟨(s, blocks), ?_, rfl, Nat.le_refl _, rel, inv, free⟩
+      cases fuel <;> (simp only [releaseFuel, decrementReferenceOnceFuel, classify_encodeImmediate_bits32, chk]; rfl)
     | heap loc word map heap =>
       cases depth with
       | zero => simp [Spec.releaseAt] at step
@@ -318,16 +423,15 @@ private theorem release_at (depth : Nat)
           | zero => omega
           | succ fuel =>
             simp only [live, bind, Except.bind] at step
-            rw [decrementReferenceOnceFuel, heap]
-            simp only [read, liftMemory, bind, Except.bind, obj.not_promoted read,
-              Bool.false_eq_true, ↓reduceIte]
+            rw [releaseFuel]
+            simp only [heap, read, obj.not_promoted read, Bool.false_or]
             by_cases keep : cell.persistent || cell.frozen
             · simp only [keep, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step
               subst h'
-              refine ⟨s, ?_, rfl, Nat.le_refl _, rel, inv⟩
-              simp [pers, frozen, keep, pure, Except.pure]
+              refine ⟨(s, blocks), ?_, rfl, Nat.le_refl _, rel, inv, free⟩
+              simp [decrementReferenceOnceFuel, heap, read, liftMemory, bind, Except.bind, obj.not_promoted read,
+                pers, frozen, keep, pure, Except.pure, Except.map]
             rw [ite_eq_right keep] at step
-            rw [ite_eq_right (by rw [pers, frozen]; exact keep)]
             have flags := Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr keep)
             rcases rc with ⟨p, _⟩ | ⟨_, f⟩ | ⟨_, _, pos, max, eq⟩
             · rw [flags.1] at p
@@ -340,37 +444,72 @@ private theorem release_at (depth : Nat)
               rw [zero] at eq
               have : (0 : UInt32).toNat = 0 := rfl
               omega
-            rw [nonzero, eq]
-            simp only [Bool.false_eq_true, ↓reduceIte]
             simp only [Spec.ensure, show cell.rc > 0 from pos, decide_true, ↓reduceIte] at step
             by_cases many : 1 < cell.rc
             · simp only [many, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step
               subst h'
-              rw [ite_eq_left many]
-              obtain ⟨t, ok, cursor, result⟩ := rel.update_with stable inv atCell alive map read
+              have more : (head.refCount != 1) = true := by
+                rw [bne_iff_ne]
+                intro one
+                rw [one] at eq
+                have : (1 : UInt32).toNat = 1 := rfl
+                omega
+              obtain ⟨t, ok, cursor, result, inv, free⟩ := rel.update_with
+                (I := fun h s => I h s ∧ Blocks (held ++ blocks) h s m)
+                (fun rel atCell alive map read post counted ok inv =>
+                  ⟨stable rel atCell alive map read post counted ok inv.1, Blocks.stable rel atCell alive map read post counted ok inv.2⟩)
+                ⟨inv, free⟩ atCell alive map read
                 (next := {cell with rc := cell.rc - 1})
                 (new := {head with refCount := UInt32.ofNat (cell.rc - 1)}) (fun _ =>
                   ⟨rfl, rfl, exact_count (pers.trans flags.1) flags.1 flags.2 (by omega) (by omega)⟩)
                   fun _ p => Bool.noConfusion ((pers.trans flags.1).symm.trans p)
-              exact ⟨t, ok, cursor, Nat.le_of_eq (liveCount_update_live atCell rfl), result⟩
-            · rw [ite_eq_right many]
+              refine ⟨(t, blocks), ?_, cursor, Nat.le_of_eq (liveCount_update_live atCell rfl), result, inv, free⟩
+              rw [pers] at ok
+              simp only [more, Bool.or_true, ↓reduceIte, decrementReferenceOnceFuel, heap, read, liftMemory, bind, Except.bind,
+                obj.not_promoted read, Bool.false_eq_true, pers, frozen, keep, nonzero, eq, many, ok]
+              rfl
+            · have one : (head.refCount != 1) = false := by
+                rw [bne_eq_false_iff_eq, ← UInt32.toNat_inj, eq]
+                have : (1 : UInt32).toNat = 1 := rfl
+                omega
               have fold : cell.object.fields.toList.foldlM (Spec.releaseAt depth) dead = .ok h' := by
                 simpa [dead, many, Array.foldlM_toList] using step
               obtain ⟨words, owned, len, children⟩ := obj.owned read
-              obtain ⟨mid, marked, cursor, related⟩ := rel.update_with stable inv atCell alive map read
+              obtain ⟨mid, marked, cursor, related, inv⟩ := rel.update_with stable inv atCell alive map read
                 (next := {cell with live := false, rc := 0}) (new := head.forRelease)
                 (fun impossible => by cases impossible) (fun impossible => by cases impossible)
-              obtain ⟨t, ok, cursor', count, result⟩ :=
-                release_children (addrMap := m) (depth := depth) (fuel := fuel)
-                  tables.descriptors (fun h s => HeapRel tables h s m ∧ I h s)
+              have free' : Blocks ((held ++ [⟨a, head.allocationBytes.toNat⟩]) ++ blocks) dead mid m :=
+                (free.dead rel atCell alive map read rfl marked).perm (by simpa using List.perm_middle.symm)
+              obtain ⟨r, ok, cursor', count, result, inv, free⟩ :=
+                release_list (m := m) (tables := tables) (depth := depth) (fuel := fuel)
+                  (fun h r => HeapRel tables h r.1 m ∧ I h r.1 ∧
+                    Blocks ((held ++ [⟨a, head.allocationBytes.toNat⟩]) ++ r.2) h r.1 m)
                   (fun r child size released =>
-                    ih depth (Nat.lt_succ_self depth) r.1 r.2 child size (fun _ => rfl) released)
-                  words cell.object.fields.toList dead h' mid (by simpa using len)
+                    ih depth (Nat.lt_succ_self depth) r.1 r.2.1 r.2.2 child size (fun _ => rfl) released)
+                  words cell.object.fields.toList dead h' (mid, blocks) (by simpa using len)
                   (fun i w v hw hv => children i w v hw (by simpa using hv))
-                  related (by omega) fold
-              refine ⟨t, ?_, cursor'.trans cursor, by omega, result⟩
-              rw [owned, marked]
-              exact ok
+                  ⟨related, inv, free'⟩ (by omega) fold
+              refine ⟨(r.1, r.2.free a head), ?_, cursor'.trans cursor, by omega, result, inv, ?_⟩
+              · simp only [pers, frozen, keep, one, Bool.or_false, Bool.false_eq_true, ↓reduceIte, owned, marked, bind, Except.bind, ok]
+                rfl
+              · unfold ReleasedBlockIndex.free
+                split
+                · simpa using free
+                · exact free.sub (by simp)
+
+/-- A decrement with the list of released blocks. The list stays free. -/
+theorem HeapRel.dec_blocks (rel : HeapRel tables h s m)
+    {I : Spec.Heap .bits32 → MemoryState → Prop} (stable : CountStable tables m I) (inv : I h s)
+    {blocks : ReleasedBlockIndex} (free : Blocks blocks h s m)
+    {v : Spec.Value .bits32} (val : SpecObjectRel m a v)
+    {check : Bool} {known : Option Nat} {h' : Spec.Heap .bits32}
+    (step : Spec.release h v check known = .ok h') :
+    ∃ t blocks', releaseOnce (s, blocks) a check tables.descriptors = .ok (t, blocks') ∧
+      t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧ I h' t ∧ Blocks blocks' h' t m := by
+  obtain ⟨checks, release⟩ := spec_release_decompose step
+  obtain ⟨r, ok, cursor, _, result, inv, free⟩ :=
+    release_at (held := []) h.size stable rel inv free val (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _)) checks release
+  exact ⟨r.1, r.2, ok, cursor, result, inv, free⟩
 
 /-- Recursive decrement on heterogeneous heaps, including closure captures
 and the initialized prefix of arrays. No fuel or layout premise is needed
@@ -382,10 +521,10 @@ theorem HeapRel.dec_with (rel : HeapRel tables h s m)
     (step : Spec.release h v check known = .ok h') :
     ∃ t, decrementReferenceOnce s a check tables.descriptors = .ok t ∧
       t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧ I h' t := by
-  obtain ⟨checks, release⟩ := spec_release_decompose step
-  obtain ⟨t, ok, cursor, _, result⟩ :=
-    release_at h.size stable rel inv val (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _)) checks release
-  exact ⟨t, ok, cursor, result⟩
+  obtain ⟨t, blocks, ok, cursor, result, inv, _⟩ := rel.dec_blocks stable inv Blocks.none val step
+  have state := releaseOnce_state (s, []) a check tables.descriptors
+  rw [ok] at state
+  exact ⟨t, state.symm, cursor, result, inv⟩
 
 theorem HeapRel.dec (rel : HeapRel tables h s m)
     {v : Spec.Value .bits32} (val : SpecObjectRel m a v)
