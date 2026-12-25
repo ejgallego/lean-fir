@@ -84,7 +84,10 @@ None in the proof. Reclassifying the constant changes its source behavior.
 
 ## Upstream tracking
 
-None.
+Lean v4.37.1, `Lean/Compiler/LCNF/SimpleGroundExpr.lean`, lines 353–355
+and 411–416, checks the expression before assigning this classification.
+The echo call does not pass that test. The example exercises the wider
+domain admitted by FIR's `Module.ofProgram` and `checkTier1Ownership`.
 
 ## Resolution and regression
 

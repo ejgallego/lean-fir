@@ -1,0 +1,91 @@
+---
+id: FIR-BUG-wasm-none-cached-export-operation-order
+status: confirmed
+classification: compiler
+lean-toolchain: leanprover/lean4:v4.37.1
+lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
+phase: wasm
+pass: none
+discovered-by: refinement-proof
+first-seen: 2026-12-25
+reproduction: bugs/repro/RouteOrder.lean
+regression: none
+---
+
+# Summary
+
+Requesting a cached initializer as an export can make a validated module
+fail validation after routing. The hosted compiler refuses this accepted,
+supported program.
+
+## Minimal reproduction
+
+Use the existing `HostedCacheAllocCheck.AllocatingExample`. Its nullary
+`nested` declaration allocates a `Leaf` and a `Root`. A second declaration
+`caller` invokes `nested` and needs its cache setter. Compile each of the
+singleton export lists against that same program.
+
+## Exact commands
+
+From the repository root, run
+
+```sh
+mkdir -p .deps/tmp
+export TMPDIR="$PWD/.deps/tmp"
+export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
+make talos-setup
+cd .deps/talos-434/project
+lake build FirTalos.HostedCacheAllocCheck
+lake env lean ../../../bugs/repro/RouteOrder.lean
+```
+
+## Expected semantics
+
+The hosted backend promises a compiled artifact for each accepted entry
+of a supported program, except for a classified size refusal. The validator
+requires runtime operations in order of first use and a matching import
+prefix.
+
+## Actual behavior
+
+`CachedExport.route` moves the original allocator to an evaluator appended
+after the caller. The wrapper now uses the setter before either allocation.
+The runtime operation table keeps the input order.
+
+| Stage | Runtime operation table | First use in functions |
+| --- | --- | --- |
+| After tail calls | Leaf, Root, setter | Leaf, Root, setter |
+| After routing | Leaf, Root, setter | setter, Leaf, Root |
+
+Validation of the routed module returns `.runtimeOperationOrder`.
+
+## Proof or differential evidence
+
+At `87a514b6e` the guards check module validity, Tier 1 ownership, the
+three conditions of `SupportedEntries`, lowerer success, both operation
+orders, the exact validation error, and the outcome of hosted compilation.
+Exporting `caller` succeeds. Exporting `nested` fails.
+
+## Semantic impact
+
+This is executable evidence against `Covers FirTalos.hostedBackend`.
+The hosted backend inherits `tooLarge := fun _ => False`. A refinement
+conditional on successful adaptation can still hold.
+
+## Classification and triage
+
+The router changes first use while retaining the old operation table.
+Adaptation rejects the resulting input according to the existing rule.
+
+## Workaround
+
+None for the affected export. Exporting the caller changes the request.
+
+## Upstream tracking
+
+None.
+
+## Resolution and regression
+
+Open. Preserve the first-use invariant and check that the runtime import
+prefix, import dispatch, and function indices agree after any repair.
