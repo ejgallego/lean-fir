@@ -1790,14 +1790,6 @@ noncomputable def GeneralDirectProgram.openObligations
     { customFrameMono := fun h _ => False.elim h
       internalFunc? := fun d body hMem hCode =>
         some (Classical.choice (fragment.internalFuncEntry art accepted hMem hCode))
-      runtimeLiteral := fun st d lit tail p hBody hVal hRt => by
-        have hB := hBodyOf st; rw [hBody] at hB
-        cases hB with
-        | literal v sc _ => rw [hVal] at v; cases v; exact False.elim (sc ⟨p, hRt⟩)
-        | erased v _ | enumCtor v _ _ _ | refCtor v _ _ | box v _ _ | directCall v _ _ _ _ _ _ _ =>
-            rw [hVal] at v; cases v
-        | read k _ => cases k <;> (rw [hVal] at *; cases ‹_ = _›)
-        | persistent skip _ => cases skip
       partialApply := fun st d callee args tail hBody hVal => by
         have hB := hBodyOf st; rw [hBody] at hB
         cases hB with

@@ -1,6 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedCompileResolves
 import FirTalos.HostedGeneralErasure
+import FirTalos.HostedGeneralLiteral
 import FirTalos.HostedGeneralSimulationHelpers
 import FirTalos.HostedCacheView
 import FirTalos.HostedReadControl
@@ -18,7 +19,7 @@ structured hosted machine (`hostedModel services`).
 - All checked returns at top level and through direct call frames, including erased and void results
 - `.unreach` (discharged via `.sourceFault` — NO `NoFault` / `checkOwnership` needed!)
 - `.let` for:
-  - `.lit` (all 5 scalar literal families: `uint8`, `uint16`, `uint32`, `uint64`, `usize`)
+  - `.lit` (scalar, natural and UTF-8 string literals, including exact exhaustion cuts)
   - `.erased`
   - `.ctor` (immediate enum constructors AND heap-allocating `refCtor` with both success & exhaustion cut)
   - `.oproj`, `.uproj`, `.sproj`, `.unbox`, `.isShared`
@@ -31,13 +32,12 @@ structured hosted machine (`hostedModel services`).
 - `.jp` and `.jmp` (direct `.block`/`.br` join-point lowering & parameter transfer!)
 
 ### Remaining semantic cases
-1. `runtimeLiteral`: `.let` with `.lit (.nat _)` / `.lit (.str _)`
-2. `partialApply`: `.let` with `.pap f args` (compatible with `CodeImage.advance_pap`)
-3. `closureApply`: `.let` with `.fvar x args` (compatible with `CodeImage.advanceUnder`/`advanceSaturated`)
-4. `cachedCall`: `.let` with nullary `.fap callee #[]` (compatible with `CodeImage.advanceCacheHit`/`advanceCacheMiss`)
-5. `externalCall`: `.let` with `.fap callee args` targeting `.extern attr` (`oracle`/`PrimitiveTable`/`panicCore`)
-6. `internalCallFallback`: nonempty `.code` `.fap` outside direct regular `GeneralInternalFuncEntry`
-7. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
+1. `partialApply`: `.let` with `.pap f args` (compatible with `CodeImage.advance_pap`)
+2. `closureApply`: `.let` with `.fvar x args` (compatible with `CodeImage.advanceUnder`/`advanceSaturated`)
+3. `cachedCall`: `.let` with nullary `.fap callee #[]` (compatible with `CodeImage.advanceCacheHit`/`advanceCacheMiss`)
+4. `externalCall`: `.let` with `.fap callee args` targeting `.extern attr` (`oracle`/`PrimitiveTable`/`panicCore`)
+5. `internalCallFallback`: nonempty `.code` `.fap` outside direct regular `GeneralInternalFuncEntry`
+6. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
 
 ### Architectural alignment (v3 — Claude review + Astra integration):
 - **Pre-tail-call base theorem (`general_refines_artifact`):** `general_refines_artifact`
@@ -720,28 +720,21 @@ structure OpenStepObligations
   internalFunc? : ∀ (d : Spec.Decl) (body : Spec.Code),
     d ∈ mod.program.decls → d.value = .code body →
     Option (GeneralInternalFuncEntry mod art caches closureCands d body)
-  /-- 1. Runtime heap literals (`.nat` / `.str`). -/
-  runtimeLiteral :
-    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (lit : LCNF.LitValue) (tail : Spec.Code) (p : Payload),
-      st.body = .let d tail → d.value = .lit lit → RuntimeLiteral lit p →
-      Nonempty (GeneralStepOutcome st)
-  /-- 2. Closure allocation (`.pap f args`; plugs into `CodeImage.advance_pap`). -/
+  /-- 1. Closure allocation (`.pap f args`; plugs into `CodeImage.advance_pap`). -/
   partialApply :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
       (d : LCNF.LetDecl .impure) (f : Name) (args : Array Spec.Arg) (tail : Spec.Code),
       st.body = .let d tail → d.value = .pap f args →
       Nonempty (GeneralStepOutcome st)
-  /-- 3. Closure application (`.fvar x args`; plugs into `CodeImage.advanceUnder`/`advanceSaturated`). -/
+  /-- 2. Closure application (`.fvar x args`; plugs into `CodeImage.advanceUnder`/`advanceSaturated`). -/
   closureApply :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
       (d : LCNF.LetDecl .impure) (x : FVarId) (args : Array Spec.Arg) (tail : Spec.Code),
       st.body = .let d tail → d.value = .fvar x args → args.isEmpty = false →
       Nonempty (GeneralStepOutcome st)
-  /-- 4. Lazy nullary constant cache (`closedLazy` `CachedExport` hit/miss; plugs into
+  /-- 3. Lazy nullary constant cache (`closedLazy` `CachedExport` hit/miss; plugs into
       `CodeImage.advanceCacheHit`/`advanceCacheMiss`). -/
   cachedCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -749,7 +742,7 @@ structure OpenStepObligations
       (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
       st.body = .let d tail → d.value = .fap callee #[] →
       Nonempty (GeneralStepOutcome st)
-  /-- 5. External / primitive / `panicCore` `.fap` calls (host `oracle` / `PrimitiveTable`). -/
+  /-- 4. External / primitive / `panicCore` `.fap` calls (host `oracle` / `PrimitiveTable`). -/
   externalCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
@@ -758,7 +751,7 @@ structure OpenStepObligations
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
       mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
       Nonempty (GeneralStepOutcome st)
-  /-- 6. Non-direct internal `.fap` fallback (non-regular `initClass`, erased/void let or
+  /-- 5. Non-direct internal `.fap` fallback (non-regular `initClass`, erased/void let or
       return types, erased-param coercions, or declarations absent from `internalFunc?`). -/
   internalCallFallback :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -776,7 +769,7 @@ structure OpenStepObligations
           ImpureType.ofExpr? p.type = some .erased ∧ st.sc.arg a ≠ .ok .erased)) →
       Nonempty (GeneralStepOutcome st)
 
-  /-- 7. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
+  /-- 6. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
   customFrameReturn :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
@@ -2390,25 +2383,85 @@ theorem general_step
               sourceAt := hAtNext, targetAt := hLater }
             (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       | lit lit =>
+          have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+              ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
+              Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
+            apply progress_of_runCode_or_fault hSrcAt
+            simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
+            refine noFail_bind (noFail_need _) fun _ =>
+              noFail_bind ?_ (fun _ => noFail_continueLet _ _ _ _ _ _)
+            cases lit with
+            | nat n =>
+                simp only [Spec.literal]
+                split
+                · exact noFail_bind (noFail_tag _) fun _ => noFail_pure _
+                · exact noFail_pure _
+            | _ => exact noFail_pure _
+          rcases hProg with ⟨next, hStep⟩ | hFault
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
+          obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
           by_cases hRtLit : ∃ p, RuntimeLiteral lit p
           · obtain ⟨p, hP⟩ := hRtLit
-            exact openObs.runtimeLiteral st d lit tail p hBody hVal hP
-          · have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
-                Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                  (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
-              apply progress_of_runCode_or_fault hSrcAt
-              simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
-              refine noFail_bind (noFail_need _) fun _ => noFail_bind ?_ (fun _ => noFail_continueLet _ _ _ _ _ _)
-              cases lit with
-              | nat k => exact False.elim (hRtLit ⟨_, .nat k⟩)
-              | str s => exact False.elim (hRtLit ⟨_, .str s⟩)
-              | _ => exact noFail_pure _
-            rcases hProg with ⟨next, hStep⟩ | hFault
-            case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
-            obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
-            obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
-            obtain ⟨kind, v, hLitValCode, _, valueEq, stepEq⟩ := step_literal hVal rfl hStep head
+            have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
+            rcases literal_step_exec_frames hP hVal hTyDecl hStep head part st.image
+              art.adaptedFromSource resolved st.heapRel hTargetAt with
+              ⟨v, out, mem, am', nextEq, obj, _, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
+              ⟨failAt, witness, cut, noRoom, idxEq, classified, live, stopped⟩
+            · obtain ⟨rk, _, accepts, hLitCode⟩ := literal_compiled hVal head
+              have hVal0 := st.validated
+              rw [hCodeEq, hLitCode, hP.emitted] at hVal0
+              obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
+                checkInstructions_let_rest_kind_labels st.nodup checkInstructions_runtime_literal_labels hVal0
+              subst kP
+              have hValRK := runtimeLiteral_matches hP accepts obj
+              have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
+                  ValueMatchesKind k' v := by
+                intro k' hk'; rw [hFindY] at hk'; cases hk'
+                exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hValRK
+              have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                  (Spec.start mod entry input.args input.rt) (st.n + 1) =
+                  .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames,
+                    { st.rt with heap := next.rt.heap }⟩ := by
+                rw [Spec.atTime, hSrcAt]; dsimp only; rw [hStep, nextEq]
+              exact ⟨.next
+                { st with
+                  n := st.n + 1, time := st.time + 2
+                  sc := Spec.boundScope st.sc d.fvarId v, body := tail
+                  rt := { st.rt with heap := next.rt.heap }
+                  am := am', store := replaceHeap st.store mem, ls := out
+                  code := restCode, prog := last, curFlow := flowRest
+                  bodySub := .letTail (hBody ▸ st.bodySub)
+                  checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
+                  validated := hValRest, image := img', emptyStack := stackEq.trans st.emptyStack
+                  kindSound := KindSound.bind st.kindSound hValKy
+                  hygiene := by simpa [Spec.boundScope] using hTailHyg
+                  labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
+                  stackRel := st.stackRel.mono openObs.customFrameMono ext
+                  sourceAt := hAtNext
+                  cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel.mono ext
+                  genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
+                  amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
+                  chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+                  targetAt := later }
+                (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+            · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
+              intro hG hWithin hSmall
+              have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                  (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by
+                rw [Spec.atTime, hSrcAt]; exact hStep
+              have hSmallBound := hSmall (st.n + 1) next hNextAtOracle
+              have hTrSame : next.rt.trace = st.rt.trace := by
+                obtain ⟨_, _, _, _, _, hNextEq⟩ := step_literal hVal rfl hStep head
+                rw [hNextEq]
+              rw [hTrSame] at hSmallBound
+              exact noRoom (traceBytes st.rt.trace) (st.chargeKeep hG hWithin)
+                (by have : heapBase + (heapBytes next.rt.heap + traceBytes st.rt.trace) ≤ heapBase + floorBytes :=
+                      Nat.add_le_add_left hSmallBound heapBase
+                    have hW : heapBase + floorBytes ≤ wordModulus := by decide
+                    omega)
+          · obtain ⟨kind, v, hLitValCode, _, valueEq, stepEq⟩ := step_literal hVal rfl hStep head
             rw [hLitValCode] at part
             obtain ⟨idx, inst, c, heapEq, valRel, found, hPartEq, push⟩ := scalar_shape st.am hRtLit valueEq part
             rw [heapEq] at stepEq
