@@ -4,26 +4,14 @@ import FirTalos.HostedEntry
 import FirTalos.HostedMemRel
 
 /-!
-# Initial `HostedStoreRel` and `Related` on `binaryInitialStore`
+# Initial `HostedStoreRel` on `binaryInitialStore`
 
-Constructs a sanitized hosted start heap `sanitizeStartHeap` from an arbitrary
-`BinaryBlocks` caller memory — including arbitrary live objects and arbitrary
-released blocks — and proves that:
+The hosted heap masks the private report area, preserves the caller's
+live objects and released blocks, and extends to a whole number of pages.
+`BinaryBlocks` suffices for the initial store relation. The separate
+`MemRel true` statement assumes canonical headers on the caller heap.
 
-1. `sanitizeStartHeap` preserves `LiveMappedHeapRel` (`HeapRel` + live-mapped
-   addresses), `Blocks`, and (when the caller starts with `CanonicalFrom 0`)
-   `MemRel true`;
-2. `binaryInitialStore (translated art.linked rows) init` satisfies `ZeroTail`,
-   `ReportImage ... #[]`, `b.mem.pages ≤ b.memoryCap n 0`, `StoreView`, and the
-   full `HostedStoreRel` over `sanitizeStartHeap`;
-3. For any `compileBinaryArtifact` output, `compiled_hostedStoreRel_start`
-   produces `∃ k, HeapStart art.linked k ∧ ...` using `LinkerStart.compiled_frontierSetter`;
-4. `binaryInitialStore_observerView` and `binaryInitialStore_related` supply
-   `ObserverView` and `Related` (`Related.store` + `Related.code`) directly for
-   `Linked.hosted_runs`.
-
-All global-separation premises are kept finite (`∀ i, i < a₀.globals.globals.length →
-T.global i ≠ k`), compatible with `T.global = id`.
+Only existing hosted globals need distinct slots away from the frontier.
 -/
 
 set_option autoImplicit false
@@ -634,6 +622,8 @@ theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
     (hNoFailure : a₀.host.failure? = none)
     (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
       ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hDistinct : ∀ i j, i < a₀.globals.globals.length → j < a₀.globals.globals.length →
+      T.global i = T.global j → i = j)
     (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
     HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
       init.world dispatch descriptors (ReportImage (translated art.linked rows) observe)
@@ -653,6 +643,8 @@ theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
       exact sanitizeStartHeap_pageAlign ..
     zeroTail := binaryInitialStore_zeroTail d setter hData hMem related
     cap := hCap
+    separate := hSep
+    distinct := hDistinct
     globals := binaryInitialStore_globals_transport d setter hData related hGlobals hSep
     world := hWorld
     low := by
@@ -663,8 +655,8 @@ theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
     noFailure := hNoFailure
   }
 
-/-- Compiled-artifact specialization: for EVERY artifact produced by
-`compileBinaryArtifact`, `LinkerStart.compiled_frontierSetter` provides the
+/-- Compiled-artifact specialization: for every artifact produced by
+`compileBinaryArtifact`, `Linker.compiled_frontierSetter` provides the
 frontier global `k` and `HeapStart art.linked k`, discharging `setter`,
 `dataSegments = #[]`, and `memory = some { residentMemory with pagesMin := 2 }`
 automatically. -/
@@ -688,6 +680,8 @@ theorem compiled_hostedStoreRel_start {program : Fir.LeanIR.ImpureProgram}
     (hNoFailure : a₀.host.failure? = none)
     (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
       ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hDistinct : ∀ i j, i < a₀.globals.globals.length → j < a₀.globals.globals.length →
+      T.global i = T.global j → i = j)
     (hSep : ∀ k, HeapStart art.linked k → ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
     ∃ k, HeapStart art.linked k ∧
       HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
@@ -695,125 +689,6 @@ theorem compiled_hostedStoreRel_start {program : Fir.LeanIR.ImpureProgram}
         a₀ (binaryInitialStore (translated art.linked rows) init) := by
   obtain ⟨k, setter, hStart⟩ := compiled_frontierSetter ok d
   exact ⟨k, hStart, binaryInitialStore_hostedStoreRel d setter hStart.data hStart.memory related
-    hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals (hSep k hStart)⟩
-
-/-- Specialize `binaryInitialStore_hostedStoreRel` to the concrete hosted entry
-store `HostedSteps.entryStore hostedArt hostedInit externals` on the sanitized
-caller input `hostedInit`. Discharges `heap`, `world`, `trace`, `dispatch`,
-`descriptors`, and `failure?` automatically. -/
-theorem entryStore_hostedStoreRel_start {art : BinaryArtifact}
-    {hostedArt : HostedArtifact} {externals : ConcreteExternalImpl}
-    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
-    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
-    {init : TargetInit} {T : Table}
-    {observe : ConcreteExternalEvent → Option Observed}
-    (d : Decoded art.linked art.bytes rows decoded)
-    (setter : FrontierSetter art.linked rows k)
-    (hData : art.linked.dataSegments = #[])
-    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
-    (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (hGlobals : ∀ i v,
-      (hostedArt.adapted.wasmModule.initialStore (α := Host)).globals.globals[i]? = some v →
-      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
-    (hSep : ∀ i,
-      i < (hostedArt.adapted.wasmModule.initialStore (α := Host)).globals.globals.length →
-      T.global i ≠ k) :
-    let hostedInit : TargetInit :=
-      { init with
-        state :=
-          { init.state with
-            mem := sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
-              (binaryInitialStore (translated art.linked rows) init).mem.pages } }
-    HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
-      init.world (closureDispatch hostedArt.symbolic) (closureDescriptors hostedArt.symbolic)
-      (ReportImage (translated art.linked rows) observe)
-      (entryStore hostedArt hostedInit externals)
-      (binaryInitialStore (translated art.linked rows) init) :=
-  binaryInitialStore_hostedStoreRel d setter hData hMem related
-    rfl rfl rfl rfl rfl rfl hGlobals hSep
-
-/-! ## 4. Direct consumers for `Linked.hosted_runs` (`ObserverView` and `Related`) -/
-
-/-- Initial `ObserverView` on `binaryInitialStore`, plugging directly into
-`HostedAgrees.hostedAgrees` and `Linked.hosted_runs`. -/
-theorem binaryInitialStore_observerView {art : BinaryArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat}
-    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
-    {init : TargetInit} {T : Table}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {observe : ConcreteExternalEvent → Option Observed} {cache : CacheProjection}
-    {a₀ : Store Host}
-    (d : Decoded art.linked art.bytes rows decoded)
-    (setter : FrontierSetter art.linked rows k)
-    (hData : art.linked.dataSegments = #[])
-    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
-    (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (hHeap : a₀.host.runtime.heap =
-      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
-        (binaryInitialStore (translated art.linked rows) init).mem.pages)
-    (hWorld : a₀.host.runtime.world = init.world)
-    (hTrace : a₀.host.runtime.trace = #[])
-    (hDispatch : a₀.host.closureDispatch = dispatch)
-    (hDescriptors : a₀.host.closureDescriptors = descriptors)
-    (hNoFailure : a₀.host.failure? = none)
-    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
-      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
-    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k)
-    (hCaches : ¬ (observer (translated art.linked rows) init).full
-      (binaryInitialStore (translated art.linked rows) init) →
-      init.state.caches = cache a₀) :
-    ObserverView (translated art.linked rows) init observe cache
-      (linkedReportFinish art.linked) k a₀
-      (binaryInitialStore (translated art.linked rows) init) :=
-  hostedStoreRel_observerView
-    (binaryInitialStore_hostedStoreRel d setter hData hMem related
-      hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals hSep)
-    hCaches
-
-/-- Full initial `Related` state (both `Related.store` and `Related.code`) for
-`Linked.hosted_runs` at `Observer.start (T.func expH) (binaryInitialStore n init) (binaryEntryArgs init)`. -/
-theorem binaryInitialStore_related {art : BinaryArtifact}
-    {m : Wasm.Module} {rows : List Wasm.Function} {decoded : Wasm.Module}
-    {k expH j : Nat}
-    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
-    {init : TargetInit} {T : Table}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {observe : ConcreteExternalEvent → Option Observed} {a₀ : Store Host}
-    (d : Decoded art.linked art.bytes rows decoded)
-    (setter : FrontierSetter art.linked rows k)
-    (hData : art.linked.dataSegments = #[])
-    (hMem : art.linked.memory = some { ResidentRuntime.residentMemory with pagesMin := 2 })
-    (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (hHeap : a₀.host.runtime.heap =
-      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
-        (binaryInitialStore (translated art.linked rows) init).mem.pages)
-    (hWorld : a₀.host.runtime.world = init.world)
-    (hTrace : a₀.host.runtime.trace = #[])
-    (hDispatch : a₀.host.closureDispatch = dispatch)
-    (hDescriptors : a₀.host.closureDescriptors = descriptors)
-    (hNoFailure : a₀.host.failure? = none)
-    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
-      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
-    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k)
-    (hShape : T.shape j = ⟨0, 0⟩)
-    (hLocal : m.imports[expH]? = none)
-    (hKept : T.kept expH) :
-    Related T m
-      (HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
-        init.world dispatch descriptors (ReportImage (translated art.linked rows) observe))
-      ⟨a₀, .running ⟨[], [], binaryEntryArgs init⟩ [.call expH], []⟩
-      (Observer.start (T.func expH)
-        (binaryInitialStore (translated art.linked rows) init)
-        (binaryEntryArgs init)) where
-  store := binaryInitialStore_hostedStoreRel d setter hData hMem related
-    hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals hSep
-  code := ⟨j,
-    .running
-      { params := rfl
-        locals := ⟨[], by rw [hShape]; rfl, rfl⟩
-        own := by rw [hShape]; rfl
-        values := rfl }
-      (.call hLocal hKept .nil),
-    .nil⟩
+    hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals hDistinct (hSep k hStart)⟩
 
 end FirTalos.Linking

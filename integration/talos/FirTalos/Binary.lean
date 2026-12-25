@@ -55,3 +55,4 @@ import FirTalos.Binary.BinaryScalarContract
 import FirTalos.Binary.PanicReportProof
 import FirTalos.Binary.HostedAgrees
 import FirTalos.Binary.HostedStoreRuns
+import FirTalos.Binary.HostedEntryRuns

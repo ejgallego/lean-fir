@@ -1,5 +1,6 @@
 import FirTalos.Binary.HostedStoreRuns
-import FirTalos.Binary.LinkerStart
+import FirTalos.Binary.HostedStoreStart
+import FirTalos.Binary.Supplied
 
 /-!
 # The extra call made by the binary observer
@@ -237,5 +238,79 @@ theorem FrontierExport.compiled {program : Fir.LeanIR.ImpureProgram} {entries : 
       (start.frontier exported) rfl
   have closed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
   exact FrontierExport.of_adapted lookup (by rw [closed]; rfl) (by rw [closed]; exact row) adapted
+
+
+open Fir.Wasm.Concrete.SpecHeap Fir.Compiler.Primitives FirTalos.Resident.Reuse
+
+/-- The hosted machine has the same arguments and world as the binary.
+Its heap masks the report area and uses the page count after startup. -/
+def binaryHostedInit (art : BinaryArtifact) (rows : List Wasm.Function)
+    (blocks : ReleasedBlockIndex) (init : TargetInit) : TargetInit :=
+  { init with state := { init.state with
+      mem := sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) init).mem.pages } }
+
+/-- A safe run from the actual callee body suffices. Initial memory, the
+outer call, its stack arguments at every step, and the frontier getter and
+setter follow from compilation, decoding, and the input heap relation.
+The linker still has to place the globals and callee, implement the imported
+operations, and preserve the chosen cache projection. -/
+theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {tgt : TargetOracle} {externals : ConcreteExternalImpl}
+    {observe : ConcreteExternalEvent → Option Observed} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (layout : Linker.Layout hosted.symbolic art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (bad : UnsafeTrapFallback fallback)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams) (nonvoid : 0 < f.results.length) :
+    let n := translated art.linked rows
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table hosted.symbolic art.linked code ρ
+    let start := linkedReportFinish art.linked
+    let gs := (m.initialStore : Store Host).globals.globals
+    let R := fun g => HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
+      (closureDescriptors hosted.symbolic) (ReportImage n observe)
+    let input := binaryHostedInit art rows blocks init
+    T.kept k →
+    (∀ i v, gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, i < gs.length → T.global i ≠ g) →
+    (∀ g, Linker.HeapStart art.linked g →
+      Reading (R g) HostedExhausted start g →
+      Writing (R g) HostedExhausted start g →
+      Allocating n (R g) (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g →
+      ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
+        Operation m n hosts.env (R g) (shows (observer n init)) (ReadableMarked n g)
+          HostedExhausted (T.shape j) l q) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ {a b}, R g a b →
+      ¬ (observer n init).full b → init.state.caches = cache a) →
+    TraceRuns (returnMachine cache fallback m hosts.env) hostedTrace hostedWorld
+      (entryFrame (entryStore hosted input externals) f input) c → c.isSafe →
+    binaryRuns tgt art (T.func k) init out →
+    Behavior.Refines (ReportEvent observe) (LinkedResult start)
+      (binaryValidCut tgt art (T.func k) init) out c := by
+  intro n m T start gs R input kept globals distinct sep operations caches run safe binary
+  let initial := entryStore hosted input externals
+  obtain ⟨g, hStart, rel⟩ := compiled_hostedStoreRel_start (a₀ := initial)
+    (dispatch := closureDispatch hosted.symbolic) (descriptors := closureDescriptors hosted.symbolic)
+    (observe := observe) (T := T) (init := init) compiled d related
+    rfl rfl rfl rfl rfl rfl globals distinct sep
+  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
+    (cache := cache) (fallback := fallback) (art := hosted) resolved localFn row
+    (by simp [binaryEntryArgs, args])
+  apply afterEntryCall_refines
+  exact hostedStore_binaryRuns (hosted := hosted) d layout resolved bad
+    (FrontierExport.compiled compiled d hStart) (operations g hStart) (caches g hStart)
+    (hostedCall_related localFn kept rel init) enough
+    (hostedCall_runs (a := initial) (init := init) localFn row args nonvoid bad run safe)
+    (afterEntryCall_safe safe) binary
 
 end FirTalos.Linking
