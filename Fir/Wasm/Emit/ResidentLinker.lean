@@ -519,6 +519,21 @@ private def applyStepsPlanned (sources : Nat) (steps : List Step) (pending : Arr
       else
         applyStepsPlanned sources steps (pending.push step) module
 
+/-- The same steps, one by one, with a check of the module after each. -/
+private def applyStepsChecked (sources : Nat) (steps : List Step) (module : Module) :
+    Except Source.CompileError Module := do
+  match steps with
+  | [] => return module
+  | step :: steps =>
+      if isTailCallStep step then
+        let module := helperTailCalls sources module
+        match Fir.Wasm.validateModule module with
+        | .ok () => applyStepsChecked sources steps module
+        | .error error => throw (.manifest
+            s!"direct self-tail calls of helpers: invalid module: {repr error}")
+      else
+        applyStepsChecked sources steps (← applyStep true step module)
+
 private def checkPostconditions (policy : Policy) (module : Module) :
     Except Source.CompileError Unit := do
   match Fir.Wasm.validateModule module with
@@ -630,7 +645,7 @@ def linkModule (policy : Policy) (module : Module) :
       throw (.manifest
         s!"resident call-result refinement produced an invalid module: {repr error}")
   let module ← if policy.validateEachStep then
-      applySteps true policy.steps.toList module
+      applyStepsChecked module.functions.size policy.steps.toList module
     else do
       applyStepsPlanned module.functions.size policy.steps.toList
         #[] module
@@ -1041,8 +1056,8 @@ private def droppedReleaseExample : Module :=
     memory := some ResidentRuntime.residentMemory }
 
 /-- The self call becomes a loop, and the later steps still reach the release of `x`. -/
-private def droppedReleaseLinks (steps : Array Step) : Bool :=
-  match linkModule { steps } droppedReleaseExample with
+private def droppedReleaseLinks (steps : Array Step) (validateEachStep : Bool) : Bool :=
+  match linkModule { steps, validateEachStep } droppedReleaseExample with
   | .ok linked =>
       match linked.functions.map (·.body) |>.getD 0 [] with
       | [Instruction.loop _ body] =>
@@ -1052,7 +1067,19 @@ private def droppedReleaseLinks (steps : Array Step) : Bool :=
       | _ => false
   | .error _ => false
 
-#guard droppedReleaseLinks #[.releases, .directSelfTailCallsAvailable]
-#guard droppedReleaseLinks #[.releases, .directSelfTailCallsRequired]
+#guard [false, true].all fun validateEachStep =>
+  droppedReleaseLinks #[.releases, .directSelfTailCallsAvailable] validateEachStep &&
+    droppedReleaseLinks #[.releases, .directSelfTailCallsRequired] validateEachStep
+
+/-- The strict step still needs a self call in the program, in both modes. -/
+private def withoutSelfCall : Module :=
+  { droppedReleaseExample with
+    functions := droppedReleaseExample.functions.map fun f => { f with body := [.localGet ⟨`x⟩, .ret] }
+    imports := #[]
+    runtimeOperations := #[] }
+
+#guard [false, true].all fun validateEachStep =>
+  !(linkModule { steps := #[.directSelfTailCallsRequired], validateEachStep } withoutSelfCall).isOk &&
+    (linkModule { steps := #[.directSelfTailCallsAvailable], validateEachStep } withoutSelfCall).isOk
 
 end Fir.Wasm.Emit.ResidentLinker
