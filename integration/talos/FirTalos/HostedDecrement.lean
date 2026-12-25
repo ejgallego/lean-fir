@@ -436,23 +436,23 @@ theorem exec_unary_void_call
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {fn : Fir.Wasm.Function} {labels : LabelContext}
     {op : RuntimeOp} {hf : Wasm.HostFn Host} {x : FVarId} {a : Word32}
-    {initial : Wasm.Store Host} {mem : MemoryState} {ls : Wasm.Locals}
+    {initial : Wasm.Store Host} {last : Wasm.Store Host} {ls : Wasm.Locals}
     {first rest : Wasm.Program} {frames : List StructuredWasmFrame}
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (emitted : instructions source fn labels [.localGet x, .call (.runtime op)] = .ok first)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (params : op.signature.params.size = 1)
     (results : op.signature.results.size = 0)
     (load : ∀ index, findFVar? (fn.params.toList ++ fn.locals.toList) x = some index →
       ls.get index = some (.i32 (UInt32.ofNat a.value)))
     (invoke : hf.invoke initial [.i32 (UInt32.ofNat a.value)] =
-      .Return [] (replaceHeap initial mem))
+      .Return [] last)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true) :
     let machine := targetStepWithTerminal isAtomic trace terminal classify
       target.wasmModule hosts.env
     let before : StructuredWasmState Host := ⟨initial, .running ls (first ++ rest), frames⟩
-    let after : StructuredWasmState Host := ⟨replaceHeap initial mem, .running ls rest, frames⟩
+    let after : StructuredWasmState Host := ⟨last, .running ls rest, frames⟩
     atTime machine before 2 = .inr after := by
   obtain ⟨index, id, found, called, rfl⟩ := adapted_unary_void_call emitted
   have localVal := load index found
@@ -498,7 +498,7 @@ theorem CodeImage.advance_inc_nonScalar
     (ctrl : st.control = .code sc (.inc x amount check false tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -546,7 +546,7 @@ theorem CodeImage.advance_inc_nonScalar
       (terminal := terminal)
       (classify := classifyHeapTrap (viewEvents view) fallback)
       (rest := last ++ outer) (frames := frames)
-      adapted resolved emitFirst rfl rfl rfl physicalWord invoke getAtomic
+      adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl physicalWord invoke getAtomic
     rw [List.append_assoc]
     have postCharge : WithinCharge mem next.rt.heap := by
       unfold WithinCharge at charge ⊢

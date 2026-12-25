@@ -37,10 +37,10 @@ variable {services : HostServices} {oracle : TargetOracle}
   {store : Wasm.Store Host} {read : CacheProjection} {x y : RawTargetBehavior}
 
 /-- Maximal target behaviors before the contract restores caller addresses. -/
-def rawAt (services : HostServices) (oracle : TargetOracle)
+def rawAtIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) : Prop :=
-  match FirTalos.Concrete.resolveHosts art.symbolic,
+  match FirTalos.Concrete.resolveHostsIn reuse art.symbolic,
       art.adapted.wasmModule.funcs[symbol.sourceIndex]? with
   | .ok hosts, some f =>
     ∃ out, TraceRuns (returnMachine read (services.trap oracle) art.adapted.wasmModule hosts.env)
@@ -48,12 +48,14 @@ def rawAt (services : HostServices) (oracle : TargetOracle)
       raw = filterMapEvents (services.observe oracle) init.world out
   | _, _ => raw = .goesWrong #[]
 
-theorem rawAt_total (services : HostServices) (oracle : TargetOracle) (art : HostedArtifact)
+@[inherit_doc rawAtIn] abbrev rawAt := rawAtIn false
+
+theorem rawAtIn_total (reuse : Bool) (services : HostServices) (oracle : TargetOracle) (art : HostedArtifact)
     (symbol : HostedExport) (init : TargetInit) (store : Wasm.Store Host)
     (read : CacheProjection) :
-    ∃ b, rawAt services oracle art symbol init store read b := by
-  unfold rawAt
-  cases resolved : FirTalos.Concrete.resolveHosts art.symbolic with
+    ∃ b, rawAtIn reuse services oracle art symbol init store read b := by
+  unfold rawAtIn
+  cases resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic with
   | error _ => exact ⟨_, rfl⟩
   | ok hosts =>
     cases art.adapted.wasmModule.funcs[symbol.sourceIndex]? with
@@ -65,10 +67,10 @@ theorem rawAt_total (services : HostServices) (oracle : TargetOracle) (art : Hos
         art.adaptedFromSource resolved (entryFrame store f init)
       exact ⟨_, out, run, rfl⟩
 
-theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
-    (b : rawAt services oracle art symbol init store read y) : x = y := by
-  unfold rawAt at a b
-  cases resolved : FirTalos.Concrete.resolveHosts art.symbolic <;>
+theorem rawAtIn_unique {reuse : Bool} (a : rawAtIn reuse services oracle art symbol init store read x)
+    (b : rawAtIn reuse services oracle art symbol init store read y) : x = y := by
+  unfold rawAtIn at a b
+  cases resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic <;>
     cases selected : art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;>
     simp only [resolved, selected] at a b
   all_goals try exact a.trans b.symm
@@ -77,6 +79,15 @@ theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
   have eq := TraceRuns.unique
     (HostedRuntimeLaws.resolvedTargetTraceStepLaw art.adaptedFromSource resolved) first second
   exact congrArg (filterMapEvents (services.observe oracle) init.world) eq
+
+theorem rawAt_total (services : HostServices) (oracle : TargetOracle) (art : HostedArtifact)
+    (symbol : HostedExport) (init : TargetInit) (store : Wasm.Store Host)
+    (read : CacheProjection) :
+    ∃ b, rawAt services oracle art symbol init store read b :=
+  rawAtIn_total false services oracle art symbol init store read
+
+theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
+    (b : rawAt services oracle art symbol init store read y) : x = y := rawAtIn_unique a b
 
 /-- A sufficient budget certificate based on the actual cursor, a source
 meter for heap, frames and panic reports, and a frugal related host. -/
@@ -100,7 +111,7 @@ theorem rawAt_iff_local
         out = keepHost init b) ↔
       localBehaves (services.externals oracle) (services.trap oracle) (services.observe oracle)
         art symbol init out := by
-  simp only [rawAt, resolved, selected]
+  simp only [rawAt, rawAtIn, resolved, selected]
   constructor
   · rintro ⟨_,⟨b, run, rfl⟩,rfl⟩
     exact ⟨hosts,f,b,resolved,selected,run,rfl⟩

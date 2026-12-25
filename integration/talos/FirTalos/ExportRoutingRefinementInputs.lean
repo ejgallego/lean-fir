@@ -81,7 +81,7 @@ theorem Dispatch.instanceFrom (d : Dispatch p pre after.adapted.wasmModule)
   have read : readInstance after init = projectInput m init := by
     funext store
     simp only [readInstance, projectInput, img.declarations valid]
-  simp only [HostedSteps.instanceRuns, protocolInstanceFrom, img.restoreInput valid start, read,
+  simp only [HostedSteps.instanceRuns, HostedSteps.instanceRunsIn, protocolInstanceFrom, img.restoreInput valid start, read,
     d.rawFrom img valid]
 
 end FirTalos.ExportRoutingRefinement

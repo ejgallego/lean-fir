@@ -109,7 +109,7 @@ private theorem rawAt_of_return
       raw = filterMapEvents (services.observe oracle) init.world (readReturn cache finish [value]) := by
   have actual : rawAt services oracle art symbol init store cache
       (filterMapEvents (services.observe oracle) init.world (readReturn cache finish [value])) := by
-    simp only [rawAt,resolved,row]
+    simp only [rawAt,rawAtIn,resolved,row]
     refine ⟨_,TraceRuns.finite (n := time + 1 + 1) ?_,rfl⟩
     rw [atTime_succ,atTime_succ,returned]
     rfl

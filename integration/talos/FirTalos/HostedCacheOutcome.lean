@@ -59,7 +59,7 @@ theorem CacheLoad.behaves
       (entry,c) :: init.state.caches.filter (fun p => decide (p.1 ≠ entry))},c⟩
   have done : (hostedModel services).Runs target art.artifact art.exportSymbol init raw := by
     change instanceRuns services target art.artifact art.exportSymbol init raw
-    simp only [instanceRuns, healthy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+    simp only [instanceRuns, instanceRunsIn, healthy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
       rawAt, resolved, selected]
     refine ⟨_,.finite terminal,?_⟩
     simp [raw,filterMapEvents,trace,world,heap,project]

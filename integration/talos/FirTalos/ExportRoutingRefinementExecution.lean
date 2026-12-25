@@ -74,7 +74,7 @@ theorem Dispatch.rawFrom (d : Dispatch p pre after.adapted.wasmModule)
       protocolRawFrom p m pre symbol.sourceIndex services oracle init store read raw := by
   have resolve := img.resolver valid
     (adapt_source_valid after.adaptedFromSource)
-  unfold HostedSteps.rawAt protocolRawFrom
+  unfold HostedSteps.rawAt HostedSteps.rawAtIn protocolRawFrom
   rw [resolve, d.lookup]
   cases FirTalos.Concrete.resolveHosts m <;>
     cases p.lookup pre symbol.sourceIndex <;> try rfl
@@ -94,14 +94,14 @@ theorem Dispatch.instanceRuns (d : Dispatch p before.adapted.wasmModule after.ad
     (init : TargetInit) (raw : RawTargetBehavior) :
     instanceRuns services oracle after symbol init raw ↔
       protocolInstanceRuns p before symbol.sourceIndex services oracle init raw := by
-  simp only [HostedSteps.instanceRuns, protocolInstanceRuns, img.initialize, img.read, d.rawAt img]
+  simp only [HostedSteps.instanceRuns, HostedSteps.instanceRunsIn, protocolInstanceRuns, img.initialize, img.read, d.rawAt img]
 
 theorem protocolRawAt_empty (art : HostedArtifact)
     (services : HostServices) (oracle : TargetOracle) (symbol : HostedExport)
     (init : TargetInit) (store : Wasm.Store Host) (read : CacheProjection) (raw : RawTargetBehavior) :
     protocolRawAt (.empty art.symbolic) art symbol.sourceIndex services oracle init store read raw ↔
       rawAt services oracle art symbol init store read raw := by
-  simp only [protocolRawAt, protocolRawFrom, rawAt, Plan.lookup_empty, protocolStep_empty, returnMachine]
+  simp only [protocolRawAt, protocolRawFrom, rawAt, rawAtIn, Plan.lookup_empty, protocolStep_empty, returnMachine]
   cases FirTalos.Concrete.resolveHosts art.symbolic <;>
     cases art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;> rfl
 
@@ -112,6 +112,6 @@ theorem protocolInstanceRuns_empty (art : HostedArtifact)
       instanceRuns services oracle art symbol init raw := by
   have same := Image.initialize (before := art) (after := art) (.empty art.symbolic)
     init (services.externals oracle)
-  simp only [protocolInstanceRuns, instanceRuns, ← same, protocolRawAt_empty]
+  simp only [protocolInstanceRuns, instanceRuns, instanceRunsIn, ← same, protocolRawAt_empty]
 
 end FirTalos.ExportRoutingRefinement

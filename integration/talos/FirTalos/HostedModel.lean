@@ -25,47 +25,53 @@ variable {services : HostServices} {oracle : TargetOracle}
   {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {src : Spec.ExternalOracle .bits32} {decl : Spec.Decl} {t : ScalarType}
 
-def instanceRuns (services : HostServices) (oracle : TargetOracle)
+def instanceRunsIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (raw : RawTargetBehavior) : Prop :=
   let store := initializeInstance art init (services.externals oracle)
   if store.host.failure?.isSome then raw = .goesWrong #[]
-  else rawAt services oracle art symbol init store (readInstance art init) raw
+  else rawAtIn reuse services oracle art symbol init store (readInstance art init) raw
+
+@[inherit_doc instanceRunsIn] abbrev instanceRuns := instanceRunsIn false
 
 /-- The independent structured path must also be reachable by this
 machine's supported instructions. An unsupported instruction before the
 witness index would already have ended the run. -/
-def reachedPrefix (services : HostServices) (oracle : TargetOracle)
+def reachedPrefixIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (store : Wasm.Store Host) (length : Nat) : Prop :=
   ∀ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function),
-    FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts →
+    FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts →
     art.adapted.wasmModule.funcs[symbol.sourceIndex]? = some f →
     ∃ state, atTime (returnMachine (readInstance art init) (services.trap oracle)
       art.adapted.wasmModule hosts.env) (entryFrame store f init) length = .inr state
 
+@[inherit_doc reachedPrefixIn] abbrev reachedPrefix := reachedPrefixIn false
+
 /-- Initialization must finish before execution reaches any import. -/
-def instanceCut (services : HostServices) (oracle : TargetOracle)
+def instanceCutIn (reuse : Bool) (services : HostServices) (oracle : TargetOracle)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (tr : Array Observed) (world : Nat) (ev : ExhaustionWitness) : Prop :=
   let store := initializeInstance art init (services.externals oracle)
   store.host.failure? = none ∧
-    reachedPrefix services oracle art symbol init store ev.stepIndex ∧
-    cutAt (services.trap oracle) (services.observe oracle) art symbol init store tr world ev
+    reachedPrefixIn reuse services oracle art symbol init store ev.stepIndex ∧
+    cutAtIn reuse (services.trap oracle) (services.observe oracle) art symbol init store tr world ev
+
+@[inherit_doc instanceCutIn] abbrev instanceCut := instanceCutIn false
 
 def instanceSlots (art : HostedArtifact) : List Name :=
   (cacheDeclarations art.symbolic).map Prod.fst
 
-theorem instanceRuns_slotted {tr : Array Observed} {w : Nat} {r : RawTargetResult}
+theorem instanceRuns_slotted {reuse : Bool} {tr : Array Observed} {w : Nat} {r : RawTargetResult}
     (initial : ∀ c ∈ init.state.caches, c.1 ∈ instanceSlots art)
-    (run : instanceRuns services oracle art symbol init (.terminates tr w r)) :
+    (run : instanceRunsIn reuse services oracle art symbol init (.terminates tr w r)) :
     ∀ c ∈ r.final.caches, c.1 ∈ instanceSlots art := by
-  unfold instanceRuns at run
+  unfold instanceRunsIn at run
   dsimp only at run
   split at run
   · contradiction
-  unfold rawAt at run
-  cases resolved : FirTalos.Concrete.resolveHosts art.symbolic <;>
+  unfold rawAtIn at run
+  cases resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic <;>
     cases selected : art.adapted.wasmModule.funcs[symbol.sourceIndex]? <;>
     simp only [resolved, selected] at run
   all_goals try contradiction
@@ -78,12 +84,13 @@ theorem instanceRuns_slotted {tr : Array Observed} {w : Nat} {r : RawTargetResul
 /-- A family of hosted models over the concrete Talos machine. Export
 indices and closure tables come from the compiled artifact. The budget
 records the heap charge, small-run bounds and frugal-host premises.
-Absence of exhaustion under these premises is a separate obligation. -/
-def hostedModel (services : HostServices) : TargetModel FirTalos.hostedBackend where
+Absence of exhaustion under these premises is a separate obligation.
+With `reuse` the hosts allocate in released blocks, as the emitted code does. -/
+def hostedModelIn (reuse : Bool) (services : HostServices) : TargetModel FirTalos.hostedBackend where
   HeapRel a := LiveMappedHeapRel (ClosureTables.ofModule a.symbolic)
   AbiMatches := HostedAbiMatches
-  Runs := instanceRuns services
-  ValidCut := instanceCut services
+  Runs := instanceRunsIn reuse services
+  ValidCut := instanceCutIn reuse services
   FitsHeadroom := chargedBudget
   imports a := a.symbolic.imports.toList.filterMap (·.declaration?)
   slots := instanceSlots
@@ -93,23 +100,25 @@ def hostedModel (services : HostServices) : TargetModel FirTalos.hostedBackend w
   abi := hostedBackend_abi
   total := by
     intro tgt a exp start
-    unfold instanceRuns
+    unfold instanceRunsIn
     dsimp only
     by_cases failed : (initializeInstance a start (services.externals tgt)).host.failure?.isSome
     · exact ⟨_, by rw [ite_eq_left failed]⟩
     · simp only [ite_eq_right failed]
-      exact rawAt_total _ _ _ _ _ _ _
+      exact rawAtIn_total _ _ _ _ _ _ _ _
   deterministic := by
     intro tgt a exp start b c run other
-    unfold instanceRuns at run other
+    unfold instanceRunsIn at run other
     dsimp only at run other
     split at run
     next fail => rw [ite_eq_left fail] at other; exact run.trans other.symm
-    next ok => rw [ite_eq_right ok] at other; exact rawAt_unique run other
+    next ok => rw [ite_eq_right ok] at other; exact rawAtIn_unique run other
   slotted := instanceRuns_slotted
   roomy := by
     intro m entries entry art prims src tgt input hosts frugal legal small
     exact chargedBudget.roomy art hosts frugal legal small
+
+@[inherit_doc hostedModelIn] abbrev hostedModel := hostedModelIn false
 
 private theorem entry_no_failure (art : HostedArtifact) (init : TargetInit)
     (ext : ConcreteExternalImpl) : (entryStore art init ext).host.failure? = none := rfl
@@ -124,17 +133,17 @@ theorem hostedModel.behaves_empty (services : HostServices) (oracle : TargetOrac
       localBehaves (services.externals oracle) (services.trap oracle) (services.observe oracle)
         compiled.artifact compiled.exportSymbol init out := by
   obtain ⟨_,_,f,selected,_⟩ := compiled_function compiled
-  simp only [TargetModel.Behaves, hostedModel, instanceRuns, initializeInstance_empty empty,
+  simp only [TargetModel.Behaves, hostedModel, hostedModelIn, instanceRunsIn, initializeInstance_empty empty,
     readInstance_empty empty]
   exact rawAt_iff_local services oracle resolved selected init out
 
 /-- Every strict cut, even outside the scalar fragment, produces the
 claimed target exhaustion. Only the prefix needs to be live. The final
 step follows from the independent direct import trap. -/
-theorem hostedModel.cut_real
+theorem hostedModel.cut_real {reuse : Bool}
     {trace : Array Observed} {world : Nat} {ev : ExhaustionWitness}
-    (cut : (hostedModel services).ValidCut oracle art symbol init trace world ev) :
-    (hostedModel services).Behaves oracle art symbol init (.exhausted trace world ev) := by
+    (cut : (hostedModelIn reuse services).ValidCut oracle art symbol init trace world ev) :
+    (hostedModelIn reuse services).Behaves oracle art symbol init (.exhausted trace world ev) := by
   let store := initializeInstance art init (services.externals oracle)
   obtain ⟨ready, progress, hosts, f, raw, resolved, selected, edge, classified, rfl⟩ := cut
   obtain ⟨state, live⟩ := progress hosts f resolved selected
@@ -157,9 +166,9 @@ theorem hostedModel.cut_real
     simp [machine,returnMachine,targetStepWithTerminal,edge.control,edge.imported,
       edge.failed,classified]
   refine ⟨filterMapEvents (services.observe oracle) init.world (.exhausted raw world ev : HostedOutcome), ?_, rfl⟩
-  change instanceRuns services oracle art symbol init _
-  simp only [instanceRuns, ready, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-    rawAt, resolved, selected]
+  change instanceRunsIn reuse services oracle art symbol init _
+  simp only [instanceRunsIn, ready, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+    rawAtIn, resolved, selected]
   exact ⟨_,.finite terminal,rfl⟩
 
 private theorem change_cut_of_not_exhausted

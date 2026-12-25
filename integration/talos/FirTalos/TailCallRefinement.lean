@@ -912,7 +912,7 @@ theorem rawAt_tailCall_behaviorMatch
   have hPostAdapt : FirTalos.adapt res.module Fir.Wasm.Symbol.spelling = .ok postArt.adapted := by
     rw [← hPostSym]; exact postArt.adaptedFromSource
   have align := adapt_eliminateDirectSelfCalls hElim preArt.adaptedFromSource hPostAdapt
-  unfold rawAt at hPostRun hPreRun
+  unfold rawAt rawAtIn at hPostRun hPreRun
   rw [hPostSym, align.resolveHostsEq] at hPostRun
   cases hRes : FirTalos.Concrete.resolveHosts preArt.symbolic with
   | error e =>

@@ -3308,7 +3308,7 @@ theorem DirectCallProgram.behavior
       refine ⟨⟨res, op, failAt, req, room, lt⟩, hNoRoom, ?_, ?_⟩
       · refine ⟨by simp [initializeInstance_empty empty, entryStore, initialStore, initialHost], ?_, ?_⟩
         · intro hosts' f' hRes hSel
-          rw [resolved] at hRes; cases hRes
+          cases resolved.symm.trans hRes
           rw [selected] at hSel; cases hSel
           rw [initializeInstance_empty empty, readInstance_empty empty]
           exact hLive
@@ -3448,7 +3448,7 @@ theorem DirectCallProgram.behavior
     rw [hostedModel.behaves_empty services tgt art resolved empty]
     constructor
     · rintro ⟨hs, g, b, eq, row, run, rfl⟩
-      rw [resolved] at eq; cases eq
+      cases resolved.symm.trans eq
       rw [selected] at row; cases row
       have hSameB : b = .silentDiverges #[] init.world :=
         uniqueWithOutcome

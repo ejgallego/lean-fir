@@ -150,18 +150,20 @@ theorem localBehaves_iff_terminal
 /-- A cut starts from this export's actual entry frame, follows the
 structured reduction relation for the witness's exact step count and
 traps on a real import. Its observation comes from the resulting store. -/
-def cutAt
+def cutAtIn (reuse : Bool)
     (trap : Nat → Wasm.Store Host → HostedOutcome) (observe : ConcreteExternalEvent → Option Observed)
     (art : HostedArtifact) (symbol : HostedExport) (init : TargetInit)
     (store : Wasm.Store Host) (trace : Array Observed) (world : Nat) (witness : ExhaustionWitness) : Prop :=
   ∃ (hosts : FirTalos.Concrete.ResolvedHosts) (f : Wasm.Function)
     (raw : Array ConcreteExternalEvent),
-    FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts ∧
+    FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts ∧
     art.adapted.wasmModule.funcs[symbol.sourceIndex]? = some f ∧
     ∃ cut : ValidCut (classifyHeapTrap (viewEvents id) trap) art.adapted.wasmModule
         hosts.env (entryFrame store f init) witness.stepIndex,
       classifyHeapTrap (viewEvents id) trap witness.stepIndex cut.trapStore =
         .exhausted raw world witness ∧ raw.filterMap observe = trace
+
+@[inherit_doc cutAtIn] abbrev cutAt := @cutAtIn false
 
 /-- The same cut for a call with no cache effects. -/
 abbrev localCut (externals : ConcreteExternalImpl)

@@ -2354,7 +2354,7 @@ private theorem balancedRC_behavior_or_exhaust
         · -- Discharge `(hostedModel services).ValidCut ...` (`instanceCut`)
           refine ⟨by simp [initializeInstance_empty empty, entryStore, initialStore, initialHost], ?_, ?_⟩
           · intro hosts' f' hRes hSel
-            rw [resolved] at hRes; cases hRes
+            cases resolved.symm.trans hRes
             rw [selected] at hSel; cases hSel
             rw [initializeInstance_empty empty, readInstance_empty empty]
             exact live

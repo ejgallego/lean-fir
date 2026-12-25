@@ -163,6 +163,28 @@ theorem heapBytes_del
 
 /-! ## Host invocation lemmas on mixed heaps -/
 
+theorem objectSetStep_of_blocks
+    {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
+    {initial : Wasm.Store Host} {v x : Spec.Value .bits32} {a w : Word32}
+    {i : Nat} {fieldKind : AbiKind}
+    (heap : HeapRel tables h initial.host.runtime.heap m)
+    (val : SpecValueRel m (.word32 a) v)
+    (field : SpecObjectRel m w x)
+    (step : Spec.modifyCtor h v (fun c => do
+      Spec.ensure .cUB (i < c.objectFields.size)
+      return { c with objectFields := c.objectFields.setIfInBounds i x }) = .ok h') :
+    ∃ mem,
+      (objectSetFn i fieldKind).invoke initial
+          [.i32 (UInt32.ofNat a.value), .i32 (UInt32.ofNat w.value)] =
+        .Return [] (replaceHeap initial mem) ∧
+      mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
+      (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
+        Blocks blocks h initial.host.runtime.heap m → Blocks blocks h' mem m) := by
+  obtain ⟨mem, ok, cursor, postRel, _, free⟩ := heap.oset val field step
+  refine ⟨mem, ?_, cursor, postRel, free⟩
+  simp [objectSetFn, objectSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
+    ok, replaceHeap]
+
 theorem objectSetStep_of_heapRel
     {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
     {initial : Wasm.Store Host} {v x : Spec.Value .bits32} {a w : Word32}
@@ -179,9 +201,28 @@ theorem objectSetStep_of_heapRel
         .Return [] (replaceHeap initial mem) ∧
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       HeapRel tables h' mem m := by
-  obtain ⟨mem, ok, cursor, postRel, _⟩ := heap.oset val field step
-  refine ⟨mem, ?_, cursor, postRel⟩
-  simp [objectSetFn, objectSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
+  obtain ⟨mem, ok, cursor, postRel, _⟩ := objectSetStep_of_blocks heap val field step
+  exact ⟨mem, ok, cursor, postRel⟩
+
+theorem usizeSetStep_of_blocks
+    {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
+    {initial : Wasm.Store Host} {v : Spec.Value .bits32} {a : Word32}
+    {slot : Nat} {u : Spec.USizeVal .bits32}
+    (heap : HeapRel tables h initial.host.runtime.heap m)
+    (val : SpecValueRel m (.word32 a) v)
+    (step : Spec.modifyCtor h v (fun c => do
+      let idx ← c.usizeIndex slot
+      return { c with usizeFields := c.usizeFields.setIfInBounds idx (some u) }) = .ok h') :
+    ∃ mem,
+      (usizeSetFn slot).invoke initial
+          [.i32 (UInt32.ofNat a.value), .i32 (UInt32.ofBitVec u)] =
+        .Return [] (replaceHeap initial mem) ∧
+      mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
+      (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
+        Blocks blocks h initial.host.runtime.heap m → Blocks blocks h' mem m) := by
+  obtain ⟨mem, ok, cursor, postRel, _, free⟩ := heap.uset val u step
+  refine ⟨mem, ?_, cursor, postRel, free⟩
+  simp [usizeSetFn, usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
     ok, replaceHeap]
 
 theorem usizeSetStep_of_heapRel
@@ -199,12 +240,10 @@ theorem usizeSetStep_of_heapRel
         .Return [] (replaceHeap initial mem) ∧
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       HeapRel tables h' mem m := by
-  obtain ⟨mem, ok, cursor, postRel, _⟩ := heap.uset val u step
-  refine ⟨mem, ?_, cursor, postRel⟩
-  simp [usizeSetFn, usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
-    ok, replaceHeap]
+  obtain ⟨mem, ok, cursor, postRel, _⟩ := usizeSetStep_of_blocks heap val step
+  exact ⟨mem, ok, cursor, postRel⟩
 
-theorem scalarSetStep_of_heapRel
+theorem scalarSetStep_of_blocks
     {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
     {initial : Wasm.Store Host} {v : Spec.Value .bits32} {a : Word32}
     {cv : ConcreteValue} {sv : Spec.ScalarValue .bits32}
@@ -218,9 +257,10 @@ theorem scalarSetStep_of_heapRel
           [.i32 (UInt32.ofNat a.value), physicalOfLane cv.toLaneValue] =
         .Return [] (replaceHeap initial mem) ∧
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
-      HeapRel tables h' mem m := by
-  obtain ⟨mem, ok, cursor, postRel, _⟩ := heap.sset val scalar step
-  refine ⟨mem, ?_, cursor, postRel⟩
+      (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
+        Blocks blocks h initial.host.runtime.heap m → Blocks blocks h' mem m) := by
+  obtain ⟨mem, ok, cursor, postRel, _, free⟩ := heap.sset val scalar step
+  refine ⟨mem, ?_, cursor, postRel, free⟩
   cases scalar with
   | uint8 n =>
       simp only [writeScalarField, Spec.ScalarValue.type] at ok
@@ -255,6 +295,42 @@ theorem scalarSetStep_of_heapRel
   | usize u =>
       simp [writeScalarField, Spec.ScalarValue.type] at ok
 
+theorem scalarSetStep_of_heapRel
+    {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
+    {initial : Wasm.Store Host} {v : Spec.Value .bits32} {a : Word32}
+    {cv : ConcreteValue} {sv : Spec.ScalarValue .bits32}
+    {slot off : Nat}
+    (heap : HeapRel tables h initial.host.runtime.heap m)
+    (val : SpecValueRel m (.word32 a) v)
+    (scalar : SpecValueRel m cv (.scalar sv))
+    (step : Spec.modifyCtor h v (·.write slot off sv) = .ok h') :
+    ∃ mem,
+      (scalarSetFn slot off (scalarKind sv.type).abiKind).invoke initial
+          [.i32 (UInt32.ofNat a.value), physicalOfLane cv.toLaneValue] =
+        .Return [] (replaceHeap initial mem) ∧
+      mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
+      HeapRel tables h' mem m := by
+  obtain ⟨mem, ok, cursor, postRel, _⟩ := scalarSetStep_of_blocks heap val scalar step
+  exact ⟨mem, ok, cursor, postRel⟩
+
+theorem setTagStep_of_blocks
+    {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
+    {initial : Wasm.Store Host} {v : Spec.Value .bits32} {a : Word32}
+    {tag : Nat} (fits : tag < UInt32.size)
+    (heap : HeapRel tables h initial.host.runtime.heap m)
+    (val : SpecValueRel m (.word32 a) v)
+    (step : Spec.modifyCtor h v (fun c => .ok { c with tag := tag }) = .ok h') :
+    ∃ mem,
+      (setTagFn tag).invoke initial [.i32 (UInt32.ofNat a.value)] =
+        .Return [] (replaceHeap initial mem) ∧
+      mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
+      (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
+        Blocks blocks h initial.host.runtime.heap m → Blocks blocks h' mem m) := by
+  obtain ⟨mem, ok, cursor, postRel, _, free⟩ := heap.setTag val fits step
+  refine ⟨mem, ?_, cursor, postRel, free⟩
+  simp [setTagFn, setTagStep, clearFailure, Word32.ofUInt32_ofNat_value,
+    ok, replaceHeap]
+
 theorem setTagStep_of_heapRel
     {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
     {initial : Wasm.Store Host} {v : Spec.Value .bits32} {a : Word32}
@@ -267,10 +343,8 @@ theorem setTagStep_of_heapRel
         .Return [] (replaceHeap initial mem) ∧
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       HeapRel tables h' mem m := by
-  obtain ⟨mem, ok, cursor, postRel, _⟩ := heap.setTag val fits step
-  refine ⟨mem, ?_, cursor, postRel⟩
-  simp [setTagFn, setTagStep, clearFailure, Word32.ofUInt32_ofNat_value,
-    ok, replaceHeap]
+  obtain ⟨mem, ok, cursor, postRel, _⟩ := setTagStep_of_blocks fits heap val step
+  exact ⟨mem, ok, cursor, postRel⟩
 
 theorem deleteStep_of_objectRel
     {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap}
@@ -494,12 +568,12 @@ private theorem exec_binary_void_call
     {fn : Fir.Wasm.Function} {labels : LabelContext}
     {op : RuntimeOp} {hf : Wasm.HostFn Host} {x : FVarId}
     {secondInstr : Fir.Wasm.Instruction} {a : Word32} {arg2 : Wasm.Value}
-    {initial : Wasm.Store Host} {mem : MemoryState} {ls : Wasm.Locals}
+    {initial : Wasm.Store Host} {last : Wasm.Store Host} {ls : Wasm.Locals}
     {first rest : Wasm.Program} {frames : List StructuredWasmFrame}
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (emitted : instructions source fn labels [.localGet x, secondInstr, .call (.runtime op)] = .ok first)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (params : op.signature.params.size = 2)
     (results : op.signature.results.size = 0)
     (load1 : ∀ index, findFVar? (fn.params.toList ++ fn.locals.toList) x = some index →
@@ -513,12 +587,12 @@ private theorem exec_binary_void_call
           { ls with values := arg2 :: .i32 (UInt32.ofNat a.value) :: ls.values }
           nextRest, frames⟩)
     (invoke : hf.invoke initial [.i32 (UInt32.ofNat a.value), arg2] =
-      .Return [] (replaceHeap initial mem))
+      .Return [] last)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true) :
     let machine := targetStepWithTerminal isAtomic trace terminal classify
       target.wasmModule hosts.env
     let before : StructuredWasmState Host := ⟨initial, .running ls (first ++ rest), frames⟩
-    let after : StructuredWasmState Host := ⟨replaceHeap initial mem, .running ls rest, frames⟩
+    let after : StructuredWasmState Host := ⟨last, .running ls rest, frames⟩
     atTime machine before 3 = .inr after := by
   simp only [instructions, instruction, bind, Except.bind, pure, Except.pure] at emitted
   cases found1 : findFVar? (fn.params.toList ++ fn.locals.toList) x with
@@ -777,7 +851,7 @@ theorem CodeImage.advance_oset
     (ctrl : st.control = .code sc (.oset x i arg tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
@@ -897,7 +971,7 @@ theorem CodeImage.advance_oset
     (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
     (classify := classifyHeapTrap (viewEvents view) fallback)
     (rest := last ++ outer) (frames := frames)
-    adapted resolved emitFirst rfl rfl rfl load1 exec2 invoke getAtomic
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke getAtomic
   rw [List.append_assoc]
   have postCharge : WithinCharge mem next.rt.heap := by
     unfold WithinCharge at charge ⊢
@@ -945,7 +1019,7 @@ theorem CodeImage.advance_uset
     (ctrl : st.control = .code sc (.uset x i y tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -1018,7 +1092,7 @@ theorem CodeImage.advance_uset
         (isAtomic := isAtomic) (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
         (classify := classifyHeapTrap (viewEvents view) fallback)
         (rest := last ++ outer) (frames := frames)
-        adapted resolved emitFirst rfl rfl rfl load1 exec2 invoke getAtomic
+        adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke getAtomic
       rw [List.append_assoc]
       have postCharge : WithinCharge mem next.rt.heap := by
         unfold WithinCharge at charge ⊢
@@ -1067,7 +1141,7 @@ theorem CodeImage.advance_sset
     (kindAligned : ∀ sv, sc.get y = .ok (.scalar sv) →
       findLocalKind? ctx.localKinds y = some (scalarKind sv.type).abiKind)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -1144,7 +1218,7 @@ theorem CodeImage.advance_sset
     (isAtomic := isAtomic) (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
     (classify := classifyHeapTrap (viewEvents view) fallback)
     (rest := last ++ outer) (frames := frames)
-    adapted resolved emitFirst selected rfl rfl load1 exec2 invoke getAtomic
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl load1 exec2 invoke getAtomic
   rw [List.append_assoc]
   have postCharge : WithinCharge mem next.rt.heap := by
     unfold WithinCharge at charge ⊢
@@ -1184,7 +1258,7 @@ theorem CodeImage.advance_setTag
     (ctrl : st.control = .code sc (.setTag x tag tail))
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (getAtomic : ∀ k, isAtomic (.localGet k) = true)
     (law : TraceStepLaw
       (targetStepWithTerminal isAtomic (fun s => view s.host.runtime.trace)
@@ -1226,7 +1300,7 @@ theorem CodeImage.advance_setTag
     (isAtomic := isAtomic) (trace := fun s => view s.host.runtime.trace) (terminal := terminal)
     (classify := classifyHeapTrap (viewEvents view) fallback)
     (rest := last ++ outer) (frames := frames)
-    adapted resolved emitFirst rfl rfl rfl load1 invoke getAtomic
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 invoke getAtomic
   rw [List.append_assoc]
   have postCharge : WithinCharge mem next.rt.heap := by
     unfold WithinCharge at charge ⊢

@@ -4584,7 +4584,7 @@ private theorem target_exhausted_validCut
   dsimp only at hIdx; subst stepIdx
   refine ⟨hInitReady, ?_, ?_⟩
   · intro hosts' f' hRes hSel
-    rw [resolved] at hRes; cases hRes
+    cases resolved.symm.trans hRes
     rw [selected] at hSel; cases hSel
     exact ⟨s_m, hAtM⟩
   · exact ⟨hosts, f, tTr, resolved, selected,
@@ -4609,7 +4609,7 @@ theorem hostedModel_behaves_iff
           hostedTrace hostedWorld
           (entryFrame (initializeInstance art init (services.externals tgt)) f init) raw ∧
         out = keepHost init (filterMapEvents (services.observe tgt) init.world raw) := by
-  simp only [TargetModel.Behaves, hostedModel, instanceRuns, hReady, Option.isSome_none,
+  simp only [TargetModel.Behaves, hostedModel, hostedModelIn, instanceRuns, instanceRunsIn, hReady, Option.isSome_none,
     Bool.false_eq_true, ↓reduceIte, rawAt, resolved, selected]
   constructor
   · rintro ⟨_, ⟨raw, hRun, rfl⟩, rfl⟩; exact ⟨raw, hRun, rfl⟩
@@ -4819,7 +4819,7 @@ private theorem general_behavior_core
       refine ⟨srcN, srcSt, ⟨res, op, failAt, req, room, lt⟩, hSrcAt, hNoRoom, ?_, ?_⟩
       · refine ⟨hInitReady, ?_, ?_⟩
         · intro hosts' f' hRes hSel
-          rw [resolved] at hRes; cases hRes
+          cases resolved.symm.trans hRes
           rw [selected] at hSel; cases hSel
           exact hLive
         · exact ⟨hosts, f, tgtTr, resolved, selected, cut, hClass, hMapTr⟩

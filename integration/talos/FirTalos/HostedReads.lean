@@ -95,12 +95,12 @@ theorem read_segment {op : RuntimeOp} {a : Word32} {c : ConcreteValue}
     (related : SpecValueRel m c v)
     (emitted : instructions source fn labels
       [.localGet x, .call (.runtime op), .localSet decl.fvarId] = .ok program)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (input : op.signature.params.size = 1) (output : op.signature.results.size = 1)
     (invoke : hf.invoke initial [.i32 (UInt32.ofNat a.value)] =
       .Return [physicalOfLane c.toLaneValue] (clearFailure initial))
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (setAtomic : ∀ i, isAtomic (.localSet i) = true)
@@ -203,7 +203,7 @@ theorem object_projection_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (setAtomic : ∀ i, isAtomic (.localSet i) = true)
@@ -226,7 +226,7 @@ theorem object_projection_segment
       .Return [.i32 (UInt32.ofNat b.value)] (clearFailure initial) := by
     simp only [objectProjFn, objectProjStep, clearFailure, Word32.ofUInt32_ofNat_value, read]
   exact read_segment (op := .objectProj i kind) image lookup state val
-    emitted selected rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
+    emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
     rest frames time
 
 private theorem usize_compiled
@@ -296,7 +296,7 @@ theorem usize_projection_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (setAtomic : ∀ i, isAtomic (.localSet i) = true)
@@ -321,7 +321,7 @@ theorem usize_projection_segment
     simp only [usizeProjFn, usizeProjStep, clearFailure, Word32.ofUInt32_ofNat_value, read,
       physicalOfLane, ConcreteValue.toLaneValue, Word32.ofUInt32_value, UInt32.ofNat_toNat]
   exact read_segment (op := .usizeProj i) image lookup state val
-    emitted selected rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
+    emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
     rest frames time
 
 variable {off : Nat} {ty : ScalarType}
@@ -400,7 +400,7 @@ theorem scalar_projection_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (setAtomic : ∀ i, isAtomic (.localSet i) = true)
@@ -422,7 +422,7 @@ theorem scalar_projection_segment
       some (scalarProjFn i off (scalarKind t).abiKind) := by
     cases t <;> first | rfl | contradiction
   exact read_segment (op := .scalarProj i off (scalarKind t).abiKind) image
-    lookup state val emitted selected rfl rfl (scalar_invoke read) adapted resolved
+    lookup state val emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl (scalar_invoke read) adapted resolved
     constAtomic getAtomic setAtomic law rest frames time
 
 private theorem unbox_compiled
@@ -493,7 +493,7 @@ theorem unbox_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (setAtomic : ∀ i, isAtomic (.localSet i) = true)
@@ -519,7 +519,7 @@ theorem unbox_segment
     simp only [unboxFn, unboxStep, clearFailure, Word32.ofUInt32_ofNat_value, read]
     cases w <;> rfl
   exact read_segment (op := .unbox (scalarKind t).abiKind) image
-    lookup state (unbox_result w) emitted selected rfl rfl invoke adapted resolved
+    lookup state (unbox_result w) emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved
     constAtomic getAtomic setAtomic law rest frames time
 
 private theorem shared_compiled
@@ -578,7 +578,7 @@ theorem isShared_segment
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (constAtomic : ∀ v, isAtomic (.const v) = true)
     (getAtomic : ∀ i, isAtomic (.localGet i) = true)
     (setAtomic : ∀ i, isAtomic (.localSet i) = true)
@@ -606,7 +606,7 @@ theorem isShared_segment
       simp only [isSharedFn, isSharedStep, clearFailure, Word32.ofUInt32_ofNat_value, read, flag]
       split <;> rfl
     exact read_segment (op := .isShared) image lookup state
-      (.uint8 flag) emitted selected rfl rfl invoke adapted resolved
+      (.uint8 flag) emitted ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl invoke adapted resolved
       constAtomic getAtomic setAtomic law rest frames time
 
 end FirTalos.HostedSteps

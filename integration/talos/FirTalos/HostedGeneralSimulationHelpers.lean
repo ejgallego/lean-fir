@@ -1192,7 +1192,7 @@ theorem oset_step_exec_frames
     (emitted : instructions source fn labels code = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (heap : HeapRel tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
@@ -1287,7 +1287,7 @@ theorem oset_step_exec_frames
     (trace := fun s => s.host.runtime.trace) (terminal := readReturn cache)
     (classify := classifyHeapTrap (viewEvents id) trap)
     (rest := last ++ outer) (frames := wFrames)
-    adapted resolved emitFirst rfl rfl rfl load1 exec2 invoke (fun _ => rfl)
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke (fun _ => rfl)
   rw [List.append_assoc] at targetAt
   have hLater := atTime_compose_returnMachine targetAt done
   refine ⟨secondInstr, fieldKind, restCode, last, mem, hSecond, hCompiledTail, emitLast,
@@ -1319,7 +1319,7 @@ theorem uset_step_exec_frames
     (emitted : instructions source fn labels code = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (heap : HeapRel tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
@@ -1378,7 +1378,7 @@ theorem uset_step_exec_frames
         (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
         (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
         (rest := last ++ outer) (frames := wFrames)
-        adapted resolved emitFirst rfl rfl rfl load1 exec2 invoke (fun _ => rfl)
+        adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 exec2 invoke (fun _ => rfl)
       rw [List.append_assoc] at targetAt
       have hLater := atTime_compose_returnMachine targetAt done
       refine ⟨restCode, last, mem, hCompiledTail, emitLast, hCodeEq, hNextEq,
@@ -1411,7 +1411,7 @@ theorem sset_step_exec_frames
     (image : LocalImage am sc (fun _ => True) fn ls)
     (kindSound : KindSound (fn.params.toList ++ fn.locals.toList) sc)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (heap : HeapRel tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
@@ -1441,9 +1441,9 @@ theorem sset_step_exec_frames
     | none => simp [hCIdx, throw, throwThe, MonadExceptOf.throw] at hEmCall
     | some idx =>
         obtain ⟨row, hFound, hKey⟩ := runtimeImport_at_of_callIndex hCIdx
-        obtain ⟨_, _, hHostFn, _⟩ := FirTalos.Concrete.resolveHosts_runtime_at resolved hFound hKey
+        obtain ⟨_, _, hHostFn, _⟩ := FirTalos.Concrete.resolveHostsIn_runtime_at resolved hFound hKey
         have hNone : FirTalos.Concrete.hostFn? (.scalarSet width offset .reuseToken) = none := rfl
-        rw [hNone] at hHostFn; cases hHostFn
+        rw [FirTalos.Concrete.hostFnIn?_plain rfl reuse, hNone] at hHostFn; cases hHostFn
   have hFK : fieldKind = (scalarKind sv.type).abiKind := by
     rw [hLocalKinds] at hLocalKind
     have hVM := kindSound hY hLocalKind
@@ -1495,7 +1495,7 @@ theorem sset_step_exec_frames
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
     (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
     (rest := last ++ outer) (frames := wFrames)
-    adapted resolved emitFirst selected rfl rfl load1 exec2 invoke (fun _ => rfl)
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans selected) rfl rfl load1 exec2 invoke (fun _ => rfl)
   rw [List.append_assoc] at targetAt
   have hLater := atTime_compose_returnMachine targetAt done
   refine ⟨(scalarKind sv.type).abiKind, restCode, last, mem, hCompiledTail, emitLast,
@@ -1524,7 +1524,7 @@ theorem setTag_step_exec_frames
     (emitted : instructions source fn labels code = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls)
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (heap : HeapRel tables rt.heap store.host.runtime.heap am)
     (targetAt : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
       .inr ⟨store, .running ls (program ++ outer), wFrames⟩) :
@@ -1555,7 +1555,7 @@ theorem setTag_step_exec_frames
     (isAtomic := hostedAtomic) (trace := fun s => s.host.runtime.trace)
     (terminal := readReturn cache) (classify := classifyHeapTrap (viewEvents id) trap)
     (rest := last ++ outer) (frames := wFrames)
-    adapted resolved emitFirst rfl rfl rfl load1 invoke (fun _ => rfl)
+    adapted resolved emitFirst ((FirTalos.Concrete.hostFnIn?_plain rfl reuse).trans rfl) rfl rfl load1 invoke (fun _ => rfl)
   rw [List.append_assoc] at targetAt
   have hLater := atTime_compose_returnMachine targetAt done
   refine ⟨restCode, last, mem, hCompiledTail, emitLast, hCodeEq, hNextEq,
@@ -2971,7 +2971,7 @@ theorem cases_step_exec_general
     {curLabels restWasm : List StructuredWasmFrame}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {initial : StructuredWasmState Host} {time : Nat} {flow : Flow}
-    (hResolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
+    (hResolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (hNodup : ((fn.params.toList ++ fn.locals.toList).map fun r => r.fst.name).Nodup)
     (hNorm : Spec.Check.normalized g cs.alts.toList = true)
     (hCompiled : compileCode ctx (.cases cs) = .ok code)
