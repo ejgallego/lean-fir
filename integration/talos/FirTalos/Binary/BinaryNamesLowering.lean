@@ -1,3 +1,4 @@
+import FirTalos.Binary.EmittedCode
 import FirTalos.Binary.BinaryNamesValid
 import Fir.Compiler.Coverage
 
@@ -27,7 +28,13 @@ def Emitted (p : ImpureProgram) (cached : Array Name) (op : RuntimeOp) : Prop :=
   (∀ f, op.closureTarget? = some f → ∃ d ∈ p.decls, d.name = f) ∧
   ∀ n k, op = .cacheSet n k → n ∈ cached ∧ ∃ d, p.findDecl? n = some d ∧ effectiveDeclarationResultKind? d = some k
 
-def Clean (p : ImpureProgram) (cached : Array Name) (c : Code) : Prop := ∀ op ∈ operations c, Emitted p cached op
+/-- The same induction establishes the operation names and the instruction
+vocabulary consumed by the linking simulation. -/
+structure Clean (p : ImpureProgram) (cached : Array Name) (c : Code) : Prop where
+  names : ∀ op ∈ operations c, Emitted p cached op
+  emitted : Linker.emitted c = true
+
+def leaf (i : Instr) : Bool := flat i && Linker.emittedOne i
 
 variable {p : ImpureProgram} {cached : Array Name}
 
@@ -39,21 +46,28 @@ theorem operations_append (a b : Code) : operations (a ++ b) = operations a ++ o
   | cons i a ih => rw [List.cons_append, operations_cons, ih, operations_cons i a, List.append_assoc]
 
 theorem Clean.append {a b : Code} (ha : Clean p cached a) (hb : Clean p cached b) : Clean p cached (a ++ b) := by
+  refine ⟨?_, by rw [Linker.emitted_append, ha.emitted, hb.emitted]; rfl⟩
   intro op h; rw [operations_append] at h
-  exact (List.mem_append.mp h).elim (ha op) (hb op)
+  exact (List.mem_append.mp h).elim (ha.names op) (hb.names op)
 
 theorem Clean.cons {i : Instr} {c : Code} (hi : Clean p cached [i]) (hc : Clean p cached c) : Clean p cached (i :: c) :=
   hi.append hc
 
-theorem Clean.nil : Clean p cached [] := by intro op h; rw [operations_nil] at h; cases h
+theorem Clean.nil : Clean p cached [] := by
+  refine ⟨?_, by rw [Linker.emitted]⟩
+  intro op h; rw [operations_nil] at h; cases h
 
-theorem Clean.flat {i : Instr} (h : FirTalos.Renaming.flat i = true) : Clean p cached [i] := by
-  intro op h'; unfold operations at h'; rw [callees_flat h, callees] at h'; cases h'
+theorem Clean.flat {i : Instr} (h : leaf i = true) : Clean p cached [i] := by
+  obtain ⟨plain, allowed⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨?_, by simp [Linker.emitted, allowed]⟩
+  intro op h'; unfold operations at h'; rw [callees_flat plain, callees] at h'; cases h'
 
 theorem Clean.declaration (n : Name) : Clean p cached [.call (.declaration n)] := by
+  refine ⟨?_, by simp [Linker.emitted, Linker.emittedOne]⟩
   intro op h; simp [operations, callees] at h
 
 theorem Clean.op {op : RuntimeOp} (h : Emitted p cached op) : Clean p cached [.call (.runtime op)] := by
+  refine ⟨?_, by simp [Linker.emitted, Linker.emittedOne]⟩
   intro op' h'; simp [operations, callees] at h'; rw [h']; exact h
 
 theorem Clean.free {op : RuntimeOp} (h : nameless op = true) : Clean p cached [.call (.runtime op)] := by
@@ -62,20 +76,22 @@ theorem Clean.free {op : RuntimeOp} (h : nameless op = true) : Clean p cached [.
   · intro n k eq; cases eq; cases h
 
 theorem Clean.block {l : FVarId} {b : Code} (h : Clean p cached b) : Clean p cached [.block l b] := by
-  intro op h'; exact h op (by simpa [operations, callees] using h')
+  refine ⟨?_, by simp [Linker.emitted, Linker.emittedOne, h.emitted]⟩
+  intro op h'; exact h.names op (by simpa [operations, callees] using h')
 
 theorem Clean.ifElse {a b : Code} (ha : Clean p cached a) (hb : Clean p cached b) : Clean p cached [.ifElse a b] := by
+  refine ⟨?_, by simp [Linker.emitted, Linker.emittedOne, ha.emitted, hb.emitted]⟩
   intro op h
   have : op ∈ operations a ++ operations b := by simpa [operations, callees, List.filterMap_append] using h
-  exact (List.mem_append.mp this).elim (ha op) (hb op)
+  exact (List.mem_append.mp this).elim (ha.names op) (hb.names op)
 
 /-- Code of plain instructions. -/
-theorem Clean.plain {c : Code} (h : ∀ i ∈ c, FirTalos.Renaming.flat i = true) : Clean p cached c := by
+theorem Clean.plain {c : Code} (h : ∀ i ∈ c, leaf i = true) : Clean p cached c := by
   induction c with
   | nil => exact .nil
   | cons i c ih => exact .cons (.flat (h i (by simp))) (ih fun j hj => h j (by simp [hj]))
 
-theorem getLocal_flat {ctx : Context} {x : FVarId} {r : Instr × AbiKind} (ok : getLocal ctx x = .ok r) : flat r.1 = true := by
+theorem getLocal_flat {ctx : Context} {x : FVarId} {r : Instr × AbiKind} (ok : getLocal ctx x = .ok r) : leaf r.1 = true := by
   unfold getLocal at ok; split at ok <;> cases ok; rfl
 
 /-! Values, arguments and jumps -/
@@ -322,7 +338,7 @@ theorem compileLetValue_clean {ctx : Context} (T : Targets ctx) {d : LCNF.LetDec
         refine ⟨?_, target, found, result⟩
         obtain ⟨lt, same, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp at_
         rw [← eq_of_beq same]; exact Array.getElem_mem lt
-      · exact .plain (by simp [FirTalos.Renaming.flat])
+      · exact .plain (by simp [leaf, FirTalos.Renaming.flat, Linker.emittedOne])
     · obtain ⟨as, args, ok⟩ := ok_bind ok
       cases ok; exact (compileDeclarationArguments_clean args).append (.declaration _)
   · split at ok
@@ -382,7 +398,7 @@ theorem tagTest_clean (mode : CaseDiscriminatorMode) (x : FVarId) (i : LCNF.Ctor
   unfold caseTagTest
   split <;> first
     | exact .cons (.flat rfl) (.cons (.free rfl) (.flat rfl))
-    | exact .plain (by simp [FirTalos.Renaming.flat])
+    | exact .plain (by simp [leaf, FirTalos.Renaming.flat, Linker.emittedOne])
 
 theorem chainWith_clean {f : LCNF.Code .impure → CompileM Code} {mode : CaseDiscriminatorMode} {x : FVarId}
     {l : List (LCNF.Alt .impure)} {fb out : Code} (one : ∀ i c o, .ctorAlt i c ∈ l → f c = some (.ok o) → Clean p cached o)

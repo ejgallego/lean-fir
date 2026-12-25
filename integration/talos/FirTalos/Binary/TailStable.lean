@@ -71,31 +71,35 @@ private theorem quiet_cons (a : instructionContainsDirectSelfTailCall f i = fals
   · rfl
 
 private def PlainInit (i : Ins) : Prop :=
-  (∀ n, i ≠ .call (.declaration n)) ∧ ∀ f, instructionContainsDirectSelfTailCall f i = false
+  (∀ n, i ≠ .call (.declaration n)) ∧
+  (∀ f, instructionContainsDirectSelfTailCall f i = false) ∧ emittedOne i = true
 
-private theorem init_quiet (h : ∀ i ∈ p, PlainInit i) (f : Fn) : Quiet f p := by
+private theorem init_quiet (h : ∀ i ∈ p, PlainInit i) (f : Fn) :
+    Quiet f p ∧ emitted p = true := by
   induction p with
-  | nil => rfl
+  | nil => exact ⟨rfl, rfl⟩
   | cons i p ih =>
-    obtain ⟨nc, ok⟩ := h i (by simp)
-    exact quiet_cons (ok _) (ih fun j mem => h j (List.mem_cons_of_mem _ mem))
-      (fun n e => (nc n e).elim) (fun n _ _ e => (nc n e).elim)
+    obtain ⟨nc, ok, allowed⟩ := h i (by simp)
+    obtain ⟨rest, code⟩ := ih fun j mem => h j (List.mem_cons_of_mem _ mem)
+    exact ⟨quiet_cons (ok _) rest (fun n e => (nc n e).elim) (fun n _ _ e => (nc n e).elim),
+      by rw [emitted, allowed, code]; rfl⟩
 
-private theorem restart_quiet (f : Fn) (l : FVarId) : Quiet f (restartInstructions f l) := by
+private theorem restart_quiet (f : Fn) (l : FVarId) :
+    Quiet f (restartInstructions f l) ∧ emitted (restartInstructions f l) = true := by
   apply init_quiet
   intro i mem
   simp only [restartInstructions, parameterAssignments, localInitializations, List.mem_append,
     List.mem_map, List.mem_flatMap, List.mem_singleton] at mem
   rcases mem with ((⟨x, _, rfl⟩ | ⟨⟨x, k⟩, _, mem⟩) | rfl)
-  · exact ⟨by simp, fun _ => rfl⟩
+  · exact ⟨by simp, fun _ => rfl, rfl⟩
   · split at mem
     · simp only [List.mem_append, List.mem_singleton] at mem
       rcases mem with hz | rfl
       · rcases restart_zero _ _ hz with (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl | rfl) <;>
-          exact ⟨by simp, fun _ => rfl⟩
-      · exact ⟨by simp, fun _ => rfl⟩
+          exact ⟨by simp, fun _ => rfl, rfl⟩
+      · exact ⟨by simp, fun _ => rfl, rfl⟩
     · contradiction
-  · exact ⟨by simp, fun _ => rfl⟩
+  · exact ⟨by simp, fun _ => rfl, rfl⟩
 
 private def Short : Ins → Prop
   | .ret | .localSet _ | .localGet _ => True
@@ -105,16 +109,19 @@ private structure Good (f : Fn) (p q : List Ins) : Prop where
   quiet : Quiet f q
   ends : Ends p → Ends q
   reflect : (∀ i ∈ q, Short i) → q = p
+  code : emitted p = true → emitted q = true
 
 private structure GoodOne (f : Fn) (i j : Ins) : Prop where
   quiet : instructionContainsDirectSelfTailCall f j = false
   last : Last i → Last j
   reflect : Short j → j = i
   call : ∀ n, j = .call (.declaration n) → i = .call (.declaration n)
+  code : emittedOne i = true → emittedOne j = true
 
 private theorem restart_good (p : List Ins) (f : Fn) (l : FVarId) :
     Good f p (restartInstructions f l) := by
-  refine ⟨restart_quiet f l, fun _ => ⟨_, .br l, rfl, trivial⟩, ?_⟩
+  obtain ⟨safe, code⟩ := restart_quiet f l
+  refine ⟨safe, fun _ => ⟨_, .br l, rfl, trivial⟩, ?_, fun _ => code⟩
   intro h
   exact False.elim (h (.br l) (by simp [restartInstructions]))
 
@@ -123,7 +130,7 @@ private theorem good_cons {j : Ins} (a : GoodOne f i j) (b : Good f p q)
     (four : ∀ n x y, i = .call (.declaration n) → p ≠ [.localSet x, .localGet y, .ret])
     (nil : p = [] → q = []) :
     Good f (i :: p) (j :: q) := by
-  refine ⟨quiet_cons a.quiet b.quiet ?_ ?_, ?_, ?_⟩
+  refine ⟨quiet_cons a.quiet b.quiet ?_ ?_, ?_, ?_, ?_⟩
   · rintro n h rfl
     have eq := b.reflect (by simp [Short])
     exact (two n (a.call n h) eq.symm).elim
@@ -136,6 +143,8 @@ private theorem good_cons {j : Ins} (a : GoodOne f i j) (b : Good f p q)
     · exact (b.ends rest).cons j
   · intro all
     rw [a.reflect (all j (by simp)), b.reflect (fun k h => all k (List.mem_cons_of_mem _ h))]
+  · simp only [emitted, Bool.and_eq_true]
+    exact fun h => ⟨a.code h.1, b.code h.2⟩
 
 mutual
 private theorem rewritten (f : Fn) (l : FVarId) (p : List Ins) :
@@ -145,17 +154,17 @@ private theorem rewritten (f : Fn) (l : FVarId) (p : List Ins) :
   · split
     · exact restart_good _ _ _
     · next h =>
-      exact ⟨by unfold Quiet; rw [containsDirectSelfTailCall]; simpa using h, id, fun _ => rfl⟩
+      exact ⟨by unfold Quiet; rw [containsDirectSelfTailCall]; simpa using h, id, fun _ => rfl, id⟩
   · split
     · exact restart_good _ _ _
     · next h =>
-      exact ⟨by unfold Quiet; rw [containsDirectSelfTailCall]; simpa using h, id, fun _ => rfl⟩
+      exact ⟨by unfold Quiet; rw [containsDirectSelfTailCall]; simpa using h, id, fun _ => rfl, id⟩
   · next i p a b =>
     exact good_cons (rewrittenOne f l i) (rewritten f l p)
       (fun n h e => by cases h; cases e; exact a _ rfl rfl)
       (fun n x y h e => by cases h; cases e; exact b _ _ _ rfl rfl)
       (fun h => by cases h; rw [rewriteInstructions.eq_def])
-  · exact ⟨rfl, id, fun _ => rfl⟩
+  · exact ⟨rfl, id, fun _ => rfl, id⟩
 termination_by sizeOf p
 decreasing_by
   all_goals subst_vars
@@ -168,16 +177,18 @@ private theorem rewrittenOne (f : Fn) (l : FVarId) (i : Ins) :
   split
   · next x p =>
     exact ⟨by simp only [instructionContainsDirectSelfTailCall]; exact (rewritten f l p).quiet,
-      id, fun h => False.elim h, by simp⟩
+      id, fun h => False.elim h, by simp, (rewritten f l p).code⟩
   · next x p =>
     exact ⟨by simp only [instructionContainsDirectSelfTailCall]; exact (rewritten f l p).quiet,
-      id, fun h => False.elim h, by simp⟩
+      id, fun h => False.elim h, by simp, (rewritten f l p).code⟩
   · next a b =>
-    refine ⟨?_, id, fun h => False.elim h, by simp⟩
+    refine ⟨?_, id, fun h => False.elim h, by simp, ?_⟩
     simp only [instructionContainsDirectSelfTailCall, Bool.or_eq_false_iff]
     exact ⟨(rewritten f l a).quiet, (rewritten f l b).quiet⟩
+    simp only [emittedOne, Bool.and_eq_true]
+    exact fun h => ⟨(rewritten f l a).code h.1, (rewritten f l b).code h.2⟩
   · next j h1 h2 h3 =>
-    refine ⟨?_, id, fun _ => rfl, fun _ => id⟩
+    refine ⟨?_, id, fun _ => rfl, fun _ => id, id⟩
     rw [instructionContainsDirectSelfTailCall.eq_def]
     split <;> simp_all
 termination_by sizeOf i
@@ -353,16 +364,23 @@ private theorem lowered_ends {prog : ImpureProgram} {cached : Array Name}
       · cases ok; exact ends
       · cases ok
 
-/-- The first pass already removes all direct self tails, including
-those under loops, blocks and both arms of any conditional. -/
-theorem lowered_stable {prog : ImpureProgram} {m : Mod}
-    (ok : lowerWithTailCalls prog = .ok m) (mem : f ∈ m.functions) : TailStable f := by
+private theorem lowered_member {prog : ImpureProgram} {m : Mod}
+    (ok : lowerWithTailCalls prog = .ok m) (mem : f ∈ m.functions) :
+    ∃ g d, f = (TailCall.rewriteFunction g).1 ∧
+      lowerDeclWithClosureCandidates prog (cachedDeclarationNames prog) none d = .ok (some g) := by
   obtain ⟨raw, lower, valid⟩ := (lowerWithTailCalls_success_iff prog).mp ⟨m, ok⟩
   have out := Except.ok.inj (ok.symm.trans (lowerWithTailCalls_eq_of_valid lower valid))
   have rows : m.functions = raw.functions.map fun g => (TailCall.rewriteFunction g).1 := by rw [out]
   rw [rows] at mem
   obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
-  obtain ⟨_, _, made⟩ := (collected_array (lower_tables lower).1).1 _ atG
+  obtain ⟨d, _, made⟩ := (collected_array (lower_tables lower).1).1 _ atG
+  exact ⟨g, d, rfl, made⟩
+
+/-- The first pass already removes all direct self tails, including
+those under loops, blocks and both arms of any conditional. -/
+theorem lowered_stable {prog : ImpureProgram} {m : Mod}
+    (ok : lowerWithTailCalls prog = .ok m) (mem : f ∈ m.functions) : TailStable f := by
+  obtain ⟨_, _, rfl, made⟩ := lowered_member ok mem
   exact tail_stable _ (lowered_ends made)
 
 private theorem short_code {ρ : Name → Name}
@@ -465,6 +483,51 @@ theorem prepared_stable {prog : ImpureProgram} {m : Mod}
   obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
   exact ren_quiet _ _ (reflects_reference (validateModule_of_lowerWithTailCalls_success ok)
     bare atG) (lowered_stable ok atG)
+
+private theorem rewritten_emitted (f : Fn) (code : emitted f.body = true) :
+    emitted (TailCall.rewriteFunction f).1.body = true := by
+  unfold TailCall.rewriteFunction
+  split
+  · exact code
+  · have body := (rewritten f (freshLoopLabel f) f.body).code code
+    dsimp only
+    rw [emitted, emittedOne]
+    split
+    · rw [emitted_append, body]; rfl
+    · rw [body]; rfl
+
+mutual
+private theorem rename_emitted (ρ : Name → Name) (p : List Ins) :
+    emitted (renCode ρ p) = emitted p := by
+  cases p with
+  | nil => rw [renCode_nil]
+  | cons i p =>
+    rw [renCode_cons, emitted, emitted, rename_emitted_one, rename_emitted]
+termination_by sizeOf p
+private theorem rename_emitted_one (ρ : Name → Name) (i : Ins) :
+    emittedOne (renInstr ρ i) = emittedOne i := by
+  cases i with
+  | block _ p | loop _ p => exact rename_emitted ρ p
+  | ifElse a b =>
+    simp only [renInstr, emittedOne, rename_emitted ρ a, rename_emitted ρ b]
+  | _ => rfl
+termination_by sizeOf i
+end
+
+/-- Lowering produces instructions supported by the linking simulation.
+Tail elimination and binary name preparation preserve that vocabulary. -/
+theorem prepared_emitted {prog : ImpureProgram} {m : Mod}
+    (ok : lowerWithTailCalls prog = .ok m)
+    (mem : f ∈ (BinaryNames.prepare m).functions) : emitted f.body = true := by
+  rw [prepare_eq, renMod_eq] at mem
+  obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
+  dsimp only [renFun]
+  rw [rename_emitted]
+  obtain ⟨_, _, rfl, made⟩ := lowered_member ok atG
+  rcases function_row made with ⟨_, _, no⟩ | ⟨_, _, _, eq, _, clean, _⟩
+  · cases no
+  · cases eq
+    exact rewritten_emitted _ clean.emitted
 
 end Stability
 end FirTalos.Linker

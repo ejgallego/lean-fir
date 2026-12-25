@@ -259,7 +259,7 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
       obtain ⟨d, _, row⟩ := back f (by simpa using hf)
       rcases function_row row with ⟨_, _, no⟩ | ⟨_, f', _, eq, _, clean, _⟩
       · cases no
-      · cases eq; exact clean op h
+      · cases eq; exact clean.names op h
     · simp at h
   · intro j h op key
     rw [i] at h

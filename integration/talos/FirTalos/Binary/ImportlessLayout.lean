@@ -149,16 +149,14 @@ theorem compiled_link {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art
   exact mapError_ok link
 
 /-- With no imported calls or lazy slots, the linker supplies the entire
-layout on the emitted instruction fragment. The compiler ensures that
-the second tail pass is inert. Pruning need only preserve retained functions. -/
+layout. The compiler ensures that the instructions are supported and
+that the second tail pass is inert. Pruning need only preserve retained functions. -/
 theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {w : Wasm.Module}
     (ok : compileBinaryArtifact p entries = .ok art)
     (rows : Rows (BinaryNames.prepare art.source) w)
     (empty : art.source.initializers = #[])
-    (bare : art.source.imports = #[])
-    (program : ∀ f ∈ (BinaryNames.prepare art.source).functions,
-      emitted f.body = true) :
+    (bare : art.source.imports = #[]) :
     ∃ c ρ, Layout (BinaryNames.prepare art.source) art.linked c ρ := by
   obtain ⟨d, linked⟩ := compiled_link ok
   obtain ⟨p, s, install, front, c, ρ, shape⟩ := link_shape rfl linked
@@ -178,14 +176,14 @@ theorem compiled_importless_layout {p : Fir.LeanIR.ImpureProgram} {entries : Arr
     obtain ⟨h, atH, placed⟩ := kept found
     exact ⟨h, atH, placed.afterKeep k⟩
   exact ⟨c, ρ, fun f mem => (step f mem).2, fun f mem => (step f mem).1,
-    program, fun _ _ _ lt => by simp [none] at lt,
+    fun _ mem => Stability.prepared_emitted (compileBinaryArtifact_source ok) mem,
+    fun _ _ _ lt => by simp [none] at lt,
     (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
 
 end FirTalos.Linker
 
 namespace FirTalos.Linking
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract FirTalos.Concrete
-open Fir.Wasm.Emit.BinaryNames (prepare)
 open FirTalos.HostedSteps FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 
 /-- For import-free code we need neither a layout witness nor any
@@ -199,8 +197,6 @@ theorem binaryArtifactRefines_internal
     (accepted : Accepted mod entry)
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
-    (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true)
     (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
@@ -216,7 +212,7 @@ theorem binaryArtifactRefines_internal
   intro art legal source T sim
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   obtain ⟨link, same, _⟩ := EntryLink.compiled ok h empty
-  obtain ⟨c, ρ, layout⟩ := Linker.compiled_importless_layout ok link.rows empty bare program
+  obtain ⟨c, ρ, layout⟩ := Linker.compiled_importless_layout ok link.rows empty bare
   refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout nonvoid
     ?_ (fun ne => (ne bare).elim) sim
   intro _ _ hosts _ rows _ _ input init _ _
@@ -272,8 +268,6 @@ theorem binaryArtifactRefines_internal_regular
     (accepted : Accepted mod entry)
     (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
-    (program : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      Linker.emitted f.body = true)
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
     (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
@@ -293,7 +287,7 @@ theorem binaryArtifactRefines_internal_regular
   have raw : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok h.artifact.symbolic := by
     rw [same]
     exact lower
-  apply binaryArtifactRefines_internal artifact h accepted empty bare program
+  apply binaryArtifactRefines_internal artifact h accepted empty bare
     (hosted_regular_result h accepted found regular isCode repr kept)
   exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
     h raw accepted noGround admissible found regular isCode repr kept tgt
