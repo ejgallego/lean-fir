@@ -18,6 +18,7 @@ import FirTalos.Binary.LinkerFlow
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement
+import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
 import FirTalos.Binary.BinaryNamesPass
 import FirTalos.Binary.BinaryModel
