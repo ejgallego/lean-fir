@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedCompileResolves
 import FirTalos.HostedGeneralErasure
 import FirTalos.HostedGeneralSimulationHelpers
 import FirTalos.HostedCacheView
@@ -7442,19 +7443,18 @@ with `Accepted`, the open cases and the additional hypotheses below.
   `GenuineCaches` for that oracle) with `budgetGuard := Frugal mod (LiveMappedHeapRel tables) srcOracle tgt`
   to prove `NoExhaustionWithinHeadroom`; target determinism ties both runs to the same behavior.
 
-Explicitly lists the 7 hypotheses not provided by `Contract.Correct`:
+The checked compilation supplies the resolver and its exact result to `initAndObs`.
+The six remaining hypotheses beyond `Contract.Correct` are
 1. `noGround`: `NoSimpleGround mod` (repeated evaluation may be observable)
-2. `resolved`: `FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts`
-3. `ordinary`: `OrdinaryTraps (services.trap tgt)` (only needed on source fault)
-4. `trapTrace`: `TrapPreservesTrace (services.trap tgt)` (only needed on source fault)
-5. `headroomFrugal`: bridges `chargedBudget`'s existential `tables₂` to `art`'s own
+2. `ordinary`: `OrdinaryTraps (services.trap tgt)` (only needed on source fault)
+3. `trapTrace`: `TrapPreservesTrace (services.trap tgt)` (only needed on source fault)
+4. `headroomFrugal`: bridges `chargedBudget`'s existential `tables₂` to `art`'s own
    `ClosureTables.ofModule art.artifact.symbolic` (becomes `rfl` once `TargetModel.FitsHeadroom` takes `art`)
-6. `noExhaustOnSourceFault`: isolates the `ShapeGuard.argument` Tier-1 counterexample
-7. `initAndObs`: entry-frame `SimStateRel` + `OpenStepObligations` + `initializeInstance` readiness
+5. `noExhaustOnSourceFault`: isolates the `ShapeGuard.argument` Tier-1 counterexample
+6. `initAndObs`: entry-frame `SimStateRel` + `OpenStepObligations` + `initializeInstance` readiness
    for any admissible source oracle. -/
 theorem general_meetsContract
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {oracle : Spec.ExternalOracle .bits32}
@@ -7462,7 +7462,6 @@ theorem general_meetsContract
     (accepted : Accepted mod entry)
     (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (services : HostServices) (tgt : TargetOracle)
     (ordinary : OrdinaryTraps (services.trap tgt))
     (trapTrace : TrapPreservesTrace (services.trap tgt))
@@ -7485,6 +7484,8 @@ theorem general_meetsContract
           (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr) →
         ¬ (hostedModel services).Behaves tgt art.artifact art.exportSymbol dst (.exhausted tr w ev))
     (initAndObs :
+      ∀ {hosts : FirTalos.Concrete.ResolvedHosts},
+      FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts →
       ∀ (srcOracle : Spec.ExternalOracle .bits32)
         (input : SourceInput) (init : TargetInit) (am0 : AddrMap) (f : Wasm.Function),
         NoSimpleGround mod →
@@ -7509,11 +7510,13 @@ theorem general_meetsContract
           input init am0
           (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init))) :
     MeetsContract (hostedModel services) art oracle tgt := by
+  obtain ⟨hosts, resolved⟩ :=
+    FirTalos.HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted art
   let tables := ClosureTables.ofModule art.artifact.symbolic
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨general_artifactRefines art accepted admissible resolved services tgt ordinary trapTrace
       (fun input init am0 f' hSel hTr hArgs hOwn hW hRel hAR =>
-        initAndObs oracle input init am0 f' noGround admissible hSel hTr hArgs hOwn hW hRel hAR),
+        initAndObs resolved oracle input init am0 f' noGround admissible hSel hTr hArgs hOwn hW hRel hAR),
     ?_, general_validCutIsReal art services oracle tgt⟩
   -- Run 2: frugal oracle from `headroom`, tied to the target behavior via determinism!
   intro src dst legal start headroom tr w ev exhausted
@@ -7524,7 +7527,7 @@ theorem general_meetsContract
   have hWithin : WithinCharge dst.state.mem src.rt.heap := headroom.1
   obtain ⟨frugalOracle, hAdm2, hFrugal2, hSmall2⟩ := headroomFrugal headroom
   obtain ⟨hInitReady, ⟨st0⟩, ⟨openObs⟩⟩ :=
-    initAndObs frugalOracle src dst am0 f noGround hAdm2 selected
+    initAndObs resolved frugalOracle src dst am0 f noGround hAdm2 selected
       legal'.trace legal'.args legal'.owned hWorld related hArgs
   exact general_noExhaustion art.artifact art.exportSymbol accepted hAdm2 resolved selected
     services tgt legal'.trace legal'.args legal'.owned hFrugal2 hWithin hSmall2
