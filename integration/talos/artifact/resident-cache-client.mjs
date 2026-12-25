@@ -61,6 +61,10 @@ function setFrontier(exports, frontier) {
 async function expectTrap(module, prepare, invoke, label) {
   const { exports } = await WebAssembly.instantiate(module, {});
   prepare(exports);
+  expectInstanceTrap(exports, invoke, label);
+}
+
+function expectInstanceTrap(exports, invoke, label) {
   let trapped = false;
   try {
     invoke(exports);
@@ -118,6 +122,25 @@ export async function checkResidentCache(bytes) {
   lazy.fir_heap_rewind(lazyFloor);
   equal(lazy.fir_heap_frontier() >>> 0, lazyFloor,
     "warm scratch rewind did not stay flat");
+
+  // A failed allocation must preserve the last valid floor. No new heap
+  // graph can be protected until rewind restores a real frontier.
+  const pending = lazy.fir_heap_alloc(HEADER_BYTES) >>> 0;
+  writeHeader(lazy.memory, pending);
+  expectInstanceTrap(lazy, (e) => e.fir_heap_alloc(0xfffffff8), "cache OOM");
+  expectInstanceTrap(lazy, (e) => e.fir_heap_rewind(e.memory.buffer.byteLength + 8),
+    "cache-aware rewind past memory");
+  expectInstanceTrap(lazy, (e) => e.fir_cache_set_1(pending),
+    "publishing a heap root without a valid frontier");
+  equal(view(lazy.memory).getUint32(pending + 4, true), 2,
+    "rejected cache publication changed header flags");
+  equal(lazy.fir_cache_set_1(85), 85, "immediate publication after OOM");
+  equal(lazy.fir_heap_frontier() >>> 0, 0xffffffff,
+    "cache publication cleared the OOM mark");
+  lazy.fir_heap_rewind(lazyInitialFrontier);
+  equal(lazy.fir_heap_frontier() >>> 0, lazyFloor,
+    "post-OOM rewind did not preserve the original persistent floor");
+  expectPersistent(lazy.memory, lazyRoot, "post-OOM lazy root");
 
   const { exports: persistent } = await WebAssembly.instantiate(module, {});
   const initialFrontier = persistent.fir_heap_frontier() >>> 0;

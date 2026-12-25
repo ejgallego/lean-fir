@@ -286,15 +286,26 @@ private def cacheSetFunction
       [.localGet objectParam, .call (.declaration markPersistentName)]
     else
       []
-  let retainFloor := persistentFloorIndex.map (fun index => [
-    .call (.declaration ResidentAllocator.frontierName),
-    .globalSet index .uint32]) |>.getD []
+  -- The OOM marker is not an allocation boundary. Immediates and null need
+  -- no retained storage. Reject a new heap root until rewind restores a
+  -- frontier that can protect its entire graph.
+  let publish := match persistentFloorIndex with
+    | none => persist
+    | some index => [
+      .call (.declaration ResidentAllocator.frontierName),
+      .i32Const .uint32 ResidentAllocator.oomFrontierMark,
+      .i32Eq,
+      .ifElse
+        [.localGet objectParam, .i32Const .uint32 1, .i32And,
+          .localGet objectParam, .i32Eqz, .i32Or, .ifElse [] [.unreachable]]
+        (persist ++ [.call (.declaration ResidentAllocator.frontierName),
+          .globalSet index .uint32])]
   return {
     name := cacheSetName ordinal
     params := #[(objectParam, value)]
     results := #[value]
     locals := #[]
-    body := persist ++ retainFloor ++ [.localGet objectParam, .ret] }
+    body := publish ++ [.localGet objectParam, .ret] }
 
 private def rewriteInstruction
     (rewrites : List (RuntimeOp × Name)) : Instruction → Instruction

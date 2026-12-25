@@ -121,6 +121,10 @@ export async function checkResidentAllocator(bytes) {
     "post-OOM allocation trap must preserve 0xFFFFFFFF frontier mark");
   expectTrap(() => setFrontier(1104),
     "setFrontier must refuse to clear 0xFFFFFFFF OOM mark");
+  expectTrap(() => rewind(memory.buffer.byteLength + 8),
+    "post-OOM rewind accepted an address past linear memory");
+  equal(frontier() >>> 0, 0xffffffff,
+    "invalid rewind cleared the OOM marker");
   rewind(1104);
   equal(frontier() >>> 0, 1104,
     "rewind must recover from 0xFFFFFFFF OOM mark to saved frontier");

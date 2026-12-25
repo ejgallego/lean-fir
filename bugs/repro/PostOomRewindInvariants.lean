@@ -1,10 +1,8 @@
 import FirTalos.Binary.BinaryModel
 
 /-!
-Reproduces `bugs/FIR-BUG-wasm-none-post-oom-rewind-invariants.md`:
-1. Post-OOM `fir_heap_rewind(addr)` accepts `addr > memory.size * 65536`.
-2. Calling a zero-alloc cold cache after OOM writes `0xFFFFFFFF` into
-   `persistentFloor`, permanently bricking `fir_heap_rewind`.
+Regression for `bugs/FIR-BUG-wasm-none-post-oom-rewind-invariants.md`.
+Check the memory bound and recovery after publishing an immediate cache hit.
 -/
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
@@ -76,24 +74,28 @@ def report : IO Unit := do
       | .Trap stOom _ =>
         let memBytes := stOom.mem.pages * wasmPageBytes
         let oobAddr := memBytes + wasmPageBytes
-        -- Case 1: rewind above memory.size * 65536 succeeds
         match Wasm.run 50000 d rewindIdx stOom [.i32 (UInt32.ofNat oobAddr)] {} with
-        | .Success _ stRew =>
-          let f := readFrontier d stRew 0
-          IO.println s!"case1 oob rewind succeeded: frontier={f} > memBytes={memBytes} ({decide (f > memBytes)})"
-        | _ => IO.println "case1 unexpected non-success"
-        -- Case 2: zero-alloc cold cache after OOM bricks fir_heap_rewind
+        | .Trap stRejected _ =>
+          IO.println s!"oob rejected, mark retained: {readFrontier d stRejected 0 == exhaustedFrontier}"
+        | _ => IO.println "unexpected oob rewind result"
         match Wasm.run 50000 d coldIdx stOom [.i32 0] {} with
         | .Success vs stCold =>
+          IO.println s!"cold result: {repr vs}, mark retained: {readFrontier d stCold 0 == exhaustedFrontier}"
           match Wasm.run 50000 d rewindIdx stCold [.i32 (UInt32.ofNat checkpoint)] {} with
-          | .Trap _ msg =>
-            IO.println s!"case2 coldZero returned {repr vs}, then rewind(checkpoint) trapped: {msg}"
-          | _ => IO.println "case2 unexpected rewind success"
-        | _ => IO.println "case2 unexpected coldZero non-success"
+          | .Success [] stRestored =>
+            IO.println s!"checkpoint restored: {readFrontier d stRestored 0 == checkpoint}"
+            match Wasm.run 50000 d coldIdx stRestored [.i32 0] {} with
+            | .Success vs' stWarm =>
+              IO.println s!"warm result: {repr vs'}, frontier unchanged: {readFrontier d stWarm 0 == checkpoint}"
+            | _ => IO.println "unexpected warm result"
+          | _ => IO.println "unexpected rewind result"
+        | _ => IO.println "unexpected cold result"
       | _ => IO.println "unexpected non-trap on triggerOom"
 
-/-- info: case1 oob rewind succeeded: frontier=196608 > memBytes=131072 (true)
-case2 coldZero returned [Wasm.Value.i32 85], then rewind(checkpoint) trapped: unreachable -/
+/-- info: oob rejected, mark retained: true
+cold result: [Wasm.Value.i32 85], mark retained: true
+checkpoint restored: true
+warm result: [Wasm.Value.i32 85], frontier unchanged: true -/
 #guard_msgs in
 #eval report
 

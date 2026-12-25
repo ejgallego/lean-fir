@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-post-oom-rewind-invariants
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-12-25
 reproduction: bugs/repro/PostOomRewindInvariants.lean
-regression: none
+regression: bugs/repro/PostOomRewindInvariants.lean
 ---
 
 # Summary
@@ -86,4 +86,9 @@ none
 
 ## Resolution and regression
 
-unresolved
+Both rewind functions check the required page count before changing any
+free list or frontier. During exhaustion an immediate or null cache result
+leaves the prior floor intact. Retaining a new heap graph requires a valid
+frontier, so that case traps before marking the graph. The Talos regression
+checks rejection, recovery and a subsequent warm hit. The resident allocator
+and cache clients also check the page bound and the retained floor.

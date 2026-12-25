@@ -200,7 +200,9 @@ def rewindFunction (frontierIndex : Nat) : Function := {
       .localGet address,
       .i32Const .uint32 (u32 heapBase),
       .i32LtU] ++
-    requireAligned address ++ clearFreeListsBody ++
+    requireAligned address ++
+    trapWhenTrue ([.memorySize] ++ pagesForEnd address ++ [.i32LtU]) ++
+    clearFreeListsBody ++
     [.localGet address,
       .globalSet frontierIndex .uint32,
       .ret] }
@@ -241,7 +243,9 @@ def cacheAwareRewindFunction
       .localGet address,
       .i32Const .uint32 (u32 heapBase),
       .i32LtU] ++
-    requireAligned address ++ clearFreeListsBody ++
+    requireAligned address ++
+    trapWhenTrue ([.memorySize] ++ pagesForEnd address ++ [.i32LtU]) ++
+    clearFreeListsBody ++
     [.localGet address,
       .globalSet frontierIndex .uint32,
       .ret] }
