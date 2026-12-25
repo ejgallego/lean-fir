@@ -161,7 +161,7 @@ structure Linked (T : Table) (m n : Module) (env : HostEnv H) (R : Store H → S
   operations : ∀ j k imp c, T.code j k c → m.imports[k]? = some imp → Operation m n env R view full ends (T.shape j) k c
   globalGet : ∀ {a b} (i : Nat) (v : Value), R a b → a.globals.globals[i]? = some v →
     b.globals.globals[T.global i]? = some v
-  globalSet : ∀ {a b} (i : Nat) (v : Value), R a b →
+  globalSet : ∀ {a b} (i : Nat) (v : Value) {old}, R a b → a.globals.globals[i]? = some old →
     R { a with globals := { globals := a.globals.globals.set i v } }
       { b with globals := { globals := b.globals.globals.set (T.global i) v } }
 
@@ -261,7 +261,7 @@ theorem Linked.plain (L : Linked T m n env R view full ends) {i j : Instruction}
       · next old found =>
         cases done
         rw [L.globalGet i old stores found]
-        exact ⟨_, _, rfl, L.globalSet i v stores, locals.withValues _⟩
+        exact ⟨_, _, rfl, L.globalSet i v stores found, locals.withValues _⟩
       · cases done
     · cases done
   | const | constI64 => cases done; exact ⟨_, _, rfl, stores, by rw [vals]; exact locals.withValues _⟩

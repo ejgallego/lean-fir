@@ -298,7 +298,7 @@ theorem linked_of_layout {H V : Type} {w W : Wasm.Module} (L : Layout s out c ρ
       FirTalos.Linking.Operation w W env R view full ends ((table s out c ρ).shape j) k q)
     (get : ∀ {a b} (i : Nat) (v : Wasm.Value), R a b → a.globals.globals[i]? = some v →
       b.globals.globals[ρ i]? = some v)
-    (set : ∀ {a b} (i : Nat) (v : Wasm.Value), R a b →
+    (set : ∀ {a b} (i : Nat) (v : Wasm.Value) {old}, R a b → a.globals.globals[i]? = some old →
       R { a with globals := { globals := a.globals.globals.set i v } }
         { b with globals := { globals := b.globals.globals.set (ρ i) v } }) :
     FirTalos.Linking.Linked (table s out c ρ) w W env R view full ends where
