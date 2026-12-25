@@ -809,10 +809,53 @@ theorem allocBlock_storeView_oom {sm : Fir.Wasm.Module} {n : Wasm.Module}
   exact alloc_oom (env := {}) (m := n) (sourceModule := sm) allocAdapted allocNotImport allocFound
     memory32 hHere sv.lists hTake hLeast hAligned hFits hOom
 
+/-- Reusing a block at `≥ start` (with all released blocks at `≥ start` and free-list
+head table below `heapBase`) preserves all panic-report bytes in `[heapBase, start)`. -/
+theorem reportBytes_after_block_reuse {start bytes frontier : Nat} {b : Store Unit}
+    {blk : ReleasedBlock} {rest : ReleasedBlockIndex} {place value : UInt32} {mem2 : Wasm.Mem}
+    (_hStartBase : heapBase ≤ start)
+    (hBlkStart : start ≤ blk.address.value)
+    (hPlace : place = entryAt (slot bytes) ∨ ∃ y ∈ rest, place = linkAt y)
+    (hRestStart : ∀ y ∈ rest, start ≤ y.address.value)
+    (hRestDead : ∀ y ∈ rest, y.address.value + y.bytes ≤ frontier)
+    (hRestLeast : ∀ y ∈ rest, leastReusable ≤ y.bytes)
+    (hFits : frontier < UInt32.size)
+    (hMem2Out : ∀ x, x < blk.address.value ∨ blk.address.value + bytes ≤ x →
+      mem2.bytes x = (b.mem.write32 place value).bytes x) :
+    ∀ x, heapBase ≤ x → x < start → mem2.bytes x = b.mem.bytes x := by
+  intro x hLo hHi
+  rw [hMem2Out x (Or.inl (Nat.lt_of_lt_of_le hHi hBlkStart))]
+  apply mem_write32_byte_outside
+  rcases hPlace with rfl | ⟨y, hy, rfl⟩
+  · have hSL := slot_lt bytes
+    have hEnt := entry_toNat hSL
+    unfold heapBase at hLo
+    omega
+  · have hYStart := hRestStart y hy
+    have hYLim := hRestDead y hy
+    have hYLeast := hRestLeast y hy
+    have hLink : (linkAt y).toNat = y.address.value + headerBytes := by
+      unfold linkAt
+      exact UInt32.toNat_ofNat_of_lt' (by unfold leastReusable headerBytes at hYLeast; unfold headerBytes; omega)
+    rw [hLink]
+    omega
+
+/-- Frame lemmas for a bumped store whose memory is subsequently overwritten by `mem2`:
+all non-`mem`/`globals` fields are unchanged, `globals.globals.length` is unchanged,
+and every non-frontier global `j ≠ g` is unchanged. -/
+theorem bumped_globals_frame (b : Store Unit) (g frontier' : Nat) (mem2 : Wasm.Mem) :
+    let b' : Store Unit := { bumped b g frontier' with mem := mem2 }
+    b' = { b with mem := b'.mem, globals := b'.globals } ∧
+    b'.globals.globals.length = b.globals.globals.length ∧
+    (∀ j, j ≠ g → b'.globals.globals[j]? = b.globals.globals[j]?) := by
+  refine ⟨rfl, ?_, fun j hj => ?_⟩
+  · simp [bumped, setFrontierStore]
+  · simp [bumped, setFrontierStore, List.getElem?_set_ne hj.symm]
+
 /-! ## 3. Shared `Allocating` interface for all allocating resident operations -/
 
 /-- Shared store-relation interface for all allocating resident helpers
-(`allocCtor`, `partialApply`, `box`, etc.) over `StoreView start g` and `ZeroTail`.
+(`allocCtor`, `partialApply`, `box`, `literal`) over `StoreView start g` and `ZeroTail`.
 Proved once for the concrete store relation `R`, and consumed directly by every
 allocating `Linking.Operation` proof under `CallGuard.strict.wrap`. -/
 structure Allocating {V : Type} (n : Wasm.Module)
@@ -826,13 +869,19 @@ structure Allocating {V : Type} (n : Wasm.Module)
   pageAlign : ∀ {a b}, R a b → a.host.runtime.heap.memory.size % wasmPageBytes = 0
   zeroTail : ∀ {a b}, R a b → ZeroTail b
   cap : ∀ {a b}, R a b → b.mem.pages ≤ b.memoryCap n 0
+  clear : ∀ {a b}, R a b → R (clearFailure a) b
   keep : ∀ {a b b'} {heap : MemoryState} {blocks : ReleasedBlockIndex}, R a b →
     StoreView start g (setHeap (clearFailure a) heap blocks) b' →
+    start ≤ heap.heapCursor →
     (∀ blk ∈ blocks, start ≤ blk.address.value) →
     ({ heap with released := blocks } : MemoryState).FrontierInvariant →
     heap.memory.size % wasmPageBytes = 0 →
     ZeroTail b' →
     b'.mem.pages ≤ b'.memoryCap n 0 →
+    b' = { b with mem := b'.mem, globals := b'.globals } →
+    b'.globals.globals.length = b.globals.globals.length →
+    (∀ j, j ≠ g → b'.globals.globals[j]? = b.globals.globals[j]?) →
+    (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) →
     R (setHeap (clearFailure a) heap blocks) b'
   oom : ∀ {a b}, R a b →
     full (setFrontierStore b g oomFrontierMark) ∧

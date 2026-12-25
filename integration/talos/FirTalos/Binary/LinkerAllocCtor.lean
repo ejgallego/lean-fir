@@ -1396,11 +1396,16 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     TerminatesWith {} n i b (args.reverse ++ tail)
       (fun final values => values = vs ++ tail ∧
         StoreView start g a' final ∧
+        start ≤ a'.host.runtime.heap.heapCursor ∧
         (∀ blk ∈ a'.host.runtime.heap.released, start ≤ blk.address.value) ∧
         a'.host.runtime.heap.FrontierInvariant ∧
         a'.host.runtime.heap.memory.size % wasmPageBytes = 0 ∧
         ZeroTail final ∧
-        final.mem.pages ≤ final.memoryCap n 0) ∨
+        final.mem.pages ≤ final.memoryCap n 0 ∧
+        final = { b with mem := final.mem, globals := final.globals } ∧
+        final.globals.globals.length = b.globals.globals.length ∧
+        (∀ j, j ≠ g → final.globals.globals[j]? = b.globals.globals[j]?) ∧
+        (∀ x, heapBase ≤ x → x < start → final.mem.bytes x = b.mem.bytes x)) ∨
       ∃ fuel, ∀ more ≥ fuel,
         Wasm.run more n i b (args.reverse ++ tail) {} =
           .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
@@ -1457,10 +1462,12 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           obtain ⟨N, hRuns⟩ := hRuns
           refine ⟨N, fun fuel hle => ?_⟩
           obtain ⟨out, st, hRun, rfl, rfl⟩ := hRuns fuel hle
-          refine ⟨_, _, hRun, by simp [Word32.encodeImmediate], ?_, ?_, ?_, ?_, hZeroAbove, hCap⟩
+          refine ⟨_, _, hRun, by simp [Word32.encodeImmediate], ?_, ?_, ?_, ?_, ?_, hZeroAbove, hCap,
+            rfl, rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
           · exact ⟨by simpa [setHeap, replaceHeap, clearFailure] using sv.memory,
               by simpa [setHeap, replaceHeap, clearFailure] using sv.lists,
               by simpa [setHeap, replaceHeap, clearFailure] using sv.frontier⟩
+          · simpa [setHeap, replaceHeap, clearFailure] using hStartLe
           · simpa [setHeap, replaceHeap, clearFailure] using hReleasedStart
           · simpa [setHeap, replaceHeap, clearFailure] using hInvS
           · simpa [setHeap, replaceHeap, clearFailure] using hPageAligned
@@ -1581,6 +1588,10 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       mem_write32_byte_outside (by unfold wasmPageBytes at hGeB; omega)
                     rw [hOutBlk, hOutPlace]
                     exact hZeroAbove x hGeB
+                  have hReport2 : ∀ x, heapBase ≤ x → x < start → mem2.bytes x = b.mem.bytes x :=
+                    reportBytes_after_block_reuse hStartBase hBlkStart hPlace hRelStart2
+                      (fun y hy => (hLists1.dead y hy).limit) (fun y hy => hLists1.least y hy)
+                      hFits (fun x hOut => writeCtorBlock_outside hEmpty hLen (by omega) hOut)
                   apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
                   rw [hBody]
                   simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, heapCtorProgram, List.append_assoc,
@@ -1591,8 +1602,9 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                     (by simp [Wasm.Mem.write32]; unfold wasmPageBytes; omega) ?_
                   simp only [FirTalos.Correctness.FunctionBodyPost, hResults, hDropArgs,
                     List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
-                  refine ⟨trivial, ?_, ?_, ?_, ?_, hZeroAbove2, ?_⟩
+                  refine ⟨trivial, ?_, ?_, ?_, ?_, ?_, hZeroAbove2, ?_, trivial, trivial, fun _ _ => trivial, hReport2⟩
                   · simpa [setHeap, replaceHeap, clearFailure] using hSV2
+                  · simpa [setHeap, replaceHeap, clearFailure, MemoryState.moveTo] using hStartLe
                   · simpa [setHeap, replaceHeap, clearFailure] using hRelStart2
                   · simpa [setHeap, replaceHeap, clearFailure] using hInv2
                   · simpa [setHeap, replaceHeap, clearFailure, MemoryState.moveTo,
@@ -1628,6 +1640,12 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                               (fun x hOut => writeCtorBlock_outside hEmpty hLen (by omega) hOut)
                               hCur' hSz' hBelow' hAbove'
                               (fun off hOff => hByte' off hOff b1.mem a.host.runtime.heap.heapCursor (by omega))
+                          obtain ⟨hBFrame, hGLen, hGOther⟩ :=
+                            bumped_globals_frame b g (a.host.runtime.heap.heapCursor +
+                              (ConstructorLayout.ofInfo info).allocationBytes) mem2
+                          have hReport2 : ∀ x, heapBase ≤ x → x < start → mem2.bytes x = b.mem.bytes x :=
+                            fun x _ hHi =>
+                              writeCtorBlock_outside hEmpty hLen (by omega) (.inl (Nat.lt_of_lt_of_le hHi hStartLe))
                           apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
                           rw [hBody]
                           simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, heapCtorProgram, List.append_assoc,
@@ -1638,8 +1656,9 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                             (by have := hHere1.inside; unfold wasmPageBytes; exact this) ?_
                           simp only [FirTalos.Correctness.FunctionBodyPost, hResults, hDropArgs,
                             List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
-                          refine ⟨by rw [hWAddr], ?_, ?_, ?_, ?_, hZA', ?_⟩
+                          refine ⟨by rw [hWAddr], ?_, ?_, ?_, ?_, ?_, hZA', ?_, hBFrame, hGLen, hGOther, hReport2⟩
                           · simpa [setHeap, replaceHeap, clearFailure] using hSV2
+                          · simp only [setHeap, replaceHeap, clearFailure]; omega
                           · simpa [setHeap, replaceHeap, clearFailure] using hReleasedStart
                           · simpa [setHeap, replaceHeap, clearFailure] using
                               hInv'.congr (t := { s' with released := a.host.runtime.heap.released }) rfl rfl
@@ -1893,9 +1912,10 @@ theorem operation_allocCtor_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv 
     · left
       obtain ⟨N, hTerm⟩ := hTerm
       refine ⟨N, fun fuel hle => ?_⟩
-      obtain ⟨out, st', hRun, rfl, hSV', hRelStart', hInv', hPA', hZA', hCap'⟩ := hTerm fuel hle
+      obtain ⟨out, st', hRun, rfl, hSV', hStartLe', hRelStart', hInv', hPA', hZA', hCap',
+        hFrame', hGLen', hGOther', hRep'⟩ := hTerm fuel hle
       refine ⟨_, st', hRun, by simp [one],
-        alloc.keep rel hSV' hRelStart' hInv' hPA' hZA' hCap'⟩
+        alloc.keep rel hSV' hStartLe' hRelStart' hInv' hPA' hZA' hCap' hFrame' hGLen' hGOther' hRep'⟩
     · right
       obtain ⟨N, hOom⟩ := hOom
       obtain ⟨hFull, hView⟩ := alloc.oom rel

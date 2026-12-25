@@ -2543,58 +2543,18 @@ inductive BoxFunctionSpec : BoxedScalarKind → AbiKind → Fir.Wasm.Function �
   | float32 : BoxFunctionSpec .float32 .object ResidentFloat.float32BoxFunction
   | float : BoxFunctionSpec .float .object ResidentFloat.boxFunction
 
-/-- Store relation interface for boxing operations in the linked binary
-(`StoreView start g` + `ZeroTail` + memory-cap + frontier/page invariants + OOM). -/
-structure BoxStoreRel {V : Type} (n : Wasm.Module) (R : Store Host → Store Unit → Prop)
-    (view : Store Unit → V) (full : Store Unit → Prop) (ends : Store Host → Prop)
-    (start g : Nat) : Prop where
-  store : ∀ {a b}, R a b → StoreView start g a b
-  startLe : heapBase ≤ start
-  cap : ∀ {a b}, R a b → b.mem.pages ≤ b.memoryCap n 0
-  frontierInv : ∀ {a b}, R a b → a.host.runtime.heap.FrontierInvariant
-  pageAligned : ∀ {a b}, R a b → a.host.runtime.heap.memory.size % wasmPageBytes = 0
-  above : ∀ {a b}, R a b → start ≤ a.host.runtime.heap.heapCursor ∧
-    ∀ blk ∈ a.host.runtime.heap.released, start ≤ blk.address.value
-  zeroTail : ∀ {a b}, R a b → ZeroTail b
-  clear : ∀ {a b}, R a b → R (clearFailure a) b
-  step : ∀ {a b s' rest b'}, R a b →
-    StoreView start g (setHeap (clearFailure a) s' rest) b' →
-    b'.mem.pages ≤ b.memoryCap n 0 →
-    s'.FrontierInvariant →
-    s'.memory.size % wasmPageBytes = 0 →
-    start ≤ s'.heapCursor →
-    (∀ blk ∈ rest, start ≤ blk.address.value) →
-    ZeroTail b' →
-    b'.globals.globals.length = b.globals.globals.length →
-    (∀ j ≠ g, b'.globals.globals[j]? = b.globals.globals[j]?) →
-    (∀ x, heapBase ≤ x → x < start → b'.mem.bytes x = b.mem.bytes x) →
-    R (setHeap (clearFailure a) s' rest) b'
-  oomFull : ∀ {a b}, R a b → full (setFrontierStore b g ResidentAllocator.oomFrontierMark)
-  oomView : ∀ {a b}, R a b → view (setFrontierStore b g ResidentAllocator.oomFrontierMark) = view b
-  /-- Non-OOM traps (the strict guard excludes ill-typed arguments, see
-  `Justified.box_scalar`, so this field can be derived). -/
-  nonOomTrap : ∀ {a b failure}, R a b →
-    (∀ req, failure ≠ .runtime (ConcreteError.ofMemory (.addressSpaceExhausted req)).toTrap) →
-    ¬ ends { clearFailure a with host := { (clearFailure a).host with failure? := some failure } }
-  refusal : ∀ a, ¬ ends (refused a)
-
-/-- Unified `Linking.Operation` for **all 9 emitted resident box functions**
-across **all 7 `BoxedScalarKind`s** (`.uint8`, `.uint16`, `.uint16` `.tagged`,
-`.uint32`, `.uint64`, `.uint64` `.object`, `.usize`, `.float32`, `.float`) under
-`CallGuard.strict.wrap (.box kind.abiKind resultKind) { boxFn .. with invoke := boxReuse kind }`.
-- For `.uint8` / `.uint16`, the strict guard supplies the `SpecValueRel` width
-  bound (`bits.toNat < 256` / `bits.toNat < 65536`; see `boxUInt8_mismatch_256`
-  and `boxUInt16_mismatch_65536`).
-- For all 5 heap-allocating kinds, no range is needed, and the
-  proof handles reuse, bump (preserving `final.mem.pages ≤ b.memoryCap n 0` and
-  `ZeroTail`), and OOM exhaustion uniformly via `FreeListsCode`. -/
+/-- All nine emitted boxing functions use the shared `Allocating` interface.
+The strict guard supplies the width bounds for `.uint8` and `.uint16` via
+`Justified.box_range`. The five heap-allocating kinds preserve the private
+report bytes and cache globals on reuse and bump. Trap classification uses
+the failure returned by `boxReuse`. -/
 theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
     {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
     {z : Shape} {k i allocIdx start g : Nat} {kind : BoxedScalarKind}
     {resultKind : AbiKind} {imp : ImportDecl}
     {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
-    (bsr : BoxStoreRel n R view full ends start g)
+    (alloc : Allocating n R view full ends start g)
     (spec : BoxFunctionSpec kind resultKind f)
     (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
     (hAllocIdx : kind.allowsTaggedRepresentation = false →
@@ -2649,9 +2609,9 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                       have hU32 : UInt32.size = 4294967296 := rfl
                       apply UInt32.toNat_inj.mp
                       rw [UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt hLt]
-                  have sv := bsr.store rel
+                  have sv := alloc.store rel
                   have hBaseF : heapBase ≤ a.host.runtime.heap.heapCursor :=
-                    Nat.le_trans bsr.startLe (bsr.above rel).1
+                    Nat.le_trans alloc.startBase (alloc.startLe rel)
                   have hHere := atFrontier_of_storeView sv hBaseF
                   have hPagesPos : 0 < b.mem.pages := by
                     have := Nat.le_trans hHere.base hHere.inside
@@ -2690,7 +2650,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                       subst hSt
                       exact ⟨out, st,
                         by simpa [BoxedScalar.lane, physicalOfLane, Word32.ofUInt32, UInt32.ofNat_toNat] using hRun,
-                        by simp [hOut, hWord, resultsLen], bsr.clear rel⟩
+                        by simp [hOut, hWord, resultsLen], alloc.clear rel⟩
                   | uint16 =>
                       cases scalar <;> simp [BoxedScalar.kind] at hKindEq
                       rename_i v
@@ -2724,7 +2684,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                       subst hSt
                       exact ⟨out, st,
                         by simpa [BoxedScalar.lane, physicalOfLane, Word32.ofUInt32, UInt32.ofNat_toNat] using hRun,
-                        by simp [hOut, hWord, resultsLen], bsr.clear rel⟩
+                        by simp [hOut, hWord, resultsLen], alloc.clear rel⟩
                   | uint16Tagged =>
                       cases scalar <;> simp [BoxedScalar.kind] at hKindEq
                       rename_i v
@@ -2758,7 +2718,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                       subst hSt
                       exact ⟨out, st,
                         by simpa [BoxedScalar.lane, physicalOfLane, Word32.ofUInt32, UInt32.ofNat_toNat] using hRun,
-                        by simp [hOut, hWord, resultsLen], bsr.clear rel⟩
+                        by simp [hOut, hWord, resultsLen], alloc.clear rel⟩
                   | uint32 | uint64 | uint64Object | usize | float32 | float =>
                       have hHeap : scalar.kind.allowsTaggedRepresentation = false := by
                         rw [hKindEq]; rfl
@@ -2793,8 +2753,8 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                         ⟨_, _, fuelOom, hOom⟩
                       · -- Reuse
                         obtain ⟨s', hAlloc', hSv', hS'F, hRestAbove, hZero', hRep⟩ :=
-                          storeView_box_reuse sv hHeap bsr.startLe (bsr.above rel).2
-                            (bsr.frontierInv rel) (bsr.zeroTail rel) hTake hPlace hLists1
+                          storeView_box_reuse sv hHeap alloc.startBase (alloc.releasedAbove rel)
+                            (alloc.frontier rel) (alloc.zeroTail rel) hTake hPlace hLists1
                         have hS'Page : s'.memory.size % wasmPageBytes = 0 := by
                           have hEqSz : s'.memory.size = a.host.runtime.heap.memory.size := by
                             obtain ⟨t0, hB0, hC0, _, _⟩ := boxScalar_initial_heap scalar hHeap
@@ -2805,7 +2765,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                             rw [hTake] at hAlloc'
                             cases hAlloc'
                             exact LinearMemory.paste_size ..
-                          rw [hEqSz]; exact bsr.pageAligned rel
+                          rw [hEqSz]; exact alloc.pageAlign rel
                         have hS'Front : start ≤ s'.heapCursor := by
                           have hEqCur : s'.heapCursor = a.host.runtime.heap.heapCursor := by
                             obtain ⟨t0, hB0, hC0, _, _⟩ := boxScalar_initial_heap scalar hHeap
@@ -2816,15 +2776,18 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                             rw [hTake] at hAlloc'
                             cases hAlloc'
                             rfl
-                          rw [hEqCur]; exact (bsr.above rel).1
-                        have hCap' : (writeBoxBytes (b.mem.write32 place val)
-                            (UInt32.ofNat blk.address.value) scalar).pages ≤ b.memoryCap n 0 := by
+                          rw [hEqCur]; exact alloc.startLe rel
+                        let mem' := writeBoxBytes (b.mem.write32 place val)
+                          (UInt32.ofNat blk.address.value) scalar
+                        have hCap' : mem'.pages ≤
+                            ({ b with mem := mem' } : Store Unit).memoryCap n 0 := by
                           rw [writeBoxBytes_pages, ResidentMemoryRel.write32_pages]
-                          exact bsr.cap rel
+                          exact alloc.cap rel
                         rw [hAlloc'] at hAlloc
                         cases hAlloc
-                        have hRel' := bsr.step rel hSv' hCap' hS'F hS'Page hS'Front hRestAbove hZero'
-                          rfl (fun _ _ => rfl) hRep
+                        have hRel' := alloc.keep rel hSv' hS'Front hRestAbove
+                          ⟨hS'F.cursorAligned, hS'F.cursorInBounds, hS'F.unusedZero⟩
+                          hS'Page hZero' hCap' rfl rfl (fun _ _ => rfl) hRep
                         left
                         obtain ⟨N, hN⟩ := hRun
                         refine ⟨N, fun fuel hle => ?_⟩
@@ -2833,28 +2796,27 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                         exact ⟨out, _, hR, by simp [hOutEq, resultsLen], hRel'⟩
                       · -- Bump
                         obtain ⟨s', hLt, hAlloc', hSv', hS'F, hS'Page, hFront', hZero', hRep⟩ :=
-                          storeView_box_bump sv hHeap bsr.startLe (bsr.above rel).1
-                            (bsr.frontierInv rel) (bsr.pageAligned rel) (bsr.zeroTail rel) hNone hFits
-                        have hCap' : (writeBoxBytes (bumped b g (a.host.runtime.heap.heapCursor + 40)).mem
-                            (UInt32.ofNat a.host.runtime.heap.heapCursor) scalar).pages ≤ b.memoryCap n 0 := by
+                          storeView_box_bump sv hHeap alloc.startBase (alloc.startLe rel)
+                            (alloc.frontier rel) (alloc.pageAlign rel) (alloc.zeroTail rel) hNone hFits
+                        let b1 := bumped b g (a.host.runtime.heap.heapCursor + 40)
+                        let mem' := writeBoxBytes b1.mem
+                          (UInt32.ofNat a.host.runtime.heap.heapCursor) scalar
+                        have hCap' : mem'.pages ≤
+                            ({ b1 with mem := mem' } : Store Unit).memoryCap n 0 := by
                           rw [writeBoxBytes_pages]
                           change max b.mem.pages (pagesFor (a.host.runtime.heap.heapCursor + 40)) ≤ b.memoryCap n 0
-                          have hCapB := bsr.cap rel
+                          have hCapB := alloc.cap rel
                           have hMaxEq : max b.mem.pages (b.memoryCap n 0) = b.memoryCap n 0 :=
                             Nat.max_eq_right hCapB
                           rw [hMaxEq] at hCapBump
                           exact Nat.max_le.mpr ⟨hCapB, hCapBump⟩
                         rw [hAlloc'] at hAlloc
                         cases hAlloc
-                        have hGLen : (bumped b g (a.host.runtime.heap.heapCursor + 40)).globals.globals.length =
-                            b.globals.globals.length := by
-                          simp [bumped, setFrontierStore]
-                        have hGOther : ∀ j ≠ g,
-                            (bumped b g (a.host.runtime.heap.heapCursor + 40)).globals.globals[j]? =
-                            b.globals.globals[j]? := fun j hj => by
-                          simp [bumped, setFrontierStore, List.getElem?_set_ne hj.symm]
-                        have hRel' := bsr.step rel hSv' hCap' hS'F hS'Page hFront' (bsr.above rel).2
-                          hZero' hGLen hGOther hRep
+                        obtain ⟨hBFrame, hGLen, hGOther⟩ :=
+                          bumped_globals_frame b g (a.host.runtime.heap.heapCursor + 40) mem'
+                        have hRel' := alloc.keep rel hSv' hFront' (alloc.releasedAbove rel)
+                          ⟨hS'F.cursorAligned, hS'F.cursorInBounds, hS'F.unusedZero⟩
+                          hS'Page hZero' hCap' hBFrame hGLen hGOther hRep
                         left
                         obtain ⟨N, hN⟩ := hRun
                         refine ⟨N, fun fuel hle => ?_⟩
@@ -2863,14 +2825,14 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                         exact ⟨out, _, hR, by simp [hOutEq, resultsLen], hRel'⟩
                       · -- OOM (linked module ran out of memory first)
                         right
+                        obtain ⟨hFull, hView⟩ := alloc.oom rel
                         exact ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
-                          "unreachable", hOom fuelOom (Nat.le_refl _),
-                          bsr.oomFull rel, bsr.oomView rel⟩
+                          "unreachable", hOom fuelOom (Nat.le_refl _), hFull, hView⟩
     | [] | _ :: _ :: _ => simp [boxReuse, trap] at ran
   · -- Traps branch
     intro a a' b args tail msg rel ran ended
     rcases strict_trap ran with rfl | ⟨_, ran⟩
-    · exact absurd ended (bsr.refusal a)
+    · exact absurd ended (alloc.not_ends_refused a)
     · match args with
       | [physical] =>
           simp only [boxReuse] at ran
@@ -2878,9 +2840,15 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
           | error failure =>
               simp only [hDec, trap, Wasm.HostResult.Trap.injEq] at ran
               obtain ⟨rfl, _⟩ := ran
-              refine absurd ended (bsr.nonOomTrap rel fun req hEq => ?_)
-              subst hEq
-              cases kind <;> cases physical <;> simp [decodeBoxedScalar] at hDec
+              -- `decodeBoxedScalar` only produces `.laneMismatch`, never OOM
+              have hNotOom :
+                  (∀ req, failure ≠ .runtime (.target (.memory (.addressSpaceExhausted req)))) ∧
+                  (∀ w, failure ≠ .runtime (.target (.hostExhausted w))) := by
+                cases kind <;> cases physical <;> simp [decodeBoxedScalar] at hDec <;>
+                  subst hDec <;> exact ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
+              rcases alloc.endsIsOom ended with ⟨req, hEq⟩ | ⟨w, hEq⟩
+              · simp only [Option.some.injEq] at hEq; exact absurd hEq (hNotOom.1 req)
+              · simp only [Option.some.injEq] at hEq; exact absurd hEq (hNotOom.2 w)
           | ok scalar =>
               simp only [hDec] at ran
               unfold allocStep at ran
@@ -2894,11 +2862,12 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                   have hKindEq : scalar.kind = kind := by
                     cases kind <;> cases physical <;> simp [decodeBoxedScalar] at hDec <;>
                       subst hDec <;> rfl
-                  have sv := bsr.store rel
+                  have sv := alloc.store rel
                   have hBaseF : heapBase ≤ a.host.runtime.heap.heapCursor :=
-                    Nat.le_trans bsr.startLe (bsr.above rel).1
+                    Nat.le_trans alloc.startBase (alloc.startLe rel)
                   have hHere := atFrontier_of_storeView sv hBaseF
-                  -- Only `addressSpaceExhausted` can satisfy `ends` (impossible for tagged kinds!)
+                  -- For tagged kinds, `allocateIn (boxScalar · scalar)` never fails;
+                  -- for heap kinds, failure forces the linked OOM branch.
                   cases spec with
                   | uint8 =>
                       cases scalar <;> simp [BoxedScalar.kind] at hKindEq
@@ -2945,21 +2914,21 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                         ⟨_, _, fuelOom, hOom⟩
                       · -- Reuse always succeeds on host -> contradicts `hAlloc = error`!
                         obtain ⟨s', hAlloc', _⟩ :=
-                          storeView_box_reuse sv hHeap bsr.startLe (bsr.above rel).2
-                            (bsr.frontierInv rel) (bsr.zeroTail rel) hTake hPlace hLists1
+                          storeView_box_reuse sv hHeap alloc.startBase (alloc.releasedAbove rel)
+                            (alloc.frontier rel) (alloc.zeroTail rel) hTake hPlace hLists1
                         rw [hAlloc'] at hAlloc; cases hAlloc
                       · -- Bump with `frontier + 40 < UInt32.size` always succeeds on host -> contradicts `hAlloc = error`!
                         obtain ⟨s', hLt, hAlloc', _⟩ :=
-                          storeView_box_bump sv hHeap bsr.startLe (bsr.above rel).1
-                            (bsr.frontierInv rel) (bsr.pageAligned rel) (bsr.zeroTail rel) hNone hFits
+                          storeView_box_bump sv hHeap alloc.startBase (alloc.startLe rel)
+                            (alloc.frontier rel) (alloc.pageAlign rel) (alloc.zeroTail rel) hNone hFits
                         rw [hAlloc'] at hAlloc; cases hAlloc
                       · -- OOM on target!
+                        obtain ⟨hFull, hView⟩ := alloc.oom rel
                         exact ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
-                          "unreachable", hOom fuelOom (Nat.le_refl _),
-                          bsr.oomFull rel, bsr.oomView rel⟩
+                          "unreachable", hOom fuelOom (Nat.le_refl _), hFull, hView⟩
       | [] | _ :: _ :: _ =>
           simp only [boxReuse, trap, Wasm.HostResult.Trap.injEq] at ran
           obtain ⟨rfl, _⟩ := ran
-          exact absurd ended (bsr.nonOomTrap rel (fun req hEq => by cases hEq))
+          rcases alloc.endsIsOom ended with ⟨_, hEq⟩ | ⟨_, hEq⟩ <;> simp at hEq
 
 end FirTalos.Linking
