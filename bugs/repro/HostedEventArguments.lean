@@ -11,10 +11,9 @@ Regression for `FIR-BUG-hosted-event-loses-arguments` and `isPanicCore` metadata
    and public string arguments at the same address (`1024`) with unchanged world (`0`).
 2. `ExternalTypes`, `ExternalOperation`, `ConcreteExternalRequest`, and
    `ConcreteExternalEvent` carry `isPanicCore : Bool` computed at `Fir.Wasm.externalImport`
-   via `Spec.isPanicCore`, so ONE single module-independent `HostServices`
-   (`unifiedHostedServices`) simultaneously satisfies `PanicCoreReporterLaw` and
-   `OrdinaryExternalServiceLaw` even when two modules assign the exact same
-   declaration name different `@[extern ...]` attributes (`same_name_distinct_attribute_guard`).
+   via `Spec.isPanicCore`. The same observer can handle two declarations with
+   one name and different external attributes. The lemmas below exercise
+   panic reporting, successful ordinary replies and concrete failure tags.
 -/
 
 set_option autoImplicit false
@@ -238,10 +237,9 @@ theorem public_service_distinguishes_same_address (tables : ClosureTables)
   intro hEq
   exact hNe (Option.some.inj hEq)
 
-/-- Module-independent unified `HostServices` dispatching on `req.isPanicCore` / `e.isPanicCore`.
-Handles panicCore reporting (retain default + release message + decode `e.heapBefore`),
-collision-free ordinary oracle replies (`.ok`, `.refuse`, `.panic`, `.exhausted`),
-and `OrdinaryTraps`-compatible trap classification in ONE single `HostServices`! -/
+/-- The same host dispatches both kinds of request. The reporter reads
+the pre-call heap. The ordinary path replays the oracle on the original
+arguments and world. -/
 def unifiedHostedServices (tables : ClosureTables) : HostServices where
   externals tgt := {
     call := fun req runtime =>
@@ -316,9 +314,7 @@ theorem unified_panic_reporter_step (tables : ClosureTables) (tgt : TargetOracle
   · simp [unifiedHostedServices, ConcreteExternalRequest.event, hFlag, hArgs, hRead,
       fromUTF8?_stringUtf8Bytes]
 
-/-- `unifiedHostedServices` satisfies the ordinary external service law for every
-request tagged with `req.isPanicCore = false` (including collision-free `.panic`
-vs `.exhausted` trap classification!). -/
+/-- An ordinary successful call can be replayed from its event alone. -/
 theorem unified_ordinary_ok_step (tables : ClosureTables) (tgt : TargetOracle)
     (req : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
     (value : ConcreteValue) (heap : MemoryState) (world : Nat) (obs : Option Observed)
@@ -331,12 +327,27 @@ theorem unified_ordinary_ok_step (tables : ClosureTables) (tgt : TargetOracle)
       (req.event runtime.heap runtime.world value.toLaneValue world) = obs := by
   simp [unifiedHostedServices, ExternalOracleReply, ConcreteExternalRequest.event, hFlag, hReply]
 
-/-- Same-name distinct-attribute guard: two declarations with the EXACT SAME name
-`sameName` — one carrying `@[extern "lean_panic_fn_borrowed"]` and one carrying
-`@[extern "my_ordinary_c_fn"]` — lower through `Fir.Wasm.externalImport` to
-`isPanicCore = true` and `isPanicCore = false` respectively, so ONE single
-`unifiedHostedServices tables` simultaneously serves the panicCore protocol on
-the first module and the ordinary oracle protocol on the second module! -/
+/-- The concrete call preserves the difference between an ordinary panic,
+a refusal and an exhausted oracle, even if all strings coincide. This checks
+the service's failure encoding. Trap classification is a separate step. -/
+theorem unified_ordinary_failure_steps (tables : ClosureTables) (tgt : TargetOracle)
+    (req : ConcreteExternalRequest) (runtime : ConcreteRuntimeState)
+    (hFlag : req.isPanicCore = false) :
+    let reply := ExternalOracleReply tgt req runtime
+    let called := ((unifiedHostedServices tables).externals tgt).call req runtime
+    (∀ reason, reply = .refuse reason →
+      called = .error (.source (.externalFailure req.name reason))) ∧
+    (∀ message, reply = .panic message →
+      called = .error (.source (.malformed message))) ∧
+    (∀ witness, reply = .exhausted witness →
+      called = .error (.target (.addressSpaceExhausted
+        (runtime.heap.heapCursor + wordModulus + 1)))) := by
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩ <;> intro _ hReply <;>
+    simp [unifiedHostedServices, hFlag, hReply]
+
+/-- The declaration name alone cannot distinguish the two protocols.
+The production ABI classifier preserves the relevant external attribute. -/
 theorem same_name_distinct_attribute_guard (tables : ClosureTables) (tgt : TargetOracle) :
     let sameName : Name := `sameNameExtern
     let objExpr : Expr := Lean.Compiler.LCNF.ImpureType.tobject
@@ -435,4 +446,5 @@ theorem same_name_distinct_attribute_guard (tables : ClosureTables) (tgt : Targe
 #print axioms public_service_distinguishes_same_address
 #print axioms unified_panic_reporter_step
 #print axioms unified_ordinary_ok_step
+#print axioms unified_ordinary_failure_steps
 #print axioms same_name_distinct_attribute_guard
