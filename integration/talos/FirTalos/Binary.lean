@@ -13,6 +13,8 @@ import FirTalos.Binary.Endless
 import FirTalos.Binary.EndlessTransport
 import FirTalos.Binary.Linking
 import FirTalos.Binary.LinkedRuns
+
+import FirTalos.Binary.BinaryNamesPass
 import FirTalos.Binary.BinaryModel
 import FirTalos.Binary.BinaryModelProbes
 import FirTalos.Binary.BinaryPureBridge
