@@ -1764,7 +1764,7 @@ theorem GeneralDirectProgram.internalFuncEntry {mod : Spec.Module}
 
 /-! ## 4. Zero-Obligation Instantiation for `GeneralDirectProgram` -/
 
-/-- For any `GeneralDirectProgram`, EVERY ONE of the 9 open step fields in
+/-- For any `GeneralDirectProgram`, all remaining step fields in
 `OpenStepObligations` discharges unconditionally to `False`! -/
 noncomputable def GeneralDirectProgram.openObligations
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -1856,47 +1856,7 @@ noncomputable def GeneralDirectProgram.openObligations
             rw [hVal] at v; cases v
         | read k _ => cases k <;> (rw [hVal] at *; cases ‹_ = _›)
         | persistent skip _ => cases skip
-      erasedCoercion := fun st hGuard => by
-        have hB := hBodyOf st
-        rcases hGuard with ⟨d, tail, hBody, hTy, hForm⟩ | ⟨j, args, jc, i, p, a, hBody, _, hP, hA, hPTy, hArgNe⟩
-        · rw [hBody] at hB
-          cases hB with
-          | enumCtor v _ hKept _ =>
-              exact False.elim ((hKept .erased hTy).1 rfl)
-          | box v hKept _ =>
-              exact False.elim ((hKept .erased hTy).1 rfl)
-          | read k _ =>
-              cases k with
-              | object _ _ rhs hKept => exact False.elim ((hKept .erased hTy).1 rfl)
-              | usize _ _ rhs | scalar _ _ _ rhs _ | unbox _ rhs _ | shared _ rhs =>
-                  rcases hForm with ⟨_, _, v, _⟩ | ⟨_, _, v⟩ | ⟨_, _, v⟩ <;> (rw [rhs] at v; cases v)
-          | refCtor v hRef _ =>
-              rcases hForm with ⟨_, _, v2, hNotRef⟩ | ⟨_, _, v2⟩ | ⟨_, _, v2⟩
-              · rw [v] at v2; cases v2; rw [hRef] at hNotRef; cases hNotRef
-              · rw [v] at v2; cases v2
-              · rw [v] at v2; cases v2
-          | erased v _ | literal v _ _ | directCall v _ _ _ _ _ _ _ =>
-              rcases hForm with ⟨_, _, v2, _⟩ | ⟨_, _, v2⟩ | ⟨_, _, v2⟩ <;> (rw [v] at v2; cases v2)
-          | persistent skip _ => cases skip
-        · obtain ⟨k, hJpSub⟩ := st.labelStack.join_subCode ‹st.sc.joins.lookup j = some jc›
-          rcases fragment st.decl st.declMem with ⟨_, _, b, hC, hBRoot⟩ | ⟨_, hExt⟩
-          · rw [st.declCode] at hC; cases hC
-            have hJpB := hBRoot.of_subCode hJpSub
-            cases hJpB with
-            | jp hNoEr _ _ =>
-                have hPMem : p ∈ jc.decl.params.toList := by
-                  simpa using Array.mem_of_getElem? hP
-                exact False.elim (hNoEr p hPMem hPTy)
-            | persistent skip _ => cases skip
-          · rw [st.declCode] at hExt; cases hExt
-      customFrameReturn := fun _ _ _ hCF => False.elim hCF
-      erasedOrVoidReturn := fun st _ _ hBad => by
-        rcases fragment st.decl st.declMem with ⟨_, ⟨ty, hTy, hE, hV⟩, _, _, _⟩ | ⟨_, hExt⟩
-        · rw [st.declTy] at hTy; cases hTy
-          rcases hBad with hEqE | hEqV
-          · exact False.elim (hE hEqE)
-          · exact False.elim (hV hEqV)
-        · rw [st.declCode] at hExt; cases hExt }
+      customFrameReturn := fun _ _ _ hCF => False.elim hCF }
 
 private theorem generalDirect_initAndObs
     {mod : Spec.Module} {entries : Array Name} {entry : Name}

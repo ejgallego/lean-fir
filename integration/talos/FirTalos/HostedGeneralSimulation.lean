@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedGeneralErasure
 import FirTalos.HostedGeneralSimulationHelpers
 import FirTalos.HostedCacheView
 import FirTalos.HostedReadControl
@@ -12,8 +13,8 @@ arbitrary `LCNF.Code .impure` bodies, and arbitrary call stacks
 (`List (Spec.Frame .bits32)` ↔ `List StructuredWasmFrame`) on the concrete Talos
 structured hosted machine (`hostedModel services`).
 
-### Discharged directly inside `general_step` (ZERO open premises):
-- `.return` (top-level return AND multi-frame `.bind` callee return for non-erased/non-void results)
+### Cases proved in the step theorem
+- All checked returns at top level and through direct call frames, including erased and void results
 - `.unreach` (discharged via `.sourceFault` — NO `NoFault` / `checkOwnership` needed!)
 - `.let` for:
   - `.lit` (all 5 scalar literal families: `uint8`, `uint16`, `uint32`, `uint64`, `usize`)
@@ -28,22 +29,20 @@ structured hosted machine (`hostedModel services`).
 - `.cases` (`scalarUInt8` and `objectTag` via `getTag`, arbitrary normalized arms)
 - `.jp` and `.jmp` (direct `.block`/`.br` join-point lowering & parameter transfer!)
 
-### Minimal typed `OpenStepObligations` (9 open step fields — ONLY remaining unproved forms):
+### Remaining semantic cases
 1. `runtimeLiteral`: `.let` with `.lit (.nat _)` / `.lit (.str _)`
 2. `partialApply`: `.let` with `.pap f args` (compatible with `CodeImage.advance_pap`)
 3. `closureApply`: `.let` with `.fvar x args` (compatible with `CodeImage.advanceUnder`/`advanceSaturated`)
 4. `cachedCall`: `.let` with nullary `.fap callee #[]` (compatible with `CodeImage.advanceCacheHit`/`advanceCacheMiss`)
 5. `externalCall`: `.let` with `.fap callee args` targeting `.extern attr` (`oracle`/`PrimitiveTable`/`panicCore`)
 6. `internalCallFallback`: nonempty `.code` `.fap` outside direct regular `GeneralInternalFuncEntry`
-7. `erasedCoercion`: degenerate `.erased`-typed let/jump coercing a non-erased value
-8. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
-9. `erasedOrVoidReturn`: `.return` from a function whose declared result type is `.erased` or `.void`
+7. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
 
 ### Architectural alignment (v3 — Claude review + Astra integration):
 - **Pre-tail-call base theorem (`general_refines_artifact`):** `general_refines_artifact`
   (proved on raw pre-tail-call `(art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)`,
-  WITHOUT assuming a second `CompiledArtifact` exists!) is the real base theorem that composes
-  directly with `TailCallRefinement` (already on `main`) and `ExportRoutingRefinement`!
+  without assuming a second `CompiledArtifact` exists). Relating this run to a compiled
+  export also requires composition of tail-call elimination and cached-export routing.
 - **Two-run `general_meetsContract` (NO `oracleAgree` in `SimStateRel`!):**
   - Run 1 runs on the caller's `oracle` (possibly non-frugal) to prove `ArtifactRefines`
     (using `GenuineCaches mod oracle input.rt` and `CacheView.result`).
@@ -60,24 +59,24 @@ structured hosted machine (`hostedModel services`).
 - **No `simpleGround` in this simulation (`NoSimpleGround mod`):**
   On a second use of a heap ground constant, `Spec` allocates a second live cell while Wasm shares
   one cached object (violating `HeapRel.disjoint`). `simpleGround` is therefore excluded here via the
-  explicit named premise `NoSimpleGround mod` and reduced to `closedLazy` by a separate source-only theorem.
+  premise `NoSimpleGround mod`. Ground initializers can also have observable effects.
+  See `bugs/FIR-BUG-wasm-none-ground-repeat-io.md`.
 - **Optional observation filtering (`HostServices.observe : TargetOracle → ConcreteExternalEvent → Option Observed`):**
   Matches `filterMapEvents`, `filterMap_tracePrefix`, `filterMapEvents_matchesPrefix`,
   `filterMapEvents_reacts`, `filterMapEvents_silent`, `pathEmits_observed`, and `HiddenTail.stable`.
 - **Tier-1 `Accepted` support (`.sourceFault` + automatic `owned_return_of_accepted_any`):**
   `general_step`, `general_behavior`, `general_refines_artifact`, `general_artifactRefines`, and
-  `general_validCutIsReal` require ONLY `Accepted` (ZERO `NoFault` / `checkOwnership` and ZERO
-  external `ownedReturn` hypothesis!), matching source faults via `Behavior.MatchesWrongPrefix`.
+  `general_validCutIsReal` use the Tier-1 checker. They do not require a separate
+  strict ownership check or an external return-ownership proof.
 
 ### Main public theorems:
 1. `general_step`: single-step simulation (6 outcomes including `.sourceFault`) over arbitrary `Code`
-   and arbitrary call/label stacks, under `Accepted` alone.
+   and arbitrary call/label stacks, given `Accepted`, a related state and the open cases.
 2. `general_behavior`: 6-way behavioral correspondence (`terminates`, `definedFail`, `exhausted`,
    `silentDiverges`, `reacts`, `sourceFault`) over arbitrary traces, worlds, and `CacheView`.
 3. `owned_return_of_accepted_any`: unconditional closed `Spec.noSlots` return ownership for EVERY
    Tier-1 `Accepted` entry (regular, `simpleGround`, and `closedLazy`).
-4. `general_refines_artifact`: **the pre-tail-call base theorem** composing with `TailCallRefinement`
-   and `ExportRoutingRefinement` under `Accepted` alone.
+4. `general_refines_artifact`: the pre-tail-call base theorem for a supplied entry relation.
 5. `general_artifactRefines`, `general_noExhaustion`, `general_validCutIsReal`: component theorems
    for `ArtifactRefines`, frugal `NoExhaustion`, and `ValidCutIsReal`.
 6. `general_meetsContract` (two-run) & `general_meetsContract_of_checkOwnership`: universally
@@ -478,10 +477,9 @@ theorem GeneralFrameStackRel.mono {mod art caches closureCands CustomFrame
 /-! ## 3. General Simulation Invariant (`SimStateRel`) -/
 
 /-- Explicit module premise excluding `simpleGround` declarations from the
-general hosted simulation (`simpleGround` is reduced to `closedLazy` by a
-separate source-only theorem; on a second use of a heap ground constant, `Spec`
-allocates a second live cell while Wasm shares one cached object, violating
-`HeapRel.disjoint`). -/
+general hosted simulation. On a second use of a heap ground constant, `Spec`
+can allocate a second live cell while Wasm shares one cached object, violating
+`HeapRel.disjoint`. -/
 def NoSimpleGround (mod : Spec.Module) : Prop :=
   ∀ d ∈ mod.program.decls, (mod.metaOf d.name).initClass ≠ .simpleGround
 
@@ -703,12 +701,8 @@ inductive GeneralStepOutcome
       (hProg : st.time < st'.time ∨ sizeOf st'.body < sizeOf st.body) :
       GeneralStepOutcome st
 
-/-- Minimal, typed open step obligations covering ONLY the 9 instruction/call/frame
-forms not yet wired on `main`. Every already-proved instruction (`.return` for kept
-results, `.unreach`, scalar `.lit`, `.erased`, immediate & heap `.ctor`,
-`.oproj`/`.uproj`/`.sproj`/`.unbox`/`.isShared`, `.box`, internal regular direct `.fap`,
-`.reset`/`.reuse`, `.inc`/`.dec`, `.del`/`.oset`/`.uset`/`.sset`/`.setTag`, `.cases`,
-`.jp`/`.jmp`) is discharged directly inside `general_step`! -/
+/-- Semantic cases still needed by the general step theorem. The lookup table
+and frame extension law are shared inputs to the other cases. -/
 structure OpenStepObligations
     (mod : Spec.Module) (entry : Name) (art : HostedArtifact)
     (tables : ClosureTables) (hosts : FirTalos.Concrete.ResolvedHosts)
@@ -780,34 +774,15 @@ structure OpenStepObligations
         (∃ (i : Nat) (p : Spec.Param) (a : Spec.Arg), calleeDecl.params[i]? = some p ∧ args[i]? = some a ∧
           ImpureType.ofExpr? p.type = some .erased ∧ st.sc.arg a ≠ .ok .erased)) →
       Nonempty (GeneralStepOutcome st)
-  /-- 7. Degenerate `.erased`-typed let/jump coercion (where `Spec.checkedValue` overwrites
-      a tagged value with `.erased`). -/
-  erasedCoercion :
-    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial),
-      ((∃ d tail, st.body = .let d tail ∧ ImpureType.ofExpr? d.type = some .erased ∧
-          ((∃ info raw, d.value = .ctor info raw ∧ info.isRef = false) ∨
-           (∃ i x, d.value = .oproj i x) ∨
-           (∃ ty x, d.value = .box ty x))) ∨
-       (∃ j args jc, ∃ (i : Nat) (p : Spec.Param) (a : Spec.Arg),
-          st.body = .jmp j args ∧ st.sc.joins.lookup j = some jc ∧
-          jc.decl.params[i]? = some p ∧ args[i]? = some a ∧
-          ImpureType.ofExpr? p.type = some .erased ∧ st.sc.arg a ≠ .ok .erased)) →
-      Nonempty (GeneralStepOutcome st)
-  /-- 8. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
+
+  /-- 7. Return into a non-`.bind` custom stack frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`). -/
   customFrameReturn :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
       (x : FVarId),
       st.body = .return x → CustomFrame st.sFrames st.restWasm st.am st.retKind →
       Nonempty (GeneralStepOutcome st)
-  /-- 9. Return from a function whose declared result type is `.erased` or `.void`. -/
-  erasedOrVoidReturn :
-    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
-        CustomFrame budgetGuard input init am0 initial)
-      (x : FVarId),
-      st.body = .return x → (st.resTy = .erased ∨ st.resTy = .void) →
-      Nonempty (GeneralStepOutcome st)
+
 
 /-! ## 5. Hygiene & Oracle-Agreement Preservation Lemmas -/
 
@@ -1342,12 +1317,8 @@ private theorem check_update_tail_gen {g : Spec.Check.Context} :
 
 /-! ## 6. General Single-Step Simulation Theorem (`general_step`) -/
 
-/-- **Hosted Wave 5 core step theorem (`general_step`):**
-Every matched `SimStateRel` over arbitrary `LCNF.Code .impure` and arbitrary
-call/label stacks takes one verified step into `topReturn`, `definedFail`,
-`exhaustion`, `sourceFault`, or `next`, under `Accepted` alone (ZERO `NoFault` /
-`checkOwnership`!), discharging EVERY proved instruction directly and delegating
-ONLY the remaining 9 open forms to `OpenStepObligations`. -/
+/-- Progress, a source fault, a target cut or a final result for one reached
+state. The checker supplies representation facts along this same source run. -/
 theorem general_step
     {mod : Spec.Module} {entry : Name}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -1388,130 +1359,112 @@ theorem general_step
         labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld, cachesRel,
         genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
       dsimp only at hBody; subst body
-      by_cases hResKept : resTy ≠ .erased ∧ resTy ≠ .void
-      · have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-            ⟨.code sc (.return x), sFrames, rt⟩ = .inr next) ∨
-            Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-              (Spec.start mod entry input.args input.rt) (n + 1) = .inl (.goesWrong rt.trace) := by
-          apply progress_of_runCode_or_fault sourceAt
-          dsimp only [Spec.runCode]
-          refine noFail_bind (noFail_need _) fun v => ?_
-          cases sc.result with
-          | none => exact noFail_pure _
-          | some t => exact noFail_bind (noFail_checkedValue v t) fun _ => noFail_pure _
-        rcases hProg with ⟨next, hStep⟩ | hFault
-        · have hRetInfo : ∃ v, sc.get x = .ok v ∧
-              v.matchesType resTy = true ∧
-              next = ⟨.ret v, sFrames, rt⟩ := by
-            have hRun : Spec.advance mod (Spec.stickyRcPolicy .bits32) oracle
-                ⟨.code sc (.return x), sFrames, rt⟩ = .ok (.inr next) := by
-              unfold Spec.step at hStep; split at hStep <;> cases hStep; assumption
-            simp only [Spec.advance, Spec.runCode] at hRun
-            obtain ⟨_, hRun, hDone⟩ := bind_success hRun; cases hDone
-            obtain ⟨v, hGet, hRun⟩ := bind_success hRun
-            rw [resEq] at hRun
-            have hCond : (resTy == .erased || resTy == .void) = false := by
-              cases hR : resTy <;>
-                first | exact False.elim (hResKept.1 hR) | exact False.elim (hResKept.2 hR) | rfl
-            simp only [Spec.checkedValue, hCond, Bool.false_eq_true, ↓reduceIte] at hRun
-            obtain ⟨_, hCheck, hRun⟩ := bind_success hRun
-            obtain ⟨_, hEns, hCheck⟩ := bind_success hCheck
-            cases hCheck; cases hRun
-            have hMatch : v.matchesType resTy = true := by
-              unfold Spec.ensure at hEns; split at hEns <;> simp_all
-            exact ⟨v, hGet, hMatch, rfl⟩
-          obtain ⟨v, hGet, hVMatches, hNextEq⟩ := hRetInfo
-          obtain ⟨c, hLocC, hValRel⟩ := image.reads trivial hGet
-          obtain ⟨xIdx, hXSlot, hXPhys⟩ := image.physical hLocC
-          have hCodeRet : code = [.localGet x, .ret] := return_compiled compiled
-          have hProgRet : prog = [.localGet xIdx, .ret] := return_adapted (hCodeRet ▸ emitted) hXSlot
-          have hAtRet1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-              (Spec.start mod entry input.args input.rt) (n + 1) =
-              .inr ⟨.ret v, sFrames, rt⟩ := by
-            rw [Spec.atTime, sourceAt]; dsimp only; rw [hStep, hNextEq]
-          cases stackRel with
-          | nil =>
+      have hFixed : Spec.RC.ReturnFixed sc x :=
+        checked_representation (input := input) accepted entryArgs owned admissible sourceAt
+      have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+          ⟨.code sc (.return x), sFrames, rt⟩ = .inr next) ∨
+          Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+            (Spec.start mod entry input.args input.rt) (n + 1) = .inl (.goesWrong rt.trace) := by
+        apply progress_of_runCode_or_fault sourceAt
+        dsimp only [Spec.runCode]
+        refine noFail_bind (noFail_need _) fun v => ?_
+        cases sc.result with
+        | none => exact noFail_pure _
+        | some t => exact noFail_bind (noFail_checkedValue v t) fun _ => noFail_pure _
+      rcases hProg with ⟨next, hStep⟩ | hFault
+      · have hRetInfo : ∃ v, sc.get x = .ok v ∧
+            v.matchesType resTy = true ∧
+            next = ⟨.ret v, sFrames, rt⟩ := by
+          have hRun : Spec.advance mod (Spec.stickyRcPolicy .bits32) oracle
+              ⟨.code sc (.return x), sFrames, rt⟩ = .ok (.inr next) := by
+            unfold Spec.step at hStep; split at hStep <;> cases hStep; assumption
+          simp only [Spec.advance, Spec.runCode] at hRun
+          obtain ⟨_, hRun, hDone⟩ := bind_success hRun; cases hDone
+          obtain ⟨v, hGet, hRun⟩ := bind_success hRun
+          rw [resEq] at hRun
+          obtain ⟨w, hCheck, hNext⟩ := bind_success hRun
+          have same : w = v := hFixed resTy v w resEq hGet hCheck
+          subst w
+          cases hNext
+          exact ⟨v, hGet, Spec.RC.HasType.matches hCheck, rfl⟩
+        obtain ⟨v, hGet, hVMatches, hNextEq⟩ := hRetInfo
+        obtain ⟨c, hLocC, hValRel⟩ := image.reads trivial hGet
+        obtain ⟨xIdx, hXSlot, hXPhys⟩ := image.physical hLocC
+        have hCodeRet : code = [.localGet x, .ret] := return_compiled compiled
+        have hProgRet : prog = [.localGet xIdx, .ret] := return_adapted (hCodeRet ▸ emitted) hXSlot
+        have hAtRet1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+            (Spec.start mod entry input.args input.rt) (n + 1) =
+            .inr ⟨.ret v, sFrames, rt⟩ := by
+          rw [Spec.atTime, sourceAt]; dsimp only; rw [hStep, hNextEq]
+        cases stackRel with
+        | nil =>
+            have hTargetAt := targetAt
+            rw [hProgRet] at hTargetAt
+            simp only [List.append_nil] at hTargetAt
+            have hTerm := directCall_return_top (c := c) labelStack.allLabels hTargetAt hXPhys emptyStack
+            exact ⟨.topReturn (n + 1) (time + curLabels.length + 4) rt v c am store
+              hAtRet1 traceRel worldEq cachesRel
+              (fun hGen => genuineLift hGen (persistentPreserved_refl rt.heap))
+              amExt heapRel hValRel hTerm⟩
+        | @bind sRest wRest callerDecl callerBody tail callerFn callerLabels callerJoinsCtx
+            callerCheckLabels callerFlow callerSc y letTy callerResTy yIdx restCode restProg
+            callerOuter callerLs callerCurLabels amSaved _ _ callerRetKind ky hCMem hCCode
+            hCTailSub hCCheck hCDeclTy hCResEq hCLetKept hCComp hCEmit hCRestChk hCYSlot hCYKind
+            hCCompat hCNodup hCRetSound hCImg hCKS hCHyg hCLblStack hAmSavedExt hTailStack =>
+            rcases return_frame_progress_or_fault hAtRet1 hCLetKept with ⟨_, hStepPop⟩ | hFaultPop
+            · have hAtRet2 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                  (Spec.start mod entry input.args input.rt) (n + 2) =
+                  .inr ⟨.code (Spec.boundScope callerSc y v) tail, sRest, rt⟩ := by
+                rw [Spec.atTime, hAtRet1]; exact hStepPop oracle
               have hTargetAt := targetAt
               rw [hProgRet] at hTargetAt
-              simp only [List.append_nil] at hTargetAt
-              have hTerm := directCall_return_top (c := c) labelStack.allLabels hTargetAt hXPhys emptyStack
-              exact ⟨.topReturn (n + 1) (time + curLabels.length + 4) rt v c am store
-                hAtRet1 traceRel worldEq cachesRel
-                (fun hGen => genuineLift hGen (persistentPreserved_refl rt.heap))
-                amExt heapRel hValRel hTerm⟩
-          | @bind sRest wRest callerDecl callerBody tail callerFn callerLabels callerJoinsCtx
-              callerCheckLabels callerFlow callerSc y letTy callerResTy yIdx restCode restProg
-              callerOuter callerLs callerCurLabels amSaved _ _ callerRetKind ky hCMem hCCode
-              hCTailSub hCCheck hCDeclTy hCResEq hCLetKept hCComp hCEmit hCRestChk hCYSlot hCYKind
-              hCCompat hCNodup hCRetSound hCImg hCKS hCHyg hCLblStack hAmSavedExt hTailStack =>
-              rcases return_frame_progress_or_fault hAtRet1 hCLetKept with ⟨_, hStepPop⟩ | hFaultPop
-              · have hAtRet2 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                    (Spec.start mod entry input.args input.rt) (n + 2) =
-                    .inr ⟨.code (Spec.boundScope callerSc y v) tail, sRest, rt⟩ := by
-                  rw [Spec.atTime, hAtRet1]; exact hStepPop oracle
-                have hTargetAt := targetAt
-                rw [hProgRet] at hTargetAt
-                obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-                  directCall_return_frame (c := c) labelStack.allLabels hTargetAt hXPhys emptyStack
-                    hAmSavedExt hValRel hCYSlot hCImg
-                have hValKy : ∀ k', findLocalKind? (callerFn.params.toList ++ callerFn.locals.toList) y = some k' →
-                    ValueMatchesKind k' v := by
-                  intro k' hk'; rw [hCYKind] at hk'; cases hk'
-                  exact retSound ky v hCCompat hVMatches
-                obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
-                have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
-                  EnvExtends.cons_fresh fun p hp => hFreshY p.1 (List.mem_map.mpr ⟨p, hp, rfl⟩)
-                exact ⟨.next
-                  { n := n + 2
-                    time := time + curLabels.length + 4
-                    decl := callerDecl, declBody := callerBody, fn := callerFn
-                    labels := callerLabels, joinsCtx := callerJoinsCtx
-                    checkLabels := callerCheckLabels, curFlow := callerFlow
-                    sc := Spec.boundScope callerSc y v, body := tail, sFrames := sRest, rt := rt
-                    am := am, store := store, ls := callerOut
-                    code := restCode, prog := restProg, outer := callerOuter
-                    curLabels := callerCurLabels, restWasm := wRest
-                    resTy := callerResTy, retKind := callerRetKind
-                    declMem := hCMem, declCode := hCCode, bodySub := hCTailSub, checkCode := hCCheck
-                    declTy := hCDeclTy, resEq := hCResEq, retSound := hCRetSound
-                    compiled := hCComp, emitted := hCEmit, validated := hCRestChk, nodup := hCNodup
-                    image := hCallerImg', emptyStack := hCallerEmpty
-                    kindSound := KindSound.bind hCKS hValKy
-                    hygiene := by simpa [Spec.boundScope] using hNextHyg
-                    labelStack := hCLblStack.extendEnv hEnvExtY
-                    stackRel := hTailStack.mono openObs.customFrameMono hAmSavedExt
-                    sourceAt := hAtRet2
-                    traceRel := traceRel, worldEq := worldEq, hiddenWorld := hiddenWorld
-                    cachesRel := cachesRel, genuineLift := genuineLift
-                    amExt := amExt, heapRel := heapRel
-                    descriptors := descriptors, ready := ready
-                    chargeKeep := chargeKeep, targetAt := hTargetNext }
-                  (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-              · exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
-          | custom hCustom =>
-              exact openObs.customFrameReturn
-                ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
-                  sc, .return x, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
-                  resTy, retKind, declMem, declCode, bodySub, checkCode, declTy, resEq, retSound,
-                  compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
-                  labelStack, .custom hCustom, sourceAt, traceRel, worldEq, hiddenWorld,
-                  cachesRel, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
-                x rfl hCustom
-        · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
-      · have hEv : resTy = .erased ∨ resTy = .void := by
-          by_cases h1 : resTy = .erased
-          · exact .inl h1
-          · by_cases h2 : resTy = .void
-            · exact .inr h2
-            · exact False.elim (hResKept ⟨h1, h2⟩)
-        exact openObs.erasedOrVoidReturn
-          ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
-            sc, .return x, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
-            resTy, retKind, declMem, declCode, bodySub, checkCode, declTy, resEq, retSound,
-            compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
-            labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld,
-            cachesRel, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
-          x rfl hEv
+              obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
+                directCall_return_frame (c := c) labelStack.allLabels hTargetAt hXPhys emptyStack
+                  hAmSavedExt hValRel hCYSlot hCImg
+              have hValKy : ∀ k', findLocalKind? (callerFn.params.toList ++ callerFn.locals.toList) y = some k' →
+                  ValueMatchesKind k' v := by
+                intro k' hk'; rw [hCYKind] at hk'; cases hk'
+                exact retSound ky v hCCompat hVMatches
+              obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
+              have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
+                EnvExtends.cons_fresh fun p hp => hFreshY p.1 (List.mem_map.mpr ⟨p, hp, rfl⟩)
+              exact ⟨.next
+                { n := n + 2
+                  time := time + curLabels.length + 4
+                  decl := callerDecl, declBody := callerBody, fn := callerFn
+                  labels := callerLabels, joinsCtx := callerJoinsCtx
+                  checkLabels := callerCheckLabels, curFlow := callerFlow
+                  sc := Spec.boundScope callerSc y v, body := tail, sFrames := sRest, rt := rt
+                  am := am, store := store, ls := callerOut
+                  code := restCode, prog := restProg, outer := callerOuter
+                  curLabels := callerCurLabels, restWasm := wRest
+                  resTy := callerResTy, retKind := callerRetKind
+                  declMem := hCMem, declCode := hCCode, bodySub := hCTailSub, checkCode := hCCheck
+                  declTy := hCDeclTy, resEq := hCResEq, retSound := hCRetSound
+                  compiled := hCComp, emitted := hCEmit, validated := hCRestChk, nodup := hCNodup
+                  image := hCallerImg', emptyStack := hCallerEmpty
+                  kindSound := KindSound.bind hCKS hValKy
+                  hygiene := by simpa [Spec.boundScope] using hNextHyg
+                  labelStack := hCLblStack.extendEnv hEnvExtY
+                  stackRel := hTailStack.mono openObs.customFrameMono hAmSavedExt
+                  sourceAt := hAtRet2
+                  traceRel := traceRel, worldEq := worldEq, hiddenWorld := hiddenWorld
+                  cachesRel := cachesRel, genuineLift := genuineLift
+                  amExt := amExt, heapRel := heapRel
+                  descriptors := descriptors, ready := ready
+                  chargeKeep := chargeKeep, targetAt := hTargetNext }
+                (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+            · exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
+        | custom hCustom =>
+            exact openObs.customFrameReturn
+              ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
+                sc, .return x, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
+                resTy, retKind, declMem, declCode, bodySub, checkCode, declTy, resEq, retSound,
+                compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
+                labelStack, .custom hCustom, sourceAt, traceRel, worldEq, hiddenWorld,
+                cachesRel, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
+              x rfl hCustom
+      · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
   | inc x amount check persistent tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2131,247 +2084,247 @@ theorem general_step
       obtain ⟨nextEnv, hBind, hNextEq⟩ := bind_success hRun
       simp only [pure, Except.pure, Except.ok.injEq] at hNextEq
       subst next
-      -- Check erased-parameter coercion condition
-      by_cases hErasedOk : ∀ (i : Nat) p a,
+      have hJump : Spec.RC.JumpInputs st.sc j args :=
+        checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
+      have hErasedOk : ∀ (i : Nat) p a,
           jc.decl.params[i]? = some p → args[i]? = some a →
-          ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased
-      · -- First certify `j ∈ st.curFlow.branches` from `compileJump` + `st.validated`!
-        have hFindCtx : findJoinPoint? st.joinsCtx j = some jc.decl := by
-          have go : ∀ {ls cl jCtx sj se chLbl fl},
-              LabelStackRel mod art.symbolic st.fn caches closureCands st.sc.result st.declBody
-                ls cl jCtx sj se chLbl fl →
-              sj.lookup j = some jc → findJoinPoint? jCtx j = some jc.decl := by
-            intro ls cl jCtx sj se chLbl fl hLS hL
-            induction hLS with
-            | nil => simp [List.lookup] at hL
-            | ifElse _ _ ih => exact ih hL
-            | @jp _ _ _ _ _ _ _ d' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
-                simp only [List.lookup] at hL
-                by_cases hHit : j = d'.fvarId
-                · subst hHit; simp only [beq_self_eq_true, Option.some.injEq] at hL; subst jc
-                  simp [findJoinPoint?]
-                · have hNe : (j == d'.fvarId) = false := beq_eq_false_iff_ne.mpr hHit
-                  simp only [hNe] at hL
-                  have hN : (d'.fvarId.name == j.name) = false :=
-                    beq_eq_false_iff_ne.mpr (fun hEq => by cases j; cases d'.fvarId; simp at hEq; subst hEq; exact hHit rfl)
-                  simp [findJoinPoint?, hN, ih hL]
-            | @extraJoin _ _ _ sj' _ _ _ x _ notLive _ ih =>
-                have hIn : j.name ∈ sj'.map (·.1.name) := by
-                  obtain ⟨l, r, hEq, _⟩ := List.lookup_eq_some_iff.mp hL
-                  exact List.mem_map.mpr ⟨(j, jc), by rw [hEq]; simp, rfl⟩
-                have hNe : x.name ≠ j.name := fun hEq => notLive (hEq ▸ hIn)
-                simp [findJoinPoint?, beq_eq_false_iff_ne.mpr hNe, ih hL]
-          exact go st.labelStack hLookJc
-        have hJInBr : j ∈ st.curFlow.branches := by
-          -- Extract `argCode` from `hJmpComp` and apply `checkInstructions_jmp_validated`!
-          have hJmpC := hJmpComp
-          unfold compileJump at hJmpC
-          rw [hFindCtx] at hJmpC; dsimp only at hJmpC
-          by_cases hSz : args.size = jc.decl.params.size
-          · simp only [bne_iff_ne, ne_eq, hSz, not_true_eq_false, ↓reduceIte] at hJmpC
-            obtain ⟨argCode, hFold, hCodeEq⟩ := bind_success hJmpC
-            simp only [pure, Except.pure, Except.ok.injEq] at hCodeEq
-            have hValJ := st.validated; rw [← hCodeEq] at hValJ
-            have hInstsAndLen : (∀ i ∈ argCode, JumpArgInst i) ∧ argCode.length = jc.decl.params.size := by
-              rw [← Array.foldlM_toList] at hFold
-              let stepFn : List Instruction → Spec.Param × Spec.Arg → Except CompileError (List Instruction) :=
-                fun (instructions : List Instruction) (pair : Spec.Param × Spec.Arg) => do
-                  let expected ← checkedJoinParamKind jc.decl pair.fst
-                  let (argument, actual) ←
-                    match pair.snd, expected with
-                    | .erased, .object => pure ([Instruction.i32Const AbiKind.object 0], AbiKind.object)
-                    | arg@(.fvar fvarId), .object =>
-                        let compiled@(_, actual) ← compileArg st.ctx arg
-                        if actual == AbiKind.tobject && guardedObjectJoinParam jc.decl pair.fst then
-                          pure ([Instruction.localGetObject fvarId], AbiKind.object)
-                        else pure compiled
-                    | arg, _ => compileArg st.ctx arg
-                  unless actual.leanCompatible expected do
-                    throw (CompileError.malformed "jump argument is not Lean-compatible with its join parameter ABI")
-                  return instructions ++ argument
-              have hStepOne : ∀ {ac m : List Instruction} {pr : Spec.Param × Spec.Arg},
-                  stepFn ac pr = .ok m → ∃ i1, JumpArgInst i1 ∧ m = ac ++ [i1] := by
-                intro ac m ⟨p', a'⟩ hm
-                dsimp only [stepFn] at hm
-                obtain ⟨exp', _, hm⟩ := bind_success hm
-                have hRun : ∀ (c1 : List Instruction) (act' : AbiKind),
-                    (if act'.leanCompatible exp' = true then (pure (ac ++ c1) : Except CompileError (List Instruction))
-                      else do
-                        throw (CompileError.malformed "jump argument is not Lean-compatible with its join parameter ABI")
-                        pure (ac ++ c1)) = Except.ok m →
-                    m = ac ++ c1 := by
-                  intro c1 act' hI
-                  by_cases hC : act'.leanCompatible exp' = true
-                  · simp only [hC, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hI; exact hI.symm
-                  · simp [hC, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hI
-                cases a' with
-                | type _ h => nomatch h
-                | erased =>
-                    cases exp' with
-                    | object =>
-                        simp only [pure, Except.pure, Bind.bind, Except.bind] at hm
-                        exact ⟨.i32Const .object 0, .constZero .object rfl, hRun _ _ hm⟩
-                    | _ =>
-                        obtain ⟨⟨c1, act'⟩, hCA, hm⟩ := bind_success hm
-                        simp only [compileArg, Except.ok.injEq, Prod.mk.injEq] at hCA
-                        obtain ⟨rfl, _⟩ := hCA
-                        exact ⟨.i32Const .erased 0, .constZero .erased rfl, hRun _ _ hm⟩
-                | fvar y =>
-                    cases exp' with
-                    | object =>
-                        obtain ⟨⟨c0, act0⟩, hCA, hm⟩ := bind_success hm
-                        rcases compileArg_shape hCA with ⟨hB, _, _⟩ | ⟨_, hY, rfl, _⟩
-                        · cases hB
-                        · cases hY
-                          by_cases hG : (act0 == AbiKind.tobject && guardedObjectJoinParam jc.decl p') = true
-                          · simp only [hG, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind] at hm
-                            exact ⟨.localGetObject y, .localGetObject y, hRun _ _ hm⟩
-                          · simp only [hG, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind] at hm
-                            exact ⟨.localGet y, .localGet y, hRun _ _ hm⟩
-                    | _ =>
-                        obtain ⟨⟨c1, act'⟩, hCA, hm⟩ := bind_success hm
-                        rcases compileArg_shape hCA with ⟨hB, _, _⟩ | ⟨_, hY, rfl, _⟩
-                        · cases hB
-                        · cases hY
+          ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased := by
+        intro i p a hp ha erased
+        exact inputs_erased_argument (hJump jc rawVals nextEnv hLookJc hRaw hBind) hRaw hp ha erased
+      -- Read the selected label from validation of the compiled jump.
+      have hFindCtx : findJoinPoint? st.joinsCtx j = some jc.decl := by
+        have go : ∀ {ls cl jCtx sj se chLbl fl},
+            LabelStackRel mod art.symbolic st.fn caches closureCands st.sc.result st.declBody
+              ls cl jCtx sj se chLbl fl →
+            sj.lookup j = some jc → findJoinPoint? jCtx j = some jc.decl := by
+          intro ls cl jCtx sj se chLbl fl hLS hL
+          induction hLS with
+          | nil => simp [List.lookup] at hL
+          | ifElse _ _ ih => exact ih hL
+          | @jp _ _ _ _ _ _ _ d' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+              simp only [List.lookup] at hL
+              by_cases hHit : j = d'.fvarId
+              · subst hHit; simp only [beq_self_eq_true, Option.some.injEq] at hL; subst jc
+                simp [findJoinPoint?]
+              · have hNe : (j == d'.fvarId) = false := beq_eq_false_iff_ne.mpr hHit
+                simp only [hNe] at hL
+                have hN : (d'.fvarId.name == j.name) = false :=
+                  beq_eq_false_iff_ne.mpr (fun hEq => by cases j; cases d'.fvarId; simp at hEq; subst hEq; exact hHit rfl)
+                simp [findJoinPoint?, hN, ih hL]
+          | @extraJoin _ _ _ sj' _ _ _ x _ notLive _ ih =>
+              have hIn : j.name ∈ sj'.map (·.1.name) := by
+                obtain ⟨l, r, hEq, _⟩ := List.lookup_eq_some_iff.mp hL
+                exact List.mem_map.mpr ⟨(j, jc), by rw [hEq]; simp, rfl⟩
+              have hNe : x.name ≠ j.name := fun hEq => notLive (hEq ▸ hIn)
+              simp [findJoinPoint?, beq_eq_false_iff_ne.mpr hNe, ih hL]
+        exact go st.labelStack hLookJc
+      have hJInBr : j ∈ st.curFlow.branches := by
+        -- Extract `argCode` from `hJmpComp` and apply `checkInstructions_jmp_validated`!
+        have hJmpC := hJmpComp
+        unfold compileJump at hJmpC
+        rw [hFindCtx] at hJmpC; dsimp only at hJmpC
+        by_cases hSz : args.size = jc.decl.params.size
+        · simp only [bne_iff_ne, ne_eq, hSz, not_true_eq_false, ↓reduceIte] at hJmpC
+          obtain ⟨argCode, hFold, hCodeEq⟩ := bind_success hJmpC
+          simp only [pure, Except.pure, Except.ok.injEq] at hCodeEq
+          have hValJ := st.validated; rw [← hCodeEq] at hValJ
+          have hInstsAndLen : (∀ i ∈ argCode, JumpArgInst i) ∧ argCode.length = jc.decl.params.size := by
+            rw [← Array.foldlM_toList] at hFold
+            let stepFn : List Instruction → Spec.Param × Spec.Arg → Except CompileError (List Instruction) :=
+              fun (instructions : List Instruction) (pair : Spec.Param × Spec.Arg) => do
+                let expected ← checkedJoinParamKind jc.decl pair.fst
+                let (argument, actual) ←
+                  match pair.snd, expected with
+                  | .erased, .object => pure ([Instruction.i32Const AbiKind.object 0], AbiKind.object)
+                  | arg@(.fvar fvarId), .object =>
+                      let compiled@(_, actual) ← compileArg st.ctx arg
+                      if actual == AbiKind.tobject && guardedObjectJoinParam jc.decl pair.fst then
+                        pure ([Instruction.localGetObject fvarId], AbiKind.object)
+                      else pure compiled
+                  | arg, _ => compileArg st.ctx arg
+                unless actual.leanCompatible expected do
+                  throw (CompileError.malformed "jump argument is not Lean-compatible with its join parameter ABI")
+                return instructions ++ argument
+            have hStepOne : ∀ {ac m : List Instruction} {pr : Spec.Param × Spec.Arg},
+                stepFn ac pr = .ok m → ∃ i1, JumpArgInst i1 ∧ m = ac ++ [i1] := by
+              intro ac m ⟨p', a'⟩ hm
+              dsimp only [stepFn] at hm
+              obtain ⟨exp', _, hm⟩ := bind_success hm
+              have hRun : ∀ (c1 : List Instruction) (act' : AbiKind),
+                  (if act'.leanCompatible exp' = true then (pure (ac ++ c1) : Except CompileError (List Instruction))
+                    else do
+                      throw (CompileError.malformed "jump argument is not Lean-compatible with its join parameter ABI")
+                      pure (ac ++ c1)) = Except.ok m →
+                  m = ac ++ c1 := by
+                intro c1 act' hI
+                by_cases hC : act'.leanCompatible exp' = true
+                · simp only [hC, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hI; exact hI.symm
+                · simp [hC, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hI
+              cases a' with
+              | type _ h => nomatch h
+              | erased =>
+                  cases exp' with
+                  | object =>
+                      simp only [pure, Except.pure, Bind.bind, Except.bind] at hm
+                      exact ⟨.i32Const .object 0, .constZero .object rfl, hRun _ _ hm⟩
+                  | _ =>
+                      obtain ⟨⟨c1, act'⟩, hCA, hm⟩ := bind_success hm
+                      simp only [compileArg, Except.ok.injEq, Prod.mk.injEq] at hCA
+                      obtain ⟨rfl, _⟩ := hCA
+                      exact ⟨.i32Const .erased 0, .constZero .erased rfl, hRun _ _ hm⟩
+              | fvar y =>
+                  cases exp' with
+                  | object =>
+                      obtain ⟨⟨c0, act0⟩, hCA, hm⟩ := bind_success hm
+                      rcases compileArg_shape hCA with ⟨hB, _, _⟩ | ⟨_, hY, rfl, _⟩
+                      · cases hB
+                      · cases hY
+                        by_cases hG : (act0 == AbiKind.tobject && guardedObjectJoinParam jc.decl p') = true
+                        · simp only [hG, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind] at hm
+                          exact ⟨.localGetObject y, .localGetObject y, hRun _ _ hm⟩
+                        · simp only [hG, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind] at hm
                           exact ⟨.localGet y, .localGet y, hRun _ _ hm⟩
-              have go : ∀ (prs : List (Spec.Param × Spec.Arg)) (ac oc : List Instruction),
-                  (∀ i ∈ ac, JumpArgInst i) →
-                  prs.foldlM stepFn ac = .ok oc →
-                  (∀ i ∈ oc, JumpArgInst i) ∧ oc.length = ac.length + prs.length := by
-                intro prs; induction prs with
-                | nil => intro ac oc hA hF; simp [pure, Except.pure] at hF; subst oc; exact ⟨hA, by simp⟩
-                | cons pr prs' ih =>
-                    intro ac oc hA hF; rw [List.foldlM_cons] at hF
-                    obtain ⟨m, hm, hr⟩ := bind_success hF
-                    obtain ⟨i1, hI1, rfl⟩ := hStepOne hm
-                    obtain ⟨hAllR, hLenR⟩ := ih (ac ++ [i1]) oc (fun i hi => by
-                      rcases List.mem_append.mp hi with hL | hR
-                      · exact hA i hL
-                      · simp at hR; subst i; exact hI1) hr
-                    exact ⟨hAllR, by simp [hLenR]; omega⟩
-              have hFold' : (jc.decl.params.toList.zip args.toList).foldlM stepFn [] = .ok argCode := by
-                rw [Array.toList_zip] at hFold; exact hFold
-              obtain ⟨hA, hL⟩ := go (jc.decl.params.toList.zip args.toList) [] argCode (by simp) hFold'
-              exact ⟨hA, by simpa [hSz] using hL⟩
-            exact checkInstructions_jmp_validated st.nodup hInstsAndLen.1
-              (by simpa using hInstsAndLen.2) hValJ
-          · have hNe : (args.size != jc.decl.params.size) = true := by simp [hSz]
-            simp [hNe, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hJmpC
-        obtain ⟨depth, skipLabels, restLabels, bodyCode, bodyProg, outerProg,
-          targetLabels, targetJoinsCtx, targetCheckLabels, targetFlow,
-          _, hFindLbl, hCurLblEq, hSkipLen, hSkipAll, hEnvExt, hBodySubC, hBodyComp, hBodyEmit,
-          hBodyVal, hBodyChk, hBodyHyg, hRestLblStack⟩ :=
-          st.labelStack.lookupJoin hLookJc hJInBr
-        have hSizeParam : jc.decl.params.size = rawVals.size := (Spec.RC.bindParams_typed hBind).1
-        -- Get `bs` list & `Nodup` from `hBodyHyg`
-        have hBindEq := hBind
-        rw [bind_eq jc.env hSizeParam] at hBindEq
-        have hTargetAt := st.targetAt
-        rw [hCurLblEq, List.append_assoc] at hTargetAt
-        have hNodupParams : (jc.decl.params.toList.map fun p => p.fvarId.name).Nodup := by
-          have hSub : (ImpureHygiene.paramIds jc.decl.params).Sublist
+                  | _ =>
+                      obtain ⟨⟨c1, act'⟩, hCA, hm⟩ := bind_success hm
+                      rcases compileArg_shape hCA with ⟨hB, _, _⟩ | ⟨_, hY, rfl, _⟩
+                      · cases hB
+                      · cases hY
+                        exact ⟨.localGet y, .localGet y, hRun _ _ hm⟩
+            have go : ∀ (prs : List (Spec.Param × Spec.Arg)) (ac oc : List Instruction),
+                (∀ i ∈ ac, JumpArgInst i) →
+                prs.foldlM stepFn ac = .ok oc →
+                (∀ i ∈ oc, JumpArgInst i) ∧ oc.length = ac.length + prs.length := by
+              intro prs; induction prs with
+              | nil => intro ac oc hA hF; simp [pure, Except.pure] at hF; subst oc; exact ⟨hA, by simp⟩
+              | cons pr prs' ih =>
+                  intro ac oc hA hF; rw [List.foldlM_cons] at hF
+                  obtain ⟨m, hm, hr⟩ := bind_success hF
+                  obtain ⟨i1, hI1, rfl⟩ := hStepOne hm
+                  obtain ⟨hAllR, hLenR⟩ := ih (ac ++ [i1]) oc (fun i hi => by
+                    rcases List.mem_append.mp hi with hL | hR
+                    · exact hA i hL
+                    · simp at hR; subst i; exact hI1) hr
+                  exact ⟨hAllR, by simp [hLenR]; omega⟩
+            have hFold' : (jc.decl.params.toList.zip args.toList).foldlM stepFn [] = .ok argCode := by
+              rw [Array.toList_zip] at hFold; exact hFold
+            obtain ⟨hA, hL⟩ := go (jc.decl.params.toList.zip args.toList) [] argCode (by simp) hFold'
+            exact ⟨hA, by simpa [hSz] using hL⟩
+          exact checkInstructions_jmp_validated st.nodup hInstsAndLen.1
+            (by simpa using hInstsAndLen.2) hValJ
+        · have hNe : (args.size != jc.decl.params.size) = true := by simp [hSz]
+          simp [hNe, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hJmpC
+      obtain ⟨depth, skipLabels, restLabels, bodyCode, bodyProg, outerProg,
+        targetLabels, targetJoinsCtx, targetCheckLabels, targetFlow,
+        _, hFindLbl, hCurLblEq, hSkipLen, hSkipAll, hEnvExt, hBodySubC, hBodyComp, hBodyEmit,
+        hBodyVal, hBodyChk, hBodyHyg, hRestLblStack⟩ :=
+        st.labelStack.lookupJoin hLookJc hJInBr
+      have hSizeParam : jc.decl.params.size = rawVals.size := (Spec.RC.bindParams_typed hBind).1
+      -- Get `bs` list & `Nodup` from `hBodyHyg`
+      have hBindEq := hBind
+      rw [bind_eq jc.env hSizeParam] at hBindEq
+      have hTargetAt := st.targetAt
+      rw [hCurLblEq, List.append_assoc] at hTargetAt
+      have hNodupParams : (jc.decl.params.toList.map fun p => p.fvarId.name).Nodup := by
+        have hSub : (ImpureHygiene.paramIds jc.decl.params).Sublist
+            (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params ++
+              jc.joins.map Prod.fst ++ ImpureHygiene.codeBinders jc.decl.value) := by
+          have s1 := List.sublist_append_right (jc.env.map Prod.fst) (ImpureHygiene.paramIds jc.decl.params)
+          have s2 := List.sublist_append_left (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params) (jc.joins.map Prod.fst)
+          have s3 := List.sublist_append_left (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params ++ jc.joins.map Prod.fst)
+            (ImpureHygiene.codeBinders jc.decl.value)
+          exact (s1.trans s2).trans s3
+        have hNd := List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr (hBodyHyg.sublist hSub))
+        simpa [ImpureHygiene.paramIds, List.map_map, Function.comp_def] using hNd
+      obtain ⟨out, _, ⟨hOutImg⟩, hOutVals, hOutKS, hAfterJmp⟩ :=
+        jmp_step_exec (_mod := mod) hFindCtx rfl st.nodup hNodupParams hJmpComp st.emitted
+          st.validated hFindLbl hSkipLen hSkipAll st.image st.kindSound hEnvExt
+          st.emptyStack hRaw hBind hErasedOk hTargetAt
+      -- Show `EnvExtends jc.env nextEnv` & `hygiene` for `nextEnv`!
+      have hBindDecomp : ∃ bs, bs.length = jc.decl.params.size ∧
+          nextEnv = (Spec.RC.pairs jc.decl.params.toList bs).reverse ++ jc.env := by
+        have go : ∀ (ps : List Spec.Param) (rvs : List (Spec.Value .bits32)) (acc : Spec.Env .bits32),
+            ps.length = rvs.length → bindList acc ps rvs = .ok nextEnv →
+            ∃ bs, bs.length = ps.length ∧ nextEnv = (Spec.RC.pairs ps bs).reverse ++ acc := by
+          intro ps; induction ps with
+          | nil =>
+              intro rvs acc hL hB; cases rvs with
+              | cons _ _ => simp at hL
+              | nil => simp [bindList] at hB; subst nextEnv; exact ⟨[], rfl, by simp [Spec.RC.pairs]⟩
+          | cons p ps' ih =>
+              intro rvs acc hL hB; cases rvs with
+              | nil => simp at hL
+              | cons rv rvs' =>
+                  simp only [bindList] at hB
+                  obtain ⟨_, _, hB⟩ := bind_success hB
+                  obtain ⟨bv, _, hB⟩ := bind_success hB
+                  obtain ⟨bs', hL', hE'⟩ := ih rvs' ((p.fvarId, bv) :: acc) (by simpa using hL) hB
+                  exact ⟨bv :: bs', by simp [hL'], by rw [hE']; simp [Spec.RC.pairs, List.reverse_cons, List.append_assoc]⟩
+        obtain ⟨bs, hL, hE⟩ := go jc.decl.params.toList rawVals.toList jc.env (by simpa using hSizeParam) hBindEq
+        exact ⟨bs, by simpa using hL, hE⟩
+      obtain ⟨bs, hBsLen, hNextEnvEq⟩ := hBindDecomp
+      have hNextHyg : ImpureHygiene.BinderNamesUnique
+          (nextEnv.map Prod.fst ++ jc.joins.map Prod.fst ++ ImpureHygiene.codeBinders jc.decl.value) := by
+        rw [hNextEnvEq, List.map_append]
+        exact (binderNamesUnique_jmp_step rfl (by simpa using hBsLen) hBodyHyg).2
+      have hEnvExtNext : EnvExtends jc.env nextEnv := by
+        intro x v hLook
+        rw [hNextEnvEq, List.lookup_append]
+        have hXInJc : x ∈ jc.env.map Prod.fst := by
+          obtain ⟨l, r, hEq, _⟩ := List.lookup_eq_some_iff.mp hLook
+          exact List.mem_map.mpr ⟨(x, v), by rw [hEq]; simp, rfl⟩
+        have hNotInPairs : (Spec.RC.pairs jc.decl.params.toList bs).reverse.lookup x = none := by
+          apply List.lookup_eq_none_iff.mpr
+          intro p hp
+          have hInP : p.1 ∈ ImpureHygiene.paramIds jc.decl.params := by
+            have hM : p ∈ Spec.RC.pairs jc.decl.params.toList bs := List.mem_reverse.mp hp
+            have hMapP : (Spec.RC.pairs jc.decl.params.toList bs).map Prod.fst =
+                jc.decl.params.toList.map (·.fvarId) := by
+              have hLen0 : bs.length = jc.decl.params.toList.length := by simpa using hBsLen
+              clear hp hM hNextEnvEq hBindEq hBind hNextHyg hBsLen
+              generalize jc.decl.params.toList = qs at hLen0 ⊢
+              induction qs generalizing bs with
+              | nil => cases bs <;> simp [Spec.RC.pairs] at hLen0 ⊢
+              | cons q qs' ih =>
+                  cases bs with
+                  | nil => simp at hLen0
+                  | cons b bs' =>
+                      have hSub : bs'.length = qs'.length := by simpa using hLen0
+                      simpa [Spec.RC.pairs] using ih bs' hSub
+            rw [ImpureHygiene.paramIds, ← hMapP]
+            exact List.mem_map.mpr ⟨p, hM, rfl⟩
+          have hSub : (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params).Sublist
               (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params ++
-                jc.joins.map Prod.fst ++ ImpureHygiene.codeBinders jc.decl.value) := by
-            have s1 := List.sublist_append_right (jc.env.map Prod.fst) (ImpureHygiene.paramIds jc.decl.params)
-            have s2 := List.sublist_append_left (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params) (jc.joins.map Prod.fst)
-            have s3 := List.sublist_append_left (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params ++ jc.joins.map Prod.fst)
-              (ImpureHygiene.codeBinders jc.decl.value)
-            exact (s1.trans s2).trans s3
-          have hNd := List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr (hBodyHyg.sublist hSub))
-          simpa [ImpureHygiene.paramIds, List.map_map, Function.comp_def] using hNd
-        obtain ⟨out, _, ⟨hOutImg⟩, hOutVals, hOutKS, hAfterJmp⟩ :=
-          jmp_step_exec (_mod := mod) hFindCtx rfl st.nodup hNodupParams hJmpComp st.emitted
-            st.validated hFindLbl hSkipLen hSkipAll st.image st.kindSound hEnvExt
-            st.emptyStack hRaw hBind hErasedOk hTargetAt
-        -- Show `EnvExtends jc.env nextEnv` & `hygiene` for `nextEnv`!
-        have hBindDecomp : ∃ bs, bs.length = jc.decl.params.size ∧
-            nextEnv = (Spec.RC.pairs jc.decl.params.toList bs).reverse ++ jc.env := by
-          have go : ∀ (ps : List Spec.Param) (rvs : List (Spec.Value .bits32)) (acc : Spec.Env .bits32),
-              ps.length = rvs.length → bindList acc ps rvs = .ok nextEnv →
-              ∃ bs, bs.length = ps.length ∧ nextEnv = (Spec.RC.pairs ps bs).reverse ++ acc := by
-            intro ps; induction ps with
-            | nil =>
-                intro rvs acc hL hB; cases rvs with
-                | cons _ _ => simp at hL
-                | nil => simp [bindList] at hB; subst nextEnv; exact ⟨[], rfl, by simp [Spec.RC.pairs]⟩
-            | cons p ps' ih =>
-                intro rvs acc hL hB; cases rvs with
-                | nil => simp at hL
-                | cons rv rvs' =>
-                    simp only [bindList] at hB
-                    obtain ⟨_, _, hB⟩ := bind_success hB
-                    obtain ⟨bv, _, hB⟩ := bind_success hB
-                    obtain ⟨bs', hL', hE'⟩ := ih rvs' ((p.fvarId, bv) :: acc) (by simpa using hL) hB
-                    exact ⟨bv :: bs', by simp [hL'], by rw [hE']; simp [Spec.RC.pairs, List.reverse_cons, List.append_assoc]⟩
-          obtain ⟨bs, hL, hE⟩ := go jc.decl.params.toList rawVals.toList jc.env (by simpa using hSizeParam) hBindEq
-          exact ⟨bs, by simpa using hL, hE⟩
-        obtain ⟨bs, hBsLen, hNextEnvEq⟩ := hBindDecomp
-        have hNextHyg : ImpureHygiene.BinderNamesUnique
-            (nextEnv.map Prod.fst ++ jc.joins.map Prod.fst ++ ImpureHygiene.codeBinders jc.decl.value) := by
-          rw [hNextEnvEq, List.map_append]
-          exact (binderNamesUnique_jmp_step rfl (by simpa using hBsLen) hBodyHyg).2
-        have hEnvExtNext : EnvExtends jc.env nextEnv := by
-          intro x v hLook
-          rw [hNextEnvEq, List.lookup_append]
-          have hXInJc : x ∈ jc.env.map Prod.fst := by
-            obtain ⟨l, r, hEq, _⟩ := List.lookup_eq_some_iff.mp hLook
-            exact List.mem_map.mpr ⟨(x, v), by rw [hEq]; simp, rfl⟩
-          have hNotInPairs : (Spec.RC.pairs jc.decl.params.toList bs).reverse.lookup x = none := by
-            apply List.lookup_eq_none_iff.mpr
-            intro p hp
-            have hInP : p.1 ∈ ImpureHygiene.paramIds jc.decl.params := by
-              have hM : p ∈ Spec.RC.pairs jc.decl.params.toList bs := List.mem_reverse.mp hp
-              have hMapP : (Spec.RC.pairs jc.decl.params.toList bs).map Prod.fst =
-                  jc.decl.params.toList.map (·.fvarId) := by
-                have hLen0 : bs.length = jc.decl.params.toList.length := by simpa using hBsLen
-                clear hp hM hNextEnvEq hBindEq hBind hNextHyg hBsLen
-                generalize jc.decl.params.toList = qs at hLen0 ⊢
-                induction qs generalizing bs with
-                | nil => cases bs <;> simp [Spec.RC.pairs] at hLen0 ⊢
-                | cons q qs' ih =>
-                    cases bs with
-                    | nil => simp at hLen0
-                    | cons b bs' =>
-                        have hSub : bs'.length = qs'.length := by simpa using hLen0
-                        simpa [Spec.RC.pairs] using ih bs' hSub
-              rw [ImpureHygiene.paramIds, ← hMapP]
-              exact List.mem_map.mpr ⟨p, hM, rfl⟩
-            have hSub : (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params).Sublist
-                (jc.env.map Prod.fst ++ ImpureHygiene.paramIds jc.decl.params ++
-                  jc.joins.map Prod.fst ++ ImpureHygiene.codeBinders jc.decl.value) :=
-              (List.sublist_append_left _ _).trans (List.sublist_append_left _ _)
-            have hDisj := (List.pairwise_append.mp (hBodyHyg.sublist hSub)).2.2
-            exact bne_iff_ne.mpr (fun hEq => hDisj x hXInJc p.1 hInP (congrArg FVarId.name hEq))
-          rw [hNotInPairs]; exact hLook
-        have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-            (Spec.start mod entry input.args input.rt) (st.n + 1) =
-            .inr ⟨.code { env := nextEnv, joins := jc.joins, result := st.sc.result } jc.decl.value,
-              st.sFrames, st.rt⟩ := by
-          rw [Spec.atTime, hSrcAt]; exact hStep
-        exact ⟨.next
-          { st with
-            n := st.n + 1
-            time := st.time + jc.decl.params.size + jc.decl.params.size + depth + 2
-            labels := targetLabels
-            joinsCtx := (jc.decl.fvarId, jc.decl) :: targetJoinsCtx
-            checkLabels := targetCheckLabels
-            curFlow := targetFlow
-            sc := { env := nextEnv, joins := jc.joins, result := st.sc.result }
-            body := jc.decl.value
-            ls := out
-            code := bodyCode, prog := bodyProg, outer := outerProg
-            curLabels := restLabels
-            bodySub := hBodySubC
-            checkCode := hBodyChk, compiled := hBodyComp, emitted := hBodyEmit
-            validated := hBodyVal, image := hOutImg, emptyStack := hOutVals
-            kindSound := hOutKS, hygiene := hNextHyg
-            labelStack := hRestLblStack.extendEnv hEnvExtNext
-            sourceAt := hAtNext
-            targetAt := by simpa [List.append_assoc] using hAfterJmp }
-          (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-      · push Not at hErasedOk
-        obtain ⟨i, p, a, hP, hA, hEr, hNe⟩ := hErasedOk
-        exact openObs.erasedCoercion st (.inr ⟨j, args, jc, i, p, a, hBody, hLookJc, hP, hA, hEr, hNe⟩)
+                jc.joins.map Prod.fst ++ ImpureHygiene.codeBinders jc.decl.value) :=
+            (List.sublist_append_left _ _).trans (List.sublist_append_left _ _)
+          have hDisj := (List.pairwise_append.mp (hBodyHyg.sublist hSub)).2.2
+          exact bne_iff_ne.mpr (fun hEq => hDisj x hXInJc p.1 hInP (congrArg FVarId.name hEq))
+        rw [hNotInPairs]; exact hLook
+      have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+          (Spec.start mod entry input.args input.rt) (st.n + 1) =
+          .inr ⟨.code { env := nextEnv, joins := jc.joins, result := st.sc.result } jc.decl.value,
+            st.sFrames, st.rt⟩ := by
+        rw [Spec.atTime, hSrcAt]; exact hStep
+      exact ⟨.next
+        { st with
+          n := st.n + 1
+          time := st.time + jc.decl.params.size + jc.decl.params.size + depth + 2
+          labels := targetLabels
+          joinsCtx := (jc.decl.fvarId, jc.decl) :: targetJoinsCtx
+          checkLabels := targetCheckLabels
+          curFlow := targetFlow
+          sc := { env := nextEnv, joins := jc.joins, result := st.sc.result }
+          body := jc.decl.value
+          ls := out
+          code := bodyCode, prog := bodyProg, outer := outerProg
+          curLabels := restLabels
+          bodySub := hBodySubC
+          checkCode := hBodyChk, compiled := hBodyComp, emitted := hBodyEmit
+          validated := hBodyVal, image := hOutImg, emptyStack := hOutVals
+          kindSound := hOutKS, hygiene := hNextHyg
+          labelStack := hRestLblStack.extendEnv hEnvExtNext
+          sourceAt := hAtNext
+          targetAt := by simpa [List.append_assoc] using hAfterJmp }
+        (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
   | «let» d tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
       have hComp := st.compiled; rw [hBody] at hComp
@@ -2381,6 +2334,8 @@ theorem general_step
         fun v => EnvExtends.cons_fresh fun p hp => hFreshD p.1 (List.mem_map.mpr ⟨p, hp, rfl⟩)
       obtain ⟨g0, hChk0⟩ := st.checkCode; rw [hBody] at hChk0
       obtain ⟨tDecl, g', hTyDecl, hLetChk, hChkRest⟩ := check_let_tail_dc' hChk0
+      have hProducer : Spec.RC.KeptProducer d :=
+        checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
       cases hVal : d.value with
       | proj _ _ _ h => nomatch h
       | const _ _ _ h => nomatch h
@@ -2538,125 +2493,118 @@ theorem general_step
           cases hRef : info.isRef with
           | false =>
               -- Immediate/enum constructor
-              by_cases hErDecl : tDecl = .erased
-              · exact openObs.erasedCoercion st (.inl ⟨d, tail, hBody, hErDecl ▸ hTyDecl, .inl ⟨info, raw, hVal, hRef⟩⟩)
-              · obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
-                have hNotVoid : tDecl ≠ .void := by
-                  intro hV; subst hV
-                  unfold compileLetValue Fir.Wasm.letValueKind Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at head
-                  rw [Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void hTyDecl] at head
-                  simp [Fir.Wasm.impureTypeToAbiKind?, hVal, throw, throwThe, MonadExceptOf.throw,
-                    Bind.bind, Except.bind] at head
-                have hKept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void := by
-                  intro t ht; rw [hTyDecl] at ht; cases ht; exact ⟨hErDecl, hNotVoid⟩
-                -- Extract `raw = #[]` and `info.cidx ≤ maxTaggedPayload` directly from source progress
-                have hEnumFacts : (raw = #[] ∧ info.cidx ≤ WordSize.bits32.maxTaggedPayload) ∨
+              have hKept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void := by
+                simpa only [Spec.RC.KeptProducer, hVal] using hProducer
+              obtain ⟨hErDecl, hNotVoid⟩ := hKept tDecl hTyDecl
+              obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
+              -- Extract `raw = #[]` and `info.cidx ≤ maxTaggedPayload` directly from source progress
+              have hEnumFacts : (raw = #[] ∧ info.cidx ≤ WordSize.bits32.maxTaggedPayload) ∨
+                  Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                    (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
+                have hProgE : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+                    ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
                     Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
                       (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
-                  have hProgE : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                      ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
-                      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                        (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
-                    apply progress_of_runCode_or_fault hSrcAt
-                    simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
-                    refine noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_ensure _ _) fun _ => ?_
-                    simp only [hRef, Bool.false_eq_true, ↓reduceIte]
-                    exact noFail_bind (noFail_tag _) fun _ => noFail_bind (noFail_pure _) fun _ =>
-                      noFail_continueLet _ _ _ _ _ _
-                  rcases hProgE with ⟨nextE, hStepE⟩ | hFaultE
-                  · left
-                    have hRunE : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
-                        ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) = .ok nextE := by
-                      unfold Spec.step Spec.advance at hStepE; dsimp only at hStepE
-                      cases hR : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
-                          ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) with
-                      | error e => rw [hR] at hStepE; cases e <;> simp [bind, Except.bind] at hStepE
-                      | ok m => rw [hR] at hStepE; simp [bind, Except.bind, pure, Except.pure] at hStepE; subst m; rfl
-                    simp only [Spec.runCode, Spec.evalLet, hVal] at hRunE
-                    obtain ⟨_, _, hRunE⟩ := bind_success hRunE
-                    obtain ⟨_, hEns, _⟩ := bind_success hRunE
-                    unfold Spec.ensure at hEns
-                    split at hEns
-                    · rename_i hCond
-                      obtain ⟨hFits, hSz⟩ := Bool.and_eq_true _ _ |>.mp hCond
-                      have hSz0 : raw.size = 0 := by
-                        have hInfoSz0 : info.size = 0 := (no_fields hRef).1
-                        have := beq_iff_eq.mp hSz; omega
-                      have hEmptyRaw : raw = #[] := Array.eq_empty_of_size_eq_zero hSz0
-                      have hBnd : info.cidx ≤ WordSize.bits32.maxTaggedPayload :=
-                        of_decide_eq_true (by simpa [Spec.layoutFits, hRef] using hFits)
-                      exact ⟨hEmptyRaw, hBnd⟩
-                    · cases hEns
-                  · exact .inr hFaultE
-                rcases hEnumFacts with ⟨rfl, hBound⟩ | hFaultE
-                case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
-                rcases enum_source_or_fault hVal hRef hBound hKept hSrcAt with hStepAll | hFaultE
-                case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
-                obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
-                obtain ⟨kEnum, hValEq⟩ := enum_compiled hVal head
-                have invoke := enum_call hRef hBound st.store kEnum
-                rw [st.ready] at invoke; rw [hValEq] at part
-                obtain ⟨idx, out, found, write, pars, locals, stackEq, _, run⟩ := call_set (args := [])
-                  hostedAtomic (fun s => s.host.runtime.trace)
-                  (readReturn (readInstance art init))
-                  (classifyHeapTrap (viewEvents id) (services.trap tgt))
-                  art.adaptedFromSource resolved part
-                  (hf := allocCtorFn info #[] kEnum) rfl rfl rfl invoke st.ls st.image.shape (fun _ => rfl)
-                  (last ++ st.outer) (st.curLabels ++ st.restWasm)
-                have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
-                have hLater := run initial st.time hTargetAt
-                let img' := st.image.assign found (.refl _) (.tagged info.cidx hBound) write pars locals
-                have imgOut : LocalImage st.am (Spec.boundScope st.sc d.fvarId (.object (.tagged info.cidx hBound)))
-                    (fun _ => True) st.fn out :=
-                  { img' with reads := fun _ get => img'.reads (.inr trivial) get }
-                have hVal0 := st.validated; rw [hCodeEq, hValEq] at hVal0
-                have hPushEnum : ∀ (s : OperandStack) (f : Flow),
-                    checkInstructions (fnCheckContextWithLabels art.symbolic st.fn st.checkLabels)
-                      (some s) [.call (.runtime (.allocCtor info #[] kEnum))] = .ok f →
-                    ∃ k, f.fallthrough = some (s ++ [k]) ∧ k = kEnum := by
-                  intro s f hOk
-                  have hSig := checkInstructions_runtimeCall_sig_labels hOk
-                  have hFall := (checkInstructions_call_exact_result_labels hSig (kRes := kEnum) (by rfl) hOk).1
-                  exact ⟨kEnum, by simpa [RuntimeOp.signature] using hFall, rfl⟩
-                obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
-                  checkInstructions_let_rest_kind_labels st.nodup hPushEnum hVal0
-                subst kP
-                have hLVKEnum : Fir.Wasm.checkedAbiKind d.type = .ok kEnum := by
-                  unfold compileLetValue at head
-                  obtain ⟨k', hK', head⟩ := bind_success head; rw [hVal] at head; dsimp only at head
-                  split at head
-                  · obtain ⟨⟨argsC, kindsC⟩, hCA, hEq⟩ := bind_success head
-                    simp only [pure, Except.pure, Except.ok.injEq] at hEq
-                    have hEmptyArgs : argsC = [] ∧ kindsC = #[] := by
-                      simp [compileArgs, pure, Except.pure] at hCA; exact hCA
-                    obtain ⟨rfl, rfl⟩ := hEmptyArgs
-                    rw [hValEq] at hEq; cases hEq; simpa [Fir.Wasm.letValueKind, hVal] using hK'
-                  · simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at head
-                have hMatchEnum := evalLet_bound_matchesType hTyDecl ⟨hErDecl, hNotVoid⟩
-                  (hStepAll oracle) (.inr (.inl ⟨info, #[], hVal⟩))
-                have hVMEnum := letValueKind_of_matchesType hLVKEnum hTyDecl hNotVoid hErDecl hMatchEnum
-                have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
-                    ValueMatchesKind k' (.object (.tagged info.cidx hBound)) := by
-                  intro k' hk'; rw [hFindY] at hk'; cases hk'
-                  exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hVMEnum
-                have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                    (Spec.start mod entry input.args input.rt) (st.n + 1) =
-                    .inr ⟨.code (Spec.boundScope st.sc d.fvarId (.object (.tagged info.cidx hBound))) tail,
-                      st.sFrames, st.rt⟩ := by
-                  rw [Spec.atTime, hSrcAt]; exact hStepAll oracle
-                exact ⟨.next
-                  { st with
-                    n := st.n + 1, time := st.time + 2
-                    sc := Spec.boundScope st.sc d.fvarId (.object (.tagged info.cidx hBound)), body := tail
-                    ls := out, code := restCode, prog := last, curFlow := flowRest
-                    bodySub := .letTail (hBody ▸ st.bodySub)
-                    checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
-                    validated := hValRest, image := imgOut, emptyStack := stackEq.trans st.emptyStack
-                    kindSound := KindSound.bind st.kindSound hValKy
-                    hygiene := by simpa [Spec.boundScope] using hTailHyg
-                    labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD _)
-                    sourceAt := hAtNext, targetAt := hLater }
-                  (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+                  apply progress_of_runCode_or_fault hSrcAt
+                  simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
+                  refine noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_ensure _ _) fun _ => ?_
+                  simp only [hRef, Bool.false_eq_true, ↓reduceIte]
+                  exact noFail_bind (noFail_tag _) fun _ => noFail_bind (noFail_pure _) fun _ =>
+                    noFail_continueLet _ _ _ _ _ _
+                rcases hProgE with ⟨nextE, hStepE⟩ | hFaultE
+                · left
+                  have hRunE : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
+                      ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) = .ok nextE := by
+                    unfold Spec.step Spec.advance at hStepE; dsimp only at hStepE
+                    cases hR : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
+                        ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc (.let d tail) with
+                    | error e => rw [hR] at hStepE; cases e <;> simp [bind, Except.bind] at hStepE
+                    | ok m => rw [hR] at hStepE; simp [bind, Except.bind, pure, Except.pure] at hStepE; subst m; rfl
+                  simp only [Spec.runCode, Spec.evalLet, hVal] at hRunE
+                  obtain ⟨_, _, hRunE⟩ := bind_success hRunE
+                  obtain ⟨_, hEns, _⟩ := bind_success hRunE
+                  unfold Spec.ensure at hEns
+                  split at hEns
+                  · rename_i hCond
+                    obtain ⟨hFits, hSz⟩ := Bool.and_eq_true _ _ |>.mp hCond
+                    have hSz0 : raw.size = 0 := by
+                      have hInfoSz0 : info.size = 0 := (no_fields hRef).1
+                      have := beq_iff_eq.mp hSz; omega
+                    have hEmptyRaw : raw = #[] := Array.eq_empty_of_size_eq_zero hSz0
+                    have hBnd : info.cidx ≤ WordSize.bits32.maxTaggedPayload :=
+                      of_decide_eq_true (by simpa [Spec.layoutFits, hRef] using hFits)
+                    exact ⟨hEmptyRaw, hBnd⟩
+                  · cases hEns
+                · exact .inr hFaultE
+              rcases hEnumFacts with ⟨rfl, hBound⟩ | hFaultE
+              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
+              rcases enum_source_or_fault hVal hRef hBound hKept hSrcAt with hStepAll | hFaultE
+              case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFaultE rfl⟩
+              obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
+              obtain ⟨kEnum, hValEq⟩ := enum_compiled hVal head
+              have invoke := enum_call hRef hBound st.store kEnum
+              rw [st.ready] at invoke; rw [hValEq] at part
+              obtain ⟨idx, out, found, write, pars, locals, stackEq, _, run⟩ := call_set (args := [])
+                hostedAtomic (fun s => s.host.runtime.trace)
+                (readReturn (readInstance art init))
+                (classifyHeapTrap (viewEvents id) (services.trap tgt))
+                art.adaptedFromSource resolved part
+                (hf := allocCtorFn info #[] kEnum) rfl rfl rfl invoke st.ls st.image.shape (fun _ => rfl)
+                (last ++ st.outer) (st.curLabels ++ st.restWasm)
+              have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
+              have hLater := run initial st.time hTargetAt
+              let img' := st.image.assign found (.refl _) (.tagged info.cidx hBound) write pars locals
+              have imgOut : LocalImage st.am (Spec.boundScope st.sc d.fvarId (.object (.tagged info.cidx hBound)))
+                  (fun _ => True) st.fn out :=
+                { img' with reads := fun _ get => img'.reads (.inr trivial) get }
+              have hVal0 := st.validated; rw [hCodeEq, hValEq] at hVal0
+              have hPushEnum : ∀ (s : OperandStack) (f : Flow),
+                  checkInstructions (fnCheckContextWithLabels art.symbolic st.fn st.checkLabels)
+                    (some s) [.call (.runtime (.allocCtor info #[] kEnum))] = .ok f →
+                  ∃ k, f.fallthrough = some (s ++ [k]) ∧ k = kEnum := by
+                intro s f hOk
+                have hSig := checkInstructions_runtimeCall_sig_labels hOk
+                have hFall := (checkInstructions_call_exact_result_labels hSig (kRes := kEnum) (by rfl) hOk).1
+                exact ⟨kEnum, by simpa [RuntimeOp.signature] using hFall, rfl⟩
+              obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
+                checkInstructions_let_rest_kind_labels st.nodup hPushEnum hVal0
+              subst kP
+              have hLVKEnum : Fir.Wasm.checkedAbiKind d.type = .ok kEnum := by
+                unfold compileLetValue at head
+                obtain ⟨k', hK', head⟩ := bind_success head; rw [hVal] at head; dsimp only at head
+                split at head
+                · obtain ⟨⟨argsC, kindsC⟩, hCA, hEq⟩ := bind_success head
+                  simp only [pure, Except.pure, Except.ok.injEq] at hEq
+                  have hEmptyArgs : argsC = [] ∧ kindsC = #[] := by
+                    simp [compileArgs, pure, Except.pure] at hCA; exact hCA
+                  obtain ⟨rfl, rfl⟩ := hEmptyArgs
+                  rw [hValEq] at hEq; cases hEq; simpa [Fir.Wasm.letValueKind, hVal] using hK'
+                · simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at head
+              have hMatchEnum := evalLet_bound_matchesType hTyDecl ⟨hErDecl, hNotVoid⟩
+                (hStepAll oracle) (.inr (.inl ⟨info, #[], hVal⟩))
+              have hVMEnum := letValueKind_of_matchesType hLVKEnum hTyDecl hNotVoid hErDecl hMatchEnum
+              have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
+                  ValueMatchesKind k' (.object (.tagged info.cidx hBound)) := by
+                intro k' hk'; rw [hFindY] at hk'; cases hk'
+                exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hVMEnum
+              have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                  (Spec.start mod entry input.args input.rt) (st.n + 1) =
+                  .inr ⟨.code (Spec.boundScope st.sc d.fvarId (.object (.tagged info.cidx hBound))) tail,
+                    st.sFrames, st.rt⟩ := by
+                rw [Spec.atTime, hSrcAt]; exact hStepAll oracle
+              exact ⟨.next
+                { st with
+                  n := st.n + 1, time := st.time + 2
+                  sc := Spec.boundScope st.sc d.fvarId (.object (.tagged info.cidx hBound)), body := tail
+                  ls := out, code := restCode, prog := last, curFlow := flowRest
+                  bodySub := .letTail (hBody ▸ st.bodySub)
+                  checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
+                  validated := hValRest, image := imgOut, emptyStack := stackEq.trans st.emptyStack
+                  kindSound := KindSound.bind st.kindSound hValKy
+                  hygiene := by simpa [Spec.boundScope] using hTailHyg
+                  labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD _)
+                  sourceAt := hAtNext, targetAt := hLater }
+                (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
           | true =>
               -- Heap-allocating constructor (`refCtor`)
               have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
@@ -2782,112 +2730,105 @@ theorem general_step
                       have hW : heapBase + floorBytes ≤ wordModulus := by decide
                       omega)
       | oproj i x =>
-          by_cases hErDecl : tDecl = .erased
-          · exact openObs.erasedCoercion st (.inl ⟨d, tail, hBody, hErDecl ▸ hTyDecl, .inr (.inl ⟨i, x, hVal⟩)⟩)
-          · obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
-            have hNotVoid : tDecl ≠ .void := by
-              intro hV; subst hV
-              unfold compileLetValue Fir.Wasm.letValueKind Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at head
-              rw [Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void hTyDecl] at head
-              simp [Fir.Wasm.impureTypeToAbiKind?, hVal, throw, throwThe, MonadExceptOf.throw,
-                Bind.bind, Except.bind] at head
-            have hKept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void := by
-              intro t ht; rw [hTyDecl] at ht; cases ht; exact ⟨hErDecl, hNotVoid⟩
-            have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
-                Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                  (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
-              apply progress_of_runCode_or_fault hSrcAt
-              simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
-              exact noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun _ =>
-                noFail_bind (noFail_ctorAt _ _) fun _ => noFail_bind (noFail_need _) fun _ =>
-                noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
-            rcases hProg with ⟨next, hStep⟩ | hFault
-            case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
-            obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
-            have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
-            have imported : ImportedCallObservationLaw art.adapted.wasmModule hosts.env :=
-              resolvedImportedCallObservationLaw art.adaptedFromSource resolved
-                (FirTalos.HostedRuntimeLaws.resolvedHostReturnLaw resolved)
-            have law := targetTraceStepLaw (terminal := readReturn (readInstance art init))
-              (classifyTrap := classifyHeapTrap (viewEvents id) (services.trap tgt)) imported
-            have seg : ∃ advance : SegmentAdvance
-                (target := localMachine (readReturn (readInstance art init)) (services.trap tgt) imported)
-                (ReadAfter ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc d.fvarId tail st.am
-                  (fun _ => True) st.fn st.store st.ls (last ++ st.outer) (st.curLabels ++ st.restWasm))
-                next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
-                advance.segment.last = st.time + 3 :=
-              object_projection_segment hVal hKept rfl hStep head part trivial
-                st.heapRel st.image art.adaptedFromSource resolved
-                (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
-                (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
-            obtain ⟨adv, len⟩ := seg
-            have atEnd : atTime (returnMachine (readInstance art init) (services.trap tgt)
-                art.adapted.wasmModule hosts.env) initial adv.segment.last =
-                .inr (adv.segment.states adv.segment.last) := by
-              let interval := RankedAdvance.ofSegment (target := localMachine
-                (readReturn (readInstance art init)) (services.trap tgt) imported)
-                (st := ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩) (rank := codeRank) adv
-              have go : ∀ k, st.time ≤ k → k ≤ interval.last →
-                  atTime (returnMachine (readInstance art init) (services.trap tgt)
-                    art.adapted.wasmModule hosts.env) initial k = .inr (interval.states k) := by
-                intro k le; induction le with
-                | refl => intro _; rw [interval.starts, hTargetAt]
-                | @step j le ihK =>
-                    intro endIdx; rw [atTime_succ, ihK (Nat.le_of_succ_le endIdx)]
-                    exact interval.follows j le endIdx
-              exact go interval.last interval.mono (Nat.le_refl _)
-            obtain ⟨v, out, nextEq, pcEq, framesEq, stackEq, storeEq, ⟨updated⟩⟩ := adv.relatedAtEnd
-            have rebuild : adv.segment.states adv.segment.last =
-                ⟨st.store, .running out (last ++ st.outer), st.curLabels ++ st.restWasm⟩ := by
-              cases hS : adv.segment.states adv.segment.last with
-              | mk s c f =>
-                  rw [hS] at pcEq framesEq storeEq; dsimp only at pcEq framesEq storeEq
-                  subst c f; rw [storeEq.trans st.ready]
-            rw [rebuild, len] at atEnd
-            obtain ⟨kRes, hVCode⟩ := projection_compiled hVal head
-            have hVal0 := st.validated; rw [hCodeEq, hVCode] at hVal0
-            obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
-              checkInstructions_let_rest_kind_labels st.nodup
-                (checkInstructions_unary_runtime_push_labels (op := .objectProj i kRes) (kRes := kRes)
-                  (p := .tobject) rfl) hVal0
-            subst kP
-            have hLVK : Fir.Wasm.checkedAbiKind d.type = .ok kRes := by
-              unfold compileLetValue at head
-              obtain ⟨k', hK', head⟩ := bind_success head
-              rw [hVal] at head; obtain ⟨⟨_, _⟩, _, hEq⟩ := bind_success head
-              simp only [pure, Except.pure, Except.ok.injEq] at hEq
-              rw [hVCode] at hEq; cases hEq; simpa [Fir.Wasm.letValueKind, hVal] using hK'
-            have hStepEq : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ =
-                .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames, st.rt⟩ := by
-              rw [hStep, nextEq]
-            have hM := evalLet_bound_matchesType hTyDecl ⟨hErDecl, hNotVoid⟩ hStepEq
-              (.inr (.inr (.object i x hVal hKept)))
-            have hVM := letValueKind_of_matchesType hLVK hTyDecl hNotVoid hErDecl hM
-            have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
-                ValueMatchesKind k' v := by
-              intro k' hk'; rw [hFindY] at hk'; cases hk'
-              exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hVM
-            have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                (Spec.start mod entry input.args input.rt) (st.n + 1) =
-                .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames, st.rt⟩ := by
-              rw [Spec.atTime, hSrcAt]; dsimp only; exact hStepEq
-            exact ⟨.next
-              { st with
-                n := st.n + 1, time := st.time + 3
-                sc := Spec.boundScope st.sc d.fvarId v, body := tail
-                ls := out, code := restCode, prog := last, curFlow := flowRest
-                bodySub := .letTail (hBody ▸ st.bodySub)
-                checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
-                validated := hValRest
-                image := { updated with reads := fun _ get => updated.reads (.inr trivial) get }
-                emptyStack := stackEq.trans st.emptyStack
-                kindSound := KindSound.bind st.kindSound hValKy
-                hygiene := by simpa [Spec.boundScope] using hTailHyg
-                labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
-                sourceAt := hAtNext, targetAt := atEnd }
-              (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+          have hKept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void := by
+            simpa only [Spec.RC.KeptProducer, hVal] using hProducer
+          obtain ⟨hErDecl, hNotVoid⟩ := hKept tDecl hTyDecl
+          obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
+          have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+              ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
+              Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
+            apply progress_of_runCode_or_fault hSrcAt
+            simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
+            exact noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun _ =>
+              noFail_bind (noFail_ctorAt _ _) fun _ => noFail_bind (noFail_need _) fun _ =>
+              noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
+          rcases hProg with ⟨next, hStep⟩ | hFault
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
+          have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
+          have imported : ImportedCallObservationLaw art.adapted.wasmModule hosts.env :=
+            resolvedImportedCallObservationLaw art.adaptedFromSource resolved
+              (FirTalos.HostedRuntimeLaws.resolvedHostReturnLaw resolved)
+          have law := targetTraceStepLaw (terminal := readReturn (readInstance art init))
+            (classifyTrap := classifyHeapTrap (viewEvents id) (services.trap tgt)) imported
+          have seg : ∃ advance : SegmentAdvance
+              (target := localMachine (readReturn (readInstance art init)) (services.trap tgt) imported)
+              (ReadAfter ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ st.sc d.fvarId tail st.am
+                (fun _ => True) st.fn st.store st.ls (last ++ st.outer) (st.curLabels ++ st.restWasm))
+              next st.time ⟨st.store, .running st.ls (first ++ (last ++ st.outer)), st.curLabels ++ st.restWasm⟩,
+              advance.segment.last = st.time + 3 :=
+            object_projection_segment hVal hKept rfl hStep head part trivial
+              st.heapRel st.image art.adaptedFromSource resolved
+              (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) law
+              (last ++ st.outer) (st.curLabels ++ st.restWasm) st.time
+          obtain ⟨adv, len⟩ := seg
+          have atEnd : atTime (returnMachine (readInstance art init) (services.trap tgt)
+              art.adapted.wasmModule hosts.env) initial adv.segment.last =
+              .inr (adv.segment.states adv.segment.last) := by
+            let interval := RankedAdvance.ofSegment (target := localMachine
+              (readReturn (readInstance art init)) (services.trap tgt) imported)
+              (st := ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩) (rank := codeRank) adv
+            have go : ∀ k, st.time ≤ k → k ≤ interval.last →
+                atTime (returnMachine (readInstance art init) (services.trap tgt)
+                  art.adapted.wasmModule hosts.env) initial k = .inr (interval.states k) := by
+              intro k le; induction le with
+              | refl => intro _; rw [interval.starts, hTargetAt]
+              | @step j le ihK =>
+                  intro endIdx; rw [atTime_succ, ihK (Nat.le_of_succ_le endIdx)]
+                  exact interval.follows j le endIdx
+            exact go interval.last interval.mono (Nat.le_refl _)
+          obtain ⟨v, out, nextEq, pcEq, framesEq, stackEq, storeEq, ⟨updated⟩⟩ := adv.relatedAtEnd
+          have rebuild : adv.segment.states adv.segment.last =
+              ⟨st.store, .running out (last ++ st.outer), st.curLabels ++ st.restWasm⟩ := by
+            cases hS : adv.segment.states adv.segment.last with
+            | mk s c f =>
+                rw [hS] at pcEq framesEq storeEq; dsimp only at pcEq framesEq storeEq
+                subst c f; rw [storeEq.trans st.ready]
+          rw [rebuild, len] at atEnd
+          obtain ⟨kRes, hVCode⟩ := projection_compiled hVal head
+          have hVal0 := st.validated; rw [hCodeEq, hVCode] at hVal0
+          obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
+            checkInstructions_let_rest_kind_labels st.nodup
+              (checkInstructions_unary_runtime_push_labels (op := .objectProj i kRes) (kRes := kRes)
+                (p := .tobject) rfl) hVal0
+          subst kP
+          have hLVK : Fir.Wasm.checkedAbiKind d.type = .ok kRes := by
+            unfold compileLetValue at head
+            obtain ⟨k', hK', head⟩ := bind_success head
+            rw [hVal] at head; obtain ⟨⟨_, _⟩, _, hEq⟩ := bind_success head
+            simp only [pure, Except.pure, Except.ok.injEq] at hEq
+            rw [hVCode] at hEq; cases hEq; simpa [Fir.Wasm.letValueKind, hVal] using hK'
+          have hStepEq : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+              ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ =
+              .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames, st.rt⟩ := by
+            rw [hStep, nextEq]
+          have hM := evalLet_bound_matchesType hTyDecl ⟨hErDecl, hNotVoid⟩ hStepEq
+            (.inr (.inr (.object i x hVal hKept)))
+          have hVM := letValueKind_of_matchesType hLVK hTyDecl hNotVoid hErDecl hM
+          have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
+              ValueMatchesKind k' v := by
+            intro k' hk'; rw [hFindY] at hk'; cases hk'
+            exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hVM
+          have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+              (Spec.start mod entry input.args input.rt) (st.n + 1) =
+              .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames, st.rt⟩ := by
+            rw [Spec.atTime, hSrcAt]; dsimp only; exact hStepEq
+          exact ⟨.next
+            { st with
+              n := st.n + 1, time := st.time + 3
+              sc := Spec.boundScope st.sc d.fvarId v, body := tail
+              ls := out, code := restCode, prog := last, curFlow := flowRest
+              bodySub := .letTail (hBody ▸ st.bodySub)
+              checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
+              validated := hValRest
+              image := { updated with reads := fun _ get => updated.reads (.inr trivial) get }
+              emptyStack := stackEq.trans st.emptyStack
+              kindSound := KindSound.bind st.kindSound hValKy
+              hygiene := by simpa [Spec.boundScope] using hTailHyg
+              labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
+              sourceAt := hAtNext, targetAt := atEnd }
+            (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       | uproj i x =>
           have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
               ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
@@ -3314,140 +3255,135 @@ theorem general_step
               sourceAt := hAtNext, targetAt := atEnd }
             (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       | box type x =>
-          by_cases hErDecl : tDecl = .erased
-          · exact openObs.erasedCoercion st (.inl ⟨d, tail, hBody, hErDecl ▸ hTyDecl, .inr (.inr ⟨type, x, hVal⟩)⟩)
-          · obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
-            have hNotVoid : tDecl ≠ .void := by
-              intro hV; subst hV
-              unfold compileLetValue Fir.Wasm.letValueKind Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at head
-              rw [Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type .void hTyDecl] at head
-              simp [Fir.Wasm.impureTypeToAbiKind?, hVal, throw, throwThe, MonadExceptOf.throw,
-                Bind.bind, Except.bind] at head
-            have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
-                Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                  (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
-              apply progress_of_runCode_or_fault hSrcAt
-              simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
-              refine noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun op => ?_
-              cases op with
-              | scalar sv =>
-                  refine noFail_bind (noFail_ensure _ _) fun _ => ?_
-                  by_cases tag : sv.type.boxIsTagged .bits32
-                  · simp only [tag, ↓reduceIte]
-                    exact noFail_bind (noFail_tag _) fun _ =>
-                      noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
-                  · simp only [tag, Bool.false_eq_true, ↓reduceIte]
-                    exact noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
-              | _ => intro _ h; cases h
-            rcases hProg with ⟨next, hStep⟩ | hFault
-            case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
-            obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
-            have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
-            rcases box_step_exec_frames hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep head part st.image
-              art.adaptedFromSource resolved st.heapRel hTargetAt with
-              ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, hVMatch, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
-              ⟨failAt, witness, cut, noRoom, idxEq, classified, live, stopped⟩
-            · obtain ⟨sk, rk, _, _, _, hBoxCode⟩ := compiled_box hVal head
-              have hVal0 := st.validated; rw [hCodeEq, hBoxCode] at hVal0
-              obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
-                checkInstructions_let_rest_kind_labels st.nodup
-                  (checkInstructions_unary_runtime_push_labels (op := .box sk rk) (kRes := rk)
-                    (p := sk) rfl) hVal0
-              subst kP
-              have hValRK : ValueMatchesKind rk v := by
-                have hObjVal : (∃ o, v = .object o) ∨ v = .erased := .inl ⟨obj, hvObj⟩
-                have hTObj : tDecl = .object ∨ tDecl = .tagged ∨ tDecl = .tobject := by
-                  rw [hvObj] at hVMatch
-                  cases tDecl with
-                  | object => exact .inl rfl
-                  | tagged => exact .inr (.inl rfl)
-                  | tobject => exact .inr (.inr rfl)
-                  | erased => exact False.elim (hErDecl rfl)
-                  | void => exact False.elim (hNotVoid rfl)
-                  | scalar s => cases obj <;> cases s <;> cases hVMatch
-                have hLVKBox : Fir.Wasm.letValueKind d = .ok rk := by
-                  unfold compileLetValue at head
-                  obtain ⟨k', hK', head⟩ := bind_success head; rw [hVal] at head
-                  obtain ⟨⟨_, _⟩, _, head⟩ := bind_success head
-                  obtain ⟨_, _, head⟩ := bind_success head
-                  split at head
-                  · simp [throw, throwThe, MonadExceptOf.throw] at head
-                  · simp only [pure, Except.pure, Except.ok.injEq] at head
-                    rw [hBoxCode] at head; cases head; exact hK'
-                have hRkObj : rk = .object ∨ rk = .tagged ∨ rk = .tobject := by
-                  have hBoxObj : ∀ (t : Expr) (k : AbiKind),
-                      (k = .object ∨ k = .tagged ∨ k = .tobject) →
-                      Fir.Wasm.boxResultKind t k = .object ∨
-                      Fir.Wasm.boxResultKind t k = .tagged ∨
-                      Fir.Wasm.boxResultKind t k = .tobject := by
-                    intro t k hk
-                    unfold Fir.Wasm.boxResultKind
-                    split
+          have hKept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void := by
+            simpa only [Spec.RC.KeptProducer, hVal] using hProducer
+          obtain ⟨hErDecl, hNotVoid⟩ := hKept tDecl hTyDecl
+          obtain ⟨valueCode, restCode, head, compiledRest, hCodeEq⟩ := compileCode_let_inv hComp
+          have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+              ⟨.code st.sc (.let d tail), st.sFrames, st.rt⟩ = .inr next) ∨
+              Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                (Spec.start mod entry input.args input.rt) (st.n + 1) = .inl (.goesWrong st.rt.trace) := by
+            apply progress_of_runCode_or_fault hSrcAt
+            simp only [Spec.runCode]; unfold Spec.evalLet; rw [hVal]
+            refine noFail_bind (noFail_need _) fun _ => noFail_bind (noFail_need _) fun op => ?_
+            cases op with
+            | scalar sv =>
+                refine noFail_bind (noFail_ensure _ _) fun _ => ?_
+                by_cases tag : sv.type.boxIsTagged .bits32
+                · simp only [tag, ↓reduceIte]
+                  exact noFail_bind (noFail_tag _) fun _ =>
+                    noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
+                · simp only [tag, Bool.false_eq_true, ↓reduceIte]
+                  exact noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
+            | _ => intro _ h; cases h
+          rcases hProg with ⟨next, hStep⟩ | hFault
+          case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
+          obtain ⟨first, last, part, emittedRest, hProgEq⟩ := split_program (hCodeEq ▸ st.emitted)
+          have hTargetAt := st.targetAt; rw [hProgEq, List.append_assoc] at hTargetAt
+          rcases box_step_exec_frames hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep head part st.image
+            art.adaptedFromSource resolved st.heapRel hTargetAt with
+            ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, hVMatch, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
+            ⟨failAt, witness, cut, noRoom, idxEq, classified, live, stopped⟩
+          · obtain ⟨sk, rk, _, _, _, hBoxCode⟩ := compiled_box hVal head
+            have hVal0 := st.validated; rw [hCodeEq, hBoxCode] at hVal0
+            obtain ⟨kP, ky, flowRest, hKpEq, hFindY, hCompatY, hValRest, hBrSub⟩ :=
+              checkInstructions_let_rest_kind_labels st.nodup
+                (checkInstructions_unary_runtime_push_labels (op := .box sk rk) (kRes := rk)
+                  (p := sk) rfl) hVal0
+            subst kP
+            have hValRK : ValueMatchesKind rk v := by
+              have hObjVal : (∃ o, v = .object o) ∨ v = .erased := .inl ⟨obj, hvObj⟩
+              have hTObj : tDecl = .object ∨ tDecl = .tagged ∨ tDecl = .tobject := by
+                rw [hvObj] at hVMatch
+                cases tDecl with
+                | object => exact .inl rfl
+                | tagged => exact .inr (.inl rfl)
+                | tobject => exact .inr (.inr rfl)
+                | erased => exact False.elim (hErDecl rfl)
+                | void => exact False.elim (hNotVoid rfl)
+                | scalar s => cases obj <;> cases s <;> cases hVMatch
+              have hLVKBox : Fir.Wasm.letValueKind d = .ok rk := by
+                unfold compileLetValue at head
+                obtain ⟨k', hK', head⟩ := bind_success head; rw [hVal] at head
+                obtain ⟨⟨_, _⟩, _, head⟩ := bind_success head
+                obtain ⟨_, _, head⟩ := bind_success head
+                split at head
+                · simp [throw, throwThe, MonadExceptOf.throw] at head
+                · simp only [pure, Except.pure, Except.ok.injEq] at head
+                  rw [hBoxCode] at head; cases head; exact hK'
+              have hRkObj : rk = .object ∨ rk = .tagged ∨ rk = .tobject := by
+                have hBoxObj : ∀ (t : Expr) (k : AbiKind),
+                    (k = .object ∨ k = .tagged ∨ k = .tobject) →
+                    Fir.Wasm.boxResultKind t k = .object ∨
+                    Fir.Wasm.boxResultKind t k = .tagged ∨
+                    Fir.Wasm.boxResultKind t k = .tobject := by
+                  intro t k hk
+                  unfold Fir.Wasm.boxResultKind
+                  split
+                  · exact .inr (.inl rfl)
+                  · exact .inl rfl
+                  · exact .inl rfl
+                  · exact hk
+                  · exact hk
+                  · exact hk
+                  · exact hk
+                  · split
                     · exact .inr (.inl rfl)
-                    · exact .inl rfl
-                    · exact .inl rfl
-                    · exact hk
-                    · exact hk
-                    · exact hk
-                    · exact hk
                     · split
-                      · exact .inr (.inl rfl)
-                      · split
-                        · exact .inl rfl
-                        · exact hk
-                  unfold Fir.Wasm.letValueKind Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at hLVKBox
-                  rw [hVal, Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type tDecl hTyDecl] at hLVKBox
-                  rcases hTObj with rfl | rfl | rfl <;>
-                    (simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Except.bind, pure, Except.pure] at hLVKBox;
-                     rw [← hLVKBox]; exact hBoxObj _ _ (by simp))
-                rcases hRkObj with rfl | rfl | rfl <;> exact hObjVal
-              have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
-                  ValueMatchesKind k' v := by
-                intro k' hk'; rw [hFindY] at hk'; cases hk'
-                exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hValRK
-              have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                  (Spec.start mod entry input.args input.rt) (st.n + 1) =
-                  .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames,
-                    { st.rt with heap := next.rt.heap }⟩ := by
-                rw [Spec.atTime, hSrcAt]; dsimp only; rw [hStep, nextEq]
-              exact ⟨.next
-                { st with
-                  n := st.n + 1, time := st.time + 3
-                  sc := Spec.boundScope st.sc d.fvarId v, body := tail
-                  rt := { st.rt with heap := next.rt.heap }
-                  am := am', store := replaceHeap st.store mem, ls := out
-                  code := restCode, prog := last, curFlow := flowRest
-                  bodySub := .letTail (hBody ▸ st.bodySub)
-                  checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
-                  validated := hValRest, image := img', emptyStack := stackEq.trans st.emptyStack
-                  kindSound := KindSound.bind st.kindSound hValKy
-                  hygiene := by simpa [Spec.boundScope] using hTailHyg
-                  labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
-                  stackRel := st.stackRel.mono openObs.customFrameMono ext
-                  sourceAt := hAtNext
-                  cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel.mono ext
-                  genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
-                  amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
-                  chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
-                  targetAt := later }
-                (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
-            · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
-              intro hG hWithin hSmall
-              have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                  (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by
-                rw [Spec.atTime, hSrcAt]; exact hStep
-              have hSmallBound := hSmall (st.n + 1) next hNextAtOracle
-              have hTrSame : next.rt.trace = st.rt.trace := by
-                obtain ⟨_, _, _, _, _, _, hNextEq⟩ :=
-                  source_box_step_general rfl hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep
-                rw [hNextEq.2]
-              rw [hTrSame] at hSmallBound
-              exact noRoom (traceBytes st.rt.trace) (st.chargeKeep hG hWithin)
-                (by have : heapBase + (heapBytes next.rt.heap + traceBytes st.rt.trace) ≤ heapBase + floorBytes :=
-                      Nat.add_le_add_left hSmallBound heapBase
-                    have hW : heapBase + floorBytes ≤ wordModulus := by decide
-                    omega)
+                      · exact .inl rfl
+                      · exact hk
+                unfold Fir.Wasm.letValueKind Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at hLVKBox
+                rw [hVal, Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type tDecl hTyDecl] at hLVKBox
+                rcases hTObj with rfl | rfl | rfl <;>
+                  (simp [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Except.bind, pure, Except.pure] at hLVKBox;
+                   rw [← hLVKBox]; exact hBoxObj _ _ (by simp))
+              rcases hRkObj with rfl | rfl | rfl <;> exact hObjVal
+            have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
+                ValueMatchesKind k' v := by
+              intro k' hk'; rw [hFindY] at hk'; cases hk'
+              exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp hValRK
+            have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                (Spec.start mod entry input.args input.rt) (st.n + 1) =
+                .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames,
+                  { st.rt with heap := next.rt.heap }⟩ := by
+              rw [Spec.atTime, hSrcAt]; dsimp only; rw [hStep, nextEq]
+            exact ⟨.next
+              { st with
+                n := st.n + 1, time := st.time + 3
+                sc := Spec.boundScope st.sc d.fvarId v, body := tail
+                rt := { st.rt with heap := next.rt.heap }
+                am := am', store := replaceHeap st.store mem, ls := out
+                code := restCode, prog := last, curFlow := flowRest
+                bodySub := .letTail (hBody ▸ st.bodySub)
+                checkCode := ⟨g', hChkRest⟩, compiled := compiledRest, emitted := emittedRest
+                validated := hValRest, image := img', emptyStack := stackEq.trans st.emptyStack
+                kindSound := KindSound.bind st.kindSound hValKy
+                hygiene := by simpa [Spec.boundScope] using hTailHyg
+                labelStack := (st.labelStack.weakenFlow hBrSub).extendEnv (hEnvExtD v)
+                stackRel := st.stackRel.mono openObs.customFrameMono ext
+                sourceAt := hAtNext
+                cachesRel := by rw [readInstance_replaceHeap]; exact st.cachesRel.mono ext
+                genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
+                amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
+                chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+                targetAt := later }
+              (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+          · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
+            intro hG hWithin hSmall
+            have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by
+              rw [Spec.atTime, hSrcAt]; exact hStep
+            have hSmallBound := hSmall (st.n + 1) next hNextAtOracle
+            have hTrSame : next.rt.trace = st.rt.trace := by
+              obtain ⟨_, _, _, _, _, _, hNextEq⟩ :=
+                source_box_step_general rfl hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep
+              rw [hNextEq.2]
+            rw [hTrSame] at hSmallBound
+            exact noRoom (traceBytes st.rt.trace) (st.chargeKeep hG hWithin)
+              (by have : heapBase + (heapBytes next.rt.heap + traceBytes st.rt.trace) ≤ heapBase + floorBytes :=
+                    Nat.add_le_add_left hSmallBound heapBase
+                  have hW : heapBase + floorBytes ≤ wordModulus := by decide
+                  omega)
       | pap f args =>
           exact openObs.partialApply st d f args tail hBody hVal
       | fvar x args =>
@@ -6708,8 +6644,9 @@ theorem owned_return_of_accepted_any
                                               intro v' rt' hV
                                               change Spec.checkedValue v' ty = .ok v' at hV
                                               refine ⟨fun s c => s = ⟨.ret v', [frSent], rt'⟩ ∧ c = Spec.RC.cut [], ?_, ⟨rfl, rfl⟩⟩
-                                              intro s c hSC own p
+                                              intro s c hSC
                                               rcases hSC with ⟨rfl, rfl⟩
+                                              intro own p
                                               let sc' : Spec.Scope .bits32 := { env := [(xSent, v')], joins := [], result := none }
                                               let dst : Spec.Cut .bits32 := ⟨[⟨xSent, v', .own 0⟩], Spec.noSlots⟩
                                               have hStepEq : ∀ o, Spec.step mod p o ⟨.ret v', [frSent], rt'⟩ =
@@ -7421,7 +7358,7 @@ theorem general_noExhaustion
 
 /-- **Tier-1 `ArtifactRefines` (`general_artifactRefines`):**
 Proves the `ArtifactRefines` component of `MeetsContract (hostedModel services) art oracle tgt`
-under `Accepted` alone (NO `checkOwnership`/`NoFault`, NO `Frugal`, and NO `ownedReturn`!). -/
+for a Tier-1 accepted entry, given the entry relation, open cases, host resolution and trap laws. -/
 theorem general_artifactRefines
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -7498,7 +7435,7 @@ theorem general_validCutIsReal
 
 /-- **Hosted Wave 5 v3 general two-run contract theorem (`general_meetsContract`):**
 Universally quantified `MeetsContract (hostedModel services) art oracle tgt`
-under `Accepted` alone (NO `checkOwnership`, NO `ownedReturn`, NO `oracleAgree`!):
+with `Accepted`, the open cases and the additional hypotheses below.
 - **Run 1** runs the simulation on the caller's `oracle` (possibly non-frugal) to prove
   `ArtifactRefines` (using `CacheView.result` + `legal.caches`).
 - **Run 2** runs the simulation on the frugal oracle from `headroom` (without needing
@@ -7506,7 +7443,7 @@ under `Accepted` alone (NO `checkOwnership`, NO `ownedReturn`, NO `oracleAgree`!
   to prove `NoExhaustionWithinHeadroom`; target determinism ties both runs to the same behavior.
 
 Explicitly lists the 7 hypotheses not provided by `Contract.Correct`:
-1. `noGround`: `NoSimpleGround mod` (handled separately by the source-only `simpleGround → closedLazy` theorem)
+1. `noGround`: `NoSimpleGround mod` (repeated evaluation may be observable)
 2. `resolved`: `FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts`
 3. `ordinary`: `OrdinaryTraps (services.trap tgt)` (only needed on source fault)
 4. `trapTrace`: `TrapPreservesTrace (services.trap tgt)` (only needed on source fault)

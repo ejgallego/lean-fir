@@ -3631,8 +3631,9 @@ theorem owned_return_of_accepted
                 simp only [hNotEmpty, Bool.false_eq_true, ↓reduceIte] at hV
                 change Spec.checkedValue v' ty = .ok v' at hV
                 refine ⟨fun s c => s = ⟨.ret v', [frSent], rt'⟩ ∧ c = Spec.RC.cut [], ?_, ⟨rfl, rfl⟩⟩
-                intro s c hSC own p
+                intro s c hSC
                 rcases hSC with ⟨rfl, rfl⟩
+                intro own p
                 let sc' : Spec.Scope .bits32 := { env := [(xSent, v')], joins := [], result := none }
                 let dst : Spec.Cut .bits32 := ⟨[⟨xSent, v', .own 0⟩], Spec.noSlots⟩
                 have hStepEq : ∀ o, Spec.step mod p o ⟨.ret v', [frSent], rt'⟩ =

@@ -1,0 +1,86 @@
+import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedBackend
+
+/-!
+# Erased values on a checked source path
+
+For a reached state, the checker supplies the representation facts erased
+by the operational binding guards. In particular, a successful jump to an
+erased parameter cannot turn a tagged word into the erased sentinel.
+-/
+
+namespace FirTalos.HostedSteps
+
+open Lean Lean.Compiler Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler.Contract
+
+open private list_mapM_getElem? from FirTalos.HostedBackend
+
+theorem checked_representation
+    {m : Spec.Module} {entry : Name} {input : SourceInput}
+    {oracle : Spec.ExternalOracle .bits32} {n : Nat} {s : Spec.State .bits32}
+    (accepted : Accepted m entry)
+    (args : EntryArgs m entry input.args input.base)
+    (owned : Owned m (Spec.start m entry input.args input.rt) [] noSlots input.base)
+    (admissible : Spec.ExternalOracle.Admissible m oracle)
+    (atSource : Spec.atTime m (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start m entry input.args input.rt) n = .inr s) :
+    RC.Represented s := by
+  obtain ⟨_, _, _, preserved, _⟩ :=
+    tier1_preservation accepted args owned admissible (Spec.stickyRcPolicy .bits32)
+  exact preserved.represented n s atSource
+
+private theorem inputs_erased_position {ps : List Spec.Param}
+    {vs : List (Spec.Value .bits32)} {i : Nat} {p : Spec.Param} {v : Spec.Value .bits32}
+    (inputs : RC.Inputs ps vs)
+    (pAt : ps[i]? = some p) (vAt : vs[i]? = some v)
+    (erased : ImpureType.ofExpr? p.type = some .erased) : v = .erased := by
+  induction i generalizing ps vs with
+  | zero =>
+      cases inputs with
+      | @cons p' v' t ps' vs' pTy typed rest =>
+          have hp : p' = p := by simpa using pAt
+          have hv : v' = v := by simpa using vAt
+          subst p
+          subst v
+          rw [pTy] at erased
+          cases erased
+          exact typed.erased_eq (.inl rfl)
+      | nil => simp at pAt
+  | succ i ih =>
+      cases inputs with
+      | cons pTy typed rest =>
+          simp at pAt vAt
+          exact ih rest pAt vAt
+      | nil => simp at pAt
+
+/-- Input checks and the actual `Scope.arg` traversal agree positionally.
+An erased-typed join parameter therefore receives exactly the sentinel. -/
+theorem inputs_erased_argument {ps : Array Spec.Param} {args : Array Spec.Arg}
+    {vs : Array (Spec.Value .bits32)}
+    {sc : Spec.Scope .bits32} {i : Nat} {p : Spec.Param} {arg : Spec.Arg}
+    (inputs : RC.Inputs ps.toList vs.toList)
+    (mapped : args.mapM sc.arg = .ok vs)
+    (pAt : ps[i]? = some p) (argAt : args[i]? = some arg)
+    (erased : ImpureType.ofExpr? p.type = some .erased) :
+    sc.arg arg = .ok .erased := by
+  rw [Array.mapM_eq_mapM_toList] at mapped
+  cases hMap : args.toList.mapM sc.arg with
+  | error err =>
+      rw [hMap] at mapped
+      change Except.error err = Except.ok vs at mapped
+      cases mapped
+  | ok values =>
+    rw [hMap] at mapped
+    have valuesToArray : values.toArray = vs := by
+      change Except.ok values.toArray = Except.ok vs at mapped
+      exact Except.ok.inj mapped
+    obtain ⟨v, vAtList, runArg⟩ := list_mapM_getElem? hMap (by simpa using argAt)
+    have pAtList : ps.toList[i]? = some p := by simpa using pAt
+    have vAtArray : vs[i]? = some v := by
+      rw [← valuesToArray]
+      simpa using vAtList
+    have vErased := inputs_erased_position inputs pAtList (by simpa using vAtArray) erased
+    subst v
+    exact runArg
+
+end FirTalos.HostedSteps
