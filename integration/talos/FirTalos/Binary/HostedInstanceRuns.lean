@@ -1,12 +1,17 @@
 import FirTalos.Binary.HostedEntryRuns
 import FirTalos.HostedExternalServiceBridge
+import FirTalos.Binary.BinaryNamesPass
+import FirTalos.HostedCompileResolves
+import FirTalos.HostedScalarModule
 
 /-!
 # Resident runs at a requested export
 
 Use the actual hosted export lookup, initialized instance and service.
-The module before linking has binary names. With no lazy declarations
-the host has no global slots, and the existing caller caches pass through.
+Only the linker needs the prepared names. The host can run the
+original compiled artifact with its original closure tables.
+With no lazy declarations the host has no global slots, and the
+existing caller caches pass through.
 -/
 
 set_option autoImplicit false
@@ -92,19 +97,75 @@ variable {hosted : HostedArtifact} {art : BinaryArtifact}
 open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
 open private hostedLookupExport_source_fields adapted_export_lookup_source from FirTalos.HostedBackend
 
-private theorem no_slots (compiled : compileBinaryArtifact program entries = .ok art)
-    (prepared : hosted.symbolic = Fir.Wasm.Emit.BinaryNames.prepare art.source)
-    (empty : art.source.initializers = #[]) :
-    hosted.symbolic.initializers = #[] ∧
-    (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals = [] := by
+open private hostedCompile_lower_and_route from FirTalos.HostedBackend
+open private route_empty from FirTalos.HostedScalarModule
+open Fir.Wasm.Emit.BinaryNames (prepare)
+open Fir.Wasm.Symbol (binaryName)
+
+/-- Relate the actual selected export to the rows seen by the linker.
+The names in the host and the prepared module may differ. -/
+structure EntryLink (art : BinaryArtifact) (entry : Lean.Name)
+    (hosted : HostedArtifact) (sym : HostedExport) : Prop where
+  rows : Linker.Rows (prepare art.source) hosted.adapted.wasmModule
+  empty : hosted.symbolic.initializers = #[]
+  globals : hosted.symbolic.globals = #[]
+  selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
+  row : ∃ f, (prepare art.source).functions[sym.sourceIndex]? = some f ∧
+    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+    f.results = sym.symbolicFunction.results
+
+theorem EntryLink.prepared (compiled : compileBinaryArtifact program entries = .ok art)
+    (prepared : hosted.symbolic = prepare art.source)
+    (empty : art.source.initializers = #[])
+    (selected : hostedLookupExport hosted (binaryName entry) = some (sym, abi)) :
+    EntryLink art entry hosted sym := by
   obtain ⟨_, globals, _, _, _, _, inits, _⟩ :=
     Binary.BinaryPureBridge.prepare_preserves_metadata art.source
-  rw [← prepared] at globals inits
-  have bare := globals.trans (lowerWithTailCalls_empty_storage (compileBinaryArtifact_source compiled)).2.1
-  refine ⟨inits empty, ?_⟩
+  obtain ⟨_, _, atF, _, _, name⟩ := hostedLookupExport_source_fields selected
+  rw [prepared] at atF
+  refine ⟨?_, ?_, ?_, ⟨_, _, selected⟩, _, atF, name, rfl, rfl⟩
+  · rw [← prepared]
+    exact Linker.rows hosted.adaptedFromSource
+  · rw [prepared]
+    exact inits empty
+  · rw [prepared, globals]
+    exact (lowerWithTailCalls_empty_storage (compileBinaryArtifact_source compiled)).2.1
+
+/-- On a cache-free module, both backends adapt the same lowered code.
+Respelling exports yields literally the same Talos module, so execution
+does not need a new host environment for the renamed operations. -/
+theorem EntryLink.compiled (compiled : compileBinaryArtifact program entries = .ok art)
+    (h : CompiledArtifact FirTalos.hostedBackend program entries entry)
+    (empty : art.source.initializers = #[]) :
+    EntryLink art entry h.artifact h.exportSymbol ∧ h.artifact.symbolic = art.source ∧
+    Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) := by
+  have lowered := compileBinaryArtifact_source compiled
+  obtain ⟨m, lower, routed⟩ := hostedCompile_lower_and_route h.compiled
+  cases Except.ok.inj (lowered.symm.trans lower)
+  have same := Except.ok.inj (routed.symm.trans (route_empty empty entries))
+  obtain ⟨raw, produced, tables, adaptSame, _⟩ := Renaming.compiled_same compiled
+  cases Except.ok.inj (lowered.symm.trans produced)
+  have original := h.artifact.adaptedFromSource
+  rw [same] at original
+  obtain ⟨_, renamed, codeEq⟩ := adaptSame
+    (spell' := Renaming.respell art.source Fir.Wasm.Symbol.spelling)
+    original (fun _ mem => Renaming.respell_binaryName _ mem)
+  have selected : hostedLookupExport h.artifact entry = some (h.exportSymbol, h.abi) := h.exported
+  obtain ⟨_, _, atF, _, _, name⟩ := hostedLookupExport_source_fields selected
+  rw [same] at atF
+  obtain ⟨g, row, named, params, results⟩ := Binary.CompiledAbi.prepare_at atF
+  refine ⟨⟨?_, ?_, ?_, ⟨_, _, selected⟩, g, row, ?_, params, results⟩, same, tables⟩
+  · rw [← codeEq]
+    exact Linker.rows renamed
+  · rw [same, empty]
+  · rw [same, (lowerWithTailCalls_empty_storage lowered).2.1]
+  · rw [named, name]
+
+private theorem no_slots (link : EntryLink art entry hosted sym) :
+    (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals = [] := by
   obtain ⟨_, _, layout⟩ := adapt_preserves_module_layout hosted.adaptedFromSource
   rw [layout]
-  simp [Wasm.Module.initialStore, globalDecls, bare, Fir.Wasm.Module.cacheGlobalKinds, inits empty]
+  simp [Wasm.Module.initialStore, globalDecls, link.globals, Fir.Wasm.Module.cacheGlobalKinds, link.empty]
 
 /-- Reconcile the physical index, the hosted definition index and the
 decoded export directly from the two successful lookups. -/
@@ -112,10 +173,10 @@ theorem requested_entry {exp : Nat} {binaryAbi : HostedAbi}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
     (member : entry ∈ entries)
-    (selected : hostedLookupExport hosted (Fir.Wasm.Symbol.binaryName entry) = some (sym, abi))
+    (link : EntryLink art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi)) :
     let m := hosted.adapted.wasmModule
-    let T := Linker.table hosted.symbolic art.linked code ρ
+    let T := Linker.table (prepare art.source) art.linked code ρ
     T.kept sym.functionIndex ∧ T.func sym.functionIndex = exp ∧
     m.imports[sym.functionIndex]? = none ∧
     sym.functionIndex - m.imports.length = sym.sourceIndex ∧
@@ -126,17 +187,21 @@ theorem requested_entry {exp : Nat} {binaryAbi : HostedAbi}
   have exports := Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ compiled
   obtain ⟨i, g, atG, named, lookup⟩ := entry_resolves_in d exports.2.2.1 member
   cases Option.some.inj (binary.symm.trans lookup)
+  obtain ⟨_, _, selected⟩ := link.selected
+  obtain ⟨_, atPrepared, preparedName, _, _⟩ := link.row
   obtain ⟨idx, found, atF, physical, source, name⟩ := hostedLookupExport_source_fields selected
   obtain ⟨j, _, _, index⟩ := adapted_export_lookup_source hosted.adaptedFromSource found
   have count : m.imports.length = hosted.symbolic.imports.size :=
     adapt_preserves_import_count hosted.adaptedFromSource
-  have off : sym.functionIndex - hosted.symbolic.imports.size = sym.sourceIndex := by
-    rw [physical, source, ← count]
+  have renamed : m.imports.length = (prepare art.source).imports.size := by
+    simp [m, link.rows.imports]
+  have off : sym.functionIndex - (prepare art.source).imports.size = sym.sourceIndex := by
+    rw [physical, source, ← renamed]
   have mem := Array.mem_of_getElem? atG
-  have same := named.trans name.symm
+  have same := named.trans preparedName.symm
   obtain ⟨f, atRow, adapted⟩ := (Linker.rows hosted.adaptedFromSource).row _ _ atF
   obtain ⟨params, _, results⟩ := function_preserves_signature adapted
-  refine ⟨⟨_, off.symm ▸ atF, g, mem, same⟩, ?_, ?_, by rw [count]; exact off, f, atRow, ?_, ?_⟩
+  refine ⟨⟨_, off.symm ▸ atPrepared, g, mem, same⟩, ?_, ?_, by rw [renamed]; exact off, f, atRow, ?_, ?_⟩
   · obtain ⟨k, find, atK, _⟩ := Linker.find_name d.valid mem
     have eq : k = exp := by
       have hk := (Array.getElem?_eq_some_iff.mp atK)
@@ -144,7 +209,7 @@ theorem requested_entry {exp : Nat} {binaryAbi : HostedAbi}
       have nd := validateModule_functionsNodup d.valid
       apply (List.Nodup.getElem_inj_iff nd (i := k) (j := exp)).mp
       all_goals simp [hk.1, hi.1, hk.2, hi.2]
-    simp [T, Linker.table, off, atF, ← same, find, eq]
+    simp [T, Linker.table, off, atPrepared, ← same, find, eq]
   · rw [List.getElem?_eq_none_iff, count, physical, index]
     omega
   · simp [Function.numParams, params]
@@ -157,7 +222,7 @@ def ResidentOperations (art : BinaryArtifact) (hosted : HostedArtifact)
     (hosts : FirTalos.Concrete.ResolvedHosts) (tgt : TargetOracle) (init : TargetInit) : Prop :=
     let n := translated art.linked rows
     let m := hosted.adapted.wasmModule
-    let T := Linker.table hosted.symbolic art.linked code ρ
+    let T := Linker.table (prepare art.source) art.linked code ρ
     let start := linkedReportFinish art.linked
     let R := fun g => HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
       (closureDescriptors hosted.symbolic) (ReportImage n (hostedServices.observe tgt))
@@ -182,11 +247,9 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (prepared : hosted.symbolic = Fir.Wasm.Emit.BinaryNames.prepare art.source)
-    (empty : art.source.initializers = #[])
-    (selected : hostedLookupExport hosted (Fir.Wasm.Symbol.binaryName entry) = some (sym, abi))
+    (link : EntryLink art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
-    (layout : Linker.Layout hosted.symbolic art.linked code ρ)
+    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
     (args : init.args.size = sym.symbolicFunction.params.size)
@@ -202,8 +265,9 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩
   have requested := Binary.CompiledAbi.requested_of_resolved compiledBytes binary
   obtain ⟨kept, target, localFn, offset, f, row, params, results⟩ :=
-    requested_entry (code := code) (ρ := ρ) compiled d requested selected binary
-  obtain ⟨bare, slots⟩ := no_slots compiled prepared empty
+    requested_entry (code := code) (ρ := ρ) compiled d requested link binary
+  have bare := link.empty
+  have slots := no_slots link
   let input := binaryHostedInit art rows blocks init
   have ready : (entryStore hosted input (hostedServices.externals tgt)).host.failure? = none := rfl
   unfold instanceRunsIn at run
@@ -220,7 +284,7 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
   have lifted := hostedEntry_binaryRuns (hosted := hosted) (init := init)
     (tgt := tgt) (out := out) (externals := hostedServices.externals tgt)
     (cache := readInstance hosted input) (observe := hostedServices.observe tgt)
-    (c := c) compiled d layout resolved unsafeTrapFallback_goesWrong related localFn
+    (c := c) compiled d link.rows layout resolved unsafeTrapFallback_goesWrong related localFn
     (offset.symm ▸ row) (args.trans params.symm) (results.symm ▸ nonvoid)
   have compare := lifted kept (by simp [slots]) (by simp [slots]) (by simp [slots])
     ops (fun _ _ _ _ _ _ => by rw [readInstance_empty bare]; rfl)
@@ -291,16 +355,14 @@ signatures selected before and after name preparation. -/
 theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
     {input : SourceInput} {exp : Nat} {binaryAbi : HostedAbi}
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    (prepared : hosted.symbolic = Fir.Wasm.Emit.BinaryNames.prepare art.source)
-    (selected : hostedLookupExport hosted (Fir.Wasm.Symbol.binaryName entry) = some (sym, abi))
+    (link : EntryLink art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
     (legal : LegalInput mod entry slots src heap HostedAbiMatches binaryAbi input) :
     input.args.size = sym.symbolicFunction.params.size := by
   have compiledBytes : compileBinary mod.program entries = .ok art.bytes :=
     compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩
   have requested := Binary.CompiledAbi.requested_of_resolved compiledBytes binary
-  obtain ⟨_, _, atF, _, _, name⟩ := hostedLookupExport_source_fields selected
-  rw [prepared] at atF
+  obtain ⟨_, atF, name, parameterEq, _⟩ := link.row
   have sizes := congrArg List.length (Fir.Wasm.Emit.BinaryNames.prepare_definitions art.source)
   simp only [List.length_map, Array.length_toList] at sizes
   have bound := (Array.getElem?_eq_some_iff.mp atF).1
@@ -328,20 +390,18 @@ theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
     have eq := congrArg (fun sig : HostedAbi => sig.params.length)
       ((Option.some.inj same).trans signature)
     simp only [symbolicFunctionAbi, List.length_map, Array.length_toList] at eq
-    rw [params, ← eq, length, inputs.length, Array.length_toList]
+    rw [← parameterEq, params, ← eq, length, inputs.length, Array.length_toList]
 
 /-- Transfer closed, non-void calls without lazy slots to the binary
 model. The simulation premise concerns the initialized hosted machine
 before linking. It retains the result relation for the original closure
-tables, so renaming and the hosted simulation must be justified there.
+tables. The compiled case below supplies the correspondence of names.
 The target quantifier covers every related start and every binary outcome. -/
 theorem binaryArtifactRefines_of_hosted
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    (prepared : hosted.symbolic = Fir.Wasm.Emit.BinaryNames.prepare artifact.artifact.source)
-    (empty : artifact.artifact.source.initializers = #[])
-    (selected : hostedLookupExport hosted (Fir.Wasm.Symbol.binaryName entry) = some (sym, abi))
-    (layout : Linker.Layout hosted.symbolic artifact.artifact.linked code ρ)
+    (link : EntryLink artifact.artifact entry hosted sym)
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (nonvoid : 0 < sym.symbolicFunction.results.size) :
     let art := artifact.artifact
@@ -364,17 +424,8 @@ theorem binaryArtifactRefines_of_hosted
       (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
       source (binaryModel.Behaves tgt) := by
   intro art legal starts source ops simulation
-  have compiled : compileBinaryArtifact mod.program entries = .ok art := by
-    have ok := artifact.compiled
-    unfold typedBinaryBackend binaryBackend at ok
-    dsimp only at ok
-    cases made : compileBinaryArtifact mod.program entries with
-    | error e => simp [made, Bind.bind, Except.bind] at ok
-    | ok a =>
-      simp only [made, Bind.bind, Except.bind] at ok
-      split at ok
-      · cases ok; rfl
-      · simp [throw, throwThe, MonadExceptOf.throw] at ok
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
   obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
   refine ⟨fun input ok => binaryModel.startExists artifact input ok, ?_, ?_⟩
   · intro input init _ _
@@ -392,9 +443,51 @@ theorem binaryArtifactRefines_of_hosted
   rw [← world] at closed
   obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
   have linked := hostedInstance_binaryRuns (tgt := tgt) (init := init) compiled d
-    prepared empty selected artifact.exported layout resolved related
-    (args.1.trans (binary_entry_arity compiled prepared selected artifact.exported ok)) nonvoid
+    link artifact.exported layout resolved related
+    (args.1.trans (binary_entry_arity compiled link artifact.exported ok)) nonvoid
     (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
   exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
+
+/-- Transfer the simulation for the *original*, actually compiled hosted
+artifact. Host resolution follows from acceptance. The operations may
+use the table correspondence between the two spellings. -/
+theorem binaryArtifactRefines_of_compiled
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (h.artifact.symbolic = art.source →
+      Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) →
+      ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      ResidentOperations art h.artifact code ρ rows hosts tgt init) →
+    (h.artifact.symbolic = art.source →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks am,
+      BinaryBlocks art blocks input.rt.heap init.state.mem am →
+      let initial := binaryHostedInit art rows blocks init
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial b →
+        ∃ u, source input u ∧ ClosedOutcome input.rt.world u ∧
+          Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
+            (instanceCutIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial)
+            (keepHost initial b) u) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source ops simulation
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨link, same, tables⟩ := EntryLink.compiled compiled h empty
+  obtain ⟨_, resolved⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
+  obtain ⟨hosts, strict⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolved
+  exact binaryArtifactRefines_of_hosted artifact link layout strict nonvoid
+    (ops same tables hosts strict) (simulation same)
 
 end FirTalos.Linking

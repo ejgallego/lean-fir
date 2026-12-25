@@ -266,7 +266,9 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
     {out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (layout : Linker.Layout hosted.symbolic art.linked code ρ)
+    {before : Fir.Wasm.Module}
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (bad : UnsafeTrapFallback fallback)
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
@@ -275,7 +277,7 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
     (args : init.args.size = f.numParams) (nonvoid : 0 < f.results.length) :
     let n := translated art.linked rows
     let m := hosted.adapted.wasmModule
-    let T := Linker.table hosted.symbolic art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let start := linkedReportFinish art.linked
     let gs := (m.initialStore : Store Host).globals.globals
     let R := fun g => HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
@@ -309,7 +311,7 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
     (cache := cache) (fallback := fallback) (art := hosted) resolved localFn row
     (by simp [binaryEntryArgs, args])
   apply afterEntryCall_refines
-  exact hostedStore_binaryRuns (hosted := hosted) d layout resolved bad
+  exact hostedStore_binaryRuns (hosted := hosted) d beforeRows layout resolved bad
     (FrontierExport.compiled compiled d hStart) (operations g hStart) (caches g hStart)
     (hostedCall_related localFn kept rel init) enough
     (hostedCall_runs (a := initial) (init := init) localFn row args nonvoid bad run safe)

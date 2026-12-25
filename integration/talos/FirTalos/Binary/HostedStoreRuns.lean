@@ -40,12 +40,14 @@ theorem hostedStore_binaryRuns {art : BinaryArtifact} {hosted : HostedArtifact}
     {hosts : FirTalos.Concrete.ResolvedHosts} {fallback : Nat → Store Host → HostedOutcome}
     {s : StructuredWasmState Host} {c : HostedOutcome} {out : RawTargetBehavior}
     (d : Decoded art.linked art.bytes rows decoded)
-    (layout : Linker.Layout hosted.symbolic art.linked code ρ)
+    {before : Fir.Wasm.Module}
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (unsafeFallback : UnsafeTrapFallback fallback) :
     let n := translated art.linked rows
     let m := hosted.adapted.wasmModule
-    let T := Linker.table hosted.symbolic art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let start := linkedReportFinish art.linked
     let R := HostedStoreRel n T start g init.world dispatch descriptors (ReportImage n observe)
     let machine := returnMachine cache fallback m hosts.env
@@ -73,7 +75,7 @@ theorem hostedStore_binaryRuns {art : BinaryArtifact} {hosted : HostedArtifact}
   have last : (reportDescriptor n).finish ≤ start := by
     rw [← desc, (reportDescriptor_eq_linked d).2]
   have link : Linked T m n hosts.env R (shows (observer n init)) (ReadableMarked n g) HostedExhausted :=
-    Linker.linked_of_layout layout (Linker.rows hosted.adaptedFromSource) (rows_of_decoded d)
+    Linker.linked_of_layout layout beforeRows (rows_of_decoded d)
       (operations hostedStoreRel_reading
         (hostedStoreRel_writing initial.startBase (reportImage_lowCongr first last fits))
         (hostedStoreRel_allocating_observer initial.startBase first last fits))
