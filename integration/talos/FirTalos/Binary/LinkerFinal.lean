@@ -45,7 +45,7 @@ def Front (policy : ResidentLinker.Policy) (m s : Fir.Wasm.Module) : Prop :=
 with its calls replaced. The code for a call and the places of the globals are the same in all functions. -/
 def Shaped (s out : Fir.Wasm.Module) : Prop :=
   ∃ (c : Code) (ρ : Nat → Nat), ∀ f ∈ s.functions, f.name ≠ ResidentAllocator.rewindName →
-    (∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g
+    c (.declaration f.name) = [.call (.declaration f.name)] ∧ ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)
 
 mutual
 theorem regl_id (p : List Ins) : regl id p = p := by
@@ -73,11 +73,13 @@ theorem finish_shape {steps : List ResidentLinker.Step} {s x out : Fir.Wasm.Modu
     obtain ⟨g, found, kept⟩ := keeps i _ lt (Array.getElem?_eq_getElem lt) named
     exact ⟨g, Array.mem_of_getElem? found, kept⟩
   rcases last with rfl | ⟨exports, pruned⟩
-  · refine ⟨c, id, fun f mem named _ => ?_⟩
+  · refine ⟨c, id, fun f mem named => ?_⟩
     obtain ⟨g, memG, k⟩ := at_ f mem named
+    refine ⟨k.stays, fun _ => ?_⟩
     exact ⟨g, memG, k.name, k.params, k.results, k.locals, by rw [k.body, regl_id], k.stays⟩
   · obtain ⟨live, names, table, old, new, P⟩ := prune_shape pruned
-    refine ⟨c, place names table old new, fun f mem named there => ?_⟩
+    refine ⟨c, place names table old new, fun f mem named => ?_⟩
+    refine ⟨(at_ f mem named).choose_spec.2.stays, fun there => ?_⟩
     have alive : live f.name = true := by
       obtain ⟨g, memG, same⟩ := there
       rw [← Array.mem_toList_iff, P.functions] at memG
@@ -214,8 +216,9 @@ theorem link_shape {config : ResidentPanicReport.Config} {policy : ResidentLinke
     (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
     ∃ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) ∧
       Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
-      ∃ (c : Code) (ρ : Nat → Nat), ∀ f ∈ s.functions, Free f.name → (∃ g ∈ out.functions, g.name = f.name) →
-        ∃ g ∈ out.functions, Placed c ρ f g := by
+      ∃ (c : Code) (ρ : Nat → Nat), ∀ f ∈ s.functions, Free f.name →
+        c (.declaration f.name) = [.call (.declaration f.name)] ∧
+        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g) := by
   unfold ResidentPanicReport.link at ok
   obtain ⟨⟨p, d'⟩, first, ok⟩ := bind_ok ok
   dsimp only at ok
@@ -230,13 +233,13 @@ theorem link_shape {config : ResidentPanicReport.Config} {policy : ResidentLinke
     | error => intro h; cases h
     | ok => intro h; cases h; rfl
   obtain ⟨s, front, c, ρ, shape⟩ := linkModule_shape (by exact planned) linked
-  refine ⟨p, s, first, front, c, ρ, fun f mem free ⟨g, memG, same⟩ => ?_⟩
+  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun ⟨g, memG, same⟩ => ?_⟩⟩
   have there : ∃ h ∈ l.functions, h.name = f.name := by
     obtain ⟨h, memH, eq⟩ := reserveRange_names last memG
     rcases installBounds_names memH with bad | ⟨k, memK, eq'⟩
     · exact absurd ((same.symm.trans eq.symm).trans bad) free.2.1
     · exact ⟨k, memK, eq'.trans (eq.trans same)⟩
-  obtain ⟨g, at_, placed⟩ := shape f mem free.1 there
+  obtain ⟨g, at_, placed⟩ := (shape f mem free.1).2 there
   have named : Free g.name := placed.name ▸ free
   exact ⟨g, reserveRange_keeps last (installBounds_keeps _ _ at_ named) named.1, placed⟩
 end FirTalos.Linker

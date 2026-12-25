@@ -12,7 +12,7 @@ function gets this instruction exactly when the function of the program does.
 set_option autoImplicit false
 namespace FirTalos.Linker
 open Lean
-open Fir.Wasm (Instruction CheckContext Flow OperandStack checkInstruction checkInstructions SymbolicError)
+open Fir.Wasm (CallTarget Instruction CheckContext Flow OperandStack checkInstruction checkInstructions SymbolicError)
 open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical from Fir.Wasm.Validate
 
 mutual
@@ -196,5 +196,168 @@ theorem flows_append (r : Bool) : ∀ p q,
     dsimp only
     rw [flows_append _ p q]
     simp only [List.append_assoc]
+
+mutual
+theorem flows_dead : ∀ p, flows false p = (false, [])
+  | [] => by rw [flows]
+  | i :: p => by rw [flows, flowsOne_dead i]; dsimp only; rw [flows_dead p]; rfl
+termination_by p => sizeOf p
+theorem flowsOne_dead (i : Ins) : flowsOne false i = (false, []) := by
+  by_cases simple : i.hasSimpleFallthrough
+  · exact flowsOne_simple simple false
+  cases i with
+  | block l b => rw [flowsOne, flows_dead b]; rfl
+  | loop l b => rw [flowsOne, flows_dead b]; rfl
+  | ifElse a b => rw [flowsOne, flows_dead a, flows_dead b]; rfl
+  | br l => rw [flowsOne]; rfl
+  | ret => rw [flowsOne]
+  | unreachable => rw [flowsOne]
+  | _ => exact absurd True.intro simple
+termination_by sizeOf i
+end
+
+theorem Falls.any {p : List Ins} (h : Falls p) (r : Bool) : flows r p = (r, []) := by
+  cases r with
+  | true => exact h
+  | false => exact flows_dead p
+
+mutual
+/-- The targets of all calls. -/
+def targets : List Ins → List CallTarget
+  | [] => []
+  | i :: is => targetsOne i ++ targets is
+termination_by p => sizeOf p
+def targetsOne : Ins → List CallTarget
+  | .call t => [t]
+  | .block _ b | .loop _ b => targets b
+  | .ifElse a b => targets a ++ targets b
+  | _ => []
+termination_by i => sizeOf i
+end
+
+mutual
+/-- The replacement of calls keeps the flow. -/
+theorem flows_subst {c : Code} : ∀ (p : List Ins) (r : Bool), (∀ t ∈ targets p, Falls (c t)) →
+    flows r (subst c p) = flows r p
+  | [], r, _ => by rw [subst]
+  | i :: p, r, fine => by
+    rw [targets] at fine
+    rw [subst, flows_append, flows_substOne i r fun t mem => fine t (List.mem_append_left _ mem),
+      flows_subst p _ fun t mem => fine t (List.mem_append_right _ mem), flows]
+termination_by p => sizeOf p
+theorem flows_substOne {c : Code} (i : Ins) (r : Bool) (fine : ∀ t ∈ targetsOne i, Falls (c t)) :
+    flows r (substOne c i) = flowsOne r i := by
+  have single : ∀ j, flows r [j] = flowsOne r j := fun j => by
+    simp [flows]
+  cases i with
+  | call t =>
+    rw [substOne, (fine t (by simp [targetsOne])).any, flowsOne_simple (i := .call t) True.intro]
+  | block l b => rw [substOne, single, flowsOne, flowsOne, flows_subst b r (by simpa [targetsOne] using fine)]
+  | loop l b => rw [substOne, single, flowsOne, flowsOne, flows_subst b r (by simpa [targetsOne] using fine)]
+  | ifElse a b =>
+    rw [targetsOne] at fine
+    rw [substOne, single, flowsOne, flowsOne, flows_subst a r fun t mem => fine t (List.mem_append_left _ mem),
+      flows_subst b r fun t mem => fine t (List.mem_append_right _ mem)]
+  | _ => simp only [substOne]; exact single _
+termination_by sizeOf i
+end
+
+mutual
+theorem flows_regl (ρ : Nat → Nat) : ∀ (p : List Ins) (r : Bool), flows r (regl ρ p) = flows r p
+  | [], r => by rw [regl]
+  | i :: p, r => by rw [regl, flows, flows, flowsOne_regl ρ i r]; dsimp only; rw [flows_regl ρ p]
+termination_by p => sizeOf p
+theorem flowsOne_regl (ρ : Nat → Nat) (i : Ins) (r : Bool) : flowsOne r (reglOne ρ i) = flowsOne r i := by
+  cases i with
+  | block l b => rw [reglOne, flowsOne, flowsOne, flows_regl ρ b]
+  | loop l b => rw [reglOne, flowsOne, flowsOne, flows_regl ρ b]
+  | ifElse a b => rw [reglOne, flowsOne, flowsOne, flows_regl ρ a, flows_regl ρ b]
+  | _ => simp only [reglOne, flowsOne]
+termination_by sizeOf i
+end
+
+/-- The adapter's last instruction, from the code alone. -/
+def terminal (p : List Ins) : Wasm.Program :=
+  if (flows true p).1 then [] else
+    match p.getLast? with
+    | some .ret | some .unreachable | some (.br _) => []
+    | _ => [.unreachable]
+
+theorem functionTerminal_eq {m : Fir.Wasm.Module} {f : Fir.Wasm.Function}
+    (ok : ∃ flow, checkInstructions { module := m, function := f, locals := (f.params ++ f.locals).toList } (some []) f.body = .ok flow) :
+    functionTerminal m f = terminal f.body := by
+  obtain ⟨flow, ok⟩ := ok
+  have eq := fallthrough_flows ok
+  obtain ⟨normal, branches⟩ := flow
+  unfold functionTerminal terminal
+  dsimp only at eq ⊢
+  rw [ok, ← eq]
+  cases normal <;> rfl
+
+/-- An instruction that ends the code by itself. -/
+def ends : Ins → Bool
+  | .ret | .unreachable | .br _ => true
+  | _ => false
+
+theorem ends_flows {i : Ins} (h : ends i = true) (r : Bool) : (flowsOne r i).1 = false := by
+  cases i <;> first | (cases h; done) | simp only [flowsOne]
+
+theorem Falls.last {p : List Ins} (h : Falls p) {i : Ins} (last : p.getLast? = some i) : ends i = false := by
+  obtain ⟨q, rfl⟩ := List.getLast?_eq_some_iff.mp last
+  cases e : ends i with
+  | false => rfl
+  | true =>
+    have := congrArg Prod.fst h
+    rw [flows_append] at this
+    simp only [flows, ends_flows e] at this
+    cases this
+
+theorem terminal_eq (p : List Ins) : terminal p =
+    if (flows true p).1 || (p.getLast?.map ends).getD false then [] else [.unreachable] := by
+  unfold terminal
+  cases (flows true p).1 with
+  | true => simp
+  | false =>
+    cases e : p.getLast? with
+    | none => simp
+    | some i => cases i <;> simp [ends]
+
+theorem last_subst {c : Code} : ∀ (p : List Ins), (∀ t ∈ targets p, Falls (c t) ∧ c t ≠ []) →
+    (((subst c p).getLast?).map ends).getD false = ((p.getLast?).map ends).getD false := by
+  intro p fine
+  cases e : p.getLast? with
+  | none => rw [List.getLast?_eq_none_iff.mp e, subst]; rfl
+  | some i =>
+    obtain ⟨q, rfl⟩ := List.getLast?_eq_some_iff.mp e
+    rw [subst_append, subst_single]
+    have mem : ∀ t ∈ targetsOne i, Falls (c t) ∧ c t ≠ [] := by
+      intro t mem
+      refine fine t ?_
+      clear e fine
+      induction q with
+      | nil => rw [List.nil_append, targets, targets]; simpa using mem
+      | cons j q ih => rw [List.cons_append, targets]; exact List.mem_append_right _ ih
+    cases i with
+    | call t =>
+      obtain ⟨falls, some_⟩ := mem t (by simp [targetsOne])
+      rw [substOne, List.getLast?_append_of_ne_nil _ some_]
+      cases l : (c t).getLast? with
+      | none => exact absurd (List.getLast?_eq_none_iff.mp l) some_
+      | some j => simpa [ends] using falls.last l
+    | _ => simp [substOne, ends]
+
+theorem last_regl (ρ : Nat → Nat) (p : List Ins) :
+    (((regl ρ p).getLast?).map ends).getD false = ((p.getLast?).map ends).getD false := by
+  cases e : p.getLast? with
+  | none => rw [List.getLast?_eq_none_iff.mp e, regl]; rfl
+  | some i =>
+    obtain ⟨q, rfl⟩ := List.getLast?_eq_some_iff.mp e
+    rw [regl_append, regl, regl]
+    cases i <;> simp [reglOne, ends]
+
+/-- The linker does not change the adapter's last instruction. -/
+theorem terminal_linked {c : Code} {ρ : Nat → Nat} {p : List Ins}
+    (fine : ∀ t ∈ targets p, Falls (c t) ∧ c t ≠ []) : terminal (regl ρ (subst c p)) = terminal p := by
+  rw [terminal_eq, terminal_eq, flows_regl, flows_subst p true fun t mem => (fine t mem).1, last_regl, last_subst p fine]
 
 end FirTalos.Linker
