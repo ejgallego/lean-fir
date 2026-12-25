@@ -5,6 +5,7 @@ import FirTalos.HostedGeneralLiteral
 import FirTalos.HostedGeneralSimulationHelpers
 import FirTalos.HostedInstanceStart
 import FirTalos.HostedCacheCompiled
+import FirTalos.HostedCacheSourceStep
 import FirTalos.HostedReadControl
 import FirTalos.HostedResetReuseContract
 
@@ -25,6 +26,7 @@ structured hosted machine (`hostedModel services`).
   - `.ctor` (immediate enum constructors AND heap-allocating `refCtor` with both success & exhaustion cut)
   - `.oproj`, `.uproj`, `.sproj`, `.unbox`, `.isShared`
   - `.box` (tagged AND heap-allocated scalar boxing with both success & exhaustion cut)
+  - warm nullary calls to lazy constants, including receiver type faults
   - internal regular direct `.fap` calls (multi-frame stack entry, pre-tail-call lowering)
   - `.reset`, `.reuse` (discharged via `.sourceFault`)
   - `.pap` and `.fvar` cannot be reached under the current ownership checker.
@@ -34,7 +36,7 @@ structured hosted machine (`hostedModel services`).
 - `.jp` and `.jmp` (direct `.block`/`.br` join-point lowering & parameter transfer!)
 
 ### Remaining semantic cases
-1. `cachedCall`: `.let` with nullary `.fap callee #[]` (compatible with `CodeImage.advanceCacheHit`/`advanceCacheMiss`)
+1. `cachedCall`: cold nullary calls to lazy constants
 2. `externalCall`: `.let` with `.fap callee args` targeting `.extern attr` (`oracle`/`PrimitiveTable`/`panicCore`)
 3. `internalCallFallback`: nonempty `.code` `.fap` outside direct regular `GeneralInternalFuncEntry`
 4. `customFrameReturn`: `.return` into a non-`.bind` frame (`.closureBind`, `.apply`, `.cacheTop`/`.cacheNested`, `.init`)
@@ -750,14 +752,13 @@ structure OpenStepObligations
   internalFunc? : ∀ (d : Spec.Decl) (body : Spec.Code),
     d ∈ mod.program.decls → d.value = .code body →
     Option (GeneralInternalFuncEntry mod art caches closureCands d body)
-  /-- 1. Lazy nullary constant cache (`closedLazy` `CachedExport` hit/miss; plugs into
-      `CodeImage.advanceCacheHit`/`advanceCacheMiss`). -/
+  /-- A cold nullary constant call. Hits are handled by the general theorem. -/
   cachedCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial)
       (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
       st.body = .let d tail → d.value = .fap callee #[] →
-      Nonempty (GeneralStepOutcome st)
+      st.rt.globals.lookup callee = none → Nonempty (GeneralStepOutcome st)
   /-- 2. External / primitive / `panicCore` `.fap` calls (host `oracle` / `PrimitiveTable`). -/
   externalCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -3461,7 +3462,58 @@ theorem general_step
           | true =>
               have hNil : args = #[] := Array.eq_empty_of_size_eq_zero (by simpa [Array.isEmpty] using hEmptyArgs)
               subst hNil
-              exact openObs.cachedCall st d callee tail hBody hVal
+              cases hit : st.rt.globals.lookup callee with
+              | none => exact openObs.cachedCall st d callee tail hBody hVal hit
+              | some v =>
+                obtain ⟨calleeDecl, kind, slot, evalId, setId, dest, rest, last, restFlow,
+                    found, nullary, result, index, evalCall, setCall, localLookup,
+                    ⟨destKind, findKind, compatible⟩, restCompiled, restEmitted,
+                    shape, tailValid, branches⟩ :=
+                  cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
+                    rfl hVal hComp st.emitted st.nodup st.validated
+                obtain ⟨selected, notGround⟩ :=
+                  st.cacheLayout callee calleeDecl kind slot found result index
+                simp only [Spec.RC.KeptProducer, hVal] at hProducer
+                obtain ⟨⟨_, _, _, _, cls⟩, kept⟩ := hProducer.2 trivial
+                have hLazy := (cls.resolve_left notGround).1
+                have member : calleeDecl ∈ mod.program.decls := by
+                  simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+                obtain ⟨calleeTy, _, repr, _, _⟩ :=
+                  (Spec.checkModule_sound hCheckedMod).typed.declarations calleeDecl member
+                have call : NullaryCallFacts mod callee d calleeDecl tDecl calleeTy :=
+                  ⟨hVal, hTyDecl, found,
+                    Array.eq_empty_of_size_eq_zero (by simpa [Array.isEmpty] using nullary), repr⟩
+                have returned := call.hit_return hSrcAt (.inl hLazy) hit
+                rcases return_frame_progress_or_fault (input := input) returned (kept tDecl hTyDecl)
+                  with ⟨_, resumed⟩ | fault
+                case inr => exact ⟨.sourceFault (st.n + 3) st.rt.trace fault rfl⟩
+                obtain ⟨matched, locals, later, empty, ⟨image⟩⟩ :=
+                  st.cachesRel.loadLocal (rt := st.rt) selected hit evalCall setCall st.image
+                    st.emptyStack localLookup shape st.targetAt
+                have kindBound : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList)
+                    d.fvarId = some k' → ValueMatchesKind k' v := by
+                  intro k' hk'
+                  rw [findKind] at hk'
+                  cases hk'
+                  exact (valueMatchesKind_of_leanCompatible_iff compatible).mp matched
+                have reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                    (Spec.start mod entry input.args input.rt) (st.n + 3) =
+                    .inr ⟨.code (Spec.boundScope st.sc d.fvarId v) tail, st.sFrames, st.rt⟩ := by
+                  rw [show st.n + 3 = (st.n + 2) + 1 by rfl, Spec.atTime, returned]
+                  exact resumed oracle
+                exact ⟨.next
+                  { st with
+                    n := st.n + 3, time := st.time + 5
+                    sc := Spec.boundScope st.sc d.fvarId v, body := tail
+                    ls := locals, code := rest, prog := last, curFlow := restFlow
+                    bodySub := .letTail (hBody ▸ st.bodySub)
+                    checkCode := ⟨g', hChkRest⟩, compiled := restCompiled, emitted := restEmitted
+                    validated := tailValid, image := image, emptyStack := empty
+                    kindSound := KindSound.bind st.kindSound kindBound
+                    hygiene := by simpa [Spec.boundScope] using hTailHyg
+                    labelStack := (st.labelStack.weakenFlow branches).extendEnv (hEnvExtD v)
+                    sourceAt := reached, targetAt := later }
+                  (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
           | false =>
               -- Look up callee in `mod.program`
               cases hFind : mod.program.findDecl? callee with

@@ -1791,7 +1791,7 @@ noncomputable def GeneralDirectProgram.openObligations
     { customFrameMono := fun h _ => False.elim h
       internalFunc? := fun d body hMem hCode =>
         some (Classical.choice (fragment.internalFuncEntry art accepted hMem hCode))
-      cachedCall := fun st d callee tail hBody hVal => by
+      cachedCall := fun st d callee tail hBody hVal _ => by
         have hB := hBodyOf st; rw [hBody] at hB
         cases hB with
         | directCall v hNe _ _ _ _ _ =>
