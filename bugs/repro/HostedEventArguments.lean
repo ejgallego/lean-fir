@@ -346,6 +346,25 @@ theorem unified_ordinary_failure_steps (tables : ClosureTables) (tgt : TargetOra
   refine ⟨?_, ?_, ?_⟩ <;> intro _ hReply <;>
     simp [unifiedHostedServices, hFlag, hReply]
 
+private def stackLimit : ExhaustionWitness :=
+  ⟨.callStack, "push", 17, 2, 1, by decide⟩
+
+private def codeLimit : ExhaustionWitness :=
+  ⟨.tableOrCode, "extend", 29, 7, 3, by decide⟩
+
+private def refusedByLimit (limit : ExhaustionWitness) : TargetOracle :=
+  fun _ _ _ _ => .exhausted limit
+
+/-- The two distinct limits are indistinguishable to the original service. -/
+theorem different_limits (tables : ClosureTables) (req : ConcreteExternalRequest)
+    (runtime : ConcreteRuntimeState) (hFlag : req.isPanicCore = false) :
+    stackLimit.kind ≠ codeLimit.kind ∧
+    ((unifiedHostedServices tables).externals (refusedByLimit stackLimit)).call req runtime =
+      ((unifiedHostedServices tables).externals (refusedByLimit codeLimit)).call req runtime := by
+  exact ⟨by decide, by simp [unifiedHostedServices, hFlag, ExternalOracleReply, refusedByLimit]⟩
+
+#print axioms different_limits
+
 /-- The declaration name alone cannot distinguish the two protocols.
 The production ABI classifier preserves the relevant external attribute. -/
 theorem same_name_distinct_attribute_guard (tables : ClosureTables) (tgt : TargetOracle) :
