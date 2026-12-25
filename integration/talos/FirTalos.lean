@@ -151,5 +151,7 @@ import FirTalos.ResidentArrayOwned
 import FirTalos.ResidentArrayBang
 import FirTalos.ResidentMark
 import FirTalos.TailCallRefinement
+import FirTalos.HostedCompileResolves
+import FirTalos.HostedGeneralSimulationWitness
 import FirTalos.Simulation
 import FirTalos.TrustAudit
