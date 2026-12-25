@@ -3,6 +3,7 @@ import Fir.Wasm.Emit.ResidentMutation
 import FirTalos.Binary.LinkerSameMemory
 import FirTalos.ConcreteResidentRelease
 import FirTalos.ResidentArrayReads
+import FirTalos.ResidentIncrement
 
 /-!
 # In-place constructor mutations (`setTag`, `objectSet`, `scalarSet`) for the linking theorem
@@ -33,6 +34,7 @@ namespace FirTalos.Linking
 
 open Wasm Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
   FirTalos.ExecSteps FirTalos.ResidentArrayReads
+open FirTalos.ResidentIncrement (SameTail)
 open Fir.Wasm.Emit.ResidentMutation
 open private objectParam valueParam addressLocal savedScratchLocal
   u32 checkedOffset equalsConst rawAddressPrefix requireLiveConstructor
@@ -103,6 +105,36 @@ private theorem liveHeaderAux_of_readLiveHeader
       · rw [← UInt32.ofNat_add, Except.ok.inj hAux1, hA1Eq]
       · rw [← UInt32.ofNat_add, Except.ok.inj hAux2, hA2Eq]
       · rw [← UInt32.ofNat_add, Except.ok.inj hAux3, hA3Eq]
+
+/-- An address inside the memory does not wrap around. -/
+private theorem inside_add {s : MemoryState} {mem : Wasm.Mem} (rel : ResidentMemoryRel s mem) {p o : UInt32} {n k : Nat} (off : o.toNat = n)
+    (bound : p.toNat + n + k ≤ mem.pages * wasmPageBytes) (pos : 0 < k) : (p + o).toNat + k ≤ mem.pages * wasmPageBytes := by
+  have one := rel.size_le; have two := rel.size_eq
+  rw [UInt32.toNat_add, off, Nat.mod_eq_of_lt (by unfold UInt32.size at one; omega)]
+  exact bound
+
+theorem tail_write8 {mem : Wasm.Mem} {p : UInt32} {v : UInt8} (inside : p.toNat + 1 ≤ mem.pages * wasmPageBytes) :
+    SameTail mem (mem.write8 p v) := ⟨rfl, fun x out => by
+  have : x ≠ p.toNat := by omega
+  simp [Wasm.Mem.write8, this]⟩
+
+theorem tail_write16 {mem : Wasm.Mem} {p v : UInt32} (inside : p.toNat + 2 ≤ mem.pages * wasmPageBytes) :
+    SameTail mem (mem.write16 p v) := ⟨rfl, fun x out => by
+  have h0 : x ≠ p.toNat := by omega
+  have h1 : x ≠ p.toNat + 1 := by omega
+  simp [Wasm.Mem.write16, h0, h1]⟩
+
+theorem tail_write64 {mem : Wasm.Mem} {p : UInt32} {v : UInt64} (inside : p.toNat + 8 ≤ mem.pages * wasmPageBytes) :
+    SameTail mem (mem.write64 p v) := ⟨rfl, fun x out => by
+  have h0 : x ≠ p.toNat := by omega
+  have h1 : x ≠ p.toNat + 1 := by omega
+  have h2 : x ≠ p.toNat + 2 := by omega
+  have h3 : x ≠ p.toNat + 3 := by omega
+  have h4 : x ≠ p.toNat + 4 := by omega
+  have h5 : x ≠ p.toNat + 5 := by omega
+  have h6 : x ≠ p.toNat + 6 := by omega
+  have h7 : x ≠ p.toNat + 7 := by omega
+  simp [Wasm.Mem.write64, h0, h1, h2, h3, h4, h5, h6, h7]⟩
 
 private theorem writeByte_memRel
     {s : MemoryState} {mem : Wasm.Mem} {addr : Nat} {val : UInt8} {res : LinearMemory}
@@ -508,7 +540,7 @@ theorem setTag_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hWrite : writeTag s (Word32.ofUInt32 bits) tag = .ok t) :
     TerminatesWith {} n i b (.i32 bits :: tail)
       (fun final values => values = tail ∧
-        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem) := by
+        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem) := by
   obtain ⟨hTagLt, hP, hR, hL, _⟩ := tagSetterFunction_fields emitted
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   have hBody : g.body = setTagProgram tag ++ FirTalos.functionTerminal sm f :=
@@ -543,11 +575,15 @@ theorem setTag_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           have hFinish : FirTalos.Correctness.FunctionBodyPost g (.i32 bits :: tail)
               (fun final values => values = tail ∧
                 ∃ mem, final = { b with mem := mem } ∧
-                  ResidentMemoryRel { s with memory := resMem } mem)
+                  ResidentMemoryRel { s with memory := resMem } mem ∧ SameTail b.mem mem)
               (.Return { b with mem := mem' } []) := by
             simp only [FirTalos.Correctness.FunctionBodyPost, hResults, Wasm.Function.numParams,
               hParams, List.take_zero, List.nil_append, List.drop_succ_cons, List.drop_zero]
-            exact ⟨trivial, mem', rfl, hMemAfter⟩
+            exact ⟨trivial, mem', rfl, hMemAfter, SameTail.write32 (inside_add memRel (n := 16) rfl (by
+              rw [← memRel.size_eq]
+              have : headerBytes = 32 := rfl
+              have : (Word32.ofUInt32 bits).value = bits.toNat := rfl
+              omega) (by decide))⟩
           rw [hBody]
           simp only [Wasm.Function.numParams, hParams, Wasm.Function.toLocals, hLocals,
             List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
@@ -577,7 +613,7 @@ theorem operation_setTag {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
       a.host.runtime.heap.readLiveHeader o = .ok hdr →
       hdr.ExactWords a.host.runtime.heap.memory o)
     (keep : ∀ {a b o t mem}, R a b → writeTag a.host.runtime.heap o tag = .ok t →
-      ResidentMemoryRel t mem → R (replaceHeap a t) { b with mem := mem })
+      ResidentMemoryRel t mem → SameTail b.mem mem → R (replaceHeap a t) { b with mem := mem })
     (fault : ReadFault R ends (setTagFn tag))
     (closed : n.imports = []) (emitted : Emitted n)
     (function : tagSetterFunction ordinal (.setTag tag) = .ok f)
@@ -604,10 +640,10 @@ theorem operation_setTag {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
             (memory rel) (fun hdr hR => canonical rel hWr hR) hWr
           obtain ⟨N, hRuns⟩ := hRuns
           refine ⟨N, fun fuel hle => ?_⟩
-          obtain ⟨out, st, hRun, hOut, mem', rfl, hRel'⟩ := hRuns fuel hle
+          obtain ⟨out, st, hRun, hOut, mem', rfl, hRel', hTail⟩ := hRuns fuel hle
           refine ⟨out, _, hRun, ?_, ?_⟩
           · simp [hOut]
-          · simpa [replaceHeap, clearFailure] using keep rel hWr hRel'
+          · simpa [replaceHeap, clearFailure] using keep rel hWr hRel' hTail
       · cases ran
   all_goals cases ran
 
@@ -696,7 +732,7 @@ theorem objectSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       (Word32.ofUInt32 valBits) = .ok t) :
     TerminatesWith {} n i b (.i32 valBits :: .i32 objBits :: tail)
       (fun final values => values = tail ∧
-        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem) := by
+        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem) := by
   obtain ⟨hOffLt, hIdxLt, hField, hP, hR, hL, _⟩ := objectSetFunction_fields emitted
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   have hBody : g.body =
@@ -770,11 +806,12 @@ theorem objectSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                     (.i32 valBits :: .i32 objBits :: tail)
                     (fun final values => values = tail ∧
                       ∃ mem, final = { b with mem := mem } ∧
-                        ResidentMemoryRel { s with memory := resMem } mem)
+                        ResidentMemoryRel { s with memory := resMem } mem ∧ SameTail b.mem mem)
                     (.Return { b with mem := mem' } []) := by
                   simp only [FirTalos.Correctness.FunctionBodyPost, hResults, Wasm.Function.numParams,
                     hParams, List.take_zero, List.nil_append, List.drop_succ_cons, List.drop_zero]
-                  exact ⟨trivial, mem', rfl, hMemAfter⟩
+                  exact ⟨trivial, mem', rfl, hMemAfter, SameTail.write32 (inside_add memRel (UInt32.toNat_ofNat_of_lt' hOffLt)
+                    (by rw [← memRel.size_eq]; omega) (by decide))⟩
                 rw [hBody]
                 simp only [Wasm.Function.numParams, hParams, Wasm.Function.toLocals, hLocals,
                   List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
@@ -820,7 +857,7 @@ theorem operation_objectSet {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm.Function}
     (memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem)
     (keep : ∀ {a b o v t mem}, R a b → writeObjectField a.host.runtime.heap o index v = .ok t →
-      ResidentMemoryRel t mem → R (replaceHeap a t) { b with mem := mem })
+      ResidentMemoryRel t mem → SameTail b.mem mem → R (replaceHeap a t) { b with mem := mem })
     (fault : ReadFault R ends (objectSetFn index field))
     (closed : n.imports = []) (emitted : Emitted n)
     (function : setterFunction ordinal (.objectSet index field) = .ok f)
@@ -847,10 +884,10 @@ theorem operation_objectSet {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
             (memory rel) hWr
           obtain ⟨N, hRuns⟩ := hRuns
           refine ⟨N, fun fuel hle => ?_⟩
-          obtain ⟨out, st, hRun, hOut, mem', rfl, hRel'⟩ := hRuns fuel hle
+          obtain ⟨out, st, hRun, hOut, mem', rfl, hRel', hTail⟩ := hRuns fuel hle
           refine ⟨out, _, hRun, ?_, ?_⟩
           · simp [hOut]
-          · simpa [replaceHeap, clearFailure] using keep rel hWr hRel'
+          · simpa [replaceHeap, clearFailure] using keep rel hWr hRel' hTail
       · cases ran
   all_goals cases ran
 
@@ -1092,7 +1129,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hWrite : scalarSetMemory width byteOffset field s (Word32.ofUInt32 objBits) val = some t) :
     TerminatesWith {} n i b (val :: .i32 objBits :: tail)
       (fun final values => values = tail ∧
-        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem) := by
+        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem) := by
   obtain ⟨bytes, storeInsts, hBytes, hField, hOffLt, hWidthLt, hReqLt, _, hP, hR, hL, _⟩ :=
     scalarSetFunction_fields emitted
   obtain ⟨bytes', hBytes', hBodyAdap⟩ := scalarSetFunction_body_adapted (sm := sm) emitted
@@ -1117,7 +1154,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         (∀ st' out,
           FirTalos.Correctness.FunctionBodyPost g (val :: .i32 objBits :: tail)
             (fun final values => values = tail ∧
-              ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem)
+              ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem)
             (.Return st' out) →
           R (.Return st' out)) →
         ∀ (Q : Wasm.Assertion Unit),
@@ -1128,7 +1165,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       Wasm.wp n g.body
         (FirTalos.Correctness.FunctionBodyPost g (val :: .i32 objBits :: tail)
           (fun final values => values = tail ∧
-            ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem))
+            ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem))
         b (g.toLocals ((val :: .i32 objBits :: tail).take g.numParams).reverse) {} := by
     intro hdr addr hCtor hAddr hStoreWp
     obtain ⟨_, hLive, _⟩ := readConstructorHeader_facts hCtor
@@ -1181,15 +1218,15 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     simp only at hVals
     subst hVals
     exact hWpRet
-  have hFinishFor : ∀ (mem' : Wasm.Mem), ResidentMemoryRel t mem' →
+  have hFinishFor : ∀ (mem' : Wasm.Mem), ResidentMemoryRel t mem' → SameTail b.mem mem' →
       FirTalos.Correctness.FunctionBodyPost g (val :: .i32 objBits :: tail)
         (fun final values => values = tail ∧
-          ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem)
+          ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem)
         (.Return { b with mem := mem' } []) := by
-    intro mem' hRel'
+    intro mem' hRel' hTail
     simp only [FirTalos.Correctness.FunctionBodyPost, hResults, Wasm.Function.numParams,
       hParams, List.take_zero, List.nil_append, List.drop_succ_cons, List.drop_zero]
-    exact ⟨trivial, mem', rfl, hRel'⟩
+    exact ⟨trivial, mem', rfl, hRel', hTail⟩
   rcases hField with rfl | rfl | rfl | rfl | rfl | rfl
   · -- `.uint8`
     have hB : bytes = 1 := Option.some.inj hBytes.symm; subst bytes
@@ -1226,7 +1263,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       rw [← memRel.size_eq]; rw [hAddrEq] at hIn; omega
                     rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hBnd8; omega),
                       Wasm.wp_nil]
-                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter))
+                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter (tail_write8 (inside_add memRel hOffNat hBnd8 (by decide)))))
     | _ => simp [scalarSetMemory] at hWrite
   · -- `.uint16`
     have hB : bytes = 2 := Option.some.inj hBytes.symm; subst bytes
@@ -1264,7 +1301,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       rw [← memRel.size_eq]; rw [hAddrEq] at hIn; omega
                     rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hBnd16; omega),
                       Wasm.wp_nil]
-                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter))
+                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter (tail_write16 (inside_add memRel hOffNat hBnd16 (by decide)))))
     | _ => simp [scalarSetMemory] at hWrite
   · -- `.uint32`
     have hB : bytes = 4 := Option.some.inj hBytes.symm; subst bytes
@@ -1301,7 +1338,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       rw [← memRel.size_eq]; rw [hAddrEq] at hIn; omega
                     rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hBnd32; omega),
                       Wasm.wp_nil]
-                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter))
+                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter (.write32 (inside_add memRel hOffNat hBnd32 (by decide)))))
     | _ => simp [scalarSetMemory] at hWrite
   · -- `.uint64`
     have hB : bytes = 8 := Option.some.inj hBytes.symm; subst bytes
@@ -1338,7 +1375,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       rw [← memRel.size_eq]; rw [hAddrEq] at hIn; omega
                     rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hBnd64; omega),
                       Wasm.wp_nil]
-                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter))
+                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter (tail_write64 (inside_add memRel hOffNat hBnd64 (by decide)))))
     | _ => simp [scalarSetMemory] at hWrite
   · -- `.float32`
     have hB : bytes = 4 := Option.some.inj hBytes.symm; subst bytes
@@ -1375,7 +1412,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       rw [← memRel.size_eq]; rw [hAddrEq] at hIn; omega
                     rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hBnd32; omega),
                       Wasm.wp_nil]
-                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter))
+                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter (.write32 (inside_add memRel hOffNat hBnd32 (by decide)))))
     | _ => simp [scalarSetMemory] at hWrite
   · -- `.float`
     have hB : bytes = 8 := Option.some.inj hBytes.symm; subst bytes
@@ -1412,7 +1449,7 @@ theorem scalarSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                       rw [← memRel.size_eq]; rw [hAddrEq] at hIn; omega
                     rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hBnd64; omega),
                       Wasm.wp_nil]
-                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter))
+                    exact hQ _ _ rfl (by rw [Wasm.wp_ret_cons]; exact hRet _ _ (hFinishFor _ hMemAfter (tail_write64 (inside_add memRel hOffNat hBnd64 (by decide)))))
     | _ => simp [scalarSetMemory] at hWrite
 
 /-- `Linking.Operation` wrapper for `.scalarSet width byteOffset field`
@@ -1426,7 +1463,7 @@ theorem operation_scalarSet {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     (memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem)
     (keep : ∀ {a b o v t mem}, R a b →
       scalarSetMemory width byteOffset field a.host.runtime.heap o v = some t →
-      ResidentMemoryRel t mem → R (replaceHeap a t) { b with mem := mem })
+      ResidentMemoryRel t mem → SameTail b.mem mem → R (replaceHeap a t) { b with mem := mem })
     (fault : ReadFault R ends (scalarSetFn width byteOffset field))
     (closed : n.imports = []) (emitted : Emitted n)
     (function : setterFunction ordinal (.scalarSet width byteOffset field) = .ok f)
@@ -1463,8 +1500,8 @@ theorem operation_scalarSet {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
         (memory rel) hWr
       obtain ⟨N, hRuns⟩ := hRuns
       refine ⟨N, fun fuel hle => ?_⟩
-      obtain ⟨out, st, hRun, hOut, mem', rfl, hRel'⟩ := hRuns fuel hle
-      refine ⟨out, _, hRun, ?_, keep rel hWr hRel'⟩
+      obtain ⟨out, st, hRun, hOut, mem', rfl, hRel', hTail⟩ := hRuns fuel hle
+      refine ⟨out, _, hRun, ?_, keep rel hWr hRel' hTail⟩
       simp [hOut]
   all_goals simp [trap] at ran
 

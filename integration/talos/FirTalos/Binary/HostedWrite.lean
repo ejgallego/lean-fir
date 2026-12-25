@@ -15,6 +15,7 @@ set_option autoImplicit false
 namespace FirTalos.Linking
 open Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Lean Wasm FirTalos.HostedSteps FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps Fir.Compiler.Primitives FirTalos.Resident.Reuse
+open FirTalos.ResidentIncrement (SameTail)
 
 variable {start g : Nat} {tables : ClosureTables} {h h' : Spec.Heap .bits32} {am : AddrMap}
 
@@ -41,6 +42,69 @@ theorem InObject.away {s s' t : MemoryState} (view : Mirrors start s t) (free : 
     · have := view.above read; omega
     · rcases free.live b mem l c a hdr cell live map read with apart | apart <;> dsimp only at apart <;> omega
 
+/-- The same for a write into the linked memory. -/
+theorem InObject.other {s u u' : MemoryState} (inside' : InObject h am u u') (mirrors : Mirrors start s u) (rel : HeapRel tables h s am)
+    (free : Blocks s.released h s am) : ∀ x, (x < start ∨ ∃ r ∈ s.released, r.address.value ≤ x ∧ x < r.address.value + r.bytes) →
+      u'.memory[x]? = u.memory[x]? := by
+  intro x out
+  rcases inside'.bytes with same | ⟨l, c, w, hdr, cell, live, map, read, frame⟩
+  · rw [same]
+  · obtain ⟨w', map', _, old, readOld, _⟩ := rel.live l c cell live
+    cases map.symm.trans map'
+    have extent : hdr = old := by
+      have own := fun x lo hi => mirrors.own free cell live map readOld (x := x) lo hi
+      have facts := MemoryState.PrefixExtension.readLiveHeader_facts _ w old readOld
+      have again := readLiveHeader_of_bytes_eq (s₂ := u) mirrors.size readOld fun off lo hi =>
+        readByte_of_get (mirrors.bytes off (own off lo (by omega)) (by omega)) (by omega)
+      exact Except.ok.inj (read.symm.trans again)
+    subst extent
+    refine frame x ?_
+    rcases out with low | ⟨r, mem, lo, hi⟩
+    · have := mirrors.above readOld; omega
+    · rcases free.live r mem l c w hdr cell live map readOld with apart | apart <;> dsimp only at apart <;> omega
+
+/-- What a step of the linked module leaves alone: the pages, the bytes of the blocks in `held`, the private range below
+`start` except for the free lists, and the bytes behind the pages. The blocks are dead objects whose children are being released. -/
+structure Keeps (start : Nat) (held : ReleasedBlockIndex) (mem mem' : Mem) : Prop where
+  pages : mem'.pages = mem.pages
+  bytes : ∀ r ∈ held, ∀ x, r.address.value ≤ x → x < r.address.value + r.bytes → mem'.bytes x = mem.bytes x
+  other : ∀ x, heapBase ≤ x → x < start ∨ mem.pages * wasmPageBytes ≤ x → mem'.bytes x = mem.bytes x
+
+/-- What an operation that allocates nothing does to the two memories, besides keeping `StoreView`. -/
+structure NoAlloc (start : Nat) (s s' : MemoryState) (mem mem' : Mem) : Prop where
+  size : s'.memory.size = s.memory.size
+  cursor : s'.heapCursor = s.heapCursor
+  released : ∀ r ∈ s'.released, r ∈ s.released ∨ start ≤ r.address.value
+  keeps : Keeps start [] mem mem'
+
+/-- The bytes between the end of the heap and the end of the memory stay zero. -/
+theorem NoAlloc.frontier {s s' t : MemoryState} {mem mem' : Mem} (quiet : NoAlloc start s s' mem mem') (valid : s.FrontierInvariant)
+    (mirrors : Mirrors start s' t) (low : start ≤ s.heapCursor) (inside : ∀ r ∈ s'.released, r.address.value + r.bytes ≤ s'.heapCursor) :
+    s'.FrontierInvariant where
+  cursorAligned := by rw [quiet.cursor]; exact valid.cursorAligned
+  cursorInBounds := by rw [quiet.cursor, quiet.size]; exact valid.cursorInBounds
+  unusedZero := fun x lo lt => by
+    rw [← mirrors.bytes x ⟨by rw [quiet.cursor] at lo; omega, fun r mem => by have := inside r mem; have := mirrors.least r mem; omega⟩ lt]
+    exact mirrors.frontier.unusedZero x (by rw [mirrors.cursor]; exact lo) (Nat.lt_of_lt_of_le lt mirrors.size)
+
+/-- A write into a live object is such an operation. -/
+theorem InObject.quiet {s s' u u' : MemoryState} {mem mem' : Mem} (inside : InObject h am s s') (inside' : InObject h am u u')
+    (mirrors : Mirrors start s u) (rel : HeapRel tables h s am) (free : Blocks s.released h s am) (memory : ResidentMemoryRel u mem)
+    (memory' : ResidentMemoryRel u' mem') (tail : SameTail mem mem') : NoAlloc start s s' mem mem' where
+  size := inside.size
+  cursor := inside.cursor
+  released := fun r mem => .inl (inside.released ▸ mem)
+  keeps := by
+    refine ⟨tail.pages, fun _ no => absurd no (List.not_mem_nil), fun x _ out => ?_⟩
+    by_cases lt : x < u.memory.size
+    · have lt' : x < u'.memory.size := by rw [inside'.size]; exact lt
+      have low : x < start := by have := memory.size_eq; omega
+      have := inside'.other mirrors rel free x (.inl low)
+      rw [Array.getElem?_eq_getElem lt, Array.getElem?_eq_getElem lt'] at this
+      rw [memory'.byte_eq x lt', memory.byte_eq x lt]
+      exact Option.some.inj this
+    · exact tail.bytes x (by have := memory.size_eq; omega)
+
 /-- The hosted memory and the linked memory after the same write. -/
 theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState} {mem' : Mem}
     (view : StoreView start g a b) (memory : ResidentMemoryRel u b.mem) (mirrors : Mirrors start a.host.runtime.heap u)
@@ -49,24 +113,7 @@ theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState
     (shares : Shares (Mine start a.host.runtime.heap) s'.memory u'.memory)
     (memory' : ResidentMemoryRel u' mem') (valid : u'.FrontierInvariant) (base : heapBase ≤ start) :
     StoreView start g (replaceHeap a s') { b with mem := mem' } := by
-  have free' : ∀ x, (x < start ∨ ∃ r ∈ a.host.runtime.heap.released, r.address.value ≤ x ∧ x < r.address.value + r.bytes) →
-      u'.memory[x]? = u.memory[x]? := by
-    intro x out
-    rcases inside'.bytes with same | ⟨l, c, w, hdr, cell, live, map, read, frame⟩
-    · rw [same]
-    · obtain ⟨w', map', _, old, readOld, _⟩ := rel.live l c cell live
-      cases map.symm.trans map'
-      have extent : hdr = old := by
-        have own := fun x lo hi => mirrors.own free cell live map readOld (x := x) lo hi
-        have facts := MemoryState.PrefixExtension.readLiveHeader_facts _ w old readOld
-        have again := readLiveHeader_of_bytes_eq (s₂ := u) mirrors.size readOld fun off lo hi =>
-          readByte_of_get (mirrors.bytes off (own off lo (by omega)) (by omega)) (by omega)
-        exact Except.ok.inj (read.symm.trans again)
-      subst extent
-      refine frame x ?_
-      rcases out with low | ⟨r, mem, lo, hi⟩
-      · have := mirrors.above readOld; omega
-      · rcases free.live r mem l c w hdr cell live map readOld with apart | apart <;> dsimp only at apart <;> omega
+  have free' := inside'.other mirrors rel free
   have bytes : ∀ x, (x < start ∨ ∃ r ∈ a.host.runtime.heap.released, r.address.value ≤ x ∧ x < r.address.value + r.bytes) →
       x < u.memory.size → mem'.bytes x = b.mem.bytes x := by
     intro x out lt
@@ -185,13 +232,13 @@ def Mutates (start : Nat) (op : Fir.Wasm.RuntimeOp) (f : HostFn Host) : Prop :=
 structure Writing (R : Store Host → Store Unit → Prop) (ends : Store Host → Prop) (start g : Nat) : Prop
     extends Reading R ends start g where
   base : heapBase ≤ start
-  /-- The rest of the relation does not depend on the contents of the objects. -/
-  replace : ∀ {a b s' mem}, R a b → StoreView start g (replaceHeap a s') { b with mem := mem } →
+  /-- The rest of the relation does not depend on the contents of the objects. It can depend on all that `NoAlloc` keeps. -/
+  replace : ∀ {a b s' mem}, R a b → NoAlloc start a.host.runtime.heap s' b.mem mem → StoreView start g (replaceHeap a s') { b with mem := mem } →
     R (replaceHeap a s') { b with mem := mem }
 
 /-- The two memories are equal, and the rest of the linked store is that of `b`. -/
 def SameAs (b : Store Unit) (x : Store Host) (y : Store Unit) : Prop :=
-  ResidentMemoryRel x.host.runtime.heap y.mem ∧ ∃ mem, y = { b with mem := mem }
+  ResidentMemoryRel x.host.runtime.heap y.mem ∧ ∃ mem, y = { b with mem := mem } ∧ SameTail b.mem mem
 
 variable {V : Type} {m n : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
   {full : Store Unit → Prop} {ends : Store Host → Prop} {z : Shape} {k : Nat} {imp : ImportDecl} {op : Fir.Wasm.RuntimeOp}
@@ -210,10 +257,10 @@ theorem operation_write (mutates : Mutates start op f) (writing : Writing R ends
     obtain ⟨_, s', u', first, again, inside, inside', shares, valid⟩ :=
       mutates mem.1 (mirrors.heapRel mem.1 mem.2.blocks) mem.2.blocks mirrors fine
     cases first.symm.trans raw
-    refine ((helper b).returns (a := replaceHeap a u) (b := b) ⟨same, b.mem, rfl⟩ more
+    refine ((helper b).returns (a := replaceHeap a u) (b := b) ⟨same, b.mem, rfl, .refl _⟩ more
       (execOne_host_eq imported (withHost_at host) again)).imp ?_ id
-    rintro ⟨_, t', ⟨same', mem', rfl⟩, more', walk⟩
-    exact ⟨_, t', writing.replace rel (store.write same mirrors mem.1 mem.2.blocks inside inside' shares same' valid writing.base),
+    rintro ⟨_, t', ⟨same', mem', rfl, tail⟩, more', walk⟩
+    exact ⟨_, t', writing.replace rel (inside.quiet inside' mirrors mem.1 mem.2.blocks same same' tail) (store.write same mirrors mem.1 mem.2.blocks inside inside' shares same' valid writing.base),
       more', walk⟩
   traps _ _ done ended := by
     rcases strict_trap (execOne_host_trap imported host done) with rfl | ⟨⟨tables, h, am, mem, fine⟩, raw⟩
@@ -383,9 +430,9 @@ theorem mutates_scalarSet {slot off : Nat} {kind : Fir.Wasm.AbiKind} :
 /-! ## The linked operations -/
 
 theorem SameAs.write {b₀ b : Store Unit} {a : Store Host} {t : MemoryState} {mem : Mem} (rel : SameAs b₀ a b)
-    (memory : ResidentMemoryRel t mem) : SameAs b₀ (replaceHeap a t) { b with mem := mem } := by
-  obtain ⟨_, _, rfl⟩ := rel
-  exact ⟨memory, mem, rfl⟩
+    (memory : ResidentMemoryRel t mem) (tail : SameTail b.mem mem) : SameAs b₀ (replaceHeap a t) { b with mem := mem } := by
+  obtain ⟨_, _, rfl, before⟩ := rel
+  exact ⟨memory, mem, rfl, before.trans tail⟩
 
 theorem operation_objectSet_linked {i ordinal index : Nat} {field : Fir.Wasm.AbiKind} {sm : Fir.Wasm.Module}
     {f' : Fir.Wasm.Function} {g' : Wasm.Function} (writing : Writing R ends start g) (closed : n.imports = [])
@@ -406,5 +453,48 @@ theorem operation_scalarSet_linked {i ordinal width off : Nat} {field : Fir.Wasm
   operation_write mutates_scalarSet writing imported host fun _ =>
     operation_scalarSet (fun rel => rel.1) (fun rel _ => rel.write) (fun _ _ no => no) closed emitted function adapted found
       imported (withHost_at host)
+
+/-! ## The rule for writes and the zeros behind the pages -/
+
+/-- What allocators and the panic report need besides `StoreView`: the frontier invariant of the hosted heap, zeros behind
+the pages of the linked memory, and a private range that only `P` describes. -/
+structure WithTail (start g : Nat) (P : (Nat → UInt8) → Prop) (a : Store Host) (b : Store Unit) : Prop where
+  view : StoreView start g a b
+  low : start ≤ a.host.runtime.heap.heapCursor
+  above : ∀ r ∈ a.host.runtime.heap.released, start ≤ r.address.value
+  frontier : a.host.runtime.heap.FrontierInvariant
+  zero : ∀ x, b.mem.pages * wasmPageBytes ≤ x → b.mem.bytes x = 0
+  private_ : P fun x => if heapBase ≤ x ∧ x < start then b.mem.bytes x else 0
+
+/-- `Writing` holds together with these facts. With an earlier form of `replace`, a relation that had `zero` was empty
+(FIR-BUG-wasm-none-write-rule-excludes-zero-tail). -/
+theorem writing_withTail {P : (Nat → UInt8) → Prop} (base : heapBase ≤ start) : Writing (WithTail start g P) (fun _ => False) start g where
+  store rel := rel.view
+  clear rel := ⟨⟨rel.view.memory, rel.view.lists, rel.view.frontier⟩, rel.low, rel.above, rel.frontier, rel.zero, rel.private_⟩
+  refusal _ no := no
+  base := base
+  replace {a b s' mem} rel quiet view := by
+    obtain ⟨t, same, mirrors⟩ := view.memory
+    refine ⟨view, ?_, fun r at_ => (quiet.released r at_).elim (rel.above r) id,
+      quiet.frontier rel.frontier mirrors rel.low (fun r at_ => (view.lists.dead r at_).limit), fun x out => ?_, ?_⟩
+    · show start ≤ s'.heapCursor
+      rw [quiet.cursor]; exact rel.low
+    · have out : b.mem.pages * wasmPageBytes ≤ x := by rw [← quiet.keeps.pages]; exact out
+      by_cases low : heapBase ≤ x
+      · exact (quiet.keeps.other x low (.inr out)).trans (rel.zero x out)
+      · exfalso
+        obtain ⟨u, sameU, mirrorsU⟩ := rel.view.memory
+        have := mirrorsU.frontier.cursorInBounds
+        rw [mirrorsU.cursor, sameU.size_eq] at this
+        have := rel.low
+        omega
+    · have eq : (fun x => if heapBase ≤ x ∧ x < start then mem.bytes x else 0) =
+          fun x => if heapBase ≤ x ∧ x < start then b.mem.bytes x else 0 := by
+        funext x
+        split
+        · next i => exact quiet.keeps.other x i.1 (.inl i.2)
+        · rfl
+      show P (fun x => if heapBase ≤ x ∧ x < start then mem.bytes x else 0)
+      rw [eq]; exact rel.private_
 
 end FirTalos.Linking

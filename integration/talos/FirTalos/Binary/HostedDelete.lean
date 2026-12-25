@@ -1,4 +1,4 @@
-import FirTalos.Binary.HostedRelease
+import FirTalos.Binary.HeldBlocks
 import FirTalos.ResidentIncrement
 
 /-!
@@ -284,8 +284,21 @@ theorem operation_delete_linked {sm : Fir.Wasm.Module} {ordinal release recycle 
       refine ⟨_, _, ran, by simp, ?_⟩
       have view₃ := view₂
       rw [show (replaceHeap a s').host.runtime.heap.released = a.host.runtime.heap.released from same.2] at view₃
+      have above := mirrors.above read
+      have room : w.value + hdr.allocationBytes.toNat ≤ b.mem.pages * wasmPageBytes := by
+        rw [← sameU.size_eq]; exact factsU.2.2.2.2.2
+      have fits : w.value + hdr.allocationBytes.toNat < UInt32.size := Nat.lt_of_le_of_lt dead.limit store.lists.fits
       exact writing.replace (b := b) (s' := { s' with released := ReleasedBlockIndex.free a.host.runtime.heap.released w hdr })
-        (mem := recycled (releaseHeaderMemory b.mem (UInt32.ofNat w.value)) ⟨w, hdr.allocationBytes.toNat⟩) rel view₃
+        (mem := recycled (releaseHeaderMemory b.mem (UInt32.ofNat w.value)) ⟨w, hdr.allocationBytes.toNat⟩) rel
+        ⟨writeLiveHeader_size (t := s') wrote (Nat.le_trans (Nat.add_le_add_left facts.2.2.2.1 _) facts.2.2.2.2.2), same.1, fun x mem => by
+          simp only [ReleasedBlockIndex.free] at mem
+          split at mem
+          · rcases List.mem_cons.mp mem with rfl | mem
+            · exact .inr above
+            · exact .inl mem
+          · exact .inl mem,
+        (keeps_releaseHeader facts.2.2.2.1 fits (by simp) above room).trans
+          (keeps_recycled dead store.lists.fits (by simp) (by simp) above room)⟩ view₃
   · intro a a' b args tail msg rel ran ended
     rcases strict_trap ran with rfl | ⟨⟨tables, h, am, mem, ⟨w, v, h', rfl, val, step⟩⟩, raw⟩
     · exact absurd ended (writing.refusal _)

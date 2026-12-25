@@ -1,4 +1,4 @@
-import FirTalos.Binary.ReleaseCode
+import FirTalos.Binary.HostedRelease
 
 /-!
 # Blocks that wait for the end of their release
@@ -15,39 +15,52 @@ namespace FirTalos.Linking
 open Fir.LeanIR Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open Wasm FirTalos.HostedSteps FirTalos.Concrete FirTalos.Resident.Reuse FirTalos.Concrete.ResidentRelease
 
-/-- The bytes of these blocks are the same in both memories. The blocks are dead objects whose children are being released. -/
-structure Keeps (held : ReleasedBlockIndex) (mem mem' : Mem) : Prop where
-  pages : mem'.pages = mem.pages
-  bytes : ∀ r ∈ held, ∀ x, r.address.value ≤ x → x < r.address.value + r.bytes → mem'.bytes x = mem.bytes x
+variable {start : Nat} {held : ReleasedBlockIndex} {mem mem' mem'' : Mem}
 
-variable {held : ReleasedBlockIndex} {mem mem' mem'' : Mem}
+theorem Keeps.refl : Keeps start held mem mem := ⟨rfl, fun _ _ _ _ _ => rfl, fun _ _ _ => rfl⟩
 
-theorem Keeps.refl : Keeps held mem mem := ⟨rfl, fun _ _ _ _ _ => rfl⟩
+theorem Keeps.trans (one : Keeps start held mem mem') (two : Keeps start held mem' mem'') : Keeps start held mem mem'' :=
+  ⟨two.pages.trans one.pages, fun r at_ x lo hi => (two.bytes r at_ x lo hi).trans (one.bytes r at_ x lo hi),
+    fun x lo out => (two.other x lo (by rw [one.pages]; exact out)).trans (one.other x lo out)⟩
 
-theorem Keeps.trans (one : Keeps held mem mem') (two : Keeps held mem' mem'') : Keeps held mem mem'' :=
-  ⟨two.pages.trans one.pages, fun r at_ x lo hi => (two.bytes r at_ x lo hi).trans (one.bytes r at_ x lo hi)⟩
-
-theorem Keeps.sub {held' : ReleasedBlockIndex} (keeps : Keeps held mem mem') (sub : ∀ r ∈ held', r ∈ held) : Keeps held' mem mem' :=
-  ⟨keeps.pages, fun r at_ => keeps.bytes r (sub r at_)⟩
+theorem Keeps.sub {held' : ReleasedBlockIndex} (keeps : Keeps start held mem mem') (sub : ∀ r ∈ held', r ∈ held) : Keeps start held' mem mem' :=
+  ⟨keeps.pages, fun r at_ => keeps.bytes r (sub r at_), keeps.other⟩
 
 /-- A word of a block that is kept. -/
-theorem Keeps.read (keeps : Keeps held mem mem') {r : ReleasedBlock} (at_ : r ∈ held) {n : Nat} (lt : n < UInt32.size)
+theorem Keeps.read (keeps : Keeps start held mem mem') {r : ReleasedBlock} (at_ : r ∈ held) {n : Nat} (lt : n < UInt32.size)
     (lo : r.address.value ≤ n) (hi : n + 4 ≤ r.address.value + r.bytes) :
     mem'.read32 (UInt32.ofNat n) = mem.read32 (UInt32.ofNat n) :=
   read32_congr lt fun k first last => keeps.bytes r at_ k (by omega) (by omega)
 
 /-- A block that is kept stays a dead block. -/
-theorem Keeps.dead (keeps : Keeps held mem mem') {r : ReleasedBlock} (at_ : r ∈ held) {frontier : Nat} (dead : DeadBlock mem frontier r)
+theorem Keeps.dead (keeps : Keeps start held mem mem') {r : ReleasedBlock} (at_ : r ∈ held) {frontier : Nat} (dead : DeadBlock mem frontier r)
     (small : frontier < UInt32.size) : DeadBlock mem' frontier r :=
   dead.congr (Nat.le_refl _) fun i lt => by
     have := dead.limit; have := dead.complete; have : headerBytes = 32 := rfl
     exact keeps.read at_ (by omega) (by omega) (by omega)
 
+theorem writeLiveHeader_size {s t : MemoryState} {w : Word32} {hdr : Header} (ok : writeLiveHeader s w hdr = .ok t)
+    (inside : w.value + headerBytes ≤ s.memory.size) : t.memory.size = s.memory.size := by
+  simp only [writeLiveHeader, bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · cases ok
+  next m eq => cases ok; exact Header.write_preserves_size _ _ _ _ inside (lifted eq)
+
 /-- The recycler keeps the other dead blocks. -/
 theorem keeps_recycled {w : Word32} {bytes frontier : Nat} (dead : DeadBlock mem frontier ⟨w, bytes⟩) (small : frontier < UInt32.size)
-    (base : ∀ r ∈ held, heapBase ≤ r.address.value) (apart : ∀ r ∈ held, Apart ⟨w, bytes⟩ r) :
-    Keeps held mem (recycled mem ⟨w, bytes⟩) := by
-  refine ⟨recycled_pages _ _, fun r at_ x lo hi => ?_⟩
+    (base : ∀ r ∈ held, heapBase ≤ r.address.value) (apart : ∀ r ∈ held, Apart ⟨w, bytes⟩ r) (above : start ≤ w.value)
+    (room : w.value + bytes ≤ mem.pages * wasmPageBytes) :
+    Keeps start held mem (recycled mem ⟨w, bytes⟩) := by
+  refine ⟨recycled_pages _ _, fun r at_ x lo hi => ?_, fun x lo out => ?_⟩
+  rotate_left
+  · unfold recycled
+    split
+    · next least =>
+      have := dead.limit; have := slot_lt bytes
+      have : heapBase = 1024 := rfl; have : headerBytes = 32 := rfl; have : leastReusable = 36 := rfl
+      dsimp only at *
+      exact pushed_bytes (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
+    · rfl
   unfold recycled
   split
   · next least =>
@@ -74,13 +87,14 @@ theorem releaseHeader_bytes {w x : Nat} (fits : w + headerBytes < UInt32.size) (
     ResidentMemoryRel.bytes_write32_of_disjoint _ _ _ _ (by rw [at_ (by decide)]; simp only [headerKindOffset]; omega)]
 
 theorem keeps_releaseHeader {w : Word32} {bytes : Nat} (complete : headerBytes ≤ bytes) (fits : w.value + bytes < UInt32.size)
-    (apart : ∀ r ∈ held, Apart ⟨w, bytes⟩ r) : Keeps held mem (releaseHeaderMemory mem (UInt32.ofNat w.value)) := by
-  refine ⟨rfl, fun r at_ x lo hi => releaseHeader_bytes (by omega) ?_⟩
+    (apart : ∀ r ∈ held, Apart ⟨w, bytes⟩ r) (above : start ≤ w.value) (room : w.value + bytes ≤ mem.pages * wasmPageBytes) :
+    Keeps start held mem (releaseHeaderMemory mem (UInt32.ofNat w.value)) := by
+  refine ⟨rfl, fun r at_ x lo hi => releaseHeader_bytes (by omega) ?_, fun x lo out => releaseHeader_bytes (by omega) (by omega)⟩
   have := apart r at_
   simp only [Apart] at this
   omega
 
-variable {start g : Nat} {a : Store Host} {b : Store Unit} {tables : ClosureTables} {h : Spec.Heap .bits32} {am : AddrMap}
+variable {g : Nat} {a : Store Host} {b : Store Unit} {tables : ClosureTables} {h : Spec.Heap .bits32} {am : AddrMap}
 
 /-- One reference less to an object that has more, on both sides. -/
 theorem StoreView.lower (view : StoreView start g a b) (rel : HeapRel tables h a.host.runtime.heap am)
@@ -91,7 +105,7 @@ theorem StoreView.lower (view : StoreView start g a b) (rel : HeapRel tables h a
     (apart : ∀ r ∈ held, Apart ⟨w, hdr.allocationBytes.toNat⟩ r) :
     StoreView start g (replaceHeap a s')
         { b with mem := b.mem.write32 (UInt32.ofNat w.value + UInt32.ofNat headerRefCountOffset) count } ∧
-      Keeps held b.mem (b.mem.write32 (UInt32.ofNat w.value + UInt32.ofNat headerRefCountOffset) count) := by
+      Keeps start held b.mem (b.mem.write32 (UInt32.ofNat w.value + UInt32.ofNat headerRefCountOffset) count) := by
   obtain ⟨u, same, mirrors⟩ := view.memory
   have facts := MemoryState.PrefixExtension.readLiveHeader_facts _ w hdr read
   have readU := mirrors.sameHeader free.blocks cell live map read
@@ -109,12 +123,15 @@ theorem StoreView.lower (view : StoreView start g a b) (rel : HeapRel tables h a
       simp only [Header.words, List.length_cons, List.length_nil]; omega)) (lifted done)
   have bound : w.value + headerBytes ≤ u.memory.size := by have := factsU.2.2.2.2.2; omega
   refine ⟨view.write same mirrors rel free.blocks inside inside' shares
-    (ResidentRelease.ResidentMemoryRel.writeHeaderRefCount same exact_ bound done') valid base, rfl, fun r at_ x lo hi => ?_⟩
-  have := apart r at_
+    (ResidentRelease.ResidentMemoryRel.writeHeaderRefCount same exact_ bound done') valid base, ?_⟩
   have small := same.size_le
+  have pages := same.size_eq
+  have above := mirrors.above read
   have here : (UInt32.ofNat w.value + UInt32.ofNat headerRefCountOffset).toNat = w.value + 8 := by
     rw [← UInt32.ofNat_add]
     exact UInt32.toNat_ofNat_of_lt' (by simp only [headerRefCountOffset]; omega)
+  refine ⟨rfl, fun r at_ x lo hi => ?_, fun x lo out => ResidentMemoryRel.bytes_write32_of_disjoint _ _ _ _ (by rw [here]; omega)⟩
+  have := apart r at_
   simp only [Apart] at this
   exact ResidentMemoryRel.bytes_write32_of_disjoint _ _ _ _ (by rw [here]; omega)
 

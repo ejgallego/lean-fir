@@ -46,7 +46,7 @@ theorem operation_write_exact (mutates : Mutates start op f) (writing : Writing 
       (∀ hdr, a.host.runtime.heap.readLiveHeader w = .ok hdr → hdr.ExactWords a.host.runtime.heap.memory w) →
       f.invoke a (objectArg w :: rest) = .Return vs (replaceHeap a t) →
       TerminatesWith {} n i b ((objectArg w :: rest).reverse ++ tail) (fun b' out => out = vs.take imp.results.length ++ tail ∧
-        ∃ mem, b' = { b with mem := mem } ∧ ResidentMemoryRel t mem)) :
+        ∃ mem, b' = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ FirTalos.ResidentIncrement.SameTail b.mem mem)) :
     Operation m n env R view full ends z k [.call i] := by
   refine operation_helper closed emitted found imported host ?_ ?_
   · intro a a' b args vs tail rel ran
@@ -60,9 +60,9 @@ theorem operation_write_exact (mutates : Mutates start op f) (writing : Writing 
     obtain ⟨N, runs⟩ := helper (a := replaceHeap a u) (b := b) (t := u') (tail := tail) same
       (fun hdr read => mirrors.exactWords mem.2 live mem.1 read) again
     refine .inl ⟨N, fun fuel le => ?_⟩
-    obtain ⟨out, b', ran', eq, mem', rfl, same'⟩ := runs fuel le
+    obtain ⟨out, b', ran', eq, mem', rfl, same', tail_⟩ := runs fuel le
     exact ⟨out, _, ran', eq,
-      writing.replace rel (store.write same mirrors mem.1 mem.2.blocks inside inside' shares same' valid writing.base)⟩
+      writing.replace rel (inside.quiet inside' mirrors mem.1 mem.2.blocks same same' tail_) (store.write same mirrors mem.1 mem.2.blocks inside inside' shares same' valid writing.base)⟩
   · intro a a' b args tail msg rel ran ended
     rcases strict_trap ran with rfl | ⟨⟨tables, h, am, mem, fine⟩, raw⟩
     · exact absurd ended (writing.refusal _)

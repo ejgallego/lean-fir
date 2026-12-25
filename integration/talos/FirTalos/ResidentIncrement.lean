@@ -277,6 +277,31 @@ theorem model_heap {s t : MemoryState} {a : Word32} {hdr : Header} (read : s.rea
       · next fits => rw [ite_eq_left fits]; exact run
       · next big => rw [ite_eq_right big]; exact run
 
+/-- The pages, and the bytes behind them, are the same. No load sees them before the memory grows. -/
+structure SameTail (mem mem' : Wasm.Mem) : Prop where
+  pages : mem'.pages = mem.pages
+  bytes : ∀ x, mem.pages * wasmPageBytes ≤ x → mem'.bytes x = mem.bytes x
+
+theorem SameTail.refl (mem : Wasm.Mem) : SameTail mem mem := ⟨rfl, fun _ _ => rfl⟩
+
+theorem SameTail.write32 {mem : Wasm.Mem} {p v : UInt32} (inside : p.toNat + 4 ≤ mem.pages * wasmPageBytes) :
+    SameTail mem (mem.write32 p v) := ⟨rfl, fun x out =>
+  ResidentMemoryRel.bytes_write32_of_disjoint _ _ _ _ (.inr (by omega))⟩
+
+theorem SameTail.trans {a b c : Wasm.Mem} (one : SameTail a b) (two : SameTail b c) : SameTail a c :=
+  ⟨two.pages.trans one.pages, fun x out => (two.bytes x (by rw [one.pages]; exact out)).trans (one.bytes x out)⟩
+
+theorem tail_after {s : MemoryState} {a : Word32} {hdr : Header} {mem : Wasm.Mem} (memory : ResidentMemoryRel s mem)
+    (inside : a.value + headerBytes ≤ s.memory.size) (amount : Nat) : SameTail mem (after mem (UInt32.ofNat a.value) hdr amount) := by
+  unfold after
+  split
+  · exact .refl _
+  · refine .write32 ?_
+    have small := memory.size_le
+    have : headerBytes = 32 := rfl
+    rw [← memory.size_eq, ← UInt32.ofNat_add, UInt32.toNat_ofNat_of_lt' (by simp only [headerRefCountOffset]; omega)]
+    simp only [headerRefCountOffset]; omega
+
 theorem related_after {s t : MemoryState} {a : Word32} {hdr : Header} {mem : Wasm.Mem}
     (memory : ResidentMemoryRel s mem) (read : s.readLiveHeader a = .ok hdr)
     (exact_ : hdr.ExactWords s.memory a) (run : incrementReference s a amount check = .ok t) :
@@ -307,7 +332,7 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     (canonical : ∀ hdr, s.readLiveHeader a = .ok hdr → hdr.ExactWords s.memory a)
     (run : incrementReference s a amount check = .ok t) :
     Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: tail)
-      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem) := by
+      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   obtain ⟨p, r, l⟩ := signature
   have body : tf.body = program amount check ++ FirTalos.functionTerminal sm f := by
@@ -320,13 +345,13 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
   have results : tf.results.length = 0 := by rw [resultsEq, r]; rfl
   have word : (UInt32.ofNat a.value).toNat = a.value :=
     UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
-  have finish (mem : Wasm.Mem) (rel : ResidentMemoryRel t mem) :
+  have finish (mem : Wasm.Mem) (rel : ResidentMemoryRel t mem) (same : SameTail st.mem mem) :
       FirTalos.Correctness.FunctionBodyPost tf (.i32 (UInt32.ofNat a.value) :: tail)
-        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem)
+        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem)
         (.Return { st with mem := mem } []) := by
     simp only [FirTalos.Correctness.FunctionBodyPost, results, Wasm.Function.numParams, params, List.take_zero,
       List.nil_append, List.drop_succ_cons, List.drop_zero]
-    exact ⟨trivial, mem, rfl, rel⟩
+    exact ⟨trivial, mem, rfl, rel, same⟩
   rw [body]
   simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_, List.take_succ_cons,
     List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append]
@@ -353,7 +378,7 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     | false => rw [c] at unfolded; cases unfolded
     | true =>
       rw [c] at unfolded; cases unfolded
-      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩) (finish st.mem memory) fun R done => ?_
+      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩) (finish st.mem memory (.refl _)) fun R done => ?_
       rw [odd, ite_eq_left (c := a.value % 2 = 1) is, ite_eq_left (by decide)]
       exact wp_leave rfl done
   | sentinel =>
@@ -367,7 +392,7 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     | false => rw [c] at unfolded; cases unfolded
     | true =>
       rw [c] at unfolded; cases unfolded
-      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩) (finish st.mem memory) fun R done => ?_
+      refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩) (finish st.mem memory (.refl _)) fun R done => ?_
       rw [odd, ite_eq_right (c := a.value % 2 = 1) (by omega), ite_eq_right (by decide), is]
       simp only [heap, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_singleton, Nat.zero_lt_one, ite_true,
         List.getElem?_cons_zero, Wasm.wp_const_cons, Wasm.wp_eq_cons]
@@ -389,7 +414,7 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
         case isFalse => cases class_
         exact ⟨by assumption, by assumption, by assumption⟩
       refine wp_choose (locals := ⟨[.i32 (UInt32.ofNat a.value)], [.i32 0], []⟩)
-        (finish _ (related_after memory read (canonical hdr read) run)) fun R done => ?_
+        (finish _ (related_after memory read (canonical hdr read) run) (tail_after memory (by omega) amount)) fun R done => ?_
       rw [odd, ite_eq_right (c := a.value % 2 = 1) shape.2.1, ite_eq_right (by decide)]
       refine wp_heap (headerAt memory (canonical hdr read) (by omega)) live ?_ ?_ (model_heap read run).1 done
       · intro zero
@@ -409,7 +434,7 @@ theorem increment_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function
     (canonical : ∀ hdr, s.readLiveHeader a = .ok hdr → hdr.ExactWords s.memory a)
     (run : incrementReference s a amount check = .ok t) :
     Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: tail)
-      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem) := by
+      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
   cases emitted
   exact body_runs rfl ⟨rfl, rfl, rfl⟩ adapted notImport found memory canonical run
 
@@ -427,6 +452,9 @@ theorem incrementOnce_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Na
     (run : incrementReference s a 1 true = .ok t) :
     Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: tail)
       (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem) :=
-  body_runs rfl ⟨rfl, rfl, rfl⟩ adapted notImport found memory canonical run
+  let ⟨N, runs⟩ := body_runs rfl ⟨rfl, rfl, rfl⟩ adapted notImport found memory canonical run
+  ⟨N, fun fuel le =>
+    let ⟨out, final, ran, same, mem, eq, rel, _⟩ := runs fuel le
+    ⟨out, final, ran, same, mem, eq, rel⟩⟩
 
 end FirTalos.ResidentIncrement

@@ -1,3 +1,4 @@
+import FirTalos.Binary.ReleaseCode
 import FirTalos.Binary.HeldBlocks
 
 /-!
@@ -232,12 +233,23 @@ variable {start g : Nat} {tables : ClosureTables} {am : AddrMap} {a : Store Host
 /-- The word of a check in the linked module. -/
 def checkWord (check : Bool) : UInt32 := if check then 1 else 0
 
+/-- The hosted side allocates nothing, and every new free block was an object of the program. -/
+structure Near (start : Nat) (r r' : MemoryState × ReleasedBlockIndex) : Prop where
+  cursor : r'.1.heapCursor = r.1.heapCursor
+  size : r'.1.memory.size = r.1.memory.size
+  blocks : ∀ x ∈ r'.2, x ∈ r.2 ∨ start ≤ x.address.value
+
+theorem Near.refl {r : MemoryState × ReleasedBlockIndex} : Near start r r := ⟨rfl, rfl, fun _ => .inl⟩
+
+theorem Near.trans {r r' r'' : MemoryState × ReleasedBlockIndex} (one : Near start r r') (two : Near start r' r'') : Near start r r'' :=
+  ⟨two.cursor.trans one.cursor, two.size.trans one.size, fun x mem => (two.blocks x mem).elim (one.blocks x) .inr⟩
+
 /-- One release on both sides. -/
 def Released (start g : Nat) (tables : ClosureTables) (am : AddrMap) (a : Store Host) (n : Wasm.Module) (self fuel : Nat)
     (held : ReleasedBlockIndex) (h h' : Spec.Heap .bits32) (r : MemoryState × ReleasedBlockIndex) (b : Store Unit) (w : Word32)
     (check : Bool) : Prop :=
-  ∃ r' mem', releaseFuel tables.descriptors fuel r w check = .ok r' ∧ r'.1.heapCursor = r.1.heapCursor ∧ liveCount h' ≤ liveCount h ∧
-    Releasing start g tables am a held h' r' { b with mem := mem' } ∧ Keeps held b.mem mem' ∧
+  ∃ r' mem', releaseFuel tables.descriptors fuel r w check = .ok r' ∧ Near start r r' ∧ liveCount h' ≤ liveCount h ∧
+    Releasing start g tables am a held h' r' { b with mem := mem' } ∧ Keeps start held b.mem mem' ∧
     TerminatesWith {} n self b [.i32 (checkWord check), .i32 (UInt32.ofNat w.value)]
       fun final out => final = { b with mem := mem' } ∧ out = []
 
@@ -252,11 +264,11 @@ theorem release_children {n : Wasm.Module} {self depth fuel stride : Nat} {w : W
         b.mem.read32 (UInt32.ofNat (w.value + (headerBytes + stride * (first + i)))) = UInt32.ofNat x.value) →
       Releasing start g tables am a held h r b → liveCount h ≤ fuel → vs.foldlM (Spec.releaseAt depth) h = .ok h' →
       ∃ r' mem', words.foldlM (fun r child => releaseFuel tables.descriptors fuel r child true) r = .ok r' ∧
-        r'.1.heapCursor = r.1.heapCursor ∧ liveCount h' ≤ liveCount h ∧ Releasing start g tables am a held h' r' { b with mem := mem' } ∧
-        Keeps held b.mem mem' ∧
+        Near start r r' ∧ liveCount h' ≤ liveCount h ∧ Releasing start g tables am a held h' r' { b with mem := mem' } ∧
+        Keeps start held b.mem mem' ∧
         ReleaseChildrenRunAt stride {} n self (UInt32.ofNat w.value) (List.range' first words.length) b { b with mem := mem' }
   | [], [], first, h, h', r, b, _, _, _, state, _, fold => by
-    cases fold; exact ⟨r, b.mem, rfl, rfl, Nat.le_refl _, state, .refl, .nil _⟩
+    cases fold; exact ⟨r, b.mem, rfl, .refl, Nat.le_refl _, state, .refl, .nil _⟩
   | x :: words, v :: vs, first, h, h', r, b, len, pair, kids, state, enough, fold => by
     simp only [List.foldlM_cons, bind, Except.bind] at fold ⊢
     cases one : Spec.releaseAt depth h v with
@@ -284,7 +296,7 @@ theorem release_children {n : Wasm.Module} {self depth fuel stride : Nat} {w : W
       have off : (UInt32.ofNat (headerBytes + stride * first)).toNat = headerBytes + stride * first :=
         UInt32.toNat_ofNat_of_lt' (by omega)
       rw [ok]
-      exact ⟨r₂, mem₂, ok', cursor'.trans cursor, Nat.le_trans count' count, state₂, keeps.trans keeps',
+      exact ⟨r₂, mem₂, ok', cursor.trans cursor', Nat.le_trans count' count, state₂, keeps.trans keeps',
         .cons (by rw [word, off]; omega) most (by rw [← UInt32.ofNat_add]; exact read) run runs⟩
 
 theorem Releasing.free_list {h : Spec.Heap .bits32} {r : MemoryState × ReleasedBlockIndex} {b : Store Unit}
@@ -297,7 +309,7 @@ theorem Released.same {n : Wasm.Module} {self fuel : Nat} {h : Spec.Heap .bits32
     (ok : releaseFuel tables.descriptors fuel r w check = .ok r)
     (run : TerminatesWith {} n self b [.i32 (checkWord check), .i32 (UInt32.ofNat w.value)] fun final out => final = b ∧ out = []) :
     Released start g tables am a n self fuel held h h r b w check :=
-  ⟨r, b.mem, ok, rfl, Nat.le_refl _, state, .refl, run⟩
+  ⟨r, b.mem, ok, .refl, Nat.le_refl _, state, .refl, run⟩
 
 theorem at_field {mem : Mem} {w : UInt32} {hdr : Header} (at_ : ResidentArrayReads.HeaderAt mem w hdr) {i : Nat} {x : UInt32}
     (word : hdr.words[i]? = some x) :
@@ -373,6 +385,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
   have factsU := MemoryState.PrefixExtension.readLiveHeader_facts _ w head readU
   have exact_ := mirrors.exactWords freeA (.inr ⟨l, cell, atCell, alive, map⟩) relA readU
   have least : headerBytes ≤ head.allocationBytes.toNat := facts.2.2.2.1
+  have insideS : w.value + headerBytes ≤ r.1.memory.size := Nat.le_trans (Nat.add_le_add_left least _) facts.2.2.2.2.2
   have insideU : w.value + head.allocationBytes.toNat ≤ u.memory.size := factsU.2.2.2.2.2
   have at_ := ResidentArrayReads.headerAt same exact_ (by omega)
   have shape : w.value ≠ 0 ∧ w.value % 2 ≠ 1 ∧ w.value % 8 = 0 := by
@@ -461,7 +474,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
       have big : cell.rc < UInt32.size := by rw [← eq]; exact head.refCount.toNat_lt
       apply UInt32.toNat_inj.mp
       rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le]; omega), eq, UInt32.toNat_ofNat_of_lt' (by omega), oneWord]
-    refine ⟨(t, r.2), _, ?_, cursor, Nat.le_of_eq (liveCount_update_live atCell rfl), ⟨result, inv, view⟩, keeps,
+    refine ⟨(t, r.2), _, ?_, ⟨cursor, writeLiveHeader_size ok insideS, fun _ => .inl⟩, Nat.le_of_eq (liveCount_update_live atCell rfl), ⟨result, inv, view⟩, keeps,
       installed.enter fun Q done => ?_⟩
     · rw [releaseFuel]
       rw [pers] at ok
@@ -506,7 +519,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
         rw [Nat.zero_add]
         refine ⟨room, (read32_congr (by omega) fun k first last => releaseHeader_bytes (by omega) (.inr (by omega))).trans load⟩)
       ⟨related, ⟨blocks, headers⟩, view⟩ (by omega) fold
-    have cursors : r₁.1.heapCursor = r.1.heapCursor := cursor₁.trans cursor
+    have cursors : r₁.1.heapCursor = r.1.heapCursor := cursor₁.cursor.trans cursor
     have dead₁ := keeps.dead mine dead state.view.lists.fits
     have away : ∀ x ∈ r₁.2, Apart ⟨w, head.allocationBytes.toNat⟩ x := fun x mem =>
       (List.pairwise_append.mp state₁.free.blocks.apart).2.2 _ mine x mem
@@ -523,10 +536,20 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
         unfold wasmPageBytes at one; unfold UInt32.size at two
         dsimp only at *; omega⟩
     have last := installed.recycler (hdr := head) frontier state₁.view.lists dead₂ away
-    have keepsAll : Keeps held b.mem (recycled mem₁ ⟨w, head.allocationBytes.toNat⟩) :=
-      ((keeps_releaseHeader least fitsWord apart).trans (keeps.sub fun x mem => List.mem_append_left _ mem)).trans
-        (keeps_recycled dead₂ state₁.view.lists.fits low apart)
-    refine ⟨(r₁.1, r₁.2.free w head), recycled mem₁ ⟨w, head.allocationBytes.toNat⟩, ?_, cursors, by omega,
+    have above : start ≤ w.value := mirrors.above read
+    have room : w.value + head.allocationBytes.toNat ≤ b.mem.pages * wasmPageBytes := by rw [← same.size_eq]; exact insideU
+    have near : Near start r (r₁.1, r₁.2.free w head) := by
+      refine ⟨cursors, cursor₁.size.trans (writeLiveHeader_size marked insideS), fun x mem => ?_⟩
+      simp only [ReleasedBlockIndex.free] at mem
+      split at mem
+      · rcases List.mem_cons.mp mem with rfl | mem
+        · exact .inr above
+        · exact cursor₁.blocks x mem
+      · exact cursor₁.blocks x mem
+    have keepsAll : Keeps start held b.mem (recycled mem₁ ⟨w, head.allocationBytes.toNat⟩) :=
+      ((keeps_releaseHeader least fitsWord apart above room).trans (keeps.sub fun x mem => List.mem_append_left _ mem)).trans
+        (keeps_recycled dead₂ state₁.view.lists.fits low apart above (by rw [keeps.pages]; exact room))
+    refine ⟨(r₁.1, r₁.2.free w head), recycled mem₁ ⟨w, head.allocationBytes.toNat⟩, ?_, near, by omega,
       ⟨state₁.rel, ⟨?_, state₁.free.headers⟩, view₂⟩, keepsAll, installed.enter fun Q done => ?_⟩
     · have single : (head.refCount != 1) = false := by rw [one]; rfl
       rw [releaseFuel]

@@ -314,6 +314,7 @@ theorem operation_decrement_linked {ordinal : Nat} {check : Bool} {known : Optio
   have main {a : Store Host} {b : Store Unit} {args : List Value} (rel : R a b) (ok : Justified (.dec 1 check known) a args) :
       ∃ (w : Word32) (r' : MemoryState × ReleasedBlockIndex) (mem' : Mem), args = [objectArg w] ∧ decrementReuse 1 check a [objectArg w] = .Return [] (setHeap a r'.1 r'.2) ∧
         StoreView start g (setHeap a r'.1 r'.2) { b with mem := mem' } ∧
+        NoAlloc start a.host.runtime.heap { r'.1 with released := r'.2 } b.mem mem' ∧
         ∀ Q : Assertion Unit, Q (.Return { b with mem := mem' } []) →
           wp n (wrapperProgram self check) Q b ⟨[.i32 (UInt32.ofNat w.value)], [], []⟩ {} := by
     obtain ⟨tables, h, am, mem, descs, w, v, h', rfl, val, step⟩ := ok
@@ -333,22 +334,22 @@ theorem operation_decrement_linked {ordinal : Nat} {check : Bool} {known : Optio
     cases val with
     | erased =>
       have chk := checks (.inl rfl); subst chk
-      refine ⟨_, (a.host.runtime.heap, a.host.runtime.heap.released), b.mem, rfl, host_ ?_, view₀, fun Q done => wp_wrapper_skip (.inl rfl) done⟩
+      refine ⟨_, (a.host.runtime.heap, a.host.runtime.heap.released), b.mem, rfl, host_ ?_, view₀, ⟨rfl, rfl, fun _ => .inl, .refl⟩, fun Q done => wp_wrapper_skip (.inl rfl) done⟩
       simp only [releaseFuel, decrementReferenceOnceFuel, Word32.classify_zero]; rfl
     | tagged p small_ =>
       have chk := checks (.inr ⟨p, small_, rfl⟩); subst chk
-      refine ⟨_, (a.host.runtime.heap, a.host.runtime.heap.released), b.mem, rfl, host_ ?_, view₀, fun Q done => wp_wrapper_skip (.inr ?_) done⟩
+      refine ⟨_, (a.host.runtime.heap, a.host.runtime.heap.released), b.mem, rfl, host_ ?_, view₀, ⟨rfl, rfl, fun _ => .inl, .refl⟩, fun Q done => wp_wrapper_skip (.inr ?_) done⟩
       · simp only [releaseFuel, decrementReferenceOnceFuel, classify_encodeImmediate_bits32]; rfl
       · exact tagged_odd
     | heap l _ map class_ =>
-      obtain ⟨r', mem', ok, _, _, state, _, run⟩ := release_linked (held := []) (tables := tables)
+      obtain ⟨r', mem', ok, near, _, state, keeps, run⟩ := release_linked (held := []) (tables := tables)
         (r := (a.host.runtime.heap, a.host.runtime.heap.released)) functions (by rw [same]; exact closureCode small) writing.base h.size (by simp) ⟨mem.1, mem.2, view₀⟩ (.heap l w map class_) (Nat.le_trans mem.1.liveCount_le_fuel (Nat.le_succ _)) checks step
-      exact ⟨w, r', mem', rfl, host_ ok, state.view, fun Q done => wp_wrapper_call (heap_word class_).1 (heap_word class_).2 run done⟩
+      exact ⟨w, r', mem', rfl, host_ ok, state.view, ⟨near.size, near.cursor, near.blocks, keeps⟩, fun Q done => wp_wrapper_call (heap_word class_).1 (heap_word class_).2 run done⟩
   refine operation_helper closed emitted found imported host ?_ ?_
   · intro a a' b args vs tail rel ran
     left
     obtain ⟨ok, raw⟩ := strict_return ran
-    obtain ⟨w, r', mem', rfl, invoked, after, body⟩ := main rel ok
+    obtain ⟨w, r', mem', rfl, invoked, after, quiet, body⟩ := main rel ok
     change decrementReuse 1 check a [objectArg w] = .Return vs a' at raw
     rw [invoked] at raw
     injection raw with e₁ e₂
@@ -356,7 +357,7 @@ theorem operation_decrement_linked {ordinal : Nat} {check : Bool} {known : Optio
     obtain ⟨N, runs⟩ := wrapper_runs (tail := tail) wrapper own wrapperAdapted closed found body
     refine ⟨N, fun fuel le => ?_⟩
     obtain ⟨out, final, ran, rfl, rfl⟩ := runs fuel le
-    exact ⟨_, _, ran, by simp, writing.replace (s' := { r'.1 with released := r'.2 }) rel after⟩
+    exact ⟨_, _, ran, by simp, writing.replace (s' := { r'.1 with released := r'.2 }) rel quiet after⟩
   · intro a a' b args tail msg rel ran ended
     rcases strict_trap ran with rfl | ⟨ok, raw⟩
     · exact absurd ended (writing.refusal _)

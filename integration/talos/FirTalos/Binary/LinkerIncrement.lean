@@ -47,7 +47,7 @@ theorem operation_increment {V : Type} {m n : Module} {env : HostEnv Host} {R : 
         (by rw [closed]; rfl) (by rw [closed]; exact found) (needs.memory rel) (needs.canonical rel _) done
       obtain ⟨N, h⟩ := h
       refine ⟨N, fun fuel le => ?_⟩
-      obtain ⟨out, st, ran, same, mem, rfl, rel'⟩ := h fuel le
+      obtain ⟨out, st, ran, same, mem, rfl, rel', _⟩ := h fuel le
       refine ⟨out, _, ?_, by rw [same, List.take_nil, List.nil_append], needs.keep (a := a) rel done rel'⟩
       rw [show UInt32.ofNat (Word32.ofUInt32 bits).value = bits by simp [Word32.ofUInt32]] at ran
       exact ran
