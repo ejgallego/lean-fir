@@ -1,6 +1,7 @@
 import Fir.Wasm.Concrete.Memory
 import Fir.Wasm.Concrete.RuntimeLayout
 import Fir.LeanIR.Spec.Check
+import Fir.Compiler.Resource
 
 namespace Fir.Wasm.Concrete
 
@@ -27,6 +28,7 @@ inductive ConcreteError where
   | sourceAddress (fault : ConcreteAddressFault)
   | target (failure : MemoryError)
   | targetGlobal (failure : ConcreteGlobalError)
+  | hostExhausted (witness : Fir.Compiler.ExhaustionWitness)
   deriving BEq, Repr
 
 /-- Source-origin failures before address representations are translated back
@@ -40,6 +42,7 @@ inductive ConcreteSourceFailure where
 inductive ConcreteTargetFailure where
   | memory (failure : MemoryError)
   | global (failure : ConcreteGlobalError)
+  | hostExhausted (witness : Fir.Compiler.ExhaustionWitness)
   deriving BEq, Repr
 
 /-- Lossless structured trap boundary for the concrete runtime. The outer
@@ -55,6 +58,7 @@ def ConcreteError.toTrap : ConcreteError → ConcreteTrap
   | .sourceAddress fault => .source (.address fault)
   | .target failure => .target (.memory failure)
   | .targetGlobal failure => .target (.global failure)
+  | .hostExhausted witness => .target (.hostExhausted witness)
 
 /-- Translate a concrete-memory failure without inspecting successful payloads.
 The catch-all keeps new target-side memory failures on the target lane while
