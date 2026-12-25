@@ -19,9 +19,9 @@ from the compiled layout. The linked dispatch uses renamed targets,
 while the hosted call and the resulting store relation keep the source
 names. The helper is the same because the dispatch index is preserved.
 
-These proofs require the emitted match and take helpers to be present
-and a live closure argument. A successful match must be persistent.
-Mismatches need no persistence assumption.
+These proofs require the emitted match helper and a live closure argument.
+Only a successful match needs the original take helper and a persistent
+closure. A mismatch skips the call even if linking rewrote that helper.
 -/
 
 set_option autoImplicit false
@@ -2437,19 +2437,23 @@ private theorem callIndex_of_mem_valid_closed
     (index := idx) (x := f) (by rw [← hEq]; simp [hAtIdx])
   exact ⟨idx, wf, hCallIdx, hAdapt, hRowAt⟩
 
-/-- First-call `.Return` consumer on a cache-free compiled start: combines
-`compiled_hostedStoreRel_start`, compiler-derived `ClosureGlobalsIdle`,
-preservation of the dispatch index under renaming, and `d.translated` directly into
-`closureMatches_hostedStoreRel_mismatch_or_persistent_return`. Zero assumed
-initial globals, zero assumed disjointness, and zero assumed `Nodup`! -/
+/-- An unmodified ownership helper, with the descriptor table from the
+binary. Helpers with reference captures can undergo further linking. -/
+def TakeInstalled (art : BinaryArtifact) : Prop :=
+  ∃ objGlobal remGlobal recycle tfSym, tfSym ∈ art.linked.functions ∧
+    takeClosureApplicationFunction art.linked.closureDescriptors
+      (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym
+
+/-- The negative flag exits before the call to the ownership helper.
+Only the positive path consumes its implementation and global layout. -/
 theorem compiled_cacheFree_first_closureMatches_return
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
     {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
     {init : TargetInit} {T : Table}
     {observe : ConcreteExternalEvent → Option Observed}
-    {i objGlobal remGlobal arity fixed : Nat} {fn : Lean.Name} {recycle : Bool}
-    {f tfSym : Fir.Wasm.Function}
+    {i arity fixed : Nat} {fn : Lean.Name}
+    {f : Fir.Wasm.Function}
     {a₀ a' : Store Host} {args vs tail : List Value}
     (ok : compileBinaryArtifact program entries = .ok art)
     (hCacheFree : art.source.initializers = #[])
@@ -2462,9 +2466,7 @@ theorem compiled_cacheFree_first_closureMatches_return
     (hFAt : art.linked.functions[i]? = some f)
     (hEmitMatch : closureMatchFunction art.linked.closureDispatch true
       (.closureMatches (BinaryNames.reference art.source fn) arity fixed) = .ok f)
-    (hTfMem : tfSym ∈ art.linked.functions)
-    (hEmitTake : takeClosureApplicationFunction art.linked.closureDescriptors
-      (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym)
+    (installed : vs = [.i32 1] → TakeInstalled art)
     (live : ClosureJustified a₀ args)
     (ran : (CallGuard.strict.wrap (.closureMatches fn arity fixed)
       (closureMatchesFn fn arity fixed)).invoke a₀ args = .Return vs a')
@@ -2486,15 +2488,24 @@ theorem compiled_cacheFree_first_closureMatches_return
   have hHasCM : HasClosureMatchOp art.source := ⟨_, op, rfl⟩
   have hk0 : k = 0 := hKUnique k hStartK
   subst hk0
-  have hIdle := compiled_cacheFree_closureGlobalsIdle (T := T)
-    ok hCacheFree hHasCM d hStartK related hEmptyGlobals
-  obtain ⟨_, hTakeInst⟩ := compiled_cacheFree_closureApp_globals ok hCacheFree hHasCM
-  have hEmitTake12 := (hTakeInst hTfMem hEmitTake).1
   obtain ⟨hNodup, matchEq⟩ := compiled_match_emission ok d op
   rw [matchEq] at hEmitMatch
   have hClosed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
   obtain ⟨wf, hRowI, hAdaptF⟩ := list_mapM_getElem? d.translated
     (index := i) (x := f) (by simpa using hFAt)
+  rcases closureMatches_return_flag ran with miss | hit
+  · have same := closureMatches_hostedStoreRel_mismatch_return
+      (n := translated art.linked rows) (i := i) (tail := tail)
+      hNodup hClosed hEmitMatch hAdaptF (by simpa [translated] using hRowI) hRelK live ran miss
+    obtain ⟨n, steps⟩ := same
+    refine ⟨hStart0, n, fun k ge => ?_⟩
+    obtain ⟨out, b', step, _, values, rel⟩ := steps k ge
+    exact ⟨out, b', step, values, rel⟩
+  obtain ⟨objGlobal, remGlobal, recycle, tfSym, hTfMem, hEmitTake⟩ := installed hit
+  have hIdle := compiled_cacheFree_closureGlobalsIdle (T := T)
+    ok hCacheFree hHasCM d hStartK related hEmptyGlobals
+  obtain ⟨_, hTakeInst⟩ := compiled_cacheFree_closureApp_globals ok hCacheFree hHasCM
+  have hEmitTake12 := (hTakeInst hTfMem hEmitTake).1
   have hTfName : tfSym.name = takeClosureApplicationName := by
     unfold takeClosureApplicationFunction at hEmitTake12
     simp only [Bind.bind, Except.bind] at hEmitTake12
@@ -2513,12 +2524,8 @@ theorem compiled_cacheFree_first_closureMatches_return
     (by simpa [translated] using hRowI) (by simpa [translated] using hRowTake)
     hRelK live hIdle ran persistentOnMatch⟩
 
-/-- First-call `Linking.Walk` consumer on a cache-free compiled start: combines
-`compiled_hostedStoreRel_start`, compiler-derived `ClosureGlobalsIdle`,
-derived `closureDispatch.toList.Nodup`, and `BinaryModel.translated_emitted d`
-directly into `closureMatches_hostedStoreRel_mismatch_or_persistent_walk`.
-Zero assumed initial globals, zero assumed disjointness, zero assumed `Nodup`,
-and zero assumed `Emitted`! -/
+/-- Lift the actual return flag to a walk at the initial store, with
+the remaining code and frames supplied by the caller. -/
 theorem compiled_cacheFree_first_closureMatches_walk
     {V : Type} {m : Wasm.Module} {env : HostEnv Host}
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
@@ -2527,9 +2534,9 @@ theorem compiled_cacheFree_first_closureMatches_walk
     {init : TargetInit} {T : Table}
     {observe : ConcreteExternalEvent → Option Observed}
     {view : Store Unit → V} {z : Shape}
-    {callK i objGlobal remGlobal arity fixed fuel : Nat}
-    {fn : Lean.Name} {imp : ImportDecl} {recycle : Bool}
-    {f tfSym : Fir.Wasm.Function}
+    {callK i arity fixed fuel : Nat}
+    {fn : Lean.Name} {imp : ImportDecl}
+    {f : Fir.Wasm.Function}
     {a₀ a' : Store Host} {s s' t : Locals}
     (ok : compileBinaryArtifact program entries = .ok art)
     (hCacheFree : art.source.initializers = #[])
@@ -2542,9 +2549,7 @@ theorem compiled_cacheFree_first_closureMatches_walk
     (hFAt : art.linked.functions[i]? = some f)
     (hEmitMatch : closureMatchFunction art.linked.closureDispatch true
       (.closureMatches (BinaryNames.reference art.source fn) arity fixed) = .ok f)
-    (hTfMem : tfSym ∈ art.linked.functions)
-    (hEmitTake : takeClosureApplicationFunction art.linked.closureDescriptors
-      (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym)
+    (installed : s'.values = .i32 1 :: s.values.drop imp.params.length → TakeInstalled art)
     (imported : m.imports[callK]? = some imp)
     (resultsLen : imp.results.length = 1)
     (host : env.funcs[callK]? = some (CallGuard.strict.wrap (.closureMatches fn arity fixed)
@@ -2569,38 +2574,16 @@ theorem compiled_cacheFree_first_closureMatches_walk
           (Quiet view (callDepth frames) (binaryInitialStore (translated art.linked rows) init))
           ⟨binaryInitialStore (translated art.linked rows) init, .running t ([.call i] ++ rest), frames⟩
           ⟨b', .running t' rest, frames⟩ := by
-  obtain ⟨_, _, _, hStart0, hKUnique, _⟩ := compiled_cacheFree_globals_shape ok hCacheFree
-  obtain ⟨hEmptyGlobals, k, hStartK, hRelK⟩ :=
-    compiled_closure_entry (T := T) (observe := observe) ok hosted hCacheFree d related start
-  have hHasCM : HasClosureMatchOp art.source := ⟨_, op, rfl⟩
-  have hk0 : k = 0 := hKUnique k hStartK
-  subst hk0
-  have hIdle := compiled_cacheFree_closureGlobalsIdle (T := T)
-    ok hCacheFree hHasCM d hStartK related hEmptyGlobals
-  obtain ⟨_, hTakeInst⟩ := compiled_cacheFree_closureApp_globals ok hCacheFree hHasCM
-  have hEmitTake12 := (hTakeInst hTfMem hEmitTake).1
-  obtain ⟨hNodup, matchEq⟩ := compiled_match_emission ok d op
-  rw [matchEq] at hEmitMatch
-  have hClosed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
-  have hEmitted : Emitted (translated art.linked rows) := translated_emitted d
-  obtain ⟨wf, hRowI, hAdaptF⟩ := list_mapM_getElem? d.translated
-    (index := i) (x := f) (by simpa using hFAt)
-  have hTfName : tfSym.name = takeClosureApplicationName := by
-    unfold takeClosureApplicationFunction at hEmitTake12
-    simp only [Bind.bind, Except.bind] at hEmitTake12
-    cases hDB : closureDescriptorApplicationBody art.linked.closureDescriptors _ 0 recycle with
-    | error _ => rw [hDB] at hEmitTake12; cases hEmitTake12
-    | ok _ => rw [hDB] at hEmitTake12; simp only [pure, Except.pure, Except.ok.injEq] at hEmitTake12; rw [← hEmitTake12]
-  obtain ⟨takeIdx, tfWasm, hTakeIdx, hAdaptTake, hRowTake⟩ :=
-    callIndex_of_mem_valid_closed d.valid d.closed d.translated hTfMem
-  rw [hTfName] at hTakeIdx
-  rw [(FirTalos.Binary.ClosureTables.compiled ok).1] at hEmitTake12
-  exact ⟨hStart0, closureMatches_hostedStoreRel_mismatch_or_persistent_walk
-    (n := translated art.linked rows) (T := T)
-    (start := linkedReportFinish art.linked) (g := 0) (world0 := init.world)
-    (objGlobal := 1) (remGlobal := 2) (k := callK) (i := i) (takeIdx := takeIdx)
-    hNodup hClosed hEmitted hEmitMatch hAdaptF hTakeIdx hEmitTake12 hAdaptTake
-    (by simpa [translated] using hRowI) (by simpa [translated] using hRowTake)
-    imported resultsLen host hRelK more done live hIdle persistentOnMatch⟩
+  refine ⟨(compiled_cacheFree_globals_shape ok hCacheFree).2.2.2.1, ?_⟩
+  refine closureMatches_walk_of_return (by simp [translated, d.closed])
+    (translated_emitted d) imported resultsLen host more done ?_
+  intro vs values invoked
+  refine (compiled_cacheFree_first_closureMatches_return (T := T) (observe := observe)
+    (tail := s.values.drop imp.params.length) ok hCacheFree hosted op d related start hFAt
+    hEmitMatch ?_ live invoked ?_).2
+  · intro hit
+    exact installed (by rw [values, hit]; rfl)
+  · intro bits md args hit read
+    exact persistentOnMatch bits md args (by rw [values, hit]; rfl) read
 
 end FirTalos.Linking

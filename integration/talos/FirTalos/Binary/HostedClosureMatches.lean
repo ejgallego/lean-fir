@@ -1576,6 +1576,118 @@ theorem closureMatches_hostedStoreRel_mismatch_or_persistent_return
                     exact ⟨out, b, hRun, by simpa using hOut, hostedStoreRel_clear rel⟩
           | _ => simp [trap] at raw
 
+/-- A successful strict closure test returns one bit. -/
+theorem closureMatches_return_flag
+    {fn : Lean.Name} {arity fixed : Nat} {a a' : Store Host} {args vs : List Value}
+    (invoked : (CallGuard.strict.wrap (.closureMatches fn arity fixed)
+      (closureMatchesFn fn arity fixed)).invoke a args = .Return vs a') :
+    vs = [.i32 0] ∨ vs = [.i32 1] := by
+  obtain ⟨_, raw⟩ := strict_return invoked
+  change closureMatchesStep fn arity fixed a args = .Return vs a' at raw
+  unfold closureMatchesStep at raw
+  dsimp only [clearFailure] at raw
+  cases args with
+  | nil => simp [trap] at raw
+  | cons v r =>
+    cases r with
+    | cons _ _ => simp [trap] at raw
+    | nil =>
+      cases v with
+      | i32 bits =>
+        dsimp only at raw
+        unfold Fir.Wasm.Concrete.closureMatches at raw
+        cases read : readClosureMetadata a.host.runtime.heap a.host.closureDispatch
+            a.host.closureDescriptors (Word32.ofUInt32 bits) with
+        | error _ => simp [read, Bind.bind, Except.bind, trap] at raw
+        | ok md =>
+          simp only [read, Bind.bind, Except.bind, pure, Except.pure] at raw
+          split at raw
+          · simp only [↓reduceIte, show ((1 : UInt32) == 0) = false from rfl, Bool.false_eq_true] at raw
+            cases take : takeClosureApplication a.host.runtime.heap a.host.closureDispatch
+                a.host.closureDescriptors (Word32.ofUInt32 bits) with
+            | error _ => simp [take, trap] at raw
+            | ok pair => simp only [take, Wasm.HostResult.Return.injEq] at raw; exact .inr raw.1.symm
+          · simp only [beq_self_eq_true, ↓reduceIte, Wasm.HostResult.Return.injEq] at raw
+            exact .inl raw.1.symm
+      | _ => simp [trap] at raw
+
+/-- Lift a pointwise resident return at the actual observed flag to
+the caller stack and an arbitrary remaining continuation. -/
+theorem closureMatches_walk_of_return
+    {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {T : Table} {start g world0 : Nat}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
+    {view : Store Unit → V} {z : Shape}
+    {k i arity fixed fuel : Nat} {fn : Lean.Name} {imp : ImportDecl}
+    {a a' : Store Host} {b : Store Unit} {s s' t : Locals}
+    (closed : n.imports = []) (emitted : Emitted n)
+    (imported : m.imports[k]? = some imp)
+    (resultsLen : imp.results.length = 1)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.closureMatches fn arity fixed)
+      (closureMatchesFn fn arity fixed)))
+    (more : More z s t)
+    (done : execOne fuel m a s (.call k) env = .Fallthrough a' s')
+    (returned : ∀ vs, s'.values = vs ++ s.values.drop imp.params.length →
+      (CallGuard.strict.wrap (.closureMatches fn arity fixed)
+        (closureMatchesFn fn arity fixed)).invoke a (s.values.take imp.params.length).reverse =
+          .Return vs a' →
+      TerminatesWith {} n i b
+        ((s.values.take imp.params.length).reverse.reverse ++ s.values.drop imp.params.length)
+        (fun b' out => out = vs ++ s.values.drop imp.params.length ∧
+          HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b')) :
+    ∃ b' t',
+      HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b' ∧
+      More z s' t' ∧
+      ∀ rest frames,
+        Walk n (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b)
+          ⟨b, .running t ([.call i] ++ rest), frames⟩
+          ⟨b', .running t' rest, frames⟩ := by
+  cases fuel with
+  | zero => rw [execOne.eq_def] at done; cases done
+  | succ fuel =>
+      rw [execOne_call_eq] at done
+      split at done
+      case h_1 vs' st ran =>
+        cases done
+        simp only [Wasm.run, imported, host] at ran
+        split at ran
+        · next vs st' invoked =>
+            cases ran
+            have hVsLen : vs.length = 1 := by
+              rcases closureMatches_return_flag invoked with rfl | rfl <;> rfl
+            have hTakeVs : vs.take imp.results.length = vs := by
+              rw [resultsLen]; exact List.take_of_length_le (Nat.le_of_eq hVsLen)
+            obtain ⟨N, hTerm⟩ := returned vs (by rw [hTakeVs]) invoked
+            obtain ⟨out, b', hRun, hOut, rel'⟩ := hTerm N (Nat.le_refl _)
+            have hSplit : (s.values.take imp.params.length).reverse.reverse ++
+                s.values.drop imp.params.length = s.values := by
+              rw [List.reverse_reverse, List.take_append_drop]
+            rw [hSplit, ← more.values] at hRun
+            rw [hOut, ← hTakeVs] at hRun
+            refine ⟨b', { t with values := vs.take imp.results.length ++ s.values.drop imp.params.length },
+              rel', more.withValues _, fun rest frames => ?_⟩
+            obtain ⟨count, path⟩ := run_steps (rest := []) (frames := []) emitted hRun
+            generalize e :
+              (⟨b', .running { t with values := vs.take imp.results.length ++ s.values.drop imp.params.length } [], []⟩
+                : StructuredWasmState Unit) = y at path
+            have storeEq : y.store = b' := by rw [← e]
+            cases path with
+            | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
+            | cons first tail =>
+                cases first with
+                | atomic atom => exact atom.elim
+                | importedCall imp' => rw [closed] at imp'; simp at imp'
+                | enterCall none' found' =>
+                    have hWalk := lift_path tail (by rw [← e]) rest frames
+                      (old := Quiet view (callDepth frames) b)
+                      (new := Quiet view (callDepth frames) b')
+                      (fun z h => .inl h) (fs := []) rfl
+                    rw [storeEq] at hWalk
+                    exact .before (.enterCall none' found') (.inl (by simp [callDepth])) hWalk
+        all_goals cases ran
+      all_goals cases done
+
 /-- Pointwise `Linking.Walk` + `More` + `HostedStoreRel` transport matching the
 exact `.returns` goal of `Linking.Operation` for a single actual `.call k` step
 to `.closureMatches fn arity fixed` under `CallGuard.strict.wrap`. -/
@@ -1621,92 +1733,13 @@ theorem closureMatches_hostedStoreRel_mismatch_or_persistent_walk
         Walk n (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b)
           ⟨b, .running t ([.call i] ++ rest), frames⟩
           ⟨b', .running t' rest, frames⟩ := by
-  cases fuel with
-  | zero => rw [execOne.eq_def] at done; cases done
-  | succ fuel =>
-      rw [execOne_call_eq] at done
-      split at done
-      case h_1 vs' st ran =>
-        cases done
-        simp only [Wasm.run, imported, host] at ran
-        split at ran
-        · next vs st' invoked =>
-            cases ran
-            have hVsLen : vs.length = 1 := by
-              obtain ⟨_, raw⟩ := strict_return invoked
-              change closureMatchesStep fn arity fixed a _ = .Return vs a' at raw
-              unfold closureMatchesStep at raw
-              dsimp only [clearFailure] at raw
-              cases hArgs : (s.values.take imp.params.length).reverse with
-              | nil => rw [hArgs] at raw; simp [trap] at raw
-              | cons v r =>
-                  rw [hArgs] at raw
-                  cases r with
-                  | cons _ _ => simp [trap] at raw
-                  | nil =>
-                      cases v with
-                      | i32 bits =>
-                          dsimp only at raw
-                          cases hM : Fir.Wasm.Concrete.closureMatches a.host.runtime.heap
-                              a.host.closureDispatch a.host.closureDescriptors
-                              (Word32.ofUInt32 bits) fn arity fixed with
-                          | error _ => simp [hM, trap] at raw
-                          | ok matched =>
-                              rw [hM] at raw; dsimp only at raw
-                              split at raw
-                              · simp only [Wasm.HostResult.Return.injEq] at raw
-                                rw [← raw.1]; rfl
-                              · cases hT : takeClosureApplication a.host.runtime.heap
-                                    a.host.closureDispatch a.host.closureDescriptors
-                                    (Word32.ofUInt32 bits) with
-                                | error _ => simp [hT, trap] at raw
-                                | ok pair =>
-                                    rw [hT] at raw
-                                    simp only [Wasm.HostResult.Return.injEq] at raw
-                                    rw [← raw.1]; rfl
-                      | _ => simp [trap] at raw
-            have hTakeVs : vs.take imp.results.length = vs := by
-              rw [resultsLen]; exact List.take_of_length_le (Nat.le_of_eq hVsLen)
-            have hPers : ∀ bits md,
-                (s.values.take imp.params.length).reverse = [.i32 bits] → vs = [.i32 1] →
-                readClosureMetadata a.host.runtime.heap a.host.closureDispatch
-                  a.host.closureDescriptors (Word32.ofUInt32 bits) = .ok md →
-                md.header.persistent = true := by
-              intro bits md hArgs hVs1 hMd
-              exact persistentOnMatch bits md hArgs (by rw [hVs1, resultsLen]; rfl) hMd
-            have hTerm := closureMatches_hostedStoreRel_mismatch_or_persistent_return
-              (tail := s.values.drop imp.params.length)
-              nodup closed function adapted hTakeIdx emittedTake adaptedTake found foundTake
-              rel live idle invoked hPers
-            obtain ⟨N, hTerm⟩ := hTerm
-            obtain ⟨out, b', hRun, hOut, rel'⟩ := hTerm N (Nat.le_refl _)
-            have hSplit : (s.values.take imp.params.length).reverse.reverse ++
-                s.values.drop imp.params.length = s.values := by
-              rw [List.reverse_reverse, List.take_append_drop]
-            rw [hSplit, ← more.values] at hRun
-            rw [hOut, ← hTakeVs] at hRun
-            refine ⟨b', { t with values := vs.take imp.results.length ++ s.values.drop imp.params.length },
-              rel', more.withValues _, fun rest frames => ?_⟩
-            obtain ⟨count, path⟩ := run_steps (rest := []) (frames := []) emitted hRun
-            generalize e :
-              (⟨b', .running { t with values := vs.take imp.results.length ++ s.values.drop imp.params.length } [], []⟩
-                : StructuredWasmState Unit) = y at path
-            have storeEq : y.store = b' := by rw [← e]
-            cases path with
-            | refl => exact absurd (congrArg StructuredWasmState.control e) (by simp)
-            | cons first tail =>
-                cases first with
-                | atomic atom => exact atom.elim
-                | importedCall imp' => rw [closed] at imp'; simp at imp'
-                | enterCall none' found' =>
-                    have hWalk := lift_path tail (by rw [← e]) rest frames
-                      (old := Quiet view (callDepth frames) b)
-                      (new := Quiet view (callDepth frames) b')
-                      (fun z h => .inl h) (fs := []) rfl
-                    rw [storeEq] at hWalk
-                    exact .before (.enterCall none' found') (.inl (by simp [callDepth])) hWalk
-        all_goals cases ran
-      all_goals cases done
+  apply closureMatches_walk_of_return closed emitted imported resultsLen host more done
+  intro vs values invoked
+  refine closureMatches_hostedStoreRel_mismatch_or_persistent_return
+    nodup closed function adapted hTakeIdx emittedTake adaptedTake found foundTake
+    rel live idle invoked ?_
+  intro bits md hArgs hVs1 hMd
+  exact persistentOnMatch bits md hArgs (by rw [values, hVs1]; rfl) hMd
 
 /-- Pointwise `.Trap` transport for `.closureMatches` under `CallGuard.strict.wrap`:
 any trapped `.call k` step to `.closureMatches fn arity fixed` never satisfies
