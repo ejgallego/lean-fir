@@ -1,5 +1,5 @@
 import FirTalos.Binary.HostedInstanceRuns
-import FirTalos.Binary.TailStable
+import FirTalos.Binary.ImportlessCaches
 import FirTalos.HostedGeneralEntry
 import Fir.Compiler.CacheArity
 
@@ -195,7 +195,6 @@ theorem binaryArtifactRefines_internal
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
     let art := artifact.artifact
@@ -211,6 +210,7 @@ theorem binaryArtifactRefines_internal
       source (binaryModel.Behaves tgt) := by
   intro art legal source T sim
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  have empty := Linker.no_slots_of_compilation accepted ok bare
   obtain ⟨link, same, _⟩ := EntryLink.compiled ok h empty
   obtain ⟨c, ρ, layout⟩ := Linker.compiled_importless_layout ok link.rows empty bare
   refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout nonvoid
@@ -266,7 +266,6 @@ theorem binaryArtifactRefines_internal_regular
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
     (noGround : NoSimpleGround mod)
@@ -283,11 +282,12 @@ theorem binaryArtifactRefines_internal_regular
       (RelatedStart (binaryHeapRel art))
       (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry) (binaryModel.Behaves tgt) := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  have empty := Linker.no_slots_of_compilation accepted ok bare
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
   have raw : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok h.artifact.symbolic := by
     rw [same]
     exact lower
-  apply binaryArtifactRefines_internal artifact h accepted empty bare
+  apply binaryArtifactRefines_internal artifact h accepted bare
     (hosted_regular_result h accepted found regular isCode repr kept)
   exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
     h raw accepted noGround admissible found regular isCode repr kept tgt

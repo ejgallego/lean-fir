@@ -263,7 +263,6 @@ theorem binaryMeetsContract_internal_regular
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
     (noGround : NoSimpleGround mod)
@@ -274,7 +273,9 @@ theorem binaryMeetsContract_internal_regular
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (kept : ty ≠ .void) :
     MeetsContract binaryModel artifact src tgt := by
-  exact ⟨binaryArtifactRefines_internal_regular artifact h accepted empty bare
+  have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  have empty := no_slots_of_compilation accepted ok bare
+  exact ⟨binaryArtifactRefines_internal_regular artifact h accepted bare
     lower noGround admissible found regular isCode repr kept,
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
@@ -289,7 +290,6 @@ theorem binaryMeetsContract_internal_protocol
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (empty : artifact.artifact.source.initializers = #[])
     (bare : artifact.artifact.source.imports = #[])
     (adaptable : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       Fir.Wasm.Emit.CachedExport.route m entries = .ok n →
@@ -303,8 +303,9 @@ theorem binaryMeetsContract_internal_protocol
     (kept : ty ≠ .void) :
     MeetsContract binaryModel artifact src tgt := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  have empty := no_slots_of_compilation accepted ok bare
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
-  refine ⟨binaryArtifactRefines_internal artifact h accepted empty bare
+  refine ⟨binaryArtifactRefines_internal artifact h accepted bare
     (hosted_regular_result h accepted found regular isCode repr kept) ?_,
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
