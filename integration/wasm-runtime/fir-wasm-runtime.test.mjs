@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  ARRAY_MARKER,
+  BYTE_ARRAY_MARKER,
+  FLAGS_LIVE,
+  HEADER_BYTES,
+  HEAP_BASE,
+  KIND,
+  decodeArray,
+  decodeByteArray,
+  decodeConstructor,
+  decodeNat,
+  decodeString,
+  encodeArray,
+  encodeByteArray,
+  encodeImmediateNat,
+  encodeNat,
+  encodeString,
+  instantiateFirModule,
+  makeDiagnosticFrontierImports,
+  sha256Hex,
+  verifyFunctionSidecar,
+} from "./fir-wasm-runtime.mjs";
+
+/**
+ * Minimal mock of FIR's Wasm32 resident heap exports (`memory`, `fir_heap_*`)
+ * for unit-testing codecs and rewind invariants without an external build.
+ */
+function makeMockFirExports(initialPages = 2) {
+  const memory = new WebAssembly.Memory({ initial: initialPages });
+  let frontier = HEAP_BASE;
+  return {
+    memory,
+    fir_heap_frontier: () => frontier >>> 0,
+    fir_heap_set_frontier: (next) => {
+      frontier = next >>> 0;
+    },
+    fir_heap_rewind: (target) => {
+      frontier = target >>> 0;
+    },
+    fir_heap_alloc: (bytes) => {
+      const addr = frontier;
+      frontier = (frontier + bytes) >>> 0;
+      return addr >>> 0;
+    },
+  };
+}
+
+// Minimal valid Wasm module importing `lean.extern.Nat.ble : (i32, i32) -> i32`
+// and exporting `check` which calls it.
+function buildImportedProbeWasm() {
+  const sec = (id, payload) => [id, payload.length, ...payload];
+  const str = (s) => {
+    const b = Array.from(new TextEncoder().encode(s));
+    return [b.length, ...b];
+  };
+  const typeSec = sec(1, [1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f]);
+  const importSec = sec(2, [1, ...str("lean.extern"), ...str("Nat.ble"), 0x00, 0]);
+  const funcSec = sec(3, [1, 0]);
+  const memSec = sec(5, [1, 0x00, 1]);
+  const exportSec = sec(7, [
+    2,
+    ...str("check"),
+    0x00,
+    1,
+    ...str("memory"),
+    0x02,
+    0,
+  ]);
+  const body = [8, 0, 0x20, 0, 0x20, 1, 0x10, 0, 0x0b];
+  const codeSec = sec(10, [1, ...body]);
+  return new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...typeSec,
+    ...importSec,
+    ...funcSec,
+    ...memSec,
+    ...exportSec,
+    ...codeSec,
+  ]);
+}
+
+// Minimal valid zero-import Wasm module exporting `id(i32) -> i32` + `memory`.
+function buildZeroImportWasm() {
+  const sec = (id, payload) => [id, payload.length, ...payload];
+  const str = (s) => {
+    const b = Array.from(new TextEncoder().encode(s));
+    return [b.length, ...b];
+  };
+  const typeSec = sec(1, [1, 0x60, 1, 0x7f, 1, 0x7f]);
+  const funcSec = sec(3, [1, 0]);
+  const memSec = sec(5, [1, 0x00, 1]);
+  const exportSec = sec(7, [
+    2,
+    ...str("id"),
+    0x00,
+    0,
+    ...str("memory"),
+    0x02,
+    0,
+  ]);
+  const body = [4, 0, 0x20, 0, 0x0b];
+  const codeSec = sec(10, [1, ...body]);
+  return new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...typeSec,
+    ...funcSec,
+    ...memSec,
+    ...exportSec,
+    ...codeSec,
+  ]);
+}
+
+test("Nat immediate and multi-limb BigInt roundtrip", () => {
+  const exports = makeMockFirExports();
+  const cases = [
+    0n,
+    1n,
+    42n,
+    0x7fffffffn,
+    0x80000000n,
+    (1n << 64n) - 1n,
+    1n << 64n,
+    (1n << 130n) + 0x123456789abcdef0n,
+  ];
+  for (const val of cases) {
+    const word = encodeNat(exports, val);
+    const view = new DataView(exports.memory.buffer);
+    assert.equal(decodeNat(view, word), val);
+    if (val <= 0x7fffffffn) {
+      assert.equal(word & 1, 1);
+    } else {
+      assert.equal(word & 1, 0);
+    }
+  }
+});
+
+test("String UTF-8 roundtrip (empty, ASCII, multi-byte)", () => {
+  const exports = makeMockFirExports();
+  for (const s of ["", "hello", "λx. x + 1", "café 🚀\t\n"]) {
+    const addr = encodeString(exports, s);
+    const view = new DataView(exports.memory.buffer);
+    assert.equal(decodeString(view, addr), s);
+  }
+});
+
+test("ByteArray and Array roundtrip with exact markers", () => {
+  const exports = makeMockFirExports();
+  const raw = new Uint8Array([0, 1, 127, 128, 255]);
+  const baAddr = encodeByteArray(exports, raw);
+  const view = new DataView(exports.memory.buffer);
+  assert.equal(view.getUint32(baAddr + 16, true), BYTE_ARRAY_MARKER);
+  assert.deepEqual(decodeByteArray(view, baAddr), raw);
+
+  const words = [encodeImmediateNat(3), encodeImmediateNat(9), encodeImmediateNat(27)];
+  const arrAddr = encodeArray(exports, words);
+  assert.equal(view.getUint32(arrAddr + 16, true), ARRAY_MARKER);
+  assert.deepEqual(Array.from(decodeArray(view, arrAddr)), words);
+});
+
+test("Constructor decode + uproj/uset diagnostic slot shims", () => {
+  const exports = makeMockFirExports();
+  const addr = exports.fir_heap_alloc(HEADER_BYTES + 16);
+  const view = new DataView(exports.memory.buffer);
+  view.setUint32(addr + 0, KIND.constructor, true);
+  view.setUint32(addr + 4, FLAGS_LIVE, true);
+  view.setUint32(addr + 8, 1, true);
+  view.setUint32(addr + 12, HEADER_BYTES + 16, true);
+  view.setUint32(addr + 16, 7, true); // tag
+  view.setUint32(addr + 20, 1, true); // 1 object field (slot 0)
+  view.setUint32(addr + 24, 2, true); // 2 usize fields (slots 1, 2)
+  view.setUint32(addr + 28, 4, true); // 4 scalar bytes
+  view.setUint32(addr + HEADER_BYTES + 0, encodeImmediateNat(99), true);
+
+  const imports = makeDiagnosticFrontierImports(() => exports, {
+    rtOps: [
+      { name: "uset_0", kind: "uset", slot: 1 },
+      { name: "uproj_1", kind: "uproj", slot: 1 },
+      { name: "uset_2", kind: "uset", slot: 2 },
+      { name: "uproj_3", kind: "uproj", slot: 2 },
+    ],
+  });
+  imports.fir.uset_0(addr, 0xdeadbeef);
+  imports.fir.uset_2(addr, 0x12345678);
+  assert.equal(imports.fir.uproj_1(addr) >>> 0, 0xdeadbeef);
+  assert.equal(imports.fir.uproj_3(addr) >>> 0, 0x12345678);
+
+  const ctor = decodeConstructor(view, addr);
+  assert.equal(ctor.tag, 7);
+  assert.deepEqual(ctor.objectFields, [encodeImmediateNat(99)]);
+  assert.deepEqual(ctor.usizeFields, [0xdeadbeef, 0x12345678]);
+  assert.equal(ctor.scalarBytes.byteLength, 4);
+});
+
+test("instantiateFirModule enforces zero-import by default and tracks frontier calls when opted in", async () => {
+  const zeroWasm = buildZeroImportWasm();
+  const clean = await instantiateFirModule(zeroWasm);
+  assert.equal(clean.zeroImport, true);
+  assert.equal(clean.exports.id(42), 42);
+
+  const importedWasm = buildImportedProbeWasm();
+  await assert.rejects(
+    () => instantiateFirModule(importedWasm),
+    /expected zero-import module/,
+  );
+
+  await assert.rejects(
+    () =>
+      instantiateFirModule(importedWasm, {
+        allowFrontierShims: true,
+        expectedMaxFrontierImports: 0,
+      }),
+    /frontier regression/,
+  );
+
+  const diag = await instantiateFirModule(importedWasm, {
+    allowFrontierShims: true,
+    expectedMaxFrontierImports: 1,
+  });
+  assert.equal(diag.zeroImport, false);
+  assert.equal(diag.exports.check(encodeImmediateNat(3), encodeImmediateNat(5)), 1);
+  assert.equal(diag.exports.check(encodeImmediateNat(9), encodeImmediateNat(5)), 0);
+  assert.equal(diag.frontierCallCounts["lean.extern.Nat.ble"], 2);
+});
+
+test("verifyFunctionSidecar rejects stale hash or byteLength", () => {
+  const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+  const valid = {
+    artifact: { sha256: sha256Hex(bytes), byteLength: bytes.byteLength },
+  };
+  assert.equal(verifyFunctionSidecar(bytes, valid).byteLength, 8);
+  assert.throws(
+    () =>
+      verifyFunctionSidecar(bytes, {
+        artifact: { sha256: "0".repeat(64), byteLength: bytes.byteLength },
+      }),
+    /stale sidecar/,
+  );
+  assert.throws(
+    () =>
+      verifyFunctionSidecar(bytes, {
+        artifact: { sha256: sha256Hex(bytes), byteLength: 999 },
+      }),
+    /stale sidecar/,
+  );
+});
