@@ -1,6 +1,7 @@
 import FirTalos.Binary.HostedDecrement
 import FirTalos.Binary.LinkerStart
 import FirTalos.Binary.LinkerTable
+import FirTalos.Binary.BinaryModel
 
 /-!
 # The release helpers in every compiled binary
@@ -66,17 +67,32 @@ theorem release_calls {ds : Array (Array Fir.Wasm.AbiKind)} {df : Fir.Wasm.Funct
   simp only [targets_append, targets, targetsOne, finishReleaseBody, ite_true, List.mem_append, List.mem_cons, List.append_assoc]
   simp
 
-/-- **The decrement helper of every binary is the one that was proved right.** -/
-theorem release_installed {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact} {spell : Name → String}
-    {a : FirTalos.AdaptedModule} (success : compileBinaryArtifact program entries = .ok art)
-    (adapted : FirTalos.adapt art.linked spell = .ok a) (closed : art.linked.imports = #[]) {self : Nat}
-    (own : FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self) :
-    ∃ release recycle k, HeapStart art.linked k ∧ art.source.closureDescriptors.size ≤ UInt32.size ∧
-      Installed a.wasmModule self release recycle k (closureProgram self recycle art.source.closureDescriptors.toList 0) := by
+open private list_mapM_getElem? from FirTalos.HostedBackend in
+/-- The functions of a decoded binary, in the order of the linked module. -/
+theorem decoded_rows {m : Fir.Wasm.Module} {bytes : ByteArray} {rs : List Function} {decoded : Wasm.Module}
+    (d : FirTalos.Binary.CompiledDecode.Decoded m bytes rs decoded) : Rows m (FirTalos.Binary.CompiledTransport.translated m rs) := by
+  refine ⟨d.valid, rfl, fun i f at_ => list_mapM_getElem? d.translated (by simpa using at_), ?_⟩
+  have len : ∀ {xs : List Fir.Wasm.Function} {ys : List Function}, xs.mapM (FirTalos.function m) = .ok ys → ys.length = xs.length := by
+    intro xs
+    induction xs with
+    | nil => intro ys h; cases h; rfl
+    | cons x xs ih =>
+      intro ys h
+      rw [List.mapM_cons] at h
+      obtain ⟨y, _, h⟩ := FirTalos.Linker.bind_ok h
+      obtain ⟨zs, hz, h⟩ := FirTalos.Linker.bind_ok h
+      cases h; simp [ih hz]
+  simpa [FirTalos.Binary.CompiledTransport.translated] using len d.translated
+
+/-- **The decrement helper of every binary is the one that was proved right.** It recycles through any global
+that `HeapStart` names. -/
+theorem release_installed {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact} {n : Wasm.Module}
+    (success : compileBinaryArtifact program entries = .ok art) (r : Rows art.linked n) (closed : art.linked.imports = #[])
+    {self k : Nat} (own : FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self) (start : HeapStart art.linked k) :
+    art.source.closureDescriptors.size ≤ UInt32.size ∧ ∃ release recycle,
+      Installed n self release recycle k (closureProgram self recycle art.source.closureDescriptors.toList 0) := by
   obtain ⟨g, df, made, kept⟩ := FirTalos.Binary.HelperStays.compiled_ships success
-  obtain ⟨k, start⟩ := compiled_heapStart success
-  have r := rows adapted
-  have empty : a.wasmModule.imports = [] := by rw [r.imports, closed]; rfl
+  have empty : n.imports = [] := by rw [r.imports, closed]; rfl
   have name := (FirTalos.Binary.HelperStays.release_group (g := g) made).2.1
   have there : ∀ {n : Name} {i : Nat}, FirTalos.callIndex? art.linked (.declaration n) = some i → ∃ f ∈ art.linked.functions, f.name = n := by
     intro n i index
@@ -124,10 +140,42 @@ theorem release_installed {program : Fir.LeanIR.ImpureProgram} {entries : Array 
   cases index
   rw [function_same sameH (by simp [releaseHeaderFunction, releaseHeaderBody])] at codeH
   rw [function_same sameC (by simp only [recycleFunction, List.getLast?_append]; rfl)] at codeC
-  refine ⟨release, recycle, g, start, ?_, installed empty made sameE own one two code found codeH foundH codeC foundC⟩
+  refine ⟨?_, release, recycle, installed empty made sameE own one two code found codeH foundH codeC foundC⟩
   unfold decrementOnceFunction at made
   split at made
   · cases made
   · omega
+
+section
+open Fir.Wasm.Concrete FirTalos.Concrete FirTalos.HostedSteps
+open private decrementWrapper decrementOnceCall checkedDecrementCalls from Fir.Wasm.Emit.ResidentRelease
+
+/-- The decrement in a decoded binary does what the hosted decrement does. Of the module there remain to be shown that the
+wrapper is in it (`found`), and that the hosts use the closure table of the lowered program (`table`). -/
+theorem operation_decrement_decoded {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rs : List Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
+    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
+    {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store Host → Prop} {z : Shape} {k start g i ordinal : Nat} {imp : ImportDecl} {check : Bool}
+    {known : Option Nat} {f : Fir.Wasm.Function} (heap : HeapStart art.linked g) (writing : Writing R ends start g)
+    (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
+    (wrapper : decrementWrapper ordinal 1 check = .ok f) (found : art.linked.functions[i]? = some f)
+    (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.dec 1 check known)
+      { decrementFn 1 check known with invoke := decrementReuse 1 check })) :
+    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full ends z k [.call i] := by
+  have r := decoded_rows d
+  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
+  obtain ⟨gf, here, adapted⟩ := r.row i f found
+  have called : .declaration decrementOnceName ∈ targets f.body := by
+    cases check <;> (cases wrapper; simp [targets, targetsOne, decrementOnceCall, checkedDecrementCalls])
+  obtain ⟨self, own⟩ : ∃ self, FirTalos.callIndex? art.linked (.declaration decrementOnceName) = some self := by
+    have code := adapted
+    unfold FirTalos.function at code
+    obtain ⟨q, code, _⟩ := FirTalos.Linker.bind_ok code
+    exact targets_found _ _ _ code _ called
+  obtain ⟨small, release, recycle, functions⟩ := release_installed success r d.closed own heap
+  exact operation_decrement_linked writing table empty (FirTalos.Binary.BinaryModel.translated_emitted d) wrapper adapted here small own functions imported host
+end
 
 end FirTalos.Linking
