@@ -250,7 +250,7 @@ theorem operation_read (reads : Pure op f) (reading : Reading R ends start g)
     obtain ⟨vs, invoked, rfl⟩ := execOne_host imported host done
     obtain ⟨⟨tables, h, am, mem, fine⟩, raw⟩ := strict_return invoked
     obtain ⟨u, same, mirrors⟩ := (reading.store rel).memory
-    obtain ⟨_, first, again⟩ := reads mem.1 (mirrors.heapRel mem.1 mem.2) fine
+    obtain ⟨_, first, again⟩ := reads mem.1 (mirrors.heapRel mem.1 mem.2.blocks) fine
     cases first.symm.trans raw
     have op := helper (R₀ := fun x y => (x = replaceHeap a u ∨ x = clearFailure (replaceHeap a u)) ∧ y = b)
       (by rintro _ _ ⟨rfl | rfl, rfl⟩ <;> exact same) (by rintro _ _ ⟨rfl | rfl, rfl⟩ <;> exact ⟨.inr rfl, rfl⟩)

@@ -21,7 +21,7 @@ variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {stor
 /-- The heap relation of a store with its released blocks. -/
 structure StoreRel (tables : ClosureTables) (h : Spec.Heap .bits32) (store : Wasm.Store Host) (m : AddrMap) : Prop where
   heap : HeapRel tables h store.host.runtime.heap m
-  free : Blocks store.host.runtime.heap.released h store.host.runtime.heap m
+  free : Free store.host.runtime.heap.released h store.host.runtime.heap m
 
 /-- The three facts about an allocating step: the relation, the value and the space. -/
 structure Alloc (tables : ClosureTables) (h : Spec.Heap .bits32) (store out : Wasm.Store Host) (m : AddrMap) (a : Word32)
@@ -60,7 +60,7 @@ theorem tagged_step (rel : StoreRel tables h store m) {op : MemoryState → Exce
     (same : ∀ s, op s = .ok (s, a)) :
     allocStep op store = .Return [.i32 (UInt32.ofNat a.value)] (clearFailure store) := by
   unfold allocStep
-  rw [allocateIn_tagged rel.free same]
+  rw [allocateIn_tagged rel.free.blocks same]
   rfl
 
 theorem ctor_step (rel : StoreRel tables h store m)
@@ -91,9 +91,9 @@ theorem decrement_step (rel : StoreRel tables h store m) (descriptors : store.ho
     (released : Spec.release h v check known = .ok h') :
     ∃ heap blocks, decrementReuse 1 check store [.i32 (UInt32.ofNat a.value)] = .Return [] (setHeap store heap blocks) ∧
       heap.heapCursor = store.host.runtime.heap.heapCursor ∧ StoreRel tables h' (setHeap store heap blocks) m := by
-  obtain ⟨t, blocks, ok, cursor, heap, _, free⟩ :=
-    rel.heap.dec_blocks (I := fun _ _ => True) CountStable.trivial True.intro rel.free object released
-  refine ⟨t, blocks, ?_, cursor, heap.withReleased _, free.withReleased _⟩
+  obtain ⟨t, blocks, ok, cursor, heap, headers, free⟩ :=
+    rel.heap.dec_blocks (I := fun h s => CanonicalFrom 0 h s m) CanonicalFrom.stable rel.free.headers rel.free.blocks object released
+  refine ⟨t, blocks, ?_, cursor, heap.withReleased _, ⟨free.withReleased _, headers.withReleased _⟩⟩
   rw [← descriptors] at ok
   simp only [decrementReuse, releaseStep, releaseMany, clearFailure, Word32.ofUInt32_ofNat_value,
     List.replicate_succ, List.replicate_zero, List.foldlM_cons, List.foldlM_nil, ok, bind, Except.bind, pure, Except.pure]

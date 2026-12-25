@@ -37,6 +37,19 @@ theorem CanonicalFrom.withReleased {low : Nat} (inv : CanonicalFrom low h s m) (
 theorem Free.withReleased (free : Free blocks h s m) (list : ReleasedBlockIndex) :
     Free blocks h { s with released := list } m := ⟨free.blocks.withReleased list, free.headers.withReleased list⟩
 
+/-- Every step that writes whole headers of live objects keeps both facts. -/
+theorem Free.stable : CountStable tables m fun h s => Free blocks h s m := by
+  intro h s l c a hdr next new t rel atCell alive map read post counted ok inv
+  exact ⟨Blocks.stable rel atCell alive map read post counted ok inv.blocks,
+    CanonicalFrom.stable rel atCell alive map read post counted ok inv.headers⟩
+
+theorem HeapRel.persist_free (rel : HeapRel tables h s m) {v : Spec.Value .bits32} {h' : Spec.Heap .bits32}
+    (val : SpecObjectRel m a v) (step : Spec.persistAt h.size h v = .ok h')
+    (ok : markPersistent s a tables.descriptors = .ok t) (free : Free blocks h s m) : Free blocks h' t m := by
+  obtain ⟨_, again, _, _, canonical⟩ := rel.persist val step
+  cases ok.symm.trans again
+  exact ⟨rel.persist_blocks val step ok free.blocks, canonical free.headers⟩
+
 /-- A header that is copied to another address keeps its words. -/
 theorem exactWords_copied {a b : Word32} {hdr : Header} (exact : hdr.ExactWords s.memory a)
     (same : ∀ off, off < headerBytes → t.memory.readByte (b.value + off) = s.memory.readByte (a.value + off)) :

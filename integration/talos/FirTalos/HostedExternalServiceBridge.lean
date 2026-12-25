@@ -375,13 +375,14 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
                 fromUTF8?_stringUtf8Bytes]
     | lists _ =>
         obtain ⟨mid, hInc, hCurMid, hHeapMid, hBlocksMid⟩ :=
-          hHeap.1.inc_value_with (I := fun h s => Blocks runtime.heap.released h s am)
-            Blocks.stable hHeap.2 hObjV hRet
+          hHeap.1.inc_value_with (I := fun h s => Free runtime.heap.released h s am)
+            Free.stable hHeap.2 hObjV hRet
         have hMidRel : mid.released = runtime.heap.released :=
           Keeps.incrementReference mid hInc
-        obtain ⟨finalMem, blocks, hRO, hCurFin, hHeapFin, _, hBlocksFin⟩ :=
-          hHeapMid.dec_blocks (I := fun _ _ => True) CountStable.trivial True.intro
-            (hMidRel ▸ hBlocksMid) hObjMsg hRel
+        obtain ⟨finalMem, blocks, hRO, hCurFin, hHeapFin, hHeadersFin, hBlocksFin⟩ :=
+          hHeapMid.dec_blocks (I := fun h s => CanonicalFrom 0 h s am)
+            CanonicalFrom.stable hBlocksMid.headers
+            (hMidRel ▸ hBlocksMid.blocks) hObjMsg hRel
         obtain ⟨addr1, hMap1, _, hdrMid, hReadMid, _, _, hObjRelMid⟩ :=
           hHeapMid.live loc cellRet hAtRet hLiveRet
         have hAddr1Eq : addr1 = ptr := Option.some.inj (hMap1.symm.trans hAmLoc)
@@ -395,7 +396,7 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
           exact hRO
         constructor
         · refine ⟨{ finalMem with released := blocks }, am, ?_, AddrMap.Extends.refl _,
-            ⟨hHeapFin.withReleased blocks, hBlocksFin.withReleased blocks⟩,
+            ⟨hHeapFin.withReleased blocks, ⟨hBlocksFin.withReleased blocks, hHeadersFin.withReleased blocks⟩⟩,
             .inl (by dsimp only; omega)⟩
           simp [hostedServices, hIsPanic, hArgs, ConcreteValue.toLaneValue, hInc, hROEmpty,
             Bind.bind, Except.bind, pure, Except.pure]

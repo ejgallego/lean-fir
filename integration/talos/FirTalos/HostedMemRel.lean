@@ -134,6 +134,6 @@ theorem _root_.Fir.Compiler.Primitives.MemRel.persist {out : MemoryState} {v : S
   | .frontier, _ => heap
   | .lists _, rel => ⟨heap, by
     rw [show out.released = _ from Keeps.markPersistent _ ok]
-    exact rel.1.persist_blocks val step ok rel.2⟩
+    exact rel.1.persist_free val step ok rel.2⟩
 
 end FirTalos.HostedReuse

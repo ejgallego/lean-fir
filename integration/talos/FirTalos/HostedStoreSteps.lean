@@ -59,11 +59,11 @@ local macro "list_kept" : tactic => `(tactic| (
 private theorem StoreRel.kept (rel : StoreRel tables h store m) {result : Wasm.HostResult Host}
     (step : ∃ mem, result = .Return [] (replaceHeap store mem) ∧ mem.heapCursor = store.host.runtime.heap.heapCursor ∧
       (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
-        Blocks blocks h store.host.runtime.heap m → Blocks blocks h' mem m))
+        Free blocks h store.host.runtime.heap m → Free blocks h' mem m))
     (list : ListKept store result) : Kept tables h' store m result := by
   obtain ⟨mem, ok, cursor, heap, free⟩ := step
   refine ⟨mem, ok, cursor, heap, ?_⟩
-  change Blocks mem.released h' mem m
+  change Free mem.released h' mem m
   rw [show mem.released = _ from list _ _ ok]
   exact free rel.free
 
@@ -106,7 +106,7 @@ theorem StoreRel.increment (rel : StoreRel tables h store m) {v : Spec.Value .bi
   refine ⟨mem, ?_, cursor, post, fun {blocks} free => ?_⟩
   · simp [incrementFn, incrementStep, clearFailure, Word32.ofUInt32_ofNat_value, ok, replaceHeap]
   · obtain ⟨mem', ok', _, _, keep⟩ :=
-      rel.heap.inc_value_with (I := fun h s => Blocks blocks h s m) Blocks.stable free val step
+      rel.heap.inc_value_with (I := fun h s => Free blocks h s m) Free.stable free val step
     cases ok.symm.trans ok'
     exact keep
 
@@ -119,7 +119,7 @@ theorem StoreRel.persist (rel : StoreRel tables h store m) {v : Spec.Value .bits
     (heap : HeapRel tables h' out.host.runtime.heap m) : StoreRel tables h' out m :=
   ⟨heap, by
     rw [show out.host.runtime.heap.released = _ from Keeps.markPersistent _ ok]
-    exact rel.heap.persist_blocks val step ok rel.free⟩
+    exact rel.heap.persist_free val step ok rel.free⟩
 
 /-- A step that leaves the heap alone. -/
 theorem StoreRel.same (rel : StoreRel tables h store m) (heap : out.host.runtime.heap = store.host.runtime.heap) :

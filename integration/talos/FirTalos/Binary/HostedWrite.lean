@@ -208,19 +208,19 @@ theorem operation_write (mutates : Mutates start op f) (writing : Writing R ends
     have store := writing.store rel
     obtain ⟨u, same, mirrors⟩ := store.memory
     obtain ⟨_, s', u', first, again, inside, inside', shares, valid⟩ :=
-      mutates mem.1 (mirrors.heapRel mem.1 mem.2) mem.2 mirrors fine
+      mutates mem.1 (mirrors.heapRel mem.1 mem.2.blocks) mem.2.blocks mirrors fine
     cases first.symm.trans raw
     refine ((helper b).returns (a := replaceHeap a u) (b := b) ⟨same, b.mem, rfl⟩ more
       (execOne_host_eq imported (withHost_at host) again)).imp ?_ id
     rintro ⟨_, t', ⟨same', mem', rfl⟩, more', walk⟩
-    exact ⟨_, t', writing.replace rel (store.write same mirrors mem.1 mem.2 inside inside' shares same' valid writing.base),
+    exact ⟨_, t', writing.replace rel (store.write same mirrors mem.1 mem.2.blocks inside inside' shares same' valid writing.base),
       more', walk⟩
   traps _ _ done ended := by
     rcases strict_trap (execOne_host_trap imported host done) with rfl | ⟨⟨tables, h, am, mem, fine⟩, raw⟩
     · exact absurd ended (writing.refusal _)
     · rename_i rel _
       obtain ⟨u, same, mirrors⟩ := (writing.store rel).memory
-      obtain ⟨_, _, _, first, _⟩ := mutates mem.1 (mirrors.heapRel mem.1 mem.2) mem.2 mirrors fine
+      obtain ⟨_, _, _, first, _⟩ := mutates mem.1 (mirrors.heapRel mem.1 mem.2.blocks) mem.2.blocks mirrors fine
       cases first.symm.trans raw
 
 /-! ## Writes into constructors -/
