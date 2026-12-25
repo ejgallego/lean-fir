@@ -1,10 +1,8 @@
 import FirTalos.Binary.BinaryModel
 
 /-!
-Reproduces `bugs/FIR-BUG-wasm-none-string-pushn-multilimb-oom.md`:
-`String.Internal.pushn "" 'a' (2 ^ 64)` traps unmarked inside
-`ResidentNumeric.validateNaturalName`, so `BinaryModel.trappedBehavior`
-classifies the OOM as `.goesWrong`.
+Regression for `bugs/FIR-BUG-wasm-none-string-pushn-multilimb-oom.md`.
+A valid multi-limb repeat count must produce observable exhaustion.
 -/
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
@@ -65,7 +63,7 @@ def report : IO Unit := do
     | _, _ => IO.println "decode/export failed"
 
 /-- info: tier1 accepted: true
-trap=unreachable, marked=false, read as: goesWrong -/
+trap=unreachable, marked=true, read as: exhausted -/
 #guard_msgs in
 #eval report
 

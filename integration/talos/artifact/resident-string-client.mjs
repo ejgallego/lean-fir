@@ -432,6 +432,8 @@ export async function checkResidentString({
   // String size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
   const oomSource1 = stringInput(host, "a");
   const oomSource2 = stringInput(host, "a");
+  const oomSource3 = stringInput(host, "");
+  const oomCountMulti = naturalInput(host, 1n << 64n);
   const oomCountHi = naturalInput(host, 0x100000000n);
   const oomCountScaled = naturalInput(host, 0x40000000n);
   const recoveryLeft = stringInput(host, "ok");
@@ -448,6 +450,11 @@ export async function checkResidentString({
     "String.Internal.pushn(2^30, 4-byte UTF-8) must trap OOM");
   assert.equal(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
     "String.Internal.pushn scaled-width OOM must mark frontier with 0xFFFFFFFF");
+  instance.exports.fir_heap_rewind(savedOomFrontier);
+  expectTrap(() => pushn(oomSource3, 0x61, oomCountMulti),
+    "String.Internal.pushn(2^64) must trap OOM");
+  assert.equal(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "multi-limb pushn OOM must mark the frontier");
   instance.exports.fir_heap_rewind(savedOomFrontier);
   assert.equal(stringValue(host, append(recoveryLeft, recoveryRight)), "ok!",
     "String allocation after OOM rewind failed");

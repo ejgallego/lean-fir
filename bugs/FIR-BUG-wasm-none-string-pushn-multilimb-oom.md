@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-string-pushn-multilimb-oom
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-12-25
 reproduction: bugs/repro/StringPushnMultilimbOom.lean
-regression: none
+regression: bugs/repro/StringPushnMultilimbOom.lean
 ---
 
 # Summary
@@ -75,4 +75,7 @@ none
 
 ## Resolution and regression
 
-unresolved
+The emitted helper validates the complete natural and sends counts of more
+than one limb to the marked OOM trap before reading one-limb parts. The
+compiled Tier 1 witness now reports `.exhausted`. The resident string client
+checks the same boundary in a Wasm engine and rewinds before allocating again.

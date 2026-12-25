@@ -1134,7 +1134,11 @@ def pushnFunction : Function := {
     .localGet sourceParam,
     .call (.declaration validateName)] ++
     captureOwnedObject sourceParam ++
-    validateNatural countParam ++
+    -- Validate the entire Nat before classifying a valid, oversized repeat count.
+    [.localGet countParam, .call (.declaration ResidentBigNumeric.validateNaturalName)] ++
+    oomWhenTrue [
+      .i32Const .uint32 1, .localGet countParam,
+      .call (.declaration ResidentBigNumeric.naturalCountName), .i32LtU] ++
     loadNaturalParts countParam ++
     ResidentRelease.checkedDecrementLocal countParam ++
     oomWhenTrue [.localGet highLocal] ++ [
