@@ -14,7 +14,7 @@ with the named-argument invariant of the accepted path.
 metadata needed when a lazy evaluator returns. The frame relation itself
 does not postulate a cache update. Entry with an initializer frame is
 unreachable under `Accepted`. The remaining callbacks in
-`generalFrameV2_general_step` are cold entry, external calls and cache
+`generalFrameV2_general_step` in `HostedGeneralCases` are external calls and cache
 publication. Its lowering premise describes the module before routing
 and tail-call elimination.
 -/
@@ -60,7 +60,7 @@ private theorem effectiveResult_erased_implies_sourceErased
           | some actual =>
               cases actual <;> simp [hLoc, hActual, AbiKind.refines] at hEff
 
-private theorem sourceErased_of_loweredErasedResult
+theorem sourceErased_of_loweredErasedResult
     {program : ImpureProgram} {caches : Array Name}
     {closureCands : Option (Array Spec.Decl)} {decl : Spec.Decl} {body : Spec.Code}
     {fn : Fir.Wasm.Function} {ty : ImpureType}
@@ -1322,11 +1322,11 @@ theorem generalFrameV2_erasedCall_enter
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands (GeneralFrameV2 mod art caches closureCands) budgetGuard input init am0 initial)
+      caches closureCands (GeneralFrameV2 mod art caches closureCands) budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code}
     (hCalleeMem : calleeDecl ∈ mod.program.decls)
@@ -1357,9 +1357,9 @@ theorem generalFrameV2_erasedBind_return
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands (GeneralFrameV2 mod art caches closureCands) budgetGuard input init am0 initial)
+      caches closureCands (GeneralFrameV2 mod art caches closureCands) budgetGuard input init am0 initial reuse)
     {x : FVarId}
     (hBody : st.body = .return x)
     (hResEr : st.resTy = .erased)
@@ -1384,209 +1384,5 @@ theorem generalFrameV2_erasedBind_return
   exact erasedBind_return_obligation
     (CustomFrame := GeneralFrameV2 mod art caches closureCands)
     (fun h hE => GeneralFrameV2.mono h hE) st hBody hResEr hData hValErased
-
-/-! ## 5. Assemble the Remaining Open Cases and Consume `general_step` -/
-
-/-- Build the open-step record from its remaining semantic cases. Direct-call fallback
-uses the state’s own declaration lowering and the accepted path’s named-argument evidence. -/
-noncomputable def generalFrameV2_openStepObligations
-    {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
-    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
-    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
-    {closureTargets? : Option (Array Name)}
-    {budgetGuard : Prop}
-    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
-    (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
-    (hValid : validateModule art.symbolic = .ok ())
-    (accepted : Accepted mod entry)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
-    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (cachedCall : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
-        (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
-      st.body = .let d tail → d.value = .fap callee #[] →
-      st.rt.globals.lookup callee = none →
-      Nonempty (GeneralStepOutcome st))
-    (externalCall : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
-        (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
-      (calleeDecl : Spec.Decl) (attr : ExternAttrData),
-      st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
-      mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
-      Nonempty (GeneralStepOutcome st))
-    (cacheFrameReturn : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
-        (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        budgetGuard input init am0 initial)
-      (x : FVarId),
-      st.body = .return x →
-      GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        st.sFrames st.restWasm st.am st.retKind →
-      ¬ ErasedBindFrameData mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        st.sFrames st.restWasm st.am st.retKind →
-      (∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) →
-      Nonempty (GeneralStepOutcome st)) :
-    OpenStepObligations mod entry art tables hosts services oracle tgt
-      (cachedDeclarationNames mod.program)
-      (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-      (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-      budgetGuard input init am0 initial := by
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
-  refine {
-    customFrameMono := fun h hExt => GeneralFrameV2.mono h hExt
-    internalFunc? := internalFuncOfLower hChecked hLower hValid
-    cachedCall := cachedCall
-    externalCall := externalCall
-    internalCallFallback := ?_
-    customFrameReturn := ?_ }
-  · intro st d callee args tail calleeDecl calleeBody hMem hCode hBody hVal hNonempty hFind hFall
-    have hAlign : ∀ tDecl ky,
-        ImpureType.ofExpr? d.type = some tDecl →
-        findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some ky →
-        (tDecl = .erased ↔ ky = .erased) := by
-      intro tDecl ky hT hKy
-      exact callerLetErasedAlign_of_lowerDecl hChecked st.declMem st.declCode st.lowered
-        (hBody ▸ st.bodySub) hVal hT hKy
-    have hSrcAt := st.sourceAt
-    rw [hBody] at hSrcAt
-    have hProducer : Spec.RC.KeptProducer mod st.sc d :=
-      checked_representation accepted entryArgs owned admissible hSrcAt
-    simp only [Spec.RC.KeptProducer, hVal] at hProducer
-    exact internalCallFallback_obligation hChecked hLower hValid
-      (generalFrameV2_pushesErasedBind mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-      st d callee args tail calleeDecl calleeBody hMem hCode hBody hVal hNonempty hFind hAlign
-      (fun i p a hP hA hEr => named_erased_argument hProducer.1 hFind hP hA hEr) hFall
-  · intro st x hBody hFrame hReturn
-    by_cases hData : ErasedBindFrameData mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        st.sFrames st.restWasm st.am st.retKind
-    · have hRetEr : st.retKind = .erased := by
-        generalize hS : st.sFrames = sf at hData ⊢
-        generalize hW : st.restWasm = wf at hData ⊢
-        generalize hA : st.am = am at hData ⊢
-        generalize hR : st.retKind = rk at hData ⊢
-        cases hData
-        rfl
-      have hResultsEr : st.fn.results = #[.erased] := by rw [st.results, hRetEr]
-      have hResEr : st.resTy = .erased :=
-        sourceErased_of_loweredErasedResult st.declCode st.declTy st.lowered hResultsEr
-      have hValErased : ∀ v, st.sc.get x = .ok v → v = .erased := by
-        intro v hGet
-        obtain ⟨v', hGet', hMatches⟩ := hReturn
-        have hEq : v = v' := Except.ok.inj (hGet.symm.trans hGet')
-        subst v'
-        rw [hResEr] at hMatches
-        cases v with
-        | erased => rfl
-        | object ref =>
-            cases ref with
-            | heap loc =>
-                simp only [Spec.Value.matchesType] at hMatches
-                have hFalseObj : (ImpureType.erased == ImpureType.object) = false := rfl
-                have hFalseTObj : (ImpureType.erased == ImpureType.tobject) = false := rfl
-                simp [hFalseObj, hFalseTObj] at hMatches
-            | tagged payload bound =>
-                simp only [Spec.Value.matchesType] at hMatches
-                have hFalseTag : (ImpureType.erased == ImpureType.tagged) = false := rfl
-                have hFalseObj : (ImpureType.erased == ImpureType.tobject) = false := rfl
-                simp [hFalseTag, hFalseObj] at hMatches
-        | scalar value =>
-            simp only [Spec.Value.matchesType] at hMatches
-            have hFalse : (ImpureType.erased == ImpureType.scalar value.type) = false := by
-              cases value.type <;> rfl
-            simp [hFalse] at hMatches
-      exact erasedBind_return_obligation
-        (CustomFrame := GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        (fun h hExt => GeneralFrameV2.mono h hExt) (st := st) hBody hResEr hData hValErased
-    · exact cacheFrameReturn st x hBody hFrame hData hReturn
-
-/-- The frame proof consumes the general one-step theorem directly after filling the internal
-fallback and erased-bind return cases. Only cache misses, externals, and cache-frame returns
-remain as semantic inputs. -/
-theorem generalFrameV2_general_step
-    {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
-    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
-    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
-    {closureTargets? : Option (Array Name)}
-    {budgetGuard : Prop}
-    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
-    (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
-    (hValid : validateModule art.symbolic = .ok ())
-    (accepted : Accepted mod entry)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : FirTalos.Concrete.resolveHosts art.symbolic = .ok hosts)
-    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
-    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (cachedCall : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
-        (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
-      st.body = .let d tail → d.value = .fap callee #[] →
-      st.rt.globals.lookup callee = none →
-      Nonempty (GeneralStepOutcome st))
-    (externalCall : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
-        (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        budgetGuard input init am0 initial)
-      (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
-      (calleeDecl : Spec.Decl) (attr : ExternAttrData),
-      st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
-      mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
-      Nonempty (GeneralStepOutcome st))
-    (cacheFrameReturn : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
-        (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        budgetGuard input init am0 initial)
-      (x : FVarId),
-      st.body = .return x →
-      GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        st.sFrames st.restWasm st.am st.retKind →
-      ¬ ErasedBindFrameData mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-        (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-          (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-        st.sFrames st.restWasm st.am st.retKind →
-      (∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) →
-      Nonempty (GeneralStepOutcome st))
-    (st : SimStateRel mod entry art tables hosts services oracle tgt
-      (cachedDeclarationNames mod.program)
-      (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
-      (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
-        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-      budgetGuard input init am0 initial) :
-    Nonempty (GeneralStepOutcome st) := by
-  have hOpen := generalFrameV2_openStepObligations hLower hValid accepted admissible entryArgs owned
-    cachedCall externalCall cacheFrameReturn
-  exact general_step art accepted admissible resolved entryArgs owned hOpen st
 
 end FirTalos.HostedSteps

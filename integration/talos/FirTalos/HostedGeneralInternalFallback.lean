@@ -460,7 +460,7 @@ theorem voidCallee_impossible_at_let
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code}
     (hChecked : Spec.checkModule .bits32 mod = true)
@@ -470,7 +470,7 @@ theorem voidCallee_impossible_at_let
       (cachedDeclarationNames mod.program)
       (closureTargets?.map fun names =>
         mod.program.decls.filter fun target => names.contains target.name)
-      CustomFrame budgetGuard input init am0 initial)
+      CustomFrame budgetGuard input init am0 initial reuse)
     (hBody : st.body = .let d tail)
     (hVal : d.value = .fap callee args)
     (hEmptyArgs : args.isEmpty = false)
@@ -602,9 +602,9 @@ theorem nonRegular_fap_sourceFault
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl}
     (hBody : st.body = .let d tail)
@@ -730,9 +730,9 @@ theorem voidLet_fap_impossible
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     (hBody : st.body = .let d tail)
     (hVal : d.value = .fap callee args)
@@ -759,9 +759,9 @@ theorem argFault_fap_sourceFault
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {i : Nat} {a : Spec.Arg}
     (hBody : st.body = .let d tail)
@@ -907,12 +907,12 @@ theorem erasedCall_enter_obligation
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (hCheckedMod : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (hPushErased : PushesErasedBind mod art caches closureCands CustomFrame)
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code}
     (hCalleeMem : calleeDecl ∈ mod.program.decls)
@@ -1142,10 +1142,10 @@ theorem erasedBind_return_obligation
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (hCustomMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {x : FVarId}
     (hBody : st.body = .return x)
     (hResEr : st.resTy = .erased)
@@ -1271,10 +1271,10 @@ private theorem erased_type_iff_of_entry
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial)
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code}
     {tDecl calleeTy : ImpureType}
@@ -1489,7 +1489,7 @@ theorem internalCallFallback_obligation
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    {initial : StructuredWasmState Host}
+    {initial : StructuredWasmState Host} {reuse : Bool}
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
@@ -1502,7 +1502,7 @@ theorem internalCallFallback_obligation
       (cachedDeclarationNames mod.program)
       (closureTargets?.map fun names =>
         mod.program.decls.filter fun target => names.contains target.name)
-      CustomFrame budgetGuard input init am0 initial)
+      CustomFrame budgetGuard input init am0 initial reuse)
     (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
     (calleeDecl : Spec.Decl) (calleeBody : Spec.Code)
     (hMem : calleeDecl ∈ mod.program.decls) (hCode : calleeDecl.value = .code calleeBody)
