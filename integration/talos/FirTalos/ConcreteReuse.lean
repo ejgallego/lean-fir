@@ -16,17 +16,17 @@ open Fir.Wasm Fir.Wasm.Concrete
 
 /-- Replace the heap and the released blocks. -/
 def setHeap (store : Wasm.Store Host) (heap : MemoryState) (blocks : ReleasedBlockIndex) : Wasm.Store Host :=
-  { replaceHeap store heap with host := { (replaceHeap store heap).host with blocks } }
+  replaceHeap store { heap with released := blocks }
 
 def allocStep (op : MemoryState → Except ConcreteError (MemoryState × Word32)) (store : Wasm.Store Host) :
     Wasm.HostResult Host :=
-  match allocateIn op store.host.blocks store.host.runtime.heap with
+  match allocateIn op store.host.runtime.heap.released store.host.runtime.heap with
   | .ok (heap, blocks, word) => .Return [.i32 (UInt32.ofNat word.value)] (setHeap store heap blocks)
   | .error failure => trap store (.runtime failure.toTrap)
 
 def releaseStep (op : MemoryState × ReleasedBlockIndex → Except ConcreteError (MemoryState × ReleasedBlockIndex))
     (store : Wasm.Store Host) : Wasm.HostResult Host :=
-  match op (store.host.runtime.heap, store.host.blocks) with
+  match op (store.host.runtime.heap, store.host.runtime.heap.released) with
   | .ok (heap, blocks) => .Return [] (setHeap store heap blocks)
   | .error failure => trap store (.runtime failure.toTrap)
 
@@ -87,13 +87,5 @@ def deleteReuse (store : Wasm.Store Host) (args : List Wasm.Value) : Wasm.HostRe
   | [.i32 bits] => releaseStep (deleteIn · (Word32.ofUInt32 bits)) store
   | [_] => trap store (.laneMismatch 0 .i32)
   | args => trap store (.arityMismatch 1 args.length)
-
-/-- An external host may put new objects anywhere outside the live ones, also
-in released blocks. With reuse, such a call therefore forgets the blocks. -/
-def forgetting : Bool → Wasm.HostFn Host → Wasm.HostFn Host
-  | false, f => f
-  | true, f => { f with invoke := fun store args => f.invoke { store with host := { store.host with blocks := [] } } args }
-
-@[simp] theorem forgetting_false (f : Wasm.HostFn Host) : forgetting false f = f := rfl
 
 end FirTalos.Concrete

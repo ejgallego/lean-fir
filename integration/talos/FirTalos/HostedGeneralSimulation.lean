@@ -4609,8 +4609,9 @@ theorem hostedModel_behaves_iff
           hostedTrace hostedWorld
           (entryFrame (initializeInstance art init (services.externals tgt)) f init) raw ∧
         out = keepHost init (filterMapEvents (services.observe tgt) init.world raw) := by
-  simp only [TargetModel.Behaves, hostedModel, hostedModelIn, instanceRuns, instanceRunsIn, hReady, Option.isSome_none,
-    Bool.false_eq_true, ↓reduceIte, rawAt, resolved, selected]
+  have resolvedIn : FirTalos.Concrete.resolveHostsIn false art.symbolic = .ok hosts := resolved
+  simp only [TargetModel.Behaves, hostedModel, hostedModelIn, instanceRunsIn, hReady, Option.isSome_none,
+    Bool.false_eq_true, ↓reduceIte, rawAtIn, resolvedIn, selected]
   constructor
   · rintro ⟨_, ⟨raw, hRun, rfl⟩, rfl⟩; exact ⟨raw, hRun, rfl⟩
   · rintro ⟨raw, hRun, rfl⟩; exact ⟨_, ⟨raw, hRun, rfl⟩, rfl⟩

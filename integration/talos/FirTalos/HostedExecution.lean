@@ -1,6 +1,6 @@
 import FirTalos.HostedDirect
 import FirTalos.HostedRuntimeLaws
-import Fir.Compiler.LiveBoundary
+import Fir.Compiler.ReuseBoundary
 
 /-!
 # Runs of a hosted export
@@ -91,11 +91,13 @@ theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
 
 /-- A sufficient budget certificate based on the actual cursor, a source
 meter for heap, frames and panic reports, and a frugal related host. -/
-def chargedBudget (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
+def chargedBudgetIn (reuse : Bool) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
     (src : SourceInput) (init : TargetInit) : Prop :=
   WithinCharge init.state.mem src.rt.heap ∧
-  ∃ tables prims source, Hosts m prims (LiveMappedHeapRel tables) source oracle ∧
-    Frugal m (LiveMappedHeapRel tables) source oracle ∧ SmallRun m source entry src
+  ∃ tables prims source, Hosts m prims (hostHeapRel reuse tables) source oracle ∧
+    Frugal m (hostHeapRel reuse tables) source oracle ∧ SmallRun m source entry src
+
+@[inherit_doc chargedBudgetIn] abbrev chargedBudget := chargedBudgetIn false
 
 /-- When the initial frame has no cache operations to process, the
 raw export semantics agrees with the direct read-only execution proof.
@@ -122,18 +124,18 @@ theorem rawAt_iff_local
     cases sg
     exact ⟨_,⟨b,run,rfl⟩,rfl⟩
 
-theorem chargedBudget.roomy
+theorem chargedBudgetIn.roomy {reuse : Bool}
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     {prims : Primitives} {source : Spec.ExternalOracle .bits32} {input : SourceInput}
     {slots : List Name} (art : CompiledArtifact FirTalos.hostedBackend m.program entries entry)
-    (hosts : Hosts m prims (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) source oracle)
-    (frugal : Frugal m (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) source oracle)
-    (legal : LegalInput m entry slots source (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic))
+    (hosts : Hosts m prims (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) source oracle)
+    (frugal : Frugal m (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) source oracle)
+    (legal : LegalInput m entry slots source (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic))
       HostedAbiMatches art.abi input)
     (small : SmallRun m source entry input) :
-    ∃ init, RelatedStart (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.symbolic)) art input init ∧
-      chargedBudget oracle m entry input init := by
-  obtain ⟨start, related, budget, _⟩ := live_roomy_start art legal small
+    ∃ init, RelatedStart (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) art input init ∧
+      chargedBudgetIn reuse oracle m entry input init := by
+  obtain ⟨start, related, budget⟩ := hostHeapRel.roomy art legal small
   exact ⟨start, related, budget, _, _, _, hosts, frugal, small⟩
 
 end FirTalos.HostedSteps

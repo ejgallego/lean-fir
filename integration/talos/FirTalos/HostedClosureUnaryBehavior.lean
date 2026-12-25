@@ -124,8 +124,7 @@ theorem outcome_of_run {hosts : FirTalos.Concrete.ResolvedHosts} {fn : Wasm.Func
       omega
     · refine ⟨by simp [initializeInstance_empty empty,entryStore,initialStore,initialHost],?_,?_⟩
       · intro hosts' fn' res sel
-        rw [resolved] at res
-        cases res
+        cases resolved.symm.trans res
         rw [selected] at sel
         cases sel
         rw [initializeInstance_empty empty,readInstance_empty empty]

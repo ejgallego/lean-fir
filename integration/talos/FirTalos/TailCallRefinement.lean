@@ -913,8 +913,10 @@ theorem rawAt_tailCall_behaviorMatch
     rw [← hPostSym]; exact postArt.adaptedFromSource
   have align := adapt_eliminateDirectSelfCalls hElim preArt.adaptedFromSource hPostAdapt
   unfold rawAt rawAtIn at hPostRun hPreRun
-  rw [hPostSym, align.resolveHostsEq] at hPostRun
-  cases hRes : FirTalos.Concrete.resolveHosts preArt.symbolic with
+  have sameHosts : FirTalos.Concrete.resolveHostsIn false res.module =
+      FirTalos.Concrete.resolveHostsIn false preArt.symbolic := align.resolveHostsEq
+  rw [hPostSym, sameHosts] at hPostRun
+  cases hRes : FirTalos.Concrete.resolveHostsIn false preArt.symbolic with
   | error e =>
     rw [hRes] at hPostRun hPreRun
     exact Or.inl (hPostRun.trans hPreRun.symm)

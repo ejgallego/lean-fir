@@ -1,5 +1,6 @@
 import FirTalos.HostedSteps
 import Fir.Compiler.HeapReuse
+import Fir.Wasm.Concrete.SpecHeapReleased
 
 /-!
 # Steps of the hosts that reuse released blocks
@@ -20,7 +21,7 @@ variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m : AddrMap} {stor
 /-- The heap relation of a store with its released blocks. -/
 structure StoreRel (tables : ClosureTables) (h : Spec.Heap .bits32) (store : Wasm.Store Host) (m : AddrMap) : Prop where
   heap : HeapRel tables h store.host.runtime.heap m
-  free : Blocks store.host.blocks h store.host.runtime.heap m
+  free : Blocks store.host.runtime.heap.released h store.host.runtime.heap m
 
 /-- The three facts about an allocating step: the relation, the value and the space. -/
 structure Alloc (tables : ClosureTables) (h : Spec.Heap .bits32) (store out : Wasm.Store Host) (m : AddrMap) (a : Word32)
@@ -32,18 +33,18 @@ structure Alloc (tables : ClosureTables) (h : Spec.Heap .bits32) (store out : Wa
 
 /-- An allocating step returns the new object, or the operation fails at the frontier. -/
 theorem allocStep_cases {op : MemoryState → Except ConcreteError (MemoryState × Word32)} {obj : Spec.HeapObject .bits32}
-    (took : ∀ {t rest a}, allocateIn op store.host.blocks store.host.runtime.heap = .ok (t, rest, a) →
+    (took : ∀ {t rest a}, allocateIn op store.host.runtime.heap.released store.host.runtime.heap = .ok (t, rest, a) →
       Took tables h store.host.runtime.heap t m a rest obj) :
     (∃ heap blocks a, allocStep op store = .Return [.i32 (UInt32.ofNat a.value)] (setHeap store heap blocks) ∧
       Alloc tables h store (setHeap store heap blocks) m a obj) ∨
     ∃ e, op store.host.runtime.heap = .error e ∧ allocStep op store = trap store (.runtime e.toTrap) := by
   unfold allocStep
-  cases ran : allocateIn op store.host.blocks store.host.runtime.heap with
+  cases ran : allocateIn op store.host.runtime.heap.released store.host.runtime.heap with
   | error e => exact .inr ⟨e, (allocateIn_fails ran).1, rfl⟩
   | ok r =>
     obtain ⟨t, rest, a⟩ := r
     have := took ran
-    exact .inl ⟨t, rest, a, rfl, this.ext, ⟨this.heap, this.free⟩, this.val, this.spent⟩
+    exact .inl ⟨t, rest, a, rfl, this.ext, ⟨this.heap.withReleased _, this.free.withReleased _⟩, this.val, this.spent⟩
 
 theorem leaf_step (rel : StoreRel tables h store m) {o : Spec.HeapObject .bits32}
     (fine : Primitives.answerable (.leaf o) = true) :
@@ -92,7 +93,7 @@ theorem decrement_step (rel : StoreRel tables h store m) (descriptors : store.ho
       heap.heapCursor = store.host.runtime.heap.heapCursor ∧ StoreRel tables h' (setHeap store heap blocks) m := by
   obtain ⟨t, blocks, ok, cursor, heap, _, free⟩ :=
     rel.heap.dec_blocks (I := fun _ _ => True) CountStable.trivial True.intro rel.free object released
-  refine ⟨t, blocks, ?_, cursor, heap, free⟩
+  refine ⟨t, blocks, ?_, cursor, heap.withReleased _, free.withReleased _⟩
   rw [← descriptors] at ok
   simp only [decrementReuse, releaseStep, releaseMany, clearFailure, Word32.ofUInt32_ofNat_value,
     List.replicate_succ, List.replicate_zero, List.foldlM_cons, List.foldlM_nil, ok, bind, Except.bind, pure, Except.pure]
@@ -104,7 +105,7 @@ theorem delete_step (rel : StoreRel tables h store m) {l : Spec.Location} {c : S
       heap.heapCursor = store.host.runtime.heap.heapCursor ∧
       StoreRel tables (h.setIfInBounds l {c with live := false, rc := 0}) (setHeap store heap blocks) m := by
   obtain ⟨t, rest, ok, cursor, heap, free⟩ := rel.heap.delete_in rel.free val live
-  refine ⟨t, rest, ?_, cursor, heap, free⟩
+  refine ⟨t, rest, ?_, cursor, heap.withReleased _, free.withReleased _⟩
   simp only [deleteReuse, releaseStep, clearFailure, Word32.ofUInt32_ofNat_value, ok]
   rfl
 

@@ -604,13 +604,6 @@ def RuntimeHostReturnLaws (reuse : Bool := false) : Prop :=
   ∀ {operation : RuntimeOp} {function : Wasm.HostFn Host},
     FirTalos.Concrete.hostFnIn? reuse operation = some function → HostReturnLaw function
 
-theorem forgetting_return_law {function : Wasm.HostFn Host} (law : HostReturnLaw function) (reuse : Bool) :
-    HostReturnLaw (forgetting reuse function) := by
-  cases reuse
-  · exact law
-  · intro before args values after returned
-    exact law (before := { before with host := { before.host with blocks := [] } }) returned
-
 /-- Resolve each source import slot back to its concrete executable. Runtime
 slots use the supplied operation law, while external slots inherit the
 append-only response law proved from the concrete implementation. -/
@@ -657,8 +650,6 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
       | none =>
           rw [functionEq, functionSelected]
           intro before args values after returned
-          refine forgetting_return_law ?_ reuse returned
-          intro before args values after returned
           exact externalVoidFn_return_law {
             name
             paramTypes := types.params
@@ -667,8 +658,6 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
             isPanicCore := types.isPanicCore } returned
       | some resultKind =>
           rw [functionEq, functionSelected]
-          intro before args values after returned
-          refine forgetting_return_law ?_ reuse returned
           intro before args values after returned
           exact externalFn_return_law {
             name

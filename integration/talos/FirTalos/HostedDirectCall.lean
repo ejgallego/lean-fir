@@ -2971,13 +2971,13 @@ theorem directCall_enter
 `i64.const`, `i64.eq`, `if`) in 5 steps on `returnMachine`. -/
 theorem objectTag_test_exec
     {source : Fir.Wasm.Module} {target : AdaptedModule}
-    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {reuse : Bool} {hosts : FirTalos.Concrete.ResolvedHosts}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {store : Wasm.Store Host} {ls : Wasm.Locals}
     {discrIdx getTagIdx : Nat} {w : Word32} {actualTag expectedTag : UInt64}
     {thenBody elseBody rest : Wasm.Program} {frames : List StructuredWasmFrame}
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (hGetTag : callIndex? source (.runtime .getTag) = some getTagIdx)
     (hFound : ls.get discrIdx = some (.i32 (UInt32.ofNat w.value)))
     (hRead : readTag store.host.runtime.heap w = .ok actualTag)
@@ -3017,7 +3017,7 @@ theorem objectTag_test_exec
   obtain ⟨_, hCallStep⟩ := return_step (args := [.i32 (UInt32.ofNat w.value)])
     (results := [.i64 actualTag]) hostedAtomic (fun s => s.host.runtime.trace)
     (readReturn cache) (classifyHeapTrap (viewEvents id) trap)
-    adapted resolved hGetTag (hf := getTagFn) rfl rfl rfl hInvoke ls ls.values
+    adapted resolved hGetTag (hf := getTagFn) (FirTalos.Concrete.hostFnIn?_plain rfl reuse) rfl rfl hInvoke ls ls.values
     (.constI64 expectedTag :: .eqI64 :: .iff 0 0 thenBody elseBody :: rest) frames
   have hExec2 : Wasm.execOne 1 target.wasmModule store
       { ls with values := .i64 actualTag :: ls.values } (.constI64 expectedTag) hosts.env =

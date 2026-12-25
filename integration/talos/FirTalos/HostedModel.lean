@@ -87,16 +87,18 @@ records the heap charge, small-run bounds and frugal-host premises.
 Absence of exhaustion under these premises is a separate obligation.
 With `reuse` the hosts allocate in released blocks, as the emitted code does. -/
 def hostedModelIn (reuse : Bool) (services : HostServices) : TargetModel FirTalos.hostedBackend where
-  HeapRel a := LiveMappedHeapRel (ClosureTables.ofModule a.symbolic)
+  HeapRel a := hostHeapRel reuse (ClosureTables.ofModule a.symbolic)
   AbiMatches := HostedAbiMatches
   Runs := instanceRunsIn reuse services
   ValidCut := instanceCutIn reuse services
-  FitsHeadroom := chargedBudget
+  FitsHeadroom := chargedBudgetIn reuse
   imports a := a.symbolic.imports.toList.filterMap (·.declaration?)
   slots := instanceSlots
-  mapped := fun h live => HeapRel.mapped h.1 live
+  mapped := fun h live => HeapRel.mapped h.live.1 live
   closures a := moduleClosures a.symbolic
-  represents := fun own small known => liveMappedHeap_represents (ClosureTables.ofModule_cover _) own small known
+  represents := fun own small known =>
+    have ⟨_, map, rel⟩ := liveMappedHeap_represents (ClosureTables.ofModule_cover _) own small known
+    ⟨_, map, .emptied reuse rel⟩
   abi := hostedBackend_abi
   total := by
     intro tgt a exp start
@@ -116,7 +118,7 @@ def hostedModelIn (reuse : Bool) (services : HostServices) : TargetModel FirTalo
   slotted := instanceRuns_slotted
   roomy := by
     intro m entries entry art prims src tgt input hosts frugal legal small
-    exact chargedBudget.roomy art hosts frugal legal small
+    exact chargedBudgetIn.roomy art hosts frugal legal small
 
 @[inherit_doc hostedModelIn] abbrev hostedModel := hostedModelIn false
 

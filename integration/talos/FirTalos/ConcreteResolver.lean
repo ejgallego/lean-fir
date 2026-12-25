@@ -253,11 +253,11 @@ private def resolveImports (reuse : Bool) (index : Nat) :
             | [] =>
                 pure {
                   key := sourceImport.key
-                  function := forgetting reuse (externalVoidFn operation) }
+                  function := externalVoidFn operation }
             | [resultKind] =>
                 pure {
                   key := sourceImport.key
-                  function := forgetting reuse (externalFn operation resultKind) }
+                  function := externalFn operation resultKind }
             | _ =>
                 throw (.malformedExternalImport index declaration)
       return resolved :: (← resolveImports reuse (index + 1) imports)
@@ -307,7 +307,7 @@ private theorem resolveImports_cons_external_eq_ok
       resolveImports reuse (index + 1) rest = .ok tail ∧
       resolved = {
         key := imp.key
-        function := forgetting reuse (match resultKind? with
+        function := (match resultKind? with
           | none => externalVoidFn {
               name := declaration
               paramTypes := types.params
@@ -576,7 +576,7 @@ private theorem resolveImports_external_at {offset : Nat}
         (match resultKind? with | none => #[] | some k => #[k]) ∧
       types.params.size = sourceImport.signature.params.size ∧
       resolved[index]? = some host ∧
-      host.function = forgetting reuse (match resultKind? with
+      host.function = (match resultKind? with
         | none => externalVoidFn {
             name
             paramTypes := types.params
@@ -634,7 +634,7 @@ theorem resolveHostsIn_external_at
         (match resultKind? with | none => #[] | some k => #[k]) ∧
       types.params.size = sourceImport.signature.params.size ∧
       hosts.hosts[index]? = some host ∧
-      host.function = forgetting reuse (match resultKind? with
+      host.function = (match resultKind? with
         | none => externalVoidFn {
             name
             paramTypes := types.params
