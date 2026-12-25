@@ -29,6 +29,10 @@ import FirTalos.Binary.HostedIncrement
 import FirTalos.Binary.LinkerScalarProj
 import FirTalos.Binary.LinkerUnbox
 import FirTalos.Binary.LinkerClosureRead
+import FirTalos.Binary.LinkerAllocBlock
+import FirTalos.Binary.LinkerAllocCtor
+import FirTalos.Binary.LinkerPartialApply
+import FirTalos.Binary.LinkerBox
 import FirTalos.Binary.HostedNumbers
 import FirTalos.Binary.HostedDelete
 import FirTalos.Binary.HostedRelease

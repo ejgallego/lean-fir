@@ -3,8 +3,7 @@ import Fir.Wasm.Emit.ResidentScalarBox
 import Fir.Wasm.Emit.ResidentFloat
 import Fir.Wasm.Concrete.BoxingCorrectness
 import FirTalos.ConcreteResidentFloat
-import FirTalos.Binary.HostedView
-import FirTalos.Resident.FreeListsCode
+import FirTalos.Binary.LinkerAllocBlock
 
 /-!
 # Boxing operations for the linking theorem (`.box scalar result`)
@@ -41,8 +40,9 @@ resident box functions** (`ResidentScalarBox.boxUInt8Function`,
      frontier global), `zeroAfter`, `FrontierInvariant`, panic-report bytes
      `[heapBase .. start)`, and all non-frontier globals.
 3. **Unified `Linking.Operation` (`operation_box`):**
-   - Discharges `Operation m n env R view full ends z k [.call i]` for all 9
-     emitted box functions over both reuse/bump success and OOM exhaustion.
+   - Gives `Operation m n env R view full ends z k [.call i]` under the store
+     interface and `narrowRange`. The narrow cases need source range evidence
+     at the guard. See `bugs/FIR-BUG-wasm-none-narrow-box-justification.md`.
 -/
 
 set_option autoImplicit false
@@ -1729,27 +1729,6 @@ theorem boxFloat_runs
 
 /-! ## 4. `StoreView` preservation across heap box reuse and bump -/
 
-/-- `AtFrontier` follows directly from `StoreView` plus `heapBase ≤ frontier`. -/
-theorem StoreView.atFrontier {start g : Nat} {a : Store Host} {b : Store Unit}
-    (sv : StoreView start g a b) (hBase : heapBase ≤ a.host.runtime.heap.heapCursor) :
-    AtFrontier b g a.host.runtime.heap.heapCursor := by
-  obtain ⟨t, hRel, hMir⟩ := sv.memory
-  have hCurEq : t.heapCursor = a.host.runtime.heap.heapCursor := hMir.cursor
-  have hInside : a.host.runtime.heap.heapCursor ≤ b.mem.pages * wasmPageBytes := by
-    rw [← hCurEq, ← hRel.size_eq]; exact hMir.frontier.cursorInBounds
-  have hPages : b.mem.pages ≤ 65536 := by
-    have hLe := hRel.size_le
-    rw [hRel.size_eq] at hLe
-    unfold wasmPageBytes UInt32.size at hLe; omega
-  exact ⟨sv.frontier, hBase, by rw [← hCurEq]; exact hMir.frontier.cursorAligned, hInside, hPages⟩
-
-/-- Side invariant alongside `StoreView`: every byte of `b.mem` at or above
-`b.mem.pages * wasmPageBytes` is `0` (matching `LinkerAllocBlock`'s `ZeroTail`).
-Under `StoreView` + `FrontierInvariant`, this is equivalent to every byte at or
-above the hosted linear memory size `a.host.runtime.heap.memory.size` being `0`. -/
-def ZeroTail (b : Store Unit) : Prop :=
-  ∀ x, b.mem.pages * wasmPageBytes ≤ x → b.mem.bytes x = 0
-
 theorem ZeroTail.of_hosted {start g : Nat} {a : Store Host} {b : Store Unit}
     (sv : StoreView start g a b)
     (hHosted : ∀ x, a.host.runtime.heap.memory.size ≤ x → b.mem.bytes x = 0) :
@@ -1763,17 +1742,8 @@ theorem ZeroTail.to_hosted {start g : Nat} {a : Store Host} {b : Store Unit}
     (sv : StoreView start g a b)
     (hSF : a.host.runtime.heap.FrontierInvariant)
     (zt : ZeroTail b) :
-    ∀ x, a.host.runtime.heap.memory.size ≤ x → b.mem.bytes x = 0 := by
-  obtain ⟨t, hRel, hMir⟩ := sv.memory
-  intro x hx
-  by_cases hLt : x < t.memory.size
-  · have hGe : t.heapCursor ≤ x := by
-      rw [hMir.cursor]; exact Nat.le_trans hSF.cursorInBounds hx
-    have hZ := hMir.frontier.unusedZero x hGe hLt
-    rw [Array.getElem?_eq_getElem hLt] at hZ
-    rw [hRel.byte_eq x hLt]
-    exact Option.some.inj hZ
-  · exact zt x (by rw [← hRel.size_eq]; exact Nat.le_of_not_lt hLt)
+    ∀ x, a.host.runtime.heap.memory.size ≤ x → b.mem.bytes x = 0 :=
+  (zeroTail_iff_above_host_size sv hSF).mp zt
 
 /-- Lift `ResidentMemoryRel.writeUInt32` to a list of consecutive 32-bit writes. -/
 private theorem residentMemoryRel_writeUInt32s
@@ -2697,7 +2667,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                   have sv := bsr.store rel
                   have hBaseF : heapBase ≤ a.host.runtime.heap.heapCursor :=
                     Nat.le_trans bsr.startLe (bsr.above rel).1
-                  have hHere := sv.atFrontier hBaseF
+                  have hHere := atFrontier_of_storeView sv hBaseF
                   have hPagesPos : 0 < b.mem.pages := by
                     have := Nat.le_trans hHere.base hHere.inside
                     unfold heapBase wasmPageBytes at this; omega
@@ -2942,7 +2912,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                   have sv := bsr.store rel
                   have hBaseF : heapBase ≤ a.host.runtime.heap.heapCursor :=
                     Nat.le_trans bsr.startLe (bsr.above rel).1
-                  have hHere := sv.atFrontier hBaseF
+                  have hHere := atFrontier_of_storeView sv hBaseF
                   -- Only `addressSpaceExhausted` can satisfy `ends` (impossible for tagged kinds!)
                   cases spec with
                   | uint8 =>
