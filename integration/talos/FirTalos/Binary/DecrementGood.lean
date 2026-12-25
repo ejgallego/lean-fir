@@ -1,4 +1,4 @@
-import FirTalos.Binary.DecrementLiteral
+import FirTalos.Binary.DecrementLive
 
 /-!
 # The analysis gives good code
@@ -77,18 +77,10 @@ variable {σ : Type} {m : Module} {f : Function} {mod : Wasm.Module} {env : Wasm
   {φ : Nat → Option Shape} {d : Nat → Prop} {U : FVarId → Prop}
   {Pick : FVarId → LocalKinds → LocalFacts → CallTarget → ResidentCallSite.ConditionalResultRefinement → Prop}
 
-/-- `p` is `body` or a list of instructions inside it. -/
-inductive Within (body : List Instruction) : List Instruction → Prop
-  | self : Within body body
-  | block {p b : List Instruction} {l : FVarId} {n : Nat} : Within body p → p[n]? = some (.block l b) → Within body b
-  | loop {p b : List Instruction} {l : FVarId} {n : Nat} : Within body p → p[n]? = some (.loop l b) → Within body b
-  | yes {p b b' : List Instruction} {n : Nat} : Within body p → p[n]? = some (.ifElse b b') → Within body b
-  | no {p b b' : List Instruction} {n : Nat} : Within body p → p[n]? = some (.ifElse b b') → Within body b'
-
 /-- What the rules of the registry must give. `U` are the locals whose writes
 need no justification. -/
-structure Justified (m : Module) (f : Function) (mod : Wasm.Module) (env : Wasm.HostEnv σ) (I : Wasm.Store σ → Prop) (φ : Nat → Option Shape)
-    (d : Nat → Prop) (U : FVarId → Prop)
+structure Justified (m : Module) (f : Function) (mod : Wasm.Module) (env : Wasm.HostEnv σ) (I : Wasm.Store σ → Prop)
+    (φ : Nat → Option Shape) (d : Nat → Prop) (U : FVarId → Prop)
     (Pick : FVarId → LocalKinds → LocalFacts → CallTarget → ResidentCallSite.ConditionalResultRefinement → Prop) :
     Prop where
   free : ∀ {x i}, findFVar? (slots f) x = some i → U x → φ i = none ∨ d i
@@ -97,7 +89,7 @@ structure Justified (m : Module) (f : Function) (mod : Wasm.Module) (env : Wasm.
   literal : ∀ {i labels w}, positiveNaturalLiteral i = true → FirTalos.instruction m f labels i = .ok w →
     Literal mod env I w
   group : ∀ {x L F t r} {p : List Instruction} {s : Nat} {as : List FVarId} {is K : List Nat} {k i : Nat}, Pick x L F t r →
-    Within f.body p →
+    (∃ ctx out done, Sees m f ctx ∧ At ctx out done p s) →
     p[s + r.argumentKinds.size]? = some (.call t) → p[s + r.argumentKinds.size + 1]? = some (.localSet x) →
     as.length = r.argumentKinds.size →
     (∀ (j : Nat) a, as[j]? = some a → p[s + j]? = some (.localGet a) ∧ ArgOk L F r p s j a) →
@@ -167,20 +159,6 @@ theorem set_piece {p : List Instruction} (R : Justified m f mod env I φ d U Pic
   obtain ⟨s, as, rfl, len, gets⟩ := match_gets args
   exact ⟨s, _, t, name, .group pick call set len gets, by omega, rfl, call, named⟩
 
-theorem drop_get {α : Type} {p : List α} {n : Nat} {i : α} (h : p[n]? = some i) : p.drop n = i :: p.drop (n + 1) := by
-  obtain ⟨low, rfl⟩ := List.getElem?_eq_some_iff.mp h
-  exact List.drop_eq_getElem_cons low
-
-theorem drop_gets {p : List Instruction} {s : Nat} (as : List FVarId)
-    (h : ∀ (j : Nat) a, as[j]? = some a → p[s + j]? = some (.localGet a)) :
-    p.drop s = as.map Instruction.localGet ++ p.drop (s + as.length) := by
-  induction as generalizing s with
-  | nil => rfl
-  | cons a as ih =>
-    rw [drop_get (n := s) (h 0 a rfl), ih (s := s + 1) fun j b e => by
-      rw [show s + 1 + j = s + (j + 1) by omega]; exact h (j + 1) b (by simpa using e)]
-    rw [List.map_cons, List.cons_append, List.length_cons, show s + 1 + as.length = s + (as.length + 1) by omega]
-
 theorem lit_gets {p : List Instruction} {s : Nat} {a : FVarId} (as : List FVarId)
     (h : ∀ (j : Nat) b, as[j]? = some b → p[s + j]? = some (.localGet b)) (n : Nat) (low : n ≤ as.length)
     (l : lit p (s + n) a = true) : lit p s a = true := by
@@ -190,11 +168,28 @@ theorem lit_gets {p : List Instruction} {s : Nat} {a : FVarId} (as : List FVarId
     have at_ := h n _ (List.getElem?_eq_getElem (by omega))
     exact ih (by omega) (lit_quiet at_ l fun _ e => nomatch e).2
 
-theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instruction) (within : Within f.body p)
+/-- Only a jump is adapted to a jump. -/
+theorem br_only {labels : LabelContext} {i : Instruction} {l : Nat} (no : ∀ b, i ≠ .br b) :
+    FirTalos.instruction m f labels i ≠ .ok (.br l) := by
+  intro h
+  cases i
+  case br b => exact no b rfl
+  case localGet => obtain ⟨_, _, e⟩ := adapt_get h; cases e
+  case localGetObject => obtain ⟨_, _, e⟩ := adapt_getObject h; cases e
+  case localSet => obtain ⟨_, _, e⟩ := adapt_set h; cases e
+  case call => obtain ⟨_, _, e⟩ := adapt_call h; cases e
+  case block => obtain ⟨_, _, e⟩ := adapt_block h; cases e
+  case loop => obtain ⟨_, _, e⟩ := adapt_loop h; cases e
+  case ifElse => obtain ⟨_, _, _, _, e⟩ := adapt_if h; cases e
+  all_goals simp only [FirTalos.instruction, pure, Except.pure] at h; cases h
+
+theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instruction)
+    {ctx : CheckContext} {out : List FVarId} {done : Bool} (sees : Sees m f ctx) (live : At ctx out done p 0)
     (counts : ∀ {x L F t r}, Pick x L F t r → hits t L F r p x = writes p x) (A : List Nat)
     (kept : ∀ i ∈ A, ∃ a, findFVar? (slots f) a = some i ∧ ∀ e ∈ p, writesLocal a e = false)
     {labels : LabelContext} {ws tail : Wasm.Program} (h : FirTalos.instructions m f labels p = .ok ws)
-    (last : ∀ K, Good mod env I φ d A K tail) : Good mod env I φ d A [] (ws ++ tail) := by
+    {B : Nat → Prop} {fin : Prop} (jumps : Jumps labels out B)
+    (last : done = true → ∀ K, Good mod env I φ d B fin A K tail) : Good mod env I φ d B fin A [] (ws ++ tail) := by
   have outside : ∀ {n i : Nat} {x : FVarId}, p[n]? = some (.localSet x) → findFVar? (slots f) x = some i → i ∉ A := by
     intro n i x at_ index mem
     obtain ⟨a, index', no⟩ := kept i mem
@@ -203,17 +198,20 @@ theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instructio
     unfold writesLocal at this
     rw [var_refl] at this
     cases this
-  have main : ∀ k n, n + k = p.length → Landing Pick p n → ∀ {ws : Wasm.Program},
-      FirTalos.instructions m f labels (p.drop n) = .ok ws → Good mod env I φ d A (litAt f p n) (ws ++ tail) := by
+  have main : ∀ k n, n + k = p.length → Landing Pick p n → At ctx out done p n → ∀ {ws : Wasm.Program},
+      FirTalos.instructions m f labels (p.drop n) = .ok ws → Good mod env I φ d B fin A (litAt f p n) (ws ++ tail) := by
     intro k
     induction k using Nat.strongRecOn with
     | _ k ih =>
-    intro n len landing ws h
+    intro n len landing here ws h
     cases k with
     | zero =>
       rw [List.drop_of_length_le (by omega)] at h
       rw [adapt_nil h]
-      exact last _
+      obtain ⟨stack, flow, ok, _, fine⟩ := here
+      rw [List.drop_of_length_le (by omega), checkInstructions_nil] at ok
+      cases ok
+      exact last (fine rfl) _
     | succ k =>
     by_cases piece : ∃ e, Piece Pick p n e
     · obtain ⟨e, piece⟩ := piece
@@ -230,10 +228,10 @@ theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instructio
         obtain ⟨c, target, rfl⟩ := adapt_call one
         obtain ⟨i, index, rfl⟩ := adapt_set two
         have rest := ih (k - r.argumentKinds.size - 1) (by omega) (n + r.argumentKinds.size + 1 + 1) (by omega)
-          (landing_after set) h3
+          (landing_after set) (((size ▸ here.gets fun j a e => (gets j a e).1).simple call trivial).simple set trivial) h3
         have known : ∀ {j : Nat} {a : FVarId}, j ≤ r.argumentKinds.size → lit p (n + j) a = true → lit p n a = true :=
           fun low l => lit_gets as (fun j a e => (gets j a e).1) _ (by omega) l
-        have g := R.group (K := litAt f p n) pick within call set size gets indices
+        have g := R.group (K := litAt f p n) pick ⟨ctx, out, done, sees, here⟩ call set size gets indices
           (fun j a i e index l => mem_litAt.mpr ⟨a, index, known
             (by have := (List.getElem?_eq_some_iff.mp e).1; omega) l⟩) target index
         rw [List.append_assoc]
@@ -253,7 +251,8 @@ theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instructio
         obtain ⟨w, _, rfl, one, h1⟩ := adapt_cons h
         obtain ⟨_, _, rfl, two, h2⟩ := adapt_cons h1
         obtain ⟨i, index, rfl⟩ := adapt_set two
-        have rest := ih (k - 1) (by omega) (n + 1 + 1) (by omega) (landing_after set) h2
+        have rest := ih (k - 1) (by omega) (n + 1 + 1) (by omega) (landing_after set)
+          ((here.simple at_ (by cases e <;> trivial)).simple set trivial) h2
         have ok : U x := by
           refine Classical.byContradiction fun need => ?_
           obtain ⟨_, c, t, name, _, _, eq, call, rfl⟩ := set_piece R counts set index need
@@ -286,7 +285,9 @@ theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instructio
     generalize p[n] = i
     intro h at_ mem
     obtain ⟨w, _, rfl, one, h1⟩ := adapt_cons h
-    have rest := ih k (by omega) (n + 1) (by omega) next h1
+    obtain ⟨stack, x, checked, subs, onward⟩ := here.next at_
+    have rest := fun live => ih k (by omega) (n + 1) (by omega) next (onward live) h1
+    have easy : i.hasSimpleFallthrough → x.fallthrough.isSome = true := fun e => by rw [(simple_flow e checked).1]; rfl
     by_cases set : ∃ x, i = .localSet x
     · obtain ⟨x, rfl⟩ := set
       obtain ⟨i, index, rfl⟩ := adapt_set one
@@ -295,7 +296,7 @@ theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instructio
         obtain ⟨s, _, _, _, piece, low, _⟩ := set_piece R counts at_ index need
         exact landing s n piece low (Nat.le_refl _)
       refine .set (K' := (litAt f p n).filter (· ≠ i)) (R.free index ok) (outside at_ index) (by simp)
-        List.filter_sublist.subset (rest.mono fun j mem => ?_)
+        List.filter_sublist.subset ((rest (easy trivial)).mono fun j mem => ?_)
       obtain ⟨a, index', l⟩ := mem_litAt.mp mem
       obtain ⟨eq, pos, l⟩ | ⟨ne, l⟩ := lit_set at_ l
       · obtain ⟨n, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
@@ -326,34 +327,58 @@ theorem good_code (R : Justified m f mod env I φ d U Pick) (p : List Instructio
     | localSet x => exact absurd ⟨x, rfl⟩ set
     | call t =>
       obtain ⟨k, _, rfl⟩ := adapt_call one
-      exact .call (rest.mono sub)
+      exact .call ((rest (easy trivial)).mono sub)
     | block l b =>
       obtain ⟨q, inside, rfl⟩ := adapt_block one
-      have body := good_code R b (.block within at_) (fun pick => equal_block (counts pick) at_) (litAt f p (n + 1) ++ A)
-        (below fun a no => by unfold writesLocal at no; simpa using no) inside (tail := []) fun _ => .nil
+      obtain ⟨ctx', y, sees', inside', falls, jumps'⟩ := block_live sees checked
+      have body := good_code R b sees' inside' (fun pick => equal_block (counts pick) at_) (litAt f p (n + 1) ++ A)
+        (below fun a no => by unfold writesLocal at no; simpa using no) inside (tail := [])
+        (fin := x.fallthrough.isSome = true) (jumps_inside (c := x.fallthrough.isSome = true) jumps (jumps' ▸ subs)
+          fun c => by rw [falls, c, Bool.or_true]) fun e _ => .nil (by rw [falls, e]; rfl)
       rw [List.append_nil] at body
       exact .block sub body rest
     | loop l b =>
       obtain ⟨q, inside, rfl⟩ := adapt_loop one
-      have body := good_code R b (.loop within at_) (fun pick => equal_loop (counts pick) at_) (litAt f p (n + 1) ++ A)
-        (below fun a no => by unfold writesLocal at no; simpa using no) inside (tail := []) fun _ => .nil
+      obtain ⟨ctx', y, sees', inside', falls, jumps'⟩ := loop_live sees checked
+      have body := good_code R b sees' inside' (fun pick => equal_loop (counts pick) at_) (litAt f p (n + 1) ++ A)
+        (below fun a no => by unfold writesLocal at no; simpa using no) inside (tail := [])
+        (fin := x.fallthrough.isSome = true) (jumps_inside (c := True) jumps (jumps' ▸ subs)
+          fun _ => trivial) fun e _ => .nil (by rw [falls, e])
       rw [List.append_nil] at body
       exact .loop sub body rest
     | ifElse b b' =>
       obtain ⟨q, q', inside, inside', rfl⟩ := adapt_if one
-      have body := good_code R b (.yes within at_) (fun pick => (equal_if (counts pick) at_).1) (litAt f p (n + 1) ++ A)
-        (below fun a no => by unfold writesLocal at no; simp at no; exact no.1) inside (tail := []) fun _ => .nil
-      have body' := good_code R b' (.no within at_) (fun pick => (equal_if (counts pick) at_).2) (litAt f p (n + 1) ++ A)
-        (below fun a no => by unfold writesLocal at no; simp at no; exact no.2) inside' (tail := []) fun _ => .nil
+      obtain ⟨y, z, live1, live2, falls, jumps'⟩ := if_live checked
+      rw [jumps'] at subs
+      have body := good_code R b sees live1 (fun pick => (equal_if (counts pick) at_).1) (litAt f p (n + 1) ++ A)
+        (below fun a no => by unfold writesLocal at no; simp at no; exact no.1) inside (tail := [])
+        (fin := x.fallthrough.isSome = true) (jumps_if (c := x.fallthrough.isSome = true) jumps
+          fun x mem => subs x (List.mem_append_left _ mem))
+        fun e _ => .nil (by rw [falls, e]; rfl)
+      have body' := good_code R b' sees live2 (fun pick => (equal_if (counts pick) at_).2) (litAt f p (n + 1) ++ A)
+        (below fun a no => by unfold writesLocal at no; simp at no; exact no.2) inside' (tail := [])
+        (fin := x.fallthrough.isSome = true) (jumps_if (c := x.fallthrough.isSome = true) jumps
+          fun x mem => subs x (List.mem_append_right _ mem))
+        fun e _ => .nil (by rw [falls, e, Bool.or_true])
       rw [List.append_nil] at body body'
       exact .iff sub body body' rest
+    | br l =>
+      obtain ⟨k, index, rfl⟩ := adapt_br one
+      refine .br (jumps l (subs l ?_) k index)
+      rw [checkInstruction] at checked
+      simp only [bind, Except.bind, pure, Except.pure] at checked
+      repeat' split at checked
+      all_goals first | (cases checked; done) | (cases checked; simp_all)
+    | ret => simp only [FirTalos.instruction, pure, Except.pure] at one; cases one; exact .ret
+    | unreachable => simp only [FirTalos.instruction, pure, Except.pure] at one; cases one; exact .stop
     | _ =>
+      have rest := rest (easy trivial)
       obtain ⟨flat, no⟩ | ⟨l, rfl⟩ | rfl := adapt_plain (by exact id) (by intro _ h; cases h)
         (by intro _ h; cases h) one
       · exact .flat flat no (rest.mono sub)
-      · exact .br
+      · exact absurd one (br_only (by intro _ h; cases h))
       · exact .ret
-  have := main p.length 0 (by omega) (fun s e _ a => absurd a (Nat.not_lt_zero s)) h
+  have := main p.length 0 (by omega) (fun s e _ a => absurd a (Nat.not_lt_zero s)) live h
   refine this.mono fun j mem => ?_
   obtain ⟨a, _, l⟩ := mem_litAt.mp mem
   rw [lit_zero] at l

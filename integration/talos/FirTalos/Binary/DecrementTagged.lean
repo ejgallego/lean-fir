@@ -1,4 +1,4 @@
-import FirTalos.Binary.DecrementTyped
+import FirTalos.Binary.DecrementRules
 
 /-!
 # Leaving out decrements: from declared kinds
@@ -94,7 +94,7 @@ structure RulesHold {σ : Type} (rewrites : Array Rewrite) (m : Module) (mod : W
   none : NoPositive rewrites
   named : Named rewrites
   sound : ∀ w ∈ rewrites, ∀ r, w.conditionalResultRefinement? = some r → RuleSound m mod env I w r
-  typed : ∀ f ∈ m.functions, CallsTyped rewrites f
+  words : ∀ w ∈ rewrites, ∀ r, w.conditionalResultRefinement? = some r → Words m w r
 
 /-- What the compiler declared as `tagged` holds small numbers. -/
 structure SmallRun {σ E Q : Type} (m : Module) (mod : Wasm.Module) (step : SilentRuns.Step σ E Q)
@@ -119,7 +119,7 @@ theorem declared_shape (distinct : Distinct f) {i : Nat} (kind : kindAt f i = so
   dsimp only at e
   subst e
   have mem := List.mem_of_getElem? at_
-  rw [shape_some (at_index distinct at_).1
+  rw [shape_some (at_index distinct at_).1 (fun k e => by rw [(at_index distinct at_).2] at e; cases e; rfl)
     ((last_rounds f).keep (intrinsic_iff.mpr ⟨mem, rfl⟩)), tagged_not_usize (rewrites := rewrites) distinct .start mem]
   rfl
 
@@ -143,7 +143,21 @@ theorem refined_shape (none : NoPositive rewrites) (distinct : Distinct f) {i : 
     exact distinct
   have index := (at_index distinct' at_).1
   rw [← names] at index
-  rw [shape_some index (((last_rounds f).sane none (first_sane f)).tagged x mem),
+  have word : IsWord f x := by
+    have r := refined_locals rewrites f
+    have types : (slots (refineFunctionLocals rewrites f)).map (fun x => (x.1, x.2.valueType)) =
+        (slots f).map fun x => (x.1, x.2.valueType) := by
+      simp only [slots, List.map_append, r.params, r.locals]
+    obtain ⟨k, at', kind⟩ := index_kind index
+    have type := congrArg (·[i]?) types
+    simp only [List.getElem?_map, at_, at', Option.map_some, Option.some.injEq, Prod.mk.injEq] at type
+    intro k' e
+    rw [kind] at e
+    cases e
+    unfold abiKind
+    rw [← type.2]
+    rfl
+  rw [shape_some index word (((last_rounds f).sane none (first_sane f)).tagged x mem),
     tagged_not_usize (rewrites := rewrites) distinct (last_rounds f) mem]
   rfl
 
@@ -159,7 +173,7 @@ theorem param_shape (none : NoPositive rewrites) (distinct : Distinct f) {i : Na
   rw [at_, Option.bind_some] at h
   split at h
   · next fact =>
-    obtain a | ⟨V, w, r, a, b, _, _, _, local_, _⟩ := (last_rounds f).gives none (first_sane f) fact
+    obtain a | ⟨V, w, r, a, b, _, _, _, local_, _⟩ := (last_rounds f).gives none (first_sane f) fact.1
     · have tagged := (intrinsic_iff.mp a).1
       obtain ⟨j, at'⟩ := List.getElem?_of_mem tagged
       have x := (at_index distinct at').1
@@ -189,23 +203,25 @@ theorem bodies (adapted : FirTalos.adapt m spell = .ok pre) (resolved : FirTalos
   obtain ⟨w', a, b, valid⟩ := (functions_at adapted).2 found
   rw [func] at a
   cases a
-  have mem := Array.mem_of_getElem? found
   have distinct := distinct_of_valid valid
   obtain ⟨params, locals, _⟩ := function_preserves_signature b
+  obtain ⟨_, _, flow, checked, branches, _⟩ := validateFunction_facts valid
   constructor
   · obtain ⟨ws, code, eq⟩ := function_preserves_body b
     rw [eq]
-    refine good_code (justified rules.none rules.named rules.sound (rules.typed f mem) distinct
-      fun h one => literal_sound adapted resolved h one) f.body .self ?_ [] (fun i h => absurd h List.not_mem_nil) code ?_
+    refine good_code (justified rules.none rules.named rules.sound rules.words distinct
+      fun h one => literal_sound adapted resolved h one) f.body
+      (sees_valid valid) (at_start checked) ?_ [] (fun i h => absurd h List.not_mem_nil) code
+      (by rw [branches]; exact fun x mem => absurd mem List.not_mem_nil) ?_
     · rintro x L F t r ⟨V, w, a, _, ⟨_, _, _, _, eq, _⟩, rfl, rfl, rfl⟩
       rw [a.refined.body] at eq
       exact eq
-    · intro K
+    · intro _ K
       obtain e | e := terminal_cases m f
-      · rw [e]; exact .nil
-      · rw [e]; exact .flat trivial (fun _ h => nomatch h) .nil
+      · rw [e]; exact .nil trivial
+      · rw [e]; exact .stop
   · intro i s h high
-    have word := shape_word rules.none rules.named (rules.typed f mem) distinct h
+    have word := shape_word h
     rw [params, List.length_map, Array.length_toList] at high ⊢
     rw [locals, List.getElem?_map]
     unfold kindAt slots at word

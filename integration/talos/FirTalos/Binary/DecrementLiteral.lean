@@ -20,12 +20,14 @@ open private occurrenceCount refinedResultLocals assignedLocals callArgumentsMat
   positiveNaturalLiteral literalFactAt hasFact factConditionAt from Fir.Wasm.Emit.ResidentCallSite
 
 theorem Good.mono {σ : Type} {m : Wasm.Module} {env : Wasm.HostEnv σ} {I : Wasm.Store σ → Prop} {φ : Nat → Option Shape} {d : Nat → Prop}
-    {A K K₂ : List Nat} {p : Wasm.Program} (h : Good m env I φ d A K p) (sub : K ⊆ K₂) : Good m env I φ d A K₂ p := by
+    {B : Nat → Prop} {n : Prop} {A K K₂ : List Nat} {p : Wasm.Program} (h : Good m env I φ d B n A K p) (sub : K ⊆ K₂) :
+    Good m env I φ d B n A K₂ p := by
   induction h generalizing K₂ with
-  | nil => exact .nil
+  | nil h => exact .nil h
   | flat a b _ ih => exact .flat a b (ih sub)
+  | stop => exact .stop
   | call _ ih => exact .call (ih sub)
-  | br => exact .br
+  | br h => exact .br h
   | ret => exact .ret
   | set a b c s h _ => exact .set a b c (s.trans sub) h
   | literal a b c e s h _ => exact .literal a b c e (s.trans sub) h

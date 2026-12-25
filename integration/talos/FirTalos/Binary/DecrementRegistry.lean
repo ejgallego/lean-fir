@@ -479,13 +479,22 @@ theorem registry_imported {steps : Array ResidentLinker.Step} {m : Fir.Wasm.Modu
     rw [Array.find?_eq_none] at none_
     exact absurd (beq_iff_eq.mpr at_) (none_ i inside)
 
-/-- The rules that the linker takes from its registry are sound. The premise `typed` is a
-test of the code of the module. -/
+theorem rule_words {m : Fir.Wasm.Module} {w : Rewrite} {r : ConditionalResultRefinement} (rule : Rule w.target w.signature r)
+    (signed : m.callSignature? w.target = some w.signature) : Words m w r := by
+  have : w.signature.params.size = r.argumentKinds.size ∧ (∀ k ∈ w.signature.params, k.valueType = .i32) ∧
+      ∃ k, w.signature.results = #[k] ∧ k.valueType = .i32 := by
+    clear signed
+    generalize w.target = t at rule
+    generalize w.signature = s at rule ⊢
+    cases rule <;> exact ⟨rfl, by simp [AbiKind.valueType], _, rfl, rfl⟩
+  exact ⟨signed, this.1, this.2.1, this.2.2⟩
+
+/-- The rules that the linker takes from its registry are sound. That their
+calls are typed follows from the validator. -/
 theorem registry_sound {steps : Array ResidentLinker.Step} {m : Fir.Wasm.Module} {spell : Lean.Name → String} {pre : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts} {E : ConcreteExternalImpl}
     (adapted : FirTalos.adapt m spell = .ok pre) (resolved : FirTalos.Concrete.resolveHosts m = .ok hosts)
-    (valid : validateRewrites (availableCallSiteRewrites steps m) m = .ok ()) (computes : Computes E)
-    (typed : ∀ f ∈ m.functions, typedFunction (availableCallSiteRewrites steps m) f = true) :
+    (valid : validateRewrites (availableCallSiteRewrites steps m) m = .ok ()) (computes : Computes E) :
     RulesHold (availableCallSiteRewrites steps m) m pre.wasmModule hosts.env (fun st => st.host.externals = E) := by
   have named : Named (availableCallSiteRewrites steps m) := by
     intro w mem r h
@@ -494,7 +503,7 @@ theorem registry_sound {steps : Array ResidentLinker.Step} {m : Fir.Wasm.Module}
     generalize w.signature = sig at this
     cases this <;> exact ⟨_, rfl⟩
   refine ⟨?_, named, fun w mem r h => rule_sound adapted resolved computes ((registry_rule mem).1 r h) (registry_imported valid mem),
-    fun f mem => typed_of_check named (typed f mem)⟩
+    fun w mem r h => rule_words ((registry_rule mem).1 r h) (validated_signature valid w mem)⟩
   · intro w mem r h fact
     have := (registry_rule mem).1 r h
     generalize w.target = t at this
@@ -516,7 +525,6 @@ theorem rawAt_registry (steps : Array ResidentLinker.Step)
     (resolved : FirTalos.Concrete.resolveHosts before.symbolic = .ok hosts)
     (empty : store.host.failure? = none)
     (computes : Computes store.host.externals)
-    (typed : ∀ f ∈ before.symbolic.functions, typedFunction (availableCallSiteRewrites steps before.symbolic) f = true)
     (args : ∀ {f}, before.symbolic.functions[symbol.sourceIndex]? = some f → init.args.size = f.params.size ∧
       ∀ i, kindAt f i = some .tagged → ∀ c, init.args[i]? = some c → Shape.small.Fits (physicalOfLane c.toLaneValue))
     (small : ∀ {f w}, before.symbolic.functions[symbol.sourceIndex]? = some f →
@@ -531,7 +539,7 @@ theorem rawAt_registry (steps : Array ResidentLinker.Step)
       old = filterMapEvents (services.observe oracle) init.world
         (classifyHeapTrap (viewEvents id) (services.trap oracle) k st) :=
   rawAt_declared _ passed resolved empty
-    (registry_sound before.adaptedFromSource resolved valid computes typed) args small run run'
+    (registry_sound before.adaptedFromSource resolved valid computes) args small run run'
 
 end Linker
 
