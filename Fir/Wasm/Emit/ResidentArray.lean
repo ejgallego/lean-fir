@@ -1089,7 +1089,7 @@ private def growCapacityBody : List Instruction := [
 
 private def sharedPushCapacityBody : List Instruction := [
   .localGet sizeLocal,
-  .localGet sizeLocal,
+  .i32Const .uint32 1,
   .i32Add,
   .localSet countLocal] ++
   trapWhenTrue [
@@ -1097,16 +1097,13 @@ private def sharedPushCapacityBody : List Instruction := [
     .localGet sizeLocal,
     .i32LtU] ++ [
   .localGet countLocal,
-  .i32Const .uint32 1,
-  .i32Add,
-  .localSet countLocal] ++
-  trapWhenTrue ([.localGet countLocal] ++ equalsConst .uint32 0) ++ [
-  .localGet capacityLocal,
-  .localSet newCapacityLocal,
-  .localGet capacityLocal,
   .localGet countLocal,
-  .i32LtU,
-  .ifElse growCapacityBody []]
+  .i32Add,
+  .localSet newCapacityLocal] ++
+  trapWhenTrue [
+    .localGet newCapacityLocal,
+    .localGet countLocal,
+    .i32LtU]
 
 private def selectReusablePush : List Instruction := [
   .i32Const .uint32 0,
@@ -1193,7 +1190,7 @@ private def popFunctionFor (validation : InputValidation) : Function := {
   body := validateArrayInput validation arrayParam ++
     captureInputAddress validation ++
     loadSize arrayParam ++
-    loadCapacity arrayParam ++ selectExclusive validation ++ [
+    selectExclusive validation ++ [
     .localGet exclusiveLocal,
     .ifElse ([.localGet sizeLocal] ++ equalsConst .uint32 0 ++ [
       .ifElse [.localGet arrayParam, .ret] [],
@@ -1217,7 +1214,9 @@ private def popFunctionFor (validation : InputValidation) : Function := {
       .localGet sizeLocal,
       .i32Const .uint32 1,
       .i32Sub,
-      .localSet sizeLocal]] ++ allocationBytesBody ++ [
+      .localSet sizeLocal],
+    .localGet sizeLocal,
+    .localSet capacityLocal] ++ allocationBytesBody ++ [
     .localGet allocationBytesLocal,
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal] ++
@@ -1290,7 +1289,9 @@ private def replaceExclusiveElementBody : List Instruction :=
     .localGet arrayParam,
     .ret]
 
-private def replaceSharedArrayBody : List Instruction :=
+private def replaceSharedArrayBody : List Instruction := [
+  .localGet sizeLocal,
+  .localSet capacityLocal] ++
   allocationBytesBody ++ [
     .localGet allocationBytesLocal,
     .call (.declaration ResidentAllocator.allocateName),
@@ -1654,11 +1655,13 @@ private def swapFunctionFor (inputValidation : InputValidation)
     loadSize arrayParam ++
     decodeProofNaturalIndex proofIndexValidation indexParam indexLocal ++
     decodeProofNaturalIndex proofIndexValidation index2Param index2Local ++
-    loadCapacity arrayParam ++ selectExclusive inputValidation ++ [
+    selectExclusive inputValidation ++ [
     .localGet exclusiveLocal,
     .ifElse (callSwapDecodedElements inputAddressLocal ++ [
       .localGet arrayParam,
-      .ret]) []] ++ allocationBytesBody ++ [
+      .ret]) [],
+    .localGet sizeLocal,
+    .localSet capacityLocal] ++ allocationBytesBody ++ [
     .localGet allocationBytesLocal,
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal] ++
@@ -2234,5 +2237,46 @@ def manifest : Json :=
               (.declaration (externalName `Array.set!))))
       | none => false
   | .error _ => false
+
+/-- Shared-copy capacity chosen by `replaceSharedArrayBody`, `popFunctionFor`,
+and `swapFunctionFor` for a copy resulting in `newSize` elements. -/
+def sharedCopyCapacity (newSize : Nat) : Nat := newSize
+
+/-- Shared-copy capacity chosen by `sharedPushCapacityBody` when pushing onto a
+shared array of `size` elements (resulting in `size + 1` elements). -/
+def sharedPushCapacity (size : Nat) : Nat := 2 * (size + 1)
+
+theorem sharedCopyCapacity_le (newSize : Nat) :
+    sharedCopyCapacity newSize ≤ 2 * newSize := by
+  simp only [sharedCopyCapacity]; omega
+
+theorem sharedCopyCapacity_allocation_le (newSize : Nat) :
+    align8 (headerBytes + objectSlotBytes * sharedCopyCapacity newSize) ≤
+      48 + 8 * newSize := by
+  simp only [sharedCopyCapacity, align8, headerBytes, objectSlotBytes, target]; omega
+
+theorem sharedPushCapacity_le (size : Nat) :
+    sharedPushCapacity size ≤ 2 * (size + 1) := by
+  simp only [sharedPushCapacity]; omega
+
+theorem sharedPushCapacity_allocation_le (size : Nat) :
+    align8 (headerBytes + objectSlotBytes * sharedPushCapacity size) ≤
+      48 + 8 * (size + 1) := by
+  simp only [sharedPushCapacity, align8, headerBytes, objectSlotBytes, target]; omega
+
+#guard !sharedPushCapacityBody.any (callSiteContains (.localGet capacityLocal))
+#guard replaceSharedArrayBody.take 2 ==
+  [.localGet sizeLocal, .localSet capacityLocal]
+#guard #[popFunctionFor .checked, popFunctionFor .trusted,
+    swapFunctionFor .checked .checked, swapFunctionFor .trusted .trusted].all
+  fun function =>
+    !containsSequence (loadCapacity arrayParam) function.body &&
+      containsSequence
+        ([.localGet sizeLocal, .localSet capacityLocal] ++ allocationBytesBody)
+        function.body
+#guard sharedCopyCapacity 1 == 1 && sharedCopyCapacity 1 ≤ 2
+#guard sharedCopyCapacity 0 == 0
+#guard sharedPushCapacity 1 == 4 && sharedPushCapacity 1 ≤ 2 * (1 + 1)
+#guard sharedPushCapacity 10 == 22 && sharedPushCapacity 10 ≤ 2 * (10 + 1)
 
 end Fir.Wasm.Emit.ResidentArray

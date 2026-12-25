@@ -1074,7 +1074,9 @@ def appendFunction : Function := {
     .i32Eq,
     .ifElse [
       .i32Const .uint32 0,
-      .localSet reuseLocal] [],
+      .localSet reuseLocal,
+      .i32Const .uint32 0,
+      .localSet exclusiveLocal] [],
     .localGet reuseLocal,
     .ifElse
       (callCopyPayload inputAddressLocal rightParam
@@ -2591,5 +2593,16 @@ def manifest : Json :=
     runtimeOperations := #[] } with
   | .ok module => module.imports.isEmpty && module.functions.isEmpty
   | .error _ => false
+
+theorem sharedStringAllocation_le (newSize capacity : Nat)
+    (hcap : capacity ≤ 2 * newSize) :
+    align8 (headerBytes + capacity) ≤ headerBytes + 2 * newSize + 24 := by
+  simp only [align8, headerBytes]; omega
+
+#guard appendFunction.body.contains (.ifElse [
+  .i32Const .uint32 0,
+  .localSet reuseLocal,
+  .i32Const .uint32 0,
+  .localSet exclusiveLocal] [])
 
 end Fir.Wasm.Emit.ResidentString

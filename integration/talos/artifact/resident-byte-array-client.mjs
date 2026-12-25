@@ -387,6 +387,57 @@ export async function checkResidentByteArray(bytes) {
   deepEqual(decodeByteArray(exports, pushPersistentResult).bytes,
     [10, 11, 12], "ByteArray.push persistent result");
 
+  // Shared ByteArray copies must choose capacity from resulting size, never old capacity.
+  let roomySharedByte =
+    exports.fir_ext_ByteArray_emptyWithCapacity(nat(1000)) >>> 0;
+  roomySharedByte = exports.fir_ext_ByteArray_push(roomySharedByte, 42) >>> 0;
+  new DataView(exports.memory.buffer).setUint32(roomySharedByte + 8, 5, true);
+  const roomySharedPush = exports.fir_ext_ByteArray_push(
+    roomySharedByte, 43) >>> 0;
+  equal(decodeByteArray(exports, roomySharedPush).capacity, 4,
+    "ByteArray.push shared copy (size=1, cap=1000) must reserve 2*(1+1)=4");
+  const roomySharedWidePush = exports.fir_ext_ByteArray_pushUInt64LE(
+    roomySharedByte, 0x99n, 1) >>> 0;
+  equal(decodeByteArray(exports, roomySharedWidePush).capacity, 4,
+    "ByteArray.pushUInt64LE shared copy (size=1, cap=1000) must reserve 2*2=4");
+  const roomySharedSliceExact = exports.fir_ext_ByteArray_copySlice(
+    src, nat(0), roomySharedByte, nat(0), nat(1), 1) >>> 0;
+  equal(decodeByteArray(exports, roomySharedSliceExact).capacity, 1,
+    "ByteArray.copySlice exact shared copy (size=1, cap=1000) must reserve 1");
+  const roomySharedSliceGrow = exports.fir_ext_ByteArray_copySlice(
+    src, nat(0), roomySharedByte, nat(0), nat(1), 0) >>> 0;
+  equal(decodeByteArray(exports, roomySharedSliceGrow).capacity, 2,
+    "ByteArray.copySlice non-exact shared copy (size=1, cap=1000) must reserve 2");
+
+  let halfFullSharedByte =
+    exports.fir_ext_ByteArray_emptyWithCapacity(nat(20)) >>> 0;
+  for (let index = 0; index < 10; index += 1) {
+    halfFullSharedByte = exports.fir_ext_ByteArray_push(
+      halfFullSharedByte, index) >>> 0;
+  }
+  new DataView(exports.memory.buffer).setUint32(halfFullSharedByte + 8, 2, true);
+  const halfFullSharedBytePush = exports.fir_ext_ByteArray_push(
+    halfFullSharedByte, 10) >>> 0;
+  equal(decodeByteArray(exports, halfFullSharedBytePush).size, 11,
+    "ByteArray.push shared copy (size=10, cap=20) size");
+  equal(decodeByteArray(exports, halfFullSharedBytePush).capacity, 22,
+    "ByteArray.push shared copy (size=10, cap=20) must reserve 2*11=22");
+
+  let roomyWideSet =
+    exports.fir_ext_ByteArray_emptyWithCapacity(nat(1000)) >>> 0;
+  for (let index = 0; index < 8; index += 1) {
+    roomyWideSet = exports.fir_ext_ByteArray_push(roomyWideSet, index) >>> 0;
+  }
+  new DataView(exports.memory.buffer).setUint32(roomyWideSet + 8, 3, true);
+  const roomySet32 = exports.fir_ext_ByteArray_usetUInt32LE(
+    roomyWideSet, 0, 0x11223344) >>> 0;
+  equal(decodeByteArray(exports, roomySet32).capacity, 8,
+    "ByteArray.usetUInt32LE shared copy (size=8, cap=1000) must reserve 8");
+  const roomySet64 = exports.fir_ext_ByteArray_usetUInt64LE(
+    roomyWideSet, 0, 0x1122334455667788n) >>> 0;
+  equal(decodeByteArray(exports, roomySet64).capacity, 8,
+    "ByteArray.usetUInt64LE shared copy (size=8, cap=1000) must reserve 8");
+
   const pushWide = exports.fir_ext_ByteArray_emptyWithCapacity(nat(16)) >>> 0;
   const zeroWideFrontier = exports.fir_heap_frontier() >>> 0;
   const zeroWide = exports.fir_ext_ByteArray_pushUInt64LE(

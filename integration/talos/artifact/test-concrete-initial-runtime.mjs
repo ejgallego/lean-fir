@@ -352,7 +352,7 @@ assert.equal(
   2,
 );
 assert.equal(sharedArrayHost.arrayInfo(sharedArray).header.rc, 1);
-assert.equal(sharedArrayHost.arrayInfo(sharedResult).capacity, 5);
+assert.equal(sharedArrayHost.arrayInfo(sharedResult).capacity, 2);
 
 const roomyArrayHost = new ConcreteHost([]);
 const roomyChild = heapNatural(roomyArrayHost, (1n << 64n) + 7n);
@@ -481,7 +481,7 @@ assert.deepStrictEqual(
   [swapFirstValue, swapSecondValue],
 );
 assert.equal(swapArrayHost.arrayInfo(swapSourceArray).header.rc, 1);
-assert.equal(swapArrayHost.arrayInfo(swappedCopyArray).capacity, 4);
+assert.equal(swapArrayHost.arrayInfo(swappedCopyArray).capacity, 2);
 assert.equal(
   swapArrayHost.readHeader(swapArrayHost.addressOf(swapFirstValue.location)).rc,
   2,

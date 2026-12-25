@@ -783,7 +783,7 @@ private def wideSetFunctionFor (inputValidation : InputValidation)
         .localGet destinationParam,
         .ret])
       ([.localGet sizeLocal,
-        .localGet capacityLocal,
+        .localGet sizeLocal,
         .call (.declaration allocateName),
         .localSet addressLocal,
         .localGet addressLocal,
@@ -829,23 +829,19 @@ private def prepareAppend (validation : InputValidation) : List Instruction :=
     .i32LtU] ++ [
   .localGet appendCountLocal] ++ equalsConst .uint32 0 ++ [
   .ifElse [.localGet destinationParam, .ret] [],
-  .localGet capacityLocal,
-  .localSet newCapacityLocal,
-  .localGet capacityLocal,
-  .localGet newSizeLocal,
-  .i32LtU,
-  .ifElse [
+  .i32Const .uint32 0,
+  .localSet reuseLocal] ++
+  selectReusableDestination ++ [
+  .localGet reuseLocal,
+  .ifElse [] ([
     .localGet newSizeLocal,
     .localGet newSizeLocal,
     .i32Add,
-    .localSet newCapacityLocal] []] ++
-  trapWhenTrue [
-    .localGet newCapacityLocal,
-    .localGet newSizeLocal,
-    .i32LtU] ++ [
-  .i32Const .uint32 0,
-  .localSet reuseLocal] ++
-  selectReusableDestination
+    .localSet newCapacityLocal] ++
+    trapWhenTrue [
+      .localGet newCapacityLocal,
+      .localGet newSizeLocal,
+      .i32LtU])]
 
 private def appendByteAddress (object : FVarId) : List Instruction := [
   .localGet object,
@@ -1075,12 +1071,11 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
     .localGet endLocal,
     .i32LtU,
     .ifElse [.localGet endLocal, .localSet newSizeLocal] [],
-    .localGet capacityLocal,
-    .localSet newCapacityLocal,
-    .localGet capacityLocal,
-    .localGet newSizeLocal,
-    .i32LtU,
-    .ifElse [
+    .i32Const .uint32 0,
+    .localSet reuseLocal] ++
+    selectReusableDestination ++ [
+    .localGet reuseLocal,
+    .ifElse [] ([
       .localGet exactParam,
       .i32Const .uint8 0,
       .i32Eq,
@@ -1090,14 +1085,11 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
         .i32Add,
         .localSet newCapacityLocal] [
         .localGet newSizeLocal,
-        .localSet newCapacityLocal]] []] ++
-    trapWhenTrue [
-      .localGet newCapacityLocal,
-      .localGet newSizeLocal,
-      .i32LtU] ++ [
-    .i32Const .uint32 0,
-    .localSet reuseLocal] ++
-    selectReusableDestination ++ [
+        .localSet newCapacityLocal]] ++
+      trapWhenTrue [
+        .localGet newCapacityLocal,
+        .localGet newSizeLocal,
+        .i32LtU]),
     .localGet reuseLocal,
     .ifElse [
       .localGet destinationParam,
@@ -1514,5 +1506,92 @@ def manifest : Json :=
       (Fir.Wasm.validateModule module |>.isOk) &&
       (Fir.Wasm.Emit.encode module |>.isOk)
   | .error _ => false
+
+/-- Shared-copy capacity chosen by `wideSetFunctionFor` and exact
+`copySliceFunctionFor` for a copy resulting in `newSize` bytes. -/
+def sharedExactCapacity (newSize : Nat) : Nat := newSize
+
+/-- Shared-copy capacity chosen by `prepareAppend` (`push`, `pushUInt64LE`) and
+non-exact `copySliceFunctionFor` for a copy resulting in `newSize` bytes. -/
+def sharedGrowthCapacity (newSize : Nat) : Nat := 2 * newSize
+
+theorem sharedByteArrayAllocation_le (newSize capacity : Nat)
+    (hcap : capacity ≤ 2 * newSize) :
+    align8 (headerBytes + capacity) ≤ 48 + 2 * newSize := by
+  simp only [align8, headerBytes]; omega
+
+theorem sharedExactCapacity_allocation_le (newSize : Nat) :
+    align8 (headerBytes + sharedExactCapacity newSize) ≤ 48 + 2 * newSize :=
+  sharedByteArrayAllocation_le newSize (sharedExactCapacity newSize)
+    (by simp only [sharedExactCapacity]; omega)
+
+theorem sharedGrowthCapacity_allocation_le (newSize : Nat) :
+    align8 (headerBytes + sharedGrowthCapacity newSize) ≤ 48 + 2 * newSize :=
+  sharedByteArrayAllocation_le newSize (sharedGrowthCapacity newSize)
+    (by simp only [sharedGrowthCapacity]; omega)
+
+private def containsSequence (needle haystack : List Instruction) : Bool :=
+  match haystack with
+  | [] => needle.isEmpty
+  | _ :: tail =>
+      haystack.take needle.length == needle || containsSequence needle tail
+termination_by haystack.length
+
+#guard #[wideSetFunctionFor .checked .checked `ByteArray.usetUInt32LE 4 .uint32
+      (.i32Store .uint32 0),
+    wideSetFunctionFor .trusted .trusted `ByteArray.usetUInt32LE 4 .uint32
+      (.i32Store .uint32 0),
+    wideSetFunctionFor .checked .checked `ByteArray.usetUInt64LE 8 .uint64
+      (.i64Store .uint64 0),
+    wideSetFunctionFor .trusted .trusted `ByteArray.usetUInt64LE 8 .uint64
+      (.i64Store .uint64 0)].all fun function =>
+  function.body.any fun instruction =>
+    match instruction with
+    | .ifElse _ elseBody =>
+        elseBody.take 3 == [
+          .localGet sizeLocal,
+          .localGet sizeLocal,
+          .call (.declaration allocateName)]
+    | _ => false
+
+#guard #[prepareAppend .checked, prepareAppend .trusted].all fun body =>
+  !containsSequence [.localGet capacityLocal, .localSet newCapacityLocal] body &&
+    containsSequence (selectReusableDestination ++ [
+      .localGet reuseLocal,
+      .ifElse [] ([
+        .localGet newSizeLocal,
+        .localGet newSizeLocal,
+        .i32Add,
+        .localSet newCapacityLocal] ++
+        trapWhenTrue [
+          .localGet newCapacityLocal,
+          .localGet newSizeLocal,
+          .i32LtU])]) body
+
+#guard #[copySliceFunctionFor .checked, copySliceFunctionFor .trusted].all
+  fun function =>
+    !containsSequence [.localGet capacityLocal, .localSet newCapacityLocal]
+      function.body &&
+      containsSequence (selectReusableDestination ++ [
+        .localGet reuseLocal,
+        .ifElse [] ([
+          .localGet exactParam,
+          .i32Const .uint8 0,
+          .i32Eq,
+          .ifElse [
+            .localGet newSizeLocal,
+            .localGet newSizeLocal,
+            .i32Add,
+            .localSet newCapacityLocal] [
+            .localGet newSizeLocal,
+            .localSet newCapacityLocal]] ++
+          trapWhenTrue [
+            .localGet newCapacityLocal,
+            .localGet newSizeLocal,
+            .i32LtU])]) function.body
+
+#guard sharedExactCapacity 1 == 1 && sharedExactCapacity 1 ≤ 2
+#guard sharedGrowthCapacity 2 == 4 && sharedGrowthCapacity 2 ≤ 2 * 2
+#guard sharedGrowthCapacity 11 == 22 && sharedGrowthCapacity 11 ≤ 2 * 11
 
 end Fir.Wasm.Emit.ResidentByteArray

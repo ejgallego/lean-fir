@@ -745,7 +745,7 @@ export async function checkResidentArrays(bytes) {
   equal(arrayState(exports.memory, sharedPushInput).refCount, 1,
     "Array.push did not consume one shared input reference");
   equal(arrayState(exports.memory, sharedPushResult).capacity, 4,
-    "Array.push expanded a shared input with sufficient retained capacity");
+    "Array.push shared copy did not choose capacity from resulting size");
   equal(heapObjectState(exports.memory, sharedPushChild).refCount, 2,
     "Array.push did not retain a copied shared child");
   equal(heapObjectState(exports.memory, sharedPushValue).refCount, 1,
@@ -787,10 +787,57 @@ export async function checkResidentArrays(bytes) {
     "Array.pop retained a shared empty input");
   equal(arrayState(exports.memory, sharedEmptyPop).refCount, 1,
     "Array.pop did not consume one shared empty input reference");
-  equal(arrayState(exports.memory, sharedEmptyPopResult).capacity, 3,
-    "Array.pop changed shared empty capacity");
+  equal(arrayState(exports.memory, sharedEmptyPopResult).capacity, 0,
+    "Array.pop retained spare capacity on a shared empty copy");
   release(sharedEmptyPop);
   release(sharedEmptyPopResult);
+
+  // Shared copies must choose capacity from resulting size, never old capacity.
+  let roomyShared = emptyWithCapacity(0, immediateNatural(1000));
+  roomyShared = push(0, roomyShared, immediateNatural(7));
+  new DataView(exports.memory.buffer).setUint32(roomyShared + 8, 6, true);
+  const roomySharedSet = set(
+    0, roomyShared, immediateNatural(0), immediateNatural(8), 0);
+  equal(arrayState(exports.memory, roomySharedSet).capacity, 1,
+    "Array.set shared copy must size capacity from resulting length");
+  const roomySharedUset = uset(0, roomyShared, 0, immediateNatural(9), 0);
+  equal(arrayState(exports.memory, roomySharedUset).capacity, 1,
+    "Array.uset shared copy must size capacity from resulting length");
+  const roomySharedSetBang = setBang(
+    0, roomyShared, immediateNatural(0), immediateNatural(10));
+  equal(arrayState(exports.memory, roomySharedSetBang).capacity, 1,
+    "Array.set! shared copy must size capacity from resulting length");
+  const roomySharedSwap = swap(
+    0, roomyShared, immediateNatural(0), immediateNatural(0), 0, 0);
+  equal(arrayState(exports.memory, roomySharedSwap).capacity, 1,
+    "Array.swap shared copy must size capacity from resulting length");
+  const roomySharedPop = pop(0, roomyShared);
+  equal(arrayState(exports.memory, roomySharedPop).capacity, 0,
+    "Array.pop shared copy must size capacity from resulting length");
+  new DataView(exports.memory.buffer).setUint32(roomyShared + 8, 2, true);
+  const roomySharedPush = push(0, roomyShared, immediateNatural(11));
+  equal(arrayState(exports.memory, roomySharedPush).capacity, 4,
+    "Array.push shared copy (size=1, cap=1000) must reserve at most 2*(size+1)");
+  release(roomyShared);
+  release(roomySharedSet);
+  release(roomySharedUset);
+  release(roomySharedSetBang);
+  release(roomySharedSwap);
+  release(roomySharedPop);
+  release(roomySharedPush);
+
+  let halfFullShared = emptyWithCapacity(0, immediateNatural(20));
+  for (let index = 0; index < 10; index += 1) {
+    halfFullShared = push(0, halfFullShared, immediateNatural(index));
+  }
+  new DataView(exports.memory.buffer).setUint32(halfFullShared + 8, 2, true);
+  const halfFullSharedPush = push(0, halfFullShared, immediateNatural(10));
+  equal(arrayState(exports.memory, halfFullSharedPush).size, 11,
+    "Array.push shared copy (size=10, cap=20) size");
+  equal(arrayState(exports.memory, halfFullSharedPush).capacity, 22,
+    "Array.push shared copy (size=10, cap=20) must reserve 2*(10+1)=22 slots");
+  release(halfFullShared);
+  release(halfFullSharedPush);
 
   const persistentPopInput = replicate(
     0, immediateNatural(2), immediateNatural(92));
@@ -888,6 +935,8 @@ export async function checkResidentTrustedArraySet(bytes) {
   const setCaller = exports.fir_example_Array_setCaller;
   const setBangCaller = exports.fir_example_Array_setBangCaller;
   const setBang = exports["fir_ext_Array_set!"];
+  const emptyWithCapacity = exports.fir_ext_Array_emptyWithCapacity;
+  const push = exports.fir_ext_Array_push;
   const release = exports.resident_array_release;
   equal(typeof replicate, "function", "trusted Array.replicate export");
   equal(typeof setCaller, "function", "trusted Array.set caller export");
@@ -1015,6 +1064,21 @@ export async function checkResidentTrustedArraySet(bytes) {
   equal(arrayState(exports.memory, inlinePersistentResult).words.join(","),
     [111, 110].map(immediateNatural).join(","),
     "rewritten Array.set! caller persistent result");
+
+  let trustedRoomyShared = emptyWithCapacity(0, immediateNatural(1000));
+  trustedRoomyShared = push(0, trustedRoomyShared, immediateNatural(5));
+  new DataView(exports.memory.buffer).setUint32(trustedRoomyShared + 8, 3, true);
+  const trustedRoomySet = setCaller(
+    0, trustedRoomyShared, immediateNatural(0), immediateNatural(6), 0);
+  equal(arrayState(exports.memory, trustedRoomySet).capacity, 1,
+    "trusted Array.set shared copy must size capacity from resulting length");
+  const trustedRoomySetBang = setBangCaller(
+    0, trustedRoomyShared, immediateNatural(0), immediateNatural(7));
+  equal(arrayState(exports.memory, trustedRoomySetBang).capacity, 1,
+    "trusted Array.set! shared copy must size capacity from resulting length");
+  release(trustedRoomyShared);
+  release(trustedRoomySet);
+  release(trustedRoomySetBang);
 
   checkGetBangBounds(exports, "trusted");
   checkSetBangBounds(exports, "trusted");

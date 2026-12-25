@@ -425,7 +425,7 @@ function setArray({ args, host, world }) {
   elements.forEach(element => host.retainValue(element));
   host.releaseValue(replacement);
   if (!array.header.persistent) host.releaseValue(source);
-  return { value: host.allocateArray(elements, array.capacity), world };
+  return { value: host.allocateArray(elements, elements.length), world };
 }
 
 function usetArray({ args, host, world }) {
@@ -545,10 +545,7 @@ function pushArray({ args, host, world }) {
   }
   array.elements.forEach(element => host.retainValue(element));
   if (!array.header.persistent) host.releaseValue(source);
-  const minimum = 2 * array.size + 1;
-  const capacity = array.capacity < minimum
-    ? 2 * (array.capacity + 1)
-    : array.capacity;
+  const capacity = 2 * (array.size + 1);
   return {
     value: host.allocateArray([...array.elements, value], capacity),
     world,
@@ -569,7 +566,7 @@ function popArray({ args, host, world }) {
   const remaining = array.elements.slice(0, -1);
   remaining.forEach(element => host.retainValue(element));
   if (!array.header.persistent) host.releaseValue(source);
-  return { value: host.allocateArray(remaining, array.capacity), world };
+  return { value: host.allocateArray(remaining, remaining.length), world };
 }
 
 function replicateArray({ args, host, world }) {
@@ -619,7 +616,7 @@ function swapArray({ args, host, world }) {
   }
   swapped.forEach(element => host.retainValue(element));
   if (!array.header.persistent) host.releaseValue(source);
-  return { value: host.allocateArray(swapped, array.capacity), world };
+  return { value: host.allocateArray(swapped, swapped.length), world };
 }
 
 function mkArray({ args, host, world }) {

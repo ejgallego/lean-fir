@@ -370,6 +370,12 @@ export async function checkResidentString({
       assert.equal(stringValue(host, usizeRepr(value)), (value >>> 0).toString(),
         `USize.repr(${value})`);
     }
+    const reprZero = usizeRepr(0);
+    const selfAppendedRepr = append(reprZero, reprZero);
+    assert.equal(stringValue(host, selfAppendedRepr), "00",
+      "exclusive self-append on roomy USize.repr payload");
+    assert.ok(host.readHeader(selfAppendedRepr).bytes <= 32 + 2 * 2 + 24,
+      "exclusive self-append on roomy String exceeded 2x size bound");
   }
   if (ofList !== undefined) {
     const emptyList = charListInput(host, "");
