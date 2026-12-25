@@ -40,7 +40,7 @@ theorem Image.declarations (img : Image m n p) (valid : validateModule m = .ok (
 theorem Image.resolver (img : Image m n p) (pre : validateModule m = .ok ())
     (post : validateModule n = .ok ()) :
     FirTalos.Concrete.resolveHosts n = FirTalos.Concrete.resolveHosts m := by
-  simp only [FirTalos.Concrete.resolveHosts, post, pre, img.stable.imports]
+  simp only [FirTalos.Concrete.resolveHosts, FirTalos.Concrete.resolveHostsIn, post, pre, img.stable.imports]
 
 theorem Image.start {σ : Type} [Inhabited σ] (img : Image m n p)
     (pre : adapt m spell = .ok a) (post : adapt n spell = .ok b) :

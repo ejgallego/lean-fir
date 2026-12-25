@@ -19,22 +19,22 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 
 variable {source : Fir.Wasm.Module} {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-  {op : RuntimeOp} {id : Nat} {hf : Wasm.HostFn Host}
+  {reuse : Bool} {op : RuntimeOp} {id : Nat} {hf : Wasm.HostFn Host}
   {initial final : Wasm.Store Host} {args results : List Wasm.Value}
 
 /-- The production adapter and resolver choose the same function at the
 same numeric import. The import sets the argument and result counts. -/
 theorem resolved_call
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
-    (selected : FirTalos.Concrete.hostFn? op = some hf) :
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf) :
     ∃ imp, target.wasmModule.imports[id]? = some imp ∧
       hosts.env.funcs[id]? = some hf ∧
       imp.params.length = op.signature.params.size ∧
       imp.results.length = op.signature.results.size := by
   obtain ⟨si, found, key⟩ := runtimeImport_at_of_callIndex called
-  obtain ⟨host, placed, picked, signature⟩ := resolveHosts_runtime_at resolved found key
+  obtain ⟨host, placed, picked, signature⟩ := resolveHostsIn_runtime_at resolved found key
   rw [selected] at picked
   have eq := Option.some.inj picked
   subst hf
@@ -45,9 +45,9 @@ theorem resolved_call
 
 theorem exec_call
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (params : op.signature.params.size = args.length)
     (output : op.signature.results.size = results.length)
     (invoke : hf.invoke initial args = .Return results final)
@@ -75,9 +75,9 @@ variable {E R : Type}
 one exact step of the target machine at every program time. -/
 theorem return_step
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (params : op.signature.params.size = args.length)
     (output : op.signature.results.size = results.length)
     (invoke : hf.invoke initial args = .Return results final)
@@ -100,9 +100,9 @@ theorem return_step
 failing store. This does not classify arbitrary traps as exhaustion. -/
 theorem trap_step {message : String}
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (called : callIndex? source (.runtime op) = some id)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (params : op.signature.params.size = args.length)
     (invoke : hf.invoke initial args = .Trap final message)
     (ls : Wasm.Locals) (below : List Wasm.Value) (rest : Wasm.Program)
@@ -174,9 +174,9 @@ theorem assign_step {index : Nat} {bindings : List (FVarId × AbiKind)}
 The reachability statement composes at arbitrary absolute machine time. -/
 theorem call_set
     (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts)
     (emitted : instructions source fn labels [.call (.runtime op), .localSet x] = .ok program)
-    (selected : FirTalos.Concrete.hostFn? op = some hf)
+    (selected : FirTalos.Concrete.hostFnIn? reuse op = some hf)
     (params : op.signature.params.size = args.length)
     (output : op.signature.results.size = 1)
     {w : Wasm.Value} (invoke : hf.invoke initial args = .Return [w] final)

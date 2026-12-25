@@ -1,4 +1,4 @@
-import FirTalos.ConcreteRuntime
+import FirTalos.ConcreteReuse
 
 namespace FirTalos.Concrete
 
@@ -71,6 +71,28 @@ def hostFn? : RuntimeOp → Option (Wasm.HostFn Host)
       some (decrementFn amount check objectFields?)
   | .delete => some deleteFn
   | .getTag => some getTagFn
+
+/-- The version of an operation that uses or adds released blocks. The checker refuses raw `reset`
+and `reuse`, so they have no such version. -/
+def reuseStep? : RuntimeOp → Option (Wasm.Store Host → List Wasm.Value → Wasm.HostResult Host)
+  | .literal (.nat value) _ => some (naturalLiteralReuse value)
+  | .literal (.str value) _ => some (stringLiteralReuse value)
+  | .allocCtor info fields _ => some (allocCtorReuse info fields)
+  | .partialApply function arity fixed fields _ => some (partialApplyReuse function arity fixed fields)
+  | .box scalar _ => (boxedScalarKind? scalar).map boxReuse
+  | .dec amount check _ => some (decrementReuse amount check)
+  | .delete => some deleteReuse
+  | _ => none
+
+/-- The host function of an operation, with or without the reuse of released blocks. -/
+def hostFnIn? : Bool → RuntimeOp → Option (Wasm.HostFn Host)
+  | false, op => hostFn? op
+  | true, op => (hostFn? op).map fun f =>
+    match reuseStep? op with
+    | some invoke => { f with invoke }
+    | none => f
+
+@[simp] theorem hostFnIn?_false (op : RuntimeOp) : hostFnIn? false op = hostFn? op := rfl
 
 /-- Every generated reset identity resolves to the count-indexed concrete
 reset host. -/
@@ -194,7 +216,7 @@ def initialStore (source : Fir.Wasm.Module) (target : Wasm.Module)
     Wasm.Store Host :=
   { target.initialStore (α := Host) with host := initialHost source externals }
 
-private def resolveImports (index : Nat) :
+private def resolveImports (reuse : Bool) (index : Nat) :
     List Import → Except ResolverError (List ResolvedHost)
   | [] => .ok []
   | sourceImport :: imports => do
@@ -203,7 +225,7 @@ private def resolveImports (index : Nat) :
         | .runtime operation =>
             if sourceImport.signature != operation.signature || !operation.abiWellFormed then
               throw (.malformedRuntimeImport index)
-            let some function := hostFn? operation |
+            let some function := hostFnIn? reuse operation |
               throw (.unsupportedRuntimeImport index operation)
             if function.params != operation.signature.params.toList.map FirTalos.abiKind ||
                 function.results !=
@@ -231,17 +253,19 @@ private def resolveImports (index : Nat) :
                   function := externalFn operation resultKind }
             | _ =>
                 throw (.malformedExternalImport index declaration)
-      return resolved :: (← resolveImports (index + 1) imports)
+      return resolved :: (← resolveImports reuse (index + 1) imports)
+
+variable {reuse : Bool}
 
 private theorem resolveImports_cons_runtime_eq_ok
     {index : Nat} {imp : Import} {rest : List Import} {resolved : List ResolvedHost}
     {operation : RuntimeOp}
     (hkey : imp.key = .runtime operation)
-    (h : resolveImports index (imp :: rest) = .ok resolved) :
+    (h : resolveImports reuse index (imp :: rest) = .ok resolved) :
     ∃ function tail,
       imp.signature = operation.signature ∧
-      hostFn? operation = some function ∧
-      resolveImports (index + 1) rest = .ok tail ∧
+      hostFnIn? reuse operation = some function ∧
+      resolveImports reuse (index + 1) rest = .ok tail ∧
       resolved = { key := imp.key, function } :: tail := by
   simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
     throw] at h
@@ -251,13 +275,13 @@ private theorem resolveImports_cons_runtime_eq_ok
     have sigEq : imp.signature = operation.signature :=
       (by simpa [Bool.or_eq_true, bne_iff_ne] using hsig :
         imp.signature = operation.signature ∧ operation.abiWellFormed = true).1
-    cases hfn : hostFn? operation with
+    cases hfn : hostFnIn? reuse operation with
     | none => simp [hfn] at h
     | some function =>
         simp only [hfn] at h
         split at h
         · simp at h
-        · cases htail : resolveImports (index + 1) rest with
+        · cases htail : resolveImports reuse (index + 1) rest with
           | error e => simp [htail] at h
           | ok tail =>
               simp only [htail, Except.ok.injEq] at h
@@ -267,13 +291,13 @@ private theorem resolveImports_cons_external_eq_ok
     {index : Nat} {imp : Import} {rest : List Import} {resolved : List ResolvedHost}
     {declaration : Lean.Name}
     (hkey : imp.key = .external declaration)
-    (h : resolveImports index (imp :: rest) = .ok resolved) :
+    (h : resolveImports reuse index (imp :: rest) = .ok resolved) :
     ∃ types resultKind? tail,
       imp.externalTypes? = some types ∧
       imp.signature.results =
         (match resultKind? with | none => #[] | some k => #[k]) ∧
       types.params.size = imp.signature.params.size ∧
-      resolveImports (index + 1) rest = .ok tail ∧
+      resolveImports reuse (index + 1) rest = .ok tail ∧
       resolved = {
         key := imp.key
         function := match resultKind? with
@@ -301,7 +325,7 @@ private theorem resolveImports_cons_external_eq_ok
         cases hres : imp.signature.results.toList with
         | nil =>
             simp only [hres] at h
-            cases htail : resolveImports (index + 1) rest with
+            cases htail : resolveImports reuse (index + 1) rest with
             | error e => simp [htail] at h
             | ok tail =>
                 simp only [htail, Except.ok.injEq] at h
@@ -312,7 +336,7 @@ private theorem resolveImports_cons_external_eq_ok
             cases restRes with
             | nil =>
                 simp only [hres] at h
-                cases htail : resolveImports (index + 1) rest with
+                cases htail : resolveImports reuse (index + 1) rest with
                 | error e => simp [htail] at h
                 | ok tail =>
                     simp only [htail, Except.ok.injEq] at h
@@ -325,11 +349,14 @@ private theorem resolveImports_cons_external_eq_ok
 /-- Validate and resolve every source import in declaration order. A successful
 result is sufficient to instantiate the adapted Talos module with the W6
 linear-memory host; unsupported fragment cases fail before execution. -/
-def resolveHosts (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := do
+def resolveHostsIn (reuse : Bool) (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := do
   match validateModule source with
   | .ok _ => pure ()
   | .error error => throw (.invalidModule error)
-  return { hosts := ← resolveImports 0 source.imports.toList }
+  return { hosts := ← resolveImports reuse 0 source.imports.toList }
+
+/-- The hosts that allocate at the frontier only. -/
+abbrev resolveHosts (source : Fir.Wasm.Module) : Except ResolverError ResolvedHosts := resolveHostsIn false source
 
 theorem ResolvedHosts.satisfies (resolved : ResolvedHosts) (module : Wasm.Module)
     (aligned : module.imports.length = resolved.hosts.length) :
@@ -343,9 +370,65 @@ theorem ResolvedHosts.satisfies (resolved : ResolvedHosts) (module : Wasm.Module
   · intro store args
     rfl
 
+/-- The version with reuse exists for the same operations and has the same signature. -/
+theorem hostFnIn?_reuse {op : RuntimeOp} {f : Wasm.HostFn Host} (some_ : hostFn? op = some f) :
+    ∃ g, hostFnIn? true op = some g ∧ g.params = f.params ∧ g.results = f.results := by
+  simp only [hostFnIn?, some_, Option.map_some]
+  split <;> exact ⟨_, rfl, rfl, rfl⟩
+
+private theorem resolveImports_reuse {index : Nat} {imports : List Import} {resolved : List ResolvedHost}
+    (h : resolveImports false index imports = .ok resolved) :
+    ∃ resolved', resolveImports true index imports = .ok resolved' := by
+  induction imports generalizing index resolved with
+  | nil => exact ⟨[], rfl⟩
+  | cons imp rest ih =>
+    cases key : imp.key with
+    | external name =>
+      obtain ⟨_, _, _, _, _, _, ok, _⟩ := resolveImports_cons_external_eq_ok key h
+      obtain ⟨tail', ok'⟩ := ih ok
+      simp only [resolveImports, key, ok, ok', bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h ⊢
+      cases types : imp.externalTypes? with
+      | none => simp [types] at h
+      | some ts =>
+        simp only [types] at h ⊢
+        by_cases bad : (ts.params.size != imp.signature.params.size) = true
+        · simp [bad] at h
+        · simp only [bad, Bool.false_eq_true, ↓reduceIte] at h ⊢
+          generalize imp.signature.results.toList = ks at h ⊢
+          rcases ks with _ | ⟨k, _ | ⟨k', ks⟩⟩
+          · exact ⟨_, rfl⟩
+          · exact ⟨_, rfl⟩
+          · cases h
+    | runtime op =>
+      obtain ⟨f, _, _, some_, ok, _⟩ := resolveImports_cons_runtime_eq_ok key h
+      obtain ⟨tail', ok'⟩ := ih ok
+      obtain ⟨g, some', params, results⟩ := hostFnIn?_reuse some_
+      simp only [resolveImports, key, ok, ok', some_, some', params, results, bind, Except.bind, pure, Except.pure, throw,
+        throwThe, MonadExceptOf.throw] at h ⊢
+      by_cases sig : (imp.signature != op.signature || !op.abiWellFormed) = true
+      · simp [sig] at h
+      · simp only [sig, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        by_cases shape : (f.params != op.signature.params.toList.map abiKind ||
+            f.results != op.signature.results.toList.map abiKind) = true
+        · simp [shape] at h
+        · simp only [shape, Bool.false_eq_true, ↓reduceIte]
+          exact ⟨_, rfl⟩
+
+/-- A module that resolves with the frontier-only hosts also resolves with reuse. -/
+theorem resolveHosts_reuse {source : Fir.Wasm.Module} {hosts : ResolvedHosts} (resolved : resolveHosts source = .ok hosts) :
+    ∃ hosts', resolveHostsIn true source = .ok hosts' := by
+  simp only [resolveHosts, resolveHostsIn, bind, Except.bind, pure, Except.pure] at resolved ⊢
+  cases valid : validateModule source with
+  | error => simp [valid, throw, throwThe, MonadExceptOf.throw] at resolved
+  | ok =>
+    simp only [valid] at resolved ⊢
+    cases ran : resolveImports false 0 source.imports.toList with
+    | error => simp [ran] at resolved
+    | ok => obtain ⟨hs, ok⟩ := resolveImports_reuse ran; rw [ok]; exact ⟨_, rfl⟩
+
 private theorem resolveImports_keys {index : Nat}
     {imports : List Import} {resolved : List ResolvedHost}
-    (h : resolveImports index imports = .ok resolved) :
+    (h : resolveImports reuse index imports = .ok resolved) :
     resolved.map (·.key) = imports.map (·.key) := by
   induction imports generalizing index resolved with
   | nil =>
@@ -368,12 +451,12 @@ private theorem resolveImports_keys {index : Nat}
 including repeated identities; it does not deduplicate or reorder imports. -/
 theorem resolveHosts_preserves_import_keys
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
-    (resolved : resolveHosts source = .ok hosts) :
+    (resolved : resolveHostsIn reuse source = .ok hosts) :
     hosts.hosts.map (·.key) = source.imports.toList.map (·.key) := by
   cases valid : validateModule source <;>
-    simp [resolveHosts, valid, Bind.bind, Except.bind, pure, Except.pure,
+    simp [resolveHostsIn, valid, Bind.bind, Except.bind, pure, Except.pure,
       throw] at resolved
-  cases selected : resolveImports 0 source.imports.toList <;>
+  cases selected : resolveImports reuse 0 source.imports.toList <;>
     simp [selected] at resolved
   subst hosts
   exact resolveImports_keys selected
@@ -382,7 +465,7 @@ theorem resolveHosts_preserves_import_keys
 client attempting to instantiate a compiler theorem. -/
 theorem resolveHosts_preserves_import_count
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
-    (resolved : resolveHosts source = .ok hosts) :
+    (resolved : resolveHostsIn reuse source = .ok hosts) :
     hosts.hosts.length = source.imports.size := by
   simpa using congrArg List.length (resolveHosts_preserves_import_keys resolved)
 
@@ -390,7 +473,7 @@ theorem resolveHosts_preserves_import_count
 identity and position; operation-contract correspondence is a separate fact. -/
 theorem resolveHosts_import_key_at
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
-    (resolved : resolveHosts source = .ok hosts)
+    (resolved : resolveHostsIn reuse source = .ok hosts)
     {index : Nat} {sourceImport : Import}
     (found : source.imports[index]? = some sourceImport) :
     ∃ host, hosts.hosts[index]? = some host ∧ host.key = sourceImport.key := by
@@ -404,12 +487,12 @@ theorem resolveHosts_import_key_at
 
 private theorem resolveImports_runtime_at {offset : Nat}
     {imports : List Import} {resolved : List ResolvedHost}
-    (h : resolveImports offset imports = .ok resolved)
+    (h : resolveImports reuse offset imports = .ok resolved)
     {index : Nat} {sourceImport : Import} {operation : RuntimeOp}
     (found : imports[index]? = some sourceImport)
     (runtime : sourceImport.key = .runtime operation) :
     ∃ host, resolved[index]? = some host ∧
-      hostFn? operation = some host.function ∧
+      hostFnIn? reuse operation = some host.function ∧
       sourceImport.signature = operation.signature := by
   induction imports generalizing offset resolved index with
   | nil => simp at found
@@ -444,6 +527,23 @@ private theorem resolveImports_runtime_at {offset : Nat}
 /-- Successful concrete resolution selects the actual executable runtime host
 at the original import slot, with the exact semantic signature. This is the
 contract-selection fact beyond positional key preservation. -/
+theorem resolveHostsIn_runtime_at
+    {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
+    (resolved : resolveHostsIn reuse source = .ok hosts)
+    {index : Nat} {sourceImport : Import} {operation : RuntimeOp}
+    (found : source.imports[index]? = some sourceImport)
+    (runtime : sourceImport.key = .runtime operation) :
+    ∃ host, hosts.hosts[index]? = some host ∧
+      hostFnIn? reuse operation = some host.function ∧
+      sourceImport.signature = operation.signature := by
+  cases valid : validateModule source <;>
+    simp [resolveHostsIn, valid, Bind.bind, Except.bind, pure, Except.pure,
+      throw] at resolved
+  cases selected : resolveImports reuse 0 source.imports.toList <;>
+    simp [selected] at resolved
+  subst hosts
+  exact resolveImports_runtime_at selected (by simpa using found) runtime
+
 theorem resolveHosts_runtime_at
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
     (resolved : resolveHosts source = .ok hosts)
@@ -452,18 +552,12 @@ theorem resolveHosts_runtime_at
     (runtime : sourceImport.key = .runtime operation) :
     ∃ host, hosts.hosts[index]? = some host ∧
       hostFn? operation = some host.function ∧
-      sourceImport.signature = operation.signature := by
-  cases valid : validateModule source <;>
-    simp [resolveHosts, valid, Bind.bind, Except.bind, pure, Except.pure,
-      throw] at resolved
-  cases selected : resolveImports 0 source.imports.toList <;>
-    simp [selected] at resolved
-  subst hosts
-  exact resolveImports_runtime_at selected (by simpa using found) runtime
+      sourceImport.signature = operation.signature :=
+  resolveHostsIn_runtime_at (reuse := false) resolved found runtime
 
 private theorem resolveImports_external_at {offset : Nat}
     {imports : List Import} {resolved : List ResolvedHost}
-    (h : resolveImports offset imports = .ok resolved)
+    (h : resolveImports reuse offset imports = .ok resolved)
     {index : Nat} {sourceImport : Import} {name : Lean.Name}
     (found : imports[index]? = some sourceImport)
     (external : sourceImport.key = .external name) :
@@ -519,7 +613,7 @@ source import metadata at its original position, supporting both zero-result
 (`void`) and single-result validated external imports. -/
 theorem resolveHosts_external_at
     {source : Fir.Wasm.Module} {hosts : ResolvedHosts}
-    (resolved : resolveHosts source = .ok hosts)
+    (resolved : resolveHostsIn reuse source = .ok hosts)
     {index : Nat} {sourceImport : Import} {name : Lean.Name}
     (found : source.imports[index]? = some sourceImport)
     (external : sourceImport.key = .external name) :
@@ -541,9 +635,9 @@ theorem resolveHosts_external_at
             resultType := types.result
             signature := sourceImport.signature } resultKind) := by
   cases valid : validateModule source <;>
-    simp [resolveHosts, valid, Bind.bind, Except.bind, pure, Except.pure,
+    simp [resolveHostsIn, valid, Bind.bind, Except.bind, pure, Except.pure,
       throw] at resolved
-  cases selected : resolveImports 0 source.imports.toList <;>
+  cases selected : resolveImports reuse 0 source.imports.toList <;>
     simp [selected] at resolved
   subst hosts
   exact resolveImports_external_at selected (by simpa using found) external

@@ -484,7 +484,7 @@ private theorem resolveImports_ok_of_resolverShapes
       ExternalImportResolverShape sourceImport)
     (externalMetadata : ∀ sourceImport ∈ imports,
       ExternalImportResolverMetadata sourceImport) :
-    ∃ hosts, resolveImports index imports = .ok hosts := by
+    ∃ hosts, resolveImports false index imports = .ok hosts := by
   induction imports generalizing index with
   | nil => exact ⟨[], rfl⟩
   | cons sourceImport imports ih =>
@@ -558,7 +558,7 @@ theorem resolveHosts_ok_of_validated_resolverShapes
     (externalMetadata : ∀ sourceImport ∈ source.imports.toList,
       ExternalImportResolverMetadata sourceImport) :
     ∃ hosts, resolveHosts source = .ok hosts := by
-  unfold resolveHosts
+  unfold resolveHosts resolveHostsIn
   rw [validated]
   obtain ⟨hosts, resolved⟩ := resolveImports_ok_of_resolverShapes (index := 0)
     runtimeShape externalShape externalMetadata

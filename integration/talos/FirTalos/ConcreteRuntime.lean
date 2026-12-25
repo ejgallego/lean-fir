@@ -1599,6 +1599,9 @@ structure Host where
   closureApplication? : Option ClosureApplication := none
   externals : ConcreteExternalImpl := rejectExternalImpl
   failure? : Option HostFailure := none
+  /-- The released blocks that an allocation may use, the latest first. Only the host functions in
+  `ConcreteReuse` read or change this list. -/
+  blocks : ReleasedBlockIndex := []
   deriving Inhabited
 
 def clearFailure (store : Wasm.Store Host) : Wasm.Store Host :=

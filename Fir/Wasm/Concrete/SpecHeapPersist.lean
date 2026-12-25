@@ -151,7 +151,7 @@ theorem HeapRel.persist (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
 
 /-- Released blocks stay free when objects become persistent. -/
 theorem HeapRel.persist_blocks (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
-    (step : Spec.persistAt h.size h v = .ok h') (ok : markPersistent s a tables.descriptors = .ok t)
+    (step : Spec.persistAt h.size h v = .ok h') {t : MemoryState} (ok : markPersistent s a tables.descriptors = .ok t)
     {blocks : ReleasedBlockIndex} (free : Blocks blocks h s m) : Blocks blocks h' t m := by
   have enough : unmarked h ≤ s.heapCursor / headerBytes + 1 :=
     Nat.le_trans unmarked_le (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _))

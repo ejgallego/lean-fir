@@ -114,7 +114,7 @@ theorem resolveHosts_eliminateDirectSelfCalls
     (h : eliminateDirectSelfCalls m true = .ok res) :
     FirTalos.Concrete.resolveHosts res.module = FirTalos.Concrete.resolveHosts m := by
   obtain ⟨hIn, hOut, hMod⟩ := eliminateDirectSelfCalls_module_eq h
-  unfold FirTalos.Concrete.resolveHosts
+  unfold FirTalos.Concrete.resolveHosts FirTalos.Concrete.resolveHostsIn
   rw [hIn, hOut, hMod]
 
 theorem findIdx_map_eq {α β : Type} (xs : Array α) (g : α → β) (p : β → Bool) (q : α → Bool)

@@ -209,7 +209,7 @@ theorem ImportFreeProgram.compiled
     rw [← same, imports, fragment.no_imports (accepted_start accepted).1 lowering]
   refine ⟨closed, by rw [← same, noCache], ?_⟩
   have valid := adapt_source_valid art.artifact.adaptedFromSource
-  simp [FirTalos.Concrete.resolveHosts, valid, closed, resolveImports, bind, Except.bind,
+  simp [FirTalos.Concrete.resolveHosts, FirTalos.Concrete.resolveHostsIn, valid, closed, resolveImports, bind, Except.bind,
     pure, Except.pure]
 
 theorem ScalarProgram.no_runtime (fragment : ScalarProgram mod.program)
