@@ -27,11 +27,14 @@ Linked Wasm with emitted helpers
    renames functions. `specializeCheckedDecrements` drops a decrement or its check
    where the kind of the local allows it. The choice depends on the call site, so
    it cannot be a premise about one operation. Its proof needs an invariant: a
-   local of kind `object` or `tagged` holds such a value.
+   local of kind `object` or `tagged` holds such a value. An accepted program
+   breaks it for `object` (`bugs/FIR-BUG-wasm-none-untied-join-decrement.md`).
 3. **Linking.** If every emitted helper refines its ideal operation, then the
    linked module refines the module with ideal operations. A helper proof is a
-   premise of this theorem and mentions no program. The theorem is
-   `Linking.Linked.runs`. Open: the output of `ResidentLinker` satisfies `Linked`,
+   premise of this theorem and mentions no program. The code of an operation
+   depends on the calling function, since it can use scratch locals behind the
+   locals of that function. The theorem is `Linking.Linked.runs`. Open: a call
+   finds its arguments on the stack (`Supplied`, from validation), the output of `ResidentLinker` satisfies `Linked`,
    the hosted model satisfies `Ideal.Laws` and `Agrees`, and the operations.
 4. **Encoding.** Done for closed modules (`BinaryModel.binary_transport_step`).
 

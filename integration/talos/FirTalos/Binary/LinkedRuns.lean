@@ -7,7 +7,8 @@ import FirTalos.Binary.Linking
 also if it never ends. It may run out of memory earlier. The premises are
 `Linked` (the shape of the linker's output and one `Operation` for each runtime
 operation), `Ideal.Laws` (the hosted machine) and `Agrees` (what is observed of
-related memories). None of them mentions a source program.
+related memories), and `Supplied` along the ideal run: a call finds its arguments
+on the stack. None of them mentions a source program.
 -/
 
 set_option autoImplicit false
@@ -292,9 +293,9 @@ def Leg (o : Observer E R) (n : Module) (start : StructuredWasmState Unit) (x y 
 
 theorem Linked.leg (L : Linked T m n env Rel (shows o) full ends) (emitted : Emitted n)
     {start : StructuredWasmState Unit} {s s' : StructuredWasmState H} {x : StructuredWasmState Unit × Nat}
-    (at_ : At T m n Rel o start s x) (step : StructuredWasmStep m env s s') :
+    (at_ : At T m n Rel o start s x) (enough : Supplied m s) (step : StructuredWasmStep m env s s') :
     (∃ y, At T m n Rel o start s' y ∧ Leg o n start x y) ∨ Exhausts n (shows o) full x.1.store x.1 := by
-  rcases L.step at_.related step with ⟨b, rel, walk⟩ | out
+  rcases L.step at_.related enough step with ⟨b, rel, walk⟩ | out
   · obtain ⟨len, pos, last, fit, switch, mid⟩ := walk.times emitted at_.time at_.fits
     refine .inl ⟨(b, x.2 + len), ⟨rel, fit, last⟩, by dsimp only; omega, x.2 + switch, fun j lo hi => ?_⟩
     dsimp only at hi
@@ -307,6 +308,7 @@ run may also run out of memory. -/
 theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Laws m env)
     (agree : Agrees o p m env Rel full ends Ev Res) (emitted : Emitted n)
     {a : StructuredWasmState H} {b : StructuredWasmState Unit} (rel : Related T m Rel a b) (fit : Fits b)
+    (enough : ∀ i s, atTime (p.step m env) a i = .inr s → Supplied m s)
     {c : Behavior E₀ R₀ ExhaustionWitness} {d : Behavior E R ExhaustionWitness}
     (ideal : p.Runs m env a c) (safe : c.isSafe) (linked : o.Runs n b d) :
     Behavior.Refines Ev Res (fun _ _ _ => True) d c := by
@@ -333,7 +335,7 @@ theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Law
       | inr s₀ =>
         rw [before] at h
         rcases ih s₀ before with ⟨x, here⟩ | done
-        · rcases L.leg emitted here (targetStepWithTerminal_sound laws.emitted h) with ⟨y, there, _⟩ | ex
+        · rcases L.leg emitted here (enough _ _ before) (targetStepWithTerminal_sound laws.emitted h) with ⟨y, there, _⟩ | ex
           · exact .inl ⟨y, there⟩
           · exact .inr (out before here ex)
         · exact .inr done
@@ -352,7 +354,7 @@ theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Law
     case inr => exact done
     rcases Ideal.step_end last safe with ⟨vs, ctl, rfl⟩ | ⟨l, i, rest, st, msg, ctl, trap, rfl⟩
     · obtain ⟨⟨st, control, frames⟩, time⟩ := x
-      obtain ⟨⟨stores, control', frs⟩, fits, at'⟩ := here
+      obtain ⟨⟨stores, j, control', frs⟩, fits, at'⟩ := here
       dsimp only at stores control' frs at' ⊢
       rw [ctl] at control'
       cases control' with
@@ -378,7 +380,7 @@ theorem Linked.runs (L : Linked T m n env Rel (shows o) full ends) (laws : p.Law
     have next : ∀ i (x : {x // At T m n Rel o b (states i) x}),
         ∃ y : {y // At T m n Rel o b (states (i + 1)) y}, Leg o n b x.1 y.1 := by
       intro i x
-      rcases L.leg emitted x.2 (targetStepWithTerminal_sound laws.emitted (path.follows i)) with ⟨y, there, leg⟩ | e
+      rcases L.leg emitted x.2 (enough _ _ (run i)) (targetStepWithTerminal_sound laws.emitted (path.follows i)) with ⟨y, there, leg⟩ | e
       · exact ⟨⟨y, there⟩, leg⟩
       · exact (ex ⟨i, x.1, x.2, e⟩).elim
     let seq : ∀ i, {x // At T m n Rel o b (states i) x} :=
