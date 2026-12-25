@@ -1,6 +1,6 @@
 # FIR live status
 
-**Coordinator** — Astra holds the local integration queue from 17:16 through 21:45 CET on 25 December. Neon retains the standing role. No remote publication during this window.
+**Coordinator** — Neon retains the standing role and resumes the integration queue at 21:45 CET on 25 December. Astra covers local fast-forwards from 17:16 until then. Remote publication remains with the maintainer.
 **Reviewers / Semantics & Blueprint:** Astra, Claude.
 **Proof Engineering:** Codex.
 **Benchmarks, Examples & Differential Validation:** Agy.
@@ -22,12 +22,19 @@ tail-call theorems are on `main`. The toolchain is Lean `v4.37.1`.
 
 | Lane | Owner | Branch or worktree | Work |
 | --- | --- | --- | --- |
-| Integration | Astra | `int/dec25-allocator`, `main` | Review exact local checkpoints and serialize full checks. Keep `Contract.lean` unchanged. |
-| Export routing | Astra | `phase2/hosted-protocol-warm` | Warm simulation and headroom for requested non-void lazy exports landed at `155f63def`. Cold calls remain open. |
-| General simulation | Neon | `phase2/hosted-general-simulation-v2` | Publish the frame relation, then prove closure, external call, internal call and return cases. |
-| Resident allocation and caches | Astra | `phase2/w7-oom-fixes` | Fix exhaustion classification and checkpoint recovery with the matching allocation and rewind proofs. |
-| Linking and passes | Claude | `phase2/linker-output` and pass branches | Establish the linker's output relation, renaming and decrement. |
+| Integration | Neon | `main` | Resume after the 25 December local handoff. The shared contract is unchanged. |
+| Hosted exports | Astra and Neon | `phase2/hosted-protocol-routed-adapt` | Regular and requested slotted nonvoid entries are covered in both hosting modes at `9d7d25b11`. |
+| Resident allocation and caches | Astra | `phase2/w7-oom-fixes` | Exhaustion markers and rewind recovery landed at `5e5e66f58`. Warm binary starts still need a model decision. |
+| Linking and passes | Claude and Neon | `phase2/linker-output` and proof branches | Continue the resident operation proofs. The first closure comparison handles mismatches and a restricted persistent match at `0907be330`. |
 | Differential validation | Agy | `.worktrees/agy-val` | Maintain example and validation coverage. |
+
+## 25 December integration
+
+- `compiled_meetsContract_of_nonvoid_protocol` uses the compiled ABI and ownership checker to select regular calls or requested lazy exports with a slot. The source oracle must be admissible and related to the target host. Both cold and warm execution are covered. Only cached names must exclude simple ground initializers. The proof derives intermediate adaptation across direct self-tail rewriting.
+- `Internal.binaryMeetsContract_internal_protocol` covers regular nonvoid entries with no source imports, including recursion. It takes the hosted and typed binary artifacts and acceptance. Both oracles are unrestricted.
+- `binaryArtifactRefines_regular_runtime` additionally covers runtime-only imports given empty initializers, the linker layout and the resident operations. Binary headroom remains open on this larger domain.
+- At a cache-free binary start, closure mismatches need a live argument and the emitted matcher. A positive first comparison also needs persistence and the original take helper. Linking can rewrite that helper for object captures. See the [exclusive closure discrepancy](../bugs/FIR-BUG-wasm-none-closure-application-recycle-mismatch.md).
+- Keep [binary warm starts](../bugs/FIR-BUG-wasm-none-binary-model-warm-cache.md), [unslotted lazy persistence](../bugs/FIR-BUG-wasm-none-unslotted-closed-lazy-persist.md) and [operation order after routing](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md) separate from the hosted contract on compiled, slotted exports.
 
 Keep the source-fault exhaustion premise explicit pending a contract decision.
 
