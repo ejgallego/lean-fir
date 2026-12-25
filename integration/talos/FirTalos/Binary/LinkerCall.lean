@@ -124,4 +124,41 @@ theorem operation_call {H V : Type} {m n : Module} {env : HostEnv H} {R : Store 
       obtain ⟨last, path, trap⟩ := run_traps (rest := rest) (frames := frames) emitted ran'
       exact ⟨last, b', msg', path, trap, full', same⟩
     all_goals cases done
+
+/-- The same for a host function: `args` are its arguments in order, and `tail` is the
+rest of the stack of the caller. -/
+theorem operation_helper {H V : Type} {m n : Module} {env : HostEnv H} {R : Store H → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store H → Prop} {z : Shape} {k i : Nat} {g : Function} {imp : ImportDecl} {hf : HostFn H}
+    (closed : n.imports = []) (emitted : Emitted n) (found : n.funcs[i]? = some g)
+    (imported : m.imports[k]? = some imp) (host : env.funcs[k]? = some hf)
+    (returns : ∀ {a a' : Store H} {b : Store Unit} {args vs tail : List Value}, R a b → hf.invoke a args = .Return vs a' →
+      TerminatesWith {} n i b (args.reverse ++ tail) (fun b' out => out = vs.take imp.results.length ++ tail ∧ R a' b') ∨
+        ∃ fuel b' msg, run fuel n i b (args.reverse ++ tail) {} = .Trap b' msg ∧ full b' ∧ view b' = view b)
+    (traps : ∀ {a a' : Store H} {b : Store Unit} {args tail : List Value} {msg : String}, R a b → hf.invoke a args = .Trap a' msg →
+      ends a' → ∃ fuel b' msg, run fuel n i b (args.reverse ++ tail) {} = .Trap b' msg ∧ full b' ∧ view b' = view b) :
+    Operation m n env R view full ends z k [.call i] := by
+  have split_ (vs : List Value) : (vs.take imp.params.length).reverse.reverse ++ vs.drop imp.params.length = vs := by
+    rw [List.reverse_reverse, List.take_append_drop]
+  refine operation_call closed emitted found ?_ ?_
+  · intro a a' b vs vs' fuel rel ran
+    simp only [run, imported, host] at ran
+    split at ran
+    · next out st invoked =>
+      cases ran
+      have h := returns (tail := vs.drop imp.params.length) rel invoked
+      rw [split_] at h
+      refine h.imp (fun h => ?_) id
+      obtain ⟨N, h⟩ := h
+      obtain ⟨out', b', ran, rfl, rel'⟩ := h N (Nat.le_refl _)
+      exact ⟨N, b', ran, rel'⟩
+    all_goals cases ran
+  · intro a a' b vs fuel msg rel ran ended
+    simp only [run, imported, host] at ran
+    split at ran
+    case h_2 st msg' invoked =>
+      cases ran
+      have h := traps (tail := vs.drop imp.params.length) rel invoked ended
+      rwa [split_] at h
+    all_goals cases ran
+
 end FirTalos.Linking
