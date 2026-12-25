@@ -1,41 +1,17 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.ExportRoutingRefinementCache
 import FirTalos.HostedGeneralCases
+import FirTalos.HostedInitialStore
 
 /-!
-# Routed `closedLazy` public entry (`HostedGeneralLazyEntry.lean`)
+# Public calls to a routed lazy initializer
 
-Provides the public entry bridge for a routed `closedLazy` nullary export over
-arbitrary `{reuse : Bool}` (both bump `reuse = false` and free-list reuse
-`reuse = true` hosts):
-
-1. **Initial store preservation & readiness:**
-   - `initializeInstance_heap`, `initializeInstance_trace`,
-     `initializeInstance_world`, `initializeInstance_descriptors`
-   - `initializeInstance_ready` (`host.failure? = none`, reusing `InstanceImage.initialReady`)
-   - `initializeInstance_clearFailure` (`clearFailure store = store`)
-2. **Case 1 — Cold cache-miss entry (`entry_simStateRel_of_closedLazy_miss`):**
-   - When `input.rt.globals.lookup entry = none`, executes the routed wrapper guard
-     (`ExportRoutingRefinement.Slot.entry_miss_to_evaluator`) into the translated
-     private evaluator (`RoutedLazyEvaluator`), constructing the exact initial
-     `SimStateRel` with `GeneralFrameV2.cacheTop` on `st.sFrames`/`st.restWasm`
-     (matching `general_meetsContract.initAndObs` and `generalFrameV2_cacheTop_return`).
-   - All translated evaluator row facts are factored explicitly in `RoutedLazyEvaluator`
-     so `ExportRoutingRefinement` discharges them cleanly at integration.
-3. **Case 2 — Warm cache-hit entry (`entry_terminal_of_closedLazy_hit`):**
-   - When `input.rt.globals.lookup entry = some v`, there is no `SimStateRel` code
-     state because the routed guard immediately returns the cached global without
-     entering the evaluator.
-   - Proves the direct terminal source/target match (`target_closedLazy_hit_behaves`,
-     `entry_terminal_of_closedLazy_hit`, `entry_refines_of_closedLazy_hit`,
-     `entry_noExhaustion_of_closedLazy_hit`), yielding `SourceBehaves`, unique
-     `TargetBehavior`, `ResultRel`, `Behavior.Refines`, and `NoExhaustion` over
-     arbitrary `{reuse : Bool}` and arbitrary value representations (scalar, object,
-     tagged, erased).
-4. **Combined cold+warm dispatcher (`routed_closedLazy_refines_and_noExhaustion`):**
-   - Composes Case 1 (`entry_simStateRel_of_closedLazy_miss` + `general_refines_artifact` /
-     `general_noExhaustion`) and Case 2 (`entry_terminal_of_closedLazy_hit`) into a
-     single branch-free interface over any `input.rt.globals`.
+A hit returns the cached value directly. A miss reaches the private
+evaluator with a cache publication frame. The dispatch theorems below
+combine these cases for either allocator. The cold case requires the
+evaluator row and step obligations on the same artifact as the guard.
+Applying the general simulation to the plain lowering also requires a
+transfer from that protocol to the public export.
 -/
 
 set_option autoImplicit false
@@ -49,114 +25,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 open FirTalos.ExportRoutingRefinement
 
-open private initializeCacheSlot initializeCacheSlots initializationFailure from FirTalos.HostedCacheState
-
-/-! ## 1. Initial Store Preservation & Readiness (`initializeInstance`) -/
-
-private theorem initializeCacheSlot_preserves_runtime_fields
-    (store : Wasm.Store Host) (index : Nat) (name : Name) (kind : AbiKind) (value : ConcreteValue) :
-    (initializeCacheSlot store index name kind value).host.runtime.heap = store.host.runtime.heap ∧
-    (initializeCacheSlot store index name kind value).host.runtime.trace = store.host.runtime.trace ∧
-    (initializeCacheSlot store index name kind value).host.runtime.world = store.host.runtime.world ∧
-    (initializeCacheSlot store index name kind value).host.closureDescriptors =
-      store.host.closureDescriptors := by
-  unfold initializeCacheSlot
-  cases hDec : decodePhysicalLane kind (physicalOfLane value.toLaneValue) with
-  | error err => simp [hDec, initializationFailure]
-  | ok lane =>
-      cases hWr : store.host.runtime.globals.write name kind lane with
-      | error err => simp [hDec, hWr, initializationFailure]
-      | ok globals => simp [hDec, hWr, writeWasmGlobal]
-
-private theorem initializeCacheSlots_preserves_runtime_fields
-    (ds : List (Name × AbiKind)) (caches : List (Name × ConcreteValue))
-    (index : Nat) (store : Wasm.Store Host) :
-    (initializeCacheSlots store ds caches index).host.runtime.heap = store.host.runtime.heap ∧
-    (initializeCacheSlots store ds caches index).host.runtime.trace = store.host.runtime.trace ∧
-    (initializeCacheSlots store ds caches index).host.runtime.world = store.host.runtime.world ∧
-    (initializeCacheSlots store ds caches index).host.closureDescriptors =
-      store.host.closureDescriptors := by
-  induction ds generalizing index store with
-  | nil => simp [initializeCacheSlots]
-  | cons head rest ih =>
-      rcases head with ⟨name, kind⟩
-      unfold initializeCacheSlots
-      by_cases hFail : store.host.failure?.isSome
-      · simp [hFail]
-      · simp only [hFail, Bool.false_eq_true, ↓reduceIte]
-        cases hLook : caches.lookup name with
-        | none => exact ih (index + 1) store
-        | some val =>
-            have hStep := initializeCacheSlot_preserves_runtime_fields store index name kind val
-            have hTail := ih (index + 1) (initializeCacheSlot store index name kind val)
-            exact ⟨hTail.1.trans hStep.1, hTail.2.1.trans hStep.2.1,
-              hTail.2.2.1.trans hStep.2.2.1, hTail.2.2.2.trans hStep.2.2.2⟩
-
-/-- `initializeInstance` preserves the concrete input heap verbatim. -/
-theorem initializeInstance_heap
-    (art : HostedArtifact) (init : TargetInit) (externals : ConcreteExternalImpl) :
-    (initializeInstance art init externals).host.runtime.heap = init.state.mem := by
-  have h := (initializeCacheSlots_preserves_runtime_fields
-    (cacheDeclarations art.symbolic) init.state.caches 0 (entryStore art init externals)).1
-  simpa [initializeInstance, entryStore] using h
-
-/-- `initializeInstance` begins with an empty concrete external trace. -/
-theorem initializeInstance_trace
-    (art : HostedArtifact) (init : TargetInit) (externals : ConcreteExternalImpl) :
-    (initializeInstance art init externals).host.runtime.trace = #[] := by
-  have h := (initializeCacheSlots_preserves_runtime_fields
-    (cacheDeclarations art.symbolic) init.state.caches 0 (entryStore art init externals)).2.1
-  simpa [initializeInstance, entryStore, FirTalos.Concrete.initialStore,
-    FirTalos.Concrete.initialHost] using h
-
-/-- `initializeInstance` installs the caller's initial world. -/
-theorem initializeInstance_world
-    (art : HostedArtifact) (init : TargetInit) (externals : ConcreteExternalImpl) :
-    (initializeInstance art init externals).host.runtime.world = init.world := by
-  have h := (initializeCacheSlots_preserves_runtime_fields
-    (cacheDeclarations art.symbolic) init.state.caches 0 (entryStore art init externals)).2.2.1
-  simpa [initializeInstance, entryStore] using h
-
-/-- `initializeInstance` carries the compiled module's closure descriptors. -/
-theorem initializeInstance_descriptors
-    (art : HostedArtifact) (init : TargetInit) (externals : ConcreteExternalImpl) :
-    (initializeInstance art init externals).host.closureDescriptors =
-      (ClosureTables.ofModule art.symbolic).descriptors := by
-  have h := (initializeCacheSlots_preserves_runtime_fields
-    (cacheDeclarations art.symbolic) init.state.caches 0 (entryStore art init externals)).2.2.2
-  simpa [initializeInstance, entryStore, FirTalos.Concrete.initialStore,
-    FirTalos.Concrete.initialHost, FirTalos.Concrete.closureDescriptors,
-    ClosureTables.ofModule] using h
-
-/-- `initializeInstance` has no pending host failure whenever an `InstanceImage`
-witnesses its initialized slots (directly reusing `InstanceImage.initialReady`). -/
-theorem initializeInstance_ready
-    {art : HostedArtifact} {init : TargetInit} {externals : ConcreteExternalImpl}
-    {am : AddrMap} {gs : List (Name × Spec.Value .bits32)}
-    (image : InstanceImage art init am gs (initializeInstance art init externals)) :
-    (initializeInstance art init externals).host.failure? = none :=
-  image.initialReady
-
-/-- A healthy initialized instance is a fixed point of `clearFailure`. -/
-theorem initializeInstance_clearFailure
-    {art : HostedArtifact} {init : TargetInit} {externals : ConcreteExternalImpl}
-    {am : AddrMap} {gs : List (Name × Spec.Value .bits32)}
-    (image : InstanceImage art init am gs (initializeInstance art init externals)) :
-    clearFailure (initializeInstance art init externals) =
-      initializeInstance art init externals := by
-  have hReady : (initializeInstance art init externals).host.failure? = none :=
-    image.initialReady
-  unfold clearFailure
-  cases hSt : initializeInstance art init externals with
-  | mk globals globalIds functionIds mem extraMems memoryCaps memoryIds dataSegments
-      tables tableIds elementSegments elementValues tagIds exns gcHeap host =>
-      cases host with
-      | mk rt disp desc app ext fail =>
-          simp only [hSt] at hReady
-          subst fail
-          rfl
-
-/-! ## 2. Source Entry Facts for Tier-1 Accepted `closedLazy` Declarations -/
+/-! ## Source Entry Facts for Tier-1 Accepted `closedLazy` Declarations -/
 
 /-- For any Tier-1 `Accepted` nullary declaration, `Spec.RC.certify` guarantees:
 `mod.initOrder = []`, the entry is either `.simpleGround` or non-eager `.closedLazy`,
@@ -315,7 +184,7 @@ theorem source_closedLazy_miss_atTwo
   rw [Spec.atTime, hStep1]
   exact hStep2
 
-/-! ## 3. Routed `closedLazy` Public Entry & Translated Evaluator Row Interface -/
+/-! ## Routed `closedLazy` Public Entry & Translated Evaluator Row Interface -/
 
 /-- Public routed cache-wrapper row for a `.closedLazy` export `entry`,
 matching `ExportRoutingRefinement.Installed` (`publicRow` and `call` + `slotAt`).
@@ -348,7 +217,7 @@ structure RoutedLazyEvaluator
   validated : ∃ fl, checkInstructions (fnCheckContextWithLabels art.symbolic fnSym [])
     (some []) fnSym.body = .ok fl
 
-/-! ## 4. Case 2: Public `closedLazy` Warm Cache-Hit Entry (Direct Terminal Match) -/
+/-! ## Case 2: Public `closedLazy` Warm Cache-Hit Entry (Direct Terminal Match) -/
 
 /-- Polymorphic `{reuse : Bool}` version of `rawAt_of_return`: a successful top-level
 physical return uniquely determines `rawAtIn reuse`. -/
@@ -576,7 +445,7 @@ theorem entry_refines_of_closedLazy_hit
   (entry_terminal_of_closedLazy_hit accepted admissible found nullary declTy lazy
     routed resolved legal hWorld related image hHit).2.choose_spec.2.2.2.2.1 out run
 
-/-! ## 5. Case 1: Public `closedLazy` Cold Cache-Miss Entry (`SimStateRel` + `cacheTop`) -/
+/-! ## Case 1: Public `closedLazy` Cold Cache-Miss Entry (`SimStateRel` + `cacheTop`) -/
 
 /-- **Case 1 — Public `closedLazy` cold cache-miss entry (`entry_simStateRel_of_closedLazy_miss`):**
 For ANY `{reuse : Bool}`, ANY `budgetGuard : Prop`, and ANY admissible `oracle`
@@ -727,9 +596,9 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     initializeInstance_world art init (services.externals tgt)
   have hStoreDesc : store.host.closureDescriptors =
       (ClosureTables.ofModule art.symbolic).descriptors :=
-    initializeInstance_descriptors art init (services.externals tgt)
+    initializeInstance_closureDescriptors art init (services.externals tgt)
   have hStoreReady : clearFailure store = store :=
-    initializeInstance_clearFailure image
+    clearFailure_of_failure_none image.initialReady
   have hTraceRel : TraceRel Eq
       (store.host.runtime.trace.filterMap (services.observe tgt))
       (publicObservedTrace mod input.rt.trace) := by
@@ -850,12 +719,12 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
        .label 0 [] (cacheReadRetProg s.slot)] := by
   exact ⟨rfl, rfl⟩
 
-/-! ## 6. Combined Cold + Warm Routed `closedLazy` Public Entry Dispatcher -/
+/-! ## Combined Cold + Warm Routed `closedLazy` Public Entry Dispatcher -/
 
 /-- Unified per-input refinement for a routed `closedLazy` public export covering
 BOTH warm cache hits (`entry_refines_of_closedLazy_hit`, no evaluator entered) AND
 cold cache misses (`entry_simStateRel_of_closedLazy_miss` + `general_refines_artifact`),
-uniformly over `{reuse : Bool}`! -/
+uniformly over `{reuse : Bool}`. -/
 theorem routed_closedLazy_refines
     {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {body : Spec.Code} {evalTy : ImpureType} {art : HostedArtifact}
@@ -916,7 +785,7 @@ theorem routed_closedLazy_refines
 /-- Unified per-input non-exhaustion for a routed `closedLazy` public export covering
 BOTH warm cache hits (unconditional, zero allocations) AND cold cache misses
 (`entry_simStateRel_of_closedLazy_miss` + `general_noExhaustion`), uniformly over
-`{reuse : Bool}`! -/
+`{reuse : Bool}`. -/
 theorem routed_closedLazy_noExhaustion
     {reuse : Bool} {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
     {body : Spec.Code} {evalTy : ImpureType} {art : HostedArtifact}
