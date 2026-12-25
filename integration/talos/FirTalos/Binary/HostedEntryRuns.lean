@@ -1,0 +1,241 @@
+import FirTalos.Binary.HostedStoreRuns
+import FirTalos.Binary.LinkerStart
+
+/-!
+# The extra call made by the binary observer
+
+A hosted run begins in the callee's body. The binary observer starts one
+step earlier with a call instruction. Insert that call in the hosted machine
+and carry its return frame below the existing frames. Calls may return,
+trap for lack of resources, or keep running forever.
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Linking
+
+open Wasm Fir.Wasm.Concrete Fir.Compiler Fir.Compiler.Contract
+open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.HostedTrace
+open FirTalos.GenericTargetMachine FirTalos.Binary.Endless
+open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
+
+variable {cache : CacheProjection} {fallback : Nat → Store Host → HostedOutcome}
+  {m : Wasm.Module} {env : HostEnv Host} {init : TargetInit} {k : Nat}
+  {f : Wasm.Function} {a : Store Host} {s t : StructuredWasmState Host}
+  {c : HostedOutcome} {i : Nat}
+
+/-- An ideal call with the exact operands of the binary entry. -/
+def hostedCall (k : Nat) (a : Store Host) (init : TargetInit) : StructuredWasmState Host :=
+  ⟨a, .running ⟨[], [], binaryEntryArgs init⟩ [.call k], []⟩
+
+/-- On the last step out of the function, the outer caller receives just
+the declared result lanes and has an empty continuation. -/
+private def underCall (arity : Nat) (init : TargetInit) (s : StructuredWasmState Host) :
+    StructuredWasmState Host :=
+  match s.control with
+  | .halted vs => ⟨s.store, .running ⟨[], [], vs.take arity⟩ [], []⟩
+  | ctrl => ⟨s.store, ctrl, s.frames ++ [.call arity [] ⟨[], [], binaryEntryArgs init⟩ []]⟩
+
+private theorem underCall_store (arity : Nat) (init : TargetInit) (s : StructuredWasmState Host) :
+    (underCall arity init s).store = s.store := by unfold underCall; split <;> rfl
+
+private theorem enter_call (localFn : m.imports[k]? = none)
+    (row : m.funcs[k - m.imports.length]? = some f)
+    (args : init.args.size = f.numParams) :
+    returnMachine cache fallback m env 0 (hostedCall k a init) =
+      .inr (underCall f.results.length init (entryFrame a f init)) := by
+  have len : (binaryEntryArgs init).length = f.numParams := by simp [binaryEntryArgs, args]
+  simp only [returnMachine, targetStepWithTerminal, hostedCall, localFn, row,
+    List.take_of_length_le (Nat.le_of_eq len), List.drop_eq_nil_of_le (Nat.le_of_eq len),
+    entryFrame, underCall, entryLocals]
+  simp only [binaryEntryArgs, List.reverse_reverse, List.nil_append]
+
+private theorem step_under (arity : Nat) (init : TargetInit)
+    (step : returnMachine cache fallback m env i s = .inr t) :
+    returnMachine cache fallback m env (i+1) (underCall arity init s) =
+      .inr (underCall arity init t) := by
+  rcases s with ⟨store, ctrl, frames⟩
+  unfold returnMachine targetStepWithTerminal at step
+  dsimp only at step
+  split at step
+  all_goals try (cases step; rfl)
+  all_goals repeat' split at step
+  all_goals cases step
+  all_goals simp_all only [returnMachine, underCall, targetStepWithTerminal, List.cons_append,
+    List.nil_append, List.append_nil, ↓reduceIte]
+
+/-- The only change to an observable outcome is the additional call step
+charged to a resource failure. -/
+def afterEntryCall : HostedOutcome → HostedOutcome
+  | .exhausted tr w e => .exhausted tr w { e with stepIndex := e.stepIndex + 1 }
+  | b => b
+
+private theorem trap_under (bad : UnsafeTrapFallback fallback)
+    (safe : (classifyHeapTrap (viewEvents id) fallback i a).isSafe) :
+    classifyHeapTrap (viewEvents id) fallback (i+1) a =
+      afterEntryCall (classifyHeapTrap (viewEvents id) fallback i a) := by
+  rcases classifyHeapTrap_cases (viewEvents id) fallback a with same | ⟨w, eq⟩
+  · rw [same] at safe; exact False.elim (bad _ _ safe)
+  · rw [eq, eq]; rfl
+
+private theorem time_under (localFn : m.imports[k]? = none)
+    (row : m.funcs[k - m.imports.length]? = some f) (args : init.args.size = f.numParams)
+    (at_ : atTime (returnMachine cache fallback m env) (entryFrame a f init) i = .inr s) :
+    atTime (returnMachine cache fallback m env) (hostedCall k a init) (i+1) =
+      .inr (underCall f.results.length init s) := by
+  induction i generalizing s with
+  | zero => cases at_; exact enter_call (cache := cache) localFn row args
+  | succ i ih =>
+    rw [atTime_succ] at at_
+    cases p : atTime (returnMachine cache fallback m env) (entryFrame a f init) i with
+    | inl _ => rw [p] at at_; cases at_
+    | inr t =>
+      rw [p] at at_
+      rw [atTime_succ, ih p]
+      exact step_under _ _ at_
+
+private theorem finite_under (bad : UnsafeTrapFallback fallback)
+    (arity : Nat) (pos : 0 < arity) (init : TargetInit)
+    (at_ : atTime (returnMachine cache fallback m env) t (i+1) = .inr (underCall arity init s))
+    (last : returnMachine cache fallback m env i s = .inl c) (safe : c.isSafe) :
+    ∃ j, atTime (returnMachine cache fallback m env) t j = .inl (afterEntryCall c) := by
+  rcases s with ⟨store, ctrl, frames⟩
+  unfold returnMachine targetStepWithTerminal at last
+  dsimp only at last
+  repeat' split at last
+  all_goals first | (cases last; exact safe.elim) | (cases last; done) | cases last
+  · rename_i vs
+    have take : vs.take arity = vs := by
+      cases vs with
+      | nil => exact List.take_nil
+      | cons v tail =>
+        cases tail with
+        | nil => exact List.take_of_length_le pos
+        | cons => exact False.elim safe
+    have same : afterEntryCall (readReturn cache store vs) = readReturn cache store vs := by
+      obtain ⟨_, eq⟩ := readReturn_safe_terminates cache safe
+      rw [eq]; rfl
+    refine ⟨i+1+1+1, ?_⟩
+    rw [atTime_succ, atTime_succ, at_, same]
+    simp only [underCall, take, returnMachine, targetStepWithTerminal]
+  all_goals
+    refine ⟨i+1+1, ?_⟩
+    rw [atTime_succ, at_, ← trap_under bad safe]
+    simp_all only [returnMachine, underCall, targetStepWithTerminal, ↓reduceIte]
+
+/-- Move a safe hosted execution from the function body to the call
+instruction. A nonempty result signature keeps the single returned lane
+that the hosted machine accepts. -/
+theorem hostedCall_runs (localFn : m.imports[k]? = none)
+    (row : m.funcs[k - m.imports.length]? = some f) (args : init.args.size = f.numParams)
+    (kept : 0 < f.results.length) (bad : UnsafeTrapFallback fallback)
+    (run : TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld (entryFrame a f init) c)
+    (safe : c.isSafe) :
+    TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld
+      (hostedCall k a init) (afterEntryCall c) := by
+  cases run with
+  | @finite n _ hit =>
+    obtain ⟨j, s, at_, last⟩ : ∃ j s,
+        atTime (returnMachine cache fallback m env) (entryFrame a f init) j = .inr s ∧
+        returnMachine cache fallback m env j s = .inl c := by
+      induction n with
+      | zero => cases hit
+      | succ j ih =>
+        rw [atTime_succ] at hit
+        cases p : atTime (returnMachine cache fallback m env) (entryFrame a f init) j with
+        | inl _ => rw [p] at hit; cases hit; exact ih p
+        | inr s => rw [p] at hit; exact ⟨j, s, p, hit⟩
+    obtain ⟨_, hit'⟩ := finite_under bad _ kept init (time_under localFn row args at_) last safe
+    exact .finite hit'
+  | @infinite states _ path outcome =>
+    let shifted : Nat → StructuredWasmState Host
+      | 0 => hostedCall k a init
+      | j+1 => underCall f.results.length init (states j)
+    have path' : Path (returnMachine cache fallback m env) (hostedCall k a init) shifted := by
+      refine ⟨rfl, ?_⟩
+      intro j
+      cases j with
+      | zero =>
+        change returnMachine cache fallback m env 0 (hostedCall k a init) = .inr (underCall f.results.length init (states 0))
+        rw [path.start]
+        exact enter_call (cache := cache) localFn row args
+      | succ j => exact step_under _ _ (path.follows j)
+    have tr (j : Nat) : hostedTrace (shifted (j+1)) = hostedTrace (states j) := by
+      simp only [hostedTrace, shifted, underCall_store]
+    have world (j : Nat) : hostedWorld (shifted (j+1)) = hostedWorld (states j) := by
+      simp only [hostedWorld, shifted, underCall_store]
+    refine .infinite path' ?_
+    cases c <;> try contradiction
+    · obtain ⟨cut, settled⟩ := outcome
+      refine ⟨cut+1, ?_⟩
+      rintro (_ | j) hj
+      · omega
+      rw [tr, world]
+      exact settled j (by omega)
+    · obtain ⟨each, more⟩ := outcome
+      refine ⟨?_, ?_⟩
+      · intro j idx h
+        cases j with
+        | zero =>
+          have eq : hostedTrace (shifted 0) = hostedTrace (states 0) := by rw [path.start]; rfl
+          rw [eq] at h ⊢
+          exact each 0 idx h
+        | succ j =>
+          rw [tr] at h ⊢
+          exact each j idx h
+      · intro idx
+        obtain ⟨j, found⟩ := more idx
+        exact ⟨j+1, by rw [tr]; exact found⟩
+
+theorem afterEntryCall_safe (safe : c.isSafe) : (afterEntryCall c).isSafe := by
+  cases c <;> exact safe
+
+/-- The step index in the ideal witness does not affect the report prefix,
+the world or the validity of the binary cut. -/
+theorem afterEntryCall_refines {E R X : Type} {ev : E → ConcreteExternalEvent → Prop}
+    {res : R → RawTargetResult → Prop} {cut : Array E → Nat → X → Prop}
+    {out : Behavior E R X} (refines : Behavior.Refines ev res cut out (afterEntryCall c)) :
+    Behavior.Refines ev res cut out c := by
+  cases c <;> cases out <;> exact refines
+
+/-- The top call has no locals or caller frames. The index just past the
+last function gives the zero scratch shape in the actual linker table. -/
+theorem hostedCall_related {before after : Fir.Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
+    {R : Store Host → Store Unit → Prop} {b : Store Unit}
+    (localFn : m.imports[k]? = none)
+    (kept : (Linker.table before after code ρ).kept k)
+    (rel : R a b) (init : TargetInit) :
+    Related (Linker.table before after code ρ) m R (hostedCall k a init)
+      (Observer.start ((Linker.table before after code ρ).func k) b (binaryEntryArgs init)) := by
+  let j := before.imports.size + before.functions.size
+  have shape : (Linker.table before after code ρ).shape j = ⟨0, 0⟩ := by
+    simp [Linker.table, j]
+  refine ⟨rel, j, ?_, .nil⟩
+  apply Control.running (s := ⟨[], [], binaryEntryArgs init⟩)
+      (t := ⟨[], [], binaryEntryArgs init⟩)
+      (p := [.call k]) (q := [.call ((Linker.table before after code ρ).func k)])
+  · rw [shape]
+    exact ⟨rfl, ⟨[], rfl, rfl⟩, rfl, rfl⟩
+  · exact .call localFn kept .nil
+
+open private findExport_of_mem_exports_unique helper_export_unique_str
+  from FirTalos.Binary.BinaryPureBridge
+
+/-- The getter and the setter of a compiled artifact use the same global. -/
+theorem FrontierExport.compiled {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module} {g : Nat}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (start : Linker.HeapStart art.linked g) : FrontierExport (translated art.linked rows) g := by
+  have exports := Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ compiled
+  have exported : Fir.Wasm.Emit.ResidentAllocator.frontierName ∈ art.linked.exports := by
+    rw [exports.2.2.1]
+    simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
+  obtain ⟨idx, fn, lookup, adapted, row⟩ :=
+    findExport_of_mem_exports_unique d.closed d.valid exports.2.2.1 d.translated exported
+      (fun _ mem same => helper_export_unique_str (.inl rfl) (exports.2.2.1 ▸ mem) same)
+      (start.frontier exported) rfl
+  have closed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
+  exact FrontierExport.of_adapted lookup (by rw [closed]; rfl) (by rw [closed]; exact row) adapted
+
+end FirTalos.Linking
