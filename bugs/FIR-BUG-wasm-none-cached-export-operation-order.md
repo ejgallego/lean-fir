@@ -64,7 +64,9 @@ Validation of the routed module returns `.runtimeOperationOrder`.
 At `87a514b6e` the guards check module validity, Tier 1 ownership, the
 three conditions of `SupportedEntries`, lowerer success, both operation
 orders, the exact validation error, and the outcome of hosted compilation.
-Exporting `caller` succeeds. Exporting `nested` fails.
+The hosted compiler accepts `caller` and refuses `nested`. Both
+`compileBinaryArtifact` checks succeed. The binary linker collects the
+runtime operations again during decrement specialization.
 
 ## Semantic impact
 

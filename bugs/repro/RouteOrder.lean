@@ -36,5 +36,8 @@ private def check : Bool := Id.run do
 #guard check
 #guard !(FirTalos.hostedBackend.compile m.program #[`nested]).isOk
 #guard (FirTalos.hostedBackend.compile m.program #[`caller]).isOk
+-- The binary linker collects the runtime operations again.
+#guard (compileBinaryArtifact m.program #[`nested]).isOk
+#guard (compileBinaryArtifact m.program #[`caller]).isOk
 
 end RouteOrder
