@@ -4,29 +4,17 @@ import FirTalos.Binary.LinkerAllocBlock
 import FirTalos.ConcreteResidentMemory
 
 /-!
-# Linked scalar-free literals (`.literal (.nat _)` and `.literal (.str _)`) over `StoreView` and `FreeLists`
+# Linked natural and string literals
 
-Refines every emitted helper from `Fir.Wasm.Emit.ResidentLiteral.literalFunction`
-(immediate naturals, arbitrary-limb heap naturals, and UTF-8 strings) against the
-reusing concrete hosts `naturalLiteralReuse` / `stringLiteralReuse` wrapped with
-`CallGuard.strict.wrap (.literal value result)`.
+`operation_literal` compares emitted helpers with the strict, reusing host.
+An immediate natural returns a tagged word without touching memory. Larger
+naturals and UTF-8 strings use the shared allocator, zero the entire block
+including padding, then write the header and payload. Retagging restores the
+saved scratch word at address zero.
 
-## Architecture
-- **Immediate naturals (`value ≤ maxImmediatePayload`):** no allocation, no memory
-  or global change, returns `[.i32 (UInt32.ofNat (value * 2 + 1))]`.
-- **Big naturals (`maxImmediatePayload < value`) and strings (`value : String`):**
-  1. Call `ResidentAllocator.allocateFunction` (`Resident.Reuse.alloc_reuse`,
-     `alloc_bump`, `alloc_oom`),
-  2. Zero the entire aligned allocation `[addr, addr + allocationSize)` via
-     `zeroAllocation allocationSize` (so trailing alignment padding on reused
-     string blocks is zeroed identically to `MemoryState.initial` /
-     `FrontierInvariant.unusedZero`, preserving `Mirrors` verbatim!),
-  3. Write the 8-word header and payload (`i64.store` limbs / `i32.store8` UTF-8 bytes),
-  4. Retag via address `0` restoring the saved scratch word bit-for-bit.
-- **No host-vs-resident discrepancy:** `literalFunction = .ok f` alone guarantees
-  that `allocateNatural` / `allocateString` on `[]` either return identically or
-  hit address-space exhaustion where the linked binary also OOM-traps; there is
-  no `nonOomTrap` or width-range side condition.
+The checks performed by `ResidentLiteral.literalFunction` supply the size
+bounds on the payload and allocation. The proof covers released blocks,
+frontier growth and exhaustion.
 -/
 
 set_option autoImplicit false
