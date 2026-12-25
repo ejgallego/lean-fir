@@ -90,12 +90,16 @@ theorem rawAt_unique (a : rawAt services oracle art symbol init store read x)
     (b : rawAt services oracle art symbol init store read y) : x = y := rawAtIn_unique a b
 
 /-- A sufficient budget certificate based on the actual cursor, a source
-meter for heap, frames and panic reports, and a frugal related host. -/
+meter for heap, frames and panic reports, and a frugal related host. The
+witness must come from a compilation of this very program and entry. Its
+export selection can differ, since routing preserves both closure tables. -/
 def chargedBudgetIn (reuse : Bool) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
     (src : SourceInput) (init : TargetInit) : Prop :=
   WithinCharge init.state.mem src.rt.heap ∧
-  ∃ tables prims source, Hosts m prims (hostHeapRel reuse tables) source oracle ∧
-    Frugal m (hostHeapRel reuse tables) source oracle ∧ SmallRun m source entry src
+  ∃ (build : Σ entries, CompiledArtifact FirTalos.hostedBackend m.program entries entry), ∃ prims source,
+    let tables := ClosureTables.ofModule build.2.artifact.symbolic
+    Hosts m prims (hostHeapRel reuse tables) source oracle ∧
+      Frugal m (hostHeapRel reuse tables) source oracle ∧ SmallRun m source entry src
 
 @[inherit_doc chargedBudgetIn] abbrev chargedBudget := chargedBudgetIn false
 
@@ -136,6 +140,6 @@ theorem chargedBudgetIn.roomy {reuse : Bool}
     ∃ init, RelatedStart (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) art input init ∧
       chargedBudgetIn reuse oracle m entry input init := by
   obtain ⟨start, related, budget⟩ := hostHeapRel.roomy art legal small
-  exact ⟨start, related, budget, _, _, _, hosts, frugal, small⟩
+  exact ⟨start, related, budget, ⟨_, art⟩, _, _, hosts, frugal, small⟩
 
 end FirTalos.HostedSteps
