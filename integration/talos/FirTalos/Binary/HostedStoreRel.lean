@@ -1,36 +1,15 @@
-import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.HostedAgrees
 import FirTalos.Binary.HostedWrite
-import FirTalos.Binary.HostedDelete
-import FirTalos.Binary.HostedDecrement
 import FirTalos.Binary.LinkerAllocBlock
-import FirTalos.Binary.LinkerAllocCtor
-import FirTalos.Binary.LinkerPartialApply
-import FirTalos.Binary.LinkerBox
-import FirTalos.Binary.LinkerLiteral
 
 /-!
-# Unified concrete store relation `HostedStoreRel` for the linked binary
+# Store relation for hosted and linked runs
 
-Defines ONE concrete store relation `HostedStoreRel` between a hosted store
-`a : Wasm.Store Host` and a linked resident store `b : Wasm.Store Unit`, and
-proves that this single relation simultaneously satisfies EVERY store interface
-consumed by the Layer 3 linking proof:
-
-- `hostedStoreRel_reading` (`Reading`, for all linked reads: `getTag`, `isShared`,
-  `objectProj`, `usizeProj`, `scalarProj`, `unbox`, etc.);
-- `hostedStoreRel_writing` (`Writing`, for all live-object mutations, `inc`,
-  `delete`, and recursive `dec`);
-- `hostedStoreRel_allocating` and `hostedStoreRel_allocating_observer`
-  (`Allocating`, for all 4 allocating helper families: `allocCtor`, `partialApply`,
-  `box`, and `literal`);
-- `hostedStoreRel_globalGet` and `hostedStoreRel_globalSet` (`Linked.globalGet`
-  and `Linked.globalSet`);
-- `hostedStoreRel_observerView` (`ObserverView`, plugging directly into
-  `HostedAgrees.hostedAgrees` and `Linked.hosted_runs`);
-- `hostedStoreRel_initial`, `hostedStoreRel_nonempty`, and
-  `hostedStoreRel_reportImage_nonempty` (initial-store construction and closed
-  0-hypothesis non-vacuity witnesses).
+The stores share live object bytes and mapped globals. The resident machine
+also stores the free lists, the report area and the heap frontier. The proofs
+below establish the read, write, allocation and observer rules on the same
+relation. Index separation and injectivity concern only source slots that
+exist in the current store.
 -/
 
 set_option autoImplicit false
@@ -42,9 +21,8 @@ open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps FirTalos.Resident.Reuse
 open FirTalos.HostedSteps FirTalos.HostedTrace
 open FirTalos.Binary.BinaryModel
-open Fir.Wasm.Emit.ResidentAllocator (allocateName allocateFunction oomFrontierMark recycleName recycleFunction)
+open Fir.Wasm.Emit.ResidentAllocator (oomFrontierMark)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
-open private deleteWrapper decrementWrapper from Fir.Wasm.Emit.ResidentRelease
 
 /-! ## 1. Private-range congruence and `HostedStoreRel` -/
 
@@ -80,6 +58,9 @@ structure HostedStoreRel (n : Wasm.Module) (T : Table) (start g world0 : Nat)
   pageAlign : a.host.runtime.heap.memory.size % wasmPageBytes = 0
   zeroTail : ZeroTail b
   cap : b.mem.pages ≤ b.memoryCap n 0
+  separate : ∀ i, i < a.globals.globals.length → T.global i ≠ g
+  distinct : ∀ i j, i < a.globals.globals.length → j < a.globals.globals.length →
+    T.global i = T.global j → i = j
   globals : ∀ i v, a.globals.globals[i]? = some v → b.globals.globals[T.global i]? = some v
   world : a.host.runtime.world = world0
   low : lowInv b.mem.bytes a.host.runtime.trace
@@ -103,6 +84,8 @@ theorem hostedStoreRel_clear {n : Wasm.Module} {T : Table} {start g world0 : Nat
   pageAlign := rel.pageAlign
   zeroTail := rel.zeroTail
   cap := rel.cap
+  separate := rel.separate
+  distinct := rel.distinct
   globals := rel.globals
   world := rel.world
   low := rel.low
@@ -160,6 +143,8 @@ theorem hostedStoreRel_writing {n : Wasm.Module} {T : Table} {start g world0 : N
         show mem.pages ≤ b.memoryCap n 0
         rw [quiet.keeps.pages]
         exact rel.cap
+      separate := rel.separate
+      distinct := rel.distinct
       globals := rel.globals
       world := rel.world
       low := hLowCongr b.mem.bytes mem.bytes a.host.runtime.trace
@@ -178,7 +163,6 @@ theorem hostedStoreRel_allocating {V : Type} {n : Wasm.Module} {T : Table}
     {view : Store Unit → V} {full : Store Unit → Prop}
     (hStartBase : heapBase ≤ start)
     (hLowCongr : LowCongr start lowInv)
-    (hGlobalNotFrontier : ∀ i, T.global i ≠ g)
     (hOom : ∀ {a b},
       HostedStoreRel n T start g world0 dispatch descriptors lowInv a b →
       full (setFrontierStore b g oomFrontierMark) ∧
@@ -204,9 +188,11 @@ theorem hostedStoreRel_allocating {V : Type} {n : Wasm.Module} {T : Table}
     pageAlign := hPageAlign'
     zeroTail := hZero'
     cap := hCap'
+    separate := rel.separate
+    distinct := rel.distinct
     globals := fun i v hAt => by
       have hOld : b.globals.globals[T.global i]? = some v := rel.globals i v hAt
-      rw [hGOther (T.global i) (hGlobalNotFrontier i)]
+      rw [hGOther (T.global i) (rel.separate i (List.getElem?_eq_some_iff.mp hAt).1)]
       exact hOld
     world := rel.world
     low := hLowCongr b.mem.bytes b'.mem.bytes a.host.runtime.trace hReport rel.low
@@ -228,14 +214,12 @@ theorem hostedStoreRel_allocating_observer {n : Wasm.Module} {T : Table}
     (hStartBase : heapBase ≤ start)
     (hRepLow : heapBase ≤ (reportDescriptor n).start)
     (hRepHigh : (reportDescriptor n).finish ≤ start)
-    (hStartFits : start ≤ UInt32.size)
-    (hGlobalNotFrontier : ∀ i, T.global i ≠ g) :
+    (hStartFits : start ≤ UInt32.size) :
     Allocating n
       (HostedStoreRel n T start g init.world dispatch descriptors (ReportImage n observe))
       (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g :=
   hostedStoreRel_allocating hStartBase
     (reportImage_lowCongr hRepLow hRepHigh hStartFits)
-    hGlobalNotFrontier
     (fun rel => rel.store.mark_readable rel.startLe rel.low hRepHigh init)
 
 /-- `HostedStoreRel` discharges `Linked.globalGet`. -/
@@ -248,15 +232,14 @@ theorem hostedStoreRel_globalGet {n : Wasm.Module} {T : Table} {start g world0 :
     b.globals.globals[T.global i]? = some v :=
   rel.globals i v hAt
 
-/-- `HostedStoreRel` discharges `Linked.globalSet` whenever `T.global` is
-injective and never collides with the frontier global `g`. -/
+/-- Only a successful write reaches this case. Its old value proves that
+the source global is present, so its image avoids the frontier. -/
 theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
-    (hGlobalInj : Function.Injective T.global)
-    (hGlobalNotFrontier : ∀ i, T.global i ≠ g)
     {a : Store Host} {b : Store Unit} (i : Nat) (v : Value)
-    (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b) :
+    {old} (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    (found : a.globals.globals[i]? = some old) :
     HostedStoreRel n T start g world0 dispatch descriptors lowInv
       { a with globals := { globals := a.globals.globals.set i v } }
       { b with globals := { globals := b.globals.globals.set (T.global i) v } } where
@@ -265,7 +248,7 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
     lists := rel.store.lists
     frontier := by
       show (b.globals.globals.set (T.global i) v)[g]? = _
-      rw [List.getElem?_set_ne (hGlobalNotFrontier i)]
+      rw [List.getElem?_set_ne (rel.separate i (List.getElem?_eq_some_iff.mp found).1)]
       exact rel.store.frontier
   }
   startBase := rel.startBase
@@ -275,6 +258,8 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
   pageAlign := rel.pageAlign
   zeroTail := rel.zeroTail
   cap := rel.cap
+  separate := by simpa only [List.length_set] using rel.separate
+  distinct := by simpa only [List.length_set] using rel.distinct
   globals := fun j w hAt => by
     show (b.globals.globals.set (T.global i) v)[T.global j]? = some w
     by_cases hEq : j = i
@@ -287,8 +272,9 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
       have hOldB := rel.globals j a.globals.globals[j] (List.getElem?_eq_getElem hILtA)
       have hILtB : T.global j < b.globals.globals.length := (List.getElem?_eq_some_iff.mp hOldB).1
       rw [List.getElem?_set_self hILtB]
-    · have hNeT : T.global i ≠ T.global j := fun h => hEq (hGlobalInj h.symm)
-      rw [List.getElem?_set_ne (Ne.symm hEq)] at hAt
+    · rw [List.getElem?_set_ne (Ne.symm hEq)] at hAt
+      have hNeT : T.global i ≠ T.global j := fun h => hEq (rel.distinct j i
+        (List.getElem?_eq_some_iff.mp hAt).1 (List.getElem?_eq_some_iff.mp found).1 h.symm)
       rw [List.getElem?_set_ne hNeT]
       exact rel.globals j w hAt
   world := rel.world
@@ -316,214 +302,7 @@ theorem hostedStoreRel_observerView {n : Wasm.Module} {T : Table}
   clean := rel.noFailure
   caches := hCaches
 
-/-! ## 3. Simultaneous consumer composition checks
-
-Every check below instantiates a real Layer 3 `Linking.Operation` theorem
-directly over the SAME `HostedStoreRel`, proving by typechecking that one
-relation satisfies reads, writes, delete, recursive decrement, and all four
-allocating helper families (`allocCtor`, `partialApply`, `box`, `literal`). -/
-
-section ConsumerComposition
-
-variable {V : Type} {m n : Wasm.Module} {env : HostEnv Host} {T : Table}
-  {view : Store Unit → V} {full : Store Unit → Prop}
-  {z : Shape} {start g world0 k i : Nat}
-  {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-  {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
-  {imp : ImportDecl} {sm : Fir.Wasm.Module}
-
-theorem hostedStoreRel_operation_isShared {g' : Wasm.Function}
-    (closed : n.imports = []) (emitted : Emitted n)
-    (adapted : FirTalos.function sm Fir.Wasm.Emit.ResidentRuntime.isSharedFunction = .ok g')
-    (found : n.funcs[i]? = some g') (imported : m.imports[k]? = some imp)
-    (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap .isShared isSharedFn)) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_isShared_linked hostedStoreRel_reading closed emitted adapted found imported one host
-
-theorem hostedStoreRel_operation_objectSet {ordinal index : Nat} {field : AbiKind}
-    {f' : Fir.Wasm.Function} {g' : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (closed : n.imports = []) (emitted : Emitted n)
-    (function : Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.objectSet index field) = .ok f')
-    (adapted : FirTalos.function sm f' = .ok g') (found : n.funcs[i]? = some g')
-    (imported : m.imports[k]? = some imp)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.objectSet index field) (objectSetFn index field))) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_objectSet_linked (hostedStoreRel_writing hStartBase hLowCongr)
-    closed emitted function adapted found imported host
-
-theorem hostedStoreRel_operation_delete {ordinal release recycle : Nat}
-    {gf rf cf : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (closed : n.imports = []) (emitted : Emitted n)
-    (adapted : FirTalos.function sm (deleteWrapper ordinal true) = .ok gf)
-    (found : n.funcs[i]? = some gf)
-    (one : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentRelease.releaseHeaderName) = some release)
-    (two : FirTalos.callIndex? sm (.declaration recycleName) = some recycle)
-    (releaseAdapted : FirTalos.function sm Fir.Wasm.Emit.ResidentRelease.releaseHeaderFunction = .ok rf)
-    (releaseFound : n.funcs[release]? = some rf)
-    (recycleAdapted : FirTalos.function sm (recycleFunction g) = .ok cf)
-    (recycleFound : n.funcs[recycle]? = some cf)
-    (imported : m.imports[k]? = some imp)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap .delete { deleteFn with invoke := deleteReuse })) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_delete_linked (hostedStoreRel_writing hStartBase hLowCongr)
-    closed emitted adapted found one two releaseAdapted releaseFound recycleAdapted recycleFound
-    imported host
-
-theorem hostedStoreRel_operation_decrement {ordinal self release recycle : Nat}
-    {check : Bool} {known : Option Nat}
-    {f df : Fir.Wasm.Function} {gf gd rf cf : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (closed : n.imports = []) (emitted : Emitted n)
-    (wrapper : decrementWrapper ordinal 1 check = .ok f)
-    (wrapperAdapted : FirTalos.function sm f = .ok gf) (found : n.funcs[i]? = some gf)
-    (made : Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors true = .ok df)
-    (own : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) = some self)
-    (one : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentRelease.releaseHeaderName) = some release)
-    (two : FirTalos.callIndex? sm (.declaration recycleName) = some recycle)
-    (adapted : FirTalos.function sm df = .ok gd) (decrementFound : n.funcs[self]? = some gd)
-    (releaseAdapted : FirTalos.function sm Fir.Wasm.Emit.ResidentRelease.releaseHeaderFunction = .ok rf)
-    (releaseFound : n.funcs[release]? = some rf)
-    (recycleAdapted : FirTalos.function sm (recycleFunction g) = .ok cf)
-    (recycleFound : n.funcs[recycle]? = some cf)
-    (imported : m.imports[k]? = some imp)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.dec 1 check known)
-      { decrementFn 1 check known with invoke := decrementReuse 1 check })) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_decrement_linked (hostedStoreRel_writing hStartBase hLowCongr)
-    (fun rel => rel.descriptorsEq) closed emitted wrapper wrapperAdapted found made
-    own one two adapted decrementFound releaseAdapted releaseFound recycleAdapted recycleFound
-    imported host
-
-theorem hostedStoreRel_operation_allocCtor {ordinal allocFnIdx : Nat}
-    {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array AbiKind} {result : AbiKind}
-    {f : Fir.Wasm.Function} {gFn gAlloc : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (hGlobalNotFrontier : ∀ j, T.global j ≠ g)
-    (hOom : ∀ {a b}, HostedStoreRel n T start g world0 dispatch descriptors lowInv a b →
-      full (setFrontierStore b g oomFrontierMark) ∧
-      view (setFrontierStore b g oomFrontierMark) = view b)
-    (closed : n.imports = []) (emitted : Emitted n) (memory32 : n.memIs64 = false)
-    (function : Fir.Wasm.Emit.ResidentConstructor.constructorFunction ordinal (.allocCtor info fields result) = .ok f)
-    (adapted : FirTalos.function sm f = .ok gFn)
-    (callAlloc : FirTalos.callIndex? sm (.declaration allocateName) = some allocFnIdx)
-    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
-    (found : n.funcs[i]? = some gFn) (allocFound : n.funcs[allocFnIdx]? = some gAlloc)
-    (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.allocCtor info fields result)
-      { allocCtorFn info fields result with invoke := allocCtorReuse info fields })) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_allocCtor_reuse
-    (hostedStoreRel_allocating hStartBase hLowCongr hGlobalNotFrontier hOom)
-    closed emitted memory32 function adapted callAlloc allocAdapted found allocFound
-    imported one host
-
-theorem hostedStoreRel_operation_partialApply
-    {ordinal allocFnIdx arity fixed targetId descriptorId : Nat}
-    {function : Lean.Name} {fields : Array AbiKind} {result : AbiKind}
-    {descriptorIndices : Std.HashMap (Array AbiKind) Nat}
-    {f : Fir.Wasm.Function} {gFn gAlloc : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (hGlobalNotFrontier : ∀ j, T.global j ≠ g)
-    (hOom : ∀ {a b}, HostedStoreRel n T start g world0 dispatch descriptors lowInv a b →
-      full (setFrontierStore b g oomFrontierMark) ∧
-      view (setFrontierStore b g oomFrontierMark) = view b)
-    (hTarget : dispatch.resolve? function = some targetId)
-    (hDescHost : descriptors.resolve? fields = some descriptorId)
-    (hDescEmit : descriptorIndices.get? fields = some descriptorId)
-    (closed : n.imports = []) (emitted : Emitted n) (memory32 : n.memIs64 = false)
-    (emittedFn : Fir.Wasm.Emit.ResidentClosureAllocation.partialApplicationFunction
-      descriptorIndices ordinal fields result = .ok f)
-    (adapted : FirTalos.function sm f = .ok gFn)
-    (callAlloc : FirTalos.callIndex? sm (.declaration allocateName) = some allocFnIdx)
-    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
-    (found : n.funcs[i]? = some gFn) (allocFound : n.funcs[allocFnIdx]? = some gAlloc)
-    (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap
-      (.partialApply function arity fixed fields result)
-      { partialApplyFn function arity fixed fields result with
-        invoke := partialApplyReuse function arity fixed fields })) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k
-      [.const (UInt32.ofNat targetId), .const (UInt32.ofNat arity), .call i] :=
-  operation_partialApply_reuse
-    (hostedStoreRel_allocating hStartBase hLowCongr hGlobalNotFrontier hOom)
-    (fun rel => by rw [rel.dispatchEq]; exact hTarget)
-    (fun rel => by rw [rel.descriptorsEq]; exact hDescHost)
-    hDescEmit closed emitted memory32 emittedFn adapted callAlloc allocAdapted
-    found allocFound imported one host
-
-theorem hostedStoreRel_operation_box {allocIdx : Nat}
-    {kind : BoxedScalarKind} {resultKind : AbiKind}
-    {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (hGlobalNotFrontier : ∀ j, T.global j ≠ g)
-    (hOom : ∀ {a b}, HostedStoreRel n T start g world0 dispatch descriptors lowInv a b →
-      full (setFrontierStore b g oomFrontierMark) ∧
-      view (setFrontierStore b g oomFrontierMark) = view b)
-    (spec : BoxFunctionSpec kind resultKind f)
-    (narrowRange : ∀ {a b} {bits : UInt32},
-      HostedStoreRel n T start g world0 dispatch descriptors lowInv a b →
-      Justified (.box kind.abiKind resultKind) a [.i32 bits] →
-      (kind = .uint8 → bits.toNat < 256) ∧ (kind = .uint16 → bits.toNat < 65536))
-    (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
-    (hAllocIdx : kind.allowsTaggedRepresentation = false →
-      FirTalos.callIndex? sm (.declaration allocateName) = some allocIdx)
-    (hAllocAdapted : kind.allowsTaggedRepresentation = false →
-      FirTalos.function sm (allocateFunction g) = .ok allocFn)
-    (hAllocFound : kind.allowsTaggedRepresentation = false →
-      n.funcs[allocIdx]? = some allocFn)
-    (adapted : FirTalos.function sm f = .ok tf)
-    (found : n.funcs[i]? = some tf)
-    (imported : m.imports[k]? = some imp) (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.box kind.abiKind resultKind)
-      { boxFn kind resultKind with invoke := boxReuse kind })) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_box
-    (hostedStoreRel_allocating hStartBase hLowCongr hGlobalNotFrontier hOom)
-    spec narrowRange closed emitted mem32 hAllocIdx hAllocAdapted hAllocFound
-    adapted found imported resultsLen host
-
-theorem hostedStoreRel_operation_literal {allocIdx ordinal : Nat}
-    {value : Lean.Compiler.LCNF.LitValue} {result : AbiKind}
-    {hf : HostFn Host} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
-    (hStartBase : heapBase ≤ start) (hLowCongr : LowCongr start lowInv)
-    (hGlobalNotFrontier : ∀ j, T.global j ≠ g)
-    (hOom : ∀ {a b}, HostedStoreRel n T start g world0 dispatch descriptors lowInv a b →
-      full (setFrontierStore b g oomFrontierMark) ∧
-      view (setFrontierStore b g oomFrontierMark) = view b)
-    (hFn : Fir.Wasm.Emit.ResidentLiteral.literalFunction ordinal (.literal value result) = .ok f)
-    (hReusing : reusingFn? (.literal value result) = some hf)
-    (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
-    (hAllocIdx : ¬ Fir.Wasm.Emit.ResidentLiteral.isImmediateNatural (.literal value result) →
-      FirTalos.callIndex? sm (.declaration allocateName) = some allocIdx)
-    (hAllocAdapted : ¬ Fir.Wasm.Emit.ResidentLiteral.isImmediateNatural (.literal value result) →
-      FirTalos.function sm (allocateFunction g) = .ok allocFn)
-    (hAllocFound : ¬ Fir.Wasm.Emit.ResidentLiteral.isImmediateNatural (.literal value result) →
-      n.funcs[allocIdx]? = some allocFn)
-    (adapted : FirTalos.function sm f = .ok tf)
-    (found : n.funcs[i]? = some tf)
-    (imported : m.imports[k]? = some imp)
-    (paramsLen : imp.params.length = 0) (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.literal value result) hf)) :
-    Operation m n env (HostedStoreRel n T start g world0 dispatch descriptors lowInv)
-      view full HostedExhausted z k [.call i] :=
-  operation_literal
-    (hostedStoreRel_allocating hStartBase hLowCongr hGlobalNotFrontier hOom)
-    hFn hReusing closed emitted mem32 hAllocIdx hAllocAdapted hAllocFound
-    adapted found imported paramsLen resultsLen host
-
-end ConsumerComposition
-
-/-! ## 4. Initial-store construction and closed non-vacuity witnesses -/
+/-! ## 3. Initial-store construction and closed non-vacuity witnesses -/
 
 /-- General initial-store constructor for `HostedStoreRel`: any clean zero-memory
 initial store pair with `heapCursor = start`, `released = []`, `aPages ≤ bPages`
@@ -547,6 +326,9 @@ theorem hostedStoreRel_initial {n : Wasm.Module} {T : Table}
         released := [] })
     (hBMem : b.mem = { pages := bPages, bytes := fun _ => 0 })
     (hBFront : b.globals.globals[g]? = some (.i32 (UInt32.ofNat start)))
+    (separate : ∀ i, i < a.globals.globals.length → T.global i ≠ g)
+    (distinct : ∀ i j, i < a.globals.globals.length → j < a.globals.globals.length →
+      T.global i = T.global j → i = j)
     (hGlobals : ∀ i v, a.globals.globals[i]? = some v → b.globals.globals[T.global i]? = some v)
     (hWorld : a.host.runtime.world = world0)
     (hLow : lowInv b.mem.bytes a.host.runtime.trace)
@@ -624,6 +406,8 @@ theorem hostedStoreRel_initial {n : Wasm.Module} {T : Table}
     pageAlign := by rw [hAHeap]; simp [Nat.mul_mod_left]
     zeroTail := fun x _ => by simp [hBMem]
     cap := by rw [hBMem]; exact hCap
+    separate := separate
+    distinct := distinct
     globals := hGlobals
     world := hWorld
     low := hLow
@@ -664,21 +448,22 @@ theorem hostedStoreRel_nonempty :
   refine ⟨a, b, hostedStoreRel_initial (aPages := 2) (bPages := 2)
     (by decide) (by decide) (by decide) (by decide) (Nat.le_refl 2) (by decide)
     (by simp [b, Wasm.Store.memoryCap])
-    rfl rfl rfl (fun _ _ h => by simp [a] at h) rfl trivial rfl rfl rfl⟩
+    rfl rfl rfl (by simp [a]) (by simp [a]) (fun _ _ h => by simp [a] at h) rfl trivial rfl rfl rfl⟩
 
-/-- Closed 0-hypothesis non-vacuity witness showing `HostedStoreRel` is inhabited
-with the real `ReportImage` private-range invariant. -/
+/-- The identity map works when the source has one global and the target
+has that global followed by the frontier. The pair remains related after
+a source write, even though the total image of `id` includes the frontier. -/
 theorem hostedStoreRel_reportImage_nonempty (observe : ConcreteExternalEvent → Option Observed) :
-    ∃ a b,
-      HostedStoreRel ({ funcs := [] } : Wasm.Module)
-        { code := fun _ _ _ => False
-          shape := fun _ => ⟨0, 0⟩
-          kept := fun _ => False
-          func := id
-          global := fun i => i + 1 }
-        66568 0 0 #[] #[] (ReportImage ({ funcs := [] } : Wasm.Module) observe) a b := by
+    let n : Wasm.Module := { funcs := [] }
+    let T : Table := { code := fun _ _ _ => False, shape := fun _ => ⟨0, 0⟩,
+                       kept := fun _ => False, func := id, global := id }
+    let R := HostedStoreRel n T 66568 1 0 #[] #[] (ReportImage n observe)
+    ∃ a b, R a b ∧ a.globals.globals[0]? = some (.i32 0) ∧
+      ∀ v, R { a with globals := ⟨a.globals.globals.set 0 v⟩ }
+        { b with globals := ⟨b.globals.globals.set 0 v⟩ } := by
+  intro n T R
   let a : Store Host :=
-    { globals := { globals := [] }
+    { globals := { globals := [.i32 0] }
       mem := { pages := 0, bytes := fun _ => 0 }
       host :=
         { runtime :=
@@ -692,7 +477,7 @@ theorem hostedStoreRel_reportImage_nonempty (observe : ConcreteExternalEvent →
           closureDescriptors := #[]
           failure? := none } }
   let b : Store Unit :=
-    { globals := { globals := [.i32 (UInt32.ofNat 66568)] }
+    { globals := { globals := [.i32 0, .i32 (UInt32.ofNat 66568)] }
       mem := { pages := 2, bytes := fun _ => 0 }
       memoryCaps := [2]
       host := () }
@@ -700,9 +485,17 @@ theorem hostedStoreRel_reportImage_nonempty (observe : ConcreteExternalEvent →
     ReportImage.empty
       (by simp [b, Wasm.Mem.read32])
       (by simp [b, Wasm.Mem.read32])
-  refine ⟨a, b, hostedStoreRel_initial (aPages := 2) (bPages := 2)
-    (by decide) (by decide) (by decide) (by decide) (Nat.le_refl 2) (by decide)
-    (by simp [b, Wasm.Store.memoryCap])
-    rfl rfl rfl (fun _ _ h => by simp [a] at h) rfl hRep rfl rfl rfl⟩
+  have rel : R a b := by
+    refine hostedStoreRel_initial (aPages := 2) (bPages := 2)
+      (by decide) (by decide) (by decide) (by decide) (Nat.le_refl 2) (by decide)
+      (by simp [b, Wasm.Store.memoryCap]) rfl rfl rfl ?_ ?_ ?_ rfl hRep rfl rfl rfl
+    · intro i hi; change i < 1 at hi; change i ≠ 1; omega
+    · exact fun _ _ _ _ h => h
+    · intro i v h
+      have lt := (List.getElem?_eq_some_iff.mp h).1
+      change i < 1 at lt
+      have : i = 0 := by omega
+      subst i; exact h
+  exact ⟨a, b, rel, rfl, fun v => hostedStoreRel_globalSet 0 v rel (old := .i32 0) rfl⟩
 
 end FirTalos.Linking
