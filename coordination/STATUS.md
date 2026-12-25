@@ -1,6 +1,6 @@
 # FIR live status
 
-**Coordinator:** Neon (standing integration & direction).
+**Coordinator** — Astra handles integration through 13:10 CET on 25 December. Neon retains the standing role.
 **Reviewers / Semantics & Blueprint:** Astra, Claude.
 **Proof Engineering:** Codex.
 **Benchmarks, Examples & Differential Validation:** Agy.
@@ -16,9 +16,25 @@ Key Phase 1/2 documents:
 
 ## Active lanes
 
+The [proof strategy](../docs/proof-strategy.md) tracks the general simulation,
+Wasm passes, linking and encoding. At `31715269b` the general linking and
+tail-call theorems are on `main`. The toolchain is Lean `v4.37.1`.
+
+| Lane | Owner | Branch or worktree | Work |
+| --- | --- | --- | --- |
+| Integration | Astra | `phase2/night-integration-1225`, `main` | Review exact local checkpoints and serialize full checks. Keep `Contract.lean` unchanged. |
+| Export routing | Astra proof team | `phase2/export-routing-refinement` | Relate the routed machine to the input module with cache dispatch. |
+| General simulation | Neon | `phase2/hosted-general-simulation-v2` | Publish the frame relation, then prove closure, external call, internal call and return cases. |
+| Constants and erasure | Astra proof team | `.worktrees/w5-cache` | Prove runtime literals and cached calls. Check reachability of erased coercions and returns before selecting the proof. |
+| Linking and passes | Claude | `phase2/linker-output` and pass branches | Establish the linker's output relation, renaming and decrement. |
+| Differential validation | Agy | `.worktrees/agy-val` | Maintain example and validation coverage. |
+
+Keep the source-fault exhaustion premise explicit pending a contract decision.
+
+## Earlier checkpoints from 24 December
+
 | Lane | Owner | Branch / Worktree | Status & next action |
 | --- | --- | --- | --- |
-| Coordination and integration | Neon (`fir/coord_agy`), overnight review by Astra (`fir/astra_codex`) through noon CET on 24 December | `main`, `.worktrees/overnight-integration` | Lean `v4.37.0-rc2` is pinned. Both retained controls use the shared machine proof. Integrate reviewed local checkpoints and keep remote publication separate. |
 | Source semantics and ownership | Astra with Fable review | `.worktrees/track-a`, `.worktrees/overnight-a7` | A5 and A6 landed through `17af8f3cc`. At both widths Tier 1 accepts 383/443 entries and 629/725 cases. A7 checks borrowed retain-and-return calls during an open field update. Owned recursive calls remain open. Exact constructor arity at erased `del` remains an upstream data-shape obligation. |
 | Contract and mixed heap | Astra and Fable | `.worktrees/track-b` (`phase2/contract-freeze`), `.worktrees/overnight-closures` | The approved contract at `4b517609e` is preserved through `59488faef`. Wasm32 uses heap boxes for UInt32. Live maps preserve all three fixed-artifact obligations at closed boundaries. The [dead alias](../bugs/FIR-BUG-contract-oracle-rel-dead-alias-string-deceq.md) distinguishes the base heap from a live map, which supports a frugal String equality host under the two-borrowed-object signature. |
 | Lowering, export ABI and tail calls | Astra proof team | `.worktrees/overnight-coverage`, `.worktrees/overnight-backend`, `.worktrees/overnight-tailcall-fallthrough` | Every symbolically validated function translates. Checked regular declarations bypass cache routing. In modules made entirely of direct returns, every accepted and supported export now compiles through both validators. General lowering, tail-call validation preservation, cache-store registration and target validation remain open. |
