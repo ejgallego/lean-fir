@@ -2,6 +2,7 @@ import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.BinaryModel
 import FirTalos.HostedScalarModule
 import FirTalos.Resident.FreeListsCode
+import FirTalos.Binary.LinkerAllocator
 
 /-!
 # Tier 3 binary pure-body bridge
@@ -2724,53 +2725,9 @@ private theorem reserveRange_preserves_pure
       have hCacheZero : m.cacheGlobalKinds.size = 0 := by
         simp [Fir.Wasm.Module.cacheGlobalKinds, hInit]
       have hFrontZero : frontier = 0 := by
-        unfold allocatorGlobals? at hAG
-        dsimp only [Bind.bind, Option.bind, Pure.pure, guard] at hAG
-        rw [hGlobSize, hCacheZero] at hAG
-        simp only [List.range_one, List.map_cons, List.map_nil, Nat.zero_add] at hAG
-        cases hAlloc : (m.functions.find? (·.name == ResidentAllocator.allocateName)).map (·.body) with
-        | none => simp [hAlloc] at hAG
-        | some allocBody =>
-          rw [hAlloc] at hAG
-          dsimp only at hAG
-          cases hFIdx : ([0].find?
-              (fun index => (ResidentAllocator.allocateFunction index).body == allocBody)) with
-          | none => simp [hFIdx] at hAG
-          | some frontIdx =>
-            rw [hFIdx] at hAG
-            dsimp only at hAG
-            have hEqIdx : frontIdx = 0 := by
-              simp only [List.find?_cons, List.find?_nil] at hFIdx
-              split at hFIdx <;> cases hFIdx; rfl
-            subst hEqIdx
-            cases hSetF : (Option.all (fun x => x == (ResidentAllocator.frontierFunction 0).body)
-                (Option.map (fun x => x.body)
-                  (Array.find? (fun x => x.name == (ResidentAllocator.frontierFunction 0).name) m.functions))) with
-            | false => simp [hSetF] at hAG
-            | true =>
-              simp only [hSetF, ↓reduceIte] at hAG
-              cases hSetSF : (Option.all (fun x => x == (ResidentAllocator.setFrontierFunction 0).body)
-                  (Option.map (fun x => x.body)
-                    (Array.find? (fun x => x.name == (ResidentAllocator.setFrontierFunction 0).name) m.functions))) with
-              | false => simp [hSetSF] at hAG
-              | true =>
-                simp only [hSetSF, ↓reduceIte] at hAG
-                cases hRew : (Option.all (fun x => x == (ResidentAllocator.rewindFunction 0).body)
-                    (Option.map (fun x => x.body)
-                      (Array.find? (fun x => x.name == (ResidentAllocator.rewindFunction 0).name) m.functions))) with
-                | true =>
-                  simp only [hRew, ↓reduceIte] at hAG
-                  cases hAG; rfl
-                | false =>
-                  simp only [hRew, Bool.false_eq_true, ↓reduceIte] at hAG
-                  cases hFl : ([0].find?
-                    (fun index => Option.all (fun x => x == (ResidentAllocator.cacheAwareRewindFunction 0 index).body)
-                      (Option.map (fun x => x.body)
-                        (Array.find? (fun x => x.name == (ResidentAllocator.cacheAwareRewindFunction 0 index).name) m.functions)))) with
-                  | none => simp [hFl] at hAG
-                  | some floor =>
-                    simp only [hFl] at hAG
-                    cases hAG; rfl
+        obtain ⟨i, small, eq⟩ := (FirTalos.Linker.allocatorGlobals_at hAG).own
+        dsimp only [AllocatorGlobals.frontier] at eq
+        omega
       -- Now trace the loop over `[0] ++ persistentFloor.toList`
       rw [hFrontZero, hCacheZero] at hLoop
       simp only [List.singleton_append, List.forIn_cons, Nat.sub_zero,
