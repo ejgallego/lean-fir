@@ -94,4 +94,6 @@ def forgetting : Bool → Wasm.HostFn Host → Wasm.HostFn Host
   | false, f => f
   | true, f => { f with invoke := fun store args => f.invoke { store with host := { store.host with blocks := [] } } args }
 
+@[simp] theorem forgetting_false (f : Wasm.HostFn Host) : forgetting false f = f := rfl
+
 end FirTalos.Concrete
