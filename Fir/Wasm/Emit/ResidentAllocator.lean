@@ -11,10 +11,16 @@ def setFrontierName : Name := `fir_heap_set_frontier
 def rewindName : Name := `fir_heap_rewind
 def allocateName : Name := `fir_heap_alloc
 def recycleName : Name := ResidentRuntime.releasedBlockRecyclerName
+def oomTrapName : Name := `fir_heap_oom
 def store8Name : Name := `fir_heap_store8
 def store16Name : Name := `fir_heap_store16
 def store32Name : Name := `fir_heap_store32
 def store64Name : Name := `fir_heap_store64
+
+/-- Frontier sentinel written immediately before an out-of-memory trap.
+Unaligned so further allocations fail, and maximal so `fir_heap_rewind` can
+restore any previously observed frontier. -/
+def oomFrontierMark : UInt32 := 0xFFFFFFFF
 
 def helperNames : Array Name := #[
   frontierName,
@@ -26,8 +32,9 @@ def helperNames : Array Name := #[
   store32Name,
   store64Name]
 
-/-- Public helpers plus the private release-to-allocator bridge. -/
-def installedFunctionNames : Array Name := helperNames.push recycleName
+/-- Public helpers plus the private release-to-allocator and OOM-trap bridges. -/
+def installedFunctionNames : Array Name :=
+  (helperNames.push recycleName).push oomTrapName
 
 private def requestedBytes : FVarId := ⟨`requestedBytes⟩
 private def address : FVarId := ⟨`address⟩
@@ -66,6 +73,27 @@ def minimumReusableAllocationBytes : Nat := headerBytes + 4
 
 private def trapWhenTrue (condition : List Instruction) : List Instruction :=
   condition ++ [.ifElse [.unreachable] []]
+
+/-- Mark the heap frontier with `oomFrontierMark` (`0xFFFFFFFF`) and trap when
+an allocation or size computation exceeds available Wasm32 memory. -/
+def oomWhenTrue (frontierIndex : Nat) (condition : List Instruction) :
+    List Instruction :=
+  condition ++ [.ifElse [
+    .i32Const .uint32 oomFrontierMark,
+    .globalSet frontierIndex .uint32,
+    .unreachable] []]
+
+/-- Shared private OOM trap helper for resident modules that do not own the
+frontier global index directly. -/
+def oomTrapFunction (frontierIndex : Nat) : Function := {
+  name := oomTrapName
+  params := #[]
+  results := #[]
+  locals := #[]
+  body := [
+    .i32Const .uint32 oomFrontierMark,
+    .globalSet frontierIndex .uint32,
+    .unreachable] }
 
 private def requireAligned (fvarId : FVarId) : List Instruction :=
   trapWhenTrue [
@@ -354,7 +382,7 @@ def allocateFunction (frontierIndex : Nat) : Function := {
       .localGet requestedBytes,
       .i32Add,
       .localSet allocationEnd] ++
-    trapWhenTrue [
+    oomWhenTrue frontierIndex [
       .localGet allocationEnd,
       .localGet current,
       .i32LtU] ++
@@ -370,7 +398,7 @@ def allocateFunction (frontierIndex : Nat) : Function := {
           .localGet currentPages,
           .i32Sub,
           .memoryGrow,
-          .localSet growResult] ++ trapWhenTrue [
+          .localSet growResult] ++ oomWhenTrue frontierIndex [
           .localGet growResult,
           .i32Const .uint32 4294967295,
           .i32Eq])
@@ -464,6 +492,7 @@ def functions (frontierIndex : Nat) : Array Function := #[
   rewindFunction frontierIndex,
   allocateFunction frontierIndex,
   recycleFunction frontierIndex,
+  oomTrapFunction frontierIndex,
   store8Function,
   store16Function,
   store32Function,
@@ -532,7 +561,7 @@ def manifest : Json :=
     ("freeListBuckets", freeListBucketCount),
     ("freeListLinkOffset", freeListLinkOffset),
     ("minimumReusableAllocationBytes", minimumReusableAllocationBytes),
-    ("privateEntries", Json.arr #[recycleName.toString]),
+    ("privateEntries", Json.arr #[recycleName.toString, oomTrapName.toString]),
     ("imports", Json.arr #[]),
     ("status", "generation-only; W6 allocator contract proof pending")]
 
@@ -546,5 +575,11 @@ def manifest : Json :=
 #guard minimumReusableAllocationBytes == 36
 #guard Fir.Wasm.validateModule allocatorModule |>.isOk
 #guard Fir.Wasm.Emit.encode allocatorModule |>.isOk
+#guard oomFrontierMark == 4294967295
+#guard (oomFrontierMark &&& 7) != 0
+#guard (oomTrapFunction 0).body == [
+  .i32Const .uint32 oomFrontierMark,
+  .globalSet 0 .uint32,
+  .unreachable]
 
 end Fir.Wasm.Emit.ResidentAllocator

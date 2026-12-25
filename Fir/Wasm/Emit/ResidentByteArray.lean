@@ -125,8 +125,7 @@ private def selectedInternalHelperNames (declarations : Array Name)
       declarations.contains `ByteArray.emptyWithCapacity ||
       declarations.contains `ByteArray.copySlice || needsMutation
   let needsNaturalDecode :=
-    declarations.contains `ByteArray.emptyWithCapacity ||
-      declarations.contains `ByteArray.copySlice ||
+    declarations.contains `ByteArray.copySlice ||
       declarations.contains `ByteArray.get
   let needsCheckedRead :=
     needsRead && usesInputValidator callValidation.input
@@ -203,6 +202,9 @@ private def trapWhenTrue (condition : List Instruction) : List Instruction :=
 
 private def trapUnlessTrue (condition : List Instruction) : List Instruction :=
   trapWhenTrue (condition ++ equalsConst .uint32 0)
+
+private def oomWhenTrue (condition : List Instruction) : List Instruction :=
+  condition ++ [.ifElse [.call (.declaration ResidentAllocator.oomTrapName)] []]
 
 private def load32 (object : FVarId) (offset : Nat) : List Instruction :=
   [.localGet object, .i32Load .uint32 (u32 offset)]
@@ -321,7 +323,11 @@ def allocateFunction : Function := {
   body := trapWhenTrue [
     .localGet capacityParam,
     .localGet sizeParam,
-    .i32LtU] ++ [
+    .i32LtU] ++
+    oomWhenTrue [
+      .i32Const .uint32 (u32 (UInt32.size - (headerBytes + target.heapAlignment))),
+      .localGet capacityParam,
+      .i32LtU] ++ [
     .localGet capacityParam,
     .call (.declaration expectedAllocationName),
     .localSet allocationLocal,
@@ -522,6 +528,48 @@ private def sizeFunctionFor (validation : InputValidation) : Function := {
 
 def sizeFunction : Function := sizeFunctionFor .checked
 
+private def requireLiveNatural (value : FVarId) : List Instruction :=
+  requireHeapAddress value ++
+  (load32 value headerFlagsOffset ++ equalsConst .uint32 liveFlag ++
+    [.ifElse
+      (trapWhenTrue (load32 value headerRefCountOffset ++
+        equalsConst .uint32 0))
+      (trapUnlessTrue (load32 value headerFlagsOffset ++
+          equalsConst .uint32 (persistentFlag + liveFlag)) ++
+        trapWhenTrue (load32 value headerRefCountOffset))]) ++
+  trapUnlessTrue (load32 value headerKindOffset ++
+    equalsConst .uint32 ObjectKind.natural.code) ++
+  trapUnlessTrue (load32 value headerAux0Offset ++
+    equalsConst .uint32 bigNaturalMarker) ++
+  trapWhenTrue (load32 value headerAux3Offset) ++
+  trapWhenTrue (load32 value headerAux1Offset ++ equalsConst .uint32 0)
+
+/-- Decode a requested ByteArray capacity Nat. Malformed Nats trap unmarked;
+valid Nats `≥ 2^32` (one-limb with nonzero high word or multi-limb) trap
+through `ResidentAllocator.oomTrapName`. -/
+private def decodeRequestedCapacity : List Instruction := [
+  .localGet capacityParam,
+  .i32Const .uint32 1,
+  .i32And,
+  .ifElse
+    [.localGet capacityParam,
+      .i32Const .uint32 1,
+      .i32ShrU,
+      .localSet capacityLocal]
+    (requireLiveNatural capacityParam ++
+      load32 capacityParam headerAux1Offset ++ equalsConst .uint32 1 ++ [
+      .ifElse
+        (trapUnlessTrue (load32 capacityParam headerAllocationBytesOffset ++
+            equalsConst .uint32 (u32 (headerBytes + naturalLimbBytes))) ++
+          load32 capacityParam (headerBytes + 4) ++ equalsConst .uint32 0 ++ [
+          .ifElse
+            (trapUnlessTrue ([
+              .i32Const .uint32 (u32 maxImmediatePayload)] ++
+              load32 capacityParam headerBytes ++ [.i32LtU]) ++
+              load32 capacityParam headerBytes ++ [.localSet capacityLocal])
+            [.call (.declaration ResidentAllocator.oomTrapName)]])
+        [.call (.declaration ResidentAllocator.oomTrapName)]])]
+
 def emptyWithCapacityFunction : Function := {
   name := externalName `ByteArray.emptyWithCapacity
   params := #[(capacityParam, .tobject)]
@@ -529,10 +577,7 @@ def emptyWithCapacityFunction : Function := {
   locals := #[(capacityLocal, .uint32), (addressLocal, .uint32),
     (rawLocal, .uint32), (savedScratchLocal, .uint32),
     (objectResultLocal, .object)]
-  body := [
-    .localGet capacityParam,
-    .call (.declaration decodeNatural32Name),
-    .localSet capacityLocal,
+  body := decodeRequestedCapacity ++ [
     .i32Const .uint32 0,
     .localGet capacityLocal,
     .call (.declaration allocateName),
@@ -823,7 +868,7 @@ private def prepareAppend (validation : InputValidation) : List Instruction :=
   .localGet appendCountLocal,
   .i32Add,
   .localSet newSizeLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet newSizeLocal,
     .localGet sizeLocal,
     .i32LtU] ++ [
@@ -838,7 +883,7 @@ private def prepareAppend (validation : InputValidation) : List Instruction :=
     .localGet newSizeLocal,
     .i32Add,
     .localSet newCapacityLocal] ++
-    trapWhenTrue [
+    oomWhenTrue [
       .localGet newCapacityLocal,
       .localGet newSizeLocal,
       .i32LtU])]
@@ -1061,7 +1106,7 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
     .localGet copyLengthLocal,
     .i32Add,
     .localSet endLocal] ++
-    trapWhenTrue [
+    oomWhenTrue [
       .localGet endLocal,
       .localGet destinationOffsetLocal,
       .i32LtU] ++ [
@@ -1086,7 +1131,7 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
         .localSet newCapacityLocal] [
         .localGet newSizeLocal,
         .localSet newCapacityLocal]] ++
-      trapWhenTrue [
+      oomWhenTrue [
         .localGet newCapacityLocal,
         .localGet newSizeLocal,
         .i32LtU]),
@@ -1307,7 +1352,8 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   unless module.memory == some ResidentRuntime.residentMemory do
     throw .incompatibleMemory
   unless module.functions.any (·.name == ResidentAllocator.allocateName) &&
-      module.functions.any (·.name == ResidentAllocator.recycleName) do
+      module.functions.any (·.name == ResidentAllocator.recycleName) &&
+      module.functions.any (·.name == ResidentAllocator.oomTrapName) do
     throw .missingAllocator
   if declarations.contains `ByteArray.emptyWithCapacity ||
       declarations.contains `ByteArray.copySlice ||
@@ -1563,7 +1609,7 @@ termination_by haystack.length
         .localGet newSizeLocal,
         .i32Add,
         .localSet newCapacityLocal] ++
-        trapWhenTrue [
+        oomWhenTrue [
           .localGet newCapacityLocal,
           .localGet newSizeLocal,
           .i32LtU])]) body
@@ -1585,7 +1631,7 @@ termination_by haystack.length
             .localSet newCapacityLocal] [
             .localGet newSizeLocal,
             .localSet newCapacityLocal]] ++
-          trapWhenTrue [
+          oomWhenTrue [
             .localGet newCapacityLocal,
             .localGet newSizeLocal,
             .i32LtU])]) function.body
@@ -1593,5 +1639,12 @@ termination_by haystack.length
 #guard sharedExactCapacity 1 == 1 && sharedExactCapacity 1 ≤ 2
 #guard sharedGrowthCapacity 2 == 4 && sharedGrowthCapacity 2 ≤ 2 * 2
 #guard sharedGrowthCapacity 11 == 22 && sharedGrowthCapacity 11 ≤ 2 * 11
+#guard #[allocateFunction.body, emptyWithCapacityFunction.body,
+    prepareAppend .checked, (copySliceFunctionFor .checked).body].all fun body =>
+  body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard !validateFunction.body.any
+  (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard !expectedAllocationFunction.body.any
+  (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
 
 end Fir.Wasm.Emit.ResidentByteArray

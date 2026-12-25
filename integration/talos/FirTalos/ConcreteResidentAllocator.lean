@@ -318,6 +318,14 @@ def trapWhenTrueSource (condition : List Fir.Wasm.Instruction) :
     List Fir.Wasm.Instruction :=
   condition ++ [.ifElse [.unreachable] []]
 
+/-- Public W6 spelling of the emitter's OOM-marking trap combinator. -/
+def oomWhenTrueSource (frontierIndex : Nat) (condition : List Fir.Wasm.Instruction) :
+    List Fir.Wasm.Instruction :=
+  condition ++ [.ifElse [
+    .i32Const .uint32 Fir.Wasm.Emit.ResidentAllocator.oomFrontierMark,
+    .globalSet frontierIndex .uint32,
+    .unreachable] []]
+
 /-- Public W6 spelling of the emitter's private alignment check. -/
 def requireAlignedSource (localId : Lean.FVarId) :
     List Fir.Wasm.Instruction :=
@@ -360,7 +368,7 @@ def allocateSourceSuffix (frontierIndex : Nat)
     .localGet requested,
     .i32Add,
     .localSet allocationEnd] ++
-  trapWhenTrueSource [
+  oomWhenTrueSource frontierIndex [
     .localGet allocationEnd,
     .localGet current,
     .i32LtU] ++
@@ -377,7 +385,7 @@ def allocateSourceSuffix (frontierIndex : Nat)
         .i32Sub,
         .memoryGrow,
         .localSet growResult] ++
-        trapWhenTrueSource [
+        oomWhenTrueSource frontierIndex [
           .localGet growResult,
           .i32Const .uint32 4294967295,
           .i32Eq])
@@ -411,6 +419,14 @@ theorem allocateFunction_shape (frontierIndex : Nat) :
 /-- Talos spelling of the resident allocator's checked-trap combinator. -/
 def trapWhenTrueProgram (condition : Wasm.Program) : Wasm.Program :=
   condition ++ [.iff 0 0 [.unreachable] []]
+
+/-- Talos spelling of the resident allocator's OOM-marking trap combinator. -/
+def oomWhenTrueProgram (frontierIndex : Nat) (condition : Wasm.Program) :
+    Wasm.Program :=
+  condition ++ [.iff 0 0 [
+    .const Fir.Wasm.Emit.ResidentAllocator.oomFrontierMark,
+    .globalSet frontierIndex,
+    .unreachable] []]
 
 /-- Talos spelling of the emitter's eight-byte alignment check. -/
 def requireAlignedProgram (localIndex : Nat) : Wasm.Program :=
@@ -655,7 +671,7 @@ def allocatePrefixProgram (frontierIndex : Nat) : Wasm.Program :=
 /-- Adapted bump-allocation suffix used when reuse search falls through. -/
 def allocateSuffixProgram (frontierIndex : Nat) : Wasm.Program :=
   [.localGet 1, .localGet 0, .add, .localSet 2] ++
-  trapWhenTrueProgram [.localGet 2, .localGet 1, .ltU] ++
+  oomWhenTrueProgram frontierIndex [.localGet 2, .localGet 1, .ltU] ++
   pagesForEndProgram 2 ++
   [.localSet 3,
     .memorySize,
@@ -669,7 +685,7 @@ def allocateSuffixProgram (frontierIndex : Nat) : Wasm.Program :=
         .sub,
         .memoryGrow,
         .localSet 5] ++
-        trapWhenTrueProgram [.localGet 5, .const 4294967295, .eq])
+        oomWhenTrueProgram frontierIndex [.localGet 5, .const 4294967295, .eq])
       [],
     .localGet 2,
     .globalSet frontierIndex,
@@ -788,7 +804,7 @@ theorem wp_allocateProgram_noGrow
     UInt32.not_lt.mpr noGrow
   unfold allocateProgram allocatePrefixProgram allocateSuffixProgram
     requireAlignedProgram pagesForEndProgram allocateEntry
-  simp only [trapWhenTrueProgram, List.cons_append, List.nil_append]
+  simp only [trapWhenTrueProgram, oomWhenTrueProgram, List.cons_append, List.nil_append]
   wp_run
   simp [requestedMinimum]
   apply Wasm.wp_iff_cons rfl
@@ -877,7 +893,7 @@ theorem wp_allocateProgram_grow
   simp [pagesForEndWord, UInt32.add_comm] at grow grown
   unfold allocateProgram allocatePrefixProgram allocateSuffixProgram
     requireAlignedProgram pagesForEndProgram allocateEntry
-  simp only [trapWhenTrueProgram, List.cons_append, List.nil_append]
+  simp only [trapWhenTrueProgram, oomWhenTrueProgram, List.cons_append, List.nil_append]
   wp_run
   simp [requestedMinimum]
   apply Wasm.wp_iff_cons rfl
@@ -1282,8 +1298,8 @@ theorem instructions_allocateFunction
         source.locals[3]!.1 source.locals[4]!.1) =
         .ok (allocateSuffixProgram frontierIndex) := by
     simp [allocateSourceSuffix, allocateSuffixProgram, source,
-      pagesForEndSource, trapWhenTrueSource, pagesForEndProgram,
-      trapWhenTrueProgram, FirTalos.instructions, FirTalos.instruction,
+      pagesForEndSource, oomWhenTrueSource, pagesForEndProgram,
+      oomWhenTrueProgram, FirTalos.instructions, FirTalos.instruction,
       requestedFound, currentFound, endFound, requiredPagesFound,
       currentPagesFound, growResultFound, Bind.bind, Except.bind, pure,
       Except.pure]

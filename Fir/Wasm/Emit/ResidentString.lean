@@ -219,6 +219,9 @@ private def trapWhenTrue (condition : List Instruction) : List Instruction :=
 private def trapUnlessTrue (condition : List Instruction) : List Instruction :=
   trapWhenTrue (condition ++ equalsConst .uint32 0)
 
+private def oomWhenTrue (condition : List Instruction) : List Instruction :=
+  condition ++ [.ifElse [.call (.declaration ResidentAllocator.oomTrapName)] []]
+
 private def load32 (object : FVarId) (offset : Nat) :
     List Instruction :=
   [.localGet object, .i32Load .uint32 (u32 offset)]
@@ -377,7 +380,11 @@ def allocateCapacityFunction : Function := {
   body := trapWhenTrue [
     .localGet capacityParam,
     .localGet byteCountParam,
-    .i32LtU] ++ [
+    .i32LtU] ++
+    oomWhenTrue [
+      .i32Const .uint32 (u32 (UInt32.size - (headerBytes + target.heapAlignment))),
+      .localGet capacityParam,
+      .i32LtU] ++ [
     .localGet capacityParam,
     .call (.declaration expectedAllocationName),
     .localSet allocationLocal,
@@ -683,7 +690,7 @@ private def checkedAdd (left right result : FVarId) : List Instruction := [
   .localGet right,
   .i32Add,
   .localSet result] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet result,
     .localGet left,
     .i32LtU]
@@ -1022,7 +1029,7 @@ private def selectGrowthCapacity : List Instruction := [
     .localGet totalLengthLocal,
     .i32Add,
     .localSet newCapacityLocal]] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet newCapacityLocal,
     .localGet totalLengthLocal,
     .i32LtU]
@@ -1130,7 +1137,7 @@ def pushnFunction : Function := {
     validateNatural countParam ++
     loadNaturalParts countParam ++
     ResidentRelease.checkedDecrementLocal countParam ++
-    trapWhenTrue [.localGet highLocal] ++ [
+    oomWhenTrue [.localGet highLocal] ++ [
     .localGet lowLocal] ++ equalsConst .uint32 0 ++ [
     .ifElse [.localGet sourceParam, .ret] []] ++
     receiveEncodedCodePoint ++ [
@@ -2062,7 +2069,7 @@ private def measureListChars : List Instruction := [
         .localGet widthLocal,
         .i32Add,
         .localSet extraLengthLocal] ++
-        trapWhenTrue [
+        oomWhenTrue [
           .localGet extraLengthLocal,
           .localGet totalLengthLocal,
           .i32LtU] ++ [
@@ -2328,7 +2335,8 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()
     | .error error => throw (.invalidInput error)
-  unless module.functions.any (·.name == ResidentAllocator.allocateName) do
+  unless module.functions.any (·.name == ResidentAllocator.allocateName) &&
+      module.functions.any (·.name == ResidentAllocator.oomTrapName) do
     throw .missingAllocator
   unless module.memory == some ResidentRuntime.residentMemory do
     throw .incompatibleMemory
@@ -2604,5 +2612,22 @@ theorem sharedStringAllocation_le (newSize capacity : Nat)
   .localSet reuseLocal,
   .i32Const .uint32 0,
   .localSet exclusiveLocal] [])
+
+private partial def instructionContains (target : Instruction) :
+    Instruction → Bool
+  | instruction@(.block _ body) | instruction@(.loop _ body) =>
+      instruction == target || body.any (instructionContains target)
+  | instruction@(.ifElse thenBody elseBody) =>
+      instruction == target || thenBody.any (instructionContains target) ||
+        elseBody.any (instructionContains target)
+  | instruction => instruction == target
+
+#guard #[allocateCapacityFunction.body, scaledCountFunction.body,
+    appendFunction.body, pushnFunction.body, ofListFunction.body].all fun body =>
+  body.any (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard !validateFunction.body.any
+  (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard !expectedAllocationFunction.body.any
+  (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
 
 end Fir.Wasm.Emit.ResidentString

@@ -918,6 +918,28 @@ export async function checkResidentArrays(bytes) {
     expectTrap(() => setBang(0, original, index, immediateNatural(1)),
       `checked Array.set! malformed index ${context}`);
   }
+  expect((exports.fir_heap_frontier() >>> 0) !== 0xffffffff,
+    "non-OOM Array validation traps must not mark frontier with 0xFFFFFFFF");
+
+  // Array size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
+  const multiLimbCap = allocateHeapNatural(exports, [0n, 1n]);
+  const savedOomFrontier = exports.fir_heap_frontier() >>> 0;
+  expectTrap(() => emptyWithCapacity(0, immediateNatural(0x40000000)),
+    "Array.emptyWithCapacity(2^30) byte-size overflow did not trap");
+  equal(exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "Array.emptyWithCapacity(2^30) OOM must mark frontier with 0xFFFFFFFF");
+  exports.fir_heap_rewind(savedOomFrontier);
+  equal(exports.fir_heap_frontier() >>> 0, savedOomFrontier,
+    "Array OOM rewind did not restore saved frontier");
+  expectTrap(() => emptyWithCapacity(0, multiLimbCap),
+    "Array.emptyWithCapacity(2^64) did not trap");
+  equal(exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "Array.emptyWithCapacity(2^64) OOM must mark frontier with 0xFFFFFFFF");
+  exports.fir_heap_rewind(savedOomFrontier);
+  const recoveredArray = emptyWithCapacity(0, immediateNatural(2));
+  equal(arrayState(exports.memory, recoveredArray).capacity, 2,
+    "Array allocation after OOM rewind failed");
+  release(recoveredArray);
 
   return "PASS zero-import resident arrays";
 }

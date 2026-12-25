@@ -1401,10 +1401,11 @@ private theorem noRuntimeCall_allocatorFunctions (frontierIndex : Nat) :
   intro f hf
   simp only [ResidentAllocator.functions, List.mem_toArray, List.mem_cons,
     List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     (apply noRuntimeCall_of_listBool; simp [ResidentAllocator.frontierFunction,
       ResidentAllocator.setFrontierFunction, ResidentAllocator.rewindFunction,
-      ResidentAllocator.allocateFunction, ResidentAllocator.store8Function,
+      ResidentAllocator.allocateFunction, ResidentAllocator.oomTrapFunction,
+      ResidentAllocator.oomWhenTrue, ResidentAllocator.store8Function,
       ResidentAllocator.store16Function, ResidentAllocator.store32Function,
       ResidentAllocator.store64Function, ResidentAllocator.recycleFunction,
       ResidentAllocator.clearFreeListsBody, trapWhenTrue, requireAligned,

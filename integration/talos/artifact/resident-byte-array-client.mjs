@@ -478,6 +478,29 @@ export async function checkResidentByteArray(bytes) {
     malformedArray + HEADER_BYTES, nat(256), true);
   expectTrap(() => exports.fir_ext_ByteArray_mk(malformedArray),
     "ByteArray.mk accepted an out-of-range UInt8 element");
+  expect((exports.fir_heap_frontier() >>> 0) !== 0xffffffff,
+    "non-OOM ByteArray trap must not mark frontier with 0xFFFFFFFF");
+
+  // ByteArray size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
+  const hugeCap32 = exports.fir_numeric_make_natural(0xffffffff, 0) >>> 0;
+  const hugeCap64 = exports.fir_numeric_make_natural(0, 1) >>> 0;
+  const savedOomFrontier = exports.fir_heap_frontier() >>> 0;
+  expectTrap(() => exports.fir_ext_ByteArray_emptyWithCapacity(hugeCap32),
+    "ByteArray.emptyWithCapacity(2^32 - 1) size overflow did not trap");
+  equal(exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "ByteArray.emptyWithCapacity(2^32 - 1) OOM must mark frontier with 0xFFFFFFFF");
+  exports.fir_heap_rewind(savedOomFrontier);
+  equal(exports.fir_heap_frontier() >>> 0, savedOomFrontier,
+    "ByteArray OOM rewind did not restore saved frontier");
+  expectTrap(() => exports.fir_ext_ByteArray_emptyWithCapacity(hugeCap64),
+    "ByteArray.emptyWithCapacity(2^32) did not trap");
+  equal(exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "ByteArray.emptyWithCapacity(2^32) OOM must mark frontier with 0xFFFFFFFF");
+  exports.fir_heap_rewind(savedOomFrontier);
+  const recoveredByteArray =
+    exports.fir_ext_ByteArray_emptyWithCapacity(nat(4)) >>> 0;
+  equal(decodeByteArray(exports, recoveredByteArray).capacity, 4,
+    "ByteArray allocation after OOM rewind failed");
 
   const frontier = exports.fir_heap_frontier() >>> 0;
   expect(frontier > 1024, "ByteArray checks did not advance the resident frontier");

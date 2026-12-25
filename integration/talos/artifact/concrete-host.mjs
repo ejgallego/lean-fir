@@ -288,6 +288,7 @@ export class ConcreteHost {
       this.view = new DataView(this.buffer);
     }
     const resident = unsigned32(this.residentFrontier.frontier());
+    if (resident === 0xffffffff) return;
     assert.ok(resident >= HEAP_BASE && resident % 8 === 0,
       `invalid resident heap frontier ${resident}`);
     assert.ok(Number.isInteger(this.heapCursor) &&
@@ -303,6 +304,7 @@ export class ConcreteHost {
 
   synchronizeResidentFrontierAfterImport() {
     if (this.residentFrontier === undefined) return;
+    if (unsigned32(this.residentFrontier.frontier()) === 0xffffffff) return;
     this.residentFrontier.setFrontier(this.heapCursor);
   }
 

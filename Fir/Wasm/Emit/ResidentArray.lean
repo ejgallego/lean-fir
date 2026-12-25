@@ -142,6 +142,9 @@ private def trapUnless (condition : List Instruction) : List Instruction :=
 private def trapWhenTrue (condition : List Instruction) : List Instruction :=
   condition ++ [.ifElse [.unreachable] []]
 
+private def oomWhenTrue (condition : List Instruction) : List Instruction :=
+  condition ++ [.ifElse [.call (.declaration ResidentAllocator.oomTrapName)] []]
+
 private def load32 (object : FVarId) (offset : Nat) : List Instruction :=
   [.localGet object, .i32Load .uint32 (u32 offset)]
 
@@ -449,7 +452,7 @@ private def allocationBytesBody : List Instruction := [
   .localGet capacityLocal,
   .i32Add,
   .localSet allocationBytesLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet allocationBytesLocal,
     .localGet capacityLocal,
     .i32LtU] ++ [
@@ -459,7 +462,7 @@ private def allocationBytesBody : List Instruction := [
   .localGet countLocal,
   .i32Add,
   .localSet allocationBytesLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet allocationBytesLocal,
     .localGet countLocal,
     .i32LtU] ++ [
@@ -469,7 +472,7 @@ private def allocationBytesBody : List Instruction := [
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
   .localSet allocationBytesLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet allocationBytesLocal,
     .localGet countLocal,
     .i32LtU] ++ [
@@ -483,22 +486,44 @@ private def allocationBytesBody : List Instruction := [
     .i32Const .uint32 4,
     .i32Add,
     .localSet allocationBytesLocal] ++
-    trapWhenTrue [
+    oomWhenTrue [
       .localGet allocationBytesLocal,
       .localGet countLocal,
       .i32LtU]) []]
 
-private def decodeCapacity : List Instruction := [
-  .localGet capacityParam,
-  .call (.declaration ResidentNumeric.validateNaturalName),
-  .localGet capacityParam,
-  .call (.declaration ResidentNumeric.naturalHighName),
-  .i32Const .uint32 0,
-  .i32Eq,
-  .ifElse [] [.unreachable],
-  .localGet capacityParam,
-  .call (.declaration ResidentNumeric.naturalLowName),
-  .localSet capacityLocal]
+/-- Decode a requested Array length/capacity Nat. Malformed Nats trap unmarked;
+valid Nats `≥ 2^32` (one-limb with nonzero high word or multi-limb) cannot fit
+in Wasm32 linear memory and trap through `ResidentAllocator.oomTrapName`. -/
+private def decodeAllocationCount (param destination : FVarId) :
+    List Instruction := [
+  .localGet param,
+  .i32Const .uint32 1,
+  .i32And,
+  .ifElse
+    (decodeTrustedNaturalIndex param destination)
+    (requireLiveObject param ++
+      trapUnless (load32 param headerKindOffset ++
+        equalsConst .uint32 ObjectKind.natural.code) ++
+      trapUnless (load32 param headerAux0Offset ++
+        equalsConst .uint32 bigNaturalMarker) ++
+      trapWhenTrue (load32 param headerAux3Offset) ++
+      trapWhenTrue (load32 param headerAux1Offset ++
+        equalsConst .uint32 0) ++
+      load32 param headerAux1Offset ++ equalsConst .uint32 1 ++ [
+      .ifElse
+        (trapUnless (load32 param headerAllocationBytesOffset ++
+            equalsConst .uint32 (u32 (headerBytes + naturalLimbBytes))) ++
+          load32 param (headerBytes + 4) ++ equalsConst .uint32 0 ++ [
+          .ifElse
+            (trapUnless ([
+              .i32Const .uint32 (u32 maxImmediatePayload)] ++
+              load32 param headerBytes ++ [.i32LtU]) ++
+              load32 param headerBytes ++ [.localSet destination])
+            [.call (.declaration ResidentAllocator.oomTrapName)]])
+        [.call (.declaration ResidentAllocator.oomTrapName)]])]
+
+private def decodeCapacity : List Instruction :=
+  decodeAllocationCount capacityParam capacityLocal
 
 def allocateEmptyFunction : Function := {
   name := allocateEmptyName
@@ -588,7 +613,7 @@ private def countInputList : List Instruction := [
         .i32Const .uint32 1,
         .i32Add,
         .localSet countLocal] ++
-        trapWhenTrue ([.localGet countLocal] ++ equalsConst .uint32 0) ++ [
+        oomWhenTrue ([.localGet countLocal] ++ equalsConst .uint32 0) ++ [
         .localGet listLocal,
         .i32Load .tobject
           (u32 (headerBytes + objectSlotBytes)),
@@ -1074,7 +1099,7 @@ private def growCapacityBody : List Instruction := [
   .i32Const .uint32 1,
   .i32Add,
   .localSet countLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet countLocal,
     .localGet capacityLocal,
     .i32LtU] ++ [
@@ -1082,7 +1107,7 @@ private def growCapacityBody : List Instruction := [
   .localGet countLocal,
   .i32Add,
   .localSet newCapacityLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet newCapacityLocal,
     .localGet countLocal,
     .i32LtU]
@@ -1092,7 +1117,7 @@ private def sharedPushCapacityBody : List Instruction := [
   .i32Const .uint32 1,
   .i32Add,
   .localSet countLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet countLocal,
     .localGet sizeLocal,
     .i32LtU] ++ [
@@ -1100,7 +1125,7 @@ private def sharedPushCapacityBody : List Instruction := [
   .localGet countLocal,
   .i32Add,
   .localSet newCapacityLocal] ++
-  trapWhenTrue [
+  oomWhenTrue [
     .localGet newCapacityLocal,
     .localGet countLocal,
     .i32LtU]
@@ -1805,7 +1830,7 @@ def replicateFunction : Function := {
     (countLocal, .uint32),
     (targetCursorLocal, .uint32), (allocationBytesLocal, .uint32),
     (savedScratchLocal, .uint32), (objectResultLocal, .object)]
-  body := decodeIndex ++ [
+  body := decodeAllocationCount indexParam indexLocal ++ [
     .localGet indexLocal,
     .localSet sizeLocal,
     .localGet indexLocal,
@@ -1943,7 +1968,8 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
     | .ok () => pure ()
     | .error error => throw (.invalidInput error)
   unless module.functions.any (·.name == ResidentAllocator.allocateName) &&
-      module.functions.any (·.name == ResidentAllocator.recycleName) do
+      module.functions.any (·.name == ResidentAllocator.recycleName) &&
+      module.functions.any (·.name == ResidentAllocator.oomTrapName) do
     throw .missingAllocator
   unless module.memory == some ResidentRuntime.residentMemory do
     throw .incompatibleMemory
@@ -2278,5 +2304,13 @@ theorem sharedPushCapacity_allocation_le (size : Nat) :
 #guard sharedCopyCapacity 0 == 0
 #guard sharedPushCapacity 1 == 4 && sharedPushCapacity 1 ≤ 2 * (1 + 1)
 #guard sharedPushCapacity 10 == 22 && sharedPushCapacity 10 ≤ 2 * (10 + 1)
+#guard #[allocationBytesBody, growCapacityBody, sharedPushCapacityBody,
+    emptyWithCapacityFunction.body, mkEmptyFunction.body,
+    replicateFunction.body, mkFunction.body].all fun body =>
+  body.any (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard !(requireArray arrayParam).any
+  (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
+#guard !(decodeProofNaturalIndex .checked indexParam indexLocal).any
+  (callSiteContains (.call (.declaration ResidentAllocator.oomTrapName)))
 
 end Fir.Wasm.Emit.ResidentArray

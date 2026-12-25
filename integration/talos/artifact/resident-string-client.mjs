@@ -419,6 +419,8 @@ export async function checkResidentString({
   new DataView(host.memory.buffer).setUint32(malformed + 16, 99, true);
   expectTrap(() => length(malformed),
     "malformed concrete String marker must trap");
+  assert.notEqual(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "non-OOM String validation traps must not mark frontier with 0xFFFFFFFF");
 
   if (instance.exports.resident_string_empty_literal !== undefined) {
     assert.equal(stringValue(host,
@@ -426,6 +428,29 @@ export async function checkResidentString({
     assert.equal(stringValue(host,
       exported(instance, "resident_string_unicode_literal")()), "λ\n");
   }
+
+  // String size-overflow OOM traps must mark frontier 0xFFFFFFFF and recover via rewind.
+  const oomSource1 = stringInput(host, "a");
+  const oomSource2 = stringInput(host, "a");
+  const oomCountHi = naturalInput(host, 0x100000000n);
+  const oomCountScaled = naturalInput(host, 0x40000000n);
+  const recoveryLeft = stringInput(host, "ok");
+  const recoveryRight = stringInput(host, "!");
+  const savedOomFrontier = instance.exports.fir_heap_frontier() >>> 0;
+  expectTrap(() => pushn(oomSource1, 0x61, oomCountHi),
+    "String.Internal.pushn(2^32) must trap OOM");
+  assert.equal(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "String.Internal.pushn(2^32) OOM must mark frontier with 0xFFFFFFFF");
+  instance.exports.fir_heap_rewind(savedOomFrontier);
+  assert.equal(instance.exports.fir_heap_frontier() >>> 0, savedOomFrontier,
+    "String OOM rewind did not restore saved frontier");
+  expectTrap(() => pushn(oomSource2, 0x1f4a9, oomCountScaled),
+    "String.Internal.pushn(2^30, 4-byte UTF-8) must trap OOM");
+  assert.equal(instance.exports.fir_heap_frontier() >>> 0, 0xffffffff,
+    "String.Internal.pushn scaled-width OOM must mark frontier with 0xFFFFFFFF");
+  instance.exports.fir_heap_rewind(savedOomFrontier);
+  assert.equal(stringValue(host, append(recoveryLeft, recoveryRight)), "ok!",
+    "String allocation after OOM rewind failed");
 
   return "PASS zero-import Wasm-resident UTF-8 String prettyM operations";
 }

@@ -32,6 +32,36 @@ function writeFreedHeader(memory, address, bytes) {
     view.setUint32(address + 4 * index, value, true));
 }
 
+function capSingleMemoryPages(bytes, maxPages) {
+  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const out = [...input.slice(0, 8)];
+  let offset = 8;
+  let patched = false;
+  while (offset < input.length) {
+    const sectionId = input[offset++];
+    let size = 0;
+    let shift = 0;
+    const sizeStart = offset;
+    while (true) {
+      const byte = input[offset++];
+      size |= (byte & 0x7f) << shift;
+      if ((byte & 0x80) === 0) break;
+      shift += 7;
+    }
+    const payload = input.slice(offset, offset + size);
+    offset += size;
+    if (sectionId === 5 && payload.length === 3 &&
+        payload[0] === 1 && payload[1] === 0 && payload[2] === 1) {
+      out.push(5, 4, 1, 1, 1, maxPages);
+      patched = true;
+    } else {
+      out.push(sectionId, ...input.slice(sizeStart, offset));
+    }
+  }
+  expect(patched, "failed to locate single-page memory section for OOM test");
+  return new Uint8Array(out);
+}
+
 export async function checkResidentAllocator(bytes) {
   expect(WebAssembly.validate(bytes),
     "resident allocator module failed WebAssembly validation");
@@ -77,10 +107,29 @@ export async function checkResidentAllocator(bytes) {
     expectTrap(() => allocate(bytes),
       `resident allocator accepted invalid allocation size ${bytes}`);
   }
+  equal(frontier() >>> 0, 1104,
+    "non-OOM invalid allocation size must not mark frontier with 0xFFFFFFFF");
+
+  // Address wrap-around OOM must mark frontier 0xFFFFFFFF and allow rewind recovery.
   expectTrap(() => allocate(0xfffffff8),
     "resident allocator accepted an overflowing allocation");
-  expect((frontier() >>> 0) === 1104,
-    "failed allocation changed the resident frontier");
+  equal(frontier() >>> 0, 0xffffffff,
+    "wrap-around OOM trap must mark resident frontier with 0xFFFFFFFF");
+  expectTrap(() => allocate(40),
+    "allocation after OOM mark without rewind must trap");
+  equal(frontier() >>> 0, 0xffffffff,
+    "post-OOM allocation trap must preserve 0xFFFFFFFF frontier mark");
+  expectTrap(() => setFrontier(1104),
+    "setFrontier must refuse to clear 0xFFFFFFFF OOM mark");
+  rewind(1104);
+  equal(frontier() >>> 0, 1104,
+    "rewind must recover from 0xFFFFFFFF OOM mark to saved frontier");
+  const recoveredWrap = allocate(40) >>> 0;
+  equal(recoveredWrap, 1104,
+    "allocation after OOM rewind must resume at saved frontier");
+  rewind(1104);
+  equal(frontier() >>> 0, 1104,
+    "failed allocation recovery did not restore baseline frontier");
 
   expectTrap(() => setFrontier(1023),
     "resident frontier setter accepted an address below heap base");
@@ -161,6 +210,42 @@ export async function checkResidentAllocator(bytes) {
   new DataView(reuse.memory.buffer).setUint32(noncanonical + 16, 1, true);
   expectTrap(() => reuseRecycle(noncanonical),
     "resident recycler accepted a noncanonical dead header");
+  expect((reuseFrontier() >>> 0) !== 0xffffffff,
+    "free-list / header corruption trap must not mark OOM frontier");
+
+  // End-to-end memory.grow failure recovery cycle on a 2-page-capped heap:
+  // fill heap -> OOM trap (frontier === 0xFFFFFFFF) -> rewind(saved) -> allocate again.
+  const cappedBytes = capSingleMemoryPages(bytes, 2);
+  expect(WebAssembly.validate(cappedBytes),
+    "2-page-capped resident allocator failed WebAssembly validation");
+  const cappedModule = new WebAssembly.Module(cappedBytes);
+  const { exports: oom } = await WebAssembly.instantiate(cappedModule, {});
+  const oomFrontier = exportedFunction({ exports: oom }, "fir_heap_frontier");
+  const oomAllocate = exportedFunction({ exports: oom }, "fir_heap_alloc");
+  const oomRewind = exportedFunction({ exports: oom }, "fir_heap_rewind");
+  const savedBeforeFill = oomAllocate(40) >>> 0;
+  equal(savedBeforeFill, 1024, "initial allocation on capped heap");
+  const savedFrontier = oomFrontier() >>> 0;
+  equal(savedFrontier, 1064, "saved frontier before filling capped heap");
+  let oomTrapped = false;
+  for (let step = 0; step < 64; step += 1) {
+    try {
+      oomAllocate(4096);
+    } catch (error) {
+      expect(error instanceof WebAssembly.RuntimeError,
+        `expected WebAssembly.RuntimeError on memory.grow OOM, got ${error}`);
+      oomTrapped = true;
+      break;
+    }
+  }
+  expect(oomTrapped, "filling 2-page-capped heap did not trigger memory.grow OOM trap");
+  equal(oomFrontier() >>> 0, 0xffffffff,
+    "memory.grow failure must mark frontier with 0xFFFFFFFF");
+  oomRewind(savedFrontier);
+  equal(oomFrontier() >>> 0, savedFrontier,
+    "fir_heap_rewind(saved) did not restore frontier after memory.grow OOM");
+  equal(oomAllocate(40) >>> 0, savedFrontier,
+    "allocation after memory.grow OOM rewind did not succeed at saved frontier");
 
   return "PASS zero-import Wasm-resident allocator, frontier, growth, and raw stores";
 }
