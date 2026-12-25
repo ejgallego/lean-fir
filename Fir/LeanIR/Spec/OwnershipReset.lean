@@ -99,6 +99,7 @@ theorem jumpPairAt {args : Array Arg} {scope : Scope a} {o : OpenSlots}
   have align : Aligned (dst ++ σ) (.code ⟨target.env, sc.joins, scope.result⟩ d.value) fr := by
     rw [res]; exact stack.align (sc := target) al
   apply ready
+  refine ⟨jumpInputs_of_check hit ops.1 (.inl pair),?_⟩
   intro _ p
   refine ⟨⟨dst ++ σ,o⟩,.control (.jump hit (extendArgs ops σ) bound
     ⟨align,?_,fun i mem => .inr ⟨stack.backed post i mem,saved i mem⟩⟩),?_⟩

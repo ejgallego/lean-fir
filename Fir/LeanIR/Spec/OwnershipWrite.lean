@@ -94,6 +94,8 @@ theorem fill (soft : tier = true) (store : ScalarStore body x) (rule : Filled a 
   intro base fr σ stack cont rt sc γ model eq res js i c b get old ex shape lay
   obtain ⟨d,fields,layout,tag,run⟩ := rule sc γ model eq rt i c b get old ex shape lay
   apply readyWith
+  refine withCheck_iff.mpr ⟨?_,?_⟩
+  · rcases store with ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> exact True.intro
   intro pre p
   have bound : d.tag ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag := by
     rcases tag with same | ok
@@ -170,6 +172,7 @@ theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ fund}
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
+  refine ⟨keptProducer_of_type ty (by simp),?_⟩
   intro pre p
   cases loc : v.loc? with
   | none =>

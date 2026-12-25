@@ -20,6 +20,40 @@ def Atomic (a : WordSize) (m : Module) (Γ : Context) (d : LCNF.LetDecl .impure)
   ∀ {base} (h : Heap a) (sc : Scope a) (γ σ : Locals a), Models base Γ γ → sc.env = env γ →
     ∃ g v, Leaf h sc (γ ++ σ) d.value g v ∧ LeafEffect m h g v ∧ HasType v t
 
+theorem HasType.erased_eq {v : Value a} (ok : HasType v t) (ty : t = .erased ∨ t = .void) :
+    v = .erased := by
+  unfold HasType checkedValue at ok
+  split at ok
+  · obtain ⟨_,_,eq⟩ := bind_ok ok
+    cases eq; rfl
+  · rcases ty with rfl | rfl <;> contradiction
+
+private theorem leaf_erased {h g : Heap a} {sc : Scope a} {γ : Locals a}
+    {r : LCNF.LetValue .impure} (rule : Leaf h sc γ r g .erased) : r = .erased := by
+  cases rule with
+  | erased => rfl
+  | @lit l _ _ run =>
+    cases l with
+    | nat n =>
+      by_cases b : n ≤ a.maxTaggedPayload <;>
+        simp [literal,b,tag,alloc,Bind.bind,Except.bind,pure,Except.pure] at run
+    | _ => cases run
+  | enum _ _ _ run => unfold tag at run; split at run <;> cases run
+  | box _ _ run =>
+    split at run
+    · obtain ⟨_,bound,eq⟩ := bind_ok run
+      cases eq
+      unfold tag at bound; split at bound <;> cases bound
+    · cases run
+
+theorem keptProducer_of_leaf {h g : Heap a} {sc : Scope a} {γ : Locals a} {v : Value a}
+    (rule : Leaf h sc γ d.value g v) (ty : ImpureType.ofExpr? d.type = some u)
+    (ck : HasType v u) : KeptProducer d := by
+  by_cases erase : u = .erased ∨ u = .void
+  · rw [ck.erased_eq erase] at rule
+    simp [KeptProducer,leaf_erased rule]
+  · exact keptProducer_of_type ty (not_or.mp erase)
+
 theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
     (rhs : Atomic a m Γ d t) (tail : Body R m result (bind Γ d t) k J) :
     Body R m result Γ (.let d k) J := by
@@ -30,6 +64,7 @@ theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
   have align : (boundScope sc d.fvarId v).env = env (⟨d.fvarId,v,.own 0⟩ :: γ) :=
     congrArg ((d.fvarId,v) :: ·) eq
   apply ready
+  refine ⟨keptProducer_of_leaf rule ty ck,?_⟩
   intro _ p
   refine ⟨cut ((⟨d.fvarId,v,.own 0⟩ :: γ) ++ σ),.data (.leaf rule ty ck effect
     (stack.dest post align) ?_),?_⟩
@@ -139,6 +174,7 @@ theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     congrArg ((d.fvarId,v) :: ·) (eq.trans same.symm)
   have next : Models (locals σ base).owned (bind Δ d .object) δ' := post.own _ rfl
   apply ready
+  refine ⟨keptProducer_of_type ty (by simp),?_⟩
   intro _ p
   refine ⟨cut (δ' ++ σ),.data (.ctor rhs ty ref layout size (extendArgs ops σ)
     (by simpa using all) (stack.dest next align) (locals δ (locals σ base).owned) ?_ ?_),?_⟩

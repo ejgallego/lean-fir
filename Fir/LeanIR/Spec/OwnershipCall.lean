@@ -243,6 +243,7 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
       · rw [(splitRoots δ σ base).1]; exact own
   obtain ⟨inputs,perm⟩ := pass.edge (locals (δ ++ σ) base)
   apply soon
+  refine ⟨by simp [KeptProducer,rhs],?_⟩
   intro _ p
   refine ⟨cut (δ ++ σ),.control (.send rhs ty (extendArgs ops σ)
     ⟨saved.aligned,?_⟩),?_⟩

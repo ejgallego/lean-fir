@@ -62,6 +62,7 @@ theorem before {s : State a} {src dst : Cut a} (soft : tier = true)
       Permissions s.rt.heap dst.slots (s.roots m (locals dst.vars base)))
     (tail : Ready R m base s dst) : Ready R m base s src := by
   apply soonWith
+  refine withCheck_iff.mpr ⟨tail.represented,?_⟩
   intro pre p
   have maint := ghost.preserves pre.heap.maintained
   have mid : Owned m s dst.vars dst.slots base :=
@@ -151,7 +152,23 @@ theorem transfer {ls : LoanState} (soft : tier = true) (params : d.params = #[to
     have rc := (ok.account.atCell old h.1.1.1).2
     simp [ValidRC,h.1.1.2,h.1.2,h.2,Roots.shares,count] at rc
     omega
+  have rx : Reads x v dst := .there diff read
+  have ry : Reads y w dst := .here (by decide)
+  have ops : Operands dst scope #[.fvar x,.fvar y] #[v,w] := by
+    refine ⟨?_,?_⟩
+    · rw [Array.mapM_eq_mapM_toList]
+      simp [Scope.arg,(operand rx al').lookup,(operand ry al').lookup,w,List.mapM_cons,
+        Bind.bind,Except.bind,pure,Except.pure]; rfl
+    · intro a mem; simp at mem; rcases mem with rfl | rfl
+      · exact ⟨_,rx⟩
+      · exact ⟨_,ry⟩
+  have hit : scope.joins.lookup d.fvarId = some ⟨d,sc.env,sc.joins⟩ := by
+    simp [scope,boundScope,extendJoin]
+  have pair : Inputs d.params.toList [v,w] := by
+    rw [params]
+    exact .cons tokenTy rfl (.cons flagTy rfl .nil)
   apply soonWith
+  refine ⟨jumpInputs_of_check hit ops.1 (.inl pair),?_⟩
   intro pre p
   have maint := prep.preserves pre.heap.maintained
   have absent := separate maint
@@ -159,23 +176,14 @@ theorem transfer {ls : LoanState} (soft : tier = true) (params : d.params = #[to
     unfold r
     rw [codeRoots,stack.saved,(splitRoots dst σ base).2]
     exact fun mem => absent ((List.mem_append.mp mem).elim (model'.loans i) (stack.loans i))
-  have rx : Reads x v dst := .there diff read
-  have ry : Reads y w dst := .here (by decide)
   refine ready_step (before (m := m) (base := base) (s := ⟨.code scope (Reset.send d.fvarId x y true),fr,rt⟩) (src := cut ((⟨y,w,.own 0⟩::γ) ++ σ))
     (dst := ⟨dst ++ σ,mask i js⟩) soft prep (stack.align al')
     (fun ok => rights ok old exclusive obj valid positive noLoan (stack.backed model'))
     (jumpPairAt (scope := scope) (fast := true) (v := v) params tokenTy flagTy stack final (al.trans same'.symm)
-      rfl (by simp [scope,boundScope,extendJoin]) ?_ rfl ?_ move
+      rfl hit ?_ rfl ops move
       (tail stack cont rt sc η i final (al.trans same'.symm) res captured))) pre p
   · intro l mem n
     have ne : l ≠ i := by intro eq; subst l; contradiction
     simp [mask,beq_eq_false_iff_ne.mpr ne]
-  · refine ⟨?_,?_⟩
-    · rw [Array.mapM_eq_mapM_toList]
-      simp [Scope.arg,(operand rx al').lookup,(operand ry al').lookup,w,List.mapM_cons,
-        Bind.bind,Except.bind,pure,Except.pure]; rfl
-    · intro a mem; simp at mem; rcases mem with rfl | rfl
-      · exact ⟨_,rx⟩
-      · exact ⟨_,ry⟩
 
 end Fir.LeanIR.Spec.RC.Fields

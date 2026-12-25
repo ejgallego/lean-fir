@@ -118,6 +118,7 @@ theorem scalar {stp : ScalarType}
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
+  refine ⟨keptProducer_of_type ty (by simp),?_⟩
   intro pre p
   by_cases ok : ReadShape rt.heap v (.scalar stp) d.value
   · obtain ⟨w,val,run⟩ := scalar_run (m := m) (p := p) (fr := fr) (k := k) rhs ty op.lookup ok
@@ -144,6 +145,7 @@ theorem projectAt {fund} (soft : tier = true) (rhs : d.value = .oproj i x)
     Ready R m base ⟨.code sc (.let d k),fr,rt⟩ (cut (γ ++ σ)) := by
   have op := operand read eq
   apply readyWith
+  refine ⟨keptProducer_of_type ty small,?_⟩
   intro pre p
   by_cases ok : ReadShape rt.heap v t d.value
   · rw [rhs] at ok

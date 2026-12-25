@@ -1119,10 +1119,10 @@ structure EntryArgs (m : Module) (entry : Name) (xs : Array (Value a))
   params : ∃ d, m.program.findDecl? entry = some d ∧ RC.Inputs d.params.toList xs.toList
   held : ∀ i ∈ (Roots.arguments {owned := base} m entry xs).borrowed, i ∈ base
 
-theorem certified_sound {tier : Bool} (checked : checkWith tier a m entry = .ok ())
+theorem certified_ready {tier : Bool} (checked : checkWith tier a m entry = .ok ())
     (args : EntryArgs m entry xs base) (rt : Runtime a) :
-    m.WF a ∧ ∃ inv : State a → Cut a → Prop, RC.Rules tier m inv base ∧
-      inv (start m entry xs rt) (RC.cut []) := by
+    m.WF a ∧ ∃ R : RC.Assumptions a tier, RC.Rules tier m (RC.Ready R m base) base ∧
+      RC.Ready R m base (start m entry xs rt) (RC.cut []) := by
   unfold checkWith at checked
   split at checked
   · contradiction
@@ -1134,7 +1134,7 @@ theorem certified_sound {tier : Bool} (checked : checkWith tier a m entry = .ok 
       obtain ⟨init,d,R,found,call,rules⟩ := proof.down
       obtain ⟨d',e,inputs⟩ := args.params
       rw [found] at e; cases e
-      refine ⟨wf,_,rules base,?_⟩
+      refine ⟨wf,R,rules base,?_⟩
       rw [start,init]
       apply RC.ready
       intro _ p
@@ -1146,6 +1146,13 @@ theorem certified_sound {tier : Bool} (checked : checkWith tier a m entry = .ok 
       have h := args.held
       rw [RC.actual_roots found] at h
       exact h
+
+theorem certified_sound {tier : Bool} (checked : checkWith tier a m entry = .ok ())
+    (args : EntryArgs m entry xs base) (rt : Runtime a) :
+    m.WF a ∧ ∃ inv : State a → Cut a → Prop, RC.Rules tier m inv base ∧
+      inv (start m entry xs rt) (RC.cut []) := by
+  obtain ⟨wf,R,rules,here⟩ := certified_ready checked args rt
+  exact ⟨wf,RC.Ready R m base,rules,here⟩
 
 theorem checkOwnership_sound (checked : checkOwnership a m entry = .ok ())
     (args : EntryArgs m entry xs base) (rt : Runtime a) :
@@ -1187,6 +1194,7 @@ The last implication identifies the only possible source of UB. -/
 structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a)
     (startState : State a) (base : List Location) (g : Nat → Cut a) : Prop where
   initial : g 0 = RC.cut []
+  represented : ∀ n s, atTime m p o startState n = .inr s → RC.Represented s
   owned : ∀ n s, atTime m p o startState n = .inr s →
     Owned m s (g n).vars (g n).slots base
   stepUse : ∀ n s, atTime m p o startState n = .inr s → ∀ next, step m p o s = .inr next →
@@ -1202,7 +1210,8 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
     ∃ inv : State a → Cut a → Prop, RC.Rules true m inv base ∧
       ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g ∧
         ∀ n s, atTime m p o (start m entry xs rt) n = .inr s → inv s (g n) := by
-  obtain ⟨wf,inv,rules,here⟩ := certified_sound (tier := true) checked args rt
+  obtain ⟨wf,R,rules,here⟩ := certified_ready (tier := true) checked args rt
+  let inv := RC.Ready R m base
   let initial : Cut a := RC.cut []
   let atN := atTime m p o (start m entry xs rt)
   let valid := fun n (c : Cut a) => ∀ s, atN n = .inr s → inv s c ∧ Owned m s c.vars c.slots base
@@ -1242,7 +1251,8 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
   let seq : ∀ n, {c // valid n c} := Nat.rec (motive := fun n => {c // valid n c})
     ⟨initial,zero⟩ (fun n c => (extend n c).choose)
   exact ⟨inv,rules,fun n => (seq n).val,
-    ⟨rfl,fun n s e => ((seq n).property s e).2,
+    ⟨rfl,fun n s e => ((seq n).property s e).1.represented,
+     fun n s e => ((seq n).property s e).2,
      fun n s e => ((extend n (seq n)).choose_spec s e).1,
      fun n s e => ((extend n (seq n)).choose_spec s e).2⟩,
     fun n s e => ((seq n).property s e).1⟩

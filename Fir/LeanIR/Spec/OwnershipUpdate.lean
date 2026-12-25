@@ -111,6 +111,7 @@ theorem immediate (soft : tier = true)
   have align : (boundScope sc e.fvarId v).env = env (⟨e.fvarId,v,.own 0⟩ :: γ) :=
     congrArg ((e.fvarId,v) :: ·) eq
   apply readyWith
+  refine ⟨keptProducer_of_leaf rule ty ck,?_⟩
   intro pre p
   refine advanceTo (dst := ⟨(⟨e.fvarId,v,.own 0⟩ :: γ) ++ σ,mask i js⟩)
     (next := ⟨.code (boundScope sc e.fvarId v) k,fr,rt⟩) soft ?_ (stack.align align) ?_
@@ -340,6 +341,7 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
     rw [(splitRoots δ σ base).1] at perm
     exact perm.trans move.symm
   apply ready
+  refine ⟨by simp [KeptProducer,rhs],?_⟩
   intro pre p
   have one (ne : js ≠ []) : (codeRoots m fr (δ ++ σ) base).owned.count i ≤ 1 := by
     obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js ne

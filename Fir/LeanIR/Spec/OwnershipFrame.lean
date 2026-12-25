@@ -106,12 +106,14 @@ theorem returnAt (o : OpenSlots) (get : access .spend x Γ = some (t,Δ))
   obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
   case inr =>
     apply readyWith
+    refine ⟨returnFixed_of_check res op.lookup (.inr bad),?_⟩
     intro pre p
     exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
       fun oracle next h => by
         simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
   have check : checkedValue v result = .ok v := val
   apply ready
+  refine ⟨returnFixed_of_check res op.lookup (.inl val),?_⟩
   intro _ p
   refine ⟨⟨σ,o⟩,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
     (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩
@@ -272,6 +274,7 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     rw [(splitRoots δ σ base).1] at perm
     exact perm.trans move.symm
   apply soon
+  refine ⟨by simp [KeptProducer,rhs],?_⟩
   intro pre p
   have one (ne : js ≠ []) : (codeRoots m fr (δ ++ σ) base).owned.count i ≤ 1 := by
     obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js ne

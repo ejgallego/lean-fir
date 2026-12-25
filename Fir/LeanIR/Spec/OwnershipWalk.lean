@@ -236,12 +236,14 @@ theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t resu
   obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
   case inr =>
     apply readyWith
+    refine ⟨returnFixed_of_check res op.lookup (.inr bad),?_⟩
     intro pre p
     exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
       fun o next h => by
         simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
   have check : checkedValue v result = .ok v := val
   apply ready
+  refine ⟨returnFixed_of_check res op.lookup (.inl val),?_⟩
   intro _ p
   refine ⟨cut σ,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
     (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩
@@ -275,12 +277,14 @@ theorem retSimple (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier 
   obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
   case inr =>
     apply readyWith
+    refine ⟨returnFixed_of_check res op.lookup (.inr bad),?_⟩
     intro pre p
     exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
       fun o next h => by
         simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
   have check : checkedValue v result = .ok v := val
   apply ready
+  refine ⟨returnFixed_of_check res op.lookup (.inl val),?_⟩
   intro _ p
   refine ⟨⟨σ,o⟩,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
     (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩
@@ -315,6 +319,7 @@ theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
+  refine ⟨keptProducer_of_type ty (by simp),?_⟩
   intro pre p
   by_cases ok : ReadShape rt.heap v (.scalar stp) e.value
   · obtain ⟨w,val,run⟩ := scalar_run (m := m) (p := p) (fr := fr) (k := k) rhs ty op.lookup ok
@@ -446,6 +451,7 @@ theorem atom (ty : ImpureType.ofExpr? e.type = some u) (fit : fits t u)
     | immediate _ => exact sameHeap
     | @fresh obj _ _ => exact sameHeap.trans (RootFrame.push rt.heap {object := obj} anchor)
   apply ready
+  refine ⟨keptProducer_of_leaf rule ty ck,?_⟩
   intro _ p
   refine ⟨cut ((⟨e.fvarId,v,.own 0⟩ :: γ) ++ σ),.data (.leaf rule ty ck effect
     (dest stack post align root more) ?_),?_⟩
@@ -730,6 +736,7 @@ theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
           simp only [lentArgs,Array.all_eq_true_iff_forall_mem] at hs
           exact hs (.fvar x) (by simpa using hx)
   apply soon
+  refine ⟨by simp [KeptProducer,rhs],?_⟩
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.send rhs ty (extendArgs ops σ) ⟨saved.aligned,?_⟩),?_⟩
   · simp only [atCut,State.roots,saved.saved,actual_roots found,codeRoots,stack.saved]
@@ -914,7 +921,9 @@ theorem sound (found : m.program.findDecl? f = some d)
       rw [borrowedOnly _ _ _ all] at back
       exact fun _ h => back _ (List.mem_append_left _ h))
   refine ⟨Ready P m base,?_,first⟩
-  intro s c here pre p
+  intro s c here
+  refine withCheck_iff.mpr ⟨here.represented,?_⟩
+  intro pre p
   obtain ⟨dst,rule,tail⟩ := ready_step here pre p
   refine ⟨dst,rule,?_⟩
   intro o adm next act

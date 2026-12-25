@@ -17,12 +17,86 @@ def Steps (tier : Bool) (m : Module) (base : List Location) (later : State a →
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
       ∀ next, step m p o s = .inr next → later next dst
 
+/-- The ownership checker rejects an erased destination for these producers.
+A value read from a field, for example, must already have the representation
+used by the continuation. -/
+def KeptProducer (d : LCNF.LetDecl .impure) : Prop :=
+  match d.value with
+  | .lit _ | .ctor .. | .box .. | .oproj .. =>
+      ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void
+  | _ => True
+
+theorem keptProducer_of_type {d : LCNF.LetDecl .impure}
+    (ty : ImpureType.ofExpr? d.type = some t) (kept : t ≠ .erased ∧ t ≠ .void) :
+    KeptProducer d := by
+  have all : ∀ u, ImpureType.ofExpr? d.type = some u → u ≠ .erased ∧ u ≠ .void := by
+    intro u h
+    cases ty.symm.trans h
+    exact kept
+  unfold KeptProducer
+  cases d.value <;> first | exact all | trivial
+
+/-- On a successful return, `checkedValue` preserves the local. A failing
+representation guard has no successful outcome to preserve. -/
+def ReturnFixed (sc : Scope a) (x : FVarId) : Prop :=
+  ∀ t v w, sc.result = some t → sc.get x = .ok v → checkedValue v t = .ok w → w = v
+
+theorem returnFixed_of_check {v : Value a} (res : sc.result = some t)
+    (get : sc.get x = .ok v) (ok : HasType v t ∨ checkedValue v t = .error .invalid) :
+    ReturnFixed sc x := by
+  intro u w w' ur wr h
+  cases res.symm.trans ur
+  cases get.symm.trans wr
+  rcases ok with val | bad
+  · exact Except.ok.inj (h.symm.trans val)
+  · rw [bad] at h; contradiction
+
+/-- The actual arguments of a successful jump already satisfy the original
+parameter types, including erased parameters. -/
+def JumpInputs (sc : Scope a) (j : FVarId) (args : Array Arg) : Prop :=
+  ∀ (jc : Join a) vs e, sc.joins.lookup j = some jc → args.mapM sc.arg = .ok vs →
+    bindParams jc.env jc.decl.params vs = .ok e → Inputs jc.decl.params.toList vs.toList
+
+theorem jumpInputs_of_check {j : FVarId} {args : Array Arg}
+    {jc : Join a} {vs : Array (Value a)}
+    (found : sc.joins.lookup j = some jc) (values : args.mapM sc.arg = .ok vs)
+    (ok : Inputs jc.decl.params.toList vs.toList ∨ Mismatch jc.decl.params.toList vs.toList) :
+    JumpInputs sc j args := by
+  intro k ws e fk fw bind
+  cases found.symm.trans fk
+  cases values.symm.trans fw
+  rcases ok with good | mismatch
+  · exact good
+  · rw [mismatch.bindAt] at bind; contradiction
+
+/-- Only the binding instructions need an additional fact. Keep that fact
+with the checker derivation, independently of the ownership and fault rules
+which permit a broader set of machine steps. -/
+def bindingCheck : Control a → Option Prop
+  | .code _ (.let d _) => some (KeptProducer d)
+  | .code sc (.return x) => some (ReturnFixed sc x)
+  | .code sc (.jmp j args) => some (JumpInputs sc j args)
+  | _ => none
+
+def Represented (s : State a) : Prop := (bindingCheck s.control).getD True
+
+/-- Ask for the checker fact at the corresponding introduction sites.
+For all other instructions this reduces to the original step proof. -/
+def WithCheck (s : State a) (P : Prop) : Prop :=
+  match bindingCheck s.control with
+  | some check => check ∧ P
+  | none => P
+
+theorem withCheck_iff {P : Prop} : WithCheck s P ↔ Represented s ∧ P := by
+  unfold WithCheck Represented
+  cases bindingCheck s.control <;> simp
+
 /-- States that are safe assuming R after at least one step. With R empty
 this is membership in a WellOwned invariant. Assumptions close recursion. -/
 def Ready (R : Assumptions a tier) (m : Module) (base : List Location)
     (s : State a) (c : Cut a) : Prop :=
   ∃ inv : State a → Cut a → Prop,
-    (∀ s c, inv s c → Steps tier m base (fun t d => inv t d ∨ R base t d) s c) ∧ inv s c
+    (∀ s c, inv s c → WithCheck s (Steps tier m base (fun t d => inv t d ∨ R base t d) s c)) ∧ inv s c
 
 abbrev Soon (R : Assumptions a tier) (m : Module) (base : List Location)
     (s : State a) (c : Cut a) : Prop := Ready R m base s c ∨ R base s c
@@ -30,21 +104,31 @@ abbrev Soon (R : Assumptions a tier) (m : Module) (base : List Location)
 theorem ready_step (here : Ready R m base s c) : Steps tier m base (Soon R m base) s c := by
   obtain ⟨inv,rules,here⟩ := here
   intro pre p
-  obtain ⟨dst,rule,more⟩ := rules s c here pre p
+  obtain ⟨dst,rule,more⟩ := (withCheck_iff.mp (rules s c here)).2 pre p
   exact ⟨dst,rule,fun o adm next e => (more o adm next e).imp (fun h => ⟨inv,rules,h⟩) id⟩
 
-theorem soonWith (h : Steps tier m base (Soon R m base) s c) : Ready R m base s c := by
+theorem Ready.represented (here : Ready R m base s c) : Represented s := by
+  obtain ⟨inv,rules,here⟩ := here
+  exact (withCheck_iff.mp (rules s c here)).1
+
+theorem soonWith (h : WithCheck s (Steps tier m base (Soon R m base) s c)) :
+    Ready R m base s c := by
   refine ⟨fun st src => (st = s ∧ src = c) ∨ Ready R m base st src,?_,.inl ⟨rfl,rfl⟩⟩
-  intro st src here pre p
-  have plan : Steps tier m base (Soon R m base) st src := by
+  intro st src here
+  have plan : Represented st ∧ Steps tier m base (Soon R m base) st src := by
     rcases here with ⟨rfl,rfl⟩ | valid
-    · exact h
-    · exact ready_step valid
-  obtain ⟨dst,rule,next⟩ := plan pre p
+    · exact withCheck_iff.mp h
+    · exact ⟨valid.represented,ready_step valid⟩
+  refine withCheck_iff.mpr ⟨plan.1,?_⟩
+  intro pre p
+  obtain ⟨dst,rule,next⟩ := plan.2 pre p
   exact ⟨dst,rule,fun o adm st e => (next o adm st e).imp .inr id⟩
 
-theorem readyWith (h : Steps tier m base (Ready R m base) s c) : Ready R m base s c :=
-  soonWith fun pre p => let ⟨d,rule,next⟩ := h pre p; ⟨d,rule,fun o adm st e => .inl (next o adm st e)⟩
+theorem readyWith (h : WithCheck s (Steps tier m base (Ready R m base) s c)) :
+    Ready R m base s c := by
+  obtain ⟨checked,h⟩ := withCheck_iff.mp h
+  exact soonWith (withCheck_iff.mpr ⟨checked,fun pre p =>
+    let ⟨d,rule,next⟩ := h pre p; ⟨d,rule,fun o adm st e => .inl (next o adm st e)⟩⟩)
 
 def Plain (m : Module) (base : List Location) (later : State a → Cut a → Prop)
     (s : State a) (c : Cut a) : Prop :=
@@ -52,17 +136,26 @@ def Plain (m : Module) (base : List Location) (later : State a → Cut a → Pro
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
       ∀ next, step m p o s = .inr next → later next dst
 
-theorem soon (h : Plain m base (Soon R m base) s c) : Ready R m base s c :=
-  soonWith fun pre p => let ⟨d,rule,next⟩ := h pre p; ⟨d,.inl rule,next⟩
+theorem soon (h : WithCheck s (Plain m base (Soon R m base) s c)) :
+    Ready R m base s c := by
+  obtain ⟨checked,h⟩ := withCheck_iff.mp h
+  exact soonWith (withCheck_iff.mpr ⟨checked,fun pre p =>
+    let ⟨d,rule,next⟩ := h pre p; ⟨d,.inl rule,next⟩⟩)
 
-theorem ready (h : Plain m base (Ready R m base) s c) : Ready R m base s c :=
-  readyWith fun pre p => let ⟨d,rule,next⟩ := h pre p; ⟨d,.inl rule,next⟩
+theorem ready (h : WithCheck s (Plain m base (Ready R m base) s c)) :
+    Ready R m base s c := by
+  obtain ⟨checked,h⟩ := withCheck_iff.mp h
+  exact readyWith (withCheck_iff.mpr ⟨checked,fun pre p =>
+    let ⟨d,rule,next⟩ := h pre p; ⟨d,.inl rule,next⟩⟩)
 
 theorem Ready.mono {S : Assumptions a tier}
     (sub : ∀ b s c, R b s c → S b s c) (h : Ready R m base s c) : Ready S m base s c := by
   obtain ⟨inv,rules,here⟩ := h
-  refine ⟨inv,fun s c h pre p => ?_,here⟩
-  obtain ⟨d,rule,next⟩ := rules s c h pre p
+  refine ⟨inv,fun s c h => ?_,here⟩
+  obtain ⟨checked,plan⟩ := withCheck_iff.mp (rules s c h)
+  refine withCheck_iff.mpr ⟨checked,?_⟩
+  intro pre p
+  obtain ⟨d,rule,next⟩ := plan pre p
   exact ⟨d,rule,fun o adm st e => (next o adm st e).imp id (sub _ _ _)⟩
 
 /-- Assumptions that are themselves Ready can be discharged. -/
@@ -159,12 +252,14 @@ theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t resu
   obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
   case inr =>
     apply readyWith
+    refine ⟨returnFixed_of_check res op.lookup (.inr bad),?_⟩
     intro pre p
     exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
       fun o next h => by
         simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
   have check : checkedValue v result = .ok v := val
   apply ready
+  refine ⟨returnFixed_of_check res op.lookup (.inl val),?_⟩
   intro _ p
   refine ⟨cut σ,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
     (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩

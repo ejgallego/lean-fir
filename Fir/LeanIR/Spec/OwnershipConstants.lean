@@ -165,6 +165,7 @@ theorem sendConstant {decl : LCNF.LetDecl .impure} {n : Nat}
   intro base fr σ stack cont rt sc γ model eq res js
   have saved := suspend (decl := decl) (t := u) (k := k) stack model eq
   apply soon
+  refine ⟨by simp [KeptProducer,rhs],?_⟩
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.send (vs := #[]) rhs ty ⟨by simp; rfl,by simp⟩
     ⟨saved.aligned,?_⟩),?_⟩
@@ -186,6 +187,8 @@ theorem skipped {body : Code}
     (tail : Body R m result Γ k J) : Body R m result Γ body J := by
   intro base fr σ stack cont rt sc γ model eq res js
   apply readyWith
+  refine withCheck_iff.mpr ⟨?_,?_⟩
+  · rcases form with ⟨_,_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> exact True.intro
   intro pre p
   refine advanceTo (dst := cut (γ ++ σ)) (next := ⟨.code sc k,fr,rt⟩) soft ?_
     (stack.align eq) ?_ (tail stack cont rt sc γ model eq res js)

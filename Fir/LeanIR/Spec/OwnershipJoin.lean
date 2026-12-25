@@ -167,6 +167,7 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
   case inr =>
     have mismatch := specialize_mismatch bad
     apply readyWith
+    refine ⟨jumpInputs_of_check whereAt ops.1 (.inr mismatch),?_⟩
     intro _ _
     exact stopped soft (.jump whereAt ops.1 mismatch) fun o next h => by
       have e := code_step h
@@ -179,6 +180,7 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
   rw [sameArgs] at bound
   have al : scope.env = env out := by rw [envEq,show Δ.length - n = front.length by omega,align]
   apply ready
+  refine ⟨jumpInputs_of_check whereAt ops.1 (.inl original),?_⟩
   intro _ p
   refine ⟨cut (out ++ σ),.control (.jump whereAt (extendArgs ops σ) bound
     ⟨stack.align (sc := scope) al,?_,fun i mem => .inr ⟨stack.backed new i mem,fun _ => rfl⟩⟩),?_⟩

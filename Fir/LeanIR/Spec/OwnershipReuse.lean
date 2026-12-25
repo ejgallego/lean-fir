@@ -129,6 +129,7 @@ theorem reuseJump {p : Param} (ev : site j J = some (d,n,L))
       simp [Scope.arg,(operand read eq).lookup]; rfl
     · intro a h; simp at h; subst a; exact ⟨_,read⟩
   apply ready
+  refine ⟨jumpInputs_of_check whereAt ops.1 (.inl inputs),?_⟩
   intro _ pol
   refine ⟨cut (out ++ σ),.control (.jump whereAt (extendArgs ops σ) bound
     ⟨stack.align (sc := scope) al,?_,fun i mem => .inr ⟨stack.backed new i mem,fun _ => rfl⟩⟩),?_⟩
