@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-cache-set-in-loop
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
@@ -9,7 +9,7 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-25
 reproduction: bugs/repro/CacheSetInLoop.lean
-regression: none
+regression: bugs/repro/CacheSetInLoop.lean
 ---
 
 # Summary
@@ -77,5 +77,4 @@ None.
 
 ## Resolution and regression
 
-Open. When it is fixed, the last expected line of the reproduction becomes
-`accepted, lowers, compiles`.
+Fixed. Added the missing `.loop` recursion case to `rewriteInstruction` in `Fir/Wasm/Emit/ResidentCache.lean`, `rewriteInstruction` in `Fir/Wasm/Emit/ResidentNumeric.lean`, and `rewriteRuntimeInstruction` in `Fir/Wasm/Emit/ResidentRuntime.lean`. `bugs/repro/CacheSetInLoop.lean` now verifies `self call true: accepted, lowers, compiles`.

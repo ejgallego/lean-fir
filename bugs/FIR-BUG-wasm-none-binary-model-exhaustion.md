@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-model-exhaustion
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
@@ -9,7 +9,7 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-25
 reproduction: bugs/repro/BinaryModelExhaustion.lean
-regression: none
+regression: bugs/repro/BinaryModelExhaustion.lean
 ---
 
 # Summary
@@ -98,6 +98,4 @@ None.
 
 ## Resolution and regression
 
-Open until the emitted code writes the mark. `moduleRuns_of_run_exhausted` proves
-that a marked trap is read as `exhausted`. The regression will be the full-heap run of the reproduction, read as
-`exhausted`.
+Fixed. Repair A (`99e650dcb`, `BinaryModel` step-machine + `0xFFFFFFFF` OOM classifier) and Repair B (`d9961473c`, W7 emitter `0xFFFFFFFF` frontier mark before OOM traps across allocator, array, byte array, and string helpers) are both landed. `bugs/repro/BinaryModelExhaustion.lean` now verifies that the full-heap compiled pair run is read as `exhausted`, alongside end-to-end fill→trap→rewind→allocate regressions in `integration/talos/artifact/resident-{allocator,array,byte-array,string}-client.mjs`.

@@ -1127,6 +1127,8 @@ private def rewriteInstruction : Instruction → Instruction
         .call (.declaration declaration)
   | .block label body =>
       .block label (body.map rewriteInstruction)
+  | .loop label body =>
+      .loop label (body.map rewriteInstruction)
   | .ifElse thenBody elseBody =>
       .ifElse
         (thenBody.map rewriteInstruction)

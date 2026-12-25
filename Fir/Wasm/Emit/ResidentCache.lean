@@ -304,6 +304,8 @@ private def rewriteInstruction
       | none => .call (.runtime candidate)
   | .block label body =>
       .block label (body.map (rewriteInstruction rewrites))
+  | .loop label body =>
+      .loop label (body.map (rewriteInstruction rewrites))
   | .ifElse thenBody elseBody =>
       .ifElse
         (thenBody.map (rewriteInstruction rewrites))

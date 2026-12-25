@@ -26,7 +26,7 @@ def reader (self : Bool) : ImpureProgram := { decls := #[big,
       if self then .let (ld `r Ty (.fap `loop #[.fvar ⟨`c⟩])) (.return ⟨`r⟩) else .return ⟨`c⟩] }
 /--
 info: self call false: accepted, lowers, compiles
-self call true: accepted, lowers, resident linker left 1 function import(s)
+self call true: accepted, lowers, compiles
 -/
 #guard_msgs in
 #eval show IO Unit from do

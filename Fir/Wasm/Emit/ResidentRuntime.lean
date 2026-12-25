@@ -455,6 +455,8 @@ private def rewriteRuntimeInstruction (operation : RuntimeOp)
         .call (.runtime candidate)
   | .block label body =>
       .block label (body.map (rewriteRuntimeInstruction operation name))
+  | .loop label body =>
+      .loop label (body.map (rewriteRuntimeInstruction operation name))
   | .ifElse thenBody elseBody =>
       .ifElse (thenBody.map (rewriteRuntimeInstruction operation name))
         (elseBody.map (rewriteRuntimeInstruction operation name))

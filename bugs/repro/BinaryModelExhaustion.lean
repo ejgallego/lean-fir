@@ -69,6 +69,6 @@ def report : IO Unit := do
     | _, _ => IO.println "no export"
 /-- info: accepted
 empty heap: success; read as: returns, 0 reports
-full heap: trap: unreachable; read as: goes wrong, 0 reports -/
+full heap: trap: unreachable; read as: exhausted -/
 #guard_msgs in
 #eval report
