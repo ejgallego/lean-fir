@@ -516,10 +516,11 @@ def allocateFunction : Function := {
     (scaledLocal, .uint32),
     (addressLocal, .uint32)]
   body :=
-    trapUnlessTrue [
-      .localGet countParam,
+    -- A header plus this many limbs would overflow a Wasm32 allocation.
+    [.localGet countParam,
       .i32Const .uint32 536870908,
-      .i32LtU] ++
+      .i32LtU,
+      .ifElse [] [.call (.declaration ResidentAllocator.oomTrapName)]] ++
     scale8 countParam scaledLocal ++ [
       .i32Const .uint32 (u32 headerBytes),
       .localGet scaledLocal,
@@ -2132,7 +2133,8 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
     match Fir.Wasm.validateModule module with
     | .ok () => pure ()
     | .error error => throw (.invalidInput error)
-  unless module.functions.any (·.name == ResidentAllocator.allocateName) do
+  unless module.functions.any (·.name == ResidentAllocator.allocateName) &&
+      module.functions.any (·.name == ResidentAllocator.oomTrapName) do
     throw .missingAllocator
   unless module.memory == some ResidentRuntime.residentMemory do
     throw .incompatibleMemory

@@ -458,6 +458,17 @@ export async function checkResidentBigNumeric({ bytes, manifest }) {
     });
   }
 
+  const allocate = exported(instance, "fir_big_numeric_allocate");
+  const rewind = exported(instance, "fir_heap_rewind");
+  const checkpoint = frontier() >>> 0;
+  expectTrap(() => allocate(5, 2, 0, 536870908),
+    "first overflowing BigNumeric allocation");
+  assert.equal(frontier() >>> 0, 0xffffffff,
+    "oversized BigNumeric allocation must mark exhaustion");
+  rewind(checkpoint);
+  assert.equal(frontier() >>> 0, checkpoint,
+    "BigNumeric exhaustion prevented rewind");
+
   return "PASS stack-safe Wasm-resident arbitrary-precision Nat/Int prettyM operations";
 }
 

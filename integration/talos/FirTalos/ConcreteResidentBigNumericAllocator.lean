@@ -45,10 +45,10 @@ def trapUnlessTrueSource (condition : List Fir.Wasm.Instruction) :
 def allocateObjectSourceProgram
     (kind marker sign count scaled address : Lean.FVarId) :
     List Fir.Wasm.Instruction :=
-  trapUnlessTrueSource [
-    .localGet count,
+  [.localGet count,
     .i32Const .uint32 536870908,
-    .i32LtU] ++
+    .i32LtU,
+    .ifElse [] [.call (.declaration Fir.Wasm.Emit.ResidentAllocator.oomTrapName)]] ++
   scale8Source count scaled ++ [
     .i32Const .uint32 (UInt32.ofNat headerBytes),
     .localGet scaled,
@@ -136,13 +136,13 @@ theorem objectAllocationBytes_eq (limbCount : Nat) :
   apply align8_eq_of_mod_eq_zero
   simp [headerBytes, target]
 
-/-- Talos spelling of the checked count guard. -/
+/-- Talos spelling of the plain validation guard used by the numeric readers. -/
 def trapUnlessTrueProgram (condition : Wasm.Program) : Wasm.Program :=
   ResidentAllocator.trapWhenTrueProgram (condition ++ [.const 0, .eq])
 
 /-- Exact adapted body of `fir_big_numeric_allocate`. -/
-def allocateObjectProgram (allocatorIndex : Nat) : Wasm.Program :=
-  trapUnlessTrueProgram [.localGet 3, .const 536870908, .ltU] ++
+def allocateObjectProgram (allocatorIndex oomIndex : Nat) : Wasm.Program :=
+  [.localGet 3, .const 536870908, .ltU, .iff 0 0 [] [.call oomIndex]] ++
   scale8Program 3 4 ++ [
     .const (UInt32.ofNat headerBytes),
     .localGet 4,
@@ -181,12 +181,12 @@ def allocateObjectProgram (allocatorIndex : Nat) : Wasm.Program :=
 /-- Canonical Talos function shape of the shared BigNumeric object allocator.
 The adapter's optional physical terminal suffix remains explicit so the call
 theorem depends on adaptation rather than a fixed suffix policy. -/
-def allocateObjectTargetFunction (allocatorIndex : Nat)
+def allocateObjectTargetFunction (allocatorIndex oomIndex : Nat)
     (suffix : Wasm.Program := []) : Wasm.Function := {
   params := [.i32, .i32, .i32, .i32]
   locals := [.i32, .i32]
   results := [.i32]
-  body := allocateObjectProgram allocatorIndex ++ suffix }
+  body := allocateObjectProgram allocatorIndex oomIndex ++ suffix }
 
 /-- Concrete local frame of the four-parameter/two-local object allocator. -/
 def allocateObjectEntry (kind marker sign count : UInt32) : Wasm.Locals := {
@@ -309,7 +309,7 @@ allocator call has returned. -/
 theorem wp_allocateObjectProgram
     {module : Wasm.Module} {env : Wasm.HostEnv host}
     {Q : Wasm.Assertion host} {store allocatedStore : Wasm.Store host}
-    {allocatorIndex : Nat} {kind marker sign count address : UInt32}
+    {allocatorIndex oomIndex : Nat} {kind marker sign count address : UInt32}
     (countFits : count < 536870908)
     (allocateRun : Wasm.TerminatesWith env module allocatorIndex store
       [.i32 (UInt32.ofNat headerBytes + scale8Word count)]
@@ -320,16 +320,14 @@ theorem wp_allocateObjectProgram
     (returned : Q (.Return
       (writeHeaderStore allocatedStore address kind marker sign count)
       [.i32 address])) :
-    Wasm.wp module (allocateObjectProgram allocatorIndex) Q store
+    Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex) Q store
       (allocateObjectEntry kind marker sign count) env := by
-  unfold allocateObjectProgram trapUnlessTrueProgram allocateObjectEntry
-  unfold scale8Program
-  simp only [ResidentAllocator.trapWhenTrueProgram, List.cons_append,
-    List.nil_append]
+  unfold allocateObjectProgram allocateObjectEntry scale8Program
+  simp only [List.cons_append, List.nil_append]
   wp_run
   simp [countFits]
   apply Wasm.wp_iff_cons rfl
-  simp only [if_neg (by decide : ¬(0 : UInt32) ≠ 0), Wasm.wp_nil,
+  simp only [ite_eq_left (by decide : (1 : UInt32) ≠ 0), Wasm.wp_nil,
     List.take_zero, List.drop_zero, List.nil_append]
   wp_run
   simp
@@ -437,7 +435,7 @@ store returned by the Wasm helper. -/
 theorem wp_allocateObjectProgram_of_allocateObject
     {host : Type} {sourceModule : Fir.Wasm.Module} {module : Wasm.Module}
     {env : Wasm.HostEnv host} {targetAllocator : Wasm.Function}
-    {allocatorIndex frontierIndex : Nat}
+    {allocatorIndex oomIndex frontierIndex : Nat}
     {before after : MemoryState} {store : Wasm.Store host}
     {kind : ObjectKind} {marker sign : UInt32} {limbCount : Nat}
     {address : Word32}
@@ -460,7 +458,7 @@ theorem wp_allocateObjectProgram_of_allocateObject
       store.memoryCap module 0) :
     ∃ finalStore,
       ResidentAllocatorRel after finalStore frontierIndex ∧
-      Wasm.wp module (allocateObjectProgram allocatorIndex)
+      Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex)
         (fun completion => completion = .Return finalStore
           [.i32 (UInt32.ofNat address.value)]) store
         (allocateObjectEntry kind.code marker sign
@@ -556,7 +554,10 @@ theorem instructions_allocateFunction
     FirTalos.instructions sourceModule
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction []
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.body =
-        .ok (allocateObjectProgram allocatorIndex) := by
+        match FirTalos.callIndex? sourceModule
+            (.declaration Fir.Wasm.Emit.ResidentAllocator.oomTrapName) with
+        | some oomIndex => .ok (allocateObjectProgram allocatorIndex oomIndex)
+        | none => .error .unknownCallTarget := by
   have kindFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.params.toList ++
         Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction.locals.toList)
@@ -589,16 +590,16 @@ theorem instructions_allocateFunction
         some 5 := by decide
   rw [allocateFunction_shape]
   set_option maxRecDepth 100000 in
-    simp [allocateObjectSourceProgram, allocateObjectProgram,
-      trapUnlessTrueSource, trapUnlessTrueProgram,
-      ResidentAllocator.trapWhenTrueSource,
-      ResidentAllocator.trapWhenTrueProgram, scale8Source, scale8Program,
-      FirTalos.instructions, FirTalos.instruction, allocatorFound, kindFound,
-      markerFound, signFound, countFound, scaledFound, addressFound,
-      Bind.bind, Except.bind, pure, Except.pure]
+    cases oomFound : FirTalos.callIndex? sourceModule
+        (.declaration Fir.Wasm.Emit.ResidentAllocator.oomTrapName) <;>
+      simp [allocateObjectSourceProgram, allocateObjectProgram,
+        scale8Source, scale8Program, oomFound, throw, throwThe, MonadExceptOf.throw,
+        FirTalos.instructions, FirTalos.instruction, allocatorFound, kindFound,
+        markerFound, signFound, countFound, scaledFound, addressFound,
+        Bind.bind, Except.bind, pure, Except.pure]
 
 /-- Successful adaptation produces the complete canonical BigNumeric
-allocator function, including its call index and physical terminal suffix. -/
+allocator function, including both call indices and the physical terminal suffix. -/
 theorem adaptedAllocateObjectFunction_eq
     {sourceModule : Fir.Wasm.Module} {allocatorIndex : Nat}
     {targetFunction : Wasm.Function}
@@ -608,16 +609,24 @@ theorem adaptedAllocateObjectFunction_eq
     (adapted : FirTalos.function sourceModule
       Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction =
         .ok targetFunction) :
-    targetFunction = allocateObjectTargetFunction allocatorIndex
-      (FirTalos.functionTerminal sourceModule
-        Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction) := by
+    ∃ oomIndex, FirTalos.callIndex? sourceModule
+        (.declaration Fir.Wasm.Emit.ResidentAllocator.oomTrapName) = some oomIndex ∧
+      targetFunction = allocateObjectTargetFunction allocatorIndex oomIndex
+        (FirTalos.functionTerminal sourceModule
+          Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction) := by
   unfold FirTalos.function at adapted
   rw [instructions_allocateFunction allocatorFound] at adapted
-  simp only [Bind.bind, Except.bind, pure, Except.pure,
-    Except.ok.injEq] at adapted
-  simpa [allocateObjectTargetFunction,
-    Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction, FirTalos.abiKind,
-    Fir.Wasm.AbiKind.valueType, FirTalos.valueType] using adapted.symm
+  cases oomFound : FirTalos.callIndex? sourceModule
+      (.declaration Fir.Wasm.Emit.ResidentAllocator.oomTrapName) with
+  | none => simp [oomFound, Bind.bind, Except.bind] at adapted
+  | some oomIndex =>
+    refine ⟨oomIndex, rfl, ?_⟩
+    rw [oomFound] at adapted
+    simp only [Bind.bind, Except.bind, pure, Except.pure,
+      Except.ok.injEq] at adapted
+    simpa [allocateObjectTargetFunction,
+      Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction, FirTalos.abiKind,
+      Fir.Wasm.AbiKind.valueType, FirTalos.valueType] using adapted.symm
 
 /-- Call-level total correctness for the actual adapted BigNumeric allocator.
 The caller's operand tail is preserved exactly, and the returned physical
@@ -665,17 +674,17 @@ theorem terminatesWith_allocateObjectFunction_of_allocateObject
         (fun final values =>
           final = finalStore ∧
             values = .i32 (UInt32.ofNat address.value) :: tail) := by
+  obtain ⟨oomIndex, _, targetShape⟩ :=
+    adaptedAllocateObjectFunction_eq allocatorCallFound objectAdapted
   obtain ⟨finalStore, finalRelated, coreWP⟩ :=
-    wp_allocateObjectProgram_of_allocateObject allocatorAdapted
+    wp_allocateObjectProgram_of_allocateObject (oomIndex := oomIndex) allocatorAdapted
       allocatorNotImport allocatorFound memory32 valid related countFits
       allocated strictEnd withinCap
   refine ⟨finalStore, finalRelated, ?_⟩
-  have targetShape :=
-    adaptedAllocateObjectFunction_eq allocatorCallFound objectAdapted
   rw [targetShape] at objectFound
   let suffix := FirTalos.functionTerminal sourceModule
     Fir.Wasm.Emit.ResidentBigNumeric.allocateFunction
-  let targetFunction' := allocateObjectTargetFunction allocatorIndex suffix
+  let targetFunction' := allocateObjectTargetFunction allocatorIndex oomIndex suffix
   let args : List Wasm.Value :=
     [.i32 (UInt32.ofNat limbCount), .i32 sign, .i32 marker, .i32 kind.code] ++
       tail
@@ -686,7 +695,7 @@ theorem terminatesWith_allocateObjectFunction_of_allocateObject
         values = .i32 (UInt32.ofNat address.value) :: tail)
     objectNotImport
     (by simpa [targetFunction', suffix] using objectFound) ?_
-  have coreWP' : Wasm.wp module (allocateObjectProgram allocatorIndex)
+  have coreWP' : Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex)
       (fun completion => completion = .Return finalStore
         [.i32 (UInt32.ofNat address.value)]) store
       (targetFunction'.toLocals
@@ -699,7 +708,7 @@ theorem terminatesWith_allocateObjectFunction_of_allocateObject
         [.i32 (UInt32.ofNat address.value)]) store
       (targetFunction'.toLocals
         (args.take targetFunction'.numParams).reverse) env := by
-    change Wasm.wp module (allocateObjectProgram allocatorIndex ++ suffix)
+    change Wasm.wp module (allocateObjectProgram allocatorIndex oomIndex ++ suffix)
       _ _ _ _
     exact FirTalos.Correctness.Wasm.wp_append_of_no_fallthrough
       (by intros; simp) coreWP'

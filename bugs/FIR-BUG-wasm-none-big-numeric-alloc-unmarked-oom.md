@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-big-numeric-alloc-unmarked-oom
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-25
 reproduction: bugs/repro/BigNumericAllocUnmarkedOom.lean
-regression: none
+regression: bugs/repro/BigNumericAllocUnmarkedOom.lean
 ---
 
 # Summary
@@ -77,4 +77,8 @@ none
 
 ## Resolution and regression
 
-unresolved
+The count guard calls the required allocator OOM helper at the first
+unrepresentable count, before scaling. Successful Talos adaptation supplies
+the helper index while the call-level success theorem keeps its original
+premises. The regression checks the guard and the resident BigNumeric client
+checks the frontier mark and recovery at 536870908 limbs.
