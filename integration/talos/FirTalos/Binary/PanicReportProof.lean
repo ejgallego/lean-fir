@@ -12,7 +12,7 @@ Verification of the emitted resident panic-report helpers
 `Fir.Wasm.Emit.ResidentPanicReport.resetFunction` against
 `FirTalos.Binary.BinaryModel.readPanicReports`,
 `FirTalos.Concrete.ResidentMemoryRel`, `LiveMappedHeapRel`,
-`CanonicalHeaders`, and `BinaryModel.binaryHeapRel`, together with end-to-end
+`CanonicalHeaders`, and `BinaryModel.BinaryBlocks`, together with end-to-end
 composition with `FirTalos.ResidentArrayBang.bang_implements`.
 -/
 
@@ -1433,39 +1433,44 @@ theorem preserve_canonicalHeaders_of_disjoint_update
     obtain ⟨base, exact, zero⟩ := canonical.header l c addr hdr atCell alive map read
     exact ⟨base, exactWords_of_bytes_eq exact (fun off lo _ => hBytesAbove off (by omega)), zero⟩
 
+/-- The relation stays, with the same released blocks, when only bytes of the report range change. -/
 theorem preserve_binaryHeapRel_of_disjoint_update
-    {art : BinaryArtifact} {h : Spec.Heap .bits32} {t t' : MemoryState} {am : AddrMap}
+    {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {t t' : MemoryState} {am : AddrMap}
     {desc : Descriptor}
-    (rel : binaryHeapRel art h t am)
+    (rel : BinaryBlocks art.linked blocks h t am)
     (hRoom : linkedReportFinish art.linked + floorBytes < wordModulus)
     (hDescLe : desc.finish ≤ linkedReportFinish art.linked)
     (hCursorEq : t'.heapCursor = t.heapCursor)
     (hSizeEq : t'.memory.size = t.memory.size)
+    (hBytesBelow : ∀ addr, addr < heapBase → t'.memory.readByte addr = t.memory.readByte addr)
     (hBytesAbove : ∀ addr, desc.finish ≤ addr → t'.memory.readByte addr = t.memory.readByte addr) :
-    binaryHeapRel art h t' am := by
+    BinaryBlocks art.linked blocks h t' am := by
   obtain ⟨hLive, hDisj⟩ := rel
-  obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe⟩ := hDisj hRoom
+  obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree⟩ := hDisj hRoom
   refine ⟨preserve_liveMappedHeapRel_of_disjoint_update hLive
       (Nat.le_trans hDescLe hCursorGe)
       (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
       hCursorEq hSizeEq hBytesAbove, ?_⟩
   intro _
   exact ⟨by rw [hCursorEq]; exact hCursorGe, by rw [hCursorEq]; exact hCursorLt,
-    by rw [hSizeEq]; exact hSizeLe, hAddrsGe⟩
+    by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
+    hFree.frame hLive.1 (linkedReportFinish_ge_heapBase _) hCursorGe hAddrsGe hCursorEq (Nat.le_of_eq hSizeEq.symm)
+      fun addr place _ => place.elim (hBytesBelow addr) fun ge => hBytesAbove addr (Nat.le_trans hDescLe ge)⟩
 
-/-- Corollary: `resetFunction desc` preserves `binaryHeapRel`, `LiveMappedHeapRel`,
+/-- Corollary: `resetFunction desc` preserves `BinaryBlocks`, `LiveMappedHeapRel`,
 `CanonicalHeaders`, and resets `readPanicReports` to `.ok (#[], false)`. -/
 theorem resetFunction_preserves_binaryHeapRel {host : Type} {env : Wasm.HostEnv host}
     {module : Wasm.Module} {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
-    {art : BinaryArtifact} {desc : Descriptor} {h : Spec.Heap .bits32} {s : MemoryState}
+    {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {desc : Descriptor} {h : Spec.Heap .bits32} {s : MemoryState}
     {am : AddrMap} {st : Wasm.Store host} {tail : List Wasm.Value}
     (adapted : FirTalos.function sm (resetFunction desc) = .ok tf)
     (notImport : module.imports[idx]? = none)
     (found : module.funcs[idx - module.imports.length]? = some tf)
-    (rel : binaryHeapRel art h s am)
+    (rel : BinaryBlocks art.linked blocks h s am)
     (canonical : CanonicalHeaders h s am)
     (memory : ResidentMemoryRel s st.mem)
     (hRoom : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (hDescGe : heapBase ≤ desc.start)
     (hDescLe : desc.finish ≤ linkedReportFinish art.linked)
     (fits : desc.finish ≤ st.mem.pages * wasmPageBytes)
     (hU32 : desc.finish ≤ UInt32.size)
@@ -1476,7 +1481,7 @@ theorem resetFunction_preserves_binaryHeapRel {host : Type} {env : Wasm.HostEnv 
         ∃ mem' s',
           final = { st with mem := mem' } ∧
           ResidentMemoryRel s' mem' ∧
-          binaryHeapRel art h s' am ∧
+          BinaryBlocks art.linked blocks h s' am ∧
           CanonicalHeaders h s' am ∧
           readPanicReports mem' desc = .ok (#[], false)) := by
   refine terminatesWith_mono
@@ -1490,11 +1495,16 @@ theorem resetFunction_preserves_binaryHeapRel {host : Type} {env : Wasm.HostEnv 
     apply syncMemoryBytes_readByte_eq memory
     apply hFrame
     right; unfold Descriptor.finish at *; omega
+  have hBytesBelow : ∀ addr, addr < heapBase → s'.memory.readByte addr = s.memory.readByte addr := by
+    intro addr hLt
+    apply syncMemoryBytes_readByte_eq memory
+    apply hFrame
+    left; omega
   have ⟨_, hDisj⟩ := rel
-  obtain ⟨_, _, _, hAddrsGe⟩ := hDisj hRoom
+  obtain ⟨_, _, _, hAddrsGe, _⟩ := hDisj hRoom
   refine ⟨rfl, mem', s', rfl, hRel',
     preserve_binaryHeapRel_of_disjoint_update rel hRoom hDescLe rfl
-      (syncMemoryBytes_size s mem') hBytesAbove,
+      (syncMemoryBytes_size s mem') hBytesBelow hBytesAbove,
     preserve_canonicalHeaders_of_disjoint_update canonical
       (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map)) rfl
       (syncMemoryBytes_size s mem') hBytesAbove,
@@ -1589,20 +1599,21 @@ theorem appendBounds_reports {host : Type} {env : Wasm.HostEnv host} {module : W
   · simpa only [hMidUsed] using hNext
 
 /-- Instantiation of `ResidentArrayBang.Reports` that additionally preserves
-`binaryHeapRel`, `LiveMappedHeapRel`, and `CanonicalHeaders` on the synchronized
+`BinaryBlocks`, `LiveMappedHeapRel`, and `CanonicalHeaders` on the synchronized
 post-report `MemoryState`. -/
 theorem appendBounds_reports_binaryHeapRel {host : Type} {env : Wasm.HostEnv host}
     {module : Wasm.Module} {sm : Fir.Wasm.Module} {tr : Wasm.Function} {rep : Nat}
-    {art : BinaryArtifact} {desc : Descriptor} {h' : Spec.Heap .bits32}
+    {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {desc : Descriptor} {h' : Spec.Heap .bits32}
     {st : Wasm.Store host} {s t : MemoryState} {am : AddrMap}
     {msgs : Array Observed} {overflow : Bool}
     (adapted : FirTalos.function sm (appendBoundsFunction desc) = .ok tr)
     (notImport : module.imports[rep]? = none)
     (found : module.funcs[rep - module.imports.length]? = some tr)
     (memory : ResidentMemoryRel s st.mem)
-    (relT : binaryHeapRel art h' t am)
+    (relT : BinaryBlocks art.linked blocks h' t am)
     (canonicalT : CanonicalHeaders h' t am)
     (hRoom : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (hDescGe : heapBase ≤ desc.start)
     (hDescLe : desc.finish ≤ linkedReportFinish art.linked)
     (hSize : t.memory.size = s.memory.size)
     (hRangeEq : ∀ addr, desc.start ≤ addr → addr < desc.finish →
@@ -1615,7 +1626,7 @@ theorem appendBounds_reports_binaryHeapRel {host : Type} {env : Wasm.HostEnv hos
           final = { st with mem := mem' } ∧
           mem'.pages = st.mem.pages ∧
           ResidentMemoryRel t' mem' ∧
-          binaryHeapRel art h' t' am ∧
+          BinaryBlocks art.linked blocks h' t' am ∧
           CanonicalHeaders h' t' am ∧
           PanicReportNext desc msgs overflow
             (st.mem.read32 (UInt32.ofNat desc.start)).toNat mem') := by
@@ -1624,11 +1635,12 @@ theorem appendBounds_reports_binaryHeapRel {host : Type} {env : Wasm.HostEnv hos
     (appendBounds_reports adapted notImport found memory hSize hRangeEq hU32 hRead mid hHolds tail) ?_
   rintro final values ⟨rfl, mem', t', rfl, hPages, hRel', hCursorEq, hSizeEq, hFrame, hNext⟩
   have ⟨_, hDisj⟩ := relT
-  obtain ⟨_, _, _, hAddrsGe⟩ := hDisj hRoom
+  obtain ⟨_, _, _, hAddrsGe, _⟩ := hDisj hRoom
   have hBytesAbove : ∀ addr, desc.finish ≤ addr → t'.memory.readByte addr = t.memory.readByte addr :=
     fun addr hGe => hFrame addr (Or.inr hGe)
   exact ⟨rfl, mem', t', rfl, hPages, hRel',
-    preserve_binaryHeapRel_of_disjoint_update relT hRoom hDescLe hCursorEq hSizeEq hBytesAbove,
+    preserve_binaryHeapRel_of_disjoint_update relT hRoom hDescLe hCursorEq hSizeEq
+      (fun addr hLt => hFrame addr (Or.inl (Nat.lt_of_lt_of_le hLt hDescGe))) hBytesAbove,
     preserve_canonicalHeaders_of_disjoint_update canonicalT
       (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map)) hCursorEq hSizeEq hBytesAbove,
     hNext⟩
@@ -1696,20 +1708,20 @@ theorem incrementReference_preserves_below {s t : MemoryState} {obj : Word32}
           · exact hWrite _ hInc
 
 /-- The host step `arrayAnswer s w (.item (!owned) (.word32 v) r) = .ok x t z event`
-under `binaryHeapRel` and `CanonicalHeaders` preserves `binaryHeapRel`,
+under `BinaryBlocks` and `CanonicalHeaders` preserves `BinaryBlocks`,
 `CanonicalHeaders`, `memory.size`, `heapCursor`, and all bytes below
 `linkedReportFinish art.linked` (for some post-step heap `h'`). -/
 theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
-    {art : BinaryArtifact} {h : Spec.Heap .bits32} {s t : MemoryState} {am : AddrMap}
+    {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {s t : MemoryState} {am : AddrMap}
     {w z : Nat} {x : ConcreteValue} {event : Option Observed} {v : Word32}
     {r : Option String} {owned : Bool}
-    (rel : binaryHeapRel art h s am)
+    (rel : BinaryBlocks art.linked blocks h s am)
     (canonical : CanonicalHeaders h s am)
     (hRoom : linkedReportFinish art.linked + floorBytes < wordModulus)
     (val : ∃ y, SpecValueRel am (.word32 v) y ∧ y.matchesType .tobject = true)
     (answer : arrayAnswer s w (.item (!owned) (.word32 v) r) = .ok x t z event) :
     ∃ h',
-      binaryHeapRel art h' t am ∧
+      BinaryBlocks art.linked blocks h' t am ∧
       CanonicalHeaders h' t am ∧
       t.heapCursor = s.heapCursor ∧
       t.memory.size = s.memory.size ∧
@@ -1734,7 +1746,7 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
       | erased => exact .erased
       | _ => cases hTy
     obtain ⟨hLive, hDisj⟩ := rel
-    obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe⟩ := hDisj hRoom
+    obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree⟩ := hDisj hRoom
     have hAbove : v.classify = .heap → linkedReportFinish art.linked ≤ v.value := by
       intro hHeap
       cases hObj with
@@ -1756,6 +1768,11 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
         exact ⟨h, by simp [Spec.retains, Spec.ensure, Bind.bind, Except.bind, Pure.pure, Except.pure]⟩
     obtain ⟨h', hStep⟩ := hRetains
     obtain ⟨hHeap', hCan'⟩ := canonical.inc_value hLive.1 hObj hStep hInc
+    have hFree' : ReleasedBlocks (linkedReportFinish art.linked) h' t' am blocks := by
+      obtain ⟨t₂, hInc₂, _, _, hNext⟩ := hLive.1.inc_value_with
+        (ReleasedBlocks.stable (linkedReportFinish_ge_heapBase _) hAddrsGe) hFree hObj hStep
+      cases hInc.symm.trans hInc₂
+      exact hNext
     have hLiveMap' : ∀ l addr, am l = some addr → Spec.LiveAt h' l := by
       intro l addr map
       obtain ⟨d, cell, live⟩ := hLive.2 l addr map
@@ -1785,7 +1802,8 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
           · split <;> rfl
         · exact ⟨d, (array_getElem?_setIfInBounds_other h _ hEq).trans cell, live⟩
     refine ⟨h', ⟨⟨hHeap', hLiveMap'⟩, fun _ => ⟨by rw [hCursorEq]; exact hCursorGe,
-      by rw [hCursorEq]; exact hCursorLt, by rw [hSizeEq]; exact hSizeLe, hAddrsGe⟩⟩,
+      by rw [hCursorEq]; exact hCursorLt, by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
+      hFree'⟩⟩,
       hCan', hCursorEq, hSizeEq, hBytesBelow⟩
 
 /-- **End-to-end Tier 3 composition with `ResidentArrayBang.bang_implements`:**
@@ -1794,9 +1812,9 @@ for both `Array.get!InternalBorrowed` (`owned = false`) and `Array.get!Internal`
 at `rep`:
 - When the access is in bounds (`event = none`), the emitted function returns the
   element and leaves linear memory related to the host state `t` (preserving
-  `binaryHeapRel` and `CanonicalHeaders`, with panic reports unchanged).
+  `BinaryBlocks` and `CanonicalHeaders`, with panic reports unchanged).
 - When the access is out of bounds (`event = some (.report boundsMessage)`),
-  the emitted function returns the default value `d`, preserves `binaryHeapRel`,
+  the emitted function returns the default value `d`, preserves `BinaryBlocks`,
   `LiveMappedHeapRel`, and `CanonicalHeaders` on a synchronized `MemoryState` `t'`
   related by `ResidentMemoryRel t' mem'`, and updates `readPanicReports mem' desc`
   according to `PanicReportNext` (appending `boundsMessage` when room remains,
@@ -1804,7 +1822,7 @@ at `rep`:
 theorem bang_implements_with_panicReport {host : Type} {env : Wasm.HostEnv host}
     {module : Wasm.Module} {sm : Fir.Wasm.Module} {tf tr : Wasm.Function}
     {idx inc rep : Nat} {checked owned : Bool} {declaration : Name}
-    {art : BinaryArtifact} {desc : Descriptor}
+    {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {desc : Descriptor}
     {m : Spec.Module} {q : Request .bits32} {h : Spec.Heap .bits32}
     {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
     {w z : Nat} {event : Option Observed} {st : Wasm.Store host}
@@ -1812,7 +1830,7 @@ theorem bang_implements_with_panicReport {host : Type} {env : Wasm.HostEnv host}
     (op : readOp q.name = some (.bang (!owned)))
     (index : q.params.toList[3]?.map paramType = some .tobject)
     (wf : q.wellFormed m)
-    (rel : binaryHeapRel art h s am)
+    (rel : BinaryBlocks art.linked blocks h s am)
     (canonical : CanonicalHeaders h s am)
     (large : LargeNaturals h)
     (memory : ResidentMemoryRel s st.mem)
@@ -1828,13 +1846,14 @@ theorem bang_implements_with_panicReport {host : Type} {env : Wasm.HostEnv host}
     (repNotImport : module.imports[rep]? = none)
     (repFound : module.funcs[rep - module.imports.length]? = some tr)
     (hRoom : linkedReportFinish art.linked + floorBytes < wordModulus)
+    (hDescGe : heapBase ≤ desc.start)
     (hDescLe : desc.finish ≤ linkedReportFinish art.linked)
     (hU32 : desc.finish ≤ UInt32.size)
     (hRead : readPanicReports st.mem desc = .ok (msgs, overflow)) :
     z = w ∧ ∃ e d a i v,
       args.toList = [e, .word32 d, .word32 a, .word32 i] ∧ x = .word32 v ∧
       ((event = none ∧ ∃ h',
-          binaryHeapRel art h' t am ∧
+          BinaryBlocks art.linked blocks h' t am ∧
           CanonicalHeaders h' t am ∧
           ∀ erased, Wasm.TerminatesWith env module idx st
             (.i32 (UInt32.ofNat i.value) :: .i32 (UInt32.ofNat a.value) ::
@@ -1852,7 +1871,7 @@ theorem bang_implements_with_panicReport {host : Type} {env : Wasm.HostEnv host}
                 final = { st with mem := mem' } ∧
                 mem'.pages = st.mem.pages ∧
                 ResidentMemoryRel t' mem' ∧
-                binaryHeapRel art h' t' am ∧
+                BinaryBlocks art.linked blocks h' t' am ∧
                 CanonicalHeaders h' t' am ∧
                 PanicReportNext desc msgs overflow
                   (st.mem.read32 (UInt32.ofNat desc.start)).toNat mem') ∧
@@ -1915,6 +1934,6 @@ theorem bang_implements_with_panicReport {host : Type} {env : Wasm.HostEnv host}
     subst hVEqD
     refine .inr ⟨hEv, rfl, h', fun erased => ?_⟩
     exact hRun _ (appendBounds_reports_binaryHeapRel reportAdapted repNotImport repFound
-      memory hRelT hCanT hRoom hDescLe hSizeT hRangeEq hU32 hRead) erased
+      memory hRelT hCanT hRoom hDescGe hDescLe hSizeT hRangeEq hU32 hRead) erased
 
 end FirTalos.Binary.PanicReportProof

@@ -1,6 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.BinaryModel
 import FirTalos.HostedScalarModule
+import FirTalos.Resident.FreeListsCode
 
 /-!
 # Tier 3 binary pure-body bridge
@@ -39,6 +40,8 @@ open FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.CompiledTransport FirTalos.Binary.BinaryModel
   FirTalos.Binary.CompiledAbi FirTalos.Binary.HelperExports
+open FirTalos.Resident.Reuse (FreeLists AtFrontier)
+open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 
 /-! ## 1. Call-free and runtime-call-free symbolic instructions -/
 
@@ -3352,8 +3355,8 @@ private theorem adapted_frontierFunction (m : Fir.Wasm.Module) :
     FirTalos.abiKind, FirTalos.valueType, Fir.Wasm.AbiKind.valueType,
     Bind.bind, Except.bind, Pure.pure, Except.pure]
 
-private def setFrontierWasmBody : Wasm.Program := [
-  .globalGet 0,
+private def setFrontierWasmBody (k : Nat) : Wasm.Program := [
+  .globalGet k,
   .localSet 1,
   .localGet 0,
   .localGet 1,
@@ -3382,7 +3385,7 @@ private def setFrontierWasmBody : Wasm.Program := [
   .ltU,
   .iff 0 0 [.unreachable] [],
   .localGet 0,
-  .globalSet 0,
+  .globalSet k,
   .ret]
 
 private theorem instructions_cons_ok {m : Fir.Wasm.Module} {fn : Fir.Wasm.Function}
@@ -3393,14 +3396,14 @@ private theorem instructions_cons_ok {m : Fir.Wasm.Module} {fn : Fir.Wasm.Functi
     FirTalos.instructions m fn labels (i :: rest) = .ok (wi :: wrest) := by
   simp [FirTalos.instructions, h1, h2, Bind.bind, Except.bind, Pure.pure, Except.pure]
 
-private theorem adapted_setFrontierFunction (m : Fir.Wasm.Module) :
-    FirTalos.function m (ResidentAllocator.setFrontierFunction 0) =
+private theorem adapted_setFrontierFunction (m : Fir.Wasm.Module) (k : Nat) :
+    FirTalos.function m (ResidentAllocator.setFrontierFunction k) =
       .ok { params := [.i32], results := [], locals := [.i32, .i32, .i32],
-            body := setFrontierWasmBody } := by
-  have hTerm : FirTalos.functionTerminal m (ResidentAllocator.setFrontierFunction 0) = [] :=
+            body := setFrontierWasmBody k } := by
+  have hTerm : FirTalos.functionTerminal m (ResidentAllocator.setFrontierFunction k) = [] :=
     functionTerminal_eq_nil_of_getLast_ret m _ rfl
-  have hBody : FirTalos.instructions m (ResidentAllocator.setFrontierFunction 0) []
-      (ResidentAllocator.setFrontierFunction 0).body = .ok setFrontierWasmBody := by
+  have hBody : FirTalos.instructions m (ResidentAllocator.setFrontierFunction k) []
+      (ResidentAllocator.setFrontierFunction k).body = .ok (setFrontierWasmBody k) := by
     dsimp only [ResidentAllocator.setFrontierFunction, trapWhenTrue, requireAligned, pagesForEnd,
       u32, setFrontierWasmBody, List.cons_append, List.nil_append]
     repeat (refine instructions_cons_ok (by
@@ -3555,24 +3558,26 @@ theorem exec_ret {α : Type} {fuel : Nat} {m : Wasm.Module} {st : Wasm.Store α}
   rw [Wasm.execOne.eq_def]
 
 private theorem wasm_exec_setFrontier (tm : Wasm.Module) (st : Wasm.Store Unit)
-    {cursor : Nat}
+    {k low cursor : Nat}
     (h32 : tm.memIs64 = false)
-    (hG0 : st.globals.globals[0]? = some (.i32 (UInt32.ofNat 66568)))
-    (hGe : 66568 ≤ cursor) (hLt : cursor < wordModulus)
+    (hG0 : st.globals.globals[k]? = some (.i32 (UInt32.ofNat low)))
+    (hLow : heapBase ≤ low) (hGe : low ≤ cursor) (hLt : cursor < wordModulus)
     (hAlign : cursor % 8 = 0)
     (hPages : (cursor + wasmPageBytes - 1) / wasmPageBytes ≤ st.mem.pages)
     (hPagesLt : st.mem.pages < UInt32.size) :
     Wasm.exec 64 tm st
       (({ params := [.i32], results := [], locals := [.i32, .i32, .i32],
-          body := setFrontierWasmBody } : Wasm.Function).toLocals [.i32 (UInt32.ofNat cursor)])
-      setFrontierWasmBody {} =
-      .Return { st with globals := { globals := st.globals.globals.set 0 (.i32 (UInt32.ofNat cursor)) } } [] := by
+          body := setFrontierWasmBody k } : Wasm.Function).toLocals [.i32 (UInt32.ofNat cursor)])
+      (setFrontierWasmBody k) {} =
+      .Return { st with globals := { globals := st.globals.globals.set k (.i32 (UInt32.ofNat cursor)) } } [] := by
   have hCurLtU32 : cursor < UInt32.size := hLt
   have hCurToNat : (UInt32.ofNat cursor).toNat = cursor := by
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hCurLtU32]
-  have hC1 : ¬ (UInt32.ofNat cursor < UInt32.ofNat 66568) := by
-    simp [UInt32.lt_iff_toNat_lt, hCurToNat]; omega
+  have hC1 : ¬ (UInt32.ofNat cursor < UInt32.ofNat low) := by
+    rw [UInt32.lt_iff_toNat_lt, hCurToNat, UInt32.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt hGe hCurLtU32)]
+    omega
   have hC2 : ¬ (UInt32.ofNat cursor < UInt32.ofNat heapBase) := by
+    simp only [heapBase] at hLow
     simp [UInt32.lt_iff_toNat_lt, hCurToNat, heapBase]; omega
   have hC3 : (UInt32.ofNat (target.heapAlignment - 1) &&& UInt32.ofNat cursor) = 0 := by
     apply UInt32.toNat_inj.mp
@@ -3581,6 +3586,7 @@ private theorem wasm_exec_setFrontier (tm : Wasm.Module) (st : Wasm.Store Unit)
       rw [hCurToNat, Nat.and_comm]
       exact Nat.and_two_pow_sub_one_eq_mod cursor 3
     simpa [target] using hAnd.trans hAlign
+  have hPos : 1024 ≤ cursor := Nat.le_trans hLow hGe
   have hReqPages : ((1 : UInt32) + ((UInt32.ofNat cursor - 1) >>> (16 % 32))).toNat =
       (cursor + wasmPageBytes - 1) / wasmPageBytes := by
     have hSub : (UInt32.ofNat cursor - (1 : UInt32)).toNat = cursor - 1 := by
@@ -3645,6 +3651,91 @@ private theorem wasm_exec_frontier (tm : Wasm.Module) (st : Wasm.Store Unit) (w 
   dsimp only [Wasm.Function.toLocals, List.map_nil]
   rw [exec_globalGet hG0, exec_ret]
 
+theorem resetReportHeader_pages (mem : Wasm.Mem) (desc : ResidentPanicReport.Descriptor) :
+    (resetReportHeader mem desc).pages = mem.pages := by
+  unfold resetReportHeader
+  split <;> rfl
+
+/-- The module exports the emitted function that sets the frontier global `k`, and this
+global starts at the end of the report range. -/
+structure FrontierSetter (source : Fir.Wasm.Module) (rows : List Wasm.Function) (k : Nat) : Prop where
+  resolved : ∃ index row,
+    (translated source rows).findExport ResidentAllocator.setFrontierName.toString = some index ∧
+    FirTalos.function source (ResidentAllocator.setFrontierFunction k) = .ok row ∧
+    rows[index]? = some row
+  start : ((translated source rows).initialStore : Wasm.Store Unit).globals.globals[k]? =
+    some (.i32 (UInt32.ofNat (linkedReportFinish source)))
+  narrow : (translated source rows).memIs64 = false
+  pages : ((translated source rows).initialStore : Wasm.Store Unit).mem.pages ≤ 65536
+
+/-- The page count of the memory before a call. -/
+private theorem initialMemory_pages {base : Wasm.Mem} {ms : MemoryState}
+    (desc : ResidentPanicReport.Descriptor) (basePages : base.pages ≤ 65536)
+    (size : ms.memory.size ≤ wordModulus) :
+    ms.memory.size ≤ (resetReportHeader (loadMemory base ms) desc).pages * wasmPageBytes ∧
+    (resetReportHeader (loadMemory base ms) desc).pages ≤ 65536 := by
+  rw [resetReportHeader_pages]
+  simp only [loadMemory, wasmPageBytes, wordModulus] at size ⊢
+  omega
+
+/-- The store before a call. The setter succeeds for every aligned frontier above the
+report range, and it changes only the frontier global. -/
+theorem binaryInitialStore_eq {source : Fir.Wasm.Module} {rows : List Wasm.Function} {k : Nat}
+    (closed : source.imports = #[]) (setter : FrontierSetter source rows k) {init : TargetInit}
+    (low : linkedReportFinish source ≤ init.state.mem.heapCursor)
+    (high : init.state.mem.heapCursor < wordModulus) (aligned : init.state.mem.heapCursor % 8 = 0)
+    (inside : init.state.mem.heapCursor ≤ init.state.mem.memory.size)
+    (size : init.state.mem.memory.size ≤ wordModulus) :
+    binaryInitialStore (translated source rows) init =
+      setFrontierStore { ((translated source rows).initialStore : Wasm.Store Unit) with
+        mem := resetReportHeader (loadMemory ((translated source rows).initialStore : Wasm.Store Unit).mem
+          init.state.mem) (reportDescriptor (translated source rows)) }
+        k (UInt32.ofNat init.state.mem.heapCursor) := by
+  obtain ⟨index, row, found, adapted, at_⟩ := setter.resolved
+  rw [adapted_setFrontierFunction] at adapted
+  cases adapted
+  obtain ⟨room, pages⟩ := initialMemory_pages (reportDescriptor (translated source rows)) setter.pages size
+  have run := wasm_exec_setFrontier (translated source rows)
+    { ((translated source rows).initialStore : Wasm.Store Unit) with
+      mem := resetReportHeader (loadMemory ((translated source rows).initialStore : Wasm.Store Unit).mem
+        init.state.mem) (reportDescriptor (translated source rows)) }
+    setter.narrow setter.start (linkedReportFinish_ge_heapBase source) low high aligned
+    (by simp only [wasmPageBytes] at room ⊢; omega)
+    (by unfold UInt32.size; exact Nat.lt_of_le_of_lt pages (by decide))
+  have imports : (translated source rows).imports = [] := by simp [translated, closed]
+  have funcs : (translated source rows).funcs = rows := rfl
+  unfold binaryInitialStore syncInitialFrontier
+  rw [found]
+  unfold Wasm.run
+  simp only [imports, funcs, List.getElem?_nil, List.length_nil, Nat.sub_zero, at_,
+    Wasm.Function.numParams, List.length_cons, List.drop_succ_cons,
+    List.drop_zero, List.take_succ_cons, List.take_zero, List.reverse_singleton]
+  rw [run]
+  rfl
+
+/-- For a related start the store before a call is what the emitted allocator needs. The
+memory has valid free lists for the same released blocks, and the frontier global agrees. -/
+theorem binaryInitialStore_ready {art : BinaryArtifact} {rows : List Wasm.Function}
+    {decoded : Wasm.Module} (d : Decoded art.linked art.bytes rows decoded)
+    {k : Nat} (setter : FrontierSetter art.linked rows k)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
+    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
+    FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
+    AtFrontier (binaryInitialStore (translated art.linked rows) init) k init.state.mem.heapCursor := by
+  obtain ⟨low, high, size, _, free⟩ := related.2 fits
+  have aligned : init.state.mem.heapCursor % 8 = 0 := related.1.1.frontier.cursorAligned
+  have inside := related.1.1.frontier.cursorInBounds
+  obtain ⟨room, pages⟩ := initialMemory_pages (reportDescriptor (translated art.linked rows)) setter.pages size
+  rw [binaryInitialStore_eq d.closed setter low high aligned inside size]
+  refine ⟨?_, ?_, Nat.le_trans (linkedReportFinish_ge_heapBase _) low, aligned,
+    Nat.le_trans inside room, pages⟩
+  · have lists := free.loaded d related.1.1 low
+      ((translated art.linked rows).initialStore : Wasm.Store Unit).mem
+    rw [(binary_transport_step d).2.1] at lists
+    exact lists
+  · simp [setFrontierStore, (List.getElem?_eq_some_iff.mp setter.start).1]
+
 private theorem resetReportHeader_facts (base : Wasm.Mem) (ms : MemoryState)
     (desc : ResidentPanicReport.Descriptor)
     (hBasePages : base.pages = 2)
@@ -3657,7 +3748,7 @@ private theorem resetReportHeader_facts (base : Wasm.Mem) (ms : MemoryState)
     ms.memory.size ≤ m1.pages * wasmPageBytes ∧
     m1.pages < UInt32.size ∧
     readPanicReports m1 desc = .ok (#[], false) ∧
-    (∀ addr, 66568 ≤ addr → addr < ms.memory.size →
+    (∀ addr, addr < 1024 ∨ 66568 ≤ addr → addr < ms.memory.size →
       m1.bytes addr = ms.memory[addr]!) ∧
     (∀ addr, 66568 ≤ addr → ms.memory.size ≤ addr →
       m1.bytes addr = base.bytes addr) := by
@@ -3704,7 +3795,7 @@ private theorem resetReportHeader_facts (base : Wasm.Mem) (ms : MemoryState)
       (by simp [hDescLen, ResidentPanicReport.reportHeaderBytes]) hZeroUsed hZeroFlag
   have h1024 : (UInt32.ofNat 1024).toNat = 1024 := rfl
   have h1028 : (UInt32.ofNat (1024 + 4)).toNat = 1028 := rfl
-  have hOutside : ∀ addr, 66568 ≤ addr →
+  have hOutside : ∀ addr, addr < 1024 ∨ 66568 ≤ addr →
       (resetReportHeader (loadMemory base ms) desc).bytes addr = (loadMemory base ms).bytes addr := by
     intro addr hGe
     rw [hM1]
@@ -3720,25 +3811,49 @@ private theorem resetReportHeader_facts (base : Wasm.Mem) (ms : MemoryState)
     simp only [loadMemory, Array.getElem?_eq_getElem hLt]
     rw [getElem!_pos ms.memory addr hLt]
   · intro addr hGe hLe
-    rw [hOutside addr hGe]
+    rw [hOutside addr (.inr hGe)]
     simp only [loadMemory, Array.getElem?_eq_none hLe]
 
-/-- Memory, panic-report, frontier, and `binaryHeapRel` preservation for any
-`BinaryPureCompiled` artifact and any initial state satisfying `binaryHeapRel`. -/
-theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.Function}
+theorem BinaryPureCompiled.frontierSetter {art : BinaryArtifact} {rows : List Wasm.Function}
+    {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
+    (pc : BinaryPureCompiled art rows decoded exp fn) : FrontierSetter art.linked rows 0 where
+  resolved := pc.setFrontier_export
+  start := by
+    simp only [Wasm.Module.initialStore, translated, FirTalos.globalDecls,
+      Fir.Wasm.Module.cacheGlobalKinds, pc.inits_empty, Array.foldl_empty, Array.toList_empty,
+      List.map_nil, List.nil_append, List.getElem?_map, Array.getElem?_toList, pc.global0_eq,
+      Option.map_some, FirTalos.globalValue, pc.report_finish]
+  narrow := by simp [translated, Wasm.Module.memIs64, pc.memory_eq]
+  pages := by simp [Wasm.Module.initialStore, translated, pc.memory_eq, pc.data_empty, Wasm.Mem.empty]
+
+/-- `binaryInitialStore_ready` for a compiled module without calls. -/
+theorem binaryInitialStore_pure_ready {art : BinaryArtifact} {rows : List Wasm.Function}
     {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
     (pc : BinaryPureCompiled art rows decoded exp fn)
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
-    (hRel : binaryHeapRel art h init.state.mem addrMap) :
+    {blocks : ReleasedBlockIndex} (related : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
+    FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
+    AtFrontier (binaryInitialStore (translated art.linked rows) init) 0 init.state.mem.heapCursor :=
+  binaryInitialStore_ready pc.decoded_ok pc.frontierSetter (by rw [pc.report_finish]; decide) related
+
+/-- Memory, panic-report, frontier, and `BinaryBlocks` preservation for any
+`BinaryPureCompiled` artifact and any related initial state. The released blocks are the same. -/
+theorem binaryInitialStore_pure_blocks {art : BinaryArtifact} {rows : List Wasm.Function}
+    {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
+    (pc : BinaryPureCompiled art rows decoded exp fn)
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
+    {blocks : ReleasedBlockIndex} (hRel : BinaryBlocks art.linked blocks h init.state.mem addrMap) :
     let tm := translated art.linked rows
     let st := binaryInitialStore tm init
     readPanicReports st.mem (reportDescriptor tm) = .ok (#[], false) ∧
     readFrontier tm st init.state.mem.heapCursor = init.state.mem.heapCursor ∧
-    binaryHeapRel art h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
+    BinaryBlocks art.linked blocks h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
   intro tm st
   have hFitsFloor : linkedReportFinish art.linked + floorBytes < wordModulus := by
     rw [pc.report_finish]; decide
-  obtain ⟨hGe, hCurLt, hSizeLe, hAddrs⟩ := hRel.2 hFitsFloor
+  obtain ⟨hGe, hCurLt, hSizeLe, hAddrs, hFree⟩ := hRel.2 hFitsFloor
+  have hGeFin := hGe
+  have hAddrsFin := hAddrs
   rw [pc.report_finish] at hGe hAddrs
   have hAlign : init.state.mem.heapCursor % 8 = 0 := hRel.1.1.frontier.cursorAligned
   have hCurLeSize : init.state.mem.heapCursor ≤ init.state.mem.memory.size :=
@@ -3763,36 +3878,16 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
   obtain ⟨hFits, hPagesEq, hPagesBound, hSizeBound, hPagesU32, hRep, hBytesEq, hBytesBeyond⟩ :=
     resetReportHeader_facts (tm.initialStore : Wasm.Store Unit).mem init.state.mem (reportDescriptor tm)
       hBasePages hDescStart hDescLen hSizeLe
-  -- Step 1: trace `syncInitialFrontier`
-  obtain ⟨idxSF, wfSF, hFindSF, hWfSF, hRowSF⟩ := pc.setFrontier_export
-  rw [adapted_setFrontierFunction] at hWfSF
-  cases hWfSF
-  have hPagesCur : (init.state.mem.heapCursor + wasmPageBytes - 1) / wasmPageBytes ≤
-      (resetReportHeader (loadMemory (tm.initialStore : Wasm.Store Unit).mem init.state.mem) (reportDescriptor tm)).pages := by
-    rw [hPagesEq]
-    exact Nat.le_trans (Nat.div_le_div_right (by omega)) (Nat.le_max_right ..)
+  -- Step 1: `syncInitialFrontier`
   let initMem1 := resetReportHeader (loadMemory (tm.initialStore : Wasm.Store Unit).mem init.state.mem)
     (reportDescriptor tm)
   let stMid : Wasm.Store Unit := { (tm.initialStore : Wasm.Store Unit) with mem := initMem1 }
   let stAfter : Wasm.Store Unit := { stMid with
     globals := { globals := stMid.globals.globals.set 0 (.i32 (UInt32.ofNat init.state.mem.heapCursor)) } }
-  have hTm32 : tm.memIs64 = false := by
-    simp [tm, translated, Wasm.Module.memIs64, pc.memory_eq]
   have hTmImp : tm.imports = [] := by simp [tm, translated, pc.imports_empty]
   have hTmFuncs : tm.funcs = rows := rfl
-  have hRunSF : Wasm.run 64 tm idxSF stMid [.i32 (UInt32.ofNat init.state.mem.heapCursor)] {} =
-      .Success [] stAfter := by
-    unfold Wasm.run
-    simp only [hTmImp, hTmFuncs, List.getElem?_nil, List.length_nil, Nat.sub_zero, hRowSF,
-      Wasm.Function.numParams, List.length_cons, List.length_nil, List.drop_succ_cons,
-      List.drop_zero, List.take_succ_cons, List.take_zero, List.reverse_singleton]
-    have hExec := wasm_exec_setFrontier tm stMid hTm32 hInitG0 hGe hCurLt hAlign hPagesCur hPagesU32
-    rw [hExec]
-    rfl
-  have hStEq : st = stAfter := by
-    dsimp only [st, binaryInitialStore, syncInitialFrontier]
-    rw [hFindSF]
-    exact congrArg (fun r => match r with | .Success _ s => s | _ => stMid) hRunSF
+  have hStEq : st = stAfter :=
+    binaryInitialStore_eq pc.imports_empty pc.frontierSetter hGeFin hCurLt hAlign hCurLeSize hSizeLe
   -- Step 2: `readPanicReports`
   have hStRep : readPanicReports st.mem (reportDescriptor tm) = .ok (#[], false) := by
     rw [hStEq]; exact hRep
@@ -3819,7 +3914,7 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
     rw [hRunF]
     dsimp only
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by simpa [wordModulus] using hCurLt)]
-  -- Step 4: `binaryHeapRel art h (readMemoryState tm st cursor) addrMap`
+  -- Step 4: `BinaryBlocks` for `readMemoryState tm st cursor`
   let outMem := readMemoryState tm st init.state.mem.heapCursor
   have hOutCursor : outMem.heapCursor = init.state.mem.heapCursor := hReadFront
   have hOutSize : outMem.memory.size = st.mem.pages * wasmPageBytes := by
@@ -3828,7 +3923,7 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
     rw [hOutSize, hStEq]; exact hSizeBound
   have hOutSizeLe : outMem.memory.size ≤ wordModulus := by
     rw [hOutSize, hStEq]; exact hPagesBound
-  have hByteFrame : ∀ off, 66568 ≤ off → off < init.state.mem.memory.size →
+  have hByteFrame : ∀ off, off < 1024 ∨ 66568 ≤ off → off < init.state.mem.memory.size →
       outMem.memory.readByte off = init.state.mem.memory.readByte off := by
     intro off hOffGe hOffLt
     have hOffOut : off < outMem.memory.size := Nat.lt_of_lt_of_le hOffLt hSizeGrow
@@ -3847,7 +3942,7 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
       simp [outMem, readMemoryState, readLinearMemory, hHiPages]
     rw [hAt, hStEq]
     by_cases hIn : addr < init.state.mem.memory.size
-    · rw [hBytesEq addr (Nat.le_trans hGe hLo) hIn]
+    · rw [hBytesEq addr (.inr (Nat.le_trans hGe hLo)) hIn]
       have hZ := hRel.1.1.frontier.unusedZero addr hLo hIn
       rw [Array.getElem?_eq_getElem hIn] at hZ
       rw [getElem!_pos init.state.mem.memory addr hIn]
@@ -3866,7 +3961,7 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
       intro hdr hRead off hLo hHi
       obtain ⟨hdr', hRead', hBound, _⟩ := hCell
       rw [hRead] at hRead'; cases hRead'
-      exact hByteFrame off (Nat.le_trans (hAddrs l w hMap) hLo)
+      exact hByteFrame off (.inr (Nat.le_trans (hAddrs l w hMap) hLo))
         (Nat.lt_of_lt_of_le hHi (Nat.le_trans hBound hCurLeSize))
     · intro l₁ l₂ c₁ c₂ w₁ w₂ r₁ r₂ ne at₁ live₁ at₂ live₂ map₁ map₂ read₁ read₂
       have hBack : ∀ {l c w r}, h[l]? = some c → c.live = true → addrMap l = some w →
@@ -3876,15 +3971,32 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
         rw [hMap] at hMap'; cases hMap'
         have hMin := (MemoryState.PrefixExtension.readLiveHeader_facts init.state.mem w r' hReadIn).2.2.2.1
         have hSame := readLiveHeader_of_bytes_eq hSizeGrow hReadIn (fun off lo hi =>
-          hByteFrame off (Nat.le_trans (hAddrs l w hMap) lo)
+          hByteFrame off (.inr (Nat.le_trans (hAddrs l w hMap) lo))
             (Nat.lt_of_lt_of_le (by omega) (Nat.le_trans hBoundIn hCurLeSize)))
         rw [hReadOut] at hSame; cases hSame
         exact hReadIn
       exact hRel.1.1.disjoint l₁ l₂ c₁ c₂ w₁ w₂ r₁ r₂ ne at₁ live₁ at₂ live₂ map₁ map₂
         (hBack at₁ live₁ map₁ read₁) (hBack at₂ live₂ map₂ read₂)
   refine ⟨hStRep, hReadFront, ⟨hOutHeapRel, hRel.1.2⟩, fun _ => ?_⟩
-  rw [pc.report_finish, hOutCursor]
-  exact ⟨hGe, hCurLt, hOutSizeLe, hAddrs⟩
+  refine ⟨by rw [hOutCursor]; exact hGeFin, by rw [hOutCursor]; exact hCurLt, hOutSizeLe, hAddrsFin,
+    hFree.frame hRel.1.1 (linkedReportFinish_ge_heapBase _) hGeFin hAddrsFin hOutCursor hSizeGrow fun off place => ?_⟩
+  rw [pc.report_finish] at place
+  exact hByteFrame off place
+
+/-- `binaryInitialStore_pure_blocks` for the heap relation of the binary model. -/
+theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.Function}
+    {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
+    (pc : BinaryPureCompiled art rows decoded exp fn)
+    {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
+    (hRel : binaryHeapRel art h init.state.mem addrMap) :
+    let tm := translated art.linked rows
+    let st := binaryInitialStore tm init
+    readPanicReports st.mem (reportDescriptor tm) = .ok (#[], false) ∧
+    readFrontier tm st init.state.mem.heapCursor = init.state.mem.heapCursor ∧
+    binaryHeapRel art h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
+  obtain ⟨blocks, related⟩ := hRel
+  obtain ⟨reports, frontier, kept⟩ := binaryInitialStore_pure_blocks pc related
+  exact ⟨reports, frontier, blocks, kept⟩
 
 /-! ## 7. Pure-run behavior bridge into `binaryModel.Behaves` -/
 

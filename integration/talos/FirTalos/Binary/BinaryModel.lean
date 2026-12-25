@@ -3,6 +3,7 @@ import FirTalos.Binary.CompiledEntry
 import FirTalos.ConcreteResidentMemory
 import FirTalos.HostedModel
 import FirTalos.Binary.EndlessTransport
+import FirTalos.Resident.FreeLists
 
 /-!
 # Tier 3 binary target model
@@ -46,6 +47,7 @@ open FirTalos.Concrete FirTalos.HostedSteps
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
   FirTalos.Binary.CompiledTransport FirTalos.Binary.CompilerImports
 open FirTalos.Binary.Endless (Observer)
+open FirTalos.Resident.Reuse (FreeLists Watched free_lists_frame free_lists_empty)
 
 /-! ## 1. Binary backend metadata and heap relation -/
 
@@ -107,27 +109,136 @@ theorem linkedReportFinish_mod (m : Fir.Wasm.Module) :
   have h2 := align8_mod (ResidentPanicReport.reportHeaderBytes + floorReportBytes)
   omega
 
-/-- Live-mapped heap relation for Tier 3 binaries: in addition to
-`LiveMappedHeapRel`, whenever the resident panic-report range leaves at least
-`floorBytes` of wasm32 address space above it, all live heap objects and the
-allocator frontier lie in `[linkedReportFinish art.linked, wordModulus)` and
+theorem linkedReportFinish_ge_heapBase (m : Fir.Wasm.Module) :
+    heapBase ≤ linkedReportFinish m :=
+  Nat.le_trans (linkedReportStart_ge_heapBase m) (Nat.le_add_right ..)
+
+/-- The Wasm memory with the bytes of a model memory. All other bytes are zero. -/
+def image (ms : MemoryState) : Wasm.Mem where
+  pages := ms.memory.size / wasmPageBytes
+  bytes n := ms.memory[n]?.getD 0
+
+theorem image_congr {s t : MemoryState} {n : Nat}
+    (same : t.memory.readByte n = s.memory.readByte n) : (image t).bytes n = (image s).bytes n := by
+  unfold LinearMemory.readByte at same
+  change t.memory[n]?.getD 0 = s.memory[n]?.getD 0
+  cases x : t.memory[n]? <;> cases y : s.memory[n]? <;> simp_all
+
+/-- The free lists in a model memory. The table at address 0 and the links describe exactly
+`blocks`. These blocks lie apart from the live objects and start at `base` or above.
+The last condition keeps them away from the report range, which every call writes. -/
+structure ReleasedBlocks (base : Nat) (h : Spec.Heap .bits32) (mem : MemoryState) (addrMap : AddrMap)
+    (blocks : ReleasedBlockIndex) : Prop where
+  lists : FreeLists (image mem) mem.heapCursor blocks
+  free : Blocks blocks h mem addrMap
+  above : ∀ b ∈ blocks, base ≤ b.address.value
+
+/-- With zeros in the table there are no released blocks. -/
+theorem ReleasedBlocks.empty {base : Nat} {h : Spec.Heap .bits32} {mem : MemoryState} {addrMap : AddrMap}
+    (fits : mem.heapCursor < wordModulus) (zero : ∀ n < heapBase, mem.memory[n]? = some 0) :
+    ReleasedBlocks base h mem addrMap [] where
+  lists := free_lists_empty fits fun n lt => by
+    change mem.memory[n]?.getD 0 = 0
+    rw [zero n lt]
+    rfl
+  free := .none
+  above := by simp
+
+/-- The allocator reads only bytes below the report range or above it, and only below the frontier. -/
+theorem ReleasedBlocks.watched {base n : Nat} {h : Spec.Heap .bits32} {mem : MemoryState} {addrMap : AddrMap}
+    {blocks : ReleasedBlockIndex} (free : ReleasedBlocks base h mem addrMap blocks)
+    (low : heapBase ≤ base) (room : base ≤ mem.heapCursor) (at_ : Watched blocks n) :
+    (n < heapBase ∨ base ≤ n) ∧ n < mem.heapCursor := by
+  rcases at_ with table | ⟨b, member, lo, hi⟩
+  · exact ⟨.inl table, by omega⟩
+  · have above := free.above b member
+    have least := free.lists.least b member
+    have limit := (free.free.fits b member).2.1
+    exact ⟨.inr (by omega), by omega⟩
+
+/-- The free lists stay when no byte changes below `heapBase` or from `base` on. -/
+theorem ReleasedBlocks.frame {tables : ClosureTables} {base : Nat} {h : Spec.Heap .bits32} {s t : MemoryState}
+    {addrMap : AddrMap} {blocks : ReleasedBlockIndex} (free : ReleasedBlocks base h s addrMap blocks)
+    (rel : HeapRel tables h s addrMap) (low : heapBase ≤ base) (room : base ≤ s.heapCursor)
+    (addrs : ∀ l a, addrMap l = some a → base ≤ a.value)
+    (cursor : t.heapCursor = s.heapCursor) (size : s.memory.size ≤ t.memory.size)
+    (same : ∀ n, n < heapBase ∨ base ≤ n → n < s.memory.size →
+      t.memory.readByte n = s.memory.readByte n) :
+    ReleasedBlocks base h t addrMap blocks := by
+  have inside := rel.frontier.cursorInBounds
+  refine ⟨?_, ⟨fun b member => by rw [cursor]; exact free.free.fits b member, free.free.apart, ?_⟩, free.above⟩
+  · refine free_lists_frame free.lists (Nat.le_of_eq cursor.symm) (cursor ▸ free.lists.fits) fun n at_ => ?_
+    obtain ⟨place, lt⟩ := free.watched low room at_
+    exact image_congr (same n place (by omega))
+  · intro b member l c a hdr atCell live map read
+    obtain ⟨a', map', _, hdr', read', bound, _⟩ := rel.live l c atCell live
+    cases map.symm.trans map'
+    have least := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr' read').2.2.2.1
+    have above := addrs l a map
+    have kept := readLiveHeader_of_bytes_eq size read' fun n lo hi => same n (.inr (by omega)) (by omega)
+    cases read.symm.trans kept
+    exact free.free.live b member l c a hdr atCell live map read'
+
+/-- The free lists stay when the header of a live object is written. -/
+theorem ReleasedBlocks.stable {tables : ClosureTables} {base : Nat} {addrMap : AddrMap}
+    {blocks : ReleasedBlockIndex} (low : heapBase ≤ base)
+    (addrs : ∀ l a, addrMap l = some a → base ≤ a.value) :
+    CountStable tables addrMap fun h s => ReleasedBlocks base h s addrMap blocks := by
+  intro h s l c a hdr next new t rel atCell alive map read post counted ok free
+  have cursor := writeLiveHeader_cursor ok
+  refine ⟨?_, Blocks.stable rel atCell alive map read post counted ok free.free, free.above⟩
+  refine free_lists_frame free.lists (Nat.le_of_eq cursor.symm) (cursor ▸ free.lists.fits) fun n at_ => ?_
+  obtain ⟨_, _, _, least, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
+  have bound : a.value + headerBytes ≤ s.memory.size := by omega
+  have away : n < a.value ∨ a.value + headerBytes ≤ n := by
+    rcases at_ with table | ⟨b, member, lo, hi⟩
+    · have := addrs l a map
+      exact .inl (by omega)
+    · have big := free.lists.least b member
+      rcases free.free.live b member l c a hdr atCell alive map read with before | after
+      · exact .inl (by simp only at before; omega)
+      · exact .inr (by simp only at after; omega)
+  apply image_congr
+  unfold writeLiveHeader at ok
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, liftMemory] at ok
+  cases written : Header.write s.memory a new with
+  | error e => simp [written] at ok
+  | ok memory =>
+    simp only [written, Except.ok.injEq] at ok
+    subst ok
+    exact Header.readByte_of_write_eq_ok_other s.memory memory a new n bound written away
+
+/-- Live-mapped heap relation for Tier 3 binaries, with the list of released blocks as an
+argument: in addition to `LiveMappedHeapRel`, whenever the resident panic-report range leaves
+at least `floorBytes` of wasm32 address space above it, all live heap objects and the
+allocator frontier lie in `[linkedReportFinish linked, wordModulus)` and
 linear memory fits in `wordModulus` bytes. This keeps live Lean objects
 disjoint from the resident panic-report header/payload and prevents 32-bit
-frontier wraparound in `syncInitialFrontier`. -/
-def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
+frontier wraparound in `syncInitialFrontier`.
+
+The free lists of the emitted allocator also describe `blocks` (`ReleasedBlocks`). The
+allocator follows them without a check of their origin, so a start with other
+bytes there would trap at the first allocation. -/
+def BinaryBlocks (linked : Fir.Wasm.Module) (blocks : ReleasedBlockIndex) : HeapRelation :=
   fun h mem addrMap =>
-    LiveMappedHeapRel (ClosureTables.ofModule art.linked) h mem addrMap ∧
-    (linkedReportFinish art.linked + floorBytes < wordModulus →
-      linkedReportFinish art.linked ≤ mem.heapCursor ∧
+    LiveMappedHeapRel (ClosureTables.ofModule linked) h mem addrMap ∧
+    (linkedReportFinish linked + floorBytes < wordModulus →
+      linkedReportFinish linked ≤ mem.heapCursor ∧
       mem.heapCursor < wordModulus ∧
       mem.memory.size ≤ wordModulus ∧
-      ∀ l addr, addrMap l = some addr → linkedReportFinish art.linked ≤ addr.value)
+      (∀ l addr, addrMap l = some addr → linkedReportFinish linked ≤ addr.value) ∧
+      ReleasedBlocks (linkedReportFinish linked) h mem addrMap blocks)
+
+/-- The heap relation of the binary model: `BinaryBlocks` for some list of released blocks. -/
+def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
+  fun h mem addrMap => ∃ blocks, BinaryBlocks art.linked blocks h mem addrMap
 
 theorem binaryHeapRel_mapped {art : BinaryArtifact} {h : Spec.Heap .bits32}
     {mem : MemoryState} {addrMap : AddrMap} {l : Spec.Location}
     (rel : binaryHeapRel art h mem addrMap) (live : Spec.LiveAt h l) :
     ∃ addr, addrMap l = some addr ∧ addr.classify = .heap :=
-  HeapRel.mapped rel.1.1 live
+  let ⟨_, related⟩ := rel
+  HeapRel.mapped related.1.1 live
 
 /-- Place each live location sequentially starting at `base`. -/
 private def placeFromBase (base : Nat) (h : Spec.Heap .bits32) : AddrMap := fun l =>
@@ -149,7 +260,8 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
       base ≤ mem.heapCursor ∧
       mem.heapCursor ≤ base + heapBytes rt.heap ∧
       mem.memory.size = mem.heapCursor ∧
-      ∀ l addr, addrMap l = some addr → base ≤ addr.value := by
+      (∀ l addr, addrMap l = some addr → base ≤ addr.value) ∧
+      ∀ n < base, mem.memory[n]? = some 0 := by
   generalize eh : rt.heap = h at small known
   have total : offset h h.size ≤ floorBytes := Nat.le_trans (offset_le h) small
   have lt_size : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → l < h.size :=
@@ -291,7 +403,8 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
     Nat.le_add_right base _,
     by simpa [state, eh] using Nat.add_le_add_left (offset_le h) base,
     size,
-    fun l addr e => (hLiveMap l addr e).2⟩
+    fun l addr e => (hLiveMap l addr e).2,
+    fun n lt => by simp [state, bytes, List.getElem?_append_left, lt]⟩
 
 theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     {rt : Spec.Runtime .bits32} {roots : Spec.Roots}
@@ -301,14 +414,15 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
       Known (binaryClosures art) c.object) :
     ∃ mem addrMap, binaryHeapRel art rt.heap mem addrMap := by
   by_cases hFits : linkedReportFinish art.linked + floorBytes < wordModulus
-  · obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr⟩ :=
+  · obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero⟩ :=
       packFromBase (tables := ClosureTables.ofModule art.linked)
         (linkedReportFinish_pos art.linked) (linkedReportFinish_mod art.linked) hFits own small
         (fun l c e live => .of_known (ClosureTables.ofModule_cover art.linked) (known l c e live))
-    refine ⟨mem, addrMap, hLive, fun _ => ⟨hGe, by omega, by omega, hAddr⟩⟩
+    refine ⟨mem, addrMap, [], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
+      .empty (by omega) fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))⟩⟩
   · obtain ⟨mem, addrMap, hLive⟩ :=
       liveMappedHeap_represents (ClosureTables.ofModule_cover art.linked) own small known
-    exact ⟨mem, addrMap, hLive, fun h => False.elim (hFits h)⟩
+    exact ⟨mem, addrMap, [], hLive, fun h => False.elim (hFits h)⟩
 
 /-! ## 2. Resident panic-report range and linear memory conversion -/
 
@@ -468,6 +582,41 @@ def resetReportHeader (mem : Wasm.Mem) (desc : ResidentPanicReport.Descriptor) :
       (UInt32.ofNat (desc.start + ResidentPanicReport.overflowOffset)) 0
   else
     mem
+
+/-- `resetReportHeader` changes only bytes of the report range. -/
+theorem resetReportHeader_bytes {mem : Wasm.Mem} {desc : ResidentPanicReport.Descriptor} {n : Nat}
+    (room : ResidentPanicReport.reportHeaderBytes ≤ desc.byteLength) (fits : desc.finish ≤ UInt32.size)
+    (out : n < desc.start ∨ desc.finish ≤ n) : (resetReportHeader mem desc).bytes n = mem.bytes n := by
+  unfold resetReportHeader
+  split
+  · unfold ResidentPanicReport.Descriptor.finish ResidentPanicReport.reportHeaderBytes at *
+    have first : (UInt32.ofNat desc.start).toNat = desc.start := UInt32.toNat_ofNat_of_lt' (by omega)
+    have second : (UInt32.ofNat (desc.start + ResidentPanicReport.overflowOffset)).toNat = desc.start + 4 :=
+      UInt32.toNat_ofNat_of_lt' (by unfold ResidentPanicReport.overflowOffset; omega)
+    simp only [Wasm.Mem.write32, first, second]
+    repeat rw [ite_eq_right (by omega)]
+  · rfl
+
+theorem loadMemory_image {base : Wasm.Mem} {ms : MemoryState} {n : Nat} (lt : n < ms.memory.size) :
+    (loadMemory base ms).bytes n = (image ms).bytes n := by
+  simp [loadMemory, image, Array.getElem?_eq_getElem lt]
+
+/-- The memory before a call has the same free lists as the related start. -/
+theorem ReleasedBlocks.loaded {tables : ClosureTables} {source : Fir.Wasm.Module} {bytes : ByteArray}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} (d : Decoded source bytes rows decoded)
+    {h : Spec.Heap .bits32} {ms : MemoryState} {addrMap : AddrMap} {blocks : ReleasedBlockIndex}
+    (free : ReleasedBlocks (linkedReportFinish source) h ms addrMap blocks)
+    (rel : HeapRel tables h ms addrMap) (room : linkedReportFinish source ≤ ms.heapCursor) (base : Wasm.Mem) :
+    FreeLists (resetReportHeader (loadMemory base ms) (reportDescriptor decoded)) ms.heapCursor blocks := by
+  obtain ⟨first, last⟩ := reportDescriptor_eq_linked d
+  have low := linkedReportStart_ge_heapBase source
+  have inside := rel.frontier.cursorInBounds
+  have fits := free.lists.fits
+  refine free_lists_frame free.lists (Nat.le_refl _) fits fun n at_ => ?_
+  obtain ⟨place, lt⟩ := free.watched (linkedReportFinish_ge_heapBase source) room at_
+  rw [resetReportHeader_bytes (by simp only [reportDescriptor]; exact Nat.le_trans (by decide) (align8_ge _))
+    (by omega) (by omega)]
+  exact loadMemory_image (by omega)
 
 /-- Advance the module's resident heap frontier global to `cursor` when the
 module exports `fir_heap_set_frontier` and `cursor` is a valid frontier. -/
@@ -761,8 +910,8 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
   have limit : heapBytes input.rt.heap ≤ floorBytes := by
     exact small.heap (n := 0) rfl
   by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
-  · obtain ⟨_, _, old⟩ := legal.representable
-    obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr⟩ :=
+  · obtain ⟨_, _, _, old⟩ := legal.representable
+    obtain ⟨mem, addrMap, hLive, hGe, hLe, hSize, hAddr, hZero⟩ :=
       packFromBase (tables := ClosureTables.ofModule art.artifact.linked)
         (linkedReportFinish_pos art.artifact.linked) (linkedReportFinish_mod art.artifact.linked)
         hFits legal.owned.heap limit (fun l c e live => by
@@ -774,7 +923,8 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       binaryHeapRel art.artifact h mem am ∧
         mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes h
     have hBin : binaryHeapRel art.artifact input.rt.heap mem addrMap :=
-      ⟨hLive, fun _ => ⟨hGe, by omega, by omega, hAddr⟩⟩
+      ⟨[], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
+      .empty (by omega) fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))⟩⟩
     have valid : LegalInput m entry (binarySlots art.artifact) src bounded
         HostedAbiMatches art.abi input :=
       ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
@@ -789,9 +939,9 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
         (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.linked))
         HostedAbiMatches art.abi input :=
       ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
-        let ⟨mem, am, r⟩ := legal.representable; ⟨mem, am, r.1⟩⟩
+        let ⟨mem, am, _, r⟩ := legal.representable; ⟨mem, am, r.1⟩⟩
     obtain ⟨start, ⟨world, map, state, args⟩, budget, _⟩ := live_roomy_start art liveLegal small
-    refine ⟨start, ⟨world, map, ⟨⟨state.heap, fun h => False.elim (hFits h)⟩,
+    refine ⟨start, ⟨world, map, ⟨⟨[], state.heap, fun h => False.elim (hFits h)⟩,
         state.caches, state.host⟩, args⟩,
       ⟨heapBase, by decide, budget⟩,
       art.artifact, prims, src, hosts, frugal, small⟩
