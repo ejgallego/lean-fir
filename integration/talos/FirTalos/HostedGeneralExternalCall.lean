@@ -15,9 +15,9 @@ and the address map for all live caller values. Exhaustion uses the
 oracle's resource evidence at the exact target invocation.
 
 The Tier 1 checker rules out calls to panicCore. It also gives ownership
-and closed argument graphs at every ordinary call. The separate condition
-on fields elsewhere in the live heap remains necessary for the live-map
-host interface. See FIR-BUG-contract-open-field-at-external-call.
+and closed argument graphs at every ordinary call. This is what the law
+of related hosts asks for. Objects elsewhere may have open fields. See
+FIR-BUG-contract-open-field-at-external-call.
 -/
 
 set_option autoImplicit false
@@ -1459,156 +1459,7 @@ private theorem checkedValue_let_eq_or_fault {v : Spec.Value .bits32}
         right
         simp [Spec.checkedValue, hCond, hM, Spec.ensure, Bind.bind, Except.bind]
 
-/-! ## `LiveMappedHeapRel` Boundary Adapter (`restrictAddrMapToLive` + `mergeDead`) -/
-
-/-- Merge a post-call live address map back over an older address map so that
-every pre-call dead location keeps its old address while every post-call live
-location takes its new address. -/
-def mergeDead (old liveNew : AddrMap) : AddrMap :=
-  fun l => match liveNew l with
-    | some a => some a
-    | none => old l
-
-private theorem mergeDead_extends_right (old liveNew : AddrMap) :
-    liveNew.Extends (mergeDead old liveNew) := by
-  intro l a h
-  simp [mergeDead, h]
-
-private theorem requestRoots_contains_arg_loc {caller : Spec.Roots} {q : Spec.Request .bits32}
-    (hLen : q.params.size = q.args.size)
-    {v : Spec.Value .bits32} (hv : v ∈ q.args) {loc : Spec.Location}
-    (hPt : Spec.pointsTo v loc) :
-    loc ∈ (Spec.requestRoots caller q).owned ++ (Spec.requestRoots caller q).borrowed := by
-  unfold Spec.requestRoots
-  rw [← Array.foldl_toList]
-  have hAddKeep : ∀ (r : Spec.Roots) (u : Spec.Value .bits32) (b : Bool) (x : Spec.Location),
-      x ∈ r.owned ++ r.borrowed → x ∈ (r.add u b).owned ++ (r.add u b).borrowed := by
-    intro r u b x hx
-    unfold Spec.Roots.add
-    cases u.loc? with
-    | none => exact hx
-    | some l' =>
-        cases b <;> simp only [↓reduceIte, Bool.false_eq_true, List.mem_append, List.mem_cons] at hx ⊢
-        · rcases hx with h1 | h2
-          · exact .inl (.inr h1)
-          · exact .inr h2
-        · rcases hx with h1 | h2
-          · exact .inl h1
-          · exact .inr (.inr h2)
-  have hAddSelf : ∀ (r : Spec.Roots) (u : Spec.Value .bits32) (b : Bool) (l : Spec.Location),
-      u.loc? = some l → l ∈ (r.add u b).owned ++ (r.add u b).borrowed := by
-    intro r u b l hl
-    unfold Spec.Roots.add; rw [hl]
-    cases b <;> simp
-  have hFold : ∀ (ps : List (Spec.Param × Spec.Value .bits32)) (r : Spec.Roots),
-      (loc ∈ r.owned ++ r.borrowed ∨ ∃ p u, (p, u) ∈ ps ∧ u.loc? = some loc) →
-      loc ∈ (ps.foldl (fun acc pv => acc.add pv.2 pv.1.borrow) r).owned ++
-        (ps.foldl (fun acc pv => acc.add pv.2 pv.1.borrow) r).borrowed := by
-    intro ps; induction ps with
-    | nil =>
-        intro r hOr
-        rcases hOr with h | ⟨_, _, hm, _⟩
-        · exact h
-        · cases hm
-    | cons pv rest ih =>
-        intro r hOr
-        rcases pv with ⟨p0, v0⟩
-        rw [List.foldl_cons]
-        apply ih
-        rcases hOr with h | ⟨p, u, hm, hu⟩
-        · exact .inl (hAddKeep r v0 p0.borrow loc h)
-        · rcases List.mem_cons.mp hm with hEq | hTail
-          · cases hEq; exact .inl (hAddSelf r v0 p0.borrow loc hu)
-          · exact .inr ⟨p, u, hTail, hu⟩
-  apply hFold
-  right
-  obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hv
-  have hiP : i < q.params.size := by omega
-  have hMemZip : (q.params[i], q.args[i]) ∈ (q.params.zip q.args).toList := by
-    rw [Array.mem_toList_iff, Array.mem_iff_getElem]
-    exact ⟨i, by simp [Array.size_zip, hi, hiP], by simp [Array.getElem_zip]⟩
-  exact ⟨q.params[i], q.args[i], hMemZip, hPt⟩
-
-private theorem reachable_live_of_fields
-    {mod : Spec.Module} {rt : Spec.Runtime .bits32} {caller : Spec.Roots}
-    {q : Spec.Request .bits32} {slots : Spec.OpenSlots}
-    (hLen : q.params.size = q.args.size)
-    (owns : Spec.Ownership mod rt (Spec.requestRoots caller q) slots)
-    (fields : LiveFields rt.heap)
-    {l : Spec.Location} (hReach : Spec.Reachable rt.heap q.args l) :
-    Spec.LiveAt rt.heap l := by
-  cases hReach with
-  | root hv hPt =>
-      exact owns.rootsLive _ (requestRoots_contains_arg_loc hLen hv hPt)
-  | field _ hAt hLive hField hPt =>
-      obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hField
-      exact fields hAt hLive (Array.getElem?_eq_getElem hi) hPt
-
-private theorem liveMapped_post_merge
-    {tables : ClosureTables} {mod : Spec.Module} {rt : Spec.Runtime .bits32}
-    {caller : Spec.Roots} {q : Spec.Request .bits32}
-    {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
-    {v : Spec.Value .bits32} {c : ConcreteValue}
-    {memOld memNew : MemoryState} {am amLive' : AddrMap}
-    (hLen : q.params.size = q.args.size)
-    {slots : Spec.OpenSlots}
-    (owns : Spec.Ownership mod rt (Spec.requestRoots caller q) slots)
-    (fields : LiveFields rt.heap)
-    (post : Spec.LeafPost mod rt caller q slots v h' w' report)
-    (hHeapOld : HeapRel tables rt.heap memOld am)
-    (hExtLive : (restrictAddrMapToLive rt.heap am).Extends amLive')
-    (hHeapNew : LiveMappedHeapRel tables h' memNew amLive')
-    (hValLive : SpecValueRel amLive' c v) :
-    let am' := mergeDead am amLive'
-    am.Extends am' ∧
-    HeapRel tables h' memNew am' ∧
-    SpecValueRel am' c v := by
-  dsimp only
-  have hRight : amLive'.Extends (mergeDead am amLive') := mergeDead_extends_right am amLive'
-  have hOldExt : am.Extends (mergeDead am amLive') := by
-    intro l a hOld
-    by_cases hLive : Spec.LiveAt rt.heap l
-    · have hInLive : restrictAddrMapToLive rt.heap am l = some a := by
-        rw [restrictAddrMapToLive_preserves hLive]; exact hOld
-      have hInNew := hExtLive l a hInLive
-      simp [mergeDead, hInNew]
-    · have hLt : l < rt.heap.size := hHeapOld.domainBound l a hOld
-      have hNotReach : ¬ Spec.Reachable rt.heap q.args l :=
-        fun hR => hLive (reachable_live_of_fields hLen owns fields hR)
-      have hFrame := post.frame l hLt hNotReach
-      have hNotLiveNew : ¬ Spec.LiveAt h' l := by
-        rintro ⟨cell, hAtCell, hAlive⟩
-        rw [hFrame] at hAtCell
-        exact hLive ⟨cell, hAtCell, hAlive⟩
-      have hNewNone : amLive' l = none := by
-        cases hL : amLive' l with
-        | none => rfl
-        | some a' => exact False.elim (hNotLiveNew (hHeapNew.2 l a' hL))
-      simp [mergeDead, hNewNone, hOld]
-  refine ⟨hOldExt, ?_, hValLive.mono hRight⟩
-  refine ⟨hHeapNew.1.frontier, hHeapNew.1.cursorPos, ?_, ?_, ?_⟩
-  · intro l a hM
-    unfold mergeDead at hM
-    cases hL : amLive' l with
-    | some a' =>
-        rw [hL] at hM; cases hM
-        exact hHeapNew.1.domainBound l a hL
-    | none =>
-        rw [hL] at hM
-        exact Nat.lt_of_lt_of_le (hHeapOld.domainBound l a hM) post.monotone
-  · intro l cell hAt hAlive
-    obtain ⟨addr, hMap, hIsHeap, hCell⟩ := hHeapNew.1.live l cell hAt hAlive
-    exact ⟨addr, hRight l addr hMap, hIsHeap,
-      hCell.of_bytes_eq hRight (Nat.le_refl _) (Nat.le_refl _) (fun _ _ _ _ _ => rfl)⟩
-  · intro l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂ hNe hAt1 hLive1 hAt2 hLive2 hM1 hM2 hR1 hR2
-    obtain ⟨addr1, hMap1, _, _⟩ := hHeapNew.1.live l₁ c₁ hAt1 hLive1
-    obtain ⟨addr2, hMap2, _, _⟩ := hHeapNew.1.live l₂ c₂ hAt2 hLive2
-    have hEq1 : a₁ = addr1 := Option.some.inj (hM1.symm.trans (hRight l₁ addr1 hMap1))
-    have hEq2 : a₂ = addr2 := Option.some.inj (hM2.symm.trans (hRight l₂ addr2 hMap2))
-    rw [hEq1] at hR1 ⊢
-    rw [hEq2] at hR2 ⊢
-    exact hHeapNew.1.disjoint l₁ l₂ c₁ c₂ addr1 addr2 h₁ h₂ hNe hAt1 hLive1 hAt2 hLive2
-      hMap1 hMap2 hR1 hR2
+/-! ## 3. The Import At A Call Index -/
 
 private theorem resolvedExternalImportAt_in {reuse : FirTalos.Concrete.Hosting}
     {source : Fir.Wasm.Module} {spell : Name → String} {target : AdaptedModule}
@@ -1688,57 +1539,7 @@ private theorem externalImport_oracle_error_atTime_in {reuse : FirTalos.Concrete
   simp only [returnMachine, targetStepWithTerminal, imported, failed]
   rfl
 
-private theorem liveMapped_restrict_args_in {reuse : FirTalos.Concrete.Hosting}
-    {tables : ClosureTables} {mod : Spec.Module} {rt : Spec.Runtime .bits32}
-    {caller : Spec.Roots} {q : Spec.Request .bits32}
-    {mem : MemoryState} {am : AddrMap} {cs : Array ConcreteValue}
-    (hLen : q.params.size = q.args.size)
-    {slots : Spec.OpenSlots}
-    (owns : Spec.Ownership mod rt (Spec.requestRoots caller q) slots)
-    (fields : LiveFields rt.heap)
-    (hHeap : MemRel reuse tables rt.heap mem am)
-    (hArgs : TraceRel (SpecValueRel am) cs q.args) :
-    hostHeapRel reuse tables rt.heap mem (restrictAddrMapToLive rt.heap am) ∧
-    TraceRel (SpecValueRel (restrictAddrMapToLive rt.heap am)) cs q.args := by
-  refine ⟨MemRel.restrictAtLiveFields fields hHeap, hArgs.1, fun i h1 h2 => ?_⟩
-  apply SpecValueRel.restrictAtLive (hArgs.2 i h1 h2)
-  intro loc hPt
-  exact owns.rootsLive _ (requestRoots_contains_arg_loc hLen (Array.getElem_mem h2) hPt)
-
-private theorem liveMapped_post_merge_in {reuse : FirTalos.Concrete.Hosting}
-    {tables : ClosureTables} {mod : Spec.Module} {rt : Spec.Runtime .bits32}
-    {caller : Spec.Roots} {q : Spec.Request .bits32}
-    {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
-    {v : Spec.Value .bits32} {c : ConcreteValue}
-    {memOld memNew : MemoryState} {am amLive' : AddrMap}
-    (hLen : q.params.size = q.args.size)
-    {slots : Spec.OpenSlots}
-    (owns : Spec.Ownership mod rt (Spec.requestRoots caller q) slots)
-    (fields : LiveFields rt.heap)
-    (post : Spec.LeafPost mod rt caller q slots v h' w' report)
-    (hHeapOld : MemRel reuse tables rt.heap memOld am)
-    (hExtLive : (restrictAddrMapToLive rt.heap am).Extends amLive')
-    (hHeapNew : hostHeapRel reuse tables h' memNew amLive')
-    (hValLive : SpecValueRel amLive' c v) :
-    let am' := mergeDead am amLive'
-    am.Extends am' ∧
-    MemRel reuse tables h' memNew am' ∧
-    SpecValueRel am' c v := by
-  obtain ⟨hExt, hHeap', hVal'⟩ :=
-    liveMapped_post_merge hLen owns fields post hHeapOld.heap hExtLive hHeapNew.live hValLive
-  refine ⟨hExt, ?_, hVal'⟩
-  cases reuse with
-  | frontier => exact hHeap'
-  | lists _ =>
-      refine ⟨hHeap', hHeapNew.2.fits, hHeapNew.2.apart, ?_⟩
-      intro b hb l cell a hdr hAt hLive hMap hRead
-      obtain ⟨addrLive, hMapLive, _, _⟩ := hHeapNew.1.1.live l cell hAt hLive
-      have hEqA : a = addrLive :=
-        Option.some.inj (hMap.symm.trans (mergeDead_extends_right am amLive' l addrLive hMapLive))
-      subst hEqA
-      exact hHeapNew.2.live b hb l cell a hdr hAt hLive hMapLive hRead
-
-/-! ## Minimal Service Bridge Premises (`HostedExternalCallContext`) -/
+/-! ## 4. Minimal Service Bridge Premises (`HostedExternalCallContext`) -/
 
 /-- Service contract for ordinary (non-`panicCore`) external imports.
 Unlike global equality `services.externals tgt = externalImplOfOracle tgt`, this
@@ -1843,18 +1644,9 @@ structure PanicCoreReporterLaw (services : HostServices) (mod : Spec.Module)
       services.observe tgt (req.event runtime.heap runtime.world defaultArg.toLaneValue runtime.world) =
         some (.report message)
 
-/-- Every field of a live cell must have a live target at a reached host
-request. Open slots whose previous contents are still live are allowed.
-The checker already ensures this for the argument graph. -/
-def ExternalFieldsLive (mod : Spec.Module) (entry : Name)
-    (oracle : Spec.ExternalOracle .bits32) (input : SourceInput) : Prop :=
-  ∀ (n : Nat) (q : Spec.Request .bits32) fr rt,
-    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-      (Spec.start mod entry input.args input.rt) n = .inr ⟨.call q.name q.args, fr, rt⟩ →
-    Spec.HostRule mod q → LiveFields rt.heap
-
-/-- Only the condition on live fields is additional to the service laws,
-entry data, host agreement and the compiled import map. -/
+/-- The service laws, entry data, host agreement and the compiled import map.
+The caller's ownership at the call is not a premise: `Accepted.externalCall`
+proves it. -/
 structure HostedExternalCallContext
     (mod : Spec.Module) (entry : Name) (art : HostedArtifact)
     (tables : ClosureTables) (hosts : FirTalos.Concrete.ResolvedHosts)
@@ -1876,13 +1668,14 @@ structure HostedExternalCallContext
   /-- Initial ownership (`LegalInput.owned`), used with `checked_representation` and
       `named_erased_argument` to discharge erased parameter agreement unconditionally. -/
   initialOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base
-  /-- Contract oracle refinement relation on `hostHeapRel reuse tables`. -/
-  oracleRel : OracleRel mod (hostHeapRel reuse tables) oracle tgt
+  /-- Contract oracle refinement relation on `MemRel reuse tables`. -/
+  oracleRel : OracleRel mod (MemRel reuse tables) oracle tgt
   /-- Extracts `Frugal` from `budgetGuard` (identity `id` in `general_meetsContract`). -/
-  frugalOfGuard : budgetGuard → Frugal mod (hostHeapRel reuse tables) oracle tgt
+  frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse tables) oracle tgt
   /-- Host service implementation & observer/trap classification for ordinary external calls. -/
   ordinaryService : OrdinaryExternalServiceLaw services mod tgt
-  fields : ExternalFieldsLive mod entry oracle input
+
+/-! ## 5. Shared Source Suspension & Binding Helper -/
 
 private theorem noFail_bindParams (ps : Array Spec.Param) (vs : Array (Spec.Value .bits32)) :
     NoFail (Spec.bindParams [] ps vs) := by
@@ -3988,15 +3781,11 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
        hNotPanic, checked.2.2 _ hCalleeTy⟩
     have reached := hAt1
     rw [← hExtRaw] at reached
-    obtain ⟨_, _, g, pres, _⟩ := Spec.tier1_preservation accepted ctxExt.entryArgs
-      ctxExt.initialOwned admissible (Spec.stickyRcPolicy .bits32)
-    obtain ⟨hOwns, hClosed⟩ := pres.externalCall (q := q) reached rule
-    have fields : LiveFields st.rt.heap := ctxExt.fields _ q _ _ reached rule
-    let amLive := restrictAddrMapToLive st.rt.heap st.am
+    obtain ⟨hLive, caller, slots, hOwns, hClosed⟩ :=
+      accepted.externalCall ctxExt.entryArgs ctxExt.initialOwned admissible (q := q) reached rule
     have hArgTraceQ : TraceRel (SpecValueRel st.am) concreteArgs.toArray q.args := by
       change TraceRel (SpecValueRel st.am) concreteArgs.toArray extArgs
       rw [hExtEqBV]; exact hArgTrace
-    obtain ⟨hLiveHeap, hLiveArgs⟩ := liveMapped_restrict_args_in hQLen hOwns fields st.heapRel hArgTraceQ
     -- Prepare resolved external import facts & store externals
     obtain ⟨hImported, hSelected⟩ := resolvedExternalImportAt_in art.adaptedFromSource resolved
       hImpAt hImpKey hImpTypes hResEq
@@ -4017,8 +3806,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
       change (lanes.toArray.map ConcreteValue.ofLaneValue) = concreteArgs.toArray
       exact concrete_roundtrip concreteArgs
     -- Case split on the source oracle reply `oracle q st.rt.heap st.rt.world`.
-    have hRelReply := ctxExt.oracleRel q st.rt.heap st.store.host.runtime.heap amLive
-      concreteArgs.toArray st.rt.world hQWell hLiveHeap hLiveArgs
+    have hRelReply := ctxExt.oracleRel q st.rt.heap st.store.host.runtime.heap st.am
+      concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ
     cases hSrcReply : oracle q st.rt.heap st.rt.world with
     | refuse reason =>
         rw [hSrcReply] at hRelReply
@@ -4084,7 +3873,7 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
           hSrcFail st.traceRel hTgtStep⟩
     | ok v h world report =>
         -- Extract `LeafPost` from `admissible.preserves`.
-        have hPost := admissible.preserves st.rt _ q (g (st.n + 1)).slots hQWell hOwns hClosed
+        have hPost := admissible.preserves st.rt caller q slots hQWell hOwns hClosed
           v h world report hSrcReply
         -- `Spec.checkedValue v calleeTy = .ok v` even if `calleeTy = .erased`.
         have hChkCallee : Spec.checkedValue v calleeTy = .ok v := by
@@ -4194,7 +3983,7 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                 -- Now split on `OracleRel`'s two arms: target `.exhausted` vs target `.ok`.
                 rw [hSrcReply] at hRelReply
                 rcases hRelReply with ⟨witness, hTgtExh⟩ |
-                    ⟨c, mem, amLive', obs, hTgtOk, _, hExtLive, hPresLive, hValLive, hSeen⟩
+                    ⟨c, mem, am', obs, hTgtOk, _, hExtAm, hHeapNew, hValNew, hSeen⟩
                 · -- Arm 1: Target oracle exhausted → `.exhaustion` with `ValidCut` + `hNoRoom`.
                   have hTgtExh' : tgt concreteReq.name (concreteReq.args.map ConcreteValue.ofLaneValue)
                       st.store.host.runtime.heap st.store.host.runtime.world = .exhausted witness := by
@@ -4258,8 +4047,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                     rw [hReqB]
                     unfold WithinBudget at hBudget
                     omega
-                  exact (hFrugal q st.rt.heap st.store.host.runtime.heap amLive
-                    concreteArgs.toArray st.rt.world hQWell hLiveHeap hLiveArgs).1
+                  exact (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
+                    concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ).1
                     v h world report hSrcReply hRoom witness hTgtExh
                 · -- Arm 2: Target oracle `.ok` → `.next`.
                   have hTgtOk' : tgt concreteReq.name (concreteReq.args.map ConcreteValue.ofLaneValue)
@@ -4276,7 +4065,7 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                     (st.store.host.runtime.applyExternalResponse concreteReq
                       { value := c.toLaneValue, heap := mem, world })
                   have hLaneOk : (c.toLaneValue.valueType == resultKind.valueType) = true :=
-                    resultLane hPost.typed hAbiCallee hValLive
+                    resultLane hPost.typed hAbiCallee hValNew
                   have hStepCall := externalImport_targetStep_success (hostedAtomic := hostedAtomic)
                     art.adapted.wasmModule hosts.env (readReturn (readInstance art init))
                     (classifyHeapTrap (viewEvents id) (services.trap tgt))
@@ -4294,10 +4083,6 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                         (.localSet dest :: (restProg ++ st.outer)), st.curLabels ++ st.restWasm⟩ := by
                     rw [atTime_succ, hAtCall, st.emptyStack]
                     simpa [returnMachine, List.append_nil] using hStepCall
-                  -- Merge live map `amLive'` back over `st.am` (preserving `MemRel reuse`).
-                  obtain ⟨hExtAm, hHeapNew, hValNew⟩ :=
-                    liveMapped_post_merge_in hQLen hOwns fields hPost st.heapRel hExtLive hPresLive hValLive
-                  let am' := mergeDead st.am amLive'
                   obtain ⟨nextLs, hAtAfter, hStackEmpty, ⟨nextImg⟩⟩ :=
                     CodeImage.resumeEffectLocal st.image st.emptyStack hDest hExtAm hValNew hAtSet
                   -- Trace observation agreement (covers both visible public/report and silent private!)
@@ -4365,8 +4150,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                       intro hG hW0
                       have hFrugal := ctxExt.frugalOfGuard hG
                       have hOldB := st.chargeKeep hG hW0
-                      have hBound := (hFrugal q st.rt.heap st.store.host.runtime.heap amLive
-                        concreteArgs.toArray st.rt.world hQWell hLiveHeap hLiveArgs).2
+                      have hBound := (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
+                        concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ).2
                         v h world report c mem world obs hSrcReply hTgtOk
                       simp only [requestBytes, hArgsObs, q] at hBound
                       change WithinBudget mem ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩

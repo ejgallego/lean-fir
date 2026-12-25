@@ -190,8 +190,8 @@ theorem CodeImage.advance_externalCall
       sc d tail q.name args st before start cache trap hosts.env spell time src)
     (rule : Spec.HostRule mod q)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (related : OracleRel mod (LiveMappedHeapRel tables) src oracle)
-    (frugal : Frugal mod (LiveMappedHeapRel tables) src oracle)
+    (related : OracleRel mod (HeapRel tables) src oracle)
+    (frugal : Frugal mod (HeapRel tables) src oracle)
     (owns : Spec.Ownership mod st.rt (Spec.requestRoots caller q) o)
     (closed : ∀ l, Spec.Reachable st.rt.heap q.args l → Spec.Closed o l)
     (room : before.store.host.runtime.heap.heapCursor + heapBytes h + requestBytes st.rt.heap q ≤
@@ -209,7 +209,6 @@ theorem CodeImage.advance_externalCall
     (observer : ExternalOracleObservationAt services oracle
       (concreteExternalRequest (externalOperationOfImport q.name types sourceImport) kind
         (s.concreteArgs.map ConcreteValue.toLaneValue).toArray) before.store.host.runtime)
-    (live : ∀ l a, s.am l = some a → Spec.LiveAt st.rt.heap l)
     (paramsTyped : Spec.RC.Inputs q.params.toList q.args.toList)
     (found : source.imports[s.callIndex]? = some sourceImport)
     (signature : q.params.toList.mapM (fun p =>
@@ -230,7 +229,7 @@ theorem CodeImage.advance_externalCall
       after.store.host.runtime.world = next.world ∧ after.frames = frames ∧
       (∃ locals am',
         after.control = .running locals (s.restProgram ++ outer) ∧ locals.values = [] ∧
-        s.am.Extends am' ∧ LiveMappedHeapRel tables next.heap after.store.host.runtime.heap am' ∧
+        s.am.Extends am' ∧ HeapRel tables next.heap after.store.host.runtime.heap am' ∧
         Nonempty (LocalImage am' (Spec.boundScope sc d.fvarId v) (fun _ => True) fn locals)) ∧
       ((WithinCharge after.store.host.runtime.heap h ∨ requestBytes st.rt.heap q = 0) →
         CodeImage mod tables seed (entryContext mod fn #[] none) source fn labels [] outer frames
@@ -254,10 +253,10 @@ theorem CodeImage.advance_externalCall
   refine ⟨?_,?_⟩
   · rw [Spec.atTime,Spec.atTime,Spec.atTime,sourceAt]
     simp only [suspended,step,bind,Spec.boundScope]
-  have heap : LiveMappedHeapRel tables st.rt.heap before.store.host.runtime.heap s.am :=
-    ⟨s.heap,live⟩
-  have pair := related q st.rt.heap _ _ _ st.rt.world ready heap aligned
-  have resources := frugal q st.rt.heap _ _ _ st.rt.world ready heap aligned
+  have heap : HeapRel tables st.rt.heap before.store.host.runtime.heap s.am := s.heap
+  have live := owns.liveArgs ready closed
+  have pair := related q st.rt.heap _ _ _ st.rt.world ready live heap aligned
+  have resources := frugal q st.rt.heap _ _ _ st.rt.world ready live heap aligned
   rw [reply] at pair
   rcases pair with ⟨w,exhausted⟩ | ⟨c,mem,am',obs,ok,_,ext,preserved,val,seen⟩
   · exact False.elim (resources.1 v h world report reply room w exhausted)
@@ -289,12 +288,10 @@ theorem CodeImage.advance_externalCall
     current.trace observer concrete obsEq
   dsimp only [request, lanes] at trace
   rw [← outTrace] at trace
-  have hr : LiveMappedHeapRel tables h final.host.runtime.heap am' := by
+  have hr : HeapRel tables h final.host.runtime.heap am' := by
     rw [outHeap]
     exact preserved
   rw [← outHeap] at bound
-  -- WithinBudget.external is specialized to HeapRel. Hosted oracles use
-  -- LiveMappedHeapRel, so use their frugality bound at this live map.
   have budget : WithinBudget final.host.runtime.heap
       ⟨h,st.rt.globals,world,st.rt.trace.push ⟨q.name,xs,r,world,report⟩⟩ := by
     have initial := WithinCharge.budget (rt := st.rt) s.charge
@@ -322,7 +319,7 @@ theorem CodeImage.advance_externalCall
       unfold WithinCharge at *
       omega
   exact ⟨trace,outWorld,rfl,_,tail,s.restCode,s.restProgram,locals,am',rfl,
-    s.tailCompiled,s.tailEmitted,rfl,stack,s.ext.trans ext,hr.1,charge,assigned⟩
+    s.tailCompiled,s.tailEmitted,rfl,stack,s.ext.trans ext,hr,charge,assigned⟩
 
 /- Failures on the same reached code image. The first two cases use the
 source reply and preserve its classified failure. Exhaustion is a target
@@ -341,14 +338,14 @@ theorem CodeImage.advance_externalFailures
       Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache (services.trap oracle) hosts.env spell time src)
     (rule : Spec.HostRule mod q)
-    (related : OracleRel mod (LiveMappedHeapRel tables) src oracle)
+    (related : OracleRel mod (HeapRel tables) src oracle)
     (law : ExternalOracleTrapLaw services oracle)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (external : sourceImport.key = .external q.name)
     (metadata : sourceImport.externalTypes? = some types)
     (result : sourceImport.signature.results = #[kind])
     (adapter : before.store.host.externals = externalImplOfOracle oracle)
-    (live : ∀ l a, s.am l = some a → Spec.LiveAt st.rt.heap l)
+    (live : LiveArgs st.rt.heap q.args)
     (paramsTyped : Spec.RC.Inputs q.params.toList q.args.toList)
     (found : source.imports[s.callIndex]? = some sourceImport)
     (signature : q.params.toList.mapM (fun p =>
@@ -377,8 +374,7 @@ theorem CodeImage.advance_externalFailures
   have ready := rule.valid
   obtain ⟨params,aligned,count,decoded⟩ := s.operandFacts (sourceImport := sourceImport)
     rule ctrl resultType call operands paramsTyped signature
-  have heap : LiveMappedHeapRel tables st.rt.heap before.store.host.runtime.heap s.am :=
-    ⟨s.heap,live⟩
+  have heap : HeapRel tables st.rt.heap before.store.host.runtime.heap s.am := s.heap
   have argsRel : TraceRel (SpecValueRel s.am)
       ((s.concreteArgs.map ConcreteValue.toLaneValue).toArray.map ConcreteValue.ofLaneValue)
       q.args := by rw [concrete_roundtrip]; exact aligned
@@ -388,7 +384,7 @@ theorem CodeImage.advance_externalFailures
   · intro msg reply
     obtain ⟨susp,step,failed,_⟩ := externalFap_refusal_simulation
       (policy := Spec.stickyRcPolicy .bits32) (below := []) ctrl resultType call operands
-      rfl rfl rule reply heap current.world services current.trace argsRel related law
+      rfl rfl rule live reply heap current.world services current.trace argsRel related law
       s.adapted resolved found external metadata result rfl adapter count
       (List.append_nil _).symm decoded atCall
     rw [current.world] at failed
@@ -398,7 +394,7 @@ theorem CodeImage.advance_externalFailures
   · intro msg reply
     obtain ⟨susp,step,failed,_⟩ := externalFap_panic_simulation
       (policy := Spec.stickyRcPolicy .bits32) (below := []) ctrl resultType call operands
-      rfl rfl rule reply heap current.world services current.trace argsRel related law
+      rfl rfl rule live reply heap current.world services current.trace argsRel related law
       s.adapted resolved found external metadata result rfl adapter count
       (List.append_nil _).symm decoded atCall
     rw [current.world] at failed

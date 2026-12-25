@@ -19,7 +19,7 @@ set_option autoImplicit false
 namespace FirTalos.HostedSteps
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
-open Fir.Compiler.Primitives (MemRel hostHeapRel)
+open Fir.Compiler.Primitives (MemRel)
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
@@ -826,11 +826,6 @@ theorem routed_closedLazy_noExhaustion
         (entryFrame (initializeInstance art init (services.externals tgt))
           (s.entry art.adapted.wasmModule.imports.length) init) reuse)
     {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness}
-    (noExhaustOnSourceFault :
-      ∀ {faultN : Nat} {faultTr : Array (Spec.Event .bits32)},
-        Spec.atTime mod (Spec.stickyRcPolicy .bits32) frugalOracle
-          (Spec.start mod entry input.args input.rt) faultN = .inl (.goesWrong faultTr) →
-        ¬ (hostedModelIn reuse services).Behaves tgt art expSym init (.exhausted tr w ev))
     (exhausted : (hostedModelIn reuse services).Behaves tgt art expSym init (.exhausted tr w ev)) :
     False := by
   cases hLook : input.rt.globals.lookup entry with
@@ -843,6 +838,6 @@ theorem routed_closedLazy_noExhaustion
         hTrace entryArgs owned hWorld related rows image hLook
       exact general_noExhaustion art expSym accepted admissible resolved routed.publicRow
         services tgt hTrace entryArgs owned hGuard hWithin hSmall image.initialReady
-        st0 (openObsOnMiss hLook) noExhaustOnSourceFault exhausted
+        st0 (openObsOnMiss hLook) exhausted
 
 end FirTalos.HostedSteps

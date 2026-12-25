@@ -49,7 +49,7 @@ theorem ReadBody.meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle tgt).mpr
   have fits := fun {dst : TargetInit} =>
     chain.noExhaustion (init := dst) art accepted found regular isCode resolved empty
       services tgt ordinary

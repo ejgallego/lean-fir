@@ -887,11 +887,11 @@ theorem moduleValidCut_iff_exhausted {m : Wasm.Module} {exp : Nat} {init : Targe
 within the source-heap charge above an aligned base leaving room for
 `floorBytes` inside `wordModulus`, backed by a frugal related host and a
 `SmallRun` witness. -/
-def binaryHeadroom (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
+def binaryHeadroom (art : BinaryArtifact) (oracle : TargetOracle) (m : Spec.Module) (entry : Name)
     (src : SourceInput) (init : TargetInit) : Prop :=
   (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes src.rt.heap) ∧
-  ∃ (art : BinaryArtifact) (prims : Primitives) (source : Spec.ExternalOracle .bits32),
+  ∃ (prims : Primitives) (source : Spec.ExternalOracle .bits32),
     Hosts m prims (binaryHeapRel art) source oracle ∧
     Frugal m (binaryHeapRel art) source oracle ∧
     SmallRun m source entry src
@@ -906,7 +906,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       HostedAbiMatches art.abi input)
     (small : SmallRun m src entry input) :
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art input init ∧
-      binaryHeadroom tgt m entry input init := by
+      binaryHeadroom art.artifact tgt m entry input init := by
   have limit : heapBytes input.rt.heap ≤ floorBytes := by
     exact small.heap (n := 0) rfl
   by_cases hFits : linkedReportFinish art.artifact.linked + floorBytes < wordModulus
@@ -934,7 +934,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
     obtain ⟨image, fits⟩ := state.heap
     exact ⟨init, ⟨world, map, ⟨image, state.caches, state.host⟩, args⟩,
       ⟨linkedReportFinish art.artifact.linked, hFits, fits⟩,
-      art.artifact, prims, src, hosts, frugal, small⟩
+      prims, src, hosts, frugal, small⟩
   · have liveLegal : LegalInput m entry (binarySlots art.artifact) src
         (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.linked))
         HostedAbiMatches art.abi input :=
@@ -944,7 +944,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
     refine ⟨start, ⟨world, map, ⟨⟨[], state.heap, fun h => False.elim (hFits h)⟩,
         state.caches, state.host⟩, args⟩,
       ⟨heapBase, by decide, budget⟩,
-      art.artifact, prims, src, hosts, frugal, small⟩
+      prims, src, hosts, frugal, small⟩
 
 /-- `TargetModel.abi` for the Tier 3 binary model, directly from `CompiledEntry.binary_abi`. -/
 theorem binary_abi {m : Spec.Module} {entries : Array Name} {entry : Name}

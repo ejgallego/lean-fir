@@ -158,7 +158,7 @@ theorem transfer_to_hosted
       LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) src
         ((hostedModelIn reuse services).HeapRel art.artifact) HostedAbiMatches art.abi input →
       RelatedStart ((hostedModelIn reuse services).HeapRel art.artifact) art input init →
-      (hostedModelIn reuse services).FitsHeadroom tgt mod entry input init →
+      (hostedModelIn reuse services).FitsHeadroom art.artifact tgt mod entry input init →
       ∀ tr w ev, ¬ before init (.exhausted tr w ev)) :
     MeetsContract (hostedModelIn reuse services) art src tgt := by
   refine ⟨⟨?_,?_,?_⟩,?_,?_⟩
@@ -286,7 +286,7 @@ theorem compiled_meetsContract_of_protocol {reuse : FirTalos.Concrete.Hosting}
       LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
         ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input →
       RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init →
-      (hostedModelIn reuse hostedServices).FitsHeadroom tgt mod entry input init →
+      (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init (.exhausted tr w ev)) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   obtain ⟨m,pre,lowered,checked,layout,matchesRun⟩ := compiled_behaviors reuse art src tgt

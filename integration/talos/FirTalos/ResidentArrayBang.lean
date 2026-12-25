@@ -404,7 +404,7 @@ theorem indexWord {mem : Wasm.Mem} {tables : ClosureTables} {s : MemoryState} {a
     (decoded : (decode s .tobject c).bind position = some k) (most : size.toNat < 1073741824) :
     ∃ i j, c = .word32 i ∧ IndexWord mem (UInt32.ofNat i.value) size j ∧ (j < size ↔ k < size.toNat) ∧
       (k < size.toNat → j = UInt32.ofNat k) := by
-  rw [(decode_eq rel val ok).1] at decoded
+  rw [(decode_eq rel.1 (rel.value val) val ok).1] at decoded
   cases val with
   | tagged n p =>
     simp only [content, position, Option.bind_some, Option.some.injEq] at decoded
@@ -489,8 +489,8 @@ theorem bangSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
       (∃ y, SpecValueRel am (.word32 v) y ∧ y.matchesType .tobject = true) ∧
       arrayAnswer s w (.item loan (.word32 v) r) = .ok x t z event := by
   obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
-  have pairs := typed_pairs typed vals
-  have both := find_agree (host_agree rel) (.bang loan) pairs
+  have pairs := typed_pairs (rel.args vals) typed vals
+  have both := find_agree (host_agree rel.1) (.bang loan) pairs
   unfold arrayHost at answer
   rw [declared, op] at answer
   simp only [Option.bind_some, ← params] at answer
@@ -504,7 +504,7 @@ theorem bangSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
     rw [result] at both
     generalize source : find (sourceReader h) _ _ = g at both
     cases both with
-    | item _ _ val => exact ⟨_, val, (find_item source).1⟩
+    | item _ _ val => exact ⟨_, val.1, (find_item source).1⟩
   split at answer
   case isFalse => cases answer
   have sizes := (RC.bindParams_typed typed).1
@@ -532,7 +532,7 @@ theorem bangSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
   cases pairs with
   | cons fourth _ =>
   obtain ⟨d, rfl⟩ : ∃ d, cd = .word32 d := by
-    obtain ⟨val, v, ok⟩ := second
+    obtain ⟨val, _, v, ok⟩ := second
     have plain : ∀ u, paramType pd ≠ .scalar u := by
       intro u scalar
       simp [hostReader, scalar] at lent
@@ -540,7 +540,7 @@ theorem bangSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
     cases val with
     | tagged | heap | erased => exact ⟨_, rfl⟩
     | _ => exact absurd rfl (word _)
-  obtain ⟨val, v, ok⟩ := third
+  obtain ⟨val, _, v, ok⟩ := third
   split at result
   case h_2 => cases result
   next b k block position_ =>
@@ -553,7 +553,7 @@ theorem bangSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
   obtain ⟨hdr, read, size, exact, bound, header⟩ := arrayHeader rel canonical map block
   simp only [List.map_cons, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some,
     Option.some.injEq] at index
-  obtain ⟨val4, w4, ok4⟩ := fourth
+  obtain ⟨val4, _, w4, ok4⟩ := fourth
   rw [index] at position_ ok4
   obtain ⟨i, j, rfl, iw, less, here⟩ := indexWord rel canonical large memory val4 ok4 position_ header.most
   simp only [arrayBlock, read] at block

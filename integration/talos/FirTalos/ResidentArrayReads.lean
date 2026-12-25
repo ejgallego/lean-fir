@@ -409,7 +409,7 @@ theorem countSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q
       ArrayHeader (UInt32.ofNat a.value) hdr ∧
       arrayAnswer s w (.count hdr.aux1.toNat word) = .ok x t z event := by
   obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
-  have pairs := typed_pairs typed vals
+  have pairs := typed_pairs (rel.args vals) typed vals
   unfold arrayHost at answer
   rw [declared] at answer
   simp only [op, Option.bind_some, ← params] at answer
@@ -436,7 +436,7 @@ theorem countSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q
   | cons _ pairs =>
   cases pairs with
   | cons both _ =>
-  obtain ⟨val, v, ok⟩ := both
+  obtain ⟨val, _, v, ok⟩ := both
   simp only [hostReader] at block
   split at block <;> try cases block
   next a plain =>
@@ -722,8 +722,8 @@ theorem itemSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
     ∃ c, Nonempty (Slot s mem am h args ti c) ∧ (∃ v, SpecValueRel am c v ∧ v.matchesType .tobject = true) ∧
       arrayAnswer s w (.item loan c none) = .ok x t z event := by
   obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
-  have pairs := typed_pairs typed vals
-  have both := find_agree (host_agree rel) (.get loan) pairs
+  have pairs := typed_pairs (rel.args vals) typed vals
+  have both := find_agree (host_agree rel.1) (.get loan) pairs
   unfold arrayHost at answer
   rw [declared, op] at answer
   simp only [Option.bind_some, ← params] at answer
@@ -737,7 +737,7 @@ theorem itemSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
     rw [result] at both
     generalize source : find (sourceReader h) _ _ = g at both
     cases both with
-    | item _ _ val => exact ⟨_, val, (find_item source).1⟩
+    | item _ _ val => exact ⟨_, val.1, (find_item source).1⟩
   split at answer
   case isFalse => cases answer
   have sizes := (RC.bindParams_typed typed).1
@@ -761,7 +761,7 @@ theorem itemSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
   | cons both pairs =>
   cases pairs with
   | cons third _ =>
-  obtain ⟨val, v, ok⟩ := both
+  obtain ⟨val, _, v, ok⟩ := both
   split at result
   case h_2 => cases result
   next b k block position_ =>
@@ -775,7 +775,7 @@ theorem itemSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q 
   obtain ⟨hdr, read, size, exact, bound, header⟩ := arrayHeader rel canonical map block
   simp only [List.map_cons, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some,
     Option.some.injEq] at index
-  obtain ⟨val3, w3, ok3⟩ := third
+  obtain ⟨val3, _, w3, ok3⟩ := third
   rw [index] at position_ ok3
   simp only [arrayBlock, read] at block
   split at block <;> cases block
@@ -1070,7 +1070,7 @@ theorem index_immediate {tables : ClosureTables} {s : MemoryState} {am : AddrMap
     (large : LargeNaturals h) (val : SpecValueRel am c y) (ok : checkedValue y .tobject = .ok w)
     (decoded : (decode s .tobject c).bind position = some k) (small : k < 1073741824) :
     ∃ fits : k ≤ maxImmediatePayload, c = .word32 (Word32.encodeImmediate k fits) := by
-  rw [(decode_eq rel val ok).1] at decoded
+  rw [(decode_eq rel.1 (rel.value val) val ok).1] at decoded
   cases val with
   | tagged n p =>
     simp only [content, position, Option.bind_some, Option.some.injEq] at decoded

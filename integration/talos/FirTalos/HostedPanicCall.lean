@@ -33,7 +33,7 @@ theorem oracleRel_withPanicCoreReply
     (src : Spec.ExternalOracle .bits32) (oracle : TargetOracle)
     (rel : OracleRel m heapRel src oracle) (message : String) :
     OracleRel m heapRel src (withPanicCoreReply oracle message) := by
-  intro req h mem addrMap tArgs world well heap trace
+  intro req h mem addrMap tArgs world well live heap trace
   have nameBeq : (req.name == `panicCore) = false := by
     cases h : req.name == `panicCore with
     | false => rfl
@@ -45,7 +45,7 @@ theorem oracleRel_withPanicCoreReply
       oracle req.name tArgs mem world := by
     simp [withPanicCoreReply, nameBeq]
   rw [targetEq]
-  exact rel req h mem addrMap tArgs world well heap trace
+  exact rel req h mem addrMap tArgs world well live heap trace
 
 /-! The source `external` reduction, with the operational conditions made
 explicit. `reportPanic` itself checks the argument shape, loan modes, message

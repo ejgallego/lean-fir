@@ -13,7 +13,7 @@ the entry, updates of a live object, increments, cache writes and external
 calls. A general simulation can then use `StoreRel` in place of `HeapRel`.
 
 A start and the answer of an external host bring their own list of released
-blocks. The heap relation `hostHeapRel true` says that this list is correct.
+blocks. The heap relation `MemRel true` says that this list is correct.
 -/
 
 set_option autoImplicit false
@@ -27,12 +27,8 @@ variable {tables : ClosureTables} {h h' : Spec.Heap .bits32} {m m' : AddrMap} {s
 
 /-! ## The entry -/
 
-theorem StoreRel.of_hostHeapRel (rel : hostHeapRel true tables h store.host.runtime.heap m) : StoreRel tables h store m :=
-  ⟨rel.1.1, rel.2⟩
-
-/-- The other direction, for a map without dead objects. -/
-theorem StoreRel.hostHeapRel (rel : StoreRel tables h store m) (live : ∀ l a, m l = some a → Spec.LiveAt h l) :
-    hostHeapRel true tables h store.host.runtime.heap m := ⟨⟨rel.heap, live⟩, rel.free⟩
+theorem StoreRel.of_memRel (rel : MemRel true tables h store.host.runtime.heap m) : StoreRel tables h store m :=
+  ⟨rel.1, rel.2⟩
 
 /-! ## Updates of live objects -/
 

@@ -418,9 +418,8 @@ theorem hostedServices_externalCallContext {reuse : FirTalos.Concrete.Hosting}
     {entryFn : Wasm.Function}
     (args : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (oracleRel : OracleRel mod (hostHeapRel reuse tables) oracle tgt)
-    (frugalOfGuard : budgetGuard → Frugal mod (hostHeapRel reuse tables) oracle tgt)
-    (fields : ExternalFieldsLive mod entry oracle input) :
+    (oracleRel : OracleRel mod (MemRel reuse tables) oracle tgt)
+    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse tables) oracle tgt) :
     HostedExternalCallContext mod entry compiled.artifact tables hosts hostedServices oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance compiled.artifact init (hostedServices.externals tgt))
@@ -432,7 +431,6 @@ theorem hostedServices_externalCallContext {reuse : FirTalos.Concrete.Hosting}
   oracleRel := oracleRel
   frugalOfGuard := frugalOfGuard
   ordinaryService := hostedServices_ordinaryExternalServiceLaw mod tgt
-  fields := fields
 
 /-- Concrete consumer theorem discharging `OpenStepObligations.externalCall` on
 `hostedServices` for any compiled hosted artifact and any `reuse : FirTalos.Concrete.Hosting`. -/
@@ -453,9 +451,8 @@ theorem hostedServices_externalCall_obligation {reuse : FirTalos.Concrete.Hostin
       ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (args : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (oracleRel : OracleRel mod (hostHeapRel reuse tables) oracle tgt)
-    (frugalOfGuard : budgetGuard → Frugal mod (hostHeapRel reuse tables) oracle tgt)
-    (fields : ExternalFieldsLive mod entry oracle input) :
+    (oracleRel : OracleRel mod (MemRel reuse tables) oracle tgt)
+    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse tables) oracle tgt) :
     ∀ (st : SimStateRel mod entry compiled.artifact tables hosts hostedServices oracle tgt
         caches closureCands CustomFrame budgetGuard input init am0
         (entryFrame (initializeInstance compiled.artifact init (hostedServices.externals tgt))
@@ -466,6 +463,6 @@ theorem hostedServices_externalCall_obligation {reuse : FirTalos.Concrete.Hostin
       mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
       Nonempty (GeneralStepOutcome st) :=
   externalCall_obligation accepted admissible resolved customFrameMono
-    (hostedServices_externalCallContext compiled args owned oracleRel frugalOfGuard fields)
+    (hostedServices_externalCallContext compiled args owned oracleRel frugalOfGuard)
 
 end FirTalos.HostedSteps

@@ -43,7 +43,7 @@ private theorem contract_of_scalar_termination
           out = .terminates #[] input.rt.world ⟨⟨init.state,c⟩,init.hostAddrs⟩) :
     MeetsContract (hostedModel services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle tgt).mpr
   refine ⟨⟨?_, ?_, ?_⟩,?_,?_⟩
   · intro src legal
     exact relatedStart_exists (fun h live => HeapRel.mapped h live) art src legal

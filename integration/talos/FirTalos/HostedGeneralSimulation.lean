@@ -56,7 +56,7 @@ structured hosted machine (`hostedModel services`).
     without needing `GenuineCaches` for the frugal oracle) to prove `NoExhaustionWithinHeadroom`!
     Target determinism ties both runs to the exact same target behavior.
 - **Frugal-guarded `WithinBudget` (`SimStateRel.chargeKeep`):**
-  Guarded by `budgetGuard : Prop` (instantiated with `Frugal mod (LiveMappedHeapRel tables) oracle tgt`
+  Guarded by `budgetGuard : Prop` (instantiated with `Frugal mod (HeapRel tables) oracle tgt`
   in `general_meetsContract` / `general_noExhaustion`), so non-frugal Run 1 never needs `WithinBudget`
   at external calls while frugal Run 2 gets `WithinBudget` automatically.
 - **Typed cache slots** (`InstanceImage`):
@@ -91,7 +91,7 @@ structured hosted machine (`hostedModel services`).
 
 namespace FirTalos.HostedSteps
 
-open Fir.Compiler.Primitives (MemRel hostHeapRel hostMapped)
+open Fir.Compiler.Primitives (MemRel)
 open FirTalos.HostedReuse (literal_ends box_ends ctor_ends)
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
   Fir.Compiler.Primitives
@@ -492,7 +492,7 @@ at `.code sc body` (arbitrary `body : LCNF.Code .impure`, arbitrary `sFrames`,
 arbitrary `rt`) to a `StructuredWasmState Host` on `hostedModel services`.
 Uses:
 - `Fir.Wasm.Concrete.SpecHeap.WithinBudget` guarded by `budgetGuard` (instantiated
-  with `Frugal mod (LiveMappedHeapRel tables) oracle tgt` in `general_meetsContract`),
+  with `Frugal mod (HeapRel tables) oracle tgt` in `general_meetsContract`),
 - physical slots and typed cache values from `FirTalos.HostedInstanceImage`,
 - guarded `genuineLift` (requiring `GenuineCaches mod oracle input.rt`, so Run 2 on
   a frugal `chargedBudget` oracle needs no `GenuineCaches`),
@@ -6501,11 +6501,6 @@ theorem general_noExhaustion {reuse : FirTalos.Concrete.Hosting}
       hosts services frugalOracle tgt caches closureCands CustomFrame budgetGuard src dst am0
       (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness}
-    (noExhaustOnSourceFault :
-      ∀ {faultN : Nat} {faultTr : Array (Spec.Event .bits32)},
-        Spec.atTime mod (Spec.stickyRcPolicy .bits32) frugalOracle
-          (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr) →
-        ¬ (hostedModelIn reuse services).Behaves tgt art expSym dst (.exhausted tr w ev))
     (exhausted : (hostedModelIn reuse services).Behaves tgt art expSym dst (.exhausted tr w ev)) :
     False := by
   rcases general_behavior_core art expSym accepted admissible resolved selected
@@ -6518,8 +6513,8 @@ theorem general_noExhaustion {reuse : FirTalos.Concrete.Hosting}
     ⟨_, _, runs⟩
   · cases (runs _).mp exhausted
   · cases (runs _).mp exhausted
-  · exact noRoom hGuard (WithinCharge.budget hWithin) (fun n s hAt => (hSmall n s hAt).1)
-  · exact noExhaustOnSourceFault hFault exhausted
+  · exact noRoom hGuard (WithinCharge.budget hWithin) (fun n s hAt => (hSmall.2 n s hAt).1)
+  · exact hSmall.1 _ _ hFault
   · cases (runs _).mp exhausted
   · cases (runs _).mp exhausted
 
@@ -6568,11 +6563,10 @@ theorem general_artifactRefines {reuse : FirTalos.Concrete.Hosting}
       (SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry)
       ((hostedModelIn reuse services).Behaves tgt) := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  change ArtifactRefines art Eq (ResultRel mod oracle (hostHeapRel reuse tables)) _
+  change ArtifactRefines art Eq (ResultRel mod oracle (MemRel reuse tables)) _
     (LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) oracle
-      (hostHeapRel reuse tables) (hostedModelIn reuse services).AbiMatches)
-    (RelatedStart (hostHeapRel reuse tables)) _ _
-  rw [(hostMapped reuse tables).artifact_iff]
+      (MemRel reuse tables) (hostedModelIn reuse services).AbiMatches)
+    (RelatedStart (MemRel reuse tables)) _ _
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨?_, ?_, ?_⟩
   · intro src legal
@@ -6619,10 +6613,9 @@ tables of this compilation. Only the first has to justify the initial
 source caches.
 
 The target service must preserve the trace on ordinary traps and reserve
-resource exhaustion for the classifier. Repeated ground evaluation and
-source faults still have explicit hypotheses. Initialization and the
-remaining step obligations can use the host relation for the corresponding
-run. -/
+resource exhaustion for the classifier. Repeated ground evaluation still has
+an explicit hypothesis. Initialization and the remaining step obligations can
+use the host relation for the corresponding run. -/
 theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -6633,20 +6626,9 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
     (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
-    (relatedHost : OracleRel mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
+    (relatedHost : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
     (ordinary : OrdinaryTraps (services.trap tgt))
     (trapTrace : TrapPreservesTrace (services.trap tgt))
-    (noExhaustOnSourceFault :
-      ∀ {srcOracle : Spec.ExternalOracle .bits32} {src : SourceInput} {dst : TargetInit}
-        {faultN : Nat} {faultTr : Array (Spec.Event .bits32)}
-        {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness},
-        Spec.ExternalOracle.Admissible mod srcOracle →
-        Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
-        WithinCharge dst.state.mem src.rt.heap →
-        SmallRun mod srcOracle entry src →
-        Spec.atTime mod (Spec.stickyRcPolicy .bits32) srcOracle
-          (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr) →
-        ¬ (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol dst (.exhausted tr w ev))
     (initAndObs :
       ∀ {hosts : FirTalos.Concrete.ResolvedHosts},
       FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts →
@@ -6654,7 +6636,7 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
         (input : SourceInput) (init : TargetInit) (am0 : AddrMap) (f : Wasm.Function),
         NoSimpleGround mod →
         Spec.ExternalOracle.Admissible mod srcOracle →
-        OracleRel mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
+        OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
         art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f →
         input.rt.trace = #[] →
         Spec.EntryArgs mod entry input.args input.base →
@@ -6668,12 +6650,12 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
           (initializeInstance art.artifact init (services.externals tgt)) →
         Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame
-          (Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
+          (Frugal mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
           input init am0
           (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) ∧
         Nonempty (OpenStepObligations mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
           hosts services srcOracle tgt caches closureCands CustomFrame
-          (Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
+          (Frugal mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt)
           input init am0
           (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse)) :
     MeetsContract (hostedModelIn reuse services) art oracle tgt := by
@@ -6688,11 +6670,11 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
   -- The same target run is compared with the budget witness in the second run.
   intro src dst legal start headroom tr w ev exhausted
   have legal' : LegalInput mod entry (instanceSlots art.artifact) oracle
-      (MemRel reuse tables) HostedAbiMatches art.abi src := (hostMapped reuse tables).legal_iff.mp legal
-  have start' : RelatedStart (MemRel reuse tables) art src dst := ((hostMapped reuse tables).start_iff legal').mp start
+      (MemRel reuse tables) HostedAbiMatches art.abi src := legal
+  have start' : RelatedStart (MemRel reuse tables) art src dst := start
   obtain ⟨hWorld, am0, related, hArgs⟩ := start'
   have hWithin : WithinCharge dst.state.mem src.rt.heap := headroom.1
-  obtain ⟨_, frugalOracle, hosts2, hFrugal2, hSmall2⟩ := chargedBudgetIn.for_artifact art headroom
+  obtain ⟨_, _, frugalOracle, hosts2, hFrugal2, hSmall2⟩ := headroom
   have hAdm2 := hosts2.admissible
   -- The original oracle witnessed the input caches before this run.
   obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
@@ -6703,11 +6685,11 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
       legal'.trace legal'.args legal'.owned hWorld related hArgs rows image
   exact general_noExhaustion art.artifact art.exportSymbol accepted hAdm2 resolved selected
     services tgt legal'.trace legal'.args legal'.owned hFrugal2 hWithin hSmall2
-    hInitReady st0 openObs (noExhaustOnSourceFault hAdm2 hFrugal2 hWithin hSmall2) exhausted
+    hInitReady st0 openObs exhausted
 
 /-- Convenience two-run corollary for `Spec.checkOwnership`-checked programs with
 no external-call headroom dependence (`budgetGuard := True`): discharges
-`noExhaustOnSourceFault`, `ordinary`, `trapTrace`, and `noGround`. -/
+`ordinary`, `trapTrace` AND `noGround`! -/
 theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -6743,7 +6725,7 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
           (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse)) :
     MeetsContract (hostedModelIn reuse services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply ((hostMapped reuse tables).meets_contract_iff (hostedModelIn reuse services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := MemRel reuse tables) (hostedModelIn reuse services) art rfl oracle tgt).mpr
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
   · intro src legal
@@ -6764,8 +6746,7 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
       (fun ⟨n, tr, hF⟩ => False.elim (safe n tr hF))
       legal related hInitReady st0 openObs run
   · intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, _, srcOracle, hHosts2, _, small2⟩ := headroom
-    have safe2 := noFault_of_checkOwnership strict legal.args legal.owned legal.trace hHosts2.admissible
+    obtain ⟨withinCharge, _, srcOracle, hHosts2, _, small2⟩ := headroom
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
     obtain ⟨rows, image⟩ := compiledCacheStart (input := src) (init := dst)
       art accepted legal.caches related.caches (services.externals tgt)
@@ -6775,7 +6756,7 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
         legal.trace legal.args legal.owned hWorld related hArgs rows image
     exact general_noExhaustion art.artifact art.exportSymbol accepted hHosts2.admissible resolved selected
       services tgt legal.trace legal.args legal.owned trivial withinCharge small2
-      hInitReady st0 openObs (fun hF _ => False.elim (safe2 _ _ hF)) exhausted
+      hInitReady st0 openObs exhausted
   · intro src dst legal start tr w ev cut
     exact hostedModel.cut_real cut
 

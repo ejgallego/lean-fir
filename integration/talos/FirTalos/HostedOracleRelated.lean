@@ -94,8 +94,8 @@ theorem externalImport_targetStep_of_related
         (store.host.runtime.trace.filterMap (services.observe oracle)).push
           (observed m ⟨q.name,xs,r,w',report⟩) := by
   have post := admissible.preserves rt caller q o well owns closed v h' w' report reply
-  have pair := related q rt.heap _ _ _ rt.world well heap args
-  have resources := frugal q rt.heap _ _ _ rt.world well heap args
+  have pair := related q rt.heap _ _ _ rt.world well (owns.liveArgs well closed) heap args
+  have resources := frugal q rt.heap _ _ _ rt.world well (owns.liveArgs well closed) heap args
   rw [reply] at pair
   rcases pair with ⟨w, exhausted⟩ | ⟨c, mem, am', event, ok, _, ext, preserved, rel, obs⟩
   · exact False.elim (resources.1 v h' w' report reply room w exhausted)

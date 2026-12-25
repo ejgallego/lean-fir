@@ -4,11 +4,10 @@ import Fir.Compiler.Coverage
 import Batteries.Tactic.OpenPrivate
 
 /-!
-# Host resource evidence for the compiled program
+# Closure tables of two compilations
 
-A budget is witnessed by a compilation of the same source program and
-entry. Only the export requests might differ. Both tables used to encode
-closures are independent of those requests.
+Two compilations of the same program can differ in the requested exports.
+Both tables used to encode closures are independent of those requests.
 -/
 
 set_option autoImplicit false
@@ -48,25 +47,5 @@ theorem compiled_closureTables_eq {program : Fir.LeanIR.ImpureProgram}
     simpa using h
   unfold ClosureTables.ofModule
   rw [dispatchA, dispatchB, descriptorsA, descriptorsB, sameLowered]
-
-namespace HostedSteps
-
-/-- Recover both host laws for the artifact whose execution is being
-simulated. The initial cache contents may have been justified by another
-source oracle. -/
-theorem chargedBudgetIn.for_artifact {reuse : FirTalos.Concrete.Hosting}
-    {m : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
-    {input : SourceInput} {init : TargetInit} {tgt : TargetOracle}
-    (art : CompiledArtifact FirTalos.hostedBackend m.program entries entry)
-    (budget : chargedBudgetIn reuse tgt m entry input init) :
-    let tables := ClosureTables.ofModule art.artifact.symbolic
-    ∃ prims source, Hosts m prims (hostHeapRel reuse tables) source tgt ∧
-      Frugal m (hostHeapRel reuse tables) source tgt ∧ SmallRun m source entry input := by
-  obtain ⟨_, ⟨_, other⟩, prims, source, hosts, frugal, small⟩ := budget
-  dsimp only
-  rw [compiled_closureTables_eq art other]
-  exact ⟨prims, source, hosts, frugal, small⟩
-
-end HostedSteps
 
 end FirTalos

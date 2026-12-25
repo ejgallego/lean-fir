@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace FirTalos.HostedSteps
 
-open Fir.Compiler.Primitives (MemRel hostHeapRel hostMapped)
+open Fir.Compiler.Primitives (MemRel)
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
@@ -606,8 +606,7 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
 
 /-- Both allocator modes run the same checked service. On a regular
 entry with an unchanged lowering, no target-step cases remain to be supplied
-by the caller. Live fields at source host calls, source faults, and repeated
-ground evaluation remain explicit conditions. -/
+by the caller. Repeated ground evaluation remains an explicit condition. -/
 theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
@@ -624,25 +623,7 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     (hNotVoid : ty ≠ .void)
     (tgt : TargetOracle)
     (relatedHost : OracleRel mod
-      (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
-    (fields : ∀ {srcOracle : Spec.ExternalOracle .bits32} {src : SourceInput},
-      Spec.ExternalOracle.Admissible mod srcOracle →
-      OracleRel mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
-      src.rt.trace = #[] →
-      Spec.EntryArgs mod entry src.args src.base →
-      Spec.Owned mod (Spec.start mod entry src.args src.rt) [] Spec.noSlots src.base →
-      ExternalFieldsLive mod entry srcOracle src)
-    (noExhaustOnSourceFault :
-      ∀ {srcOracle : Spec.ExternalOracle .bits32} {src : SourceInput} {dst : TargetInit}
-        {faultN : Nat} {faultTr : Array (Spec.Event .bits32)}
-        {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness},
-        Spec.ExternalOracle.Admissible mod srcOracle →
-        Frugal mod (hostHeapRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
-        WithinCharge dst.state.mem src.rt.heap →
-        SmallRun mod srcOracle entry src →
-        Spec.atTime mod (Spec.stickyRcPolicy .bits32) srcOracle
-          (Spec.start mod entry src.args src.rt) faultN = .inl (.goesWrong faultTr) →
-        ¬ (hostedModelIn reuse hostedServices).Behaves tgt art.artifact art.exportSymbol dst (.exhausted tr w ev)) :
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt) :
     MeetsContract (hostedModelIn reuse hostedServices) art oracle tgt := by
   obtain ⟨_, _, hExpAt, _, _, hExpName⟩ := hostedLookupExport_source_fields art.exported
   exact general_meetsContract (reuse := reuse)
@@ -650,13 +631,11 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     (CustomFrame := GeneralFrameV2 mod art.artifact (cachedDeclarationNames mod.program) none)
     art accepted noGround admissible hostedServices tgt relatedHost
     (hostedServices_ordinaryTraps tgt) (hostedServices_trapPreservesTrace tgt)
-    noExhaustOnSourceFault
     (fun hRes srcOracle input init am0 f hNoGround hAdm hHost hSel hTr hArgs hOwn hW hRel hAR rows image =>
       generalFrameV2_entry_and_openStepObligations (closureTargets? := none)
         hLower accepted hNoGround hAdm hRes found regular isCode repr hNotVoid
         hExpAt hExpName hSel hTr hArgs hOwn hW hRel hAR rows image
         (hostedServices_externalCall_obligation art accepted hAdm hRes
-          (fun h ext => GeneralFrameV2.mono h ext) hArgs hOwn hHost (fun h => h)
-          (fields hAdm hHost hTr hArgs hOwn)))
+          (fun h ext => GeneralFrameV2.mono h ext) hArgs hOwn hHost (fun h => h)))
 
 end FirTalos.HostedSteps

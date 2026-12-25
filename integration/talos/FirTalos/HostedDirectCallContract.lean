@@ -3492,7 +3492,7 @@ theorem DirectCallProgram.meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle tgt).mpr
   obtain ⟨hosts, resolved⟩ := fragment.resolved_hosts art accepted
   have empty := fragment.empty_initializers art
   refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
@@ -3558,7 +3558,7 @@ theorem DirectCallProgram.meetsContract
       exact ⟨.silentDiverges #[] src.rt.world, hSrcSilent,
         ⟨by simp [TraceRel], rfl⟩⟩
   · intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, _, srcOracle, _, _, small⟩ := headroom
+    obtain ⟨withinCharge, _, srcOracle, _, _, small⟩ := headroom
     have safe := noLocalFault_of_checkOwnership strict legal.args legal.owned legal.trace admissible
     rcases DirectCallProgram.behavior fragment art accepted admissible found regular isCode repr
       kept resolved empty rfl services tgt legal safe start with

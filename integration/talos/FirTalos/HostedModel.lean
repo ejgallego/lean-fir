@@ -87,18 +87,18 @@ records the heap charge, small-run bounds and frugal-host premises.
 Absence of exhaustion under these premises is a separate obligation.
 With `reuse` the hosts allocate in released blocks, as the emitted code does. -/
 def hostedModelIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) : TargetModel FirTalos.hostedBackend where
-  HeapRel a := hostHeapRel reuse (ClosureTables.ofModule a.symbolic)
+  HeapRel a := MemRel reuse (ClosureTables.ofModule a.symbolic)
   AbiMatches := HostedAbiMatches
   Runs := instanceRunsIn reuse services
   ValidCut := instanceCutIn reuse services
   FitsHeadroom := chargedBudgetIn reuse
   imports a := a.symbolic.imports.toList.filterMap (·.declaration?)
   slots := instanceSlots
-  mapped := fun h live => HeapRel.mapped h.live.1 live
+  mapped := fun h live => HeapRel.mapped h.heap live
   closures a := moduleClosures a.symbolic
   represents := fun own small known =>
-    have ⟨_, map, rel⟩ := liveMappedHeap_represents (ClosureTables.ofModule_cover _) own small known
-    ⟨_, map, .emptied reuse rel⟩
+    have ⟨_, map, rel⟩ := HeapRel.represents (ClosureTables.ofModule_cover _) own small known
+    ⟨_, map, MemRel.emptied reuse rel⟩
   abi := hostedBackend_abi
   total := by
     intro tgt a exp start
@@ -194,7 +194,7 @@ theorem ScalarProgram.meetsContract
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (services : HostServices) (oracle : TargetOracle) :
     MeetsContract (hostedModel services) compiled src oracle := by
-  apply (live_meets_contract_iff (tables := ClosureTables.ofModule compiled.artifact.symbolic)
+  apply (meets_contract_iff (H := HeapRel (ClosureTables.ofModule compiled.artifact.symbolic))
     (hostedModel services) compiled rfl src oracle).mpr
   obtain ⟨_, empty, resolved⟩ := fragment.compiled compiled accepted
   have runs := hostedModel.behaves_empty services oracle compiled resolved empty
@@ -252,8 +252,8 @@ theorem ScalarProgram.unary_terminates
   obtain ⟨_,result,_,_,_,_,_,runs⟩ := direct_behavior compiled accepted admissible found
     regular code chain scalar resolved (services.externals oracle) (services.trap oracle)
     (services.observe oracle) legal related
-  refine ⟨concreteOfScalar value,result,live_legal_iff.mpr legal,
-    (live_start_iff legal).mpr related,?_⟩
+  refine ⟨concreteOfScalar value,result,legal,
+    related,?_⟩
   intro out
   exact (hostedModel.behaves_empty services oracle compiled resolved empty _ out).trans (runs out)
 

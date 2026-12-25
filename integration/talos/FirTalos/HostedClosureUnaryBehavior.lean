@@ -232,7 +232,7 @@ theorem meetsContract_of_outcome
       Outcome art input init services tgt (compute input.rt.heap x)) :
     MeetsContract (hostedModel services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle tgt).mpr
   refine ⟨⟨?_,?_,?_⟩,?_,?_⟩
   · intro src legal
     exact relatedStart_exists (fun h live => HeapRel.mapped h live) art src legal
@@ -267,7 +267,7 @@ theorem meetsContract_of_outcome
     rcases outcome args typed.matches start with
         ⟨_,_,_,_,_,_,_,_,unique⟩ | ⟨_,lack,_⟩
     · cases (unique _).mp exhausted
-    · obtain ⟨within,_,_,srcOracle,_,_,small⟩ := headroom
+    · obtain ⟨within,_,srcOracle,_,_,small⟩ := headroom
       obtain ⟨n,final⟩ := exec v typed src.rt srcOracle
       rw [← args] at final
       exact (Nat.not_le_of_lt (lack within)) (small.heap final)

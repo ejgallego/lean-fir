@@ -4250,7 +4250,7 @@ theorem ResetReuseProgram.meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle tgt).mpr
   obtain ⟨hosts, resolved⟩ := fragment.resolved_hosts art accepted
   have empty := fragment.empty_initializers art
   refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
@@ -4326,7 +4326,7 @@ theorem ResetReuseProgram.meetsContract
             exact ⟨hCut, .inr ⟨by simp, fun i hi => by simp at hi⟩⟩
   · -- `NoExhaustionWithinHeadroom`: holds unconditionally via static budget `b`!
     intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, _, srcOracle, _, _, small⟩ := headroom
+    obtain ⟨withinCharge, _, srcOracle, _, _, small⟩ := headroom
     have hCur0 : dst.state.mem.heapCursor ≤ heapBase + floorBytes := by
       have hBytes0 : heapBytes src.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
       unfold WithinCharge at withinCharge
@@ -4363,7 +4363,7 @@ theorem ResetReuseProgram.meetsContract_of_checkOwnership
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt := by
   let tables := ClosureTables.ofModule art.artifact.symbolic
-  apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle tgt).mpr
+  apply (meets_contract_iff (H := HeapRel tables) (hostedModel services) art rfl oracle tgt).mpr
   obtain ⟨hosts, resolved⟩ := fragment.resolved_hosts art accepted
   have empty := fragment.empty_initializers art
   refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩
@@ -4408,7 +4408,7 @@ theorem ResetReuseProgram.meetsContract_of_checkOwnership
       refine ⟨_, hSrc, validCut, ⟨by simp [publicObservedTrace, Spec.publicTrace],
         fun i hi => by simp at hi⟩, fun _ => rfl⟩
   · intro src dst legal start headroom tr w ev exhausted
-    obtain ⟨withinCharge, _, _, srcOracle, _, _, small⟩ := headroom
+    obtain ⟨withinCharge, _, srcOracle, _, _, small⟩ := headroom
     have safe := noLocalFault_of_checkOwnership strict legal.args legal.owned legal.trace admissible
     obtain ⟨d, hLook, hIns⟩ := legal.args.params
     rw [found] at hLook; cases hLook
