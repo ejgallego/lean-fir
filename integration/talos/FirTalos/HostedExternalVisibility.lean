@@ -56,7 +56,7 @@ theorem traceRel_pushExternalReply
 /- Regression for FIR-BUG-wasm-none-silent-private-event. The source
 entry is a nullary lazy declaration. Both executions record the actual
 import once and return 90, even when the public trace is empty. -/
-private def checkImportProjection (io : Bool) (report : Option String) : Bool :=
+private def checkImportProjection (io : Bool) (report : Option String) : Bool := Id.run do
   let m := Spec.Module.ofProgram InterpreterExamples.externalProgram
     (fun n => if n == `main then { initClass := .closedLazy } else { publicIO := io })
   let source : Spec.ExternalOracle .bits32 := fun _ h w => .ok (.scalar (.uint64 90)) h w report
@@ -65,24 +65,35 @@ private def checkImportProjection (io : Bool) (report : Option String) : Bool :=
     else report.map Observed.report
   let target : TargetOracle := fun _ _ mem w =>
     .ok (.word64 90) mem w (project (echoConcreteEvent w))
-  let start := collisionExternalStore 17
-  let store := { start with host := { start.host with externals := externalImplOfOracle target } }
-  let outcome := Wasm.run 100 collisionExternalTarget
-    ((collisionExternalTarget.findExport "main").getD 0) store [] collisionExternalHosts.env
-  match Spec.atTime m (Spec.stickyRcPolicy .bits32) source
-      (Spec.start m `main #[] {world := 17}) 12, outcome with
-  | .inl (.terminates raw 17 (.scalar (.uint64 90))), .Success [.i64 result] final =>
-    let rt := final.host.runtime
-    result == 90 && rt.world == 17 && raw.size == 1 && rt.trace.size == 1 &&
-      raw[0]?.any (fun e => e.name == `external && e.worldAfter == 17) &&
-      rt.trace[0]?.any (fun e => e.name == `external && e.worldAfter == 17) &&
-      match (publicObservedTrace m raw).toList, (rt.trace.filterMap project).toList with
-      | [], [] => !io && report.isNone
-      | [.io a], [.io b] => io && a.name == `external && b.name == `external &&
-          a.worldAfter == 17 && b.worldAfter == 17 && a.report? == report && b.report? == report
-      | [.report a], [.report b] => !io && some a == report && some b == report
-      | _, _ => false
-  | _, _ => false
+  let .ok () := Spec.checkTier1Ownership .bits32 m `main | return false
+  let .ok art := FirTalos.hostedBackend.compile m.program #[`main] | return false
+  let some (exp, _) := FirTalos.hostedLookupExport art `main | return false
+  let .ok hosts := FirTalos.Concrete.resolveHosts art.symbolic | return false
+  let some fn := art.adapted.wasmModule.funcs[exp.sourceIndex]? | return false
+  let init : TargetInit := ⟨#[], [], ⟨MemoryState.initial, []⟩, 17⟩
+  let store := initializeInstance art init (externalImplOfOracle target)
+  if store.host.failure?.isSome then return false
+  let machine := returnMachine (readInstance art init) (fun _ _ => .goesWrong #[])
+    art.adapted.wasmModule hosts.env
+  let .inl (.terminates raw 17 (.scalar (.uint64 90))) := Spec.atTime m
+    (Spec.stickyRcPolicy .bits32) source (Spec.start m `main #[] {world := 17}) 12 | return false
+  let .inl (.terminates rawT 17 ⟨_, .word64 result⟩) :=
+    FirTalos.GenericTargetMachine.atTime machine (entryFrame store fn init) 128 | return false
+  let [e] := raw.toList | return false
+  let [t] := rawT.toList | return false
+  let [.scalar (.uint64 90)] := e.args.toList | return false
+  let .scalar (.uint64 90) := e.result | return false
+  let [.word64 input] := t.args.toList | return false
+  let .word64 output := t.result | return false
+  return input == 90 && output == 90 && result == 90 &&
+    e.name == `external && e.worldAfter == 17 && e.report? == report &&
+    t.name == `external && t.worldAfter == 17 &&
+    match (publicObservedTrace m raw).toList, (rawT.filterMap project).toList with
+    | [], [] => !io && report.isNone
+    | [.io a], [.io b] => io && a.name == `external && b.name == `external &&
+        a.worldAfter == 17 && b.worldAfter == 17 && a.report? == report && b.report? == report
+    | [.report a], [.report b] => !io && some a == report && some b == report
+    | _, _ => false
 
 #guard checkImportProjection false none
 #guard checkImportProjection false (some "notice")

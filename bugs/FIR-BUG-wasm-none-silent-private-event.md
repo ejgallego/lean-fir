@@ -88,8 +88,11 @@ transition. The service must agree with the optional oracle observation
 at the reached call. The raw event still contributes to the capacity budget.
 
 The four `checkImportProjection` guards in `HostedExternalVisibility.lean`
-run the same scalar call through the source steps and the resolved Wasm
-import. Both executions return 90 at world 17 and record one raw event.
+require the Tier 1 ownership checker to accept the entry. They compile it
+with the hosted backend, resolve the export and imports, initialize the
+instance, and compare the source steps with the hosted return machine.
+Both executions pass 90 to the import, return 90 at world 17 and record
+one raw event.
 The public projection is empty for a private call without a report, contains
 the report for a private reporting call, and retains a public I/O event
 with its original report field for both public cases.
