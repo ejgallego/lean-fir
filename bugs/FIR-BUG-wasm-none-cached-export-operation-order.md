@@ -74,6 +74,15 @@ This is executable evidence against `Covers FirTalos.hostedBackend`.
 The hosted backend inherits `tooLarge := fun _ => False`. A refinement
 conditional on successful adaptation can still hold.
 
+Scalar constants are affected too, and the condition is an ordinary one: the
+constant is declared before its caller. With the declarations of
+`Binary/ConstantsControl.lean` in the order `objConst, scalarConst, deadConst,
+unused, entry`, the hosted compiler accepts the export list `#[entry]` and
+refuses every tried list with a constant in it. The binary compiler accepts
+them all. `binaryMeetsContract_constants_compiled` takes a hosted artifact as
+a premise, so it says nothing about those binaries. The control avoids the
+refusal by declaring `entry` first.
+
 ## Classification and triage
 
 The router changes first use while retaining the old operation table.
