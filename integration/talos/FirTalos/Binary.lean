@@ -93,6 +93,7 @@ import FirTalos.Binary.CoreHelperStays
 import FirTalos.Binary.GetTagPlacement
 import FirTalos.Binary.AllocOpsPlaced
 import FirTalos.Binary.GroundControl
+import FirTalos.Binary.ConstantsControl
 import FirTalos.Binary.ExternalContract
 import FirTalos.Binary.ExternalWordContract
 import FirTalos.Binary.ExternalProbe
