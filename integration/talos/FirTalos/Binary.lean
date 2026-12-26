@@ -122,3 +122,4 @@ import FirTalos.Binary.ResetReuseOpsPlaced
 import FirTalos.Binary.LinkerResetReuse
 import FirTalos.Binary.LinkerStringRead
 import FirTalos.Binary.StringReadContract
+import FirTalos.Binary.StringReadContractAll
