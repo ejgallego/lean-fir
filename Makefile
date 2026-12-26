@@ -18,7 +18,11 @@ FIR_KEEP_VALIDATION ?= 0
 FIR_VERBOSE ?= 0
 FIR_NICE ?= 19
 FIR_TOOL_LOG_DIR ?= $(CURDIR)/.deps/tool-logs
-export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR
+ifeq ($(origin TMPDIR), undefined)
+TMPDIR := $(CURDIR)/.deps/tmp
+endif
+$(shell mkdir -p "$(TMPDIR)")
+export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR TMPDIR
 
 LEAN_ZIP_REPO ?= $(CURDIR)/.deps/retained-inputs/lean-zip
 ZIP_COMMON_REPO ?= $(CURDIR)/.deps/retained-inputs/zip-common
