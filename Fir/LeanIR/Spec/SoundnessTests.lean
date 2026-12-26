@@ -1464,6 +1464,41 @@ def flagged (on : Bool) : String :=
 -- The checks without closures reject the program as before.
 #guard (match checkTier1Ownership .bits32 (Module.ofProgram ⟨#[turn (onward t p)]⟩) `turn with
   | .ok _ => false | .error _ => true)
+/-! A constant that is only read. Lean retains it nowhere and releases it nowhere. -/
+def constantsOf (ds : Array Decl) : Module :=
+  Module.ofProgram ⟨#[cell,reads,takes] ++ ds⟩ fun f => if f == `cell then {initClass := .closedLazy} else {}
+def getCell (x : FVarId) (rest : Code) : Code := .let ⟨x,x.name,object,.fap `cell #[]⟩ rest
+def looks (ps : Array Param) (body : Code) : Decl := fn `looks ps body
+def looked (ps : Array Param) (body : Code) : String × String :=
+  let m := constantsOf #[looks ps body]
+  (before m `looks,wide m `looks)
+def unpaid : String × String := ("outstanding shares","ok")
+#guard looked #[lend q] (getCell k (ask v k (.return v))) == unpaid
+-- Read again after a call of a declared function.
+#guard looked #[own q] (getCell k (ask v k (dec v (bind r (.fap `looks #[.fvar q]) (dec r (ask t k (.return t))))))) == unpaid
+-- Read in a join that is entered from two arms, one of which retains and stores the constant.
+#guard looked #[own xs] (getCell k (.jp ⟨h,`h,#[own p],tobject,dec p (ask v k (.return v))⟩
+  (split xs (.jmp h #[.fvar k]) (dec xs (.inc k 1 true true (.jmp h #[.fvar k])))))) == ("call arguments","ok")
+-- Returned after a read.
+#guard looked #[lend q] (getCell k (ask v k (dec v (.return k)))) == ("ok","ok")
+-- A parameter or a new object is not permanent: its share must be released, once.
+#guard (looked #[own q] (ask v q (.return v))).2 == "outstanding shares"
+#guard (looked #[own q] (inc q (inc q (ask v q (.return v))))).2 == "outstanding shares"
+#guard (looked #[own q] (dec q (dec q (.return q)))).2 == "release without ownership"
+def lookedAlone (ps : Array Param) (body : Code) : String :=
+  match RC.certifyClosures true .bits32 (constantsOf #[looks ps body]) `looks with
+  | .ok _ => "ok"
+  | .error why => why
+#guard lookedAlone #[own q] (getCell k (ask v k (.let ⟨k,`k,object,.ctor pairInfo #[.fvar q,.erased]⟩ (.return v)))) ==
+  "outstanding shares"
+-- What the constant went into is not permanent either.
+#guard lookedAlone #[lend q] (getCell k (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar k]⟩ (ask v k (.return v)))) ==
+  "outstanding shares"
+-- More shares than an exact count can hold.
+#guard decide (maxExactRC ≤ RC.plenty)
+-- The public check rejects the program as before.
+#guard (match checkTier1Ownership .bits32 (constantsOf #[looks #[lend q] (getCell k (ask v k (.return v)))]) `looks with
+  | .ok _ => false | .error why => why == "outstanding shares")
 end WideCheck
 
 /-! A case distinction checks the representation both ways. Lean omits the
