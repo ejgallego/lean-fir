@@ -249,4 +249,33 @@ theorem runtime_headroom_constants
     parts.bare parts.constants resolved related localFn realRow count ready operations live outer
     (target.symm ▸ run) tr w ev rfl
 
+/-! ## The contract -/
+
+/-- **The contract of every compiled binary with constants, over the operations.** All imports of the source are
+runtime operations, the entry is not a ground constant, and no cached constant is (`noGround`). Left as premises:
+the layout over the routed module `R`, the floor of the cache helpers, and the two families of operations. -/
+theorem binaryMeetsContract_constants_of_operations
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (request : entry ∈ entries)
+    (runtime : RuntimeOnly artifact.artifact.source)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
+    (notGround : (mod.metaOf entry).initClass ≠ .simpleGround)
+    {R : Fir.Wasm.Module}
+    (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R)
+    (layout : Linker.Layout R artifact.artifact.linked code ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ)
+    (instance_ : ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
+      InstanceOperationsAt R artifact.artifact h.artifact code ρ rows hosts tgt init)
+    (room : ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
+      RoomOperationsWarmAt R artifact.artifact h.artifact code ρ rows hosts init) :
+    MeetsContract binaryModel artifact src tgt :=
+  ⟨binaryArtifactRefines_constants artifact h accepted request runtime noGround notGround routed layout linked
+      (fun hosts resolved rows decoded d _ init _ _ => instance_ hosts resolved rows decoded d init),
+    runtime_headroom_constants artifact h accepted request runtime noGround routed layout linked
+      (fun hosts resolved rows decoded d _ init _ _ => room hosts resolved rows decoded d init),
+    binaryModel_validCutIsReal artifact src tgt⟩
+
 end FirTalos.Linking
