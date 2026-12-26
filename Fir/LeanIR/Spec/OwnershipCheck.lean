@@ -1660,7 +1660,7 @@ theorem Preserved.externalCall {m : Module} {p : ExclusivityPolicy a} {o : Exter
   exact args ▸ (ok.owned n _ at_).heap
 
 /-- Any certificate of the erased tier gives one guide for the whole run,
-whether or not its assumptions admit closures. -/
+whether or not its assumptions allow closures. -/
 theorem ready_preservation {clo : Bool} {R : RC.Assumptions a true clo} (wf : m.WF a)
     (rules : RC.Rules true m (RC.Ready R m base) base)
     (here : RC.Ready R m base (start m entry xs rt) (RC.cut []))
