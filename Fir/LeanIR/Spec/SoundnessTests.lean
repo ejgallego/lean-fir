@@ -1038,6 +1038,10 @@ def erasedAt (t : Expr) : Module := Module.ofProgram ⟨#[fn `erasedAt #[own xs]
 #guard before (erasedAt LCNF.ImpureType.tagged) `erasedAt == "let representation"
 #guard wide (erasedAt LCNF.ImpureType.tagged) `erasedAt == "ok"
 #guard wide (erasedAt tobject) `erasedAt == "ok"
+-- The context keeps the erased type, so the value may be returned as erased.
+def erasedResult : Module := Module.ofProgram ⟨#[{fn `erasedResult #[own xs]
+  (.let ⟨k,`k,LCNF.ImpureType.tagged,.erased⟩ (dec xs (.return k))) with type := LCNF.ImpureType.erased}]⟩
+#guard wide erasedResult `erasedResult == "ok"
 -- The machine faults when an erased value is bound at these types.
 #guard wide (erasedAt object) `erasedAt == "module"
 #guard wide (erasedAt LCNF.ImpureType.uint8) `erasedAt == "module"

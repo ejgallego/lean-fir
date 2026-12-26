@@ -252,6 +252,31 @@ private theorem erasedTagged {a : WordSize} {m : Module} {Γ : Context}
   intro base h sc γ σ _ _
   rw [rhs]; exact ⟨_,_,.erased,.immediate rfl,rfl⟩
 
+/-- The rule `atom` for an erased value whose binding is declared at type
+`tagged`. The context keeps the type `erased`, which says more. -/
+private theorem erasedAtTagged {a : WordSize} {m : Module} {tier clo : Bool}
+    {R : Assumptions a tier clo} {result : ImpureType} {Γ : Context} {k : Code} {J : Sites}
+    {d : LCNF.LetDecl .impure} (ty : ImpureType.ofExpr? d.type = some .tagged)
+    (rhs : d.value = .erased) (tail : Body R m result (bind Γ d .erased) k J) :
+    Body R m result Γ (.let d k) J := by
+  intro base fr σ hold stack cont rt sc γ model eq res js
+  obtain ⟨g,v,rule,effect,val⟩ := erased_ok (a := a) (m := m) (Γ := Γ) rhs rt.heap sc γ σ model eq
+  have ck : HasType v .tagged := by
+    cases val.erased_eq (.inl rfl); rfl
+  have post := model.own d.fvarId val
+  have align : (boundScope sc d.fvarId v).env = env (⟨d.fvarId,v,.own 0⟩ :: γ) :=
+    congrArg ((d.fvarId,v) :: ·) eq
+  apply ready
+  refine ⟨keptProducer_of_leaf rule ty ck,?_⟩
+  intro _ p
+  refine ⟨cut ((⟨d.fvarId,v,.own 0⟩ :: γ) ++ σ),.data (.leaf rule ty ck effect
+    (stack.dest post align) ?_),?_⟩
+  · exact stack.bound _ _ _
+  · intro o _ next e
+    have run := code_step e
+    rw [rule.run ty ck] at run
+    cases run; exact tail stack cont _ _ _ post align res js.push
+
 /-- The closure rules for a certificate whose flag is a variable. -/
 private theorem papOn {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
     {result u : ImpureType} {Γ Δ : Context} {k : Code} {J : Sites} {f : Name}
@@ -302,7 +327,11 @@ private def checkLet {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m :
   match rhs : d.value with
   | .lit l => leaf (literalType a l) (literal_ok rhs)
   | .erased =>
-    if mode.wide = true ∧ fits .erased u = false then leaf .tagged (erasedTagged rhs)
+    if wide : mode.wide = true ∧ u = .tagged then
+      orElse (do
+        let tail ← next (bind Γ d .erased)
+        pure (Cert.mk fun R calls => erasedAtTagged (wide.2 ▸ ty) rhs (tail.down R calls)))
+        (leaf .tagged (erasedTagged rhs))
     else leaf .erased (erased_ok rhs)
   | .ctor info args =>
     let layout ← require (layoutFits a .leanC info) "constructor layout"
