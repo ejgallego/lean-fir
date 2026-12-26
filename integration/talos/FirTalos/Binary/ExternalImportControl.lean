@@ -85,6 +85,6 @@ theorem mixed_contract_of_importCheck {F : Name → Fir.Wasm.Function → Prop} 
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget addModule) := by
   obtain ⟨accepted, ops⟩ := importCheck_sound checked artifact
   exact binaryMeetsContract_words_of_imports artifact h accepted (fun _ _ eq => by cases eq)
-    (fun eq => by cases eq) private_add uint32Add_declarations ops facts steps
+    private_add uint32Add_declarations ops facts steps
 
 end FirTalos.Binary.ExternalProbe

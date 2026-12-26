@@ -115,3 +115,4 @@ import FirTalos.Binary.RoutedOrderControl
 import FirTalos.Binary.RoutedBinaryContract
 import FirTalos.Binary.ExternalImportContract
 import FirTalos.Binary.ExternalImportControl
+import FirTalos.Binary.ExternalGroundControl

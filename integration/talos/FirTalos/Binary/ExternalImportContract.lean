@@ -7,8 +7,8 @@ import FirTalos.Binary.ExternalWarmWordContract
 A checked decrement import needs a separate pass proof. When none occurs,
 the import classification already suffices, including through cached export
 routing and changes to local kinds. The same helper laws apply to direct
-and routed entries. In the simple-ground case the initializer table has to
-be empty, so the two source images coincide.
+and routed entries. A simple-ground export can coexist with unrelated
+cached initializers because the slot policy concerns only cached names.
 -/
 
 set_option autoImplicit false
@@ -25,7 +25,7 @@ open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 of a checked operation. Unchecked releases are allowed. -/
 def WordRuntimeImports (m : Fir.Wasm.Module) : Prop :=
   ∀ i ∈ m.imports, ∀ op, i.key = .runtime op →
-    ((NonAllocatingOps op ∨ AllocatingOps op) ∨ (m.initializers ≠ #[] ∧ IsCacheSet op)) ∧
+    ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op) ∧
     (∀ a o, op ≠ .dec a true o)
 
 theorem WordRuntimeImports.absent {m : Fir.Wasm.Module} (ops : WordRuntimeImports m) :
@@ -43,7 +43,6 @@ theorem binaryMeetsContract_words_of_imports
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
-    (ground : (mod.metaOf entry).initClass = .simpleGround → artifact.artifact.source.initializers = #[])
     (privateImports : PrivateScalarImports mod)
     (typed : WordDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
@@ -54,20 +53,9 @@ theorem binaryMeetsContract_words_of_imports
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have agrees : Interprets mod scalarPrimitives scalarPrimitives.meaning := fun _ _ _ _ _ => rfl
-  by_cases simple : (mod.metaOf entry).initClass = .simpleGround
-  · have empty := ground simple
-    have same := (EntryLink.compiled compiled h empty).2.1
-    rw [same] at facts
-    refine binaryMeetsContract_regular_or_ground_words artifact h accepted empty (.inr simple)
-      privateImports (scalarPrimitives.admissible mod) agrees typed ?_ facts steps
-      (ops.absent.cold compiled)
-    intro i mem op key
-    exact (ops i mem op key).1.resolve_right (fun cache => cache.1 empty)
-  · have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
-    refine binaryMeetsContract_constants_words artifact h accepted request noGround simple
-      privateImports (scalarPrimitives.admissible mod) agrees typed ?_ facts steps
-      (ops.absent.warm compiled)
-    intro i mem op key
-    exact (ops i mem op key).1.imp_right And.right
+  have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
+  exact binaryMeetsContract_constants_words artifact h accepted request noGround
+    privateImports (scalarPrimitives.admissible mod) agrees typed
+    (fun i mem op key => (ops i mem op key).1) facts steps (ops.absent.warm compiled)
 
 end FirTalos.Linking

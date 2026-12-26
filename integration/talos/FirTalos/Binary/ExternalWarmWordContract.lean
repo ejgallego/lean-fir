@@ -1,6 +1,7 @@
 import FirTalos.Binary.ExternalWarmPlaced
 import FirTalos.Binary.ExternalWarmRefines
 import FirTalos.Binary.ExternalWarmHeadroom
+import FirTalos.HostedSimpleGround
 
 /-!
 # Binary contract for private word operations with stored constants
@@ -23,8 +24,8 @@ open FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
 open FirTalos.Binary.HelperStays Headroom
 open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 
-/-- Regular and lazy requested entries, including caller-supplied caches.
-Ground entries and ground constants in the cache remain excluded. -/
+/-- All requested entry classes, including ground exports in a module with
+other cached constants. Only names with a cache slot have to be non-ground. -/
 theorem binaryMeetsContract_constants_words
     {F : Name → Fir.Wasm.Function → Prop}
     {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
@@ -32,7 +33,6 @@ theorem binaryMeetsContract_constants_words
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
     (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
-    (notGround : (mod.metaOf entry).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -60,8 +60,8 @@ theorem binaryMeetsContract_constants_words
     exact (typed.handled accepted src input).invoke privateImports agrees atState call found value accepted
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src (scalarExternalTarget mod) :=
-    compiled_meetsContract_of_all_nonGround h src (scalarExternalTarget mod) accepted request
-      noGround notGround admissible (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
+    compiled_meetsContract_of_noInternalGround h src (scalarExternalTarget mod) accepted request
+      noGround admissible (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
   refine ⟨binaryArtifactRefines_constants_pinned artifact h accepted parts layout linked
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1) ?_ hosted.1,
     external_headroom_constants artifact h accepted request noGround parts keys admissible
