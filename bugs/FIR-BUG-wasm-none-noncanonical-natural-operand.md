@@ -38,6 +38,7 @@ export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" \
   LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
   TMPDIR="$PWD/.deps/tmp" LEAN_NUM_THREADS=1
 make talos-setup
+lake -d .deps/talos-434/project build Fir.Validation.LCNF FirTalos.Binary.ExternalOperations
 lake -d .deps/talos-434/project env lean \
   --root=bugs/repro bugs/repro/NaturalOperandShape.lean
 ```
