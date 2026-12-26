@@ -11,15 +11,16 @@ This is a `program-instance` control at the `retain-control` stage. It proves no
 that the premises of the contract theorem for binaries with constants hold for a program that really has constants,
 so that theorem is not empty there.
 
-The program has three lazy constants and one regular function that is an entry:
+The program has three lazy constants, a ground export and a regular entry.
 
+* `groundAnswer` returns 42 without reading or writing a cache slot.
 * `objConst` is an object constant, a boxed `UInt32`. The regular entry `entry` calls it, so its cache operation
   runs and marks the object persistent. It is also an entry itself.
 * `scalarConst` is a scalar constant, called by `entry` and an entry itself.
 * `deadConst` is called only by `unused`, which no entry reaches. The linker drops both, so the binary has two slots
   for three constants of the source.
 
-Because two constants are entries, export routing adds an evaluator for each, and the routed module differs from the
+Because two lazy constants are entries, export routing adds an evaluator for each, and the routed module differs from the
 prepared one.
 
 The premises are checked by evaluation, and `premises_of_check` turns that evaluation into the premises in the form
@@ -77,13 +78,19 @@ private def entry : Spec.Decl :=
     .let (ld `r ImpureType.tobject (.fap `objConst #[])) <|
     .return ⟨`r⟩
 
-def program : ImpureProgram := { decls := #[entry, unused, objConst, scalarConst, deadConst] }
+private def groundAnswer : Spec.Decl :=
+  decl `groundAnswer ImpureType.uint32 #[] <|
+    .let (ld `x ImpureType.uint32 (.lit (.uint32 42))) <|
+    .return ⟨`x⟩
+
+def program : ImpureProgram := { decls := #[entry, unused, objConst, scalarConst, deadConst, groundAnswer] }
 
 def mod : Spec.Module := Spec.Module.ofProgram program fun n =>
-  if n == `objConst || n == `scalarConst || n == `deadConst then { initClass := .closedLazy }
+  if n == `groundAnswer then { initClass := .simpleGround }
+  else if n == `objConst || n == `scalarConst || n == `deadConst then { initClass := .closedLazy }
   else { initClass := .regular }
 
-def entries : Array Name := #[`entry, `objConst, `scalarConst]
+def entries : Array Name := #[`entry, `objConst, `scalarConst, `groundAnswer]
 
 /-- The runtime operations that the contract theorem covers, as a check. -/
 def coreOrCache : RuntimeOp → Bool
@@ -144,9 +151,8 @@ private def keyTag : ImportKey → String
 #guard (cachedDeclarationNames program).all fun n =>
   match (mod.metaOf n).initClass with | .simpleGround => false | _ => true
 
--- `notGround` for each entry.
-#guard entries.all fun e =>
-  match (mod.metaOf e).initClass with | .simpleGround => false | _ => true
+-- The requested ground export itself has no slot.
+#guard (mod.metaOf `groundAnswer).initClass == .simpleGround
 
 -- The three constants are cached, so the program really has constants.
 #guard cachedDeclarationNames program == #[`scalarConst, `objConst, `deadConst]
@@ -157,7 +163,7 @@ private def keyTag : ImportKey → String
   | .error _ => false
   | .ok h =>
       h.symbolic.initializers == #[`scalarConst, `objConst, `deadConst] &&
-      h.symbolic.functions.size == 7 &&
+      h.symbolic.functions.size == 8 &&
       entries.all fun e => (FirTalos.hostedBackend.lookupExport h e).isSome
 
 -- The binary backend compiles the program and exports each entry. The source has the three constants, all imports
@@ -184,7 +190,7 @@ private def keyTag : ImportKey → String
   | .ok art =>
       match CachedExport.route (BinaryNames.prepare art.source) (entries.map Fir.Wasm.Symbol.binaryName) with
       | .error _ => false
-      | .ok R => (BinaryNames.prepare art.source).functions.size == 5 && R.functions.size == 7
+      | .ok R => (BinaryNames.prepare art.source).functions.size == 6 && R.functions.size == 8
 
 /-! ## Cold and warm runs of the binary -/
 
@@ -236,13 +242,18 @@ def report : IO Unit := do
         state := { mem := { memory := Array.replicate base 0, heapCursor := base }, caches := caches }
         world := 0 }
       for (e, args, object) in [(`entry, #[ConcreteValue.word32 (Word32.ofUInt32 0)], true), (`objConst, #[], true),
-          (`scalarConst, #[], false)] do
+          (`scalarConst, #[], false), (`groundAnswer, #[], false)] do
         match typedBinaryBackend.lookupExport art e with
         | none => IO.println s!"{e}: no export"
         | some (exp, _) =>
           match ← runOnce s!"{e} cold" art d exp object (start args []) with
           | some final => let _ ← runOnce s!"{e} warm" art d exp object { start args [] with state := final }
           | none => pure ()
+      match typedBinaryBackend.lookupExport art `groundAnswer with
+      | none => IO.println "groundAnswer: no export"
+      | some (exp, _) =>
+        let _ ← runOnce "groundAnswer given 85" art d exp false
+          (start #[] [(`scalarConst, .word32 (Word32.ofUInt32 85))])
       match typedBinaryBackend.lookupExport art `scalarConst with
       | none => IO.println "scalarConst: no export"
       | some (exp, _) =>
@@ -256,6 +267,9 @@ objConst cold: 0 reports, values=[i32 66568], caches=[objConst=66568], heap grew
 objConst warm: 0 reports, values=[i32 66568], caches=[objConst=66568], heap grew by 0, flags word=3
 scalarConst cold: 0 reports, values=[i32 7], caches=[scalarConst=7], heap grew by 0
 scalarConst warm: 0 reports, values=[i32 7], caches=[scalarConst=7], heap grew by 0
+groundAnswer cold: 0 reports, values=[i32 42], caches=[], heap grew by 0
+groundAnswer warm: 0 reports, values=[i32 42], caches=[], heap grew by 0
+groundAnswer given 85: 0 reports, values=[i32 42], caches=[scalarConst=85], heap grew by 0
 scalarConst given 85: 0 reports, values=[i32 85], caches=[scalarConst=85], heap grew by 0
 -/
 #guard_msgs in
@@ -266,9 +280,7 @@ scalarConst given 85: 0 reports, values=[i32 85], caches=[scalarConst=85], heap 
 /-- The premises of the contract theorem for this program and each of its entries, as one evaluation: acceptance and
 `notGround` per entry, `noGround`, and `ops` and `unchanged` for the binary that the compiler gives. -/
 def premisesHold : Bool :=
-  entries.toList.all (fun e =>
-    (Spec.checkTier1Ownership .bits32 mod e).isOk &&
-      (match (mod.metaOf e).initClass with | .simpleGround => false | _ => true)) &&
+  entries.toList.all (fun e => (Spec.checkTier1Ownership .bits32 mod e).isOk) &&
   (cachedDeclarationNames mod.program).toList.all (fun n =>
     match (mod.metaOf n).initClass with | .simpleGround => false | _ => true) &&
   match typedBinaryBackend.compile mod.program entries with
@@ -282,7 +294,7 @@ def premisesHold : Bool :=
 #guard premisesHold
 
 /-- **The premises of the contract theorem for this program, from the check.** For each entry: acceptance, `ops`,
-`unchanged`, `noGround` and `notGround`, in the form in which the contract theorem takes them. The check itself is
+`unchanged` and `noGround`, in the form in which the contract theorem takes them. The check itself is
 evaluated by `#guard` and not proved. -/
 theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : e ∈ entries)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries e) :
@@ -291,14 +303,13 @@ theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : 
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) ∧
     (∀ f ∈ (BinaryNames.prepare artifact.artifact.source).functions,
       ResidentRelease.specializeCheckedDecrementFunction f = f) ∧
-    (∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) ∧
-    (mod.metaOf e).initClass ≠ .simpleGround := by
+    (∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) := by
   unfold premisesHold at checked
   rw [artifact.compiled] at checked
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
   obtain ⟨⟨perEntry, ground⟩, ops, unchanged⟩ := checked
   have mine := perEntry e request
-  refine ⟨?_, ?_, fun f member => LawfulBEq.eq_of_beq (unchanged f member), ?_, ?_⟩
+  refine ⟨?_, ?_, fun f member => LawfulBEq.eq_of_beq (unchanged f member), ?_⟩
   · unfold Accepted
     cases run : Spec.checkTier1Ownership .bits32 mod e with
     | ok u => rfl
@@ -310,10 +321,6 @@ theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : 
     | external d => rw [key] at ok; cases ok
   · intro n member eq
     have ok := ground n member
-    rw [eq] at ok
-    cases ok
-  · intro eq
-    have ok := mine.2
     rw [eq] at ok
     cases ok
 

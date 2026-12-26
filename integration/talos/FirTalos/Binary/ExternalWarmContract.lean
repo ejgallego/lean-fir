@@ -23,22 +23,22 @@ open FirTalos.Routed (RoutedLink)
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
 
-/-- Regular and lazy entries with core and cache imports. Both compilations
+/-- All entry classes with core and cache imports. Both compilations
 determine the same import slots and closure references, including on warm starts. -/
 theorem binaryMeetsContract_constants_compiled
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (request : entry ∈ entries)
+    (accepted : Accepted mod entry)
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
-    (notGround : (mod.metaOf entry).initClass ≠ .simpleGround) :
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) :
     MeetsContract binaryModel artifact src tgt := by
-  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
-    typedExportLookup artifact.compiled).1
-  exact binaryMeetsContract_constants artifact h accepted request ops unchanged noGround notGround
+  obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled
+  have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
+  exact binaryMeetsContract_constants artifact h accepted request ops unchanged noGround
     (fun _ _ link => WarmImports.compiled compiled h.compiled link)
 
 end FirTalos.Linking
