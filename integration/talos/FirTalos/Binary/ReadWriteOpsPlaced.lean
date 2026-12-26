@@ -2062,8 +2062,8 @@ theorem link_nonAllocating
         c (.declaration f.name) = [.call (.declaration f.name)] ∧
         ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧
       Resolved NonAllocatingMaker NonAllocatingOps out c ρ :=
-  link_code nonAllocating_not_cacheSet nonAllocating_free planned
-    (fun s _ => nonAllocating_known s) ok
+  link_code (.none nonAllocating_not_cacheSet) nonAllocating_free planned
+    (fun s _ _ => nonAllocating_known s) ok
 
 /-- `Layout.falls` for all **11** non-allocating core operations. -/
 theorem nonAllocating_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
