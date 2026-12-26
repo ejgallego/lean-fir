@@ -1,4 +1,4 @@
-import FirTalos.Binary.LinkerPrune
+import FirTalos.Binary.LinkerFinal
 
 /-!
 # Where pruning puts the globals
@@ -105,9 +105,10 @@ theorem prune_table {m n : Fir.Wasm.Module} {exports : Array Name}
       · exact absurd alive (by omega)
 
 /-- Pruning drops functions and constants that nothing reaches, and every global that is left has its place. -/
-theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (full : Full m) (full' : Full n)
-    (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ := by
+theorem prune_ends {m n : Fir.Wasm.Module} {exports : Array Name}
+    (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ (Full m → Full n → Places m n ρ) := by
   obtain ⟨live, names, at_, old, new, pruned, each⟩ := prune_table ok
+  refine ⟨live, _, pruned, fun full full' => ?_⟩
   have size : new = n.cacheGlobalKinds.size := by
     rw [(each 0).2.2.2, full'.pairs]
     refine Full.pairs (m := { m with functions := _, initializers := _ }) fun name mem => ?_
@@ -126,5 +127,26 @@ theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (full : Full
       · simp [same, alive]
       · simp [same]
   obtain ⟨_, _, rfl, _⟩ := each 0
-  exact ⟨live, _, pruned, fun i le => size ▸ (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
+  exact ⟨fun i le => size ▸ (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
+
+theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (full : Full m) (full' : Full n)
+    (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ :=
+  let ⟨live, ρ, pruned, places⟩ := prune_ends ok
+  ⟨live, ρ, pruned, places full full'⟩
+
+/-- `last_moves`, and where the globals are. -/
+theorem last_places {x out : Fir.Wasm.Module}
+    (last : x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) :
+    ∃ ρ, Moves x out ρ ∧ (Full x → Full out → Places x out ρ) := by
+  rcases last with rfl | ⟨exports, pruned⟩
+  · exact ⟨id, fun f mem _ => by rw [regl_id]; exact mem, fun full _ => .refl _ full.pairs⟩
+  · obtain ⟨live, ρ, P, places⟩ := prune_ends pruned
+    refine ⟨ρ, fun f mem there => ?_, places⟩
+    have alive : live f.name = true := by
+      obtain ⟨g, memG, same⟩ := there
+      rw [← Array.mem_toList_iff, P.functions] at memG
+      obtain ⟨h, memH, rfl⟩ := List.mem_map.mp memG
+      rw [← same]; exact (List.mem_filter.mp memH).2
+    rw [← Array.mem_toList_iff, P.functions]
+    exact List.mem_map.mpr ⟨f, List.mem_filter.mpr ⟨by simpa using mem, alive⟩, rfl⟩
 end FirTalos.Linker
