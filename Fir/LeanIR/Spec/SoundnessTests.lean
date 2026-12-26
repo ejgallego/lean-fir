@@ -1280,6 +1280,70 @@ def reason {P : Prop} : RC.CheckResult P → String | .ok _ => "ok" | .error why
   (Module.ofProgram ⟨#[narrows]⟩) [`narrows] .object [⟨k,.tobject,.own 0⟩] returns) == "return type"
 -- The rule serves the check with local values at erased parameters as well.
 #guard laxAlone (Module.ofProgram ⟨#[tail]⟩) `tail == "ok"
+/-! A field that was read stays borrowed while its parent is held, also across
+literals, cases, releases of other values and calls of imports. -/
+def foreign (name : Name) (ps : Array Param) : Decl := {fn name ps done with value := .extern ⟨[]⟩}
+def reads : Decl := foreign `reads #[lend p]
+/-- An import that reads the first argument and takes the second. -/
+def takes : Decl := foreign `takes #[lend p,own q]
+def ask (x y : FVarId) (rest : Code) : Code := bind x (.fap `reads #[.fvar y]) rest
+def give (x y z : FVarId) (rest : Code) : Code := bind x (.fap `takes #[.fvar y,.fvar z]) rest
+def field (x y : FVarId) (rest : Code) : Code := bind x (.oproj 0 y) rest
+def number (x : FVarId) (rest : Code) : Code := .let ⟨x,x.name,LCNF.ImpureType.tagged,.lit (.nat 1)⟩ rest
+def lasts (ps : Array Param) (body : Code) : String × String := verdicts (fn `lasts ps body) #[reads,takes]
+def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts ps body) #[reads,takes]
+
+-- With borrowed parameters only, the check of traversals accepts it already.
+#guard lasts #[lend k] (field t k (ask r t (.return r))) == ("ok","ok")
+#guard lasts #[lend k,own q] (dec q (field t k (ask r t (.return r)))) == ("call arguments","ok")
+#guard lasts #[own k] (field t k (ask r t (dec k (.return r)))) == ("call arguments","ok")
+-- Used again after the call, retained late, and with a literal in between.
+#guard lasts #[own k] (field t k (ask r t (number v (ask p t (inc t (dec k (dec r (dec p (.return t))))))))) ==
+  ("call arguments","ok")
+#guard lasts #[own k,own q] (field t k (dec q (ask r t (dec k (.return r))))) == ("call arguments","ok")
+-- A field of a field.
+#guard lasts #[lend k,own xs] (dec xs (field t k (field q t (ask r q (.return r))))) == ("call arguments","ok")
+-- An erased argument.
+#guard verdicts (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `sized #[.erased,.fvar t]) (.return r)))))
+  #[foreign `sized #[ty v erasedType,lend p]] == ("call arguments","ok")
+-- The loan does not outlive the last share of its parent.
+#guard lastsAlone #[own k] (field t k (dec k (ask r t (.return r)))) == "call arguments"
+#guard lastsAlone #[own k] (field t k (ask r t (dec k (inc t (dec r (.return t)))))) == "retain after move"
+#guard lasts #[own k] (inc k (field t k (dec k (ask r t (dec k (.return r)))))) == ("call arguments","ok")
+-- Nor the last share of a parent of its parent, unless the parent has a share of its own.
+#guard lastsAlone #[own k] (field t k (field q t (dec k (ask r q (.return r))))) == "call arguments"
+#guard lasts #[own k] (field t k (inc t (field q t (dec k (ask r q (dec t (.return r))))))) == ("call arguments","ok")
+#guard lastsAlone #[own k] (field t k (inc t (field q t (dec t (dec k (ask r q (.return r))))))) == "call arguments"
+-- The same call takes the parent.
+#guard lastsAlone #[own k] (field t k (give r t k (.return r))) == "loan across move"
+#guard lastsAlone #[own k] (field t k (field q t (give r q k (.return r)))) == "loan across move"
+#guard lasts #[own k] (inc k (field t k (give r t k (ask p t (dec k (dec p (.return r))))))) == ("call arguments","ok")
+#guard lastsAlone #[own k] (inc k (field t k (give r t k (dec k (ask p t (dec p (.return r))))))) == "call arguments"
+-- A loan has no share to give, to release, or to return.
+#guard lastsAlone #[own k,own q] (field t k (give r q t (dec q (dec k (.return r))))) == "call arguments"
+#guard lastsAlone #[lend k] (field t k (ask r t (dec t (.return r)))) == "release without ownership"
+#guard lastsAlone #[lend k] (field t k (ask r t (dec r (.return t)))) == "return without ownership"
+#guard lastsAlone #[own k] (field t k (inc t (ask r t (dec k (.return r))))) == "outstanding shares"
+-- Each arm has its own loans.
+#guard lasts #[own k,lend v] (field t k (split v (dec k (done p)) (ask r t (dec k (.return r))))) ==
+  ("call arguments","ok")
+#guard lastsAlone #[own k,lend v] (field t k (split v (dec k (ask r t (.return r))) (ask r t (dec k (.return r))))) ==
+  "call arguments"
+-- An arm that binds the parent's name again: the loan of the old one is not kept.
+#guard lastsAlone #[own k,own q,lend v] (field t k (split v
+    (.let ⟨k,`k,object,.ctor oneField #[.fvar q]⟩ (ask r t (dec k (.return r)))) (dec q (dec k (done p))))) ==
+  "call arguments"
+#guard lastsAlone #[own k,lend v] (field t k (split v (number k (ask r t (.return r))) (dec k (done p)))) ==
+  "loan across move"
+-- A name bound again to a field of the new parent is a loan from that one.
+#guard lastsAlone #[own k,own q] (field t k (field t q (dec q (ask r t (dec k (.return r)))))) == "call arguments"
+-- A panic is not a call of an import. A call of a declaration with a body and a construction end the loans.
+#guard wideAlone (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `panicCore #[.fvar t]) (.return r)))))
+  #[foreign `panicCore #[lend p]] == "panicCore"
+#guard wideAlone (fn `lasts #[lend k,own q] (dec q (field t k (bind r (.fap `body #[.fvar t]) (.return r)))))
+  #[fn `body #[lend p] (inc p (.return p))] == "call arguments"
+#guard lastsAlone #[lend k,own q] (field t k (.let ⟨o,`o,object,.ctor oneField #[.fvar q]⟩
+  (ask r t (dec o (.return r))))) == "call arguments"
 end WideCheck
 
 /-! A case distinction checks the representation both ways. Lean omits the
