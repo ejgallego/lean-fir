@@ -118,3 +118,5 @@ import FirTalos.Binary.ExternalImportControl
 import FirTalos.Binary.ExternalGroundControl
 import FirTalos.Binary.ExternalBoundedContract
 import FirTalos.Binary.ExternalByteControl
+import FirTalos.Binary.ResetReuseOpsPlaced
+import FirTalos.Binary.LinkerResetReuse
