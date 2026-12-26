@@ -130,6 +130,47 @@ theorem ExtPlaced.falls (placed : ExtPlaced Ext art hosted code ρ tgt)
   rcases placed name inside k found with ⟨call, _⟩ | ⟨_, call, _⟩ <;>
     simp [call, Linker.Falls, Linker.flows, Linker.flowsOne]
 
+/-- Turn placement at the routed prepared slot into the concrete operation
+for an actual table hit. The routed source and compiled source need only have
+the same imports; their linked artifact and bytes are shared. -/
+theorem ExtPlaced.operationAt {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {before : Fir.Wasm.Module}
+    (placed : ExtPlaced Ext { art with source := hosted.symbolic } hosted code ρ tgt)
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    {rows decoded hosts}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (same : hosted.symbolic.imports = art.source.imports)
+    (base : before.imports = (prepare art.source).imports)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    {j l imp q name} (srcImp : Fir.Wasm.Import)
+    (hit : (Linker.table before art.linked code ρ).code j l q)
+    (orig : hosted.symbolic.imports[l]? = some srcImp)
+    (adapted : hosted.adapted.wasmModule.imports[l]? = some imp)
+    (key : srcImp.key = .external name) (ext : Ext name)
+    {g} (heap : Linker.HeapStart art.linked g)
+    (store : ScalarStore tgt (linkedReportFinish art.linked) g R ends)
+    {V : Type} {view : Store Unit → V} {full : Store Unit → Prop} :
+    Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R view full ends
+      ((Linker.table before art.linked code ρ).shape j) l q := by
+  have srcAt : art.source.imports[l]? = some srcImp := by
+    rw [← same]
+    exact orig
+  have found := compiled_prepared_external_import_index_same_imports
+    compiled same orig key
+  rcases placed name ext l found with ⟨call, absent⟩ | ⟨f, call, still, moved, op⟩
+  · obtain ⟨_, _, idx⟩ := compiled_prepared_external_call_hit_at
+      compiled base srcAt key hit call
+    obtain ⟨_, _, _, mem, eq, _⟩ := decoded_func_of_callIndex d idx
+    exact (absent _ mem eq).elim
+  · obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit_at
+      compiled base srcAt key hit call
+    obtain ⟨k, adaptedFn, atIndex, mem, eq, adapt, func⟩ := decoded_func_of_callIndex d idx
+    obtain ⟨_, there, move⟩ := moved ⟨k, mem, eq⟩
+    obtain ⟨_, atIndex', sameFn⟩ := HelperAt.of_mem_callIndex d.valid d.closed there
+      (moved_same_of_still move still) idx
+    cases Option.some.inj (atIndex.symm.trans atIndex')
+    exact op d rfl resolved srcImp orig adapted key sameFn adapt func heap store
+
 /-- Turn placement at the prepared slot into the concrete operation for
 an actual table hit. Closed decoding rules out pruned calls. -/
 theorem ExtPlaced.operation {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
@@ -148,18 +189,10 @@ theorem ExtPlaced.operation {program : Fir.LeanIR.ImpureProgram} {entries : Arra
     {V : Type} {view : Store Unit → V} {full : Store Unit → Prop} :
     Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R view full ends
       ((Linker.table (prepare art.source) art.linked code ρ).shape j) l q := by
-  have srcAt : art.source.imports[l]? = some srcImp := by rw [← same]; exact orig
-  have found := compiled_prepared_external_import_index compiled srcAt key
-  rcases placed name ext l found with ⟨call, absent⟩ | ⟨f, call, still, moved, op⟩
-  · obtain ⟨_, _, idx⟩ := compiled_prepared_external_call_hit compiled srcAt key hit call
-    obtain ⟨_, _, _, mem, eq, _⟩ := decoded_func_of_callIndex d idx
-    exact (absent _ mem eq).elim
-  · obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit compiled srcAt key hit call
-    obtain ⟨k, adaptedFn, atIndex, mem, eq, adapt, func⟩ := decoded_func_of_callIndex d idx
-    obtain ⟨_, there, move⟩ := moved ⟨k, mem, eq⟩
-    obtain ⟨_, atIndex', sameFn⟩ := HelperAt.of_mem_callIndex d.valid d.closed there
-      (moved_same_of_still move still) idx
-    cases Option.some.inj (atIndex.symm.trans atIndex')
-    exact op d same resolved srcImp orig adapted key sameFn adapt func heap store
+  have routed : ExtPlaced Ext { art with source := hosted.symbolic } hosted code ρ tgt := by
+    rw [same]
+    exact placed
+  exact routed.operationAt compiled d (congrArg (·.imports) same) rfl resolved srcImp hit orig
+    adapted key ext heap store
 
 end FirTalos.Linking
