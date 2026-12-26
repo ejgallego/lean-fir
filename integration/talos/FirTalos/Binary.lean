@@ -102,3 +102,6 @@ import FirTalos.Binary.RoutedFront
 import FirTalos.Binary.RoutedLayout
 import FirTalos.Binary.RoutedPlaced
 import FirTalos.Binary.ContractConstantsWarm
+import FirTalos.Binary.ExternalWarmCompiled
+import FirTalos.Binary.ExternalWarmWords
+import FirTalos.Binary.ExternalWarmContract

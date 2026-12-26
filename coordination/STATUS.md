@@ -23,8 +23,8 @@ Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-external-names`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
-| Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/warm-store`, `phase2/routed-link`, `phase2/bound-constants` | Initial store relation, routed entry rows and bounds with constants. |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-warm-layout`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
+| Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/warm-store`, `phase2/routed-link`, `phase2/bound-constants`, `phase2/contract-constants-main` | Initial store relation, routed entry rows and bounds with constants. |
 | Joint placement | Astra | `.worktrees/night-source` | `Binary/External*.lean` and `CacheCore.lean`. Keep `core_cache_operationAt` general in the hosted and pre-link modules. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
 | `Nat`/`Int` decision externals | Neon Worker 2 (`d04bdfcf`) | `phase2/binary-linker-nat-decision` | New `Binary/LinkerNatDecision.lean` (non-allocating `Nat`/`Int` decisions vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
@@ -47,14 +47,21 @@ The bound at `c602a760e` covers restores on regular, ground and lazy
 entries, with no cache entry for a `simpleGround` declaration. The proofs
 at `3098c5657` cover installation and readback on warm instances without
 a premise on the caller's caches. At `85de7788f`, `RoutedLink.compiled`
-relates the hosted rows to the routed prepared module. The subset proof
-still uses runtime-only imports and two conditions on reserved names.
+relates the hosted rows to the routed prepared module. At `42a93393a`, the routed
+layout and caller separation follow for core and cache imports.
 
 `mixed_cache_placement` at `85debde89` places cache operations, the
 persistent marker, core helpers and scalar rewrites on one linker table.
-The placement proof allows any number of initializers. The warm contract
-still needs the routed layout, initial global values, caller scratch
-separation, runtime operations and a hosted simulation.
+The placement proof allows any number of initializers. The two operation
+families at `f1ac82836` support routed instances. For the mixed contract
+with private scalar imports the layout and simulation still need to compose.
+
+For runtime imports alone, `binaryMeetsContract_constants` at `c55383713`
+combines refinement, headroom and real cuts. The compiled version uses
+`WarmImports.compiled` at `2607ec836` to derive table agreement. It requires
+accepted and requested input, both compilations, core or cache imports,
+unchanged checked decrements, and no ground entry or cached ground name.
+Concrete controls for these hypotheses are being checked separately.
 
 The source lane at `e116a9644` adds
 `FirTalos.Linking.binaryMeetsContract_regular_or_ground_words`.
