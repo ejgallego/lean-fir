@@ -1344,6 +1344,78 @@ def lastsAlone (ps : Array Param) (body : Code) : String := wideAlone (fn `lasts
   #[fn `body #[lend p] (inc p (.return p))] == "call arguments"
 #guard lastsAlone #[lend k,own q] (field t k (.let ⟨o,`o,object,.ctor oneField #[.fvar q]⟩
   (ask r t (dec o (.return r))))) == "call arguments"
+
+/-! An element read through an import with a borrowed result is a loan from the
+array, and from the default if there is one. -/
+def nothing (x : FVarId) : Param := ty x erasedType
+def getAt : Decl := foreign `Array.getInternalBorrowed #[nothing o,lend k,lend v,nothing p]
+def getOr : Decl := foreign `Array.get!InternalBorrowed #[nothing o,lend q,lend k,lend v]
+/-- `x` is the element of `y` at `i`. -/
+def item (x y i : FVarId) (rest : Code) : Code :=
+  bind x (.fap `Array.getInternalBorrowed #[.erased,.fvar y,.fvar i,.erased]) rest
+def itemOr (x : FVarId) (fallback : Arg) (y i : FVarId) (rest : Code) : Code :=
+  bind x (.fap `Array.get!InternalBorrowed #[.erased,fallback,.fvar y,.fvar i]) rest
+def items (ps : Array Param) (body : Code) : String × String :=
+  verdicts (fn `items ps body) #[reads,takes,getAt,getOr]
+def itemsAlone (ps : Array Param) (body : Code) : String :=
+  wideAlone (fn `items ps body) #[reads,takes,getAt,getOr]
+def only : String × String := ("borrowed import result","ok")
+
+-- Read, release the index, retain the element, release the array.
+#guard items #[own k,own v] (item t k v (dec v (inc t (dec k (.return t))))) == only
+#guard items #[lend k,lend v] (item t k v (inc t (.return t))) == only
+-- The array is a field, and it is an element.
+#guard items #[own k,own v] (field xs k (item t xs v (dec v (inc t (dec k (.return t)))))) == only
+#guard items #[own k,own v] (item xs k v (item t xs v (dec v (inc t (dec k (.return t)))))) == only
+-- A field of the element, and an import that reads it.
+#guard items #[own k,own v] (item t k v (field q t (ask r q (dec v (dec k (.return r)))))) == only
+-- Another share of the array backs the loan.
+#guard items #[own k,own v] (inc k (item t k v (dec k (dec v (inc t (dec k (.return t))))))) == only
+#guard items #[own k,own q,lend v] (item t k v (give r t q (inc t (dec k (dec r (.return t)))))) == only
+-- The array ends first, by a release or by a call, also as a field or an element of what ended.
+#guard itemsAlone #[own k,lend v] (item t k v (dec k (inc t (.return t)))) == "retain after move"
+#guard itemsAlone #[own k,lend v] (item t k v (dec k (ask r t (.return r)))) == "call arguments"
+#guard itemsAlone #[own k,lend q,lend v] (item t k v (give r q k (inc t (dec r (.return t))))) == "retain after move"
+#guard itemsAlone #[own k,lend v] (item t k v (give r t k (.return r))) == "loan across move"
+#guard itemsAlone #[own k,lend v] (field xs k (item t xs v (dec k (inc t (.return t))))) == "retain after move"
+#guard itemsAlone #[own k,lend v] (item xs k v (item t xs v (dec k (inc t (.return t))))) == "retain after move"
+#guard itemsAlone #[own k,lend v] (item t k v (field q t (dec k (inc q (.return q))))) == "retain after move"
+#guard itemsAlone #[own k,lend v] (dec k (item t k v (inc t (.return t)))) == "call arguments"
+-- The loan has no share to return, to give or to release, and a retain gives one.
+#guard itemsAlone #[lend k,lend v] (item t k v (.return t)) == "return without ownership"
+#guard itemsAlone #[lend k,lend v] (item t k v (give r k t (.return r))) == "call arguments"
+#guard itemsAlone #[lend k,lend v] (item t k v (dec t (done r))) == "release without ownership"
+#guard itemsAlone #[lend k,lend v] (item t k v (inc t (dec t (dec t (done r))))) == "release without ownership"
+#guard itemsAlone #[lend k,lend v] (item t k v (inc t (done r))) == "outstanding shares"
+#guard itemsAlone #[own k,lend v] (item t k v (inc t (.return t))) == "outstanding shares"
+-- Each arm has its own loans.
+#guard items #[own k,lend v,lend o] (item t k v (split o (dec k (done r)) (inc t (dec k (.return t))))) == only
+#guard itemsAlone #[own k,lend v,lend o] (item t k v (split o (dec k (inc t (.return t))) (inc t (dec k (.return t))))) ==
+  "retain after move"
+-- The default is a second parent, whatever the read returns.
+#guard items #[own k,own q,own v] (itemOr t (.fvar q) k v (dec v (inc t (dec q (dec k (.return t)))))) == only
+#guard items #[own k,own v] (itemOr t .erased k v (dec v (inc t (dec k (.return t))))) == only
+#guard itemsAlone #[own k,own q,lend v] (itemOr t (.fvar q) k v (dec q (inc t (dec k (.return t))))) == "retain after move"
+#guard itemsAlone #[own k,own q,lend v] (itemOr t (.fvar q) k v (dec k (inc t (dec q (.return t))))) == "retain after move"
+#guard itemsAlone #[own k,lend v] (itemOr t .erased k v (dec k (inc t (.return t)))) == "retain after move"
+#guard itemsAlone #[own k,own xs,lend v] (field q k (itemOr t (.fvar q) xs v (dec k (inc t (dec xs (.return t)))))) ==
+  "retain after move"
+-- The element may not hide a parent, and a new value of the array's name is not the parent.
+#guard itemsAlone #[lend k,lend v] (item k k v (inc k (.return k))) == "shadowed parent"
+#guard itemsAlone #[lend k,lend q,lend v] (itemOr q (.fvar q) k v (inc q (.return q))) == "shadowed parent"
+#guard itemsAlone #[lend q,own k,lend v] (item t k v (dec k (field k q (inc t (.return t))))) == "retain after move"
+#guard itemsAlone #[own q,own k,lend v] (item t k v (number k (dec q (inc t (.return t))))) == "retain after move"
+-- An array that the import takes would be consumed by the read.
+#guard wideAlone (fn `items #[own k,lend v] (item t k v (inc t (.return t))))
+  #[foreign `Array.getInternalBorrowed #[nothing o,own k,lend v,nothing p]] == "owned argument of a borrowing read"
+#guard wideAlone {fn `items #[lend k,lend v] (.let ⟨t,`t,object,.fap `Array.getInternalBorrowed
+  #[.erased,.fvar k,.fvar v,.erased]⟩ (inc t (.return t))) with type := object} #[getAt] == "import result"
+-- The import itself is no entry.
+#guard wideAlone getAt == "borrowed import result"
+-- The public check and the check with closures reject every such program as before.
+#guard (match checkTier1Ownership .bits32 (Module.ofProgram ⟨#[getAt,
+  fn `items #[lend k,lend v] (item t k v (inc t (.return t)))]⟩) `items with
+  | .ok _ => false | .error why => why == "borrowed import result")
 end WideCheck
 
 /-! A case distinction checks the representation both ways. Lean omits the
