@@ -123,30 +123,33 @@ theorem Marked.shares {u₀ u : MemoryState} (mirrors : Mirrors start s₀ u₀)
 theorem Marked.stable (rel₀ : HeapRel tables h₀ s₀ am) : MarkStable tables am (Marked h₀ s₀ am) :=
   fun _ cell live plain map read ok inv => Marked.step rel₀ cell live plain map read ok inv
 
+/-- A mark is in a live object. -/
+theorem Marked.spares (marked : Marked h₀ s₀ am h s) (rel : HeapRel tables h₀ s₀ am) {blocks : ReleasedBlockIndex} (free : Blocks blocks h₀ s₀ am)
+    (above : ∀ (l : Spec.Location) c a, h₀[l]? = some c → c.live = true → am l = some a → start ≤ a.value) : Spares start blocks s₀ s := by
+  refine ⟨marked.size, marked.cursor, marked.released, fun x out => marked.frame x fun l c a cell live map => ?_⟩
+  obtain ⟨hdr, read, _⟩ := rel.at_live cell live map
+  have least := (MemoryState.PrefixExtension.readLiveHeader_facts _ a hdr read).2.2.2.1
+  rcases out with low | ⟨b, mem, lo, hi⟩
+  · have := above l c a cell live map; omega
+  · rcases free.live b mem l c a hdr cell live map read with apart | apart <;> dsimp only at apart <;> omega
+
 /-- Marking a value has the same effect in the hosted and in the linked memory. -/
 theorem Mirrors.persist {a : Word32} {v : Spec.Value .bits32} (mirrors : Mirrors start s u) (rel : HeapRel tables h s am)
     (free : Blocks s.released h s am) (val : SpecObjectRel am a v) (step : Spec.persistAt h.size h v = .ok h') :
     ∃ t t', markPersistent s a tables.descriptors = .ok t ∧ markPersistent u a tables.descriptors = .ok t' ∧
-      HeapRel tables h' t am ∧ t.released = s.released ∧ t'.released = u.released ∧ t.heapCursor = s.heapCursor ∧
-      t'.memory.size = u.memory.size ∧ Mirrors start t t' ∧
-      ∀ x, ¬ Mine start s x → t'.memory[x]? = u.memory[x]? := by
+      HeapRel tables h' t am ∧ Spares start s.released s t ∧ Spares start s.released u t' ∧
+      Shares (Mine start s) t.memory t'.memory ∧ t'.FrontierInvariant := by
   have rel' := mirrors.heapRel rel free
-  obtain ⟨t, ok, cursor, next, one⟩ := rel.persist_with (Marked.stable rel) .refl val step
-  obtain ⟨t', ok', cursor', next', two⟩ := rel'.persist_with (Marked.stable rel') .refl val step
-  have shares := Marked.shares mirrors rel free one two
-  have away : ∀ x, ¬ Mine start s x → ∀ (l : Spec.Location) c a, h[l]? = some c → c.live = true → am l = some a →
-      x < a.value ∨ a.value + headerBytes ≤ x := fun x out l c a cell live map => by
-    obtain ⟨hdr, read, limit, _⟩ := rel.at_live cell live map
-    have least := (MemoryState.PrefixExtension.readLiveHeader_facts _ a hdr read).2.2.2.1
-    have cur := rel.frontier.cursorInBounds
-    false_or_by_contra
-    exact out ⟨mirrors.own free cell live map read (by omega) (by omega), by omega⟩
-  refine ⟨t, t', ok, ok', next, one.released, two.released, cursor, two.size, ⟨fun x own lt => ?_, ?_, ?_, next'.frontier, fun x lo v at_ => ?_, mirrors.aligned, ?_⟩,
-    fun x out => two.frame x (away x out)⟩
-  · exact shares x ⟨one.released ▸ own, one.size ▸ lt⟩
-  · rw [one.size, two.size]; exact mirrors.size
-  · rw [cursor', cursor]; exact mirrors.cursor
-  · exact mirrors.low x lo v ((one.frame x (away x fun m => absurd m.1.1 (by omega))).symm.trans at_)
-  · rw [one.released]; exact mirrors.least
+  obtain ⟨t, ok, _, next, one⟩ := rel.persist_with (Marked.stable rel) .refl val step
+  obtain ⟨t', ok', _, next', two⟩ := rel'.persist_with (Marked.stable rel') .refl val step
+  have above : ∀ (l : Spec.Location) c a, h[l]? = some c → c.live = true → am l = some a → start ≤ a.value := fun l c a cell live map => by
+    obtain ⟨hdr, read, _⟩ := rel.at_live cell live map
+    exact mirrors.above read
+  have free' : Blocks s.released h u am := by
+    refine ⟨fun b mem => mirrors.cursor ▸ free.fits b mem, free.apart, fun b mem l c a hdr cell live map read => ?_⟩
+    obtain ⟨old, readOld, _⟩ := rel.at_live cell live map
+    cases (mirrors.sameHeader free cell live map readOld).symm.trans read
+    exact free.live b mem l c a _ cell live map readOld
+  exact ⟨t, t', ok, ok', next, one.spares rel free above, two.spares rel' free' above, Marked.shares mirrors rel free one two, next'.frontier⟩
 
 end FirTalos.Linking

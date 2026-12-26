@@ -63,6 +63,20 @@ theorem InObject.other {s u u' : MemoryState} (inside' : InObject h am u u') (mi
     · have := mirrors.above readOld; omega
     · rcases free.live r mem l c w hdr cell live map readOld with apart | apart <;> dsimp only at apart <;> omega
 
+/-- `s'` is `s` except for bytes that are neither below `start` nor in one of the blocks. -/
+structure Spares (start : Nat) (blocks : ReleasedBlockIndex) (s s' : MemoryState) : Prop where
+  size : s'.memory.size = s.memory.size
+  cursor : s'.heapCursor = s.heapCursor
+  released : s'.released = s.released
+  away : ∀ x, (x < start ∨ ∃ r ∈ blocks, r.address.value ≤ x ∧ x < r.address.value + r.bytes) → s'.memory[x]? = s.memory[x]?
+
+theorem InObject.spares {s s' u : MemoryState} (inside : InObject h am s s') (mirrors : Mirrors start s u) (free : Blocks s.released h s am) :
+    Spares start s.released s s' := ⟨inside.size, inside.cursor, inside.released, fun _ out => inside.away mirrors free out⟩
+
+theorem InObject.spares_other {s u u' : MemoryState} (inside' : InObject h am u u') (mirrors : Mirrors start s u) (rel : HeapRel tables h s am)
+    (free : Blocks s.released h s am) : Spares start s.released u u' :=
+  ⟨inside'.size, inside'.cursor, inside'.released, inside'.other mirrors rel free⟩
+
 /-- What a step of the linked module leaves alone: the pages, the bytes of the blocks in `held`, the private range below
 `start` except for the free lists, and the bytes behind the pages. The blocks are dead objects whose children are being released. -/
 structure Keeps (start : Nat) (held : ReleasedBlockIndex) (mem mem' : Mem) : Prop where
@@ -87,10 +101,8 @@ theorem NoAlloc.frontier {s s' t : MemoryState} {mem mem' : Mem} (quiet : NoAllo
     rw [← mirrors.bytes x ⟨by rw [quiet.cursor] at lo; omega, fun r mem => by have := inside r mem; have := mirrors.least r mem; omega⟩ lt]
     exact mirrors.frontier.unusedZero x (by rw [mirrors.cursor]; exact lo) (Nat.lt_of_lt_of_le lt mirrors.size)
 
-/-- A write into a live object is such an operation. -/
-theorem InObject.quiet {s s' u u' : MemoryState} {mem mem' : Mem} (inside : InObject h am s s') (inside' : InObject h am u u')
-    (mirrors : Mirrors start s u) (rel : HeapRel tables h s am) (free : Blocks s.released h s am) (memory : ResidentMemoryRel u mem)
-    (memory' : ResidentMemoryRel u' mem') (tail : SameTail mem mem') : NoAlloc start s s' mem mem' where
+theorem Spares.quiet {s s' u u' : MemoryState} {mem mem' : Mem} (inside : Spares start s.released s s') (inside' : Spares start s.released u u')
+    (memory : ResidentMemoryRel u mem) (memory' : ResidentMemoryRel u' mem') (tail : SameTail mem mem') : NoAlloc start s s' mem mem' where
   size := inside.size
   cursor := inside.cursor
   released := fun r mem => .inl (inside.released ▸ mem)
@@ -99,21 +111,27 @@ theorem InObject.quiet {s s' u u' : MemoryState} {mem mem' : Mem} (inside : InOb
     by_cases lt : x < u.memory.size
     · have lt' : x < u'.memory.size := by rw [inside'.size]; exact lt
       have low : x < start := by have := memory.size_eq; omega
-      have := inside'.other mirrors rel free x (.inl low)
+      have := inside'.away x (.inl low)
       rw [Array.getElem?_eq_getElem lt, Array.getElem?_eq_getElem lt'] at this
       rw [memory'.byte_eq x lt', memory.byte_eq x lt]
       exact Option.some.inj this
     · exact tail.bytes x (by have := memory.size_eq; omega)
 
+/-- A write into a live object is such an operation. -/
+theorem InObject.quiet {s s' u u' : MemoryState} {mem mem' : Mem} (inside : InObject h am s s') (inside' : InObject h am u u')
+    (mirrors : Mirrors start s u) (rel : HeapRel tables h s am) (free : Blocks s.released h s am) (memory : ResidentMemoryRel u mem)
+    (memory' : ResidentMemoryRel u' mem') (tail : SameTail mem mem') : NoAlloc start s s' mem mem' :=
+  (inside.spares mirrors free).quiet (inside'.spares_other mirrors rel free) memory memory' tail
+
 /-- The hosted memory and the linked memory after the same write. -/
-theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState} {mem' : Mem}
+theorem StoreView.spared {a : Store Host} {b : Store Unit} {s' u u' : MemoryState} {mem' : Mem}
     (view : StoreView start g a b) (memory : ResidentMemoryRel u b.mem) (mirrors : Mirrors start a.host.runtime.heap u)
-    (rel : HeapRel tables h a.host.runtime.heap am) (free : Blocks a.host.runtime.heap.released h a.host.runtime.heap am)
-    (inside : InObject h am a.host.runtime.heap s') (inside' : InObject h am u u')
+    (pos : 0 < a.host.runtime.heap.heapCursor)
+    (inside : Spares start a.host.runtime.heap.released a.host.runtime.heap s') (inside' : Spares start a.host.runtime.heap.released u u')
     (shares : Shares (Mine start a.host.runtime.heap) s'.memory u'.memory)
     (memory' : ResidentMemoryRel u' mem') (valid : u'.FrontierInvariant) (base : heapBase ≤ start) :
     StoreView start g (replaceHeap a s') { b with mem := mem' } := by
-  have free' := inside'.other mirrors rel free
+  have free' := inside'.away
   have bytes : ∀ x, (x < start ∨ ∃ r ∈ a.host.runtime.heap.released, r.address.value ≤ x ∧ x < r.address.value + r.bytes) →
       x < u.memory.size → mem'.bytes x = b.mem.bytes x := by
     intro x out lt
@@ -130,11 +148,10 @@ theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState
         simp only [replaceHeap, inside.size, inside'.size]; exact this
       cursor := by simp only [replaceHeap, inside.cursor, inside'.cursor]; exact mirrors.cursor
       frontier := valid
-      low := fun x lt v got => mirrors.low x lt v (by rwa [← inside.away mirrors free (.inl lt)])
+      low := fun x lt v got => mirrors.low x lt v (by rwa [← inside.away x (.inl lt)])
       aligned := mirrors.aligned
       least := fun r mem => mirrors.least r (by simpa only [replaceHeap, inside.released] using mem) }
   · have top : 65536 ≤ u.memory.size := by
-      have pos := rel.cursorPos
       have := mirrors.frontier.cursorInBounds
       rw [mirrors.cursor] at this
       have pages := memory.size_eq
@@ -168,6 +185,16 @@ theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState
       have : headerBytes = 32 := rfl
       exact word (by omega) fun k lo hi => ⟨.inr ⟨r, mem, by omega, by omega⟩, by omega⟩
   · simpa only [replaceHeap, inside.cursor] using view.frontier
+
+/-- The same for a write into one live object. -/
+theorem StoreView.write {a : Store Host} {b : Store Unit} {s' u u' : MemoryState} {mem' : Mem}
+    (view : StoreView start g a b) (memory : ResidentMemoryRel u b.mem) (mirrors : Mirrors start a.host.runtime.heap u)
+    (rel : HeapRel tables h a.host.runtime.heap am) (free : Blocks a.host.runtime.heap.released h a.host.runtime.heap am)
+    (inside : InObject h am a.host.runtime.heap s') (inside' : InObject h am u u')
+    (shares : Shares (Mine start a.host.runtime.heap) s'.memory u'.memory)
+    (memory' : ResidentMemoryRel u' mem') (valid : u'.FrontierInvariant) (base : heapBase ≤ start) :
+    StoreView start g (replaceHeap a s') { b with mem := mem' } :=
+  view.spared memory mirrors rel.cursorPos (inside.spares mirrors free) (inside'.spares_other mirrors rel free) shares memory' valid base
 
 /-! ## One write in both memories -/
 
