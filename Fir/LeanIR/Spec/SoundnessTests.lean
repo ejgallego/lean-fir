@@ -1087,4 +1087,24 @@ def arms : Decl := fn `arms #[own xs]
 #guard wide (withCell arms) `arms == "constructor arguments"
 end WideCheck
 
+/-! A case distinction checks the representation both ways. Lean omits the
+release of a value without fields, so a cell in that arm would be lost. -/
+namespace TypedCases
+open ClosureCheck
+def bare : LCNF.CtorInfo := {name := `bare,cidx := 0,size := 0,usize := 0,ssize := 0}
+def full : LCNF.CtorInfo := {name := `full,cidx := 0,size := 1,usize := 0,ssize := 0}
+def pick (info : LCNF.CtorInfo) : Decl := fn `pick #[own xs]
+  (.cases ⟨`pick,tobject,xs,#[.ctorAlt info (bind r .erased (.return r))]⟩)
+def cell : Heap .bits32 := #[{object := .ctor ⟨0,#[.erased],#[],#[]⟩}]
+def wrong (info : LCNF.CtorInfo) (x : Value .bits32) : Bool :=
+  let m := Module.ofProgram ⟨#[pick info]⟩
+  match atTime m (stickyRcPolicy .bits32) (fun _ _ _ => .refuse "") (start m `pick #[x] {heap := cell}) 9 with
+  | .inl (.goesWrong _) => true
+  | _ => false
+#guard wrong bare (.object (.heap 0))
+#guard !wrong full (.object (.heap 0))
+#guard !wrong bare (.object (.tagged 0 (by decide)))
+#guard wrong full (.object (.tagged 0 (by decide)))
+end TypedCases
+
 end Fir.LeanIR.Spec.SoundnessTests

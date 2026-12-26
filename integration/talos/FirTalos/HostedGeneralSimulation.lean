@@ -1098,10 +1098,7 @@ private theorem cases_progress_or_fault
     cases alt with
     | alt _ _ _ h => nomatch h
     | default _ => exact noFail_pure _
-    | ctorAlt _ _ =>
-        dsimp only; split
-        · exact noFail_bind (noFail_ensure _ _) fun _ => noFail_pure _
-        · exact noFail_pure _
+    | ctorAlt _ _ => exact noFail_bind (noFail_ensure _ _) fun _ => noFail_pure _
   rcases hProg with ⟨next, hStep⟩ | hFault
   · left
     have hRun : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
@@ -1124,9 +1121,7 @@ private theorem cases_progress_or_fault
       | alt _ _ _ h => nomatch h
       | default _ => simp [pure, Except.pure] at hRun; exact hRun.symm
       | ctorAlt _ _ =>
-          dsimp only at hRun; split at hRun
-          · obtain ⟨_, _, hRun⟩ := bind_success hRun; simp [pure, Except.pure] at hRun; exact hRun.symm
-          · simp [pure, Except.pure] at hRun; exact hRun.symm
+          obtain ⟨_, _, hRun⟩ := bind_success hRun; simp [pure, Except.pure] at hRun; exact hRun.symm
     subst next
     exact ⟨discr, tag, alt, hGet, hDiscr, hFind, fun _ => by
       simp [Spec.step, Spec.advance, hRunOrig, bind, Except.bind, pure, Except.pure]⟩

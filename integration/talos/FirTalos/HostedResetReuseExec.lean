@@ -324,12 +324,7 @@ private theorem cases_progress
         | _ => intro _ h; cases h
     | erased => intro _ h; cases h
   · cases alt with
-    | ctorAlt info _ =>
-        by_cases hR : info.isRef = true
-        · simp only [hR, ↓reduceIte]
-          exact noFail_bind (noFail_ensure _ _) fun _ => noFail_pure _
-        · simp only [hR, Bool.false_eq_true, ↓reduceIte]
-          exact noFail_pure _
+    | ctorAlt info _ => exact noFail_bind (noFail_ensure _ _) fun _ => noFail_pure _
     | default _ => exact noFail_pure _
     | alt _ _ _ h => nomatch h
 
@@ -3709,10 +3704,7 @@ private theorem run_or_exhaust_aux
         | default _ => cases run; rfl
         | alt _ _ _ h => nomatch h
         | ctorAlt info _ =>
-            dsimp only at run
-            split at run
-            · obtain ⟨_, _, hR⟩ := Spec.bind_ok run; cases hR; rfl
-            · cases run; rfl
+            obtain ⟨_, _, hR⟩ := Spec.bind_ok run; cases hR; rfl
       have reachedArm : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
           (Spec.start mod entry input.args input.rt) (n + 1) =
           .inr ⟨.code sc alt.getCode, [], rt⟩ := by
@@ -4643,10 +4635,7 @@ private theorem resetReuse_step_next {mod : Spec.Module} {oracle : Spec.External
       | default _ => cases run; exact ⟨_, _, _, _, rfl, hArm, hj⟩
       | alt _ _ _ h => nomatch h
       | ctorAlt info _ =>
-          dsimp only at run
-          split at run
-          · obtain ⟨_, _, hR⟩ := Spec.bind_ok run; cases hR; exact ⟨_, _, _, _, rfl, hArm, hj⟩
-          · cases run; exact ⟨_, _, _, _, rfl, hArm, hj⟩
+          obtain ⟨_, _, hR⟩ := Spec.bind_ok run; cases hR; exact ⟨_, _, _, _, rfl, hArm, hj⟩
   | jp _ bodyRR contRR =>
       right
       simp only [Spec.advance, Spec.runCode, bind, Except.bind, pure, Except.pure,

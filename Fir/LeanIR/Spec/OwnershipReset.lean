@@ -29,7 +29,9 @@ theorem select {o : OpenSlots} (stack : Stack m base fr σ (held := hold))
   have av : AltReady (a := a) (shareFlag fast) alt := by
     cases alt with
     | alt => contradiction
-    | ctorAlt => intro ref; simp [simple,ref] at ordinary
+    | ctorAlt i _ =>
+      change false = i.isRef
+      simpa [simple] using ordinary
     | default => trivial
   apply ready
   intro _ p

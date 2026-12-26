@@ -311,7 +311,7 @@ theorem source_scalarUInt8_twoCase_first
   have runCodeEq : Spec.runCode mod policy st scope (.cases cases) =
       .ok {st with control := .code scope body0} := by
     simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
-      selected, notRef, Spec.need, LCNF.Alt.getCode,
+      selected, notRef, Spec.need, Spec.ensure, Spec.Value.loc?, LCNF.Alt.getCode,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   simp [Spec.step, Spec.advance, ctrl, runCodeEq]
 
@@ -343,7 +343,7 @@ theorem source_scalarUInt8_twoCase_second
   have runCodeEq : Spec.runCode mod policy st scope (.cases cases) =
       .ok {st with control := .code scope body1} := by
     simp [Spec.runCode, discriminator, Spec.discriminator, altsArray,
-      selected, tagMismatch, notRef, Spec.need, LCNF.Alt.getCode,
+      selected, tagMismatch, notRef, Spec.need, Spec.ensure, Spec.Value.loc?, LCNF.Alt.getCode,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   simp [Spec.step, Spec.advance, ctrl, runCodeEq]
 

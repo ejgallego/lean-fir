@@ -776,11 +776,7 @@ private theorem cases_progress_frames
     cases alt with
     | alt _ _ _ h => nomatch h
     | default _ => exact noFail_pure _
-    | ctorAlt info _ =>
-        dsimp only
-        split
-        · exact noFail_bind (noFail_ensure _ _) fun _ => noFail_pure _
-        · exact noFail_pure _
+    | ctorAlt info _ => exact noFail_bind (noFail_ensure _ _) fun _ => noFail_pure _
   obtain ⟨next, hStep⟩ := hProg
   have hRun : Spec.runCode mod (Spec.stickyRcPolicy .bits32)
       ⟨.code sc (.cases cs), sFrames, rt⟩ sc (.cases cs) = .ok next := by
@@ -802,11 +798,8 @@ private theorem cases_progress_frames
     | alt _ _ _ h => nomatch h
     | default _ => simp [pure, Except.pure] at hRun; exact hRun.symm
     | ctorAlt info _ =>
-        dsimp only at hRun
-        split at hRun
-        · obtain ⟨_, _, hRun⟩ := bind_success hRun
-          simp [pure, Except.pure] at hRun; exact hRun.symm
-        · simp [pure, Except.pure] at hRun; exact hRun.symm
+        obtain ⟨_, _, hRun⟩ := bind_success hRun
+        simp [pure, Except.pure] at hRun; exact hRun.symm
   subst next
   refine ⟨discr, tag, alt, hGet, hDiscr, hFind, ?_⟩
   intro o

@@ -47,7 +47,14 @@ theorem covered {cs : LCNF.Cases .impure} (ty : HasType v t) (ok : covers t cs.a
     have := all arm (Array.mem_of_find?_eq_some pick)
     cases arm with
     | alt => contradiction
-    | ctorAlt i _ => intro ref; simp [ref] at this
+    | ctorAlt i _ =>
+      have immediate : v.loc?.isSome = false := by
+        have mt := ty.matches
+        cases v with
+        | scalar | erased => rfl
+        | object u => cases t <;> cases u <;> first | rfl | contradiction
+      change v.loc?.isSome = i.isRef
+      rw [immediate]; simpa using this
     | default => trivial
 
 theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
@@ -69,11 +76,10 @@ theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
       | alt => contradiction
       | default => cases act; exact ⟨trivial,rfl⟩
       | ctorAlt i k =>
-        by_cases ref : i.isRef
-        · cases ptr : v.loc?.isSome <;> simp [need,ref,ptr,ensure] at act
-          cases act; exact ⟨fun _ => ptr,rfl⟩
-        · simp [need,ref] at act
-          cases act; exact ⟨fun h => (ref h).elim,rfl⟩
+        by_cases shape : v.loc?.isSome = i.isRef
+        · simp [need,shape,ensure] at act
+          cases act; exact ⟨shape,rfl⟩
+        · simp [need,shape,ensure] at act
 
 theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
     (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)

@@ -2971,9 +2971,7 @@ private theorem resetReuse_source_terminates_aux
             | default _ => cases hRun; rfl
             | alt _ _ _ h => nomatch h
             | ctorAlt _ _ =>
-                dsimp only at hRun; split at hRun
-                · obtain ⟨_, _, hR⟩ := Spec.bind_ok hRun; cases hR; rfl
-                · cases hRun; rfl
+                obtain ⟨_, _, hR⟩ := Spec.bind_ok hRun; cases hR; rfl
           rw [hNextEq] at hAt1
           have hSizeLt : sizeOf alt.getCode < sizeOf (LCNF.Code.cases cs) := by
             have hMemSize : sizeOf alt < sizeOf cs.alts.toList := List.sizeOf_lt_of_mem hMem

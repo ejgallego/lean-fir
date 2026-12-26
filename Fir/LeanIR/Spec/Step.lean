@@ -290,9 +290,10 @@ def runCode (m : Module) (policy : ExclusivityPolicy a)
     let alt ← need (cs.alts.find? fun
       | .ctorAlt i _ => i.cidx == n
       | .default _ => true)
-    -- The checker refines a tobj discriminator in reference alternatives.
+    -- Lean's type of the value fixes its representation: a constructor with
+    -- fields is a cell, one without fields is immediate.
     if let .ctorAlt info _ := alt then
-      if info.isRef then ensure .fir discr.loc?.isSome
+      ensure .fir (discr.loc?.isSome == info.isRef)
     return next alt.getCode h
   | .inc x n check persistent k =>
     if persistent then return next k h

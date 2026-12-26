@@ -18,7 +18,7 @@ def chooses (n : Nat) : LCNF.Alt .impure → Bool
   | .default _ => true
 
 def AltReady (v : Value a) : LCNF.Alt .impure → Prop
-  | .ctorAlt i _ => i.isRef → v.loc?.isSome
+  | .ctorAlt i _ => v.loc?.isSome = i.isRef
   | .default _ => True
 
 structure RegularArgs (m : Module) (f : Name) (xs : Array (Value a)) (d : Decl)
@@ -113,9 +113,8 @@ theorem ControlRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m or
     | alt => contradiction
     | default => rfl
     | ctorAlt info _ =>
-      by_cases ref : info.isRef
-      · simp [ref,ensure,ready ref,need]; rfl
-      · simp [ref,need]; rfl
+      have shape : v.loc?.isSome = info.isRef := ready
+      simp [ensure,shape,need]; rfl
   | send rhs ty args plan =>
     refine control_progress wf adm ok plan ?_
       ⟨rfl,fun _ i => .inl (congrFun plan.move.shares i).symm,fun obj eq => ?_⟩

@@ -218,7 +218,7 @@ theorem caseDefault_run
           ⟨.code sc (.cases cs), [], input.rt⟩ sc (.cases cs) =
           .ok ⟨.code sc (.return x), [], input.rt⟩ := by
         simp [Spec.runCode, discr, Spec.discriminator, altsArray, hit, tag,
-          Spec.need, LCNF.Alt.getCode, Bind.bind, Except.bind, Pure.pure, Except.pure]
+          Spec.need, Spec.ensure, Spec.Value.loc?, LCNF.Alt.getCode, Bind.bind, Except.bind, Pure.pure, Except.pure]
       simp [Spec.step, Spec.advance, runCode]
     have sourceNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 1) =
