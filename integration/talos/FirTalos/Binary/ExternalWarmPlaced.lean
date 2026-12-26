@@ -30,14 +30,14 @@ open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 variable {mod : Spec.Module} {art : BinaryArtifact} {entries : Array Name} {entry : Name}
   {hosted : HostedArtifact} {before : Fir.Wasm.Module} {F : Name → Fir.Wasm.Function → Prop}
 
-theorem warm_word_placement
+theorem warm_word_placement {tgt : TargetOracle}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (typed : WordDeclarations mod)
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∀ op, i.key = .runtime op →
       (NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)
     (facts : HelperFacts F (ExternalDecl mod) { artifact.artifact with source := h.artifact.symbolic }
-      h.artifact (scalarExternalTarget mod))
+      h.artifact tgt)
     (steps : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, ExternalDecl mod n → Installs F n s)
     (unchanged : WarmUnchanged artifact.artifact entries) :
     let a := artifact.artifact
@@ -48,8 +48,8 @@ theorem warm_word_placement
       ∀ {rows decoded hosts}, Decoded a.linked a.bytes rows decoded →
         resolveHostsIn (.lists CallGuard.strict) b.symbolic = .ok hosts →
         ∀ init slots,
-          PinnedInstanceOperationsAt R a b c ρ rows hosts (scalarExternalTarget mod) init slots ∧
-          PinnedRoomOperationsWarmAt R a b c ρ rows hosts (scalarExternalTarget mod) init slots := by
+          PinnedInstanceOperationsAt R a b c ρ rows hosts tgt init slots ∧
+          PinnedRoomOperationsWarmAt R a b c ρ rows hosts tgt init slots := by
   intro a b
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1

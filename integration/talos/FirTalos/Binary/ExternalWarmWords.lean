@@ -61,23 +61,23 @@ theorem warm_word_families
 /-- For each accepted word program there is one table supporting the
 reporting and bounded operations for every initialization, including
 every selection of slots observed on return. -/
-theorem warm_word_operations
+theorem warm_word_operations {tgt : TargetOracle}
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (accepted : Accepted mod entry) (typed : WordDeclarations mod)
     (imports : WarmImports art hosted before)
     (ops : ∀ i ∈ art.source.imports, ∀ op, i.key = .runtime op →
       (NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)
     (facts : HelperFacts F (ExternalDecl mod) { art with source := hosted.symbolic }
-      hosted (scalarExternalTarget mod))
+      hosted tgt)
     (steps : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, ExternalDecl mod n → Installs F n s) :
     ∃ p s d, ∃ (c : Linker.Code) (ρ : Nat → Nat) (g : Nat),
       CoreCachePlaced entries art p s d c ρ g ∧
-      ExtPlaced (ExternalDecl mod) { art with source := hosted.symbolic } hosted c ρ (scalarExternalTarget mod) ∧
+      ExtPlaced (ExternalDecl mod) { art with source := hosted.symbolic } hosted c ρ tgt ∧
       ∀ {rows decoded hosts}, Decoded art.linked art.bytes rows decoded →
         resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts →
         Linker.GetTagCallersClean before → ∀ init slots,
-          PinnedInstanceOperationsAt before art hosted c ρ rows hosts (scalarExternalTarget mod) init slots ∧
-          PinnedRoomOperationsWarmAt before art hosted c ρ rows hosts (scalarExternalTarget mod) init slots := by
+          PinnedInstanceOperationsAt before art hosted c ρ rows hosts tgt init slots ∧
+          PinnedRoomOperationsWarmAt before art hosted c ρ rows hosts tgt init slots := by
   obtain ⟨p, s, d, c, ρ, g, placed, decl⟩ := compiled_core_caches_with facts.free steps compiled
   have ext := DeclResolved.placed (art := { art with source := hosted.symbolic }) decl facts
     (typed.absent (art := art) compiled)
