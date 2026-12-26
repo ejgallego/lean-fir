@@ -26,7 +26,7 @@ globals `(objGlobal, remGlobal)`.
 See the two concrete counterexample theorems in
 `integration/talos/FirTalos/Binary/HostedClosureMatches.lean`:
 
-1. `FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation`
+1. `FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected`
 2. `FirTalos.Linking.hostedStoreRel_closureMatches_dirtyGlobal_traps`
 
 ## Exact commands
@@ -82,7 +82,7 @@ Both obstructions are formally proved in
 `integration/talos/FirTalos/Binary/HostedClosureMatches.lean` (base `bc9f93538`,
 zero `sorry`, standard axioms `{propext, Classical.choice, Quot.sound}`):
 
-- `FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation`:
+- `FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected`:
   constructs concrete `(a, b)` satisfying `HostedStoreRel` and
   `Hosting.Justified (.closureMatches `f 2 1) a [.i32 66600]` where
   `(CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke a [.i32 66600] = .Return [.i32 0] (clearFailure a)`
@@ -106,6 +106,26 @@ Blocks any unconditional `Linking.Operation` instance for `.closureMatches` on
 `HostedStoreRel` (even for mismatch-only or persistent-only closures) until
 `Hosting.Fine` is strengthened with `ClosureFine` and `HostedStoreRel` tracks
 `ClosureGlobalsIdle` (and active closure-application globals).
+
+## Progress
+
+The first gap is closed on branch `phase2/closure-guard` (base `688b4b0a1`).
+`Hosting.Fine` for `.closureMatches` now requires a live source closure behind
+the argument and the dispatch and descriptor tables of the module. For
+`.closureProj` it requires the application in progress at the argument, the
+captures that the source holds for it, and a successful read; it does not
+require a live closure, because a match on an exclusive closure has already
+released it. The control
+`hostedStoreRel_closureMatches_unjustified_mismatch_rejected` uses the stores
+of the old counterexample and shows that no related source heap justifies the
+call at `66600`, that the strict guard refuses it, and that the host function
+alone would still return the mismatch that the emitted helper cannot follow.
+`closureJustified_iff` relates the new clause to `ClosureFine`.
+
+The text above describes the state before this change where it speaks of the
+first gap. The second gap, the closure-application globals in
+`HostedStoreRel`, is open: `hostedStoreRel_closureMatches_dirtyGlobal_traps`
+is unchanged. The card therefore stays `confirmed`.
 
 ## Classification and triage
 
