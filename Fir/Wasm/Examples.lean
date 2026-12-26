@@ -1574,9 +1574,34 @@ def ctorProjectionModule? : Option Module :=
   | .error (.invalidRuntimeImport 0) => true
   | _ => false
 
+-- The index and signature on each import must still match its table row.
 #guard ctorProjectionModule?.any fun module =>
   match validateModule { module with runtimeOperations := module.runtimeOperations.reverse } with
+  | .error (.invalidRuntimeImport 0) => true
+  | _ => false
+
+-- This program has no external imports. Keep the prefix synchronized to
+-- test coverage and uniqueness independently of the wire layout.
+private def withRuntimeTable (m : Module) (ops : Array RuntimeOp) : Module :=
+  { m with runtimeOperations := ops, imports := ops.mapIdx runtimeImport }
+
+#guard ctorProjectionModule?.any fun m =>
+  let ops := m.runtimeOperations.reverse
+  ops != m.runtimeOperations && (validateModule (withRuntimeTable m ops)).isOk
+
+#guard ctorProjectionModule?.any fun m =>
+  match validateModule (withRuntimeTable m m.runtimeOperations.pop) with
   | .error .runtimeOperationOrder => true
+  | _ => false
+
+#guard ctorProjectionModule?.any fun m =>
+  match validateModule (withRuntimeTable m (m.runtimeOperations.push .getTag)) with
+  | .error .runtimeOperationOrder => true
+  | _ => false
+
+#guard ctorProjectionModule?.any fun m =>
+  match validateModule (withRuntimeTable m (m.runtimeOperations ++ m.runtimeOperations)) with
+  | .error .duplicateImportKey => true
   | _ => false
 
 #guard externalModule?.any fun module =>

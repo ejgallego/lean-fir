@@ -1,7 +1,7 @@
 import FirTalos.HostedCacheAllocCheck
 
 /-! Export the allocator from the existing cold / warm cache regression.
-Switching just the entry to its caller leaves the module valid. -/
+Routing changes first use while retaining the indexed runtime imports. -/
 
 open Lean Fir.LeanIR Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Emit
 open FirTalos.HostedSteps.AllocatingExample
@@ -24,8 +24,8 @@ private def check : Bool := Id.run do
   let .ok pre := lowerWithTailCalls m.program | return false
   let .ok () := validateModule pre | return false
   let .ok post := CachedExport.route pre #[`nested] | return false
-  let .error .runtimeOperationOrder := validateModule post | return false
-  return pre.runtimeOperations == post.runtimeOperations &&
+  let .ok () := validateModule post | return false
+  return pre.imports == post.imports && pre.runtimeOperations == post.runtimeOperations &&
     pre.runtimeOperations.map label == #[`Leaf, `Root, `nested] &&
     (collectRuntimeOps post.functions).map label == #[`nested, `Leaf, `Root]
 
@@ -34,7 +34,7 @@ private def check : Bool := Id.run do
 #guard (Spec.checkTier1Ownership .bits32 m `caller).isOk
 #guard supported `nested && supported `caller
 #guard check
-#guard !(FirTalos.hostedBackend.compile m.program #[`nested]).isOk
+#guard (FirTalos.hostedBackend.compile m.program #[`nested]).isOk
 #guard (FirTalos.hostedBackend.compile m.program #[`caller]).isOk
 -- The binary linker collects the runtime operations again.
 #guard (compileBinaryArtifact m.program #[`nested]).isOk
