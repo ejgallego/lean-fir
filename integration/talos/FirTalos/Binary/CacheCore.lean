@@ -3,7 +3,7 @@ import FirTalos.Binary.CacheFloor
 import FirTalos.Binary.CacheInstalled
 import FirTalos.Binary.AllocOpsPlaced
 import FirTalos.Binary.ExternalResolve
-import FirTalos.Binary.DecrementHeadroomOperations
+import FirTalos.Binary.ExternalWarmSpec
 import FirTalos.Binary.RuntimeOperations
 
 /-!
@@ -206,7 +206,6 @@ open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_fou
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction oomFrontierMark)
 open private cacheSetFunction markPersistentFunction markPersistentName objectParam from Fir.Wasm.Emit.ResidentCache
 open private cacheSetFunction_fields from FirTalos.Binary.LinkerCacheSet
-open private coreOpSpec_source from FirTalos.Binary.DecrementHeadroomOperations
 
 /-! ## All operations of the table -/
 
@@ -216,6 +215,83 @@ abbrev TableRel (art : BinaryArtifact) (rows : List Wasm.Function) (before : Fir
     Store Host → Store Unit → Prop :=
   HostedStoreRel (translated art.linked rows) (Linker.table before art.linked c ρ) (linkedReportFinish art.linked) g world0
     (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic) lowInv
+
+/-- A runtime row of a routed table. Only the names present in the closure dispatch
+table have to agree under preparation. Extra evaluator definitions, a different
+import environment and private scalar declarations are allowed. -/
+theorem runtime_operationAt {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {before : Fir.Wasm.Module} {hosted : HostedArtifact}
+    {hosts : FirTalos.Concrete.ResolvedHosts} {c : Linker.Code} {ρ : Nat → Nat} {g count : Nat}
+    {dR : Fir.Wasm.Emit.ResidentPanicReport.Descriptor}
+    {V : Type} {view : Store Unit → V} {full : Store Unit → Prop}
+    {env' : HostEnv Host} {R : Store Host → Store Unit → Prop} {ends : Store Host → Prop}
+    (success : compileBinaryArtifact program entries = .ok art) (d : Decoded art.linked art.bytes rows decoded)
+    (non : Resolved NonAllocatingRecycledMaker NonAllocatingOps art.linked c ρ)
+    (alloc : Resolved (AllocatingMaker (prepare art.source)) AllocatingOps art.linked c ρ)
+    (caches : Resolved CacheSets IsCacheSet art.linked c ρ) (marker : MarkerResolved art.linked c)
+    (floor : FloorLinked (prepare art.source) art.linked dR c ρ) (heap : HeapStart art.linked g)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (tables : Renaming.Tables hosted.symbolic (prepare hosted.symbolic) (reference hosted.symbolic))
+    (agree : ∀ n ∈ art.source.closureDispatch, reference hosted.symbolic n = reference art.source n)
+    (dispatch : hosted.symbolic.closureDispatch = art.source.closureDispatch)
+    (descriptors : hosted.symbolic.closureDescriptors = art.source.closureDescriptors)
+    (clean : Linker.GetTagCallersClean before)
+    (small : count ≤ art.source.cacheGlobalCount)
+    (reading : Reading R ends (linkedReportFinish art.linked) g)
+    (writing : Writing R ends (linkedReportFinish art.linked) g)
+    (allocating : AllocOpCallbacks { art with source := hosted.symbolic }
+      hosted.adapted.wasmModule (translated art.linked rows) hosts.env env' R view full ends
+      (linkedReportFinish art.linked) g)
+    (lift : ∀ {z k imp q}, hosted.adapted.wasmModule.imports[k]? = some imp →
+      Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R view full ends z k q →
+      Operation hosted.adapted.wasmModule (translated art.linked rows) env' R view full ends z k q)
+    (cacheWriting : Writing R HostedExhausted (linkedReportFinish art.linked) g)
+    (recording : Recording R)
+    (floating : ∀ x, x < art.linked.cacheGlobalKinds.size + art.linked.globals.size →
+      x ≠ g → (∀ i, i < count → ρ i ≠ x) → Floating R (some x))
+    (cacheLift : ∀ {z k imp q}, hosted.adapted.wasmModule.imports[k]? = some imp →
+      Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R view full HostedExhausted z k q →
+      Operation hosted.adapted.wasmModule (translated art.linked rows) env' R view full ends z k q)
+    (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
+    (disp : ∀ {a b}, R a b → a.host.closureDispatch = closureDispatch hosted.symbolic)
+    (desc : ∀ {a b}, R a b → a.host.closureDescriptors = closureDescriptors hosted.symbolic)
+    {j l : Nat} {imp : Wasm.ImportDecl} {q : Wasm.Program} {srcImp : Fir.Wasm.Import} {op : RuntimeOp}
+    (hit : (Linker.table before art.linked c ρ).code j l q) (imported : hosted.adapted.wasmModule.imports[l]? = some imp)
+    (srcAt : hosted.symbolic.imports[l]? = some srcImp) (key : srcImp.key = .runtime op)
+    (one : (NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)
+    (target : FirTalos.callIndex? before (.runtime (Renaming.renOp (reference art.source) op)) = some l) :
+    Operation hosted.adapted.wasmModule (translated art.linked rows) env' R view full ends
+      ((Linker.table before art.linked c ρ).shape j) l q := by
+  rcases one with core | ⟨name, kind, rfl⟩
+  · have spec := FirTalos.Binary.ExternalResolve.runtimeCoreSpecAt success non alloc core hit target clean
+    have valid := FirTalos.DecrementPass.valid_of_adapt hosted.adaptedFromSource
+    have exports := Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ success
+    have setter : setFrontierName ∈ art.linked.exports := by
+      rw [exports.2.2.1]
+      simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
+    exact operation_of_coreOpSpec_poly (art := { art with source := hosted.symbolic }) (hosted := hosted) (d := d) (hSame := rfl)
+      (hTables := tables) (resolved := resolved) (hStart := heap) (hExported := setter)
+      (hShipped := by rw [descriptors]; exact compiled_ships success)
+      (hBase := by show heapBase ≤ linkedReportFinish art.linked; rw [heap.finish]; decide)
+      reading writing disp desc lift allocating imported srcAt key
+      (coreOpSpec_routed valid srcAt key dispatch descriptors agree spec)
+  · obtain ⟨hf, reuse, host, _, results, _⟩ := host_runtime_at_strict resolved imported srcAt key
+    obtain rfl : hf = cacheSetFn name kind := by
+      simp only [reusingFn?, hostFn?, reuseStep?] at reuse
+      split at reuse
+      · simpa using reuse.symm
+      · cases reuse
+    have single : imp.results.length = 1 := by simpa [RuntimeOp.signature] using results
+    apply cacheLift imported
+    cases object : kind.isObjectLike with
+    | false => exact operation_cacheSet_scalar_placed d caches object recording target hit imported single host
+    | true =>
+      refine operation_cacheSet_object_placed success d caches marker object heap cacheWriting recording
+        low (fun r => (desc r).trans descriptors) ?_ target hit imported single host
+      intro x ordinal h mem made calls
+      obtain ⟨front, inside, slots⟩ := floor_free floor heap mem made calls
+      exact floating x inside front fun i lt =>
+        slots i (Nat.lt_of_lt_of_le lt (Nat.le_trans small (Nat.le_of_eq (prepare_count _).symm)))
 
 /-- **Every operation of the table, core or cache, for one store relation.** The relation is that of the linking table, with
 the number of globals fixed on both sides (`Sized`). The hosted module may differ from the source of the binary, as after the
@@ -253,48 +329,23 @@ theorem core_cache_operationAt {program : ImpureProgram} {entries : Array Name} 
       view full HostedExhausted ((Linker.table before art.linked c ρ).shape j) l q := by
   obtain ⟨srcImp, srcAt, _, _, _⟩ := import_of_adapted_at imported
   obtain ⟨op, key, one, target⟩ := ops l srcImp srcAt
-  rcases one with core | ⟨name, kind, rfl⟩
-  · have spec := FirTalos.Binary.ExternalResolve.runtimeCoreSpecAt success non alloc core hit target clean
-    have valid := FirTalos.DecrementPass.valid_of_adapt hosted.adaptedFromSource
-    have tables : Renaming.Tables hosted.symbolic (prepare hosted.symbolic) (reference hosted.symbolic) := by
-      have refEq : reference hosted.symbolic = reference art.source := by
-        funext n
-        unfold reference
-        rw [names]
-      have separate' : Renaming.Separate hosted.symbolic (reference hosted.symbolic) := by rw [refEq]; exact separate
-      simpa only [Renaming.prepare_eq] using Renaming.tables_ren separate' valid
-    have exports := Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ success
-    have setter : setFrontierName ∈ art.linked.exports := by
-      rw [exports.2.2.1]
-      simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
-    exact operation_of_coreOpSpec_poly (art := { art with source := hosted.symbolic }) (hosted := hosted) (d := d) (hSame := rfl)
-      (hTables := tables) (resolved := resolved) (hStart := heap) (hExported := setter)
-      (hShipped := by rw [descriptors]; exact compiled_ships success)
-      (hBase := by show heapBase ≤ linkedReportFinish art.linked; rw [heap.finish]; decide)
-      reading.sized writing.sized (fun r => r.rel.dispatchEq) (fun r => r.rel.descriptorsEq) (fun _ o => o)
-      (allocOpCallbacks_of_allocating (art := { art with source := hosted.symbolic }) allocating.sized) imported srcAt key
-      (coreOpSpec_source names dispatch descriptors spec)
-  · obtain ⟨hf, reuse, host, _, results, _⟩ := host_runtime_at_strict resolved imported srcAt key
-    obtain rfl : hf = cacheSetFn name kind := by
-      simp only [reusingFn?, hostFn?, reuseStep?] at reuse
-      split at reuse
-      · simpa using reuse.symm
-      · cases reuse
-    have single : imp.results.length = 1 := by simpa [RuntimeOp.signature] using results
-    have recording : Recording (Sized (TableRel art rows before hosted c ρ g world0 lowInv) count
-        (art.linked.cacheGlobalKinds.size + art.linked.globals.size)) := Recording.sized hostedStoreRel_recording
-    cases object : kind.isObjectLike with
-    | false => exact operation_cacheSet_scalar_placed d caches object recording target hit imported single host
-    | true =>
-      refine operation_cacheSet_object_placed success d caches marker object heap writing.sized recording
-        (fun r => Nat.le_trans r.rel.startBase r.rel.startLe) (fun r => r.rel.descriptorsEq.trans descriptors) ?_ target hit
-        imported single host
-      intro x ordinal h mem made calls
-      obtain ⟨front, inside, slots⟩ := floor_free floor heap mem made calls
-      exact hostedStoreRel_floating (fun _ is => by cases is; exact inside) (fun _ is => by cases is; exact front)
-        (fun _ is i _ lt => by
-          cases is
-          exact slots i (Nat.lt_of_lt_of_le lt (Nat.le_trans small (Nat.le_of_eq (prepare_count _).symm))))
+  have valid := FirTalos.DecrementPass.valid_of_adapt hosted.adaptedFromSource
+  have refEq : reference hosted.symbolic = reference art.source := by
+    funext n
+    unfold reference
+    rw [names]
+  have tables : Renaming.Tables hosted.symbolic (prepare hosted.symbolic) (reference hosted.symbolic) := by
+    have separate' : Renaming.Separate hosted.symbolic (reference hosted.symbolic) := by rw [refEq]; exact separate
+    simpa only [Renaming.prepare_eq] using Renaming.tables_ren separate' valid
+  refine runtime_operationAt success d non alloc caches marker floor heap resolved tables
+    (fun n _ => congrFun refEq n) dispatch descriptors clean small reading.sized writing.sized
+    (allocOpCallbacks_of_allocating (art := { art with source := hosted.symbolic }) allocating.sized)
+    (fun _ o => o) writing.sized (Recording.sized hostedStoreRel_recording) ?_ (fun _ o => o)
+    (fun r => Nat.le_trans r.rel.startBase r.rel.startLe) (fun r => r.rel.dispatchEq) (fun r => r.rel.descriptorsEq)
+    hit imported srcAt key one target
+  intro x inside front slots
+  exact hostedStoreRel_floating (fun _ is => by cases is; exact inside) (fun _ is => by cases is; exact front)
+    (fun _ is i _ lt => by cases is; exact slots i lt)
 
 /-- **The operations of every compiled binary whose runtime imports are core or cache operations**, for the hosted module
 of the source itself. There is one code, one placing of the globals and one frontier (`CoreCachePlaced`), and for the store
