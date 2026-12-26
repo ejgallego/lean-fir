@@ -731,6 +731,52 @@ inductive GeneralStepOutcome
       (hProg : st.time < st'.time ∨ sizeOf st'.body < sizeOf st.body) :
       GeneralStepOutcome st
 
+/-- Top-level return outcome for an unslotted `closedLazy` export whose target
+terminates in a pre-persist runtime `targetRt` that is `Same`-equivalent to the
+post-`persistAt` source runtime `srcRt` (discharging `Contract.ResultRel` via
+`Same` without altering `GeneralStepOutcome`). -/
+structure UnslottedTopReturnOutcome
+    {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
+    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
+    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
+    {budgetGuard : Prop}
+    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
+    {initial : StructuredWasmState Host}
+    {reuse : FirTalos.Concrete.Hosting}
+    (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
+      budgetGuard input init am0 initial reuse) : Type where
+  finalN : Nat
+  finalTime : Nat
+  srcRt : Spec.Runtime .bits32
+  targetRt : Spec.Runtime .bits32
+  v : Spec.Value .bits32
+  c : ConcreteValue
+  am' : AddrMap
+  finalStore : Wasm.Store Host
+  hSrc : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+    (Spec.start mod entry input.args input.rt) finalN = .inr ⟨.ret v, [], srcRt⟩
+  hTr : TraceRel Eq
+    (finalStore.host.runtime.trace.filterMap (services.observe tgt))
+    (publicObservedTrace mod srcRt.trace)
+  hW : finalStore.host.runtime.world = srcRt.world
+  hTargetW : targetRt.world = srcRt.world
+  hCaches : CacheView (instanceSlots art) am' targetRt.globals (readInstance art init finalStore)
+  hGenuine : GenuineCaches mod oracle input.rt → GenuineCaches mod oracle targetRt
+  hExt : am0.Extends am'
+  hHeap : MemRel reuse tables targetRt.heap finalStore.host.runtime.heap am'
+  hVal : SpecValueRel am' c v
+  hOwnedTarget : Spec.Owned mod ⟨.ret v, [], { targetRt with trace := #[] }⟩ [] Spec.noSlots input.base
+  hSameVal : Same srcRt.heap targetRt.heap v v
+  hSameBase : Contract.ListRel
+    (fun l k => Same srcRt.heap targetRt.heap (.object (.heap l)) (.object (.heap k)))
+    input.base input.base
+  hTerm : atTime (returnMachine (readInstance art init) (services.trap tgt)
+      art.adapted.wasmModule hosts.env) initial finalTime =
+    .inl (.terminates finalStore.host.runtime.trace finalStore.host.runtime.world
+      ⟨⟨finalStore.host.runtime.heap, readInstance art init finalStore⟩, c⟩)
+
 /-- Semantic cases still needed by the general step theorem. The lookup table
 and frame extension law are shared inputs to the other cases. -/
 structure OpenStepObligations
@@ -788,6 +834,51 @@ structure OpenStepObligations
       (x : FVarId),
       st.body = .return x → CustomFrame st.sFrames st.restWasm st.am st.retKind →
       (∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) →
+      Nonempty (GeneralStepOutcome st)
+
+/-- Non-return obligations of `OpenStepObligations`, allowing callers to supply
+a state-specific `customFrameReturn` handler (for example when top-level custom
+frames return `UnslottedTopReturnOutcome`). -/
+structure OpenStepCore
+    (mod : Spec.Module) (entry : Name) (art : HostedArtifact)
+    (tables : ClosureTables) (hosts : FirTalos.Concrete.ResolvedHosts)
+    (services : HostServices) (oracle : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
+    (caches : Array Name) (closureCands : Option (Array Spec.Decl))
+    (CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop)
+    (budgetGuard : Prop)
+    (input : SourceInput) (init : TargetInit) (am0 : AddrMap)
+    (initial : StructuredWasmState Host) (reuse : FirTalos.Concrete.Hosting) where
+  customFrameMono : ∀ {sf wf am am' rk},
+    CustomFrame sf wf am rk → am.Extends am' → CustomFrame sf wf am' rk
+  internalFunc? : ∀ (d : Spec.Decl) (body : Spec.Code),
+    d ∈ mod.program.decls → d.value = .code body →
+    Option (GeneralInternalFuncEntry mod art caches closureCands d body)
+  cachedCall :
+    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+        CustomFrame budgetGuard input init am0 initial reuse)
+      (d : LCNF.LetDecl .impure) (callee : Name) (tail : Spec.Code),
+      st.body = .let d tail → d.value = .fap callee #[] →
+      st.rt.globals.lookup callee = none → Nonempty (GeneralStepOutcome st)
+  externalCall :
+    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+        CustomFrame budgetGuard input init am0 initial reuse)
+      (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
+      (calleeDecl : Spec.Decl) (attr : ExternAttrData),
+      st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
+      mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
+      Nonempty (GeneralStepOutcome st)
+  internalCallFallback :
+    ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
+        CustomFrame budgetGuard input init am0 initial reuse)
+      (d : LCNF.LetDecl .impure) (callee : Name) (args : Array Spec.Arg) (tail : Spec.Code)
+      (calleeDecl : Spec.Decl) (calleeBody : Spec.Code)
+      (hMem : calleeDecl ∈ mod.program.decls) (hCode : calleeDecl.value = .code calleeBody),
+      st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
+      mod.program.findDecl? callee = some calleeDecl →
+      (internalFunc? calleeDecl calleeBody hMem hCode = none ∨
+        (mod.metaOf callee).initClass ≠ .regular ∨
+        (∃ t, ImpureType.ofExpr? d.type = some t ∧ (t = .erased ∨ t = .void)) ∨
+        (∃ t, ImpureType.ofExpr? calleeDecl.type = some t ∧ (t = .erased ∨ t = .void))) →
       Nonempty (GeneralStepOutcome st)
 
 
@@ -1364,8 +1455,8 @@ theorem SimStateRel.return_not_void
       simp [hResEmpty, stackMatches] at hMatches
 
 /-- Progress, a source fault, a target cut or a final result for one reached
-state. The checker supplies representation facts along this same source run. -/
-theorem general_step
+state, parameterized by a state-specific `customFrameReturn` handler. -/
+theorem general_step_with_customReturn
     {mod : Spec.Module} {entry : Name}
     {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -1380,10 +1471,14 @@ theorem general_step
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (openObs : OpenStepObligations mod entry art tables hosts services oracle tgt
+    (openObs : OpenStepCore mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
     (st : SimStateRel mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0 initial reuse) :
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
+    (hCustomRet : ∀ (x : FVarId),
+      st.body = .return x → CustomFrame st.sFrames st.restWasm st.am st.retKind →
+      (∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) →
+      Nonempty (GeneralStepOutcome st)) :
     Nonempty (GeneralStepOutcome st) := by
   have hValidatedMod := adapt_source_valid art.adaptedFromSource
   have hCheckedMod := (accepted_start accepted).1
@@ -1503,14 +1598,7 @@ theorem general_step
                 (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
             · exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
         | custom hCustom =>
-            exact openObs.customFrameReturn
-              ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
-                sc, .return x, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
-                resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
-                compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
-                labelStack, .custom hCustom, sourceAt, traceRel, worldEq, hiddenWorld,
-                cachesRel, cacheLayout, genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
-              x rfl hCustom ⟨v, hGet, hVMatches⟩
+            exact hCustomRet x rfl hCustom ⟨v, hGet, hVMatches⟩
       · exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
   | inc x amount check persistent tail =>
       have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
@@ -3807,6 +3895,38 @@ theorem general_step
                           · exact openObs.internalCallFallback st d callee args tail calleeDecl calleeBody
                               hCalleeMem hCalleeVal hBody hVal hEmptyArgs hFind (.inr (.inl hReg))
 
+/-- Progress, a source fault, a target cut or a final result for one reached
+state. The checker supplies representation facts along this same source run. -/
+theorem general_step
+    {mod : Spec.Module} {entry : Name}
+    {tables : ClosureTables} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
+    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
+    {budgetGuard : Prop}
+    {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
+    {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
+    (art : HostedArtifact)
+    (accepted : Accepted mod entry)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
+    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
+    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (openObs : OpenStepObligations mod entry art tables hosts services oracle tgt
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
+    (st : SimStateRel mod entry art tables hosts services oracle tgt
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse) :
+    Nonempty (GeneralStepOutcome st) :=
+  general_step_with_customReturn art accepted admissible resolved entryArgs owned
+    ({ customFrameMono := openObs.customFrameMono
+       internalFunc? := openObs.internalFunc?
+       cachedCall := openObs.cachedCall
+       externalCall := openObs.externalCall
+       internalCallFallback := openObs.internalCallFallback } :
+      OpenStepCore mod entry art tables hosts services oracle tgt
+        caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
+    st (openObs.customFrameReturn st)
+
 /-! ## 7. Host Failure-Freedom, Valid Cuts on Target Exhaustion, & General Behavioral Correspondence -/
 
 /-- Fallback trap handler preserves the already-recorded external trace (e.g.
@@ -4703,39 +4823,48 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
     {services : HostServices} {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
-    {budgetGuard : Prop}
+    {budgetGuard allowUnslotted : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (accepted : Accepted mod entry)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (_accepted : Accepted mod entry)
+    (_admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
     (hInitReady : (initializeInstance art init (services.externals tgt)).host.failure? = none)
     (hTrace : input.rt.trace = #[])
-    (hArgs : Spec.EntryArgs mod entry input.args input.base)
-    (hOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (_hArgs : Spec.EntryArgs mod entry input.args input.base)
+    (_hOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (st0 : SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse)
-    (openObs : OpenStepObligations mod entry art tables hosts services oracle tgt
-      caches closureCands CustomFrame budgetGuard input init am0
-      (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) :
-    (∃ (finalN : Nat) (finalRt : Spec.Runtime .bits32) (v : Spec.Value .bits32)
+    (stepFn : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
+        caches closureCands CustomFrame budgetGuard input init am0
+        (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse),
+      Nonempty (Sum (GeneralStepOutcome st) (PLift allowUnslotted × UnslottedTopReturnOutcome st))) :
+    (∃ (finalN : Nat) (srcRt targetRt : Spec.Runtime .bits32) (v : Spec.Value .bits32)
         (c : ConcreteValue) (am' : AddrMap) (finalStore : Wasm.Store Host),
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) finalN = .inr ⟨.ret v, [], finalRt⟩ ∧
+        (Spec.start mod entry input.args input.rt) finalN = .inr ⟨.ret v, [], srcRt⟩ ∧
       TraceRel Eq
         (finalStore.host.runtime.trace.filterMap (services.observe tgt))
-        (publicObservedTrace mod finalRt.trace) ∧
-      finalStore.host.runtime.world = finalRt.world ∧
-      CacheView (instanceSlots art) am' finalRt.globals (readInstance art init finalStore) ∧
-      (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt) ∧
+        (publicObservedTrace mod srcRt.trace) ∧
+      finalStore.host.runtime.world = srcRt.world ∧
+      CacheView (instanceSlots art) am' targetRt.globals (readInstance art init finalStore) ∧
+      (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle targetRt) ∧
       am0.Extends am' ∧
-      MemRel reuse tables finalRt.heap finalStore.host.runtime.heap am' ∧
+      MemRel reuse tables targetRt.heap finalStore.host.runtime.heap am' ∧
       SpecValueRel am' c v ∧
+      (srcRt = targetRt ∨
+        (allowUnslotted ∧
+          targetRt.world = srcRt.world ∧
+          Spec.Owned mod ⟨.ret v, [], { targetRt with trace := #[] }⟩ [] Spec.noSlots input.base ∧
+          Same srcRt.heap targetRt.heap v v ∧
+          Contract.ListRel
+            (fun l k => Same srcRt.heap targetRt.heap (.object (.heap l)) (.object (.heap k)))
+            input.base input.base)) ∧
       ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
         out = .terminates (finalStore.host.runtime.trace.filterMap (services.observe tgt))
-          finalRt.world
+          srcRt.world
           ⟨⟨⟨finalStore.host.runtime.heap, readInstance art init finalStore⟩, c⟩,
             init.hostAddrs⟩) ∨
     (∃ (finalN : Nat) (finalTr : Array (Spec.Event .bits32)) (finalWorld : Nat)
@@ -4789,22 +4918,32 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
   let Done :=
     Sum
       (Sum
-        { p : Nat × Nat × Spec.Runtime .bits32 × Spec.Value .bits32 × ConcreteValue × AddrMap × Wasm.Store Host //
+        { p : Nat × Nat × Spec.Runtime .bits32 × Spec.Runtime .bits32 ×
+            Spec.Value .bits32 × ConcreteValue × AddrMap × Wasm.Store Host //
           Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-            (Spec.start mod entry input.args input.rt) p.1 = .inr ⟨.ret p.2.2.2.1, [], p.2.2.1⟩ ∧
+            (Spec.start mod entry input.args input.rt) p.1 = .inr ⟨.ret p.2.2.2.2.1, [], p.2.2.1⟩ ∧
           TraceRel Eq
-            (p.2.2.2.2.2.2.host.runtime.trace.filterMap (services.observe tgt))
+            (p.2.2.2.2.2.2.2.host.runtime.trace.filterMap (services.observe tgt))
             (publicObservedTrace mod p.2.2.1.trace) ∧
-          p.2.2.2.2.2.2.host.runtime.world = p.2.2.1.world ∧
-          CacheView (instanceSlots art) p.2.2.2.2.2.1 p.2.2.1.globals (readInstance art init p.2.2.2.2.2.2) ∧
-          (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle p.2.2.1) ∧
-          am0.Extends p.2.2.2.2.2.1 ∧
-          MemRel reuse tables p.2.2.1.heap p.2.2.2.2.2.2.host.runtime.heap p.2.2.2.2.2.1 ∧
-          SpecValueRel p.2.2.2.2.2.1 p.2.2.2.2.1 p.2.2.2.1 ∧
+          p.2.2.2.2.2.2.2.host.runtime.world = p.2.2.1.world ∧
+          CacheView (instanceSlots art) p.2.2.2.2.2.2.1 p.2.2.2.1.globals
+            (readInstance art init p.2.2.2.2.2.2.2) ∧
+          (GenuineCaches mod oracle input.rt → GenuineCaches mod oracle p.2.2.2.1) ∧
+          am0.Extends p.2.2.2.2.2.2.1 ∧
+          MemRel reuse tables p.2.2.2.1.heap p.2.2.2.2.2.2.2.host.runtime.heap p.2.2.2.2.2.2.1 ∧
+          SpecValueRel p.2.2.2.2.2.2.1 p.2.2.2.2.2.1 p.2.2.2.2.1 ∧
+          (p.2.2.1 = p.2.2.2.1 ∨
+            (allowUnslotted ∧
+              p.2.2.2.1.world = p.2.2.1.world ∧
+              Spec.Owned mod ⟨.ret p.2.2.2.2.1, [], { p.2.2.2.1 with trace := #[] }⟩ [] Spec.noSlots input.base ∧
+              Same p.2.2.1.heap p.2.2.2.1.heap p.2.2.2.2.1 p.2.2.2.2.1 ∧
+              Contract.ListRel
+                (fun l k => Same p.2.2.1.heap p.2.2.2.1.heap (.object (.heap l)) (.object (.heap k)))
+                input.base input.base)) ∧
           atTime stepper initFrame p.2.1 =
-            .inl (.terminates p.2.2.2.2.2.2.host.runtime.trace p.2.2.2.2.2.2.host.runtime.world
-              ⟨⟨p.2.2.2.2.2.2.host.runtime.heap, readInstance art init p.2.2.2.2.2.2⟩,
-                p.2.2.2.2.1⟩) }
+            .inl (.terminates p.2.2.2.2.2.2.2.host.runtime.trace p.2.2.2.2.2.2.2.host.runtime.world
+              ⟨⟨p.2.2.2.2.2.2.2.host.runtime.heap, readInstance art init p.2.2.2.2.2.2.2⟩,
+                p.2.2.2.2.2.1⟩) }
         { d : Nat × Nat × Array (Spec.Event .bits32) × Nat × DefinedFailure × Array ConcreteExternalEvent //
           Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
             (Spec.start mod entry input.args input.rt) d.1 = .inl (.definedFail d.2.2.1 d.2.2.2.1 d.2.2.2.2.1) ∧
@@ -4842,23 +4981,31 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
             (publicObservedTrace mod flt.2.1) })
   let advance : Sum Done St → Sum Done St := fun s =>
     Sum.casesOn s (fun done => .inl done) (fun cur =>
-      GeneralStepOutcome.casesOn (motive := fun _ => Sum Done St)
-        (Classical.choice (general_step art accepted admissible resolved hArgs hOwned openObs cur))
-        (fun fn' ft' frt fv fc fam fstore h1 h2 h3 h4 h5 h6 h7 h8 _ h9 =>
-          .inl (.inl (.inl ⟨(fn', ft', frt, fv, fc, fam, fstore), h1, h2, h3, h4, h5, h6, h7, h8, h9⟩)))
-        (fun fn' ft' ftr fw fwhy ftgt h1 h2 h3 =>
-          .inl (.inl (.inr ⟨(fn', ft', ftr, fw, fwhy, ftgt), h1, h2, h3⟩)))
-        (fun fAt wit cut hNo hIdx hCl hLv hSt =>
-          .inl (.inr (.inl ⟨(cur.n, ⟨.code cur.sc cur.body, cur.sFrames, cur.rt⟩, fAt, wit,
-            cur.store.host.runtime.trace, cur.store.host.runtime.world),
-            cur.sourceAt, cur.traceRel, cur.worldEq, (fun g b => hNo g (extra := 0) b (by decide)), hIdx, ⟨cut, hCl⟩, hLv, hSt⟩)))
-        (fun faultN faultTr hFault hTrEq =>
-          .inl (.inr (.inr ⟨(faultN, faultTr, cur.time,
-            ⟨cur.store, .running cur.ls (cur.prog ++ cur.outer), cur.curLabels ++ cur.restWasm⟩),
-            hFault, cur.targetAt, hTrEq ▸ cur.traceRel⟩)))
-        (fun faultN faultTr hFault time state atTarget trace =>
-          .inl (.inr (.inr ⟨(faultN, faultTr, time, state), hFault, atTarget, trace⟩)))
-        (fun cur' _ _ _ => .inr cur'))
+      Sum.casesOn (motive := fun _ => Sum Done St) (Classical.choice (stepFn cur))
+        (fun out =>
+          GeneralStepOutcome.casesOn (motive := fun _ => Sum Done St) out
+            (fun fn' ft' frt fv fc fam fstore h1 h2 h3 h4 h5 h6 h7 h8 _ h9 =>
+              .inl (.inl (.inl ⟨(fn', ft', frt, frt, fv, fc, fam, fstore),
+                h1, h2, h3, h4, h5, h6, h7, h8, .inl rfl, h9⟩)))
+            (fun fn' ft' ftr fw fwhy ftgt h1 h2 h3 =>
+              .inl (.inl (.inr ⟨(fn', ft', ftr, fw, fwhy, ftgt), h1, h2, h3⟩)))
+            (fun fAt wit cut hNo hIdx hCl hLv hSt =>
+              .inl (.inr (.inl ⟨(cur.n, ⟨.code cur.sc cur.body, cur.sFrames, cur.rt⟩, fAt, wit,
+                cur.store.host.runtime.trace, cur.store.host.runtime.world),
+                cur.sourceAt, cur.traceRel, cur.worldEq, (fun g b => hNo g (extra := 0) b (by decide)), hIdx, ⟨cut, hCl⟩, hLv, hSt⟩)))
+            (fun faultN faultTr hFault hTrEq =>
+              .inl (.inr (.inr ⟨(faultN, faultTr, cur.time,
+                ⟨cur.store, .running cur.ls (cur.prog ++ cur.outer), cur.curLabels ++ cur.restWasm⟩),
+                hFault, cur.targetAt, hTrEq ▸ cur.traceRel⟩)))
+            (fun faultN faultTr hFault time state atTarget trace =>
+              .inl (.inr (.inr ⟨(faultN, faultTr, time, state), hFault, atTarget, trace⟩)))
+            (fun cur' _ _ _ => .inr cur'))
+        (fun pair =>
+          let hAllow := pair.1.down
+          let u := pair.2
+          .inl (.inl (.inl ⟨(u.finalN, u.finalTime, u.srcRt, u.targetRt, u.v, u.c, u.am', u.finalStore),
+            u.hSrc, u.hTr, u.hW, u.hCaches, u.hGenuine, u.hExt, u.hHeap, u.hVal,
+            .inr ⟨hAllow, u.hTargetW, u.hOwnedTarget, u.hSameVal, u.hSameBase⟩, u.hTerm⟩))))
   let seq : Nat → Sum Done St := fun k => Nat.rec (.inr st0) (fun _ acc => advance acc) k
   have hBehavesOfAtTime : ∀ {k b}, atTime stepper initFrame k = .inl b →
       ∀ out, (hostedModelIn reuse services).Behaves tgt art expSym init out ↔
@@ -4873,13 +5020,14 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
   rcases Classical.em (∃ (k : Nat) (done : Done), seq k = .inl done) with hStop | hNever
   · obtain ⟨_, done, _⟩ := hStop
     rcases done with
-      (⟨⟨finalN, finalTime, finalRt, v, c, am', finalStore⟩,
-        hSrc, hTr, hW, hC, hG, hExt, hHeap, hVal, hTerm⟩ |
+      (⟨⟨finalN, finalTime, srcRt, targetRt, v, c, am', finalStore⟩,
+        hSrc, hTr, hW, hC, hG, hExt, hHeap, hVal, hSameOrEq, hTerm⟩ |
        ⟨⟨finalN, finalTime, finalTr, finalW, why, finalTgtTr⟩, hSrc, hTr, hStopAt⟩) |
       (⟨⟨srcN, srcSt, failAt, witness, tgtTr, tgtW⟩, hSrcAt, hTrRel, hWEq, hNoRoom, hIdx, ⟨cut, hClass⟩, hLive, hStopAt⟩ |
        ⟨⟨faultN, faultTr, tTime, tSt⟩, hFault, hTAt, hTrRel⟩)
     · left
-      refine ⟨finalN, finalRt, v, c, am', finalStore, hSrc, hTr, hW, hC, hG, hExt, hHeap, hVal, ?_⟩
+      refine ⟨finalN, srcRt, targetRt, v, c, am', finalStore,
+        hSrc, hTr, hW, hC, hG, hExt, hHeap, hVal, hSameOrEq, ?_⟩
       intro out
       rw [hBehavesOfAtTime hTerm out]
       simp only [filterMapEvents, keepHost]
@@ -5021,17 +5169,19 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
       have hNextEq : advance (seq k) = seq (k + 1) := rfl
       rw [hSeqS k, hSeqS (k + 1)] at hNextEq
       dsimp only [advance] at hNextEq
-      cases hOut : Classical.choice (general_step art accepted admissible resolved
-          hArgs hOwned openObs (S k)) with
-      | topReturn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
-      | definedFail _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
-      | exhaustion _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
-      | sourceFault _ _ _ _ | sourceFaultAfter _ _ _ _ _ _ _ =>
-          rw [hOut] at hNextEq; cases hNextEq
-      | next cur' hN hTGe hProg =>
-          rw [hOut] at hNextEq
-          have hEq : cur' = S (k + 1) := Sum.inr.inj hNextEq
-          subst cur'; exact ⟨hN, hTGe, hProg⟩
+      cases hOut : Classical.choice (stepFn (S k)) with
+      | inr _ => rw [hOut] at hNextEq; cases hNextEq
+      | inl gOut =>
+          cases gOut with
+          | topReturn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
+          | definedFail _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
+          | exhaustion _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
+          | sourceFault _ _ _ _ | sourceFaultAfter _ _ _ _ _ _ _ =>
+              rw [hOut] at hNextEq; cases hNextEq
+          | next cur' hN hTGe hProg =>
+              rw [hOut] at hNextEq
+              have hEq : cur' = S (k + 1) := Sum.inr.inj hNextEq
+              subst cur'; exact ⟨hN, hTGe, hProg⟩
     have hNGe : ∀ k, k ≤ (S k).n := by
       intro k; induction k with
       | zero => omega
@@ -5611,13 +5761,459 @@ theorem general_behavior {reuse : FirTalos.Concrete.Hosting}
     (∃ (stream : Nat → Observed),
       SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input (.reacts stream) ∧
       ∀ out, (hostedModelIn reuse services).Behaves tgt art.artifact art.exportSymbol init out ↔
-        out = .reacts stream) :=
-  general_behavior_core art.artifact art.exportSymbol accepted admissible resolved
-    selected hInitReady hTrace hArgs hOwned st0 openObs
+        out = .reacts stream) := by
+  rcases general_behavior_core (allowUnslotted := False) art.artifact art.exportSymbol accepted
+      admissible resolved selected hInitReady hTrace hArgs hOwned st0
+      (fun st => ⟨.inl (Classical.choice (general_step art.artifact accepted admissible resolved
+        hArgs hOwned openObs st))⟩) with
+    ⟨finalN, srcRt, targetRt, v, c, am', finalStore, hSrc, hTr, hW, hC, hG, hExt, hHeap, hVal,
+      hSameOrEq, runs⟩ | hRest
+  · rcases hSameOrEq with rfl | ⟨hFalse, _⟩
+    · exact .inl ⟨finalN, srcRt, v, c, am', finalStore, hSrc, hTr, hW, hC, hG, hExt, hHeap, hVal, runs⟩
+    · exact False.elim hFalse
+  · exact .inr hRest
 
 /-! ## 8. Automatic Closed-Return Ownership & Main Contract Theorems -/
 
 open private TopResultTy topResultTy_step step_strip_bottom from FirTalos.HostedGeneralResultType
+
+private theorem owned_nullary_cold_mid
+    {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
+    {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
+    {inBase : List Spec.Location} {inRt rtMid : Spec.Runtime .bits32}
+    {names : List Name} {fr0 : Spec.Frame .bits32} {m : Nat} {v : Spec.Value .bits32}
+    (wf : mod.WF .bits32)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (found : mod.program.findDecl? entry = some decl)
+    (hParamsEmpty : decl.params = #[])
+    (repr : ImpureType.ofExpr? decl.type = some ty)
+    (hVal : decl.value = .code body)
+    (hGood : ∀ f ∈ names, Spec.RC.Good true .bits32 mod names f)
+    (hChecked : Spec.RC.Checked true .bits32 mod names ty [] [] body)
+    (hOwn0 : Spec.Owned mod ⟨.call entry #[], [], inRt⟩ [] Spec.noSlots inBase)
+    (plan : Spec.GroundFrame mod inRt entry fr0)
+    (hBaseM : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      ⟨.code { result := some ty } body, [], inRt⟩ m = .inr ⟨.ret v, [], rtMid⟩) :
+    Spec.Owned mod ⟨.ret v, [fr0], rtMid⟩ [] Spec.noSlots inBase := by
+  have hEnterAdv := plan.enter (p := Spec.stickyRcPolicy .bits32) (o := oracle)
+    (fr := []) found hParamsEmpty repr hVal
+  have hStepPlan : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+      ⟨.call entry #[], [], inRt⟩ =
+      .inr ⟨.code { result := some ty } body, [fr0], inRt⟩ := by
+    simp [Spec.step, hEnterAdv]
+  have hHasTy : Spec.checkedValue v ty = .ok v := by
+    have hAll : ∀ j sJ, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+        ⟨.code { result := some ty } body, [], inRt⟩ j = .inr sJ →
+        TopResultTy none ty sJ := by
+      intro j; induction j with
+      | zero => intro sJ h0; cases h0; exact rfl
+      | succ j ih =>
+          intro sJ h1; rw [Spec.atTime] at h1
+          cases hP : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+              ⟨.code { result := some ty } body, [], inRt⟩ j with
+          | inl _ => rw [hP] at h1; cases h1
+          | inr sP =>
+              rw [hP] at h1
+              exact topResultTy_step (fun _ h => by cases h) (ih sP hP) h1
+    exact hAll m ⟨.ret v, [], rtMid⟩ hBaseM
+  let kSent : Spec.Code := .jmp ⟨`_fir_closed_return_sentinel⟩ #[]
+  let xSent : FVarId := ⟨`_fir_ret_var⟩
+  let frSent : Spec.Frame .bits32 :=
+    .bind { env := [], joins := [], result := none } xSent ty kSent
+  let R0 : Spec.RC.Assumptions .bits32 true := ⟨fun _ s c =>
+    ∃ v' rt',
+      s = ⟨.code { env := [(xSent, v')], joins := [], result := none } kSent, [], rt'⟩ ∧
+      c = ⟨[⟨xSent, v', .own 0⟩], Spec.noSlots⟩⟩
+  let Rcomb := PendingPlus (Spec.RC.Listed mod names) mod R0
+  have hBodies : ∀ f d t, Spec.RC.Listed mod names f d t →
+      Spec.RC.Enters (a := .bits32) Rcomb mod f d.params t :=
+    fun f d t hp => (hGood f hp.1 d t hp.2.1 hp.2.2).2 Rcomb
+      (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
+  have hRetSent : Spec.RC.Returns Rcomb mod inBase [frSent] [] ty := by
+    intro v' rt' hV
+    change Spec.checkedValue v' ty = .ok v' at hV
+    refine ⟨fun s c => s = ⟨.ret v', [frSent], rt'⟩ ∧ c = Spec.RC.cut [], ?_, ⟨rfl, rfl⟩⟩
+    intro s c hSC
+    rcases hSC with ⟨rfl, rfl⟩
+    intro own p
+    let sc' : Spec.Scope .bits32 := { env := [(xSent, v')], joins := [], result := none }
+    let dst : Spec.Cut .bits32 := ⟨[⟨xSent, v', .own 0⟩], Spec.noSlots⟩
+    have hStepEq : ∀ o, Spec.step mod p o ⟨.ret v', [frSent], rt'⟩ =
+        .inr ⟨.code sc' kSent, [], rt'⟩ := by
+      intro o
+      simp [Spec.step, Spec.advance, frSent, Spec.continueLet, hV, sc',
+        bind, Except.bind, pure, Except.pure]
+    refine ⟨dst, .inr ⟨rfl, .of_code nofun, fun o _ _ => ⟨?_, ?_⟩⟩, ?_⟩
+    · intro nxt hStep
+      rw [hStepEq o] at hStep; cases hStep
+      have hRootsEq :
+          (⟨.code sc' kSent, [], rt'⟩ : Spec.State .bits32).roots mod (Spec.locals dst.vars inBase) =
+          (⟨.ret v', [frSent], rt'⟩ : Spec.State .bits32).roots mod (Spec.locals (a := .bits32) [] inBase) := by
+        simp only [Spec.State.roots, Spec.savedRoots, Spec.locals, dst, frSent, Spec.Roots.add]
+        cases hLoc : v'.loc?
+        · rfl
+        · have hMode : (Spec.ResultMode.owned == Spec.ResultMode.borrowed) = false := rfl
+          simp [hMode]
+      refine ⟨rfl, ⟨Spec.noSlots, Spec.noSlots, _, _, .refl, ⟨rfl, rfl⟩, ?_⟩, ?_⟩
+      · rw [hRootsEq]; exact .refl
+      · rw [hRootsEq]
+        exact ⟨fun i hi => by
+            obtain ⟨c, hC, hDisj⟩ := own.heap.loans i hi
+            rcases hDisj with hOwn | hSlot | hPers | hFroz
+            · exact .inl hOwn
+            · exact .inr (.inl (by
+                have hPos : 0 < Spec.slotCount rt'.heap Spec.noSlots i := hSlot
+                unfold Spec.slotCount at hPos
+                obtain ⟨j, hj, hOutPos⟩ : ∃ j ∈ List.range rt'.heap.size,
+                    0 < Spec.outgoing Spec.noSlots j i rt'.heap[j]? := by
+                  by_contra hAll
+                  have hZero : ((List.range rt'.heap.size).map fun j =>
+                      Spec.outgoing Spec.noSlots j i rt'.heap[j]?).sum = 0 :=
+                    List.sum_eq_zero (fun _ hm => by
+                      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hm
+                      exact Nat.eq_zero_of_not_pos (fun hPosJ => hAll ⟨j, hj, hPosJ⟩))
+                  omega
+                cases hCell : rt'.heap[j]? with
+                | none => simp [Spec.outgoing, hCell] at hOutPos
+                | some cj =>
+                    simp only [Spec.outgoing, hCell] at hOutPos
+                    split at hOutPos
+                    · rename_i hLive
+                      obtain ⟨b, hb, hPred⟩ := List.countP_pos_iff.mp hOutPos
+                      simp only [Spec.noSlots, Bool.not_false, Bool.true_and, beq_iff_eq] at hPred
+                      cases hFld : cj.object.fields[b]? with
+                      | none => simp [hFld] at hPred
+                      | some fld =>
+                          simp only [hFld, Option.bind_some] at hPred
+                          exact ⟨j, cj, b, fld, hCell, hLive, hFld, rfl, hPred⟩
+                    · omega))
+            · exact .inr (.inr ⟨c, hC,
+                (by obtain ⟨c', hc', hl'⟩ := own.heap.rootsLive i (List.mem_append_right _ hi); rw [hC] at hc'; cases hc'; exact hl'),
+                .inl hPers⟩)
+            · exact .inr (.inr ⟨c, hC,
+                (by obtain ⟨c', hc', hl'⟩ := own.heap.rootsLive i (List.mem_append_right _ hi); rw [hC] at hc'; cases hc'; exact hl'),
+                .inr hFroz⟩),
+          fun _ _ h => by cases h⟩
+    · intro tr hBad; rw [hStepEq o] at hBad; cases hBad
+    · intro o _ nxt hStep
+      rw [hStepEq o] at hStep; cases hStep
+      exact .inr (PendingPlus.close (.inl ⟨v', rt', rfl, rfl⟩))
+  have hStackSent : Spec.RC.Stack mod inBase [frSent] ([] : Spec.Locals .bits32) :=
+    ⟨rfl, fun _ => rfl, fun _ h => by cases h⟩
+  have hReadySent0 : Spec.RC.Ready Rcomb mod inBase
+      ⟨.code { result := some ty } body, [frSent], inRt⟩ (Spec.RC.cut []) :=
+    hChecked Rcomb (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
+      hStackSent hRetSent inRt { result := some ty } [] .nil rfl rfl .nil
+  have hOwnSent0 : Spec.Owned mod ⟨.code { result := some ty } body, [frSent], inRt⟩
+      [] Spec.noSlots inBase := by
+    have hGr : Spec.GroundRule mod inRt (.call entry #[]) [] :=
+      .enter found hParamsEmpty repr hVal plan
+    have hProg := hGr.progress (p := Spec.stickyRcPolicy .bits32)
+      (o := oracle) wf admissible hOwn0
+    cases hProg with
+    | done act => rw [act] at hStepPlan; cases hStepPlan
+    | more act paid post =>
+        rw [act] at hStepPlan; cases hStepPlan
+        have hOwn1 : Spec.Owned mod ⟨.code { result := some ty } body, [fr0], inRt⟩
+            [] Spec.noSlots inBase :=
+          ⟨post.aligned, Spec.step_ownership wf admissible hOwn0.heap paid act⟩
+        have hSameRoots :
+            (⟨.code { result := some ty } body, [frSent], inRt⟩ : Spec.State .bits32).roots mod
+              (Spec.locals (a := .bits32) [] inBase) =
+            (⟨.code { result := some ty } body, [fr0], inRt⟩ : Spec.State .bits32).roots mod
+              (Spec.locals (a := .bits32) [] inBase) := by
+          cases plan <;> simp [Spec.State.roots, Spec.savedRoots, frSent]
+        exact ⟨rfl, hSameRoots.symm ▸ hOwn1.heap⟩
+  have hWalkSent : ∀ j, j ≤ m →
+      ∀ sOrig, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+        ⟨.code { result := some ty } body, [], inRt⟩ j = .inr sOrig →
+      ∃ c, Spec.Owned mod ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
+          c.vars c.slots inBase ∧
+        Spec.RC.Ready Rcomb mod inBase
+          ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩ c := by
+    intro j; induction j with
+    | zero =>
+        intro _ sOrig h0; cases h0
+        exact ⟨Spec.RC.cut [], hOwnSent0, hReadySent0⟩
+    | succ j ih =>
+        intro hLe sOrig hAtJ1
+        rw [Spec.atTime] at hAtJ1
+        cases hPrev : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+            ⟨.code { result := some ty } body, [], inRt⟩ j with
+        | inl _ => rw [hPrev] at hAtJ1; cases hAtJ1
+        | inr sPrev =>
+            rw [hPrev] at hAtJ1
+            obtain ⟨cPrev, ownPrev, readyPrev⟩ := ih (Nat.le_of_succ_le hLe) sPrev hPrev
+            have hStepF : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+                ⟨sPrev.control, sPrev.frames ++ [frSent], sPrev.rt⟩ =
+                .inr ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩ :=
+              step_append_frames trivial hAtJ1
+            obtain ⟨dst, rule, hNext⟩ :=
+              PendingPlus.step_closed hBodies readyPrev ownPrev (Spec.stickyRcPolicy .bits32)
+            have hUse : Spec.Aligned dst.vars sOrig.control (sOrig.frames ++ [frSent]) ∧
+                Spec.StepUse mod ⟨sPrev.control, sPrev.frames ++ [frSent], sPrev.rt⟩
+                  ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
+                  cPrev.slots dst.slots
+                  (Spec.locals cPrev.vars inBase) (Spec.locals dst.vars inBase) := by
+              rcases rule with plain | ⟨_, _, soft⟩
+              · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownPrev
+                cases run with
+                | done act => rw [act] at hStepF; cases hStepF
+                | more act paid post => rw [act] at hStepF; cases hStepF; exact ⟨post.aligned, paid⟩
+              · exact (soft oracle admissible wf).1 _ hStepF
+            have hOwnNext : Spec.Owned mod ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
+                dst.vars dst.slots inBase :=
+              ⟨hUse.1, Spec.step_ownership wf admissible ownPrev.heap hUse.2 hStepF⟩
+            rcases hNext oracle admissible _ hStepF with hRNext | hR0
+            · exact ⟨dst, hOwnNext, hRNext⟩
+            · obtain ⟨_, _, hEqS, _⟩ := hR0
+              have hFr : sOrig.frames ++ [frSent] = [] := congrArg Spec.State.frames hEqS
+              simp at hFr
+  obtain ⟨cM, ownM, readyM⟩ := hWalkSent m (Nat.le_refl _) ⟨.ret v, [], rtMid⟩ hBaseM
+  dsimp only [List.nil_append] at ownM readyM
+  let scFinal : Spec.Scope .bits32 := { env := [(xSent, v)], joins := [], result := none }
+  have hFinalStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+      ⟨.ret v, [frSent], rtMid⟩ = .inr ⟨.code scFinal kSent, [], rtMid⟩ := by
+    simp [Spec.step, Spec.advance, frSent, Spec.continueLet, hHasTy, scFinal,
+      bind, Except.bind, pure, Except.pure]
+  obtain ⟨dst, rule, hNext⟩ :=
+    PendingPlus.step_closed hBodies readyM ownM (Spec.stickyRcPolicy .bits32)
+  have hUse : Spec.Aligned dst.vars (.code scFinal kSent) [] ∧
+      Spec.StepUse mod ⟨.ret v, [frSent], rtMid⟩ ⟨.code scFinal kSent, [], rtMid⟩
+        cM.slots dst.slots
+        (Spec.locals cM.vars inBase) (Spec.locals dst.vars inBase) := by
+    rcases rule with plain | ⟨_, _, soft⟩
+    · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownM
+      cases run with
+      | done act => rw [act] at hFinalStep; cases hFinalStep
+      | more act paid post => rw [act] at hFinalStep; cases hFinalStep; exact ⟨post.aligned, paid⟩
+    · exact (soft oracle admissible wf).1 _ hFinalStep
+  have hOwnFinal : Spec.Owned mod ⟨.code scFinal kSent, [], rtMid⟩
+      dst.vars dst.slots inBase :=
+    ⟨hUse.1, Spec.step_ownership wf admissible ownM.heap hUse.2 hFinalStep⟩
+  rcases hNext oracle admissible _ hFinalStep with hReadyBad | hR0
+  · obtain ⟨_, ruleBad, _⟩ :=
+      PendingPlus.step_closed hBodies hReadyBad hOwnFinal (Spec.stickyRcPolicy .bits32)
+    have hGoesWrong : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+        ⟨.code scFinal kSent, [], rtMid⟩ = .inl (.goesWrong rtMid.trace) := by
+      simp [Spec.step, Spec.advance, Spec.runCode, scFinal, kSent, Spec.need,
+        bind, Except.bind]
+    rcases ruleBad with plain | ⟨_, _, soft⟩
+    · exact False.elim ((plain.progress (policy := Spec.stickyRcPolicy .bits32)
+        wf admissible hOwnFinal).safe rtMid.trace hGoesWrong)
+    · have hSG := (soft oracle admissible wf).2 rtMid.trace hGoesWrong
+      dsimp only [kSent] at hSG
+      cases hSG with
+      | jump hLk _ _ => simp [scFinal] at hLk
+  · obtain ⟨v', rt', hEqS, hEqC⟩ := hR0
+    dsimp only [scFinal] at hEqS; cases hEqS
+    rw [hEqC] at hOwnFinal
+    have hRootsEq :
+        (⟨.code scFinal kSent, [], rtMid⟩ : Spec.State .bits32).roots mod
+          (Spec.locals [⟨xSent, v, .own 0⟩] inBase) =
+        (⟨.ret v, [fr0], rtMid⟩ : Spec.State .bits32).roots mod
+          (Spec.locals (a := .bits32) [] inBase) := by
+      cases plan <;> simp only [Spec.State.roots, Spec.savedRoots, Spec.locals, Spec.Roots.add]
+      all_goals
+        cases hLoc : v.loc?
+        · rfl
+        · have hMode : (Spec.ResultMode.owned == Spec.ResultMode.borrowed) = false := rfl
+          simp [hMode]
+    cases plan <;> exact ⟨rfl, hRootsEq ▸ hOwnFinal.heap⟩
+
+/-- **Pre-persist ownership at a cold `closedLazy` return (`owned_cacheReturn_of_accepted`):**
+When an accepted cold `closedLazy` export reaches `⟨.ret v, [.cache entry], rtMid⟩`,
+ownership already holds for `⟨.ret v, [], { rtMid with trace := #[] }⟩` (before
+`Spec.persistAt`). Used by `HostedUnslottedLazy` to witness `Contract.ResultRel`
+on the pre-persist target runtime. -/
+theorem owned_cacheReturn_of_accepted
+    {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
+    {input : SourceInput} {n : Nat} {v : Spec.Value .bits32} {rtMid : Spec.Runtime .bits32}
+    (accepted : Accepted mod entry)
+    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
+    (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (miss : input.rt.globals.lookup entry = none)
+    (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [.cache entry], rtMid⟩) :
+    Spec.Owned mod ⟨.ret v, [], { rtMid with trace := #[] }⟩ [] Spec.noSlots input.base := by
+  have hMod : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have wf : mod.WF .bits32 := Spec.checkModule_sound hMod
+  have hCert : ∃ p, Spec.RC.certify true .bits32 mod entry = .ok p := by
+    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
+    simp only [hMod, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at accepted
+    cases hC : Spec.RC.certify true .bits32 mod entry with
+    | error _ => simp [hC] at accepted
+    | ok p => exact ⟨p, rfl⟩
+  obtain ⟨_, hCert⟩ := hCert
+  unfold Spec.RC.certify at hCert
+  cases hInit : Spec.RC.require (mod.initOrder = []) "initialization" with
+  | error _ => simp [hInit, bind, Except.bind] at hCert
+  | ok pInit =>
+      simp only [hInit, bind, Except.bind] at hCert
+      have hInitOrd : mod.initOrder = [] := pInit.down
+      cases hGetD : Spec.RC.get (mod.program.findDecl? entry) "unknown entry" with
+      | error _ => simp [hGetD] at hCert
+      | ok pD =>
+          simp only [hGetD] at hCert
+          obtain ⟨decl, found⟩ := pD
+          cases hGetT : Spec.RC.get (ImpureType.ofExpr? decl.type) "entry type" with
+          | error _ => simp [hGetT] at hCert
+          | ok pT =>
+              simp only [hGetT] at hCert
+              obtain ⟨ty, repr⟩ := pT
+              have hStartEq : Spec.start mod entry input.args input.rt =
+                  ⟨.initialize [] entry input.args, [], input.rt⟩ := by
+                simp [Spec.start, hInitOrd]
+              have hReached0 := reached
+              rw [hStartEq] at hReached0
+              cases n with
+              | zero => cases hReached0
+              | succ k =>
+                  have hShiftInit : ∀ j, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                      ⟨.initialize [] entry input.args, [], input.rt⟩ (j + 1) =
+                      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                      ⟨.call entry input.args, [], input.rt⟩ j := by
+                    intro j; induction j with
+                    | zero => rfl
+                    | succ j ih => rw [Spec.atTime, ih, Spec.atTime]
+                  rw [hShiftInit k] at hReached0
+                  cases k with
+                  | zero => cases hReached0
+                  | succ k' =>
+                      have hArgsLen : input.args.size = decl.params.size := by
+                        obtain ⟨d', hFD', hInp⟩ := entryArgs.params
+                        rw [found] at hFD'; cases hFD'
+                        simpa using hInp.length.symm
+                      have hEmpty : decl.params.isEmpty = true := by
+                        have hMem : decl ∈ mod.program.decls := by
+                          simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+                        have hNm : decl.name = entry := by
+                          simpa [Program.findDecl?] using Array.find?_some found
+                        have hValid := wf.metadata decl hMem
+                        simp [Spec.Module.validDecl, hNm, lazy] at hValid
+                        cases hE : decl.params.isEmpty with
+                        | true => rfl
+                        | false => simp [hE] at hValid
+                      have hArgsEmpty : input.args = #[] := by
+                        have h0 : decl.params.size = 0 := by simpa [Array.isEmpty] using hEmpty
+                        exact Array.eq_empty_of_size_eq_zero (by omega)
+                      have hParamsEmpty : decl.params = #[] :=
+                        Array.eq_empty_of_size_eq_zero (by simpa [Array.isEmpty] using hEmpty)
+                      have hOwn0 : Spec.Owned mod ⟨.call entry input.args, [], input.rt⟩
+                          [] Spec.noSlots input.base := by
+                        rw [hStartEq] at initial; exact ⟨rfl, initial.heap⟩
+                      simp only [hEmpty, ↓reduceDIte] at hCert
+                      rcases input with ⟨inArgs, inBase, inRt⟩
+                      dsimp only at hArgsEmpty hReached0 hOwn0 miss
+                      subst hArgsEmpty
+                      cases hKindReq : Spec.RC.require ((mod.metaOf entry).initClass = .simpleGround ∨
+                          (mod.metaOf entry).initClass = .closedLazy ∧ (mod.metaOf entry).eager = false)
+                          "initializer" with
+                      | error _ => simp [hKindReq] at hCert
+                      | ok pKind =>
+                          simp only [hKindReq] at hCert
+                          have hNotEager : (mod.metaOf entry).eager = false := by
+                            rcases pKind.down with hG | ⟨_, hNE⟩
+                            · rw [lazy] at hG; cases hG
+                            · exact hNE
+                          split at hCert
+                          · cases hCert
+                          next body hVal =>
+                              let first := (Spec.RC.callees body).eraseDups
+                              let names := Spec.RC.reach mod (mod.program.decls.size + 1) first first
+                              cases hAll : Spec.RC.checkAll true .bits32 mod names names with
+                              | error _ => simp [first, names, hAll] at hCert
+                              | ok pGood =>
+                                  simp only [first, names, hAll] at hCert
+                                  cases hBodyProof : Spec.RC.runCodeCheck true .bits32 mod names ty [] body with
+                                  | error _ => simp [first, names, hBodyProof] at hCert
+                                  | ok pBody =>
+                                      have hGood : ∀ f ∈ names, Spec.RC.Good true .bits32 mod names f := pGood.down
+                                      have hChecked : Spec.RC.Checked true .bits32 mod names ty [] [] body := pBody.down
+                                      have plan : Spec.GroundFrame mod inRt entry (.cache entry) :=
+                                        .load lazy hNotEager miss
+                                      have hEnterAdv := plan.enter (p := Spec.stickyRcPolicy .bits32) (o := oracle)
+                                        (fr := []) found hParamsEmpty repr hVal
+                                      have hS1 : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+                                          ⟨.call entry #[], [], inRt⟩ =
+                                          .inr ⟨.code { result := some ty } body, [.cache entry], inRt⟩ := by
+                                        simp [Spec.step, hEnterAdv]
+                                      have hShiftEq : ∀ j,
+                                          Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                            ⟨.call entry #[], [], inRt⟩ (j + 1) =
+                                          Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                            ⟨.code { result := some ty } body, [.cache entry], inRt⟩ j := by
+                                        intro j; induction j with
+                                        | zero => simp [Spec.atTime, hS1]
+                                        | succ j ih =>
+                                            rw [Spec.atTime, ih, ← Spec.atTime]
+                                      have hAt1K : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                          ⟨.code { result := some ty } body, [.cache entry], inRt⟩ k' =
+                                          .inr ⟨.ret v, [.cache entry], rtMid⟩ := by
+                                        rw [← hShiftEq k']; exact hReached0
+                                      have hDecomp : ∀ j sJ,
+                                          Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                            ⟨.code { result := some ty } body, [.cache entry], inRt⟩ j = .inr sJ →
+                                          (∃ sBase, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                              ⟨.code { result := some ty } body, [], inRt⟩ j = .inr sBase ∧
+                                            sJ = ⟨sBase.control, sBase.frames ++ [.cache entry], sBase.rt⟩) ∨
+                                          (∃ m vMid modeMid rt', j = m + 1 ∧
+                                            sJ = ⟨.ret vMid modeMid, [], rt'⟩) := by
+                                        intro j; induction j with
+                                        | zero =>
+                                            intro sJ h0; cases h0
+                                            exact .inl ⟨⟨.code { result := some ty } body, [], inRt⟩, rfl, rfl⟩
+                                        | succ j ih =>
+                                            intro sJ hAtJ1
+                                            rw [Spec.atTime] at hAtJ1
+                                            cases hPrev : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                                ⟨.code { result := some ty } body, [.cache entry], inRt⟩ j with
+                                            | inl _ => rw [hPrev] at hAtJ1; cases hAtJ1
+                                            | inr sPrev =>
+                                                rw [hPrev] at hAtJ1
+                                                rcases ih sPrev hPrev with ⟨sBase, hBaseAt, rfl⟩ | ⟨_, vMid', _, rt', _, rfl⟩
+                                                · by_cases hIsTopRet : sBase.frames = [] ∧ ∃ vM mM, sBase.control = .ret vM mM
+                                                  · obtain ⟨hFrNil, vM, mM, hCtrlRet⟩ := hIsTopRet
+                                                    rcases sBase with ⟨cB, fB, rtB⟩
+                                                    dsimp only at hFrNil hCtrlRet; subst hFrNil; subst hCtrlRet
+                                                    dsimp only [List.nil_append] at hAtJ1
+                                                    have hAdvP : Spec.advance mod (Spec.stickyRcPolicy .bits32) oracle
+                                                        ⟨.ret vM mM, [.cache entry], rtB⟩ = .ok (.inr sJ) := by
+                                                      unfold Spec.step at hAtJ1; split at hAtJ1 <;> cases hAtJ1; assumption
+                                                    simp only [Spec.advance] at hAdvP
+                                                    obtain ⟨rt', _, hDone⟩ := bind_success hAdvP; cases hDone
+                                                    exact .inr ⟨j, vM, mM, rt', rfl, rfl⟩
+                                                  · have hNotRet : sBase.frames ≠ [] ∨ ∀ vM mM, sBase.control ≠ .ret vM mM := by
+                                                      by_cases hN : sBase.frames = []
+                                                      · right; intro vM mM hC; exact hIsTopRet ⟨hN, vM, mM, hC⟩
+                                                      · exact .inl hN
+                                                    rcases sBase with ⟨cB, fB, rtB⟩
+                                                    dsimp only at hNotRet hAtJ1
+                                                    obtain ⟨c', fr', rt', rfl, hBaseStep⟩ :=
+                                                      step_strip_bottom trivial hNotRet hAtJ1
+                                                    exact .inl ⟨⟨c', fr', rt'⟩,
+                                                      by rw [Spec.atTime, hBaseAt]; exact hBaseStep, rfl⟩
+                                                · unfold Spec.step Spec.advance at hAtJ1
+                                                  cases hObs : Spec.observe rt'.heap vMid' with
+                                                  | error e => cases e <;> simp [hObs, bind, Except.bind] at hAtJ1
+                                                  | ok _ => simp [hObs, bind, Except.bind, pure, Except.pure] at hAtJ1
+                                      rcases hDecomp k' ⟨.ret v, [.cache entry], rtMid⟩ hAt1K with
+                                        ⟨sBase, hBaseM, hEqS⟩ | ⟨_, _, _, _, _, hEqNil⟩
+                                      · rcases sBase with ⟨cB, fB, rtB⟩
+                                        injection hEqS with hC hF hRt
+                                        subst hC; subst hRt
+                                        have hFNil : fB = [] := by
+                                          cases fB with
+                                          | nil => rfl
+                                          | cons a as => simp at hF
+                                        subst hFNil
+                                        have hOwnMid := owned_nullary_cold_mid wf admissible found hParamsEmpty repr
+                                          hVal hGood hChecked hOwn0 plan hBaseM
+                                        exact ⟨rfl, { hOwnMid.heap with }⟩
+                                      · injection hEqNil with _ hFrNil
+                                        cases hFrNil
 
 /-- **Unconditional closed-return ownership for EVERY Tier 1 `Accepted` entry**
 (regular, `simpleGround`, AND `closedLazy` — NO `regular`, NO `hasTy` needed!). -/
@@ -5817,226 +6413,9 @@ theorem owned_return_of_accepted_any
                                               congrArg Spec.State.frames hEqS
                                             simp at hFr
                                           · cases hEqRet
-                                            have hHasTy : Spec.checkedValue v ty = .ok v := by
-                                              have hAll : ∀ j sJ, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                                                  ⟨.code { result := some ty } body, [], inRt⟩ j = .inr sJ →
-                                                  TopResultTy none ty sJ := by
-                                                intro j; induction j with
-                                                | zero => intro sJ h0; cases h0; exact rfl
-                                                | succ j ih =>
-                                                    intro sJ h1; rw [Spec.atTime] at h1
-                                                    cases hP : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                                                        ⟨.code { result := some ty } body, [], inRt⟩ j with
-                                                    | inl _ => rw [hP] at h1; cases h1
-                                                    | inr sP =>
-                                                        rw [hP] at h1
-                                                        exact topResultTy_step (fun _ h => by cases h) (ih sP hP) h1
-                                              exact hAll m ⟨.ret v, [], rtMid⟩ hBaseM
-                                            let kSent : Spec.Code := .jmp ⟨`_fir_closed_return_sentinel⟩ #[]
-                                            let xSent : FVarId := ⟨`_fir_ret_var⟩
-                                            let frSent : Spec.Frame .bits32 :=
-                                              .bind { env := [], joins := [], result := none } xSent ty kSent
-                                            let R0 : Spec.RC.Assumptions .bits32 true := ⟨fun _ s c =>
-                                              ∃ v' rt',
-                                                s = ⟨.code { env := [(xSent, v')], joins := [], result := none } kSent, [], rt'⟩ ∧
-                                                c = ⟨[⟨xSent, v', .own 0⟩], Spec.noSlots⟩⟩
-                                            let Rcomb := PendingPlus (Spec.RC.Listed mod names) mod R0
-                                            have hBodies : ∀ f d t, Spec.RC.Listed mod names f d t →
-                                                Spec.RC.Enters (a := .bits32) Rcomb mod f d.params t :=
-                                              fun f d t hp => (hGood f hp.1 d t hp.2.1 hp.2.2).2 Rcomb
-                                                (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
-                                            have hRetSent : Spec.RC.Returns Rcomb mod inBase [frSent] [] ty := by
-                                              intro v' rt' hV
-                                              change Spec.checkedValue v' ty = .ok v' at hV
-                                              refine ⟨fun s c => s = ⟨.ret v', [frSent], rt'⟩ ∧ c = Spec.RC.cut [], ?_, ⟨rfl, rfl⟩⟩
-                                              intro s c hSC
-                                              rcases hSC with ⟨rfl, rfl⟩
-                                              intro own p
-                                              let sc' : Spec.Scope .bits32 := { env := [(xSent, v')], joins := [], result := none }
-                                              let dst : Spec.Cut .bits32 := ⟨[⟨xSent, v', .own 0⟩], Spec.noSlots⟩
-                                              have hStepEq : ∀ o, Spec.step mod p o ⟨.ret v', [frSent], rt'⟩ =
-                                                  .inr ⟨.code sc' kSent, [], rt'⟩ := by
-                                                intro o
-                                                simp [Spec.step, Spec.advance, frSent, Spec.continueLet, hV, sc',
-                                                  bind, Except.bind, pure, Except.pure]
-                                              refine ⟨dst, .inr ⟨rfl, .of_code nofun, fun o _ _ => ⟨?_, ?_⟩⟩, ?_⟩
-                                              · intro nxt hStep
-                                                rw [hStepEq o] at hStep; cases hStep
-                                                have hRootsEq :
-                                                    (⟨.code sc' kSent, [], rt'⟩ : Spec.State .bits32).roots mod (Spec.locals dst.vars inBase) =
-                                                    (⟨.ret v', [frSent], rt'⟩ : Spec.State .bits32).roots mod (Spec.locals (a := .bits32) [] inBase) := by
-                                                  simp only [Spec.State.roots, Spec.savedRoots, Spec.locals, dst, frSent, Spec.Roots.add]
-                                                  cases hLoc : v'.loc?
-                                                  · rfl
-                                                  · have hMode : (Spec.ResultMode.owned == Spec.ResultMode.borrowed) = false := rfl
-                                                    simp [hMode]
-                                                refine ⟨rfl, ⟨Spec.noSlots, Spec.noSlots, _, _, .refl, ⟨rfl, rfl⟩, ?_⟩, ?_⟩
-                                                · rw [hRootsEq]; exact .refl
-                                                · rw [hRootsEq]
-                                                  exact ⟨fun i hi => by
-                                                      obtain ⟨c, hC, hDisj⟩ := own.heap.loans i hi
-                                                      rcases hDisj with hOwn | hSlot | hPers | hFroz
-                                                      · exact .inl hOwn
-                                                      · exact .inr (.inl (by
-                                                          have hPos : 0 < Spec.slotCount rt'.heap Spec.noSlots i := hSlot
-                                                          unfold Spec.slotCount at hPos
-                                                          obtain ⟨j, hj, hOutPos⟩ : ∃ j ∈ List.range rt'.heap.size,
-                                                              0 < Spec.outgoing Spec.noSlots j i rt'.heap[j]? := by
-                                                            by_contra hAll
-                                                            have hZero : ((List.range rt'.heap.size).map fun j =>
-                                                                Spec.outgoing Spec.noSlots j i rt'.heap[j]?).sum = 0 :=
-                                                              List.sum_eq_zero (fun _ hm => by
-                                                                obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hm
-                                                                exact Nat.eq_zero_of_not_pos (fun hPosJ => hAll ⟨j, hj, hPosJ⟩))
-                                                            omega
-                                                          cases hCell : rt'.heap[j]? with
-                                                          | none => simp [Spec.outgoing, hCell] at hOutPos
-                                                          | some cj =>
-                                                              simp only [Spec.outgoing, hCell] at hOutPos
-                                                              split at hOutPos
-                                                              · rename_i hLive
-                                                                obtain ⟨b, hb, hPred⟩ := List.countP_pos_iff.mp hOutPos
-                                                                simp only [Spec.noSlots, Bool.not_false, Bool.true_and, beq_iff_eq] at hPred
-                                                                cases hFld : cj.object.fields[b]? with
-                                                                | none => simp [hFld] at hPred
-                                                                | some fld =>
-                                                                    simp only [hFld, Option.bind_some] at hPred
-                                                                    exact ⟨j, cj, b, fld, hCell, hLive, hFld, rfl, hPred⟩
-                                                              · omega))
-                                                      · exact .inr (.inr ⟨c, hC,
-                                                          (by obtain ⟨c', hc', hl'⟩ := own.heap.rootsLive i (List.mem_append_right _ hi); rw [hC] at hc'; cases hc'; exact hl'),
-                                                          .inl hPers⟩)
-                                                      · exact .inr (.inr ⟨c, hC,
-                                                          (by obtain ⟨c', hc', hl'⟩ := own.heap.rootsLive i (List.mem_append_right _ hi); rw [hC] at hc'; cases hc'; exact hl'),
-                                                          .inr hFroz⟩),
-                                                    fun _ _ h => by cases h⟩
-                                              · intro tr hBad; rw [hStepEq o] at hBad; cases hBad
-                                              · intro o _ nxt hStep
-                                                rw [hStepEq o] at hStep; cases hStep
-                                                exact .inr (PendingPlus.close (.inl ⟨v', rt', rfl, rfl⟩))
-                                            have hStackSent : Spec.RC.Stack mod inBase [frSent] ([] : Spec.Locals .bits32) :=
-                                              ⟨rfl, fun _ => rfl, fun _ h => by cases h⟩
-                                            have hReadySent0 : Spec.RC.Ready Rcomb mod inBase
-                                                ⟨.code { result := some ty } body, [frSent], inRt⟩ (Spec.RC.cut []) :=
-                                              hChecked Rcomb (Spec.RC.callRules_of_good hGood (fun _ _ _ hq => PendingPlus.assumed hq))
-                                                hStackSent hRetSent inRt { result := some ty } [] .nil rfl rfl .nil
-                                            have hOwnSent0 : Spec.Owned mod ⟨.code { result := some ty } body, [frSent], inRt⟩
-                                                [] Spec.noSlots inBase := by
-                                              have hGr : Spec.GroundRule mod inRt (.call entry #[]) [] :=
-                                                .enter found hParamsEmpty repr hVal plan
-                                              have hProg := hGr.progress (p := Spec.stickyRcPolicy .bits32)
-                                                (o := oracle) wf admissible hOwn0
-                                              cases hProg with
-                                              | done act => rw [act] at hS1; cases hS1
-                                              | more act paid post =>
-                                                  rw [act] at hS1; cases hS1
-                                                  have hOwn1 : Spec.Owned mod ⟨.code { result := some ty } body, [fr0], inRt⟩
-                                                      [] Spec.noSlots inBase :=
-                                                    ⟨post.aligned, Spec.step_ownership wf admissible hOwn0.heap paid act⟩
-                                                  have hSameRoots :
-                                                      (⟨.code { result := some ty } body, [frSent], inRt⟩ : Spec.State .bits32).roots mod
-                                                        (Spec.locals (a := .bits32) [] inBase) =
-                                                      (⟨.code { result := some ty } body, [fr0], inRt⟩ : Spec.State .bits32).roots mod
-                                                        (Spec.locals (a := .bits32) [] inBase) := by
-                                                    cases plan <;> simp [Spec.State.roots, Spec.savedRoots, frSent]
-                                                  exact ⟨rfl, hSameRoots.symm ▸ hOwn1.heap⟩
-                                            have hWalkSent : ∀ j, j ≤ m →
-                                                ∀ sOrig, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                                                  ⟨.code { result := some ty } body, [], inRt⟩ j = .inr sOrig →
-                                                ∃ c, Spec.Owned mod ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
-                                                    c.vars c.slots inBase ∧
-                                                  Spec.RC.Ready Rcomb mod inBase
-                                                    ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩ c := by
-                                              intro j; induction j with
-                                              | zero =>
-                                                  intro _ sOrig h0; cases h0
-                                                  exact ⟨Spec.RC.cut [], hOwnSent0, hReadySent0⟩
-                                              | succ j ih =>
-                                                  intro hLe sOrig hAtJ1
-                                                  rw [Spec.atTime] at hAtJ1
-                                                  cases hPrev : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                                                      ⟨.code { result := some ty } body, [], inRt⟩ j with
-                                                  | inl _ => rw [hPrev] at hAtJ1; cases hAtJ1
-                                                  | inr sPrev =>
-                                                      rw [hPrev] at hAtJ1
-                                                      obtain ⟨cPrev, ownPrev, readyPrev⟩ := ih (Nat.le_of_succ_le hLe) sPrev hPrev
-                                                      have hStepF : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                                                          ⟨sPrev.control, sPrev.frames ++ [frSent], sPrev.rt⟩ =
-                                                          .inr ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩ :=
-                                                        step_append_frames trivial hAtJ1
-                                                      obtain ⟨dst, rule, hNext⟩ :=
-                                                        PendingPlus.step_closed hBodies readyPrev ownPrev (Spec.stickyRcPolicy .bits32)
-                                                      have hUse : Spec.Aligned dst.vars sOrig.control (sOrig.frames ++ [frSent]) ∧
-                                                          Spec.StepUse mod ⟨sPrev.control, sPrev.frames ++ [frSent], sPrev.rt⟩
-                                                            ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
-                                                            cPrev.slots dst.slots
-                                                            (Spec.locals cPrev.vars inBase) (Spec.locals dst.vars inBase) := by
-                                                        rcases rule with plain | ⟨_, _, soft⟩
-                                                        · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownPrev
-                                                          cases run with
-                                                          | done act => rw [act] at hStepF; cases hStepF
-                                                          | more act paid post => rw [act] at hStepF; cases hStepF; exact ⟨post.aligned, paid⟩
-                                                        · exact (soft oracle admissible wf).1 _ hStepF
-                                                      have hOwnNext : Spec.Owned mod ⟨sOrig.control, sOrig.frames ++ [frSent], sOrig.rt⟩
-                                                          dst.vars dst.slots inBase :=
-                                                        ⟨hUse.1, Spec.step_ownership wf admissible ownPrev.heap hUse.2 hStepF⟩
-                                                      rcases hNext oracle admissible _ hStepF with hRNext | hR0
-                                                      · exact ⟨dst, hOwnNext, hRNext⟩
-                                                      · obtain ⟨_, _, hEqS, _⟩ := hR0
-                                                        have hFr : sOrig.frames ++ [frSent] = [] := congrArg Spec.State.frames hEqS
-                                                        simp at hFr
-                                            obtain ⟨cM, ownM, readyM⟩ := hWalkSent m (Nat.le_refl _) ⟨.ret v, [], rtMid⟩ hBaseM
-                                            dsimp only [List.nil_append] at ownM readyM
-                                            let scFinal : Spec.Scope .bits32 := { env := [(xSent, v)], joins := [], result := none }
-                                            have hFinalStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                                                ⟨.ret v, [frSent], rtMid⟩ = .inr ⟨.code scFinal kSent, [], rtMid⟩ := by
-                                              simp [Spec.step, Spec.advance, frSent, Spec.continueLet, hHasTy, scFinal,
-                                                bind, Except.bind, pure, Except.pure]
-                                            obtain ⟨dst, rule, hNext⟩ :=
-                                              PendingPlus.step_closed hBodies readyM ownM (Spec.stickyRcPolicy .bits32)
-                                            have hUse : Spec.Aligned dst.vars (.code scFinal kSent) [] ∧
-                                                Spec.StepUse mod ⟨.ret v, [frSent], rtMid⟩ ⟨.code scFinal kSent, [], rtMid⟩
-                                                  cM.slots dst.slots
-                                                  (Spec.locals cM.vars inBase) (Spec.locals dst.vars inBase) := by
-                                              rcases rule with plain | ⟨_, _, soft⟩
-                                              · have run := plain.progress (policy := Spec.stickyRcPolicy .bits32) wf admissible ownM
-                                                cases run with
-                                                | done act => rw [act] at hFinalStep; cases hFinalStep
-                                                | more act paid post => rw [act] at hFinalStep; cases hFinalStep; exact ⟨post.aligned, paid⟩
-                                              · exact (soft oracle admissible wf).1 _ hFinalStep
-                                            have hOwnFinal : Spec.Owned mod ⟨.code scFinal kSent, [], rtMid⟩
-                                                dst.vars dst.slots inBase :=
-                                              ⟨hUse.1, Spec.step_ownership wf admissible ownM.heap hUse.2 hFinalStep⟩
-                                            have hOwnMid : Spec.Owned mod ⟨.ret v, [fr0], rtMid⟩ [] Spec.noSlots inBase := by
-                                              rcases hNext oracle admissible _ hFinalStep with hReadyBad | hR0
-                                              · obtain ⟨_, ruleBad, _⟩ :=
-                                                  PendingPlus.step_closed hBodies hReadyBad hOwnFinal (Spec.stickyRcPolicy .bits32)
-                                                have hGoesWrong : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                                                    ⟨.code scFinal kSent, [], rtMid⟩ = .inl (.goesWrong rtMid.trace) := by
-                                                  simp [Spec.step, Spec.advance, Spec.runCode, scFinal, kSent, Spec.need,
-                                                    bind, Except.bind]
-                                                rcases ruleBad with plain | ⟨_, _, soft⟩
-                                                · exact False.elim ((plain.progress (policy := Spec.stickyRcPolicy .bits32)
-                                                    wf admissible hOwnFinal).safe rtMid.trace hGoesWrong)
-                                                · have hSG := (soft oracle admissible wf).2 rtMid.trace hGoesWrong
-                                                  dsimp only [kSent] at hSG
-                                                  cases hSG with
-                                                  | jump hLk _ _ => simp [scFinal] at hLk
-                                              · obtain ⟨v', rt', hEqS, hEqC⟩ := hR0
-                                                dsimp only [scFinal] at hEqS; cases hEqS
-                                                rw [hEqC] at hOwnFinal
-                                                have hRootsEq :
-                                                    (⟨.code scFinal kSent, [], rtMid⟩ : Spec.State .bits32).roots mod
-                                                      (Spec.locals [⟨xSent, v, .own 0⟩] inBase) =
-                                                    (⟨.ret v, [fr0], rtMid⟩ : Spec.State .bits32).roots mod
-                                                      (Spec.locals (a := .bits32) [] inBase) := by
-                                                  cases plan <;> simp only [Spec.State.roots, Spec.savedRoots, Spec.locals, Spec.Roots.add]
-                                                  all_goals
-                                                    cases hLoc : v.loc?
-                                                    · rfl
-                                                    · have hMode : (Spec.ResultMode.owned == Spec.ResultMode.borrowed) = false := rfl
-                                                      simp [hMode]
-                                                cases plan <;> exact ⟨rfl, hRootsEq ▸ hOwnFinal.heap⟩
+                                            have hOwnMid : Spec.Owned mod ⟨.ret v, [fr0], rtMid⟩ [] Spec.noSlots inBase :=
+                                              owned_nullary_cold_mid wf admissible found hParamsEmpty repr hVal
+                                                hGood hChecked hOwn0 plan hBaseM
                                             have hGrPop : Spec.GroundRule mod rtMid (.ret v) [fr0] := by
                                               cases plan with
                                               | ground => exact .ground
@@ -6140,7 +6519,7 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
-    {budgetGuard : Prop}
+    {budgetGuard allowUnslotted : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
     (accepted : Accepted mod entry)
@@ -6161,9 +6540,10 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
     (st0 : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
       (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
-    (openObs : OpenStepObligations mod entry art (ClosureTables.ofModule art.symbolic)
-      hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
-      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
+    (stepFn : ∀ (st : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
+        hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
+        (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse),
+      Nonempty (Sum (GeneralStepOutcome st) (PLift allowUnslotted × UnslottedTopReturnOutcome st)))
     {out : TargetBehavior}
     (run : (hostedModelIn reuse services).Behaves tgt art expSym dst out) :
     ∃ sBeh,
@@ -6171,9 +6551,9 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
       Behavior.Refines Eq
         (ResultRel mod oracle (MemRel reuse (ClosureTables.ofModule art.symbolic)))
         ((hostedModelIn reuse services).ValidCut tgt art expSym dst) out sBeh := by
-  rcases general_behavior_core art expSym accepted admissible resolved
-      selected hInitReady legal.trace legal.args legal.owned st0 openObs with
-    ⟨finalN, finalRt, v, c, am', finalStore, final, hTr, hW, hCaches, hGenuine, hExt, fHeap, fVal, runs⟩ |
+  rcases general_behavior_core (allowUnslotted := allowUnslotted) art expSym accepted admissible resolved
+      selected hInitReady legal.trace legal.args legal.owned st0 stepFn with
+    ⟨finalN, srcRt, targetRt, v, c, am', finalStore, final, hTr, hW, hCaches, hGenuine, hExt, fHeap, fVal, hSameOrEq, runs⟩ |
     ⟨finalN, finalTr, finalW, why, finalTgtTr, hSrcFail, hTr, runs⟩ |
     ⟨srcN, srcSt, witness, hSrcAt, _, validCut, runs⟩ |
     ⟨faultN, faultTr, hFault, hWrongPrefix⟩ |
@@ -6182,9 +6562,20 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
   · rw [(runs out).mp run]
     have ownedFinal := owned_return_of_accepted_any accepted legal.args legal.owned admissible final
     refine ⟨_, source_of_owned_return legal.trace final ownedFinal, hTr, rfl, ?_⟩
-    exact CacheView.result (input := src) (init := dst)
-      (out := ⟨finalStore.host.runtime.heap, readInstance art dst finalStore⟩)
-      hCaches related.host (fun _ _ _ h => hExt _ _ h) fHeap (hGenuine legal.caches) ownedFinal fVal
+    rcases hSameOrEq with rfl | ⟨_, hTargetW, hOwnTgt, hSameV, hSameBase⟩
+    · exact CacheView.result (input := src) (init := dst)
+        (out := ⟨finalStore.host.runtime.heap, readInstance art dst finalStore⟩)
+        hCaches related.host (fun _ _ _ h => hExt _ _ h) fHeap (hGenuine legal.caches) ownedFinal fVal
+    · obtain ⟨visible, sub, _, rel⟩ := hCaches
+      let rep : Spec.Runtime .bits32 := { targetRt with globals := visible, trace := #[] }
+      have ownRep : Spec.Owned mod ⟨.ret v, [], rep⟩ [] Spec.noSlots src.base :=
+        ⟨hOwnTgt.aligned, { hOwnTgt.heap with global := fun p hp => hOwnTgt.heap.global p (sub hp) }⟩
+      have genRep : GenuineCaches mod oracle rep := fun p hp => hGenuine legal.caches p (sub hp)
+      refine ⟨rep, v, src.base, am', ⟨fHeap, rel, related.host.1, ?_⟩, fVal,
+        hTargetW, rfl, ownRep, genRep, hSameV, hSameBase⟩
+      intro i hi hj
+      obtain ⟨atStart, kind⟩ := related.host.2 i hi hj
+      exact ⟨hExt _ _ atStart, kind⟩
   · rw [(runs out).mp run]
     have hSrcBeh : SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry src
         (.definedFail (publicObservedTrace mod finalTr) finalW why) :=
@@ -6503,8 +6894,104 @@ theorem general_refines_artifact {reuse : FirTalos.Concrete.Hosting}
       Behavior.Refines Eq
         (ResultRel mod oracle (MemRel reuse (ClosureTables.ofModule art.symbolic)))
         ((hostedModelIn reuse services).ValidCut tgt art expSym dst) out sBeh :=
-  general_refines_artifact_core art expSym abi accepted admissible resolved selected
-    services tgt (fun _ => ⟨ordinary, trapTrace⟩) legal related hInitReady st0 openObs run
+  general_refines_artifact_core (allowUnslotted := False) art expSym abi accepted admissible
+    resolved selected services tgt (fun _ => ⟨ordinary, trapTrace⟩) legal related hInitReady st0
+    (fun st => ⟨.inl (Classical.choice (general_step art accepted admissible resolved
+      legal.args legal.owned openObs st))⟩) run
+
+/-- Variant of `general_refines_artifact` accepting a custom step function that
+may also return `UnslottedTopReturnOutcome` (for unslotted `closedLazy` exports). -/
+theorem general_refines_artifact_with_step {reuse : FirTalos.Concrete.Hosting}
+    {mod : Spec.Module} {entry : Name}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
+    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
+    {budgetGuard : Prop}
+    {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
+    (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
+    (accepted : Accepted mod entry)
+    (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
+    (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
+    (services : HostServices) (tgt : TargetOracle)
+    (ordinary : OrdinaryTraps (services.trap tgt))
+    (trapTrace : TrapPreservesTrace (services.trap tgt))
+    {src : SourceInput} {dst : TargetInit} {am0 : AddrMap}
+    (legal : LegalInput mod entry (instanceSlots art) oracle
+      (MemRel reuse (ClosureTables.ofModule art.symbolic)) HostedAbiMatches abi src)
+    (related : StateRel (MemRel reuse (ClosureTables.ofModule art.symbolic))
+      am0 src.rt dst.state src.base dst.hostAddrs)
+    (hInitReady : (initializeInstance art dst (services.externals tgt)).host.failure? = none)
+    (st0 : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
+      hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
+    (stepFn : ∀ (st : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
+        hosts services oracle tgt caches closureCands CustomFrame budgetGuard src dst am0
+        (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse),
+      Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)))
+    {out : TargetBehavior}
+    (run : (hostedModelIn reuse services).Behaves tgt art expSym dst out) :
+    ∃ sBeh,
+      SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry src sBeh ∧
+      Behavior.Refines Eq
+        (ResultRel mod oracle (MemRel reuse (ClosureTables.ofModule art.symbolic)))
+        ((hostedModelIn reuse services).ValidCut tgt art expSym dst) out sBeh :=
+  general_refines_artifact_core (allowUnslotted := True) art expSym abi accepted admissible
+    resolved selected services tgt (fun _ => ⟨ordinary, trapTrace⟩) legal related hInitReady st0
+    (fun st => ⟨match Classical.choice (stepFn st) with
+      | .inl g => .inl g
+      | .inr u => .inr (⟨trivial⟩, u)⟩) run
+
+/-- Variant of `general_noExhaustion` accepting a custom step function that may
+also return `UnslottedTopReturnOutcome`. -/
+theorem general_noExhaustion_with_step {reuse : FirTalos.Concrete.Hosting}
+    {mod : Spec.Module} {entry : Name}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
+    {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
+    {budgetGuard : Prop}
+    {frugalOracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
+    (art : HostedArtifact) (expSym : HostedExport)
+    (accepted : Accepted mod entry)
+    (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
+    (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
+    (services : HostServices) (tgt : TargetOracle)
+    {src : SourceInput} {dst : TargetInit} {am0 : AddrMap}
+    (hTrace : src.rt.trace = #[])
+    (hArgs : Spec.EntryArgs mod entry src.args src.base)
+    (hOwned : Spec.Owned mod (Spec.start mod entry src.args src.rt) [] Spec.noSlots src.base)
+    (hGuard : budgetGuard)
+    (hWithin : WithinCharge dst.state.mem src.rt.heap)
+    (hSmall : SmallRun mod frugalOracle entry src)
+    (hInitReady : (initializeInstance art dst (services.externals tgt)).host.failure? = none)
+    (st0 : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
+      hosts services frugalOracle tgt caches closureCands CustomFrame budgetGuard src dst am0
+      (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
+    (stepFn : ∀ (st : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
+        hosts services frugalOracle tgt caches closureCands CustomFrame budgetGuard src dst am0
+        (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse),
+      Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)))
+    {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness}
+    (exhausted : (hostedModelIn reuse services).Behaves tgt art expSym dst (.exhausted tr w ev)) :
+    False := by
+  rcases general_behavior_core (allowUnslotted := True) art expSym accepted admissible resolved selected
+      hInitReady hTrace hArgs hOwned st0
+      (fun st => ⟨match Classical.choice (stepFn st) with
+        | .inl g => .inl g
+        | .inr u => .inr (⟨trivial⟩, u)⟩) with
+    ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, runs⟩ |
+    ⟨_, _, _, _, _, _, _, runs⟩ |
+    ⟨_, _, _, _, noRoom, _, _⟩ |
+    ⟨faultN, faultTr, hFault, _⟩ |
+    ⟨_, _, _, runs⟩ |
+    ⟨_, _, runs⟩
+  · cases (runs _).mp exhausted
+  · cases (runs _).mp exhausted
+  · exact noRoom hGuard (WithinCharge.budget hWithin) (fun n s hAt => (hSmall.2 n s hAt).1)
+  · exact hSmall.1 _ _ hFault
+  · cases (runs _).mp exhausted
+  · cases (runs _).mp exhausted
 
 /-- **Art-scoped frugal non-exhaustion theorem (`general_noExhaustion`):**
 Proves absence of heap exhaustion on a raw `(art : HostedArtifact) (expSym : HostedExport)`
@@ -6540,21 +7027,11 @@ theorem general_noExhaustion {reuse : FirTalos.Concrete.Hosting}
       (entryFrame (initializeInstance art dst (services.externals tgt)) f dst) reuse)
     {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness}
     (exhausted : (hostedModelIn reuse services).Behaves tgt art expSym dst (.exhausted tr w ev)) :
-    False := by
-  rcases general_behavior_core art expSym accepted admissible resolved selected
-      hInitReady hTrace hArgs hOwned st0 openObs with
-    ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, runs⟩ |
-    ⟨_, _, _, _, _, _, _, runs⟩ |
-    ⟨_, _, _, _, noRoom, _, _⟩ |
-    ⟨faultN, faultTr, hFault, _⟩ |
-    ⟨_, _, _, runs⟩ |
-    ⟨_, _, runs⟩
-  · cases (runs _).mp exhausted
-  · cases (runs _).mp exhausted
-  · exact noRoom hGuard (WithinCharge.budget hWithin) (fun n s hAt => (hSmall.2 n s hAt).1)
-  · exact hSmall.1 _ _ hFault
-  · cases (runs _).mp exhausted
-  · cases (runs _).mp exhausted
+    False :=
+  general_noExhaustion_with_step art expSym accepted admissible resolved selected services tgt
+    hTrace hArgs hOwned hGuard hWithin hSmall hInitReady st0
+    (fun st => ⟨.inl (Classical.choice (general_step art accepted admissible resolved
+      hArgs hOwned openObs st))⟩) exhausted
 
 /-- **Tier-1 `ArtifactRefines` (`general_artifactRefines`):**
 Proves the `ArtifactRefines` component of `MeetsContract (hostedModelIn reuse services) art oracle tgt`
@@ -6779,10 +7256,12 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
     have hInitReady := image.initialReady
     obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
       initAndObs oracle src dst am0 f admissible selected legal.trace legal.args legal.owned hWorld related hArgs rows image
-    exact general_refines_artifact_core art.artifact art.exportSymbol art.abi
+    exact general_refines_artifact_core (allowUnslotted := False) art.artifact art.exportSymbol art.abi
       accepted admissible resolved selected services tgt
       (fun ⟨n, tr, hF⟩ => False.elim (safe n tr hF))
-      legal related hInitReady st0 openObs run
+      legal related hInitReady st0
+      (fun st => ⟨.inl (Classical.choice (general_step art.artifact accepted admissible resolved
+        legal.args legal.owned openObs st))⟩) run
   · intro src dst legal start headroom tr w ev exhausted
     obtain ⟨withinCharge, _, srcOracle, hHosts2, _, small2⟩ := headroom
     obtain ⟨hWorld, am0, related, hArgs⟩ := start
