@@ -435,6 +435,29 @@ def validateImportPrefix : List Import → List Import → Nat → Except Symbol
         throw (.invalidRuntimeImport index)
       validateImportPrefix expectedRest actualRest (index + 1)
 
+/-- A pass can change the first use of an operation while preserving its
+assigned import index. Check both directions of membership. The indexed
+import prefix and unique import keys below enforce one row per operation.
+Keep the lowerer's common case free of hash table allocation. -/
+def runtimeOperationsCover (actual expected : Array RuntimeOp) : Bool :=
+  if actual == expected then true
+  else
+    let declared := Std.HashSet.ofList actual.toList
+    let used := Std.HashSet.ofList expected.toList
+    expected.toList.all declared.contains && actual.toList.all used.contains
+
+theorem runtimeOperationsCover_iff [LawfulBEq RuntimeOp] [LawfulHashable RuntimeOp]
+    (actual expected : Array RuntimeOp) :
+    runtimeOperationsCover actual expected = true ↔ ∀ op, op ∈ expected ↔ op ∈ actual := by
+  unfold runtimeOperationsCover
+  split
+  · rename_i same
+    rw [eq_of_beq same]
+    simp
+  · simp only [Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_iff_mem,
+      Std.HashSet.mem_ofList, List.contains_iff_mem, Array.mem_toList_iff]
+    exact ⟨fun ⟨a, b⟩ op => ⟨a op, b op⟩, fun h => ⟨fun op => (h op).1, fun op => (h op).2⟩⟩
+
 private def validateModuleShapeWithIndex (index : CheckIndex)
     (module : Module) : Except SymbolicError Unit := do
   let functionNames := module.functions.map (·.name)
@@ -454,7 +477,7 @@ private def validateModuleShapeWithIndex (index : CheckIndex)
       unless closureDescriptors.contains descriptor do
         throw (.missingClosureDescriptor descriptor)
   let expectedOperations := collectRuntimeOps module.functions
-  unless module.runtimeOperations == expectedOperations do
+  unless runtimeOperationsCover module.runtimeOperations expectedOperations do
     throw .runtimeOperationOrder
   validateOperations module.runtimeOperations.toList 0
   let expectedImports := module.runtimeOperations.mapIdx runtimeImport

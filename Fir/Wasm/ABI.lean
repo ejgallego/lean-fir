@@ -423,7 +423,8 @@ def Import.declaration? (import_ : Import) : Option Name :=
   | .runtime _ => none
   | .external declaration => some declaration
 
-/-- Runtime imports are numbered in first-use order; their semantic key is stable. -/
+/-- Lowering numbers runtime imports in first-use order. Passes that move
+function bodies may keep these indices. Each row retains its semantic key. -/
 def runtimeImport (index : Nat) (operation : RuntimeOp) : Import :=
   { key := .runtime operation
     moduleName := "fir"
