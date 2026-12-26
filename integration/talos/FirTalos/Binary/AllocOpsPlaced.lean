@@ -11,8 +11,9 @@ carries two immediate arguments and uses both closure tables.
 
 `binaryMeetsContract_regular_placed` derives one layout and all installed
 operation specifications for the union of `NonAllocatingOps` and
-`AllocatingOps`. It retains the restrictions on the entry, initializers,
-checked decrement specialization and the scratch locals for inline getTag.
+`AllocatingOps`. Successful linking establishes scratch-local disjointness
+at inline tag calls. The restrictions on the entry, initializers and
+checked decrement specialization remain.
 -/
 
 set_option autoImplicit false
@@ -1788,7 +1789,6 @@ theorem binaryMeetsContract_regular_placed
       ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
-    (getTagClean : NoReservedGetTagLocals artifact.artifact.source)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     MeetsContract binaryModel artifact src tgt := by
@@ -1828,7 +1828,8 @@ theorem binaryMeetsContract_regular_placed
   rw [key] at key'
   cases key'
   rcases one with plain | allocating
-  · exact coreOpSpec_of_nonAllocating_hit hDec rt non hit found key plain getTagClean
+  · exact coreOpSpec_of_nonAllocating_hit hDec rt non hit found key plain
+      (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt unchanged)
   · exact allocating_coreOpSpec ok alloc allocating found key hit
 
 end FirTalos.Linking

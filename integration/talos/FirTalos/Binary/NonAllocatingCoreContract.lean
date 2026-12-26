@@ -2,7 +2,7 @@ import FirTalos.Binary.ReadWriteOpsPlaced
 import FirTalos.Binary.OperationHit
 import FirTalos.Binary.ReleaseInstalled
 import FirTalos.Binary.RuntimeHeadroom
-import FirTalos.Binary.RuntimeDecrementBridge
+import FirTalos.Binary.GetTagPlacement
 
 /-!
 # Unconditional 3-clause binary contract for all 11 non-allocating core ops
@@ -25,9 +25,8 @@ Structure:
    Maps `getTagInlineCode` through `LinkerGetTag.getTagCallSiteBody_adapted` to
    `CoreOpSpec.getTagInline`, deriving `z.own ≤ objIdx < z.own + z.extra` and
    `z.own ≤ resIdx < z.own + z.extra` from `Placed.locals` and
-   `NoReservedGetTagLocals`. Also proves `reserveLocals_getTag_disjoint` showing
-   `ResidentCallSite.reserveLocals` enforces disjointness on every function
-   actually calling `.getTag`.
+   `GetTagCallersClean`. The first persistent plan checks these two names on
+   every function whose body contains a call to `.getTag`.
 3. **Reusable 11-op `CoreOpSpec` bridge (`coreOpSpec_of_nonAllocating_hit`):**
    Dispatches all 11 non-allocating core ops (`.getTag` inline, `.isShared`,
    `.objectProj`, `.scalarProj` runtime & float, `.unbox` all 7 kinds,
@@ -742,46 +741,9 @@ theorem link_nonAllocating_recycled
 
 end OrderedRecycled
 
-/-! ## 2. `.getTag` inline scratch-local bounds & `NoReservedGetTagLocals` -/
+/-! ## 2. Inline scratch-local bounds for calls to `.getTag` -/
 
 section GetTagInlineBridge
-
-/-- The module's user functions do not already use the two internal scratch local
-names reserved by `ResidentRuntime.getTagCallSiteRewrite` whenever `.getTag` is
-imported. Vacuous whenever `.getTag` is not imported. -/
-def NoReservedGetTagLocals (m : Fir.Wasm.Module) : Prop :=
-  (∃ i ∈ m.imports, i.key = .runtime .getTag) →
-    ∀ f ∈ m.functions,
-      (∀ e ∈ f.params, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal) ∧
-      (∀ e ∈ f.locals, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal)
-
-theorem noReservedGetTagLocals_of_no_getTag {m : Fir.Wasm.Module}
-    (hNo : ∀ i ∈ m.imports, i.key ≠ .runtime .getTag) : NoReservedGetTagLocals m :=
-  fun ⟨i, hi, hKey⟩ => absurd hKey (hNo i hi)
-
-theorem noReservedGetTagLocals_prepare {m : Fir.Wasm.Module}
-    (h : NoReservedGetTagLocals m) : NoReservedGetTagLocals (prepare m) := by
-  intro hImp f memF
-  unfold prepare at hImp memF
-  dsimp only at hImp memF
-  split at memF
-  · rename_i hEmpty
-    simp only [hEmpty, ↓reduceIte] at hImp
-    exact h hImp f memF
-  · rename_i hNonEmpty
-    simp only [hNonEmpty] at hImp
-    obtain ⟨imp, memImp, hKey⟩ := hImp
-    simp only [rewrite] at memImp memF
-    obtain ⟨imp0, memImp0, rfl⟩ := Array.mem_map.mp memImp
-    obtain ⟨f0, memF0, rfl⟩ := Array.mem_map.mp memF
-    have hImp0 : ∃ i ∈ m.imports, i.key = .runtime .getTag := by
-      refine ⟨imp0, memImp0, ?_⟩
-      cases hK0 : imp0.key with
-      | external _ => simp [hK0] at hKey
-      | runtime op0 =>
-        simp only [hK0, Fir.Wasm.ImportKey.runtime.injEq] at hKey
-        cases op0 <;> first | rfl | cases hKey
-    exact h hImp0 f0 memF0
 
 private theorem findFVar_bounds {α : Type} :
     ∀ (xs : List (FVarId × α)) (v : FVarId) (idx : Nat),
@@ -825,25 +787,8 @@ theorem reserveLocals_getTag_disjoint {f g : Function}
     (hCalls : f.body.any (instructionCalls (.runtime .getTag)) = true) :
     (∀ e ∈ f.params, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal) ∧
     (∀ e ∈ f.locals, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal) := by
-  unfold ResidentCallSite.reserveLocals at hRes
-  simp only [ResidentRuntime.callSiteRewrites, getTagCallSiteRewrite,
-    List.forIn_toArray, List.forIn_cons, List.forIn_nil, hCalls, ↓reduceIte,
-    pure, Except.pure, Bind.bind, Except.bind] at hRes
-  by_cases h1 : (f.params.any (·.1 == inlineGetTagObjectLocal) ||
-      f.locals.any (·.1 == inlineGetTagObjectLocal)) = true
-  · simp [h1, throw, throwThe, MonadExceptOf.throw] at hRes
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte, Array.find?_empty] at hRes
-    by_cases h2 : (f.params.any (·.1 == inlineGetTagResultLocal) ||
-        f.locals.any (·.1 == inlineGetTagResultLocal)) = true
-    · simp [h2, throw, throwThe, MonadExceptOf.throw] at hRes
-    · rw [Bool.or_eq_true, not_or] at h1 h2
-      have hNotIn : ∀ (xs : Array (FVarId × AbiKind)) (v : FVarId),
-          ¬(xs.any (·.1 == v) = true) → ∀ e ∈ xs, e.1 ≠ v := by
-        intro xs v hA e he hEq
-        exact hA (Array.any_eq_true'.mpr ⟨e, he, by
-          rw [hEq]; cases v with | mk nm => exact beq_self_eq_true nm⟩)
-      exact ⟨fun e he => ⟨hNotIn _ _ h1.1 e he, hNotIn _ _ h2.1 e he⟩,
-             fun e he => ⟨hNotIn _ _ h1.2 e he, hNotIn _ _ h2.2 e he⟩⟩
+  exact FirTalos.Linker.reserveLocals_getTag_disjoint_first
+    (tail := []) rfl hRes hCalls
 
 private theorem getTagInlineCode_eq_linkerGetTag :
     getTagInlineCode =
@@ -924,10 +869,9 @@ theorem getTag_inline_of_hit {art : BinaryArtifact} {rows : List Wasm.Function} 
     (target : FirTalos.callIndex? s (.runtime .getTag) = some l)
     (hit : (FirTalos.Linker.table s art.linked c ρ).code j l q)
     (hClean : ∀ f, s.functions[j - s.imports.size]? = some f →
-      (∀ e ∈ f.params, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal) ∧
-      (∀ e ∈ f.locals, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal)) :
+      .runtime .getTag ∈ FirTalos.Linker.targets f.body → FirTalos.Linker.GetTagLocalsDisjoint f) :
     CoreOpSpec art ((FirTalos.Linker.table s art.linked c ρ).shape j) .getTag q := by
-  obtain ⟨f, g, t, L, atF, memG, placed, hCallS, _, hCode⟩ := hit
+  obtain ⟨f, g, t, L, atF, memG, placed, hCallS, calls, hCode⟩ := hit
   cases target_operation target hCallS
   rcases resolved .getTag rfl with same | ⟨hf, ⟨_, rfl, hInline⟩, _, hThere⟩
   · rw [same] at hCode
@@ -964,7 +908,7 @@ theorem getTag_inline_of_hit {art : BinaryArtifact} {rows : List Wasm.Function} 
       have hMap := congrArg (List.map (·.1)) hExtra
       simp only [slots, List.map_append, List.map_map, Function.comp_def] at hMap
       rw [List.map_append, List.map_append, placed.params, hMap, List.append_assoc]
-    have hCleanF := hClean f atF
+    have hCleanF := hClean f atF calls
     have hNoObj : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineGetTagObjectLocal := by
       intro e he
       rcases List.mem_append.mp he with h | h
@@ -1062,12 +1006,11 @@ theorem coreOpSpec_of_nonAllocating_hit
     (hSrc : art.source.imports[l]? = some srcImp)
     (hKey : srcImp.key = .runtime op)
     (hOp : NonAllocatingOps op)
-    (hGetTagClean : NoReservedGetTagLocals art.source) :
+    (hGetTagClean : FirTalos.Linker.GetTagCallersClean (prepare art.source)) :
     CoreOpSpec art ((FirTalos.Linker.table (prepare art.source) art.linked c ρ).shape j) op q := by
   have hTarget := prepare_runtime_callIndex_of_hit rt hit hSrc hKey hOp
   have r : Rows art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rows) :=
     decoded_rows d
-  have hCleanPrep := noReservedGetTagLocals_prepare hGetTagClean
   have singleHit : ∀ {G : Maker} {D : RuntimeOp → Prop},
       Resolved G D art.linked c ρ → D op →
       (∀ p f, G op p f → p = [.call (.declaration f.name)]) →
@@ -1085,12 +1028,8 @@ theorem coreOpSpec_of_nonAllocating_hit
           ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
         · exact h
         all_goals cases eq
-    refine getTag_inline_of_hit d hGetTagRes hTarget hit fun f atF => ?_
-    have hImpPrep : ∃ i ∈ (prepare art.source).imports, i.key = .runtime .getTag := by
-      unfold prepare; dsimp only; split
-      · exact ⟨srcImp, Array.mem_of_getElem? hSrc, hKey⟩
-      · exact ⟨_, Array.mem_map_of_mem (Array.mem_of_getElem? hSrc), by simp [hKey]; rfl⟩
-    exact hCleanPrep hImpPrep f (Array.mem_of_getElem? atF)
+    exact getTag_inline_of_hit d hGetTagRes hTarget hit fun f atF =>
+      hGetTagClean f (Array.mem_of_getElem? atF)
   · -- 2. `.isShared`
     have hRes : Resolved IsShareds IsShared art.linked c ρ :=
       resolved.pick (fun o ho => .inl (.inr (.inl ho))) fun o p f ho hM => by
@@ -1323,7 +1262,6 @@ theorem binaryMeetsContract_regular_nonAllocating
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧ NonAllocatingOps op)
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
-    (getTagClean : NoReservedGetTagLocals artifact.artifact.source)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     MeetsContract binaryModel artifact src tgt := by
@@ -1371,7 +1309,8 @@ theorem binaryMeetsContract_regular_nonAllocating
       obtain ⟨op', hKey', hNonAlloc⟩ := ops srcImp (Array.mem_of_getElem? hSrc)
       rw [hKey] at hKey'
       cases hKey'
-      exact coreOpSpec_of_nonAllocating_hit hDec rt resolved hit hSrc hKey hNonAlloc getTagClean
+      exact coreOpSpec_of_nonAllocating_hit hDec rt resolved hit hSrc hKey hNonAlloc
+        (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt unchanged)
 
 /-- Specialization of `binaryMeetsContract_regular_nonAllocating` discharging `unchanged`
 from `NoCheckedDec` on `artifact.artifact.source.functions`. -/
@@ -1384,18 +1323,15 @@ theorem binaryMeetsContract_regular_nonAllocating_noCheckedDec
     (empty : artifact.artifact.source.initializers = #[])
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧ NonAllocatingOps op)
     (noDec : ∀ f ∈ artifact.artifact.source.functions, FirTalos.Linker.NoCheckedDec f.body)
-    (getTagClean : NoReservedGetTagLocals artifact.artifact.source)
     (regular : (mod.metaOf entry).initClass = .regular)
     (result : (artifact.abi : HostedAbi).results ≠ []) :
     MeetsContract binaryModel artifact src tgt :=
   binaryMeetsContract_regular_nonAllocating artifact h accepted empty ops
     (fun f hf => FirTalos.Linker.specializeCheckedDecrementFunction_of_noCheckedDec f
       (noCheckedDec_prepare noDec f hf))
-    getTagClean regular result
+    regular result
 
-/-- Completely unconditional 3-clause `MeetsContract binaryModel` for regular non-void programs
-using any of the 10 non-`.getTag` non-allocating core `RuntimeOp`s (ZERO `NoReservedGetTagLocals`
-hypothesis needed!). -/
+/-- The subfamily with no `.getTag` import. -/
 theorem binaryMeetsContract_regular_nonAllocating_noGetTag
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -1412,11 +1348,7 @@ theorem binaryMeetsContract_regular_nonAllocating_noGetTag
     MeetsContract binaryModel artifact src tgt :=
   binaryMeetsContract_regular_nonAllocating artifact h accepted empty
     (fun i hi => let ⟨op, hKey, hOp, _⟩ := ops i hi; ⟨op, hKey, hOp⟩)
-    unchanged
-    (noReservedGetTagLocals_of_no_getTag fun i hi hEq =>
-      let ⟨op, hKey, _, hNe⟩ := ops i hi
-      hNe (by rw [hKey] at hEq; cases hEq; rfl))
-    regular result
+    unchanged regular result
 
 end ContractTheorems
 
