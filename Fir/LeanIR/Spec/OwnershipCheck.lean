@@ -1,6 +1,6 @@
 import Fir.LeanIR.Spec.OwnershipUpdate
 import Fir.LeanIR.Spec.OwnershipWalk
-import Fir.LeanIR.Spec.OwnershipLoans
+import Fir.LeanIR.Spec.OwnershipLend
 import Fir.LeanIR.Spec.OwnershipFrame
 import Fir.LeanIR.Spec.OwnershipClosure
 
@@ -35,8 +35,9 @@ value bound at type `tagged`, and a constant whose persistent retains do not
 follow its binding directly. `lax` admits a local object word as the argument
 of an erased or void parameter. `narrow` lets an arm of a case distinction use
 the representation of the value. `loans` lets a field that was read stay
-borrowed as long as its parent is held. A check that says nothing has none of
-these, so the present checks keep their text. -/
+borrowed as long as its parent is held. `reads` allows calls of imports with a
+borrowed result. A check that says nothing has none of these, so the present
+checks keep their text. -/
 class Mode where
   closures : Bool
   applications : Bool
@@ -44,8 +45,9 @@ class Mode where
   lax : Bool := false
   narrow : Bool := false
   loans : Bool := false
+  reads : Bool := false
 
-instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false⟩
+instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false,false⟩
 
 /-- The declarations to be checked, each once. Bodies may call any of them. -/
 def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
@@ -625,9 +627,12 @@ private def takeFields (fs : Fields.Facts) (x : FVarId) (Γ : Context) :
   | j :: rest => do
     let ⟨Δ,prev⟩ ← takeFields fs x Γ rest
     let fresh ← require (j ∉ rest) "slot opened twice"
-    let ⟨f,hit⟩ ← get (fs.find? fun f => f.parent == x && f.slot == j) "unprojected slot"
+    let ⟨f,hit⟩ ← get (fs.find? fun f => f.parent == x && f.origin.isSlot j) "unprojected slot"
     have mem := List.mem_of_find?_eq_some hit
-    have hitEq : f.parent = x ∧ f.slot = j := by simpa using List.find?_some hit
+    have hitEq : f.parent = x ∧ f.origin = .slot j := by
+      have found := List.find?_some hit
+      simp only [Bool.and_eq_true,beq_iff_eq] at found
+      exact ⟨found.1,Fields.Origin.slot_of found.2⟩
     let ⟨(_,Θ),use⟩ ← get (access (.inc 0) f.name Δ) "moved field"
     return ⟨Θ,.cons prev fresh.down (by rw [← hitEq.1,← hitEq.2]; exact mem) use⟩
 
@@ -864,6 +869,42 @@ private def leafImport (m : Module) (f : Name) : Bool :=
     (ImpureType.ofExpr? d.type).any fun t => !(t == .erased || t == .void)
   | none => false
 
+/-- A call of an import that lends its result. -/
+private def lendingStep (m : Module) : Code → Bool
+  | .let e _ =>
+    match e.value with
+    | .fap f _ => (m.metaOf f).resultMode == .borrowed
+    | _ => false
+  | _ => false
+
+/-- What the call rule asks of an import with a borrowed result. -/
+structure Lending (m : Module) (f : Name) (d : Decl) (attr : ExternAttrData) (t : ImpureType) : Prop where
+  found : m.program.findDecl? f = some d
+  kind : d.value = .extern attr
+  regular : (m.metaOf f).initClass = .regular
+  nonempty : d.params.isEmpty = false
+  result : ImpureType.ofExpr? d.type = some t
+  unique : (d.params.toList.map (·.fvarId)).Nodup
+  leaf : isPanicCore f attr = false
+  value : (t == .erased || t == .void) = false
+  mode : (m.metaOf f).resultMode = .borrowed
+
+def checkLending (m : Module) (f : Name) :
+    Except String {x : Decl × ExternAttrData × ImpureType // Lending m f x.1 x.2.1 x.2.2} := do
+  let ⟨d,found⟩ ← get (m.program.findDecl? f) "unknown callee"
+  let ⟨t,result⟩ ← get (ImpureType.ofExpr? d.type) "callee type"
+  match kind : d.value with
+  | .code _ => throw "borrowed result of a function"
+  | .extern attr =>
+    let regular ← require ((m.metaOf f).initClass = .regular) "initializer"
+    let nonempty ← require (d.params.isEmpty = false) "nullary import"
+    let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
+    let leaf ← require (isPanicCore f attr = false) "panicCore"
+    let value ← require ((t == .erased || t == .void) = false) "void import"
+    let mode ← require ((m.metaOf f).resultMode = .borrowed) "owned import result"
+    return ⟨(d,attr,t),⟨found,kind,regular.down,nonempty.down,result,unique.down,leaf.down,
+      value.down,mode.down⟩⟩
+
 /-- Further steps that keep the loans whose parents are still held. -/
 private def longStep (m : Module) : Code → Bool
   | .let e _ =>
@@ -905,7 +946,7 @@ private def continueFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize
     (keep : Unit → Memo σ (WithFields tier a m names result J Γ ls k))
     (resume : Unit → Memo σ (Checked tier a m names result J (Fields.close ls.depth Γ) k)) :
     Memo σ (WithFields tier a m names result J Γ ls k) := do
-  if loanStep k || mode.loans && longStep m k then return ← keep ()
+  if loanStep k || mode.loans && longStep m k || mode.reads && lendingStep m k then return ← keep ()
   if k matches .jp .. then
     if let some proof ← attempt (keep ()) then return proof
   let tail ← resume ()
@@ -967,6 +1008,16 @@ private def checkFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (
         return ⟨fun R calls => Fields.produce ty fit.down (box_ok rhs repr.down ev) (tail.down R calls)⟩
       | _ => throw "box type"
     | .fap f args =>
+      if mode.reads && (m.metaOf f).resultMode == .borrowed then
+        let ⟨(d,_,r),lending⟩ ← checkLending m f
+        let same ← require (r = t) "import result"
+        let ⟨Δ,paid⟩ ← get (arguments Γ (callSignature tier d.params.toList) args.toList) "call arguments"
+        let calm ← require (Δ = Γ) "owned argument of a borrowing read"
+        let fresh ← require (Fields.unshadowed args e.fvarId = true) "shadowed parent"
+        let tail ← next (⟨e.fvarId,t,.loan⟩::Γ) (ls.lend Γ f args e.fvarId)
+        return ⟨fun R calls => Fields.lend soft.down rhs ty lending.found lending.kind lending.regular
+          lending.nonempty (same.down ▸ lending.result) lending.unique lending.leaf
+          (same.down ▸ lending.value) lending.mode (calm.down ▸ paid) fresh.down (tail.down R calls)⟩
       let ⟨d,found⟩ ← get (m.program.findDecl? f) "unknown callee"
       let ⟨r,repr⟩ ← get (ImpureType.ofExpr? d.type) "callee type"
       match kind : d.value with
@@ -1058,6 +1109,10 @@ def checkCode (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : L
   | .let d k => do
     if let .oproj .. := d.value then
       let _ ← require (tier = true) "object projection"
+      let proof ← checkFields tier a m names result J Γ {} (.let d k)
+        (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
+      return ⟨fun R calls => Fields.enter (proof.down R calls)⟩
+    if mode.reads && lendingStep m (.let d k) then
       let proof ← checkFields tier a m names result J Γ {} (.let d k)
         (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
       return ⟨fun R calls => Fields.enter (proof.down R calls)⟩
@@ -1172,27 +1227,31 @@ def runCodeCheck (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names 
 
 /-- Check a body for a certificate with closures. The wider rules are tried
 first without the representation of case scrutinees and then with it. A narrower
-type can reject a body, so the first attempt keeps what it accepted. The last
-attempt also keeps the loans of fields beyond a sequence of reads. -/
+type can reject a body, so the first attempt keeps what it accepted. The third
+attempt also keeps the loans of fields beyond a sequence of reads, and the last
+one also reads through imports with a borrowed result. -/
 def runClosures (app wide lax : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (Γ : Context) (k : Code) :
-    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false⟩) true a m names result [] Γ k) :=
-  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false⟩) true a m names result Γ k with
+    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m names result [] Γ k) :=
+  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m names result Γ k with
   | .ok proof => .ok proof
   | .error why =>
     if wide then
-      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false⟩) true a m names result Γ k with
+      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false,false⟩) true a m names result Γ k with
       | .ok proof => .ok ⟨proof.down⟩
       | .error _ =>
-        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true⟩) true a m names result Γ k with
+        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,false⟩) true a m names result Γ k with
         | .ok proof => .ok ⟨proof.down⟩
-        | .error why => .error why
+        | .error _ =>
+          match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,true⟩) true a m names result Γ k with
+          | .ok proof => .ok ⟨proof.down⟩
+          | .error why => .error why
     else .error why
 
 /-- The further attempts lose no body. -/
 theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} {proof}
-    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false⟩) true a m names result Γ k = .ok proof) :
+    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m names result Γ k = .ok proof) :
     runClosures app wide lax a m names result Γ k = .ok proof := by
   simp [runClosures,plain]
 
@@ -1200,7 +1259,7 @@ theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {
 theorem runClosures_plain {a : WordSize} {m : Module} {app lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} :
     runClosures app false lax a m names result Γ k =
-      runCodeCheck (mode := ⟨true,app,false,lax,false,false⟩) true a m names result Γ k := by
+      runCodeCheck (mode := ⟨true,app,false,lax,false,false,false⟩) true a m names result Γ k := by
   unfold runClosures
   split <;> simp_all
 
@@ -1598,7 +1657,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
   match kind : d.value with
   | .code k =>
     if all : d.params.toList.all (·.borrow) then
-      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
         return ⟨by
           intro d' t' found' ty'
           rw [found] at found'; cases found'
@@ -1700,6 +1759,24 @@ structure CertifiedClosures (a : WordSize) (m : Module) (entry : Name) (lax : Bo
     m.program.findDecl? entry = some d ∧ Target R m entry d.params ∧
     ∀ base, Rules true m (Ready R m base) base
 
+/-- The reached declarations that a body may call by the ordinary rules, and the
+imports with a borrowed result, which the wider rules only read through. Without
+the wider rules every reached declaration must have an owned result. -/
+def splitLending (wide : Bool) (m : Module) (names : List Name) : List Name × List Name :=
+  if wide then names.partition fun f => !((m.metaOf f).resultMode == .borrowed) else (names,[])
+
+def checkAllLending (m : Module) : (fs : List Name) →
+    CheckResult (∀ f ∈ fs, ∃ d attr t, Lending m f d attr t)
+  | [] => .ok ⟨by simp⟩
+  | f :: fs => do
+    let ⟨_,here⟩ ← checkLending m f
+    let rest ← checkAllLending m fs
+    return ⟨by
+      intro g mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨_,_,_,here⟩
+      · exact rest.down g mem⟩
+
 def certifyClosures (wide : Bool) (a : WordSize) (m : Module) (entry : Name) (lax : Bool := false) :
     CheckResult (CertifiedClosures a m entry lax) := do
   let init ← require (m.initOrder = []) "initialization"
@@ -1711,7 +1788,9 @@ def certifyClosures (wide : Bool) (a : WordSize) (m : Module) (entry : Name) (la
     match body : d.value with
     | .extern _ => throw "nullary import"
     | .code k =>
-      let (app,names) := closureNames m ((uses k).contains none) ((uses k).filterMap id).eraseDups
+      let (app,reached) := closureNames m ((uses k).contains none) ((uses k).filterMap id).eraseDups
+      let (names,lent) := splitLending wide m reached
+      let _ ← checkAllLending m lent
       let good ← checkAllClosures wide app a m names lax names
       let cover ← require (app = true → Covered m names) "closure target"
       let proof ← runClosures app wide lax a m names t [] k
@@ -1721,10 +1800,13 @@ def certifyClosures (wide : Bool) (a : WordSize) (m : Module) (entry : Name) (la
           constant found (by simpa [Array.isEmpty] using empty) ty body (proof.down R calls)
             kind.down,rules⟩⟩
   else
-    let (app,names) := closureNames m false [entry]
+    let (app,reached) := closureNames m false [entry]
+    let (names,lent) := splitLending wide m reached
+    let _ ← checkAllLending m lent
     let good ← checkAllClosures wide app a m names lax names
     let cover ← require (app = true → Covered m names) "closure target"
-    let here ← require (entry ∈ names) "entry"
+    let here ← require (entry ∈ names)
+      (if entry ∈ lent then "borrowed import result" else "entry")
     return ⟨by
       obtain ⟨R,calls,rules⟩ := closure_certificate good.down cover.down
       exact ⟨init.down,d,R,found,

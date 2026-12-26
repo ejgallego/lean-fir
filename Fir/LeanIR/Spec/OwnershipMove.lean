@@ -14,7 +14,7 @@ variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a ti
 
 inductive Take (fs : Facts) (x : FVarId) : List Nat → Context → Context → Prop where
   | nil {Γ : Context} : Take fs x [] Γ Γ
-  | cons {js j Γ Δ Θ t z : _} : Take fs x js Γ Δ → j ∉ js → (⟨x,j,z⟩ : Field) ∈ fs →
+  | cons {js j Γ Δ Θ t z : _} : Take fs x js Γ Δ → j ∉ js → (⟨x,.slot j,z⟩ : Field) ∈ fs →
       access (.inc 0) z Δ = some (t,Θ) → Take fs x (j::js) Γ Θ
 
 theorem Take.run {n : Nat} (plan : Take fs x js Γ Δ) (stack : Stack m base fr σ (held := hold))
@@ -29,7 +29,7 @@ theorem Take.run {n : Nat} (plan : Take fs x js Γ Δ) (stack : Stack m base fr 
   | nil => rw [mask_empty]; exact ⟨_,model,rfl,stable,.refl,by simp⟩
   | @cons js j Γ Δ Θ t z tail fresh mem use ih =>
     obtain ⟨δ,post,same,stable',ghost,slots⟩ := ih model stable
-    obtain ⟨l,cell,w,src,atL,read,field,b,shape⟩ := known _ mem
+    obtain ⟨w,read,l,cell,src,atL,field,b,shape⟩ := known _ mem
     change sc.get x = _ at src
     rw [look] at src; cases src
     rw [old] at atL; cases atL

@@ -197,30 +197,88 @@ theorem extendFund (model : Models fund Γ γ) (ls : List Location) :
   | nil => exact .nil
   | cons ty held _ ih => exact .cons ty (fun h i pt => List.mem_append_right _ (held h i pt)) ih
 
-/-- A lexical witness for an object field, independent of the number
-of shares already held in the projected binding. -/
+/-- Where a read value comes from: a fixed field of a constructor object, or
+some element of an array. A read with a default may return the default. -/
+inductive Origin where
+  | slot (i : Nat)
+  | element (fallback : Option FVarId)
+
+def Origin.isSlot (j : Nat) : Origin → Bool
+  | .slot i => i == j
+  | .element _ => false
+
+theorem Origin.slot_of {j : Nat} {o : Origin} (h : o.isSlot j = true) : o = .slot j := by
+  cases o with
+  | slot i => simpa [Origin.isSlot] using h
+  | element => contradiction
+
+/-- The variable besides the parent that the value may come from. -/
+def Origin.fallback : Origin → Option FVarId
+  | .slot _ => none
+  | .element d => d
+
+/-- A lexical witness for an object field or an array element, independent of
+the number of shares already held in the projected binding. -/
 structure Field where
   parent : FVarId
-  slot : Nat
+  origin : Origin
   name : FVarId
 
 abbrev Facts := List Field
 
 def prune (fs : Facts) (z : FVarId) : Facts :=
-  fs.filter fun f => f.name != z && f.parent != z
+  fs.filter fun f => f.name != z && f.parent != z && f.origin.fallback.all (· != z)
+
+/-- The value of a recorded read is held by the parent. An array element may
+instead be the default, or hold no pointer. -/
+def Origin.Holds (h : Heap a) (sc : Scope a) (x : FVarId) (w : Value a) : Origin → Prop
+  | .slot j => ∃ (i : Nat) (c : HeapCell a), sc.get x = .ok (.object (.heap i)) ∧
+      h[i]? = some c ∧ c.object.fields[j]? = some w ∧ ∃ b, c.object = .ctor b
+  | .element d => w.loc? = none ∨ (∃ y, d = some y ∧ sc.get y = .ok w) ∨
+      ∃ (i : Nat) (c : HeapCell a) (j : Nat), sc.get x = .ok (.object (.heap i)) ∧ h[i]? = some c ∧ c.object.fields[j]? = some w
 
 def Known (h : Heap a) (sc : Scope a) (fs : Facts) : Prop :=
-  ∀ f ∈ fs, ∃ i c w, sc.get f.parent = .ok (.object (.heap i)) ∧
-    h[i]? = some c ∧ sc.get f.name = .ok w ∧ c.object.fields[f.slot]? = some w ∧ ∃ b, c.object = .ctor b
+  ∀ f ∈ fs, ∃ w, sc.get f.name = .ok w ∧ f.origin.Holds h sc f.parent w
+
+/-- The cell of the parent may change as long as it keeps its object. -/
+theorem Origin.Holds.move {o : Origin} {x : FVarId} {w : Value a} (holds : o.Holds h sc x w)
+    (keep : ∀ i c, sc.get x = .ok (.object (.heap i)) → h[i]? = some c →
+      ∃ d : HeapCell a, g[i]? = some d ∧ d.object = c.object) : o.Holds g sc x w := by
+  cases o with
+  | slot j =>
+    obtain ⟨i,c,par,old,field,b,shape⟩ := holds
+    obtain ⟨d,new,obj⟩ := keep i c par old
+    exact ⟨i,d,par,new,obj ▸ field,b,obj.trans shape⟩
+  | element d =>
+    rcases holds with none | dflt | ⟨i,c,j,par,old,field⟩
+    · exact .inl none
+    · exact .inr (.inl dflt)
+    · obtain ⟨d,new,obj⟩ := keep i c par old
+      exact .inr (.inr ⟨i,d,j,par,new,obj ▸ field⟩)
+
+theorem Origin.Holds.push {o : Origin} {x z : FVarId} {v w : Value a} (holds : o.Holds h sc x w)
+    (ne : x ≠ z) (other : o.fallback.all (· != z) = true) :
+    o.Holds h (boundScope sc z v) x w := by
+  have look : ∀ {y u}, y ≠ z → sc.get y = .ok u → (boundScope sc z v).get y = .ok u := by
+    intro y u ne get
+    simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr ne] using get
+  cases o with
+  | slot j =>
+    obtain ⟨i,c,par,rest⟩ := holds
+    exact ⟨i,c,look ne par,rest⟩
+  | element d =>
+    rcases holds with none | ⟨y,rfl,get⟩ | ⟨i,c,j,par,rest⟩
+    · exact .inl none
+    · exact .inr (.inl ⟨y,rfl,look (by simpa [Origin.fallback] using other) get⟩)
+    · exact .inr (.inr ⟨i,c,j,look ne par,rest⟩)
 
 /-- A callee may adjust counts or liveness on old cells, but it must keep
 their object representation. This is the heap frame needed by field loans. -/
 theorem Known.sameObjects {fs : Facts} (known : Known h sc fs) (same : SameObjects h g) :
     Known g sc fs := by
   intro f mem
-  obtain ⟨i,c,w,parent,old,name,field,ctor⟩ := known f mem
-  obtain ⟨d,newCell,shape⟩ := same i old
-  exact ⟨i,d,w,parent,newCell,name,by rw [shape]; exact field,by rw [shape]; exact ctor⟩
+  obtain ⟨w,name,holds⟩ := known f mem
+  exact ⟨w,name,holds.move fun i _ _ old => same i old⟩
 
 theorem SameObjects.refl (h : Heap a) : SameObjects h h :=
   fun _ _ old => ⟨_,old,rfl⟩
@@ -316,34 +374,16 @@ theorem SameObjects.release_run {v : Value a} {check : Bool} {known : Option Nat
 theorem Known.push {fs : Facts} (known : Known h sc fs) (z : FVarId) (v : Value a) :
     Known h (boundScope sc z v) (prune fs z) := by
   intro f hf
-  simp [prune] at hf
-  obtain ⟨i,c,w,old,cell,look,field⟩ := known _ hf.1
-  exact ⟨i,c,w,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr hf.2.2] using old,
-    cell,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr hf.2.1] using look,field⟩
+  simp only [prune,List.mem_filter,Bool.and_eq_true,bne_iff_ne,ne_eq] at hf
+  obtain ⟨mem,⟨name,parent⟩,other⟩ := hf
+  obtain ⟨w,look,holds⟩ := known _ mem
+  exact ⟨w,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr name] using look,
+    holds.push parent other⟩
 
 /-- Retaining, including saturation, leaves every field value unchanged. -/
 theorem Known.retain {fs : Facts} {n check} (known : Known h sc fs)
-    (run : retains h v n check = .ok g) : Known g sc fs := by
-  unfold retains at run
-  obtain ⟨_,_,run⟩ := bind_ok run
-  cases v with
-  | scalar => contradiction
-  | erased => obtain ⟨_,_,e⟩ := bind_ok run; cases e; exact known
-  | object ref =>
-    cases ref with
-    | tagged => obtain ⟨_,_,e⟩ := bind_ok run; cases e; exact known
-    | heap i =>
-      obtain ⟨c,e,act⟩ := bind_ok run
-      obtain ⟨old,_⟩ := live_ok e
-      cases act
-      intro f mem
-      obtain ⟨l,d,w,get,cell,read,field⟩ := known _ mem
-      by_cases same : i = l
-      · subst l; rw [old] at cell; cases cell
-        have lt := (Array.getElem?_eq_some_iff.mp old).choose
-        have obj : (c.retain n).object = c.object := by unfold HeapCell.retain; split <;> first | rfl | split <;> rfl
-        exact ⟨i,c.retain n,w,get,by simp [lt],read,by rw [obj]; exact field⟩
-      · exact ⟨l,d,w,get,by simpa [Array.getElem?_setIfInBounds,same],read,field⟩
+    (run : retains h v n check = .ok g) : Known g sc fs :=
+  known.sameObjects (SameObjects.retain_run run)
 
 /-- Each projection records a checked path to a register. The depth counts
 new bindings, so invalidating a path never invalidates a parameter loan. -/
@@ -355,7 +395,7 @@ def LoanState.push (ls : LoanState) (z : FVarId) : LoanState :=
   ⟨ls.depth+1,prune ls.facts z⟩
 
 def LoanState.project (ls : LoanState) (x : FVarId) (i : Nat) (z : FVarId) : LoanState :=
-  ⟨ls.depth+1,⟨x,i,z⟩ :: prune ls.facts z⟩
+  ⟨ls.depth+1,⟨x,.slot i,z⟩ :: prune ls.facts z⟩
 
 def LoanState.forget (ls : LoanState) : LoanState := ⟨ls.depth,[]⟩
 
@@ -408,7 +448,7 @@ theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
         | _ => contradiction
       have par := (operand read eq).lookup
       rw [ptrEq] at par
-      refine ⟨l,c,w,?_,old,by simp [boundScope,Scope.get,need],field,shape⟩
+      refine ⟨w,by simp [boundScope,Scope.get,need],l,c,?_,old,field,shape⟩
       simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr (Ne.symm ne)] using par
     · exact known.push _ _ f mem
   · intro _ j pt; simp [tokens,show w.loc? = some j from pt]

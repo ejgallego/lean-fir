@@ -12,9 +12,14 @@ variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a ti
   {base fund frame anchor : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
   {sc : Scope a} {rt : Runtime a} {v : Value a} {h g : Heap a} {ls : LoanState} {fs : Facts}
 
-/-- A recorded read of this name whose parent can still be read. -/
+/-- A variable that is not shadowed by `z` and can still be read. -/
+def readable (z : FVarId) (Γ : Context) (y : FVarId) : Bool :=
+  y != z && (access .read y Γ).isSome
+
+/-- A recorded read of this name whose parent can still be read. If the read
+had a default, that can still be read too. -/
 def lentBy (fs : Facts) (z : FVarId) (Γ : Context) : Bool :=
-  fs.any fun f => f.name == z && f.parent != z && (access .read f.parent Γ).isSome
+  fs.any fun f => f.name == z && readable z Γ f.parent && f.origin.fallback.all (readable z Γ)
 
 /-- End the loans of the first `n` bindings that have no parent left. The
 older bindings borrow from the frame and stay. -/
@@ -27,21 +32,41 @@ def refresh : Nat → Facts → Context → Context
 
 /-- The recorded reads, in terms of the environment. -/
 def Edges (h : Heap a) (E : Env a) (fs : Facts) : Prop :=
-  ∀ f ∈ fs, ∃ i c w, E.lookup f.parent = some (.object (.heap i)) ∧ h[i]? = some c ∧
-    E.lookup f.name = some w ∧ c.object.fields[f.slot]? = some w
+  ∀ f ∈ fs, ∃ w, E.lookup f.name = some w ∧ (w.loc? = none ∨
+    (∃ y, f.origin.fallback = some y ∧ E.lookup y = some w) ∨
+    ∃ (i : Nat) (c : HeapCell a) (j : Nat), E.lookup f.parent = some (.object (.heap i)) ∧ h[i]? = some c ∧
+      c.object.fields[j]? = some w)
 
 theorem Known.edges (known : Known h sc fs) : Edges h sc.env fs := by
   intro f mem
-  obtain ⟨i,c,w,par,old,name,field,_⟩ := known f mem
-  exact ⟨i,c,w,need_ok par,old,need_ok name,field⟩
+  obtain ⟨w,name,holds⟩ := known f mem
+  refine ⟨w,need_ok name,?_⟩
+  cases e : f.origin with
+  | slot j =>
+    rw [e] at holds
+    obtain ⟨i,c,par,old,field,_⟩ := holds
+    exact .inr (.inr ⟨i,c,j,need_ok par,old,field⟩)
+  | element d =>
+    rw [e] at holds
+    rcases holds with none | ⟨y,eq,get⟩ | ⟨i,c,j,par,old,field⟩
+    · exact .inl none
+    · exact .inr (.inl ⟨y,eq,need_ok get⟩)
+    · exact .inr (.inr ⟨i,c,j,need_ok par,old,field⟩)
 
 theorem Edges.tail {E : Env a} {z : FVarId} (edges : Edges h ((z,v) :: E) fs) :
     Edges h E (prune fs z) := by
   intro f mem
-  simp [prune] at mem
-  obtain ⟨i,c,w,par,old,name,field⟩ := edges f mem.1
-  exact ⟨i,c,w,by simpa [List.lookup,beq_eq_false_iff_ne.mpr mem.2.2] using par,old,
-    by simpa [List.lookup,beq_eq_false_iff_ne.mpr mem.2.1] using name,field⟩
+  simp only [prune,List.mem_filter,Bool.and_eq_true,bne_iff_ne,ne_eq] at mem
+  obtain ⟨mem,⟨name,parent⟩,other⟩ := mem
+  have look : ∀ {y u}, y ≠ z → List.lookup y ((z,v) :: E) = some u → E.lookup y = some u := by
+    intro y u ne get
+    simpa [List.lookup,beq_eq_false_iff_ne.mpr ne] using get
+  obtain ⟨w,get,holds⟩ := edges f mem
+  refine ⟨w,look name get,?_⟩
+  rcases holds with none | ⟨y,eq,get⟩ | ⟨i,c,j,par,rest⟩
+  · exact .inl none
+  · exact .inr (.inl ⟨y,eq,look (by simpa [eq] using other) get⟩)
+  · exact .inr (.inr ⟨i,c,j,look parent par,rest⟩)
 
 theorem frameKept (γ : Locals a) (frame : List Location) :
     ∀ i ∈ frame, i ∈ (locals γ frame).owned := by
@@ -69,8 +94,8 @@ theorem refreshed {n : Nat} (model : Models fund Γ γ) (stable : Stable frame n
     | succ n =>
       obtain ⟨δ,fund',post,eq,sub,owned,borrowed,stay,back⟩ := ih (n := n) stable
         (Edges.tail (z := z) (v := v) edges) (fun f mem v read => by
-          simp [prune] at mem
-          exact live f mem.1 v (.there (Ne.symm mem.2.2) read))
+          simp only [prune,List.mem_filter,Bool.and_eq_true,bne_iff_ne,ne_eq] at mem
+          exact live f mem.1 v (.there (Ne.symm mem.2.1.2) read))
       have wide : ∀ (s : Role), ∀ i ∈ (locals δ frame).owned, i ∈ (locals (⟨z,v,s⟩ :: δ) frame).owned := by
         intro s i mem
         cases s <;> cases e : v.loc? <;> simp [locals,e,mem]
@@ -99,24 +124,40 @@ theorem refreshed {n : Nat} (model : Models fund Γ γ) (stable : Stable frame n
         | moved => exact settled
         | own k => exact settled
         | loan k =>
-          simp only [lentBy,List.any_eq_true,Bool.and_eq_true,beq_iff_eq,bne_iff_ne,ne_eq] at lent
-          obtain ⟨f,mem,⟨rfl,ne⟩,here⟩ := lent
-          obtain ⟨⟨p,E⟩,use⟩ := Option.isSome_iff_exists.mp here
-          obtain ⟨w,_,read,_⟩ := access_sound post use
-          obtain ⟨i,c,w',par,old,name,field⟩ := edges f mem
-          have old' := sub _ _ read
-          have par' : w = .object (.heap i) := by
-            have := lookup old'
-            simp only [env,List.map_cons,List.lookup,beq_eq_false_iff_ne.mpr ne] at par
-            rw [show (γ.map fun b => (b.name,b.value)) = env γ from rfl,this] at par
-            exact Option.some.inj par
+          simp only [lentBy,List.any_eq_true,Bool.and_eq_true,beq_iff_eq] at lent
+          obtain ⟨f,mem,⟨rfl,here⟩,other⟩ := lent
+          -- a readable variable has its value in the old environment and is backed
+          have seen : ∀ {y u}, readable f.name (refresh n (prune fs f.name) Γ) y = true →
+              List.lookup y (env (⟨f.name,v,.loan k⟩ :: γ)) = some u →
+              Reads y u (⟨f.name,v,.loan k⟩ :: γ) ∧
+              ∀ i, pointsTo u i → Backed h {owned := (locals δ frame).owned} i := by
+            intro y u ok get
+            simp only [readable,Bool.and_eq_true,bne_iff_ne,ne_eq] at ok
+            obtain ⟨ne,here⟩ := ok
+            obtain ⟨⟨p,E⟩,use⟩ := Option.isSome_iff_exists.mp here
+            obtain ⟨w,_,read,_⟩ := access_sound post use
+            have old' := sub _ _ read
+            have same : w = u := by
+              have := lookup old'
+              simp only [env,List.map_cons,List.lookup,beq_eq_false_iff_ne.mpr ne] at get
+              rw [show (γ.map fun b => (b.name,b.value)) = env γ from rfl,this] at get
+              exact Option.some.inj get
+            subst same
+            exact ⟨.there (Ne.symm ne) old',fun i pt =>
+              (List.mem_append.mp (read.root (base := frame) pt)).elim (fun own => .own own)
+                fun loan => back i (loans post i loan)⟩
+          obtain ⟨w',name,holds⟩ := edges f mem
           have val : w' = v := by simpa [env,List.lookup] using name.symm
-          subst par' val
-          obtain ⟨c',cell,lc⟩ := live f mem _ (.there (Ne.symm ne) old') i rfl
-          rw [old] at cell; cases cell
-          have parent : Backed h {owned := (locals δ frame).owned} i :=
-            (List.mem_append.mp (read.root (base := frame) (i := i) rfl)).elim (fun own => .own own)
-              fun loan => back i (loans post i loan)
+          subst val
+          have held : ∀ j, pointsTo w' j → Backed h {owned := (locals δ frame).owned} j := by
+            intro j pt
+            rcases holds with none | ⟨y,eq,get⟩ | ⟨i,c,s,par,old,field⟩
+            · rw [show w'.loc? = some j from pt] at none; contradiction
+            · exact (seen (by simpa [eq] using other) get).2 j pt
+            · obtain ⟨read,parent⟩ := seen here par
+              obtain ⟨c',cell,lc⟩ := live f mem _ read i rfl
+              rw [old] at cell; cases cell
+              exact .field (parent i rfl) old lc field pt
           refine ⟨⟨f.name,w',.loan k⟩ :: δ,tokens w' ++ fund',
             .cons ty (fun _ i pt => by simp [tokens,show w'.loc? = some i from pt]) (extendFund post _),
             congrArg ((f.name,w') :: ·) eq,?_,?_,?_,stay,?_⟩
@@ -132,7 +173,7 @@ theorem refreshed {n : Nat} (model : Models fund Γ γ) (stable : Stable frame n
           · intro j mem
             refine widen (r := {owned := (locals δ frame).owned}) (wide _) ?_
             rcases List.mem_append.mp mem with now | prev
-            · exact .field parent old lc field (by simpa [pointsTo,tokens] using now)
+            · exact held j (by simpa [pointsTo,tokens] using now)
             · exact back j prev
       next => exact settled
 
@@ -368,7 +409,8 @@ theorem Known.keep (known : Known h sc fs) (model : Models fund Γ γ) (align : 
     Known g sc (fs.filter fun f => (access .read f.parent Γ).isSome) := by
   intro f mem
   obtain ⟨mem,here⟩ := List.mem_filter.mp mem
-  obtain ⟨i,c,w,par,old,name,field,b,shape⟩ := known f mem
+  obtain ⟨w,name,holds⟩ := known f mem
+  refine ⟨w,name,holds.move fun i c par old => ?_⟩
   obtain ⟨⟨t,Δ⟩,use⟩ := Option.isSome_iff_exists.mp here
   obtain ⟨v,_,read,_⟩ := access_sound model use
   have same := (operand read align).lookup
@@ -378,7 +420,7 @@ theorem Known.keep (known : Known h sc fs) (model : Models fund Γ γ) (align : 
     · exact .own (own ▸ here)
     · exact back i (loans model i loan)
   obtain ⟨d,new,obj,_⟩ := kept i old backed
-  exact ⟨i,d,w,par,new,name,obj ▸ field,b,obj.trans shape⟩
+  exact ⟨d,new,obj⟩
 
 /-- An import runs while the caller holds its paths. The reply keeps them. -/
 theorem hostReply {f : Name} {d : Decl} {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
