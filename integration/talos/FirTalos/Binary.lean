@@ -123,3 +123,5 @@ import FirTalos.Binary.LinkerResetReuse
 import FirTalos.Binary.LinkerStringRead
 import FirTalos.Binary.StringReadContract
 import FirTalos.Binary.StringReadContractAll
+import FirTalos.Binary.LinkerNatDecision
+import FirTalos.Binary.NatDecisionContract
