@@ -1,0 +1,353 @@
+import FirTalos.Binary.BinaryNamesPass
+import FirTalos.Binary.LinkerTable
+import FirTalos.ExportRoutingRefinementCommute
+import Fir.Wasm.InstructionLaws
+
+/-!
+# Export routing and the renaming of definitions commute
+
+The hosted compiler routes the exported constants of the lowered module. The binary
+compiler first gives the definitions their binary names and then routes. The second
+result is the first under one renaming. This renaming is that of the binary names on
+the names of the lowered module, and it sends each new evaluator of the first module to
+the evaluator at the same place in the second. The two evaluator names can differ, since
+each is chosen fresh in its own module.
+
+The linking theorem uses indices only, so the routed prepared module is the table that the
+adapter of the hosted module gives (`Linker.Rows`).
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Routed
+
+open Lean (Name)
+open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
+open FirTalos.Renaming FirTalos.ExportRoutingRefinement
+
+open private routeOne singletonResult? freshEvaluator freshEvaluator_not_used
+  from Fir.Wasm.Emit.CachedExport
+open private one_internal from FirTalos.ExportRoutingRefinementRoute
+open private routeOne_success from FirTalos.ExportRoutingRefinementCommute
+open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
+
+variable {ρ ρ' : Name → Name}
+
+/-! ### Names that a module mentions -/
+
+/-- The names in the callee of a call. -/
+def targetNames : CallTarget → List Name
+  | .declaration n => [n]
+  | .runtime op => (nameOf? op).toList
+
+/-- Every name that the module mentions satisfies `P`. -/
+structure Mentions (m : Mod) (P : Name → Prop) : Prop where
+  names : ∀ f ∈ m.functions, P f.name
+  calls : ∀ f ∈ m.functions, ∀ t ∈ callees f.body, ∀ x ∈ targetNames t, P x
+  exports : ∀ x ∈ m.exports, P x
+  initializers : ∀ x ∈ m.initializers, P x
+  dispatch : ∀ x ∈ m.closureDispatch, P x
+  operations : ∀ op ∈ m.runtimeOperations, ∀ x ∈ (nameOf? op).toList, P x
+  imports : ∀ i ∈ m.imports, ∀ op, i.key = .runtime op → ∀ x ∈ (nameOf? op).toList, P x
+
+theorem renOp_congr {op : RuntimeOp} (h : ∀ x ∈ (nameOf? op).toList, ρ' x = ρ x) : renOp ρ' op = renOp ρ op := by
+  cases op <;> first | rfl | (simp only [nameOf?, Option.toList, List.mem_singleton, forall_eq] at h
+                              simp only [renOp, BinaryNames.operation, h])
+
+theorem renTarget_congr {t : CallTarget} (h : ∀ x ∈ targetNames t, ρ' x = ρ x) : renTarget ρ' t = renTarget ρ t := by
+  cases t with
+  | declaration n => simp [renTarget, h n (by simp [targetNames])]
+  | runtime op => simp only [renTarget]; rw [renOp_congr h]
+
+theorem renCode_congr (c : Code) (h : ∀ t ∈ callees c, ∀ x ∈ targetNames t, ρ' x = ρ x) :
+    renCode ρ' c = renCode ρ c := by
+  cases c with
+  | nil => rw [renCode_nil, renCode_nil]
+  | cons i c =>
+    rw [renCode_cons, renCode_cons]
+    rw [callees_cons] at h
+    have ih := renCode_congr c fun t mem => h t (List.mem_append_right _ mem)
+    have hd : ∀ t ∈ callees [i], ∀ x ∈ targetNames t, ρ' x = ρ x := fun t mem => h t (List.mem_append_left _ mem)
+    rw [ih]; congr 1
+    cases i with
+    | call t => rw [renInstr, renInstr, renTarget_congr (hd t (by simp [callees]))]
+    | block l b => rw [renInstr, renInstr, renCode_congr b fun t mem => hd t (by simpa [callees] using mem)]
+    | loop l b => rw [renInstr, renInstr, renCode_congr b fun t mem => hd t (by simpa [callees] using mem)]
+    | ifElse a b =>
+      rw [renInstr, renInstr, renCode_congr a fun t mem => hd t (by simp [callees, mem]),
+        renCode_congr b fun t mem => hd t (by simp [callees, mem])]
+    | _ => rfl
+termination_by sizeOf c
+
+theorem renFun_congr {f : Fir.Wasm.Function} (name : ρ' f.name = ρ f.name)
+    (calls : ∀ t ∈ callees f.body, ∀ x ∈ targetNames t, ρ' x = ρ x) : renFun ρ' f = renFun ρ f := by
+  unfold renFun; rw [name, renCode_congr _ calls]
+
+theorem renImport_congr {i : Import} (h : ∀ op, i.key = .runtime op → ∀ x ∈ (nameOf? op).toList, ρ' x = ρ x) :
+    renImport ρ' i = renImport ρ i := by
+  unfold renImport; split
+  · next op key => rw [renOp_congr (h op key)]
+  · rfl
+
+/-- Two renamings that agree on the names of a module give the same module. -/
+theorem Mentions.congr {m : Mod} {P : Name → Prop} (M : Mentions m P) (h : ∀ x, P x → ρ' x = ρ x) :
+    renMod m ρ' = renMod m ρ := by
+  rw [renMod_eq, renMod_eq]
+  have fs : m.functions.map (renFun ρ') = m.functions.map (renFun ρ) :=
+    Array.map_congr_left fun f mem =>
+      renFun_congr (h _ (M.names f mem)) fun t ht x hx => h x (M.calls f mem t ht x hx)
+  have ex : m.exports.map ρ' = m.exports.map ρ := Array.map_congr_left fun x mem => h x (M.exports x mem)
+  have ins : m.initializers.map ρ' = m.initializers.map ρ :=
+    Array.map_congr_left fun x mem => h x (M.initializers x mem)
+  have ds : m.closureDispatch.map ρ' = m.closureDispatch.map ρ :=
+    Array.map_congr_left fun x mem => h x (M.dispatch x mem)
+  have os : m.runtimeOperations.map (renOp ρ') = m.runtimeOperations.map (renOp ρ) :=
+    Array.map_congr_left fun op mem => renOp_congr fun x hx => h x (M.operations op mem x hx)
+  have is : m.imports.map (renImport ρ') = m.imports.map (renImport ρ) :=
+    Array.map_congr_left fun i mem => renImport_congr fun op key x hx => h x (M.imports i mem op key x hx)
+  rw [fs, ex, ins, ds, os, is]
+
+theorem Mentions.mono {m : Mod} {P Q : Name → Prop} (M : Mentions m P) (h : ∀ x, P x → Q x) : Mentions m Q :=
+  ⟨fun f mem => h _ (M.names f mem), fun f mem t ht x hx => h _ (M.calls f mem t ht x hx),
+    fun x mem => h _ (M.exports x mem), fun x mem => h _ (M.initializers x mem), fun x mem => h _ (M.dispatch x mem),
+    fun op mem x hx => h _ (M.operations op mem x hx), fun i mem op key x hx => h _ (M.imports i mem op key x hx)⟩
+
+/-! ### Lookups under a renaming -/
+
+theorem findIdx_inj {α : Type} (xs : Array α) (key : α → Name) (x : Name)
+    (inj : ∀ y ∈ xs, ρ (key y) = ρ x → key y = x) :
+    xs.findIdx? (fun y => ρ (key y) == ρ x) = xs.findIdx? (fun y => key y == x) := by
+  obtain ⟨l⟩ := xs
+  simp only [List.findIdx?_toArray]
+  have inj' : ∀ y ∈ l, ρ (key y) = ρ x → key y = x := fun y mem => inj y (by simpa using mem)
+  clear inj
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    have same : (ρ (key a) == ρ x) = (key a == x) := by
+      by_cases e : key a = x
+      · simp [e]
+      · have ne : ρ (key a) ≠ ρ x := fun h => e (inj' a (by simp) h)
+        simp [e, ne]
+    rw [List.findIdx?_cons, List.findIdx?_cons, same, ih fun y mem => inj' y (List.mem_cons_of_mem _ mem)]
+
+/-! ### The cache read under a renaming -/
+
+theorem hasGuard_iff {name : Name} {slot : Nat} {kind : AbiKind} {body : Code} :
+    hasGuard name slot kind body = true ↔ ∃ t, body = loadBody name slot kind t := by
+  constructor
+  · intro h
+    unfold hasGuard at h
+    split at h
+    · exact ⟨_, eq_of_beq h⟩
+    · cases h
+  · rintro ⟨t, rfl⟩
+    simp [hasGuard, loadBody]
+
+theorem renCode_loadBody (name : Name) (slot : Nat) (kind : AbiKind) (t : Name) :
+    renCode ρ (loadBody name slot kind t) = loadBody (ρ name) slot kind (ρ t) := by
+  simp only [loadBody, renCode_cons, renCode_nil, renInstr, renTarget, renOp, BinaryNames.operation]
+
+theorem renCode_eq_nil {c : Code} (h : renCode ρ c = []) : c = [] := by
+  cases c with
+  | nil => rfl
+  | cons i c => rw [renCode_cons] at h; cases h
+
+theorem renCode_eq_cons {c c' : Code} {i' : Instr} (h : renCode ρ c = i' :: c') :
+    ∃ i c0, c = i :: c0 ∧ renInstr ρ i = i' ∧ renCode ρ c0 = c' := by
+  cases c with
+  | nil => rw [renCode_nil] at h; cases h
+  | cons i c => rw [renCode_cons] at h; cases h; exact ⟨i, c, rfl, rfl, rfl⟩
+
+/-- A body that is a cache read after the renaming was one before it. -/
+theorem loadBody_of_ren {body : Code} {name : Name} {slot : Nat} {kind : AbiKind} {t' : Name}
+    (inj : ∀ x, .runtime (.cacheSet x kind) ∈ callees body → ρ x = ρ name → x = name)
+    (h : renCode ρ body = loadBody (ρ name) slot kind t') : ∃ t, body = loadBody name slot kind t := by
+  unfold loadBody at h
+  obtain ⟨i1, c1, rfl, h1, h⟩ := renCode_eq_cons h
+  obtain ⟨i2, c2, rfl, h2, h⟩ := renCode_eq_cons h
+  obtain ⟨i3, c3, rfl, h3, h⟩ := renCode_eq_cons h
+  obtain ⟨i4, c4, rfl, h4, h⟩ := renCode_eq_cons h
+  cases renCode_eq_nil h
+  cases i1 <;> simp [renInstr] at h1
+  cases i3 <;> simp [renInstr] at h3
+  cases i4 <;> simp [renInstr] at h4
+  obtain ⟨rfl, rfl⟩ := h1
+  obtain ⟨rfl, rfl⟩ := h3
+  cases i2 with
+  | ifElse a b =>
+    simp only [renInstr, Instruction.ifElse.injEq] at h2
+    obtain ⟨ha, hb⟩ := h2
+    cases renCode_eq_nil ha
+    obtain ⟨j1, d1, rfl, g1, hb⟩ := renCode_eq_cons hb
+    obtain ⟨j2, d2, rfl, g2, hb⟩ := renCode_eq_cons hb
+    obtain ⟨j3, d3, rfl, g3, hb⟩ := renCode_eq_cons hb
+    obtain ⟨j4, d4, rfl, g4, hb⟩ := renCode_eq_cons hb
+    obtain ⟨j5, d5, rfl, g5, hb⟩ := renCode_eq_cons hb
+    cases renCode_eq_nil hb
+    cases j3 <;> simp [renInstr] at g3
+    cases j4 <;> simp [renInstr] at g4
+    cases j5 <;> simp [renInstr] at g5
+    obtain ⟨rfl, rfl⟩ := g3
+    obtain ⟨rfl, rfl⟩ := g4
+    obtain ⟨rfl, rfl⟩ := g5
+    cases j1 with
+    | call t1 =>
+      cases t1 with
+      | runtime _ => simp [renInstr, renTarget] at g1
+      | declaration t =>
+        cases j2 with
+        | call t2 =>
+          cases t2 with
+          | declaration _ => simp [renInstr, renTarget] at g2
+          | runtime op =>
+            cases op with
+            | cacheSet x k =>
+              simp only [renInstr, renTarget, renOp, BinaryNames.operation, Instruction.call.injEq,
+                CallTarget.runtime.injEq, RuntimeOp.cacheSet.injEq] at g2
+              obtain ⟨gx, rfl⟩ := g2
+              have same : x = name := inj x (by simp [callees]) gx
+              subst same
+              exact ⟨t, rfl⟩
+            | _ => simp [renInstr, renTarget, renOp, BinaryNames.operation] at g2
+        | _ => simp [renInstr] at g2
+    | _ => simp [renInstr] at g1
+  | _ => simp [renInstr] at h2
+
+theorem hasGuard_ren {body : Code} {name : Name} {slot : Nat} {kind : AbiKind}
+    (inj : ∀ x, .runtime (.cacheSet x kind) ∈ callees body → ρ x = ρ name → x = name) :
+    hasGuard (ρ name) slot kind (renCode ρ body) = hasGuard name slot kind body := by
+  apply Bool.eq_iff_iff.mpr
+  rw [hasGuard_iff, hasGuard_iff]
+  constructor
+  · rintro ⟨t', h⟩; exact loadBody_of_ren inj h
+  · rintro ⟨t, rfl⟩; exact ⟨_, renCode_loadBody name slot kind t⟩
+
+/-! ### One routing step under a renaming -/
+
+/-- The second module is the first under `ρ`, which keeps the declared names apart, and the
+first module mentions declared names only. -/
+structure Inv (n n' : Mod) (ρ : Name → Name) : Prop where
+  eq : n' = renMod n ρ
+  fixed : ∀ x ∈ externals n, ρ x = x
+  nodup : (externals n ++ (defined n).map ρ).Nodup
+  closed : Mentions n (· ∈ externals n ++ defined n)
+
+variable {n n' out : Mod}
+
+theorem Inv.inj (I : Inv n n' ρ) {a b : Name} (ha : a ∈ externals n ++ defined n)
+    (hb : b ∈ externals n ++ defined n) (eq : ρ a = ρ b) : a = b := by
+  refine inj_of_nodup (r := ρ) ?_ ha hb eq
+  rw [List.map_append]
+  have e : (externals n).map ρ = externals n := (List.map_congr_left I.fixed).trans (List.map_id' _)
+  rw [e]; exact I.nodup
+
+theorem fresh_declared (m : Mod) (x : Name) : freshEvaluator m x ∉ externals m ++ defined m := by
+  intro h
+  apply freshEvaluator_not_used m x
+  rw [List.mem_append] at h
+  rw [Array.mem_append]
+  rcases h with h | h
+  · exact .inr (by simpa [externals] using h)
+  · exact .inl (by simpa [defined] using h)
+
+private theorem at_map {α β : Type} [Inhabited α] [Inhabited β] (xs : Array α) (f : α → β) {i : Nat}
+    (bound : i < xs.size) : (xs.map f)[i]! = f xs[i]! := by
+  rw [atBang (by simpa using bound), atBang bound, Array.getElem_map]
+
+theorem defined_replace (n : Mod) (i : Nat) (s : Slot) :
+    defined (replace n i s) = defined n ++ [freshEvaluator n s.name] := by
+  have := congrArg Array.toList (replace_names n i s)
+  simpa [defined] using this
+
+/-- The step that installs a cache read. The new renaming sends the new evaluator of the first
+module to that of the second. -/
+theorem Inv.install {i : Nat} {s : Slot} (I : Inv n n' ρ) (hi : i < n.functions.size)
+    (named : n.functions[i]!.name = s.name) :
+    Inv (replace n i s) (replace n' i { s with name := ρ s.name })
+        (fun x => if x = freshEvaluator n s.name then freshEvaluator n' (ρ s.name) else ρ x) ∧
+      (∀ x ∈ externals n ++ defined n,
+        (if x = freshEvaluator n s.name then freshEvaluator n' (ρ s.name) else ρ x) = ρ x) ∧
+      ∀ x ∈ externals n ++ defined n, x ∈ externals (replace n i s) ++ defined (replace n i s) := by
+  have fresh := fresh_declared n s.name
+  have agree : ∀ x ∈ externals n ++ defined n,
+      (if x = freshEvaluator n s.name then freshEvaluator n' (ρ s.name) else ρ x) = ρ x :=
+    fun x h => ite_eq_right fun eq => fresh (by rw [← eq]; exact h)
+  have memF : n.functions[i]! ∈ n.functions := by rw [atBang hi]; exact Array.getElem_mem hi
+  have knownF : s.name ∈ externals n ++ defined n := named ▸ I.closed.names _ memF
+  have sub : ∀ x ∈ externals n ++ defined n, x ∈ externals (replace n i s) ++ defined (replace n i s) := by
+    intro x h
+    rw [defined_replace]
+    rcases List.mem_append.mp h with h | h
+    · exact List.mem_append_left _ h
+    · exact List.mem_append_right _ (List.mem_append_left _ h)
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, agree, sub⟩
+  · generalize hρ : (fun x => if x = freshEvaluator n s.name then freshEvaluator n' (ρ s.name) else ρ x) = ρ₂
+    have agree₂ : ∀ x ∈ externals n ++ defined n, ρ₂ x = ρ x := by subst hρ; exact agree
+    have new : ρ₂ (freshEvaluator n s.name) = freshEvaluator n' (ρ s.name) := by subst hρ; exact ite_eq_left rfl
+    have base : renMod n ρ₂ = renMod n ρ := I.closed.congr agree₂
+    have fs : n.functions.map (renFun ρ₂) = n'.functions := by
+      have := congrArg (·.functions) base
+      rw [← I.eq] at this
+      exact this
+    have atF : n'.functions[i]! = renFun ρ n.functions[i]! := by
+      rw [I.eq, renMod_eq]; exact at_map _ _ hi
+    have body : renCode ρ₂ n.functions[i]!.body = renCode ρ n.functions[i]!.body :=
+      renCode_congr _ fun t ht x hx => agree₂ x (I.closed.calls _ memF t ht x hx)
+    have whole : renMod (replace n i s) ρ₂ =
+        { renMod n ρ₂ with functions := (replace n i s).functions.map (renFun ρ₂) } := rfl
+    rw [whole, base, ← I.eq]
+    unfold ExportRoutingRefinement.replace
+    dsimp only
+    congr 1
+    rw [Array.map_push, Array.set!_eq_setIfInBounds, Array.set!_eq_setIfInBounds, Array.map_setIfInBounds, fs, atF]
+    congr 1
+    · congr 1
+      simp only [renFun, renCode_loadBody, new, agree₂ _ knownF, named]
+      rw [agree₂ _ knownF]
+    · simp only [renFun, new, body]
+  · intro x h
+    exact (agree x (List.mem_append_left _ h)).trans (I.fixed x h)
+  · rw [defined_replace, List.map_append, ← List.append_assoc]
+    have old : (defined n).map (fun x => if x = freshEvaluator n s.name then freshEvaluator n' (ρ s.name) else ρ x) =
+        (defined n).map ρ := List.map_congr_left fun x h => agree x (List.mem_append_right _ h)
+    rw [old]
+    refine List.nodup_append.mpr ⟨I.nodup, by simp, ?_⟩
+    intro a ha b hb
+    simp only [List.map_cons, List.map_nil, List.mem_singleton, ite_true] at hb
+    subst hb
+    rintro rfl
+    have ha' : freshEvaluator n' (ρ s.name) ∈ externals n ++ (defined n).map ρ := ha
+    rw [← externals_ren (ρ := ρ) n, ← defined_ren, ← I.eq] at ha'
+    exact fresh_declared n' (ρ s.name) ha'
+  · have old := I.closed.mono sub
+    have mem : ∀ g ∈ (replace n i s).functions, g ∈ n.functions ∨
+        g = { n.functions[i]! with locals := #[], body := loadBody s.name s.slot s.kind (freshEvaluator n s.name) } ∨
+        g = { n.functions[i]! with name := freshEvaluator n s.name } := by
+      intro g h
+      unfold ExportRoutingRefinement.replace at h
+      rcases Array.mem_push.mp h with h | h
+      · rw [Array.set!_eq_setIfInBounds] at h
+        rcases Array.mem_or_eq_of_mem_setIfInBounds h with h | h
+        · exact .inl h
+        · exact .inr (.inl h)
+      · exact .inr (.inr h)
+    have newIn : freshEvaluator n s.name ∈ externals (replace n i s) ++ defined (replace n i s) := by
+      rw [defined_replace]; simp
+    refine ⟨fun g h => ?_, fun g h t ht x hx => ?_, old.exports, old.initializers, old.dispatch, old.operations,
+      old.imports⟩
+    · rcases mem g h with h | rfl | rfl
+      · exact old.names g h
+      · exact old.names n.functions[i]! memF
+      · exact newIn
+    · rcases mem g h with h | rfl | rfl
+      · exact old.calls g h t ht x hx
+      · simp only [loadBody, callees, List.mem_cons, List.not_mem_nil, or_false, List.append_nil,
+          List.nil_append] at ht
+        rcases ht with rfl | rfl
+        · simp only [targetNames, List.mem_singleton] at hx; subst hx; exact newIn
+        · simp only [targetNames, nameOf?, Option.toList, List.mem_singleton] at hx
+          subst hx; exact sub _ knownF
+      · exact old.calls _ memF t ht x hx
+
+end FirTalos.Routed
