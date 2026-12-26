@@ -43,13 +43,7 @@ private theorem persistStack {frame : Frame a} (soft : tier = true)
   obtain ⟨h,run⟩ := pre.heap.maintained.persist_progress live
   have perm := (pre.heap.maintained.persist run).2
   cases plan with
-  | ground =>
-    refine advanceTo (dst := cut σ) (next := ⟨.ret v,fr,{out with heap := h}⟩)
-      soft ?_ stack.aligned ?_ (cont _ _ perm)
-    · intro o; simp [step,advance,run,Bind.bind,Except.bind]; rfl
-    · exact ⟨⟨_,_,_,_,.refl,⟨rfl,rfl⟩,.refl⟩,by
-        simp only [State.roots,stack.saved]; exact stack.permissions _ _⟩
-  | load =>
+  | ground | load =>
     refine advanceTo (dst := cut σ) (next := ⟨.ret v,fr,{out with heap := h, globals := (f,v)::out.globals}⟩)
       soft ?_ stack.aligned ?_ (cont _ _ perm)
     · intro o; simp [step,advance,cache,run,Bind.bind,Except.bind,pure,Except.pure]
@@ -84,10 +78,10 @@ theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some
   intro base fr σ hold stack cont xs rt inputs _
   have nil : xs = #[] := by simpa using inputs.length.symm
   subst xs
-  rcases kind with ground | ⟨lazyClass,eager⟩
-  · exact loadStack soft found empty ty body proof (.ground ground) stack cont
   cases cached : rt.globals.lookup f with
-  | none => exact loadStack soft found empty ty body proof (.load lazyClass eager cached) stack cont
+  | none =>
+    have plan : GroundFrame m rt f (.cache f) := kind.elim (.ground · cached) fun k => .load k.1 k.2 cached
+    exact loadStack soft found empty ty body proof plan stack cont
   | some v =>
     apply readyWith
     intro pre p
@@ -95,7 +89,7 @@ theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some
       obtain ⟨_,_,eq,_⟩ := List.lookup_eq_some_iff.mp cached
       exact pre.heap.global (f,v) (by simp [eq]) _ pt
     refine advanceTo (dst := cut σ) (next := ⟨.ret v,fr,rt⟩) soft ?_ stack.aligned ?_ (cont _ _ per)
-    · intro o; rw [step,ground_hit found empty ty lazyClass cached]
+    · intro o; rw [step,ground_hit found empty ty (kind.imp_right (·.1)) cached]
     · refine ⟨⟨_,_,_,_,.refl,⟨rfl,fun _ => rfl,?_⟩,.rebind ?_⟩,?_⟩
       · rintro q w ⟨_,d',find,attr,_⟩ _
         change m.program.findDecl? f = some d' at find

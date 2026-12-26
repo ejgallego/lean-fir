@@ -412,9 +412,12 @@ def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
     | _ => false
   let mut frames := st.frames
   match md.initClass with
+  -- Lean stores ground data once and shares it. Here the first use evaluates
+  -- the body and later uses read the global. A ground constant is never eager.
   | .simpleGround =>
     ensure .fir args.isEmpty
-    frames := .ground :: frames
+    if let some v := st.rt.globals.lookup f then return { st with control := .ret v }
+    frames := .cache f :: frames
   | .closedLazy | .ioInit =>
     ensure .fir args.isEmpty
     if let some v := st.rt.globals.lookup f then return { st with control := .ret v }
@@ -490,7 +493,7 @@ def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle
     | .bind s x t k => return .inr (← continueLet parent s x t k v)
     | .apply xs => return .inr { parent with control := .apply v xs }
     | .ground =>
-      -- Static ground data have permanent storage, without a lazy global slot.
+      -- `invoke` no longer pushes this frame. Ground data use `.cache`.
       let heap ← persistAt st.rt.heap.size st.rt.heap v
       return .inr { parent with rt.heap := heap }
     | .cache f => return .inr { parent with rt := ← cache st.rt f v }

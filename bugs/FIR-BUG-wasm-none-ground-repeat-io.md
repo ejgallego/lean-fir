@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-ground-repeat-io
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,12 +9,12 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-25
 reproduction: bugs/repro/GroundRepeatIO.lean
-regression: none
+regression: bugs/repro/GroundRepeatIO.lean
 ---
 
 # Summary
 
-An ownership-checked program can call a ground constant twice and observe
+Before the fix, an ownership-checked program could call a ground constant twice and observe
 two public imports in the source and only one in the hosted target. The
 final worlds differ even if an observer suppresses every event.
 
@@ -42,7 +42,7 @@ lake env lean ../../../bugs/repro/GroundRepeatIO.lean
 
 ## Expected semantics
 
-`Spec.invoke` enters a `simpleGround` body on each call. Returning through
+At `31715269b`, `Spec.invoke` enters a `simpleGround` body on each call. Returning through
 `.ground` persists the result and leaves the global table unchanged.
 A `closedLazy` return fills a cache and the next call reads it.
 
@@ -80,7 +80,7 @@ classification boundary or a change to the compilation input.
 
 ## Workaround
 
-None in the proof. Reclassifying the constant changes its source behavior.
+None needed after the fix.
 
 ## Upstream tracking
 
@@ -91,4 +91,20 @@ domain admitted by FIR's `Module.ofProgram` and `checkTier1Ownership`.
 
 ## Resolution and regression
 
-Open. Preserve both cases when reviewing a change to the boundary.
+Fixed in the source semantics. `Spec.invoke` treats a ground constant like a lazy
+one: the first use evaluates the body and makes the result permanent, later uses read
+the global. Lean stores ground data once and shares it, so this is also closer to Lean.
+The maintainer approved the change, as relayed by the integration owner on 2026-12-26.
+
+One difference from Lean remains. Lean evaluates nothing at run time. A body with
+effects can only be marked ground by metadata that Lean would not produce, and source
+and target then both run it once.
+
+The fixture checks two internal calls (one public call and world 1 on both sides) and
+an exported constant without a cache slot, called twice on one instance. The target
+evaluates that one at each call. `LegalInput.entrySlot` asks for an empty source
+global there, and `ResultRel` allows the runtime before the global was filled. A
+second source call that keeps the exact final runtime reads the global instead, which
+the contract of a single call does not cover.
+
+The premise `noGround` of the hosted and binary theorems is still to be removed.

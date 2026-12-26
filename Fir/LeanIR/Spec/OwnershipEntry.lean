@@ -24,14 +24,7 @@ private theorem persist {frame : Frame a} (plan : GroundFrame m rt f frame) :
   apply ready
   intro _ p
   cases plan with
-  | ground =>
-    refine ⟨cut [],.ground .ground,?_⟩
-    intro o _ next e
-    simp only [step,advance] at e
-    cases act : persistAt out.heap.size out.heap v with
-    | error fault => rw [act] at e; cases fault <;> contradiction
-    | ok h => rw [act] at e; cases e; exact finish _ _
-  | load =>
+  | ground | load =>
     refine ⟨cut [],.ground .cache,?_⟩
     intro o _ next e
     simp only [step,advance] at e
@@ -65,16 +58,16 @@ theorem constant (found : m.program.findDecl? f = some d) (empty : d.params = #[
   rw [empty] at len
   have nil : xs = #[] := by simpa using len.symm
   subst xs
-  rcases kind with ground | ⟨lazyClass,eager⟩
-  · exact cold found empty ty body proof (.ground ground)
   cases cached : rt.globals.lookup f with
-  | none => exact cold found empty ty body proof (.load lazyClass eager cached)
+  | none =>
+    have plan : GroundFrame m rt f (.cache f) := kind.elim (.ground · cached) fun k => .load k.1 k.2 cached
+    exact cold found empty ty body proof plan
   | some v =>
     apply ready
     intro _ p
-    refine ⟨cut [],.ground (.hit found empty ty body lazyClass cached),?_⟩
+    refine ⟨cut [],.ground (.hit found empty ty body (kind.imp_right (·.1)) cached),?_⟩
     intro o _ next e
-    rw [step,ground_hit found empty ty lazyClass cached] at e
+    rw [step,ground_hit found empty ty (kind.imp_right (·.1)) cached] at e
     cases e; exact finish _ _
 
 end Fir.LeanIR.Spec.RC

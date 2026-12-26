@@ -182,9 +182,15 @@ private def constantCall (kind : DeclInitClass) : Bool := Id.run do
   for _ in [:5] do
     let .inr next := step m (stickyRcPolicy _) deny st | return false
     st := next
-  return st.rt.heap[0]?.any (·.persistent) && st.rt.globals.contains (`constant,ptr 0) ==
-    (kind == .closedLazy)
+  return st.rt.heap[0]?.any (·.persistent) && st.rt.globals.contains (`constant,ptr 0)
 #guard constantCall .closedLazy && constantCall .simpleGround
+-- A later call reads the global and leaves the heap alone.
+#guard [DeclInitClass.closedLazy,.simpleGround].all fun kind =>
+  let m := Module.ofProgram ⟨#[constant]⟩ (fun _ => { initClass := kind })
+  let rt : Runtime .bits32 := { heap := #[{cell with persistent := true}], globals := [(`constant,ptr 0)] }
+  match step m (stickyRcPolicy _) deny { control := .call `constant #[], rt } with
+  | .inr st => (st.control matches .ret (.object (.heap 0)) _) && st.frames.isEmpty && st.rt.heap.size == 1
+  | .inl _ => false
 
 private def initModule := Module.ofProgram
   ⟨#[stub [], leaf `load #[param x LCNF.ImpureType.erased] object,

@@ -284,9 +284,8 @@ structure LegalInput (m : Spec.Module) (entry : Name) (slots : List Name) (src :
   representable : ∃ mem addrMap, HeapRel input.rt.heap mem addrMap
 
 /-- The target ends in a representation of some runtime `rt`. It need not be
-the final source heap itself: the source makes a permanent copy of ground data
-at each use, the target only one. The contents are the same, the counts are
-exact for the host's shares and the result, and the caches are genuine. -/
+the final source heap itself: the contents are the same, the counts are exact
+for the host's shares and the result, and the caches are genuine. -/
 def ResultRel (m : Spec.Module) (src : Spec.ExternalOracle .bits32) (HeapRel : HeapRelation)
     (t : TargetResult) (s : SourceResult) : Prop :=
   ∃ rt v base addrMap,

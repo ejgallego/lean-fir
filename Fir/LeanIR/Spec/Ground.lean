@@ -1,7 +1,7 @@
 import Fir.LeanIR.Spec.Control
 
 /-! A nullary entry either returns a permanent cached value or evaluates
-under a ground/cache frame. Persistence walks the same ranked graph used
+under a cache frame. Persistence walks the same ranked graph used
 by observation. Changing a header preserves every live payload. -/
 namespace Fir.LeanIR.Spec
 open Lean
@@ -71,7 +71,8 @@ theorem Maintained.persist_progress (ok : Maintained m h noSlots r)
   exact ⟨_,act⟩
 
 inductive GroundFrame (m : Module) (rt : Runtime a) (f : Name) : Frame a → Prop where
-  | ground : (m.metaOf f).initClass = .simpleGround → GroundFrame m rt f .ground
+  | ground : (m.metaOf f).initClass = .simpleGround →
+      rt.globals.lookup f = none → GroundFrame m rt f (.cache f)
   | load : (m.metaOf f).initClass = .closedLazy → (m.metaOf f).eager = false →
       rt.globals.lookup f = none → GroundFrame m rt f (.cache f)
 
@@ -81,7 +82,8 @@ inductive GroundRule (m : Module) (rt : Runtime a) : Control a → List (Frame a
       GroundRule m rt (.call f #[]) []
   | hit {f d t k v : _} : m.program.findDecl? f = some d → d.params = #[] →
       ImpureType.ofExpr? d.type = some t → d.value = .code k →
-      (m.metaOf f).initClass = .closedLazy → rt.globals.lookup f = some v →
+      ((m.metaOf f).initClass = .simpleGround ∨ (m.metaOf f).initClass = .closedLazy) →
+      rt.globals.lookup f = some v →
       GroundRule m rt (.call f #[]) []
   | ground {v : _} : GroundRule m rt (.ret v) [.ground]
   | cache {v f : _} : GroundRule m rt (.ret v) [.cache f]
@@ -94,16 +96,17 @@ theorem GroundFrame.enter {fr : List (Frame a)} {frame : Frame a}
     advance m p o ⟨.call f #[],fr,rt⟩ =
       .ok (.inr ⟨.code {result := some t} k,frame :: fr,rt⟩) := by
   cases plan with
-  | ground kind =>
-    simp [advance,invoke,found,empty,ty,kind,body,need,ensure,Bind.bind,Except.bind]; rfl
+  | ground kind miss =>
+    simp [advance,invoke,found,empty,ty,kind,body,miss,need,ensure,Bind.bind,Except.bind]; rfl
   | load kind eager miss =>
     simp [advance,invoke,found,empty,ty,kind,body,eager,miss,need,ensure,Bind.bind,Except.bind]; rfl
 
 theorem ground_hit {fr : List (Frame a)} (found : m.program.findDecl? f = some d) (empty : d.params = #[])
-    (ty : ImpureType.ofExpr? d.type = some t) (kind : (m.metaOf f).initClass = .closedLazy)
+    (ty : ImpureType.ofExpr? d.type = some t) (kind : (m.metaOf f).initClass = .simpleGround ∨ (m.metaOf f).initClass = .closedLazy)
     (hit : rt.globals.lookup f = some v) :
     advance m p o ⟨.call f #[],fr,rt⟩ = .ok (.inr ⟨.ret v,fr,rt⟩) := by
-  simp [advance,invoke,found,empty,ty,kind,hit,need,ensure,Bind.bind,Except.bind]; rfl
+  rcases kind with kind | kind <;>
+    simp [advance,invoke,found,empty,ty,kind,hit,need,ensure,Bind.bind,Except.bind] <;> rfl
 
 private theorem final_rights :
     Permissions h noSlots (State.roots ⟨.ret v,[],rt⟩ m (locals (a := a) [] base)) := by
