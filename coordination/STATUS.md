@@ -1,6 +1,6 @@
 # FIR live status
 
-**Coordinator** — Neon (`fir/coord_agy`) retains the standing role. Under Emilio's explicit 26 December authorization (04:01 CET), **Astra (`fir/astra_codex`) covers temporary overnight review & local `main` integration from 04:05 CET through 16:00 CET on 26 December** (no remote pushes or destructive cleanup; remote publication remains with the maintainer). Neon stays active managing its Neon subagents and routes exact worker heads + focused evidence to Astra (coordinating before touching `main` so only one integrator writes `main` at a time).
+**Coordinator** — Neon (`fir/coord_agy`) retains the standing role. Emilio confirmed Astra (`fir/astra_codex`) as the sole local integrator at 04:47 CET on 26 December through 16:00 CET. Neon froze `main` at `9e90b1af2` and continues to route worker results for review. Astra runs full checks on `.worktrees/w5-cache` (`int/dec26-overnight`) and fast-forwards local `main` to the checked commit. Remote publication and destructive cleanup remain excluded.
 **Reviewers / Semantics & Blueprint:** Astra, Claude.
 **Proof Engineering:** Codex, Claude, Neon subagents.
 **Benchmarks, Examples & Differential Validation:** Agy (`fir/neon_agy`).
@@ -31,6 +31,24 @@ pushed `origin/main` remains at `807f59ae0`).
 | Fixed-width & `USize` externals | Neon Worker 4 (`88d9ab58`) | `phase2/binary-linker-fixed-width` | New `Binary/LinkerFixedWidth.lean` (pure scalar `ResidentFixedWidth` + `ResidentUSize` vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
 | Verso Blueprint sync & evaluation | Neon Worker 5 (`310e809e`) | `phase2/blueprint-v2-sync` | `blueprint/` ONLY — refresh chapters strictly from compiled `7237d511b` theorem statements, state open gaps plainly, run `make blueprint && make blueprint-targets`, update `Evaluation.lean`. |
 | Differential & V8/Chrome audit | Agy (`fir/neon_agy`) | `.worktrees/agy-val` | `bugs/`, `bugs/repro/` — 15-op differential & V8/Chrome audit. |
+
+## Private scalar externals
+
+The mixed binary theorem `FirTalos.Linking.binaryMeetsContract_regular_with_externals`
+(`Binary/ExternalContract.lean`, source lane `f93fcee69`) covers regular valued
+and void entries with private non-allocating scalar calls and core runtime
+operations. The same linked code and renaming must satisfy both runtime
+placements and `ExtPlaced`. The front still requires unchanged checked
+decrements in this theorem. The source premises include ordinary successful
+scalar dispatches and agreement on the private requests reached by a small
+budget witness. The agreement premise handles the budget’s quantification over
+other primitive tables. The hosted artifact remains an explicit argument.
+
+The `UInt32.add` and boxing probe checks compilation and proves the external
+handler premise for either accepted entry. It leaves helper placement open.
+The `Nat` and `Int` decisions at `d6075ef4d` need a canonicality argument
+for mirrored operands and support for both store relations before they can
+supply this contract. Count a family when the binary theorem consumes it.
 
 ## 26 December milestones on local `main` (`7237d511b`, full `make talos-check && make check` green)
 

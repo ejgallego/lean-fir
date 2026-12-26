@@ -83,3 +83,5 @@ import FirTalos.Binary.NonAllocatingCoreContract
 import FirTalos.Binary.CoreHelperStays
 import FirTalos.Binary.GetTagPlacement
 import FirTalos.Binary.AllocOpsPlaced
+import FirTalos.Binary.ExternalContract
+import FirTalos.Binary.ExternalProbe
