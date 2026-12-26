@@ -1,4 +1,5 @@
 import FirTalos.Binary.InternalHeadroom
+import FirTalos.Binary.VoidEntry
 import FirTalos.HostedResetReuseExec
 import FirTalos.HostedGeneralExternalCall
 
@@ -334,7 +335,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
-/-- Regular nonvoid exports with resident runtime operations. The import
+/-- Regular exports, including void entries, with resident runtime operations. The import
 keys discharge the source world and fault-prefix conditions as well as
 the host relation. Layout and the implementations of the operations are
 still required. No claim about binary resource headroom is made here. -/
@@ -348,8 +349,7 @@ theorem binaryArtifactRefines_regular_runtime
     (empty : artifact.artifact.source.initializers = #[])
     (runtime : RuntimeOnly artifact.artifact.source)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -367,14 +367,12 @@ theorem binaryArtifactRefines_regular_runtime
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
   have decls := RuntimeOnly.internal h (by rw [same]; exact runtime)
-  obtain ⟨_, _, _, found, isCode, repr, kept⟩ := Internal.internal_entry artifact h accepted same result
   refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout
-    (hosted_regular_result h accepted found regular isCode repr kept) ops ?_ ?_
+    ops ?_ ?_
   · intro _ input _ u run
     cases ClosedSource.outcome decls (accepted_start accepted).2 run with
     | returns | diverges => exact .inl rfl
     | fault => exact .inr rfl
-  exact (decls.regular_contract h src tgt accepted (by rw [same, empty])
-    found regular isCode repr kept).1
+  exact (decls.regular_entry_contract h src tgt accepted (by rw [same, empty]) regular).1
 
 end FirTalos.Linking

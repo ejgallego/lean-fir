@@ -2207,10 +2207,50 @@ theorem residentOperations_of_core
     reading writing (fun rel => rel.dispatchEq) (fun rel => rel.descriptorsEq)
     (fun _ op => op) (allocOpCallbacks_of_allocating alloc) installed
 
-/-- End-to-end binary refinement for regular nonvoid exports whose runtime
+/-- End-to-end binary refinement for regular exports whose runtime
 operations are installed according to `CoreOpSpec`. Wires `residentOperations_of_core`,
 `HelperStays.compiled_ships`, and `compileBinaryArtifact_success_has_linked_exports`
 directly into `ClosedSource.binaryArtifactRefines_regular_runtime`. -/
+theorem binaryArtifactRefines_regular_core_all
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    {code : Linker.Code} {ρ : Nat → Nat}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (runtime : RuntimeOnly artifact.artifact.source)
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (installed : ∀ j l srcImp op q,
+      (Linker.table (prepare artifact.artifact.source) artifact.artifact.linked code ρ).code j l q →
+      artifact.artifact.source.imports[l]? = some srcImp →
+      srcImp.key = .runtime op →
+      CoreOpSpec artifact.artifact
+        ((Linker.table (prepare artifact.artifact.source) artifact.artifact.linked code ρ).shape j)
+        op q) :
+    let art := artifact.artifact
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol)
+      (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
+      (RelatedStart (binaryHeapRel art))
+      (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry)
+      (binaryModel.Behaves tgt) := by
+  have hCompiled :=
+    (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  have hShipped := compiled_ships hCompiled
+  have hExports :=
+    Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ hCompiled
+  have hSetFrontExported : setFrontierName ∈ artifact.artifact.linked.exports := by
+    rw [hExports.2.2.1]
+    simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
+  refine binaryArtifactRefines_regular_runtime artifact h accepted empty runtime layout regular ?_
+  intro hSame hTables hosts resolved rows decoded d input init _ _
+  exact residentOperations_of_core d hSame hTables resolved runtime hSetFrontExported hShipped installed
+
+-- Preserve the named argument `result` for existing callers.
+set_option linter.unusedVariables false in
+/-- Keep the nonempty-result interface for existing refinement clients. -/
 theorem binaryArtifactRefines_regular_core
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -2236,17 +2276,7 @@ theorem binaryArtifactRefines_regular_core
       (LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches)
       (RelatedStart (binaryHeapRel art))
       (SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry)
-      (binaryModel.Behaves tgt) := by
-  have hCompiled :=
-    (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
-  have hShipped := compiled_ships hCompiled
-  have hExports :=
-    Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ hCompiled
-  have hSetFrontExported : setFrontierName ∈ artifact.artifact.linked.exports := by
-    rw [hExports.2.2.1]
-    simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
-  refine binaryArtifactRefines_regular_runtime artifact h accepted empty runtime layout regular result ?_
-  intro hSame hTables hosts resolved rows decoded d input init _ _
-  exact residentOperations_of_core d hSame hTables resolved runtime hSetFrontExported hShipped installed
+      (binaryModel.Behaves tgt) :=
+  binaryArtifactRefines_regular_core_all artifact h accepted empty runtime layout regular installed
 
 end FirTalos.Linking

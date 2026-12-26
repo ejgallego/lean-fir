@@ -1776,7 +1776,8 @@ private theorem prepare_placed_ops {m : Fir.Wasm.Module}
       | exact .inr (.inr ⟨_, _, rfl⟩)
   · exact .inr (.inr ⟨_, _, _, _, _, rfl⟩)
 
-/-- A single placement supplies both the layout and every installed operation.
+/-- A single placement supplies both the layout and every installed operation
+for a regular entry, including one with an empty result signature.
 Deletion uses the recycling wrapper. The decrement case is the one-step operation. -/
 theorem binaryMeetsContract_regular_placed
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -1789,8 +1790,7 @@ theorem binaryMeetsContract_regular_placed
       ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract binaryModel artifact src tgt := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have rt : RuntimeOnly artifact.artifact.source := fun i hi =>
@@ -1822,7 +1822,7 @@ theorem binaryMeetsContract_regular_placed
   have layout : Layout (prepare artifact.artifact.source) artifact.artifact.linked c ρ :=
     FirTalos.Linker.layout_of_runtime_shape ok empty rt install front shape hUnchRef hFalls
   obtain ⟨rows, decoded, hDec⟩ := compileBinaryArtifact_decodes ok
-  refine binaryMeetsContract_regular_core artifact h accepted empty rt layout regular result ?_
+  refine binaryMeetsContract_regular_core artifact h accepted empty rt layout regular ?_
   intro j l srcImp op q hit found key
   obtain ⟨op', key', one⟩ := ops srcImp (Array.mem_of_getElem? found)
   rw [key] at key'

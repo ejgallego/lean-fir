@@ -722,6 +722,8 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
 
+-- Preserve the named argument `result` for existing callers.
+set_option linter.unusedVariables false in
 /-- Direct consumer connecting `Linker.layout_of_runtime_shape` into
 `ClosedSource.binaryArtifactRefines_regular_runtime`.
 
@@ -773,6 +775,6 @@ theorem binaryArtifactRefines_regular_runtime_of_shape
       source (binaryModel.Behaves tgt) := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have layout := Linker.layout_of_runtime_shape ok empty runtime install front shape unchanged falls
-  exact binaryArtifactRefines_regular_runtime artifact h accepted empty runtime layout regular result
+  exact binaryArtifactRefines_regular_runtime artifact h accepted empty runtime layout regular
 
 end FirTalos.Linking

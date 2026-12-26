@@ -326,8 +326,7 @@ theorem binaryMeetsContract_internal_protocol
   obtain ⟨_, same, _⟩ := EntryLink.compiled ok h empty
   obtain ⟨_, _, _, found, isCode, repr, kept⟩ := internal_entry artifact h accepted same result
   have decls := RuntimeOnly.internal h (by unfold RuntimeOnly; rw [same, bare]; simp)
-  refine ⟨binaryArtifactRefines_internal artifact h accepted bare
-    (hosted_regular_result h accepted found regular isCode repr kept) ?_,
+  refine ⟨binaryArtifactRefines_internal artifact h accepted bare ?_,
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
   exact (decls.regular_contract h src tgt accepted (by rw [same, empty])

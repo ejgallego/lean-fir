@@ -234,7 +234,7 @@ def ResidentOperations (art : BinaryArtifact) (hosted : HostedArtifact)
           HostedExhausted (T.shape j) l q
 
 
-/-- Link an actual closed, non-void instance run. The two artifacts use
+/-- Link an actual closed instance run. The two artifacts use
 the same lowered code after name preparation. The physical export index,
 function row, global separation, cache projection, and the two trap
 policies no longer appear among the linker obligations.
@@ -251,8 +251,7 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     (layout : Linker.Layout (prepare art.source) art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (args : init.args.size = sym.symbolicFunction.params.size)
-    (nonvoid : 0 < sym.symbolicFunction.results.size) :
+    (args : init.args.size = sym.symbolicFunction.params.size) :
     ResidentOperations art hosted code ρ rows hosts tgt init →
     instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
       (binaryHostedInit art rows blocks init) raw →
@@ -263,7 +262,7 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
   have compiledBytes : compileBinary program entries = .ok art.bytes :=
     compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩
   have requested := Binary.CompiledAbi.requested_of_resolved compiledBytes binary
-  obtain ⟨kept, target, localFn, offset, f, row, params, results⟩ :=
+  obtain ⟨kept, target, localFn, offset, f, row, params, _⟩ :=
     requested_entry (code := code) (ρ := ρ) compiled d requested link binary
   have bare := link.empty
   have slots := no_slots link
@@ -280,11 +279,11 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     cases c <;> trivial
   have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
     trace (service_unused (tgt := tgt) safe noFail)
-  have lifted := hostedEntry_binaryRuns (hosted := hosted) (init := init)
+  have lifted := hostedEntry_binaryRuns_all (hosted := hosted) (init := init)
     (tgt := tgt) (out := out) (externals := hostedServices.externals tgt)
     (cache := readInstance hosted input) (observe := hostedServices.observe tgt)
     (c := c) compiled d link.rows layout resolved unsafeTrapFallback_goesWrong related localFn
-    (offset.symm ▸ row) (args.trans params.symm) (results.symm ▸ nonvoid)
+    (offset.symm ▸ row) (args.trans params.symm)
   have compare := lifted kept (by simp [slots]) (by simp [slots]) (by simp [slots])
     ops (fun _ _ _ _ _ _ => by rw [readInstance_empty bare]; rfl)
     replay clean (target.symm ▸ exec)
@@ -412,7 +411,7 @@ theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
     simp only [symbolicFunctionAbi, List.length_map, Array.length_toList] at eq
     rw [← parameterEq, params, ← eq, length, inputs.length, Array.length_toList]
 
-/-- Transfer closed, non-void calls without lazy slots to the binary
+/-- Transfer closed calls without lazy slots to the binary
 model. The simulation premise concerns the initialized hosted machine
 before linking. It retains the result relation for the original closure
 tables. The compiled case below supplies the correspondence of names.
@@ -422,8 +421,7 @@ theorem binaryArtifactRefines_of_hosted
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (link : EntryLink artifact.artifact entry hosted sym)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
-    (nonvoid : 0 < sym.symbolicFunction.results.size) :
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -468,7 +466,7 @@ theorem binaryArtifactRefines_of_hosted
   obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
   have linked := hostedInstance_binaryRuns (tgt := tgt) (init := init) compiled d
     link artifact.exported layout resolved related
-    (args.1.trans (binary_entry_arity compiled link artifact.exported ok)) nonvoid
+    (args.1.trans (binary_entry_arity compiled link artifact.exported ok))
     (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
   exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
 
@@ -480,8 +478,7 @@ theorem binaryArtifactRefines_of_compiled
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (empty : artifact.artifact.source.initializers = #[])
-    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -511,7 +508,7 @@ theorem binaryArtifactRefines_of_compiled
   obtain ⟨link, same, tables⟩ := EntryLink.compiled compiled h empty
   obtain ⟨_, resolved⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, strict⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolved
-  exact binaryArtifactRefines_of_hosted artifact link layout strict nonvoid
+  exact binaryArtifactRefines_of_hosted artifact link layout strict
     (ops same tables hosts strict) (simulation same)
 
 open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
@@ -546,8 +543,7 @@ theorem binaryArtifactRefines_of_hostedRefinement
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (empty : artifact.artifact.source.initializers = #[])
-    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -569,7 +565,7 @@ theorem binaryArtifactRefines_of_hostedRefinement
       (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
       source (binaryModel.Behaves tgt) := by
   intro art legal starts source ops closed T simulation
-  apply binaryArtifactRefines_of_compiled artifact h accepted empty layout nonvoid ops
+  apply binaryArtifactRefines_of_compiled artifact h accepted empty layout ops
   intro same rs dec d input init ok _ blocks start initial b run
   have hostedStart := binaryHostedInit_related artifact h same d start
   have checked : Spec.checkModule .bits32 mod = true := by

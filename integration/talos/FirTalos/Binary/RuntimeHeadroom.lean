@@ -100,7 +100,6 @@ theorem binaryMeetsContract_regular_core
     (runtime : RuntimeOnly artifact.artifact.source)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
     (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ [])
     (installed : ∀ j l srcImp op q,
       (Linker.table (prepare artifact.artifact.source) artifact.artifact.linked code ρ).code j l q →
       artifact.artifact.source.imports[l]? = some srcImp →
@@ -109,8 +108,8 @@ theorem binaryMeetsContract_regular_core
         ((Linker.table (prepare artifact.artifact.source) artifact.artifact.linked code ρ).shape j)
         op q) :
     MeetsContract binaryModel artifact src tgt := by
-  refine ⟨binaryArtifactRefines_regular_core artifact h accepted empty runtime layout regular result installed,
-    runtime_headroom artifact h accepted empty runtime layout regular result ?_,
+  refine ⟨binaryArtifactRefines_regular_core_all artifact h accepted empty runtime layout regular installed,
+    runtime_headroom artifact h accepted empty runtime layout regular ?_,
     binaryModel_validCutIsReal artifact src tgt⟩
   intro same tables hosts resolved rows decoded d input init _ _
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1

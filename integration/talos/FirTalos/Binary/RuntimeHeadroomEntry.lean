@@ -1,6 +1,7 @@
 import FirTalos.Binary.RuntimeHeadroomTail
 import FirTalos.Binary.RuntimeHeadroomGrowth
 import FirTalos.Binary.RuntimeHeadroomStore
+import FirTalos.HostedVoidEntry
 
 /-!
 # Headroom for an initialized regular entry
@@ -56,7 +57,6 @@ theorem entry_bounded {postFn : Wasm.Function}
     (regular : (mod.metaOf entry).initClass = .regular)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
-    (kept : ty ≠ .void)
     (legal : LegalInput mod entry slots src HeapRel HostedAbiMatches abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
@@ -98,11 +98,24 @@ theorem entry_bounded {postFn : Wasm.Function}
     rw [tables]
     exact rel
   let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
-  obtain ⟨st⟩ := mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
-    (art := before) (hosts := hosts) (services := hostedServices)
-    (oracle := oracle) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-    accepted found regular code repr kept mem lowered translated rfl
-    legal.trace legal.args legal.owned world relN args cache imageN
+  have initialSimState : Nonempty (SimStateRel mod entry before
+      (ClosureTables.ofModule before.symbolic) hosts hostedServices oracle tgt
+      (cachedDeclarationNames mod.program) none frame True input init am
+      (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
+      (.lists CallGuard.strict)) := by
+    by_cases hVoid : ty = .void
+    · subst ty
+      exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
+        (art := before) (hosts := hosts) (services := hostedServices)
+        (oracle := oracle) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+        accepted found regular code repr mem lowered translated rfl
+        legal.trace legal.args legal.owned world relN args cache imageN
+    · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
+        (art := before) (hosts := hosts) (services := hostedServices)
+        (oracle := oracle) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+        accepted found regular code repr hVoid mem lowered translated rfl
+        legal.trace legal.args legal.owned world relN args cache imageN
+  obtain ⟨st⟩ := initialSimState
   let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
     (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
     art order order.lowered order.valid layout adapted accepted admissible resolvedN
@@ -150,6 +163,7 @@ open FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Resident.Reuse
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open Headroom
+open private compiled_code_entry from FirTalos.HostedVoidEntry
 
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -166,8 +180,7 @@ theorem runtime_headroom
     (empty : artifact.artifact.source.initializers = #[])
     (runtime : RuntimeOnly artifact.artifact.source)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -191,10 +204,9 @@ theorem runtime_headroom
   have runtimeH : RuntimeOnly h.artifact.symbolic := same.symm ▸ runtime
   have decls := runtimeH.internal h
   have operations := ops same tables hosts resolved rows decoded d input init valid start
-  obtain ⟨_, _, _, found, isCode, repr, kept⟩ := Internal.internal_entry artifact h accepted same result
-  have nonvoid := hosted_regular_result h accepted found regular isCode repr kept
+  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
   have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
-  obtain ⟨live, target, localFn, offset, f, row, params, results⟩ :=
+  obtain ⟨live, target, localFn, offset, f, row, params, _⟩ :=
     requested_entry (code := code) (ρ := ρ) compiled d requested link artifact.exported
   obtain ⟨world, am, state, args⟩ := start
   obtain ⟨blocks, related⟩ := state.heap
@@ -205,9 +217,9 @@ theorem runtime_headroom
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   obtain ⟨bound, _, oracle, host, _, small⟩ := room
   have body := entry_bounded (init := initial) (tgt := tgt) h decls accepted link.empty
-    found regular isCode repr kept valid startH resolved row count bound host.admissible small runtimeH
+    found regular isCode repr valid startH resolved row count bound host.admissible small runtimeH
   have realRow := offset.symm ▸ row
-  have outer := hostedCall_bounded localFn realRow count (results.symm ▸ nonvoid)
+  have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count
     (growing_of_runtime h.artifact.adaptedFromSource resolved runtimeH) body
   exact binary_excludes (init := init) (tgt := tgt) compiled d link layout resolved related
     localFn realRow count operations live outer (target.symm ▸ run) tr w ev rfl

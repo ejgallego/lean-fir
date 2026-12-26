@@ -195,8 +195,7 @@ theorem binaryArtifactRefines_internal
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (bare : artifact.artifact.source.imports = #[])
-    (nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size) :
+    (bare : artifact.artifact.source.imports = #[]) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
@@ -213,7 +212,7 @@ theorem binaryArtifactRefines_internal
   have empty := Linker.no_slots_of_compilation accepted ok bare
   obtain ⟨link, same, _⟩ := EntryLink.compiled ok h empty
   obtain ⟨c, ρ, layout⟩ := Linker.compiled_importless_layout ok link.rows empty bare
-  refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout nonvoid
+  refine binaryArtifactRefines_of_hostedRefinement artifact h accepted empty layout
     ?_ (fun ne => (ne bare).elim) sim
   intro _ _ hosts _ rows _ _ input init _ _
   have noImports : h.artifact.adapted.wasmModule.imports = [] := by
@@ -288,7 +287,6 @@ theorem binaryArtifactRefines_internal_regular
     rw [same]
     exact lower
   apply binaryArtifactRefines_internal artifact h accepted bare
-    (hosted_regular_result h accepted found regular isCode repr kept)
   exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
     h raw accepted noGround admissible found regular isCode repr kept tgt
     (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)).1

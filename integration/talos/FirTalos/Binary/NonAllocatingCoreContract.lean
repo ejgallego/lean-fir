@@ -1249,7 +1249,7 @@ private theorem noCheckedDec_prepare {m : Fir.Wasm.Module}
     obtain ⟨g, memG, rfl⟩ := Array.mem_map.mp mem
     exact noCheckedDec_bnInstructions _ g.body (h g memG)
 
-/-- **Full 3-clause `MeetsContract binaryModel` for regular non-void programs using any
+/-- **Full 3-clause `MeetsContract binaryModel` for regular programs using any
 combination of the 11 non-allocating core `RuntimeOp`s** (ZERO `Layout`, ZERO `CoreOpSpec`,
 ZERO `ResidentOperations` hypotheses!). -/
 theorem binaryMeetsContract_regular_nonAllocating
@@ -1262,8 +1262,7 @@ theorem binaryMeetsContract_regular_nonAllocating
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧ NonAllocatingOps op)
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract binaryModel artifact src tgt := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have rt : RuntimeOnly artifact.artifact.source := fun i hi =>
@@ -1304,7 +1303,7 @@ theorem binaryMeetsContract_regular_nonAllocating
   obtain ⟨rows, decoded, hDec⟩ := decodes_of_encoded hClosed hMem hEnc
     (Fir.Compiler.Contract.compileBinary_size_le
       (Fir.Compiler.Contract.compileBinary_eq_ok_iff.mpr ⟨_, ok, rfl⟩))
-  exact binaryMeetsContract_regular_core artifact h accepted empty rt layout regular result
+  exact binaryMeetsContract_regular_core artifact h accepted empty rt layout regular
     fun j l srcImp op q hit hSrc hKey => by
       obtain ⟨op', hKey', hNonAlloc⟩ := ops srcImp (Array.mem_of_getElem? hSrc)
       rw [hKey] at hKey'
@@ -1323,13 +1322,12 @@ theorem binaryMeetsContract_regular_nonAllocating_noCheckedDec
     (empty : artifact.artifact.source.initializers = #[])
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧ NonAllocatingOps op)
     (noDec : ∀ f ∈ artifact.artifact.source.functions, FirTalos.Linker.NoCheckedDec f.body)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract binaryModel artifact src tgt :=
   binaryMeetsContract_regular_nonAllocating artifact h accepted empty ops
     (fun f hf => FirTalos.Linker.specializeCheckedDecrementFunction_of_noCheckedDec f
       (noCheckedDec_prepare noDec f hf))
-    regular result
+    regular
 
 /-- The subfamily with no `.getTag` import. -/
 theorem binaryMeetsContract_regular_nonAllocating_noGetTag
@@ -1343,12 +1341,11 @@ theorem binaryMeetsContract_regular_nonAllocating_noGetTag
       ∃ op, i.key = .runtime op ∧ NonAllocatingOps op ∧ op ≠ .getTag)
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract binaryModel artifact src tgt :=
   binaryMeetsContract_regular_nonAllocating artifact h accepted empty
     (fun i hi => let ⟨op, hKey, hOp, _⟩ := ops i hi; ⟨op, hKey, hOp⟩)
-    unchanged regular result
+    unchanged regular
 
 end ContractTheorems
 

@@ -314,23 +314,27 @@ open FirTalos.Binary.Endless
 open FirTalos.Binary.BinaryModel
 
 variable {tgt : TargetOracle} {cache : CacheProjection}
-  {m : Wasm.Module} {env : Wasm.HostEnv Host} {init : TargetInit}
-  {k : Nat} {f : Wasm.Function} {a : Wasm.Store Host}
+  {init : TargetInit} {k : Nat} {f : Wasm.Function} {a : Wasm.Store Host}
 
 open private underCall underCall_store time_under from FirTalos.Binary.HostedEntryRuns
 
 /-- Include the outer call and its return sequence in the bound. No trap
 policy is needed on the real run, since its only finite outcome is a return. -/
-theorem hostedCall_bounded
-    (localFn : m.imports[k]? = none)
-    (row : m.funcs[k - m.imports.length]? = some f)
+theorem hostedCall_bounded {reuse : FirTalos.Concrete.Hosting}
+    {hosted : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : resolveHostsIn reuse hosted.symbolic = .ok hosts)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
     (args : init.args.size = f.numParams)
-    (kept : 0 < f.results.length)
-    (grow : Growing m env)
+    (grow : Growing hosted.adapted.wasmModule hosts.env)
     (body : ∀ i, Bounded (atTime
-      (returnMachine cache (hostedServices.trap tgt) m env) (entryFrame a f init) i)) :
+      (returnMachine cache (hostedServices.trap tgt) hosted.adapted.wasmModule hosts.env)
+      (entryFrame a f init) i)) :
     ∀ i, Bounded (atTime
-      (returnMachine cache (hostedServices.trap tgt) m env) (hostedCall k a init) i) := by
+      (returnMachine cache (hostedServices.trap tgt) hosted.adapted.wasmModule hosts.env)
+      (hostedCall k a init) i) := by
+  let m := hosted.adapted.wasmModule
+  let env := hosts.env
   intro i
   cases i with
   | zero =>
@@ -364,10 +368,10 @@ theorem hostedCall_bounded
           exact (hostedServices.failed tgt n st tr w result).symm
         have bodyRunWrong := run_without_fallback
           (fallback' := fun _ st => .goesWrong st.host.runtime.trace) bodyRun unused
-        have callRunWrong := hostedCall_runs (cache := cache)
+        have callRunWrong := hostedCall_runs_adapted (hosted := hosted) (cache := cache)
           (fallback := fun _ st => .goesWrong st.host.runtime.trace)
-          (m := m) (env := env) (init := init) (k := k) (f := f) (a := a)
-          localFn row args kept unsafeTrapFallback_goesWrong bodyRunWrong (by trivial)
+          (init := init) (k := k) (f := f) (a := a)
+          resolved localFn row args unsafeTrapFallback_goesWrong bodyRunWrong (by trivial)
         have callRun := run_without_fallback
           (fallback := fun _ st => .goesWrong st.host.runtime.trace)
           (fallback' := hostedServices.trap tgt) callRunWrong (by

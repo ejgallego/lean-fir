@@ -96,7 +96,9 @@ private theorem time_under (localFn : m.imports[k]? = none)
       exact step_under _ _ at_
 
 private theorem finite_under (bad : UnsafeTrapFallback fallback)
-    (arity : Nat) (pos : 0 < arity) (init : TargetInit)
+    (arity : Nat) (init : TargetInit)
+    (fits : ∀ store vs, s = ⟨store, .halted vs, []⟩ →
+      (readReturn cache store vs).isSafe → vs.length ≤ arity)
     (at_ : atTime (returnMachine cache fallback m env) t (i+1) = .inr (underCall arity init s))
     (last : returnMachine cache fallback m env i s = .inl c) (safe : c.isSafe) :
     ∃ j, atTime (returnMachine cache fallback m env) t j = .inl (afterEntryCall c) := by
@@ -106,13 +108,7 @@ private theorem finite_under (bad : UnsafeTrapFallback fallback)
   repeat' split at last
   all_goals first | (cases last; exact safe.elim) | (cases last; done) | cases last
   · rename_i vs
-    have take : vs.take arity = vs := by
-      cases vs with
-      | nil => exact List.take_nil
-      | cons v tail =>
-        cases tail with
-        | nil => exact List.take_of_length_le pos
-        | cons => exact False.elim safe
+    have take : vs.take arity = vs := List.take_of_length_le (fits store vs rfl safe)
     have same : afterEntryCall (readReturn cache store vs) = readReturn cache store vs := by
       obtain ⟨_, eq⟩ := readReturn_safe_terminates cache safe
       rw [eq]; rfl
@@ -124,12 +120,13 @@ private theorem finite_under (bad : UnsafeTrapFallback fallback)
     rw [atTime_succ, at_, ← trap_under bad safe]
     simp_all only [returnMachine, underCall, targetStepWithTerminal, ↓reduceIte]
 
-/-- Move a safe hosted execution from the function body to the call
-instruction. A nonempty result signature keeps the single returned lane
-that the hosted machine accepts. -/
-theorem hostedCall_runs (localFn : m.imports[k]? = none)
+private theorem hostedCall_runs_of_fits (localFn : m.imports[k]? = none)
     (row : m.funcs[k - m.imports.length]? = some f) (args : init.args.size = f.numParams)
-    (kept : 0 < f.results.length) (bad : UnsafeTrapFallback fallback)
+    (fits : ∀ i store vs,
+      atTime (returnMachine cache fallback m env) (entryFrame a f init) i =
+        .inr ⟨store, .halted vs, []⟩ →
+      (readReturn cache store vs).isSafe → vs.length ≤ f.results.length)
+    (bad : UnsafeTrapFallback fallback)
     (run : TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld (entryFrame a f init) c)
     (safe : c.isSafe) :
     TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld
@@ -146,7 +143,8 @@ theorem hostedCall_runs (localFn : m.imports[k]? = none)
         cases p : atTime (returnMachine cache fallback m env) (entryFrame a f init) j with
         | inl _ => rw [p] at hit; cases hit; exact ih p
         | inr s => rw [p] at hit; exact ⟨j, s, p, hit⟩
-    obtain ⟨_, hit'⟩ := finite_under bad _ kept init (time_under localFn row args at_) last safe
+    obtain ⟨_, hit'⟩ := finite_under bad _ init
+      (fun store vs eq => fits j store vs (eq ▸ at_)) (time_under localFn row args at_) last safe
     exact .finite hit'
   | @infinite states _ path outcome =>
     let shifted : Nat → StructuredWasmState Host
@@ -187,6 +185,43 @@ theorem hostedCall_runs (localFn : m.imports[k]? = none)
       · intro idx
         obtain ⟨j, found⟩ := more idx
         exact ⟨j+1, by rw [tr]; exact found⟩
+
+/-- Move a safe hosted execution from the function body to the call
+instruction. A nonempty result signature keeps the single returned lane
+that the hosted machine accepts. -/
+theorem hostedCall_runs (localFn : m.imports[k]? = none)
+    (row : m.funcs[k - m.imports.length]? = some f) (args : init.args.size = f.numParams)
+    (kept : 0 < f.results.length) (bad : UnsafeTrapFallback fallback)
+    (run : TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld (entryFrame a f init) c)
+    (safe : c.isSafe) :
+    TraceRuns (returnMachine cache fallback m env) hostedTrace hostedWorld
+      (hostedCall k a init) (afterEntryCall c) := by
+  refine hostedCall_runs_of_fits localFn row args ?_ bad run safe
+  intro _ _ vs _ ok
+  cases vs with
+  | nil => exact Nat.zero_le _
+  | cons v tail =>
+    cases tail with
+    | nil => exact kept
+    | cons => exact False.elim ok
+
+/-- A resolved function of an adapted module returns its declared number
+of lanes, including the case where there are none. -/
+theorem hostedCall_runs_adapted {reuse : FirTalos.Concrete.Hosting}
+    {hosted : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : resolveHostsIn reuse hosted.symbolic = .ok hosts)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams)
+    (bad : UnsafeTrapFallback fallback)
+    (run : TraceRuns (returnMachine cache fallback hosted.adapted.wasmModule hosts.env)
+      hostedTrace hostedWorld (entryFrame a f init) c)
+    (safe : c.isSafe) :
+    TraceRuns (returnMachine cache fallback hosted.adapted.wasmModule hosts.env)
+      hostedTrace hostedWorld (hostedCall k a init) (afterEntryCall c) := by
+  refine hostedCall_runs_of_fits localFn row args ?_ bad run safe
+  intro i store vs at_ _
+  exact (halted_length_of_hosted_run (art := hosted) resolved (List.mem_of_getElem? row) at_).symm.le
 
 theorem afterEntryCall_safe (safe : c.isSafe) : (afterEntryCall c).isSafe := by
   cases c <;> exact safe
@@ -257,6 +292,70 @@ outer call, its stack arguments at every step, and the frontier getter and
 setter follow from compilation, decoding, and the input heap relation.
 The linker still has to place the globals and callee, implement the imported
 operations, and preserve the chosen cache projection. -/
+theorem hostedEntry_binaryRuns_all {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {tgt : TargetOracle} {externals : ConcreteExternalImpl}
+    {observe : ConcreteExternalEvent → Option Observed} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    {before : Fir.Wasm.Module}
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (bad : UnsafeTrapFallback fallback)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams) :
+    let n := translated art.linked rows
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table before art.linked code ρ
+    let start := linkedReportFinish art.linked
+    let gs := (m.initialStore : Store Host).globals.globals
+    let R := fun g => HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
+      (closureDescriptors hosted.symbolic) (ReportImage n observe)
+    let input := binaryHostedInit art rows blocks init
+    T.kept k →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    (∀ g, Linker.HeapStart art.linked g →
+      Reading (R g) HostedExhausted start g →
+      Writing (R g) HostedExhausted start g →
+      Allocating n (R g) (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g →
+      ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
+        Operation m n hosts.env (R g) (shows (observer n init)) (ReadableMarked n g)
+          HostedExhausted (T.shape j) l q) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ {a b}, R g a b →
+      ¬ (observer n init).full b → init.state.caches = cache a) →
+    TraceRuns (returnMachine cache fallback m hosts.env) hostedTrace hostedWorld
+      (entryFrame (entryStore hosted input externals) f input) c → c.isSafe →
+    binaryRuns tgt art (T.func k) init out →
+    Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art (T.func k) init)
+      out (projectOutcome observe init.world c) := by
+  intro n m T start gs R input kept globals distinct sep operations caches run safe binary
+  let initial := entryStore hosted input externals
+  obtain ⟨g, hStart, rel⟩ := compiled_hostedStoreRel_start (a₀ := initial)
+    (dispatch := closureDispatch hosted.symbolic) (descriptors := closureDescriptors hosted.symbolic)
+    (observe := observe) (T := T) (init := init) compiled d related
+    rfl rfl rfl rfl rfl rfl globals distinct sep
+  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
+    (cache := cache) (fallback := fallback) (art := hosted) resolved localFn row
+    (by simp [binaryEntryArgs, args])
+  apply afterEntryCall_refines
+  exact hostedStore_binaryRuns (hosted := hosted) d beforeRows layout resolved bad
+    (FrontierExport.compiled compiled d hStart) (operations g hStart) (caches g hStart)
+    (hostedCall_related localFn kept rel init) enough
+    (hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init)
+      resolved localFn row args bad run safe)
+    (afterEntryCall_safe safe) binary
+
+-- Preserve the named argument `nonvoid` for existing callers.
+set_option linter.unusedVariables false in
+/-- The original nonempty-result interface, for clients that know the entry ABI. -/
 theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
     {art : BinaryArtifact} {hosted : HostedArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
@@ -300,21 +399,9 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
       (entryFrame (entryStore hosted input externals) f input) c → c.isSafe →
     binaryRuns tgt art (T.func k) init out →
     Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art (T.func k) init)
-      out (projectOutcome observe init.world c) := by
-  intro n m T start gs R input kept globals distinct sep operations caches run safe binary
-  let initial := entryStore hosted input externals
-  obtain ⟨g, hStart, rel⟩ := compiled_hostedStoreRel_start (a₀ := initial)
-    (dispatch := closureDispatch hosted.symbolic) (descriptors := closureDescriptors hosted.symbolic)
-    (observe := observe) (T := T) (init := init) compiled d related
-    rfl rfl rfl rfl rfl rfl globals distinct sep
-  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
-    (cache := cache) (fallback := fallback) (art := hosted) resolved localFn row
-    (by simp [binaryEntryArgs, args])
-  apply afterEntryCall_refines
-  exact hostedStore_binaryRuns (hosted := hosted) d beforeRows layout resolved bad
-    (FrontierExport.compiled compiled d hStart) (operations g hStart) (caches g hStart)
-    (hostedCall_related localFn kept rel init) enough
-    (hostedCall_runs (a := initial) (init := init) localFn row args nonvoid bad run safe)
-    (afterEntryCall_safe safe) binary
+      out (projectOutcome observe init.world c) :=
+  hostedEntry_binaryRuns_all (hosted := hosted) (init := init) (tgt := tgt) (out := out)
+    (externals := externals) (cache := cache) (observe := observe) (c := c)
+    compiled d beforeRows layout resolved bad related localFn row args
 
 end FirTalos.Linking
