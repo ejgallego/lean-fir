@@ -9,7 +9,9 @@ import FirTalos.Binary.MarkerStays
 The helper that the linker puts in the place of a cache operation calls two other functions: the one that reads the frontier,
 and for an object the one that marks its graph. The first is in every binary as it was generated. The second is not: the linker
 turns a call of the marker to itself at its end into a loop, and the marker has such a call when a closure of the program
-captures an object. So the placed operation asks what the marker of the binary does (`Marking`), not which code it has.
+captures an object. So the placed operation uses what the marker of the binary does (`Marking`), not which code it has. The
+marker marks in every form in which the linker can ship it (`shipped_runs`), and the linker ships it when it replaces the
+cache operation of an object (`MarkerResolved`).
 -/
 
 set_option autoImplicit false
@@ -18,12 +20,12 @@ open Fir.LeanIR
 open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap FirTalos.Concrete FirTalos.HostedSteps FirTalos.Correctness
 open FirTalos.Concrete.ResidentAllocator FirTalos.ExecSteps FirTalos.ResidentMark
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
-open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved Same Ship MarkerShips)
+open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved Same Ship MarkerShips MarkerResolved)
 open Fir.Wasm.Emit (TailCall.rewriteFunction)
 open FirTalos.MarkerLoop (rewritten_same emitted_name mark_loop_kinds loop_runs resets_of_words)
 open FirTalos.TailCallRefinement (wasmLocalInits wasmZeroValue)
 open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
-open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found)
+open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found defined_target instructions_cons)
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction oomFrontierMark)
 open private cacheSetFunction markPersistentFunction markPersistentName objectParam from Fir.Wasm.Emit.ResidentCache
 open private adapted_body_eq cacheSetFunction_fields cacheSetFunction_body_object_adapted cacheSetFunction_body_object_floor_adapted
@@ -95,16 +97,6 @@ theorem cacheSet_moved {ρ : Nat → Nat} {f h : Fir.Wasm.Function} {ordinal : N
 def Marking (out : Fir.Wasm.Module) (n : Wasm.Module) (ds : ClosureDescriptorTable) : Prop :=
   ∀ {tables : ClosureTables} {mark : Nat}, ds = tables.descriptors → FirTalos.callIndex? out (.declaration markPersistentName) = some mark →
     ∀ {st : Store Unit} {s t : MemoryState} {a : Word32}, Marks tables s a t → Visits n {} mark st s a t
-
-/-- A module that has the generated marker marks. -/
-theorem marking_of_generated {out : Fir.Wasm.Module} {n : Wasm.Module} {ds : ClosureDescriptorTable} {mark : Nat}
-    {fm : Fir.Wasm.Function} {gm : Wasm.Function} (closed : n.imports = []) (made : markPersistentFunction ds = .ok fm)
-    (adapted : FirTalos.function out fm = .ok gm) (index : FirTalos.callIndex? out (.declaration markPersistentName) = some mark)
-    (found : n.funcs[mark]? = some gm) : Marking out n ds := by
-  intro tables mark' eq index' st s t a marks
-  cases index.symm.trans index'
-  subst eq
-  exact mark_runs made adapted index (by rw [closed]; rfl) (by rw [closed]; exact found) marks
 
 /-- The generated helper does what `Stores` asks for when the function that it calls for the graph marks. This is
 `stores_of_emitted` without the code of the marker. -/
@@ -185,52 +177,6 @@ theorem stores_of_visits {sm : Fir.Wasm.Module} {tables : ClosureTables} {n : Wa
       hResults, Wasm.Function.numParams, hParams, List.take_succ_cons, List.drop_succ_cons]
     exact ⟨rfl, mem', rfl, held⟩
 
-/-! ## The placed operation -/
-
-/-- **The cache operation of every compiled binary, for a constant that is an object.** The linker puts the call of a generated
-helper in its place. Of the module there remain to be shown that its marker marks (`marker`) and that the relation leaves the
-floor of the helper free (`floating`). -/
-theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rs : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
-    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
-    {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
-    {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full : Store Unit → Prop} {z : Shape} {j k start g : Nat} {imp : ImportDecl} {name : Name} {kind : AbiKind}
-    {q : Wasm.Program} (object : kind.isObjectLike = true) (heap : HeapStart art.linked g)
-    (writing : Writing R HostedExhausted start g) (recording : Recording R)
-    (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
-    (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
-    (marker : Marking art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rs) art.source.closureDescriptors)
-    (floating : ∀ {x ordinal : Nat} {h : Fir.Wasm.Function}, h ∈ art.linked.functions →
-      cacheSetFunction ordinal (.cacheSet name kind) (some x) = .ok h → Floating R (some x))
-    (target : FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k)
-    (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
-    (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind))) :
-    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q := by
-  have r := decoded_rows d
-  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, _, made, _⟩, found, moved⟩ :=
-    operation_hit r d.closed resolved ⟨name, kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
-  cases eq
-  have made := cacheSet_moved moved made
-  obtain ⟨gf, here, adapted⟩ := r.row i e found
-  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
-  obtain ⟨mark, callMark⟩ : ∃ mark, FirTalos.callIndex? art.linked (.declaration markPersistentName) = some mark := by
-    have code := adapted
-    unfold FirTalos.function at code
-    obtain ⟨p, code, _⟩ := FirTalos.Linker.bind_ok code
-    refine targets_found _ _ _ code _ ?_
-    rw [(cacheSetFunction_fields made).2.2.2.2]
-    cases floor <;> simp [object, targets, targetsOne]
-  obtain ⟨front, gFront, callFront, adaptedFront, foundFront⟩ := frontier_installed success r d.closed heap
-  refine operation_cacheSet_object_linked (floor := floor.map ρ) object writing recording ?_ low (fun rel => table rel) ?_ empty
-    (FirTalos.Binary.BinaryModel.translated_emitted d) here imported one host
-  · cases floor with
-    | none => exact ⟨fun _ h => (nomatch h), fun _ rel => rel⟩
-    | some x => exact floating (Array.mem_of_getElem? found) made
-  · intro tables eq
-    exact stores_of_visits object made adapted here empty callMark (marker eq callMark) fun _ => ⟨callFront, adaptedFront, foundFront⟩
-
 /-! ## The marker as it ships -/
 
 /-- The adapter's function for a body that it reads. -/
@@ -247,7 +193,7 @@ theorem function_of_body {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {b : Was
   exact ⟨tf, made, whole⟩
 
 /-- What ships has the signature of the function, and locals of the same types. -/
-theorem Ship.signature {f e : Fir.Wasm.Function} (ships : Ship f e) :
+theorem ship_signature {f e : Fir.Wasm.Function} (ships : Ship f e) :
     e.name = f.name ∧ e.params = f.params ∧ e.results = f.results ∧ Linker.slots e.locals = Linker.slots f.locals := by
   rcases ships with same | ⟨f', one, two⟩
   · exact ⟨same.name, same.params, same.results, same.locals⟩
@@ -296,7 +242,7 @@ theorem shipped_runs {host : Type} {module : Wasm.Module} {env : HostEnv host} {
     (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
     (notImport : module.imports[self]? = none) (found : module.funcs[self - module.imports.length]? = some te)
     (marks : Marks tables s a t) : Visits module env self st s a t := by
-  obtain ⟨_, sameParams, sameResults, sameLocals⟩ := Ship.signature ships
+  obtain ⟨_, sameParams, sameResults, sameLocals⟩ := ship_signature ships
   rcases ships with same | ⟨f', one, two⟩
   · exact same_runs emitted same adapted call notImport found marks
   cases tail : containsDirectSelfTailCall f' f'.body with
@@ -344,26 +290,97 @@ theorem marking_of_ships {out : Fir.Wasm.Module} {n : Wasm.Module} {ds : Closure
   subst eq
   exact shipped_runs made ship adapted index (by rw [empty]; rfl) (by rw [empty]; exact here) marks
 
-/-- `operation_cacheSet_object_placed` with the code of the marker in place of what it does. -/
-theorem operation_cacheSet_object_shipped {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+/-! ## The placed operation -/
+
+/-- A row of the table of a module without imports is not the call of an operation. -/
+theorem hit_replaced {s out : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (closed : out.imports = #[])
+    {op : RuntimeOp} {j k : Nat} {q : Wasm.Program} (target : FirTalos.callIndex? s (.runtime op) = some k)
+    (hit : (FirTalos.Linker.table s out c ρ).code j k q) : c (.runtime op) ≠ [.call (.runtime op)] := by
+  intro same
+  obtain ⟨_, g, t, L, _, _, _, index, _, code⟩ := hit
+  cases target_operation target index
+  rw [same] at code
+  simp only [regl, reglOne] at code
+  obtain ⟨a, as, one, _, rfl⟩ := instructions_cons code
+  rw [FirTalos.instruction] at one
+  split at one
+  · next i there => simp [FirTalos.callIndex?, FirTalos.findImportTarget?, closed] at there
+  · cases one
+
+/-- **The marker is in every compiled binary that stores an object constant**, in a form in which the linker ships it: a row
+of the table for the cache operation of an object is the call of a helper, and the helper calls the marker. -/
+theorem marker_shipped {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     {rs : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
     (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
     {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
+    (marked : MarkerResolved art.linked c) {j k : Nat} {name : Name} {kind : AbiKind} {q : Wasm.Program}
+    (object : kind.isObjectLike = true) (target : FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k)
+    (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q) : MarkerShips art.linked art.source.closureDescriptors := by
+  have r := decoded_rows d
+  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, _, made, _⟩, found, moved⟩ :=
+    operation_hit r d.closed resolved ⟨name, kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
+  cases eq
+  have made := cacheSet_moved moved made
+  obtain ⟨gf, _, adapted⟩ := r.row i e found
+  obtain ⟨mark, callMark⟩ : ∃ mark, FirTalos.callIndex? art.linked (.declaration markPersistentName) = some mark := by
+    have code := adapted
+    unfold FirTalos.function at code
+    obtain ⟨p, code, _⟩ := FirTalos.Linker.bind_ok code
+    refine targets_found _ _ _ code _ ?_
+    rw [(cacheSetFunction_fields made).2.2.2.2]
+    cases floor <;> simp [object, targets, targetsOne]
+  obtain ⟨n, lt, eq, _⟩ := defined_target callMark (by simp [d.closed])
+  injection eq with named
+  rcases marked (.cacheSet name kind) object with same | ships
+  · exact absurd same (hit_replaced d.closed target hit)
+  · rw [← (FirTalos.Binary.ClosureTables.compiled success).1]
+    exact ships ⟨_, Array.getElem_mem lt, named.symm⟩
+
+/-- **The cache operation of every compiled binary, for a constant that is an object.** The linker puts the call of a generated
+helper in its place, and the helper calls the marker that the linker ships. `marked` is not a premise about the program:
+`link_counts_caches_marked` gives it together with `resolved`, for the same code `c`. Of the module there remains to be shown
+that the relation leaves the floor of the helper free (`floating`). -/
+theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rs : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
+    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
+    {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
+    (marked : MarkerResolved art.linked c)
     {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
     {full : Store Unit → Prop} {z : Shape} {j k start g : Nat} {imp : ImportDecl} {name : Name} {kind : AbiKind}
     {q : Wasm.Program} (object : kind.isObjectLike = true) (heap : HeapStart art.linked g)
     (writing : Writing R HostedExhausted start g) (recording : Recording R)
     (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
     (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
-    (ships : MarkerShips art.linked art.source.closureDescriptors)
     (floating : ∀ {x ordinal : Nat} {h : Fir.Wasm.Function}, h ∈ art.linked.functions →
       cacheSetFunction ordinal (.cacheSet name kind) (some x) = .ok h → Floating R (some x))
     (target : FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k)
     (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
     (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
     (host : env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind))) :
-    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q :=
-  operation_cacheSet_object_placed success d resolved object heap writing recording low table
-    (marking_of_ships (decoded_rows d) d.closed ships) floating target hit imported one host
+    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q := by
+  have r := decoded_rows d
+  have marker : Marking art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rs) art.source.closureDescriptors :=
+    marking_of_ships r d.closed (marker_shipped success d resolved marked object target hit)
+  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, _, made, _⟩, found, moved⟩ :=
+    operation_hit r d.closed resolved ⟨name, kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
+  cases eq
+  have made := cacheSet_moved moved made
+  obtain ⟨gf, here, adapted⟩ := r.row i e found
+  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
+  obtain ⟨mark, callMark⟩ : ∃ mark, FirTalos.callIndex? art.linked (.declaration markPersistentName) = some mark := by
+    have code := adapted
+    unfold FirTalos.function at code
+    obtain ⟨p, code, _⟩ := FirTalos.Linker.bind_ok code
+    refine targets_found _ _ _ code _ ?_
+    rw [(cacheSetFunction_fields made).2.2.2.2]
+    cases floor <;> simp [object, targets, targetsOne]
+  obtain ⟨front, gFront, callFront, adaptedFront, foundFront⟩ := frontier_installed success r d.closed heap
+  refine operation_cacheSet_object_linked (floor := floor.map ρ) object writing recording ?_ low (fun rel => table rel) ?_ empty
+    (FirTalos.Binary.BinaryModel.translated_emitted d) here imported one host
+  · cases floor with
+    | none => exact ⟨fun _ h => (nomatch h), fun _ rel => rel⟩
+    | some x => exact floating (Array.mem_of_getElem? found) made
+  · intro tables eq
+    exact stores_of_visits object made adapted here empty callMark (marker eq callMark) fun _ => ⟨callFront, adaptedFront, foundFront⟩
 
 end FirTalos.Linking
