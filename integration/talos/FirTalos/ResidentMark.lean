@@ -673,22 +673,14 @@ theorem classify_shape (a : Word32) : match a.classify with
     exact ⟨zero, odd, low⟩
   · simp [zero, odd, low]
 
-/-- Every recorded marking is what the emitted function does. -/
-theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {self : Nat} {tables : ClosureTables}
+/-- Every recorded marking is what a function with the generated body does, whatever follows that body. -/
+theorem generated_runs {tf : Wasm.Function} {self : Nat} {tables : ClosureTables} {dead after : Wasm.Program}
     {s t : MemoryState} {a : Word32}
-    (emitted : markPersistentFunction tables.descriptors = .ok f)
-    (adapted : FirTalos.function sm f = .ok tf)
-    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
-    (notImport : module.imports[self]? = none)
-    (found : module.funcs[self - module.imports.length]? = some tf)
+    (notImport : module.imports[self]? = none) (found : module.funcs[self - module.imports.length]? = some tf)
+    (params : tf.params.length = 1) (results : tf.results.length = 0)
+    (locals_ : tf.locals.map Wasm.ValueType.zero = List.replicate 10 (.i32 0))
+    (body : tf.body = markProgram self tables.descriptors.toList dead ++ after)
     (marks : Marks tables s a t) : Visits module env self st s a t := by
-  obtain ⟨dead, body⟩ := mark_adapted emitted adapted call
-  obtain ⟨_, _, _, _, p, r, l⟩ := emitted_shape emitted
-  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
-  have params : tf.params.length = 1 := by rw [paramsEq]; simpa using p
-  have results : tf.results.length = 0 := by rw [resultsEq]; simpa using r
-  have locals_ : tf.locals.map Wasm.ValueType.zero = List.replicate 10 (.i32 0) := by
-    rw [localsEq, show f.locals.toList.map _ = (f.locals.toList.map (·.2)).map _ from (List.map_map ..).symm, l]; rfl
   -- enter the function, and treat the odd and the zero words
   have enter (s : MemoryState) (a : Word32) (t : MemoryState)
       (small : a.value % 2 = 1 ∨ a.value = 0 → s = t)
@@ -860,6 +852,24 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
     rw [ite_eq_right (by unfold headerBytes wasmPageBytes at bound; omega),
       ite_eq_right (by unfold headerBytes wasmPageBytes at bound; omega)]
     exact wp_children slots reads visits bound marker rel' done
+
+/-- Every recorded marking is what the emitted function does. -/
+theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {self : Nat} {tables : ClosureTables}
+    {s t : MemoryState} {a : Word32}
+    (emitted : markPersistentFunction tables.descriptors = .ok f)
+    (adapted : FirTalos.function sm f = .ok tf)
+    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
+    (notImport : module.imports[self]? = none)
+    (found : module.funcs[self - module.imports.length]? = some tf)
+    (marks : Marks tables s a t) : Visits module env self st s a t := by
+  obtain ⟨dead, body⟩ := mark_adapted emitted adapted call
+  obtain ⟨_, _, _, _, p, r, l⟩ := emitted_shape emitted
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  have params : tf.params.length = 1 := by rw [paramsEq]; simpa using p
+  have results : tf.results.length = 0 := by rw [resultsEq]; simpa using r
+  have locals_ : tf.locals.map Wasm.ValueType.zero = List.replicate 10 (.i32 0) := by
+    rw [localsEq, show f.locals.toList.map _ = (f.locals.toList.map (·.2)).map _ from (List.map_map ..).symm, l]; rfl
+  exact generated_runs notImport found params results locals_ body marks
 
 /-- Marking a constant's value: when the source marks `v` and everything
 reachable from it, the emitted function returns nothing and leaves a memory

@@ -19,7 +19,7 @@ open FirTalos.Concrete.ResidentAllocator FirTalos.ExecSteps FirTalos.ResidentMar
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
 open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved Same)
 open Fir.Wasm.Emit (TailCall.rewriteFunction)
-open FirTalos.MarkerLoop (rewritten_same rewritten_body emitted_name mark_loop loop_runs generated_runs resets_of_uint32)
+open FirTalos.MarkerLoop (rewritten_same rewritten_body emitted_name mark_loop loop_runs resets_of_uint32)
 open FirTalos.TailCallRefinement (wasmLocalInits)
 open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
 open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found)
