@@ -1950,10 +1950,9 @@ theorem placed_front_operations
     roomOperationsAt_of_core dec rt resolved ok names metadata.2.1 metadata.2.2
       separate setter (compiled_ships compiled) installed⟩
 
-/-- Placement establishes headroom for every regular result signature after
-decrement specialization. Refinement uses the nonempty result premise of
-`binaryArtifactRefines_regular_runtime_front`. Both conclusions use the same
-installed operations. -/
+/-- Placement establishes headroom for every regular entry after decrement
+specialization. Refinement handles valued and void results. Both conclusions
+use the same installed operations. -/
 theorem binary_regular_placed_front
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -1988,7 +1987,7 @@ theorem binary_regular_placed_front
             (entryFrame (entryStore h.artifact initial (hostedServices.externals tgt)) w initial) f) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
       (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) ∧
-    ((artifact.abi : HostedAbi).results ≠ [] → MeetsContract binaryModel artifact src tgt) := by
+    MeetsContract binaryModel artifact src tgt := by
   intro art policy base legal starts adaptBase adaptPost tagged
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have rt : RuntimeOnly artifact.artifact.source := fun i hi =>
@@ -2014,9 +2013,9 @@ theorem binary_regular_placed_front
     ⟨aBase, adapted⟩ adaptPost tagged (by
       intro rewritten hosted hosts same _ resolved rows decoded dec input init _ _
       exact (operations rewritten hosted hosts same resolved rows decoded dec init).2)
-  refine ⟨room, fun result => ⟨?_, room, binaryModel_validCutIsReal artifact src tgt⟩⟩
+  refine ⟨room, ?_, room, binaryModel_validCutIsReal artifact src tgt⟩
   refine binaryArtifactRefines_regular_runtime_front (src := src) (tgt := tgt)
-    artifact h accepted empty rt install front shape hFalls regular result
+    artifact h accepted empty rt install front shape hFalls regular
     ⟨aBase, adapted⟩ adaptPost tagged ?_
   intro rewritten hosted hosts base' source' before same _ resolved rows decoded dec input init _ _
   exact (operations rewritten hosted hosts same resolved rows decoded dec init).1

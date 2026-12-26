@@ -790,7 +790,7 @@ theorem binary_regular_placed_front_with_unemitted
             (entryFrame (entryStore h.artifact initial (hostedServices.externals tgt)) w initial) f) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
       (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) ∧
-    ((artifact.abi : HostedAbi).results ≠ [] → MeetsContract binaryModel artifact src tgt) := by
+    MeetsContract binaryModel artifact src tgt := by
   intro art policy base legal starts adaptBase adaptPost tagged
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have rt : RuntimeOnly artifact.artifact.source := fun i hi =>
@@ -816,9 +816,9 @@ theorem binary_regular_placed_front_with_unemitted
     ⟨aBase, adapted⟩ adaptPost tagged (by
       intro rewritten hosted hosts same _ resolved rows decoded dec input init _ _
       exact (operations rewritten hosted hosts same resolved rows decoded dec init).2)
-  refine ⟨room, fun result => ⟨?_, room, binaryModel_validCutIsReal artifact src tgt⟩⟩
+  refine ⟨room, ?_, room, binaryModel_validCutIsReal artifact src tgt⟩
   refine binaryArtifactRefines_regular_runtime_front (src := src) (tgt := tgt)
-    artifact h accepted empty rt install front shape hFalls regular result
+    artifact h accepted empty rt install front shape hFalls regular
     ⟨aBase, adapted⟩ adaptPost tagged ?_
   intro rewritten hosted hosts base' source' before same _ resolved rows decoded dec input init _ _
   exact (operations rewritten hosted hosts same resolved rows decoded dec init).1
@@ -929,7 +929,7 @@ theorem binary_regular_placed_front_with_resetReuse
             (entryFrame (entryStore h.artifact initial (hostedServices.externals tgt)) w initial) f) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
       (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) ∧
-    ((artifact.abi : HostedAbi).results ≠ [] → MeetsContract binaryModel artifact src tgt) :=
+    MeetsContract binaryModel artifact src tgt :=
   binary_regular_placed_front_with_unemitted artifact h accepted empty
     (fun i hi =>
       let ⟨op, key, one⟩ := ops i hi

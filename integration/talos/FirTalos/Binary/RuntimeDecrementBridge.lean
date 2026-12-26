@@ -2519,8 +2519,7 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
                (BinaryNames.reference artifact.artifact.source)).functions.map
                fun f => (TailCall.rewriteFunction f).1 })
     (hLayout : Linker.Layout s₁ artifact.artifact.linked code ρLoc)
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     let art := artifact.artifact
     let srcBase := srcFrontBase policy art.source
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
@@ -2569,11 +2568,8 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
     typedExportLookup artifact.compiled).1
   obtain ⟨link, same, _⟩ := EntryLink.compiled compiled h empty
   have decls := RuntimeOnly.internal h (by rw [same]; exact runtime)
-  obtain ⟨_, _, _, found, isCode, repr, kept⟩ := Internal.internal_entry artifact h accepted same result
-  have nonvoid : 0 < h.exportSymbol.symbolicFunction.results.size :=
-    hosted_regular_result h accepted found regular isCode repr kept
-  have hostedSim := (decls.regular_contract h src tgt accepted (by rw [same, empty])
-    found regular isCode repr kept).1
+  have hostedSim := (decls.regular_entry_contract h src tgt accepted
+    (by rw [same, empty]) regular).1
   obtain ⟨rs, decoded, dDec⟩ := compileBinaryArtifact_decodes compiled
   obtain ⟨low, hLow, _, hSep⟩ := Renaming.compiled_separate compiled
   have hLowEq : low = art.source := Except.ok.inj (hLow.symm.trans (compileBinaryArtifact_source compiled))
@@ -2863,8 +2859,9 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
       (hOps₁ g hStart)
       (fun _ _ => by rw [readInstance_empty hSrc₁Meta.1]; rfl)
       (hostedCall_related localFnK keptK hRel0 init) hEnough
-      (hostedCall_runs (a := store₀) (init := init) localFnK (offsetK.symm ▸ rowK)
-        (hArity.trans paramsK.symm) (resultsK.symm ▸ nonvoid) unsafeTrapFallback_goesWrong trace2 safe2)
+      (hostedCall_runs_adapted (hosted := hosted₁) hRes₁ localFnK
+        (offsetK.symm ▸ rowK) (hArity.trans paramsK.symm)
+        unsafeTrapFallback_goesWrong trace2 safe2)
       (afterEntryCall_safe safe2) (targetK.symm ▸ binary)
   rw [targetK] at lifted
   -- Step 4: transfer `Behavior.Refines` backwards `c2 → c1 → c0` and compose with `replay`
@@ -2915,8 +2912,7 @@ theorem binaryArtifactRefines_regular_runtime_front
       (∃ i ∈ (Linker.frontUserBase (Linker.artifactFrontPolicy artifact.artifact entries) pMod
         (BinaryNames.prepare artifact.artifact.source)).imports, i.key = .runtime op) →
       Linker.Falls (code (.runtime op)) ∧ code (.runtime op) ≠ [])
-    (regular : (mod.metaOf entry).initClass = .regular)
-    (result : (artifact.abi : HostedAbi).results ≠ []) :
+    (regular : (mod.metaOf entry).initClass = .regular) :
     let art := artifact.artifact
     let policy := Linker.artifactFrontPolicy art entries
     let srcBase := srcFrontBase policy art.source
@@ -2987,6 +2983,6 @@ theorem binaryArtifactRefines_regular_runtime_front
   rw [hBaseEq] at hS₁Cases
   exact binaryArtifactRefines_regular_runtime_front_core
     (policy := Linker.artifactFrontPolicy artifact.artifact entries)
-    artifact h accepted empty runtime hS₁Cases hLayout regular result
+    artifact h accepted empty runtime hS₁Cases hLayout regular
 
 end FirTalos.Binary.RuntimeDecrementBridge
