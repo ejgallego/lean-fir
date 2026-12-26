@@ -689,4 +689,122 @@ theorem compiled_hostedStoreRel_start {program : Fir.LeanIR.ImpureProgram}
   exact ⟨k, hStart, binaryInitialStore_hostedStoreRel d setter hStart.data hStart.memory related
     hHeap hWorld hTrace hDispatch hDescriptors hNoFailure hGlobals hDistinct (hSep k hStart)⟩
 
+/-! ## 4. The warm start -/
+
+open private initializeCacheSlots initializeCacheSlot initializationFailure from FirTalos.HostedCacheState
+
+private theorem initializeCacheSlots_failed (caches : List (Name × ConcreteValue)) :
+    ∀ (declarations : List (Name × AbiKind)) (store : Store Host) (index : Nat), store.host.failure?.isSome = true →
+      initializeCacheSlots store declarations caches index = store
+  | [], _, _, _ => rfl
+  | (_, _) :: _, _, _, failed => by rw [initializeCacheSlots, ite_eq_left failed]
+
+/-- An initialization that does not fail puts the caches in the slots of the declared constants, as `installSlots`
+does, and changes besides only the host's record of the constants. -/
+theorem initializeCacheSlots_installed (caches : List (Name × ConcreteValue)) :
+    ∀ (declarations : List (Name × AbiKind)) (store : Store Host) (index : Nat),
+      (initializeCacheSlots store declarations caches index).host.failure? = none →
+      ∃ record, initializeCacheSlots store declarations caches index =
+        { store with
+          globals := ⟨installSlots caches (declarations.map Prod.fst) index store.globals.globals⟩
+          host := { store.host with runtime := { store.host.runtime with globals := record } } }
+  | [], store, _, _ => ⟨store.host.runtime.globals, rfl⟩
+  | (name, kind) :: rest, store, index, clean => by
+    rw [initializeCacheSlots] at clean ⊢
+    split at clean
+    · next failed => rw [clean] at failed; cases failed
+    · next ok =>
+      rw [ite_eq_right ok]
+      dsimp only at clean ⊢
+      obtain ⟨record, eq⟩ := initializeCacheSlots_installed caches rest _ _ clean
+      rw [eq]
+      simp only [List.map_cons, installSlots]
+      cases found : caches.lookup name with
+      | none => exact ⟨record, rfl⟩
+      | some value =>
+        rw [found] at clean
+        dsimp only at clean ⊢
+        unfold initializeCacheSlot at clean ⊢
+        dsimp only at clean ⊢
+        split at clean
+        · rw [initializeCacheSlots_failed _ _ _ _ rfl] at clean; cases clean
+        · split at clean
+          · rw [initializeCacheSlots_failed _ _ _ _ rfl] at clean; cases clean
+          · next lane _ globals written =>
+            exact ⟨record, rfl⟩
+
+/-- A hosted start that does not fail is the start with empty slots, with the caches installed. -/
+theorem initializeInstance_installed {art : HostedArtifact} {init : TargetInit} {externals : ConcreteExternalImpl}
+    (ready : (initializeInstance art init externals).host.failure? = none) :
+    ∃ record, initializeInstance art init externals =
+      { entryStore art init externals with
+        globals := ⟨installSlots init.state.caches ((cacheDeclarations art.symbolic).map Prod.fst) 0
+          (entryStore art init externals).globals.globals⟩
+        host := { (entryStore art init externals).host with
+          runtime := { (entryStore art init externals).host.runtime with globals := record } } } :=
+  initializeCacheSlots_installed _ _ _ _ ready
+
+/-- A hosted start has as many globals as the module. -/
+theorem initializeInstance_globals_length {art : HostedArtifact} {init : TargetInit} {externals : ConcreteExternalImpl}
+    (ready : (initializeInstance art init externals).host.failure? = none) :
+    (initializeInstance art init externals).globals.globals.length =
+      (art.adapted.wasmModule.initialStore : Store Host).globals.globals.length := by
+  obtain ⟨record, eq⟩ := initializeInstance_installed ready
+  rw [eq]
+  exact installSlots_length ..
+
+/-- The hosted module has the two globals of each of its constants. -/
+theorem hosted_slots_range (hosted : HostedArtifact) :
+    2 * (cacheDeclarations hosted.symbolic).length ≤
+      (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length := by
+  have valid := FirTalos.Correctness.adapt_source_valid hosted.adaptedFromSource
+  obtain ⟨_, _, layout⟩ := adapt_preserves_module_layout hosted.adaptedFromSource
+  have kinds := cacheGlobalKinds_size valid
+  have declared : (cacheDeclarations hosted.symbolic).length ≤ hosted.symbolic.initializers.size := by
+    unfold cacheDeclarations
+    exact (List.length_filterMap_le _ _).trans (Nat.le_of_eq (Array.length_toList ..))
+  rw [layout]
+  simp only [Wasm.Module.initialStore, globalDecls, List.length_map, List.length_append, Array.length_toList]
+  omega
+
+/-- **The warm start.** The hosted instance with the caller's caches in the slots of its constants is related to the
+binary with the same caches in its own slots. The premises on the globals are those of the start with empty slots.
+`places` says where the slots are. -/
+theorem compiled_hostedStoreRel_warm {program : Fir.LeanIR.ImpureProgram}
+    {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init input : TargetInit} {T : Table} {externals : ConcreteExternalImpl} {slots : List Name}
+    {observe : ConcreteExternalEvent → Option Observed}
+    (ok : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (hHeap : input.state.mem =
+      sanitizeStartHeap (linkedReportFinish art.linked) blocks init.state.mem
+        (binaryInitialStore (translated art.linked rows) [] init).mem.pages)
+    (hWorld : input.world = init.world) (hCaches : input.state.caches = init.state.caches)
+    (ready : (initializeInstance hosted input externals).host.failure? = none)
+    (places : SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) slots)
+    (hGlobals : ∀ i v, T.live i → (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
+    (hDistinct : ∀ i j, T.live i → T.live j →
+      i < (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length →
+      j < (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length →
+      T.global i = T.global j → i = j)
+    (hSep : ∀ k, HeapStart art.linked k → ∀ i, T.live i →
+      i < (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length → T.global i ≠ k) :
+    ∃ k, HeapStart art.linked k ∧
+      HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
+        init.world (closureDispatch hosted.symbolic) (closureDescriptors hosted.symbolic)
+        (ReportImage (translated art.linked rows) observe)
+        (initializeInstance hosted input externals) (binaryInitialStore (translated art.linked rows) slots init) := by
+  obtain ⟨k, hStart, rel⟩ := compiled_hostedStoreRel_start (a₀ := entryStore hosted input externals)
+    (dispatch := closureDispatch hosted.symbolic) (descriptors := closureDescriptors hosted.symbolic)
+    (observe := observe) (T := T) (init := init) ok d related
+    (by rw [← hHeap]; rfl) hWorld rfl rfl rfl rfl hGlobals hDistinct hSep
+  obtain ⟨record, eq⟩ := initializeInstance_installed ready
+  refine ⟨k, hStart, ?_⟩
+  rw [binaryInitialStore_installed, eq, ← hCaches]
+  exact hostedStoreRel_installed rel places (by rw [List.length_map]; exact hosted_slots_range hosted) rfl rfl rfl rfl rfl rfl rfl
+
 end FirTalos.Linking

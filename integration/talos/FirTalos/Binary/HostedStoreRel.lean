@@ -498,4 +498,193 @@ theorem hostedStoreRel_reportImage_nonempty (observe : ConcreteExternalEvent →
       subst i; exact h
   exact ⟨a, b, rel, rfl, fun v => hostedStoreRel_globalSet 0 v trivial rel (old := .i32 0) rfl⟩
 
+open Lean
+
+/-! ## Slots of constants on both sides -/
+
+/-- Where the slots of the declared constants are. Constant `i` has the globals `2 * i` and `2 * i + 1`. If one of them is
+live, the constant is a slot of the linked module, both are live, and they are the globals of that slot. Every slot of the
+linked module is the slot of a declared constant in this way. -/
+structure SlotPlaces (T : Table) (declared slots : List Name) : Prop where
+  place : ∀ {i : Nat} {name : Name}, declared[i]? = some name → T.live (2 * i) ∨ T.live (2 * i + 1) →
+    ∃ j, slots[j]? = some name ∧ T.live (2 * i) ∧ T.live (2 * i + 1) ∧
+      T.global (2 * i) = 2 * j ∧ T.global (2 * i + 1) = 2 * j + 1
+  slot : ∀ {j : Nat} {name : Name}, slots[j]? = some name →
+    ∃ i, declared[i]? = some name ∧ T.live (2 * i) ∧ T.live (2 * i + 1) ∧
+      T.global (2 * i) = 2 * j ∧ T.global (2 * i + 1) = 2 * j + 1
+
+/-- The places from the membership form: a declared constant is a slot exactly when its globals are live, and then they
+are the globals of one slot with its name. The slots are declared, each once. -/
+theorem SlotPlaces.of_live {T : Table} {declared slots : List Name}
+    (live : ∀ {i : Nat} {name : Name}, declared[i]? = some name →
+      (name ∈ slots ↔ T.live (2 * i)) ∧ (name ∈ slots ↔ T.live (2 * i + 1)) ∧
+      (name ∈ slots → ∃ j, slots[j]? = some name ∧ T.global (2 * i) = 2 * j ∧ T.global (2 * i + 1) = 2 * j + 1))
+    (sub : ∀ name ∈ slots, name ∈ declared) (distinct : slots.Nodup) : SlotPlaces T declared slots where
+  place at_ alive := by
+    obtain ⟨one, two, place⟩ := live at_
+    have slot := alive.elim one.mpr two.mpr
+    obtain ⟨j, atJ, flag, value⟩ := place slot
+    exact ⟨j, atJ, one.mp slot, two.mp slot, flag, value⟩
+  slot {j name} atJ := by
+    have slot : name ∈ slots := List.mem_of_getElem? atJ
+    obtain ⟨i, hi, at_⟩ := List.getElem_of_mem (sub name slot)
+    obtain ⟨one, two, place⟩ := live (List.getElem?_eq_some_iff.mpr ⟨hi, at_⟩)
+    obtain ⟨j', atJ', flag, value⟩ := place slot
+    obtain ⟨hj, eqJ⟩ := List.getElem?_eq_some_iff.mp atJ
+    obtain ⟨hj', eqJ'⟩ := List.getElem?_eq_some_iff.mp atJ'
+    obtain rfl : j' = j := (List.Nodup.getElem_inj_iff distinct).mp (eqJ'.trans eqJ.symm)
+    exact ⟨i, List.getElem?_eq_some_iff.mpr ⟨hi, at_⟩, one.mp slot, two.mp slot, flag, value⟩
+
+/-- A slot without a value keeps its two globals. -/
+theorem installSlots_cold_at (caches : List (Name × ConcreteValue)) : ∀ (slots : List Name) (index : Nat)
+    (globals : List Wasm.Value) (i : Nat) (name : Name), slots[i]? = some name → caches.lookup name = none →
+    (installSlots caches slots index globals)[2 * (index + i)]? = globals[2 * (index + i)]? ∧
+    (installSlots caches slots index globals)[2 * (index + i) + 1]? = globals[2 * (index + i) + 1]?
+  | [], _, _, _, _, at_, _ => by cases at_
+  | head :: rest, index, globals, 0, name, at_, cold => by
+    cases at_
+    simp only [Nat.add_zero]
+    rw [installSlots, installSlots_other _ _ _ _ (.inl (by omega)), installSlots_other _ _ _ _ (.inl (by omega)), cold]
+    exact ⟨rfl, rfl⟩
+  | head :: rest, index, globals, i + 1, name, at_, cold => by
+    rw [installSlots]
+    have ih := installSlots_cold_at caches rest (index + 1)
+      (match caches.lookup head with
+        | none => globals
+        | some value => (globals.set (2 * index + 1) (physicalOfLane value.toLaneValue)).set (2 * index) (.i32 1))
+      i name (by simpa using at_) cold
+    rw [show 2 * (index + (i + 1)) = 2 * (index + 1 + i) by omega]
+    refine ⟨ih.1.trans ?_, ih.2.trans ?_⟩ <;> cases caches.lookup head with
+    | none => rfl
+    | some value =>
+      dsimp only
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+
+/-- A slot with a value has its flag set and holds the value, if its globals are there. -/
+theorem installSlots_warm_at (caches : List (Name × ConcreteValue)) : ∀ (slots : List Name) (index : Nat)
+    (globals : List Wasm.Value) (i : Nat) (name : Name) (value : ConcreteValue), slots[i]? = some name →
+    caches.lookup name = some value → 2 * (index + i) + 1 < globals.length →
+    (installSlots caches slots index globals)[2 * (index + i)]? = some (.i32 1) ∧
+    (installSlots caches slots index globals)[2 * (index + i) + 1]? = some (physicalOfLane value.toLaneValue)
+  | [], _, _, _, _, _, at_, _, _ => by cases at_
+  | head :: rest, index, globals, 0, name, value, at_, warm, range => by
+    cases at_
+    simp only [Nat.add_zero] at range ⊢
+    rw [installSlots, installSlots_other _ _ _ _ (.inl (by omega)), installSlots_other _ _ _ _ (.inl (by omega)), warm]
+    dsimp only
+    rw [List.getElem?_set_self (by simp only [List.length_set]; omega), List.getElem?_set_ne (by omega),
+      List.getElem?_set_self (by omega)]
+    exact ⟨rfl, rfl⟩
+  | head :: rest, index, globals, i + 1, name, value, at_, warm, range => by
+    rw [installSlots, show 2 * (index + (i + 1)) = 2 * (index + 1 + i) by omega]
+    refine installSlots_warm_at caches rest (index + 1) _ i name value (by simpa using at_) warm ?_
+    cases caches.lookup head with
+    | none => dsimp only; omega
+    | some v => simp only [List.length_set]; omega
+
+/-- Every global of a slot of the linked module is the place of a live global of a declared constant. -/
+theorem SlotPlaces.image {T : Table} {declared slots : List Name} (places : SlotPlaces T declared slots)
+    {x : Nat} (lt : x < 2 * slots.length) : ∃ k, k < 2 * declared.length ∧ T.live k ∧ T.global k = x := by
+  have inside : x / 2 < slots.length := by omega
+  obtain ⟨i, at_, one, two, flag, value⟩ := places.slot (List.getElem?_eq_getElem inside)
+  have hi := (List.getElem?_eq_some_iff.mp at_).1
+  rcases Nat.mod_two_eq_zero_or_one x with even | odd
+  · exact ⟨2 * i, by omega, one, by omega⟩
+  · exact ⟨2 * i + 1, by omega, two, by omega⟩
+
+/-- The caches go to their slots on both sides. The relation stays, because a slot of the linked module is the place of
+a declared constant, and the other places and the frontier are no slots. -/
+theorem hostedStoreRel_installed {n : Wasm.Module} {T : Table} {start g world0 : Nat}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop} {a a' : Store Host} {b : Store Unit}
+    {declared slots : List Name} {caches : List (Name × ConcreteValue)}
+    (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    (places : SlotPlaces T declared slots)
+    (range : 2 * declared.length ≤ a.globals.globals.length)
+    (globals : a'.globals.globals = installSlots caches declared 0 a.globals.globals)
+    (heap : a'.host.runtime.heap = a.host.runtime.heap) (world : a'.host.runtime.world = a.host.runtime.world)
+    (trace : a'.host.runtime.trace = a.host.runtime.trace) (dispatchEq : a'.host.closureDispatch = a.host.closureDispatch)
+    (descriptorsEq : a'.host.closureDescriptors = a.host.closureDescriptors) (clean : a'.host.failure? = none) :
+    HostedStoreRel n T start g world0 dispatch descriptors lowInv a' (installCaches slots caches b) := by
+  have length : a'.globals.globals.length = a.globals.globals.length := by rw [globals, installSlots_length]
+  have other : ∀ k, T.live k → k < a.globals.globals.length → 2 * declared.length ≤ k →
+      2 * (0 + slots.length) ≤ T.global k := by
+    intro k alive lt out
+    apply Nat.le_of_not_lt
+    intro inside
+    obtain ⟨k', lt', alive', eq⟩ := places.image (x := T.global k) (by omega)
+    have := rel.distinct k' k alive' alive (by omega) lt eq
+    omega
+  have front : 2 * (0 + slots.length) ≤ g := by
+    apply Nat.le_of_not_lt
+    intro inside
+    obtain ⟨k', lt', alive', eq⟩ := places.image (x := g) (by omega)
+    exact rel.separate k' alive' (by omega) eq
+  refine {
+    store := ⟨by rw [heap]; exact rel.store.memory, by rw [heap]; exact rel.store.lists, ?_⟩
+    startBase := rel.startBase
+    startLe := by rw [heap]; exact rel.startLe
+    releasedAbove := by rw [heap]; exact rel.releasedAbove
+    frontier := by rw [heap]; exact rel.frontier
+    pageAlign := by rw [heap]; exact rel.pageAlign
+    zeroTail := rel.zeroTail
+    cap := rel.cap
+    separate := by rw [length]; exact rel.separate
+    distinct := by rw [length]; exact rel.distinct
+    globals := ?_
+    world := world.trans rel.world
+    low := by rw [trace]; exact rel.low
+    dispatchEq := dispatchEq.trans rel.dispatchEq
+    descriptorsEq := descriptorsEq.trans rel.descriptorsEq
+    noFailure := clean }
+  · show (installSlots caches slots 0 b.globals.globals)[g]? = _
+    rw [installSlots_other _ _ _ _ (.inr front), heap]
+    exact rel.store.frontier
+  · intro i v alive at_
+    show (installSlots caches slots 0 b.globals.globals)[T.global i]? = some v
+    rw [globals] at at_
+    have lt : i < a.globals.globals.length := by
+      have := (List.getElem?_eq_some_iff.mp at_).1
+      rwa [installSlots_length] at this
+    by_cases out : 2 * declared.length ≤ i
+    · rw [installSlots_other _ _ _ _ (.inr (other i alive lt out))]
+      rw [installSlots_other _ _ _ _ (.inr (by omega))] at at_
+      exact rel.globals i v alive at_
+    · have inside : i / 2 < declared.length := by omega
+      have either : T.live (2 * (i / 2)) ∨ T.live (2 * (i / 2) + 1) := by
+        rcases Nat.mod_two_eq_zero_or_one i with even | odd
+        · exact .inl (by rwa [show 2 * (i / 2) = i by omega])
+        · exact .inr (by rwa [show 2 * (i / 2) + 1 = i by omega])
+      obtain ⟨j, atJ, one, two, flag, value⟩ := places.place (List.getElem?_eq_getElem inside) either
+      cases found : caches.lookup declared[i / 2] with
+      | none =>
+        have ha := installSlots_cold_at caches declared 0 a.globals.globals (i / 2) _ (List.getElem?_eq_getElem inside) found
+        have hb := installSlots_cold_at caches slots 0 b.globals.globals j _ atJ found
+        simp only [Nat.zero_add] at ha hb
+        rcases Nat.mod_two_eq_zero_or_one i with even | odd
+        · have eq : i = 2 * (i / 2) := by omega
+          rw [eq, flag, hb.1]
+          rw [eq, ha.1] at at_
+          exact flag ▸ rel.globals _ v one at_
+        · have eq : i = 2 * (i / 2) + 1 := by omega
+          rw [eq, value, hb.2]
+          rw [eq, ha.2] at at_
+          exact value ▸ rel.globals _ v two at_
+      | some cached =>
+        have ha := installSlots_warm_at caches declared 0 a.globals.globals (i / 2) _ cached
+          (List.getElem?_eq_getElem inside) found (by omega)
+        obtain ⟨old, atOld⟩ : ∃ old, a.globals.globals[2 * (i / 2) + 1]? = some old :=
+          ⟨_, List.getElem?_eq_getElem (by omega)⟩
+        have there := (List.getElem?_eq_some_iff.mp (rel.globals _ old two atOld)).1
+        rw [value] at there
+        have hb := installSlots_warm_at caches slots 0 b.globals.globals j _ cached atJ found (by omega)
+        simp only [Nat.zero_add] at ha hb
+        rcases Nat.mod_two_eq_zero_or_one i with even | odd
+        · have eq : i = 2 * (i / 2) := by omega
+          rw [eq, ha.1] at at_
+          rw [eq, flag, hb.1, ← at_]
+        · have eq : i = 2 * (i / 2) + 1 := by omega
+          rw [eq, ha.2] at at_
+          rw [eq, value, hb.2, ← at_]
+
 end FirTalos.Linking
