@@ -1,4 +1,5 @@
 import FirTalos.Binary.OperationCode
+import FirTalos.Binary.LinkerFlow
 
 /-!
 # The code for a decrement
@@ -177,4 +178,11 @@ theorem link_decrements {config : ResidentPanicReport.Config} {policy : Resident
         ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved Decrements IsDecrement out c ρ :=
   link_code (by rintro _ ⟨_, _, rfl⟩; rfl) (by rintro _ _ f _ ⟨k, _, _, _, made, _⟩; rw [wrapper_name made]; exact release_free k)
     planned (fun s _ => decrements_known s) ok
+
+/-- What `Layout.falls` asks for the decrements. -/
+theorem decrement_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat} (resolved : Resolved Decrements IsDecrement out c ρ)
+    {op : RuntimeOp} (one : IsDecrement op) : FirTalos.Linker.Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
+  rcases resolved op one with same | ⟨f, ⟨_, _, _, _, _, call⟩, _⟩
+  · rw [same]; simp [FirTalos.Linker.Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
+  · rw [call]; simp [FirTalos.Linker.Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
 end FirTalos.Binary.HelperStays

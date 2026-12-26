@@ -1,4 +1,5 @@
 import FirTalos.Binary.HostedDecrement
+import FirTalos.Binary.DecrementPlaced
 import FirTalos.Binary.LinkerStart
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.BinaryModel
@@ -176,6 +177,106 @@ theorem operation_decrement_decoded {program : Fir.LeanIR.ImpureProgram} {entrie
     exact targets_found _ _ _ code _ called
   obtain ⟨small, release, recycle, functions⟩ := release_installed success r d.closed own heap
   exact operation_decrement_linked writing table empty (FirTalos.Binary.BinaryModel.translated_emitted d) wrapper adapted here small own functions imported host
+
+open FirTalos.Binary.HelperStays (Resolved Decrements IsDecrement Moved wrapper_name)
+open FirTalos.Linker (regl reglOne instructions_cons)
+
+theorem wrapper_moves {ordinal : Nat} {check : Bool} {f : Fir.Wasm.Function} (made : decrementWrapper ordinal 1 check = .ok f) (ρ : Nat → Nat) :
+    regl ρ f.body = f.body ∧ f.locals = #[] := by
+  cases check <;> cases made <;> simp [decrementOnceCall, checkedDecrementCalls, regl, reglOne]
+
+/-- What stands for a decrement in the output is the call of its wrapper, and the wrapper is there. -/
+theorem decrement_code {out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (r : Rows out w) (closed : out.imports = #[])
+    (resolved : Resolved Decrements IsDecrement out c ρ) {check : Bool} {known : Option Nat} {g : Fir.Wasm.Function} {L : FirTalos.LabelContext}
+    {q : Wasm.Program} (code : FirTalos.instructions out g L (regl ρ (c (.runtime (.dec 1 check known)))) = .ok q) :
+    ∃ ordinal i f, q = [.call i] ∧ decrementWrapper ordinal 1 check = .ok f ∧ out.functions[i]? = some f := by
+  have single : ∀ t, FirTalos.instructions out g L (regl ρ [.call t]) = .ok q → ∃ i, q = [.call i] ∧ FirTalos.callIndex? out t = some i := by
+    intro t code
+    simp only [regl, reglOne] at code
+    obtain ⟨a, as, one, none_, rfl⟩ := instructions_cons code
+    rw [FirTalos.instructions] at none_; cases none_
+    rw [FirTalos.instruction] at one
+    split at one
+    · next i there => cases one; exact ⟨i, rfl, there⟩
+    · cases one
+  rcases resolved _ ⟨check, known, rfl⟩ with same | ⟨f, ⟨ordinal, check', known', eq, made, call⟩, _, there⟩
+  · rw [same] at code
+    obtain ⟨i, _, found⟩ := single _ code
+    simp [FirTalos.callIndex?, FirTalos.findImportTarget?, closed] at found
+  · cases eq
+    rw [call] at code
+    obtain ⟨i, rfl, found⟩ := single _ code
+    obtain ⟨j, lt, eq, index⟩ := defined_target found (by simp [closed])
+    rw [closed] at index
+    have index : i = j := by simpa using index
+    subst index
+    injection eq with name
+    obtain ⟨h, mem, moved⟩ := there ⟨_, Array.getElem_mem lt, name.symm⟩
+    obtain ⟨_, _, _, one⟩ := find_name r.valid mem
+    obtain ⟨_, _, _, two⟩ := find_name r.valid (Array.getElem_mem lt)
+    rw [moved.name, name, two] at one
+    refine ⟨ordinal, i, f, rfl, made, ?_⟩
+    rw [Array.getElem?_eq_getElem lt, Option.some.inj one]
+    obtain ⟨still, bare⟩ := wrapper_moves made ρ
+    have locals : h.locals = f.locals := by
+      have := moved.locals
+      rw [bare] at this ⊢
+      exact Array.toList_eq_nil_iff.mp (List.map_eq_nil_iff.mp this)
+    obtain ⟨n₁, p₁, r₁, l₁, b₁⟩ := h
+    obtain ⟨n₂, p₂, r₂, l₂, b₂⟩ := f
+    obtain ⟨name, params, results, _, body⟩ := moved
+    dsimp only at name params results locals body still
+    rw [name, params, results, locals, body, still]
+
+/-- **The decrement of every compiled binary**, in the form in which the linking theorem asks for it. Of the module nothing is
+left to show: the linker puts the call of a wrapper there, and the wrapper and its helpers are the generated ones. -/
+theorem operation_decrement_placed {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rs : List Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
+    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
+    {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved Decrements IsDecrement art.linked c ρ)
+    {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store Host → Prop} {z : Shape} {j k start g : Nat} {imp : ImportDecl} {check : Bool}
+    {known : Option Nat} {q : Wasm.Program} (heap : HeapStart art.linked g) (writing : Writing R ends start g)
+    (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
+    (target : FirTalos.callIndex? s (.runtime (.dec 1 check known)) = some k)
+    (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
+    (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.dec 1 check known)
+      { decrementFn 1 check known with invoke := decrementReuse 1 check })) :
+    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full ends z k q := by
+  obtain ⟨_, g', t, L, _, _, _, index, code⟩ := hit
+  have same : t = .runtime (.dec 1 check known) := by
+    simp only [FirTalos.callIndex?, FirTalos.findImportTarget?] at target
+    obtain ⟨lt, here, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp target
+    cases t with
+    | runtime op =>
+      simp only [FirTalos.callIndex?, FirTalos.findImportTarget?] at index
+      obtain ⟨_, there, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp index
+      have := (beq_iff_eq.mp there).symm.trans (beq_iff_eq.mp here)
+      cases this; rfl
+    | declaration n =>
+      rw [FirTalos.callIndex?] at index
+      cases e : FirTalos.findImportTarget? s (.declaration n) with
+      | none =>
+        rw [e] at index
+        have index : FirTalos.findFunctionTarget? s n = some k := index
+        rw [FirTalos.findFunctionTarget?] at index
+        obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp index
+        omega
+      | some i =>
+        rw [e] at index; cases index
+        rw [FirTalos.findImportTarget?] at e
+        obtain ⟨_, there, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp e
+        have one := beq_iff_eq.mp there
+        have two := beq_iff_eq.mp here
+        unfold Fir.Wasm.Import.declaration? at one
+        unfold Fir.Wasm.Import.operation? at two
+        split at one
+        · cases one
+        · next key => rw [key] at two; cases two
+  subst same
+  obtain ⟨ordinal, i, f, rfl, wrapper, found⟩ := decrement_code (decoded_rows d) d.closed resolved code
+  exact operation_decrement_decoded success d heap writing table wrapper found imported host
 end
 
 end FirTalos.Linking

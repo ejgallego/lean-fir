@@ -389,4 +389,26 @@ theorem link_code {G : Maker} {D : RuntimeOp → Prop} (free : ∀ op, D op → 
       obtain ⟨h, memH, eq⟩ := back free there
       have at_ := moves g mem ⟨h, memH, eq.trans same.name.symm⟩
       exact ⟨_, forth (by show Free g.name; rw [same.name]; exact free) at_, same.name, same.params, same.results, same.locals, by dsimp only; rw [same.body]⟩
+
+/-! ## Several operations together
+
+`link_code` gives one code for all operations in `D`. So the results for single operations
+are put together before it is used. -/
+
+/-- The makers of two sets of operations. -/
+def Maker.or (G H : Maker) : Maker := fun op p f => G op p f ∨ H op p f
+
+theorem Does.mono {G H : Maker} {op : RuntimeOp} {s : ResidentLinker.Step} (sub : ∀ p f, G op p f → H op p f) (d : Does G op s) : Does H op s :=
+  fun m out ok => by
+    obtain ⟨p, stands, blocks⟩ := d m out ok
+    refine ⟨p, ?_, blocks⟩
+    rcases stands with same | ⟨f, made, rest⟩
+    · exact .inl same
+    · exact .inr ⟨f, sub _ _ made, rest⟩
+
+theorem Known.or {G H : Maker} {D E : RuntimeOp → Prop} {s : ResidentLinker.Step} (one : Known G D s) (two : Known H E s) :
+    Known (G.or H) (fun op => D op ∨ E op) s := fun plain op inside => by
+  rcases inside with inside | inside
+  · exact (one plain op inside).mono fun _ _ => .inl
+  · exact (two plain op inside).mono fun _ _ => .inr
 end FirTalos.Binary.HelperStays
