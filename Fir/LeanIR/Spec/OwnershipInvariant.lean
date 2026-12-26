@@ -37,6 +37,21 @@ def NamedArguments (m : Module) (sc : Scope a) (f : Name) (args : Array Arg) : P
     m.program.findDecl? f = some decl ∧ args.mapM sc.arg = .ok vs ∧
     Passed (callSignature tier decl.params.toList) vs.toList used
 
+/-- The captures of a partial application were checked against the first
+parameters of a closure target. As for a call, one of them may still need a
+runtime representation check. -/
+def Captures (m : Module) (sc : Scope a) (f : Name) (args : Array Arg) : Prop :=
+  ∃ (decl : Decl) (vs : Array (Value a)) (used : List Location) (tier : Bool),
+    m.program.findDecl? f = some decl ∧ boxedABI decl = true ∧
+    (m.metaOf f).boxedABI = true ∧ args.size < decl.params.size ∧
+    args.mapM sc.arg = .ok vs ∧
+    Passed (callSignature tier (decl.params.toList.take args.size)) vs.toList used
+
+/-- The arguments of an application are object words, and there is one. -/
+def BoxedArguments (sc : Scope a) (args : Array Arg) : Prop :=
+  args.isEmpty = false ∧ ∃ (vs : Array (Value a)) (used : List Location),
+    args.mapM sc.arg = .ok vs ∧ Passed (fields args.toList) vs.toList used
+
 /-- A checked binding cannot introduce a closure operation, unless the
 certificate allows closures (`clo`, off by default). For producers
 which require a kept destination the continuation receives the original value.
@@ -49,7 +64,10 @@ def KeptProducer (m : Module) (sc : Scope a) (d : LCNF.LetDecl .impure)
   | .fap f args, _ => NamedArguments m sc f args ∧
       (args = #[] → ConstantBody m f ∧
       ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void)
-  | .pap .., true | .fvar .., true => True
+  | .pap f args, true => Captures m sc f args ∧
+      ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void
+  | .fvar _ args, true => BoxedArguments sc args ∧
+      ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void
   | other, _ => NonCall other
 
 theorem keptProducer_of_type {d : LCNF.LetDecl .impure}
