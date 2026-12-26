@@ -25,8 +25,19 @@ semantics, typing, and CompCert/CakeML behavioral refinement infrastructure
 parametric in {bpref "word-size-arch"}[`WordSize`] for future *`arm64`* and
 *`x86_64`* 64-bit targets.
 
-Start with the {ref "compiler-argument"}[introduction] and
-{ref "literature"}[verified-compiler literature rationale], then follow the
+At commit `9ac8611ab`, the hosted Tier 1 contract
+({bpref "v2-hosted-unified-contract"}[]) covers 100% of `Accepted` compiled
+exports under the provably irreducible `noGround` side-condition, and the
+decoded-Wasm Tier 3 binary contract ({bpref "v2-binary-core-placed"}[],
+{bpref "v2-binary-routed-constants"}[], {bpref "v2-binary-external-words"}[])
+lifts `initializers = #[]` to cover all three entry classes (`.regular`,
+`.closedLazy`, `.simpleGround`) with cold and warm constants, reduces hosted
+compilation to Talos `.targetValidation` alone, and extends parametrically to
+private word/scalar externals with narrow range guards and live argument
+recovery.
+
+Start with the {ref "compiler-argument"}[introduction and current verification status]
+and {ref "literature"}[verified-compiler literature rationale], then follow the
 bottom-up `autoDeps := true` formal chapters through
 {ref "unified-frontier"}[the parallel Codex proof frontier].
 

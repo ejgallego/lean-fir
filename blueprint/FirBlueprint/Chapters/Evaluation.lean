@@ -10,8 +10,98 @@ open Verso.Genre Verso.Genre.Manual Informal
 tag := "evaluation-findings"
 %%%
 
-This chapter defines focused acceptance checks for evaluating Verso Blueprint
-(`vbp`) on FIR v2's 140-node `autoDeps := true` compiler graph.
+This chapter defines acceptance checks and records measured empirical
+observations from evaluating Verso Blueprint (`vbp`, pinned at `4177c199c670`)
+on FIR v2's 152-node `autoDeps := true` compiler graph under Lean `v4.37.1`
+(synced at commit `9ac8611ab`).
+
+# Measured evaluation metrics (Lean `v4.37.1`, commit `9ac8611ab`)
+
+:::table +header
+*
+  * Metric
+  * Measured value at `9ac8611ab`
+  * Source / check
+*
+  * Blueprint chapters / groups / nodes
+  * 10 chapters, 7 groups, 152 nodes (141 satisfied, 9 open/partial frontier nodes, 2 isolated `BP-FIR-02` draft holes; 0 unassessed)
+  * `blueprint-manifest.json` (`completion.nodes`)
+*
+  * Blueprint checks / `autoDeps` graph
+  * 583/606 checks satisfied; 615 authored Lean refs (0 missing); 3,648 uses, 274 relations, 2,316 requirements, 0 `sourceDiagnostics`, 0 requirement cycles
+  * `blueprint-manifest.json` + Lean ref audit
+*
+  * Open realizations
+  * 3 total — strictly the intentional `BP-FIR-02` `Admission.lean` draft holes (`legacy-admission-external-spec`, `legacy-admission-of-validation`)
+  * `frontier.openRealizations`
+*
+  * Rendered HTML site & link integrity
+  * 585 files, 218 HTML files, 109,048 verified local targets, 49 native xrefs, 0 errors; total 98.8 MB (94.2 MiB); largest file `blueprint-manifest.json` (27.7 MB / 26.5 MiB); largest HTML page Track C (14.7 MB / 14.0 MiB)
+  * `check-site.py _out/site/html-multi --base-path /lean-fir/`
+*
+  * Build & audit timings
+  * Cold worktree materialization (`VersoBlueprint` + `mathlib` + `FirTalos`): ~22 min; warm `make blueprint` (`blueprint-source-chapters` + `vbp build`): ~12.5 min (`vbp build` / `FirBlueprintMain.lean` alone: ~6 min); `make blueprint-targets` (unit tests + standard-axiom audit + `Tests/V2Contract.lean`): ~21 s
+  * Timed `make blueprint` and `make blueprint-targets`
+*
+  * Swarm queue & Python unit tests
+  * `proof_swarm.py queue --all`: 2 `retain-control` controls (`bits32-vertical-slice`, `control-reuse-preserved-scalar`); `test-site.py` (6/6), `test-source-links.py` (11/11), `test_proof_swarm.py` (2/2), `test_audit_blueprint_axioms.py` (2/2)
+  * `proof_swarm.py`, `blueprint/test-*.py`, `scripts/test_*.py`
+:::
+
+# Observed `vbp` friction and actionable recommendations
+
+Running `vbp discover`, `vbp build`, and `vbp query` across a large real-world
+compiler proof (`Fir/` + `FirTalos/` + `mathlib`) surfaced five concrete,
+actionable findings for the `verso-blueprint` team:
+
+1. *Missing `(lean := "...")` declarations pass chapter elaboration silently:*
+   When upstream proof refactoring renamed `chargedBudget.roomy` to
+   `chargedBudgetIn.roomy` (and moved `MarkerShips` between namespaces),
+   `lake build FirBlueprint` exited 0 with zero errors or warnings despite
+   `set_option verso.blueprint.autoDeps true`. The broken reference was caught
+   only minutes later inside FIR's custom `FirBlueprint.SourceLinks.capture`
+   hook during `vbp build`. *Recommendation:* provide an opt-in strict
+   resolution mode (e.g., `set_option verso.blueprint.strictRefs true`) or emit
+   an elaboration-time warning/error whenever an authored `lean :=` constant is
+   absent from the environment.
+2. *Silent `requirement-cycle` blast radius from coarse multi-decl nodes:*
+   Placing `Contract.Interprets` in `v2-compiler-goals` while `Contract.Hosts`
+   (which uses `Interprets`) lived in `v2-target-model` (used by `MeetsContract`
+   in `v2-compiler-goals`) created a 2-node coarse-grained grouping cycle even
+   though the underlying Lean declarations are strictly acyclic. `vbp build`
+   exited 0 with zero CLI diagnostics while silently marking 49 downstream
+   proved nodes as `waiting` and repeating `'requirement-cycle'` 26+ times
+   inside a single `openRealizations[*].codes` array. *Recommendation:* emit a
+   prominent CLI warning (or opt-in failure) naming the exact minimal SCC and
+   conflicting declaration pairs, and deduplicate `openRealizations[*].codes`.
+3. *Absolute source paths in `.olean`s defeat shared Lake artifact caching:*
+   Because VBP stores absolute source file paths inside chapter `.olean`
+   artifacts, FIR's `Makefile` must delete `Chapters/*.olean` and re-elaborate
+   every chapter with `LAKE_ARTIFACT_CACHE=false` on each worktree build (the
+   main contributor to the ~12.5 min warm `make blueprint` time).
+   *Recommendation:* record package-relative source paths and resolve them
+   against Lake's package roots / `LEAN_SRC_PATH` at `vbp build` time so
+   chapter `.olean`s stay relocatable across worktrees and share Lake's
+   content-addressed cache.
+4. *`experimental.module := true` mixed-package warning storm & `vbp build` memory/latency:*
+   Enabling `experimental.module := true` (required by `FirBlueprint`) while
+   importing non-module `FirTalos` (which imports module-system `mathlib`)
+   emitted >760,000 repeated `consider adding module` warning lines during
+   incremental chapter builds, and `prepare lean FirBlueprintMain.lean`
+   (`blueprint_render_model%`) took ~6 min for 152 nodes / 615 declarations.
+   In addition, `FirBlueprintMain.lean` warns about implicit Verso-to-Lean
+   policy selection (`verso.blueprint.policies`), and missing docstrings on
+   referenced structure fields generate noisy `verso.docstring.allowMissing`
+   warnings. *Recommendation:* deduplicate transitive module-system warnings in
+   Lean/Lake, profile `blueprint_render_model%` scaling on large transitive
+   environments, and document explicit `verso.blueprint.policies` configuration.
+5. *Rendered manifest & single-page HTML size scaling:*
+   `blueprint-manifest.json` alone reaches 26.5 MiB (28% of the 94.2 MiB site)
+   and the Track C section page reaches 14.0 MiB due to inlined preview HTML
+   and per-node requirement payloads across 772 previews. *Recommendation:*
+   consider splitting per-node preview/requirement data or deduplicating
+   repeated subject metadata in `blueprint-manifest.json` so large compiler
+   blueprints stay fast to load in browsers and GitHub Pages.
 
 # BP-FIR-01. Clean build and source snapshots
 
@@ -34,9 +124,10 @@ from kernel-checked theorems with zero custom axioms.
 Every formal chapter (`ArchAndSemantics` → `ExecutionAndContract` →
 `WasmAndBinary` → `Counterexamples` → `UnifiedFrontier` → `ProofScope`) enables
 `set_option verso.blueprint.autoDeps true` with zero `autoDeps := false`
-overrides. Verify via `lake exe vbp query uses behavior-refines-trans` and
-`lake exe vbp query uses probe-no-dropped-before-wrong` that VBP infers
-cross-chapter Lean dependencies accurately on both statement and proof axes.
+overrides. Verify via `lake exe vbp query uses behavior-refines-trans`,
+`lake exe vbp query uses probe-no-dropped-before-wrong`, and
+`lake exe vbp query uses v2-binary-core-placed` that VBP infers cross-chapter
+Lean dependencies accurately on both statement and proof axes with zero cycles.
 
 # BP-FIR-04. Parallel Codex brief generation on `compiler-v2-refinement`
 

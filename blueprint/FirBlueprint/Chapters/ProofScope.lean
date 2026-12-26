@@ -59,3 +59,10 @@ and non-draft Blueprint targets.
   real Wasm engines and native CPUs enforce finite stack limits; call-stack
   overflow is an explicit trust boundary for Tiers 1–2 and modeled via
   `ResourceKind.callStack` in Tier 3 and native 64-bit backends.
+* *Bytes-only binary trust boundary:* In Tier 3 ({bpref "v2-binary-target-model"}[]),
+  `binaryModel` decodes and executes `.wasm` bytes directly
+  (`compileBinaryArtifact_decodes`) and proves `BytesOnlyRuns binaryModel`
+  (equal bytes and equal slot-name tables produce identical runs) and
+  `SelfContained binaryModel` (zero decoded imports), so the companion
+  `linked` / `source` modules and encoding proof cannot influence target
+  execution.

@@ -67,6 +67,76 @@ admits a related frugal host for the full `scalarPrimitives` table
 (`pow_has_frugal_host`).
 :::
 
+# Live contract boundaries and bug-card status (synced at `9ac8611ab`)
+
+Beyond abstract statement probes, FIR maintains executable reproductions and
+kernel-checked counterexamples for semantic and proof-boundary bugs discovered
+during Phase 2:
+
+:::theorem "probe-closure-matches-obstructions" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected, FirTalos.Linking.hostedStoreRel_closureMatches_dirtyGlobal_traps, FirTalos.Linking.hostedStoreRel_closureMatches_exclusive_post_memory_diverges, FirTalos.Linking.hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges")
+Four kernel-checked boundary theorems in `FirTalos.Binary.HostedClosureMatches`
+for `.closureMatches` on `HostedStoreRel` under `CallGuard.strict`:
+(1) `hostedStoreRel_closureMatches_unjustified_mismatch_rejected` confirms the
+strict closure guard (`d5671a6c3`) now rejects calls pointing at a released
+block's free-list link word, closing the guard half of
+`FIR-BUG-wasm-none-closure-matches-guard-and-globals`;
+(2) `hostedStoreRel_closureMatches_dirtyGlobal_traps` proves untracked
+closure-application globals `(objGlobal, remGlobal)` still trap when dirty;
+(3) `hostedStoreRel_closureMatches_exclusive_post_memory_diverges` proves
+immediate host deletion vs. deferred resident deletion diverges on exclusive
+closures with `projectedCaptureCount > 0`; and
+(4) `hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges` proves
+`reuseStep?` omits `.closureMatches` while the emitted helper recycles exclusive
+closures with `fixed ≥ 1` (`FIR-BUG-wasm-none-closure-application-recycle-mismatch`).
+:::
+
+:::table +header
+*
+  * Bug card (`bugs/*.md`)
+  * Status at `9ac8611ab`
+  * Impact on current end theorems
+*
+  * `FIR-BUG-wasm-none-ground-repeat-io` (`bugs/repro/GroundRepeatIO.lean`)
+  * `confirmed`
+  * Proves the `noGround` side-condition of {bpref "v2-hosted-unified-contract"}[] and {bpref "v2-binary-routed-constants"}[] is irreducible under current `Accepted`: `Spec` runs a `.simpleGround` constant's public I/O import twice (world 2) while `Fir.Wasm.Lower` caches internal nullary callees (world 1).
+*
+  * `FIR-BUG-wasm-none-unslotted-closed-lazy-persist`
+  * `fixed`
+  * Resolved by {bpref "v2-hosted-unslotted-lazy"}[] (`persistAt_preserves_content`, `same_of_persistAt`, `UnslottedTopReturnOutcome`), eliminating `entry ∈ instanceSlots` from the hosted contract.
+*
+  * `FIR-BUG-wasm-none-binary-model-warm-cache` (`bugs/repro/BinaryModelWarmCache.lean`)
+  * `fixed`
+  * Resolved in {bpref "v2-binary-target-model"}[] (`binarySlots`, D1 Option B warm slot installation in `binaryInitialStore`, slot readback in `returnedBehavior`, and `BytesOnlyRuns` comparing `T.slots a = T.slots b`).
+*
+  * `FIR-BUG-wasm-none-warm-cache-returned-list` (`bugs/repro/BinaryPrunedCache.lean`)
+  * `fixed`
+  * Resolved in `BinaryModel` and `SlotsStart`: binary readback returns only filled surviving slots in slot order, enabling warm `HostedStoreRel` in {bpref "v2-binary-routed-constants"}[] without restricting caller caches.
+*
+  * `FIR-BUG-wasm-none-cached-export-operation-order` (`bugs/repro/RouteOrder.lean`)
+  * `fixed`
+  * Repaired in `Fir.Wasm.Validate` and `CachedExport.route`: validator checks exact runtime operation membership and assigned import indices, so both declaration orders pass and {bpref "v2-binary-routed-constants"}[] (`validated_route_of_binary`) proves routed symbolic validation from `compileBinaryArtifact`.
+*
+  * `FIR-BUG-wasm-none-closure-matches-guard-and-globals`
+  * `confirmed` (guard fixed, globals open)
+  * Guard half closed at `d5671a6c3` (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`); untracked stale closure-application globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) remain open in {bpref "probe-closure-matches-obstructions"}[].
+*
+  * `FIR-BUG-wasm-none-closure-application-recycle-mismatch`
+  * `confirmed`
+  * Witnessed formally by {bpref "probe-closure-matches-obstructions"}[]; D6 exclusive closure recycling mismatch between `reuseStep?` and `ResidentRuntime`.
+*
+  * `FIR-BUG-wasm-none-public-report-collision`
+  * `confirmed`
+  * `externalImplOfOracle` discards the reply's `Observed` event; distinct reports on identical concrete event fields cannot be disambiguated by the hosted observer.
+*
+  * `FIR-BUG-wasm-none-cache-read-order`
+  * `confirmed`
+  * `Spec` prepends newly cached globals while Wasm reads occupied slots in declaration order; multi-slot cold cache simulations cannot require positional equality on raw source globals.
+*
+  * `FIR-BUG-wasm-none-hosted-allocation-ignores-released-blocks`
+  * `confirmed`
+  * Motivates `Hosting.lists` (free-list-aware hosted allocation) used in `HostedModel` and `HostedStoreRel` instead of frontier-only `.frontier` hosting for binary linking.
+:::
+
 # Legacy v1 refutations and isolated draft holes
 
 :::theorem "address-space-zero-impossibility" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Counterexamples.AddressSpaceZero.weaken, FirTalos.Counterexamples.AddressSpaceZero.cost_eq_zero, FirTalos.Counterexamples.AddressSpaceZero.safety_iff, FirTalos.Counterexamples.AddressSpaceZero.impossible_at_entry")

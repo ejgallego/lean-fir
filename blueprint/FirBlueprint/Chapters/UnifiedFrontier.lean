@@ -53,6 +53,11 @@ import FirTalos.HostedExecution
 import FirTalos.HostedCacheState
 import FirTalos.HostedSlotted
 import FirTalos.HostedModel
+import FirTalos.HostedVoidEntry
+import FirTalos.HostedUnslottedLazy
+import FirTalos.HostedSimpleGround
+import FirTalos.Binary.LinkerGlobals
+import FirTalos.Binary.MarkerLoopRuns
 import FirTalos.ReturnShape
 import FirTalos.HostedReturnTypes
 import FirTalos.HostedReturnInterface
@@ -295,22 +300,24 @@ and ownership requirements. An exported constant with a slot reads that
 slot. A constant without a slot is evaluated on each call.
 :::
 
-:::definition "v2-target-model" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Primitives, Fir.Compiler.Contract.Hosts, Fir.Compiler.Contract.SmallRun, Fir.Compiler.Contract.Frugal, Fir.Compiler.Contract.TargetModel, Fir.Compiler.ValidCutIsReal")
-A fixed table interprets private primitives. The public host remains
-arbitrary subject to the host relation. A target model supplies the
-artifact's heap representation, ABI, runs and resource cuts. Its laws
-require totality, determinism, cache slots, representation of small known
+:::definition "v2-target-model" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Primitives, Fir.Compiler.Contract.Interprets, Fir.Compiler.Contract.Hosts, Fir.Compiler.Contract.SmallRun, Fir.Compiler.Contract.Frugal, Fir.Compiler.Contract.TargetModel, Fir.Compiler.ValidCutIsReal")
+A fixed table interprets private primitives (`Interprets`). The public host
+remains arbitrary subject to the host relation (`Hosts`). A target model
+supplies the artifact's heap representation, ABI, runs and resource cuts. Its
+laws require totality, determinism, cache slots, representation of small known
 heaps and headroom for small runs with a frugal host. The current thresholds
 are 1 MiB of charged heap, 1,000 frames and 64 KiB of report records.
 :::
 
-:::definition "v2-compiler-goals" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Accepted, Fir.Compiler.Contract.PublicImported, Fir.Compiler.Contract.MeetsContract, Fir.Compiler.Contract.Correct, Fir.Compiler.Contract.Covers, Fir.Compiler.Contract.SelfContained, Fir.Compiler.Contract.Tier1Goal, Fir.Compiler.Contract.CompilerV2Goal")
-`Tier1Goal` combines correctness of hosted Wasm32 with compilation coverage.
-`CompilerV2Goal` adds the requirement that the decoded binary have no
-private imports. Both goals still require concrete models and proofs.
-For each compiled entry with consistent public-import metadata and related
-hosts, `MeetsContract` requires behavioral refinement, no exhaustion inside
-headroom and an actual run witnessing each allowed cut.
+:::definition "v2-compiler-goals" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Accepted, Fir.Compiler.Contract.PublicImported, Fir.Compiler.Contract.MeetsContract, Fir.Compiler.Contract.Correct, Fir.Compiler.Contract.Covers, Fir.Compiler.Contract.SelfContained, Fir.Compiler.Contract.BytesOnlyRuns, Fir.Compiler.Contract.Tier1Goal, Fir.Compiler.Contract.CompilerV2Goal")
+`Tier1Goal` combines `Correct` for hosted Wasm32 with compilation coverage
+(`Covers`). `CompilerV2Goal` requires `Correct`, `Covers` (allowing
+`binaryTooLargeError` above `maxBinaryBytes = 256 MiB`), `SelfContained` (no
+private imports in the decoded binary), and `BytesOnlyRuns` (target runs depend
+only on `art.bytes` and `T.slots`, with `T.slots a = T.slots b` preserving warm
+cache-slot names). For each compiled entry with consistent public-import
+metadata and related hosts, `MeetsContract` requires behavioral refinement, no
+exhaustion inside headroom, and an actual run witnessing each allowed cut.
 :::
 
 :::theorem "v2-upstream-composition" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.SameIO, Fir.Compiler.Contract.UpstreamRefines, Fir.Compiler.Contract.Correct.compose")
@@ -564,12 +571,12 @@ a local write reach the related continuation. This uses the source
 annotation, charged heap, small run, operand image and observation law.
 :::
 
-:::theorem "v2-hosted-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.HostServices, FirTalos.HostedSteps.rawAt, FirTalos.HostedSteps.rawAt_total, FirTalos.HostedSteps.rawAt_unique, FirTalos.HostedSteps.rawAt_iff_local, FirTalos.HostedSteps.chargedBudget.roomy")
+:::theorem "v2-hosted-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.HostServices, FirTalos.HostedSteps.rawAt, FirTalos.HostedSteps.rawAt_total, FirTalos.HostedSteps.rawAt_unique, FirTalos.HostedSteps.rawAt_iff_local, FirTalos.HostedSteps.chargedBudgetIn.roomy")
 The hosted machine has a unique maximal behavior for each export and
 initial state. A missing function row or unresolved import gets stuck
 before the first event. For a resolved row the machine uses the actual
 entry frame. A small run and a frugal related host give a related start
-within the heap charge.
+within the heap charge under either `Hosting` mode (`chargedBudgetIn.roomy`).
 :::
 
 :::theorem "v2-decoded-exports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerExports.compileBinary_success_has_linked_output, FirTalos.Binary.CompilerExports.decodeWasmModule_exports_eq_of_encode_success, FirTalos.Binary.CompilerExports.compileBinary_success_decoded_lookup_all_requested, FirTalos.Binary.CompilerExports.binaryBackend_decodedWasmLookup_compile_of_success, FirTalos.Binary.CompilerExports.decodedArtifact_iff")
@@ -759,12 +766,14 @@ operands, preserving the heap relation at the same address map and frontier
 within `CodeImage`.
 :::
 
-:::theorem "v2-leaf-primitive-table" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.leafMeaning, Fir.Compiler.Primitives.leafPrimitives, Fir.Compiler.Contract.Primitives.select, Fir.Compiler.Primitives.scalarPrimitives, Fir.Compiler.Primitives.scalar_stringDecEq")
-Constructs the private leaf-primitive table (`scalarPrimitives`) from Lean's
-own definitions over value contents (scalars, immediates, and non-recursive
-leaf heap objects), discharging the `Primitives` ownership, equivariance, and
-purity laws generically via `leafPrimitives`, supporting table composition
-with `Primitives.select`, and agreeing with `String.decEq`.
+:::theorem "v2-leaf-primitive-table" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.leafMeaning, Fir.Compiler.Primitives.leafPrimitives, Fir.Compiler.Contract.Primitives.select, Fir.Compiler.Primitives.leafTable, Fir.Compiler.Primitives.scalarPrimitives, Fir.Compiler.Primitives.scalar_stringDecEq")
+Constructs the private leaf-primitive table (`leafTable`, `scalarPrimitives`)
+from Lean's own definitions over value contents (scalars, immediates, and
+non-recursive leaf heap objects across `Nat`, `Int`, `UInt8`–`UInt64`, 32-bit
+`USize`, `Char`, `String`, and `ByteArray`), discharging the `Primitives`
+ownership, equivariance, and purity laws generically via `leafPrimitives`,
+supporting table composition with `Primitives.select`, and agreeing with
+`String.decEq`.
 :::
 
 :::theorem "v2-leaf-primitive-host" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.readObject_eq, Fir.Compiler.Primitives.allocateLeaf_placed, Fir.Compiler.Primitives.leafHost, Fir.Compiler.Primitives.leafHost_agrees, Fir.Compiler.Primitives.leafHost_room, Fir.Compiler.Primitives.leaf_hosts, Fir.Compiler.Primitives.scalar_hosts")
@@ -776,52 +785,201 @@ prove `Hosts` for every module and public host without extra signature
 assumptions.
 :::
 
-:::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
-*Open obligation (Track C).* Prove `Correct` for a hosted Talos
-model with the full oracle and public event policy. Lift instruction
-simulations through the checker cuts, including
-silent and reactive divergence, sticky reference counts, reset and reuse,
-public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[vertical slice]
-tests several behaviors on one compiled entry.
+:::theorem "v2-hosted-void-entry" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.mkInitialSimState_of_void_row, FirTalos.HostedSteps.slotted_implies_nonvoid, FirTalos.HostedSteps.compiled_meetsContract_of_void_regular, FirTalos.HostedSteps.compiled_meetsContract_of_protocol")
+Eliminates the non-void ABI restriction (`(art.abi : HostedAbi).results ≠ []`)
+from the hosted protocol contract: proves `slotted_implies_nonvoid` (slotted
+cache initializers always return a singleton value) and
+`compiled_meetsContract_of_void_regular` for `.void`-returning regular exports,
+unifying regular (void and non-void) and requested slotted `closedLazy` exports
+across export routing, self-tail elimination, and both `Hosting` modes.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step, v2-hosted-case-arms, v2-related-oracle-step, v2-read-module-contract, v2-scalar-case-contract, v2-scalar-any-arity, v2-hosted-alloc-return, v2-hosted-import-sequence, v2-hosted-increment, v2-leaf-primitive-table, v2-leaf-primitive-host")
-Connect each checked instruction to the structured stepper. Use the heap
-budget at entry and maintain it through the run. Supply the local progress
-and observation obligations at every source step and at the return boundary.
+:::theorem "v2-hosted-unslotted-lazy" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.persistAt_preserves_content, FirTalos.HostedSteps.same_of_persistAt, FirTalos.HostedSteps.mkInitialSimState_of_unslotted_lazy, FirTalos.HostedSteps.compiled_meetsContract_of_closedLazy_unslotted, FirTalos.HostedSteps.compiled_meetsContract_of_all_nonGround")
+Eliminates `entry ∈ instanceSlots art.artifact` from the hosted protocol
+contract (closing `FIR-BUG-wasm-none-unslotted-closed-lazy-persist`): proves
+`Spec.persistAt` preserves cell liveness and payloads (`persistAt_preserves_content`,
+`same_of_persistAt`), so a pre-persist target return (`rc = 1`) satisfies
+`Contract.ResultRel` against the persisted source runtime (`rc = 0`).
+`compiled_meetsContract_of_all_nonGround` covers every regular and every
+`closedLazy` export (void or non-void, slotted or unslotted, warm or cold,
+both `Hosting` modes).
+:::
+
+:::theorem "v2-hosted-unified-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.owned_groundReturn_of_accepted, FirTalos.HostedSteps.mkInitialSimState_of_simpleGround, FirTalos.HostedSteps.compiled_meetsContract_of_simpleGround, FirTalos.HostedSteps.compiled_meetsContract_of_noInternalGround")
+*Unified Tier 1 hosted contract (`compiled_meetsContract_of_noInternalGround`):*
+Covers *100% of `Accepted` compiled exports* of `FirTalos.hostedBackend`—
+`.regular`, `.closedLazy` (slotted and unslotted, warm and cold), and
+`.simpleGround`; both valued and `.void`; with or without direct self-tail
+rewrites; across both `Hosting` modes (`.frontier` and `.lists guard`). The
+sole remaining side-condition beyond `Contract.Correct` is
+`noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround`,
+which is provably irreducible under current `Accepted`
+(`bugs/FIR-BUG-wasm-none-ground-repeat-io.md`).
+:::
+
+:::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
+*Partially discharged (Track C).* {bpref "v2-hosted-unified-contract"}[]
+(`compiled_meetsContract_of_noInternalGround`) proves all three clauses of
+`MeetsContract` for 100% of `Accepted` compiled hosted exports across both
+`Hosting` modes under `noGround`. What remains open for unconditional
+`Contract.Correct` on `hostedModelIn` is resolving the `noGround` boundary
+(`FIR-BUG-wasm-none-ground-repeat-io`) and closing the public-report
+observer gap (`FIR-BUG-wasm-none-public-report-collision`).
+:::
+
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step, v2-hosted-case-arms, v2-related-oracle-step, v2-read-module-contract, v2-scalar-case-contract, v2-scalar-any-arity, v2-hosted-alloc-return, v2-hosted-import-sequence, v2-hosted-increment, v2-leaf-primitive-table, v2-leaf-primitive-host, v2-hosted-void-entry, v2-hosted-unslotted-lazy, v2-hosted-unified-contract")
+Assemble the general hosted simulation across regular, slotted and unslotted
+`closedLazy`, and `.simpleGround` exports ({bpref "v2-hosted-void-entry"}[],
+{bpref "v2-hosted-unslotted-lazy"}[], {bpref "v2-hosted-unified-contract"}[])
+and resolve the remaining `noGround` and public-report boundary items.
 :::
 
 :::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
-*Open obligation (Track C).* Prove `Covers` for the concrete adapter and
-export lookup. An accepted entry in a supported export set must compile
-to a `CompiledArtifact` with a fixed export and ABI. The separate
-`PublicImported` premise of correctness requires every declaration marked
-as public I/O, apart from the designated panic operation, to remain imported.
+*Partially discharged (Track C).* {bpref "v2-binary-routed-constants"}[]
+(`HostedSteps.validated_route_of_binary`, `artifacts_of_binary_or_targetError`)
+derives export routing success and symbolic validation directly from
+`compileBinaryArtifact`, reducing hosted compilation to Talos
+`.targetValidation` alone. Closing `.targetValidation` (`HostedValidate`) and
+proving unconditional `Covers` for `FirTalos.hostedBackend` remain open.
+The separate `PublicImported` premise of correctness requires every declaration
+marked as public I/O, apart from `panicCore`, to remain imported.
 :::
 
 :::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation")
-Show that the checker guarantees successful lowering and validation.
-Then connect the chosen entry to the adapted function and its exported ABI.
+Show that the checker guarantees successful lowering, validation, and Talos
+target validation (`.targetValidation`), completing the hosted-from-binary
+reduction begun in {bpref "v2-binary-routed-constants"}[].
 :::
 
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
 
 :::theorem "tier2-boxed-closure-refinement" (parent := "frontier") (owner := "wasm32") (uses := "tier1-core-refinement")
-*Open obligation (Track D).* Prove dispatch, calls and returns for
-under-, exact- and over-application of boxed closures.
+*Open obligation (Track D).* Complete linked binary dispatch, calls, and
+returns for under-, exact-, and over-application of boxed closures. The strict
+closure guard (`d5671a6c3`) now enforces live source closures and in-progress
+application projections ({bpref "probe-closure-matches-obstructions"}[]);
+remaining open work closes stale closure-application globals
+(`hostedStoreRel_closureMatches_dirtyGlobal_traps`), aligns D6 exclusive
+closure recycling (`FIR-BUG-wasm-none-closure-application-recycle-mismatch`),
+and proves `closureProj` and `closureApply` end-to-end.
 :::
 
-:::proof "tier2-boxed-closure-refinement" (uses := "v2-closure-transfer")
-Match the emitted calls to the concrete allocation and capture transfers.
-Carry the descriptor and dispatch invariants through linking.
+:::proof "tier2-boxed-closure-refinement" (uses := "v2-closure-transfer, probe-closure-matches-obstructions")
+Match emitted closure helpers (`closureMatchFunction`, `closureProj`,
+`closureApply`) to the concrete allocation and capture transfers under
+free-list-aware `HostedStoreRel`, carrying descriptor, dispatch, and
+closure-global invariants through resident linking.
+:::
+
+:::theorem "v2-binary-target-model" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.BinaryModel.typedBinaryBackend, FirTalos.Binary.BinaryModel.binarySlots, FirTalos.Binary.BinaryModel.binaryModel, FirTalos.Binary.BinaryModel.bytesOnly_binaryRuns, FirTalos.Binary.BinaryModel.binary_selfContained, FirTalos.Binary.BinaryModel.binaryModel_validCutIsReal, FirTalos.Binary.BinaryModel.compileBinaryArtifact_decodes, FirTalos.Binary.BinaryModel.binaryRuns_eq_translated")
+Instantiates the concrete decoded-Wasm Tier 3 `TargetModel typedBinaryBackend`
+(`binaryModel`): decodes `.wasm` bytes directly (`compileBinaryArtifact_decodes`),
+implements D1 Option B warm cache-slot installation and pruned-slot readback
+(`binarySlots`, closing `FIR-BUG-wasm-none-binary-model-warm-cache` and
+`FIR-BUG-wasm-none-warm-cache-returned-list`), proves
+`BytesOnlyRuns binaryModel` (`bytesOnly_binaryRuns`, for equal bytes and equal
+`T.slots`), `SelfContained binaryModel` (`binary_selfContained`), unconditional
+`ValidCutIsReal` (`binaryModel_validCutIsReal`), and exact execution transport
+to `CompiledTransport.translated art.linked rows` (`binaryRuns_eq_translated`).
+:::
+
+:::theorem "v2-core-helpers-ship" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CoreHelperStays.PureCoreHelper, FirTalos.Binary.CoreHelperStays.CoreHelper, FirTalos.Binary.CoreHelperStays.compiled_core_ships")
+Proves that for every artifact produced by `compileBinaryArtifact`, all 15
+proved core resident helper families—allocator, release/recycling helpers,
+`incrementOnce`, `getTag`, `isShared`, read projections, setters, tag setters,
+increments, constructors, partial applications, natural literals, scalar boxes
+and unboxes, float boxes and unboxes, and UTF-8 string literals—satisfy
+`PureCoreHelper`/`CoreHelper` and ship unchanged (up to `HelperStays.Same`)
+in `art.linked.functions` (`compiled_core_ships`).
+:::
+
+:::theorem "v2-linker-live-globals" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Table, FirTalos.Linker.Places, FirTalos.Linker.prune_ends, FirTalos.Linker.globalsOf, FirTalos.Linker.code_globals")
+Tracks surviving globals (`Table.live`) and cache-slot remapping through
+`ResidentDeadCode.pruneToExports`: `prune_ends` proves every surviving slot
+keeps its constant and runtime globals remain contiguous behind surviving slots,
+while `code_globals` proves validated code references only in-bounds module
+globals.
+:::
+
+:::theorem "v2-binary-cache-marker" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.MarkerLoop.owned_loop, FirTalos.MarkerLoop.live_loop, FirTalos.Linking.Marking, FirTalos.Binary.HelperStays.MarkerShips, FirTalos.Linking.shipped_runs, FirTalos.Linking.marking_of_ships, FirTalos.Linking.marker_shipped, FirTalos.Linking.operation_cacheSet_object_placed, FirTalos.Linking.compiled_cacheSet_object")
+Proves that the permanent-marking helper `markPersistentFunction` marks graphs
+correctly in every form the linker can ship—including after direct self-tail
+rewriting into a loop (`owned_loop`, `live_loop`, `shipped_runs`)—proves
+`MarkerShips` for every compiled binary (`marker_shipped`), and discharges the
+`floating` floor invariant for object-constant `cacheSet` operations
+(`operation_cacheSet_object_placed`, `compiled_cacheSet_object`). Consumed by
+{bpref "v2-binary-routed-constants"}[] to lift `initializers = #[]`.
+:::
+
+:::theorem "v2-binary-core-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linker.GetTagCallersClean, FirTalos.Binary.NonAllocatingCoreContract.binaryMeetsContract_regular_nonAllocating, FirTalos.Binary.HelperStays.link_all_core, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed, FirTalos.Linking.binaryMeetsContract_regular_placed, FirTalos.Linking.placed_front_operations, FirTalos.Linking.binary_regular_placed_front")
+*Cache-free decoded-Wasm 3-clause binary contract (`binaryMeetsContract_regular_or_ground_placed`):*
+Combines all 11 non-allocating core ops and all 4 allocating core families
+(`link_all_core`) with inline `getTag` scratch-local cleanliness
+(`GetTagCallersClean`) to establish full 3-clause `MeetsContract binaryModel`
+directly over decoded `.wasm` bytes for regular and `.simpleGround` entries
+(both valued and `.void`) arbitrarily mixing all 15 core runtime families, with
+zero `Layout`, `CoreOpSpec`, `ResidentOperations`, `NoReservedGetTagLocals`, or
+`abi.results ≠ []` premises (under `initializers = #[]` and `unchanged`
+checked-`.dec`). `binary_regular_placed_front` drops `unchanged` checked-`.dec`
+using post-specialization import indices and void-inclusive headroom, leaving
+only the 3 front-adaptation/tagged premises from `RuntimeDecrementBridge` (and
+non-void result for the refinement clause).
+:::
+
+:::theorem "v2-binary-routed-constants" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.validated_route_of_binary, FirTalos.HostedSteps.artifacts_of_binary_or_targetError, FirTalos.Linking.binaryMeetsContract_constants_compiled, FirTalos.Linking.binaryMeetsContract_constants_or_targetError")
+*All-entry-classes binary contract with warm and cold constants (`binaryMeetsContract_constants_compiled`, `binaryMeetsContract_constants_or_targetError`):*
+Lifts `initializers = #[]` completely by combining `MarkerShips`, the
+`floating` floor invariant, warm `HostedStoreRel`, routed layout, and the
+2-global-per-initializer emitter (`071aa7772`). Covers `.regular`,
+`.closedLazy`, and `.simpleGround` entries (valued and `.void`) with cold and
+caller-supplied warm object, scalar, and pruned constants under `noGround` and
+`unchanged` checked-`.dec`. `HostedSteps.validated_route_of_binary` derives
+routed symbolic validation directly from `compileBinaryArtifact`, and
+`binaryMeetsContract_constants_or_targetError` eliminates the hosted
+compilation premise down to a single Talos `.targetValidation` rejection
+alternative.
+:::
+
+:::theorem "v2-binary-live-external-guard" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.ExternalOracleBridge.LiveCall, FirTalos.Binary.ExternalOracleBridge.liveTarget, FirTalos.Binary.ExternalOracleBridge.live_of_return")
+Restricts the intermediate hosted proof machine to argument vectors backed by
+a live source heap (`LiveCall`, `liveTarget`) while keeping binary execution
+and public headroom on the unmodified scalar oracle: `live_of_return` recovers
+live source argument evidence directly from the pre-call memory and decoded
+lanes at every returning hosted call, preparing linked `Array.size` and
+numeric helper proofs.
+:::
+
+:::theorem "v2-binary-external-words" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.binaryMeetsContract_regular_or_ground_with_externals, FirTalos.Linking.binaryMeetsContract_constants_words_via, FirTalos.Linking.binaryMeetsContract_constants_words, FirTalos.Linking.WordRuntimeImports, FirTalos.Linking.binaryMeetsContract_words_of_imports, FirTalos.Linking.binaryMeetsContract_words_of_bounds")
+*Parametric private word/scalar external binary contract:* Extends
+`MeetsContract binaryModel` beyond `RuntimeOnly` to modules mixing all 15 core
+runtime families, cold and warm constants, and private non-allocating
+word/scalar externals across all three entry classes.
+`binaryMeetsContract_words_of_imports` derives `WarmUnchanged` from the absence
+of checked-decrement imports and uses `scalarPrimitives.meaning`;
+`binaryMeetsContract_words_of_bounds` discharges narrow `UInt8`/`UInt16`
+argument range guards from declared source types while keeping headroom on
+`scalarExternalTarget`; `binaryMeetsContract_constants_words_via` factors the
+simulation through guarded or live-argument hosted oracles. Concrete
+`HelperFacts` and `Installs` for fixed-width / `USize` (`LinkerFixedWidth`),
+`Nat`/`Int` decisions (pending mirror/operand canonicality), `String`, and
+`Array` remain open.
 :::
 
 :::theorem "tier3-wasm-host-elimination" (parent := "frontier") (owner := "wasm32") (uses := "tier2-boxed-closure-refinement, resident-link-facts")
-*Open obligation (Track D):* Prove Wasm-level resident host-import elimination
-for private runtime primitives over arbitrary valid Talos Wasm modules,
-including shared heap/global framing for re-entrant helpers (`lean_apply_n`,
-recursive `lean_dec`), `elem` table remapping, and eliminating remaining
-`partial def`s in `Fir/Wasm/Emit/Resident*.lean`.
+*Partially discharged (Track D).* All 15 core `RuntimeOnly` helper families
+and warm/cold object, scalar, and pruned `cacheSet` constants are placed and
+proved end-to-end across all three entry classes in
+{bpref "v2-core-helpers-ship"}[], {bpref "v2-binary-core-placed"}[], and
+{bpref "v2-binary-routed-constants"}[], and the parametric private word/scalar
+external bridge is landed in {bpref "v2-binary-external-words"}[] and
+{bpref "v2-binary-live-external-guard"}[].
+Remaining open work: (1) discharge `RuntimeDecrementAdapt` + void
+`RuntimeDecrementBridge` to drop `unchanged` checked-`.dec` completely;
+(2) supply concrete helper placement (`LinkerFixedWidth`, `Nat`/`Int` decisions
+with mirror/operand canonicality, `String`, `Array`, ...); (3) close closure
+stale globals and D6 exclusive recycling (`closureMatches`, `closureProj`,
+`closureApply`) and link `reset`/`reuse` (noting `.usizeProj`/`.usizeSet` have
+no resident emitter yet).
 :::
 
 :::theorem "v2-compiled-decode" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompiledDecode.maxBytes, FirTalos.Binary.CompiledDecode.decodes_of_encoded, FirTalos.Binary.CompiledDecode.compileBinary_decodes, FirTalos.Binary.CompiledDecode.artifact_of_compileBinary, FirTalos.Binary.CompiledDecode.typedExportLookup, FirTalos.Binary.CompiledDecode.entry_resolves, FirTalos.Binary.CompiledDecode.typedArtifact_of_compileBinary")
@@ -849,19 +1007,29 @@ decoded binary exports (`binary_abi`).
 :::
 
 :::theorem "tier3-binary-end-to-end" (parent := "frontier") (owner := "wasm32") (uses := "tier3-wasm-host-elimination, wasm-binary-roundtrip, wasm-binary-transport")
-*Open obligation (Track D):* Compose resident linking, `Binary/RoundTrip`,
-`ClosedBinary`, and `Binary/Transport` to transport `ArtifactRefines` and
-`NoExhaustionWithinHeadroom` all the way to emitted/decoded zero-import Wasm32
-bytes (for private-primitive programs or explicit visible I/O channels).
+*Partially discharged (Track D).* {bpref "v2-binary-target-model"}[] discharges
+`BytesOnlyRuns binaryModel` and `SelfContained binaryModel`;
+{bpref "v2-binary-routed-constants"}[] lifts `initializers = #[]` across all
+three entry classes (`.regular`, `.closedLazy`, `.simpleGround`) with cold and
+warm constants and reduces hosted compilation to `.targetValidation` alone; and
+{bpref "v2-binary-external-words"}[] adds the parametric private word/scalar
+external contract. Remaining open work: close `.targetValidation`
+(`HostedValidate`), drop `unchanged` checked-`.dec` (`RuntimeDecrementAdapt`),
+supply concrete resident external helper proofs (`LinkerFixedWidth`, `Nat`/`Int`
+canonicality, `String`, `Array`), link closures and `reset`/`reuse`, and prove
+general `Covers` for `typedBinaryBackend`.
 :::
 
-:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports, v2-compiled-decode, v2-compiled-transport, v2-compiled-binary-abi")
-Connect import closure, bounded decoding, execution transport, and preserved
-binary export ABI ({bpref "v2-compiled-decode"}[],
-{bpref "v2-compiled-transport"}[], {bpref "v2-compiled-binary-abi"}[]) with
-resident host elimination. Binary coverage also needs a compatible signature
-for every resident primitive; the current name-based admission accepts a unary
-`Nat.add` whose call the resident linker rejects.
+:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports, v2-compiled-decode, v2-compiled-transport, v2-compiled-binary-abi, v2-binary-target-model, v2-core-helpers-ship, v2-linker-live-globals, v2-binary-cache-marker, v2-binary-core-placed, v2-binary-routed-constants, v2-binary-live-external-guard, v2-binary-external-words")
+Compose import closure, bounded decoding, execution transport, preserved binary
+export ABI, the concrete `binaryModel`, all-entry-classes warm/cold constant
+linking, and the parametric private word/scalar external contract
+({bpref "v2-binary-target-model"}[], {bpref "v2-core-helpers-ship"}[],
+{bpref "v2-linker-live-globals"}[], {bpref "v2-binary-cache-marker"}[],
+{bpref "v2-binary-core-placed"}[], {bpref "v2-binary-routed-constants"}[],
+{bpref "v2-binary-live-external-guard"}[], {bpref "v2-binary-external-words"}[])
+with the remaining target-validation, checked-decrement, concrete external
+helper, closure, `reset`/`reuse`, and general coverage obligations.
 :::
 
 # Track E: Future 64-bit native ISA backends (`arm64` and `x86_64`)
@@ -877,17 +1045,25 @@ modifying the source semantics or top-level theorem.
 # Top-level FIR v2 public theorem
 
 :::theorem "compiler-v2-refinement" (parent := "frontier") (owner := "root") (uses := "v2-compiler-goals, artifact-refines, no-exhaustion-within-headroom, target-backend")
-*Open obligation.* Establish `CompilerV2Goal` for the decoded Wasm32 binary
-and the fixed private primitives. This requires the three clauses of
-`MeetsContract` under the hypotheses of `Correct`, compilation coverage for
-the supported domain and `SelfContained`. A proof for a single artifact
-supplies evidence only for that artifact.
+*Open obligation.* Establish `CompilerV2Goal binaryModel scalarPrimitives`:
+`Correct binaryModel scalarPrimitives ∧ Covers typedBinaryBackend ∧ SelfContained binaryModel ∧ BytesOnlyRuns binaryModel`.
+`SelfContained binaryModel` and `BytesOnlyRuns binaryModel` are proved
+({bpref "v2-binary-target-model"}[]); `MeetsContract` is proved for 100% of
+`Accepted` hosted exports under `noGround` ({bpref "v2-hosted-unified-contract"}[]),
+for decoded `.wasm` binaries across all three entry classes with cold/warm
+constants and all 15 core runtime families down to `.targetValidation`
+({bpref "v2-binary-routed-constants"}[]), and parametrically for private
+word/scalar externals ({bpref "v2-binary-external-words"}[]). Closing
+`.targetValidation`, `unchanged` checked-`.dec`, concrete resident external
+helpers, linked closures, `reset`/`reuse`, and general `Covers` completes the
+goal.
 :::
 
 :::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, behavior-refines-trans")
 Assemble Track A (source semantics and `HeapWF` preservation), Track B (Pure
-Wasm32 layout, sticky RC, and total lowering), Track C (vertical slice, Tier 1
-core refinement, and concrete coverage), and Track D (Tier 2 boxed closures and
-Tier 3 Wasm-level host elimination + binary round-trip/transport), composing
-passes via `Behavior.Refines.trans`.
+Wasm32 layout, sticky RC, and total lowering), Track C (vertical slice, unified
+hosted refinement under `noGround`, and concrete coverage), and Track D (Tier 2
+boxed closures, Tier 3 `binaryModel`, core helper placement, cache markers,
+resident `scalarPrimitives`, and binary round-trip/transport), composing passes
+via `Behavior.Refines.trans`.
 :::
