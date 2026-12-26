@@ -1,7 +1,4 @@
-import FirTalos.Binary.KindsKept
-import FirTalos.Binary.RoutedRows
-import FirTalos.Binary.BoundConstants
-import FirTalos.HostedUnslottedLazy
+import FirTalos.Binary.ExternalWarmParts
 
 /-!
 # The contract of a compiled binary with constants
@@ -32,9 +29,7 @@ open Fir.Wasm.Emit.BinaryNames (prepare)
 open Fir.Wasm.Symbol (binaryName)
 open Headroom
 
-open private hostedCompile_lower_and_route hostedLookupExport_source_fields adapted_export_lookup_source
-  from FirTalos.HostedBackend
-open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
+open private hostedCompile_lower_and_route from FirTalos.HostedBackend
 
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -66,25 +61,21 @@ theorem RoutedParts.compiled (artifact : CompiledArtifact typedBinaryBackend mod
     typedExportLookup artifact.compiled).1
   obtain ⟨R', link⟩ := RoutedLink.compiled (entry := entry) compiled h
   cases Except.ok.inj (link.routed.symm.trans routed)
-  obtain ⟨_, _, _, _, _, data, _⟩ := routed_rows compiled h.compiled
-  obtain ⟨low, lower, route⟩ := hostedCompile_lower_and_route h.compiled
+  obtain ⟨source, lower, route⟩ := hostedCompile_lower_and_route h.compiled
   cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
-  have valid := (compiled_valid compiled).1
-  -- The entry is an export of the source, so one of its functions.
-  have selected : hostedLookupExport h.artifact entry = some (h.exportSymbol, h.abi) := h.exported
-  obtain ⟨idx, found, _⟩ := hostedLookupExport_source_fields selected
-  have exported := (adapted_export_lookup_source h.artifact.adaptedFromSource found).choose_spec.1
-  have exportsEq : h.artifact.symbolic.exports = artifact.artifact.source.exports := congrArg (·.exports) data
-  have defined : entry ∈ artifact.artifact.source.functions.toList.map Function.name :=
-    (FirTalos.Renaming.valid_names valid).2.2.2 entry (by rw [exportsEq] at exported; simpa using exported)
-  have imports : h.artifact.symbolic.imports = artifact.artifact.source.imports := congrArg (·.imports) data
-  refine ⟨.of_route link.routed link.rows link.selected link.row defined, link.same, link.bare,
-    .of_runtime_route compiled runtime route, ?_, ?_⟩
-  · unfold RuntimeOnly
-    rw [imports]
-    exact runtime
-  · unfold ClosureTables.ofModule
-    rw [congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data]
+  have parts := MixedParts.of_link artifact h link (.of_runtime_route compiled runtime route)
+  refine ⟨parts.link, parts.same, parts.bare, parts.constants, ?_, parts.tables⟩
+  unfold RuntimeOnly
+  rw [parts.imports]
+  exact runtime
+
+private theorem RoutedParts.mixed {artifact : CompiledArtifact typedBinaryBackend mod.program entries entry}
+    {h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry} {R : Fir.Wasm.Module}
+    (parts : RoutedParts artifact h R) : MixedParts artifact h R := by
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨_, _, _, _, _, data, _⟩ := routed_rows compiled h.compiled
+  exact ⟨parts.link, parts.same, parts.bare, parts.constants, congrArg (·.imports) data, parts.tables⟩
 
 /-- A legal input of the binary is a legal input of the hosted artifact. The hosted instance has a slot for every
 constant of the source, and the binary only for those that the linker keeps, so the condition on the entry gets
@@ -98,18 +89,8 @@ theorem RoutedParts.legal {artifact : CompiledArtifact typedBinaryBackend mod.pr
     {init : TargetInit}
     (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input init) :
     LegalInput mod entry (instanceSlots h.artifact) src
-      (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input := by
-  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
-    typedExportLookup artifact.compiled).1
-  obtain ⟨_, am, state, _⟩ := start
-  refine ⟨hostedBackend_abi h (accepted_start accepted).1, ok.trace, ok.args, ok.owned, ok.caches, ?_, _, am,
-    state.heap⟩
-  refine ok.entrySlot.imp id fun slot => ?_
-  have declared := binarySlots_declared slot
-  unfold FirTalos.HostedSteps.instanceSlots
-  rw [valid_declarations (compiled_valid compiled).1] at declared
-  rw [valid_declarations (FirTalos.Correctness.adapt_source_valid h.artifact.adaptedFromSource), parts.same]
-  exact declared
+      (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input :=
+  parts.mixed.legal accepted ok start
 
 /-- The start of the binary caller is a start of the hosted entry on the sanitized pages. This is
 `binaryHostedInit_related` for a hosted module that is not the source but has its closure tables. -/
@@ -121,15 +102,8 @@ theorem RoutedParts.start {artifact : CompiledArtifact typedBinaryBackend mod.pr
     (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded)
     (start : RelatedStart (BinaryBlocks artifact.artifact blocks) artifact input init) :
     RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input
-      (binaryHostedInit artifact.artifact rows blocks init) := by
-  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
-    typedExportLookup artifact.compiled).1
-  obtain ⟨k, setter, heap⟩ := Linker.compiled_frontierSetter compiled d
-  obtain ⟨world, am, state, args⟩ := start
-  have size := (binaryInitialStore_pages_bounds (init := init) d setter heap.data heap.memory state.heap).2.1
-  rw [parts.tables]
-  exact ⟨world, am, sanitizeStartHeap_stateRel_reuse state
-    (linkedReportFinish_fits_of_empty_data heap.data) size, args⟩
+      (binaryHostedInit artifact.artifact rows blocks init) :=
+  parts.mixed.start d start
 
 /-! ## Refinement -/
 
