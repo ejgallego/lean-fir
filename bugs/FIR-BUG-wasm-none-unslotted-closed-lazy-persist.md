@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-unslotted-closed-lazy-persist
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-25
 reproduction: integration/talos/FirTalos/HostedProtocolCold.lean
-regression: none
+regression: integration/talos/FirTalos/HostedUnslottedLazy.lean
 ---
 
 # Summary
@@ -105,4 +105,19 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `integration/talos/FirTalos/HostedGeneralSimulation.lean` and
+`integration/talos/FirTalos/HostedUnslottedLazy.lean`:
+
+- Added `UnslottedTopReturnOutcome`, `OpenStepCore`,
+  `general_step_with_customReturn`, `owned_cacheReturn_of_accepted`,
+  `general_refines_artifact_with_step`, and `general_noExhaustion_with_step`
+  to `HostedGeneralSimulation.lean` (100% backwards-compatible with existing
+  `GeneralStepOutcome` and `OpenStepObligations`).
+- Proved `persistAt_preserves_content` and `same_of_persistAt`, showing that
+  the pre-persist target runtime (`rc = 1`) is `Same`-equivalent to the
+  persisted source runtime (`rc = 0`) on the return value and every host root.
+- Proved `compiled_meetsContract_of_closedLazy_unslotted` for every unslotted
+  nullary `closedLazy` export (void or non-void, both `Hosting` modes,
+  including self-tail rewrites) and `compiled_meetsContract_of_all_nonGround`,
+  eliminating both `(art.abi : HostedAbi).results ≠ []` and
+  `entry ∈ instanceSlots art.artifact`.
