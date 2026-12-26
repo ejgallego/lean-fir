@@ -1,4 +1,5 @@
 import FirTalos.Binary.ExternalEntry
+import FirTalos.Binary.RuntimeHeadroomEntry
 import FirTalos.Binary.ClosedSource
 
 /-!
@@ -39,6 +40,7 @@ open private ground_step from FirTalos.HostedSimpleGround
 open private unslotted_step from FirTalos.HostedUnslottedLazy
 open private warm_row warm_stop from FirTalos.HostedProtocolWarm
 open private compiled_code_entry from FirTalos.HostedVoidEntry
+open private ClosedSource.Quiet ClosedSource.Quiet.mk ClosedSource.atTime from FirTalos.Binary.ClosedSource
 open FirTalos.Binary.RuntimeDecrementBridge
 
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -646,6 +648,53 @@ theorem entry_bounded_all {postFn : Wasm.Function}
       exact entry_bounded_unslotted art accepted noGround found nullary lazy uncached
         (legal.entrySlot.resolve_right slotted) code repr legal start resolved row arity bound
         admissible oracleRel frugal small noDefinedFail growth
+
+/-- The form used for the binary contract: all imports are runtime
+operations, so no oracle premise remains. It replaces `entry_bounded`
+for programs with constants. -/
+theorem entry_bounded_runtime {postFn : Wasm.Function}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
+    (request : entry ∈ entries)
+    (legal : LegalInput mod entry (instanceSlots art.artifact) inputSrc
+      (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
+    (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
+      art input init)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
+    (arity : init.args.size = postFn.numParams)
+    (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
+      init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (small : SmallRun mod src entry input)
+    (runtime : RuntimeOnly art.artifact.symbolic) :
+    ∀ i, Bounded (GenericTargetMachine.atTime
+      (returnMachine (readInstance art.artifact init) (hostedServices.trap tgt)
+        art.artifact.adapted.wasmModule hosts.env)
+      (entryFrame (initializeInstance art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
+  have decls := runtime.internal art
+  refine entry_bounded_all (init := init) (tgt := tgt) art accepted noGround request legal start
+    resolved row arity bound admissible
+    (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
+    (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim) small ?_ ?_
+  · intro n tr world why failure
+    have quiet : ClosedSource.Quiet input.rt.world (Spec.start mod entry input.args input.rt) :=
+      ClosedSource.Quiet.mk legal.trace rfl trivial (accepted_start accepted).2
+    have stop := ClosedSource.atTime (π := Spec.stickyRcPolicy .bits32) (oracle := src)
+      decls quiet n
+    rw [failure] at stop
+    exact stop
+  · intro m n r mid order adapted resolution
+    have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+      rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
+    have runtimeN : RuntimeOnly n := by
+      obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim
+      unfold RuntimeOnly at runtime
+      rw [order.output, moduleEq] at runtime
+      exact runtime
+    intro c trap i s t _ step
+    exact growing_of_runtime adapted resolvedN runtimeN step
 
 end FirTalos.Linking.Headroom
 
