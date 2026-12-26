@@ -687,4 +687,94 @@ theorem hostedStoreRel_installed {n : Wasm.Module} {T : Table} {start g world0 :
           rw [eq, ha.2] at at_
           rw [eq, value, hb.2, ← at_]
 
+/-! ## The caches that come back -/
+
+/-- A cache that `readSlots` returns is in a slot with a set flag. -/
+theorem readSlots_filled {slots : List Name} {index : Nat} {globals : List Wasm.Value} {c : Name × ConcreteValue}
+    (member : c ∈ readSlots slots index globals) : ∃ j physical, slots[j]? = some c.1 ∧
+      globals[2 * (index + j)]? = some (.i32 1) ∧ globals[2 * (index + j) + 1]? = some physical ∧
+      returnedLane physical = some c.2 := by
+  induction slots generalizing index with
+  | nil => simp [readSlots] at member
+  | cons name rest ih =>
+    have later : c ∈ readSlots rest (index + 1) globals → ∃ j physical, (name :: rest)[j]? = some c.1 ∧
+        globals[2 * (index + j)]? = some (.i32 1) ∧ globals[2 * (index + j) + 1]? = some physical ∧
+        returnedLane physical = some c.2 := fun tail => by
+      obtain ⟨j, p, at_, flag, value, lane⟩ := ih tail
+      refine ⟨j + 1, p, by simpa using at_, ?_, ?_, lane⟩
+      · rw [show index + (j + 1) = index + 1 + j by omega]; exact flag
+      · rw [show index + (j + 1) = index + 1 + j by omega]; exact value
+    unfold readSlots at member
+    dsimp only at member
+    split at member
+    · rename_i physical flag value
+      split at member
+      · rename_i result lane
+        rcases List.mem_cons.mp member with rfl | tail
+        · exact ⟨0, physical, rfl, flag, value, lane⟩
+        · exact later tail
+      · exact later member
+    · exact later member
+
+/-- A slot with a set flag and a value that is a lane is returned. -/
+theorem readSlots_of_filled {slots : List Name} {index j : Nat} {globals : List Wasm.Value} {name : Name}
+    {physical : Wasm.Value} {value : ConcreteValue} (at_ : slots[j]? = some name)
+    (flag : globals[2 * (index + j)]? = some (.i32 1)) (held : globals[2 * (index + j) + 1]? = some physical)
+    (lane : returnedLane physical = some value) : (name, value) ∈ readSlots slots index globals := by
+  induction slots generalizing index j with
+  | nil => simp at at_
+  | cons first rest ih =>
+    cases j with
+    | zero =>
+      cases (by simpa using at_ : first = name)
+      simp only [Nat.add_zero] at flag held
+      rw [readSlots]
+      simp only [flag, held, lane]
+      exact List.mem_cons_self ..
+    | succ j =>
+      have tail := ih (index := index + 1) (j := j) (by simpa using at_)
+        (by rw [show index + 1 + j = index + (j + 1) by omega]; exact flag)
+        (by rw [show index + 1 + j = index + (j + 1) by omega]; exact held)
+      unfold readSlots
+      dsimp only
+      split
+      · split
+        · exact List.mem_cons_of_mem _ tail
+        · exact tail
+      · exact tail
+
+/-- Each filled slot of the linked module is a filled slot of a declared constant with the same value. The order can
+differ from nothing but the dropped constants, and the hosted store can have more filled slots. -/
+theorem readSlots_placed {T : Table} {declared slots : List Name} {ga gb : List Wasm.Value}
+    (places : SlotPlaces T declared slots) (range : 2 * declared.length ≤ ga.length)
+    (globals : ∀ i v, T.live i → ga[i]? = some v → gb[T.global i]? = some v) :
+    ∀ c ∈ readSlots slots 0 gb, c ∈ readSlots declared 0 ga := by
+  intro c member
+  obtain ⟨j, physical, at_, flag, held, lane⟩ := readSlots_filled member
+  obtain ⟨i, atI, one, two, gf, gv⟩ := places.slot at_
+  have hi := (List.getElem?_eq_some_iff.mp atI).1
+  have hf := globals _ _ one (List.getElem?_eq_getElem (show 2 * i < ga.length by omega))
+  have hv := globals _ _ two (List.getElem?_eq_getElem (show 2 * i + 1 < ga.length by omega))
+  simp only [Nat.zero_add] at flag held
+  rw [gf, flag] at hf
+  rw [gv, held] at hv
+  refine readSlots_of_filled (index := 0) atI ?_ ?_ lane
+  · rw [Nat.zero_add, List.getElem?_eq_getElem (show 2 * i < ga.length by omega), ← Option.some.inj hf]
+  · rw [Nat.zero_add, List.getElem?_eq_getElem (show 2 * i + 1 < ga.length by omega), ← Option.some.inj hv]
+
+/-- **The caches that the linked module returns are caches of the hosted instance.** The stores are related, and the
+hosted store has the globals of its constants. Nothing is asked of the caches of the caller: one that names a dropped
+constant, or a constant twice, is on the hosted side only. -/
+theorem returnedCaches_readInstance {n : Wasm.Module} {T : Table} {start g world0 : Nat}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop} {hosted : HostedArtifact} {slots : List Name}
+    {input : TargetInit} {a : Store Host} {b : Store Unit}
+    (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    (places : SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) slots)
+    (range : 2 * (cacheDeclarations hosted.symbolic).length ≤ a.globals.globals.length) :
+    ∀ c ∈ returnedCaches slots b, c ∈ readInstance hosted input a := by
+  intro c member
+  rw [readInstance_eq]
+  exact List.mem_append_left _ (readSlots_placed places (by simpa using range) rel.globals c member)
+
 end FirTalos.Linking

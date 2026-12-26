@@ -84,4 +84,21 @@ theorem compiled_hostedStoreRel_warm_placed {hosted : HostedArtifact}
   fun globals distinct sep => compiled_hostedStoreRel_warm success d related hHeap hWorld hCaches ready
     (compiled_hostedPlaces success linked before same) globals distinct sep
 
+/-! ## The caches that come back -/
+
+/-- **The caches that a compiled binary returns are caches of the hosted instance.** The stores are related by the store
+relation of the linking table, and the hosted store has as many globals as its module, which no instruction changes.
+Nothing is asked of the caches of the caller. -/
+theorem compiled_returnedCaches_hosted {hosted : HostedArtifact} {before : Fir.Wasm.Module} {n : Wasm.Module}
+    {start g world0 : Nat} {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop} {input : TargetInit} {a : Store Host} {b : Store Unit}
+    (success : compileBinaryArtifact program entries = .ok art)
+    (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
+    (same : hosted.symbolic.initializers = art.source.initializers)
+    (rel : HostedStoreRel n (Linker.table before art.linked code ρ) start g world0 dispatch descriptors lowInv a b)
+    (size : a.globals.globals.length = (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length) :
+    ∀ c ∈ returnedCaches (binarySlots art) b, c ∈ readInstance hosted input a :=
+  returnedCaches_readInstance rel (compiled_hostedPlaces success linked before same)
+    (size ▸ hosted_slots_range hosted)
+
 end FirTalos.Linking
