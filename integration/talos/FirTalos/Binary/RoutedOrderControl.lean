@@ -12,16 +12,16 @@ namespace FirTalos.Binary.ConstantsControl
 
 open Lean Fir.LeanIR Fir.Wasm Fir.Compiler.Contract
 open FirTalos.Binary.BinaryModel
-open private objConst scalarConst deadConst unused entry from FirTalos.Binary.ConstantsControl
+open private objConst scalarConst deadConst unused entry groundAnswer from FirTalos.Binary.ConstantsControl
 
 private def reordered : ImpureProgram :=
-  { decls := #[objConst, scalarConst, deadConst, unused, entry] }
+  { decls := #[objConst, scalarConst, deadConst, unused, entry, groundAnswer] }
 
 #guard entries.all fun e =>
   (Spec.checkTier1Ownership .bits32 (Spec.Module.ofProgram reordered mod.metaOf) e).isOk
 
 -- The change in first use must actually occur. Both backends still
--- compile all three exports and retain their lookup results.
+-- compile all four exports and retain their lookup results.
 private def orderCheck : Bool := Id.run do
   let .ok b := typedBinaryBackend.compile reordered entries | return false
   let .ok h := FirTalos.hostedBackend.compile reordered entries | return false
