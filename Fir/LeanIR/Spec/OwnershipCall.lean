@@ -162,7 +162,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (unique : (d.params.toList.map (·.fvarId)).Nodup)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
     (mode : (m.metaOf f).resultMode = .owned)
-    (free : (tier || unconditioned f (m.metaOf f).publicIO) = true) : Enters R m f d.params t := by
+    (free : (tier || unconditioned a f (m.metaOf f).publicIO) = true) : Enters R m f d.params t := by
   intro base fr σ hold stack cont xs rt ok _
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have host : HostRule m q :=

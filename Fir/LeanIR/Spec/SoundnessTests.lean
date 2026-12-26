@@ -1139,6 +1139,14 @@ private def asked (f : Name) (args : List (Value .bits32)) (pub := false) : Bool
 #guard !asked ``ByteArray.get [ptr 3,num 2,.erased]
 #guard asked ``String.getUTF8Byte [ptr 0,num 2,.erased]
 #guard !asked ``String.getUTF8Byte [ptr 0,num 3,.erased]
+#guard asked ``UInt8.ofNatLT [num 255,.erased]
+#guard !asked ``UInt8.ofNatLT [num 256,.erased]
+#guard asked ``UInt64.ofBitVec [ptr 1]
+#guard !asked ``UInt32.ofBitVec [ptr 1]
+#guard asked ``Int.add [num 1,num 2]
+#guard !asked ``Int.add [num 1,ptr 1]
+#guard !asked ``USize.ofNat [ptr 0]
+#guard !asked ``String.decodeChar [ptr 1,num 0,.erased]
 -- The checked read is defined for every index.
 #guard asked `Array.get!Internal [.erased,num 0,ptr 2,num 9]
 

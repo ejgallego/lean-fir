@@ -236,7 +236,7 @@ theorem Request.typed_scalars {q : Request a} (scalars : ∀ v ∈ q.args, ∃ x
       | cons v vs =>
         obtain ⟨x,rfl⟩ := all v (by simp)
         simp only [List.zip_cons_cons,List.all_cons,ih vs fun w mem => all w (by simp [mem])]
-        cases t <;> rfl
+        cases t <;> first | rfl | (cases x <;> rfl)
   have range : inRange h q.args.toList = inRange k q.args.toList := by
     generalize q.args.toList = vs at each
     have pair : ∀ v ∈ vs, lengthOf h v = lengthOf k v ∧ indexOf h v = indexOf k v := by
@@ -252,7 +252,7 @@ theorem Request.typed_scalars {q : Request a} (scalars : ∀ v ∈ q.args, ∃ x
     · rfl
   unfold Request.typed
   rw [range]
-  cases argTypes q.name with
+  cases argTypes a q.name with
   | none => rfl
   | some ts => simp only [types ts _ each]
 

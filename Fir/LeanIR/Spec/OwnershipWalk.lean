@@ -638,7 +638,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (unique : (d.params.toList.map (·.fvarId)).Nodup)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
     (mode : (m.metaOf f).resultMode = .owned)
-    (free : (tier || unconditioned f (m.metaOf f).publicIO) = true) : Invoke R m f d t false := by
+    (free : (tier || unconditioned a f (m.metaOf f).publicIO) = true) : Invoke R m f d t false := by
   intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap nonrecursive
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have len : d.params.size = xs.size := by simpa using ok.length

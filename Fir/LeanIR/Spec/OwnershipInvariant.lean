@@ -384,7 +384,7 @@ theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGua
 /-- The host answers a typed request. Without the tier, the name must have no
 condition on its arguments. -/
 theorem hosted {q : Request a} {γ : Locals a} {p : ExclusivityPolicy a} (rule : HostRule m q)
-    (free : (tier || unconditioned q.name q.publicIO) = true)
+    (free : (tier || unconditioned a q.name q.publicIO) = true)
     (tail : ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
       ∀ next, step m p o ⟨.call q.name q.args,fr,rt⟩ = .inr next → Ready R m base next ⟨γ,noSlots⟩) :
     ∃ dst, Permitted tier m base p ⟨.call q.name q.args,fr,rt⟩ ⟨γ,noSlots⟩ dst ∧

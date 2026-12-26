@@ -1059,7 +1059,7 @@ def checkWalk (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (f : Name)
         match kind : decl.value with
         | .extern attr =>
           let leaf ← require (isPanicCore g attr = false) "panicCore"
-          let free ← require ((tier || unconditioned g (m.metaOf g).publicIO) = true) "typed primitive"
+          let free ← require ((tier || unconditioned a g (m.metaOf g).publicIO) = true) "typed primitive"
           let tail ← next (bind Γ e (boundType t u))
           return ⟨fun R => Walk.send hit rhs ty fit.down ne.down pass.down (by simp)
             (fun _ => Walk.foreign hit reg.down ne.down repr kind unique.down leaf.down value.down mode.down free.down)
@@ -1164,7 +1164,7 @@ def checkDecl (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f :
     let leaf ← require (isPanicCore f attr = false) "panicCore"
     let value ← require ((t == .erased || t == .void) = false) "void import"
     let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
-    let free ← require ((tier || unconditioned f (m.metaOf f).publicIO) = true) "typed primitive"
+    let free ← require ((tier || unconditioned a f (m.metaOf f).publicIO) = true) "typed primitive"
     return ⟨by
       intro d' t' found' ty'
       rw [found] at found'; cases found'
@@ -1412,7 +1412,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
     let leaf ← require (isPanicCore f attr = false) "panicCore"
     let value ← require ((t == .erased || t == .void) = false) "void import"
     let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
-    let free ← require ((true || unconditioned f (m.metaOf f).publicIO) = true) "typed primitive"
+    let free ← require ((true || unconditioned a f (m.metaOf f).publicIO) = true) "typed primitive"
     return ⟨by
       intro d' t' found' ty'
       rw [found] at found'; cases found'
