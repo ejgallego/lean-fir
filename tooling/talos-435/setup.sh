@@ -50,7 +50,7 @@ blueprint_override=
 if [[ -f "$blueprint/lean-toolchain" &&
       "$(tr -d '\r\n' < "$blueprint/lean-toolchain")" == leanprover/lean4:v4.37.1 ]]; then
   check_hash 6f50656e8c043abe394fc1d89cb54c358344f3b7d6293b0b9faae4d29b5794ab "$blueprint/lake-manifest.json"
-  check_hash 179cf0ea3f5d7bc391f2b7b34a3423cb6e37fb0c2886ea61e399deaf4e359686 "$blueprint/lakefile.lean"
+  check_hash ff954a526a58dcfe8df2dd865e4538e053a7cbc2298e7a526d44209fa6309b02 "$blueprint/lakefile.lean"
   locked_dir="$blueprint/../.deps/talos-434/project/../talos/interpreter"
   if [[ -L "$blueprint/.lake" || -L "$project/.lake" || -L "$talos/interpreter/.lake" ||
         "$(realpath -m -- "$locked_dir")" != "$talos/interpreter" ||

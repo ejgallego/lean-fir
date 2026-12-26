@@ -55,16 +55,18 @@ Running `vbp discover`, `vbp build`, and `vbp query` across a large real-world
 compiler proof (`Fir/` + `FirTalos/` + `mathlib`) surfaced five concrete,
 actionable findings for the `verso-blueprint` team:
 
-1. *Missing `(lean := "...")` declarations pass chapter elaboration silently:*
+1. *Missing `(lean := "...")` declarations pass chapter elaboration by default:*
    When upstream proof refactoring renamed `chargedBudget.roomy` to
    `chargedBudgetIn.roomy` (and moved `MarkerShips` between namespaces),
-   `lake build FirBlueprint` exited 0 with zero errors or warnings despite
-   `set_option verso.blueprint.autoDeps true`. The broken reference was caught
-   only minutes later inside FIR's custom `FirBlueprint.SourceLinks.capture`
-   hook during `vbp build`. *Recommendation:* provide an opt-in strict
-   resolution mode (e.g., `set_option verso.blueprint.strictRefs true`) or emit
-   an elaboration-time warning/error whenever an authored `lean :=` constant is
-   absent from the environment.
+   `lake build FirBlueprint` exited 0 with zero diagnostics under VBP's default
+   configuration (`verso.blueprint.externalCode.strictResolve := false`), so
+   broken references were caught only minutes later inside FIR's custom
+   `FirBlueprint.SourceLinks.capture` hook during `vbp build`. VBP already
+   implements `verso.blueprint.externalCode.strictResolve`; FIR now enables
+   `weak.verso.blueprint.externalCode.strictResolve := true` in
+   `blueprint/lakefile.lean` so missing refs fail fast at chapter elaboration
+   time. *Recommendation:* flip the default of
+   `verso.blueprint.externalCode.strictResolve` to `true` in `verso-blueprint`.
 2. *Silent `requirement-cycle` blast radius from coarse multi-decl nodes:*
    Placing `Contract.Interprets` in `v2-compiler-goals` while `Contract.Hosts`
    (which uses `Interprets`) lived in `v2-target-model` (used by `MeetsContract`
@@ -75,27 +77,28 @@ actionable findings for the `verso-blueprint` team:
    inside a single `openRealizations[*].codes` array. *Recommendation:* emit a
    prominent CLI warning (or opt-in failure) naming the exact minimal SCC and
    conflicting declaration pairs, and deduplicate `openRealizations[*].codes`.
-3. *Absolute source paths in `.olean`s defeat shared Lake artifact caching:*
-   Because VBP stores absolute source file paths inside chapter `.olean`
-   artifacts, FIR's `Makefile` must delete `Chapters/*.olean` and re-elaborate
-   every chapter with `LAKE_ARTIFACT_CACHE=false` on each worktree build (the
-   main contributor to the ~12.5 min warm `make blueprint` time).
-   *Recommendation:* record package-relative source paths and resolve them
-   against Lake's package roots / `LEAN_SRC_PATH` at `vbp build` time so
-   chapter `.olean`s stay relocatable across worktrees and share Lake's
-   content-addressed cache.
+3. *Shared Lake artifact caching & source path resolution (resolved in VBP + FIR `Makefile` cleanup):*
+   VBP already relativizes source paths (`mkProvenance`) and resolves live
+   sources via `LEAN_SRC_PATH` at `vbp build` time (`resolveExternalRefSource?`).
+   FIR's earlier `Makefile` workaround (from `f91b8d175`, deleting
+   `Chapters/*.olean` and re-elaborating with `LAKE_ARTIFACT_CACHE=false`) was
+   therefore stale and has been removed: deleting local `Chapters/*.olean` and
+   restoring them from the shared Lake artifact cache now passes `make blueprint`,
+   `source-links.py` (337 generated source snapshot files), and `check-site.py`
+   with 0 errors, eliminating the ~125 s duplicate chapter re-elaboration step.
 4. *`experimental.module := true` mixed-package warning storm & `vbp build` memory/latency:*
    Enabling `experimental.module := true` (required by `FirBlueprint`) while
    importing non-module `FirTalos` (which imports module-system `mathlib`)
    emitted >760,000 repeated `consider adding module` warning lines during
-   incremental chapter builds, and `prepare lean FirBlueprintMain.lean`
+   incremental chapter builds on `4177c199c`, and `prepare lean FirBlueprintMain.lean`
    (`blueprint_render_model%`) took ~6 min for 152 nodes / 615 declarations.
-   In addition, `FirBlueprintMain.lean` warns about implicit Verso-to-Lean
-   policy selection (`verso.blueprint.policies`), and missing docstrings on
-   referenced structure fields generate noisy `verso.docstring.allowMissing`
-   warnings. *Recommendation:* deduplicate transitive module-system warnings in
-   Lean/Lake, profile `blueprint_render_model%` scaling on large transitive
-   environments, and document explicit `verso.blueprint.policies` configuration.
+   On `0721e601b`, `#710` eliminated all missing-docstring warnings, `#711`/`#712`
+   cut warm `vbp build` to 153 s (2.4× faster), and `vbp build` emitted 0
+   module-system warnings. `FirBlueprintMain.lean:12:47` still warns about
+   implicit Verso-to-Lean policy selection (`verso.blueprint.policies`).
+   *Recommendation:* continue profiling `blueprint_render_model%` scaling on
+   large transitive environments and document explicit `verso.blueprint.policies`
+   configuration.
 5. *Rendered manifest & single-page HTML size scaling:*
    `blueprint-manifest.json` alone reaches 26.5 MiB (28% of the 94.5 MiB site)
    and the Track C section page reaches 14.0 MiB due to inlined preview HTML
@@ -108,7 +111,8 @@ actionable findings for the `verso-blueprint` team:
 
 Bumping `VersoBlueprint` 26 commits forward (updating `verso-cast` to
 `c71d3c6c` and `lean_vir` to `f40862f2` with zero `FirBlueprint` API changes)
-produced measurable improvements on the exact same 152-node `9ac8611ab` graph:
+and removing FIR's stale `Makefile` `.olean`-deletion workaround produced
+measurable improvements on the exact same 152-node `9ac8611ab` graph:
 
 :::table +header
 *
@@ -122,6 +126,11 @@ produced measurable improvements on the exact same 152-node `9ac8611ab` graph:
   * 153 s (2m 33s)
   * *2.4× faster* (-58%; `#711` + `#712` typed `RenderModel`)
 *
+  * Warm `make blueprint` (uncontended)
+  * 489 s (8m 09s)
+  * 278 s before `Makefile` cleanup; stale ~125 s `blueprint-source-chapters` re-elab now removed
+  * Shared Lake cache restores `Chapters/*.olean` cleanly (337 source snapshot files, 0 errors; under heavy host contention with `nice -n 19`, end-to-end wall time was 831–900 s)
+*
   * `UnifiedFrontier.lean` chapter rebuild
   * ~2 min+ (heavy warning spam)
   * 25 s
@@ -129,7 +138,7 @@ produced measurable improvements on the exact same 152-node `9ac8611ab` graph:
 *
   * `make blueprint-targets`
   * 20 s
-  * 15 s
+  * 13–15 s
   * PASS (axiom audit + unit tests + `V2Contract.lean`)
 *
   * Missing-docstring warnings (`#710`)
@@ -144,7 +153,7 @@ produced measurable improvements on the exact same 152-node `9ac8611ab` graph:
 *
   * Findings #1–#5 status
   * #1–#5 all open
-  * #4 largely improved (`#710`/`#711`/`#712`); #1, #2, #3, #5 remain open
+  * #1 enabled in FIR (`strictResolve := true`, recommend flipping VBP default); #3 resolved (VBP already relativizes paths; FIR `Makefile` cleaned up); #4 largely improved (`#710`/`#711`/`#712`); #2 and #5 remain open
   * Implicit `verso.blueprint.policies` warning still emitted once; minor new upstream docstring linter replay from `VersoBlueprint/SourcePayload.lean`
 :::
 

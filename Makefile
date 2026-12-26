@@ -173,9 +173,6 @@ retained-initializer-check:
 clean:
 	@bash scripts/quiet-run.sh clean -- lake clean
 
-# Blueprint chapter objects store absolute source paths. Build all dependencies
-# with the shared Lake cache on, then re-elaborate only the path-sensitive
-# chapters with the shared cache off before generating the site.
 blueprint: talos-setup
 	@set -eu; \
 		export TMPDIR="$(CURDIR)/.deps/tmp"; \
@@ -185,17 +182,7 @@ blueprint: talos-setup
 		export LEAN_SRC_PATH; \
 		bash ../scripts/quiet-run.sh blueprint-discover -- lake exe vbp discover; \
 		bash ../scripts/quiet-run.sh blueprint-deps -- lake build FirBlueprint; \
-		rm -f .lake/build/lib/lean/FirBlueprint/Chapters/*.trace \
-			.lake/build/lib/lean/FirBlueprint/Chapters/*.olean \
-			.lake/build/lib/lean/FirBlueprint/Blueprint.trace \
-			.lake/build/lib/lean/FirBlueprint/Blueprint.olean \
-			.lake/build/lib/lean/FirBlueprint.trace \
-			.lake/build/lib/lean/FirBlueprint.olean; \
-		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
-			bash ../scripts/quiet-run.sh blueprint-source-chapters -- \
-			lake build FirBlueprint; \
-		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
-			bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
+		bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
 		bash ../scripts/quiet-run.sh blueprint-retirement-queue -- \
 			python3 -B ../scripts/proof_swarm.py queue --all; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \

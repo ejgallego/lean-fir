@@ -9,6 +9,7 @@ package FirBlueprint where
   leanOptions := #[
     ⟨`experimental.module, true⟩,
     ⟨`weak.verso.blueprint.project, "FirBlueprint"⟩,
+    ⟨`weak.verso.blueprint.externalCode.strictResolve, true⟩,
     ⟨`weak.verso.blueprint.externalCode.sourceLinkTemplate,
       "source/{module}.html#L{line}-L{endLine}"⟩]
 
