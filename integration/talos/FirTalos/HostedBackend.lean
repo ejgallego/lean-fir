@@ -1099,16 +1099,20 @@ private theorem hostedLookupExport_exists_of_sourceFunction
         hostedLookupExport_of_adapted_function adaptedSuccessfully routedExported routedFind
           functionAt functionName⟩
 
+/-- The declaration evidence used for routing and export lookup. It follows
+from either supported entries or successful binary compilation. -/
+def EntriesHaveCode (program : Fir.LeanIR.ImpureProgram) (entries : Array Name) : Prop :=
+  ∀ name ∈ entries, ∃ d ∈ program.decls, d.name = name ∧ ∃ code, d.value = .code code
+
 private theorem hostedBackend_allLookups_of_successful_stages
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
-    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (entriesHaveCode : EntriesHaveCode program entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
     (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     entries.all (fun name =>
       (hostedLookupExport ⟨routed, target, adaptedSuccess⟩ name).isSome) = true := by
-  rcases supportedEntries with ⟨_wasmSupported, _entriesUnique, entriesHaveCode⟩
   obtain ⟨source, sourceLowered, _importsEq, lowerExports, _initializersEq,
       _runtimeOperationsEq, functionsEq⟩ :=
     Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowerSuccess
@@ -1133,13 +1137,13 @@ private theorem hostedBackend_allLookups_of_successful_stages
 private theorem hostedCompile_of_successful_stages
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
-    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (entriesHaveCode : EntriesHaveCode program entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
     (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     hostedBackend.compile program entries = .ok ⟨routed, target, adaptedSuccess⟩ := by
   let artifact : HostedArtifact := ⟨routed, target, adaptedSuccess⟩
-  have allLookups := hostedBackend_allLookups_of_successful_stages supportedEntries
+  have allLookups := hostedBackend_allLookups_of_successful_stages entriesHaveCode
     lowerSuccess routeSuccess adaptedSuccess
   have allLookupsArtifact :
       entries.all (fun name => (hostedLookupExport artifact name).isSome) = true := by
@@ -1164,23 +1168,23 @@ private theorem hostedCompile_of_successful_stages
   simp only [Bind.bind, Except.bind]
   simp only [routeSuccess, adaptedHosted, allLookupsArtifact, ↓reduceIte, pure, Except.pure]
 
-/-- Every supported requested entry produces a hosted `CompiledArtifact` once
+/-- Every requested code entry produces a hosted `CompiledArtifact` once
 the production lowerer, cache route, and Talos adapter return successfully.
 All requested export lookups are derived from emitted code rows, the routed
 function table, and the adapter's real export resolver. -/
-theorem hostedBackend_compiles_and_resolves_of_successful_stages
+theorem hostedBackend_compiles_and_resolves_of_code
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {entry : Name}
     {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
-    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (entriesHaveCode : EntriesHaveCode program entries)
     (entryMember : entry ∈ entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
     (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     Nonempty (CompiledArtifact hostedBackend program entries entry) := by
   let artifact : HostedArtifact := ⟨routed, target, adaptedSuccess⟩
-  have compiled := hostedCompile_of_successful_stages supportedEntries
+  have compiled := hostedCompile_of_successful_stages entriesHaveCode
     lowerSuccess routeSuccess adaptedSuccess
-  have allLookups := hostedBackend_allLookups_of_successful_stages supportedEntries
+  have allLookups := hostedBackend_allLookups_of_successful_stages entriesHaveCode
     lowerSuccess routeSuccess adaptedSuccess
   have entryLookup : (hostedLookupExport artifact entry).isSome = true := by
     simpa [artifact] using (Array.all_eq_true'.mp allLookups) entry entryMember
@@ -1196,15 +1200,26 @@ theorem hostedBackend_compiles_and_resolves_of_successful_stages
         exported := lookupResult
       }⟩
 
-private theorem hostedRouteNamesHaveRows_of_lower_success
+theorem hostedBackend_compiles_and_resolves_of_successful_stages
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {entry : Name}
+    {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
+    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (entryMember : entry ∈ entries)
+    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
+    (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+    Nonempty (CompiledArtifact hostedBackend program entries entry) :=
+  hostedBackend_compiles_and_resolves_of_code supportedEntries.2.2 entryMember
+    lowerSuccess routeSuccess adaptedSuccess
+
+theorem hostedRouteNamesHaveRows_of_lower_success
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {lowered : Fir.Wasm.Module}
-    (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
+    (entriesHaveCode : EntriesHaveCode program entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered) :
     Fir.Wasm.Emit.CachedExport.RouteNamesHaveRows lowered entries.toList := by
   obtain ⟨raw, rawSuccess, _imports, _exports, _initializers, _operations, functionTable⟩ :=
     Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowerSuccess
-  obtain ⟨_wasmSupported, _entriesUnique, entriesHaveCode⟩ := supportedEntries
   intro name member
   obtain ⟨declaration, declarationMember, declarationName, code, isCode⟩ :=
     entriesHaveCode name (Array.mem_toList_iff.mp member)
@@ -1237,7 +1252,7 @@ theorem hostedBackend_route_success_of_lower_guard
       lowered lowered.initializers entries.toList) :
     ∃ routed, Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed := by
   exact Fir.Wasm.Emit.CachedExport.route_success_of_guard lowered entries
-    (hostedRouteNamesHaveRows_of_lower_success supportedEntries lowerSuccess) cacheGuard
+    (hostedRouteNamesHaveRows_of_lower_success supportedEntries.2.2 lowerSuccess) cacheGuard
 
 /-- The cache-route success premise can be discharged from the concrete
 lowered initializer rows. Adaptation is still required to succeed on the
