@@ -1444,6 +1444,10 @@ structure ObjectWriteSpec (bytes : Nat)
         s'.memory[x]? = (s.memory.growToFit (s.heapCursor + bytes))[x]?) ∧
       (∀ mem, ResidentMemoryRel { s with memory := s.memory.growToFit (s.heapCursor + bytes) } mem →
         ResidentMemoryRel s' (writeMem mem (UInt32.ofNat s.heapCursor)))
+  /-- A successful concrete write advances the frontier by precisely the object
+  size, even when the caller only knows that the operation returned successfully. -/
+  cursor : ∀ (s : MemoryState), s.FrontierInvariant →
+    ∀ {s' addr}, op s = .ok (s', addr) → s'.heapCursor = s.heapCursor + bytes
 
 private theorem growToFit_size_eq_of_le (m : LinearMemory) {n : Nat} (h : n ≤ m.size) :
     m.growToFit n = m := by
@@ -1648,6 +1652,111 @@ private theorem allocateObject_ok {s : MemoryState} {kind : ObjectKind} {payload
   rw [hHdrWrite]
   rfl
 
+private theorem allocateNatural_cursor {s s' : MemoryState} {addr : Word32} {value : Nat}
+    (hLarge : maxImmediatePayload < value) (hF : s.FrontierInvariant)
+    (ok : allocateNatural s value = .ok (s', addr)) :
+    s'.heapCursor = s.heapCursor + align8 (headerBytes + naturalLimbBytes * (naturalLimbs value).length) := by
+  unfold allocateNatural at ok
+  have maxEq : maxImmediatePayload = Fir.LeanIR.Impure.maxTaggedPayload := rfl
+  have large' : Fir.LeanIR.Impure.maxTaggedPayload < value := by rw [← maxEq]; exact hLarge
+  have notSmall : ¬ value ≤ Fir.LeanIR.Impure.maxTaggedPayload := Nat.not_le_of_gt large'
+  simp only [ite_eq_right notSmall, bind, Except.bind] at ok
+  cases hCount : checkedPayloadCount s (naturalLimbBytes * (naturalLimbs value).length)
+      "natural limb count" (naturalLimbs value).length with
+  | error e =>
+      have hCount' : checkedPayloadCount s (8 * (naturalLimbs value).length)
+          "natural limb count" (naturalLimbs value).length = .error e := by simpa [naturalLimbBytes] using hCount
+      simp [hCount'] at ok
+  | ok count =>
+      have hCount' : checkedPayloadCount s (8 * (naturalLimbs value).length)
+          "natural limb count" (naturalLimbs value).length = .ok count := by simpa [naturalLimbBytes] using hCount
+      simp [hCount', liftMemory] at ok
+      cases hObj : s.allocateObject .natural (naturalLimbBytes * (naturalLimbs value).length)
+          false bigNaturalMarker count with
+      | error e =>
+          have hObj' : s.allocateObject .natural (8 * (naturalLimbs value).length)
+              false bigNaturalMarker count = .error e := by simpa [naturalLimbBytes] using hObj
+          simp [hObj'] at ok
+      | ok pair =>
+          rcases pair with ⟨middle, word⟩
+          cases hWrite : writeNaturalLimbs middle.memory word.value 0 (naturalLimbs value) with
+          | error e =>
+              have hObj' : s.allocateObject .natural (8 * (naturalLimbs value).length)
+                  false bigNaturalMarker count = .ok (middle, word) := by simpa [naturalLimbBytes] using hObj
+              simp [hObj', hWrite] at ok
+          | ok mem =>
+              have hObj' : s.allocateObject .natural (8 * (naturalLimbs value).length)
+                  false bigNaturalMarker count = .ok (middle, word) := by simpa [naturalLimbBytes] using hObj
+              simp [hObj', hWrite] at ok
+              have hCursor : s'.heapCursor = middle.heapCursor := by
+                have pairEq := Except.ok.inj ok
+                have cursorEq := congrArg (fun pair : MemoryState × Word32 => pair.1.heapCursor) pairEq
+                simpa using cursorEq.symm
+              have hdr := MemoryState.allocateObject_header s middle .natural
+                (naturalLimbBytes * (naturalLimbs value).length) false bigNaturalMarker count 0 0 word hObj
+              obtain ⟨rawState, rawOk, _, cursorEq, _⟩ := hdr
+              have alloc := MemoryState.allocate_spec s rawState
+                (align8 (headerBytes + naturalLimbBytes * (naturalLimbs value).length)) word
+                (by simpa using rawOk)
+              calc
+                s'.heapCursor = middle.heapCursor := hCursor
+                _ = rawState.heapCursor := cursorEq
+                _ = s.heapCursor + align8 (headerBytes + naturalLimbBytes * (naturalLimbs value).length) := by
+                  rw [alloc.cursor]
+                  have hCurAligned : align8 s.heapCursor = s.heapCursor := by
+                    have hA : s.heapCursor % target.heapAlignment = 0 := hF.cursorAligned
+                    change s.heapCursor % 8 = 0 at hA
+                    unfold align8
+                    omega
+                  have hBytesAligned :
+                      align8 (headerBytes + naturalLimbBytes * (naturalLimbs value).length) % 8 = 0 := by
+                    simp [align8]
+                  rw [hCurAligned, align8_eq_of_mod_eq_zero _ hBytesAligned]
+
+private theorem allocateString_cursor {s s' : MemoryState} {addr : Word32} {value : String}
+    (hF : s.FrontierInvariant)
+    (ok : allocateString s value = .ok (s', addr)) :
+    s'.heapCursor = s.heapCursor + align8 (headerBytes + (stringUtf8Bytes value).length) := by
+  unfold allocateString at ok
+  simp only [bind, Except.bind] at ok
+  cases hCount : checkedPayloadCount s (stringUtf8Bytes value).length
+      "string UTF-8 byte count" (stringUtf8Bytes value).length with
+  | error e => simp [hCount] at ok
+  | ok count =>
+      simp [hCount, liftMemory] at ok
+      cases hObj : s.allocateObject .string (stringUtf8Bytes value).length false stringUtf8Marker count with
+      | error e => simp [hObj] at ok
+      | ok pair =>
+          rcases pair with ⟨middle, word⟩
+          cases hWrite : writeStringBytes middle.memory word.value 0 (stringUtf8Bytes value) with
+          | error e => simp [hObj, hWrite] at ok
+          | ok mem =>
+              simp [hObj, hWrite] at ok
+              have hCursor : s'.heapCursor = middle.heapCursor := by
+                have pairEq := Except.ok.inj ok
+                have cursorEq := congrArg (fun pair : MemoryState × Word32 => pair.1.heapCursor) pairEq
+                simpa using cursorEq.symm
+              have hdr := MemoryState.allocateObject_header s middle .string
+                (stringUtf8Bytes value).length false stringUtf8Marker count 0 0 word hObj
+              obtain ⟨rawState, rawOk, _, cursorEq, _⟩ := hdr
+              have alloc := MemoryState.allocate_spec s rawState
+                (align8 (headerBytes + (stringUtf8Bytes value).length)) word
+                (by simpa using rawOk)
+              calc
+                s'.heapCursor = middle.heapCursor := hCursor
+                _ = rawState.heapCursor := cursorEq
+                _ = s.heapCursor + align8 (headerBytes + (stringUtf8Bytes value).length) := by
+                  rw [alloc.cursor]
+                  have hCurAligned : align8 s.heapCursor = s.heapCursor := by
+                    have hA : s.heapCursor % target.heapAlignment = 0 := hF.cursorAligned
+                    change s.heapCursor % 8 = 0 at hA
+                    unfold align8
+                    omega
+                  have hBytesAligned :
+                      align8 (headerBytes + (stringUtf8Bytes value).length) % 8 = 0 := by
+                    simp [align8]
+                  rw [hCurAligned, align8_eq_of_mod_eq_zero _ hBytesAligned]
+
 /-- `ObjectWriteSpec` instance for big natural literals (`value > maxImmediatePayload`). -/
 theorem bigNatural_objectWriteSpec {value : Nat}
     (hLarge : maxImmediatePayload < value)
@@ -1674,6 +1783,7 @@ theorem bigNatural_objectWriteSpec {value : Nat}
     pages := fun mem addr => writeNaturalBytes_pages mem addr value
     outside := fun mem {_ _} hFit out => writeNaturalBytes_outside mem hFit out
     in_eq := fun m1 m2 {_ _ _} h1 h2 hLt => writeNaturalBytes_in_eq m1 m2 h1 h2 hLt
+    cursor := fun s hF {_ _} hOk => allocateNatural_cursor hLarge hF hOk
     alloc_ok := fun s hF hBase hFit => by
       have hB : headerBytes = 32 := rfl
       have hL : naturalLimbBytes = 8 := rfl
@@ -1771,6 +1881,7 @@ theorem stringLiteral_objectWriteSpec {value : String}
     pages := fun mem addr => writeStringBytesWasm_pages mem addr value
     outside := fun mem {_ _} hFit out => writeStringBytesWasm_outside mem hFit out
     in_eq := fun m1 m2 {_ _ _} h1 h2 hLt => writeStringBytesWasm_in_eq m1 m2 h1 h2 hLt
+    cursor := fun s hF {_ _} hOk => allocateString_cursor hF hOk
     alloc_ok := fun s hF hBase hFit => by
       have hB : headerBytes = 32 := rfl
       have hAlign8 : target.heapAlignment = 8 := rfl
@@ -2368,15 +2479,62 @@ theorem storeView_alloc_bump {start g bytes : Nat} {a : Store Host} {b : Store U
     frontier := by simpa only [setHeap, replaceHeap, clearFailure, hS'Cur] using hFrontG'
   }
 
+private theorem allocateIn_cursor {bytes : Nat}
+    {op : MemoryState → Except ConcreteError (MemoryState × Word32)}
+    {writeMem : Wasm.Mem → UInt32 → Wasm.Mem}
+    (spec : ObjectWriteSpec bytes op writeMem)
+    {s s' : MemoryState} {blocks blocks' : ReleasedBlockIndex} {word : Word32}
+    (frontier : s.FrontierInvariant)
+    (none_ : blocks.takeExact bytes = none)
+    (done : allocateIn op blocks s = .ok (s', blocks', word)) :
+    s'.heapCursor = s.heapCursor + bytes := by
+  unfold allocateIn at done
+  dsimp only at done
+  cases hInit : op MemoryState.initial with
+  | error e =>
+      have plain : (op s).map (fun p => (p.1, blocks, p.2)) = .ok (s', blocks', word) := by
+        simpa [hInit] using done
+      have hOp : op s = .ok (s', word) := by
+        cases hS : op s with
+        | error err => simp [hS, Except.map] at plain
+        | ok pair =>
+            rcases pair with ⟨state, addr⟩
+            have pairEq : (state, blocks, addr) = (s', blocks', word) := by
+              simpa [hS, Except.map] using plain
+            rcases pairEq with ⟨rfl, _, rfl⟩
+            rfl
+      exact spec.cursor s frontier hOp
+  | ok pair =>
+      rcases pair with ⟨initialState, initialWord⟩
+      have initialCursor := spec.cursor MemoryState.initial MemoryState.initial_frontierInvariant hInit
+      have delta : initialState.heapCursor - MemoryState.initial.heapCursor = bytes := by
+        simp [MemoryState.initial] at initialCursor ⊢
+        omega
+      have hTake : blocks.takeExact (initialState.heapCursor - MemoryState.initial.heapCursor) = none := by
+        rw [delta]
+        exact none_
+      have plain : (op s).map (fun p => (p.1, blocks, p.2)) = .ok (s', blocks', word) := by
+        simpa [hInit, hTake] using done
+      have hOp : op s = .ok (s', word) := by
+        cases hS : op s with
+        | error err => simp [hS, Except.map] at plain
+        | ok pair =>
+            rcases pair with ⟨state, addr⟩
+            have pairEq : (state, blocks, addr) = (s', blocks', word) := by
+              simpa [hS, Except.map] using plain
+            rcases pairEq with ⟨rfl, _, rfl⟩
+            rfl
+      exact spec.cursor s frontier hOp
+
 /-! ## 6. Unified `Linking.Operation` for all emitted literal helpers -/
 
 /-- Helper connecting any `ObjectWriteSpec` + `LiteralHeapOutcome` to `operation_call`
 directly over the shared `Allocating` interface. -/
-private theorem operation_alloc_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+private theorem operation_alloc_literal_of_invocations {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
-    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {view : Store Unit → V} {full cut : Store Unit → Prop} {ends : Store Host → Prop}
     {z : Shape} {k i start g bytes : Nat} {opLit : Fir.Wasm.RuntimeOp}
-    {imp : ImportDecl} {hf : HostFn Host} {tf : Wasm.Function}
+    {imp : ImportDecl} {hf impl : HostFn Host} {tf : Wasm.Function}
     {op : MemoryState → Except ConcreteError (MemoryState × Word32)}
     {writeMem : Wasm.Mem → UInt32 → Wasm.Mem}
     (alloc : Allocating n R view full ends start g)
@@ -2387,12 +2545,21 @@ private theorem operation_alloc_literal {V : Type} {m n : Wasm.Module} {env : Ho
     (imported : m.imports[k]? = some imp)
     (paramsLen : imp.params.length = 0)
     (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap opLit hf))
+    (host : env.funcs[k]? = some impl)
+    (returns : ∀ {a a' : Store Host} {b : Store Unit} {args vs}, R a b →
+      impl.invoke a args = .Return vs a' →
+      (CallGuard.strict.wrap opLit hf).invoke a args = .Return vs a' ∧
+        ((a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) ∨
+          cut (setFrontierStore b g ResidentAllocator.oomFrontierMark)))
+    (traps : ∀ {a a' : Store Host} {b : Store Unit} {args msg}, R a b →
+      impl.invoke a args = .Trap a' msg → ends a' →
+      (CallGuard.strict.wrap opLit hf).invoke a args = .Trap a' msg ∧
+        cut (setFrontierStore b g ResidentAllocator.oomFrontierMark))
     (hRuns : ∀ (a : Store Host) (b : Store Unit) (tail : List Wasm.Value),
       R a b →
       LiteralHeapOutcome {} n i g a.host.runtime.heap.heapCursor bytes
         a.host.runtime.heap.released writeMem b tail) :
-    Operation m n env R view full ends z k [.call i] := by
+    Operation m n env R view cut ends z k [.call i] := by
   refine operation_call closed emitted found ?_ ?_
   · -- Returns branch
     intro a a' b vs vs' fuel rel ran
@@ -2401,7 +2568,8 @@ private theorem operation_alloc_literal {V : Type} {m n : Wasm.Module} {env : Ho
     · next out st invoked =>
       cases ran
       simp only [paramsLen, List.take_zero, List.reverse_nil, List.drop_zero] at invoked ⊢
-      obtain ⟨_, raw⟩ := strict_return invoked
+      obtain ⟨wrapped, guarantee⟩ := returns rel invoked
+      obtain ⟨_, raw⟩ := strict_return wrapped
       rw [hInvoke] at raw
       unfold allocStep at raw
       have hClearHeap : (clearFailure a).host.runtime.heap = a.host.runtime.heap := rfl
@@ -2470,18 +2638,40 @@ private theorem operation_alloc_literal {V : Type} {m n : Wasm.Module} {env : Ho
                   ⟨hS'F.cursorAligned, hS'F.cursorInBounds, hS'F.unusedZero⟩
                   hS'Page hZero' hCap' hBFrame hGLen hGOther hReport
               · -- OOM on target (either frontier + bytes ≥ UInt32.size or pagesFor > memoryCap)
-                have hFullCond : UInt32.size ≤ a.host.runtime.heap.heapCursor + bytes ∨
+                have hCursorEq : heap'.heapCursor =
+                    a.host.runtime.heap.heapCursor + bytes :=
+                  allocateIn_cursor spec (alloc.frontier rel) hTake hAlloc
+                rcases guarantee with ⟨hPostCursor, hPostCap⟩ | hCut
+                · have hFits : a.host.runtime.heap.heapCursor + bytes < UInt32.size := by
+                    rw [← hCursorEq]
+                    simpa [clearFailure, setHeap, replaceHeap] using hPostCursor
+                  have hCapOk : pagesFor (a.host.runtime.heap.heapCursor + bytes) ≤ b.memoryCap n 0 := by
+                    rw [← hCursorEq]
+                    calc
+                      pagesFor heap'.heapCursor ≤ 65536 := by
+                        unfold pagesFor
+                        have hPage : wasmPageBytes = 65536 := rfl
+                        have hSize : UInt32.size = 4294967296 := rfl
+                        rw [hPage]
+                        have hPostCursor' : heap'.heapCursor < UInt32.size := by
+                          simpa [clearFailure, setHeap, replaceHeap] using hPostCursor
+                        rw [hSize] at hPostCursor'
+                        omega
+                      _ = b.memoryCap n 0 := hPostCap.symm
+                  exact False.elim (hRoom ⟨hFits, hCapOk⟩)
+                ·
+                  have hFullCond : UInt32.size ≤ a.host.runtime.heap.heapCursor + bytes ∨
                     b.mem.pages < pagesFor (a.host.runtime.heap.heapCursor + bytes) ∧
                     b.memoryCap n 0 < pagesFor (a.host.runtime.heap.heapCursor + bytes) := by
-                  by_cases hF : a.host.runtime.heap.heapCursor + bytes < UInt32.size
-                  · right
-                    have hCapGt : b.memoryCap n 0 < pagesFor (a.host.runtime.heap.heapCursor + bytes) := by omega
-                    exact ⟨Nat.lt_of_le_of_lt (alloc.cap rel) hCapGt, hCapGt⟩
-                  · exact .inl (by omega)
-                obtain ⟨fuelOom, hOom⟩ := hOut.2.2 hTake hFullCond
-                obtain ⟨hFull, hView⟩ := alloc.oom rel
-                exact .inr ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
-                  "unreachable", hOom fuelOom (Nat.le_refl _), hFull, hView⟩
+                    by_cases hF : a.host.runtime.heap.heapCursor + bytes < UInt32.size
+                    · right
+                      have hCapGt : b.memoryCap n 0 < pagesFor (a.host.runtime.heap.heapCursor + bytes) := by omega
+                      exact ⟨Nat.lt_of_le_of_lt (alloc.cap rel) hCapGt, hCapGt⟩
+                    · exact .inl (by omega)
+                  obtain ⟨fuelOom, hOom⟩ := hOut.2.2 hTake hFullCond
+                  obtain ⟨_, hView⟩ := alloc.oom rel
+                  exact .inr ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
+                    "unreachable", hOom fuelOom (Nat.le_refl _), hCut, hView⟩
     all_goals cases ran
   · -- Traps branch
     intro a a' b vs fuel msg rel ran ended
@@ -2490,7 +2680,8 @@ private theorem operation_alloc_literal {V : Type} {m n : Wasm.Module} {env : Ho
     case h_2 st msg' invoked =>
       cases ran
       simp only [paramsLen, List.take_zero, List.reverse_nil] at invoked ⊢
-      rcases strict_trap invoked with rfl | ⟨_, raw⟩
+      obtain ⟨wrapped, hCut⟩ := traps rel invoked ended
+      rcases strict_trap wrapped with rfl | ⟨_, raw⟩
       · exact absurd ended (alloc.not_ends_refused a)
       · rw [hInvoke] at raw
         unfold allocStep at raw
@@ -2519,9 +2710,9 @@ private theorem operation_alloc_literal {V : Type} {m n : Wasm.Module} {env : Ho
                   (alloc.frontier rel) (alloc.pageAlign rel) (alloc.zeroTail rel) hNone hLt
               rw [hAlloc'] at hAlloc; cases hAlloc
             obtain ⟨fuelOom, hOom⟩ := hOut.2.2 hNone (Or.inl hGt)
-            obtain ⟨hFull, hView⟩ := alloc.oom rel
+            obtain ⟨_, hView⟩ := alloc.oom rel
             exact ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
-              "unreachable", hOom fuelOom (Nat.le_refl _), hFull, hView⟩
+              "unreachable", hOom fuelOom (Nat.le_refl _), hCut, hView⟩
     all_goals cases ran
 
 /-- Unified `Linking.Operation` for **all emitted resident literal helpers**
@@ -2532,12 +2723,12 @@ over the shared `Allocating` interface.
 - Requires ZERO `nonOomTrap` or width-range premises.
 - Covers reuse, frontier bump (preserving `final.mem.pages ≤ final.memoryCap n 0`
   and `ZeroTail`), and OOM exhaustion uniformly over `StoreView start g`. -/
-theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+theorem operation_literal_of_invocations {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
-    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {view : Store Unit → V} {full cut : Store Unit → Prop} {ends : Store Host → Prop}
     {z : Shape} {k i allocIdx start g ordinal : Nat}
     {value : Lean.Compiler.LCNF.LitValue} {result : AbiKind}
-    {imp : ImportDecl} {hf : HostFn Host}
+    {imp : ImportDecl} {hf impl : HostFn Host}
     {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
     (alloc : Allocating n R view full ends start g)
     (hFn : ResidentLiteral.literalFunction ordinal (.literal value result) = .ok f)
@@ -2554,8 +2745,17 @@ theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     (imported : m.imports[k]? = some imp)
     (paramsLen : imp.params.length = 0)
     (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.literal value result) hf)) :
-    Operation m n env R view full ends z k [.call i] := by
+    (host : env.funcs[k]? = some impl)
+    (returns : ∀ {a a' : Store Host} {b : Store Unit} {args vs}, R a b →
+      impl.invoke a args = .Return vs a' →
+      (CallGuard.strict.wrap (.literal value result) hf).invoke a args = .Return vs a' ∧
+        ((a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) ∨
+          cut (setFrontierStore b g ResidentAllocator.oomFrontierMark)))
+    (traps : ∀ {a a' : Store Host} {b : Store Unit} {args msg}, R a b →
+      impl.invoke a args = .Trap a' msg → ends a' →
+      (CallGuard.strict.wrap (.literal value result) hf).invoke a args = .Trap a' msg ∧
+        cut (setFrontierStore b g ResidentAllocator.oomFrontierMark)) :
+    Operation m n env R view cut ends z k [.call i] := by
   have hNotImp : n.imports[i]? = none := by rw [closed]; rfl
   have hFound' : n.funcs[i - n.imports.length]? = some tf := by rw [closed]; exact found
   unfold ResidentLiteral.literalFunction at hFn
@@ -2576,7 +2776,8 @@ theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
             · next out st invoked =>
               cases ran
               simp only [paramsLen, List.take_zero, List.reverse_nil, List.drop_zero] at invoked ⊢
-              obtain ⟨_, raw⟩ := strict_return invoked
+              obtain ⟨wrapped, _⟩ := returns rel invoked
+              obtain ⟨_, raw⟩ := strict_return wrapped
               have hTag : val ≤ Fir.LeanIR.Impure.maxTaggedPayload := hSmall
               have hValLt : val < UInt64.size := by
                 have : maxImmediatePayload = 2147483647 := rfl
@@ -2620,7 +2821,8 @@ theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
             case h_2 st msg' invoked =>
               cases ran
               simp only [paramsLen, List.take_zero, List.reverse_nil] at invoked ⊢
-              rcases strict_trap invoked with rfl | ⟨_, raw⟩
+              obtain ⟨wrapped, _⟩ := traps rel invoked ended
+              rcases strict_trap wrapped with rfl | ⟨_, raw⟩
               · exact absurd ended (alloc.not_ends_refused a)
               · exfalso
                 have hTag : val ≤ Fir.LeanIR.Impure.maxTaggedPayload := hSmall
@@ -2661,9 +2863,10 @@ theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
           have hANotImp : n.imports[allocIdx]? = none := by rw [closed]; rfl
           have hAFnd' : n.funcs[allocIdx - n.imports.length]? = some allocFn := by rw [closed]; exact hAFnd
           obtain ⟨hLimbsSmall, hAllocSmall, _, _⟩ := adapted_bigNatural hLarge hFn hAIdx adapted
-          exact operation_alloc_literal alloc (bigNatural_objectWriteSpec hLarge hLimbsSmall hAllocSmall)
+          exact operation_alloc_literal_of_invocations alloc
+            (bigNatural_objectWriteSpec hLarge hLimbsSmall hAllocSmall)
             (fun store => by simp [naturalLiteralReuse])
-            closed emitted found imported paramsLen resultsLen host
+            closed emitted found imported paramsLen resultsLen host returns traps
             (fun a b tail rel =>
               bigNatural_runs hLarge hFn hAIdx hAAd hANotImp hAFnd' adapted hNotImp hFound' mem32
                 (atFrontier_of_storeView (alloc.store rel) (Nat.le_trans alloc.startBase (alloc.startLe rel)))
@@ -2681,9 +2884,10 @@ theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
         have hANotImp : n.imports[allocIdx]? = none := by rw [closed]; rfl
         have hAFnd' : n.funcs[allocIdx - n.imports.length]? = some allocFn := by rw [closed]; exact hAFnd
         obtain ⟨hBytesSmall, hAllocSmall, _, _⟩ := adapted_stringFunction hFn hAIdx adapted
-        exact operation_alloc_literal alloc (stringLiteral_objectWriteSpec hBytesSmall hAllocSmall)
+        exact operation_alloc_literal_of_invocations alloc
+          (stringLiteral_objectWriteSpec hBytesSmall hAllocSmall)
           (fun store => by simp [stringLiteralReuse])
-          closed emitted found imported paramsLen resultsLen host
+          closed emitted found imported paramsLen resultsLen host returns traps
           (fun a b tail rel =>
             stringLiteral_runs hFn hAIdx hAAd hANotImp hAFnd' adapted hNotImp hFound' mem32
               (atFrontier_of_storeView (alloc.store rel) (Nat.le_trans alloc.startBase (alloc.startLe rel)))
@@ -2691,5 +2895,37 @@ theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     | uint8 _ | uint16 _ | uint32 _ | uint64 _ | usize _ =>
         simp [throw, MonadExcept.throw] at hFn
   · simp [hWF, throw, MonadExcept.throw, bind, Except.bind] at hFn
+
+/-- Compatibility corollary for the original strict-wrapped host contract. -/
+theorem operation_literal {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {z : Shape} {k i allocIdx start g ordinal : Nat}
+    {value : Lean.Compiler.LCNF.LitValue} {result : AbiKind}
+    {imp : ImportDecl} {hf : HostFn Host}
+    {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
+    (alloc : Allocating n R view full ends start g)
+    (hFn : ResidentLiteral.literalFunction ordinal (.literal value result) = .ok f)
+    (hReusing : reusingFn? (.literal value result) = some hf)
+    (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
+    (hAllocIdx : ¬ ResidentLiteral.isImmediateNatural (.literal value result) →
+      FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some allocIdx)
+    (hAllocAdapted : ¬ ResidentLiteral.isImmediateNatural (.literal value result) →
+      FirTalos.function sm (ResidentAllocator.allocateFunction g) = .ok allocFn)
+    (hAllocFound : ¬ ResidentLiteral.isImmediateNatural (.literal value result) →
+      n.funcs[allocIdx]? = some allocFn)
+    (adapted : FirTalos.function sm f = .ok tf)
+    (found : n.funcs[i]? = some tf)
+    (imported : m.imports[k]? = some imp)
+    (paramsLen : imp.params.length = 0)
+    (resultsLen : imp.results.length = 1)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.literal value result) hf)) :
+    Operation m n env R view full ends z k [.call i] := by
+  exact operation_literal_of_invocations (cut := full)
+    (impl := CallGuard.strict.wrap (.literal value result) hf)
+    alloc hFn hReusing closed emitted mem32 hAllocIdx hAllocAdapted hAllocFound adapted found
+    imported paramsLen resultsLen host
+    (fun rel ran => ⟨ran, Or.inr (alloc.oom rel).1⟩)
+    (fun rel ran _ => ⟨ran, (alloc.oom rel).1⟩)
 
 end FirTalos.Linking
