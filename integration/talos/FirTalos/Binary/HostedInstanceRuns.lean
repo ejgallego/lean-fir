@@ -494,10 +494,10 @@ open private mapM_length from FirTalos.Binary.CompiledAbi
 
 /-- Source arity follows from the legal argument binding and the
 signatures selected before and after name preparation. -/
-theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
+theorem binary_instance_arity {slots : List Lean.Name} {heap : HeapRelation}
     {input : SourceInput} {exp : Nat} {binaryAbi : HostedAbi}
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    (link : EntryLink art entry hosted sym)
+    (link : InstanceLink art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
     (legal : LegalInput mod entry slots src heap HostedAbiMatches binaryAbi input) :
     input.args.size = sym.symbolicFunction.params.size := by
@@ -534,15 +534,24 @@ theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
     simp only [symbolicFunctionAbi, List.length_map, Array.length_toList] at eq
     rw [← parameterEq, params, ← eq, length, inputs.length, Array.length_toList]
 
+/-- `binary_instance_arity` for a hosted module without constants. -/
+theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
+    {input : SourceInput} {exp : Nat} {binaryAbi : HostedAbi}
+    (compiled : compileBinaryArtifact mod.program entries = .ok art)
+    (link : EntryLink art entry hosted sym)
+    (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
+    (legal : LegalInput mod entry slots src heap HostedAbiMatches binaryAbi input) :
+    input.args.size = sym.symbolicFunction.params.size :=
+  binary_instance_arity compiled link.instance binary legal
+
 /-- Transfer closed calls without lazy slots to the binary
 model. The simulation premise concerns the initialized hosted machine
 before linking. It retains the result relation for the original closure
 tables. The compiled case below supplies the correspondence of names.
 The target quantifier covers every related start and every binary outcome.
 
-`noSlots` is temporary. `link` says only that the hosted module has no slots. A binary with
-a slot can start warm, and the hosted machine here starts cold. The premise goes away with
-the store relation for warm starts. -/
+`link` says that the hosted module has no constants, and `noSlots` that the binary has no
+slots. `binaryArtifactRefines_of_hosted_warm` is the form with constants and filled slots. -/
 theorem binaryArtifactRefines_of_hosted
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -595,6 +604,74 @@ theorem binaryArtifactRefines_of_hosted
   have linked := hostedInstance_binaryRuns (tgt := tgt) (init := init) compiled d
     link artifact.exported layout resolved related
     (args.1.trans (binary_entry_arity compiled link artifact.exported ok)) noSlots
+    (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
+  exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
+
+/-- **Closed calls on a warm instance.** `binaryArtifactRefines_of_hosted` for a hosted module with constants and a
+binary with slots: the legal inputs may have filled caches, and nothing more is asked of them. The simulation premise
+is the same, for the hosted instance started with the caches of the caller.
+
+`SlotPlaces` says where the slots are and the three premises on the globals are the linker's placing;
+`compiled_binaryArtifactRefines_of_hosted_warm` has them for every compiled binary. -/
+theorem binaryArtifactRefines_of_hosted_warm
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (link : InstanceLink artifact.artifact entry hosted sym)
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) (binarySlots art) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ i v, T.live i → gs[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      InstanceOperations art hosted code ρ rows hosts tgt init) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
+      let initial := binaryHostedInit art rows blocks init
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
+        ∃ u, source input u ∧ (ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) ∧
+          Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
+            (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
+            (keepHost initial b) u) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source T gs places globals distinct sep ops simulation
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
+  refine ⟨fun input ok => binaryModel.startExists artifact input ok, ?_, ?_⟩
+  · intro input init _ _
+    obtain ⟨out, run⟩ := binaryRuns_total tgt art artifact.exportSymbol init
+    exact ⟨_, out, run, rfl⟩
+  intro input init ok start b behaves
+  obtain ⟨out, binary, rfl⟩ := behaves
+  obtain ⟨world, am, state, args⟩ := start
+  obtain ⟨blocks, related⟩ := state.heap
+  let initial := binaryHostedInit art rs blocks init
+  obtain ⟨raw, run⟩ := (hostedModelIn (.lists CallGuard.strict) hostedServices).total
+    tgt hosted sym initial
+  obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
+    ⟨world, am, state, args⟩ blocks ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩ raw run
+  rcases closed with closed | eq
+  case inr =>
+    subst u
+    exact ⟨_, behavior, binary_refines_initial_fault binary⟩
+  rw [← world] at closed
+  obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
+  have linked := hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
+    link artifact.exported layout resolved related
+    (args.1.trans (binary_instance_arity compiled link artifact.exported ok))
+    places (globals rs decoded d) distinct sep
     (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
   exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
 

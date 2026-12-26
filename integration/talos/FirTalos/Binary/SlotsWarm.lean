@@ -171,4 +171,51 @@ theorem compiled_hostedInstance_binaryRuns_warm {hosted : HostedArtifact} {sym :
   exact hostedInstance_binaryRuns_warm compiled d link binary layout resolved related args
     (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
 
+/-! ## Closed calls on a warm instance of every compiled binary -/
+
+/-- **Closed calls on a warm instance of every compiled binary.** `binaryArtifactRefines_of_hosted_warm` with no premise
+on the slots or on the places being apart. `linked` is what `compiled_floor` gives for the code and the places of the
+layout; `same` and `bare` say that the hosted module has the constants of the source and no other globals. -/
+theorem compiled_binaryArtifactRefines_of_hosted_warm {mod : Fir.LeanIR.Spec.Module}
+    {src : Fir.LeanIR.Spec.ExternalOracle .bits32} {entry : Name} {hosted : HostedArtifact} {sym : HostedExport}
+    {tgt : TargetOracle}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (link : InstanceLink artifact.artifact entry hosted sym)
+    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ)
+    (same : hosted.symbolic.initializers = artifact.artifact.source.initializers)
+    (bare : hosted.symbolic.globals = #[])
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ i v, T.live i → gs[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      InstanceOperations art hosted code ρ rows hosts tgt init) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
+      let initial := binaryHostedInit art rows blocks init
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
+        ∃ u, source input u ∧ (ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) ∧
+          Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
+            (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
+            (keepHost initial b) u) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source T gs globals
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
+  exact binaryArtifactRefines_of_hosted_warm artifact link layout resolved
+    (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
+
 end FirTalos.Linking
