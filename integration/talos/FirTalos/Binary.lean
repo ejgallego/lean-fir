@@ -35,6 +35,7 @@ import FirTalos.Binary.SlotsKept
 import FirTalos.Binary.SlotsStart
 import FirTalos.Binary.CacheCore
 import FirTalos.Binary.SlotsWarm
+import FirTalos.Binary.KindsKept
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement
