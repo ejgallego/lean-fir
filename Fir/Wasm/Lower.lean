@@ -2215,6 +2215,14 @@ def compileClosureCandidatesForTarget (program : Fir.LeanIR.ImpureProgram)
         compileClosureCandidateAt declId closureId resultKind argumentCode argumentKinds
           target paramKinds fixed
 
+/-- The nested matcher/branch chain of a closure application. `final` runs
+when no row matches. -/
+def compileClosureCandidateChainFrom (final : List Instruction)
+    (candidates : List (List Instruction × List Instruction)) :
+    List Instruction :=
+  candidates.foldr (init := final) fun candidate rest =>
+    candidate.fst ++ [.ifElse candidate.snd rest]
+
 /-- Build the nested matcher/branch chain used by generated closure dispatch.
 Naming this compiler boundary lets correctness proofs follow the exact fold
 without duplicating its executable definition. -/
@@ -2224,16 +2232,145 @@ def compileClosureCandidateChain
   candidates.foldr (init := [.unreachable]) fun candidate rest =>
     candidate.fst ++ [.ifElse candidate.snd rest]
 
+theorem compileClosureCandidateChain_eq
+    (candidates : List (List Instruction × List Instruction)) :
+    compileClosureCandidateChain candidates =
+      compileClosureCandidateChainFrom [.unreachable] candidates := rfl
+
+/-! ### Generated apply functions
+
+`apply_n` takes a closure and `n` object words, as `lean_apply_n` does in Lean's
+runtime. An erased value is the word 0. It has a row for every target and every
+number of captures: too few, exactly enough and too many arguments. An
+application site calls it when `apply_n` has a row that the site itself lacks. -/
+
+def applyName (n : Nat) : Name := .num (.str .anonymous "fir_apply") n
+
+def applyArity? : Name → Option Nat
+  | .num (.str .anonymous "fir_apply") n => some n
+  | _ => none
+
+@[simp] theorem applyArity?_applyName (n : Nat) : applyArity? (applyName n) = some n := rfl
+
+def applyClosureId : FVarId := ⟨.str .anonymous "fir_apply_closure"⟩
+def applyResultId : FVarId := ⟨.str .anonymous "fir_apply_result"⟩
+def applyErasedId : FVarId := ⟨.str .anonymous "fir_apply_erased"⟩
+def applyArgId (i : Nat) : FVarId := ⟨.num (.str .anonymous "fir_apply_arg") i⟩
+
+/-- Pass argument `i` of an apply function at a parameter. An erased parameter
+gets the word 0. A closure target has no scalar parameters. -/
+def applyArgument (expected : AbiKind) (i : Nat) : Option (Instruction × AbiKind) :=
+  if expected == .erased then some (.i32Const .erased 0, .erased)
+  else if expected.isObjectLike then some (.localGet (applyArgId i), .tobject)
+  else none
+
+def applyArguments (expected : Array AbiKind) :
+    Option (List Instruction × Array AbiKind) := do
+  let arguments ← expected.toList.zipIdx.mapM fun (kind, i) => applyArgument kind i
+  return (arguments.map (·.fst), (arguments.map (·.snd)).toArray)
+
+/-- The row of `apply_n` for a closure of `target` with `fixed` captures. It is
+the row of an ordinary site for the arguments that the target takes. With too many
+arguments the result is applied to the others. -/
+def applyCandidateAt (n : Nat) (target : LCNF.Decl .impure)
+    (paramKinds : Array AbiKind) (fixed : Nat) :
+    Option (List Instruction × List Instruction) := do
+  let taken := min n (paramKinds.size - fixed)
+  let (code, kinds) ← applyArguments (paramKinds.extract fixed (fixed + taken))
+  if fixed + taken == paramKinds.size &&
+      effectiveDeclarationResultKind? target == some .erased then
+    if taken < n then none else
+    let (matcher, body) ← compileClosureCandidateAt applyErasedId applyClosureId .erased
+      code kinds target paramKinds fixed
+    return (matcher, body ++ [.i32Const .tobject 0, .localSet applyResultId])
+  let (matcher, body) ← compileClosureCandidateAt applyResultId applyClosureId .tobject
+    code kinds target paramKinds fixed
+  if taken < n then
+    return (matcher, body ++ [.localGet applyResultId] ++
+      (List.range (n - taken)).map (fun i => .localGet (applyArgId (taken + i))) ++
+      [.call (.declaration (applyName (n - taken))), .localSet applyResultId])
+  return (matcher, body)
+
+def applyCandidates (program : Fir.LeanIR.ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    List (List Instruction × List Instruction) :=
+  targets.toList.flatMap fun target =>
+    match declarationParameterKinds? program target with
+    | none => []
+    | some paramKinds =>
+      (List.range paramKinds.size).filterMap (applyCandidateAt n target paramKinds)
+
+def applyFunction (program : Fir.LeanIR.ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) : Function := {
+  name := applyName n
+  params := #[(applyClosureId, .tobject)] ++
+    (Array.range n).map fun i => (applyArgId i, .tobject)
+  results := #[.tobject]
+  locals := #[(applyResultId, .tobject), (applyErasedId, .erased)]
+  body := compileClosureCandidateChain (applyCandidates program targets n) ++
+    [.localGet applyResultId, .ret] }
+
+mutual
+/-- The largest `n` for which the code calls `apply_n`, or 0. -/
+def Instruction.applyCount : Instruction → Nat
+  | .call (.declaration name) => (applyArity? name).getD 0
+  | .block _ body | .loop _ body => applyCountCode body
+  | .ifElse thenBody elseBody => max (applyCountCode thenBody) (applyCountCode elseBody)
+  | _ => 0
+
+def Instruction.applyCountCode : List Instruction → Nat
+  | [] => 0
+  | i :: rest => max i.applyCount (applyCountCode rest)
+end
+
+/-- The apply functions that the code of `functions` needs. A row of `apply_n`
+only calls apply functions for fewer arguments. -/
+def applyFunctions (program : Fir.LeanIR.ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (functions : Array Function) : Array Function :=
+  let count := functions.foldl (init := 0) fun n f => max n (Instruction.applyCountCode f.body)
+  (Array.range count).map fun i => applyFunction program targets (i + 1)
+
+def Context.closureTargets (context : Context) : Array (LCNF.Decl .impure) :=
+  match context.closureCandidates? with
+  | none => context.program.decls
+  | some candidates => candidates
+
+/-- Some closure has a row in the apply function and none at the site. -/
+def needsApply (context : Context) (declId closureId : FVarId)
+    (resultKind : AbiKind) (argumentCode : List Instruction)
+    (argumentKinds : Array AbiKind) : Bool :=
+  !argumentKinds.isEmpty && argumentKinds.all AbiKind.isObjectField &&
+    resultKind.isObjectLike &&
+    (findLocalKind? context.localKinds closureId).any AbiKind.isObjectLike &&
+    context.closureTargets.any fun target =>
+      match declarationParameterKinds? context.program target with
+      | none => false
+      | some paramKinds => (List.range paramKinds.size).any fun fixed =>
+          (compileClosureCandidateAt declId closureId resultKind argumentCode argumentKinds
+            target paramKinds fixed).isNone &&
+          (applyCandidateAt argumentKinds.size target paramKinds fixed).isSome
+
+/-- What a site does when none of its rows matches. The code of the arguments
+has one instruction for each. -/
+def compileClosureFallback (context : Context) (declId closureId : FVarId)
+    (resultKind : AbiKind) (argumentCode : List Instruction)
+    (argumentKinds : Array AbiKind) : List Instruction :=
+  if needsApply context declId closureId resultKind argumentCode argumentKinds then
+    [.localGet closureId] ++
+      (argumentCode.zip argumentKinds.toList).map (fun (instruction, kind) =>
+        if kind == .erased then .i32Const .tobject 0 else instruction) ++
+      [.call (.declaration (applyName argumentKinds.size)), .localSet declId]
+  else [.unreachable]
+
 def compileClosureDispatch (context : Context) (declId closureId : FVarId)
     (resultKind : AbiKind) (argumentCode : List Instruction)
     (argumentKinds : Array AbiKind) : List Instruction :=
-  let targets := match context.closureCandidates? with
-    | none => context.program.decls
-    | some candidates => candidates
-  let candidates := targets.toList.flatMap fun target =>
+  let candidates := context.closureTargets.toList.flatMap fun target =>
     compileClosureCandidatesForTarget context.program declId closureId resultKind
       argumentCode argumentKinds target
-  compileClosureCandidateChain candidates ++ [.localGet declId]
+  compileClosureCandidateChainFrom
+    (compileClosureFallback context declId closureId resultKind argumentCode argumentKinds)
+    candidates ++ [.localGet declId]
 
 def getLocal (context : Context) (fvarId : FVarId) :
     Except CompileError (Instruction × AbiKind) :=
@@ -3114,8 +3251,12 @@ def lowerWithClosureTargetFilter (program : Fir.LeanIR.ImpureProgram)
   let cachedDeclarations := cachedDeclarationNames program
   let closureCandidates? := closureTargets?.map fun names =>
     program.decls.filter fun target => names.contains target.name
-  let functions ← program.decls.filterMapM
+  let declared ← program.decls.filterMapM
     (lowerDeclWithClosureCandidates program cachedDeclarations closureCandidates?)
+  let applied := applyFunctions program (closureCandidates?.getD program.decls) declared
+  unless applied.all fun function => (program.findDecl? function.name).isNone do
+    throw (.malformed "a declaration uses the name of a generated apply function")
+  let functions := declared ++ applied
   let operations := collectRuntimeOps functions
   unless operations.all RuntimeOp.abiWellFormed do
     throw (.malformed "generated runtime operation violates the semantic ABI")
@@ -3127,7 +3268,7 @@ def lowerWithClosureTargetFilter (program : Fir.LeanIR.ImpureProgram)
         | .ok import_ => return some import_
         | .error error => throw (.abi error)
     | .code _ => pure none
-  let exports := functions.map (·.name)
+  let exports := declared.map (·.name)
   return {
     imports := runtimeImports ++ externalImports
     functions

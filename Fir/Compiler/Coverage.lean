@@ -1,5 +1,6 @@
 import Fir.Compiler.Contract
 import Fir.Wasm.Validate
+import Fir.Wasm.LowerInversion
 
 /-!
 # Coverage obligations for the Tier 1 and compiler-v2 backends
@@ -126,27 +127,20 @@ theorem lowerSupported_eq_lower
   rw [validateSupported_succeeds program supported]
   cases lower program <;> rfl
 
-/-- Production lowering derives the public export list from the generated
-function table and carries its initializer and runtime metadata from those
-same generated functions. -/
+/-- Production lowering exports the lowered declarations, and not the generated
+apply functions, and carries its initializer and runtime metadata from the
+generated functions. -/
 theorem lower_success_field_equations {program : ImpureProgram} {module : Fir.Wasm.Module}
     (success : Fir.Wasm.lower program = .ok module) :
-    module.exports = module.functions.map (·.name) ∧
+    (∃ declared, module.functions =
+        declared ++ applyFunctions program program.decls declared ∧
+      module.exports = declared.map (·.name)) ∧
       module.initializers = cachedDeclarationNames program ∧
       module.runtimeOperations = collectRuntimeOps module.functions ∧
       module.closureDispatch = collectClosureDispatch module.runtimeOperations ∧
       module.closureDescriptors = collectClosureDescriptors module.runtimeOperations := by
-  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at success
-  simp only [Option.map, Bind.bind, Except.bind] at success
-  split at success
-  · contradiction
-  · split at success
-    · split at success
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at success
-        cases success
-        simp
-    · contradiction
+  obtain ⟨declared, externals, _, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp success
+  exact ⟨⟨declared, rfl, rfl⟩, rfl, rfl, rfl, rfl⟩
 
 private theorem list_filterMapM_mem_of_mem
     {α β ε : Type} {f : α → Except ε (Option β)}
@@ -199,26 +193,16 @@ private theorem list_filterMapM_mem_of_mem
                     simp
                   · exact List.mem_cons.mpr (Or.inr (ih tailResult tailMember))
 
-private theorem lower_success_function_rows
+/-- The functions of the module: the lowered declarations, then the apply functions. -/
+theorem lower_success_function_rows
     {program : ImpureProgram} {module : Fir.Wasm.Module}
     (success : Fir.Wasm.lower program = .ok module) :
-    program.decls.filterMapM
+    ∃ declared, program.decls.filterMapM
       (Fir.Wasm.lowerDeclWithClosureCandidates program
-        (Fir.Wasm.cachedDeclarationNames program) none) = .ok module.functions := by
-  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at success
-  simp only [Option.map, Bind.bind, Except.bind] at success
-  split at success
-  · contradiction
-  · split at success
-    · split at success
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at success
-        cases success
-        change program.decls.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates program
-            (Fir.Wasm.cachedDeclarationNames program) none) = .ok _
-        assumption
-    · contradiction
+        (Fir.Wasm.cachedDeclarationNames program) none) = .ok declared ∧
+      module.functions = declared ++ applyFunctions program program.decls declared := by
+  obtain ⟨declared, externals, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp success
+  exact ⟨declared, rows, rfl⟩
 
 /-- A declaration row selected by production `Wasm.lower` is present in the
 actual emitted function table. This is the forward membership direction for
@@ -232,18 +216,44 @@ theorem lower_success_emitted_function_member
     (declLowered : Fir.Wasm.lowerDeclWithClosureCandidates program
       (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function)) :
     function ∈ module.functions := by
-  have rows := lower_success_function_rows success
+  obtain ⟨declared, rows, functions⟩ := lower_success_function_rows success
   have rowsList : List.filterMapM
       (Fir.Wasm.lowerDeclWithClosureCandidates program
         (Fir.Wasm.cachedDeclarationNames program) none)
-      program.decls.toList = .ok module.functions.toList := by
+      program.decls.toList = .ok declared.toList := by
     rw [← Array.toList_filterMapM]
     rw [rows]
     rfl
   have memberList : decl ∈ program.decls.toList :=
     Array.mem_toList_iff.mpr declMember
   have emittedList := list_filterMapM_mem_of_mem rowsList memberList declLowered
-  exact Array.mem_toList_iff.mp emittedList
+  rw [functions]
+  exact Array.mem_append_left _ (Array.mem_toList_iff.mp emittedList)
+
+/-- The name of a lowered declaration is exported. -/
+theorem lower_success_exported_member
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    {decl : LCNF.Decl .impure} {function : Fir.Wasm.Function}
+    (success : Fir.Wasm.lower program = .ok module)
+    (declMember : decl ∈ program.decls)
+    (declLowered : Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function)) :
+    function.name ∈ module.exports := by
+  obtain ⟨declared, externals, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp success
+  have rowsList := congrArg (Functor.map Array.toList) rows
+  rw [Array.toList_filterMapM] at rowsList
+  have emitted := list_filterMapM_mem_of_mem rowsList (Array.mem_toList_iff.mpr declMember) declLowered
+  exact Array.mem_map.mpr ⟨function, Array.mem_toList_iff.mp emitted, rfl⟩
+
+/-- Every export names a function of the module. -/
+theorem lower_success_exports_defined
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    (success : Fir.Wasm.lower program = .ok module) {name : Name}
+    (exported : name ∈ module.exports) : name ∈ module.functions.map (·.name) := by
+  obtain ⟨declared, functions, exports⟩ := (lower_success_field_equations success).1
+  rw [exports] at exported
+  rw [functions, Array.map_append]
+  exact Array.mem_append_left _ exported
 
 theorem tailCall_rewrite_preserves_shape (function : Fir.Wasm.Function) :
     let rewritten := (Fir.Wasm.Emit.TailCall.rewriteFunction function).1
@@ -1417,6 +1427,118 @@ theorem lowerDecl_code_success_fields
           · exact (congrArg Fir.Wasm.Function.results fields).symm
           · exact (congrArg Fir.Wasm.Function.locals fields).symm
           · exact (congrArg Fir.Wasm.Function.body fields).symm
+
+private theorem list_filterMapM_source_of_mem
+    {α β ε : Type} {f : α → Except ε (Option β)}
+    {xs : List α} {ys : List β} {y : β}
+    (mapped : xs.filterMapM f = .ok ys)
+    (member : y ∈ ys) :
+    ∃ x ∈ xs, f x = .ok (some y) := by
+  induction xs generalizing ys y with
+  | nil =>
+      simp only [List.filterMapM_nil, pure, Except.pure,
+        Except.ok.injEq] at mapped
+      subst ys
+      simp at member
+  | cons head tail ih =>
+      cases headResult : f head with
+      | error error =>
+          simp only [List.filterMapM_cons, headResult, Bind.bind,
+            Except.bind] at mapped
+          contradiction
+      | ok headOption =>
+          cases tailResult : tail.filterMapM f with
+          | error error =>
+              cases headOption <;>
+                simp only [List.filterMapM_cons, headResult, Bind.bind,
+                  Except.bind, tailResult] at mapped <;> contradiction
+          | ok mappedTail =>
+              cases headOption with
+              | none =>
+                  simp only [List.filterMapM_cons, headResult,
+                    Bind.bind, Except.bind, tailResult, Except.ok.injEq] at mapped
+                  subst ys
+                  obtain ⟨input, inputMem, selected⟩ := ih tailResult member
+                  exact ⟨input, by simp [inputMem], selected⟩
+              | some headValue =>
+                  simp only [List.filterMapM_cons, headResult,
+                    Bind.bind, Except.bind, tailResult, pure, Except.pure,
+                    Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp member with rfl | tailMember
+                  · exact ⟨head, by simp, headResult⟩
+                  · obtain ⟨input, inputMem, selected⟩ := ih tailResult tailMember
+                    exact ⟨input, by simp [inputMem], selected⟩
+
+/-- A lowered function has the name of its declaration, which has code. -/
+theorem lowerDecl_success_name
+    {program : ImpureProgram} {decl : LCNF.Decl .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    function.name = decl.name ∧ ∃ code, decl.value = .code code := by
+  cases value : decl.value with
+  | extern a =>
+    simp [Fir.Wasm.lowerDeclWithClosureCandidates, value, pure, Except.pure] at lowered
+  | code code =>
+    obtain ⟨_, _, _, _, name, _⟩ := lowerDecl_code_success_signature value lowered
+    exact ⟨name, code, rfl⟩
+
+/-- A function of the module is a lowered declaration, or an apply function
+whose name no declaration has. -/
+theorem lower_success_function_source
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    (success : Fir.Wasm.lower program = .ok module)
+    {function : Fir.Wasm.Function} (member : function ∈ module.functions) :
+    (∃ decl ∈ program.decls, Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function)) ∨
+    ∃ n, function = applyFunction program program.decls (n + 1) ∧
+      ∀ decl ∈ program.decls, decl.name ≠ function.name := by
+  obtain ⟨declared, externals, rows, _, fresh, _, rfl⟩ :=
+    lowerWithClosureTargetFilter_ok_iff.mp success
+  rcases Array.mem_append.mp member with member | member
+  · have rowsList := congrArg (Functor.map Array.toList) rows
+    rw [Array.toList_filterMapM] at rowsList
+    obtain ⟨decl, declMember, lowered⟩ :=
+      list_filterMapM_source_of_mem rowsList (Array.mem_toList_iff.mpr member)
+    exact .inl ⟨decl, Array.mem_toList_iff.mp declMember, lowered⟩
+  · obtain ⟨n, same⟩ := mem_applyFunctions member
+    refine .inr ⟨n, same, fun decl declMember eq => ?_⟩
+    have none_ := Array.find?_eq_none.mp (fresh function member) decl declMember
+    simp [eq] at none_
+
+/-- The function of the module with the name of a declaration is its lowering. -/
+theorem lower_success_function_of_name
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    (success : Fir.Wasm.lower program = .ok module)
+    {function : Fir.Wasm.Function} (member : function ∈ module.functions)
+    {decl : LCNF.Decl .impure} (declMember : decl ∈ program.decls)
+    (name : function.name = decl.name) :
+    ∃ decl' ∈ program.decls, decl'.name = decl.name ∧
+      Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none decl' = .ok (some function) := by
+  rcases lower_success_function_source success member with ⟨decl', member', lowered⟩ | ⟨n, _, fresh⟩
+  · exact ⟨decl', member', (lowerDecl_success_name lowered).1.symm.trans name, lowered⟩
+  · exact absurd name.symm (fresh decl declMember)
+
+/-- Every export is the name of a declaration with code. -/
+theorem lower_success_export_source
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    (success : Fir.Wasm.lower program = .ok module) {name : Name}
+    (exported : name ∈ module.exports) :
+    ∃ decl ∈ program.decls, decl.name = name ∧ ∃ function ∈ module.functions,
+      Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) := by
+  obtain ⟨declared, externals, rows, _, fresh, _, rfl⟩ :=
+    lowerWithClosureTargetFilter_ok_iff.mp success
+  obtain ⟨function, member, rfl⟩ := Array.mem_map.mp exported
+  have rowsList := congrArg (Functor.map Array.toList) rows
+  rw [Array.toList_filterMapM] at rowsList
+  obtain ⟨decl, declMember, lowered⟩ :=
+    list_filterMapM_source_of_mem rowsList (Array.mem_toList_iff.mpr member)
+  exact ⟨decl, Array.mem_toList_iff.mp declMember, (lowerDecl_success_name lowered).1.symm,
+    function, Array.mem_append_left _ member, lowered⟩
 
 private theorem insertLocal_names_sublist
     (locals : Fir.Wasm.LocalKinds) (fvarId : FVarId) (kind : AbiKind) :

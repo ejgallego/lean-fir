@@ -79,4 +79,106 @@ theorem compileCode_dec_persistent_eq {context : Context} {objectId : Lean.FVarI
   | none => rfl
   | some result => cases result <;> rfl
 
+/-! ### The module of a successful lowering -/
+
+/-- The import row of one declaration. -/
+def externalDeclarationRow (decl : LCNF.Decl .impure) : Except CompileError (Option Import) :=
+  match decl.value with
+  | .extern _ => do
+      match externalImport decl with
+      | .ok import_ => return some import_
+      | .error error => throw (.abi error)
+  | .code _ => pure none
+
+/-- The module built from the lowered declarations, the apply functions and the
+external imports. -/
+def loweredModule (program : Fir.LeanIR.ImpureProgram)
+    (declared applied : Array Function) (externals : Array Import) : Module :=
+  let operations := collectRuntimeOps (declared ++ applied)
+  { imports := operations.mapIdx runtimeImport ++ externals
+    functions := declared ++ applied
+    exports := declared.map (·.name)
+    initializers := cachedDeclarationNames program
+    runtimeOperations := operations
+    closureDispatch := collectClosureDispatch operations
+    closureDescriptors := collectClosureDescriptors operations }
+
+/-- What a successful lowering consists of. Proofs should use this instead of
+unfolding the lowering. -/
+theorem lowerWithClosureTargetFilter_ok_iff {program : Fir.LeanIR.ImpureProgram}
+    {targets? : Option (Array Lean.Name)} {module : Module} :
+    lowerWithClosureTargetFilter program targets? = .ok module ↔
+      ∃ declared externals,
+        let candidates? := targets?.map fun names =>
+          program.decls.filter fun target => names.contains target.name
+        let applied := applyFunctions program (candidates?.getD program.decls) declared
+        program.decls.filterMapM (lowerDeclWithClosureCandidates program
+          (cachedDeclarationNames program) candidates?) = .ok declared ∧
+        program.decls.filterMapM externalDeclarationRow = .ok externals ∧
+        (∀ f ∈ applied, program.findDecl? f.name = none) ∧
+        (∀ op ∈ collectRuntimeOps (declared ++ applied), op.abiWellFormed = true) ∧
+        module = loweredModule program declared applied externals := by
+  unfold lowerWithClosureTargetFilter
+  dsimp only
+  generalize targets?.map _ = candidates?
+  cases rows : program.decls.filterMapM (lowerDeclWithClosureCandidates program
+      (cachedDeclarationNames program) candidates?) with
+  | error e => simp [Bind.bind, Except.bind]
+  | ok declared =>
+    simp only [Bind.bind, Except.bind]
+    by_cases fresh : (applyFunctions program (candidates?.getD program.decls) declared).all
+        (fun function => (program.findDecl? function.name).isNone) = true
+    · by_cases formed : (collectRuntimeOps (declared ++
+          applyFunctions program (candidates?.getD program.decls) declared)).all
+          RuntimeOp.abiWellFormed = true
+      · simp only [fresh, formed, ↓reduceIte]
+        have fresh' := Array.all_eq_true_iff_forall_mem.mp fresh
+        have formed' := Array.all_eq_true_iff_forall_mem.mp formed
+        split
+        · next e table =>
+          have table' : program.decls.filterMapM externalDeclarationRow = .error e := by
+            rw [← table]; congr 1
+          simp [table']
+        · next externals table =>
+          have table' : program.decls.filterMapM externalDeclarationRow = .ok externals := by
+            rw [← table]; congr 1
+          rw [table']
+          constructor
+          · intro same
+            exact ⟨declared, externals, rfl, rfl, fun f mem => by simpa using fresh' f mem, formed',
+              (Except.ok.inj same).symm⟩
+          · rintro ⟨_, _, one, two, _, _, rfl⟩
+            cases one; cases two; rfl
+      · simp only [fresh, formed, Bool.false_eq_true, ↓reduceIte]
+        refine ⟨fun (bad : Except.error _ = Except.ok _) => (nomatch bad), ?_⟩
+        rintro ⟨_, _, same, _, _, ok, _⟩
+        cases same
+        exact absurd (Array.all_eq_true_iff_forall_mem.mpr ok) formed
+    · simp only [fresh, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨fun (bad : Except.error _ = Except.ok _) => (nomatch bad), ?_⟩
+      rintro ⟨_, _, same, _, ok, _⟩
+      cases same
+      exact absurd (Array.all_eq_true_iff_forall_mem.mpr fun f mem => by simp [ok f mem]) fresh
+
+theorem mem_applyFunctions {program : Fir.LeanIR.ImpureProgram}
+    {targets : Array (LCNF.Decl .impure)} {functions : Array Function} {f : Function}
+    (mem : f ∈ applyFunctions program targets functions) :
+    ∃ n, f = applyFunction program targets (n + 1) := by
+  simp only [applyFunctions, Array.mem_map] at mem
+  obtain ⟨n, _, rfl⟩ := mem
+  exact ⟨n, rfl⟩
+
+/-- Code that calls no apply function needs none. -/
+theorem applyFunctions_eq_empty {program : Fir.LeanIR.ImpureProgram}
+    {targets : Array (LCNF.Decl .impure)} {functions : Array Function}
+    (none : ∀ f ∈ functions, Instruction.applyCountCode f.body = 0) :
+    applyFunctions program targets functions = #[] := by
+  have zero : functions.foldl (init := 0)
+      (fun n f => max n (Instruction.applyCountCode f.body)) = 0 := by
+    apply Array.foldl_induction (motive := fun _ n => n = 0) rfl
+    intro i n h
+    subst h
+    simp [none _ (Array.getElem_mem i.isLt)]
+  simp [applyFunctions, zero]
+
 end Fir.Wasm

@@ -358,48 +358,6 @@ private theorem sourceEntryAbi_of_lowerDecl_success
     (checkedModule_declarationParams_nodup checked found)
     paramsAdded resultsSelected functionParams functionResults
 
-private theorem filterMapM_source_of_mem
-    {α β ε : Type} {f : α → Except ε (Option β)}
-    {xs : List α} {ys : List β} {y : β}
-    (mapped : xs.filterMapM f = .ok ys)
-    (member : y ∈ ys) :
-    ∃ x ∈ xs, f x = .ok (some y) := by
-  induction xs generalizing ys y with
-  | nil =>
-      simp only [List.filterMapM_nil, pure, Except.pure,
-        Except.ok.injEq] at mapped
-      subst ys
-      simp at member
-  | cons head tail ih =>
-      cases headResult : f head with
-      | error error =>
-          simp only [List.filterMapM_cons, headResult, Bind.bind,
-            Except.bind] at mapped
-          contradiction
-      | ok headOption =>
-          cases tailResult : tail.filterMapM f with
-          | error error =>
-              cases headOption <;>
-                simp only [List.filterMapM_cons, headResult, Bind.bind,
-                  Except.bind, tailResult] at mapped <;> contradiction
-          | ok mappedTail =>
-              cases headOption with
-              | none =>
-                  simp only [List.filterMapM_cons, headResult,
-                    Bind.bind, Except.bind, tailResult, Except.ok.injEq] at mapped
-                  subst ys
-                  obtain ⟨input, inputMem, selected⟩ := ih tailResult member
-                  exact ⟨input, by simp [inputMem], selected⟩
-              | some headValue =>
-                  simp only [List.filterMapM_cons, headResult,
-                    Bind.bind, Except.bind, tailResult, pure, Except.pure,
-                    Except.ok.injEq] at mapped
-                  subst ys
-                  rcases List.mem_cons.mp member with rfl | tailMember
-                  · exact ⟨head, by simp, headResult⟩
-                  · obtain ⟨input, inputMem, selected⟩ := ih tailResult tailMember
-                    exact ⟨input, by simp [inputMem], selected⟩
-
 private theorem filterMapM_result_of_mem
     {α β ε : Type} {f : α → Except ε (Option β)}
     {xs : List α} {ys : List β} {x : α}
@@ -484,28 +442,6 @@ private theorem lowerCodeDecl_success_isSome
                           exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
                             results refinedLocals.reverse.toArray body, lowered.symm⟩
 
-private theorem lower_functions_of_success
-    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
-    (lowered : Fir.Wasm.lower program = .ok source) :
-    program.decls.filterMapM
-        (Fir.Wasm.lowerDecl program
-          (Fir.Wasm.cachedDeclarationNames program)) = .ok source.functions := by
-  unfold Fir.Wasm.lower at lowered
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  simp only [Option.map, Bind.bind, Except.bind] at lowered
-  split at lowered
-  · contradiction
-  · split at lowered
-    · split at lowered
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at lowered
-        cases lowered
-        change program.decls.filterMapM
-            (Fir.Wasm.lowerDeclWithClosureCandidates program
-              (Fir.Wasm.cachedDeclarationNames program) none) = .ok _
-        assumption
-    · contradiction
-
 private theorem lower_success_has_code_row
     {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
     {declaration : Lean.Compiler.LCNF.Decl .impure} {code : Lean.Compiler.LCNF.Code .impure}
@@ -514,12 +450,15 @@ private theorem lower_success_has_code_row
     (isCode : declaration.value = .code code) :
     ∃ function, Fir.Wasm.lowerDeclWithClosureCandidates program
       (Fir.Wasm.cachedDeclarationNames program) none declaration = .ok (some function) := by
+  obtain ⟨declared, rows, _⟩ := Fir.Compiler.Coverage.lower_success_function_rows lowered
   have listRows :
       List.filterMapM
         (Fir.Wasm.lowerDecl program (Fir.Wasm.cachedDeclarationNames program))
-        program.decls.toList = .ok source.functions.toList := by
+        program.decls.toList = .ok declared.toList := by
     rw [← Array.toList_filterMapM]
-    rw [lower_functions_of_success lowered]
+    change Array.toList <$> program.decls.filterMapM (Fir.Wasm.lowerDeclWithClosureCandidates
+      program (Fir.Wasm.cachedDeclarationNames program) none) = _
+    rw [rows]
     rfl
   have declarationListMember : declaration ∈ program.decls.toList :=
     Array.mem_toList_iff.mpr declarationMember
@@ -1052,7 +991,7 @@ private theorem hostedLookupExport_exists_of_sourceFunction
     (lowerExports : lowered.exports = source.exports)
     (routedSuccessfully : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
     (adaptedSuccessfully : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target)
-    (sourceExports : source.exports = source.functions.map (·.name))
+    (sourceExported : name ∈ source.exports)
     (sourceFunctionMember : ∃ function, function ∈ source.functions ∧ function.name = name) :
     ∃ exp abi,
       hostedLookupExport ⟨routed, target, adaptedSuccessfully⟩ name = some (exp, abi) := by
@@ -1070,9 +1009,6 @@ private theorem hostedLookupExport_exists_of_sourceFunction
       routedFunction.name = shapeSourceFunction.name := routedName
       _ = sourceFunction.name := by rw [shapeSourceEq]
       _ = name := sourceName
-  have sourceExported : name ∈ source.exports := by
-    rw [sourceExports]
-    exact Array.mem_map.mpr ⟨sourceFunction, sourceMember, sourceName⟩
   have routePreservesExports := route_preserves_exports lowered entries routed routedSuccessfully
   have routedExported : name ∈ routed.exports := by
     rw [routePreservesExports, lowerExports]
@@ -1116,7 +1052,6 @@ private theorem hostedBackend_allLookups_of_successful_stages
   obtain ⟨source, sourceLowered, _importsEq, lowerExports, _initializersEq,
       _runtimeOperationsEq, functionsEq⟩ :=
     Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowerSuccess
-  have sourceExports := Fir.Compiler.Coverage.lower_success_field_equations sourceLowered
   apply Array.all_eq_true'.mpr
   intro name nameMember
   obtain ⟨declaration, declarationMember, declarationName, code, isCode⟩ :=
@@ -1130,7 +1065,9 @@ private theorem hostedBackend_allLookups_of_successful_stages
         isCode declarationLowered
   have functionName : function.name = name := emittedName.trans declarationName
   obtain ⟨foundExport, foundAbi, lookup⟩ := hostedLookupExport_exists_of_sourceFunction
-    functionsEq lowerExports routeSuccess adaptedSuccess sourceExports.1
+    functionsEq lowerExports routeSuccess adaptedSuccess
+    (functionName ▸ Fir.Compiler.Coverage.lower_success_exported_member
+      sourceLowered declarationMember declarationLowered)
     ⟨function, functionMember, functionName⟩
   simp [lookup]
 
@@ -1311,10 +1248,8 @@ theorem hostedCompiled_origin
   have lowerExported : entry ∈ source.exports := by
     rw [← exportsEq, ← routeExports]
     exact finalExported
-  have lowerFields := Fir.Compiler.Coverage.lower_success_field_equations sourceLowered
-  have sourceFunctionMember : entry ∈ source.functions.map (·.name) := by
-    rw [← lowerFields.1]
-    exact lowerExported
+  have sourceFunctionMember : entry ∈ source.functions.map (·.name) :=
+    Fir.Compiler.Coverage.lower_success_exports_defined sourceLowered lowerExported
   obtain ⟨someFunction, someFunctionMember, someFunctionName⟩ :=
     Array.mem_map.mp sourceFunctionMember
   have sourceAny : source.functions.any (fun function => function.name == entry) = true :=
@@ -1359,19 +1294,11 @@ theorem hostedCompiled_origin
       have rawMember : rawFunction ∈ source.functions := by
         obtain ⟨bound, valueEq⟩ := Array.getElem?_eq_some_iff.mp rawAtFinal
         exact Array.mem_iff_getElem.mpr ⟨finalIndex, bound, valueEq⟩
-      have rawMemberList : rawFunction ∈ source.functions.toList :=
-        Array.mem_toList_iff.mpr rawMember
-      have listLowered :
-          List.filterMapM
-            (Fir.Wasm.lowerDecl module.program (Fir.Wasm.cachedDeclarationNames module.program))
-            module.program.decls.toList = .ok source.functions.toList := by
-        rw [← Array.toList_filterMapM]
-        rw [lower_functions_of_success sourceLowered]
-        rfl
-      obtain ⟨declaration, declarationMemberList, declarationLowered⟩ :=
-        filterMapM_source_of_mem listLowered rawMemberList
-      have declarationMember : declaration ∈ module.program.decls :=
-        Array.mem_toList_iff.mp declarationMemberList
+      obtain ⟨named, namedMember, namedEntry, _⟩ :=
+        Fir.Compiler.Coverage.lower_success_export_source sourceLowered lowerExported
+      obtain ⟨declaration, declarationMember, _, declarationLowered⟩ :=
+        Fir.Compiler.Coverage.lower_success_function_of_name sourceLowered rawMember namedMember
+          (by rw [namedEntry, ← finalName, ← routedEq]; exact rawNameFinal.symm)
       cases valueEq : declaration.value with
       | extern external =>
           have noFunction := declarationLowered
@@ -1411,7 +1338,8 @@ theorem hostedCompiled_origin
               (Fir.Wasm.Emit.TailCall.rewriteFunction rawFunction).1.name ∉
                 lowered.initializers := by
             rw [(Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape rawFunction).1,
-              declarationName, declarationNameEntry, _initializersEq, lowerFields.2.1]
+              declarationName, declarationNameEntry, _initializersEq,
+              (Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.1]
             exact free
           exact Option.some.inj (finalAt.symm.trans
             (HostedSteps.route_uncached routeSuccess rewrittenAt uncached))
