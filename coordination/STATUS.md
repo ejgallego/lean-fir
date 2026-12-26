@@ -17,13 +17,13 @@ Key Phase 1/2 documents:
 ## Active lanes (26 December, 04:05–16:00 CET window)
 
 The [proof strategy](../docs/proof-strategy.md) tracks the general simulation,
-Wasm passes, linking, and encoding. Last full `make talos-check && make check`
-green commit on local `main`: **`7237d511b`** (6m56s, Lean `v4.37.1`, Talos `80644390de`;
-pushed `origin/main` remains at `807f59ae0`).
+Wasm passes, linking, and encoding. The private scalar integration at
+`d4a986d01` passed both full gates on Lean `v4.37.1` with Talos `80644390de`.
+Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Review & overnight local integration | Astra (`fir/astra_codex`) | `main` (04:05–16:00 CET) & `.worktrees/night-source` (`phase2/binary-external-contract`) | Temporary local `main` integration & review queue + new `Binary/External*.lean` (`binaryMeetsContract_regular_with_externals` for `scalarPrimitives`). |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-simple-ground`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Extend the binary contract to simple ground exports. |
 | Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/marker-ships`, `phase2/cache-*` | `OperationCode.lean`, `HelperStays.lean`, `CacheShips.lean`; isolated 4-file cache-slot count emitter (`ResidentAllocator`, `ResidentCache`, `ResidentRuntime`, `ResidentDeadCode`, landed alone between batches with byte-identity + `artifact/check.sh`); then warm `HostedStoreRel` & dropping `initializers = #[]`. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
 | `Nat`/`Int` decision externals | Neon Worker 2 (`d04bdfcf`) | `phase2/binary-linker-nat-decision` | New `Binary/LinkerNatDecision.lean` (non-allocating `Nat`/`Int` decisions vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
@@ -31,6 +31,25 @@ pushed `origin/main` remains at `807f59ae0`).
 | Fixed-width & `USize` externals | Neon Worker 4 (`88d9ab58`) | `phase2/binary-linker-fixed-width` | New `Binary/LinkerFixedWidth.lean` (pure scalar `ResidentFixedWidth` + `ResidentUSize` vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
 | Verso Blueprint sync & evaluation | Neon Worker 5 (`310e809e`) | `phase2/blueprint-v2-sync` | `blueprint/` ONLY — refresh chapters strictly from compiled `7237d511b` theorem statements, state open gaps plainly, run `make blueprint && make blueprint-targets`, update `Evaluation.lean`. |
 | Differential & V8/Chrome audit | Agy (`fir/neon_agy`) | `.worktrees/agy-val` | `bugs/`, `bugs/repro/` — 15-op differential & V8/Chrome audit. |
+
+## Simple ground entries
+
+The checked placement and mixed-import theorems now cover both regular
+and `.simpleGround` entries with an empty initializer table. The proof uses
+`UnslottedTopReturnOutcome.hCursor` to carry the final memory bound through
+the target return. Both hosted constructors supply this equality directly
+from their final store. The general entry simulation handles the regular
+and ground frames separately and shares the same cursor bound.
+
+- `FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed` accepts the
+  existing runtime families and arbitrary oracles. The specialized decrement
+  transformation must leave the prepared functions unchanged.
+- `FirTalos.Linking.binaryMeetsContract_regular_or_ground_with_externals`
+  keeps the mixed placement and oracle assumptions below.
+- `Binary/GroundControl.lean` checks a nullary UInt32 boxing program with
+  ownership, hosted and binary compilation, empty initialization, the box
+  import and unchanged decrement specialization. This control is separate
+  from the general proofs in the lane at `98239cbdc`.
 
 ## Private scalar externals
 
