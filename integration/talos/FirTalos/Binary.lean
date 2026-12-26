@@ -32,6 +32,7 @@ import FirTalos.Binary.HostedSized
 import FirTalos.Binary.CacheShips
 import FirTalos.Binary.CacheFloor
 import FirTalos.Binary.SlotsKept
+import FirTalos.Binary.SlotsStart
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement
