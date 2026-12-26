@@ -31,6 +31,14 @@ def Enters {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Mo
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ)
 
+/-- Entry of a closure target: as `Enters`, for arguments that bind. The
+callee receives the canonical values of the binding. There is no premise on
+loans, because the parameters of a closure target are owned. -/
+def EntersBoxed {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Receives R m base fr σ ps t →
+    ∀ (xs : Array (Value a)) rt env, bindParams [] ps xs = .ok env →
+      Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ)
+
 theorem actual_roots {xs : Array (Value a)} {r : Roots}
     (found : m.program.findDecl? f = some d) :
     r.arguments m f xs = actuals d.params.toList xs.toList r := by
