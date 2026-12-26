@@ -1276,7 +1276,7 @@ def narrows : Decl := {fn `narrows #[own k] returns with type := object}
 #guard verdicts narrows == ("ok","ok")
 #guard wideAlone narrows == "ok"
 def reason {P : Prop} : RC.CheckResult P → String | .ok _ => "ok" | .error why => why
-#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true,false,false⟩) true .bits32
+#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true,false,false,false⟩) true .bits32
   (Module.ofProgram ⟨#[narrows]⟩) [`narrows] .object [⟨k,.tobject,.own 0⟩] returns) == "return type"
 -- The rule serves the check with local values at erased parameters as well.
 #guard laxAlone (Module.ofProgram ⟨#[tail]⟩) `tail == "ok"

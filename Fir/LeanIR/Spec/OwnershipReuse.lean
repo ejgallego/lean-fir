@@ -28,6 +28,11 @@ theorem reuseFresh {l} (proof : Reusing R m result J Γ x k) :
   fun stack cont rt sc γ model eq res js i c _ get old ex _ _ =>
     proof stack cont rt sc γ model eq res js ⟨i,c,get,old,ex⟩
 
+/-- A complete object may enter a join with any body: that the body holds the
+only share is then simply not used. -/
+theorem reuseAny (tail : Body R m result Γ k J) : Reusing R m result J Γ x k :=
+  fun stack cont rt sc γ model eq res js _ => tail stack cont rt sc γ model eq res js
+
 theorem reuseWord {slot} (soft : tier = true)
     (read : access .read y Γ = some (.scalar .usize,Δ)) (tail : Body R m result Γ k J) :
     Reusing R m result J Γ x (.uset x slot y k) := by

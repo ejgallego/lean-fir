@@ -36,8 +36,9 @@ follow its binding directly. `lax` admits a local object word as the argument
 of an erased or void parameter. `narrow` lets an arm of a case distinction use
 the representation of the value. `loans` lets a field that was read stay
 borrowed as long as its parent is held. `reads` allows calls of imports with a
-borrowed result. A check that says nothing has none of these, so the present
-checks keep their text. -/
+borrowed result. `joins` lets an object that was built in place, or its copy,
+enter a join with any body. A check that says nothing has none of these, so the
+present checks keep their text. -/
 class Mode where
   closures : Bool
   applications : Bool
@@ -46,8 +47,9 @@ class Mode where
   narrow : Bool := false
   loans : Bool := false
   reads : Bool := false
+  joins : Bool := false
 
-instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false,false⟩
+instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false,false,false⟩
 
 /-- The declarations to be checked, each once. Bodies may call any of them. -/
 def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
@@ -532,7 +534,7 @@ private def HasReceiver (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) 
 
 private def reuseBody {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (x : FVarId) (k : Code)
-    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
+    (resume : ∀ Θ b, sizeOf b ≤ sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
     Memo σ (HasReceiver tier a m names result J Γ x k) := do
   match k with
   | .uset z slot y rest =>
@@ -540,7 +542,7 @@ private def reuseBody {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m 
     let same ← require (z = x) "reuse owner"
     let ⟨(t,_),read⟩ ← get (access .read y Γ) "reuse operand"
     let ty ← require (t = .scalar .usize) "word representation"
-    let tail ← resume Γ rest (by simp; omega)
+    let tail ← resume Γ rest (by simp <;> omega)
     return ⟨fun R calls => by
       rw [same.down]; exact reuseWord soft.down (ty.down ▸ read) (tail.down R calls)⟩
   | .sset z i off y e rest =>
@@ -551,7 +553,7 @@ private def reuseBody {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m 
     | .scalar st =>
       let ty ← require (ImpureType.ofExpr? e = some (.scalar st)) "scalar representation"
       let valid ← require (st ≠ .usize) "scalar slot"
-      let tail ← resume Γ rest (by simp; omega)
+      let tail ← resume Γ rest (by simp <;> omega)
       return ⟨fun R calls => by
         rw [same.down]; exact reuseScalar soft.down read ty.down valid.down (tail.down R calls)⟩
     | _ => throw "scalar type"
@@ -562,12 +564,15 @@ private def reuseBody {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m 
     return ⟨fun _ _ => by
       intro base fr σ hold stack cont rt sc γ model eq res js _
       exact ret use fit.down done.down stack cont rt sc γ model eq res js⟩
-  | _ => throw "reuse body"
+  | k =>
+    let _ ← require (mode.joins = true) "reuse body"
+    let tail ← resume Γ k (Nat.le_refl _)
+    return ⟨fun R calls => reuseAny (tail.down R calls)⟩
 
 /-- Check the reuse continuation against the actual residual captures. -/
 private def reuseEdge {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure) (n : Nat)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (resume : ∀ Θ b, sizeOf b ≤ sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
     (Γ : Context) (x : FVarId) (k : Code) :
     Memo σ (HasReceiver tier a m names result ((d,n)::J) Γ x k) := do
   match k, ps : d.params.toList with
@@ -590,7 +595,7 @@ private def reuseEdge {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m 
 
 private def freshEdge {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (resume : ∀ Θ b, sizeOf b ≤ sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
     (Γ : Context) (k : Code) :
     Memo σ (Checked tier a m names result ((d,Γ.length)::J) Γ k) := do
   match k with
@@ -638,7 +643,7 @@ private def takeFields (fs : Fields.Facts) (x : FVarId) (Γ : Context) :
 
 private def stores {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure) (n : Nat)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (resume : ∀ Θ b, sizeOf b ≤ sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
     (Γ : Context) (x : FVarId) (slots : List Nat) (k : Code) :
     Memo σ (∀ R : Assumptions a tier mode.closures mode.lax, CallRules R m names mode.applications →
       Fields.Opened R m result ((d,n)::J) Γ x slots k) := do
@@ -737,7 +742,7 @@ private def checkUpdate {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (
     let ⟨(_, _),use⟩ ← get (access .read y Γ) "missing flag"
     have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.cases cs)) := by
       cases d; simp [LCNF.FunDecl.value]; omega
-    let more := fun Θ b h => resume Θ b (Nat.lt_trans h lt)
+    let more := fun Θ b h => resume Θ b (Nat.lt_of_le_of_lt h lt)
     match fast with
     | true =>
       let ⟨b,pick,_⟩ ← arm cs true
@@ -1227,23 +1232,24 @@ def runCodeCheck (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names 
 
 /-- Check a body for a certificate with closures. The wider rules are tried
 first without the representation of case scrutinees and then with it. A narrower
-type can reject a body, so the first attempt keeps what it accepted. The third
+type can reject a body, so the first attempt keeps what it accepted. The further
+attempts also let an object built in place enter any join body. The third
 attempt also keeps the loans of fields beyond a sequence of reads, and the last
 one also reads through imports with a borrowed result. -/
 def runClosures (app wide lax : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (Γ : Context) (k : Code) :
-    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m names result [] Γ k) :=
-  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m names result Γ k with
+    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m names result [] Γ k) :=
+  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m names result Γ k with
   | .ok proof => .ok proof
   | .error why =>
     if wide then
-      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false,false⟩) true a m names result Γ k with
+      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false,false,true⟩) true a m names result Γ k with
       | .ok proof => .ok ⟨proof.down⟩
       | .error _ =>
-        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,false⟩) true a m names result Γ k with
+        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,false,true⟩) true a m names result Γ k with
         | .ok proof => .ok ⟨proof.down⟩
         | .error _ =>
-          match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,true⟩) true a m names result Γ k with
+          match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,true,true⟩) true a m names result Γ k with
           | .ok proof => .ok ⟨proof.down⟩
           | .error why => .error why
     else .error why
@@ -1251,7 +1257,7 @@ def runClosures (app wide lax : Bool) (a : WordSize) (m : Module) (names : List 
 /-- The further attempts lose no body. -/
 theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} {proof}
-    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m names result Γ k = .ok proof) :
+    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m names result Γ k = .ok proof) :
     runClosures app wide lax a m names result Γ k = .ok proof := by
   simp [runClosures,plain]
 
@@ -1259,7 +1265,7 @@ theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {
 theorem runClosures_plain {a : WordSize} {m : Module} {app lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} :
     runClosures app false lax a m names result Γ k =
-      runCodeCheck (mode := ⟨true,app,false,lax,false,false,false⟩) true a m names result Γ k := by
+      runCodeCheck (mode := ⟨true,app,false,lax,false,false,false,false⟩) true a m names result Γ k := by
   unfold runClosures
   split <;> simp_all
 
@@ -1657,7 +1663,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
   match kind : d.value with
   | .code k =>
     if all : d.params.toList.all (·.borrow) then
-      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
         return ⟨by
           intro d' t' found' ty'
           rw [found] at found'; cases found'
