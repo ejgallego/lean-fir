@@ -1,13 +1,15 @@
 import FirTalos.Binary.SlotsStart
 import FirTalos.Binary.HostedInstanceRuns
+import FirTalos.Binary.RuntimeHeadroomStore
 
 /-!
 # The warm start of a compiled binary
 
 The caches of the caller go to the slots of the constants on the hosted side and to the slots of the binary on the other.
 `compiled_slot_live` says where the linker puts the slots of the source, so the premise of the warm start on the places
-of the slots holds for every compiled binary. What is left is that the hosted module has the constants of the source,
-and the linker's facts for the places of the other globals.
+of the slots holds for every compiled binary, and the places are apart and away from the frontier. What is left is that
+the hosted module has the constants of the source and no other globals, that the places are those of `compiled_floor`
+(`FloorLinked`), and that a kept constant starts with the same value on both sides.
 -/
 
 set_option autoImplicit false
@@ -217,5 +219,53 @@ theorem compiled_binaryArtifactRefines_of_hosted_warm {mod : Fir.LeanIR.Spec.Mod
   obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
   exact binaryArtifactRefines_of_hosted_warm artifact link layout resolved
     (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
+
+/-! ## Headroom on a warm instance of every compiled binary -/
+
+namespace Headroom
+
+/-- **A bounded run of the warm hosted instance excludes exhaustion of every compiled binary.** `binary_excludes_warm`
+with no premise on the slots or on the places being apart; `linked`, `same` and `bare` are as in
+`compiled_hostedInstance_binaryRuns_warm`. -/
+theorem compiled_binary_excludes_warm {hosted : HostedArtifact} {sym : HostedExport} {entry : Name}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {tgt : TargetOracle} {init : TargetInit}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {blocks : ReleasedBlockIndex} {heap : Fir.LeanIR.Spec.Heap .bits32} {am : AddrMap}
+    {f : Wasm.Function} {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (link : InstanceLink art entry hosted sym)
+    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
+    (same : hosted.symbolic.initializers = art.source.initializers)
+    (bare : hosted.symbolic.globals = #[])
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (related : BinaryBlocks art blocks heap init.state.mem am)
+    (localFn : hosted.adapted.wasmModule.imports[sym.functionIndex]? = none)
+    (row : hosted.adapted.wasmModule.funcs[sym.functionIndex -
+      hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams)
+    (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init)
+      (hostedServices.externals tgt)).host.failure? = none)
+    (ops : RoomOperationsWarmAt (prepare art.source) art hosted code ρ rows hosts init) :
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    let gs := (m.initialStore : Store Host).globals.globals
+    let input := binaryHostedInit art rows blocks init
+    let initial := initializeInstance hosted input (hostedServices.externals tgt)
+    T.kept sym.functionIndex →
+    (∀ i v, T.live i → gs[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i, Bounded (atTime
+      (returnMachine (readInstance hosted input) (hostedServices.trap tgt) m hosts.env)
+      (hostedCall sym.functionIndex initial init) i)) →
+    binaryRuns tgt art (T.func sym.functionIndex) init out →
+    ∀ tr w ev, out ≠ .exhausted tr w ev := by
+  intro m T gs input initial kept globals
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
+  exact binary_excludes_warm (init := init) (tgt := tgt) compiled d link layout resolved related localFn row args ready
+    ops kept (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
+
+end Headroom
 
 end FirTalos.Linking
