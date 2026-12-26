@@ -19,11 +19,11 @@ def IsCacheSet (op : RuntimeOp) : Prop := ∃ initializer kind, op = .cacheSet i
 
 /-- The code calls the helper that the emitter makes for the cache operation. -/
 def CacheSets : Maker := fun op p f => ∃ ordinal floor initializer kind, op = .cacheSet initializer kind ∧
-  cacheSetFunction ordinal op floor = .ok f ∧ p = [.call (.declaration f.name)]
+  (floor ≠ none → kind.isObjectLike = true) ∧ cacheSetFunction ordinal op floor = .ok f ∧ p = [.call (.declaration f.name)]
 
 theorem cacheSets_own : Caches CacheSets IsCacheSet := by
-  rintro _ ⟨initializer, kind, rfl⟩ _ k floor f made
-  exact ⟨k, floor, initializer, kind, rfl, made, rfl⟩
+  rintro _ ⟨initializer, kind, rfl⟩ _ k floor f floors made
+  exact ⟨k, floor, initializer, kind, rfl, floors, made, rfl⟩
 
 /-- No other step touches the cache operations. -/
 theorem cacheSets_known (s : ResidentLinker.Step) (other : s ≠ .cacheSets) : Known CacheSets IsCacheSet s := by
@@ -33,7 +33,7 @@ theorem cacheSets_known (s : ResidentLinker.Step) (other : s ≠ .cacheSets) : K
   cases s <;> first | rfl | exact absurd rfl other
 
 theorem cacheSets_free {op : RuntimeOp} {p : List Instruction} {f : Function} (made : CacheSets op p f) : Free f.name := by
-  obtain ⟨k, _, _, _, _, made, _⟩ := made
+  obtain ⟨k, _, _, _, _, _, made, _⟩ := made
   rw [(cache_helper made).1]; exact cache_free k
 
 /-- `link_shape` with the code for increments, decrements and cache operations. All three speak of the same code. -/
@@ -47,10 +47,10 @@ theorem link_counts_caches {config : ResidentPanicReport.Config} {policy : Resid
         Resolved Increments IsIncrement out c ρ ∧ Resolved Decrements IsDecrement out c ρ ∧ Resolved CacheSets IsCacheSet out c ρ := by
   obtain ⟨p, s, first, front, c, ρ, shape, all⟩ := link_code (G := (Increments.or Decrements).or CacheSets) (D := fun op => (IsIncrement op ∨ IsDecrement op) ∨ IsCacheSet op)
     (by
-      rintro op ((⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | one) set k floor f made
+      rintro op ((⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | one) set k floor f floors made
       · cases set
       · cases set
-      · exact .inr (cacheSets_own op one set k floor f made))
+      · exact .inr (cacheSets_own op one set k floor f floors made))
     (by
       rintro _ _ f _ ((⟨_, _, _, _, made, _⟩ | ⟨k, _, _, _, made, _⟩) | made)
       · exact increment_free made

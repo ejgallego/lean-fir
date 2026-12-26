@@ -195,17 +195,7 @@ theorem decrement_hit {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.
     operation_hit r closed resolved ⟨check, known, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, call⟩; exact call) target hit
   cases eq
   refine ⟨ordinal, i, f, rfl, made, ?_⟩
-  rw [found]
-  obtain ⟨still, bare⟩ := wrapper_moves made ρ
-  have locals : h.locals = f.locals := by
-    have := moved.locals
-    rw [bare] at this ⊢
-    exact Array.toList_eq_nil_iff.mp (List.map_eq_nil_iff.mp this)
-  obtain ⟨n₁, p₁, r₁, l₁, b₁⟩ := h
-  obtain ⟨n₂, p₂, r₂, l₂, b₂⟩ := f
-  obtain ⟨name, params, results, _, body⟩ := moved
-  dsimp only at name params results locals body still
-  rw [name, params, results, locals, body, still]
+  rw [found, moved_same moved (wrapper_moves made ρ).1 (wrapper_moves made ρ).2]
 
 /-- **The decrement of every compiled binary**, in the form in which the linking theorem asks for it. Of the module nothing is
 left to show: the linker puts the call of a wrapper there, and the wrapper and its helpers are the generated ones. -/

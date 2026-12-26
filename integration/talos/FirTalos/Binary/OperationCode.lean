@@ -306,14 +306,14 @@ open FirTalos.Linker (cacheCode cache_subst cacheRewind_keeps)
 open private rewriteInstruction rewriteFunction cacheSetFunction markPersistentFunction markPersistentName retainedObjectCache installCacheAwareRewind
   from Fir.Wasm.Emit.ResidentCache
 
-/-- The maker has the helpers for the cache operations in `D`. -/
-def Caches (G : Maker) (D : RuntimeOp → Prop) : Prop := ∀ op, D op → ResidentCache.isCacheSet op = true → ∀ k floor f,
-  cacheSetFunction k op floor = .ok f → G op [.call (.declaration f.name)] f
-
 /-- The operation stores an object. -/
 def keepsObject : RuntimeOp → Bool
   | .cacheSet _ value => value.isObjectLike
   | _ => false
+
+/-- The maker has the helpers for the cache operations in `D`. A helper that moves the floor stores an object. -/
+def Caches (G : Maker) (D : RuntimeOp → Prop) : Prop := ∀ op, D op → ResidentCache.isCacheSet op = true → ∀ k floor f,
+  (floor ≠ none → keepsObject op = true) → cacheSetFunction k op floor = .ok f → G op [.call (.declaration f.name)] f
 
 theorem cache_helper {k : Nat} {op : RuntimeOp} {floor : Option Nat} {f : Function} (made : cacheSetFunction k op floor = .ok f) :
     f.name = ResidentCache.cacheSetName k ∧ f.body ≠ [] ∧
@@ -382,7 +382,7 @@ theorem cache_stands {G : Maker} {D : RuntimeOp → Prop} (own : Caches G D) {op
       Array.any_eq_true'.mpr ⟨o', there, object⟩
     have rooted := cache_rooted made (here f inW ⟨_, _, _, made⟩) (fun h => mark (some_ h)) (fun h => frontier (some_ (h.elim id (floors o'))))
     refine .inr ⟨f, ?_, rooted, ?_⟩
-    · have := own o' inside isSet _ _ _ made
+    · have := own o' inside isSet _ _ _ (floors o') made
       rwa [(cache_helper made).1] at this
     · rw [Calls, CallsOne, Calls]; exact ⟨(cache_helper made).1.symm, trivial⟩
   · exact .inl rfl

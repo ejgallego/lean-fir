@@ -47,6 +47,18 @@ theorem target_operation {s : Fir.Wasm.Module} {op : RuntimeOp} {t : Fir.Wasm.Ca
       · cases one
       · next key => rw [key] at two; cases two
 
+/-- A helper that has no locals and uses no global is in the output as it was made. -/
+theorem moved_same {ρ : Nat → Nat} {f h : Fir.Wasm.Function} (moved : Moved ρ f h) (still : regl ρ f.body = f.body) (bare : f.locals = #[]) : h = f := by
+  have locals : h.locals = f.locals := by
+    have := moved.locals
+    rw [bare] at this ⊢
+    exact Array.toList_eq_nil_iff.mp (List.map_eq_nil_iff.mp this)
+  obtain ⟨n₁, p₁, r₁, l₁, b₁⟩ := h
+  obtain ⟨n₂, p₂, r₂, l₂, b₂⟩ := f
+  obtain ⟨name, params, results, _, body⟩ := moved
+  dsimp only at name params results locals body still
+  rw [name, params, results, locals, body, still]
+
 /-- The code in the table for an operation is the call of the helper made for it. -/
 theorem operation_hit {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (r : Rows out w)
     (closed : out.imports = #[]) {G : Maker} {D : RuntimeOp → Prop} (resolved : Resolved G D out c ρ) {op : RuntimeOp} (one : D op)
