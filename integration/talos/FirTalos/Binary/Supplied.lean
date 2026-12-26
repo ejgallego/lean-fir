@@ -121,7 +121,7 @@ inductive InstOk (m : Wasm.Module) (retArity : Nat) :
       labels[level]? = some true →
       InstOk m retArity labels (some h) (.br level) none
   | ret {labels : List Bool} {h : Nat} :
-      retArity ≤ h →
+      retArity = h →
       InstOk m retArity labels (some h) .ret none
 
 /-- Stack-height typing of an adapted Talos instruction sequence. -/
@@ -154,28 +154,29 @@ theorem ProgOk.append {m : Wasm.Module} {retArity : Nat} {labels : List Bool}
   | .cons hi hrest => .cons hi (hrest.append hq)
 
 /-- Every defined function in `m` has a stack-height-safe body whose reachable
-fallthrough produces at least `f.results.length` values. -/
+fallthrough produces exactly `f.results.length` values. -/
 def FuncsOk (m : Wasm.Module) : Prop :=
   ∀ f ∈ m.funcs, ∃ hOut,
     ProgOk m f.results.length [] (some 0) f.body hOut ∧
-    (∀ h, hOut = some h → f.results.length ≤ h)
+    (∀ h, hOut = some h → f.results.length = h)
 
 /-! ## 2. Control-frame and machine-state invariants and preservation -/
 
-/-- Well-typedness of the active structured control frame stack. -/
-inductive FramesOk (m : Wasm.Module) :
+/-- The bottom frame fixes the result count of the entry. Each nested call
+checks its own result count and restores the saved caller on return. -/
+inductive FramesOk (m : Wasm.Module) (results : Nat) :
     Nat → List Bool → Option Nat → List StructuredWasmFrame → Prop where
-  | nil {retArity : Nat} {hOut : Option Nat} :
-      (∀ h, hOut = some h → retArity ≤ h) →
-      FramesOk m retArity [] hOut []
+  | nil {hOut : Option Nat} :
+      (∀ h, hOut = some h → results = h) →
+      FramesOk m results results [] hOut []
   | label {retArity : Nat} {outerLabels : List Bool}
       {canBreak : Bool} {hBodyOut hOuterOut : Option Nat}
       {belowStack : List Wasm.Value} {rest : Wasm.Program}
       {frames : List StructuredWasmFrame} :
       (canBreak = true ∨ hBodyOut.isSome = true →
         ProgOk m retArity outerLabels (some belowStack.length) rest hOuterOut) →
-      FramesOk m retArity outerLabels hOuterOut frames →
-      FramesOk m retArity (canBreak :: outerLabels) hBodyOut
+      FramesOk m results retArity outerLabels hOuterOut frames →
+      FramesOk m results retArity (canBreak :: outerLabels) hBodyOut
         (.label 0 belowStack rest :: frames)
   | loop {retArity : Nat} {outerLabels : List Bool}
       {hBodyOut hOuterOut : Option Nat}
@@ -184,45 +185,45 @@ inductive FramesOk (m : Wasm.Module) :
       ProgOk m retArity (true :: outerLabels) (some belowStack.length) body hBodyOut →
       (hBodyOut.isSome = true →
         ProgOk m retArity outerLabels (some belowStack.length) rest hOuterOut) →
-      FramesOk m retArity outerLabels hOuterOut frames →
-      FramesOk m retArity (true :: outerLabels) hBodyOut
+      FramesOk m results retArity outerLabels hOuterOut frames →
+      FramesOk m results retArity (true :: outerLabels) hBodyOut
         (.loop 0 0 belowStack body rest :: frames)
   | call {retArity callerRetArity : Nat} {callerLabels : List Bool}
       {hCalleeOut hCallerOut : Option Nat}
       {callerRemainder : List Wasm.Value} {callerLocals : Wasm.Locals}
       {rest : Wasm.Program} {frames : List StructuredWasmFrame} :
-      (∀ h, hCalleeOut = some h → retArity ≤ h) →
+      (∀ h, hCalleeOut = some h → retArity = h) →
       ProgOk m callerRetArity callerLabels (some (retArity + callerRemainder.length)) rest hCallerOut →
-      FramesOk m callerRetArity callerLabels hCallerOut frames →
-      FramesOk m retArity [] hCalleeOut
+      FramesOk m results callerRetArity callerLabels hCallerOut frames →
+      FramesOk m results retArity [] hCalleeOut
         (.call retArity callerRemainder callerLocals rest :: frames)
 
-/-- Stack-height invariant for a `StructuredWasmState`. -/
-inductive StateOk {α : Type} (m : Wasm.Module) : StructuredWasmState α → Prop where
+/-- Stack-height invariant for an entry expecting `results` values on exit. -/
+inductive StateOk {α : Type} (m : Wasm.Module) (results : Nat) : StructuredWasmState α → Prop where
   | running {store : Wasm.Store α} {locals : Wasm.Locals} {prog : Wasm.Program}
       {frames : List StructuredWasmFrame} {retArity : Nat} {labels : List Bool}
       {hOut : Option Nat} :
       ProgOk m retArity labels (some locals.values.length) prog hOut →
-      FramesOk m retArity labels hOut frames →
-      StateOk m ⟨store, .running locals prog, frames⟩
+      FramesOk m results retArity labels hOut frames →
+      StateOk m results ⟨store, .running locals prog, frames⟩
   | breaking {store : Wasm.Store α} {level : Nat} {locals : Wasm.Locals}
       {frames : List StructuredWasmFrame} {retArity : Nat} {labels : List Bool}
       {hOut : Option Nat} :
       labels[level]? = some true →
-      FramesOk m retArity labels hOut frames →
-      StateOk m ⟨store, .breaking level locals, frames⟩
+      FramesOk m results retArity labels hOut frames →
+      StateOk m results ⟨store, .breaking level locals, frames⟩
   | returning {store : Wasm.Store α} {values : List Wasm.Value}
       {frames : List StructuredWasmFrame} {retArity : Nat} {labels : List Bool}
       {hOut : Option Nat} :
-      retArity ≤ values.length →
-      FramesOk m retArity labels hOut frames →
-      StateOk m ⟨store, .returning values, frames⟩
+      retArity = values.length →
+      FramesOk m results retArity labels hOut frames →
+      StateOk m results ⟨store, .returning values, frames⟩
   | halted {store : Wasm.Store α} {values : List Wasm.Value} :
-      StateOk m ⟨store, .halted values, []⟩
+      results = values.length → StateOk m results ⟨store, .halted values, []⟩
 
 /-- Any well-typed state immediately satisfies `Linking.Supplied`. -/
-theorem StateOk.supplied {α : Type} {m : Wasm.Module} {st : StructuredWasmState α}
-    (hOk : StateOk m st) : Supplied m st := by
+theorem StateOk.supplied {results : Nat} {α : Type} {m : Wasm.Module} {st : StructuredWasmState α}
+    (hOk : StateOk m results st) : Supplied m st := by
   intro s k rest f hCtrl hNotImp hFunc
   cases hOk with
   | running hProg _ =>
@@ -239,7 +240,7 @@ theorem StateOk.supplied {α : Type} {m : Wasm.Module} {st : StructuredWasmState
               exact hLe
   | breaking _ _ => cases hCtrl
   | returning _ _ => cases hCtrl
-  | halted => cases hCtrl
+  | halted _ => cases hCtrl
 
 private theorem execOne_importedCall_values_length {H : Type}
     {fuel id : Nat} {m : Wasm.Module} {env : Wasm.HostEnv H}
@@ -270,11 +271,11 @@ private theorem execOne_importedCall_values_length {H : Type}
               simp [List.length_take, List.length_drop, Nat.min_eq_left hLen]
 
 /-- `StateOk` is preserved by every step of `StructuredWasmStep`. -/
-theorem StateOk.step {H : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
+theorem StateOk.step {results : Nat} {H : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
     (hFuncs : FuncsOk m) (hImportRes : ImportResultsExact m env)
     {s s' : StructuredWasmState H}
-    (hOk : StateOk m s) (hStep : StructuredWasmStep m env s s') :
-    StateOk m s' := by
+    (hOk : StateOk m results s) (hStep : StructuredWasmStep m env s s') :
+    StateOk m results s' := by
   cases hStep with
   | atomic hAtomic hExec =>
       cases hOk with
@@ -394,9 +395,9 @@ theorem StateOk.step {H : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
       | running hProg hFrames =>
           cases hProg
           cases hFrames with
-          | call hRetLe hRest hOuter =>
-              have hLe := hRetLe _ rfl
-              exact .running (by simpa [List.length_append, List.length_take, Nat.min_eq_left hLe] using hRest) hOuter
+          | call hRetEq hRest hOuter =>
+              have hLe := hRetEq _ rfl
+              exact .running (by simpa [List.length_append, List.length_take, Nat.min_eq_left (Nat.le_of_eq hLe)] using hRest) hOuter
   | beginBreak =>
       cases hOk with
       | running hProg hFrames =>
@@ -457,33 +458,40 @@ theorem StateOk.step {H : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
       | returning hLe hFrames =>
           cases hFrames with
           | call _ hRest hOuter =>
-              exact .running (by simpa [List.length_append, List.length_take, Nat.min_eq_left hLe] using hRest) hOuter
+              exact .running (by simpa [List.length_append, List.length_take, Nat.min_eq_left (Nat.le_of_eq hLe)] using hRest) hOuter
   | haltFallthrough =>
-      exact .halted
+      cases hOk with
+      | running hProg hFrames =>
+          cases hProg
+          cases hFrames with
+          | nil atEnd => exact .halted (atEnd _ rfl)
   | haltReturn =>
-      exact .halted
+      cases hOk with
+      | returning eq hFrames =>
+          cases hFrames
+          exact .halted eq
 
-theorem StateOk.reaches {H : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
+theorem StateOk.reaches {results : Nat} {H : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
     (hFuncs : FuncsOk m) (hImportRes : ImportResultsExact m env)
     {start s : StructuredWasmState H}
-    (hOk : StateOk m start) (hReach : FiniteReaches (StructuredWasmStep m env) start s) :
-    StateOk m s := by
+    (hOk : StateOk m results start) (hReach : FiniteReaches (StructuredWasmStep m env) start s) :
+    StateOk m results s := by
   obtain ⟨n, hPath⟩ := hReach
   induction hPath with
   | refl => exact hOk
   | cons hStep _ ih => exact ih (hOk.step hFuncs hImportRes hStep)
 
-theorem StateOk.atTime_targetStep {H E R : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
+theorem StateOk.atTime_targetStep {results : Nat} {H E R : Type} {m : Wasm.Module} {env : Wasm.HostEnv H}
     {isAtomic : Wasm.Instruction → Bool}
     {trace : Wasm.Store H → Array E}
     {terminal : Wasm.Store H → List Wasm.Value → Behavior E R ExhaustionWitness}
     {classify : Nat → Wasm.Store H → Behavior E R ExhaustionWitness}
     (hFuncs : FuncsOk m) (hImportRes : ImportResultsExact m env)
     (hEmitted : ∀ {i}, isAtomic i = true → IsEmittedAtomicInstruction i)
-    {start : StructuredWasmState H} (hStart : StateOk m start) :
+    {start : StructuredWasmState H} (hStart : StateOk m results start) :
     ∀ i s,
       atTime (targetStepWithTerminal isAtomic trace terminal classify m env) start i = .inr s →
-      StateOk m s := by
+      StateOk m results s := by
   intro i
   induction i with
   | zero =>
@@ -1436,7 +1444,7 @@ private theorem instruction_progOk
             simp only [FirTalos.instruction, pure, Except.pure, Except.ok.injEq] at hInst; subst inst
             have hLen := stackMatches_len hMatch
             rw [hCtxFn] at hLen
-            exact .ret (by simpa using Nat.le_of_eq hLen.symm)
+            exact .ret (by simpa using hLen.symm)
           · simp only [hMatch] at hCheck; cases hCheck
       | unreachable =>
           simp only [checkInstruction, pure, Except.pure, Except.ok.injEq] at hCheck; subst flow
@@ -1540,7 +1548,7 @@ theorem adapted_funcsOk {source : Fir.Wasm.Module} {spell : Name → String}
   intro wf hMem
   obtain ⟨fn, hSymMem, hFnAdapt⟩ := mapM_mem_exists hFns hMem
   have hFnVal := validateFunction_ok_of_validateModule source fn hVal hSymMem
-  obtain ⟨flow, hCheck, hBranches, hRetLen⟩ := validateFunction_extract hFnVal
+  obtain ⟨flow, hCheck, hBranches, hRetEqn⟩ := validateFunction_extract hFnVal
   obtain ⟨_, _, hResEq⟩ := FirTalos.Correctness.function_preserves_signature hFnAdapt
   have hResLen : wf.results.length = fn.results.size := by simp [hResEq]
   unfold FirTalos.function at hFnAdapt
@@ -1568,7 +1576,7 @@ theorem adapted_funcsOk {source : Fir.Wasm.Module} {spell : Name → String}
           rw [hFall] at hProgOk
           refine ⟨some actual.length, by simpa using hProgOk, fun h hEq => ?_⟩
           cases hEq
-          exact Nat.le_of_eq (hRetLen actual hFall).symm
+          exact (hRetEqn actual hFall).symm
 
 /-! ## 5. Unconditional `ImportResultsExact` for all resolved concrete hosts -/
 
@@ -2047,9 +2055,9 @@ theorem adapted_entry_stateOk {H : Type} {source : Fir.Wasm.Module}
     (adapted : FirTalos.adapt source spell = .ok target)
     (hMem : f ∈ target.wasmModule.funcs)
     (hEmpty : locals.values = []) :
-    StateOk target.wasmModule ⟨store, .running locals f.body, []⟩ := by
-  obtain ⟨hOut, hBodyOk, hRetLe⟩ := adapted_funcsOk adapted f hMem
-  exact .running (by simpa [hEmpty] using hBodyOk) (.nil hRetLe)
+    StateOk target.wasmModule f.results.length ⟨store, .running locals f.body, []⟩ := by
+  obtain ⟨hOut, hBodyOk, hRetEq⟩ := adapted_funcsOk adapted f hMem
+  exact .running (by simpa [hEmpty] using hBodyOk) (.nil hRetEq)
 
 /-- Every state reachable by `StructuredWasmStep` from an entry of an adapted
 module satisfies `Linking.Supplied`. -/
@@ -2126,6 +2134,27 @@ theorem supplied_of_hosted_run {reuse : FirTalos.Concrete.Hosting}
     (resolvedImportResultsExact art.adaptedFromSource resolved)
     hMem rfl
 
+/-- The entry body's final stack has the declared height even when the
+function returns no values. This is the height used by an outer call frame. -/
+theorem halted_length_of_hosted_run {reuse : FirTalos.Concrete.Hosting}
+    {art : HostedArtifact} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {cache : CacheProjection} {fallback : Nat → Wasm.Store Host → HostedOutcome}
+    {f : Wasm.Function} {store final : Wasm.Store Host} {init : TargetInit}
+    {i : Nat} {vs : List Wasm.Value}
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
+    (hMem : f ∈ art.adapted.wasmModule.funcs)
+    (at_ : atTime (returnMachine cache fallback art.adapted.wasmModule hosts.env)
+      (entryFrame store f init) i = .inr ⟨final, .halted vs, []⟩) :
+    f.results.length = vs.length := by
+  have start := adapted_entry_stateOk (store := store) (locals := entryLocals f init)
+    art.adaptedFromSource hMem rfl
+  have valid := start.atTime_targetStep (adapted_funcsOk art.adaptedFromSource)
+    (resolvedImportResultsExact art.adaptedFromSource resolved)
+    (isAtomic := hostedAtomic) (fun {j} h => by cases j <;> simp [hostedAtomic] at h <;> trivial)
+    i _ at_
+  cases valid with
+  | halted eq => exact eq
+
 /-- Starting at a synthetic top-level call `⟨store, .running ⟨[], [], args⟩ [.call exp], []⟩`
 (matching `Observer.start`) satisfies `StateOk` whenever `exp` resolves to a
 defined function `f` with `f.numParams ≤ args.length`. -/
@@ -2134,8 +2163,9 @@ theorem topCall_stateOk {H : Type} {m : Wasm.Module}
     (hNotImp : m.imports[exp]? = none)
     (hFunc : m.funcs[exp - m.imports.length]? = some f)
     (hArgs : f.numParams ≤ args.length) :
-    StateOk m ⟨store, .running ⟨[], [], args⟩ [.call exp], []⟩ :=
-  .running (.cons (.callFunc hNotImp hFunc hArgs) .nil) (.nil (fun _ _ => Nat.zero_le _))
+    StateOk m (args.length - f.numParams + f.results.length)
+      ⟨store, .running ⟨[], [], args⟩ [.call exp], []⟩ :=
+  .running (.cons (.callFunc hNotImp hFunc hArgs) .nil) (.nil (fun _ eq => Option.some.inj eq))
 
 /-- Every state reachable by `StructuredWasmStep` from a synthetic top-level
 `.call exp` satisfies `Linking.Supplied`. -/
