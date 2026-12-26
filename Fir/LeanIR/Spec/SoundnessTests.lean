@@ -895,4 +895,116 @@ example (fr : List (Frame .bits32)) (rt : Runtime .bits32) (next : State .bits32
 
 end Apply
 
+namespace ClosureCheck
+
+/-! The check with closures on small programs. Every parameter and result is
+an object word, so every declaration here is a closure target. -/
+def f : FVarId := ⟨`f⟩
+def g : FVarId := ⟨`g⟩
+def h : FVarId := ⟨`h⟩
+def k : FVarId := ⟨`k⟩
+def o : FVarId := ⟨`o⟩
+def p : FVarId := ⟨`p⟩
+def q : FVarId := ⟨`q⟩
+def r : FVarId := ⟨`r⟩
+def t : FVarId := ⟨`t⟩
+def v : FVarId := ⟨`v⟩
+def xs : FVarId := ⟨`xs⟩
+def own (x : FVarId) : Param := ⟨x,x.name,tobject,false⟩
+def lend (x : FVarId) : Param := ⟨x,x.name,tobject,true⟩
+def fn (name : Name) (ps : Array Param) (body : Code) : Decl :=
+  {name,params := ps,levelParams := [],type := tobject,inlineAttr? := none,value := .code body}
+def bind (x : FVarId) (e : LCNF.LetValue .impure) (rest : Code) : Code := .let ⟨x,x.name,tobject,e⟩ rest
+def inc (x : FVarId) (rest : Code) : Code := .inc x 1 true false rest
+def dec (x : FVarId) (rest : Code) : Code := .dec x 1 true false none rest
+def result (m : Module) (entry : Name) : String :=
+  match checkTier1Closures .bits32 m entry with
+  | .ok _ => "ok"
+  | .error why => why
+
+/-- Returns its first argument and releases the second. -/
+def first : Decl := fn `first #[own p,own q] (dec q (.return p))
+/-- Applies a fresh closure partially: the result is a closure again. -/
+def make : Decl := fn `make #[own p]
+  (bind g (.pap `first #[]) (bind r (.fvar g #[.fvar p]) (.return r)))
+/-- An excess application: `make` takes one argument, and its result is
+applied exactly to the other. -/
+def twice (shares : Bool) : Decl := fn `twice #[own p]
+  (let tail := bind g (.pap `make #[]) (bind r (.fvar g #[.fvar p,.fvar p]) (.return r))
+   if shares then inc p tail else tail)
+def calls (shares : Bool) := Module.ofProgram ⟨#[first,make,twice shares]⟩
+
+#guard result (calls true) `twice == "ok"
+#guard result (calls true) `make == "ok"
+-- The check without closures rejects it as before.
+#guard (match checkTier1Ownership .bits32 (calls true) `twice with
+  | .error why => why == "closure" | .ok _ => false)
+-- The second use of the argument has no share.
+#guard result (calls false) `twice == "application arguments"
+
+/-- A value applied to itself needs one share as the function and one as
+the argument. -/
+def self (shares : Bool) : Decl := fn `self #[own f]
+  (let tail := bind r (.fvar f #[.fvar f]) (.return r)
+   if shares then inc f tail else tail)
+#guard result (Module.ofProgram ⟨#[self true]⟩) `self == "ok"
+#guard result (Module.ofProgram ⟨#[self false]⟩) `self == "application arguments"
+
+def nil : LCNF.CtorInfo := ⟨`List.nil,0,0,0,0⟩
+def cons : LCNF.CtorInfo := ⟨`List.cons,1,2,0,0⟩
+def pairInfo : LCNF.CtorInfo := ⟨`Prod.mk,0,2,0,0⟩
+def pairOf : Decl := fn `pairOf #[own k,own v]
+  (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar v]⟩ (.return o))
+def map : Decl := fn `map #[own f,own xs] (.cases ⟨`List,tobject,xs,#[
+  .ctorAlt nil (dec f (.return xs)),
+  .ctorAlt cons
+    (bind h (.oproj 0 xs) (bind t (.oproj 1 xs) (inc h (inc t (dec xs (inc f
+      (bind v (.fvar f #[.fvar h]) (bind r (.fap `map #[.fvar f,.fvar t])
+        (.let ⟨o,`o,object,.ctor cons #[.fvar v,.fvar r]⟩ (.return o))))))))))]⟩)
+/-- A map over a list with a function that captures the first argument. -/
+def mapPairs : Decl := fn `mapPairs #[own k,own xs]
+  (bind f (.pap `pairOf #[.fvar k]) (bind r (.fap `map #[.fvar f,.fvar xs]) (.return r)))
+def mapping := Module.ofProgram ⟨#[pairOf,map,mapPairs]⟩
+#guard checkModule .bits32 mapping
+#guard result mapping `mapPairs == "ok"
+
+/-- A closure stored in a constructor. -/
+def box : Decl := fn `box #[own k,own xs]
+  (bind f (.pap `pairOf #[.fvar k]) (.let ⟨o,`o,object,.ctor cons #[.fvar f,.fvar xs]⟩ (.return o)))
+#guard result (Module.ofProgram ⟨#[pairOf,box]⟩) `box == "ok"
+
+/-- The closure is never released. -/
+def leak : Decl := fn `leak #[own k,own xs] (bind f (.pap `pairOf #[.fvar k]) (.return xs))
+#guard result (Module.ofProgram ⟨#[pairOf,leak]⟩) `leak == "outstanding shares"
+/-- A borrowed variable is captured without a share of its own. -/
+def capture (shares : Bool) : Decl := fn `capture #[lend k]
+  (let tail := bind f (.pap `pairOf #[.fvar k]) (.return f)
+   if shares then inc k tail else tail)
+#guard result (Module.ofProgram ⟨#[pairOf,capture true]⟩) `capture == "ok"
+#guard result (Module.ofProgram ⟨#[pairOf,capture false]⟩) `capture == "closure captures"
+
+/-- A closure target that leaks its second argument. Nothing names it. -/
+def bad : Decl := fn `bad #[own p,own q] (.return p)
+-- Without an application it is not checked. With one it is, wherever it is.
+#guard result (Module.ofProgram ⟨#[pairOf,box,bad]⟩) `box == "ok"
+#guard result (Module.ofProgram ⟨#[self true,bad]⟩) `self == "outstanding shares"
+#guard result (Module.ofProgram ⟨#[first,make,twice true,bad]⟩) `twice == "outstanding shares"
+
+/-- A scalar is applied. The module check rejects it already, and so does
+the body check on its own. -/
+def scalar : Decl := fn `scalar #[⟨k,`k,LCNF.ImpureType.uint8,false⟩,own xs]
+  (bind r (.fvar k #[.fvar xs]) (.return r))
+#guard result (Module.ofProgram ⟨#[scalar]⟩) `scalar == "module"
+#guard (match RC.certifyClosures .bits32 (Module.ofProgram ⟨#[scalar]⟩) `scalar with
+  | .error why => why == "applied value is not a closure" | .ok _ => false)
+
+-- A certificate of the present checks still serves assumptions without closures.
+example {m : Module} {names : List Name} {t : ImpureType} {body : Code}
+    {R : RC.Assumptions .bits32 true} (good : ∀ f ∈ names, RC.Good true .bits32 m names f)
+    (checked : RC.Checked true .bits32 m names t [] [] body)
+    (calls : ∀ f d t, RC.Listed m names f d t → RC.Callable R m f d.params t) :
+    RC.Body R m t [] body [] :=
+  checked R (RC.callRules_of_good good calls)
+end ClosureCheck
+
 end Fir.LeanIR.Spec.SoundnessTests
