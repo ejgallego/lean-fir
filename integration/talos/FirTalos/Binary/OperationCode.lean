@@ -1,5 +1,6 @@
 import FirTalos.Binary.HelperStays
 import FirTalos.Binary.LinkerPlaces
+import FirTalos.Binary.MarkerStays
 
 /-!
 # The code for a runtime operation
@@ -214,12 +215,11 @@ theorem plan_helper {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module
   obtain ⟨k, mem, more⟩ := plan_one r mem (same.settled h.settled) (by rw [same.body]; exact h.calls)
   exact ⟨k, mem, same.trans more⟩
 
-theorem plan_stage_under {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+/-- What a plan does, with the code that it puts in the place of each call. -/
+theorem plan_stage_of {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
     (inv : PlanInvariant I) (rest : List ResidentLinker.Step) {G : Maker} {D : RuntimeOp → Prop} {xs : Array ResidentLinker.Step} (all : ∀ s ∈ xs, isTailCallStep s = false ∧ ∀ op, D op → DoesUnder I G op s)
-    {m out : Fir.Wasm.Module} (ready : I (xs.toList ++ rest) m)
-    (ok : applyPersistentPlan xs m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c := by
-  rcases persistentPlan xs m out ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
-  · exact ⟨_, .refl _ _⟩
+    {m out p : Fir.Wasm.Module} {plan : RewritePlan} (ready : I (xs.toList ++ rest) m)
+    (r : PlanResult xs m out p plan) (n : Nat) : Stage G D n m.functions out.functions (planCode plan) := by
   have names : Names m.functions out.functions := by
     obtain ⟨fs, mapped, eq⟩ := r.functions
     intro f mem
@@ -246,7 +246,7 @@ theorem plan_stage_under {I : List ResidentLinker.Step → Fir.Wasm.Module → P
       refine Array.mem_append_right _ (Array.mem_iff_getElem.mpr ⟨i - (m.functions.size + 1), by simp; omega, ?_⟩)
       rw [Array.getElem_extract]
       congr 1; omega
-  refine ⟨planCode plan, (plan_keep r).first n, fun op inside => ?_, names, fun f h => ?_, fun f mem => plan_stays r mem⟩
+  refine ⟨(plan_keep r).first n, fun op inside => ?_, names, fun f h => ?_, fun f mem => plan_stays r mem⟩
   · rcases r.code (.runtime op) with stays | ⟨i, l, target, block⟩
     · exact .inl stays
     obtain ⟨q, stands, blocks⟩ := steps_stand_under inv rest xs.toList (fun s mem => ⟨(all s (by simpa using mem)).1, (all s (by simpa using mem)).2 op inside⟩)
@@ -274,6 +274,14 @@ theorem plan_stage_under {I : List ResidentLinker.Step → Fir.Wasm.Module → P
         exact ⟨g, mem, same⟩
       · exact (rooted.settled.calls.and _ rooted.calls).imp (fun n h => probed h.1 h.2) _
   · exact ⟨plan_helper r h, h.settled, h.calls.imp (fun n ⟨g, mem, name⟩ => let ⟨k, mem, more⟩ := names g mem; ⟨k, mem, more.trans name⟩) _, h.helper, h.real⟩
+
+theorem plan_stage_under {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+    (inv : PlanInvariant I) (rest : List ResidentLinker.Step) {G : Maker} {D : RuntimeOp → Prop} {xs : Array ResidentLinker.Step} (all : ∀ s ∈ xs, isTailCallStep s = false ∧ ∀ op, D op → DoesUnder I G op s)
+    {m out : Fir.Wasm.Module} (ready : I (xs.toList ++ rest) m)
+    (ok : applyPersistentPlan xs m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c := by
+  rcases persistentPlan xs m out ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
+  · exact ⟨_, .refl _ _⟩
+  · exact ⟨_, plan_stage_of inv rest all ready r n⟩
 
 theorem plan_stage {G : Maker} {D : RuntimeOp → Prop} {xs : Array ResidentLinker.Step} (all : ∀ s ∈ xs, isTailCallStep s = false ∧ ∀ op, D op → Does G op s)
     {m out : Fir.Wasm.Module} (ok : applyPersistentPlan xs m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c :=
@@ -356,6 +364,50 @@ open private rewriteInstruction rewriteFunction cacheSetFunction markPersistentF
 def keepsObject : RuntimeOp → Bool
   | .cacheSet _ value => value.isObjectLike
   | _ => false
+
+/-- What a part of the linker does to the function that marks a graph, made for `ds`: it carries it on, and the module has
+it when the code for the cache operation of an object is no longer the call of the operation. -/
+structure MarkerStage (ds : Array (Array AbiKind)) (a b : Array Function) (c : Code) : Prop where
+  carries : ∀ f, Carried a f → Carried b f
+  code : ∀ op, keepsObject op = true → c (.runtime op) = [.call (.runtime op)] ∨ ∃ f, markPersistentFunction ds = .ok f ∧ Carried b f
+
+theorem MarkerStage.refl (ds : Array (Array AbiKind)) (a : Array Function) : MarkerStage ds a a keep := ⟨fun _ h => h, fun _ _ => .inl rfl⟩
+
+theorem MarkerStage.trans {ds : Array (Array AbiKind)} {x y z : Array Function} {c d : Code} (a : MarkerStage ds x y c) (b : MarkerStage ds y z d) :
+    MarkerStage ds x z (andThen c d) where
+  carries f h := b.carries f (a.carries f h)
+  code op object := by
+    rcases a.code op object with same | ⟨f, made, here⟩
+    · rw [andThen, same, FirTalos.Linker.subst_single, substOne]; exact b.code op object
+    · exact .inr ⟨f, made, b.carries f here⟩
+
+/-- Only the step for the caches replaces the cache operation of an object. -/
+theorem object_spared {s : ResidentLinker.Step} {op : RuntimeOp} (object : keepsObject op = true) (other : s ≠ .cacheSets) :
+    touches s op = false := by
+  cases op <;> first | (cases object; done) | skip
+  cases s <;> first | rfl | exact absurd rfl other
+
+/-- A plan without the step for the caches carries the marker on and leaves the cache operations. -/
+theorem plan_marked {xs : Array ResidentLinker.Step} (plain : ∀ s ∈ xs, isTailCallStep s = false ∧ s ≠ .cacheSets)
+    {m out p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult xs m out p plan) (ds : Array (Array AbiKind)) :
+    MarkerStage ds m.functions out.functions (planCode plan) := by
+  have stage := plan_stage_of PlanInvariant.any [] (G := fun _ _ _ => False) (D := fun op => keepsObject op = true)
+    (fun s mem => ⟨(plain s mem).1, fun op object => fun {_} m _ => Does.other (plain s mem).1 (object_spared object (plain s mem).2) m⟩)
+    trivial r 0
+  refine ⟨fun f h => h.plan r stage.names, fun op object => ?_⟩
+  rcases stage.code op object with same | ⟨_, made, _⟩
+  · exact .inl same
+  · exact made.elim
+
+/-- `plan_stage_under`, and what the plan does to the marker. -/
+theorem plan_stage_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+    (inv : PlanInvariant I) (rest : List ResidentLinker.Step) {G : Maker} {D : RuntimeOp → Prop} {xs : Array ResidentLinker.Step} (all : ∀ s ∈ xs, isTailCallStep s = false ∧ ∀ op, D op → DoesUnder I G op s)
+    {m out : Fir.Wasm.Module} (ready : I (xs.toList ++ rest) m)
+    (ok : applyPersistentPlan xs m = .ok out) (n : Nat) (ds : Array (Array AbiKind)) :
+    ∃ c, Stage G D n m.functions out.functions c ∧ ((∀ s ∈ xs, s ≠ .cacheSets) → MarkerStage ds m.functions out.functions c) := by
+  rcases persistentPlan xs m out ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
+  · exact ⟨_, .refl _ _, fun _ => .refl _ _⟩
+  · exact ⟨_, plan_stage_of inv rest all ready r n, fun other => plan_marked (fun s mem => ⟨(all s mem).1, other s mem⟩) r ds⟩
 
 /-- The maker has the helpers for the cache operations in `D`. A helper that moves the floor stores an object. -/
 def Caches (G : Maker) (D : RuntimeOp → Prop) : Prop := ∀ op, D op → ResidentCache.isCacheSet op = true → ∀ k floor f,
@@ -452,12 +504,27 @@ theorem retained_object {m : Fir.Wasm.Module} {o : RuntimeOp} (kept : retainedOb
 theorem Caches.none {G : Maker} {D : RuntimeOp → Prop} (free : ∀ op, D op → ResidentCache.isCacheSet op = false) : Caches G D :=
   fun op inside set => by rw [free op inside] at set; cases set
 
-/-- The step for the caches, which runs on the whole module. -/
-theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Module} (own : CachesAt G D m)
-    (ok : applyStep false .cacheSets m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c := by
+/-- The marker that is made for `ds` is among the functions, with the function that reads the frontier. -/
+def MarkerInstalled (ds : Array (Array AbiKind)) (a : Array Function) : Prop :=
+  ∃ f g, markPersistentFunction ds = .ok f ∧ g ∈ a ∧ Same f g ∧ ∃ k ∈ a, k.name = ResidentAllocator.frontierName
+
+theorem MarkerInstalled.track {W : RuntimeOp → Prop} {ds : Array (Array AbiKind)} {a b : Array Function} (h : MarkerInstalled ds a) (t : Track W a b) :
+    MarkerInstalled ds b := by
+  obtain ⟨f, g, made, mem, same, k, memK, name⟩ := h
+  obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
+  obtain ⟨g', there, more⟩ := t.firm at_ (same.firm (marker_firm made))
+  obtain ⟨k', memK', name'⟩ := t.names k memK
+  exact ⟨f, g', made, Array.mem_of_getElem? there, same.trans more, k', memK', name'.trans name⟩
+
+/-- The step for the caches, which runs on the whole module. When it replaces the cache operation of an object, it installs the
+marker for the closures of the module. -/
+theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Module} (own : CachesAt G D m)
+    (ok : applyStep false .cacheSets m = .ok out) (n : Nat) :
+    ∃ c, Stage G D n m.functions out.functions c ∧ MarkerStage m.closureDescriptors m.functions out.functions c := by
   have track := step_track (step := .cacheSets) (W := fun _ => False) rfl (fun _ h => h.elim) m out ok
   have key : ∃ c : Code, FirTalos.Linker.Keeps c m.functions out.functions ∧ (∀ n, c (.declaration n) = [.call (.declaration n)]) ∧
-      ∀ op, D op → Stands G out.functions op (c (.runtime op)) := by
+      (∀ op, D op → Stands G out.functions op (c (.runtime op))) ∧
+      ∀ op, keepsObject op = true → c (.runtime op) = [.call (.runtime op)] ∨ MarkerInstalled m.closureDescriptors out.functions := by
     unfold applyStep at ok
     replace ok := FirTalos.Binary.CompiledAbi.transform_ok ok
     have rewritten : ∀ (rs : List (RuntimeOp × Name)) (p w : Array Function),
@@ -490,6 +557,28 @@ theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Mo
       · obtain ⟨g, mem, name⟩ := mark h
         exact ⟨g, Array.mem_append_left _ (Array.mem_append_right _ mem), name⟩
       · exact names _ _ _ (by simpa [h] using front)
+    have marks : ∀ {q : RuntimeOp → Bool} {t : List Function} {p : Array Function}, (∀ o, q o = keepsObject o) →
+        ¬((m.runtimeOperations.filter ResidentCache.isCacheSet).any q && !m.functions.any (·.name == ResidentAllocator.frontierName)) = true →
+        ((m.runtimeOperations.filter ResidentCache.isCacheSet).any q = true → ∃ f ∈ p, markPersistentFunction m.closureDescriptors = .ok f) →
+        ∀ op, keepsObject op = true →
+          cacheCode ((m.runtimeOperations.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2)) (.runtime op) = [.call (.runtime op)] ∨
+          MarkerInstalled m.closureDescriptors (m.functions.map (rewriteFunction ((m.runtimeOperations.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2))) ++ p ++ t.toArray) := by
+      intro q t p is front mark op object
+      obtain rfl : q = keepsObject := funext is
+      simp only [cacheCode]
+      rw [rewriteInstruction]
+      split
+      · next o name found =>
+        have same := List.find?_some found
+        obtain ⟨⟨o', k⟩, mem, eq⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
+        cases eq
+        cases beq_iff_eq.mp same
+        have there : o' ∈ m.runtimeOperations.filter ResidentCache.isCacheSet :=
+          Array.mem_toList_iff.mp (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp mem))
+        have some_ : (m.runtimeOperations.filter ResidentCache.isCacheSet).any keepsObject = true := Array.any_eq_true'.mpr ⟨o', there, object⟩
+        obtain ⟨f, inP, made⟩ := mark some_
+        exact .inr ⟨f, f, made, Array.mem_append_left _ (Array.mem_append_right _ inP), .refl f, names _ _ _ (by simpa [some_] using front)⟩
+      · exact .inl rfl
     have marker : ∀ {ds f}, markPersistentFunction ds = .ok f → f.name = markPersistentName := by
       intro ds f made
       unfold markPersistentFunction at made
@@ -511,13 +600,15 @@ theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Mo
     clear track
     revert out
     change Post (fun out : Fir.Wasm.Module => ∃ c : Code, FirTalos.Linker.Keeps c m.functions out.functions ∧ (∀ n, c (.declaration n) = [.call (.declaration n)]) ∧
-      ∀ op, D op → Stands G out.functions op (c (.runtime op))) _
+      (∀ op, D op → Stands G out.functions op (c (.runtime op))) ∧
+      ∀ op, keepsObject op = true → c (.runtime op) = [.call (.runtime op)] ∨ MarkerInstalled m.closureDescriptors out.functions) _
     post
     all_goals first
-      | (with_reducible refine ⟨keep, .refl _, ?_, ?_⟩
+      | (with_reducible refine ⟨keep, .refl _, ?_, ?_, ?_⟩
          · exact fun _ => rfl
+         · exact fun _ _ => .inl rfl
          · exact fun _ _ => .inl rfl)
-      | (refine ⟨_, rewritten _ _ _, decl _, fits ?_ (by assumption) (by assumption) ?_ (floors _) (index _ ?_)⟩
+      | (refine ⟨_, rewritten _ _ _, decl _, fits ?_ (by assumption) (by assumption) ?_ (floors _) (index _ ?_), marks ?_ (by assumption) ?_⟩
          · intro o; cases o <;> rfl
          · first
              | exact fun _ => ⟨_, Array.mem_singleton.mpr rfl, marker (by assumption)⟩
@@ -526,12 +617,16 @@ theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Mo
            first
              | (split at eq <;> first | (cases eq; rfl) | cases eq)
              | (cases eq; rfl)
-             | cases eq)
+             | cases eq
+         · intro o; cases o <;> rfl
+         · first
+             | exact fun _ => ⟨_, Array.mem_singleton.mpr rfl, by assumption⟩
+             | exact fun h => absurd h (by assumption))
       | (rename_i done
          have both := (rewritten _ _ _).trans (cacheRewind_keeps done)
          rw [then_keep] at both
-         refine ⟨_, both, decl _, fun op inside => ?_⟩
          have moved := rewind done (.refl (W := fun _ => False) _)
+         refine ⟨_, both, decl _, fun op inside => ?_, fun op object => (marks ?_ (by assumption) ?_ op object).imp id fun h => h.track moved⟩
          refine Stands.next (fits ?_ (by assumption) (by assumption) ?_ (floors _) (index _ ?_) op inside) moved.stay moved.names
          · intro o; cases o <;> rfl
          · first
@@ -541,9 +636,25 @@ theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Mo
            first
              | (split at eq <;> first | (cases eq; rfl) | cases eq)
              | (cases eq; rfl)
-             | cases eq)
-  obtain ⟨c, keeps, decl, run⟩ := key
-  exact ⟨c, keeps.first n, run, track.names, fun f h => h.next track.stay track.names, fun _ _ => decl _⟩
+             | cases eq
+         · intro o; cases o <;> rfl
+         · first
+             | exact fun _ => ⟨_, Array.mem_singleton.mpr rfl, by assumption⟩
+             | exact fun h => absurd h (by assumption))
+  obtain ⟨c, keeps, decl, run, marked⟩ := key
+  refine ⟨c, ⟨keeps.first n, run, track.names, fun f h => h.next track.stay track.names, fun _ _ => decl _⟩,
+    fun f h => h.track track, fun op object => (marked op object).imp id fun h => ?_⟩
+  obtain ⟨f, g, made, mem, same, k, memK, name⟩ := h
+  refine ⟨f, made, marker_firm made, marker_closes made, ⟨g, mem, .inl same⟩, (marker_calls made).imp ?_ _⟩
+  rintro _ (rfl | rfl)
+  · exact ⟨g, mem, same.name.trans (marker_name made)⟩
+  · exact ⟨k, memK, name⟩
+
+/-- The step for the caches, which runs on the whole module. -/
+theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Module} (own : CachesAt G D m)
+    (ok : applyStep false .cacheSets m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c :=
+  let ⟨c, stage, _⟩ := cache_stage_marked own ok n
+  ⟨c, stage⟩
 end
 
 theorem cache_stage {G : Maker} {D : RuntimeOp → Prop} (own : Caches G D) {m out : Fir.Wasm.Module}
@@ -562,6 +673,10 @@ theorem tails_stage {G : Maker} {D : RuntimeOp → Prop} (n : Nat) (m : Fir.Wasm
     · exact (TailCall.rewriteFunction_preservesHeader _).1
   exact ⟨FirTalos.Linker.helperTailCalls_keeps n m, fun _ _ => .inl rfl, names, fun f h => h.next (tails_stay n m) names, fun _ _ => rfl⟩
 
+theorem tails_marked (n : Nat) (m : Fir.Wasm.Module) (ds : Array (Array AbiKind)) :
+    MarkerStage ds m.functions (helperTailCalls n m).functions keep :=
+  ⟨fun _ h => h.tails n, fun _ _ => .inl rfl⟩
+
 /-- For each operation in `D`, each step is its own step or leaves it alone. The step for the caches is not asked: `cache_stage` covers it. -/
 def Known (G : Maker) (D : RuntimeOp → Prop) (s : ResidentLinker.Step) : Prop := isTailCallStep s = false → ∀ op, D op → Does G op s
 
@@ -573,43 +688,67 @@ theorem Known.under {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
     {G : Maker} {D : RuntimeOp → Prop} {s : ResidentLinker.Step} (h : Known G D s) :
     KnownUnder I G D s := fun plain op inside => (h plain op inside).under
 
-theorem planned_stage_floor {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+/-- What the steps do, and what they do to the marker for the closures of the module. The batch that is open must not have
+the step for the caches, which never stands in a batch. -/
+theorem planned_stage_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
     (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m) (n : Nat) (steps_ : List ResidentLinker.Step) :
     (∀ s ∈ steps_, s ≠ .cacheSets → KnownUnder I G D s) → ∀ (pending : Array ResidentLinker.Step), (∀ s ∈ pending, isTailCallStep s = false ∧ KnownUnder I G D s) →
-      ∀ (m out : Fir.Wasm.Module), I (pending.toList ++ steps_) m → applyStepsPlanned n steps_ pending m = .ok out → ∃ c, Stage G D n m.functions out.functions c := by
+      ∀ (m out : Fir.Wasm.Module), I (pending.toList ++ steps_) m → applyStepsPlanned n steps_ pending m = .ok out →
+        ∃ c, Stage G D n m.functions out.functions c ∧
+          ((∀ s ∈ pending, s ≠ .cacheSets) → MarkerStage m.closureDescriptors m.functions out.functions c) := by
   induction steps_ with
   | nil =>
     intro _ pending known m out ready ok
     rw [applyStepsPlanned] at ok
-    exact plan_stage_under inv [] (fun s mem => ⟨(known s mem).1, (known s mem).2 (known s mem).1⟩) ready ok n
+    exact plan_stage_marked inv [] (fun s mem => ⟨(known s mem).1, (known s mem).2 (known s mem).1⟩) ready ok n _
   | cons s xs ih =>
     intro all pending known m out ready ok
     have rest := ih fun s mem => all s (by simp [mem])
-    have plan := fun a ok => plan_stage_under inv (s :: xs) (m := m) (out := a) (fun s mem => ⟨(known s mem).1, (known s mem).2 (known s mem).1⟩) ready ok n
+    have plan := fun a ok => plan_stage_marked inv (s :: xs) (m := m) (out := a) (fun s mem => ⟨(known s mem).1, (known s mem).2 (known s mem).1⟩) ready ok n m.closureDescriptors
     have left := fun a ok => inv.plan (xs := pending) (out := a) (fun s mem => (known s mem).1) ready ok
+    have table := fun a (ok : applyPersistentPlan pending m = .ok a) =>
+      congrArg Prod.snd (FirTalos.Binary.ClosureTables.persistent pending m a ok)
     rw [applyStepsPlanned] at ok
     split at ok
     · obtain ⟨a, first, run⟩ := bind_ok ok
-      obtain ⟨c, one⟩ := plan a first
-      obtain ⟨d, two⟩ := rest #[] (by simp) _ _ (inv.tails n (by assumption) (left a first)) run
-      exact ⟨_, (one.trans (tails_stage n a)).trans two⟩
+      obtain ⟨c, one, mark⟩ := plan a first
+      obtain ⟨d, two, more⟩ := rest #[] (by simp) _ _ (inv.tails n (by assumption) (left a first)) run
+      have more := more (by simp)
+      rw [show (helperTailCalls n a).closureDescriptors = m.closureDescriptors from table a first] at more
+      exact ⟨_, (one.trans (tails_stage n a)).trans two, fun other => ((mark other).trans (tails_marked n a _)).trans more⟩
     next plain =>
     split at ok
     · next materialized =>
       obtain ⟨a, first, more⟩ := bind_ok ok
       obtain ⟨b, second, run⟩ := bind_ok more
-      obtain ⟨c, one⟩ := plan a first
+      obtain ⟨c, one, mark⟩ := plan a first
       have cache : s = .cacheSets := by
         cases s <;> first | rfl | (simp only [requiresMaterializedBodies, Bool.false_eq_true] at materialized; done) | (simp only [isTailCallStep, not_true_eq_false] at plain; done)
       subst cache
-      obtain ⟨d, two⟩ := cache_stage_at (own a (left a first)) second n
-      obtain ⟨e, three⟩ := rest #[] (by simp) _ _ (inv.step rfl (left a first) second) run
-      exact ⟨_, (one.trans two).trans three⟩
-    · refine rest _ (fun t mem => ?_) _ _ (by simpa using ready) ok
+      obtain ⟨d, two, put⟩ := cache_stage_marked (own a (left a first)) second n
+      obtain ⟨e, three, last⟩ := rest #[] (by simp) _ _ (inv.step rfl (left a first) second) run
+      have last := last (by simp)
+      rw [show a.closureDescriptors = m.closureDescriptors from table a first] at put
+      rw [show b.closureDescriptors = m.closureDescriptors from
+        (congrArg Prod.snd (FirTalos.Binary.ClosureTables.step _ a b second)).trans (table a first)] at last
+      exact ⟨_, (one.trans two).trans three, fun other => ((mark other).trans put).trans last⟩
+    · rename_i light
+      obtain ⟨c, stage, mark⟩ := rest (pending.push s) (fun t mem => by
+        rcases Array.mem_push.mp mem with mem | rfl
+        · exact known t mem
+        · exact ⟨by simpa using plain, all t (by simp) (by rintro rfl; exact light rfl)⟩) _ _ (by simpa using ready) ok
+      refine ⟨c, stage, fun other => mark fun t mem => ?_⟩
       rcases Array.mem_push.mp mem with mem | rfl
-      · exact known t mem
-      · rename_i light
-        exact ⟨by simpa using plain, all t (by simp) (by rintro rfl; exact light rfl)⟩
+      · exact other t mem
+      · rintro rfl; exact light rfl
+
+theorem planned_stage_floor {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+    (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m) (n : Nat) (steps_ : List ResidentLinker.Step) :
+    (∀ s ∈ steps_, s ≠ .cacheSets → KnownUnder I G D s) → ∀ (pending : Array ResidentLinker.Step), (∀ s ∈ pending, isTailCallStep s = false ∧ KnownUnder I G D s) →
+      ∀ (m out : Fir.Wasm.Module), I (pending.toList ++ steps_) m → applyStepsPlanned n steps_ pending m = .ok out → ∃ c, Stage G D n m.functions out.functions c :=
+  fun all pending known m out ready ok =>
+    let ⟨c, stage, _⟩ := planned_stage_marked inv own n steps_ all pending known m out ready ok
+    ⟨c, stage⟩
 
 theorem planned_stage_under {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
     (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : Caches G D) (n : Nat) (steps_ : List ResidentLinker.Step) :
@@ -668,6 +807,93 @@ def Ends (x out : Fir.Wasm.Module) (d : ResidentPanicReport.Descriptor) (ρ : Na
   ∃ l, ResidentPanicReport.reserveRange d (ResidentPanicReport.installBounds d l) = .ok out ∧ Moves x l ρ ∧
     (FirTalos.Linker.Full x → FirTalos.Linker.Full l → FirTalos.Linker.Places x l ρ)
 
+section
+open private markPersistentName markPersistentFunction from Fir.Wasm.Emit.ResidentCache
+
+/-- The code leaves the cache operations of objects, or the module has the marker for its closures in a form in which it
+ships. As in `Resolved`, pruning can remove it: then no function has its name. -/
+def MarkerResolved (out : Fir.Wasm.Module) (c : Code) : Prop := ∀ op, keepsObject op = true →
+  c (.runtime op) = [.call (.runtime op)] ∨
+    ((∃ g ∈ out.functions, g.name = markPersistentName) → MarkerShips out out.closureDescriptors)
+
+theorem marker_free : Free markPersistentName :=
+  Under.free (pre := "fir_mark_persistent") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- `link_code_ends`, and the marker when the cache operation of an object is replaced. -/
+theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+    (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m)
+    (named : ∀ op p f, D op → G op p f → Free f.name)
+    {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
+    {d : ResidentPanicReport.Descriptor} (planned : policy.validateEachStep = false) (known : ∀ s ∈ policy.steps, s ≠ .cacheSets → KnownUnder I G D s)
+    (start : ∀ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) →
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s →
+      I policy.steps.toList s)
+    (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
+    ∃ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) ∧
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
+      ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
+        c (.declaration f.name) = [.call (.declaration f.name)] ∧
+        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved G D out c ρ ∧
+        (∃ x, I [] x ∧ Ends x out d ρ) ∧ MarkerResolved out c := by
+  have whole := FirTalos.Binary.ClosureTables.link planned ok
+  unfold ResidentPanicReport.link at ok
+  obtain ⟨⟨p, d'⟩, first, ok⟩ := bind_ok ok
+  dsimp only at ok
+  obtain ⟨l, linked, ok⟩ := bind_ok ok
+  obtain ⟨r, last, ok⟩ := bind_ok ok
+  cases ok
+  have linked : ResidentLinker.linkModule { policy with
+      publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p = .ok l := by
+    revert linked
+    cases ResidentLinker.linkModule { policy with
+      publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p with
+    | error => intro h; cases h
+    | ok => intro h; cases h; rfl
+  obtain ⟨s, x, front, steps, ending⟩ := linkModule_runs (by exact planned) linked
+  obtain ⟨c, stage, marked⟩ := planned_stage_marked inv own _ _ (fun s mem => known s (by simpa using mem)) #[] (by simp) _ _ (start p s first front) steps
+  have tables : s.closureDescriptors = out.closureDescriptors := by
+    have one := FirTalos.Binary.ClosureTables.plannedSteps _ _ #[] s x steps
+    have two : FirTalos.Binary.ClosureTables.tables l = FirTalos.Binary.ClosureTables.tables x := by
+      rcases ending with rfl | ⟨exports, pruned⟩
+      · rfl
+      · exact FirTalos.Binary.ClosureTables.prune pruned
+    have three := FirTalos.Binary.ClosureTables.linkModule (by exact planned) linked
+    have four := FirTalos.Binary.ClosureTables.installFunctions first
+    exact congrArg Prod.snd ((one.symm.trans two.symm).trans ((three.trans four).trans whole.symm))
+  have held := planned_invariant inv _ _ #[] (by simp) _ _ (start p s first front) steps
+  obtain ⟨ρ, moves, places⟩ := FirTalos.Linker.last_places ending
+  have shape := shape_moves stage.keeps moves
+  have back : ∀ {n : Name}, Free n → (∃ g ∈ out.functions, g.name = n) → ∃ g ∈ l.functions, g.name = n := by
+    intro n free ⟨g, memG, same⟩
+    obtain ⟨h, memH, eq⟩ := reserveRange_names last memG
+    rcases installBounds_names memH with bad | ⟨k, memK, eq'⟩
+    · exact absurd ((same.symm.trans eq.symm).trans bad) free.2.1
+    · exact ⟨k, memK, eq'.trans (eq.trans same)⟩
+  have forth : ∀ {g : Function}, Free g.name → g ∈ l.functions → g ∈ out.functions := fun free mem =>
+    reserveRange_keeps last (installBounds_keeps _ _ mem free) free.1
+  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_, ⟨_, held, l, last, moves, places⟩,
+    fun op object => ?_⟩
+  · obtain ⟨g, at_, placed⟩ := (shape f mem free.1).2 (back free there)
+    exact ⟨g, forth (placed.name ▸ free) at_, placed⟩
+  · rcases stage.code op inside with same | ⟨f, made, rooted, calls⟩
+    · exact .inl same
+    · refine .inr ⟨f, made, calls, fun there => ?_⟩
+      have free := named op _ f inside made
+      obtain ⟨g, mem, same⟩ := rooted.here
+      obtain ⟨h, memH, eq⟩ := back free there
+      have at_ := moves g mem ⟨h, memH, eq.trans same.name.symm⟩
+      exact ⟨_, forth (by show Free g.name; rw [same.name]; exact free) at_, same.name, same.params, same.results, same.locals, by dsimp only; rw [same.body]⟩
+  · rcases (marked (by simp)).code op object with same | ⟨f, made, carried⟩
+    · exact .inl same
+    · refine .inr fun there => ?_
+      obtain ⟨g, mem, ship⟩ := carried.here
+      have name : g.name = markPersistentName := ship.name.trans (marker_name made)
+      obtain ⟨h, memH, eq⟩ := back marker_free there
+      have at_ := moves g mem ⟨h, memH, eq.trans name.symm⟩
+      rw [ship.still (marker_still made) ρ] at at_
+      exact ⟨f, g, by rw [← tables]; exact made, forth (by rw [name]; exact marker_free) at_, ship⟩
+end
+
 /-- `link_shape`, and which code it is. The invariant holds before the last part of the linker, and `Ends` says what that does. -/
 theorem link_code_ends {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
     (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m)
@@ -683,43 +909,8 @@ theorem link_code_ends {I : List ResidentLinker.Step → Fir.Wasm.Module → Pro
       ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
         c (.declaration f.name) = [.call (.declaration f.name)] ∧
         ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved G D out c ρ ∧ ∃ x, I [] x ∧ Ends x out d ρ := by
-  unfold ResidentPanicReport.link at ok
-  obtain ⟨⟨p, d'⟩, first, ok⟩ := bind_ok ok
-  dsimp only at ok
-  obtain ⟨l, linked, ok⟩ := bind_ok ok
-  obtain ⟨r, last, ok⟩ := bind_ok ok
-  cases ok
-  have linked : ResidentLinker.linkModule { policy with
-      publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p = .ok l := by
-    revert linked
-    cases ResidentLinker.linkModule { policy with
-      publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p with
-    | error => intro h; cases h
-    | ok => intro h; cases h; rfl
-  obtain ⟨s, x, front, steps, ending⟩ := linkModule_runs (by exact planned) linked
-  obtain ⟨c, stage⟩ := planned_stage_floor inv own _ _ (fun s mem => known s (by simpa using mem)) #[] (by simp) _ _ (start p s first front) steps
-  have held := planned_invariant inv _ _ #[] (by simp) _ _ (start p s first front) steps
-  obtain ⟨ρ, moves, places⟩ := FirTalos.Linker.last_places ending
-  have shape := shape_moves stage.keeps moves
-  have back : ∀ {n : Name}, Free n → (∃ g ∈ out.functions, g.name = n) → ∃ g ∈ l.functions, g.name = n := by
-    intro n free ⟨g, memG, same⟩
-    obtain ⟨h, memH, eq⟩ := reserveRange_names last memG
-    rcases installBounds_names memH with bad | ⟨k, memK, eq'⟩
-    · exact absurd ((same.symm.trans eq.symm).trans bad) free.2.1
-    · exact ⟨k, memK, eq'.trans (eq.trans same)⟩
-  have forth : ∀ {g : Function}, Free g.name → g ∈ l.functions → g ∈ out.functions := fun free mem =>
-    reserveRange_keeps last (installBounds_keeps _ _ mem free) free.1
-  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_, _, held, l, last, moves, places⟩
-  · obtain ⟨g, at_, placed⟩ := (shape f mem free.1).2 (back free there)
-    exact ⟨g, forth (placed.name ▸ free) at_, placed⟩
-  · rcases stage.code op inside with same | ⟨f, made, rooted, calls⟩
-    · exact .inl same
-    · refine .inr ⟨f, made, calls, fun there => ?_⟩
-      have free := named op _ f inside made
-      obtain ⟨g, mem, same⟩ := rooted.here
-      obtain ⟨h, memH, eq⟩ := back free there
-      have at_ := moves g mem ⟨h, memH, eq.trans same.name.symm⟩
-      exact ⟨_, forth (by show Free g.name; rw [same.name]; exact free) at_, same.name, same.params, same.results, same.locals, by dsimp only; rw [same.body]⟩
+  obtain ⟨p, s, first, front, c, ρ, shape, resolved, ends, _⟩ := link_code_marked inv own named planned known start ok
+  exact ⟨p, s, first, front, c, ρ, shape, resolved, ends⟩
 
 /-- `link_shape`, and which code it is. -/
 theorem link_code_under {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}

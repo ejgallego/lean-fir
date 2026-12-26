@@ -46,7 +46,7 @@ theorem Ship.name {f g : Function} (ship : Ship f g) : g.name = f.name := by
 /-! ## What the last pass keeps -/
 
 /-- The instructions that the last pass puts in the place of a call. -/
-def Plain : Instruction → Prop
+def Restarts : Instruction → Prop
   | .localSet _ | .i32Const .. | .i64Const .. | .f64Const _ | .f32ReinterpretI32 _ | .br _ | .ret => True
   | _ => False
 
@@ -58,7 +58,7 @@ structure Through (Q : List Instruction → Prop) (Q1 : Instruction → Prop) : 
   block : ∀ {l b}, Q1 (.block l b) ↔ Q b
   loop : ∀ {l b}, Q1 (.loop l b) ↔ Q b
   ifElse : ∀ {a b}, Q1 (.ifElse a b) ↔ Q a ∧ Q b
-  plain : ∀ {i}, Plain i → Q1 i
+  plain : ∀ {i}, Restarts i → Q1 i
 
 section
 variable {Q : List Instruction → Prop} {Q1 : Instruction → Prop}
@@ -68,12 +68,12 @@ theorem Through.append (t : Through Q Q1) {p q : List Instruction} (a : Q p) (b 
   | nil => exact b
   | cons i p ih => exact t.cons (t.parts a).1 (ih (t.parts a).2)
 
-theorem Through.all (t : Through Q Q1) {p : List Instruction} (all : ∀ i ∈ p, Plain i) : Q p := by
+theorem Through.all (t : Through Q Q1) {p : List Instruction} (all : ∀ i ∈ p, Restarts i) : Q p := by
   induction p with
   | nil => exact t.nil
   | cons i p ih => exact t.cons (t.plain (all i (by simp))) (ih fun j mem => all j (by simp [mem]))
 
-theorem restart_plain (f : Function) (l : FVarId) : ∀ i ∈ restartInstructions f l, Plain i := by
+theorem restart_plain (f : Function) (l : FVarId) : ∀ i ∈ restartInstructions f l, Restarts i := by
   intro i mem
   simp only [restartInstructions, parameterAssignments, localInitializations, List.mem_append,
     List.mem_map, List.mem_flatMap, List.mem_singleton] at mem
@@ -273,7 +273,7 @@ open private markPersistentName markPersistentFunction descriptorBody ownedBody 
   markSlots markCaptureChild descriptorOwnedFields equalsConst trapWhenTrue requireTrue from Fir.Wasm.Emit.ResidentCache
 
 /-- The instructions of the marker, besides blocks. It calls itself and the function that reads the frontier. -/
-def Marker : Instruction → Prop
+def MarkerCode : Instruction → Prop
   | .call (.declaration n) => n = markPersistentName ∨ n = ResidentAllocator.frontierName
   | .localGet _ | .localSet _ | .i32Const .. | .i32And | .i32Add | .i32Load .. | .i32Store .. | .i32LtU | .i32Eq | .ret
   | .unreachable | .br _ => True
@@ -291,7 +291,7 @@ macro "through" t:ident leaf:ident : tactic => `(tactic| repeat' first
 
 variable {Q : List Instruction → Prop} {Q1 : Instruction → Prop}
 
-theorem fields_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) (d : Array AbiKind) {rest : List Instruction} (last : Q rest) :
+theorem fields_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q1 i) (d : Array AbiKind) {rest : List Instruction} (last : Q rest) :
     Q (descriptorOwnedFields d ++ rest) := by
   unfold descriptorOwnedFields
   generalize d.toList.zipIdx = xs
@@ -305,11 +305,11 @@ theorem fields_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) (d :
       through t leaf
     · exact ih
 
-theorem slots_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) (l : FVarId) : Q (markSlots l) := by
+theorem slots_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q1 i) (l : FVarId) : Q (markSlots l) := by
   unfold markSlots
   through t leaf
 
-theorem descriptors_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) (ds : Array (Array AbiKind)) :
+theorem descriptors_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q1 i) (ds : Array (Array AbiKind)) :
     ∀ (k i : Nat), ds.size - i = k → ∀ p, descriptorBody ds i = .ok p → Q p := by
   intro k
   induction k with
@@ -339,7 +339,7 @@ theorem descriptors_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i)
     · cases ok
       through t leaf
 
-theorem freed_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) : Q canonicalFreedBody := by
+theorem freed_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q1 i) : Q canonicalFreedBody := by
   unfold canonicalFreedBody
   rw [show List.range 4 = [0, 1, 2, 3] from rfl]
   simp only [requireTrue, trapWhenTrue, equalsConst, List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
@@ -347,7 +347,7 @@ theorem freed_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) : Q c
   through t leaf
 
 /-- A property that the instructions of the marker have holds of its code. -/
-theorem marker_through (t : Through Q Q1) (leaf : ∀ i, Marker i → Q1 i) {ds : Array (Array AbiKind)} {f : Function}
+theorem marker_through (t : Through Q Q1) (leaf : ∀ i, MarkerCode i → Q1 i) {ds : Array (Array AbiKind)} {f : Function}
     (made : markPersistentFunction ds = .ok f) : Q f.body := by
   unfold markPersistentFunction at made
   simp only [Bind.bind, Except.bind] at made
