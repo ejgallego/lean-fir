@@ -17,8 +17,8 @@ Key Phase 1/2 documents:
 ## Active lanes (26 December, 04:05–16:00 CET window)
 
 The [proof strategy](../docs/proof-strategy.md) tracks the general simulation,
-Wasm passes, linking, and encoding. The import classification at
-`790489543` passed both full gates on Lean `v4.37.1` with Talos `80644390de`.
+Wasm passes, linking, and encoding. The scalar contract with ground exports at
+`9f782fb81` passed both full gates on Lean `v4.37.1` with Talos `80644390de`.
 Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
@@ -69,15 +69,14 @@ families at `f1ac82836` support routed instances. The layout at
 `5b5ff03b1` uses the same table for scalar helpers, runtime operations and
 cache writes on every initialization.
 
-For runtime imports alone, `binaryMeetsContract_constants` at `c55383713`
-combines refinement, headroom and real cuts. The compiled version uses
-`WarmImports.compiled` at `2607ec836` to derive table agreement. It requires
-accepted and requested input, both compilations, core or cache imports,
-unchanged checked decrements, and no ground entry or cached ground name.
-The control at `4f45ccd78` evaluates the premises for one program with
-object, scalar and dropped constants. It runs three entries cold and warm,
-and recovers a caller-supplied scalar. The proof uses an explicit successful
-check. Both declaration orders now pass the
+For runtime imports alone, `binaryMeetsContract_constants_compiled` at
+`821e928bc` derives import agreement and request membership. It covers all
+three entry classes and requires acceptance, both compilations, core or
+cache imports, unchanged checked decrements and no cached ground name.
+The runtime control exercises four exports with object, scalar and dropped
+constants. The ground call returns 42 while preserving a caller-supplied
+scalar of 85. Its proof assumes success of the executable check.
+Both declaration orders pass the
 [routing regression](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md).
 
 The source lane at `e116a9644` adds
@@ -106,6 +105,14 @@ helper laws and installation. The linked control in
 `Binary/ExternalGroundControl.lean` calls private UInt32 addition. It
 returns 42 with an empty cache and with a supplied lazy slot of 85,
 preserving both cache states without heap growth.
+
+At `fb6733159`, `binaryMeetsContract_words_of_bounds` allows helper proofs
+to use the range of an eight- or sixteen-bit argument. The source binding
+and concrete value relation establish this range. `ValidGuard.binary_iff`
+transports both directions of the headroom condition, so the final theorem
+uses the ordinary scalar target. The widening control exercises inputs 0
+and 255 and checks that the guard rejects 256. The implementation and
+installation premises still need concrete helper proofs.
 
 ## Simple ground entries
 
