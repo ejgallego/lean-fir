@@ -93,3 +93,4 @@ import FirTalos.Binary.GroundControl
 import FirTalos.Binary.ExternalContract
 import FirTalos.Binary.ExternalWordContract
 import FirTalos.Binary.ExternalProbe
+import FirTalos.Binary.BoundConstants
