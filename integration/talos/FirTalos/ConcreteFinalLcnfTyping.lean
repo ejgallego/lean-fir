@@ -2081,14 +2081,11 @@ theorem effectiveDeclarationResultKind?_declared_refines
               all_goals
                 rename_i actual actualEq
                 subst declared
-                change (if actual.refines .tobject = true then some actual
-                  else some .tobject) = some result at resultFound
-                by_cases refined : actual.refines .tobject = true
-                · simp [refined] at resultFound
-                  subst result
+                split at resultFound
+                · next refined =>
+                  cases resultFound
                   simpa [AbiKind.refines] using refined
-                · simp [refined] at resultFound
-                  subst result
+                · cases resultFound
                   simp
 
 /-- Exact facts exposed by successful production validation of one internal

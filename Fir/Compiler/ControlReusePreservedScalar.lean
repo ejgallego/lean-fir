@@ -652,8 +652,10 @@ theorem reuseWasmModule_eq_expected :
     simp only [List.foldlM_cons, List.foldlM_nil, Bind.bind, Except.bind, pure, Except.pure]
     rw [reuseLowerDecl_0]
     rfl
+  have hApply : applyFunctions reuseProgram (none.getD reuseProgram.decls)
+      #[reuseFn0] = #[] := by cbv
   rw [hFuncs]
-  simp only [reuseCollectRuntimeOps]
+  simp only [hApply, Array.append_empty, Array.all_empty, ↓reduceIte, reuseCollectRuntimeOps]
   have hWell : reuseRuntimeOps.all RuntimeOp.abiWellFormed = true := by cbv
   rw [hWell]
   simp only [↓reduceIte]
