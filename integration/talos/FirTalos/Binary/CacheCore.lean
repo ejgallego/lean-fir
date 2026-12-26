@@ -17,8 +17,7 @@ sides (`core_cache_operationAt`). The core operations hold for any relation that
 for this one. The cache operations need the fixed number of globals for the floor of their helper.
 
 The binary has the prepared name of a constant where the host has the name of the source. The helper of a cache operation
-does not depend on the name, so `operation_cacheSet_scalar_at` and `operation_cacheSet_object_at` repeat
-`operation_cacheSet_scalar_placed` and `operation_cacheSet_object_placed` with two names.
+does not depend on the name, so `operation_cacheSet_scalar_placed` and `operation_cacheSet_object_placed` take both names.
 -/
 
 set_option autoImplicit false
@@ -166,112 +165,6 @@ open private cacheSetFunction markPersistentFunction markPersistentName objectPa
 open private cacheSetFunction_fields from FirTalos.Binary.LinkerCacheSet
 open private coreOpSpec_source from FirTalos.Binary.DecrementHeadroomOperations
 
-/-! ## The cache operations under another name
-
-The binary is linked from the source with prepared names, so its cache operation for a constant has the prepared name of
-the constant, and the host has the name of the source. -/
-
-/-- The helper of a cache operation does not depend on the name of the constant. -/
-theorem cacheSet_name (ordinal : Nat) (a b : Name) (kind : AbiKind) (floor : Option Nat) :
-    cacheSetFunction ordinal (.cacheSet a kind) floor = cacheSetFunction ordinal (.cacheSet b kind) floor := rfl
-
-/-- `operation_cacheSet_scalar_placed` when the binary has another name for the constant than the host. The helper does not
-depend on the name. -/
-theorem operation_cacheSet_scalar_at {art : BinaryArtifact} {rs : List Wasm.Function} {decoded : Wasm.Module}
-    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
-    {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
-    {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full : Store Unit → Prop} {z : Shape} {j k : Nat} {imp : ImportDecl} {name name' : Name} {kind : AbiKind}
-    {q : Wasm.Program} (scalar : kind.isObjectLike = false) (recording : Recording R)
-    (target : FirTalos.callIndex? s (.runtime (.cacheSet name' kind)) = some k)
-    (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
-    (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind))) :
-    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q := by
-  have r := decoded_rows d
-  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, floors, made, _⟩, found, moved⟩ :=
-    operation_hit r d.closed resolved ⟨name', kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
-  cases eq
-  obtain rfl : floor = none := by
-    cases floor with
-    | none => rfl
-    | some x => rw [floors (by simp)] at scalar; cases scalar
-  have same : e = f := by
-    have still : regl ρ f.body = f.body ∧ f.locals = #[] := by
-      unfold cacheSetFunction at made
-      revert made
-      cases kind <;> first | (cases scalar; done) | skip
-      all_goals
-        simp only [RuntimeOp.abiWellFormed, AbiKind.isObjectLike, bind, Except.bind, pure, Except.pure]
-        intro made
-        first
-          | (cases made; simp [regl, reglOne]; done)
-          | cases made
-    exact moved_same moved still.1 still.2
-  subst same
-  rw [cacheSet_name ordinal name' name kind none] at made
-  obtain ⟨gf, here, adapted⟩ := r.row i e found
-  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
-  refine operation_guarded hostedExhausted_not_refused imported host
-    (operation_cacheSet_scalar ?_ (cacheSet_scalar_fault scalar) empty (FirTalos.Binary.BinaryModel.translated_emitted d) scalar made
-      adapted here
-      imported one (withHost_at host))
-  intro a b lane runtime rel wrote
-  obtain ⟨record, rfl⟩ : ∃ record, runtime = { a.host.runtime with globals := record } := by
-    simp only [ConcreteRuntimeState.writeGlobal, persistGlobalValue] at wrote
-    cases kind <;> first | (cases scalar; done) | skip
-    all_goals
-      simp only [pure, Except.pure, Bind.bind, Except.bind] at wrote
-      split at wrote
-      · cases wrote
-      · cases wrote; exact ⟨_, rfl⟩
-  exact recording record rel
-
-/-- `operation_cacheSet_object_placed` when the binary has another name for the constant than the host. -/
-theorem operation_cacheSet_object_at {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rs : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
-    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
-    {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
-    (marked : MarkerResolved art.linked c)
-    {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full : Store Unit → Prop} {z : Shape} {j k start g : Nat} {imp : ImportDecl} {name name' : Name} {kind : AbiKind}
-    {q : Wasm.Program} (object : kind.isObjectLike = true) (heap : HeapStart art.linked g)
-    (writing : Writing R HostedExhausted start g) (recording : Recording R)
-    (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
-    (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
-    (floating : ∀ {x ordinal : Nat} {h : Fir.Wasm.Function}, h ∈ art.linked.functions →
-      cacheSetFunction ordinal (.cacheSet name' kind) (some x) = .ok h →
-      c (.runtime (.cacheSet name' kind)) = [.call (.declaration h.name)] → Floating R (some x))
-    (target : FirTalos.callIndex? s (.runtime (.cacheSet name' kind)) = some k)
-    (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
-    (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind))) :
-    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q := by
-  have r := decoded_rows d
-  have marker : Marking art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rs) art.source.closureDescriptors :=
-    marking_of_ships r d.closed (marker_shipped success d resolved marked object target hit)
-  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, _, made, _⟩, found, moved, code⟩ :=
-    operation_hit_calls r d.closed resolved ⟨name', kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
-  cases eq
-  have made := cacheSet_moved moved made
-  obtain ⟨gf, here, adapted⟩ := r.row i e found
-  have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
-  obtain ⟨mark, callMark⟩ : ∃ mark, FirTalos.callIndex? art.linked (.declaration markPersistentName) = some mark := by
-    have code := adapted
-    unfold FirTalos.function at code
-    obtain ⟨p, code, _⟩ := FirTalos.Linker.bind_ok code
-    refine targets_found _ _ _ code _ ?_
-    rw [(cacheSetFunction_fields made).2.2.2.2]
-    cases floor <;> simp [object, targets, targetsOne]
-  obtain ⟨front, gFront, callFront, adaptedFront, foundFront⟩ := frontier_installed success r d.closed heap
-  refine operation_cacheSet_object_linked (floor := floor.map ρ) object writing recording ?_ low (fun rel => table rel) ?_ empty
-    (FirTalos.Binary.BinaryModel.translated_emitted d) here imported one host
-  · cases floor with
-    | none => exact ⟨fun _ h => (nomatch h), fun _ rel => rel⟩
-    | some x => exact floating (Array.mem_of_getElem? found) made (by rw [moved.name]; exact code)
-  · intro tables eq
-    exact stores_of_visits object made adapted here empty callMark (marker eq callMark) fun _ => ⟨callFront, adaptedFront, foundFront⟩
-
 /-! ## All operations of the table -/
 
 /-- The store relation of the linking table of `before`, for `count` globals in the hosted module. -/
@@ -348,9 +241,9 @@ theorem core_cache_operationAt {program : ImpureProgram} {entries : Array Name} 
     have recording : Recording (Sized (TableRel art rows before hosted c ρ g world0 lowInv) count
         (art.linked.cacheGlobalKinds.size + art.linked.globals.size)) := Recording.sized hostedStoreRel_recording
     cases object : kind.isObjectLike with
-    | false => exact operation_cacheSet_scalar_at d caches object recording target hit imported single host
+    | false => exact operation_cacheSet_scalar_placed d caches object recording target hit imported single host
     | true =>
-      refine operation_cacheSet_object_at success d caches marker object heap writing.sized recording
+      refine operation_cacheSet_object_placed success d caches marker object heap writing.sized recording
         (fun r => Nat.le_trans r.rel.startBase r.rel.startLe) (fun r => r.rel.descriptorsEq.trans descriptors) ?_ target hit
         imported single host
       intro x ordinal h mem made calls
@@ -364,7 +257,8 @@ theorem core_cache_operationAt {program : ImpureProgram} {entries : Array Name} 
 of the source itself. There is one code, one placing of the globals and one frontier (`CoreCachePlaced`), and for the store
 relation of their table every operation of the table holds. The constants of the source are not assumed to be absent.
 
-What remains assumed: the hosted module is the source (`same`), which holds today for a source without constants; the
+What remains assumed: the hosted module is the source (`same`), which only holds without routed constants, since the
+hosted module routes its exports (use `core_cache_operationAt` otherwise); the
 functions that call `getTag` keep the scratch locals apart (`clean`), which is derived today for a source without constants;
 and the hosted module has at most the slots of the source as globals (`small`). The start of the relation is not part of
 this theorem. -/

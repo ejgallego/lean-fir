@@ -113,21 +113,26 @@ theorem cacheSet_scalar_fault {R : Store Host → Store Unit → Prop} {name : N
       exact fails (by simp) (by simp) ran
   · exact fails (by simp) (by simp) ran
 
-/-- **The cache operation of every compiled binary, for a constant that is no object.** Of the module nothing is left to show. -/
+/-- The helper of a cache operation does not depend on the name of the constant. -/
+theorem cacheSet_name (ordinal : Nat) (a b : Name) (kind : AbiKind) (floor : Option Nat) :
+    cacheSetFunction ordinal (.cacheSet a kind) floor = cacheSetFunction ordinal (.cacheSet b kind) floor := rfl
+
+/-- **The cache operation of every compiled binary, for a constant that is no object.** Of the module nothing is left to show.
+The binary may have another name `name'` for the constant than the host: the helper does not depend on the name. -/
 theorem operation_cacheSet_scalar_placed {art : BinaryArtifact} {rs : List Wasm.Function} {decoded : Wasm.Module}
     (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
     {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
     {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
-    {full : Store Unit → Prop} {z : Shape} {j k : Nat} {imp : ImportDecl} {name : Name} {kind : AbiKind}
+    {full : Store Unit → Prop} {z : Shape} {j k : Nat} {imp : ImportDecl} {name name' : Name} {kind : AbiKind}
     {q : Wasm.Program} (scalar : kind.isObjectLike = false) (recording : Recording R)
-    (target : FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k)
+    (target : FirTalos.callIndex? s (.runtime (.cacheSet name' kind)) = some k)
     (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
     (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
     (host : env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind))) :
     Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q := by
   have r := decoded_rows d
   obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, floors, made, _⟩, found, moved⟩ :=
-    operation_hit r d.closed resolved ⟨name, kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
+    operation_hit r d.closed resolved ⟨name', kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
   cases eq
   obtain rfl : floor = none := by
     cases floor with
@@ -146,6 +151,7 @@ theorem operation_cacheSet_scalar_placed {art : BinaryArtifact} {rs : List Wasm.
           | cases made
     exact moved_same moved still.1 still.2
   subst same
+  rw [cacheSet_name ordinal name' name kind none] at made
   obtain ⟨gf, here, adapted⟩ := r.row i e found
   have empty : (FirTalos.Binary.CompiledTransport.translated art.linked rs).imports = [] := by rw [r.imports, d.closed]; rfl
   refine operation_guarded hostedExhausted_not_refused imported host

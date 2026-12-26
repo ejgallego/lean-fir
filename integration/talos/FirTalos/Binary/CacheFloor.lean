@@ -356,7 +356,7 @@ theorem compiled_cacheSet_object {program : ImpureProgram} {entries : Array Name
     (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded) :
     ∃ (c : FirTalos.Linker.Code) (ρ : Nat → Nat) (g : Nat), HeapStart art.linked g ∧ Resolved CacheSets IsCacheSet art.linked c ρ ∧
       ∀ {V : Type} {m : Wasm.Module} {env : HostEnv Host} {view : Store Unit → V} {full : Store Unit → Prop} {z : Shape}
-        {s : Fir.Wasm.Module} {j k start count : Nat} {imp : ImportDecl} {name : Name} {kind : AbiKind} {q : Wasm.Program}
+        {s : Fir.Wasm.Module} {j k start count : Nat} {imp : ImportDecl} {name name' : Name} {kind : AbiKind} {q : Wasm.Program}
         {R : Store Host → Store Unit → Prop},
         R = Sized (HostedStoreRel n (FirTalos.Linker.table s art.linked c ρ) start g world0 dispatch descriptors lowInv) count
           (art.linked.cacheGlobalKinds.size + art.linked.globals.size) →
@@ -364,7 +364,7 @@ theorem compiled_cacheSet_object {program : ImpureProgram} {entries : Array Name
         Writing R HostedExhausted start g → Recording R →
         (∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor) →
         (∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors) →
-        FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k →
+        FirTalos.callIndex? s (.runtime (.cacheSet name' kind)) = some k →
         (FirTalos.Linker.table s art.linked c ρ).code j k q →
         m.imports[k]? = some imp → imp.results.length = 1 →
         env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind)) →
@@ -372,7 +372,7 @@ theorem compiled_cacheSet_object {program : ImpureProgram} {entries : Array Name
   obtain ⟨c, ρ, _, resolved, marked, linked⟩ := FirTalos.Binary.HelperStays.compiled_floor success
   obtain ⟨g, heap⟩ := FirTalos.Linker.compiled_heapStart success
   refine ⟨c, ρ, g, heap, resolved, ?_⟩
-  intro V m env view full z s j k start count imp name kind q R is small object writing recording low table target hit imported one host
+  intro V m env view full z s j k start count imp name name' kind q R is small object writing recording low table target hit imported one host
   subst is
   refine operation_cacheSet_object_placed success d resolved marked object heap writing recording low table ?_ target hit imported one host
   intro x ordinal h mem made calls
