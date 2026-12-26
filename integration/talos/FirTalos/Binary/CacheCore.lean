@@ -1,3 +1,4 @@
+import FirTalos.Binary.ExternalFinish
 import FirTalos.Binary.CacheFloor
 import FirTalos.Binary.CacheInstalled
 import FirTalos.Binary.AllocOpsPlaced
@@ -24,6 +25,8 @@ set_option autoImplicit false
 
 namespace FirTalos.Binary.HelperStays
 open Lean (Name)
+open FirTalos.Binary.ExternalSlots
+open private isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 open Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Linker (Code Front Free Placed HeapStart)
 open FirTalos.Binary.NonAllocatingCoreContract
@@ -48,7 +51,10 @@ theorem KnownUnder.weaken {I J : List ResidentLinker.Step → Fir.Wasm.Module �
 
 /-- **`link_all_core` and `link_counts_caches_floor` for the same code and the same places.** The core operations, the cache
 operations with their marker and their floor: all speak of one `c` and one `ρ`. -/
-theorem link_core_caches {config : ResidentPanicReport.Config} {source out : Fir.Wasm.Module}
+theorem link_core_caches_with {F : Name → Function → Prop} {Ext : Name → Prop}
+    (declFree : ∀ n f, Ext n → F n f → Free f.name)
+    (external : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, Ext n → Installs F n s)
+    {config : ResidentPanicReport.Config} {source out : Fir.Wasm.Module}
     {d : ResidentPanicReport.Descriptor} {policy : ResidentLinker.Policy}
     (plain : policy.validateEachStep = false) (order : AllocatorOrder policy) (ahead : FrontierOrder policy)
     (start : ∀ p s, ResidentPanicReport.installFunctions config source = .ok (p, d) →
@@ -63,6 +69,7 @@ theorem link_core_caches {config : ResidentPanicReport.Config} {source out : Fir
         Resolved NonAllocatingRecycledMaker NonAllocatingOps out c ρ ∧
         Resolved (AllocatingMaker source) AllocatingOps out c ρ ∧
         Resolved CacheSets IsCacheSet out c ρ ∧ MarkerResolved out c ∧ FloorLinked source out d c ρ ∧
+        DeclResolved F Ext out c ρ ∧
         ∀ op, NonAllocatingOps op ∨ AllocatingOps op → Linker.Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
   let G := ((Guarded NonAllocatingRecycledMaker NonAllocatingOps).or (Guarded (AllocatingMaker source) AllocatingOps)).or
     (FloorSets source.cacheGlobalCount)
@@ -74,8 +81,9 @@ theorem link_core_caches {config : ResidentPanicReport.Config} {source out : Fir
       (fun op => NonAllocatingOps op ∨ AllocatingOps op) s := fun s nc =>
     (KnownUnder.guarded (KnownRecycled.underReady nonAllocatingRecycled_knownRecycled source nc)).or
       (KnownUnder.guarded (allocating_known source s))
-  obtain ⟨p, s, install, front, c, ρ, shape, all, ⟨x, _, at_, ends⟩, marker⟩ :=
-    link_code_run ((allocReady_invariant source).and (slotsReady_invariant source)) (frontierAt_run source) (G := G) (D := D)
+  obtain ⟨p, s, install, front, c, ρ, shape, all, declarations, ⟨x, _, at_, ends⟩, marker⟩ :=
+    link_joint_run declFree external ((allocReady_invariant source).and (slotsReady_invariant source))
+      (frontierAt_run source) (G := G) (D := D)
       (fun {_} x ready => by
         rintro op (one | one) set k floor f floors index made
         · rw [notCache op one] at set; cases set
@@ -110,7 +118,29 @@ theorem link_core_caches {config : ResidentPanicReport.Config} {source out : Fir
     · cases notCache _ (.inr a)
     · exact made
   exact ⟨p, s, install, front, c, ρ, shape, non, alloc, floor.pick (fun _ h => h) (fun _ _ _ _ made => made.cacheSets), marker,
-    ⟨floor, x, at_, ends⟩, fun _ h => h.elim (nonAllocatingRecycled_falls non) (allocating_falls alloc)⟩
+    ⟨floor, x, at_, ends⟩, declarations, fun _ h => h.elim (nonAllocatingRecycled_falls non) (allocating_falls alloc)⟩
+
+/-- The core and cache families without any declaration obligations. -/
+theorem link_core_caches {config : ResidentPanicReport.Config} {source out : Fir.Wasm.Module}
+    {d : ResidentPanicReport.Descriptor} {policy : ResidentLinker.Policy}
+    (plain : policy.validateEachStep = false) (order : AllocatorOrder policy) (ahead : FrontierOrder policy)
+    (start : ∀ p s, ResidentPanicReport.installFunctions config source = .ok (p, d) →
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s →
+      s.initializers = source.initializers ∧ s.globals = #[])
+    (ok : ResidentPanicReport.link config policy source = .ok (out, d)) :
+    ∃ p s, ResidentPanicReport.installFunctions config source = .ok (p, d) ∧
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
+      ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
+        c (.declaration f.name) = [.call (.declaration f.name)] ∧
+        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧
+        Resolved NonAllocatingRecycledMaker NonAllocatingOps out c ρ ∧
+        Resolved (AllocatingMaker source) AllocatingOps out c ρ ∧
+        Resolved CacheSets IsCacheSet out c ρ ∧ MarkerResolved out c ∧ FloorLinked source out d c ρ ∧
+        ∀ op, NonAllocatingOps op ∨ AllocatingOps op → Linker.Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
+  obtain ⟨p, s, install, front, c, ρ, shape, non, alloc, caches, marker, floor, _, falls⟩ :=
+    link_core_caches_with (F := fun _ _ => False) (Ext := fun _ => False)
+      (by simp) (by simp) plain order ahead start ok
+  exact ⟨p, s, install, front, c, ρ, shape, non, alloc, caches, marker, floor, falls⟩
 
 /-- What the linker gives for a compiled binary: the installed panic functions `p`, the module `s` behind the front, one code
 `c`, one placing `ρ` of the globals and the frontier `g`, for the core operations and for the cache operations with their
@@ -130,21 +160,34 @@ structure CoreCachePlaced (entries : Array Name) (art : BinaryArtifact) (p s : F
   heap : HeapStart art.linked g
   falls : ∀ op, NonAllocatingOps op ∨ AllocatingOps op → Linker.Falls (c (.runtime op)) ∧ c (.runtime op) ≠ []
 
-/-- **The code of every compiled binary**: one `c`, one `ρ` and the frontier `g` for the core operations and for the cache
-operations with their marker and their floor. -/
-theorem compiled_core_caches {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+/-- **The code of every compiled binary**: one `c`, one `ρ` and the frontier `g` for the core and cache
+operations, their marker and floor, and the supplied declaration families. -/
+theorem compiled_core_caches_with {F : Name → Function → Prop} {Ext : Name → Prop}
+    (declFree : ∀ n f, Ext n → F n f → Free f.name)
+    (external : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, Ext n → Installs F n s)
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     (success : compileBinaryArtifact program entries = .ok art) :
-    ∃ p s d, ∃ (c : Code) (ρ : Nat → Nat) (g : Nat), CoreCachePlaced entries art p s d c ρ g := by
+    ∃ p s d, ∃ (c : Code) (ρ : Nat → Nat) (g : Nat), CoreCachePlaced entries art p s d c ρ g ∧
+      DeclResolved F Ext art.linked c ρ := by
   obtain ⟨d, link⟩ := FirTalos.Linker.compiled_link success
   obtain ⟨g, heap⟩ := FirTalos.Linker.compiled_heapStart success
   have storage := (lowerWithTailCalls_empty_storage (Fir.Compiler.Contract.compileBinaryArtifact_source success)).2.1
   have empty : (BinaryNames.prepare art.source).globals = #[] :=
     (FirTalos.Binary.BinaryPureBridge.prepare_preserves_metadata art.source).2.1.trans storage
-  obtain ⟨p, s, install, front, c, ρ, shape, non, alloc, caches, marker, floor, falls⟩ :=
-    link_core_caches rfl (closed_before_allocator _ _) (closed_frontier_ahead _ _)
+  obtain ⟨p, s, install, front, c, ρ, shape, non, alloc, caches, marker, floor, declarations, falls⟩ :=
+    link_core_caches_with declFree external rfl (closed_before_allocator _ _) (closed_frontier_ahead _ _)
       (fun p s first front => ⟨(front_rest front).1.trans (install_rest first).1,
         (front_rest front).2.trans ((install_rest first).2.trans empty)⟩) link
-  exact ⟨p, s, d, c, ρ, g, install, front, shape, non, alloc, caches, marker, floor, heap, falls⟩
+  exact ⟨p, s, d, c, ρ, g, ⟨install, front, shape, non, alloc, caches, marker, floor, heap, falls⟩, declarations⟩
+
+/-- Projection to core and cache operations on a single placement. -/
+theorem compiled_core_caches {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    (success : compileBinaryArtifact program entries = .ok art) :
+    ∃ p s d, ∃ (c : Code) (ρ : Nat → Nat) (g : Nat), CoreCachePlaced entries art p s d c ρ g := by
+  obtain ⟨p, s, d, c, ρ, g, placed, _⟩ :=
+    compiled_core_caches_with (F := fun _ _ => False) (Ext := fun _ => False)
+      (by simp) (by simp) success
+  exact ⟨p, s, d, c, ρ, g, placed⟩
 
 end FirTalos.Binary.HelperStays
 
