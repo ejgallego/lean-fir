@@ -1370,7 +1370,7 @@ when `allocCtorReuse` returns `vs` and `a'` from a `StoreView`-related pair `(a,
 the emitted constructor helper either returns the exact same `vs` restoring
 `StoreView start g a' final` (plus `FrontierInvariant`, page alignment, and
 zero-above-pages hygiene), or traps with `setFrontierStore b g oomFrontierMark` on OOM. -/
-theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+theorem allocCtor_storeView_runs_with_oom_guard {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {start g ordinal i allocFnIdx : Nat}
     {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array AbiKind} {result : AbiKind}
     {f : Fir.Wasm.Function} {gFn gAlloc : Wasm.Function}
@@ -1406,9 +1406,10 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         final.globals.globals.length = b.globals.globals.length ∧
         (∀ j, j ≠ g → final.globals.globals[j]? = b.globals.globals[j]?) ∧
         (∀ x, heapBase ≤ x → x < start → final.mem.bytes x = b.mem.bytes x)) ∨
-      ∃ fuel, ∀ more ≥ fuel,
+      ∃ fuel, (∀ more ≥ fuel,
         Wasm.run more n i b (args.reverse ++ tail) {} =
-          .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
+          .Trap (setFrontierStore b g oomFrontierMark) "unreachable") ∧
+        ¬ (a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) := by
   have hBase : heapBase ≤ a.host.runtime.heap.heapCursor := Nat.le_trans hStartBase hStartLe
   unfold allocCtorReuse at ran
   dsimp only at ran
@@ -1619,6 +1620,15 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                   | ok pair =>
                       rcases pair with ⟨s', w⟩
                       rw [hBump] at ran; simp only [Except.map] at ran
+                      have hCur' : s'.heapCursor =
+                          a.host.runtime.heap.heapCursor + (ConstructorLayout.ofInfo info).allocationBytes := by
+                        obtain ⟨_, hCur', _, _, _, _, _, _, _⟩ :=
+                          allocateConstructor_nonEmpty_facts hEmpty hLen hInvS hBump
+                        exact hCur'
+                      have hPost' :
+                          (setHeap (clearFailure a) s' a.host.runtime.heap.released).host.runtime.heap.heapCursor =
+                            a.host.runtime.heap.heapCursor + (ConstructorLayout.ofInfo info).allocationBytes := by
+                        simpa [setHeap, replaceHeap, clearFailure] using hCur'
                       cases ran
                       by_cases hFits : a.host.runtime.heap.heapCursor +
                           (ConstructorLayout.ofInfo info).allocationBytes < UInt32.size
@@ -1666,26 +1676,108 @@ theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                           · simpa [mem2, Wasm.Store.memoryCap] using hCap1
                         · -- Linked hits `memoryCap` OOM!
                           right
+                          have hNoStrong :
+                              ¬ ((setHeap (clearFailure a) s' a.host.runtime.heap.released).host.runtime.heap.heapCursor < UInt32.size ∧
+                                b.memoryCap n 0 = 65536) := by
+                            rintro ⟨hPostLt, hCapEq⟩
+                            rw [hPost'] at hPostLt
+                            have hPageQ :
+                                (a.host.runtime.heap.heapCursor +
+                                  (ConstructorLayout.ofInfo info).allocationBytes - 1) / 65536 < 65536 := by
+                              rw [Nat.div_lt_iff_lt_mul (by decide : 0 < 65536)]
+                              have hU32 : UInt32.size = 4294967296 := rfl
+                              rw [hU32] at hPostLt
+                              omega
+                            have hPages : pagesFor
+                                (a.host.runtime.heap.heapCursor +
+                                  (ConstructorLayout.ofInfo info).allocationBytes) ≤ 65536 := by
+                              simpa [pagesFor, wasmPageBytes] using
+                                (show (a.host.runtime.heap.heapCursor +
+                                  (ConstructorLayout.ofInfo info).allocationBytes - 1) / 65536 + 1 ≤ 65536 by omega)
+                            rw [hCapEq] at hRoom
+                            exact hRoom hPages
                           have hOom := allocBlock_storeView_oom sv hBase allocAdapted allocNotImport
                             allocFound memory32 hTake (by omega) hMod hAllocFit
                             (.inr ⟨Nat.lt_of_le_of_lt hCap (Nat.lt_of_not_ge hRoom),
                               Nat.lt_of_not_ge hRoom⟩)
+                          have runOom : ∃ fuel, ∀ more ≥ fuel,
+                              Wasm.run more n i b ((fieldBits.map Value.i32).reverse ++ tail) {} =
+                                .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
+                            refine traps_of_wp notImport found ?_
+                            rw [hBody]
+                            simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, heapCtorProgram,
+                              List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
+                            exact wp_call_trap hOom rfl
+                          obtain ⟨fuel, run⟩ := runOom
+                          exact ⟨fuel, run, hNoStrong⟩
+                      · -- Frontier + bytes = UInt32.size wraparound OOM!
+                        right
+                        have hNoStrong :
+                            ¬ ((setHeap (clearFailure a) s' a.host.runtime.heap.released).host.runtime.heap.heapCursor < UInt32.size ∧
+                              b.memoryCap n 0 = 65536) := by
+                          rintro ⟨hPostLt, _⟩
+                          rw [hPost'] at hPostLt
+                          omega
+                        have hOom := allocBlock_storeView_oom sv hBase allocAdapted allocNotImport
+                          allocFound memory32 hTake (by omega) hMod hAllocFit
+                          (.inl (Nat.le_of_not_lt hFits))
+                        have runOom : ∃ fuel, ∀ more ≥ fuel,
+                            Wasm.run more n i b ((fieldBits.map Value.i32).reverse ++ tail) {} =
+                              .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
                           refine traps_of_wp notImport found ?_
                           rw [hBody]
                           simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, heapCtorProgram,
                             List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
                           exact wp_call_trap hOom rfl
-                      · -- Frontier + bytes = UInt32.size wraparound OOM!
-                        right
-                        have hOom := allocBlock_storeView_oom sv hBase allocAdapted allocNotImport
-                          allocFound memory32 hTake (by omega) hMod hAllocFit
-                          (.inl (Nat.le_of_not_lt hFits))
-                        refine traps_of_wp notImport found ?_
-                        rw [hBody]
-                        simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, heapCtorProgram,
-                          List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
-                        exact wp_call_trap hOom rfl
+                        obtain ⟨fuel, run⟩ := runOom
+                        exact ⟨fuel, run, hNoStrong⟩
   · simp [hArity, trap] at ran
+
+/-- The original StoreView result, projected from the stronger OOM guard. -/
+theorem allocCtor_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {start g ordinal i allocFnIdx : Nat}
+    {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array AbiKind} {result : AbiKind}
+    {f : Fir.Wasm.Function} {gFn gAlloc : Wasm.Function}
+    {a a' : Store Host} {b : Store Unit} {args vs tail : List Value}
+    (sv : StoreView start g a b)
+    (hStartBase : heapBase ≤ start)
+    (hStartLe : start ≤ a.host.runtime.heap.heapCursor)
+    (hReleasedStart : ∀ blk ∈ a.host.runtime.heap.released, start ≤ blk.address.value)
+    (hInvS : a.host.runtime.heap.FrontierInvariant)
+    (hPageAligned : a.host.runtime.heap.memory.size % wasmPageBytes = 0)
+    (hZeroAbove : ZeroTail b)
+    (hCap : b.mem.pages ≤ b.memoryCap n 0)
+    (memory32 : n.memIs64 = false)
+    (emitted : constructorFunction ordinal (.allocCtor info fields result) = .ok f)
+    (adapted : FirTalos.function sm f = .ok gFn)
+    (callAlloc : FirTalos.callIndex? sm (.declaration allocateName) = some allocFnIdx)
+    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
+    (notImport : n.imports[i]? = none)
+    (found : n.funcs[i - n.imports.length]? = some gFn)
+    (allocNotImport : n.imports[allocFnIdx]? = none)
+    (allocFound : n.funcs[allocFnIdx - n.imports.length]? = some gAlloc)
+    (ran : allocCtorReuse info fields a args = .Return vs a') :
+    TerminatesWith {} n i b (args.reverse ++ tail)
+      (fun final values => values = vs ++ tail ∧
+        StoreView start g a' final ∧
+        start ≤ a'.host.runtime.heap.heapCursor ∧
+        (∀ blk ∈ a'.host.runtime.heap.released, start ≤ blk.address.value) ∧
+        a'.host.runtime.heap.FrontierInvariant ∧
+        a'.host.runtime.heap.memory.size % wasmPageBytes = 0 ∧
+        ZeroTail final ∧
+        final.mem.pages ≤ final.memoryCap n 0 ∧
+        final = { b with mem := final.mem, globals := final.globals } ∧
+        final.globals.globals.length = b.globals.globals.length ∧
+        (∀ j, j ≠ g → final.globals.globals[j]? = b.globals.globals[j]?) ∧
+        (∀ x, heapBase ≤ x → x < start → final.mem.bytes x = b.mem.bytes x)) ∨
+      ∃ fuel, ∀ more ≥ fuel,
+        Wasm.run more n i b (args.reverse ++ tail) {} =
+          .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
+  rcases allocCtor_storeView_runs_with_oom_guard sv hStartBase hStartLe hReleasedStart hInvS
+      hPageAligned hZeroAbove hCap memory32 emitted adapted callAlloc allocAdapted notImport
+      found allocNotImport allocFound ran with hReturn | ⟨fuel, hTrap, _⟩
+  · exact Or.inl hReturn
+  · exact Or.inr ⟨fuel, hTrap⟩
 
 /-- OOM trap theorem over `StoreView`: whenever `allocCtorReuse` traps on valid-arity,
 valid-`i32`-lane arguments, the emitted helper traps in `setFrontierStore b g oomFrontierMark`. -/
@@ -1878,13 +1970,14 @@ private theorem decodeConstructorWords_error_not_oom :
 `CallGuard.strict.wrap` over any store relation `R` satisfying `Allocating`.
 Handles empty constructors, exact-size free-list reuse, frontier bump, and OOM
 exhaustion without any `noNonOomTrap` premise. -/
-theorem operation_allocCtor_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+theorem operation_allocCtor_reuse_of_invocations {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
     {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
     {z : Shape} {start g k i ordinal allocFnIdx : Nat}
     {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array AbiKind} {result : AbiKind}
     {imp : ImportDecl} {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
     {gFn gAlloc : Wasm.Function}
+    {cut : Store Unit → Prop} {impl : HostFn Host}
     (alloc : Allocating n R view full ends start g)
     (closed : n.imports = []) (emitted : Emitted n) (memory32 : n.memIs64 = false)
     (function : constructorFunction ordinal (.allocCtor info fields result) = .ok f)
@@ -1895,15 +1988,27 @@ theorem operation_allocCtor_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv 
     (allocFound : n.funcs[allocFnIdx]? = some gAlloc)
     (imported : m.imports[k]? = some imp)
     (one : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.allocCtor info fields result)
-      { allocCtorFn info fields result with invoke := allocCtorReuse info fields })) :
-    Operation m n env R view full ends z k [.call i] := by
+    (host : env.funcs[k]? = some impl)
+    (returns : ∀ {a a' : Store Host} {b : Store Unit} {args vs : List Value}, R a b →
+      impl.invoke a args = .Return vs a' →
+      (CallGuard.strict.wrap (.allocCtor info fields result)
+        { allocCtorFn info fields result with invoke := allocCtorReuse info fields }).invoke a args =
+          .Return vs a' ∧
+        ((a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) ∨
+          cut (setFrontierStore b g oomFrontierMark)))
+    (traps : ∀ {a a' : Store Host} {b : Store Unit} {args : List Value} {msg : String}, R a b →
+      impl.invoke a args = .Trap a' msg → ends a' →
+      (CallGuard.strict.wrap (.allocCtor info fields result)
+        { allocCtorFn info fields result with invoke := allocCtorReuse info fields }).invoke a args =
+          .Trap a' msg ∧ cut (setFrontierStore b g oomFrontierMark)) :
+    Operation m n env R view cut ends z k [.call i] := by
   refine operation_helper closed emitted found imported host ?_ ?_
   · intro a a' b args vs tail rel ran
-    obtain ⟨_, raw⟩ := strict_return ran
+    obtain ⟨wrapped, post⟩ := returns rel ran
+    obtain ⟨_, raw⟩ := strict_return wrapped
     change allocCtorReuse info fields a args = .Return vs a' at raw
     obtain ⟨heap, blocks, w, rfl, rfl⟩ := allocCtorReuse_return_shape raw
-    rcases allocCtor_storeView_runs (tail := tail) (alloc.store rel) alloc.startBase
+    rcases allocCtor_storeView_runs_with_oom_guard (tail := tail) (alloc.store rel) alloc.startBase
         (alloc.startLe rel) (alloc.releasedAbove rel) (alloc.frontier rel)
         (alloc.pageAlign rel) (alloc.zeroTail rel) (alloc.cap rel)
         memory32 function adapted callAlloc allocAdapted
@@ -1917,11 +2022,13 @@ theorem operation_allocCtor_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv 
       refine ⟨_, st', hRun, by simp [one],
         alloc.keep rel hSV' hStartLe' hRelStart' hInv' hPA' hZA' hCap' hFrame' hGLen' hGOther' hRep'⟩
     · right
-      obtain ⟨N, hOom⟩ := hOom
-      obtain ⟨hFull, hView⟩ := alloc.oom rel
-      exact ⟨N, _, _, hOom N (Nat.le_refl _), hFull, hView⟩
+      obtain ⟨N, hOom, hNoStrong⟩ := hOom
+      rcases post with strong | hCut
+      · exact False.elim (hNoStrong strong)
+      · exact ⟨N, _, _, hOom N (Nat.le_refl _), hCut, (alloc.oom rel).2⟩
   · intro a a' b args tail msg rel ran ended
-    rcases strict_trap ran with rfl | ⟨_, raw⟩
+    obtain ⟨wrapped, hCut⟩ := traps rel ran ended
+    rcases strict_trap wrapped with rfl | ⟨_, raw⟩
     · exact absurd ended (alloc.not_ends_refused a)
     · change allocCtorReuse info fields a args = .Trap a' msg at raw
       by_cases hArity : args.length = fields.size
@@ -1945,11 +2052,38 @@ theorem operation_allocCtor_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv 
               (by rw [closed]; rfl) (by rw [closed]; exact allocFound)
               hArity hLanes raw
             obtain ⟨N, hOom⟩ := hOom
-            obtain ⟨hFull, hView⟩ := alloc.oom rel
-            exact ⟨N, _, _, hOom N (Nat.le_refl _), hFull, hView⟩
+            exact ⟨N, _, _, hOom N (Nat.le_refl _), hCut, (alloc.oom rel).2⟩
       · unfold allocCtorReuse at raw
         simp only [hArity, ↓reduceIte, trap] at raw
         cases raw
         rcases alloc.endsIsOom ended with ⟨_, hEq⟩ | ⟨_, hEq⟩ <;> simp at hEq
+
+/-- The original strict host wrapper instance. -/
+theorem operation_allocCtor_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {z : Shape} {start g k i ordinal allocFnIdx : Nat}
+    {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array AbiKind} {result : AbiKind}
+    {imp : ImportDecl} {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
+    {gFn gAlloc : Wasm.Function}
+    (alloc : Allocating n R view full ends start g)
+    (closed : n.imports = []) (emitted : Emitted n) (memory32 : n.memIs64 = false)
+    (function : constructorFunction ordinal (.allocCtor info fields result) = .ok f)
+    (adapted : FirTalos.function sm f = .ok gFn)
+    (callAlloc : FirTalos.callIndex? sm (.declaration allocateName) = some allocFnIdx)
+    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
+    (found : n.funcs[i]? = some gFn)
+    (allocFound : n.funcs[allocFnIdx]? = some gAlloc)
+    (imported : m.imports[k]? = some imp)
+    (one : imp.results.length = 1)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.allocCtor info fields result)
+      { allocCtorFn info fields result with invoke := allocCtorReuse info fields })) :
+    Operation m n env R view full ends z k [.call i] := by
+  apply operation_allocCtor_reuse_of_invocations alloc closed emitted memory32 function adapted
+    callAlloc allocAdapted found allocFound imported one host
+  · intro a a' b args vs rel ran
+    exact ⟨ran, .inr (alloc.oom rel).1⟩
+  · intro a a' b args msg rel ran ended
+    exact ⟨ran, (alloc.oom rel).1⟩
 
 end FirTalos.Linking

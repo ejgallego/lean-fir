@@ -2004,13 +2004,14 @@ private theorem allocateClosure_error_not_hostExhausted
 
 /-! ## 6. `StoreView` execution theorems (`partialApply_storeView_runs`, `partialApply_storeView_oom`) -/
 
-/-- Main `StoreView` theorem for `ResidentClosureAllocation.partialApplicationFunction`:
+/-- Main guarded `StoreView` theorem for `ResidentClosureAllocation.partialApplicationFunction`:
 when `partialApplyReuse` returns `vs` and `a'` from a `StoreView`-related pair `(a, b)`,
 the emitted helper called with pushed `(targetId, arity)` either returns `vs` restoring
 `StoreView start g a' final`, `ZeroTail final`, `FrontierInvariant`, page alignment,
 `releasedAbove`, and `final.mem.pages ≤ final.memoryCap n 0`, or traps in
-`setFrontierStore b g oomFrontierMark` on OOM. -/
-theorem partialApply_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+`setFrontierStore b g oomFrontierMark` on OOM. In the latter case either the
+host cursor reached the 32-bit bound or the target memory cap differs from 65536 pages. -/
+theorem partialApply_storeView_runs_of_invocations {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {descriptorIndices : Std.HashMap (Array AbiKind) Nat}
     {start g ordinal i allocFnIdx arity fixed targetId descriptorId : Nat}
     {function : Lean.Name} {fields : Array AbiKind} {result : AbiKind}
@@ -2051,10 +2052,11 @@ theorem partialApply_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         final.globals.globals.length = b.globals.globals.length ∧
         (∀ j, j ≠ g → final.globals.globals[j]? = b.globals.globals[j]?) ∧
         (∀ x, heapBase ≤ x → x < start → final.mem.bytes x = b.mem.bytes x)) ∨
-      ∃ fuel, ∀ more ≥ fuel,
+      (∃ fuel, ∀ more ≥ fuel,
         Wasm.run more n i b
           (.i32 (UInt32.ofNat arity) :: .i32 (UInt32.ofNat targetId) :: args.reverse ++ tail) {} =
-          .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
+          .Trap (setFrontierStore b g oomFrontierMark) "unreachable") ∧
+        ¬ (a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) := by
   have hBase : heapBase ≤ a.host.runtime.heap.heapCursor := Nat.le_trans hStartBase hStartLe
   unfold partialApplyReuse at ran
   dsimp only at ran
@@ -2228,6 +2230,8 @@ theorem partialApply_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                     rcases pair with ⟨s', w⟩
                     rw [hBump] at ran; simp only [Except.map] at ran
                     cases ran
+                    obtain ⟨hWAddr, hCur', hSz', _, hEndWord, hInv', hBelow', hAbove', hByte'⟩ :=
+                      allocateClosure_facts hDec hTarget hDescHost hInvS hBump
                     by_cases hFits : a.host.runtime.heap.heapCursor +
                         (ClosureLayout.ofCaptures fields).allocationBytes < UInt32.size
                     · by_cases hRoom : pagesFor (a.host.runtime.heap.heapCursor +
@@ -2237,8 +2241,6 @@ theorem partialApply_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                         obtain ⟨hHere1, hLists1, hCap1, hAllocRuns⟩ :=
                           allocBlock_storeView_bump sv hBase hCap allocAdapted allocNotImport allocFound
                             memory32 hTake (by omega) hMod hFits hRoom
-                        obtain ⟨hWAddr, hCur', hSz', _, _, hInv', hBelow', hAbove', hByte'⟩ :=
-                          allocateClosure_facts hDec hTarget hDescHost hInvS hBump
                         let b1 := bumped b g (a.host.runtime.heap.heapCursor +
                           (ClosureLayout.ofCaptures fields).allocationBytes)
                         let mem2 := writeClosureBlock b1.mem a.host.runtime.heap.heapCursor
@@ -2279,22 +2281,88 @@ theorem partialApply_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                           allocFound memory32 hTake (by omega) hMod hAllocFit
                           (.inr ⟨Nat.lt_of_le_of_lt hCap (Nat.lt_of_not_ge hRoom),
                             Nat.lt_of_not_ge hRoom⟩)
-                        refine traps_of_wp notImport found ?_
-                        rw [hBody]
-                        simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, closureAllocProgram,
-                          List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
-                        exact wp_call_trap hOom rfl
+                        refine ⟨?_, ?_⟩
+                        · refine traps_of_wp notImport found ?_
+                          rw [hBody]
+                          simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, closureAllocProgram,
+                            List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
+                          exact wp_call_trap hOom rfl
+                        · intro guard
+                          have hPages : pagesFor (a.host.runtime.heap.heapCursor +
+                              (ClosureLayout.ofCaptures fields).allocationBytes) ≤ 65536 := by
+                            unfold pagesFor wasmPageBytes
+                            norm_num [UInt32.size] at hFits ⊢
+                            omega
+                          exact hRoom (guard.2 ▸ hPages)
                     · -- Frontier + bytes = UInt32.size wraparound OOM!
                       right
                       have hOom := allocBlock_storeView_oom sv hBase allocAdapted allocNotImport
                         allocFound memory32 hTake (by omega) hMod hAllocFit
                         (.inl (Nat.le_of_not_lt hFits))
-                      refine traps_of_wp notImport found ?_
-                      rw [hBody]
-                      simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, closureAllocProgram,
-                        List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
-                      exact wp_call_trap hOom rfl
+                      refine ⟨?_, ?_⟩
+                      · refine traps_of_wp notImport found ?_
+                        rw [hBody]
+                        simp only [Wasm.Function.toLocals, hTakeArgs, hLocals, closureAllocProgram,
+                          List.append_assoc, List.cons_append, List.nil_append, Wasm.wp_const_cons]
+                        exact wp_call_trap hOom rfl
+                      · intro guard
+                        exact hFits (by
+                          simpa [setHeap, replaceHeap, clearFailure, hCur'] using guard.1)
   · simp [hArity, trap] at ran
+
+/-- Compatibility form of `partialApply_storeView_runs_of_invocations` for
+callers that do not need to distinguish a successful host allocation from a
+linked-side exhaustion. -/
+theorem partialApply_storeView_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {descriptorIndices : Std.HashMap (Array AbiKind) Nat}
+    {start g ordinal i allocFnIdx arity fixed targetId descriptorId : Nat}
+    {function : Lean.Name} {fields : Array AbiKind} {result : AbiKind}
+    {f : Fir.Wasm.Function} {gFn gAlloc : Wasm.Function}
+    {a a' : Store Host} {b : Store Unit} {args vs tail : List Value}
+    (sv : StoreView start g a b)
+    (hStartBase : heapBase ≤ start)
+    (hStartLe : start ≤ a.host.runtime.heap.heapCursor)
+    (hReleasedStart : ∀ blk ∈ a.host.runtime.heap.released, start ≤ blk.address.value)
+    (hInvS : a.host.runtime.heap.FrontierInvariant)
+    (hPageAligned : a.host.runtime.heap.memory.size % wasmPageBytes = 0)
+    (hZeroAbove : ZeroTail b)
+    (hCap : b.mem.pages ≤ b.memoryCap n 0)
+    (memory32 : n.memIs64 = false)
+    (hTarget : a.host.closureDispatch.resolve? function = some targetId)
+    (hDescHost : a.host.closureDescriptors.resolve? fields = some descriptorId)
+    (hDescEmit : descriptorIndices.get? fields = some descriptorId)
+    (emitted : partialApplicationFunction descriptorIndices ordinal fields result = .ok f)
+    (adapted : FirTalos.function sm f = .ok gFn)
+    (callAlloc : FirTalos.callIndex? sm (.declaration allocateName) = some allocFnIdx)
+    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
+    (notImport : n.imports[i]? = none)
+    (found : n.funcs[i - n.imports.length]? = some gFn)
+    (allocNotImport : n.imports[allocFnIdx]? = none)
+    (allocFound : n.funcs[allocFnIdx - n.imports.length]? = some gAlloc)
+    (ran : partialApplyReuse function arity fixed fields a args = .Return vs a') :
+    TerminatesWith {} n i b
+      (.i32 (UInt32.ofNat arity) :: .i32 (UInt32.ofNat targetId) :: args.reverse ++ tail)
+      (fun final values => values = vs ++ tail ∧
+        StoreView start g a' final ∧
+        start ≤ a'.host.runtime.heap.heapCursor ∧
+        (∀ blk ∈ a'.host.runtime.heap.released, start ≤ blk.address.value) ∧
+        a'.host.runtime.heap.FrontierInvariant ∧
+        a'.host.runtime.heap.memory.size % wasmPageBytes = 0 ∧
+        ZeroTail final ∧
+        final.mem.pages ≤ final.memoryCap n 0 ∧
+        final = { b with mem := final.mem, globals := final.globals } ∧
+        final.globals.globals.length = b.globals.globals.length ∧
+        (∀ j, j ≠ g → final.globals.globals[j]? = b.globals.globals[j]?) ∧
+        (∀ x, heapBase ≤ x → x < start → final.mem.bytes x = b.mem.bytes x)) ∨
+      ∃ fuel, ∀ more ≥ fuel,
+        Wasm.run more n i b
+          (.i32 (UInt32.ofNat arity) :: .i32 (UInt32.ofNat targetId) :: args.reverse ++ tail) {} =
+          .Trap (setFrontierStore b g oomFrontierMark) "unreachable" := by
+  rcases partialApply_storeView_runs_of_invocations sv hStartBase hStartLe hReleasedStart
+      hInvS hPageAligned hZeroAbove hCap memory32 hTarget hDescHost hDescEmit emitted adapted
+      callAlloc allocAdapted notImport found allocNotImport allocFound ran with hTerm | ⟨hOom, _⟩
+  · exact Or.inl hTerm
+  · exact Or.inr hOom
 
 private theorem decodePhysicalLanes_error_not_oom :
     ∀ (idx : Nat) (ks : List AbiKind) (args : List Value) (e : HostFailure),
@@ -2542,9 +2610,92 @@ private theorem partialApplyReuse_return_shape {function : Lean.Name} {arity fix
 /-- `Linking.Operation` wrapper for `.partialApply function arity fixed fields result`
 under `CallGuard.strict.wrap`, over any `Allocating` store relation `R`, for the exact
 call-site rewrite `[.const (UInt32.ofNat targetId), .const (UInt32.ofNat arity), .call i]`
-emitted by `ResidentClosureAllocation`. Handles empty and mixed-lane captures,
-exact-size free-list reuse, frontier bump, and OOM exhaustion without any `noNonOomTrap`
-premise. -/
+emitted by `ResidentClosureAllocation`. Invocation premises relate an implementation
+to the strict wrapper and classify OOM when the wrapper succeeds or traps. -/
+theorem operation_partialApply_reuse_of_invocations {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {cut : Store Unit → Prop}
+    {z : Shape} {start g k i ordinal allocFnIdx arity fixed targetId descriptorId : Nat}
+    {function : Lean.Name} {fields : Array AbiKind} {result : AbiKind}
+    {imp : ImportDecl} {sm : Fir.Wasm.Module}
+    {descriptorIndices : Std.HashMap (Array AbiKind) Nat}
+    {f : Fir.Wasm.Function} {gFn gAlloc : Wasm.Function}
+    (alloc : Allocating n R view full ends start g)
+    (hTarget : ∀ {a b}, R a b → a.host.closureDispatch.resolve? function = some targetId)
+    (hDescHost : ∀ {a b}, R a b → a.host.closureDescriptors.resolve? fields = some descriptorId)
+    (hDescEmit : descriptorIndices.get? fields = some descriptorId)
+    (closed : n.imports = []) (emitted : Emitted n)
+    (memory32 : n.memIs64 = false)
+    (emittedFn : partialApplicationFunction descriptorIndices ordinal fields result = .ok f)
+    (adapted : FirTalos.function sm f = .ok gFn)
+    (callAlloc : FirTalos.callIndex? sm (.declaration allocateName) = some allocFnIdx)
+    (allocAdapted : FirTalos.function sm (allocateFunction g) = .ok gAlloc)
+    (found : n.funcs[i]? = some gFn)
+    (allocFound : n.funcs[allocFnIdx]? = some gAlloc)
+    (imported : m.imports[k]? = some imp)
+    (one : imp.results.length = 1)
+    {impl : HostFn Host}
+    (host : env.funcs[k]? = some impl)
+    (returns : ∀ {a a' : Store Host} {b : Store Unit} {args vs : List Value},
+      R a b → impl.invoke a args = .Return vs a' →
+      (CallGuard.strict.wrap
+        (.partialApply function arity fixed fields result)
+        { partialApplyFn function arity fixed fields result with
+          invoke := partialApplyReuse function arity fixed fields }).invoke a args = .Return vs a' ∧
+      ((a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) ∨
+        cut (setFrontierStore b g oomFrontierMark)))
+    (traps : ∀ {a a' : Store Host} {b : Store Unit} {args : List Value} {msg : String},
+      R a b → impl.invoke a args = .Trap a' msg → ends a' →
+      (CallGuard.strict.wrap
+        (.partialApply function arity fixed fields result)
+        { partialApplyFn function arity fixed fields result with
+          invoke := partialApplyReuse function arity fixed fields }).invoke a args = .Trap a' msg ∧
+      cut (setFrontierStore b g oomFrontierMark)) :
+    Operation m n env R view cut ends z k
+      [.const (UInt32.ofNat targetId), .const (UInt32.ofNat arity), .call i] := by
+  refine operation_push2_call closed emitted imported host ?_ ?_
+  · intro a a' b args vs tail rel ran
+    obtain ⟨wrapped, headroomOrCut⟩ := returns rel ran
+    obtain ⟨_, raw⟩ := strict_return wrapped
+    change partialApplyReuse function arity fixed fields a args = .Return vs a' at raw
+    obtain ⟨heap, blocks, w, rfl, rfl⟩ := partialApplyReuse_return_shape raw
+    rcases partialApply_storeView_runs_of_invocations (tail := tail) (alloc.store rel)
+        alloc.startBase (alloc.startLe rel) (alloc.releasedAbove rel) (alloc.frontier rel)
+        (alloc.pageAlign rel) (alloc.zeroTail rel) (alloc.cap rel)
+        memory32 (hTarget rel) (hDescHost rel) hDescEmit emittedFn adapted callAlloc allocAdapted
+        (by rw [closed]; rfl) (by rw [closed]; exact found)
+        (by rw [closed]; rfl) (by rw [closed]; exact allocFound) raw with hTerm | ⟨hOom, noHeadroom⟩
+    · left
+      obtain ⟨N, hTerm⟩ := hTerm
+      refine ⟨N, fun fuel hle => ?_⟩
+      obtain ⟨out, st', hRun, rfl, hSV', hStartLe', hRelStart', hInv', hPA', hZA', hCap',
+        hFrame', hGLen', hGOther', hRep'⟩ := hTerm fuel hle
+      refine ⟨_, st', hRun, by simp [one],
+        alloc.keep rel hSV' hStartLe' hRelStart' hInv' hPA' hZA' hCap' hFrame' hGLen' hGOther' hRep'⟩
+    · right
+      obtain ⟨N, hOom⟩ := hOom
+      obtain ⟨_, viewEq⟩ := alloc.oom rel
+      rcases headroomOrCut with room | cutProof
+      · exact False.elim (noHeadroom room)
+      · exact ⟨N, _, _, hOom N (Nat.le_refl _), cutProof, viewEq⟩
+  · intro a a' b args tail msg rel ran ended
+    obtain ⟨wrapped, cutProof⟩ := traps rel ran ended
+    rcases strict_trap wrapped with rfl | ⟨_, raw⟩
+    · exact absurd ended (alloc.not_ends_refused a)
+    · change partialApplyReuse function arity fixed fields a args = .Trap a' msg at raw
+      have hOom := partialApply_storeView_oom (tail := tail) (alloc.store rel)
+        (Nat.le_trans alloc.startBase (alloc.startLe rel)) memory32
+        (hTarget rel) (hDescHost rel) hDescEmit emittedFn adapted callAlloc allocAdapted
+        (by rw [closed]; rfl) (by rw [closed]; exact found)
+        (by rw [closed]; rfl) (by rw [closed]; exact allocFound)
+        raw (alloc.endsIsOom ended)
+      obtain ⟨N, hOom⟩ := hOom
+      obtain ⟨_, viewEq⟩ := alloc.oom rel
+      exact ⟨N, _, _, hOom N (Nat.le_refl _), cutProof, viewEq⟩
+
+/-- Compatibility wrapper for the original strict `partialApplyReuse` host.
+Any linked OOM is reported through the allocator's observer cut. -/
 theorem operation_partialApply_reuse {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
     {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
@@ -2573,40 +2724,18 @@ theorem operation_partialApply_reuse {V : Type} {m n : Wasm.Module} {env : HostE
         invoke := partialApplyReuse function arity fixed fields })) :
     Operation m n env R view full ends z k
       [.const (UInt32.ofNat targetId), .const (UInt32.ofNat arity), .call i] := by
-  refine operation_push2_call closed emitted imported host ?_ ?_
-  · intro a a' b args vs tail rel ran
-    obtain ⟨_, raw⟩ := strict_return ran
-    change partialApplyReuse function arity fixed fields a args = .Return vs a' at raw
-    obtain ⟨heap, blocks, w, rfl, rfl⟩ := partialApplyReuse_return_shape raw
-    rcases partialApply_storeView_runs (tail := tail) (alloc.store rel) alloc.startBase
-        (alloc.startLe rel) (alloc.releasedAbove rel) (alloc.frontier rel)
-        (alloc.pageAlign rel) (alloc.zeroTail rel) (alloc.cap rel)
-        memory32 (hTarget rel) (hDescHost rel) hDescEmit emittedFn adapted callAlloc allocAdapted
-        (by rw [closed]; rfl) (by rw [closed]; exact found)
-        (by rw [closed]; rfl) (by rw [closed]; exact allocFound) raw with hTerm | hOom
-    · left
-      obtain ⟨N, hTerm⟩ := hTerm
-      refine ⟨N, fun fuel hle => ?_⟩
-      obtain ⟨out, st', hRun, rfl, hSV', hStartLe', hRelStart', hInv', hPA', hZA', hCap',
-        hFrame', hGLen', hGOther', hRep'⟩ := hTerm fuel hle
-      refine ⟨_, st', hRun, by simp [one],
-        alloc.keep rel hSV' hStartLe' hRelStart' hInv' hPA' hZA' hCap' hFrame' hGLen' hGOther' hRep'⟩
-    · right
-      obtain ⟨N, hOom⟩ := hOom
-      obtain ⟨hFull, hView⟩ := alloc.oom rel
-      exact ⟨N, _, _, hOom N (Nat.le_refl _), hFull, hView⟩
-  · intro a a' b args tail msg rel ran ended
-    rcases strict_trap ran with rfl | ⟨_, raw⟩
-    · exact absurd ended (alloc.not_ends_refused a)
-    · change partialApplyReuse function arity fixed fields a args = .Trap a' msg at raw
-      have hOom := partialApply_storeView_oom (tail := tail) (alloc.store rel)
-        (Nat.le_trans alloc.startBase (alloc.startLe rel)) memory32
-        (hTarget rel) (hDescHost rel) hDescEmit emittedFn adapted callAlloc allocAdapted
-        (by rw [closed]; rfl) (by rw [closed]; exact found)
-        (by rw [closed]; rfl) (by rw [closed]; exact allocFound)
-        raw (alloc.endsIsOom ended)
-      obtain ⟨N, hOom⟩ := hOom
-      obtain ⟨hFull, hView⟩ := alloc.oom rel
-      exact ⟨N, _, _, hOom N (Nat.le_refl _), hFull, hView⟩
+  let impl := CallGuard.strict.wrap
+    (.partialApply function arity fixed fields result)
+    { partialApplyFn function arity fixed fields result with
+      invoke := partialApplyReuse function arity fixed fields }
+  exact operation_partialApply_reuse_of_invocations alloc hTarget hDescHost hDescEmit closed
+    emitted memory32 emittedFn adapted callAlloc allocAdapted found allocFound imported one
+    (impl := impl) (host := by simpa [impl] using host)
+    (returns := by
+      intro a a' b args vs rel hRun
+      exact ⟨by simpa [impl] using hRun, Or.inr (alloc.oom rel).1⟩)
+    (traps := by
+      intro a a' b args msg rel hRun _
+      exact ⟨by simpa [impl] using hRun, (alloc.oom rel).1⟩)
 
 end FirTalos.Linking

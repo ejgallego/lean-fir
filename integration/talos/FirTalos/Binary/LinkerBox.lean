@@ -2548,12 +2548,65 @@ The strict guard supplies the width bounds for `.uint8` and `.uint16` via
 `Justified.box_range`. The five heap-allocating kinds preserve the private
 report bytes and cache globals on reuse and bump. Trap classification uses
 the failure returned by `boxReuse`. -/
-theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+private theorem box_allocateIn_cursor
+    {s heap : MemoryState} {blocks : ReleasedBlockIndex} {word : Word32}
+    {scalar : BoxedScalar}
+    (aligned : s.heapCursor % 8 = 0)
+    (hHeap : scalar.kind.allowsTaggedRepresentation = false)
+    (noBlock : ReleasedBlockIndex.takeExact s.released 40 = none)
+    (run : allocateIn (boxScalar · scalar) s.released s = .ok (heap, blocks, word)) :
+    heap.heapCursor = s.heapCursor + 40 := by
+  obtain ⟨initialHeap, initialRun, initialCursor, _, _⟩ := boxScalar_initial_heap scalar hHeap
+  unfold allocateIn at run
+  have initialHeapCursor : MemoryState.initial.heapCursor = heapBase := rfl
+  simp only [initialRun, initialCursor, initialHeapCursor, Nat.add_sub_cancel_left, noBlock] at run
+  have opRun : boxScalar s scalar = .ok (heap, word) := by
+    cases result : boxScalar s scalar with
+    | error e => simp only [result, Except.map] at run; contradiction
+    | ok pair =>
+        rcases pair with ⟨out, addr⟩
+        simp only [result, Except.map, Except.ok.injEq] at run
+        change (out, s.released, addr) = (heap, blocks, word) at run
+        rcases Prod.mk.inj run with ⟨rfl, tailEq⟩
+        rcases Prod.mk.inj tailEq with ⟨_, rfl⟩
+        rfl
+  have boxRun : allocateBoxedScalar s scalar = .ok (heap, word) := by
+    rw [← boxScalar_of_tagged_disallowed s scalar hHeap]
+    exact opRun
+  have decomposed : ∃ middle,
+      s.allocateObject .boxed boxedPayloadBytes false scalar.kind.code
+        (UInt32.ofNat scalar.kind.payloadBytes) = .ok (middle, word) ∧
+      middle.memory.writeUInt64 (word.value + headerBytes) scalar.payload = .ok heap.memory ∧
+      heap.heapCursor = middle.heapCursor := by
+    exact allocateBoxedScalar_decompose s heap scalar word boxRun
+  let middle : MemoryState := Classical.choose decomposed
+  have objectRun := (Classical.choose_spec decomposed).1
+  have cursorEq := (Classical.choose_spec decomposed).2.2
+  have header : ∃ allocationMiddle,
+      s.allocate (align8 (headerBytes + boxedPayloadBytes)) = .ok (allocationMiddle, word) ∧
+      middle.heapCursor = allocationMiddle.heapCursor := by
+    obtain ⟨allocationMiddle, allocated, _, sameCursor, _⟩ :=
+      MemoryState.allocateObject_header s middle .boxed boxedPayloadBytes false scalar.kind.code
+        (UInt32.ofNat scalar.kind.payloadBytes) 0 0 word objectRun
+    exact ⟨allocationMiddle, allocated, sameCursor⟩
+  let allocationMiddle : MemoryState := Classical.choose header
+  have allocated := (Classical.choose_spec header).1
+  have middleCursor := (Classical.choose_spec header).2
+  have post := MemoryState.allocate_spec s allocationMiddle
+    (align8 (headerBytes + boxedPayloadBytes)) word allocated
+  have endCursor : allocationMiddle.heapCursor = s.heapCursor + 40 := by
+    rw [post.cursor, align8_eq_of_mod_eq_zero _ aligned]
+    simp [headerBytes, boxedPayloadBytes, align8]
+  rw [cursorEq, middleCursor, endCursor]
+
+theorem operation_box_of_invocations {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {R : Store Host → Store Unit → Prop}
     {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {cut : Store Unit → Prop}
     {z : Shape} {k i allocIdx start g : Nat} {kind : BoxedScalarKind}
     {resultKind : AbiKind} {imp : ImportDecl}
     {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
+    {impl : HostFn Host}
     (alloc : Allocating n R view full ends start g)
     (spec : BoxFunctionSpec kind resultKind f)
     (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
@@ -2567,15 +2620,26 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     (found : n.funcs[i]? = some tf)
     (imported : m.imports[k]? = some imp)
     (resultsLen : imp.results.length = 1)
-    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.box kind.abiKind resultKind)
-      { boxFn kind resultKind with invoke := boxReuse kind })) :
-    Operation m n env R view full ends z k [.call i] := by
+    (host : env.funcs[k]? = some impl)
+    (returns : ∀ {a a' : Store Host} {b : Store Unit} {args vs : List Value},
+      R a b → impl.invoke a args = .Return vs a' →
+        (CallGuard.strict.wrap (.box kind.abiKind resultKind)
+          { boxFn kind resultKind with invoke := boxReuse kind }).invoke a args = .Return vs a' ∧
+        ((a'.host.runtime.heap.heapCursor < UInt32.size ∧ b.memoryCap n 0 = 65536) ∨
+          cut (setFrontierStore b g ResidentAllocator.oomFrontierMark)))
+    (traps : ∀ {a a' : Store Host} {b : Store Unit} {args : List Value} {msg : String},
+      R a b → impl.invoke a args = .Trap a' msg → ends a' →
+        (CallGuard.strict.wrap (.box kind.abiKind resultKind)
+          { boxFn kind resultKind with invoke := boxReuse kind }).invoke a args = .Trap a' msg ∧
+        cut (setFrontierStore b g ResidentAllocator.oomFrontierMark)) :
+    Operation m n env R view cut ends z k [.call i] := by
   have hNotImp : n.imports[i]? = none := by rw [closed]; rfl
   have hFound' : n.funcs[i - n.imports.length]? = some tf := by rw [closed]; exact found
   refine operation_helper closed emitted found imported host ?_ ?_
   · -- Returns branch
     intro a a' b args vs tail rel ran
-    obtain ⟨hJust, ran⟩ := strict_return ran
+    obtain ⟨wrapped, resource⟩ := returns rel ran
+    obtain ⟨hJust, ran⟩ := strict_return wrapped
     match args with
     | [physical] =>
           simp only [boxReuse] at ran
@@ -2750,7 +2814,7 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                       rcases hOut with
                         ⟨blk, rest, place, val, hTake, hPlace, hLists1, hRun⟩ |
                         ⟨hNone, hFits, hCapBump, _, _, hRun⟩ |
-                        ⟨_, _, fuelOom, hOom⟩
+                        ⟨noBlock, fullCondition, fuelOom, hOom⟩
                       · -- Reuse
                         obtain ⟨s', hAlloc', hSv', hS'F, hRestAbove, hZero', hRep⟩ :=
                           storeView_box_reuse sv hHeap alloc.startBase (alloc.releasedAbove rel)
@@ -2824,14 +2888,34 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                         subst hSt
                         exact ⟨out, _, hR, by simp [hOutEq, resultsLen], hRel'⟩
                       · -- OOM (linked module ran out of memory first)
-                        right
-                        obtain ⟨hFull, hView⟩ := alloc.oom rel
-                        exact ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
-                          "unreachable", hOom fuelOom (Nat.le_refl _), hFull, hView⟩
+                        rcases resource with ⟨postCursor, cap⟩ | cutOom
+                        · exfalso
+                          have hCursorEq : heap'.heapCursor = a.host.runtime.heap.heapCursor + 40 := by
+                            exact box_allocateIn_cursor (alloc.frontier rel).cursorAligned
+                              hHeap noBlock hAlloc
+                          have hEnd : a.host.runtime.heap.heapCursor + 40 < UInt32.size := by
+                            rw [← hCursorEq]
+                            simpa [setHeap, replaceHeap, clearFailure] using postCursor
+                          rcases fullCondition with tooWide | tooManyPages
+                          · omega
+                          · obtain ⟨pagesSmall, pagesCap⟩ := tooManyPages
+                            have pagesBound : pagesFor (a.host.runtime.heap.heapCursor + 40) ≤ 65536 := by
+                              unfold pagesFor
+                              have hEndNat : a.host.runtime.heap.heapCursor + 40 ≤ 4294967295 := by
+                                have hSize : UInt32.size = 4294967296 := rfl
+                                omega
+                              simp only [wasmPageBytes]
+                              omega
+                            omega
+                        · right
+                          exact ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
+                            "unreachable", hOom fuelOom (Nat.le_refl _), cutOom,
+                            (alloc.oom rel).2⟩
     | [] | _ :: _ :: _ => simp [boxReuse, trap] at ran
   · -- Traps branch
     intro a a' b args tail msg rel ran ended
-    rcases strict_trap ran with rfl | ⟨_, ran⟩
+    obtain ⟨wrapped, cutOom⟩ := traps rel ran ended
+    rcases strict_trap wrapped with rfl | ⟨_, ran⟩
     · exact absurd ended (alloc.not_ends_refused a)
     · match args with
       | [physical] =>
@@ -2923,12 +3007,47 @@ theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
                             (alloc.frontier rel) (alloc.pageAlign rel) (alloc.zeroTail rel) hNone hFits
                         rw [hAlloc'] at hAlloc; cases hAlloc
                       · -- OOM on target!
-                        obtain ⟨hFull, hView⟩ := alloc.oom rel
+                        have hView := (alloc.oom rel).2
                         exact ⟨fuelOom, setFrontierStore b g ResidentAllocator.oomFrontierMark,
-                          "unreachable", hOom fuelOom (Nat.le_refl _), hFull, hView⟩
+                          "unreachable", hOom fuelOom (Nat.le_refl _), cutOom, hView⟩
       | [] | _ :: _ :: _ =>
           simp only [boxReuse, trap, Wasm.HostResult.Trap.injEq] at ran
           obtain ⟨rfl, _⟩ := ran
           rcases alloc.endsIsOom ended with ⟨_, hEq⟩ | ⟨_, hEq⟩ <;> simp at hEq
+
+/-- Compatibility corollary for the exact strict-wrapped resident implementation.
+The stronger theorem above can use a filtered `cut`; this corollary retains the
+original full allocator-OOM contract. -/
+theorem operation_box {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {z : Shape} {k i allocIdx start g : Nat} {kind : BoxedScalarKind}
+    {resultKind : AbiKind} {imp : ImportDecl}
+    {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {allocFn tf : Wasm.Function}
+    (alloc : Allocating n R view full ends start g)
+    (spec : BoxFunctionSpec kind resultKind f)
+    (closed : n.imports = []) (emitted : Emitted n) (mem32 : n.memIs64 = false)
+    (hAllocIdx : kind.allowsTaggedRepresentation = false →
+      FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some allocIdx)
+    (hAllocAdapted : kind.allowsTaggedRepresentation = false →
+      FirTalos.function sm (ResidentAllocator.allocateFunction g) = .ok allocFn)
+    (hAllocFound : kind.allowsTaggedRepresentation = false →
+      n.funcs[allocIdx]? = some allocFn)
+    (adapted : FirTalos.function sm f = .ok tf)
+    (found : n.funcs[i]? = some tf)
+    (imported : m.imports[k]? = some imp)
+    (resultsLen : imp.results.length = 1)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.box kind.abiKind resultKind)
+      { boxFn kind resultKind with invoke := boxReuse kind })) :
+    Operation m n env R view full ends z k [.call i] := by
+  let impl : HostFn Host := CallGuard.strict.wrap (.box kind.abiKind resultKind)
+    { boxFn kind resultKind with invoke := boxReuse kind }
+  have hostImpl : env.funcs[k]? = some impl := by simpa [impl] using host
+  refine operation_box_of_invocations (cut := full) alloc spec closed emitted mem32
+    hAllocIdx hAllocAdapted hAllocFound adapted found imported resultsLen hostImpl ?_ ?_
+  · intro a a' b args vs rel ran
+    exact ⟨by simpa [impl] using ran, Or.inr (alloc.oom rel).1⟩
+  · intro a a' b args msg rel ran ended
+    exact ⟨by simpa [impl] using ran, (alloc.oom rel).1⟩
 
 end FirTalos.Linking
