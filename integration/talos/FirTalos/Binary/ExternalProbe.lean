@@ -1,4 +1,5 @@
 import FirTalos.Binary.ExternalContract
+import FirTalos.Binary.ExternalWordHandled
 import Fir.Compiler.ContractProbes
 import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.PrimitiveTable
@@ -18,7 +19,7 @@ set_option autoImplicit false
 namespace FirTalos.Binary.ExternalProbe
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm
-open Fir.Compiler.Primitives
+open Fir.Compiler.Primitives FirTalos.Binary.ExternalWords
 open Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 
 private def addProgram : ImpureProgram :=
@@ -188,30 +189,33 @@ theorem uint32Add_wellFormedReply {q : Fir.LeanIR.Spec.Request .bits32}
     exact ⟨_, uint32Add_primitiveReply a b _ _ _ _⟩
   · cases ext
 
+/-- Non-vacuity of the declaration premise on the mixed program. This
+control is tagged `program-instance` and `retain-control`. -/
+theorem uint32Add_declarations : WordDeclarations addModule := by
+  intro n d found attr ext
+  have mem : d ∈ mixedProgram.decls := Array.mem_of_find?_eq_some found
+  have eq : d.name = n := by simpa [Program.findDecl?] using Array.find?_some found
+  subst n
+  simp only [mixedProgram, addProgram, Fir.Compiler.ContractProbes.externCall, Array.mem_push] at mem
+  simp [Array.mem_def] at mem
+  rcases mem with (rfl | rfl) | rfl
+  · cases ext
+  · have plain : attr = ⟨[]⟩ := (LCNF.DeclValue.extern.inj ext).symm
+    subst attr
+    have read : Reads UInt32 .uint32 := by
+      intro v h
+      cases v <;> first | contradiction | exact ⟨_, rfl⟩
+    exact ⟨rfl, [.uint32, .uint32], .uint32,
+      .binary UInt32.add rfl read read (fun _ => ⟨_, rfl, rfl⟩), rfl, rfl⟩
+  · cases ext
+
 /-- The actual handler premise for either accepted entry of the mixed probe.
 This covers every dispatched request, irrespective of heap and arguments.
 Blueprint control tags are `program-instance` and `retain-control`. -/
 theorem uint32Add_handled {entry : Name} (accepted : Accepted addModule entry)
     (src : Fir.LeanIR.Spec.ExternalOracle .bits32) (input : SourceInput) :
-    FirTalos.Linking.ScalarHandled addModule src entry input := by
-  intro n st _ f args _ q dispatch
-  have ordinary : Fir.LeanIR.Spec.isPanicCore q.name q.attr = false := by
-    obtain ⟨name, d, found, ext, _⟩ := dispatch
-    have mem : d ∈ mixedProgram.decls := Array.mem_of_find?_eq_some found
-    have eq : d.name = f := by simpa [Program.findDecl?] using Array.find?_some found
-    rw [name, ← eq]
-    simp only [mixedProgram, addProgram, Fir.Compiler.ContractProbes.externCall, Array.mem_push] at mem
-    simp [Array.mem_def] at mem
-    rcases mem with (rfl | rfl) | rfl
-    · cases ext
-    · have attr : q.attr = ⟨[]⟩ := (LCNF.DeclValue.extern.inj ext).symm
-      rw [attr]
-      rfl
-    · cases ext
-  obtain ⟨v, ok⟩ := uint32Add_wellFormedReply
-    (FirTalos.Linking.dispatched_wellFormed_of_accepted accepted dispatch ordinary)
-    st.rt.heap st.rt.world
-  exact ⟨ordinary, v, _, _, _, ok⟩
+    FirTalos.Linking.ScalarHandled addModule src entry input :=
+  uint32Add_declarations.handled accepted src input
 
 #guard (Fir.LeanIR.Spec.checkTier1Ownership .bits32 addModule `zero).isOk
 #guard (Fir.LeanIR.Spec.checkTier1Ownership .bits32 addModule `box_probe).isOk
