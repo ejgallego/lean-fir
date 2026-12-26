@@ -5,7 +5,7 @@ by moving it into the token and once by releasing it. Preserve the
 correlation between the token and the flag across the lexical jump. -/
 namespace Fir.LeanIR.Spec.RC.Reset
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y : FVarId} {t result : ImpureType} {k : Code} {Γ Δ : Context}
   {base : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -47,7 +47,7 @@ def ctx (tok flag : Param) (fast : Bool) (Δ : Context) : Context :=
   ⟨flag.fvarId,.scalar .uint8,.own 0⟩ ::
   ⟨tok.fvarId,if fast then .object else .erased,.own 0⟩ :: Δ
 
-def Consumer (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
+def Consumer (R : Assumptions a tier clo lax) (m : Module) (result : ImpureType) (J : Sites)
     (Δ : Context) (tok flag : Param) (fast : Bool) (k : Code) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (δ : Locals a) (v : Value a),

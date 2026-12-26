@@ -194,11 +194,14 @@ theorem Rules.strict {inv : State a → Cut a → Prop} (h : Rules false m inv b
   exact ⟨dst,rule.elim id (fun h => by cases h.1),tail⟩
 
 /-- The second flag says whether the certificate may contain closure
-operations. It is off by default, so `Assumptions a tier` is the present set. -/
-structure Assumptions (a : WordSize) (_tier : Bool) (_closures : Bool := false) where
+operations, the third whether a local object word may be passed at an erased
+or void parameter. Both are off by default, so `Assumptions a tier` is the
+present set. -/
+structure Assumptions (a : WordSize) (_tier : Bool) (_closures : Bool := false)
+    (_lax : Bool := false) where
   holds : List Location → State a → Cut a → Prop
 
-instance {tier clo : Bool} : CoeFun (Assumptions a tier clo)
+instance {tier clo lax : Bool} : CoeFun (Assumptions a tier clo lax)
     (fun _ => List Location → State a → Cut a → Prop) := ⟨Assumptions.holds⟩
 
 abbrev Sites := List (LCNF.FunDecl .impure × Nat)

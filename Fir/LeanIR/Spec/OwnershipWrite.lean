@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipConstants
 alone. Only an exclusive receiver witnessed by the producer may be used. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}
   {Γ Δ : Context} {result t : ImpureType} {k body : Code} {x y : FVarId}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
   {h : Heap a} {i : Nat} {c : HeapCell a} {b d : Constructor a} {l : ConstructorLayout}

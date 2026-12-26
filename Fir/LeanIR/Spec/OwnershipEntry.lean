@@ -7,9 +7,9 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {f : Name} {d : Decl} {t : ImpureType}
   {k : Code} {base : List Location} {rt : Runtime a} {ps : Array Param}
-  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+  {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites}
 
-def Target {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) : Prop :=
+def Target {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax) (m : Module) (f : Name) (ps : Array Param) : Prop :=
   ∀ {base : List Location} (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
     (∀ i ∈ (actuals ps.toList xs.toList {owned := base}).borrowed, i ∈ base) →
     Ready R m base ⟨.call f xs,[],rt⟩ (cut [])

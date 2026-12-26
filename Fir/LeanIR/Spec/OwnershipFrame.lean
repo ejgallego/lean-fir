@@ -7,27 +7,27 @@ import Fir.LeanIR.Spec.OwnershipWalk
 make the non-alias condition explicit and compose nested reservation masks. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}
   {base : List Location} {fr : List (Frame a)} {σ : Locals a}
 
-def ReturnsAt (R : Assumptions a tier clo) (m : Module) (base : List Location)
+def ReturnsAt (R : Assumptions a tier clo lax) (m : Module) (base : List Location)
     (fr : List (Frame a)) (σ : Locals a) (t : ImpureType) (o : OpenSlots) : Prop :=
   ∀ v rt, HasType v t → Ready R m base ⟨.ret v,fr,rt⟩ ⟨σ,o⟩
 
-def BodyAt (R : Assumptions a tier clo) (m : Module) (result : ImpureType)
+def BodyAt (R : Assumptions a tier clo lax) (m : Module) (result : ImpureType)
     (Γ : Context) (k : Code) (J : Sites) (o : OpenSlots) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → ReturnsAt R m base fr σ result o →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,o⟩
 
-def ReceivesAt (R : Assumptions a tier clo) (m : Module) (base : List Location)
+def ReceivesAt (R : Assumptions a tier clo lax) (m : Module) (base : List Location)
     (fr : List (Frame a)) (σ : Locals a) (ps : Array Param) (t : ImpureType)
     (o : OpenSlots) : Prop :=
   ∀ v rt, (if ps.isEmpty then ∀ i, pointsTo v i → Permanent rt.heap i else HasType v t) →
     Ready R m base ⟨.ret v,fr,rt⟩ ⟨σ,o⟩
 
-def CallableAt (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param)
+def CallableAt (R : Assumptions a tier clo lax) (m : Module) (f : Name) (ps : Array Param)
     (t : ImpureType) (o : OpenSlots) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → ReceivesAt R m base fr σ ps t o →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
@@ -35,7 +35,7 @@ def CallableAt (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array 
         i ∈ (locals σ base).owned) →
       Soon R m base ⟨.call f xs,fr,rt⟩ ⟨σ,o⟩
 
-def EntersAt (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param)
+def EntersAt (R : Assumptions a tier clo lax) (m : Module) (f : Name) (ps : Array Param)
     (t : ImpureType) (o : OpenSlots) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → ReceivesAt R m base fr σ ps t o →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
@@ -147,7 +147,7 @@ end Fir.LeanIR.Spec.RC
 
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler
-variable {a : WordSize} {tier clo : Bool} {R : Assumptions a tier clo} {m : Module} {hold : List Location}
+variable {a : WordSize} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {m : Module} {hold : List Location}
   {result : ImpureType} {J : Sites} {Γ : Context} {x y : FVarId} {k : Code}
   {h : Heap a} {i j l : Nat} {js : List Nat} {fast : Bool}
 

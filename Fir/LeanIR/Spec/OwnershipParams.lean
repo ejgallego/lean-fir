@@ -101,14 +101,15 @@ inductive Inputs : List Param → List (Value a) → Prop where
       HasType v t → Inputs ps vs → Inputs (p :: ps) (v :: vs)
 
 
-/-- The first noncanonical value must be an object word of the wrong
-representation. A binding failure for any other reason is not a witness. -/
+/-- The first value that does not bind must be an object word of the wrong
+representation. At an erased or void parameter that is a heap reference, whose
+share would be lost. A binding failure for any other reason is not a witness. -/
 inductive Mismatch : List Param → List (Value a) → Prop where
   | here {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
-      (t = .object ∨ t = .tagged) → HasType v .tobject → checkedValue v t = .error .invalid →
-      Mismatch (p :: ps) (v :: vs)
-  | there {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
-      HasType v t → Mismatch ps vs → Mismatch (p :: ps) (v :: vs)
+      (t = .object ∨ t = .tagged ∨ t = .erased ∨ t = .void) → HasType v .tobject →
+      checkedValue v t = .error .invalid → Mismatch (p :: ps) (v :: vs)
+  | there {p : Param} {v w t ps vs : _} : ImpureType.ofExpr? p.type = some t →
+      checkedValue v t = .ok w → Mismatch ps vs → Mismatch (p :: ps) (v :: vs)
 
 theorem Mismatch.bindAt {ps : Array Param} {vs : Array (Value a)}
     (bad : Mismatch ps.toList vs.toList) (env : Env a) :
@@ -121,7 +122,6 @@ theorem Mismatch.bindAt {ps : Array Param} {vs : Array (Value a)}
     induction bad generalizing env with
     | here ty _ _ fail => simp [bindList,ty,need,fail,Bind.bind,Except.bind]
     | there ty val _ ih =>
-      unfold HasType at val
       simp [bindList,ty,need,val,Bind.bind,Except.bind,ih]
   · simp [bindParams,ensure,size,Bind.bind,Except.bind]
 
@@ -227,6 +227,39 @@ theorem bindParams_bound {env out : Env a} {ps : Array Param} {vs : Array (Value
             obtain ⟨val,c⟩ := checked_canon ck
             exact ⟨w :: ws,.cons ty val ins,.cons c can,by simp [eq,pairs]⟩
   · simp [bindParams,ensure,size,Bind.bind,Except.bind] at ok
+
+/-- The values `vs` bind to the parameters, which receive `ws`. As `Inputs`,
+where a parameter receives its argument itself. -/
+inductive Binds : List Param → List (Value a) → List (Value a) → Prop where
+  | nil : Binds [] [] []
+  | cons {p : Param} {v w t ps vs ws : _} : ImpureType.ofExpr? p.type = some t →
+      checkedValue v t = .ok w → Binds ps vs ws → Binds (p :: ps) (v :: vs) (w :: ws)
+
+theorem Binds.length {ws : List (Value a)} (ok : Binds ps vs ws) : ps.length = vs.length := by
+  induction ok <;> simp_all
+
+theorem Binds.bindAt (scope : Env a) {ps : Array Param} {vs : Array (Value a)}
+    {ws : List (Value a)} (ok : Binds ps.toList vs.toList ws) :
+    bindParams scope ps vs = .ok ((pairs ps.toList ws).reverse ++ scope) := by
+  rw [bind_eq _ (by simpa using ok.length)]
+  suffices ∀ env, bindList env ps.toList vs.toList =
+      .ok ((pairs ps.toList ws).reverse ++ env) by exact this scope
+  generalize ps.toList = ps' at *
+  generalize vs.toList = vs' at *
+  induction ok with
+  | nil => intro; rfl
+  | cons ty val _ ih =>
+    intro env
+    simp [bindList,ty,need,val,Bind.bind,Except.bind,ih,pairs]
+
+/-- The received values have the declared types, and hold the references of
+the arguments. -/
+theorem Binds.canonical {ws : List (Value a)} (ok : Binds ps vs ws) : Inputs ps ws ∧ Canons vs ws := by
+  induction ok with
+  | nil => exact ⟨.nil,.nil⟩
+  | cons ty val _ ih =>
+    obtain ⟨good,same⟩ := checked_canon val
+    exact ⟨.cons ty good ih.1,.cons same ih.2⟩
 
 /-- Without erased parameters a binding passes the arguments themselves. -/
 theorem bindParams_inputs {env out : Env a} {ps : Array Param} {vs : Array (Value a)}

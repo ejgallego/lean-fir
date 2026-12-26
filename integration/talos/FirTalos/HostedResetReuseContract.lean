@@ -3095,7 +3095,7 @@ private theorem PendingPlus.step_closed {P : Name → Spec.Decl → ImpureType �
   · rcases PendingPlus.open pend with r0 | call
     · exact .inr r0
     · obtain ⟨f, d, ty, xs, fr, rt, σ, hold, pf, rfl, rfl, stack, cont, inputs, back⟩ := call
-      exact .inl (bodies f d ty pf stack cont xs rt inputs back)
+      exact .inl (Spec.RC.Enters.admits (bodies f d ty pf) stack cont xs rt inputs back)
 
 private theorem load_append_eq {mod : Spec.Module} {f : Name}
     {fr extra : List (Spec.Frame .bits32)}

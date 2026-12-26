@@ -8,24 +8,34 @@ open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a} {hold : List Location}
   {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a} {t u result : ImpureType}
   {k : Code} {f : Name} {d : Decl} {ps : Array Param}
-  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+  {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites}
 
 /-- A cache hit comes from the input globals. Permanence is guaranteed
 by ownership, while its erased representation is checked on resumption. -/
-def Receives (R : Assumptions a tier clo) (m : Module) (base : List Location)
+def Receives (R : Assumptions a tier clo lax) (m : Module) (base : List Location)
     (fr : List (Frame a)) (σ : Locals a) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ v (rt : Runtime a),
     (if ps.isEmpty then ∀ i, pointsTo v i → Permanent rt.heap i else HasType v t) →
     Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
-def Callable {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+/-- The arguments that a call may pass. They have the declared types, or the
+callee has a body and the machine binds them: an immediate value may stand at
+an erased parameter. An import gets its arguments themselves, so that every
+request of a run is one whose arguments the caller holds. -/
+def Admits (tier : Bool) (m : Module) (f : Name) (ps : Array Param) (xs : Array (Value a)) :
+    Prop :=
+  Inputs ps.toList xs.toList ∨
+    tier = true ∧ (∃ d k, m.program.findDecl? f = some d ∧ d.params = ps ∧ d.value = .code k) ∧
+      ∃ ws, Binds ps.toList xs.toList ws
+
+def Callable {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Receives R m base fr σ ps t →
-    ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
+    ∀ (xs : Array (Value a)) rt, Admits tier m f ps xs →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
 
 /-- A checked declaration really takes its first step. -/
-def Enters {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+def Enters {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
@@ -34,7 +44,7 @@ def Enters {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Mo
 /-- Entry of a closure target: as `Enters`, for arguments that bind. The
 callee receives the canonical values of the binding. There is no premise on
 loans, because the parameters of a closure target are owned. -/
-def EntersBoxed {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+def EntersBoxed {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt env, bindParams [] ps xs = .ok env →
       Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ)
@@ -260,11 +270,15 @@ theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ (held :
     simp [step,advance,continueLet,ck,Bind.bind,Except.bind,pure,Except.pure] at e
     subst next; exact tail stack cont _ _ _ post eq res js.push
 
-theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
+/-- A call. With `loose` the arguments at erased parameters are spent as
+object words: the callee has a body, and in Tier 1 a heap reference there stops
+the machine by the guard. -/
+theorem sendWith (loose : Bool) {decl : LCNF.LetDecl .impure} {args : Array Arg}
     (rhs : decl.value = .fap f args) (ty : ImpureType.ofExpr? decl.type = some u)
     (found : m.program.findDecl? f = some d)
     (call : Callable R m f d.params t) (ne : d.params.isEmpty = false) (fit : edgeFits tier t u)
-    (argsOk : arguments Γ (callSignature tier d.params.toList) args.toList = some Δ)
+    (allowed : loose = true → lax = true ∧ tier = true ∧ ∃ k, d.value = .code k)
+    (argsOk : arguments Γ (signatureFor loose tier d.params.toList) args.toList = some Δ)
     (kept : held Δ d.params.toList args.toList)
     (tail : Body R m result (bind Δ decl (boundType t u)) k J) : Body R m result Γ (.let decl k) J := by
   intro base fr σ hold stack cont rt sc γ model eq res js
@@ -284,9 +298,20 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
       rcases held_spec post align e kept (locals (δ ++ σ) base) i mem with loan | own
       · exact saved.loans i loan
       · rw [(splitRoots δ σ base).1]; exact own
-  obtain ⟨inputs,perm⟩ := pass.edge (locals (δ ++ σ) base)
+  obtain ⟨inputs,perm⟩ : (Admits tier m f d.params vs ∨
+      tier = true ∧ Mismatch d.params.toList vs.toList) ∧
+      (actuals d.params.toList vs.toList (locals (δ ++ σ) base)).owned.Perm
+        (ls ++ (locals (δ ++ σ) base).owned) := by
+    cases loose with
+    | false =>
+      obtain ⟨inputs,perm⟩ := pass.edge (locals (δ ++ σ) base)
+      exact ⟨inputs.imp .inl id,perm⟩
+    | true =>
+      obtain ⟨_,soft,k,body⟩ := allowed rfl
+      obtain ⟨inputs,perm⟩ := Passed.binds pass (locals (δ ++ σ) base)
+      exact ⟨inputs.imp (fun ok => .inr ⟨soft,⟨d,k,found,rfl,body⟩,ok⟩) fun bad => ⟨soft,bad⟩,perm⟩
   apply soon
-  refine ⟨keptProducer_call rhs found ne ops.1 pass,?_⟩
+  refine ⟨keptProducer_lax rhs found ne ops.1 (fun on => (allowed on).1) pass,?_⟩
   intro _ p
   refine ⟨cut (δ ++ σ),.control (.send rhs ty (extendArgs ops σ)
     ⟨saved.aligned,?_⟩),?_⟩
@@ -310,48 +335,133 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
       refine stopped soft (.argument found bad) (closed := .mismatch found bad) fun o next h => by
         simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
+theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
+    (rhs : decl.value = .fap f args) (ty : ImpureType.ofExpr? decl.type = some u)
+    (found : m.program.findDecl? f = some d)
+    (call : Callable R m f d.params t) (ne : d.params.isEmpty = false) (fit : edgeFits tier t u)
+    (argsOk : arguments Γ (callSignature tier d.params.toList) args.toList = some Δ)
+    (kept : held Δ d.params.toList args.toList)
+    (tail : Body R m result (bind Δ decl (boundType t u)) k J) : Body R m result Γ (.let decl k) J :=
+  sendWith false rhs ty found call ne fit nofun argsOk kept tail
+
+/-- A call of a declaration with a body takes the same step for two argument
+arrays that bind to the same environment. So what is ready for the canonical
+arguments is ready for the ones that are passed. -/
+theorem Ready.uncanonical (soft : tier = true) {xs ws : Array (Value a)} {rt : Runtime a} {c : Cut a}
+    (found : m.program.findDecl? f = some d) (body : d.value = .code k)
+    (left : Binds d.params.toList xs.toList ws.toList)
+    (right : Inputs d.params.toList ws.toList) (same : Canons xs.toList ws.toList)
+    (h : Ready R m base ⟨.call f ws,fr,rt⟩ c) : Ready R m base ⟨.call f xs,fr,rt⟩ c := by
+  have empty : xs.isEmpty = ws.isEmpty := by
+    have l := left.length
+    have r := right.length
+    simp only [Array.length_toList] at l r
+    simp [Array.isEmpty,← l,← r]
+  have act (p : ExclusivityPolicy a) (o : ExternalOracle a) :
+      step m p o ⟨.call f xs,fr,rt⟩ = step m p o ⟨.call f ws,fr,rt⟩ := by
+    simp only [step,advance,invoke,found,need,left.bindAt [],right.bindAt [],body,empty,
+      Bind.bind,Except.bind]
+  have roots (r : Roots) : State.roots ⟨.call f xs,fr,rt⟩ m r = State.roots ⟨.call f ws,fr,rt⟩ m r := by
+    simp only [State.roots,actual_roots found]
+    exact (same.actuals _ _).symm
+  have use {o : ExternalOracle a} {p : ExclusivityPolicy a} {next : State a} {dst : Cut a}
+      (paid : StepUse m ⟨.call f ws,fr,rt⟩ next c.slots dst.slots (locals c.vars base)
+        (locals dst.vars base)) :
+      StepUse m ⟨.call f xs,fr,rt⟩ next c.slots dst.slots (locals c.vars base)
+        (locals dst.vars base) := by
+    obtain ⟨⟨u,v,r,s,enter,⟨eq,idle,_⟩,leave⟩,rights⟩ := paid
+    refine ⟨⟨u,v,r,s,by rw [roots]; exact enter,⟨eq,idle,?_⟩,leave⟩,rights⟩
+    intro q _ dispatch
+    obtain ⟨_,_,find,ext,_⟩ := dispatch
+    cases found.symm.trans find
+    rw [body] at ext; cases ext
+  apply soonWith
+  intro pre p
+  have pre' : Owned m ⟨.call f ws,fr,rt⟩ c.vars c.slots base :=
+    ⟨pre.aligned,by have := pre.heap; rw [roots] at this; exact this⟩
+  obtain ⟨dst,rule,next⟩ := ready_step h pre' p
+  refine ⟨dst,.inr ⟨soft,?_,?_⟩,fun o adm next' e => next o adm next' (by rw [← act]; exact e)⟩
+  · intro q at_ host
+    cases at_
+    obtain ⟨_,_,find,ext,_⟩ := host.dispatch
+    cases found.symm.trans find
+    rw [body] at ext; cases ext
+  · intro o adm wf
+    rw [act]
+    rcases rule with plain | ⟨_,_,softly⟩
+    · have run := plain.progress (policy := p) wf adm pre'
+      refine ⟨fun t e => ?_,fun tr bad => (run.safe tr bad).elim⟩
+      cases run with
+      | done stop => rw [stop] at e; contradiction
+      | more go paid post => rw [go] at e; cases e; exact ⟨post.aligned,use (o := o) (p := p) paid⟩
+    · obtain ⟨go,wrong⟩ := softly o adm wf
+      refine ⟨fun t e => ⟨(go t e).1,use (o := o) (p := p) (go t e).2⟩,fun tr bad => ?_⟩
+      cases wrong tr bad with
+      | argument find mismatch =>
+        cases found.symm.trans find
+        have stop := mismatch.bindAt []
+        rw [right.bindAt []] at stop; cases stop
+      | domain q host typed =>
+        obtain ⟨_,_,find,ext,_⟩ := host.dispatch
+        cases found.symm.trans find
+        rw [body] at ext; cases ext
+
+/-- A declaration that is entered with values of its types is entered with
+every argument array that a call admits. -/
+theorem Enters.admits (enter : Enters R m f ps t) (stack : Stack m base fr σ (held := hold))
+    (cont : Receives R m base fr σ ps t) (xs : Array (Value a)) (rt : Runtime a)
+    (ok : Admits tier m f ps xs)
+    (back : ∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) :
+    Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
+  rcases ok with ok | ⟨soft,⟨d,k,found,rfl,body⟩,ws,bind⟩
+  · exact enter stack cont xs rt ok back
+  obtain ⟨good,same⟩ := bind.canonical
+  refine Ready.uncanonical (ws := ws.toArray) soft found body bind good same
+    (enter stack cont ws.toArray rt good ?_)
+  rw [same.actuals]; exact back
+
 /-! Recursion. Pending is the greatest set of calls to declarations in P
 whose continuations are ready assuming Pending. A call is a guarded use:
 invoking the callee is itself a step. -/
 def Calls (P : Name → Decl → ImpureType → Prop) (m : Module)
-    (R : Assumptions a tier clo) (base : List Location) (s : State a) (c : Cut a) : Prop :=
+    (R : Assumptions a tier clo lax) (base : List Location) (s : State a) (c : Cut a) : Prop :=
   ∃ (f : Name) (d : Decl) (t : ImpureType) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a) (σ : Locals a)
     (hold : List Location),
     P f d t ∧ s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
-    Stack m base fr σ (held := hold) ∧ Receives R m base fr σ d.params t ∧ Inputs d.params.toList xs.toList ∧
+    Stack m base fr σ (held := hold) ∧ Receives R m base fr σ d.params t ∧ Admits tier m f d.params xs ∧
     ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned
 
-def Pending {a : WordSize} {tier clo : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)
-    : Assumptions a tier clo := ⟨fun base s c =>
-  ∃ Y : Assumptions a tier clo,
+def Pending {a : WordSize} {tier clo lax : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)
+    : Assumptions a tier clo lax := ⟨fun base s c =>
+  ∃ Y : Assumptions a tier clo lax,
     (∀ b s c, Y b s c → Calls P m Y b s c) ∧ Y base s c⟩
 
 variable {P : Name → Decl → ImpureType → Prop}
 
-theorem Calls.mono {S : Assumptions a tier clo} {s : State a} {c : Cut a}
+theorem Calls.mono {S : Assumptions a tier clo lax} {s : State a} {c : Cut a}
     (sub : ∀ b s c, R b s c → S b s c) (h : Calls P m R base s c) : Calls P m S base s c := by
   obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,e,e',stack,cont,rest⟩ := h
   exact ⟨f,d,t,xs,fr,rt,σ,hold,p,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
 
-theorem Pending.open {s : State a} {c : Cut a} (h : Pending (tier := tier) (clo := clo) P m base s c) :
-    Calls P m (Pending (tier := tier) (clo := clo) P m) base s c := by
+theorem Pending.open {s : State a} {c : Cut a} (h : Pending (tier := tier) (clo := clo) (lax := lax) P m base s c) :
+    Calls P m (Pending (tier := tier) (clo := clo) (lax := lax) P m) base s c := by
   obtain ⟨Y,closed,here⟩ := h
   exact (closed _ _ _ here).mono fun _ _ _ y => ⟨Y,closed,y⟩
 
-theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending (tier := tier) (clo := clo) P m) base s c) :
-    Pending (tier := tier) (clo := clo) P m base s c :=
-  ⟨⟨Calls P m (Pending (tier := tier) (clo := clo) P m)⟩,fun _ _ _ h => h.mono fun _ _ _ => Pending.open,h⟩
+theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending (tier := tier) (clo := clo) (lax := lax) P m) base s c) :
+    Pending (tier := tier) (clo := clo) (lax := lax) P m base s c :=
+  ⟨⟨Calls P m (Pending (tier := tier) (clo := clo) (lax := lax) P m)⟩,fun _ _ _ h => h.mono fun _ _ _ => Pending.open,h⟩
 
 /-- Every declaration may be called from the bodies while they are checked. -/
-theorem assumed (p : P f d t) : Callable (a := a) (Pending (tier := tier) (clo := clo) P m) m f d.params t := by
+theorem assumed (p : P f d t) : Callable (a := a) (Pending (tier := tier) (clo := clo) (lax := lax) P m) m f d.params t := by
   intro base fr σ hold stack cont xs rt inputs back
   exact .inr (Pending.close ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩)
 
-theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending (tier := tier) (clo := clo) P m) m f d.params t) :
-    Rules tier m (Ready (a := a) (Pending (tier := tier) (clo := clo) P m) m base) base := by
+theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending (tier := tier) (clo := clo) (lax := lax) P m) m f d.params t) :
+    Rules tier m (Ready (a := a) (Pending (tier := tier) (clo := clo) (lax := lax) P m) m base) base := by
   apply collapse
   intro s c h
   obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩ := Pending.open h
-  exact bodies f d t p stack cont xs rt inputs back
+  exact Enters.admits (bodies f d t p) stack cont xs rt inputs back
 
 end Fir.LeanIR.Spec.RC

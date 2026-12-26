@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipFlow
 its captures. The body of a join can only jump to earlier declarations. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}
   {base : List Location} {γ : Locals a} {J L : Sites} {Γ Δ : Context}
   {result : ImpureType} {j : FVarId} {k : Code} {d : LCNF.FunDecl .impure} {n : Nat}
 
@@ -121,32 +121,39 @@ private theorem specialize_sound {ps : List Param} {xs : List Arg} {vs : List (V
           exact keep inputs
 
 private theorem specialize_mismatch {ps : List Param} {xs : List Arg} {vs : List (Value a)}
+    {used : List Location} (pass : Passed (callSignature tier (specializeParams ps xs)) vs used)
     (bad : Mismatch (specializeParams ps xs) vs) : Mismatch ps vs := by
-  induction ps generalizing xs vs with
+  induction ps generalizing xs vs used with
   | nil => cases xs <;> exact bad
   | cons p ps ih =>
     cases xs with
     | nil => exact bad
     | cons x xs =>
-      have keep (h : Mismatch (p :: specializeParams ps xs) vs) : Mismatch (p :: ps) vs := by
+      have keep (pass : Passed (callSignature tier (p :: specializeParams ps xs)) vs used)
+          (h : Mismatch (p :: specializeParams ps xs) vs) : Mismatch (p :: ps) vs := by
         cases h with
         | here ty kind orig wrong => exact .here ty kind orig wrong
-        | there ty val fail => exact .there ty val (ih fail)
+        | there ty val fail => exact .there ty val (ih pass.head.2.choose_spec fail)
       cases x with
       | type => contradiction
-      | fvar => exact keep bad
+      | fvar => exact keep pass bad
       | erased =>
         by_cases tagged : ImpureType.ofExpr? p.type = some .tobject
-        · simp only [specializeParams,tagged,↓reduceIte] at bad
+        · simp only [specializeParams,tagged,↓reduceIte] at bad pass
           cases bad with
-          | @here _ _ t _ _ ty kind _ _ =>
+          | @here _ v t _ _ ty kind _ wrong =>
+            have val : HasType v .erased := by
+              have h := pass.head.1 .erased rfl
+              cases tier <;> exact h
             have e : some ImpureType.erased = some t := ty
-            cases e; simp at kind
-          | @there _ _ t _ _ ty val fail =>
-            have e : some ImpureType.erased = some t := ty
-            cases e; exact .there tagged (val.widen (.inr ⟨rfl,rfl⟩)) (ih fail)
-        · simp only [specializeParams,tagged,↓reduceIte] at bad
-          exact keep bad
+            cases e; unfold HasType at val; rw [val] at wrong; cases wrong
+          | @there _ v _ t _ _ ty val fail =>
+            have val : HasType v .erased := by
+              have h := pass.head.1 .erased rfl
+              cases tier <;> exact h
+            exact .there tagged (val.widen (.inr ⟨rfl,rfl⟩)) (ih pass.head.2.choose_spec fail)
+        · simp only [specializeParams,tagged,↓reduceIte] at bad pass
+          exact keep pass bad
 
 theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
     (unique : unborrowed (specializeParams d.params.toList args.toList))
@@ -165,7 +172,7 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
   obtain ⟨inputs,perm⟩ := pass.edge (locals (δ.drop (Δ.length - n)) (locals σ base).owned)
   obtain inputs | ⟨soft,bad⟩ := inputs
   case inr =>
-    have mismatch := specialize_mismatch bad
+    have mismatch := specialize_mismatch pass bad
     apply readyWith
     refine ⟨jumpInputs_of_check whereAt ops.1 (.inr mismatch),?_⟩
     intro _ _

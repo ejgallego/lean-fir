@@ -5,7 +5,7 @@ reads add a non-reference register. An object projection initially borrows
 a specific closed field. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}
   {Γ Δ : Context} {result t u : ImpureType} {x : FVarId} {k : Code}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v w : Value a}
   {d : LCNF.LetDecl .impure} {i : Nat} {p : ExclusivityPolicy a}

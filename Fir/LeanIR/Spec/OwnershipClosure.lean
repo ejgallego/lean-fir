@@ -53,16 +53,16 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {σ : Locals a} {hold : List Location}
   {fr : List (Frame a)} {t : ImpureType} {f : Name} {d : Decl} {ps : Array Param}
-  {tier clo : Bool} {R : Assumptions a tier clo} {s : State a} {c : Cut a}
+  {tier clo lax : Bool} {R : Assumptions a tier clo lax} {s : State a} {c : Cut a}
 
 /-- Every declaration that a well-formed closure can name is checked. -/
-def Targets {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) : Prop :=
+def Targets {a : WordSize} {tier clo lax : Bool} (R : Assumptions a tier clo lax) (m : Module) : Prop :=
   ∀ f d, m.program.findDecl? f = some d → boxedABI d = true → (m.metaOf f).boxedABI = true →
     ∃ t, ImpureType.ofExpr? d.type = some t ∧ EntersBoxed R m f d.params t
 
 /-- A pending application: at least one boxed argument and a continuation for
 any boxed result. Nothing is asked of the applied value. -/
-def Applied (m : Module) (R : Assumptions a tier clo) (base : List Location)
+def Applied (m : Module) (R : Assumptions a tier clo lax) (base : List Location)
     (s : State a) (c : Cut a) : Prop :=
   ∃ (fn : Value a) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a)
     (σ : Locals a) (hold : List Location),
@@ -181,22 +181,23 @@ variable {γ : Locals a} {Γ Γ' Δ : Context} {sc : Scope a} {u result : Impure
   {J : Sites} {x : FVarId}
 
 /-- Owned parameters are paid with every pointer among their arguments. -/
-theorem Passed.owned {ps : List Param} {vs : List (Value a)} {used : List Location}
-    (args : Passed (callSignature tier ps) vs used) (own : ∀ p ∈ ps, p.borrow = false) :
+theorem Passed.owned {loose : Bool} {ps : List Param} {vs : List (Value a)} {used : List Location}
+    (args : Passed (signatureFor loose tier ps) vs used) (own : ∀ p ∈ ps, p.borrow = false) :
     used = vs.filterMap Value.loc? := by
-  induction ps generalizing vs used with
-  | nil => cases args; rfl
-  | cons p ps ih =>
-    simp only [callSignature,List.map_cons] at args
-    cases ty : ImpureType.ofExpr? p.type <;> rw [ty] at args
-    · cases args
-    simp only [Option.map_some] at args
-    cases args with
-    | @cons v _ _ _ vs ls val rest =>
-      have tail := ih (by simpa [callSignature] using rest)
-        (fun q mem => own q (List.mem_cons_of_mem _ mem))
-      rw [tail,own p List.mem_cons_self]
-      cases e : v.loc? <;> simp [cost,tokens,e]
+  have all : ∀ e ∈ signatureFor loose tier ps, e.2 = false := by
+    intro e mem
+    cases loose <;>
+      · simp only [signatureFor,callSignature,laxSignature,List.mem_map] at mem
+        obtain ⟨p,mem,rfl⟩ := mem
+        exact own p mem
+  generalize signatureFor loose tier ps = ts at args all
+  induction args with
+  | nil => rfl
+  | @cons v t b ts vs ls _ _ ih =>
+    have flag : b = false := all _ List.mem_cons_self
+    subst flag
+    rw [ih fun e mem => all e (List.mem_cons_of_mem _ mem)]
+    cases e : v.loc? <;> simp [cost,tokens,e]
 
 theorem Passed.words {xs : List Arg} {vs : List (Value a)} {used : List Location}
     (args : Passed (fields xs) vs used) : ∀ v ∈ vs, HasType v .tobject := by
@@ -212,31 +213,46 @@ theorem Passed.words {xs : List Arg} {vs : List (Value a)} {used : List Location
 
 /-- A partial application. Its captures are spent as the first parameters of
 the target; the closure is an owned object. In Tier 1 a capture of the wrong
-representation stops the machine by the guard. -/
-theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
-    {R : Assumptions a tier true}
+representation stops the machine by the guard. With `loose` a capture at an
+erased parameter is spent as an object word, and a heap reference there stops
+the machine by the same guard. -/
+theorem papWith (loose : Bool) {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
+    {R : Assumptions a tier true lax}
     (rhs : d.value = .pap f args) (ty : ImpureType.ofExpr? d.type = some u)
     (fit : fits .object u)
     (found : m.program.findDecl? f = some decl) (abi : boxedABI decl = true)
     (flag : (m.metaOf f).boxedABI = true) (under : args.size < decl.params.size)
-    (argsOk : arguments Γ (callSignature tier (decl.params.toList.take args.size))
+    (allowed : loose = true → lax = true ∧ tier = true)
+    (argsOk : arguments Γ (signatureFor loose tier (decl.params.toList.take args.size))
       args.toList = some Δ)
     (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J := by
   intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq argsOk
   have paid := pass.owned fun p mem => boxedABI_owned abi p (List.mem_of_mem_take mem)
   subst paid
-  have kept : KeptProducer m sc d true := by
+  have typed := pass.relax (lax := lax) fun on => (allowed on).1
+  have kept : KeptProducer m sc d true lax := by
     simp only [KeptProducer,rhs]
-    refine ⟨⟨decl,vs,_,tier,found,abi,flag,under,ops.1,pass⟩,?_⟩
+    refine ⟨⟨decl,vs,_,tier,found,abi,flag,under,ops.1,typed⟩,?_⟩
     intro w h
     cases ty.symm.trans h
     simp only [fits,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq] at fit
     rcases fit with rfl | ⟨rfl,_⟩ <;> simp
   have prefixEq : (decl.params.extract 0 args.size).toList = decl.params.toList.take args.size := by
     simp
-  obtain ⟨inputs,_⟩ := pass.edge (locals (δ ++ σ) base)
-  rcases inputs with good | ⟨soft,bad⟩
+  have inputs : (∃ received, bindParams [] (decl.params.extract 0 args.size) vs = .ok received) ∨
+      tier = true ∧ Mismatch (decl.params.toList.take args.size) vs.toList := by
+    cases loose with
+    | false =>
+      refine (pass.edge (locals (δ ++ σ) base)).1.imp (fun good => ?_) id
+      rw [← prefixEq] at good
+      exact ⟨_,good.bind⟩
+    | true =>
+      refine (Passed.binds pass (locals (δ ++ σ) base)).1.imp ?_ fun bad => ⟨(allowed rfl).2,bad⟩
+      rintro ⟨ws,good⟩
+      rw [← prefixEq] at good
+      exact ⟨_,good.bindAt []⟩
+  rcases inputs with ⟨_,bound⟩ | ⟨soft,bad⟩
   case inr =>
     rw [← prefixEq] at bad
     apply readyWith
@@ -244,8 +260,6 @@ theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
     intro _ _
     exact stopped soft (.capture rhs found ops.1 bad)
       (ShapeGuard.capture_stop rhs found ops.1 bad)
-  rw [← prefixEq] at good
-  have bound := good.bind
   let v := freshValue rt.heap
   have val : checkedValue v u = .ok v := fits_sound fit (v := v) rfl
   let δ' : Locals a := ⟨d.fvarId,v,.own 0⟩ :: δ
@@ -268,11 +282,22 @@ theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
     cases run
     exact tail stack cont _ _ _ next align res js.push
 
+theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
+    {R : Assumptions a tier true lax}
+    (rhs : d.value = .pap f args) (ty : ImpureType.ofExpr? d.type = some u)
+    (fit : fits .object u)
+    (found : m.program.findDecl? f = some decl) (abi : boxedABI decl = true)
+    (flag : (m.metaOf f).boxedABI = true) (under : args.size < decl.params.size)
+    (argsOk : arguments Γ (callSignature tier (decl.params.toList.take args.size))
+      args.toList = some Δ)
+    (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J :=
+  papWith false rhs ty fit found abi flag under nofun argsOk tail
+
 /-- An application of a local value. The closure and every argument are
 spent as object words. Whether the call is partial, exact or in excess is
 decided at the pending application. -/
 theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
-    {R : Assumptions a tier true}
+    {R : Assumptions a tier true lax}
     (rhs : d.value = .fvar x args) (ty : ImpureType.ofExpr? d.type = some u)
     (ne : args.isEmpty = false)
     (fn : access .spend x Γ = some (t,Γ'))
@@ -293,7 +318,7 @@ theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
     have size := arg_count ops
     simp only [Array.isEmpty,decide_eq_false_iff_not] at ne ⊢
     omega
-  have kept : KeptProducer m sc d true := by
+  have kept : KeptProducer m sc d true lax := by
     simp only [KeptProducer,rhs]
     refine ⟨⟨ne,vs,_,ops.1,pass⟩,?_⟩
     intro w h
@@ -349,55 +374,55 @@ stays as it is for certificates without closures. -/
 
 variable {P : Name → Decl → ImpureType → Prop}
 
-theorem Applied.mono {S : Assumptions a tier clo} (sub : ∀ b s c, R b s c → S b s c)
+theorem Applied.mono {S : Assumptions a tier clo lax} (sub : ∀ b s c, R b s c → S b s c)
     (h : Applied m R base s c) : Applied m S base s c := by
   obtain ⟨fn,xs,fr,rt,σ,hold,e,e',stack,cont,rest⟩ := h
   exact ⟨fn,xs,fr,rt,σ,hold,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
 
-def PendingClosures {a : WordSize} {tier : Bool} (P : Name → Decl → ImpureType → Prop)
-    (m : Module) : Assumptions a tier true := ⟨fun base s c =>
-  ∃ Y : Assumptions a tier true,
+def PendingClosures {a : WordSize} {tier lax : Bool} (P : Name → Decl → ImpureType → Prop)
+    (m : Module) : Assumptions a tier true lax := ⟨fun base s c =>
+  ∃ Y : Assumptions a tier true lax,
     (∀ b s c, Y b s c → Calls P m Y b s c ∨ Applied m Y b s c) ∧ Y base s c⟩
 
-theorem PendingClosures.open (h : PendingClosures (tier := tier) P m base s c) :
-    Calls P m (PendingClosures (tier := tier) P m) base s c ∨
-      Applied m (PendingClosures (tier := tier) P m) base s c := by
+theorem PendingClosures.open (h : PendingClosures (tier := tier) (lax := lax) P m base s c) :
+    Calls P m (PendingClosures (tier := tier) (lax := lax) P m) base s c ∨
+      Applied m (PendingClosures (tier := tier) (lax := lax) P m) base s c := by
   obtain ⟨Y,closed,here⟩ := h
   exact (closed _ _ _ here).imp (·.mono fun _ _ _ y => ⟨Y,closed,y⟩)
     (·.mono fun _ _ _ y => ⟨Y,closed,y⟩)
 
 theorem PendingClosures.close
-    (h : Calls P m (PendingClosures (tier := tier) P m) base s c ∨
-      Applied m (PendingClosures (tier := tier) P m) base s c) :
-    PendingClosures (tier := tier) P m base s c :=
-  ⟨⟨fun b s c => Calls P m (PendingClosures (tier := tier) P m) b s c ∨
-      Applied m (PendingClosures (tier := tier) P m) b s c⟩,
+    (h : Calls P m (PendingClosures (tier := tier) (lax := lax) P m) base s c ∨
+      Applied m (PendingClosures (tier := tier) (lax := lax) P m) base s c) :
+    PendingClosures (tier := tier) (lax := lax) P m base s c :=
+  ⟨⟨fun b s c => Calls P m (PendingClosures (tier := tier) (lax := lax) P m) b s c ∨
+      Applied m (PendingClosures (tier := tier) (lax := lax) P m) b s c⟩,
     fun _ _ _ h => h.imp (·.mono fun _ _ _ => PendingClosures.open)
       (·.mono fun _ _ _ => PendingClosures.open),h⟩
 
 /-- Every listed declaration may be called from the bodies while they are checked. -/
 theorem assumedCall (p : P f d t) :
-    Callable (a := a) (PendingClosures (tier := tier) P m) m f d.params t := by
+    Callable (a := a) (PendingClosures (tier := tier) (lax := lax) P m) m f d.params t := by
   intro base fr σ hold stack cont xs rt inputs back
   exact .inr (PendingClosures.close
     (.inl ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩))
 
 /-- Every application may be assumed while the bodies are checked. This is
 the premise `call` of the rule `applyVar`. -/
-theorem assumedApplied {b : List Location} (h : Applied m (PendingClosures (tier := tier) P m) b s c) :
-    PendingClosures (tier := tier) P m b s c :=
+theorem assumedApplied {b : List Location} (h : Applied m (PendingClosures (tier := tier) (lax := lax) P m) b s c) :
+    PendingClosures (tier := tier) (lax := lax) P m b s c :=
   PendingClosures.close (.inr h)
 
 theorem closure_rules (soft : tier = true)
     (bodies : ∀ f d t, P f d t →
-      Enters (a := a) (PendingClosures (tier := tier) P m) m f d.params t)
-    (targets : Targets (a := a) (PendingClosures (tier := tier) P m) m) :
-    Rules tier m (Ready (a := a) (PendingClosures (tier := tier) P m) m base) base := by
+      Enters (a := a) (PendingClosures (tier := tier) (lax := lax) P m) m f d.params t)
+    (targets : Targets (a := a) (PendingClosures (tier := tier) (lax := lax) P m) m) :
+    Rules tier m (Ready (a := a) (PendingClosures (tier := tier) (lax := lax) P m) m base) base := by
   apply collapse
   intro s c h
   rcases PendingClosures.open h with call | applied
   · obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩ := call
-    exact bodies f d t p stack cont xs rt inputs back
+    exact Enters.admits (bodies f d t p) stack cont xs rt inputs back
   · exact applied_ready soft targets (fun _ _ _ => assumedApplied) applied
 
 end Fir.LeanIR.Spec.RC

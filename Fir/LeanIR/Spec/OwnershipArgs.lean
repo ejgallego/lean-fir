@@ -170,6 +170,17 @@ theorem edge_type {tier : Bool} (ty : HasType v t) (fit : edgeFits tier t u) :
   have eq : t = .tobject := by cases t <;> first | rfl | contradiction
   subst t; simpa [expected,soft,repr] using ty
 
+theorem Passed.head {tier : Bool} {p : Param}
+    (args : Passed (callSignature tier (p :: ps)) (v :: vs) used) :
+    (∀ t, ImpureType.ofExpr? p.type = some t → HasType v (expected tier t)) ∧
+      ∃ rest, Passed (callSignature tier ps) vs rest := by
+  simp only [callSignature,List.map_cons] at args
+  cases ty : ImpureType.ofExpr? p.type <;> rw [ty] at args
+  · cases args
+  simp only [Option.map_some] at args
+  cases args with
+  | cons val rest => exact ⟨fun t e => by cases e; exact val,_,rest⟩
+
 theorem Passed.edge {tier : Bool} (args : Passed (callSignature tier ps) vs used) (r : Roots) :
     (Inputs ps vs ∨ tier = true ∧ Mismatch ps vs) ∧
     (actuals ps vs r).owned.Perm (used ++ r.owned) := by
@@ -190,7 +201,108 @@ theorem Passed.edge {tier : Bool} (args : Passed (callSignature tier ps) vs used
         · rcases tail with ok | ⟨soft,bad⟩
           · exact .inl (.cons ty good ok)
           · exact .inr ⟨soft,.there ty good bad⟩
-        · exact .inr ⟨soft,.here ty kind orig fail⟩
+        · exact .inr ⟨soft,.here ty (kind.imp id .inl) orig fail⟩
+      · cases b : p.borrow <;> cases e : v.loc? <;>
+          simp [Roots.add,cost,tokens,e] <;> exact List.perm_middle
+
+/-! ## Local values at erased parameters
+
+Lean's boxed wrappers pass every argument on, also those that the callee
+declares erased. The machine binds such an argument only when it holds no
+reference, and otherwise the run goes wrong. So the argument is spent as an
+object word, and no share is lost by a run that continues. -/
+
+/-- The type an argument needs. An erased or void parameter takes any object word. -/
+def laxExpected (tier : Bool) (t : ImpureType) : ImpureType :=
+  if t == .erased || t == .void then .tobject else expected tier t
+
+private theorem sink_cases (sink : (t == .erased || t == .void) = true) : t = .erased ∨ t = .void := by
+  cases t <;> first | exact .inl rfl | exact .inr rfl | contradiction
+
+def laxSignature (tier : Bool) (ps : List Param) : List Expected :=
+  ps.map fun p => ((ImpureType.ofExpr? p.type).map (laxExpected tier),p.borrow)
+
+def signatureFor (lax tier : Bool) (ps : List Param) : List Expected :=
+  match lax with
+  | false => callSignature tier ps
+  | true => laxSignature tier ps
+
+theorem HasType.lax {tier : Bool} (ty : HasType v (expected tier t)) :
+    HasType v (laxExpected tier t) := by
+  unfold laxExpected
+  split
+  next sink =>
+    have sinks := sink_cases sink
+    rcases sinks with rfl | rfl <;> cases tier <;> cases v with
+    | object o => cases o <;> first | contradiction | cases ty
+    | erased => rfl
+    | scalar => contradiction
+  next => exact ty
+
+theorem Passed.lax {tier : Bool} (args : Passed (callSignature tier ps) vs used) :
+    Passed (laxSignature tier ps) vs used := by
+  induction ps generalizing vs used with
+  | nil => exact args
+  | cons p ps ih =>
+    simp only [callSignature,laxSignature,List.map_cons] at args ⊢
+    cases ty : ImpureType.ofExpr? p.type <;> rw [ty] at args
+    · cases args
+    simp only [Option.map_some] at args ⊢
+    cases args with
+    | cons val rest => exact .cons val.lax (ih rest)
+
+theorem Passed.relax {loose lax tier : Bool} (le : loose = true → lax = true)
+    (args : Passed (signatureFor loose tier ps) vs used) :
+    Passed (signatureFor lax tier ps) vs used := by
+  cases loose <;> cases lax
+  · exact args
+  · exact args.lax
+  · cases le rfl
+  · exact args
+
+/-- A value of the expected type binds, or it is a witness that the run stops. -/
+theorem lax_type {tier : Bool} (ty : HasType v (laxExpected tier t)) :
+    (∃ w, checkedValue v t = .ok w) ∨
+      (t = .object ∨ t = .tagged ∨ t = .erased ∨ t = .void) ∧ HasType v .tobject ∧
+        checkedValue v t = .error .invalid := by
+  unfold laxExpected at ty
+  split at ty
+  next sink =>
+    have sinks := sink_cases sink
+    rcases sinks with rfl | rfl <;> cases v with
+    | object o =>
+      cases o with
+      | tagged => exact .inl ⟨.erased,rfl⟩
+      | heap => exact .inr ⟨by simp,ty,rfl⟩
+    | erased => exact .inl ⟨.erased,rfl⟩
+    | scalar => contradiction
+  next =>
+    rcases expected_type ty with ok | ⟨_,kind,orig,fail⟩
+    · exact .inl ⟨v,ok⟩
+    · exact .inr ⟨kind.imp id .inl,orig,fail⟩
+
+/-- As `Passed.edge`, for arguments that bind instead of having the declared types. -/
+theorem Passed.binds {tier : Bool} (args : Passed (laxSignature tier ps) vs used) (r : Roots) :
+    ((∃ ws, Binds ps vs ws) ∨ Mismatch ps vs) ∧
+    (actuals ps vs r).owned.Perm (used ++ r.owned) := by
+  induction ps generalizing r vs used with
+  | nil =>
+    cases args
+    exact ⟨.inl ⟨[],.nil⟩,.refl _⟩
+  | cons p ps ih =>
+    simp only [laxSignature,List.map_cons] at args
+    cases ty : ImpureType.ofExpr? p.type <;> rw [ty] at args
+    · cases args
+    simp only [Option.map_some] at args
+    cases args with
+    | @cons v _ _ _ vs ls val rest =>
+      obtain ⟨tail,perm⟩ := ih rest (r.add v p.borrow)
+      refine ⟨?_,perm.trans ?_⟩
+      · rcases lax_type val with ⟨w,good⟩ | ⟨kind,orig,fail⟩
+        · rcases tail with ⟨ws,ok⟩ | bad
+          · exact .inl ⟨w :: ws,.cons ty good ok⟩
+          · exact .inr (.there ty good bad)
+        · exact .inr (.here ty kind orig fail)
       · cases b : p.borrow <;> cases e : v.loc? <;>
           simp [Roots.add,cost,tokens,e] <;> exact List.perm_middle
 

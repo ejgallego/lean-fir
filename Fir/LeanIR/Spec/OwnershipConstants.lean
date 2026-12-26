@@ -5,7 +5,7 @@ if the initial cache supplies a value of the wrong representation. The
 bind frame checks that representation before making the value available. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {J : Sites} {hold : List Location}
   {Γ : Context} {result t u : ImpureType} {k : Code} {d : Decl} {f : Name}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
   {base : List Location} {γ σ : Locals a} {s next : State a} {c dst : Cut a}
@@ -170,7 +170,8 @@ theorem sendConstant {decl : LCNF.LetDecl .impure} {n : Nat}
   apply soon
   refine ⟨?_,?_⟩
   · simp only [KeptProducer,rhs]
-    refine ⟨⟨d,#[],[],tier,found,?_,?_⟩,fun _ => ⟨body,?_⟩⟩
+    refine ⟨namedArguments (vs := #[]) (used := []) (tier := tier) (loose := false) found ?_
+      nofun ?_,fun _ => ⟨body,?_⟩⟩
     · simp; rfl
     · rw [empty]; exact .nil
     intro v eq
@@ -186,7 +187,7 @@ theorem sendConstant {decl : LCNF.LetDecl .impure} {n : Nat}
     simp [runCode,evalLet,rhs,ty,need,Bind.bind,Except.bind,pure,Except.pure,Functor.map,Except.map] at run
     subst next
     rw [empty] at call
-    exact call saved (resumeConstant soft stack cont model eq res js repr tail) #[] rt .nil saved.loans
+    exact call saved (resumeConstant soft stack cont model eq res js repr tail) #[] rt (.inl .nil) saved.loans
 
 /-- Persistent annotations erase the RC instruction. Its share budget
 was allocated by the constant resume rule, where permanence is known. -/

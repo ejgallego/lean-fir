@@ -5,7 +5,7 @@ read set confers no share by itself. Moving it requires the exact parent,
 the matching index and an exclusive cell, and reserves the index once. -/
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler Reset
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
+variable {a : WordSize} {m : Module} {tier clo lax : Bool} {R : Assumptions a tier clo lax} {hold : List Location}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y z : FVarId} {t u result : ImpureType} {k : Code} {Γ Δ Θ : Context}
   {base fund : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
