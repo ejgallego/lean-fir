@@ -45,6 +45,7 @@ import FirTalos.Binary.LinkerClosureRead
 import FirTalos.Binary.LinkerAllocBlock
 import FirTalos.Binary.LinkerAllocCtor
 import FirTalos.Binary.LinkerPartialApply
+import FirTalos.Binary.LinkerPlaces
 import FirTalos.Binary.LinkerLiteral
 import FirTalos.Binary.LinkerBox
 import FirTalos.Binary.LinkerCacheSet
