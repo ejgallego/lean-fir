@@ -1,5 +1,6 @@
 import Fir.LeanIR.Spec.OwnershipUpdate
 import Fir.LeanIR.Spec.OwnershipWalk
+import Fir.LeanIR.Spec.OwnershipLoans
 import Fir.LeanIR.Spec.OwnershipFrame
 import Fir.LeanIR.Spec.OwnershipClosure
 
@@ -33,16 +34,18 @@ admits two shapes of Lean's output that the present checks reject: an erased
 value bound at type `tagged`, and a constant whose persistent retains do not
 follow its binding directly. `lax` admits a local object word as the argument
 of an erased or void parameter. `narrow` lets an arm of a case distinction use
-the representation of the value. A check that says nothing has none of these,
-so the present checks keep their text. -/
+the representation of the value. `loans` lets a field that was read stay
+borrowed as long as its parent is held. A check that says nothing has none of
+these, so the present checks keep their text. -/
 class Mode where
   closures : Bool
   applications : Bool
   wide : Bool := false
   lax : Bool := false
   narrow : Bool := false
+  loans : Bool := false
 
-instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false⟩
+instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false⟩
 
 /-- The declarations to be checked, each once. Bodies may call any of them. -/
 def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
@@ -853,7 +856,48 @@ private def loanStep : Code → Bool
   | .inc _ (_+1) _ false _ => true
   | _ => false
 
-/-- Follow a full sequence of field reads and retains. At a reset, try
+/-- An import that runs to its reply and lends nothing. -/
+private def leafImport (m : Module) (f : Name) : Bool :=
+  match m.program.findDecl? f with
+  | some d => !d.params.isEmpty && (m.metaOf f).initClass = .regular && (m.metaOf f).resultMode = .owned &&
+    (match d.value with | .extern attr => !isPanicCore f attr | _ => false) &&
+    (ImpureType.ofExpr? d.type).any fun t => !(t == .erased || t == .void)
+  | none => false
+
+/-- Further steps that keep the loans whose parents are still held. -/
+private def longStep (m : Module) : Code → Bool
+  | .let e _ =>
+    match e.value with
+    | .lit _ | .box .. => true
+    | .erased => ImpureType.ofExpr? e.type != some .tagged
+    | .ctor info _ => !info.isRef
+    | .fap f _ => leafImport m f
+    | _ => false
+  | .cases _ => true
+  | .dec _ 1 _ _ _ _ => true
+  | .inc _ _ _ true _ => true
+  | _ => false
+
+private theorem armSize {cs : LCNF.Cases .impure} {alt : LCNF.Alt .impure} (mem : alt ∈ cs.alts.toList) :
+    sizeOf alt.getCode < sizeOf (LCNF.Code.cases cs) := by
+  have sm := List.sizeOf_lt_of_mem mem
+  have lt : sizeOf alt.getCode < sizeOf alt := by cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+  rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts] <;> omega
+
+private def eachArm {σ : Type} {P : LCNF.Alt .impure → Prop} : (alts : List (LCNF.Alt .impure)) →
+    (∀ alt ∈ alts, Memo σ (P alt)) → Memo σ (∀ alt ∈ alts, P alt)
+  | [], _ => pure ⟨by simp⟩
+  | alt :: rest, check => do
+    let here ← check alt (by simp)
+    let more ← eachArm rest fun arm mem => check arm (by simp [mem])
+    return ⟨by
+      intro arm mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact here.down
+      · exact more.down arm mem⟩
+
+/-- Follow a full sequence of field reads and retains, and with `loans` also
+the steps that keep what the parents of the loans still hold. At a reset, try
 the correlated successors before falling back to the ordinary join rules. -/
 private def continueFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (ls : Fields.LoanState) (k : Code)
@@ -861,7 +905,7 @@ private def continueFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize
     (keep : Unit → Memo σ (WithFields tier a m names result J Γ ls k))
     (resume : Unit → Memo σ (Checked tier a m names result J (Fields.close ls.depth Γ) k)) :
     Memo σ (WithFields tier a m names result J Γ ls k) := do
-  if loanStep k then return ← keep ()
+  if loanStep k || mode.loans && longStep m k then return ← keep ()
   if k matches .jp .. then
     if let some proof ← attempt (keep ()) then return proof
   let tail ← resume ()
@@ -878,7 +922,7 @@ private def checkFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (
     let next := fun Δ loans => continueFields tier a m names result J Δ loans rest soft.down
       (fun _ => checkFields tier a m names result J Δ loans rest
         (fun Θ b _ => resume Θ b (by simp; omega)))
-      (fun _ => resume _ rest (by simp; omega))
+      (fun _ => resume _ rest (by simp <;> omega))
     let scalarView := fun (x : FVarId) (rhs : ScalarRead e x) => do
       let ⟨(_, _),use⟩ ← get (access .read x Γ) "read after move"
       match ht : t with
@@ -897,6 +941,52 @@ private def checkFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (
     | .uproj i x => scalarView x (.inl ⟨i,rhs⟩)
     | .sproj i off x => scalarView x (.inr (.inl ⟨i,off,rhs⟩))
     | .unbox x => scalarView x (.inr (.inr rhs))
+    | .lit l =>
+      let fit ← require (fits (literalType a l) t) "let representation"
+      let tail ← next (bind Γ e (literalType a l)) (ls.push e.fvarId)
+      return ⟨fun R calls => Fields.produce ty fit.down (literal_ok rhs) (tail.down R calls)⟩
+    | .erased =>
+      let fit ← require (fits .erased t) "let representation"
+      let tail ← next (bind Γ e .erased) (ls.push e.fvarId)
+      return ⟨fun R calls => Fields.produce ty fit.down (erased_ok rhs) (tail.down R calls)⟩
+    | .ctor info args =>
+      let ref ← require (info.isRef = false) "field effect"
+      let layout ← require (layoutFits a .leanC info) "constructor layout"
+      let size ← require (args.size = info.size) "constructor size"
+      let fit ← require (fits .tagged t) "let representation"
+      let tail ← next (bind Γ e .tagged) (ls.push e.fvarId)
+      return ⟨fun R calls => Fields.produce ty fit.down (enum_ok rhs ref.down layout.down size.down)
+        (tail.down R calls)⟩
+    | .box b x =>
+      let ⟨(v,_Δ),ev⟩ ← get (access .read x Γ) "box operand"
+      match v with
+      | .scalar st =>
+        let repr ← require (ImpureType.ofExpr? b = some (.scalar st)) "box representation"
+        let fit ← require (fits (boxType a st) t) "let representation"
+        let tail ← next (bind Γ e (boxType a st)) (ls.push e.fvarId)
+        return ⟨fun R calls => Fields.produce ty fit.down (box_ok rhs repr.down ev) (tail.down R calls)⟩
+      | _ => throw "box type"
+    | .fap f args =>
+      let ⟨d,found⟩ ← get (m.program.findDecl? f) "unknown callee"
+      let ⟨r,repr⟩ ← get (ImpureType.ofExpr? d.type) "callee type"
+      match kind : d.value with
+      | .code _ => throw "field effect"
+      | .extern attr =>
+        let _ ← require (f ∈ names) "unchecked callee"
+        let reg ← require ((m.metaOf f).initClass = .regular) "initializer"
+        let ne ← require (d.params.isEmpty = false) "nullary import"
+        let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
+        let leaf ← require (isPanicCore f attr = false) "panicCore"
+        let value ← require ((r == .erased || r == .void) = false) "void import"
+        let own ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
+        let free ← require ((tier || unconditioned a f (m.metaOf f).publicIO) = true) "typed primitive"
+        let fit ← require (edgeFits tier r t) "call representation"
+        let ⟨Δ,pass⟩ ← get (arguments Γ (callSignature tier d.params.toList) args.toList) "call arguments"
+        let Θ := Fields.refresh ls.depth ls.facts Δ
+        let kept ← require (held Θ d.params.toList args.toList) "loan across move"
+        let tail ← next (bind Θ e (boundType r t)) ((ls.keep Θ).push e.fvarId)
+        return ⟨fun R calls => Fields.ask found reg.down ne.down repr kind unique.down leaf.down value.down
+          own.down free.down rhs ty fit.down pass kept.down (tail.down R calls)⟩
     | _ => throw "field effect"
   | .inc x (n+1) check false rest =>
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
@@ -906,6 +996,36 @@ private def checkFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (
         (fun Θ b _ => resume Θ b (by simp; omega)))
       (fun _ => resume _ rest (by simp))
     return ⟨fun R calls => Fields.retain use valid.down (tail.down R calls)⟩
+  | .dec x 1 check false count rest =>
+    let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "release without ownership"
+    let valid ← require (rcType t check) "release representation"
+    let Θ := Fields.refresh ls.depth ls.facts Δ
+    let tail ← continueFields tier a m names result J Θ ls rest soft.down
+      (fun _ => checkFields tier a m names result J Θ ls rest
+        (fun Ξ b _ => resume Ξ b (by simp; omega)))
+      (fun _ => resume _ rest (by simp <;> omega))
+    return ⟨fun R calls => Fields.spend soft.down use valid.down (tail.down R calls)⟩
+  | .inc x n check true rest =>
+    let tail ← continueFields tier a m names result J Γ ls rest soft.down
+      (fun _ => checkFields tier a m names result J Γ ls rest
+        (fun Θ b _ => resume Θ b (by simp; omega)))
+      (fun _ => resume _ rest (by simp <;> omega))
+    return ⟨fun R calls => Fields.idle soft.down (.inl ⟨x,n,check,rfl⟩) (tail.down R calls)⟩
+  | .dec x 1 check true count rest =>
+    let tail ← continueFields tier a m names result J Γ ls rest soft.down
+      (fun _ => checkFields tier a m names result J Γ ls rest
+        (fun Θ b _ => resume Θ b (by simp; omega)))
+      (fun _ => resume _ rest (by simp <;> omega))
+    return ⟨fun R calls => Fields.idle soft.down (.inr ⟨x,check,count,rfl⟩) (tail.down R calls)⟩
+  | .cases cs =>
+    let ⟨(_, _),use⟩ ← get (access .read cs.discr Γ) "branch after move"
+    let arms ← eachArm cs.alts.toList fun alt mem =>
+      have lt : sizeOf alt.getCode < sizeOf (LCNF.Code.cases cs) := armSize mem
+      continueFields tier a m names result J (Γ.arm cs.discr alt) ls alt.getCode soft.down
+        (fun _ => checkFields tier a m names result J (Γ.arm cs.discr alt) ls alt.getCode
+          (fun Θ b h => resume Θ b (Nat.lt_trans h lt)))
+        (fun _ => resume _ alt.getCode lt)
+    return ⟨fun R calls => Fields.distinguish soft.down use fun alt mem => arms.down alt mem R calls⟩
   | .jp d (.let e (.cases cs)) =>
     have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.let e (.cases cs))) := by
       cases d; simp [LCNF.FunDecl.value]; omega
@@ -930,7 +1050,7 @@ private def checkFields {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (
     | _, _ => throw "reset signature"
   | _ => throw "field loan"
 termination_by sizeOf k
-decreasing_by all_goals simp <;> omega
+decreasing_by all_goals first | exact lt | (simp <;> omega)
 
 mutual
 def checkCode (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
@@ -1052,31 +1172,35 @@ def runCodeCheck (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names 
 
 /-- Check a body for a certificate with closures. The wider rules are tried
 first without the representation of case scrutinees and then with it. A narrower
-type can reject a body, so the first attempt keeps what it accepted. -/
+type can reject a body, so the first attempt keeps what it accepted. The last
+attempt also keeps the loans of fields beyond a sequence of reads. -/
 def runClosures (app wide lax : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (Γ : Context) (k : Code) :
-    CheckResult (Checked (mode := ⟨true,app,wide,lax,false⟩) true a m names result [] Γ k) :=
-  match runCodeCheck (mode := ⟨true,app,wide,lax,false⟩) true a m names result Γ k with
+    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false⟩) true a m names result [] Γ k) :=
+  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false⟩) true a m names result Γ k with
   | .ok proof => .ok proof
   | .error why =>
     if wide then
-      match runCodeCheck (mode := ⟨true,app,wide,lax,true⟩) true a m names result Γ k with
+      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false⟩) true a m names result Γ k with
       | .ok proof => .ok ⟨proof.down⟩
-      | .error why => .error why
+      | .error _ =>
+        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true⟩) true a m names result Γ k with
+        | .ok proof => .ok ⟨proof.down⟩
+        | .error why => .error why
     else .error why
 
-/-- The second attempt loses no body. -/
+/-- The further attempts lose no body. -/
 theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} {proof}
-    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false⟩) true a m names result Γ k = .ok proof) :
+    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false⟩) true a m names result Γ k = .ok proof) :
     runClosures app wide lax a m names result Γ k = .ok proof := by
   simp [runClosures,plain]
 
-/-- Without the wider rules there is no second attempt. -/
+/-- Without the wider rules there is no further attempt. -/
 theorem runClosures_plain {a : WordSize} {m : Module} {app lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} :
     runClosures app false lax a m names result Γ k =
-      runCodeCheck (mode := ⟨true,app,false,lax,false⟩) true a m names result Γ k := by
+      runCodeCheck (mode := ⟨true,app,false,lax,false,false⟩) true a m names result Γ k := by
   unfold runClosures
   split <;> simp_all
 
@@ -1474,7 +1598,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
   match kind : d.value with
   | .code k =>
     if all : d.params.toList.all (·.borrow) then
-      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
         return ⟨by
           intro d' t' found' ty'
           rw [found] at found'; cases found'
