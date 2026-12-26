@@ -240,7 +240,7 @@ theorem external_headroom {Ext : Name → Prop}
     (frugal : Frugal mod (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) src tgt)
     (grows : ExternalCallCursorGrow Ext (hostedServices.externals tgt))
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (regular : (mod.metaOf entry).initClass = .regular) :
+    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -298,7 +298,7 @@ theorem external_headroom {Ext : Name → Prop}
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   have body := entry_bounded_with_externals (init := initial) (tgt := tgt) h accepted link.empty
-    found regular isCode repr valid startH resolved row count bound admissible oracleRel frugal
+    found kind isCode repr valid startH resolved row count bound admissible oracleRel frugal
     smallSrc (noFail input valid) route
   have realRow := offset.symm ▸ row
   have growth : GrowingAt h.artifact.adapted.wasmModule hosts.env (hostedServices.externals tgt) :=

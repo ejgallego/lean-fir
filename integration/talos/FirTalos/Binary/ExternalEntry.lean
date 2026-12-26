@@ -2,12 +2,12 @@ import FirTalos.Binary.RuntimeHeadroomTail
 import FirTalos.Binary.RuntimeHeadroomGrowth
 import FirTalos.Binary.RuntimeHeadroomStore
 import FirTalos.Binary.RuntimeDecrementBridge
-import FirTalos.Binary.RuntimeHeadroomEntry
 import FirTalos.Binary.ExternalEntryBound
+import FirTalos.HostedSimpleGround
 import FirTalos.HostedVoidEntry
 
 /-!
-# Headroom for regular entries with resident private scalar imports
+# Headroom for regular and ground entries with resident private scalar imports
 
 The routed-entry argument uses related frugal oracles, source safety and
 the absence of defined failures. Growth is needed only on reachable stores. -/
@@ -28,12 +28,26 @@ open FirTalos.Binary.Endless
 open private routed_artN_facts routed_artN_cacheRows routed_artN_instanceImage
   routed_openStepObligations from FirTalos.HostedProtocolCold
 open private regular_row from FirTalos.HostedProtocolRegular
+open private ground_step from FirTalos.HostedSimpleGround
 open FirTalos.Binary.RuntimeDecrementBridge
 
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
   {hosts : FirTalos.Concrete.ResolvedHosts} {input : SourceInput}
-  {init : TargetInit} {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+  {init : TargetInit} {src inputSrc : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+
+/-- The initial offset can be smaller than the hosted heap base. In that
+case a zero reservation still fits and bounds the actual start. -/
+theorem reserve_of_base
+    (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
+      init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) :
+    ∃ extra, WithinReserve extra init.state.mem input.rt ∧
+      heapBase + floorBytes + extra < wordModulus := by
+  obtain ⟨base, fits, cursor⟩ := bound
+  have h : heapBase + floorBytes < wordModulus := by decide
+  refine ⟨base - heapBase, ?_, by omega⟩
+  unfold WithinReserve
+  omega
 
 def RoutedEntryGrowth
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -51,10 +65,10 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
     (accepted : Accepted mod entry)
     (empty : art.artifact.symbolic.initializers = #[])
     (found : mod.program.findDecl? entry = some decl)
-    (regular : (mod.metaOf entry).initClass = .regular)
+    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
-    (legal : LegalInput mod entry slots src HeapRel HostedAbiMatches abi input)
+    (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
     (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
@@ -80,7 +94,9 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
   obtain ⟨mid, adapted⟩ := adapt_routed_of_compiled art (accepted_start accepted).1 m n
     order.lowered order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
-  have uncached := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
+  have noSlots : cachedDeclarationNames mod.program = #[] := by
+    rw [← hostedArtifact_initializers_eq art.compiled, empty]
+  have uncached : entry ∉ cachedDeclarationNames mod.program := by simp [noSlots]
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
     regular_row art order adapted accepted uncached found code
   obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
@@ -92,43 +108,18 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have noSlots : cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq art.compiled, empty]
   have cache := rowsN.withSlotPolicy (by simp [noSlots])
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel true (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
     rw [tables]
     exact rel
-  let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
-  have initialSimState : Nonempty (SimStateRel mod entry before
-      (ClosureTables.ofModule before.symbolic) hosts hostedServices src tgt
-      (cachedDeclarationNames mod.program) none frame True input init am
-      (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
-      (.lists CallGuard.strict)) := by
-    by_cases hVoid : ty = .void
-    · subst ty
-      exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
-        (art := before) (hosts := hosts) (services := hostedServices)
-        (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-        accepted found regular code repr mem lowered translated rfl
-        legal.trace legal.args legal.owned world relN args cache imageN
-    · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
-        (art := before) (hosts := hosts) (services := hostedServices)
-        (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-        accepted found regular code repr hVoid mem lowered translated rfl
-        legal.trace legal.args legal.owned world relN args cache imageN
-  obtain ⟨st⟩ := initialSimState
   have frugalN : Frugal mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact frugal
   have oracleRelN : OracleRel mod (MemRel true (ClosureTables.ofModule n)) src tgt := by
     rw [tables]
     exact oracleRel
-  let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
-    (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-    art order order.lowered order.valid layout adapted accepted admissible resolvedN
-    legal.args legal.owned oracleRelN (fun _ => frugalN)
   obtain ⟨extra, budget, room⟩ := reserve_of_base (init := init) (input := input) bound
   let initial := entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init
   have initialFailure : initial.store.host.failure? = none := by
@@ -146,9 +137,60 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
     exact (marker_empty_in adapted resolvedN initialFailure i atTime).2.trans initialExternals
   have grow : GrowingAt mid.wasmModule hosts.env (hostedServices.externals tgt) :=
     growth (m := m) (n := n) (r := r) (mid := mid) order adapted resolved
-  have beforeBound := fun i => cursor_bound_external (art := before) (hosts := hosts)
-    (init := init) (initial := initial) accepted admissible resolvedN legal.trace
-    legal.args legal.owned steps grow externalState budget room small noDefinedFail i st
+  have beforeBound : ∀ i, Bounded (GenericTargetMachine.atTime
+      (returnMachine (readInstance before init) (hostedServices.trap tgt)
+        mid.wasmModule hosts.env) initial i) := by
+    rcases kind with regular | ground
+    · let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
+      have initialSimState : Nonempty (SimStateRel mod entry before
+          (ClosureTables.ofModule before.symbolic) hosts hostedServices src tgt
+          (cachedDeclarationNames mod.program) none frame True input init am
+          (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
+          (.lists CallGuard.strict)) := by
+        by_cases hVoid : ty = .void
+        · subst ty
+          exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
+            (art := before) (hosts := hosts) (services := hostedServices)
+            (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+            accepted found regular code repr mem lowered translated rfl
+            legal.trace legal.args legal.owned world relN args cache imageN
+        · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
+            (art := before) (hosts := hosts) (services := hostedServices)
+            (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+            accepted found regular code repr hVoid mem lowered translated rfl
+            legal.trace legal.args legal.owned world relN args cache imageN
+      obtain ⟨st⟩ := initialSimState
+      let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
+        (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
+        art order order.lowered order.valid layout adapted accepted admissible resolvedN
+        legal.args legal.owned oracleRelN (fun _ => frugalN)
+      intro i
+      refine cursor_bound_external (art := before) (hosts := hosts) (init := init) (initial := initial)
+        ?_
+        grow externalState budget room small noDefinedFail i st
+      intro state
+      obtain ⟨outcome⟩ := general_step before accepted admissible resolvedN
+        legal.args legal.owned steps state
+      exact ⟨.inl outcome⟩
+    · have nullary : decl.params = #[] := by
+        cases h : decl.params.isEmpty with
+        | true => simpa using h
+        | false =>
+          have bad := regular_of_nonempty_params accepted found h
+          rw [ground] at bad
+          cases bad
+      obtain ⟨st⟩ := mkInitialSimState_of_simpleGround (reuse := .lists CallGuard.strict)
+        (art := before) (hosts := hosts) (services := hostedServices)
+        (oracle := src) (tgt := tgt) (budgetGuard := True)
+        accepted found ground nullary code repr mem lowered translated rfl
+        legal.trace legal.args legal.owned world relN args cache imageN
+      let stepFn := ground_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
+        (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
+        art order order.lowered order.valid layout adapted accepted admissible resolvedN
+        legal.args legal.owned ground oracleRelN (fun _ => frugalN)
+      exact fun i => cursor_bound_external (art := before) (hosts := hosts) (init := init)
+        (initial := initial) stepFn
+        grow externalState budget room small noDefinedFail i st
   unfold initial at beforeBound
   rw [cacheEq, storeEq, initializeInstance_empty empty] at beforeBound
   have post : AdaptedLayout r.module Fir.Wasm.Symbol.spelling art.artifact.adapted := by

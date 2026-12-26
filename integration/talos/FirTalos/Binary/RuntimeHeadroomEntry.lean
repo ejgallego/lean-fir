@@ -1,10 +1,11 @@
+import FirTalos.Binary.ExternalEntry
 import FirTalos.Binary.RuntimeHeadroomTail
 import FirTalos.Binary.RuntimeHeadroomGrowth
 import FirTalos.Binary.RuntimeHeadroomStore
 import FirTalos.HostedVoidEntry
 
 /-!
-# Headroom for an initialized regular entry
+# Headroom for regular and simple ground entries
 
 The small source execution controls every cursor in the actual compiled
 host. The offset comes from the binary reservation and the source oracle
@@ -24,29 +25,16 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace FirTalos.TailCallRefinement FirTalos.ExportRoutingRefinement
 open FirTalos.HostedSteps
 
-open private routed_artN_facts routed_artN_cacheRows routed_artN_instanceImage
-  routed_openStepObligations from FirTalos.HostedProtocolCold
-open private regular_row from FirTalos.HostedProtocolRegular
+open private ClosedSource.Quiet ClosedSource.Quiet.mk ClosedSource.atTime from FirTalos.Binary.ClosedSource
 
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
   {hosts : FirTalos.Concrete.ResolvedHosts} {input : SourceInput}
   {init : TargetInit} {src oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
 
-/-- The initial offset can be smaller than the hosted heap base. In that
-case a zero reservation still fits and bounds the actual start. -/
-theorem reserve_of_base
-    (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
-      init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) :
-    ∃ extra, WithinReserve extra init.state.mem input.rt ∧
-      heapBase + floorBytes + extra < wordModulus := by
-  obtain ⟨base, fits, cursor⟩ := bound
-  have h : heapBase + floorBytes < wordModulus := by decide
-  refine ⟨base - heapBase, ?_, by omega⟩
-  unfold WithinReserve
-  omega
-
-set_option maxHeartbeats 1200000 in
+/-- No external requests are possible, so the fixed-host bound applies to
+the source oracle of the budget witness, even if the legal input was
+specified using a different oracle. -/
 theorem entry_bounded {postFn : Wasm.Function}
     {slots : List Name} {HeapRel : HeapRelation} {abi : HostedAbi}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -54,7 +42,7 @@ theorem entry_bounded {postFn : Wasm.Function}
     (accepted : Accepted mod entry)
     (empty : art.artifact.symbolic.initializers = #[])
     (found : mod.program.findDecl? entry = some decl)
-    (regular : (mod.metaOf entry).initClass = .regular)
+    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (legal : LegalInput mod entry slots src HeapRel HostedAbiMatches abi input)
@@ -72,85 +60,27 @@ theorem entry_bounded {postFn : Wasm.Function}
       (returnMachine (readInstance art.artifact init) (hostedServices.trap tgt)
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (entryStore art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
-  obtain ⟨m, n, r, order⟩ := reordered_of_compile art
-  obtain ⟨pre, layout⟩ := layout_of_checked m Fir.Wasm.Symbol.spelling order.valid
-  obtain ⟨mid, adapted⟩ :=
-    adapt_routed_of_compiled art (accepted_start accepted).1 m n order.lowered order.routed
-  let before : HostedArtifact := ⟨n, mid, adapted⟩
-  have uncached := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
-  obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
-    regular_row art order adapted accepted uncached found code
-  obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
-    routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
-      (hostedServices.externals tgt)
-  have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
-    rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
-  obtain ⟨world, am, rel, args⟩ := start
-  obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
-    (hostedServices.externals tgt)
-  have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have noSlots : cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq art.compiled, empty]
-  have cache := rowsN.withSlotPolicy (by simp [noSlots])
-  have imageN := routed_artN_instanceImage art order layout adapted image
-  have relN : StateRel (MemRel true (ClosureTables.ofModule before.symbolic))
-      am input.rt init.state input.base init.hostAddrs := by
-    rw [tables]
-    exact rel
-  let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
-  have initialSimState : Nonempty (SimStateRel mod entry before
-      (ClosureTables.ofModule before.symbolic) hosts hostedServices oracle tgt
-      (cachedDeclarationNames mod.program) none frame True input init am
-      (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
-      (.lists CallGuard.strict)) := by
-    by_cases hVoid : ty = .void
-    · subst ty
-      exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
-        (art := before) (hosts := hosts) (services := hostedServices)
-        (oracle := oracle) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-        accepted found regular code repr mem lowered translated rfl
-        legal.trace legal.args legal.owned world relN args cache imageN
-    · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
-        (art := before) (hosts := hosts) (services := hostedServices)
-        (oracle := oracle) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-        accepted found regular code repr hVoid mem lowered translated rfl
-        legal.trace legal.args legal.owned world relN args cache imageN
-  obtain ⟨st⟩ := initialSimState
-  let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
-    (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-    art order order.lowered order.valid layout adapted accepted admissible resolvedN
-    legal.args legal.owned (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
-    (fun _ req _ _ _ _ _ wf => (decls.no_request req wf).elim)
-  obtain ⟨extra, budget, room⟩ := reserve_of_base (init := init) (input := input) bound
-  have runtimeN : RuntimeOnly n := by
-    obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim
-    unfold RuntimeOnly at runtime
-    rw [order.output, moduleEq] at runtime
-    exact runtime
-  have beforeBound := fun i => cursor_bound decls accepted admissible resolvedN legal.trace
-    legal.args legal.owned steps (growing_of_runtime adapted resolvedN runtimeN) budget room small i st
-  change ∀ i, Bounded (GenericTargetMachine.atTime
-    (returnMachine (readInstance before init) (hostedServices.trap tgt) mid.wasmModule hosts.env)
-    (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init) i) at beforeBound
-  rw [cacheEq, storeEq, initializeInstance_empty empty] at beforeBound
-  have post : AdaptedLayout r.module Fir.Wasm.Symbol.spelling art.artifact.adapted := by
-    rw [← order.output]
-    exact layout_of_adapt art.artifact.adaptedFromSource
-  have rowsLayout := layout_of_adapt adapted
-  have align := adapt_eliminateDirectSelfCalls_of_layout order.elim rowsLayout post
-  have index := (List.getElem?_eq_some_iff.mp selected).1
-  rw [align.funcsLengthSrc] at index
-  have fn := Array.getElem?_eq_getElem index
-  obtain ⟨_, _, old, new, params, _, _, ar, _⟩ := align.funcAligned _ _ fn
-  cases Option.some.inj (old.symm.trans selected)
-  cases Option.some.inj (new.symm.trans row)
-  have sound : HostAritySound mid.wasmModule hosts.env :=
-    resolvedHosts_aritySound_of_imports (Tables.of_adapt adapted).imports resolvedN
-  have length : (init.args.toList.map fun c => physicalOfLane c.toLaneValue).length =
-      n.functions[art.exportSymbol.sourceIndex].params.size := by
-    simp only [List.length_map, Array.length_toList, ← ar, params]
-    exact arity
-  exact tail_bounded order.elim rowsLayout post fn old new hosts.env sound _ tgt _ init length beforeBound
+  refine entry_bounded_with_externals (init := init) (tgt := tgt) art accepted empty
+    found kind code repr legal start resolved row arity bound admissible
+    (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
+    (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim) small ?_ ?_
+  · intro n tr world why failure
+    have quiet : ClosedSource.Quiet input.rt.world (Spec.start mod entry input.args input.rt) :=
+      ClosedSource.Quiet.mk legal.trace rfl trivial (accepted_start accepted).2
+    have stop := ClosedSource.atTime (π := Spec.stickyRcPolicy .bits32) (oracle := oracle)
+      decls quiet n
+    rw [failure] at stop
+    exact stop
+  · intro m n r mid order adapted resolution
+    have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+      rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
+    have runtimeN : RuntimeOnly n := by
+      obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim
+      unfold RuntimeOnly at runtime
+      rw [order.output, moduleEq] at runtime
+      exact runtime
+    intro c trap i s t _ step
+    exact growing_of_runtime adapted resolvedN runtimeN step
 
 end FirTalos.Linking.Headroom
 
@@ -173,14 +103,14 @@ set_option maxHeartbeats 800000 in
 /-- Resource safety of all binary calls on a legal input within the binary
 headroom allowance. The small run may use a different source oracle. Runtime
 imports rule out external requests for either choice of oracle. -/
-theorem runtime_headroom
+theorem runtime_headroom_uncached
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (empty : artifact.artifact.source.initializers = #[])
     (runtime : RuntimeOnly artifact.artifact.source)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (regular : (mod.metaOf entry).initClass = .regular) :
+    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -217,7 +147,7 @@ theorem runtime_headroom
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   obtain ⟨bound, _, oracle, host, _, small⟩ := room
   have body := entry_bounded (init := initial) (tgt := tgt) h decls accepted link.empty
-    found regular isCode repr valid startH resolved row count bound host.admissible small runtimeH
+    found kind isCode repr valid startH resolved row count bound host.admissible small runtimeH
   have realRow := offset.symm ▸ row
   have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count
     (growing_of_runtime h.artifact.adaptedFromSource resolved runtimeH) body

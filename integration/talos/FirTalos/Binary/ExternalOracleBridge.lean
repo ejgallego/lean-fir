@@ -1,12 +1,12 @@
 import Fir.Compiler.PrimitiveHost
-import FirTalos.HostedVoidEntry
+import FirTalos.HostedSimpleGround
 
 /-!
 # Hosted contracts for private scalar externals
 
 Private external requests interpreted by `scalarPrimitives` are served by the
 same leaf table in the hosted machine.  This connects that concrete target
-oracle to the hosted regular contract theorem.
+oracle to the hosted regular and ground contract theorems.
 -/
 
 set_option autoImplicit false
@@ -198,5 +198,33 @@ theorem hostedMeetsContract_regular_with_externals
     (privateScalarLeaf_oracleRel
       (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees)
     (.inl regular)
+
+open private compiled_code_entry from FirTalos.HostedVoidEntry
+
+/-- Empty slots and a ground entry select the hosted ground protocol.
+The parameter list must be empty under the accepted metadata. -/
+theorem hostedMeetsContract_ground_with_externals
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (src : Spec.ExternalOracle .bits32)
+    (accepted : Accepted mod entry)
+    (empty : art.artifact.symbolic.initializers = #[])
+    (privateImports : PrivateScalarImports mod)
+    (noLeaf : ModuleScalarNoLeaf mod)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (agrees : Interprets mod scalarPrimitives src)
+    (ground : (mod.metaOf entry).initClass = .simpleGround) :
+    MeetsContract (hostedModelIn (.lists FirTalos.Concrete.CallGuard.strict) hostedServices)
+      art src (scalarExternalTarget mod) := by
+  obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
+  have nullary : d.params = #[] := by
+    cases emptyParams : d.params.isEmpty with
+    | true => simpa using emptyParams
+    | false =>
+      have reg := regular_of_nonempty_params accepted found emptyParams
+      rw [ground] at reg
+      cases reg
+  exact compiled_meetsContract_of_simpleGround art src (scalarExternalTarget mod) accepted
+    (noGround_of_empty art empty) admissible (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
+    found nullary ground code repr
 
 end FirTalos.Binary.ExternalOracleBridge

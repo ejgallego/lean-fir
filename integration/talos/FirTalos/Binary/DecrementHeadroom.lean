@@ -280,7 +280,7 @@ theorem runtime_headroom_front
   have arity := args.1.trans (binary_entry_arity compiled link artifact.exported ok)
   obtain ⟨bound, _, oracle, host, _, small⟩ := room
   have body := entry_bounded (init := initial) (tgt := tgt) h (rtPre.internal h)
-    accepted link.empty found regular isCode repr ok hostStart strict row
+    accepted link.empty found (.inl regular) isCode repr ok hostStart strict row
     (arity.trans params.symm) bound host.admissible small rtPre
   have transformed := front_bounded (pre := h.artifact) (post := post)
     (policy := policy) (rewritten := rewritten) (init := initial) (tgt := tgt)

@@ -1,3 +1,4 @@
+import FirTalos.Binary.GroundContract
 import FirTalos.Binary.DecrementHeadroom
 import FirTalos.Binary.DecrementHeadroomOperations
 import FirTalos.Binary.CoreHelperStays
@@ -11,10 +12,11 @@ boxes can call the allocator, so the placement proof follows the allocator
 and recycling helper through the linker plan. A partial application also
 carries two immediate arguments and uses both closure tables.
 
-`binaryMeetsContract_regular_placed` derives one layout and all installed
-operation specifications for the union of `NonAllocatingOps` and
-`AllocatingOps`. Successful linking establishes scratch-local disjointness
-at inline tag calls.
+`binaryMeetsContract_regular_or_ground_placed` derives one layout and all
+installed operations for regular and simple ground entries with empty
+initializer tables. Both entry kinds can use `NonAllocatingOps` and
+`AllocatingOps`. Linking establishes scratch-local disjointness at inline
+tag calls. This theorem requires unchanged checked decrements.
 
 `binary_regular_placed_front` uses the actual import indices after decrement
 specialization and the optional second tail pass. It gives headroom for
@@ -1754,9 +1756,9 @@ private theorem prepare_placed_ops {m : Fir.Wasm.Module}
   · exact .inr (.inr ⟨_, _, _, _, _, rfl⟩)
 
 /-- A single placement supplies both the layout and every installed operation
-for a regular entry, including one with an empty result signature.
+for a regular or ground entry, including one with an empty result signature.
 Deletion uses the recycling wrapper. The decrement case is the one-step operation. -/
-theorem binaryMeetsContract_regular_placed
+theorem binaryMeetsContract_regular_or_ground_placed
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -1767,7 +1769,7 @@ theorem binaryMeetsContract_regular_placed
       ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
-    (regular : (mod.metaOf entry).initClass = .regular) :
+    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround) :
     MeetsContract binaryModel artifact src tgt := by
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have rt : RuntimeOnly artifact.artifact.source := fun i hi =>
@@ -1799,15 +1801,39 @@ theorem binaryMeetsContract_regular_placed
   have layout : Layout (prepare artifact.artifact.source) artifact.artifact.linked c ρ :=
     FirTalos.Linker.layout_of_runtime_shape ok empty rt install front shape hUnchRef hFalls
   obtain ⟨rows, decoded, hDec⟩ := compileBinaryArtifact_decodes ok
-  refine binaryMeetsContract_regular_core artifact h accepted empty rt layout regular ?_
-  intro j l srcImp op q hit found key
-  obtain ⟨op', key', one⟩ := ops srcImp (Array.mem_of_getElem? found)
-  rw [key] at key'
-  cases key'
-  rcases one with plain | allocating
-  · exact coreOpSpec_of_nonAllocating_hit hDec rt non hit found key plain
-      (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt)
-  · exact allocating_coreOpSpec ok alloc allocating found key hit
+  have installed : ∀ j l srcImp op q,
+      (Linker.table (prepare artifact.artifact.source) artifact.artifact.linked c ρ).code j l q →
+      artifact.artifact.source.imports[l]? = some srcImp → srcImp.key = .runtime op →
+      CoreOpSpec artifact.artifact
+        ((Linker.table (prepare artifact.artifact.source) artifact.artifact.linked c ρ).shape j)
+        op q := by
+    intro j l srcImp op q hit found key
+    obtain ⟨op', key', one⟩ := ops srcImp (Array.mem_of_getElem? found)
+    rw [key] at key'
+    cases key'
+    rcases one with plain | allocating
+    · exact coreOpSpec_of_nonAllocating_hit hDec rt non hit found key plain
+        (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt)
+    · exact allocating_coreOpSpec ok alloc allocating found key hit
+  rcases kind with regular | ground
+  · exact binaryMeetsContract_regular_core artifact h accepted empty rt layout regular installed
+  · exact binaryMeetsContract_simpleGround_core artifact h accepted empty rt layout ground installed
+
+/-- Regular specialization of the placement theorem. -/
+theorem binaryMeetsContract_regular_placed
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (ops : ∀ i ∈ artifact.artifact.source.imports,
+      ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op))
+    (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
+      specializeCheckedDecrementFunction f = f)
+    (regular : (mod.metaOf entry).initClass = .regular) :
+    MeetsContract binaryModel artifact src tgt :=
+  binaryMeetsContract_regular_or_ground_placed artifact h accepted empty ops unchanged (.inl regular)
 
 open Fir.Wasm.Emit.ResidentAllocator (setFrontierName)
 open FirTalos.Binary.RuntimeDecrementBridge FirTalos.DecrementPass

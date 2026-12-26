@@ -71,6 +71,8 @@ theorem bounded_earlier_of_growingAt {i j : Nat} {externals : ConcreteExternalIm
       exact bounded_before_at (m := m) (env := env) (cache := cache) (tgt := tgt)
         (initial := initial) grow eq externalState later
 
+/-- Every reachable cursor fits if each simulation step preserves the reserve.
+The final cursor is preserved at both regular and unslotted returns. -/
 theorem cursor_bound_external
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {tgt : TargetOracle} {input : SourceInput} {init : TargetInit}
@@ -81,14 +83,9 @@ theorem cursor_bound_external
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap →
       Fir.Wasm.AbiKind → Prop}
     {extra : Nat} {externals : ConcreteExternalImpl}
-    (accepted : Accepted mod entry)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.symbolic = .ok hosts)
-    (trace : input.rt.trace = #[])
-    (args : Spec.EntryArgs mod entry input.args input.base)
-    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (steps : OpenStepObligations mod entry art tables hosts hostedServices oracle tgt
-      caches closureCands CustomFrame True input init am0 initial (.lists CallGuard.strict))
+    (stepFn : ∀ (st : SimStateRel mod entry art tables hosts hostedServices oracle tgt
+        caches closureCands CustomFrame True input init am0 initial (.lists CallGuard.strict)),
+      Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)))
     (grow : GrowingAt art.adapted.wasmModule hosts.env externals)
     (externalState : ∀ {i s},
       atTime (returnMachine (readInstance art init) (hostedServices.trap tgt)
@@ -117,23 +114,34 @@ theorem cursor_bound_external
   · exact bounded_earlier_of_growingAt (m := art.adapted.wasmModule) (env := hosts.env)
       (cache := readInstance art init) (tgt := tgt) (initial := initial)
       grow externalState done (by rw [st.targetAt]; exact fits)
-  obtain ⟨out⟩ := general_step art accepted admissible resolved args owned steps st
+  obtain ⟨out⟩ := stepFn st
   cases out with
-  | topReturn _ j _ _ _ _ _ _ _ _ _ _ _ _ _ cursor last =>
-    rcases le_total k j with le | le
+  | inl out =>
+    cases out with
+    | topReturn _ j _ _ _ _ _ _ _ _ _ _ _ _ _ cursor last =>
+      rcases le_total k j with le | le
+      · exact bounded_earlier_of_growingAt (m := art.adapted.wasmModule) (env := hosts.env)
+          (cache := readInstance art init) (tgt := tgt) (initial := initial)
+          grow externalState le (by rw [last]; exact lt_of_eq_of_lt cursor fits)
+      · rw [stopped last le]
+        exact lt_of_eq_of_lt cursor fits
+    | definedFail _ _ _ _ _ _ source _ _ => exact (noDefinedFail _ _ _ _ source).elim
+    | exhaustion _ _ _ noRoom _ _ _ _ =>
+      exact (noRoom trivial budget room (fun n s at_ => (small.2 n s at_).1)).elim
+    | sourceFault _ _ fault _ => exact (small.1 _ _ fault).elim
+    | sourceFaultAfter _ _ fault _ _ _ => exact (small.1 _ _ fault).elim
+    | next st' _ _ progress =>
+      exact cursor_bound_external stepFn grow
+        externalState budget room small noDefinedFail k st'
+  | inr groundReturn =>
+    rcases le_total k groundReturn.finalTime with le | le
     · exact bounded_earlier_of_growingAt (m := art.adapted.wasmModule) (env := hosts.env)
         (cache := readInstance art init) (tgt := tgt) (initial := initial)
-        grow externalState le (by rw [last]; exact lt_of_eq_of_lt cursor fits)
-    · rw [stopped last le]
-      exact lt_of_eq_of_lt cursor fits
-  | definedFail _ _ _ _ _ _ source _ _ => exact (noDefinedFail _ _ _ _ source).elim
-  | exhaustion _ _ _ noRoom _ _ _ _ =>
-    exact (noRoom trivial budget room (fun n s at_ => (small.2 n s at_).1)).elim
-  | sourceFault _ _ fault _ => exact (small.1 _ _ fault).elim
-  | sourceFaultAfter _ _ fault _ _ _ => exact (small.1 _ _ fault).elim
-  | next st' _ _ progress =>
-    exact cursor_bound_external accepted admissible resolved trace args owned steps grow
-      externalState budget room small noDefinedFail k st'
+        grow externalState le (by
+          rw [groundReturn.hTerm]
+          exact lt_of_eq_of_lt groundReturn.hCursor fits)
+    · rw [stopped groundReturn.hTerm le]
+      exact lt_of_eq_of_lt groundReturn.hCursor fits
 termination_by (k - st.time, sizeOf st.body)
 decreasing_by
   rcases progress with inc | sub

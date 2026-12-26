@@ -109,7 +109,7 @@ theorem binaryMeetsContract_regular_core
         op q) :
     MeetsContract binaryModel artifact src tgt := by
   refine ⟨binaryArtifactRefines_regular_core_all artifact h accepted empty runtime layout regular installed,
-    runtime_headroom artifact h accepted empty runtime layout regular ?_,
+    runtime_headroom_uncached artifact h accepted empty runtime layout (.inl regular) ?_,
     binaryModel_validCutIsReal artifact src tgt⟩
   intro same tables hosts resolved rows decoded d input init _ _
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1

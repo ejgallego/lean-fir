@@ -7,7 +7,7 @@ import FirTalos.Binary.ExternalPlacement
 import FirTalos.Binary.ExternalRuns
 
 /-!
-# Regular binary contracts with non-allocating private external primitives
+# Regular and simple ground binary contracts with non-allocating private external primitives
 
 The external implementation belongs to the run's initial store. A single
 placement accounts for every resident helper, with the same operations used
@@ -81,16 +81,17 @@ def ScalarWitnessAgreement
         q.publicIO = false → src q st.rt.heap st.rt.world = other q st.rt.heap st.rt.world
 
 set_option maxHeartbeats 1200000 in
-/-- All three binary contract clauses for valued or void regular entries.
+/-- All three binary contract clauses for regular and ground entries,
+including exports with no result lanes.
 The placement can mix core operations and the selected family of private
 scalar helpers. Successful handling is needed only for dispatched calls.
 The budget has a separate oracle, accounted for by `ScalarWitnessAgreement`. -/
-theorem binaryMeetsContract_regular_with_externals
+theorem binaryMeetsContract_regular_or_ground_with_externals
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (empty : artifact.artifact.source.initializers = #[])
-    (regular : (mod.metaOf entry).initClass = .regular)
+    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -120,13 +121,18 @@ theorem binaryMeetsContract_regular_with_externals
   obtain ⟨c, ρ, layout, external, runtime⟩ :=
     placed.resolve compiled empty imports noPanic fresh
   obtain ⟨link, _, _⟩ := EntryLink.compiled compiled h empty
-  have hosted := hostedMeetsContract_regular_with_externals h src accepted link.empty
-    privateImports noLeaf admissible agrees regular
+  have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
+      h src (scalarExternalTarget mod) := by
+    rcases kind with regular | ground
+    · exact hostedMeetsContract_regular_with_externals h src accepted link.empty
+        privateImports noLeaf admissible agrees regular
+    · exact hostedMeetsContract_ground_with_externals h src accepted link.empty
+        privateImports noLeaf admissible agrees ground
   refine ⟨binaryArtifactRefines_of_pinned artifact h accepted empty layout ?_ ?_ hosted.1,
     external_headroom artifact h accepted empty (supportedKeys imports) admissible
       (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
       (privateScalarLeaf_frugal privateImports agrees)
-      (hostedScalar_cursorGrow (mod := mod) nonallocating) layout regular ?_ ?_ ?_,
+      (hostedScalar_cursorGrow (mod := mod) nonallocating) layout kind ?_ ?_ ?_,
     binaryModel_validCutIsReal artifact src (scalarExternalTarget mod)⟩
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).1
@@ -141,5 +147,30 @@ theorem binaryMeetsContract_regular_with_externals
       (agreement input init legal start budget prims other hosts frugal small) small
   · intro same tables hosts resolved rows decoded d input init _ _
     exact (external.operations compiled imports runtime same tables resolved d init).2
+
+/-- Preserve the regular-entry interface for callers with that metadata. -/
+theorem binaryMeetsContract_regular_with_externals
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (privateImports : PrivateScalarImports mod)
+    (admissible : Spec.ExternalOracle.Admissible mod src)
+    (agrees : Interprets mod scalarPrimitives src)
+    (covered : ∀ f d, mod.program.findDecl? f = some d → ∀ attr, d.value = .extern attr → Ext f)
+    (nonallocating : Fir.Compiler.Primitives.ScalarExternalNoLeaf Ext)
+    (imports : ExternalImports Ext artifact.artifact.source)
+    (noPanic : ¬ Ext ResidentPanicReport.panicFunction.name)
+    (fresh : ∀ name, Ext name → ∀ f ∈ artifact.artifact.source.functions,
+      name ≠ BinaryNames.reference artifact.artifact.source f.name)
+    (placed : MixedPlacement Ext entries artifact.artifact h.artifact (scalarExternalTarget mod))
+    (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
+      (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
+      ScalarHandled mod src entry input)
+    (agreement : ScalarWitnessAgreement artifact src) :
+    MeetsContract binaryModel artifact src (scalarExternalTarget mod) :=
+  binaryMeetsContract_regular_or_ground_with_externals artifact h accepted empty (.inl regular)
+    privateImports admissible agrees covered nonallocating imports noPanic fresh placed handled agreement
 
 end FirTalos.Linking
