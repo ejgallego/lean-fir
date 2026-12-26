@@ -107,3 +107,4 @@ import FirTalos.Binary.ExternalWarmCompiled
 import FirTalos.Binary.ExternalWarmWords
 import FirTalos.Binary.ExternalWarmContract
 import FirTalos.Binary.ConstantsControlContract
+import FirTalos.Binary.ExternalWarmWordContract

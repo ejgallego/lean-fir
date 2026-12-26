@@ -33,6 +33,12 @@ Remote `origin/main` remains at `807f59ae0`.
 | Verso Blueprint sync & evaluation | Neon Worker 5 (`310e809e`) | `phase2/blueprint-v2-sync` | `blueprint/` ONLY — refresh chapters strictly from compiled `7237d511b` theorem statements, state open gaps plainly, run `make blueprint && make blueprint-targets`, update `Evaluation.lean`. |
 | Differential & V8/Chrome audit | Agy (`fir/neon_agy`) | `.worktrees/agy-val` | `bugs/`, `bugs/repro/` — 15-op differential & V8/Chrome audit. |
 
+Astra owns the operation-order repair in `phase2/routed-operation-validation`
+on the night-source worktree, including validation, its downstream proofs
+and the routing regression. Claude supplies the routed membership proof and
+owns the live closure guard in `Hosting.lean` and its call sites. Changes to
+exclusive closure recycling are still under design review.
+
 ## Cache and word contracts
 
 The emitter at `071aa7772` counts two globals per initializer.
@@ -53,15 +59,20 @@ layout and caller separation follow for core and cache imports.
 `mixed_cache_placement` at `85debde89` places cache operations, the
 persistent marker, core helpers and scalar rewrites on one linker table.
 The placement proof allows any number of initializers. The two operation
-families at `f1ac82836` support routed instances. For the mixed contract
-with private scalar imports the layout and simulation still need to compose.
+families at `f1ac82836` support routed instances. The layout at
+`5b5ff03b1` uses the same table for scalar helpers, runtime operations and
+cache writes on every initialization.
 
 For runtime imports alone, `binaryMeetsContract_constants` at `c55383713`
 combines refinement, headroom and real cuts. The compiled version uses
 `WarmImports.compiled` at `2607ec836` to derive table agreement. It requires
 accepted and requested input, both compilations, core or cache imports,
 unchanged checked decrements, and no ground entry or cached ground name.
-Concrete controls for these hypotheses are being checked separately.
+The control at `4f45ccd78` evaluates the premises for one program with
+object, scalar and dropped constants. It runs three entries cold and warm,
+and recovers a caller-supplied scalar. The proof uses an explicit successful
+check. A different declaration order still triggers the
+[hosted routing refusal](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md).
 
 The source lane at `e116a9644` adds
 `FirTalos.Linking.binaryMeetsContract_regular_or_ground_words`.
@@ -77,6 +88,16 @@ empty initialization, supported runtime imports, unchanged decrement
 specialization, `HelperFacts` and `Installs` for the emitted helpers.
 Concrete fixed-width placement remains open.
 The probe checks declarations and compilation separately.
+
+At `1597829e4`, `binaryMeetsContract_constants_words` combines refinement
+and headroom for regular and lazy entries with private word calls. The
+cache can start warm. The proof requires both compilations, an accepted
+requested entry, no ground entry or ground cache declaration, the private
+scalar oracle and declaration conditions, supported runtime operations,
+helper laws and installation, and unchanged checked decrements after
+local refinement on the routed module. It derives table agreement,
+placement, the initial state relation and both operation families.
+The runtime control above does not exercise private external calls.
 
 ## Simple ground entries
 
