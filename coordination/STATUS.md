@@ -17,13 +17,13 @@ Key Phase 1/2 documents:
 ## Active lanes (26 December, 04:05–16:00 CET window)
 
 The [proof strategy](../docs/proof-strategy.md) tracks the general simulation,
-Wasm passes, linking, and encoding. The private scalar integration at
-`d4a986d01` passed both full gates on Lean `v4.37.1` with Talos `80644390de`.
+Wasm passes, linking, and encoding. The import classification at
+`790489543` passed both full gates on Lean `v4.37.1` with Talos `80644390de`.
 Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/routed-operation-validation`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/mixed-checked-imports`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
 | Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/warm-store`, `phase2/routed-link`, `phase2/bound-constants`, `phase2/contract-constants-main` | Initial store relation, routed entry rows and bounds with constants. |
 | Joint placement | Astra | `.worktrees/night-source` | `Binary/External*.lean` and `CacheCore.lean`. Keep `core_cache_operationAt` general in the hosted and pre-link modules. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
@@ -77,8 +77,8 @@ unchanged checked decrements, and no ground entry or cached ground name.
 The control at `4f45ccd78` evaluates the premises for one program with
 object, scalar and dropped constants. It runs three entries cold and warm,
 and recovers a caller-supplied scalar. The proof uses an explicit successful
-check. A different declaration order still triggers the
-[hosted routing refusal](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md).
+check. Both declaration orders now pass the
+[routing regression](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md).
 
 The source lane at `e116a9644` adds
 `FirTalos.Linking.binaryMeetsContract_regular_or_ground_words`.
@@ -95,15 +95,17 @@ specialization, `HelperFacts` and `Installs` for the emitted helpers.
 Concrete fixed-width placement remains open.
 The probe checks declarations and compilation separately.
 
-At `1597829e4`, `binaryMeetsContract_constants_words` combines refinement
-and headroom for regular and lazy entries with private word calls. The
-cache can start warm. The proof requires both compilations, an accepted
-requested entry, no ground entry or ground cache declaration, the private
-scalar oracle and declaration conditions, supported runtime operations,
-helper laws and installation, and unchanged checked decrements after
-local refinement on the routed module. It derives table agreement,
-placement, the initial state relation and both operation families.
-The runtime control above does not exercise private external calls.
+The word contract at `808a80fda` covers all three entry classes with cold
+or caller-supplied caches. Only cached names have to be non-ground.
+`binaryMeetsContract_constants_words` needs unchanged checked decrements
+after refining the routed module. `binaryMeetsContract_words_of_imports`
+derives this from the absence of checked decrement imports and uses the
+standard scalar oracle. Both require acceptance, compilation to both
+backends, private word declarations, supported runtime operations,
+helper laws and installation. The linked control in
+`Binary/ExternalGroundControl.lean` calls private UInt32 addition. It
+returns 42 with an empty cache and with a supplied lazy slot of 85,
+preserving both cache states without heap growth.
 
 ## Simple ground entries
 
