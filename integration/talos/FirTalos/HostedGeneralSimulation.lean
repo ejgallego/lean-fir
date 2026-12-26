@@ -427,7 +427,7 @@ inductive GeneralFrameStackRel
       (callerCode : callerDecl.value = .code callerBody)
       (callerLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl =
         .ok (some callerFn))
-      (callerResults : callerFn.results = #[callerRetKind])
+      (callerResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
       (callerTailSub : SubCode tail callerBody)
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -541,7 +541,7 @@ structure SimStateRel
   declCode : decl.value = .code declBody
   /-- Keep the declaration that produced the local slots across calls and jumps. -/
   lowered : lowerDeclWithClosureCandidates mod.program caches closureCands decl = .ok (some fn)
-  results : fn.results = #[retKind]
+  results : resTy ≠ .void → fn.results = #[retKind]
   bodySub : SubCode body declBody
   checkCode : ∃ g, Spec.Check.code g body = .ok ()
   declTy : ImpureType.ofExpr? decl.type = some resTy
@@ -1323,6 +1323,45 @@ private theorem check_update_tail_gen {g : Spec.Check.Context} :
     obtain ⟨_, _, h⟩ := validator_bind_ok h; exact h
 
 /-! ## 6. General Single-Step Simulation Theorem (`general_step`) -/
+
+/-- A lowered, symbolically validated function cannot execute `.return x` when its
+source return type is `.void`: `.return x` lowers to `[.localGet x, .ret]`,
+whose `checkInstructions` proof forces `fn.results.size = 1`, whereas a `.void`
+declaration lowers with `fn.results = #[]`. -/
+theorem SimStateRel.return_not_void
+    {mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
+      budgetGuard input init am0 initial reuse}
+    (st : SimStateRel mod entry art tables hosts services oracle tgt
+      caches closureCands CustomFrame budgetGuard input init am0 initial reuse)
+    {x : FVarId} (hBody : st.body = .return x) :
+    st.resTy ≠ .void := by
+  intro hVoid
+  have hCode : st.code = [.localGet x, .ret] := return_compiled (hBody ▸ st.compiled)
+  have hVal := st.validated
+  rw [hCode] at hVal
+  simp only [checkInstructions, checkInstruction, Bind.bind, Except.bind, pure, Except.pure] at hVal
+  cases hLoc : (fnCheckContextWithLabels art.symbolic st.fn st.checkLabels).localKind? x with
+  | none => simp [hLoc, throw, throwThe, MonadExceptOf.throw] at hVal
+  | some kx =>
+      simp only [hLoc, Option.map_some, List.nil_append] at hVal
+      have hMatches : stackMatches [kx] st.fn.results.toList = true := by
+        cases hM : stackMatches [kx] st.fn.results.toList with
+        | true => rfl
+        | false =>
+            simp [hM, fnCheckContextWithLabels, fnCheckContext, validationContext,
+              throw, throwThe, MonadExceptOf.throw] at hVal
+      have hResEmpty : st.fn.results = #[] := by
+        obtain ⟨_, _, _, _, results, _, _, _, _, hRes, _, _, hFnRes, _, _⟩ :=
+          Fir.Compiler.Coverage.lowerDecl_code_success_fields st.declCode st.lowered
+        have hAbi : Fir.Wasm.abiKind? st.decl.type = .ok none := by
+          simpa [Fir.Wasm.impureTypeToAbiKind?] using
+            Fir.Wasm.abiKind?_eq_impureType_ofExpr? st.decl.type .void (hVoid ▸ st.declTy)
+        have hEff : Fir.Wasm.effectiveDeclarationResultKind? st.decl = none := by
+          simp [Fir.Wasm.effectiveDeclarationResultKind?, hAbi]
+        rw [hEff] at hRes
+        simp [Fir.Wasm.resultKinds, hAbi, Bind.bind, Except.bind, pure, Except.pure] at hRes
+        exact hFnRes.trans hRes
+      simp [hResEmpty, stackMatches] at hMatches
 
 /-- Progress, a source fault, a target cut or a final result for one reached
 state. The checker supplies representation facts along this same source run. -/
@@ -3722,7 +3761,7 @@ theorem general_step
                                         (st.curLabels ++ st.restWasm)
                                       resTy := calleeTy, retKind := calleeRetKind
                                       declMem := hCalleeMem, declCode := hCalleeVal
-                                      lowered := hEntry.lowered, results := hCalleeResEq
+                                      lowered := hEntry.lowered, results := fun _ => hCalleeResEq
                                       bodySub := .refl calleeBody
                                       checkCode := ⟨gCallee, hChkCallee⟩
                                       declTy := hCalleeTy, resEq := rfl, retSound := hCalleeRetSound

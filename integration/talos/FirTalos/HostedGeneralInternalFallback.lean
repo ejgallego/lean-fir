@@ -849,7 +849,7 @@ inductive ErasedBindFrameData
       (callerCode : callerDecl.value = .code callerBody)
       (callerLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl =
         .ok (some callerFn))
-      (callerResults : callerFn.results = #[callerRetKind])
+      (callerResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
       (callerTailSub : SubCode tail callerBody)
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -1111,8 +1111,8 @@ theorem erasedCall_enter_obligation
           (st.curLabels ++ st.restWasm)
         resTy := .erased, retKind := .erased
         declMem := hCalleeMem, declCode := hCalleeVal
-        lowered := hEntry.lowered, results := by
-          exact (lowerDeclWithClosureCandidates_results_of_type hCalleeVal hCalleeEr hEntry.lowered).2.1 rfl
+        lowered := hEntry.lowered, results := fun _ =>
+          (lowerDeclWithClosureCandidates_results_of_type hCalleeVal hCalleeEr hEntry.lowered).2.1 rfl
         bodySub := .refl calleeBody
         checkCode := ⟨gCallee, hChkCallee⟩
         declTy := hCalleeEr, resEq := rfl, retSound := hCalleeRetSound

@@ -2543,7 +2543,7 @@ theorem generalFrameV2_cacheTop_return
     Nonempty (GeneralStepOutcome st) := by
   obtain ⟨v, hGet, hVMatches⟩ := hRet
   obtain ⟨hNotReuse, hErTy, hNotVoid⟩ :=
-    lowerDecl_retKind_facts st.declCode st.declTy st.lowered st.results
+    lowerDecl_retKind_facts st.declCode st.declTy st.lowered (st.results (st.return_not_void hBody))
   have hAtRet1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (st.n + 1) =
       .inr ⟨.ret v, [.cache name], st.rt⟩ := by
@@ -2643,7 +2643,7 @@ theorem generalFrameV2_cacheBind_return
     (hCMem : callerDecl ∈ mod.program.decls)
     (hCCode : callerDecl.value = .code callerBody)
     (hCLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl = .ok (some callerFn))
-    (hCResults : callerFn.results = #[callerRetKind])
+    (hCResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
     (hCTailSub : SubCode tail callerBody)
     (hCCheck : ∃ g, Spec.Check.code g tail = .ok ())
     (hCDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -2679,7 +2679,7 @@ theorem generalFrameV2_cacheBind_return
     Nonempty (GeneralStepOutcome st) := by
   obtain ⟨v, hGet, hVMatches⟩ := hRet
   obtain ⟨hNotReuse, hErTy, hNotVoid⟩ :=
-    lowerDecl_retKind_facts st.declCode st.declTy st.lowered st.results
+    lowerDecl_retKind_facts st.declCode st.declTy st.lowered (st.results (st.return_not_void hBody))
   have hAtRet1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (st.n + 1) =
       .inr ⟨.ret v, .cache name :: .bind callerSc y letTy tail :: sRest, st.rt⟩ := by
@@ -2835,7 +2835,7 @@ theorem generalFrameV2_cacheNested_return
     (hCMem : callerDecl ∈ mod.program.decls)
     (hCCode : callerDecl.value = .code callerBody)
     (hCLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl = .ok (some callerFn))
-    (hCResults : callerFn.results = #[callerRetKind])
+    (hCResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
     (hCTailSub : SubCode tail callerBody)
     (hCCheck : ∃ g, Spec.Check.code g tail = .ok ())
     (hCDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -2871,7 +2871,7 @@ theorem generalFrameV2_cacheNested_return
     Nonempty (GeneralStepOutcome st) := by
   obtain ⟨v, hGet, hVMatches⟩ := hRet
   obtain ⟨hNotReuse, hErTy, hNotVoid⟩ :=
-    lowerDecl_retKind_facts st.declCode st.declTy st.lowered st.results
+    lowerDecl_retKind_facts st.declCode st.declTy st.lowered (st.results (st.return_not_void hBody))
   have hAtRet1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (st.n + 1) =
       .inr ⟨.ret v, .cache name :: .bind callerSc y letTy tail :: sRest, st.rt⟩ := by

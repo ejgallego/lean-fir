@@ -93,7 +93,8 @@ noncomputable def generalFrameV2_openStepObligations
         generalize hR : st.retKind = rk at hData ⊢
         cases hData
         rfl
-      have hResultsEr : st.fn.results = #[.erased] := by rw [st.results, hRetEr]
+      have hResultsEr : st.fn.results = #[.erased] := by
+        rw [st.results (st.return_not_void hBody), hRetEr]
       have hResEr : st.resTy = .erased :=
         sourceErased_of_loweredErasedResult st.declCode st.declTy st.lowered hResultsEr
       have hValErased : ∀ v, st.sc.get x = .ok v → v = .erased := by

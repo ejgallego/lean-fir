@@ -1822,7 +1822,7 @@ private theorem routed_coldCall_obligation
           .label 0 [] (.globalGet (2 * slot + 1) :: .localSet dest :: (last ++ st.outer)) ::
           (st.curLabels ++ st.restWasm)
         resTy := calleeTy, retKind := kind
-        declMem := hCalleeMem, declCode := calleeCode, lowered := hLowerDecl, results := hResults
+        declMem := hCalleeMem, declCode := calleeCode, lowered := hLowerDecl, results := fun _ => hResults
         bodySub := .refl calleeBody, checkCode := ⟨gCallee, hCalleeCheck⟩
         declTy := hCalleeTy, resEq := rfl, retSound := hRetSound
         compiled := hEvalCompiled, emitted := hEmitN, validated := hValN
@@ -1915,7 +1915,7 @@ private theorem routed_coldCall_obligation
           .label 0 [] (.globalGet (2 * slot + 1) :: .localSet dest :: (last ++ st.outer)) ::
           (st.curLabels ++ st.restWasm)
         resTy := calleeTy, retKind := kind
-        declMem := hCalleeMem, declCode := calleeCode, lowered := hLowerDecl, results := hResults
+        declMem := hCalleeMem, declCode := calleeCode, lowered := hLowerDecl, results := fun _ => hResults
         bodySub := .refl calleeBody, checkCode := ⟨gCallee, hCalleeCheck⟩
         declTy := hCalleeTy, resEq := rfl, retSound := hRetSound
         compiled := hEvalCompiled, emitted := hEmitN, validated := hValN
@@ -1957,7 +1957,8 @@ private theorem generalFrameV2_customFrameReturn_of_resolved
       generalize hA : st.am = am at hData ⊢
       generalize hR : st.retKind = rk at hData ⊢
       cases hData; rfl
-    have hResultsEr : st.fn.results = #[.erased] := by rw [st.results, hRetEr]
+    have hResultsEr : st.fn.results = #[.erased] := by
+      rw [st.results (st.return_not_void hBody), hRetEr]
     have hResEr : st.resTy = .erased :=
       sourceErased_of_loweredErasedResult st.declCode st.declTy st.lowered hResultsEr
     have hValErased : ∀ v, st.sc.get x = .ok v → v = .erased := by

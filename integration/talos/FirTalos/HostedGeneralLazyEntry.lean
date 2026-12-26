@@ -644,7 +644,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     declMem := hDeclMem
     declCode := declCode
     lowered := eval.lowered
-    results := hEvalResults
+    results := fun _ => hEvalResults
     bodySub := .refl body
     checkCode := hCheckBody
     declTy := declTy

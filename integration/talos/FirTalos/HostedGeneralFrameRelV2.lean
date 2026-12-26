@@ -1098,7 +1098,7 @@ inductive GeneralFrameV2
       (callerCode : callerDecl.value = .code callerBody)
       (callerLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl =
         .ok (some callerFn))
-      (callerResults : callerFn.results = #[callerRetKind])
+      (callerResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
       (callerTailSub : SubCode tail callerBody)
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -1171,7 +1171,7 @@ inductive GeneralFrameV2
       (callerCode : callerDecl.value = .code callerBody)
       (callerLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl =
         .ok (some callerFn))
-      (callerResults : callerFn.results = #[callerRetKind])
+      (callerResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
       (callerTailSub : SubCode tail callerBody)
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)
@@ -1234,7 +1234,7 @@ inductive GeneralFrameV2
       (callerCode : callerDecl.value = .code callerBody)
       (callerLowered : lowerDeclWithClosureCandidates mod.program caches closureCands callerDecl =
         .ok (some callerFn))
-      (callerResults : callerFn.results = #[callerRetKind])
+      (callerResults : callerResTy ≠ .void → callerFn.results = #[callerRetKind])
       (callerTailSub : SubCode tail callerBody)
       (callerCheck : ∃ g, Spec.Check.code g tail = .ok ())
       (callerDeclTy : ImpureType.ofExpr? callerDecl.type = some callerResTy)

@@ -243,7 +243,7 @@ theorem mkInitialSimState
       outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction
       curLabels := [], restWasm := []
       resTy := ty, retKind := retKind
-      declMem := hDeclMem, declCode := isCode, lowered := hLowerExport, results := hResults
+      declMem := hDeclMem, declCode := isCode, lowered := hLowerExport, results := fun _ => hResults
       bodySub := .refl body, checkCode := ⟨g0, hChk0⟩
       declTy := repr, resEq := rfl, retSound := hRetSound
       compiled := compiled, emitted := hEmitted, validated := hValFlow, nodup := hNodup

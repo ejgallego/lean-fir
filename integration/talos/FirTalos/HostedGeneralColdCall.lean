@@ -319,7 +319,7 @@ theorem generalFrameV2_coldCall
         .label 0 [] (.globalGet (2 * slot + 1) :: .localSet dest :: (last ++ st.outer)) ::
         (st.curLabels ++ st.restWasm)
       resTy := calleeTy, retKind := kind
-      declMem := hCalleeMem, declCode := calleeCode, lowered := e.lowered, results := hResults
+      declMem := hCalleeMem, declCode := calleeCode, lowered := e.lowered, results := fun _ => hResults
       bodySub := .refl calleeBody, checkCode := ⟨gCallee, hCalleeCheck⟩
       declTy := hCalleeTy, resEq := rfl, retSound := hRetSound
       compiled := calleeCompiled, emitted := e.emitted, validated := calleeValidated
