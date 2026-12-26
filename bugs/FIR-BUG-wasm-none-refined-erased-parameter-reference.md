@@ -8,7 +8,7 @@ phase: impure
 pass: none
 discovered-by: adversarial-review
 first-seen: 2026-12-26
-reproduction: none
+reproduction: bugs/repro/RefinedErasedParameter.lean
 regression: none
 ---
 
@@ -21,12 +21,20 @@ reference, the source value and the word 0 of the binary are not related.
 
 ## Minimal reproduction
 
-None yet. It was found by reading. Such a program needs a body that forwards an
-object parameter only to erased parameters, and Lean gives such a value an erased type.
+`bridge x y` releases `y` and passes `x` to a function whose parameter is erased.
+`entry p` captures `p` in a partial application of `bridge` and releases it. The
+fixture shows which checks accept this program. The leak itself has not been run. It
+also needs an application site that calls `apply_n`.
 
 ## Exact commands
 
-None yet. The row that passes 0 is made by `applyArgument` in `Fir/Wasm/Lower.lean`.
+With the build's `LEAN_PATH`:
+
+```sh
+lean bugs/repro/RefinedErasedParameter.lean
+```
+
+The row that passes 0 is made by `applyArgument` in `Fir/Wasm/Lower.lean`.
 
 ## Expected semantics
 
@@ -43,6 +51,10 @@ keeps the object. Before the apply functions the application had no row and trap
 
 The relation between closure captures (`Captures.slot`) does not hold in the
 state after the partial application, so the general proof needs an answer.
+
+`checkTier1Wide` rejects the fixture, and so do the stricter checks: an object
+local at an erased parameter fails with `call arguments`. Only `checkTier1Erased`
+accepts it.
 
 ## Semantic impact
 
@@ -64,7 +76,10 @@ None; the defect is in FIR.
 
 ## Resolution and regression
 
-Proposed: remove the classification. The word 0 is already a valid object word
-for an erased value, so a `tobject` parameter can keep its declared lane. This would
-also remove the compile errors for such arguments at named calls and the side
-conditions of `GeneralCoverage`.
+Open. For the wide check a lemma is enough: in a certified program no reachable
+function has a refined parameter.
+
+`checkTier1Erased` needs a change of the lowering: remove the classification, and
+pass the word 0 where argument and parameter disagree on being erased. The word 0 is
+already a valid object word for an erased value. The change reaches about 30 files.
+It does not remove the side conditions of `GeneralCoverage`, which have other causes.
