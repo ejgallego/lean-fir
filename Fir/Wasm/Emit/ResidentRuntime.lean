@@ -797,7 +797,7 @@ private def isClosureApplicationOperation : RuntimeOp → Bool
 
 private def installClosureApplicationGlobals (module : Module) :
     Module × ClosureApplicationGlobals :=
-  let base := module.cacheGlobalKinds.size + module.globals.size
+  let base := module.cacheGlobalCount + module.globals.size
   ({ module with globals := module.globals ++ closureApplicationGlobalDecls },
     { object := base, remaining := base + 1 })
 
@@ -809,7 +809,7 @@ private def existingClosureApplicationGlobals (module : Module) :
   unless module.globals.extract base module.globals.size ==
       closureApplicationGlobalDecls do
     throw .missingClosureApplicationGlobals
-  let physicalBase := module.cacheGlobalKinds.size + base
+  let physicalBase := module.cacheGlobalCount + base
   return { object := physicalBase, remaining := physicalBase + 1 }
 
 def closureProjectionCoordinate? : RuntimeOp → Option (Nat × AbiKind)

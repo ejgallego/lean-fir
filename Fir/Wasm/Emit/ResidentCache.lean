@@ -387,7 +387,7 @@ def internalizeCacheSets (module : Module) (validate : Bool := true) :
   let needsPersistentFloor := operations.any (retainedObjectCache module)
   let persistentFloorIndex :=
     if needsPersistentFloor then
-      some (module.cacheGlobalKinds.size + module.globals.size)
+      some (module.cacheGlobalCount + module.globals.size)
     else
       none
   let rewrites := operations.toList.zipIdx.map fun (operation, ordinal) =>

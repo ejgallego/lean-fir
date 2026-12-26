@@ -73,8 +73,8 @@ theorem prune_table {m n : Fir.Wasm.Module} {exports : Array Name}
       ∀ i, (old ≤ i → place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i = new + (i - old)) ∧
         (i < old → place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i < n.cacheGlobalKinds.size + n.globals.size →
           ∃ (k : Nat) (name : Name), m.initializers[i / 2]? = some name ∧ n.initializers[k]? = some name ∧
-            place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i = 2 * k + i % 2) ∧ old = m.cacheGlobalKinds.size ∧
-        new = (Fir.Wasm.Module.cacheGlobalKinds { m with functions := m.functions.filter fun f => live f.name, initializers := n.initializers }).size := by
+            place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i = 2 * k + i % 2) ∧ old = m.cacheGlobalCount ∧
+        new = n.cacheGlobalCount := by
   unfold ResidentDeadCode.pruneToExports ResidentDeadCode.prune at ok
   peel ok
   all_goals
@@ -109,25 +109,10 @@ theorem prune_ends {m n : Fir.Wasm.Module} {exports : Array Name}
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ (Full m → Full n → Places m n ρ) := by
   obtain ⟨live, names, at_, old, new, pruned, each⟩ := prune_table ok
   refine ⟨live, _, pruned, fun full full' => ?_⟩
-  have size : new = n.cacheGlobalKinds.size := by
-    rw [(each 0).2.2.2, full'.pairs]
-    refine Full.pairs (m := { m with functions := _, initializers := _ }) fun name mem => ?_
-    have mem : name ∈ n.initializers := mem
-    rw [pruned.initializers] at mem
-    obtain ⟨mem, alive⟩ := Array.mem_filter.mp mem
-    obtain ⟨s, found, some_⟩ := full name mem
-    refine ⟨s, ?_, some_⟩
-    rw [← found]
-    simp only [Fir.Wasm.Module.callSignature?, Array.find?_filter]
-    split
-    · rfl
-    · congr 2
-      funext f
-      by_cases same : f.name = name
-      · simp [same, alive]
-      · simp [same]
-  obtain ⟨_, _, rfl, _⟩ := each 0
-  exact ⟨fun i le => size ▸ (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
+  have size : new = n.cacheGlobalKinds.size := (each 0).2.2.2.trans full'.pairs.symm
+  have before : old = m.cacheGlobalKinds.size := (each 0).2.2.1.trans full.pairs.symm
+  subst size before
+  exact ⟨fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
 
 theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (full : Full m) (full' : Full n)
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ :=

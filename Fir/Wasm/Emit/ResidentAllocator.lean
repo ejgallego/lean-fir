@@ -541,7 +541,7 @@ def install (module : Module) (validate : Bool := true) : Except LinkError Modul
         module.functions.any (·.name == name) ||
         module.exports.contains name then
       throw (.reservedDeclaration name)
-  let frontierIndex := module.cacheGlobalKinds.size + module.globals.size
+  let frontierIndex := module.cacheGlobalCount + module.globals.size
   let result : Module := {
     module with
     functions := module.functions ++ functions frontierIndex

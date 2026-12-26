@@ -320,6 +320,19 @@ def Module.cacheGlobalKinds (module : Module) : Array AbiKind :=
     | none => kinds
 
 /--
+The number of lazy-cache globals that the linker counts on: a flag and a value
+for each initializer. The resident linker numbers its own globals from here.
+It reads modules between its steps, which are not validated, so it must not
+look up signatures as `cacheGlobalKinds` does. For a valid module the two agree
+(`Module.cacheGlobalKinds_size_of_validateModule`).
+
+An initializer need not be a function of the module. A nullary external that
+only unreachable code calls is an initializer and an import; pruning drops both.
+-/
+def Module.cacheGlobalCount (module : Module) : Nat :=
+  2 * module.initializers.size
+
+/--
 Physical global order is a shared ABI: lazy-cache flag/value pairs retain
 their historical prefix and resident-runtime globals follow in declaration
 order.
@@ -1393,6 +1406,39 @@ theorem initializerResultKind_of_validateModule
         exact signatureValid.2
       have resultPresent : 0 < signature.results.size := by omega
       exact ⟨signature.results[0], by simp [resultPresent]⟩
+
+/-- For a valid module the linker's count is the number of lazy-cache globals. -/
+theorem Module.cacheGlobalKinds_size_of_validateModule
+    {module : Module}
+    (validated : validateModule module = .ok ()) :
+    module.cacheGlobalKinds.size = module.cacheGlobalCount := by
+  have step : ∀ (names : List Lean.Name) (kinds : Array AbiKind),
+      (∀ name ∈ names, name ∈ module.initializers.toList) →
+      (names.foldl (fun kinds name =>
+        match module.callSignature? (.declaration name) with
+        | some signature =>
+            match signature.results[0]? with
+            | some result => (kinds.push .uint32).push result
+            | none => kinds
+        | none => kinds) kinds).size = kinds.size + 2 * names.length := by
+    intro names
+    induction names with
+    | nil => intro kinds _; simp
+    | cons name names ih =>
+      intro kinds inside
+      obtain ⟨kind, found⟩ :=
+        initializerResultKind_of_validateModule validated (inside name (by simp))
+      rw [List.foldl_cons, ih _ fun other mem => inside other (by simp [mem])]
+      cases signatureEq : module.callSignature? (.declaration name) with
+      | none => simp [signatureEq] at found
+      | some signature =>
+        have result : signature.results[0]? = some kind := by
+          simpa [signatureEq] using found
+        simp only [result, Array.size_push, List.length_cons]
+        omega
+  unfold Module.cacheGlobalKinds Module.cacheGlobalCount
+  rw [← Array.foldl_toList, step _ _ fun _ mem => mem]
+  simp
 
 /-! ### The module inputs to indexed function validation -/
 

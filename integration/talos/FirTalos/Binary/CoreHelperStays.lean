@@ -1084,7 +1084,7 @@ theorem allocator_has_alloc (m : Fir.Wasm.Module) :
   peel ok
   all_goals
     cases ok
-    exact ⟨m.cacheGlobalKinds.size + m.globals.size,
+    exact ⟨m.cacheGlobalCount + m.globals.size,
       Array.mem_append_right _ (by simp [ResidentAllocator.functions])⟩
 
 theorem alloc_step_has_alloc {m out : Fir.Wasm.Module} (ok : applyStep false .allocator m = .ok out) :

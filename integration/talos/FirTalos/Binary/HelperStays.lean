@@ -1927,7 +1927,7 @@ theorem allocator_new (m : Fir.Wasm.Module) :
   unfold ResidentAllocator.install
   simp only [Bool.false_eq_true, ite_false]
   post
-  all_goals exact ⟨m.cacheGlobalKinds.size + m.globals.size, Array.mem_append_right _ (by simp [ResidentAllocator.functions]),
+  all_goals exact ⟨m.cacheGlobalCount + m.globals.size, Array.mem_append_right _ (by simp [ResidentAllocator.functions]),
     Array.mem_append_right _ (by simp [ResidentAllocator.functions])⟩
 
 open ResidentRelease in

@@ -255,7 +255,7 @@ theorem pruneGraph (m : Fir.Wasm.Module) (exports : Array Name) (seen : List Nam
   obtain ⟨s, good, membership⟩ := reach _ (Std.HashSet.emptyWithCapacity _) (by simp)
   erw [good]
   simp only [imports, inits, Array.filter_empty, membership]
-  simp [Module.cacheGlobalKinds, recollect]
+  simp [Module.cacheGlobalCount, recollect]
   rw [remapFunctions_empty]
 
 private theorem arrayForM {α ε : Type} (fs : Array α) (f : α → Except ε PUnit) :

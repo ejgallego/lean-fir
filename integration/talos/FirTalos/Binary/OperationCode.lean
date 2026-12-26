@@ -460,7 +460,7 @@ theorem mapM_list {ε α β : Type} {φ : α → Except ε β} {xs : List α} {y
 /-- `Caches` in one module. The floor is the global that the step adds behind the others. -/
 def CachesAt (G : Maker) (D : RuntimeOp → Prop) (m : Fir.Wasm.Module) : Prop :=
   ∀ op, D op → ResidentCache.isCacheSet op = true → ∀ k floor f, (floor ≠ none → keepsObject op = true) →
-    (∀ x, floor = some x → x = m.cacheGlobalKinds.size + m.globals.size) → cacheSetFunction k op floor = .ok f →
+    (∀ x, floor = some x → x = m.cacheGlobalCount + m.globals.size) → cacheSetFunction k op floor = .ok f →
       G op [.call (.declaration f.name)] f
 
 theorem Caches.at {G : Maker} {D : RuntimeOp → Prop} (own : Caches G D) (m : Fir.Wasm.Module) : CachesAt G D m :=
@@ -473,7 +473,7 @@ theorem cache_stands {G : Maker} {D : RuntimeOp → Prop} {m : Fir.Wasm.Module} 
     (mark : (ops.filter ResidentCache.isCacheSet).any keepsObject = true → ∃ g ∈ a, g.name = markPersistentName)
     (frontier : (ops.filter ResidentCache.isCacheSet).any keepsObject = true → ∃ g ∈ a, g.name = ResidentAllocator.frontierName)
     (floors : ∀ op, floor op ≠ none → keepsObject op = true)
-    (index : ∀ op x, floor op = some x → x = m.cacheGlobalKinds.size + m.globals.size) {op : RuntimeOp} (inside : D op) :
+    (index : ∀ op x, floor op = some x → x = m.cacheGlobalCount + m.globals.size) {op : RuntimeOp} (inside : D op) :
     Stands G a op (cacheCode ((ops.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2)) (.runtime op)) := by
   simp only [cacheCode]
   rw [rewriteInstruction]
@@ -549,7 +549,7 @@ theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Was
         (m.runtimeOperations.filter ResidentCache.isCacheSet).toList.zipIdx.mapM (fun x => cacheSetFunction x.2 x.1 (floor x.1)) = .ok t →
         ¬((m.runtimeOperations.filter ResidentCache.isCacheSet).any q && !m.functions.any (·.name == ResidentAllocator.frontierName)) = true →
         ((m.runtimeOperations.filter ResidentCache.isCacheSet).any q = true → ∃ g ∈ p, g.name = markPersistentName) →
-        (∀ o, floor o ≠ none → keepsObject o = true) → (∀ o x, floor o = some x → x = m.cacheGlobalKinds.size + m.globals.size) → ∀ op, D op →
+        (∀ o, floor o ≠ none → keepsObject o = true) → (∀ o x, floor o = some x → x = m.cacheGlobalCount + m.globals.size) → ∀ op, D op →
         Stands G (m.functions.map (rewriteFunction ((m.runtimeOperations.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2))) ++ p ++ t.toArray)
           op (cacheCode ((m.runtimeOperations.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2)) (.runtime op)) := by
       intro q t p floor is made front mark floors index op inside
@@ -592,8 +592,8 @@ theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Was
       split at some_
       · next kept => exact retained_object kept
       · exact absurd rfl some_
-    have index : ∀ (x : Option Nat), (∀ y, x = some y → y = m.cacheGlobalKinds.size + m.globals.size) →
-        ∀ o y, (if retainedObjectCache m o = true then x else none) = some y → y = m.cacheGlobalKinds.size + m.globals.size := by
+    have index : ∀ (x : Option Nat), (∀ y, x = some y → y = m.cacheGlobalCount + m.globals.size) →
+        ∀ o y, (if retainedObjectCache m o = true then x else none) = some y → y = m.cacheGlobalCount + m.globals.size := by
       intro x fine o y eq
       split at eq
       · exact fine y eq

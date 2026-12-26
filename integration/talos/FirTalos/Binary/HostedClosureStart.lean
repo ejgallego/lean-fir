@@ -1715,10 +1715,10 @@ private theorem pruneToExports_cacheFree_shape {m n : Fir.Wasm.Module} {exports 
   rw [Array.toList_filter] at hRem
   dsimp only at hRem
   have hCache0 : ∀ (fs : Array Fir.Wasm.Function) (is : Array Name), is = #[] →
-      ({ m with functions := fs, exports := exports, initializers := is } : Fir.Wasm.Module).cacheGlobalKinds.size = 0 := by
-    intro fs is his; simp [Fir.Wasm.Module.cacheGlobalKinds, his]
-  have hOldCache : ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalKinds.size = 0 := by
-    simp [Fir.Wasm.Module.cacheGlobalKinds, hInit]
+      ({ m with functions := fs, exports := exports, initializers := is } : Fir.Wasm.Module).cacheGlobalCount = 0 := by
+    intro fs is his; simp [Fir.Wasm.Module.cacheGlobalCount, his]
+  have hOldCache : ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalCount = 0 := by
+    simp [Fir.Wasm.Module.cacheGlobalCount, hInit]
   have hNewInit : ∀ (p : Name → Bool), m.initializers.filter p = #[] := by
     intro p; simp [hInit]
   simp only [hOldCache, hCache0 _ _ (hNewInit _), hPlaceId, hMapId] at hRem
@@ -2150,8 +2150,8 @@ private theorem compileBinaryArtifact_cacheFree_core
         have hPos : 0 < (pCProj.runtimeOperations.filter isClosureMatch).size :=
           Array.size_pos_of_mem hMemF
         simp [Array.isEmpty, Nat.ne_of_gt hPos]
-      have hCPCache : pCProj.cacheGlobalKinds = #[] := by
-        simp [Fir.Wasm.Module.cacheGlobalKinds, hCPInit]
+      have hCPCache : pCProj.cacheGlobalCount = 0 := by
+        simp [Fir.Wasm.Module.cacheGlobalCount, hCPInit]
       have hExistGlobs : existingClosureApplicationGlobals pCProj =
           .ok (ClosureApplicationGlobals.mk 1 2) := by
         unfold existingClosureApplicationGlobals

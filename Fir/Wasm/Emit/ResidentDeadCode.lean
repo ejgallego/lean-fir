@@ -139,9 +139,9 @@ def prune (module : Module) (validate : Bool := true) : Except PruneError Module
   let newInitializerIndices := initializers.zipIdx.foldl
     (init := Std.HashMap.emptyWithCapacity initializers.size)
     fun indices (name, index) => indices.insert name index
-  let oldCacheSize := module.cacheGlobalKinds.size
+  let oldCacheSize := module.cacheGlobalCount
   let shape : Module := { module with functions, initializers }
-  let newCacheSize := shape.cacheGlobalKinds.size
+  let newCacheSize := shape.cacheGlobalCount
   let functions ← functions.mapM <|
     remapFunction module.initializers newInitializerIndices oldCacheSize newCacheSize
   let runtimeOperations := Fir.Wasm.collectRuntimeOps functions

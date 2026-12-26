@@ -1814,8 +1814,8 @@ private theorem applySteps_preCache_spec
           simp only [Bool.false_eq_true, ite_false]
           post
           all_goals
-            have hIdx : m.cacheGlobalKinds.size + m.globals.size = 0 := by
-              simp [Fir.Wasm.Module.cacheGlobalKinds, hInit, hGlob]
+            have hIdx : m.cacheGlobalCount + m.globals.size = 0 := by
+              simp [Fir.Wasm.Module.cacheGlobalCount, hInit, hGlob]
             rw [hIdx]
             exact ⟨Array.mem_append.mpr (.inr (by simp [ResidentAllocator.functions])),
               Array.mem_append.mpr (.inr (by simp [ResidentAllocator.functions])),
@@ -2524,21 +2524,21 @@ private theorem pruneToExports_preserves_pure
     post
     all_goals
       rename_i reach hReach _ hMapM
-      have hOld : ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalKinds.size = 0 := by
-        simp [Fir.Wasm.Module.cacheGlobalKinds, hInit]
+      have hOld : ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalCount = 0 := by
+        simp [Fir.Wasm.Module.cacheGlobalCount, hInit]
       have hInitF : m.initializers.filter reach.contains = #[] := by
         simp [hInit]
       have hNew : ({ m with
           functions := m.functions.filter (fun fn => reach.contains fn.name)
           exports := exports
-          initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalKinds.size = 0 := by
-        simp [Fir.Wasm.Module.cacheGlobalKinds, hInitF]
+          initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalCount = 0 := by
+        simp [Fir.Wasm.Module.cacheGlobalCount, hInitF]
       have hRemapId : ∀ (idxMap : Std.HashMap Name Nat) f, remapFunction m.initializers idxMap
-          ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalKinds.size
+          ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalCount
           ({ m with
             functions := m.functions.filter (fun fn => reach.contains fn.name)
             exports := exports
-            initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalKinds.size
+            initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalCount
           f = .ok f := by
         intro idxMap f
         rw [hOld, hNew]
@@ -2546,21 +2546,21 @@ private theorem pruneToExports_preserves_pure
       have hMapEq : ∀ (idxMap : Std.HashMap Name Nat),
           (m.functions.filter (fun fn => reach.contains fn.name)).mapM
           (remapFunction m.initializers idxMap
-            ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalKinds.size
+            ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalCount
             ({ m with
               functions := m.functions.filter (fun fn => reach.contains fn.name)
               exports := exports
-              initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalKinds.size) =
+              initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalCount) =
           .ok (m.functions.filter (fun fn => reach.contains fn.name)) := by
         intro idxMap
         rw [Array.mapM_eq_mapM_toList]
         have hL : ∀ (xs : List Fir.Wasm.Function),
             xs.mapM (remapFunction m.initializers idxMap
-              ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalKinds.size
+              ({ m with exports := exports } : Fir.Wasm.Module).cacheGlobalCount
               ({ m with
                 functions := m.functions.filter (fun fn => reach.contains fn.name)
                 exports := exports
-                initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalKinds.size) =
+                initializers := m.initializers.filter reach.contains } : Fir.Wasm.Module).cacheGlobalCount) =
             .ok xs := by
           intro xs
           induction xs with
