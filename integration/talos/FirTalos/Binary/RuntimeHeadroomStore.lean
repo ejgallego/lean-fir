@@ -298,12 +298,12 @@ open private no_slots from FirTalos.Binary.HostedInstanceRuns
 /-- Success-only version of the resident operation table. Use the ordinary
 allocation invariant for the heap update, discharging its failure branch
 from the cursor bound and the decoded memory capacity. -/
-def RoomOperations (art : BinaryArtifact) (hosted : HostedArtifact)
+def RoomOperationsAt (before : Linker.Mod) (art : BinaryArtifact) (hosted : HostedArtifact)
     (code : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function)
     (hosts : FirTalos.Concrete.ResolvedHosts) (init : TargetInit) : Prop :=
     let n := translated art.linked rows
     let m := hosted.adapted.wasmModule
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let start := linkedReportFinish art.linked
     let R := fun g => RoomStore n T start g init.world (closureDispatch hosted.symbolic)
       (closureDescriptors hosted.symbolic)
@@ -315,10 +315,86 @@ def RoomOperations (art : BinaryArtifact) (hosted : HostedArtifact)
         Operation m n (boundedEnv hosts.env) (R g) (shows (observer n [] init))
           (fun _ => False) (fun _ => False) (T.shape j) l q
 
+/-- Specialization to the prepared source without further rewrites. -/
+def RoomOperations (art : BinaryArtifact) (hosted : HostedArtifact)
+    (code : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function)
+    (hosts : FirTalos.Concrete.ResolvedHosts) (init : TargetInit) : Prop :=
+  RoomOperationsAt (prepare art.source) art hosted code ρ rows hosts init
+
 variable {entry : Name} {entries : Array Name} {program : ImpureProgram}
   {art : BinaryArtifact} {hosted : HostedArtifact} {sym : HostedExport}
   {code : Linker.Code} {ρ : Nat → Nat} {tgt : TargetOracle} {init : TargetInit}
   {rows : List Wasm.Function} {decoded : Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+
+/-- Use the original caller store and cache projection after a change of
+import indices. Only the closure tables and initial global values enter
+the linker's initial-state relation. -/
+theorem binary_excludes_at {before : Linker.Mod} {origin : HostedArtifact}
+    {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32} {am : AddrMap}
+    {k : Nat} {f : Wasm.Function} {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (related : BinaryBlocks art blocks heap init.state.mem am)
+    (slots : (origin.adapted.wasmModule.initialStore : Wasm.Store Host).globals.globals = [])
+    (dispatch : closureDispatch origin.symbolic = closureDispatch hosted.symbolic)
+    (descriptors : closureDescriptors origin.symbolic = closureDescriptors hosted.symbolic)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams)
+    (ops : RoomOperationsAt before art hosted code ρ rows hosts init)
+    (noSlots : binarySlots art = []) :
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table before art.linked code ρ
+    let input := binaryHostedInit art rows blocks init
+    let initial := entryStore origin input (hostedServices.externals tgt)
+    T.kept k →
+    (∀ i, Bounded (atTime
+      (returnMachine (readInstance origin input) (hostedServices.trap tgt) m hosts.env)
+      (hostedCall k initial init) i)) →
+    binaryRuns tgt art (T.func k) init out →
+    ∀ tr w ev, out ≠ .exhausted tr w ev := by
+  intro m T input initial kept bound run
+  let n := translated art.linked rows
+  let start := linkedReportFinish art.linked
+  have initialSlots : initial.globals.globals = [] := slots
+  obtain ⟨g, startG, rel⟩ := compiled_hostedStoreRel_start (a₀ := initial)
+    (dispatch := closureDispatch hosted.symbolic) (descriptors := closureDescriptors hosted.symbolic)
+    (observe := hostedServices.observe tgt) (T := T) (init := init) compiled d related
+    rfl rfl rfl dispatch descriptors rfl (by simp [initialSlots]) (by simp [initialSlots])
+    (by simp [initialSlots])
+  obtain ⟨_, setter, base⟩ := Linker.compiled_frontierSetter compiled d
+  obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
+  have ready := roomStore_of_hostedStoreRel rel
+    (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related)
+    used flag
+  have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
+  have desc : reportDescriptor decoded = reportDescriptor n := (binary_transport_step d).2.1
+  have first : heapBase ≤ (reportDescriptor n).start := by
+    rw [← desc, (reportDescriptor_eq_linked d).1]
+    exact linkedReportStart_ge_heapBase _
+  have last : (reportDescriptor n).finish ≤ start := by
+    rw [← desc, (reportDescriptor_eq_linked d).2]
+  have header : Fir.Wasm.Emit.ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength := by
+    rw [(reportDescriptor_translated_eq d base.data).2.1]
+    decide
+  have linked := Linker.linked_of_layout layout beforeRows (rows_of_decoded d)
+    (ops g startG roomReading (roomWriting rel.startBase first header last fits)
+      (roomAllocating rel.startBase first header last fits)) roomGlobalGet roomGlobalSet
+  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
+    (cache := readInstance origin input) (fallback := hostedServices.trap tgt)
+    (art := hosted) resolved localFn row (by simp [binaryEntryArgs, args])
+  refine bounded_no_exhaust (hosted := hosted) (tgt := tgt) (cache := readInstance origin input)
+    (o := observer n [] init) resolved linked (translated_emitted d)
+    (hostedCall_related localFn kept ready init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
+    (noSlots ▸ (binaryRuns_eq_translated d tgt _ init out).mp run)
+  · intro a b r
+    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r header last
+    simp [observer, clear]
+  · intro a b vs tr w ev r
+    exact roomReturned_ne_exhausted r header last vs tr w ev
 
 /-- A bounded hosted run excludes exhaustion of the binary run.
 
@@ -347,44 +423,8 @@ theorem binary_excludes {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32}
       (returnMachine (readInstance hosted input) (hostedServices.trap tgt) m hosts.env)
       (hostedCall sym.functionIndex initial init) i)) →
     binaryRuns tgt art (T.func sym.functionIndex) init out →
-    ∀ tr w ev, out ≠ .exhausted tr w ev := by
-  intro m T input initial kept bound run
-  let n := translated art.linked rows
-  let start := linkedReportFinish art.linked
-  have slots : initial.globals.globals = [] := no_slots link
-  obtain ⟨g, startG, rel⟩ := compiled_hostedStoreRel_start (a₀ := initial)
-    (dispatch := closureDispatch hosted.symbolic) (descriptors := closureDescriptors hosted.symbolic)
-    (observe := hostedServices.observe tgt) (T := T) (init := init) compiled d related
-    rfl rfl rfl rfl rfl rfl (by simp [slots]) (by simp [slots]) (by simp [slots])
-  obtain ⟨_, setter, base⟩ := Linker.compiled_frontierSetter compiled d
-  obtain ⟨used, flag⟩ := binaryInitialStore_reportHeader (init := init) d setter base.data base.memory related
-  have ready := roomStore_of_hostedStoreRel rel
-    (binaryInitialStore_roomCap (init := init) d setter base.data base.memory related)
-    used flag
-  have fits : start ≤ UInt32.size := rel.startLe.trans (Nat.le_of_lt rel.store.lists.fits)
-  have desc : reportDescriptor decoded = reportDescriptor n := (binary_transport_step d).2.1
-  have first : heapBase ≤ (reportDescriptor n).start := by
-    rw [← desc, (reportDescriptor_eq_linked d).1]
-    exact linkedReportStart_ge_heapBase _
-  have last : (reportDescriptor n).finish ≤ start := by
-    rw [← desc, (reportDescriptor_eq_linked d).2]
-  have header : Fir.Wasm.Emit.ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength := by
-    rw [(reportDescriptor_translated_eq d base.data).2.1]
-    decide
-  have linked := Linker.linked_of_layout layout link.rows (rows_of_decoded d)
-    (ops g startG roomReading (roomWriting rel.startBase first header last fits)
-      (roomAllocating rel.startBase first header last fits)) roomGlobalGet roomGlobalSet
-  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
-    (cache := readInstance hosted input) (fallback := hostedServices.trap tgt)
-    (art := hosted) resolved localFn row (by simp [binaryEntryArgs, args])
-  refine bounded_no_exhaust (hosted := hosted) (tgt := tgt) (cache := readInstance hosted input)
-    (o := observer n [] init) resolved linked (translated_emitted d)
-    (hostedCall_related localFn kept ready init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
-    (noSlots ▸ (binaryRuns_eq_translated d tgt _ init out).mp run)
-  · intro a b r
-    have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r header last
-    simp [observer, clear]
-  · intro a b vs tr w ev r
-    exact roomReturned_ne_exhausted r header last vs tr w ev
+    ∀ tr w ev, out ≠ .exhausted tr w ev :=
+  binary_excludes_at (origin := hosted) (hosted := hosted) (init := init) (tgt := tgt)
+    compiled d link.rows layout resolved related (no_slots link) rfl rfl localFn row args ops noSlots
 
 end FirTalos.Linking.Headroom
