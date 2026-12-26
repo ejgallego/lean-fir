@@ -1,4 +1,5 @@
 import Fir.Compiler.HeapPartialApply
+import Fir.Wasm.LoweredCalls
 import FirTalos.Binary.RoutedOperationSet
 
 /-!
@@ -6,7 +7,7 @@ import FirTalos.Binary.RoutedOperationSet
 
 The heap relation says that a closure has a descriptor which the module packs for its function. This file reads the
 code that lowering emits. A source partial application packs the kinds of its arguments, and a row of a closure
-application packs a prefix of the parameter kinds. Both fit the parameters of a declaration of the program.
+application or of an apply function packs a prefix of the parameter kinds. Both fit the parameters of a declaration of the program.
 -/
 
 set_option autoImplicit false
@@ -376,35 +377,85 @@ private theorem candidate_packs {x y : FVarId} {k : AbiKind} {code : List Instru
     · cases ok
       exact ⟨matcher, fields.append (.cons (.call trivial) (.flat (by simp [targetsOne])))⟩
 
+private theorem chainFrom_packs {final : List Instruction} {l : List (List Instruction × List Instruction)}
+    (last : Packs program final) (each : ∀ r ∈ l, Packs program r.1 ∧ Packs program r.2) :
+    Packs program (compileClosureCandidateChainFrom final l) := by
+  unfold compileClosureCandidateChainFrom
+  induction l with
+  | nil => exact last
+  | cons r l ih =>
+    exact (each r (by simp)).1.append (.ifElse (each r (by simp)).2 (ih fun q hq => each q (by simp [hq])))
+
+private theorem fallback_packs {ctx : Context} {x y : FVarId} {k : AbiKind} {code : List Instruction}
+    {ks : Array AbiKind} (args : Packs program code) : Packs program (compileClosureFallback ctx x y k code ks) := by
+  unfold compileClosureFallback
+  split
+  · refine .append (.append (.flat (by simp [targetsOne])) ?_) (.cons (.call trivial) (.flat (by simp [targetsOne])))
+    intro t mem
+    obtain ⟨i, mem, called⟩ := RoutedOps.targets_mem.mp mem
+    obtain ⟨⟨j, kind⟩, both, rfl⟩ := List.mem_map.mp mem
+    by_cases erased : (kind == AbiKind.erased) = true
+    · simp [erased, targetsOne] at called
+    · exact args t (RoutedOps.targets_mem.mpr ⟨j, (List.of_mem_zip both).1, by simpa [erased] using called⟩)
+  · exact .flat (by simp [targetsOne])
+
 private theorem dispatch_packs {ctx : Context} (generic : ctx.closureCandidates? = none)
     {x y : FVarId} {k : AbiKind} {code : List Instruction} {ks : Array AbiKind} (args : Packs ctx.program code) :
     Packs ctx.program (compileClosureDispatch ctx x y k code ks) := by
   unfold compileClosureDispatch
-  rw [generic]
   dsimp only
-  refine .append ?_ (.flat (by simp [targetsOne]))
-  have each : ∀ r ∈ ctx.program.decls.toList.flatMap fun target =>
-      compileClosureCandidatesForTarget ctx.program x y k code ks target,
-      Packs ctx.program r.1 ∧ Packs ctx.program r.2 := by
-    intro r h
-    obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp h
-    unfold compileClosureCandidatesForTarget at h
-    split at h
-    · cases h
-    next kinds =>
-    split at h
-    · cases h
-    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
-    exact candidate_packs (by simpa using hd) kinds args h
-  revert each
-  generalize (ctx.program.decls.toList.flatMap fun target =>
-      compileClosureCandidatesForTarget ctx.program x y k code ks target) = l
-  intro each
-  unfold compileClosureCandidateChain
-  induction l with
-  | nil => exact .flat (by simp [targetsOne])
-  | cons r l ih =>
-    exact (each r (by simp)).1.append (.ifElse (each r (by simp)).2 (ih fun q hq => each q (by simp [hq])))
+  refine .append (chainFrom_packs (fallback_packs args) ?_) (.flat (by simp [targetsOne]))
+  intro r h
+  obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp h
+  simp only [Context.closureTargets, generic] at hd
+  unfold compileClosureCandidatesForTarget at h
+  split at h
+  · cases h
+  next kinds =>
+  split at h
+  · cases h
+  obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
+  exact candidate_packs (by simpa using hd) kinds args h
+
+/-! ### Apply functions -/
+
+private theorem applyRow_packs {n fixed : Nat} {d : LCNF.Decl .impure} {params : Array AbiKind}
+    {r : List Instruction × List Instruction} (known : d ∈ program.decls)
+    (kinds : declarationParameterKinds? program d = some params)
+    (ok : applyCandidateAt n d params fixed = some r) : Packs program r.1 ∧ Packs program r.2 := by
+  unfold applyCandidateAt at ok
+  dsimp only at ok
+  obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
+  have code : Packs program args.1 := .plain fun i mem => by
+    rcases applyArguments_mem passed i mem with rfl | ⟨_, rfl⟩ <;> simp [targetsOne]
+  split at ok
+  · split at ok
+    · cases ok
+    · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+      cases ok
+      obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
+      exact ⟨matcher, body.append (.cons (.flat (by simp [targetsOne])) (.flat (by simp [targetsOne])))⟩
+  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
+    split at ok
+    · cases ok
+      exact ⟨matcher, .append (.append (.append body (.flat (by simp [targetsOne]))) (.plain (by
+        intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; simp [targetsOne])))
+        (.cons (.call trivial) (.flat (by simp [targetsOne])))⟩
+    · cases ok; exact ⟨matcher, body⟩
+
+/-- An apply function packs only descriptors that fit. -/
+theorem applyFunction_packs {n : Nat} : Packs program (applyFunction program program.decls n).body := by
+  refine .append ?_ (.cons (.flat (by simp [targetsOne])) (.flat (by simp [targetsOne])))
+  rw [compileClosureCandidateChain_eq]
+  refine chainFrom_packs (.flat (by simp [targetsOne])) ?_
+  intro r mem
+  obtain ⟨d, hd, mem⟩ := List.mem_flatMap.mp mem
+  split at mem
+  · cases mem
+  · next kinds =>
+    obtain ⟨_, _, row⟩ := List.mem_filterMap.mp mem
+    exact applyRow_packs (by simpa using hd) kinds row
 
 /-! ### Values and code -/
 
@@ -676,20 +727,15 @@ theorem shapes_of_lower {out : Fir.Wasm.Module} (lowered : lower program = .ok o
     (packed : (f, ks) ∈ Fir.Wasm.Concrete.SpecHeap.packedShapes out.runtimeOperations) :
     ∃ arity, Shape program f arity ks := by
   obtain ⟨arity, fixed, result, mem⟩ := Fir.Wasm.Concrete.SpecHeap.mem_packedShapes.mp packed
-  unfold lower lowerWithClosureTargetFilter at lowered
-  obtain ⟨functions, rows, lowered⟩ := ok_bind lowered
-  have ops : out.runtimeOperations = collectRuntimeOps functions := by
-    dsimp only at lowered
-    split at lowered
-    · obtain ⟨_, _, lowered⟩ := ok_bind lowered
-      cases lowered; rfl
-    · cases lowered
-  rw [ops] at mem
+  obtain ⟨declared, externals, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
   obtain ⟨fn, memF, called⟩ := RoutedOps.mem_collectRuntimeOps.mp mem
-  have rows' := congrArg (Functor.map Array.toList) rows
-  rw [Array.toList_filterMapM] at rows'
-  obtain ⟨d, row⟩ := rows_source _ _ rows' (by simpa using memF)
-  exact ⟨arity, decl_packs row _ called⟩
+  rcases Array.mem_append.mp memF with memF | memF
+  · have rows' := congrArg (Functor.map Array.toList) rows
+    rw [Array.toList_filterMapM] at rows'
+    obtain ⟨d, row⟩ := rows_source _ _ rows' (by simpa using memF)
+    exact ⟨arity, decl_packs row _ called⟩
+  · obtain ⟨n, rfl⟩ := mem_applyFunctions memF
+    exact ⟨arity, applyFunction_packs _ called⟩
 
 private theorem same_decl (unique : program.NamesUnique) {d d' : LCNF.Decl .impure} (mem : d ∈ program.decls)
     (mem' : d' ∈ program.decls) (name : d.name = d'.name) : d = d' := by
