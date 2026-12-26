@@ -207,4 +207,146 @@ theorem skipped {body : Code}
   · refine ⟨⟨_,_,_,_,.refl,?_,.refl⟩,pre.heap.permissions⟩
     rcases form with ⟨_,_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> exact ⟨rfl,rfl⟩
 
+/-! ## Spare shares
+
+The count of an ordinary cell is its number of shares and stays below a limit.
+So a cell with more shares than the limit is permanent or frozen, and its
+shares may be dropped or added at any cut. A constant gets that many shares
+when it is bound. Reads then leave them behind without a release. -/
+
+/-- The new context may change the shares of a binding that has spare ones. -/
+inductive Spare : Context → Context → Prop where
+  | nil : Spare [] []
+  | keep {b : Reg} {Γ Δ : Context} : Spare Γ Δ → Spare (b::Γ) (b::Δ)
+  | drop {x : FVarId} {t : ImpureType} {n : Nat} {Γ Δ : Context} : maxExactRC ≤ n → Spare Γ Δ →
+      Spare (⟨x,t,.own n⟩::Γ) (⟨x,t,.moved⟩::Δ)
+  | set {x : FVarId} {t : ImpureType} {n k : Nat} {Γ Δ : Context} : maxExactRC ≤ n → Spare Γ Δ →
+      Spare (⟨x,t,.own n⟩::Γ) (⟨x,t,.own k⟩::Δ)
+
+theorem Spare.models {Δ : Context} (ok : Spare Γ Δ) (model : Models base Γ γ) :
+    ∃ δ, Models base Δ δ ∧ env δ = env γ ∧
+      ∀ l, (locals δ base).owned.count l = (locals γ base).owned.count l ∨
+        maxExactRC < (locals γ base).owned.count l := by
+  induction ok generalizing γ with
+  | nil => exact ⟨γ,model,rfl,fun _ => .inl rfl⟩
+  | keep _ ih =>
+    cases model with
+    | @cons x v _ r _ γ ty loan model =>
+      obtain ⟨δ,post,same,count⟩ := ih model
+      refine ⟨⟨x,v,r⟩::δ,.cons ty loan post,congrArg ((x,v)::·) same,fun l => ?_⟩
+      have := count l
+      cases r <;> cases e : v.loc? <;> simp [locals,e,List.count_append] <;> omega
+  | @drop x _ n _ _ big _ ih =>
+    cases model with
+    | @cons _ v _ _ _ γ ty _ model =>
+      obtain ⟨δ,post,same,count⟩ := ih model
+      refine ⟨⟨x,v,.moved⟩::δ,.cons ty (fun h => False.elim h) post,congrArg ((x,v)::·) same,fun l => ?_⟩
+      have := count l
+      cases e : v.loc? with
+      | none => simpa [locals,e] using this
+      | some i =>
+        by_cases eq : i = l
+        · subst i
+          simp [locals,e,List.count_append]; omega
+        · simpa [locals,e,List.count_append,List.count_replicate,eq] using this
+  | @set x _ n k _ _ big _ ih =>
+    cases model with
+    | @cons _ v _ _ _ γ ty _ model =>
+      obtain ⟨δ,post,same,count⟩ := ih model
+      refine ⟨⟨x,v,.own k⟩::δ,.cons ty (fun h => False.elim h) post,congrArg ((x,v)::·) same,fun l => ?_⟩
+      have := count l
+      cases e : v.loc? with
+      | none => simpa [locals,e] using this
+      | some i =>
+        by_cases eq : i = l
+        · subst i
+          simp [locals,e,List.count_append]; omega
+        · simpa [locals,e,List.count_append,List.count_replicate,eq] using this
+
+/-- A cell with more shares than an ordinary count can hold. -/
+theorem spare_shared {r : Shares} {i : Nat} (ok : Account m h noSlots r) (many : maxExactRC < r i) :
+    ∃ c, h[i]? = some c ∧ c.live ∧ (c.persistent ∨ c.frozen) := by
+  obtain ⟨c,old,live⟩ := ok.liveAt (i := i) (by omega)
+  refine ⟨c,old,live,?_⟩
+  rcases (ok.atCell old live).2 with per | frozen | exact_
+  · exact .inl per.1
+  · exact .inr frozen.2.1
+  · omega
+
+/-- The rest of the body may be checked with other shares of such a binding.
+The step that follows is the same one. -/
+theorem spare {Δ : Context} (soft : tier = true) (ok : Spare Γ Δ) (tail : Body R m result Δ k J) :
+    Body R m result Γ k J := by
+  intro base fr σ hold stack cont rt sc γ model eq res js
+  obtain ⟨δ,post,same,count⟩ := ok.models model
+  have after := tail stack cont rt sc δ post (eq.trans same.symm) res js
+  apply soonWith
+  refine withCheck_iff.mpr ⟨after.represented,?_⟩
+  intro pre p
+  have shares : SameShares rt.heap (codeRoots m fr (γ ++ σ) base).shares
+      (codeRoots m fr (δ ++ σ) base).shares := by
+    intro l
+    have total : ∀ γ : Locals a, (codeRoots m fr (γ ++ σ) base).shares l =
+        hold.count l + (locals γ (locals σ base).owned).owned.count l := by
+      intro γ; simp [Roots.shares,stack.owners,List.count_append]
+    rcases count l with eq | many
+    · left; rw [total,total,eq]
+    · right
+      exact spare_shared pre.heap.maintained.account (by
+        show maxExactRC < (codeRoots m fr (γ ++ σ) base).shares l
+        rw [total]; omega)
+  have pre' : Owned m ⟨.code sc k,fr,rt⟩ (δ ++ σ) noSlots base :=
+    ⟨stack.align (eq.trans same.symm),(pre.heap.maintained.relabel shares).ownership
+      ⟨fun i mem => .inl (stack.backed post i mem),by simp [noSlots]⟩ pre.heap.global⟩
+  have use {next : State a} {dst : Cut a}
+      (paid : StepUse m ⟨.code sc k,fr,rt⟩ next noSlots dst.slots (locals (δ ++ σ) base)
+        (locals dst.vars base)) :
+      StepUse m ⟨.code sc k,fr,rt⟩ next noSlots dst.slots (locals (γ ++ σ) base)
+        (locals dst.vars base) := by
+    obtain ⟨⟨u,v,r,s,enter,move,leave⟩,rights⟩ := paid
+    exact ⟨⟨u,v,r,s,.trans (.rebind shares) enter,move,leave⟩,rights⟩
+  obtain ⟨dst,rule,next⟩ := ready_step after pre' p
+  refine ⟨dst,.inr ⟨soft,.of_code (by simp),fun o adm wf => ?_⟩,next⟩
+  rcases rule with plain | ⟨_,_,softly⟩
+  · have run := plain.progress (policy := p) wf adm pre'
+    refine ⟨fun t e => ?_,fun tr bad => (run.safe tr bad).elim⟩
+    cases run with
+    | done stop => rw [stop] at e; contradiction
+    | more go paid post => rw [go] at e; cases e; exact ⟨post.aligned,use paid⟩
+  · obtain ⟨go,wrong⟩ := softly o adm wf
+    exact ⟨fun t e => ⟨(go t e).1,use (go t e).2⟩,wrong⟩
+
+/-- The shares of a constant. It may be retained some more. -/
+def plenty : Nat := 2 * maxExactRC
+
+/-- Before a jump or a return, the first `n` bindings end. A binding with
+spare shares keeps those that the arguments take. The other bindings go back
+to the first number of shares, so that a join is checked for few contexts. -/
+def settle (args : List Arg) : Nat → (Γ : Context) → {Δ // Spare Γ Δ}
+  | _, [] => ⟨[],.nil⟩
+  | n, ⟨x,_,.own s⟩::Γ =>
+    let ⟨_,rest⟩ := settle args (n-1) Γ
+    if big : maxExactRC ≤ s then
+      match args.countP (fun | .fvar y => y == x | _ => false), n with
+      | 0, _+1 => ⟨_,.drop big rest⟩
+      | c+1, _+1 => ⟨_,.set (k := c) big rest⟩
+      | c, 0 => ⟨_,.set (k := plenty + c) big rest⟩
+    else ⟨_,.keep rest⟩
+  | n, _::Γ => let ⟨_,rest⟩ := settle args (n-1) Γ; ⟨_,.keep rest⟩
+
+/-- Without the rule the context stays as it is. -/
+def Settled (tier : Bool) (Γ Δ : Context) : Prop := tier = true ∧ Spare Γ Δ ∨ Δ = Γ
+
+def settled (tier on : Bool) (args : List Arg) (n : Nat) (Γ : Context) : {Δ // Settled tier Γ Δ} :=
+  if yes : tier = true ∧ on = true then
+    let ⟨Δ,ok⟩ := settle args n Γ
+    ⟨Δ,.inl ⟨yes.1,ok⟩⟩
+  else ⟨Γ,.inr rfl⟩
+
+theorem Settled.body {Δ : Context} (ok : Settled tier Γ Δ) (tail : Body R m result Δ k J) :
+    Body R m result Γ k J := by
+  rcases ok with ⟨soft,ok⟩ | rfl
+  · exact spare soft ok tail
+  · exact tail
+
 end Fir.LeanIR.Spec.RC

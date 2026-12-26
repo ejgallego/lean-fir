@@ -1064,10 +1064,10 @@ def late (n uses : Nat) : Decl := fn `late #[own xs]
         (.return o))))))
 #guard before (withCell (late 2 2)) `late == "constructor arguments"
 #guard wide (withCell (late 2 2)) `late == "ok"
--- One retain and two uses would release the constant twice.
-#guard wide (withCell (late 1 2)) `late == "constructor arguments"
--- Three retains and two uses would leave a share.
-#guard wide (withCell (late 3 2)) `late == "constructor arguments"
+-- The count of a permanent cell does not change, so other numbers of retains are harmless as well.
+#guard before (withCell (late 1 2)) `late == "constructor arguments"
+#guard wide (withCell (late 1 2)) `late == "ok"
+#guard wide (withCell (late 3 2)) `late == "ok"
 -- A constant is permanent, so one use needs no retain: accepted before, and still.
 #guard before (withCell (late 3 1)) `late == "ok"
 -- Accepted before with one share, and still.
@@ -1079,12 +1079,13 @@ def param : Decl := fn `param #[own xs,own k]
     (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar k]⟩ (.return o)))))
 #guard (match RC.certifyClosures true .bits32 (Module.ofProgram ⟨#[param]⟩) `param with
   | .error why => why == "constructor arguments" | .ok _ => false)
-/-- The retains differ between the arms, so no number of shares fits both. -/
+/-- The retains differ between the arms, so no exact number of shares fits both. -/
 def arms : Decl := fn `arms #[own xs]
   (.let ⟨k,`k,object,.fap `cell #[]⟩ (.cases ⟨`List,tobject,xs,#[
     .ctorAlt nil (.inc k 2 true true (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar k]⟩ (.return o))),
     .ctorAlt cons (dec xs (.inc k 1 true true (.return k)))]⟩))
-#guard wide (withCell arms) `arms == "constructor arguments"
+#guard before (withCell arms) `arms == "constructor arguments"
+#guard wide (withCell arms) `arms == "ok"
 
 /-! Local values at erased parameters. The wrapper is the one that Lean emits
 for a function whose closure has type arguments. -/
@@ -1276,7 +1277,7 @@ def narrows : Decl := {fn `narrows #[own k] returns with type := object}
 #guard verdicts narrows == ("ok","ok")
 #guard wideAlone narrows == "ok"
 def reason {P : Prop} : RC.CheckResult P → String | .ok _ => "ok" | .error why => why
-#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true,false,false,false⟩) true .bits32
+#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true,false,false,false,false⟩) true .bits32
   (Module.ofProgram ⟨#[narrows]⟩) [`narrows] .object [⟨k,.tobject,.own 0⟩] returns) == "return type"
 -- The rule serves the check with local values at erased parameters as well.
 #guard laxAlone (Module.ofProgram ⟨#[tail]⟩) `tail == "ok"
@@ -1456,7 +1457,7 @@ def onward (x y : FVarId) : Code := bind r (.fap `turn #[.fvar x,.fvar y]) (.ret
 def flagged (on : Bool) : String :=
   let d := turn (onward t p)
   match d.value with
-  | .code body => reason (RC.runCodeCheck (mode := ⟨true,true,true,false,true,true,true,on⟩) true .bits32
+  | .code body => reason (RC.runCodeCheck (mode := ⟨true,true,true,false,true,true,true,on,false⟩) true .bits32
       (Module.ofProgram ⟨#[d]⟩) [`turn] .tobject (RC.parameters d.params.toList) body)
   | .extern _ => ""
 #guard (flagged false,flagged true) == ("destructive update","ok")

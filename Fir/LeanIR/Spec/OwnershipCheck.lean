@@ -37,8 +37,9 @@ of an erased or void parameter. `narrow` lets an arm of a case distinction use
 the representation of the value. `loans` lets a field that was read stay
 borrowed as long as its parent is held. `reads` allows calls of imports with a
 borrowed result. `joins` lets an object that was built in place, or its copy,
-enter a join with any body. A check that says nothing has none of these, so the
-present checks keep their text. -/
+enter a join with any body. `constants` binds a constant with more shares than a
+count can hold, and drops the rest at the end. A check that says nothing has none
+of these, so the present checks keep their text. -/
 class Mode where
   closures : Bool
   applications : Bool
@@ -48,8 +49,9 @@ class Mode where
   loans : Bool := false
   reads : Bool := false
   joins : Bool := false
+  constants : Bool := false
 
-instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false,false,false⟩
+instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false,false,false,false,false⟩
 
 /-- The declarations to be checked, each once. Bodies may call any of them. -/
 def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
@@ -409,6 +411,7 @@ private def checkLet {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m :
           sendConstant soft.down (nil ▸ rhs) ty found
           (by simpa [Array.isEmpty] using empty) callee.1 (callee.2 empty) valid.down
           (tail.down R calls)
+      if mode.constants then shares plenty else
       match (if mode.wide then retained d.fvarId [] k else none) with
       | some (later+1) => orElse (shares extra) (shares later)
       | _ => shares extra
@@ -558,12 +561,13 @@ private def reuseBody {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m 
         rw [same.down]; exact reuseScalar soft.down read ty.down valid.down (tail.down R calls)⟩
     | _ => throw "scalar type"
   | .return z =>
+    let ⟨Γ,ends⟩ := settled tier mode.constants [.fvar z] Γ.length Γ
     let ⟨(t,Δ),use⟩ ← get (access .spend z Γ) "return without ownership"
     let fit ← require (edgeFits tier t result) "return type"
     let done ← require (spent Δ) "outstanding shares"
     return ⟨fun _ _ => by
       intro base fr σ hold stack cont rt sc γ model eq res js _
-      exact ret use fit.down done.down stack cont rt sc γ model eq res js⟩
+      exact ends.body (ret use fit.down done.down) stack cont rt sc γ model eq res js⟩
   | k =>
     let _ ← require (mode.joins = true) "reuse body"
     let tail ← resume Γ k (Nat.le_refl _)
@@ -1124,10 +1128,11 @@ def checkCode (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : L
     checkLet tier a m names result J Γ d k
       (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
   | .return x => do
+    let ⟨Γ,ends⟩ := settled tier mode.constants [.fvar x] Γ.length Γ
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "return without ownership"
     let fit ← require (edgeFits tier t result) "return type"
     let done ← require (spent Δ) "outstanding shares"
-    return ⟨fun _ _ => ret use fit.down done.down⟩
+    return ⟨fun _ _ => ends.body (ret use fit.down done.down)⟩
   | .inc x (n+1) check false k => do
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
     let valid ← require (rcType t check) "retain representation"
@@ -1162,12 +1167,13 @@ def checkCode (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : L
     return ⟨fun R calls => declareJoin (tail.down R calls)⟩
   | .jmp j args => do
     let ⟨(d,n,L),ev⟩ ← get (site j J) "jump target"
+    let ⟨Γ,ends⟩ := settled tier mode.constants args.toList (Γ.length - n) Γ
     let ps := specializeParams d.params.toList args.toList
     let owned ← require (unborrowed ps) "borrowed join parameter"
     let ⟨Δ,pass⟩ ← get (arguments Γ (callSignature tier ps) args.toList) "jump arguments"
     let drop ← require (spent (Δ.take (Δ.length - n))) "leaked jump locals"
     let proof ← plans j d n L ev (parameters ps (Δ.drop (Δ.length - n)))
-    return ⟨fun R calls => jump ev owned.down pass drop.down (proof.down R calls)⟩
+    return ⟨fun R calls => ends.body (jump ev owned.down pass drop.down (proof.down R calls))⟩
   | .cases cs => do
     let ⟨(t,_),use⟩ ← get (access .read cs.discr Γ) "branch after move"
     let cover ← require (tier = true ∨ covers t cs.alts) "data-dependent cases"
@@ -1234,30 +1240,34 @@ def runCodeCheck (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names 
 first without the representation of case scrutinees and then with it. A narrower
 type can reject a body, so the first attempt keeps what it accepted. The further
 attempts also let an object built in place enter any join body. The third
-attempt also keeps the loans of fields beyond a sequence of reads, and the last
-one also reads through imports with a borrowed result. -/
+attempt also keeps the loans of fields beyond a sequence of reads, and the next
+one also reads through imports with a borrowed result. The last one also binds
+constants with spare shares. -/
 def runClosures (app wide lax : Bool) (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (Γ : Context) (k : Code) :
-    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m names result [] Γ k) :=
-  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m names result Γ k with
+    CheckResult (Checked (mode := ⟨true,app,wide,lax,false,false,false,false,false⟩) true a m names result [] Γ k) :=
+  match runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false,false,false⟩) true a m names result Γ k with
   | .ok proof => .ok proof
   | .error why =>
     if wide then
-      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false,false,true⟩) true a m names result Γ k with
+      match runCodeCheck (mode := ⟨true,app,wide,lax,true,false,false,true,false⟩) true a m names result Γ k with
       | .ok proof => .ok ⟨proof.down⟩
       | .error _ =>
-        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,false,true⟩) true a m names result Γ k with
+        match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,false,true,false⟩) true a m names result Γ k with
         | .ok proof => .ok ⟨proof.down⟩
         | .error _ =>
-          match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,true,true⟩) true a m names result Γ k with
+          match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,true,true,false⟩) true a m names result Γ k with
           | .ok proof => .ok ⟨proof.down⟩
-          | .error why => .error why
+          | .error _ =>
+            match runCodeCheck (mode := ⟨true,app,wide,lax,true,true,true,true,true⟩) true a m names result Γ k with
+            | .ok proof => .ok ⟨proof.down⟩
+            | .error why => .error why
     else .error why
 
 /-- The further attempts lose no body. -/
 theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} {proof}
-    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m names result Γ k = .ok proof) :
+    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false,false,false,false,false⟩) true a m names result Γ k = .ok proof) :
     runClosures app wide lax a m names result Γ k = .ok proof := by
   simp [runClosures,plain]
 
@@ -1265,7 +1275,7 @@ theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {
 theorem runClosures_plain {a : WordSize} {m : Module} {app lax : Bool} {names : List Name} {result : ImpureType}
     {Γ : Context} {k : Code} :
     runClosures app false lax a m names result Γ k =
-      runCodeCheck (mode := ⟨true,app,false,lax,false,false,false,false⟩) true a m names result Γ k := by
+      runCodeCheck (mode := ⟨true,app,false,lax,false,false,false,false,false⟩) true a m names result Γ k := by
   unfold runClosures
   split <;> simp_all
 
@@ -1663,7 +1673,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
   match kind : d.value with
   | .code k =>
     if all : d.params.toList.all (·.borrow) then
-      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false,false,false,false,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
         return ⟨by
           intro d' t' found' ty'
           rw [found] at found'; cases found'
