@@ -183,11 +183,14 @@ theorem ScalarCaseProgram.importFree {program : ImpureProgram}
       change collectCachedCallsAlt (collectCachedCallsAlt #[] (.ctorAlt info (.return x)))
         (.default (.return y)) = #[]
       simp only [collectCachedCallsAlt, collectCachedCallsCode_return]
-    · intro m fn unique lowered acc
+    · intro m fn unique lowered
       have mode := caseDefault_mode (mod := m) params which type unique lowered
       obtain ⟨_, compiled⟩ := regular_lower (mod := m) unique code lowered
       rw [caseDefault_compiled alts mode fit compiled]
-      simp [collectRuntimeOpsFrom.collectInstruction]
+      constructor
+      · intro acc
+        simp [collectRuntimeOpsFrom.collectInstruction]
+      · simp [Instruction.applyCountCode, Instruction.applyCount]
 
 /-- The whole-module grammar supplies the empty initializers and host
 resolution, including for modules that mix both kinds of declaration. -/

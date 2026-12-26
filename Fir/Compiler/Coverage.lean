@@ -1470,6 +1470,17 @@ private theorem list_filterMapM_source_of_mem
                   · obtain ⟨input, inputMem, selected⟩ := ih tailResult tailMember
                     exact ⟨input, by simp [inputMem], selected⟩
 
+/-- Every row of a successful `filterMapM` comes from a source element. -/
+theorem filterMapM_source_of_mem
+    {α β ε : Type} {f : α → Except ε (Option β)}
+    {xs : Array α} {ys : Array β} {y : β}
+    (mapped : xs.filterMapM f = .ok ys) (member : y ∈ ys) :
+    ∃ x ∈ xs, f x = .ok (some y) := by
+  have rows := congrArg (Functor.map Array.toList) mapped
+  rw [Array.toList_filterMapM] at rows
+  obtain ⟨x, mem, row⟩ := list_filterMapM_source_of_mem rows (Array.mem_toList_iff.mpr member)
+  exact ⟨x, Array.mem_toList_iff.mp mem, row⟩
+
 /-- A lowered function has the name of its declaration, which has code. -/
 theorem lowerDecl_success_name
     {program : ImpureProgram} {decl : LCNF.Decl .impure} {function : Fir.Wasm.Function}
@@ -1498,11 +1509,7 @@ theorem lower_success_function_source
   obtain ⟨declared, externals, rows, _, fresh, _, rfl⟩ :=
     lowerWithClosureTargetFilter_ok_iff.mp success
   rcases Array.mem_append.mp member with member | member
-  · have rowsList := congrArg (Functor.map Array.toList) rows
-    rw [Array.toList_filterMapM] at rowsList
-    obtain ⟨decl, declMember, lowered⟩ :=
-      list_filterMapM_source_of_mem rowsList (Array.mem_toList_iff.mpr member)
-    exact .inl ⟨decl, Array.mem_toList_iff.mp declMember, lowered⟩
+  · exact .inl (filterMapM_source_of_mem rows member)
   · obtain ⟨n, same⟩ := mem_applyFunctions member
     refine .inr ⟨n, same, fun decl declMember eq => ?_⟩
     have none_ := Array.find?_eq_none.mp (fresh function member) decl declMember
@@ -1533,11 +1540,8 @@ theorem lower_success_export_source
   obtain ⟨declared, externals, rows, _, fresh, _, rfl⟩ :=
     lowerWithClosureTargetFilter_ok_iff.mp success
   obtain ⟨function, member, rfl⟩ := Array.mem_map.mp exported
-  have rowsList := congrArg (Functor.map Array.toList) rows
-  rw [Array.toList_filterMapM] at rowsList
-  obtain ⟨decl, declMember, lowered⟩ :=
-    list_filterMapM_source_of_mem rowsList (Array.mem_toList_iff.mpr member)
-  exact ⟨decl, Array.mem_toList_iff.mp declMember, (lowerDecl_success_name lowered).1.symm,
+  obtain ⟨decl, declMember, lowered⟩ := filterMapM_source_of_mem rows member
+  exact ⟨decl, declMember, (lowerDecl_success_name lowered).1.symm,
     function, Array.mem_append_left _ member, lowered⟩
 
 private theorem insertLocal_names_sublist

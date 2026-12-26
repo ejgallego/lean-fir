@@ -358,6 +358,48 @@ private theorem sourceEntryAbi_of_lowerDecl_success
     (checkedModule_declarationParams_nodup checked found)
     paramsAdded resultsSelected functionParams functionResults
 
+private theorem filterMapM_source_of_mem
+    {α β ε : Type} {f : α → Except ε (Option β)}
+    {xs : List α} {ys : List β} {y : β}
+    (mapped : xs.filterMapM f = .ok ys)
+    (member : y ∈ ys) :
+    ∃ x ∈ xs, f x = .ok (some y) := by
+  induction xs generalizing ys y with
+  | nil =>
+      simp only [List.filterMapM_nil, pure, Except.pure,
+        Except.ok.injEq] at mapped
+      subst ys
+      simp at member
+  | cons head tail ih =>
+      cases headResult : f head with
+      | error error =>
+          simp only [List.filterMapM_cons, headResult, Bind.bind,
+            Except.bind] at mapped
+          contradiction
+      | ok headOption =>
+          cases tailResult : tail.filterMapM f with
+          | error error =>
+              cases headOption <;>
+                simp only [List.filterMapM_cons, headResult, Bind.bind,
+                  Except.bind, tailResult] at mapped <;> contradiction
+          | ok mappedTail =>
+              cases headOption with
+              | none =>
+                  simp only [List.filterMapM_cons, headResult,
+                    Bind.bind, Except.bind, tailResult, Except.ok.injEq] at mapped
+                  subst ys
+                  obtain ⟨input, inputMem, selected⟩ := ih tailResult member
+                  exact ⟨input, by simp [inputMem], selected⟩
+              | some headValue =>
+                  simp only [List.filterMapM_cons, headResult,
+                    Bind.bind, Except.bind, tailResult, pure, Except.pure,
+                    Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp member with rfl | tailMember
+                  · exact ⟨head, by simp, headResult⟩
+                  · obtain ⟨input, inputMem, selected⟩ := ih tailResult tailMember
+                    exact ⟨input, by simp [inputMem], selected⟩
+
 private theorem filterMapM_result_of_mem
     {α β ε : Type} {f : α → Except ε (Option β)}
     {xs : List α} {ys : List β} {x : α}
