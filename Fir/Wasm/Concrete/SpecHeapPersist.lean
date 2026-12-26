@@ -43,7 +43,17 @@ theorem unmarked_mark (atCell : h[l]? = some c) (live : c.live = true) (counted 
     Array.map_setIfInBounds]
   simp [pendingCell]
 
-private theorem mark_at (depth : Nat) {fuel : Nat} (stable : CountStable tables m I)
+/-- A property of related heaps that survives the marking of one live object. -/
+def MarkStable (tables : ClosureTables) (m : AddrMap) (I : Spec.Heap .bits32 → MemoryState → Prop) : Prop :=
+  ∀ {h s l c a hdr t}, HeapRel tables h s m → h[l]? = some c → c.live = true → c.persistent = false → m l = some a →
+    s.readLiveHeader a = .ok hdr → writeLiveHeader s a { hdr with persistent := true, refCount := 0 } = .ok t →
+    I h s → I (h.setIfInBounds l { c with persistent := true, rc := 0, frozen := false }) t
+
+theorem CountStable.marks (stable : CountStable tables m I) : MarkStable tables m I :=
+  fun rel atCell alive _ map read ok inv => stable rel atCell alive map read
+    (fun _ => ⟨rfl, rfl, rfl, by simp [Header.isFrozen], .inl ⟨rfl, rfl, rfl⟩⟩) (fun _ _ => rfl) ok inv
+
+private theorem mark_at (depth : Nat) {fuel : Nat} (stable : MarkStable tables m I)
     (rel : HeapRel tables h s m) (inv : I h s) (val : SpecObjectRel m a v)
     (enough : unmarked h ≤ fuel) (step : Spec.persistAt depth h v = .ok h') :
     ∃ t, markPersistentFuel fuel s a tables.descriptors = .ok t ∧ t.heapCursor = s.heapCursor ∧
@@ -90,10 +100,11 @@ private theorem mark_at (depth : Nat) {fuel : Nat} (stable : CountStable tables 
         | succ fuel =>
           simp only [counted, Bool.false_eq_true, ↓reduceIte, ← Array.foldlM_toList] at step
           obtain ⟨words, owned, len, children⟩ := obj.owned read
-          obtain ⟨mid, marked, cursor, next, inv'⟩ := rel.update_with stable inv atCell alive map read
+          obtain ⟨mid, marked, cursor, next⟩ := rel.update_header atCell alive map read
             (next := { cell with persistent := true, rc := 0, frozen := false })
             (new := { head with persistent := true, refCount := 0 })
-            (fun _ => ⟨rfl, rfl, rfl, by simp [Header.isFrozen], .inl ⟨rfl, rfl, rfl⟩⟩) (fun _ _ => rfl)
+            (fun _ => ⟨rfl, rfl, rfl, by simp [Header.isFrozen], .inl ⟨rfl, rfl, rfl⟩⟩)
+          have inv' := stable rel atCell alive counted map read marked inv
           have visit : ∀ (words : List Word32) (xs : List (Spec.Value .bits32)) (g g' : Spec.Heap .bits32)
               (u : MemoryState), words.length = xs.length →
               (∀ (i : Nat) w x, words[i]? = some w → xs[i]? = some x → SpecObjectRel m w x) →
@@ -134,18 +145,24 @@ private theorem mark_at (depth : Nat) {fuel : Nat} (stable : CountStable tables 
           simp only [read, pers, counted, Bool.false_eq_true, ↓reduceIte, owned, marked, bind, Except.bind]
           exact ok
 
+/-- `Spec.persistAt` with a property that survives every single mark. -/
+theorem HeapRel.persist_with (rel : HeapRel tables h s m) (stable : MarkStable tables m I) (inv : I h s)
+    (val : SpecObjectRel m a v) (step : Spec.persistAt h.size h v = .ok h') :
+    ∃ t, markPersistent s a tables.descriptors = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧ I h' t := by
+  have enough : unmarked h ≤ s.heapCursor / headerBytes + 1 :=
+    Nat.le_trans unmarked_le (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _))
+  obtain ⟨t, ok, cursor, _, next, inv'⟩ := mark_at h.size stable rel inv val enough step
+  exact ⟨t, ok, cursor, next, inv'⟩
+
 /-- `Spec.persistAt`, used for constants and initialised globals. -/
 theorem HeapRel.persist (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
     (step : Spec.persistAt h.size h v = .ok h') :
     ∃ t, markPersistent s a tables.descriptors = .ok t ∧ t.heapCursor = s.heapCursor ∧
       HeapRel tables h' t m ∧ (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) := by
-  have enough : unmarked h ≤ s.heapCursor / headerBytes + 1 :=
-    Nat.le_trans unmarked_le (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _))
-  obtain ⟨t, ok, cursor, _, next, _⟩ :=
-    mark_at (I := fun _ _ => True) h.size CountStable.trivial rel True.intro val enough step
+  obtain ⟨t, ok, cursor, next, _⟩ := rel.persist_with CountStable.trivial.marks True.intro val step
   refine ⟨t, ok, cursor, next, fun {low} inv => ?_⟩
-  obtain ⟨t', ok', _, _, _, result⟩ :=
-    mark_at (I := fun h s => CanonicalFrom low h s m) h.size CanonicalFrom.stable rel inv val enough step
+  obtain ⟨t', ok', _, _, result⟩ :=
+    rel.persist_with (I := fun h s => CanonicalFrom low h s m) (CountStable.marks CanonicalFrom.stable) inv val step
   cases ok.symm.trans ok'
   exact result
 
@@ -153,10 +170,8 @@ theorem HeapRel.persist (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
 theorem HeapRel.persist_blocks (rel : HeapRel tables h s m) (val : SpecObjectRel m a v)
     (step : Spec.persistAt h.size h v = .ok h') {t : MemoryState} (ok : markPersistent s a tables.descriptors = .ok t)
     {blocks : ReleasedBlockIndex} (free : Blocks blocks h s m) : Blocks blocks h' t m := by
-  have enough : unmarked h ≤ s.heapCursor / headerBytes + 1 :=
-    Nat.le_trans unmarked_le (Nat.le_trans rel.liveCount_le_fuel (Nat.le_succ _))
-  obtain ⟨t', ok', _, _, _, result⟩ :=
-    mark_at (I := fun h s => Blocks blocks h s m) h.size Blocks.stable rel free val enough step
+  obtain ⟨t', ok', _, _, result⟩ :=
+    rel.persist_with (I := fun h s => Blocks blocks h s m) (CountStable.marks Blocks.stable) free val step
   cases ok.symm.trans ok'
   exact result
 
