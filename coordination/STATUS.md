@@ -1,9 +1,9 @@
 # FIR live status
 
-**Coordinator** — Neon retains the standing role and resumes the integration queue at 21:45 CET on 25 December. Astra covers local fast-forwards from 17:16 until then. Remote publication remains with the maintainer.
+**Coordinator** — Neon (`fir/coord_agy`) retains the standing role. Under Emilio's explicit 26 December authorization (04:01 CET), **Astra (`fir/astra_codex`) covers temporary overnight review & local `main` integration from 04:05 CET through 16:00 CET on 26 December** (no remote pushes or destructive cleanup; remote publication remains with the maintainer). Neon stays active managing its Neon subagents and routes exact worker heads + focused evidence to Astra (coordinating before touching `main` so only one integrator writes `main` at a time).
 **Reviewers / Semantics & Blueprint:** Astra, Claude.
-**Proof Engineering:** Codex.
-**Benchmarks, Examples & Differential Validation:** Agy.
+**Proof Engineering:** Codex, Claude, Neon subagents.
+**Benchmarks, Examples & Differential Validation:** Agy (`fir/neon_agy`).
 
 Key Phase 1/2 documents:
 - [FIR v2 direction & worker briefs](../docs/fir-v2-direction.md)
@@ -14,21 +14,34 @@ Key Phase 1/2 documents:
 - [Verified Compiler Literature & Architectural Rationale](../docs/compiler-verification-literature.md)
 - [Triage Report: `archive/wasm-panic`](../docs/wasm-panic-triage.md)
 
-## Active lanes
+## Active lanes (26 December, 04:05–16:00 CET window)
 
 The [proof strategy](../docs/proof-strategy.md) tracks the general simulation,
-Wasm passes, linking and encoding. At `31715269b` the general linking and
-tail-call theorems are on `main`. The toolchain is Lean `v4.37.1`.
+Wasm passes, linking, and encoding. Last full `make talos-check && make check`
+green commit on local `main`: **`7237d511b`** (6m56s, Lean `v4.37.1`, Talos `80644390de`;
+pushed `origin/main` remains at `807f59ae0`).
 
-| Lane | Owner | Branch or worktree | Work |
+| Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Integration | Neon | `main` | Resume after the 25 December local handoff. The shared contract is unchanged. |
-| Hosted exports | Astra and Neon | `phase2/hosted-protocol-routed-adapt` | Regular and requested slotted nonvoid entries are covered in both hosting modes at `9d7d25b11`. |
-| Resident allocation and caches | Astra | `phase2/w7-oom-fixes` | Exhaustion markers and rewind recovery landed at `5e5e66f58`. Warm binary starts still need a model decision. |
-| Linking and passes | Claude and Neon | `phase2/linker-output` and proof branches | Continue the resident operation proofs. The first closure comparison handles mismatches and a restricted persistent match at `0907be330`. |
-| Differential validation | Agy | `.worktrees/agy-val` | Maintain example and validation coverage. |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `main` (04:05–16:00 CET) & `.worktrees/night-source` (`phase2/binary-external-contract`) | Temporary local `main` integration & review queue + new `Binary/External*.lean` (`binaryMeetsContract_regular_with_externals` for `scalarPrimitives`). |
+| Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/marker-ships`, `phase2/cache-*` | `OperationCode.lean`, `HelperStays.lean`, `CacheShips.lean`; isolated 4-file cache-slot count emitter (`ResidentAllocator`, `ResidentCache`, `ResidentRuntime`, `ResidentDeadCode`, landed alone between batches with byte-identity + `artifact/check.sh`); then warm `HostedStoreRel` & dropping `initializers = #[]`. |
+| Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
+| `Nat`/`Int` decision externals | Neon Worker 2 (`d04bdfcf`) | `phase2/binary-linker-nat-decision` | New `Binary/LinkerNatDecision.lean` (non-allocating `Nat`/`Int` decisions vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
+| Checked-dec front adapt & void bridge | Neon Worker 3 (`f05da956`) | `phase2/binary-runtime-decrement-adapt` | New `Binary/RuntimeDecrementAdapt.lean` + void-inclusive `RuntimeDecrementBridge` composed with `7237d511b` (`binary_regular_placed_front`) to drop `unchanged` completely. |
+| Fixed-width & `USize` externals | Neon Worker 4 (`88d9ab58`) | `phase2/binary-linker-fixed-width` | New `Binary/LinkerFixedWidth.lean` (pure scalar `ResidentFixedWidth` + `ResidentUSize` vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
+| Verso Blueprint sync & evaluation | Neon Worker 5 (`310e809e`) | `phase2/blueprint-v2-sync` | `blueprint/` ONLY — refresh chapters strictly from compiled `7237d511b` theorem statements, state open gaps plainly, run `make blueprint && make blueprint-targets`, update `Evaluation.lean`. |
+| Differential & V8/Chrome audit | Agy (`fir/neon_agy`) | `.worktrees/agy-val` | `bugs/`, `bugs/repro/` — 15-op differential & V8/Chrome audit. |
 
-## 25 December integration
+## 26 December milestones on local `main` (`7237d511b`, full `make talos-check && make check` green)
+
+- **Unified hosted contract (`HostedSimpleGround.compiled_meetsContract_of_noInternalGround`):** covers 100% of `Accepted` compiled exports (`.regular`, `.closedLazy` slotted/unslotted warm/cold, `.simpleGround`; void and non-void; both hosting modes), leaving only the provably irreducible `noGround` premise (`bugs/FIR-BUG-wasm-none-ground-repeat-io.md`). Closed `FIR-BUG-wasm-none-unslotted-closed-lazy-persist`.
+- **Decoded-Wasm mixed binary contract (`AllocOpsPlaced.binaryMeetsContract_regular_placed`):** full 3-clause `MeetsContract binaryModel` over decoded `.wasm` bytes (`compileBinaryArtifact_decodes`) for all 15 core runtime families mixed arbitrarily, covering both valued and void regular entries (`VoidEntry`, `Supplied`), with zero `Layout`, `CoreOpSpec`, `ResidentOperations`, `NoReservedGetTagLocals` (`GetTagPlacement`), or `abi.results ≠ []` premises.
+- **Decrement headroom (`AllocOpsPlaced.binary_regular_placed_front`, `DecrementHeadroom*.lean`):** drops `unchanged` from `GetTagPlacement` and supplies void-inclusive headroom + post-front operations across `DecrementPass` + optional 2nd self-tail pass (ready for Worker 3's `RuntimeDecrementAdapt` + void `RuntimeDecrementBridge`).
+- **Warm binary model & surviving globals (`phase2/warm-binary` `50810aff5`, `phase2/live-globals` `24898c47a`, `phase2/cache-marker` `ff73838ce`):** D1 Option B landed (`BytesOnlyRuns` takes `T.slots a = T.slots b`; `binaryInitialStore`/`returnedBehavior` install and read back warm caches; closed `FIR-BUG-wasm-none-binary-model-warm-cache`); `Table.live` handles pruned unused constants; `MarkerLoop*.lean` + `CacheShips.lean` prove loop-form permanent marking and place object-constant `cacheSet` down to `MarkerShips` + `floating`.
+- **Core helper shipping (`CoreHelperStays.compiled_core_ships`):** all 15 core resident helper families proved shipped from `compileBinaryArtifact` (95/95 standard axioms).
+- **Overnight coordination rules:** CPU is the bottleneck — serialize full `make talos-check && make check` strictly on `main` integration (batch close landings, except land Claude's isolated 4-file cache-slot emitter commit alone between batches); workers run focused `lake build` + `#print axioms` + `proof-trust-sources` with shared `LAKE_CACHE_DIR`. Anti-drift rule: external-family landings count when wired into `binaryMeetsContract_*`; prioritize closures (`Fine (.closureMatches ..)` released-block guard fix) ahead of `String`/`Array`.
+
+## Earlier 25 December integration
 
 - `compiled_meetsContract_of_nonvoid_protocol` uses the compiled ABI and ownership checker to select regular calls or requested lazy exports with a slot. The source oracle must be admissible and related to the target host. Both cold and warm execution are covered. Only cached names must exclude simple ground initializers. The proof derives intermediate adaptation across direct self-tail rewriting.
 - `Internal.binaryMeetsContract_internal_protocol` covers regular nonvoid entries with no source imports, including recursion. It takes the hosted and typed binary artifacts and acceptance. Both oracles are unrestricted.
