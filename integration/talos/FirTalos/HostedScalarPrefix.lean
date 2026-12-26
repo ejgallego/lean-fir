@@ -69,9 +69,11 @@ private theorem scalar_progress
     intro stop
     have guard := evidence.preserved.guard _ _ atLet _ stop
     cases guard <;> simp at ctrl
-    obtain ⟨rfl,rfl,rfl⟩ := ctrl
-    rename_i _ _ forms _ _
-    simp [rhs] at forms
+    all_goals obtain ⟨rfl,rfl,rfl⟩ := ctrl
+    · rename_i _ _ forms _ _
+      simp [rhs] at forms
+    · rename_i pap _ _ _
+      rw [rhs] at pap; cases pap
   have value : ∃ v, Spec.literal st.rt.heap lit = .ok (st.rt.heap,v) := by
     cases lit with
     | nat n => exact False.elim (scalar ⟨_, .nat n⟩)
