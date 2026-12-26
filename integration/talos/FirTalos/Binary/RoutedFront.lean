@@ -431,3 +431,68 @@ theorem route_wide {extra : List Function} {n n₂ out : M} {entries more : Arra
     rw [W'.initializers, inits]; exact absent x (by simpa using h)
 
 end FirTalos.Routed
+
+namespace FirTalos.Linker
+
+open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
+open FirTalos.Linking (RuntimeOnly)
+open private compiled_plan from FirTalos.Binary.GetTagPlacement
+
+/-! ### The routed module of a compiled binary -/
+
+/-- The report functions come after the functions of a module without external imports, and
+nothing else that routing reads changes. -/
+theorem install_shape {m p : Mod} {d : ResidentPanicReport.Descriptor}
+    {config : ResidentPanicReport.Config} (rt : RuntimeOnly m)
+    (ok : ResidentPanicReport.installFunctions config m = .ok (p, d)) :
+    p.imports = m.imports ∧ p.initializers = m.initializers ∧
+      p.runtimeOperations = m.runtimeOperations ∧
+      p.functions.toList = m.functions.toList ++
+        [ResidentPanicReport.appendFunction d, ResidentPanicReport.resetFunction d] := by
+  have same := installPanic_of_runtimeOnly rt
+  unfold ResidentPanicReport.installFunctions at ok
+  rw [same] at ok
+  peel ok
+  cases ok
+  obtain ⟨rfl, _⟩ := FirTalos.Binary.CompiledAbi.output_same (by assumption)
+  cases ‹(Except.ok m : Except ResidentPanicReport.Error _) = .ok _›
+  exact ⟨rfl, rfl, rfl, by simp⟩
+
+/-- **The routed module of the linker has the functions of the routed prepared module.** `R` is
+the table of the hosted module (`Routed.RoutedLink`), and `Rp` is the module that the front of
+the linker routes to. The two premises on names say that the report functions have no evaluator
+names, and that no constant has the name of a report function or of an export of the allocator. -/
+theorem compiled_routed_sub {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {R : Mod} (ok : compileBinaryArtifact p entries = .ok art) (rt : RuntimeOnly art.source)
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
+    (plain : ∀ d, Routed.Plain [ResidentPanicReport.appendFunction d, ResidentPanicReport.resetFunction d])
+    (reserved : ∀ x ∈ [ResidentPanicReport.appendName, ResidentPanicReport.resetName] ++
+      ResidentLinker.allocatorExports.toList, x ∉ (BinaryNames.prepare art.source).initializers) :
+    ∃ pMod d s Rp, ResidentPanicReport.installFunctions { capacity := floorReportBytes }
+        (BinaryNames.prepare art.source) = .ok (pMod, d) ∧
+      Front (artifactFrontPolicy art entries) pMod s ∧
+      RoutedOf (artifactFrontPolicy art entries) pMod Rp ∧
+      (∀ f ∈ R.functions, f ∈ Rp.functions) ∧ Rp.imports = R.imports ∧
+      Rp.initializers = R.initializers := by
+  obtain ⟨pMod, d, s, out, install, front, _⟩ := compiled_plan ok
+  obtain ⟨imps, inits, ops, funs⟩ := install_shape (prepare_runtimeOnly rt) install
+  obtain ⟨Rp, okp, sub, i1, i2, _⟩ := Routed.route_wide
+    (more := ResidentLinker.allocatorExports.push ResidentPanicReport.resetName) imps inits ops funs (plain d)
+    (fun g h => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with rfl | rfl
+      · exact reserved _ (by simp [ResidentPanicReport.appendFunction])
+      · exact reserved _ (by simp [ResidentPanicReport.resetFunction]))
+    (fun x h => reserved x (by
+      rcases Array.mem_push.mp h with h | rfl
+      · simp [h]
+      · simp))
+    routed
+  refine ⟨pMod, d, s, Rp, install, front, ?_, sub, i1, i2⟩
+  have e : (entries.map binaryName ++ ResidentLinker.allocatorExports).push ResidentPanicReport.resetName =
+      entries.map binaryName ++ ResidentLinker.allocatorExports.push ResidentPanicReport.resetName := by simp
+  show CachedExport.route pMod ((entries.map binaryName ++ ResidentLinker.allocatorExports).push
+    ResidentPanicReport.resetName) = .ok Rp
+  rw [e]; exact okp
+
+end FirTalos.Linker
