@@ -777,4 +777,42 @@ theorem returnedCaches_readInstance {n : Wasm.Module} {T : Table} {start g world
   rw [readInstance_eq]
   exact List.mem_append_left _ (readSlots_placed places (by simpa using range) rel.globals c member)
 
+/-! ## The places of the slots are apart -/
+
+/-- A live global of a declared constant is at its lane of a slot with the name of the constant. -/
+theorem SlotPlaces.lane {T : Table} {declared slots : List Name} (places : SlotPlaces T declared slots) {i : Nat}
+    (alive : T.live i) (inside : i / 2 < declared.length) :
+    ∃ p, slots[p]? = some declared[i / 2] ∧ T.global i = 2 * p + i % 2 := by
+  have either : T.live (2 * (i / 2)) ∨ T.live (2 * (i / 2) + 1) := by
+    rcases Nat.mod_two_eq_zero_or_one i with even | odd
+    · exact .inl (by rwa [show 2 * (i / 2) = i by omega])
+    · exact .inr (by rwa [show 2 * (i / 2) + 1 = i by omega])
+  obtain ⟨p, atP, _, _, flag, value⟩ := places.place (List.getElem?_eq_getElem inside) either
+  refine ⟨p, atP, ?_⟩
+  rcases Nat.mod_two_eq_zero_or_one i with even | odd
+  · rw [show 2 * (i / 2) = i by omega] at flag
+    omega
+  · rw [show 2 * (i / 2) + 1 = i by omega] at value
+    omega
+
+/-- Two live globals of declared constants have different places, when each constant is declared once. -/
+theorem SlotPlaces.distinct {T : Table} {declared slots : List Name} (places : SlotPlaces T declared slots)
+    (single : declared.Nodup) {i j : Nat} (li : T.live i) (lj : T.live j) (hi : i < 2 * declared.length)
+    (hj : j < 2 * declared.length) (eq : T.global i = T.global j) : i = j := by
+  have ii : i / 2 < declared.length := by omega
+  have jj : j / 2 < declared.length := by omega
+  obtain ⟨p, atP, gp⟩ := places.lane li ii
+  obtain ⟨q, atQ, gq⟩ := places.lane lj jj
+  obtain rfl : p = q := by omega
+  have names : declared[i / 2] = declared[j / 2] := Option.some.inj (atP.symm.trans atQ)
+  have := (List.Nodup.getElem_inj_iff single).mp names
+  omega
+
+/-- The place of a live global of a declared constant is a global of a slot. -/
+theorem SlotPlaces.inside {T : Table} {declared slots : List Name} (places : SlotPlaces T declared slots) {i : Nat}
+    (alive : T.live i) (hi : i < 2 * declared.length) : T.global i < 2 * slots.length := by
+  obtain ⟨p, atP, gp⟩ := places.lane alive (by omega)
+  have := (List.getElem?_eq_some_iff.mp atP).1
+  omega
+
 end FirTalos.Linking

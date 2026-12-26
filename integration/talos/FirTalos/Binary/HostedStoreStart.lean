@@ -807,4 +807,19 @@ theorem compiled_hostedStoreRel_warm {program : Fir.LeanIR.ImpureProgram}
   rw [binaryInitialStore_installed, eq, ← hCaches]
   exact hostedStoreRel_installed rel places (by rw [List.length_map]; exact hosted_slots_range hosted) rfl rfl rfl rfl rfl rfl rfl
 
+/-- The start of a compiled binary has the globals of the linked module, with or without filled slots. -/
+theorem compiled_start_globals_length {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
+    (ok : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap) (slots : List Name) :
+    (binaryInitialStore (translated art.linked rows) slots init).globals.globals.length =
+      art.linked.cacheGlobalKinds.size + art.linked.globals.size := by
+  obtain ⟨k, setter, hStart⟩ := compiled_frontierSetter ok d
+  rw [binaryInitialStore_installed]
+  show (installSlots _ _ _ _).length = _
+  rw [installSlots_length, binaryInitialStore_eq_of_blocks d setter hStart.data related]
+  simp [setFrontierStore, Wasm.Module.initialStore, translated, globalDecls]
+
 end FirTalos.Linking

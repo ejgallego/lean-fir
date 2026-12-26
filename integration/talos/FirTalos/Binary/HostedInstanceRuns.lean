@@ -160,6 +160,19 @@ theorem EntryLink.compiled (compiled : compileBinaryArtifact program entries = .
   · rw [same, (lowerWithTailCalls_empty_storage lowered).2.1]
   · rw [named, name]
 
+/-- What the entry needs of the two artifacts: the rows of the functions and the selected export. Unlike `EntryLink`,
+the hosted module may have constants. -/
+structure InstanceLink (art : BinaryArtifact) (entry : Lean.Name)
+    (hosted : HostedArtifact) (sym : HostedExport) : Prop where
+  rows : Linker.Rows (prepare art.source) hosted.adapted.wasmModule
+  selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
+  row : ∃ f, (prepare art.source).functions[sym.sourceIndex]? = some f ∧
+    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+    f.results = sym.symbolicFunction.results
+
+theorem EntryLink.instance (link : EntryLink art entry hosted sym) : InstanceLink art entry hosted sym :=
+  ⟨link.rows, link.selected, link.row⟩
+
 private theorem no_slots (link : EntryLink art entry hosted sym) :
     (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals = [] := by
   obtain ⟨_, _, layout⟩ := adapt_preserves_module_layout hosted.adaptedFromSource
@@ -168,11 +181,11 @@ private theorem no_slots (link : EntryLink art entry hosted sym) :
 
 /-- Reconcile the physical index, the hosted definition index and the
 decoded export directly from the two successful lookups. -/
-theorem requested_entry {exp : Nat} {binaryAbi : HostedAbi}
+theorem requested_instance {exp : Nat} {binaryAbi : HostedAbi}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
     (member : entry ∈ entries)
-    (link : EntryLink art entry hosted sym)
+    (link : InstanceLink art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi)) :
     let m := hosted.adapted.wasmModule
     let T := Linker.table (prepare art.source) art.linked code ρ
@@ -214,6 +227,23 @@ theorem requested_entry {exp : Nat} {binaryAbi : HostedAbi}
   · simp [Function.numParams, params]
   · simp [results]
 
+/-- `requested_instance` for a hosted module without constants. -/
+theorem requested_entry {exp : Nat} {binaryAbi : HostedAbi}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (member : entry ∈ entries)
+    (link : EntryLink art entry hosted sym)
+    (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi)) :
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    T.kept sym.functionIndex ∧ T.func sym.functionIndex = exp ∧
+    m.imports[sym.functionIndex]? = none ∧
+    sym.functionIndex - m.imports.length = sym.sourceIndex ∧
+    ∃ f, m.funcs[sym.sourceIndex]? = some f ∧
+      f.numParams = sym.symbolicFunction.params.size ∧
+      f.results.length = sym.symbolicFunction.results.size :=
+  requested_instance (code := code) (ρ := ρ) compiled d member link.instance binary
+
 /-- The runtime operations still to be implemented on the related
 stores. They use the same report area, heap frontier and host tables. -/
 def ResidentOperations (art : BinaryArtifact) (hosted : HostedArtifact)
@@ -242,9 +272,8 @@ policies no longer appear among the linker obligations.
 The comparison uses the initial world. The source simulation below
 justifies this choice for closed outcomes.
 
-`noSlots` is temporary. The hosted machine here starts with empty slots, and a binary start
-with a filled slot takes a cache hit that the hosted run does not take. The premise goes
-away with the store relation for warm starts. -/
+This is the form for a hosted module without constants (`link`) and a binary without slots
+(`noSlots`). `hostedInstance_binaryRuns_warm` is the form with constants and filled slots. -/
 theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
     {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
@@ -293,6 +322,94 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
   have compare := lifted kept (by simp [slots]) (by simp [slots]) (by simp [slots])
     ops (fun _ _ _ _ _ _ => fun _ mem => absurd mem List.not_mem_nil)
     replay clean (target.symm ▸ exec)
+  rw [target] at compare
+  exact compare
+
+/-- The runtime operations of the warm instance. They are those of `ResidentOperations`, for the observer of the
+binary with its slots, on stores with the globals of the two modules. -/
+def InstanceOperations (art : BinaryArtifact) (hosted : HostedArtifact)
+    (code : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function)
+    (hosts : FirTalos.Concrete.ResolvedHosts) (tgt : TargetOracle) (init : TargetInit) : Prop :=
+    let n := translated art.linked rows
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    let start := linkedReportFinish art.linked
+    let R := fun g => Sized (HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
+      (closureDescriptors hosted.symbolic) (ReportImage n (hostedServices.observe tgt)))
+      (m.initialStore : Store Host).globals.globals.length (art.linked.cacheGlobalKinds.size + art.linked.globals.size)
+    let slots := binarySlots art
+    ∀ g, Linker.HeapStart art.linked g →
+      Reading (R g) HostedExhausted start g →
+      Writing (R g) HostedExhausted start g →
+      Allocating n (R g) (shows (observer n slots init)) (ReadableMarked n g) HostedExhausted start g →
+      ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
+        Operation m n hosts.env (R g) (shows (observer n slots init)) (ReadableMarked n g)
+          HostedExhausted (T.shape j) l q
+
+/-- **The warm instance.** A safe run of the hosted instance, started with the caller's caches in the slots of its
+constants, is refined by the binary started with the same caches in its own slots. The hosted module may have
+constants, the binary may have dropped some of them, and nothing is asked of the caches of the caller.
+
+`SlotPlaces` says where the slots are; `compiled_hostedPlaces` gives it for every compiled binary. The three premises
+on the globals are the linker's placing, as in the cold entry. A hosted start that fails goes wrong, which
+`raw.isSafe` excludes. -/
+theorem hostedInstance_binaryRuns_warm {exp : Nat} {binaryAbi : HostedAbi}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (link : InstanceLink art entry hosted sym)
+    (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
+    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (args : init.args.size = sym.symbolicFunction.params.size) :
+    let n := translated art.linked rows
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) (binarySlots art) →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    InstanceOperations art hosted code ρ rows hosts tgt init →
+    instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
+      (binaryHostedInit art rows blocks init) raw →
+    raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+    binaryRuns tgt art exp init out →
+    Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
+      (atWorld init.world raw) := by
+  intro n T gs places globals distinct sep ops run safe noFail exec
+  have compiledBytes : compileBinary program entries = .ok art.bytes :=
+    compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩
+  have requested := Binary.CompiledAbi.requested_of_resolved compiledBytes binary
+  obtain ⟨keptFn, target, localFn, offset, f, row, params, _⟩ :=
+    requested_instance (code := code) (ρ := ρ) compiled d requested link binary
+  let input := binaryHostedInit art rows blocks init
+  unfold instanceRunsIn at run
+  dsimp only at run
+  have ready : (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none := by
+    cases failed : (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? with
+    | none => rfl
+    | some failure =>
+      rw [show (initializeInstance hosted (binaryHostedInit art rows blocks init)
+        (hostedServices.externals tgt)).host.failure? = some failure from failed] at run
+      simp only [Option.isSome_some, ↓reduceIte] at run
+      rw [run] at safe
+      exact safe.elim
+  rw [show (initializeInstance hosted (binaryHostedInit art rows blocks init)
+    (hostedServices.externals tgt)).host.failure? = none from ready] at run
+  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, resolved, row] at run
+  obtain ⟨c, trace, rfl⟩ := run
+  have clean : c.isSafe := by
+    cases c <;> trivial
+  have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
+    trace (service_unused (tgt := tgt) safe noFail)
+  have compare := hostedEntry_binaryRuns_all_warm (hosted := hosted) (init := init)
+    (tgt := tgt) (out := out) (externals := hostedServices.externals tgt)
+    (observe := hostedServices.observe tgt)
+    (c := c) compiled d link.rows layout resolved unsafeTrapFallback_goesWrong related localFn
+    (offset.symm ▸ row) (args.trans params.symm) ready keptFn places globals distinct sep
+    ops replay clean (target.symm ▸ exec)
   rw [target] at compare
   exact compare
 

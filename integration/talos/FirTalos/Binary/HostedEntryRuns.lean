@@ -1,5 +1,6 @@
 import FirTalos.Binary.HostedStoreRuns
 import FirTalos.Binary.HostedStoreStart
+import FirTalos.Binary.HostedSized
 import FirTalos.Binary.Supplied
 
 /-!
@@ -293,9 +294,9 @@ setter follow from compilation, decoding, and the input heap relation.
 The linker still has to place the globals and callee, implement the imported
 operations, and preserve the chosen cache projection.
 
-`cold` is temporary. The hosted machine here starts with empty slots, and a binary start
-with a filled slot takes a cache hit that the hosted run does not take. The premise goes
-away with the store relation for warm starts. -/
+This is the cold start: the hosted machine starts with empty slots, so `cold` asks that no
+slot of the binary is filled. `hostedEntry_binaryRuns_all_warm` is the warm start, without
+this premise. -/
 theorem hostedEntry_binaryRuns_all {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
     {art : BinaryArtifact} {hosted : HostedArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
@@ -363,7 +364,7 @@ theorem hostedEntry_binaryRuns_all {program : Fir.LeanIR.ImpureProgram} {entries
 -- Preserve the named argument `nonvoid` for existing callers.
 set_option linter.unusedVariables false in
 /-- The original nonempty-result interface, for clients that know the entry ABI.
-`cold` is temporary, as in `hostedEntry_binaryRuns_all`. -/
+`cold` is as in `hostedEntry_binaryRuns_all`; `hostedEntry_binaryRuns_warm` is the warm form. -/
 theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
     {art : BinaryArtifact} {hosted : HostedArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
@@ -413,5 +414,133 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
   hostedEntry_binaryRuns_all (hosted := hosted) (init := init) (tgt := tgt) (out := out)
     (externals := externals) (cache := cache) (observe := observe) (c := c)
     compiled d beforeRows layout resolved bad related localFn row args cold
+
+/-- **The warm entry.** The hosted instance starts with the caches of the caller in the slots of its constants and
+returns the caches that `readInstance` reads. The binary starts with the same caches in its own slots. There is no
+premise on the caches of the caller.
+
+`ready` says that the hosted start does not fail; `instanceRunsIn` goes wrong otherwise. `SlotPlaces` says where the
+slots are; `compiled_hostedPlaces` gives it for every compiled binary. The store relation is that of the cold entry
+for stores with the globals of the two modules, which no instruction adds or removes. -/
+theorem hostedEntry_binaryRuns_all_warm {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {tgt : TargetOracle} {externals : ConcreteExternalImpl}
+    {observe : ConcreteExternalEvent → Option Observed} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    {before : Fir.Wasm.Module}
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (bad : UnsafeTrapFallback fallback)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams)
+    (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init) externals).host.failure? = none) :
+    let n := translated art.linked rows
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table before art.linked code ρ
+    let start := linkedReportFinish art.linked
+    let gs := (m.initialStore : Store Host).globals.globals
+    let R := fun g => Sized (HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
+      (closureDescriptors hosted.symbolic) (ReportImage n observe)) gs.length
+      (art.linked.cacheGlobalKinds.size + art.linked.globals.size)
+    let input := binaryHostedInit art rows blocks init
+    let slots := binarySlots art
+    T.kept k →
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) slots →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    (∀ g, Linker.HeapStart art.linked g →
+      Reading (R g) HostedExhausted start g →
+      Writing (R g) HostedExhausted start g →
+      Allocating n (R g) (shows (observer n slots init)) (ReadableMarked n g) HostedExhausted start g →
+      ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
+        Operation m n hosts.env (R g) (shows (observer n slots init)) (ReadableMarked n g)
+          HostedExhausted (T.shape j) l q) →
+    TraceRuns (returnMachine (readInstance hosted input) fallback m hosts.env) hostedTrace hostedWorld
+      (entryFrame (initializeInstance hosted input externals) f input) c → c.isSafe →
+    binaryRuns tgt art (T.func k) init out →
+    Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art (T.func k) init)
+      out (projectOutcome observe init.world c) := by
+  intro n m T start gs R input slots keptFn places globals distinct sep operations run safe binary
+  let initial := initializeInstance hosted input externals
+  obtain ⟨g, hStart, rel⟩ := compiled_hostedStoreRel_warm (hosted := hosted) (input := input) (externals := externals)
+    (observe := observe) (T := T) (init := init) (slots := slots) compiled d related
+    rfl rfl rfl ready places globals distinct sep
+  have sized : R g initial (binaryInitialStore n slots init) :=
+    ⟨rel, initializeInstance_globals_length ready, compiled_start_globals_length compiled d related slots⟩
+  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
+    (cache := readInstance hosted input) (fallback := fallback) (art := hosted) resolved localFn row
+    (by simp [binaryEntryArgs, args])
+  apply afterEntryCall_refines
+  exact hostedStore_binaryRuns_over (hosted := hosted) (R := R g) d beforeRows layout resolved bad
+    (fun r => r.rel) Reading.sized Writing.sized Allocating.sized
+    (fun i v _ alive r at_ => ⟨hostedStoreRel_globalSet i v alive r.rel at_,
+      (List.length_set ..).trans r.size, (List.length_set ..).trans r.size'⟩)
+    (FrontierExport.compiled compiled d hStart) (operations g hStart)
+    (fun r _ => returnedCaches_readInstance r.rel places (r.size ▸ hosted_slots_range hosted))
+    (hostedCall_related localFn keptFn sized init) enough
+    (hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init)
+      resolved localFn row args bad run safe)
+    (afterEntryCall_safe safe) binary
+
+-- Keep the named argument `nonvoid` of the cold form.
+set_option linter.unusedVariables false in
+/-- The warm entry for clients that know that the entry has a result. -/
+theorem hostedEntry_binaryRuns_warm {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {tgt : TargetOracle} {externals : ConcreteExternalImpl}
+    {observe : ConcreteExternalEvent → Option Observed} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    {before : Fir.Wasm.Module}
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (bad : UnsafeTrapFallback fallback)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams) (nonvoid : 0 < f.results.length)
+    (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init) externals).host.failure? = none) :
+    let n := translated art.linked rows
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table before art.linked code ρ
+    let start := linkedReportFinish art.linked
+    let gs := (m.initialStore : Store Host).globals.globals
+    let R := fun g => Sized (HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
+      (closureDescriptors hosted.symbolic) (ReportImage n observe)) gs.length
+      (art.linked.cacheGlobalKinds.size + art.linked.globals.size)
+    let input := binaryHostedInit art rows blocks init
+    let slots := binarySlots art
+    T.kept k →
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) slots →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    (∀ g, Linker.HeapStart art.linked g →
+      Reading (R g) HostedExhausted start g →
+      Writing (R g) HostedExhausted start g →
+      Allocating n (R g) (shows (observer n slots init)) (ReadableMarked n g) HostedExhausted start g →
+      ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
+        Operation m n hosts.env (R g) (shows (observer n slots init)) (ReadableMarked n g)
+          HostedExhausted (T.shape j) l q) →
+    TraceRuns (returnMachine (readInstance hosted input) fallback m hosts.env) hostedTrace hostedWorld
+      (entryFrame (initializeInstance hosted input externals) f input) c → c.isSafe →
+    binaryRuns tgt art (T.func k) init out →
+    Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art (T.func k) init)
+      out (projectOutcome observe init.world c) :=
+  hostedEntry_binaryRuns_all_warm (hosted := hosted) (init := init) (tgt := tgt) (out := out)
+    (externals := externals) (observe := observe) (c := c)
+    compiled d beforeRows layout resolved bad related localFn row args ready
 
 end FirTalos.Linking

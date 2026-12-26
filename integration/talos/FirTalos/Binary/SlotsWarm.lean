@@ -20,7 +20,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.Hosted
 open FirTalos.GenericTargetMachine FirTalos.ExecSteps FirTalos.Binary.Endless
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledTransport FirTalos.Binary.CompiledDecode
 open FirTalos.Binary.HelperStays (FloorLinked compiled_slot_live compiled_slots_nodup valid_declarations compiled_valid
-  start_globals initial_globals_length)
+  valid_initializers binarySlots_kept)
 open Fir.Wasm.Emit
 open Fir.Wasm.Emit.BinaryNames (prepare)
 
@@ -100,5 +100,75 @@ theorem compiled_returnedCaches_hosted {hosted : HostedArtifact} {before : Fir.W
     ∀ c ∈ returnedCaches (binarySlots art) b, c ∈ readInstance hosted input a :=
   returnedCaches_readInstance rel (compiled_hostedPlaces success linked before same)
     (size ▸ hosted_slots_range hosted)
+
+/-! ## The warm instance of every compiled binary -/
+
+/-- The places of the globals of a hosted module that has the constants of the source and no other globals: they are
+apart, and none is the frontier of the binary. -/
+theorem compiled_hosted_apart {hosted : HostedArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (success : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
+    (same : hosted.symbolic.initializers = art.source.initializers)
+    (bare : hosted.symbolic.globals = #[]) (before : Fir.Wasm.Module) :
+    let T := Linker.table before art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) ∧
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) := by
+  intro T gs
+  have valid := FirTalos.Correctness.adapt_source_valid hosted.adaptedFromSource
+  have places := compiled_hostedPlaces success linked before same
+  have declared := valid_declarations valid
+  have single : ((cacheDeclarations hosted.symbolic).map Prod.fst).Nodup := declared ▸ valid_initializers valid
+  have count : gs.length = 2 * ((cacheDeclarations hosted.symbolic).map Prod.fst).length := by
+    obtain ⟨_, _, layout⟩ := adapt_preserves_module_layout hosted.adaptedFromSource
+    have kinds := cacheGlobalKinds_size valid
+    show (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length = _
+    rw [layout, declared]
+    simp only [Wasm.Module.initialStore, globalDecls, bare, List.length_map, List.length_append, Array.length_toList]
+    omega
+  refine ⟨fun i j li lj hi hj eq => places.distinct single li lj (count ▸ hi) (count ▸ hj) eq, fun g heap i alive hi eq => ?_⟩
+  have inside : T.global i < 2 * (binarySlots art).length := places.inside alive (count ▸ hi)
+  have kinds := cacheGlobalKinds_size d.valid
+  have kept := congrArg List.length (binarySlots_kept success)
+  simp only [List.length_map, Array.length_toList] at kept
+  have own := heap.own
+  omega
+
+/-- **The warm instance of every compiled binary.** `hostedInstance_binaryRuns_warm` with no premise on the slots, on
+the caches of the caller, or on the places being apart. `linked` is what `compiled_floor` gives for the code and the
+places of the layout. `same` and `bare` say that the hosted module has the constants of the source and no other
+globals. The premise that is left on the globals says that a kept constant starts with the same value on both sides. -/
+theorem compiled_hostedInstance_binaryRuns_warm {hosted : HostedArtifact} {sym : HostedExport} {entry : Name}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {tgt : TargetOracle} {init : TargetInit}
+    {exp : Nat} {binaryAbi : HostedAbi}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (link : InstanceLink art entry hosted sym)
+    (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
+    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
+    (same : hosted.symbolic.initializers = art.source.initializers)
+    (bare : hosted.symbolic.globals = #[])
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (args : init.args.size = sym.symbolicFunction.params.size) :
+    let n := translated art.linked rows
+    let T := Linker.table (prepare art.source) art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    InstanceOperations art hosted code ρ rows hosts tgt init →
+    instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
+      (binaryHostedInit art rows blocks init) raw →
+    raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+    binaryRuns tgt art exp init out →
+    Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
+      (atWorld init.world raw) := by
+  intro n T gs globals
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
+  exact hostedInstance_binaryRuns_warm compiled d link binary layout resolved related args
+    (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
 
 end FirTalos.Linking

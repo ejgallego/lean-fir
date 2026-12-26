@@ -85,6 +85,8 @@ chooses the corresponding globals and proves the original ordered
 `CachesRel`, ownership and genuineness. `binaryRuns_slotted` supplies
 the premise for `ResultRel.legalNext` for every terminating run.
 
-Keep the issue confirmed until the warm `HostedStoreRel` proof uses this
-projection. The regression above and `BinaryModelWarmCache.lean` cover
+The warm `HostedStoreRel` proof uses this projection:
+`returnedCaches_readInstance` has no premise on the caches of the caller.
+Keep the issue confirmed until that proof has passed the full build.
+The regression above and `BinaryModelWarmCache.lean` cover
 slot readback and repeated execution independently.
