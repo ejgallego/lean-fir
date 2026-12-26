@@ -204,10 +204,10 @@ theorem hostedStoreRel_allocating {V : Type} {n : Wasm.Module} {T : Table}
   endsIsOom h := h
 
 /-- Concrete specialization of `hostedStoreRel_allocating` for the resident
-observer (`view := shows (observer n init)`, `full := ReadableMarked n g`,
+observer (`view := shows (observer n slots init)`, `full := ReadableMarked n g`,
 `lowInv := ReportImage n observe`, `world0 := init.world`). Discharges both
 `LowCongr` (via `ReportImage.frame`) and `oom` (via `StoreView.mark_readable`). -/
-theorem hostedStoreRel_allocating_observer {n : Wasm.Module} {T : Table}
+theorem hostedStoreRel_allocating_observer {n : Wasm.Module} {T : Table} {slots : List Lean.Name}
     {init : TargetInit} {observe : ConcreteExternalEvent → Option Observed}
     {start g : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
@@ -217,7 +217,7 @@ theorem hostedStoreRel_allocating_observer {n : Wasm.Module} {T : Table}
     (hStartFits : start ≤ UInt32.size) :
     Allocating n
       (HostedStoreRel n T start g init.world dispatch descriptors (ReportImage n observe))
-      (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g :=
+      (shows (observer n slots init)) (ReadableMarked n g) HostedExhausted start g :=
   hostedStoreRel_allocating hStartBase
     (reportImage_lowCongr hRepLow hRepHigh hStartFits)
     (fun rel => rel.store.mark_readable rel.startLe rel.low hRepHigh init)
@@ -285,14 +285,14 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
 
 /-- `HostedStoreRel` directly supplies `HostedAgrees.ObserverView` (the premise
 of `HostedAgrees.hostedAgrees` and `Linked.hosted_runs`). -/
-theorem hostedStoreRel_observerView {n : Wasm.Module} {T : Table}
+theorem hostedStoreRel_observerView {n : Wasm.Module} {T : Table} {slots : List Lean.Name}
     {init : TargetInit} {observe : ConcreteExternalEvent → Option Observed}
     {cache : CacheProjection} {start g : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {a : Store Host} {b : Store Unit}
     (rel : HostedStoreRel n T start g init.world dispatch descriptors (ReportImage n observe) a b)
-    (hCaches : ¬ (observer n init).full b → init.state.caches = cache a) :
-    ObserverView n init observe cache start g a b where
+    (hCaches : ¬ (observer n slots init).full b → returnedCaches slots init b = cache a) :
+    ObserverView n slots init observe cache start g a b where
   store := ⟨rel.store.memory, rel.store.lists, rel.store.frontier⟩
   base := rel.startBase
   low := rel.startLe

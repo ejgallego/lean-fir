@@ -23,7 +23,7 @@ open FirTalos.Binary.BinaryModel FirTalos.Resident.Reuse
 open Fir.Wasm.Emit.ResidentAllocator (frontierName oomFrontierMark)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 
-variable {start g : Nat} {a : Store Host} {b : Store Unit}
+variable {start g : Nat} {a : Store Host} {b : Store Unit} {slots : List Lean.Name}
   {n : Wasm.Module} {init : TargetInit} {observe : ConcreteExternalEvent → Option Observed}
 
 /-- The raw result preserves the returned lane and caches. Released blocks are
@@ -166,7 +166,7 @@ def FrontierMarked (g : Nat) (b : Store Unit) : Prop :=
 /-- This is the observation required from each allocator on exhaustion. -/
 theorem StoreView.mark (view : StoreView start g a b) (n : Wasm.Module) (init : TargetInit) :
     FrontierMarked g (setFrontierStore b g oomFrontierMark) ∧
-      shows (observer n init) (setFrontierStore b g oomFrontierMark) = shows (observer n init) b := by
+      shows (observer n slots init) (setFrontierStore b g oomFrontierMark) = shows (observer n slots init) b := by
   have bound := (List.getElem?_eq_some_iff.mp view.frontier).1
   exact ⟨by simp [FrontierMarked, setFrontierStore, bound], rfl⟩
 
@@ -212,10 +212,10 @@ links left in memory. -/
 theorem StoreView.readResult (view : StoreView start g a b)
     (base : heapBase ≤ start) (low : start ≤ a.host.runtime.heap.heapCursor)
     (above : ∀ r ∈ a.host.runtime.heap.released, start ≤ r.address.value)
-    (front : FrontierExport n g) {cache : CacheProjection}
-    (caches : init.state.caches = cache a) (v : ConcreteValue) :
+    (front : FrontierExport n g) {cache : CacheProjection} {kept : List (Lean.Name × ConcreteValue)}
+    (caches : kept = cache a) (v : ConcreteValue) :
     LinkedResult start
-      ⟨⟨readMemoryState n b init.state.mem.heapCursor, init.state.caches⟩, v⟩
+      ⟨⟨readMemoryState n b init.state.mem.heapCursor, kept⟩, v⟩
       ⟨⟨a.host.runtime.heap, cache a⟩, v⟩ := by
   obtain ⟨t, resident, mirror⟩ := view.memory
   have bytes : readLinearMemory b.mem = t.memory := by
@@ -244,8 +244,9 @@ theorem StoreView.readResult (view : StoreView start g a b)
     rfl
 
 /-- The memory, world and host facts needed to observe a related pair.
-Cache agreement is needed only when a complete report can be returned. -/
-structure ObserverView (n : Wasm.Module) (init : TargetInit)
+Cache agreement is needed only when a complete report can be returned: the caches that the
+binary returns for its slots are the projection of the hosted store. -/
+structure ObserverView (n : Wasm.Module) (slots : List Lean.Name) (init : TargetInit)
     (observe : ConcreteExternalEvent → Option Observed) (cache : CacheProjection)
     (start g : Nat) (a : Store Host) (b : Store Unit) : Prop where
   store : StoreView start g a b
@@ -255,7 +256,7 @@ structure ObserverView (n : Wasm.Module) (init : TargetInit)
   reports : ReportImage n observe b.mem.bytes a.host.runtime.trace
   world : a.host.runtime.world = init.world
   clean : a.host.failure? = none
-  caches : ¬ (observer n init).full b → init.state.caches = cache a
+  caches : ¬ (observer n slots init).full b → returnedCaches slots init b = cache a
 
 variable {cache : CacheProjection}
 
@@ -273,11 +274,11 @@ theorem StoreView.readReports (view : StoreView start g a b)
   obtain ⟨reports, overflow, read, pre, complete⟩ := rep
   exact ⟨reports, overflow, read _ (high.trans (low.trans fit)), pre, complete⟩
 
-theorem ObserverView.returned (view : ObserverView n init observe cache start g a b)
+theorem ObserverView.returned (view : ObserverView n slots init observe cache start g a b)
     (front : FrontierExport n g) (high : (reportDescriptor n).finish ≤ start)
     {vs : List Wasm.Value} (safe : (readReturn cache a vs).isSafe) :
     Behavior.Refines Eq (LinkedResult start) (fun _ _ _ => True)
-      (returnedBehavior n init b vs) (projectOutcome observe init.world (readReturn cache a vs)) := by
+      (returnedBehavior n slots init b vs) (projectOutcome observe init.world (readReturn cache a vs)) := by
   obtain ⟨reports, overflow, read, pre, complete⟩ := view.store.readReports view.low view.reports high
   unfold returnedBehavior
   rw [read]
@@ -287,7 +288,7 @@ theorem ObserverView.returned (view : ObserverView n init observe cache start g 
     rw [eq]
     exact ⟨trivial, pre, fun _ => rfl⟩
   | false =>
-    have clear : ¬ (observer n init).full b := by
+    have clear : ¬ (observer n slots init).full b := by
       rintro ⟨other, h⟩
       rw [read] at h; cases h
     have trace : TraceRel Eq reports (a.host.runtime.trace.filterMap observe) :=
@@ -315,18 +316,18 @@ theorem StoreView.mark_readable (view : StoreView start g a b)
     (reports : ReportImage n observe b.mem.bytes a.host.runtime.trace)
     (high : (reportDescriptor n).finish ≤ start) (init : TargetInit) :
     ReadableMarked n g (setFrontierStore b g oomFrontierMark) ∧
-      shows (observer n init) (setFrontierStore b g oomFrontierMark) = shows (observer n init) b := by
+      shows (observer n slots init) (setFrontierStore b g oomFrontierMark) = shows (observer n slots init) b := by
   obtain ⟨marked, same⟩ := view.mark n init
   obtain ⟨events, overflow, read, _⟩ := view.readReports low reports high
   exact ⟨⟨marked, events, overflow, read⟩, same⟩
 
 theorem ReadableMarked.trapped {st : Store Unit} (mark : ReadableMarked n g st)
-    (front : FrontierExport n g) (same : shows (observer n init) st = shows (observer n init) b)
+    (front : FrontierExport n g) (same : shows (observer n slots init) st = shows (observer n slots init) b)
     (k : Nat) : ∃ e, trappedBehavior n init k st =
-      .exhausted ((observer n init).events b) init.world e := by
+      .exhausted ((observer n slots init).events b) init.world e := by
   obtain ⟨slot, reports, overflow, read⟩ := mark
-  have events : (observer n init).events b = reports := by
-    have eq : (observer n init).events b = (observer n init).events st :=
+  have events : (observer n slots init).events b = reports := by
+    have eq : (observer n slots init).events b = (observer n slots init).events st :=
       congrArg Prod.fst same.symm
     rw [eq]; simp [observer, read]
   rw [events]
@@ -347,10 +348,10 @@ variable {R : Store Host → Store Unit → Prop} {fallback : Nat → Store Host
 /-- All six observation clauses for the actual resident observer and the
 hosted return machine. -/
 theorem hostedAgrees {m : Wasm.Module} {env : HostEnv Host}
-    (views : ∀ {a b}, R a b → ObserverView n init observe cache start g a b)
+    (views : ∀ {a b}, R a b → ObserverView n slots init observe cache start g a b)
     (front : FrontierExport n g) (high : (reportDescriptor n).finish ≤ start)
     (unsafeFallback : UnsafeTrapFallback fallback) :
-    Agrees (observer n init) ((hostedIdeal cache fallback).project observe init.world)
+    Agrees (observer n slots init) ((hostedIdeal cache fallback).project observe init.world)
       m env R (ReadableMarked n g)
       HostedExhausted Eq (LinkedResult start) where
   unique h h' := h.trans h'.symm
@@ -359,7 +360,7 @@ theorem hostedAgrees {m : Wasm.Module} {env : HostEnv Host}
     have view := views rel
     obtain ⟨reports, overflow, read, pre, complete⟩ :=
       view.store.readReports view.low view.reports high
-    have events : (observer n init).events b = reports := by simp [observer, read]
+    have events : (observer n slots init).events b = reports := by simp [observer, read]
     rw [events]
     refine ⟨pre, fun clear => complete ?_⟩
     cases overflow with
@@ -376,22 +377,22 @@ open FirTalos.GenericTargetMachine FirTalos.ExecSteps FirTalos.Binary.Endless
 observation agreement, initial frame fit and every cut witness follow from
 the machines and the given run, including for infinite runs. -/
 theorem Linked.hosted_runs {T : Table} {art : HostedArtifact} {reuse : Hosting} {hosts : FirTalos.Concrete.ResolvedHosts}
-    (link : Linked T art.adapted.wasmModule n hosts.env R (shows (observer n init))
+    (link : Linked T art.adapted.wasmModule n hosts.env R (shows (observer n slots init))
       (ReadableMarked n g) HostedExhausted)
     (resolved : resolveHostsIn reuse art.symbolic = .ok hosts)
-    (views : ∀ {a b}, R a b → ObserverView n init observe cache start g a b)
+    (views : ∀ {a b}, R a b → ObserverView n slots init observe cache start g a b)
     (front : FrontierExport n g) (high : (reportDescriptor n).finish ≤ start)
     (unsafeFallback : UnsafeTrapFallback fallback) (emitted : Emitted n)
     {s : StructuredWasmState Host} {exp : Nat}
     (rel : Related T art.adapted.wasmModule R s
-      (Observer.start exp (binaryInitialStore n init) (binaryEntryArgs init)))
+      (Observer.start exp (binaryInitialStore n slots init) (binaryEntryArgs init)))
     (enough : ∀ i x, atTime (returnMachine cache fallback art.adapted.wasmModule hosts.env) s i =
       .inr x → Supplied art.adapted.wasmModule x)
     {c : HostedOutcome} {d : RawTargetBehavior}
     (hosted : TraceRuns (returnMachine cache fallback art.adapted.wasmModule hosts.env)
       hostedTrace hostedWorld s c) (safe : c.isSafe)
-    (binary : moduleRuns n exp init d) :
-    Behavior.Refines Eq (LinkedResult start) (moduleValidCut n exp init)
+    (binary : moduleRuns n slots exp init d) :
+    Behavior.Refines Eq (LinkedResult start) (moduleValidCut n slots exp init)
       d (projectOutcome observe init.world c) := by
   have laws := hostedArtifact_ideal_laws art cache resolved unsafeFallback.safe
   have sim := link.runs laws.project (hostedAgrees views front high unsafeFallback) emitted rel

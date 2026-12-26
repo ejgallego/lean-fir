@@ -220,8 +220,8 @@ theorem compiled_ready {program : Fir.LeanIR.ImpureProgram} {entries : Array Nam
     {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
     {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
     ∃ k, HeapStart art.linked k ∧
-      Resident.Reuse.FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
-      Resident.Reuse.AtFrontier (binaryInitialStore (translated art.linked rows) init) k init.state.mem.heapCursor := by
+      Resident.Reuse.FreeLists (binaryInitialStore (translated art.linked rows) [] init).mem init.state.mem.heapCursor blocks ∧
+      Resident.Reuse.AtFrontier (binaryInitialStore (translated art.linked rows) [] init) k init.state.mem.heapCursor := by
   obtain ⟨k, setter, start⟩ := compiled_frontierSetter ok d
   exact ⟨k, start, BinaryPureBridge.binaryInitialStore_ready d setter (by rw [start.finish]; decide) related⟩
 end FirTalos.Linker

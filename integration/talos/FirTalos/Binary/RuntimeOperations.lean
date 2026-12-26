@@ -2173,8 +2173,8 @@ theorem operation_of_coreOpSpec
       (closureDescriptors hosted.symbolic) (ReportImage n (hostedServices.observe tgt))
     Reading R HostedExhausted start g →
     Writing R HostedExhausted start g →
-    Allocating n R (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g →
-    Operation m n hosts.env R (shows (observer n init)) (ReadableMarked n g) HostedExhausted z l q := by
+    Allocating n R (shows (observer n [] init)) (ReadableMarked n g) HostedExhausted start g →
+    Operation m n hosts.env R (shows (observer n [] init)) (ReadableMarked n g) HostedExhausted z l q := by
   intro n m T start R reading writing alloc
   exact operation_of_coreOpSpec_poly d hSame hTables resolved hStart hExported hShipped
     (by show heapBase ≤ linkedReportFinish art.linked; rw [hStart.finish]; decide)

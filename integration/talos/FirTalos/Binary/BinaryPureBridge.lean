@@ -3282,7 +3282,7 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
         ResidentPanicReport.reportHeaderBytes, floorReportBytes]
     slots_empty := by
       have same : lowered = art.artifact.source := Except.ok.inj (hLower.symm.trans (compileBinaryArtifact_source hArt))
-      simp [binarySlots, cacheDeclarations, ← same, hPure.inits_empty]
+      exact binarySlots_empty (same ▸ hPure.inits_empty)
     frontier_mem := hFFinal
     setFrontier_mem := hSFFinal
     frontier_export := hFrontExp
@@ -3644,7 +3644,7 @@ theorem binaryInitialStore_eq {source : Fir.Wasm.Module} {rows : List Wasm.Funct
     (high : init.state.mem.heapCursor < wordModulus) (aligned : init.state.mem.heapCursor % 8 = 0)
     (inside : init.state.mem.heapCursor ≤ init.state.mem.memory.size)
     (size : init.state.mem.memory.size ≤ wordModulus) :
-    binaryInitialStore (translated source rows) init =
+    binaryInitialStore (translated source rows) [] init =
       setFrontierStore { ((translated source rows).initialStore : Wasm.Store Unit) with
         mem := resetReportHeader (loadMemory ((translated source rows).initialStore : Wasm.Store Unit).mem
           init.state.mem) (reportDescriptor (translated source rows)) }
@@ -3662,7 +3662,8 @@ theorem binaryInitialStore_eq {source : Fir.Wasm.Module} {rows : List Wasm.Funct
     (by unfold UInt32.size; exact Nat.lt_of_le_of_lt pages (by decide))
   have imports : (translated source rows).imports = [] := by simp [translated, closed]
   have funcs : (translated source rows).funcs = rows := rfl
-  unfold binaryInitialStore syncInitialFrontier
+  rw [binaryInitialStore_nil]
+  unfold syncInitialFrontier
   rw [found]
   unfold Wasm.run
   simp only [imports, funcs, List.getElem?_nil, List.length_nil, Nat.sub_zero, at_,
@@ -3679,8 +3680,8 @@ theorem binaryInitialStore_ready {art : BinaryArtifact} {rows : List Wasm.Functi
     (fits : linkedReportFinish art.linked + floorBytes < wordModulus)
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
     {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
-    FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
-    AtFrontier (binaryInitialStore (translated art.linked rows) init) k init.state.mem.heapCursor := by
+    FreeLists (binaryInitialStore (translated art.linked rows) [] init).mem init.state.mem.heapCursor blocks ∧
+    AtFrontier (binaryInitialStore (translated art.linked rows) [] init) k init.state.mem.heapCursor := by
   obtain ⟨low, high, size, _, free, _⟩ := related.2 fits
   have aligned : init.state.mem.heapCursor % 8 = 0 := related.1.1.frontier.cursorAligned
   have inside := related.1.1.frontier.cursorInBounds
@@ -3790,8 +3791,8 @@ theorem binaryInitialStore_pure_ready {art : BinaryArtifact} {rows : List Wasm.F
     (pc : BinaryPureCompiled art rows decoded exp fn)
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
     {blocks : ReleasedBlockIndex} (related : BinaryBlocks art blocks h init.state.mem addrMap) :
-    FreeLists (binaryInitialStore (translated art.linked rows) init).mem init.state.mem.heapCursor blocks ∧
-    AtFrontier (binaryInitialStore (translated art.linked rows) init) 0 init.state.mem.heapCursor :=
+    FreeLists (binaryInitialStore (translated art.linked rows) [] init).mem init.state.mem.heapCursor blocks ∧
+    AtFrontier (binaryInitialStore (translated art.linked rows) [] init) 0 init.state.mem.heapCursor :=
   binaryInitialStore_ready pc.decoded_ok pc.frontierSetter (by rw [pc.report_finish]; decide) related
 
 /-- Memory, panic-report, frontier, and `BinaryBlocks` preservation for any
@@ -3802,7 +3803,7 @@ theorem binaryInitialStore_pure_blocks {art : BinaryArtifact} {rows : List Wasm.
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
     {blocks : ReleasedBlockIndex} (hRel : BinaryBlocks art blocks h init.state.mem addrMap) :
     let tm := translated art.linked rows
-    let st := binaryInitialStore tm init
+    let st := binaryInitialStore tm [] init
     readPanicReports st.mem (reportDescriptor tm) = .ok (#[], false) ∧
     readFrontier tm st init.state.mem.heapCursor = init.state.mem.heapCursor ∧
     BinaryBlocks art blocks h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
@@ -3961,7 +3962,7 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
     {h : Spec.Heap .bits32} {addrMap : AddrMap} {init : TargetInit}
     (hRel : binaryHeapRel art h init.state.mem addrMap) :
     let tm := translated art.linked rows
-    let st := binaryInitialStore tm init
+    let st := binaryInitialStore tm [] init
     readPanicReports st.mem (reportDescriptor tm) = .ok (#[], false) ∧
     readFrontier tm st init.state.mem.heapCursor = init.state.mem.heapCursor ∧
     binaryHeapRel art h (readMemoryState tm st init.state.mem.heapCursor) addrMap := by
@@ -3982,23 +3983,24 @@ theorem binaryModel_behaves_of_pure_run {art : BinaryArtifact} {rows : List Wasm
     (hState : StateRel (binaryModel.HeapRel art) addrMap rt init.state base init.hostAddrs)
     (hWorld : init.world = rt.world)
     (hRun : Wasm.run fuel (translated art.linked rows) exp
-        (binaryInitialStore (translated art.linked rows) init) (binaryEntryArgs init) {} =
+        (binaryInitialStore (translated art.linked rows) [] init) (binaryEntryArgs init) {} =
         .Success [physicalOfLane c.toLaneValue]
-          (binaryInitialStore (translated art.linked rows) init))
+          (binaryInitialStore (translated art.linked rows) [] init))
     (hLane : returnedLane (physicalOfLane c.toLaneValue) = some c) :
     ∃ outMem : MemoryState,
       StateRel (binaryModel.HeapRel art) addrMap rt ⟨outMem, init.state.caches⟩ base init.hostAddrs ∧
       ∀ tgt out, binaryModel.Behaves tgt art exp init out ↔
         out = .terminates #[] rt.world ⟨⟨⟨outMem, init.state.caches⟩, c⟩, init.hostAddrs⟩ := by
   let tm := translated art.linked rows
-  let st := binaryInitialStore tm init
+  let st := binaryInitialStore tm [] init
   obtain ⟨hRep, _, hOutHeap⟩ := binaryInitialStore_pure_facts pc hState.heap
   let outMem := readMemoryState tm st init.state.mem.heapCursor
-  have hModRuns : moduleRuns tm exp init
-      (.terminates #[] init.world ⟨⟨outMem, init.state.caches⟩, c⟩) :=
-    moduleRuns_of_run_success (translated_emitted pc.decoded_ok) hRun hRep hLane
+  have hModRuns : moduleRuns tm [] exp init
+      (.terminates #[] init.world ⟨⟨outMem, init.state.caches⟩, c⟩) := by
+    have ran := moduleRuns_of_run_success (translated_emitted pc.decoded_ok) hRun hRep hLane
+    rwa [returnedCaches_nil] at ran
   refine ⟨outMem, ⟨hOutHeap, hState.caches, hState.host⟩, fun tgt out => ?_⟩
-  rw [binaryModel_behaves_eq_translated pc.decoded_ok]
+  rw [binaryModel_behaves_eq_translated pc.decoded_ok, pc.slots_empty]
   constructor
   · rintro ⟨raw, hRaw, rfl⟩
     have hEq := moduleRuns_deterministic hRaw hModRuns

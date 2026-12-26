@@ -99,21 +99,21 @@ theorem roomAllocating {n : Wasm.Module} {T : Table} {init : TargetInit}
     (hHigh : (reportDescriptor n).finish ≤ start)
     (hFits : start ≤ UInt32.size) :
     Allocating n (RoomStore n T start g world0 dispatch descriptors)
-      (shows (observer n init)) (fun _ : Store Unit => True)
+      (shows (observer n [] init)) (fun _ : Store Unit => True)
       (fun _ : Store Host => False) start g := by
   let baseAlloc : Allocating n
     (HostedStoreRel n T start g world0 dispatch descriptors (RoomLowInv n))
-    (shows (observer n init)) (fun _ : Store Unit => True) HostedExhausted start g :=
+    (shows (observer n [] init)) (fun _ : Store Unit => True) HostedExhausted start g :=
     hostedStoreRel_allocating
     (n := n) (T := T) (start := start) (g := g) (world0 := world0)
     (dispatch := dispatch) (descriptors := descriptors)
     (lowInv := RoomLowInv n)
-    (V := Array Observed × Prop) (view := shows (observer n init))
+    (V := Array Observed × Prop) (view := shows (observer n [] init))
     (full := fun _ : Store Unit => True)
     hStartBase (roomLowCongr hLow hHeaderRoom hHigh hFits)
     (fun _ => ⟨True.intro, rfl⟩)
   refine (show Allocating n (RoomStore n T start g world0 dispatch descriptors)
-      (shows (observer n init)) (fun _ : Store Unit => True)
+      (shows (observer n [] init)) (fun _ : Store Unit => True)
       (fun _ : Store Host => False) start g from {
     store := fun r => r.1.store
     startBase := hStartBase
@@ -185,8 +185,8 @@ theorem roomReturned_ne_exhausted {n : Wasm.Module} {T : Table} {init : TargetIn
     (hHeaderRoom : ResidentPanicReport.reportHeaderBytes ≤ (reportDescriptor n).byteLength)
     (hHigh : (reportDescriptor n).finish ≤ start) (vs : List Value)
     (t : Array Observed) (w : Nat) (e : ExhaustionWitness) :
-    (observer n init).returned b vs ≠ .exhausted t w e := by
-  change returnedBehavior n init b vs ≠ .exhausted t w e
+    (observer n [] init).returned b vs ≠ .exhausted t w e := by
+  change returnedBehavior n [] init b vs ≠ .exhausted t w e
   unfold returnedBehavior
   rw [roomReportOpen r hHeaderRoom hHigh]
   cases vs with
@@ -205,9 +205,9 @@ theorem binaryInitialStore_reportHeader {art : BinaryArtifact}
     (hData : art.linked.dataSegments = #[])
     (hMem : art.linked.memory = some { Fir.Wasm.Emit.ResidentRuntime.residentMemory with pagesMin := 2 })
     (related : BinaryBlocks art blocks h init.state.mem addrMap) :
-    (Wasm.Mem.read32 ⟨0, (binaryInitialStore (translated art.linked rows) init).mem.bytes⟩
+    (Wasm.Mem.read32 ⟨0, (binaryInitialStore (translated art.linked rows) [] init).mem.bytes⟩
       (UInt32.ofNat (reportDescriptor (translated art.linked rows)).start) = 0) ∧
-    (Wasm.Mem.read32 ⟨0, (binaryInitialStore (translated art.linked rows) init).mem.bytes⟩
+    (Wasm.Mem.read32 ⟨0, (binaryInitialStore (translated art.linked rows) [] init).mem.bytes⟩
       (UInt32.ofNat ((reportDescriptor (translated art.linked rows)).start +
         ResidentPanicReport.overflowOffset)) = 0) := by
   have hStore := binaryInitialStore_eq_of_blocks d setter hData related
@@ -227,7 +227,7 @@ theorem binaryInitialStore_reportHeader {art : BinaryArtifact}
       Nat.le_max_left ..
     simp only [wasmPageBytes]
     omega
-  have memEq : (binaryInitialStore (translated art.linked rows) init).mem =
+  have memEq : (binaryInitialStore (translated art.linked rows) [] init).mem =
       resetReportHeader (loadMemory base init.state.mem)
         (reportDescriptor (translated art.linked rows)) := by
     rw [hStore]
@@ -246,7 +246,7 @@ theorem binaryInitialStore_roomCap {art : BinaryArtifact}
     (hData : art.linked.dataSegments = #[])
     (hMem : art.linked.memory = some { Fir.Wasm.Emit.ResidentRuntime.residentMemory with pagesMin := 2 })
     (related : BinaryBlocks art blocks h init.state.mem addrMap) :
-    (binaryInitialStore (translated art.linked rows) init).memoryCap
+    (binaryInitialStore (translated art.linked rows) [] init).memoryCap
       (translated art.linked rows) 0 = Wasm.Module.memoryHardCap := by
   have hStore := binaryInitialStore_eq_of_blocks d setter hData related
   have hMemCap := initialStore_memoryCaps_eq (rows := rows) hMem
@@ -310,9 +310,9 @@ def RoomOperations (art : BinaryArtifact) (hosted : HostedArtifact)
     ∀ g, Linker.HeapStart art.linked g →
       Reading (R g) (fun _ => False) start g →
       Writing (R g) (fun _ => False) start g →
-      Allocating n (R g) (shows (observer n init)) (fun _ => True) (fun _ => False) start g →
+      Allocating n (R g) (shows (observer n [] init)) (fun _ => True) (fun _ => False) start g →
       ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
-        Operation m n (boundedEnv hosts.env) (R g) (shows (observer n init))
+        Operation m n (boundedEnv hosts.env) (R g) (shows (observer n [] init))
           (fun _ => False) (fun _ => False) (T.shape j) l q
 
 variable {entry : Name} {entries : Array Name} {program : ImpureProgram}
@@ -320,6 +320,10 @@ variable {entry : Name} {entries : Array Name} {program : ImpureProgram}
   {code : Linker.Code} {ρ : Nat → Nat} {tgt : TargetOracle} {init : TargetInit}
   {rows : List Wasm.Function} {decoded : Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
 
+/-- A bounded hosted run excludes exhaustion of the binary run.
+
+`noSlots` is temporary. The hosted machine here starts with empty slots, and a binary start
+with a filled slot is another run. The premise goes away with the store relation for warm starts. -/
 theorem binary_excludes {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32} {am : AddrMap}
     {f : Wasm.Function} {out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
@@ -332,7 +336,8 @@ theorem binary_excludes {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32}
     (row : hosted.adapted.wasmModule.funcs[sym.functionIndex -
       hosted.adapted.wasmModule.imports.length]? = some f)
     (args : init.args.size = f.numParams)
-    (ops : RoomOperations art hosted code ρ rows hosts init) :
+    (ops : RoomOperations art hosted code ρ rows hosts init)
+    (noSlots : binarySlots art = []) :
     let m := hosted.adapted.wasmModule
     let T := Linker.table (prepare art.source) art.linked code ρ
     let input := binaryHostedInit art rows blocks init
@@ -373,9 +378,9 @@ theorem binary_excludes {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32}
     (cache := readInstance hosted input) (fallback := hostedServices.trap tgt)
     (art := hosted) resolved localFn row (by simp [binaryEntryArgs, args])
   refine bounded_no_exhaust (hosted := hosted) (tgt := tgt) (cache := readInstance hosted input)
-    (o := observer n init) resolved linked (translated_emitted d)
+    (o := observer n [] init) resolved linked (translated_emitted d)
     (hostedCall_related localFn kept ready init) (Observer.start_fits _ _ _) ?_ ?_ enough bound
-    ((binaryRuns_eq_translated d tgt _ init out).mp run)
+    (noSlots ▸ (binaryRuns_eq_translated d tgt _ init out).mp run)
   · intro a b r
     have clear : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false) := roomReportOpen r header last
     simp [observer, clear]

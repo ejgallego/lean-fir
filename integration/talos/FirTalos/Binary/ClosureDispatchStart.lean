@@ -77,7 +77,7 @@ theorem compiled_closure_entry
       HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
         init.world art.source.closureDispatch art.source.closureDescriptors
         (ReportImage (translated art.linked rows) observe)
-        a (binaryInitialStore (translated art.linked rows) init) := by
+        a (binaryInitialStore (translated art.linked rows) [] init) := by
   obtain ⟨link, same, _⟩ := EntryLink.compiled ok hosted empty
   subst a
   rw [initializeInstance_empty link.empty]

@@ -132,8 +132,8 @@ private def scalarSecondInit : TargetInit :=
           typedBinaryBackend.lookupExport art `binary_probe_second,
           decodeWasmModule art.bytes with
     | some (idIdx, _), some (sndIdx, _), .ok decoded =>
-      let st1 := binaryInitialStore decoded scalarIdInit
-      let st2 := binaryInitialStore decoded scalarSecondInit
+      let st1 := binaryInitialStore decoded (binarySlots art) scalarIdInit
+      let st2 := binaryInitialStore decoded (binarySlots art) scalarSecondInit
       match Wasm.run 64 decoded idIdx st1 (binaryEntryArgs scalarIdInit) {},
             Wasm.run 64 decoded sndIdx st2 (binaryEntryArgs scalarSecondInit) {} with
       | .Success [.i32 r1] f1, .Success [.i32 r2] f2 =>

@@ -2343,7 +2343,7 @@ theorem compiled_cacheFree_closureGlobalsIdle
     (hStart : HeapStart art.linked k)
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
     (hEmptyGlobals : a₀.globals.globals = []) :
-    ClosureGlobalsIdle T k 1 2 a₀ (binaryInitialStore (translated art.linked rows) init) := by
+    ClosureGlobalsIdle T k 1 2 a₀ (binaryInitialStore (translated art.linked rows) [] init) := by
   obtain ⟨_, hCache, _, _, _, hKUnique, _, hCM⟩ := compileBinaryArtifact_cacheFree_core ok hCacheFree
   obtain ⟨hGlobs3, _⟩ := hCM hHasCM
   obtain ⟨k', setter, hStart'⟩ := compiled_frontierSetter ok d
@@ -2352,13 +2352,13 @@ theorem compiled_cacheFree_closureGlobalsIdle
   subst hk0; subst hk'0
   have hInitGlobs := translated_initialStore_globals_cacheFree3 (rows := rows) hCache hGlobs3
   have hStore := binaryInitialStore_eq_of_blocks d setter hStart'.data related
-  have hAt1 : (binaryInitialStore (translated art.linked rows) init).globals.globals[1]? =
+  have hAt1 : (binaryInitialStore (translated art.linked rows) [] init).globals.globals[1]? =
       some (.i32 0) := by
     rw [hStore]
     simp only [setFrontierStore]
     rw [List.getElem?_set_ne (by decide : (0 : Nat) ≠ 1), hInitGlobs]
     rfl
-  have hAt2 : (binaryInitialStore (translated art.linked rows) init).globals.globals[2]? =
+  have hAt2 : (binaryInitialStore (translated art.linked rows) [] init).globals.globals[2]? =
       some (.i32 0) := by
     rw [hStore]
     simp only [setFrontierStore]
@@ -2395,7 +2395,7 @@ theorem compiled_cacheFree_closureGlobalsIdle_of_installed
       (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym)
     (hPos : 0 < art.linked.closureDescriptors.size) :
     ClosureGlobalsIdle T k objGlobal remGlobal a₀
-      (binaryInitialStore (translated art.linked rows) init) := by
+      (binaryInitialStore (translated art.linked rows) [] init) := by
   obtain ⟨_, hInst⟩ := compiled_cacheFree_closureApp_globals ok hCacheFree hHasCM
   obtain ⟨hObj1, hRem2⟩ := (hInst hTfMem hEmitTake).2 hPos
   subst hObj1; subst hRem2
@@ -2477,7 +2477,7 @@ theorem compiled_cacheFree_first_closureMatches_return
       md.header.persistent = true) :
     HeapStart art.linked 0 ∧
     TerminatesWith {} (translated art.linked rows) i
-      (binaryInitialStore (translated art.linked rows) init) (args.reverse ++ tail)
+      (binaryInitialStore (translated art.linked rows) [] init) (args.reverse ++ tail)
       (fun b' out => out = vs ++ tail ∧
         HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) 0
           init.world art.source.closureDispatch art.source.closureDescriptors
@@ -2571,8 +2571,8 @@ theorem compiled_cacheFree_first_closureMatches_walk
       More z s' t' ∧
       ∀ rest frames,
         Walk (translated art.linked rows) (Quiet view (callDepth frames) b')
-          (Quiet view (callDepth frames) (binaryInitialStore (translated art.linked rows) init))
-          ⟨binaryInitialStore (translated art.linked rows) init, .running t ([.call i] ++ rest), frames⟩
+          (Quiet view (callDepth frames) (binaryInitialStore (translated art.linked rows) [] init))
+          ⟨binaryInitialStore (translated art.linked rows) [] init, .running t ([.call i] ++ rest), frames⟩
           ⟨b', .running t' rest, frames⟩ := by
   refine ⟨(compiled_cacheFree_globals_shape ok hCacheFree).2.2.2.1, ?_⟩
   refine closureMatches_walk_of_return (by simp [translated, d.closed])

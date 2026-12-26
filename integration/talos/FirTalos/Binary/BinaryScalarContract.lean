@@ -531,11 +531,11 @@ private theorem wasm_run_of_exec_entry {art : BinaryArtifact} {rows : List Wasm.
     (inputs : Spec.RC.Inputs decl.params.toList input.args.toList)
     (args : TraceRel (SpecValueRel am) init.args input.args)
     (hExec : Wasm.exec fuel (translated art.linked rows)
-        (binaryInitialStore (translated art.linked rows) init) (entryLocals wf init) wf.body {} =
-        .Return (binaryInitialStore (translated art.linked rows) init) [val]) :
+        (binaryInitialStore (translated art.linked rows) [] init) (entryLocals wf init) wf.body {} =
+        .Return (binaryInitialStore (translated art.linked rows) [] init) [val]) :
     Wasm.run fuel (translated art.linked rows) exp
-      (binaryInitialStore (translated art.linked rows) init) (binaryEntryArgs init) {} =
-      .Success [val] (binaryInitialStore (translated art.linked rows) init) := by
+      (binaryInitialStore (translated art.linked rows) [] init) (binaryEntryArgs init) {} =
+      .Success [val] (binaryInitialStore (translated art.linked rows) [] init) := by
   have hImpNil : (translated art.linked rows).imports = [] := by
     simp [translated, pc.imports_empty]
   have hFuncs : (translated art.linked rows).funcs = rows := rfl
@@ -652,7 +652,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
       (by simpa [fnBin] using order) unique inputs args hWf
     obtain ⟨v, c, final, immediate, val, hExec⟩ :=
       wasm_exec_scalarBody_frame (tm := translated art.artifact.linked rows)
-        (st := binaryInitialStore (translated art.artifact.linked rows) init)
+        (st := binaryInitialStore (translated art.artifact.linked rows) [] init)
         (outer := functionTerminal art.artifact.linked fnBin)
         chain evidence entered rfl compiled prog image rfl
     rw [← hWfBody] at hExec
@@ -679,7 +679,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
       (by simpa [fnBin] using order) unique inputs args hWf
     obtain ⟨v, c, final, immediate, val, hExec⟩ :=
       wasm_exec_caseDefault (tm := translated art.artifact.linked rows)
-        (st := binaryInitialStore (translated art.artifact.linked rows) init)
+        (st := binaryInitialStore (translated art.artifact.linked rows) [] init)
         (outer := functionTerminal art.artifact.linked fnBin)
         alts fit tag mode discr evidence entered rfl compiled prog image rfl
     rw [← hWfBody] at hExec
@@ -812,7 +812,7 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
   obtain ⟨code, prog, hWfBody⟩ := firTalos_function_inv (fn := fnBin) hWf
   obtain ⟨v, c, final, immediate, val, hExec⟩ :=
     wasm_exec_scalarBody_frame (tm := translated art.artifact.linked rows)
-      (st := binaryInitialStore (translated art.artifact.linked rows) init)
+      (st := binaryInitialStore (translated art.artifact.linked rows) [] init)
       (outer := functionTerminal art.artifact.linked fnBin)
       chain evidence sourceAt rfl compiled prog image rfl
   rw [← hWfBody] at hExec
@@ -1405,7 +1405,7 @@ theorem witness_answer_meetsContract
           hostAddrs := []
           state := { mem := MemoryState.initial, caches := [] }
           world := 0 }
-        let st := binaryInitialStore decoded init
+        let st := binaryInitialStore decoded (binarySlots art) init
         match Wasm.run 64 decoded chooseIdx st (binaryEntryArgs init) {} with
         | .Success [.i64 r] f =>
           match readPanicReports f.mem (reportDescriptor decoded) with
@@ -1423,15 +1423,15 @@ theorem witness_answer_meetsContract
         hostAddrs := []
         state := { mem := MemoryState.initial, caches := [] }
         world := 0 }
-      let idOk := match Wasm.run 64 decoded idIdx (binaryInitialStore decoded idInit)
+      let idOk := match Wasm.run 64 decoded idIdx (binaryInitialStore decoded (binarySlots art) idInit)
           (binaryEntryArgs idInit) {} with
         | .Success [.i64 r] _ => r == 12345
         | _ => false
-      let chainOk := match Wasm.run 64 decoded chainIdx (binaryInitialStore decoded chainInit)
+      let chainOk := match Wasm.run 64 decoded chainIdx (binaryInitialStore decoded (binarySlots art) chainInit)
           (binaryEntryArgs chainInit) {} with
         | .Success [.i64 r] _ => r == 42
         | _ => false
-      let ansOk := match Wasm.run 64 decoded ansIdx (binaryInitialStore decoded ansInit)
+      let ansOk := match Wasm.run 64 decoded ansIdx (binaryInitialStore decoded (binarySlots art) ansInit)
           (binaryEntryArgs ansInit) {} with
         | .Success [.i64 r] _ => r == 7
         | _ => false

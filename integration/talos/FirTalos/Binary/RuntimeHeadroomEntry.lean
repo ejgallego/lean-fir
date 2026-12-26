@@ -222,6 +222,6 @@ theorem runtime_headroom
   have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count
     (growing_of_runtime h.artifact.adaptedFromSource resolved runtimeH) body
   exact binary_excludes (init := init) (tgt := tgt) compiled d link layout resolved related
-    localFn realRow count operations live outer (target.symm ▸ run) tr w ev rfl
+    localFn realRow count operations (binarySlots_empty empty) live outer (target.symm ▸ run) tr w ev rfl
 
 end FirTalos.Linking

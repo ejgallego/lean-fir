@@ -228,9 +228,9 @@ def ResidentOperations (art : BinaryArtifact) (hosted : HostedArtifact)
     ∀ g, Linker.HeapStart art.linked g →
       Reading (R g) HostedExhausted start g →
       Writing (R g) HostedExhausted start g →
-      Allocating n (R g) (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g →
+      Allocating n (R g) (shows (observer n [] init)) (ReadableMarked n g) HostedExhausted start g →
       ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
-        Operation m n hosts.env (R g) (shows (observer n init)) (ReadableMarked n g)
+        Operation m n hosts.env (R g) (shows (observer n [] init)) (ReadableMarked n g)
           HostedExhausted (T.shape j) l q
 
 
@@ -240,7 +240,11 @@ function row, global separation, cache projection, and the two trap
 policies no longer appear among the linker obligations.
 
 The comparison uses the initial world. The source simulation below
-justifies this choice for closed outcomes. -/
+justifies this choice for closed outcomes.
+
+`noSlots` is temporary. The hosted machine here starts with empty slots, and a binary start
+with a filled slot takes a cache hit that the hosted run does not take. The premise goes
+away with the store relation for warm starts. -/
 theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
     {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
@@ -251,7 +255,8 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     (layout : Linker.Layout (prepare art.source) art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (args : init.args.size = sym.symbolicFunction.params.size) :
+    (args : init.args.size = sym.symbolicFunction.params.size)
+    (noSlots : binarySlots art = []) :
     ResidentOperations art hosted code ρ rows hosts tgt init →
     instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
       (binaryHostedInit art rows blocks init) raw →
@@ -283,9 +288,10 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     (tgt := tgt) (out := out) (externals := hostedServices.externals tgt)
     (cache := readInstance hosted input) (observe := hostedServices.observe tgt)
     (c := c) compiled d link.rows layout resolved unsafeTrapFallback_goesWrong related localFn
-    (offset.symm ▸ row) (args.trans params.symm)
+    (offset.symm ▸ row) (args.trans params.symm) (by simp [noSlots])
+  rw [noSlots] at lifted
   have compare := lifted kept (by simp [slots]) (by simp [slots]) (by simp [slots])
-    ops (fun _ _ _ _ _ _ => by rw [readInstance_empty bare]; rfl)
+    ops (fun _ _ _ _ _ _ => by rw [readInstance_empty bare, returnedCaches_nil]; rfl)
     replay clean (target.symm ▸ exec)
   rw [target] at compare
   exact compare
@@ -415,13 +421,18 @@ theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}
 model. The simulation premise concerns the initialized hosted machine
 before linking. It retains the result relation for the original closure
 tables. The compiled case below supplies the correspondence of names.
-The target quantifier covers every related start and every binary outcome. -/
+The target quantifier covers every related start and every binary outcome.
+
+`noSlots` is temporary. `link` says only that the hosted module has no slots. A binary with
+a slot can start warm, and the hosted machine here starts cold. The premise goes away with
+the store relation for warm starts. -/
 theorem binaryArtifactRefines_of_hosted
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (link : EntryLink artifact.artifact entry hosted sym)
     (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts) :
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (noSlots : binarySlots artifact.artifact = []) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
@@ -466,7 +477,7 @@ theorem binaryArtifactRefines_of_hosted
   obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
   have linked := hostedInstance_binaryRuns (tgt := tgt) (init := init) compiled d
     link artifact.exported layout resolved related
-    (args.1.trans (binary_entry_arity compiled link artifact.exported ok))
+    (args.1.trans (binary_entry_arity compiled link artifact.exported ok)) noSlots
     (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
   exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
 
@@ -508,7 +519,7 @@ theorem binaryArtifactRefines_of_compiled
   obtain ⟨link, same, tables⟩ := EntryLink.compiled compiled h empty
   obtain ⟨_, resolved⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, strict⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolved
-  exact binaryArtifactRefines_of_hosted artifact link layout strict
+  exact binaryArtifactRefines_of_hosted artifact link layout strict (binarySlots_empty empty)
     (ops same tables hosts strict) (simulation same)
 
 open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
@@ -579,7 +590,7 @@ theorem binaryArtifactRefines_of_hostedRefinement
     refine ⟨hostedBackend_abi h checked, ok.trace, ok.args, ok.owned, ok.caches, ?_, _, am, state.heap⟩
     unfold FirTalos.HostedSteps.instanceSlots
     rw [same]
-    exact ok.entrySlot
+    exact ok.entrySlot.imp id binarySlots_declared
   obtain ⟨u, behavior, result⟩ := simulation.allRelatedRefine input initial valid hostedStart
     (keepHost initial b) ⟨b, run, rfl⟩
   refine ⟨u, behavior, ?_, ?_⟩

@@ -157,11 +157,11 @@ variable {art : BinaryArtifact} {program : ImpureProgram} {entries : Array Lean.
   {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32} {am : AddrMap}
 
 theorem clear_of_header (report : readPanicReports b.mem (reportDescriptor n) = .ok (#[], false))
-    (unmarked : readFrontier n b 0 ≠ exhaustedFrontier) : Clear (observer n init) b where
+    (unmarked : readFrontier n b 0 ≠ exhaustedFrontier) : Clear (observer n [] init) b where
   openReport := by simp [observer, report]
   returned := by
     intro vs t w e
-    change returnedBehavior n init b vs ≠ _
+    change returnedBehavior n [] init b vs ≠ _
     simp only [returnedBehavior, report]
     repeat' split
     all_goals nofun
@@ -177,7 +177,7 @@ theorem compiled_clear (compiled : compileBinaryArtifact program entries = .ok a
     (d : Decoded art.linked art.bytes rows decoded)
     (related : BinaryBlocks art blocks heap init.state.mem am) :
     let m := translated art.linked rows
-    Clear (observer m init) (binaryInitialStore m init) := by
+    Clear (observer m [] init) (binaryInitialStore m [] init) := by
   intro m
   obtain ⟨g, setter, start⟩ := compiled_frontierSetter compiled d
   have fits : linkedReportFinish art.linked + floorBytes < wordModulus := by rw [start.finish]; decide
@@ -232,7 +232,7 @@ theorem compiled_not_exhausted
     simp [translated, d.closed]
   intro run
   exact not_exhausted closed calls (compiled_clear ok d rel) ⟨_, live, eq⟩ tr w ev
-    ((binaryRuns_eq_translated d tgt artifact.exportSymbol init _).mp run)
+    ((binaryRuns_eq_translated_empty d empty tgt artifact.exportSymbol init _).mp run)
 
 theorem internal_headroom
     {mod : Spec.Module} {entries : Array Name} {entry : Name}

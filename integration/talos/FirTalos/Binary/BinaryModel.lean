@@ -20,13 +20,14 @@ Design invariants:
    panic reports from its last memory, and a run without an end from its settled
    states (`Endless`). A report without room is `Behavior.exhausted`, and so is a
    trap that leaves `exhaustedFrontier` in the heap frontier. Other traps are wrong.
-2. `BytesOnlyRuns binaryModel` therefore holds by construction.
-3. `binarySlots`, `binaryClosures`, and `binaryHeapRel` project source-level
-   metadata from `art.source`, matching `HostedModel`. Because core `.wasm`
-   binaries carry no global name section, `BytesOnlyRuns` together with
-   `TargetModel.slotted` forces `binaryRuns` not to fabricate new cache slot
-   names beyond `init.state.caches`; multi-call caching of newly filled internal
-   lazy constants requires either a name-carrying section or a slot-free ABI.
+2. `BytesOnlyRuns binaryModel` therefore holds by construction, for equal slot names.
+3. `binaryClosures` and `binaryHeapRel` project source-level metadata from
+   `art.source`, matching `HostedModel`. `binarySlots` names the cache slots
+   that survive linking, in slot order. Core `.wasm` binaries carry no global
+   name section, so `binaryRuns` also reads these names: it installs the filled
+   caches of `init.state.caches` in the globals of their slots before the call
+   and reads the filled slots back after it. `BytesOnlyRuns` therefore compares
+   artifacts with the same slots.
 4. `binaryImports` decodes imports strictly from `art.bytes`, discharging
    `SelfContained binaryModel` via `CompilerImports.binaryBackend_selfContained`.
 5. `binary_transport_step`, `binaryRuns_eq_translated`, and `binaryRuns_eq_adapted`
@@ -55,9 +56,27 @@ open FirTalos.Resident.Reuse (FreeLists Watched free_lists_frame free_lists_empt
 abbrev typedBinaryBackend : TargetBackend .bits32 :=
   Fir.Compiler.Contract.binaryBackend CompiledDecode.typedExportLookup
 
-/-- Constants with a cache slot, with their source names. -/
+/-- Constants whose cache slot survives linking, with their source names, in slot order.
+The linker keeps the order of the renamed initializers and drops the dead ones. Slot `i` is
+the flag global `2 * i` and the value global `2 * i + 1` of the binary. -/
 def binarySlots (art : BinaryArtifact) : List Name :=
-  (cacheDeclarations art.source).map Prod.fst
+  ((cacheDeclarations art.source).map Prod.fst).filter fun name =>
+    art.linked.initializers.contains (BinaryNames.reference art.source name)
+
+/-- A program without lazy constants has no slots. -/
+theorem binarySlots_empty {art : BinaryArtifact} (empty : art.source.initializers = #[]) :
+    binarySlots art = [] := by
+  simp [binarySlots, cacheDeclarations, empty]
+
+/-- Every slot is a lazy constant of the program. -/
+theorem binarySlots_declared {art : BinaryArtifact} {name : Name} (slot : name ∈ binarySlots art) :
+    name ∈ (cacheDeclarations art.source).map Prod.fst :=
+  (List.mem_filter.mp slot).1
+
+/-- The renamed constant of a slot is an initializer of the linked module. -/
+theorem binarySlots_linked {art : BinaryArtifact} {name : Name} (slot : name ∈ binarySlots art) :
+    BinaryNames.reference art.source name ∈ art.linked.initializers := by
+  simpa using (List.mem_filter.mp slot).2
 
 /-- Closure shapes that the program builds. The linked module has no operations that name them. -/
 def binaryClosures (art : BinaryArtifact) : List (Name × Array AbiKind) :=
@@ -649,11 +668,306 @@ def syncInitialFrontier (m : Wasm.Module) (store : Wasm.Store Unit) (cursor : Na
     | .Success _ updated => updated
     | _ => store
 
-/-- Build the initial Talos store for executing a decoded binary from `init`. -/
-def binaryInitialStore (m : Wasm.Module) (init : TargetInit) : Wasm.Store Unit :=
+/-! ### Cache slots
+
+Slot `i` of a list of names is the flag global `2 * i` and the value global `2 * i + 1`.
+These functions see only the list of globals, so they fit every host type. -/
+
+/-- The globals with the filled caches in their slots, from slot `index` on. A slot without a
+value in `caches` stays as it is. -/
+def installSlots (caches : List (Name × ConcreteValue)) : List Name → Nat → List Wasm.Value → List Wasm.Value
+  | [], _, globals => globals
+  | name :: rest, index, globals =>
+    installSlots caches rest (index + 1) <| match caches.lookup name with
+      | none => globals
+      | some value => (globals.set (2 * index + 1) (physicalOfLane value.toLaneValue)).set (2 * index) (.i32 1)
+
+/-- The filled slots of the globals in slot order, from slot `index` on. -/
+def readSlots : List Name → Nat → List Wasm.Value → List (Name × ConcreteValue)
+  | [], _, _ => []
+  | name :: rest, index, globals =>
+    let tail := readSlots rest (index + 1) globals
+    match globals[2 * index]?, globals[2 * index + 1]? with
+    | some (.i32 1), some physical =>
+      match returnedLane physical with
+      | some value => (name, value) :: tail
+      | none => tail
+    | _, _ => tail
+
+/-- A store with the filled caches of the caller in their slots. -/
+def installCaches (slots : List Name) (caches : List (Name × ConcreteValue)) (store : Wasm.Store Unit) :
+    Wasm.Store Unit :=
+  { store with globals := ⟨installSlots caches slots 0 store.globals.globals⟩ }
+
+/-- The caches after a call: the filled slots in slot order, then the caches of the caller
+whose names are not slots. -/
+def returnedCaches (slots : List Name) (init : TargetInit) (store : Wasm.Store Unit) : List (Name × ConcreteValue) :=
+  readSlots slots 0 store.globals.globals ++ init.state.caches.filter fun cache => decide (cache.1 ∉ slots)
+
+theorem installCaches_nil (caches : List (Name × ConcreteValue)) (store : Wasm.Store Unit) :
+    installCaches [] caches store = store := rfl
+
+/-- Slots without a value in the caches stay as they are. -/
+theorem installSlots_cold {caches : List (Name × ConcreteValue)} {slots : List Name}
+    (cold : ∀ name ∈ slots, caches.lookup name = none) (index : Nat) (globals : List Wasm.Value) :
+    installSlots caches slots index globals = globals := by
+  induction slots generalizing index with
+  | nil => rfl
+  | cons name rest ih =>
+    rw [installSlots, cold name (List.mem_cons_self ..)]
+    exact ih (fun n mem => cold n (List.mem_cons_of_mem _ mem)) _
+
+/-- A start without filled slots does not change the store. -/
+theorem installCaches_cold {caches : List (Name × ConcreteValue)} {slots : List Name}
+    (cold : ∀ name ∈ slots, caches.lookup name = none) (store : Wasm.Store Unit) :
+    installCaches slots caches store = store := by
+  unfold installCaches
+  rw [installSlots_cold cold]
+
+theorem returnedCaches_nil (init : TargetInit) (store : Wasm.Store Unit) :
+    returnedCaches [] init store = init.state.caches := by
+  simp [returnedCaches, readSlots]
+
+theorem installSlots_length (caches : List (Name × ConcreteValue)) (slots : List Name) (index : Nat)
+    (globals : List Wasm.Value) : (installSlots caches slots index globals).length = globals.length := by
+  induction slots generalizing index globals with
+  | nil => rfl
+  | cons name rest ih =>
+    rw [installSlots, ih]
+    cases caches.lookup name <;> simp
+
+/-- Slots from `index` on do not write the globals of earlier slots, or globals that are not slots. -/
+theorem installSlots_other (caches : List (Name × ConcreteValue)) (slots : List Name) (index : Nat)
+    (globals : List Wasm.Value) {k : Nat} (out : k < 2 * index ∨ 2 * (index + slots.length) ≤ k) :
+    (installSlots caches slots index globals)[k]? = globals[k]? := by
+  induction slots generalizing index globals with
+  | nil => rfl
+  | cons name rest ih =>
+    rw [installSlots, ih _ _ (by simp only [List.length_cons] at out; omega)]
+    simp only [List.length_cons] at out
+    cases caches.lookup name with
+    | none => rfl
+    | some value =>
+      dsimp only
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+
+/-- Every name that `readSlots` returns is a slot. -/
+theorem readSlots_names {slots : List Name} {index : Nat} {globals : List Wasm.Value}
+    {cache : Name × ConcreteValue} (member : cache ∈ readSlots slots index globals) : cache.1 ∈ slots := by
+  induction slots generalizing index with
+  | nil => simp [readSlots] at member
+  | cons name rest ih =>
+    unfold readSlots at member
+    dsimp only at member
+    split at member
+    · split at member
+      · rcases List.mem_cons.mp member with rfl | tail
+        · exact List.mem_cons_self ..
+        · exact List.mem_cons_of_mem _ (ih tail)
+      · exact List.mem_cons_of_mem _ (ih member)
+    · exact List.mem_cons_of_mem _ (ih member)
+
+/-- Every cache after a call belongs to a slot, when those of the caller do. -/
+theorem returnedCaches_slotted {slots : List Name} {init : TargetInit} {store : Wasm.Store Unit}
+    (start : ∀ c ∈ init.state.caches, c.1 ∈ slots) : ∀ c ∈ returnedCaches slots init store, c.1 ∈ slots := by
+  intro cache member
+  rcases List.mem_append.mp member with read | kept
+  · exact readSlots_names read
+  · exact start cache (List.mem_filter.mp kept).1
+
+/-- Reading right after the installation gives the installed values in slot order. The slots must
+be globals, and a slot without a value must not have a set flag before. -/
+theorem readSlots_installSlots {caches : List (Name × ConcreteValue)} {slots : List Name} {index : Nat}
+    {globals : List Wasm.Value} (range : 2 * (index + slots.length) ≤ globals.length)
+    (clear : ∀ k, index ≤ k → k < index + slots.length → globals[2 * k]? ≠ some (.i32 1)) :
+    readSlots slots index (installSlots caches slots index globals) =
+      slots.filterMap fun name => (caches.lookup name).map fun value => (name, value) := by
+  induction slots generalizing index globals with
+  | nil => rfl
+  | cons name rest ih =>
+    simp only [List.length_cons] at range clear
+    rw [installSlots, readSlots]
+    dsimp only
+    rw [installSlots_other _ _ _ _ (.inl (by omega)), installSlots_other _ _ _ _ (.inl (by omega))]
+    cases found : caches.lookup name with
+    | none =>
+      dsimp only
+      rw [ih (by omega) (fun k lo hi => clear k (by omega) (by omega))]
+      have flag := clear index (Nat.le_refl _) (by omega)
+      rw [List.filterMap_cons, found]
+      split
+      · next eq _ => exact (flag eq).elim
+      · rfl
+    | some value =>
+      dsimp only
+      rw [ih (by simp only [List.length_set]; omega) (fun k lo hi => by
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        exact clear k (by omega) (by omega))]
+      rw [List.getElem?_set_self (by simp only [List.length_set]; omega),
+        List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]
+      simp only [returnedLane_physical, List.filterMap_cons, found, Option.map_some]
+
+/-- One entry per name, all of them slots: the installed values are the given caches, up to order. -/
+theorem installed_perm {caches : List (Name × ConcreteValue)} {slots : List Name}
+    (single : (caches.map Prod.fst).Nodup) (named : ∀ c ∈ caches, c.1 ∈ slots) (distinct : slots.Nodup) :
+    (slots.filterMap fun name => (caches.lookup name).map fun value => (name, value)).Perm caches := by
+  induction caches generalizing slots with
+  | nil => simp
+  | cons cache rest ih =>
+    obtain ⟨key, value⟩ := cache
+    obtain ⟨before, after, rfl⟩ := List.append_of_mem (named _ (List.mem_cons_self ..))
+    simp only [List.map_cons, List.nodup_cons] at single
+    have apart : key ∉ before ∧ key ∉ after := by
+      have := List.nodup_append.mp distinct
+      refine ⟨fun mem => this.2.2 key mem key (List.mem_cons_self ..) rfl, (List.nodup_cons.mp this.2.1).1⟩
+    have other : ∀ part : List Name, key ∉ part →
+        (part.filterMap fun name => (List.lookup name ((key, value) :: rest)).map fun v => (name, v)) =
+          part.filterMap fun name => (rest.lookup name).map fun v => (name, v) := by
+      intro part out
+      induction part with
+      | nil => rfl
+      | cons name tail ih =>
+        have ne : (name == key) = false := by
+          simp only [beq_eq_false_iff_ne, ne_eq]; rintro rfl; exact out (List.mem_cons_self ..)
+        rw [List.filterMap_cons, List.filterMap_cons, ih fun mem => out (List.mem_cons_of_mem _ mem),
+          List.lookup_cons, ne]
+    rw [List.filterMap_append, List.filterMap_cons, other before apart.1, other after apart.2]
+    simp only [List.lookup_cons, beq_self_eq_true, Option.map_some]
+    refine List.perm_middle.trans (List.Perm.cons _ ?_)
+    rw [← List.filterMap_append]
+    refine ih single.2 (fun c mem => ?_) ?_
+    · have at_ := named c (List.mem_cons_of_mem _ mem)
+      have ne : c.1 ≠ key := fun eq => single.1 (eq ▸ List.mem_map_of_mem mem)
+      simp only [List.mem_append, List.mem_cons] at at_ ⊢
+      rcases at_ with l | e | r
+      · exact .inl l
+      · exact (ne e).elim
+      · exact .inr r
+    · have := List.nodup_append.mp distinct
+      refine List.nodup_append.mpr ⟨this.1, (List.nodup_cons.mp this.2.1).2, fun a l b r => ?_⟩
+      exact this.2.2 a l b (List.mem_cons_of_mem _ r)
+
+open private readDeclaredCachesFrom readDeclaredCaches from FirTalos.HostedCacheState
+
+/-- The hosted model reads its declared slots with the same function. -/
+theorem readDeclaredCachesFrom_eq (declarations : List (Name × AbiKind)) (store : Wasm.Store Host) (index : Nat) :
+    readDeclaredCachesFrom declarations store index =
+      readSlots (declarations.map Prod.fst) index store.globals.globals := by
+  induction declarations generalizing index with
+  | nil => rfl
+  | cons declaration rest ih =>
+    obtain ⟨name, kind⟩ := declaration
+    simp only [readDeclaredCachesFrom, List.map_cons, readSlots, ih]
+    rfl
+
+/-- The caches that the hosted model returns, by the functions of this file. The hosted
+slots are all lazy constants of the program, and the binary keeps only the live ones. -/
+theorem readInstance_eq (art : HostedArtifact) (init : TargetInit) (store : Wasm.Store Host) :
+    readInstance art init store =
+      readSlots ((cacheDeclarations art.symbolic).map Prod.fst) 0 store.globals.globals ++
+        init.state.caches.filter fun cache => decide (cache.1 ∉ (cacheDeclarations art.symbolic).map Prod.fst) := by
+  simp only [readInstance, readDeclaredCaches, readDeclaredCachesFrom_eq]
+
+private theorem foldl_size_two {α β : Type} (f : Array β → α → Array β) (xs : List α) (acc : Array β)
+    (step : ∀ kinds, ∀ x ∈ xs, (f kinds x).size = kinds.size + 2) :
+    (xs.foldl f acc).size = acc.size + 2 * xs.length := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons x rest ih =>
+    rw [List.foldl_cons, ih _ (fun kinds y mem => step kinds y (List.mem_cons_of_mem _ mem)),
+      step acc x (List.mem_cons_self ..), List.length_cons]
+    omega
+
+/-- A valid module has a flag global and a value global for each of its initializers. -/
+theorem cacheGlobalKinds_size {m : Fir.Wasm.Module} (valid : Fir.Wasm.validateModule m = .ok ()) :
+    m.cacheGlobalKinds.size = 2 * m.initializers.size := by
+  have summary := Fir.Wasm.lazyCacheInitializersValid_of_validateModule valid
+  simp only [Fir.Wasm.Module.lazyCacheInitializersValid, Bool.and_eq_true] at summary
+  unfold Fir.Wasm.Module.cacheGlobalKinds
+  rw [← Array.foldl_toList, foldl_size_two]
+  · simp
+  · intro kinds name mem
+    have ok := (Array.all_eq_true'.mp summary.2) name (by simpa using mem)
+    cases found : m.callSignature? (.declaration name) with
+    | none => simp [found] at ok
+    | some signature =>
+      simp only [found, Bool.and_eq_true, beq_iff_eq] at ok
+      have first : signature.results[0]? = some (signature.results[0]'(by omega)) :=
+        Array.getElem?_eq_getElem _
+      simp only [first, Array.size_push]
+
+/-- The slots of a compiled binary are globals of the decoded module. The premise says that the
+initializers of the linked module are the renamed slots, in order. -/
+theorem binarySlots_range {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (kept : art.linked.initializers.toList = (binarySlots art).map (BinaryNames.reference art.source)) :
+    2 * (binarySlots art).length ≤ decoded.globals.length := by
+  have count := congrArg List.length d.layout.globals
+  have size := cacheGlobalKinds_size d.valid
+  have same := congrArg List.length kept
+  simp only [List.length_map, FirTalos.globalDecls, List.length_append, Array.length_toList] at count same
+  omega
+
+/-- Build the initial Talos store for executing a decoded binary from `init`. The filled caches
+of the caller go to the slots of their names. -/
+def binaryInitialStore (m : Wasm.Module) (slots : List Name) (init : TargetInit) : Wasm.Store Unit :=
   let base : Wasm.Store Unit := m.initialStore
   let mem := resetReportHeader (loadMemory base.mem init.state.mem) (reportDescriptor m)
-  syncInitialFrontier m { base with mem } init.state.mem.heapCursor
+  installCaches slots init.state.caches (syncInitialFrontier m { base with mem } init.state.mem.heapCursor)
+
+/-- The start with warm caches is the start without slots, with the caches installed. -/
+theorem binaryInitialStore_installed (m : Wasm.Module) (slots : List Name) (init : TargetInit) :
+    binaryInitialStore m slots init = installCaches slots init.state.caches (binaryInitialStore m [] init) := rfl
+
+/-- Without slots, the start is the module's store with the caller's memory and frontier. -/
+theorem binaryInitialStore_nil (m : Wasm.Module) (init : TargetInit) :
+    binaryInitialStore m [] init =
+      syncInitialFrontier m { (m.initialStore : Wasm.Store Unit) with
+        mem := resetReportHeader (loadMemory (m.initialStore : Wasm.Store Unit).mem init.state.mem)
+          (reportDescriptor m) } init.state.mem.heapCursor := rfl
+
+/-- A cold start does not depend on the slots. -/
+theorem binaryInitialStore_cold {m : Wasm.Module} {slots : List Name} {init : TargetInit}
+    (cold : ∀ name ∈ slots, init.state.caches.lookup name = none) :
+    binaryInitialStore m slots init = binaryInitialStore m [] init := by
+  rw [binaryInitialStore_installed, installCaches_cold cold]
+
+/-- Installed caches change only globals. -/
+theorem binaryInitialStore_mem (m : Wasm.Module) (slots : List Name) (init : TargetInit) :
+    (binaryInitialStore m slots init).mem = (binaryInitialStore m [] init).mem := rfl
+
+/-- A slot without a value, and every global that is not a slot, is as in the start without slots. -/
+theorem binaryInitialStore_global (m : Wasm.Module) (slots : List Name) (init : TargetInit) {k : Nat}
+    (out : 2 * slots.length ≤ k) :
+    (binaryInitialStore m slots init).globals.globals[k]? = (binaryInitialStore m [] init).globals.globals[k]? :=
+  installSlots_other _ _ 0 _ (.inr (by omega))
+
+/-- Reading back right after the start gives the installed caches in slot order, then the caches
+of the caller without a slot. The slots must be globals with clear flags in the start without slots. -/
+theorem returnedCaches_start {m : Wasm.Module} {slots : List Name} {init : TargetInit}
+    (range : 2 * slots.length ≤ (binaryInitialStore m [] init).globals.globals.length)
+    (clear : ∀ k < slots.length, (binaryInitialStore m [] init).globals.globals[2 * k]? ≠ some (.i32 1)) :
+    returnedCaches slots init (binaryInitialStore m slots init) =
+      (slots.filterMap fun name => (init.state.caches.lookup name).map fun value => (name, value)) ++
+        init.state.caches.filter fun cache => decide (cache.1 ∉ slots) := by
+  unfold returnedCaches
+  rw [binaryInitialStore_installed]
+  exact congrArg (· ++ _) (readSlots_installSlots (by omega) (fun k _ hi => clear k (by omega)))
+
+/-- The round trip: with one cache per name and all names slots, reading back right after the
+start gives the caches of the caller, up to order. No condition on the lanes is needed, because
+`returnedLane` inverts `physicalOfLane` on every value. -/
+theorem returnedCaches_start_perm {m : Wasm.Module} {slots : List Name} {init : TargetInit}
+    (range : 2 * slots.length ≤ (binaryInitialStore m [] init).globals.globals.length)
+    (clear : ∀ k < slots.length, (binaryInitialStore m [] init).globals.globals[2 * k]? ≠ some (.i32 1))
+    (single : (init.state.caches.map Prod.fst).Nodup) (named : ∀ c ∈ init.state.caches, c.1 ∈ slots)
+    (distinct : slots.Nodup) :
+    (returnedCaches slots init (binaryInitialStore m slots init)).Perm init.state.caches := by
+  rw [returnedCaches_start range clear]
+  have none : (init.state.caches.filter fun cache => decide (cache.1 ∉ slots)) = [] :=
+    List.filter_eq_nil_iff.mpr fun c mem => by simpa using named c mem
+  rw [none, List.append_nil]
+  exact installed_perm single named distinct
 
 /-- Convert caller arguments into Talos operand-stack order (last argument on top). -/
 def binaryEntryArgs (init : TargetInit) : List Wasm.Value :=
@@ -723,7 +1037,7 @@ theorem trapBehavior_ne {reports t : Array Observed} {world stepIndex w : Nat} {
   cases marked <;> cases h
 
 /-- A run that returned `values`, read from its last memory. -/
-def returnedBehavior (m : Wasm.Module) (init : TargetInit) (store : Wasm.Store Unit)
+def returnedBehavior (m : Wasm.Module) (slots : List Name) (init : TargetInit) (store : Wasm.Store Unit)
     (values : List Wasm.Value) : RawTargetBehavior :=
   match readPanicReports store.mem (reportDescriptor m) with
   | .error _ => .goesWrong #[]
@@ -735,9 +1049,29 @@ def returnedBehavior (m : Wasm.Module) (init : TargetInit) (store : Wasm.Store U
       match returnedLane value with
       | some result =>
         .terminates reports init.world
-          ⟨⟨readMemoryState m store init.state.mem.heapCursor, init.state.caches⟩, result⟩
+          ⟨⟨readMemoryState m store init.state.mem.heapCursor, returnedCaches slots init store⟩, result⟩
       | none => .goesWrong reports
     | _ => .goesWrong reports
+
+/-- Without slots, a run returns the caches of the caller. -/
+theorem returnedBehavior_nil (m : Wasm.Module) (init : TargetInit) (store : Wasm.Store Unit)
+    (values : List Wasm.Value) :
+    returnedBehavior m [] init store values =
+      match readPanicReports store.mem (reportDescriptor m) with
+      | .error _ => .goesWrong #[]
+      | .ok (reports, true) =>
+        .exhausted reports init.world (panicReportOverflowWitness (reportDescriptor m) 0)
+      | .ok (reports, false) =>
+        match values with
+        | [value] =>
+          match returnedLane value with
+          | some result =>
+            .terminates reports init.world
+              ⟨⟨readMemoryState m store init.state.mem.heapCursor, init.state.caches⟩, result⟩
+          | none => .goesWrong reports
+        | _ => .goesWrong reports := by
+  unfold returnedBehavior
+  rw [returnedCaches_nil]
 
 /-- A run that trapped, read from the memory at the trap. -/
 def trappedBehavior (m : Wasm.Module) (init : TargetInit) (stepIndex : Nat)
@@ -750,49 +1084,49 @@ def trappedBehavior (m : Wasm.Module) (init : TargetInit) (stepIndex : Nat)
     trapBehavior reports init.world stepIndex (readFrontier m store 0 == exhaustedFrontier)
 
 /-- What is observed of a run of `m`. -/
-def observer (m : Wasm.Module) (init : TargetInit) : Observer Observed RawTargetResult where
+def observer (m : Wasm.Module) (slots : List Name) (init : TargetInit) : Observer Observed RawTargetResult where
   world := init.world
   events store := match readPanicReports store.mem (reportDescriptor m) with
     | .ok (reports, _) => reports
     | .error _ => #[]
   full store := ∃ reports, readPanicReports store.mem (reportDescriptor m) = .ok (reports, true)
   witness := panicReportOverflowWitness (reportDescriptor m)
-  returned := returnedBehavior m init
+  returned := returnedBehavior m slots init
   trapped := trappedBehavior m init
 
 /-- Maximal behavior of executing export index `exp` on a `Wasm.Module` with an
-empty host environment (`{}`). -/
-def moduleRuns (m : Wasm.Module) (exp : Nat) (init : TargetInit)
+empty host environment (`{}`). `slots` names the cache slots of the module. -/
+def moduleRuns (m : Wasm.Module) (slots : List Name) (exp : Nat) (init : TargetInit)
     (raw : RawTargetBehavior) : Prop :=
-  (observer m init).Runs m (Observer.start exp (binaryInitialStore m init) (binaryEntryArgs init)) raw
+  (observer m slots init).Runs m (Observer.start exp (binaryInitialStore m slots init) (binaryEntryArgs init)) raw
 
-/-- Tier 3 decoded-Wasm execution semantics. Inspects **only** `art.bytes`. -/
+/-- Tier 3 decoded-Wasm execution semantics. Inspects only `art.bytes` and the names of the slots. -/
 def binaryRuns (_tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
     (init : TargetInit) (raw : RawTargetBehavior) : Prop :=
   match decodeWasmModule art.bytes with
   | .error _ => raw = .goesWrong #[]
-  | .ok decoded => moduleRuns decoded exp init raw
+  | .ok decoded => moduleRuns decoded (binarySlots art) exp init raw
 
 /-- A run ends with this evidence: the panic report is full, or a trap left
 `exhaustedFrontier`. -/
-def moduleValidCut (m : Wasm.Module) (exp : Nat) (init : TargetInit)
+def moduleValidCut (m : Wasm.Module) (slots : List Name) (exp : Nat) (init : TargetInit)
     (tr : Array Observed) (world : Nat) (ev : ExhaustionWitness) : Prop :=
-  moduleRuns m exp init (.exhausted tr world ev)
+  moduleRuns m slots exp init (.exhausted tr world ev)
 
-/-- Tier 3 valid exhaustion cut. Inspects **only** `art.bytes`. -/
+/-- Tier 3 valid exhaustion cut. Inspects only `art.bytes` and the names of the slots. -/
 def binaryValidCut (_tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
     (init : TargetInit) (tr : Array Observed) (world : Nat) (ev : ExhaustionWitness) : Prop :=
   match decodeWasmModule art.bytes with
   | .error _ => False
-  | .ok decoded => moduleValidCut decoded exp init tr world ev
+  | .ok decoded => moduleValidCut decoded (binarySlots art) exp init tr world ev
 
-theorem moduleRuns_total (m : Wasm.Module) (exp : Nat) (init : TargetInit) :
-    ∃ b, moduleRuns m exp init b :=
+theorem moduleRuns_total (m : Wasm.Module) (slots : List Name) (exp : Nat) (init : TargetInit) :
+    ∃ b, moduleRuns m slots exp init b :=
   Observer.runs_total _ _ _
 
-theorem moduleRuns_deterministic {m : Wasm.Module} {exp : Nat} {init : TargetInit}
+theorem moduleRuns_deterministic {m : Wasm.Module} {slots : List Name} {exp : Nat} {init : TargetInit}
     {b c : RawTargetBehavior}
-    (hb : moduleRuns m exp init b) (hc : moduleRuns m exp init c) : b = c :=
+    (hb : moduleRuns m slots exp init b) (hc : moduleRuns m slots exp init c) : b = c :=
   Observer.runs_unique hb hc
 
 theorem binaryRuns_total (tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
@@ -800,7 +1134,7 @@ theorem binaryRuns_total (tgt : TargetOracle) (art : BinaryArtifact) (exp : Nat)
   unfold binaryRuns
   cases decodeWasmModule art.bytes with
   | error _ => exact ⟨.goesWrong #[], rfl⟩
-  | ok decoded => exact moduleRuns_total decoded exp init
+  | ok decoded => exact moduleRuns_total decoded _ exp init
 
 theorem binaryRuns_deterministic {tgt : TargetOracle} {art : BinaryArtifact} {exp : Nat}
     {init : TargetInit} {b c : RawTargetBehavior}
@@ -814,10 +1148,10 @@ theorem binaryRuns_deterministic {tgt : TargetOracle} {art : BinaryArtifact} {ex
     rw [hDec] at hb hc
     exact moduleRuns_deterministic hb hc
 
-theorem returnedBehavior_caches {m : Wasm.Module} {init : TargetInit} {store : Wasm.Store Unit}
-    {values : List Wasm.Value} {t : Array Observed} {w : Nat} {r : RawTargetResult}
-    (h : .terminates t w r = returnedBehavior m init store values) :
-    r.final.caches = init.state.caches := by
+theorem returnedBehavior_caches {m : Wasm.Module} {slots : List Name} {init : TargetInit}
+    {store : Wasm.Store Unit} {values : List Wasm.Value} {t : Array Observed} {w : Nat} {r : RawTargetResult}
+    (h : .terminates t w r = returnedBehavior m slots init store values) :
+    r.final.caches = returnedCaches slots init store := by
   unfold returnedBehavior at h
   split at h
   · nomatch h
@@ -841,10 +1175,10 @@ theorem trappedBehavior_ne {m : Wasm.Module} {init : TargetInit} {n : Nat} {stor
 theorem moduleRuns_slotted {m : Wasm.Module} {exp : Nat} {init : TargetInit}
     {t : Array Observed} {w : Nat} {r : RawTargetResult} {slots : List Name}
     (hInit : ∀ c ∈ init.state.caches, c.1 ∈ slots)
-    (hRun : moduleRuns m exp init (.terminates t w r)) :
+    (hRun : moduleRuns m slots exp init (.terminates t w r)) :
     ∀ c ∈ r.final.caches, c.1 ∈ slots := by
   rcases Observer.runs_ends hRun with ⟨_, _, hEq⟩ | ⟨_, _, hEq⟩
-  · rw [returnedBehavior_caches hEq]; exact hInit
+  · rw [returnedBehavior_caches hEq]; exact returnedCaches_slotted hInit
   · exact (trappedBehavior_ne hEq).elim
 
 theorem binaryRuns_slotted {tgt : TargetOracle} {art : BinaryArtifact} {exp : Nat}
@@ -860,45 +1194,46 @@ theorem binaryRuns_slotted {tgt : TargetOracle} {art : BinaryArtifact} {exp : Na
     exact moduleRuns_slotted hInit hRun
 
 /-- A run of emitted code that returns without filling the panic report. -/
-theorem moduleRuns_of_run_success {m : Wasm.Module} {exp : Nat} {init : TargetInit}
+theorem moduleRuns_of_run_success {m : Wasm.Module} {slots : List Name} {exp : Nat} {init : TargetInit}
     {fuel : Nat} {val : Wasm.Value} {finalStore : Wasm.Store Unit}
     {reports : Array Observed} {concreteVal : ConcreteValue}
     (emitted : ExecSteps.Emitted m)
-    (hRun : Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {} =
+    (hRun : Wasm.run fuel m exp (binaryInitialStore m slots init) (binaryEntryArgs init) {} =
       .Success [val] finalStore)
     (hReports : readPanicReports finalStore.mem (reportDescriptor m) = .ok (reports, false))
     (hLane : returnedLane val = some concreteVal) :
-    moduleRuns m exp init
+    moduleRuns m slots exp init
       (.terminates reports init.world
-        ⟨⟨readMemoryState m finalStore init.state.mem.heapCursor, init.state.caches⟩,
+        ⟨⟨readMemoryState m finalStore init.state.mem.heapCursor, returnedCaches slots init finalStore⟩,
           concreteVal⟩) := by
-  have seen : (observer m init).returned finalStore [val] = .terminates reports init.world
-      ⟨⟨readMemoryState m finalStore init.state.mem.heapCursor, init.state.caches⟩, concreteVal⟩ := by
-    change returnedBehavior m init finalStore [val] = _
+  have seen : (observer m slots init).returned finalStore [val] = .terminates reports init.world
+      ⟨⟨readMemoryState m finalStore init.state.mem.heapCursor, returnedCaches slots init finalStore⟩,
+        concreteVal⟩ := by
+    change returnedBehavior m slots init finalStore [val] = _
     unfold returnedBehavior
     rw [hReports]; dsimp only; rw [hLane]
-  exact seen ▸ Observer.runs_of_success (o := observer m init) emitted hRun
+  exact seen ▸ Observer.runs_of_success (o := observer m slots init) emitted hRun
 
 /-- A trap of emitted code that marks the heap as full is an exhaustion. -/
-theorem moduleRuns_of_run_exhausted {m : Wasm.Module} {exp : Nat} {init : TargetInit}
+theorem moduleRuns_of_run_exhausted {m : Wasm.Module} {slots : List Name} {exp : Nat} {init : TargetInit}
     {fuel : Nat} {trapStore : Wasm.Store Unit} {msg : String} {reports : Array Observed}
     (emitted : ExecSteps.Emitted m) (closed : m.imports = [])
-    (hRun : Wasm.run fuel m exp (binaryInitialStore m init) (binaryEntryArgs init) {} =
+    (hRun : Wasm.run fuel m exp (binaryInitialStore m slots init) (binaryEntryArgs init) {} =
       .Trap trapStore msg)
     (hReports : readPanicReports trapStore.mem (reportDescriptor m) = .ok (reports, false))
     (mark : (readFrontier m trapStore 0 == exhaustedFrontier) = true) :
-    ∃ n, moduleRuns m exp init (.exhausted reports init.world (heapExhaustionWitness n)) := by
-  obtain ⟨n, h⟩ := Observer.runs_of_trap (o := observer m init) emitted closed hRun
-  have seen : (observer m init).trapped n trapStore =
+    ∃ n, moduleRuns m slots exp init (.exhausted reports init.world (heapExhaustionWitness n)) := by
+  obtain ⟨n, h⟩ := Observer.runs_of_trap (o := observer m slots init) emitted closed hRun
+  have seen : (observer m slots init).trapped n trapStore =
       .exhausted reports init.world (heapExhaustionWitness n) := by
     change trappedBehavior m init n trapStore = _
     unfold trappedBehavior
     rw [hReports]; dsimp only; rw [mark]; rfl
   exact ⟨n, seen ▸ h⟩
 
-theorem moduleValidCut_iff_exhausted {m : Wasm.Module} {exp : Nat} {init : TargetInit}
+theorem moduleValidCut_iff_exhausted {m : Wasm.Module} {slots : List Name} {exp : Nat} {init : TargetInit}
     {tr : Array Observed} {world : Nat} {ev : ExhaustionWitness} :
-    moduleValidCut m exp init tr world ev ↔ moduleRuns m exp init (.exhausted tr world ev) :=
+    moduleValidCut m slots exp init tr world ev ↔ moduleRuns m slots exp init (.exhausted tr world ev) :=
   Iff.rfl
 
 /-! ## 4. Complete `TargetModel` and `CompilerV2Goal` side-conditions -/
@@ -991,10 +1326,11 @@ def binaryModel : TargetModel typedBinaryBackend where
   slotted := binaryRuns_slotted
   roomy := binaryHeadroom_roomy
 
-/-- Execution of `binaryModel` depends strictly on `art.bytes`. -/
+/-- Execution of `binaryModel` depends only on `art.bytes` and the names of the slots. -/
 theorem bytesOnly_binaryRuns : BytesOnlyRuns binaryModel := by
-  intro tgt a b exp init beh hBytes _
-  simp [binaryModel, binaryRuns, hBytes]
+  intro tgt a b exp init beh hBytes hSlots
+  change binarySlots a = binarySlots b at hSlots
+  simp [binaryModel, binaryRuns, hBytes, hSlots]
 
 /-- `binaryModel` has no private runtime imports on any compiled binary. -/
 theorem binary_selfContained : SelfContained binaryModel :=
@@ -1099,8 +1435,8 @@ theorem binary_transport_step {source : Fir.Wasm.Module} {bytes : ByteArray}
     (d : Decoded source bytes rows decoded) :
     (decoded.initialStore : Wasm.Store Unit) = (translated source rows).initialStore ∧
     reportDescriptor decoded = reportDescriptor (translated source rows) ∧
-    (∀ init, binaryInitialStore decoded init =
-      binaryInitialStore (translated source rows) init) ∧
+    (∀ slots init, binaryInitialStore decoded slots init =
+      binaryInitialStore (translated source rows) slots init) ∧
     (∀ store fb, readMemoryState decoded store fb =
       readMemoryState (translated source rows) store fb) ∧
     (∀ fuel index (store : Wasm.Store Unit) args,
@@ -1119,9 +1455,9 @@ theorem binary_transport_step {source : Fir.Wasm.Module} {bytes : ByteArray}
       Wasm.run fuel decoded index store args {} =
         Wasm.run fuel (translated source rows) index store args {} :=
     fun fuel index store args => run_eq d {} fuel index store args
-  have hBinInit : ∀ init, binaryInitialStore decoded init =
-      binaryInitialStore (translated source rows) init := by
-    intro init
+  have hBinInit : ∀ slots init, binaryInitialStore decoded slots init =
+      binaryInitialStore (translated source rows) slots init := by
+    intro slots init
     simp only [binaryInitialStore, hInitStore, hDesc, syncInitialFrontier, hFindExport]
     cases (translated source rows).findExport ResidentAllocator.setFrontierName.toString with
     | none => rfl
@@ -1144,19 +1480,19 @@ theorem translated_emitted {source : Fir.Wasm.Module} {bytes : ByteArray}
 /-- Full execution equivalence between `decoded` and `CompiledTransport.translated source rows`. -/
 theorem moduleRuns_eq_translated {source : Fir.Wasm.Module} {bytes : ByteArray}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
-    (d : Decoded source bytes rows decoded) (exp : Nat) (init : TargetInit)
+    (d : Decoded source bytes rows decoded) (slots : List Name) (exp : Nat) (init : TargetInit)
     (raw : RawTargetBehavior) :
-    moduleRuns decoded exp init raw ↔
-      moduleRuns (translated source rows) exp init raw := by
+    moduleRuns decoded slots exp init raw ↔
+      moduleRuns (translated source rows) slots exp init raw := by
   obtain ⟨_, hDesc, hInit, hReadMem, _⟩ := binary_transport_step d
   have hFrontier : ∀ store fb, readFrontier decoded store fb =
       readFrontier (translated source rows) store fb :=
     fun store fb => congrArg MemoryState.heapCursor (hReadMem store fb)
-  have hReturned : returnedBehavior decoded init = returnedBehavior (translated source rows) init := by
+  have hReturned : returnedBehavior decoded slots init = returnedBehavior (translated source rows) slots init := by
     funext store values; unfold returnedBehavior; simp only [hDesc, hReadMem]
   have hTrapped : trappedBehavior decoded init = trappedBehavior (translated source rows) init := by
     funext n store; unfold trappedBehavior; simp only [hDesc, hFrontier]
-  have hObserver : observer decoded init = observer (translated source rows) init := by
+  have hObserver : observer decoded slots init = observer (translated source rows) slots init := by
     unfold observer; rw [hReturned, hTrapped, hDesc]
   have hClosed : (translated source rows).imports = [] := by simp [translated, d.closed]
   simp only [moduleRuns, hObserver, hInit]
@@ -1168,9 +1504,18 @@ theorem binaryRuns_eq_translated {art : BinaryArtifact} {rows : List Wasm.Functi
     {decoded : Wasm.Module} (d : Decoded art.linked art.bytes rows decoded)
     (tgt : TargetOracle) (exp : Nat) (init : TargetInit) (raw : RawTargetBehavior) :
     binaryRuns tgt art exp init raw ↔
-      moduleRuns (translated art.linked rows) exp init raw := by
+      moduleRuns (translated art.linked rows) (binarySlots art) exp init raw := by
   simp only [binaryRuns, d.parsed]
-  exact moduleRuns_eq_translated d exp init raw
+  exact moduleRuns_eq_translated d _ exp init raw
+
+/-- `binaryRuns_eq_translated` for a program without lazy constants. -/
+theorem binaryRuns_eq_translated_empty {art : BinaryArtifact} {rows : List Wasm.Function}
+    {decoded : Wasm.Module} (d : Decoded art.linked art.bytes rows decoded)
+    (empty : art.source.initializers = #[])
+    (tgt : TargetOracle) (exp : Nat) (init : TargetInit) (raw : RawTargetBehavior) :
+    binaryRuns tgt art exp init raw ↔
+      moduleRuns (translated art.linked rows) [] exp init raw := by
+  rw [binaryRuns_eq_translated d, binarySlots_empty empty]
 
 /-- When `FirTalos.adapt art.linked = .ok adapted`, `binaryRuns` on `art.bytes`
 agrees identically with `moduleRuns` on `adapted.wasmModule`. -/
@@ -1180,7 +1525,7 @@ theorem binaryRuns_eq_adapted {art : BinaryArtifact} {adapted : FirTalos.Adapted
     (hAdapt : FirTalos.adapt art.linked = .ok adapted)
     (tgt : TargetOracle) (exp : Nat) (init : TargetInit) (raw : RawTargetBehavior) :
     binaryRuns tgt art exp init raw ↔
-      moduleRuns adapted.wasmModule exp init raw := by
+      moduleRuns adapted.wasmModule (binarySlots art) exp init raw := by
   rw [translated_of_adapt hAdapt d.translated]
   exact binaryRuns_eq_translated d tgt exp init raw
 
@@ -1192,7 +1537,7 @@ theorem compileBinary_binaryRuns_eq_translated {program : ImpureProgram}
     ∃ rows decoded, Decoded art.artifact.linked art.artifact.bytes rows decoded ∧
       ∀ tgt init raw,
         binaryRuns tgt art.artifact art.exportSymbol init raw ↔
-          moduleRuns (translated art.artifact.linked rows) art.exportSymbol init raw := by
+          moduleRuns (translated art.artifact.linked rows) (binarySlots art.artifact) art.exportSymbol init raw := by
   have hArt : compileBinaryArtifact program entries = .ok art.artifact := by
     have hComp := art.compiled
     unfold typedBinaryBackend binaryBackend at hComp
@@ -1212,7 +1557,7 @@ theorem binaryModel_behaves_eq_translated {art : BinaryArtifact} {rows : List Wa
     {decoded : Wasm.Module} (d : Decoded art.linked art.bytes rows decoded)
     (tgt : TargetOracle) (exp : Nat) (init : TargetInit) (b : TargetBehavior) :
     binaryModel.Behaves tgt art exp init b ↔
-      ∃ raw, moduleRuns (translated art.linked rows) exp init raw ∧ b = keepHost init raw := by
+      ∃ raw, moduleRuns (translated art.linked rows) (binarySlots art) exp init raw ∧ b = keepHost init raw := by
   simp only [TargetModel.Behaves, binaryModel, binaryRuns_eq_translated d]
 
 end FirTalos.Binary.BinaryModel

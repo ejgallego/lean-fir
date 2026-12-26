@@ -2152,9 +2152,9 @@ def ResidentOperationsAt (before : Mod) (art : BinaryArtifact) (hosted : HostedA
   ∀ g, Linker.HeapStart art.linked g →
     Reading (R g) HostedExhausted start g →
     Writing (R g) HostedExhausted start g →
-    Allocating n (R g) (shows (observer n init)) (ReadableMarked n g) HostedExhausted start g →
+    Allocating n (R g) (shows (observer n [] init)) (ReadableMarked n g) HostedExhausted start g →
     ∀ j l imp q, T.code j l q → m.imports[l]? = some imp →
-      Operation m n hosts.env (R g) (shows (observer n init)) (ReadableMarked n g)
+      Operation m n hosts.env (R g) (shows (observer n [] init)) (ReadableMarked n g)
         HostedExhausted (T.shape j) l q
 
 private theorem no_slots_of_empty {hosted : HostedArtifact}
@@ -2739,7 +2739,7 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
     refine ⟨hostedBackend_abi h checked, ok.trace, ok.args, ok.owned, ok.caches, ?_, _, am', state'.heap⟩
     unfold FirTalos.HostedSteps.instanceSlots
     rw [same]
-    exact ok.entrySlot
+    exact ok.entrySlot.imp id binarySlots_declared
   obtain ⟨u, behavior, resultRef⟩ := hostedSim.allRelatedRefine input initial validInput hostedStart
     (keepHost initial raw) ⟨raw, run, rfl⟩
   have hClosed : ClosedOutcome input.rt.world u ∨ u = .goesWrong #[] := by
@@ -2883,8 +2883,8 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
       (binaryValidCut tgt art (T.func (hosted₁.adapted.wasmModule.imports.length + h.exportSymbol.sourceIndex)) init)
       out (projectOutcome (hostedServices.observe tgt) init.world c2) := by
     apply afterEntryCall_refines
-    exact hostedStore_binaryRuns (hosted := hosted₁) dDec hRows₁ hLayout hRes₁
-      unsafeTrapFallback_goesWrong (FrontierExport.compiled compiled dDec hStart)
+    exact hostedStore_binaryRuns_empty (hosted := hosted₁) dDec hRows₁ hLayout hRes₁
+      unsafeTrapFallback_goesWrong (binarySlots_empty empty) (FrontierExport.compiled compiled dDec hStart)
       (hOps₁ g hStart)
       (fun _ _ => by rw [readInstance_empty hSrc₁Meta.1]; rfl)
       (hostedCall_related localFnK keptK hRel0 init) hEnough
