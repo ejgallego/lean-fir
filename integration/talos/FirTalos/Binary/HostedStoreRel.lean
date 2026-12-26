@@ -291,7 +291,7 @@ theorem hostedStoreRel_observerView {n : Wasm.Module} {T : Table} {slots : List 
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {a : Store Host} {b : Store Unit}
     (rel : HostedStoreRel n T start g init.world dispatch descriptors (ReportImage n observe) a b)
-    (hCaches : ¬ (observer n slots init).full b → returnedCaches slots init b = cache a) :
+    (hCaches : ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a) :
     ObserverView n slots init observe cache start g a b where
   store := ⟨rel.store.memory, rel.store.lists, rel.store.frontier⟩
   base := rel.startBase

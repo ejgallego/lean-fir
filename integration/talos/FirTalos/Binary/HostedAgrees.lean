@@ -26,11 +26,12 @@ open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 variable {start g : Nat} {a : Store Host} {b : Store Unit} {slots : List Lean.Name}
   {n : Wasm.Module} {init : TargetInit} {observe : ConcreteExternalEvent → Option Observed}
 
-/-- The raw result preserves the returned lane and caches. Released blocks are
+/-- The raw result preserves the returned lane, and each of its caches is a cache of the hosted
+result. The order can differ and the hosted result can have more. Released blocks are
 encoded in the resident memory, so the two memory records need not be equal. -/
 structure LinkedResult (start : Nat) (out hosted : RawTargetResult) : Prop where
   lane : out.returned = hosted.returned
-  caches : out.final.caches = hosted.final.caches
+  caches : ∀ c ∈ out.final.caches, c ∈ hosted.final.caches
   mirror : Mirrors start hosted.final.mem out.final.mem
   size : out.final.mem.memory.size ≤ UInt32.size
   low : start ≤ out.final.mem.heapCursor
@@ -70,7 +71,24 @@ private theorem Mirrors.canonical {s t : MemoryState} {h : Spec.Heap .bits32} {a
   obtain ⟨_, words, zero⟩ := canonical.header l c w _ atCell live map before
   exact ⟨Nat.zero_le _, exactWords_of_bytes_eq words fun x lo hi => frame x lo (by omega), zero⟩
 
-/-- Transfer a closed hosted result to the public binary result relation.
+/-- A list with one related entry of `gs` for each entry of `cs`, in the order of `cs`. -/
+private theorem pick_related {α β : Type} {R : α → β → Prop} {gs : List α} : ∀ cs : List β,
+    (∀ c ∈ cs, ∃ g ∈ gs, R g c) → ∃ gs', Fir.Compiler.Contract.ListRel R gs' cs ∧ ∀ g ∈ gs', g ∈ gs
+  | [], _ => ⟨[], ⟨rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩, fun _ h => by cases h⟩
+  | c :: cs, all => by
+    obtain ⟨g, mem, rel⟩ := all c (List.mem_cons_self ..)
+    obtain ⟨gs', ⟨len, each⟩, among⟩ := pick_related cs fun x h => all x (List.mem_cons_of_mem _ h)
+    refine ⟨g :: gs', ⟨by simp [len], fun i h₁ h₂ => ?_⟩, fun x h => ?_⟩
+    · cases i with
+      | zero => exact rel
+      | succ i => exact each i (by simpa using h₁) (by simpa using h₂)
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact mem
+      · exact among x h
+
+/-- Transfer a closed hosted result to the public binary result relation. The runtime of the
+result has the globals that the binary returns: for each of its caches the related global of the
+hosted result.
 This includes the caller's retained shares and the free lists required at
 the next call. -/
 theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetResult}
@@ -102,8 +120,15 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
     refine ⟨Nat.zero_le _, fun l c w hdr atCell live map read => ?_⟩
     rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
     exact state.heap.2.headers.header l c w hdr atCell live map read
-  refine ⟨rt, v, base, restrictAddrMapToLive rt.heap am, ⟨?_, ?_, mapped.host⟩,
-    ?_, world, trace, owned, genuine, same, held⟩
+  obtain ⟨globals, picked, among⟩ := pick_related
+      (R := fun g c => c.1 = g.1 ∧ SpecValueRel (restrictAddrMapToLive rt.heap am) c.2 g.2) (gs := rt.globals)
+      out.final.caches fun c mem => by
+    obtain ⟨i, hi, at_⟩ := List.getElem_of_mem (link.caches c mem)
+    have hi' : i < rt.globals.length := mapped.caches.1 ▸ hi
+    exact ⟨_, List.getElem_mem hi', at_ ▸ mapped.caches.2 i hi' hi⟩
+  refine ⟨{ rt with globals := globals }, v, base, restrictAddrMapToLive rt.heap am, ⟨?_, picked, mapped.host⟩,
+    ?_, world, trace, ⟨owned.aligned, { owned.heap with global := fun p mem => owned.heap.global p (among p mem) }⟩,
+    fun g mem => genuine g (among g mem), same, held⟩
   · refine ⟨hosted.final.mem.released, ⟨link.mirror.heapRel mapped.heap.1 free, mapped.heap.2⟩,
       fun _ => ⟨link.low, link.lists.fits, link.size, ?_,
         ⟨link.lists, link.mirror.blocks mapped.heap.1 free, link.above⟩,
@@ -113,8 +138,6 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
     obtain ⟨w', map', _, hdr, read, _⟩ := mapped.heap.1.live l c atCell live
     cases map.symm.trans map'
     exact link.mirror.above read
-  · change CachesRel _ _ out.final.caches
-    rw [link.caches]; exact mapped.caches
   · change SpecValueRel _ out.returned v
     rw [link.lane]
     exact SpecValueRel.restrictAtLive val fun l point => ok.rootsLive l (Spec.Roots.add_live point)
@@ -213,7 +236,7 @@ theorem StoreView.readResult (view : StoreView start g a b)
     (base : heapBase ≤ start) (low : start ≤ a.host.runtime.heap.heapCursor)
     (above : ∀ r ∈ a.host.runtime.heap.released, start ≤ r.address.value)
     (front : FrontierExport n g) {cache : CacheProjection} {kept : List (Lean.Name × ConcreteValue)}
-    (caches : kept = cache a) (v : ConcreteValue) :
+    (caches : ∀ c ∈ kept, c ∈ cache a) (v : ConcreteValue) :
     LinkedResult start
       ⟨⟨readMemoryState n b init.state.mem.heapCursor, kept⟩, v⟩
       ⟨⟨a.host.runtime.heap, cache a⟩, v⟩ := by
@@ -256,7 +279,7 @@ structure ObserverView (n : Wasm.Module) (slots : List Lean.Name) (init : Target
   reports : ReportImage n observe b.mem.bytes a.host.runtime.trace
   world : a.host.runtime.world = init.world
   clean : a.host.failure? = none
-  caches : ¬ (observer n slots init).full b → returnedCaches slots init b = cache a
+  caches : ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a
 
 variable {cache : CacheProjection}
 

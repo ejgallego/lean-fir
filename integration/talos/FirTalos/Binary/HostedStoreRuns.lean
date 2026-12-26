@@ -34,7 +34,7 @@ arguments. The store rules, observation laws, emitted code and validity of
 each exhaustion cut follow from the stores and the decoded artifact.
 
 The entry relation is for the start with the filled caches in the slots of the binary, and
-the cache projection gives the caches that the binary reads back from its slots. -/
+each cache that the binary returns is a cache of the projection. -/
 theorem hostedStore_binaryRuns {art : BinaryArtifact} {hosted : HostedArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
     {g exp : Nat} {init : TargetInit} {tgt : TargetOracle}
@@ -62,7 +62,7 @@ theorem hostedStore_binaryRuns {art : BinaryArtifact} {hosted : HostedArtifact}
       ∀ j k imp q, T.code j k q → m.imports[k]? = some imp →
         Operation m n hosts.env R (shows (observer n slots init)) (ReadableMarked n g)
           HostedExhausted (T.shape j) k q) →
-    (∀ {a b}, R a b → ¬ (observer n slots init).full b → returnedCaches slots init b = cache a) →
+    (∀ {a b}, R a b → ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a) →
     Related T m R s (Observer.start exp (binaryInitialStore n slots init) (binaryEntryArgs init)) →
     (∀ i x, atTime machine s i = .inr x → Supplied m x) →
     TraceRuns machine hostedTrace hostedWorld s c → c.isSafe →
@@ -134,7 +134,8 @@ theorem hostedStore_binaryRuns_empty {art : BinaryArtifact} {hosted : HostedArti
     (dispatch := dispatch) (descriptors := descriptors) (observe := observe) (cache := cache)
     (fallback := fallback) (s := s) (c := c) (out := out) d beforeRows layout resolved unsafeFallback
   rw [noSlots] at general
-  exact general front operations (fun rel full => (returnedCaches_nil ..).trans (caches rel full))
+  exact general front operations
+    (fun rel full _ mem => caches rel full ▸ (returnedCaches_nil init _ ▸ mem))
     entry enough run safe binary
 
 end FirTalos.Linking
