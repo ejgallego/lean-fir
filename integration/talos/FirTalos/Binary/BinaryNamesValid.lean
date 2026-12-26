@@ -30,18 +30,6 @@ structure Separate (m : Mod) (ρ : Name → Name) : Prop extends Apart m ρ wher
   memory : ∀ mem e, m.memory = some mem → mem.exportName = some e →
     (m.exports.any fun n => (ρ n).toString == e) = false
 
-theorem inj_of_nodup {α β : Type} {r : α → β} {l : List α} (h : (l.map r).Nodup) {a b : α} (ha : a ∈ l) (hb : b ∈ l)
-    (eq : r a = r b) : a = b := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
-  have := (List.nodup_iff_eq_of_getElem_eq.mp h) i j (by simpa using hi) (by simpa using hj) (by simpa using eq)
-  subst this; rfl
-
-theorem nodup_map {α β : Type} {r : α → β} {l : List α} (h : l.Nodup)
-    (inj : ∀ a ∈ l, ∀ b ∈ l, r a = r b → a = b) : (l.map r).Nodup := by
-  rw [List.Nodup, List.pairwise_map]
-  exact List.Pairwise.imp_of_mem (fun ha hb ne eq => ne (inj _ ha _ hb eq)) h
-
 /-- The renaming keeps the declared names apart. -/
 theorem Apart.inj {m : Mod} (A : Apart m ρ) {a b : Name} (ha : a ∈ externals m ++ defined m)
     (hb : b ∈ externals m ++ defined m) (eq : ρ a = ρ b) : a = b := by

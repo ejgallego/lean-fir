@@ -271,7 +271,7 @@ def shapeNames (m : Mod) : E Unit := do
 
 /-- The checks of operations and imports. -/
 def shapeImports (m : Mod) : E Unit := do
-  unless m.runtimeOperations == collectRuntimeOps m.functions do
+  unless runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) do
     throw .runtimeOperationOrder
   validateOperations m.runtimeOperations.toList 0
   validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0
@@ -342,7 +342,7 @@ theorem shape_eq (index : CheckIndex) (m : Mod) : validateModuleShapeWithIndex i
   | none =>
   simp only [bind_assoc, pure_bind, thr]
   congr 1; funext _
-  cases m.runtimeOperations == collectRuntimeOps m.functions with
+  cases runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
   | false => rfl
   | true =>
   simp only [bind_assoc, ite_true]
@@ -557,14 +557,14 @@ theorem exports_iff (m : Mod) : shapeExports m = .ok () ↔
     | true => exact absurd (by simpa [defined] using (hashSet_contains _ _).mp c) h
     | false => exact ⟨_, rfl⟩
 
-/-- The parts of the check of imports. -/
 theorem imports_iff (m : Mod) : shapeImports m = .ok () ↔
-    (m.runtimeOperations == collectRuntimeOps m.functions) = true ∧
+    (∀ op, op ∈ collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations) ∧
     validateOperations m.runtimeOperations.toList 0 = .ok () ∧
     validateImportPrefix (m.runtimeOperations.mapIdx runtimeImport).toList m.imports.toList 0 = .ok () ∧
     (m.imports.toList.map (·.key)).Nodup ∧
     firstDuplicateIndexed? (m.imports.map fun i => (i.moduleName, i.itemName)) = none ∧
     (externals m ++ defined m).Nodup := by
+  rw [← runtimeOperationsCover_iff m.runtimeOperations (collectRuntimeOps m.functions)]
   have a := noDuplicate (m.imports.map (·.key))
   have b := noDuplicate (m.imports.filterMap (·.declaration?) ++ m.functions.map (·.name))
   rw [Array.toList_map] at a
@@ -572,7 +572,7 @@ theorem imports_iff (m : Mod) : shapeImports m = .ok () ↔
   unfold defined externals
   rw [← a, ← b]
   simp only [shapeImports]
-  cases m.runtimeOperations == collectRuntimeOps m.functions with
+  cases runtimeOperationsCover m.runtimeOperations (collectRuntimeOps m.functions) with
   | false => simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
   | true =>
   cases validateOperations m.runtimeOperations.toList 0 with

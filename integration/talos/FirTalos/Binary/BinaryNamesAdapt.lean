@@ -355,6 +355,41 @@ theorem addUnique_mem {l : List RuntimeOp} {acc : Array RuntimeOp} {x : RuntimeO
       · exact .inl h
     · exact .inr (keep h)
 
+private theorem nodup_addUnique_fold {l : List RuntimeOp} {acc : Array RuntimeOp}
+    (hAcc : acc.toList.Nodup) : (l.foldl addUnique acc).toList.Nodup := by
+  induction l generalizing acc with
+  | nil => exact hAcc
+  | cons a rest ih =>
+    rw [List.foldl_cons]
+    apply ih
+    unfold addUnique
+    split
+    · exact hAcc
+    · rename_i hNot
+      rw [Array.toList_push, List.nodup_append]
+      refine ⟨hAcc, List.nodup_singleton a, ?_⟩
+      intro x hx y hy eq
+      rw [List.mem_singleton.mp hy] at eq
+      subst eq
+      exact hNot (by simpa using hx)
+
+private theorem collectRuntimeOps_nodup (fs : Array Fir.Wasm.Function) :
+    (collectRuntimeOps fs).toList.Nodup := by
+  rw [collect_eq]
+  exact nodup_addUnique_fold List.nodup_nil
+
+theorem inj_of_nodup {α β : Type} {r : α → β} {l : List α} (h : (l.map r).Nodup) {a b : α} (ha : a ∈ l) (hb : b ∈ l)
+    (eq : r a = r b) : a = b := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
+  have := (List.nodup_iff_eq_of_getElem_eq.mp h) i j (by simpa using hi) (by simpa using hj) (by simpa using eq)
+  subst this; rfl
+
+theorem nodup_map {α β : Type} {r : α → β} {l : List α} (h : l.Nodup)
+    (inj : ∀ a ∈ l, ∀ b ∈ l, r a = r b → a = b) : (l.map r).Nodup := by
+  rw [List.Nodup, List.pairwise_map]
+  exact List.Pairwise.imp_of_mem (fun ha hb ne eq => ne (inj _ ha _ hb eq)) h
+
 theorem addUnique_map (r : RuntimeOp → RuntimeOp) (l : List RuntimeOp) (acc : Array RuntimeOp)
     (inj : ∀ a ∈ l.foldl addUnique acc, ∀ b ∈ l.foldl addUnique acc, r a = r b → a = b) :
     (l.map r).foldl addUnique (acc.map r) = (l.foldl addUnique acc).map r := by
@@ -525,18 +560,32 @@ theorem table_apart {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ()) 
     rw [List.map_map]; exact once
   exact List.Pairwise.of_map (S := (· ≠ ·)) ImportKey.runtime (fun a b => mt (congrArg _)) once
 
+/-- The collector deduplicates a function array in its own order. When
+all collected operations are in the validated table, renaming preserves
+their distinctness, including for the checked-decrement pass. -/
+theorem collected_apart {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ())
+    {fs : Array Fir.Wasm.Function}
+    (covered : ∀ op ∈ collectRuntimeOps fs, op ∈ m.runtimeOperations) :
+    ((collectRuntimeOps fs).toList.map (renOp ρ)).Nodup := by
+  have table := table_apart A ok
+  refine nodup_map (collectRuntimeOps_nodup fs) fun a ha b hb eq => ?_
+  exact inj_of_nodup table
+    (Array.mem_toList_iff.mpr (covered a (Array.mem_toList_iff.mp ha)))
+    (Array.mem_toList_iff.mpr (covered b (Array.mem_toList_iff.mp hb))) eq
+
 theorem imports_ren {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ()) :
     shapeImports (renMod m ρ) = .ok () := by
-  have table := table_apart A ok
   obtain ⟨_, imports, _⟩ := valid_shape ok
   obtain ⟨ops, valid, first, _, wire, _⟩ := (imports_iff m).mp imports
-  have ops := eq_of_beq ops
   rw [imports_iff]
   have fns : (renMod m ρ).functions = m.functions.map (renFun ρ) := rfl
   have os : (renMod m ρ).runtimeOperations = m.runtimeOperations.map (renOp ρ) := rfl
   have is : (renMod m ρ).imports = m.imports.map (renImport ρ) := rfl
+  have collectRen := collect_ren m.functions (collected_apart A ok fun op => (ops op).mp)
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [fns, os, ops, collect_ren m.functions (by rw [← ops]; exact table)]; exact beq_self_eq_true _
+  · intro op
+    rw [os, fns, collectRen, Array.mem_map, Array.mem_map]
+    simp only [ops]
   · rw [os, Array.toList_map, operations_valid_ren]; exact valid
   · have e : ((m.runtimeOperations.map (renOp ρ)).mapIdx runtimeImport).toList =
         (m.runtimeOperations.mapIdx runtimeImport).toList.map (renImport ρ) := by
