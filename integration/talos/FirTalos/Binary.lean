@@ -113,3 +113,5 @@ import FirTalos.Binary.RoutedValidate
 import FirTalos.Binary.RoutedArtifact
 import FirTalos.Binary.RoutedOrderControl
 import FirTalos.Binary.RoutedBinaryContract
+import FirTalos.Binary.ExternalImportContract
+import FirTalos.Binary.ExternalImportControl
