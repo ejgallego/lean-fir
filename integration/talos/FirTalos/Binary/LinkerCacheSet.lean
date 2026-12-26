@@ -270,7 +270,7 @@ theorem cacheSet_object_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (marks : Marks tables s (Word32.ofUInt32 bits) t) :
     TerminatesWith {} n i b (.i32 bits :: tail)
       (fun final values => values = .i32 bits :: tail ∧
-        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem) := by
+        ∃ mem, final = { b with mem := mem } ∧ Held b t mem) := by
   obtain ⟨_, hP, hR, hL, _⟩ := cacheSetFunction_fields emitted
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   have hBody : g.body = [.localGet 0, .call markIdx, .localGet 0, .ret] ++
@@ -281,7 +281,7 @@ theorem cacheSet_object_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hLocals : g.locals.map Wasm.ValueType.zero = [] := by rw [localsEq, hL]; rfl
   have hResults : g.results.length = 1 := by rw [resultsEq, hR]; rfl
   have hMarkRuns := mark_runs (env := {}) (module := n) (st := b)
-    markEmitted markAdapted callMark markNotImport markFound marks b.mem [] memRel
+    markEmitted markAdapted callMark markNotImport markFound marks b.mem [] ⟨memRel, .refl _⟩
   have hWordEq : UInt32.ofNat (Word32.ofUInt32 bits).value = bits := by
     simp [Word32.ofUInt32]
   rw [hWordEq] at hMarkRuns
@@ -336,7 +336,7 @@ theorem cacheSet_object_floor_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           final = { b with
             mem := mem,
             globals := { globals := b.globals.globals.set floorIdx (.i32 frontierWord) } } ∧
-          ResidentMemoryRel t mem) := by
+          Held b t mem) := by
   obtain ⟨_, hP, hR, hL, _⟩ := cacheSetFunction_fields emitted
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   have hBody : g.body =
@@ -356,7 +356,7 @@ theorem cacheSet_object_floor_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   have hFrontierRuns1 := frontier_runs (n := n) (b := b) (tail := [])
     frontierAdapted frontierNotImport frontierFound frontierAt
   have hMarkRuns := mark_runs (env := {}) (module := n) (st := b)
-    markEmitted markAdapted callMark markNotImport markFound marks b.mem [] memRel
+    markEmitted markAdapted callMark markNotImport markFound marks b.mem [] ⟨memRel, .refl _⟩
   have hWordEq : UInt32.ofNat (Word32.ofUInt32 bits).value = bits := by
     simp [Word32.ofUInt32]
   rw [hWordEq] at hMarkRuns
@@ -415,7 +415,7 @@ theorem cacheSet_object_implements {sm : Fir.Wasm.Module} {n : Wasm.Module}
       HeapRel tables h' t m ∧ CanonicalHeaders h' t m ∧ t.heapCursor = s.heapCursor ∧
       TerminatesWith {} n i b (.i32 bits :: tail)
         (fun final values => values = .i32 bits :: tail ∧
-          ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem) := by
+          ∃ mem, final = { b with mem := mem } ∧ Held b t mem) := by
   obtain ⟨t, ok, marks, cursor, next, canonical'⟩ := rel.persist_marks canonical val step
   exact ⟨t, ok, next, canonical', cursor,
     cacheSet_object_runs objLike emitted adapted callMark markEmitted markAdapted
@@ -463,7 +463,7 @@ theorem cacheSet_object_floor_implements {sm : Fir.Wasm.Module} {n : Wasm.Module
               mem := mem,
               globals :=
                 { globals := b.globals.globals.set floorIdx (.i32 (UInt32.ofNat s.heapCursor)) } } ∧
-            ResidentMemoryRel t mem) := by
+            Held b t mem) := by
   obtain ⟨t, ok, marks, cursor, next, canonical'⟩ := rel.persist_marks canonical val step
   exact ⟨t, ok, next, canonical', cursor,
     cacheSet_object_floor_runs objLike emitted adapted callMark callFrontier
@@ -627,7 +627,7 @@ theorem operation_cacheSet_object {V : Type} {m n : Wasm.Module} {env : HostEnv 
               obtain ⟨out, st, hRun, rfl, mem', rfl, hRel'⟩ := hRuns fuel hle
               refine ⟨_, _, hRun, ?_, ?_⟩
               · simp [one]
-              · simpa [replaceRuntime, clearFailure] using keep rel hWr hRel'
+              · simpa [replaceRuntime, clearFailure] using keep rel hWr hRel'.toResidentMemoryRel
   · cases ran
 
 /-- `Linking.Operation` wrapper for `.cacheSet decl kind` on any object-like
@@ -716,7 +716,7 @@ theorem operation_cacheSet_object_floor {V : Type} {m n : Wasm.Module} {env : Ho
               obtain ⟨out, st, hRun, rfl, mem', rfl, hRel'⟩ := hRuns fuel hle
               refine ⟨_, _, hRun, ?_, ?_⟩
               · simp [one]
-              · simpa [replaceRuntime, clearFailure] using keep rel hFrontierAt hWr hRel'
+              · simpa [replaceRuntime, clearFailure] using keep rel hFrontierAt hWr hRel'.toResidentMemoryRel
   · cases ran
 
 end FirTalos.Linking

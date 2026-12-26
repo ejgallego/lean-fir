@@ -17,7 +17,7 @@ namespace FirTalos.ResidentMark
 open Lean (FVarId Name)
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.ResidentArrayReads
 open Fir.Wasm.Concrete.SpecHeap
-open FirTalos.ResidentIncrement (wp_choose)
+open FirTalos.ResidentIncrement (wp_choose SameTail)
 
 open private markPersistentName markPersistentFunction descriptorBody ownedBody liveBody alignedBody
   canonicalFreedBody opaqueBody descriptorOwnedFields markCaptureChild markSlots equalsConst trapWhenTrue requireTrue
@@ -411,9 +411,13 @@ theorem kept {mem : Wasm.Mem} {a x y : UInt32} {hdr : Header} (at_ : HeaderAt me
 
 /-! ## Running it -/
 
+/-- A memory that represents `t`. Behind its pages it is that of `st`. -/
+structure Held (st : Wasm.Store host) (t : MemoryState) (mem : Wasm.Mem) : Prop extends ResidentMemoryRel t mem where
+  tail : SameTail st.mem mem
+
 /-- Every memory related to `t` is an acceptable result. -/
 def Done (Q : Wasm.Assertion host) (st : Wasm.Store host) (t : MemoryState) : Prop :=
-  ∀ mem, ResidentMemoryRel t mem → Q (.Return { st with mem := mem } [])
+  ∀ mem, Held st t mem → Q (.Return { st with mem := mem } [])
 
 /-- A branch whose paths all return. -/
 theorem wp_into {c : UInt32} {vs : List Wasm.Value} {locals : Wasm.Locals} {yes no : Wasm.Program}
@@ -427,16 +431,16 @@ theorem wp_into {c : UInt32} {vs : List Wasm.Value} {locals : Wasm.Locals} {yes 
 /-- What a call of the function on `w` does. -/
 def Visits (module : Wasm.Module) (env : Wasm.HostEnv host) (self : Nat) (st : Wasm.Store host)
     (s : MemoryState) (w : Word32) (t : MemoryState) : Prop :=
-  ∀ mem tail, ResidentMemoryRel s mem →
+  ∀ mem tail, Held st s mem →
     Wasm.TerminatesWith env module self { st with mem := mem } (.i32 (UInt32.ofNat w.value) :: tail)
-      (fun final values => values = tail ∧ ∃ mem', final = { st with mem := mem' } ∧ ResidentMemoryRel t mem')
+      (fun final values => values = tail ∧ ∃ mem', final = { st with mem := mem' } ∧ Held st t mem')
 
 /-- Load a child and mark it. -/
 theorem wp_visit {s t : MemoryState} {mem : Wasm.Mem} {w : Word32} {at_ : Nat} {x off : UInt32} {self : Nat}
-    {locals : Wasm.Locals} {vs : List Wasm.Value} (rel : ResidentMemoryRel s mem)
+    {locals : Wasm.Locals} {vs : List Wasm.Value} (rel : Held st s mem)
     (read : s.memory.readWord32 at_ = .ok w) (place : x.toNat + off.toNat = at_)
     (visit : Visits module env self st s w t)
-    (next : ∀ mem', ResidentMemoryRel t mem' →
+    (next : ∀ mem', Held st t mem' →
       Wasm.wp module rest Q { st with mem := mem' } { locals with values := vs } env) :
     Wasm.wp module (.load32 off :: .call self :: rest) Q { st with mem := mem }
       { locals with values := .i32 x :: vs } env := by
@@ -465,7 +469,7 @@ theorem wp_slots
     (reads : ∀ i, i < count.toNat → (u i).memory.readWord32
       (a.value + (headerBytes + Fir.Wasm.Concrete.target.semanticSlotBytes * i)) = .ok (w i))
     (visits : ∀ i, i < count.toNat → Visits module env self st (u i) (w i) (u (i + 1)))
-    (rel : ResidentMemoryRel (u 0) mem) (done : Done Q st (u count.toNat)) :
+    (rel : Held st (u 0) mem) (done : Done Q st (u count.toNat)) :
     Wasm.wp module (slotsProgram self) Q { st with mem := mem }
       (frame (UInt32.ofNat a.value) flags kind count captures shape cursor index) env := by
   have four : Fir.Wasm.Concrete.target.semanticSlotBytes = 4 := rfl
@@ -477,7 +481,7 @@ theorem wp_slots
     List.getElem?_cons_zero, List.set_cons_succ, List.set_cons_zero, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
     ite_true, ite_false]
   refine Wasm.wp_loop_cons
-    (fun st' L => ∃ i mem, i ≤ count.toNat ∧ st' = { st with mem := mem } ∧ ResidentMemoryRel (u i) mem ∧
+    (fun st' L => ∃ i mem, i ≤ count.toNat ∧ st' = { st with mem := mem } ∧ Held st (u i) mem ∧
       L = frame (UInt32.ofNat a.value) flags kind count captures shape (UInt32.ofNat (a.value + (32 + 4 * i)))
         (UInt32.ofNat i))
     (fun _ (L : Wasm.Locals) =>
@@ -530,7 +534,7 @@ theorem wp_captures (ks : List AbiKind) {locals : Wasm.Locals} (i n : Nat) (all 
     (address : locals.get 1 = some (.i32 (UInt32.ofNat a.value)))
     (reads : ∀ i, i < n → (u i).memory.readWord32 (a.value + (headerBytes + captureSlotBytes * i)) = .ok (w i))
     (visits : ∀ i, i < n → Visits module env self st (u i) (w i) (u (i + 1)))
-    (rel : ResidentMemoryRel (u i) mem) (done : Done Q st (u n)) :
+    (rel : Held st (u i) mem) (done : Done Q st (u n)) :
     Wasm.wp module (captureProgram self i ks ++ [.ret]) Q { st with mem := mem } locals env := by
   induction ks generalizing i mem with
   | nil =>
@@ -555,7 +559,7 @@ theorem wp_shapes (ds : List (Array AbiKind)) {kinds : Array AbiKind} (i : Nat) 
     (reads : ∀ i, i < kinds.size → (u i).memory.readWord32
       (a.value + (headerBytes + captureSlotBytes * i)) = .ok (w i))
     (visits : ∀ i, i < kinds.size → Visits module env self st (u i) (w i) (u (i + 1)))
-    (rel : ResidentMemoryRel (u 0) mem) (done : Done Q st (u kinds.size)) :
+    (rel : Held st (u 0) mem) (done : Done Q st (u kinds.size)) :
     Wasm.wp module (shapeProgram self i ds) Q { st with mem := mem }
       (frame (UInt32.ofNat a.value) flags kind count captures shape cursor index) env := by
   induction ds generalizing i Q with
@@ -594,7 +598,7 @@ theorem wp_children {tables : ClosureTables} {hdr : Header} {n : Nat} {at_ : Nat
     (visits : ∀ i, i < n → Visits module env self st (u i) (w i) (u (i + 1)))
     (bound : (UInt32.ofNat a.value).toNat + headerBytes ≤ mem.pages * wasmPageBytes)
     (marker : mem.read32 (UInt32.ofNat a.value + UInt32.ofNat (4 * 4)) = hdr.aux0)
-    (rel : ResidentMemoryRel (u 0) mem) (done : Done Q st (u n)) :
+    (rel : Held st (u 0) mem) (done : Done Q st (u n)) :
     Wasm.wp module (childrenProgram self tables.descriptors.toList) Q { st with mem := mem }
       (frame (UInt32.ofNat a.value) flags hdr.kind.code hdr.aux1 hdr.aux2 hdr.aux3 cursor index) env := by
   have code (k k' : Fir.Wasm.Concrete.ObjectKind) (ne : k ≠ k') : k.code ≠ k'.code := by
@@ -688,7 +692,7 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
   -- enter the function, and treat the odd and the zero words
   have enter (s : MemoryState) (a : Word32) (t : MemoryState)
       (small : a.value % 2 = 1 ∨ a.value = 0 → s = t)
-      (large : a.value % 2 ≠ 1 → a.value ≠ 0 → ∀ mem (Q : Wasm.Assertion host), ResidentMemoryRel s mem →
+      (large : a.value % 2 ≠ 1 → a.value ≠ 0 → ∀ mem (Q : Wasm.Assertion host), Held st s mem →
         Done Q st t → Wasm.wp module (heapProgram self tables.descriptors.toList dead) Q { st with mem := mem }
           ⟨[.i32 (UInt32.ofNat a.value)], List.replicate 10 (.i32 0), []⟩ env) :
       Visits module env self st s a t := by
@@ -697,7 +701,7 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
     have word : (UInt32.ofNat a.value).toNat = a.value :=
       UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
     have finish : Done (FirTalos.Correctness.FunctionBodyPost tf (.i32 (UInt32.ofNat a.value) :: tail)
-        (fun final values => values = tail ∧ ∃ mem', final = { st with mem := mem' } ∧ ResidentMemoryRel t mem'))
+        (fun final values => values = tail ∧ ∃ mem', final = { st with mem := mem' } ∧ Held st t mem'))
         st t := by
       intro mem' rel'
       simp only [FirTalos.Correctness.FunctionBodyPost, results, Wasm.Function.numParams, params, List.take_zero,
@@ -734,7 +738,7 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
   -- a heap object: read its flags
   have object (s : MemoryState) (a : Word32) (t : MemoryState) (hdr : Header)
       (read : s.readLiveHeader a = .ok hdr) (base : heapBase ≤ a.value) (exact_ : hdr.ExactWords s.memory a)
-      (next : ∀ mem (Q : Wasm.Assertion host), ResidentMemoryRel s mem →
+      (next : ∀ mem (Q : Wasm.Assertion host), Held st s mem →
         HeaderAt mem (UInt32.ofNat a.value) hdr → Done Q st t →
         Wasm.wp module (liveProgram self tables.descriptors.toList) Q { st with mem := mem }
           (frame (UInt32.ofNat a.value) hdr.flags 0 0 0 0 0 0) env) :
@@ -744,7 +748,7 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
     rw [heap] at shape
     obtain ⟨nonzero, even, aligned⟩ := shape
     refine enter s a t (fun no => absurd no (by omega)) fun _ _ mem Q rel done => ?_
-    have at_ := headerAt rel exact_ (by omega)
+    have at_ := headerAt rel.toResidentMemoryRel exact_ (by omega)
     have word : (UInt32.ofNat a.value).toNat = a.value :=
       UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
     have above : ¬ UInt32.ofNat a.value < UInt32.ofNat heapBase := by
@@ -809,7 +813,14 @@ theorem mark_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {se
     have bound := header.bound
     have fits : (UInt32.ofNat a.value).toNat + headerBytes ≤ UInt32.size := by
       rw [word]; exact Nat.le_trans (by omega) rel.size_le
-    have rel' := writeMarked rel exact_ live (by omega) written
+    have rel' := writeMarked rel.toResidentMemoryRel exact_ live (by omega) written
+    have inside (k : Nat) (small : k < 8) : (UInt32.ofNat a.value + UInt32.ofNat (4 * k)).toNat + 4 ≤ mem.pages * wasmPageBytes := by
+      unfold headerBytes at fits bound
+      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (n := 4 * k) (by unfold UInt32.size; omega),
+        Nat.mod_eq_of_lt (by unfold UInt32.size at fits; omega)]
+      omega
+    have rel' : Held st _ _ := ⟨rel', rel.tail.trans ((SameTail.write32 (inside 1 (by decide))).trans
+      (SameTail.write32 (by rw [ResidentMemoryRel.write32_pages]; exact inside 2 (by decide))))⟩
     have marker := kept (x := liveFlag + persistentFlag) (y := 0) header fits (k := 4) (by decide) rfl
     rw [flags]
     unfold liveProgram
@@ -865,9 +876,9 @@ theorem persist_implements {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Func
     (memory : ResidentMemoryRel s st.mem) (step : Fir.LeanIR.Spec.persistAt h.size h v = .ok h') :
     ∃ t, HeapRel tables h' t m ∧ CanonicalHeaders h' t m ∧ t.heapCursor = s.heapCursor ∧
       Wasm.TerminatesWith env module self st (.i32 (UInt32.ofNat a.value) :: tail)
-        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem) := by
+        (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ Held st t mem) := by
   obtain ⟨t, _, marks, cursor, next, canonical'⟩ := rel.persist_marks canonical val step
   exact ⟨t, next, canonical', cursor,
-    mark_runs emitted adapted call notImport found marks st.mem tail memory⟩
+    mark_runs emitted adapted call notImport found marks st.mem tail ⟨memory, .refl _⟩⟩
 
 end FirTalos.ResidentMark
