@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-warm-cache-returned-list
-status: open
+status: confirmed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -8,59 +8,83 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-26
-reproduction: none
-regression: none
+reproduction: bugs/repro/BinaryPrunedCache.lean
+regression: bugs/repro/BinaryPrunedCache.lean
 ---
 
 # Summary
 
-The link between the hosted model and the binary compares the returned caches
-as equal lists (`LinkedResult.caches`, `ObserverView.caches`, the cache premise
-of `hostedStore_binaryRuns`). For a warm start this equality is false, in two
-cases that `LegalInput` admits. Found while proving the warm start of
-`HostedStoreRel`; no run of the compiler is involved.
+The hosted and binary models can return different cache lists after the
+linker drops a constant. The old equality in `LinkedResult.caches` and
+`ObserverView.caches` prevented the warm-start proof for such instances.
 
-## Counterexamples
+## Minimal reproduction
 
-Both use only definitions: `readInstance` (hosted) and `returnedCaches`
-(binary), read right after the start.
+Declare constants `[A, B]`. Retain only `B` in the binary. Install
+`[(A, v), (B, w)]`, then read both stores before the first call. Repeat
+with `[(A, v), (A, v'), (B, w)]`. Both installers pick the first value of
+a name. These examples concern the model functions and their proof
+obligations. They require no particular compiler output.
 
-1. A constant that the linker dropped. The module declares the constants
-   `[A, B]`. Nothing reachable from the exports uses `A`, so the binary keeps
-   the one slot `[B]`. The caller starts with `caches = [(A, v), (B, w)]`.
-   - Hosted: both constants are declared, both slots are filled, and
-     `readInstance` returns `[(A, v), (B, w)]`.
-   - Binary: `returnedCaches` returns the filled slots and then the caches of
-     the caller without a slot: `[(B, w), (A, v)]`.
+## Exact commands
 
-2. A repeated name. With the same module the caller starts with
-   `caches = [(A, v), (A, v'), (B, w)]`. Both installers use `List.lookup`,
-   which takes the first entry.
-   - Hosted: `[(A, v), (B, w)]`.
-   - Binary: `[(B, w), (A, v), (A, v')]`.
-   The lists are not permutations of each other.
+From the repository root with the project Lake cache environment set, run
 
-`LegalInput` only has `entrySlot` (the entry is uncached or a slot). It does
-not say that every cache names a slot of the binary, nor that a name occurs
-once.
+```sh
+make talos-setup
+lake -d .deps/talos-434/project build FirTalos.Binary.SlotsStart
+lake -d .deps/talos-434/project env lean "$PWD/bugs/repro/BinaryPrunedCache.lean"
+lake -d .deps/talos-434/project env lean "$PWD/bugs/repro/BinaryModelWarmCache.lean"
+```
 
-## Consequence
+## Expected semantics
 
-A theorem with the list equality needs a premise that the contract does not
-give (no cache names a dropped constant). `ResultRel` does not need the
-equality: it is existential in the runtime, and `GenuineCaches` and
-`Ownership.global` speak about each global alone.
+Each filled slot returns its value in slot order. The instance with just
+slot `B` returns `[(B, w)]` in both cases. The next call can use that cache.
 
-## Resolution
+## Actual behavior
 
-- The link asks only that each cache the binary returns is a cache of the
-  hosted result.
-- The binary model returns what its slots hold (`returnedCaches`). A cache of
-  the caller without a slot has no place in an instance and is not returned.
-  The example after `readSlots_installSlots` covers a repeated name, an empty
-  slot and a cache without a slot.
-- For the next call, `ResultRel.legalNext` needs that every returned cache has a
-  slot. `binaryRuns_slotted` gives this for every run, with no premise on the
-  start.
+Previously the hosted projection returned `[(A, v), (B, w)]`. The binary
+appended all caller entries without a slot to its filled slots. It returned
+`[(B, w), (A, v)]` in the first case and `[(B, w), (A, v), (A, v')]` in the
+second. The latter even differs in length from the hosted projection.
 
-The card stays open until the warm start of `HostedStoreRel` uses this.
+## Proof or differential evidence
+
+`readInstance` reads declared constants and preserves undeclared input
+entries. The old `returnedCaches` used the shorter list of binary slots for
+the same filtering step. `BinaryPrunedCache.lean` checks the binary readback
+for arbitrary concrete values after the repair, including an unfilled slot,
+repeated names and a second installation.
+
+## Semantic impact
+
+`LegalInput.entrySlot` concerns the requested entry. Other cache names can
+refer to dropped constants. The public `ResultRel` allows a witness runtime
+whose globals match the actual returned caches in their exact order.
+
+## Classification and triage
+
+The discrepancy is in the FIR binary model and its linking proof. The
+emitted Wasm does not store the dropped slots.
+
+## Workaround
+
+None required for callers. Restricting input caches to surviving slots
+would narrow the legal input domain.
+
+## Upstream tracking
+
+Local FIR issue. No upstream dependency.
+
+## Resolution and regression
+
+The binary reads only its filled slots. The internal link proves that
+each returned cache occurs in the hosted result. `LinkedResult.resultRel`
+chooses the corresponding globals and proves the original ordered
+`CachesRel`, ownership and genuineness. `binaryRuns_slotted` supplies
+the premise for `ResultRel.legalNext` for every terminating run.
+
+Keep the issue confirmed until the warm `HostedStoreRel` proof uses this
+projection. The regression above and `BinaryModelWarmCache.lean` cover
+slot readback and repeated execution independently.

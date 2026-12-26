@@ -24,7 +24,8 @@ Remote `origin/main` remains at `807f59ae0`.
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
 | Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-external-placement`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
-| Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/marker-ships`, `phase2/cache-*` | `OperationCode.lean`, `HelperStays.lean`, `CacheShips.lean`; isolated 4-file cache-slot count emitter (`ResidentAllocator`, `ResidentCache`, `ResidentRuntime`, `ResidentDeadCode`, landed alone between batches with byte-identity + `artifact/check.sh`); then warm `HostedStoreRel` & dropping `initializers = #[]`. |
+| Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/warm-store`, `phase2/routed-link`, `phase2/bound-constants` | Initial store relation, routed entry rows and bounds with constants. |
+| Joint placement | Astra | `.worktrees/night-source` | `Binary/External*.lean` and the placement proof in `CacheCore.lean`. Keep `core_cache_operationAt` general in the hosted and pre-link modules. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
 | `Nat`/`Int` decision externals | Neon Worker 2 (`d04bdfcf`) | `phase2/binary-linker-nat-decision` | New `Binary/LinkerNatDecision.lean` (non-allocating `Nat`/`Int` decisions vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
 | Checked-dec front adapt & void bridge | Neon Worker 3 (`f05da956`) | `phase2/binary-runtime-decrement-adapt` | New `Binary/RuntimeDecrementAdapt.lean` + void-inclusive `RuntimeDecrementBridge` composed with `7237d511b` (`binary_regular_placed_front`) to drop `unchanged` completely. |
@@ -34,11 +35,20 @@ Remote `origin/main` remains at `807f59ae0`.
 
 ## Cache and word contracts
 
-The emitter at `071aa7772` reserves two cache slots per initializer.
+The emitter at `071aa7772` counts two globals per initializer.
 At `6f69cb0a2`, `compiled_cacheSet_object` relates the linked object write
-to the marker and clock. The general binary theorem still requires an
-empty initializer table. Claude is proving the slot bounds and the warm
-initial store relation needed to extend that theorem.
+to the marker and clock. The proof at `3e7fc5ddc` establishes slot
+correspondence, range and initialization. With `32cb9727d` binary readback
+returns only filled slots, in slot order. The link selects a matching
+global for each cache and preserves the ordered public `CachesRel`.
+See [the pruned-cache regression](../bugs/FIR-BUG-wasm-none-warm-cache-returned-list.md).
+
+The cache and core operation proofs at `a58bfd655` share the same code,
+global positions and store relation. The general operation theorem still
+needs the import mapping, caller scratch separation and global bound.
+A warm initial store and routed entry proof are needed to connect these
+operations to the end theorem. The mixed contract still assumes empty
+initialization.
 
 The source lane at `e116a9644` adds
 `FirTalos.Linking.binaryMeetsContract_regular_or_ground_words`.
