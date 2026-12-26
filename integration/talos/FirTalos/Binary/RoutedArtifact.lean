@@ -19,7 +19,7 @@ variable {p : ImpureProgram} {entries : Array Name} {lowered r : Fir.Wasm.Module
 /-- A routed export set, including lazy constants, has no source validation,
 name resolution or adapter error other than a possible target rejection. -/
 theorem routed_artifacts_or_targetError
-    (supported : SupportedEntries p entries)
+    (code : EntriesHaveCode p entries)
     (compiled : lowerWithTailCalls p = .ok lowered)
     (routed : CachedExport.route lowered entries = .ok r) :
     (∀ entry ∈ entries, Nonempty (CompiledArtifact FirTalos.hostedBackend p entries entry)) ∨
@@ -27,21 +27,22 @@ theorem routed_artifacts_or_targetError
   have valid := RoutedOps.validate_route
     (Coverage.validateModule_of_lowerWithTailCalls_success compiled) routed
   rcases adapt_or_targetError Fir.Wasm.Symbol.spelling valid with ⟨target, ok⟩ | bad
-  · exact .inl fun _ member => hostedBackend_compiles_and_resolves_of_successful_stages
-      supported member compiled routed ok
+  · exact .inl fun _ member => hostedBackend_compiles_and_resolves_of_code
+      code member compiled routed ok
   · exact .inr bad
 
 /-- With the guard for the matching cached calls even routing success
 follows from the source and the lowered table. -/
 theorem guarded_artifacts_or_targetError
-    (supported : SupportedEntries p entries)
+    (code : EntriesHaveCode p entries)
     (compiled : lowerWithTailCalls p = .ok lowered)
     (guarded : CachedExport.RouteNamesHaveCacheGuard lowered lowered.initializers entries.toList) :
     (∀ entry ∈ entries, Nonempty (CompiledArtifact FirTalos.hostedBackend p entries entry)) ∨
       (∃ r message, CachedExport.route lowered entries = .ok r ∧
         adapt r Fir.Wasm.Symbol.spelling = .error (.targetValidation message)) := by
-  obtain ⟨r, routed⟩ := hostedBackend_route_success_of_lower_guard supported compiled guarded
-  rcases routed_artifacts_or_targetError supported compiled routed with ok | ⟨message, bad⟩
+  obtain ⟨r, routed⟩ := CachedExport.route_success_of_guard lowered entries
+    (hostedRouteNamesHaveRows_of_lower_success code compiled) guarded
+  rcases routed_artifacts_or_targetError code compiled routed with ok | ⟨message, bad⟩
   · exact .inl ok
   · exact .inr ⟨r, message, routed, bad⟩
 

@@ -23,7 +23,7 @@ Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-warm-layout`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/routed-operation-validation`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
 | Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/warm-store`, `phase2/routed-link`, `phase2/bound-constants`, `phase2/contract-constants-main` | Initial store relation, routed entry rows and bounds with constants. |
 | Joint placement | Astra | `.worktrees/night-source` | `Binary/External*.lean` and `CacheCore.lean`. Keep `core_cache_operationAt` general in the hosted and pre-link modules. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
@@ -33,11 +33,17 @@ Remote `origin/main` remains at `807f59ae0`.
 | Verso Blueprint sync & evaluation | Neon Worker 5 (`310e809e`) | `phase2/blueprint-v2-sync` | `blueprint/` ONLY — refresh chapters strictly from compiled `7237d511b` theorem statements, state open gaps plainly, run `make blueprint && make blueprint-targets`, update `Evaluation.lean`. |
 | Differential & V8/Chrome audit | Agy (`fir/neon_agy`) | `.worktrees/agy-val` | `bugs/`, `bugs/repro/` — 15-op differential & V8/Chrome audit. |
 
-Astra owns the operation-order repair in `phase2/routed-operation-validation`
-on the night-source worktree, including validation, its downstream proofs
-and the routing regression. Claude supplies the routed membership proof and
-owns the live closure guard in `Hosting.lean` and its call sites. Changes to
-exclusive closure recycling are still under design review.
+Astra and Claude repaired the [cached-export operation order](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md).
+The validator checks exact operation membership and the assigned import
+indices. Claude owns the live closure guard in `Hosting.lean` and its call
+sites. Exclusive closure recycling remains under design review.
+
+`HostedSteps.validated_route_of_binary` proves routing success and symbolic
+validation from `compileBinaryArtifact`, including modules with cached
+initializers. It discharges the routing premise for Worker 1. The core and
+cache theorem `binaryMeetsContract_constants_or_targetError` replaces
+hosted compilation with an explicit alternative for Talos target rejection.
+Eliminating this alternative still requires the target validation proof.
 
 ## Cache and word contracts
 
