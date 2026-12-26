@@ -1597,6 +1597,9 @@ structure Host where
   closureDispatch : ClosureDispatchTable := #[]
   closureDescriptors : ClosureDescriptorTable := #[]
   closureApplication? : Option ClosureApplication := none
+  /-- The projections that the application in progress still has to make. Only the hosts that reuse
+  released blocks count them. -/
+  closureRemaining : Nat := 0
   externals : ConcreteExternalImpl := rejectExternalImpl
   failure? : Option HostFailure := none
   deriving Inhabited
@@ -8425,7 +8428,7 @@ theorem StateRelated.clearFailure
       dataSegments, tables, tableIds, elementSegments, elementValues, tagIds,
       exns, gcHeap, host⟩
   rcases host with
-    ⟨runtime, closureDispatch, closureDescriptors, closureApplication,
+    ⟨runtime, closureDispatch, closureDescriptors, closureApplication, remaining,
       externals, failure⟩
   have failureEq : failure = none := related.2.1
   subst failure

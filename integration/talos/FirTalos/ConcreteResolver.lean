@@ -82,6 +82,8 @@ def reuseStep? : RuntimeOp → Option (Wasm.Store Host → List Wasm.Value → W
   | .box scalar _ => (boxedScalarKind? scalar).map boxReuse
   | .dec amount check _ => some (decrementReuse amount check)
   | .delete => some deleteReuse
+  | .closureMatches function arity fixed => some (closureMatchesReuse function arity fixed)
+  | .closureProj function arity fixed index kind => some (closureProjReuse function arity fixed index kind)
   | _ => none
 
 /-- The host function of an operation that uses released blocks, without a guard. -/

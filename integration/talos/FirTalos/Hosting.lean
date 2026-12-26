@@ -16,8 +16,9 @@ the bytes of a released block could pass for one.
 
 A test of a closure needs a live source closure and the tables of the module.
 A projection comes after a successful test. That test has taken the captures
-and may have released the closure, so the projection is justified by the
-application in progress and the captures it holds, not by a live cell.
+and the source closure may be dead, so the projection is justified by the
+application in progress, not by a live cell: the captures are those that the
+source holds, and the block of the closure still has them.
 -/
 
 set_option autoImplicit false
@@ -77,6 +78,7 @@ def Fine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap) (store 
       SpecValueRel am (.word32 w) (.object (.heap l)) ∧ Spec.live h l = .ok c ∧ c.object = .closure f arity captures
   | .closureProj fn arity fixed i kind => ∃ app xs lane, store.host.closureApplication? = some app ∧
       args = [objectArg app.object] ∧ Captures am app.captureKinds xs app.captures ∧
+      app.Ready store.host.runtime.heap store.host.runtime.heap.released ∧
       app.project app.object fn arity fixed i kind = .ok lane
   | _ => True
 
@@ -278,15 +280,18 @@ theorem wrap_closureMatches {fn f' : Lean.Name} {arity arity' fixed : Nat} {l : 
     ⟨dispatch, descriptors, w, l, c, f', arity', captures, rfl, val, live, shape⟩
 
 /-- A projection from the application in progress is not refused. The closure itself need not be live any more: the
-match has taken its captures, and they are what the source still holds. -/
+match has taken its captures, and they are what the source still holds. With reuse the block must still have them. -/
 theorem wrap_closureProj {fn : Lean.Name} {arity fixed i : Nat} {kind : AbiKind} {app : ClosureApplication}
     {xs : Array (Spec.Value .bits32)} {lane : LaneValue}
     (current : store.host.closureApplication? = some app)
     (held : Captures am app.captureKinds xs app.captures)
+    (ready : hosting = .frontier ∨ app.Ready store.host.runtime.heap store.host.runtime.heap.released)
     (read : app.project app.object fn arity fixed i kind = .ok lane) :
     (hosting.wrap (.closureProj fn arity fixed i kind) f).invoke store [objectArg app.object] =
-      f.invoke store [objectArg app.object] :=
-  wrap_invoke (op := .closureProj fn arity fixed i kind) rel ⟨app, xs, lane, current, rfl, held, read⟩
+      f.invoke store [objectArg app.object] := by
+  rcases ready with rfl | ready
+  · rfl
+  · exact wrap_invoke (op := .closureProj fn arity fixed i kind) rel ⟨app, xs, lane, current, rfl, held, ready, read⟩
 
 /-- The operations without a condition on their arguments. -/
 def quiet : RuntimeOp → Bool
@@ -326,13 +331,13 @@ theorem _root_.FirTalos.Concrete.Justified.closure {fn : Lean.Name} {arity fixed
   obtain ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape⟩ := ok
   exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
 
-/-- A justified projection reads the application in progress, at its own object. -/
+/-- A justified projection reads the application in progress, at its own object, and the block still has the captures. -/
 theorem _root_.FirTalos.Concrete.Justified.projection {fn : Lean.Name} {arity fixed i : Nat} {kind : AbiKind}
     (ok : Justified (.closureProj fn arity fixed i kind) store args) :
     ∃ app lane, store.host.closureApplication? = some app ∧ args = [objectArg app.object] ∧
-      app.project app.object fn arity fixed i kind = .ok lane := by
-  obtain ⟨_, _, _, _, app, _, lane, current, eq, _, read⟩ := ok
-  exact ⟨app, lane, current, eq, read⟩
+      app.Ready store.host.runtime.heap store.host.runtime.heap.released ∧ app.project app.object fn arity fixed i kind = .ok lane := by
+  obtain ⟨_, _, _, _, app, _, lane, current, eq, _, ready, read⟩ := ok
+  exact ⟨app, lane, current, eq, ready, read⟩
 
 end Hosting
 
