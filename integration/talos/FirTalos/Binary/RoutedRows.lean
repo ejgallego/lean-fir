@@ -350,4 +350,113 @@ theorem Inv.install {i : Nat} {s : Slot} (I : Inv n n' ρ) (hi : i < n.functions
           subst hx; exact sub _ knownF
       · exact old.calls _ memF t ht x hx
 
+/-- One request, in the module and in its renaming. -/
+theorem routeOne_ren {name : Name} (I : Inv n n' ρ) (known : name ∈ externals n ++ defined n)
+    (ok : routeOne n name = .ok out) :
+    ∃ out' ρ', routeOne n' (ρ name) = .ok out' ∧ Inv out out' ρ' ∧
+      (∀ x ∈ externals n ++ defined n, ρ' x = ρ x) ∧
+      (∀ x ∈ externals n ++ defined n, x ∈ externals out ++ defined out) ∧
+      out = { n with functions := out.functions } := by
+  have inits : n'.initializers.findIdx? (· == ρ name) = n.initializers.findIdx? (· == name) := by
+    rw [I.eq, renMod_eq]; dsimp only
+    rw [Array.findIdx?_map]
+    exact findIdx_inj n.initializers id name fun y mem h => I.inj (I.closed.initializers y mem) known h
+  have funs : n'.functions.findIdx? (·.name == ρ name) = n.functions.findIdx? (·.name == name) := by
+    rw [I.eq, renMod_eq]; dsimp only
+    rw [Array.findIdx?_map]
+    exact findIdx_inj n.functions (·.name) name fun y mem h => I.inj (I.closed.names y mem) known h
+  have stay : out = n → routeOne n' (ρ name) = .ok n' →
+      ∃ out' ρ', routeOne n' (ρ name) = .ok out' ∧ Inv out out' ρ' ∧
+        (∀ x ∈ externals n ++ defined n, ρ' x = ρ x) ∧
+        (∀ x ∈ externals n ++ defined n, x ∈ externals out ++ defined out) ∧
+        out = { n with functions := out.functions } := by
+    rintro rfl h
+    exact ⟨n', ρ, h, I, fun _ _ => rfl, fun _ h => h, rfl⟩
+  cases init : n.initializers.findIdx? (· == name) with
+  | none =>
+    refine stay ?_ ?_
+    · simp [routeOne, init, pure, Except.pure] at ok
+      exact ok.symm
+    · simp [routeOne, inits, init, pure, Except.pure]
+  | some slot =>
+    cases found : n.functions.findIdx? (·.name == name) with
+    | none =>
+      refine stay ?_ ?_
+      · simp [routeOne, init, found, pure, Except.pure] at ok
+        exact ok.symm
+      · simp [routeOne, inits, init, funs, found, pure, Except.pure]
+    | some i =>
+      obtain ⟨kind, results, operation, outEq⟩ := one_internal init found ok
+      obtain ⟨hi, sel, _⟩ := selected found
+      have named : n.functions[i]!.name = name := beq_iff_eq.mp sel
+      have memF : n.functions[i]! ∈ n.functions := by rw [atBang hi]; exact Array.getElem_mem hi
+      have atF : n'.functions[i]! = renFun ρ n.functions[i]! := by
+        rw [I.eq, renMod_eq]; exact at_map _ _ hi
+      have results' : n'.functions[i]!.results = #[kind] := by rw [atF]; exact results
+      have operation' : RuntimeOp.cacheSet (ρ name) kind ∈ n'.runtimeOperations := by
+        rw [I.eq, renMod_eq]; exact Array.mem_map.mpr ⟨_, operation, rfl⟩
+      obtain ⟨out', ok'⟩ := routeOne_success (inits.trans init) (funs.trans found) results' operation'
+      obtain ⟨kind', results'', _, outEq'⟩ := one_internal (inits.trans init) (funs.trans found) ok'
+      have sameKind : kind' = kind := by
+        rw [results'] at results''
+        simpa using results''.symm
+      subst sameKind
+      have guard : hasGuard (ρ name) slot kind' n'.functions[i]!.body =
+          hasGuard name slot kind' n.functions[i]!.body := by
+        rw [atF]
+        exact hasGuard_ren fun x mem h =>
+          I.inj (I.closed.calls _ memF _ mem x (by simp [targetNames, nameOf?])) known h
+      have outEq := outEq 0 0
+      have outEq' := outEq' 0 0
+      rw [guard] at outEq'
+      cases g : hasGuard name slot kind' n.functions[i]!.body with
+      | true =>
+        rw [g] at outEq outEq'
+        simp only [↓reduceIte] at outEq outEq'
+        subst outEq'
+        exact stay outEq ok'
+      | false =>
+        rw [g] at outEq outEq'
+        simp only [Bool.false_eq_true, ↓reduceIte] at outEq outEq'
+        subst outEq outEq'
+        obtain ⟨inv, agree, sub⟩ := I.install (s := ⟨name, kind', slot, 0, 0⟩) hi named
+        exact ⟨_, _, ok', inv, agree, sub, rfl⟩
+
+/-- All requests, in the module and in its renaming. -/
+theorem routeList_ren (names : List Name) (I : Inv n n' ρ) (known : ∀ x ∈ names, x ∈ externals n ++ defined n)
+    (ok : names.foldlM routeOne n = .ok out) :
+    ∃ out' ρ', (names.map ρ).foldlM routeOne n' = .ok out' ∧ Inv out out' ρ' ∧
+      (∀ x ∈ externals n ++ defined n, ρ' x = ρ x) ∧
+      (∀ x ∈ externals n ++ defined n, x ∈ externals out ++ defined out) ∧
+      out = { n with functions := out.functions } := by
+  induction names generalizing n n' ρ with
+  | nil =>
+    cases ok
+    exact ⟨n', ρ, rfl, I, fun _ _ => rfl, fun _ h => h, rfl⟩
+  | cons x xs ih =>
+    rw [List.foldlM_cons] at ok
+    obtain ⟨mid, first, rest⟩ := ok_bind ok
+    obtain ⟨mid', ρ₁, first', I₁, agree₁, sub₁, data₁⟩ := routeOne_ren I (known x (by simp)) first
+    obtain ⟨out', ρ₂, rest', I₂, agree₂, sub₂, data₂⟩ :=
+      ih I₁ (fun y h => sub₁ y (known y (List.mem_cons_of_mem _ h))) rest
+    have same : xs.map ρ₁ = xs.map ρ :=
+      List.map_congr_left fun y h => agree₁ y (known y (List.mem_cons_of_mem _ h))
+    refine ⟨out', ρ₂, ?_, I₂, fun y h => (agree₂ y (sub₁ y h)).trans (agree₁ y h), fun y h => sub₂ y (sub₁ y h),
+      data₂.trans (congrArg (fun m : Mod => { m with functions := out.functions }) data₁)⟩
+    rw [List.map_cons, List.foldlM_cons, first', ← same]
+    exact rest'
+
+/-- Routing commutes with a renaming, up to the names of the evaluators. -/
+theorem route_ren {entries : Array Name} (I : Inv n n' ρ) (known : ∀ x ∈ entries, x ∈ externals n ++ defined n)
+    (ok : route n entries = .ok out) :
+    ∃ out' ρ', route n' (entries.map ρ) = .ok out' ∧ Inv out out' ρ' ∧
+      (∀ x ∈ externals n ++ defined n, ρ' x = ρ x) ∧
+      (∀ x ∈ externals n ++ defined n, x ∈ externals out ++ defined out) ∧
+      out = { n with functions := out.functions } := by
+  rw [route, ← Array.foldlM_toList] at ok
+  obtain ⟨out', ρ', ok', rest⟩ := routeList_ren entries.toList I (fun x h => known x (by simpa using h)) ok
+  refine ⟨out', ρ', ?_, rest⟩
+  rw [route, ← Array.foldlM_toList, Array.toList_map]
+  exact ok'
+
 end FirTalos.Routed
