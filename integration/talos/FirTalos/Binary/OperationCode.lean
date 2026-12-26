@@ -516,11 +516,12 @@ theorem MarkerInstalled.track {W : RuntimeOp → Prop} {ds : Array (Array AbiKin
   obtain ⟨k', memK', name'⟩ := t.names k memK
   exact ⟨f, g', made, Array.mem_of_getElem? there, same.trans more, k', memK', name'.trans name⟩
 
-/-- The step for the caches, which runs on the whole module. When it replaces the cache operation of an object, it installs the
-marker for the closures of the module. -/
+/-- The step for the caches, which runs on the whole module. Its code leaves the calls of declarations. When it replaces the
+cache operation of an object, it installs the marker for the closures of the module. -/
 theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Module} (own : CachesAt G D m)
     (ok : applyStep false .cacheSets m = .ok out) (n : Nat) :
-    ∃ c, Stage G D n m.functions out.functions c ∧ MarkerStage m.closureDescriptors m.functions out.functions c := by
+    ∃ c, Stage G D n m.functions out.functions c ∧ (∀ n, c (.declaration n) = [.call (.declaration n)]) ∧
+      MarkerStage m.closureDescriptors m.functions out.functions c := by
   have track := step_track (step := .cacheSets) (W := fun _ => False) rfl (fun _ h => h.elim) m out ok
   have key : ∃ c : Code, FirTalos.Linker.Keeps c m.functions out.functions ∧ (∀ n, c (.declaration n) = [.call (.declaration n)]) ∧
       (∀ op, D op → Stands G out.functions op (c (.runtime op))) ∧
@@ -642,7 +643,7 @@ theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Was
              | exact fun _ => ⟨_, Array.mem_singleton.mpr rfl, by assumption⟩
              | exact fun h => absurd h (by assumption))
   obtain ⟨c, keeps, decl, run, marked⟩ := key
-  refine ⟨c, ⟨keeps.first n, run, track.names, fun f h => h.next track.stay track.names, fun _ _ => decl _⟩,
+  refine ⟨c, ⟨keeps.first n, run, track.names, fun f h => h.next track.stay track.names, fun _ _ => decl _⟩, decl,
     fun f h => h.track track, fun op object => (marked op object).imp id fun h => ?_⟩
   obtain ⟨f, g, made, mem, same, k, memK, name⟩ := h
   refine ⟨f, made, marker_firm made, marker_closes made, ⟨g, mem, .inl same⟩, (marker_calls made).imp ?_ _⟩
@@ -653,7 +654,7 @@ theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Was
 /-- The step for the caches, which runs on the whole module. -/
 theorem cache_stage_at {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Wasm.Module} (own : CachesAt G D m)
     (ok : applyStep false .cacheSets m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c :=
-  let ⟨c, stage, _⟩ := cache_stage_marked own ok n
+  let ⟨c, stage, _, _⟩ := cache_stage_marked own ok n
   ⟨c, stage⟩
 end
 
@@ -725,7 +726,7 @@ theorem planned_stage_marked {I : List ResidentLinker.Step → Fir.Wasm.Module �
       have cache : s = .cacheSets := by
         cases s <;> first | rfl | (simp only [requiresMaterializedBodies, Bool.false_eq_true] at materialized; done) | (simp only [isTailCallStep, not_true_eq_false] at plain; done)
       subst cache
-      obtain ⟨d, two, put⟩ := cache_stage_marked (own a (left a first)) second n
+      obtain ⟨d, two, _, put⟩ := cache_stage_marked (own a (left a first)) second n
       obtain ⟨e, three, last⟩ := rest #[] (by simp) _ _ (inv.step rfl (left a first) second) run
       have last := last (by simp)
       rw [show a.closureDescriptors = m.closureDescriptors from table a first] at put

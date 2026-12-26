@@ -2,6 +2,7 @@ import FirTalos.Binary.HostedCache
 import FirTalos.Binary.ReleaseInstalled
 import FirTalos.Binary.MarkerLoopRuns
 import FirTalos.Binary.MarkerStays
+import FirTalos.Binary.ImportlessLayout
 
 /-!
 # The helpers of the cache operation for objects in a compiled binary
@@ -306,6 +307,15 @@ theorem hit_replaced {s out : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : 
   split at one
   · next i there => simp [FirTalos.callIndex?, FirTalos.findImportTarget?, closed] at there
   · cases one
+
+/-- **Every compiled binary**: there is one code of the linker for which the cache operations are replaced by the calls of
+their helpers, and for which the marker ships when the cache operation of an object is replaced. -/
+theorem compiled_marker_resolved {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    (success : compileBinaryArtifact program entries = .ok art) :
+    ∃ (c : FirTalos.Linker.Code) (ρ : Nat → Nat), Resolved CacheSets IsCacheSet art.linked c ρ ∧ MarkerResolved art.linked c := by
+  obtain ⟨d, link⟩ := FirTalos.Linker.compiled_link success
+  obtain ⟨_, _, _, _, c, ρ, _, _, _, caches, marker⟩ := FirTalos.Binary.HelperStays.link_counts_caches_marked rfl link
+  exact ⟨c, ρ, caches, marker⟩
 
 /-- **The marker is in every compiled binary that stores an object constant**, in a form in which the linker ships it: a row
 of the table for the cache operation of an object is the call of a helper, and the helper calls the marker. -/
