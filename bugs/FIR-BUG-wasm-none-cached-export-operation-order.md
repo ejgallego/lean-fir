@@ -46,7 +46,9 @@ of a supported program, except for a classified size refusal. The runtime table 
 cover exactly the operations used by the functions. Its indexed imports
 must agree with that table, even when a pass changes first use.
 
-## Behavior before the fix
+## Actual behavior
+
+The following describes the failure before the repair.
 
 `CachedExport.route` moves the original allocator to an evaluator appended
 after the caller. The wrapper now uses the setter before either allocation.
@@ -68,17 +70,16 @@ The hosted compiler accepts `caller` and refuses `nested`. Both
 `compileBinaryArtifact` checks succeed. The binary linker collects the
 runtime operations again during decrement specialization.
 
-## Semantic impact before the fix
+## Semantic impact
 
-This is executable evidence against `Covers FirTalos.hostedBackend`.
+This was executable evidence against `Covers FirTalos.hostedBackend`.
 The hosted backend inherits `tooLarge := fun _ => False`. A refinement
 conditional on successful adaptation can still hold.
 
-Scalar constants are affected too, and the condition is an ordinary one: the
-constant is declared before its caller. With the declarations of
+The failure also affected scalar constants declared before their callers. With the declarations of
 `Binary/ConstantsControl.lean` in the order `objConst, scalarConst, deadConst,
-unused, entry`, the hosted compiler accepts the export list `#[entry]` and
-refuses every tried list with a constant in it. The binary compiler accepts
+unused, entry`, the hosted compiler accepted the export list `#[entry]` and
+refused every tried list with a constant in it. The binary compiler accepted
 them all. `binaryMeetsContract_constants_compiled` takes a hosted artifact as
 a premise, so it says nothing about those binaries. The control avoids the
 refusal by declaring `entry` first.
