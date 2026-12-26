@@ -1,3 +1,4 @@
+import FirTalos.Binary.ExternalNameSteps
 import FirTalos.Binary.ExternalCombined
 import FirTalos.Binary.ExternalEmbeddingProgress
 import FirTalos.Binary.ExternalWordSource
@@ -7,8 +8,9 @@ import FirTalos.Binary.ExternalWordSource
 
 The source declarations fix the primitive operation and all input and
 output tags. The linker steps supply a local rewriting law for each
-helper. Compilation then supplies the import witnesses and one placement
-for the emitted helpers and both runtime families.
+helper. Compilation supplies the import witnesses and one placement for
+the emitted helpers and both runtime families. The validated linker front
+and the actual installation steps exclude name collisions.
 -/
 
 set_option autoImplicit false
@@ -53,7 +55,6 @@ theorem binaryMeetsContract_regular_or_ground_words
       NonAllocatingOps op ∨ AllocatingOps op)
     (facts : HelperFacts F (ExternalDecl mod) artifact.artifact h.artifact (scalarExternalTarget mod))
     (steps : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, ExternalDecl mod n → Installs F n s)
-    (absent : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.linked.functions, f.name ≠ n)
     (unchanged : Unchanged artifact.artifact entries) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
@@ -78,6 +79,11 @@ theorem binaryMeetsContract_regular_or_ground_words
     have ordinary := (typed _ d found attr ext).1
     change Spec.isPanicCore `panicCore attr = false at ordinary
     contradiction
+  have absent : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.linked.functions, f.name ≠ n := by
+    rintro n ⟨d, found, attr, ext⟩
+    obtain ⟨_, _, _, row, _⟩ := typed n d found attr ext
+    exact Binary.ExternalNames.hierarchical_absent (m := mod) compiled
+      (Binary.ExternalNames.closed_steps _ _) found ext row.not_flat
   exact binaryMeetsContract_regular_or_ground_of_transfer (Ext := ExternalDecl mod)
     artifact h accepted empty kind privateImports admissible agrees
     (fun _ d found attr external => ⟨d, found, attr, external⟩)
