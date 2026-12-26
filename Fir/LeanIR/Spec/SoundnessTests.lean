@@ -1416,6 +1416,53 @@ def only : String × String := ("borrowed import result","ok")
 #guard (match checkTier1Ownership .bits32 (Module.ofProgram ⟨#[getAt,
   fn `items #[lend k,lend v] (item t k v (inc t (.return t)))]⟩) `items with
   | .ok _ => false | .error why => why == "borrowed import result")
+/-! An object that was built in place, or its copy, enters a join that goes on:
+the shape of `List.reverse`. -/
+def y : FVarId := ⟨`y⟩
+def z : FVarId := ⟨`z⟩
+def c : FVarId := ⟨`c⟩
+def yes : LCNF.CtorInfo := ⟨`true,1,0,0,0⟩
+def twoFields : LCNF.CtorInfo := ⟨`cons,1,2,0,0⟩
+def flag (x : FVarId) (no yesArm : Code) : Code :=
+  .cases ⟨`Bool,tobject,x,#[.ctorAlt noFields no,.ctorAlt yes yesArm]⟩
+def second (x y : FVarId) (rest : Code) : Code := bind x (.oproj 1 y) rest
+/-- The tail is an owned field on both paths, because the exclusive path replaces it. -/
+def slow : Code := inc t (inc h (dec k (.jmp f #[.erased,.fvar c])))
+/-- `body` receives the new cell as `p`; the old tail is `t`. -/
+def turn (body : Code) (fast : Code := .oset y 1 (.fvar q) (.jmp g #[.fvar y])) (copied : Code := slow) : Decl :=
+  fn `turn #[own k,own q] (split k (.return q) (info := twoFields)
+    (field h k (second t k
+      (.jp ⟨f,`f,#[own y,⟨z,`z,LCNF.ImpureType.uint8,false⟩],tobject,
+          .jp ⟨g,`g,#[{own p with type := object}],tobject,body⟩
+            (flag z fast (.let ⟨o,`o,object,.ctor twoFields #[.fvar h,.fvar q]⟩ (.jmp g #[.fvar o])))⟩
+        (.let ⟨c,`c,LCNF.ImpureType.uint8,.isShared k⟩
+          (flag c (.jmp f #[.fvar k,.fvar c]) copied))))))
+def onward (x y : FVarId) : Code := bind r (.fap `turn #[.fvar x,.fvar y]) (.return r)
+#guard verdicts (turn (onward t p)) == ("outstanding shares","ok")
+#guard verdicts (turn (dec t (dec p done))) == ("outstanding shares","ok")
+-- Each share is used once: the new cell and the old tail are both owned.
+#guard wideAlone (turn (onward t t)) == "destructive update"
+#guard wideAlone (turn (onward p p)) == "destructive update"
+#guard wideAlone (turn (dec t done)) == "destructive update"
+#guard wideAlone (turn (dec p done)) == "destructive update"
+#guard wideAlone (turn (dec t (dec p (dec p done)))) == "destructive update"
+-- The head stays in the cell, so the join does not own it.
+#guard wideAlone (turn (dec h (onward t p))) == "destructive update"
+-- The cell that enters the join must have its field back, and the copy must own the tail.
+#guard wideAlone (turn (onward t p) (fast := .jmp g #[.fvar y])) == "call arguments"
+#guard wideAlone (turn (onward t p) (fast := .oset y 0 (.fvar q) (.jmp g #[.fvar y]))) == "destructive update"
+#guard wideAlone (turn (onward t p) (copied := inc h (dec k (.jmp f #[.erased,.fvar c])))) == "destructive update"
+-- The rule needs its flag, also when all other rules are on.
+def flagged (on : Bool) : String :=
+  let d := turn (onward t p)
+  match d.value with
+  | .code body => reason (RC.runCodeCheck (mode := ⟨true,true,true,false,true,true,true,on⟩) true .bits32
+      (Module.ofProgram ⟨#[d]⟩) [`turn] .tobject (RC.parameters d.params.toList) body)
+  | .extern _ => ""
+#guard (flagged false,flagged true) == ("destructive update","ok")
+-- The checks without closures reject the program as before.
+#guard (match checkTier1Ownership .bits32 (Module.ofProgram ⟨#[turn (onward t p)]⟩) `turn with
+  | .ok _ => false | .error _ => true)
 end WideCheck
 
 /-! A case distinction checks the representation both ways. Lean omits the
