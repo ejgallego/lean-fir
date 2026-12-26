@@ -176,8 +176,8 @@ theorem link_decrements {config : ResidentPanicReport.Config} {policy : Resident
       ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
         c (.declaration f.name) = [.call (.declaration f.name)] ∧
         ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved Decrements IsDecrement out c ρ :=
-  link_code (by rintro _ ⟨_, _, rfl⟩; rfl) (by rintro _ _ f _ ⟨k, _, _, _, made, _⟩; rw [wrapper_name made]; exact release_free k)
-    planned (fun s _ => decrements_known s) ok
+  link_code (.none (by rintro _ ⟨_, _, rfl⟩; rfl)) (by rintro _ _ f _ ⟨k, _, _, _, made, _⟩; rw [wrapper_name made]; exact release_free k)
+    planned (fun s _ _ => decrements_known s) ok
 
 /-- What `Layout.falls` asks for the decrements. -/
 theorem decrement_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat} (resolved : Resolved Decrements IsDecrement out c ρ)

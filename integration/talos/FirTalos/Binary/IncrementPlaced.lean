@@ -140,12 +140,12 @@ theorem link_counts {config : ResidentPanicReport.Config} {policy : ResidentLink
         ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, FirTalos.Linker.Placed c ρ f g)) ∧
         Resolved Increments IsIncrement out c ρ ∧ Resolved Decrements IsDecrement out c ρ := by
   obtain ⟨p, s, first, front, c, ρ, shape, both⟩ := link_code (G := Increments.or Decrements) (D := fun op => IsIncrement op ∨ IsDecrement op)
-    (by rintro _ (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) <;> rfl)
+    (.none (by rintro _ (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) <;> rfl))
     (by
       rintro _ _ f _ (⟨_, _, _, _, made, _⟩ | ⟨k, _, _, _, made, _⟩)
       · exact increment_free made
       · rw [wrapper_name made]; exact release_free k)
-    planned (fun s _ => (increments_known s).or (decrements_known s)) ok
+    planned (fun s _ _ => (increments_known s).or (decrements_known s)) ok
   refine ⟨p, s, first, front, c, ρ, shape, both.pick (fun _ => .inl) ?_, both.pick (fun _ => .inr) ?_⟩
   · rintro _ _ _ ⟨_, _, rfl⟩ (made | ⟨_, _, _, eq, _⟩)
     · exact made
