@@ -2193,6 +2193,7 @@ private theorem cacheMiss_publishAfterEvaluator_in
     {rest : Wasm.Program} {callerFrames : List StructuredWasmFrame} {time : Nat}
     {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
     (hMem : MemRel reuse memTables memHeap afterEval.host.runtime.heap memMap)
+    (fine : FirTalos.Concrete.Fine memTables memHeap memMap afterEval [physical] (.cacheSet name kind))
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (called : callIndex? art.symbolic (.runtime (.cacheSet name kind)) = some setId)
     (operation : cacheSetStep name kind afterEval [physical] =
@@ -2236,7 +2237,7 @@ private theorem cacheMiss_publishAfterEvaluator_in
     (hf := reuse.wrap (.cacheSet name kind) (cacheSetFn name kind)) (initial := afterEval) (final := afterCache)
     (args := [physical]) (results := [physical])
     (params := by rfl) (output := by rfl)
-    (invoke := (FirTalos.Concrete.Hosting.wrap_quiet hMem rfl).trans operation)
+    (invoke := (FirTalos.Concrete.Hosting.wrap_cacheSet hMem fine).trans operation)
     (ls := locals) (below := locals.values)
     (rest := [.globalSet valueIndex, .const 1, .globalSet flagIndex])
     (frames := branchFrames)
@@ -2294,6 +2295,7 @@ private theorem cacheWrapper_publish_and_ret_in
     {guardLs : Wasm.Locals} {restFrames : List StructuredWasmFrame} {time : Nat}
     {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
     (hMem : MemRel reuse memTables memHeap store.host.runtime.heap memMap)
+    (fine : FirTalos.Concrete.Fine memTables memHeap memMap store [physical] (.cacheSet name kind))
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (slotRef : CacheSlotRef art name slot kind setId)
     (hGuardEmpty : guardLs.values = [])
@@ -2313,7 +2315,7 @@ private theorem cacheWrapper_publish_and_ret_in
         .label 0 guardLs.values (.globalGet (2 * slot + 1) :: [.ret]) :: restFrames⟩ := by
     rw [atTime_succ, hAt]
     simp [returnMachine, targetStepWithTerminal, cachePublishProg, cacheReadRetProg, hGuardEmpty]
-  have hPublished := cacheMiss_publishAfterEvaluator_in hMem resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
+  have hPublished := cacheMiss_publishAfterEvaluator_in hMem fine resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
   have hEq8 : time + 8 = (time + 1 + 6) + 1 := by omega
   rw [hEq8, atTime_succ, hPublished]
   simp [returnMachine, targetStepWithTerminal, hGuardEmpty]
@@ -2330,6 +2332,7 @@ private theorem cacheBind_publish_and_set
     {oldFlag oldVal : Wasm.Value} {time : Nat}
     {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
     (hMem : MemRel reuse memTables memHeap store.host.runtime.heap memMap)
+    (fine : FirTalos.Concrete.Fine memTables memHeap memMap store [physicalOfLane c.toLaneValue] (.cacheSet name kind))
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (slotRef : CacheSlotRef art name slot kind setId)
     (hOp : cacheSetStep name kind store [physicalOfLane c.toLaneValue] =
@@ -2371,7 +2374,7 @@ private theorem cacheBind_publish_and_set
         .running { baseLs with values := [physicalOfLane c.toLaneValue] }
           (.localSet yIdx :: callerRest),
         restFrames⟩ :=
-    cacheMiss_publishAfterEvaluator_in hMem resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
+    cacheMiss_publishAfterEvaluator_in hMem fine resolved slotRef.setCall hOp hOldVal hOldFlag hPopped
   -- Step 8: `.localSet yIdx`
   have hValid : yIdx < callerLs.params.length + callerLs.locals.length := by
     have hLt := findFVar?_lt_length hSlot
@@ -2583,7 +2586,7 @@ theorem generalFrameV2_cacheTop_return
       have hTgt0 := st.targetAt
       rw [hProgRet, hWFrames] at hTgt0
       have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
-      have hAfterPub := cacheWrapper_publish_and_ret_in st.heapRel resolved slotRef hGuardEmpty hOp
+      have hAfterPub := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers⟩ resolved slotRef hGuardEmpty hOp
         hOldFlag hOldVal hReturning
       have hTerm := cacheTop_finish_returning hAfterPub
       have hGenuineFinal : GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt :=
@@ -2725,7 +2728,7 @@ theorem generalFrameV2_cacheBind_return
         rw [hProgRet, hWFrames] at hTgt0
         have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set st.heapRel resolved slotRef hOp hOldFlag hOldVal hReturning
+          cacheBind_publish_and_set st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers⟩ resolved slotRef hOp hOldFlag hOldVal hReturning
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
@@ -2929,10 +2932,10 @@ theorem generalFrameV2_cacheNested_return
         have hTgt0 := st.targetAt
         rw [hProgRet, hWFrames] at hTgt0
         have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
-        have hAfterInner := cacheWrapper_publish_and_ret_in st.heapRel resolved slotRef hGuardEmpty hOp1
+        have hAfterInner := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers⟩ resolved slotRef hGuardEmpty hOp1
           hOldFlag1 hOldVal1 hReturning
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set hMemRel1 resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
+          cacheBind_publish_and_set hMemRel1 ⟨hDesc1.trans st.descriptors, c, v, _, rfl, hValRel, hPers2⟩ resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=

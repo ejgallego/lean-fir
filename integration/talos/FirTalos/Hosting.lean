@@ -64,6 +64,8 @@ def Fine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap) (store 
       SpecObjectRel am w v ∧ Spec.release h v check known = .ok h'
   | .delete => ∃ w v h', args = [objectArg w] ∧ SpecObjectRel am w v ∧ specDel h v = .ok h'
   | .box kind _ => ∃ c x, args = [physicalOfLane c.toLaneValue] ∧ SpecValueRel am c (.scalar x) ∧ kind = (scalarKind x.type).abiKind
+  | .cacheSet _ _ => store.host.closureDescriptors = tables.descriptors ∧ ∃ c v h', args = [physicalOfLane c.toLaneValue] ∧
+      SpecValueRel am c v ∧ Spec.persistAt h.size h v = .ok h'
   | _ => True
 
 /-- A source heap that is related to the store justifies the call. -/
@@ -248,9 +250,13 @@ theorem wrap_box {result : AbiKind} {c : ConcreteValue} {x : Spec.ScalarValue .b
       f.invoke store [physicalOfLane c.toLaneValue] :=
   wrap_invoke (op := .box (scalarKind x.type).abiKind result) rel ⟨c, x, rfl, scalar, rfl⟩
 
+theorem wrap_cacheSet {name : Lean.Name} {kind : AbiKind} (fine : Fine tables h am store args (.cacheSet name kind)) :
+    (hosting.wrap (.cacheSet name kind) f).invoke store args = f.invoke store args :=
+  wrap_invoke (op := .cacheSet name kind) rel fine
+
 /-- The operations without a condition on their arguments. -/
 def quiet : RuntimeOp → Bool
-  | .literal .. | .allocCtor .. | .cacheSet .. => true
+  | .literal .. | .allocCtor .. => true
   | _ => false
 
 theorem wrap_quiet (shape : quiet op = true) : (hosting.wrap op f).invoke store args = f.invoke store args := by

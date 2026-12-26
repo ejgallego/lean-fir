@@ -560,6 +560,7 @@ theorem protocol_slot_publish_step
     (flagCell : store.globals.globals[2 * s.slot]? = some flagCellValue)
     {memTables : ClosureTables} {memHeap : Spec.Heap .bits32} {memMap : AddrMap}
     (hMem : MemRel reuse memTables memHeap store.host.runtime.heap memMap)
+    (fine : FirTalos.Concrete.Fine memTables memHeap memMap store [physical] (.cacheSet s.name s.kind))
     (operation : cacheSetStep s.name s.kind store [physical] =
       .Return [physical] afterCacheStore)
     (reached : atTime (protocolMachine p pre hosts.env cache trap) start time = .inr
@@ -606,7 +607,7 @@ theorem protocol_slot_publish_step
   have s2 : protocolMachine p pre hosts.env cache trap (time + 1)
       afterEvaluatorReturn = .inr afterCacheReturn := by
     have hStep := protocol_runtime_return_step (p := p) before resolved called hHostSel
-      rfl rfl ((FirTalos.Concrete.Hosting.wrap_quiet hMem rfl).trans (by simpa [cacheSetFn] using operation)) cache trap locals [] publishRest
+      rfl rfl ((FirTalos.Concrete.Hosting.wrap_cacheSet hMem fine).trans (by simpa [cacheSetFn] using operation)) cache trap locals [] publishRest
       branchFrames (time + 1)
     simpa [afterEvaluatorReturn, afterCacheReturn, branchFrames, publishRest,
       valueIndex, flagIndex, Slot.publish, List.reverse_cons, List.reverse_nil,
