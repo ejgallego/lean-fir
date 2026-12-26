@@ -417,7 +417,7 @@ theorem bytesOnlyRuns_of_factor {Export Abi : Type}
     (hFactor : ∀ tgt art exp init beh,
       T.Runs tgt art exp init beh ↔ rawRuns tgt art.bytes exp init beh) :
     BytesOnlyRuns T := by
-  intro tgt a b exp init beh hBytes
+  intro tgt a b exp init beh hBytes _
   rw [hFactor tgt a exp init beh, hFactor tgt b exp init beh, hBytes]
 
 theorem wrongTarget_binary_bytesOnly {Export Abi : Type}

@@ -73,3 +73,9 @@ in `Fir/Compiler/ContractProbes.lean`) guarantees `Runs` depends only on
 `art.bytes`. `bugs/repro/BinaryArtifactNames.lean` verifies that equal-byte
 artifacts still expose distinct `linked.initializers` (`a` vs `b`) while
 preserving byte-only execution invariance.
+
+Since the warm start of the binary model
+(`bugs/FIR-BUG-wasm-none-binary-model-warm-cache.md`), a start state names its
+filled caches and a result names the caches that it leaves. `BytesOnlyRuns`
+therefore compares artifacts with equal bytes and equal `slots`. The two
+artifacts of the reproduction have equal bytes and different slots.

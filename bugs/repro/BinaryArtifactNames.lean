@@ -4,7 +4,7 @@ import Fir.Compiler.ContractProbes
 Two accepted programs differ only in the name of a private cached constant.
 Their encoded `.wasm` bytes are identical, while `BinaryArtifact.linked`
 preserves their distinct cache slots (`a` vs `b`) and `BytesOnlyRuns` keeps
-execution invariant over equal bytes.
+execution invariant over equal bytes with equal names of the slots.
 -/
 
 namespace Fir.Compiler.BinaryArtifactNames
@@ -44,9 +44,9 @@ def bytes (c : Name) : Option (Array UInt8) :=
 theorem equal_bytes_same_runs {Export Abi : Type}
     {lookup : ByteArray → Name → Option (Export × Abi)}
     {T : TargetModel (binaryBackend lookup)} (inv : BytesOnlyRuns T)
-    {a b : BinaryArtifact} (eq : a.bytes = b.bytes) (tgt exp init beh) :
+    {a b : BinaryArtifact} (eq : a.bytes = b.bytes) (slots : T.slots a = T.slots b) (tgt exp init beh) :
     T.Runs tgt a exp init beh ↔ T.Runs tgt b exp init beh :=
-  inv tgt a b exp init beh eq
+  inv tgt a b exp init beh eq slots
 
 #print axioms equal_bytes_same_runs
 

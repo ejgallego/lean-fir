@@ -993,7 +993,7 @@ def binaryModel : TargetModel typedBinaryBackend where
 
 /-- Execution of `binaryModel` depends strictly on `art.bytes`. -/
 theorem bytesOnly_binaryRuns : BytesOnlyRuns binaryModel := by
-  intro tgt a b exp init beh hBytes
+  intro tgt a b exp init beh hBytes _
   simp [binaryModel, binaryRuns, hBytes]
 
 /-- `binaryModel` has no private runtime imports on any compiled binary. -/

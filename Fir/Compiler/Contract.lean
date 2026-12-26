@@ -819,10 +819,14 @@ def binaryBackend {Export Abi : Type} (lookupExport : ByteArray → Name → Opt
   tooLarge := fun e => e = binaryTooLargeError
 
 /-- Target execution for the binary backend depends only on the encoded `.wasm`
-bytes, not on the companion `linked` symbolic module or its encoding proof. -/
+bytes and on the names of the cache slots. The bytes do not contain the names of the
+constants, but a start state gives its filled caches by name, and a result names the caches
+that it leaves. So two artifacts with the same bytes run alike when they also give the
+same names to their slots. Nothing else of the companion `linked` and `source` modules
+or of the encoding proof is used. -/
 def BytesOnlyRuns {Export Abi : Type} {lookupExport : ByteArray → Name → Option (Export × Abi)}
     (T : TargetModel (binaryBackend lookupExport)) : Prop :=
-  ∀ tgt (a b : BinaryArtifact) exp init beh, a.bytes = b.bytes →
+  ∀ tgt (a b : BinaryArtifact) exp init beh, a.bytes = b.bytes → T.slots a = T.slots b →
     (T.Runs tgt a exp init beh ↔ T.Runs tgt b exp init beh)
 
 /-- Tier 1 coverage is unconditional because `hostedBackend.tooLarge` is `False`. -/
