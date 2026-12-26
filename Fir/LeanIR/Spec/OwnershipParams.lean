@@ -149,6 +149,119 @@ theorem Inputs.bind {ps : Array Param} {vs : Array (Value a)} (ok : Inputs ps.to
     bindParams [] ps vs = .ok (pairs ps.toList vs.toList).reverse := by
   simpa using ok.bindAt []
 
+/-- The value that a parameter receives. An erased parameter replaces an
+immediate argument by `.erased`; every other parameter keeps its argument. -/
+def Canon (v w : Value a) : Prop := w = v ∨ (w = .erased ∧ v.loc? = none)
+
+theorem Canon.loc {v w : Value a} (c : Canon v w) : w.loc? = v.loc? := by
+  rcases c with rfl | ⟨rfl,none⟩
+  · rfl
+  · rw [none]; rfl
+
+theorem checked_canon {v w : Value a} {t : ImpureType} (h : checkedValue v t = .ok w) :
+    HasType w t ∧ Canon v w := by
+  unfold checkedValue at h
+  split at h
+  next er =>
+    obtain ⟨_,test,h⟩ := bind_ok h
+    cases h
+    have ok := ensure_ok test
+    simp only [Bool.and_eq_true,Option.isNone_iff_eq_none] at ok
+    refine ⟨?_,.inr ⟨rfl,ok.1⟩⟩
+    unfold HasType checkedValue
+    simp [er,ensure,Value.loc?,Value.matchesType]
+    rfl
+  next ne =>
+    obtain ⟨_,test,h'⟩ := bind_ok h
+    cases h'
+    refine ⟨?_,.inl rfl⟩
+    unfold HasType checkedValue
+    rw [ite_eq_right ne]
+    exact h
+
+/-- A parameter that is neither erased nor void receives its argument. -/
+theorem checked_same {v w : Value a} {t : ImpureType}
+    (kept : (t == .erased || t == .void) = false)
+    (h : checkedValue v t = .ok w) : w = v := by
+  unfold checkedValue at h
+  rw [ite_eq_right (by simp [kept])] at h
+  obtain ⟨_,_,h⟩ := bind_ok h
+  cases h; rfl
+
+inductive Canons : List (Value a) → List (Value a) → Prop where
+  | nil : Canons [] []
+  | cons {v w vs ws} : Canon v w → Canons vs ws → Canons (v :: vs) (w :: ws)
+
+/-- A successful binding passes canonical values of the declared types and
+starts the callee in their environment. They hold the same references as
+the actual arguments. -/
+theorem bindParams_bound {env out : Env a} {ps : Array Param} {vs : Array (Value a)}
+    (ok : bindParams env ps vs = .ok out) :
+    ∃ ws, Inputs ps.toList ws ∧ Canons vs.toList ws ∧
+      out = (pairs ps.toList ws).reverse ++ env := by
+  by_cases size : ps.size = vs.size
+  · rw [bind_eq _ size] at ok
+    have len : ps.toList.length = vs.toList.length := by simpa using size
+    clear size
+    generalize ps.toList = xs at *
+    generalize vs.toList = ys at *
+    induction xs generalizing env ys with
+    | nil =>
+      cases ys with
+      | nil => cases ok; exact ⟨[],.nil,.nil,rfl⟩
+      | cons => simp at len
+    | cons p ps ih =>
+      cases ys with
+      | nil => simp at len
+      | cons v vs =>
+        simp only [bindList, Bind.bind, Except.bind] at ok
+        cases ty : ImpureType.ofExpr? p.type with
+        | none => simp [ty, need] at ok
+        | some t =>
+          simp only [ty, need] at ok
+          cases ck : checkedValue v t with
+          | error => simp [ck] at ok
+          | ok w =>
+            simp only [ck] at ok
+            obtain ⟨ws,ins,can,eq⟩ := ih vs ok (by simpa using len)
+            obtain ⟨val,c⟩ := checked_canon ck
+            exact ⟨w :: ws,.cons ty val ins,.cons c can,by simp [eq,pairs]⟩
+  · simp [bindParams,ensure,size,Bind.bind,Except.bind] at ok
+
+/-- Without erased parameters a binding passes the arguments themselves. -/
+theorem bindParams_inputs {env out : Env a} {ps : Array Param} {vs : Array (Value a)}
+    (kept : ∀ p ∈ ps.toList, ∀ t, ImpureType.ofExpr? p.type = some t →
+      (t == .erased || t == .void) = false)
+    (ok : bindParams env ps vs = .ok out) : Inputs ps.toList vs.toList := by
+  by_cases size : ps.size = vs.size
+  · rw [bind_eq _ size] at ok
+    have len : ps.toList.length = vs.toList.length := by simpa using size
+    clear size
+    generalize ps.toList = xs at *
+    generalize vs.toList = ys at *
+    induction xs generalizing env ys with
+    | nil =>
+      cases ys with
+      | nil => exact .nil
+      | cons => simp at len
+    | cons p ps ih =>
+      cases ys with
+      | nil => simp at len
+      | cons v vs =>
+        simp only [bindList, Bind.bind, Except.bind] at ok
+        cases ty : ImpureType.ofExpr? p.type with
+        | none => simp [ty, need] at ok
+        | some t =>
+          simp only [ty, need] at ok
+          cases ck : checkedValue v t with
+          | error => simp [ck] at ok
+          | ok w =>
+            simp only [ck] at ok
+            have same := checked_same (kept p (by simp) t ty) ck
+            subst same
+            exact .cons ty ck (ih (fun q mem => kept q (by simp [mem])) vs ok (by simpa using len))
+  · simp [bindParams,ensure,size,Bind.bind,Except.bind] at ok
+
 scoped instance : LawfulBEq FVarId where
   rfl := by intro x; cases x with | mk n => exact (show (n == n) = true by simp)
   eq_of_beq := by

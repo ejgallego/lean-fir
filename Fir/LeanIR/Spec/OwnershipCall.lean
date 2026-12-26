@@ -64,11 +64,21 @@ private theorem extra_loans (ps : List Param) (vs : List (Value a)) (r : Roots)
       cases e : p.2.loc? <;> cases b : p.1.borrow <;> simp [Roots.add,e]
     rw [h,ih]
 
-theorem regular (found : m.program.findDecl? f = some d)
+/-- A checked body is entered by every binding of its parameters. The body
+runs on the canonical values, which hold the references of the arguments. -/
+theorem regularBound (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
-    (proof : Body R m t (parameters d.params.toList) k) : Enters R m f d.params t := by
-  intro base fr σ hold stack cont xs rt ok back
+    (proof : Body R m t (parameters d.params.toList) k)
+    (stack : Stack m base fr σ (held := hold)) (cont : Receives R m base fr σ d.params t)
+    (xs : Array (Value a)) (rt : Runtime a) {bound : Env a}
+    (bind : bindParams [] d.params xs = .ok bound)
+    (back : ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed,
+      i ∈ (locals σ base).owned) :
+    Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
+  obtain ⟨ws,ok,same,envEq⟩ := bindParams_bound bind
+  rw [List.append_nil] at envEq
+  subst envEq
   have roots : actuals d.params.toList xs.toList (locals σ base) =
       {actuals d.params.toList xs.toList {owned := (locals σ base).owned} with
         borrowed := (actuals d.params.toList xs.toList {owned := (locals σ base).owned}).borrowed ++
@@ -76,13 +86,17 @@ theorem regular (found : m.program.findDecl? f = some d)
     extra_loans _ _ {owned := (locals σ base).owned} (locals σ base).borrowed
   rw [roots] at back
   obtain ⟨γ,model,eq,localsEq⟩ := ok.enter (Γ := []) (base := (locals σ base).owned) .nil
-    (fun i mem => back i (List.mem_append_left _ mem))
-  let sc : Scope a := {env := (pairs d.params.toList xs.toList).reverse,result := some t}
+    (fun i mem => back i (List.mem_append_left _ (by
+      rw [← same.actuals]; exact mem)))
+  rw [same.actuals] at localsEq
+  let sc : Scope a := {env := (pairs d.params.toList ws).reverse,result := some t}
   have align : sc.env = env γ := by simpa [env,sc] using eq.symm
-  have size := nonempty ne ok
+  have size : xs.isEmpty = false := by
+    have len : d.params.size = xs.size := (bindParams_typed bind).1
+    simpa [Array.isEmpty,len] using ne
   apply ready
   intro _ p
-  refine ⟨cut (γ ++ σ),.control (.enter ⟨found,reg,size,ty,ok.bind⟩ body
+  refine ⟨cut (γ ++ σ),.control (.enter ⟨found,reg,size,ty,bind⟩ body
     ⟨stack.align align,?_⟩),?_⟩
   · simp only [atCut,State.roots,stack.saved,actual_roots found]
     have h := splitRoots γ σ base
@@ -92,9 +106,27 @@ theorem regular (found : m.program.findDecl? f = some d)
     exact ⟨by rw [h.1]; exact own.symm,
       fun i mem => .inl (by rw [loan]; rw [h.2] at mem; exact mem)⟩
   · intro o _ next e
-    simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
+    simp [step,advance,invoke,found,bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
     subst next; exact proof stack (fun v r h => cont v r (by simpa [ne] using h)) rt sc γ model align rfl .nil
+
+theorem regular (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
+    (proof : Body R m t (parameters d.params.toList) k) : Enters R m f d.params t :=
+  fun stack cont xs rt ok back =>
+    regularBound found reg ne ty body proof stack cont xs rt ok.bind back
+
+/-- A closure target with a checked body: its parameters are owned, so the
+loans of the caller are the only ones and the stack backs them. -/
+theorem regularBoxed (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
+    (owned : ∀ p ∈ d.params.toList, p.borrow = false)
+    (proof : Body R m t (parameters d.params.toList) k) : EntersBoxed R m f d.params t :=
+  fun stack cont xs rt _ bind =>
+    regularBound found reg ne ty body proof stack cont xs rt bind (by
+      rw [actuals_owned _ _ _ owned]; exact stack.loans)
 
 theorem host_type {q : Request a} {o : ExternalOracle a} {rt out : Runtime a}
     {v : Value a} (rule : HostRule m q) (run : external o q rt = .ok (out,v)) :

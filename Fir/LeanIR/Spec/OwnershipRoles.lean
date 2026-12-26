@@ -211,6 +211,33 @@ def parameters (ps : List Param) (Γ : Context := []) : Context :=
 def actuals (ps : List Param) (vs : List (Value a)) (r : Roots) : Roots :=
   (ps.zip vs).foldl (fun r arg => r.add arg.2 arg.1.borrow) r
 
+/-- The canonical values of a binding have the roots of the arguments. -/
+theorem Canons.actuals {vs ws : List (Value a)} (same : Canons vs ws) (ps : List Param)
+    (r : Roots) : actuals ps ws r = actuals ps vs r := by
+  induction same generalizing ps r with
+  | nil => cases ps <;> rfl
+  | @cons v w vs ws c _ ih =>
+    cases ps with
+    | nil => rfl
+    | cons p ps =>
+      have add : r.add w p.borrow = r.add v p.borrow := by
+        simp only [Roots.add,c.loc]
+      show RC.actuals ps ws (r.add w p.borrow) = RC.actuals ps vs (r.add v p.borrow)
+      rw [add]; exact ih ps _
+
+/-- Owned parameters add no loan. -/
+theorem actuals_owned (ps : List Param) (vs : List (Value a)) (r : Roots)
+    (all : ∀ p ∈ ps, p.borrow = false) : (actuals ps vs r).borrowed = r.borrowed := by
+  induction ps generalizing vs r with
+  | nil => rfl
+  | cons p ps ih =>
+    cases vs with
+    | nil => rfl
+    | cons v vs =>
+      have step : actuals (p :: ps) (v :: vs) r = actuals ps vs (r.add v p.borrow) := rfl
+      rw [step,ih vs _ (fun q mem => all q (by simp [mem])),all p (by simp)]
+      cases e : v.loc? <;> simp [Roots.add,e]
+
 /-- Shares below the arguments stay below them, up to their order. -/
 theorem heldActuals (ps : List Param) (vs : List (Value a)) {hold : List Location}
     {r r' : Roots} (own : r'.owned.Perm (hold ++ r.owned)) (loan : r'.borrowed = r.borrowed) :
