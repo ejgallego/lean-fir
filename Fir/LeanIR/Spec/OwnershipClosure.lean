@@ -341,4 +341,63 @@ theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
       resume stack cont post align res js fit tail,some,
       fun w mem => pass.words w (by simpa using mem)⟩)
 
+/-! ## Recursion through closures
+
+The greatest set of calls to listed declarations and of pending applications
+whose continuations are ready assuming the set. It extends `Pending`, which
+stays as it is for certificates without closures. -/
+
+variable {P : Name → Decl → ImpureType → Prop}
+
+theorem Applied.mono {S : Assumptions a tier clo} (sub : ∀ b s c, R b s c → S b s c)
+    (h : Applied m R base s c) : Applied m S base s c := by
+  obtain ⟨fn,xs,fr,rt,σ,hold,e,e',stack,cont,rest⟩ := h
+  exact ⟨fn,xs,fr,rt,σ,hold,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
+
+def PendingClosures {a : WordSize} {tier : Bool} (P : Name → Decl → ImpureType → Prop)
+    (m : Module) : Assumptions a tier true := ⟨fun base s c =>
+  ∃ Y : Assumptions a tier true,
+    (∀ b s c, Y b s c → Calls P m Y b s c ∨ Applied m Y b s c) ∧ Y base s c⟩
+
+theorem PendingClosures.open (h : PendingClosures (tier := tier) P m base s c) :
+    Calls P m (PendingClosures (tier := tier) P m) base s c ∨
+      Applied m (PendingClosures (tier := tier) P m) base s c := by
+  obtain ⟨Y,closed,here⟩ := h
+  exact (closed _ _ _ here).imp (·.mono fun _ _ _ y => ⟨Y,closed,y⟩)
+    (·.mono fun _ _ _ y => ⟨Y,closed,y⟩)
+
+theorem PendingClosures.close
+    (h : Calls P m (PendingClosures (tier := tier) P m) base s c ∨
+      Applied m (PendingClosures (tier := tier) P m) base s c) :
+    PendingClosures (tier := tier) P m base s c :=
+  ⟨⟨fun b s c => Calls P m (PendingClosures (tier := tier) P m) b s c ∨
+      Applied m (PendingClosures (tier := tier) P m) b s c⟩,
+    fun _ _ _ h => h.imp (·.mono fun _ _ _ => PendingClosures.open)
+      (·.mono fun _ _ _ => PendingClosures.open),h⟩
+
+/-- Every listed declaration may be called from the bodies while they are checked. -/
+theorem assumedCall (p : P f d t) :
+    Callable (a := a) (PendingClosures (tier := tier) P m) m f d.params t := by
+  intro base fr σ hold stack cont xs rt inputs back
+  exact .inr (PendingClosures.close
+    (.inl ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩))
+
+/-- Every application may be assumed while the bodies are checked. This is
+the premise `call` of the rule `applyVar`. -/
+theorem assumedApplied {b : List Location} (h : Applied m (PendingClosures (tier := tier) P m) b s c) :
+    PendingClosures (tier := tier) P m b s c :=
+  PendingClosures.close (.inr h)
+
+theorem closure_rules (soft : tier = true)
+    (bodies : ∀ f d t, P f d t →
+      Enters (a := a) (PendingClosures (tier := tier) P m) m f d.params t)
+    (targets : Targets (a := a) (PendingClosures (tier := tier) P m) m) :
+    Rules tier m (Ready (a := a) (PendingClosures (tier := tier) P m) m base) base := by
+  apply collapse
+  intro s c h
+  rcases PendingClosures.open h with call | applied
+  · obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩ := call
+    exact bodies f d t p stack cont xs rt inputs back
+  · exact applied_ready soft targets (fun _ _ _ => assumedApplied) applied
+
 end Fir.LeanIR.Spec.RC
