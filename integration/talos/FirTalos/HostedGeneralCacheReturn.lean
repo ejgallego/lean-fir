@@ -335,7 +335,13 @@ private theorem external_shift_trace
       ∀ baseTr : Array (Spec.Event .bits32),
         Spec.external oracle req { rt with trace := baseTr } =
           .ok ({ rt' with trace := baseTr ++ trTail }, v) := by
-  unfold Spec.external at hExt ⊢
+  have typed := Spec.external_typed (by rw [hExt]; exact nofun)
+  have ran : ∀ baseTr : Array (Spec.Event .bits32),
+      Spec.external oracle req { rt with trace := baseTr } =
+        Spec.ask oracle req { rt with trace := baseTr } := fun _ => Spec.external_ask typed
+  simp only [ran]
+  rw [Spec.external_ask typed] at hExt
+  unfold Spec.ask at hExt ⊢
   by_cases hP : Spec.isPanicCore req.name req.attr = true
   · simp only [hP, ↓reduceIte] at hExt ⊢
     obtain ⟨reply, hRep, hExt⟩ := bind_success hExt
@@ -1149,7 +1155,8 @@ private theorem step_weakPersistentPreserved
       · have args := transfer.2.2 q v dispatch ret
         obtain ⟨rfl, d, found, attr, params, ty, io, mode, _⟩ := dispatch
         by_cases hPanic : Spec.isPanicCore q.name q.attr = true
-        · unfold Spec.external at ext
+        · rw [Spec.external_ask (Spec.external_typed (by rw [ext]; exact nofun))] at ext
+          unfold Spec.ask at ext
           simp only [hPanic, ↓reduceIte] at ext
           obtain ⟨reply, hRep, ext⟩ := bind_success ext
           unfold Spec.reportPanic at hRep
@@ -1223,7 +1230,8 @@ private theorem step_weakPersistentPreserved
             rw [← hR1]; exact enter.preserves pre.maintained
           have hOwnQ : Spec.Ownership m st.rt (Spec.requestRoots caller q) r1 :=
             hMaint.ownership rights pre.global
-          unfold Spec.external at ext
+          rw [Spec.external_ask (Spec.external_typed (by rw [ext]; exact nofun))] at ext
+          unfold Spec.ask at ext
           simp only [hWf.1, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind] at ext
           cases hResp : oracle q st.rt.heap st.rt.world with
           | refuse _ => simp [hResp, throw, throwThe, MonadExceptOf.throw] at ext

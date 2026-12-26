@@ -22,8 +22,8 @@ private theorem external_eq_of_reply_eq
     (replyEq : src q rt.heap rt.world = other q rt.heap rt.world) :
     Spec.external src q rt = Spec.external other q rt := by
   by_cases panic : Spec.isPanicCore q.name q.attr
-  · simp [Spec.external, panic]
-  · simp [Spec.external, panic, replyEq]
+  · simp [Spec.external, Spec.ask, panic]
+  · simp [Spec.external, Spec.ask, panic, replyEq]
 
 private theorem dispatched_private
     (privateExternal : ∀ name d, m.program.findDecl? name = some d → ∀ attr,

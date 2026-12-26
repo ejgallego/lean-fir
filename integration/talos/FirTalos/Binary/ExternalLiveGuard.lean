@@ -36,15 +36,15 @@ variable {m : Spec.Module} {tables : ClosureTables}
 
 theorem live_oracleRel (rel : OracleRel m (MemRel true tables) src tgt) :
     OracleRel m (MemRel true tables) src (liveTarget m tables tgt) := by
-  intro q h s am args w wf live mem vals
+  intro q h s am args w wf typed live mem vals
   have ok : LiveCall m tables q.name args s := ⟨q, h, am, rfl, wf, live, mem, vals⟩
-  simpa only [liveTarget, ok, ↓reduceIte] using rel q h s am args w wf live mem vals
+  simpa only [liveTarget, ok, ↓reduceIte] using rel q h s am args w wf typed live mem vals
 
 theorem live_frugal (cost : Frugal m (MemRel true tables) src tgt) :
     Frugal m (MemRel true tables) src (liveTarget m tables tgt) := by
-  intro q h s am args w wf live mem vals
+  intro q h s am args w wf typed live mem vals
   have ok : LiveCall m tables q.name args s := ⟨q, h, am, rfl, wf, live, mem, vals⟩
-  simpa only [liveTarget, ok, ↓reduceIte] using cost q h s am args w wf live mem vals
+  simpa only [liveTarget, ok, ↓reduceIte] using cost q h s am args w wf typed live mem vals
 
 theorem call_of_live {req : ConcreteExternalRequest} {rt : ConcreteRuntimeState}
     {resp : ConcreteExternalResponse}

@@ -309,6 +309,8 @@ private theorem topResultTy_step {mod : Spec.Module} {allowCall : Option Name}
               obtain ⟨⟨rt', v'⟩, hExt, hDone⟩ := bind_success hInvk
               cases hDone
               unfold Spec.external at hExt
+              obtain ⟨_, _, hExt⟩ := Spec.bind_ok hExt
+              unfold Spec.ask at hExt
               dsimp only at hExt
               split at hExt <;>
                 (obtain ⟨reply, _, hM⟩ := Spec.bind_ok hExt

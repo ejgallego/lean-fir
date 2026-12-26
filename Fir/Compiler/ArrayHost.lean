@@ -327,12 +327,12 @@ theorem Serves.hosts {prims : Primitives} {own : Spec.Module → TargetOracle} (
     · simpa only [pub] using admissible.equivariant ρ q args h k w heaps vals
   · intro q h w _ priv
     simp [withPublic, priv]
-  · intro q h s am args w wf live rel vals
+  · intro q h s am args w wf typed live rel vals
     have io : (m.metaOf q.name).publicIO = q.publicIO := by
       obtain ⟨_, _, _, _, _, _, io, _⟩ := wf
       exact io
-    have a := related q h s am args w wf live rel vals
-    have b := ok.related m tables q h s am args w wf live rel vals
+    have a := related q h s am args w wf typed live rel vals
+    have b := ok.related m tables q h s am args w wf typed live rel vals
     cases pub : q.publicIO <;>
       simp only [withPublic, besidePublic, io, pub, Bool.false_eq_true, ite_true, ite_false] at a b ⊢
     · exact b
@@ -343,9 +343,9 @@ theorem Serves.select {first second : Primitives} {one two : Spec.Module → Tar
     (a : Serves first one) (b : Serves second two) (mine : Name → Bool) :
     Serves (Contract.Primitives.select mine first second)
       fun m f args s w => if mine f then one m f args s w else two m f args s w where
-  related m tables q h s am args w wf live rel vals := by
-    have a := a.related m tables q h s am args w wf live rel vals
-    have b := b.related m tables q h s am args w wf live rel vals
+  related m tables q h s am args w wf typed live rel vals := by
+    have a := a.related m tables q h s am args w wf typed live rel vals
+    have b := b.related m tables q h s am args w wf typed live rel vals
     cases e : mine q.name <;> cases pub : (m.metaOf q.name).publicIO <;>
       simp only [withPublic, besidePublic, Contract.Primitives.select, e, pub, Bool.false_eq_true,
         ite_true, ite_false] at a b ⊢ <;> assumption
@@ -359,7 +359,7 @@ theorem leaf_serves (table : Name → List Content → Option Content) :
     Serves (leafPrimitives table) (leafHost · table) where
   related m tables := (leaf_hosts m table (tables := tables) (src := denySource) (tgt := denyTarget)
     ⟨fun _ _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
-    fun _ _ _ _ _ _ _ _ _ _ => rfl).related
+    fun _ _ _ _ _ _ _ _ _ _ _ => rfl).related
   room wf live rel vals := by
     obtain ⟨lack, cost⟩ := leafHost_room _ table wf live rel vals
     refine ⟨fun e ex => ?_, fun _ _ _ _ _ _ _ _ src tgt =>
@@ -368,7 +368,7 @@ theorem leaf_serves (table : Name → List Content → Option Content) :
     exact ⟨v, h', w', r, ok, Nat.lt_of_lt_of_le short (Nat.le_add_right ..)⟩
 
 theorem array_serves : Serves arrayPrimitives arrayHost where
-  related m tables q h s am args w wf live rel vals := by
+  related m tables q h s am args w wf typed live rel vals := by
     have core := wf.1
     have both := arrayHost_agrees m w wf live rel vals
     obtain ⟨_, d, found, ext, _, _, io, _⟩ := wf

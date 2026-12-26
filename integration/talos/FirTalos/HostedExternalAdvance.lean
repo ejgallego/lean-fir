@@ -188,7 +188,7 @@ theorem CodeImage.advance_externalCall
     (s : ExternalCallSite mod tables seed source target fn labels outer frames
       Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache trap hosts.env spell time src)
-    (rule : Spec.HostRule mod q)
+    (rule : Spec.HostRule mod q) (typed : q.typed st.rt.heap = true)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (related : OracleRel mod (HeapRel tables) src oracle)
     (frugal : Frugal mod (HeapRel tables) src oracle)
@@ -245,7 +245,7 @@ theorem CodeImage.advance_externalCall
     cases io : q.publicIO with
     | true => exact .inl rfl
     | false => exact .inr (post.privateWorld (by simp [io]))
-  have event := external_ok_event rule reply checked post.monotone worldOK inputs output
+  have event := external_ok_event rule typed reply checked post.monotone worldOK inputs output
   have suspended := source_fap_suspends (policy := Spec.stickyRcPolicy .bits32)
     (oracle := src) (m := mod) ctrl resultType call operands
   obtain ⟨step,bind⟩ := externalCall_success_then_resume (policy := Spec.stickyRcPolicy .bits32)
@@ -255,8 +255,8 @@ theorem CodeImage.advance_externalCall
     simp only [suspended,step,bind,Spec.boundScope]
   have heap : HeapRel tables st.rt.heap before.store.host.runtime.heap s.am := s.heap
   have live := owns.liveArgs ready closed
-  have pair := related q st.rt.heap _ _ _ st.rt.world ready live heap aligned
-  have resources := frugal q st.rt.heap _ _ _ st.rt.world ready live heap aligned
+  have pair := related q st.rt.heap _ _ _ st.rt.world ready typed live heap aligned
+  have resources := frugal q st.rt.heap _ _ _ st.rt.world ready typed live heap aligned
   rw [reply] at pair
   rcases pair with ⟨w,exhausted⟩ | ⟨c,mem,am',obs,ok,_,ext,preserved,val,seen⟩
   · exact False.elim (resources.1 v h world report reply room w exhausted)
@@ -337,7 +337,7 @@ theorem CodeImage.advance_externalFailures
     (s : ExternalCallSite mod tables seed source target fn labels outer frames
       Observed (fun tr => tr.filterMap (services.observe oracle)) Eq
       sc d tail q.name args st before start cache (services.trap oracle) hosts.env spell time src)
-    (rule : Spec.HostRule mod q)
+    (rule : Spec.HostRule mod q) (typed : q.typed st.rt.heap = true)
     (related : OracleRel mod (HeapRel tables) src oracle)
     (law : ExternalOracleTrapLaw services oracle)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -384,7 +384,7 @@ theorem CodeImage.advance_externalFailures
   · intro msg reply
     obtain ⟨susp,step,failed,_⟩ := externalFap_refusal_simulation
       (policy := Spec.stickyRcPolicy .bits32) (below := []) ctrl resultType call operands
-      rfl rfl rule live reply heap current.world services current.trace argsRel related law
+      rfl rfl rule typed live reply heap current.world services current.trace argsRel related law
       s.adapted resolved found external metadata result rfl adapter count
       (List.append_nil _).symm decoded atCall
     rw [current.world] at failed
@@ -394,7 +394,7 @@ theorem CodeImage.advance_externalFailures
   · intro msg reply
     obtain ⟨susp,step,failed,_⟩ := externalFap_panic_simulation
       (policy := Spec.stickyRcPolicy .bits32) (below := []) ctrl resultType call operands
-      rfl rfl rule live reply heap current.world services current.trace argsRel related law
+      rfl rfl rule typed live reply heap current.world services current.trace argsRel related law
       s.adapted resolved found external metadata result rfl adapter count
       (List.append_nil _).symm decoded atCall
     rw [current.world] at failed

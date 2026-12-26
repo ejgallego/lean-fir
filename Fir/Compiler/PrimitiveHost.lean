@@ -356,13 +356,13 @@ theorem leaf_hosts (m : Spec.Module) (table : Name → List Content → Option C
     · simpa only [pub] using admissible.equivariant ρ q args h k w heaps vals
   · intro q h w _ priv
     simp [withPublic, priv]
-  · intro q h s am args w wf live rel vals
+  · intro q h s am args w wf typed live rel vals
     have io : (m.metaOf q.name).publicIO = q.publicIO := by
       obtain ⟨_, _, _, _, _, _, io, _⟩ := wf
       exact io
     cases pub : q.publicIO with
     | true =>
-      have := related q h s am args w wf live rel vals
+      have := related q h s am args w wf typed live rel vals
       simpa only [withPublic, withPublicHost, io, pub, ite_true] using this
     | false =>
       simp only [withPublic, withPublicHost, io, pub, Bool.false_eq_true, ite_false]
@@ -380,7 +380,7 @@ def scalarTable (f : Name) (args : List Content) : Option Content := do (← lea
 growth does not fit above the heap cursor, and spends at most the source charge. -/
 theorem leafHost_frugal (m : Spec.Module) (table : Name → List Content → Option Content) :
     Frugal m (HeapRel tables) (leafPrimitives table).meaning (leafHost m table) := by
-  intro q h s am args w wf live rel vals
+  intro q h s am args w wf _ live rel vals
   obtain ⟨noEx, bound⟩ := leafHost_room m table wf live rel vals
   refine ⟨fun v h' w' r ok room e ex => ?_, fun _ _ _ _ _ _ _ _ src tgt =>
     Nat.le_trans (bound _ _ _ _ _ _ _ _ src tgt) (Nat.le_add_right ..)⟩
@@ -395,16 +395,16 @@ theorem withPublicHost_frugal (m : Spec.Module) (table : Name → List Content �
     (pub : Frugal m (HeapRel tables) src tgt) :
     Frugal m (HeapRel tables)
       (withPublic (leafPrimitives table) src) (withPublicHost m table tgt) := by
-  intro q h s am args w wf live rel vals
+  intro q h s am args w wf typed live rel vals
   have io : (m.metaOf q.name).publicIO = q.publicIO := by
     obtain ⟨_, _, _, _, _, _, io, _⟩ := wf
     exact io
   cases hPub : q.publicIO with
   | true =>
-    have hF := pub q h s am args w wf live rel vals
+    have hF := pub q h s am args w wf typed live rel vals
     simpa only [withPublic, withPublicHost, io, hPub, ite_true] using hF
   | false =>
-    have hF := leafHost_frugal (tables := tables) m table q h s am args w wf live rel vals
+    have hF := leafHost_frugal (tables := tables) m table q h s am args w wf typed live rel vals
     simpa only [withPublic, withPublicHost, io, hPub, Bool.false_eq_true, ite_false] using hF
 
 /-- A program without public requests needs no other host. -/
@@ -414,7 +414,7 @@ theorem scalar_hosts (m : Spec.Module) :
       (withPublicHost m scalarTable fun _ _ _ _ => .refuse "no public host") :=
   leaf_hosts m scalarTable
     ⟨fun _ _ _ _ _ _ _ _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ => rfl⟩
-    fun _ _ _ _ _ _ _ _ _ _ => rfl
+    fun _ _ _ _ _ _ _ _ _ _ _ => rfl
 
 /-- The scalar primitive host is also `Frugal`, including for allocating
 primitives such as `Nat.pow`. -/
@@ -422,7 +422,7 @@ theorem scalar_frugal (m : Spec.Module) :
     Frugal m (HeapRel tables)
       (withPublic scalarPrimitives fun _ _ _ => .refuse "no public host")
       (withPublicHost m scalarTable fun _ _ _ _ => .refuse "no public host") :=
-  withPublicHost_frugal m scalarTable fun _ _ _ _ _ _ _ _ _ _ =>
+  withPublicHost_frugal m scalarTable fun _ _ _ _ _ _ _ _ _ _ _ =>
     ⟨fun _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ no => (nomatch no)⟩
 
 end Fir.Compiler.Primitives

@@ -56,6 +56,8 @@ private theorem external_checkedValue {oracle : Spec.ExternalOracle .bits32}
     (success : Spec.external oracle req rt = .ok (rt', v)) :
     Spec.checkedValue v req.result = .ok v := by
   unfold Spec.external at success
+  obtain ⟨_, _, success⟩ := Spec.bind_ok success
+  unfold Spec.ask at success
   dsimp only at success
   split at success <;>
     (obtain ⟨reply, _, hReply⟩ := Spec.bind_ok success

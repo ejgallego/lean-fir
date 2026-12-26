@@ -1089,7 +1089,8 @@ private theorem external_private_world
     (notPanic : Spec.isPanicCore req.name req.attr = false)
     (success : Spec.external oracle req runtime = .ok (after, value)) :
     after.world = runtime.world := by
-  unfold Spec.external at success
+  rw [Spec.external_ask (Spec.external_typed (by rw [success]; exact nofun))] at success
+  unfold Spec.ask at success
   rw [notPanic] at success
   obtain ⟨reply, replyEq, success⟩ := Spec.bind_ok success
   have replyEq' : reply = oracle req runtime.heap runtime.world := by

@@ -33,7 +33,7 @@ theorem oracleRel_withPanicCoreReply
     (src : Spec.ExternalOracle .bits32) (oracle : TargetOracle)
     (rel : OracleRel m heapRel src oracle) (message : String) :
     OracleRel m heapRel src (withPanicCoreReply oracle message) := by
-  intro req h mem addrMap tArgs world well live heap trace
+  intro req h mem addrMap tArgs world well typed live heap trace
   have nameBeq : (req.name == `panicCore) = false := by
     cases h : req.name == `panicCore with
     | false => rfl
@@ -45,7 +45,7 @@ theorem oracleRel_withPanicCoreReply
       oracle req.name tArgs mem world := by
     simp [withPanicCoreReply, nameBeq]
   rw [targetEq]
-  exact rel req h mem addrMap tArgs world well live heap trace
+  exact rel req h mem addrMap tArgs world well typed live heap trace
 
 /-! The source `external` reduction, with the operational conditions made
 explicit. `reportPanic` itself checks the argument shape, loan modes, message
@@ -82,7 +82,7 @@ theorem external_panicCore_report
     (world : Nat) (report? : Option String)
     (argsObs : Array (Spec.ObservableValue .bits32))
     (resultObs : Spec.ObservableValue .bits32)
-    (panic : Spec.isPanicCore req.name req.attr = true)
+    (panic : Spec.isPanicCore req.name req.attr = true) (typed : req.typed rt.heap = true)
     (reported : Spec.reportPanic req rt = .ok (.ok value heap world report?))
     (checked : Spec.checkedValue value req.result = .ok value)
     (grows : rt.heap.size ≤ heap.size)
@@ -92,7 +92,8 @@ theorem external_panicCore_report
     Spec.external oracle req rt = .ok
       (⟨heap, rt.globals, world,
         rt.trace.push ⟨req.name, argsObs, resultObs, world, report?⟩⟩, value) := by
-  unfold Spec.external
+  rw [Spec.external_ask typed]
+  unfold Spec.ask
   simp only [panic, ↓reduceIte]
   rw [reported]
   rcases worldStable with pubTrue | stable
@@ -213,7 +214,7 @@ theorem step_panicCore_call_report
   have externalResult : Spec.external oracle req rt = .ok
       (panicReportRuntime req rt heap rt.world argsObs resultObs none, value) := by
     exact external_panicCore_report oracle req rt value heap rt.world none
-      argsObs resultObs panic reported checked grows (Or.inr rfl) observedArgs observedResult
+      argsObs resultObs panic (Spec.Request.typed_of_panicCore panicName _) reported checked grows (Or.inr rfl) observedArgs observedResult
   have call := step_panicCore_call m policy oracle fn args frames rt
     (panicReportRuntime req rt heap rt.world argsObs resultObs none) decl attr env result
     externalArgs value found isExtern regular notNullary bound typed loadedArgs

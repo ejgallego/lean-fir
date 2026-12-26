@@ -45,7 +45,8 @@ theorem externalFap_refusal_simulation
     (fap : decl.value = .fap function rawArgs)
     (operands : rawArgs.mapM scope.arg = .ok values)
     (requestName : q.name = function) (requestArgs : q.args = values)
-    (rule : Spec.HostRule m q) (live : LiveArgs state.rt.heap q.args)
+    (rule : Spec.HostRule m q) (typed : q.typed state.rt.heap = true)
+    (live : LiveArgs state.rt.heap q.args)
     (sourceReply : sourceOracle q state.rt.heap state.rt.world = .refuse reason)
     (heap : HeapRel state.rt.heap store.host.runtime.heap am)
     (world : store.host.runtime.world = state.rt.world)
@@ -94,10 +95,10 @@ theorem externalFap_refusal_simulation
   have sourceCallStep := externalCall_step_refusal (m := m) (policy := policy)
     (oracle := sourceOracle) (q := q) (rt := state.rt) (sc := scope)
     (binder := decl.fvarId) (ty := ty) (tail := tail) (frames := state.frames)
-    rule reason sourceReply
+    rule typed reason sourceReply
   have relatedReply := oracleRelated q state.rt.heap store.host.runtime.heap am
     (concreteArgs.toArray.map ConcreteValue.ofLaneValue) state.rt.world
-    rule.valid live heap args
+    rule.valid typed live heap args
   rw [sourceReply] at relatedReply
   have targetReply : oracle q.name
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
@@ -124,7 +125,8 @@ theorem externalFap_panic_simulation
     (fap : decl.value = .fap function rawArgs)
     (operands : rawArgs.mapM scope.arg = .ok values)
     (requestName : q.name = function) (requestArgs : q.args = values)
-    (rule : Spec.HostRule m q) (live : LiveArgs state.rt.heap q.args)
+    (rule : Spec.HostRule m q) (typed : q.typed state.rt.heap = true)
+    (live : LiveArgs state.rt.heap q.args)
     (sourceReply : sourceOracle q state.rt.heap state.rt.world = .panic message)
     (heap : HeapRel state.rt.heap store.host.runtime.heap am)
     (world : store.host.runtime.world = state.rt.world)
@@ -171,10 +173,10 @@ theorem externalFap_panic_simulation
   have sourceCallStep := externalCall_step_panic (m := m) (policy := policy)
     (oracle := sourceOracle) (q := q) (rt := state.rt) (sc := scope)
     (binder := decl.fvarId) (ty := ty) (tail := tail) (frames := state.frames)
-    rule message sourceReply
+    rule typed message sourceReply
   have relatedReply := oracleRelated q state.rt.heap store.host.runtime.heap am
     (concreteArgs.toArray.map ConcreteValue.ofLaneValue) state.rt.world
-    rule.valid live heap args
+    rule.valid typed live heap args
   rw [sourceReply] at relatedReply
   have targetReply : oracle q.name
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
@@ -197,7 +199,8 @@ theorem externalFap_panic_simulation
 cannot be exhausted when the source growth and requested capacity fit the concrete address space. -/
 theorem frugal_excludes_external_exhaustion
     (frugal : Frugal m HeapRel sourceOracle oracle)
-    (rule : Spec.HostRule m q) (live : LiveArgs sourceHeap q.args)
+    (rule : Spec.HostRule m q) (typed : q.typed sourceHeap = true)
+    (live : LiveArgs sourceHeap q.args)
     (heap : HeapRel sourceHeap concreteHeap am)
     (args : TraceRel (SpecValueRel am)
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
@@ -209,7 +212,7 @@ theorem frugal_excludes_external_exhaustion
   intro witness
   exact (frugal q sourceHeap concreteHeap am
     (concreteArgs.toArray.map ConcreteValue.ofLaneValue) sourceWorld
-    rule.valid live heap args).1
+    rule.valid typed live heap args).1
     value nextHeap nextWorld report reply headroom witness
 
 /-- Without the `Frugal` headroom premise, an exhausted oracle reply reaches

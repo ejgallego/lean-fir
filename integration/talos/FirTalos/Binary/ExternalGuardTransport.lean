@@ -23,23 +23,23 @@ variable {m : Spec.Module} {check : ArgumentGuard}
 theorem ValidGuard.oracleRel (valid : ValidGuard m check) :
     OracleRel m HeapRel src tgt ↔ OracleRel m HeapRel src (guardedTarget check tgt) := by
   constructor
-  · intro rel req h mem am args world wf live heapRel trace
+  · intro rel req h mem am args world wf typed live heapRel trace
     have passes := valid req am args wf trace
-    simpa [guardedTarget, passes] using rel req h mem am args world wf live heapRel trace
-  · intro rel req h mem am args world wf live heapRel trace
+    simpa [guardedTarget, passes] using rel req h mem am args world wf typed live heapRel trace
+  · intro rel req h mem am args world wf typed live heapRel trace
     have passes := valid req am args wf trace
-    simpa [guardedTarget, passes] using rel req h mem am args world wf live heapRel trace
+    simpa [guardedTarget, passes] using rel req h mem am args world wf typed live heapRel trace
 
 /-- A valid guard leaves the frugality bounds unchanged on related requests. -/
 theorem ValidGuard.frugal (valid : ValidGuard m check) :
     Frugal m HeapRel src tgt ↔ Frugal m HeapRel src (guardedTarget check tgt) := by
   constructor
-  · intro frugal req h mem am args world wf live heapRel trace
+  · intro frugal req h mem am args world wf typed live heapRel trace
     have passes := valid req am args wf trace
-    simpa [guardedTarget, passes] using frugal req h mem am args world wf live heapRel trace
-  · intro frugal req h mem am args world wf live heapRel trace
+    simpa [guardedTarget, passes] using frugal req h mem am args world wf typed live heapRel trace
+  · intro frugal req h mem am args world wf typed live heapRel trace
     have passes := valid req am args wf trace
-    simpa [guardedTarget, passes] using frugal req h mem am args world wf live heapRel trace
+    simpa [guardedTarget, passes] using frugal req h mem am args world wf typed live heapRel trace
 
 /-- Admissibility and source interpretation stay fixed. Only the oracle
 relation component needs transport. -/

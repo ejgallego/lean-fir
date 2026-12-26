@@ -217,7 +217,7 @@ theorem externalImport_targetStep_of_oracleRel_refusal
     (rest : Wasm.Program) (frames : List FirTalos.Correctness.StructuredWasmFrame)
     (stepIndex : Nat)
     (related : OracleRel m H src oracle)
-    (well : q.wellFormed m) (live : LiveArgs rt.heap q.args)
+    (well : q.wellFormed m) (typed : q.typed rt.heap = true) (live : LiveArgs rt.heap q.args)
     (heap : H rt.heap store.host.runtime.heap am)
     (world : store.host.runtime.world = rt.world)
     (args : TraceRel (SpecValueRel am)
@@ -237,7 +237,7 @@ theorem externalImport_targetStep_of_oracleRel_refusal
     .inl (.definedFail store.host.runtime.trace store.host.runtime.world
       (.externalRefusal operation.name reason)) := by
   have targetReply := related q rt.heap store.host.runtime.heap am
-    (concreteArgs.toArray.map ConcreteValue.ofLaneValue) rt.world well live heap args
+    (concreteArgs.toArray.map ConcreteValue.ofLaneValue) rt.world well typed live heap args
   rw [sourceReply] at targetReply
   have oracleReply : oracle operation.name
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
@@ -265,7 +265,7 @@ theorem externalImport_targetStep_of_oracleRel_panic
     (rest : Wasm.Program) (frames : List FirTalos.Correctness.StructuredWasmFrame)
     (stepIndex : Nat)
     (related : OracleRel m H src oracle)
-    (well : q.wellFormed m) (live : LiveArgs rt.heap q.args)
+    (well : q.wellFormed m) (typed : q.typed rt.heap = true) (live : LiveArgs rt.heap q.args)
     (heap : H rt.heap store.host.runtime.heap am)
     (world : store.host.runtime.world = rt.world)
     (args : TraceRel (SpecValueRel am)
@@ -284,7 +284,7 @@ theorem externalImport_targetStep_of_oracleRel_panic
       module env stepIndex ⟨store, .running locals (.call id :: rest), frames⟩ =
     .inl (.definedFail store.host.runtime.trace store.host.runtime.world (.panic message)) := by
   have targetReply := related q rt.heap store.host.runtime.heap am
-    (concreteArgs.toArray.map ConcreteValue.ofLaneValue) rt.world well live heap args
+    (concreteArgs.toArray.map ConcreteValue.ofLaneValue) rt.world well typed live heap args
   rw [sourceReply] at targetReply
   have oracleReply : oracle operation.name
       (concreteArgs.toArray.map ConcreteValue.ofLaneValue)

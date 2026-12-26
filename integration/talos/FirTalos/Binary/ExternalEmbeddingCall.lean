@@ -20,13 +20,13 @@ open FirTalos.Binary.BinaryModel
 variable {m : Spec.Module} {src other : Spec.ExternalOracle .bits32}
   {ρ : Renaming} {q : Request .bits32} {k : H} {z : Nat}
 
-/-- Each right dispatch fixes a result for every left heap, and may append
-unobservable cells on the right. -/
+/-- Each typed right dispatch fixes a result for every left heap, and may append
+unobservable cells on the right. The host is not asked about another one. -/
 structure Answer (src other : Spec.ExternalOracle .bits32)
     (q : Request .bits32) (k : H) (z : Nat) : Prop where
   normal : isPanicCore q.name q.attr = false
   args : ∀ v ∈ q.args, ∃ x, v = .scalar x
-  equal : ∃ (x : ScalarValue .bits32) (k' : H), q.result = .scalar x.type ∧
+  equal : q.typed k = true → ∃ (x : ScalarValue .bits32) (k' : H), q.result = .scalar x.type ∧
     (∀ h, src q h z = .ok (.scalar x) h z none) ∧
     other q k z = .ok (.scalar x) k' z none ∧ k.size ≤ k'.size ∧
     ∀ i, i < k.size → k'[i]? = k[i]?
@@ -41,12 +41,13 @@ theorem witness_answer {entry f : Name} {ys : Array Val} {art : BinaryArtifact}
     (atCall : Ownership m now r p) (dispatch : Dispatched m f ys q) :
     Answer src other q now.heap now.world := by
   obtain ⟨wf, scalars, x, ty, result⟩ := typed.dispatch accepted dispatch
+  refine ⟨wf.1, scalars, fun asks => ?_⟩
   obtain ⟨y, same, next, reply⟩ := typed.witness accepted priv owned rel hosts dispatch
-    now.heap now.world
+    ((Request.typed_scalars scalars _ _).trans asks) now.heap now.world
   have eq : x = y := Value.scalar.inj (Reply.ok.inj
     ((result now.heap now.world).symm.trans same)).1
   subst y
-  refine ⟨wf.1, scalars, x, next, ty, ?_, reply, scalar_frame hosts.admissible atCall wf scalars reply⟩
+  refine ⟨x, next, ty, ?_, reply, scalar_frame hosts.admissible atCall wf scalars reply⟩
   intro h
   rw [agrees q _ _ wf (privateScalarImports_request_private priv wf)]
   exact result _ _
@@ -82,14 +83,15 @@ private theorem checked (x : ScalarValue .bits32) :
 
 private theorem respond {a : Runtime .bits32} {x : ScalarValue .bits32}
     {h : H} {xs : Array (ObservableValue .bits32)}
-    (normal : isPanicCore q.name q.attr = false) (ty : q.result = .scalar x.type)
+    (typed : q.typed a.heap = true) (normal : isPanicCore q.name q.attr = false) (ty : q.result = .scalar x.type)
     (ok : src q a.heap a.world = .ok (.scalar x) h a.world none)
     (le : a.heap.size ≤ h.size) (obs : q.args.mapM (observe a.heap) = .ok xs) :
     external src q a = .ok
       ({ a with heap := h, trace := a.trace.push ⟨q.name, xs, .scalar x, a.world, none⟩ },
         .scalar x) := by
+  rw [external_ask typed]
   cases io : q.publicIO <;>
-    simp [external, normal, ok, ty, io, checked, ensure, le, obs, observe, observeAt,
+    simp [ask, normal, ok, ty, io, checked, ensure, le, obs, observe, observeAt,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
 
 /-- Scalar calls are insensitive to extra cells. The only heap obligation is
@@ -99,13 +101,19 @@ theorem Answer.external {a b : Runtime .bits32}
     (rt : Runtimes ρ a b) :
     Both (fun u v => Runtimes ρ u.1 v.1 ∧ V ρ u.2 v.2)
       (Spec.external src q a) (Spec.external other q b) := by
-  obtain ⟨x, h, tag, left, right, le, frame⟩ := ans.equal
+  have types := Request.typed_scalars ans.args a.heap b.heap
+  cases typed : q.typed b.heap with
+  | false =>
+    rw [external_untyped typed, external_untyped (types.trans typed)]
+    exact .error .invalid
+  | true =>
+  obtain ⟨x, h, tag, left, right, le, frame⟩ := ans.equal typed
   obtain ⟨xs, obs⟩ := observe_scalars ans.args b.heap
   have obs' := (observe_eq ans.args a.heap b.heap).trans obs
   have ok : src q a.heap a.world = .ok (.scalar x) a.heap a.world none := by
     rw [rt.world]
     exact left _
-  rw [respond ans.normal tag ok (Nat.le_refl _) obs', respond ans.normal tag right le obs]
+  rw [respond (types.trans typed) ans.normal tag ok (Nat.le_refl _) obs', respond typed ans.normal tag right le obs]
   exact .ok ⟨⟨rt.heap.appendRight le frame, rt.globals, rt.world, by simp only [rt.trace, rt.world]⟩,
     .scalar x⟩
 

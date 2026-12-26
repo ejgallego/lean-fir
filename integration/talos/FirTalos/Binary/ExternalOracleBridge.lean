@@ -110,7 +110,7 @@ theorem privateScalarLeaf_oracleRel
     {src : Spec.ExternalOracle .bits32}
     (agrees : Interprets mod scalarPrimitives src) :
     OracleRel mod (MemRel true tables) src (scalarExternalTarget mod) := by
-  intro q h mem am args w wf live rel vals
+  intro q h mem am args w wf typed live rel vals
   have isPrivate := privateScalarImports_request_private privateImports wf
   have srcEq : src q h w = (leafPrimitives scalarTable).meaning q h w := by
     calc
@@ -135,7 +135,7 @@ theorem privateScalarLeaf_frugal
     {src : Spec.ExternalOracle .bits32}
     (agrees : Interprets mod scalarPrimitives src) :
     Frugal mod (MemRel true tables) src (scalarExternalTarget mod) := by
-  intro q h mem am args w wf live rel vals
+  intro q h mem am args w wf typed live rel vals
   have isPrivate := privateScalarImports_request_private privateImports wf
   have srcEq : src q h w = (withPublic scalarPrimitives
       (fun _ _ _ => .refuse "no public host")) q h w := by
@@ -144,7 +144,7 @@ theorem privateScalarLeaf_frugal
       _ = (withPublic scalarPrimitives (fun _ _ _ => .refuse "no public host")) q h w := by
         simp [withPublic, isPrivate]
   have hosted := scalar_frugal (tables := tables) mod
-  have hostedAt := hosted q h mem am args w wf live rel.heap vals
+  have hostedAt := hosted q h mem am args w wf typed live rel.heap vals
   refine ⟨?_, ?_⟩
   · intro v h' w' report ok room e
     have fixedOk := ok

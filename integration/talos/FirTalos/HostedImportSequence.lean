@@ -44,20 +44,21 @@ private theorem external_run
     {q : Spec.Request .bits32} {caller : Spec.Roots} {o : Spec.OpenSlots}
     {v : Spec.Value .bits32} {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
     {xs : Array (Spec.ObservableValue .bits32)} {r : Spec.ObservableValue .bits32}
-    (well : q.wellFormed m)
+    (well : q.wellFormed m) (asks : q.typed rt.heap = true)
     (reply : src q rt.heap rt.world = .ok v h' w' report)
     (post : Spec.LeafPost m rt caller q o v h' w' report)
     (inputs : q.args.mapM (Spec.observe rt.heap) = .ok xs)
     (output : Spec.observe h' v = .ok r) :
     Spec.external src q rt = .ok
       ({ rt with heap := h', world := w', trace := rt.trace.push ⟨q.name,xs,r,w',report⟩ }, v) := by
+  rw [Spec.external_ask asks]
   have size := post.monotone
   have checked := checked_return post.typed
   by_cases priv : (!q.publicIO) = true
   · have same := post.privateWorld priv
-    simp [Spec.external, well.1, reply, checked, Spec.ensure, size, priv, same,
+    simp [Spec.ask, well.1, reply, checked, Spec.ensure, size, priv, same,
       inputs, output, bind, Except.bind, pure, Except.pure]
-  · simp [Spec.external, well.1, reply, checked, Spec.ensure, size, priv,
+  · simp [Spec.ask, well.1, reply, checked, Spec.ensure, size, priv,
       inputs, output, bind, Except.bind, pure, Except.pure]
 
 private theorem visible_call
@@ -82,7 +83,7 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       {xs : Array (Spec.ObservableValue .bits32)} {r : Spec.ObservableValue .bits32}
       {id : Nat} {imp : Wasm.ImportDecl} {op : ExternalOperation}
       {k input : AbiKind} {ty : ImpureType} {ids : List (Nat × Spec.Request .bits32)}
-      (well : q.wellFormed m)
+      (well : q.wellFormed m) (asks : q.typed rt.heap = true)
       (owns : Spec.Ownership m rt (Spec.requestRoots caller q) o)
       (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l)
       (args : q.args = #[a]) (typed : a.matchesType ty = true)
@@ -151,7 +152,7 @@ theorem PublicCalls.run
   | done rt v =>
     exact ⟨rfl, store, c, am, reached, .refl _, heap, value, Nat.le_refl _, adapter, world, trace⟩
   | @call rt last a v result q caller o h' w' report xs r id imp op k input ty ids
-      well owns closed args typed inputABI kinds name abi imported selected arity
+      well asks owns closed args typed inputABI kinds name abi imported selected arity
       resultArity reply fits visible inputs output tail ih =>
     have argRel : TraceRel (SpecValueRel am)
         ([c.toLaneValue].toArray.map ConcreteValue.ofLaneValue) q.args := by
@@ -173,7 +174,7 @@ theorem PublicCalls.run
         store { ls with values := physicalOfLane c.toLaneValue :: below }
         [physicalOfLane c.toLaneValue] below [c.toLaneValue]
         (ids.map (fun p => Wasm.Instruction.call p.1) ++ rest) frames time admissible related frugal
-        (by rw [asked]; omega) well owns closed reply visible inputs output name abi heap world argRel adapter
+        (by rw [asked]; omega) well asks owns closed reply visible inputs output name abi heap world argRel adapter
         (by
           intro out mem event ok
           apply observe (concreteExternalRequest op k [c.toLaneValue].toArray)
@@ -199,7 +200,7 @@ theorem PublicCalls.run
     rw [List.length_cons, show time + (ids.length + 1) = time + 1 + ids.length by omega]
     constructor
     · have post := admissible.preserves rt caller q o well owns closed v h' w' report reply
-      have call := external_run well reply post inputs output
+      have call := external_run well asks reply post inputs output
       rw [List.foldlM_cons]
       dsimp only
       rw [call]

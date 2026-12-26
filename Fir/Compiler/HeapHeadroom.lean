@@ -75,13 +75,13 @@ for the capacity that the call asked for. -/
 theorem WithinBudget.external {m : Spec.Module} {src tgt} {rt : Spec.Runtime .bits32}
     (frugal : Frugal m (HeapRel tables) src tgt) (initial : WithinBudget s rt)
     (rel : HeapRel tables rt.heap s am) {req : Spec.Request .bits32} (wf : req.wellFormed m)
-    (live : LiveArgs rt.heap req.args) {args w v w' report x z event result ys} (values : TraceRel (SpecValueRel am) args req.args)
+    (typed : req.typed rt.heap = true) (live : LiveArgs rt.heap req.args) {args w v w' report x z event result ys} (values : TraceRel (SpecValueRel am) args req.args)
     (source : src req rt.heap w = .ok v h' w' report)
     (target : tgt req.name args s w = .ok x t z event)
     (seen : req.args.mapM (Spec.observe rt.heap) = .ok ys) :
     WithinBudget t { rt with
       heap := h', world := w', trace := rt.trace.push ⟨req.name, ys, result, w', report⟩ } := by
-  have cost := (frugal req rt.heap s am args w wf live rel values).2 _ _ _ _ _ _ _ _ source target
+  have cost := (frugal req rt.heap s am args w wf typed live rel values).2 _ _ _ _ _ _ _ _ source target
   simp only [requestBytes, seen] at cost
   unfold WithinBudget at *
   simp only [traceBytes_push]
@@ -94,12 +94,12 @@ theorem WithinBudget.enough {m : Spec.Module} {src tgt entry input} {st : Spec.S
     (reached : Spec.atTime m (Spec.stickyRcPolicy .bits32) src
       (Spec.start m entry input.args input.rt) n = .inr next)
     (rel : HeapRel tables st.rt.heap s am) {req : Spec.Request .bits32} (wf : req.wellFormed m)
-    (live : LiveArgs st.rt.heap req.args) {args v w' report result ys} (values : TraceRel (SpecValueRel am) args req.args)
+    (typed : req.typed st.rt.heap = true) (live : LiveArgs st.rt.heap req.args) {args v w' report result ys} (values : TraceRel (SpecValueRel am) args req.args)
     (source : src req st.rt.heap st.rt.world = .ok v h' w' report)
     (seen : req.args.mapM (Spec.observe st.rt.heap) = .ok ys)
     (after : next.rt.heap = h' ∧ next.rt.trace = st.rt.trace.push ⟨req.name, ys, result, w', report⟩) :
     ∀ e, tgt req.name args s st.rt.world ≠ .exhausted e := by
-  refine (frugal req st.rt.heap s am args _ wf live rel values).1 _ _ _ _ source ?_
+  refine (frugal req st.rt.heap s am args _ wf typed live rel values).1 _ _ _ _ source ?_
   have fits := (small.2 n next reached).1
   have top : heapBase + floorBytes ≤ wordModulus := by decide
   rw [after.1, after.2, traceBytes_push] at fits

@@ -158,7 +158,7 @@ theorem pow_must_exhaust_on_full_heap {m : Spec.Module} {tables : ClosureTables}
     rcases this with rfl | rfl
     · exact .tagged 2 _
     · exact .tagged y _
-  have reply := related _ _ mem am args 0 wf (rel.args values) rel.1 values
+  have reply := related _ _ mem am args 0 wf (by cases publicIO <;> rfl) (rel.args values) rel.1 values
   rw [meaning, pow_answer (Nat.le_trans (by decide) large)] at reply
   rcases reply with ⟨e, out⟩ | ⟨x, mem', am', ev, _, _, ext, rel', val, _⟩
   · exact ⟨#[{ object := .string s }], mem, am, args, e, rel, values, out⟩

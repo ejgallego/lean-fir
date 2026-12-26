@@ -62,6 +62,9 @@ private theorem onReply {q : Spec.Request .bits32} {rt : Spec.Runtime .bits32}
     (run := scalarTable q.name) (q := q) (h := rt.heap) (w := rt.world) reply
   obtain ⟨ordinary, d, found, actual, _⟩ := wf
   unfold Spec.external
+  refine proceed (noFail_ensure _ _) ?_
+  intro _ _
+  unfold Spec.ask
   rw [ite_eq_right (by simp [ordinary]), source]
   change Checked _ (do
     let x ← Spec.checkedValue v q.result

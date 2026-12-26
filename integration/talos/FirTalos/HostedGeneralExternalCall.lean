@@ -3093,7 +3093,8 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
         | failure why =>
             -- Impossible: `reportPanic` and `Spec.external` on `isPanicCore = true` never throw `.failure`.
             exfalso
-            unfold Spec.external at hExt
+            rw [Spec.external_ask (Spec.external_typed (by rw [hExt]; exact nofun))] at hExt
+            unfold Spec.ask at hExt
             simp only [req, hIsPanic, ↓reduceIte] at hExt
             cases hRep : Spec.reportPanic req st.rt with
             | error e =>
@@ -3193,7 +3194,8 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
         rcases pair with ⟨nextRt, vRet⟩
         -- Unpack `Spec.external` and `Spec.reportPanic`
         have hExtOrig := hExt
-        unfold Spec.external at hExt
+        rw [Spec.external_ask (Spec.external_typed (by rw [hExt]; exact nofun))] at hExt
+        unfold Spec.ask at hExt
         simp only [req, hIsPanic, ↓reduceIte] at hExt
         obtain ⟨rep, hRep, hExt⟩ := bind_success hExt
         have hRepShape : ∃ (v msg : Spec.Value .bits32) (first inst text : Spec.Param)
@@ -3805,9 +3807,19 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
     have hReqArgsRT : concreteReq.args.map ConcreteValue.ofLaneValue = concreteArgs.toArray := by
       change (lanes.toArray.map ConcreteValue.ofLaneValue) = concreteArgs.toArray
       exact concrete_roundtrip concreteArgs
+    -- Lean's typing excludes the call: the source is undefined and the host is not asked.
+    cases hTyped : q.typed st.rt.heap with
+    | false =>
+        have hWrong : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+            (Spec.start mod entry input.args input.rt) (st.n + 2) =
+            .inl (.goesWrong st.rt.trace) := by
+          rw [Spec.atTime, hAt1]
+          exact hInvokeEq _ (Spec.external_untyped hTyped)
+        exact ⟨.sourceFault (st.n + 2) st.rt.trace hWrong rfl⟩
+    | true =>
     -- Case split on the source oracle reply `oracle q st.rt.heap st.rt.world`.
     have hRelReply := ctxExt.oracleRel q st.rt.heap st.store.host.runtime.heap st.am
-      concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ
+      concreteArgs.toArray st.rt.world hQWell hTyped hLive st.heapRel hArgTraceQ
     cases hSrcReply : oracle q st.rt.heap st.rt.world with
     | refuse reason =>
         rw [hSrcReply] at hRelReply
@@ -3832,7 +3844,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
           rw [Spec.atTime, hAt1]
           have hExtErr : Spec.external oracle q st.rt =
               .error (.failure (.externalRefusal callee reason)) := by
-            unfold Spec.external
+            rw [Spec.external_ask hTyped]
+            unfold Spec.ask
             simp [q, hNotPanic, hSrcReply, throw, throwThe, MonadExceptOf.throw,
               Bind.bind, Except.bind, pure, Except.pure]
           exact hInvokeEq _ hExtErr
@@ -3863,7 +3876,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
           rw [Spec.atTime, hAt1]
           have hExtErr : Spec.external oracle q st.rt =
               .error (.failure (.panic message)) := by
-            unfold Spec.external
+            rw [Spec.external_ask hTyped]
+            unfold Spec.ask
             simp [q, hNotPanic, hSrcReply, throw, throwThe, MonadExceptOf.throw,
               Bind.bind, Except.bind, pure, Except.pure]
           exact hInvokeEq _ hExtErr
@@ -3909,7 +3923,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                 exact False.elim (noFail_arrayMapM (noFail_observe st.rt.heap) q.args why hArgsObs)
             | invalid =>
                 have hExtErr : Spec.external oracle q st.rt = .error .invalid := by
-                  unfold Spec.external
+                  rw [Spec.external_ask hTyped]
+                  unfold Spec.ask
                   simp only [q, hNotPanic, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
                     pure, Except.pure]
                   rw [hSrcReply]
@@ -3935,7 +3950,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                 | failure why => exact False.elim (noFail_observe h v why hResObs)
                 | invalid =>
                     have hExtErr : Spec.external oracle q st.rt = .error .invalid := by
-                      unfold Spec.external
+                      rw [Spec.external_ask hTyped]
+                      unfold Spec.ask
                       simp only [q, hNotPanic, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
                         pure, Except.pure]
                       rw [hSrcReply]
@@ -3960,7 +3976,8 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                 let nextSpecRt : Spec.Runtime .bits32 :=
                   ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩
                 have hExtOk : Spec.external oracle q st.rt = .ok (nextSpecRt, v) := by
-                  unfold Spec.external
+                  rw [Spec.external_ask hTyped]
+                  unfold Spec.ask
                   simp only [q, hNotPanic, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
                     pure, Except.pure]
                   rw [hSrcReply]
@@ -4047,7 +4064,7 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                     unfold WithinReserve at hBudget
                     omega
                   exact (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
-                    concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ).1
+                    concreteArgs.toArray st.rt.world hQWell hTyped hLive st.heapRel hArgTraceQ).1
                     v h world report hSrcReply hRoom witness hTgtExh
                 · -- Arm 2: Target oracle `.ok` → `.next`.
                   have hTgtOk' : tgt concreteReq.name (concreteReq.args.map ConcreteValue.ofLaneValue)
@@ -4150,7 +4167,7 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                       have hFrugal := ctxExt.frugalOfGuard hG
                       have hOldB := st.chargeKeep hG hW0
                       have hBound := (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
-                        concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ).2
+                        concreteArgs.toArray st.rt.world hQWell hTyped hLive st.heapRel hArgTraceQ).2
                         v h world report c mem world obs hSrcReply hTgtOk
                       simp only [requestBytes, hArgsObs, q] at hBound
                       change WithinReserve extra mem ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩

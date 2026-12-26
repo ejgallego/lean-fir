@@ -30,7 +30,7 @@ private theorem initial_answer {art : BinaryArtifact}
     {rt : Spec.Runtime .bits32} {roots : Spec.Roots} {o : Spec.OpenSlots}
     {mem : MemoryState} {am : AddrMap} {args : Array ConcreteValue}
     (hosts : Hosts m prims (binaryHeapRel art) other (scalarExternalTarget m))
-    (wf : q.wellFormed m) (typed : q.result = .scalar x.type)
+    (wf : q.wellFormed m) (asks : q.typed rt.heap = true) (typed : q.result = .scalar x.type)
     (scalars : ∀ v ∈ q.args, ∃ x, v = .scalar x)
     (owned : Spec.Ownership m rt (Spec.requestRoots roots q) o)
     (closed : ∀ l, ¬ Spec.Reachable rt.heap q.args l)
@@ -38,7 +38,7 @@ private theorem initial_answer {art : BinaryArtifact}
     (vals : TraceRel (SpecValueRel am) args q.args)
     (target : scalarExternalTarget m q.name args mem rt.world = .ok (lane x) mem rt.world none) :
     ∃ a, other q rt.heap rt.world = .ok (.scalar x) a rt.world none := by
-  have resp := hosts.related q rt.heap mem am args rt.world wf
+  have resp := hosts.related q rt.heap mem am args rt.world wf asks
     (fun l hit => (closed l hit).elim) rel vals
   rw [target] at resp
   cases ok : other q rt.heap rt.world with
@@ -72,7 +72,7 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
     (priv : PrivateScalarImports m) (own : Spec.Ownership m rt roots o)
     (rel : binaryHeapRel art rt.heap mem am)
     (hosts : Hosts m prims (binaryHeapRel art) other (scalarExternalTarget m))
-    (dispatch : Spec.Dispatched m n xs q)
+    (dispatch : Spec.Dispatched m n xs q) (asks : q.typed rt.heap = true)
     (k : Spec.Heap .bits32) (z : Nat) :
     ∃ x : Spec.ScalarValue .bits32,
       scalarPrimitives.meaning q k z = .ok (.scalar x) k z none ∧
@@ -84,7 +84,7 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
     exact own
   have target := scalar_target priv wf (fun l hit => (closed rt.heap l hit).elim)
     rel.choose_spec.1.1 vals (ok rt.heap rt.world)
-  obtain ⟨a, ans⟩ := initial_answer hosts wf tag scalars own' (closed rt.heap) rel vals target
+  obtain ⟨a, ans⟩ := initial_answer hosts wf asks tag scalars own' (closed rt.heap) rel vals target
   exact ⟨y, ok k z, reply_of_same hosts wf (privateScalarImports_request_private priv wf)
     (same rt.heap k) ans⟩
 

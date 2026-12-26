@@ -569,7 +569,7 @@ theorem stringDecEqOracleRel
     {tables : ClosureTables} {m : Spec.Module}
     (requestDomain : StringDecEqRequestDomain m) :
     OracleRel m (HeapRel tables) stringDecEqMeaning stringDecEqTargetOracle := by
-  intro req h mem addrMap tArgs world reqWf live representation related
+  intro req h mem addrMap tArgs world reqWf _ live representation related
   by_cases name : req.name = ``String.decEq
   · obtain ⟨privateIO, shape, args⟩ := requestDomain req reqWf name
     obtain ⟨leftRef, rightRef, argsEq⟩ := args
@@ -943,7 +943,7 @@ private theorem stringReply (name : Name) (args : Array ConcreteValue) (mem : Me
 Refusals for other names and malformed arguments are included. -/
 theorem stringDecEq_frugal {m : Spec.Module} {H : HeapRelation} :
     Frugal m H stringDecEqMeaning stringDecEqTargetOracle := by
-  intro req h mem am args w _ _ _ _
+  intro req h mem am args w _ _ _ _ _
   constructor
   · intro _ _ _ _ _ _ e
     rcases stringReply req.name args mem w with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> intro h <;> cases h
