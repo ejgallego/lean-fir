@@ -411,4 +411,179 @@ theorem Known.or {G H : Maker} {D E : RuntimeOp → Prop} {s : ResidentLinker.St
   rcases inside with inside | inside
   · exact (one plain op inside).mono fun _ _ => .inl
   · exact (two plain op inside).mono fun _ _ => .inr
+
+/-- From the code for several operations, the code for some of them. The other makers make nothing for these. -/
+theorem Resolved.pick {G H : Maker} {D E : RuntimeOp → Prop} {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat} (r : Resolved H E out c ρ)
+    (sub : ∀ op, D op → E op) (made : ∀ op p f, D op → H op p f → G op p f) : Resolved G D out c ρ := fun op inside => by
+  rcases r op (sub op inside) with same | ⟨f, m, rest⟩
+  · exact .inl same
+  · exact .inr ⟨f, made _ _ _ inside m, rest⟩
+
+mutual
+theorem Calls.wider {P : Name → Prop} {V W : RuntimeOp → Prop} : ∀ {p}, Calls P p V → (∀ op, V op → W op) → Calls P p W
+  | [], _, _ => by rw [Calls]; trivial
+  | i :: is, a, sub => by rw [Calls] at a ⊢; exact ⟨CallsOne.wider a.1 sub, Calls.wider a.2 sub⟩
+termination_by p => sizeOf p
+theorem CallsOne.wider {P : Name → Prop} {V W : RuntimeOp → Prop} : ∀ {i}, CallsOne P i V → (∀ op, V op → W op) → CallsOne P i W
+  | i, x, sub => by
+    cases i
+    case call t => cases t <;> rw [CallsOne] at x ⊢ <;> first | exact sub _ x | exact x
+    case block l b => rw [CallsOne] at x ⊢; exact Calls.wider x sub
+    case loop l b => rw [CallsOne] at x ⊢; exact Calls.wider x sub
+    case ifElse a b => rw [CallsOne] at x ⊢; exact ⟨Calls.wider x.1 sub, Calls.wider x.2 sub⟩
+    all_goals (rw [CallsOne] <;> simp)
+termination_by i => sizeOf i
+end
+
+/-! ## A step in parts
+
+Most steps rewrite the calls with a table and add the helpers behind the functions. Some
+run another step first. -/
+
+/-- `Does`, for a part of a step. -/
+def Puts (G : Maker) (op : RuntimeOp) (a b : Array Function) : Prop := ∃ p, Stands G b op p ∧
+  ∀ (i : Nat) f, a[i]? = some f → Cells f → ∃ g, b[i]? = some g ∧ Cells g ∧
+    ∀ (j : Nat) l, f.body[j]? = some (.block l [.call (.runtime op)]) → g.body[j]? = some (.block l p)
+
+theorem Stands.calls {G : Maker} {a : Array Function} {op : RuntimeOp} {p : List Instruction} (h : Stands G a op p) :
+    Calls (fun n => isHelper n = true) p (· = op) := by
+  rcases h with rfl | ⟨f, _, rooted, calls⟩
+  · rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩
+  · exact (calls.imp (fun n e => by rw [e]; exact rooted.helper) _).wider fun _ h => h.elim
+
+theorem Track.puts {G : Maker} {op : RuntimeOp} {a b : Array Function} (t : Track (· = op) a b) : Puts G op a b :=
+  ⟨_, .inl rfl, fun i f at_ cells => by
+    obtain ⟨g, there, link⟩ := t i f at_
+    exact ⟨g, there, (link.cells cells).cells, fun j l block => (link.cells cells).stays j l _ block (by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩)⟩⟩
+
+theorem Puts.next {G : Maker} {op : RuntimeOp} {a b c : Array Function} (h : Puts G op a b) (t : Track (· = op) b c) : Puts G op a c := by
+  obtain ⟨p, stands, blocks⟩ := h
+  refine ⟨p, stands.next t.stay t.names, fun i f at_ cells => ?_⟩
+  obtain ⟨g, there, cells, one⟩ := blocks i f at_ cells
+  obtain ⟨h, there, link⟩ := t i g there
+  exact ⟨h, there, (link.cells cells).cells, fun j l block => (link.cells cells).stays j l _ (one j l block) stands.calls⟩
+
+theorem Puts.first {G : Maker} {op : RuntimeOp} {a b c : Array Function} (t : Track (· = op) a b) (h : Puts G op b c) : Puts G op a c := by
+  obtain ⟨p, stands, blocks⟩ := h
+  refine ⟨p, stands, fun i f at_ cells => ?_⟩
+  obtain ⟨g, there, link⟩ := t i f at_
+  obtain ⟨h, there, cells', one⟩ := blocks i g there (link.cells cells).cells
+  exact ⟨h, there, cells', fun j l block => one j l ((link.cells cells).stays j l _ block (by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩))⟩
+
+/-- A rewriter whose code for the operation stands for it afterwards. -/
+theorem Puts.map {G : Maker} {op : RuntimeOp} {a b : Array Function} {φ : Instruction → Instruction} (w : Rewriter φ)
+    (stands : Stands G b op [φ (.call (.runtime op))]) (rest : Track (· = op) (a.map fun f => { f with body := f.body.map φ }) b) : Puts G op a b := by
+  refine ⟨_, stands, fun i f at_ cells => ?_⟩
+  have mapped : Cells { f with body := f.body.map φ } := ⟨cells.name, fun j mem => by
+    obtain ⟨k, inside, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨l, b, rfl⟩ := cells.blocks k inside
+    exact ⟨l, _, w.block l b⟩⟩
+  obtain ⟨g, there, link⟩ := rest i _ (by rw [Array.getElem?_map, at_]; rfl)
+  refine ⟨g, there, (link.cells mapped).cells, fun j l block => (link.cells mapped).stays j l _ ?_ stands.calls⟩
+  rw [List.getElem?_map, block]
+  exact congrArg some (w.block l _)
+
+theorem Puts.does {G : Maker} {op : RuntimeOp} {s : ResidentLinker.Step} (h : ∀ m, Post (fun out => Puts G op m.functions out.functions) (applyStep false s m)) :
+    Does G op s := fun m out ok =>
+  let ⟨p, stands, blocks⟩ := h m out ok
+  ⟨p, stands, fun i f at_ cells => let ⟨g, there, _, one⟩ := blocks i f at_ cells; ⟨g, there, one⟩⟩
+
+/-- What the table has for an operation comes from an entry. -/
+theorem entry_of {β δ : Type} {op : β → RuntimeOp} {name : β → δ} {n : Nat} {bs : Array β} {o : RuntimeOp} {d : δ}
+    (found : (bs.foldl (fun t b => t.insert (op b) (name b)) (Std.HashMap.emptyWithCapacity n)).get? o = some d) : ∃ b ∈ bs, op b = o ∧ name b = d := by
+  rw [← Array.foldl_toList] at found
+  have key : ∀ (xs : List β) (t : Std.HashMap RuntimeOp δ), (xs.foldl (fun t b => t.insert (op b) (name b)) t).get? o = some d →
+      (∃ b ∈ xs, op b = o ∧ name b = d) ∨ t.get? o = some d := by
+    intro xs
+    induction xs with
+    | nil => intro t h; exact .inr h
+    | cons x xs ih =>
+      intro t h
+      rcases ih _ h with ⟨b, mem, eq⟩ | h
+      · exact .inl ⟨b, by simp [mem], eq⟩
+      · simp only [Std.HashMap.get?_eq_getElem?] at h ⊢
+        rw [Std.HashMap.getElem?_insert] at h
+        split at h
+        · next same => exact .inl ⟨x, by simp, beq_iff_eq.mp same, Option.some.inj h⟩
+        · exact .inr h
+  rcases key _ _ found with ⟨b, mem, eq⟩ | h
+  · exact ⟨b, by simpa using mem, eq⟩
+  · simp at h
+
+/-- A loop that adds one function for each entry. -/
+theorem loop_adds {ε β : Type} (fn : β → Function) {φ : β → Array Function → Except ε (ForInStep (Array Function))}
+    (each : ∀ x a, Post (fun r => r = .yield (a.push (fn x))) (φ x a)) {xs : Array β} {a b : Array Function} (ok : forIn xs a φ = .ok b) : b = a ++ xs.map fn := by
+  rw [← Array.toArray_toList (xs := xs)] at ok ⊢
+  simp only [List.forIn_toArray] at ok
+  revert a
+  induction xs.toList with
+  | nil => intro a ok; cases ok; simp
+  | cons x xs ih =>
+    intro a ok
+    rw [List.forIn_cons] at ok
+    obtain ⟨r, first, ok⟩ := bind_ok ok
+    cases each _ _ _ first
+    rw [ih ok]
+    apply Array.toList_inj.mp
+    simp
+
+section
+open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+mutual
+/-- Code without calls has no tail call. -/
+theorem silent_open {f : Function} : ∀ {p : List Instruction}, Calls (fun _ => False) p → containsDirectSelfTailCall f p = false
+  | p, h => by
+    rw [containsDirectSelfTailCall.eq_def]
+    split
+    · simp only [Calls, CallsOne, false_and] at h
+    · simp only [Calls, CallsOne, false_and] at h
+    · next i is _ _ =>
+      rw [Calls] at h
+      rw [silent_openOne h.1, silent_open h.2]; rfl
+    · rfl
+termination_by p => sizeOf p
+theorem silent_openOne {f : Function} : ∀ {i : Instruction}, CallsOne (fun _ => False) i → instructionContainsDirectSelfTailCall f i = false
+  | i, h => by
+    cases i with
+    | block l b => rw [CallsOne] at h; simp [instructionContainsDirectSelfTailCall, silent_open h]
+    | loop l b => rw [CallsOne] at h; simp [instructionContainsDirectSelfTailCall, silent_open h]
+    | ifElse a b => rw [CallsOne] at h; simp [instructionContainsDirectSelfTailCall, silent_open h.1, silent_open h.2]
+    | _ => simp [instructionContainsDirectSelfTailCall]
+termination_by i => sizeOf i
+end
+end
+
+/-! ## Names with a number -/
+
+/-- The name starts with `pre`. -/
+def Under (pre : String) : Name → Bool
+  | .str .anonymous s => pre.toList.isPrefixOf s.toList
+  | _ => false
+
+theorem under_numbered (pre : String) (k : Nat) : Under pre (Name.mkSimple (toString pre ++ toString k)) = true := by
+  show pre.toList.isPrefixOf (String.toList (pre ++ toString k)) = true
+  rw [List.isPrefixOf_iff_prefix, String.toList_append]
+  exact ⟨_, rfl⟩
+
+theorem Under.helper {pre : String} {n : Name} (h : Under pre n = true) (start : "fir_".toList.isPrefixOf pre.toList = true)
+    (none : ((ResidentNumeric.externalDeclarations.map ResidentNumeric.externalName).all fun n => !Under pre n) = true) : isHelper n = true := by
+  unfold Under at h
+  split at h
+  · next s =>
+    unfold isHelper
+    rw [Bool.and_eq_true]
+    refine ⟨List.isPrefixOf_iff_prefix.mpr ((List.isPrefixOf_iff_prefix.mp start).trans (List.isPrefixOf_iff_prefix.mp h)), ?_⟩
+    rw [Bool.not_eq_true', Bool.eq_false_iff]
+    intro mem
+    have := Array.all_eq_true_iff_forall_mem.mp none _ (by simpa using mem)
+    simp only [Under, h] at this; cases this
+  · cases h
+
+theorem Under.free {pre : String} {n : Name} (h : Under pre n = true) (rewind : Under pre ResidentAllocator.rewindName = false)
+    (append : Under pre ResidentPanicReport.appendBoundsName = false) (bounds : (ResidentArray.boundsFunctions.all fun h => !Under pre h.name) = true) : Free n := by
+  refine ⟨fun e => ?_, fun e => ?_, fun k mem e => ?_⟩
+  · rw [e, rewind] at h; cases h
+  · rw [e, append] at h; cases h
+  · have := Array.all_eq_true_iff_forall_mem.mp bounds k mem
+    rw [e, h] at this; cases this
 end FirTalos.Binary.HelperStays
