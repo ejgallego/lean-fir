@@ -11,7 +11,8 @@ tag := "evaluation-findings"
 %%%
 
 This chapter defines acceptance checks and records measured empirical
-observations from evaluating Verso Blueprint (`vbp`, pinned at `4177c199c670`)
+observations from evaluating Verso Blueprint (`vbp`, bumped from `4177c199c670`
+to `0721e601b2d6`, with `verso-cast` `c71d3c6c` and `lean_vir` `f40862f2`)
 on FIR v2's 152-node `autoDeps := true` compiler graph under Lean `v4.37.1`
 (synced at commit `9ac8611ab`).
 
@@ -96,12 +97,56 @@ actionable findings for the `verso-blueprint` team:
    Lean/Lake, profile `blueprint_render_model%` scaling on large transitive
    environments, and document explicit `verso.blueprint.policies` configuration.
 5. *Rendered manifest & single-page HTML size scaling:*
-   `blueprint-manifest.json` alone reaches 26.5 MiB (28% of the 94.2 MiB site)
+   `blueprint-manifest.json` alone reaches 26.5 MiB (28% of the 94.5 MiB site)
    and the Track C section page reaches 14.0 MiB due to inlined preview HTML
    and per-node requirement payloads across 772 previews. *Recommendation:*
    consider splitting per-node preview/requirement data or deduplicating
    repeated subject metadata in `blueprint-manifest.json` so large compiler
    blueprints stay fast to load in browsers and GitHub Pages.
+
+# Pin bump delta: `4177c199c` (`#696`) → `0721e601b` (`#723`)
+
+Bumping `VersoBlueprint` 26 commits forward (updating `verso-cast` to
+`c71d3c6c` and `lean_vir` to `f40862f2` with zero `FirBlueprint` API changes)
+produced measurable improvements on the exact same 152-node `9ac8611ab` graph:
+
+:::table +header
+*
+  * Metric / Finding
+  * `4177c199c` (`#696`)
+  * `0721e601b` (`#723`)
+  * Delta / status
+*
+  * Warm `vbp build` (`FirBlueprintMain.lean`)
+  * 367 s (6m 07s)
+  * 153 s (2m 33s)
+  * *2.4× faster* (-58%; `#711` + `#712` typed `RenderModel`)
+*
+  * `UnifiedFrontier.lean` chapter rebuild
+  * ~2 min+ (heavy warning spam)
+  * 25 s
+  * Fast & clean (`0` missing-docstring, `0` module warnings)
+*
+  * `make blueprint-targets`
+  * 20 s
+  * 15 s
+  * PASS (axiom audit + unit tests + `V2Contract.lean`)
+*
+  * Missing-docstring warnings (`#710`)
+  * Dozens across `UnifiedFrontier` / `ProofScope`
+  * 0
+  * *Fixed* by `#710`
+*
+  * Site & manifest sizes (`check-site.py`)
+  * 585 files / 218 HTML / 94.2 MiB; manifest 26.5 MiB (27,737,931 B); Track C HTML 14.0 MiB
+  * 587 files / 220 HTML / 94.5 MiB; manifest 26.5 MiB (27,737,937 B); Track C HTML 14.0 MiB; 0 errors
+  * +2 HTML / +4 targets / +0.35 MB (VIR 26 + `#713` card links); manifest unchanged (+6 B)
+*
+  * Findings #1–#5 status
+  * #1–#5 all open
+  * #4 largely improved (`#710`/`#711`/`#712`); #1, #2, #3, #5 remain open
+  * Implicit `verso.blueprint.policies` warning still emitted once; minor new upstream docstring linter replay from `VersoBlueprint/SourcePayload.lean`
+:::
 
 # BP-FIR-01. Clean build and source snapshots
 
