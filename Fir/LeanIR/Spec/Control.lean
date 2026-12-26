@@ -1,4 +1,5 @@
 import Fir.LeanIR.Spec.Instructions
+import Fir.LeanIR.Spec.Closure
 
 /-! Control transfers can carry open slots. Binding maps are checked on both
 lexical scopes, including the saved caller. Jumps use the environment that
@@ -64,6 +65,25 @@ inductive ControlRule (m : Module) (base : List Location) (rt : Runtime a) (γ �
       Rebind m base (atCut m (.ret v mode) (.bind sc x t k :: fr) γ base) o
         (.code (boundScope sc x w) k) fr δ →
       ControlRule m base rt γ δ o (.ret v mode) (.bind sc x t k :: fr)
+  /-- Applying a local value suspends the body, as a call does. -/
+  | applyTo {d : LCNF.LetDecl .impure} {sc x args t k fn vs fr : _} :
+      d.value = .fvar x args → ImpureType.ofExpr? d.type = some t →
+      Operand γ sc x fn → Operands γ sc args vs →
+      Rebind m base (codeRoots m fr γ base) o (.apply fn vs) (.bind sc d.fvarId t k :: fr) δ →
+      ControlRule m base rt γ δ o (.code sc (.let d k)) fr
+  /-- The application itself. The cut stays: closure and arguments belong to
+  the control. Loans of the saved frames need an owned share there, because
+  the applied cell may be freed. -/
+  | apply {fn xs fr : _} :
+      δ = γ → o = noSlots → xs.isEmpty = false → ApplyShape m rt.heap fn xs →
+      ReferenceFields rt.heap →
+      (∀ i ∈ (savedRoots m fr (locals γ base)).borrowed,
+        i ∈ (savedRoots m fr (locals γ base)).owned) →
+      ControlRule m base rt γ δ o (.apply fn xs) fr
+  /-- An owned result meets the arguments left over by an excess application. -/
+  | reapply {v xs fr : _} :
+      Rebind m base (atCut m (.ret v .owned) (.apply xs :: fr) γ base) o (.apply v xs) fr δ →
+      ControlRule m base rt γ δ o (.ret v .owned) (.apply xs :: fr)
 
 private theorem control_progress {target : Control a} {fs : List (Frame a)}
     (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
@@ -114,6 +134,16 @@ theorem ControlRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m or
   | resume checked plan =>
     refine control_progress wf adm ok plan ?_ ⟨rfl,plan.move.shares⟩
     simp only [advance,continueLet,bind,Except.bind,checked]; rfl
+  | applyTo rhs ty op args plan =>
+    refine control_progress wf adm ok plan ?_
+      ⟨rfl,fun _ i => .inl (congrFun plan.move.shares i).symm,fun obj eq => ?_⟩
+    · simp [advance,runCode,evalLet,ty,need,rhs,op.lookup,args.1,bind,Except.bind]; rfl
+    · have e : rt.heap = rt.heap.push {object := obj} := eq
+      have := congrArg Array.size e; simp at this
+  | apply same open_ ne shape refs backed =>
+    subst same; subst open_
+    exact apply_progress wf adm ok ne shape refs backed
+  | reapply plan => exact control_progress wf adm ok plan rfl ⟨rfl,plan.move.shares⟩
 
 theorem Roots.add_live {r : Roots} {v : Value a} {b : Bool} {i : Nat}
     (pt : pointsTo v i) : i ∈ (r.add v b).owned ++ (r.add v b).borrowed := by

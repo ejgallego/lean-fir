@@ -173,6 +173,21 @@ inductive DataRule (m : Module) (base : List Location) (rt : Runtime a) (fr : Li
       (codeRoots m fr γ base).owned.Perm (vs.toList.filterMap Value.loc? ++ frame.owned) →
       (codeRoots m fr δ base).owned.Perm (tokens (freshValue rt.heap) ++ frame.owned) →
       DataRule m base rt fr sc γ δ (.let d k)
+  /-- A partial application. The captures move into the new closure; their
+  binding to the first parameters is the test the machine runs. -/
+  | pap {d : LCNF.LetDecl .impure} {k f args vs decl env t : _} :
+      d.value = .pap f args → ImpureType.ofExpr? d.type = some t →
+      checkedValue (freshValue rt.heap) t = .ok (freshValue rt.heap) →
+      m.program.findDecl? f = some decl → boxedABI decl = true →
+      (m.metaOf f).boxedABI = true → args.size < decl.params.size →
+      Operands γ sc args vs →
+      bindParams [] (decl.params.extract 0 args.size) vs = .ok env →
+      Destination m base (rt.heap.push {object := .closure f decl.params.size vs})
+        (boundScope sc d.fvarId (freshValue rt.heap)) fr δ →
+      (frame : Roots) →
+      (codeRoots m fr γ base).owned.Perm (vs.toList.filterMap Value.loc? ++ frame.owned) →
+      (codeRoots m fr δ base).owned.Perm (tokens (freshValue rt.heap) ++ frame.owned) →
+      DataRule m base rt fr sc γ δ (.let d k)
   | project {d : LCNF.LetDecl .impure} {k x idx i c obj v t : _} :
       d.value = .oproj idx x → ImpureType.ofExpr? d.type = some t →
       Operand γ sc x (.object (.heap i)) → rt.heap[i]? = some c → c.object = .ctor obj →
@@ -283,6 +298,36 @@ theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
         subst obj'
         exact ⟨fresh_layout ref fits ((arg_count read).trans size) fields,fun _ => rfl,frame.shares,
           fieldShares used,tokenShares created⟩
+  | @pap d k f args vs decl env t rhs ty val find abi flag under read bound dest frame used
+      created =>
+    let obj : HeapObject a := .closure f decl.params.size vs
+    let h := rt.heap.push {object := obj}
+    have size := arg_count read
+    have owf : ObjectWF m obj :=
+      ⟨decl,find,abi,flag,rfl,size ▸ under,env,size ▸ bound⟩
+    have post : Maintained m h noSlots (codeRoots m fr δ base).shares := by
+      rw [tokenShares created]
+      refine Maintained.alloc (r := frame.shares) ?_ owf (fun _ => rfl)
+      rw [show obj.fields.toList = vs.toList from rfl,← fieldShares used]
+      exact ok.heap.maintained
+    have rights := post.rights fun i mem => (dest.sponsors i mem).live (.refl _) post
+    let out : State a := ⟨.code (boundScope sc d.fvarId (freshValue rt.heap)) k,
+      fr,{rt with heap := h}⟩
+    refine progress_more (next := out) wf adm ok (codeStep ?_) (dest.aligned k)
+      ?_ rights
+    · simp [runCode,evalLet,rhs,ty,find,abi,flag,under,read.1,bound,need,ensure,bind,
+        Except.bind,pure,Except.pure,alloc,continueLet]
+      rw [show (Value.object (.heap rt.heap.size) : Value a) = freshValue rt.heap from rfl,val]
+      rfl
+    · refine ⟨rfl,fun eq => ?_,fun obj' eq => ?_⟩
+      · have e : rt.heap.push {object := obj} = rt.heap := eq
+        have := congrArg Array.size e
+        simp at this
+      · have e : rt.heap.push {object := obj} = rt.heap.push {object := obj'} := eq
+        have := congrArg (fun xs => xs[rt.heap.size]?) e
+        simp at this
+        subst obj'
+        exact ⟨owf,fun _ => rfl,frame.shares,fieldShares used,tokenShares created⟩
   | @project d k x idx i c obj v t rhs ty op old shape field checked align move loans =>
     have lc : c.live := by
       obtain ⟨_,e,live⟩ := ok.live op.live (i := i) rfl
