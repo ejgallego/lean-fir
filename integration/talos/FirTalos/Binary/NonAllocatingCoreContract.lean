@@ -992,23 +992,20 @@ private theorem helperAt_of_moved_still {linked : Fir.Wasm.Module} {ρ : Nat →
     HelperAt linked f i :=
   ⟨h, hAt, moved_same_of_still hMoved hStill⟩
 
-/-- Reusable 11-op bridge from `Resolved NonAllocatingRecycledMaker NonAllocatingOps`
-(from `link_nonAllocating_recycled`, or picked via `Resolved.pick` from a combined
-15-op `Resolved` including Astra's `AllocOpsPlaced`) directly into `RuntimeOperations.CoreOpSpec`! -/
-theorem coreOpSpec_of_nonAllocating_hit
+/-- A resolved non-allocating operation at its actual import index provides
+the installed code specification. Inline tag reads use the local bounds
+of the functions in the same linker input. -/
+theorem coreOpSpec_of_nonAllocating_hit_at
     {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
-    {c : Code} {ρ : Nat → Nat} {j l : Nat} {srcImp : Fir.Wasm.Import}
+    {before : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat} {j l : Nat}
     {op : RuntimeOp} {q : Wasm.Program}
     (d : Decoded art.linked art.bytes rows decoded)
-    (rt : RuntimeOnly art.source)
     (resolved : Resolved NonAllocatingRecycledMaker NonAllocatingOps art.linked c ρ)
-    (hit : (FirTalos.Linker.table (prepare art.source) art.linked c ρ).code j l q)
-    (hSrc : art.source.imports[l]? = some srcImp)
-    (hKey : srcImp.key = .runtime op)
+    (hit : (FirTalos.Linker.table before art.linked c ρ).code j l q)
+    (hTarget : FirTalos.callIndex? before (.runtime op) = some l)
     (hOp : NonAllocatingOps op)
-    (hGetTagClean : FirTalos.Linker.GetTagCallersClean (prepare art.source)) :
-    CoreOpSpec art ((FirTalos.Linker.table (prepare art.source) art.linked c ρ).shape j) op q := by
-  have hTarget := prepare_runtime_callIndex_of_hit rt hit hSrc hKey hOp
+    (hGetTagClean : FirTalos.Linker.GetTagCallersClean before) :
+    CoreOpSpec art ((FirTalos.Linker.table before art.linked c ρ).shape j) op q := by
   have r : Rows art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rows) :=
     decoded_rows d
   have singleHit : ∀ {G : Maker} {D : RuntimeOp → Prop},
@@ -1221,6 +1218,24 @@ theorem coreOpSpec_of_nonAllocating_hit
     cases hEq
     exact CoreOpSpec.dec hFn (helperAt_of_moved_still hAt hMov (decrement_still hFn))
 
+/-- The prepared-source specialization obtains its target index from the
+runtime-only import hit, then reuses the general before-module theorem. -/
+theorem coreOpSpec_of_nonAllocating_hit
+    {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {c : Code} {ρ : Nat → Nat} {j l : Nat} {srcImp : Fir.Wasm.Import}
+    {op : RuntimeOp} {q : Wasm.Program}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (rt : RuntimeOnly art.source)
+    (resolved : Resolved NonAllocatingRecycledMaker NonAllocatingOps art.linked c ρ)
+    (hit : (FirTalos.Linker.table (prepare art.source) art.linked c ρ).code j l q)
+    (hSrc : art.source.imports[l]? = some srcImp)
+    (hKey : srcImp.key = .runtime op)
+    (hOp : NonAllocatingOps op)
+    (hGetTagClean : FirTalos.Linker.GetTagCallersClean (prepare art.source)) :
+    CoreOpSpec art ((FirTalos.Linker.table (prepare art.source) art.linked c ρ).shape j) op q := by
+  have hTarget := prepare_runtime_callIndex_of_hit rt hit hSrc hKey hOp
+  exact coreOpSpec_of_nonAllocating_hit_at d resolved hit hTarget hOp hGetTagClean
+
 end CoreOpSpecBridge
 
 /-! ## 4. Unconditional 3-clause `MeetsContract binaryModel` for non-allocating core ops -/
@@ -1309,7 +1324,7 @@ theorem binaryMeetsContract_regular_nonAllocating
       rw [hKey] at hKey'
       cases hKey'
       exact coreOpSpec_of_nonAllocating_hit hDec rt resolved hit hSrc hKey hNonAlloc
-        (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt unchanged)
+        (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt)
 
 /-- Specialization of `binaryMeetsContract_regular_nonAllocating` discharging `unchanged`
 from `NoCheckedDec` on `artifact.artifact.source.functions`. -/

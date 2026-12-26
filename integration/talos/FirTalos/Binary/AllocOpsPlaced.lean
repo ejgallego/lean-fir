@@ -1,3 +1,5 @@
+import FirTalos.Binary.DecrementHeadroom
+import FirTalos.Binary.DecrementHeadroomOperations
 import FirTalos.Binary.CoreHelperStays
 import FirTalos.Binary.NonAllocatingCoreContract
 
@@ -12,8 +14,12 @@ carries two immediate arguments and uses both closure tables.
 `binaryMeetsContract_regular_placed` derives one layout and all installed
 operation specifications for the union of `NonAllocatingOps` and
 `AllocatingOps`. Successful linking establishes scratch-local disjointness
-at inline tag calls. The restrictions on the entry, initializers and
-checked decrement specialization remain.
+at inline tag calls.
+
+`binary_regular_placed_front` uses the actual import indices after decrement
+specialization and the optional second tail pass. It gives headroom for
+all regular entries and composes with the nonvoid refinement bridge.
+The prepared-source theorem remains available with its original signature.
 -/
 
 set_option autoImplicit false
@@ -1519,49 +1525,6 @@ namespace FirTalos.Linking
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirTalos.Renaming
 
-private theorem source_runtime_index_of_import
-    {m : Fir.Wasm.Module} {l : Nat} {imp : Fir.Wasm.Import} {op : RuntimeOp}
-    (valid : Fir.Wasm.validateModule m = .ok ())
-    (found : m.imports[l]? = some imp) (key : imp.key = .runtime op) :
-    FirTalos.callIndex? m (.runtime op) = some l := by
-  have lt : l < m.imports.size := (Array.getElem?_eq_some_iff.mp found).1
-  have impAt : m.imports[l] = imp := (Array.getElem?_eq_some_iff.mp found).2
-  obtain ⟨_, _, _, keys, _, _⟩ :=
-    (FirTalos.Renaming.imports_iff m).mp ((FirTalos.Renaming.valid_shape valid).2.1)
-  have lookup : m.imports.findIdx? (fun sourceImport => sourceImport.operation? == some op) = some l := by
-    rw [Array.findIdx?_eq_some_iff_getElem]
-    refine ⟨lt, ?_, ?_⟩
-    · have operation : imp.operation? = some op := by
-        cases hKey : imp.key with
-        | runtime actual =>
-            have actualEq : actual = op := by simpa [hKey] using key
-            subst actual
-            simp [Fir.Wasm.Import.operation?, hKey]
-        | external name => simp [hKey] at key
-      simp [impAt, operation]
-    · intro j jlt same
-      have operation : m.imports[j].operation? = some op := beq_iff_eq.mp same
-      have jArrayLt : j < m.imports.size := by omega
-      have keyJ : m.imports[j].key = .runtime op := by
-        cases hKey : (m.imports[j]'jArrayLt).key with
-        | runtime actual =>
-            have actualEq : actual = op := by simpa [Fir.Wasm.Import.operation?, hKey] using operation
-            subst actual
-            rfl
-        | external name => simp [Fir.Wasm.Import.operation?, hKey] at operation
-      have jList : j < m.imports.toList.length := by simpa using jArrayLt
-      have lList : l < m.imports.toList.length := by simpa using lt
-      have jKeys : j < (m.imports.toList.map (·.key)).length := by simpa using jList
-      have lKeys : l < (m.imports.toList.map (·.key)).length := by simpa using lList
-      have keyEq : (m.imports.toList.map (·.key))[j]'jKeys =
-          (m.imports.toList.map (·.key))[l]'lKeys := by
-        simp only [List.getElem_map]
-        change (m.imports[j]'jArrayLt).key = (m.imports[l]'lt).key
-        rw [keyJ, impAt, key]
-      have eq := (List.nodup_iff_eq_of_getElem_eq.mp keys) j l jKeys lKeys keyEq
-      omega
-  simpa only [FirTalos.callIndex?, FirTalos.findImportTarget?] using lookup
-
 /-- Import slots survive preparation, including the renaming of a closure target. -/
 theorem compiled_prepared_runtime_import_index
     {p : Fir.LeanIR.ImpureProgram} {entries : Array Name}
@@ -1575,7 +1538,7 @@ theorem compiled_prepared_runtime_import_index
   have sourceValid : Fir.Wasm.validateModule art.source = .ok () :=
     Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success
       (Fir.Compiler.Contract.compileBinaryArtifact_source compiled)
-  have original := source_runtime_index_of_import sourceValid found key
+  have original := Headroom.source_runtime_index_of_import sourceValid found key
   obtain ⟨m, lower, _, separate⟩ := FirTalos.Renaming.compiled_separate compiled
   have same : m = art.source := Except.ok.inj
     (lower.symm.trans (Fir.Compiler.Contract.compileBinaryArtifact_source compiled))
@@ -1604,19 +1567,18 @@ private theorem helperAt_of_allocating {art : BinaryArtifact} {ρ : Nat → Nat}
 
 /-- The four installed allocation cases of the polymorphic dispatcher. The
 partial application row must preserve the actual constants supplied to the helper. -/
-theorem allocating_coreOpSpec
+theorem allocating_coreOpSpec_at
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
-    {art : BinaryArtifact} {srcImp : Fir.Wasm.Import}
+    {art : BinaryArtifact} {before : Fir.Wasm.Module}
     {c : Linker.Code} {ρ : Nat → Nat} {op : RuntimeOp}
     {j k : Nat} {q : Wasm.Program} {z : Shape}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (resolved : Resolved (AllocatingMaker (prepare art.source)) AllocatingOps art.linked c ρ)
     (one : AllocatingOps op)
-    (found : art.source.imports[k]? = some srcImp) (key : srcImp.key = .runtime op)
-    (hit : (Linker.table (prepare art.source) art.linked c ρ).code j k q) :
+    (target : FirTalos.callIndex? before (.runtime (renOp (reference art.source) op)) = some k)
+    (hit : (Linker.table before art.linked c ρ).code j k q) :
     CoreOpSpec art z op q := by
   obtain ⟨rows, decoded, d⟩ := FirTalos.Binary.BinaryModel.compileBinaryArtifact_decodes compiled
-  have target := compiled_prepared_runtime_import_index compiled found key
   have r := decoded_rows d
   rcases one with direct | ⟨fn, arity, fixed, fields, result, rfl⟩
   · have unrenamed : renOp (reference art.source) op = op := by
@@ -1630,7 +1592,7 @@ theorem allocating_coreOpSpec
     · exact .allocCtor emit helper
     · exact .literal emit helper
     · exact .box spec helper
-  · change FirTalos.callIndex? (prepare art.source)
+  · change FirTalos.callIndex? before
       (.runtime (.partialApply (reference art.source fn) arity fixed fields result)) = some k at target
     obtain ⟨i, f, h, tid, ar, rfl, made, at_, moved⟩ :=
       operation_hit_partialApply r d.closed resolved.papAlloc
@@ -1650,6 +1612,21 @@ theorem allocating_coreOpSpec
     obtain ⟨targets, descriptors⟩ := compiled_prepared_tables_nodup compiled
     exact .partialApply (index_lookup targets dispatch) fits
       (index_lookup descriptors descriptor) descriptor emit helper
+
+/-- Before specialization the prepared import index suffices. -/
+theorem allocating_coreOpSpec
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {srcImp : Fir.Wasm.Import}
+    {c : Linker.Code} {ρ : Nat → Nat} {op : RuntimeOp}
+    {j k : Nat} {q : Wasm.Program} {z : Shape}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (resolved : Resolved (AllocatingMaker (prepare art.source)) AllocatingOps art.linked c ρ)
+    (one : AllocatingOps op)
+    (found : art.source.imports[k]? = some srcImp) (key : srcImp.key = .runtime op)
+    (hit : (Linker.table (prepare art.source) art.linked c ρ).code j k q) :
+    CoreOpSpec art z op q :=
+  allocating_coreOpSpec_at compiled resolved one
+    (compiled_prepared_runtime_import_index compiled found key) hit
 
 end FirTalos.Linking
 
@@ -1829,7 +1806,193 @@ theorem binaryMeetsContract_regular_placed
   cases key'
   rcases one with plain | allocating
   · exact coreOpSpec_of_nonAllocating_hit hDec rt non hit found key plain
-      (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt unchanged)
+      (FirTalos.Linker.getTagCallersClean_of_compiled ok empty rt)
   · exact allocating_coreOpSpec ok alloc allocating found key hit
+
+open Fir.Wasm.Emit.ResidentAllocator (setFrontierName)
+open FirTalos.Binary.RuntimeDecrementBridge FirTalos.DecrementPass
+open FirTalos.HostedSteps FirTalos.HostedTrace
+open Headroom
+
+private theorem front_clean {m : Fir.Wasm.Module} {policy : ResidentLinker.Policy}
+    {rewritten : Bool} (runtime : RuntimeOnly m)
+    (sep : Renaming.Separate m (reference m)) (valid : Fir.Wasm.validateModule m = .ok ())
+    (clean : Linker.GetTagCallersClean (prepare m)) :
+    Linker.GetTagCallersClean (postBefore policy m rewritten) := by
+  have base : Renaming.renMod (srcFrontBase policy m) (reference m) =
+      srcFrontBase policy (prepare m) := by
+    rw [Renaming.prepare_eq]
+    unfold srcFrontBase
+    split
+    · exact (specializeCheckedDecrements_renMod runtime sep valid).symm
+    · rfl
+  have first : Linker.GetTagCallersClean (srcFrontBase policy (prepare m)) := by
+    unfold srcFrontBase
+    split
+    · exact Linker.getTagCallersClean_afterSpecialize clean
+    · exact clean
+  unfold postBefore
+  rw [base]
+  cases rewritten
+  · exact first
+  · exact Linker.getTagCallersClean_afterTailCall first
+
+private theorem placed_front_falls {m p : Fir.Wasm.Module} {policy : ResidentLinker.Policy}
+    {code : Linker.Code} (rtP : RuntimeOnly p) (runtime : RuntimeOnly m)
+    (sep : Renaming.Separate m (reference m)) (valid : Fir.Wasm.validateModule m = .ok ())
+    (ops : ∀ i ∈ m.imports, ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op))
+    (falls : ∀ op, NonAllocatingOps op ∨ AllocatingOps op →
+      Falls (code (.runtime op)) ∧ code (.runtime op) ≠ []) :
+    ∀ op, (∃ i ∈ (Linker.frontUserBase policy p (prepare m)).imports, i.key = .runtime op) →
+      Falls (code (.runtime op)) ∧ code (.runtime op) ≠ [] := by
+  have ok : Fir.Wasm.validateModule (prepare m) = .ok () := by
+    rw [Renaming.prepare_eq]
+    exact Renaming.valid_ren sep valid
+  rw [frontUserBase_of_runtimeOnly rtP]
+  rintro op ⟨i, mem, key⟩
+  obtain ⟨j, old, key'⟩ := postSource_runtime_import_sub (policy := policy) (rewritten := false)
+    (Linker.prepare_runtimeOnly runtime) ok mem key
+  obtain ⟨op', eq, one⟩ := prepare_placed_ops ops j old
+  rw [key'] at eq
+  cases eq
+  exact falls op one
+
+/-- The placed code implements the surviving imports at their new indices.
+The source operations and the renamed operations agree on the closure tables
+even if the decrement pass has dropped an import. -/
+theorem placed_front_operations
+    {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {policy : ResidentLinker.Policy} {code : Linker.Code} {ρ : Nat → Nat}
+    {tgt : TargetOracle}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (empty : art.source.initializers = #[])
+    (runtime : RuntimeOnly art.source)
+    (ops : ∀ i ∈ art.source.imports, ∃ op, i.key = .runtime op ∧
+      (NonAllocatingOps op ∨ AllocatingOps op))
+    (non : Resolved NonAllocatingRecycledMaker NonAllocatingOps art.linked code ρ)
+    (alloc : Resolved (AllocatingMaker (prepare art.source)) AllocatingOps art.linked code ρ)
+    (validBase : Fir.Wasm.validateModule (srcFrontBase policy art.source) = .ok ())
+    (rewritten : Bool) (hosted : HostedArtifact) (hosts : FirTalos.Concrete.ResolvedHosts)
+    (same : hosted.symbolic = postSource policy art.source rewritten)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (rows : List Wasm.Function) (decoded : Wasm.Module)
+    (dec : Decoded art.linked art.bytes rows decoded) (init : TargetInit) :
+    let before := postBefore policy art.source rewritten
+    ResidentOperationsAt before art hosted code ρ rows hosts tgt init ∧
+      RoomOperationsAt before art hosted code ρ rows hosts init := by
+  intro before
+  have valid := Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success
+    (compileBinaryArtifact_source compiled)
+  obtain ⟨low, hLow, _, sep⟩ := Renaming.compiled_separate compiled
+  have eq : low = art.source := Except.ok.inj (hLow.symm.trans (compileBinaryArtifact_source compiled))
+  subst low
+  have clean : Linker.GetTagCallersClean before := front_clean runtime sep valid
+    (Linker.getTagCallersClean_of_compiled compiled empty runtime)
+  have installed : ∀ j l srcImp op q,
+      (Linker.table before art.linked code ρ).code j l q →
+      hosted.symbolic.imports[l]? = some srcImp → srcImp.key = .runtime op →
+      CoreOpSpec art ((Linker.table before art.linked code ρ).shape j) op q := by
+    intro j l imp op q hit found key
+    rw [same] at found
+    obtain ⟨i, mem, old⟩ := postSource_runtime_import_sub runtime valid
+      (Array.mem_of_getElem? found) key
+    obtain ⟨op', eq, one⟩ := ops i mem
+    rw [old] at eq
+    cases eq
+    have target := postBefore_runtime_import_index runtime sep valid validBase found key
+    rcases one with plain | allocating
+    · have fixed : Renaming.renOp (reference art.source) op = op :=
+        nonAllocating_operation_fixed _ plain
+      rw [fixed] at target
+      exact coreOpSpec_of_nonAllocating_hit_at dec non hit target plain clean
+    · exact allocating_coreOpSpec_at compiled alloc allocating target hit
+  have rt : RuntimeOnly hosted.symbolic := by rw [same]; exact postSource_runtimeOnly runtime
+  have ok := valid_of_adapt hosted.adaptedFromSource
+  have separate : Renaming.Separate hosted.symbolic (reference art.source) := by
+    rw [same]
+    exact postSource_separate runtime sep valid
+  have metadata := postSource_metadata (policy := policy) (m := art.source) (rewritten := rewritten)
+  rw [← same] at metadata
+  have names := congrArg Array.toList metadata.1
+  simp only [Array.toList_map] at names
+  have exports := Binary.CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ compiled
+  have setter : setFrontierName ∈ art.linked.exports := by
+    rw [exports.2.2.1]
+    simp [ResidentLinker.allocatorExports]
+  exact ⟨residentOperationsAt_of_core dec rt resolved ok names metadata.2.1 metadata.2.2
+      separate setter (compiled_ships compiled) installed,
+    roomOperationsAt_of_core dec rt resolved ok names metadata.2.1 metadata.2.2
+      separate setter (compiled_ships compiled) installed⟩
+
+/-- Placement establishes headroom for every regular result signature after
+decrement specialization. Refinement uses the nonempty result premise of
+`binaryArtifactRefines_regular_runtime_front`. Both conclusions use the same
+installed operations. -/
+theorem binary_regular_placed_front
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (empty : artifact.artifact.source.initializers = #[])
+    (ops : ∀ i ∈ artifact.artifact.source.imports,
+      ∃ op, i.key = .runtime op ∧ (NonAllocatingOps op ∨ AllocatingOps op))
+    (regular : (mod.metaOf entry).initClass = .regular) :
+    let art := artifact.artifact
+    let policy := Linker.artifactFrontPolicy art entries
+    let srcBase := srcFrontBase policy art.source
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    (∃ aBase, FirTalos.adapt srcBase Fir.Wasm.Symbol.spelling = .ok aBase) →
+    (∀ rewritten : Bool,
+      ∃ a, FirTalos.adapt (postSource policy art.source rewritten) Fir.Wasm.Symbol.spelling = .ok a) →
+    (policy.steps.contains .releases = true →
+      ∀ (hostsSrc : FirTalos.Concrete.ResolvedHosts),
+        resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hostsSrc →
+        ∀ rows decoded, Decoded art.linked art.bytes rows decoded →
+        ∀ input init, legal artifact.abi input → starts input init →
+        ∀ blocks, RelatedStart (BinaryBlocks art blocks) artifact input init →
+        let initial := binaryHostedInit art rows blocks init
+        ∀ f w, h.artifact.symbolic.functions[h.exportSymbol.sourceIndex]? = some f →
+          h.artifact.adapted.wasmModule.funcs[h.exportSymbol.sourceIndex]? = some w →
+          TaggedKinds id h.artifact.symbolic h.artifact.adapted.wasmModule
+            (returnMachine (readInstance h.artifact initial)
+              (fun _ a => .goesWrong a.host.runtime.trace)
+              h.artifact.adapted.wasmModule hostsSrc.env)
+            (entryFrame (entryStore h.artifact initial (hostedServices.externals tgt)) w initial) f) →
+    NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
+      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) ∧
+    ((artifact.abi : HostedAbi).results ≠ [] → MeetsContract binaryModel artifact src tgt) := by
+  intro art policy base legal starts adaptBase adaptPost tagged
+  have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
+  have rt : RuntimeOnly artifact.artifact.source := fun i hi =>
+    let ⟨op, hKey, _⟩ := ops i hi
+    ⟨op, hKey⟩
+  obtain ⟨dRep, hLinked⟩ := FirTalos.Linker.compiled_link ok
+  obtain ⟨pMod, s, install, front, c, ρ, shape, non, alloc, falls⟩ :=
+    link_all_core rfl (closed_before_allocator _ _) hLinked
+  have rtPrep : RuntimeOnly (prepare artifact.artifact.source) :=
+    FirTalos.Linker.prepare_runtimeOnly rt
+  have ⟨_, _, _, rtP⟩ := FirTalos.Linker.installed_of_runtimeOnly rtPrep install
+  have valid := Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success
+    (compileBinaryArtifact_source ok)
+  obtain ⟨low, hLow, _, sep⟩ := Renaming.compiled_separate ok
+  have eq : low = art.source := Except.ok.inj (hLow.symm.trans (compileBinaryArtifact_source ok))
+  subst low
+  have hFalls := placed_front_falls (policy := policy) rtP rt sep valid ops falls
+  obtain ⟨aBase, adapted⟩ := adaptBase
+  have operations := placed_front_operations (policy := policy) (tgt := tgt)
+    ok empty rt ops non alloc (valid_of_adapt adapted)
+  have room := runtime_headroom_front (src := src) (tgt := tgt)
+    artifact h accepted empty rt install front shape hFalls regular
+    ⟨aBase, adapted⟩ adaptPost tagged (by
+      intro rewritten hosted hosts same _ resolved rows decoded dec input init _ _
+      exact (operations rewritten hosted hosts same resolved rows decoded dec init).2)
+  refine ⟨room, fun result => ⟨?_, room, binaryModel_validCutIsReal artifact src tgt⟩⟩
+  refine binaryArtifactRefines_regular_runtime_front (src := src) (tgt := tgt)
+    artifact h accepted empty rt install front shape hFalls regular result
+    ⟨aBase, adapted⟩ adaptPost tagged ?_
+  intro rewritten hosted hosts base' source' before same _ resolved rows decoded dec input init _ _
+  exact (operations rewritten hosted hosts same resolved rows decoded dec init).1
 
 end FirTalos.Linking

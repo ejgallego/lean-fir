@@ -13,6 +13,7 @@ set_option autoImplicit false
 namespace FirTalos.Linker
 
 open Lean Fir.Compiler.Contract Fir.Wasm.Emit
+open FirTalos.Renaming
 open Fir.Wasm (CallTarget Function Instruction AbiKind validateModule)
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open FirTalos.Binary.BinaryPureBridge (prepare_preserves_metadata)
@@ -28,6 +29,9 @@ open private getTagCallSiteRewrite inlineGetTagObjectLocal inlineGetTagResultLoc
 open private instructionCalls from Fir.Wasm.Emit.ResidentCallSite
 open private availableCallSiteRewrites applyStepsPlanned applyPersistentPlan
   from Fir.Wasm.Emit.ResidentLinker
+open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
+open private operations_specialize_sub specializeCheckedDecrementInstructions_cons_other
+  from FirTalos.Binary.RuntimeDecrementBridge
 
 /-- The two scratch names are absent from the original frame. -/
 def GetTagLocalsDisjoint (f : Fn) : Prop :=
@@ -91,6 +95,99 @@ private theorem target_occurs (t : CallTarget) (p : List Ins) (hit : t ∈ targe
     · obtain ⟨yes, frag⟩ := target_occurs t is rest
       exact ⟨.inr yes, fun pre => by simpa using frag (pre ++ [i])⟩
 termination_by sizeOf p
+
+private theorem getTag_target_operation (body : List Instruction) :
+    .runtime .getTag ∈ targets body ↔ .getTag ∈ Renaming.operations body := by
+  induction hSize : sizeOf body using Nat.strongRecOn generalizing body with
+  | _ size ih =>
+    subst hSize
+    cases body with
+    | nil => simp [targets, Renaming.operations, Renaming.callees]
+    | cons instruction rest =>
+      have hRest := ih (sizeOf rest) (by simp +arith) rest rfl
+      cases instruction with
+      | block label nested | loop label nested =>
+        have hNested := ih (sizeOf nested) (by simp +arith) nested rfl
+        simp [targets, targetsOne, Renaming.operations, Renaming.callees, hNested, hRest]
+      | ifElse yes no =>
+        have hYes := ih (sizeOf yes) (by simp +arith) yes rfl
+        have hNo := ih (sizeOf no) (by simp +arith) no rfl
+        simp [targets, targetsOne, Renaming.operations, Renaming.callees, hYes, hNo, hRest]
+      | call targetCall =>
+        cases targetCall <;>
+          simp [targets, targetsOne, Renaming.operations, Renaming.callees, hRest]
+      | _ => simp [targets, targetsOne, Renaming.operations, Renaming.callees, hRest]
+
+private theorem mem_foldl_addUnique {α : Type} [BEq α] {xs : List α}
+    {acc : Array α} {value : α}
+    (hit : value ∈ xs.foldl Fir.Wasm.addUnique acc) :
+    value ∈ acc ∨ value ∈ xs := by
+  induction xs generalizing acc with
+  | nil => exact Or.inl hit
+  | cons head tail ih =>
+    rw [List.foldl_cons] at hit
+    unfold Fir.Wasm.addUnique at hit
+    split at hit
+    · rcases ih hit with old | rest
+      · exact Or.inl old
+      · exact Or.inr (List.mem_cons_of_mem _ rest)
+    · rcases ih hit with old | rest
+      · rcases Array.mem_push.mp old with inAcc | isHead
+        · exact Or.inl inAcc
+        · exact Or.inr (by simp [isHead])
+      · exact Or.inr (List.mem_cons_of_mem _ rest)
+
+/-- Checked-decrement specialization changes only bodies and only removes its
+own checked `.dec` calls. Every remaining `.getTag` caller therefore retains
+the original parameter and local names. -/
+theorem getTagCallersClean_afterSpecialize {m : Mod}
+    (clean : GetTagCallersClean m) :
+    GetTagCallersClean { m with
+      functions := m.functions.map ResidentRelease.specializeCheckedDecrementFunction } := by
+  intro f mem calls
+  obtain ⟨g, memG, rfl⟩ := Array.mem_map.mp mem
+  have operation : .getTag ∈ Renaming.operations
+      (ResidentRelease.specializeCheckedDecrementFunction g).body :=
+    (getTag_target_operation _).mp calls
+  have originalOperation := operations_specialize_sub
+    (g.params.toList ++ g.locals.toList) g.body .getTag operation
+  have originalCall := (getTag_target_operation _).mpr originalOperation
+  have originalClean := clean g memG originalCall
+  simpa [GetTagLocalsDisjoint, ResidentRelease.specializeCheckedDecrementFunction] using originalClean
+
+private theorem tag_target_iff_collected (f : Function) :
+    .runtime .getTag ∈ targets f.body ↔ .getTag ∈ Fir.Wasm.collectRuntimeOps #[f] := by
+  constructor
+  · intro calls
+    exact collectRuntimeOps_indexed (Array.mem_singleton_self _)
+      ((target_occurs (.runtime .getTag) _ calls).2 []) (by simp)
+  · intro hit
+    rw [Renaming.collect_eq] at hit
+    apply (getTag_target_operation _).mpr
+    rcases mem_foldl_addUnique hit with old | operation
+    · simp at old
+    · simpa using operation
+
+private theorem tag_target_tail (f : Function) :
+    .runtime .getTag ∈ targets (TailCall.rewriteFunction f).1.body ↔
+    .runtime .getTag ∈ targets f.body := by
+  have same : Fir.Wasm.collectRuntimeOps #[(TailCall.rewriteFunction f).1] =
+      Fir.Wasm.collectRuntimeOps #[f] := by
+    simpa using TailCall.collectRuntimeOps_rewriteFunctions #[f]
+  rw [tag_target_iff_collected, tag_target_iff_collected, same]
+
+/-- Tail-call rewriting preserves runtime operations, and rewrites only the
+body. Hence it preserves the local-scratch condition for all tag callers. -/
+theorem getTagCallersClean_afterTailCall {m : Mod}
+    (clean : GetTagCallersClean m) :
+    GetTagCallersClean { m with
+      functions := m.functions.map fun f => (TailCall.rewriteFunction f).1 } := by
+  intro f mem calls
+  obtain ⟨g, memG, rfl⟩ := Array.mem_map.mp mem
+  have originalClean := clean g memG ((tag_target_tail g).mp calls)
+  obtain ⟨_, params, _, locals⟩ := TailCall.rewriteFunction_preservesHeader g
+  rw [GetTagLocalsDisjoint, params, locals]
+  exact originalClean
 
 private theorem getTag_mem_of_target {m : Mod} {f : Fn} (valid : validateModule m = .ok ())
     (mem : f ∈ m.functions) (hit : .runtime .getTag ∈ targets f.body) :
@@ -239,32 +336,107 @@ theorem getTagCallersClean_of_plan {m out : Mod} {steps : List ResidentLinker.St
   rw [k.body, subst_keep]
   exact (target_occurs _ _ calls).1
 
-/-- Successful compilation supplies the scratch-local bounds at tag calls
-in the prepared program. Only the last transfer from the front of the
-linker back to the prepared body needs the unchanged-decrement condition. -/
+private theorem clean_before_tail {m before : Mod}
+    (choice : before = m ∨ before =
+      { m with functions := m.functions.map fun f => (TailCall.rewriteFunction f).1 })
+    (clean : GetTagCallersClean before) : GetTagCallersClean m := by
+  rcases choice with eq | eq <;> rw [eq] at clean
+  · exact clean
+  intro g atG hit
+  have after := clean (TailCall.rewriteFunction g).1
+    (Array.mem_map.mpr ⟨g, atG, rfl⟩) ((tag_target_tail g).mpr hit)
+  obtain ⟨_, params, _, locals⟩ := TailCall.rewriteFunction_preservesHeader g
+  rw [GetTagLocalsDisjoint, params, locals] at after
+  exact after
+
+private theorem getTag_operation_survives_specialize
+    (locals : Fir.Wasm.LocalKinds) (body : List Instruction) :
+    .getTag ∈ operations body →
+    .getTag ∈ operations (specializeCheckedDecrementInstructions locals body) := by
+  induction hSz : sizeOf body using Nat.strongRecOn generalizing body with
+  | _ sz ih =>
+  subst hSz
+  cases body with
+  | nil => rw [specializeCheckedDecrementInstructions.eq_def]; exact id
+  | cons i rest =>
+    by_cases pattern : ∃ v a o tail, i = .localGet v ∧
+        rest = .call (.runtime (.dec a true o)) :: tail
+    · obtain ⟨v, a, o, tail, rfl, rfl⟩ := pattern
+      have recTail := ih (sizeOf tail) (by simp +arith) tail rfl
+      rw [specializeCheckedDecrementInstructions.eq_def]
+      dsimp only
+      intro hit
+      simp only [operations, callees, List.filterMap_cons, List.mem_cons] at hit
+      rcases hit with impossible | hit
+      · cases impossible
+      split
+      · exact recTail hit
+      · simp only [operations, callees, List.filterMap_cons, List.mem_cons]
+        exact .inr (recTail hit)
+    · have other : ∀ v a o tail, i = .localGet v →
+          rest = .call (.runtime (.dec a true o)) :: tail → False :=
+        fun v a o tail h1 h2 => pattern ⟨v, a, o, tail, h1, h2⟩
+      rw [specializeCheckedDecrementInstructions_cons_other locals i rest other]
+      have recRest := ih (sizeOf rest) (by simp +arith) rest rfl
+      intro hit
+      cases i with
+      | block l b | loop l b =>
+        have recBody := ih (sizeOf b) (by simp +arith) b rfl
+        simp only [operations, callees, List.filterMap_append, List.mem_append] at hit ⊢
+        exact hit.imp recBody recRest
+      | ifElse a b =>
+        have recA := ih (sizeOf a) (by simp +arith) a rfl
+        have recB := ih (sizeOf b) (by simp +arith) b rfl
+        simp only [operations, callees, List.append_assoc, List.filterMap_append, List.mem_append] at hit ⊢
+        exact hit.imp recA (Or.imp recB recRest)
+      | call t =>
+        cases t with
+        | declaration d =>
+          simp only [operations, callees, List.filterMap_cons] at hit ⊢
+          exact recRest hit
+        | runtime op =>
+          simp only [operations, callees, List.filterMap_cons, List.mem_cons] at hit ⊢
+          exact hit.imp id recRest
+      | _ =>
+        simp only [operations, callees] at hit ⊢
+        exact recRest hit
+
+private theorem clean_before_specialize {m : Mod}
+    (clean : GetTagCallersClean (ResidentRelease.specializeCheckedDecrements m)) :
+    GetTagCallersClean m := by
+  intro f mem calls
+  have preserved : .runtime .getTag ∈ targets
+      (ResidentRelease.specializeCheckedDecrementFunction f).body :=
+    (getTag_target_operation _).mpr (getTag_operation_survives_specialize
+      (f.params.toList ++ f.locals.toList) f.body ((getTag_target_operation _).mp calls))
+  exact clean (ResidentRelease.specializeCheckedDecrementFunction f)
+    (Array.mem_map.mpr ⟨f, mem, rfl⟩) preserved
+
+/-- A tag call survives both front passes. Successful reservation in the
+first persistent plan therefore bounds the original caller's locals. -/
 theorem getTagCallersClean_of_compiled
     {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     (ok : compileBinaryArtifact p entries = .ok art)
     (empty : art.source.initializers = #[])
-    (rt : RuntimeOnly art.source)
-    (unchanged : ∀ f ∈ (prepare art.source).functions,
-      ResidentRelease.specializeCheckedDecrementFunction f = f) :
+    (rt : RuntimeOnly art.source) :
     GetTagCallersClean (prepare art.source) := by
   obtain ⟨pMod, d, s, out, install, front, plan⟩ := compiled_plan ok
-  obtain ⟨pInit, sub, _, rtP⟩ := installed_of_runtimeOnly (prepare_runtimeOnly rt) install
+  have runtime := prepare_runtimeOnly rt
+  obtain ⟨pInit, sub, _, rtP⟩ := installed_of_runtimeOnly runtime install
   obtain ⟨_, _, _, _, _, _, init, _⟩ := prepare_preserves_metadata art.source
+  obtain ⟨before, choice, incl, _⟩ :=
+    front.runtime_general (pInit.trans (init empty)) runtime sub
+  obtain ⟨_, _, _, valid⟩ := front
   intro f mem calls
   obtain ⟨rest, first⟩ := getTag_first (art := art) entries
     (getTag_mem_of_target (valid_of_install install) mem calls)
   rw [first] at plan
-  obtain ⟨g, atG, k⟩ := front.runtime_unchanged (pInit.trans (init empty)) (sub f mem)
-    (Stability.prepared_stable_of_runtimeOnly (compileBinaryArtifact_source ok) rt mem) (by
-      rw [Binary.RuntimeDecrementBridge.refineFunctionLocals_eq_self_of_no_refinement _
-        (Binary.RuntimeDecrementBridge.availableCallSiteRewrites_no_refinement_of_runtimeOnly rtP _)]
-      exact unchanged f mem)
-  obtain ⟨_, _, _, valid⟩ := front
-  apply k.disjoint
-  apply getTagCallersClean_of_plan valid plan g atG
-  rwa [k.body, subst_keep]
+  have clean : GetTagCallersClean before :=
+    fun g atG hit => getTagCallersClean_of_plan valid plan g (incl g atG) hit
+  have base := clean_before_tail choice clean
+  rw [Binary.RuntimeDecrementBridge.frontUserBase_of_runtimeOnly rtP] at base
+  split at base
+  · exact clean_before_specialize base f mem calls
+  · exact base f mem calls
 
 end FirTalos.Linker
