@@ -13,11 +13,11 @@ covering all 14 `LetValue` constructors, all 12 `Code` constructors, lazy
 caching, partial application, closure dispatch, reset/reuse, join points, and
 constructor cases.
 
-## Audit findings: two genuine `WasmSupported` vs `Fir.Wasm.lower` gaps
+## Audit findings: genuine `WasmSupported` vs `Fir.Wasm.lower` gaps
 
 Auditing `Accepted ∧ SupportedEntries` against `Fir.Wasm.lower` and
-`Fir.Wasm.validateModule` uncovered two genuine discrepancies (proved as formal
-counterexamples below and recorded in `bugs/`):
+`Fir.Wasm.validateModule` uncovered three genuine discrepancies (proved as
+formal counterexamples below):
 
 1. **Erased cached constant (`NoErasedCachedCalls`)**: `supportedNamedCall`
    admits a nullary `.fap f #[]` to a declaration whose
@@ -32,11 +32,17 @@ counterexamples below and recorded in `bugs/`):
    addition to the literal argument `.erased`. `compileJump` only matches
    `| .erased, .object => ...` and rejects `.fvar e` with `CompileError.malformed`.
    See `fvarErasedGuardedJump_counterexample`.
+3. **Reserved apply-function name collision (`NoApplyNameCollision`)**:
+   neither `Accepted` nor `WasmSupported` prevents a declaration from being
+   named `applyName n` (`fir_apply.<n>`), which `Fir.Wasm.lower` rejects when
+   an apply function of arity `≥ n` is generated.
+   See `applyNameCollision_counterexample`.
 
-Under these two exact side conditions (both satisfied by real compiler output),
+Under these exact side conditions (all satisfied by real compiler output),
 we prove by general structural induction over `LCNF.Code .impure` that:
 - `Fir.Wasm.lower program` succeeds (`lower_ok_of_supported`),
-- `Fir.Wasm.validateModule` accepts the lowered module (`validateModule_ok_of_lower`),
+- `Fir.Wasm.validateModule` accepts the lowered module (`validateModule_ok_of_lower`,
+  which does not require `NoApplyNameCollision` since lowering already succeeded),
 - `Fir.Compiler.Contract.lowerWithTailCalls program` succeeds and produces a
   validated symbolic module (`lowerWithTailCalls_ok_of_supported`,
   `lowerWithTailCalls_ok_of_accepted`).
@@ -47,6 +53,27 @@ namespace Fir.Compiler.GeneralCoverage
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler.Contract Fir.Compiler.Coverage Fir.Wasm
 
 /-! ## Section 1: Exact side conditions and formal counterexamples -/
+
+/-- No declaration in `program` uses a reserved `fir_apply.<n>` name generated
+by `applyFunctions`. -/
+def NoApplyNameCollision (program : ImpureProgram) : Prop :=
+  ∀ decl ∈ program.decls, applyArity? decl.name = none
+
+private theorem findDecl?_eq_none_of_mem_applyFunctions
+    {program : ImpureProgram} (hNoApply : NoApplyNameCollision program)
+    {targets : Array (LCNF.Decl .impure)} {functions : Array Fir.Wasm.Function}
+    {f : Fir.Wasm.Function} (hf : f ∈ applyFunctions program targets functions) :
+    program.findDecl? f.name = none := by
+  obtain ⟨n, rfl⟩ := mem_applyFunctions hf
+  apply Array.find?_eq_none.mpr
+  intro d hd
+  simp only [beq_iff_eq]
+  intro hEq
+  have hAr := hNoApply d hd
+  rw [hEq] at hAr
+  dsimp only [applyFunction] at hAr
+  rw [applyArity?_applyName] at hAr
+  cases hAr
 
 /-- No nullary cached call in `program` targets a declaration whose effective
 result kind is `.erased`. This rules out `.cacheSet _ .erased`, which fails
@@ -417,6 +444,12 @@ private theorem erasedCachedProgram_lower_error :
     rfl
   rw [hFuns]
   dsimp only
+  have hApp : applyFunctions erasedCachedProgram (none.getD erasedCachedProgram.decls) fs = #[] := by
+    apply applyFunctions_eq_empty
+    intro f hf
+    simp only [fs, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl <;> rfl
+  simp only [hApp, Array.append_empty, Array.all_empty, ↓reduceIte]
   have hOps : collectRuntimeOps fs = #[.cacheSet `deadConst .erased] := by
     simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fs,
       Std.HashSet.contains_emptyWithCapacity]
@@ -845,6 +878,446 @@ theorem fvarErasedGuardedJump_counterexample :
       "jump argument is not Lean-compatible with its join parameter ABI"), ?_⟩
     change lowerWithTailCalls fvarErasedJumpProgram = _
     simp [lowerWithTailCalls, fvarErasedJumpProgram_lower_error,
+      Except.mapError, Bind.bind, Except.bind]
+
+private def applyCollisionTargetDecl : LCNF.Decl .impure := {
+  name := applyName 1
+  levelParams := []
+  type := LCNF.ImpureType.object
+  params := #[{ fvarId := ⟨`p⟩, binderName := `p, type := LCNF.ImpureType.object, borrow := false }]
+  value := .code (.return ⟨`p⟩)
+  inlineAttr? := none
+}
+
+private def applyCollisionErasedTargetDecl : LCNF.Decl .impure := {
+  name := `deadErasedTarget
+  levelParams := []
+  type := LCNF.ImpureType.tobject
+  params := #[{ fvarId := ⟨`e⟩, binderName := `e, type := LCNF.ImpureType.erased, borrow := false }]
+  value := .code (.let
+    { fvarId := ⟨`u⟩, binderName := `u, type := LCNF.ImpureType.tobject,
+      value := .ctor { name := `Unit.unit, cidx := 0, size := 0, usize := 0, ssize := 0 } #[] }
+    (.return ⟨`u⟩))
+  inlineAttr? := none
+}
+
+private def applyCollisionCallerDecl : LCNF.Decl .impure := {
+  name := `deadApplyCaller
+  levelParams := []
+  type := LCNF.ImpureType.object
+  params := #[{ fvarId := ⟨`x⟩, binderName := `x, type := LCNF.ImpureType.uint32, borrow := false }]
+  value := .code (
+    .let { fvarId := ⟨`f⟩, binderName := `f, type := LCNF.ImpureType.object,
+           value := .pap (applyName 1) #[] } (
+    .let { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.object,
+           value := .fvar ⟨`f⟩ #[.erased] } (
+    .return ⟨`r⟩)))
+  inlineAttr? := none
+}
+
+private def applyCollisionProgram : ImpureProgram :=
+  { decls := #[counterexampleEntryDecl, applyCollisionTargetDecl,
+               applyCollisionErasedTargetDecl, applyCollisionCallerDecl] }
+
+private def applyCollisionModule : Spec.Module :=
+  Spec.Module.ofProgram applyCollisionProgram
+
+private theorem declHygienic_applyCollision :
+    ImpureHygiene.declHygienic applyCollisionTargetDecl = true ∧
+    ImpureHygiene.declHygienic applyCollisionErasedTargetDecl = true ∧
+    ImpureHygiene.declHygienic applyCollisionCallerDecl = true := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp [ImpureHygiene.declHygienic, applyCollisionTargetDecl, ImpureHygiene.paramIds,
+      ImpureHygiene.codeBinders, ImpureHygiene.bindersUnique, bindersUnique_go_cons,
+      bindersUnique_go_nil, ImpureHygiene.codeScoped, LCNF.ImpureType.object]; decide
+  · simp [ImpureHygiene.declHygienic, applyCollisionErasedTargetDecl, ImpureHygiene.paramIds,
+      ImpureHygiene.codeBinders, ImpureHygiene.bindersUnique, bindersUnique_go_cons,
+      bindersUnique_go_nil, ImpureHygiene.codeScoped, ImpureHygiene.letValueScoped,
+      ImpureHygiene.argsScoped, LCNF.ImpureType.erased, LCNF.ImpureType.tobject,
+      Std.HashSet.contains_insert]; decide
+  · simp [ImpureHygiene.declHygienic, applyCollisionCallerDecl, ImpureHygiene.paramIds,
+      ImpureHygiene.codeBinders, ImpureHygiene.bindersUnique, bindersUnique_go_cons,
+      bindersUnique_go_nil, ImpureHygiene.codeScoped, ImpureHygiene.letValueScoped,
+      ImpureHygiene.argsScoped, LCNF.ImpureType.object, LCNF.ImpureType.uint32,
+      Std.HashSet.contains_insert]; decide
+
+private theorem applyCollisionModule_accepted :
+    Accepted applyCollisionModule `entry := by
+  unfold Accepted Spec.checkTier1Ownership Spec.checkWith
+  have hMod : Spec.checkModule .bits32 applyCollisionModule = true := by
+    have hHygE := declHygienic_erasedCached.1
+    have hHyg := declHygienic_applyCollision
+    have hEntryCheck : (Spec.Check.declaration .bits32 .leanC applyCollisionProgram
+        counterexampleEntryDecl).isOk = true := by decide +kernel
+    have hTargetCheck : (Spec.Check.declaration .bits32 .leanC applyCollisionProgram
+        applyCollisionTargetDecl).isOk = true := by decide +kernel
+    have hErasedCheck : (Spec.Check.declaration .bits32 .leanC applyCollisionProgram
+        applyCollisionErasedTargetDecl).isOk = true := by decide +kernel
+    have hCallerCheck : (Spec.Check.declaration .bits32 .leanC applyCollisionProgram
+        applyCollisionCallerDecl).isOk = true := by decide +kernel
+    have hTyped : Spec.checkTypedImpureProgram .bits32 .leanC applyCollisionProgram = true := by
+      simp only [Spec.checkTypedImpureProgram, Bool.and_eq_true]
+      refine ⟨⟨by decide, ?_⟩, ?_⟩
+      · rw [Array.all_eq_true']
+        intro d hd
+        simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+          or_false] at hd
+        rcases hd with rfl | rfl | rfl | rfl
+        · exact hHygE
+        · exact hHyg.1
+        · exact hHyg.2.1
+        · exact hHyg.2.2
+      · rw [Array.all_eq_true']
+        intro d hd
+        simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+          or_false] at hd
+        rcases hd with rfl | rfl | rfl | rfl
+        · exact hEntryCheck
+        · exact hTargetCheck
+        · exact hErasedCheck
+        · exact hCallerCheck
+    simp only [Spec.checkModule, applyCollisionModule, Spec.Module.ofProgram, hTyped,
+      Bool.and_eq_true, List.nodup_nil, decide_true, List.all_nil, and_true, true_and]
+    rw [Array.all_eq_true']
+    intro d hd
+    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+      or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl <;> decide +kernel
+  rw [hMod]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hCert : (Spec.RC.certify true .bits32 applyCollisionModule `entry).isOk = true := by
+    decide +kernel
+  cases hC : Spec.RC.certify true .bits32 applyCollisionModule `entry with
+  | ok _ => rfl
+  | error e => simp [hC, Except.isOk, Except.toBool] at hCert
+
+private theorem applyCollisionProgram_supported :
+    WasmSupported applyCollisionProgram := by
+  have hHygE := declHygienic_erasedCached.1
+  have hHyg := declHygienic_applyCollision
+  have hFindTarget : applyCollisionProgram.findDecl? (applyName 1) =
+      some applyCollisionTargetDecl := rfl
+  have hCarrObj : erasedParameterCarrierType LCNF.ImpureType.object = false := rfl
+  have hCarrEr : erasedParameterCarrierType LCNF.ImpureType.erased = false := rfl
+  have hCarrU32 : erasedParameterCarrierType LCNF.ImpureType.uint32 = false := rfl
+  have hTargetPK : declarationParameterKinds? applyCollisionProgram applyCollisionTargetDecl =
+      some #[.object] := by
+    simp [declarationParameterKinds?, declarationParamKind?, applyCollisionTargetDecl,
+      abiKind?_object, erasedOnlyParameter, hCarrObj]
+  have hErasedPK : declarationParameterKinds? applyCollisionProgram applyCollisionErasedTargetDecl =
+      some #[.erased] := by
+    simp [declarationParameterKinds?, declarationParamKind?, applyCollisionErasedTargetDecl,
+      abiKind?_erased, erasedOnlyParameter, hCarrEr]
+  have hCallerSup : supportedDecl applyCollisionProgram applyCollisionCallerDecl = true := by
+    have hAddP : addSupportedDeclarationParams? applyCollisionProgram applyCollisionCallerDecl =
+        some [(⟨`x⟩, .uint32)] := by
+      simp [addSupportedDeclarationParams?, applyCollisionCallerDecl, declarationParamKind?,
+        abiTypeKnown, abiKind?_uint32, erasedOnlyParameter, hCarrU32, insertLocal]
+    have hLetF : supportedLetDeclKind? applyCollisionProgram [(⟨`x⟩, .uint32)]
+        { fvarId := ⟨`f⟩, binderName := `f, type := LCNF.ImpureType.object,
+          value := .pap (applyName 1) #[] } = some .object := by
+      simp [supportedLetDeclKind?, abiValueKind?, abiKind?_object, supportedPartialApply,
+        hFindTarget, hTargetPK, supportedPartialArgumentKinds?, AbiKind.isObjectLike]
+    have hLetR : supportedLetDeclKind? applyCollisionProgram
+        [(⟨`f⟩, .object), (⟨`x⟩, .uint32)]
+        { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.object,
+          value := .fvar ⟨`f⟩ #[.erased] } = some .object := by
+      have hCandErased : (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
+          applyCollisionErasedTargetDecl #[.erased] 0).isSome = true := by decide +kernel
+      have hArgM : (#[LCNF.Arg.erased] : Array (LCNF.Arg .impure)).mapM
+          (supportedArgKind? [(⟨`f⟩, .object), (⟨`x⟩, .uint32)]) = some #[.erased] := by
+        simp [supportedArgKind?]
+      have hAny : (applyCollisionProgram.decls.any fun target =>
+          match declarationParameterKinds? applyCollisionProgram target with
+          | some paramKinds =>
+              1 <= paramKinds.size &&
+                (List.range (paramKinds.size - 1 + 1)).any fun fixed =>
+                  (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
+                    target paramKinds fixed).isSome
+          | none => false) = true := by
+        rw [Array.any_eq_true]
+        refine ⟨2, by decide, ?_⟩
+        change (match declarationParameterKinds? applyCollisionProgram applyCollisionErasedTargetDecl with
+          | some paramKinds =>
+              1 <= paramKinds.size &&
+                (List.range (paramKinds.size - 1 + 1)).any fun fixed =>
+                  (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
+                    applyCollisionErasedTargetDecl paramKinds fixed).isSome
+          | none => false) = true
+        simp [hErasedPK, hCandErased]
+      simp only [supportedLetDeclKind?, abiValueKind?, abiKind?_object, Bind.bind, Option.bind,
+        supportedClosureCall, findLocalKind?, hArgM, AbiKind.isObjectLike,
+        Array.isEmpty_iff_size_eq_zero]
+      change (if (applyCollisionProgram.decls.any fun target =>
+          match declarationParameterKinds? applyCollisionProgram target with
+          | some paramKinds =>
+              1 <= paramKinds.size &&
+                (List.range (paramKinds.size - 1 + 1)).any fun fixed =>
+                  (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
+                    target paramKinds fixed).isSome
+          | none => false) = true then some AbiKind.object else none) = some AbiKind.object
+      rw [hAny]
+      rfl
+    have hIns1 : insertLocal [(⟨`x⟩, .uint32)] ⟨`f⟩ .object =
+        [(⟨`f⟩, .object), (⟨`x⟩, .uint32)] := rfl
+    have hIns2 : insertLocal [(⟨`f⟩, .object), (⟨`x⟩, .uint32)] ⟨`r⟩ .object =
+        [(⟨`r⟩, .object), (⟨`f⟩, .object), (⟨`x⟩, .uint32)] := rfl
+    have hBody : supportedCode applyCollisionProgram [(⟨`x⟩, .uint32)] (some .object)
+        (.let { fvarId := ⟨`f⟩, binderName := `f, type := LCNF.ImpureType.object,
+                value := .pap (applyName 1) #[] }
+        (.let { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.object,
+                value := .fvar ⟨`f⟩ #[.erased] }
+        (.return ⟨`r⟩))) = true := by
+      unfold supportedCode
+      rw [supportedCodeWithJoins.eq_def]
+      simp only [hLetF, hIns1]
+      rw [supportedCodeWithJoins.eq_def]
+      simp only [hLetR, hIns2]
+      rw [supportedCodeWithJoins.eq_def]
+      simp [findLocalKind?, AbiKind.leanCompatible, AbiKind.refines]
+    have hRes : effectiveDeclarationResultKind? applyCollisionCallerDecl = some .object := rfl
+    have hU : declarationParameterIdsUnique applyCollisionCallerDecl = true := by decide +kernel
+    have hT : abiTypeKnown applyCollisionCallerDecl.type = true := by decide +kernel
+    unfold supportedDecl
+    rw [hHyg.2.2, hU, hT, hAddP, hRes]
+    simpa [applyCollisionCallerDecl] using hBody
+  unfold WasmSupported supportedProgram
+  simp only [Bool.and_eq_true]
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · rw [Array.all_eq_true']
+    intro d hd
+    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+      or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl
+    · simp only [supportedDecl, hHygE]; decide +kernel
+    · simp only [supportedDecl, hHyg.1]; decide +kernel
+    · simp only [supportedDecl, hHyg.2.1]; decide +kernel
+    · exact hCallerSup
+  · unfold closureFlowSafeProgram
+    rw [Array.all_eq_true']
+    intro d hd
+    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+      or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl
+    · decide +kernel
+    · decide +kernel
+    · decide +kernel
+    · simp [applyCollisionCallerDecl, closureFlowSafeCode, closureApplicationSafe,
+        closureResultShape?, hFindTarget, insertClosureShape, findClosureShape?,
+        applyCollisionTargetDecl]
+  · decide +kernel
+
+private theorem applyCollisionProgram_lower_error :
+    Fir.Wasm.lower applyCollisionProgram =
+      .error (.malformed "a declaration uses the name of a generated apply function") := by
+  have hCache : cachedDeclarationNames applyCollisionProgram = #[] := by decide +kernel
+  have hEntry : lowerDeclWithClosureCandidates applyCollisionProgram #[] none
+      counterexampleEntryDecl = .ok (some {
+        name := `entry
+        params := #[(⟨`x⟩, .uint32)]
+        results := #[.uint32]
+        locals := #[]
+        body := [.localGet ⟨`x⟩, .ret] }) :=
+    lowerDecl_code_eq (code := .return ⟨`x⟩) (params := [(⟨`x⟩, .uint32)])
+      (collected := []) (refined := []) (resKind := .uint32)
+      rfl rfl
+      (by simp [collectLocals, collectLocalKindInsertions, applyLocalKindInsertions,
+        Bind.bind, Except.bind, pure, Except.pure])
+      (by simp [refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
+        applyEffectiveLocalKindUpdates, Bind.bind, Except.bind, pure, Except.pure])
+      (compileCode_return (kind := .uint32) rfl)
+      rfl
+  have hTarget : lowerDeclWithClosureCandidates applyCollisionProgram #[] none
+      applyCollisionTargetDecl = .ok (some {
+        name := applyName 1
+        params := #[(⟨`p⟩, .object)]
+        results := #[.object]
+        locals := #[]
+        body := [.localGet ⟨`p⟩, .ret] }) :=
+    lowerDecl_code_eq (code := .return ⟨`p⟩) (params := [(⟨`p⟩, .object)])
+      (collected := []) (refined := []) (resKind := .object)
+      rfl rfl
+      (by simp [collectLocals, collectLocalKindInsertions, applyLocalKindInsertions,
+        Bind.bind, Except.bind, pure, Except.pure])
+      (by simp [refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
+        applyEffectiveLocalKindUpdates, Bind.bind, Except.bind, pure, Except.pure])
+      (compileCode_return (kind := .object) rfl)
+      rfl
+  let unitCtor : LCNF.CtorInfo :=
+    { name := `Unit.unit, cidx := 0, size := 0, usize := 0, ssize := 0 }
+  let letU : LCNF.LetDecl .impure :=
+    { fvarId := ⟨`u⟩, binderName := `u, type := LCNF.ImpureType.tobject,
+      value := .ctor unitCtor #[] }
+  let erasedCode : LCNF.Code .impure := .let letU (.return ⟨`u⟩)
+  let erasedCtx : Context := {
+    program := applyCollisionProgram
+    localKinds := [(⟨`e⟩, .erased), (⟨`u⟩, .tobject)]
+    cachedDeclarations := #[], closureCandidates? := none }
+  have hErased : lowerDeclWithClosureCandidates applyCollisionProgram #[] none
+      applyCollisionErasedTargetDecl = .ok (some {
+        name := `deadErasedTarget
+        params := #[(⟨`e⟩, .erased)]
+        results := #[.tobject]
+        locals := #[(⟨`u⟩, .tobject)]
+        body := [.call (.runtime (.allocCtor unitCtor #[] .tobject)),
+                 .localSet ⟨`u⟩, .localGet ⟨`u⟩, .ret] }) := by
+    have hLetU : compileLetValue erasedCtx letU =
+        .ok [.call (.runtime (.allocCtor unitCtor #[] .tobject))] := rfl
+    exact lowerDecl_code_eq (code := erasedCode) (params := [(⟨`e⟩, .erased)])
+      (collected := [(⟨`u⟩, .tobject)]) (refined := [(⟨`u⟩, .tobject)]) (resKind := .tobject)
+      rfl rfl
+      (by simp [erasedCode, letU, collectLocals, collectLocalKindInsertions,
+        applyLocalKindInsertions, letValueKind, checkedAbiKind, abiKind, abiKind?_tobject,
+        insertLocal, Bind.bind, Except.bind, pure, Except.pure])
+      (by simp [erasedCode, letU, refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
+        applyEffectiveLocalKindUpdates, effectiveLetValueKind, letValueKind, checkedAbiKind,
+        abiKind, abiKind?_tobject, Bind.bind, Except.bind, pure, Except.pure]; rfl)
+      (compileCode_let (context := erasedCtx) (decl := letU) (continuation := .return ⟨`u⟩)
+        hLetU (compileCode_return (kind := .tobject) rfl))
+      (by decide +kernel)
+  let letF : LCNF.LetDecl .impure :=
+    { fvarId := ⟨`f⟩, binderName := `f, type := LCNF.ImpureType.object,
+      value := .pap (applyName 1) #[] }
+  let letR : LCNF.LetDecl .impure :=
+    { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.object,
+      value := .fvar ⟨`f⟩ #[.erased] }
+  let callerCode : LCNF.Code .impure := .let letF (.let letR (.return ⟨`r⟩))
+  let callerCtx : Context := {
+    program := applyCollisionProgram
+    localKinds := [(⟨`x⟩, .uint32), (⟨`f⟩, .object), (⟨`r⟩, .object)]
+    cachedDeclarations := #[], closureCandidates? := none }
+  let papInstrs : List Instruction :=
+    [.call (.runtime (.partialApply (applyName 1) 1 0 #[] .object))]
+  let appInstrs : List Instruction :=
+    compileClosureDispatch callerCtx ⟨`r⟩ ⟨`f⟩ .object [.i32Const .erased 0] #[.erased]
+  let callerBody : List Instruction :=
+    papInstrs ++ [.localSet ⟨`f⟩] ++ (appInstrs ++ [.localSet ⟨`r⟩] ++ [.localGet ⟨`r⟩, .ret])
+  have hCaller : lowerDeclWithClosureCandidates applyCollisionProgram #[] none
+      applyCollisionCallerDecl = .ok (some {
+        name := `deadApplyCaller
+        params := #[(⟨`x⟩, .uint32)]
+        results := #[.object]
+        locals := #[(⟨`f⟩, .object), (⟨`r⟩, .object)]
+        body := callerBody }) := by
+    have hFindTarget : applyCollisionProgram.findDecl? (applyName 1) =
+        some applyCollisionTargetDecl := rfl
+    have hCarrObj : erasedParameterCarrierType LCNF.ImpureType.object = false := rfl
+    have hLetF : compileLetValue callerCtx letF = .ok papInstrs := by
+      simp [compileLetValue, letF, letValueKind, checkedAbiKind, abiKind, abiKind?_object,
+        callerCtx, hFindTarget, applyCollisionTargetDecl, compilePartialArguments,
+        checkedDeclarationParameterKinds, checkedDeclarationParamKind, checkedAbiKind?,
+        erasedOnlyParameter, hCarrObj, papInstrs,
+        Bind.bind, Except.bind, pure, Except.pure]
+      rfl
+    have hLetR : compileLetValue callerCtx letR = .ok appInstrs := rfl
+    exact lowerDecl_code_eq (code := callerCode)
+      (params := [(⟨`x⟩, .uint32)])
+      (collected := [(⟨`r⟩, .object), (⟨`f⟩, .object)])
+      (refined := [(⟨`r⟩, .object), (⟨`f⟩, .object)])
+      (resKind := .object)
+      rfl rfl
+      (by simp [callerCode, letF, letR, collectLocals, collectLocalKindInsertions,
+        applyLocalKindInsertions, letValueKind, checkedAbiKind, abiKind, abiKind?_object,
+        insertLocal, Bind.bind, Except.bind, pure, Except.pure])
+      (by simp [callerCode, letF, letR, refineNamedCallLocalKinds,
+        collectEffectiveLocalKindUpdates, applyEffectiveLocalKindUpdates,
+        effectiveLetValueKind, letValueKind, checkedAbiKind, abiKind, abiKind?_object,
+        Bind.bind, Except.bind, pure, Except.pure]; rfl)
+      (compileCode_let (context := callerCtx) (decl := letF)
+        (continuation := .let letR (.return ⟨`r⟩)) hLetF
+        (compileCode_let (context := callerCtx) (decl := letR) (continuation := .return ⟨`r⟩)
+          hLetR (compileCode_return (kind := .object) rfl)))
+      rfl
+  let fs : Array Fir.Wasm.Function := #[
+    { name := `entry, params := #[(⟨`x⟩, .uint32)], results := #[.uint32], locals := #[],
+      body := [.localGet ⟨`x⟩, .ret] },
+    { name := applyName 1, params := #[(⟨`p⟩, .object)], results := #[.object], locals := #[],
+      body := [.localGet ⟨`p⟩, .ret] },
+    { name := `deadErasedTarget, params := #[(⟨`e⟩, .erased)], results := #[.tobject],
+      locals := #[(⟨`u⟩, .tobject)],
+      body := [.call (.runtime (.allocCtor unitCtor #[] .tobject)),
+               .localSet ⟨`u⟩, .localGet ⟨`u⟩, .ret] },
+    { name := `deadApplyCaller,
+      params := #[(⟨`x⟩, .uint32)],
+      results := #[.object], locals := #[(⟨`f⟩, .object), (⟨`r⟩, .object)], body := callerBody }]
+  have hFuns : applyCollisionProgram.decls.filterMapM
+      (lowerDeclWithClosureCandidates applyCollisionProgram #[] none) = .ok fs := by
+    have hL : List.filterMapM
+        (lowerDeclWithClosureCandidates applyCollisionProgram #[] none)
+        [counterexampleEntryDecl, applyCollisionTargetDecl,
+         applyCollisionErasedTargetDecl, applyCollisionCallerDecl] = .ok fs.toList := by
+      simp only [List.filterMapM_cons, List.filterMapM_nil, hEntry, hTarget, hErased, hCaller,
+        Bind.bind, Except.bind, pure, Except.pure, fs]
+    change Array.filterMapM _
+      ([counterexampleEntryDecl, applyCollisionTargetDecl,
+        applyCollisionErasedTargetDecl, applyCollisionCallerDecl].toArray) = _
+    rw [List.filterMapM_toArray, hL]
+    rfl
+  have hNotFresh :
+      (applyFunctions applyCollisionProgram (none.getD applyCollisionProgram.decls) fs).all
+        (fun function => (applyCollisionProgram.findDecl? function.name).isNone) = false := by
+    decide +kernel
+  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter
+  rw [hCache]
+  simp only [Option.map_none, Bind.bind, Except.bind]
+  rw [hFuns]
+  dsimp only
+  simp only [hNotFresh, Bool.false_eq_true, ↓reduceIte, throw, throwThe, MonadExceptOf.throw]
+
+/-- Counterexample 3: an accepted, `SupportedEntries` program satisfying both
+`NoErasedCachedCalls` and `DirectErasedJumpsProgram` whose `Fir.Wasm.lower`
+fails because a declaration is named `applyName 1` (`fir_apply.1`) while a
+closure call passing `.erased` at an `.object` parameter requires generating
+`apply_1`. -/
+theorem applyNameCollision_counterexample :
+    ∃ (m : Spec.Module) (entry : Name) (entries : Array Name),
+      Accepted m entry ∧
+      SupportedEntries m.program entries ∧
+      NoErasedCachedCalls m.program ∧
+      DirectErasedJumpsProgram m.program ∧
+      entry ∈ entries ∧
+      Fir.Wasm.lower m.program =
+        .error (.malformed "a declaration uses the name of a generated apply function") ∧
+      ∃ err, lowerWithTailCalls m.program = .error err := by
+  refine ⟨applyCollisionModule, `entry, #[`entry], applyCollisionModule_accepted, ?_, ?_, ?_,
+    by simp, applyCollisionProgram_lower_error, ?_⟩
+  · refine ⟨applyCollisionProgram_supported, by simp, ?_⟩
+    intro e he
+    simp at he
+    subst he
+    exact ⟨counterexampleEntryDecl, by simp [applyCollisionModule, Spec.Module.ofProgram,
+      applyCollisionProgram], rfl, .return ⟨`x⟩, rfl⟩
+  · intro name hn
+    have hEmpty : cachedDeclarationNames applyCollisionProgram = #[] := by decide +kernel
+    change name ∈ cachedDeclarationNames applyCollisionProgram at hn
+    simp [hEmpty] at hn
+  · intro d hd
+    change d ∈ applyCollisionProgram.decls at hd
+    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+      or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl
+    · intro locals _; simp [DirectErasedJumpsCode]
+    · intro locals _; simp [DirectErasedJumpsCode]
+    · intro locals _
+      rw [DirectErasedJumpsCode.eq_def]
+      dsimp only
+      split
+      · simp [DirectErasedJumpsCode]
+      · trivial
+    · intro locals _
+      rw [DirectErasedJumpsCode.eq_def]
+      dsimp only
+      split
+      · rw [DirectErasedJumpsCode.eq_def]
+        dsimp only
+        split
+        · simp [DirectErasedJumpsCode]
+        · trivial
+      · trivial
+  · refine ⟨reprStr (CompileError.malformed
+      "a declaration uses the name of a generated apply function"), ?_⟩
+    change lowerWithTailCalls applyCollisionProgram = _
+    simp [lowerWithTailCalls, applyCollisionProgram_lower_error,
       Except.mapError, Bind.bind, Except.bind]
 
 /-! ## Section 2: Core ABI, local-table, label, and runtime-op utilities -/
@@ -2453,6 +2926,70 @@ private theorem compileClosureCandidateAt_ops_and_labels
             · simp [hRC] at hCand
     · simp [hCompat] at hCand
 
+private theorem compileClosureCandidateChainFrom_ops_and_labels
+    (final : List Instruction) (cands : List (List Instruction × List Instruction))
+    (hFinalOps : InstrsOps GoodRuntimeOp final)
+    (hFinalLab : collectLabels final = [])
+    (hAll : ∀ c ∈ cands, InstrsOps GoodRuntimeOp c.1 ∧ collectLabels c.1 = [] ∧
+                         InstrsOps GoodRuntimeOp c.2 ∧ collectLabels c.2 = []) :
+    InstrsOps GoodRuntimeOp (compileClosureCandidateChainFrom final cands) ∧
+    collectLabels (compileClosureCandidateChainFrom final cands) = [] := by
+  induction cands with
+  | nil => exact ⟨hFinalOps, hFinalLab⟩
+  | cons c rest ih =>
+      have hc := hAll c List.mem_cons_self
+      have hr := ih (fun x hx => hAll x (List.mem_cons_of_mem _ hx))
+      unfold compileClosureCandidateChainFrom
+      simp only [List.foldr_cons]
+      change InstrsOps GoodRuntimeOp (c.1 ++ [.ifElse c.2 (compileClosureCandidateChainFrom final rest)]) ∧
+             collectLabels (c.1 ++ [.ifElse c.2 (compileClosureCandidateChainFrom final rest)]) = []
+      exact ⟨instrsOps_append.mpr ⟨hc.1, ⟨⟨hc.2.2.1, hr.1⟩, trivial⟩⟩,
+             by rw [collectLabels_append, hc.2.1, collectLabels_cons, collectLabelsInstruction,
+                    hc.2.2.2, hr.2, collectLabels_nil]; rfl⟩
+
+private theorem compileClosureFallback_ops_and_labels
+    (ctx : Context) (declId closureId : FVarId) (resultKind : AbiKind)
+    (argumentCode : List Instruction) (argumentKinds : Array AbiKind)
+    (hArgOps : InstrsOps GoodRuntimeOp argumentCode)
+    (hArgLab : collectLabels argumentCode = []) :
+    InstrsOps GoodRuntimeOp
+      (compileClosureFallback ctx declId closureId resultKind argumentCode argumentKinds) ∧
+    collectLabels
+      (compileClosureFallback ctx declId closureId resultKind argumentCode argumentKinds) = [] := by
+  unfold compileClosureFallback
+  split
+  · have hZip : ∀ (xs : List Instruction) (ys : List AbiKind),
+        InstrsOps GoodRuntimeOp xs → collectLabels xs = [] →
+        let mapped := (xs.zip ys).map (fun (instruction, kind) =>
+          if kind == .erased then .i32Const .tobject 0 else instruction)
+        InstrsOps GoodRuntimeOp mapped ∧ collectLabels mapped = [] := by
+      intro xs
+      induction xs with
+      | nil => intro ys _ _; exact ⟨trivial, collectLabels_nil⟩
+      | cons x xs ih =>
+          intro ys hOps hLab
+          cases ys with
+          | nil => exact ⟨trivial, collectLabels_nil⟩
+          | cons y ys =>
+              simp only [List.zip_cons_cons, List.map_cons]
+              rw [collectLabels_cons] at hLab
+              have ⟨hXLab, hXsLab⟩ := List.append_eq_nil_iff.mp hLab
+              have ⟨hRestOps, hRestLab⟩ := ih ys hOps.2 hXsLab
+              by_cases hE : (y == .erased) = true
+              · simp only [hE, ↓reduceIte]
+                exact ⟨⟨trivial, hRestOps⟩,
+                  by rw [collectLabels_cons, hRestLab]; simp [collectLabelsInstruction]⟩
+              · simp only [hE, Bool.false_eq_true, ↓reduceIte]
+                exact ⟨⟨hOps.1, hRestOps⟩,
+                  by rw [collectLabels_cons, hXLab, hRestLab]; rfl⟩
+    have ⟨hMapOps, hMapLab⟩ := hZip argumentCode argumentKinds.toList hArgOps hArgLab
+    refine ⟨instrsOps_append.mpr ⟨instrsOps_append.mpr ⟨⟨trivial, trivial⟩, hMapOps⟩,
+              ⟨trivial, trivial, trivial⟩⟩, ?_⟩
+    rw [collectLabels_append, collectLabels_append, hMapLab]
+    simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
+  · exact ⟨⟨trivial, trivial⟩,
+      by simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]⟩
+
 private theorem compileClosureDispatch_ops_and_labels
     (ctx : Context) (declId closureId : FVarId) (resultKind : AbiKind)
     (argumentCode : List Instruction) (argumentKinds : Array AbiKind)
@@ -2462,31 +2999,7 @@ private theorem compileClosureDispatch_ops_and_labels
       (compileClosureDispatch ctx declId closureId resultKind argumentCode argumentKinds) ∧
     collectLabels
       (compileClosureDispatch ctx declId closureId resultKind argumentCode argumentKinds) = [] := by
-  have hChain : ∀ (cands : List (List Instruction × List Instruction)),
-      (∀ c ∈ cands, InstrsOps GoodRuntimeOp c.1 ∧ collectLabels c.1 = [] ∧
-                    InstrsOps GoodRuntimeOp c.2 ∧ collectLabels c.2 = []) →
-      InstrsOps GoodRuntimeOp (compileClosureCandidateChain cands) ∧
-      collectLabels (compileClosureCandidateChain cands) = [] := by
-    intro cands
-    induction cands with
-    | nil =>
-        intro _
-        exact ⟨⟨trivial, trivial⟩,
-          by simp [compileClosureCandidateChain, collectLabels_cons, collectLabelsInstruction, collectLabels_nil]⟩
-    | cons c rest ih =>
-        intro hAll
-        have hc := hAll c (by simp)
-        have hr := ih (fun x hx => hAll x (by simp [hx]))
-        unfold compileClosureCandidateChain
-        simp only [List.foldr_cons]
-        change InstrsOps GoodRuntimeOp (c.1 ++ [.ifElse c.2 (compileClosureCandidateChain rest)]) ∧
-               collectLabels (c.1 ++ [.ifElse c.2 (compileClosureCandidateChain rest)]) = []
-        exact ⟨instrsOps_append.mpr ⟨hc.1, ⟨⟨hc.2.2.1, hr.1⟩, trivial⟩⟩,
-               by rw [collectLabels_append, hc.2.1, collectLabels_cons, collectLabelsInstruction,
-                      hc.2.2.2, hr.2, collectLabels_nil]; rfl⟩
-  let targets := match ctx.closureCandidates? with
-    | none => ctx.program.decls | some candidates => candidates
-  have hAll : ∀ c ∈ (targets.toList.flatMap fun target =>
+  have hAll : ∀ c ∈ (ctx.closureTargets.toList.flatMap fun target =>
         compileClosureCandidatesForTarget ctx.program declId closureId resultKind
           argumentCode argumentKinds target),
       InstrsOps GoodRuntimeOp c.1 ∧ collectLabels c.1 = [] ∧
@@ -2504,16 +3017,142 @@ private theorem compileClosureDispatch_ops_and_labels
         · rw [List.mem_filterMap] at hMem
           obtain ⟨fixed, _, hCand⟩ := hMem
           exact compileClosureCandidateAt_ops_and_labels hArgOps hArgLab hCand
-  have hC := hChain _ hAll
+  have ⟨hFbOps, hFbLab⟩ := compileClosureFallback_ops_and_labels ctx declId closureId
+    resultKind argumentCode argumentKinds hArgOps hArgLab
+  have hC := compileClosureCandidateChainFrom_ops_and_labels _ _ hFbOps hFbLab hAll
   unfold compileClosureDispatch
   refine ⟨instrsOps_append.mpr ⟨hC.1, ⟨trivial, trivial⟩⟩, ?_⟩
-  rw [collectLabels_append]
-  change collectLabels (compileClosureCandidateChain
-      (targets.toList.flatMap fun target =>
-        compileClosureCandidatesForTarget ctx.program declId closureId resultKind
-          argumentCode argumentKinds target)) ++
-    collectLabels [.localGet declId] = []
-  rw [hC.2]
+  rw [collectLabels_append, hC.2]
+  simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
+
+private theorem applyArguments_ops_and_labels
+    {expected : Array AbiKind} {code : List Instruction} {kinds : Array AbiKind}
+    (h : applyArguments expected = some (code, kinds)) :
+    InstrsOps GoodRuntimeOp code ∧ collectLabels code = [] := by
+  unfold applyArguments at h
+  simp only [Bind.bind, Option.bind, pure] at h
+  cases hM : expected.toList.zipIdx.mapM (fun x => applyArgument x.1 x.2) with
+  | none => simp [hM] at h
+  | some pairs =>
+      simp only [hM, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      have go : ∀ (xs : List (AbiKind × Nat)) (ps : List (Instruction × AbiKind)),
+          xs.mapM (fun x => applyArgument x.1 x.2) = some ps →
+          InstrsOps GoodRuntimeOp (ps.map Prod.fst) ∧ collectLabels (ps.map Prod.fst) = [] := by
+        intro xs
+        induction xs with
+        | nil =>
+            intro ps hm
+            simp only [List.mapM_nil, pure, Option.some.injEq] at hm
+            subst hm; exact ⟨trivial, collectLabels_nil⟩
+        | cons hd tl ih =>
+            intro ps hm
+            simp only [List.mapM_cons, Bind.bind, Option.bind, pure] at hm
+            cases ha : applyArgument hd.1 hd.2 with
+            | none => simp [ha] at hm
+            | some p =>
+                simp only [ha] at hm
+                cases hrest : tl.mapM (fun x => applyArgument x.1 x.2) with
+                | none => simp [hrest] at hm
+                | some rest =>
+                    simp only [hrest, Option.some.injEq] at hm
+                    subst hm
+                    have ⟨hROps, hRLab⟩ := ih rest hrest
+                    have hP : InstrOps GoodRuntimeOp p.1 ∧ collectLabelsInstruction p.1 = [] := by
+                      unfold applyArgument at ha
+                      split at ha
+                      · cases ha; exact ⟨trivial, by simp [collectLabelsInstruction]⟩
+                      · split at ha
+                        · cases ha; exact ⟨trivial, by simp [collectLabelsInstruction]⟩
+                        · cases ha
+                    exact ⟨⟨hP.1, hROps⟩, by rw [List.map_cons, collectLabels_cons, hP.2, hRLab]; rfl⟩
+      exact go _ pairs hM
+
+private theorem applyCandidateAt_ops_and_labels
+    {n : Nat} {target : LCNF.Decl .impure} {paramKinds : Array AbiKind} {fixed : Nat}
+    {matcher body : List Instruction}
+    (hCand : applyCandidateAt n target paramKinds fixed = some (matcher, body)) :
+    InstrsOps GoodRuntimeOp matcher ∧ collectLabels matcher = [] ∧
+    InstrsOps GoodRuntimeOp body ∧ collectLabels body = [] := by
+  unfold applyCandidateAt at hCand
+  dsimp only at hCand
+  simp only [Bind.bind, Option.bind] at hCand
+  cases hArgs : applyArguments (paramKinds.extract fixed (fixed + min n (paramKinds.size - fixed))) with
+  | none => simp [hArgs] at hCand
+  | some pair =>
+      rcases pair with ⟨code, kinds⟩
+      simp only [hArgs] at hCand
+      have ⟨hArgOps, hArgLab⟩ := applyArguments_ops_and_labels hArgs
+      by_cases hEr : ((fixed + min n (paramKinds.size - fixed) == paramKinds.size) &&
+          (effectiveDeclarationResultKind? target == some .erased)) = true
+      · simp only [hEr, ↓reduceIte] at hCand
+        by_cases hLt : min n (paramKinds.size - fixed) < n
+        · simp [hLt] at hCand
+        · simp only [hLt, ↓reduceIte] at hCand
+          cases hCC : compileClosureCandidateAt applyErasedId applyClosureId .erased
+              code kinds target paramKinds fixed with
+          | none => simp [hCC] at hCand
+          | some mb =>
+              rcases mb with ⟨m0, b0⟩
+              simp only [hCC, pure, Option.some.injEq, Prod.mk.injEq] at hCand
+              rcases hCand with ⟨rfl, rfl⟩
+              have ⟨hMO, hML, hBO, hBL⟩ := compileClosureCandidateAt_ops_and_labels hArgOps hArgLab hCC
+              refine ⟨hMO, hML, instrsOps_append.mpr ⟨hBO, ⟨trivial, trivial, trivial⟩⟩, ?_⟩
+              rw [collectLabels_append, hBL]
+              simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
+      · simp only [hEr, Bool.false_eq_true, ↓reduceIte] at hCand
+        cases hCC : compileClosureCandidateAt applyResultId applyClosureId .tobject
+            code kinds target paramKinds fixed with
+        | none => simp [hCC] at hCand
+        | some mb =>
+            rcases mb with ⟨m0, b0⟩
+            simp only [hCC] at hCand
+            have ⟨hMO, hML, hBO, hBL⟩ := compileClosureCandidateAt_ops_and_labels hArgOps hArgLab hCC
+            by_cases hLt : min n (paramKinds.size - fixed) < n
+            · simp only [hLt, ↓reduceIte, pure, Option.some.injEq, Prod.mk.injEq] at hCand
+              rcases hCand with ⟨rfl, rfl⟩
+              have hRange : ∀ (ks : List Nat),
+                  InstrsOps GoodRuntimeOp (ks.map fun i => .localGet (applyArgId (min n (paramKinds.size - fixed) + i))) ∧
+                  collectLabels (ks.map fun i => .localGet (applyArgId (min n (paramKinds.size - fixed) + i))) = [] := by
+                intro ks
+                induction ks with
+                | nil => exact ⟨trivial, collectLabels_nil⟩
+                | cons _ _ ih =>
+                    exact ⟨⟨trivial, ih.1⟩, by rw [List.map_cons, collectLabels_cons, ih.2]; simp [collectLabelsInstruction]⟩
+              have ⟨hRO, hRL⟩ := hRange (List.range (n - min n (paramKinds.size - fixed)))
+              refine ⟨hMO, hML, ?_, ?_⟩
+              · rw [instrsOps_append, instrsOps_append, instrsOps_append]
+                exact ⟨⟨⟨hBO, ⟨trivial, trivial⟩⟩, hRO⟩, ⟨trivial, trivial, trivial⟩⟩
+              · rw [collectLabels_append, collectLabels_append, collectLabels_append, hBL, hRL]
+                simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
+            · simp only [hLt, ↓reduceIte, pure, Option.some.injEq, Prod.mk.injEq] at hCand
+              rcases hCand with ⟨rfl, rfl⟩
+              exact ⟨hMO, hML, hBO, hBL⟩
+
+private theorem applyFunction_ops_and_labels (program : ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    InstrsOps GoodRuntimeOp (applyFunction program targets n).body ∧
+    collectLabels (applyFunction program targets n).body = [] := by
+  have hAll : ∀ c ∈ applyCandidates program targets n,
+      InstrsOps GoodRuntimeOp c.1 ∧ collectLabels c.1 = [] ∧
+      InstrsOps GoodRuntimeOp c.2 ∧ collectLabels c.2 = [] := by
+    intro c hc
+    unfold applyCandidates at hc
+    obtain ⟨target, _, hMem⟩ := List.mem_flatMap.mp hc
+    cases hPK : declarationParameterKinds? program target with
+    | none => simp [hPK] at hMem
+    | some pks =>
+        simp only [hPK] at hMem
+        obtain ⟨fixed, _, hCand⟩ := List.mem_filterMap.mp hMem
+        exact applyCandidateAt_ops_and_labels hCand
+  have hChain := compileClosureCandidateChainFrom_ops_and_labels [.unreachable]
+    (applyCandidates program targets n) ⟨trivial, trivial⟩
+    (by simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]) hAll
+  unfold applyFunction
+  dsimp only
+  rw [compileClosureCandidateChain_eq]
+  refine ⟨instrsOps_append.mpr ⟨hChain.1, ⟨trivial, trivial, trivial⟩⟩, ?_⟩
+  rw [collectLabels_append, hChain.2]
   simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
 
 /-- General lowering coverage for all 14 `LetValue` constructors. -/
@@ -4477,16 +5116,14 @@ private theorem filterMapM_ok_of_all {α β ε : Type} {f : α → Except ε (Op
     exact hMap x (Array.mem_toList_iff.mpr hx) y hfx
 
 /-- **General module-level lowering coverage**: every `WasmSupported` program
-that satisfies `NoErasedCachedCalls` and `DirectErasedJumpsProgram` (the two
-exact side conditions separating `WasmSupported` from `Fir.Wasm.lower` as
-witnessed by `erasedCachedCall_counterexample` and
-`fvarErasedGuardedJump_counterexample`) lowers cleanly to a symbolic Wasm
-module. -/
+that satisfies `NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and
+`NoApplyNameCollision` lowers cleanly to a symbolic Wasm module. -/
 theorem lower_ok_of_supported
     {program : ImpureProgram}
     (hSup : WasmSupported program)
     (hNoErased : NoErasedCachedCalls program)
-    (hDirect : DirectErasedJumpsProgram program) :
+    (hDirect : DirectErasedJumpsProgram program)
+    (hNoApply : NoApplyNameCollision program) :
     ∃ m, Fir.Wasm.lower program = .ok m := by
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
     simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
@@ -4498,53 +5135,34 @@ theorem lower_ok_of_supported
     cases hV : d.value with
     | extern _ => rw [hV] at hD; exact ⟨none, hD⟩
     | code _ => rw [hV] at hD; obtain ⟨fn, hFn, _⟩ := hD; exact ⟨some fn, hFn⟩
-  obtain ⟨functions, hFns, hFnFrom, _⟩ := filterMapM_ok_of_all program.decls hLowerAll
-  have hFnOps : ∀ f ∈ functions, InstrsOps GoodRuntimeOp f.body := by
+  obtain ⟨declared, hFns, hFnFrom, _⟩ := filterMapM_ok_of_all program.decls hLowerAll
+  let applied := applyFunctions program program.decls declared
+  have hFnOps : ∀ f ∈ declared ++ applied, InstrsOps GoodRuntimeOp f.body := by
     intro f hf
-    obtain ⟨d, hd, hEq⟩ := hFnFrom f hf
-    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
-    cases hV : d.value with
-    | extern _ => rw [hV] at hD; rw [hD] at hEq; cases hEq
-    | code _ =>
-        rw [hV] at hD
-        obtain ⟨fn, hFn, _, _, _, _, hOps, _⟩ := hD
-        rw [hFn] at hEq; cases hEq; exact hOps
-  have hOpsSpec := collectRuntimeOps_spec functions hFnOps
-  have hOpsWF : (collectRuntimeOps functions).all RuntimeOp.abiWellFormed = true := by
-    rw [Array.all_eq_true']
-    intro op hop
-    exact (hOpsSpec.1 op hop).1
-  let extFn : LCNF.Decl .impure → Except CompileError (Option Fir.Wasm.Import) := fun decl =>
-    match decl.value with
-    | .extern _ => do
-        match externalImport decl with
-        | .ok import_ => return some import_
-        | .error error => throw (.abi error)
-    | .code _ => pure none
-  have hExtAll : ∀ d ∈ program.decls, ∃ o, extFn d = .ok o := by
+    rcases Array.mem_append.mp hf with hD | hA
+    · obtain ⟨d, hd, hEq⟩ := hFnFrom f hD
+      have hDec := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+      cases hV : d.value with
+      | extern _ => rw [hV] at hDec; rw [hDec] at hEq; cases hEq
+      | code _ =>
+          rw [hV] at hDec
+          obtain ⟨fn, hFn, _, _, _, _, hOps, _⟩ := hDec
+          rw [hFn] at hEq; cases hEq; exact hOps
+    · obtain ⟨n, rfl⟩ := mem_applyFunctions hA
+      exact (applyFunction_ops_and_labels program program.decls (n + 1)).1
+  have hOpsSpec := collectRuntimeOps_spec (declared ++ applied) hFnOps
+  have hExtAll : ∀ d ∈ program.decls, ∃ o, externalDeclarationRow d = .ok o := by
     intro d hd
     cases hV : d.value with
-    | code _ => exact ⟨none, by simp [extFn, hV, pure, Except.pure]⟩
+    | code _ => exact ⟨none, by simp [externalDeclarationRow, hV, pure, Except.pure]⟩
     | extern attr =>
         obtain ⟨imp, hImp, _⟩ := externalImport_ok_of_supported hV (hAllDecl d hd)
-        exact ⟨some imp, by simp [extFn, hV, hImp, pure, Except.pure]⟩
+        exact ⟨some imp, by simp [externalDeclarationRow, hV, hImp, pure, Except.pure]⟩
   obtain ⟨extImports, hExt, _, _⟩ := filterMapM_ok_of_all program.decls hExtAll
-  refine ⟨{
-    imports := (collectRuntimeOps functions).mapIdx runtimeImport ++ extImports
-    functions
-    exports := functions.map (·.name)
-    initializers := cachedDeclarationNames program
-    runtimeOperations := collectRuntimeOps functions
-    closureDispatch := collectClosureDispatch (collectRuntimeOps functions)
-    closureDescriptors := collectClosureDescriptors (collectRuntimeOps functions) }, ?_⟩
-  unfold Fir.Wasm.lower lowerWithClosureTargetFilter
-  simp only [Option.map_none, hFns, hOpsWF, ↓reduceIte, Bind.bind, Except.bind,
-    pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
-  rw [array_filterMapM_congr (g := extFn) (fun d _ => by
-    dsimp only [extFn]
-    cases d.value with
-    | code _ => rfl
-    | extern _ => cases externalImport d <;> rfl), hExt]
+  refine ⟨loweredModule program declared applied extImports, ?_⟩
+  exact lowerWithClosureTargetFilter_ok_iff.mpr ⟨declared, extImports, hFns, hExt,
+    fun f hf => findDecl?_eq_none_of_mem_applyFunctions hNoApply hf,
+    fun op hop => (hOpsSpec.1 op hop).1, rfl⟩
 
 /-! ## Section 5: General symbolic validation and `lowerWithTailCalls` coverage -/
 
@@ -5539,11 +6157,48 @@ private theorem checkIndex_decl_callSignature?
     · exact Or.inl (hMidGet (Or.inr ⟨i0, Array.mem_toList_iff.mpr hi0, hi0d⟩))
     · exact Or.inr ⟨f0, Array.mem_toList_iff.mpr hf0, hf0n⟩
 
+private def applySignature (n : Nat) : Fir.Wasm.Signature :=
+  { params := #[.tobject] ++ Array.replicate n .tobject
+    results := #[.tobject] }
+
+private theorem applyFunction_signature (program : ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    (applyFunction program targets n).signature = applySignature n := by
+  unfold applyFunction Function.signature applySignature
+  dsimp only
+  congr 1
+  rw [Array.map_append]
+  have h1 : (#[(applyClosureId, AbiKind.tobject)]).map (·.snd) = #[.tobject] := by simp
+  rw [h1]
+  congr 1
+  apply Array.ext
+  · simp
+  · intro i hi1 hi2
+    simp
+
+private def applyCountOf (functions : Array Fir.Wasm.Function) : Nat :=
+  functions.foldl (init := 0) fun n f => max n (Instruction.applyCountCode f.body)
+
+private theorem applyName_inj {a b : Nat} (h : applyName a = applyName b) : a = b := by
+  have := congrArg applyArity? h
+  simpa using this
+
+private theorem applyFunctions_names_nodup (program : ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (declared : Array Fir.Wasm.Function) :
+    ((applyFunctions program targets declared).map (·.name)).toList.Nodup := by
+  unfold applyFunctions
+  dsimp only
+  rw [Array.map_map, Array.toList_map, Array.toList_range]
+  exact List.Pairwise.map (fun i => (applyFunction program targets (i + 1)).name)
+    (fun a b (hNe : a ≠ b) hEq => hNe (Nat.succ.inj (applyName_inj hEq)))
+    List.nodup_range
+
 private structure LoweredModuleFacts (program : ImpureProgram) (m : Fir.Wasm.Module)
-    (extImports : Array Fir.Wasm.Import) : Prop where
+    (declared : Array Fir.Wasm.Function) (extImports : Array Fir.Wasm.Import) : Prop where
+  functionsEq : m.functions = declared ++ applyFunctions program program.decls declared
   importsEq : m.imports = m.runtimeOperations.mapIdx runtimeImport ++ extImports
   runtimeOpsEq : m.runtimeOperations = collectRuntimeOps m.functions
-  exportsEq : m.exports = m.functions.map (·.name)
+  exportsEq : m.exports = declared.map (·.name)
   initsEq : m.initializers = cachedDeclarationNames program
   dispatchEq : m.closureDispatch = collectClosureDispatch m.runtimeOperations
   descriptorsEq : m.closureDescriptors = collectClosureDescriptors m.runtimeOperations
@@ -5553,7 +6208,7 @@ private structure LoweredModuleFacts (program : ImpureProgram) (m : Fir.Wasm.Mod
   opsGood : ∀ op ∈ m.runtimeOperations, GoodRuntimeOp op
   opsNodup : m.runtimeOperations.toList.Nodup
   fnOpsInModule : ∀ f ∈ m.functions, InstrsOps (fun op => op ∈ m.runtimeOperations) f.body
-  fnFromDecl : ∀ f ∈ m.functions, ∃ d ∈ program.decls, ∃ code,
+  declaredFromDecl : ∀ f ∈ declared, ∃ d ∈ program.decls, ∃ code,
     d.value = .code code ∧
     lowerDeclWithClosureCandidates program m.initializers none d = .ok (some f) ∧
     f.name = d.name ∧
@@ -5562,6 +6217,8 @@ private structure LoweredModuleFacts (program : ImpureProgram) (m : Fir.Wasm.Mod
     (∀ k, effectiveDeclarationResultKind? d = some k → f.results = #[k]) ∧
     (effectiveDeclarationResultKind? d = none → resultKinds d.type = .ok f.results) ∧
     (collectLabels f.body).Nodup
+  appliedFresh : ∀ f ∈ applyFunctions program program.decls declared,
+    program.findDecl? f.name = none
   declToFn : ∀ d ∈ program.decls, ∀ code, d.value = .code code →
     ∃ f ∈ m.functions, f.name = d.name ∧
       (∃ paramKinds, declarationParameterKinds? program d = some paramKinds ∧
@@ -5582,6 +6239,7 @@ private structure LoweredModuleFacts (program : ImpureProgram) (m : Fir.Wasm.Mod
       declarationParameterKinds? program d = some imp.signature.params ∧
       resultKinds d.type = .ok imp.signature.results ∧
       (∀ k, effectiveDeclarationResultKind? d = some k → imp.signature.results = #[k])
+  declaredNamesNodup : (declared.map (·.name)).toList.Nodup
   fnNamesNodup : (m.functions.map (·.name)).toList.Nodup
   extKeysNodup : (extImports.map (·.key)).toList.Nodup
   extNamesNodup : (extImports.map fun i => (i.moduleName, i.itemName)).toList.Nodup
@@ -5595,7 +6253,10 @@ private theorem loweredModuleFacts_of_lower
     (hNoErased : NoErasedCachedCalls program)
     (hDirect : DirectErasedJumpsProgram program)
     (hLow : Fir.Wasm.lower program = .ok m) :
-    ∃ extImports, LoweredModuleFacts program m extImports := by
+    ∃ declared extImports, LoweredModuleFacts program m declared extImports := by
+  obtain ⟨declared0, extImports0, hFns0, hExt0, hFresh0, _, hModEq⟩ :=
+    lowerWithClosureTargetFilter_ok_iff.mp hLow
+  dsimp only [Option.map_none, Option.getD_none] at hFns0 hFresh0 hModEq
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
     simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
     exact Array.all_eq_true'.mp hSup.1.1
@@ -5606,63 +6267,37 @@ private theorem loweredModuleFacts_of_lower
     cases hV : d.value with
     | extern _ => rw [hV] at hD; exact ⟨none, hD⟩
     | code _ => rw [hV] at hD; obtain ⟨fn, hFn, _⟩ := hD; exact ⟨some fn, hFn⟩
-  obtain ⟨functions, hFns, hFnFrom, hFnTo⟩ := filterMapM_ok_of_all program.decls hLowerAll
-  have hFnOps : ∀ f ∈ functions, InstrsOps GoodRuntimeOp f.body := by
+  obtain ⟨declared, hFns, hFnFrom, hFnTo⟩ := filterMapM_ok_of_all program.decls hLowerAll
+  have hDeclEq : declared0 = declared := Except.ok.inj (hFns0.symm.trans hFns)
+  subst declared0
+  let applied := applyFunctions program program.decls declared
+  have hFnOps : ∀ f ∈ declared ++ applied, InstrsOps GoodRuntimeOp f.body := by
     intro f hf
-    obtain ⟨d, hd, hEq⟩ := hFnFrom f hf
-    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
-    cases hV : d.value with
-    | extern _ => rw [hV] at hD; rw [hD] at hEq; cases hEq
-    | code _ =>
-        rw [hV] at hD; obtain ⟨fn, hFn, _, _, _, _, hOps, _⟩ := hD
-        rw [hFn] at hEq; cases hEq; exact hOps
-  have hOpsSpec := collectRuntimeOps_spec functions hFnOps
-  have hOpsWF : (collectRuntimeOps functions).all RuntimeOp.abiWellFormed = true := by
-    rw [Array.all_eq_true']; intro op hop; exact (hOpsSpec.1 op hop).1
-  let extFn : LCNF.Decl .impure → Except CompileError (Option Fir.Wasm.Import) := fun decl =>
-    match decl.value with
-    | .extern _ => do
-        match externalImport decl with
-        | .ok import_ => return some import_
-        | .error error => throw (.abi error)
-    | .code _ => pure none
-  have hExtAll : ∀ d ∈ program.decls, ∃ o, extFn d = .ok o := by
+    rcases Array.mem_append.mp hf with hD | hA
+    · obtain ⟨d, hd, hEq⟩ := hFnFrom f hD
+      have hDec := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+      cases hV : d.value with
+      | extern _ => rw [hV] at hDec; rw [hDec] at hEq; cases hEq
+      | code _ =>
+          rw [hV] at hDec; obtain ⟨fn, hFn, _, _, _, _, hOps, _⟩ := hDec
+          rw [hFn] at hEq; cases hEq; exact hOps
+    · obtain ⟨n, rfl⟩ := mem_applyFunctions hA
+      exact (applyFunction_ops_and_labels program program.decls (n + 1)).1
+  have hOpsSpec := collectRuntimeOps_spec (declared ++ applied) hFnOps
+  have hExtAll : ∀ d ∈ program.decls, ∃ o, externalDeclarationRow d = .ok o := by
     intro d hd
     cases hV : d.value with
-    | code _ => exact ⟨none, by simp [extFn, hV, pure, Except.pure]⟩
+    | code _ => exact ⟨none, by simp [externalDeclarationRow, hV, pure, Except.pure]⟩
     | extern attr =>
         obtain ⟨imp, hImp, _⟩ := externalImport_ok_of_supported hV (hAllDecl d hd)
-        exact ⟨some imp, by simp [extFn, hV, hImp, pure, Except.pure]⟩
+        exact ⟨some imp, by simp [externalDeclarationRow, hV, hImp, pure, Except.pure]⟩
   obtain ⟨extImports, hExt, hExtFrom, hExtTo⟩ := filterMapM_ok_of_all program.decls hExtAll
-  have hEqM : m = {
-      imports := (collectRuntimeOps functions).mapIdx runtimeImport ++ extImports
-      functions
-      exports := functions.map (·.name)
-      initializers := cachedDeclarationNames program
-      runtimeOperations := collectRuntimeOps functions
-      closureDispatch := collectClosureDispatch (collectRuntimeOps functions)
-      closureDescriptors := collectClosureDescriptors (collectRuntimeOps functions) } := by
-    have hLow2 : Fir.Wasm.lower program = .ok {
-        imports := (collectRuntimeOps functions).mapIdx runtimeImport ++ extImports
-        functions
-        exports := functions.map (·.name)
-        initializers := cachedDeclarationNames program
-        runtimeOperations := collectRuntimeOps functions
-        closureDispatch := collectClosureDispatch (collectRuntimeOps functions)
-        closureDescriptors := collectClosureDescriptors (collectRuntimeOps functions) } := by
-      unfold Fir.Wasm.lower lowerWithClosureTargetFilter
-      simp only [Option.map_none, hFns, hOpsWF, ↓reduceIte, Bind.bind, Except.bind,
-        pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
-      rw [array_filterMapM_congr (g := extFn) (fun d _ => by
-        dsimp only [extFn]
-        cases d.value with
-        | code _ => rfl
-        | extern _ => cases externalImport d <;> rfl), hExt]
-    rw [hLow2] at hLow; cases hLow; rfl
-  subst hEqM
+  have hExtEq : extImports0 = extImports := Except.ok.inj (hExt0.symm.trans hExt)
+  subst extImports0
+  subst hModEq
   have hNamesL : (program.decls.toList.map (fun d : LCNF.Decl .impure => d.name)).Nodup :=
     List.Pairwise.map (fun d : LCNF.Decl .impure => d.name) (fun _ _ h => h) hNames
-  have hFnNamesN : (functions.map (·.name)).toList.Nodup := by
+  have hDeclNamesN : (declared.map (·.name)).toList.Nodup := by
     rw [Array.toList_map]
     exact filterMapM_nodup_image hFns hNamesL fun d hd f hf => by
       have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
@@ -5671,11 +6306,29 @@ private theorem loweredModuleFacts_of_lower
       | code _ =>
           rw [hV] at hD; obtain ⟨fn, hFn, hNm, _⟩ := hD
           rw [hFn] at hf; cases hf; exact hNm
-  have hExtNameMap : ∀ d ∈ program.decls, ∀ imp, extFn d = .ok (some imp) →
+  have hFnNamesN : ((declared ++ applied).map (·.name)).toList.Nodup := by
+    rw [Array.map_append, Array.toList_append]
+    apply List.nodup_append.mpr
+    refine ⟨hDeclNamesN, applyFunctions_names_nodup program program.decls declared, ?_⟩
+    intro a ha b hb hEq
+    subst hEq
+    rw [Array.toList_map] at ha hb
+    obtain ⟨f1, hf1, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨f2, hf2, hNmEq⟩ := List.mem_map.mp hb
+    obtain ⟨d, hd, hLowD⟩ := hFnFrom f1 (Array.mem_toList_iff.mp hf1)
+    have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
+    cases hV : d.value with
+    | extern _ => rw [hV] at hD; rw [hD] at hLowD; cases hLowD
+    | code _ =>
+        rw [hV] at hD; obtain ⟨fn, hFn, hNm, _⟩ := hD
+        rw [hFn] at hLowD; cases hLowD
+        have hNone := Array.find?_eq_none.mp (hFresh0 f2 (Array.mem_toList_iff.mp hf2)) d hd
+        simp [hNmEq, hNm] at hNone
+  have hExtNameMap : ∀ d ∈ program.decls, ∀ imp, externalDeclarationRow d = .ok (some imp) →
       imp.key = .external d.name ∧ imp.moduleName = "lean.extern" ∧
       imp.itemName = Symbol.spelling d.name := by
     intro d hd imp himp
-    dsimp only [extFn] at himp
+    unfold externalDeclarationRow at himp
     cases hV : d.value with
     | code _ => simp [hV, pure, Except.pure] at himp
     | extern attr =>
@@ -5722,7 +6375,8 @@ private theorem loweredModuleFacts_of_lower
     rw [hExtDeclsEq]
     exact filterMapM_nodup_image hExt hNamesL fun d hd imp himp => by
       rw [(hExtNameMap d hd imp himp).1]
-  refine ⟨extImports, {
+  refine ⟨declared, extImports, {
+    functionsEq := rfl
     importsEq := rfl
     runtimeOpsEq := rfl
     exportsEq := rfl
@@ -5735,10 +6389,12 @@ private theorem loweredModuleFacts_of_lower
     opsGood := hOpsSpec.1
     opsNodup := hOpsSpec.2.1
     fnOpsInModule := hOpsSpec.2.2
-    fnFromDecl := ?_
+    declaredFromDecl := ?_
+    appliedFresh := hFresh0
     declToFn := ?_
     extFromDecl := ?_
     declToExt := ?_
+    declaredNamesNodup := hDeclNamesN
     fnNamesNodup := hFnNamesN
     extKeysNodup := hExtKeysN
     extNamesNodup := hExtNamesN
@@ -5758,10 +6414,10 @@ private theorem loweredModuleFacts_of_lower
     have hD := lowerDeclWithClosureCandidates_ok_of_supported hd (hAllDecl d hd) hNoErased hDirect
     rw [hV] at hD
     obtain ⟨fn, hFn, hNm, hPK, hER, hNR, _, _⟩ := hD
-    exact ⟨fn, hFnTo d hd fn hFn, hNm, hPK, hER, hNR⟩
+    exact ⟨fn, Array.mem_append_left _ (hFnTo d hd fn hFn), hNm, hPK, hER, hNR⟩
   · intro imp himp
     obtain ⟨d, hd, hEq⟩ := hExtFrom imp himp
-    dsimp only [extFn] at hEq
+    unfold externalDeclarationRow at hEq
     cases hV : d.value with
     | code _ => simp [hV, pure, Except.pure] at hEq
     | extern attr =>
@@ -5772,31 +6428,35 @@ private theorem loweredModuleFacts_of_lower
         exact ⟨d, hd, attr, hV, hi0, hK, hM, hI, hT, hPK, hRK, hER⟩
   · intro d hd attr hV
     obtain ⟨imp, hImp, hK, _, _, _, hPK, hRK, hER⟩ := externalImport_ok_of_supported hV (hAllDecl d hd)
-    have hIn : imp ∈ extImports := hExtTo d hd imp (by simp [extFn, hV, hImp, pure, Except.pure])
+    have hIn : imp ∈ extImports := hExtTo d hd imp (by simp [externalDeclarationRow, hV, hImp, pure, Except.pure])
     exact ⟨imp, hIn, by simp [Import.declaration?, hK], hPK, hRK, hER⟩
   · intro imp himp f hf hDeclEq
     obtain ⟨d1, hd1, hEq1⟩ := hExtFrom imp himp
-    obtain ⟨d2, hd2, hEq2⟩ := hFnFrom f hf
     have hKey1 := (hExtNameMap d1 hd1 imp hEq1).1
     have hN1 : d1.name = f.name := by
       simp [Import.declaration?, hKey1] at hDeclEq; exact hDeclEq
-    have hD2 := lowerDeclWithClosureCandidates_ok_of_supported hd2 (hAllDecl d2 hd2) hNoErased hDirect
-    cases hV2 : d2.value with
-    | extern _ => rw [hV2] at hD2; rw [hD2] at hEq2; cases hEq2
-    | code code =>
-        rw [hV2] at hD2; obtain ⟨fn, hFn, hNm2, _⟩ := hD2
-        rw [hFn] at hEq2; cases hEq2
-        have hSameName : d1.name = d2.name := hN1.trans hNm2
-        have hFind1 := findDecl?_eq_some_of_mem_unique hNames hd1
-        have hFind2 := findDecl?_eq_some_of_mem_unique hNames hd2
-        rw [hSameName] at hFind1
-        rw [hFind1] at hFind2; cases hFind2
-        dsimp only [extFn] at hEq1
-        simp [hV2, pure, Except.pure] at hEq1
+    rcases Array.mem_append.mp hf with hfD | hfA
+    · obtain ⟨d2, hd2, hEq2⟩ := hFnFrom f hfD
+      have hD2 := lowerDeclWithClosureCandidates_ok_of_supported hd2 (hAllDecl d2 hd2) hNoErased hDirect
+      cases hV2 : d2.value with
+      | extern _ => rw [hV2] at hD2; rw [hD2] at hEq2; cases hEq2
+      | code code =>
+          rw [hV2] at hD2; obtain ⟨fn, hFn, hNm2, _⟩ := hD2
+          rw [hFn] at hEq2; cases hEq2
+          have hSameName : d1.name = d2.name := hN1.trans hNm2
+          have hFind1 := findDecl?_eq_some_of_mem_unique hNames hd1
+          have hFind2 := findDecl?_eq_some_of_mem_unique hNames hd2
+          rw [hSameName] at hFind1
+          rw [hFind1] at hFind2; cases hFind2
+          unfold externalDeclarationRow at hEq1
+          simp [hV2, pure, Except.pure] at hEq1
+    · have hNone := Array.find?_eq_none.mp (hFresh0 f hfA) d1 hd1
+      simp [hN1] at hNone
 
 private theorem loweredModule_decl_signature
-    {program : ImpureProgram} {m : Fir.Wasm.Module} {extImports : Array Fir.Wasm.Import}
-    (hFacts : LoweredModuleFacts program m extImports)
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
+    (hFacts : LoweredModuleFacts program m declared extImports)
     {d : LCNF.Decl .impure} (hMem : d ∈ program.decls) :
     ∃ sig, m.callSignature? (.declaration d.name) = some sig ∧
       m.checkIndex.callSignature? (.declaration d.name) = some sig ∧
@@ -5857,10 +6517,72 @@ private theorem loweredModule_decl_signature
         (Or.inr ⟨fn, hfn, hNm, rfl⟩)
       exact ⟨fn.signature, hCall, hIdx, by simpa [Function.signature, hParamsEq] using hPK, hER, hNR⟩
 
+private theorem loweredModule_apply_signature
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
+    (hFacts : LoweredModuleFacts program m declared extImports)
+    {n : Nat} (hPos : 1 ≤ n) (hLe : n ≤ applyCountOf declared) :
+    m.checkIndex.callSignature? (.declaration (applyName n)) = some (applySignature n) := by
+  have hImpDeclOnlyExt : ∀ imp ∈ m.imports, ∀ nm, imp.declaration? = some nm → imp ∈ extImports := by
+    intro imp himp nm hn
+    rw [hFacts.importsEq] at himp
+    rcases Array.mem_append.mp himp with hR | hE
+    · obtain ⟨i, _, hEq⟩ := Array.mem_iff_getElem.mp hR
+      simp only [Array.getElem_mapIdx] at hEq
+      subst hEq; simp [runtimeImport, Import.declaration?] at hn
+    · exact hE
+  have hDisj : ∀ imp ∈ m.imports, ∀ fn ∈ m.functions, imp.declaration? = some fn.name → False :=
+    fun imp himp fn hfn hd => hFacts.extDisjFn imp (hImpDeclOnlyExt imp himp fn.name hd) fn hfn hd
+  have hImpUniq : ∀ i1 ∈ m.imports, ∀ i2 ∈ m.imports, ∀ nm,
+      i1.declaration? = some nm → i2.declaration? = some nm → i1.signature = i2.signature := by
+    intro i1 hi1 i2 hi2 nm hd1 hd2
+    have h1 := hImpDeclOnlyExt i1 hi1 nm hd1
+    have h2 := hImpDeclOnlyExt i2 hi2 nm hd2
+    obtain ⟨d1, _, _, _, _, hk1, _⟩ := hFacts.extFromDecl i1 h1
+    obtain ⟨d2, _, _, _, _, hk2, _⟩ := hFacts.extFromDecl i2 h2
+    have hn1 : d1.name = nm := by simpa [Import.declaration?, hk1] using hd1
+    have hn2 : d2.name = nm := by simpa [Import.declaration?, hk2] using hd2
+    have hEqImp : i1 = i2 := by
+      obtain ⟨idx1, hlt1, hget1⟩ := Array.mem_iff_getElem.mp h1
+      obtain ⟨idx2, hlt2, hget2⟩ := Array.mem_iff_getElem.mp h2
+      have hKeyEq : (extImports.map (·.key)).toList[idx1]'(by simpa using hlt1) =
+          (extImports.map (·.key)).toList[idx2]'(by simpa using hlt2) := by
+        simp [hget1, hget2, hk1, hk2, hn1, hn2]
+      have hIdxEq := List.nodup_iff_eq_of_getElem_eq.mp hFacts.extKeysNodup idx1 idx2
+        (by simpa using hlt1) (by simpa using hlt2) hKeyEq
+      subst hIdxEq; rw [← hget1, hget2]
+    rw [hEqImp]
+  have hFnUniq : ∀ f1 ∈ m.functions, ∀ f2 ∈ m.functions,
+      f1.name = f2.name → f1.signature = f2.signature := by
+    intro f1 hf1 f2 hf2 hNameEq
+    obtain ⟨idx1, hlt1, hget1⟩ := Array.mem_iff_getElem.mp hf1
+    obtain ⟨idx2, hlt2, hget2⟩ := Array.mem_iff_getElem.mp hf2
+    have hNmEq : (m.functions.map (·.name)).toList[idx1]'(by simpa using hlt1) =
+        (m.functions.map (·.name)).toList[idx2]'(by simpa using hlt2) := by
+      simp [hget1, hget2, hNameEq]
+    have hIdxEq := List.nodup_iff_eq_of_getElem_eq.mp hFacts.fnNamesNodup idx1 idx2
+      (by simpa using hlt1) (by simpa using hlt2) hNmEq
+    subst hIdxEq; rw [← hget1, hget2]
+  have hAppMem : applyFunction program program.decls n ∈
+      applyFunctions program program.decls declared := by
+    unfold applyFunctions
+    dsimp only
+    rw [Array.mem_map]
+    refine ⟨n - 1, ?_, by congr 1; omega⟩
+    rw [Array.mem_iff_getElem]
+    exact ⟨n - 1, by simp only [Array.size_range]; change n - 1 < applyCountOf declared; omega, by simp⟩
+  have hInM : applyFunction program program.decls n ∈ m.functions := by
+    rw [hFacts.functionsEq]; exact Array.mem_append_right _ hAppMem
+  have ⟨_, hIdx⟩ := checkIndex_decl_callSignature? hDisj hImpUniq hFnUniq
+    (Or.inr ⟨applyFunction program program.decls n, hInM, rfl,
+      applyFunction_signature program program.decls n⟩)
+  exact hIdx
+
 private theorem loweredModule_initializer_spec
-    {program : ImpureProgram} {m : Fir.Wasm.Module} {extImports : Array Fir.Wasm.Import}
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
     (hSup : WasmSupported program)
-    (hFacts : LoweredModuleFacts program m extImports)
+    (hFacts : LoweredModuleFacts program m declared extImports)
     {name : Name} (hMem : name ∈ m.initializers) :
     ∃ target k sig,
       program.findDecl? name = some target ∧
@@ -5901,9 +6623,10 @@ private theorem loweredModule_initializer_spec
       exact ⟨target, k, sig, hFind, hTargetMem, hPEmp, hEff, hCall, hIdx, hSigParams, hER k hEff⟩
 
 private theorem lazyCacheInitializersValid_of_lower
-    {program : ImpureProgram} {m : Fir.Wasm.Module} {extImports : Array Fir.Wasm.Import}
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
     (hSup : WasmSupported program)
-    (hFacts : LoweredModuleFacts program m extImports) :
+    (hFacts : LoweredModuleFacts program m declared extImports) :
     m.lazyCacheInitializersValid = true := by
   unfold Module.lazyCacheInitializersValid
   simp only [Bool.and_eq_true]
@@ -5935,9 +6658,10 @@ private theorem array_getElem?_push_push {α : Type} (acc : Array α) (x y : α)
     simp only [hEq, Array.getElem_push_eq]
 
 private theorem globalKinds_cache_of_lower
-    {program : ImpureProgram} {m : Fir.Wasm.Module} {extImports : Array Fir.Wasm.Import}
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
     (hSup : WasmSupported program)
-    (hFacts : LoweredModuleFacts program m extImports)
+    (hFacts : LoweredModuleFacts program m declared extImports)
     {idx : Nat} {name : Name} {target : LCNF.Decl .impure} {k : AbiKind}
     (hIdx : m.initializers[idx]? = some name)
     (hFind : program.findDecl? name = some target)
@@ -6027,9 +6751,10 @@ private theorem globalKinds_cache_of_lower
   exact hRes'
 
 private theorem validateModuleShape_ok_of_lower
-    {program : ImpureProgram} {m : Fir.Wasm.Module} {extImports : Array Fir.Wasm.Import}
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
     (hSup : WasmSupported program)
-    (hFacts : LoweredModuleFacts program m extImports) :
+    (hFacts : LoweredModuleFacts program m declared extImports) :
     validateModuleShape m = .ok () := by
   rw [validateModuleShape_eq_spec]
   unfold validateModuleShapeSpec
@@ -6123,7 +6848,8 @@ private theorem validateModuleShape_ok_of_lower
     exact hFacts.extDisjFn imp (Array.mem_toList_iff.mp himp) fn (Array.mem_toList_iff.mp hfn)
       (hNm ▸ hDecl)
   have hDupExp : firstDup' m.exports = none := by
-    rw [hFacts.exportsEq]; exact hDupFns
+    rw [hFacts.exportsEq]
+    exact firstDup'_none_of_nodup _ hFacts.declaredNamesNodup
   have hDupInit : firstDup' m.initializers = none := by
     apply firstDup'_none_of_nodup
     rw [hFacts.initsEq]; exact (cachedDeclarationNames_spec program).2
@@ -6156,7 +6882,10 @@ private theorem validateModuleShape_ok_of_lower
   dsimp only
   rw [array_forIn_unit_ok_of_all m.exports (fun name hname => by
     rw [hFacts.exportsEq] at hname
-    simp [hashSetOfArray'_contains_of_mem _ hname])]
+    have hInFn : name ∈ m.functions.map (·.name) := by
+      rw [hFacts.functionsEq, Array.map_append]
+      exact Array.mem_append_left _ hname
+    simp [hashSetOfArray'_contains_of_mem _ hInFn])]
   dsimp only
   rw [array_forIn_unit_ok_of_all m.initializers (fun init hinit => by
     obtain ⟨_, _, sig, _, _, _, _, _, hIdx, hP, hR⟩ :=
@@ -6508,6 +7237,98 @@ private theorem opsOk_append {ctx : CheckContext} {xs ys : List Instruction} :
     OpsOk ctx (xs ++ ys) ↔ OpsOk ctx xs ∧ OpsOk ctx ys :=
   instrsOps_append
 
+private abbrev ApplyOk (checkCtx : CheckContext) (instrs : List Instruction) : Prop :=
+  ∀ n, 1 ≤ n → n ≤ Instruction.applyCountCode instrs →
+    checkCtx.callSignature? (.declaration (applyName n)) = some (applySignature n)
+
+private theorem applyCountCode_nil : Instruction.applyCountCode [] = 0 := rfl
+
+private theorem applyCountCode_cons (i : Instruction) (rest : List Instruction) :
+    Instruction.applyCountCode (i :: rest) = max i.applyCount (Instruction.applyCountCode rest) := rfl
+
+private theorem applyCountCode_append (xs ys : List Instruction) :
+    Instruction.applyCountCode (xs ++ ys) =
+      max (Instruction.applyCountCode xs) (Instruction.applyCountCode ys) := by
+  induction xs with
+  | nil => simp [applyCountCode_nil]
+  | cons x rest ih =>
+      simp only [List.cons_append, applyCountCode_cons, ih, Nat.max_assoc]
+
+private theorem applyOk_of_le {ctx : CheckContext} {xs ys : List Instruction}
+    (h : ApplyOk ctx ys) (hLe : Instruction.applyCountCode xs ≤ Instruction.applyCountCode ys) :
+    ApplyOk ctx xs :=
+  fun n h1 h2 => h n h1 (Nat.le_trans h2 hLe)
+
+private theorem applyOk_append_left {ctx : CheckContext} {xs ys : List Instruction}
+    (h : ApplyOk ctx (xs ++ ys)) : ApplyOk ctx xs :=
+  applyOk_of_le h (by rw [applyCountCode_append]; exact Nat.le_max_left _ _)
+
+private theorem applyOk_append_right {ctx : CheckContext} {xs ys : List Instruction}
+    (h : ApplyOk ctx (xs ++ ys)) : ApplyOk ctx ys :=
+  applyOk_of_le h (by rw [applyCountCode_append]; exact Nat.le_max_right _ _)
+
+private theorem applyOk_cons_tail {ctx : CheckContext} {i : Instruction} {rest : List Instruction}
+    (h : ApplyOk ctx (i :: rest)) : ApplyOk ctx rest :=
+  applyOk_of_le h (by rw [applyCountCode_cons]; exact Nat.le_max_right _ _)
+
+private theorem applyOk_block {ctx : CheckContext} {label : FVarId} {body : List Instruction}
+    {rest : List Instruction} (h : ApplyOk ctx (.block label body :: rest)) :
+    ApplyOk ctx body :=
+  applyOk_of_le h (by
+    rw [applyCountCode_cons]
+    exact Nat.le_max_left _ _)
+
+private theorem applyOk_ifElse_then {ctx : CheckContext} {t e rest : List Instruction}
+    (h : ApplyOk ctx (.ifElse t e :: rest)) : ApplyOk ctx t :=
+  applyOk_of_le h (by
+    rw [applyCountCode_cons]
+    exact Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))
+
+private theorem applyOk_ifElse_else {ctx : CheckContext} {t e rest : List Instruction}
+    (h : ApplyOk ctx (.ifElse t e :: rest)) : ApplyOk ctx e :=
+  applyOk_of_le h (by
+    rw [applyCountCode_cons]
+    exact Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _))
+
+private theorem applyCountCode_chainFrom_ge (final : List Instruction)
+    (cands : List (List Instruction × List Instruction)) :
+    Instruction.applyCountCode final ≤
+      Instruction.applyCountCode (compileClosureCandidateChainFrom final cands) := by
+  induction cands with
+  | nil => exact Nat.le_refl _
+  | cons c rest ih =>
+      unfold compileClosureCandidateChainFrom
+      simp only [List.foldr_cons]
+      change Instruction.applyCountCode final ≤
+        Instruction.applyCountCode (c.1 ++ [.ifElse c.2 (compileClosureCandidateChainFrom final rest)])
+      rw [applyCountCode_append, applyCountCode_cons]
+      have h1 : Instruction.applyCountCode (compileClosureCandidateChainFrom final rest) ≤
+          Instruction.applyCount (.ifElse c.2 (compileClosureCandidateChainFrom final rest)) :=
+        Nat.le_max_right _ _
+      exact Nat.le_trans ih (Nat.le_trans h1 (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _)))
+
+private theorem applyCountCode_foldl_ge (fns : Array Fir.Wasm.Function)
+    {f : Fir.Wasm.Function} (hf : f ∈ fns) :
+    Instruction.applyCountCode f.body ≤ applyCountOf fns := by
+  have go : ∀ (xs : List Fir.Wasm.Function) (acc : Nat),
+      acc ≤ xs.foldl (fun n fn => max n (Instruction.applyCountCode fn.body)) acc ∧
+      ∀ g ∈ xs, Instruction.applyCountCode g.body ≤
+        xs.foldl (fun n fn => max n (Instruction.applyCountCode fn.body)) acc := by
+    intro xs
+    induction xs with
+    | nil => intro acc; exact ⟨Nat.le_refl _, fun _ h => by cases h⟩
+    | cons hd tl ih =>
+        intro acc
+        simp only [List.foldl_cons]
+        have ⟨hAcc, hTl⟩ := ih (max acc (Instruction.applyCountCode hd.body))
+        refine ⟨Nat.le_trans (Nat.le_max_left _ _) hAcc, fun g hg => ?_⟩
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact Nat.le_trans (Nat.le_max_right _ _) hAcc
+        · exact hTl g hg
+  unfold applyCountOf
+  rw [← Array.foldl_toList]
+  exact (go fns.toList 0).2 f (Array.mem_toList_iff.mpr hf)
+
 private structure CheckEnvOk (program : ImpureProgram) (compileCtx : Context)
     (checkCtx : CheckContext) : Prop where
   localAgree : ∀ x k, findLocalKind? compileCtx.localKinds x = some k →
@@ -6593,6 +7414,78 @@ private theorem checkInstructions_compileArgs_ok
   rw [← Array.foldlM_toList] at hArgs
   exact go args.toList [] #[] ins ks
     (by simp [checkInstructions_nil]) hArgs
+
+private theorem compileArgs_zip_spec
+    {compileCtx : Context} {checkCtx : CheckContext}
+    (hLoc : ∀ x k, findLocalKind? compileCtx.localKinds x = some k →
+      checkCtx.localKind? x = some k)
+    {args : Array (LCNF.Arg .impure)} {ins : List Instruction} {ks : Array AbiKind}
+    (hArgs : compileArgs compileCtx args = .ok (ins, ks)) :
+    ins.length = ks.size ∧
+    ∀ instr k, (instr, k) ∈ ins.zip ks.toList →
+      ∀ s, checkInstruction checkCtx s instr =
+        .ok { fallthrough := s.map (· ++ [k]), branches := [] } := by
+  have hSingle : ∀ (arg : LCNF.Arg .impure) (aI : List Instruction) (aK : AbiKind),
+      compileArg compileCtx arg = .ok (aI, aK) →
+      ∃ instr, aI = [instr] ∧
+        ∀ s, checkInstruction checkCtx s instr =
+          .ok { fallthrough := s.map (· ++ [aK]), branches := [] } := by
+    intro arg aI aK hA
+    cases arg with
+    | erased =>
+        simp only [compileArg, Except.ok.injEq, Prod.mk.injEq] at hA
+        rcases hA with ⟨rfl, rfl⟩
+        exact ⟨.i32Const .erased 0, rfl, fun s => checkInstruction_i32Const checkCtx s .erased 0 rfl⟩
+    | fvar fv =>
+        simp only [compileArg] at hA
+        cases hF : findLocalKind? compileCtx.localKinds fv with
+        | none => simp [hF] at hA
+        | some k0 =>
+            simp only [hF, Except.ok.injEq, Prod.mk.injEq] at hA
+            rcases hA with ⟨rfl, rfl⟩
+            exact ⟨.localGet fv, rfl, fun s => checkInstruction_localGet checkCtx s fv k0 (hLoc fv k0 hF)⟩
+    | type _ h => nomatch h
+  have go : ∀ (xs : List (LCNF.Arg .impure)) (accI : List Instruction) (accK : Array AbiKind)
+      (resI : List Instruction) (resK : Array AbiKind),
+      accI.length = accK.size →
+      (∀ instr k, (instr, k) ∈ accI.zip accK.toList →
+        ∀ s, checkInstruction checkCtx s instr =
+          .ok { fallthrough := s.map (· ++ [k]), branches := [] }) →
+      xs.foldlM (init := (accI, accK)) (fun (is, ks) arg => do
+        let (a, k) ← compileArg compileCtx arg
+        return (is ++ a, ks.push k)) = .ok (resI, resK) →
+      resI.length = resK.size ∧
+      ∀ instr k, (instr, k) ∈ resI.zip resK.toList →
+        ∀ s, checkInstruction checkCtx s instr =
+          .ok { fallthrough := s.map (· ++ [k]), branches := [] } := by
+    intro xs
+    induction xs with
+    | nil =>
+        intro accI accK resI resK hLen hZip hFold
+        simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hFold
+        rcases hFold with ⟨rfl, rfl⟩
+        exact ⟨hLen, hZip⟩
+    | cons a rest ih =>
+        intro accI accK resI resK hLen hZip hFold
+        simp only [List.foldlM_cons, Bind.bind, Except.bind] at hFold
+        cases hA : compileArg compileCtx a with
+        | error _ => simp [hA] at hFold
+        | ok pair =>
+            rcases pair with ⟨aI, aK⟩
+            simp only [hA, pure, Except.pure] at hFold
+            obtain ⟨instr0, rfl, hI0⟩ := hSingle a aI aK hA
+            apply ih (accI ++ [instr0]) (accK.push aK) resI resK (by simp [hLen]) _ hFold
+            intro instr k hMem s
+            rw [Array.toList_push, List.zip_append (by simpa using hLen)] at hMem
+            rcases List.mem_append.mp hMem with hOld | hNew
+            · exact hZip instr k hOld s
+            · simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton,
+                Prod.mk.injEq] at hNew
+              rcases hNew with ⟨rfl, rfl⟩
+              exact hI0 s
+  unfold compileArgs at hArgs
+  rw [← Array.foldlM_toList] at hArgs
+  exact go args.toList [] #[] ins ks rfl (fun _ _ h => by cases h) hArgs
 
 private theorem checkInstructions_compileDeclarationArgument_ok
     {compileCtx : Context} {checkCtx : CheckContext}
@@ -7058,6 +7951,40 @@ private theorem checkInstructions_compileClosureCandidateAt_ok
             · simp [hRC] at hCand
     · simp [hCompat] at hCand
 
+private theorem checkInstructions_compileClosureCandidateChainFrom_ok
+    {checkCtx : CheckContext}
+    (final : List Instruction)
+    (candidates : List (List Instruction × List Instruction))
+    (stack? : Option OperandStack)
+    (hFinal : OpsOk checkCtx final →
+      ∃ fl, checkInstructions checkCtx stack? final =
+        .ok { fallthrough := fl, branches := [] } ∧ (fl = stack? ∨ fl = none))
+    (hCands : ∀ c ∈ candidates,
+      OpsOk checkCtx c.1 → OpsOk checkCtx c.2 →
+      checkInstructions checkCtx stack? c.1 =
+        .ok { fallthrough := stack?.map (· ++ [.uint32]), branches := [] } ∧
+      checkInstructions checkCtx stack? c.2 =
+        .ok { fallthrough := stack?, branches := [] })
+    (hOps : OpsOk checkCtx (compileClosureCandidateChainFrom final candidates)) :
+    ∃ fl, checkInstructions checkCtx stack? (compileClosureCandidateChainFrom final candidates) =
+      .ok { fallthrough := fl, branches := [] } ∧ (fl = stack? ∨ fl = none) := by
+  induction candidates with
+  | nil => exact hFinal hOps
+  | cons c rest ih =>
+      simp only [compileClosureCandidateChainFrom, List.foldr_cons] at hOps ⊢
+      rw [opsOk_append] at hOps
+      have ⟨hMChk, hBChk⟩ := hCands c List.mem_cons_self hOps.1 hOps.2.1.1
+      obtain ⟨flRest, hRestChk, hRestEq⟩ := ih
+        (fun x hx => hCands x (List.mem_cons_of_mem _ hx)) hOps.2.1.2
+      obtain ⟨flIf, hIfChk, hIfEq, _⟩ := checkInstruction_ifElse_branches checkCtx stack?
+        c.2 (compileClosureCandidateChainFrom final rest) stack? flRest [] []
+        hBChk hRestChk (Or.inl rfl) hRestEq
+      have hAll := checkInstructions_append checkCtx stack? c.1
+        [.ifElse c.2 (compileClosureCandidateChainFrom final rest)] _ _ hMChk
+        (checkInstructions_singleton checkCtx _ _ _ hIfChk)
+      simp only [List.nil_append] at hAll
+      exact ⟨flIf, hAll, hIfEq⟩
+
 private theorem checkInstructions_compileClosureCandidateChain_ok
     {checkCtx : CheckContext}
     (candidates : List (List Instruction × List Instruction))
@@ -7071,25 +7998,141 @@ private theorem checkInstructions_compileClosureCandidateChain_ok
     (hOps : OpsOk checkCtx (compileClosureCandidateChain candidates)) :
     ∃ fl, checkInstructions checkCtx stack? (compileClosureCandidateChain candidates) =
       .ok { fallthrough := fl, branches := [] } ∧ (fl = stack? ∨ fl = none) := by
-  induction candidates with
-  | nil =>
-      refine ⟨none, ?_, Or.inr rfl⟩
-      simp [compileClosureCandidateChain, checkInstructions_cons, checkInstruction,
-        checkInstructions_nil, Bind.bind, Except.bind, pure, Except.pure]
-  | cons c rest ih =>
-      simp only [compileClosureCandidateChain, List.foldr_cons] at hOps ⊢
-      rw [opsOk_append] at hOps
-      have ⟨hMChk, hBChk⟩ := hCands c List.mem_cons_self hOps.1 hOps.2.1.1
-      obtain ⟨flRest, hRestChk, hRestEq⟩ := ih
-        (fun x hx => hCands x (List.mem_cons_of_mem _ hx)) hOps.2.1.2
-      obtain ⟨flIf, hIfChk, hIfEq, _⟩ := checkInstruction_ifElse_branches checkCtx stack?
-        c.2 (compileClosureCandidateChain rest) stack? flRest [] []
-        hBChk hRestChk (Or.inl rfl) hRestEq
-      have hAll := checkInstructions_append checkCtx stack? c.1
-        [.ifElse c.2 (compileClosureCandidateChain rest)] _ _ hMChk
-        (checkInstructions_singleton checkCtx _ _ _ hIfChk)
-      simp only [List.nil_append] at hAll
-      exact ⟨flIf, hAll, hIfEq⟩
+  rw [compileClosureCandidateChain_eq] at hOps ⊢
+  exact checkInstructions_compileClosureCandidateChainFrom_ok [.unreachable] candidates stack?
+    (fun _ => ⟨none, by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+      Bind.bind, Except.bind, pure, Except.pure], Or.inr rfl⟩)
+    hCands hOps
+
+private theorem checkInstructions_compileClosureFallback_ok
+    {compileCtx : Context} {checkCtx : CheckContext}
+    {declId closureId : FVarId} {cloK resultKind : AbiKind}
+    {argI : List Instruction} {argKs : Array AbiKind}
+    (hClo : checkCtx.localKind? closureId = some cloK)
+    (hCloObj : cloK.isObjectLike = true)
+    (hDeclLoc : checkCtx.localKind? declId = some resultKind)
+    (hArgLen : argI.length = argKs.size)
+    (hArgZip : ∀ instr k, (instr, k) ∈ argI.zip argKs.toList →
+      ∀ s, checkInstruction checkCtx s instr =
+        .ok { fallthrough := s.map (· ++ [k]), branches := [] })
+    (hApply : ApplyOk checkCtx
+      (compileClosureFallback compileCtx declId closureId resultKind argI argKs))
+    (stack? : Option OperandStack) :
+    ∃ fl, checkInstructions checkCtx stack?
+        (compileClosureFallback compileCtx declId closureId resultKind argI argKs) =
+      .ok { fallthrough := fl, branches := [] } ∧ (fl = stack? ∨ fl = none) := by
+  unfold compileClosureFallback at hApply ⊢
+  split at hApply
+  · next hNeeds =>
+      simp only [hNeeds, ↓reduceIte]
+      have hNeedsParts := hNeeds
+      unfold needsApply at hNeedsParts
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hNeedsParts
+      have hArgPos : 1 ≤ argKs.size := by
+        have hNe : argKs.size ≠ 0 := fun h0 => by
+          have hEmp : argKs.isEmpty = true := Array.isEmpty_iff_size_eq_zero.mpr h0
+          rw [hEmp] at hNeedsParts
+          cases hNeedsParts.1.1.1.1
+        omega
+      have hAllField : ∀ k ∈ argKs.toList, k.isObjectField = true := fun k hk =>
+        Array.all_eq_true'.mp hNeedsParts.1.1.1.2 k (Array.mem_toList_iff.mp hk)
+      have hResObj : resultKind.isObjectLike = true := hNeedsParts.1.1.2
+      have hCallSig : checkCtx.callSignature? (.declaration (applyName argKs.size)) =
+          some (applySignature argKs.size) := by
+        apply hApply argKs.size hArgPos
+        rw [applyCountCode_append, applyCountCode_cons]
+        have hAt : Instruction.applyCount (.call (.declaration (applyName argKs.size))) = argKs.size := by
+          simp [Instruction.applyCount]
+        exact Nat.le_trans (Nat.le_trans (Nat.le_of_eq hAt.symm) (Nat.le_max_left _ _))
+          (Nat.le_max_right _ _)
+      have hMapChk : ∀ (pairs : List (Instruction × AbiKind)) (s : Option OperandStack),
+          (∀ p ∈ pairs, p.2.isObjectField = true) →
+          (∀ p ∈ pairs, ∀ s', checkInstruction checkCtx s' p.1 =
+            .ok { fallthrough := s'.map (· ++ [p.2]), branches := [] }) →
+          ∃ pushed, pushed.length = pairs.length ∧
+            stackMatches pushed (List.replicate pairs.length .tobject) = true ∧
+            checkInstructions checkCtx s (pairs.map fun (instruction, kind) =>
+              if kind == .erased then .i32Const .tobject 0 else instruction) =
+              .ok { fallthrough := s.map (· ++ pushed), branches := [] } := by
+        intro pairs
+        induction pairs with
+        | nil =>
+            intro s _ _
+            exact ⟨[], rfl, rfl, by simp [checkInstructions_nil]⟩
+        | cons p rest ih =>
+            intro s hF hC
+            have hPF := hF p List.mem_cons_self
+            have hPC := hC p List.mem_cons_self
+            have ⟨k1, hK1Compat, hOne⟩ : ∃ k1, k1.leanCompatible .tobject = true ∧
+                checkInstruction checkCtx s (if p.2 == .erased then .i32Const .tobject 0 else p.1) =
+                  .ok { fallthrough := s.map (· ++ [k1]), branches := [] } := by
+              by_cases hE : (p.2 == .erased) = true
+              · simp only [hE, ↓reduceIte]
+                exact ⟨.tobject, leanCompatible_refl .tobject,
+                  checkInstruction_i32Const checkCtx s .tobject 0 rfl⟩
+              · simp only [hE, Bool.false_eq_true, ↓reduceIte]
+                have hObj : p.2.isObjectLike = true := by
+                  cases hk : p.2 <;> simp_all [AbiKind.isObjectField, AbiKind.isObjectLike]
+                exact ⟨p.2, leanCompatible_isObjectLike_tobject hObj, hPC s⟩
+            obtain ⟨restPush, hRLen, hRMatch, hRChk⟩ :=
+              ih (s.map (· ++ [k1]))
+                (fun q hq => hF q (List.mem_cons_of_mem _ hq))
+                (fun q hq => hC q (List.mem_cons_of_mem _ hq))
+            refine ⟨k1 :: restPush, by simp [hRLen], ?_, ?_⟩
+            · simp only [List.length_cons, List.replicate_succ]
+              exact stackMatches_append (a1 := [k1]) (e1 := [.tobject])
+                (stackMatches_singleton hK1Compat) hRMatch
+            · simp only [List.map_cons, checkInstructions_cons, hOne, Bind.bind, Except.bind,
+                pure, Except.pure, List.nil_append, hRChk, option_map_append_assoc,
+                List.cons_append]
+      have hZipLen : (argI.zip argKs.toList).length = argKs.size := by
+        rw [List.length_zip, hArgLen, Array.length_toList, Nat.min_self]
+      have hZipFields : ∀ p ∈ argI.zip argKs.toList, p.2.isObjectField = true := by
+        intro p hp
+        exact hAllField p.2 (List.of_mem_zip hp).2
+      have hCloChk := checkInstruction_localGet checkCtx stack? closureId cloK hClo
+      obtain ⟨pushed, hPushLen, hPushMatch, hArgsChk⟩ :=
+        hMapChk (argI.zip argKs.toList) (stack?.map (· ++ [cloK])) hZipFields
+          (fun p hp => hArgZip p.1 p.2 hp)
+      have hPreChk : checkInstructions checkCtx stack?
+          ([.localGet closureId] ++
+            (argI.zip argKs.toList).map (fun (instruction, kind) =>
+              if kind == .erased then .i32Const .tobject 0 else instruction)) =
+          .ok { fallthrough := stack?.map (· ++ (cloK :: pushed)), branches := [] } := by
+        have h1 := checkInstructions_append checkCtx stack? [.localGet closureId] _ _ _
+          (checkInstructions_singleton checkCtx stack? _ _ hCloChk) hArgsChk
+        rw [option_map_append_assoc, List.nil_append] at h1
+        simpa [List.cons_append] using h1
+      have hSigParams : (applySignature argKs.size).params.toList =
+          .tobject :: List.replicate argKs.size .tobject := by
+        unfold applySignature
+        simp [Array.toList_append]
+      have hAllMatch : stackMatches (cloK :: pushed) (applySignature argKs.size).params.toList = true := by
+        rw [hSigParams]
+        exact stackMatches_append (a1 := [cloK]) (e1 := [.tobject])
+          (stackMatches_singleton (leanCompatible_isObjectLike_tobject hCloObj))
+          (hZipLen ▸ hPushMatch)
+      have hCallChk := checkInstruction_call checkCtx stack?
+        (.declaration (applyName argKs.size)) (applySignature argKs.size) (cloK :: pushed)
+        hCallSig hAllMatch
+      have hTobjCompat : AbiKind.tobject.leanCompatible resultKind = true := by
+        cases resultKind <;> simp_all [AbiKind.leanCompatible, AbiKind.isObjectLike, AbiKind.refines]
+      have hSetChk := checkInstruction_localSet checkCtx stack? declId .tobject resultKind
+        hDeclLoc hTobjCompat
+      have hTailChk : checkInstructions checkCtx (stack?.map (· ++ (cloK :: pushed)))
+          [.call (.declaration (applyName argKs.size)), .localSet declId] =
+          .ok { fallthrough := stack?, branches := [] } := by
+        rw [checkInstructions_cons, hCallChk]
+        simp only [applySignature, array_toList_singleton, Bind.bind, Except.bind, List.nil_append]
+        rw [checkInstructions_singleton checkCtx _ _ _ hSetChk]
+        rfl
+      refine ⟨stack?, ?_, Or.inl rfl⟩
+      simpa [List.nil_append] using
+        checkInstructions_append checkCtx stack? _ _ _ _ hPreChk hTailChk
+  · next hNeeds =>
+      simp only [hNeeds, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨none, by simp [checkInstructions_cons, checkInstruction, checkInstructions_nil,
+        Bind.bind, Except.bind, pure, Except.pure], Or.inr rfl⟩
 
 private theorem checkInstructions_compileClosureDispatch_ok
     {program : ImpureProgram} {compileCtx : Context} {checkCtx : CheckContext}
@@ -7102,18 +8145,31 @@ private theorem checkInstructions_compileClosureDispatch_ok
     (hDeclLoc : checkCtx.localKind? declId = some resultKind)
     (hArgChk : ∀ s, checkInstructions checkCtx s argI =
       .ok { fallthrough := s.map (· ++ argKs.toList), branches := [] })
+    (hArgLen : argI.length = argKs.size)
+    (hArgZip : ∀ instr k, (instr, k) ∈ argI.zip argKs.toList →
+      ∀ s, checkInstruction checkCtx s instr =
+        .ok { fallthrough := s.map (· ++ [k]), branches := [] })
     (hOps : OpsOk checkCtx (compileClosureDispatch compileCtx declId closureId resultKind argI argKs))
+    (hApply : ApplyOk checkCtx (compileClosureDispatch compileCtx declId closureId resultKind argI argKs))
     (stack? : Option OperandStack) :
     ∃ fl, checkInstructions checkCtx stack?
         (compileClosureDispatch compileCtx declId closureId resultKind argI argKs) =
       .ok { fallthrough := fl, branches := [] } ∧
       (fl = stack?.map (· ++ [resultKind]) ∨ fl = none) := by
-  unfold compileClosureDispatch at hOps ⊢
-  dsimp only at hOps ⊢
+  unfold compileClosureDispatch at hOps hApply ⊢
+  dsimp only at hOps hApply ⊢
   rw [opsOk_append] at hOps
-  have hAllCands : ∀ c ∈ ((match compileCtx.closureCandidates? with
-        | none => compileCtx.program.decls
-        | some candidates => candidates).toList.flatMap fun target =>
+  have hApplyChain : ApplyOk checkCtx
+      (compileClosureCandidateChainFrom
+        (compileClosureFallback compileCtx declId closureId resultKind argI argKs)
+        (compileCtx.closureTargets.toList.flatMap fun target =>
+          compileClosureCandidatesForTarget compileCtx.program declId closureId resultKind
+            argI argKs target)) :=
+    applyOk_append_left hApply
+  have hApplyFb : ApplyOk checkCtx
+      (compileClosureFallback compileCtx declId closureId resultKind argI argKs) :=
+    applyOk_of_le hApplyChain (applyCountCode_chainFrom_ge _ _)
+  have hAllCands : ∀ c ∈ (compileCtx.closureTargets.toList.flatMap fun target =>
       compileClosureCandidatesForTarget compileCtx.program declId closureId resultKind
         argI argKs target),
       OpsOk checkCtx c.1 → OpsOk checkCtx c.2 →
@@ -7125,6 +8181,7 @@ private theorem checkInstructions_compileClosureDispatch_ok
     obtain ⟨target, hTMemL, hCinT⟩ := List.mem_flatMap.mp hc
     have hTMem : target ∈ program.decls := by
       have hC := hEnv.candidatesInProgram
+      unfold Context.closureTargets at hTMemL
       cases hCC : compileCtx.closureCandidates? with
       | none =>
           simp only [hCC] at hTMemL
@@ -7144,7 +8201,10 @@ private theorem checkInstructions_compileClosureDispatch_ok
           exact checkInstructions_compileClosureCandidateAt_ok hEnv hTMem (hProgEq ▸ hPK)
             hClo hCloObj hDeclLoc hArgChk hCand hOM hOB stack?
   obtain ⟨flChain, hChainChk, hChainEq⟩ :=
-    checkInstructions_compileClosureCandidateChain_ok _ stack? hAllCands hOps.1
+    checkInstructions_compileClosureCandidateChainFrom_ok _ _ stack?
+      (fun _ => checkInstructions_compileClosureFallback_ok hClo hCloObj hDeclLoc
+        hArgLen hArgZip hApplyFb stack?)
+      hAllCands hOps.1
   have hGetChk := checkInstructions_singleton checkCtx flChain (.localGet declId) _
     (checkInstruction_localGet checkCtx flChain declId resultKind hDeclLoc)
   have hAll := checkInstructions_append checkCtx stack? _ [.localGet declId] _ _ hChainChk hGetChk
@@ -7164,6 +8224,7 @@ private theorem checkInstructions_compileLetValue_ok
     (hDeclLoc : checkCtx.localKind? decl.fvarId = some effKind)
     (hComp : compileLetValue compileCtx decl = .ok valI)
     (hOps : OpsOk checkCtx valI)
+    (hApply : ApplyOk checkCtx valI)
     (stack? : Option OperandStack) :
     ∃ pushKind fl,
       pushKind.leanCompatible effKind = true ∧
@@ -7313,10 +8374,11 @@ private theorem checkInstructions_compileLetValue_ok
                               exact hEff
                             subst rawKind
                             simp only [pure, Except.pure, Except.ok.injEq] at hComp; subst hComp
+                            have ⟨hArgLen, hArgZip⟩ := compileArgs_zip_spec hEnv.localAgree hCA
                             obtain ⟨fl, hChk, hFl⟩ := checkInstructions_compileClosureDispatch_ok
                               hEnv rfl hCloChk hCloObj hDeclLoc
                               (fun s => checkInstructions_compileArgs_ok hEnv.localAgree hCA s)
-                              hOps stack?
+                              hArgLen hArgZip hOps hApply stack?
                             exact ⟨effKind, fl, leanCompatible_refl _, hChk, hFl⟩
                         · cases hSup
   | ctor info args =>
@@ -8129,12 +9191,13 @@ private theorem checkInstructions_compileCaseChain_ok
     (hMode : supportedCaseDiscriminatorMode? dk = some mode)
     (hChain : compileCaseChainWith (compileCode compileCtx) mode discr alts fallback = .ok body)
     (hOps : OpsOk checkCtx body)
+    (hApply : ApplyOk checkCtx body)
     {stack? : Option OperandStack}
-    (hFallback : OpsOk checkCtx fallback →
+    (hFallback : OpsOk checkCtx fallback → ApplyOk checkCtx fallback →
       ∃ flow, checkInstructions checkCtx stack? fallback = .ok flow ∧
         flow.fallthrough = none ∧ ∀ l ∈ flow.branches, l.name ∈ allowedJoins)
     (hAlts : ∀ info code, .ctorAlt info code ∈ alts →
-      ∀ ins, compileCode compileCtx code = .ok ins → OpsOk checkCtx ins →
+      ∀ ins, compileCode compileCtx code = .ok ins → OpsOk checkCtx ins → ApplyOk checkCtx ins →
         ∃ flow, checkInstructions checkCtx stack? ins = .ok flow ∧
           flow.fallthrough = none ∧ ∀ l ∈ flow.branches, l.name ∈ allowedJoins) :
     ∃ flow, checkInstructions checkCtx stack? body = .ok flow ∧
@@ -8144,14 +9207,14 @@ private theorem checkInstructions_compileCaseChain_ok
       simp only [compileCaseChainWith, compileCaseChainWithM, pure, Except.pure,
         Except.ok.injEq] at hChain
       subst hChain
-      exact hFallback hOps
+      exact hFallback hOps hApply
   | cons alt rest ih =>
       cases alt with
       | alt _ _ _ h => nomatch h
       | default code =>
           unfold compileCaseChainWith at hChain
           rw [compileCaseChainWithM.eq_def] at hChain
-          exact ih hChain hOps (fun info c hmem => hAlts info c (List.mem_cons_of_mem _ hmem))
+          exact ih hChain hOps hApply (fun info c hmem => hAlts info c (List.mem_cons_of_mem _ hmem))
       | ctorAlt info code =>
           unfold compileCaseChainWith at hChain
           rw [compileCaseChainWithM.eq_def] at hChain
@@ -8167,10 +9230,13 @@ private theorem checkInstructions_compileCaseChain_ok
                     simp only [hElse, pure, Except.pure, Except.ok.injEq] at hChain
                     subst hChain
                     rw [opsOk_append] at hOps
+                    have hApplyTail := applyOk_cons_tail (applyOk_append_right hApply)
                     obtain ⟨tFlow, hTChk, hTFall, hTBr⟩ :=
                       hAlts info code List.mem_cons_self thenI hThen hOps.2.2.1.1
+                        (applyOk_ifElse_then hApplyTail)
                     obtain ⟨eFlow, hEChk, hEFall, hEBr⟩ :=
-                      ih hElse hOps.2.2.1.2 (fun i c hm => hAlts i c (List.mem_cons_of_mem _ hm))
+                      ih hElse hOps.2.2.1.2 (applyOk_ifElse_else hApplyTail)
+                        (fun i c hm => hAlts i c (List.mem_cons_of_mem _ hm))
                     have hTag := checkInstructions_caseTagTest_ok hDiscr hMode hOps.1 stack?
                     obtain ⟨flIf, hIfChk, _, hIfNone⟩ := checkInstruction_ifElse_branches checkCtx stack?
                       thenI elseI tFlow.fallthrough eFlow.fallthrough tFlow.branches eFlow.branches
@@ -8280,6 +9346,7 @@ private theorem checkInstructions_compileCode_ok
       ∃ r, checkCtx.function.results = #[r] ∧ k.leanCompatible r = true)
     (hComp : compileCode compileCtx code = .ok instrs)
     (hOps : OpsOk checkCtx instrs)
+    (hApply : ApplyOk checkCtx instrs)
     {stack? : Option OperandStack}
     (hStack : stack? = some [] ∨ stack? = none)
     (hLabels : ∀ j ∈ scope.joins, ∃ tgt, checkCtx.findLabel? j = some tgt ∧
@@ -8347,7 +9414,7 @@ private theorem checkInstructions_compileCode_ok
                   rw [opsOk_append, opsOk_append] at hOps
                   obtain ⟨pushK, flVal, hPushC, hValChk, hValFl⟩ :=
                     checkInstructions_compileLetValue_ok hLetK hAgree hEnv hDeclChk
-                      hValI hOps.1.1 stack?
+                      hValI hOps.1.1 (applyOk_append_left (applyOk_append_left hApply)) stack?
                   have hScopedCont : ImpureHygiene.codeScoped
                       { scope with vars := decl.fvarId :: scope.vars } continuation = true := by
                     simp only [ImpureHygiene.codeScoped, Bool.and_eq_true] at hScoped
@@ -8371,7 +9438,8 @@ private theorem checkInstructions_compileCode_ok
                       (fun name hn => hCached name (by rw [HasNullaryFap]; exact Or.inr hn))
                       (fun name target hn hF =>
                         hNoErased name target (by rw [HasNullaryFap]; exact Or.inr hn) hF)
-                      hScopedCont hEnv hJoins hResCompat hRestI hOps.2 hAfterStack hLabelsAfter
+                      hScopedCont hEnv hJoins hResCompat hRestI hOps.2
+                      (applyOk_append_right hApply) hAfterStack hLabelsAfter
                   have h12 := checkInstructions_append checkCtx stack? valI
                     [.localSet decl.fvarId] _ _ hValChk
                     (checkInstructions_singleton checkCtx flVal _ _ hSetChk)
@@ -8566,7 +9634,8 @@ private theorem checkInstructions_compileCode_ok
                                   (fun name hn => hCached name (by rw [HasNullaryFap]; exact Or.inr hn))
                                   (fun name target hn hF =>
                                     hNoErased name target (by rw [HasNullaryFap]; exact Or.inr hn) hF)
-                                  hScoped.2 hEnvNested hJoins' hResCompat hEntryI hOps.1.1 hStack hLabelsNested
+                                  hScoped.2 hEnvNested hJoins' hResCompat hEntryI hOps.1.1
+                                  (applyOk_block (applyOk_append_left hApply)) hStack hLabelsNested
                               let caught := eFlow.branches.any (·.name == decl.fvarId.name)
                               let blkFall := if caught then stack? else none
                               let blkBr := eFlow.branches.filter (·.name != decl.fvarId.name)
@@ -8611,7 +9680,8 @@ private theorem checkInstructions_compileCode_ok
                                   (fun name hn => hCached name (by rw [HasNullaryFap]; exact Or.inl hn))
                                   (fun name target hn hF =>
                                     hNoErased name target (by rw [HasNullaryFap]; exact Or.inl hn) hF)
-                                  hScoped.1.2 hEnv' hJoins' hResBody hBodyI hOps.2 hBlkStack hBlkLabels
+                                  hScoped.1.2 hEnv' hJoins' hResBody hBodyI hOps.2
+                                  (applyOk_append_right hApply) hBlkStack hBlkLabels
                               have hAll := checkInstructions_append checkCtx stack?
                                 [.block decl.fvarId entryI] bodyI _ _
                                 (checkInstructions_singleton checkCtx stack? _ _ hBlockChk) hBChk
@@ -8693,8 +9763,8 @@ private theorem checkInstructions_compileCode_ok
                 Except.ok.inj (hComp.symm.trans (compileCode_cases hFb hCh))
               subst hBodyEq
               rw [compileCaseChain, hModeEq] at hCh
-              apply checkInstructions_compileCaseChain_ok hDiscrC hMode hCh hOps
-              · intro hOpsFb
+              apply checkInstructions_compileCaseChain_ok hDiscrC hMode hCh hOps hApply
+              · intro hOpsFb hApplyFb
                 unfold compileCaseFallback compileCaseFallbackWithM at hFb
                 cases hFindD : cases.alts.toList.find? isDefaultAlt with
                 | none =>
@@ -8715,9 +9785,9 @@ private theorem checkInstructions_compileCode_ok
                     | default dCode =>
                         simp only [hFindD] at hFb
                         exact hAltsDone (.default dCode) (List.mem_of_find?_eq_some hFindD)
-                          fallback hFb hOpsFb
-              · intro info c hMem ins hC hO
-                exact hAltsDone (.ctorAlt info c) hMem ins hC hO
+                          fallback hFb hOpsFb hApplyFb
+              · intro info c hMem ins hC hO hA
+                exact hAltsDone (.ctorAlt info c) hMem ins hC hO hA
   | .return fvarId =>
       unfold supportedCodeWithJoins at hSup
       cases hFL : findLocalKind? scopedLocals fvarId with
@@ -8814,7 +9884,8 @@ private theorem checkInstructions_compileCode_ok
                       hHyg
                       (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
                       (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-                      hScoped.2 hEnv hJoins hResCompat hRI hOpsBody.2 hStack hLabels
+                      hScoped.2 hEnv hJoins hResCompat hRI hOpsBody.2
+                      (applyOk_append_right hApply) hStack hLabels
                   have hAll := checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk
                   exact ⟨_, hAll, hRFall, by simpa using hRBr⟩
           | tagged | tobject | erased | reuseToken | uint8 | uint16 | uint32 | uint64
@@ -8861,7 +9932,7 @@ private theorem checkInstructions_compileCode_ok
           hHyg
           (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
           (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 hStack hLabels
+          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 (applyOk_append_right hApply) hStack hLabels
       exact ⟨_, checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk,
         hRFall, by simpa using hRBr⟩
   | .sset objectId width offset fieldId type continuation =>
@@ -8922,7 +9993,8 @@ private theorem checkInstructions_compileCode_ok
                           hHyg
                           (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
                           (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-                          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 hStack hLabels
+                          hScoped.2 hEnv hJoins hResCompat hRI hOps.2
+                          (applyOk_append_right hApply) hStack hLabels
                       exact ⟨_, checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk,
                         hRFall, by simpa using hRBr⟩
           | tagged | tobject | erased | reuseToken | uint8 | uint16 | uint32 | uint64
@@ -8960,7 +10032,7 @@ private theorem checkInstructions_compileCode_ok
           hHyg
           (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
           (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 hStack hLabels
+          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 (applyOk_append_right hApply) hStack hLabels
       exact ⟨_, checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk,
         hRFall, by simpa using hRBr⟩
   | .inc objectId amount check persistent continuation =>
@@ -8983,7 +10055,7 @@ private theorem checkInstructions_compileCode_ok
             hHyg
             (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
             (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-            hScoped.2 hEnv hJoins hResCompat hRI hOps hStack hLabels
+            hScoped.2 hEnv hJoins hResCompat hRI hOps hApply hStack hLabels
       | false =>
           simp only [supportedCodeWithJoins, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hSup
           cases hFO : findLocalKind? scopedLocals objectId with
@@ -9017,7 +10089,7 @@ private theorem checkInstructions_compileCode_ok
                   hHyg
                   (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
                   (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-                  hScoped.2 hEnv hJoins hResCompat hRI hOps.2 hStack hLabels
+                  hScoped.2 hEnv hJoins hResCompat hRI hOps.2 (applyOk_append_right hApply) hStack hLabels
               exact ⟨_, checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk,
                 hRFall, by simpa using hRBr⟩
   | .dec objectId amount check persistent objectFields? continuation =>
@@ -9040,7 +10112,7 @@ private theorem checkInstructions_compileCode_ok
             hHyg
             (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
             (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-            hScoped.2 hEnv hJoins hResCompat hRI hOps hStack hLabels
+            hScoped.2 hEnv hJoins hResCompat hRI hOps hApply hStack hLabels
       | false =>
           simp only [supportedCodeWithJoins, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hSup
           cases hFO : findLocalKind? scopedLocals objectId with
@@ -9076,7 +10148,7 @@ private theorem checkInstructions_compileCode_ok
                   hHyg
                   (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
                   (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-                  hScoped.2 hEnv hJoins hResCompat hRI hOps.2 hStack hLabels
+                  hScoped.2 hEnv hJoins hResCompat hRI hOps.2 (applyOk_append_right hApply) hStack hLabels
               exact ⟨_, checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk,
                 hRFall, by simpa using hRBr⟩
   | .del objectId continuation =>
@@ -9112,7 +10184,7 @@ private theorem checkInstructions_compileCode_ok
           hHyg
           (fun name hn => hCached name (by rw [HasNullaryFap]; exact hn))
           (fun name target hn hF => hNoErased name target (by rw [HasNullaryFap]; exact hn) hF)
-          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 hStack hLabels
+          hScoped.2 hEnv hJoins hResCompat hRI hOps.2 (applyOk_append_right hApply) hStack hLabels
       exact ⟨_, checkInstructions_append checkCtx stack? _ rI _ _ hPre hRChk,
         hRFall, by simpa using hRBr⟩
 termination_by sizeOf code
@@ -9154,7 +10226,7 @@ private theorem checkInstructions_compileAlts_ok
     (hLabels : ∀ j ∈ scope.joins, ∃ tgt, checkCtx.findLabel? j = some tgt ∧
       (stack? = some [] → tgt.stack? = some [])) :
     ∀ alt ∈ alts, ∀ altI, compileCode compileCtx alt.getCode = .ok altI →
-      OpsOk checkCtx altI →
+      OpsOk checkCtx altI → ApplyOk checkCtx altI →
       ∃ flow, checkInstructions checkCtx stack? altI = .ok flow ∧
         flow.fallthrough = none ∧
         ∀ l ∈ flow.branches, l.name ∈ scope.joins.map (·.name) := by
@@ -9211,7 +10283,7 @@ private theorem checkInstructions_compileAlts_ok
                       simp only [supportedAltsWithJoins, Bool.and_eq_true] at hSup
                       simp only [DirectErasedJumpsAlts] at hDirect
                       simp only [ImpureHygiene.altsScoped, Bool.and_eq_true] at hScoped
-                      intro x hx altI hComp hOps
+                      intro x hx altI hComp hOps hApply
                       rcases List.mem_cons.mp hx with rfl | hx
                       · exact checkInstructions_compileCode_ok hSup.1.2 hDirect.1 hAgree
                           hAIns hAUpd (fun x k h => hLocUpd x k (List.mem_append_left _ h))
@@ -9219,14 +10291,14 @@ private theorem checkInstructions_compileAlts_ok
                           (fun name hn => hCached name (by rw [HasNullaryFapAlts]; exact Or.inl hn))
                           (fun name target hn hF =>
                             hNoErased name target (by rw [HasNullaryFapAlts]; exact Or.inl hn) hF)
-                          hScoped.1 hEnv hJoins hResCompat hComp hOps hStack hLabels
+                          hScoped.1 hEnv hJoins hResCompat hComp hOps hApply hStack hLabels
                       · exact checkInstructions_compileAlts_ok hSup.2 hDirect.2 hAgree
                           hRIns hRUpd (fun x k h => hLocUpd x k (List.mem_append_right _ h))
                           hLocJpR hRHyg
                           (fun name hn => hCached name (by rw [HasNullaryFapAlts]; exact Or.inr hn))
                           (fun name target hn hF =>
                             hNoErased name target (by rw [HasNullaryFapAlts]; exact Or.inr hn) hF)
-                          hScoped.2 hEnv hJoins hResCompat hStack hLabels x hx altI hComp hOps
+                          hScoped.2 hEnv hJoins hResCompat hStack hLabels x hx altI hComp hOps hApply
   | .default code :: rest =>
       simp only [collectLocalKindInsertionsAlts, LCNF.Alt.getCode, Bind.bind, Except.bind,
         pure, Except.pure] at hRaw
@@ -9277,7 +10349,7 @@ private theorem checkInstructions_compileAlts_ok
                       simp only [supportedAltsWithJoins, Bool.and_eq_true] at hSup
                       simp only [DirectErasedJumpsAlts] at hDirect
                       simp only [ImpureHygiene.altsScoped, Bool.and_eq_true] at hScoped
-                      intro x hx altI hComp hOps
+                      intro x hx altI hComp hOps hApply
                       rcases List.mem_cons.mp hx with rfl | hx
                       · exact checkInstructions_compileCode_ok hSup.1 hDirect.1 hAgree
                           hAIns hAUpd (fun x k h => hLocUpd x k (List.mem_append_left _ h))
@@ -9285,14 +10357,14 @@ private theorem checkInstructions_compileAlts_ok
                           (fun name hn => hCached name (by rw [HasNullaryFapAlts]; exact Or.inl hn))
                           (fun name target hn hF =>
                             hNoErased name target (by rw [HasNullaryFapAlts]; exact Or.inl hn) hF)
-                          hScoped.1 hEnv hJoins hResCompat hComp hOps hStack hLabels
+                          hScoped.1 hEnv hJoins hResCompat hComp hOps hApply hStack hLabels
                       · exact checkInstructions_compileAlts_ok hSup.2 hDirect.2 hAgree
                           hRIns hRUpd (fun x k h => hLocUpd x k (List.mem_append_right _ h))
                           hLocJpR hRHyg
                           (fun name hn => hCached name (by rw [HasNullaryFapAlts]; exact Or.inr hn))
                           (fun name target hn hF =>
                             hNoErased name target (by rw [HasNullaryFapAlts]; exact Or.inr hn) hF)
-                          hScoped.2 hEnv hJoins hResCompat hStack hLabels x hx altI hComp hOps
+                          hScoped.2 hEnv hJoins hResCompat hStack hLabels x hx altI hComp hOps hApply
 termination_by sizeOf alts
 decreasing_by
   all_goals simp_wf <;> omega
@@ -9364,141 +10436,518 @@ private theorem validationContext_localKind?_of_nodup
   rw [hEmp, Array.toList_append]
   cases findLocalKind? (fn.params.toList ++ fn.locals.toList) x <;> rfl
 
+private theorem applyFunction_localIds_nodup (program : ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    let fn := applyFunction program targets n
+    ((fn.params ++ fn.locals).map (·.fst)).toList.Nodup := by
+  dsimp only [applyFunction]
+  simp only [Array.map_append, Array.toList_append, Array.toList_map, Array.toList_range,
+    List.map_map]
+  have hArgs : (List.map (fun i => applyArgId i) (List.range n)).Nodup := by
+    exact List.Pairwise.map (fun i => applyArgId i)
+      (fun a b (hNe : a ≠ b) hEq => by
+        have hNameEq := congrArg FVarId.name hEq
+        simp only [applyArgId] at hNameEq
+        cases hNameEq
+        exact hNe rfl)
+      List.nodup_range
+  have hTail : ([applyResultId, applyErasedId] : List FVarId).Nodup := by
+    simp [applyResultId, applyErasedId]
+  have hCloArgs : ([applyClosureId] ++ (List.range n).map applyArgId).Nodup := by
+    apply List.nodup_append.mpr
+    refine ⟨by simp, hArgs, ?_⟩
+    intro a ha b hb hEq
+    simp only [List.mem_singleton] at ha; subst ha
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hb
+    have hN := congrArg FVarId.name hEq
+    simp [applyClosureId, applyArgId] at hN
+  have hDisj : ∀ a ∈ [applyClosureId] ++ (List.range n).map applyArgId,
+      ∀ b ∈ [applyResultId, applyErasedId], a ≠ b := by
+    intro a ha b hb hEq
+    subst hEq
+    rcases List.mem_append.mp ha with h1 | h2
+    · simp only [List.mem_singleton] at h1; subst h1
+      simp [applyClosureId, applyResultId, applyErasedId] at hb
+    · obtain ⟨i, _, rfl⟩ := List.mem_map.mp h2
+      rcases List.mem_cons.mp hb with hR | hE
+      · have hN := congrArg FVarId.name hR; simp [applyArgId, applyResultId] at hN
+      · simp only [List.mem_singleton] at hE
+        have hN := congrArg FVarId.name hE; simp [applyArgId, applyErasedId] at hN
+  simpa [Function.comp_def] using List.nodup_append.mpr ⟨hCloArgs, hTail, hDisj⟩
+
+private theorem findLocalKind?_applyFunction (program : ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    let rows := (applyFunction program targets n).params.toList ++
+      (applyFunction program targets n).locals.toList
+    findLocalKind? rows applyClosureId = some .tobject ∧
+    findLocalKind? rows applyResultId = some .tobject ∧
+    findLocalKind? rows applyErasedId = some .erased ∧
+    ∀ i, i < n → findLocalKind? rows (applyArgId i) = some .tobject := by
+  have hArgList : ∀ (ks : List Nat) (x : FVarId),
+      (∀ i ∈ ks, (applyArgId i).name ≠ x.name) →
+      findLocalKind? (ks.map fun i => (applyArgId i, AbiKind.tobject)) x = none := by
+    intro ks
+    induction ks with
+    | nil => intro _ _; rfl
+    | cons k rest ih =>
+        intro x hNe
+        have h1 : ((applyArgId k).name == x.name) = false :=
+          beq_eq_false_iff_ne.mpr (hNe k List.mem_cons_self)
+        simp [findLocalKind?, h1, ih x (fun j hj => hNe j (List.mem_cons_of_mem _ hj))]
+  have hArgHit : ∀ (ks : List Nat) (i : Nat), i ∈ ks →
+      findLocalKind? (ks.map fun j => (applyArgId j, AbiKind.tobject)) (applyArgId i) =
+        some .tobject := by
+    intro ks
+    induction ks with
+    | nil => intro _ h; cases h
+    | cons k rest ih =>
+        intro i hi
+        by_cases hEq : k = i
+        · subst hEq; simp [findLocalKind?]
+        · have hNe : ((applyArgId k).name == (applyArgId i).name) = false := by
+            apply beq_eq_false_iff_ne.mpr
+            intro h; simp [applyArgId] at h; exact hEq h
+          rcases List.mem_cons.mp hi with rfl | hi
+          · exact False.elim (hEq rfl)
+          · simp [findLocalKind?, hNe, ih i hi]
+  dsimp only [applyFunction]
+  rw [Array.toList_append, Array.toList_map, Array.toList_range]
+  refine ⟨by simp [findLocalKind?], ?_, ?_, ?_⟩
+  · rw [List.append_assoc, findLocalKind?_append,
+      show findLocalKind? [(applyClosureId, AbiKind.tobject)] applyResultId = none by
+        simp [findLocalKind?, applyClosureId, applyResultId],
+      findLocalKind?_append,
+      hArgList (List.range n) applyResultId (fun i _ h => by simp [applyArgId, applyResultId] at h)]
+    simp [findLocalKind?]
+  · rw [List.append_assoc, findLocalKind?_append,
+      show findLocalKind? [(applyClosureId, AbiKind.tobject)] applyErasedId = none by
+        simp [findLocalKind?, applyClosureId, applyErasedId],
+      findLocalKind?_append,
+      hArgList (List.range n) applyErasedId (fun i _ h => by simp [applyArgId, applyErasedId] at h)]
+    simp [findLocalKind?, applyResultId, applyErasedId]
+  · intro i hi
+    rw [List.append_assoc, findLocalKind?_append,
+      show findLocalKind? [(applyClosureId, AbiKind.tobject)] (applyArgId i) = none by
+        simp [findLocalKind?, applyClosureId, applyArgId],
+      findLocalKind?_append,
+      hArgHit (List.range n) i (List.mem_range.mpr hi)]
+
+private theorem checkInstructions_applyArguments_ok
+    {checkCtx : CheckContext} {n : Nat}
+    (hArgLoc : ∀ i, i < n → checkCtx.localKind? (applyArgId i) = some .tobject)
+    {expected : Array AbiKind} {code : List Instruction} {kinds : Array AbiKind}
+    (hLen : expected.size ≤ n)
+    (hArgs : applyArguments expected = some (code, kinds))
+    (stack? : Option OperandStack) :
+    checkInstructions checkCtx stack? code =
+      .ok { fallthrough := stack?.map (· ++ kinds.toList), branches := [] } := by
+  unfold applyArguments at hArgs
+  simp only [Bind.bind, Option.bind, pure] at hArgs
+  cases hM : expected.toList.zipIdx.mapM (fun x => applyArgument x.1 x.2) with
+  | none => simp [hM] at hArgs
+  | some pairs =>
+      simp only [hM, Option.some.injEq, Prod.mk.injEq] at hArgs
+      rcases hArgs with ⟨rfl, rfl⟩
+      have go : ∀ (xs : List (AbiKind × Nat)) (ps : List (Instruction × AbiKind))
+          (s : Option OperandStack),
+          (∀ x ∈ xs, x.2 < n) →
+          xs.mapM (fun x => applyArgument x.1 x.2) = some ps →
+          checkInstructions checkCtx s (ps.map Prod.fst) =
+            .ok { fallthrough := s.map (· ++ ps.map Prod.snd), branches := [] } := by
+        intro xs
+        induction xs with
+        | nil =>
+            intro ps s _ hm
+            simp only [List.mapM_nil, pure, Option.some.injEq] at hm
+            subst hm; simp [checkInstructions_nil]
+        | cons hd tl ih =>
+            intro ps s hBound hm
+            simp only [List.mapM_cons, Bind.bind, Option.bind, pure] at hm
+            cases ha : applyArgument hd.1 hd.2 with
+            | none => simp [ha] at hm
+            | some p =>
+                simp only [ha] at hm
+                cases hrest : tl.mapM (fun x => applyArgument x.1 x.2) with
+                | none => simp [hrest] at hm
+                | some rest =>
+                    simp only [hrest, Option.some.injEq] at hm
+                    subst hm
+                    have hOne : checkInstruction checkCtx s p.1 =
+                        .ok { fallthrough := s.map (· ++ [p.2]), branches := [] } := by
+                      unfold applyArgument at ha
+                      split at ha
+                      · cases ha
+                        exact checkInstruction_i32Const checkCtx s .erased 0 rfl
+                      · split at ha
+                        · cases ha
+                          exact checkInstruction_localGet checkCtx s (applyArgId hd.2) .tobject
+                            (hArgLoc hd.2 (hBound hd List.mem_cons_self))
+                        · cases ha
+                    have hRest := ih rest (s.map (· ++ [p.2]))
+                      (fun x hx => hBound x (List.mem_cons_of_mem _ hx)) hrest
+                    simp only [List.map_cons, checkInstructions_cons, hOne, Bind.bind,
+                      Except.bind, pure, Except.pure, List.nil_append, hRest,
+                      option_map_append_assoc, List.cons_append]
+      simpa using go expected.toList.zipIdx pairs stack? (fun x hx => by
+        have hLt := (List.mem_zipIdx hx).2
+        simp only [Nat.zero_add, Array.length_toList] at hLt
+        omega) hM
+
+private theorem validateFunction_applyFunction_ok
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
+    (hFacts : LoweredModuleFacts program m declared extImports)
+    {k : Nat} (hk : k < applyCountOf declared) :
+    Fir.Wasm.validateFunction m (applyFunction program program.decls (k + 1)) = .ok () := by
+  let n := k + 1
+  let fn := applyFunction program program.decls n
+  have hAppMem : fn ∈ applyFunctions program program.decls declared := by
+    unfold applyFunctions
+    dsimp only
+    rw [Array.mem_map]
+    exact ⟨k, Array.mem_iff_getElem.mpr ⟨k, by simpa [applyCountOf] using hk, by simp⟩, rfl⟩
+  have hFnMem : fn ∈ m.functions := by
+    rw [hFacts.functionsEq]; exact Array.mem_append_right _ hAppMem
+  have hLocNodup := applyFunction_localIds_nodup program program.decls n
+  have hLabEmpty := (applyFunction_ops_and_labels program program.decls n).2
+  have hLabNodup : (collectLabels fn.body).Nodup := by rw [hLabEmpty]; exact List.nodup_nil
+  let checkCtx : CheckContext := validationContext m.checkIndex m fn
+  have ⟨hFindClo, hFindRes, hFindEr, hFindArg⟩ :=
+    findLocalKind?_applyFunction program program.decls n
+  have hClo : checkCtx.localKind? applyClosureId = some .tobject := by
+    rw [validationContext_localKind?_of_nodup m fn applyClosureId hLocNodup]; exact hFindClo
+  have hRes : checkCtx.localKind? applyResultId = some .tobject := by
+    rw [validationContext_localKind?_of_nodup m fn applyResultId hLocNodup]; exact hFindRes
+  have hEr : checkCtx.localKind? applyErasedId = some .erased := by
+    rw [validationContext_localKind?_of_nodup m fn applyErasedId hLocNodup]; exact hFindEr
+  have hArgLoc : ∀ i, i < n → checkCtx.localKind? (applyArgId i) = some .tobject := fun i hi => by
+    rw [validationContext_localKind?_of_nodup m fn (applyArgId i) hLocNodup]; exact hFindArg i hi
+  let dummyCtx : Context := {
+    program, localKinds := [], joins := [], cachedDeclarations := #[], closureCandidates? := none }
+  have hEnv : CheckEnvOk program dummyCtx checkCtx := by
+    refine ⟨(fun _ _ h => by cases h), ?_, (fun _ _ _ _ h => by cases h), trivial⟩
+    intro d' hd'
+    obtain ⟨sig, _, hIdx, hPK, hES, hEN⟩ := loweredModule_decl_signature hFacts hd'
+    exact ⟨sig, hIdx, hPK, hES, hEN⟩
+  have hOpsCheck : OpsOk checkCtx fn.body := by
+    apply instrOps_mono.instrsOps_mono _ fn.body (hFacts.fnOpsInModule fn hFnMem)
+    intro op hop
+    obtain ⟨i, hi, hEq⟩ := Array.mem_iff_getElem.mp hop
+    have hImpMem : runtimeImport i op ∈ m.imports := by
+      rw [hFacts.importsEq]
+      apply Array.mem_append_left
+      apply Array.mem_iff_getElem.mpr
+      exact ⟨i, by simpa using hi, by simp [hEq]⟩
+    exact checkIndex_runtime_callSignature? m op ⟨runtimeImport i op, hImpMem, rfl⟩
+  have hBodyEq : fn.body =
+      compileClosureCandidateChain (applyCandidates program program.decls n) ++
+        [.localGet applyResultId, .ret] := rfl
+  have hOpsSplit := opsOk_append.mp (hBodyEq ▸ hOpsCheck)
+  have hRangeArgs : ∀ (taken count : Nat) (s : Option OperandStack),
+      taken + count ≤ n →
+      checkInstructions checkCtx s
+        ((List.range count).map fun i => .localGet (applyArgId (taken + i))) =
+        .ok { fallthrough := s.map (· ++ List.replicate count .tobject), branches := [] } := by
+    intro taken count
+    induction count with
+    | zero => intro s _; simp [checkInstructions_nil]
+    | succ c ih =>
+        intro s hB
+        rw [List.range_succ, List.map_append, List.map_singleton]
+        have hPre := ih s (by omega)
+        have hLast := checkInstruction_localGet checkCtx (s.map (· ++ List.replicate c .tobject))
+          (applyArgId (taken + c)) .tobject (hArgLoc (taken + c) (by omega))
+        have hAll := checkInstructions_append checkCtx s _ _ _ _ hPre
+          (checkInstructions_singleton checkCtx _ _ _ hLast)
+        rw [option_map_append_assoc, List.nil_append, ← List.replicate_succ'] at hAll
+        exact hAll
+  have hCands : ∀ c ∈ applyCandidates program program.decls n,
+      OpsOk checkCtx c.1 → OpsOk checkCtx c.2 →
+      checkInstructions checkCtx (some []) c.1 =
+        .ok { fallthrough := (some []).map (· ++ [.uint32]), branches := [] } ∧
+      checkInstructions checkCtx (some []) c.2 =
+        .ok { fallthrough := some [], branches := [] } := by
+    intro c hc hOM hOB
+    unfold applyCandidates at hc
+    obtain ⟨target, hTMemL, hMem⟩ := List.mem_flatMap.mp hc
+    have hTMem : target ∈ program.decls := Array.mem_toList_iff.mp hTMemL
+    cases hPK : declarationParameterKinds? program target with
+    | none => simp [hPK] at hMem
+    | some paramKinds =>
+        simp only [hPK] at hMem
+        obtain ⟨fixed, hFixR, hCand⟩ := List.mem_filterMap.mp hMem
+        have hFixLt : fixed < paramKinds.size := List.mem_range.mp hFixR
+        unfold applyCandidateAt at hCand
+        dsimp only at hCand
+        simp only [Bind.bind, Option.bind] at hCand
+        generalize hTaken : min n (paramKinds.size - fixed) = taken at hCand
+        have hExtractLe : (paramKinds.extract fixed (fixed + taken)).size ≤ n := by
+          simp only [Array.size_extract]; omega
+        cases hArgs : applyArguments (paramKinds.extract fixed (fixed + taken)) with
+        | none => simp [hArgs] at hCand
+        | some pair =>
+            rcases pair with ⟨code, kinds⟩
+            simp only [hArgs] at hCand
+            have hArgChk : ∀ s, checkInstructions checkCtx s code =
+                .ok { fallthrough := s.map (· ++ kinds.toList), branches := [] } :=
+              fun s => checkInstructions_applyArguments_ok hArgLoc hExtractLe hArgs s
+            by_cases hErCase : ((fixed + taken == paramKinds.size) &&
+                (effectiveDeclarationResultKind? target == some .erased)) = true
+            · simp only [hErCase, ↓reduceIte] at hCand
+              by_cases hLt : taken < n
+              · simp [hLt] at hCand
+              · simp only [hLt, ↓reduceIte] at hCand
+                cases hCC : compileClosureCandidateAt applyErasedId applyClosureId .erased
+                    code kinds target paramKinds fixed with
+                | none => simp [hCC] at hCand
+                | some mb =>
+                    rcases mb with ⟨m0, b0⟩
+                    simp only [hCC, pure, Option.some.injEq] at hCand
+                    subst hCand
+                    dsimp only at hOM hOB ⊢
+                    rw [opsOk_append] at hOB
+                    have ⟨hMChk, hB0Chk⟩ := checkInstructions_compileClosureCandidateAt_ok
+                      hEnv hTMem hPK hClo rfl hEr hArgChk hCC hOM hOB.1 (some [])
+                    have hConst := checkInstruction_i32Const checkCtx (some []) .tobject 0 rfl
+                    have hSet := checkInstruction_localSet checkCtx (some []) applyResultId
+                      .tobject .tobject hRes (leanCompatible_refl .tobject)
+                    have hTail : checkInstructions checkCtx (some [])
+                        [.i32Const .tobject 0, .localSet applyResultId] =
+                        .ok { fallthrough := some [], branches := [] } := by
+                      rw [checkInstructions_cons, hConst]
+                      simp only [Bind.bind, Except.bind, List.nil_append]
+                      rw [checkInstructions_singleton checkCtx _ _ _ hSet]; rfl
+                    exact ⟨hMChk, by simpa [List.nil_append] using
+                      checkInstructions_append checkCtx (some []) b0 _ _ _ hB0Chk hTail⟩
+            · simp only [hErCase, Bool.false_eq_true, ↓reduceIte] at hCand
+              cases hCC : compileClosureCandidateAt applyResultId applyClosureId .tobject
+                  code kinds target paramKinds fixed with
+              | none => simp [hCC] at hCand
+              | some mb =>
+                  rcases mb with ⟨m0, b0⟩
+                  simp only [hCC] at hCand
+                  by_cases hLt : taken < n
+                  · simp only [hLt, ↓reduceIte, pure, Option.some.injEq] at hCand
+                    subst hCand
+                    dsimp only at hOM hOB ⊢
+                    rw [opsOk_append, opsOk_append, opsOk_append] at hOB
+                    have ⟨hMChk, hB0Chk⟩ := checkInstructions_compileClosureCandidateAt_ok
+                      hEnv hTMem hPK hClo rfl hRes hArgChk hCC hOM hOB.1.1.1 (some [])
+                    have hTakenPos : 1 ≤ taken := by omega
+                    have hRemPos : 1 ≤ n - taken := by omega
+                    have hRemLe : n - taken ≤ applyCountOf declared := by omega
+                    have hRemSig : checkCtx.callSignature? (.declaration (applyName (n - taken))) =
+                        some (applySignature (n - taken)) :=
+                      loweredModule_apply_signature hFacts hRemPos hRemLe
+                    have hGetR := checkInstruction_localGet checkCtx (some []) applyResultId .tobject hRes
+                    have hGetArgs := hRangeArgs taken (n - taken) (some [.tobject]) (by omega)
+                    have hSigParams : (applySignature (n - taken)).params.toList =
+                        .tobject :: List.replicate (n - taken) .tobject := by
+                      unfold applySignature; simp [Array.toList_append]
+                    have hCall : checkInstruction checkCtx
+                        (some (.tobject :: List.replicate (n - taken) .tobject))
+                        (.call (.declaration (applyName (n - taken)))) =
+                        .ok { fallthrough := some (applySignature (n - taken)).results.toList, branches := [] } := by
+                      simpa using checkInstruction_call checkCtx (some [])
+                        (.declaration (applyName (n - taken))) (applySignature (n - taken))
+                        (.tobject :: List.replicate (n - taken) .tobject) hRemSig
+                        (by rw [hSigParams]; exact stackMatches_refl _)
+                    have hSet : checkInstruction checkCtx (some [.tobject])
+                        (.localSet applyResultId) =
+                        .ok { fallthrough := some [], branches := [] } := by
+                      simpa using checkInstruction_localSet checkCtx (some []) applyResultId
+                        .tobject .tobject hRes (leanCompatible_refl .tobject)
+                    have hStep1 := checkInstructions_append checkCtx (some []) b0 [.localGet applyResultId] _ _
+                      hB0Chk (checkInstructions_singleton checkCtx _ _ _ hGetR)
+                    have hStep2 := checkInstructions_append checkCtx (some []) _ _ _ _ hStep1 hGetArgs
+                    have hTail : checkInstructions checkCtx
+                        (some (.tobject :: List.replicate (n - taken) .tobject))
+                        [.call (.declaration (applyName (n - taken))), .localSet applyResultId] =
+                        .ok { fallthrough := some [], branches := [] } := by
+                      rw [checkInstructions_cons, hCall]
+                      simp only [applySignature, array_toList_singleton, Bind.bind, Except.bind,
+                        List.nil_append]
+                      rw [checkInstructions_singleton checkCtx _ _ _ hSet]; rfl
+                    have hStep3 := checkInstructions_append checkCtx (some []) _ _ _ _ hStep2 hTail
+                    exact ⟨hMChk, by simpa [List.nil_append] using hStep3⟩
+                  · simp only [hLt, ↓reduceIte, pure, Option.some.injEq] at hCand
+                    subst hCand
+                    exact checkInstructions_compileClosureCandidateAt_ok
+                      hEnv hTMem hPK hClo rfl hRes hArgChk hCC hOM hOB (some [])
+  obtain ⟨flChain, hChainChk, hChainEq⟩ :=
+    checkInstructions_compileClosureCandidateChain_ok (applyCandidates program program.decls n)
+      (some []) hCands hOpsSplit.1
+  have hRetSeq : checkInstructions checkCtx flChain [.localGet applyResultId, .ret] =
+      .ok { fallthrough := none, branches := [] } := by
+    have hGet := checkInstruction_localGet checkCtx flChain applyResultId .tobject hRes
+    have hRet : checkInstruction checkCtx (flChain.map (· ++ [.tobject])) .ret =
+        .ok { fallthrough := none, branches := [] } := by
+      rw [symbolicValidatorReturn]
+      rcases hChainEq with rfl | rfl
+      · simp [checkCtx, validationContext, fn, applyFunction, stackMatches_singleton (leanCompatible_refl .tobject)]
+      · rfl
+    rw [checkInstructions_cons, hGet]
+    simp only [Bind.bind, Except.bind, List.nil_append]
+    rw [checkInstructions_singleton checkCtx _ _ _ hRet]; rfl
+  have hFull := checkInstructions_append checkCtx (some [])
+    (compileClosureCandidateChain (applyCandidates program program.decls n))
+    [.localGet applyResultId, .ret] _ _ hChainChk hRetSeq
+  exact validateFunction_ok_of_nodup m fn hLocNodup hLabNodup
+    { fallthrough := none, branches := [] } (by simpa [hBodyEq] using hFull) rfl
+    (fun _ h => by cases h)
+
 private theorem validateFunction_ok_of_lower
-    {program : ImpureProgram} {m : Fir.Wasm.Module} {extImports : Array Fir.Wasm.Import}
+    {program : ImpureProgram} {m : Fir.Wasm.Module}
+    {declared : Array Fir.Wasm.Function} {extImports : Array Fir.Wasm.Import}
     (hSup : WasmSupported program)
     (hNoErased : NoErasedCachedCalls program)
     (hDirect : DirectErasedJumpsProgram program)
-    (hFacts : LoweredModuleFacts program m extImports)
+    (hFacts : LoweredModuleFacts program m declared extImports)
     {fn : Fir.Wasm.Function} (hFnMem : fn ∈ m.functions) :
     Fir.Wasm.validateFunction m fn = .ok () := by
-  obtain ⟨d, hdMem, code, hVal, hLowD, _, _, hResSome, _, hLabNodup⟩ :=
-    hFacts.fnFromDecl fn hFnMem
-  have hLocNodup := Coverage.lowerDecl_supported_code_localIds_nodup hSup hdMem hVal hLowD
-  obtain ⟨params, collected, refined, body, results, hParams, hCollect, hRefine, hBody,
-      _, _, hFnParams, _, hFnLocals, hFnBody⟩ :=
-    Coverage.lowerDecl_code_success_fields hVal hLowD
-  have hSupD : supportedDecl program d = true := by
-    simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-    exact (Array.all_eq_true'.mp hSup.1.1) d hdMem
-  simp only [supportedDecl, Bool.and_eq_true] at hSupD
-  have hHygD := hSupD.1
-  have hSupBody := hSupD.2.2
-  rw [hVal] at hSupBody
-  cases hSP : addSupportedDeclarationParams? program d with
-  | none => simp [hSP] at hSupBody
-  | some pLocals =>
-      simp only [hSP, supportedCode] at hSupBody
-      have hAllUniq := declHygienic_to_binderNamesUnique hVal hHygD
-      have ⟨hParamHyg, hHygCode, hPDisjC⟩ := binderNamesUnique_split_append hAllUniq
-      obtain ⟨hAddP, ⟨_, _, hPFst, _⟩, _⟩ := addDeclarationParams_of_supported hSP hParamHyg
-      have hParamsEq : params = pLocals := Except.ok.inj (hParams.symm.trans hAddP)
-      subst hParamsEq
-      obtain ⟨⟨ins, hIns⟩, ⟨upd, hUpd⟩⟩ :=
-        collectLocals_and_effective_of_supported program [] params
-          (effectiveDeclarationResultKind? d) [] [] code hSupBody
-      have hColEq : collected = applyLocalKindInsertions [] ins := by
-        have hC0 : collectLocals [] code = .ok (applyLocalKindInsertions [] ins) := by
-          simp [collectLocals, hIns, Bind.bind, Except.bind, pure, Except.pure]
-        exact Except.ok.inj (hCollect.symm.trans hC0)
-      have hRefEq : refined = applyEffectiveLocalKindUpdates collected upd := by
-        have hR0 : refineNamedCallLocalKinds program collected code =
-            .ok (applyEffectiveLocalKindUpdates collected upd) := by
-          simp [refineNamedCallLocalKinds, hUpd, Bind.bind, Except.bind, pure, Except.pure]
-        exact Except.ok.inj (hRefine.symm.trans hR0)
-      have hPNamesEq : params.reverse.map Prod.fst = ImpureHygiene.paramIds d.params := by
-        simpa [ImpureHygiene.paramIds] using hPFst
-      have hPLocalsNamesNodup : (params.map fun row => row.fst.name).Nodup := by
-        have hPN : (params.reverse.map fun row => row.fst.name).Nodup := by
-          have h1 := List.Pairwise.map (fun x : FVarId => x.name) (fun _ _ h => h) hParamHyg
-          rw [← hPNamesEq, List.map_map] at h1
-          exact h1
-        have h2 := List.pairwise_reverse.mpr (hPN.imp fun h => h.symm)
-        rw [← List.map_reverse] at h2
-        simpa [List.Nodup] using h2
-      have hAgree : LocalKindsAgree (params.reverse ++ refined.reverse) params := by
-        intro x k hx
-        rw [findLocalKind?_append, findLocalKind?_reverse_of_names_nodup params x hPLocalsNamesNodup, hx]
-      have hCross : ∀ row ∈ params, ∀ b ∈ ImpureHygiene.codeBinders code, row.fst.name ≠ b.name := by
-        intro row hRow b hb
-        have hInP : row.fst ∈ ImpureHygiene.paramIds d.params := by
-          rw [← hPNamesEq]
-          exact List.mem_map.mpr ⟨row, List.mem_reverse.mpr hRow, rfl⟩
-        exact hPDisjC row.fst hInP b hb
-      have ⟨hLocUpd, hLocJp⟩ :=
-        declLocalKinds_of_refined params collected refined code ins upd hIns hUpd hColEq hRefEq
-          hCross hHygCode
-      have hScopedCode : ImpureHygiene.codeScoped
-          { vars := ImpureHygiene.paramIds d.params, joins := [] } code = true := by
-        simp only [ImpureHygiene.declHygienic, hVal, Bool.and_eq_true] at hHygD
-        exact hHygD.2
-      have hDirectCode : DirectErasedJumpsCode program [] params code := by
-        have hD := hDirect d hdMem
-        rw [hVal] at hD
-        exact hD params hSP
-      let compileCtx : Context := {
-        program
-        localKinds := params.reverse ++ refined.reverse
-        joins := []
-        cachedDeclarations := m.initializers
-        closureCandidates? := none }
-      let checkCtx : CheckContext := validationContext m.checkIndex m fn
-      have hRowsEq : fn.params.toList ++ fn.locals.toList = params.reverse ++ refined.reverse := by
-        simp [hFnParams, hFnLocals]
-      have hEnv : CheckEnvOk program compileCtx checkCtx := by
-        refine ⟨?_, ?_, ?_, trivial⟩
-        · intro x k hx
-          rw [validationContext_localKind?_of_nodup m fn x hLocNodup, hRowsEq]
-          exact hx
-        · intro d' hd'
-          obtain ⟨sig, _, hIdx, hPK, hES, hEN⟩ := loweredModule_decl_signature hFacts hd'
-          exact ⟨sig, hIdx, hPK, hES, hEN⟩
-        · intro idx name target k hCI hFind hEff
-          exact globalKinds_cache_of_lower hSup hFacts hCI hFind hEff
-      have hOpsCheck : OpsOk checkCtx fn.body := by
-        apply instrOps_mono.instrsOps_mono _ fn.body (hFacts.fnOpsInModule fn hFnMem)
-        intro op hop
-        obtain ⟨i, hi, hEq⟩ := Array.mem_iff_getElem.mp hop
-        have hImpMem : runtimeImport i op ∈ m.imports := by
-          rw [hFacts.importsEq]
-          apply Array.mem_append_left
-          apply Array.mem_iff_getElem.mpr
-          exact ⟨i, by simpa using hi, by simp [hEq]⟩
-        exact checkIndex_runtime_callSignature? m op ⟨runtimeImport i op, hImpMem, rfl⟩
-      have hResCompat : ∀ k, effectiveDeclarationResultKind? d = some k →
-          ∃ r, checkCtx.function.results = #[r] ∧ k.leanCompatible r = true := by
-        intro k hk
-        exact ⟨k, hResSome k hk, leanCompatible_refl k⟩
-      have hCached : ∀ name, HasNullaryFap name code → name ∈ compileCtx.cachedDeclarations := by
-        intro name hn
-        dsimp only [compileCtx]
-        rw [hFacts.initsEq]
-        exact (cachedDeclarationNames_spec program).1 name |>.mpr ⟨d, hdMem, code, hVal, hn⟩
-      have hNoEr : ∀ name target, HasNullaryFap name code →
-          program.findDecl? name = some target →
-          effectiveDeclarationResultKind? target ≠ some .erased :=
-        fun name target hn hFind =>
-          hNoErased name (by rw [← hFacts.initsEq]; exact hCached name hn) target hFind
-      obtain ⟨flow, hChk, hFall, hBr⟩ :=
-        checkInstructions_compileCode_ok (compileCtx := compileCtx) (checkCtx := checkCtx)
-          (scope := { vars := ImpureHygiene.paramIds d.params, joins := [] })
-          hSupBody hDirectCode hAgree hIns hUpd hLocUpd hLocJp hHygCode
-          hCached hNoEr hScopedCode hEnv (fun _ h => by cases h) hResCompat
-          (hFnBody ▸ hBody) hOpsCheck (Or.inl rfl) (fun _ h => by cases h)
-      have hNoBr : flow.branches.head? = none := by
-        cases hB : flow.branches with
-        | nil => rfl
-        | cons b _ =>
-            have hM := hBr b (by rw [hB]; exact List.mem_cons_self)
-            simp at hM
-      exact validateFunction_ok_of_nodup m fn hLocNodup hLabNodup flow hChk hNoBr
-        (fun _ h => by rw [hFall] at h; cases h)
+  have hSplit := Array.mem_append.mp (hFacts.functionsEq ▸ hFnMem)
+  rcases hSplit with hDeclMem | hAppMem
+  · obtain ⟨d, hdMem, code, hVal, hLowD, _, _, hResSome, _, hLabNodup⟩ :=
+      hFacts.declaredFromDecl fn hDeclMem
+    have hLocNodup := Coverage.lowerDecl_supported_code_localIds_nodup hSup hdMem hVal hLowD
+    obtain ⟨params, collected, refined, body, results, hParams, hCollect, hRefine, hBody,
+        _, _, hFnParams, _, hFnLocals, hFnBody⟩ :=
+      Coverage.lowerDecl_code_success_fields hVal hLowD
+    have hSupD : supportedDecl program d = true := by
+      simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+      exact (Array.all_eq_true'.mp hSup.1.1) d hdMem
+    simp only [supportedDecl, Bool.and_eq_true] at hSupD
+    have hHygD := hSupD.1
+    have hSupBody := hSupD.2.2
+    rw [hVal] at hSupBody
+    cases hSP : addSupportedDeclarationParams? program d with
+    | none => simp [hSP] at hSupBody
+    | some pLocals =>
+        simp only [hSP, supportedCode] at hSupBody
+        have hAllUniq := declHygienic_to_binderNamesUnique hVal hHygD
+        have ⟨hParamHyg, hHygCode, hPDisjC⟩ := binderNamesUnique_split_append hAllUniq
+        obtain ⟨hAddP, ⟨_, _, hPFst, _⟩, _⟩ := addDeclarationParams_of_supported hSP hParamHyg
+        have hParamsEq : params = pLocals := Except.ok.inj (hParams.symm.trans hAddP)
+        subst hParamsEq
+        obtain ⟨⟨ins, hIns⟩, ⟨upd, hUpd⟩⟩ :=
+          collectLocals_and_effective_of_supported program [] params
+            (effectiveDeclarationResultKind? d) [] [] code hSupBody
+        have hColEq : collected = applyLocalKindInsertions [] ins := by
+          have hC0 : collectLocals [] code = .ok (applyLocalKindInsertions [] ins) := by
+            simp [collectLocals, hIns, Bind.bind, Except.bind, pure, Except.pure]
+          exact Except.ok.inj (hCollect.symm.trans hC0)
+        have hRefEq : refined = applyEffectiveLocalKindUpdates collected upd := by
+          have hR0 : refineNamedCallLocalKinds program collected code =
+              .ok (applyEffectiveLocalKindUpdates collected upd) := by
+            simp [refineNamedCallLocalKinds, hUpd, Bind.bind, Except.bind, pure, Except.pure]
+          exact Except.ok.inj (hRefine.symm.trans hR0)
+        have hPNamesEq : params.reverse.map Prod.fst = ImpureHygiene.paramIds d.params := by
+          simpa [ImpureHygiene.paramIds] using hPFst
+        have hPLocalsNamesNodup : (params.map fun row => row.fst.name).Nodup := by
+          have hPN : (params.reverse.map fun row => row.fst.name).Nodup := by
+            have h1 := List.Pairwise.map (fun x : FVarId => x.name) (fun _ _ h => h) hParamHyg
+            rw [← hPNamesEq, List.map_map] at h1
+            exact h1
+          have h2 := List.pairwise_reverse.mpr (hPN.imp fun h => h.symm)
+          rw [← List.map_reverse] at h2
+          simpa [List.Nodup] using h2
+        have hAgree : LocalKindsAgree (params.reverse ++ refined.reverse) params := by
+          intro x k hx
+          rw [findLocalKind?_append, findLocalKind?_reverse_of_names_nodup params x hPLocalsNamesNodup, hx]
+        have hCross : ∀ row ∈ params, ∀ b ∈ ImpureHygiene.codeBinders code, row.fst.name ≠ b.name := by
+          intro row hRow b hb
+          have hInP : row.fst ∈ ImpureHygiene.paramIds d.params := by
+            rw [← hPNamesEq]
+            exact List.mem_map.mpr ⟨row, List.mem_reverse.mpr hRow, rfl⟩
+          exact hPDisjC row.fst hInP b hb
+        have ⟨hLocUpd, hLocJp⟩ :=
+          declLocalKinds_of_refined params collected refined code ins upd hIns hUpd hColEq hRefEq
+            hCross hHygCode
+        have hScopedCode : ImpureHygiene.codeScoped
+            { vars := ImpureHygiene.paramIds d.params, joins := [] } code = true := by
+          simp only [ImpureHygiene.declHygienic, hVal, Bool.and_eq_true] at hHygD
+          exact hHygD.2
+        have hDirectCode : DirectErasedJumpsCode program [] params code := by
+          have hD := hDirect d hdMem
+          rw [hVal] at hD
+          exact hD params hSP
+        let compileCtx : Context := {
+          program
+          localKinds := params.reverse ++ refined.reverse
+          joins := []
+          cachedDeclarations := m.initializers
+          closureCandidates? := none }
+        let checkCtx : CheckContext := validationContext m.checkIndex m fn
+        have hRowsEq : fn.params.toList ++ fn.locals.toList = params.reverse ++ refined.reverse := by
+          simp [hFnParams, hFnLocals]
+        have hEnv : CheckEnvOk program compileCtx checkCtx := by
+          refine ⟨?_, ?_, ?_, trivial⟩
+          · intro x k hx
+            rw [validationContext_localKind?_of_nodup m fn x hLocNodup, hRowsEq]
+            exact hx
+          · intro d' hd'
+            obtain ⟨sig, _, hIdx, hPK, hES, hEN⟩ := loweredModule_decl_signature hFacts hd'
+            exact ⟨sig, hIdx, hPK, hES, hEN⟩
+          · intro idx name target k hCI hFind hEff
+            exact globalKinds_cache_of_lower hSup hFacts hCI hFind hEff
+        have hOpsCheck : OpsOk checkCtx fn.body := by
+          apply instrOps_mono.instrsOps_mono _ fn.body (hFacts.fnOpsInModule fn hFnMem)
+          intro op hop
+          obtain ⟨i, hi, hEq⟩ := Array.mem_iff_getElem.mp hop
+          have hImpMem : runtimeImport i op ∈ m.imports := by
+            rw [hFacts.importsEq]
+            apply Array.mem_append_left
+            apply Array.mem_iff_getElem.mpr
+            exact ⟨i, by simpa using hi, by simp [hEq]⟩
+          exact checkIndex_runtime_callSignature? m op ⟨runtimeImport i op, hImpMem, rfl⟩
+        have hApplyCheck : ApplyOk checkCtx fn.body := by
+          intro n hPos hLe
+          exact loweredModule_apply_signature hFacts hPos
+            (Nat.le_trans hLe (applyCountCode_foldl_ge declared hDeclMem))
+        have hResCompat : ∀ k, effectiveDeclarationResultKind? d = some k →
+            ∃ r, checkCtx.function.results = #[r] ∧ k.leanCompatible r = true := by
+          intro k hk
+          exact ⟨k, hResSome k hk, leanCompatible_refl k⟩
+        have hCached : ∀ name, HasNullaryFap name code → name ∈ compileCtx.cachedDeclarations := by
+          intro name hn
+          dsimp only [compileCtx]
+          rw [hFacts.initsEq]
+          exact (cachedDeclarationNames_spec program).1 name |>.mpr ⟨d, hdMem, code, hVal, hn⟩
+        have hNoEr : ∀ name target, HasNullaryFap name code →
+            program.findDecl? name = some target →
+            effectiveDeclarationResultKind? target ≠ some .erased :=
+          fun name target hn hFind =>
+            hNoErased name (by rw [← hFacts.initsEq]; exact hCached name hn) target hFind
+        obtain ⟨flow, hChk, hFall, hBr⟩ :=
+          checkInstructions_compileCode_ok (compileCtx := compileCtx) (checkCtx := checkCtx)
+            (scope := { vars := ImpureHygiene.paramIds d.params, joins := [] })
+            hSupBody hDirectCode hAgree hIns hUpd hLocUpd hLocJp hHygCode
+            hCached hNoEr hScopedCode hEnv (fun _ h => by cases h) hResCompat
+            (hFnBody ▸ hBody) hOpsCheck hApplyCheck (Or.inl rfl) (fun _ h => by cases h)
+        have hNoBr : flow.branches.head? = none := by
+          cases hB : flow.branches with
+          | nil => rfl
+          | cons b _ =>
+              have hM := hBr b (by rw [hB]; exact List.mem_cons_self)
+              simp at hM
+        exact validateFunction_ok_of_nodup m fn hLocNodup hLabNodup flow hChk hNoBr
+          (fun _ h => by rw [hFall] at h; cases h)
+  · unfold applyFunctions at hAppMem
+    dsimp only at hAppMem
+    obtain ⟨k, hkMem, rfl⟩ := Array.mem_map.mp hAppMem
+    have hkLt : k < applyCountOf declared := by
+      obtain ⟨j, hj, hEq⟩ := Array.mem_iff_getElem.mp hkMem
+      simp only [Array.getElem_range] at hEq
+      subst hEq
+      simpa [applyCountOf] using hj
+    exact validateFunction_applyFunction_ok hFacts hkLt
 
 /-! ## Section 6: Public General Lowering, Validation, and Tail-Call Coverage Theorems -/
 
-/-- Every `WasmSupported`, name-unique program satisfying the two exact
-admission side conditions (`NoErasedCachedCalls` and `DirectErasedJumpsProgram`)
-produces a symbolic Wasm module accepted by `Fir.Wasm.validateModule`. -/
+/-- Every `WasmSupported`, name-unique program satisfying `NoErasedCachedCalls`
+and `DirectErasedJumpsProgram` whose lowering succeeds produces a symbolic Wasm
+module accepted by `Fir.Wasm.validateModule` (including all generated apply
+functions). -/
 theorem validateModule_ok_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     (hSup : WasmSupported program)
@@ -9507,7 +10956,8 @@ theorem validateModule_ok_of_lower
     (hDirect : DirectErasedJumpsProgram program)
     (hLow : Fir.Wasm.lower program = .ok m) :
     Fir.Wasm.validateModule m = .ok () := by
-  obtain ⟨extImports, hFacts⟩ := loweredModuleFacts_of_lower hSup hNames hNoErased hDirect hLow
+  obtain ⟨declared, extImports, hFacts⟩ :=
+    loweredModuleFacts_of_lower hSup hNames hNoErased hDirect hLow
   exact validateModule_ok_of_parts
     (validateModuleShape_ok_of_lower hSup hFacts)
     (lazyCacheInitializersValid_of_lower hSup hFacts)
@@ -9515,38 +10965,40 @@ theorem validateModule_ok_of_lower
 
 /-- End-to-end symbolic lowering, validation, and checked tail-call elimination
 coverage for general `WasmSupported`, name-unique programs satisfying
-`NoErasedCachedCalls` and `DirectErasedJumpsProgram`. -/
+`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`. -/
 theorem lowerWithTailCalls_ok_of_supported
     {program : ImpureProgram}
     (hSup : WasmSupported program)
     (hNames : program.NamesUnique)
     (hNoErased : NoErasedCachedCalls program)
-    (hDirect : DirectErasedJumpsProgram program) :
+    (hDirect : DirectErasedJumpsProgram program)
+    (hNoApply : NoApplyNameCollision program) :
     ∃ raw lowered,
       Fir.Wasm.lower program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
       Fir.Wasm.validateModule lowered = .ok () := by
-  obtain ⟨raw, hLow⟩ := lower_ok_of_supported hSup hNoErased hDirect
+  obtain ⟨raw, hLow⟩ := lower_ok_of_supported hSup hNoErased hDirect hNoApply
   have hValRaw := validateModule_ok_of_lower hSup hNames hNoErased hDirect hLow
   have hTail := Coverage.lowerWithTailCalls_eq_of_valid hLow hValRaw
   exact ⟨raw, _, hLow, hValRaw, hTail, Coverage.validateModule_of_lowerWithTailCalls_success hTail⟩
 
 /-- End-to-end symbolic lowering, validation, and checked tail-call elimination
 coverage for any `Accepted` and `SupportedEntries` module satisfying
-`NoErasedCachedCalls` and `DirectErasedJumpsProgram`. -/
+`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`. -/
 theorem lowerWithTailCalls_ok_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
     (hSup : SupportedEntries m.program entries)
     (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program) :
+    (hDirect : DirectErasedJumpsProgram m.program)
+    (hNoApply : NoApplyNameCollision m.program) :
     ∃ raw lowered,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
       Fir.Wasm.validateModule lowered = .ok () :=
   lowerWithTailCalls_ok_of_supported hSup.1 (Coverage.accepted_program_names_unique hAcc)
-    hNoErased hDirect
+    hNoErased hDirect hNoApply
 
 end Fir.Compiler.GeneralCoverage
