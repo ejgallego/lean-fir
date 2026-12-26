@@ -601,11 +601,12 @@ theorem binary_excludes_warm_at {before : Linker.Mod}
 
 /-- `binary_excludes_warm_at` for the prepared source and the selected export. -/
 theorem binary_excludes_warm {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bits32} {am : AddrMap}
+    {before : Linker.Mod}
     {f : Wasm.Function} {out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (link : InstanceLink art entry hosted sym)
-    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (link : InstanceLinkAt before art entry hosted sym)
+    (layout : Linker.Layout before art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (related : BinaryBlocks art blocks heap init.state.mem am)
     (localFn : hosted.adapted.wasmModule.imports[sym.functionIndex]? = none)
@@ -614,9 +615,9 @@ theorem binary_excludes_warm {blocks : ReleasedBlockIndex} {heap : Spec.Heap .bi
     (args : init.args.size = f.numParams)
     (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init)
       (hostedServices.externals tgt)).host.failure? = none)
-    (ops : RoomOperationsWarmAt (prepare art.source) art hosted code ρ rows hosts init) :
+    (ops : RoomOperationsWarmAt before art hosted code ρ rows hosts init) :
     let m := hosted.adapted.wasmModule
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let gs := (m.initialStore : Store Host).globals.globals
     let input := binaryHostedInit art rows blocks init
     let initial := initializeInstance hosted input (hostedServices.externals tgt)

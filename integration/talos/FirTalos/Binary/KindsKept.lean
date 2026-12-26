@@ -212,12 +212,13 @@ theorem compiled_hosted_globals {hosted : HostedArtifact} {rows : List Wasm.Func
 (`compiled_hosted_globals`). What is left is the operations of the hosted module (`InstanceOperations`) and the
 simulation of the hosted instance. -/
 theorem compiled_binaryArtifactRefines_warm {mod : Fir.LeanIR.Spec.Module}
+    {before : Fir.Wasm.Module}
     {src : Fir.LeanIR.Spec.ExternalOracle .bits32} {entry : Name} {hosted : HostedArtifact} {sym : HostedExport}
     {tgt : TargetOracle}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    (link : InstanceLink artifact.artifact entry hosted sym)
-    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (link : InstanceLinkAt before artifact.artifact entry hosted sym)
+    (layout : Linker.Layout before artifact.artifact.linked code ρ)
     (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ)
     (same : hosted.symbolic.initializers = artifact.artifact.source.initializers)
     (bare : hosted.symbolic.globals = #[])
@@ -229,7 +230,7 @@ theorem compiled_binaryArtifactRefines_warm {mod : Fir.LeanIR.Spec.Module}
     let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
-      InstanceOperations art hosted code ρ rows hosts tgt init) →
+      InstanceOperationsAt before art hosted code ρ rows hosts tgt init) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init → ∀ blocks,
       RelatedStart (BinaryBlocks art blocks) artifact input init →
@@ -246,7 +247,7 @@ theorem compiled_binaryArtifactRefines_warm {mod : Fir.LeanIR.Spec.Module}
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
   exact compiled_binaryArtifactRefines_of_hosted_warm artifact link layout linked same bare resolved
-    (fun _ _ d => compiled_hosted_globals compiled d linked same bare constants (prepare art.source)) ops simulation
+    (fun _ _ d => compiled_hosted_globals compiled d linked same bare constants before) ops simulation
 
 namespace Headroom
 
@@ -254,14 +255,15 @@ namespace Headroom
 globals proved.** `compiled_binary_excludes_warm` without its premise on the globals. What is left is the operations
 with room (`RoomOperationsWarmAt`) and the bound on the run of the hosted instance. -/
 theorem compiled_binary_excludes_warm_kept {hosted : HostedArtifact} {sym : HostedExport} {entry : Name}
+    {before : Fir.Wasm.Module}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {tgt : TargetOracle} {init : TargetInit}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {blocks : ReleasedBlockIndex} {heap : Fir.LeanIR.Spec.Heap .bits32} {am : AddrMap}
     {f : Wasm.Function} {out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (link : InstanceLink art entry hosted sym)
-    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (link : InstanceLinkAt before art entry hosted sym)
+    (layout : Linker.Layout before art.linked code ρ)
     (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
     (same : hosted.symbolic.initializers = art.source.initializers)
     (bare : hosted.symbolic.globals = #[])
@@ -274,9 +276,9 @@ theorem compiled_binary_excludes_warm_kept {hosted : HostedArtifact} {sym : Host
     (args : init.args.size = f.numParams)
     (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init)
       (hostedServices.externals tgt)).host.failure? = none)
-    (ops : RoomOperationsWarmAt (prepare art.source) art hosted code ρ rows hosts init) :
+    (ops : RoomOperationsWarmAt before art hosted code ρ rows hosts init) :
     let m := hosted.adapted.wasmModule
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let input := binaryHostedInit art rows blocks init
     let initial := initializeInstance hosted input (hostedServices.externals tgt)
     T.kept sym.functionIndex →
@@ -288,8 +290,44 @@ theorem compiled_binary_excludes_warm_kept {hosted : HostedArtifact} {sym : Host
   intro m T input initial kept
   exact compiled_binary_excludes_warm (init := init) (tgt := tgt) compiled d link layout linked same bare resolved related
     localFn row args ready ops kept
-    (compiled_hosted_globals compiled d linked same bare constants (prepare art.source))
+    (compiled_hosted_globals compiled d linked same bare constants before)
 
 end Headroom
+
+/-! ## The link at a routed module -/
+
+/-- **The link at the routed prepared module.** `R` is the prepared source after export routing, and the hosted module
+has its rows. Routing keeps the header of the function at each index of the prepared source
+(`route_preserves_functionShape`), and the names of `R` are distinct, so the row of the selected export in `R` is the
+entry of the prepared source with the same parameters. `defined` says that the entry is a function of the source. -/
+theorem InstanceLinkAt.of_route {hosted : HostedArtifact} {sym : HostedExport} {entry : Name}
+    {R : Fir.Wasm.Module} {names : Array Name}
+    (routed : CachedExport.route (prepare art.source) names = .ok R)
+    (rows : Linker.Rows R hosted.adapted.wasmModule)
+    (selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi))
+    (row : ∃ f, R.functions[sym.sourceIndex]? = some f ∧
+      f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+      f.results = sym.symbolicFunction.results)
+    (defined : entry ∈ art.source.functions.toList.map Function.name) :
+    InstanceLinkAt R art entry hosted sym := by
+  obtain ⟨f, atF, fName, fParams, fResults⟩ := row
+  obtain ⟨f0, mem0, name0⟩ := List.mem_map.mp defined
+  obtain ⟨k, inside, atK⟩ := Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp mem0)
+  obtain ⟨g, atG, gName, _, _⟩ := Binary.CompiledAbi.prepare_at (m := art.source) (f := f0)
+    (by rw [← atK]; exact Array.getElem?_eq_getElem inside)
+  have below : k < (prepare art.source).functions.size := (Array.getElem?_eq_some_iff.mp atG).1
+  have shape := CachedExport.route_preserves_functionShape _ names k R routed below
+  unfold functionShapeAt at shape
+  rw [atG] at shape
+  cases found : R.functions[k]? with
+  | none => simp [found] at shape
+  | some h =>
+    simp only [found, Option.map_some, Option.some.injEq, functionShape, Prod.mk.injEq] at shape
+    have unique := (List.nodup_append.mp (FirTalos.Concrete.declarationNames_nodup_of_validateModule rows.valid)).2.1
+    have eq : h = f := List.inj_on_of_nodup_map unique (Array.mem_toList_iff.mpr (Array.mem_of_getElem? found))
+      (Array.mem_toList_iff.mpr (Array.mem_of_getElem? atF)) (by rw [shape.1, gName, name0, fName])
+    subst eq
+    exact ⟨rows, selected, ⟨h, atF, fName, fParams, fResults⟩, g, Array.mem_of_getElem? atG, by rw [gName, name0],
+      by rw [← shape.2.1, fParams]⟩
 
 end FirTalos.Linking

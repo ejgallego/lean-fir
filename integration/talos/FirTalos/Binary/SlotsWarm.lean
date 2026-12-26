@@ -142,15 +142,16 @@ the caches of the caller, or on the places being apart. `linked` is what `compil
 places of the layout. `same` and `bare` say that the hosted module has the constants of the source and no other
 globals. The premise that is left on the globals says that a kept constant starts with the same value on both sides. -/
 theorem compiled_hostedInstance_binaryRuns_warm {hosted : HostedArtifact} {sym : HostedExport} {entry : Name}
+    {before : Fir.Wasm.Module}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {tgt : TargetOracle} {init : TargetInit}
     {exp : Nat} {binaryAbi : HostedAbi}
     {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
     {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (link : InstanceLink art entry hosted sym)
+    (link : InstanceLinkAt before art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
-    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (layout : Linker.Layout before art.linked code ρ)
     (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
     (same : hosted.symbolic.initializers = art.source.initializers)
     (bare : hosted.symbolic.globals = #[])
@@ -158,10 +159,10 @@ theorem compiled_hostedInstance_binaryRuns_warm {hosted : HostedArtifact} {sym :
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
     (args : init.args.size = sym.symbolicFunction.params.size) :
     let n := translated art.linked rows
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
     (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
-    InstanceOperations art hosted code ρ rows hosts tgt init →
+    InstanceOperationsAt before art hosted code ρ rows hosts tgt init →
     instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
       (binaryHostedInit art rows blocks init) raw →
     raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
@@ -169,9 +170,9 @@ theorem compiled_hostedInstance_binaryRuns_warm {hosted : HostedArtifact} {sym :
     Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
       (atWorld init.world raw) := by
   intro n T gs globals
-  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare before
   exact hostedInstance_binaryRuns_warm compiled d link binary layout resolved related args
-    (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
+    (compiled_hostedPlaces compiled linked before same) globals distinct sep
 
 /-! ## Closed calls on a warm instance of every compiled binary -/
 
@@ -179,12 +180,13 @@ theorem compiled_hostedInstance_binaryRuns_warm {hosted : HostedArtifact} {sym :
 on the slots or on the places being apart. `linked` is what `compiled_floor` gives for the code and the places of the
 layout; `same` and `bare` say that the hosted module has the constants of the source and no other globals. -/
 theorem compiled_binaryArtifactRefines_of_hosted_warm {mod : Fir.LeanIR.Spec.Module}
+    {before : Fir.Wasm.Module}
     {src : Fir.LeanIR.Spec.ExternalOracle .bits32} {entry : Name} {hosted : HostedArtifact} {sym : HostedExport}
     {tgt : TargetOracle}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    (link : InstanceLink artifact.artifact entry hosted sym)
-    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (link : InstanceLinkAt before artifact.artifact entry hosted sym)
+    (layout : Linker.Layout before artifact.artifact.linked code ρ)
     (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ)
     (same : hosted.symbolic.initializers = artifact.artifact.source.initializers)
     (bare : hosted.symbolic.globals = #[])
@@ -193,13 +195,13 @@ theorem compiled_binaryArtifactRefines_of_hosted_warm {mod : Fir.LeanIR.Spec.Mod
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
     let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ i v, T.live i → gs[i]? = some v →
       ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
-      InstanceOperations art hosted code ρ rows hosts tgt init) →
+      InstanceOperationsAt before art hosted code ρ rows hosts tgt init) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init → ∀ blocks,
       RelatedStart (BinaryBlocks art blocks) artifact input init →
@@ -216,9 +218,9 @@ theorem compiled_binaryArtifactRefines_of_hosted_warm {mod : Fir.LeanIR.Spec.Mod
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
   obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
-  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare before
   exact binaryArtifactRefines_of_hosted_warm artifact link layout resolved
-    (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
+    (compiled_hostedPlaces compiled linked before same) globals distinct sep
 
 /-! ## Headroom on a warm instance of every compiled binary -/
 
@@ -228,14 +230,15 @@ namespace Headroom
 with no premise on the slots or on the places being apart; `linked`, `same` and `bare` are as in
 `compiled_hostedInstance_binaryRuns_warm`. -/
 theorem compiled_binary_excludes_warm {hosted : HostedArtifact} {sym : HostedExport} {entry : Name}
+    {before : Fir.Wasm.Module}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {tgt : TargetOracle} {init : TargetInit}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     {blocks : ReleasedBlockIndex} {heap : Fir.LeanIR.Spec.Heap .bits32} {am : AddrMap}
     {f : Wasm.Function} {out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (link : InstanceLink art entry hosted sym)
-    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (link : InstanceLinkAt before art entry hosted sym)
+    (layout : Linker.Layout before art.linked code ρ)
     (linked : FloorLinked (prepare art.source) art.linked dsc code ρ)
     (same : hosted.symbolic.initializers = art.source.initializers)
     (bare : hosted.symbolic.globals = #[])
@@ -247,9 +250,9 @@ theorem compiled_binary_excludes_warm {hosted : HostedArtifact} {sym : HostedExp
     (args : init.args.size = f.numParams)
     (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init)
       (hostedServices.externals tgt)).host.failure? = none)
-    (ops : RoomOperationsWarmAt (prepare art.source) art hosted code ρ rows hosts init) :
+    (ops : RoomOperationsWarmAt before art hosted code ρ rows hosts init) :
     let m := hosted.adapted.wasmModule
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let gs := (m.initialStore : Store Host).globals.globals
     let input := binaryHostedInit art rows blocks init
     let initial := initializeInstance hosted input (hostedServices.externals tgt)
@@ -262,9 +265,9 @@ theorem compiled_binary_excludes_warm {hosted : HostedArtifact} {sym : HostedExp
     binaryRuns tgt art (T.func sym.functionIndex) init out →
     ∀ tr w ev, out ≠ .exhausted tr w ev := by
   intro m T gs input initial kept globals
-  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare (prepare art.source)
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare before
   exact binary_excludes_warm (init := init) (tgt := tgt) compiled d link layout resolved related localFn row args ready
-    ops kept (compiled_hostedPlaces compiled linked (prepare art.source) same) globals distinct sep
+    ops kept (compiled_hostedPlaces compiled linked before same) globals distinct sep
 
 end Headroom
 

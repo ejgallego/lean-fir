@@ -160,18 +160,27 @@ theorem EntryLink.compiled (compiled : compileBinaryArtifact program entries = .
   · rw [same, (lowerWithTailCalls_empty_storage lowered).2.1]
   · rw [named, name]
 
-/-- What the entry needs of the two artifacts: the rows of the functions and the selected export. Unlike `EntryLink`,
-the hosted module may have constants. -/
-structure InstanceLink (art : BinaryArtifact) (entry : Lean.Name)
+/-- What the entry needs of the hosted artifact and of the module `before` whose rows the linker sees: the rows of the
+functions, the selected export and its row in `before`. Unlike `EntryLink`, the hosted module may have constants, and
+`before` may be the routed prepared module, which has other functions than the prepared source. `prepared` says that
+the prepared source has the entry with the parameters of the selected export; the arity of the entry comes from it. -/
+structure InstanceLinkAt (before : Fir.Wasm.Module) (art : BinaryArtifact) (entry : Lean.Name)
     (hosted : HostedArtifact) (sym : HostedExport) : Prop where
-  rows : Linker.Rows (prepare art.source) hosted.adapted.wasmModule
+  rows : Linker.Rows before hosted.adapted.wasmModule
   selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
-  row : ∃ f, (prepare art.source).functions[sym.sourceIndex]? = some f ∧
+  row : ∃ f, before.functions[sym.sourceIndex]? = some f ∧
     f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
     f.results = sym.symbolicFunction.results
+  prepared : ∃ f ∈ (prepare art.source).functions,
+    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params
+
+/-- `InstanceLinkAt` for the prepared source. -/
+abbrev InstanceLink (art : BinaryArtifact) (entry : Lean.Name) (hosted : HostedArtifact) (sym : HostedExport) : Prop :=
+  InstanceLinkAt (prepare art.source) art entry hosted sym
 
 theorem EntryLink.instance (link : EntryLink art entry hosted sym) : InstanceLink art entry hosted sym :=
-  ⟨link.rows, link.selected, link.row⟩
+  ⟨link.rows, link.selected, link.row,
+    link.row.elim fun f at_ => ⟨f, Array.mem_of_getElem? at_.1, at_.2.1, at_.2.2.1⟩⟩
 
 private theorem no_slots (link : EntryLink art entry hosted sym) :
     (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals = [] := by
@@ -182,13 +191,14 @@ private theorem no_slots (link : EntryLink art entry hosted sym) :
 /-- Reconcile the physical index, the hosted definition index and the
 decoded export directly from the two successful lookups. -/
 theorem requested_instance {exp : Nat} {binaryAbi : HostedAbi}
+    {before : Fir.Wasm.Module}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
     (member : entry ∈ entries)
-    (link : InstanceLink art entry hosted sym)
+    (link : InstanceLinkAt before art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi)) :
     let m := hosted.adapted.wasmModule
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     T.kept sym.functionIndex ∧ T.func sym.functionIndex = exp ∧
     m.imports[sym.functionIndex]? = none ∧
     sym.functionIndex - m.imports.length = sym.sourceIndex ∧
@@ -205,9 +215,9 @@ theorem requested_instance {exp : Nat} {binaryAbi : HostedAbi}
   obtain ⟨j, _, _, index⟩ := adapted_export_lookup_source hosted.adaptedFromSource found
   have count : m.imports.length = hosted.symbolic.imports.size :=
     adapt_preserves_import_count hosted.adaptedFromSource
-  have renamed : m.imports.length = (prepare art.source).imports.size := by
+  have renamed : m.imports.length = before.imports.size := by
     simp [m, link.rows.imports]
-  have off : sym.functionIndex - (prepare art.source).imports.size = sym.sourceIndex := by
+  have off : sym.functionIndex - before.imports.size = sym.sourceIndex := by
     rw [physical, source, ← renamed]
   have mem := Array.mem_of_getElem? atG
   have same := named.trans preparedName.symm
@@ -327,12 +337,12 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
 
 /-- The runtime operations of the warm instance. They are those of `ResidentOperations`, for the observer of the
 binary with its slots, on stores with the globals of the two modules. -/
-def InstanceOperations (art : BinaryArtifact) (hosted : HostedArtifact)
+def InstanceOperationsAt (before : Fir.Wasm.Module) (art : BinaryArtifact) (hosted : HostedArtifact)
     (code : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function)
     (hosts : FirTalos.Concrete.ResolvedHosts) (tgt : TargetOracle) (init : TargetInit) : Prop :=
     let n := translated art.linked rows
     let m := hosted.adapted.wasmModule
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let start := linkedReportFinish art.linked
     let R := fun g => Sized (HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
       (closureDescriptors hosted.symbolic) (ReportImage n (hostedServices.observe tgt)))
@@ -346,6 +356,12 @@ def InstanceOperations (art : BinaryArtifact) (hosted : HostedArtifact)
         Operation m n hosts.env (R g) (shows (observer n slots init)) (ReadableMarked n g)
           HostedExhausted (T.shape j) l q
 
+/-- `InstanceOperationsAt` for the table of the prepared source. -/
+def InstanceOperations (art : BinaryArtifact) (hosted : HostedArtifact)
+    (code : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function)
+    (hosts : FirTalos.Concrete.ResolvedHosts) (tgt : TargetOracle) (init : TargetInit) : Prop :=
+  InstanceOperationsAt (prepare art.source) art hosted code ρ rows hosts tgt init
+
 /-- **The warm instance.** A safe run of the hosted instance, started with the caller's caches in the slots of its
 constants, is refined by the binary started with the same caches in its own slots. The hosted module may have
 constants, the binary may have dropped some of them, and nothing is asked of the caches of the caller.
@@ -354,24 +370,25 @@ constants, the binary may have dropped some of them, and nothing is asked of the
 on the globals are the linker's placing, as in the cold entry. A hosted start that fails goes wrong, which
 `raw.isSafe` excludes. -/
 theorem hostedInstance_binaryRuns_warm {exp : Nat} {binaryAbi : HostedAbi}
+    {before : Fir.Wasm.Module}
     {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
     {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
-    (link : InstanceLink art entry hosted sym)
+    (link : InstanceLinkAt before art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
-    (layout : Linker.Layout (prepare art.source) art.linked code ρ)
+    (layout : Linker.Layout before art.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
     (args : init.args.size = sym.symbolicFunction.params.size) :
     let n := translated art.linked rows
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
     SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) (binarySlots art) →
     (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
     (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
     (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
-    InstanceOperations art hosted code ρ rows hosts tgt init →
+    InstanceOperationsAt before art hosted code ρ rows hosts tgt init →
     instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
       (binaryHostedInit art rows blocks init) raw →
     raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
@@ -495,16 +512,19 @@ open private mapM_length from FirTalos.Binary.CompiledAbi
 /-- Source arity follows from the legal argument binding and the
 signatures selected before and after name preparation. -/
 theorem binary_instance_arity {slots : List Lean.Name} {heap : HeapRelation}
+    {before : Fir.Wasm.Module}
     {input : SourceInput} {exp : Nat} {binaryAbi : HostedAbi}
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    (link : InstanceLink art entry hosted sym)
+    (link : InstanceLinkAt before art entry hosted sym)
     (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
     (legal : LegalInput mod entry slots src heap HostedAbiMatches binaryAbi input) :
     input.args.size = sym.symbolicFunction.params.size := by
   have compiledBytes : compileBinary mod.program entries = .ok art.bytes :=
     compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩
   have requested := Binary.CompiledAbi.requested_of_resolved compiledBytes binary
-  obtain ⟨_, atF, name, parameterEq, _⟩ := link.row
+  obtain ⟨_, inPrepared, name, parameterEq⟩ := link.prepared
+  obtain ⟨_, _, atF⟩ := Array.mem_iff_getElem.mp inPrepared
+  replace atF := (Array.getElem?_eq_getElem _).trans (congrArg some atF)
   have sizes := congrArg List.length (Fir.Wasm.Emit.BinaryNames.prepare_definitions art.source)
   simp only [List.length_map, Array.length_toList] at sizes
   have bound := (Array.getElem?_eq_some_iff.mp atF).1
@@ -614,16 +634,17 @@ is the same, for the hosted instance started with the caches of the caller.
 `SlotPlaces` says where the slots are and the three premises on the globals are the linker's placing;
 `compiled_binaryArtifactRefines_of_hosted_warm` has them for every compiled binary. -/
 theorem binaryArtifactRefines_of_hosted_warm
+    {before : Fir.Wasm.Module}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    (link : InstanceLink artifact.artifact entry hosted sym)
-    (layout : Linker.Layout (prepare artifact.artifact.source) artifact.artifact.linked code ρ)
+    (link : InstanceLinkAt before artifact.artifact entry hosted sym)
+    (layout : Linker.Layout before artifact.artifact.linked code ρ)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts) :
     let art := artifact.artifact
     let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
     let starts := RelatedStart (binaryHeapRel art) artifact
     let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
-    let T := Linker.table (prepare art.source) art.linked code ρ
+    let T := Linker.table before art.linked code ρ
     let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
     SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) (binarySlots art) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ i v, T.live i → gs[i]? = some v →
@@ -632,7 +653,7 @@ theorem binaryArtifactRefines_of_hosted_warm
     (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
-      InstanceOperations art hosted code ρ rows hosts tgt init) →
+      InstanceOperationsAt before art hosted code ρ rows hosts tgt init) →
     (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init → ∀ blocks,
       RelatedStart (BinaryBlocks art blocks) artifact input init →
