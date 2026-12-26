@@ -2181,6 +2181,12 @@ private theorem cacheTop_finish_returning
   rw [atTime_succ, atTime_succ, hAt]
   simp only [returnMachine, targetStepWithTerminal, readReturn, returnedLane_physical]
 
+/-- A constant of an object kind is no scalar. -/
+private theorem no_scalar_of_matchesKind {kind : AbiKind} {v : Spec.Value .bits32} (matches_ : ValueMatchesKind kind v)
+    (notReuse : kind ≠ .reuseToken) (object : kind.isObjectLike = true) (x : Spec.ScalarValue .bits32) : v ≠ .scalar x := by
+  rintro rfl
+  cases kind <;> simp_all [ValueMatchesKind, AbiKind.isObjectLike]
+
 /-- 6-step cache publication sequence (`call cacheSet`, `globalSet val`, `const 1`,
 `globalSet flag`, label exit, `globalGet val`) polymorphic over `{reuse : FirTalos.Concrete.Hosting}`. -/
 private theorem cacheMiss_publishAfterEvaluator_in
@@ -2586,7 +2592,7 @@ theorem generalFrameV2_cacheTop_return
       have hTgt0 := st.targetAt
       rw [hProgRet, hWFrames] at hTgt0
       have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
-      have hAfterPub := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers⟩ resolved slotRef hGuardEmpty hOp
+      have hAfterPub := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hGuardEmpty hOp
         hOldFlag hOldVal hReturning
       have hTerm := cacheTop_finish_returning hAfterPub
       have hGenuineFinal : GenuineCaches mod oracle input.rt → GenuineCaches mod oracle finalRt :=
@@ -2728,7 +2734,7 @@ theorem generalFrameV2_cacheBind_return
         rw [hProgRet, hWFrames] at hTgt0
         have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers⟩ resolved slotRef hOp hOldFlag hOldVal hReturning
+          cacheBind_publish_and_set st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hOp hOldFlag hOldVal hReturning
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
@@ -2932,10 +2938,10 @@ theorem generalFrameV2_cacheNested_return
         have hTgt0 := st.targetAt
         rw [hProgRet, hWFrames] at hTgt0
         have hReturning := cache_return_to_returning st.labelStack.allLabels hTgt0 hXPhys st.emptyStack
-        have hAfterInner := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers⟩ resolved slotRef hGuardEmpty hOp1
+        have hAfterInner := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hGuardEmpty hOp1
           hOldFlag1 hOldVal1 hReturning
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set hMemRel1 ⟨hDesc1.trans st.descriptors, c, v, _, rfl, hValRel, hPers2⟩ resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
+          cacheBind_publish_and_set hMemRel1 ⟨hDesc1.trans st.descriptors, c, v, _, rfl, hValRel, hPers2, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=

@@ -64,8 +64,8 @@ def Fine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap) (store 
       SpecObjectRel am w v ∧ Spec.release h v check known = .ok h'
   | .delete => ∃ w v h', args = [objectArg w] ∧ SpecObjectRel am w v ∧ specDel h v = .ok h'
   | .box kind _ => ∃ c x, args = [physicalOfLane c.toLaneValue] ∧ SpecValueRel am c (.scalar x) ∧ kind = (scalarKind x.type).abiKind
-  | .cacheSet _ _ => store.host.closureDescriptors = tables.descriptors ∧ ∃ c v h', args = [physicalOfLane c.toLaneValue] ∧
-      SpecValueRel am c v ∧ Spec.persistAt h.size h v = .ok h'
+  | .cacheSet _ kind => store.host.closureDescriptors = tables.descriptors ∧ ∃ c v h', args = [physicalOfLane c.toLaneValue] ∧
+      SpecValueRel am c v ∧ Spec.persistAt h.size h v = .ok h' ∧ (kind.isObjectLike = true → ∀ x, v ≠ .scalar x)
   | _ => True
 
 /-- A source heap that is related to the store justifies the call. -/
