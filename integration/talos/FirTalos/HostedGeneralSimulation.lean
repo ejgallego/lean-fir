@@ -776,6 +776,9 @@ structure UnslottedTopReturnOutcome
       art.adapted.wasmModule hosts.env) initial finalTime =
     .inl (.terminates finalStore.host.runtime.trace finalStore.host.runtime.world
       ⟨⟨finalStore.host.runtime.heap, readInstance art init finalStore⟩, c⟩)
+  /-- An unslotted return performs no allocation on the target. This keeps
+  the cursor bound at the last simulation checkpoint valid through return. -/
+  hCursor : finalStore.host.runtime.heap.heapCursor = st.store.host.runtime.heap.heapCursor
 
 /-- Semantic cases still needed by the general step theorem. The lookup table
 and frame extension law are shared inputs to the other cases. -/

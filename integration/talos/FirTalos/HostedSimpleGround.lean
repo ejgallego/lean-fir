@@ -1345,7 +1345,8 @@ private theorem ground_top_return
             hOwnedTarget := hOwnedTarget
             hSameVal := hSameVal
             hSameBase := hSameBase
-            hTerm := hTerm }⟩
+            hTerm := hTerm
+            hCursor := rfl }⟩
   · exact ⟨.inl (.sourceFault (st.n + 1) st.rt.trace hFault rfl)⟩
 
 /-- Complete step function for a `.simpleGround` entry on the routed pre-tail
