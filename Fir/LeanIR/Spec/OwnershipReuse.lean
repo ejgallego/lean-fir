@@ -40,7 +40,7 @@ theorem reuseWord {slot} (soft : tier = true)
       stack cont rt sc γ model eq res js i c obj get old ex shape rfl
   · apply readyWith
     intro _ p
-    apply stopped soft (.word get old ex ok)
+    refine stopped soft (.word get old ex ok) ?_
     intro o next act
     have live : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1
     obtain ⟨w,look,ty⟩ := getScalar model eq read
@@ -71,7 +71,7 @@ theorem reuseScalar {slot off st e} (soft : tier = true)
       stack cont rt sc γ model eq res js i c obj get old ex shape rfl
   · apply readyWith
     intro _ p
-    apply stopped soft (.scalarSlot get old ex ty scalar ok)
+    refine stopped soft (.scalarSlot get old ex ty scalar ok) ?_
     intro o next act
     have live : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1
     obtain ⟨w,look,rfl⟩ := getScalar model eq read

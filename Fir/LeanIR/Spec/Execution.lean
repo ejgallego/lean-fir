@@ -30,6 +30,8 @@ private theorem external_records {q : Request a} {v : Value a} {f xs}
     simp [isPublic, eq, name, found, attr, io] at hidden
     exact hidden.2.2
   unfold external at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  unfold ask at run
   dsimp only at run
   split at run
   all_goals

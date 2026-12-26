@@ -132,6 +132,8 @@ theorem host_type {q : Request a} {o : ExternalOracle a} {rt out : Runtime a}
     {v : Value a} (rule : HostRule m q) (run : external o q rt = .ok (out,v)) :
     HasType v q.result := by
   unfold external at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  unfold ask at run
   simp only [rule.leaf,Bool.false_eq_true,↓reduceIte] at run
   obtain ⟨reply,_,run⟩ := bind_ok run
   cases reply with
@@ -159,14 +161,15 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (ty : ImpureType.ofExpr? d.type = some t) (kind : d.value = .extern attr)
     (unique : (d.params.toList.map (·.fvarId)).Nodup)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
-    (mode : (m.metaOf f).resultMode = .owned) : Enters R m f d.params t := by
+    (mode : (m.metaOf f).resultMode = .owned)
+    (free : (tier || unconditioned f (m.metaOf f).publicIO) = true) : Enters R m f d.params t := by
   intro base fr σ hold stack cont xs rt ok _
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have host : HostRule m q :=
     ⟨reg,nonempty ne ok,⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
-  apply ready
+  apply readyWith
   intro _ p
-  refine ⟨cut σ,.host q host,?_⟩
+  refine hosted host free ?_
   intro o _ next e
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at e
   rw [step,host.advance_eq] at e
@@ -304,7 +307,7 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     · left
       apply readyWith
       intro _ _
-      exact stopped soft (.argument found bad) fun o next h => by
+      refine stopped soft (.argument found bad) (closed := .mismatch found bad) fun o next h => by
         simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
 /-! Recursion. Pending is the greatest set of calls to declarations in P

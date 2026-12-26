@@ -530,6 +530,8 @@ theorem hostBacking {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
     (run : external oracle q rt = .ok (out,v)) :
     Backing out.heap anchor fund ∧ RootFrame rt.heap out.heap anchor := by
   unfold external at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  unfold ask at run
   simp only [rule.leaf,Bool.false_eq_true,↓reduceIte] at run
   obtain ⟨reply,resp,run⟩ := bind_ok run
   cases reply with
@@ -635,7 +637,8 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (ty : ImpureType.ofExpr? d.type = some t) (kind : d.value = .extern attr)
     (unique : (d.params.toList.map (·.fvarId)).Nodup)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
-    (mode : (m.metaOf f).resultMode = .owned) : Invoke R m f d t false := by
+    (mode : (m.metaOf f).resultMode = .owned)
+    (free : (tier || unconditioned f (m.metaOf f).publicIO) = true) : Invoke R m f d t false := by
   intro base fr σ anchor fund hold stack cont root xs rt ok back h0 sameHeap nonrecursive
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have len : d.params.size = xs.size := by simpa using ok.length
@@ -643,9 +646,9 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     ⟨reg,by simpa [q,Array.isEmpty,len] using ne,
       ⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
   left
-  apply ready
+  apply readyWith
   intro pre p
-  refine ⟨cut σ,.host q host,?_⟩
+  refine hosted host free ?_
   intro o adm next act
   change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at act
   rw [step,host.advance_eq] at act
@@ -767,7 +770,7 @@ theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
     · left
       apply readyWith
       intro _ _
-      exact stopped soft (.argument found bad) fun o next h => by
+      refine stopped soft (.argument found bad) (closed := .mismatch found bad) fun o next h => by
         simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
 theorem self (again : Recur R m f d result) : Invoke R m f d result true := by

@@ -145,10 +145,11 @@ theorem HostRule.advance_eq (rule : HostRule m q) :
   rw [mode]; cases external oracle q rt <;> rfl
 
 private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : HostRule m q)
-    (ok : Ownership m rt (requestRoots caller q) slots) (reserve : Reserved slots caller.shares) :
+    (typed : q.typed rt.heap = true) (ok : Ownership m rt (requestRoots caller q) slots) (reserve : Reserved slots caller.shares) :
     (∃ why, external oracle q rt = .error (.failure why)) ∨
     ∃ out v, external oracle q rt = .ok (out,v) ∧ out ≠ rt := by
-  unfold external
+  rw [external_ask typed]
+  unfold ask
   simp only [rule.leaf,Bool.false_eq_true,↓reduceIte,pure_bind]
   cases reply : oracle q rt.heap rt.world with
   | refuse reason => exact .inl ⟨_,rfl⟩
@@ -161,21 +162,21 @@ private theorem host_reply (adm : ExternalOracle.Admissible m oracle) (rule : Ho
       post.preserved.rootsLive l (Roots.add_live pt)
     obtain ⟨obs,see⟩ := post.preserved.snapshot (v := v)
       (fun l pt => ⟨safe l pt,reservedClosed post.preserved reserve (added pt caller)⟩)
-    have typed : checkedValue v q.result = .ok v := by
+    have fits : checkedValue v q.result = .ok v := by
       simp [checkedValue,rule.value,ensure,post.typed]; rfl
     have consistent := post.privateWorld
     let event := Event.mk q.name xs obs w report
     refine .inr ⟨{rt with heap := h,world := w,trace := rt.trace.push event},v,?_,?_⟩
     · cases io : q.publicIO
       · have ww := consistent (by simp [io])
-        simp [typed,read,see,post.monotone,ww,ensure,event,bind,Except.bind]; rfl
-      · simp [typed,read,see,post.monotone,ensure,event,bind,Except.bind]; rfl
+        simp [fits,read,see,post.monotone,ww,ensure,event,bind,Except.bind]; rfl
+      · simp [fits,read,see,post.monotone,ensure,event,bind,Except.bind]; rfl
     · intro eq
       have := congrArg (fun st => st.trace.size) eq
       simp at this
 
 theorem HostRule.progressReserved (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (rule : HostRule m q)
+    (rule : HostRule m q) (typed : q.typed rt.heap = true)
     (reserve : Reserved slots (codeRoots m fr γ base).shares)
     (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ slots base) :
     Progress m base policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ slots slots := by
@@ -186,7 +187,7 @@ theorem HostRule.progressReserved (wf : m.WF a) (adm : ExternalOracle.Admissible
     rfl
   have initial := pre.heap
   rw [args] at initial
-  rcases host_reply adm rule initial reserve with ⟨why,error⟩ | ⟨out,v,run,changed⟩
+  rcases host_reply adm rule typed initial reserve with ⟨why,error⟩ | ⟨out,v,run,changed⟩
   · exact .done (b := .definedFail rt.trace rt.world why)
       (by rw [step,rule.advance_eq,error]; rfl) trivial
   · have post := external_preserves adm rule.valid initial (requestClosed rule.valid reserve initial) run
@@ -207,9 +208,9 @@ theorem HostRule.progressReserved (wf : m.WF a) (adm : ExternalOracle.Admissible
       rw [← wf.mode find,mode]; rfl
 
 theorem HostRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
-    (rule : HostRule m q)
+    (rule : HostRule m q) (typed : q.typed rt.heap = true)
     (pre : Owned m ⟨.call q.name q.args,fr,rt⟩ γ noSlots base) :
     Progress m base policy oracle ⟨.call q.name q.args,fr,rt⟩ γ γ noSlots noSlots := by
-  exact rule.progressReserved wf adm (by simp [Reserved,Closed,noSlots]) pre
+  exact rule.progressReserved wf adm typed (by simp [Reserved,Closed,noSlots]) pre
 
 end Fir.LeanIR.Spec

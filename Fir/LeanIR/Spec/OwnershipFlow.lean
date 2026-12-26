@@ -97,7 +97,7 @@ theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
     obtain ⟨n',alt',d',pick',_,rfl⟩ := branch_run op.lookup (code_step e)
     exact arms _ (by simpa using Array.mem_of_find?_eq_some pick')
   · have soft := total.resolve_right fun cover => chosen (covered ty cover _)
-    apply stopped soft (.cases op.lookup (fun _ pt => pre.live (extend read _) pt) chosen)
+    refine stopped soft (.cases op.lookup (fun _ pt => pre.live (extend read _) pt) chosen) ?_
     intro o next e
     obtain ⟨n,alt,d,pick,valid,_⟩ := branch_run op.lookup (code_step e)
     exact chosen ⟨n,alt,d,pick,valid⟩
@@ -130,7 +130,7 @@ theorem sized {check : Bool} {n : Nat} (soft : tier = true)
       cases h : release rt.heap v check (some n) <;> rw [h] at run
       · contradiction
       · cases run; exact tail stack cont _ sc δ post align res js
-  · apply stopped soft (.sized op.lookup (fun _ pt => pre.live (extend read _) pt) form)
+  · refine stopped soft (.sized op.lookup (fun _ pt => pre.live (extend read _) pt) form) ?_
     intro o next e
     have run := code_step e
     simp only [runCode,op.lookup] at run

@@ -474,14 +474,15 @@ a program can call out before it writes a new value into a used-up field. -/
 def LiveArgs (h : Spec.Heap .bits32) (args : Array (Spec.Value .bits32)) : Prop :=
   ∀ l, Spec.Reachable h args l → Spec.LiveAt h l
 
-/-- The two hosts agree on every request with live arguments. A successful call may instead run out
+/-- The two hosts agree on every request with live arguments of the right Lean
+types. The machine never asks a host about another request. A successful call may instead run out
 of resources on the target. `Frugal` hosts never do. `panicCore` is not a
 request: `Runs` itself reports the message and continues. -/
 def OracleRel (m : Spec.Module) (HeapRel : HeapRelation)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop :=
   ∀ (req : Spec.Request .bits32) (h : Spec.Heap .bits32)
     (mem : MemoryState) (addrMap : AddrMap) (tArgs : Array ConcreteValue) (world : Nat),
-    req.wellFormed m → LiveArgs h req.args → HeapRel h mem addrMap →
+    req.wellFormed m → req.typed h = true → LiveArgs h req.args → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
     match src req h world with
     | .refuse reason => tgt req.name tArgs mem world = .refuse reason
@@ -504,7 +505,7 @@ could fill the address space. -/
 def Frugal (m : Spec.Module) (HeapRel : HeapRelation) (src : Spec.ExternalOracle .bits32)
     (tgt : TargetOracle) : Prop :=
   ∀ (req : Spec.Request .bits32) h mem addrMap tArgs w, req.wellFormed m →
-    LiveArgs h req.args → HeapRel h mem addrMap →
+    req.typed h = true → LiveArgs h req.args → HeapRel h mem addrMap →
     TraceRel (SpecValueRel addrMap) tArgs req.args →
     (∀ v h' w' r, src req h w = .ok v h' w' r →
       mem.heapCursor + heapBytes h' + requestBytes h req ≤ wordModulus + heapBytes h →

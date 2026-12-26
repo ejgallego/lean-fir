@@ -243,7 +243,7 @@ private theorem hostRules : WellOwned host HostInv := by
       change Sum.inr s1 = Sum.inr next at e
       cases e; exact .request
   | request =>
-    refine ⟨emptyCut,.host query hostTyped,?_⟩
+    refine ⟨emptyCut,.host query hostTyped rfl,?_⟩
     intro o _ next e
     change step host p o ⟨.call query.name query.args,[],input⟩ = _ at e
     rw [step,hostTyped.advance_eq] at e
@@ -355,7 +355,7 @@ private theorem cycleSteps (pub : Bool) (n : Nat) (fr : List (Frame .bits32))
     have eq : clocked (n+1) = {clocked n with trace := (clocked n).trace.push beat} := by
       simp [clocked,Array.replicate_succ]
     rw [eq]
-    simp only [external,echo,bind,Except.bind,obs]
+    simp only [external,ask,echo,bind,Except.bind,obs]
     cases pub <;> rfl
   have resume : take ⟨.ret unitVal,parked,clocked (n+1)⟩ =
       .inr ⟨.code resumed loopTail,fr,clocked (n+1)⟩ := rfl
@@ -1106,5 +1106,47 @@ def wrong (info : LCNF.CtorInfo) (x : Value .bits32) : Bool :=
 #guard !wrong bare (.object (.tagged 0 (by decide)))
 #guard wrong full (.object (.tagged 0 (by decide)))
 end TypedCases
+
+/-! ## Arguments of private primitives -/
+
+namespace TypedArguments
+
+private def cells : Heap .bits32 :=
+  #[{object := .string "abc"},{object := .natural (2^40)},{object := .array #[.object (.tagged 7 (by decide))]},
+    {object := .byteArray ⟨#[1,2]⟩}]
+private def num (n : Nat) (h : n ≤ WordSize.bits32.maxTaggedPayload := by decide) : Value .bits32 :=
+  .object (.tagged n h)
+private def asked (f : Name) (args : List (Value .bits32)) (pub := false) : Bool :=
+  Request.typed ⟨f,#[],.object,args.toArray,pub,⟨[]⟩,.owned⟩ cells
+
+#guard asked ``Nat.add [num 1,ptr 1]
+#guard !asked ``Nat.add [num 1,ptr 0]
+#guard !asked ``Nat.add [num 1,.erased]
+#guard !asked ``Nat.add [num 1]
+#guard asked ``Nat.add [num 1,ptr 0] (pub := true)
+#guard asked `unknown [ptr 0]
+#guard asked ``String.length [ptr 0]
+#guard !asked ``String.length [num 3]
+#guard asked `Array.size [.erased,ptr 2]
+#guard !asked `Array.size [.erased,ptr 0]
+-- The erased proof of the bound still holds.
+#guard asked `Array.getInternal [.erased,ptr 2,num 0,.erased]
+#guard !asked `Array.getInternal [.erased,ptr 2,num 1,.erased]
+#guard !asked `Array.getInternal [.erased,ptr 2,ptr 1,.erased]
+#guard asked `Array.uget [.erased,ptr 2,.scalar (.usize 0),.erased]
+#guard !asked `Array.uget [.erased,ptr 2,.scalar (.usize 1),.erased]
+#guard asked ``ByteArray.get [ptr 3,num 1,.erased]
+#guard !asked ``ByteArray.get [ptr 3,num 2,.erased]
+#guard asked ``String.getUTF8Byte [ptr 0,num 2,.erased]
+#guard !asked ``String.getUTF8Byte [ptr 0,num 3,.erased]
+-- The checked read is defined for every index.
+#guard asked `Array.get!Internal [.erased,num 0,ptr 2,num 9]
+
+/-- A host that would answer is not asked. -/
+example : external (fun _ h w => .ok (num 0) h w)
+    ⟨``Nat.add,#[],.object,#[num 1,ptr 0],false,⟨[]⟩,.owned⟩ {heap := cells} = .error .invalid :=
+  external_untyped (by decide)
+
+end TypedArguments
 
 end Fir.LeanIR.Spec.SoundnessTests

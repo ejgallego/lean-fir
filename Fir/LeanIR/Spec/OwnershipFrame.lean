@@ -355,7 +355,7 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     · left
       apply readyWith
       intro _ _
-      exact stopped soft (.argument found bad) fun oracle next h => by
+      refine stopped soft (.argument found bad) (closed := .mismatch found bad) fun oracle next h => by
         simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
 end Fir.LeanIR.Spec.RC.Fields

@@ -28,6 +28,8 @@ theorem external_preserves (adm : ExternalOracle.Admissible m oracle)
     (run : external oracle q rt = .ok (out,v)) :
     Ownership m out (caller.add v (q.resultMode == .borrowed)) o := by
   unfold external at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  unfold ask at run
   simp only [req.1,Bool.false_eq_true,↓reduceIte] at run
   obtain ⟨reply,resp,run⟩ := bind_ok run
   cases reply with
@@ -82,6 +84,8 @@ theorem report_preserves {r s : Shares}
     (run : external oracle q rt = .ok (out,v)) :
     Maintained m out.heap o s ∧ Globals out := by
   unfold external at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  unfold ask at run
   simp only [panicReq,↓reduceIte] at run
   obtain ⟨reply,resp,run⟩ := bind_ok run
   unfold reportPanic at resp

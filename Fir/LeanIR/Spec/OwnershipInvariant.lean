@@ -373,12 +373,33 @@ theorem finish (v : Value a) (rt : Runtime a) : Ready R m base ⟨.ret v,[],rt�
   | error fault => rw [obs] at e; cases fault <;> contradiction
 
 theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGuard m s)
-    (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next) :
+    (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next)
+    (closed : ClosedCall m s c.slots := by exact .of_code nofun) :
     ∃ dst, Permitted tier m base p s c dst ∧
       ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
         ∀ next, step m p o s = .inr next → Ready R m base next dst :=
-  ⟨c,.inr ⟨soft,guard.closedCall,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
+  ⟨c,.inr ⟨soft,closed,fun o _ _ => ⟨fun t e => (stop o t e).elim,fun _ _ => guard⟩⟩,
     fun o _ t e => (stop o t e).elim⟩
+
+/-- The host answers a typed request. Without the tier, the name must have no
+condition on its arguments. -/
+theorem hosted {q : Request a} {γ : Locals a} {p : ExclusivityPolicy a} (rule : HostRule m q)
+    (free : (tier || unconditioned q.name q.publicIO) = true)
+    (tail : ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
+      ∀ next, step m p o ⟨.call q.name q.args,fr,rt⟩ = .inr next → Ready R m base next ⟨γ,noSlots⟩) :
+    ∃ dst, Permitted tier m base p ⟨.call q.name q.args,fr,rt⟩ ⟨γ,noSlots⟩ dst ∧
+      ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
+        ∀ next, step m p o ⟨.call q.name q.args,fr,rt⟩ = .inr next → Ready R m base next dst := by
+  cases typed : q.typed rt.heap with
+  | true => exact ⟨_,.inl (.host q rule typed),tail⟩
+  | false =>
+    cases tier with
+    | false =>
+      rw [Request.typed_of_unconditioned (by simpa using free)] at typed
+      contradiction
+    | true =>
+      exact stopped rfl (.domain q rule typed)
+        (fun o next h => by rw [rule.untyped_stop typed] at h; contradiction) .none
 
 theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
     (done : spent Δ) : Body R m result Γ (.return x) J := by

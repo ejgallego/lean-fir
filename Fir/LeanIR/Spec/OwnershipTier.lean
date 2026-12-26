@@ -56,6 +56,9 @@ inductive ShapeGuard (m : Module) : State a → Prop where
   | argument {rt : Runtime a} {fr f d} {args : Array (Value a)} :
       m.program.findDecl? f = some d → RC.Mismatch d.params.toList args.toList →
       ShapeGuard m ⟨.call f args,fr,rt⟩
+  /-- A private primitive on arguments that Lean's typing excludes. -/
+  | domain {rt : Runtime a} {fr} (q : Request a) :
+      HostRule m q → q.typed rt.heap = false → ShapeGuard m ⟨.call q.name q.args,fr,rt⟩
   | jump {rt : Runtime a} {sc : Scope a} {fr j} {args : Array Arg} {vs : Array (Value a)} {jc : Join a} :
       sc.joins.lookup j = some jc → args.mapM sc.arg = .ok vs →
       RC.Mismatch jc.decl.params.toList vs.toList →
@@ -117,7 +120,8 @@ theorem ClosedCall.of_step {m : Module} {p : ExclusivityPolicy a} {s next : Stat
   obtain ⟨_, fr, rt⟩ := s
   cases at_
   rw [step, rule.advance_eq] at run
-  simp [external, rule.leaf, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at run
+  cases typed : q.typed rt.heap <;>
+    simp [external, ask, ensure, typed, rule.leaf, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at run
 
 theorem HostRule.closed {m : Module} {q : Request a} {γ : Locals a} {fr : List (Frame a)} {rt : Runtime a}
     {o : OpenSlots} {base : List Location} (rule : HostRule m q)
@@ -146,17 +150,22 @@ theorem Instruction.closedCall {m : Module} {base : List Location} {s : State a}
     | _ => exact .of_code nofun
 
 /-- A call whose arguments do not fit is not an external call. -/
-theorem ShapeGuard.closedCall {m : Module} {s : State a} {o : OpenSlots} (guard : ShapeGuard m s) :
-    ClosedCall m s o := by
-  cases guard with
-  | argument found bad =>
-    intro q at_ rule
-    cases at_
-    obtain ⟨_,_,find,_,_,_,_,_,_,bound,_⟩ := rule.dispatch
-    cases found.symm.trans find
-    rw [RC.Mismatch.bindAt bad []] at bound
-    cases bound
-  | _ => exact .of_code nofun
+theorem ClosedCall.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Value a)}
+    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} (found : m.program.findDecl? f = some d)
+    (bad : RC.Mismatch d.params.toList args.toList) : ClosedCall m ⟨.call f args,fr,rt⟩ o := by
+  intro q at_ rule
+  cases at_
+  obtain ⟨_,_,find,_,_,_,_,_,_,bound,_⟩ := rule.dispatch
+  cases found.symm.trans find
+  rw [RC.Mismatch.bindAt bad []] at bound
+  cases bound
+
+/-- The machine does not ask the host about a call outside the typing. -/
+theorem HostRule.untyped_stop {m : Module} {q : Request a} (rule : HostRule m q)
+    {p : ExclusivityPolicy a} {fr : List (Frame a)} {rt : Runtime a} (bad : q.typed rt.heap = false)
+    (o : ExternalOracle a) : step m p o ⟨.call q.name q.args,fr,rt⟩ = .inl (.goesWrong rt.trace) := by
+  rw [step,rule.advance_eq]
+  simp [external,ensure,bad,bind,Except.bind]
 
 namespace RC
 

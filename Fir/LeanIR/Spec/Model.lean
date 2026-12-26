@@ -197,6 +197,106 @@ structure Request (a : WordSize) where
   attr : ExternAttrData
   resultMode : ResultMode := .owned
 
+/-- The Lean type of an argument, as far as a representation can contradict
+it. The parameter types already fix scalars and erased arguments. -/
+inductive ArgType where
+  | any
+  | nat
+  | int
+  | string
+  | bytes
+  | array
+
+/-- Liveness is no matter of types. The ownership invariant provides it. -/
+def ArgType.admits (h : Heap a) (v : Value a) : ArgType → Bool
+  | .any => true
+  | .nat => kind fun | none | some (.natural _) => true | _ => false
+  | .int => kind fun | none | some (.integer _) => true | _ => false
+  | .string => kind fun | some (.string _) => true | _ => false
+  | .bytes => kind fun | some (.byteArray _) => true | _ => false
+  | .array => kind fun | some (.array _) => true | _ => false
+where
+  /-- `none` is an immediate object. -/
+  kind (ok : Option (HeapObject a) → Bool) : Bool :=
+    match v with
+    | .object (.tagged ..) => ok none
+    | .object (.heap l) => match h[l]? with
+      | some c => ok (some c.object)
+      | none => false
+    | _ => false
+
+/-- The arguments of Lean's private primitives. A name without an entry has no
+condition. -/
+def argTypes : Name → Option (List ArgType)
+  | ``Nat.add | ``Nat.sub | ``Nat.mul | ``Nat.div | ``Nat.mod | ``Nat.pow | ``Nat.land | ``Nat.lor
+  | ``Nat.shiftLeft | ``Nat.shiftRight | ``Nat.decEq | ``Nat.decLt | ``Nat.decLe => some [.nat,.nat]
+  | ``Nat.log2 => some [.nat]
+  | ``String.decEq | ``String.decidableLT | ``String.compare => some [.string,.string]
+  | ``String.length | ``String.utf8ByteSize => some [.string]
+  | ``String.Pos.Raw.get | ``String.Pos.Raw.next | ``String.Pos.Raw.prev
+  | ``String.Pos.Raw.isValid => some [.string,.nat]
+  | ``String.Pos.Raw.extract => some [.string,.nat,.nat]
+  | ``ByteArray.size => some [.bytes]
+  | ``ByteArray.get => some [.bytes,.nat,.any]
+  | ``ByteArray.uget => some [.bytes,.any,.any]
+  | ``String.getUTF8Byte => some [.string,.nat,.any]
+  | `Array.size | `Array.usize => some [.any,.array]
+  | `Array.getInternal | `Array.getInternalBorrowed => some [.any,.array,.nat,.any]
+  | `Array.uget | `Array.ugetBorrowed => some [.any,.array,.any,.any]
+  | `Array.get!Internal | `Array.get!InternalBorrowed => some [.any,.any,.array,.nat]
+  | _ => none
+
+/-- The number that an index argument stands for. -/
+def indexOf (h : Heap a) : Value a → Option Nat
+  | .object (.tagged n _) => some n
+  | .scalar (.usize i) => some i.toNat
+  | .object (.heap l) => match h[l]? with
+    | some { object := .natural n, .. } => some n
+    | _ => none
+  | _ => none
+
+/-- The number of elements that an index of the value may name. -/
+def lengthOf (h : Heap a) : Value a → Option Nat
+  | .object (.heap l) => match h[l]? with
+    | some { object := .array xs, .. } => some xs.size
+    | some { object := .byteArray b, .. } => some b.size
+    | some { object := .string s, .. } => some s.utf8ByteSize
+    | _ => none
+  | _ => none
+
+/-- Reads whose last argument is a proof that the index is in range. Lean
+erases the proof, so the values alone must satisfy it. -/
+def provedIndex (f : Name) : Bool :=
+  f == `Array.getInternal || f == `Array.getInternalBorrowed ||
+    f == `Array.uget || f == `Array.ugetBorrowed ||
+    f == ``ByteArray.get || f == ``ByteArray.uget || f == ``String.getUTF8Byte
+
+/-- An array read has the erased element type in front. -/
+def inRange (h : Heap a) : List (Value a) → Bool
+  | [_,xs,i,_] | [xs,i,_] => match lengthOf h xs, indexOf h i with
+    | some n, some k => k < n
+    | _, _ => false
+  | _ => false
+
+/-- A primitive without a condition on its arguments. -/
+def unconditioned (f : Name) (publicIO : Bool) : Bool :=
+  publicIO || ((argTypes f).isNone && !provedIndex f)
+
+/-- The arguments have the types that Lean gives to the primitive. A public
+request has no condition: its host is arbitrary. -/
+def Request.typed (q : Request a) (h : Heap a) : Bool :=
+  q.publicIO ||
+    ((match argTypes q.name with
+      | none => true
+      | some ts => ts.length == q.args.size && (ts.zip q.args.toList).all fun (t,v) => t.admits h v) &&
+    (!provedIndex q.name || inRange h q.args.toList))
+
+theorem Request.typed_of_unconditioned {q : Request a} (free : unconditioned q.name q.publicIO = true)
+    (h : Heap a) : q.typed h = true := by
+  unfold unconditioned at free
+  unfold Request.typed
+  cases pub : q.publicIO <;> cases ts : argTypes q.name <;> simp_all
+
 inductive Reply (a : WordSize) where
   /-- A leaf can report a recoverable bounds panic and still return a value. -/
   | ok (value : Value a) (heap : Heap a) (world : Nat) (report? : Option String := none)

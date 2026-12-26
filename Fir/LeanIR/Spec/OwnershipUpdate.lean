@@ -307,7 +307,12 @@ theorem host {q : Request a} (soft : tier = true) (rule : HostRule m q) (mode : 
     obtain ⟨name,params,result,args,io,attr,mode'⟩ := q'
     cases at_
     exact rule'.closed keep pre
-  · have progress := rule.progressReserved (policy := p) wf adm keep pre
+  · cases typed : q.typed rt.heap with
+    | false =>
+      have stop := rule.untyped_stop (p := p) (fr := fr) typed o
+      exact ⟨fun _ h => by rw [stop] at h; contradiction,fun _ _ => .domain q rule typed⟩
+    | true =>
+    have progress := rule.progressReserved (policy := p) wf adm typed keep pre
     refine ⟨?_,fun tr h => (progress.safe tr h).elim⟩
     intro next act
     cases progress with
@@ -407,7 +412,7 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
         resume stack cont post align res captured token flag ok hasSlots fit nx ny tail val)
     · apply readyWith
       intro _ _
-      exact stopped soft (.argument leaf.found bad) fun o next h => by
+      refine stopped soft (.argument leaf.found bad) (closed := .mismatch leaf.found bad) fun o next h => by
         simp [step,advance,invoke,leaf.found,need,bad.bindAt [],Bind.bind,Except.bind] at h
 
 end Fir.LeanIR.Spec.RC.Fields

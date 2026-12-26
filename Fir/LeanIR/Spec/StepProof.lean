@@ -210,6 +210,64 @@ theorem Module.WF.mode {f : Name} {d : Decl} (hm : m.WF a)
     cases x <;> cases y <;> first | contradiction | rfl
   simp [Module.validDecl,name,bad] at valid
 
+theorem external_ask {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
+    (typed : q.typed rt.heap = true) : external oracle q rt = ask oracle q rt := by
+  unfold external
+  rw [typed]
+  rfl
+
+theorem Request.typed_of_panicCore {q : Request a} (name : q.name = `panicCore)
+    (h : Heap a) : q.typed h = true :=
+  q.typed_of_unconditioned (by rw [name]; cases q.publicIO <;> rfl) h
+
+/-- Scalars have the same types in every heap. -/
+theorem Request.typed_scalars {q : Request a} (scalars : ∀ v ∈ q.args, ∃ x, v = .scalar x)
+    (h k : Heap a) : q.typed h = q.typed k := by
+  have each : ∀ v ∈ q.args.toList, ∃ x, v = .scalar x := by simpa using scalars
+  have types : ∀ (ts : List ArgType) (vs : List (Value a)), (∀ v ∈ vs, ∃ x, v = .scalar x) →
+      ((ts.zip vs).all fun (t,v) => t.admits h v) = (ts.zip vs).all fun (t,v) => t.admits k v := by
+    intro ts
+    induction ts with
+    | nil => intros; rfl
+    | cons t ts ih =>
+      intro vs all
+      cases vs with
+      | nil => rfl
+      | cons v vs =>
+        obtain ⟨x,rfl⟩ := all v (by simp)
+        simp only [List.zip_cons_cons,List.all_cons,ih vs fun w mem => all w (by simp [mem])]
+        cases t <;> rfl
+  have range : inRange h q.args.toList = inRange k q.args.toList := by
+    generalize q.args.toList = vs at each
+    have pair : ∀ v ∈ vs, lengthOf h v = lengthOf k v ∧ indexOf h v = indexOf k v := by
+      intro v mem
+      obtain ⟨x,rfl⟩ := each v mem
+      exact ⟨rfl,by cases x <;> rfl⟩
+    unfold inRange
+    split
+    · rename_i _ xs i _
+      rw [(pair xs (by simp)).1,(pair i (by simp)).2]
+    · rename_i xs i _
+      rw [(pair xs (by simp)).1,(pair i (by simp)).2]
+    · rfl
+  unfold Request.typed
+  rw [range]
+  cases argTypes q.name with
+  | none => rfl
+  | some ts => simp only [types ts _ each]
+
+/-- The host is asked only about a typed request. Any other outcome than an
+undefined run shows that the request was one. -/
+theorem external_untyped {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
+    (bad : q.typed rt.heap = false) : external oracle q rt = .error .invalid := by
+  simp [external,ensure,bad,Bind.bind,Except.bind]
+
+theorem external_typed {oracle : ExternalOracle a} {q : Request a} {rt : Runtime a}
+    (run : external oracle q rt ≠ .error .invalid) : q.typed rt.heap = true := by
+  cases typed : q.typed rt.heap with
+  | true => rfl
+  | false => exact (run (external_untyped typed)).elim
+
 /-- Recovery of the exact request from the executable dispatch. -/
 def Dispatched (m : Module) (f : Name) (xs : Array (Value a)) (q : Request a) : Prop :=
   q.name = f ∧ ∃ d, m.program.findDecl? f = some d ∧ d.value = .extern q.attr ∧

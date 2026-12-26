@@ -379,7 +379,7 @@ def publicTrace (m : Module) (events : Array (Event a)) := events.filter (isPubl
 
 /-- The oracle sees logical arguments, including the erasure metadata. Filtering
 physical arguments for an external C call is the job of its ABI adapter. -/
-def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
+def ask (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
     Exec (Runtime a × Value a) := do
   let reply ← if isPanicCore req.name req.attr then reportPanic req rt
               else pure (oracle req rt.heap rt.world)
@@ -392,6 +392,13 @@ def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
     if !req.publicIO then ensure .fir (w == rt.world)
     let event := Event.mk req.name (← req.args.mapM (observe rt.heap)) (← observe h v) w report
     return ({ rt with heap := h, world := w, trace := rt.trace.push event }, v)
+
+/-- Lean's typing excludes a primitive on arguments of other types. The run is
+undefined there and the machine does not ask the host. -/
+def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
+    Exec (Runtime a × Value a) := do
+  ensure .fir (req.typed rt.heap)
+  ask oracle req rt
 
 def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
     (f : Name) (args : Array (Value a)) : Exec (State a) := do

@@ -176,8 +176,8 @@ theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ fund}
   intro pre p
   cases loc : v.loc? with
   | none =>
-    apply stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
-      (.inr (.inr (.inr (.inr rhs)))) ty (by simp [rhs,ReadShape,loc]))
+    refine stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
+      (.inr (.inr (.inr (.inr rhs)))) ty (by simp [rhs,ReadShape,loc])) ?_
     intro o next e
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,op.lookup,loc,need,Bind.bind,Except.bind] at run
