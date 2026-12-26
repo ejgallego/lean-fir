@@ -882,12 +882,6 @@ private theorem callIndex_of_mem_targets {linked : Fir.Wasm.Module} {bytes : Byt
   obtain ⟨prog, hProg, _⟩ := Linker.bind_ok hAdapt
   exact Linker.targets_found k.body [] prog hProg (.declaration target) hTarget
 
-private theorem targets_append (xs ys : List Fir.Wasm.Instruction) :
-    Linker.targets (xs ++ ys) = Linker.targets xs ++ Linker.targets ys := by
-  induction xs with
-  | nil => simp [Linker.targets]
-  | cons x xs ih => simp [Linker.targets, ih, List.append_assoc]
-
 private theorem releaseHeader_target_in_delete (ordinal : Nat) :
     CallTarget.declaration releaseHeaderName ∈ Linker.targets (deleteWrapper ordinal true).body ∧
     CallTarget.declaration recycleName ∈ Linker.targets (deleteWrapper ordinal true).body := by
