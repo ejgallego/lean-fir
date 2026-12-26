@@ -81,10 +81,26 @@ theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
           cases act; exact ⟨shape,rfl⟩
         · simp [need,shape,ensure] at act
 
-theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
+/-- The context of an arm. The arm of a constructor tells whether the value is
+a cell. The default arm tells nothing. -/
+def Context.arm (Γ : Context) (x : FVarId) : LCNF.Alt .impure → Context
+  | .ctorAlt i _ => narrow x i.isRef Γ
+  | .default _ => Γ
+
+theorem Models.arm {h : Heap a} {n : Nat} {alt : LCNF.Alt .impure} {γ : Locals a}
+    (ok : Models base Γ γ) (read : Reads x v γ) (tag : discriminator h v = .ok n)
+    (ready : AltReady v alt) : Models base (Γ.arm x alt) γ := by
+  cases alt with
+  | ctorAlt i k => exact ok.narrow read tag ready
+  | default => exact ok
+  | alt => contradiction
+
+/-- A case distinction, with what a chosen arm knows about the value. -/
+theorem branchWith {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
     (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
     (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
-    (arms : ∀ alt ∈ cs.alts.toList, Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
+    (arms : ∀ n, ∀ alt ∈ cs.alts.toList, discriminator rt.heap v = .ok n → AltReady v alt →
+      Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
     Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) := by
   have op := operand read eq
   apply readyWith
@@ -94,13 +110,20 @@ theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
     refine ⟨cut (γ ++ σ),.inl (.control (.branch ⟨op.lookup,extend read _⟩ d pick valid
       ⟨stack.align eq,.refl _,fun _ mem => .inl mem⟩)),?_⟩
     intro o _ next e
-    obtain ⟨n',alt',d',pick',_,rfl⟩ := branch_run op.lookup (code_step e)
-    exact arms _ (by simpa using Array.mem_of_find?_eq_some pick')
+    obtain ⟨n',alt',d',pick',valid',rfl⟩ := branch_run op.lookup (code_step e)
+    exact arms n' _ (by simpa using Array.mem_of_find?_eq_some pick') d' valid'
   · have soft := total.resolve_right fun cover => chosen (covered ty cover _)
     refine stopped soft (.cases op.lookup (fun _ pt => pre.live (extend read _) pt) chosen) ?_
     intro o next e
     obtain ⟨n,alt,d,pick,valid,_⟩ := branch_run op.lookup (code_step e)
     exact chosen ⟨n,alt,d,pick,valid⟩
+
+theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
+    (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
+    (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
+    (arms : ∀ alt ∈ cs.alts.toList, Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
+    Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) :=
+  branchWith stack eq read ty total fun _ alt mem _ _ => arms alt mem
 
 theorem branch {cs : LCNF.Cases .impure}
     (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
@@ -110,6 +133,16 @@ theorem branch {cs : LCNF.Cases .impure}
   obtain ⟨v,_,read,ty,_⟩ := access_sound model get
   exact branchAt stack eq read ty total fun alt mem =>
     arms alt mem stack cont rt sc γ model eq res js
+
+/-- As `branch`, where every arm is checked with the representation of the value. -/
+theorem branchNarrow {cs : LCNF.Cases .impure}
+    (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
+    (arms : ∀ alt ∈ cs.alts.toList, Body R m result (Γ.arm cs.discr alt) alt.getCode J) :
+    Body R m result Γ (.cases cs) J := by
+  intro base fr σ hold stack cont rt sc γ model eq res js
+  obtain ⟨v,_,read,ty,_⟩ := access_sound model get
+  exact branchWith stack eq read ty total fun n alt mem tag ready =>
+    arms alt mem stack cont rt sc γ (model.arm read tag ready) eq res js
 
 theorem sized {check : Bool} {n : Nat} (soft : tier = true)
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)

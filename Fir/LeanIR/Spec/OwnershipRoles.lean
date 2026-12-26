@@ -204,6 +204,25 @@ theorem access_sound {act : Action} (ok : Models base Γ γ)
       Subreads γ δ ∧ Change v (locals γ base).owned (locals δ base).owned act := by
   exact access_frame base ok e
 
+/-- Give the variable the type of its representation. Only the binding that
+the name refers to changes. -/
+def narrow (x : FVarId) (ref : Bool) : Context → Context
+  | [] => []
+  | b :: bs => if x == b.name then {b with type := narrowType b.type ref} :: bs
+               else b :: narrow x ref bs
+
+theorem Models.narrow {h : Heap a} {n : Nat} {ref : Bool} (ok : Models base Γ γ)
+    (read : Reads x v γ) (tag : discriminator h v = .ok n) (rep : v.loc?.isSome = ref) :
+    Models base (narrow x ref Γ) γ := by
+  induction ok with
+  | nil => cases read
+  | cons ty loan rest ih =>
+    cases read with
+    | here => simpa [RC.narrow] using Models.cons (ty.narrow tag rep) loan rest
+    | there ne read =>
+      have other := beq_eq_false_iff_ne.mpr (Ne.symm ne)
+      simpa [RC.narrow,other] using Models.cons ty loan (ih read)
+
 def parameters (ps : List Param) (Γ : Context := []) : Context :=
   ps.foldl (fun g p =>
     ⟨p.fvarId,(ImpureType.ofExpr? p.type).getD .erased,if p.borrow then .loan else .own 0⟩ :: g) Γ

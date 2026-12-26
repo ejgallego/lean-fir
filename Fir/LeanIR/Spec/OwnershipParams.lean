@@ -367,6 +367,26 @@ theorem HasType.noLoc (ok : HasType v t) (small : Check.mayHeap t = false) :
   | object o => cases o <;> cases t <;> first | rfl | contradiction
   | _ => rfl
 
+/-- The type of an object word whose representation is known. -/
+def narrowType (t : ImpureType) (ref : Bool) : ImpureType :=
+  if Check.mayHeap t then (if ref then .object else .tagged) else t
+
+/-- A value with a constructor tag has the type of its representation. An
+erased value has no tag. -/
+theorem HasType.narrow {h : Heap a} {n : Nat} {ref : Bool} (ok : HasType v t)
+    (tag : discriminator h v = .ok n) (rep : v.loc?.isSome = ref) :
+    HasType v (narrowType t ref) := by
+  unfold narrowType
+  split
+  next =>
+    subst rep
+    have typed := ok.matches
+    cases v with
+    | erased => contradiction
+    | scalar => cases t <;> contradiction
+    | object o => cases o <;> rfl
+  next => exact ok
+
 private theorem bindList_fields {env out : Env a}
     (ok : bindList env ps vs = .ok out) (len : ps.length = vs.length)
     (abi : ∀ p ∈ ps, (ImpureType.ofExpr? p.type).any (·.isObjectField)) :

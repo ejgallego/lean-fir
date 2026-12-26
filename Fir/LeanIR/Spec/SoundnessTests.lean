@@ -1198,6 +1198,88 @@ example (fr : List (Frame .bits32)) (rt : Runtime .bits32) (rest : Code) :
   cases (show Except.ok #[small,small,small,small] = Except.ok vs from mapped)
   have h := RC.Passed.head (ps := lam.params.toList.tail) (p := ty k erasedType) pass
   cases tier <;> cases h.1 .erased rfl
+/-! The arm of a constructor knows the representation of the scrutinee. Lean
+omits the retain and the release of a value without fields. -/
+/-- The first error of the wider rules alone. -/
+def wideAlone (d : Decl) (more : Array Decl := #[]) : String :=
+  match RC.certifyClosures true .bits32 (Module.ofProgram ⟨more.push d⟩) d.name with
+  | .ok _ => "ok"
+  | .error why => why
+def verdicts (d : Decl) (more : Array Decl := #[]) : String × String :=
+  let m := Module.ofProgram ⟨more.push d⟩
+  (before m d.name,wide m d.name)
+def noFields : LCNF.CtorInfo := ⟨`none,0,0,0,0⟩
+def oneField : LCNF.CtorInfo := ⟨`some,1,1,0,0⟩
+/-- A cell with a scalar field only. -/
+def oneScalar : LCNF.CtorInfo := ⟨`word,1,0,0,8⟩
+def split (x : FVarId) (none some : Code) (info : LCNF.CtorInfo := oneField) : Code :=
+  .cases ⟨`Option,tobject,x,#[.ctorAlt noFields none,.ctorAlt info some]⟩
+/-- Any result that owns nothing. -/
+def done (x : FVarId := r) : Code := .let ⟨x,x.name,LCNF.ImpureType.tagged,.lit (.nat 0)⟩ (.return x)
+/-- The unchecked forms, for a value known to be a cell. -/
+def decRef (x : FVarId) (n : Nat) (rest : Code) : Code := .dec x 1 false false (some n) rest
+def incRef (x : FVarId) (rest : Code) : Code := .inc x 1 false false rest
+
+/-- `List.tail`: the borrowed argument is returned where it has no fields. -/
+def tail (cell : Code := bind t (.oproj 0 k) (inc t (.return t))) : Decl :=
+  fn `tail #[lend k] (split k (.return k) cell)
+#guard verdicts tail == ("return without ownership","ok")
+#guard wideAlone (tail (.return k)) == "return without ownership"
+
+/-- The owned argument is released only where it has fields. -/
+def drops (cell : Code) (bare : Code := done v) (info : LCNF.CtorInfo := oneField) : Decl :=
+  fn `drops #[own k] (split k bare cell info)
+#guard verdicts (drops (decRef k 1 done)) == ("outstanding shares","ok")
+#guard verdicts (drops (incRef k (decRef k 1 (decRef k 1 done)))) == ("outstanding shares","ok")
+#guard verdicts (drops (decRef k 0 done) (info := oneScalar)) == ("outstanding shares","ok")
+#guard wideAlone (drops done) == "outstanding shares"
+#guard wideAlone (drops done (info := oneScalar)) == "outstanding shares"
+#guard wideAlone (drops (decRef k 1 (decRef k 1 done))) == "release without ownership"
+#guard wideAlone (drops (decRef k 1 done) (incRef k (done v))) == "retain representation"
+-- A checked release of a value without fields does nothing, and is accepted as before.
+#guard verdicts (drops (dec k done) (dec k (done v))) == ("ok","ok")
+
+/-- The default arm knows nothing, even when one constructor is left. -/
+def dropsDefault : Decl := fn `dropsDefault #[own k]
+  (.cases ⟨`Option,tobject,k,#[.ctorAlt oneField (decRef k 1 done),.default (done v)]⟩)
+#guard wideAlone dropsDefault == "outstanding shares"
+
+/-- A new value of the same name is not the scrutinee. -/
+def shadows : Decl := fn `shadows #[own k,own q]
+  (split k (.let ⟨k,`k,object,.ctor oneField #[.fvar q]⟩ (dec k (dec k done))) (dec k (dec q done)))
+#guard wideAlone shadows == "release without ownership"
+
+/-- The value goes to a join point, which owns its parameter once. -/
+def joins (body : Code := .return p) : Decl := fn `joins #[own k]
+  (.jp ⟨h,`h,#[own p],tobject,body⟩ (split k (.jmp h #[.fvar k]) (.jmp h #[.fvar k])))
+#guard verdicts joins == ("ok","ok")
+#guard wideAlone (joins (dec p (dec p done))) == "release without ownership"
+/-- A join point checked in both contexts. Its retain is checked. -/
+def after : Decl := fn `after #[lend k]
+  (.jp ⟨h,`h,#[],tobject,inc k (.return k)⟩ (split k (.jmp h #[]) (.jmp h #[])))
+#guard verdicts after == ("ok","ok")
+/-- What an arm knows is kept in the join point that it enters. -/
+def afterBare : Decl := fn `afterBare #[lend k]
+  (.jp ⟨h,`h,#[],tobject,.return k⟩ (split k (.jmp h #[]) (inc k (.return k))))
+#guard verdicts afterBare == ("return without ownership","ok")
+
+/-- A scalar scrutinee is typed already. -/
+def enum : Decl := fn `enum #[ty k LCNF.ImpureType.uint8]
+  (.cases ⟨`Bool,tobject,k,#[.ctorAlt noFields done,.default (done v)]⟩)
+#guard verdicts enum == ("ok","ok")
+
+/-- The representation can also reject a body: here the arm without fields
+returns the value at type `object`, which ends the run. The attempt without it
+keeps the body. -/
+def returns : Code := .cases ⟨`Option,object,k,#[.ctorAlt noFields (.return k),.ctorAlt oneField (.return k)]⟩
+def narrows : Decl := {fn `narrows #[own k] returns with type := object}
+#guard verdicts narrows == ("ok","ok")
+#guard wideAlone narrows == "ok"
+def reason {P : Prop} : RC.CheckResult P → String | .ok _ => "ok" | .error why => why
+#guard reason (RC.runCodeCheck (mode := ⟨true,false,true,false,true⟩) true .bits32
+  (Module.ofProgram ⟨#[narrows]⟩) [`narrows] .object [⟨k,.tobject,.own 0⟩] returns) == "return type"
+-- The rule serves the check with local values at erased parameters as well.
+#guard laxAlone (Module.ofProgram ⟨#[tail]⟩) `tail == "ok"
 end WideCheck
 
 /-! A case distinction checks the representation both ways. Lean omits the

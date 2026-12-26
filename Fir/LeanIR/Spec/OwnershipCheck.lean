@@ -32,15 +32,17 @@ bindings that build a closure, and applications of local values. `wide`
 admits two shapes of Lean's output that the present checks reject: an erased
 value bound at type `tagged`, and a constant whose persistent retains do not
 follow its binding directly. `lax` admits a local object word as the argument
-of an erased or void parameter. A check that says nothing has none of these,
+of an erased or void parameter. `narrow` lets an arm of a case distinction use
+the representation of the value. A check that says nothing has none of these,
 so the present checks keep their text. -/
 class Mode where
   closures : Bool
   applications : Bool
   wide : Bool := false
   lax : Bool := false
+  narrow : Bool := false
 
-instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false⟩
+instance (priority := low) Mode.plain : Mode := ⟨false,false,false,false,false⟩
 
 /-- The declarations to be checked, each once. Bodies may call any of them. -/
 def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
@@ -989,6 +991,9 @@ def checkCode (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : L
   | .cases cs => do
     let ⟨(t,_),use⟩ ← get (access .read cs.discr Γ) "branch after move"
     let cover ← require (tier = true ∨ covers t cs.alts) "data-dependent cases"
+    if mode.narrow then
+      let arms ← checkNarrowed tier a m names result J plans Γ cs.discr cs.alts.toList
+      return ⟨fun R calls => branchNarrow use cover.down (fun alt mem => arms.down alt mem R calls)⟩
     let arms ← checkArms tier a m names result J plans Γ cs.alts.toList
     return ⟨fun R calls => branch use cover.down (fun alt mem => arms.down alt mem R calls)⟩
   | .unreach _ => do
@@ -1019,6 +1024,24 @@ def checkArms (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : L
 termination_by xs => sizeOf xs
 decreasing_by
   all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+
+/-- As `checkArms`, in the context that each arm gives. -/
+def checkNarrowed (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+    (J : Sites) (plans : Plans tier a m names result J) (Γ : Context) (x : FVarId) :
+    (alts : List (LCNF.Alt .impure)) →
+    Memo (Cache tier a m names result J) (∀ alt ∈ alts, Checked tier a m names result J (Γ.arm x alt) alt.getCode)
+  | [] => pure ⟨by simp⟩
+  | alt :: rest => do
+    let here ← checkCode tier a m names result J plans (Γ.arm x alt) alt.getCode
+    let more ← checkNarrowed tier a m names result J plans Γ x rest
+    return ⟨by
+      intro arm mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact here.down
+      · exact more.down arm mem⟩
+termination_by xs => sizeOf xs
+decreasing_by
+  all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
 end
 
 
@@ -1026,6 +1049,36 @@ end
 def runCodeCheck (tier : Bool) [mode : Mode] (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (Γ : Context) (k : Code) : CheckResult (Checked tier a m names result [] Γ k) :=
   (checkCode tier a m names result [] noPlans Γ k).run' ()
+
+/-- Check a body for a certificate with closures. The wider rules are tried
+first without the representation of case scrutinees and then with it. A narrower
+type can reject a body, so the first attempt keeps what it accepted. -/
+def runClosures (app wide lax : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (Γ : Context) (k : Code) :
+    CheckResult (Checked (mode := ⟨true,app,wide,lax,false⟩) true a m names result [] Γ k) :=
+  match runCodeCheck (mode := ⟨true,app,wide,lax,false⟩) true a m names result Γ k with
+  | .ok proof => .ok proof
+  | .error why =>
+    if wide then
+      match runCodeCheck (mode := ⟨true,app,wide,lax,true⟩) true a m names result Γ k with
+      | .ok proof => .ok ⟨proof.down⟩
+      | .error why => .error why
+    else .error why
+
+/-- The second attempt loses no body. -/
+theorem runClosures_of_plain {a : WordSize} {m : Module} {app wide lax : Bool} {names : List Name} {result : ImpureType}
+    {Γ : Context} {k : Code} {proof}
+    (plain : runCodeCheck (mode := ⟨true,app,wide,lax,false⟩) true a m names result Γ k = .ok proof) :
+    runClosures app wide lax a m names result Γ k = .ok proof := by
+  simp [runClosures,plain]
+
+/-- Without the wider rules there is no second attempt. -/
+theorem runClosures_plain {a : WordSize} {m : Module} {app lax : Bool} {names : List Name} {result : ImpureType}
+    {Γ : Context} {k : Code} :
+    runClosures app false lax a m names result Γ k =
+      runCodeCheck (mode := ⟨true,app,false,lax,false⟩) true a m names result Γ k := by
+  unfold runClosures
+  split <;> simp_all
 
 /-- Traversals preserve the sponsoring paths of borrowed fields across
 self calls, leaf imports and releases of independently owned results. -/
@@ -1406,7 +1459,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
     match kind : d.value with
     | .extern _ => throw "nullary import"
     | .code k =>
-      let proof ← runCodeCheck (mode := ⟨true,app,wide,lax⟩) true a m names t [] k
+      let proof ← runClosures app wide lax a m names t [] k
       return ⟨by
         intro d' t' found' ty'
         rw [found] at found'; cases found'
@@ -1421,7 +1474,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
   match kind : d.value with
   | .code k =>
     if all : d.params.toList.all (·.borrow) then
-      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+      if let .ok proof := checkWalk (mode := ⟨true,app,wide,lax,false⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
         return ⟨by
           intro d' t' found' ty'
           rw [found] at found'; cases found'
@@ -1430,7 +1483,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
           intro R _
           refine ⟨Walk.sound found reg.down ne.down ty kind all proof.down,fun _ abi => ?_⟩
           rw [borrowed_plain ne.down all] at abi; contradiction⟩
-    let proof ← runCodeCheck (mode := ⟨true,app,wide,lax⟩) true a m names t (parameters d.params.toList) k
+    let proof ← runClosures app wide lax a m names t (parameters d.params.toList) k
     return ⟨by
       intro d' t' found' ty'
       rw [found] at found'; cases found'
@@ -1537,7 +1590,7 @@ def certifyClosures (wide : Bool) (a : WordSize) (m : Module) (entry : Name) (la
       let (app,names) := closureNames m ((uses k).contains none) ((uses k).filterMap id).eraseDups
       let good ← checkAllClosures wide app a m names lax names
       let cover ← require (app = true → Covered m names) "closure target"
-      let proof ← runCodeCheck (mode := ⟨true,app,wide,lax⟩) true a m names t [] k
+      let proof ← runClosures app wide lax a m names t [] k
       return ⟨by
         obtain ⟨R,calls,rules⟩ := closure_certificate good.down cover.down
         exact ⟨init.down,d,R,found,
@@ -1875,8 +1928,8 @@ theorem closures_preservation (checked : checkTier1Closures a m entry = .ok ())
 /-! ## The check with the wider rules -/
 
 /-- As `checkTier1Closures`, and when that rejects the entry, the same check
-with the wider rules for an erased value bound at type `tagged` and for a
-constant that is retained later. The first error is the one reported. -/
+with the wider rules for an erased value bound at type `tagged`, for a
+constant that is retained later and for the arms of a case distinction. The first error is the one reported. -/
 def checkTier1Wide (a : WordSize) (m : Module) (entry : Name) : Except String Unit :=
   match checkTier1Closures a m entry with
   | .ok _ => .ok ()
