@@ -57,6 +57,27 @@ theorem captureWords (caps : Captures m ks xs lanes) :
   · intro i _ hx
     simpa [fields] using (point i (by rw [caps.size]; exact hx) hx).2
 
+/-- Each projection that a branch emits is justified: it reads the application in progress at its own object, and
+the source holds the captures. No live closure is needed. -/
+theorem projection_fine {tables : ClosureTables} {h : Spec.Heap .bits32} {i : Nat} {p : AbiKind}
+    (caps : Captures m ks xs lanes) (fit : ProjectionKinds ks params)
+    (snap : store.host.closureApplication? = some ⟨a, decl.name, arity, ks, lanes⟩)
+    (inside : i < xs.size) (atParam : params[i]? = some p) :
+    Fine tables h m store [objectArg a]
+      (.closureProj decl.name arity xs.size i (closureProjectionKind p)) := by
+  obtain ⟨fields, lanesEq, related⟩ := captureWords caps
+  have count : fields.length = xs.size := by simpa using related.1
+  have inside' : i < fields.length := by rwa [count]
+  have hk := Array.getElem?_eq_getElem (xs := ks) (i := i) (by rwa [caps.count])
+  obtain ⟨q, atParam', _, compatible⟩ := fit i _ hk
+  cases Option.some.inj (atParam.symm.trans atParam')
+  refine ⟨_, xs, .word32 fields[i], snap, rfl, caps, ?_⟩
+  have eq : (a == a) = true := by change (a.value == a.value) = true; simp
+  have lane : lanes[i]? = some (.word32 fields[i]) := by simp [lanesEq, inside']
+  simp [ClosureApplication.project, caps.size, inside, eq, hk, compatible]
+  rw [(Array.getElem?_eq_some_iff.mp lane).2]
+  rfl
+
 private theorem projection_run {i : Nat} {kind : AbiKind} {w : Word32}
     (snap : store.host.closureApplication? = some ⟨a, decl.name, arity, ks, lanes⟩)
     (clean : store.host.failure? = none)
