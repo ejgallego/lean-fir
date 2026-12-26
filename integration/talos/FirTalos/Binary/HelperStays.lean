@@ -117,6 +117,13 @@ structure Settled (f : Function) : Prop where
   /-- The function does not call itself at its end. -/
   tail : containsDirectSelfTailCall f f.body = false
 
+/-- A helper that may call itself at its end: `Settled` without `tail`. The linker's last pass can rewrite such a function. -/
+structure Firm (f : Function) : Prop where
+  name : f.name ≠ ResidentAllocator.rewindName
+  calls : Calls (fun n => isHelper n = true) f.body
+
+theorem Settled.firm {f : Function} (ok : Settled f) : Firm f := ⟨ok.name, ok.calls⟩
+
 /-- The same function, up to the kinds of the locals. -/
 structure Same (f g : Function) : Prop where
   name : g.name = f.name
@@ -155,6 +162,10 @@ theorem Same.settled {f g : Function} (same : Same f g) (ok : Settled f) : Settl
   name := by rw [same.name]; exact ok.name
   calls := by rw [same.body]; exact ok.calls
   tail := by rw [same.body, tail_congr same.name same.results]; exact ok.tail
+
+theorem Same.firm {f g : Function} (same : Same f g) (ok : Firm f) : Firm g where
+  name := by rw [same.name]; exact ok.name
+  calls := by rw [same.body]; exact ok.calls
 
 theorem tail_same (f : Function) (ok : Settled f) : Same f (TailCall.rewriteFunction f).1 := by
   unfold TailCall.rewriteFunction
@@ -240,11 +251,14 @@ structure Link (W : RuntimeOp → Prop) (f g : Function) : Prop where
   name : g.name = f.name
   same : Settled f → Same f g
   cells : Cells f → Beside W f g
+  /-- No step but the last pass looks at the call at the end of a helper. -/
+  firm : Firm f → Same f g
 
-theorem Link.refl (f : Function) : Link W f f := ⟨rfl, fun _ => .refl f, fun ok => ⟨rfl, ok, fun _ _ _ h _ => h⟩⟩
+theorem Link.refl (f : Function) : Link W f f := ⟨rfl, fun _ => .refl f, fun ok => ⟨rfl, ok, fun _ _ _ h _ => h⟩, fun _ => .refl f⟩
 theorem Link.trans {f g h : Function} (a : Link W f g) (b : Link W g h) : Link W f h where
   name := b.name.trans a.name
   same ok := (a.same ok).trans (b.same ((a.same ok).settled ok))
+  firm ok := (a.firm ok).trans (b.firm ((a.firm ok).firm ok))
   cells ok := by
     have x := a.cells ok
     have y := b.cells x.cells
@@ -267,6 +281,7 @@ theorem Rewriter.link (w : Rewriter φ) (calls : ∀ n, isHelper n = true → φ
     (runs : ∀ op, W op → φ (.call (.runtime op)) = .call (.runtime op)) (f : Function) : Link W f { f with body := f.body.map φ } where
   name := rfl
   same ok := ⟨rfl, rfl, rfl, rfl, w.fixed calls (W := fun _ => False) (fun _ h => h.elim) _ ok.calls⟩
+  firm ok := ⟨rfl, rfl, rfl, rfl, w.fixed calls (W := fun _ => False) (fun _ h => h.elim) _ ok.calls⟩
   cells := Cells.map (fun l b => ⟨_, w.block l b⟩) (fun l b c => by rw [w.block, w.fixed calls runs b c]) rfl rfl
 
 /-- Each function of `a` is in `b`, at the same place. -/
@@ -276,6 +291,11 @@ theorem Track.stay {a b : Array Function} (t : Track W a b) : Stay a b := fun f 
   obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
   obtain ⟨g, at_, link⟩ := t i f at_
   exact ⟨g, Array.mem_of_getElem? at_, link.same ok⟩
+/-- A helper that may call itself at its end is in `b` too, at the same place. -/
+theorem Track.firm {a b : Array Function} (t : Track W a b) {i : Nat} {f : Function} (at_ : a[i]? = some f) (ok : Firm f) :
+    ∃ g, b[i]? = some g ∧ Same f g :=
+  let ⟨g, there, link⟩ := t i f at_
+  ⟨g, there, link.firm ok⟩
 theorem Track.refl (a : Array Function) : Track W a a := fun _ f at_ => ⟨f, at_, .refl f⟩
 theorem Track.trans {a b c : Array Function} (x : Track W a b) (y : Track W b c) : Track W a c := fun i f at_ => by
   obtain ⟨g, at_, fg⟩ := x i f at_
@@ -583,6 +603,7 @@ theorem RewriterMany.link {ψ φ} (w : RewriterMany ψ φ) (calls : ∀ n, isHel
     (runs : ∀ op, W op → φ (.call (.runtime op)) = [.call (.runtime op)]) (f : Function) : Link W f { f with body := ψ f.body } where
   name := rfl
   same ok := ⟨rfl, rfl, rfl, rfl, w.fixed calls (fun _ h => h.elim) _ ok.calls⟩
+  firm ok := ⟨rfl, rfl, rfl, rfl, w.fixed calls (fun _ h => h.elim) _ ok.calls⟩
   cells ok := by
     have shape : ψ f.body = f.body.map fun i => (φ i).headD i := by
       rw [w.list]
@@ -647,7 +668,7 @@ theorem no_callOne {t : CallTarget} (out : ∀ n, isHelper n = true → t ≠ .d
 termination_by i => sizeOf i
 end
 
-theorem reserve_same {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g : Function} (ok : Settled f)
+theorem reserve_firm {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g : Function} (ok : Firm f)
     (h : ResidentCallSite.reserveLocals r f = .ok g) : g = f := by
   unfold ResidentCallSite.reserveLocals at h
   obtain ⟨req, loop, h⟩ := FirTalos.Linker.bind_ok h
@@ -669,6 +690,9 @@ theorem reserve_same {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g
   subst none
   simp
 
+theorem reserve_same {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g : Function} (ok : Settled f)
+    (h : ResidentCallSite.reserveLocals r f = .ok g) : g = f := reserve_firm out ok.firm h
+
 theorem refine_same (r : Array ResidentCallSite.Rewrite) (f : Function) : Same f (ResidentCallSite.refineFunctionLocals r f) := by
   unfold ResidentCallSite.refineFunctionLocals
   extract_lets start
@@ -679,6 +703,7 @@ theorem reserve_link {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g
     (h : ResidentCallSite.reserveLocals r f = .ok g) : Link W f g where
   name := (FirTalos.Linker.reserveLocals_keeps h).name
   same ok := by cases reserve_same out ok h; exact .refl f
+  firm ok := by cases reserve_firm out ok h; exact .refl f
   cells ok := by
     have k := FirTalos.Linker.reserveLocals_keeps h
     have body : g.body = f.body := by rw [k.body, FirTalos.Linker.subst_keep]
@@ -686,6 +711,7 @@ theorem reserve_link {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g
 theorem refine_link (r : Array ResidentCallSite.Rewrite) (f : Function) : Link W f (ResidentCallSite.refineFunctionLocals r f) where
   name := (refine_same r f).name
   same _ := refine_same r f
+  firm _ := refine_same r f
   cells ok := by
     have k := refine_same r f
     exact ⟨k.name, ⟨by rw [k.name]; exact ok.name, by rw [k.body]; exact ok.blocks⟩, fun j l b at_ _ => by rw [k.body]; exact at_⟩
@@ -758,6 +784,7 @@ theorem specialize_same (none : Spares W ResidentRelease.isRelease) (f : Functio
     Link W f (ResidentRelease.specializeCheckedDecrementFunction f) where
   name := rfl
   same ok := ⟨rfl, rfl, rfl, rfl, specialize_fixed (W := fun _ => False) (fun _ h => h.elim) _ _ ok.calls⟩
+  firm ok := ⟨rfl, rfl, rfl, rfl, specialize_fixed (W := fun _ => False) (fun _ h => h.elim) _ _ ok.calls⟩
   cells ok := Cells.map (fun l b => ⟨_, rfl⟩) (fun l b c => by dsimp only; rw [specialize_fixed none _ b c]) (specialize_blocks _ _ ok.blocks) rfl ok
 end
 
@@ -1464,11 +1491,13 @@ theorem rewind {a : Array Function} {m out : Fir.Wasm.Module} {n : Nat} (ok : in
   unfold installCacheAwareRewind
   post
   all_goals
-    refine Track.map fun f => ⟨by split <;> first | rfl | (rename_i h; exact (beq_iff_eq.mp h).symm) | (rename_i h; exact h.symm), fun ok => ?_, fun ok => ?_⟩
+    refine Track.map fun f => ⟨by split <;> first | rfl | (rename_i h; exact (beq_iff_eq.mp h).symm) | (rename_i h; exact h.symm), fun ok => ?_, fun ok => ?_, fun ok => ?_⟩
     · rw [ite_eq_right (by simpa using ok.name)]
       exact .refl f
     · rw [ite_eq_right (by simpa using ok.name)]
       exact (Link.refl f).cells ok
+    · rw [ite_eq_right (by simpa using ok.name)]
+      exact .refl f
 theorem cacheSets (free : Spares W ResidentCache.isCacheSet) : Keeps W (ResidentCache.internalizeCacheSets · false) := by
   intro m
   unfold ResidentCache.internalizeCacheSets
