@@ -44,4 +44,23 @@ theorem guarded_observe_none {e : ConcreteExternalEvent} (check : ArgumentGuard)
     | false => simp [hostedServices, panic, guardedTarget, pass]
     | true => simpa only [hostedServices, panic, guardedTarget, pass, ↓reduceIte] using silent
 
+/-- A returning ordinary call has passed the guard on exactly the decoded
+arguments, before the leaf host can truncate a word. -/
+theorem guard_of_return {a a' : Wasm.Store Host} {op : ExternalOperation}
+    {kind : Fir.Wasm.AbiKind} {args vs : List Wasm.Value} {lanes : List LaneValue}
+    (pinned : a.host.externals = hostedServices.externals (guardedTarget check tgt))
+    (ordinary : op.isPanicCore = false)
+    (decoded : decodePhysicalLanes 0 op.signature.params.toList args = .ok lanes)
+    (ran : (externalFn op kind).invoke a args = .Return vs a') :
+    check op.name (lanes.toArray.map ConcreteValue.ofLaneValue) = true := by
+  cases pass : check op.name (lanes.toArray.map ConcreteValue.ofLaneValue) with
+  | true => rfl
+  | false =>
+    have refused : a.host.externals.call (concreteExternalRequest op kind lanes.toArray)
+        a.host.runtime = .error (.source (.externalFailure op.name "noncanonical scalar argument")) := by
+      rw [pinned]
+      simp only [hostedServices, concreteExternalRequest, ordinary, Bool.false_eq_true,
+        ↓reduceIte, ExternalOracleReply, guardedTarget, pass]
+    simp [externalFn, externalStep, decoded, ConcreteExternalImpl.invoke, refused, trap] at ran
+
 end FirTalos.Binary.ExternalOracleBridge

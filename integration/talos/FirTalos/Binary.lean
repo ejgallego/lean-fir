@@ -116,3 +116,5 @@ import FirTalos.Binary.RoutedBinaryContract
 import FirTalos.Binary.ExternalImportContract
 import FirTalos.Binary.ExternalImportControl
 import FirTalos.Binary.ExternalGroundControl
+import FirTalos.Binary.ExternalBoundedContract
+import FirTalos.Binary.ExternalByteControl
