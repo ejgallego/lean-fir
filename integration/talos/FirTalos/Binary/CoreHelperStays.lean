@@ -1551,9 +1551,9 @@ private theorem post_of {ε α : Type} {x : Except ε α} {a : α} {P : α → P
     (ok : x = .ok a) (h : Post P x) : P a :=
   h a ok
 
-private theorem validateModule_runtimeOps {m : Fir.Wasm.Module}
+private theorem validateModule_runtimeOps_cover {m : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule m = .ok ()) :
-    m.runtimeOperations = Fir.Wasm.collectRuntimeOps m.functions := by
+    ∀ op, op ∈ Fir.Wasm.collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations := by
   unfold Fir.Wasm.validateModule at hValid
   obtain ⟨_, hShape, _⟩ := bind_ok hValid
   unfold validateModuleShapeWithIndex at hShape
@@ -1562,8 +1562,9 @@ private theorem validateModule_runtimeOps {m : Fir.Wasm.Module}
   cases h2 : firstDuplicateIndexed? m.closureDispatch <;> rw [h2] at hShape <;> try cases hShape
   cases h3 : firstDuplicateIndexed? m.closureDescriptors <;> rw [h3] at hShape <;> try cases hShape
   obtain ⟨_, _, hShape⟩ := bind_ok hShape
-  cases h4 : (m.runtimeOperations == Fir.Wasm.collectRuntimeOps m.functions) with
-  | true => exact beq_iff_eq.mp h4
+  cases h4 : Fir.Wasm.runtimeOperationsCover m.runtimeOperations
+      (Fir.Wasm.collectRuntimeOps m.functions) with
+  | true => exact (Fir.Wasm.runtimeOperationsCover_iff _ _).mp h4
   | false => rw [h4] at hShape; cases hShape
 
 private theorem array_mapM_mem_local {ε α β : Type} {f : α → Except ε β} {xs : Array α} {ys : Array β}
@@ -2986,7 +2987,7 @@ private theorem installFunctions_preserves_ops {config : ResidentPanicReport.Con
   cases ok
   have hPan := ‹installPanic m = Except.ok _›
   obtain ⟨rfl, _⟩ := output_same ‹_›
-  have hROpsEq := validateModule_runtimeOps hValid
+  have hROpsCover := validateModule_runtimeOps_cover hValid
   have hPanFacts : (∀ op ∈ m.runtimeOperations, op ∈ (‹Fir.Wasm.Module›).runtimeOperations) ∧
       ((∀ f ∈ m.functions, f.name ≠ ResidentAllocator.rewindName) →
         ∀ f ∈ (‹Fir.Wasm.Module›).functions, f.name ≠ ResidentAllocator.rewindName) := by
@@ -2997,8 +2998,8 @@ private theorem installFunctions_preserves_ops {config : ResidentPanicReport.Con
       first
       | exact ⟨fun _ h => h, id⟩
       | refine ⟨fun op hOp => ?_, fun hNo f hf => ?_⟩
-        · rw [hROpsEq] at hOp
-          obtain ⟨g, hg, hC⟩ := callsRuntime_of_collectRuntimeOps hOp
+        · obtain ⟨g, hg, hC⟩ := callsRuntime_of_collectRuntimeOps
+            ((hROpsCover op).2 hOp)
           exact collectRuntimeOps_of_callsRuntime (Array.mem_push_of_mem _ hg) hC
         · rcases Array.mem_push.mp hf with hOld | rfl
           · exact hNo f hOld
@@ -3189,7 +3190,8 @@ private theorem link_extract_planned_with_op {op : RuntimeOp}
   | ok _ =>
     rw [hPValid] at linked'; dsimp only at linked'
     have hPBody : ∃ f ∈ p.functions, CallsRuntime op f.body :=
-      callsRuntime_of_collectRuntimeOps (validateModule_runtimeOps hPValid ▸ hOpP)
+      callsRuntime_of_collectRuntimeOps
+        ((validateModule_runtimeOps_cover hPValid op).2 hOpP)
     have hBuild : ∀ routed s : Fir.Wasm.Module,
         ClosureTables.tables routed = ClosureTables.tables p →
         routed.runtimeOperations = p.runtimeOperations →
@@ -3242,7 +3244,8 @@ private theorem link_extract_planned_with_op {op : RuntimeOp}
               by rw [hRefSame.body, hRFB]; exact hC⟩
           exact (specializeCheckedDecrements_hasOpCall hNotDec hRefHas).1
         · exact hRouteOps ▸ hOpP
-      obtain ⟨f, hf, hC⟩ := callsRuntime_of_collectRuntimeOps (validateModule_runtimeOps hSValid ▸ hOpS)
+      obtain ⟨f, hf, hC⟩ := callsRuntime_of_collectRuntimeOps
+        ((validateModule_runtimeOps_cover hSValid op).2 hOpS)
       exact ⟨hTabS, hOpS, f, hf, hSNoRew f hf, hC⟩
     cases pub : policy.publicExports with
     | none =>

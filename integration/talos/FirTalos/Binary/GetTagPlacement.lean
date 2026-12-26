@@ -193,8 +193,7 @@ private theorem getTag_mem_of_target {m : Mod} {f : Fn} (valid : validateModule 
     (mem : f ∈ m.functions) (hit : .runtime .getTag ∈ targets f.body) :
     .getTag ∈ m.runtimeOperations := by
   have imports := (Renaming.imports_iff m).mp (Renaming.valid_shape valid).2.1
-  rw [eq_of_beq imports.1]
-  exact collectRuntimeOps_indexed mem ((target_occurs _ _ hit).2 []) (by simp)
+  exact (imports.1 .getTag).mp (collectRuntimeOps_indexed mem ((target_occurs _ _ hit).2 []) (by simp))
 
 /-- A pending tag rewrite stays at the head until the next plan is applied,
 including when the remaining list of steps is empty. -/

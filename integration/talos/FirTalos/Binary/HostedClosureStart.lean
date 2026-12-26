@@ -89,7 +89,7 @@ private theorem validateModule_facts {m : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule m = .ok ()) :
     (m.functions.map (·.name)).toList.Nodup ∧
     m.closureDispatch.toList.Nodup ∧
-    m.runtimeOperations = Fir.Wasm.collectRuntimeOps m.functions := by
+    (∀ op, op ∈ Fir.Wasm.collectRuntimeOps m.functions ↔ op ∈ m.runtimeOperations) := by
   unfold Fir.Wasm.validateModule at hValid
   obtain ⟨_, hShape, _⟩ := boundOk hValid
   unfold validateModuleShapeWithIndex at hShape
@@ -107,12 +107,13 @@ private theorem validateModule_facts {m : Fir.Wasm.Module}
           | none =>
               rw [hDescDup] at hShape; dsimp only at hShape
               obtain ⟨_, _, hShape⟩ := boundOk hShape
-              cases hOrd : (m.runtimeOperations == Fir.Wasm.collectRuntimeOps m.functions) with
+              cases hOrd : Fir.Wasm.runtimeOperationsCover m.runtimeOperations
+                  (Fir.Wasm.collectRuntimeOps m.functions) with
               | false => rw [hOrd] at hShape; cases hShape
               | true =>
                   exact ⟨firstDuplicateIndexed?_none_nodup _ hFnDup,
                     firstDuplicateIndexed?_none_nodup _ hDispDup,
-                    eq_of_beq hOrd⟩
+                    (Fir.Wasm.runtimeOperationsCover_iff _ _).mp hOrd⟩
 
 private theorem unique_function_of_valid {m : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule m = .ok ())
@@ -694,8 +695,9 @@ private theorem installFunctions_init_globals {config : ResidentPanicReport.Conf
   rcases hOps with hSame | hColl
   · rw [hSame]; exact hOp
   · rw [hColl]
-    rw [(validateModule_facts hValIn).2.2] at hOp
-    obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hOp
+    have hOpUsed : op ∈ Fir.Wasm.collectRuntimeOps m.functions :=
+      ((validateModule_facts hValIn).2.2 op).2 hOp
+    obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hOpUsed
     exact collectRuntimeOps_indexed (hFns f hf) hFrag (List.mem_singleton_self _)
 
 private theorem specializeCheckedDecrementInstructions_preserves_closureMatch
@@ -1325,8 +1327,10 @@ private theorem takeClosure_noObjectLike_of_emptyOps
     ∀ d ∈ m.closureDescriptors, ∀ k ∈ d, k.isObjectLike = false := by
   refine takeClosure_noObjectLike_of_noOps hTf fun op hFrag => ?_
   have hIn := collectRuntimeOps_indexed hMem hFrag (List.mem_singleton_self _)
-  rw [← (validateModule_facts hValid).2.2, hOps] at hIn
-  simp at hIn
+  have hRuntimeMember : op ∈ m.runtimeOperations :=
+    ((validateModule_facts hValid).2.2 op).1 hIn
+  rw [hOps] at hRuntimeMember
+  simp at hRuntimeMember
 
 private theorem calls_append_iff {P : Name → Prop} {a b : List Fir.Wasm.Instruction} :
     FirTalos.Binary.HelperStays.Calls P (a ++ b) ↔
@@ -2077,9 +2081,9 @@ private theorem compileBinaryArtifact_cacheFree_core
         exact ⟨op, hPOps op hMem, hIs⟩
       have hPSpecCM : HasClosureMatchOp pSpec := by
         obtain ⟨op, hMem, hIs⟩ := hPCM
-        have hOpsEqP := (validateModule_facts hPValid).2.2
-        rw [hOpsEqP] at hMem
-        obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hMem
+        have hOpUsed : op ∈ Fir.Wasm.collectRuntimeOps p.functions :=
+          ((validateModule_facts hPValid).2.2 op).2 hMem
+        obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hOpUsed
         refine ⟨op, ?_, hIs⟩
         unfold pSpec ResidentRelease.specializeCheckedDecrements
         dsimp only

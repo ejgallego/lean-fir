@@ -1285,7 +1285,7 @@ private theorem exampleModule_valid : validateModule exampleModule = .ok () := b
     have hExpMem : exampleName ∈ hashSetOfArray #[exampleName] := by
       rw [Std.HashSet.mem_iff_contains]
       simp [hashSetOfArray, Std.HashSet.contains_insert]
-    simp [exampleModule, hFnName, hD1, hD2, hD3, hD4, hD5, hCol, hExpMem,
+    simp [exampleModule, hFnName, hD1, hD2, hD3, hD4, hD5, hCol, hExpMem, runtimeOperationsCover,
       validateOperations, validateImportPrefix, validateImportPrefix.go,
       Bind.bind, Except.bind, pure, Except.pure]
   have hLazy : validateLazyCacheInitializers exampleModule = .ok () := by

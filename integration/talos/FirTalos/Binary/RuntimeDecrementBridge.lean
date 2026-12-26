@@ -455,44 +455,13 @@ private theorem collectRuntimeOps_specialize_sub {m : Mod}
     exact hAdd _ #[] (.inr hIn)
   have hShape := Renaming.valid_shape valid
   have hOps := (Renaming.imports_iff m).mp hShape.2.1
-  have hEq : m.runtimeOperations = collectRuntimeOps m.functions := eq_of_beq hOps.1
-  rw [hEq]
-  exact inColl
-
-private theorem nodup_addUnique_fold {l : List RuntimeOp} {acc : Array RuntimeOp}
-    (hAcc : acc.toList.Nodup) : (l.foldl addUnique acc).toList.Nodup := by
-  induction l generalizing acc with
-  | nil => exact hAcc
-  | cons a rest ih =>
-    rw [List.foldl_cons]
-    apply ih
-    unfold addUnique
-    split
-    · exact hAcc
-    · rename_i hNot
-      rw [Array.toList_push, List.nodup_append]
-      refine ⟨hAcc, List.nodup_singleton a, ?_⟩
-      intro x hx y hy eq
-      rw [List.mem_singleton.mp hy] at eq
-      subst eq
-      exact hNot (by simpa using hx)
-
-private theorem collectRuntimeOps_nodup (fs : Array Function) :
-    (collectRuntimeOps fs).toList.Nodup := by
-  rw [Renaming.collect_eq]
-  exact nodup_addUnique_fold List.nodup_nil
+  exact (hOps.1 op).mp inColl
 
 private theorem specialize_ops_ren_nodup {m : Mod} {ρ : Name → Name}
     (S : Separate m ρ) (valid : validateModule m = .ok ()) :
     ((collectRuntimeOps (m.functions.map ResidentRelease.specializeCheckedDecrementFunction)).toList.map
-      (renOp ρ)).Nodup := by
-  have hTable := Renaming.table_apart S.toApart valid
-  have hNodup := collectRuntimeOps_nodup (m.functions.map ResidentRelease.specializeCheckedDecrementFunction)
-  have hSub := collectRuntimeOps_specialize_sub valid
-  refine Renaming.nodup_map hNodup fun a ha b hb eq => ?_
-  have haM : a ∈ m.runtimeOperations.toList := by simpa using hSub a (by simpa using ha)
-  have hbM : b ∈ m.runtimeOperations.toList := by simpa using hSub b (by simpa using hb)
-  exact Renaming.inj_of_nodup hTable haM hbM eq
+      (renOp ρ)).Nodup :=
+  Renaming.collected_apart S.toApart valid (collectRuntimeOps_specialize_sub valid)
 
 /-- On any validated `RuntimeOnly` module with `Separate m ρ`,
 `specializeCheckedDecrements` commutes strictly with `renMod · ρ`. -/
