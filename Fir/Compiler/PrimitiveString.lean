@@ -367,13 +367,13 @@ private theorem objectRel_restrictAtLiveFields
     | closure f arity captures =>
       rcases related with
         ⟨kind, dispatch, arityFits, captureCount, extent, kinds, descriptor,
-          descriptorCount, fields⟩
+          shape, descriptorCount, fields⟩
       refine ⟨kind, dispatch, arityFits, captureCount, extent, kinds, descriptor,
-        descriptorCount, ?_⟩
+        shape, descriptorCount, ?_⟩
       intro i abiKind value kindAt valueAt
       obtain ⟨fieldKind, fieldRel⟩ := fields i abiKind value kindAt valueAt
       obtain ⟨word, read, valueRel⟩ := fieldRel
-      refine ⟨fieldKind, word, read, ?_⟩
+      refine ⟨fieldKind, word, read, valueRel.imp fun valueRel => ?_⟩
       apply specObjectRel_restrictLive valueRel
       intro loc points
       exact liveFields atCell alive
@@ -757,7 +757,7 @@ theorem liveStringHeap_exists :
       (addrMap : AddrMap) (i : Spec.Location) (cell : Spec.HeapCell .bits32),
       HeapRel tables h mem addrMap ∧ Spec.live h i = .ok cell ∧
         cell.object = .string "x" ∧ h.size = 1 ∧ i = 0 := by
-  let tables : ClosureTables := ⟨#[], #[]⟩
+  let tables : ClosureTables := ⟨#[], #[], []⟩
   have capacity : MemoryState.initial.AllocationCapacity
       (align8 (headerBytes + (stringUtf8Bytes "x").length)) := by
     refine ⟨?_, ?_⟩

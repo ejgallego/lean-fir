@@ -474,7 +474,7 @@ private theorem release_at (depth : Nat)
                 omega
               have fold : cell.object.fields.toList.foldlM (Spec.releaseAt depth) dead = .ok h' := by
                 simpa [dead, many, Array.foldlM_toList] using step
-              obtain ⟨words, owned, len, children⟩ := obj.owned read
+              obtain ⟨words, stored, owned, len, children, stands, _⟩ := obj.owned read
               obtain ⟨mid, marked, cursor, related, inv⟩ := rel.update_with stable inv atCell alive map read
                 (next := {cell with live := false, rc := 0}) (new := head.forRelease)
                 (fun impossible => by cases impossible) (fun impossible => by cases impossible)
@@ -486,9 +486,10 @@ private theorem release_at (depth : Nat)
                     Blocks ((held ++ [⟨a, head.allocationBytes.toNat⟩]) ++ r.2) h r.1 m)
                   (fun r child size released =>
                     ih depth (Nat.lt_succ_self depth) r.1 r.2.1 r.2.2 child size (fun _ => rfl) released)
-                  words cell.object.fields.toList dead h' (mid, blocks) (by simpa using len)
+                  words stored dead h' (mid, blocks)
+                  (by simpa using len.trans stands.length_eq.symm)
                   (fun i w v hw hv => children i w v hw (by simpa using hv))
-                  ⟨related, inv, free'⟩ (by omega) fold
+                  ⟨related, inv, free'⟩ (by omega) (foldlM_stored (releaseAt_idle depth) stands fold)
               refine ⟨(r.1, r.2.free a head), ?_, cursor'.trans cursor, by omega, result, inv, ?_⟩
               · simp only [pers, frozen, keep, one, Bool.or_false, Bool.false_eq_true, ↓reduceIte, owned, marked, bind, Except.bind, ok]
                 rfl

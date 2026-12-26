@@ -522,7 +522,8 @@ private theorem routed_artN_facts
   have hTablesN : ClosureTables.ofModule artN.symbolic = ClosureTables.ofModule m := by
     have hDisp : n.closureDispatch = m.closureDispatch := by rw [img.data]
     have hDesc : n.closureDescriptors = m.closureDescriptors := by rw [img.data]
-    simp [artN, ClosureTables.ofModule, hDisp, hDesc]
+    have hOps : n.runtimeOperations = m.runtimeOperations := by rw [img.data]
+    simp [artN, ClosureTables.ofModule, hDisp, hDesc, hOps]
   have hCacheN : cacheDeclarations artN.symbolic = cacheDeclarations m :=
     img.declarations reord.valid
   have hCacheArt : cacheDeclarations art.artifact.symbolic = cacheDeclarations m := by

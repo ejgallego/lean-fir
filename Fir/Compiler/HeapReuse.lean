@@ -256,7 +256,7 @@ theorem HeapRel.ctor_in (rel : HeapRel tables h s m) (free : Free blocks h s m)
       (rel.ctor_spent fits ref arity ok)
   obtain ⟨ext, heap, val, free', growth, spent⟩ := rel.alloc_in (bytes := (ConstructorLayout.ofInfo info).allocationBytes)
     (obj := .ctor (newCtor info xs)) free.blocks
-    (fun v mem => by
+    (fun v mem _ _ => by
       obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
       obtain ⟨w, _, val⟩ := words i v at_
       exact ⟨w, val⟩)
@@ -292,11 +292,11 @@ theorem HeapRel.closure_in (rel : HeapRel tables h s m) (free : Free blocks h s 
     rw [← size]
     exact .of_rel next post.frame (Nat.le_of_eq post.fresh.symm) spent
   obtain ⟨ext, heap, val, free', growth, spent⟩ := rel.alloc_in (bytes := objectBytes (.closure f arity xs)) (obj := .closure f arity xs) free.blocks
-    (fun v mem => by
+    (fun v mem l loc => by
       obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
       have lt := (Array.getElem?_eq_some_iff.mp at_).1
       obtain ⟨_, w, _, val⟩ := caps.slot i _ v (Array.getElem?_eq_getElem (by rw [caps.count]; exact lt)) at_
-      exact ⟨w, val⟩)
+      exact ⟨w, val.resolve_right fun no => by rw [no.2.2] at loc; cases loc⟩)
     made ran
   have headers := free.headers.alloc_in (obj := .closure f arity xs) rel free.blocks (fun {h₀ s₀ t₀ a₀} rel size inv ok => by
     obtain ⟨ext, next, val, _⟩ := rel.alloc_closure caps lt fits res ok

@@ -404,7 +404,7 @@ theorem _root_.Fir.Wasm.Concrete.SpecObjectRel.known {m n : AddrMap} {w w' : Wor
 on any related heap. -/
 theorem HeapRel.alloc_in (rel : HeapRel tables h s m) (free : Blocks blocks h s m)
     {op : MemoryState → Except ConcreteError (MemoryState × Word32)} {bytes : Nat} {obj : Spec.HeapObject .bits32}
-    (known : ∀ v ∈ obj.fields, ∃ w, SpecObjectRel m w v)
+    (known : ∀ v ∈ obj.fields, ∀ l, v.loc? = some l → ∃ w, SpecObjectRel m w v)
     (ok : ∀ {h₀ s₀ t₀ a₀}, HeapRel tables h₀ s₀ m → h₀.size = h.size → op s₀ = .ok (t₀, a₀) →
       Allocates tables s₀ t₀ (m.extend h.size a₀) a₀ bytes obj)
     (ran : Fir.Wasm.Concrete.allocateIn op blocks s = .ok (t, rest, a)) :
@@ -440,7 +440,12 @@ theorem HeapRel.alloc_in (rel : HeapRel tables h s m) (free : Blocks blocks h s 
         rw [take.selectedExact, new.spent]
         omega
       obtain ⟨ext, next, val, left⟩ := rel.place (free.perm (takeExact_perm take)) (size ▸ new.built)
-        fun v mem w val => (known v mem).elim fun _ k => k.known (m.extend_extends h.size a₀ rel.fresh) val
+        fun v mem w val => by
+          cases val with
+          | tagged p b => exact .tagged p b
+          | erased => exact .erased
+          | heap l _ map heap =>
+            exact (known _ mem l rfl).elim fun _ k => k.known (m.extend_extends h.size a₀ rel.fresh) (.heap l _ map heap)
       exact ⟨ext, next, val, left, Nat.le_refl _, Nat.le_add_right ..⟩
 
 /-- With a released block of the right size, the allocation does not look at the frontier. -/

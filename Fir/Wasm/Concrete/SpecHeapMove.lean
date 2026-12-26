@@ -121,11 +121,11 @@ theorem CellRel.moved {am' : AddrMap} (rel : CellRel tables s am p c) (heap : q.
       rw [← obj.scalarBytes off x at_]
       simpa only [Nat.add_assoc] using this
   case closure f arity xs =>
-    obtain ⟨kind, dispatch, ar, len, bound', kinds, desc, count, fields⟩ := obj
-    refine ⟨kind, dispatch, ar, len, bound', kinds, desc, count, fun i k v hk hv => ?_⟩
+    obtain ⟨kind, dispatch, ar, len, bound', kinds, desc, shape, count, fields⟩ := obj
+    refine ⟨kind, dispatch, ar, len, bound', kinds, desc, shape, count, fun i k v hk hv => ?_⟩
     obtain ⟨field, w, get, val⟩ := fields i k v hk hv
     have lt := (Array.getElem?_eq_some_iff.mp hv).1
-    refine ⟨field, w, ?_, vals v (Array.mem_of_getElem? hv) w val⟩
+    refine ⟨field, w, ?_, val.imp (vals v (Array.mem_of_getElem? hv) w)⟩
     simp only [closureCaptureAddress, captureSlotBytes_eq, Nat.add_assoc] at get ⊢
     exact same.capture (by omega) get
   case boxed =>

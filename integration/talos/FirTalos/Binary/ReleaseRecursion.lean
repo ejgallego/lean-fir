@@ -128,19 +128,24 @@ theorem kids_of {tables : ClosureTables} {u : MemoryState} {am : AddrMap} {w : W
     {mem : Mem} (same : ResidentMemoryRel u mem) (obj : ObjectRel tables u am w hdr c) (read : u.readLiveHeader w = .ok hdr)
     (limit : w.value + hdr.allocationBytes.toNat ≤ u.memory.size) {words : List Word32}
     (len : words.length = c.object.fields.size)
-    (each : ∀ (i : Nat) x v, words[i]? = some x → c.object.fields[i]? = some v → SpecObjectRel am x v) :
+    (each : (∀ (i : Nat) x v, words[i]? = some x → c.object.fields[i]? = some v → SpecObjectRel am x v) ∨
+      ∃ f arity xs, c.object = .closure f arity xs)
+    (slots : ∀ f arity xs, c.object = .closure f arity xs → ∀ kinds : Array Fir.Wasm.AbiKind, (∀ k ∈ kinds.toList, k.isObjectField = true) →
+      hdr.kind = .closure → tables.descriptors.lookup? hdr.aux3 = some kinds → kinds.size = hdr.aux2.toNat →
+      ∀ (i : Nat) k x, kinds[i]? = some k → words[i]? = some x →
+        u.memory.readClosureCapture (closureCaptureAddress w.value i) k = .ok (.word32 x)) :
     Kids (strideOf hdr.kind) w.value hdr.allocationBytes.toNat mem words := by
   intro i x at_
   have lt : i < c.object.fields.size := by rw [← len]; exact (List.getElem?_eq_some_iff.mp at_).1
-  have val := each i x _ at_ (Array.getElem?_eq_getElem lt)
   have four : target.semanticSlotBytes = 4 := rfl
   have four' : objectSlotBytes = 4 := rfl
   have eight : captureSlotBytes = 8 := rfl
   have size : headerBytes = 32 := rfl
-  cases e : c.object <;> simp only [ObjectRel, e] at obj <;> simp only [e, Spec.HeapObject.fields] at lt val
+  cases e : c.object <;> simp only [ObjectRel, e] at obj <;> simp only [e, Spec.HeapObject.fields] at lt
   case ctor o =>
     obtain ⟨r, get, kind, room, _, _, count, _⟩ := obj.header
     rw [read] at get; cases get
+    have val := each.resolve_right (by simp [e]) i x _ at_ (by rw [e]; exact Array.getElem?_eq_getElem lt)
     obtain ⟨y, load, val'⟩ := obj.objectFields i _ (Array.getElem?_eq_getElem lt)
     cases word_unique val val'
     rw [kind]
@@ -157,13 +162,16 @@ theorem kids_of {tables : ClosureTables} {u : MemoryState} {am : AddrMap} {w : W
     rw [four', ← Nat.add_assoc]
     exact readWord_read32 same (by omega) word
   case closure f arity xs =>
-    obtain ⟨kind, _, _, count, room, kinds, _, sizes, fields⟩ := obj
+    obtain ⟨kind, _, _, count, room, kinds, found, _, sizes, fields⟩ := obj
+    have owned : ∀ k ∈ kinds.toList, k.isObjectField = true := fun k mem => by
+      obtain ⟨j, bound, rfl⟩ := Array.getElem_of_mem (Array.mem_toList_iff.mp mem)
+      exact (fields j _ _ (Array.getElem?_eq_getElem bound) (Array.getElem?_eq_getElem (by omega))).1
     have lt' : i < xs.size := by simpa only [e, Spec.HeapObject.fields] using lt
     rw [kind]
     change _ + captureSlotBytes * i + 4 ≤ _ ∧ mem.read32 (UInt32.ofNat (_ + (_ + captureSlotBytes * i))) = _
     refine ⟨by rw [eight]; omega, ?_⟩
-    obtain ⟨isObj, y, load, val'⟩ := fields i kinds[i] _ (Array.getElem?_eq_getElem (by omega)) (Array.getElem?_eq_getElem lt)
-    cases word_unique val val'
+    have isObj := (fields i kinds[i] _ (Array.getElem?_eq_getElem (by omega)) (Array.getElem?_eq_getElem lt)).1
+    have load := slots f arity xs e kinds owned kind found (sizes.trans count.symm) i kinds[i] x (Array.getElem?_eq_getElem (by omega)) at_
     have lane : kinds[i].valueType = .i32 := by
       cases k : kinds[i] <;> rw [k] at isObj <;> first | rfl | cases isObj
     unfold LinearMemory.readClosureCapture at load
@@ -180,10 +188,11 @@ theorem kids_of {tables : ClosureTables} {u : MemoryState} {am : AddrMap} {w : W
     rw [eight, ← Nat.add_assoc]
     exact readWord_read32 same (by omega) word
   case array xs =>
-    obtain ⟨kind, _, count, room, _, total, slots⟩ := obj
+    obtain ⟨kind, _, count, room, _, total, places⟩ := obj
     rw [kind]
     change _ + objectSlotBytes * i + 4 ≤ _ ∧ mem.read32 (UInt32.ofNat (_ + (_ + objectSlotBytes * i))) = _
-    obtain ⟨y, word, val'⟩ := slots i _ (Array.getElem?_eq_getElem lt)
+    have val := each.resolve_right (by simp [e]) i x _ at_ (by rw [e]; exact Array.getElem?_eq_getElem lt)
+    obtain ⟨y, word, val'⟩ := places i _ (Array.getElem?_eq_getElem lt)
     cases word_unique val val'
     have room' : headerBytes + 4 * i + 4 ≤ hdr.allocationBytes.toNat := by
       rw [total]
@@ -490,7 +499,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
     have one : head.refCount = 1 := UInt32.toNat_inj.mp oneNat
     have fold : cell.object.fields.toList.foldlM (Spec.releaseAt depth) (h.setIfInBounds l {cell with live := false, rc := 0}) = .ok h' := by
       simpa [many, Array.foldlM_toList] using step
-    obtain ⟨words, owned, len, children⟩ := obj.owned read
+    obtain ⟨words, stored, owned, len, children, stands, whole⟩ := obj.owned read
     obtain ⟨mid, marked, cursor, related, headers, numbers⟩ := state.rel.update_with
       (CountStable.and (CanonicalFrom.stable (low := 0)) Numbers.stable)
       ⟨state.free.headers, state.free.numbers⟩ atCell alive map read (next := {cell with live := false, rc := 0}) (new := head.forRelease)
@@ -510,16 +519,36 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
     obtain ⟨_, readU', _, _, objU⟩ := (mirrors.heapRel relA freeA.blocks).at_live atCell alive map
     cases readU.symm.trans readU'
     have kids := kids_of same objU readU insideU len
-      (fun i x v hx hv => children i x v hx hv)
+      (whole.imp_left fun whole i x v hx hv => children i x v hx (by rw [whole]; simpa using hv))
+      (fun f arity xs e kinds objects kind found size i k x hk hx => by
+        rw [readOwnedReferences, kind] at owned
+        simp only [found, size, beq_self_eq_true, ↓reduceIte] at owned
+        have slot := closure_word_read objects owned (by simpa using hk) hx
+        rw [Nat.zero_add] at slot
+        rw [LinearMemory.readClosureCapture_of_byteFrame r.1.memory u.memory _ k, slot]
+        intro off lt
+        have bound := (List.getElem?_eq_some_iff.mp hx).1
+        have inside : closureCaptureAddress w.value i + 8 ≤ w.value + head.allocationBytes.toNat := by
+          simp only [ObjectRel, e] at obj
+          obtain ⟨_, _, _, _, room, _⟩ := obj
+          rw [len, e] at bound
+          have bound : i < xs.size := bound
+          simp only [closureCaptureAddress, captureSlotBytes_eq] at room ⊢
+          omega
+        have low : w.value ≤ closureCaptureAddress w.value i := by unfold closureCaptureAddress; omega
+        have within : closureCaptureAddress w.value i + off < r.1.memory.size :=
+          Nat.lt_of_lt_of_le (m := w.value + head.allocationBytes.toNat) (by omega) facts.2.2.2.2.2
+        exact readByte_of_get (mirrors.bytes _ (mirrors.own freeA.blocks atCell alive map read (by omega) (by omega))
+          within) within)
     obtain ⟨r₁, mem₁, ok, cursor₁, count, state₁, keeps, runs⟩ := release_children (n := n) (self := self) (depth := depth) (fuel := fuel)
       (stride := strideOf head.kind) mine
       (fun state val enough step => ih depth (Nat.lt_succ_self depth) low' state val enough (fun _ => rfl) step)
-      words cell.object.fields.toList 0 _ h' (mid, r.2) { b with mem := releaseHeaderMemory b.mem (UInt32.ofNat w.value) }
-      (by simpa using len) (fun i x v hx hv => children i x v hx (by simpa using hv)) (fun i x hx => by
+      words stored 0 _ h' (mid, r.2) { b with mem := releaseHeaderMemory b.mem (UInt32.ofNat w.value) }
+      (by simpa using len.trans stands.length_eq.symm) children (fun i x hx => by
         obtain ⟨room, load⟩ := kids i x hx
         rw [Nat.zero_add]
         refine ⟨room, (read32_congr (by omega) fun k first last => releaseHeader_bytes (by omega) (.inr (by omega))).trans load⟩)
-      ⟨related, ⟨blocks, headers, numbers⟩, view⟩ (by omega) fold
+      ⟨related, ⟨blocks, headers, numbers⟩, view⟩ (by omega) (foldlM_stored (releaseAt_idle depth) stands fold)
     have cursors : r₁.1.heapCursor = r.1.heapCursor := cursor₁.cursor.trans cursor
     have dead₁ := keeps.dead mine dead state.view.lists.fits
     have away : ∀ x ∈ r₁.2, Apart ⟨w, head.allocationBytes.toNat⟩ x := fun x mem =>
@@ -586,7 +615,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
         exact wp_slots (fits_ size) (by rw [List.range_eq_range']; exact runs) last done
       | closure f arity xs =>
         simp only [ObjectRel, e] at obj
-        obtain ⟨kind, _, _, size, _, kinds, found, sizes, fields⟩ := obj
+        obtain ⟨kind, _, _, size, _, kinds, found, _, sizes, fields⟩ := obj
         have length : words.length = kinds.size := by rw [len, e, sizes]; rfl
         rw [kind] at runs ⊢
         rw [ite_eq_right (by decide)]

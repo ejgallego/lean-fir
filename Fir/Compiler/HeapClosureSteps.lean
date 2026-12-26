@@ -25,7 +25,7 @@ structure Captures (m : AddrMap) (ks : Array AbiKind) (xs : Array (Spec.Value .b
   count : ks.size = xs.size
   size : lanes.size = xs.size
   slot : ∀ (i : Nat) k x, ks[i]? = some k → xs[i]? = some x →
-    k.isObjectField = true ∧ ∃ w, lanes[i]? = some (.word32 w) ∧ SpecObjectRel m w x
+    k.isObjectField = true ∧ ∃ w, lanes[i]? = some (.word32 w) ∧ CaptureRel m k w x
 
 theorem Captures.of_args {args : Array ConcreteValue}
     (count : ks.size = xs.size)
@@ -45,9 +45,9 @@ theorem Captures.of_args {args : Array ConcreteValue}
   split at fits <;> try contradiction
   all_goals
     cases v <;> first
-      | exact ⟨rfl, _, rfl, .erased⟩
-      | exact ⟨rfl, _, rfl, .tagged _ _⟩
-      | exact ⟨rfl, _, rfl, .heap _ _ (by assumption) (by assumption)⟩
+      | exact ⟨rfl, _, rfl, .inl .erased⟩
+      | exact ⟨rfl, _, rfl, .inl (.tagged _ _)⟩
+      | exact ⟨rfl, _, rfl, .inl (.heap _ _ (by assumption) (by assumption))⟩
 
 theorem Captures.typed (caps : Captures m ks xs lanes)
     (i : Nat) (k : AbiKind) (lane : LaneValue)
@@ -58,6 +58,10 @@ theorem Captures.typed (caps : Captures m ks xs lanes)
   rw [hv] at hw
   cases hw
   cases k <;> first | rfl | contradiction
+
+theorem ClosureTables.shape (res : tables.resolves f ks = true) : (f, ks) ∈ tables.shapes := by
+  unfold ClosureTables.resolves at res
+  simpa using (Bool.and_eq_true_iff.mp res).2
 
 theorem ClosureTables.ids (res : tables.resolves f ks = true) :
     ∃ i j, closureTargetId tables.dispatch f = .ok i ∧
@@ -89,14 +93,14 @@ theorem HeapRel.alloc_closure (rel : HeapRel tables h s m)
     · simp only [ObjectRel, Header.forAllocation]
       refine ⟨trivial, dispatch_lookup hi, UInt32.toNat_ofNat_of_lt' fits,
         (UInt32.toNat_ofNat_of_lt' small).trans caps.size, ?_, ks, descriptor_lookup hj,
-        caps.count, ?_⟩
+        ClosureTables.shape res, caps.count, ?_⟩
       · rw [post.bytes]
         simp only [ClosureLayout.ofCaptures, caps.count, captureSlotBytes_eq]
         exact align8_ge _
       · intro n k x hk hx
         obtain ⟨obj, w, hw, related⟩ := caps.slot n k x hk hx
         exact ⟨obj, w, post.capture _ _ _ hk hw,
-          SpecObjectRel.mono (m.extend_extends _ _ rel.fresh) related⟩
+          related.mono (m.extend_extends _ _ rel.fresh)⟩
   obtain ⟨ext, image, val⟩ :=
     rel.alloc post.frontier post.frame (Nat.le_of_eq post.fresh.symm) post.heap cell
   refine ⟨ext, image, val, ?_⟩
@@ -205,7 +209,7 @@ structure Decoded (tables : ClosureTables) (s : MemoryState) (m : AddrMap) (a : 
   slot : ∀ (i : Nat) k x, md.captureKinds[i]? = some k → xs[i]? = some x →
     k.isObjectField = true ∧ ∃ w,
       s.memory.readClosureCapture (closureCaptureAddress a.value i) k = .ok (.word32 w) ∧
-      SpecObjectRel m w x
+      CaptureRel m k w x
 
 variable {l : Spec.Location} {c : Spec.HeapCell .bits32} {md : ClosureMetadata}
 
@@ -218,7 +222,7 @@ theorem HeapRel.read_closure (rel : HeapRel tables h s m)
     obtain ⟨atCell, alive⟩ := spec_live_iff.mp live
     obtain ⟨hdr, read, _, rc, obj⟩ := rel.at_live atCell alive map
     simp only [ObjectRel, shape] at obj
-    obtain ⟨kind, targetId, total, fixed, extent, ks, descriptor, count, slot⟩ := obj
+    obtain ⟨kind, targetId, total, fixed, extent, ks, descriptor, _, count, slot⟩ := obj
     have space : align8 (headerBytes + 8 * xs.size) ≤ hdr.allocationBytes.toNat := by
       rw [align8_eq_of_mod_eq_zero _ (by simp [headerBytes])]
       exact extent
@@ -246,12 +250,12 @@ theorem Decoded.matches (view : Decoded tables s m a c f arity xs md)
 theorem Decoded.project (view : Decoded tables s m a c f arity xs md)
     {i : Nat} {k expected : AbiKind} {v : Spec.Value .bits32}
     (atKind : md.captureKinds[i]? = some k) (atValue : xs[i]? = some v)
-    (fits : k.refines expected = true) :
+    (fits : k.refines expected = true) (kept : k ≠ .erased) :
     ∃ w, projectClosureCapture s tables.dispatch tables.descriptors a f arity xs.size i expected =
       .ok (.word32 w) ∧ SpecValueRel m (.word32 w) v := by
   obtain ⟨_, w, read, related⟩ := view.slot i k v atKind atValue
   have lt := (Array.getElem?_eq_some_iff.mp atValue).1
-  refine ⟨w, ?_, related.toValueRel⟩
+  refine ⟨w, ?_, (related.kept kept).toValueRel⟩
   unfold projectClosureCapture
   rw [view.read]
   simp only [Bind.bind, Except.bind, view.function, view.total, view.fixed]

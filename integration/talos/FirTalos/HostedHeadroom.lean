@@ -45,7 +45,13 @@ theorem compiled_closureTables_eq {program : Fir.LeanIR.ImpureProgram}
   have descriptorsB : other.artifact.symbolic.closureDescriptors = loweredB.closureDescriptors := by
     have h := congrArg (fun m : Fir.Wasm.Module => m.closureDescriptors) imageB.data
     simpa using h
+  have opsA : art.artifact.symbolic.runtimeOperations = loweredA.runtimeOperations := by
+    have h := congrArg (fun m : Fir.Wasm.Module => m.runtimeOperations) imageA.data
+    simpa using h
+  have opsB : other.artifact.symbolic.runtimeOperations = loweredB.runtimeOperations := by
+    have h := congrArg (fun m : Fir.Wasm.Module => m.runtimeOperations) imageB.data
+    simpa using h
   unfold ClosureTables.ofModule
-  rw [dispatchA, dispatchB, descriptorsA, descriptorsB, sameLowered]
+  rw [dispatchA, dispatchB, descriptorsA, descriptorsB, opsA, opsB, sameLowered]
 
 end FirTalos

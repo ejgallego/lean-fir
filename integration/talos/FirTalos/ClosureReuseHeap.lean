@@ -439,14 +439,15 @@ theorem HeapRel.take_with
         exact ⟨{ c with rc := c.rc - 1 }, spec_live_iff.mpr
           ⟨array_getElem?_setIfInBounds_same _ _ (Array.getElem?_eq_some_iff.mp cell).1, on⟩, rfl⟩
     obtain ⟨first, release, retained⟩ := transfer_order live many away kept dropped
-    obtain ⟨words, owned, size, each⟩ :=
+    obtain ⟨words, stored, owned, size, each, stands⟩ :=
       closure_words (s := s) (m := m) (a := a) (start := 0) (kinds := md.captureKinds.toList)
         (xs := xs.toList) (by simpa using view.count) (by
           intro i k v hk hv
           simpa only [Nat.zero_add] using view.slot i k v (by simpa using hk) (by simpa using hv))
     have obj : SpecObjectRel m a (.object (.heap l)) := val.toObjectRel (by simp)
     obtain ⟨u, decr, cursor, pre, inv⟩ := rel.dec_with stable inv obj release
-    obtain ⟨t, held, endCursor, image, inv⟩ := retain_many_with stable words xs.toList inv pre size each retained
+    obtain ⟨t, held, endCursor, image, inv⟩ := retain_many_with stable words stored inv pre
+      (size.trans stands.length_eq.symm) each (foldlM_stored retains_idle stands retained)
     refine ⟨by simp [ne], t, ?_, endCursor.trans cursor, image, inv, alive'⟩
     simp [takeClosureApplication, view.read, read, view.function, view.total, hp, nz, ne,
       owned, decr, held, bind, Except.bind, pure, Except.pure]

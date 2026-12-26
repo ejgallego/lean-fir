@@ -99,7 +99,7 @@ private theorem mark_at (depth : Nat) {fuel : Nat} (stable : MarkStable tables m
         | zero => omega
         | succ fuel =>
           simp only [counted, Bool.false_eq_true, ↓reduceIte, ← Array.foldlM_toList] at step
-          obtain ⟨words, owned, len, children⟩ := obj.owned read
+          obtain ⟨words, stored, owned, len, children, stands, _⟩ := obj.owned read
           obtain ⟨mid, marked, cursor, next⟩ := rel.update_header atCell alive map read
             (next := { cell with persistent := true, rc := 0, frozen := false })
             (new := { head with persistent := true, refCount := 0 })
@@ -137,9 +137,9 @@ private theorem mark_at (depth : Nat) {fuel : Nat} (stable : MarkStable tables m
                   refine ⟨t, ?_, cursor.trans cursor1, Nat.le_trans count count1, rel', inv'⟩
                   rw [List.foldlM_cons, ok1]
                   exact ok
-          obtain ⟨t, ok, cursor', count, result⟩ := visit words cell.object.fields.toList _ h' mid
-            (by simpa using len) (fun i w x hw hx => children i w x hw (by simpa using hx))
-            next inv' (by omega) step
+          obtain ⟨t, ok, cursor', count, result⟩ := visit words stored _ h' mid
+            (by simpa using len.trans stands.length_eq.symm) children
+            next inv' (by omega) (foldlM_stored (persistAt_idle depth) stands step)
           refine ⟨t, ?_, cursor'.trans cursor, by omega, result⟩
           rw [markPersistentFuel, heap]
           simp only [read, pers, counted, Bool.false_eq_true, ↓reduceIte, owned, marked, bind, Except.bind]

@@ -67,7 +67,8 @@ theorem MixedParts.of_link (artifact : CompiledArtifact typedBinaryBackend mod.p
   refine ⟨.of_route link.routed link.rows link.selected link.row defined, link.same, link.bare,
     constants, imports, ?_⟩
   · unfold ClosureTables.ofModule
-    rw [congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data]
+    rw [congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data,
+      congrArg (·.runtimeOperations) data]
 
 /-- A legal input of the binary is a legal input of the hosted artifact. The hosted instance has a slot for every
 constant of the source, and the binary only for those that the linker keeps, so the condition on the entry gets

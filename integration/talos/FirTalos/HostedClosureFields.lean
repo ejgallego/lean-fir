@@ -34,7 +34,13 @@ def ProjectionKinds (ks params : Array AbiKind) : Prop :=
   ∀ (i : Nat) (k : AbiKind), ks[i]? = some k → ∃ p : AbiKind, params[i]? = some p ∧ p ≠ .erased ∧
     k.refines (closureProjectionKind p) = true
 
-theorem captureWords (caps : Captures m ks xs lanes) :
+theorem ProjectionKinds.kept (fit : ProjectionKinds ks params) {i : Nat} {k : AbiKind} (atKind : ks[i]? = some k) :
+    k ≠ .erased := by
+  rintro rfl
+  obtain ⟨p, _, kept, refines⟩ := fit i _ atKind
+  cases p <;> first | exact kept rfl | cases refines
+
+theorem captureWords (caps : Captures m ks xs lanes) (kept : ∀ (i : Nat) k, ks[i]? = some k → k ≠ .erased) :
     ∃ fields : List Word32, lanes = (fields.map LaneValue.word32).toArray ∧
       TraceRel (SpecValueRel m) (fields.map ConcreteValue.word32).toArray xs := by
   let read : LaneValue → Word32 := fun v => match v with
@@ -50,7 +56,7 @@ theorem captureWords (caps : Captures m ks xs lanes) :
       (Array.getElem?_eq_getElem hx)
     rw [Array.getElem?_eq_getElem hi] at atLane
     rw [Option.some.inj atLane]
-    exact ⟨rfl, rel.toValueRel⟩
+    exact ⟨rfl, (rel.kept (kept i _ (Array.getElem?_eq_getElem (by rw [caps.count]; exact hx)))).toValueRel⟩
   refine ⟨fields, Array.ext (by simp [fields]) ?_, by simp [fields, caps.size], ?_⟩
   · intro i hi _
     simpa [fields] using (point i hi (caps.size ▸ hi)).1
@@ -68,7 +74,7 @@ theorem projection_fine {tables : ClosureTables} {h : Spec.Heap .bits32} {i : Na
     (inside : i < xs.size) (atParam : params[i]? = some p) :
     Fine tables h m store [objectArg a]
       (.closureProj decl.name arity xs.size i (closureProjectionKind p)) := by
-  obtain ⟨fields, lanesEq, related⟩ := captureWords caps
+  obtain ⟨fields, lanesEq, related⟩ := captureWords caps fun _ _ => fit.kept
   have count : fields.length = xs.size := by simpa using related.1
   have inside' : i < fields.length := by rwa [count]
   have hk := Array.getElem?_eq_getElem (xs := ks) (i := i) (by rwa [caps.count])
@@ -145,7 +151,7 @@ theorem projectClosureFields
       atTime (returnMachine cache trap target.wasmModule hosts.env) start (time + 2 * xs.size) =
         .inr ⟨store, .running {ls with values := (fieldValues fields).reverse ++ ls.values}
           rest, frames⟩ := by
-  obtain ⟨fields, lanesEq, related⟩ := captureWords caps
+  obtain ⟨fields, lanesEq, related⟩ := captureWords caps fun _ _ => fit.kept
   have count : fields.length = xs.size := by simpa using related.1
   have run : ∀ n, n ≤ xs.size → ∀ (code tail : Wasm.Program),
       instructions source fn labels ((List.range n).flatMap

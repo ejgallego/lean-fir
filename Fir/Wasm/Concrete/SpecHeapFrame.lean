@@ -49,8 +49,8 @@ theorem ObjectRel.of_payload_eq {hdr : Header} {p : Bool} {count : UInt32}
   cases e : c.object <;> simp only [ObjectRel, same, e] at obj ⊢
   case ctor => exact obj.of_payload_eq ext cursor read get rc bytes
   case closure f arity xs =>
-    obtain ⟨kind, dispatch, ar, len, bound, kinds, desc, count, fields⟩ := obj
-    refine ⟨kind, dispatch, ar, len, bound, kinds, desc, count, ?_⟩
+    obtain ⟨kind, dispatch, ar, len, bound, kinds, desc, shape, count, fields⟩ := obj
+    refine ⟨kind, dispatch, ar, len, bound, kinds, desc, shape, count, ?_⟩
     intro i k v hk hv
     obtain ⟨field, w, get, val⟩ := fields i k v hk hv
     have lt := (Array.getElem?_eq_some_iff.mp hv).1

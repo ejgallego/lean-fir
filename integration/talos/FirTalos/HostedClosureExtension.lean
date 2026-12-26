@@ -30,11 +30,13 @@ variable {source : Fir.Wasm.Module} {ctx : Fir.Wasm.Context} {fn : Fir.Wasm.Func
   {kinds : Array AbiKind}
 
 /-- Each word has the same address map and index as its source value
-before any attempt to allocate the extended block. -/
+before any attempt to allocate the extended block. A slot that was erased
+stays erased. -/
 theorem ClosureTransfer.combined (t : ClosureTransfer site mod next)
     (within : t.fixed.size + site.args.size ≤ t.arity)
     (count : t.fixed.size + site.args.size = kinds.size)
-    (objects : ∀ k ∈ kinds.toList, k.isObjectField = true) :
+    (objects : ∀ k ∈ kinds.toList, k.isObjectField = true)
+    (erased : ∀ (i : Nat) k, t.ks[i]? = some .erased → kinds[i]? = some k → k = .erased) :
     Captures site.am kinds (t.fixed ++ site.args)
       (t.lanes ++ site.args.map (fun v => LaneValue.word32 (wordOf site.am v))) := by
   obtain ⟨_,_,_,values⟩ := (site.image.arguments (raw := raw) (fun _ _ => trivial)).fields
@@ -48,12 +50,13 @@ theorem ClosureTransfer.combined (t : ClosureTransfer site mod next)
     obtain ⟨_,w,read,rel⟩ :=
       t.captures.slot i _ v (Array.getElem?_eq_getElem present) hv
     rw [Array.getElem?_append_left (show i < t.lanes.size by rwa [t.captures.size])]
-    exact ⟨w,read,rel⟩
+    refine ⟨w,read,rel.elim .inl fun ⟨old,zero,plain⟩ => .inr ⟨?_,zero,plain⟩⟩
+    exact erased i k (by rw [Array.getElem?_eq_getElem present,old]) hk
   · rw [Array.getElem?_append_right (Nat.le_of_not_gt old)] at hv
     obtain ⟨w,atWord,rel⟩ := values _ _ hv
     simp only [Array.toArray_toList,Array.getElem?_map,hv,Option.map_some,Option.some.injEq]
       at atWord
-    refine ⟨w,?_,rel⟩
+    refine ⟨w,?_,.inl rel⟩
     rw [Array.getElem?_append_right (by rw [t.captures.size]; omega),t.captures.size]
     simp [hv,atWord]
 
@@ -61,6 +64,7 @@ theorem ClosureTransfer.allocateExtension (t : ClosureTransfer site mod next)
     (less : t.fixed.size + site.args.size < t.arity)
     (count : t.fixed.size + site.args.size = kinds.size)
     (objects : ∀ k ∈ kinds.toList, k.isObjectField = true)
+    (erased : ∀ (i : Nat) k, t.ks[i]? = some .erased → kinds[i]? = some k → k = .erased)
     (keys : table.resolves t.f kinds = true)
     (room : heapBase + heapBytes next.rt.heap ≤ wordModulus) :
     let all := t.fixed ++ site.args
@@ -73,7 +77,7 @@ theorem ClosureTransfer.allocateExtension (t : ClosureTransfer site mod next)
   have h := congrArg (fun s => s.rt.heap) atRet
   rw [h] at room
   simpa only using t.related.closure_of_captures t.charge
-    (t.combined (Nat.le_of_lt less) count objects) keys
+    (t.combined (Nat.le_of_lt less) count objects erased) keys
     (by simpa using less) t.arityFits room
 
 /-- The returned pointer passes an object or boxed let binder unchanged. -/

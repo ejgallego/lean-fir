@@ -19,10 +19,13 @@ open Lean.Compiler
 open Fir.LeanIR
 open Fir.Compiler
 
-/-- Module tables that give closure headers their meaning. -/
+/-- Module tables that give closure headers their meaning. A header holds one
+index into each of the first two tables. `shapes` lists the pairs of function and
+descriptor that the module packs, so it says which two indices belong together. -/
 structure ClosureTables where
   dispatch : ClosureDispatchTable
   descriptors : ClosureDescriptorTable
+  shapes : List (Lean.Name × Array AbiKind)
 
 def scalarKind : ScalarType → BoxedScalarKind
   | .uint8 => .uint8
@@ -44,7 +47,13 @@ def WordsRel (state : MemoryState) (addrMap : AddrMap) (base stride : Nat)
 def BytesRel (state : MemoryState) (base : Nat) (bytes : List UInt8) : Prop :=
   ∀ (i : Nat) (b : UInt8), bytes[i]? = some b → state.memory.readByte (base + i) = .ok b
 
-/-- Header words and payload of each kind. -/
+/-- The word of a capture slot. It represents the captured value. A slot of kind erased
+is never read, so it can also hold 0 for any value that is not a reference. -/
+def CaptureRel (addrMap : AddrMap) (k : AbiKind) (w : Word32) (v : Spec.Value .bits32) : Prop :=
+  SpecObjectRel addrMap w v ∨ (k = .erased ∧ w = .zero ∧ v.loc? = none)
+
+/-- Header words and payload of each kind. The descriptor of a closure is one that
+the module packs for its function. -/
 def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
     (addr : Word32) (hdr : Header) (cell : Spec.HeapCell .bits32) : Prop :=
   match cell.object with
@@ -53,11 +62,12 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
       hdr.kind = .closure ∧ tables.dispatch.lookup? hdr.aux0 = some f ∧
       hdr.aux1.toNat = arity ∧ hdr.aux2.toNat = xs.size ∧
       headerBytes + 8 * xs.size ≤ hdr.allocationBytes.toNat ∧
-      ∃ kinds, tables.descriptors.lookup? hdr.aux3 = some kinds ∧ kinds.size = xs.size ∧
+      ∃ kinds, tables.descriptors.lookup? hdr.aux3 = some kinds ∧ (f, kinds) ∈ tables.shapes ∧
+        kinds.size = xs.size ∧
         ∀ (i : Nat) k v, kinds[i]? = some k → xs[i]? = some v →
           k.isObjectField = true ∧
           ∃ w, state.memory.readClosureCapture (closureCaptureAddress addr.value i) k = .ok (.word32 w) ∧
-            SpecObjectRel addrMap w v
+            CaptureRel addrMap k w v
   | .boxed s =>
       hdr.kind = .boxed ∧ hdr.aux0 = (boxKind s).code ∧
       hdr.aux1 = UInt32.ofNat (boxKind s).payloadBytes ∧ hdr.aux2 = 0 ∧ hdr.aux3 = 0 ∧
@@ -113,6 +123,18 @@ structure HeapRel (tables : ClosureTables) (h : Spec.Heap .bits32) (state : Memo
     state.readLiveHeader a₁ = .ok h₁ → state.readLiveHeader a₂ = .ok h₂ →
     a₁.value + h₁.allocationBytes.toNat ≤ a₂.value ∨
       a₂.value + h₂.allocationBytes.toNat ≤ a₁.value
+
+theorem CaptureRel.kept {m : AddrMap} {k : AbiKind} {w : Word32} {v : Spec.Value .bits32} (rel : CaptureRel m k w v)
+    (kept : k ≠ .erased) : SpecObjectRel m w v :=
+  rel.resolve_right fun no => kept no.1
+
+theorem CaptureRel.imp {m n : AddrMap} {k : AbiKind} {w : Word32} {v : Spec.Value .bits32} (rel : CaptureRel m k w v)
+    (into : SpecObjectRel m w v → SpecObjectRel n w v) : CaptureRel n k w v :=
+  rel.elim (fun word => .inl (into word)) .inr
+
+theorem CaptureRel.mono {m n : AddrMap} {k : AbiKind} {w : Word32} {v : Spec.Value .bits32} (ext : m.Extends n)
+    (rel : CaptureRel m k w v) : CaptureRel n k w v :=
+  rel.imp (·.mono ext)
 
 variable {tables : ClosureTables} {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
 

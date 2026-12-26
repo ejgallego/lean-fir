@@ -180,9 +180,9 @@ theorem Captures.of_fields (count : ks.size = xs.size)
   rw [Array.getElem?_map, Array.getElem?_eq_getElem ia]
   generalize args[i] = lane at value ⊢
   cases value with
-  | tagged p b => exact ⟨_, rfl, .tagged p b⟩
-  | erased => exact ⟨_, rfl, .erased⟩
-  | heap l a map heap => exact ⟨_, rfl, .heap l a map heap⟩
+  | tagged p b => exact ⟨_, rfl, .inl (.tagged p b)⟩
+  | erased => exact ⟨_, rfl, .inl .erased⟩
+  | heap l a map heap => exact ⟨_, rfl, .inl (.heap l a map heap)⟩
   | _ => contradiction
 
 /-- Extract the exact call at the end of the production let lowering. -/

@@ -171,7 +171,7 @@ theorem extend
     | zero =>
       simp at hk hy
       subst k y
-      exact ⟨rfl,arg,rfl,val⟩
+      exact ⟨rfl,arg,rfl,.inl val⟩
     | succ => simp at hk
   have decode : decodePhysicalLanes 0 [.tobject] [word arg] = .ok [.word32 arg] := by
     simp [word,decodePhysicalLanes,decodePhysicalLane,AbiKind.valueType,Word32.ofUInt32_ofNat_value,

@@ -69,10 +69,12 @@ theorem LiveMappedHeapRel.args (rel : LiveMappedHeapRel tables h s am) {args : A
       obtain ⟨w, _, val⟩ := obj.objectFields i v there
       exact rel.value val.toValueRel _ points
     | closure f n xs =>
-      rintro ⟨_, _, _, _, _, kinds, _, size, each⟩ points there
+      rintro ⟨_, _, _, _, _, kinds, _, _, size, each⟩ points there
       obtain ⟨lt, _⟩ := Array.getElem?_eq_some_iff.mp there
       obtain ⟨_, w, _, val⟩ := each i _ v (Array.getElem?_eq_getElem (size ▸ lt)) there
-      exact rel.value val.toValueRel _ points
+      rcases val with val | ⟨_, _, plain⟩
+      · exact rel.value val.toValueRel _ points
+      · cases plain.symm.trans points
     | array xs =>
       rintro ⟨_, _, _, _, _, _, words⟩ points there
       obtain ⟨w, _, val⟩ := words i v there

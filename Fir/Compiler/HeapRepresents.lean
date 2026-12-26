@@ -226,11 +226,11 @@ def Shape.header (s : Shape) (cell : Spec.HeapCell .bits32) : Header where
 /-- The tables of a module contain every closure shape in `closures`. -/
 def ClosureTables.Cover (tables : ClosureTables) (closures : List (Lean.Name × Array Fir.Wasm.AbiKind)) : Prop :=
   ∀ f kinds, (f,kinds) ∈ closures → ∃ i j,
-    tables.dispatch.lookup? i = some f ∧ tables.descriptors.lookup? j = some kinds
+    tables.dispatch.lookup? i = some f ∧ tables.descriptors.lookup? j = some kinds ∧ (f,kinds) ∈ tables.shapes
 
 /-- Tables that list every shape in order. -/
 def ClosureTables.ofShapes (closures : List (Lean.Name × Array Fir.Wasm.AbiKind)) : ClosureTables :=
-  ⟨(closures.map (·.1)).toArray,(closures.map (·.2)).toArray⟩
+  ⟨(closures.map (·.1)).toArray,(closures.map (·.2)).toArray,closures⟩
 
 theorem ClosureTables.ofShapes_cover {closures} (small : closures.length < 2 ^ 32) :
     (ClosureTables.ofShapes closures).Cover closures := by
@@ -241,7 +241,7 @@ theorem ClosureTables.ofShapes_cover {closures} (small : closures.length < 2 ^ 3
     simp only [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
   exact ⟨UInt32.ofNat i,UInt32.ofNat i,
     by simp [ofShapes,ClosureDispatchTable.lookup?,same,at_],
-    by simp [ofShapes,ClosureDescriptorTable.lookup?,same,at_]⟩
+    by simp [ofShapes,ClosureDescriptorTable.lookup?,same,at_],mem⟩
 
 /-- Data needed to lay out a source object. A fresh input uses the artifact's
 paired shapes. Repacking an existing representation can retain the two
@@ -249,9 +249,9 @@ indices it already uses, without assuming any extra source-side shape law. -/
 def LayoutAvailable (tables : ClosureTables) : Spec.HeapObject .bits32 → Prop
   | .closure f arity xs =>
     arity < UInt32.size ∧ ∃ i j kinds,
-      tables.dispatch.lookup? i = some f ∧ tables.descriptors.lookup? j = some kinds ∧
+      tables.dispatch.lookup? i = some f ∧ tables.descriptors.lookup? j = some kinds ∧ (f,kinds) ∈ tables.shapes ∧
       kinds.size = xs.size ∧ ∀ (n : Nat) k v, kinds[n]? = some k → xs[n]? = some v →
-        k.isObjectField = true ∧ ∀ s, v ≠ .scalar s
+        k.isObjectField = true ∧ ((∀ s, v ≠ .scalar s) ∨ (k = .erased ∧ v.loc? = none))
   | .opaque _ => False
   | _ => True
 
@@ -262,22 +262,22 @@ theorem LayoutAvailable.of_known {tables : ClosureTables} {closures}
   case «opaque» => exact known.elim
   case closure f arity xs =>
     obtain ⟨arityFits,kinds,mem,count,each⟩ := known
-    obtain ⟨i,j,hi,hj⟩ := cover f kinds mem
-    refine ⟨arityFits,i,j,kinds,hi,hj,count,?_⟩
+    obtain ⟨i,j,hi,hj,shape⟩ := cover f kinds mem
+    refine ⟨arityFits,i,j,kinds,hi,hj,shape,count,?_⟩
     intro n k v hk hv
     have compatible := each n k v hk hv
     unfold Contract.captureFits at compatible
-    split at compatible <;> first | exact ⟨rfl,by rintro s ⟨⟩⟩ | contradiction
+    split at compatible <;> first | exact ⟨rfl,.inl (by rintro s ⟨⟩)⟩ | contradiction
 
 theorem ObjectRel.layout {tables : ClosureTables} {mem am addr hdr c}
     (rel : ObjectRel tables mem am addr hdr c) : LayoutAvailable tables c.object := by
   cases eq : c.object <;> simp only [ObjectRel, eq] at rel <;> try exact True.intro
   case closure =>
-    obtain ⟨_,dispatch,arity,_,_,kinds,desc,len,fields⟩ := rel
-    refine ⟨by rw [← arity]; exact hdr.aux1.toNat_lt, _, _, kinds, dispatch, desc, len, ?_⟩
+    obtain ⟨_,dispatch,arity,_,_,kinds,desc,shape,len,fields⟩ := rel
+    refine ⟨by rw [← arity]; exact hdr.aux1.toNat_lt, _, _, kinds, dispatch, desc, shape, len, ?_⟩
     intro i k v hk hv
     obtain ⟨field, _, _, value⟩ := fields i k v hk hv
-    exact ⟨field, by cases value <;> rintro _ ⟨⟩⟩
+    exact ⟨field, value.elim (fun word => .inl (by cases word <;> rintro _ ⟨⟩)) fun free => .inr ⟨free.1, free.2.2⟩⟩
 
 /-- Captures are padded to eight bytes. -/
 def captureImage (am : AddrMap) (v : Spec.Value .bits32) : List UInt8 := wordImage am v ++ le32 0
@@ -355,19 +355,25 @@ theorem object_image {tables : ClosureTables} {m am}
   | closure f arity xs =>
     rw [e] at known room extent fits mapped small
     simp only [payloadBytes] at room fits
-    obtain ⟨arityFits,i,j,kinds,hi,hj,count,each⟩ := known
+    obtain ⟨arityFits,i,j,kinds,hi,hj,shape,count,each⟩ := known
     refine ⟨⟨.closure,i,UInt32.ofNat arity,UInt32.ofNat xs.size,j,xs.toList.flatMap (captureImage am)⟩,?_,?_⟩
     · exact flatMap_width (captureImage am) 8 xs.toList fun _ => rfl
     intro state addr read heap inside rc stored
     refine ⟨?_,trivial⟩
-    refine ⟨rfl,hi,?_,fits _ (by omega),?_,kinds,hj,count,?_⟩
+    refine ⟨rfl,hi,?_,fits _ (by omega),?_,kinds,hj,shape,count,?_⟩
     · simp only [Shape.header,UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt arityFits
     · rw [extent]; exact room
     · intro n k v hk hv
       obtain ⟨field,boxed⟩ := each n k v hk hv
       have width : k.valueType = .i32 := by cases k <;> first | rfl | cases field
       have cap := (stored.entry (k := 8) (fun _ _ => rfl) (by simpa using hv)).capture width
-      exact ⟨field,wordOf am v,cap,wordOf_rel (mapped v (Array.mem_of_getElem? hv)) boxed⟩
+      refine ⟨field,wordOf am v,cap,?_⟩
+      cases v with
+      | scalar s =>
+        rcases boxed with boxed | ⟨rfl,_⟩
+        · exact absurd rfl (boxed s)
+        · exact .inr ⟨rfl,rfl,rfl⟩
+      | _ => exact .inl (wordOf_rel (mapped _ (Array.mem_of_getElem? hv)) (by rintro s ⟨⟩))
   | boxed s =>
     rw [e] at room extent small
     have bits : s.bits < 2 ^ 64 := by

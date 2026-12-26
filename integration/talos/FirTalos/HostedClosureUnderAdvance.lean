@@ -78,7 +78,8 @@ theorem CodeImage.advanceUnder
   have len : t.fixed.size + site.args.size = combined.size := by
     simp [combined,abi.count,Nat.le_of_lt less]
   obtain ⟨mem,ptr,am,allocated,ext,heap,val,charge⟩ :=
-    t.allocateExtension less len fields (mem_moduleClosures.mp shape).2 room
+    t.allocateExtension less len fields (fun _ _ atKind _ => absurd rfl (fit.kept atKind))
+      (mem_moduleClosures.mp shape).2 room
   rw [← t.nameEq] at partialEq
   have snap : t.afterMatch.host.closureApplication? =
       some ⟨site.ptr,t.decl.name,t.arity,t.ks,t.lanes⟩ := by rw [t.nameEq]; rfl

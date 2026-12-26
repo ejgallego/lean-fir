@@ -3183,7 +3183,7 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
       decide_eq_true (by simp only [UInt32.toNat_ofNat]; omega)]
     rfl
   -- 3. Prove `ClosureJustified a [.i32 66568]` via `MemRel true` on a 1-cell source heap
-  let tables : ClosureTables := ⟨dispatch, descriptors⟩
+  let tables : ClosureTables := ⟨dispatch, descriptors, [(`f, #[])]⟩
   let cell0 : Spec.HeapCell .bits32 :=
     { object := .closure `f 1 #[], rc := 0, persistent := true, frozen := false, live := true }
   let hSpec : Spec.Heap .bits32 := #[cell0]
@@ -3225,7 +3225,7 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
       refine ⟨Word32.ofUInt32 66568, rfl, hCls66568, expHdr, hLive66568, ?_, ?_, ?_⟩
       · rw [hVal66568]; simp only [expHdr, heap]; decide
       · refine ⟨rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
-      · refine ⟨rfl, rfl, rfl, rfl, by decide, #[], rfl, rfl, fun i k _ hk => by simp at hk⟩
+      · refine ⟨rfl, rfl, rfl, rfl, by decide, #[], rfl, List.mem_singleton.mpr rfl, rfl, fun i k _ hk => by simp at hk⟩
     disjoint := fun l₁ l₂ _ _ _ _ _ _ hNe h1 _ h2 _ _ _ _ _ => by
       have hl1 : l₁ = 0 :=
         Nat.lt_one_iff.mp (by simpa [hSpecSize] using (Array.getElem?_eq_some_iff.mp h1).1)

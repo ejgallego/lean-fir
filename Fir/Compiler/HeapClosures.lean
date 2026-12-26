@@ -14,8 +14,25 @@ namespace Fir.Wasm.Concrete.SpecHeap
 
 open Lean Fir.LeanIR Fir.Compiler
 
+/-- The function and descriptor of each partial application, as they occur in it. -/
+def packedShapes (ops : Array RuntimeOp) : List (Name × Array AbiKind) :=
+  ops.toList.filterMap fun
+    | .partialApply f _ _ fields _ => some (f, fields)
+    | _ => none
+
+theorem mem_packedShapes {ops : Array RuntimeOp} {f : Name} {ks : Array AbiKind} :
+    (f, ks) ∈ packedShapes ops ↔ ∃ arity fixed result, RuntimeOp.partialApply f arity fixed ks result ∈ ops := by
+  rw [packedShapes, List.mem_filterMap]
+  constructor
+  · rintro ⟨op, mem, eq⟩
+    cases op <;> simp only [reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    exact ⟨_, _, _, by simpa using mem⟩
+  · rintro ⟨arity, fixed, result, mem⟩
+    exact ⟨_, by simpa using mem, rfl⟩
+
 def ClosureTables.ofModule (m : Fir.Wasm.Module) : ClosureTables :=
-  ⟨m.closureDispatch, m.closureDescriptors⟩
+  ⟨m.closureDispatch, m.closureDescriptors, packedShapes m.runtimeOperations⟩
 
 private theorem checkedIndex {field : String} {n : Nat} {id : UInt32}
     (ok : uint32Field field n = .ok id) : id.toNat = n := by
@@ -52,9 +69,9 @@ theorem descriptor_lookup {t : ClosureDescriptorTable} {ks : Array AbiKind} {id 
     simp only [found] at ok
     exact find_checked found (checkedIndex ok)
 
-/-- These are the actual two checks preceding header allocation. -/
+/-- The actual two checks preceding header allocation, for a pair that the module packs. -/
 def ClosureTables.resolves (t : ClosureTables) (f : Name) (ks : Array AbiKind) : Bool :=
-  (closureTargetId t.dispatch f).isOk && (closureDescriptorId t.descriptors ks).isOk
+  (closureTargetId t.dispatch f).isOk && (closureDescriptorId t.descriptors ks).isOk && t.shapes.contains (f, ks)
 
 private def firstUses {α : Type} [BEq α] (ops : Array RuntimeOp)
     (key : RuntimeOp → Option α) : Array α :=
@@ -123,7 +140,7 @@ theorem ClosureTables.collected_resolves {ops : Array RuntimeOp}
     {f : Name} {ks : Array AbiKind} {arity fixed result}
     (member : RuntimeOp.partialApply f arity fixed ks result ∈ ops)
     (small : ops.size ≤ UInt32.size) :
-    (ClosureTables.mk (collectClosureDispatch ops) (collectClosureDescriptors ops)).resolves
+    (ClosureTables.mk (collectClosureDispatch ops) (collectClosureDescriptors ops) (packedShapes ops)).resolves
       f ks = true := by
   obtain ⟨nd, dispatch⟩ := collected ops RuntimeOp.closureTarget?
   obtain ⟨nk, descriptors⟩ := collected ops RuntimeOp.closureDescriptor?
@@ -143,7 +160,7 @@ theorem ClosureTables.collected_resolves {ops : Array RuntimeOp}
   rw [descriptorsEq] at right
   simp [ClosureTables.resolves, closureTargetId, closureDescriptorId,
     ClosureDispatchTable.resolve?, ClosureDescriptorTable.resolve?, left, right,
-    uint32Field, ilt, jlt, Except.isOk, Except.toBool]
+    uint32Field, ilt, jlt, Except.isOk, Except.toBool, mem_packedShapes.mpr ⟨_, _, _, member⟩]
 
 private def shape? (t : ClosureTables) : RuntimeOp → Option (Name × Array AbiKind)
   | .partialApply f _ _ fields _ => if t.resolves f fields then some (f, fields) else none
@@ -176,7 +193,7 @@ theorem ClosureTables.ofModule_cover (m : Fir.Wasm.Module) :
   cases left : closureTargetId (ofModule m).dispatch f <;>
     cases right : closureDescriptorId (ofModule m).descriptors ks <;>
       simp [left, right, Except.isOk, Except.toBool] at resolves
-  exact ⟨_, _, dispatch_lookup left, descriptor_lookup right⟩
+  exact ⟨_, _, dispatch_lookup left, descriptor_lookup right, mem_packedShapes.mpr (mem_moduleClosures.mp mem).1⟩
 
 /-- No closure packed by a successful concrete partial application can
 be absent from the shapes advertised by its source module. -/
@@ -188,6 +205,7 @@ theorem packed_mem_moduleClosures {m : Fir.Wasm.Module} {f : Name}
       f arity ks captures = .ok (next, address)) :
     (f, ks) ∈ moduleClosures m := by
   refine mem_moduleClosures.mpr ⟨⟨_, _, _, member⟩, ?_⟩
+  have shape := mem_packedShapes.mpr ⟨_, _, _, member⟩
   unfold allocateClosure at packed
   by_cases count : ks.size = captures.size
   · by_cases partialApp : captures.size < arity
@@ -195,7 +213,7 @@ theorem packed_mem_moduleClosures {m : Fir.Wasm.Module} {f : Name}
         cases layout : closureDescriptorId m.closureDescriptors ks <;>
           simp [count, partialApp, target, layout, Bind.bind, Except.bind,
             Pure.pure, Except.pure, ClosureTables.resolves, ClosureTables.ofModule,
-            Except.isOk, Except.toBool] at packed ⊢
+            Except.isOk, Except.toBool, shape] at packed ⊢
     · simp [count, partialApp, Bind.bind, Except.bind, Pure.pure, Except.pure] at packed
   · simp [count, Bind.bind, Except.bind] at packed
 

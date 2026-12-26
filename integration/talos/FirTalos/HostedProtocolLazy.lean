@@ -114,7 +114,9 @@ theorem reordered_tables_and_start {program : ImpureProgram} {entries : Array Na
       rw [reord.output, hModEq, img.data]
     have hDesc : art.artifact.symbolic.closureDescriptors = m.closureDescriptors := by
       rw [reord.output, hModEq, img.data]
-    simp [ClosureTables.ofModule, hDisp, hDesc]
+    have hOps : art.artifact.symbolic.runtimeOperations = m.runtimeOperations := by
+      rw [reord.output, hModEq, img.data]
+    simp [ClosureTables.ofModule, hDisp, hDesc, hOps]
   exact ⟨hTables, hInit, hProj, avail⟩
 
 /-! ## 2. Recovering the Original Pre-Tail Evaluator from `lower + validateModule + AdaptedLayout` -/

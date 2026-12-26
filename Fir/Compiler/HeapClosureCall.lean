@@ -22,7 +22,7 @@ theorem Decoded.snapshot (view : Decoded tables s m a c f arity xs md) :
     ∃ lanes, readClosureCaptures s a 0 md.captureKinds.toList = .ok lanes ∧
       Captures m md.captureKinds xs lanes.toArray := by
   let R := fun (k : AbiKind) (v : LaneValue) (x : Spec.Value .bits32) =>
-    k.isObjectField = true ∧ ∃ w, v = .word32 w ∧ SpecObjectRel m w x
+    k.isObjectField = true ∧ ∃ w, v = .word32 w ∧ CaptureRel m k w x
   obtain ⟨lanes, read, len, slots⟩ := readClosureCaptures_of_each s R a 0
     md.captureKinds.toList xs.toList (by simpa using view.count) (by
       intro i k x hk hx
@@ -38,12 +38,12 @@ theorem Captures.project {ks : Array AbiKind} {lanes : Array LaneValue}
     (caps : Captures m ks xs lanes) (a : Word32) (f : Name) (arity : Nat)
     {i : Nat} {k expected : AbiKind} {v : Spec.Value .bits32}
     (atKind : ks[i]? = some k) (atValue : xs[i]? = some v)
-    (fits : k.refines expected = true) :
+    (fits : k.refines expected = true) (kept : k ≠ .erased) :
     ∃ w, ClosureApplication.project ⟨a, f, arity, ks, lanes⟩ a f arity xs.size i expected =
       .ok (.word32 w) ∧ SpecValueRel m (.word32 w) v := by
   obtain ⟨_, w, read, related⟩ := caps.slot i k v atKind atValue
   have lt := (Array.getElem?_eq_some_iff.mp atValue).1
-  refine ⟨w, ?_, related.toValueRel⟩
+  refine ⟨w, ?_, (related.kept kept).toValueRel⟩
   have same : (a == a) = true := by change (a.value == a.value) = true; simp
   simp [ClosureApplication.project, caps.size, lt, same, atKind, fits]
   rw [(Array.getElem?_eq_some_iff.mp read).2]
@@ -372,14 +372,15 @@ theorem HeapRel.take {mod : Spec.Module} {rt : Spec.Runtime .bits32} {roots}
     obtain ⟨mid, kept, dropped⟩ := transfer
     obtain ⟨first, release, retained⟩ := transfer_order live many
       (fun v mem yes => (children v mem l yes).1 rfl) kept dropped
-    obtain ⟨words, owned, size, each⟩ :=
+    obtain ⟨words, stored, owned, size, each, stands⟩ :=
       closure_words (s := s) (m := m) (a := a) (start := 0) (kinds := md.captureKinds.toList)
         (xs := xs.toList) (by simpa using view.count) (by
           intro i k v hk hv
           simpa only [Nat.zero_add] using view.slot i k v (by simpa using hk) (by simpa using hv))
     have obj : SpecObjectRel m a (.object (.heap l)) := val.toObjectRel (by simp)
     obtain ⟨u, decr, cursor, pre⟩ := rel.dec obj release
-    obtain ⟨t, held, endCursor, image⟩ := retain_many words xs.toList pre size each retained
+    obtain ⟨t, held, endCursor, image⟩ := retain_many words stored pre (size.trans stands.length_eq.symm) each
+      (foldlM_stored retains_idle stands retained)
     refine ⟨t, _, _, ?_, endCursor.trans cursor, image, caps⟩
     simp [takeClosureApplication, view.read, read, view.function, view.total, hp, nz, ne,
       owned, decr, held, bind, Except.bind, pure, Except.pure]

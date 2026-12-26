@@ -49,17 +49,40 @@ theorem SpecObjectRel.unique {w w' : Word32} (x : SpecObjectRel m w v) (y : Spec
   | tagged => cases y; rfl
   | erased => cases y; rfl
 
+private theorem mark_idle {w : Word32} {d : ClosureDescriptorTable} (fuel : Nat) (s : MemoryState) (rel : SpecObjectRel m w v)
+    (none_ : v.loc? = none) : markPersistentFuel fuel s w d = .ok s := by
+  cases rel with
+  | erased => cases fuel <;> (rw [markPersistentFuel, Word32.classify_zero]; rfl)
+  | tagged => cases fuel <;> (rw [markPersistentFuel, classify_encodeImmediate_bits32]; rfl)
+  | heap => cases none_
+
+theorem Stands.loc {x v : Spec.Value .bits32} (stands : Stands x v) (none_ : v.loc? = none) : x.loc? = none := by
+  rcases stands with rfl | ⟨rfl, _⟩
+  · exact none_
+  · rfl
+
+/-- Two words for the same field are marked in the same way. -/
+private theorem mark_same {w w' : Word32} {x x' : Spec.Value .bits32} {d : ClosureDescriptorTable} (fuel : Nat)
+    (s : MemoryState) (rel : SpecObjectRel m w x) (stands : Stands x v) (rel' : SpecObjectRel m w' x')
+    (stands' : Stands x' v) : markPersistentFuel fuel s w d = markPersistentFuel fuel s w' d := by
+  by_cases none_ : v.loc? = none
+  · rw [mark_idle fuel s rel (stands.loc none_), mark_idle fuel s rel' (stands'.loc none_)]
+  · have same : x = v := stands.resolve_right fun no => none_ no.2
+    have same' : x' = v := stands'.resolve_right fun no => none_ no.2
+    subst x x'
+    rw [SpecObjectRel.unique rel rel']
+
 /-- Offset of a child, by kind of object. -/
 def childAt : Spec.HeapObject .bits32 → Nat → Nat
   | .closure .., i => headerBytes + captureSlotBytes * i
   | _, i => headerBytes + target.semanticSlotBytes * i
 
 theorem ObjectRel.child (obj : ObjectRel tables s m a hdr c) {i : Nat} (field : c.object.fields[i]? = some v) :
-    ∃ w, s.memory.readWord32 (a.value + childAt c.object i) = .ok w ∧ SpecObjectRel m w v := by
+    ∃ w x, s.memory.readWord32 (a.value + childAt c.object i) = .ok w ∧ SpecObjectRel m w x ∧ Stands x v := by
   cases e : c.object <;> simp only [ObjectRel, e, Spec.HeapObject.fields, childAt] at obj field ⊢
   case ctor val =>
     obtain ⟨w, read, val⟩ := obj.objectFields i v field
-    refine ⟨w, ?_, val⟩
+    refine ⟨w, v, ?_, val, .inl rfl⟩
     unfold readObjectField at read
     simp only [bind, Except.bind] at read
     split at read
@@ -72,10 +95,11 @@ theorem ObjectRel.child (obj : ObjectRel tables s m a hdr c) {i : Nat} (field : 
         · cases read
       · cases read
   case closure f arity xs =>
-    obtain ⟨_, _, _, _, _, kinds, _, size, fields⟩ := obj
+    obtain ⟨_, _, _, _, _, kinds, _, _, size, fields⟩ := obj
     have lt : i < kinds.size := by rw [size]; exact (Array.getElem?_eq_some_iff.mp field).1
     obtain ⟨isObject, w, read, val⟩ := fields i _ v (Array.getElem?_eq_getElem lt) field
-    refine ⟨w, ?_, val⟩
+    obtain ⟨x, word, stands⟩ := val.stands
+    refine ⟨w, x, ?_, word, stands⟩
     unfold LinearMemory.readClosureCapture closureCaptureAddress at read
     rw [← Nat.add_assoc]
     generalize kinds[i] = k at isObject read
@@ -92,7 +116,7 @@ theorem ObjectRel.child (obj : ObjectRel tables s m a hdr c) {i : Nat} (field : 
   case array xs =>
     obtain ⟨_, _, _, _, _, _, words⟩ := obj
     obtain ⟨w, read, val⟩ := words i v field
-    exact ⟨w, by rw [← Nat.add_assoc]; exact read, val⟩
+    exact ⟨w, v, by rw [← Nat.add_assoc]; exact read, val, .inl rfl⟩
   all_goals simp at field
 
 theorem ObjectRel.childSlots (obj : ObjectRel tables s m a hdr c) (read : s.readLiveHeader a = .ok hdr) :
@@ -105,7 +129,7 @@ theorem ObjectRel.childSlots (obj : ObjectRel tables s m a hdr c) (read : s.read
     cases get
     exact ⟨_, len ▸ .words (.inl kind), fun _ _ => rfl⟩
   case closure f arity xs =>
-    obtain ⟨kind, _, _, len, _, kinds, desc, size, fields⟩ := obj
+    obtain ⟨kind, _, _, len, _, kinds, desc, _, size, fields⟩ := obj
     refine ⟨_, size ▸ .captures kinds kind desc (len.trans size.symm) fun k mem => ?_, fun _ _ => rfl⟩
     obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
     exact (fields i _ _ (Array.getElem?_eq_getElem lt) (Array.getElem?_eq_getElem (size ▸ lt))).1
@@ -188,7 +212,7 @@ theorem HeapRel.marks (depth : Nat) {fuel : Nat} (rel : HeapRel tables h s m) (c
         | zero => omega
         | succ fuel =>
           simp only [counted, Bool.false_eq_true, ↓reduceIte, ← Array.foldlM_toList] at step
-          obtain ⟨words, owned, len, children⟩ := obj.owned read
+          obtain ⟨words, stored, owned, len, children, stands, _⟩ := obj.owned read
           obtain ⟨slot, slots, slotEq⟩ := obj.childSlots read
           obtain ⟨mid, marked, cursor, next, canonical'⟩ := rel.update_with CanonicalFrom.stable canonical
             atCell alive map read (next := { cell with persistent := true, rc := 0, frozen := false })
@@ -214,23 +238,30 @@ theorem HeapRel.marks (depth : Nat) {fuel : Nat} (rel : HeapRel tables h s m) (c
               have ltWords : i < words.length := by omega
               rw [List.drop_eq_getElem_cons ltList, List.foldlM_cons] at run
               obtain ⟨_, _, _, _, objD⟩ := relG.at_live atD liveD map
-              obtain ⟨w, readW, valW⟩ := objD.child (i := i) (v := cell.object.fields[i]) (by rw [same]; exact field)
-              have wordEq : words[i] = w :=
-                SpecObjectRel.unique (children i _ _ (List.getElem?_eq_getElem ltWords) field) valW
+              obtain ⟨w, x', readW, valW, standsW⟩ := objD.child (i := i) (v := cell.object.fields[i]) (by rw [same]; exact field)
+              have ltStored : i < stored.length := by
+                rw [stands.length_eq]; exact ltList
+              have wordEq : markPersistentFuel fuel x words[i] tables.descriptors =
+                  markPersistentFuel fuel x w tables.descriptors :=
+                mark_same fuel x (children i _ _ (List.getElem?_eq_getElem ltWords)
+                  (List.getElem?_eq_getElem ltStored))
+                  (stands.get ltStored ltList) valW standsW
               cases one : Spec.persistAt depth g cell.object.fields[i] with
               | error => simp [one, bind, Except.bind] at run
               | ok g1 =>
                 simp only [Array.getElem_toList, one, bind, Except.bind] at run
-                obtain ⟨y, okY, marks, cursorY, countY, relY, canonY⟩ := ih (fuel := fuel) relG canonG valW (by omega) one
+                obtain ⟨y, okY, marks, cursorY, countY, relY, canonY⟩ := ih (fuel := fuel) relG canonG valW (by omega)
+                  (standsW.elim (fun same => by rw [same]; exact one) fun ⟨same, none_⟩ => by
+                    rw [same]; exact persistAt_idle depth _ _ _ none_ one)
                 obtain ⟨d', atD', liveD', persD'⟩ := (Spec.Marked.persist_at one).1.perm loc ⟨d, atD, liveD, persD⟩
                 obtain ⟨d2, atD2, _, objEq, _⟩ := (Spec.Marked.persist_at one).1.back loc d' atD' liveD'
                 cases atD.symm.trans atD2
                 refine ⟨w, y, ⟨?_, marks⟩, g1, run, by omega, relY, canonY, cursorY.trans cursorG,
                   ⟨d', atD', liveD', persD', objEq.trans same⟩, ?_⟩
                 · rw [slotEq i lt, ← same]; exact readW
-                · rw [fold, List.drop_eq_getElem_cons ltWords, List.foldlM_cons, wordEq]
-                  show (markPersistentFuel fuel x w tables.descriptors >>= _) = _
-                  rw [okY]
+                · rw [fold, List.drop_eq_getElem_cons ltWords, List.foldlM_cons]
+                  show (markPersistentFuel fuel x words[i] tables.descriptors >>= _) = _
+                  rw [wordEq, okY]
                   rfl)
           obtain ⟨g, run, count, relG, canonG, cursorG, _, fold⟩ := last
           rw [List.drop_eq_nil_of_le (by simp)] at run
