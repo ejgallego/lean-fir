@@ -324,7 +324,8 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
     {a : Word32} {tail : List Wasm.Value}
     (shape : f.body = [.localGet objectParam, .i32Const .uint32 1, .i32And,
       .ifElse (checkedImmediateBody check) (heapBody amount check)])
-    (signature : f.params = #[(objectParam, .tobject)] ∧ f.results = #[] ∧ f.locals = #[(oldCountLocal, .uint32)])
+    (signature : f.params = #[(objectParam, .tobject)] ∧ f.results = #[] ∧
+      f.locals.toList.map (fun x => (x.1, x.2.valueType)) = [(oldCountLocal, .i32)])
     (adapted : FirTalos.function sm f = .ok tf)
     (notImport : module.imports[idx]? = none)
     (found : module.funcs[idx - module.imports.length]? = some tf)
@@ -335,13 +336,18 @@ theorem body_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {id
       (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   obtain ⟨p, r, l⟩ := signature
+  obtain ⟨kind, l, i32⟩ : ∃ kind, f.locals = #[(oldCountLocal, kind)] ∧ kind.valueType = .i32 := by
+    obtain ⟨⟨v, kind⟩, one, eq⟩ := List.map_eq_singleton_iff.mp l
+    obtain ⟨rfl, i32⟩ := Prod.mk.inj eq
+    exact ⟨kind, Array.toList_inj.mp one, i32⟩
   have body : tf.body = program amount check ++ FirTalos.functionTerminal sm f := by
     refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
     rw [shape]
-    exact body_adapted (by rw [p, l]; decide) (by rw [p, l]; decide)
+    exact body_adapted (by rw [p, l]; rfl) (by rw [p, l]; rfl)
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
   have params : tf.params.length = 1 := by rw [paramsEq, p]; rfl
-  have locals_ : tf.locals.map Wasm.ValueType.zero = [.i32 0] := by rw [localsEq, l]; rfl
+  have locals_ : tf.locals.map Wasm.ValueType.zero = [.i32 0] := by
+    rw [localsEq, l]; simp [FirTalos.abiKind, i32, FirTalos.valueType, Wasm.ValueType.zero]
   have results : tf.results.length = 0 := by rw [resultsEq, r]; rfl
   have word : (UInt32.ofNat a.value).toNat = a.value :=
     UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
@@ -437,6 +443,23 @@ theorem increment_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function
       (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
   cases emitted
   exact body_runs rfl ⟨rfl, rfl, rfl⟩ adapted notImport found memory canonical run
+
+/-- The same for a copy of the function in which the scratch local has another kind of the same machine type. -/
+theorem increment_copy_runs {sm : Fir.Wasm.Module} {f e : Function} {tf : Wasm.Function} {idx ordinal : Nat}
+    {s t : MemoryState} {a : Word32} {tail : List Wasm.Value}
+    (emitted : Fir.Wasm.Emit.ResidentReferenceCount.incrementFunction ordinal amount check = .ok f)
+    (params : e.params = f.params) (results : e.results = f.results)
+    (locals_ : e.locals.toList.map (fun x => (x.1, x.2.valueType)) = f.locals.toList.map fun x => (x.1, x.2.valueType)) (body : e.body = f.body)
+    (adapted : FirTalos.function sm e = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf)
+    (memory : ResidentMemoryRel s st.mem)
+    (canonical : ∀ hdr, s.readLiveHeader a = .ok hdr → hdr.ExactWords s.memory a)
+    (run : incrementReference s a amount check = .ok t) :
+    Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: tail)
+      (fun final values => values = tail ∧ ∃ mem, final = { st with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail st.mem mem) := by
+  cases emitted
+  exact body_runs body ⟨params, results, locals_⟩ adapted notImport found memory canonical run
 
 /-- `fir_inc_once`, which the array helpers call. -/
 abbrev once : Function := incrementOnceFunction

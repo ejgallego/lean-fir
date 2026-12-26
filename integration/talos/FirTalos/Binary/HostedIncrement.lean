@@ -1,3 +1,4 @@
+import FirTalos.Binary.HelperStays
 import FirTalos.Binary.HostedWrite
 import FirTalos.Binary.LinkerIncrement
 
@@ -184,16 +185,16 @@ theorem mutates_increment {amount : Nat} {check : Bool} : Mutates start (.inc am
     cases wrote'.symm.trans again
     exact ⟨one, two, shares, valid⟩
 
-theorem operation_increment_linked {ordinal amount : Nat} {check : Bool} {sm : Fir.Wasm.Module} {f' : Fir.Wasm.Function}
+theorem operation_increment_copy {ordinal amount : Nat} {check : Bool} {sm : Fir.Wasm.Module} {f' e : Fir.Wasm.Function}
     (writing : Writing R ends start g) (closed : n.imports = []) (emitted : Emitted n)
     (function : Fir.Wasm.Emit.ResidentReferenceCount.incrementFunction ordinal amount check = .ok f')
-    (adapted : FirTalos.function sm f' = .ok gf) (found : n.funcs[i]? = some gf) (imported : m.imports[k]? = some imp)
+    (same : FirTalos.Binary.HelperStays.Same f' e) (adapted : FirTalos.function sm e = .ok gf) (found : n.funcs[i]? = some gf) (imported : m.imports[k]? = some imp)
     (host : env.funcs[k]? = some (CallGuard.strict.wrap (.inc amount check) (incrementFn amount check))) :
     Operation m n env R view full ends z k [.call i] := by
   refine operation_write_exact mutates_increment writing ?_ closed emitted found imported host ?_
   · rintro tables h am a _ ⟨w, v, h', rfl, val, step⟩
     exact ⟨w, [], rfl, retains_live val step⟩
-  · intro a b w rest vs tail t same exact_ ran
+  · intro a b w rest vs tail t rel exact_ ran
     cases rest with
     | cons x rest => simp [incrementFn, incrementStep, objectArg, trap] at ran
     | nil =>
@@ -204,9 +205,17 @@ theorem operation_increment_linked {ordinal amount : Nat} {check : Bool} {sm : F
           injection ran with e₁ e₂
           exact ⟨by simpa [replaceHeap, clearFailure] using congrArg (·.host.runtime.heap) e₂, e₁.symm⟩
         obtain ⟨rfl, rfl⟩ := eq
-        have runs := ResidentIncrement.increment_runs (env := {}) (tail := tail) (idx := i) function adapted (by rw [closed]; rfl)
-          (by rw [closed]; exact found) same exact_ wrote
+        have runs := ResidentIncrement.increment_copy_runs (env := {}) (tail := tail) (idx := i) function same.params same.results same.locals same.body adapted (by rw [closed]; rfl)
+          (by rw [closed]; exact found) rel exact_ wrote
         simpa [objectArg] using runs
       · cases ran
+
+theorem operation_increment_linked {ordinal amount : Nat} {check : Bool} {sm : Fir.Wasm.Module} {f' : Fir.Wasm.Function}
+    (writing : Writing R ends start g) (closed : n.imports = []) (emitted : Emitted n)
+    (function : Fir.Wasm.Emit.ResidentReferenceCount.incrementFunction ordinal amount check = .ok f')
+    (adapted : FirTalos.function sm f' = .ok gf) (found : n.funcs[i]? = some gf) (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.inc amount check) (incrementFn amount check))) :
+    Operation m n env R view full ends z k [.call i] :=
+  operation_increment_copy writing closed emitted function (.refl _) adapted found imported host
 
 end FirTalos.Linking
