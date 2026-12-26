@@ -139,3 +139,173 @@ theorem compiled_routed {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {a
     rcases mem with rfl | rfl | rfl | rfl <;> helper
 
 end FirTalos.Linker
+
+namespace FirTalos.Routed
+
+open Lean Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
+open FirTalos.Binary.HelperExports FirTalos.Linker FirTalos.ExportRoutingRefinement
+open FirTalos.Linking (RuntimeOnly)
+open private routeOne freshEvaluator freshEvaluator_not_used from Fir.Wasm.Emit.CachedExport
+open private one_internal from FirTalos.ExportRoutingRefinementRoute
+open private validated_function_no_y noSelf_list from FirTalos.ExportRoutingRefinementFresh
+open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
+
+/-! ### The rows of a routed module -/
+
+/-- A request changes nothing or installs one cache read. -/
+theorem routeOne_cases {n out : M} {name : Name} (ok : routeOne n name = .ok out) :
+    out = n ∨ ∃ i s, i < n.functions.size ∧ out = replace n i s := by
+  cases init : n.initializers.findIdx? (· == name) with
+  | none =>
+    left
+    simp [routeOne, init, pure, Except.pure] at ok
+    exact ok.symm
+  | some slot =>
+    cases found : n.functions.findIdx? (·.name == name) with
+    | none =>
+      left
+      simp [routeOne, init, found, pure, Except.pure] at ok
+      exact ok.symm
+    | some i =>
+      obtain ⟨kind, _, _, outEq⟩ := one_internal init found ok
+      have e := outEq 0 0
+      split at e
+      · exact .inl e
+      · exact .inr ⟨i, _, (selected found).1, e⟩
+
+/-- What holds of a module and is kept by the installation of a cache read holds after routing. -/
+theorem route_induction {P : M → Prop} {m out : M} {names : Array Name} (h0 : P m)
+    (step : ∀ n i s, P n → i < n.functions.size → P (replace n i s)) (ok : route m names = .ok out) :
+    P out := by
+  rw [route, ← Array.foldlM_toList] at ok
+  generalize names.toList = l at ok
+  induction l generalizing m with
+  | nil => cases ok; exact h0
+  | cons x xs ih =>
+    rw [List.foldlM_cons] at ok
+    obtain ⟨mid, first, rest⟩ := Renaming.ok_bind ok
+    refine ih ?_ rest
+    rcases routeOne_cases first with rfl | ⟨i, s, hi, rfl⟩
+    · exact h0
+    · exact step _ i s h0 hi
+
+/-- The three kinds of rows of a routed module over the module `b`: a function of `b`, a cache
+read, or a function of `b` under a name that `b` does not declare. -/
+inductive Kind (b : M) (g : Function) : Prop
+  | base (mem : g ∈ b.functions)
+  | load (name : Name) (slot : Nat) (kind : AbiKind) (e : Name) (body : g.body = loadBody name slot kind e)
+  | evaluator (f : Function) (mem : f ∈ b.functions) (y : Name)
+      (fresh : y ∉ (b.functions.map (·.name) ++ b.imports.filterMap (·.declaration?)).toList)
+      (eq : g = { f with name := y })
+
+/-- The invariant of the routing fold. -/
+structure Rows (b n : M) : Prop where
+  ext : Extends b n
+  kind : ∀ g ∈ n.functions, Kind b g
+  names : ∀ g ∈ n.functions, ¬Helper g.name
+
+variable {b n : M}
+
+theorem Rows.install (R : Rows b n) {i : Nat} (s : Slot) (hi : i < n.functions.size) :
+    Rows b (replace n i s) := by
+  have memF : n.functions[i]! ∈ n.functions := by rw [atBang hi]; exact Array.getElem_mem hi
+  have mem : ∀ g ∈ (replace n i s).functions, g ∈ n.functions ∨
+      g = { n.functions[i]! with locals := #[], body := loadBody s.name s.slot s.kind (freshEvaluator n s.name) } ∨
+      g = { n.functions[i]! with name := freshEvaluator n s.name } := by
+    intro g h
+    unfold ExportRoutingRefinement.replace at h
+    rcases Array.mem_push.mp h with h | h
+    · rw [Array.set!_eq_setIfInBounds] at h
+      rcases Array.mem_or_eq_of_mem_setIfInBounds h with h | h
+      · exact .inl h
+      · exact .inr (.inl h)
+    · exact .inr (.inr h)
+  have fresh : freshEvaluator n s.name ∉
+      (b.functions.map (·.name) ++ b.imports.filterMap (·.declaration?)).toList := by
+    intro h
+    rw [Array.mem_toList_iff, Array.mem_append] at h
+    apply freshEvaluator_not_used n s.name
+    rw [Array.mem_append]
+    rcases h with h | h
+    · left
+      obtain ⟨f, fm, fe⟩ := Array.mem_map.mp h
+      obtain ⟨j, lt, rfl⟩ := Array.mem_iff_getElem.mp fm
+      have lt' : j < n.functions.size := Nat.lt_of_lt_of_le lt R.ext.size
+      refine Array.mem_map.mpr ⟨n.functions[j]!, ?_, ?_⟩
+      · rw [atBang lt']; exact Array.getElem_mem lt'
+      · rw [R.ext.names j lt, atBang lt]; exact fe
+    · right; rw [R.ext.imports]; exact h
+  refine ⟨R.ext.trans (replace_extends n i s), fun g h => ?_, fun g h => ?_⟩
+  · rcases mem g h with h | rfl | rfl
+    · exact R.kind g h
+    · exact .load _ _ _ _ rfl
+    · cases R.kind _ memF with
+      | base m0 => exact .evaluator _ m0 _ fresh rfl
+      | load name slot kind e body => exact .load name slot kind e body
+      | evaluator f m0 y _ eq => exact .evaluator f m0 _ fresh (by rw [eq])
+  · rcases mem g h with h | rfl | rfl
+    · exact R.names g h
+    · exact R.names n.functions[i]! memF
+    · exact fresh_not_helper n s.name
+
+/-- Routing keeps the invariant. -/
+theorem Rows.route {out : M} {names : Array Name} (R : Rows b n) (ok : route n names = .ok out) : Rows b out :=
+  route_induction R (fun _ _ s h hi => h.install s hi) ok
+
+theorem Rows.free (R : Rows b n) : ∀ g ∈ n.functions, Free g.name :=
+  fun g h => free_of_not_helper (R.names g h)
+
+theorem Rows.runtimeOnly (R : Rows b n) (rt : RuntimeOnly b) : RuntimeOnly n := by
+  intro i h; rw [R.ext.imports] at h; exact rt i h
+
+theorem Rows.emitted (R : Rows b n) (base : ∀ f ∈ b.functions, emitted f.body = true) :
+    ∀ g ∈ n.functions, emitted g.body = true := by
+  intro g h
+  cases R.kind g h with
+  | base m0 => exact base g m0
+  | load name slot kind e body => rw [body]; simp [loadBody, Linker.emitted, Linker.emittedOne]
+  | evaluator f m0 y _ eq => rw [eq]; exact base f m0
+
+theorem Rows.stable (R : Rows b n) (valid : validateModule b = .ok ()) (base : ∀ f ∈ b.functions, TailStable f) :
+    ∀ g ∈ n.functions, TailStable g := by
+  intro g h
+  cases R.kind g h with
+  | base m0 => exact base g m0
+  | load name slot kind e body =>
+    unfold TailStable
+    rw [body]
+    simp [containsDirectSelfTailCall, instructionContainsDirectSelfTailCall, loadBody]
+  | evaluator f m0 y fresh eq =>
+    rw [eq]
+    exact noSelf_list { f with name := y } f.body
+      (validated_function_no_y b f y valid (by simpa using m0) fresh)
+
+theorem Rows.unchanged (R : Rows b n)
+    (base : ∀ f ∈ b.functions, ResidentRelease.specializeCheckedDecrementFunction f = f) :
+    ∀ g ∈ n.functions, ResidentRelease.specializeCheckedDecrementFunction g = g := by
+  intro g h
+  cases R.kind g h with
+  | base m0 => exact base g m0
+  | load name slot kind e body =>
+    refine specializeCheckedDecrementFunction_of_noCheckedDec g ?_
+    rw [body]
+    simp [loadBody, NoCheckedDec, NoCheckedDecInst]
+  | evaluator f m0 y _ eq =>
+    rw [eq]
+    have old := base f m0
+    cases f
+    simp only [ResidentRelease.specializeCheckedDecrementFunction, Function.mk.injEq, true_and] at old ⊢
+    exact old
+
+/-- The rows of the routed prepared module. -/
+theorem prepared_rows {m R : M} {names : Array Name}
+    (ok : route (BinaryNames.prepare m) names = .ok R) : Rows (BinaryNames.prepare m) R := by
+  refine Rows.route ⟨.refl _, fun g h => .base h, fun g h => ?_⟩ ok
+  have named : g.name ∈ (BinaryNames.prepare m).functions.toList.map Function.name :=
+    List.mem_map.mpr ⟨g, by simpa using h, rfl⟩
+  rw [BinaryNames.prepare_definitions] at named
+  obtain ⟨y, _, eq⟩ := List.mem_map.mp named
+  rw [← eq]
+  exact FirTalos.Binary.CompiledEntry.binaryName_not_helper y
+
+end FirTalos.Routed
