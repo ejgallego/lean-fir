@@ -1,5 +1,6 @@
 import FirTalos.ConcreteReuse
 import Fir.Compiler.ReuseBoundary
+import Fir.Compiler.HeapClosureSteps
 
 /-!
 # The choice of the host functions
@@ -12,6 +13,11 @@ call, so it holds for every guard.
 The linking theorem uses the guard that accepts nothing else. A proof about
 an emitted helper then knows that the argument is a live object. Without this,
 the bytes of a released block could pass for one.
+
+A test of a closure needs a live source closure and the tables of the module.
+A projection comes after a successful test. That test has taken the captures
+and may have released the closure, so the projection is justified by the
+application in progress and the captures it holds, not by a live cell.
 -/
 
 set_option autoImplicit false
@@ -66,6 +72,12 @@ def Fine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap) (store 
   | .box kind _ => ∃ c x, args = [physicalOfLane c.toLaneValue] ∧ SpecValueRel am c (.scalar x) ∧ kind = (scalarKind x.type).abiKind
   | .cacheSet _ kind => store.host.closureDescriptors = tables.descriptors ∧ ∃ c v h', args = [physicalOfLane c.toLaneValue] ∧
       SpecValueRel am c v ∧ Spec.persistAt h.size h v = .ok h' ∧ (kind.isObjectLike = true → ∀ x, v ≠ .scalar x)
+  | .closureMatches _ _ _ => store.host.closureDispatch = tables.dispatch ∧
+      store.host.closureDescriptors = tables.descriptors ∧ ∃ w l c f arity captures, args = [objectArg w] ∧
+      SpecValueRel am (.word32 w) (.object (.heap l)) ∧ Spec.live h l = .ok c ∧ c.object = .closure f arity captures
+  | .closureProj fn arity fixed i kind => ∃ app xs lane, store.host.closureApplication? = some app ∧
+      args = [objectArg app.object] ∧ Captures am app.captureKinds xs app.captures ∧
+      app.project app.object fn arity fixed i kind = .ok lane
   | _ => True
 
 /-- A source heap that is related to the store justifies the call. -/
@@ -254,6 +266,28 @@ theorem wrap_cacheSet {name : Lean.Name} {kind : AbiKind} (fine : Fine tables h 
     (hosting.wrap (.cacheSet name kind) f).invoke store args = f.invoke store args :=
   wrap_invoke (op := .cacheSet name kind) rel fine
 
+/-- A test of a live source closure against one candidate is not refused, whether it matches or not. -/
+theorem wrap_closureMatches {fn f' : Lean.Name} {arity arity' fixed : Nat} {l : Spec.Location} {c : Spec.HeapCell .bits32}
+    {captures : Array (Spec.Value .bits32)}
+    (dispatch : store.host.closureDispatch = tables.dispatch)
+    (descriptors : store.host.closureDescriptors = tables.descriptors)
+    (val : SpecValueRel am (.word32 w) (.object (.heap l)))
+    (live : Spec.live h l = .ok c) (shape : c.object = .closure f' arity' captures) :
+    (hosting.wrap (.closureMatches fn arity fixed) f).invoke store [objectArg w] = f.invoke store [objectArg w] :=
+  wrap_invoke (op := .closureMatches fn arity fixed) rel
+    ⟨dispatch, descriptors, w, l, c, f', arity', captures, rfl, val, live, shape⟩
+
+/-- A projection from the application in progress is not refused. The closure itself need not be live any more: the
+match has taken its captures, and they are what the source still holds. -/
+theorem wrap_closureProj {fn : Lean.Name} {arity fixed i : Nat} {kind : AbiKind} {app : ClosureApplication}
+    {xs : Array (Spec.Value .bits32)} {lane : LaneValue}
+    (current : store.host.closureApplication? = some app)
+    (held : Captures am app.captureKinds xs app.captures)
+    (read : app.project app.object fn arity fixed i kind = .ok lane) :
+    (hosting.wrap (.closureProj fn arity fixed i kind) f).invoke store [objectArg app.object] =
+      f.invoke store [objectArg app.object] :=
+  wrap_invoke (op := .closureProj fn arity fixed i kind) rel ⟨app, xs, lane, current, rfl, held, read⟩
+
 /-- The operations without a condition on their arguments. -/
 def quiet : RuntimeOp → Bool
   | .literal .. | .allocCtor .. => true
@@ -281,6 +315,24 @@ theorem justified_of_returns {values : List Wasm.Value} {out : Wasm.Store Host}
     Justified op store args ∧ f.invoke store args = .Return values out := by
   obtain ⟨ok, ran⟩ := wrap_returns ran
   exact ⟨of_decide_eq_true ok, ran⟩
+
+/-- A justified test of a closure has a live source closure behind its argument, with the tables of the store. -/
+theorem _root_.FirTalos.Concrete.Justified.closure {fn : Lean.Name} {arity fixed : Nat}
+    (ok : Justified (.closureMatches fn arity fixed) store args) :
+    ∃ tables h am, MemRel true tables h store.host.runtime.heap am ∧
+      store.host.closureDispatch = tables.dispatch ∧ store.host.closureDescriptors = tables.descriptors ∧
+      ∃ w l c, args = [objectArg w] ∧ SpecValueRel am (.word32 w) (.object (.heap l)) ∧ Spec.live h l = .ok c ∧
+        ∃ f arity captures, c.object = .closure f arity captures := by
+  obtain ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape⟩ := ok
+  exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
+
+/-- A justified projection reads the application in progress, at its own object. -/
+theorem _root_.FirTalos.Concrete.Justified.projection {fn : Lean.Name} {arity fixed i : Nat} {kind : AbiKind}
+    (ok : Justified (.closureProj fn arity fixed i kind) store args) :
+    ∃ app lane, store.host.closureApplication? = some app ∧ args = [objectArg app.object] ∧
+      app.project app.object fn arity fixed i kind = .ok lane := by
+  obtain ⟨_, _, _, _, app, _, lane, current, eq, _, read⟩ := ok
+  exact ⟨app, lane, current, eq, read⟩
 
 end Hosting
 

@@ -9,7 +9,8 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
 `CallGuard.strict.wrap`, covering:
 
 1. **Positive pointwise `HostedStoreRel` transport theorems** (Sections 1–3):
-   - `ClosureFine` / `ClosureJustified`: the missing `Hosting.Fine` clause
+   - `ClosureFine` / `ClosureJustified`: the `Hosting.Fine` clause (now part of
+     `Hosting.Fine`, see `closureJustified_iff`)
      requiring a live source closure in a `MemRel`-related heap with matching
      dispatch/descriptor tables, plus `liveClosure_mirrors` transporting
      `readClosureMetadata` across `StoreView` / `Mirrors`.
@@ -41,13 +42,15 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
 
 2. **Exact formal obstructions on `bc9f93538`** (Section 4), proving why
    unconditional `Operation` for `.closureMatches` on `HostedStoreRel` under
-   `CallGuard.strict.wrap` fails today without four specific fixes:
-   - **Obstruction 1 (`hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation`):**
-     `Hosting.Fine _ _ _ _ _ (.closureMatches ..) = True`, so `CallGuard.strict`
-     accepts calls pointing at the free-list link word of a released block
+   `CallGuard.strict.wrap` failed without four specific fixes, of which the first is made:
+   - **Obstruction 1, closed (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`):**
+     `Hosting.Fine` was `True` on `.closureMatches`, so `CallGuard.strict`
+     accepted a call pointing at the free-list link word of a released block
      (`66600 = 66568 + 32`), where the host sees a fake closure header and
      returns `0` (mismatch) while `b.mem` holds the free-list link `0` and
-     the emitted helper traps (`.unreachable`).
+     the emitted helper traps (`.unreachable`). `Hosting.Fine` now asks for a
+     live source closure, and the control shows that the strict guard refuses
+     this call.
    - **Obstruction 2 (`hostedStoreRel_closureMatches_dirtyGlobal_traps`):**
      `HostedStoreRel` does not track `b.globals[objGlobal]? = some (.i32 0)`;
      on a live persistent matching closure with `b.globals[objGlobal]? = some (.i32 1)`,
@@ -107,9 +110,9 @@ open private closureHeader_facts closureMetadata_facts wp_weaken wp_closureHeapB
 
 /-! ## 1. Missing `Hosting.Fine` / `HostedStoreRel` invariants and live-closure transport -/
 
-/-- Exact missing `Hosting.Fine` clause for `.closureMatches fn arity fixed`:
+/-- The clause of `Hosting.Fine` for `.closureMatches fn arity fixed`, as this file first stated it:
 the argument is a live heap closure in the related source heap, and the host
-tables agree with `tables`. -/
+tables agree with `tables`. `closureJustified_iff` relates it to `Hosting.Fine`. -/
 def ClosureFine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap)
     (store : Store Host) (args : List Value) : Prop :=
   store.host.closureDispatch = tables.dispatch ∧
@@ -126,6 +129,23 @@ def ClosureJustified (store : Store Host) (args : List Value) : Prop :=
   ∃ tables h am,
     MemRel true tables h store.host.runtime.heap am ∧
     ClosureFine tables h am store args
+
+/-- `Hosting.Fine` now has this clause, so the two notions of a justified test agree. -/
+theorem closureJustified_iff {store : Store Host} {args : List Value} {fn : Lean.Name} {arity fixed : Nat} :
+    Justified (.closureMatches fn arity fixed) store args ↔ ClosureJustified store args := by
+  constructor
+  · rintro ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape⟩
+    exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
+  · rintro ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
+    exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape⟩
+
+/-- A test that returns under the strict guard had a live source closure behind its argument. This gives the premise
+`live` of the transport theorems below from the call itself. -/
+theorem closureJustified_of_strict_return {fn : Lean.Name} {arity fixed : Nat} {f : HostFn Host}
+    {a a' : Store Host} {args vs : List Value}
+    (ran : (CallGuard.strict.wrap (.closureMatches fn arity fixed) f).invoke a args = .Return vs a') :
+    ClosureJustified a args :=
+  closureJustified_iff.mp (strict_return ran).1
 
 /-- Exact missing closure-application globals invariant needed on `HostedStoreRel`
 for `takeClosureApplicationFunction` to succeed without trapping or clobbering
@@ -1897,16 +1917,15 @@ private theorem linearMemory_readUInt32_of_leBytes {m : LinearMemory} {addr : Na
   simp only [UInt32.toNat_add, UInt32.toNat_mul, UInt32.toNat_ofNat, hB0, hB1, hB2, hB3]
   omega
 
-/-- **Obstruction 1 (`Hosting.Fine` gap):** Because `Hosting.Fine _ _ _ _ _ (.closureMatches ..) = True`,
-there exist concrete stores `(a, b)` satisfying `HostedStoreRel` (with one
-released block `⟨66568, 72⟩` and a fake live closure header planted at the
-free-list link address `66600 = 66568 + 32` in `a`) such that:
-1. `Justified (.closureMatches `f 2 1) a [.i32 66600]` holds,
-2. `(CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke a [.i32 66600]`
-   returns `.Return [.i32 0] (clearFailure a)` (even on a MISMATCH!),
-3. Yet `b.mem.read32 66600 = 0 ≠ ObjectKind.closure.code`, so emitted
-   `closureMatchFunction` traps on `.unreachable` instead of returning `0`. -/
-theorem hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation :
+/-- **Control for the clause of `Hosting.Fine` on `.closureMatches`.** Before that clause the strict guard accepted
+this call. The stores `(a, b)` satisfy `HostedStoreRel`, with one released block `⟨66568, 72⟩` and the header of a live
+closure planted in `a` at the free-list link address `66600 = 66568 + 32`:
+1. No related source heap justifies `.closureMatches `f 2 1` on `[.i32 66600]`: a live source closure at `66600`
+   would overlap the released block.
+2. So the strict guard refuses the call.
+3. The host function alone would return a mismatch, `[.i32 0]`, while `b.mem.read32 66600 = 0` is not the code of
+   a closure and the emitted helper would trap. The guard is what keeps the two sides together here. -/
+theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
     let dispatch : ClosureDispatchTable := #[`g, `f]
     let descriptors : ClosureDescriptorTable := #[#[.uint32]]
     let T : Table :=
@@ -1918,9 +1937,10 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation :
     ∃ (a : Store Host) (b : Store Unit),
       HostedStoreRel ({ funcs := [] } : Wasm.Module) T 66568 0 0 dispatch descriptors
         (fun _ _ => True) a b ∧
-      Justified (.closureMatches `f 2 1) a [.i32 66600] ∧
-      (CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke
-        a [.i32 66600] = .Return [.i32 0] (clearFailure a) ∧
+      ¬ Justified (.closureMatches `f 2 1) a [.i32 66600] ∧
+      (∃ msg, (CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke
+        a [.i32 66600] = .Trap (refused a) msg) ∧
+      (closureMatchesFn `f 2 1).invoke a [.i32 66600] = .Return [.i32 0] (clearFailure a) ∧
       b.mem.read32 (UInt32.ofNat 66600) ≠ ObjectKind.closure.code := by
   let dispatch : ClosureDispatchTable := #[`g, `f]
   let descriptors : ClosureDescriptorTable := #[#[.uint32]]
@@ -2126,34 +2146,6 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation :
     descriptorsEq := rfl
     noFailure := rfl
   }
-  have hJust : Justified (.closureMatches `f 2 1) a [.i32 66600] := by
-    let tables : ClosureTables := { dispatch := dispatch, descriptors := descriptors }
-    refine ⟨tables, #[], AddrMap.empty, ⟨?_, ?_⟩, trivial⟩
-    · exact {
-        frontier := hAFront
-        cursorPos := by simp only [a, aHeap]; omega
-        domainBound := fun _ _ h => by simp [AddrMap.empty] at h
-        live := fun _ _ h => by simp at h
-        disjoint := fun _ _ _ _ _ _ _ _ _ h => by simp at h
-      }
-    · refine ⟨?_, ?_⟩
-      · exact {
-          fits := fun r hr => by
-            simp only [a, aHeap, List.mem_singleton] at hr; subst hr
-            exact ⟨by
-                unfold Word32.classify
-                rw [hBlkAddr]
-                rw [ite_eq_right (by omega), ite_eq_right (by omega),
-                  ite_eq_left (by show 66568 % 8 = 0; omega)],
-              by rw [hBlkAddr]; simp only [blk, a, aHeap]; omega,
-              by simp only [blk, headerBytes]; omega⟩
-          apart := List.Pairwise.cons (by simp) .nil
-          live := fun _ _ _ _ _ _ h => by simp at h
-        }
-      · exact {
-          cursor := Nat.zero_le _
-          header := fun _ _ _ _ h => by simp at h
-        }
   have hReadA : ∀ off w,
       (off = 0 ∧ w = ObjectKind.closure.code) ∨
       (off = 4 ∧ w = liveFlag) ∨
@@ -2208,13 +2200,30 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation :
     rw [show decide (66600 + (40 : UInt32).toNat ≤ 2 * 65536) = true from
       decide_eq_true (by simp only [UInt32.toNat_ofNat]; omega)]
     rfl
-  have hInvoke : (CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke
-      a [.i32 66600] = .Return [.i32 0] (clearFailure a) := by
-    have hWrap : (CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke
-        a [.i32 66600] = (closureMatchesFn `f 2 1).invoke a [.i32 66600] := by
-      classical
-      simp only [CallGuard.wrap, CallGuard.strict, hJust, decide_eq_true_eq, ↓reduceIte]
-    rw [hWrap]
+  have hNot : ¬ Justified (.closureMatches `f 2 1) a [.i32 66600] := by
+    rintro ⟨tables, h, am, ⟨_, free⟩, _, _, w, l, c, _, _, _, eq, val, live, _⟩
+    obtain ⟨cell, alive⟩ := Spec.live_ok live
+    have mapped : am l = some w := by
+      cases val with
+      | heap _ _ mapped _ => exact mapped
+    obtain ⟨v, lt⟩ := w
+    have vEq : v = 66600 := by
+      have word : (66600 : UInt32) = UInt32.ofNat v := by
+        simpa [objectArg] using eq
+      have nat := congrArg UInt32.toNat word
+      rw [UInt32.toNat_ofNat_of_lt' lt] at nat
+      exact nat.symm
+    subst vEq
+    have apart := free.blocks.live blk (List.mem_cons_self ..) l c _ _ cell alive mapped hLive66600
+    rcases apart with left | right
+    · simp [blk] at left
+    · simp [hBlkAddr] at right
+  have hRefused : ∃ msg, (CallGuard.strict.wrap (.closureMatches `f 2 1) (closureMatchesFn `f 2 1)).invoke
+      a [.i32 66600] = .Trap (refused a) msg := by
+    classical
+    simp only [CallGuard.wrap, CallGuard.strict, hNot, decide_false, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨_, rfl⟩
+  have hInvoke : (closureMatchesFn `f 2 1).invoke a [.i32 66600] = .Return [.i32 0] (clearFailure a) := by
     change closureMatchesStep `f 2 1 a [.i32 66600] = .Return [.i32 0] (clearFailure a)
     have hHdr66600 : readClosureHeader aHeap (Word32.ofUInt32 66600) = .ok {
         kind := .closure, persistent := false, live := true, refCount := 1,
@@ -2239,7 +2248,7 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation :
       hBRead32_zero 66600 (by unfold UInt32.size; omega) fun k hk1 hk2 => by
         simp only [b, wasmByte, sharedByte, wasmPageBytes]; repeat' (first | rw [ite_eq_left (by omega)] | rw [ite_eq_right (by omega)])
     rw [hZ]; decide
-  exact ⟨a, b, hRel, hJust, hInvoke, hWasmZero⟩
+  exact ⟨a, b, hRel, hNot, hRefused, hInvoke, hWasmZero⟩
 
 /-- **Obstruction 2 (missing `objGlobal = 0` invariant in `HostedStoreRel`):**
 Even for a live, persistent, matching closure (zero released blocks!),
@@ -3314,9 +3323,9 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
   let aMatch : Store Host :=
     { a with host := { a.host with closureApplication? := some app } }
   have hJustHostingMatch : Justified (.closureMatches `f 1 0) a [.i32 66568] :=
-    ⟨tables, hSpec, am, hMemRel, trivial⟩
+    closureJustified_iff.mpr hJust
   have hJustHostingMis : Justified (.closureMatches `f 2 0) a [.i32 66568] :=
-    ⟨tables, hSpec, am, hMemRel, trivial⟩
+    closureJustified_iff.mpr hJust
   have hRanMatch : (CallGuard.strict.wrap (.closureMatches `f 1 0)
       (closureMatchesFn `f 1 0)).invoke a [.i32 66568] = .Return [.i32 1] aMatch := by
     simp only [CallGuard.wrap, CallGuard.strict, hJustHostingMatch, decide_eq_true_eq, ↓reduceIte]
