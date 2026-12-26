@@ -51,7 +51,7 @@ def report : IO Unit := do
         state := { mem := { memory := Array.replicate base 0, heapCursor := base }, caches := [] }
         world := 0
       }
-      match Wasm.run 50000 d exp (binaryInitialStore d init) (binaryEntryArgs init) {} with
+      match Wasm.run 50000 d exp (binaryInitialStore d (binarySlots art) init) (binaryEntryArgs init) {} with
       | .Trap last msg =>
         let frontier := readFrontier d last 0
         let beh := match trappedBehavior d init 1 last with

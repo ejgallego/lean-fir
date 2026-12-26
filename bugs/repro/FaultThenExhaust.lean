@@ -43,7 +43,7 @@ def report : IO Unit := do
   | .ok art =>
     match typedBinaryBackend.lookupExport art `entry, decodeWasmModule art.bytes with
     | some (i, _), .ok d =>
-      let st := binaryInitialStore d start
+      let st := binaryInitialStore d (binarySlots art) start
       for fuel in [500, 1000, 2000, 4000] do
         match Wasm.run fuel d i st (binaryEntryArgs start) {} with
         | .OutOfFuel => IO.println s!"target, fuel {fuel}: still running"

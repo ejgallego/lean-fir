@@ -90,7 +90,7 @@ def report : IO Unit := do
     | some (i, _), .ok d =>
       let base := linkedReportFinish art.linked
       for b in [(0 : UInt8), 1] do
-        match Wasm.run 4000 d i (binaryInitialStore d (start base b)) (binaryEntryArgs (start base b)) {} with
+        match Wasm.run 4000 d i (binaryInitialStore d (binarySlots art) (start base b)) (binaryEntryArgs (start base b)) {} with
         | .OutOfFuel => IO.println s!"low bytes {b}: still running"
         | .Trap last e => IO.println s!"low bytes {b}: trap {e}; read as {match trappedBehavior d (start base b) 1 last with | .exhausted .. => "exhausted" | .goesWrong _ => "goes wrong" | _ => "other"}"
         | .Success vs _ => IO.println s!"low bytes {b}: returns {repr vs}"

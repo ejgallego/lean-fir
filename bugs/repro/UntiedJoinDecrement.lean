@@ -37,7 +37,7 @@ def target (p : ImpureProgram) : String :=
   match typedBinaryBackend.compile p #[`f] with
   | .error _ => "not compiled"
   | .ok art => match typedBinaryBackend.lookupExport art `f, decodeWasmModule art.bytes with
-    | some (i, _), .ok d => match Wasm.run 100 d i (binaryInitialStore d start) (binaryEntryArgs start) {} with
+    | some (i, _), .ok d => match Wasm.run 100 d i (binaryInitialStore d (binarySlots art) start) (binaryEntryArgs start) {} with
       | .Success [.i32 v] _ => s!"returns {v}"
       | .Trap _ msg => s!"trap: {msg}"
       | _ => "other"

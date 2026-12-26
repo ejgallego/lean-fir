@@ -51,14 +51,14 @@ def report : IO Unit := do
   | .ok art =>
     match typedBinaryBackend.lookupExport art `pair, decodeWasmModule art.bytes with
     | some (i, _), .ok d =>
-      let st := binaryInitialStore d start
+      let st := binaryInitialStore d (binarySlots art) start
       let go (what : String) (st : Wasm.Store Unit) : IO Unit := do
         let r := Wasm.run 400 d i st (binaryEntryArgs start) {}
         let msg := match r with
           | .Trap _ m => s!"trap: {m}" | .Success .. => "success" | .Invalid m => s!"invalid {m}"
           | .OutOfFuel => "fuel" | _ => "thrown"
         let b := match r with
-          | .Success vs last => showB (returnedBehavior d start last vs)
+          | .Success vs last => showB (returnedBehavior d (binarySlots art) start last vs)
           | .Trap last _ => showB (trappedBehavior d start 1 last)
           | _ => "not read"
         IO.println s!"{what}: {msg}; read as: {b}"

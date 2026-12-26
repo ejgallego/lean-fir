@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-model-warm-cache
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-12-25
 reproduction: bugs/repro/BinaryModelWarmCache.lean
-regression: none
+regression: bugs/repro/BinaryModelWarmCache.lean
 ---
 
 # Summary
@@ -81,4 +81,29 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in the model; the compiler, the emitter and the emitted bytes are unchanged.
+
+`binarySlots art` now lists the lazy constants whose slot survives linking, with
+their source names, in slot order: the source declarations whose prepared name
+is an initializer of `art.linked`. `binaryInitialStore` takes these names and
+installs every filled cache of `init.state.caches` in the globals of its slot
+(value global `2 * i + 1`, flag global `2 * i` set to `1`). `returnedBehavior`
+returns the filled slots read back in slot order, followed by the caches of the
+start whose names are not slots. With no slots both are the former definitions
+(`binaryInitialStore_nil`, `returnedBehavior_nil`), and a start without filled
+slots has the former store (`binaryInitialStore_cold`).
+`returnedCaches_start_perm` is the round trip for a start with one cache per
+name, all of them slots.
+
+The bytes carry no names, so `BytesOnlyRuns` in `Fir/Compiler/Contract.lean`
+now compares artifacts with equal bytes and equal `slots`.
+
+`bugs/repro/BinaryModelWarmCache.lean` is the regression. On the program above
+the warm start returns `42` with `0` panic reports, the cold start returns `42`
+with `1` panic report and leaves `lazyOob` cached, and a second call from the
+returned state reports nothing.
+
+The theorems that link the binary to the hosted model still start the hosted
+machine cold. They apply to artifacts without slots, as the end theorems did
+before (`art.source.initializers = #[]`). The warm start of `HostedStoreRel`
+is the next step.
