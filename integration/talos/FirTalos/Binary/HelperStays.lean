@@ -1644,17 +1644,10 @@ theorem sites_outside (steps : Array ResidentLinker.Step) (m : Fir.Wasm.Module) 
     | exact outside_nil | exact runtime_outside | exact big | exact arithmetic_outside
     | exact array_outside | exact shift_outside | exact usize_outside
 
-theorem plan_function {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan)
-    {fs : List Function} (has : Has m.functions fs) (group : Group fs) : Has n.functions fs := by
-  intro f mem
-  obtain ⟨g, at_, same⟩ := has f mem
+theorem plan_one {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan)
+    {g : Function} (at_ : g ∈ m.functions) (settled : Settled g) (calls : Calls (fun n => ∃ g ∈ m.functions, g.name = n) g.body) :
+    ∃ h ∈ n.functions, Same g h := by
   obtain ⟨out, mapped, eq⟩ := r.functions
-  have settled := same.settled (group f mem).1
-  have calls : Calls (fun n => ∃ g ∈ m.functions, g.name = n) g.body := by
-    rw [same.body]
-    refine Calls.imp (fun n ⟨h, at_, name⟩ => ?_) _ (group f mem).2
-    obtain ⟨k, at_, same⟩ := has h at_
-    exact ⟨k, at_, same.name.trans name⟩
   have one : ∀ h, rewriteFunctionBatch plan g = .ok h → Same g h := by
     intro h ok
     unfold rewriteFunctionBatch at ok
@@ -1674,7 +1667,18 @@ theorem plan_function {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Modu
       · exact keep
       · exact absurd (Array.mem_of_getElem? target) (planTargets_defined at_)
   obtain ⟨h, at_, ok⟩ := mapM_image mapped g at_
-  exact ⟨h, by rw [eq]; exact Array.mem_append_left _ at_, same.trans (one h ok)⟩
+  exact ⟨h, by rw [eq]; exact Array.mem_append_left _ at_, one h ok⟩
+
+theorem plan_function {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan)
+    {fs : List Function} (has : Has m.functions fs) (group : Group fs) : Has n.functions fs := by
+  intro f mem
+  obtain ⟨g, at_, same⟩ := has f mem
+  obtain ⟨h, at_, more⟩ := plan_one r at_ (same.settled (group f mem).1) (by
+    rw [same.body]
+    refine Calls.imp (fun n ⟨h, at_, name⟩ => ?_) _ (group f mem).2
+    obtain ⟨k, at_, same⟩ := has h at_
+    exact ⟨k, at_, same.name.trans name⟩)
+  exact ⟨h, at_, same.trans more⟩
 
 /-- The helpers that a plan installs are in the result. -/
 theorem plan_new {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan)

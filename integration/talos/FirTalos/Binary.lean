@@ -18,6 +18,8 @@ import FirTalos.Binary.LinkerFinal
 import FirTalos.Binary.LinkerFlow
 import FirTalos.Binary.LinkerClosureTables
 import FirTalos.Binary.HelperStays
+import FirTalos.Binary.OperationCode
+import FirTalos.Binary.DecrementPlaced
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement

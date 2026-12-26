@@ -1,0 +1,392 @@
+import FirTalos.Binary.HelperStays
+
+/-!
+# The code for a runtime operation
+
+`link_shape` says that the linker puts the same code for an operation at all its calls. Here
+it is said which code: it calls the helper that the linker's own step for the operation
+makes, and that helper comes out as it was made. To use this for an operation one shows what its
+own step does (`Does`). All other steps leave the operation alone, which `step_track` gives.
+-/
+
+set_option autoImplicit false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+namespace FirTalos.Binary.HelperStays
+open Lean (Name)
+open Fir.Wasm Fir.Wasm.Emit
+open FirTalos.Binary.HelperExports (Post)
+open FirTalos.Linker (Code subst substOne subst_subst subst_keep keep andThen keep_then planCode PlanResult persistentPlan planTargets_defined planTargets probeModule
+  bind_ok KeepsFirst Keeps.first KeepsFirst.trans rewriteFunctionBatch_keeps Front Free Placed)
+open FirTalos.Linker (steps_keep Moves last_moves shape_moves linkModule_runs link_shape slots regl then_keep reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
+open private applyStep applySteps applyPersistentPlan applyStepsPlanned helperTailCalls isTailCallStep requiresMaterializedBodies
+  rewriteFunctionBatch RewritePlan rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
+
+/-- The helper that belongs to an operation, and the code that calls it. -/
+abbrev Maker := RuntimeOp → List Instruction → Function → Prop
+
+/-- The names of `a` are in `b`. -/
+def Names (a b : Array Function) : Prop := ∀ f ∈ a, ∃ g ∈ b, g.name = f.name
+
+theorem Names.refl (a : Array Function) : Names a a := fun f mem => ⟨f, mem, rfl⟩
+theorem Names.trans {a b c : Array Function} (x : Names a b) (y : Names b c) : Names a c := fun f mem =>
+  let ⟨g, mem, one⟩ := x f mem
+  let ⟨h, mem, two⟩ := y g mem
+  ⟨h, mem, two.trans one⟩
+theorem Track.names {W : RuntimeOp → Prop} {a b : Array Function} (t : Track W a b) : Names a b := fun f mem => by
+  obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
+  obtain ⟨g, at_, link⟩ := t i f at_
+  exact ⟨g, Array.mem_of_getElem? at_, link.name⟩
+
+/-- The helper `f` is in `a`, and so are the helpers that it calls. -/
+structure Rooted (a : Array Function) (f : Function) : Prop where
+  here : ∃ g ∈ a, Same f g
+  settled : Settled f
+  calls : Calls (fun n => ∃ g ∈ a, g.name = n) f.body
+  helper : isHelper f.name = true
+  real : f.body ≠ []
+
+theorem Rooted.next {a b : Array Function} {f : Function} (h : Rooted a f) (stay : Stay a b) (names : Names a b) : Rooted b f where
+  here := by
+    obtain ⟨g, mem, same⟩ := h.here
+    obtain ⟨k, mem, more⟩ := stay g mem (same.settled h.settled)
+    exact ⟨k, mem, same.trans more⟩
+  settled := h.settled
+  calls := h.calls.imp (fun n ⟨g, mem, name⟩ => let ⟨k, mem, more⟩ := names g mem; ⟨k, mem, more.trans name⟩) _
+  helper := h.helper
+  real := h.real
+
+/-- `p` stands for `op`: it is the call itself, or it calls the helper of the operation. -/
+def Stands (G : Maker) (a : Array Function) (op : RuntimeOp) (p : List Instruction) : Prop :=
+  p = [.call (.runtime op)] ∨ ∃ f, G op p f ∧ Rooted a f ∧ Calls (fun n => n = f.name) p
+
+theorem Stands.next {G : Maker} {a b : Array Function} {op : RuntimeOp} {p : List Instruction} (h : Stands G a op p)
+    (stay : Stay a b) (names : Names a b) : Stands G b op p := by
+  rcases h with h | ⟨f, made, rooted, calls⟩
+  · exact .inl h
+  · exact .inr ⟨f, made, rooted.next stay names, calls⟩
+
+/-- What a step does to the blocks of an operation. -/
+def Does (G : Maker) (op : RuntimeOp) (step : ResidentLinker.Step) : Prop :=
+  ∀ (m out : Fir.Wasm.Module), applyStep false step m = .ok out → ∃ p, Stands G out.functions op p ∧
+    ∀ (i : Nat) f, m.functions[i]? = some f → Cells f → ∃ g, out.functions[i]? = some g ∧
+      ∀ (j : Nat) l, f.body[j]? = some (.block l [.call (.runtime op)]) → g.body[j]? = some (.block l p)
+
+/-- A step that does not replace the operation. -/
+theorem Does.other {G : Maker} {op : RuntimeOp} {step : ResidentLinker.Step} (plain : isTailCallStep step = false) (free : touches step op = false) :
+    Does G op step := fun m out ok => ⟨_, .inl rfl, fun i f at_ cells => by
+  obtain ⟨g, there, link⟩ := step_track (W := (· = op)) plain (fun o e => by rw [e]; exact free) m out ok i f at_
+  exact ⟨g, there, fun j l block => (link.cells cells).stays j l _ block (by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩)⟩⟩
+
+theorem steps_stand {G : Maker} {op : RuntimeOp} : ∀ (xs : List ResidentLinker.Step), (∀ s ∈ xs, isTailCallStep s = false ∧ Does G op s) →
+    ∀ (m out : Fir.Wasm.Module), applySteps false xs m = .ok out → ∀ p, Stands G m.functions op p → ∃ q, Stands G out.functions op q ∧
+      ∀ (i : Nat) f, m.functions[i]? = some f → Cells f → ∃ g, out.functions[i]? = some g ∧
+        ∀ (j : Nat) l, f.body[j]? = some (.block l p) → g.body[j]? = some (.block l q)
+  | [], _, m, out, ok, p, stands => by
+    rw [applySteps] at ok; cases ok
+    exact ⟨p, stands, fun i f at_ _ => ⟨f, at_, fun _ _ h => h⟩⟩
+  | s :: xs, all, m, out, ok, p, stands => by
+    rw [applySteps] at ok
+    obtain ⟨a, first, ok⟩ := bind_ok ok
+    have one := all s (by simp)
+    have track := step_track (W := fun _ => False) one.1 (fun _ h => h.elim) m a first
+    have more : ∃ q, Stands G a.functions op q ∧ ∀ (i : Nat) f, m.functions[i]? = some f → Cells f → ∃ g, a.functions[i]? = some g ∧ Cells g ∧
+        ∀ (j : Nat) l, f.body[j]? = some (.block l p) → g.body[j]? = some (.block l q) := by
+      rcases stands with rfl | ⟨f, made, rooted, calls⟩
+      · obtain ⟨q, stands, does⟩ := one.2 m a first
+        refine ⟨q, stands, fun i f at_ cells => ?_⟩
+        obtain ⟨g, there, blocks⟩ := does i f at_ cells
+        obtain ⟨g', there', link⟩ := track i f at_
+        cases there.symm.trans there'
+        exact ⟨g, there, (link.cells cells).cells, blocks⟩
+      · refine ⟨p, .inr ⟨f, made, rooted.next track.stay track.names, calls⟩, fun i h at_ cells => ?_⟩
+        obtain ⟨g, there, link⟩ := track i h at_
+        exact ⟨g, there, (link.cells cells).cells, fun j l block => (link.cells cells).stays j l _ block
+          (calls.imp (fun n e => by rw [e]; exact rooted.helper) _)⟩
+    obtain ⟨q, stands, blocks⟩ := more
+    obtain ⟨r, last, rest⟩ := steps_stand xs (fun s mem => all s (by simp [mem])) a out ok q stands
+    refine ⟨r, last, fun i f at_ cells => ?_⟩
+    obtain ⟨g, there, cells, one⟩ := blocks i f at_ cells
+    obtain ⟨h, there, two⟩ := rest i g there cells
+    exact ⟨h, there, fun j l block => two j l (one j l block)⟩
+
+/-- What a part of the linker does to the module, and to the calls of the operations in `D`. -/
+structure Stage (G : Maker) (D : RuntimeOp → Prop) (n : Nat) (a b : Array Function) (c : Code) : Prop where
+  keeps : KeepsFirst n c a b
+  code : ∀ op, D op → Stands G b op (c (.runtime op))
+  names : Names a b
+  roots : ∀ f, Rooted a f → Rooted b f
+  /-- Calls of what is there stay. -/
+  calls : ∀ f ∈ a, c (.declaration f.name) = [.call (.declaration f.name)]
+
+theorem Stage.refl {G : Maker} {D : RuntimeOp → Prop} (n : Nat) (a : Array Function) : Stage G D n a a keep :=
+  ⟨fun _ f _ at_ _ => ⟨f, at_, .refl f⟩, fun _ _ => .inl rfl, .refl a, fun _ h => h, fun _ _ => rfl⟩
+
+theorem Stage.trans {G : Maker} {D : RuntimeOp → Prop} {n : Nat} {x y z : Array Function} {c d : Code} (a : Stage G D n x y c) (b : Stage G D n y z d) :
+    Stage G D n x z (andThen c d) where
+  keeps := a.keeps.trans b.keeps
+  names := a.names.trans b.names
+  roots f h := b.roots f (a.roots f h)
+  calls f mem := by
+    obtain ⟨g, mem', name⟩ := a.names f mem
+    rw [andThen, a.calls f mem, FirTalos.Linker.subst_single, substOne, ← name, b.calls g mem']
+  code op inside := by
+    rcases a.code op inside with same | ⟨f, made, rooted, calls⟩
+    · rw [andThen, same, FirTalos.Linker.subst_single, substOne]; exact b.code op inside
+    · have fixed : subst d (c (.runtime op)) = c (.runtime op) := by
+        refine subst_fixed (P := fun n => n = f.name) (fun n e => ?_) _ calls
+        obtain ⟨g, mem, same⟩ := rooted.here
+        rw [e, ← same.name]; exact b.calls g mem
+      rw [andThen, fixed]
+      exact .inr ⟨f, made, b.roots f rooted, calls⟩
+
+mutual
+theorem Calls.and {P Q : Name → Prop} {W : RuntimeOp → Prop} : ∀ p, Calls P p W → Calls Q p W → Calls (fun n => P n ∧ Q n) p W
+  | [], _, _ => by rw [Calls]; trivial
+  | i :: is, a, b => by rw [Calls] at a b ⊢; exact ⟨CallsOne.and i a.1 b.1, Calls.and is a.2 b.2⟩
+termination_by p => sizeOf p
+theorem CallsOne.and {P Q : Name → Prop} {W : RuntimeOp → Prop} : ∀ i, CallsOne P i W → CallsOne Q i W → CallsOne (fun n => P n ∧ Q n) i W
+  | i, x, y => by
+    cases i
+    case call t => cases t <;> rw [CallsOne] at x y ⊢ <;> first | exact ⟨x, y⟩ | exact x
+    case block l b => rw [CallsOne] at x y ⊢; exact Calls.and b x y
+    case loop l b => rw [CallsOne] at x y ⊢; exact Calls.and b x y
+    case ifElse a b => rw [CallsOne] at x y ⊢; exact ⟨Calls.and a x.1 y.1, Calls.and b x.2 y.2⟩
+    all_goals (rw [CallsOne] <;> simp)
+termination_by i => sizeOf i
+end
+
+theorem plan_stays {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan)
+    {f : Function} (mem : f ∈ m.functions) : planCode plan (.declaration f.name) = [.call (.declaration f.name)] := by
+  rcases r.code (.declaration f.name) with stays | ⟨i, _, at_, _⟩
+  · exact stays
+  · exact absurd (Array.mem_of_getElem? at_) (planTargets_defined mem)
+
+theorem plan_keep {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan) :
+    FirTalos.Linker.Keeps (planCode plan) m.functions n.functions := by
+  obtain ⟨fs, mapped, eq⟩ := r.functions
+  rw [eq, ← FirTalos.Linker.then_keep (planCode plan)]
+  exact .trans (.mapM mapped fun f mem _ => rewriteFunctionBatch_keeps (plan_stays r mem)) (.append _ _)
+
+/-- A plan does nothing to a helper that is already there. -/
+theorem plan_helper {steps : Array ResidentLinker.Step} {m n p : Fir.Wasm.Module} {plan : RewritePlan} (r : PlanResult steps m n p plan)
+    {f : Function} (h : Rooted m.functions f) : ∃ g ∈ n.functions, Same f g := by
+  obtain ⟨g, mem, same⟩ := h.here
+  obtain ⟨k, mem, more⟩ := plan_one r mem (same.settled h.settled) (by rw [same.body]; exact h.calls)
+  exact ⟨k, mem, same.trans more⟩
+
+theorem plan_stage {G : Maker} {D : RuntimeOp → Prop} {xs : Array ResidentLinker.Step} (all : ∀ s ∈ xs, isTailCallStep s = false ∧ ∀ op, D op → Does G op s)
+    {m out : Fir.Wasm.Module} (ok : applyPersistentPlan xs m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c := by
+  rcases persistentPlan xs m out ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
+  · exact ⟨_, .refl _ _⟩
+  have names : Names m.functions out.functions := by
+    obtain ⟨fs, mapped, eq⟩ := r.functions
+    intro f mem
+    obtain ⟨g, at_, one⟩ := mapM_image mapped f mem
+    exact ⟨g, by rw [eq]; exact Array.mem_append_left _ at_, (rewriteFunctionBatch_keeps (plan_stays r mem) one).name⟩
+  have track := steps_track (W := fun _ => False) xs.toList (fun s mem => ⟨(all s (by simpa using mem)).1, fun _ h => h.elim⟩) (probeModule m) p r.steps
+  have probed : ∀ {n : Name}, isHelper n = true → (∃ g ∈ p.functions, g.name = n) → ∃ g ∈ out.functions, g.name = n := by
+    intro n helper ⟨g, mem, name⟩
+    obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
+    obtain ⟨fs, _, eq⟩ := r.functions
+    rcases Nat.lt_trichotomy i m.functions.size with small | rfl | big
+    · obtain ⟨g', there, link⟩ := track i { m.functions[i] with body := [] } (by
+        simp only [probeModule]; rw [Array.getElem?_push_lt (by simpa using small)]; simp)
+      rw [Array.getElem?_eq_getElem lt] at there
+      cases there
+      obtain ⟨k, mem, same⟩ := names _ (Array.getElem_mem small)
+      exact ⟨k, mem, same.trans (link.name.symm.trans name)⟩
+    · have := r.probe
+      rw [getElem!_pos p.functions _ lt, name] at this
+      rw [this] at helper
+      exact absurd helper (by decide +kernel)
+    · refine ⟨_, ?_, name⟩
+      rw [eq]
+      refine Array.mem_append_right _ (Array.mem_iff_getElem.mpr ⟨i - (m.functions.size + 1), by simp; omega, ?_⟩)
+      rw [Array.getElem_extract]
+      congr 1; omega
+  refine ⟨planCode plan, (plan_keep r).first n, fun op inside => ?_, names, fun f h => ?_, fun f mem => plan_stays r mem⟩
+  · rcases r.code (.runtime op) with stays | ⟨i, l, target, block⟩
+    · exact .inl stays
+    obtain ⟨q, stands, blocks⟩ := steps_stand xs.toList (fun s mem => ⟨(all s (by simpa using mem)).1, (all s (by simpa using mem)).2 op inside⟩)
+      (probeModule m) p r.steps _ (.inl rfl)
+    let probe : Function := { name := rewriteProbeName, params := #[], results := #[], locals := #[]
+                              body := (planTargets m).toList.zipIdx.map fun (t, i) => Instruction.block (rewriteProbeLabel i) [.call t] }
+    have at_ : (probeModule m).functions[m.functions.size]? = some probe := by
+      simp only [probeModule]
+      rw [Array.getElem?_push, ite_eq_left (by simp)]
+    have cells : Cells probe := ⟨by show rewriteProbeName ≠ _; decide +kernel, fun i mem => by
+      obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem; exact ⟨_, _, rfl⟩⟩
+    obtain ⟨g, there, put⟩ := blocks _ _ at_ cells
+    have here : probe.body[i]? = some (.block (rewriteProbeLabel i) [.call (.runtime op)]) := by
+      show (List.map _ _)[i]? = _
+      rw [List.getElem?_map, List.getElem?_zipIdx, Array.getElem?_toList, target]; simp
+    have := put i _ here
+    obtain ⟨lt, eq⟩ := Array.getElem?_eq_some_iff.mp there
+    rw [getElem!_pos p.functions _ lt, eq, this] at block
+    cases block
+    rcases stands with same | ⟨f, made, rooted, calls⟩
+    · exact .inl same
+    · refine .inr ⟨f, made, ⟨?_, rooted.settled, ?_, rooted.helper, rooted.real⟩, calls⟩
+      · obtain ⟨g, mem, same⟩ := plan_new r (fs := [f]) (fun k mem => by rw [List.mem_singleton.mp mem]; exact rooted.here)
+          (fun k mem => by rw [List.mem_singleton.mp mem]; exact ⟨rooted.real, rooted.helper⟩) f (by simp)
+        exact ⟨g, mem, same⟩
+      · exact (rooted.settled.calls.and _ rooted.calls).imp (fun n h => probed h.1 h.2) _
+  · exact ⟨plan_helper r h, h.settled, h.calls.imp (fun n ⟨g, mem, name⟩ => let ⟨k, mem, more⟩ := names g mem; ⟨k, mem, more.trans name⟩) _, h.helper, h.real⟩
+
+/-! ## All steps -/
+
+section
+open FirTalos.Linker (cacheCode cache_subst cacheRewind_keeps)
+open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentCache
+/-- The step for the caches, which runs on the whole module, leaves other operations alone. -/
+theorem cache_stage {G : Maker} {D : RuntimeOp → Prop} (free : ∀ op, D op → ResidentCache.isCacheSet op = false) {m out : Fir.Wasm.Module}
+    (ok : applyStep false .cacheSets m = .ok out) (n : Nat) : ∃ c, Stage G D n m.functions out.functions c := by
+  have track := step_track (step := .cacheSets) (W := fun _ => False) rfl (fun _ h => h.elim) m out ok
+  have key : ∃ c : Code, FirTalos.Linker.Keeps c m.functions out.functions ∧ (∀ n, c (.declaration n) = [.call (.declaration n)]) ∧
+      ∀ op, D op → c (.runtime op) = [.call (.runtime op)] := by
+    unfold applyStep at ok
+    replace ok := FirTalos.Binary.CompiledAbi.transform_ok ok
+    have rewritten : ∀ (rs : List (RuntimeOp × Name)) (p w : Array Function),
+        FirTalos.Linker.Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs) ++ p ++ w) := by
+      intro rs p w
+      have a : FirTalos.Linker.Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs)) :=
+        .map _ _ fun f _ => ⟨rfl, rfl, rfl, ⟨[], by simp [rewriteFunction]⟩, cache_subst rs _,
+          by simp [cacheCode, rewriteInstruction]⟩
+      rw [← then_keep (cacheCode rs), ← then_keep (cacheCode rs)]
+      exact (a.trans (.append _ p)).trans (.append _ w)
+    have decl : ∀ (rs : List (RuntimeOp × Name)) n, cacheCode rs (.declaration n) = [.call (.declaration n)] := by
+      intro rs n; simp [cacheCode, rewriteInstruction]
+    have run : ∀ (rs : List (RuntimeOp × Name)), (∀ o, D o → rs.find? (·.1 == o) = none) → ∀ op, D op → cacheCode rs (.runtime op) = [.call (.runtime op)] := by
+      intro rs none op inside
+      simp only [cacheCode]; rw [rewriteInstruction, none op inside]
+    unfold ResidentCache.internalizeCacheSets at ok
+    simp only [Bool.false_eq_true, ite_false] at ok
+    clear track
+    revert out
+    change Post (fun out : Fir.Wasm.Module => ∃ c : Code, FirTalos.Linker.Keeps c m.functions out.functions ∧ (∀ n, c (.declaration n) = [.call (.declaration n)]) ∧
+      ∀ op, D op → c (.runtime op) = [.call (.runtime op)]) _
+    post
+    all_goals first
+      | exact ⟨keep, .refl _, fun _ => rfl, fun _ _ => rfl⟩
+      | exact ⟨_, rewritten _ _ _, decl _, run _ (no_pair free)⟩
+      | (refine ⟨cacheCode ((m.runtimeOperations.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2)),
+           ?_, decl _, run _ (no_pair free)⟩
+         have both := (rewritten _ _ _).trans (cacheRewind_keeps (by assumption))
+         rw [then_keep] at both
+         exact both)
+  obtain ⟨c, keeps, decl, run⟩ := key
+  exact ⟨c, keeps.first n, fun op inside => .inl (run op inside), track.names, fun f h => h.next track.stay track.names, fun _ _ => decl _⟩
+end
+
+theorem tails_stage {G : Maker} {D : RuntimeOp → Prop} (n : Nat) (m : Fir.Wasm.Module) :
+    Stage G D n m.functions (helperTailCalls n m).functions keep := by
+  have names : Names m.functions (helperTailCalls n m).functions := by
+    intro f mem
+    obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
+    refine ⟨(helperTailCalls n m).functions[i]'(by simpa [helperTailCalls] using lt), Array.getElem_mem _, ?_⟩
+    simp only [helperTailCalls, Array.getElem_mapIdx]
+    split
+    · rfl
+    · exact (TailCall.rewriteFunction_preservesHeader _).1
+  exact ⟨FirTalos.Linker.helperTailCalls_keeps n m, fun _ _ => .inl rfl, names, fun f h => h.next (tails_stay n m) names, fun _ _ => rfl⟩
+
+/-- For each operation in `D`, each step is its own step or leaves it alone. -/
+def Known (G : Maker) (D : RuntimeOp → Prop) (s : ResidentLinker.Step) : Prop := isTailCallStep s = false → ∀ op, D op → Does G op s
+
+theorem planned_stage {G : Maker} {D : RuntimeOp → Prop} (free : ∀ op, D op → ResidentCache.isCacheSet op = false) (n : Nat) (steps_ : List ResidentLinker.Step) :
+    (∀ s ∈ steps_, Known G D s) → ∀ (pending : Array ResidentLinker.Step), (∀ s ∈ pending, isTailCallStep s = false ∧ Known G D s) →
+      ∀ (m out : Fir.Wasm.Module), applyStepsPlanned n steps_ pending m = .ok out → ∃ c, Stage G D n m.functions out.functions c := by
+  induction steps_ with
+  | nil =>
+    intro _ pending known m out ok
+    rw [applyStepsPlanned] at ok
+    exact plan_stage (fun s mem => ⟨(known s mem).1, (known s mem).2 (known s mem).1⟩) ok n
+  | cons s xs ih =>
+    intro all pending known m out ok
+    have rest := ih fun s mem => all s (by simp [mem])
+    have plan := fun a ok => plan_stage (m := m) (out := a) (fun s mem => ⟨(known s mem).1, (known s mem).2 (known s mem).1⟩) ok n
+    rw [applyStepsPlanned] at ok
+    split at ok
+    · obtain ⟨a, first, run⟩ := bind_ok ok
+      obtain ⟨c, one⟩ := plan a first
+      obtain ⟨d, two⟩ := rest #[] (by simp) _ _ run
+      exact ⟨_, (one.trans (tails_stage n a)).trans two⟩
+    next plain =>
+    split at ok
+    · next materialized =>
+      obtain ⟨a, first, more⟩ := bind_ok ok
+      obtain ⟨b, second, run⟩ := bind_ok more
+      obtain ⟨c, one⟩ := plan a first
+      have cache : s = .cacheSets := by
+        cases s <;> first | rfl | (simp only [requiresMaterializedBodies, Bool.false_eq_true] at materialized; done) | (simp only [isTailCallStep, not_true_eq_false] at plain; done)
+      subst cache
+      obtain ⟨d, two⟩ := cache_stage free second n
+      obtain ⟨e, three⟩ := rest #[] (by simp) _ _ run
+      exact ⟨_, (one.trans two).trans three⟩
+    · refine rest _ (fun t mem => ?_) _ _ ok
+      rcases Array.mem_push.mp mem with mem | rfl
+      · exact known t mem
+      · exact ⟨by simpa using plain, all t (by simp)⟩
+
+/-- A helper in the output: the same, with the globals at new places. -/
+structure Moved (ρ : Nat → Nat) (f g : Function) : Prop where
+  name : g.name = f.name
+  params : g.params = f.params
+  results : g.results = f.results
+  locals : slots g.locals = slots f.locals
+  body : g.body = regl ρ f.body
+
+/-- The code for each operation in `D` is the call itself, or it calls the helper of the operation, which is in the output as it was made. -/
+def Resolved (G : Maker) (D : RuntimeOp → Prop) (out : Fir.Wasm.Module) (c : Code) (ρ : Nat → Nat) : Prop :=
+  ∀ op, D op → c (.runtime op) = [.call (.runtime op)] ∨ ∃ f, G op (c (.runtime op)) f ∧ Calls (fun n => n = f.name) (c (.runtime op)) ∧
+    ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Moved ρ f g)
+
+/-- `link_shape`, and which code it is. -/
+theorem link_code {G : Maker} {D : RuntimeOp → Prop} (free : ∀ op, D op → ResidentCache.isCacheSet op = false)
+    (named : ∀ op p f, D op → G op p f → Free f.name)
+    {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
+    {d : ResidentPanicReport.Descriptor} (planned : policy.validateEachStep = false) (known : ∀ s ∈ policy.steps, Known G D s)
+    (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
+    ∃ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) ∧
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
+      ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
+        c (.declaration f.name) = [.call (.declaration f.name)] ∧
+        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved G D out c ρ := by
+  unfold ResidentPanicReport.link at ok
+  obtain ⟨⟨p, d'⟩, first, ok⟩ := bind_ok ok
+  dsimp only at ok
+  obtain ⟨l, linked, ok⟩ := bind_ok ok
+  obtain ⟨r, last, ok⟩ := bind_ok ok
+  cases ok
+  have linked : ResidentLinker.linkModule { policy with
+      publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p = .ok l := by
+    revert linked
+    cases ResidentLinker.linkModule { policy with
+      publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p with
+    | error => intro h; cases h
+    | ok => intro h; cases h; rfl
+  obtain ⟨s, x, front, steps, ending⟩ := linkModule_runs (by exact planned) linked
+  obtain ⟨c, stage⟩ := planned_stage free _ _ (fun s mem => known s (by simpa using mem)) #[] (by simp) _ _ steps
+  obtain ⟨ρ, moves⟩ := last_moves ending
+  have shape := shape_moves stage.keeps moves
+  have back : ∀ {n : Name}, Free n → (∃ g ∈ out.functions, g.name = n) → ∃ g ∈ l.functions, g.name = n := by
+    intro n free ⟨g, memG, same⟩
+    obtain ⟨h, memH, eq⟩ := reserveRange_names last memG
+    rcases installBounds_names memH with bad | ⟨k, memK, eq'⟩
+    · exact absurd ((same.symm.trans eq.symm).trans bad) free.2.1
+    · exact ⟨k, memK, eq'.trans (eq.trans same)⟩
+  have forth : ∀ {g : Function}, Free g.name → g ∈ l.functions → g ∈ out.functions := fun free mem =>
+    reserveRange_keeps last (installBounds_keeps _ _ mem free) free.1
+  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_⟩
+  · obtain ⟨g, at_, placed⟩ := (shape f mem free.1).2 (back free there)
+    exact ⟨g, forth (placed.name ▸ free) at_, placed⟩
+  · rcases stage.code op inside with same | ⟨f, made, rooted, calls⟩
+    · exact .inl same
+    · refine .inr ⟨f, made, calls, fun there => ?_⟩
+      have free := named op _ f inside made
+      obtain ⟨g, mem, same⟩ := rooted.here
+      obtain ⟨h, memH, eq⟩ := back free there
+      have at_ := moves g mem ⟨h, memH, eq.trans same.name.symm⟩
+      exact ⟨_, forth (by show Free g.name; rw [same.name]; exact free) at_, same.name, same.params, same.results, same.locals, by dsimp only; rw [same.body]⟩
+end FirTalos.Binary.HelperStays

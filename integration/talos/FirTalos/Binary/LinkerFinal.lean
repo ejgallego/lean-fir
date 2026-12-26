@@ -62,38 +62,47 @@ theorem reglOne_id (i : Ins) : reglOne id i = i := by
 termination_by sizeOf i
 end
 
-/-- The steps, then pruning if the exports are given. -/
-theorem finish_shape {steps : List ResidentLinker.Step} {s x out : Fir.Wasm.Module}
-    (ok : applyStepsPlanned s.functions.size steps #[] s = .ok x)
-    (last : x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) : Shaped s out := by
-  obtain ⟨c, keeps⟩ := steps_keep _ _ _ _ _ ok
-  have at_ : ∀ f ∈ s.functions, f.name ≠ ResidentAllocator.rewindName → ∃ g ∈ x.functions, Kept c f g := by
-    intro f mem named
-    obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
-    obtain ⟨g, found, kept⟩ := keeps i _ lt (Array.getElem?_eq_getElem lt) named
-    exact ⟨g, Array.mem_of_getElem? found, kept⟩
+/-- The end of the linker: nothing, or pruning. A function that is still there is the same, with its globals at new places. -/
+def Moves (x out : Fir.Wasm.Module) (ρ : Nat → Nat) : Prop :=
+  ∀ f ∈ x.functions, (∃ g ∈ out.functions, g.name = f.name) → { f with body := regl ρ f.body } ∈ out.functions
+
+theorem last_moves {x out : Fir.Wasm.Module}
+    (last : x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) : ∃ ρ, Moves x out ρ := by
   rcases last with rfl | ⟨exports, pruned⟩
-  · refine ⟨c, id, fun f mem named => ?_⟩
-    obtain ⟨g, memG, k⟩ := at_ f mem named
-    refine ⟨k.stays, fun _ => ?_⟩
-    exact ⟨g, memG, k.name, k.params, k.results, k.locals, by rw [k.body, regl_id], k.stays⟩
+  · exact ⟨id, fun f mem _ => by rw [regl_id]; exact mem⟩
   · obtain ⟨live, names, table, old, new, P⟩ := prune_shape pruned
-    refine ⟨c, place names table old new, fun f mem named => ?_⟩
-    refine ⟨(at_ f mem named).choose_spec.2.stays, fun there => ?_⟩
+    refine ⟨place names table old new, fun f mem there => ?_⟩
     have alive : live f.name = true := by
       obtain ⟨g, memG, same⟩ := there
       rw [← Array.mem_toList_iff, P.functions] at memG
       obtain ⟨h, memH, rfl⟩ := List.mem_map.mp memG
       rw [← same]; exact (List.mem_filter.mp memH).2
-    obtain ⟨g, memG, k⟩ := at_ f mem named
-    refine ⟨{ g with body := regl (place names table old new) g.body }, ?_, k.name, k.params, k.results, k.locals, by
-      dsimp only; rw [k.body], k.stays⟩
     rw [← Array.mem_toList_iff, P.functions]
-    exact List.mem_map_of_mem (List.mem_filter.mpr ⟨by simpa using memG, by rw [k.name]; exact alive⟩)
+    exact List.mem_map_of_mem (List.mem_filter.mpr ⟨by simpa using mem, alive⟩)
 
-theorem linkModule_shape {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
+/-- What the steps do to the functions of the program, after the end. -/
+theorem shape_moves {s x out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat} (keeps : KeepsFirst s.functions.size c s.functions x.functions)
+    (moves : Moves x out ρ) : ∀ f ∈ s.functions, f.name ≠ ResidentAllocator.rewindName →
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧ ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g) := by
+  intro f mem named
+  obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
+  obtain ⟨g, found, k⟩ := keeps i _ lt (Array.getElem?_eq_getElem lt) named
+  refine ⟨k.stays, fun ⟨h, memH, same⟩ => ⟨_, moves g (Array.mem_of_getElem? found) ⟨h, memH, same.trans k.name.symm⟩, ?_⟩⟩
+  exact ⟨k.name, k.params, k.results, k.locals, by dsimp only; rw [k.body], k.stays⟩
+
+/-- The steps, then pruning if the exports are given. -/
+theorem finish_shape {steps : List ResidentLinker.Step} {s x out : Fir.Wasm.Module}
+    (ok : applyStepsPlanned s.functions.size steps #[] s = .ok x)
+    (last : x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) : Shaped s out := by
+  obtain ⟨c, keeps⟩ := steps_keep _ _ _ _ _ ok
+  obtain ⟨ρ, moves⟩ := last_moves last
+  exact ⟨c, ρ, shape_moves keeps moves⟩
+
+/-- The linker as its three parts: the front, the steps and the end. -/
+theorem linkModule_runs {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
     (planned : policy.validateEachStep = false) (ok : ResidentLinker.linkModule policy m = .ok out) :
-    ∃ s, Front policy m s ∧ Shaped s out := by
+    ∃ s x, Front policy m s ∧ applyStepsPlanned s.functions.size policy.steps.toList #[] s = .ok x ∧
+      (x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) := by
   unfold ResidentLinker.linkModule at ok
   rw [planned] at ok
   simp only [Bool.false_eq_true, ↓reduceIte] at ok
@@ -106,8 +115,9 @@ theorem linkModule_shape {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Modu
       Fir.Wasm.validateModule s = .ok () →
       applyStepsPlanned s.functions.size policy.steps.toList #[] s = .ok x →
       (x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) →
-      ∃ s, Front policy m s ∧ Shaped s out :=
-    fun routed first s x tails valid steps last => ⟨s, ⟨routed, first, tails, valid⟩, finish_shape steps last⟩
+      ∃ s x, Front policy m s ∧ applyStepsPlanned s.functions.size policy.steps.toList #[] s = .ok x ∧
+        (x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) :=
+    fun routed first s x tails valid steps last => ⟨s, x, ⟨routed, first, tails, valid⟩, steps, last⟩
   split at ok
   case h_2 => cases ok
   cases pub : policy.publicExports with
@@ -137,6 +147,12 @@ theorem linkModule_shape {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Modu
     obtain ⟨_, _, ok⟩ := bind_ok ok
     cases ok
     exact core routed (mapError_ok first) s x tails valid steps (.inr ⟨exports, transform_ok pruned⟩)
+
+theorem linkModule_shape {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
+    (planned : policy.validateEachStep = false) (ok : ResidentLinker.linkModule policy m = .ok out) :
+    ∃ s, Front policy m s ∧ Shaped s out :=
+  let ⟨s, _, front, steps, last⟩ := linkModule_runs planned ok
+  ⟨s, front, finish_shape steps last⟩
 
 theorem same_name {f g : Function} (h : (f == g) = true) : f.name = g.name := by
   cases f; cases g
