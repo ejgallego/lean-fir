@@ -164,5 +164,6 @@ import FirTalos.HostedProtocolCold
 import FirTalos.HostedProtocolColdFits
 import FirTalos.HostedProtocolRoutedAdapt
 import FirTalos.HostedProtocolRegular
+import FirTalos.HostedVoidEntry
 import FirTalos.Simulation
 import FirTalos.TrustAudit
