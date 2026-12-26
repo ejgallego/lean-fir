@@ -1,6 +1,7 @@
 import Fir.LeanIR.Spec.OwnershipUpdate
 import Fir.LeanIR.Spec.OwnershipWalk
 import Fir.LeanIR.Spec.OwnershipFrame
+import Fir.LeanIR.Spec.OwnershipClosure
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
 The structural module check and the ownership analysis are separate
@@ -31,16 +32,18 @@ def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureTyp
   f ∈ names ∧ m.program.findDecl? f = some d ∧ ImpureType.ofExpr? d.type = some t
 
 /-- The source of each callable signature also certifies the body and
-initialization class when the declaration is nullary. -/
-def CallRules {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module)
+initialization class when the declaration is nullary. A certificate with
+closures may also assume every pending application. -/
+def CallRules {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module)
     (names : List Name) : Prop :=
-  ∀ f d t, Listed m names f d t →
-    Callable R m f d.params t ∧ (d.params.isEmpty = true → ConstantBody m f)
+  (∀ f d t, Listed m names f d t →
+    Callable R m f d.params t ∧ (d.params.isEmpty = true → ConstantBody m f)) ∧
+  (clo = true → ∀ b s c, Applied m R b s c → R b s c)
 
 /-- A body is checked against the declarations it may call. -/
 def Checked (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
-    (J : Sites) (Γ : Context) (k : Code) : Prop :=
-  ∀ R : Assumptions a tier,
+    (J : Sites) (Γ : Context) (k : Code) (clo : Bool := false) : Prop :=
+  ∀ R : Assumptions a tier clo,
     CallRules R m names → Body R m result Γ k J
 
 local instance : DecidableEq FVarId := fun x y => decidable_of_iff (x == y) beq_iff_eq
@@ -50,11 +53,11 @@ deriving instance DecidableEq for Reg
 /-- Each lexical join owns a table of previously certified entry contexts.
 The dependent index fixes the code, enclosing scope and declaration set.
 Only the context remains to compare at runtime. -/
-def Cache (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+def Cache (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) : Sites → Type
   | [] => Unit
   | (f,_) :: J =>
-    List {Γ // Checked tier a m names result J Γ f.value} × Cache tier a m names result J
+    List {Γ // Checked (clo := clo) tier a m names result J Γ f.value} × Cache (clo := clo) tier a m names result J
 
 abbrev Memo (σ : Type) (P : Prop) := StateT σ (Except String) (Cert P)
 
@@ -67,12 +70,12 @@ private def scopedJoin {P : Prop} {α σ : Type} (run : Memo (List α × σ) P) 
   let (pr,_,s') ← run ([],s)
   return (pr,s')
 
-private def SimpleWalking (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
+private def SimpleWalking (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (result : ImpureType)
     (Γ : Context) (k : Code) : Prop :=
-  ∀ o : OpenSlots, ∀ R : Assumptions a tier, Walk.SimpleSegment R m result Γ k o
+  ∀ o : OpenSlots, ∀ R : Assumptions a tier clo, Walk.SimpleSegment R m result Γ k o
 
-private def checkSimpleWalk (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
-    (Γ : Context) : (k : Code) → CheckResult (SimpleWalking tier a m result Γ k)
+private def checkSimpleWalk (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (result : ImpureType)
+    (Γ : Context) : (k : Code) → CheckResult (SimpleWalking (clo := clo) tier a m result Γ k)
   | .return x => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "callee return without ownership"
     let fit ← require (edgeFits tier t result) "callee return type"
@@ -82,25 +85,25 @@ private def checkSimpleWalk (tier : Bool) (a : WordSize) (m : Module) (result : 
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "callee retain after move"
     let valid ← require (rcType t check) "callee retain representation"
     let source ← require (Walk.lent x Γ = true) "callee retain source is not borrowed"
-    let tail ← checkSimpleWalk tier a m result Δ k
+    let tail ← checkSimpleWalk (clo := clo) tier a m result Δ k
     return ⟨fun o R => Walk.retainSimple use valid.down source.down (tail.down o R)⟩
   | _ => throw "callee frame"
 termination_by k => sizeOf k
 decreasing_by all_goals simp <;> omega
 
-def Filling (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+def Filling (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (x : FVarId) (l : ConstructorLayout) (k : Code) : Prop :=
-  ∀ R : Assumptions a tier,
+  ∀ R : Assumptions a tier clo,
     CallRules R m names →
       Initializing R m result J Γ x l k
 
 /-- Thread the layout and exclusive receiver through the write sequence.
 Any ordinary instruction ends this construction phase. -/
-def checkPrefix {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+def checkPrefix {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (x : FVarId) (l : ConstructorLayout) (k : Code)
-    (resume : ∀ Δ b, sizeOf b ≤ sizeOf k → Memo σ (Checked tier a m names result J Δ b))
-    (finish : ∀ b, sizeOf b ≤ sizeOf k → Memo σ (Filling tier a m names result J Γ x l b)) :
-    Memo σ (Filling tier a m names result J Γ x l k) := do
+    (resume : ∀ Δ b, sizeOf b ≤ sizeOf k → Memo σ (Checked (clo := clo) tier a m names result J Δ b))
+    (finish : ∀ b, sizeOf b ≤ sizeOf k → Memo σ (Filling (clo := clo) tier a m names result J Γ x l b)) :
+    Memo σ (Filling (clo := clo) tier a m names result J Γ x l k) := do
   match k with
   | .uset z i y rest =>
     let soft ← require (tier = true) "destructive update"
@@ -108,7 +111,7 @@ def checkPrefix {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : L
     let ⟨(t,Δ),use⟩ ← get (access .read y Γ) "word after move"
     let ty ← require (t = .scalar .usize) "word representation"
     let fits ← require (l.numObjs ≤ i ∧ i < l.numObjs + l.numUSizes) "word slot"
-    let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+    let tail ← checkPrefix (clo := clo) tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
         (fun b h => finish b (by simp; omega))
     return ⟨fun R calls => by
       rw [same.down]
@@ -122,7 +125,7 @@ def checkPrefix {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : L
       let ty ← require (ImpureType.ofExpr? e = some (.scalar st)) "scalar representation"
       let fits ← require (st ≠ .usize ∧ i = l.numObjs + l.numUSizes ∧
         off + st.byteWidth a ≤ l.scalarBytes) "scalar slot"
-      let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+      let tail ← checkPrefix (clo := clo) tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
         (fun b h => finish b (by simp; omega))
       return ⟨fun R calls => by
         rw [same.down]
@@ -133,7 +136,7 @@ def checkPrefix {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : L
     let soft ← require (tier = true) "destructive update"
     let same ← require (z = x) "unproved receiver"
     let valid ← require (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag) "tag bound"
-    let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+    let tail ← checkPrefix (clo := clo) tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
         (fun b h => finish b (by simp; omega))
     return ⟨fun R calls => by
       rw [same.down]
@@ -187,11 +190,39 @@ def checkPrefix {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : L
     | _ => throw "unpaid store"
   | b => finish b (Nat.le_refl _)
 
-private def checkLet {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+/-- The closure rules for a certificate whose flag is a variable. -/
+private theorem papOn {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+    {result u : ImpureType} {Γ Δ : Context} {k : Code} {J : Sites} {f : Name}
+    {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl} (on : clo = true)
+    (rhs : d.value = .pap f args) (ty : ImpureType.ofExpr? d.type = some u)
+    (fit : fits .object u)
+    (found : m.program.findDecl? f = some decl) (abi : boxedABI decl = true)
+    (flag : (m.metaOf f).boxedABI = true) (under : args.size < decl.params.size)
+    (argsOk : arguments Γ (callSignature tier (decl.params.toList.take args.size))
+      args.toList = some Δ)
+    (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J := by
+  subst on
+  exact pap rhs ty fit found abi flag under argsOk tail
+
+private theorem applyOn {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+    {result t u : ImpureType} {Γ Γ' Δ : Context} {k : Code} {J : Sites} {x : FVarId}
+    {d : LCNF.LetDecl .impure} {args : Array Arg} (on : clo = true)
+    (rhs : d.value = .fvar x args) (ty : ImpureType.ofExpr? d.type = some u)
+    (ne : args.isEmpty = false)
+    (fn : access .spend x Γ = some (t,Γ'))
+    (argsOk : arguments Γ' (fields args.toList) args.toList = some Δ)
+    (fit : edgeFits tier .tobject u)
+    (call : ∀ b s c, Applied m R b s c → R b s c)
+    (tail : Body R m result (bind Δ d (boundType .tobject u)) k J) :
+    Body R m result Γ (.let d k) J := by
+  subst on
+  exact applyVar rhs ty ne fn argsOk fit call tail
+
+private def checkLet {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (d : LCNF.LetDecl .impure) (k : Code)
     (after : ∀ Δ rest, sizeOf rest ≤ sizeOf k →
-      Memo σ (Checked tier a m names result J Δ rest)) :
-    Memo σ (Checked tier a m names result J Γ (.let d k)) := do
+      Memo σ (Checked (clo := clo) tier a m names result J Δ rest)) :
+    Memo σ (Checked (clo := clo) tier a m names result J Γ (.let d k)) := do
   let next := fun Δ => after Δ k (Nat.le_refl _)
   let ⟨u,ty⟩ ← get (ImpureType.ofExpr? d.type) "let type"
   let leaf := fun t (rule : Atomic a m Γ d t) => do
@@ -215,7 +246,7 @@ private def checkLet {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
     if ref : info.isRef then
       let obj ← require (ImpureType.ofExpr? d.type = some .object) "constructor type"
       let ⟨Δ,ev⟩ ← get (arguments Γ (fields args.toList) args.toList) "constructor arguments"
-      let tail ← checkPrefix tier a m names result J (bind Δ d .object) d.fvarId
+      let tail ← checkPrefix (clo := clo) tier a m names result J (bind Δ d .object) d.fvarId
         ⟨info.size,info.usize,info.ssize⟩ k after (fun b h => do
           let proof ← after (bind Δ d .object) b h
           return ⟨fun R calls => initialized (proof.down R calls)⟩)
@@ -243,7 +274,7 @@ private def checkLet {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
       let tail ← next (⟨d.fvarId,u,.own extra⟩::Γ)
       have nil : args = #[] := by simpa [Array.isEmpty] using zero.down
       return ⟨fun R calls =>
-        let callee := calls f d' t ⟨listed.down,found,repr⟩
+        let callee := calls.1 f d' t ⟨listed.down,found,repr⟩
         sendConstant soft.down (nil ▸ rhs) ty found
         (by simpa [Array.isEmpty] using empty) callee.1 (callee.2 empty) valid.down
         (tail.down R calls)⟩
@@ -253,12 +284,33 @@ private def checkLet {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
       let ⟨Δ,ev⟩ ← get (arguments Γ (callSignature tier ps) args.toList) "call arguments"
       let kept ← require (held Δ ps args.toList) "loan across move"
       let tail ← next (bind Δ d (boundType t u))
-      return ⟨fun R calls => send rhs ty found (calls f d' t ⟨listed.down,found,repr⟩).1 (Bool.eq_false_iff.mpr empty) fit.down ev kept.down (tail.down R calls)⟩
+      return ⟨fun R calls => send rhs ty found (calls.1 f d' t ⟨listed.down,found,repr⟩).1 (Bool.eq_false_iff.mpr empty) fit.down ev kept.down (tail.down R calls)⟩
   | .oproj .. => throw "object projection"
   | .uproj i x => scalarView x (.inl ⟨i,rhs⟩)
   | .sproj i off x => scalarView x (.inr (.inl ⟨i,off,rhs⟩))
   | .unbox x => scalarView x (.inr (.inr rhs))
-  | .pap .. | .fvar .. => throw "closure"
+  | .pap f args =>
+    let on ← require (clo = true) "closure"
+    let ⟨decl,found⟩ ← get (m.program.findDecl? f) "unknown closure target"
+    let abi ← require (boxedABI decl = true) "closure target signature"
+    let flag ← require ((m.metaOf f).boxedABI = true) "closure target flag"
+    let under ← require (args.size < decl.params.size) "closure arity"
+    let fit ← require (fits .object u) "closure representation"
+    let ⟨Δ,ev⟩ ← get (arguments Γ (callSignature tier (decl.params.toList.take args.size))
+      args.toList) "closure captures"
+    let tail ← next (bind Δ d .object)
+    return ⟨fun R calls =>
+      papOn on.down rhs ty fit.down found abi.down flag.down under.down ev (tail.down R calls)⟩
+  | .fvar x args =>
+    let on ← require (clo = true) "closure"
+    let some ← require (args.isEmpty = false) "application without arguments"
+    let ⟨(t,Γ'),fn⟩ ← get (access .spend x Γ) "applied value without ownership"
+    let _ ← require (Check.mayHeap t = true) "applied value is not a closure"
+    let ⟨Δ,ev⟩ ← get (arguments Γ' (fields args.toList) args.toList) "application arguments"
+    let fit ← require (edgeFits tier .tobject u) "application representation"
+    let tail ← next (bind Δ d (boundType .tobject u))
+    return ⟨fun R calls =>
+      applyOn on.down rhs ty some.down fn ev fit.down (calls.2 on.down) (tail.down R calls)⟩
   | .isShared x =>
     let soft ← require (tier = true) "sharing guard"
     let valid ← require (u = .scalar .uint8) "sharing result"
@@ -269,12 +321,12 @@ private def checkLet {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
 
 /-- A jump invokes the target with its residual captures. Newer tables
 are saved and restored while checking an older lexical continuation. -/
-def Plans (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+def Plans (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) :=
-  ∀ j d n L, site j J = some (d,n,L) → ∀ Γ, Memo (Cache tier a m names result J)
-    (Checked tier a m names result L Γ d.value)
+  ∀ j d n L, site j J = some (d,n,L) → ∀ Γ, Memo (Cache (clo := clo) tier a m names result J)
+    (Checked (clo := clo) tier a m names result L Γ d.value)
 
-def noPlans : Plans tier a m names result [] :=
+def noPlans : Plans (clo := clo) tier a m names result [] :=
   fun _ _ _ _ ev => by contradiction
 
 private def hit {P : Context → Prop} (Γ : Context) :
@@ -283,9 +335,9 @@ private def hit {P : Context → Prop} (Γ : Context) :
   | ⟨Δ,checked⟩ :: rest =>
     if eq : Γ = Δ then some ⟨eq.symm ▸ checked⟩ else hit Γ rest
 
-def addPlan (rest : Plans tier a m names result J) (f : LCNF.FunDecl .impure) (len : Nat)
-    (body : ∀ Γ, Memo (Cache tier a m names result J) (Checked tier a m names result J Γ f.value)) :
-    Plans tier a m names result ((f,len)::J) := by
+def addPlan (rest : Plans (clo := clo) tier a m names result J) (f : LCNF.FunDecl .impure) (len : Nat)
+    (body : ∀ Γ, Memo (Cache (clo := clo) tier a m names result J) (Checked (clo := clo) tier a m names result J Γ f.value)) :
+    Plans (clo := clo) tier a m names result ((f,len)::J) := by
   intro j d n L ev Γ
   by_cases same : j = f.fvarId
   · simp [site,same] at ev
@@ -336,16 +388,16 @@ private def matchSlow (j x flag : FVarId) (k : Code) :
   | _ => throw "slow release"
 
 
-private def HasReceiver (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def HasReceiver (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (x : FVarId) (k : Code) : Prop :=
-  ∀ R : Assumptions a tier,
+  ∀ R : Assumptions a tier clo,
     CallRules R m names →
       Reusing R m result J Γ x k
 
-private def reuseBody {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def reuseBody {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (x : FVarId) (k : Code)
-    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
-    Memo σ (HasReceiver tier a m names result J Γ x k) := do
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked (clo := clo) tier a m names result J Θ b)) :
+    Memo σ (HasReceiver (clo := clo) tier a m names result J Γ x k) := do
   match k with
   | .uset z slot y rest =>
     let soft ← require (tier = true) "destructive update"
@@ -377,11 +429,11 @@ private def reuseBody {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (nam
   | _ => throw "reuse body"
 
 /-- Check the reuse continuation against the actual residual captures. -/
-private def reuseEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def reuseEdge {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure) (n : Nat)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked (clo := clo) tier a m names result J Θ b))
     (Γ : Context) (x : FVarId) (k : Code) :
-    Memo σ (HasReceiver tier a m names result ((d,n)::J) Γ x k) := do
+    Memo σ (HasReceiver (clo := clo) tier a m names result ((d,n)::J) Γ x k) := do
   match k, ps : d.params.toList with
   | .jmp j args, [p] =>
     let jump ← require (j = d.fvarId) "reuse jump"
@@ -392,7 +444,7 @@ private def reuseEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (nam
       let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "unowned reuse"
       let obj ← require (t = .object) "reuse representation"
       let drop ← require (spent (Δ.take (Δ.length - n))) "reuse locals"
-      let tail ← reuseBody tier a m names result J (receiver p Δ n) p.fvarId d.value resume
+      let tail ← reuseBody (clo := clo) tier a m names result J (receiver p Δ n) p.fvarId d.value resume
       have param : d.params = #[p] := by rw [asList d.params,ps]
       return ⟨fun R calls => by
         rw [asList args,vs,same.down,jump.down]
@@ -400,11 +452,11 @@ private def reuseEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (nam
     | _ => throw "reuse arguments"
   | _, _ => throw "reuse edge"
 
-private def freshEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def freshEdge {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked (clo := clo) tier a m names result J Θ b))
     (Γ : Context) (k : Code) :
-    Memo σ (Checked tier a m names result ((d,Γ.length)::J) Γ k) := do
+    Memo σ (Checked (clo := clo) tier a m names result ((d,Γ.length)::J) Γ k) := do
   match k with
   | .let e rest =>
     match rhs : e.value with
@@ -414,19 +466,19 @@ private def freshEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (nam
       let fits ← require (layoutFits a .leanC info) "fresh layout"
       let size ← require (args.size = info.size) "fresh arity"
       let ⟨Δ,pass⟩ ← get (arguments Γ (fields args.toList) args.toList) "fresh fields"
-      let tail ← checkPrefix tier a m names result ((d,Γ.length)::J) (bind Δ e .object)
+      let tail ← checkPrefix (clo := clo) tier a m names result ((d,Γ.length)::J) (bind Δ e .object)
         e.fvarId ⟨info.size,info.usize,info.ssize⟩ rest (fun _ _ _ => throw "lost receiver")
         (fun b _ => do
-          let jump ← reuseEdge tier a m names result J d Γ.length resume (bind Δ e .object) e.fvarId b
+          let jump ← reuseEdge (clo := clo) tier a m names result J d Γ.length resume (bind Δ e .object) e.fvarId b
           return ⟨fun R calls => reuseFresh (jump.down R calls)⟩)
       return ⟨fun R calls => constructor_ok ty.down rhs ref.down fits.down size.down pass (tail.down R calls)⟩
     | _ => throw "reuse allocation"
   | _ => throw "reuse allocation"
 
-private def OnEdge (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def OnEdge (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
     (x y : FVarId) (fast : Bool) (k : Code) (ls : Fields.LoanState) : Prop :=
-  ∀ R : Assumptions a tier, CallRules R m names →
+  ∀ R : Assumptions a tier clo, CallRules R m names →
     Fields.Edge R m result J Γ d x y fast k ls
 
 private def demand : Code → List Nat
@@ -445,15 +497,15 @@ private def takeFields (fs : Fields.Facts) (x : FVarId) (Γ : Context) :
     let ⟨(_,Θ),use⟩ ← get (access (.inc 0) f.name Δ) "moved field"
     return ⟨Θ,.cons prev fresh.down (by rw [← hitEq.1,← hitEq.2]; exact mem) use⟩
 
-private def stores {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def stores {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (d : LCNF.FunDecl .impure) (n : Nat)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked (clo := clo) tier a m names result J Θ b))
     (Γ : Context) (x : FVarId) (slots : List Nat) (k : Code) :
-    Memo σ (∀ R : Assumptions a tier, CallRules R m names →
+    Memo σ (∀ R : Assumptions a tier clo, CallRules R m names →
       Fields.Opened R m result ((d,n)::J) Γ x slots k) := do
   match slots with
   | [] =>
-    let edge ← reuseEdge tier a m names result J d n resume Γ x k
+    let edge ← reuseEdge (clo := clo) tier a m names result J d n resume Γ x k
     return ⟨fun R calls => Fields.filled (edge.down R calls)⟩
   | j::js =>
     match k with
@@ -464,7 +516,7 @@ private def stores {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names 
       let ⟨(u,after),use⟩ ← get (access .spend z Γ) "unowned object field"
       let ref ← require u.isObjectField "object representation"
       let ⟨(_, _),keep⟩ ← get (access .read x after) "lost open owner"
-      let edge ← stores tier a m names result J d n resume after x js rest
+      let edge ← stores (clo := clo) tier a m names result J d n resume after x js rest
       return ⟨fun R calls => by
         rw [hit.down.1,hit.down.2]
         exact Fields.fillSlot soft.down use ref.down keep distinct.down (edge.down R calls)⟩
@@ -479,10 +531,10 @@ private def reserved : Code → List Nat
     | none => []
   | _ => []
 
-private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def checkUpdate {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (x y : FVarId) (fast : Bool) (slots : List Nat)
-    (k : Code) (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
-    Memo σ (∀ R : Assumptions a tier, CallRules R m names →
+    (k : Code) (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked (clo := clo) tier a m names result J Θ b)) :
+    Memo σ (∀ R : Assumptions a tier clo, CallRules R m names →
       Fields.Update R m result J Γ x y fast slots k) := do
   let soft ← require (tier = true) "slot update"
   match k with
@@ -490,7 +542,7 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
     let ⟨u,ty⟩ ← get (ImpureType.ofExpr? e.type) "update result"
     let nx ← require (e.fvarId ≠ x) "shadowed token"
     let ny ← require (e.fvarId ≠ y) "shadowed flag"
-    let next := fun Δ => checkUpdate tier a m names result J Δ x y fast slots rest
+    let next := fun Δ => checkUpdate (clo := clo) tier a m names result J Δ x y fast slots rest
       (fun Θ b _ => resume Θ b (by simp; omega))
     match rhs : e.value with
     | .lit l =>
@@ -523,7 +575,7 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
           fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
       | .code body =>
         let all ← require (decl.params.toList.all (·.borrow)) "owned helper parameters"
-        let proof ← checkSimpleWalk tier a m t (parameters decl.params.toList) body
+        let proof ← checkSimpleWalk (clo := clo) tier a m t (parameters decl.params.toList) body
         let tail ← next (bind Δ e (boundType t u))
         return ⟨fun R calls => Fields.sendAt soft.down hold.down rhs ty hit
           (fun i => Walk.simpleFrameInvokeAt (Fields.mask i slots) hit reg.down ne.down repr kind
@@ -535,7 +587,7 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
     let valid ← require (rcType t check) "release representation"
     let hold ← require (fast → slots ≠ []) "release with an unreserved token"
     let keep ← require (slots = [] ∨ (access .spend x Δ).isSome) "open receiver released"
-    let tail ← checkUpdate tier a m names result J Δ x y fast slots rest
+    let tail ← checkUpdate (clo := clo) tier a m names result J Δ x y fast slots rest
       (fun Θ b _ => resume Θ b (by simp; omega))
     return ⟨fun R calls => Fields.drop soft.down hold.down use valid.down (by
       intro h
@@ -550,22 +602,22 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
     match fast with
     | true =>
       let ⟨b,pick,_⟩ ← arm cs true
-      let proof ← stores tier a m names result J d Γ.length more Γ x slots b
+      let proof ← stores (clo := clo) tier a m names result J d Γ.length more Γ x slots b
       return ⟨fun R calls => Fields.declare (Fields.choose same.down use pick
         (fun _ => proof.down R calls) (by simp))⟩
     | false =>
       let ⟨b,pick,_⟩ ← arm cs false
-      let proof ← freshEdge tier a m names result J d more Γ b
+      let proof ← freshEdge (clo := clo) tier a m names result J d more Γ b
       return ⟨fun R calls => Fields.declare (Fields.choose same.down use pick
         (by simp) (fun _ => proof.down R calls))⟩
   | _ => throw "open slot escape"
 termination_by sizeOf k
 decreasing_by all_goals simp <;> omega
 
-private def resetArm {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def resetArm {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Δ : Context) (tok flag : Param) (fast : Bool) (k : Code)
-    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
-    Memo σ (∀ R : Assumptions a tier,
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked (clo := clo) tier a m names result J Θ b)) :
+    Memo σ (∀ R : Assumptions a tier clo,
       CallRules R m names →
         Reset.Consumer R m result J Δ tok flag fast k) := do
   match k with
@@ -576,51 +628,51 @@ private def resetArm {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
     return ⟨fun R calls => Reset.consume same.down pick (here.down R calls)⟩
   | b =>
     let ne ← require (flag.fvarId ≠ tok.fvarId) "duplicate reset parameter"
-    let proof ← checkUpdate tier a m names result J (Reset.ctx tok flag fast Δ)
+    let proof ← checkUpdate (clo := clo) tier a m names result J (Reset.ctx tok flag fast Δ)
       tok.fvarId flag.fvarId fast [] b resume
     return ⟨fun R calls => Fields.closedToken ne.down (proof.down R calls)⟩
 
-private def slowEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def slowEdge {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
     (x y : FVarId) (tok flag : Param) (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8)) (diff : y ≠ x)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
-    (ls : Fields.LoanState) (k : Code) : Memo σ (OnEdge tier a m names result J Γ d x y false k ls) := do
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked (clo := clo) tier a m names result J Θ b))
+    (ls : Fields.LoanState) (k : Code) : Memo σ (OnEdge (clo := clo) tier a m names result J Γ d x y false k ls) := do
   match k with
   | .inc z (n+1) check false rest =>
     let ne ← require (y ≠ z) "shadowed field"
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) z Γ) "retain after move"
     let valid ← require (rcType t check) "field retain representation"
-    let tail ← slowEdge tier a m names result J Δ d x y tok flag params tokenTy flagTy diff resume ls.forget rest
+    let tail ← slowEdge (clo := clo) tier a m names result J Δ d x y tok flag params tokenTy flagTy diff resume ls.forget rest
     return ⟨fun R calls => Fields.pay ne.down use valid.down (tail.down R calls)⟩
   | b =>
     let ⟨check,slow⟩ ← matchSlow d.fvarId x y b
     let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close ls.depth Γ)) "unowned reset"
     let obj ← require (t = .object) "reset representation"
-    let tail ← resetArm tier a m names result J Δ tok flag false d.value resume
+    let tail ← resetArm (clo := clo) tier a m names result J Δ tok flag false d.value resume
     return ⟨fun R calls => by
       rw [slow]
       exact Fields.release params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
 
-private def pendingStore {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def pendingStore {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Δ : Context) (tok flag : Param) (slots : List Nat) (k : Code)
-    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
-    Memo σ (∀ R : Assumptions a tier, CallRules R m names →
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked (clo := clo) tier a m names result J Θ b)) :
+    Memo σ (∀ R : Assumptions a tier clo, CallRules R m names →
       Fields.PendingStore R m result J Δ tok flag slots k) := do
   let occupied ← require (slots ≠ []) "empty reservation"
   let ne ← require (flag.fvarId ≠ tok.fvarId) "shadowed token"
-  let proof ← checkUpdate tier a m names result J (Reset.ctx tok flag true Δ)
+  let proof ← checkUpdate (clo := clo) tier a m names result J (Reset.ctx tok flag true Δ)
     tok.fvarId flag.fvarId true slots k resume
   return ⟨fun R calls => Fields.openToken occupied.down ne.down (proof.down R calls)⟩
 
-private def fastEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def fastEdge {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
     (x y : FVarId) (tok flag : Param) (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8)) (diff : y ≠ x)
-    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
-    (ls : Fields.LoanState) (k : Code) : Memo σ (OnEdge tier a m names result J Γ d x y true k ls) := do
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked (clo := clo) tier a m names result J Θ b))
+    (ls : Fields.LoanState) (k : Code) : Memo σ (OnEdge (clo := clo) tier a m names result J Γ d x y true k ls) := do
   let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close ls.depth Γ)) "unowned reset"
   let obj ← require (t = .object) "reset representation"
   match k with
@@ -635,7 +687,7 @@ private def fastEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
       let small ← require (u ≠ .erased ∧ u ≠ .void) "erased projection"
       let valid ← require (rcType u check) "field release representation"
       let jump ← matchJump d.fvarId x y true rest
-      let tail ← pendingStore tier a m names result J Δ tok flag [j] d.value resume
+      let tail ← pendingStore (clo := clo) tier a m names result J Δ tok flag [j] d.value resume
       return ⟨fun R calls => by
         rw [same.down.2,jump.down]
         exact Fields.replace soft.down params tokenTy flagTy diff (obj.down ▸ use)
@@ -648,18 +700,18 @@ private def fastEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (name
       let ⟨taken,plan⟩ ← takeFields ls.facts x Γ slots
       let ⟨(_,after),spend⟩ ← get (access .spend x (Fields.close ls.depth taken)) "unowned receiver"
       let soft ← require (tier = true) "transfer"
-      let body ← pendingStore tier a m names result J after tok flag slots d.value resume
+      let body ← pendingStore (clo := clo) tier a m names result J after tok flag slots d.value resume
       return ⟨fun R calls => by
         rw [fast.down]
         exact Fields.transfer soft.down params tokenTy flagTy diff plan needed spend (body.down R calls)⟩
-    let tail ← resetArm tier a m names result J Δ tok flag true d.value resume
+    let tail ← resetArm (clo := clo) tier a m names result J Δ tok flag true d.value resume
     return ⟨fun R calls => by
       rw [fast.down]
       exact Fields.exclusive params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
 
-private def WithFields (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def WithFields (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (ls : Fields.LoanState) (k : Code) : Prop :=
-  ∀ R : Assumptions a tier, CallRules R m names →
+  ∀ R : Assumptions a tier clo, CallRules R m names →
     Fields.Segment R m result J Γ k ls
 
 private def loanStep : Code → Bool
@@ -672,28 +724,28 @@ private def loanStep : Code → Bool
 
 /-- Follow a full sequence of field reads and retains. At a reset, try
 the correlated successors before falling back to the ordinary join rules. -/
-private def continueFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def continueFields {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (ls : Fields.LoanState) (k : Code)
     (soft : tier = true)
-    (keep : Unit → Memo σ (WithFields tier a m names result J Γ ls k))
-    (resume : Unit → Memo σ (Checked tier a m names result J (Fields.close ls.depth Γ) k)) :
-    Memo σ (WithFields tier a m names result J Γ ls k) := do
+    (keep : Unit → Memo σ (WithFields (clo := clo) tier a m names result J Γ ls k))
+    (resume : Unit → Memo σ (Checked (clo := clo) tier a m names result J (Fields.close ls.depth Γ) k)) :
+    Memo σ (WithFields (clo := clo) tier a m names result J Γ ls k) := do
   if loanStep k then return ← keep ()
   if k matches .jp .. then
     if let some proof ← attempt (keep ()) then return proof
   let tail ← resume ()
   return Cert.mk (fun R calls => Fields.finish (ls := ls) soft (tail.down R calls))
 
-private def checkFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+private def checkFields {σ : Type} (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name)
     (result : ImpureType) (J : Sites) (Γ : Context) (ls : Fields.LoanState) (k : Code)
-    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
-    Memo σ (WithFields tier a m names result J Γ ls k) := do
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked (clo := clo) tier a m names result J Θ b)) :
+    Memo σ (WithFields (clo := clo) tier a m names result J Γ ls k) := do
   let soft ← require (tier = true) "field loan"
   match k with
   | .let e rest =>
     let ⟨t,ty⟩ ← get (ImpureType.ofExpr? e.type) "field type"
-    let next := fun Δ loans => continueFields tier a m names result J Δ loans rest soft.down
-      (fun _ => checkFields tier a m names result J Δ loans rest
+    let next := fun Δ loans => continueFields (clo := clo) tier a m names result J Δ loans rest soft.down
+      (fun _ => checkFields (clo := clo) tier a m names result J Δ loans rest
         (fun Θ b _ => resume Θ b (by simp; omega)))
       (fun _ => resume _ rest (by simp; omega))
     let scalarView := fun (x : FVarId) (rhs : ScalarRead e x) => do
@@ -702,7 +754,7 @@ private def checkFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
       | .scalar st =>
         let tail ← next (bind Γ e (.scalar st)) (ls.push e.fvarId)
         pure (⟨fun R calls => Fields.scalar soft.down rhs (ht ▸ ty) use (tail.down R calls)⟩ :
-          Cert (WithFields tier a m names result J Γ ls (.let e rest)))
+          Cert (WithFields (clo := clo) tier a m names result J Γ ls (.let e rest)))
       | _ => throw "scalar field"
     match rhs : e.value with
     | .oproj i x =>
@@ -718,8 +770,8 @@ private def checkFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
   | .inc x (n+1) check false rest =>
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
     let valid ← require (rcType t check) "retain representation"
-    let tail ← continueFields tier a m names result J Δ ls rest soft.down
-      (fun _ => checkFields tier a m names result J Δ ls rest
+    let tail ← continueFields (clo := clo) tier a m names result J Δ ls rest soft.down
+      (fun _ => checkFields (clo := clo) tier a m names result J Δ ls rest
         (fun Θ b _ => resume Θ b (by simp; omega)))
       (fun _ => resume _ rest (by simp))
     return ⟨fun R calls => Fields.retain use valid.down (tail.down R calls)⟩
@@ -738,9 +790,9 @@ private def checkFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
       let ⟨c,no,_⟩ ← arm cs false
       let ⟨(_, _),read⟩ ← get (access .read x Γ) "reset after move"
       have pair : d.params = #[tok,flag] := by rw [asList d.params,ps]
-      let left ← fastEdge tier a m names result J Γ d x e.fvarId tok flag pair
+      let left ← fastEdge (clo := clo) tier a m names result J Γ d x e.fvarId tok flag pair
         tokenTy.down flagTy.down diff.down cont ls b
-      let right ← slowEdge tier a m names result J Γ d x e.fvarId tok flag pair
+      let right ← slowEdge (clo := clo) tier a m names result J Γ d x e.fvarId tok flag pair
         tokenTy.down flagTy.down diff.down cont ls.forget c
       return ⟨fun R calls => Fields.split soft.down rhs ty.down name.down read yes no
         (left.down R calls) (right.down R calls)⟩
@@ -750,16 +802,16 @@ termination_by sizeOf k
 decreasing_by all_goals simp <;> omega
 
 mutual
-def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
-    (J : Sites) (plans : Plans tier a m names result J) (Γ : Context) : (k : Code) → Memo (Cache tier a m names result J) (Checked tier a m names result J Γ k)
+def checkCode (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+    (J : Sites) (plans : Plans (clo := clo) tier a m names result J) (Γ : Context) : (k : Code) → Memo (Cache (clo := clo) tier a m names result J) (Checked (clo := clo) tier a m names result J Γ k)
   | .let d k => do
     if let .oproj .. := d.value then
       let _ ← require (tier = true) "object projection"
-      let proof ← checkFields tier a m names result J Γ {} (.let d k)
-        (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
+      let proof ← checkFields (clo := clo) tier a m names result J Γ {} (.let d k)
+        (fun Δ rest _ => checkCode (clo := clo) tier a m names result J plans Δ rest)
       return ⟨fun R calls => Fields.enter (proof.down R calls)⟩
-    checkLet tier a m names result J Γ d k
-      (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
+    checkLet (clo := clo) tier a m names result J Γ d k
+      (fun Δ rest _ => checkCode (clo := clo) tier a m names result J plans Δ rest)
   | .return x => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "return without ownership"
     let fit ← require (edgeFits tier t result) "return type"
@@ -768,34 +820,34 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
   | .inc x (n+1) check false k => do
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
     let valid ← require (rcType t check) "retain representation"
-    let tail ← checkCode tier a m names result J plans Δ k
+    let tail ← checkCode (clo := clo) tier a m names result J plans Δ k
     return ⟨fun R calls => inc use valid.down (tail.down R calls)⟩
   | .dec x 1 check false none k => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "release without ownership"
     let valid ← require (rcType t check) "release representation"
-    let tail ← checkCode tier a m names result J plans Δ k
+    let tail ← checkCode (clo := clo) tier a m names result J plans Δ k
     return ⟨fun R calls => dec use valid.down (tail.down R calls)⟩
   | .dec x 1 check false (some n) k => do
     let soft ← require (tier = true) "sized release"
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "release without ownership"
     let valid ← require (rcType t check) "release representation"
-    let tail ← checkCode tier a m names result J plans Δ k
+    let tail ← checkCode (clo := clo) tier a m names result J plans Δ k
     return ⟨fun R calls => sized soft.down use valid.down (tail.down R calls)⟩
   | .inc x n check true k => do
     let soft ← require (tier = true) "persistent RC"
-    let tail ← checkCode tier a m names result J plans Γ k
+    let tail ← checkCode (clo := clo) tier a m names result J plans Γ k
     return ⟨fun R calls => skipped soft.down (.inl ⟨x,n,check,rfl⟩) (tail.down R calls)⟩
   | .dec x 1 check true count k => do
     let soft ← require (tier = true) "persistent RC"
-    let tail ← checkCode tier a m names result J plans Γ k
+    let tail ← checkCode (clo := clo) tier a m names result J plans Γ k
     return ⟨fun R calls => skipped soft.down (.inr ⟨x,check,count,rfl⟩) (tail.down R calls)⟩
   | .inc .. | .dec .. => throw "RC count"
   | .jp d k => do
-    if let some proof ← attempt (checkFields tier a m names result J Γ {} (.jp d k)
-        (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)) then
+    if let some proof ← attempt (checkFields (clo := clo) tier a m names result J Γ {} (.jp d k)
+        (fun Δ rest _ => checkCode (clo := clo) tier a m names result J plans Δ rest)) then
       return ⟨fun R calls => Fields.enter (proof.down R calls)⟩
-    let more := addPlan plans d Γ.length fun Δ => checkCode tier a m names result J plans Δ d.value
-    let tail ← scopedJoin (checkCode tier a m names result ((d,Γ.length)::J) more Γ k)
+    let more := addPlan plans d Γ.length fun Δ => checkCode (clo := clo) tier a m names result J plans Δ d.value
+    let tail ← scopedJoin (checkCode (clo := clo) tier a m names result ((d,Γ.length)::J) more Γ k)
     return ⟨fun R calls => declareJoin (tail.down R calls)⟩
   | .jmp j args => do
     let ⟨(d,n,L),ev⟩ ← get (site j J) "jump target"
@@ -808,7 +860,7 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
   | .cases cs => do
     let ⟨(t,_),use⟩ ← get (access .read cs.discr Γ) "branch after move"
     let cover ← require (tier = true ∨ covers t cs.alts) "data-dependent cases"
-    let arms ← checkArms tier a m names result J plans Γ cs.alts.toList
+    let arms ← checkArms (clo := clo) tier a m names result J plans Γ cs.alts.toList
     return ⟨fun R calls => branch use cover.down (fun alt mem => arms.down alt mem R calls)⟩
   | .unreach _ => do
     let soft ← require (tier = true) "unreachable"
@@ -822,14 +874,14 @@ decreasing_by
     | cases d; simp_all [LCNF.FunDecl.value] <;> omega
     | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
 
-def checkArms (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
-    (J : Sites) (plans : Plans tier a m names result J) (Γ : Context) :
+def checkArms (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+    (J : Sites) (plans : Plans (clo := clo) tier a m names result J) (Γ : Context) :
     (alts : List (LCNF.Alt .impure)) →
-    Memo (Cache tier a m names result J) (∀ alt ∈ alts, Checked tier a m names result J Γ alt.getCode)
+    Memo (Cache (clo := clo) tier a m names result J) (∀ alt ∈ alts, Checked (clo := clo) tier a m names result J Γ alt.getCode)
   | [] => pure ⟨by simp⟩
   | alt :: rest => do
-    let here ← checkCode tier a m names result J plans Γ alt.getCode
-    let more ← checkArms tier a m names result J plans Γ rest
+    let here ← checkCode (clo := clo) tier a m names result J plans Γ alt.getCode
+    let more ← checkArms (clo := clo) tier a m names result J plans Γ rest
     return ⟨by
       intro arm mem
       rcases List.mem_cons.mp mem with rfl | mem
@@ -843,34 +895,34 @@ end
 
 
 def runCodeCheck (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
-    (Γ : Context) (k : Code) : CheckResult (Checked tier a m names result [] Γ k) :=
-  (checkCode tier a m names result [] noPlans Γ k).run' ()
+    (Γ : Context) (k : Code) (clo : Bool := false) : CheckResult (Checked (clo := clo) tier a m names result [] Γ k) :=
+  (checkCode (clo := clo) tier a m names result [] noPlans Γ k).run' ()
 
 /-- Traversals preserve the sponsoring paths of borrowed fields across
 self calls, leaf imports and releases of independently owned results. -/
-def Walking (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+def Walking (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (Γ : Context) (k : Code) : Prop :=
-  ∀ R : Assumptions a tier, Walk.Segment R m f d result Γ k
+  ∀ R : Assumptions a tier clo, Walk.Segment R m f d result Γ k
 
 mutual
-def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+def checkWalk (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
     (nonempty : d.params.isEmpty = false) (soft : tier = true) (Γ : Context) :
-    (k : Code) → CheckResult (Walking tier a m f d result Γ k)
+    (k : Code) → CheckResult (Walking (clo := clo) tier a m f d result Γ k)
   | .cases cs => do
     let ⟨(_, _),use⟩ ← get (access .read cs.discr Γ) "branch after move"
-    let arms ← walkArms tier a m f d result found all nonempty soft Γ cs.alts.toList
+    let arms ← walkArms (clo := clo) tier a m f d result found all nonempty soft Γ cs.alts.toList
     return ⟨fun R => Walk.choose soft use fun alt mem => arms.down alt mem R⟩
   | .let e k => do
     let ⟨u,ty⟩ ← get (ImpureType.ofExpr? e.type) "traversal let type"
-    let next := fun Δ => checkWalk tier a m f d result found all nonempty soft Δ k
+    let next := fun Δ => checkWalk (clo := clo) tier a m f d result found all nonempty soft Δ k
     let scalarView := fun (x : FVarId) (rhs : ScalarRead e x) => do
       let ⟨(_, _),use⟩ ← get (access .read x Γ) "read after move"
       match ht : u with
       | .scalar st =>
         let tail ← next (bind Γ e (.scalar st))
         pure (⟨fun R => Walk.scalar soft rhs (ht ▸ ty) use (tail.down R)⟩ :
-          Cert (Walking tier a m f d result Γ (.let e k)))
+          Cert (Walking (clo := clo) tier a m f d result Γ (.let e k)))
       | _ => throw "scalar field"
     match rhs : e.value with
     | .oproj i x =>
@@ -916,7 +968,7 @@ def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (r
         | .code body => do
           let all ← require (decl.params.toList.all (·.borrow)) "owned helper parameters"
           let src ← require (Walk.lentArgs Γ args) "unbacked helper call"
-          let proof ← checkSimpleWalk tier a m t (parameters decl.params.toList) body
+          let proof ← checkSimpleWalk (clo := clo) tier a m t (parameters decl.params.toList) body
           let tail ← next (bind Γ e (boundType t u))
           return ⟨fun R => Walk.send hit rhs ty fit.down ne.down pass.down (fun _ => src.down)
             (fun _ => Walk.simpleInvoke hit reg.down ne.down repr kind all.down (proof.down noSlots R))
@@ -925,12 +977,12 @@ def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (r
   | .inc x (n+1) check false k => do
     let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
     let valid ← require (rcType t check) "retain representation"
-    let tail ← checkWalk tier a m f d result found all nonempty soft Δ k
+    let tail ← checkWalk (clo := clo) tier a m f d result found all nonempty soft Δ k
     return ⟨fun R => Walk.retain use valid.down (tail.down R)⟩
   | .dec x 1 check false none k => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "release without ownership"
     let valid ← require (rcType t check) "release representation"
-    let tail ← checkWalk tier a m f d result found all nonempty soft Δ k
+    let tail ← checkWalk (clo := clo) tier a m f d result found all nonempty soft Δ k
     return ⟨fun R => Walk.release use valid.down (tail.down R)⟩
   | .return x => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "return without ownership"
@@ -943,14 +995,14 @@ decreasing_by
   all_goals simp_all <;> try omega
   all_goals rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
 
-def walkArms (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+def walkArms (tier : Bool) {clo : Bool} (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
     (nonempty : d.params.isEmpty = false) (soft : tier = true) (Γ : Context) :
-    (alts : List (LCNF.Alt .impure)) → CheckResult (∀ alt ∈ alts, Walking tier a m f d result Γ alt.getCode)
+    (alts : List (LCNF.Alt .impure)) → CheckResult (∀ alt ∈ alts, Walking (clo := clo) tier a m f d result Γ alt.getCode)
   | [] => .ok ⟨by simp⟩
   | alt :: rest => do
-    let here ← checkWalk tier a m f d result found all nonempty soft Γ alt.getCode
-    let more ← walkArms tier a m f d result found all nonempty soft Γ rest
+    let here ← checkWalk (clo := clo) tier a m f d result found all nonempty soft Γ alt.getCode
+    let more ← walkArms (clo := clo) tier a m f d result found all nonempty soft Γ rest
     return ⟨by
       intro arm mem
       rcases List.mem_cons.mp mem with rfl | mem
@@ -992,7 +1044,7 @@ def checkDecl (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f :
   | .code k =>
     if soft : tier = true then
       if all : d.params.toList.all (·.borrow) then
-        if let .ok proof := checkWalk tier a m f d t found all ne.down soft (parameters d.params.toList) k then
+        if let .ok proof := checkWalk (clo := false) tier a m f d t found all ne.down soft (parameters d.params.toList) k then
           return ⟨by
             intro d' t' found' ty'
             rw [found] at found'; cases found'
@@ -1073,7 +1125,7 @@ theorem callRules_of_good {tier : Bool} {names : List Name} {R : Assumptions a t
     (good : ∀ f ∈ names, Good tier a m names f)
     (calls : ∀ f d t, Listed m names f d t → Callable R m f d.params t) :
     CallRules R m names :=
-  fun f d t p => ⟨calls f d t p,(good f p.1 d t p.2.1 p.2.2).1⟩
+  ⟨fun f d t p => ⟨calls f d t p,(good f p.1 d t p.2.1 p.2.2).1⟩,nofun⟩
 
 theorem listed_rules {tier : Bool} {names : List Name} (good : ∀ f ∈ names, Good tier a m names f) {base : List Location} :
     Rules tier m (Ready (a := a) (Pending (tier := tier) (clo := false) (Listed m names) m) m base) base :=
