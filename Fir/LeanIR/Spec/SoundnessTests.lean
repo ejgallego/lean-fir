@@ -571,4 +571,328 @@ theorem dec3 : DataRule m [] (rt 2 2 2) [] sc (g (.own 0) (.own 0) (.own 1)) (g 
 
 end Swap
 
+namespace Apply
+
+/-! A closure is built, applied in excess, partially and exactly. The guide
+uses the closure rules at every one of these steps. All arguments are
+immediate values, so only the closures are counted. -/
+def x : FVarId := ⟨`x⟩
+def g : FVarId := ⟨`g⟩
+def r : FVarId := ⟨`r⟩
+def p : FVarId := ⟨`p⟩
+def q : FVarId := ⟨`q⟩
+def c : FVarId := ⟨`c⟩
+def e : FVarId := ⟨`e⟩
+def u : Value .bits32 := .object (.tagged 0 (by decide))
+def ptr (l : Nat) : Value .bits32 := .object (.heap l)
+def param (v : FVarId) (n : Name) : Param := ⟨v,n,tobject,false⟩
+def constDecl : Decl :=
+  {name := `const,params := #[param p `p,param q `q],levelParams := [],
+   type := tobject,inlineAttr? := none,value := .code (.return p)}
+def makeTail : Code := .let ⟨e,`e,tobject,.fvar c #[.fvar p]⟩ (.return e)
+def makeBody : Code := .let ⟨c,`c,tobject,.pap `const #[]⟩ makeTail
+def makeDecl : Decl :=
+  {constDecl with name := `make,params := #[param p `p],value := .code makeBody}
+def mainTail : Code := .let ⟨r,`r,tobject,.fvar g #[.fvar x,.fvar x]⟩ (.return r)
+def mainBody : Code := .let ⟨g,`g,tobject,.pap `make #[]⟩ mainTail
+def mainDecl : Decl :=
+  {constDecl with name := `main,params := #[param x `x],value := .code mainBody}
+def program := Module.ofProgram ⟨#[constDecl,makeDecl,mainDecl]⟩
+
+#guard checkModule .bits32 program
+
+def deny : ExternalOracle .bits32 := fun _ _ _ => .refuse "unexpected"
+def policy := stickyRcPolicy .bits32
+def make0 : HeapCell .bits32 := {object := .closure `make 1 #[]}
+def const0 : HeapCell .bits32 := {object := .closure `const 2 #[]}
+def const1 : HeapCell .bits32 := {object := .closure `const 2 #[u]}
+def dead (cell : HeapCell .bits32) : HeapCell .bits32 := {cell with live := false, rc := 0}
+def on (h : Heap .bits32) : Runtime .bits32 := {heap := h}
+def h1 : Heap .bits32 := #[make0]
+def h2 : Heap .bits32 := #[dead make0]
+def h3 : Heap .bits32 := #[dead make0,const0]
+def h4 : Heap .bits32 := #[dead make0,dead const0,const1]
+def h5 : Heap .bits32 := #[dead make0,dead const0,dead const1]
+def main0 : Scope .bits32 := {env := [(x,u)], result := some .tobject}
+def main1 := boundScope main0 g (ptr 0)
+def main2 := boundScope main1 r u
+def make0s : Scope .bits32 := {env := [(p,u)], result := some .tobject}
+def make1 := boundScope make0s c (ptr 1)
+def make2 := boundScope make1 e (ptr 2)
+def constScope : Scope .bits32 := {env := [(q,u),(p,u)], result := some .tobject}
+def toMain : Frame .bits32 := .bind main1 r .tobject (.return r)
+def toMake : Frame .bits32 := .bind make1 e .tobject (.return e)
+def rest : List (Frame .bits32) := [.apply #[u],toMain]
+
+def trace : Nat → State .bits32
+  | 0 => start program `main #[u] {}
+  | 1 => ⟨.call `main #[u],[],{}⟩
+  | 2 => ⟨.code main0 mainBody,[],{}⟩
+  | 3 => ⟨.code main1 mainTail,[],on h1⟩
+  | 4 => ⟨.apply (ptr 0) #[u,u],[toMain],on h1⟩
+  | 5 => ⟨.call `make #[u],rest,on h2⟩
+  | 6 => ⟨.code make0s makeBody,rest,on h2⟩
+  | 7 => ⟨.code make1 makeTail,rest,on h3⟩
+  | 8 => ⟨.apply (ptr 1) #[u],toMake :: rest,on h3⟩
+  | 9 => ⟨.ret (ptr 2),toMake :: rest,on h4⟩
+  | 10 => ⟨.code make2 (.return e),rest,on h4⟩
+  | 11 => ⟨.ret (ptr 2),rest,on h4⟩
+  | 12 => ⟨.apply (ptr 2) #[u],[toMain],on h4⟩
+  | 13 => ⟨.call `const #[u,u],[toMain],on h5⟩
+  | 14 => ⟨.code constScope (.return p),[toMain],on h5⟩
+  | 15 => ⟨.ret u,[toMain],on h5⟩
+  | 16 => ⟨.code main2 (.return r),[],on h5⟩
+  | _ => ⟨.ret u,[],on h5⟩
+
+abbrev tick := step program policy deny
+theorem none (sc : Scope .bits32) : (#[] : Array Arg).mapM sc.arg = .ok #[] := by
+  rw [Array.mapM_eq_mapM_toList]; rfl
+theorem twice : (#[.fvar x,.fvar x] : Array Arg).mapM main1.arg = .ok #[u,u] := by
+  rw [Array.mapM_eq_mapM_toList]; rfl
+theorem once : (#[.fvar p] : Array Arg).mapM make1.arg = .ok #[u] := by
+  rw [Array.mapM_eq_mapM_toList]; rfl
+theorem constABI : boxedABI constDecl = true := by simp [boxedABI,constDecl,param]; rfl
+theorem makeABI : boxedABI makeDecl = true := by simp [boxedABI,makeDecl,constDecl,param]; rfl
+theorem findConst : program.program.findDecl? `const = some constDecl := rfl
+theorem findMake : program.program.findDecl? `make = some makeDecl := rfl
+theorem constFlag : (program.metaOf `const).boxedABI = true := constABI
+theorem makeFlag : (program.metaOf `make).boxedABI = true := makeABI
+theorem a0 : tick (trace 0) = .inr (trace 1) := rfl
+theorem a1 : tick (trace 1) = .inr (trace 2) := by rfl
+theorem a2 : tick (trace 2) = .inr (trace 3) := by
+  simp only [tick,step,advance,trace,runCode,mainBody,evalLet,none,findMake,makeFlag,makeABI,
+    need,ensure,bind,Except.bind]
+  rfl
+theorem a3 : tick (trace 3) = .inr (trace 4) := by
+  simp only [tick,step,advance,trace,runCode,mainTail,evalLet,twice]; rfl
+theorem a4 : tick (trace 4) = .inr (trace 5) := by
+  simp only [tick,step,advance,trace,applyClosure,ptr,Value.loc?,need,bind,Except.bind]
+  rw [show live (on h1).heap 0 = .ok make0 from rfl]
+  simp only [make0,findMake,makeFlag,makeABI,ensure]
+  rfl
+theorem a5 : tick (trace 5) = .inr (trace 6) := by rfl
+theorem a6 : tick (trace 6) = .inr (trace 7) := by
+  simp only [tick,step,advance,trace,runCode,makeBody,evalLet,none,findConst,constFlag,constABI,
+    need,ensure,bind,Except.bind]
+  rfl
+theorem a7 : tick (trace 7) = .inr (trace 8) := by
+  simp only [tick,step,advance,trace,runCode,makeTail,evalLet,once]; rfl
+theorem a8 : tick (trace 8) = .inr (trace 9) := by
+  simp only [tick,step,advance,trace,applyClosure,ptr,Value.loc?,need,bind,Except.bind]
+  rw [show live (on h3).heap 1 = .ok const0 from rfl]
+  simp only [const0,findConst,constFlag,constABI,ensure]
+  rfl
+theorem a9 : tick (trace 9) = .inr (trace 10) := by rfl
+theorem a10 : tick (trace 10) = .inr (trace 11) := by rfl
+theorem a11 : tick (trace 11) = .inr (trace 12) := by rfl
+theorem a12 : tick (trace 12) = .inr (trace 13) := by
+  simp only [tick,step,advance,trace,applyClosure,ptr,Value.loc?,need,bind,Except.bind]
+  rw [show live (on h4).heap 2 = .ok const1 from rfl]
+  simp only [const1,findConst,constFlag,constABI,ensure]
+  rfl
+theorem a13 : tick (trace 13) = .inr (trace 14) := by rfl
+theorem a14 : tick (trace 14) = .inr (trace 15) := by rfl
+theorem a15 : tick (trace 15) = .inr (trace 16) := by rfl
+theorem a16 : tick (trace 16) = .inr (trace 17) := by rfl
+theorem a17 : tick (trace 17) = .inl (.terminates #[] 0 (.tagged 0)) := by rfl
+
+theorem exec (k : Nat) : atTime program policy deny (trace 0) k =
+    if k ≤ 17 then .inr (trace k) else .inl (.terminates #[] 0 (.tagged 0)) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [atTime,ih]
+    match k with
+    | 0 => exact a0
+    | 1 => exact a1
+    | 2 => exact a2
+    | 3 => exact a3
+    | 4 => exact a4
+    | 5 => exact a5
+    | 6 => exact a6
+    | 7 => exact a7
+    | 8 => exact a8
+    | 9 => exact a9
+    | 10 => exact a10
+    | 11 => exact a11
+    | 12 => exact a12
+    | 13 => exact a13
+    | 14 => exact a14
+    | 15 => exact a15
+    | 16 => exact a16
+    | 17 => exact a17
+    | _+18 => rfl
+
+def inMain (role : Role) : Locals .bits32 := [⟨g,ptr 0,role⟩,⟨x,u,.own⟩]
+def inMake (role : Role) : Locals .bits32 := ⟨c,ptr 1,role⟩ :: ⟨p,u,.own⟩ :: inMain .moved
+def guide : Nat → Cut .bits32
+  | 2 => {vars := [⟨x,u,.own⟩]}
+  | 3 => {vars := inMain .own}
+  | 4 | 5 | 11 | 12 | 13 | 15 => {vars := inMain .moved}
+  | 6 => {vars := ⟨p,u,.own⟩ :: inMain .moved}
+  | 7 => {vars := inMake .own}
+  | 8 | 9 => {vars := inMake .moved}
+  | 10 => {vars := ⟨e,ptr 2,.own⟩ :: inMake .moved}
+  | 14 => {vars := ⟨q,u,.own⟩ :: ⟨p,u,.own⟩ :: inMain .moved}
+  | 16 => {vars := ⟨r,u,.own⟩ :: inMain .moved}
+  | _ => {vars := []}
+
+/-- Immediate arguments add no root. -/
+theorem immediates {f : Name} {d : Decl} {xs : Array (Value .bits32)} (roots : Roots)
+    (find : program.program.findDecl? f = some d)
+    (args : ∀ q ∈ (d.params.zip xs).toList, q.2 = u) : roots.arguments program f xs = roots := by
+  simp only [Roots.arguments,find]
+  rw [← Array.foldl_toList]
+  generalize (d.params.zip xs).toList = l at args
+  induction l generalizing roots with
+  | nil => rfl
+  | cons q l ih =>
+    rw [List.foldl_cons,args q List.mem_cons_self]
+    exact ih _ (fun q mem => args q (List.mem_cons_of_mem _ mem))
+
+theorem begin : Owned program (trace 0) [] noSlots := by
+  refine ⟨rfl,?_⟩
+  have emp : Maintained program (#[] : Heap .bits32) noSlots (fun _ => 0) :=
+    ⟨by simp [Account,Paid,slotCount],⟨fun _ => 0,by simp [Ordered]⟩⟩
+  change Ownership program {} (Roots.arguments {} program `main #[u]) noSlots
+  rw [immediates (d := mainDecl) {} rfl (by simp [mainDecl,constDecl])]
+  exact Maintained.ownership (rt := {}) (roots := {}) (o := noSlots) emp ⟨by simp,by simp [noSlots]⟩
+    (by simp [Globals])
+
+/-- No field of these heaps is a scalar. -/
+theorem fields {h : Heap .bits32}
+    (each : ∀ cell ∈ h.toList, ∀ v ∈ cell.object.fields.toList, v = u) : ReferenceFields h := by
+  intro i cell at_ _ v mem
+  rw [each cell (by simpa using Array.mem_of_getElem? at_) v mem]; rfl
+
+theorem pathOwned : Guided program policy deny (trace 0) guide := by
+  refine ⟨begin,?_⟩
+  intro n st eq
+  rw [exec] at eq
+  have empty {l : List Nat} (is : l = []) : ∀ i ∈ l, False := by subst is; simp
+  have enters {f : Name} {d : Decl} {xs : Array (Value .bits32)} {fr : List (Frame .bits32)}
+      {γ : Locals .bits32} (find : program.program.findDecl? f = some d)
+      (args : ∀ q ∈ (d.params.zip xs).toList, q.2 = u) :
+      atCut program (.call f xs) fr γ = codeRoots program fr γ :=
+    immediates _ find args
+  match n with
+  | 0 =>
+    cases eq
+    exact .control (.entry ⟨rfl,⟨.refl _,fun i mem => .inl mem⟩⟩)
+  | 1 =>
+    cases eq
+    refine .control (.enter (d := mainDecl) (env := [(x,u)]) (t := .tobject) (k := mainBody)
+      ⟨rfl,rfl,rfl,rfl,rfl⟩ rfl ⟨rfl,⟨?_,fun i mem => (empty rfl i mem).elim⟩⟩)
+    rw [enters (d := mainDecl) rfl (by simp [mainDecl,constDecl])]; exact .refl _
+  | 2 =>
+    cases eq
+    refine .data (.pap (f := `make) (args := #[]) (vs := #[]) (decl := makeDecl) (env := [])
+      (t := .tobject) rfl rfl rfl rfl makeABI makeFlag (by decide)
+      ⟨none _,fun _ mem => by simp at mem⟩ rfl
+      ⟨fun _ => rfl,fun i mem => (empty rfl i mem).elim⟩ {} (.refl _) (.refl _))
+  | 3 =>
+    cases eq
+    refine .control (.applyTo (x := g) (args := #[.fvar x,.fvar x]) (fn := ptr 0) (vs := #[u,u])
+      (t := .tobject) rfl rfl ⟨rfl,.here (by decide)⟩ ⟨twice,fun y mem => ?_⟩
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+    simp at mem; subst y
+    exact ⟨u,.there (by simp [g,x]) (.here (by decide))⟩
+  | 4 =>
+    cases eq
+    refine .control (.apply rfl rfl rfl
+      ⟨0,make0,`make,1,#[],makeDecl,[(p,u)],rfl,rfl,rfl,rfl,rfl,rfl⟩
+      (fields (by simp [h1,on,make0,HeapObject.fields])) fun i mem => (empty rfl i mem).elim)
+  | 5 =>
+    cases eq
+    refine .control (.enter (d := makeDecl) (env := [(p,u)]) (t := .tobject) (k := makeBody)
+      ⟨rfl,rfl,rfl,rfl,rfl⟩ rfl ⟨rfl,⟨?_,fun i mem => (empty rfl i mem).elim⟩⟩)
+    rw [enters (d := makeDecl) rfl (by simp [makeDecl,constDecl])]; exact .refl _
+  | 6 =>
+    cases eq
+    refine .data (.pap (f := `const) (args := #[]) (vs := #[]) (decl := constDecl) (env := [])
+      (t := .tobject) rfl rfl rfl rfl constABI constFlag (by decide)
+      ⟨none _,fun _ mem => by simp at mem⟩ rfl
+      ⟨fun _ => rfl,fun i mem => (empty rfl i mem).elim⟩ {} (.refl _) (.refl _))
+  | 7 =>
+    cases eq
+    refine .control (.applyTo (x := c) (args := #[.fvar p]) (fn := ptr 1) (vs := #[u])
+      (t := .tobject) rfl rfl ⟨rfl,.here (by decide)⟩ ⟨once,fun y mem => ?_⟩
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+    simp at mem; subst y
+    exact ⟨u,.there (by simp [c,p]) (.here (by decide))⟩
+  | 8 =>
+    cases eq
+    refine .control (.apply rfl rfl rfl
+      ⟨1,const0,`const,2,#[],constDecl,[(p,u)],rfl,rfl,rfl,rfl,rfl,rfl⟩
+      (fields (by simp [h3,on,make0,const0,dead,HeapObject.fields]))
+      fun i mem => (empty rfl i mem).elim)
+  | 9 =>
+    cases eq
+    refine .control (.resume (w := ptr 2) rfl
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+  | 10 =>
+    cases eq
+    refine .control (.result (v := ptr 2) (w := ptr 2) ⟨rfl,.here (by decide)⟩ rfl
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+  | 11 =>
+    cases eq
+    exact .control (.reapply ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+  | 12 =>
+    cases eq
+    refine .control (.apply rfl rfl rfl
+      ⟨2,const1,`const,2,#[u],constDecl,[(q,u),(p,u)],rfl,rfl,rfl,rfl,rfl,rfl⟩
+      (fields (by simp [h4,on,make0,const0,const1,dead,HeapObject.fields]))
+      fun i mem => (empty rfl i mem).elim)
+  | 13 =>
+    cases eq
+    refine .control (.enter (d := constDecl) (env := [(q,u),(p,u)]) (t := .tobject)
+      (k := .return p) ⟨rfl,rfl,rfl,rfl,rfl⟩ rfl
+      ⟨rfl,⟨?_,fun i mem => (empty rfl i mem).elim⟩⟩)
+    rw [enters (d := constDecl) rfl (by simp [constDecl])]; exact .refl _
+  | 14 =>
+    cases eq
+    refine .control (.result (v := u) (w := u)
+      ⟨rfl,.there (by simp [q,p]) (.here (by decide))⟩ rfl
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+  | 15 =>
+    cases eq
+    refine .control (.resume (w := u) rfl
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+  | 16 =>
+    cases eq
+    refine .control (.result (v := u) (w := u) ⟨rfl,.here (by decide)⟩ rfl
+      ⟨rfl,⟨.refl _,fun i mem => (empty rfl i mem).elim⟩⟩)
+  | 17 => cases eq; exact .finish
+  | _+18 => cases eq
+
+theorem admissible : ExternalOracle.Admissible program deny := by
+  constructor
+  · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+  · intro _ _ _ _ _ _ _ _; rfl
+
+/-- The invariant holds after the excess, the partial and the exact application. -/
+example (wf : program.WF .bits32) :
+    Owned program (trace 5) (inMain .moved) noSlots ∧
+    Owned program (trace 9) (inMake .moved) noSlots ∧
+    Owned program (trace 13) (inMain .moved) noSlots :=
+  ⟨pathOwned.owned (n := 5) wf admissible (exec 5),
+    pathOwned.owned (n := 9) wf admissible (exec 9),
+    pathOwned.owned (n := 13) wf admissible (exec 13)⟩
+
+example : Executes program policy deny `main #[u] {} (.terminates #[] 0 (.tagged 0)) :=
+  ⟨rfl,_,.finite (n := 18) (exec 18),rfl⟩
+
+/-! The guard. An applied value that is no closure stops the machine. -/
+theorem immediate (fr : List (Frame .bits32)) (rt : Runtime .bits32) :
+    ShapeGuard program ⟨.apply u #[u],fr,rt⟩ := by
+  refine .apply (fun _ pt => nomatch pt) ?_
+  rintro ⟨_,_,_,_,_,_,_,is,_⟩
+  cases is
+
+example (fr : List (Frame .bits32)) (rt : Runtime .bits32) (next : State .bits32) :
+    step program policy deny ⟨.apply u #[u],fr,rt⟩ ≠ .inr next :=
+  ShapeGuard.apply_stop (by rintro ⟨_,_,_,_,_,_,_,is,_⟩; cases is) deny next
+
+end Apply
+
 end Fir.LeanIR.Spec.SoundnessTests
