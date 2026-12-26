@@ -24,6 +24,11 @@ structure Places (m n : Fir.Wasm.Module) (ρ : Nat → Nat) : Prop where
     ∃ (k : Nat) (name : Name), m.initializers[i / 2]? = some name ∧ n.initializers[k]? = some name ∧ ρ i = 2 * k + i % 2
   /-- No global of the runtime goes away. -/
   globals : n.globals = m.globals
+  /-- The constants of `n` are constants of `m`, in the same order. -/
+  kept : ∃ live : Name → Bool, n.initializers = m.initializers.filter live
+  /-- A constant that is still there has its slot. -/
+  found : ∀ i (name : Name), i < m.cacheGlobalCount → m.initializers[i / 2]? = some name → name ∈ n.initializers →
+    ∃ k, n.initializers[k]? = some name ∧ ρ i = 2 * k + i % 2
 
 theorem Places.refl (m : Fir.Wasm.Module) : Places m m id where
   runtime i le := by simp only [id]; omega
@@ -31,6 +36,8 @@ theorem Places.refl (m : Fir.Wasm.Module) : Places m m id where
     have half : i / 2 < m.initializers.size := by unfold Fir.Wasm.Module.cacheGlobalCount at lt; omega
     exact ⟨i / 2, _, Array.getElem?_eq_getElem half, Array.getElem?_eq_getElem half, by simp only [id]; omega⟩
   globals := rfl
+  kept := ⟨fun _ => true, (Array.filter_eq_self.mpr fun _ _ => rfl).symm⟩
+  found i name _ at_ _ := ⟨i / 2, at_, by simp only [id]; omega⟩
 
 /-- Every constant has a declaration with a result. Validation asks for it. -/
 def Full (m : Fir.Wasm.Module) : Prop :=
@@ -72,6 +79,36 @@ theorem indices_get {xs : List Name} : ∀ {n : Nat} {t : Std.HashMap Name Nat} 
       · exact .inl old
     · exact .inr ⟨i + 1, by simpa using at_, by omega⟩
 
+/-- A name that is in the list has a position in the table. -/
+theorem indices_some {xs : List Name} : ∀ {n : Nat} {t : Std.HashMap Name Nat} {name : Name},
+    (t.get? name).isSome ∨ name ∈ xs → (((xs.zipIdx n).foldl (fun t (x : Name × Nat) => t.insert x.1 x.2) t).get? name).isSome := by
+  induction xs with
+  | nil => intro n t name h; exact h.resolve_right (by simp)
+  | cons x xs ih =>
+    intro n t name h
+    rw [List.zipIdx_cons, List.foldl_cons]
+    refine ih ?_
+    by_cases same : x = name
+    · subst same; exact .inl (by simp [Std.HashMap.get?_eq_getElem?])
+    · rcases h with has | mem
+      · exact .inl (by simpa [same, Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert] using has)
+      · exact .inr ((List.mem_cons.mp mem).resolve_left (Ne.symm same))
+
+/-- A constant that the new table has goes to its new slot. -/
+theorem place_found {names xs : Array Name} {c old new gone i : Nat} {name : Name} (lt : i < old)
+    (there : names[i / 2]? = some name) (mem : name ∈ xs) : ∃ k, xs[k]? = some name ∧
+      place names (xs.zipIdx.foldl (fun t (x : Name × Nat) => t.insert x.1 x.2) (Std.HashMap.emptyWithCapacity c)) old new gone i =
+        2 * k + i % 2 := by
+  have some_ := indices_some (n := 0) (t := Std.HashMap.emptyWithCapacity c) (.inr (Array.mem_toList_iff.mpr mem))
+  obtain ⟨k, key⟩ := Option.isSome_iff_exists.mp some_
+  rcases indices_get key with none | ⟨j, at_, rfl⟩
+  · simp at none
+  · refine ⟨j, by rw [← Array.getElem?_toList]; exact at_, ?_⟩
+    rw [← Array.foldl_toList, Array.toList_zipIdx]
+    unfold place remapGlobalIndex
+    rw [Std.HashMap.get?_eq_getElem?] at key
+    simp [lt, there, key, pure, Except.pure]
+
 theorem prune_table {m n : Fir.Wasm.Module} {exports : Array Name}
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live names at_ old new,
       Pruned m n live (place names at_ old new (n.cacheGlobalKinds.size + n.globals.size)) ∧
@@ -79,14 +116,17 @@ theorem prune_table {m n : Fir.Wasm.Module} {exports : Array Name}
         (i < old → place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i < n.cacheGlobalKinds.size + n.globals.size →
           ∃ (k : Nat) (name : Name), m.initializers[i / 2]? = some name ∧ n.initializers[k]? = some name ∧
             place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i = 2 * k + i % 2) ∧ old = m.cacheGlobalCount ∧
-        new = n.cacheGlobalCount := by
+        new = n.cacheGlobalCount ∧
+        (i < old → ∀ name : Name, m.initializers[i / 2]? = some name → name ∈ n.initializers →
+          ∃ k, n.initializers[k]? = some name ∧
+            place names at_ old new (n.cacheGlobalKinds.size + n.globals.size) i = 2 * k + i % 2) := by
   unfold ResidentDeadCode.pruneToExports ResidentDeadCode.prune at ok
   peel ok
   all_goals
     cases ok
     have := fun gone => remapFunctions gone (mapM_at (by assumption))
     simp only [Array.toList_filter] at this
-    refine ⟨_, _, _, _, _, ⟨this _, rfl, rfl⟩, fun i => ⟨fun le => ?_, fun lt alive => ?_, rfl, rfl⟩⟩
+    refine ⟨_, _, _, _, _, ⟨this _, rfl, rfl⟩, fun i => ⟨fun le => ?_, fun lt alive => ?_, rfl, rfl, fun lt name there mem => ?_⟩⟩
     · unfold place remapGlobalIndex
       rw [ite_eq_right (by omega)]
       rfl
@@ -108,14 +148,16 @@ theorem prune_table {m n : Fir.Wasm.Module} {exports : Array Name}
           · cases found
         · cases found
       · exact absurd alive (by omega)
+    · exact place_found lt there mem
 
 /-- Pruning drops functions and constants that nothing reaches, and every global that is left has its place. -/
 theorem prune_ends {m n : Fir.Wasm.Module} {exports : Array Name}
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ := by
   obtain ⟨live, names, at_, old, new, pruned, each⟩ := prune_table ok
-  obtain ⟨before, size⟩ := (each 0).2.2
+  obtain ⟨before, size, _⟩ := (each 0).2.2
   subst size before
-  exact ⟨live, _, pruned, fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive, pruned.globals⟩
+  exact ⟨live, _, pruned, fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive, pruned.globals,
+    ⟨live, by rw [← Array.toList_inj, pruned.initializers]⟩, fun i name lt => (each i).2.2.2.2 lt name⟩
 
 theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (_ : Full m) (_ : Full n)
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ :=
