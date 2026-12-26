@@ -23,9 +23,9 @@ Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-external-placement`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-external-names`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
 | Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/warm-store`, `phase2/routed-link`, `phase2/bound-constants` | Initial store relation, routed entry rows and bounds with constants. |
-| Joint placement | Astra | `.worktrees/night-source` | `Binary/External*.lean` and the placement proof in `CacheCore.lean`. Keep `core_cache_operationAt` general in the hosted and pre-link modules. |
+| Joint placement | Astra | `.worktrees/night-source` | `Binary/External*.lean` and `CacheCore.lean`. Keep `core_cache_operationAt` general in the hosted and pre-link modules. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
 | `Nat`/`Int` decision externals | Neon Worker 2 (`d04bdfcf`) | `phase2/binary-linker-nat-decision` | New `Binary/LinkerNatDecision.lean` (non-allocating `Nat`/`Int` decisions vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
 | Checked-dec front adapt & void bridge | Neon Worker 3 (`f05da956`) | `phase2/binary-runtime-decrement-adapt` | New `Binary/RuntimeDecrementAdapt.lean` + void-inclusive `RuntimeDecrementBridge` composed with `7237d511b` (`binary_regular_placed_front`) to drop `unchanged` completely. |
@@ -43,12 +43,18 @@ returns only filled slots, in slot order. The link selects a matching
 global for each cache and preserves the ordered public `CachesRel`.
 See [the pruned-cache regression](../bugs/FIR-BUG-wasm-none-warm-cache-returned-list.md).
 
-The cache and core operation proofs at `a58bfd655` share the same code,
-global positions and store relation. The general operation theorem still
-needs the import mapping, caller scratch separation and global bound.
-A warm initial store and routed entry proof are needed to connect these
-operations to the end theorem. The mixed contract still assumes empty
-initialization.
+The bound at `c602a760e` covers restores on regular, ground and lazy
+entries, with no cache entry for a `simpleGround` declaration. The proofs
+at `3098c5657` cover installation and readback on warm instances without
+a premise on the caller's caches. At `85de7788f`, `RoutedLink.compiled`
+relates the hosted rows to the routed prepared module. The subset proof
+still uses runtime-only imports and two conditions on reserved names.
+
+`mixed_cache_placement` at `85debde89` places cache operations, the
+persistent marker, core helpers and scalar rewrites on one linker table.
+The placement proof allows any number of initializers. The warm contract
+still needs the routed layout, initial global values, caller scratch
+separation, runtime operations and a hosted simulation.
 
 The source lane at `e116a9644` adds
 `FirTalos.Linking.binaryMeetsContract_regular_or_ground_words`.
@@ -57,10 +63,12 @@ primitive and scalar tags. A heap embedding transports the small-budget
 witness across oracles even when the witness appends cells. This discharges
 both scalar dispatch and witness agreement in the mixed contract.
 
-The theorem still takes the hosted artifact, empty initialization, a
-supported runtime import set, unchanged decrement specialization, absence
-of external names from linked definitions, and `HelperFacts` and `Installs`
-for the emitted helpers. Concrete fixed-width placement remains open.
+At `c0d2932f4`, the theorem derives absence of external definitions from
+front validation, hierarchical primitive names and preservation by the
+closed application policy. The theorem still takes the hosted artifact,
+empty initialization, supported runtime imports, unchanged decrement
+specialization, `HelperFacts` and `Installs` for the emitted helpers.
+Concrete fixed-width placement remains open.
 The probe checks declarations and compilation separately.
 
 ## Simple ground entries

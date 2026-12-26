@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-warm-cache-returned-list
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -85,8 +85,9 @@ chooses the corresponding globals and proves the original ordered
 `CachesRel`, ownership and genuineness. `binaryRuns_slotted` supplies
 the premise for `ResultRel.legalNext` for every terminating run.
 
-The warm `HostedStoreRel` proof uses this projection:
-`returnedCaches_readInstance` has no premise on the caches of the caller.
-Keep the issue confirmed until that proof has passed the full build.
+The warm `HostedStoreRel` proof uses this projection in
+`returnedCaches_readInstance` without a premise on the caches of the caller.
+At `3098c5657`, `hostedEntry_binaryRuns_all_warm` consumes that result.
+The compiled warm refinement and headroom theorems passed the full build.
 The regression above and `BinaryModelWarmCache.lean` cover
 slot readback and repeated execution independently.
