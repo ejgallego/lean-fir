@@ -23,13 +23,17 @@ namespace FirTalos.Routed
 
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Symbol Fir.Wasm.Emit Fir.Wasm.Emit.CachedExport
-open FirTalos.Renaming FirTalos.ExportRoutingRefinement
+open FirTalos.Renaming FirTalos.ExportRoutingRefinement FirTalos.Correctness
+open Fir.Compiler.Contract (lowerWithTailCalls compileBinaryArtifact compileBinaryArtifact_source BinaryArtifact)
 
 open private routeOne singletonResult? freshEvaluator freshEvaluator_not_used
   from Fir.Wasm.Emit.CachedExport
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private routeOne_success from FirTalos.ExportRoutingRefinementCommute
 open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
+open private hostedCompile_lower_and_route hostedLookupExport_source_fields adapted_export_lookup_source
+  route_preserves_exports
+  from FirTalos.HostedBackend
 
 variable {ρ ρ' : Name → Name}
 
@@ -458,5 +462,181 @@ theorem route_ren {entries : Array Name} (I : Inv n n' ρ) (known : ∀ x ∈ en
   refine ⟨out', ρ', ?_, rest⟩
   rw [route, ← Array.foldlM_toList, Array.toList_map]
   exact ok'
+
+/-! ### The lowered module mentions declared names only -/
+
+theorem mentions_of_valid {m : Mod} (valid : validateModule m = .ok ()) (known : Known m) :
+    Mentions m (· ∈ externals m ++ defined m) := by
+  have key_of : ∀ {op : RuntimeOp} {k : Nat}, callIndex? m (.runtime op) = some k →
+      ∃ i ∈ m.imports, i.key = .runtime op := by
+    intro op k found
+    obtain ⟨lt, hit, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
+    have hit : m.imports[k].operation? = some op := by simpa using hit
+    refine ⟨m.imports[k], Array.getElem_mem lt, ?_⟩
+    unfold Import.operation? at hit; split at hit
+    · next h => cases hit; exact h
+    · cases hit
+  have ofOp : ∀ i ∈ m.imports, ∀ op, i.key = .runtime op → ∀ x ∈ (nameOf? op).toList,
+      x ∈ externals m ++ defined m := by
+    intro i mem op key x hx
+    exact known.imports i (by simpa using mem) op x key (by simpa using hx)
+  refine ⟨fun f mem => ?_, fun f mem t ht x hx => ?_, fun x mem => ?_, fun x mem => ?_,
+    fun x mem => known.dispatch x (by simpa using mem), fun op mem x hx => ?_, ofOp⟩
+  · exact List.mem_append_right _ (List.mem_map.mpr ⟨f, by simpa using mem, rfl⟩)
+  · obtain ⟨_, _, flow, checked, _⟩ :=
+      validateFunction_facts (validateFunction_ok_of_validateModule m f valid (by simpa using mem))
+    obtain ⟨g, sig⟩ := checked_calls checked t ht
+    have sig' := (checkIndex_signature m t).symm.trans sig
+    cases t with
+    | declaration y =>
+      simp only [targetNames, List.mem_singleton] at hx
+      subst hx
+      exact declared_of_signature sig'
+    | runtime op =>
+      obtain ⟨k, found⟩ := resolved_of_signature sig'
+      obtain ⟨i, imem, key⟩ := key_of found
+      exact ofOp i imem op key x hx
+  · exact List.mem_append_right _ ((valid_names valid).2.2.2 x (by simpa using mem))
+  · obtain ⟨s, sig⟩ := initializers_known valid x (by simpa using mem)
+    exact declared_of_signature sig
+  · have pre := prefix_keys _ _ _ ((imports_iff m).mp (valid_shape valid).2.1).2.2.1
+    obtain ⟨j, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
+    have inE : ImportKey.runtime m.runtimeOperations[j] ∈
+        (m.runtimeOperations.mapIdx runtimeImport).toList.map (·.key) := by
+      refine List.mem_map.mpr ⟨runtimeImport j m.runtimeOperations[j], ?_, rfl⟩
+      rw [Array.mem_toList_iff]
+      exact Array.mem_iff_getElem.mpr ⟨j, by simpa using lt, by simp⟩
+    obtain ⟨i, imem, key⟩ := List.mem_map.mp (pre.subset inE)
+    exact ofOp i (by simpa using imem) _ key x hx
+
+/-- The renaming of the routed module keeps what the checker needs. -/
+theorem separate_routed {m out out' : Mod} {ρ₀ : Name → Name} (S : Separate m ρ₀)
+    (M : Mentions m (· ∈ externals m ++ defined m)) (I : Inv out out' ρ')
+    (agree : ∀ x ∈ externals m ++ defined m, ρ' x = ρ₀ x)
+    (data : out = { m with functions := out.functions }) (memory : m.memory = none) : Separate out ρ' := by
+  have imports : out.imports = m.imports := congrArg (·.imports) data
+  have dispatch : out.closureDispatch = m.closureDispatch := congrArg (·.closureDispatch) data
+  have mem_ : out.memory = m.memory := congrArg (·.memory) data
+  refine { fixed := I.fixed, names := I.nodup, keys := ?_, dispatch := ?_, memory := ?_ }
+  · rw [imports]
+    have same : m.imports.toList.map (fun i => (renImport ρ' i).key) =
+        m.imports.toList.map (fun i => (renImport ρ₀ i).key) :=
+      List.map_congr_left fun i mem => by
+        rw [renImport_congr fun op key x hx => agree x (M.imports i (by simpa using mem) op key x hx)]
+    rw [same]; exact S.keys
+  · rw [dispatch, List.map_congr_left fun x mem => agree x (M.dispatch x (by simpa using mem))]
+    exact S.dispatch
+  · intro mem e at_
+    rw [mem_, memory] at at_; cases at_
+
+/-! ### The two compilers -/
+
+variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+  {hosted : HostedArtifact}
+
+/-- The binary compiler starts from a module that the renaming to binary names keeps apart. -/
+theorem compiled_inv (ok : compileBinaryArtifact program entries = .ok art) :
+    Inv art.source (BinaryNames.prepare art.source) (BinaryNames.reference art.source) ∧
+      Separate art.source (BinaryNames.reference art.source) ∧ Lowered program art.source := by
+  obtain ⟨m, low, _, S⟩ := compiled_separate ok
+  cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
+  have L := lowered low
+  exact ⟨⟨prepare_eq _, reference_external L.valid, S.names, mentions_of_valid L.valid L.known⟩, S, L⟩
+
+/-- The hosted compiler checks that it exports each requested entry. -/
+theorem hosted_entries (compiled : FirTalos.hostedBackend.compile program entries = .ok hosted) :
+    ∀ e ∈ entries, e ∈ hosted.symbolic.exports := by
+  change (do
+    let lowered ← Fir.Compiler.Contract.lowerWithTailCalls program
+    let routed ← Fir.Wasm.Emit.CachedExport.route lowered entries
+    let adapted ← adaptHosted routed
+    if entries.all (fun name => (hostedLookupExport adapted name).isSome) then
+      return adapted
+    else throw "missing requested export in adapted Wasm32 module") = .ok hosted at compiled
+  obtain ⟨lowered, _, compiled⟩ := ok_bind compiled
+  obtain ⟨routed, _, compiled⟩ := ok_bind compiled
+  obtain ⟨adapted, _, compiled⟩ := ok_bind compiled
+  split at compiled
+  · next all =>
+    cases compiled
+    intro e mem
+    have some_ := (Array.all_eq_true'.mp all) e mem
+    cases look : hostedLookupExport hosted e with
+    | none => simp [look] at some_
+    | some r =>
+      obtain ⟨sym, abi⟩ := r
+      obtain ⟨idx, found, _⟩ := hostedLookupExport_source_fields look
+      exact (adapted_export_lookup_source hosted.adaptedFromSource found).choose_spec.1
+  · cases compiled
+
+/-- **Routing commutes with the binary names.** The binary compiler's prepared module routes
+without error, and the result is the hosted module under a renaming that gives the binary names
+to the names of the lowered module. So the adapter of the hosted module gives its table. -/
+theorem routed_rows (compiled : compileBinaryArtifact program entries = .ok art)
+    (h : FirTalos.hostedBackend.compile program entries = .ok hosted) :
+    ∃ R ρ', route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R ∧
+      R = renMod hosted.symbolic ρ' ∧
+      (∀ x ∈ externals art.source ++ defined art.source, ρ' x = BinaryNames.reference art.source x) ∧
+      hosted.symbolic = { art.source with functions := hosted.symbolic.functions } ∧
+      Linker.Rows R hosted.adapted.wasmModule := by
+  obtain ⟨m, lower, routed⟩ := hostedCompile_lower_and_route h
+  cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
+  obtain ⟨I, S, L⟩ := compiled_inv compiled
+  have exported := hosted_entries h
+  have exportsEq := route_preserves_exports _ _ _ routed
+  have definedOf : ∀ e ∈ hosted.symbolic.exports, e ∈ defined art.source := fun e mem =>
+    (valid_names L.valid).2.2.2 e (by rw [exportsEq] at mem; simpa using mem)
+  obtain ⟨R, ρ', ok', I', agree, _, data⟩ :=
+    route_ren I (fun x mem => List.mem_append_right _ (definedOf x (exported x mem))) routed
+  have names : entries.map (BinaryNames.reference art.source) = entries.map binaryName :=
+    Array.map_congr_left fun x mem => reference_defined (definedOf x (exported x mem))
+  rw [names] at ok'
+  have S' := separate_routed S I.closed I' agree data L.memory
+  obtain ⟨b, adapted, same⟩ := adapt_ok S' hosted.adaptedFromSource
+    (spell' := respell art.source Fir.Wasm.Symbol.spelling) fun e mem => by
+      have inS : e ∈ art.source.exports.toList := by rw [← exportsEq]; exact mem
+      have def_ := definedOf e (by simpa using mem)
+      rw [agree e (List.mem_append_right _ def_), reference_defined def_]
+      exact respell_binaryName _ inS
+  refine ⟨R, ρ', ok', I'.eq, agree, data, ?_⟩
+  rw [← same, I'.eq]
+  exact Linker.rows adapted
+
+/-! ### The link of the two artifacts at an entry -/
+
+/-- Relate the selected hosted export to the rows that the linker sees after routing. `R` is the
+routed prepared module. It has the slots and the imports of the prepared module. No premise on
+lazy constants. -/
+structure RoutedLink (art : BinaryArtifact) (entries : Array Name) (entry : Name)
+    (hosted : HostedArtifact) (sym : HostedExport) (R : Mod) : Prop where
+  routed : route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R
+  base : R = { BinaryNames.prepare art.source with functions := R.functions }
+  rows : Linker.Rows R hosted.adapted.wasmModule
+  selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
+  row : ∃ f, R.functions[sym.sourceIndex]? = some f ∧
+    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+    f.results = sym.symbolicFunction.results
+
+/-- The link of a compiled binary and the hosted artifact of the same program and entries. -/
+theorem RoutedLink.compiled {entry : Name} (compiled : compileBinaryArtifact program entries = .ok art)
+    (h : Fir.Compiler.CompiledArtifact FirTalos.hostedBackend program entries entry) :
+    ∃ R, RoutedLink art entries entry h.artifact h.exportSymbol R := by
+  obtain ⟨R, ρ', ok', eq, agree, data, rows⟩ := routed_rows compiled h.compiled
+  obtain ⟨I, _, L⟩ := compiled_inv compiled
+  have selected : hostedLookupExport h.artifact entry = some (h.exportSymbol, h.abi) := h.exported
+  obtain ⟨idx, found, atF, _, _, name⟩ := hostedLookupExport_source_fields selected
+  have exported := (adapted_export_lookup_source h.artifact.adaptedFromSource found).choose_spec.1
+  have exportsEq : h.artifact.symbolic.exports = art.source.exports := congrArg (·.exports) data
+  have def_ : entry ∈ defined art.source :=
+    (valid_names L.valid).2.2.2 entry (by rw [exportsEq] at exported; simpa using exported)
+  refine ⟨R, ok', ?_, rows, ⟨_, _, selected⟩, renFun ρ' h.exportSymbol.symbolicFunction, ?_, ?_, rfl, rfl⟩
+  · have whole : renMod h.artifact.symbolic ρ' =
+        { renMod art.source ρ' with functions := (renMod h.artifact.symbolic ρ').functions } := by
+      rw [data]; rfl
+    rw [eq, whole, I.closed.congr agree, ← prepare_eq]
+  · rw [eq, renMod_eq]
+    simp [atF]
+  · show ρ' h.exportSymbol.symbolicFunction.name = binaryName entry
+    rw [name, agree entry (List.mem_append_right _ def_), reference_defined def_]
 
 end FirTalos.Routed
