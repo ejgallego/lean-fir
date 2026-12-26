@@ -3292,13 +3292,9 @@ private theorem step_append_frames {mod : Spec.Module} {p : Spec.ExclusivityPoli
               | alt _ _ _ hImp => nomatch hImp
               | ctorAlt info arm =>
                   dsimp only at hRun ⊢
-                  by_cases hRef : info.isRef = true
-                  · simp only [hRef, ↓reduceIte] at hRun ⊢
-                    obtain ⟨_, h4, hRun⟩ := Spec.bind_ok hRun
-                    simp only [h4, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hRun ⊢
-                    cases hRun; rfl
-                  · simp only [hRef, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hRun ⊢
-                    cases hRun; rfl
+                  obtain ⟨_, h4, hRun⟩ := Spec.bind_ok hRun
+                  simp only [h4, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hRun ⊢
+                  cases hRun; rfl
           | inc x n chk pers k =>
               unfold Spec.runCode at hRun ⊢
               dsimp only at hRun ⊢

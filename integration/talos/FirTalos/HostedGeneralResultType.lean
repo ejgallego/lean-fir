@@ -180,11 +180,7 @@ private theorem runCode_frames_and_result {mod : Spec.Module} {p : Spec.Exclusiv
       | default _ => cases h; exact .inl (mkCode rfl rfl)
       | alt _ _ _ hImp => nomatch hImp
       | ctorAlt info _ =>
-          by_cases hR : info.isRef = true
-          · simp only [hR, ↓reduceIte] at h
-            obtain ⟨_, _, h⟩ := Spec.bind_ok h; cases h; exact .inl (mkCode rfl rfl)
-          · simp only [hR, Bool.false_eq_true, ↓reduceIte] at h
-            cases h; exact .inl (mkCode rfl rfl)
+          obtain ⟨_, _, h⟩ := Spec.bind_ok h; cases h; exact .inl (mkCode rfl rfl)
   | inc _ _ _ pers _ =>
       unfold Spec.runCode at h; dsimp only at h
       cases pers with
@@ -875,13 +871,9 @@ private theorem step_strip_bottom {mod : Spec.Module} {oracle : Spec.ExternalOra
           | alt _ _ _ hImp => nomatch hImp
           | ctorAlt info _ =>
               dsimp only at hRun ⊢
-              by_cases hR : info.isRef = true
-              · simp only [hR, ↓reduceIte] at hRun ⊢
-                obtain ⟨_, h4, hRun⟩ := Spec.bind_ok hRun
-                simp only [h4, pure, Except.pure, Except.ok.injEq] at hRun ⊢
-                cases hRun; exact ⟨_, fr, rt, rfl, rfl⟩
-              · simp only [hR, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hRun ⊢
-                cases hRun; exact ⟨_, fr, rt, rfl, rfl⟩
+              obtain ⟨_, h4, hRun⟩ := Spec.bind_ok hRun
+              simp only [h4, pure, Except.pure, Except.ok.injEq] at hRun ⊢
+              cases hRun; exact ⟨_, fr, rt, rfl, rfl⟩
       | inc _ _ _ pers _ =>
           unfold Spec.runCode at hRun ⊢; dsimp only at hRun ⊢
           by_cases hP : pers = true

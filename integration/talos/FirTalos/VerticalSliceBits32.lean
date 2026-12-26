@@ -3567,7 +3567,10 @@ private theorem source_pulse_one_iter
         .ok #[argVal] :=
       array_mapM_singleton _ _ _ rfl
     rw [show (sliceProgram.decls[5]!.params.mapM _) = .ok #[argVal] from hParamsMap]
-    rw [Spec.external_ask (Spec.Request.typed_of_unconditioned rfl _)]
+    dsimp only [Bind.bind, Except.bind]
+    rw [Spec.external_ask]
+    rotate_left
+    · exact Spec.Request.typed_of_unconditioned rfl _
     dsimp only [Bind.bind, Except.bind, Spec.ask]
     have hNotPanic : Spec.isPanicCore slicePulseName
         (match sliceProgram.decls[5]!.value with | .extern a => a | _ => { entries := [] }) = false := by
