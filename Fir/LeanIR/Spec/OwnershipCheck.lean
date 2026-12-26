@@ -28,13 +28,17 @@ def get {α : Type} (o : Option α) (reason : String) :
   | none => .error reason
 
 /-- What a body may contain besides the instructions of the present checks:
-bindings that build a closure, and applications of local values. A check
-that says nothing has neither, so the present checks keep their text. -/
+bindings that build a closure, and applications of local values. `wide`
+admits two shapes of Lean's output that the present checks reject: an erased
+value bound at type `tagged`, and a constant whose persistent retains do not
+follow its binding directly. A check that says nothing has none of these, so
+the present checks keep their text. -/
 class Mode where
   closures : Bool
   applications : Bool
+  wide : Bool := false
 
-instance (priority := low) Mode.plain : Mode := ⟨false,false⟩
+instance (priority := low) Mode.plain : Mode := ⟨false,false,false⟩
 
 /-- The declarations to be checked, each once. Bodies may call any of them. -/
 def Listed (m : Module) (names : List Name) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
@@ -74,6 +78,16 @@ private def attempt (run : Memo σ P) : StateT σ (Except String) (Option (Cert 
   match run s with
   | .ok (proof,s') => .ok (some proof,s')
   | .error _ => .ok (none,s)
+
+/-- The first check decides. Only when it fails is the second one tried, and
+when both fail the first error is reported. -/
+private def orElse (first second : Memo σ P) : Memo σ P := fun s =>
+  match first s with
+  | .ok done => .ok done
+  | .error why =>
+    match second s with
+    | .ok done => .ok done
+    | .error _ => .error why
 
 private def scopedJoin {P : Prop} {α σ : Type} (run : Memo (List α × σ) P) : Memo σ P := fun s => do
   let (pr,_,s') ← run ([],s)
@@ -199,6 +213,45 @@ def checkPrefix {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m : Modu
     | _ => throw "unpaid store"
   | b => finish b (Nat.le_refl _)
 
+mutual
+/-- The persistent retains of `x` on the paths of the code, when all paths
+agree. Not trusted: it only proposes the shares of a constant, and the body
+is then checked with them. -/
+def retained (x : FVarId) (joins : List (FVarId × Option Nat)) : Code → Option Nat
+  | .let _ k => retained x joins k
+  | .inc y n _ true k => (retained x joins k).map fun rest => if y == x then rest + n else rest
+  | .inc (k:=k) .. | .dec (k:=k) .. | .oset (k:=k) .. | .uset (k:=k) .. |
+    .sset (k:=k) .. | .setTag (k:=k) .. | .del (k:=k) .. => retained x joins k
+  | .jp d k => retained x ((d.fvarId,retained x joins d.value) :: joins) k
+  | .jmp j _ => (joins.lookup j).join
+  | .cases cs => armsRetained x joins cs.alts.toList
+  | _ => some 0
+termination_by k => sizeOf k
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals first
+    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+
+def armsRetained (x : FVarId) (joins : List (FVarId × Option Nat)) :
+    List (LCNF.Alt .impure) → Option Nat
+  | [] => some 0
+  | [alt] => retained x joins alt.getCode
+  | alt :: rest =>
+    match retained x joins alt.getCode, armsRetained x joins rest with
+    | some n, some k => if n = k then some n else none
+    | _, _ => none
+termination_by xs => sizeOf xs
+decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+end
+
+/-- An erased value is also a value of type `tagged`: the machine binds it
+there, since `checkedValue` only asks that the value matches the type. -/
+private theorem erasedTagged {a : WordSize} {m : Module} {Γ : Context}
+    {d : LCNF.LetDecl .impure} (rhs : d.value = .erased) : Atomic a m Γ d .tagged := by
+  intro base h sc γ σ _ _
+  rw [rhs]; exact ⟨_,_,.erased,.immediate rfl,rfl⟩
+
 /-- The closure rules for a certificate whose flag is a variable. -/
 private theorem papOn {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
     {result u : ImpureType} {Γ Δ : Context} {k : Code} {J : Sites} {f : Name}
@@ -248,7 +301,9 @@ private def checkLet {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m :
     | _ => throw "scalar result"
   match rhs : d.value with
   | .lit l => leaf (literalType a l) (literal_ok rhs)
-  | .erased => leaf .erased (erased_ok rhs)
+  | .erased =>
+    if mode.wide = true ∧ fits .erased u = false then leaf .tagged (erasedTagged rhs)
+    else leaf .erased (erased_ok rhs)
   | .ctor info args =>
     let layout ← require (layoutFits a .leanC info) "constructor layout"
     let size ← require (args.size = info.size) "constructor size"
@@ -280,13 +335,17 @@ private def checkLet {σ : Type} (tier : Bool) [mode : Mode] (a : WordSize) (m :
       let extra := match k with
         | .inc y (n+1) _ true _ => if y == d.fvarId then n else 0
         | _ => 0
-      let tail ← next (⟨d.fvarId,u,.own extra⟩::Γ)
       have nil : args = #[] := by simpa [Array.isEmpty] using zero.down
-      return ⟨fun R calls =>
-        let callee := calls.1 f d' t ⟨listed.down,found,repr⟩
-        sendConstant soft.down (nil ▸ rhs) ty found
-        (by simpa [Array.isEmpty] using empty) callee.1 (callee.2 empty) valid.down
-        (tail.down R calls)⟩
+      let shares := fun (n : Nat) => do
+        let tail ← next (⟨d.fvarId,u,.own n⟩::Γ)
+        return Cert.mk fun R calls =>
+          let callee := calls.1 f d' t ⟨listed.down,found,repr⟩
+          sendConstant soft.down (nil ▸ rhs) ty found
+          (by simpa [Array.isEmpty] using empty) callee.1 (callee.2 empty) valid.down
+          (tail.down R calls)
+      match (if mode.wide then retained d.fvarId [] k else none) with
+      | some (later+1) => orElse (shares extra) (shares later)
+      | _ => shares extra
     else
       let fit ← require (edgeFits tier t u) "call representation"
       let ps := d'.params.toList
@@ -1281,7 +1340,7 @@ private theorem keptParams_sound {d : Decl} (kept : keptParams d = true) :
   have h := List.all_eq_true.mp kept p mem
   simpa [ty] using h
 
-def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) :
+def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) :
     CheckResult (GoodClosures app a m names f) := do
   let ⟨d,found⟩ ← get (m.program.findDecl? f) "unknown callee"
   let ⟨t,ty⟩ ← get (ImpureType.ofExpr? d.type) "callee type"
@@ -1291,7 +1350,7 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
     match kind : d.value with
     | .extern _ => throw "nullary import"
     | .code k =>
-      let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t [] k
+      let proof ← runCodeCheck (mode := ⟨true,app,wide⟩) true a m names t [] k
       return ⟨by
         intro d' t' found' ty'
         rw [found] at found'; cases found'
@@ -1306,7 +1365,7 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
   match kind : d.value with
   | .code k =>
     if all : d.params.toList.all (·.borrow) then
-      if let .ok proof := checkWalk (mode := ⟨true,app⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+      if let .ok proof := checkWalk (mode := ⟨true,app,wide⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
         return ⟨by
           intro d' t' found' ty'
           rw [found] at found'; cases found'
@@ -1315,7 +1374,7 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
           intro R _
           refine ⟨Walk.sound found reg.down ne.down ty kind all proof.down,fun _ abi => ?_⟩
           rw [borrowed_plain ne.down all] at abi; contradiction⟩
-    let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t (parameters d.params.toList) k
+    let proof ← runCodeCheck (mode := ⟨true,app,wide⟩) true a m names t (parameters d.params.toList) k
     return ⟨by
       intro d' t' found' ty'
       rw [found] at found'; cases found'
@@ -1341,12 +1400,12 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
         fun on abi flag => foreignBoxed found reg.down ne.down ty kind unique.down leaf.down
           value.down mode.down (keptParams_sound (kept.down on abi flag)) (boxedABI_owned abi)⟩⟩
 
-def checkAllClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) :
+def checkAllClosures (wide app : Bool) (a : WordSize) (m : Module) (names : List Name) :
     (fs : List Name) → CheckResult (∀ f ∈ fs, GoodClosures app a m names f)
   | [] => .ok ⟨by simp⟩
   | f :: fs => do
-    let here ← checkDeclClosures app a m names f
-    let rest ← checkAllClosures app a m names fs
+    let here ← checkDeclClosures wide app a m names f
+    let rest ← checkAllClosures wide app a m names fs
     return ⟨by
       intro g mem
       rcases List.mem_cons.mp mem with rfl | mem
@@ -1408,7 +1467,7 @@ structure CertifiedClosures (a : WordSize) (m : Module) (entry : Name) : Prop wh
     m.program.findDecl? entry = some d ∧ Target R m entry d.params ∧
     ∀ base, Rules true m (Ready R m base) base
 
-def certifyClosures (a : WordSize) (m : Module) (entry : Name) :
+def certifyClosures (wide : Bool) (a : WordSize) (m : Module) (entry : Name) :
     CheckResult (CertifiedClosures a m entry) := do
   let init ← require (m.initOrder = []) "initialization"
   let ⟨d,found⟩ ← get (m.program.findDecl? entry) "unknown entry"
@@ -1420,9 +1479,9 @@ def certifyClosures (a : WordSize) (m : Module) (entry : Name) :
     | .extern _ => throw "nullary import"
     | .code k =>
       let (app,names) := closureNames m ((uses k).contains none) ((uses k).filterMap id).eraseDups
-      let good ← checkAllClosures app a m names names
+      let good ← checkAllClosures wide app a m names names
       let cover ← require (app = true → Covered m names) "closure target"
-      let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t [] k
+      let proof ← runCodeCheck (mode := ⟨true,app,wide⟩) true a m names t [] k
       return ⟨by
         obtain ⟨R,calls,rules⟩ := closure_certificate good.down cover.down
         exact ⟨init.down,d,R,found,
@@ -1430,7 +1489,7 @@ def certifyClosures (a : WordSize) (m : Module) (entry : Name) :
             kind.down,rules⟩⟩
   else
     let (app,names) := closureNames m false [entry]
-    let good ← checkAllClosures app a m names names
+    let good ← checkAllClosures wide app a m names names
     let cover ← require (app = true → Covered m names) "closure target"
     let here ← require (entry ∈ names) "entry"
     return ⟨by
@@ -1676,7 +1735,7 @@ def checkTier1Closures (a : WordSize) (m : Module) (entry : Name) : Except Strin
   | .error _ =>
     if !checkModule a m then .error "module"
     else
-      match RC.certifyClosures a m entry with
+      match RC.certifyClosures false a m entry with
       | .ok _ => .ok ()
       | .error why => .error why
 
@@ -1704,6 +1763,31 @@ theorem Preserved.closures {m : Module} {p : ExclusivityPolicy a} {o : ExternalO
   ⟨ok.initial,fun n s e => represented_closures (ok.represented n s e),ok.owned,ok.stepUse,
     ok.guard,ok.closedCall⟩
 
+/-- A certificate with closures guides the whole run. -/
+theorem certified_closures_preservation (wf : m.WF a) (proof : RC.CertifiedClosures a m entry)
+    (args : EntryArgs m entry xs base)
+    (init : Owned m (start m entry xs rt) [] noSlots base)
+    (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a) :
+    ∃ inv : State a → Cut a → Prop, RC.Rules true m inv base ∧
+      ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g true ∧
+        ∀ n s, atTime m p o (start m entry xs rt) n = .inr s → inv s (g n) := by
+  obtain ⟨start0,d,R,found,call,rules⟩ := proof
+  obtain ⟨d',e,inputs⟩ := args.params
+  rw [found] at e; cases e
+  refine ready_preservation wf (rules base) ?_ init adm p
+  rw [start,start0]
+  apply RC.ready
+  intro _ p
+  refine ⟨RC.cut [],.control (.entry ⟨rfl,.refl _,fun _ mem => .inl mem⟩),?_⟩
+  intro oracle _ next stepEq
+  change Sum.inr (α := Outcome a) (State.mk (.call entry xs) [] rt) = Sum.inr next at stepEq
+  cases stepEq
+  refine call xs rt inputs ?_
+  have h := args.held
+  rw [RC.actual_roots found] at h
+  exact h
+
+
 /-- Every state that the run of a checked entry reaches has its guide, also
 when the reached bodies build and apply closures. -/
 theorem closures_preservation (checked : checkTier1Closures a m entry = .ok ())
@@ -1724,23 +1808,49 @@ theorem closures_preservation (checked : checkTier1Closures a m entry = .ok ())
     · contradiction
     next passed =>
       have wf := checkModule_sound (show checkModule a m from by simpa using passed)
-      cases h : RC.certifyClosures a m entry with
+      cases h : RC.certifyClosures false a m entry with
       | error => simp [h] at checked
-      | ok proof =>
-        obtain ⟨start0,d,R,found,call,rules⟩ := proof.down
-        obtain ⟨d',e,inputs⟩ := args.params
-        rw [found] at e; cases e
-        refine ready_preservation wf (rules base) ?_ init adm p
-        rw [start,start0]
-        apply RC.ready
-        intro _ p
-        refine ⟨RC.cut [],.control (.entry ⟨rfl,.refl _,fun _ mem => .inl mem⟩),?_⟩
-        intro oracle _ next stepEq
-        change Sum.inr (α := Outcome a) (State.mk (.call entry xs) [] rt) = Sum.inr next at stepEq
-        cases stepEq
-        refine call xs rt inputs ?_
-        have h := args.held
-        rw [RC.actual_roots found] at h
-        exact h
+      | ok proof => exact certified_closures_preservation wf proof.down args init adm p
+
+/-! ## The check with the wider rules -/
+
+/-- As `checkTier1Closures`, and when that rejects the entry, the same check
+with the wider rules for an erased value bound at type `tagged` and for a
+constant that is retained later. The first error is the one reported. -/
+def checkTier1Wide (a : WordSize) (m : Module) (entry : Name) : Except String Unit :=
+  match checkTier1Closures a m entry with
+  | .ok _ => .ok ()
+  | .error why =>
+    if !checkModule a m then .error why
+    else
+      match RC.certifyClosures true a m entry with
+      | .ok _ => .ok ()
+      | .error _ => .error why
+
+/-- What the check with closures accepts, the check with the wider rules accepts. -/
+theorem checkTier1Wide_of_closures (checked : checkTier1Closures a m entry = .ok ()) :
+    checkTier1Wide a m entry = .ok () := by
+  simp [checkTier1Wide,checked]
+
+theorem wide_preservation (checked : checkTier1Wide a m entry = .ok ())
+    (args : EntryArgs m entry xs base)
+    (init : Owned m (start m entry xs rt) [] noSlots base)
+    (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a) :
+    ∃ inv : State a → Cut a → Prop, RC.Rules true m inv base ∧
+      ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g true ∧
+        ∀ n s, atTime m p o (start m entry xs rt) n = .inr s → inv s (g n) := by
+  unfold checkTier1Wide at checked
+  split at checked
+  next plain =>
+    exact closures_preservation (by cases h : checkTier1Closures a m entry <;> simp_all)
+      args init adm p
+  next =>
+    split at checked
+    · contradiction
+    next passed =>
+      have wf := checkModule_sound (show checkModule a m from by simpa using passed)
+      cases h : RC.certifyClosures true a m entry with
+      | error => simp [h] at checked
+      | ok proof => exact certified_closures_preservation wf proof.down args init adm p
 
 end Fir.LeanIR.Spec

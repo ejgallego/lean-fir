@@ -1007,7 +1007,7 @@ the body check on its own. -/
 def scalar : Decl := fn `scalar #[⟨k,`k,LCNF.ImpureType.uint8,false⟩,own xs]
   (bind r (.fvar k #[.fvar xs]) (.return r))
 #guard result (Module.ofProgram ⟨#[scalar]⟩) `scalar == "module"
-#guard (match RC.certifyClosures .bits32 (Module.ofProgram ⟨#[scalar]⟩) `scalar with
+#guard (match RC.certifyClosures false .bits32 (Module.ofProgram ⟨#[scalar]⟩) `scalar with
   | .error why => why == "applied value is not a closure" | .ok _ => false)
 
 -- A certificate of the present checks still serves assumptions without closures.
@@ -1018,5 +1018,67 @@ example {m : Module} {names : List Name} {t : ImpureType} {body : Code}
     RC.Body R m t [] body [] :=
   checked R (RC.callRules_of_good good calls)
 end ClosureCheck
+
+namespace WideCheck
+open ClosureCheck
+
+/-! The wider rules: an erased value bound at type `tagged`, and a constant
+whose persistent retains come later than its binding. -/
+def before (m : Module) (entry : Name) : String :=
+  match checkTier1Closures .bits32 m entry with
+  | .ok _ => "ok"
+  | .error why => why
+def wide (m : Module) (entry : Name) : String :=
+  match checkTier1Wide .bits32 m entry with
+  | .ok _ => "ok"
+  | .error why => why
+
+def erasedAt (t : Expr) : Module := Module.ofProgram ⟨#[fn `erasedAt #[own xs]
+  (.let ⟨k,`k,t,.erased⟩ (.return xs))]⟩
+#guard before (erasedAt LCNF.ImpureType.tagged) `erasedAt == "let representation"
+#guard wide (erasedAt LCNF.ImpureType.tagged) `erasedAt == "ok"
+#guard wide (erasedAt tobject) `erasedAt == "ok"
+-- The machine faults when an erased value is bound at these types.
+#guard wide (erasedAt object) `erasedAt == "module"
+#guard wide (erasedAt LCNF.ImpureType.uint8) `erasedAt == "module"
+#guard (match RC.certifyClosures true .bits32 (erasedAt object) `erasedAt with
+  | .error why => why == "let representation" | .ok _ => false)
+
+/-- A cached constant: a pair of small numbers. -/
+def cell : Decl := fn `cell #[]
+  (.let ⟨v,`v,LCNF.ImpureType.tagged,.lit (.nat 1)⟩
+    (.let ⟨o,`o,object,.ctor pairInfo #[.fvar v,.fvar v]⟩ (.return o)))
+def withCell (d : Decl) : Module :=
+  Module.ofProgram ⟨#[cell,d]⟩ fun f => if f == `cell then {initClass := .closedLazy} else {}
+/-- The constant is retained `n` times after another binding and stored `uses` times. -/
+def late (n uses : Nat) : Decl := fn `late #[own xs]
+  (.let ⟨k,`k,object,.fap `cell #[]⟩ (.let ⟨v,`v,LCNF.ImpureType.tagged,.lit (.nat 2)⟩
+    (.inc k n true true (dec xs
+      (.let ⟨o,`o,object,.ctor pairInfo (if uses == 2 then #[.fvar k,.fvar k] else #[.fvar k,.fvar v])⟩
+        (.return o))))))
+#guard before (withCell (late 2 2)) `late == "constructor arguments"
+#guard wide (withCell (late 2 2)) `late == "ok"
+-- One retain and two uses would release the constant twice.
+#guard wide (withCell (late 1 2)) `late == "constructor arguments"
+-- Three retains and two uses would leave a share.
+#guard wide (withCell (late 3 2)) `late == "constructor arguments"
+-- A constant is permanent, so one use needs no retain: accepted before, and still.
+#guard before (withCell (late 3 1)) `late == "ok"
+-- Accepted before with one share, and still.
+#guard before (withCell (late 1 1)) `late == "ok"
+#guard wide (withCell (late 1 1)) `late == "ok"
+/-- A persistent retain gives no share of a value that is not a constant. -/
+def param : Decl := fn `param #[own xs,own k]
+  (.let ⟨v,`v,LCNF.ImpureType.tagged,.lit (.nat 2)⟩ (.inc k 2 true true (dec xs
+    (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar k]⟩ (.return o)))))
+#guard (match RC.certifyClosures true .bits32 (Module.ofProgram ⟨#[param]⟩) `param with
+  | .error why => why == "constructor arguments" | .ok _ => false)
+/-- The retains differ between the arms, so no number of shares fits both. -/
+def arms : Decl := fn `arms #[own xs]
+  (.let ⟨k,`k,object,.fap `cell #[]⟩ (.cases ⟨`List,tobject,xs,#[
+    .ctorAlt nil (.inc k 2 true true (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar k]⟩ (.return o))),
+    .ctorAlt cons (dec xs (.inc k 1 true true (.return k)))]⟩))
+#guard wide (withCell arms) `arms == "constructor arguments"
+end WideCheck
 
 end Fir.LeanIR.Spec.SoundnessTests
