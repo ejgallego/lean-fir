@@ -5,7 +5,7 @@ if the initial cache supplies a value of the wrong representation. The
 bind frame checks that representation before making the value available. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier} {J : Sites}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
   {Γ : Context} {result t u : ImpureType} {k : Code} {d : Decl} {f : Name}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
   {base : List Location} {γ σ : Locals a} {s next : State a} {c dst : Cut a}

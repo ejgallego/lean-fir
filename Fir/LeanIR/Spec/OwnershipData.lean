@@ -6,7 +6,7 @@ namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {Γ Δ : Context} {t u result : ImpureType}
   {k : Code} {d : LCNF.LetDecl .impure}
-  {tier : Bool} {R : Assumptions a tier} {J : Sites}
+  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
 
 def bind (Γ : Context) (d : LCNF.LetDecl .impure) (t : ImpureType) : Context :=
   ⟨d.fvarId,t,.own 0⟩ :: Γ
@@ -48,7 +48,7 @@ private theorem leaf_erased {h g : Heap a} {sc : Scope a} {γ : Locals a}
 
 theorem keptProducer_of_leaf {h g : Heap a} {sc : Scope a} {γ : Locals a} {v : Value a}
     (rule : Leaf h sc γ d.value g v) (ty : ImpureType.ofExpr? d.type = some u)
-    (ck : HasType v u) : KeptProducer m sc d := by
+    (ck : HasType v u) : KeptProducer m sc d clo := by
   by_cases erase : u = .erased ∨ u = .void
   · rw [ck.erased_eq erase] at rule
     simp [KeptProducer,leaf_erased rule]
@@ -146,7 +146,7 @@ theorem box_ok {e : Expr} {x : FVarId} {st : ScalarType}
 
 /-- A constructor under initialization. Its exclusive header and exact
 layout are known from allocation, independently of the input data. -/
-def Initializing (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+def Initializing (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x : FVarId) (layout : ConstructorLayout) (k : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),

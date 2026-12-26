@@ -6,7 +6,7 @@ Each path through the heap starts from a remaining share. At a boundary we
 can forget the loans while keeping exactly the retained shares. -/
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y : FVarId} {t u result : ImpureType} {k : Code} {Γ Δ : Context}
   {base fund frame : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -360,7 +360,7 @@ def LoanState.forget (ls : LoanState) : LoanState := ⟨ls.depth,[]⟩
 
 variable {ls : LoanState}
 
-def Segment (R : Assumptions a tier) (m : Module) (result : ImpureType)
+def Segment (R : Assumptions a tier clo) (m : Module) (result : ImpureType)
     (J : Sites) (Γ : Context) (k : Code) (ls : LoanState := {}) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),
@@ -486,7 +486,7 @@ open Reset
 
 /-- A sharing test preserves all field loans. Each edge computes its own
 residual context. Only an exclusive edge can obtain a mutable token. -/
-def Edge (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+def Edge (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (d : LCNF.FunDecl .impure) (x y : FVarId) (fast : Bool) (k : Code) (ls : LoanState := {}) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),

@@ -8,7 +8,7 @@ open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {s : State a} {c : Cut a}
   {γ δ σ : Locals a} {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a}
   {t u result : ImpureType} {x : FVarId} {k : Code} {rt : Runtime a}
-  {tier : Bool} {R : Assumptions a tier} {J : Sites}
+  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
 
 /-- One checked instruction, landing in a later set. -/
 def Steps (tier : Bool) (m : Module) (base : List Location) (later : State a → Cut a → Prop)
@@ -37,22 +37,25 @@ def NamedArguments (m : Module) (sc : Scope a) (f : Name) (args : Array Arg) : P
     m.program.findDecl? f = some decl ∧ args.mapM sc.arg = .ok vs ∧
     Passed (callSignature tier decl.params.toList) vs.toList used
 
-/-- A checked binding cannot introduce a closure operation. For producers
+/-- A checked binding cannot introduce a closure operation, unless the
+certificate allows closures (`clo`, off by default). For producers
 which require a kept destination the continuation receives the original value.
 A nullary call also carries its checked constant declaration. -/
-def KeptProducer (m : Module) (sc : Scope a) (d : LCNF.LetDecl .impure) : Prop :=
-  match d.value with
-  | .lit _ | .ctor .. | .box .. | .oproj .. =>
+def KeptProducer (m : Module) (sc : Scope a) (d : LCNF.LetDecl .impure)
+    (clo : Bool := false) : Prop :=
+  match d.value, clo with
+  | .lit _, _ | .ctor .., _ | .box .., _ | .oproj .., _ =>
       ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void
-  | .fap f args => NamedArguments m sc f args ∧
+  | .fap f args, _ => NamedArguments m sc f args ∧
       (args = #[] → ConstantBody m f ∧
       ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void)
-  | other => NonCall other
+  | .pap .., true | .fvar .., true => True
+  | other, _ => NonCall other
 
 theorem keptProducer_of_type {d : LCNF.LetDecl .impure}
     (ty : ImpureType.ofExpr? d.type = some t) (kept : t ≠ .erased ∧ t ≠ .void)
     (direct : NonCall d.value) :
-    KeptProducer m sc d := by
+    KeptProducer m sc d clo := by
   have all : ∀ u, ImpureType.ofExpr? d.type = some u → u ≠ .erased ∧ u ≠ .void := by
     intro u h
     cases ty.symm.trans h
@@ -68,7 +71,7 @@ theorem keptProducer_call {d : LCNF.LetDecl .impure} {f : Name} {args : Array Ar
     (nonempty : decl.params.isEmpty = false)
     (mapped : args.mapM sc.arg = .ok vs)
     (passed : Passed (callSignature tier decl.params.toList) vs.toList used) :
-    KeptProducer m sc d := by
+    KeptProducer m sc d clo := by
   simp only [KeptProducer, rhs]
   refine ⟨⟨decl,vs,used,tier,found,mapped,passed⟩,?_⟩
   intro eq
@@ -119,33 +122,34 @@ theorem jumpInputs_of_check {j : FVarId} {args : Array Arg}
 /-- Only the binding instructions need an additional fact. Keep that fact
 with the checker derivation, independently of the ownership and fault rules
 which permit a broader set of machine steps. -/
-def bindingCheck (m : Module) : Control a → Option Prop
-  | .code sc (.let d _) => some (KeptProducer m sc d)
-  | .code sc (.return x) => some (ReturnFixed sc x)
-  | .code sc (.jmp j args) => some (JumpInputs sc j args)
-  | _ => none
+def bindingCheck (m : Module) : Control a → (clo : Bool := false) → Option Prop
+  | .code sc (.let d _), clo => some (KeptProducer m sc d clo)
+  | .code sc (.return x), _ => some (ReturnFixed sc x)
+  | .code sc (.jmp j args), _ => some (JumpInputs sc j args)
+  | _, _ => none
 
-def Represented (m : Module) (s : State a) : Prop := (bindingCheck m s.control).getD True
+def Represented (m : Module) (s : State a) (clo : Bool := false) : Prop :=
+  (bindingCheck m s.control clo).getD True
 
 /-- Ask for the checker fact at the corresponding introduction sites.
 For all other instructions this reduces to the original step proof. -/
-def WithCheck (m : Module) (s : State a) (P : Prop) : Prop :=
-  match bindingCheck m s.control with
+def WithCheck (m : Module) (s : State a) (P : Prop) (clo : Bool := false) : Prop :=
+  match bindingCheck m s.control clo with
   | some check => check ∧ P
   | none => P
 
-theorem withCheck_iff {P : Prop} : WithCheck m s P ↔ Represented m s ∧ P := by
+theorem withCheck_iff {P : Prop} : WithCheck m s P clo ↔ Represented m s clo ∧ P := by
   unfold WithCheck Represented
-  cases bindingCheck m s.control <;> simp
+  cases bindingCheck m s.control clo <;> simp
 
 /-- States that are safe assuming R after at least one step. With R empty
 this is membership in a WellOwned invariant. Assumptions close recursion. -/
-def Ready (R : Assumptions a tier) (m : Module) (base : List Location)
+def Ready (R : Assumptions a tier clo) (m : Module) (base : List Location)
     (s : State a) (c : Cut a) : Prop :=
   ∃ inv : State a → Cut a → Prop,
-    (∀ s c, inv s c → WithCheck m s (Steps tier m base (fun t d => inv t d ∨ R base t d) s c)) ∧ inv s c
+    (∀ s c, inv s c → WithCheck m s (Steps tier m base (fun t d => inv t d ∨ R base t d) s c) clo) ∧ inv s c
 
-abbrev Soon (R : Assumptions a tier) (m : Module) (base : List Location)
+abbrev Soon (R : Assumptions a tier clo) (m : Module) (base : List Location)
     (s : State a) (c : Cut a) : Prop := Ready R m base s c ∨ R base s c
 
 theorem ready_step (here : Ready R m base s c) : Steps tier m base (Soon R m base) s c := by
@@ -154,15 +158,15 @@ theorem ready_step (here : Ready R m base s c) : Steps tier m base (Soon R m bas
   obtain ⟨dst,rule,more⟩ := (withCheck_iff.mp (rules s c here)).2 pre p
   exact ⟨dst,rule,fun o adm next e => (more o adm next e).imp (fun h => ⟨inv,rules,h⟩) id⟩
 
-theorem Ready.represented (here : Ready R m base s c) : Represented m s := by
+theorem Ready.represented (here : Ready R m base s c) : Represented m s clo := by
   obtain ⟨inv,rules,here⟩ := here
   exact (withCheck_iff.mp (rules s c here)).1
 
-theorem soonWith (h : WithCheck m s (Steps tier m base (Soon R m base) s c)) :
+theorem soonWith (h : WithCheck m s (Steps tier m base (Soon R m base) s c) clo) :
     Ready R m base s c := by
   refine ⟨fun st src => (st = s ∧ src = c) ∨ Ready R m base st src,?_,.inl ⟨rfl,rfl⟩⟩
   intro st src here
-  have plan : Represented m st ∧ Steps tier m base (Soon R m base) st src := by
+  have plan : Represented m st clo ∧ Steps tier m base (Soon R m base) st src := by
     rcases here with ⟨rfl,rfl⟩ | valid
     · exact withCheck_iff.mp h
     · exact ⟨valid.represented,ready_step valid⟩
@@ -171,7 +175,7 @@ theorem soonWith (h : WithCheck m s (Steps tier m base (Soon R m base) s c)) :
   obtain ⟨dst,rule,next⟩ := plan.2 pre p
   exact ⟨dst,rule,fun o adm st e => (next o adm st e).imp .inr id⟩
 
-theorem readyWith (h : WithCheck m s (Steps tier m base (Ready R m base) s c)) :
+theorem readyWith (h : WithCheck m s (Steps tier m base (Ready R m base) s c) clo) :
     Ready R m base s c := by
   obtain ⟨checked,h⟩ := withCheck_iff.mp h
   exact soonWith (withCheck_iff.mpr ⟨checked,fun pre p =>
@@ -183,19 +187,19 @@ def Plain (m : Module) (base : List Location) (later : State a → Cut a → Pro
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
       ∀ next, step m p o s = .inr next → later next dst
 
-theorem soon (h : WithCheck m s (Plain m base (Soon R m base) s c)) :
+theorem soon (h : WithCheck m s (Plain m base (Soon R m base) s c) clo) :
     Ready R m base s c := by
   obtain ⟨checked,h⟩ := withCheck_iff.mp h
   exact soonWith (withCheck_iff.mpr ⟨checked,fun pre p =>
     let ⟨d,rule,next⟩ := h pre p; ⟨d,.inl rule,next⟩⟩)
 
-theorem ready (h : WithCheck m s (Plain m base (Ready R m base) s c)) :
+theorem ready (h : WithCheck m s (Plain m base (Ready R m base) s c) clo) :
     Ready R m base s c := by
   obtain ⟨checked,h⟩ := withCheck_iff.mp h
   exact readyWith (withCheck_iff.mpr ⟨checked,fun pre p =>
     let ⟨d,rule,next⟩ := h pre p; ⟨d,.inl rule,next⟩⟩)
 
-theorem Ready.mono {S : Assumptions a tier}
+theorem Ready.mono {S : Assumptions a tier clo}
     (sub : ∀ b s c, R b s c → S b s c) (h : Ready R m base s c) : Ready S m base s c := by
   obtain ⟨inv,rules,here⟩ := h
   refine ⟨inv,fun s c h => ?_,here⟩
@@ -220,11 +224,11 @@ structure Stack (m : Module) (base : List Location) (fr : List (Frame a))
   saved : ∀ r, savedRoots m fr r = r
   loans : ∀ i ∈ (locals σ base).borrowed, i ∈ fund
 
-def Returns (R : Assumptions a tier) (m : Module) (base : List Location) (fr : List (Frame a)) (σ : Locals a)
+def Returns (R : Assumptions a tier clo) (m : Module) (base : List Location) (fr : List (Frame a)) (σ : Locals a)
     (t : ImpureType) : Prop :=
   ∀ v rt, HasType v t → Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
-def Body {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (result : ImpureType) (Γ : Context) (k : Code) (J : Sites := []) : Prop :=
+def Body {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (Γ : Context) (k : Code) (J : Sites := []) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result → Captured J sc.joins sc.env →

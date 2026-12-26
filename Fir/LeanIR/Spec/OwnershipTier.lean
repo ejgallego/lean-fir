@@ -154,10 +154,12 @@ theorem Rules.strict {inv : State a → Cut a → Prop} (h : Rules false m inv b
   obtain ⟨dst,rule,tail⟩ := h s c mem own p
   exact ⟨dst,rule.elim id (fun h => by cases h.1),tail⟩
 
-structure Assumptions (a : WordSize) (_tier : Bool) where
+/-- The second flag says whether the certificate may contain closure
+operations. It is off by default, so `Assumptions a tier` is the present set. -/
+structure Assumptions (a : WordSize) (_tier : Bool) (_closures : Bool := false) where
   holds : List Location → State a → Cut a → Prop
 
-instance {tier : Bool} : CoeFun (Assumptions a tier)
+instance {tier clo : Bool} : CoeFun (Assumptions a tier clo)
     (fun _ => List Location → State a → Cut a → Prop) := ⟨Assumptions.holds⟩
 
 abbrev Sites := List (LCNF.FunDecl .impure × Nat)

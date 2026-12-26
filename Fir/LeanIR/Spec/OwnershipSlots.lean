@@ -6,7 +6,7 @@ The reservation survives control flow until a matching store. The old
 value in the physical slot may be dead during this interval. -/
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler Reset
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y z : FVarId} {t u result : ImpureType} {k : Code} {Γ Δ Θ : Context}
   {base fund : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -128,7 +128,7 @@ theorem rights {js : List Nat} {r : Roots} {b : Constructor a}
 
 variable {js : List Nat}
 
-def Opened (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+def Opened (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x : FVarId) (slots : List Nat) (k : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
@@ -246,7 +246,7 @@ theorem fillSlot {ty} (soft : tier = true) (getVal : access .spend z Γ = some (
       (codeRoots m fr (γ ++ σ) base).shares (codeRoots m fr (δ ++ σ) base).shares sc x
     exact writeUse get old ex obj row att
 
-def PendingStore (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+def PendingStore (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Δ : Context) (tok flag : Param) (slots : List Nat) (k : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (δ : Locals a) (i : Nat),

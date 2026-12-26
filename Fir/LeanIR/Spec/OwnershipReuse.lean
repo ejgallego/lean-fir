@@ -5,7 +5,7 @@ reuse join. The receiver is exclusive on both paths. Erased input data
 still has to provide the requested word slot. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {J L : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y j z : FVarId} {t result : ImpureType} {k : Code} {Γ Δ : Context}
   {base : List Location} {γ σ : Locals a} {fr : List (Frame a)}
@@ -15,7 +15,7 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
 def Unique (rt : Runtime a) (sc : Scope a) (x : FVarId) :=
   ∃ i c, sc.get x = .ok (.object (.heap i)) ∧ rt.heap[i]? = some c ∧ c.exclusive
 
-def Reusing (R : Assumptions a tier) (m : Module) (result : ImpureType)
+def Reusing (R : Assumptions a tier clo) (m : Module) (result : ImpureType)
     (J : Sites) (Γ : Context) (x : FVarId) (k : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),

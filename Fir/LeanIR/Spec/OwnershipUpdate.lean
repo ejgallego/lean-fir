@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipMove
 moved into a register. The receiver remains unavailable to a callee. -/
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler Reset
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y z : FVarId} {t u result : ImpureType} {k : Code} {Γ Δ Θ : Context}
   {base fund : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -15,7 +15,7 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
 /-- The sharing flag selects the path. The same invariant handles an empty
 reservation and any number of moved object fields. For an empty reservation
 exclusivity comes from the test. An open slot supplies it through ownership. -/
-def Update (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+def Update (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x y : FVarId) (fast : Bool) (js : List Nat) (k : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),

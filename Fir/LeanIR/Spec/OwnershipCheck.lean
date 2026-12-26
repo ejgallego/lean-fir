@@ -1076,7 +1076,7 @@ theorem callRules_of_good {tier : Bool} {names : List Name} {R : Assumptions a t
   fun f d t p => ⟨calls f d t p,(good f p.1 d t p.2.1 p.2.2).1⟩
 
 theorem listed_rules {tier : Bool} {names : List Name} (good : ∀ f ∈ names, Good tier a m names f) {base : List Location} :
-    Rules tier m (Ready (a := a) (Pending (tier := tier) (Listed m names) m) m base) base :=
+    Rules tier m (Ready (a := a) (Pending (tier := tier) (clo := false) (Listed m names) m) m base) base :=
   pending_rules fun f d t p => (good f p.1 d t p.2.1 p.2.2).2 _
     (callRules_of_good good fun _ _ _ => assumed)
 

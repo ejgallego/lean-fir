@@ -5,7 +5,7 @@ caller. Open just that slot during the consuming instruction. An object
 write closes it, and a shallow delete must retire every field. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier} {J : Sites}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
   {Γ Δ Θ : Context} {result t u : ImpureType} {k body : Code} {x y z : FVarId}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v w : Value a}
   {h : Heap a} {i j : Nat} {c : HeapCell a} {b d : Constructor a} {l : ConstructorLayout}
@@ -119,7 +119,7 @@ theorem storeEdge (ok : Maintained m h o r)
     · exact elsewhere q n same
 
 /-- Freeze the projected binding until its source slot is consumed. -/
-def Exchange (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+def Exchange (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x : FVarId) (l : ConstructorLayout) (z : FVarId) (t : ImpureType)
     (j : Nat) (body : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →

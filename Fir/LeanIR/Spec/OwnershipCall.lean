@@ -8,24 +8,24 @@ open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a}
   {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a} {t u result : ImpureType}
   {k : Code} {f : Name} {d : Decl} {ps : Array Param}
-  {tier : Bool} {R : Assumptions a tier} {J : Sites}
+  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
 
 /-- A cache hit comes from the input globals. Permanence is guaranteed
 by ownership, while its erased representation is checked on resumption. -/
-def Receives (R : Assumptions a tier) (m : Module) (base : List Location)
+def Receives (R : Assumptions a tier clo) (m : Module) (base : List Location)
     (fr : List (Frame a)) (σ : Locals a) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ v (rt : Runtime a),
     (if ps.isEmpty then ∀ i, pointsTo v i → Permanent rt.heap i else HasType v t) →
     Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
-def Callable {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+def Callable {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
 
 /-- A checked declaration really takes its first step. -/
-def Enters {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
+def Enters {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
@@ -270,40 +270,40 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
 whose continuations are ready assuming Pending. A call is a guarded use:
 invoking the callee is itself a step. -/
 def Calls (P : Name → Decl → ImpureType → Prop) (m : Module)
-    (R : Assumptions a tier) (base : List Location) (s : State a) (c : Cut a) : Prop :=
+    (R : Assumptions a tier clo) (base : List Location) (s : State a) (c : Cut a) : Prop :=
   ∃ (f : Name) (d : Decl) (t : ImpureType) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a) (σ : Locals a),
     P f d t ∧ s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
     Stack m base fr σ ∧ Receives R m base fr σ d.params t ∧ Inputs d.params.toList xs.toList ∧
     ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned
 
-def Pending {a : WordSize} {tier : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)
-    : Assumptions a tier := ⟨fun base s c =>
-  ∃ Y : Assumptions a tier,
+def Pending {a : WordSize} {tier clo : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)
+    : Assumptions a tier clo := ⟨fun base s c =>
+  ∃ Y : Assumptions a tier clo,
     (∀ b s c, Y b s c → Calls P m Y b s c) ∧ Y base s c⟩
 
 variable {P : Name → Decl → ImpureType → Prop}
 
-theorem Calls.mono {S : Assumptions a tier} {s : State a} {c : Cut a}
+theorem Calls.mono {S : Assumptions a tier clo} {s : State a} {c : Cut a}
     (sub : ∀ b s c, R b s c → S b s c) (h : Calls P m R base s c) : Calls P m S base s c := by
   obtain ⟨f,d,t,xs,fr,rt,σ,p,e,e',stack,cont,rest⟩ := h
   exact ⟨f,d,t,xs,fr,rt,σ,p,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
 
-theorem Pending.open {s : State a} {c : Cut a} (h : Pending (tier := tier) P m base s c) :
-    Calls P m (Pending (tier := tier) P m) base s c := by
+theorem Pending.open {s : State a} {c : Cut a} (h : Pending (tier := tier) (clo := clo) P m base s c) :
+    Calls P m (Pending (tier := tier) (clo := clo) P m) base s c := by
   obtain ⟨Y,closed,here⟩ := h
   exact (closed _ _ _ here).mono fun _ _ _ y => ⟨Y,closed,y⟩
 
-theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending (tier := tier) P m) base s c) :
-    Pending (tier := tier) P m base s c :=
-  ⟨⟨Calls P m (Pending (tier := tier) P m)⟩,fun _ _ _ h => h.mono fun _ _ _ => Pending.open,h⟩
+theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending (tier := tier) (clo := clo) P m) base s c) :
+    Pending (tier := tier) (clo := clo) P m base s c :=
+  ⟨⟨Calls P m (Pending (tier := tier) (clo := clo) P m)⟩,fun _ _ _ h => h.mono fun _ _ _ => Pending.open,h⟩
 
 /-- Every declaration may be called from the bodies while they are checked. -/
-theorem assumed (p : P f d t) : Callable (a := a) (Pending (tier := tier) P m) m f d.params t := by
+theorem assumed (p : P f d t) : Callable (a := a) (Pending (tier := tier) (clo := clo) P m) m f d.params t := by
   intro base fr σ stack cont xs rt inputs back
   exact .inr (Pending.close ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩)
 
-theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending (tier := tier) P m) m f d.params t) :
-    Rules tier m (Ready (a := a) (Pending (tier := tier) P m) m base) base := by
+theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending (tier := tier) (clo := clo) P m) m f d.params t) :
+    Rules tier m (Ready (a := a) (Pending (tier := tier) (clo := clo) P m) m base) base := by
   apply collapse
   intro s c h
   obtain ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩ := Pending.open h

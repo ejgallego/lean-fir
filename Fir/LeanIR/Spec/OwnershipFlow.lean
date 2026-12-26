@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipEntry
 data-dependent coverage failure. Both check every available arm. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {base : List Location} {s : State a} {c : Cut a} {p : ExclusivityPolicy a}
   {J : Sites} {Γ Δ : Context} {t result : ImpureType} {x : FVarId} {k : Code}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}

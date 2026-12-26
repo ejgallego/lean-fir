@@ -6,22 +6,22 @@ those shares. Self calls and leaf calls must restore those paths on
 return. The returned value has a separate share. -/
 namespace Fir.LeanIR.Spec.RC.Walk
 open Lean Lean.Compiler Fields
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {f : Name} {d : Decl} {t u result : ImpureType} {k : Code} {x : FVarId}
   {base anchor fund : List Location} {γ δ σ : Locals a} {Γ Δ : Context} {v : Value a}
   {rt out : Runtime a} {fr : List (Frame a)} {sc : Scope a} {e : LCNF.LetDecl .impure}
 
-def KeepsAt (R : Assumptions a tier) (m : Module) (base : List Location)
+def KeepsAt (R : Assumptions a tier clo) (m : Module) (base : List Location)
     (fr : List (Frame a)) (σ : Locals a) (anchor fund : List Location)
     (t : ImpureType) (o : OpenSlots) : Prop :=
   ∀ h0 v rt, HasType v t → Backing rt.heap anchor fund → RootFrame h0 rt.heap anchor →
     Ready R m base ⟨.ret v,fr,rt⟩ ⟨σ,o⟩
 
-abbrev Keeps (R : Assumptions a tier) (m : Module) (base : List Location)
+abbrev Keeps (R : Assumptions a tier clo) (m : Module) (base : List Location)
     (fr : List (Frame a)) (σ : Locals a) (anchor fund : List Location) (t : ImpureType) :=
   KeepsAt R m base fr σ anchor fund t noSlots
 
-def Call (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType)
+def Call (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl) (t : ImpureType)
     (b : List Location) (s : State a) (c : Cut a) : Prop :=
   ∃ (h0 : Heap a) (xs : Array (Value a)), ∃ fr rt σ anchor fund, s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
     Stack m b fr σ fund ∧ Keeps R m b fr σ anchor fund t ∧ Inputs d.params.toList xs.toList ∧
@@ -29,10 +29,10 @@ def Call (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : Impure
     (∀ i ∈ anchor, i ∈ (locals σ b).owned) ∧ Backing rt.heap anchor fund ∧
     (∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund)
 
-def Recur (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
+def Recur (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
   ∀ b s c, Call R m f d t b s c → R b s c
 
-def SimpleSegment (R : Assumptions a tier) (m : Module) (result : ImpureType)
+def SimpleSegment (R : Assumptions a tier clo) (m : Module) (result : ImpureType)
     (Γ : Context) (k : Code) (o : OpenSlots := noSlots) : Prop :=
   ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
     KeepsAt R m base fr σ anchor fund result o → (∀ i ∈ anchor, i ∈ (locals σ base).owned) →
@@ -40,7 +40,7 @@ def SimpleSegment (R : Assumptions a tier) (m : Module) (result : ImpureType)
       sc.result = some result → Backing rt.heap anchor fund → ∀ h0, RootFrame h0 rt.heap anchor →
       Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,o⟩
 
-def Segment (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+def Segment (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (Γ : Context) (k : Code) : Prop := Recur R m f d result → SimpleSegment R m result Γ k noSlots
 
 theorem choose {cs : LCNF.Cases .impure} (soft : tier = true)
@@ -600,7 +600,7 @@ theorem hostBacking {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
       obtain ⟨_,_,run⟩ := bind_ok run
       cases run; exact ⟨keep,frame⟩
 
-def InvokeAt (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+def InvokeAt (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl)
     (t : ImpureType) (recursive : Bool) (o : OpenSlots) : Prop :=
   ∀ {base fr σ anchor fund}, Stack m base fr σ fund → KeepsAt R m base fr σ anchor fund t o →
     (∀ i ∈ anchor, i ∈ (locals σ base).owned) → ∀ (xs : Array (Value a)) rt,
@@ -612,7 +612,7 @@ def InvokeAt (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
 /-- A framed call additionally carries the disjointness witness for every
 open receiver. The witness is an explicit part of the call contract, so a
 pending store cannot silently be crossed by an unchecked alias. -/
-def FramedInvokeAt (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+def FramedInvokeAt (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl)
     (t : ImpureType) (recursive : Bool) (o : OpenSlots) : Prop :=
   ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
     KeepsAt R m base fr σ anchor fund t o →
@@ -622,7 +622,7 @@ def FramedInvokeAt (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
       (recursive → ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) →
       Soon R m base ⟨.call f xs,fr,rt⟩ ⟨σ,o⟩
 
-def Invoke (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+def Invoke (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl)
     (t : ImpureType) (recursive : Bool) : Prop :=
   InvokeAt R m f d t recursive noSlots
 
@@ -889,11 +889,11 @@ theorem simpleInvoke (found : m.program.findDecl? f = some d)
     Invoke R m f d result true := by
   exact simpleInvokeAt noSlots found reg ne ty body all proof
 
-def Pending (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) :
-    Assumptions a tier := ⟨fun b s c => ∃ S : Assumptions a tier,
+def Pending (R : Assumptions a tier clo) (m : Module) (f : Name) (d : Decl) (t : ImpureType) :
+    Assumptions a tier clo := ⟨fun b s c => ∃ S : Assumptions a tier clo,
       (∀ b s c, S b s c → R b s c ∨ Call S m f d t b s c) ∧ S b s c⟩
 
-theorem liftCall {S : Assumptions a tier} {s : State a} {c : Cut a}
+theorem liftCall {S : Assumptions a tier clo} {s : State a} {c : Cut a}
     (sub : ∀ b s c, R b s c → S b s c) (call : Call R m f d t base s c) :
     Call S m f d t base s c := by
   obtain ⟨h0,xs,fr,rt,σ,anchor,fund,run,cutEq,stack,cont,inputs,sameHeap,root,back,rest⟩ := call
@@ -904,10 +904,10 @@ theorem sound (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
     (all : d.params.toList.all (·.borrow))
-    (proof : ∀ S : Assumptions a tier, Segment S m f d result (parameters d.params.toList) k) :
+    (proof : ∀ S : Assumptions a tier clo, Segment S m f d result (parameters d.params.toList) k) :
     Enters R m f d.params result := by
   let P := Pending R m f d result
-  let Q : Assumptions a tier := ⟨fun b s c => R b s c ∨ Call P m f d result b s c⟩
+  let Q : Assumptions a tier clo := ⟨fun b s c => R b s c ∨ Call P m f d result b s c⟩
   have unroll : ∀ b s c, P b s c → Q b s c := by
     rintro b s c ⟨S,close,here⟩
     exact (close b s c here).imp_right (liftCall (fun _ _ _ h => ⟨S,close,h⟩))

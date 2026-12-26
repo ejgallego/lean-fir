@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipFlow
 its captures. The body of a join can only jump to earlier declarations. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
   {base : List Location} {γ : Locals a} {J L : Sites} {Γ Δ : Context}
   {result : ImpureType} {j : FVarId} {k : Code} {d : LCNF.FunDecl .impure} {n : Nat}
 
