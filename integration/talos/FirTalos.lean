@@ -166,5 +166,6 @@ import FirTalos.HostedProtocolRoutedAdapt
 import FirTalos.HostedProtocolRegular
 import FirTalos.HostedVoidEntry
 import FirTalos.HostedUnslottedLazy
+import FirTalos.HostedSimpleGround
 import FirTalos.Simulation
 import FirTalos.TrustAudit
