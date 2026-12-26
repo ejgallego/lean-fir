@@ -345,7 +345,7 @@ run_cmd do
   unless dispatchNames == expectedFormatClosureDispatch &&
       dispatch == Fir.Wasm.collectClosureDispatch moduleArtifact.module.runtimeOperations do
     throwError "compiler Format closure-dispatch inventory changed ({dispatch.size}): {repr dispatchNames}"
-  unless moduleArtifact.module.closureDescriptors.size == 19 &&
+  unless moduleArtifact.module.closureDescriptors.size == 23 &&
       moduleArtifact.module.closureDescriptors ==
         Fir.Wasm.collectClosureDescriptors moduleArtifact.module.runtimeOperations do
     throwError "compiler Format closure-descriptor inventory changed ({moduleArtifact.module.closureDescriptors.size}): {repr moduleArtifact.module.closureDescriptors}"
