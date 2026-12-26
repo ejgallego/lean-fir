@@ -1176,6 +1176,265 @@ def certify (tier : Bool) (a : WordSize) (m : Module) (entry : Name) : CheckResu
         (callRules_of_good good.down fun _ _ _ => assumed)),
       fun _ => listed_rules good.down⟩⟩
 
+/-! ## Certificates with closures
+
+The declaration checker above stays as it is. This one checks bodies with
+the closure rules, enters a closure target from any binding of its
+parameters, and closes the recursion over calls and applications. -/
+
+mutual
+/-- What a body names: `some f` for a call or capture of `f`, `none` for an
+application of a local value. Not trusted: the body checker asks for every
+callee in the list and for the license to apply. -/
+def uses : Code → List (Option Name)
+  | .let d k => match d.value with
+    | .fap f _ | .pap f _ => some f :: uses k
+    | .fvar .. => none :: uses k
+    | _ => uses k
+  | .jp d k => uses d.value ++ uses k
+  | .cases cs => armUses cs.alts.toList
+  | .inc (k:=k) .. | .dec (k:=k) .. | .oset (k:=k) .. | .uset (k:=k) .. |
+    .sset (k:=k) .. | .setTag (k:=k) .. | .del (k:=k) .. => uses k
+  | _ => []
+termination_by k => sizeOf k
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals first
+    | cases d; simp_all [LCNF.FunDecl.value] <;> omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+
+def armUses : List (LCNF.Alt .impure) → List (Option Name)
+  | [] => []
+  | alt :: rest => uses alt.getCode ++ armUses rest
+termination_by xs => sizeOf xs
+decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+end
+
+def bodyUses (m : Module) (f : Name) : List (Option Name) :=
+  match m.program.findDecl? f with
+  | some {value := .code k, ..} => uses k
+  | _ => []
+
+/-- As `reach`, also through captured functions. -/
+def reachClosures (m : Module) : Nat → (todo seen : List Name) → List Name
+  | 0, _, seen => seen
+  | fuel+1, todo, seen =>
+    let next := ((todo.flatMap (bodyUses m)).filterMap id).eraseDups.filter (!seen.contains ·)
+    if next.isEmpty then seen else reachClosures m fuel next (next ++ seen)
+
+/-- Does one of the bodies apply a local value? -/
+def applies (m : Module) (names : List Name) : Bool :=
+  names.any fun f => (bodyUses m f).contains none
+
+/-- Every declaration that a well-formed closure can name. -/
+def capable (m : Module) : List Name :=
+  (m.program.decls.toList.filter fun d => boxedABI d && (m.metaOf d.name).boxedABI).map (·.name)
+
+/-- The declarations to check from the seeds. When a reached body applies a
+value, or `first` says that the entry body does, these include every closure
+target and what it reaches. -/
+def closureNames (m : Module) (first : Bool) (seeds : List Name) : Bool × List Name :=
+  let size := m.program.decls.size + 1
+  let direct := reachClosures m size seeds seeds
+  if first || applies m direct then
+    let all := (direct ++ capable m).eraseDups
+    (true,reachClosures m size all all)
+  else (false,direct)
+
+/-- A declaration body or import for a certificate with closures. A closure
+target is also entered from any binding of its parameters. -/
+def GoodClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) : Prop :=
+  ∀ d t, m.program.findDecl? f = some d → ImpureType.ofExpr? d.type = some t →
+    (d.params.isEmpty = true → ConstantBody m f) ∧
+    ∀ R : Assumptions a true true, CallRules R m names app →
+      Enters R m f d.params t ∧
+      (boxedABI d = true → (m.metaOf f).boxedABI = true → EntersBoxed R m f d.params t)
+
+private theorem boxed_nonempty {d : Decl} (abi : boxedABI d = true) : d.params.isEmpty = false := by
+  simp only [boxedABI,Bool.and_eq_true] at abi
+  simpa using abi.1.1.1
+
+private theorem borrowed_plain {d : Decl} (ne : d.params.isEmpty = false)
+    (all : d.params.toList.all (·.borrow) = true) : boxedABI d = false := by
+  cases abi : boxedABI d with
+  | false => rfl
+  | true =>
+    have owned := boxedABI_owned abi
+    cases e : d.params.toList with
+    | nil => simp [Array.isEmpty,← Array.length_toList,e] at ne
+    | cons p ps =>
+      have lent := List.all_eq_true.mp all p (by simp [e])
+      have kept := owned p (by simp [e])
+      simp [kept] at lent
+
+/-- No parameter of an import that a closure can name is erased or void. -/
+def keptParams (d : Decl) : Bool :=
+  d.params.toList.all fun p => (ImpureType.ofExpr? p.type).all fun u => !(u == .erased || u == .void)
+
+private theorem keptParams_sound {d : Decl} (kept : keptParams d = true) :
+    ∀ p ∈ d.params.toList, ∀ u, ImpureType.ofExpr? p.type = some u →
+      (u == .erased || u == .void) = false := by
+  intro p mem u ty
+  have h := List.all_eq_true.mp kept p mem
+  simpa [ty] using h
+
+def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) :
+    CheckResult (GoodClosures app a m names f) := do
+  let ⟨d,found⟩ ← get (m.program.findDecl? f) "unknown callee"
+  let ⟨t,ty⟩ ← get (ImpureType.ofExpr? d.type) "callee type"
+  if empty : d.params.isEmpty then
+    let init ← require ((m.metaOf f).initClass = .simpleGround ∨
+      (m.metaOf f).initClass = .closedLazy ∧ (m.metaOf f).eager = false) "initializer"
+    match kind : d.value with
+    | .extern _ => throw "nullary import"
+    | .code k =>
+      let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t [] k
+      return ⟨by
+        intro d' t' found' ty'
+        rw [found] at found'; cases found'
+        rw [ty] at ty'; cases ty'
+        refine ⟨fun _ => ⟨d,k,found,kind,init.down⟩,?_⟩
+        intro R calls
+        refine ⟨enterConstant rfl found (by simpa [Array.isEmpty] using empty) ty kind
+          (proof.down R calls) init.down,fun abi => ?_⟩
+        rw [boxed_nonempty abi] at empty; contradiction⟩
+  let reg ← require ((m.metaOf f).initClass = .regular) "nullary or initializer"
+  let ne ← require (d.params.isEmpty = false) "nullary call"
+  match kind : d.value with
+  | .code k =>
+    if all : d.params.toList.all (·.borrow) then
+      if let .ok proof := checkWalk (mode := ⟨true,app⟩) true a m f d t found all ne.down rfl (parameters d.params.toList) k then
+        return ⟨by
+          intro d' t' found' ty'
+          rw [found] at found'; cases found'
+          rw [ty] at ty'; cases ty'
+          refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
+          intro R _
+          refine ⟨Walk.sound found reg.down ne.down ty kind all proof.down,fun abi => ?_⟩
+          rw [borrowed_plain ne.down all] at abi; contradiction⟩
+    let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t (parameters d.params.toList) k
+    return ⟨by
+      intro d' t' found' ty'
+      rw [found] at found'; cases found'
+      rw [ty] at ty'; cases ty'
+      refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
+      intro R calls
+      exact ⟨regular found reg.down ne.down ty kind (proof.down R calls),fun abi _ =>
+        regularBoxed found reg.down ne.down ty kind (boxedABI_owned abi) (proof.down R calls)⟩⟩
+  | .extern attr =>
+    let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
+    let leaf ← require (isPanicCore f attr = false) "panicCore"
+    let value ← require ((t == .erased || t == .void) = false) "void import"
+    let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
+    let kept ← require (boxedABI d = true → (m.metaOf f).boxedABI = true → keptParams d = true)
+      "erased parameter of a closure target"
+    return ⟨by
+      intro d' t' found' ty'
+      rw [found] at found'; cases found'
+      rw [ty] at ty'; cases ty'
+      refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
+      intro R _
+      exact ⟨foreign found reg.down ne.down ty kind unique.down leaf.down value.down mode.down,
+        fun abi flag => foreignBoxed found reg.down ne.down ty kind unique.down leaf.down value.down
+          mode.down (keptParams_sound (kept.down abi flag)) (boxedABI_owned abi)⟩⟩
+
+def checkAllClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) :
+    (fs : List Name) → CheckResult (∀ f ∈ fs, GoodClosures app a m names f)
+  | [] => .ok ⟨by simp⟩
+  | f :: fs => do
+    let here ← checkDeclClosures app a m names f
+    let rest ← checkAllClosures app a m names fs
+    return ⟨by
+      intro g mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact here.down
+      · exact rest.down g mem⟩
+
+/-- The closure targets are among the checked declarations. -/
+def Covered (m : Module) (names : List Name) : Prop :=
+  ∀ f ∈ capable m, f ∈ names
+
+instance {m : Module} {names : List Name} : Decidable (Covered m names) := by
+  unfold Covered; infer_instance
+
+private theorem covered_listed {names : List Name} (cover : Covered m names) {f : Name} {d : Decl}
+    (found : m.program.findDecl? f = some d) (abi : boxedABI d = true)
+    (flag : (m.metaOf f).boxedABI = true) : f ∈ names := by
+  apply cover
+  have name : d.name = f := by
+    have h := Array.find?_some found
+    simpa using h
+  have mem : d ∈ m.program.decls := Array.mem_of_find?_eq_some found
+  simp only [capable,List.mem_map,List.mem_filter,Array.mem_toList_iff,Bool.and_eq_true]
+  exact ⟨d,⟨mem,abi,name ▸ flag⟩,name⟩
+
+/-- The invariant of a certificate with closures. Without applications the
+calls to listed declarations suffice. With them every closure target is
+listed, and the pending applications join the recursion. -/
+theorem closure_certificate {app : Bool} {names : List Name}
+    (good : ∀ f ∈ names, GoodClosures app a m names f) (cover : app = true → Covered m names) :
+    ∃ R : Assumptions a true true, CallRules R m names app ∧
+      ∀ base, Rules true m (Ready R m base) base := by
+  cases app with
+  | false =>
+    have calls : CallRules (Pending (a := a) (tier := true) (clo := true) (Listed m names) m)
+        m names false :=
+      ⟨fun f d t p => ⟨assumed p,(good f p.1 d t p.2.1 p.2.2).1⟩,nofun⟩
+    exact ⟨_,calls,fun _ => pending_rules fun f d t p => ((good f p.1 d t p.2.1 p.2.2).2 _ calls).1⟩
+  | true =>
+    have calls : CallRules (PendingClosures (a := a) (tier := true) (Listed m names) m)
+        m names true :=
+      ⟨fun f d t p => ⟨assumedCall p,(good f p.1 d t p.2.1 p.2.2).1⟩,fun _ _ _ _ => assumedApplied⟩
+    refine ⟨_,calls,fun _ => closure_rules rfl
+      (fun f d t p => ((good f p.1 d t p.2.1 p.2.2).2 _ calls).1) ?_⟩
+    intro f d found abi flag
+    have typed : (ImpureType.ofExpr? d.type).any (·.isObjectField) = true := by
+      simp only [boxedABI,Bool.and_eq_true] at abi
+      exact abi.2
+    cases ty : ImpureType.ofExpr? d.type with
+    | none => simp [ty] at typed
+    | some t =>
+      exact ⟨t,rfl,((good f (covered_listed (cover rfl) found abi flag) d t found ty).2 _ calls).2
+        abi flag⟩
+
+/-- One invariant for the selected entry, everything it calls or captures,
+and every closure target when something is applied. -/
+structure CertifiedClosures (a : WordSize) (m : Module) (entry : Name) : Prop where
+  init : m.initOrder = []
+  target : ∃ d, ∃ R : Assumptions a true true,
+    m.program.findDecl? entry = some d ∧ Target R m entry d.params ∧
+    ∀ base, Rules true m (Ready R m base) base
+
+def certifyClosures (a : WordSize) (m : Module) (entry : Name) :
+    CheckResult (CertifiedClosures a m entry) := do
+  let init ← require (m.initOrder = []) "initialization"
+  let ⟨d,found⟩ ← get (m.program.findDecl? entry) "unknown entry"
+  let ⟨t,ty⟩ ← get (ImpureType.ofExpr? d.type) "entry type"
+  if empty : d.params.isEmpty then
+    let kind ← require ((m.metaOf entry).initClass = .simpleGround ∨
+      (m.metaOf entry).initClass = .closedLazy ∧ (m.metaOf entry).eager = false) "initializer"
+    match body : d.value with
+    | .extern _ => throw "nullary import"
+    | .code k =>
+      let (app,names) := closureNames m ((uses k).contains none) ((uses k).filterMap id).eraseDups
+      let good ← checkAllClosures app a m names names
+      let cover ← require (app = true → Covered m names) "closure target"
+      let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t [] k
+      return ⟨by
+        obtain ⟨R,calls,rules⟩ := closure_certificate good.down cover.down
+        exact ⟨init.down,d,R,found,
+          constant found (by simpa [Array.isEmpty] using empty) ty body (proof.down R calls)
+            kind.down,rules⟩⟩
+  else
+    let (app,names) := closureNames m false [entry]
+    let good ← checkAllClosures app a m names names
+    let cover ← require (app = true → Covered m names) "closure target"
+    let here ← require (entry ∈ names) "entry"
+    return ⟨by
+      obtain ⟨R,calls,rules⟩ := closure_certificate good.down cover.down
+      exact ⟨init.down,d,R,found,
+        Enters.target ((good.down entry here.down d t found ty).2 R calls).1,rules⟩⟩
+
 end Fir.LeanIR.Spec.RC
 
 namespace Fir.LeanIR.Spec
@@ -1277,11 +1536,13 @@ theorem checked_executes (checked : checkOwnership a m entry = .ok ())
 
 /-- A single sequence of cuts over the concrete run. At each time the
 same invariant witnesses both the current cut and every continuing step.
-The last implication identifies the only possible source of UB. -/
+The last implication identifies the only possible source of UB. With `clo`
+the binding facts are those of a certificate with closures. -/
 structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a)
-    (startState : State a) (base : List Location) (g : Nat → Cut a) : Prop where
+    (startState : State a) (base : List Location) (g : Nat → Cut a) (clo : Bool := false) :
+    Prop where
   initial : g 0 = RC.cut []
-  represented : ∀ n s, atTime m p o startState n = .inr s → RC.Represented m s
+  represented : ∀ n s, atTime m p o startState n = .inr s → RC.Represented m s clo
   owned : ∀ n s, atTime m p o startState n = .inr s →
     Owned m s (g n).vars (g n).slots base
   stepUse : ∀ n s, atTime m p o startState n = .inr s → ∀ next, step m p o s = .inr next →
@@ -1294,7 +1555,8 @@ structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a
 /-- At every external call of the run, the caller owns or borrows the arguments
 and no object that they reach has an open field. Other objects may have some. -/
 theorem Preserved.externalCall {m : Module} {p : ExclusivityPolicy a} {o : ExternalOracle a}
-    {startState : State a} {base : List Location} {g : Nat → Cut a} (ok : Preserved m p o startState base g)
+    {startState : State a} {base : List Location} {g : Nat → Cut a} {clo : Bool}
+    (ok : Preserved m p o startState base g clo)
     {n : Nat} {q : Request a} {fr : List (Frame a)} {rt : Runtime a}
     (at_ : atTime m p o startState n = .inr ⟨.call q.name q.args,fr,rt⟩) (rule : HostRule m q) :
     Ownership m rt (requestRoots (codeRoots m fr (g n).vars base) q) (g n).slots ∧
@@ -1306,14 +1568,16 @@ theorem Preserved.externalCall {m : Module} {p : ExclusivityPolicy a} {o : Exter
     simp only [State.roots,Roots.arguments,find,requestRoots,ps]
   exact args ▸ (ok.owned n _ at_).heap
 
-theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
-    (args : EntryArgs m entry xs base)
+/-- Any certificate of the erased tier gives one guide for the whole run,
+whether or not its assumptions admit closures. -/
+theorem ready_preservation {clo : Bool} {R : RC.Assumptions a true clo} (wf : m.WF a)
+    (rules : RC.Rules true m (RC.Ready R m base) base)
+    (here : RC.Ready R m base (start m entry xs rt) (RC.cut []))
     (init : Owned m (start m entry xs rt) [] noSlots base)
     (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a) :
     ∃ inv : State a → Cut a → Prop, RC.Rules true m inv base ∧
-      ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g ∧
+      ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g clo ∧
         ∀ n s, atTime m p o (start m entry xs rt) n = .inr s → inv s (g n) := by
-  obtain ⟨wf,R,rules,here⟩ := certified_ready (tier := true) checked args rt
   let inv := RC.Ready R m base
   let initial : Cut a := RC.cut []
   let atN := atTime m p o (start m entry xs rt)
@@ -1361,6 +1625,16 @@ theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
      fun n s e => ((extend n (seq n)).choose_spec s e).2.2⟩,
     fun n s e => ((seq n).property s e).1⟩
 
+theorem tier1_preservation (checked : checkTier1Ownership a m entry = .ok ())
+    (args : EntryArgs m entry xs base)
+    (init : Owned m (start m entry xs rt) [] noSlots base)
+    (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a) :
+    ∃ inv : State a → Cut a → Prop, RC.Rules true m inv base ∧
+      ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g ∧
+        ∀ n s, atTime m p o (start m entry xs rt) n = .inr s → inv s (g n) := by
+  obtain ⟨wf,_,rules,here⟩ := certified_ready (tier := true) checked args rt
+  exact ready_preservation wf rules here init adm p
+
 /-- The extra premise only concerns the representation guards left to
 the typed producer. It is unused by tier1_preservation. -/
 theorem tier1_safe (checked : checkTier1Ownership a m entry = .ok ())
@@ -1386,5 +1660,84 @@ theorem tier1_safe (checked : checkTier1Ownership a m entry = .ok ())
         rw [e] at stop
         cases raw <;> try trivial
         exact shape _ _ e (proof.guard _ _ e _ stop)
+
+/-! ## The check with closures -/
+
+/-- As `checkTier1Ownership`, and when that rejects the entry, the check with
+the closure rules: partial applications and applications of local values in
+the reached bodies, and every closure target when one of them applies a
+value. -/
+def checkTier1Closures (a : WordSize) (m : Module) (entry : Name) : Except String Unit :=
+  match checkTier1Ownership a m entry with
+  | .ok _ => .ok ()
+  | .error _ =>
+    if !checkModule a m then .error "module"
+    else
+      match RC.certifyClosures a m entry with
+      | .ok _ => .ok ()
+      | .error why => .error why
+
+/-- What the check without closures accepts, the check with closures accepts. -/
+theorem checkTier1Closures_of_ownership (checked : checkTier1Ownership a m entry = .ok ()) :
+    checkTier1Closures a m entry = .ok () := by
+  simp [checkTier1Closures,checked]
+
+/-- The binding facts without closures are among those with closures. -/
+theorem represented_closures {s : State a} (h : RC.Represented m s) : RC.Represented m s true := by
+  obtain ⟨c,fr,rt⟩ := s
+  unfold RC.Represented at h ⊢
+  cases c with
+  | code sc k =>
+    cases k with
+    | «let» d k =>
+      simp only [RC.bindingCheck,Option.getD_some,RC.KeptProducer] at h ⊢
+      cases e : d.value <;> simp only [e] at h ⊢ <;> first | exact h | exact h.elim
+    | _ => exact h
+  | _ => exact h
+
+theorem Preserved.closures {m : Module} {p : ExclusivityPolicy a} {o : ExternalOracle a}
+    {startState : State a} {base : List Location} {g : Nat → Cut a}
+    (ok : Preserved m p o startState base g) : Preserved m p o startState base g true :=
+  ⟨ok.initial,fun n s e => represented_closures (ok.represented n s e),ok.owned,ok.stepUse,
+    ok.guard,ok.closedCall⟩
+
+/-- Every state that the run of a checked entry reaches has its guide, also
+when the reached bodies build and apply closures. -/
+theorem closures_preservation (checked : checkTier1Closures a m entry = .ok ())
+    (args : EntryArgs m entry xs base)
+    (init : Owned m (start m entry xs rt) [] noSlots base)
+    (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a) :
+    ∃ inv : State a → Cut a → Prop, RC.Rules true m inv base ∧
+      ∃ g : Nat → Cut a, Preserved m p o (start m entry xs rt) base g true ∧
+        ∀ n s, atTime m p o (start m entry xs rt) n = .inr s → inv s (g n) := by
+  unfold checkTier1Closures at checked
+  split at checked
+  next plain =>
+    obtain ⟨inv,rules,g,ok,guide⟩ := tier1_preservation (xs := xs) (base := base) (rt := rt) (o := o)
+      (by cases h : checkTier1Ownership a m entry <;> simp_all) args init adm p
+    exact ⟨inv,rules,g,ok.closures,guide⟩
+  next =>
+    split at checked
+    · contradiction
+    next passed =>
+      have wf := checkModule_sound (show checkModule a m from by simpa using passed)
+      cases h : RC.certifyClosures a m entry with
+      | error => simp [h] at checked
+      | ok proof =>
+        obtain ⟨start0,d,R,found,call,rules⟩ := proof.down
+        obtain ⟨d',e,inputs⟩ := args.params
+        rw [found] at e; cases e
+        refine ready_preservation wf (rules base) ?_ init adm p
+        rw [start,start0]
+        apply RC.ready
+        intro _ p
+        refine ⟨RC.cut [],.control (.entry ⟨rfl,.refl _,fun _ mem => .inl mem⟩),?_⟩
+        intro oracle _ next stepEq
+        change Sum.inr (α := Outcome a) (State.mk (.call entry xs) [] rt) = Sum.inr next at stepEq
+        cases stepEq
+        refine call xs rt inputs ?_
+        have h := args.held
+        rw [RC.actual_roots found] at h
+        exact h
 
 end Fir.LeanIR.Spec
