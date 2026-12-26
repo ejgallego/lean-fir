@@ -101,3 +101,4 @@ import FirTalos.Binary.RoutedRows
 import FirTalos.Binary.RoutedFront
 import FirTalos.Binary.RoutedLayout
 import FirTalos.Binary.RoutedPlaced
+import FirTalos.Binary.ContractConstantsWarm
