@@ -1,5 +1,5 @@
 import FirTalos.Binary.ExternalWarmKept
-import FirTalos.Binary.ExternalWarmMixed
+import FirTalos.Binary.ExternalWarmFalls
 import FirTalos.Binary.ExternalWordContract
 import FirTalos.Binary.KindsKept
 
@@ -45,6 +45,19 @@ theorem ConstantsKept.of_words (compiled : compileBinaryArtifact mod.program ent
   obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
   exact typed.absent compiled n ⟨d, found, attr, ext⟩
 
+theorem warm_word_families
+    (compiled : compileBinaryArtifact mod.program entries = .ok art)
+    (accepted : Accepted mod entry)
+    (ops : ∀ i ∈ art.source.imports, ∀ op, i.key = .runtime op →
+      (NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op) :
+    WarmFamilies (ExternalDecl mod) art.source := by
+  intro i mem
+  cases key : i.key with
+  | runtime op => exact .inl ⟨op, rfl, ops i mem op key⟩
+  | external n =>
+    obtain ⟨d, attr, found, val, _⟩ := sourceExternal_of_key accepted compiled mem key
+    exact .inr ⟨n, rfl, d, found, attr, val⟩
+
 /-- For each accepted word program there is one table supporting the
 reporting and bounded operations for every initialization, including
 every selection of slots observed on return. -/
@@ -71,11 +84,6 @@ theorem warm_word_operations
   refine ⟨p, s, d, c, ρ, g, placed, ext, ?_⟩
   intro rows decoded hosts dec resolved clean
   refine imports.mixed compiled dec placed ext resolved clean ?_
-  intro i mem
-  cases key : i.key with
-  | runtime op => exact .inl ⟨op, rfl, ops i mem op key⟩
-  | external n =>
-    obtain ⟨d, attr, found, val, _⟩ := sourceExternal_of_key accepted compiled mem key
-    exact .inr ⟨n, rfl, d, found, attr, val⟩
+  exact warm_word_families compiled accepted ops
 
 end FirTalos.Linking

@@ -67,10 +67,12 @@ theorem prepare_externalImports {Ext : Name → Prop} {m : Fir.Wasm.Module}
 /-- Every imported call target in a mixed module falls to a nonempty code
 sequence when the corresponding runtime family or external declaration does.
 The bound excludes declaration calls resolved to local functions. -/
-theorem externalImports_falls
+theorem externalImports_falls_for
     {Ext : Name → Prop} {m : Fir.Wasm.Module} {c : FirTalos.Linker.Code}
-    (imports : ExternalImports Ext m)
-    (runtime : ∀ op, NonAllocatingOps op ∨ AllocatingOps op →
+    {D : RuntimeOp → Prop}
+    (imports : ∀ i ∈ m.imports,
+      (∃ op, i.key = .runtime op ∧ D op) ∨ ∃ name, i.key = .external name ∧ Ext name)
+    (runtime : ∀ op, D op →
       FirTalos.Linker.Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [])
     (decls : ∀ name, Ext name → ∀ k,
       findImportTarget? m (.declaration name) = some k →
@@ -120,6 +122,20 @@ theorem externalImports_falls
           simpa [Fir.Wasm.Import.declaration?, key] using predicate
         subst decl
         exact decls name external k imported
+
+/-- Mixed core imports and designated external imports can use the generic
+import fallthrough result with the ordinary core-operation classifier. -/
+theorem externalImports_falls
+    {Ext : Name → Prop} {m : Fir.Wasm.Module} {c : FirTalos.Linker.Code}
+    (imports : ExternalImports Ext m)
+    (runtime : ∀ op, NonAllocatingOps op ∨ AllocatingOps op →
+      FirTalos.Linker.Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [])
+    (decls : ∀ name, Ext name → ∀ k,
+      findImportTarget? m (.declaration name) = some k →
+      FirTalos.Linker.Falls (c (.declaration name)) ∧ c (.declaration name) ≠ []) :
+    ∀ t k, callIndex? m t = some k → k < m.imports.size →
+      FirTalos.Linker.Falls (c t) ∧ c t ≠ [] :=
+  externalImports_falls_for (D := fun op => NonAllocatingOps op ∨ AllocatingOps op) imports runtime decls
 
 namespace ExternalStability
 
@@ -244,11 +260,11 @@ end
 /-- External declaration names must not collide with the prepared names of
 user functions. Under this explicit condition, binary-name preparation
 preserves the compiler's tail-stability guarantee for mixed imports. -/
-theorem prepared_stable
+theorem prepared_stable_for
     {prog : Fir.LeanIR.ImpureProgram} {m : Fir.Wasm.Module} {Ext : Name → Prop}
     {f : Function}
     (ok : lowerWithTailCalls prog = .ok m)
-    (imports : ExternalImports Ext m)
+    (imports : ∀ i ∈ m.imports, ∀ n, i.key = .external n → Ext n)
     (fresh : ∀ decl, Ext decl → ∀ g ∈ m.functions,
       decl ≠ BinaryNames.reference m g.name)
     (mem : f ∈ (BinaryNames.prepare m).functions) :
@@ -274,20 +290,23 @@ theorem prepared_stable
         obtain ⟨lt, predicate, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found'
         have atImport : m.imports[i]? = some m.imports[i] :=
           Array.getElem?_eq_getElem lt
-        rcases imports _ (Array.mem_of_getElem? atImport) with
-          ⟨op, key, _⟩ | ⟨decl, key, external⟩
-        · simp [Fir.Wasm.Import.declaration?, key] at predicate
-        · have same : decl = n := by
-            simpa [Fir.Wasm.Import.declaration?, key] using predicate
-          subst decl
-          have externalMem : n ∈ FirTalos.Renaming.externals m := by
-            unfold FirTalos.Renaming.externals
-            apply List.mem_filterMap.mpr
-            exact ⟨m.imports[i],
-              Array.mem_toList_iff.mpr (Array.mem_of_getElem? atImport), by
-                simp [Fir.Wasm.Import.declaration?, key]⟩
-          rw [FirTalos.Renaming.reference_external valid n externalMem] at eq
-          exact (fresh n external g atG eq).elim
+        have externalKey : m.imports[i].key = .external n := by
+          cases key : m.imports[i].key with
+          | runtime op => simp [Fir.Wasm.Import.declaration?, key] at predicate
+          | external decl =>
+              have same : decl = n := by
+                simpa [Fir.Wasm.Import.declaration?, key] using predicate
+              subst decl
+              rfl
+        have external := imports m.imports[i] (Array.mem_of_getElem? atImport) n externalKey
+        have externalMem : n ∈ FirTalos.Renaming.externals m := by
+          unfold FirTalos.Renaming.externals
+          apply List.mem_filterMap.mpr
+          exact ⟨m.imports[i],
+            Array.mem_toList_iff.mpr (Array.mem_of_getElem? atImport), by
+              simp [Fir.Wasm.Import.declaration?, externalKey]⟩
+        rw [FirTalos.Renaming.reference_external valid n externalMem] at eq
+        exact (fresh n external g atG eq).elim
     | none =>
         have ge : m.imports.size ≤ k := by
           change (findImportTarget? m (.declaration n) <|> findFunctionTarget? m n) =
@@ -310,6 +329,31 @@ theorem prepared_stable
   obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
   exact renQuiet (reflects (Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success ok)
     atG) (FirTalos.Linker.Stability.lowered_stable ok atG)
+
+/-- Preserve the mixed-import API while using the external-only condition
+needed by the name-collision proof. -/
+theorem prepared_stable
+    {prog : Fir.LeanIR.ImpureProgram} {m : Fir.Wasm.Module} {Ext : Name → Prop}
+    {f : Function}
+    (ok : lowerWithTailCalls prog = .ok m)
+    (imports : ExternalImports Ext m)
+    (fresh : ∀ decl, Ext decl → ∀ g ∈ m.functions,
+      decl ≠ BinaryNames.reference m g.name)
+    (mem : f ∈ (BinaryNames.prepare m).functions) :
+    FirTalos.Linker.TailStable f := by
+  have externalImports : ∀ i ∈ m.imports, ∀ n, i.key = .external n → Ext n := by
+    intro i atI n key
+    rcases imports i atI with ⟨op, keyOp, _⟩ | ⟨decl, keyDecl, ext⟩
+    · have impossible : Fir.Wasm.Import.declaration? i = some n := by
+        simp [Fir.Wasm.Import.declaration?, key]
+      simp [Fir.Wasm.Import.declaration?, keyOp] at impossible
+    · have same : decl = n := by
+        have keys : Fir.Wasm.ImportKey.external decl = Fir.Wasm.ImportKey.external n :=
+          keyDecl.symm.trans key
+        injection keys
+      subst decl
+      exact ext
+  exact prepared_stable_for ok externalImports fresh mem
 
 end ExternalStability
 
