@@ -1085,6 +1085,119 @@ def arms : Decl := fn `arms #[own xs]
     .ctorAlt nil (.inc k 2 true true (.let ⟨o,`o,object,.ctor pairInfo #[.fvar k,.fvar k]⟩ (.return o))),
     .ctorAlt cons (dec xs (.inc k 1 true true (.return k)))]⟩))
 #guard wide (withCell arms) `arms == "constructor arguments"
+
+/-! Local values at erased parameters. The wrapper is the one that Lean emits
+for a function whose closure has type arguments. -/
+def lax (m : Module) (entry : Name) : String :=
+  match checkTier1Erased .bits32 m entry with
+  | .ok _ => "ok"
+  | .error why => why
+/-- The first error of the last check alone. -/
+def laxAlone (m : Module) (entry : Name) : String :=
+  match RC.certifyClosures true .bits32 m entry (lax := true) with
+  | .ok _ => "ok"
+  | .error why => why
+def ty (x : FVarId) (t : Expr) (borrow : Bool := false) : Param := ⟨x,x.name,t,borrow⟩
+def erasedType : Expr := LCNF.ImpureType.erased
+def void : Expr := LCNF.ImpureType.void
+
+/-- `Id.instMonad._lam_1`: two type arguments, two borrowed values. -/
+def lam (t : Expr := erasedType) (borrow : Bool := false) : Decl :=
+  fn `lam #[ty k t borrow,ty v t,lend p,lend q] (inc p (.return p))
+/-- `Id.instMonad._lam_1._boxed`, with some code after the call. -/
+def boxed (after : Code → Code := id) (args : Array FVarId := #[k,v,p,q]) : Decl :=
+  fn `boxed #[own k,own v,own p,own q]
+    (bind r (.fap `lam (args.map .fvar)) (after (dec q (dec p (.return r)))))
+/-- Builds the closure and applies it. -/
+def applied : Decl := fn `applied #[own p,own q]
+  (bind g (.pap `boxed #[]) (bind r (.fvar g #[.erased,.erased,.fvar p,.fvar q]) (.return r)))
+def wrapped (d e : Decl) : Module := Module.ofProgram ⟨#[d,e,applied]⟩
+
+#guard checkModule .bits32 (wrapped lam boxed)
+#guard before (wrapped lam boxed) `applied == "call arguments"
+#guard wide (wrapped lam boxed) `applied == "call arguments"
+#guard lax (wrapped lam boxed) `applied == "ok"
+#guard lax (wrapped lam boxed) `boxed == "ok"
+#guard lax (wrapped (lam void) boxed) `applied == "ok"
+-- Entries that the wider rules accept stay accepted.
+#guard lax (withCell (late 2 2)) `late == "ok"
+
+-- The share of a borrowed argument of type `tobject` stays with the caller, which loses it here.
+def loses : Decl := fn `boxed #[own k,own v,own p,own q]
+  (bind r (.fap `lam #[.fvar k,.fvar v,.fvar p,.fvar q]) (dec p (.return r)))
+#guard lax (wrapped lam loses) `applied == "call arguments"
+#guard laxAlone (wrapped lam loses) `applied == "outstanding shares"
+-- At parameters of type `tobject` nothing changes: a borrowed one leaves the share, an owned one takes it.
+def plainLam : Decl := fn `lam #[lend k,own v,lend p,lend q] (inc p (dec v (.return p)))
+#guard laxAlone (wrapped plainLam boxed) `applied == "outstanding shares"
+#guard laxAlone (wrapped plainLam (boxed (dec k))) `applied == "ok"
+
+-- The argument is spent. A later use has no share, whatever it does.
+#guard laxAlone (wrapped lam (boxed (dec k))) `applied == "release without ownership"
+#guard laxAlone (wrapped lam (boxed (inc k ∘ dec k))) `applied == "retain after move"
+#guard laxAlone (wrapped lam (boxed id #[k,k,p,q])) `applied == "call arguments"
+-- With a second share the value may be used again.
+def again (after : Code → Code) : Decl := fn `boxed #[own k,own v,own p,own q]
+  (inc k (bind r (.fap `lam #[.fvar k,.fvar v,.fvar p,.fvar q]) (after (dec q (dec p (.return r))))))
+#guard laxAlone (wrapped lam (again (dec k))) `applied == "ok"
+#guard laxAlone (wrapped lam (again id)) `applied == "outstanding shares"
+-- An erased parameter that is borrowed takes no share, so the caller still releases it.
+#guard laxAlone (wrapped (lam erasedType true) (boxed (dec k))) `applied == "ok"
+#guard laxAlone (wrapped (lam erasedType true) boxed) `applied == "outstanding shares"
+
+/-- A value of type `object` is a heap reference, so this call cannot continue. -/
+def pointer (t : Expr) : Decl := fn `boxed #[ty k t,own v,own p,own q]
+  (bind r (.fap `lam #[.fvar k,.fvar v,.fvar p,.fvar q]) (dec q (dec p (.return r))))
+#guard laxAlone (wrapped lam (pointer object)) `boxed == "call arguments"
+#guard laxAlone (wrapped lam (pointer LCNF.ImpureType.tagged)) `boxed == "ok"
+#guard laxAlone (wrapped lam (pointer LCNF.ImpureType.uint8)) `boxed == "call arguments"
+
+-- An import gets its arguments themselves, so the rule does not apply to it.
+def foreignLam : Decl := {lam with value := .extern ⟨[]⟩}
+#guard laxAlone (Module.ofProgram ⟨#[foreignLam,boxed]⟩) `boxed == "call arguments"
+
+/-- A type argument that is captured. -/
+def ignoring : Decl := fn `ignoring #[ty k erasedType,own xs] (.return xs)
+def captures : Decl := fn `captures #[own k] (bind f (.pap `ignoring #[.fvar k]) (.return f))
+#guard wide (Module.ofProgram ⟨#[ignoring,captures]⟩) `captures == "closure captures"
+#guard lax (Module.ofProgram ⟨#[ignoring,captures]⟩) `captures == "ok"
+
+/-- The rule does not extend to jumps: a jump certifies that the argument of
+an erased parameter is the erased value. -/
+def jumps : Decl := fn `jumps #[own k,own xs]
+  (.jp ⟨f,`f,#[ty v erasedType],tobject,.return xs⟩ (.jmp f #[.fvar k]))
+#guard laxAlone (Module.ofProgram ⟨#[jumps]⟩) `jumps == "jump arguments"
+
+/-! What the machine does. An immediate value binds, and the callee gets the
+erased value. A heap reference ends the run, by the guard of the call. -/
+def small : Value .bits32 := .object (.tagged 5 (by decide))
+def callLam (first : Value .bits32) : State .bits32 :=
+  ⟨.call `lam #[first,.erased,small,small],[],{}⟩
+def erasedPolicy : ExclusivityPolicy .bits32 := stickyRcPolicy .bits32
+def refuse : ExternalOracle .bits32 := fun _ _ _ => .refuse ""
+#guard (match step (wrapped lam boxed) erasedPolicy refuse (callLam small) with
+  | .inr ⟨.code sc _,_,_⟩ => (sc.env.lookup k).any fun | .erased => true | _ => false
+  | _ => false)
+#guard (match step (wrapped lam boxed) erasedPolicy refuse (callLam (.object (.heap 0))) with
+  | .inl (.goesWrong _) => true
+  | _ => false)
+
+example : ShapeGuard (wrapped lam boxed) (callLam (.object (.heap 0))) :=
+  .argument (d := lam) rfl (.here (t := .erased) rfl (by simp) rfl rfl)
+
+/-- Why this check has its own statement. At the call the binding facts of
+`wide_preservation` say that an argument for an erased parameter is the erased
+value. The wrapper may hold a small number there. -/
+example (fr : List (Frame .bits32)) (rt : Runtime .bits32) (rest : Code) :
+    ¬ RC.Represented (wrapped lam boxed)
+      ⟨.code {env := [(k,small),(v,small),(p,small),(q,small)]}
+        (bind r (.fap `lam #[.fvar k,.fvar v,.fvar p,.fvar q]) rest),fr,rt⟩ true := by
+  rintro ⟨⟨d,vs,used,tier,found,mapped,pass⟩,_⟩
+  cases (show some lam = some d from found)
+  rw [Array.mapM_eq_mapM_toList] at mapped
+  cases (show Except.ok #[small,small,small,small] = Except.ok vs from mapped)
+  have h := RC.Passed.head (ps := lam.params.toList.tail) (p := ty k erasedType) pass
+  cases tier <;> cases h.1 .erased rfl
 end WideCheck
 
 /-! A case distinction checks the representation both ways. Lean omits the
