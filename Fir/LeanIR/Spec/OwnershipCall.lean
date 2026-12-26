@@ -5,7 +5,7 @@ arguments still being held in the suspended caller. Host results are
 universally quantified, including non-returning refusal and panic. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a}
+variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a} {hold : List Location}
   {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a} {t u result : ImpureType}
   {k : Code} {f : Name} {d : Decl} {ps : Array Param}
   {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
@@ -19,14 +19,14 @@ def Receives (R : Assumptions a tier clo) (m : Module) (base : List Location)
     Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
 def Callable {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Receives R m base fr σ ps t →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
 
 /-- A checked declaration really takes its first step. -/
 def Enters {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Receives R m base fr σ ps t →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ)
@@ -60,7 +60,7 @@ theorem regular (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
     (proof : Body R m t (parameters d.params.toList) k) : Enters R m f d.params t := by
-  intro base fr σ stack cont xs rt ok back
+  intro base fr σ hold stack cont xs rt ok back
   have roots : actuals d.params.toList xs.toList (locals σ base) =
       {actuals d.params.toList xs.toList {owned := (locals σ base).owned} with
         borrowed := (actuals d.params.toList xs.toList {owned := (locals σ base).owned}).borrowed ++
@@ -76,10 +76,13 @@ theorem regular (found : m.program.findDecl? f = some d)
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.enter ⟨found,reg,size,ty,ok.bind⟩ body
     ⟨stack.align align,?_⟩),?_⟩
-  · simp only [atCut,State.roots,stack.saved,actual_roots found,roots]
+  · simp only [atCut,State.roots,stack.saved,actual_roots found]
     have h := splitRoots γ σ base
     rw [localsEq] at h
-    exact ⟨by rw [h.1]; exact .refl _,fun i mem => .inl (h.2 ▸ mem)⟩
+    obtain ⟨own,loan⟩ := heldArgs d.params.toList xs.toList (locals σ base) hold
+    rw [roots] at own loan
+    exact ⟨by rw [h.1]; exact own.symm,
+      fun i mem => .inl (by rw [loan]; rw [h.2] at mem; exact mem)⟩
   · intro o _ next e
     simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
@@ -117,7 +120,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (unique : (d.params.toList.map (·.fvarId)).Nodup)
     (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
     (mode : (m.metaOf f).resultMode = .owned) : Enters R m f d.params t := by
-  intro base fr σ stack cont xs rt ok _
+  intro base fr σ hold stack cont xs rt ok _
   let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
   have host : HostRule m q :=
     ⟨reg,nonempty ne ok,⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
@@ -177,17 +180,14 @@ theorem held_spec {ps : List Param} {xs : List Arg} {vs : List (Value a)}
         · exact .inl prev
       · exact .inr own
 
-theorem suspend {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
+theorem suspend {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ (held := hold))
     (model : Models (locals σ base).owned Γ γ) (align : sc.env = env γ) :
-    Stack m base (.bind sc decl.fvarId t k :: fr) (γ ++ σ) := by
-  refine ⟨stack.align (k := k) align,stack.saved,?_⟩
-  have h := stack.backed model
-  rw [codeRoots,stack.saved] at h
-  exact h
+    Stack m base (.bind sc decl.fvarId t k :: fr) (γ ++ σ) (held := hold) := by
+  exact ⟨stack.align (k := k) align,stack.saved,stack.lexical model⟩
 
 def boundType (t u : ImpureType) := if fits t u then t else u
 
-theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
+theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ (held := hold))
     (cont : Returns R m base fr σ result)
     (model : Models (locals σ base).owned Γ γ) (align : sc.env = env γ) (res : sc.result = some result) (js : Captured J sc.joins sc.env)
     (fit : edgeFits tier t u) (tail : Body R m result (bind Γ decl (boundType t u)) k J) :
@@ -210,7 +210,7 @@ theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
     ⟨stack.align eq,?_,?_⟩),?_⟩
   · change (codeRoots m fr ((⟨decl.fvarId,v,.own 0⟩ :: γ) ++ σ) base).owned.Perm
       ((codeRoots m fr (γ ++ σ) base).add v false).owned
-    rw [stack.owners,ownTokens,← stack.owners]
+    refine (stack.bound _ v _).trans ?_
     cases e : v.loc? <;> simp [tokens,e,Roots.add]
   · exact fun i mem => .inr ⟨stack.backed post i mem,fun _ => rfl⟩
   · intro o _ next e
@@ -224,7 +224,7 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     (argsOk : arguments Γ (callSignature tier d.params.toList) args.toList = some Δ)
     (kept : held Δ d.params.toList args.toList)
     (tail : Body R m result (bind Δ decl (boundType t u)) k J) : Body R m result Γ (.let decl k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq argsOk
   have align := eq.trans same.symm
   have saved := suspend (decl := decl) (t := u) (k := k) stack post align
@@ -248,11 +248,12 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
   refine ⟨cut (δ ++ σ),.control (.send rhs ty (extendArgs ops σ)
     ⟨saved.aligned,?_⟩),?_⟩
   · simp only [atCut,State.roots,saved.saved,actual_roots found]
-    refine ⟨?_,fun i mem => .inr ⟨perm.mem_iff.mpr
-      (List.mem_append_right _ (back i mem)),fun _ => rfl⟩⟩
+    obtain ⟨own,loan⟩ := heldArgs d.params.toList vs.toList (locals (δ ++ σ) base) hold
+    refine ⟨?_,fun i mem => .inr ⟨own.mem_iff.mpr (List.mem_append_right _ (perm.mem_iff.mpr
+      (List.mem_append_right _ (back i (by rw [← loan]; exact mem))))),fun _ => rfl⟩⟩
     rw [stack.owners]
     rw [(splitRoots δ σ base).1] at perm
-    exact perm.trans move.symm
+    exact own.trans ((perm.trans move.symm).append_left hold)
   · intro o _ next e
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
@@ -271,9 +272,10 @@ whose continuations are ready assuming Pending. A call is a guarded use:
 invoking the callee is itself a step. -/
 def Calls (P : Name → Decl → ImpureType → Prop) (m : Module)
     (R : Assumptions a tier clo) (base : List Location) (s : State a) (c : Cut a) : Prop :=
-  ∃ (f : Name) (d : Decl) (t : ImpureType) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a) (σ : Locals a),
+  ∃ (f : Name) (d : Decl) (t : ImpureType) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a) (σ : Locals a)
+    (hold : List Location),
     P f d t ∧ s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
-    Stack m base fr σ ∧ Receives R m base fr σ d.params t ∧ Inputs d.params.toList xs.toList ∧
+    Stack m base fr σ (held := hold) ∧ Receives R m base fr σ d.params t ∧ Inputs d.params.toList xs.toList ∧
     ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned
 
 def Pending {a : WordSize} {tier clo : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)
@@ -285,8 +287,8 @@ variable {P : Name → Decl → ImpureType → Prop}
 
 theorem Calls.mono {S : Assumptions a tier clo} {s : State a} {c : Cut a}
     (sub : ∀ b s c, R b s c → S b s c) (h : Calls P m R base s c) : Calls P m S base s c := by
-  obtain ⟨f,d,t,xs,fr,rt,σ,p,e,e',stack,cont,rest⟩ := h
-  exact ⟨f,d,t,xs,fr,rt,σ,p,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
+  obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,e,e',stack,cont,rest⟩ := h
+  exact ⟨f,d,t,xs,fr,rt,σ,hold,p,e,e',stack,fun v rt ty => (cont v rt ty).mono sub,rest⟩
 
 theorem Pending.open {s : State a} {c : Cut a} (h : Pending (tier := tier) (clo := clo) P m base s c) :
     Calls P m (Pending (tier := tier) (clo := clo) P m) base s c := by
@@ -299,14 +301,14 @@ theorem Pending.close {s : State a} {c : Cut a} (h : Calls P m (Pending (tier :=
 
 /-- Every declaration may be called from the bodies while they are checked. -/
 theorem assumed (p : P f d t) : Callable (a := a) (Pending (tier := tier) (clo := clo) P m) m f d.params t := by
-  intro base fr σ stack cont xs rt inputs back
-  exact .inr (Pending.close ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩)
+  intro base fr σ hold stack cont xs rt inputs back
+  exact .inr (Pending.close ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩)
 
 theorem pending_rules (bodies : ∀ f d t, P f d t → Enters (a := a) (Pending (tier := tier) (clo := clo) P m) m f d.params t) :
     Rules tier m (Ready (a := a) (Pending (tier := tier) (clo := clo) P m) m base) base := by
   apply collapse
   intro s c h
-  obtain ⟨f,d,t,xs,fr,rt,σ,p,rfl,rfl,stack,cont,inputs,back⟩ := Pending.open h
+  obtain ⟨f,d,t,xs,fr,rt,σ,hold,p,rfl,rfl,stack,cont,inputs,back⟩ := Pending.open h
   exact bodies f d t p stack cont xs rt inputs back
 
 end Fir.LeanIR.Spec.RC

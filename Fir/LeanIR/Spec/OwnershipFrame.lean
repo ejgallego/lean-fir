@@ -7,7 +7,7 @@ import Fir.LeanIR.Spec.OwnershipWalk
 make the non-alias condition explicit and compose nested reservation masks. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {base : List Location} {fr : List (Frame a)} {σ : Locals a}
 
 def ReturnsAt (R : Assumptions a tier clo) (m : Module) (base : List Location)
@@ -16,7 +16,7 @@ def ReturnsAt (R : Assumptions a tier clo) (m : Module) (base : List Location)
 
 def BodyAt (R : Assumptions a tier clo) (m : Module) (result : ImpureType)
     (Γ : Context) (k : Code) (J : Sites) (o : OpenSlots) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → ReturnsAt R m base fr σ result o →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → ReturnsAt R m base fr σ result o →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,o⟩
@@ -29,7 +29,7 @@ def ReceivesAt (R : Assumptions a tier clo) (m : Module) (base : List Location)
 
 def CallableAt (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param)
     (t : ImpureType) (o : OpenSlots) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → ReceivesAt R m base fr σ ps t o →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → ReceivesAt R m base fr σ ps t o →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed,
         i ∈ (locals σ base).owned) →
@@ -37,7 +37,7 @@ def CallableAt (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array 
 
 def EntersAt (R : Assumptions a tier clo) (m : Module) (f : Name) (ps : Array Param)
     (t : ImpureType) (o : OpenSlots) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → ReceivesAt R m base fr σ ps t o →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → ReceivesAt R m base fr σ ps t o →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed,
         i ∈ (locals σ base).owned) →
@@ -67,7 +67,7 @@ theorem regularAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
     (proof : BodyAt R m t (parameters d.params.toList) k [] o) : EntersAt R m f d.params t o := by
-  intro base fr σ stack cont xs rt ok back
+  intro base fr σ hold stack cont xs rt ok back
   have roots : actuals d.params.toList xs.toList (locals σ base) =
       {actuals d.params.toList xs.toList {owned := (locals σ base).owned} with
         borrowed := (actuals d.params.toList xs.toList {owned := (locals σ base).owned}).borrowed ++
@@ -83,10 +83,13 @@ theorem regularAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
   intro _ p
   refine ⟨⟨γ ++ σ,o⟩,.control (.enter ⟨found,reg,size,ty,ok.bind⟩ body
     ⟨stack.align align,?_⟩),?_⟩
-  · simp only [atCut,State.roots,stack.saved,actual_roots found,roots]
+  · simp only [atCut,State.roots,stack.saved,actual_roots found]
     have h := splitRoots γ σ base
     rw [localsEq] at h
-    exact ⟨by rw [h.1]; exact .refl _,fun i mem => .inl (h.2 ▸ mem)⟩
+    obtain ⟨own,loan⟩ := heldArgs d.params.toList xs.toList (locals σ base) hold
+    rw [roots] at own loan
+    exact ⟨by rw [h.1]; exact own.symm,
+      fun i mem => .inl (by rw [loan]; rw [h.2] at mem; exact mem)⟩
   · intro oracle _ next e
     simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
@@ -94,13 +97,13 @@ theorem regularAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
     exact proof stack (fun v out h => cont v out (by simpa [ne] using h)) rt sc γ model align rfl .nil
 
 theorem callableAt (enters : EntersAt R m f ps t o) : CallableAt R m f ps t o := by
-  intro base fr σ stack cont xs rt inputs back
+  intro base fr σ hold stack cont xs rt inputs back
   exact .inl (enters stack cont xs rt inputs back)
 
 theorem returnAt (o : OpenSlots) (get : access .spend x Γ = some (t,Δ))
     (fit : edgeFits tier t result) (done : spent Δ) :
     BodyAt R m result Γ (.return x) J o := by
-  intro base fr σ stack cont rt sc γ model eq res captured
+  intro base fr σ hold stack cont rt sc γ model eq res captured
   obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_sound model get
   have op := operand read eq
   obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
@@ -123,6 +126,7 @@ theorem returnAt (o : OpenSlots) (get : access .spend x Γ = some (t,Δ))
     simp only [atCut,State.roots,codeRoots,stack.saved]
     constructor
     · rw [(splitRoots γ σ base).1]
+      refine (heldAdd (locals σ base) v false hold).1.trans (List.Perm.append_left hold ?_)
       change ((locals σ base).add v false).owned.Perm _
       cases e : v.loc? <;> simpa [Roots.add,tokens,e] using move.symm
     · intro i mem
@@ -143,7 +147,7 @@ end Fir.LeanIR.Spec.RC
 
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler
-variable {a : WordSize} {tier clo : Bool} {R : Assumptions a tier clo} {m : Module}
+variable {a : WordSize} {tier clo : Bool} {R : Assumptions a tier clo} {m : Module} {hold : List Location}
   {result : ImpureType} {J : Sites} {Γ : Context} {x y : FVarId} {k : Code}
   {h : Heap a} {i j l : Nat} {js : List Nat} {fast : Bool}
 
@@ -262,15 +266,15 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     (nx : decl.fvarId ≠ x) (ny : decl.fvarId ≠ y)
     (tail : Update R m result J (bind Δ decl (boundType t u)) x y fast js k) :
     Update R m result J Γ x y fast js (.let decl k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
+  intro base fr σ hold stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨vs,δ,ls,ops,paid,post,same,move⟩ := arguments_sound model eq pass
   have align := eq.trans same.symm
   let r := locals (δ ++ σ) base
   have saved := suspend (decl := decl) (t := u) (k := k) stack post align
   obtain ⟨inputs,perm⟩ := paid.edge r
   have full : (actuals d.params.toList vs.toList r).owned.Perm
-      (codeRoots m fr (γ ++ σ) base).owned := by
-    rw [stack.owners]; unfold r at perm ⊢
+      (locals γ (locals σ base).owned).owned := by
+    unfold r at perm ⊢
     rw [(splitRoots δ σ base).1] at perm
     exact perm.trans move.symm
   apply soon
@@ -280,8 +284,8 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js ne
     have count : (codeRoots m fr (γ ++ σ) base).owned.count i = 1 :=
       (pre.heap.permissions.openSlot i n (by simp [mask,mem])).1
-    rw [← full.count_eq,perm.count_eq,List.count_append] at count
-    rw [codeRoots,stack.saved]; unfold r at count; omega
+    rw [stack.owners,List.count_append,← full.count_eq,perm.count_eq,List.count_append] at count
+    rw [stack.owners,List.count_append,← (splitRoots δ σ base).1]; unfold r at count; omega
   obtain ⟨safe,ε,heldModel,al,sponsors⟩ :=
     isolate stack post align (fun h => token (ok h)) protect one
   have loan : ∀ l ∈ r.borrowed, Closed (mask i js) l := by
@@ -301,14 +305,16 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
       intro l mem
       rcases held_spec heldModel al ev kept r l mem with old | own
       · exact ⟨saved.loans _ old,loan _ old⟩
-      · have h := sponsors l own
-        rw [codeRoots,stack.saved] at h
-        exact h
+      · unfold r; rw [(splitRoots δ σ base).1]; exact sponsors l own
   refine ⟨⟨δ ++ σ,mask i js⟩,.control (.send rhs ty (extendArgs ops σ)
     ⟨saved.aligned,?_⟩),?_⟩
   · simp only [atCut,State.roots,saved.saved,actual_roots found]
-    exact ⟨full,fun l mem => .inr ⟨perm.mem_iff.mpr
-      (List.mem_append_right _ (back l mem).1),(back l mem).2⟩⟩
+    obtain ⟨own,lend⟩ := heldArgs d.params.toList vs.toList r hold
+    refine ⟨?_,fun l mem => ?_⟩
+    · rw [stack.owners]; exact own.trans (full.append_left hold)
+    · have b := back l (by rw [← lend]; exact mem)
+      exact .inr ⟨own.mem_iff.mpr (List.mem_append_right _ (perm.mem_iff.mpr
+        (List.mem_append_right _ b.1))),b.2⟩
   · intro oracle _ next ev
     have run := code_step ev
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run

@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipFlow
 its captures. The body of a join can only jump to earlier declarations. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {base : List Location} {γ : Locals a} {J L : Sites} {Γ Δ : Context}
   {result : ImpureType} {j : FVarId} {k : Code} {d : LCNF.FunDecl .impure} {n : Nat}
 
@@ -52,7 +52,7 @@ theorem Models.discard (ok : Models base Γ γ) (n : Nat) (done : spent (Γ.take
 
 theorem declareJoin (tail : Body R m result Γ k ((d,Γ.length) :: J)) :
     Body R m result Γ (.jp d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   apply ready
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.jp ⟨stack.align (sc := extendJoin sc d) eq,
@@ -154,7 +154,7 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
     (drop : spent (Δ.take (Δ.length - n)))
     (tail : Body R m result (parameters (specializeParams d.params.toList args.toList) (Δ.drop (Δ.length - n))) d.value L) :
     Body R m result Γ (.jmp j args) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨b,old,front,whereAt,len,decomp,saved⟩ := js.find ev
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq arg
   obtain ⟨valid,align,paid⟩ := post.discard _ drop
@@ -185,7 +185,8 @@ theorem jump {args : Array Arg} (ev : site j J = some (d,n,L))
   refine ⟨cut (out ++ σ),.control (.jump whereAt (extendArgs ops σ) bound
     ⟨stack.align (sc := scope) al,?_,fun i mem => .inr ⟨stack.backed new i mem,fun _ => rfl⟩⟩),?_⟩
   · change (codeRoots m fr (out ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned
-    rw [stack.owners,stack.owners,roots]
+    refine stack.same ?_
+    rw [roots]
     rw [paid] at perm
     exact perm.trans move.symm
   · intro o _ next e

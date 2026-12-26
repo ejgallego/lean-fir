@@ -8,7 +8,7 @@ open Lean Lean.Compiler
 variable {a : WordSize} {m : Module} {base : List Location} {s : State a} {c : Cut a}
   {γ δ σ : Locals a} {fr : List (Frame a)} {Γ Δ : Context} {sc : Scope a}
   {t u result : ImpureType} {x : FVarId} {k : Code} {rt : Runtime a}
-  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+  {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
 
 /-- One checked instruction, landing in a later set. -/
 def Steps (tier : Bool) (m : Module) (base : List Location) (later : State a → Cut a → Prop)
@@ -218,10 +218,14 @@ theorem collapse (all : ∀ s c, R base s c → Ready R m base s c) :
 
 abbrev cut (γ : Locals a) : Cut a := ⟨γ,noSlots⟩
 
+/-- The frames below a body. They add the shares `held` to the owners and
+leave the loans alone: these are the arguments of pending applications. The
+frames of first-order code hold nothing, which is the default. -/
 structure Stack (m : Module) (base : List Location) (fr : List (Frame a))
-    (σ : Locals a) (fund : List Location := (locals σ base).owned) : Prop where
+    (σ : Locals a) (fund : List Location := (locals σ base).owned)
+    (held : List Location := []) : Prop where
   aligned : env σ = bindings (.ret .erased) fr
-  saved : ∀ r, savedRoots m fr r = r
+  saved : ∀ r, savedRoots m fr r = {r with owned := held ++ r.owned}
   loans : ∀ i ∈ (locals σ base).borrowed, i ∈ fund
 
 def Returns (R : Assumptions a tier clo) (m : Module) (base : List Location) (fr : List (Frame a)) (σ : Locals a)
@@ -229,7 +233,7 @@ def Returns (R : Assumptions a tier clo) (m : Module) (base : List Location) (fr
   ∀ v rt, HasType v t → Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
 def Body {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (Γ : Context) (k : Code) (J : Sites := []) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result → Captured J sc.joins sc.env →
       Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
@@ -244,24 +248,87 @@ theorem splitRoots (γ σ : Locals a) (base : List Location) :
     cases b with
     | mk x v r => cases r <;> cases e : v.loc? <;> simp [locals,e,ih.1,ih.2]
 
-theorem Stack.align {fund} (stack : Stack m base fr σ fund) (eq : sc.env = env γ) :
+/-- Adding a value commutes with the held shares up to their order. -/
+theorem heldAdd (r : Roots) (v : Value a) (b : Bool) (hold : List Location) :
+    (Roots.add {r with owned := hold ++ r.owned} v b).owned.Perm (hold ++ (r.add v b).owned) ∧
+    (Roots.add {r with owned := hold ++ r.owned} v b).borrowed = (r.add v b).borrowed := by
+  cases e : v.loc? <;> cases b <;> simp [Roots.add,e]
+  exact List.perm_middle.symm
+
+theorem Stack.align {fund} (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) :
     Aligned (γ ++ σ) (.code sc k) fr := by
   change env (γ ++ σ) = sc.env ++ bindings (.ret .erased) fr
   rw [eq,← stack.aligned]; exact List.map_append
 
-theorem Stack.owners {fund} (stack : Stack m base fr σ fund) (γ : Locals a) :
-    (codeRoots m fr (γ ++ σ) base).owned = (locals γ (locals σ base).owned).owned := by
-  rw [codeRoots,stack.saved]; exact (splitRoots γ σ base).1
+theorem Stack.owners {fund} (stack : Stack m base fr σ fund hold) (γ : Locals a) :
+    (codeRoots m fr (γ ++ σ) base).owned = hold ++ (locals γ (locals σ base).owned).owned := by
+  rw [codeRoots,stack.saved]; exact congrArg (hold ++ ·) (splitRoots γ σ base).1
 
-theorem Stack.backed (stack : Stack m base fr σ)
+theorem Stack.lenders {fund} (stack : Stack m base fr σ fund hold) (γ : Locals a) :
+    (codeRoots m fr (γ ++ σ) base).borrowed =
+      (locals γ (locals σ base).owned).borrowed ++ (locals σ base).borrowed := by
+  rw [codeRoots,stack.saved]; exact (splitRoots γ σ base).2
+
+/-- A change of the lexical owners is the same change of the roots: the held
+shares stay in place. -/
+theorem Stack.under {fund} {δ : Locals a} {ts : List Location}
+    (stack : Stack m base fr σ fund hold)
+    (move : (locals δ (locals σ base).owned).owned.Perm
+      (ts ++ (locals γ (locals σ base).owned).owned)) :
+    (codeRoots m fr (δ ++ σ) base).owned.Perm (ts ++ (codeRoots m fr (γ ++ σ) base).owned) := by
+  rw [stack.owners,stack.owners]
+  refine (move.append_left hold).trans ?_
+  rw [← List.append_assoc,← List.append_assoc]
+  exact List.perm_append_comm.append_right _
+
+theorem Stack.same {fund} {δ : Locals a} (stack : Stack m base fr σ fund hold)
+    (move : (locals δ (locals σ base).owned).owned.Perm (locals γ (locals σ base).owned).owned) :
+    (codeRoots m fr (δ ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned :=
+  stack.under (ts := []) move
+
+/-- The loans of a body are backed by its own shares, never by the held ones. -/
+theorem Stack.lexical (stack : Stack m base fr σ (held := hold))
     (model : Models (locals σ base).owned Γ γ) :
-    ∀ i ∈ (codeRoots m fr (γ ++ σ) base).borrowed,
-      i ∈ (codeRoots m fr (γ ++ σ) base).owned := by
-  rw [stack.owners,codeRoots,stack.saved,(splitRoots γ σ base).2]
+    ∀ i ∈ (locals (γ ++ σ) base).borrowed, i ∈ (locals (γ ++ σ) base).owned := by
+  rw [(splitRoots γ σ base).1,(splitRoots γ σ base).2]
   intro i mem
   exact model.kept i ((List.mem_append.mp mem).elim (model.loans i) (stack.loans i))
 
-theorem Stack.dest {h : Heap a} (stack : Stack m base fr σ)
+theorem pendingRoots (xs : List (Value a)) (r : Roots) :
+    (xs.foldl (fun acc v => acc.add v) r).owned = (xs.filterMap Value.loc?).reverse ++ r.owned ∧
+    (xs.foldl (fun acc v => acc.add v) r).borrowed = r.borrowed := by
+  induction xs generalizing r with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons v xs ih =>
+    obtain ⟨own,loan⟩ := ih (r.add v)
+    simp only [List.foldl_cons]
+    rw [own,loan]
+    cases e : v.loc? <;> simp [Roots.add,e]
+
+/-- A pending application holds the shares of its arguments. This is how a
+stack comes to hold shares; no rule of first-order code pushes such a frame. -/
+theorem Stack.apply {fund} (stack : Stack m base fr σ fund hold) (xs : Array (Value a)) :
+    Stack m base (.apply xs :: fr) σ fund
+      (hold ++ (xs.toList.filterMap Value.loc?).reverse) := by
+  refine ⟨?_,fun r => ?_,stack.loans⟩
+  · rw [stack.aligned]; simp [bindings]
+  · have h := pendingRoots xs.toList r
+    change savedRoots m fr (xs.foldl (fun acc v => acc.add v) r) = _
+    rw [stack.saved,← Array.foldl_toList]
+    cases r' : xs.toList.foldl (fun acc v => acc.add v) r with
+    | mk o b =>
+      rw [r'] at h
+      simp only at h
+      simp [h.1,h.2]
+
+theorem Stack.backed (stack : Stack m base fr σ (held := hold))
+    (model : Models (locals σ base).owned Γ γ) :
+    ∀ i ∈ (codeRoots m fr (γ ++ σ) base).borrowed,
+      i ∈ (codeRoots m fr (γ ++ σ) base).owned := by
+  rw [codeRoots,stack.saved]
+  exact fun i mem => List.mem_append_right _ (stack.lexical model i mem)
+
+theorem Stack.dest {h : Heap a} (stack : Stack m base fr σ (held := hold))
     (model : Models (locals σ base).owned Γ γ) (eq : sc.env = env γ) :
     Destination m base h sc fr (γ ++ σ) :=
   ⟨fun _ => stack.align eq,fun i mem => .own (stack.backed model i mem)⟩
@@ -297,7 +364,7 @@ theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGua
 
 theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
     (done : spent Δ) : Body R m result Γ (.return x) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_sound model get
   have op := operand read eq
   obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
@@ -320,12 +387,15 @@ theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t resu
     simp only [atCut,State.roots,codeRoots,stack.saved]
     constructor
     · rw [(splitRoots γ σ base).1]
+      refine (heldAdd (locals σ base) v false hold).1.trans (List.Perm.append_left hold ?_)
       change ((locals σ base).add v false).owned.Perm _
       cases e : v.loc? <;> simpa [Roots.add,tokens,e] using move.symm
     · intro i mem
       right
       refine ⟨?_,fun _ => rfl⟩
-      change i ∈ ((locals σ base).add v false).borrowed at mem
+      refine (heldAdd (locals σ base) v false hold).1.mem_iff.mpr (List.mem_append_right _ ?_)
+      replace mem : i ∈ ((locals σ base).add v false).borrowed := by
+        rw [← (heldAdd (locals σ base) v false hold).2]; exact mem
       change i ∈ ((locals σ base).add v false).owned
       cases e : v.loc? <;> simp [Roots.add,e] at mem ⊢
       · exact stack.loans i mem
@@ -359,7 +429,7 @@ theorem rc_repr {v : Value a} {check : Bool} (ty : HasType v t) (valid : rcType 
 theorem inc {n : Nat} {check : Bool}
     (get : access (.inc n) x Γ = some (t,Δ)) (valid : rcType t check)
     (tail : Body R m result Δ k J) : Body R m result Γ (.inc x (n+1) check false k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_sound model get
   obtain ⟨obj,guard⟩ := rc_repr ty valid
   have op := operand read eq
@@ -368,7 +438,7 @@ theorem inc {n : Nat} {check : Bool}
   intro _ p
   refine ⟨cut (δ ++ σ),.data (.inc ⟨op.lookup,extend read _⟩ obj (Nat.succ_pos _) guard
     (stack.dest post align) ?_),?_⟩
-  · rw [stack.owners,stack.owners]; exact move
+  · exact stack.under move
   · intro o _ next stepEq
     have run := code_step stepEq
     simp only [runCode,op.lookup,Bind.bind,Except.bind] at run
@@ -379,7 +449,7 @@ theorem inc {n : Nat} {check : Bool}
 theorem dec {check : Bool}
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
     (tail : Body R m result Δ k J) : Body R m result Γ (.dec x 1 check false none k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_sound model get
   obtain ⟨obj,guard⟩ := rc_repr ty valid
   have op := operand read eq
@@ -388,7 +458,7 @@ theorem dec {check : Bool}
   intro pre p
   refine ⟨cut (δ ++ σ),.data (.dec ⟨op.lookup,extend read _⟩ obj guard
     (referenceFields pre.heap) (stack.dest post align) ?_),?_⟩
-  · rw [stack.owners,stack.owners]; exact move
+  · exact stack.under move
   · intro o _ next stepEq
     have run := code_step stepEq
     simp only [runCode,op.lookup,Bind.bind,Except.bind,ensure,beq_self_eq_true,↓reduceIte] at run

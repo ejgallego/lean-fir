@@ -5,7 +5,7 @@ caller. Open just that slot during the consuming instruction. An object
 write closes it, and a shallow delete must retire every field. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
   {Γ Δ Θ : Context} {result t u : ImpureType} {k body : Code} {x y z : FVarId}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v w : Value a}
   {h : Heap a} {i j : Nat} {c : HeapCell a} {b d : Constructor a} {l : ConstructorLayout}
@@ -122,7 +122,7 @@ theorem storeEdge (ok : Maintained m h o r)
 def Exchange (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x : FVarId) (l : ConstructorLayout) (z : FVarId) (t : ImpureType)
     (j : Nat) (body : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) w,
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → HasType w t →
@@ -137,7 +137,7 @@ theorem exposeField {d : LCNF.LetDecl .impure} (soft : tier = true)
     (small : t ≠ .erased ∧ t ≠ .void)
     (tail : Exchange R m result J Γ x l d.fvarId t j body) :
     Initializing R m result J Γ x l (.let d body) := by
-  intro base fr σ stack cont rt sc γ model eq res js i c b get old ex obj lay
+  intro base fr σ hold stack cont rt sc γ model eq res js i c b get old ex obj lay
   have live : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1
   have ct : ctorAt rt.heap (.object (.heap i)) = .ok b := by
     simp [ctorAt,Value.loc?,need,live_of old live,obj,Bind.bind,Except.bind,pure,Except.pure]
@@ -166,17 +166,17 @@ theorem exposeField {d : LCNF.LetDecl .impure} (soft : tier = true)
       apply shape; rw [rhs]
       exact ⟨b,w,ct,f,(continue_value small run).1⟩
 
-theorem codeSpend {δ : Locals a} (stack : Stack m base fr σ) (w : Value a) (z : FVarId)
+theorem codeSpend {δ : Locals a} (stack : Stack m base fr σ (held := hold)) (w : Value a) (z : FVarId)
     (move : (locals γ (locals σ base).owned).owned.Perm
       (tokens v ++ (locals δ (locals σ base).owned).owned)) :
     pay (codeRoots m fr ((⟨z,w,.moved⟩::γ) ++ σ) base).shares w =
       pay (codeRoots m fr ((⟨z,w,.own 0⟩::δ) ++ σ) base).shares v := by
   have eq : (codeRoots m fr (γ ++ σ) base).shares =
       pay (codeRoots m fr (δ ++ σ) base).shares v :=
-    tokenShares (by rw [stack.owners,stack.owners]; exact move)
+    tokenShares (stack.under move)
   have after : (codeRoots m fr ((⟨z,w,.own 0⟩::δ) ++ σ) base).shares =
       pay (codeRoots m fr (δ ++ σ) base).shares w :=
-    tokenShares (by rw [stack.owners,stack.owners,ownTokens])
+    tokenShares (stack.bound _ _ _)
   rw [after]
   change pay (codeRoots m fr (γ ++ σ) base).shares w = _
   rw [eq]
@@ -187,7 +187,7 @@ theorem exchangeField {ty}
     (ref : u.isObjectField) (keep : access .read x Δ = some (ty,Θ))
     (tail : Body R m result (⟨z,t,.own 0⟩::Δ) k J) :
     Exchange R m result J Γ x l z t j (.oset x j (.fvar y) k) := by
-  intro base fr σ stack cont rt sc γ w model eq res js val i c b get old ex obj lay field
+  intro base fr σ hold stack cont rt sc γ w model eq res js val i c b get old ex obj lay field
   obtain ⟨v,δ,read,repr,post,same,_,move⟩ := access_sound model getVal
   have vr := (repr.widen (u := .tobject) (.inr ⟨rfl,ref⟩)).matches
   have align := eq.trans same.symm
@@ -207,7 +207,7 @@ theorem exchangeField {ty}
   intro pre p
   have paid : (codeRoots m fr (γ ++ σ) base).shares =
       pay (codeRoots m fr (δ ++ σ) base).shares v :=
-    tokenShares (by rw [stack.owners,stack.owners]; exact move)
+    tokenShares (stack.under move)
   have owner : 0 < (codeRoots m fr (δ ++ σ) base).shares i := by
     obtain ⟨v',_,r,_⟩ := access_sound post keep
     have e := (operand r align).lookup
@@ -216,10 +216,8 @@ theorem exchangeField {ty}
     have mem := (extend r σ).root (base := base) (i := i) rfl
     rw [codeRoots,stack.saved]
     rcases List.mem_append.mp mem with yes | loan
-    · exact yes
-    · have h := stack.backed post
-      rw [codeRoots,stack.saved] at h
-      exact h _ loan
+    · exact List.mem_append_right _ yes
+    · exact List.mem_append_right _ (stack.lexical post _ loan)
   have perm : Maintained m rt.heap noSlots (codeRoots m fr (γ ++ σ) base).shares :=
     pre.heap.maintained
   obtain ⟨row,att⟩ := storeEdge perm (fun _ _ => rfl) (fun _ _ _ => rfl) old ex owner paid vr obj field
@@ -249,7 +247,7 @@ theorem deleteOne (soft : tier = true) (zx : x ≠ z)
     (arity : l.numObjs = 1) (spentX : access .spend x Γ = some (u,Δ))
     (tail : Body R m result (⟨z,t,.own 0⟩::Δ) k J) :
     Exchange R m result J Γ x l z t 0 (.del x k) := by
-  intro base fr σ stack cont rt sc γ w model eq res js val i c b get old ex obj lay field
+  intro base fr σ hold stack cont rt sc γ w model eq res js val i c b get old ex obj lay field
   obtain ⟨v,δ,read,_,post,same,_,move⟩ := access_sound model spentX
   have e := (operand read eq).lookup
   rw [get] at e; cases e
@@ -282,7 +280,7 @@ theorem deleteOne (soft : tier = true) (zx : x ≠ z)
 theorem deleteEmpty (soft : tier = true)
     (arity : l.numObjs = 0) (spentX : access .spend x Γ = some (u,Δ))
     (tail : Body R m result Δ k J) : Initializing R m result J Γ x l (.del x k) := by
-  intro base fr σ stack cont rt sc γ model eq res js i c b get old ex obj lay
+  intro base fr σ hold stack cont rt sc γ model eq res js i c b get old ex obj lay
   obtain ⟨v,δ,read,_,post,same,_,move⟩ := access_sound model spentX
   have e := (operand read eq).lookup
   rw [get] at e; cases e
@@ -304,7 +302,7 @@ theorem deleteEmpty (soft : tier = true)
     refine ⟨?_,by funext q n; simp [noSlots],?_⟩
     · change (codeRoots m fr (γ ++ σ) base).shares =
         pay (codeRoots m fr (δ ++ σ) base).shares (.object (.heap i) : Value a)
-      exact tokenShares (by rw [stack.owners,stack.owners]; exact move)
+      exact tokenShares (stack.under move)
     · have sz : c.object.fields.size = 0 := by rw [obj]; exact congrArg ConstructorLayout.numObjs lay |>.trans arity
       simp [sz]
 

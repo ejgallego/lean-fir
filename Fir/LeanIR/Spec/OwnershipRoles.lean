@@ -211,6 +211,28 @@ def parameters (ps : List Param) (Γ : Context := []) : Context :=
 def actuals (ps : List Param) (vs : List (Value a)) (r : Roots) : Roots :=
   (ps.zip vs).foldl (fun r arg => r.add arg.2 arg.1.borrow) r
 
+/-- Shares below the arguments stay below them, up to their order. -/
+theorem heldActuals (ps : List Param) (vs : List (Value a)) {hold : List Location}
+    {r r' : Roots} (own : r'.owned.Perm (hold ++ r.owned)) (loan : r'.borrowed = r.borrowed) :
+    (actuals ps vs r').owned.Perm (hold ++ (actuals ps vs r).owned) ∧
+    (actuals ps vs r').borrowed = (actuals ps vs r).borrowed := by
+  unfold actuals
+  generalize ps.zip vs = xs
+  induction xs generalizing r r' with
+  | nil => exact ⟨own,loan⟩
+  | cons p xs ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    · cases e : p.2.loc? <;> cases b : p.1.borrow <;> simp [Roots.add,e,own]
+      exact (own.cons _).trans List.perm_middle.symm
+    · cases e : p.2.loc? <;> cases b : p.1.borrow <;> simp [Roots.add,e,loan]
+
+theorem heldArgs (ps : List Param) (vs : List (Value a)) (r : Roots) (hold : List Location) :
+    (actuals ps vs {r with owned := hold ++ r.owned}).owned.Perm
+      (hold ++ (actuals ps vs r).owned) ∧
+    (actuals ps vs {r with owned := hold ++ r.owned}).borrowed = (actuals ps vs r).borrowed :=
+  heldActuals ps vs (.refl _) rfl
+
 theorem Inputs.enter {ps : List Param} {vs : List (Value a)} (ok : Inputs ps vs)
     (model : Models base Γ γ)
     (back : ∀ i ∈ (actuals ps vs (locals γ base)).borrowed, i ∈ base) :

@@ -5,7 +5,7 @@ if the initial cache supplies a value of the wrong representation. The
 bind frame checks that representation before making the value available. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
   {Γ : Context} {result t u : ImpureType} {k : Code} {d : Decl} {f : Name}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
   {base : List Location} {γ σ : Locals a} {s next : State a} {c dst : Cut a}
@@ -23,15 +23,16 @@ theorem advanceTo (soft : tier = true)
   · intro st e; rw [act] at e; cases e; exact ⟨al,use⟩
   · intro o _ st e; rw [act] at e; cases e; exact tail
 
-theorem Stack.permissions (stack : Stack m base fr σ) (h : Heap a) (v : Value a) :
-    Permissions h noSlots ((locals σ base).add v false) := by
+theorem Stack.permissions (stack : Stack m base fr σ (held := hold)) (h : Heap a) (v : Value a) :
+    Permissions h noSlots
+      (Roots.add {locals σ base with owned := hold ++ (locals σ base).owned} v false) := by
   refine ⟨fun i mem => .inl ?_,by simp [noSlots]⟩
   cases e : v.loc? <;> simp [Roots.add,e] at mem ⊢
-  · exact stack.loans i mem
   · exact .inr (stack.loans i mem)
+  · exact .inr (.inr (stack.loans i mem))
 
 private theorem persistStack {frame : Frame a} (soft : tier = true)
-    (stack : Stack m base fr σ) (plan : GroundFrame m rt f frame)
+    (stack : Stack m base fr σ (held := hold)) (plan : GroundFrame m rt f frame)
     (cont : Receives R m base fr σ #[] t) :
     Returns R m base (frame :: fr) σ t := by
   intro v out _
@@ -59,9 +60,9 @@ private theorem loadStack {frame : Frame a} (soft : tier = true)
     (found : m.program.findDecl? f = some d) (empty : d.params = #[])
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
     (proof : Body R m t [] k) (plan : GroundFrame m rt f frame)
-    (stack : Stack m base fr σ) (cont : Receives R m base fr σ #[] t) :
+    (stack : Stack m base fr σ (held := hold)) (cont : Receives R m base fr σ #[] t) :
     Ready R m base ⟨.call f #[],fr,rt⟩ (cut σ) := by
-  have more : Stack m base (frame :: fr) σ :=
+  have more : Stack m base (frame :: fr) σ (held := hold) :=
     ⟨by cases plan <;> exact stack.aligned,by cases plan <;> exact stack.saved,stack.loans⟩
   apply readyWith
   intro pre p
@@ -71,7 +72,7 @@ private theorem loadStack {frame : Frame a} (soft : tier = true)
   · refine ⟨⟨_,_,_,_,.refl,⟨rfl,fun _ => ?_,fun q _ _ e => by cases e⟩,.refl⟩,?_⟩
     · simp [State.roots,more.saved,stack.saved,Roots.arguments,found,empty]
     · simp only [State.roots,more.saved]
-      exact ⟨fun i mem => .inl (stack.loans i mem),by simp [noSlots]⟩
+      exact ⟨fun i mem => .inl (List.mem_append_right _ (stack.loans i mem)),by simp [noSlots]⟩
 
 theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some d)
     (empty : d.params = #[]) (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
@@ -80,7 +81,7 @@ theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some
       (m.metaOf f).initClass = .closedLazy ∧ (m.metaOf f).eager = false) :
     Enters R m f d.params t := by
   rw [empty]
-  intro base fr σ stack cont xs rt inputs _
+  intro base fr σ hold stack cont xs rt inputs _
   have nil : xs = #[] := by simpa using inputs.length.symm
   subst xs
   rcases kind with ground | ⟨lazyClass,eager⟩
@@ -102,7 +103,9 @@ theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some
       · simp only [State.roots,stack.saved]
         rw [actual_roots found,empty]
         intro i
-        change (locals σ base).shares i = ((locals σ base).add v false).shares i ∨ _
+        show Roots.shares {locals σ base with owned := hold ++ (locals σ base).owned} i =
+          Roots.shares (Roots.add {locals σ base with owned := hold ++ (locals σ base).owned}
+            v false) i ∨ _
         by_cases pt : pointsTo v i
         · obtain ⟨c,cell,live,perm⟩ := per i pt
           exact .inr ⟨c,cell,live,.inl perm⟩
@@ -115,7 +118,7 @@ theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some
       · simp only [State.roots,stack.saved]; exact stack.permissions _ _
 
 theorem resumeConstant {decl : LCNF.LetDecl .impure} {n : Nat}
-    (soft : tier = true) (stack : Stack m base fr σ) (cont : Returns R m base fr σ result)
+    (soft : tier = true) (stack : Stack m base fr σ (held := hold)) (cont : Returns R m base fr σ result)
     (model : Models (locals σ base).owned Γ γ) (eq : sc.env = env γ) (res : sc.result = some result)
     (js : Captured J sc.joins sc.env) (repr : u ≠ .erased ∧ u ≠ .void)
     (tail : Body R m result (⟨decl.fvarId,u,.own n⟩::Γ) k J) :
@@ -162,7 +165,7 @@ theorem sendConstant {decl : LCNF.LetDecl .impure} {n : Nat}
     (call : Callable R m f d.params t) (body : ConstantBody m f) (repr : u ≠ .erased ∧ u ≠ .void)
     (tail : Body R m result (⟨decl.fvarId,u,.own n⟩::Γ) k J) :
     Body R m result Γ (.let decl k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   have saved := suspend (decl := decl) (t := u) (k := k) stack model eq
   apply soon
   refine ⟨?_,?_⟩
@@ -192,7 +195,7 @@ theorem skipped {body : Code}
     (form : (∃ x n check, body = .inc x n check true k) ∨
       (∃ x check count, body = .dec x 1 check true count k))
     (tail : Body R m result Γ k J) : Body R m result Γ body J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   apply readyWith
   refine withCheck_iff.mpr ⟨?_,?_⟩
   · rcases form with ⟨_,_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> exact True.intro

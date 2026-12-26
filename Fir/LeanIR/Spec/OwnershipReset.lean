@@ -5,7 +5,7 @@ by moving it into the token and once by releasing it. Preserve the
 correlation between the token and the flag across the lexical jump. -/
 namespace Fir.LeanIR.Spec.RC.Reset
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y : FVarId} {t result : ImpureType} {k : Code} {Γ Δ : Context}
   {base : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -20,7 +20,7 @@ def simple : LCNF.Alt .impure → Bool
 structure Pick (cs : LCNF.Cases .impure) (fast : Bool) (k : Code) : Prop where
   arm : ∃ alt, cs.alts.find? (chooses (tag fast)) = some alt ∧ simple alt ∧ alt.getCode = k
 
-theorem select {o : OpenSlots} (stack : Stack m base fr σ)
+theorem select {o : OpenSlots} (stack : Stack m base fr σ (held := hold))
     (align : sc.env = env γ) (op : Operand γ sc cs.discr (shareFlag fast))
     (pick : Pick cs fast k) (tail : Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,o⟩) :
     Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ ⟨γ ++ σ,o⟩ := by
@@ -47,7 +47,7 @@ def ctx (tok flag : Param) (fast : Bool) (Δ : Context) : Context :=
 
 def Consumer (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Δ : Context) (tok flag : Param) (fast : Bool) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (δ : Locals a) (v : Value a),
       Models (locals σ base).owned Δ δ → sc.env = env δ → sc.result = some result →
       Captured J sc.joins sc.env → HasType v (if fast then .object else .erased) →
@@ -58,7 +58,7 @@ def Consumer (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J 
 theorem consume (name : cs.discr = flag.fvarId) (pick : Pick cs fast k)
     (tail : Body R m result (ctx tok flag fast Δ) k J) :
     Consumer R m result J Δ tok flag fast (.cases cs) := by
-  intro base fr σ stack cont rt sc δ v model eq res js val _
+  intro base fr σ hold stack cont rt sc δ v model eq res js val _
   let scope := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag fast)
   let dst : Locals a := ⟨flag.fvarId,shareFlag fast,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
   have al : scope.env = env dst := by simp [scope,boundScope,eq,env,dst]
@@ -69,7 +69,7 @@ theorem consume (name : cs.discr = flag.fvarId) (pick : Pick cs fast k)
 theorem jumpPairAt {args : Array Arg} {scope : Scope a} {o : OpenSlots}
     (params : d.params = #[tok,flag]) (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
-    (stack : Stack m base fr σ)
+    (stack : Stack m base fr σ (held := hold))
     (model : Models (locals σ base).owned Δ δ)
     (eq : sc.env = env δ) (res : scope.result = sc.result)
     (hit : scope.joins.lookup d.fvarId = some ⟨d,sc.env,sc.joins⟩)
@@ -104,7 +104,7 @@ theorem jumpPairAt {args : Array Arg} {scope : Scope a} {o : OpenSlots}
   refine ⟨⟨dst ++ σ,o⟩,.control (.jump hit (extendArgs ops σ) bound
     ⟨align,?_,fun i mem => .inr ⟨stack.backed post i mem,saved i mem⟩⟩),?_⟩
   · change (codeRoots m fr (dst ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned
-    rw [stack.owners,stack.owners]
+    refine stack.same ?_
     change (locals (⟨tok.fvarId,v,.own 0⟩ :: δ) _).owned.Perm _
     rw [ownTokens]; exact move.symm
   · intro o _ next e
@@ -118,7 +118,7 @@ theorem jumpPairAt {args : Array Arg} {scope : Scope a} {o : OpenSlots}
 theorem jumpPair {args : Array Arg}
     (params : d.params = #[tok,flag]) (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
-    (stack : Stack m base fr σ) (cont : Returns R m base fr σ result)
+    (stack : Stack m base fr σ (held := hold)) (cont : Returns R m base fr σ result)
     (model : Models (locals σ base).owned Δ δ)
     (eq : sc.env = env δ) (res : sc.result = some result) (js : Captured J sc.joins sc.env)
     (val : HasType v (if fast then .object else .erased))

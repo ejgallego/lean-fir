@@ -6,7 +6,7 @@ The reservation survives control flow until a matching store. The old
 value in the physical slot may be dead during this interval. -/
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler Reset
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y z : FVarId} {t u result : ImpureType} {k : Code} {Γ Δ Θ : Context}
   {base fund : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -130,7 +130,7 @@ variable {js : List Nat}
 
 def Opened (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x : FVarId) (slots : List Nat) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → ∀ i, sc.get x = .ok (.object (.heap i)) →
@@ -138,7 +138,7 @@ def Opened (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : 
       Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,mask i slots⟩
 
 theorem filled (tail : Reusing R m result J Γ x k) : Opened R m result J Γ x [] k := by
-  intro base fr σ stack cont rt sc γ model eq res captured i _ ex
+  intro base fr σ hold stack cont rt sc γ model eq res captured i _ ex
   rw [mask_empty]; exact tail stack cont rt sc γ model eq res captured (ex rfl)
 
 theorem borrowSubset {act : Action} {frame : List Location} (model : Models fund Γ γ)
@@ -184,7 +184,7 @@ theorem fillSlot {ty} (soft : tier = true) (getVal : access .spend z Γ = some (
     (ref : u.isObjectField) (keep : access .read x Δ = some (ty,Θ))
     (ne : j ∉ js) (tail : Opened R m result J Δ x js k) :
     Opened R m result J Γ x (j::js) (.oset x j (.fvar z) k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i get _
+  intro base fr σ hold stack cont rt sc γ model eq res captured i get _
   obtain ⟨v,δ,read,repr,post,same,_,move⟩ := access_sound model getVal
   have vr := (repr.widen (u := .tobject) (.inr ⟨rfl,ref⟩)).matches
   have align := eq.trans same.symm
@@ -198,7 +198,7 @@ theorem fillSlot {ty} (soft : tier = true) (getVal : access .spend z Γ = some (
   let out := {rt with heap := rt.heap.setIfInBounds i outCell}
   have paid : (codeRoots m fr (γ ++ σ) base).shares =
       Spec.pay (codeRoots m fr (δ ++ σ) base).shares v :=
-    tokenShares (by rw [stack.owners,stack.owners]; exact move)
+    tokenShares (stack.under move)
   have owner : 0 < (codeRoots m fr (δ ++ σ) base).shares i := by
     obtain ⟨v',_,r,_⟩ := access_sound post keep
     have e := (operand r align).lookup
@@ -207,10 +207,8 @@ theorem fillSlot {ty} (soft : tier = true) (getVal : access .spend z Γ = some (
     have mem := (extend r σ).root (base := base) (i := i) rfl
     rw [codeRoots,stack.saved]
     rcases List.mem_append.mp mem with yes | loan
-    · exact yes
-    · have h := stack.backed post
-      rw [codeRoots,stack.saved] at h
-      exact h _ loan
+    · exact List.mem_append_right _ yes
+    · exact List.mem_append_right _ (stack.lexical post _ loan)
   have perm : Maintained m rt.heap (mask i (j::js)) (codeRoots m fr (γ ++ σ) base).shares :=
     pre.heap.maintained
   obtain ⟨layout,att⟩ := storeLayout (p := mask i js) perm
@@ -248,7 +246,7 @@ theorem fillSlot {ty} (soft : tier = true) (getVal : access .spend z Γ = some (
 
 def PendingStore (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Δ : Context) (tok flag : Param) (slots : List Nat) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (δ : Locals a) (i : Nat),
       Models (locals σ base).owned Δ δ → sc.env = env δ → sc.result = some result →
       Captured J sc.joins sc.env →
@@ -266,7 +264,7 @@ theorem replace {ls : LoanState} {check : Bool} (soft : tier = true) (params : d
     (tail : PendingStore R m result J Δ tok flag [j] d.value) :
     Edge R m result J Γ d x y true
       (.let e (.dec e.fvarId 1 check false none (Reset.send d.fvarId x y true))) ls := by
-  intro base fr σ stack cont rt sc γ fund model eq res js _ stable _ ex
+  intro base fr σ hold stack cont rt sc γ fund model eq res js _ stable _ ex
   obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model stable
   obtain ⟨v,δ,seen,val,post,same,_,move⟩ := access_sound plain use
   have al := eq.trans (same.trans sameEnv).symm
@@ -290,11 +288,16 @@ theorem replace {ls : LoanState} {check : Bool} (soft : tier = true) (params : d
       (⟨e.fvarId,t,.moved⟩::⟨y,.scalar .uint8,.own 0⟩::close ls.depth Γ) δ' :=
     .cons fieldTy (fun h => h.elim) (plain.own _ rfl)
   have al' : src.env = env δ' := congrArg ((e.fvarId,u)::·) (congrArg ((y,w)::·) (eq.trans sameEnv.symm))
-  have move' : r.owned.Perm (i::(locals δ (locals σ base).owned).owned) := by
-    unfold r; rw [stack.owners]
-    change (locals γ' (locals σ base).owned).owned.Perm _
-    simpa [Change,tokens,Value.loc?] using move
-  have count : r.owned.count i = (locals δ (locals σ base).owned).owned.count i + 1 := by
+  have move' : r.owned.Perm (i::(hold ++ (locals δ (locals σ base).owned).owned)) := by
+    have lexical : (locals δ' (locals σ base).owned).owned.Perm
+        ([i] ++ (locals δ (locals σ base).owned).owned) := by
+      change (locals γ' (locals σ base).owned).owned.Perm _
+      simpa [Change,tokens,Value.loc?] using move
+    have all := stack.under lexical
+    rw [stack.owners δ] at all
+    exact all
+  have count : r.owned.count i =
+      hold.count i + (locals δ (locals σ base).owned).owned.count i + 1 := by
     rw [move'.count_eq]; simp
   have positive : 0 < r.shares i := by simp [Roots.shares,count]
   have look : src.get e.fvarId = .ok u := by simp [src,boundScope,Scope.get,need]

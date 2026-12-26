@@ -5,7 +5,7 @@ reuse join. The receiver is exclusive on both paths. Erased input data
 still has to provide the requested word slot. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {J L : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y j z : FVarId} {t result : ImpureType} {k : Code} {Γ Δ : Context}
   {base : List Location} {γ σ : Locals a} {fr : List (Frame a)}
@@ -17,7 +17,7 @@ def Unique (rt : Runtime a) (sc : Scope a) (x : FVarId) :=
 
 def Reusing (R : Assumptions a tier clo) (m : Module) (result : ImpureType)
     (J : Sites) (Γ : Context) (x : FVarId) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → Unique rt sc x →
@@ -31,7 +31,7 @@ theorem reuseFresh {l} (proof : Reusing R m result J Γ x k) :
 theorem reuseWord {slot} (soft : tier = true)
     (read : access .read y Γ = some (.scalar .usize,Δ)) (tail : Body R m result Γ k J) :
     Reusing R m result J Γ x (.uset x slot y k) := by
-  intro base fr σ stack cont rt sc γ model eq res js h
+  intro base fr σ hold stack cont rt sc γ model eq res js h
   obtain ⟨i,c,get,old,ex⟩ := h
   by_cases ok : ∃ obj : Constructor a, c.object = .ctor obj ∧ obj.layout.numObjs ≤ slot ∧
         slot < obj.layout.numObjs + obj.layout.numUSizes
@@ -62,7 +62,7 @@ theorem reuseScalar {slot off st e} (soft : tier = true)
     (ty : ImpureType.ofExpr? e = some (.scalar st)) (scalar : st ≠ .usize)
     (tail : Body R m result Γ k J) :
     Reusing R m result J Γ x (.sset x slot off y e k) := by
-  intro base fr σ stack cont rt sc γ model eq res js h
+  intro base fr σ hold stack cont rt sc γ model eq res js h
   obtain ⟨i,c,get,old,ex⟩ := h
   by_cases ok : ∃ obj : Constructor a, c.object = .ctor obj ∧
       slot = obj.layout.numObjs + obj.layout.numUSizes ∧ off + st.byteWidth a ≤ obj.layout.scalarBytes
@@ -102,7 +102,7 @@ theorem reuseJump {p : Param} (ev : site j J = some (d,n,L))
     (drop : spent (Δ.take (Δ.length - n)))
     (tail : Reusing R m result L (receiver p Δ n) p.fvarId d.value) :
     Reusing R m result J Γ x (.jmp j #[.fvar x]) := by
-  intro base fr σ stack cont rt sc γ model eq res js ex
+  intro base fr σ hold stack cont rt sc γ model eq res js ex
   obtain ⟨i,c,get,old,owner⟩ := ex
   obtain ⟨v,δ,read,val,post,same,_,move⟩ := access_sound model use
   rw [(operand read eq).lookup] at get
@@ -134,7 +134,7 @@ theorem reuseJump {p : Param} (ev : site j J = some (d,n,L))
   refine ⟨cut (out ++ σ),.control (.jump whereAt (extendArgs ops σ) bound
     ⟨stack.align (sc := scope) al,?_,fun i mem => .inr ⟨stack.backed new i mem,fun _ => rfl⟩⟩),?_⟩
   · change (codeRoots m fr (out ++ σ) base).owned.Perm (codeRoots m fr (γ ++ σ) base).owned
-    rw [stack.owners,stack.owners]
+    refine stack.same ?_
     unfold out; rw [ownTokens,paid]; exact List.Perm.symm move
   · intro o _ next act
     have run := code_step act

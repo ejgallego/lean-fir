@@ -4,13 +4,13 @@ import Fir.LeanIR.Spec.OwnershipEntry
 data-dependent coverage failure. Both check every available arm. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {base : List Location} {s : State a} {c : Cut a} {p : ExclusivityPolicy a}
   {J : Sites} {Γ Δ : Context} {t result : ImpureType} {x : FVarId} {k : Code}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
 
 theorem unreachable_ok {e} (soft : tier = true) : Body R m result Γ (.unreach e) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   apply readyWith
   intro _ p
   exact stopped soft .unreach fun _ _ h => by have := code_step h; contradiction
@@ -76,7 +76,7 @@ theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
           cases act; exact ⟨fun h => (ref h).elim,rfl⟩
 
 theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
-    (stack : Stack m base fr σ fund) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
+    (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
     (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
     (arms : ∀ alt ∈ cs.alts.toList, Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
     Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) := by
@@ -100,7 +100,7 @@ theorem branch {cs : LCNF.Cases .impure}
     (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
     (arms : ∀ alt ∈ cs.alts.toList, Body R m result Γ alt.getCode J) :
     Body R m result Γ (.cases cs) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨v,_,read,ty,_⟩ := access_sound model get
   exact branchAt stack eq read ty total fun alt mem =>
     arms alt mem stack cont rt sc γ model eq res js
@@ -108,7 +108,7 @@ theorem branch {cs : LCNF.Cases .impure}
 theorem sized {check : Bool} {n : Nat} (soft : tier = true)
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
     (tail : Body R m result Δ k J) : Body R m result Γ (.dec x 1 check false (some n) k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_sound model get
   have op := operand read eq
   have align := eq.trans same.symm
@@ -117,7 +117,7 @@ theorem sized {check : Bool} {n : Nat} (soft : tier = true)
   by_cases form : ReleaseForm rt.heap v check (some n)
   · refine ⟨cut (δ ++ σ),.inl (.data (.dec ⟨op.lookup,extend read _⟩ (rc_repr ty valid).1 form
       (referenceFields pre.heap) (stack.dest post align) ?_)),?_⟩
-    · rw [stack.owners,stack.owners]; exact move
+    · exact stack.under move
     · intro o _ next e
       have run := code_step e
       simp only [runCode,op.lookup,Bind.bind,Except.bind,ensure,beq_self_eq_true,↓reduceIte] at run

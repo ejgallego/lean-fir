@@ -5,7 +5,7 @@ reads add a non-reference register. An object projection initially borrows
 a specific closed field. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
   {Γ Δ : Context} {result t u : ImpureType} {x : FVarId} {k : Code}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v w : Value a}
   {d : LCNF.LetDecl .impure} {i : Nat} {p : ExclusivityPolicy a}
@@ -117,7 +117,7 @@ theorem scalar {stp : ScalarType}
     (soft : tier = true) (rhs : ScalarRead d x) (ty : ImpureType.ofExpr? d.type = some (.scalar stp))
     (accessed : access .read x Γ = some (u,Δ))
     (tail : Body R m result (bind Γ d (.scalar stp)) k J) : Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
@@ -130,7 +130,8 @@ theorem scalar {stp : ScalarType}
     have post := model.own d.fvarId val
     apply readOnly run (stack.align align) _ (tail stack cont _ _ _ post align res js.push) soft pre
     refine ⟨?_,fun i mem => .inr ⟨stack.backed post i mem,fun _ => rfl⟩⟩
-    rw [stack.owners,stack.owners,ownTokens]
+    refine stack.same ?_
+    rw [ownTokens]
     simp [tokens,val.noLoc rfl]
   · refine stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
       (.inr (rhs.imp_right fun h => h.imp_right Or.inl)) ty ok) ?_
@@ -140,7 +141,7 @@ theorem scalar {stp : ScalarType}
 constructor and the precise index and value of its field. -/
 theorem projectAt {fund} (soft : tier = true) (rhs : d.value = .oproj i x)
     (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
-    (stack : Stack m base fr σ fund) (eq : sc.env = env γ) (read : Reads x v γ)
+    (stack : Stack m base fr σ fund hold) (eq : sc.env = env γ) (read : Reads x v γ)
     (tail : ∀ w, HasType w t →
       (∃ l c, pointsTo v l ∧ rt.heap[l]? = some c ∧ c.live ∧ c.object.fields[i]? = some w ∧ ∃ b, c.object = .ctor b) →
       Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩

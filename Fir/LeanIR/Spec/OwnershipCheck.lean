@@ -372,7 +372,7 @@ private def reuseBody {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (nam
     let fit ← require (edgeFits tier t result) "return type"
     let done ← require (spent Δ) "outstanding shares"
     return ⟨fun _ _ => by
-      intro base fr σ stack cont rt sc γ model eq res js _
+      intro base fr σ hold stack cont rt sc γ model eq res js _
       exact ret use fit.down done.down stack cont rt sc γ model eq res js⟩
   | _ => throw "reuse body"
 

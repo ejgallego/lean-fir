@@ -3079,8 +3079,8 @@ private theorem PendingPlus.close {P : Name → Spec.Decl → ImpureType → Pro
 private theorem PendingPlus.assumed {P : Name → Spec.Decl → ImpureType → Prop}
     {m : Spec.Module} {R0 : Spec.RC.Assumptions .bits32 true} {f d t} (p : P f d t) :
     Spec.RC.Callable (a := .bits32) (PendingPlus P m R0) m f d.params t := by
-  intro base fr σ stack cont xs rt inputs back
-  exact .inr (PendingPlus.close (.inr ⟨f, d, t, xs, fr, rt, σ, p, rfl, rfl, stack, cont, inputs, back⟩))
+  intro base fr σ hold stack cont xs rt inputs back
+  exact .inr (PendingPlus.close (.inr ⟨f, d, t, xs, fr, rt, σ, hold, p, rfl, rfl, stack, cont, inputs, back⟩))
 
 private theorem PendingPlus.step_closed {P : Name → Spec.Decl → ImpureType → Prop}
     {m : Spec.Module} {R0 : Spec.RC.Assumptions .bits32 true} {base : List Spec.Location}
@@ -3096,7 +3096,7 @@ private theorem PendingPlus.step_closed {P : Name → Spec.Decl → ImpureType �
   · exact .inl r
   · rcases PendingPlus.open pend with r0 | call
     · exact .inr r0
-    · obtain ⟨f, d, ty, xs, fr, rt, σ, pf, rfl, rfl, stack, cont, inputs, back⟩ := call
+    · obtain ⟨f, d, ty, xs, fr, rt, σ, hold, pf, rfl, rfl, stack, cont, inputs, back⟩ := call
       exact .inl (bodies f d ty pf stack cont xs rt inputs back)
 
 private theorem load_append_eq {mod : Spec.Module} {f : Name}

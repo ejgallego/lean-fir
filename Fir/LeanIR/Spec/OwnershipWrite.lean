@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipConstants
 alone. Only an exclusive receiver witnessed by the producer may be used. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites} {hold : List Location}
   {Γ Δ : Context} {result t : ImpureType} {k body : Code} {x y : FVarId}
   {rt : Runtime a} {sc : Scope a} {fr : List (Frame a)} {v : Value a}
   {h : Heap a} {i : Nat} {c : HeapCell a} {b d : Constructor a} {l : ConstructorLayout}
@@ -91,7 +91,7 @@ def ScalarStore (body : Code) (x : FVarId) : Prop :=
 
 theorem fill (soft : tier = true) (store : ScalarStore body x) (rule : Filled a Γ x l body k)
     (tail : Initializing R m result J Γ x l k) : Initializing R m result J Γ x l body := by
-  intro base fr σ stack cont rt sc γ model eq res js i c b get old ex shape lay
+  intro base fr σ hold stack cont rt sc γ model eq res js i c b get old ex shape lay
   obtain ⟨d,fields,layout,tag,run⟩ := rule sc γ model eq rt i c b get old ex shape lay
   apply readyWith
   refine withCheck_iff.mpr ⟨?_,?_⟩
@@ -162,7 +162,7 @@ def shareFlag (fast : Bool) : Value a := .scalar (.uint8 (if fast then 0 else 1)
 theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ fund}
     (soft : tier = true) (rhs : d.value = .isShared x)
     (ty : ImpureType.ofExpr? d.type = some (.scalar .uint8))
-    (stack : Stack m base fr σ) (model : Models fund Γ γ)
+    (stack : Stack m base fr σ (held := hold)) (model : Models fund Γ γ)
     (eq : sc.env = env γ) {act : Action} (accessed : access act x Γ = some (t,Δ))
     (tail : ∀ fast : Bool, (fast → ∃ i c, sc.get x = .ok (.object (.heap i)) ∧
       rt.heap[i]? = some c ∧ c.exclusive) →
@@ -204,7 +204,7 @@ theorem shared {d : LCNF.LetDecl .impure}
     (accessed : access .read x Γ = some (t,Δ))
     (tail : Body R m result (bind Γ d (.scalar .uint8)) k J) :
     Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   apply sharedAt soft rhs ty stack model eq accessed
   intro fast _
   have val : HasType (a := a) (shareFlag fast) (.scalar .uint8) := rfl

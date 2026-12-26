@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipInvariant
 assumed of an input beyond initial ownership and parameter types. -/
 namespace Fir.LeanIR.Spec.RC
 open Lean Lean.Compiler
-variable {a : WordSize} {m : Module} {Γ Δ : Context} {t u result : ImpureType}
+variable {a : WordSize} {m : Module} {Γ Δ : Context} {t u result : ImpureType} {hold : List Location}
   {k : Code} {d : LCNF.LetDecl .impure}
   {tier clo : Bool} {R : Assumptions a tier clo} {J : Sites}
 
@@ -14,6 +14,14 @@ def bind (Γ : Context) (d : LCNF.LetDecl .impure) (t : ImpureType) : Context :=
 theorem ownTokens {γ : Locals a} {v : Value a} {x : FVarId} {base : List Location} :
     (locals (⟨x,v,.own 0⟩ :: γ) base).owned = tokens v ++ (locals γ base).owned := by
   cases e : v.loc? <;> simp [tokens,locals,e]
+
+/-- A new owned binding adds its tokens above the held shares. -/
+theorem Stack.bound {fund} {m : Module} {fr : List (Frame a)} {σ : Locals a}
+    {base : List Location} (stack : Stack m base fr σ fund hold)
+    (x : FVarId) (v : Value a) (γ : Locals a) :
+    (codeRoots m fr ((⟨x,v,.own 0⟩ :: γ) ++ σ) base).owned.Perm
+      (tokens v ++ (codeRoots m fr (γ ++ σ) base).owned) :=
+  stack.under (by rw [ownTokens])
 
 def Atomic (a : WordSize) (m : Module) (Γ : Context) (d : LCNF.LetDecl .impure)
     (t : ImpureType) : Prop :=
@@ -59,7 +67,7 @@ theorem keptProducer_of_leaf {h g : Heap a} {sc : Scope a} {γ : Locals a} {v : 
 theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
     (rhs : Atomic a m Γ d t) (tail : Body R m result (bind Γ d t) k J) :
     Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ model eq
   have ck := fits_sound fit val
   have post := model.own d.fvarId val
@@ -70,7 +78,7 @@ theorem atom (ty : ImpureType.ofExpr? d.type = some u) (fit : fits t u)
   intro _ p
   refine ⟨cut ((⟨d.fvarId,v,.own 0⟩ :: γ) ++ σ),.data (.leaf rule ty ck effect
     (stack.dest post align) ?_),?_⟩
-  · rw [stack.owners,stack.owners,ownTokens]
+  · exact stack.bound _ _ _
   · intro o _ next e
     have run := code_step e
     rw [rule.run ty ck] at run
@@ -148,7 +156,7 @@ theorem box_ok {e : Expr} {x : FVarId} {st : ScalarType}
 layout are known from allocation, independently of the input data. -/
 def Initializing (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x : FVarId) (layout : ConstructorLayout) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env →
@@ -167,7 +175,7 @@ theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     (layout : layoutFits a .leanC info) (size : args.size = info.size)
     (ev : arguments Γ (fields args.toList) args.toList = some Δ)
     (tail : Initializing R m result J (bind Δ d .object) d.fvarId ⟨info.size,info.usize,info.ssize⟩ k) : Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
+  intro base fr σ hold stack cont rt sc γ model eq res js
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq ev
   obtain ⟨rfl,all⟩ := pass.fields_ok
   let v := freshValue rt.heap
@@ -179,9 +187,9 @@ theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
   refine ⟨keptProducer_of_type ty (by simp) (by rw [rhs]; trivial),?_⟩
   intro _ p
   refine ⟨cut (δ' ++ σ),.data (.ctor rhs ty ref layout size (extendArgs ops σ)
-    (by simpa using all) (stack.dest next align) (locals δ (locals σ base).owned) ?_ ?_),?_⟩
-  · rw [stack.owners]; exact move
-  · rw [stack.owners]; exact .refl _
+    (by simpa using all) (stack.dest next align) (codeRoots m fr (δ ++ σ) base) ?_ ?_),?_⟩
+  · exact stack.under move
+  · exact stack.under (.refl _)
   · intro o _ out e
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,ref,layout,size,ops.1,need,ensure,Bind.bind,Except.bind,

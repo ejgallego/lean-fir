@@ -16,7 +16,7 @@ def Target {a : WordSize} {tier clo : Bool} (R : Assumptions a tier clo) (m : Mo
 
 theorem Enters.target (call : Enters R m f ps t) : Target R m f ps := by
   intro base xs rt inputs back
-  exact call ⟨rfl,fun _ => rfl,by simp [locals]⟩ (fun v rt _ => finish v rt) xs rt inputs back
+  exact call (hold := []) ⟨rfl,fun _ => rfl,by simp [locals]⟩ (fun v rt _ => finish v rt) xs rt inputs back
 
 private theorem persist {frame : Frame a} (plan : GroundFrame m rt f frame) :
     Returns R m base [frame] [] (a := a) t := by

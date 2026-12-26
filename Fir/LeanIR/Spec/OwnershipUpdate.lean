@@ -4,7 +4,7 @@ import Fir.LeanIR.Spec.OwnershipMove
 moved into a register. The receiver remains unavailable to a callee. -/
 namespace Fir.LeanIR.Spec.RC.Fields
 open Lean Lean.Compiler Reset
-variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo}
+variable {a : WordSize} {m : Module} {tier clo : Bool} {R : Assumptions a tier clo} {hold : List Location}
   {J : Sites} {d : LCNF.FunDecl .impure} {e : LCNF.LetDecl .impure}
   {x y z : FVarId} {t u result : ImpureType} {k : Code} {Γ Δ Θ : Context}
   {base fund : List Location} {γ δ σ : Locals a} {fr : List (Frame a)}
@@ -17,7 +17,7 @@ reservation and any number of moved object fields. For an empty reservation
 exclusivity comes from the test. An open slot supplies it through ownership. -/
 def Update (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x y : FVarId) (fast : Bool) (js : List Nat) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+  ∀ {base fr σ hold}, Stack m base fr σ (held := hold) → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → ∀ i, (fast → sc.get x = .ok (.object (.heap i))) →
@@ -28,7 +28,7 @@ def Update (R : Assumptions a tier clo) (m : Module) (result : ImpureType) (J : 
 theorem openToken (needed : js ≠ []) (ne : flag.fvarId ≠ tok.fvarId)
     (body : Update R m result J (ctx tok flag true Δ) tok.fvarId flag.fvarId true js k) :
     PendingStore R m result J Δ tok flag js k := by
-  intro base fr σ stack cont rt sc δ i model eq res captured
+  intro base fr σ hold stack cont rt sc δ i model eq res captured
   let v := Value.object (a := a) (.heap i)
   let scope := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag true)
   let dst : Locals a := ⟨flag.fvarId,shareFlag true,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
@@ -43,7 +43,7 @@ theorem openToken (needed : js ≠ []) (ne : flag.fvarId ≠ tok.fvarId)
 theorem closedToken (ne : flag.fvarId ≠ tok.fvarId)
     (body : Update R m result J (ctx tok flag fast Δ) tok.fvarId flag.fvarId fast [] k) :
     Consumer R m result J Δ tok flag fast k := by
-  intro base fr σ stack cont rt sc δ v model eq res captured ty ex
+  intro base fr σ hold stack cont rt sc δ v model eq res captured ty ex
   let scope := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag fast)
   let dst : Locals a := ⟨flag.fvarId,shareFlag fast,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
   have post : Models (locals σ base).owned (ctx tok flag fast Δ) dst := (model.own _ ty).own _ rfl
@@ -62,7 +62,7 @@ theorem closedToken (ne : flag.fvarId ≠ tok.fvarId)
 
 theorem declare (tail : Update R m result ((d,Γ.length)::J) Γ x y fast js k) :
     Update R m result J Γ x y fast js (.jp d k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
+  intro base fr σ hold stack cont rt sc γ model eq res captured i token flag ok unique
   apply ready
   intro _ p
   refine ⟨⟨γ ++ σ,mask i js⟩,.control (.jp ⟨stack.align (sc := extendJoin sc d) eq,
@@ -80,7 +80,7 @@ theorem choose (name : cs.discr = y) (use : access .read y Γ = some (t,Δ))
     (a1 : fast → Opened R m result J Γ x js k)
     (a2 : fast = false → Body R m result Γ k J) :
     Update R m result J Γ x y fast js (.cases cs) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
+  intro base fr σ hold stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨v,_,r,_⟩ := access_sound model use
   rw [(operand r eq).lookup] at flag
   cases flag
@@ -101,7 +101,7 @@ theorem immediate (soft : tier = true)
     (nx : e.fvarId ≠ x) (ny : e.fvarId ≠ y)
     (tail : Update R m result J (bind Γ e t) x y fast js k) :
     Update R m result J Γ x y fast js (.let e k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
+  intro base fr σ hold stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ model eq
   have imm := val.noLoc small
   have same : g = rt.heap := by cases effect <;> first | rfl | contradiction
@@ -127,33 +127,42 @@ theorem immediate (soft : tier = true)
     have e : rt.heap = rt.heap.push {object := obj} := bad
     have := congrArg Array.size e; simp at this
 
-theorem owner (stack : Stack m base fr σ) (model : Models (locals σ base).owned Γ γ)
+theorem owner (stack : Stack m base fr σ (held := hold)) (model : Models (locals σ base).owned Γ γ)
     (eq : sc.env = env γ) (get : sc.get x = .ok (.object (.heap i)))
     (use : access .spend x Γ = some (t,Δ)) :
     ∃ δ, Models (locals σ base).owned Δ δ ∧ sc.env = env δ ∧
-      (codeRoots m fr (γ ++ σ) base).owned.Perm (i :: (locals δ (locals σ base).owned).owned) := by
+      (codeRoots m fr (γ ++ σ) base).owned.Perm
+        (i :: (hold ++ (locals δ (locals σ base).owned).owned)) := by
   obtain ⟨_,δ,read,_,post,same,_,move⟩ := access_sound model use
   rw [(operand read eq).lookup] at get; cases get
   refine ⟨δ,post,eq.trans same.symm,?_⟩
   rw [stack.owners]
-  simpa [Change,tokens,Value.loc?] using move
+  have lexical : (locals γ (locals σ base).owned).owned.Perm
+      (i :: (locals δ (locals σ base).owned).owned) := by
+    simpa [Change,tokens,Value.loc?] using move
+  exact (lexical.append_left hold).trans List.perm_middle
 
-theorem isolate (stack : Stack m base fr σ) (model : Models (locals σ base).owned Γ γ)
+theorem isolate (stack : Stack m base fr σ (held := hold)) (model : Models (locals σ base).owned Γ γ)
     (eq : sc.env = env γ) (get : js ≠ [] → sc.get x = .ok (.object (.heap i)))
     (accessed : (if js == [] then some Γ else (access .spend x Γ).map Prod.snd) = some Δ)
     (one : js ≠ [] → (codeRoots m fr (γ ++ σ) base).owned.count i ≤ 1) :
     Reserved (mask i js) (codeRoots m fr (γ ++ σ) base).shares ∧
     ∃ δ, Models (locals σ base).owned Δ δ ∧ sc.env = env δ ∧
       ∀ l ∈ (locals δ (locals σ base).owned).owned,
-        l ∈ (codeRoots m fr (γ ++ σ) base).owned ∧ Closed (mask i js) l := by
+        l ∈ (locals γ (locals σ base).owned).owned ∧ Closed (mask i js) l := by
   by_cases nil : js = []
   · simp [nil] at accessed
     subst Δ
-    rw [nil,mask_empty,stack.owners]
+    rw [nil,mask_empty]
     exact ⟨by simp [Reserved,Closed,noSlots],γ,model,eq,fun _ h => ⟨h,fun _ => rfl⟩⟩
   simp [nil] at accessed
   obtain ⟨t,use⟩ := accessed
   obtain ⟨δ,post,align,move⟩ := owner stack model eq (get nil) use
+  have lexical : (locals γ (locals σ base).owned).owned.Perm
+      (i :: (locals δ (locals σ base).owned).owned) := by
+    have all := move
+    rw [stack.owners] at all
+    exact (List.perm_append_left_iff (l := hold)).mp (all.trans List.perm_middle.symm)
   have count := one nil
   rw [move.count_eq] at count
   simp at count
@@ -167,7 +176,7 @@ theorem isolate (stack : Stack m base fr σ) (model : Models (locals σ base).ow
       intro e; subst l
       have := List.count_pos_iff.mpr mem
       omega
-    exact ⟨move.mem_iff.mpr (List.mem_cons_of_mem _ mem),by simp [Closed,mask,beq_eq_false_iff_ne.mpr ne]⟩
+    exact ⟨lexical.mem_iff.mpr (List.mem_cons_of_mem _ mem),by simp [Closed,mask,beq_eq_false_iff_ne.mpr ne]⟩
 
 theorem releaseValue {check : Bool} {r : Roots}
     (pre : Maintained m rt.heap (mask i js) (Spec.pay r.shares v))
@@ -214,7 +223,7 @@ theorem drop {check : Bool} (soft : tier = true) (hasSlots : fast → js ≠ [])
     (keep : js ≠ [] → ∃ t Θ, access .spend x Δ = some (t,Θ))
     (tail : Update R m result J Δ x y fast js k) :
     Update R m result J Γ x y fast js (.dec z 1 check false none k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
+  intro base fr σ hold stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨v,δ,read,val,post,same,_,move⟩ := access_sound model get
   obtain ⟨repr,guard⟩ := rc_repr val valid
   have look := (operand read eq).lookup
@@ -223,7 +232,7 @@ theorem drop {check : Bool} (soft : tier = true) (hasSlots : fast → js ≠ [])
   intro pre p
   let r := codeRoots m fr (δ ++ σ) base
   have paid : (codeRoots m fr (γ ++ σ) base).shares = Spec.pay r.shares v :=
-    tokenShares (by unfold r; rw [stack.owners,stack.owners]; exact move)
+    tokenShares (by unfold r; exact stack.under move)
   have reserve : js ≠ [] → 0 < r.shares i := by
     intro h
     obtain ⟨_,_,used⟩ := keep h
@@ -250,7 +259,7 @@ theorem drop {check : Bool} (soft : tier = true) (hasSlots : fast → js ≠ [])
   · refine ⟨⟨_,_,_,_,.refl,⟨rfl,safe,fun w h => ?_⟩,.refl⟩,perm⟩
     rw [look] at h; cases h; exact paid
 
-theorem resume (stack : Stack m base fr σ) (cont : Returns R m base fr σ result)
+theorem resume (stack : Stack m base fr σ (held := hold)) (cont : Returns R m base fr σ result)
     (model : Models (locals σ base).owned Δ δ) (align : sc.env = env δ) (res : sc.result = some result)
     (captured : Captured J sc.joins sc.env) (token : fast → sc.get x = .ok (.object (.heap i)))
     (flag : sc.get y = .ok (shareFlag fast)) (ok : js ≠ [] → fast) (hasSlots : fast → js ≠ [])
@@ -274,7 +283,7 @@ theorem resume (stack : Stack m base fr σ) (cont : Returns R m base fr σ resul
     ⟨stack.align eq,?_,?_⟩),?_⟩
   · change (codeRoots m fr ((⟨e.fvarId,v,.own 0⟩ :: δ) ++ σ) base).owned.Perm
       ((codeRoots m fr (δ ++ σ) base).add v false).owned
-    rw [stack.owners,ownTokens,← stack.owners]
+    refine (stack.bound _ v _).trans ?_
     cases h : v.loc? <;> simp [tokens,h,Roots.add]
   · intro l mem
     left
@@ -333,15 +342,15 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
     (nx : e.fvarId ≠ x) (ny : e.fvarId ≠ y)
     (tail : Update R m result J (bind Δ e (boundType t u)) x y fast js k) :
     Update R m result J Γ x y fast js (.let e k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
+  intro base fr σ hold stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨vs,δ,ls,ops,paid,post,same,move⟩ := arguments_sound model eq pass
   have align := eq.trans same.symm
   let r := locals (δ ++ σ) base
   have saved := suspend (decl := e) (t := u) (k := k) stack post align
   obtain ⟨inputs,perm⟩ := paid.edge r
   have full : (actuals decl.params.toList vs.toList r).owned.Perm
-      (codeRoots m fr (γ ++ σ) base).owned := by
-    rw [stack.owners]; unfold r at perm ⊢
+      (locals γ (locals σ base).owned).owned := by
+    unfold r at perm ⊢
     rw [(splitRoots δ σ base).1] at perm
     exact perm.trans move.symm
   apply ready
@@ -351,8 +360,8 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
     obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js ne
     have count : (codeRoots m fr (γ ++ σ) base).owned.count i = 1 :=
       (pre.heap.permissions.openSlot i n (by simp [mask,mem])).1
-    rw [← full.count_eq,perm.count_eq,List.count_append] at count
-    rw [codeRoots,stack.saved]; unfold r at count; omega
+    rw [stack.owners,List.count_append,← full.count_eq,perm.count_eq,List.count_append] at count
+    rw [stack.owners,List.count_append,← (splitRoots δ σ base).1]; unfold r at count; omega
   obtain ⟨safe,ε,heldModel,al,sponsors⟩ :=
     isolate stack post align (fun h => token (ok h)) protect one
   have loan : ∀ l ∈ r.borrowed, Closed (mask i js) l := by
@@ -372,14 +381,16 @@ theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js 
       intro l mem
       rcases held_spec heldModel al ev kept r l mem with old | own
       · exact ⟨saved.loans _ old,loan _ old⟩
-      · have h := sponsors l own
-        rw [codeRoots,stack.saved] at h
-        exact h
+      · unfold r; rw [(splitRoots δ σ base).1]; exact sponsors l own
   refine ⟨⟨δ ++ σ,mask i js⟩,.control (.send rhs ty (extendArgs ops σ)
     ⟨saved.aligned,?_⟩),?_⟩
   · simp only [atCut,State.roots,saved.saved,actual_roots leaf.found]
-    exact ⟨full,fun l mem => .inr ⟨perm.mem_iff.mpr (List.mem_append_right _ (back l mem).1),
-      (back l mem).2⟩⟩
+    obtain ⟨own,lend⟩ := heldArgs decl.params.toList vs.toList r hold
+    refine ⟨?_,fun l mem => ?_⟩
+    · rw [stack.owners]; exact own.trans (full.append_left hold)
+    · have b := back l (by rw [← lend]; exact mem)
+      exact .inr ⟨own.mem_iff.mpr (List.mem_append_right _ (perm.mem_iff.mpr
+        (List.mem_append_right _ b.1))),b.2⟩
   · intro o _ next ev
     have run := code_step ev
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
