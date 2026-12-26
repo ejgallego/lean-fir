@@ -67,6 +67,36 @@ inductive ShapeGuard (m : Module) : State a → Prop where
   | bind {rt : Runtime a} {sc fr x t k v} :
       checkedValue v t = .error .invalid →
       ShapeGuard m ⟨.ret v,.bind sc x t k :: fr,rt⟩
+  /-- The captures of a partial application do not fit the first parameters. -/
+  | capture {rt : Runtime a} {sc : Scope a} {fr k f args vs decl} {d : LCNF.LetDecl .impure} :
+      d.value = .pap f args → m.program.findDecl? f = some decl → args.mapM sc.arg = .ok vs →
+      RC.Mismatch (decl.params.extract 0 args.size).toList vs.toList →
+      ShapeGuard m ⟨.code sc (.let d k),fr,rt⟩
+  /-- The applied value is no live closure that accepts the arguments. -/
+  | apply {rt : Runtime a} {fr fn xs} :
+      Readable rt fn → ¬ ApplyShape m rt.heap fn xs → ShapeGuard m ⟨.apply fn xs,fr,rt⟩
+
+/-- A partial application whose captures do not fit does not continue. -/
+theorem ShapeGuard.capture_stop {m : Module} {p : ExclusivityPolicy a} {rt : Runtime a}
+    {sc : Scope a} {fr : List (Frame a)} {k : Code} {f : Name} {args : Array Arg}
+    {vs : Array (Value a)} {decl : Decl} {d : LCNF.LetDecl .impure}
+    (rhs : d.value = .pap f args) (find : m.program.findDecl? f = some decl)
+    (read : args.mapM sc.arg = .ok vs)
+    (bad : RC.Mismatch (decl.params.extract 0 args.size).toList vs.toList)
+    (o : ExternalOracle a) (next : State a) :
+    step m p o ⟨.code sc (.let d k),fr,rt⟩ ≠ .inr next := by
+  intro h
+  by_cases g : ((m.metaOf f).boxedABI = true ∧ boxedABI decl = true) ∧ args.size < decl.params.size <;>
+    cases ty : ImpureType.ofExpr? d.type <;>
+    simp [step,advance,runCode,evalLet,rhs,ty,find,read,need,ensure,bad.bindAt [],Bind.bind,
+      Except.bind,g] at h
+
+/-- An application without the shape does not continue. -/
+theorem ShapeGuard.apply_stop {m : Module} {p : ExclusivityPolicy a} {rt : Runtime a}
+    {fr : List (Frame a)} {fn : Value a} {xs : Array (Value a)}
+    (none : ¬ ApplyShape m rt.heap fn xs) (o : ExternalOracle a) (next : State a) :
+    step m p o ⟨.apply fn xs,fr,rt⟩ ≠ .inr next :=
+  ApplyShape.stop (st := ⟨.apply fn xs,fr,rt⟩) rfl none next
 
 /-- The arguments of an external call reach no object with an open field. This
 does not depend on the reply: the host may also refuse or panic. -/
