@@ -83,14 +83,6 @@ theorem ClosureTransfer.dispatch (t : ClosureTransfer site mod next)
   simpa only [closureCandidateWithTransfer,f.symm,a.symm,k.symm,beq_self_eq_true,
     Bool.and_self,↓reduceIte,afterMatch,ClosureSite.branchFrames,suffix] using run
 
-/-- A projection after the match is justified by the application that the match has recorded. The source heap is the
-one after the transfer, where the closure may be gone. -/
-theorem ClosureTransfer.projFine (t : ClosureTransfer site mod next) {i : Nat} {kind : AbiKind} {lane : LaneValue}
-    (read : ClosureApplication.project ⟨site.ptr,t.f,t.arity,t.ks,t.lanes⟩ site.ptr t.f t.arity t.fixed.size
-      i kind = .ok lane) :
-    Fine table t.heap site.am t.afterMatch [objectArg site.ptr] (.closureProj t.f t.arity t.fixed.size i kind) :=
-  ⟨_,t.fixed,lane,rfl,rfl,t.captures,read⟩
-
 /-- A successful source return rules out both dispatch to a callee and
 over-application, without an extra assumption about the arity. -/
 theorem ClosureTransfer.less_of_ret (t : ClosureTransfer site mod next)

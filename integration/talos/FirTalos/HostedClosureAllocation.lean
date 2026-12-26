@@ -152,17 +152,20 @@ theorem takeFreshClosure {tables : ClosureTables} {mem : MemoryState} {a : Word3
     rw [retired] at image
     exact image
 
-/-- The test of a fresh closure is justified: it is live in the source heap after the allocation. -/
+/-- The test of a fresh closure is justified: it is live in the source heap after the allocation, and it is exclusive.
+The captures are older, so none of them is the closure itself. -/
 theorem matchFreshClosure_fine {a : Word32}
+    (idle : store.host.closureRemaining = 0)
     (dispatch : store.host.closureDispatch = source.closureDispatch)
     (descriptors : store.host.closureDescriptors = source.closureDescriptors)
     (val : SpecValueRel m (.word32 a) (Spec.alloc h (.closure f arity xs)).2)
+    (lt : xs.size < arity) (older : ∀ v ∈ xs.toList, v.loc? ≠ some h.size)
     (g : Name) (n k : Nat) :
     Fine (.ofModule source) (Spec.alloc h (.closure f arity xs)).1 m store [objectArg a]
       (.closureMatches g n k) := by
   let c : Spec.HeapCell .bits32 := {object := .closure f arity xs}
   have live : Spec.live (h.push c) h.size = .ok c := spec_live_iff.mpr ⟨by simp, rfl⟩
-  exact ⟨dispatch,descriptors,a,h.size,c,f,arity,xs,rfl,val,live,rfl⟩
+  exact ⟨idle,dispatch,descriptors,a,h.size,c,f,arity,xs,rfl,val,live,rfl,lt,older,_,rfl⟩
 
 /-- The matcher invokes the concrete host and selects its true branch.
 This establishes the snapshot, the post-transfer heap and the saved label

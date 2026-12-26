@@ -1,4 +1,5 @@
 import FirTalos.HostedClosureSite
+import FirTalos.ClosureReuseHeap
 import FirTalos.HostedDecrement
 
 /-!
@@ -55,6 +56,7 @@ structure ClosureTransfer (site : ClosureSite table seed ctx source fn labels st
   decoded : Decoded table before.store.host.runtime.heap site.am site.ptr cell f arity fixed md
   live : Spec.live rt.heap site.loc = .ok cell
   shape : cell.object = .closure f arity fixed
+  takes : Takeable rt.heap site.loc cell arity fixed
   taken : takeClosureApplication before.store.host.runtime.heap table.dispatch table.descriptors
     site.ptr = .ok (mem,⟨site.ptr,f,arity,ks,lanes⟩)
   captures : Captures site.am ks fixed lanes
@@ -139,7 +141,7 @@ theorem ClosureSite.consume {roots : Spec.Roots}
       rw [cursor,transfer_charge live effect]
       exact site.budget
     refine ⟨⟨f,arity,decl,cell,fixed,md,ks,lanes,mem,heap,Spec.need_ok find,
-      boxed,count,lt,⟨env,bound⟩,decoded,live,shape,taken,caps,cursor,charge,related,?_⟩⟩
+      boxed,count,lt,⟨env,bound⟩,decoded,live,shape,takeable_of_wf wf live shape lt effect,taken,caps,cursor,charge,related,?_⟩⟩
     dsimp only
     split at run
     next under => rw [ite_eq_left under]; cases run; rfl
@@ -150,13 +152,14 @@ variable {site : ClosureSite table seed ctx source fn labels stack outer frames
   sc d tail x raw rt saved pending before}
 
 /-- Every test of a candidate at this site is justified, the misses before the selected one too: the argument is the
-live source closure, and no test before the match changes the store. -/
+live source closure, no projection is pending, and no test before the match changes the store. -/
 theorem ClosureTransfer.matchFine (t : ClosureTransfer site mod next)
+    (idle : before.store.host.closureRemaining = 0)
     (dispatchEq : before.store.host.closureDispatch = table.dispatch)
     (descriptors : before.store.host.closureDescriptors = table.descriptors)
     (g : Name) (n k : Nat) :
     Fine table rt.heap site.am before.store [objectArg site.ptr] (.closureMatches g n k) :=
-  ⟨dispatchEq,descriptors,site.ptr,site.loc,t.cell,t.f,t.arity,t.fixed,rfl,site.pointer,t.live,t.shape⟩
+  ⟨idle,dispatchEq,descriptors,site.ptr,site.loc,t.cell,t.f,t.arity,t.fixed,rfl,site.pointer,t.live,t.shape,t.takes⟩
 
 theorem ClosureTransfer.arityFits (t : ClosureTransfer site mod next) :
     t.arity < UInt32.size := by
