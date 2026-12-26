@@ -75,3 +75,4 @@ import FirTalos.Binary.RuntimeOperations
 import FirTalos.Binary.RuntimeHeadroom
 import FirTalos.Binary.ReadWriteOpsPlaced
 import FirTalos.Binary.RuntimeDecrementBridge
+import FirTalos.Binary.NonAllocatingCoreContract
