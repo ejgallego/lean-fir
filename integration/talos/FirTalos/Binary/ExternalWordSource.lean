@@ -1,0 +1,70 @@
+import Batteries.Tactic.OpenPrivate
+import Fir.Compiler.Coverage
+import FirTalos.Binary.ExternalWordFresh
+import FirTalos.HostedCacheABI
+import FirTalos.HostedGeneralExternalCall
+
+/-!
+# Source origin of external import keys
+
+Successful compilation preserves the imports of the original module.
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Binary.ExternalWords
+
+open Lean (Name)
+open Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete
+
+open private lowerExternalImport lower_success_externalImports from FirTalos.HostedCacheABI
+open private filterMapM_source_of_mem findDecl_of_nameUnique_mem from FirTalos.HostedBackend
+
+/-- Each external row in a successfully compiled accepted artifact is emitted
+from a source external declaration with the same key. -/
+theorem sourceExternal_of_key {mod : Spec.Module} {entry : Name}
+    {entries : Array Name} {art : BinaryArtifact}
+    (accepted : Accepted mod entry)
+    (compiled : compileBinaryArtifact mod.program entries = .ok art)
+    {imp : Fir.Wasm.Import} {n : Name}
+    (mem : imp ∈ art.source.imports) (key : imp.key = .external n) :
+    ∃ d attr, mod.program.findDecl? n = some d ∧ d.value = .extern attr ∧
+      Fir.Wasm.externalImport d = .ok imp := by
+  have lower := compileBinaryArtifact_source compiled
+  obtain ⟨raw, rawLower, importsEq, _, _, _, _⟩ :=
+    Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lower
+  obtain ⟨externalImports, externalMap, importShape⟩ :=
+    lower_success_externalImports rawLower
+  have externalMapList :
+      mod.program.decls.toList.filterMapM lowerExternalImport = .ok externalImports.toList := by
+    rw [← Array.toList_filterMapM, externalMap]
+    rfl
+  have namesUnique := Fir.Compiler.Coverage.accepted_program_names_unique accepted
+  rw [importsEq, importShape] at mem
+  rcases Array.mem_append.mp mem with runtimeMem | externalMem
+  · obtain ⟨i, hIdx, at_⟩ := Array.mem_iff_getElem.mp runtimeMem
+    rw [Array.getElem_mapIdx hIdx] at at_
+    have keyEq := key
+    rw [← at_] at keyEq
+    simp [Fir.Wasm.runtimeImport] at keyEq
+  · obtain ⟨d, dMem, loweredImport⟩ :=
+      filterMapM_source_of_mem externalMapList (by simpa using externalMem)
+    cases value : d.value with
+    | code body =>
+        simp [lowerExternalImport, value] at loweredImport
+    | extern attr =>
+        have emitted : Fir.Wasm.externalImport d = .ok imp := by
+          simp only [value, lowerExternalImport] at loweredImport
+          cases result : Fir.Wasm.externalImport d with
+          | error error => simp [result] at loweredImport
+          | ok out => simpa [result] using loweredImport
+        have dName : d.name = n := by
+          have names := (Fir.Wasm.externalImport_names emitted).1
+          rw [names] at key
+          injection key with same
+        exact ⟨d, attr,
+          findDecl_of_nameUnique_mem namesUnique (Array.mem_toList_iff.mp dMem) dName,
+          value, emitted⟩
+
+end FirTalos.Binary.ExternalWords
