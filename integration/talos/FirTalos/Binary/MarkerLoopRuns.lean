@@ -28,7 +28,7 @@ open private rewriteInstructions rewriteInstruction restartInstructions freshLoo
 section
 variable {sm : Fir.Wasm.Module} {f g : Function} {self : Nat} {shapes : Array (Array AbiKind)} {inits : Wasm.Program}
 
-theorem owned_loop (name : f.name = markPersistentName) (vars : g.params.toList ++ g.locals.toList = names)
+theorem owned_loop (name : f.name = markPersistentName) (vars : Vars g)
     (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
     (again : ∀ d, FirTalos.instructions sm g (ctx f d) (restartInstructions f (freshLoopLabel f)) = .ok (restart inits d))
     {body : List Instruction} (emitted : ownedBody shapes = .ok body) (d : Nat) :
@@ -42,7 +42,7 @@ theorem owned_loop (name : f.name = markPersistentName) (vars : g.params.toList 
     have slots (loop : FVarId) (labels : FirTalos.LabelContext) :
         FirTalos.instructions sm g labels (rwr f (markSlots loop)) = .ok (slotsProgram self) := by
       rw [slots_same]
-      exact slots_adapted loop (vars ▸ address_at) (vars ▸ count_at) (vars ▸ cursor_at) (vars ▸ index_at) call labels
+      exact slots_adapted loop ((vars _).trans address_at) ((vars _).trans count_at) ((vars _).trans cursor_at) ((vars _).trans index_at) call labels
     have closures := shapes_loop (sm := sm) (g := g) (self := self) name vars call again shapes.size 0 rfl shaped (d + 2)
     have test (code : UInt32) (labels : FirTalos.LabelContext) :
         FirTalos.instructions sm g labels ([.localGet kindLocal] ++ equalsConst .uint32 code) =
@@ -69,7 +69,7 @@ theorem owned_loop (name : f.name = markPersistentName) (vars : g.params.toList 
     exact adapt_branch (plain _) (test _ _) (slots _ _)
       (adapt_branch (plain _) (test _ _) closures (adapt_branch (plain _) (test _ _) (arrays _) ret_adapted))
 
-theorem live_loop (name : f.name = markPersistentName) (vars : g.params.toList ++ g.locals.toList = names)
+theorem live_loop (name : f.name = markPersistentName) (vars : Vars g)
     (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
     (again : ∀ d, FirTalos.instructions sm g (ctx f d) (restartInstructions f (freshLoopLabel f)) = .ok (restart inits d))
     {body : List Instruction} (emitted : liveBody shapes = .ok body) (d : Nat) :
@@ -81,7 +81,7 @@ theorem live_loop (name : f.name = markPersistentName) (vars : g.params.toList +
     simp only [owned, Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at emitted
     subst emitted
     refine adapt_branch (a := [.localGet 2, .const persistentFlag, .and, .const persistentFlag, .eq]) ?_ ?_ ret_adapted
-      (adapt_append ?_ (update_adapted vars _) (owned_loop (self := self) name vars call again owned (d + 1)))
+      (adapt_append ?_ (update_vars vars _) (owned_loop (self := self) name vars call again owned (d + 1)))
     · simp only [equalsConst, List.cons_append, List.nil_append]
       plain_list
     · simp only [equalsConst, List.cons_append, List.nil_append, FirTalos.instructions, FirTalos.instruction, vars,
@@ -89,22 +89,34 @@ theorem live_loop (name : f.name = markPersistentName) (vars : g.params.toList +
     · simp only [requireTrue, equalsConst, List.cons_append, List.nil_append]
       plain_list
 
-/-- The function of the binary, up to the code for a dead object and what follows the loop. -/
-theorem mark_loop {tf : Wasm.Function} (emitted : markPersistentFunction shapes = .ok f)
-    (tail : containsDirectSelfTailCall f f.body = true)
-    (adapted : FirTalos.function sm (TailCall.rewriteFunction f).1 = .ok tf)
+/-- The function of the binary, up to the code for a dead object and what follows the loop. The last pass runs on a copy `h`
+of the marker whose locals can have other kinds. -/
+theorem mark_loop_kinds {tf : Wasm.Function} {h : Function} (emitted : markPersistentFunction shapes = .ok f)
+    (sameName : h.name = f.name) (sameParams : h.params = f.params) (sameBody : h.body = f.body)
+    (sameLocals : h.locals.toList.map (·.1) = f.locals.toList.map (·.1))
+    (tail : containsDirectSelfTailCall h h.body = true)
+    (adapted : FirTalos.function sm (TailCall.rewriteFunction h).1 = .ok tf)
     (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self) :
-    ∃ dead extra, tf.body = .loop 0 0 (markLoop self (wasmLocalInits f) shapes.toList dead ++ extra) ::
-      FirTalos.functionTerminal sm (TailCall.rewriteFunction f).1 := by
+    ∃ dead extra, tf.body = .loop 0 0 (markLoop self (wasmLocalInits h) shapes.toList dead ++ extra) ::
+      FirTalos.functionTerminal sm (TailCall.rewriteFunction h).1 := by
   obtain ⟨aligned, alignedOk, source, vars, params, _⟩ := emitted_shape emitted
-  have name := emitted_name emitted
+  have name : h.name = markPersistentName := sameName.trans (emitted_name emitted)
+  have first : (h.params.toList ++ h.locals.toList).map (·.1) = names.map (·.1) := by
+    rw [← vars, List.map_append, List.map_append, sameParams, sameLocals]
+  have hvars : Vars h := findFVar_congr _ _ first
+  have nodup : ((h.params ++ h.locals).toList.map (·.1.name)).Nodup := by
+    have := congrArg (List.map (·.name)) first
+    rw [List.map_map, List.map_map] at this
+    rw [Array.toList_append, show List.map (fun x : FVarId × AbiKind => x.1.name) (h.params.toList ++ h.locals.toList) =
+      List.map (fun x : FVarId × AbiKind => x.1.name) names from this]
+    exact names_nodup
   obtain ⟨extraSource, eq⟩ := rewritten_body tail
   rw [eq] at adapted ⊢
-  generalize gdef : ({ f with body := [.loop (freshLoopLabel f) (rwr f f.body ++ extraSource)] } : Function) = g at adapted ⊢
-  have gvars : g.params.toList ++ g.locals.toList = names := by rw [← gdef]; exact vars
-  have again := fun d => restart_adapted (sm := sm) (g := g) vars params (by rw [← gdef]) (by rw [← gdef]) d
+  generalize gdef : ({ h with body := [.loop (freshLoopLabel h) (rwr h h.body ++ extraSource)] } : Function) = g at adapted ⊢
+  have gvars : Vars g := by rw [← gdef]; exact hvars
+  have again := fun d => restart_adapted (sm := sm) (g := g) nodup (sameParams ▸ params) (by rw [← gdef]) (by rw [← gdef]) d
   obtain ⟨body, bodyOk, whole⟩ := FirTalos.Correctness.function_preserves_body adapted
-  rw [show g.body = [.loop (freshLoopLabel f) (rwr f f.body ++ extraSource)] by rw [← gdef]] at bodyOk
+  rw [show g.body = [.loop (freshLoopLabel h) (rwr h h.body ++ extraSource)] by rw [← gdef]] at bodyOk
   obtain ⟨inner, innerOk, rfl⟩ := loop_inv bodyOk
   obtain ⟨main, extra, mainOk, _, rfl⟩ := append_inv innerOk
   unfold alignedBody at alignedOk
@@ -114,7 +126,7 @@ theorem mark_loop {tf : Wasm.Function} (emitted : markPersistentFunction shapes 
     simp only [lived, Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at alignedOk
     subst alignedOk
     have liveOk := live_loop (sm := sm) (self := self) name gvars call again lived 3
-    rw [source, outer] at mainOk
+    rw [sameBody, source, outer] at mainOk
     obtain ⟨p1, r1, p2, e1, d1, b1, rfl⟩ := inv_branch (by plain_list) mainOk
     obtain ⟨p3, r3, p4, e3, d3, b3, rfl⟩ := inv_branch (by plain_list) b1
     obtain ⟨p5, _, e5, b5, rfl⟩ := inv_append (by simp only [trapWhenTrue, List.cons_append, List.nil_append]; plain_list) b3
@@ -131,6 +143,14 @@ theorem mark_loop {tf : Wasm.Function} (emitted : markPersistentFunction shapes 
     subst e1 e3 e5 e6 e9
     rw [whole]
     rfl
+
+theorem mark_loop {tf : Wasm.Function} (emitted : markPersistentFunction shapes = .ok f)
+    (tail : containsDirectSelfTailCall f f.body = true)
+    (adapted : FirTalos.function sm (TailCall.rewriteFunction f).1 = .ok tf)
+    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self) :
+    ∃ dead extra, tf.body = .loop 0 0 (markLoop self (wasmLocalInits f) shapes.toList dead ++ extra) ::
+      FirTalos.functionTerminal sm (TailCall.rewriteFunction f).1 :=
+  mark_loop_kinds emitted rfl rfl rfl rfl tail adapted call
 end
 
 /-! ## Both forms -/

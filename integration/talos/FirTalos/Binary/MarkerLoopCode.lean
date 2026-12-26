@@ -184,8 +184,10 @@ end
 
 /-! ## The restart -/
 
-theorem resets_of_uint32 (f : Function) (params : f.params.size = 1) (ten : f.locals.size = 10)
-    (kinds : ∀ (j : Nat) (fvar : FVarId) (kind : AbiKind), f.locals[j]? = some (fvar, kind) → kind = AbiKind.uint32) : Resets (wasmLocalInits f) := by
+/-- The restart sets locals to zero when each of them is a word, whatever its kind. -/
+theorem resets_of_words (f : Function) (params : f.params.size = 1) (ten : f.locals.size = 10)
+    (kinds : ∀ (j : Nat) (fvar : FVarId) (kind : AbiKind), f.locals[j]? = some (fvar, kind) → wasmZeroValue kind = [.const 0]) :
+    Resets (wasmLocalInits f) := by
   unfold wasmLocalInits
   rw [params]
   have all : ∀ js : List Nat, (∀ j ∈ js, j < 10) → Resets (js.flatMap fun j =>
@@ -202,12 +204,47 @@ theorem resets_of_uint32 (f : Function) (params : f.params.size = 1) (ten : f.lo
       split
       · next fvar kind look =>
         split
-        · cases kinds j fvar kind look
-          show Resets (Wasm.Instruction.const 0 :: .localSet (1 + j) :: _)
+        · rw [kinds j fvar kind look]
           exact .cons j (small j (List.mem_cons_self ..)) rest
         · exact rest
       · exact rest
   exact all _ fun j mem => by rw [← ten]; exact List.mem_range.mp mem
+
+theorem resets_of_uint32 (f : Function) (params : f.params.size = 1) (ten : f.locals.size = 10)
+    (kinds : ∀ (j : Nat) (fvar : FVarId) (kind : AbiKind), f.locals[j]? = some (fvar, kind) → kind = AbiKind.uint32) : Resets (wasmLocalInits f) :=
+  resets_of_words f params ten fun j fvar kind look => by cases kinds j fvar kind look; rfl
+
+/-- The function has the variables of the marker at their places. Their kinds do not matter. -/
+abbrev Vars (g : Function) : Prop :=
+  ∀ x, FirTalos.findFVar? (g.params.toList ++ g.locals.toList) x = FirTalos.findFVar? names x
+
+theorem Vars.of_eq {g : Function} (vars : g.params.toList ++ g.locals.toList = names) : Vars g := fun _ => by rw [vars]
+
+theorem findFVar_congr {α β : Type} : ∀ (xs : List (FVarId × α)) (ys : List (FVarId × β)), xs.map (·.1) = ys.map (·.1) →
+    ∀ x, FirTalos.findFVar? xs x = FirTalos.findFVar? ys x
+  | [], [], _, _ => rfl
+  | [], _ :: _, eq, _ => by cases eq
+  | _ :: _, [], eq, _ => by cases eq
+  | (a, _) :: xs, (b, _) :: ys, eq, x => by
+    simp only [List.map_cons, List.cons.injEq] at eq
+    obtain ⟨rfl, rest⟩ := eq
+    simp only [FirTalos.findFVar?, findFVar_congr xs ys rest x]
+
+/-- The reading of the code that the marker's locals have a part in, for any kinds. -/
+theorem update_vars {sm : Fir.Wasm.Module} {g : Function} (vars : Vars g) (labels : FirTalos.LabelContext) :
+    FirTalos.instructions sm g labels (requireTrue ([.localGet flagsLocal] ++ equalsConst .uint32 liveFlag) ++
+      [.localGet addressLocal, .i32Load .uint32 (u32 headerKindOffset), .localSet kindLocal,
+        .localGet addressLocal, .i32Load .uint32 (u32 headerAux1Offset), .localSet countLocal,
+        .localGet addressLocal, .i32Load .uint32 (u32 headerAux2Offset), .localSet captureCountLocal,
+        .localGet addressLocal, .i32Load .uint32 (u32 headerAux3Offset), .localSet descriptorLocal,
+        .localGet addressLocal, .i32Const .uint32 (liveFlag + persistentFlag),
+        .i32Store .uint32 (u32 headerFlagsOffset),
+        .localGet addressLocal, .i32Const .uint32 0, .i32Store .uint32 (u32 headerRefCountOffset)]) =
+      .ok updateProgram := by
+  simp only [requireTrue, equalsConst, List.cons_append, List.nil_append, FirTalos.instructions,
+    FirTalos.instruction, vars, flags_at, address_at, kind_at, count_at, captures_at, shape_at, Bind.bind,
+    Except.bind, pure, Except.pure]
+  rfl
 
 theorem names_nodup : (names.map (·.1.name)).Nodup := by decide
 
@@ -215,11 +252,9 @@ section
 variable {sm : Fir.Wasm.Module} {f g : Function} {self : Nat} {shapes : Array (Array AbiKind)}
 
 /-- The restart, read in the labels at depth `d`. -/
-theorem restart_adapted (vars : f.params.toList ++ f.locals.toList = names) (params : f.params.size = 1)
+theorem restart_adapted (nodup : ((f.params ++ f.locals).toList.map (·.1.name)).Nodup) (params : f.params.size = 1)
     (sameParams : g.params = f.params) (sameLocals : g.locals = f.locals) (d : Nat) :
     FirTalos.instructions sm g (ctx f d) (restartInstructions f (freshLoopLabel f)) = .ok (restart (wasmLocalInits f) d) := by
-  have nodup : ((f.params ++ f.locals).toList.map (·.1.name)).Nodup := by
-    rw [Array.toList_append, vars]; exact names_nodup
   have fresh : LabelFreshIn (freshLoopLabel f) (List.replicate d none) := fun c mem => by
     cases (List.eq_of_mem_replicate mem)
   have main := instructions_restartInstructions sm f (List.replicate d none) (freshLoopLabel f) nodup fresh
@@ -228,7 +263,7 @@ theorem restart_adapted (vars : f.params.toList ++ f.locals.toList = names) (par
 
 /-! ## The code around the captures -/
 
-theorem shapes_loop (name : f.name = markPersistentName) (vars : g.params.toList ++ g.locals.toList = names)
+theorem shapes_loop (name : f.name = markPersistentName) (vars : Vars g)
     (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self) {inits : Wasm.Program}
     (again : ∀ d, FirTalos.instructions sm g (ctx f d) (restartInstructions f (freshLoopLabel f)) = .ok (restart inits d))
     (n i : Nat) (left : shapes.size - i = n) {body : List Instruction}
@@ -255,7 +290,7 @@ theorem shapes_loop (name : f.name = markPersistentName) (vars : g.params.toList
           simp only [more, pure, Except.pure, Except.ok.injEq] at emitted
           subst emitted
           have tail := ih (i + 1) (by omega) more (d + 1)
-          have fieldsOk := captures_loop (sm := sm) (g := g) (self := self) name (vars ▸ address_at) call again (d + 2)
+          have fieldsOk := captures_loop (sm := sm) (g := g) (self := self) name ((vars _).trans address_at) call again (d + 2)
             shapes[i].toList 0
           rw [List.drop_eq_getElem_cons (by simpa using lt), shapeLoop]
           have code : rwr f ([.localGet descriptorLocal] ++ equalsConst .uint32 (u32 i) ++
