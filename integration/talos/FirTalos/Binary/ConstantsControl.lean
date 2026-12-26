@@ -277,8 +277,9 @@ scalarConst given 85: 0 reports, values=[i32 85], caches=[scalarConst=85], heap 
 
 /-! ## The premises as one check -/
 
-/-- The premises of the contract theorem for this program and each of its entries, as one evaluation: acceptance and
-`notGround` per entry, `noGround`, and `ops` and `unchanged` for the binary that the compiler gives. -/
+/-- Check ownership for each entry, exclude ground declarations from the
+cache slots, and check operations and decrement specialization on the
+actual binary. Ground exports without slots are allowed. -/
 def premisesHold : Bool :=
   entries.toList.all (fun e => (Spec.checkTier1Ownership .bits32 mod e).isOk) &&
   (cachedDeclarationNames mod.program).toList.all (fun n =>

@@ -35,8 +35,11 @@ Remote `origin/main` remains at `807f59ae0`.
 
 Astra and Claude repaired the [cached-export operation order](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md).
 The validator checks exact operation membership and the assigned import
-indices. Claude owns the live closure guard in `Hosting.lean` and its call
-sites. Exclusive closure recycling remains under design review.
+indices. The [strict closure guard](../bugs/FIR-BUG-wasm-none-closure-matches-guard-and-globals.md)
+landed at `d5671a6c3`. A test requires a live closure. A projection reads
+the current application, whose captures survive a transfer. Stale globals
+and exclusive recycling remain open. Claude is designing ownership rules
+for `pap` and `fvar`, which the current Tier 1 checker rejects.
 
 `HostedSteps.validated_route_of_binary` proves routing success and symbolic
 validation from `compileBinaryArtifact`, including modules with cached
@@ -106,13 +109,22 @@ helper laws and installation. The linked control in
 returns 42 with an empty cache and with a supplied lazy slot of 85,
 preserving both cache states without heap growth.
 
-At `fb6733159`, `binaryMeetsContract_words_of_bounds` allows helper proofs
+At `f3f59a632`, `binaryMeetsContract_words_of_bounds` allows helper proofs
 to use the range of an eight- or sixteen-bit argument. The source binding
 and concrete value relation establish this range. `ValidGuard.binary_iff`
 transports both directions of the headroom condition, so the final theorem
 uses the ordinary scalar target. The widening control exercises inputs 0
 and 255 and checks that the guard rejects 256. The implementation and
 installation premises still need concrete helper proofs.
+
+The intermediate host can also restrict a call to arguments explained by
+a live source heap. `live_of_return` recovers that evidence from the actual
+pre-call memory and decoded argument lanes. In
+`binaryMeetsContract_constants_words_via` the host uses this restriction
+or a scalar range guard, while headroom uses the public oracle. Astra is
+checking the live reads needed for `Array.size` and natural comparisons.
+The live argument theorem alone does not prove a linked array or numeric
+helper correct.
 
 ## Simple ground entries
 
