@@ -990,17 +990,19 @@ def bad : Decl := fn `bad #[own p,own q] (.return p)
 #guard result (Module.ofProgram ⟨#[self true,bad]⟩) `self == "outstanding shares"
 #guard result (Module.ofProgram ⟨#[first,make,twice true,bad]⟩) `twice == "outstanding shares"
 
-/-- An import with an erased parameter may be called. Once a value is
-applied it could be the target of a closure, which the entry of an import
-does not cover. -/
+/-- An import with an erased parameter may be called, also when values are
+applied: no closure has an import as its target. -/
 def erasing : Decl :=
   {fn `erasing #[⟨k,`k,LCNF.ImpureType.erased,false⟩,own xs] (.return xs) with value := .extern ⟨[]⟩}
 def viaImport (applied : Bool) : Decl := fn `viaImport #[own f,own xs]
   (.let ⟨k,`k,LCNF.ImpureType.erased,.erased⟩ (bind r (.fap `erasing #[.fvar k,.fvar xs])
     (if applied then bind v (.fvar f #[.fvar r]) (.return v) else dec f (.return r))))
 #guard result (Module.ofProgram ⟨#[erasing,viaImport false]⟩) `viaImport == "ok"
-#guard result (Module.ofProgram ⟨#[erasing,viaImport true]⟩) `viaImport ==
-  "erased parameter of a closure target"
+#guard result (Module.ofProgram ⟨#[erasing,viaImport true]⟩) `viaImport == "ok"
+/-- A closure over the import itself is rejected. Lean captures a wrapper. -/
+def overImport : Decl := fn `overImport #[own xs]
+  (bind f (.pap `erasing #[]) (bind r (.fvar f #[.erased,.fvar xs]) (.return r)))
+#guard result (Module.ofProgram ⟨#[erasing,overImport]⟩) `overImport == "module"
 
 /-- A scalar is applied. The module check rejects it already, and so does
 the body check on its own. -/

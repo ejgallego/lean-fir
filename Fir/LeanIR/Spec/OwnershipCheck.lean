@@ -1331,8 +1331,7 @@ def closureNames (m : Module) (first : Bool) (seeds : List Name) : Bool × List 
 
 /-- A declaration body or import for a certificate with closures. When values
 are applied, a closure target is also entered from any binding of its
-parameters. Without applications nothing enters it that way, and an import
-that is only called may have erased parameters. -/
+parameters. Without applications nothing enters it that way. -/
 def GoodClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) : Prop :=
   ∀ d t, m.program.findDecl? f = some d → ImpureType.ofExpr? d.type = some t →
     (d.params.isEmpty = true → ConstantBody m f) ∧
@@ -1343,7 +1342,7 @@ def GoodClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) (f
 
 private theorem boxed_nonempty {d : Decl} (abi : boxedABI d = true) : d.params.isEmpty = false := by
   simp only [boxedABI,Bool.and_eq_true] at abi
-  simpa using abi.1.1.1
+  simpa using abi.1.1.1.1
 
 private theorem borrowed_plain {d : Decl} (ne : d.params.isEmpty = false)
     (all : d.params.toList.all (·.borrow) = true) : boxedABI d = false := by
@@ -1358,16 +1357,10 @@ private theorem borrowed_plain {d : Decl} (ne : d.params.isEmpty = false)
       have kept := owned p (by simp [e])
       simp [kept] at lent
 
-/-- No parameter of an import that a closure can name is erased or void. -/
-def keptParams (d : Decl) : Bool :=
-  d.params.toList.all fun p => (ImpureType.ofExpr? p.type).all fun u => !(u == .erased || u == .void)
-
-private theorem keptParams_sound {d : Decl} (kept : keptParams d = true) :
-    ∀ p ∈ d.params.toList, ∀ u, ImpureType.ofExpr? p.type = some u →
-      (u == .erased || u == .void) = false := by
-  intro p mem u ty
-  have h := List.all_eq_true.mp kept p mem
-  simpa [ty] using h
+/-- An import is no closure target. -/
+private theorem import_plain {d : Decl} {attr : ExternAttrData} (kind : d.value = .extern attr) :
+    boxedABI d = false := by
+  simp [boxedABI,kind]
 
 def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) :
     CheckResult (GoodClosures app a m names f) := do
@@ -1417,8 +1410,6 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
     let leaf ← require (isPanicCore f attr = false) "panicCore"
     let value ← require ((t == .erased || t == .void) = false) "void import"
     let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
-    let kept ← require (app = true → boxedABI d = true → (m.metaOf f).boxedABI = true →
-      keptParams d = true) "erased parameter of a closure target"
     return ⟨by
       intro d' t' found' ty'
       rw [found] at found'; cases found'
@@ -1426,8 +1417,7 @@ def checkDeclClosures (wide app : Bool) (a : WordSize) (m : Module) (names : Lis
       refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
       intro R _
       exact ⟨foreign found reg.down ne.down ty kind unique.down leaf.down value.down mode.down,
-        fun on abi flag => foreignBoxed found reg.down ne.down ty kind unique.down leaf.down
-          value.down mode.down (keptParams_sound (kept.down on abi flag)) (boxedABI_owned abi)⟩⟩
+        fun _ abi => by rw [import_plain kind] at abi; contradiction⟩⟩
 
 def checkAllClosures (wide app : Bool) (a : WordSize) (m : Module) (names : List Name) :
     (fs : List Name) → CheckResult (∀ f ∈ fs, GoodClosures app a m names f)

@@ -177,23 +177,6 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     rw [reply] at e
     cases e; exact cont v out (by simpa [ne] using host_type host reply)
 
-/-- An import as a closure target. Without an erased parameter a binding
-passes the arguments themselves, so the request is the one of `foreign`. -/
-theorem foreignBoxed {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
-    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
-    (ty : ImpureType.ofExpr? d.type = some t) (kind : d.value = .extern attr)
-    (unique : (d.params.toList.map (·.fvarId)).Nodup)
-    (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
-    (mode : (m.metaOf f).resultMode = .owned)
-    (kept : ∀ p ∈ d.params.toList, ∀ u, ImpureType.ofExpr? p.type = some u →
-      (u == .erased || u == .void) = false)
-    (owned : ∀ p ∈ d.params.toList, p.borrow = false) :
-    EntersBoxed R m f d.params t :=
-  fun stack cont xs rt _ bind =>
-    foreign found reg ne ty kind unique leaf value mode stack cont xs rt
-      (bindParams_inputs kept bind) (by
-        rw [actuals_owned _ _ _ owned]; exact stack.loans)
-
 /-- The callee never relies on a moved argument to sponsor a loan. -/
 def held (Γ : Context) (ps : List Param) (xs : List Arg) : Bool :=
   (ps.zip xs).all fun (p,x) => !p.borrow ||

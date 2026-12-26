@@ -6,8 +6,11 @@ namespace Fir.LeanIR.Spec
 
 open Lean Lean.Compiler
 
+/-- The declaration can be the target of a closure. An import cannot: Lean
+always captures its `_boxed` declaration, which has a body. -/
 def boxedABI (d : Decl) : Bool :=
-  !d.params.isEmpty && d.params.size < 65536 &&
+  !d.params.isEmpty && (match d.value with | .code _ => true | .extern _ => false) &&
+  d.params.size < 65536 &&
   d.params.all (fun p => !p.borrow && (ImpureType.ofExpr? p.type).any (·.isObjectField)) &&
   (ImpureType.ofExpr? d.type).any (·.isObjectField)
 
