@@ -1,6 +1,8 @@
 import FirTalos.Binary.RoutedFront
 import FirTalos.Binary.CompiledEntry
 import FirTalos.Binary.HelperExports
+import FirTalos.Binary.AllocOpsPlaced
+import FirTalos.Binary.CachePlaced
 
 /-!
 # The layout of the linker over the routed module
@@ -309,3 +311,166 @@ theorem prepared_rows {m R : M} {names : Array Name}
   exact FirTalos.Binary.CompiledEntry.binaryName_not_helper y
 
 end FirTalos.Routed
+
+namespace FirTalos.Linker
+
+open Lean Fir.Compiler.Contract Fir.Wasm.Emit Fir.Wasm.Symbol
+open Fir.Wasm (CallTarget Function Instruction RuntimeOp AbiKind validateModule)
+open FirTalos.Linking (RuntimeOnly)
+open private availableCallSiteRewrites applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open FirTalos.Binary
+open private compiled_plan getTag_first getTag_mem_of_target clean_before_tail clean_before_specialize
+  from FirTalos.Binary.GetTagPlacement
+
+/-! ### The layout and the tag callers over the routed prepared module -/
+
+variable {p : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact} {R : Mod}
+
+/-- **The layout of the linker over the routed prepared module.** This is `layout_of_runtime_shape`
+with `R` as the source and no premise on lazy constants. `unchanged` is the premise of the end
+theorem, on the functions of the prepared module. -/
+theorem routed_layout {d : ResidentPanicReport.Descriptor} {pMod s : Mod} {c : Code} {ρ : Nat → Nat}
+    (ok : compileBinaryArtifact p entries = .ok art) (rt : RuntimeOnly art.source)
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
+    (install : ResidentPanicReport.installFunctions { capacity := floorReportBytes }
+      (BinaryNames.prepare art.source) = .ok (pMod, d))
+    (front : Front (artifactFrontPolicy art entries) pMod s)
+    (shape : ∀ f ∈ s.functions, Free f.name →
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧
+      ((∃ g ∈ art.linked.functions, g.name = f.name) → ∃ g ∈ art.linked.functions, Placed c ρ f g))
+    (unchanged : ∀ f ∈ (BinaryNames.prepare art.source).functions,
+      ResidentRelease.specializeCheckedDecrementFunction f = f)
+    (falls : ∀ op, (∃ i ∈ (BinaryNames.prepare art.source).imports, i.key = .runtime op) →
+      Falls (c (.runtime op)) ∧ c (.runtime op) ≠ []) :
+    Layout R art.linked c ρ := by
+  obtain ⟨m, low, valid, _⟩ := Renaming.compiled_separate ok
+  cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
+  obtain ⟨pMod', d', _, Rp, install', _, routedOf, sub, imps, _⟩ := compiled_routed ok rt routed
+  cases Except.ok.inj (install.symm.trans install')
+  have rows := Routed.prepared_rows routed
+  have rtR : RuntimeOnly R := rows.runtimeOnly (prepare_runtimeOnly rt)
+  have rtRp : RuntimeOnly Rp := fun i h => rtR i (imps ▸ h)
+  obtain ⟨Rp', routedOf', through⟩ := front.routed_unchanged
+  cases routedOf.unique routedOf'
+  have step (f : Fn) (mem : f ∈ R.functions) :
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧
+      ((∃ g ∈ art.linked.functions, g.name = f.name) →
+        ∃ g ∈ art.linked.functions, Placed c ρ f g) := by
+    obtain ⟨g, atG, k⟩ := through f (sub f mem)
+      (rows.stable valid (fun _ h => Stability.prepared_stable_of_runtimeOnly low rt h) f mem)
+      (by
+        rw [Binary.RuntimeDecrementBridge.refineFunctionLocals_eq_self_of_no_refinement _
+          (Binary.RuntimeDecrementBridge.availableCallSiteRewrites_no_refinement_of_runtimeOnly rtRp _)]
+        exact rows.unchanged unchanged f mem)
+    obtain ⟨stays, kept⟩ := shape g atG (by rw [k.name]; exact rows.free f mem)
+    rw [k.name] at stays kept
+    refine ⟨stays, fun found => ?_⟩
+    obtain ⟨h, atH, placed⟩ := kept found
+    exact ⟨h, atH, placed.afterKeep k⟩
+  refine ⟨fun f mem => (step f mem).2, fun f mem => (step f mem).1,
+    rows.emitted fun _ mem => Stability.prepared_emitted low mem,
+    ?_, (CompilerImports.compileBinaryArtifact_success_has_closed_encoded_module _ _ _ ok).1⟩
+  intro t k idx lt
+  obtain ⟨op, rfl, i, imem, key⟩ := callIndex_lt_imports_of_runtimeOnly rtR idx lt
+  exact falls op ⟨i, rows.ext.imports ▸ imem, key⟩
+
+/-- **The callers of the tag reader in the routed prepared module have their scratch locals
+apart.** This is `getTagCallersClean_of_compiled` with `R` as the module and no premise on lazy
+constants. -/
+theorem getTagCallersClean_routed (ok : compileBinaryArtifact p entries = .ok art) (rt : RuntimeOnly art.source)
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R) :
+    GetTagCallersClean R := by
+  obtain ⟨m, low, validPrep, _⟩ := Renaming.compiled_separate ok
+  cases Except.ok.inj ((compileBinaryArtifact_source ok).symm.trans low)
+  obtain ⟨pMod, d, s, out, install, front, plan⟩ := compiled_plan ok
+  obtain ⟨pMod', d', _, Rp, install', _, routedOf, sub, imps, _⟩ := compiled_routed ok rt routed
+  cases Except.ok.inj (install.symm.trans install')
+  have rows := Routed.prepared_rows routed
+  have rtR : RuntimeOnly R := rows.runtimeOnly (prepare_runtimeOnly rt)
+  have rtRp : RuntimeOnly Rp := fun i h => rtR i (imps ▸ h)
+  obtain ⟨Rp', routedOf', general⟩ := front.routed_general
+  cases routedOf.unique routedOf'
+  obtain ⟨before, choice, incl, _⟩ := general R rtR sub
+  obtain ⟨_, _, _, valid⟩ := front
+  intro f mem calls
+  have has : .getTag ∈ (BinaryNames.prepare art.source).runtimeOperations := by
+    cases rows.kind f mem with
+    | base m0 => exact getTag_mem_of_target validPrep m0 calls
+    | load name slot kind e body =>
+      rw [body] at calls
+      simp [CachedExport.loadBody, targets, targetsOne] at calls
+    | evaluator f0 m0 y _ eq =>
+      rw [eq] at calls
+      exact getTag_mem_of_target validPrep m0 calls
+  obtain ⟨rest, first⟩ := getTag_first (art := art) entries has
+  rw [first] at plan
+  have clean : GetTagCallersClean before :=
+    fun g atG hit => getTagCallersClean_of_plan valid plan g (incl g atG) hit
+  have base := clean_before_tail choice clean
+  rw [Binary.RuntimeDecrementBridge.frontUserBase_of_runtimeOnly rtRp] at base
+  split at base
+  · exact clean_before_specialize base f mem calls
+  · exact base f mem calls
+
+open FirTalos.Binary.HelperStays FirTalos.Binary.NonAllocatingCoreContract
+
+/-- The renaming to binary names keeps the kind of each imported operation. -/
+theorem prepared_ops {m : Mod}
+    (h : ∀ i ∈ m.imports, ∃ op, i.key = .runtime op ∧
+      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) :
+    ∀ i ∈ (BinaryNames.prepare m).imports, ∃ op, i.key = .runtime op ∧
+      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op) := by
+  rw [Renaming.prepare_eq, Renaming.renMod_eq]
+  intro i mem
+  obtain ⟨j, memJ, rfl⟩ := Array.mem_map.mp mem
+  obtain ⟨op, key, one⟩ := h j memJ
+  refine ⟨Renaming.renOp (BinaryNames.reference m) op, by rw [Renaming.renImport_key, key], ?_⟩
+  rcases one with (non | direct | ⟨fn, ar, fixed, fields, result, rfl⟩) | ⟨n, k, rfl⟩
+  · rw [show Renaming.renOp (BinaryNames.reference m) op = op from nonAllocating_operation_fixed _ non]
+    exact .inl (.inl non)
+  · left; right; left
+    rcases direct with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> first
+      | exact .inl ⟨_, _, _, rfl⟩
+      | exact .inr (.inl ⟨_, _, rfl⟩)
+      | exact .inr (.inr ⟨_, _, rfl⟩)
+  · exact .inl (.inr (.inr ⟨_, _, _, _, _, rfl⟩))
+  · exact .inr ⟨_, _, rfl⟩
+
+/-- **The layout over the routed prepared module, from the fields of `CoreCachePlaced`**: the
+core operations fall by `falls`, the cache operations by `caches`. -/
+theorem routed_layout_ops {d : ResidentPanicReport.Descriptor} {pMod s : Mod} {c : Code} {ρ : Nat → Nat}
+    (ok : compileBinaryArtifact p entries = .ok art)
+    (ops : ∀ i ∈ art.source.imports, ∃ op, i.key = .runtime op ∧
+      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R)
+    (install : ResidentPanicReport.installFunctions { capacity := floorReportBytes }
+      (BinaryNames.prepare art.source) = .ok (pMod, d))
+    (front : Front (artifactFrontPolicy art entries) pMod s)
+    (shape : ∀ f ∈ s.functions, Free f.name →
+      c (.declaration f.name) = [.call (.declaration f.name)] ∧
+      ((∃ g ∈ art.linked.functions, g.name = f.name) → ∃ g ∈ art.linked.functions, Placed c ρ f g))
+    (caches : Resolved CacheSets IsCacheSet art.linked c ρ)
+    (falls : ∀ op, NonAllocatingOps op ∨ AllocatingOps op → Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [])
+    (unchanged : ∀ f ∈ (BinaryNames.prepare art.source).functions,
+      ResidentRelease.specializeCheckedDecrementFunction f = f) :
+    Layout R art.linked c ρ := by
+  have rt : RuntimeOnly art.source := fun i hi => let ⟨op, key, _⟩ := ops i hi; ⟨op, key⟩
+  refine routed_layout ok rt routed install front shape unchanged fun op ⟨i, mem, key⟩ => ?_
+  obtain ⟨op', key', kind⟩ := prepared_ops ops i mem
+  rw [key] at key'
+  cases key'
+  rcases kind with core | cache
+  · exact falls op core
+  · rcases caches op cache with same | ⟨f, ⟨_, _, _, _, _, _, _, code⟩, _⟩
+    · rw [same]; exact ⟨by simp [Falls, flows, flowsOne], by simp⟩
+    · rw [code]; exact ⟨by simp [Falls, flows, flowsOne], by simp⟩
+
+/-- The tag callers of the routed prepared module, from the condition on imports. -/
+theorem getTagCallersClean_routed_ops (ok : compileBinaryArtifact p entries = .ok art)
+    (ops : ∀ i ∈ art.source.imports, ∃ op, i.key = .runtime op ∧
+      ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
+    (routed : CachedExport.route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R) :
+    GetTagCallersClean R :=
+  getTagCallersClean_routed ok (fun i hi => let ⟨op, key, _⟩ := ops i hi; ⟨op, key⟩) routed
+
+end FirTalos.Linker
