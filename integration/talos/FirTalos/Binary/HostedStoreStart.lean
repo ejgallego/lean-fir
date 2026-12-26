@@ -582,17 +582,17 @@ theorem binaryInitialStore_globals_transport {art : BinaryArtifact}
     (setter : FrontierSetter art.linked rows k)
     (hData : art.linked.dataSegments = #[])
     (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+    (hGlobals : ∀ i v, T.live i → a₀.globals.globals[i]? = some v →
       ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
-    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
-    ∀ i v, a₀.globals.globals[i]? = some v →
+    (hSep : ∀ i, T.live i → i < a₀.globals.globals.length → T.global i ≠ k) :
+    ∀ i v, T.live i → a₀.globals.globals[i]? = some v →
       (binaryInitialStore (translated art.linked rows) init).globals.globals[T.global i]? = some v := by
-  intro i v hAt
+  intro i v alive hAt
   have hLt : i < a₀.globals.globals.length := (List.getElem?_eq_some_iff.mp hAt).1
   rw [binaryInitialStore_eq_of_blocks d setter hData related]
   simp only [setFrontierStore]
-  rw [List.getElem?_set_ne (Ne.symm (hSep i hLt))]
-  exact hGlobals i v hAt
+  rw [List.getElem?_set_ne (Ne.symm (hSep i alive hLt))]
+  exact hGlobals i v alive hAt
 
 /-! ## 3. Main initial `HostedStoreRel`, `ObserverView`, and `Related` theorems -/
 
@@ -618,11 +618,11 @@ theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
     (hDispatch : a₀.host.closureDispatch = dispatch)
     (hDescriptors : a₀.host.closureDescriptors = descriptors)
     (hNoFailure : a₀.host.failure? = none)
-    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+    (hGlobals : ∀ i v, T.live i → a₀.globals.globals[i]? = some v →
       ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
-    (hDistinct : ∀ i j, i < a₀.globals.globals.length → j < a₀.globals.globals.length →
+    (hDistinct : ∀ i j, T.live i → T.live j → i < a₀.globals.globals.length → j < a₀.globals.globals.length →
       T.global i = T.global j → i = j)
-    (hSep : ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
+    (hSep : ∀ i, T.live i → i < a₀.globals.globals.length → T.global i ≠ k) :
     HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
       init.world dispatch descriptors (ReportImage (translated art.linked rows) observe)
       a₀ (binaryInitialStore (translated art.linked rows) init) := by
@@ -676,11 +676,11 @@ theorem compiled_hostedStoreRel_start {program : Fir.LeanIR.ImpureProgram}
     (hDispatch : a₀.host.closureDispatch = dispatch)
     (hDescriptors : a₀.host.closureDescriptors = descriptors)
     (hNoFailure : a₀.host.failure? = none)
-    (hGlobals : ∀ i v, a₀.globals.globals[i]? = some v →
+    (hGlobals : ∀ i v, T.live i → a₀.globals.globals[i]? = some v →
       ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v)
-    (hDistinct : ∀ i j, i < a₀.globals.globals.length → j < a₀.globals.globals.length →
+    (hDistinct : ∀ i j, T.live i → T.live j → i < a₀.globals.globals.length → j < a₀.globals.globals.length →
       T.global i = T.global j → i = j)
-    (hSep : ∀ k, HeapStart art.linked k → ∀ i, i < a₀.globals.globals.length → T.global i ≠ k) :
+    (hSep : ∀ k, HeapStart art.linked k → ∀ i, T.live i → i < a₀.globals.globals.length → T.global i ≠ k) :
     ∃ k, HeapStart art.linked k ∧
       HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
         init.world dispatch descriptors (ReportImage (translated art.linked rows) observe)

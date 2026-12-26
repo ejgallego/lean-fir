@@ -58,10 +58,10 @@ structure HostedStoreRel (n : Wasm.Module) (T : Table) (start g world0 : Nat)
   pageAlign : a.host.runtime.heap.memory.size % wasmPageBytes = 0
   zeroTail : ZeroTail b
   cap : b.mem.pages ≤ b.memoryCap n 0
-  separate : ∀ i, i < a.globals.globals.length → T.global i ≠ g
-  distinct : ∀ i j, i < a.globals.globals.length → j < a.globals.globals.length →
+  separate : ∀ i, T.live i → i < a.globals.globals.length → T.global i ≠ g
+  distinct : ∀ i j, T.live i → T.live j → i < a.globals.globals.length → j < a.globals.globals.length →
     T.global i = T.global j → i = j
-  globals : ∀ i v, a.globals.globals[i]? = some v → b.globals.globals[T.global i]? = some v
+  globals : ∀ i v, T.live i → a.globals.globals[i]? = some v → b.globals.globals[T.global i]? = some v
   world : a.host.runtime.world = world0
   low : lowInv b.mem.bytes a.host.runtime.trace
   dispatchEq : a.host.closureDispatch = dispatch
@@ -190,9 +190,9 @@ theorem hostedStoreRel_allocating {V : Type} {n : Wasm.Module} {T : Table}
     cap := hCap'
     separate := rel.separate
     distinct := rel.distinct
-    globals := fun i v hAt => by
-      have hOld : b.globals.globals[T.global i]? = some v := rel.globals i v hAt
-      rw [hGOther (T.global i) (rel.separate i (List.getElem?_eq_some_iff.mp hAt).1)]
+    globals := fun i v alive hAt => by
+      have hOld : b.globals.globals[T.global i]? = some v := rel.globals i v alive hAt
+      rw [hGOther (T.global i) (rel.separate i alive (List.getElem?_eq_some_iff.mp hAt).1)]
       exact hOld
     world := rel.world
     low := hLowCongr b.mem.bytes b'.mem.bytes a.host.runtime.trace hReport rel.low
@@ -226,11 +226,11 @@ theorem hostedStoreRel_allocating_observer {n : Wasm.Module} {T : Table}
 theorem hostedStoreRel_globalGet {n : Wasm.Module} {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
-    {a : Store Host} {b : Store Unit} (i : Nat) (v : Value)
+    {a : Store Host} {b : Store Unit} (i : Nat) (v : Value) (alive : T.live i)
     (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
     (hAt : a.globals.globals[i]? = some v) :
     b.globals.globals[T.global i]? = some v :=
-  rel.globals i v hAt
+  rel.globals i v alive hAt
 
 /-- Only a successful write reaches this case. Its old value proves that
 the source global is present, so its image avoids the frontier. -/
@@ -238,7 +238,7 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
     {a : Store Host} {b : Store Unit} (i : Nat) (v : Value)
-    {old} (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    {old} (alive : T.live i) (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
     (found : a.globals.globals[i]? = some old) :
     HostedStoreRel n T start g world0 dispatch descriptors lowInv
       { a with globals := { globals := a.globals.globals.set i v } }
@@ -248,7 +248,7 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
     lists := rel.store.lists
     frontier := by
       show (b.globals.globals.set (T.global i) v)[g]? = _
-      rw [List.getElem?_set_ne (rel.separate i (List.getElem?_eq_some_iff.mp found).1)]
+      rw [List.getElem?_set_ne (rel.separate i alive (List.getElem?_eq_some_iff.mp found).1)]
       exact rel.store.frontier
   }
   startBase := rel.startBase
@@ -260,7 +260,7 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
   cap := rel.cap
   separate := by simpa only [List.length_set] using rel.separate
   distinct := by simpa only [List.length_set] using rel.distinct
-  globals := fun j w hAt => by
+  globals := fun j w alive' hAt => by
     show (b.globals.globals.set (T.global i) v)[T.global j]? = some w
     by_cases hEq : j = i
     · subst hEq
@@ -269,14 +269,14 @@ theorem hostedStoreRel_globalSet {n : Wasm.Module} {T : Table} {start g world0 :
         simpa [List.length_set] using hLt
       rw [List.getElem?_set_self hILtA, Option.some.injEq] at hAt
       subst w
-      have hOldB := rel.globals j a.globals.globals[j] (List.getElem?_eq_getElem hILtA)
+      have hOldB := rel.globals j a.globals.globals[j] alive' (List.getElem?_eq_getElem hILtA)
       have hILtB : T.global j < b.globals.globals.length := (List.getElem?_eq_some_iff.mp hOldB).1
       rw [List.getElem?_set_self hILtB]
     · rw [List.getElem?_set_ne (Ne.symm hEq)] at hAt
-      have hNeT : T.global i ≠ T.global j := fun h => hEq (rel.distinct j i
+      have hNeT : T.global i ≠ T.global j := fun h => hEq (rel.distinct j i alive' alive
         (List.getElem?_eq_some_iff.mp hAt).1 (List.getElem?_eq_some_iff.mp found).1 h.symm)
       rw [List.getElem?_set_ne hNeT]
-      exact rel.globals j w hAt
+      exact rel.globals j w alive' hAt
   world := rel.world
   low := rel.low
   dispatchEq := rel.dispatchEq
@@ -326,10 +326,10 @@ theorem hostedStoreRel_initial {n : Wasm.Module} {T : Table}
         released := [] })
     (hBMem : b.mem = { pages := bPages, bytes := fun _ => 0 })
     (hBFront : b.globals.globals[g]? = some (.i32 (UInt32.ofNat start)))
-    (separate : ∀ i, i < a.globals.globals.length → T.global i ≠ g)
-    (distinct : ∀ i j, i < a.globals.globals.length → j < a.globals.globals.length →
+    (separate : ∀ i, T.live i → i < a.globals.globals.length → T.global i ≠ g)
+    (distinct : ∀ i j, T.live i → T.live j → i < a.globals.globals.length → j < a.globals.globals.length →
       T.global i = T.global j → i = j)
-    (hGlobals : ∀ i v, a.globals.globals[i]? = some v → b.globals.globals[T.global i]? = some v)
+    (hGlobals : ∀ i v, T.live i → a.globals.globals[i]? = some v → b.globals.globals[T.global i]? = some v)
     (hWorld : a.host.runtime.world = world0)
     (hLow : lowInv b.mem.bytes a.host.runtime.trace)
     (hDispatch : a.host.closureDispatch = dispatch)
@@ -448,7 +448,7 @@ theorem hostedStoreRel_nonempty :
   refine ⟨a, b, hostedStoreRel_initial (aPages := 2) (bPages := 2)
     (by decide) (by decide) (by decide) (by decide) (Nat.le_refl 2) (by decide)
     (by simp [b, Wasm.Store.memoryCap])
-    rfl rfl rfl (by simp [a]) (by simp [a]) (fun _ _ h => by simp [a] at h) rfl trivial rfl rfl rfl⟩
+    rfl rfl rfl (by simp [a]) (by simp [a]) (fun _ _ _ h => by simp [a] at h) rfl trivial rfl rfl rfl⟩
 
 /-- The identity map works when the source has one global and the target
 has that global followed by the frontier. The pair remains related after
@@ -489,13 +489,13 @@ theorem hostedStoreRel_reportImage_nonempty (observe : ConcreteExternalEvent →
     refine hostedStoreRel_initial (aPages := 2) (bPages := 2)
       (by decide) (by decide) (by decide) (by decide) (Nat.le_refl 2) (by decide)
       (by simp [b, Wasm.Store.memoryCap]) rfl rfl rfl ?_ ?_ ?_ rfl hRep rfl rfl rfl
-    · intro i hi; change i < 1 at hi; change i ≠ 1; omega
-    · exact fun _ _ _ _ h => h
-    · intro i v h
+    · intro i _ hi; change i < 1 at hi; change i ≠ 1; omega
+    · exact fun _ _ _ _ _ _ h => h
+    · intro i v _ h
       have lt := (List.getElem?_eq_some_iff.mp h).1
       change i < 1 at lt
       have : i = 0 := by omega
       subst i; exact h
-  exact ⟨a, b, rel, rfl, fun v => hostedStoreRel_globalSet 0 v rel (old := .i32 0) rfl⟩
+  exact ⟨a, b, rel, rfl, fun v => hostedStoreRel_globalSet 0 v trivial rel (old := .i32 0) rfl⟩
 
 end FirTalos.Linking

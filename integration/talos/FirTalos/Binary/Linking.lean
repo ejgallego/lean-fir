@@ -38,6 +38,8 @@ structure Table where
   /-- The new index of a function, by its old index. -/
   func : Nat → Nat
   global : Nat → Nat
+  /-- The globals that the linker keeps. It drops the slots of constants that nothing uses. -/
+  live : Nat → Prop := fun _ => True
 
 /-- The linked function has the same locals and then the scratch locals. -/
 structure More (z : Shape) (s t : Locals) : Prop where
@@ -50,8 +52,8 @@ structure More (z : Shape) (s t : Locals) : Prop where
 inductive Plain (T : Table) : Instruction → Instruction → Prop
   | localGet (i : Nat) : Plain T (.localGet i) (.localGet i)
   | localSet (i : Nat) : Plain T (.localSet i) (.localSet i)
-  | globalGet (i : Nat) : Plain T (.globalGet i) (.globalGet (T.global i))
-  | globalSet (i : Nat) : Plain T (.globalSet i) (.globalSet (T.global i))
+  | globalGet (i : Nat) : T.live i → Plain T (.globalGet i) (.globalGet (T.global i))
+  | globalSet (i : Nat) : T.live i → Plain T (.globalSet i) (.globalSet (T.global i))
   | const (n : UInt32) : Plain T (.const n) (.const n)
   | constI64 (n : UInt64) : Plain T (.constI64 n) (.constI64 n)
   | float64 (x : UInt64) : Plain T (.f64Const x) (.f64Const x)
@@ -161,9 +163,9 @@ structure Linked (T : Table) (m n : Module) (env : HostEnv H) (R : Store H → S
   funcs : ∀ k f, T.kept k → m.imports[k]? = none → m.funcs[k - m.imports.length]? = some f →
     ∃ g, n.funcs[T.func k]? = some g ∧ Func T m k f g
   operations : ∀ j k imp c, T.code j k c → m.imports[k]? = some imp → Operation m n env R view full ends (T.shape j) k c
-  globalGet : ∀ {a b} (i : Nat) (v : Value), R a b → a.globals.globals[i]? = some v →
+  globalGet : ∀ {a b} (i : Nat) (v : Value), T.live i → R a b → a.globals.globals[i]? = some v →
     b.globals.globals[T.global i]? = some v
-  globalSet : ∀ {a b} (i : Nat) (v : Value) {old}, R a b → a.globals.globals[i]? = some old →
+  globalSet : ∀ {a b} (i : Nat) (v : Value) {old}, T.live i → R a b → a.globals.globals[i]? = some old →
     R { a with globals := { globals := a.globals.globals.set i v } }
       { b with globals := { globals := b.globals.globals.set (T.global i) v } }
 
@@ -246,15 +248,15 @@ theorem Linked.plain (L : Linked T m n env R view full ends) {i j : Instruction}
         rw [set']; exact ⟨_, _, rfl, stores, more.withValues _⟩
       · cases done
     · cases done
-  | globalGet i =>
+  | globalGet i alive =>
     dsimp only at done ⊢
     split at done
     · next v found =>
       cases done
-      rw [L.globalGet i v stores found, vals]
+      rw [L.globalGet i v alive stores found, vals]
       exact ⟨_, _, rfl, stores, locals.withValues _⟩
     · cases done
-  | globalSet i =>
+  | globalSet i alive =>
     dsimp only at done ⊢
     rw [vals]
     split at done
@@ -262,8 +264,8 @@ theorem Linked.plain (L : Linked T m n env R view full ends) {i j : Instruction}
       split at done
       · next old found =>
         cases done
-        rw [L.globalGet i old stores found]
-        exact ⟨_, _, rfl, L.globalSet i v stores found, locals.withValues _⟩
+        rw [L.globalGet i old alive stores found]
+        exact ⟨_, _, rfl, L.globalSet i v alive stores found, locals.withValues _⟩
       · cases done
     · cases done
   | const | constI64 | float64 => cases done; exact ⟨_, _, rfl, stores, by rw [vals]; exact locals.withValues _⟩

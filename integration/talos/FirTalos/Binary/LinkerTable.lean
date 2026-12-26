@@ -109,6 +109,7 @@ def table (s out : Mod) (c : Code) (ρ : Nat → Nat) : Table where
     | none => 0
     | some f => (out.functions.findIdx? (·.name == f.name)).getD 0
   global := ρ
+  live i := ρ i < out.cacheGlobalKinds.size + out.globals.size
 
 theorem Code.append {T : Table} {m : Wasm.Module} {j : Nat} {p p' q q' : Wasm.Program}
     (a : FirTalos.Linking.Code T m j p p') (b : FirTalos.Linking.Code T m j q q') :
@@ -169,6 +170,7 @@ theorem fits {w : Wasm.Module} (L : Layout s out c ρ) (S : Rows s w) {j : Nat} 
     Fits (table s out c ρ) s out w j c ρ f g where
   imports k := by rw [S.imports, List.getElem?_eq_none_iff]; simp
   global := rfl
+  live _ h := h
   locals v i found := by
     obtain ⟨extra, eq⟩ := P.locals
     refine findFVar_append (extra.map (·.1)) ?_ found
@@ -281,7 +283,8 @@ theorem linked_funcs {w W : Wasm.Module} (L : Layout s out c ρ) (S : Rows s w) 
       simpa [slots, Function.comp_def, abiKind] using this
   · rw [shape]; simp
   · dsimp only
-    refine Code.append (adapted F f.body [] p q (List.Subset.refl _) (L.emitted f (Array.mem_of_getElem? at_)) hp (by rw [← P.body]; exact hq)) ?_
+    refine Code.append (adapted F f.body [] p q (List.Subset.refl _) (L.emitted f (Array.mem_of_getElem? at_))
+      (fun i used => code_globals O.valid mem i (by rw [P.body]; exact used)) hp (by rw [← P.body]; exact hq)) ?_
     rw [terminal_checked S.valid (Array.mem_of_getElem? at_), terminal_checked O.valid mem, P.body,
       terminal_linked fun t mem => L.fine (targets_found f.body [] p hp t mem)]
     unfold terminal
@@ -296,9 +299,9 @@ theorem linked_of_layout {H V : Type} {w W : Wasm.Module} (L : Layout s out c ρ
     {full : Wasm.Store Unit → Prop} {ends : Wasm.Store H → Prop}
     (operations : ∀ j k imp q, (table s out c ρ).code j k q → w.imports[k]? = some imp →
       FirTalos.Linking.Operation w W env R view full ends ((table s out c ρ).shape j) k q)
-    (get : ∀ {a b} (i : Nat) (v : Wasm.Value), R a b → a.globals.globals[i]? = some v →
+    (get : ∀ {a b} (i : Nat) (v : Wasm.Value), (table s out c ρ).live i → R a b → a.globals.globals[i]? = some v →
       b.globals.globals[ρ i]? = some v)
-    (set : ∀ {a b} (i : Nat) (v : Wasm.Value) {old}, R a b → a.globals.globals[i]? = some old →
+    (set : ∀ {a b} (i : Nat) (v : Wasm.Value) {old}, (table s out c ρ).live i → R a b → a.globals.globals[i]? = some old →
       R { a with globals := { globals := a.globals.globals.set i v } }
         { b with globals := { globals := b.globals.globals.set (ρ i) v } }) :
     FirTalos.Linking.Linked (table s out c ρ) w W env R view full ends where

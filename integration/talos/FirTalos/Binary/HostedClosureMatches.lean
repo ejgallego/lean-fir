@@ -137,8 +137,8 @@ structure ClosureGlobalsIdle (T : Table) (g objGlobal remGlobal : Nat)
   objNeFront : objGlobal ≠ g
   remNeFront : remGlobal ≠ g
   objNeRem : objGlobal ≠ remGlobal
-  objSeparate : ∀ i, i < a.globals.globals.length → T.global i ≠ objGlobal
-  remSeparate : ∀ i, i < a.globals.globals.length → T.global i ≠ remGlobal
+  objSeparate : ∀ i, T.live i → i < a.globals.globals.length → T.global i ≠ objGlobal
+  remSeparate : ∀ i, T.live i → i < a.globals.globals.length → T.global i ≠ remGlobal
 
 /-- Updating ONLY `(objGlobal, remGlobal)` on `b` (while keeping `b.mem` and
 `a.host.runtime` unchanged, allowing `a.host.closureApplication?` to change)
@@ -173,12 +173,12 @@ theorem hostedStoreRel_setClosureAppGlobals {n : Wasm.Module} {T : Table}
   cap := rel.cap
   separate := rel.separate
   distinct := rel.distinct
-  globals := fun i v hAt => by
+  globals := fun i v alive hAt => by
     show ((b.globals.globals.set objGlobal vObj).set remGlobal vRem)[T.global i]? = some v
     have hLt : i < a.globals.globals.length := (List.getElem?_eq_some_iff.mp hAt).1
-    rw [List.getElem?_set_ne (Ne.symm (idle.remSeparate i hLt)),
-      List.getElem?_set_ne (Ne.symm (idle.objSeparate i hLt))]
-    exact rel.globals i v hAt
+    rw [List.getElem?_set_ne (Ne.symm (idle.remSeparate i alive hLt)),
+      List.getElem?_set_ne (Ne.symm (idle.objSeparate i alive hLt))]
+    exact rel.globals i v alive hAt
   world := rel.world
   low := rel.low
   dispatchEq := rel.dispatchEq
@@ -2117,9 +2117,9 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_breaks_operation :
       have hOut' : 2 * wasmPageBytes ≤ x := by simpa [b, wasmPageBytes] using hOut
       simp only [b]; rw [ite_eq_right (fun h => absurd h (by omega))]
     cap := by simp [b, Wasm.Store.memoryCap]
-    separate := fun _ h => by simp [a] at h
-    distinct := fun _ _ h => by simp [a] at h
-    globals := fun _ _ h => by simp [a] at h
+    separate := fun _ _ h => by simp [a] at h
+    distinct := fun _ _ _ _ h => by simp [a] at h
+    globals := fun _ _ _ h => by simp [a] at h
     world := rfl
     low := trivial
     dispatchEq := rfl
@@ -2337,9 +2337,9 @@ theorem hostedStoreRel_closureMatches_dirtyGlobal_traps :
       have hOut' : 2 * wasmPageBytes ≤ x := by simpa [b, wasmPageBytes] using hOut
       simp only [b]; rw [ite_eq_right (fun h => absurd h (by omega))]
     cap := by simp [b, Wasm.Store.memoryCap]
-    separate := fun _ h => by simp [a] at h
-    distinct := fun _ _ h => by simp [a] at h
-    globals := fun _ _ h => by simp [a] at h
+    separate := fun _ _ h => by simp [a] at h
+    distinct := fun _ _ _ _ h => by simp [a] at h
+    globals := fun _ _ _ h => by simp [a] at h
     world := rfl
     low := trivial
     dispatchEq := rfl
@@ -3157,9 +3157,9 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
       have hOut' : 2 * wasmPageBytes ≤ x := by simpa [b, wasmPageBytes] using hOut
       simp only [b]; rw [ite_eq_right (fun h => absurd h (by omega))]
     cap := by simp [b, Wasm.Store.memoryCap]
-    separate := fun _ h => by simp [a] at h
-    distinct := fun _ _ h => by simp [a] at h
-    globals := fun _ _ h => by simp [a] at h
+    separate := fun _ _ h => by simp [a] at h
+    distinct := fun _ _ _ _ h => by simp [a] at h
+    globals := fun _ _ _ h => by simp [a] at h
     world := rfl
     low := trivial
     dispatchEq := rfl
@@ -3172,8 +3172,8 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
     objNeFront := by decide
     remNeFront := by decide
     objNeRem := by decide
-    objSeparate := fun _ h => by simp [a] at h
-    remSeparate := fun _ h => by simp [a] at h
+    objSeparate := fun _ _ h => by simp [a] at h
+    remSeparate := fun _ _ h => by simp [a] at h
   }
   have hRead : ∀ off w,
       (off = 0 ∧ w = ObjectKind.closure.code) ∨

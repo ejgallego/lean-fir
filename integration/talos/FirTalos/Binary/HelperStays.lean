@@ -2317,7 +2317,7 @@ theorem kept_prune {ds : Array (Array AbiKind)} {m out : Fir.Wasm.Module} {expor
     ∃ g df, decrementOnceFunction ds true = .ok df ∧ Kept out.functions [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df] := by
   obtain ⟨g, df, made, has⟩ := h
   obtain ⟨live, names, at_, old, new, pruned⟩ := prune_shape ok
-  generalize place names at_ old new = ρ at pruned
+  generalize place names at_ old new _ = ρ at pruned
   refine ⟨ρ g, df, made, ?_⟩
   have key : ∀ f ∈ [recycleFunction g, setFrontierFunction g, releaseHeaderFunction, df], ∀ f', f'.name = f.name → f'.params = f.params → f'.results = f.results →
       f'.locals = f.locals → f'.body = regl ρ f.body → (∃ h ∈ out.functions, h.name = f'.name) → ∃ h ∈ out.functions, Same f' h := by

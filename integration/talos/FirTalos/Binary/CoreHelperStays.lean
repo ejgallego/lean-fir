@@ -1042,7 +1042,7 @@ theorem kept_prune_still {m out : Fir.Wasm.Module} {exports : Array Name} {fs : 
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok out) :
     Kept out.functions fs := by
   obtain ⟨live, names, at_, old, new, pruned⟩ := prune_shape ok
-  generalize place names at_ old new = ρ at pruned
+  generalize place names at_ old new _ = ρ at pruned
   intro f mem ⟨h, there, same⟩
   obtain ⟨k, in_, kept⟩ := has f mem
   have there' : h ∈ out.functions.toList := by simpa using there

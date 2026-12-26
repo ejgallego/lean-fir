@@ -284,9 +284,9 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
       (closureDescriptors hosted.symbolic) (ReportImage n observe)
     let input := binaryHostedInit art rows blocks init
     T.kept k →
-    (∀ i v, gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
-    (∀ i j, i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
-    (∀ g, Linker.HeapStart art.linked g → ∀ i, i < gs.length → T.global i ≠ g) →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
     (∀ g, Linker.HeapStart art.linked g →
       Reading (R g) HostedExhausted start g →
       Writing (R g) HostedExhausted start g →

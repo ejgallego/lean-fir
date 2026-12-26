@@ -1695,9 +1695,9 @@ private theorem pruneToExports_cacheFree_shape {m n : Fir.Wasm.Module} {exports 
       n.functions.toList = m.functions.toList.filter (fun f => live f.name) ∧
       n.initializers = #[] ∧
       n.globals = m.globals := by
-  have hPlaceId : ∀ (names : Array Name) (at_ : Std.HashMap Name Nat),
-      Linker.place names at_ 0 0 = id := by
-    intro names at_
+  have hPlaceId : ∀ (names : Array Name) (at_ : Std.HashMap Name Nat) (gone : Nat),
+      Linker.place names at_ 0 0 gone = id := by
+    intro names at_ gone
     funext i
     unfold Linker.place remapGlobalIndex
     simp [pure, Except.pure]
@@ -1711,7 +1711,7 @@ private theorem pruneToExports_cacheFree_shape {m n : Fir.Wasm.Module} {exports 
   unfold ResidentDeadCode.pruneToExports ResidentDeadCode.prune at ok
   peel ok
   cases ok
-  have hRem := Linker.remapFunctions (mapM_at (by assumption))
+  have hRem := Linker.remapFunctions 0 (mapM_at (by assumption))
   rw [Array.toList_filter] at hRem
   dsimp only at hRem
   have hCache0 : ∀ (fs : Array Fir.Wasm.Function) (is : Array Name), is = #[] →
@@ -2370,8 +2370,8 @@ theorem compiled_cacheFree_closureGlobalsIdle
     objNeFront := by decide
     remNeFront := by decide
     objNeRem := by decide
-    objSeparate := fun _ hi => by simp [hEmptyGlobals] at hi
-    remSeparate := fun _ hi => by simp [hEmptyGlobals] at hi
+    objSeparate := fun _ _ hi => by simp [hEmptyGlobals] at hi
+    remSeparate := fun _ _ hi => by simp [hEmptyGlobals] at hi
   }
 
 /-- Same `ClosureGlobalsIdle` derivation parameterized by the caller's exact

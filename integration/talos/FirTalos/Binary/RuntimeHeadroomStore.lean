@@ -139,20 +139,20 @@ theorem roomAllocating {n : Wasm.Module} {T : Table} {init : TargetInit}
 
 theorem roomGlobalGet {n : Wasm.Module} {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {a : Store Host} {b : Store Unit} (i : Nat) (v : Value)
+    {a : Store Host} {b : Store Unit} (i : Nat) (v : Value) (alive : T.live i)
     (r : RoomStore n T start g world0 dispatch descriptors a b)
     (found : a.globals.globals[i]? = some v) :
-    b.globals.globals[T.global i]? = some v := r.1.globals i v found
+    b.globals.globals[T.global i]? = some v := r.1.globals i v alive found
 
 theorem roomGlobalSet {n : Wasm.Module} {T : Table} {start g world0 : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {a : Store Host} {b : Store Unit} (i : Nat) (v : Value) {old : Value}
+    {a : Store Host} {b : Store Unit} (i : Nat) (v : Value) {old : Value} (alive : T.live i)
     (r : RoomStore n T start g world0 dispatch descriptors a b)
     (found : a.globals.globals[i]? = some old) :
     RoomStore n T start g world0 dispatch descriptors
       { a with globals := { globals := a.globals.globals.set i v } }
       { b with globals := { globals := b.globals.globals.set (T.global i) v } } := by
-  refine ⟨hostedStoreRel_globalSet i v r.1 found, ?_⟩
+  refine ⟨hostedStoreRel_globalSet i v alive r.1 found, ?_⟩
   simpa only [Wasm.Store.memoryCap] using r.2
 
 theorem roomPages {n : Wasm.Module} {T : Table} {start g world0 : Nat}

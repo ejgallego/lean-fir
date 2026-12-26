@@ -2,6 +2,7 @@ import FirTalos.Binary.EmittedCode
 import FirTalos.Binary.LinkerKeep
 import FirTalos.Binary.Linking
 import FirTalos.Adapter
+import FirTalos.Binary.LinkerGlobals
 
 /-! # From symbolic code to the relation of the linking theorem -/
 
@@ -69,6 +70,8 @@ end
 structure Fits (T : FirTalos.Linking.Table) (m n : Mod) (w : Wasm.Module) (j : Nat) (c : Code) (ρ : Nat → Nat) (f g : Fn) : Prop where
   imports : ∀ k, w.imports[k]? = none ↔ m.imports.size ≤ k
   global : T.global = ρ
+  /-- Code of the linked module uses globals that are there. -/
+  live : ∀ i, ρ i < n.cacheGlobalKinds.size + n.globals.size → T.live i
   locals : ∀ v i, findFVar? (f.params.toList ++ f.locals.toList) v = some i →
     findFVar? (g.params.toList ++ g.locals.toList) v = some i
   /-- A call of an import in this function becomes the code of the table. -/
@@ -83,23 +86,27 @@ open FirTalos.Linking (Plain)
 
 mutual
 theorem adapted (F : Fits T m n w j c ρ f g) : ∀ (p : List Ins) (L : LabelContext) (q q' : Wasm.Program),
-    targets p ⊆ targets f.body → emitted p = true → instructions m f L p = .ok q → instructions n g L (regl ρ (subst c p)) = .ok q' →
+    targets p ⊆ targets f.body → emitted p = true →
+    (∀ i ∈ globalsOf (regl ρ (subst c p)), i < n.cacheGlobalKinds.size + n.globals.size) → instructions m f L p = .ok q → instructions n g L (regl ρ (subst c p)) = .ok q' →
     FirTalos.Linking.Code T w j q q'
-  | [], L, q, q', _, _, h, h' => by
+  | [], L, q, q', _, _, _, h, h' => by
     simp only [subst, regl] at h'
     rw [instructions] at h h'; cases h; cases h'; exact .nil
-  | i :: is, L, q, q', inside, e, h, h' => by
+  | i :: is, L, q, q', inside, e, there, h, h' => by
     rw [targets, List.append_subset] at inside
     rw [emitted, Bool.and_eq_true] at e
     obtain ⟨a, as, ha, has, rfl⟩ := instructions_cons h
-    rw [subst, regl_append] at h'
+    rw [subst, regl_append] at h' there
+    rw [globalsOf_append] at there
     obtain ⟨b, bs, hb, hbs, rfl⟩ := instructions_append h'
-    exact adaptedOne F i L a b as bs inside.1 e.1 ha hb (adapted F is L as bs inside.2 e.2 has hbs)
+    exact adaptedOne F i L a b as bs inside.1 e.1 (fun i mem => there i (List.mem_append_left _ mem)) ha hb
+      (adapted F is L as bs inside.2 e.2 (fun i mem => there i (List.mem_append_right _ mem)) has hbs)
 termination_by p => sizeOf p
 theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelContext) (a : Wasm.Instruction) (b : Wasm.Program)
-    (p q : Wasm.Program), targetsOne i ⊆ targets f.body → emittedOne i = true → instruction m f L i = .ok a →
+    (p q : Wasm.Program), targetsOne i ⊆ targets f.body → emittedOne i = true →
+    (∀ x ∈ globalsOf (regl ρ (substOne c i)), x < n.cacheGlobalKinds.size + n.globals.size) → instruction m f L i = .ok a →
     instructions n g L (regl ρ (substOne c i)) = .ok b → FirTalos.Linking.Code T w j p q → FirTalos.Linking.Code T w j (a :: p) (b ++ q)
-  | i, L, a, b, p, q, inside, e, h, h', rest => by
+  | i, L, a, b, p, q, inside, e, there, h, h', rest => by
     cases i
     case call t =>
       rw [instruction] at h
@@ -123,7 +130,8 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       obtain ⟨x, hx, h⟩ := bind_ok h
       obtain ⟨y, hy, hb⟩ := bind_ok hb
       cases h; cases hb
-      exact .block (adapted F s _ x y (by simpa only [targetsOne] using inside) (by simpa [emittedOne] using e) hx hy) rest
+      exact .block (adapted F s _ x y (by simpa only [targetsOne] using inside) (by simpa [emittedOne] using e)
+        (by simpa [substOne, regl, reglOne, globalsOf, globalsOne] using there) hx hy) rest
     case loop l s =>
       simp only [substOne, regl, reglOne] at h'
       obtain ⟨b₁, bs, hb, hbs, rfl⟩ := instructions_cons h'
@@ -132,7 +140,8 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       obtain ⟨x, hx, h⟩ := bind_ok h
       obtain ⟨y, hy, hb⟩ := bind_ok hb
       cases h; cases hb
-      exact .loop (adapted F s _ x y (by simpa only [targetsOne] using inside) (by simpa [emittedOne] using e) hx hy) rest
+      exact .loop (adapted F s _ x y (by simpa only [targetsOne] using inside) (by simpa [emittedOne] using e)
+        (by simpa [substOne, regl, reglOne, globalsOf, globalsOne] using there) hx hy) rest
     case ifElse s t =>
       simp only [substOne, regl, reglOne] at h'
       obtain ⟨b₁, bs, hb, hbs, rfl⟩ := instructions_cons h'
@@ -145,7 +154,8 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       cases h; cases hb
       rw [emittedOne, Bool.and_eq_true] at e
       rw [targetsOne, List.append_subset] at inside
-      exact .iff (adapted F s _ x y inside.1 e.1 hx hy) (adapted F t _ x' y' inside.2 e.2 hx' hy') rest
+      exact .iff (adapted F s _ x y inside.1 e.1 (fun i mem => there i (by simp [substOne, regl, reglOne, globalsOf, globalsOne, mem])) hx hy)
+        (adapted F t _ x' y' inside.2 e.2 (fun i mem => there i (by simp [substOne, regl, reglOne, globalsOf, globalsOne, mem])) hx' hy') rest
     all_goals first
       | (simp only [emittedOne, Bool.false_eq_true] at e; done)
       | (rename_i v
@@ -172,8 +182,8 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
               | exact .plain (.const _) rest | exact .plain (.constI64 _) rest
               | exact .plain (.float64 _) rest | exact .plain .reinterpret32 rest
               | exact .plain .eq rest | exact .plain .eqI64 rest | exact .plain .unreachable rest
-              | (rw [← F.global]; exact .plain (.globalGet _) rest)
-              | (rw [← F.global]; exact .plain (.globalSet _) rest))
+              | (rw [← F.global]; exact .plain (.globalGet _ (F.live _ (there _ (by simp [substOne, regl, reglOne, globalsOf, globalsOne])))) rest)
+              | (rw [← F.global]; exact .plain (.globalSet _ (F.live _ (there _ (by simp [substOne, regl, reglOne, globalsOf, globalsOne])))) rest))
           | (split at h
              · next at_ => rw [at_] at hb; cases h; cases hb; exact .br rest
              · cases h))

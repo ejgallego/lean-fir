@@ -71,7 +71,7 @@ theorem last_moves {x out : Fir.Wasm.Module}
   rcases last with rfl | ⟨exports, pruned⟩
   · exact ⟨id, fun f mem _ => by rw [regl_id]; exact mem⟩
   · obtain ⟨live, names, table, old, new, P⟩ := prune_shape pruned
-    refine ⟨place names table old new, fun f mem there => ?_⟩
+    refine ⟨place names table old new (out.cacheGlobalKinds.size + out.globals.size), fun f mem there => ?_⟩
     have alive : live f.name = true := by
       obtain ⟨g, memG, same⟩ := there
       rw [← Array.mem_toList_iff, P.functions] at memG
