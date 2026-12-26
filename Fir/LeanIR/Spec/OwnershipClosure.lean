@@ -175,4 +175,170 @@ theorem applied_ready (soft : tier = true) (targets : Targets R m)
     rw [params] at val
     exact cont v out (HasType.widen val (.inr ⟨rfl,boxed⟩))
 
+/-! ## The two bindings -/
+
+variable {γ : Locals a} {Γ Γ' Δ : Context} {sc : Scope a} {u result : ImpureType} {k : Code}
+  {J : Sites} {x : FVarId}
+
+/-- Owned parameters are paid with every pointer among their arguments. -/
+theorem Passed.owned {ps : List Param} {vs : List (Value a)} {used : List Location}
+    (args : Passed (callSignature tier ps) vs used) (own : ∀ p ∈ ps, p.borrow = false) :
+    used = vs.filterMap Value.loc? := by
+  induction ps generalizing vs used with
+  | nil => cases args; rfl
+  | cons p ps ih =>
+    simp only [callSignature,List.map_cons] at args
+    cases ty : ImpureType.ofExpr? p.type <;> rw [ty] at args
+    · cases args
+    simp only [Option.map_some] at args
+    cases args with
+    | @cons v _ _ _ vs ls val rest =>
+      have tail := ih (by simpa [callSignature] using rest)
+        (fun q mem => own q (List.mem_cons_of_mem _ mem))
+      rw [tail,own p List.mem_cons_self]
+      cases e : v.loc? <;> simp [cost,tokens,e]
+
+theorem Passed.words {xs : List Arg} {vs : List (Value a)} {used : List Location}
+    (args : Passed (fields xs) vs used) : ∀ v ∈ vs, HasType v .tobject := by
+  induction xs generalizing vs used with
+  | nil => cases args; simp
+  | cons x xs ih =>
+    cases args with
+    | @cons v _ _ _ _ _ ty rest =>
+      intro w mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ty
+      · exact ih rest w mem
+
+/-- A partial application. Its captures are spent as the first parameters of
+the target; the closure is an owned object. In Tier 1 a capture of the wrong
+representation stops the machine by the guard. -/
+theorem pap {d : LCNF.LetDecl .impure} {args : Array Arg} {decl : Decl}
+    {R : Assumptions a tier true}
+    (rhs : d.value = .pap f args) (ty : ImpureType.ofExpr? d.type = some u)
+    (fit : fits .object u)
+    (found : m.program.findDecl? f = some decl) (abi : boxedABI decl = true)
+    (flag : (m.metaOf f).boxedABI = true) (under : args.size < decl.params.size)
+    (argsOk : arguments Γ (callSignature tier (decl.params.toList.take args.size))
+      args.toList = some Δ)
+    (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J := by
+  intro base fr σ hold stack cont rt sc γ model eq res js
+  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq argsOk
+  have paid := pass.owned fun p mem => boxedABI_owned abi p (List.mem_of_mem_take mem)
+  subst paid
+  have kept : KeptProducer m sc d true := by
+    simp only [KeptProducer,rhs]
+    refine ⟨⟨decl,vs,_,tier,found,abi,flag,under,ops.1,pass⟩,?_⟩
+    intro w h
+    cases ty.symm.trans h
+    simp only [fits,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq] at fit
+    rcases fit with rfl | ⟨rfl,_⟩ <;> simp
+  have prefixEq : (decl.params.extract 0 args.size).toList = decl.params.toList.take args.size := by
+    simp
+  obtain ⟨inputs,_⟩ := pass.edge (locals (δ ++ σ) base)
+  rcases inputs with good | ⟨soft,bad⟩
+  case inr =>
+    rw [← prefixEq] at bad
+    apply readyWith
+    refine ⟨kept,?_⟩
+    intro _ _
+    exact stopped soft (.capture rhs found ops.1 bad)
+      (ShapeGuard.capture_stop rhs found ops.1 bad)
+  rw [← prefixEq] at good
+  have bound := good.bind
+  let v := freshValue rt.heap
+  have val : checkedValue v u = .ok v := fits_sound fit (v := v) rfl
+  let δ' : Locals a := ⟨d.fvarId,v,.own 0⟩ :: δ
+  have align : (boundScope sc d.fvarId v).env = env δ' :=
+    congrArg ((d.fvarId,v) :: ·) (eq.trans same.symm)
+  have next : Models (locals σ base).owned (bind Δ d .object) δ' := post.own _ rfl
+  apply ready
+  refine ⟨kept,?_⟩
+  intro _ p
+  refine ⟨cut (δ' ++ σ),.data (.pap rhs ty val found abi flag under (extendArgs ops σ) bound
+    (stack.dest next align) (codeRoots m fr (δ ++ σ) base) ?_ ?_),?_⟩
+  · exact stack.under move
+  · exact stack.under (.refl _)
+  · intro o _ out e
+    have run := code_step e
+    have val' : checkedValue (.object (.heap rt.heap.size) : Value a) u =
+        .ok (.object (.heap rt.heap.size)) := val
+    simp [runCode,evalLet,rhs,ty,found,abi,flag,under,ops.1,bound,need,ensure,Bind.bind,
+      Except.bind,pure,Except.pure,alloc,continueLet,val'] at run
+    cases run
+    exact tail stack cont _ _ _ next align res js.push
+
+/-- An application of a local value. The closure and every argument are
+spent as object words. Whether the call is partial, exact or in excess is
+decided at the pending application. -/
+theorem applyVar {d : LCNF.LetDecl .impure} {args : Array Arg}
+    {R : Assumptions a tier true}
+    (rhs : d.value = .fvar x args) (ty : ImpureType.ofExpr? d.type = some u)
+    (ne : args.isEmpty = false)
+    (fn : access .spend x Γ = some (t,Γ'))
+    (argsOk : arguments Γ' (fields args.toList) args.toList = some Δ)
+    (fit : edgeFits tier .tobject u)
+    (call : ∀ b s c, Applied m R b s c → R b s c)
+    (tail : Body R m result (bind Δ d (boundType .tobject u)) k J) :
+    Body R m result Γ (.let d k) J := by
+  intro base fr σ hold stack cont rt sc γ model eq res js
+  obtain ⟨v,δ₁,read,_,post₁,same₁,sub,spent⟩ := access_sound model fn
+  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ :=
+    arguments_sound post₁ (eq.trans same₁.symm) argsOk
+  obtain ⟨rfl,_⟩ := pass.fields_ok
+  have align : sc.env = env δ := (eq.trans same₁.symm).trans same.symm
+  have saved := suspend (decl := d) (t := u) (k := k) stack post align
+  have op := operand read eq
+  have some : vs.isEmpty = false := by
+    have size := arg_count ops
+    simp only [Array.isEmpty,decide_eq_false_iff_not] at ne ⊢
+    omega
+  have kept : KeptProducer m sc d true := by
+    simp only [KeptProducer,rhs]
+    refine ⟨⟨ne,vs,_,ops.1,pass⟩,?_⟩
+    intro w h
+    cases ty.symm.trans h
+    rcases Bool.or_eq_true_iff.mp fit with ok | narrow
+    · simp only [fits,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq] at ok
+      rcases ok with rfl | ⟨rfl,_⟩ <;> simp
+    · obtain ⟨_,test⟩ := Bool.and_eq_true_iff.mp narrow
+      cases u <;> first | contradiction | simp
+  apply soon
+  refine ⟨kept,?_⟩
+  intro _ p
+  refine ⟨cut (δ ++ σ),.control (.applyTo rhs ty ⟨op.lookup,extend read _⟩
+    (extendArgs ⟨ops.1,fun y mem => (ops.2 y mem).imp fun _ r => sub _ _ r⟩ σ)
+    ⟨saved.aligned,?_,?_⟩),?_⟩
+  · obtain ⟨own,_⟩ := pendingRoots vs.toList
+      (Roots.add {locals (δ ++ σ) base with owned := hold ++ (locals (δ ++ σ) base).owned} v)
+    simp only [atCut,State.roots,saved.saved,← Array.foldl_toList]
+    rw [own,stack.owners,(splitRoots δ σ base).1]
+    change (locals γ (locals σ base).owned).owned.Perm
+      (tokens v ++ (locals δ₁ (locals σ base).owned).owned) at spent
+    apply List.perm_iff_count.mpr
+    intro l
+    have c₁ := spent.count_eq l
+    have c₂ := move.count_eq l
+    cases e : v.loc? <;>
+      simp [Roots.add,tokens,e,List.count_append,List.count_cons] at c₁ c₂ ⊢ <;> omega
+  · intro i mem
+    obtain ⟨own,loan⟩ := pendingRoots vs.toList
+      (Roots.add {locals (δ ++ σ) base with owned := hold ++ (locals (δ ++ σ) base).owned} v)
+    simp only [atCut,State.roots,saved.saved,← Array.foldl_toList] at mem ⊢
+    rw [loan] at mem
+    have lender : i ∈ (locals (δ ++ σ) base).borrowed := by
+      cases e : v.loc? <;> simpa [Roots.add,e] using mem
+    refine .inr ⟨?_,fun _ => rfl⟩
+    rw [own]
+    have owner := saved.loans i lender
+    cases e : v.loc? <;> simp [Roots.add,e,owner]
+  · intro o _ next e
+    have run := code_step e
+    simp [runCode,evalLet,rhs,ty,need,op.lookup,ops.1,Bind.bind,Except.bind,pure,
+      Except.pure] at run
+    subst next
+    exact .inr (call _ _ _ ⟨v,vs,_,rt,δ ++ σ,hold,rfl,rfl,saved,
+      resume stack cont post align res js fit tail,some,
+      fun w mem => pass.words w (by simpa using mem)⟩)
+
 end Fir.LeanIR.Spec.RC
