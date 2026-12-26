@@ -75,7 +75,7 @@ open Fir.Wasm.Emit.CachedExport
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace FirTalos.TailCallRefinement FirTalos.ExportRoutingRefinement
 
-open private lower_functions_of_success filterMapM_source_of_mem findDecl_of_nameUnique_mem
+open private lower_success_has_code_row findDecl_of_nameUnique_mem
   from FirTalos.HostedBackend
 open private bind_success from FirTalos.HostedEntry
 open private validateFunction_checked from FirTalos.HostedDirectCall
@@ -796,59 +796,10 @@ private theorem lowered_function_in_m
       fnSym.name = d.name ∧
       lowerDeclWithClosureCandidates mod.program (cachedDeclarationNames mod.program) none d =
         .ok (some fnSym) := by
-  have hRows : mod.program.decls.filterMapM
-      (lowerDeclWithClosureCandidates mod.program (cachedDeclarationNames mod.program) none) =
-      .ok m.functions :=
-    lower_functions_of_success hLower
-  have hRowsList : mod.program.decls.toList.filterMapM
-      (lowerDeclWithClosureCandidates mod.program (cachedDeclarationNames mod.program) none) =
-      .ok m.functions.toList := by
-    rw [← Array.toList_filterMapM, hRows]; rfl
-  have hFind : ∀ {xs : List Spec.Decl} {ys : List Fir.Wasm.Function},
-      xs.filterMapM (lowerDeclWithClosureCandidates mod.program (cachedDeclarationNames mod.program) none) = .ok ys →
-      d ∈ xs →
-      ∃ fnSym, fnSym ∈ ys ∧
-        lowerDeclWithClosureCandidates mod.program (cachedDeclarationNames mod.program) none d = .ok (some fnSym) := by
-    intro xs
-    induction xs with
-    | nil => intro _ _ h; cases h
-    | cons x rest ih =>
-        intro ys hOk hIn
-        rw [List.filterMapM_cons] at hOk
-        obtain ⟨opt, hHead, hOk⟩ := bind_success hOk
-        rcases List.mem_cons.mp hIn with rfl | hInTail
-        · cases opt with
-          | none =>
-              exfalso
-              unfold lowerDeclWithClosureCandidates at hHead
-              simp only [hCode] at hHead
-              obtain ⟨_, _, hHead⟩ := bind_success hHead
-              obtain ⟨_, _, hHead⟩ := bind_success hHead
-              obtain ⟨_, _, hHead⟩ := bind_success hHead
-              obtain ⟨_, _, hHead⟩ := bind_success hHead
-              cases hEff : effectiveDeclarationResultKind? d with
-              | some _ => simp [hEff, pure, Except.pure, Bind.bind, Except.bind] at hHead
-              | none =>
-                  simp only [hEff] at hHead
-                  cases hRK : resultKinds d.type with
-                  | error _ => simp [hRK, Bind.bind, Except.bind] at hHead
-                  | ok _ => simp [hRK, pure, Except.pure, Bind.bind, Except.bind] at hHead
-          | some fn =>
-              obtain ⟨tail, _, hEq⟩ := bind_success hOk
-              simp only [pure, Except.pure, Except.ok.injEq] at hEq
-              subst ys
-              exact ⟨fn, List.mem_cons_self, hHead⟩
-        · cases opt with
-          | none =>
-              exact ih hOk hInTail
-          | some _ =>
-              obtain ⟨tail, hTail, hEq⟩ := bind_success hOk
-              simp only [pure, Except.pure, Except.ok.injEq] at hEq
-              subst ys
-              obtain ⟨fn, hFnMem, hFnOk⟩ := ih hTail hInTail
-              exact ⟨fn, List.mem_cons_of_mem _ hFnMem, hFnOk⟩
-  obtain ⟨fnSym, hFnListMem, hLowerDecl⟩ := hFind hRowsList (Array.mem_toList_iff.mpr hMem)
-  have hFnMem : fnSym ∈ m.functions := Array.mem_toList_iff.mp hFnListMem
+  obtain ⟨fnSym, hLowerDecl⟩ :=
+    lower_success_has_code_row hLower hMem hCode
+  have hFnMem : fnSym ∈ m.functions :=
+    Fir.Compiler.Coverage.lower_success_emitted_function_member hLower hMem hLowerDecl
   have hFnName : fnSym.name = d.name := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, hEq, _⟩ :=
       Fir.Compiler.Coverage.lowerDecl_code_success_fields hCode hLowerDecl

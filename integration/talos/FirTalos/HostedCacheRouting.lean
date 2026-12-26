@@ -146,7 +146,8 @@ private theorem scalar_row (chain : ScalarBody body count)
   obtain ⟨src,raw,_,exports,_,_,rows⟩ :=
     Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowered
   have named : entry ∈ pre.functions.map (·.name) := by
-    rw [exports,(Fir.Compiler.Coverage.lower_success_field_equations raw).1] at exported
+    rw [exports] at exported
+    have exported := Fir.Compiler.Coverage.lower_success_exports_defined raw exported
     obtain ⟨f,member,eq⟩ := Array.mem_map.mp exported
     rw [rows]
     exact Array.mem_map.mpr ⟨_, Array.mem_map_of_mem member,
@@ -165,26 +166,12 @@ private theorem scalar_row (chain : ScalarBody body count)
   have originalName : original.name = entry :=
     (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape original).1.symm.trans
       (beq_iff_eq.mp matchesName)
-  have compiledRows : List.filterMapM
-      (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
-        .ok src.functions.toList := by
-    rw [← Array.toList_filterMapM,lower_functions_of_success raw]
-    rfl
-  obtain ⟨sourceDecl,memberDecl,compiled⟩ := filterMapM_source_of_mem compiledRows
-    (Array.mem_toList_iff.mpr (Array.mem_of_getElem? atOrigin))
   have checked := (accepted_start accepted).1
-  have sourceName : sourceDecl.name = entry := by
-    cases value : sourceDecl.value with
-    | extern =>
-      simp [lowerDecl,lowerDeclWithClosureCandidates,value,pure,Except.pure] at compiled
-    | code =>
-      obtain ⟨_,_,_,_,name,_,_⟩ :=
-        Fir.Compiler.Coverage.lowerDecl_code_success_signature value compiled
-      exact name.symm.trans originalName
-  have sourceFind := findDecl_of_nameUnique_mem (Spec.checkModule_sound checked).typed.names
-    (Array.mem_toList_iff.mp memberDecl) sourceName
-  rw [found] at sourceFind
-  cases sourceFind
+  have declared : decl.name = entry := beq_iff_eq.mp
+    (Array.find?_some (p := fun d : Spec.Decl => d.name == entry) (xs := mod.program.decls) found)
+  have compiled := lowered_row_of_name (Spec.checkModule_sound checked).typed.names raw
+    (Array.mem_of_getElem? atOrigin) (Array.mem_of_find?_eq_some found)
+    (originalName.trans declared.symm)
   obtain ⟨params,bodyEq⟩ := regular_lower (mod := mod)
     (checkedModule_declarationParams_nodup checked found) code compiled
   have noParams : decl.params = #[] := by simpa using nullary

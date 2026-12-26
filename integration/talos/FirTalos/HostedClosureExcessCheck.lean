@@ -1,6 +1,7 @@
 import FirTalos.HostedClosureExcess
 
-/-! Executable regression for the unsupported excess-argument path. -/
+/-! Executable regression for the excess-argument path. The apply function gives
+the result of the source. -/
 
 namespace FirTalos.HostedSteps.ExcessExample
 
@@ -27,7 +28,7 @@ private def mod := Spec.Module.ofProgram ⟨#[binary,pap,entry]⟩
 private def outcome (n : Nat) := Spec.atTime mod (Spec.stickyRcPolicy .bits32)
   (fun _ _ _ => .refuse "unused")
   (Spec.start mod `app #[.object (.tagged 2 (by decide)),.object (.tagged 3 (by decide))]) n
-private def targetTrap : Bool := Id.run do
+private def targetResult : Bool := Id.run do
   let .ok art := FirTalos.hostedBackend.compile mod.program #[`app] | return false
   let some (sym,_) := FirTalos.hostedLookupExport art `app | return false
   let .ok hosts := FirTalos.Concrete.resolveHosts art.symbolic | return false
@@ -37,9 +38,8 @@ private def targetTrap : Bool := Id.run do
   let run := returnMachine (readInstance art init) (fun _ _ => .definedFail #[] 0 (.panic "trap"))
     art.adapted.wasmModule hosts.env
   let start := entryFrame store fn init
-  let .inr ⟨_, .running _ (.unreachable :: _), _⟩ := atTime run start 8 | return false
-  let .inl (.definedFail ..) := atTime run start 9 | return false
-  return true
+  let .inl (.terminates #[] 0 result) := atTime run start 300 | return false
+  return match result.returned with | .word32 word => word.value == 5 | _ => false
 
 #guard Spec.checkModule .bits32 mod
 #guard (Spec.checkTier1Ownership .bits32 mod `app) == .error "closure"
@@ -49,6 +49,6 @@ private def targetTrap : Bool := Id.run do
 #guard match outcome 15 with
   | .inl (.terminates #[] 0 (.tagged 2)) => true
   | _ => false
-#guard targetTrap
+#guard targetResult
 
 end FirTalos.HostedSteps.ExcessExample

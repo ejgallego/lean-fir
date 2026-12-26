@@ -1,6 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Lower
-import Fir.Wasm.LowerInversion
+import Fir.Wasm.LoweredCalls
 import Fir.Compiler.Coverage
 import Fir.Wasm.Emit.TailCall
 import FirTalos.ConcreteCompilerCorrectness
@@ -80,58 +80,6 @@ private theorem initializerFunctionParamsEmpty
   have rowParts : f.params.isEmpty = true ∧ f.results.size == 1 := by
     simpa [Fir.Wasm.Function.signature] using row
   exact rowParts.1
-
-open private lower_success_function_rows from Fir.Compiler.Coverage
-
-private theorem filterMapM_member_inv
-    {α β ε : Type} {f : α → Except ε (Option β)} {xs : List α} {ys : List β} {y : β}
-    (mapped : xs.filterMapM f = .ok ys) (member : y ∈ ys) :
-    ∃ x ∈ xs, f x = .ok (some y) := by
-  induction xs generalizing ys with
-  | nil =>
-      have ysNil : ys = [] := (Except.ok.inj mapped).symm
-      subst ys
-      simp at member
-  | cons x rest ih =>
-      cases head : f x with
-      | error err => simp [List.filterMapM_cons, head, Bind.bind, Except.bind] at mapped
-      | ok option =>
-          cases tail : rest.filterMapM f with
-          | error err =>
-              cases option <;>
-                simp [List.filterMapM_cons, head, tail, Bind.bind, Except.bind] at mapped
-          | ok ysTail =>
-              cases option with
-              | none =>
-                  simp only [List.filterMapM_cons, head, tail, Bind.bind, Except.bind,
-                    Except.ok.injEq] at mapped
-                  subst ys
-                  obtain ⟨source, sourceMember, sourceResult⟩ := ih tail member
-                  exact ⟨source, List.mem_cons_of_mem _ sourceMember, sourceResult⟩
-              | some z =>
-                  simp only [List.filterMapM_cons, head, tail, Bind.bind, Except.bind] at mapped
-                  cases mapped
-                  rcases List.mem_cons.mp member with same | restMember
-                  · subst y
-                    exact ⟨x, by simp, head⟩
-                  · obtain ⟨source, sourceMember, sourceResult⟩ := ih tail restMember
-                    exact ⟨source, List.mem_cons_of_mem _ sourceMember, sourceResult⟩
-
-private theorem emitted_function_has_source_row
-    {program : ImpureProgram} {module : Fir.Wasm.Module} {function : Fir.Wasm.Function}
-    (lowered : Fir.Wasm.lower program = .ok module) (member : function ∈ module.functions) :
-    ∃ decl ∈ program.decls,
-      Fir.Wasm.lowerDeclWithClosureCandidates program
-        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) := by
-  have rows := lower_success_function_rows lowered
-  have rowsList : program.decls.toList.filterMapM
-      (Fir.Wasm.lowerDeclWithClosureCandidates program
-        (Fir.Wasm.cachedDeclarationNames program) none) = .ok module.functions.toList := by
-    rw [← Array.toList_filterMapM, rows]
-    rfl
-  obtain ⟨decl, memberDecl, loweredDecl⟩ :=
-    filterMapM_member_inv rowsList (by simpa using member)
-  exact ⟨decl, Array.mem_toList_iff.mp memberDecl, loweredDecl⟩
 
 private def addDeclarationParamStep (program : ImpureProgram) (decl : LCNF.Decl .impure)
     (locals : Fir.Wasm.LocalKinds) (param : LCNF.Param .impure) :
@@ -880,21 +828,20 @@ private theorem cachedFap_safe (fn : Fir.Wasm.Function) (name : Lean.Name)
     safe_of_flat' fn (flat_globalGet fn (2 * cacheIndex + 1) targetResultKind)
   simpa using safe_append fn (safe_append fn prefixSafe middleSafe) suffixSafe
 
-private theorem closureCandidateChain_safe (fn : Fir.Wasm.Function) :
+private theorem closureCandidateChain_safe (fn : Fir.Wasm.Function)
+    {final : List Fir.Wasm.Instruction} (finalSafe : Safe fn final) :
     ∀ candidates : List (List Fir.Wasm.Instruction × List Fir.Wasm.Instruction),
       (∀ candidate ∈ candidates, Safe fn candidate.1 ∧ Safe fn candidate.2) →
-        Safe fn (Fir.Wasm.compileClosureCandidateChain candidates)
-  | [], _ => by
-      simpa [Fir.Wasm.compileClosureCandidateChain] using
-        (safe_of_flat' fn (flat_unreachable fn))
+        Safe fn (Fir.Wasm.compileClosureCandidateChainFrom final candidates)
+  | [], _ => finalSafe
   | candidate :: rest, eachSafe => by
       have currentSafe := eachSafe candidate (by simp)
       have restSafe : ∀ row ∈ rest, Safe fn row.1 ∧ Safe fn row.2 := by
         intro row member
         exact eachSafe row (List.mem_cons_of_mem _ member)
-      have restChainSafe := closureCandidateChain_safe fn rest restSafe
+      have restChainSafe := closureCandidateChain_safe fn finalSafe rest restSafe
       change Safe fn (candidate.1 ++
-        [.ifElse candidate.2 (Fir.Wasm.compileClosureCandidateChain rest)])
+        [.ifElse candidate.2 (Fir.Wasm.compileClosureCandidateChainFrom final rest)])
       exact safe_append fn currentSafe.1
         (safe_ifElse fn currentSafe.2.1 restChainSafe.1)
 
@@ -975,6 +922,34 @@ private theorem closureCandidatesForEmptyTarget
       simp [empty]
   | succ _ => simp
 
+private theorem closureFallback_safe
+    (fn : Fir.Wasm.Function) (context : Fir.Wasm.Context)
+    (declId closureId : FVarId) (resultKind : AbiKind)
+    (argumentCode : List Fir.Wasm.Instruction) (argumentKinds : Array AbiKind)
+    (argumentFlat : Flat fn argumentCode)
+    (other : ∀ k, 0 < k → Fir.Wasm.applyName k ≠ fn.name) :
+    Safe fn (Fir.Wasm.compileClosureFallback context declId closureId resultKind
+      argumentCode argumentKinds) := by
+  unfold Fir.Wasm.compileClosureFallback
+  by_cases needed : Fir.Wasm.needsApply context declId closureId resultKind argumentCode
+      argumentKinds = true
+  · rw [if_pos needed]
+    have positive : 0 < argumentKinds.size := by
+      simp only [Fir.Wasm.needsApply, Bool.and_eq_true] at needed
+      have := needed.1.1.1.1
+      simp only [Array.isEmpty, Bool.not_eq_true', decide_eq_false_iff_not] at this
+      omega
+    refine safe_of_flat' fn (flat_append fn (flat_append fn (flat_localGet fn closureId) ?_)
+      (flat_append fn (flat_declCall_other fn _ (other _ positive)) (flat_localSet fn declId)))
+    intro instruction member
+    obtain ⟨⟨original, kind⟩, pair, rfl⟩ := List.mem_map.mp member
+    dsimp only
+    split
+    · exact flat_i32Const fn .tobject 0 _ (by simp)
+    · exact argumentFlat _ (List.of_mem_zip pair).1
+  · rw [if_neg needed]
+    exact safe_of_flat' fn (flat_unreachable fn)
+
 private theorem closureDispatch_safe
     (fn : Fir.Wasm.Function) (context : Fir.Wasm.Context)
     (declId closureId : FVarId) (resultKind : AbiKind)
@@ -984,13 +959,15 @@ private theorem closureDispatch_safe
     (selfFound : context.program.findDecl? fn.name = some selfDecl)
     (selfParamsEmpty : selfDecl.params = #[])
     (argumentFlat : Flat fn argumentCode)
-    (genericDispatch : context.closureCandidates? = none) :
+    (genericDispatch : context.closureCandidates? = none ∧
+      ∀ k, 0 < k → Fir.Wasm.applyName k ≠ fn.name) :
     Safe fn (Fir.Wasm.compileClosureDispatch context declId closureId resultKind
       argumentCode argumentKinds) := by
-  unfold Fir.Wasm.compileClosureDispatch
-  rw [genericDispatch]
+  unfold Fir.Wasm.compileClosureDispatch Fir.Wasm.Context.closureTargets
+  rw [genericDispatch.1]
   apply safe_append fn
-  · apply closureCandidateChain_safe fn
+  · apply closureCandidateChain_safe fn (closureFallback_safe fn context declId closureId
+      resultKind argumentCode argumentKinds argumentFlat genericDispatch.2)
     intro candidate member
     obtain ⟨target, targetMember, candidateMember⟩ := List.mem_flatMap.mp member
     have targetArrayMember : target ∈ context.program.decls := by simpa using targetMember
@@ -1082,7 +1059,8 @@ private theorem fvar_value_safe
     (selfDecl : LCNF.Decl .impure)
     (selfFound : context.program.findDecl? fn.name = some selfDecl)
     (selfParamsEmpty : selfDecl.params = #[])
-    (genericDispatch : context.closureCandidates? = none)
+    (genericDispatch : context.closureCandidates? = none ∧
+      ∀ k, 0 < k → Fir.Wasm.applyName k ≠ fn.name)
     (declId closureId : FVarId) (type : Expr) (args : Array (LCNF.Arg .impure))
     {code : List Fir.Wasm.Instruction}
     (compiled : Fir.Wasm.compileLetValue context {
@@ -1538,7 +1516,8 @@ private theorem compileLetValue_safe
     (selfDecl : LCNF.Decl .impure)
     (selfFound : context.program.findDecl? fn.name = some selfDecl)
     (selfParamsEmpty : selfDecl.params = #[])
-    (genericDispatch : context.closureCandidates? = none)
+    (genericDispatch : context.closureCandidates? = none ∧
+      ∀ k, 0 < k → Fir.Wasm.applyName k ≠ fn.name)
     (decl : LCNF.LetDecl .impure) {code : List Fir.Wasm.Instruction}
     (compiled : Fir.Wasm.compileLetValue context decl = .ok code) : Safe fn code := by
   rcases decl with ⟨declId, binderName, type, value⟩
@@ -1575,7 +1554,8 @@ private theorem compileLetValue_safe
 private def GoodContext (fn : Fir.Wasm.Function) (context : Fir.Wasm.Context) : Prop :=
   context.program.NamesUnique ∧
     ∃ selfDecl, context.program.findDecl? fn.name = some selfDecl ∧
-      selfDecl.params = #[] ∧ context.closureCandidates? = none
+      selfDecl.params = #[] ∧ context.closureCandidates? = none ∧
+        ∀ k, 0 < k → Fir.Wasm.applyName k ≠ fn.name
 
 private def CodeSafeProp (fn : Fir.Wasm.Function) (code : LCNF.Code .impure) : Prop :=
   ∀ context output, GoodContext fn context →
@@ -2224,11 +2204,38 @@ private theorem programFindDecl_of_member_unique
 private theorem source_names_unique_of_lower_valid
     {program : ImpureProgram} {module : Fir.Wasm.Module}
     (lowered : Fir.Wasm.lower program = .ok module)
-    (valid : Fir.Wasm.validateModule module = .ok ()) : program.NamesUnique := by
-  have sourceNames := (FirTalos.Concrete.declarationNames_perm_of_lower lowered).nodup_iff.mpr
+    (valid : Fir.Wasm.validateModule module = .ok ()) : program.NamesUnique :=
+  FirTalos.Concrete.namesUnique_of_lower_namesNodup lowered
     (FirTalos.Concrete.declarationNames_nodup_of_validateModule valid)
-  simpa [Fir.LeanIR.Program.NamesUnique, List.nodup_iff_pairwise_ne,
-    List.pairwise_map] using sourceNames
+
+mutual
+private theorem selfCall_of_containsOne (fn : Fir.Wasm.Function) (i : Fir.Wasm.Instruction)
+    (h : instructionContainsDirectSelfTailCall fn i = true) : fn.name ∈ i.declarationCalls := by
+  cases i <;> first
+    | (simp [instructionContainsDirectSelfTailCall] at h; done)
+    | skip
+  case block body | loop body =>
+    simp only [instructionContainsDirectSelfTailCall] at h
+    exact selfCall_of_contains fn body h
+  case ifElse a b =>
+    simp only [instructionContainsDirectSelfTailCall, Bool.or_eq_true] at h
+    exact List.mem_append.mpr (h.imp (selfCall_of_contains fn a) (selfCall_of_contains fn b))
+termination_by sizeOf i
+
+/-- A function that has a tail call of itself calls itself. -/
+private theorem selfCall_of_contains (fn : Fir.Wasm.Function) (code : List Fir.Wasm.Instruction)
+    (h : containsDirectSelfTailCall fn code = true) :
+    fn.name ∈ Fir.Wasm.Instruction.declarationCallsCode code := by
+  match code with
+  | [] => simp [containsDirectSelfTailCall] at h
+  | i :: rest =>
+    by_cases self : i = .call (.declaration fn.name)
+    · subst self
+      simp [Fir.Wasm.Instruction.declarationCallsCode, Fir.Wasm.Instruction.declarationCalls]
+    · rw [contains_cons_selfFree fn i rest self, Bool.or_eq_true] at h
+      exact List.mem_append.mpr (h.imp (selfCall_of_containsOne fn i) (selfCall_of_contains fn rest))
+termination_by sizeOf code
+end
 
 /-- An initializer function emitted from a valid lowering cannot be rewritten
 by the tail-call pass. -/
@@ -2239,7 +2246,33 @@ theorem initializer_rewriteFunction_identity_of_lower_validate
     (member : function ∈ module.functions)
     (initializer : function.name ∈ module.initializers) :
     (Fir.Wasm.Emit.TailCall.rewriteFunction function).1 = function := by
-  obtain ⟨sourceDecl, sourceMember, row⟩ := emitted_function_has_source_row lowered member
+  have functionParamsEmpty := initializerFunctionParamsEmpty valid member initializer
+  obtain ⟨declared, _, rows, _, fresh, _, made⟩ :=
+    Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
+  change ∀ f ∈ Fir.Wasm.applyFunctions program program.decls declared, _ at fresh
+  have functions : module.functions = declared ++
+      Fir.Wasm.applyFunctions program program.decls declared := by rw [made]; rfl
+  have memberDeclared : function ∈ declared := by
+    rw [functions] at member
+    rcases Array.mem_append.mp member with member | member
+    · exact member
+    · obtain ⟨n, rfl⟩ := Fir.Wasm.mem_applyFunctions member
+      simp [Fir.Wasm.applyFunction] at functionParamsEmpty
+  obtain ⟨sourceDecl, sourceMember, row⟩ :=
+    Fir.Compiler.Coverage.filterMapM_source_of_mem rows memberDeclared
+  by_cases reserved : ∃ k, 0 < k ∧ Fir.Wasm.applyName k = function.name
+  · obtain ⟨k, positive, name⟩ := reserved
+    unfold Fir.Wasm.Emit.TailCall.rewriteFunction
+    cases self : containsDirectSelfTailCall function function.body with
+    | false => simp
+    | true =>
+      have called := selfCall_of_contains function function.body self
+      rw [← name] at called
+      have generated := Fir.Wasm.applyFunction_of_called (program := program)
+        (targets := program.decls) memberDeclared positive called
+      have absent := Array.find?_eq_none.mp (fresh _ generated) sourceDecl sourceMember
+      exact absurd (beq_iff_eq.mpr
+        ((Fir.Compiler.Coverage.lowerDecl_success_name row).1.symm.trans name.symm)) absent
   cases sourceCode : sourceDecl.value with
   | extern metadata =>
       unfold Fir.Wasm.lowerDeclWithClosureCandidates at row
@@ -2252,7 +2285,6 @@ theorem initializer_rewriteFunction_identity_of_lower_validate
       obtain ⟨params, collected, refined, body, results, paramsAdded, collectedOk,
         refinedOk, bodyCompiled, resultEq, nameEq, paramsEq, resultsEq, localsEq, bodyEq⟩ :=
         Fir.Compiler.Coverage.lowerDecl_code_success_fields sourceCode row
-      have functionParamsEmpty := initializerFunctionParamsEmpty valid member initializer
       have functionParams : function.params = #[] :=
         Array.empty_of_isEmpty functionParamsEmpty
       have addedParamsEmpty : params.reverse.toArray = #[] := by
@@ -2275,7 +2307,8 @@ theorem initializer_rewriteFunction_identity_of_lower_validate
         cachedDeclarations := Fir.Wasm.cachedDeclarationNames program
         closureCandidates? := none }
       have good : GoodContext function context := by
-        refine ⟨unique, sourceDecl, ?_, sourceParamsEmpty, rfl⟩
+        refine ⟨unique, sourceDecl, ?_, sourceParamsEmpty, rfl,
+          fun k positive same => reserved ⟨k, positive, same⟩⟩
         simpa [context] using selfFound
       have bodySafe : Safe function body := by
         exact (code_safe function code) context body good bodyCompiled

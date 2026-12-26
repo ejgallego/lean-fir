@@ -869,6 +869,7 @@ dispatch reload and enclosing `let` write is discharged by
 `wp_closureDispatchResult`.
 -/
 theorem ReuseCapacityCallLetStepSimulates.ofSaturatedClosureDeclaration
+    {fallback : Wasm.Program}
     {facts : ReuseCapacityFacts}
     {context : Fir.Wasm.Context}
     {calleeContext : Fir.Wasm.Context}
@@ -939,7 +940,7 @@ theorem ReuseCapacityCallLetStepSimulates.ofSaturatedClosureDeclaration
     ReuseCapacityCallLetStepSimulates facts
       (eraseReuseCapacityFact facts decl.fvarId) context callerFunction module
       hostEnv sourceExternals decl continuation
-      (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
         [.localGet resultIndex])
       sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall locals
       updated resultIndex initialWitness resultWitness := by
@@ -977,6 +978,7 @@ for capture projection and the generated declaration call. The outer source
 step still describes the complete source call, so no target execution trace or
 unchanged-store shortcut is required. -/
 theorem ReuseCapacityCallLetStepSimulates.ofSaturatedClosureDeclarationConsumed
+    {fallback : Wasm.Program}
     {facts : ReuseCapacityFacts}
     {context : Fir.Wasm.Context}
     {calleeContext : Fir.Wasm.Context}
@@ -1049,7 +1051,7 @@ theorem ReuseCapacityCallLetStepSimulates.ofSaturatedClosureDeclarationConsumed
     ReuseCapacityCallLetStepSimulates facts
       (eraseReuseCapacityFact facts decl.fvarId) context callerFunction module
       hostEnv sourceExternals decl continuation
-      (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
         [.localGet resultIndex])
       sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall locals
       updated resultIndex initialWitness resultWitness := by
@@ -1090,6 +1092,7 @@ runtime/value relation and both hereditary frame transports; the surrounding
 matcher chain and result-local protocol are unchanged.
 -/
 theorem ReuseCapacityCallLetStepSimulates.ofUnderappliedClosure
+    {fallback : Wasm.Program}
     {facts : ReuseCapacityFacts}
     {context : Fir.Wasm.Context}
     {sourceModule : Fir.Wasm.Module}
@@ -1164,7 +1167,7 @@ theorem ReuseCapacityCallLetStepSimulates.ofUnderappliedClosure
     ReuseCapacityCallLetStepSimulates facts
       (eraseReuseCapacityFact facts decl.fvarId) context callerFunction module
       hostEnv sourceExternals decl continuation
-      (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
         [.localGet resultIndex])
       sourceRuntime nextRuntime sourceEnv sourceValue initial nextStore locals
       updated resultIndex beforeWitness afterWitness := by
@@ -1277,6 +1280,7 @@ theorem ReuseCapacityCodeSimulation.callLetOfDirectDeclaration
 certificate while deriving its exact numeric dispatch adaptation from the
 compiler candidate list. -/
 theorem ReuseCapacityCodeSimulation.callLetOfSelectedClosureDispatch
+    {fallback : Wasm.Program}
     {context : Fir.Wasm.Context}
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
@@ -1330,11 +1334,14 @@ theorem ReuseCapacityCodeSimulation.callLetOfSelectedClosureDispatch
     (resultFound :
       findFVar? (functionBindings sourceFunction) decl.fvarId =
         some resultIndex)
+    (fallbackAdapted : ∀ labels, instructions sourceModule sourceFunction labels
+      (compileClosureFallback context decl.fvarId closureId callResultKind argumentCode
+        argumentKinds) = .ok fallback)
     (step :
       ReuseCapacityCallLetStepSimulates facts
         (eraseReuseCapacityFact facts decl.fvarId) context sourceFunction module
         hostEnv sourceExternals decl continuation
-        (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+        (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
           [.localGet resultIndex])
         sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall locals
         updated resultIndex initialWitness callWitness)
@@ -1348,7 +1355,7 @@ theorem ReuseCapacityCodeSimulation.callLetOfSelectedClosureDispatch
     ReuseCapacityCodeSimulation context sourceModule sourceFunction
         module hostEnv sourceExternals labels facts sourceRuntime sourceEnv
       (.let decl continuation)
-      ((resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      ((resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
           [.localGet resultIndex]) ++
         .localSet resultIndex :: targetRest)
       initial locals initialWitness resultFacts resultRuntime resultValue
@@ -1357,6 +1364,6 @@ theorem ReuseCapacityCodeSimulation.callLetOfSelectedClosureDispatch
       _ resultFound step continued
   subst valueCode
   exact instructions_compileClosureDispatch (before ++ selected :: suffix)
-    candidatesEq closureFound resultFound
+    candidatesEq closureFound resultFound fallbackAdapted
 
 end FirTalos.Concrete

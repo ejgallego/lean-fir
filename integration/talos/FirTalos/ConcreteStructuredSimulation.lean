@@ -6737,6 +6737,7 @@ one nested conditional label; the selected candidate contributes the first
 nonzero matcher and leaves the machine at its body.  Candidates after the
 selected one are unreachable. -/
 theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
+    {fallback : Wasm.Program}
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
     {labels : LabelContext}
@@ -6773,7 +6774,7 @@ theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
       (3 * (before.length + 1))
       ⟨initial,
         .running { locals with values := tail }
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
             rest),
         frames⟩
       ⟨selected.nextStore,
@@ -6785,7 +6786,7 @@ theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
       have matcher :=
         selected.matcherFinitePath (rest :=
           .iff 0 0 selected.targetBody
-              (resolvedClosureCandidateChain suffix) :: rest)
+              (resolvedClosureCandidateChain fallback suffix) :: rest)
           (tail := tail) (frames := frames) closureLocal hostSatisfies
       have selectedNonzero : selected.matched ≠ 0 := by
         intro matchedZero
@@ -6797,7 +6798,7 @@ theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
               .running
                 { locals with values := .i32 selected.matched :: tail }
                 (.iff 0 0 selected.targetBody
-                    (resolvedClosureCandidateChain suffix) :: rest),
+                    (resolvedClosureCandidateChain fallback suffix) :: rest),
               frames⟩
             ⟨selected.nextStore,
               .running { locals with values := tail } selected.targetBody,
@@ -6824,7 +6825,7 @@ theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
       have matcher :=
         candidate.matcherFinitePath (rest :=
           .iff 0 0 candidate.targetBody
-              (resolvedClosureCandidateChain (before ++ selected :: suffix)) ::
+              (resolvedClosureCandidateChain fallback (before ++ selected :: suffix)) ::
             rest)
           (tail := tail) (frames := frames) closureLocal hostSatisfies
       have enter :
@@ -6833,12 +6834,12 @@ theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
               .running
                 { locals with values := .i32 candidate.matched :: tail }
                 (.iff 0 0 candidate.targetBody
-                    (resolvedClosureCandidateChain
+                    (resolvedClosureCandidateChain fallback
                       (before ++ selected :: suffix)) :: rest),
               frames⟩
             ⟨candidate.nextStore,
               .running { locals with values := tail }
-                (resolvedClosureCandidateChain
+                (resolvedClosureCandidateChain fallback
                   (before ++ selected :: suffix)),
               .label 0 tail rest :: frames⟩ := by
         rw [candidateNonmatching]
@@ -6851,7 +6852,7 @@ theorem structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
             (3 * (before.length + 1))
             ⟨initial,
               .running { locals with values := tail }
-                (resolvedClosureCandidateChain
+                (resolvedClosureCandidateChain fallback
                   (before ++ selected :: suffix)),
               .label 0 tail rest :: frames⟩
             ⟨selected.nextStore,
@@ -6965,7 +6966,7 @@ theorem
           (3 * (before.length + 1) + argumentTarget.length + 1)
           ⟨initial,
             .running { locals with values := tail }
-              (resolvedClosureCandidateChain
+              (resolvedClosureCandidateChain fallback
                   (before ++ selected :: suffix) ++ rest),
             frames⟩
           ⟨selected.nextStore,
@@ -6976,7 +6977,7 @@ theorem
                 .label 0 tail rest :: frames)⟩ := by
   have dispatch :=
     structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
-      (module := targetModule.wasmModule) (hostEnv := hosts.env)
+      (fallback := fallback) (module := targetModule.wasmModule) (hostEnv := hosts.env)
       (spec := hosts.spec) (initial := initial) (locals := locals)
       (before := before) (selected := selected) (suffix := suffix)
       (tail := tail) (rest := rest) (frames := frames) closureLocal
@@ -7450,20 +7451,23 @@ theorem ConcreteStructuredSaturatedCallReadyFocus.advance_enter
   have functionIndexEq : row.targetFunctionIndex = functionIndex :=
     Option.some.inj callFound
   subst functionIndex
+  obtain ⟨fallback, fallbackAdapted⟩ := compileClosureFallback_adapted
+    (ConstructorArgsCompiled.ofCompileArgs
+      site.argumentsCompiled).programLabelIndependent related.valueAdapted
   have dispatchAdapted :
       instructions sourceModule sourceFunction labels
           (compileClosureDispatch context decl.fvarId site.closureId
             site.resultKind site.argumentCode site.argumentKinds) =
         .ok
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
             [.localGet resultIndex]) := by
     have generatedEq := candidatesEq
     rw [candidatesSplit] at generatedEq
     exact instructions_compileClosureDispatch (before ++ selected :: suffix)
-      generatedEq closureFound related.resultFound
+      generatedEq closureFound related.resultFound fallbackAdapted
   have targetValueEq :
       targetValue =
-        resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+        resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
           [.localGet resultIndex] := by
     have adapted := related.valueAdapted
     rw [dispatchAdapted] at adapted
@@ -7538,7 +7542,7 @@ theorem ConcreteStructuredSaturatedCallReadyFocus.advance_enter
     rw [targetValueEq] at targetControlEq
     have targetControlNormalized :
         actualControl = .running callerLocals
-          (resolvedClosureCandidateChain
+          (resolvedClosureCandidateChain fallback
               (before ++ selected :: suffix) ++
             .localGet resultIndex :: .localSet resultIndex :: targetRest) := by
       simpa only [List.append_assoc, List.singleton_append] using
@@ -16817,20 +16821,23 @@ theorem
           generatedRow.targetFunctionIndex = functionIndex :=
         Option.some.inj callFound
       subst functionIndex
+      obtain ⟨fallback, fallbackAdapted⟩ := compileClosureFallback_adapted
+        (ConstructorArgsCompiled.ofCompileArgs
+          site.argumentsCompiled).programLabelIndependent valueAdapted
       have dispatchAdapted :
           instructions sourceModule sourceFunction labels
               (compileClosureDispatch context decl.fvarId site.closureId
                 site.resultKind site.argumentCode site.argumentKinds) =
             .ok
-              (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+              (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
                 [.localGet resultIndex]) := by
         have generatedEq := candidatesEq
         rw [candidatesSplit] at generatedEq
         exact instructions_compileClosureDispatch
-          (before ++ selected :: suffix) generatedEq closureFound resultFound
+          (before ++ selected :: suffix) generatedEq closureFound resultFound fallbackAdapted
       have targetValueEq :
           targetValue =
-            resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+            resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
               [.localGet resultIndex] := by
         rw [dispatchAdapted] at valueAdapted
         exact (Except.ok.inj valueAdapted).symm
@@ -16904,7 +16911,7 @@ theorem
         rw [targetCodeEq, targetValueEq] at targetControlEq
         have targetControlNormalized :
             actualControl = .running targetLocals
-              (resolvedClosureCandidateChain
+              (resolvedClosureCandidateChain fallback
                   (before ++ selected :: suffix) ++
                 .localGet resultIndex :: .localSet resultIndex ::
                   targetRest) := by

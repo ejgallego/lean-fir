@@ -61,6 +61,7 @@ theorem ClosureTransfer.dispatch (t : ClosureTransfer site mod next)
           site.branchFrames depth⟩ := by
   obtain ⟨pre,row,post,layout,miss,f,a,k,emitted⟩ := t.selectedRows adapted resolved chosen
   have built := site.adaptedBranches
+  obtain ⟨_,fallback⟩ := site.adaptedFallback
   rw [layout] at built
   have clear : clearFailure before.store = before.store := by
     unfold clearFailure
@@ -76,7 +77,7 @@ theorem ClosureTransfer.dispatch (t : ClosureTransfer site mod next)
   have run := closureCandidateRows_selected_atTime
     (locals := site.ls) (tail := stack) (postSelectedSuffix := suffix)
     _ pre row post rfl dispatchEq descriptors clear rfl t.decoded t.taken
-    adapted resolved site.located built miss f a k hostedAtomic (fun s => s.host.runtime.trace)
+    adapted resolved site.located built fallback miss f a k hostedAtomic (fun s => s.host.runtime.trace)
     (readReturn cache) (classifyHeapTrap (viewEvents id) trap) rfl site.physical initial
   refine ⟨pre.length,_,emitted,?_⟩
   rw [aligned] at run

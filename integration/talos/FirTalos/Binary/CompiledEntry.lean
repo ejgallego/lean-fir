@@ -133,9 +133,8 @@ theorem binaryName_not_helper (n : Name) : ¬Helper (Fir.Wasm.Symbol.binaryName 
 section
 open private boundOk from FirTalos.HostedAdapterCoverage
 open CompiledAbi (mapError_ok output_same requested_of_resolved entry_type)
-open private lower_success_has_code_row lower_functions_of_success filterMapM_source_of_mem
+open private lower_success_has_code_row
   sourceEntryAbi_of_lowerDecl_success from FirTalos.HostedBackend
-open private list_filterMapM_mem_of_mem from Fir.Compiler.Coverage
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
 
 theorem panic_exports {m out : Fir.Wasm.Module} (ok : installPanic m = .ok out) :
@@ -158,20 +157,25 @@ theorem install_grown {config : ResidentPanicReport.Config} {m out : Fir.Wasm.Mo
     refine .push ?_
     helper
 
-/-- Every requested entry of a compiled binary is a function that lowering made. -/
+/-- Every requested entry of a compiled binary is a declaration that lowering made
+a function of. -/
 theorem entry_lowered {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {bytes : ByteArray} {lowered : Fir.Wasm.Module}
     (lowering : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    {entry : Name} (requested : entry ∈ entries) : ∃ f ∈ lowered.functions, f.name = entry := by
+    {entry : Name} (requested : entry ∈ entries) :
+    ∃ d ∈ program.decls, d.name = entry ∧ ∃ f ∈ lowered.functions, f.name = entry := by
   obtain ⟨raw, rawOk, _, sameExports, _, _, functions⟩ :=
     Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowering
-  have names : lowered.exports.toList = lowered.functions.toList.map (·.name) := by
-    have exports := (Fir.Compiler.Coverage.lower_success_field_equations rawOk).1
-    rw [sameExports, exports, functions]
-    simp only [Array.toList_map, List.map_map]
-    exact List.map_congr_left fun f _ =>
-      (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f).1.symm
+  have names : ∀ n ∈ lowered.exports.toList, ∃ d ∈ program.decls, d.name = n ∧
+      ∃ f ∈ lowered.functions, f.name = n := by
+    intro n mem
+    rw [sameExports, Array.mem_toList_iff] at mem
+    obtain ⟨d, inProgram, named, f, inside, row⟩ :=
+      Fir.Compiler.Coverage.lower_success_export_source rawOk mem
+    refine ⟨d, inProgram, named, _, by rw [functions]; exact Array.mem_map_of_mem inside, ?_⟩
+    rw [(Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f).1,
+      (Fir.Compiler.Coverage.lowerDecl_success_name row).1, named]
   obtain ⟨art, hArt, rfl⟩ := Fir.Compiler.Contract.compileBinary_eq_ok_iff.mp success
   unfold Fir.Compiler.Contract.compileBinaryArtifact at hArt
   rw [lowering] at hArt
@@ -192,11 +196,12 @@ theorem entry_lowered {program : Fir.LeanIR.ImpureProgram} {entries : Array Name
   have wanted := wanted.resolve_right (binaryName_not_helper entry)
   have wanted := (install_grown install _ wanted).resolve_right (binaryName_not_helper entry)
   have wanted := Array.mem_toList_iff.mpr wanted
-  rw [BinaryNames.prepare_exports lowered (by simp [names]), names] at wanted
-  obtain ⟨_, member, same⟩ := List.mem_map.mp wanted
-  obtain ⟨f, inside, rfl⟩ := List.mem_map.mp member
-  exact ⟨f, Array.mem_toList_iff.mp inside,
-    Fir.Wasm.Symbol.binaryName_inj (congrArg Name.toString same)⟩
+  rw [BinaryNames.prepare_exports lowered fun n mem => by
+    obtain ⟨_, _, _, f, inside, rfl⟩ := names n mem
+    exact List.mem_map_of_mem (Array.mem_toList_iff.mpr inside)] at wanted
+  obtain ⟨n, member, same⟩ := List.mem_map.mp wanted
+  have same : n = entry := Fir.Wasm.Symbol.binaryName_inj (congrArg Name.toString same)
+  exact same ▸ names n member
 
 /-- Every requested entry of a compiled binary is a declaration with a body.
 The compiler refuses a primitive as an entry. -/
@@ -211,28 +216,16 @@ theorem entry_defined {program : Fir.LeanIR.ImpureProgram} {entries : Array Name
     rw [lowering] at hArt
     cases hArt
   | ok lowered =>
-    obtain ⟨f, member, named⟩ := entry_lowered lowering success requested
+    obtain ⟨d, inProgram, named, f, member, fName⟩ := entry_lowered lowering success requested
     obtain ⟨raw, rawOk, _, _, _, _, functions⟩ :=
       Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowering
     rw [functions] at member
     obtain ⟨g, inRaw, rfl⟩ := Array.mem_map.mp member
-    have rows : List.filterMapM (Fir.Wasm.lowerDecl program
-        (Fir.Wasm.cachedDeclarationNames program)) program.decls.toList =
-          .ok raw.functions.toList := by
-      rw [← Array.toList_filterMapM, lower_functions_of_success rawOk]
-      rfl
-    obtain ⟨d, inProgram, row⟩ := filterMapM_source_of_mem rows (Array.mem_toList_iff.mpr inRaw)
     have name := (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape g).1
-    cases value : d.value with
-    | extern data =>
-      unfold Fir.Wasm.lowerDecl Fir.Wasm.lowerDeclWithClosureCandidates at row
-      rw [value] at row
-      cases row
-    | code code =>
-      obtain ⟨_, _, _, _, fName, _⟩ :=
-        Fir.Compiler.Coverage.lowerDecl_code_success_signature value row
-      exact ⟨d, Array.mem_toList_iff.mp inProgram, fName.symm.trans (name.symm.trans named),
-        code, value⟩
+    obtain ⟨d, inProgram, same, row⟩ := Fir.Compiler.Coverage.lower_success_function_of_name rawOk
+      inRaw inProgram (name.symm.trans (fName.trans named.symm))
+    obtain ⟨_, code, value⟩ := Fir.Compiler.Coverage.lowerDecl_success_name row
+    exact ⟨d, inProgram, same.trans named, code, value⟩
 
 /-- `TargetModel.abi` for binaries: the export of an entry has the type of its
 declaration. -/
@@ -258,14 +251,8 @@ theorem binary_abi {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {ent
       Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowering
     obtain ⟨f, row⟩ := lower_success_has_code_row rawOk member isCode
     have source := sourceEntryAbi_of_lowerDecl_success checked member named isCode row
-    have inRaw : f ∈ raw.functions := by
-      have rows : List.filterMapM (Fir.Wasm.lowerDecl module.program
-          (Fir.Wasm.cachedDeclarationNames module.program)) module.program.decls.toList =
-            .ok raw.functions.toList := by
-        rw [← Array.toList_filterMapM, lower_functions_of_success rawOk]
-        rfl
-      exact Array.mem_toList_iff.mp
-        (list_filterMapM_mem_of_mem rows (Array.mem_toList_iff.mpr member) row)
+    have inRaw : f ∈ raw.functions :=
+      Fir.Compiler.Coverage.lower_success_emitted_function_member rawOk member row
     obtain ⟨name, params, results, _⟩ := Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f
     obtain ⟨_, _, _, _, fName, _⟩ :=
       Fir.Compiler.Coverage.lowerDecl_code_success_signature isCode row

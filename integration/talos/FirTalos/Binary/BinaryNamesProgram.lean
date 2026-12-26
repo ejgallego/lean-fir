@@ -6,8 +6,9 @@ import FirTalos.ConcreteResolver
 
 The functions, the imports and the tables of a lowered module, in terms of the
 declarations of the program. The pass gives a valid module exactly when no
-external declaration has the name that the pass gives to a declaration with code
-(`lowered_prepare_iff`).
+external declaration has the name that the pass gives to a function of the module
+(`lowered_prepare_iff`). These functions are the declarations with code and the
+apply functions.
 -/
 
 set_option autoImplicit false
@@ -67,18 +68,18 @@ def externalRow (d : LCNF.Decl .impure) : Except CompileError (Option Import) :=
   | .code _ => .ok none
 
 theorem lower_tables {p : ImpureProgram} {m : Mod} (ok : lower p = .ok m) :
-    p.decls.filterMapM (lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none) = .ok m.functions ∧
-    ∃ ext, p.decls.filterMapM externalRow = .ok ext ∧
+    ∃ declared ext,
+      p.decls.filterMapM (lowerDeclWithClosureCandidates p (cachedDeclarationNames p) none) = .ok declared ∧
+      m.functions = declared ++ applyFunctions p p.decls declared ∧
+      (∀ f ∈ applyFunctions p p.decls declared, ∀ d ∈ p.decls, d.name ≠ f.name) ∧
+      p.decls.filterMapM externalRow = .ok ext ∧
       m.imports = (collectRuntimeOps m.functions).mapIdx runtimeImport ++ ext ∧ m.memory = none := by
-  unfold lower lowerWithClosureTargetFilter at ok
-  dsimp only [Option.map] at ok
-  obtain ⟨fs, rows, ok⟩ := ok_bind ok
-  split at ok
-  · obtain ⟨ext, more, ok⟩ := ok_bind ok
-    cases ok
-    refine ⟨rows, ext, ?_, rfl, rfl⟩
-    rw [← more]; congr 1
-  · cases ok
+  obtain ⟨declared, ext, rows, more, fresh, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp ok
+  refine ⟨declared, ext, rows, rfl, ?_, ?_, rfl, rfl⟩
+  · intro f mem d inside same
+    have := Array.find?_eq_none.mp (fresh f mem) d inside
+    simp [same] at this
+  · rw [← more]; rfl
 
 theorem function_row {p : ImpureProgram} {cached : Array Name} {d : LCNF.Decl .impure} {r : Option Fir.Wasm.Function}
     (ok : lowerDeclWithClosureCandidates p cached none d = .ok r) :
@@ -150,7 +151,9 @@ structure Lowered (p : ImpureProgram) (m : Mod) : Prop where
   operations : ∀ op ∈ m.runtimeOperations, Emitted p (cachedDeclarationNames p) op
   imports : ∀ i ∈ m.imports, ∀ op, i.key = .runtime op → op ∈ m.runtimeOperations
   extern_iff : ∀ n, n ∈ externals m ↔ ∃ d ∈ p.decls, d.name = n ∧ ∃ a, d.value = .extern a
-  code_iff : ∀ n, n ∈ defined m ↔ ∃ d ∈ p.decls, d.name = n ∧ ∃ c, d.value = .code c
+  code : ∀ d ∈ p.decls, ∀ c, d.value = .code c → d.name ∈ defined m
+  code_or_apply : ∀ n ∈ defined m,
+    (∃ d ∈ p.decls, d.name = n ∧ ∃ c, d.value = .code c) ∨ ∃ k, n = applyName k
   results : ∀ d ∈ p.decls, ∀ k, effectiveDeclarationResultKind? d = some k →
     ∃ s, m.callSignature? (.declaration d.name) = some s ∧ s.results = #[k]
 
@@ -237,13 +240,18 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
   have out := Except.ok.inj (ok.symm.trans (lowerWithTailCalls_eq_of_valid raw valid))
   have valid' := validateModule_of_lowerWithTailCalls_success ok
   obtain ⟨_, inits, ops, disp, _⟩ := lower_success_field_equations raw
-  obtain ⟨rows, ext, erows, imports, mem⟩ := lower_tables raw
+  obtain ⟨declared, ext, rows, functions, _, erows, imports, mem⟩ := lower_tables raw
   obtain ⟨back, there⟩ := collected_array rows
   obtain ⟨eback, ethere⟩ := collected_array erows
   have shape := fun f => tailCall_rewrite_preserves_shape f
   have o : m.runtimeOperations = s.runtimeOperations := by rw [out]
   have i : m.imports = (collectRuntimeOps s.functions).mapIdx runtimeImport ++ ext := by rw [out]; exact imports
   have fs : m.functions = s.functions.map fun f => (TailCall.rewriteFunction f).1 := by rw [out]
+  have inside : ∀ {f}, f ∈ declared → f ∈ s.functions := fun h => by
+    rw [functions]; exact Array.mem_append_left _ h
+  have names : defined m = s.functions.toList.map (·.name) := by
+    unfold defined; rw [fs, Array.toList_map, List.map_map]
+    exact List.map_congr_left fun f _ => (shape f).1
   have isExternal : ∀ {j : Import} {n : Name}, j ∈ m.imports → j.declaration? = some n → j ∈ ext := by
     intro j n h name
     rw [i] at h
@@ -251,15 +259,19 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
     · obtain ⟨k, lt, rfl⟩ := Array.mem_mapIdx.mp h
       cases name
     · exact h
-  refine ⟨valid', by rw [out]; exact mem, by rw [out]; exact inits, by rw [out]; exact disp, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨valid', by rw [out]; exact mem, by rw [out]; exact inits, by rw [out]; exact disp, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro op h
     rw [o, ops, collect_eq] at h
     rcases of_addUnique h with h | h
     · obtain ⟨f, hf, h⟩ := List.mem_flatMap.mp h
-      obtain ⟨d, _, row⟩ := back f (by simpa using hf)
-      rcases function_row row with ⟨_, _, no⟩ | ⟨_, f', _, eq, _, clean, _⟩
-      · cases no
-      · cases eq; exact clean.names op h
+      rw [functions, Array.toList_append, List.mem_append] at hf
+      rcases hf with hf | hf
+      · obtain ⟨d, _, row⟩ := back f (by simpa using hf)
+        rcases function_row row with ⟨_, _, no⟩ | ⟨_, f', _, eq, _, clean, _⟩
+        · cases no
+        · cases eq; exact clean.names op h
+      · obtain ⟨n, rfl⟩ := mem_applyFunctions (Array.mem_toList_iff.mp hf)
+        exact (applyFunction_clean (n + 1)).names op h
     · simp at h
   · intro j h op key
     rw [i] at h
@@ -284,22 +296,23 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
       rcases external_row row with ⟨_, eq', _⟩ | ⟨_, j, _, same, name, _⟩
       · rw [eq] at eq'; cases eq'
       · exact ⟨j, by rw [i]; exact Array.mem_append_right _ (mem j same), name⟩
-  · intro n
-    have names : defined m = s.functions.toList.map (·.name) := by
-      unfold defined; rw [fs, Array.toList_map, List.map_map]
-      exact List.map_congr_left fun f _ => (shape f).1
+  · intro d hd c eq
     rw [names, List.mem_map]
-    constructor
-    · rintro ⟨f, hf, rfl⟩
-      obtain ⟨d, hd, row⟩ := back f (by simpa using hf)
+    obtain ⟨r, row, mem⟩ := there d hd
+    rcases function_row row with ⟨_, eq', _⟩ | ⟨_, f, _, same, name, _⟩
+    · rw [eq] at eq'; cases eq'
+    · exact ⟨f, Array.mem_toList_iff.mpr (inside (mem f same)), name⟩
+  · intro n h
+    rw [names, List.mem_map] at h
+    obtain ⟨f, hf, rfl⟩ := h
+    rw [functions, Array.toList_append, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨d, hd, row⟩ := back f (by simpa using hf)
       rcases function_row row with ⟨_, _, no⟩ | ⟨c, f', eq, same, name, _⟩
       · cases no
-      · cases same; exact ⟨d, hd, name.symm, c, eq⟩
-    · rintro ⟨d, hd, rfl, c, eq⟩
-      obtain ⟨r, row, mem⟩ := there d hd
-      rcases function_row row with ⟨_, eq', _⟩ | ⟨_, f, _, same, name, _⟩
-      · rw [eq] at eq'; cases eq'
-      · exact ⟨f, by simpa using mem f same, name⟩
+      · cases same; exact .inl ⟨d, hd, name.symm, c, eq⟩
+    · obtain ⟨k, rfl⟩ := mem_applyFunctions (Array.mem_toList_iff.mp hf)
+      exact .inr ⟨k + 1, rfl⟩
   · intro d hd k kind
     obtain ⟨r, row, mem⟩ := there d hd
     rcases function_row row with ⟨a, eq, _⟩ | ⟨_, f, _, same, name, _, results⟩
@@ -308,7 +321,7 @@ theorem lowered {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m
       · rw [eq] at eq'; cases eq'
       · exact ⟨_, signature_external valid' (by rw [i]; exact Array.mem_append_right _ (mem' j same)) name, results k kind⟩
     · have hf : (TailCall.rewriteFunction f).1 ∈ m.functions := by
-        rw [fs]; exact Array.mem_map_of_mem (mem f same)
+        rw [fs]; exact Array.mem_map_of_mem (inside (mem f same))
       have sig := signature_defined valid' hf
       rw [(shape f).1, name] at sig
       exact ⟨_, sig, (shape f).2.2.1.trans (results k kind)⟩
@@ -320,7 +333,7 @@ theorem Lowered.known {p : ImpureProgram} {m : Mod} (L : Lowered p m) : Known m 
     refine List.mem_append.mpr ?_
     cases eq : d.value with
     | extern a => exact .inl ((L.extern_iff _).mpr ⟨d, hd, rfl, a, eq⟩)
-    | code c => exact .inr ((L.code_iff _).mpr ⟨d, hd, rfl, c, eq⟩)
+    | code c => exact .inr (L.code d hd c eq)
   constructor
   · intro i hi op n key name
     obtain ⟨target, slot⟩ := L.operations op (L.imports i (by simpa using hi) op key)
@@ -354,24 +367,21 @@ theorem Lowered.declared {p : ImpureProgram} {m : Mod} (L : Lowered p m) {op : R
     simp [sig, results]
 
 /-- No external declaration of the program has the name that the pass gives to
-a declaration with code. -/
-def NoClash (p : ImpureProgram) : Prop := ∀ f ∈ p.decls, ∀ e ∈ p.decls, (∃ c, f.value = .code c) → (∃ a, e.value = .extern a) →
-  binaryPlain f.name = false → binaryName f.name ≠ e.name
+a declaration with code or to an apply function. -/
+def NoClash (p : ImpureProgram) : Prop :=
+  ∀ n, ((∃ d ∈ p.decls, d.name = n ∧ ∃ c, d.value = .code c) ∨ ∃ k, n = applyName k) →
+    ∀ e ∈ p.decls, (∃ a, e.value = .extern a) → binaryPlain n = false → binaryName n ≠ e.name
 
-theorem Lowered.fresh_iff {p : ImpureProgram} {m : Mod} (L : Lowered p m) : Fresh m ↔ NoClash p := by
-  constructor
-  · intro free f hf e he code ext odd eq
-    exact free f.name ((L.code_iff _).mpr ⟨f, hf, rfl, code⟩) odd ((L.extern_iff _).mpr ⟨e, he, eq.symm, ext⟩)
-  · intro free n hn odd ext
-    obtain ⟨f, hf, rfl, code⟩ := (L.code_iff _).mp hn
-    obtain ⟨e, he, name, ext⟩ := (L.extern_iff _).mp ext
-    exact free f hf e he code ext odd name.symm
+theorem Lowered.fresh {p : ImpureProgram} {m : Mod} (L : Lowered p m) (free : NoClash p) : Fresh m := by
+  intro n hn odd ext
+  obtain ⟨e, he, name, ext⟩ := (L.extern_iff _).mp ext
+  exact free n (L.code_or_apply n hn) e he ext odd name.symm
 
 /-- For a lowered module, the pass gives a valid module exactly when no
 external declaration has a name of the pass. -/
 theorem lowered_prepare_iff {p : ImpureProgram} {m : Mod} (ok : lowerWithTailCalls p = .ok m) :
-    validateModule (BinaryNames.prepare m) = .ok () ↔ NoClash p := by
+    validateModule (BinaryNames.prepare m) = .ok () ↔ Fresh m := by
   have L := lowered ok
-  rw [prepare_valid_iff L.valid, separate_iff L.valid L.known L.memory, L.fresh_iff]
+  rw [prepare_valid_iff L.valid, separate_iff L.valid L.known L.memory]
 
 end FirTalos.Renaming

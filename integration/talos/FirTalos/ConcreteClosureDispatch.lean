@@ -373,7 +373,7 @@ theorem ClosureCandidateCase.bodyAdaptedAt
   exact candidate.bodyAdapted
 
 /-- The exact numeric Talos branch chain corresponding to a list of resolved
-compiler candidates. -/
+compiler candidates. `fallback` runs when no candidate matches. -/
 def resolvedClosureCandidateChain
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
@@ -384,20 +384,97 @@ def resolvedClosureCandidateChain
     {closureId : Lean.FVarId}
     {closureIndex : Nat}
     {address : Word32}
+    (fallback : Wasm.Program)
     (candidates : List
       (ClosureCandidateCase sourceModule sourceFunction labels module spec
         initial closureId closureIndex address)) :
     Wasm.Program :=
-  candidates.foldr (init := [.unreachable]) fun candidate rest =>
+  candidates.foldr (init := fallback) fun candidate rest =>
     [.localGet closureIndex, .call candidate.matcherIndex,
       .iff 0 0 candidate.targetBody rest]
 
+theorem closureTargets_eq (context : Fir.Wasm.Context) :
+    context.closureTargets = context.closureCandidates?.getD context.program.decls := by
+  unfold Fir.Wasm.Context.closureTargets
+  cases context.closureCandidates? <;> rfl
+
+theorem compileClosureFallback_labelIndependent
+    {argumentCode : List Fir.Wasm.Instruction}
+    (flat : programLabelIndependent argumentCode = true)
+    (context : Fir.Wasm.Context) (declId closureId : Lean.FVarId)
+    (resultKind : AbiKind) (argumentKinds : Array AbiKind) :
+    programLabelIndependent (compileClosureFallback context declId closureId resultKind
+      argumentCode argumentKinds) = true := by
+  unfold compileClosureFallback
+  split
+  · simp only [programLabelIndependent, List.all_eq_true] at flat ⊢
+    intro i member
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map] at member
+    rcases member with (rfl | ⟨⟨j, kind⟩, paired, rfl⟩) | rfl | rfl
+    · rfl
+    · dsimp only
+      split
+      · rfl
+      · exact flat j (List.of_mem_zip paired).1
+    · rfl
+    · rfl
+  · rfl
+
+/-- An adapted chain has an adapted fallback, the same at every label depth. -/
+theorem closureFallback_adapted
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {labels : LabelContext} {final : List Fir.Wasm.Instruction}
+    (flat : programLabelIndependent final = true)
+    {sources : List (List Fir.Wasm.Instruction × List Fir.Wasm.Instruction)}
+    {target : Wasm.Program}
+    (adapted : instructions sourceModule sourceFunction labels
+      (compileClosureCandidateChainFrom final sources) = .ok target) :
+    ∃ fallback, ∀ labels, instructions sourceModule sourceFunction labels final =
+      .ok fallback := by
+  induction sources generalizing labels target with
+  | nil => exact ⟨target, fun l => (instructions_eq_of_labelIndependent flat l labels).trans adapted⟩
+  | cons row rows ih =>
+    change instructions sourceModule sourceFunction labels
+      (row.1 ++ [.ifElse row.2 (compileClosureCandidateChainFrom final rows)]) = _ at adapted
+    rw [FirTalos.Correctness.instructions_append] at adapted
+    cases first : instructions sourceModule sourceFunction labels row.1 with
+    | error => simp [first, Bind.bind, Except.bind] at adapted
+    | ok =>
+      cases body : instructions sourceModule sourceFunction (none :: labels) row.2 with
+      | error => simp [first, body, instructions, instruction, Bind.bind, Except.bind] at adapted
+      | ok =>
+        cases rest : instructions sourceModule sourceFunction (none :: labels)
+            (compileClosureCandidateChainFrom final rows) with
+        | error => simp [first, body, rest, instructions, instruction, Bind.bind, Except.bind] at adapted
+        | ok => exact ih rest
+
+/-- The fallback of an adapted dispatch. -/
+theorem compileClosureFallback_adapted
+    {context : Fir.Wasm.Context} {declId closureId : Lean.FVarId} {resultKind : AbiKind}
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {labels : LabelContext} {argumentCode : List Fir.Wasm.Instruction}
+    {argumentKinds : Array AbiKind} {target : Wasm.Program}
+    (flat : programLabelIndependent argumentCode = true)
+    (adapted : instructions sourceModule sourceFunction labels
+      (compileClosureDispatch context declId closureId resultKind argumentCode argumentKinds) =
+        .ok target) :
+    ∃ fallback, ∀ labels, instructions sourceModule sourceFunction labels
+      (compileClosureFallback context declId closureId resultKind argumentCode argumentKinds) =
+        .ok fallback := by
+  unfold compileClosureDispatch at adapted
+  rw [FirTalos.Correctness.instructions_append] at adapted
+  cases chain : instructions sourceModule sourceFunction labels _ with
+  | error => rw [chain] at adapted; simp [Bind.bind, Except.bind] at adapted
+  | ok =>
+    exact closureFallback_adapted (compileClosureFallback_labelIndependent flat _ _ _ _ _) chain
+
 /-- Talos adaptation distributes through the compiler's complete nested
-candidate fold, including the final unreachable fallback. -/
+candidate fold, including the final fallback. -/
 theorem instructions_compileClosureCandidateChain
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
     {candidateLabels labels : LabelContext}
+    {final : List Fir.Wasm.Instruction}
     {module : Wasm.Module}
     {spec : Wasm.HostSpec Host}
     {initial : Wasm.Store Host}
@@ -409,22 +486,22 @@ theorem instructions_compileClosureCandidateChain
         spec initial closureId closureIndex address))
     (closureFound :
       findFVar? (functionBindings sourceFunction) closureId =
-        some closureIndex) :
+        some closureIndex)
+    (fallbackAdapted : ∀ labels,
+      instructions sourceModule sourceFunction labels final = .ok fallback) :
     instructions sourceModule sourceFunction labels
-        (compileClosureCandidateChain (candidates.map (·.source))) =
-      .ok (resolvedClosureCandidateChain candidates) := by
+        (compileClosureCandidateChainFrom final (candidates.map (·.source))) =
+      .ok (resolvedClosureCandidateChain fallback candidates) := by
   induction candidates generalizing labels with
   | nil =>
-      simp [compileClosureCandidateChain, resolvedClosureCandidateChain,
-        instructions, instruction]
-      rfl
+      exact fallbackAdapted labels
   | cons candidate candidates ih =>
       rw [show
-        compileClosureCandidateChain
+        compileClosureCandidateChainFrom final
             ((candidate :: candidates).map (·.source)) =
           candidate.source.1 ++ [
             .ifElse candidate.source.2
-              (compileClosureCandidateChain (candidates.map (·.source)))] by
+              (compileClosureCandidateChainFrom final (candidates.map (·.source)))] by
         rfl]
       rw [FirTalos.Correctness.instructions_append,
         candidate.matcherAdapted closureFound]
@@ -435,6 +512,7 @@ theorem instructions_compileClosureCandidateChain
 /-- The compiler fold, final result-local reload, and Talos adapter agree
 exactly for the candidates generated by `compileClosureDispatch`. -/
 theorem instructions_compileClosureDispatch
+    {fallback : Wasm.Program}
     {context : Fir.Wasm.Context}
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
@@ -462,17 +540,19 @@ theorem instructions_compileClosureDispatch
         some closureIndex)
     (resultFound :
       findFVar? (functionBindings sourceFunction) declId =
-        some resultIndex) :
+        some resultIndex)
+    (fallbackAdapted : ∀ labels, instructions sourceModule sourceFunction labels
+      (compileClosureFallback context declId closureId resultKind argumentCode argumentKinds) =
+        .ok fallback) :
     instructions sourceModule sourceFunction labels
         (compileClosureDispatch context declId closureId resultKind
           argumentCode argumentKinds) =
-      .ok (resolvedClosureCandidateChain candidates ++
+      .ok (resolvedClosureCandidateChain fallback candidates ++
         [.localGet resultIndex]) := by
-  cases selected : context.closureCandidates? <;>
-    simp only [compileClosureDispatch, selected, Option.getD] at candidatesEq ⊢
-  all_goals
+  · rw [← closureTargets_eq] at candidatesEq
+    simp only [compileClosureDispatch]
     rw [candidatesEq, FirTalos.Correctness.instructions_append,
-      instructions_compileClosureCandidateChain candidates closureFound]
+      instructions_compileClosureCandidateChain candidates closureFound fallbackAdapted]
     have found :
         findFVar?
             (sourceFunction.params.toList ++ sourceFunction.locals.toList)
@@ -757,6 +837,7 @@ def closureDispatchSelectedPost
 nonmatches and the following candidate matches. Candidates after the selected
 one are unreachable and therefore need no body proof. -/
 theorem wp_resolvedClosureCandidateChain_of_selected
+    {fallback : Wasm.Program}
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
     {labels : LabelContext}
@@ -794,14 +875,14 @@ theorem wp_resolvedClosureCandidateChain_of_selected
         (closureDispatchSelectedPost module hostEnv tail before.length rest Q)
         selected.nextStore { locals with values := tail } hostEnv) :
     Wasm.wp module
-      (resolvedClosureCandidateChain (before ++ selected :: suffix) ++ rest)
+      (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++ rest)
       Q initial { locals with values := tail } hostEnv := by
   induction before generalizing rest Q with
   | nil =>
       change Wasm.wp module
         (.localGet closureIndex :: .call selected.matcherIndex ::
           .iff 0 0 selected.targetBody
-            (resolvedClosureCandidateChain suffix) :: rest)
+            (resolvedClosureCandidateChain fallback suffix) :: rest)
         Q initial { locals with values := tail } hostEnv
       apply wp_closureCandidate hClosure selected.importFound hSat
         selected.importInBounds selected.contractFound selected.parameterCount
@@ -820,7 +901,7 @@ theorem wp_resolvedClosureCandidateChain_of_selected
         exact beforeNonmatching next (by simp [found])
       have recursive :
           Wasm.wp module
-            (resolvedClosureCandidateChain (before ++ selected :: suffix))
+            (resolvedClosureCandidateChain fallback (before ++ selected :: suffix))
             (closureDispatchResumePost module hostEnv rest Q tail)
             initial { locals with values := tail } hostEnv := by
         have nestedBody :
@@ -836,7 +917,7 @@ theorem wp_resolvedClosureCandidateChain_of_selected
       change Wasm.wp module
         (.localGet closureIndex :: .call candidate.matcherIndex ::
           .iff 0 0 candidate.targetBody
-            (resolvedClosureCandidateChain (before ++ selected :: suffix)) ::
+            (resolvedClosureCandidateChain fallback (before ++ selected :: suffix)) ::
           rest)
         Q initial { locals with values := tail } hostEnv
       apply wp_closureCandidate hClosure candidate.importFound hSat
@@ -851,7 +932,7 @@ theorem wp_resolvedClosureCandidateChain_of_selected
         (closureMatchesStep_zero_store candidateOperationZero).trans failureClear
       rw [candidateNonmatching, candidateStore]
       change Wasm.wp module
-        (resolvedClosureCandidateChain (before ++ selected :: suffix))
+        (resolvedClosureCandidateChain fallback (before ++ selected :: suffix))
         (closureDispatchResumePost module hostEnv rest Q tail)
         initial { locals with values := tail } hostEnv
       exact recursive
@@ -860,6 +941,7 @@ theorem wp_resolvedClosureCandidateChain_of_selected
 candidate result, the compiler's final `local.get` and arbitrary surrounding
 suffix execute exactly once. -/
 theorem wp_compileClosureDispatch_of_selected
+    {fallback : Wasm.Program}
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
     {labels : LabelContext}
@@ -898,7 +980,7 @@ theorem wp_compileClosureDispatch_of_selected
           (.localGet resultIndex :: rest) Q)
         selected.nextStore { locals with values := tail } hostEnv) :
     Wasm.wp module
-      (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
         .localGet resultIndex :: rest)
       Q initial { locals with values := tail } hostEnv := by
   exact wp_resolvedClosureCandidateChain_of_selected before selected suffix
@@ -910,6 +992,7 @@ enumerated by the compiler adapt to the numeric chain that Talos executes,
 and the first matching candidate after a nonmatching prefix produces the
 surrounding program's WP. -/
 theorem compileClosureDispatch_correct_of_selected
+    {fallback : Wasm.Program}
     {context : Fir.Wasm.Context}
     {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function}
@@ -949,6 +1032,9 @@ theorem compileClosureDispatch_correct_of_selected
     (resultFound :
       findFVar? (functionBindings sourceFunction) declId =
         some resultIndex)
+    (fallbackAdapted : ∀ labels, instructions sourceModule sourceFunction labels
+      (compileClosureFallback context declId closureId resultKind argumentCode argumentKinds) =
+        .ok fallback)
     (hClosure :
       locals.get closureIndex =
         some (.i32 (UInt32.ofNat address.value)))
@@ -966,15 +1052,15 @@ theorem compileClosureDispatch_correct_of_selected
     instructions sourceModule sourceFunction labels
         (compileClosureDispatch context declId closureId resultKind
           argumentCode argumentKinds) =
-      .ok (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      .ok (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
         [.localGet resultIndex]) ∧
     Wasm.wp module
-      ((resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+      ((resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
         [.localGet resultIndex]) ++ rest)
       Q initial { locals with values := tail } hostEnv := by
   constructor
   · exact instructions_compileClosureDispatch (before ++ selected :: suffix)
-      candidatesEq closureFound resultFound
+      candidatesEq closureFound resultFound fallbackAdapted
   · simpa [List.append_assoc] using
       wp_compileClosureDispatch_of_selected before selected suffix rest Q
         hClosure hSat failureClear beforeNonmatching selectedMatches selectedBody

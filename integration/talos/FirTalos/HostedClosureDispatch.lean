@@ -515,6 +515,7 @@ private theorem closureCandidate_hit_atTime
 candidate. Earlier misses are actual read-only host calls, and each nested
 conditional contributes its real label frame to the target state. -/
 theorem closureCandidateChain_selected_atTime
+    {fallback : Wasm.Program}
     {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
     {labels : LabelContext} {spell : Name → String}
     {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -546,7 +547,7 @@ theorem closureCandidateChain_selected_atTime
       (targetStepWithTerminal isAtomic trace terminal classifyTrap target.wasmModule hosts.env)
       origin time = .inr
         ⟨initial, .running { locals with values := tail }
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
             postSelectedSuffix), frames⟩) :
     atTime (targetStepWithTerminal isAtomic trace terminal classifyTrap target.wasmModule hosts.env)
       origin (time + 3 * (before.length + 1)) = .inr
@@ -561,7 +562,7 @@ theorem closureCandidateChain_selected_atTime
             ⟨initial, .running { locals with values := tail }
               (.localGet closureIndex :: .call selected.matcherIndex ::
                 .iff 0 0 selected.targetBody
-                  (resolvedClosureCandidateChain suffix) :: postSelectedSuffix), frames⟩ := by
+                  (resolvedClosureCandidateChain fallback suffix) :: postSelectedSuffix), frames⟩ := by
         simpa [resolvedClosureCandidateChain] using startAt
       have run := closureCandidate_hit_atTime adapted resolved isAtomic trace terminal classifyTrap
         selected localGetAtomic closureLocal selectedHit startAt'
@@ -575,7 +576,7 @@ theorem closureCandidateChain_selected_atTime
             ⟨initial, .running { locals with values := tail }
               (.localGet closureIndex :: .call candidate.matcherIndex ::
                 .iff 0 0 candidate.targetBody
-                  (resolvedClosureCandidateChain (before ++ selected :: suffix)) ::
+                  (resolvedClosureCandidateChain fallback (before ++ selected :: suffix)) ::
                 postSelectedSuffix), frames⟩ := by
         simpa [resolvedClosureCandidateChain] using startAt
       have afterHead := closureCandidate_miss_atTime adapted resolved isAtomic trace terminal classifyTrap
@@ -602,6 +603,7 @@ actual closure header transfer. The static mismatch and selected-row
 equalities determine every matcher result; no callback execution premise is
 left for the caller. -/
 theorem closureCandidateRows_selected_atTime
+    {fallback : Wasm.Program}
     {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
     {labels : LabelContext} {spell : Name → String}
     {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -615,6 +617,7 @@ theorem closureCandidateRows_selected_atTime
     {frames : List FirTalos.Correctness.StructuredWasmFrame}
     {E R : Type} {origin : FirTalos.Correctness.StructuredWasmState DispatcherHost}
     {time : Nat} {chain : Wasm.Program}
+    {final : List Fir.Wasm.Instruction}
     (rows : List (ClosureCandidateAdapterCase sourceModule sourceFunction labels
       target.wasmModule hosts.spec closureId))
     (beforeRows : List (ClosureCandidateAdapterCase sourceModule sourceFunction labels
@@ -636,7 +639,9 @@ theorem closureCandidateRows_selected_atTime
     (closureFound : findFVar? (functionBindings sourceFunction) closureId =
       some closureIndex)
     (chainAdapted : instructions sourceModule sourceFunction labels
-      (compileClosureCandidateChain (rows.map (·.source))) = .ok chain)
+      (compileClosureCandidateChainFrom final (rows.map (·.source))) = .ok chain)
+    (fallbackAdapted : ∀ labels,
+      instructions sourceModule sourceFunction labels final = .ok fallback)
     (beforeMismatch : ∀ row, row ∈ beforeRows →
       ¬ (function = row.function ∧ arity = row.arity ∧ captures.size = row.fixed))
     (selectedFunction : function = selectedRow.function)
@@ -668,7 +673,7 @@ theorem closureCandidateRows_selected_atTime
   let suffix := instantiateClosureCandidates (closureIndex := closureIndex) suffixRows
     dispatchEq descriptorsEq failureClear memoryEq decoded taken
   have compiledDynamic := instructions_compileClosureCandidateChain
-    (labels := labels) (candidates := before ++ selected :: suffix) closureFound
+    (labels := labels) (candidates := before ++ selected :: suffix) closureFound fallbackAdapted
   have beforeSource : before.map (·.source) = beforeRows.map (·.source) := by
     simp [before]
   have suffixSource : suffix.map (·.source) = suffixRows.map (·.source) := by
@@ -679,7 +684,7 @@ theorem closureCandidateRows_selected_atTime
     rw [beforeSource, suffixSource]
     rfl
   rw [sourceRows] at compiledDynamic
-  have chainEq : chain = resolvedClosureCandidateChain (before ++ selected :: suffix) :=
+  have chainEq : chain = resolvedClosureCandidateChain fallback (before ++ selected :: suffix) :=
     Except.ok.inj (chainAdapted.symm.trans compiledDynamic)
   have mismatchBool : ∀ row, row ∈ beforeRows →
       (function == row.function && arity == row.arity && captures.size == row.fixed) = false := by
@@ -710,7 +715,7 @@ theorem closureCandidateRows_selected_atTime
       (targetStepWithTerminal isAtomic trace terminal classifyTrap target.wasmModule hosts.env)
       origin time = .inr
         ⟨initial, .running { locals with values := tail }
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++ postSelectedSuffix),
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++ postSelectedSuffix),
           frames⟩ := by
     simpa [chainEq] using startAt
   have result := closureCandidateChain_selected_atTime before selected suffix

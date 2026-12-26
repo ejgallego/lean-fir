@@ -145,6 +145,36 @@ inductive ReadBody : Spec.Code → Nat → Nat → Prop where
   | persistent {code tail : Spec.Code} {n k : Nat} (skip : Elided code tail)
       (rest : ReadBody tail n k) : ReadBody code (n+1) k
 
+/-- An elided operation applies no closure. -/
+theorem Elided.applies {code tail : Spec.Code} (skip : Elided code tail)
+    (h : Applies code) : Applies tail := by
+  cases skip <;> cases h <;> assumption
+
+theorem ReadBinding.no_site {d : LCNF.LetDecl .impure} (kind : ReadBinding d)
+    {f : FVarId} {args : Array Spec.Arg} : d.value ≠ .fvar f args := by
+  cases kind <;> simp_all
+
+/-- The bodies of the fragment apply no closure. -/
+theorem ReadBody.applies_nothing (chain : ReadBody body count n) : ¬ Applies body := by
+  induction chain with
+  | done => intro h; cases h
+  | literal value _ _ ih | ctor value _ _ _ _ ih =>
+    intro h
+    cases h with
+    | site rhs _ => rw [value] at rhs; cases rhs
+    | «let» h => exact ih h
+  | read kind _ ih =>
+    intro h
+    cases h with
+    | site rhs _ => exact kind.no_site rhs
+    | «let» h => exact ih h
+  | join _ _ _ ih =>
+    intro h
+    cases h with
+    | body h => exact ih h
+    | jp h => cases h
+  | persistent skip _ ih => exact fun h => ih (skip.applies h)
+
 variable {cost : Nat}
 
 theorem ReadBody.unchanged (chain : ReadBody body count cost)

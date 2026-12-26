@@ -170,6 +170,52 @@ def ResetReuseProgram (program : ImpureProgram) : Prop :=
     (∃ body budget, d.value = .code body ∧ ResetReuseBody body budget) ∨
     (∃ attr, d.value = .extern attr)
 
+mutual
+theorem ResetReuseBody.applies_nothing {body : Spec.Code} {budget : Nat}
+    (chain : ResetReuseBody body budget) : ¬ Applies body := by
+  match chain with
+  | .done _ | .jmp _ _ => intro h; cases h
+  | .literal value _ rest | .enumCtor value _ _ _ rest | .refCtor value _ rest =>
+    intro h
+    cases h with
+    | site rhs _ => rw [value] at rhs; cases rhs
+    | «let» h => exact rest.applies_nothing h
+  | .read kind rest =>
+    intro h
+    cases h with
+    | site rhs _ => exact kind.no_site rhs
+    | «let» h => exact rest.applies_nothing h
+  | .inc rest | .dec rest | .oset rest | .uset rest | .sset rest | .setTag rest | .del rest =>
+    intro h; cases h; exact rest.applies_nothing (by assumption)
+  | .persistent skip rest => exact fun h => rest.applies_nothing (skip.applies h)
+  | .casesUInt8 altsOk =>
+    intro h
+    cases h with
+    | arm mem h => exact altsOk.applies_nothing _ mem h
+  | .jp _ body cont =>
+    intro h
+    cases h with
+    | body h => exact body.applies_nothing h
+    | jp h => exact cont.applies_nothing h
+
+theorem ResetReuseAlts.applies_nothing {alts : List (LCNF.Alt .impure)} {budget : Nat}
+    (chain : ResetReuseAlts alts budget) : ∀ alt ∈ alts, ¬ Applies alt.getCode := by
+  match chain with
+  | .nil => simp
+  | .ctor _ _ arm more | .default arm more =>
+    intro alt mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact arm.applies_nothing
+    · exact more.applies_nothing alt mem
+end
+
+theorem ResetReuseProgram.applicationFree {program : ImpureProgram}
+    (fragment : ResetReuseProgram program) : ApplicationFree program := by
+  intro d member code value
+  rcases fragment d member with ⟨_, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  · rw [isCode] at value; cases value; exact chain.applies_nothing
+  · rw [isExtern] at value; cases value
+
 private theorem stable_fold_rr {α β : Type} {xs : Array α} {step : β → α → β} (s : β)
     (stable : ∀ x ∈ xs, step s x = s) : xs.foldl step s = s := by
   rw [← Array.foldl_toList]
@@ -2784,7 +2830,7 @@ theorem ResetReuseProgram.resolved_hosts {mod : Spec.Module}
   have noOp : route lowered entries = .ok lowered := route_empty_rr loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
   have checked := (accepted_start accepted).1
-  have rows := lower_functions_of_success sourceLowered
+  have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
       .ok source.functions.toList := by

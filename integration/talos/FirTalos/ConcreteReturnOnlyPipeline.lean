@@ -1,4 +1,5 @@
 import FirTalos.ConcreteSupportedPipeline
+import Fir.Wasm.LoweredCalls
 
 namespace FirTalos.Concrete
 
@@ -26,10 +27,17 @@ private theorem singletonReturn_runtimeOps_empty
     (body : declaration.value = .code (.return returned))
     (lowered : Fir.Wasm.lower program = .ok source) :
     Fir.Wasm.collectRuntimeOps source.functions = #[] := by
-  have functions := LoweredInternalDeclaration.functions_of_lower lowered
+  have free : Fir.Wasm.ApplicationFree program := by
+    intro other member code value
+    rw [declarations, List.mem_toArray, List.mem_singleton] at member
+    subst other
+    rw [body] at value
+    cases value
+    exact fun applied => nomatch applied
+  have functions := Fir.Wasm.applyFunctions_empty_of_lower free lowered
   rw [declarations] at functions
-  cases selected : Fir.Wasm.lowerDecl program
-      (Fir.Wasm.cachedDeclarationNames program) declaration with
+  cases selected : Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none declaration with
   | error error =>
       simp [Array.filterMapM, selected, Bind.bind, Except.bind,
         pure, Except.pure] at functions
@@ -84,7 +92,7 @@ theorem resolveHosts_of_singletonReturnLowering
     resolveHosts source = .ok { hosts := [] } := by
   have importsEq := lowerSupported_singletonReturn_imports_empty
     declarations body lowered
-  simp only [resolveHosts, validated, importsEq, Bind.bind, Except.bind,
+  simp only [resolveHosts, resolveHostsIn, validated, importsEq, Bind.bind, Except.bind,
     pure, Except.pure]
   rfl
 

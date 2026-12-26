@@ -164,6 +164,44 @@ def DirectCallProgram (mod : Spec.Module) : Prop :=
 
 /-! ## 2. Cache-freedom and empty initializers -/
 
+mutual
+theorem DirectCallBody.applies_nothing {program : ImpureProgram} {selfName : Name}
+    {body : Spec.Code} (chain : DirectCallBody program selfName body) : ¬ Applies body := by
+  match chain with
+  | .done _ => intro h; cases h
+  | .literal value _ rest | .enumCtor value _ _ _ rest | .refCtor value _ rest
+  | .directCall value _ _ _ _ _ _ rest =>
+    intro h
+    cases h with
+    | site rhs _ => rw [value] at rhs; cases rhs
+    | «let» h => exact rest.applies_nothing h
+  | .read kind rest =>
+    intro h
+    cases h with
+    | site rhs _ => exact kind.no_site rhs
+    | «let» h => exact rest.applies_nothing h
+  | .inc rest | .dec rest =>
+    intro h; cases h; exact rest.applies_nothing (by assumption)
+  | .persistent skip rest => exact fun h => rest.applies_nothing (skip.applies h)
+  | .cases altsOk =>
+    intro h
+    cases h with
+    | arm mem h => exact (altsOk _ mem).applies_nothing h
+
+theorem DirectCallAlt.applies_nothing {program : ImpureProgram} {selfName : Name}
+    {alt : LCNF.Alt .impure} (chain : DirectCallAlt program selfName alt) :
+    ¬ Applies alt.getCode := by
+  match chain with
+  | .ctor body | .default body => exact body.applies_nothing
+end
+
+theorem DirectCallProgram.applicationFree {mod : Spec.Module}
+    (fragment : DirectCallProgram mod) : ApplicationFree mod.program := by
+  intro d member code value
+  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  · rw [isCode] at value; cases value; exact chain.applies_nothing
+  · rw [isExtern] at value; cases value
+
 private theorem stable_fold_dc {α β : Type} {xs : Array α} {step : β → α → β} (s : β)
     (stable : ∀ x ∈ xs, step s x = s) : xs.foldl step s = s := by
   rw [← Array.foldl_toList]
@@ -1147,7 +1185,7 @@ theorem DirectCallProgram.resolved_hosts {mod : Spec.Module}
   have noOp : route lowered entries = .ok lowered := route_empty_dc loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
   have checked := (accepted_start accepted).1
-  have rows := lower_functions_of_success sourceLowered
+  have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
       .ok source.functions.toList := by
@@ -1457,53 +1495,48 @@ private theorem lowerWithClosureTargetFilter_imports_no_code_decl
     {d : Spec.Decl} {body : Spec.Code}
     (hMem : d ∈ program.decls) (hCode : d.value = .code body) :
     findImportTarget? source (.declaration d.name) = none := by
-  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at hLower
-  obtain ⟨fns, _, hLower⟩ := bind_success hLower
-  by_cases hAll : (collectRuntimeOps fns).all RuntimeOp.abiWellFormed = true
-  · simp only [hAll, ↓reduceIte] at hLower
-    obtain ⟨extImps, hExt, hLower⟩ := bind_success hLower
-    simp only [pure, Except.pure, Except.ok.injEq] at hLower
-    subst source
-    unfold findImportTarget?
-    dsimp only
-    apply Option.eq_none_iff_forall_not_mem.mpr
-    intro idx hIdx
-    have hFacts := Array.findIdx?_eq_some_iff_getElem.mp hIdx
-    have hImpLt : idx < ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps).size := hFacts.1
-    have hImpMem : ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
-        (collectRuntimeOps fns).mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
-    have hMatch : (((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
-        some d.name := by simpa using hFacts.2.1
-    rcases Array.mem_append.mp hImpMem with hRt | hEx
-    · obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp hRt
-      rw [Array.getElem_mapIdx] at hEq
-      rw [← hEq] at hMatch
-      simp [Fir.Wasm.runtimeImport, Fir.Wasm.Import.declaration?] at hMatch
-    · have hExtList := congrArg (Functor.map Array.toList) hExt
-      rw [Array.toList_filterMapM] at hExtList
-      dsimp only [Functor.map, Except.map] at hExtList
-      obtain ⟨d', hd'Mem, hd'Ok⟩ := filterMapM_source_of_mem hExtList (Array.mem_toList_iff.mpr hEx)
-      cases hVal' : d'.value with
-      | code _ => simp [hVal', pure, Except.pure] at hd'Ok
-      | extern attr =>
-          simp only [hVal'] at hd'Ok
-          cases hEI : externalImport d' with
-          | error _ => simp [hEI, throw, throwThe, MonadExceptOf.throw] at hd'Ok
-          | ok imp' =>
-              simp only [hEI, pure, Except.pure, Except.ok.injEq, Option.some.injEq] at hd'Ok
-              subst imp'
-              have hDeclName : d'.name = d.name := by
-                unfold externalImport at hEI
-                obtain ⟨_, _, hEI⟩ := bind_success hEI
-                simp only [pure, Except.pure, Except.ok.injEq] at hEI
-                rw [← hEI] at hMatch
-                simpa [Fir.Wasm.Import.declaration?] using hMatch
-              have hFind1 := findDecl_of_nameUnique_mem hNames hMem rfl
-              have hFind2 := findDecl_of_nameUnique_mem hNames (Array.mem_toList_iff.mp hd'Mem) hDeclName
-              rw [hFind1] at hFind2
-              cases hFind2
-              rw [hCode] at hVal'; cases hVal'
-  · simp [hAll, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hLower
+  obtain ⟨declared, extImps, _, hExt, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp hLower
+  dsimp only [loweredModule]
+  generalize declared ++ _ = fns
+  unfold findImportTarget?
+  dsimp only
+  apply Option.eq_none_iff_forall_not_mem.mpr
+  intro idx hIdx
+  have hFacts := Array.findIdx?_eq_some_iff_getElem.mp hIdx
+  have hImpLt : idx < ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps).size := hFacts.1
+  have hImpMem : ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
+      (collectRuntimeOps fns).mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
+  have hMatch : (((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
+      some d.name := by simpa using hFacts.2.1
+  rcases Array.mem_append.mp hImpMem with hRt | hEx
+  · obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp hRt
+    rw [Array.getElem_mapIdx] at hEq
+    rw [← hEq] at hMatch
+    simp [Fir.Wasm.runtimeImport, Fir.Wasm.Import.declaration?] at hMatch
+  · have hExtList := congrArg (Functor.map Array.toList) hExt
+    rw [Array.toList_filterMapM] at hExtList
+    dsimp only [Functor.map, Except.map] at hExtList
+    obtain ⟨d', hd'Mem, hd'Ok⟩ := filterMapM_source_of_mem hExtList (Array.mem_toList_iff.mpr hEx)
+    cases hVal' : d'.value with
+    | code _ => simp [externalDeclarationRow, hVal', pure, Except.pure] at hd'Ok
+    | extern attr =>
+        simp only [externalDeclarationRow, hVal'] at hd'Ok
+        cases hEI : externalImport d' with
+        | error _ => simp [hEI, throw, throwThe, MonadExceptOf.throw] at hd'Ok
+        | ok imp' =>
+            simp only [hEI, pure, Except.pure, Except.ok.injEq, Option.some.injEq] at hd'Ok
+            subst imp'
+            have hDeclName : d'.name = d.name := by
+              unfold externalImport at hEI
+              obtain ⟨_, _, hEI⟩ := bind_success hEI
+              simp only [pure, Except.pure, Except.ok.injEq] at hEI
+              rw [← hEI] at hMatch
+              simpa [Fir.Wasm.Import.declaration?] using hMatch
+            have hFind1 := findDecl_of_nameUnique_mem hNames hMem rfl
+            have hFind2 := findDecl_of_nameUnique_mem hNames (Array.mem_toList_iff.mp hd'Mem) hDeclName
+            rw [hFind1] at hFind2
+            cases hFind2
+            rw [hCode] at hVal'; cases hVal'
 
 /-- Build the complete internal function entry for any `.code` declaration `d`
 in a compiled `DirectCallProgram`. -/
@@ -1528,7 +1561,7 @@ theorem DirectCallProgram.internalFuncEntry {mod : Spec.Module}
   have loweredEmpty : lowered.initializers = #[] := hInitEq.trans sourceEmpty
   have noOp : route lowered entries = .ok lowered := route_empty_dc loweredEmpty entries
   have symEq : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
-  have rows := lower_functions_of_success sourceLowered
+  have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   rw [noCache] at rows
   have rowsList : mod.program.decls.toList.filterMapM (lowerDecl mod.program #[]) =
       .ok source.functions.toList := by

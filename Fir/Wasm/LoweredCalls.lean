@@ -649,6 +649,68 @@ private theorem applyCountCode_called (code : List Instruction)
 termination_by sizeOf code
 end
 
+mutual
+private theorem le_applyCount (i : Instruction) {k : Nat} (h : applyName k ∈ i.declarationCalls) :
+    k ≤ i.applyCount := by
+  cases i <;> first
+    | (simp [Instruction.declarationCalls] at h; done)
+    | skip
+  case call target =>
+    cases target with
+    | runtime => simp [Instruction.declarationCalls] at h
+    | declaration name =>
+      simp only [Instruction.declarationCalls, List.mem_singleton] at h
+      subst h
+      exact Nat.le_refl k
+  case block body | loop body =>
+    simp only [Instruction.applyCount, Instruction.declarationCalls] at h ⊢
+    exact le_applyCountCode body h
+  case ifElse a b =>
+    simp only [Instruction.applyCount, Instruction.declarationCalls, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Nat.le_trans (le_applyCountCode a h) (Nat.le_max_left ..)
+    · exact Nat.le_trans (le_applyCountCode b h) (Nat.le_max_right ..)
+termination_by sizeOf i
+
+theorem le_applyCountCode (code : List Instruction) {k : Nat}
+    (h : applyName k ∈ declarationCallsCode code) : k ≤ Instruction.applyCountCode code := by
+  match code with
+  | [] => simp [declarationCallsCode] at h
+  | i :: rest =>
+    simp only [Instruction.applyCountCode, declarationCallsCode, List.mem_append] at h ⊢
+    rcases h with h | h
+    · exact Nat.le_trans (le_applyCount i h) (Nat.le_max_left ..)
+    · exact Nat.le_trans (le_applyCountCode rest h) (Nat.le_max_right ..)
+termination_by sizeOf code
+end
+
+private theorem le_foldMax {functions : List Function} {n : Nat} :
+    n ≤ functions.foldl (fun n f => max n (Instruction.applyCountCode f.body)) n ∧
+    ∀ f ∈ functions, Instruction.applyCountCode f.body ≤
+      functions.foldl (fun n f => max n (Instruction.applyCountCode f.body)) n := by
+  induction functions generalizing n with
+  | nil => simp
+  | cons f rest ih =>
+    rw [List.foldl_cons]
+    obtain ⟨start, all⟩ := ih (n := max n (Instruction.applyCountCode f.body))
+    refine ⟨by omega, ?_⟩
+    intro g mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · omega
+    · exact all g mem
+
+/-- An apply function that a declared function calls is generated. -/
+theorem applyFunction_of_called {program : Fir.LeanIR.ImpureProgram}
+    {targets : Array (LCNF.Decl .impure)} {declared : Array Function} {f : Function}
+    (member : f ∈ declared) {k : Nat} (positive : 0 < k)
+    (called : applyName k ∈ declarationCallsCode f.body) :
+    applyFunction program targets k ∈ applyFunctions program targets declared := by
+  have bound := Nat.le_trans (le_applyCountCode f.body called)
+    ((le_foldMax (n := 0)).2 f (Array.mem_toList_iff.mpr member))
+  rw [Array.foldl_toList] at bound
+  refine Array.mem_map.mpr ⟨k - 1, Array.mem_range.mpr (by omega), ?_⟩
+  rw [Nat.sub_add_cancel positive]
+
 private theorem foldMax_mem {functions : List Function} {n : Nat}
     (h : functions.foldl (fun n f => max n (Instruction.applyCountCode f.body)) n ≠ n) :
     ∃ f ∈ functions, Instruction.applyCountCode f.body =
@@ -664,9 +726,13 @@ private theorem foldMax_mem {functions : List Function} {n : Nat}
     · obtain ⟨g, mem, eq⟩ := ih same
       exact ⟨g, by simp [mem], eq⟩
 
+/-- No declaration of the program applies a closure. -/
+def ApplicationFree (program : Fir.LeanIR.ImpureProgram) : Prop :=
+  ∀ d ∈ program.decls, ∀ code, d.value = .code code → ¬ Applies code
+
 /-- A program without closure applications gets no apply functions. -/
 theorem applyFunctions_empty_of_lower {program : Fir.LeanIR.ImpureProgram} {module : Module}
-    (free : ∀ d ∈ program.decls, ∀ code, d.value = .code code → ¬ Applies code)
+    (free : ApplicationFree program)
     (lowered : lower program = .ok module) :
     program.decls.filterMapM (lowerDeclWithClosureCandidates program
       (cachedDeclarationNames program) none) = .ok module.functions := by
@@ -729,5 +795,145 @@ theorem applyFunctions_empty_of_lower {program : Fir.LeanIR.ImpureProgram} {modu
       rw [Nat.sub_add_cancel (by omega)]
     have none_ := Array.find?_eq_none.mp (fresh _ generated) d' dmem'
     simp [applyFunction, same] at none_
+
+/-- A test for `Applies` that the kernel can evaluate. `fuel` bounds the depth of the code. -/
+def appliesNothing : Nat → LCNF.Code .impure → Bool
+  | 0, _ => false
+  | n + 1, .let d k =>
+    (match d.value with | .fvar _ args => args.isEmpty | _ => true) && appliesNothing n k
+  | n + 1, .jp d k => appliesNothing n d.value && appliesNothing n k
+  | n + 1, .cases cs => cs.alts.toList.all fun alt => appliesNothing n alt.getCode
+  | n + 1, .oset _ _ _ k | n + 1, .uset _ _ _ k | n + 1, .sset _ _ _ _ _ k
+  | n + 1, .setTag _ _ k | n + 1, .del _ k | n + 1, .inc _ _ _ _ k
+  | n + 1, .dec _ _ _ _ _ k => appliesNothing n k
+  | _ + 1, .fun _ _ h => nomatch h
+  | _ + 1, .jmp .. | _ + 1, .return _ | _ + 1, .unreach _ => true
+
+theorem not_applies_of_appliesNothing {n : Nat} {code : LCNF.Code .impure}
+    (h : appliesNothing n code = true) : ¬ Applies code := by
+  intro applies
+  induction applies generalizing n with
+  | site value some =>
+    cases n with
+    | zero => cases h
+    | succ n => simp [appliesNothing, value, some] at h
+  | arm mem _ ih =>
+    cases n with
+    | zero => cases h
+    | succ n =>
+      simp only [appliesNothing, List.all_eq_true] at h
+      exact ih (h _ mem)
+  | «let» _ ih | jp _ ih =>
+    cases n with
+    | zero => cases h
+    | succ n =>
+      simp only [appliesNothing, Bool.and_eq_true] at h
+      exact ih h.2
+  | body _ ih =>
+    cases n with
+    | zero => cases h
+    | succ n =>
+      simp only [appliesNothing, Bool.and_eq_true] at h
+      exact ih h.1
+  | oset _ ih | uset _ ih | sset _ ih | setTag _ ih | del _ ih | inc _ ih | dec _ ih =>
+    cases n with
+    | zero => cases h
+    | succ n => exact ih (by simpa only [appliesNothing] using h)
+
+def applicationFree (fuel : Nat) (program : Fir.LeanIR.ImpureProgram) : Bool :=
+  program.decls.toList.all fun d => match d.value with
+    | .code code => appliesNothing fuel code
+    | .extern _ => true
+
+theorem ApplicationFree.of_check {program : Fir.LeanIR.ImpureProgram} (fuel : Nat)
+    (h : applicationFree fuel program = true) : ApplicationFree program := by
+  intro d mem code value
+  have one := List.all_eq_true.mp h d (Array.mem_toList_iff.mpr mem)
+  simp only [value] at one
+  exact not_applies_of_appliesNothing one
+
+/-! ### The calls of an apply function -/
+
+/-- The arguments that an apply function passes are its parameters and the word
+0 for an erased one. -/
+theorem applyArguments_mem {expected : Array AbiKind}
+    {r : List Instruction × Array AbiKind} (ok : applyArguments expected = some r) :
+    ∀ i ∈ r.1, i = .i32Const .erased 0 ∨ ∃ n, i = .localGet (applyArgId n) := by
+  unfold applyArguments at ok
+  obtain ⟨args, mapped, ok⟩ := Option.bind_eq_some_iff.mp ok
+  cases ok
+  intro i found
+  obtain ⟨a, mem, rfl⟩ := List.mem_map.mp found
+  clear found ok
+  generalize expected.toList.zipIdx = l at mapped
+  induction l generalizing args with
+  | nil => simp only [List.mapM_nil] at mapped; cases mapped; cases mem
+  | cons x l ih =>
+    rw [List.mapM_cons] at mapped
+    obtain ⟨b, one, mapped⟩ := Option.bind_eq_some_iff.mp mapped
+    obtain ⟨tail, rest, mapped⟩ := Option.bind_eq_some_iff.mp mapped
+    cases mapped
+    rcases List.mem_cons.mp mem with rfl | mem
+    · dsimp only [applyArgument] at one
+      by_cases erased : (x.1 == AbiKind.erased) = true
+      · rw [if_pos erased] at one; cases one; exact .inl rfl
+      · rw [if_neg erased] at one
+        by_cases object : x.1.isObjectLike = true
+        · rw [if_pos object] at one; cases one; exact .inr ⟨_, rfl⟩
+        · rw [if_neg object] at one; cases one
+    · exact ih tail mem rest
+
+private theorem applyArguments_calls {expected : Array AbiKind}
+    {r : List Instruction × Array AbiKind} (ok : applyArguments expected = some r) :
+    CallsOnly P r.1 :=
+  .plain fun i mem => by
+    rcases applyArguments_mem ok i mem with rfl | ⟨_, rfl⟩ <;> rfl
+
+/-- A row of an apply function calls its target, and an apply function for
+fewer arguments. -/
+theorem applyCandidateAt_calls {n fixed : Nat} {target : LCNF.Decl .impure} {ps : Array AbiKind}
+    {r : List Instruction × List Instruction} (known : P target.name)
+    (fewer : ∀ k, 0 < k → k < n → P (applyName k))
+    (ok : applyCandidateAt n target ps fixed = some r) : CallsOnly P r.1 ∧ CallsOnly P r.2 := by
+  unfold applyCandidateAt at ok
+  dsimp only at ok
+  obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
+  have code := applyArguments_calls (P := P) passed
+  split at ok
+  · split at ok
+    · cases ok
+    · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+      cases ok
+      obtain ⟨matcher, body⟩ := candidate_calls known code one
+      exact ⟨matcher, body.append (.cons (.flat rfl) (.flat rfl))⟩
+  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨matcher, body⟩ := candidate_calls known code one
+    split at ok
+    · next excess =>
+      cases ok
+      have taken : 0 < min n (ps.size - fixed) := by
+        have small : ¬ (fixed ≥ ps.size) := by
+          intro large
+          unfold compileClosureCandidateAt at one
+          simp [large] at one
+        omega
+      exact ⟨matcher, .append (.append (.append body (.flat rfl)) (.plain (by
+        intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
+        (.cons (.declaration (fewer _ (by omega) (by omega))) (.flat rfl))⟩
+    · cases ok; exact ⟨matcher, body⟩
+
+theorem applyFunction_calls {program : Fir.LeanIR.ImpureProgram}
+    {targets : Array (LCNF.Decl .impure)} {n : Nat} (known : ∀ d ∈ targets, P d.name)
+    (fewer : ∀ k, 0 < k → k < n → P (applyName k)) :
+    CallsOnly P (applyFunction program targets n).body := by
+  refine .append ?_ (.cons (.flat rfl) (.flat rfl))
+  rw [compileClosureCandidateChain_eq]
+  refine chainFrom_calls (.flat rfl) ?_
+  intro r mem
+  obtain ⟨d, hd, mem⟩ := List.mem_flatMap.mp mem
+  split at mem
+  · cases mem
+  · obtain ⟨_, _, row⟩ := List.mem_filterMap.mp mem
+    exact applyCandidateAt_calls (known d (by simpa using hd)) fewer row
 
 end Fir.Wasm

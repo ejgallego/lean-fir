@@ -1,3 +1,5 @@
+import Fir.Compiler.Coverage
+import Fir.Wasm.LowerInversion
 import FirTalos.ConcreteReuseCapacityCallCorrectness
 
 namespace FirTalos.Concrete
@@ -1192,42 +1194,8 @@ theorem LazyCacheGeneratedEnvironment.initializers_of_lower
     {source : Fir.Wasm.Module}
     (lowered : Fir.Wasm.lower program = .ok source) :
     source.initializers = Fir.Wasm.cachedDeclarationNames program := by
-  unfold Fir.Wasm.lower at lowered
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  simp only [Option.map] at lowered
-  generalize functionsEq :
-      program.decls.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates program
-            (Fir.Wasm.cachedDeclarationNames program) none) =
-        functionsResult at lowered
-  cases functionsResult with
-  | error error =>
-      contradiction
-  | ok functions =>
-      simp only [Bind.bind, Except.bind] at lowered
-      by_cases operations :
-          (Fir.Wasm.collectRuntimeOps functions).all
-              Fir.Wasm.RuntimeOp.abiWellFormed = true
-      · simp only [operations, ↓reduceIte] at lowered
-        generalize externalsEq :
-            (program.decls.filterMapM (fun decl =>
-              match decl.value with
-              | .extern _ => do
-                  match Fir.Wasm.externalImport decl with
-                  | .ok import_ => return some import_
-                  | .error error =>
-                      throw (Fir.Wasm.CompileError.abi error)
-              | .code _ => pure none) :
-                Except Fir.Wasm.CompileError (Array Fir.Wasm.Import)) =
-              externalsResult at lowered
-        cases externalsResult with
-        | error error =>
-            contradiction
-        | ok externals =>
-            simp only [pure, Except.pure, Except.ok.injEq] at lowered
-            subst source
-            rfl
-      · simp [operations] at lowered
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
+  rfl
 
 /-- Successful production adaptation exposes successful symbolic validation. -/
 theorem LazyCacheGeneratedEnvironment.validated_of_adapt
@@ -6389,6 +6357,7 @@ as a direct named call. The general ownership-threaded selected call is a
 separate composition boundary.
 -/
 theorem ConcreteReuseCapacityCacheFrame.ofSaturatedClosureDeclarationExact
+    {fallback : Wasm.Program}
     {facts : ReuseCapacityFacts}
     {context : Fir.Wasm.Context}
     {calleeContext : Fir.Wasm.Context}
@@ -6463,7 +6432,7 @@ theorem ConcreteReuseCapacityCacheFrame.ofSaturatedClosureDeclarationExact
         some (eraseReuseCapacityFact facts decl.fvarId)) :
     CallLetStepSimulates context callerFunction module hostEnv sourceExternals
           decl continuation
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
             [.localGet resultIndex])
           sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall
           locals updated resultIndex initialWitness resultWitness ∧
@@ -6483,7 +6452,7 @@ theorem ConcreteReuseCapacityCacheFrame.ofSaturatedClosureDeclarationExact
       ReuseCapacityCallLetStepSimulates facts
         (eraseReuseCapacityFact facts decl.fvarId) context callerFunction module
         hostEnv sourceExternals decl continuation
-        (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+        (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
           [.localGet resultIndex])
         sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall locals
         updated resultIndex initialWitness resultWitness :=
@@ -6509,6 +6478,7 @@ capture projection and the hereditary callee run from that store/runtime. The
 result reconstructs the ordinary outer `let` frame while threading the
 callee's evolved cache table and immutable closure-table transport. -/
 theorem ConcreteReuseCapacityCacheFrame.ofSaturatedClosureDeclarationConsumed
+    {fallback : Wasm.Program}
     {facts : ReuseCapacityFacts}
     {context : Fir.Wasm.Context}
     {calleeContext : Fir.Wasm.Context}
@@ -6590,7 +6560,7 @@ theorem ConcreteReuseCapacityCacheFrame.ofSaturatedClosureDeclarationConsumed
         some (eraseReuseCapacityFact facts decl.fvarId)) :
     CallLetStepSimulates context callerFunction module hostEnv sourceExternals
           decl continuation
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
             [.localGet resultIndex])
           sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall
           locals updated resultIndex initialWitness resultWitness ∧
@@ -6610,7 +6580,7 @@ theorem ConcreteReuseCapacityCacheFrame.ofSaturatedClosureDeclarationConsumed
       ReuseCapacityCallLetStepSimulates facts
         (eraseReuseCapacityFact facts decl.fvarId) context callerFunction module
         hostEnv sourceExternals decl continuation
-        (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+        (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
           [.localGet resultIndex])
         sourceRuntime nextRuntime sourceEnv sourceValue initial afterCall locals
         updated resultIndex initialWitness resultWitness :=
@@ -6735,10 +6705,10 @@ def SaturatedClosureCallImplementationWithCache
           (argumentTarget : Wasm.Program) (afterCall : Wasm.Store Host)
           (updated : Wasm.Locals) (resultWitness : RefinementWitness)
           (physicalArgs : List Wasm.Value) (resultKind : AbiKind)
-          (physical : Wasm.Value),
+          (physical : Wasm.Value) (fallback : Wasm.Program),
         DeclarationContextsCoherent context calleeContext ∧
           targetValue =
-            resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+            resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
               [.localGet resultIndex] ∧
           (functionBindings callerFunction)[resultIndex]?.map Prod.snd =
               some resultKind ∧
@@ -6808,7 +6778,8 @@ theorem
   obtain ⟨closureId, closureIndex, address, before, selected, suffix,
       calleeContext, calleeFunction, calleeEnv, calleeCode, targetFunction,
       functionIndex, argumentTarget, afterCall, updated, resultWitness,
-      physicalArgs, resultKind, physical, _contexts, targetEq, resultKindAt,
+      physicalArgs, resultKind, physical, _fallback, _contexts, targetEq,
+      resultKindAt,
       hClosure, hSat,
       beforeNonmatching, selectedMatches, selectedStore, assembled,
       selectedBodyEq, callee, targetSet, transfer⟩ :=
@@ -8857,7 +8828,7 @@ def SaturatedClosureCandidateAdapterResolver
 
 /-- Every row in the compiler's complete closure-candidate enumeration has
 the matcher identity written by `compileClosureCandidateAt`. -/
-private theorem ConstructorArgsCompiled.programLabelIndependent
+theorem ConstructorArgsCompiled.programLabelIndependent
     {context : Fir.Wasm.Context}
     {args : List (LCNF.Arg .impure)}
     {argumentCode : List Fir.Wasm.Instruction}
@@ -8995,10 +8966,11 @@ private theorem closureCandidateAdapters_of_adaptedChain
           .localGet closureId,
           .call (.runtime (.closureMatches function arity fixed))] ∧
         programLabelIndependent source.2 = true)
+    {final : List Fir.Wasm.Instruction}
     {targetChain : Wasm.Program}
     (adapted :
       instructions sourceModule sourceFunction actualLabels
-          (compileClosureCandidateChain sources) = .ok targetChain) :
+          (compileClosureCandidateChainFrom final sources) = .ok targetChain) :
     ∃ candidates : List
         (ClosureCandidateAdapterCase sourceModule sourceFunction candidateLabels
           target.wasmModule hosts.spec closureId),
@@ -9009,9 +8981,9 @@ private theorem closureCandidateAdapters_of_adaptedChain
       obtain ⟨function, arity, fixed, sourceMatcher, sourceIndependent⟩ :=
         matcher source (by simp)
       have chainEq :
-          compileClosureCandidateChain (source :: sources) =
+          compileClosureCandidateChainFrom final (source :: sources) =
             source.1 ++ [
-              .ifElse source.2 (compileClosureCandidateChain sources)] := rfl
+              .ifElse source.2 (compileClosureCandidateChainFrom final sources)] := rfl
       rw [chainEq] at adapted
       obtain ⟨targetMatcher, targetIf, matcherAdapted, ifAdapted,
           _targetChainEq⟩ := instructions_append_eq_ok adapted
@@ -9024,7 +8996,7 @@ private theorem closureCandidateAdapters_of_adaptedChain
       | ok targetBody =>
           cases restAdapted :
               instructions sourceModule sourceFunction (none :: actualLabels)
-                (compileClosureCandidateChain sources) with
+                (compileClosureCandidateChainFrom final sources) with
           | error error =>
               simp [instructions, instruction, bodyAdapted, restAdapted,
                 Bind.bind, Except.bind] at ifAdapted
@@ -9102,10 +9074,10 @@ theorem ConcreteSupportedFunction.saturatedClosureCandidateAdapterResolver
   have dispatchEq :
       compileClosureDispatch context decl.fvarId site.closureId
           site.resultKind site.argumentCode site.argumentKinds =
-        compileClosureCandidateChain sources ++ [.localGet decl.fvarId] := by
-    unfold compileClosureDispatch
-    cases selected : context.closureCandidates? <;>
-      simp [sources, selected, Option.getD]
+        compileClosureCandidateChainFrom
+          (compileClosureFallback context decl.fvarId site.closureId site.resultKind
+            site.argumentCode site.argumentKinds) sources ++ [.localGet decl.fvarId] := by
+    simp only [compileClosureDispatch, closureTargets_eq, sources]
   rw [dispatchEq] at dispatchAdapted
   obtain ⟨targetChain, _targetResult, chainAdapted, _resultAdapted,
       _targetDispatchEq⟩ := instructions_append_eq_ok dispatchAdapted
@@ -9479,19 +9451,22 @@ theorem SaturatedClosureCallImplementationWithCache.ofInternalCompiler
           candidatesEq, hClosure, beforeNonmatching, selectedMatches,
           selectedStore, assembled, selectedBodyEq, callee, targetSet⟩ :=
         selection site resolution sourceStep invariant closureFound resultFound
+      obtain ⟨fallback, fallbackAdapted⟩ := compileClosureFallback_adapted
+        (ConstructorArgsCompiled.ofCompileArgs
+          site.argumentsCompiled).programLabelIndependent valueAdapted
       have dispatchAdapted :
           instructions sourceModule callerFunction labels
               (compileClosureDispatch context decl.fvarId site.closureId
                 site.resultKind site.argumentCode site.argumentKinds) =
             .ok
-              (resolvedClosureCandidateChain
+              (resolvedClosureCandidateChain fallback
                   (before ++ selected :: suffix) ++
                 [.localGet resultIndex]) :=
         instructions_compileClosureDispatch (before ++ selected :: suffix)
-          candidatesEq closureFound resultFound
+          candidatesEq closureFound resultFound fallbackAdapted
       have targetEq :
           targetValue =
-            resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+            resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
               [.localGet resultIndex] := by
         rw [dispatchAdapted] at valueAdapted
         exact (Except.ok.inj valueAdapted).symm
@@ -9499,7 +9474,7 @@ theorem SaturatedClosureCallImplementationWithCache.ofInternalCompiler
         ⟨site.closureId, closureIndex, address, before, selected, suffix,
           calleeContext, calleeFunction, calleeEnv, calleeCode, targetFunction,
           functionIndex, argumentTarget, afterCall, updated, resultWitness,
-          physicalArgs, site.resultKind, physical, contexts, targetEq,
+          physicalArgs, site.resultKind, physical, fallback, contexts, targetEq,
           resultKindAt, hClosure, spec.hostsSatisfy, beforeNonmatching,
           selectedMatches, selectedStore, assembled, selectedBodyEq, callee,
           targetSet, ?_⟩
@@ -11772,55 +11747,20 @@ theorem lowerDecl_some_of_code
                               simp [effectiveResult, resultsResult, pure,
                                 Except.pure] at lowered
 
-/-- Successful whole-module lowering exposes the exact production
-`filterMapM lowerDecl` result used as the symbolic function table. -/
+/-- The function table is the exact production `filterMapM lowerDecl` result,
+followed by the generated apply functions. -/
 theorem LoweredInternalDeclaration.functions_of_lower
     {program : Fir.LeanIR.ImpureProgram}
     {source : Fir.Wasm.Module}
     (lowered : Fir.Wasm.lower program = .ok source) :
-    program.decls.filterMapM
-        (Fir.Wasm.lowerDecl program
-          (Fir.Wasm.cachedDeclarationNames program)) =
-      .ok source.functions := by
-  unfold Fir.Wasm.lower at lowered
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  simp only [Option.map] at lowered
-  generalize functionsEq :
+    ∃ declared,
       program.decls.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates program
-            (Fir.Wasm.cachedDeclarationNames program) none) =
-        functionsResult at lowered
-  cases functionsResult with
-  | error error => contradiction
-  | ok functions =>
-      simp only [Bind.bind, Except.bind] at lowered
-      by_cases operations :
-          (Fir.Wasm.collectRuntimeOps functions).all
-              Fir.Wasm.RuntimeOp.abiWellFormed = true
-      · simp only [operations, ↓reduceIte] at lowered
-        generalize externalsEq :
-            (program.decls.filterMapM (fun decl =>
-              match decl.value with
-              | .extern _ => do
-                  match Fir.Wasm.externalImport decl with
-                  | .ok import_ => return some import_
-                  | .error error =>
-                      throw (Fir.Wasm.CompileError.abi error)
-              | .code _ => pure none) :
-                Except Fir.Wasm.CompileError (Array Fir.Wasm.Import)) =
-              externalsResult at lowered
-        cases externalsResult with
-        | error error => contradiction
-        | ok externals =>
-            simp only [pure, Except.pure, Except.ok.injEq] at lowered
-            subst source
-            change
-              program.decls.filterMapM
-                  (Fir.Wasm.lowerDeclWithClosureCandidates program
-                    (Fir.Wasm.cachedDeclarationNames program) none) =
-                .ok functions
-            exact functionsEq
-      · simp [operations] at lowered
+          (Fir.Wasm.lowerDecl program
+            (Fir.Wasm.cachedDeclarationNames program)) =
+        .ok declared ∧
+      source.functions =
+        declared ++ Fir.Wasm.applyFunctions program program.decls declared :=
+  Fir.Compiler.Coverage.lower_success_function_rows lowered
 
 /--
 The production-strengthened declaration package.
@@ -13426,19 +13366,46 @@ theorem LoweredInternalDeclaration.functionNamesNodup
     (namesUnique : program.NamesUnique)
     (lowered : Fir.Wasm.lower program = .ok source) :
     (source.functions.toList.map (·.name)).Nodup := by
-  have mappedArray := LoweredInternalDeclaration.functions_of_lower lowered
+  obtain ⟨declared, _, mappedArray, _, fresh, _, made⟩ :=
+    Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
+  change ∀ f ∈ Fir.Wasm.applyFunctions program program.decls declared, _ at fresh
+  have functions : source.functions = declared ++
+      Fir.Wasm.applyFunctions program program.decls declared := by rw [made]; rfl
   have mappedList :
       program.decls.toList.filterMapM
           (Fir.Wasm.lowerDecl program
             (Fir.Wasm.cachedDeclarationNames program)) =
-        .ok source.functions.toList := by
+        .ok declared.toList := by
     rw [← Array.toList_filterMapM]
-    rw [mappedArray]
+    change Array.toList <$> program.decls.filterMapM
+      (Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none) = _
+    rw [show program.decls.filterMapM
+      (Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none) = .ok declared from mappedArray]
     rfl
   have sourceNamesUnique :
       (program.decls.toList.map (·.name)).Nodup := by
     rw [List.nodup_iff_pairwise_ne, List.pairwise_map]
     exact namesUnique
+  rw [functions, Array.toList_append, List.map_append]
+  refine List.nodup_append.mpr ⟨?_, ?_, ?_⟩
+  rotate_left
+  · simp only [Fir.Wasm.applyFunctions, Array.toList_map, Array.toList_range, List.map_map]
+    refine List.Nodup.map ?_ List.nodup_range
+    intro left right same
+    have := congrArg Fir.Wasm.applyArity? same
+    simpa [Fir.Wasm.applyFunction] using this
+  · rintro name inDeclared _ inApplied rfl
+    obtain ⟨function, functionMember, rfl⟩ := List.mem_map.mp inDeclared
+    obtain ⟨applied, appliedMember, same⟩ := List.mem_map.mp inApplied
+    obtain ⟨declaration, declarationMember, selected⟩ :=
+      Fir.Compiler.Coverage.filterMapM_source_of_mem mappedArray
+        (Array.mem_toList_iff.mp functionMember)
+    have absent := Array.find?_eq_none.mp
+      (fresh applied (Array.mem_toList_iff.mp appliedMember)) declaration declarationMember
+    exact absent (beq_iff_eq.mpr
+      ((Fir.Compiler.Coverage.lowerDecl_success_name selected).1.symm.trans same.symm))
   apply exceptListFilterMapM_map_nodup mappedList sourceNamesUnique
   intro declaration sourceFunction selected
   cases valueEq : declaration.value with
@@ -13570,40 +13537,9 @@ theorem LoweredInternalDeclaration.imports_of_lower
             | .code _ => pure none) :
           Except Fir.Wasm.CompileError (Array Fir.Wasm.Import)) =
             Except.ok externalImports := by
-  unfold Fir.Wasm.lower at lowered
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  simp only [Option.map] at lowered
-  generalize functionsEq :
-      program.decls.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates program
-            (Fir.Wasm.cachedDeclarationNames program) none) =
-        functionsResult at lowered
-  cases functionsResult with
-  | error error => contradiction
-  | ok functions =>
-      simp only [Bind.bind, Except.bind] at lowered
-      by_cases operations :
-          (Fir.Wasm.collectRuntimeOps functions).all
-              Fir.Wasm.RuntimeOp.abiWellFormed = true
-      · simp only [operations, ↓reduceIte] at lowered
-        generalize externalEq :
-            (program.decls.filterMapM (fun declaration =>
-                match declaration.value with
-                | .extern _ => do
-                    match Fir.Wasm.externalImport declaration with
-                    | .ok import_ => return some import_
-                    | .error error =>
-                        throw (Fir.Wasm.CompileError.abi error)
-                | .code _ => pure none) :
-              Except Fir.Wasm.CompileError (Array Fir.Wasm.Import)) =
-                externalResult at lowered
-        cases externalResult with
-        | error error => contradiction
-        | ok externalImports =>
-            simp only [pure, Except.pure, Except.ok.injEq] at lowered
-            subst source
-            exact ⟨externalImports, rfl, rfl⟩
-      · simp [operations] at lowered
+  obtain ⟨_, externalImports, _, externalRows, _, _, rfl⟩ :=
+    Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
+  exact ⟨externalImports, rfl, externalRows⟩
 
 /-- A successfully constructed external import retains its source declaration
 name in the symbolic import key. -/
@@ -13850,12 +13786,13 @@ theorem LoweredInternalDeclaration.exists_of_lower
         Nonempty (LoweredInternalDeclaration program
           (Fir.Wasm.cachedDeclarationNames program) declaration sourceCode
           sourceFunction) := by
-  have functionsEq := LoweredInternalDeclaration.functions_of_lower lowered
+  obtain ⟨declared, functionsEq, functions⟩ :=
+    LoweredInternalDeclaration.functions_of_lower lowered
   have mappedList :
       program.decls.toList.filterMapM
           (Fir.Wasm.lowerDecl program
             (Fir.Wasm.cachedDeclarationNames program)) =
-        .ok source.functions.toList := by
+        .ok declared.toList := by
     rw [← Array.toList_filterMapM]
     rw [functionsEq]
     rfl
@@ -13871,8 +13808,10 @@ theorem LoweredInternalDeclaration.exists_of_lower
   obtain ⟨sourceFunction, resultEq⟩ :=
     lowerDecl_some_of_code bodyEq selected
   subst result
-  have sourceMember : sourceFunction ∈ source.functions.toList :=
-    exceptListFilterMapM_mem_of_mem mappedList declarationMember selected
+  have sourceMember : sourceFunction ∈ source.functions.toList := by
+    rw [functions, Array.toList_append]
+    exact List.mem_append_left _
+      (exceptListFilterMapM_mem_of_mem mappedList declarationMember selected)
   obtain ⟨sourceFunctionIndex, sourceFunctionFoundList⟩ :=
     List.getElem?_of_mem sourceMember
   have sourceFunctionFound :
@@ -14743,13 +14682,13 @@ theorem
       row.context sourceCode sourceModule sourceFunction target) := by
   have ordinaryLowering : Fir.Wasm.lower program = .ok sourceModule :=
     LazyCacheGeneratedEnvironment.lower_of_lowerSupported lowered
-  have functionsEq :=
+  obtain ⟨declared, functionsEq, functions⟩ :=
     LoweredInternalDeclaration.functions_of_lower ordinaryLowering
   have mappedList :
       program.decls.toList.filterMapM
           (Fir.Wasm.lowerDecl program
             (Fir.Wasm.cachedDeclarationNames program)) =
-        .ok sourceModule.functions.toList := by
+        .ok declared.toList := by
     rw [← Array.toList_filterMapM]
     rw [functionsEq]
     rfl
@@ -14764,8 +14703,10 @@ theorem
       Fir.Wasm.lowerDecl program (Fir.Wasm.cachedDeclarationNames program)
           declaration = .ok (some sourceFunction) := by
     simpa only [callerProgram, callerCaches] using row.lowerDecl
-  have sourceMember : sourceFunction ∈ sourceModule.functions.toList :=
-    exceptListFilterMapM_mem_of_mem mappedList declarationMember rowSelected
+  have sourceMember : sourceFunction ∈ sourceModule.functions.toList := by
+    rw [functions, Array.toList_append]
+    exact List.mem_append_left _
+      (exceptListFilterMapM_mem_of_mem mappedList declarationMember rowSelected)
   obtain ⟨sourceFunctionIndex, sourceFunctionFoundList⟩ :=
     List.getElem?_of_mem sourceMember
   have sourceFunctionFound :
@@ -17132,20 +17073,23 @@ theorem codeWP_of_reuseCapacityProductionHereditaryCodeEvaluates_generated
           generatedRow.targetFunctionIndex = functionIndex :=
         Option.some.inj callFound
       subst functionIndex
+      obtain ⟨fallback, fallbackAdapted⟩ := compileClosureFallback_adapted
+        (ConstructorArgsCompiled.ofCompileArgs
+          site.argumentsCompiled).programLabelIndependent valueAdapted
       have dispatchAdapted :
           instructions sourceModule sourceFunction labels
               (compileClosureDispatch context decl.fvarId site.closureId
                 site.resultKind site.argumentCode site.argumentKinds) =
             .ok
-              (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+              (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
                 [.localGet resultIndex]) := by
         have generatedEq := candidatesEq
         rw [candidatesSplit] at generatedEq
         exact instructions_compileClosureDispatch (before ++ selected :: suffix)
-          generatedEq closureFound resultFound
+          generatedEq closureFound resultFound fallbackAdapted
       have targetValueEq :
           targetValue =
-            resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+            resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
               [.localGet resultIndex] := by
         rw [dispatchAdapted] at valueAdapted
         exact (Except.ok.inj valueAdapted).symm
@@ -18309,20 +18253,23 @@ theorem ConcreteSupportedExport.saturatedClosureCallRuntimeRefines_hereditary
   have functionIndexEq : generatedRow.targetFunctionIndex = functionIndex :=
     Option.some.inj callFound
   subst functionIndex
+  obtain ⟨fallback, fallbackAdapted⟩ := compileClosureFallback_adapted
+    (ConstructorArgsCompiled.ofCompileArgs
+          site.argumentsCompiled).programLabelIndependent valueAdapted
   have dispatchAdapted :
       instructions sourceModule callerFunction labels
           (compileClosureDispatch context decl.fvarId site.closureId
             site.resultKind site.argumentCode site.argumentKinds) =
         .ok
-          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+          (resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
             [.localGet resultIndex]) := by
     have generatedEq := candidatesEq
     rw [candidatesSplit] at generatedEq
     exact instructions_compileClosureDispatch (before ++ selected :: suffix)
-      generatedEq closureFound resultFound
+      generatedEq closureFound resultFound fallbackAdapted
   have targetEq :
       targetValue =
-        resolvedClosureCandidateChain (before ++ selected :: suffix) ++
+        resolvedClosureCandidateChain fallback (before ++ selected :: suffix) ++
           [.localGet resultIndex] := by
     rw [dispatchAdapted] at valueAdapted
     exact (Except.ok.inj valueAdapted).symm

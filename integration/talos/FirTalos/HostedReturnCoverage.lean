@@ -17,7 +17,7 @@ namespace FirTalos.HostedSteps
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Emit.TailCall
-open private ScalarBody.no_runtime stable_fold externalRow no_external
+open private ScalarBody.no_runtime ScalarBody.no_apply stable_fold no_external
   from FirTalos.HostedScalarModule
 
 variable {mod : Spec.Module} {p : ImpureProgram}
@@ -103,7 +103,7 @@ def CompilesRow (p : ImpureProgram) (shape : Wasm.Function → Prop) (d : Spec.D
 private def CheckedRow (shape : Wasm.Function → Prop) (fn : Fir.Wasm.Function) : Prop :=
   (∀ m, validateFunction m fn = .ok ()) ∧ (rewriteFunction fn).1 = fn ∧
     (∀ acc, fn.body.foldl collectRuntimeOpsFrom.collectInstruction acc = acc) ∧
-    ∀ m f, function m fn = .ok f → shape f
+    Instruction.applyCountCode fn.body = 0 ∧ ∀ m f, function m fn = .ok f → shape f
 
 private theorem ScalarProgram.rows (fragment : ScalarProgram p)
     (lowerRow : ∀ d ∈ p.decls, CompilesRow p shape d)
@@ -126,7 +126,8 @@ private theorem ScalarProgram.rows (fragment : ScalarProgram p)
       simp [bind, Except.bind, rest, pure, Except.pure]
     · intro f mem
       rcases List.mem_cons.mp mem with rfl | tail
-      · exact ⟨validates, chain.unchanged compiled, ScalarBody.no_runtime chain compiled, translated⟩
+      · exact ⟨validates, chain.unchanged compiled, ScalarBody.no_runtime chain compiled,
+        ScalarBody.no_apply chain compiled, translated⟩
       · exact rows f tail
 
 private theorem ScalarProgram.functionTable (fragment : ScalarProgram p)
@@ -161,13 +162,18 @@ private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
       collectRuntimeOpsFrom.collectInstruction acc) _ (fun fn mem => (facts fn mem).2.2.1 _)]
   refine ⟨fs, ?_, ?_, closed, facts⟩
   · have empty := fragment.no_cache (mod := mod)
-    have ex := no_external fragment
-    unfold externalRow at ex
-    unfold lower lowerWithClosureTargetFilter
-    simp only [Option.map, empty, rows, closed, bind, Except.bind]
-    rw [ite_eq_left (by simp)]
-    erw [ex]
-    rfl
+    have none_ : applyFunctions mod.program mod.program.decls fs = #[] :=
+      applyFunctions_eq_empty fun fn mem => (facts fn mem).2.2.2.1
+    refine lowerWithClosureTargetFilter_ok_iff.mpr
+      ⟨fs, #[], by rw [empty]; exact rows, no_external fragment, ?_, ?_, ?_⟩
+    · change ∀ f ∈ applyFunctions mod.program mod.program.decls fs, _
+      rw [none_]; simp
+    · change ∀ op ∈ collectRuntimeOps (fs ++ applyFunctions mod.program mod.program.decls fs), _
+      rw [none_, Array.append_empty, closed]; simp
+    · change _ = loweredModule mod.program fs (applyFunctions mod.program mod.program.decls fs) #[]
+      rw [none_]
+      simp only [loweredModule, Array.append_empty, closed, empty]
+      rfl
   · rw [names, List.Nodup, List.pairwise_map]
     exact unique
 
@@ -194,7 +200,7 @@ private theorem physicalTable {m : Fir.Wasm.Module} {ds : List Fir.Wasm.Function
         refine ⟨by simp [len], ?_⟩
         intro target h
         rcases List.mem_cons.mp h with rfl | mem
-        · exact (rows d (by simp)).2.2.2 _ _ head
+        · exact (rows d (by simp)).2.2.2.2 _ _ head
         · exact good _ mem
 
 open private returnExports from FirTalos.HostedReturnInterface

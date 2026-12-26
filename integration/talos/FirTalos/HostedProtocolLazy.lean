@@ -48,7 +48,7 @@ open FirTalos.HostedTrace FirTalos.TailCallRefinement FirTalos.ExportRoutingRefi
 
 open private cache_atomic_get cache_atomic_set cache_atomic_const_one
   cacheSetStep_preserves_globals from FirTalos.HostedCacheStep
-open private lower_functions_of_success filterMapM_source_of_mem findDecl_of_nameUnique_mem
+open private findDecl_of_nameUnique_mem
   from FirTalos.HostedBackend
 open private validateFunction_checked from FirTalos.HostedDirectCall
 open private declarationNames_nodup from Fir.Wasm.Validate
@@ -162,32 +162,11 @@ theorem protocol_lowered_evaluator
   have hAtSym : m.functions[origIdx]? = some m.functions[origIdx]! :=
     Array.getElem?_eq_some_getElem! m.functions origIdx hi
   have hMemSym : m.functions[origIdx]! ∈ m.functions := Array.mem_of_getElem? hAtSym
-  have hFnsOk : mod.program.decls.filterMapM
-      (lowerDecl mod.program (cachedDeclarationNames mod.program)) = .ok m.functions :=
-    lower_functions_of_success lowered
-  have hListOk : List.filterMapM
-      (lowerDecl mod.program (cachedDeclarationNames mod.program))
-      mod.program.decls.toList = .ok m.functions.toList := by
-    rw [← Array.toList_filterMapM, hFnsOk]; rfl
-  obtain ⟨decl', hDecl'Mem, hLowerDecl'⟩ :=
-    filterMapM_source_of_mem hListOk (Array.mem_toList_iff.mpr hMemSym)
-  have hDecl'Lower : lowerDeclWithClosureCandidates mod.program
-      (cachedDeclarationNames mod.program) none decl' = .ok (some m.functions[origIdx]!) := by
-    simpa [lowerDecl] using hLowerDecl'
-  have hDecl'Name : decl'.name = entry := by
-    cases hV : decl'.value with
-    | extern _ =>
-        simp [lowerDeclWithClosureCandidates, hV, pure, Except.pure] at hDecl'Lower
-    | code _ =>
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, hEq, _⟩ :=
-          Fir.Compiler.Coverage.lowerDecl_code_success_fields hV hDecl'Lower
-        rw [← hEq, hNameEq]
-  have hDeclEq : decl' = decl := by
-    have hNamesUnique := (Spec.checkModule_sound checked).typed.names
-    have hFound' : mod.program.findDecl? entry = some decl' :=
-      findDecl_of_nameUnique_mem hNamesUnique (Array.mem_toList_iff.mp hDecl'Mem) hDecl'Name
-    exact Option.some.inj (hFound'.symm.trans found)
-  subst decl'
+  have hDeclMem : decl ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  have hDeclName : decl.name = entry := by simpa [Program.findDecl?] using Array.find?_some found
+  have hDecl'Lower := lowered_row_of_name (Spec.checkModule_sound checked).typed.names lowered
+    hMemSym hDeclMem (hNameEq.trans hDeclName.symm)
   obtain ⟨fOrig, hOrigRow, hOrigAdapted⟩ := protocol_atIndex_of_layout valid layout hi
   obtain ⟨kRet, hRes, hRetSound⟩ :=
     lowerDeclWithClosureCandidates_resultKind_sound_not_void declCode declTy hNotVoid hDecl'Lower

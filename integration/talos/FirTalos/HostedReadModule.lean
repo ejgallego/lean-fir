@@ -23,7 +23,6 @@ open private literal_compiled from Fir.Compiler.HeapLiterals
 open private projection_compiled usize_compiled scalar_compiled unbox_compiled shared_compiled
   from FirTalos.HostedReads
 open private Elided.lower from FirTalos.HostedContinuation
-open private externalRow from FirTalos.HostedScalarModule
 open private validateOperations_ok_of_validateModule validateOperations_abiWellFormed
   from FirTalos.HostedReadResolver
 open private validator_bind_ok from FirTalos.HostedReadResolver
@@ -34,6 +33,13 @@ def ReadProgram (program : ImpureProgram) : Prop :=
   ∀ d ∈ program.decls,
     (∃ body count cost, d.value = .code body ∧ ReadBody body count cost) ∨
     (∃ attr kind, d.value = .extern attr ∧ abiKind? d.type = .ok (some kind))
+
+theorem ReadProgram.applicationFree {program : ImpureProgram} (fragment : ReadProgram program) :
+    ApplicationFree program := by
+  intro d member code value
+  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, _, isExtern, _⟩
+  · rw [isCode] at value; cases value; exact chain.applies_nothing
+  · rw [isExtern] at value; cases value
 
 private theorem stable_fold {α β : Type} {xs : Array α} {step : β → α → β} (s : β)
     (stable : ∀ x ∈ xs, step s x = s) : xs.foldl step s = s := by
@@ -363,7 +369,7 @@ theorem ReadProgram.runtime_ops {mod : Spec.Module} (fragment : ReadProgram mod.
     (checked : Spec.checkModule .bits32 mod = true)
     {source : Fir.Wasm.Module} (lowered : lower mod.program = .ok source) :
     ∀ op ∈ collectRuntimeOps source.functions, ReadRuntimeOp op := by
-  have rows := lower_functions_of_success lowered
+  have rows := lower_functions_of_success fragment.applicationFree lowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
       .ok source.functions.toList := by
@@ -391,33 +397,10 @@ theorem ReadProgram.runtime_ops {mod : Spec.Module} (fragment : ReadProgram mod.
 
 private theorem lower_success_imports {program : ImpureProgram} {source : Fir.Wasm.Module}
     (lowered : lower program = .ok source) :
-    ∃ externals, program.decls.filterMapM externalRow = .ok externals ∧
+    ∃ externals, program.decls.filterMapM externalDeclarationRow = .ok externals ∧
       source.imports = (collectRuntimeOps source.functions).mapIdx runtimeImport ++ externals := by
-  have functionsOk := lower_functions_of_success lowered
-  unfold Fir.Wasm.lower at lowered
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  simp only [Option.map, Bind.bind, Except.bind] at lowered
-  have functionsOk' : Array.filterMapM
-      (fun d => lowerDeclWithClosureCandidates program (cachedDeclarationNames program) none d)
-      program.decls = .ok source.functions := by
-    change Array.filterMapM
-      (fun d => lowerDeclWithClosureCandidates program (cachedDeclarationNames program) none d)
-      program.decls = .ok source.functions
-    exact functionsOk
-  simp only [functionsOk'] at lowered
-  split at lowered
-  · cases externalRows : program.decls.filterMapM externalRow with
-    | error error =>
-        unfold externalRow at externalRows
-        erw [externalRows] at lowered
-        cases lowered
-    | ok externals =>
-        unfold externalRow at externalRows
-        erw [externalRows] at lowered
-        refine ⟨externals, ?_, ?_⟩
-        · simpa using externalRows
-        · exact congrArg Fir.Wasm.Module.imports (Except.ok.inj lowered).symm
-  · contradiction
+  obtain ⟨_, externals, _, rows, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
+  exact ⟨externals, rows, rfl⟩
 
 theorem ReadProgram.no_cache (fragment : ReadProgram program) :
     cachedDeclarationNames program = #[] := by
@@ -581,7 +564,7 @@ theorem ReadProgram.resolved_hosts {mod : Spec.Module} (fragment : ReadProgram m
   have noOp : route lowered entries = .ok lowered := route_empty loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
   obtain ⟨externalImports, externalRows, importsAppend⟩ := lower_success_imports sourceLowered
-  have externalRowsList : mod.program.decls.toList.filterMapM externalRow =
+  have externalRowsList : mod.program.decls.toList.filterMapM externalDeclarationRow =
       .ok externalImports.toList := by
     rw [← Array.toList_filterMapM, externalRows]
     rfl
@@ -620,9 +603,9 @@ theorem ReadProgram.resolved_hosts {mod : Spec.Module} (fragment : ReadProgram m
         Array.mem_toList_iff.mp declarationMember
       rcases fragment declaration declarationMember' with
         ⟨body, count, cost, isCode, chain⟩ | ⟨attr, kind, isExtern, kindOk⟩
-      · simp [externalRow, isCode, pure, Except.pure] at rowResult
+      · simp [externalDeclarationRow, isCode, pure, Except.pure] at rowResult
       · have imported : Fir.Wasm.externalImport declaration = .ok sourceImport := by
-          unfold externalRow at rowResult
+          unfold externalDeclarationRow at rowResult
           rw [isExtern] at rowResult
           cases result : Fir.Wasm.externalImport declaration with
           | error error => simp [result] at rowResult

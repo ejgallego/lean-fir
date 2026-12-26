@@ -41,11 +41,11 @@ abbrev StaticCandidate (source : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
 private theorem adaptedRows
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
-    {actual : LabelContext} {rows : List ClosureBranch}
+    {actual : LabelContext} {final : List Fir.Wasm.Instruction} {rows : List ClosureBranch}
     (generated : ∀ b ∈ rows, ∃ f arity fixed,
       b.1 = [.localGet x,.call (.runtime (.closureMatches f arity fixed))] ∧
       programLabelIndependent b.2 = true)
-    (emitted : instructions source fn actual (compileClosureCandidateChain rows) = .ok program) :
+    (emitted : instructions source fn actual (compileClosureCandidateChainFrom final rows) = .ok program) :
     ∃ candidates : List (StaticCandidate source fn labels target hosts x),
       rows = candidates.map (·.source) := by
   induction rows generalizing actual program with
@@ -53,7 +53,7 @@ private theorem adaptedRows
   | cons b rows ih =>
     obtain ⟨f,arity,fixed,matcher,flat⟩ := generated b (by simp)
     change instructions source fn actual
-      (b.1 ++ [.ifElse b.2 (compileClosureCandidateChain rows)]) = .ok program at emitted
+      (b.1 ++ [.ifElse b.2 (compileClosureCandidateChainFrom final rows)]) = .ok program at emitted
     obtain ⟨test,_,testRow,branch,_⟩ := instructions_append_eq_ok emitted
     rw [matcher] at testRow
     change instructions source fn actual
@@ -74,7 +74,7 @@ private theorem adaptedRows
     cases body : instructions source fn (none :: actual) b.2 with
     | error => simp [instructions,instruction,body,Bind.bind,Except.bind] at branch
     | ok code =>
-      cases rest : instructions source fn (none :: actual) (compileClosureCandidateChain rows) with
+      cases rest : instructions source fn (none :: actual) (compileClosureCandidateChainFrom final rows) with
       | error => simp [instructions,instruction,body,rest,Bind.bind,Except.bind] at branch
       | ok suffix =>
         obtain ⟨cs,eq⟩ := ih (fun c h => generated c (by simp [h])) rest
@@ -84,22 +84,31 @@ private theorem adaptedRows
           resolvedMatcher,params,results⟩ :: cs,?_⟩
         simp only [List.map_cons,← eq]
 
+theorem ClosureSite.argCode_flat (site : ClosureSite table seed ctx source fn labels stack outer frames
+    sc d tail x raw rt saved pending before) : programLabelIndependent site.argCode = true := by
+  rw [(compileArgs_shape site.compiled).1]
+  simp only [programLabelIndependent,Array.toList_map,List.all_eq_true]
+  intro i h
+  obtain ⟨a,_,rfl⟩ := List.mem_map.mp h
+  cases a <;> first | contradiction | rfl
+
+/-- The fallback of the site has the same target code at every label depth. -/
+theorem ClosureSite.adaptedFallback (site : ClosureSite table seed ctx source fn labels stack outer frames
+    sc d tail x raw rt saved pending before) :
+    ∃ fallback, ∀ labels, instructions source fn labels site.fallback = .ok fallback :=
+  closureFallback_adapted (compileClosureFallback_labelIndependent site.argCode_flat _ _ _ _ _)
+    site.adaptedBranches
+
 theorem ClosureSite.staticRows (site : ClosureSite table seed ctx source fn labels stack outer frames
     sc d tail x raw rt saved pending before)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
     ∃ candidates : List (StaticCandidate source fn labels target hosts x),
       site.branches = candidates.map (·.source) := by
-  have flat : programLabelIndependent site.argCode = true := by
-    rw [(compileArgs_shape site.compiled).1]
-    simp only [programLabelIndependent,Array.toList_map,List.all_eq_true]
-    intro i h
-    obtain ⟨a,_,rfl⟩ := List.mem_map.mp h
-    cases a <;> first | contradiction | rfl
   exact adaptedRows adapted resolved
     (fun _ h => compilerClosureCandidate_static (targets :=
       ctx.closureCandidates?.getD ctx.program.decls) (program := ctx.program)
-      (declId := d.fvarId) (argumentKinds := site.argKinds) (resultKind := site.resultKind) flat h)
+      (declId := d.fvarId) (argumentKinds := site.argKinds) (resultKind := site.resultKind) site.argCode_flat h)
     site.adaptedBranches
 
 /-- Match the first source hit against the corresponding physical row.

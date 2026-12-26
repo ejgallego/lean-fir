@@ -52,7 +52,7 @@ info: ctrlN:
 /--
 info: candP:
   source: terminates
-  binary: TRAP
+  binary: returns word 21 (Nat 10)
 -/
 #guard_msgs in
 #eval go `candP

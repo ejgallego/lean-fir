@@ -89,6 +89,30 @@ def BalancedRCProgram (program : ImpureProgram) : Prop :=
 
 /-! ## Module lowering, cache-freedom, tail-call invariance, and host resolution -/
 
+theorem BalancedRCBody.applies_nothing {body : Spec.Code} {count : Nat}
+    (chain : BalancedRCBody body count) : ¬ Applies body := by
+  induction chain with
+  | done => intro h; cases h
+  | literal value _ _ ih | enumCtor value _ _ _ _ ih | refCtor value _ _ ih =>
+    intro h
+    cases h with
+    | site rhs _ => rw [value] at rhs; cases rhs
+    | «let» h => exact ih h
+  | read kind _ ih =>
+    intro h
+    cases h with
+    | site rhs _ => exact kind.no_site rhs
+    | «let» h => exact ih h
+  | inc _ ih | dec _ ih => intro h; cases h; exact ih (by assumption)
+  | persistent skip _ ih => exact fun h => ih (skip.applies h)
+
+theorem BalancedRCProgram.applicationFree {program : ImpureProgram}
+    (fragment : BalancedRCProgram program) : ApplicationFree program := by
+  intro d member code value
+  rcases fragment d member with ⟨_, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  · rw [isCode] at value; cases value; exact chain.applies_nothing
+  · rw [isExtern] at value; cases value
+
 private theorem stable_fold_rc {α β : Type} {xs : Array α} {step : β → α → β} (s : β)
     (stable : ∀ x ∈ xs, step s x = s) : xs.foldl step s = s := by
   rw [← Array.foldl_toList]
@@ -571,7 +595,7 @@ theorem BalancedRCProgram.resolved_hosts {mod : Spec.Module}
   have noOp : route lowered entries = .ok lowered := route_empty_rc loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
   have checked := (accepted_start accepted).1
-  have rows := lower_functions_of_success sourceLowered
+  have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
       .ok source.functions.toList := by

@@ -1,6 +1,7 @@
 import FirTalos.Binary.EmittedCode
 import FirTalos.Binary.BinaryNamesValid
 import Fir.Compiler.Coverage
+import Fir.Wasm.LoweredCalls
 
 /-!
 # The names in lowered code
@@ -250,13 +251,85 @@ theorem candidate_clean {x y : FVarId} {k : AbiKind} {ac : Code} {ks : Array Abi
     · cases ok
       exact ⟨matcher, fields.append (.cons (.declaration _) (.flat rfl))⟩
 
-theorem chain_clean {l : List (Code × Code)} (h : ∀ r ∈ l, Clean p cached r.1 ∧ Clean p cached r.2) :
-    Clean p cached (compileClosureCandidateChain l) := by
-  unfold compileClosureCandidateChain
+theorem chainFrom_clean {final : Code} {l : List (Code × Code)} (last : Clean p cached final)
+    (h : ∀ r ∈ l, Clean p cached r.1 ∧ Clean p cached r.2) :
+    Clean p cached (compileClosureCandidateChainFrom final l) := by
+  unfold compileClosureCandidateChainFrom
   induction l with
-  | nil => exact .flat rfl
+  | nil => exact last
   | cons r l ih =>
     exact (h r (by simp)).1.append (.ifElse (h r (by simp)).2 (ih fun q hq => h q (by simp [hq])))
+
+theorem chain_clean {l : List (Code × Code)} (h : ∀ r ∈ l, Clean p cached r.1 ∧ Clean p cached r.2) :
+    Clean p cached (compileClosureCandidateChain l) := by
+  rw [compileClosureCandidateChain_eq]; exact chainFrom_clean (.flat rfl) h
+
+theorem Clean.of_append_right {a b : Code} (h : Clean p cached (a ++ b)) : Clean p cached b := by
+  refine ⟨fun op mem => h.names op (by rw [operations_append]; exact List.mem_append_right _ mem), ?_⟩
+  have := h.emitted
+  rw [Linker.emitted_append, Bool.and_eq_true] at this
+  exact this.2
+
+theorem Clean.head {i : Instr} {c : Code} (h : Clean p cached (i :: c)) : Clean p cached [i] := by
+  refine ⟨fun op mem => h.names op (by
+    rw [operations_cons]; exact List.mem_append_left _ mem), ?_⟩
+  have := (Linker.emitted_append [i] c).symm.trans h.emitted
+  rw [Bool.and_eq_true] at this
+  exact this.1
+
+theorem fallback_clean {ctx : Context} {x y : FVarId} {k : AbiKind} {ac : Code} {ks : Array AbiKind}
+    (args : Clean p cached ac) : Clean p cached (compileClosureFallback ctx x y k ac ks) := by
+  unfold compileClosureFallback
+  split
+  · refine .append (.append (.flat rfl) ?_) (.cons (.declaration _) (.flat rfl))
+    generalize ks.toList = kinds
+    clear * - args
+    induction ac generalizing kinds with
+    | nil => exact .nil
+    | cons i ac ih =>
+      cases kinds with
+      | nil => exact .nil
+      | cons kind kinds =>
+        refine .cons ?_ (ih (args.of_append_right (a := [i])) kinds)
+        dsimp only
+        split
+        · exact .flat rfl
+        · exact args.head
+  · exact .flat rfl
+
+theorem applyArguments_clean {expected : Array AbiKind} {r : Code × Array AbiKind}
+    (ok : applyArguments expected = some r) : Clean p cached r.1 :=
+  .plain fun i mem => by
+    rcases applyArguments_mem ok i mem with rfl | ⟨_, rfl⟩ <;> rfl
+
+/-- The code of an apply function names only declarations of the program. -/
+theorem applyFunction_clean (n : Nat) : Clean p cached (applyFunction p p.decls n).body := by
+  refine .append (chain_clean ?_) (.cons (.flat rfl) (.flat rfl))
+  intro r mem
+  obtain ⟨d, hd, mem⟩ := List.mem_flatMap.mp mem
+  split at mem
+  · cases mem
+  obtain ⟨_, _, ok⟩ := List.mem_filterMap.mp mem
+  have known : d ∈ p.decls := by simpa using hd
+  unfold applyCandidateAt at ok
+  dsimp only at ok
+  obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
+  have code := applyArguments_clean (p := p) (cached := cached) passed
+  split at ok
+  · split at ok
+    · cases ok
+    · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+      cases ok
+      obtain ⟨matcher, body⟩ := candidate_clean known code one
+      exact ⟨matcher, body.append (.cons (.flat rfl) (.flat rfl))⟩
+  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨matcher, body⟩ := candidate_clean known code one
+    split at ok
+    · cases ok
+      exact ⟨matcher, .append (.append (.append body (.flat rfl)) (.plain (by
+        intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
+        (.cons (.declaration _) (.flat rfl))⟩
+    · cases ok; exact ⟨matcher, body⟩
 
 /-- Lowering looks for the target of a closure in the declarations of the program. -/
 def Targets (ctx : Context) : Prop := ∀ cs, ctx.closureCandidates? = some cs → ∀ d ∈ cs, d ∈ ctx.program.decls
@@ -265,13 +338,11 @@ theorem dispatch_clean {ctx : Context} (T : Targets ctx) {x y : FVarId} {k : Abi
     (args : Clean ctx.program cached ac) : Clean ctx.program cached (compileClosureDispatch ctx x y k ac ks) := by
   unfold compileClosureDispatch
   dsimp only
-  refine .append (chain_clean ?_) (.flat rfl)
+  refine .append (chainFrom_clean (fallback_clean args) ?_) (.flat rfl)
   intro r h
   obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp h
   have known : d ∈ ctx.program.decls := by
-    split at hd
-    · simpa using hd
-    · next cs eq => exact T cs eq d (by simpa using hd)
+    exact Fir.Wasm.Context.TargetsKnown.mem T (by simpa using hd)
   unfold compileClosureCandidatesForTarget at h
   split at h
   · cases h

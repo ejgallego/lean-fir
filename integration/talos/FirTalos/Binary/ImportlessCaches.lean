@@ -216,7 +216,8 @@ theorem no_slots_of_lower {mod : Spec.Module} {m : Mod}
     (lower : Fir.Wasm.lower mod.program = .ok m)
     (valid : validateModule m = .ok ()) (bare : m.imports = #[]) :
     cachedDeclarationNames mod.program = #[] := by
-  have rows := (collected_array (lower_tables lower).1).2
+  obtain ⟨_, _, declared, functions, _⟩ := lower_tables lower
+  have rows := (collected_array declared).2
   have absent (name : Name) : name ∉ cachedDeclarationNames mod.program := by
     unfold cachedDeclarationNames
     apply Array.foldl_induction (motive := fun _ names => name ∉ names)
@@ -229,6 +230,8 @@ theorem no_slots_of_lower {mod : Spec.Module} {m : Mod}
       | extern => simpa [d, value] using fresh
       | code c =>
         obtain ⟨r, made, inside⟩ := rows d mem
+        have inside : ∀ f, r = some f → f ∈ m.functions := fun f h => by
+          rw [functions]; exact Array.mem_append_left _ (inside f h)
         have ok : Spec.Check.code ctx c = .ok () := by simpa [value] using body
         have safe := declaration_no_nullary name valid bare value ok made inside
         simpa [d, value] using collectCode_notMem name names c safe fresh

@@ -1842,33 +1842,95 @@ private theorem noRet_noTopLocalSet_compilePartialArguments {ctx : Fir.Wasm.Cont
     exact go (((target.params.extract 0 args.size).zip args).zip (expectedKinds.extract 0 args.size)).toList
       ([], #[]) (code, kinds) h ⟨noRet_nil, by simp⟩
 
-private theorem noRet_noTopLocalSet_compileClosureDispatch (ctx : Fir.Wasm.Context)
+private theorem noRet_passed {argCode : List Fir.Wasm.Instruction} (h : NoRet argCode)
+    (kinds : List AbiKind) :
+    NoRet ((argCode.zip kinds).map fun (instruction, kind) =>
+      if kind == .erased then .i32Const .tobject 0 else instruction) := by
+  induction argCode generalizing kinds with
+  | nil => exact noRet_nil
+  | cons i rest ih =>
+    cases kinds with
+    | nil => exact noRet_nil
+    | cons k ks =>
+      rw [noRet_cons] at h
+      rw [List.zip_cons_cons, List.map_cons, noRet_cons]
+      dsimp only
+      split
+      · exact ⟨by simp, trivial, ih h.2.2 ks⟩
+      · exact ⟨h.1, h.2.1, ih h.2.2 ks⟩
+
+private theorem noRet_compileClosureFallback (ctx : Fir.Wasm.Context)
     (declId closureId : FVarId) (rk : AbiKind)
     (argCode : List Fir.Wasm.Instruction) (argKinds : Array AbiKind) (hArg : NoRet argCode) :
-    NoRet (compileClosureDispatch ctx declId closureId rk argCode argKinds) ∧
-    ∀ r, .localSet r ∉ compileClosureDispatch ctx declId closureId rk argCode argKinds := by
+    NoRet (compileClosureFallback ctx declId closureId rk argCode argKinds) := by
+  unfold compileClosureFallback
+  split
+  · exact noRet_append (noRet_append (by simp [noRet_cons, noRet_nil]) (noRet_passed hArg _))
+      (by simp [noRet_cons, noRet_nil])
+  · simp [noRet_cons, noRet_nil]
+
+private theorem noRet_compileClosureCandidateAt {declId closureId : FVarId} {rk : AbiKind}
+    {argCode : List Fir.Wasm.Instruction} {argKinds paramKinds : Array AbiKind}
+    {target : LCNF.Decl .impure} {fixed : Nat}
+    {p : List Fir.Wasm.Instruction × List Fir.Wasm.Instruction} (hArg : NoRet argCode)
+    (hOpt : compileClosureCandidateAt declId closureId rk argCode argKinds target paramKinds fixed =
+      some p) :
+    NoRet p.1 ∧ (∀ c, .call (.declaration c) ∉ p.1) ∧ NoRet p.2 := by
+  unfold compileClosureCandidateAt at hOpt
+  by_cases h1 : (fixed ≥ paramKinds.size || fixed + argKinds.size > paramKinds.size) = true
+  · simp [h1] at hOpt
+  · simp only [h1] at hOpt
+    by_cases h2 : (!kindsLeanCompatible argKinds (paramKinds.extract fixed (fixed + argKinds.size))) = true
+    · simp [h2] at hOpt
+    · simp only [h2] at hOpt
+      have hFieldsNoRet : NoRet (compileFixedClosureFields closureId target paramKinds.size
+          fixed paramKinds ++ argCode) := by
+        refine noRet_append ?_ hArg
+        unfold compileFixedClosureFields
+        apply noRet_flatMap
+        intro idx _
+        unfold compileFixedClosureField
+        cases hAt : paramKinds[idx]? with
+        | none => exact noRet_nil
+        | some k => cases k <;> simp [noRet_cons, noRet_nil]
+      by_cases h3 : fixed + argKinds.size < paramKinds.size
+      · simp only [h3, ↓reduceIte] at hOpt
+        by_cases h4 : (!rk.isObjectLike) = true
+        · simp [h4] at hOpt
+        · simp only [h4, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hOpt; subst p
+          exact ⟨by simp [noRet_cons, noRet_nil], by simp,
+            noRet_append hFieldsNoRet (by simp [noRet_cons, noRet_nil])⟩
+      · simp only [h3, ↓reduceIte] at hOpt
+        cases hEff : effectiveDeclarationResultKind? target with
+        | none => simp [hEff, bind, Option.bind] at hOpt
+        | some tr =>
+            simp only [hEff, bind, Option.bind] at hOpt
+            by_cases h4 : (!tr.leanCompatible rk) = true
+            · simp [h4] at hOpt
+            · simp only [h4, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hOpt; subst p
+              exact ⟨by simp [noRet_cons, noRet_nil], by simp,
+                noRet_append hFieldsNoRet (by simp [noRet_cons, noRet_nil])⟩
+
+private theorem noRet_compileClosureDispatch (ctx : Fir.Wasm.Context)
+    (declId closureId : FVarId) (rk : AbiKind)
+    (argCode : List Fir.Wasm.Instruction) (argKinds : Array AbiKind) (hArg : NoRet argCode) :
+    NoRet (compileClosureDispatch ctx declId closureId rk argCode argKinds) := by
   unfold compileClosureDispatch
   dsimp only
-  have hChain : ∀ cs, (∀ p ∈ cs, NoRet p.1 ∧ (∀ r, .localSet r ∉ p.1) ∧ NoRet p.2) →
-      NoRet (compileClosureCandidateChain cs) ∧ ∀ r, .localSet r ∉ compileClosureCandidateChain cs := by
-    intro cs
+  have hChain : ∀ final cs, NoRet final → (∀ p ∈ cs, NoRet p.1 ∧ NoRet p.2) →
+      NoRet (compileClosureCandidateChainFrom final cs) := by
+    intro final cs hFinal
     induction cs with
-    | nil =>
-        intro _
-        exact ⟨by simp [compileClosureCandidateChain, noRet_cons, noRet_nil],
-          by simp [compileClosureCandidateChain]⟩
+    | nil => exact fun _ => hFinal
     | cons p rest ih =>
         intro hAll
         have hP := hAll p List.mem_cons_self
         have hR := ih (fun q hq => hAll q (List.mem_cons_of_mem _ hq))
-        simp only [compileClosureCandidateChain]
-        exact ⟨noRet_append hP.1 (noRet_cons.mpr ⟨by simp, ⟨hP.2.2, hR.1⟩, noRet_nil⟩),
-          noTopLocalSet_append hP.2.1 (by intro r; simp)⟩
-  have hC := hChain
-    ((match ctx.closureCandidates? with
-      | none => ctx.program.decls
-      | some candidates => candidates).toList.flatMap fun target =>
+        exact noRet_append hP.1 (noRet_cons.mpr ⟨by simp, ⟨hP.2, hR⟩, noRet_nil⟩)
+  have hC := hChain _
+    (ctx.closureTargets.toList.flatMap fun target =>
       compileClosureCandidatesForTarget ctx.program declId closureId rk argCode argKinds target)
+    (noRet_compileClosureFallback ctx declId closureId rk argCode argKinds hArg)
     (by
     intro p hp
     simp only [List.mem_flatMap] at hp
@@ -1882,46 +1944,14 @@ private theorem noRet_noTopLocalSet_compileClosureDispatch (ctx : Fir.Wasm.Conte
         · simp at hMem
         · simp only [List.mem_filterMap] at hMem
           obtain ⟨fixed, _, hOpt⟩ := hMem
-          unfold compileClosureCandidateAt at hOpt
-          by_cases h1 : (fixed ≥ paramKinds.size || fixed + argKinds.size > paramKinds.size) = true
-          · simp [h1] at hOpt
-          · simp only [h1] at hOpt
-            by_cases h2 : (!kindsLeanCompatible argKinds (paramKinds.extract fixed (fixed + argKinds.size))) = true
-            · simp [h2] at hOpt
-            · simp only [h2] at hOpt
-              have hFieldsNoRet : NoRet (compileFixedClosureFields closureId target paramKinds.size
-                  fixed paramKinds ++ argCode) := by
-                refine noRet_append ?_ hArg
-                unfold compileFixedClosureFields
-                apply noRet_flatMap
-                intro idx _
-                unfold compileFixedClosureField
-                cases hAt : paramKinds[idx]? with
-                | none => exact noRet_nil
-                | some k => cases k <;> simp [noRet_cons, noRet_nil]
-              by_cases h3 : fixed + argKinds.size < paramKinds.size
-              · simp only [h3, ↓reduceIte] at hOpt
-                by_cases h4 : (!rk.isObjectLike) = true
-                · simp [h4] at hOpt
-                · simp only [h4, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hOpt; subst p
-                  exact ⟨by simp [noRet_cons, noRet_nil], by simp,
-                    noRet_append hFieldsNoRet (by simp [noRet_cons, noRet_nil])⟩
-              · simp only [h3, ↓reduceIte] at hOpt
-                cases hEff : effectiveDeclarationResultKind? target with
-                | none => simp [hEff, bind, Option.bind] at hOpt
-                | some tr =>
-                    simp only [hEff, bind, Option.bind] at hOpt
-                    by_cases h4 : (!tr.leanCompatible rk) = true
-                    · simp [h4] at hOpt
-                    · simp only [h4, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hOpt; subst p
-                      exact ⟨by simp [noRet_cons, noRet_nil], by simp,
-                        noRet_append hFieldsNoRet (by simp [noRet_cons, noRet_nil])⟩)
-  exact ⟨noRet_append hC.1 (by simp [noRet_cons, noRet_nil]), noTopLocalSet_append hC.2 (by simp)⟩
+          have hR := noRet_compileClosureCandidateAt hArg hOpt
+          exact ⟨hR.1, hR.2.2⟩)
+  exact noRet_append hC (by simp [noRet_cons, noRet_nil])
 
-private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d : LCNF.LetDecl .impure}
+private theorem noRet_compileLetValue {ctx : Fir.Wasm.Context} {d : LCNF.LetDecl .impure}
     {valCode : List Fir.Wasm.Instruction}
     (h : compileLetValue ctx d = .ok valCode) :
-    NoRet valCode ∧ (∀ r, .localSet r ∉ valCode) ∧
+    NoRet valCode ∧
     ∀ pfx callee, valCode = pfx ++ [.call (.declaration callee)] →
       ∃ args, d.value = .fap callee args := by
   unfold compileLetValue at h
@@ -1935,13 +1965,13 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
       | true =>
           simp only [hAcc, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h; subst valCode
           cases l <;> refine ⟨by simp [compileLiteral, noRet_cons, noRet_nil],
-            by simp [compileLiteral], fun pfx callee hE => ?_⟩
+            fun pfx callee hE => ?_⟩
           all_goals
             have hL := congrArg List.getLast? hE
             simp [compileLiteral] at hL
   | erased =>
       rw [hV] at h; simp only [pure, Except.pure, Except.ok.injEq] at h; subst valCode
-      exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+      exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
         have hL := congrArg List.getLast? hE; simp at hL⟩
   | proj _ _ _ hN => nomatch hN
   | const _ _ _ hN => nomatch hN
@@ -1958,12 +1988,12 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
       dsimp only at h
       split at h
       · simp only [pure, Except.pure, Except.ok.injEq] at h; subst valCode
-        exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+        exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
           have hL := congrArg List.getLast? hE; simp at hL⟩
       · simp only [pure, Except.pure, Except.ok.injEq] at h; subst valCode
-        have hD := noRet_noTopLocalSet_compileClosureDispatch ctx d.fvarId fv rk argCode argKinds
+        have hD := noRet_compileClosureDispatch ctx d.fvarId fv rk argCode argKinds
           (noRet_noTopLocalSet_compileArgs hArgs).1
-        refine ⟨hD.1, hD.2, fun pfx callee hE => ?_⟩
+        refine ⟨hD, fun pfx callee hE => ?_⟩
         have hL := congrArg List.getLast? hE
         simp [compileClosureDispatch] at hL
   | ctor info args =>
@@ -1976,7 +2006,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
           obtain ⟨⟨argCode, _⟩, hArgs, h⟩ := bind_success h
           simp only [pure, Except.pure, Except.ok.injEq] at h; subst valCode
           have hA := noRet_noTopLocalSet_compileArgs hArgs
-          exact ⟨noRet_append hA.1 (by simp [noRet_cons, noRet_nil]), noTopLocalSet_append hA.2 (by simp),
+          exact ⟨noRet_append hA.1 (by simp [noRet_cons, noRet_nil]),
             fun pfx callee hE => by have hL := congrArg List.getLast? hE; simp at hL⟩
   | oproj idx fv =>
       rw [hV] at h
@@ -1988,7 +2018,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
         | none => simp [hLk] at hGet
         | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
       subst obj
-      exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+      exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
         have hL := congrArg List.getLast? hE; simp at hL⟩
   | uproj idx fv =>
       rw [hV] at h
@@ -2005,7 +2035,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
             | none => simp [hLk] at hGet
             | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
           subst obj
-          exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+          exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
             have hL := congrArg List.getLast? hE; simp at hL⟩
   | sproj w off fv =>
       rw [hV] at h
@@ -2017,7 +2047,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
         | none => simp [hLk] at hGet
         | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
       subst obj
-      exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+      exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
         have hL := congrArg List.getLast? hE; simp at hL⟩
   | fap name args =>
       rw [hV] at h
@@ -2033,12 +2063,12 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
                 | none => simp [hEff, hIdx, throw, throwThe, MonadExceptOf.throw] at h
                 | some cIdx =>
                     simp only [hEff, hIdx, pure, Except.pure, Except.ok.injEq] at h; subst valCode
-                    exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+                    exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
                       have hL := congrArg List.getLast? hE; simp at hL⟩
           · obtain ⟨⟨argCode, _⟩, hArgs, h⟩ := bind_success h
             simp only [pure, Except.pure, Except.ok.injEq] at h; subst valCode
             have hA := noRet_noTopLocalSet_compileDeclarationArguments hArgs
-            refine ⟨noRet_append hA.1 (by simp [noRet_cons, noRet_nil]), noTopLocalSet_append hA.2 (by simp),
+            refine ⟨noRet_append hA.1 (by simp [noRet_cons, noRet_nil]),
               fun pfx callee hE => ?_⟩
             have hL := congrArg List.getLast? hE
             simp at hL
@@ -2054,7 +2084,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
           · obtain ⟨⟨argCode, _⟩, hArgs, h⟩ := bind_success h
             simp only [pure, Except.pure, Except.ok.injEq] at h; subst valCode
             have hA := noRet_noTopLocalSet_compilePartialArguments hArgs
-            exact ⟨noRet_append hA.1 (by simp [noRet_cons, noRet_nil]), noTopLocalSet_append hA.2 (by simp),
+            exact ⟨noRet_append hA.1 (by simp [noRet_cons, noRet_nil]),
               fun pfx callee hE => by have hL := congrArg List.getLast? hE; simp at hL⟩
   | reset cnt fv =>
       rw [hV] at h
@@ -2066,7 +2096,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
         | none => simp [hLk] at hGet
         | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
       subst obj
-      exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+      exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
         have hL := congrArg List.getLast? hE; simp at hL⟩
   | reuse fv info upd args =>
       rw [hV] at h
@@ -2080,11 +2110,9 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
         | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
       subst tok
       have hA := noRet_noTopLocalSet_compileArgs hArgs
-      refine ⟨?_, ?_, ?_⟩
+      refine ⟨?_, ?_⟩
       · rw [List.cons_append]
         exact noRet_cons.mpr ⟨by simp, trivial, noRet_append hA.1 (by simp [noRet_cons, noRet_nil])⟩
-      · intro r hMem
-        simp [List.mem_cons, List.mem_append, hA.2 r] at hMem
       · intro pfx callee hE
         have hE' : (Instruction.localGet fv :: argCode) ++
             [Instruction.call (CallTarget.runtime (RuntimeOp.reuse info upd argKinds rk))] =
@@ -2107,7 +2135,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
           | none => simp [hLk] at hGet
           | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
         subst sc
-        exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+        exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
           have hL := congrArg List.getLast? hE; simp at hL⟩
   | unbox fv =>
       rw [hV] at h
@@ -2119,7 +2147,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
         | none => simp [hLk] at hGet
         | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
       subst obj
-      exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+      exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
         have hL := congrArg List.getLast? hE; simp at hL⟩
   | isShared fv =>
       rw [hV] at h
@@ -2136,7 +2164,7 @@ private theorem noRet_noTopLocalSet_compileLetValue {ctx : Fir.Wasm.Context} {d 
             | none => simp [hLk] at hGet
             | some _ => simp only [hLk, Except.ok.injEq, Prod.mk.injEq] at hGet; exact hGet.1.symm
           subst obj
-          exact ⟨by simp [noRet_cons, noRet_nil], by simp, fun pfx callee hE => by
+          exact ⟨by simp [noRet_cons, noRet_nil], fun pfx callee hE => by
             have hL := congrArg List.getLast? hE; simp at hL⟩
 
 private theorem roundTripMatch_cons {fn : Fir.Wasm.Function}
@@ -2189,8 +2217,8 @@ private theorem roundTripMatch_cons {fn : Fir.Wasm.Function}
               | _ => exact ⟨trivial, hTail⟩
   | _ => exact ⟨hHead, hTail⟩
 
-private theorem roundTripMatch_append_noLocalSet {fn : Fir.Wasm.Function}
-    {a b : List Fir.Wasm.Instruction} (hNoRet : NoRet a) (hNoSet : ∀ r, .localSet r ∉ a)
+private theorem roundTripMatch_append_localSet {fn : Fir.Wasm.Function}
+    {a b : List Fir.Wasm.Instruction} (hNoRet : NoRet a) (hSet : ∃ r t, b = .localSet r :: t)
     (hb : RoundTripMatch fn b)
     (hCross : ∀ pfx r r', a = pfx ++ [.call (.declaration fn.name)] →
       b = [.localSet r, .localGet r', .ret] →
@@ -2211,13 +2239,16 @@ private theorem roundTripMatch_append_noLocalSet {fn : Fir.Wasm.Function}
             exact hCross [] r r' (by simp [hX]) hEq hCond resKind hRes
         | cons y ys =>
             simp only [List.cons_append, List.cons.injEq] at hEq
-            exact False.elim (hNoSet r (List.mem_cons_of_mem _ (by rw [hEq.1]; exact List.mem_cons_self)))
+            obtain ⟨r0, t, rfl⟩ := hSet
+            have hMem : Instruction.localSet r0 ∈ ys ++ .localSet r0 :: t := by simp
+            rw [hEq.2] at hMem
+            simp at hMem
       · cases x with
         | block _ body => exact roundTripMatch_of_noRet hNoRet.2.1
         | loop _ body => exact roundTripMatch_of_noRet hNoRet.2.1
         | ifElse thn els => exact ⟨roundTripMatch_of_noRet hNoRet.2.1.1, roundTripMatch_of_noRet hNoRet.2.1.2⟩
         | _ => trivial
-      · exact ih hNoRet.2.2 (fun r hM => hNoSet r (List.mem_cons_of_mem _ hM))
+      · exact ih hNoRet.2.2
           (fun pfx r r' hR => hCross (x :: pfx) r r' (by simp [hR]))
 
 private theorem roundTripMatch_append_noDeclCall {fn : Fir.Wasm.Function}
@@ -2328,17 +2359,17 @@ private theorem roundTripMatch_of_compileCodeCore
       obtain ⟨valCode, hVal, hComp⟩ := compileM_lift_bind_ok hComp
       obtain ⟨restCode, hRest, hEq⟩ := compileM_bind_ok hComp
       cases hEq
-      have hV := noRet_noTopLocalSet_compileLetValue hVal
+      have hV := noRet_compileLetValue hVal
       have hRec := roundTripMatch_of_compileCodeCore hChecked hDeclMem hFindSelf hDeclCode
         hLowerDecl hName ctx k restCode (.letTail hSub) hRest
       rw [List.append_assoc]
-      refine roundTripMatch_append_noLocalSet hV.1 hV.2.1 ?_ ?_
+      refine roundTripMatch_append_localSet hV.1 ⟨_, _, rfl⟩ ?_ ?_
       · exact roundTripMatch_cons (fun _ _ hX => by cases hX) trivial hRec
       · intro pfx r r' hValEnd hTail _ resKind hRes
         simp only [List.cons_append, List.nil_append, List.cons.injEq] at hTail
         obtain ⟨hREq, _⟩ := hTail
         cases hREq
-        obtain ⟨args, hFap⟩ := hV.2.2 pfx fn.name hValEnd
+        obtain ⟨args, hFap⟩ := hV.2 pfx fn.name hValEnd
         rw [hName] at hFap
         exact findLocalKind?_of_selfFap_subCode hChecked hDeclMem hFindSelf hDeclCode
           hLowerDecl hRes hSub hFap
@@ -2768,6 +2799,81 @@ private theorem checkInstructions_no_unknown_declCall
           | _ => rfl
 termination_by xs => sizeOf xs
 
+private theorem noRet_applyCandidateAt {n : Nat} {target : LCNF.Decl .impure}
+    {paramKinds : Array AbiKind} {fixed : Nat}
+    {p : List Fir.Wasm.Instruction × List Fir.Wasm.Instruction}
+    (row : applyCandidateAt n target paramKinds fixed = some p) :
+    NoRet p.1 ∧ (∀ c, .call (.declaration c) ∉ p.1) ∧ NoRet p.2 := by
+  have flat : ∀ {expected code kinds}, applyArguments expected = some (code, kinds) →
+      NoRet code := by
+    intro expected code kinds made
+    have all := fun i => applyArguments_mem (i := i) made
+    clear made row
+    induction code with
+    | nil => exact noRet_nil
+    | cons i rest ih =>
+      rw [noRet_cons]
+      have rest' := ih fun j mem => all j (List.mem_cons_of_mem _ mem)
+      rcases all i List.mem_cons_self with rfl | ⟨_, rfl⟩ <;> exact ⟨by simp, trivial, rest'⟩
+  have gets : ∀ l : List Nat, NoRet (l.map fun i => .localGet (applyArgId (min n (paramKinds.size - fixed) + i))) := by
+    intro l
+    induction l with
+    | nil => exact noRet_nil
+    | cons _ _ ih => exact noRet_cons.mpr ⟨by simp, trivial, ih⟩
+  unfold applyCandidateAt at row
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at row
+  obtain ⟨⟨code, kinds⟩, arguments, row⟩ := row
+  have hArg := flat arguments
+  dsimp only at row
+  split at row
+  · split at row
+    · cases row
+    · obtain ⟨⟨matcher, body⟩, made, ok⟩ := Option.bind_eq_some_iff.mp row
+      cases ok
+      have h := noRet_compileClosureCandidateAt hArg made
+      exact ⟨h.1, h.2.1, noRet_append h.2.2 (by simp [noRet_cons, noRet_nil])⟩
+  · obtain ⟨⟨matcher, body⟩, made, ok⟩ := Option.bind_eq_some_iff.mp row
+    have h := noRet_compileClosureCandidateAt hArg made
+    dsimp only at ok
+    split at ok
+    · cases ok
+      exact ⟨h.1, h.2.1, noRet_append (noRet_append (noRet_append h.2.2
+        (by simp [noRet_cons, noRet_nil])) (gets _)) (by simp [noRet_cons, noRet_nil])⟩
+    · cases ok; exact h
+
+/-- An apply function returns only at its end, after a branch and not after a call. -/
+private theorem roundTripMatch_applyFunction (fn : Fir.Wasm.Function)
+    (program : Fir.LeanIR.ImpureProgram) (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    RoundTripMatch fn (applyFunction program targets n).body := by
+  have rows : ∀ p ∈ applyCandidates program targets n,
+      NoRet p.1 ∧ (∀ c, .call (.declaration c) ∉ p.1) ∧ NoRet p.2 := by
+    intro p mem
+    obtain ⟨d, _, mem⟩ := List.mem_flatMap.mp mem
+    split at mem
+    · cases mem
+    · obtain ⟨_, _, row⟩ := List.mem_filterMap.mp mem
+      exact noRet_applyCandidateAt row
+  have chain : ∀ cs, (∀ p ∈ cs, NoRet p.1 ∧ (∀ c, .call (.declaration c) ∉ p.1) ∧ NoRet p.2) →
+      NoRet (compileClosureCandidateChain cs) ∧
+        ∀ c, .call (.declaration c) ∉ compileClosureCandidateChain cs := by
+    intro cs
+    induction cs with
+    | nil => exact fun _ => ⟨by simp [compileClosureCandidateChain, noRet_cons, noRet_nil],
+        by simp [compileClosureCandidateChain]⟩
+    | cons p rest ih =>
+      intro all
+      have hP := all p List.mem_cons_self
+      have hR := ih fun q mem => all q (List.mem_cons_of_mem _ mem)
+      refine ⟨noRet_append hP.1 (noRet_cons.mpr ⟨by simp, ⟨hP.2.2, hR.1⟩, noRet_nil⟩), ?_⟩
+      intro c mem
+      rcases List.mem_append.mp mem with mem | mem
+      · exact hP.2.1 c mem
+      · simp at mem
+  have h := chain _ rows
+  refine roundTripMatch_append_noDeclCall h.1 h.2 ?_
+  exact roundTripMatch_cons (fun _ _ hX => by cases hX) trivial
+    (roundTripMatch_cons (fun _ _ hX => by cases hX) trivial (roundTripMatch_nil fn))
+
 private theorem roundTripMatch_of_routed_fn
     {mod : Spec.Module} {entries : Array Name} {m n : Fir.Wasm.Module} {fn : Fir.Wasm.Function}
     (hChecked : Spec.checkModule .bits32 mod = true)
@@ -2797,93 +2903,88 @@ private theorem roundTripMatch_of_routed_fn
       rw [hPRow] at hValidRow
       have hOrigLt : origIdx < m.functions.size := hValidRow
       have hOrigMem : m.functions[origIdx] ∈ m.functions := Array.getElem_mem hOrigLt
-      have hFnsOk : mod.program.decls.filterMapM
-          (lowerDecl mod.program (cachedDeclarationNames mod.program)) = .ok m.functions :=
-        lower_functions_of_success hLower
-      have hListOk : List.filterMapM
-          (lowerDecl mod.program (cachedDeclarationNames mod.program))
-          mod.program.decls.toList = .ok m.functions.toList := by
-        rw [← Array.toList_filterMapM, hFnsOk]; rfl
-      obtain ⟨decl, hDeclMemList, hLowerD⟩ :=
-        filterMapM_source_of_mem hListOk (Array.mem_toList_iff.mpr hOrigMem)
-      have hDeclMem : decl ∈ mod.program.decls := Array.mem_toList_iff.mp hDeclMemList
-      have hLowerD' : lowerDeclWithClosureCandidates mod.program
-          (cachedDeclarationNames mod.program) none decl = .ok (some m.functions[origIdx]) := by
-        simpa [lowerDecl] using hLowerD
-      cases hDV : decl.value with
-      | extern _ => simp [lowerDeclWithClosureCandidates, hDV, pure, Except.pure] at hLowerD'
-      | code declBody =>
-          obtain ⟨params, _, refined, bodyIns, _, _, _, _, hComp, _, hNameM, hParamsM, hResM,
-            hLocalsM, hBodyM⟩ :=
-            Fir.Compiler.Coverage.lowerDecl_code_success_fields hDV hLowerD'
-          have hFindSelf : mod.program.findDecl? decl.name = some decl :=
-            findDecl_of_nameUnique_mem (Spec.checkModule_sound hChecked).typed.names hDeclMem rfl
-          have hRTM := roundTripMatch_of_compileCodeCore hChecked hDeclMem hFindSelf hDV hLowerD'
-            hNameM _ declBody bodyIns (.refl declBody) (finishCompileResult_eq_ok_iff.mp hComp)
-          have hBangN : n.functions[j]! = fn := by rw [getElem!_pos n.functions j hj, hAtJ]
-          have hBangM : m.functions[origIdx]! = m.functions[origIdx] :=
-            getElem!_pos m.functions origIdx hOrigLt
-          have hFnEq : fn = { m.functions[origIdx] with name := fn.name } := by
-            rw [← hBangN, hRow, Row.symbolic, hBangM]
-          by_cases hNmEq : fn.name = m.functions[origIdx].name
-          · have hFullEq : fn = m.functions[origIdx] := by
-              rw [hFnEq, hNmEq]
-            rw [hFullEq, hBodyM]; exact hRTM
-          · exfalso
-            have hGe : m.functions.size ≤ j := by
-              by_contra hLt
-              have hLt' : j < m.functions.size := Nat.lt_of_not_le hLt
-              have hSh := shallowPlan_plan m entries
-              rcases hSh.2 j hLt' with hOrigJ | ⟨_, _, hC, _⟩
-              · rw [hOrigJ] at hPRow; cases hPRow
-                have hNName : n.functions[j]!.name = m.functions[j]!.name := img.stable.names j hLt'
-                rw [hBangN, hBangM] at hNName
-                exact hNmEq hNName
-              · rw [hC] at hPRow; cases hPRow
-            have hDeclNdN := declarationNames_nodup hValidN
-            rw [Array.toList_append, Array.toList_filterMap, Array.toList_map,
-              List.nodup_append] at hDeclNdN
-            have hInFnN : fn.name ∈ n.functions.toList.map (·.name) :=
-              List.mem_map.mpr ⟨fn, Array.mem_toList_iff.mpr hFnMem, rfl⟩
-            have hNoImpM : m.imports.find? (fun imp => imp.declaration? == some fn.name) = none := by
-              rw [Array.find?_eq_none]
-              intro imp hImpMem
-              by_contra hT
-              have hEqI : imp.declaration? = some fn.name := by simpa using hT
-              have hImpInN : imp ∈ n.imports := by rw [img.stable.imports]; exact hImpMem
-              have hInImpN : fn.name ∈ n.imports.toList.filterMap (·.declaration?) :=
-                List.mem_filterMap.mpr ⟨imp, Array.mem_toList_iff.mpr hImpInN, hEqI⟩
-              exact hDeclNdN.2.2 fn.name hInImpN fn.name hInFnN rfl
-            have hNoFnM : m.functions.find? (·.name == fn.name) = none := by
-              rw [Array.find?_eq_none]
-              intro g hg
-              by_contra hT
-              have hEqG : g.name = fn.name := by simpa using hT
-              obtain ⟨k, hk, hAtK⟩ := Array.mem_iff_getElem.mp hg
-              have hKLtN : k < n.functions.size := Nat.lt_of_lt_of_le hk img.stable.size
-              have hNameK : n.functions[k]!.name = fn.name := by
-                rw [img.stable.names k hk, getElem!_pos m.functions k hk, hAtK, hEqG]
-              have hLenK : k < (n.functions.toList.map (·.name)).length := by simpa using hKLtN
-              have hLenJ : j < (n.functions.toList.map (·.name)).length := by simpa using hj
-              have hMapEq : (n.functions.toList.map (·.name))[k]'hLenK =
-                  (n.functions.toList.map (·.name))[j]'hLenJ := by
-                rw [List.getElem_map, List.getElem_map, Array.getElem_toList, Array.getElem_toList,
-                  ← getElem!_pos n.functions k hKLtN, hNameK, hAtJ]
-              have hKJ : k = j := (List.Nodup.getElem_inj_iff hDeclNdN.2.1).mp hMapEq
-              omega
-            have hNoSigM : (validationContext m.checkIndex m m.functions[origIdx]).callSignature?
-                (.declaration fn.name) = none := by
-              simp only [validationContext, CheckContext.callSignature?]
-              rw [FirTalos.ValidateLaws.checkIndex_callSignature_eq]
-              simp [Fir.Wasm.Module.callSignature?, hNoImpM, hNoFnM]
-            have hValOrig := validateFunction_ok_of_validateModule m m.functions[origIdx] hValidM
-              (Array.mem_toList_iff.mpr hOrigMem)
-            obtain ⟨_, _, fl, hChkOrig, _, _⟩ := validateFunction_facts hValOrig
-            have hNoTail := checkInstructions_no_unknown_declCall hNoSigM m.functions[origIdx].body
-              (some []) fl hChkOrig fn rfl
-            have hBodySame : fn.body = m.functions[origIdx].body := by rw [hFnEq]
-            rw [hBodySame, hNoTail] at hHasTail
-            cases hHasTail
+      have hRTM : m.functions[origIdx].name = fn.name →
+          RoundTripMatch m.functions[origIdx] m.functions[origIdx].body := by
+        intro _
+        rcases Fir.Compiler.Coverage.lower_success_function_source hLower hOrigMem with
+          ⟨decl, hDeclMem, hLowerD'⟩ | ⟨k, hApply, _⟩
+        · cases hDV : decl.value with
+          | extern _ => simp [lowerDeclWithClosureCandidates, hDV, pure, Except.pure] at hLowerD'
+          | code declBody =>
+              obtain ⟨params, _, refined, bodyIns, _, _, _, _, hComp, _, hNameM, hParamsM, hResM,
+                hLocalsM, hBodyM⟩ :=
+                Fir.Compiler.Coverage.lowerDecl_code_success_fields hDV hLowerD'
+              have hFindSelf : mod.program.findDecl? decl.name = some decl :=
+                findDecl_of_nameUnique_mem (Spec.checkModule_sound hChecked).typed.names hDeclMem rfl
+              rw [hBodyM]
+              exact roundTripMatch_of_compileCodeCore hChecked hDeclMem hFindSelf hDV hLowerD'
+                hNameM _ declBody bodyIns (.refl declBody) (finishCompileResult_eq_ok_iff.mp hComp)
+        · rw [hApply]
+          exact roundTripMatch_applyFunction _ _ _ _
+      have hBangN : n.functions[j]! = fn := by rw [getElem!_pos n.functions j hj, hAtJ]
+      have hBangM : m.functions[origIdx]! = m.functions[origIdx] :=
+        getElem!_pos m.functions origIdx hOrigLt
+      have hFnEq : fn = { m.functions[origIdx] with name := fn.name } := by
+        rw [← hBangN, hRow, Row.symbolic, hBangM]
+      by_cases hNmEq : fn.name = m.functions[origIdx].name
+      · have hFullEq : fn = m.functions[origIdx] := by
+          rw [hFnEq, hNmEq]
+        rw [hFullEq]; exact hRTM (congrArg _ hFullEq.symm)
+      · exfalso
+        have hGe : m.functions.size ≤ j := by
+          by_contra hLt
+          have hLt' : j < m.functions.size := Nat.lt_of_not_le hLt
+          have hSh := shallowPlan_plan m entries
+          rcases hSh.2 j hLt' with hOrigJ | ⟨_, _, hC, _⟩
+          · rw [hOrigJ] at hPRow; cases hPRow
+            have hNName : n.functions[j]!.name = m.functions[j]!.name := img.stable.names j hLt'
+            rw [hBangN, hBangM] at hNName
+            exact hNmEq hNName
+          · rw [hC] at hPRow; cases hPRow
+        have hDeclNdN := declarationNames_nodup hValidN
+        rw [Array.toList_append, Array.toList_filterMap, Array.toList_map,
+          List.nodup_append] at hDeclNdN
+        have hInFnN : fn.name ∈ n.functions.toList.map (·.name) :=
+          List.mem_map.mpr ⟨fn, Array.mem_toList_iff.mpr hFnMem, rfl⟩
+        have hNoImpM : m.imports.find? (fun imp => imp.declaration? == some fn.name) = none := by
+          rw [Array.find?_eq_none]
+          intro imp hImpMem
+          by_contra hT
+          have hEqI : imp.declaration? = some fn.name := by simpa using hT
+          have hImpInN : imp ∈ n.imports := by rw [img.stable.imports]; exact hImpMem
+          have hInImpN : fn.name ∈ n.imports.toList.filterMap (·.declaration?) :=
+            List.mem_filterMap.mpr ⟨imp, Array.mem_toList_iff.mpr hImpInN, hEqI⟩
+          exact hDeclNdN.2.2 fn.name hInImpN fn.name hInFnN rfl
+        have hNoFnM : m.functions.find? (·.name == fn.name) = none := by
+          rw [Array.find?_eq_none]
+          intro g hg
+          by_contra hT
+          have hEqG : g.name = fn.name := by simpa using hT
+          obtain ⟨k, hk, hAtK⟩ := Array.mem_iff_getElem.mp hg
+          have hKLtN : k < n.functions.size := Nat.lt_of_lt_of_le hk img.stable.size
+          have hNameK : n.functions[k]!.name = fn.name := by
+            rw [img.stable.names k hk, getElem!_pos m.functions k hk, hAtK, hEqG]
+          have hLenK : k < (n.functions.toList.map (·.name)).length := by simpa using hKLtN
+          have hLenJ : j < (n.functions.toList.map (·.name)).length := by simpa using hj
+          have hMapEq : (n.functions.toList.map (·.name))[k]'hLenK =
+              (n.functions.toList.map (·.name))[j]'hLenJ := by
+            rw [List.getElem_map, List.getElem_map, Array.getElem_toList, Array.getElem_toList,
+              ← getElem!_pos n.functions k hKLtN, hNameK, hAtJ]
+          have hKJ : k = j := (List.Nodup.getElem_inj_iff hDeclNdN.2.1).mp hMapEq
+          omega
+        have hNoSigM : (validationContext m.checkIndex m m.functions[origIdx]).callSignature?
+            (.declaration fn.name) = none := by
+          simp only [validationContext, CheckContext.callSignature?]
+          rw [FirTalos.ValidateLaws.checkIndex_callSignature_eq]
+          simp [Fir.Wasm.Module.callSignature?, hNoImpM, hNoFnM]
+        have hValOrig := validateFunction_ok_of_validateModule m m.functions[origIdx] hValidM
+          (Array.mem_toList_iff.mpr hOrigMem)
+        obtain ⟨_, _, fl, hChkOrig, _, _⟩ := validateFunction_facts hValOrig
+        have hNoTail := checkInstructions_no_unknown_declCall hNoSigM m.functions[origIdx].body
+          (some []) fl hChkOrig fn rfl
+        have hBodySame : fn.body = m.functions[origIdx].body := by rw [hFnEq]
+        rw [hBodySame, hNoTail] at hHasTail
+        cases hHasTail
 
 /-! ## 5. `Program.checkTypes` Lockstep Inversion & Stack-Height Agreement -/
 

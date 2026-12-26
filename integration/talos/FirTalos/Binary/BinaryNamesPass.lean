@@ -14,8 +14,8 @@ theorems hold for every symbolic module.
 * Names. The checker accepts the renamed module exactly when the names stay
   apart (`Separate`, `prepare_valid_iff`). For the output of `lowerWithTailCalls`
   this means that no external declaration has the name that the pass gives to a
-  declaration with code (`NoClash`, `lowered_prepare_iff`). A program can break
-  this. The linker checks its input and refuses such a program, so a compiled
+  function of the module (`Fresh`, `lowered_prepare_iff`), which follows from a
+  condition on the program (`NoClash`, `Lowered.fresh`). A program can break this. The linker checks its input and refuses such a program, so a compiled
   program has no clash (`compiled_separate`). A program whose external functions
   are all in the linker has none either (`noClash_of_resident`).
 * Hosts. The names in the host environment change with the module, and each
@@ -175,7 +175,7 @@ theorem not_escaped {n : Name} {s : Signature} (h : ResidentLinker.implements n 
 /-- A program whose external functions are all in the linker has no clash. -/
 theorem noClash_of_resident {p : ImpureProgram}
     (h : ∀ d ∈ p.decls, ∀ attr, d.value = .extern attr → Fir.Compiler.Contract.residentExtern d = true) : NoClash p := by
-  intro f _ e he _ ⟨a, ext⟩ odd eq
+  intro n _ e he ⟨a, ext⟩ odd eq
   have r := h e he a ext
   unfold Fir.Compiler.Contract.residentExtern at r
   split at r

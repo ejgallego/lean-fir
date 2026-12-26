@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedBackend
+import Fir.Wasm.LoweredCalls
 import FirTalos.HostedReadResolver
 
 /-!
@@ -308,6 +309,12 @@ decreasing_by
 
 private theorem onlyHostedRuntime_nil : onlyHostedRuntime [] := by
   simp [onlyHostedRuntime]
+
+private theorem onlyHostedRuntime_cons {i : Instruction} {rest : List Instruction} :
+    onlyHostedRuntime (i :: rest) ↔ onlyHostedRuntime [i] ∧ onlyHostedRuntime rest := by
+  cases i with
+  | call target => cases target <;> simp [onlyHostedRuntime]
+  | _ => simp [onlyHostedRuntime, and_assoc]
 
 private theorem onlyHostedRuntime_append {xs ys : List Instruction}
     (hx : onlyHostedRuntime xs) (hy : onlyHostedRuntime ys) :
@@ -1695,6 +1702,83 @@ private theorem compileFixedClosureFields_onlyHostedRuntime
   | some k =>
       cases k <;> simp [onlyHostedRuntime, HostedEmittedRuntimeOp]
 
+private theorem closureCandidateAt_onlyHostedRuntime
+    {declId closureId : FVarId} {resultKind : AbiKind}
+    {argumentCode : List Instruction} {argumentKinds : Array AbiKind}
+    {target : LCNF.Decl .impure} {paramKinds : Array AbiKind} {fixed : Nat}
+    {c : List Instruction × List Instruction}
+    (hArgs : onlyHostedRuntime argumentCode)
+    (hAt : Fir.Wasm.compileClosureCandidateAt declId closureId resultKind argumentCode
+      argumentKinds target paramKinds fixed = some c) :
+    onlyHostedRuntime c.1 ∧ onlyHostedRuntime c.2 := by
+  dsimp only [Fir.Wasm.compileClosureCandidateAt] at hAt
+  split at hAt
+  · simp at hAt
+  · split at hAt
+    · simp at hAt
+    · split at hAt
+      · split at hAt
+        · simp at hAt
+        · simp only [Option.some.injEq] at hAt
+          subst c
+          refine ⟨by simp [onlyHostedRuntime, HostedEmittedRuntimeOp], ?_⟩
+          apply onlyHostedRuntime_append
+          · exact onlyHostedRuntime_append
+              (compileFixedClosureFields_onlyHostedRuntime ..) hArgs
+          · simp [onlyHostedRuntime, HostedEmittedRuntimeOp]
+      · cases heff : Fir.Wasm.effectiveDeclarationResultKind? target with
+        | none => simp [heff] at hAt
+        | some targetResult =>
+            simp only [heff, Bind.bind, Option.bind] at hAt
+            split at hAt
+            · simp at hAt
+            · simp only [Option.some.injEq] at hAt
+              subst c
+              refine ⟨by simp [onlyHostedRuntime, HostedEmittedRuntimeOp], ?_⟩
+              apply onlyHostedRuntime_append
+              · exact onlyHostedRuntime_append
+                  (compileFixedClosureFields_onlyHostedRuntime ..) hArgs
+              · simp [onlyHostedRuntime]
+
+private theorem closureChainFrom_onlyHostedRuntime {final : List Instruction}
+    (hFinal : onlyHostedRuntime final) (cands : List (List Instruction × List Instruction))
+    (hC : ∀ c ∈ cands, onlyHostedRuntime c.1 ∧ onlyHostedRuntime c.2) :
+    onlyHostedRuntime (Fir.Wasm.compileClosureCandidateChainFrom final cands) := by
+  induction cands with
+  | nil => exact hFinal
+  | cons c rest ih =>
+      have hc := hC c (by simp)
+      have hr := ih fun x hx => hC x (by simp [hx])
+      simp only [Fir.Wasm.compileClosureCandidateChainFrom, List.foldr_cons]
+      exact onlyHostedRuntime_append hc.1
+        (by simpa [Fir.Wasm.compileClosureCandidateChainFrom, onlyHostedRuntime, hc.2] using hr)
+
+private theorem closureFallback_onlyHostedRuntime
+    (ctx : Fir.Wasm.Context) (declId closureId : FVarId) (resultKind : AbiKind)
+    {argumentCode : List Instruction} (argumentKinds : Array AbiKind)
+    (hArgs : onlyHostedRuntime argumentCode) :
+    onlyHostedRuntime (Fir.Wasm.compileClosureFallback ctx declId closureId resultKind
+      argumentCode argumentKinds) := by
+  unfold Fir.Wasm.compileClosureFallback
+  split
+  · refine onlyHostedRuntime_append (onlyHostedRuntime_append (by simp [onlyHostedRuntime]) ?_)
+      (by simp [onlyHostedRuntime])
+    generalize argumentKinds.toList = kinds
+    clear * - hArgs
+    induction argumentCode generalizing kinds with
+    | nil => exact onlyHostedRuntime_nil
+    | cons i rest ih =>
+        cases kinds with
+        | nil => exact onlyHostedRuntime_nil
+        | cons kind kinds =>
+            obtain ⟨hHead, hRest⟩ := onlyHostedRuntime_cons.mp hArgs
+            refine onlyHostedRuntime_cons.mpr ⟨?_, ih hRest kinds⟩
+            dsimp only
+            split
+            · simp [onlyHostedRuntime]
+            · exact hHead
+  · simp [onlyHostedRuntime]
+
 private theorem compileClosureDispatch_onlyHostedRuntime
     (ctx : Fir.Wasm.Context) (declId closureId : FVarId) (resultKind : AbiKind)
     (argumentCode : List Instruction) (argumentKinds : Array AbiKind)
@@ -1703,64 +1787,60 @@ private theorem compileClosureDispatch_onlyHostedRuntime
       (Fir.Wasm.compileClosureDispatch ctx declId closureId resultKind
         argumentCode argumentKinds) := by
   unfold Fir.Wasm.compileClosureDispatch
-  apply onlyHostedRuntime_append _ (by simp [onlyHostedRuntime])
-  have hCand : ∀ c ∈ ((match ctx.closureCandidates? with
-      | none => ctx.program.decls
-      | some candidates => candidates).toList.flatMap fun target =>
-        Fir.Wasm.compileClosureCandidatesForTarget ctx.program declId closureId
-          resultKind argumentCode argumentKinds target),
-      onlyHostedRuntime c.1 ∧ onlyHostedRuntime c.2 := by
-    intro c hc
-    obtain ⟨target, _, hcTarget⟩ := List.mem_flatMap.mp hc
-    unfold Fir.Wasm.compileClosureCandidatesForTarget at hcTarget
-    cases hpk : Fir.Wasm.declarationParameterKinds? ctx.program target with
-    | none => simp [hpk] at hcTarget
-    | some paramKinds =>
-        simp only [hpk] at hcTarget
-        split at hcTarget
-        · simp at hcTarget
-        · obtain ⟨fixed, _, hAt⟩ := List.mem_filterMap.mp hcTarget
-          dsimp only [Fir.Wasm.compileClosureCandidateAt] at hAt
-          split at hAt
-          · simp at hAt
-          · split at hAt
-            · simp at hAt
-            · split at hAt
-              · split at hAt
-                · simp at hAt
-                · simp only [Option.some.injEq] at hAt
-                  subst c
-                  refine ⟨by simp [onlyHostedRuntime, HostedEmittedRuntimeOp], ?_⟩
-                  apply onlyHostedRuntime_append
-                  · exact onlyHostedRuntime_append
-                      (compileFixedClosureFields_onlyHostedRuntime ..) hArgs
-                  · simp [onlyHostedRuntime, HostedEmittedRuntimeOp]
-              · cases heff : Fir.Wasm.effectiveDeclarationResultKind? target with
-                | none => simp [heff] at hAt
-                | some targetResult =>
-                    simp only [heff, Bind.bind, Option.bind] at hAt
-                    split at hAt
-                    · simp at hAt
-                    · simp only [Option.some.injEq] at hAt
-                      subst c
-                      refine ⟨by simp [onlyHostedRuntime, HostedEmittedRuntimeOp], ?_⟩
-                      apply onlyHostedRuntime_append
-                      · exact onlyHostedRuntime_append
-                          (compileFixedClosureFields_onlyHostedRuntime ..) hArgs
-                      · simp [onlyHostedRuntime]
-  have hChain : ∀ (cands : List (List Instruction × List Instruction)),
-      (∀ c ∈ cands, onlyHostedRuntime c.1 ∧ onlyHostedRuntime c.2) →
-      onlyHostedRuntime (Fir.Wasm.compileClosureCandidateChain cands) := by
-    intro cands hC
-    induction cands with
-    | nil => simp [Fir.Wasm.compileClosureCandidateChain, onlyHostedRuntime]
-    | cons c rest ih =>
-        have hc := hC c (by simp)
-        have hr := ih fun x hx => hC x (by simp [hx])
-        simp only [Fir.Wasm.compileClosureCandidateChain, List.foldr_cons]
-        exact onlyHostedRuntime_append hc.1
-          (by simpa [Fir.Wasm.compileClosureCandidateChain, onlyHostedRuntime, hc.2] using hr)
-  exact hChain _ hCand
+  refine onlyHostedRuntime_append (closureChainFrom_onlyHostedRuntime
+    (closureFallback_onlyHostedRuntime ctx declId closureId resultKind argumentKinds hArgs) _ ?_)
+    (by simp [onlyHostedRuntime])
+  intro c hc
+  obtain ⟨target, _, hcTarget⟩ := List.mem_flatMap.mp hc
+  unfold Fir.Wasm.compileClosureCandidatesForTarget at hcTarget
+  split at hcTarget
+  · simp at hcTarget
+  · split at hcTarget
+    · simp at hcTarget
+    · obtain ⟨fixed, _, hAt⟩ := List.mem_filterMap.mp hcTarget
+      exact closureCandidateAt_onlyHostedRuntime hArgs hAt
+
+private theorem applyFunction_onlyHostedRuntime (program : ImpureProgram)
+    (targets : Array (LCNF.Decl .impure)) (n : Nat) :
+    onlyHostedRuntime (applyFunction program targets n).body := by
+  refine onlyHostedRuntime_append ?_ (by simp [onlyHostedRuntime])
+  rw [compileClosureCandidateChain_eq]
+  refine closureChainFrom_onlyHostedRuntime (by simp [onlyHostedRuntime]) _ ?_
+  intro c hc
+  obtain ⟨target, _, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  · simp at hc
+  obtain ⟨fixed, _, hAt⟩ := List.mem_filterMap.mp hc
+  unfold applyCandidateAt at hAt
+  dsimp only at hAt
+  obtain ⟨args, hPassed, hAt⟩ := Option.bind_eq_some_iff.mp hAt
+  have hArgs : onlyHostedRuntime args.1 := by
+    have hAll := applyArguments_mem hPassed
+    generalize args.1 = code at hAll
+    induction code with
+    | nil => exact onlyHostedRuntime_nil
+    | cons i rest ih =>
+      refine onlyHostedRuntime_cons.mpr ⟨?_, ih fun j hj => hAll j (List.mem_cons_of_mem _ hj)⟩
+      rcases hAll i (by simp) with rfl | ⟨_, rfl⟩ <;> simp [onlyHostedRuntime]
+  split at hAt
+  · split at hAt
+    · simp at hAt
+    · obtain ⟨row, hOne, hAt⟩ := Option.bind_eq_some_iff.mp hAt
+      cases hAt
+      obtain ⟨hMatcher, hBody⟩ := closureCandidateAt_onlyHostedRuntime hArgs hOne
+      exact ⟨hMatcher, onlyHostedRuntime_append hBody (by simp [onlyHostedRuntime])⟩
+  · obtain ⟨row, hOne, hAt⟩ := Option.bind_eq_some_iff.mp hAt
+    obtain ⟨hMatcher, hBody⟩ := closureCandidateAt_onlyHostedRuntime hArgs hOne
+    split at hAt
+    · cases hAt
+      refine ⟨hMatcher, onlyHostedRuntime_append (onlyHostedRuntime_append
+        (onlyHostedRuntime_append hBody (by simp [onlyHostedRuntime])) ?_)
+        (by simp [onlyHostedRuntime])⟩
+      generalize List.range _ = l
+      induction l with
+      | nil => exact onlyHostedRuntime_nil
+      | cons _ _ ih => exact onlyHostedRuntime_cons.mpr ⟨by simp [onlyHostedRuntime], ih⟩
+    · cases hAt; exact ⟨hMatcher, hBody⟩
 
 private theorem caseTagTest_onlyHostedRuntime
     (mode : CaseDiscriminatorMode) (discr : FVarId) (info : LCNF.CtorInfo) :
@@ -2856,32 +2936,20 @@ theorem lowerWithClosureTargetFilter_runtimeOperations_hosted
     (typed : Spec.TypedImpureProgram .bits32 program)
     (lowered : Fir.Wasm.lowerWithClosureTargetFilter program targets? = .ok source) :
     ∀ op ∈ source.runtimeOperations.toList, HostedEmittedRuntimeOp op := by
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  obtain ⟨functions, hFns, lowered⟩ := except_bind_ok lowered
-  dsimp only at lowered
-  split at lowered
-  · obtain ⟨externalImports, _, lowered⟩ := except_bind_ok lowered
-    simp only [pure, Except.pure, Except.ok.injEq] at lowered
-    subst source
-    have hFnsList : program.decls.toList.filterMapM
-        (Fir.Wasm.lowerDeclWithClosureCandidates program
-          (Fir.Wasm.cachedDeclarationNames program)
-          (targets?.map fun names =>
-            program.decls.filter fun target => names.contains target.name)) =
-        .ok functions.toList := by
-      rw [← Array.toList_filterMapM, hFns]
-      rfl
-    have hGoodFns : ∀ fn ∈ functions, onlyHostedRuntime fn.body := by
-      intro fn hFnMem
-      obtain ⟨d, hdMemList, hLowerD⟩ :=
-        filterMapM_source_of_mem hFnsList (Array.mem_toList_iff.mpr hFnMem)
-      have hdMem : d ∈ program.decls := Array.mem_toList_iff.mp hdMemList
+  obtain ⟨declared, _, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
+  have hGoodFns : ∀ fn ∈ declared ++ applyFunctions program
+      ((targets?.map fun names => program.decls.filter fun target =>
+        names.contains target.name).getD program.decls) declared, onlyHostedRuntime fn.body := by
+    intro fn hFnMem
+    rcases Array.mem_append.mp hFnMem with hFnMem | hFnMem
+    · obtain ⟨d, hdMem, hLowerD⟩ := Fir.Compiler.Coverage.filterMapM_source_of_mem rows hFnMem
       have hTypedD := typed.declarations d hdMem
       have hHygD := (Array.all_eq_true_iff_forall_mem.mp typed.hygiene) d hdMem
       exact lowerDecl_onlyHostedRuntime hTypedD hHygD hLowerD
-    intro op hOpMem
-    exact collectRuntimeOps_hosted hGoodFns op (Array.mem_toList_iff.mp hOpMem)
-  · simp [throw, throwThe, Bind.bind, Except.bind] at lowered
+    · obtain ⟨n, rfl⟩ := mem_applyFunctions hFnMem
+      exact applyFunction_onlyHostedRuntime ..
+  intro op hOpMem
+  exact collectRuntimeOps_hosted hGoodFns op (Array.mem_toList_iff.mp hOpMem)
 
 /-- Every runtime operation emitted by `Fir.Wasm.lower` on a typed `bits32`
 impure program satisfies `HostedEmittedRuntimeOp`. -/

@@ -74,8 +74,10 @@ private theorem target_dispatch
     ∃ kind argCode kinds candidates chain dest rest last,
       letValueKind d = .ok kind ∧ compileArgs ctx raw = .ok (argCode,kinds) ∧
       compileClosureDispatch ctx d.fvarId x kind argCode kinds =
-        compileClosureCandidateChain candidates ++ [.localGet d.fvarId] ∧
-      instructions source fn labels (compileClosureCandidateChain candidates) = .ok chain ∧
+        compileClosureCandidateChainFrom (compileClosureFallback ctx d.fvarId x kind argCode kinds)
+          candidates ++ [.localGet d.fvarId] ∧
+      instructions source fn labels (compileClosureCandidateChainFrom
+        (compileClosureFallback ctx d.fvarId x kind argCode kinds) candidates) = .ok chain ∧
       findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId = some dest ∧
       compileCode ctx tail = .ok rest ∧ instructions source fn labels rest = .ok last ∧
       program = chain ++ .localGet dest :: .localSet dest :: last := by
@@ -94,7 +96,8 @@ private theorem target_dispatch
         obtain ⟨argCode,kinds⟩ := args
         simp [result,localRead,built,nonempty,bind,Except.bind,pure,Except.pure] at first
         have form : ∃ candidates, compileClosureDispatch ctx d.fvarId x kind argCode kinds =
-            compileClosureCandidateChain candidates ++ [.localGet d.fvarId] := ⟨_,rfl⟩
+            compileClosureCandidateChainFrom (compileClosureFallback ctx d.fvarId x kind argCode kinds)
+              candidates ++ [.localGet d.fvarId] := ⟨_,rfl⟩
         obtain ⟨casesList,eq⟩ := form
         rw [← first,eq] at emitted
         obtain ⟨_,last,init,final,rfl⟩ := split_program emitted
@@ -140,8 +143,11 @@ structure ClosureSite (table : ClosureTables) (seed : AddrMap)
   lowered : letValueKind d = .ok resultKind
   compiled : compileArgs ctx raw = .ok (argCode,argKinds)
   dispatch : compileClosureDispatch ctx d.fvarId x resultKind argCode argKinds =
-    compileClosureCandidateChain candidates ++ [.localGet d.fvarId]
-  emitted : instructions source fn labels (compileClosureCandidateChain candidates) = .ok chain
+    compileClosureCandidateChainFrom
+      (compileClosureFallback ctx d.fvarId x resultKind argCode argKinds) candidates ++
+        [.localGet d.fvarId]
+  emitted : instructions source fn labels (compileClosureCandidateChainFrom
+    (compileClosureFallback ctx d.fvarId x resultKind argCode argKinds) candidates) = .ok chain
   resultSlot : findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId = some dest
   continuation : compileCode ctx tail = .ok rest
   adapted : instructions source fn labels rest = .ok last

@@ -1,3 +1,4 @@
+import FirTalos.ConcreteClosureDispatch
 import FirTalos.HostedClosureExtension
 
 /-!
@@ -41,17 +42,23 @@ def ClosureSite.branches (site : ClosureSite table seed ctx source fn labels sta
   site.targets.flatMap (compileClosureCandidatesForTarget ctx.program d.fvarId x
     site.resultKind site.argCode site.argKinds)
 
+/-- The code that runs when no row of the site matches. -/
+def ClosureSite.fallback (site : ClosureSite table seed ctx source fn labels stack outer frames
+    sc d tail x raw rt saved pending before) : List Fir.Wasm.Instruction :=
+  compileClosureFallback ctx d.fvarId x site.resultKind site.argCode site.argKinds
+
 theorem ClosureSite.adaptedBranches (site : ClosureSite table seed ctx source fn labels stack outer frames
     sc d tail x raw rt saved pending before) :
-    instructions source fn labels (compileClosureCandidateChain site.branches) = .ok site.chain := by
+    instructions source fn labels (compileClosureCandidateChainFrom site.fallback site.branches) =
+      .ok site.chain := by
   have eq := site.dispatch
-  have chain : compileClosureCandidateChain site.branches =
-      compileClosureCandidateChain site.candidates := by
+  have chain : compileClosureCandidateChainFrom site.fallback site.branches =
+      compileClosureCandidateChainFrom site.fallback site.candidates := by
     apply List.append_cancel_right (bs := [.localGet d.fvarId])
-    cases choice : ctx.closureCandidates? <;>
-      simpa only [ClosureSite.branches,ClosureSite.targets,compileClosureDispatch,choice,Option.getD]
-        using eq
-  rw [chain,site.emitted]
+    simpa only [ClosureSite.branches,ClosureSite.targets,ClosureSite.fallback,
+      compileClosureDispatch,FirTalos.Concrete.closureTargets_eq] using eq
+  rw [chain]
+  exact site.emitted
 
 theorem ClosureTransfer.nameEq (t : ClosureTransfer site mod next) : t.decl.name = t.f :=
   eq_of_beq (Array.find?_some (xs := mod.program.decls) (p := fun q : Spec.Decl => q.name == t.f) t.lookup)

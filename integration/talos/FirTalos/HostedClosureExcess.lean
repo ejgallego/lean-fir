@@ -4,9 +4,9 @@ import FirTalos.HostedClosureDispatchSite
 # Excess arguments at an indirect call
 
 The source saves the excess arguments in a new application frame. The
-production dispatcher only generates candidates that can consume the
-whole argument list. Following every actual miss leads to the final
-unreachable instruction, with the original heap and event trace.
+rows of the site only cover closures that can consume the whole argument
+list. Following every actual miss leads to the fallback of the site, which
+calls an apply function, with the original store.
 -/
 
 namespace FirTalos.HostedSteps
@@ -90,7 +90,13 @@ theorem ClosureTransfer.noExcessRow (t : ClosureTransfer site mod next)
   have big : n + site.argKinds.size > ks.size := by omega
   simp [compileClosureCandidateAt,big] at ok
 
-private theorem allMiss
+/-- What follows the fallback after `n` misses. Each miss enters one more branch. -/
+def missed (stack : List Wasm.Value) :
+    Nat → Wasm.Program → List StructuredWasmFrame → Wasm.Program × List StructuredWasmFrame
+  | 0, outer, frames => (outer,frames)
+  | n + 1, outer, frames => missed stack n [] (.label 0 stack outer :: frames)
+
+private theorem allMiss {fallback : Wasm.Program}
     {initial : Wasm.Store Host} {index : Nat} {address : Word32} {ls : Wasm.Locals}
     (rows : List (ClosureCandidateCase source fn labels target.wasmModule hosts.spec
       initial x index address))
@@ -101,16 +107,17 @@ private theorem allMiss
     (same : ∀ row ∈ rows, row.nextStore = initial)
     (reached : atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
       .inr ⟨initial, .running {ls with values := stack}
-        (resolvedClosureCandidateChain rows ++ outer), frames⟩) :
-    ∃ suffix savedFrames, atTime (returnMachine cache trap target.wasmModule hosts.env)
+        (resolvedClosureCandidateChain fallback rows ++ outer), frames⟩) :
+    atTime (returnMachine cache trap target.wasmModule hosts.env)
       start (time + 3 * rows.length) = .inr ⟨initial,
-        .running {ls with values := stack} (.unreachable :: suffix),savedFrames⟩ := by
+        .running {ls with values := stack} (fallback ++ (missed stack rows.length outer frames).1),
+        (missed stack rows.length outer frames).2⟩ := by
   induction rows generalizing time frames outer with
-  | nil => exact ⟨outer,frames,by simpa [resolvedClosureCandidateChain] using reached⟩
+  | nil => simpa [resolvedClosureCandidateChain,missed] using reached
   | cons row rows ih =>
     have prefixRun := closureCandidate_miss_atTime
       (locals := ls) (tail := stack) (rest := outer) (frames := frames)
-      (thenBody := row.targetBody) (elseBody := resolvedClosureCandidateChain rows)
+      (thenBody := row.targetBody) (elseBody := resolvedClosureCandidateChain fallback rows)
       (origin := start) (time := time)
       adapted resolved hostedAtomic (fun s => s.host.runtime.trace)
       (readReturn cache) (classifyHeapTrap (viewEvents id) trap)
@@ -121,10 +128,66 @@ private theorem allMiss
       (fun r h => miss _ (by simp [h])) (fun r h => same _ (by simp [h]))
       (by simpa only [List.append_nil] using prefixRun)
 
-/-- The emitted code traps before entering the callee. The source instead
-enters the callee with a pending application. This precludes a hosted
-advance to that callee under the current lowering. -/
-theorem ClosureTransfer.excess_traps (t : ClosureTransfer site mod next)
+/-- When no row of the site has the closure's function, arity and number of
+captures, the site reaches its fallback with the store unchanged. -/
+theorem ClosureTransfer.reaches_fallback (t : ClosureTransfer site mod next)
+    (none : ∀ b ∈ site.branches,
+      b.1 ≠ [.localGet x,.call (.runtime (.closureMatches t.f t.arity t.fixed.size))])
+    (adapted : adapt source spell = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (dispatchEq : before.store.host.closureDispatch = table.dispatch)
+    (descriptors : before.store.host.closureDescriptors = table.descriptors)
+    (clean : before.store.host.failure? = Option.none)
+    (reached : atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
+      .inr before) :
+    let after := missed stack site.branches.length
+      (.localGet site.dest :: .localSet site.dest :: (site.last ++ outer)) frames
+    ∃ fallback, (∀ labels, instructions source fn labels site.fallback = .ok fallback) ∧
+      atTime (returnMachine cache trap target.wasmModule hosts.env) start
+        (time + 3 * site.branches.length) =
+          .inr ⟨before.store,.running site.ls (fallback ++ after.1),after.2⟩ := by
+  obtain ⟨rows,layout⟩ := site.staticRows adapted resolved
+  obtain ⟨fallback,fallbackAdapted⟩ := site.adaptedFallback
+  refine ⟨fallback,fallbackAdapted,?_⟩
+  have mismatch : ∀ row ∈ rows,
+      (t.f == row.function && t.arity == row.arity && t.fixed.size == row.fixed) = false := by
+    intro row mem
+    by_contra! neq
+    have key := Bool.eq_true_of_not_eq_false neq
+    simp only [Bool.and_eq_true,beq_iff_eq] at key
+    obtain ⟨⟨f,a⟩,k⟩ := key
+    exact none row.source (layout ▸ List.mem_map_of_mem mem)
+      (by rw [row.sourceMatcher,f,a,k])
+  have clear : clearFailure before.store = before.store := by
+    unfold clearFailure
+    rw [← clean]
+  let cs := instantiateClosureCandidates (closureIndex := site.index) rows
+    dispatchEq descriptors clear rfl t.decoded t.taken
+  have compiled := instructions_compileClosureCandidateChain
+    (labels := labels) (candidates := cs) site.located fallbackAdapted
+  have same : cs.map (·.source) = rows.map (·.source) := by simp [cs]
+  rw [same,← layout] at compiled
+  have eq : site.chain = resolvedClosureCandidateChain fallback cs :=
+    Except.ok.inj (site.adaptedBranches.symm.trans compiled)
+  have miss := instantiateClosureCandidates_miss (closureIndex := site.index)
+    rows dispatchEq descriptors clear rfl t.decoded t.taken mismatch
+  have frame := instantiateClosureCandidates_frame (closureIndex := site.index)
+    rows dispatchEq descriptors clear rfl t.decoded t.taken mismatch
+  have atChain := site.atChain reached
+  have aligned : {site.ls with values := stack} = site.ls :=
+    congrArg (fun vs => {site.ls with values := vs}) site.stackEq.symm
+  have endAt := allMiss (ls := site.ls) (stack := stack) (frames := frames)
+    (outer := .localGet site.dest :: .localSet site.dest :: (site.last ++ outer))
+    (time := time) (start := start) (cache := cache) (trap := trap)
+    cs adapted resolved site.physical miss frame (by rw [aligned,← eq]; exact atChain)
+  have count : cs.length = site.branches.length := by
+    simpa only [List.length_map] using congrArg List.length (same.trans layout.symm)
+  rw [count,aligned] at endAt
+  exact endAt
+
+/-- With too many arguments no row matches. The site reaches its fallback, and
+the source enters the callee with the other arguments pending. -/
+theorem ClosureTransfer.excess_reaches (t : ClosureTransfer site mod next)
     (more : t.arity < t.fixed.size + site.args.size)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -134,87 +197,13 @@ theorem ClosureTransfer.excess_traps (t : ClosureTransfer site mod next)
     (reached : atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
       .inr before) :
     next.frames.length = pending.frames.length + 1 ∧
-    let stop := time + 3 * site.branches.length
-    atTime (returnMachine cache trap target.wasmModule hosts.env) start (stop + 1) =
-      .inl (trap stop before.store) := by
-  refine ⟨by rw [t.excess more]; rfl, ?_⟩
-  obtain ⟨rows,layout⟩ := site.staticRows adapted resolved
-  have mismatch : ∀ row ∈ rows,
-      (t.f == row.function && t.arity == row.arity && t.fixed.size == row.fixed) = false := by
-    intro row mem
-    by_contra! neq
-    have key := Bool.eq_true_of_not_eq_false neq
-    simp only [Bool.and_eq_true,beq_iff_eq] at key
-    obtain ⟨⟨f,a⟩,k⟩ := key
-    exact t.noExcessRow more row.source (layout ▸ List.mem_map_of_mem mem)
-      (by rw [row.sourceMatcher,f,a,k])
-  have clear : clearFailure before.store = before.store := by
-    unfold clearFailure
-    rw [← clean]
-  let cs := instantiateClosureCandidates (closureIndex := site.index) rows
-    dispatchEq descriptors clear rfl t.decoded t.taken
-  have compiled := instructions_compileClosureCandidateChain
-    (labels := labels) (candidates := cs) site.located
-  have same : cs.map (·.source) = rows.map (·.source) := by simp [cs]
-  rw [same,← layout] at compiled
-  have eq : site.chain = resolvedClosureCandidateChain cs :=
-    Except.ok.inj (site.adaptedBranches.symm.trans compiled)
-  have miss := instantiateClosureCandidates_miss (closureIndex := site.index)
-    rows dispatchEq descriptors clear rfl t.decoded t.taken mismatch
-  have frame := instantiateClosureCandidates_frame (closureIndex := site.index)
-    rows dispatchEq descriptors clear rfl t.decoded t.taken mismatch
-  have atChain := site.atChain reached
-  have aligned : {site.ls with values := stack} = site.ls :=
-    congrArg (fun vs => {site.ls with values := vs}) site.stackEq.symm
-  obtain ⟨suffix,fs,endAt⟩ := allMiss (ls := site.ls) (stack := stack) (frames := frames)
-    (outer := .localGet site.dest :: .localSet site.dest :: (site.last ++ outer))
-    (time := time) (start := start) (cache := cache) (trap := trap)
-    cs adapted resolved site.physical miss frame (by rw [aligned,← eq]; exact atChain)
-  have count : cs.length = site.branches.length := by
-    simpa only [List.length_map] using congrArg List.length (same.trans layout.symm)
-  rw [count] at endAt
-  dsimp only
-  rw [atTime_succ,endAt]
-  simp [returnMachine,targetStepWithTerminal,hostedAtomic,Wasm.execOne.eq_def,classifyHeapTrap,clean]
-
-
-/-- The extra frame alone separates this case from the supported cases.
-No extra assumptions on candidate enumeration or uniqueness are needed. -/
-theorem CodeImage.excessClosureTrap
-    {roots : Spec.Roots}
-    (current : CodeImage mod table seed ctx source fn labels stack outer frames view event
-      ⟨.code sc (.let d tail),saved,rt⟩ before)
-    (rhs : d.value = .fvar x raw) (nonempty : raw.isEmpty = false)
-    (wf : Spec.HeapWF mod rt roots)
-    (suspend : Spec.step mod policy oracle ⟨.code sc (.let d tail),saved,rt⟩ = .inr pending)
-    (step : Spec.step mod policy oracle pending = .inr next)
-    (pushed : pending.frames.length < next.frames.length)
-    (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
-    (dispatchEq : before.store.host.closureDispatch = table.dispatch)
-    (descriptors : before.store.host.closureDescriptors = table.descriptors)
-    (clean : before.store.host.failure? = none)
-    (reached : atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
-      .inr before) :
-    ∃ f args extra stop, next.control = .call f args ∧
-      next.frames = .apply extra :: pending.frames ∧ extra.size > 0 ∧ time ≤ stop ∧
-      atTime (returnMachine cache trap target.wasmModule hosts.env) start (stop + 1) =
-        .inl (trap stop before.store) := by
-  obtain ⟨s⟩ := current.closureSite rhs nonempty suspend step
-  obtain ⟨t⟩ := s.consume wf step
-  have more : t.arity < t.fixed.size + s.args.size := by
-    rw [t.outcome] at pushed
-    simp only [Array.size_append] at pushed
-    split at pushed
-    · exact absurd pushed (Nat.lt_irrefl _)
-    · dsimp only at pushed
-      split at pushed
-      · assumption
-      · exact absurd pushed (Nat.lt_irrefl _)
-  have hit := (t.excess_traps more adapted resolved dispatchEq descriptors clean reached).2
-  rw [t.excess more]
-  refine ⟨_,_,_,_,rfl,rfl,?_,Nat.le_add_right _ _,hit⟩
-  simp only [Array.size_extract,Array.size_append,Nat.min_self]
-  omega
+    let after := missed stack site.branches.length
+      (.localGet site.dest :: .localSet site.dest :: (site.last ++ outer)) frames
+    ∃ fallback, (∀ labels, instructions source fn labels site.fallback = .ok fallback) ∧
+      atTime (returnMachine cache trap target.wasmModule hosts.env) start
+        (time + 3 * site.branches.length) =
+          .inr ⟨before.store,.running site.ls (fallback ++ after.1),after.2⟩ :=
+  ⟨by rw [t.excess more]; rfl,
+    t.reaches_fallback (t.noExcessRow more) adapted resolved dispatchEq descriptors clean reached⟩
 
 end FirTalos.HostedSteps

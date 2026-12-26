@@ -382,6 +382,51 @@ def GeneralDirectProgram (mod : Spec.Module) : Prop :=
       ∃ body, d.value = .code body ∧ GeneralDirectBody mod.program d.name body) ∨
     (∃ attr, d.value = .extern attr)
 
+mutual
+theorem GeneralDirectBody.applies_nothing {program : ImpureProgram} {selfName : Name}
+    {body : Spec.Code} (chain : GeneralDirectBody program selfName body) :
+    ¬ Fir.Wasm.Applies body := by
+  match chain with
+  | .done _ => intro h; cases h
+  | .jmp => intro h; cases h
+  | .literal value _ rest | .enumCtor value _ _ rest | .refCtor value _ rest
+  | .directCall value _ _ _ _ _ rest | .erased value rest | .box value _ rest =>
+    intro h
+    cases h with
+    | site rhs _ => rw [value] at rhs; cases rhs
+    | «let» h => exact rest.applies_nothing h
+  | .read kind rest =>
+    intro h
+    cases h with
+    | site rhs _ => exact kind.no_site rhs
+    | «let» h => exact rest.applies_nothing h
+  | .inc rest | .dec rest | .oset rest | .uset rest | .sset rest | .setTag rest | .del rest =>
+    intro h; cases h; exact rest.applies_nothing (by assumption)
+  | .persistent skip rest => exact fun h => rest.applies_nothing (skip.applies h)
+  | .jp bodyOk contOk =>
+    intro h
+    cases h with
+    | body h => exact bodyOk.applies_nothing h
+    | jp h => exact contOk.applies_nothing h
+  | .cases altsOk =>
+    intro h
+    cases h with
+    | arm mem h => exact (altsOk _ mem).applies_nothing h
+
+theorem GeneralDirectAlt.applies_nothing {program : ImpureProgram} {selfName : Name}
+    {alt : LCNF.Alt .impure} (chain : GeneralDirectAlt program selfName alt) :
+    ¬ Fir.Wasm.Applies alt.getCode := by
+  match chain with
+  | .ctor body | .default body => exact body.applies_nothing
+end
+
+theorem GeneralDirectProgram.applicationFree {mod : Spec.Module}
+    (fragment : GeneralDirectProgram mod) : Fir.Wasm.ApplicationFree mod.program := by
+  intro d member code value
+  rcases fragment d member with ⟨_, _, _, isCode, chain⟩ | ⟨_, isExtern⟩
+  · rw [isCode] at value; cases value; exact chain.applies_nothing
+  · rw [isExtern] at value; cases value
+
 /-- `GeneralDirectBody` is downward-closed under `SubCode`. -/
 theorem GeneralDirectBody.of_subCode {program : ImpureProgram} {selfName : Name}
     {sub root : Spec.Code}
@@ -1576,7 +1621,7 @@ theorem GeneralDirectProgram.resolved_hosts {mod : Spec.Module}
   have noOp : route lowered entries = .ok lowered := route_empty_dc loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
   have checked := (accepted_start accepted).1
-  have rows := lower_functions_of_success sourceLowered
+  have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   rw [noCache] at rows
   have rowsList : List.filterMapM (lowerDecl mod.program #[]) mod.program.decls.toList =
       .ok source.functions.toList := by
@@ -1637,7 +1682,7 @@ theorem GeneralDirectProgram.internalFuncEntry {mod : Spec.Module}
   have loweredEmpty : lowered.initializers = #[] := hInitEq.trans sourceEmpty
   have noOp : route lowered entries = .ok lowered := route_empty_dc loweredEmpty entries
   have symEq : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
-  have rows := lower_functions_of_success sourceLowered
+  have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   rw [noCache] at rows
   have rowsList : mod.program.decls.toList.filterMapM (lowerDecl mod.program #[]) =
       .ok source.functions.toList := by

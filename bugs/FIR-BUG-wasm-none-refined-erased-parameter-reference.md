@@ -1,0 +1,70 @@
+---
+id: FIR-BUG-wasm-none-refined-erased-parameter-reference
+status: candidate
+classification: wasm-adapter
+lean-toolchain: leanprover/lean4:v4.37.1
+lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
+phase: impure
+pass: none
+discovered-by: adversarial-review
+first-seen: 2026-12-26
+reproduction: none
+regression: none
+---
+
+# Summary
+
+`erasedOnlyParameter` gives a parameter that Lean declares as `tobject` or
+`tagged` the erased lane when the body only forwards it to erased parameters.
+The source semantics still binds the argument itself. If the argument is a
+reference, the source value and the word 0 of the binary are not related.
+
+## Minimal reproduction
+
+None yet. It was found by reading. Such a program needs a body that forwards an
+object parameter only to erased parameters, and Lean gives such a value an erased type.
+
+## Exact commands
+
+None yet. The row that passes 0 is made by `applyArgument` in `Fir/Wasm/Lower.lean`.
+
+## Expected semantics
+
+An application binds the reference in the new closure. Dropping that closure
+without a call releases the reference.
+
+## Actual behavior
+
+The row of `apply_n` passes 0 at the parameter. If the closure is only partially
+applied, the new closure holds 0. If it is dropped without a call, the binary
+keeps the object. Before the apply functions the application had no row and trapped.
+
+## Proof or differential evidence
+
+The relation between closure captures (`Captures.slot`) does not hold in the
+state after the partial application, so the general proof needs an answer.
+
+## Semantic impact
+
+The result is right: the body never inspects the parameter, and forwarding a
+reference to a parameter that Lean declares erased is undefined in the source.
+The binary can use more memory than the source.
+
+## Classification and triage
+
+`wasm-adapter`: the lane is chosen by the lowering, not by Lean.
+
+## Workaround
+
+None is needed for programs known today.
+
+## Upstream tracking
+
+None; the defect is in FIR.
+
+## Resolution and regression
+
+Proposed: remove the classification. The word 0 is already a valid object word
+for an erased value, so a `tobject` parameter can keep its declared lane. This would
+also remove the compile errors for such arguments at named calls and the side
+conditions of `GeneralCoverage`.

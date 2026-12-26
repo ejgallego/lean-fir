@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-excess-closure-arguments
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,13 +9,14 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-24
 reproduction: integration/talos/FirTalos/HostedClosureExcessCheck.lean
-regression: integration/talos/FirTalos/HostedClosureExcess.lean
+regression: integration/talos/FirTalos/HostedClosureExcessCheck.lean
 ---
 
 # Summary
 
 The source saves surplus arguments for a second application. The Wasm
-closure dispatcher emits no matching row and reaches `unreachable`.
+closure dispatcher emitted no matching row and reached `unreachable`.
+A site now calls a generated apply function in that case.
 
 ## Minimal reproduction
 
@@ -44,9 +45,8 @@ with tagged 2, no external events and the original world.
 
 ## Actual behavior
 
-Compilation succeeds. At target step 8 the next instruction is
-`unreachable`, and step 9 calls the trap classifier. The fixture uses a
-distinctive trap callback to distinguish this path from a failed lookup.
+Before the repair, compilation succeeded, and at target step 8 the next
+instruction was `unreachable`.
 
 ## Proof or differential evidence
 
@@ -56,12 +56,11 @@ parameter count. `compileClosureCandidatesForTarget` also bounds the
 enumeration by the remaining arity. In contrast, `Spec.applyClosure`
 uses the first arguments and preserves the rest.
 
-`ClosureTransfer.noExcessRow` rules out every row, including duplicates.
-`CodeImage.excessClosureTrap` derives the precise source frame and the
-target trap after three steps per actual matcher, with the original
-store. Its hypotheses include successful source steps, a well-formed
-heap, matching closure tables, clean host and successful adaptation
-and resolution. The fixture separately checks the actual executions.
+`ClosureTransfer.noExcessRow` rules out every row of the site, including
+duplicates. `ClosureTransfer.excess_reaches` derives the source frame, and
+that the target reaches the fallback of the site after three steps per
+matcher, with the original store. The fixture checks that the target
+then returns the result of the source.
 
 ## Semantic impact
 
@@ -89,5 +88,8 @@ None.
 
 ## Resolution and regression
 
-Unresolved. The executable check records the current boundary. Update it
-with a same-domain successful execution check if support is added.
+Fixed by the apply functions. When no row of a site matches, the site calls
+`apply_n`. A row of `apply_n` for a closure that takes fewer arguments calls
+its target and passes the others to the next apply function. The fixture
+expects the source's result from the target. The simulation proof of these steps
+is still open.

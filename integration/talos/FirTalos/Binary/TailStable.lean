@@ -366,22 +366,30 @@ private theorem lowered_ends {prog : ImpureProgram} {cached : Array Name}
 
 private theorem lowered_member {prog : ImpureProgram} {m : Mod}
     (ok : lowerWithTailCalls prog = .ok m) (mem : f ∈ m.functions) :
-    ∃ g d, f = (TailCall.rewriteFunction g).1 ∧
-      lowerDeclWithClosureCandidates prog (cachedDeclarationNames prog) none d = .ok (some g) := by
+    ∃ g, f = (TailCall.rewriteFunction g).1 ∧
+      ((∃ d, lowerDeclWithClosureCandidates prog (cachedDeclarationNames prog) none d = .ok (some g)) ∨
+        ∃ n, g = applyFunction prog prog.decls n) := by
   obtain ⟨raw, lower, valid⟩ := (lowerWithTailCalls_success_iff prog).mp ⟨m, ok⟩
   have out := Except.ok.inj (ok.symm.trans (lowerWithTailCalls_eq_of_valid lower valid))
   have rows : m.functions = raw.functions.map fun g => (TailCall.rewriteFunction g).1 := by rw [out]
   rw [rows] at mem
   obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
-  obtain ⟨d, _, made⟩ := (collected_array (lower_tables lower).1).1 _ atG
-  exact ⟨g, d, rfl, made⟩
+  obtain ⟨_, _, declared, functions, _⟩ := lower_tables lower
+  rw [functions] at atG
+  rcases Array.mem_append.mp atG with atG | atG
+  · obtain ⟨d, _, made⟩ := (collected_array declared).1 _ atG
+    exact ⟨g, rfl, .inl ⟨d, made⟩⟩
+  · obtain ⟨n, rfl⟩ := mem_applyFunctions atG
+    exact ⟨_, rfl, .inr ⟨n + 1, rfl⟩⟩
 
 /-- The first pass already removes all direct self tails, including
 those under loops, blocks and both arms of any conditional. -/
 theorem lowered_stable {prog : ImpureProgram} {m : Mod}
     (ok : lowerWithTailCalls prog = .ok m) (mem : f ∈ m.functions) : TailStable f := by
-  obtain ⟨_, _, rfl, made⟩ := lowered_member ok mem
-  exact tail_stable _ (lowered_ends made)
+  obtain ⟨_, rfl, ⟨_, made⟩ | ⟨n, rfl⟩⟩ := lowered_member ok mem
+  · exact tail_stable _ (lowered_ends made)
+  · exact tail_stable _ ⟨compileClosureCandidateChain (applyCandidates prog prog.decls n) ++
+      [.localGet applyResultId], .ret, by simp [applyFunction], trivial⟩
 
 private theorem short_code {ρ : Name → Name}
     (all : ∀ j ∈ renCode ρ p, Short j) : renCode ρ p = p := by
@@ -523,11 +531,12 @@ theorem prepared_emitted {prog : ImpureProgram} {m : Mod}
   obtain ⟨g, atG, rfl⟩ := Array.mem_map.mp mem
   dsimp only [renFun]
   rw [rename_emitted]
-  obtain ⟨_, _, rfl, made⟩ := lowered_member ok atG
-  rcases function_row made with ⟨_, _, no⟩ | ⟨_, _, _, eq, _, clean, _⟩
-  · cases no
-  · cases eq
-    exact rewritten_emitted _ clean.emitted
+  obtain ⟨_, rfl, ⟨_, made⟩ | ⟨n, rfl⟩⟩ := lowered_member ok atG
+  · rcases function_row made with ⟨_, _, no⟩ | ⟨_, _, _, eq, _, clean, _⟩
+    · cases no
+    · cases eq
+      exact rewritten_emitted _ clean.emitted
+  · exact rewritten_emitted _ (applyFunction_clean (cached := #[]) n).emitted
 
 end Stability
 end FirTalos.Linker

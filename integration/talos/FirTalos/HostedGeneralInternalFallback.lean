@@ -17,6 +17,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 
 open private bind_success from FirTalos.HostedEntry
+open private declarationNames_nodup from Fir.Wasm.Validate
 open private NoFail noFail_pure noFail_bind noFail_need noFail_ensure noFail_arrayMapM
   noFail_scopeArg noFail_checkedValue from FirTalos.HostedBalancedRC
 open private progress_of_runCode_or_fault directCall_progress_or_fault
@@ -50,20 +51,13 @@ private theorem lowerWithClosureTargetFilter_fields
     let caches := cachedDeclarationNames program
     let closureCands := closureTargets?.map fun names =>
       program.decls.filter fun target => names.contains target.name
-    program.decls.filterMapM (lowerDeclWithClosureCandidates program caches closureCands) =
-      .ok source.functions ∧
+    (∃ declared, program.decls.filterMapM
+        (lowerDeclWithClosureCandidates program caches closureCands) = .ok declared ∧
+      source.functions = declared ++
+        applyFunctions program (closureCands.getD program.decls) declared) ∧
     source.initializers = caches := by
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at hLower
-  dsimp only at hLower
-  obtain ⟨fns, hFns, hLower⟩ := bind_success hLower
-  by_cases hAll : ((collectRuntimeOps fns).all RuntimeOp.abiWellFormed) = true
-  · simp only [hAll, ↓reduceIte] at hLower
-    obtain ⟨exts, _, hLower⟩ := bind_success hLower
-    simp only [pure, Except.pure, Except.ok.injEq] at hLower
-    subst source
-    exact ⟨hFns, rfl⟩
-  · simp only [hAll, Bool.false_eq_true, ↓reduceIte] at hLower
-    cases hLower
+  obtain ⟨declared, _, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp hLower
+  exact ⟨⟨declared, rows, rfl⟩, rfl⟩
 
 private theorem lowerWithClosureTargetFilter_imports_no_code_decl'
     {program : ImpureProgram} {closureTargets? : Option (Array Name)} {source : Fir.Wasm.Module}
@@ -72,54 +66,66 @@ private theorem lowerWithClosureTargetFilter_imports_no_code_decl'
     {d : Spec.Decl} {body : Spec.Code}
     (hMem : d ∈ program.decls) (hCode : d.value = .code body) :
     findImportTarget? source (.declaration d.name) = none := by
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at hLower
-  dsimp only at hLower
-  obtain ⟨fns, _, hLower⟩ := bind_success hLower
-  by_cases hAll : (collectRuntimeOps fns).all RuntimeOp.abiWellFormed = true
-  · simp only [hAll, ↓reduceIte] at hLower
-    obtain ⟨extImps, hExt, hLower⟩ := bind_success hLower
-    simp only [pure, Except.pure, Except.ok.injEq] at hLower
-    subst source
-    unfold findImportTarget?
-    dsimp only
-    apply Option.eq_none_iff_forall_not_mem.mpr
-    intro idx hIdx
-    have hFacts := Array.findIdx?_eq_some_iff_getElem.mp hIdx
-    have hImpLt : idx < ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps).size := hFacts.1
-    have hImpMem : ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
-        (collectRuntimeOps fns).mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
-    have hMatch : (((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
-        some d.name := by simpa using hFacts.2.1
-    rcases Array.mem_append.mp hImpMem with hRt | hEx
-    · obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp hRt
-      rw [Array.getElem_mapIdx] at hEq
-      rw [← hEq] at hMatch
-      simp [Fir.Wasm.runtimeImport, Fir.Wasm.Import.declaration?] at hMatch
-    · have hExtList := congrArg (Functor.map Array.toList) hExt
-      rw [Array.toList_filterMapM] at hExtList
-      dsimp only [Functor.map, Except.map] at hExtList
-      obtain ⟨d', hd'Mem, hd'Ok⟩ := filterMapM_source_of_mem hExtList (Array.mem_toList_iff.mpr hEx)
-      cases hVal' : d'.value with
-      | code _ => simp [hVal', pure, Except.pure] at hd'Ok
-      | extern attr =>
-          simp only [hVal'] at hd'Ok
-          cases hEI : externalImport d' with
-          | error _ => simp [hEI, throw, throwThe, MonadExceptOf.throw] at hd'Ok
-          | ok imp' =>
-              simp only [hEI, pure, Except.pure, Except.ok.injEq, Option.some.injEq] at hd'Ok
-              subst imp'
-              have hDeclName : d'.name = d.name := by
-                unfold externalImport at hEI
-                obtain ⟨_, _, hEI⟩ := bind_success hEI
-                simp only [pure, Except.pure, Except.ok.injEq] at hEI
-                rw [← hEI] at hMatch
-                simpa [Fir.Wasm.Import.declaration?] using hMatch
-              have hFind1 := findDecl_of_nameUnique_mem hNames hMem rfl
-              have hFind2 := findDecl_of_nameUnique_mem hNames (Array.mem_toList_iff.mp hd'Mem) hDeclName
-              rw [hFind1] at hFind2
-              cases hFind2
-              rw [hCode] at hVal'; cases hVal'
-  · simp [hAll, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hLower
+  obtain ⟨declared, extImps, _, hExt, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp hLower
+  dsimp only [loweredModule]
+  generalize declared ++ _ = fns
+  unfold findImportTarget?
+  dsimp only
+  apply Option.eq_none_iff_forall_not_mem.mpr
+  intro idx hIdx
+  have hFacts := Array.findIdx?_eq_some_iff_getElem.mp hIdx
+  have hImpLt : idx < ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps).size := hFacts.1
+  have hImpMem : ((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt ∈
+      (collectRuntimeOps fns).mapIdx runtimeImport ++ extImps := Array.getElem_mem hImpLt
+  have hMatch : (((collectRuntimeOps fns).mapIdx runtimeImport ++ extImps)[idx]'hImpLt).declaration? =
+      some d.name := by simpa using hFacts.2.1
+  rcases Array.mem_append.mp hImpMem with hRt | hEx
+  · obtain ⟨k, hk, hEq⟩ := Array.mem_iff_getElem.mp hRt
+    rw [Array.getElem_mapIdx] at hEq
+    rw [← hEq] at hMatch
+    simp [Fir.Wasm.runtimeImport, Fir.Wasm.Import.declaration?] at hMatch
+  · have hExtList := congrArg (Functor.map Array.toList) hExt
+    rw [Array.toList_filterMapM] at hExtList
+    dsimp only [Functor.map, Except.map] at hExtList
+    obtain ⟨d', hd'Mem, hd'Ok⟩ := filterMapM_source_of_mem hExtList (Array.mem_toList_iff.mpr hEx)
+    cases hVal' : d'.value with
+    | code _ => simp [externalDeclarationRow, hVal', pure, Except.pure] at hd'Ok
+    | extern attr =>
+        simp only [externalDeclarationRow, hVal'] at hd'Ok
+        cases hEI : externalImport d' with
+        | error _ => simp [hEI, throw, throwThe, MonadExceptOf.throw] at hd'Ok
+        | ok imp' =>
+            simp only [hEI, pure, Except.pure, Except.ok.injEq, Option.some.injEq] at hd'Ok
+            subst imp'
+            have hDeclName : d'.name = d.name := by
+              unfold externalImport at hEI
+              obtain ⟨_, _, hEI⟩ := bind_success hEI
+              simp only [pure, Except.pure, Except.ok.injEq] at hEI
+              rw [← hEI] at hMatch
+              simpa [Fir.Wasm.Import.declaration?] using hMatch
+            have hFind1 := findDecl_of_nameUnique_mem hNames hMem rfl
+            have hFind2 := findDecl_of_nameUnique_mem hNames (Array.mem_toList_iff.mp hd'Mem) hDeclName
+            rw [hFind1] at hFind2
+            cases hFind2
+            rw [hCode] at hVal'; cases hVal'
+
+/-- A function of the module with the name of a declaration is a lowered
+declaration of that name. -/
+theorem lowerWithClosureTargetFilter_function_of_name
+    {program : ImpureProgram} {closureTargets? : Option (Array Name)} {source : Fir.Wasm.Module}
+    (hLower : Fir.Wasm.lowerWithClosureTargetFilter program closureTargets? = .ok source)
+    {fn : Fir.Wasm.Function} (hFn : fn ∈ source.functions)
+    {d : Spec.Decl} (hMem : d ∈ program.decls) (hName : fn.name = d.name) :
+    ∃ d' ∈ program.decls, d'.name = d.name ∧
+      lowerDeclWithClosureCandidates program (cachedDeclarationNames program)
+        (closureTargets?.map fun names =>
+          program.decls.filter fun target => names.contains target.name) d' = .ok (some fn) := by
+  obtain ⟨declared, _, rows, _, fresh, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp hLower
+  rcases Array.mem_append.mp hFn with hFn | hFn
+  · obtain ⟨d', hd', row⟩ := Fir.Compiler.Coverage.filterMapM_source_of_mem rows hFn
+    exact ⟨d', hd', (Fir.Compiler.Coverage.lowerDecl_success_name row).1.symm.trans hName, row⟩
+  · have := Array.find?_eq_none.mp (fresh fn hFn) d hMem
+    simp [hName] at this
 
 private theorem lowerDeclWithClosureCandidates_name_eq
     {program : ImpureProgram} {caches : Array Name}
@@ -338,24 +344,22 @@ theorem internalFuncEntry_of_lower
   let closureCands := closureTargets?.map fun names =>
     mod.program.decls.filter fun target => names.contains target.name
   have names := (Spec.checkModule_sound hChecked).typed.names
-  have hRows := (lowerWithClosureTargetFilter_fields hLower).1
+  obtain ⟨declared, hRows, hFns⟩ := (lowerWithClosureTargetFilter_fields hLower).1
   have hRowsList : mod.program.decls.toList.filterMapM
       (lowerDeclWithClosureCandidates mod.program caches closureCands) =
-      .ok art.symbolic.functions.toList := by
+      .ok declared.toList := by
     rw [← Array.toList_filterMapM, hRows]; rfl
   obtain ⟨ob, hLowerD, hInFns⟩ := filterMapM_exists_some hRowsList (Array.mem_toList_iff.mpr hMem)
   obtain ⟨fnSym, rfl, hNameEq⟩ := lowerDeclWithClosureCandidates_code_isSome hCode hLowerD
-  have hFnMem : fnSym ∈ art.symbolic.functions := Array.mem_toList_iff.mp (hInFns fnSym rfl)
+  have hFnMem : fnSym ∈ art.symbolic.functions := by
+    rw [hFns]; exact Array.mem_append_left _ (Array.mem_toList_iff.mp (hInFns fnSym rfl))
   obtain ⟨idx, hIdxLt, hIdxEq⟩ := Array.mem_iff_getElem.mp hFnMem
   have hSymAt : art.symbolic.functions[idx]? = some fnSym := by
     rw [Array.getElem?_eq_getElem hIdxLt, hIdxEq]
-  have hDeclNamesNodup : (mod.program.decls.toList.map (·.name)).Nodup := by
-    have hPw : List.Pairwise (fun a b => a.name ≠ b.name) mod.program.decls.toList := by
-      simpa [Fir.LeanIR.Program.NamesUnique] using names
-    exact List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr hPw)
-  have hFnNamesNodup : (art.symbolic.functions.toList.map (·.name)).Nodup :=
-    filterMapM_names_nodup (·.name) (·.name)
-      (fun _ _ h => lowerDeclWithClosureCandidates_name_eq h) hDeclNamesNodup hRowsList
+  have hFnNamesNodup : (art.symbolic.functions.toList.map (·.name)).Nodup := by
+    have hAll := declarationNames_nodup hValid
+    rw [Array.toList_append, Array.toList_filterMap, Array.toList_map, List.nodup_append] at hAll
+    exact hAll.2.1
   have hUniqueName : ∀ j y, art.symbolic.functions[j]? = some y →
       (y.name == d.name) = true → j = idx := by
     intro j y hAtJ hEqName
@@ -486,14 +490,15 @@ theorem voidCallee_impossible_at_let
   have hCalleeName : calleeDecl.name = callee := by
     have hP := Array.find?_some hFind; simpa using hP
   have names := (Spec.checkModule_sound hChecked).typed.names
-  have hRows := (lowerWithClosureTargetFilter_fields hLower).1
+  obtain ⟨declared, hRows, hFns⟩ := (lowerWithClosureTargetFilter_fields hLower).1
   have hRowsList : mod.program.decls.toList.filterMapM
       (lowerDeclWithClosureCandidates mod.program caches closureCands) =
-      .ok art.symbolic.functions.toList := by
+      .ok declared.toList := by
     rw [← Array.toList_filterMapM, hRows]; rfl
   obtain ⟨ob, hLowerD, hInFns⟩ := filterMapM_exists_some hRowsList (Array.mem_toList_iff.mpr hCalleeMem)
   obtain ⟨fnSym, rfl, hNameEq⟩ := lowerDeclWithClosureCandidates_code_isSome hCalleeCode hLowerD
-  have hFnMem : fnSym ∈ art.symbolic.functions := Array.mem_toList_iff.mp (hInFns fnSym rfl)
+  have hFnMem : fnSym ∈ art.symbolic.functions := by
+    rw [hFns]; exact Array.mem_append_left _ (Array.mem_toList_iff.mp (hInFns fnSym rfl))
   have hResEmpty : fnSym.results = #[] :=
     (lowerDeclWithClosureCandidates_results_of_type hCalleeCode hCalleeVoid hLowerD).1 rfl
   have hNoImp : findImportTarget? art.symbolic (.declaration callee) = none := by

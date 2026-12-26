@@ -17,7 +17,7 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit.CachedExport
 open private hostedCompile_lower_and_route lower_success_has_code_row
   findDecl_of_nameUnique_mem checkedParamRows addDeclarationParams_checkedRows
   from FirTalos.HostedBackend
-open private filterMapM_source_of_mem lower_functions_of_success from FirTalos.HostedBackend
+open private filterMapM_source_of_mem from FirTalos.HostedBackend
 open private declaredParameterKinds? straightLineResultKind? from Fir.Wasm.Lower
 open private routeOne singletonResult? from Fir.Wasm.Emit.CachedExport
 
@@ -155,25 +155,9 @@ private theorem lower_success_externalImports
       program.decls.filterMapM lowerExternalImport =
         (Except.ok imports : Except CompileError (Array Fir.Wasm.Import)) ∧
       module.imports = (Fir.Wasm.collectRuntimeOps module.functions).mapIdx Fir.Wasm.runtimeImport ++ imports := by
-  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at success
-  simp only [Option.map, Bind.bind, Except.bind] at success
-  obtain ⟨functions, functionsOk, restOk⟩ := bind_ok success
-  cases operationsOk : (Fir.Wasm.collectRuntimeOps functions).all Fir.Wasm.RuntimeOp.abiWellFormed with
-  | false => simp [operationsOk] at restOk
-  | true =>
-      simp only [operationsOk, ↓reduceIte] at restOk
-      obtain ⟨imports, importsOk, outputOk⟩ := bind_ok restOk
-      simp only [pure, Except.pure, Except.ok.injEq] at outputOk
-      cases outputOk
-      refine ⟨imports, ?_, rfl⟩
-      change Array.filterMapM
-        (fun decl => (match decl.value with
-          | .extern _ => match Fir.Wasm.externalImport decl with
-            | .ok import_ => .ok (some import_)
-            | .error error => .error (.abi error)
-          | .code _ => .ok none : Except CompileError (Option Fir.Wasm.Import)))
-        program.decls = (Except.ok imports : Except CompileError (Array Fir.Wasm.Import))
-      exact importsOk
+  obtain ⟨_, externals, _, rows, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp success
+  refine ⟨externals, ?_, rfl⟩
+  rw [← rows]; rfl
 
 private theorem effective_ne_none_of_abiKind_some
     {declaration : LCNF.Decl .impure} {kind : Fir.Wasm.AbiKind}
@@ -383,65 +367,52 @@ private theorem sourceDeclaration_of_callSignatureResult
             have signatureEmpty := signatureParamsEmpty function.signature functionSignature
             simpa [Fir.Wasm.Function.signature, Array.isEmpty] using signatureEmpty
           have functionMember : function ∈ source.functions := Array.mem_of_find?_eq_some functionFound
-          have functionRows := lower_functions_of_success lowered
-          have functionRowsList :
-              program.decls.toList.filterMapM
-                (Fir.Wasm.lowerDecl program (Fir.Wasm.cachedDeclarationNames program)) =
-                .ok source.functions.toList := by
-            rw [← Array.toList_filterMapM, functionRows]
-            rfl
-          obtain ⟨declaration, declarationMember, selectedDeclaration⟩ :=
-            filterMapM_source_of_mem functionRowsList
-              (Array.mem_toList_iff.mpr functionMember)
-          cases value : declaration.value with
-          | extern metadata =>
-              simp [Fir.Wasm.lowerDecl, Fir.Wasm.lowerDeclWithClosureCandidates,
-                value, pure, Except.pure] at selectedDeclaration
-          | code code =>
-              have codeLowered :
-                  Fir.Wasm.lowerDeclWithClosureCandidates program
-                    (Fir.Wasm.cachedDeclarationNames program) none declaration =
-                    .ok (some function) := by
-                simpa [Fir.Wasm.lowerDecl] using selectedDeclaration
-              obtain ⟨parameterLocals, _results, paramsOk, _resultSelected,
-                  emittedName, functionParams, _functionResults⟩ :=
-                Fir.Compiler.Coverage.lowerDecl_code_success_signature value codeLowered
-              have functionName : function.name = name :=
-                beq_iff_eq.mp (Array.find?_eq_some_iff_getElem.mp functionFound).1
-              have declarationName : declaration.name = name := emittedName.symm.trans functionName
-              obtain ⟨ty, typeEq⟩ := typeOf declaration (Array.mem_toList_iff.mp declarationMember)
-              have parameterNamesUnique := paramsUnique declaration
-                (Array.mem_toList_iff.mp declarationMember)
-              have declarationParamsEmpty : declaration.params.isEmpty := by
-                have functionSize : function.params.size = 0 := by
-                  simpa [Array.isEmpty] using functionParamsEmpty
-                have localSize : parameterLocals.length = 0 := by
-                  rw [functionParams] at functionSize
-                  simpa using functionSize
-                have rowsEquation := addDeclarationParams_checkedRows
-                  (program := program) parameterNamesUnique
-                rw [paramsOk] at rowsEquation
-                obtain ⟨checkedRows, rows, rowListEq⟩ := except_map_ok rowsEquation
-                have checkedRowsEmpty : checkedRows.length = 0 := by
-                  have reverseEmpty : checkedRows.reverse.length = 0 := by
-                    rw [rowListEq]
-                    exact localSize
-                  simpa using reverseEmpty
-                have mappedRows : declaration.params.toList.mapM
-                    (fun parameter => do
-                      let kind ← Fir.Wasm.checkedDeclarationParamKind program declaration parameter
-                      pure (parameter.fvarId, kind)) = .ok checkedRows := by
-                  simpa [checkedParamRows] using rows
-                have mappedLength := listMapM_length mappedRows
-                have declarationLength : declaration.params.toList.length = 0 := by
-                  omega
-                have declarationSize : declaration.params.size = 0 := by
-                  simpa using declarationLength
-                simpa [Array.isEmpty] using declarationSize
-              refine ⟨declaration, ty, ?_, typeEq,
-                codeResultKind_of_loweredSignature value codeLowered lane, declarationParamsEmpty⟩
-              exact findDecl_of_nameUnique_mem namesUnique
-                (Array.mem_toList_iff.mp declarationMember) declarationName
+          rcases Fir.Compiler.Coverage.lower_success_function_source lowered functionMember with
+            ⟨declaration, declarationMember, codeLowered⟩ | ⟨n, applied, _⟩
+          rotate_left
+          · exfalso
+            rw [applied] at functionParamsEmpty
+            simp [applyFunction] at functionParamsEmpty
+          obtain ⟨_, code, value⟩ := Fir.Compiler.Coverage.lowerDecl_success_name codeLowered
+          obtain ⟨parameterLocals, _results, paramsOk, _resultSelected,
+              emittedName, functionParams, _functionResults⟩ :=
+            Fir.Compiler.Coverage.lowerDecl_code_success_signature value codeLowered
+          have functionName : function.name = name :=
+            beq_iff_eq.mp (Array.find?_eq_some_iff_getElem.mp functionFound).1
+          have declarationName : declaration.name = name := emittedName.symm.trans functionName
+          obtain ⟨ty, typeEq⟩ := typeOf declaration declarationMember
+          have parameterNamesUnique := paramsUnique declaration
+            declarationMember
+          have declarationParamsEmpty : declaration.params.isEmpty := by
+            have functionSize : function.params.size = 0 := by
+              simpa [Array.isEmpty] using functionParamsEmpty
+            have localSize : parameterLocals.length = 0 := by
+              rw [functionParams] at functionSize
+              simpa using functionSize
+            have rowsEquation := addDeclarationParams_checkedRows
+              (program := program) parameterNamesUnique
+            rw [paramsOk] at rowsEquation
+            obtain ⟨checkedRows, rows, rowListEq⟩ := except_map_ok rowsEquation
+            have checkedRowsEmpty : checkedRows.length = 0 := by
+              have reverseEmpty : checkedRows.reverse.length = 0 := by
+                rw [rowListEq]
+                exact localSize
+              simpa using reverseEmpty
+            have mappedRows : declaration.params.toList.mapM
+                (fun parameter => do
+                  let kind ← Fir.Wasm.checkedDeclarationParamKind program declaration parameter
+                  pure (parameter.fvarId, kind)) = .ok checkedRows := by
+              simpa [checkedParamRows] using rows
+            have mappedLength := listMapM_length mappedRows
+            have declarationLength : declaration.params.toList.length = 0 := by
+              omega
+            have declarationSize : declaration.params.size = 0 := by
+              simpa using declarationLength
+            simpa [Array.isEmpty] using declarationSize
+          refine ⟨declaration, ty, ?_, typeEq,
+            codeResultKind_of_loweredSignature value codeLowered lane, declarationParamsEmpty⟩
+          exact findDecl_of_nameUnique_mem namesUnique
+            declarationMember declarationName
 
 private theorem routeOne_preserves_imports
     (module : Fir.Wasm.Module) (name : Name) (out : Fir.Wasm.Module)

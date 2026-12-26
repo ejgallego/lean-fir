@@ -783,47 +783,39 @@ theorem ExternalImportMap.of_compiled {mod : Spec.Module} {entries : Array Name}
     Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables hLowerTC
   have hImportsEq : art.artifact.symbolic.imports = source.imports :=
     (route_preserves_imports hRoute).trans hImportsTC
-  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at hLower
-  obtain ⟨funcs, _, hLower⟩ := bind_success hLower
-  by_cases hWF : (collectRuntimeOps funcs).all RuntimeOp.abiWellFormed = true
-  · simp only [hWF, ↓reduceIte] at hLower
-    obtain ⟨extImports, hExtFilt, hLower⟩ := bind_success hLower
-    simp only [pure, Except.pure, Except.ok.injEq] at hLower
-    have hSrcImp : source.imports =
-        (collectRuntimeOps funcs).mapIdx Fir.Wasm.runtimeImport ++ extImports := by
-      rw [← hLower]
-    let extFn : Spec.Decl → Except CompileError (Option Fir.Wasm.Import) := fun decl =>
-      match decl.value with
-      | .extern _ =>
-          match Fir.Wasm.externalImport decl with
-          | .ok import_ => Except.ok (some import_)
-          | .error error => Except.error (CompileError.abi error)
-      | .code _ => pure none
-    have hListFilt : mod.program.decls.toList.filterMapM extFn = .ok extImports.toList := by
-      have hExtFilt' : mod.program.decls.filterMapM extFn = .ok extImports := hExtFilt
-      have hArr := Array.toList_filterMapM (f := extFn) (xs := mod.program.decls)
-      rw [hExtFilt'] at hArr
-      exact hArr.symm
-    obtain ⟨imp, hImpMem, hEI⟩ := filterMapM_extern_mem hListFilt hMem hExtern
-    have hInArt : imp ∈ art.artifact.symbolic.imports.toList := by
-      rw [hImportsEq, hSrcImp, Array.toList_append]
-      exact List.mem_append_right _ hImpMem
-    obtain ⟨idx, hLt, hAt⟩ := List.mem_iff_getElem.mp hInArt
-    have hKeyTypes : imp.key = .external callee ∧ imp.externalTypes? = some {
-        params := calleeDecl.params.map (·.type)
-        result := calleeDecl.type
-        isPanicCore := Spec.isPanicCore callee attr } := by
-      unfold Fir.Wasm.externalImport at hEI
-      obtain ⟨sig, _, hEI⟩ := bind_success hEI
-      simp only [pure, Except.pure, Except.ok.injEq] at hEI
-      rw [← hEI, hExtern, hName]; exact ⟨rfl, rfl⟩
-    refine ⟨idx, imp, ?_, hKeyTypes.1, hKeyTypes.2⟩
-    have hLtA : idx < art.artifact.symbolic.imports.size := by simpa using hLt
-    rw [Array.getElem?_eq_getElem hLtA]
-    exact congrArg some (by simpa using hAt)
-  · have hWFf : (collectRuntimeOps funcs).all RuntimeOp.abiWellFormed = false := by
-      cases h : (collectRuntimeOps funcs).all RuntimeOp.abiWellFormed <;> simp_all
-    simp [hWFf, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hLower
+  obtain ⟨declared, extImports, _, hExtFilt, _, _, rfl⟩ :=
+    lowerWithClosureTargetFilter_ok_iff.mp hLower
+  let extFn : Spec.Decl → Except CompileError (Option Fir.Wasm.Import) := fun decl =>
+    match decl.value with
+    | .extern _ =>
+        match Fir.Wasm.externalImport decl with
+        | .ok import_ => Except.ok (some import_)
+        | .error error => Except.error (CompileError.abi error)
+    | .code _ => pure none
+  have hListFilt : mod.program.decls.toList.filterMapM extFn = .ok extImports.toList := by
+    have hExtFilt' : mod.program.decls.filterMapM extFn = .ok extImports := hExtFilt
+    have hArr := Array.toList_filterMapM (f := extFn) (xs := mod.program.decls)
+    rw [hExtFilt'] at hArr
+    exact hArr.symm
+  obtain ⟨imp, hImpMem, hEI⟩ := filterMapM_extern_mem hListFilt hMem hExtern
+  have hInArt : imp ∈ art.artifact.symbolic.imports.toList := by
+    rw [hImportsEq]
+    change imp ∈ ((collectRuntimeOps _).mapIdx Fir.Wasm.runtimeImport ++ extImports).toList
+    rw [Array.toList_append]
+    exact List.mem_append_right _ hImpMem
+  obtain ⟨idx, hLt, hAt⟩ := List.mem_iff_getElem.mp hInArt
+  have hKeyTypes : imp.key = .external callee ∧ imp.externalTypes? = some {
+      params := calleeDecl.params.map (·.type)
+      result := calleeDecl.type
+      isPanicCore := Spec.isPanicCore callee attr } := by
+    unfold Fir.Wasm.externalImport at hEI
+    obtain ⟨sig, _, hEI⟩ := bind_success hEI
+    simp only [pure, Except.pure, Except.ok.injEq] at hEI
+    rw [← hEI, hExtern, hName]; exact ⟨rfl, rfl⟩
+  refine ⟨idx, imp, ?_, hKeyTypes.1, hKeyTypes.2⟩
+  have hLtA : idx < art.artifact.symbolic.imports.size := by simpa using hLt
+  rw [Array.getElem?_eq_getElem hLtA]
+  exact congrArg some (by simpa using hAt)
 
 private theorem validateModule_importKeys_nodup {source : Fir.Wasm.Module}
     (hValid : Fir.Wasm.validateModule source = .ok ()) :

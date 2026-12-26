@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-erased-argument-dispatch
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,14 +9,14 @@ pass: none
 discovered-by: adversarial-review
 first-seen: 2026-12-26
 reproduction: bugs/repro/ErasedArgumentDispatch.lean
-regression: none
+regression: bugs/repro/ErasedArgumentDispatch.lean
 ---
 
 # Summary
 
 A closure application whose argument and parameter disagree on being erased has
-no row in the dispatch chain. The program compiles, Lean and the source
-semantics return a value, and the binary reaches `unreachable`.
+no row in the dispatch chain. The program compiled, Lean and the source
+semantics return a value, and the binary reached `unreachable`.
 
 ## Minimal reproduction
 
@@ -51,7 +51,7 @@ accepts an erased value at an object parameter.
 
 ## Actual behavior
 
-The compiler reports no error, and the binary traps. A control that passes a
+Before the repair, the compiler reported no error and the binary trapped. A control that passes a
 number in place of the proof returns 10.
 
 `compileClosureCandidateAt` emits a row only if `kindsLeanCompatible` holds for
@@ -94,4 +94,7 @@ none
 
 ## Resolution and regression
 
-Open.
+Fixed by the apply functions, which use the first repair. When no row of a site
+matches, the site calls `apply_n` with object words, 0 for an erased argument. A row
+of `apply_n` passes an erased word at an erased parameter. The reproduction expects 10
+from the binary. A site whose own result is erased is not covered.

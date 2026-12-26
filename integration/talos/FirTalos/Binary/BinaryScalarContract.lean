@@ -128,17 +128,8 @@ theorem ScalarProgram.scalarCase {program : ImpureProgram}
 private theorem lower_empty_storage {program : ImpureProgram} {m : Fir.Wasm.Module}
     (ok : Fir.Wasm.lower program = .ok m) :
     m.dataSegments = #[] ∧ m.globals = #[] ∧ m.memory = none := by
-  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at ok
-  simp only [Option.map, Bind.bind, Except.bind] at ok
-  split at ok
-  · contradiction
-  · split at ok
-    · split at ok
-      · contradiction
-      · simp only [pure, Except.pure, Except.ok.injEq] at ok
-        cases ok
-        exact ⟨rfl, rfl, rfl⟩
-    · contradiction
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp ok
+  exact ⟨rfl, rfl, rfl⟩
 
 private theorem lowerWithTailCalls_empty_storage {program : ImpureProgram} {m : Fir.Wasm.Module}
     (ok : lowerWithTailCalls program = .ok m) :
@@ -190,16 +181,12 @@ theorem ScalarCaseProgram.pureLowered {mod : Spec.Module} {lowered : Fir.Wasm.Mo
   obtain ⟨hData, hGlob, hMem, hDesc⟩ := lowerWithTailCalls_empty_storage hLower
   have hDescEmpty : lowered.closureDescriptors = #[] := by
     rw [hDesc, hOpsEq]; rfl
-  have hRows : List.filterMapM
-      (lowerDecl mod.program (cachedDeclarationNames mod.program))
-      mod.program.decls.toList = .ok raw.functions.toList := by
-    rw [← Array.toList_filterMapM, lower_functions_of_success rawOk]; rfl
+  have hRows := (hIF.rows checked rawOk).1
   have hAllNR : ∀ f ∈ lowered.functions, NoRuntimeCall f.body := by
     intro f hf
     rw [hFns] at hf
     obtain ⟨g, hg, rfl⟩ := Array.mem_map.mp hf
-    obtain ⟨d, hdMem, hdRow⟩ := filterMapM_source_of_mem hRows (Array.mem_toList_iff.mpr hg)
-    have hdIn := Array.mem_toList_iff.mp hdMem
+    obtain ⟨d, hdIn, hdRow⟩ := Coverage.filterMapM_source_of_mem hRows hg
     have hFound := findDecl_of_nameUnique_mem (Spec.checkModule_sound checked).typed.names hdIn rfl
     have hUnique := checkedModule_declarationParams_nodup checked hFound
     obtain ⟨hCF, hUnch⟩ :=
@@ -261,13 +248,8 @@ private theorem binary_entry_lowered {mod : Spec.Module} {entries : Array Name} 
       | branch code _ _ _ _ _ _ => exact ⟨_, code⟩
     obtain ⟨code, isCode⟩ := hIsCode
     obtain ⟨fn, hRow⟩ := lower_success_has_code_row rawOk hMem isCode
-    have hRows : List.filterMapM
-        (lowerDecl mod.program (cachedDeclarationNames mod.program))
-        mod.program.decls.toList = .ok raw.functions.toList := by
-      rw [← Array.toList_filterMapM, lower_functions_of_success rawOk]; rfl
     have hInRaw : fn ∈ raw.functions :=
-      Array.mem_toList_iff.mp
-        (list_filterMapM_mem_of_mem hRows (Array.mem_toList_iff.mpr hMem) hRow)
+      Coverage.lower_success_emitted_function_member rawOk hMem hRow
     have hUnique := checkedModule_declarationParams_nodup checked found
     obtain ⟨hCF, hUnch⟩ :=
       ScalarCaseDecl.callFree_and_unchanged (fragment decl hMem) (mod := mod) hUnique hRow

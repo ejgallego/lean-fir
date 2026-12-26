@@ -81,18 +81,24 @@ private theorem externalImport_name
       rfl
 
 /-- Lowering preserves the complete population of declaration names, including
-duplicates. Runtime imports contribute no declaration name; external and
-internal declarations occupy their respective generated tables. -/
+duplicates. Runtime imports contribute no declaration name; external
+declarations are imports and internal ones are exports. The function table can
+also have generated apply functions. -/
 theorem declarationNames_perm_of_lower
     {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
     (lowered : Fir.Wasm.lower program = .ok source) :
     (program.decls.toList.map (·.name)).Perm
       (source.imports.toList.filterMap (·.declaration?) ++
-        source.functions.toList.map (·.name)) := by
-  have functions := LoweredInternalDeclaration.functions_of_lower lowered
+        source.exports.toList) := by
+  obtain ⟨declared, functions, _⟩ := LoweredInternalDeclaration.functions_of_lower lowered
+  have exportsEq : source.exports = declared.map (·.name) := by
+    obtain ⟨declared', _, rows, _, _, _, rfl⟩ :=
+      Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
+    cases Except.ok.inj (functions.symm.trans rows)
+    rfl
   have functionList : program.decls.toList.filterMapM
       (Fir.Wasm.lowerDecl program (Fir.Wasm.cachedDeclarationNames program)) =
-      .ok source.functions.toList := by
+      .ok declared.toList := by
     rw [← Array.toList_filterMapM, functions]
     rfl
   have functionNames := filterMap_filterMapM_of_ok
@@ -136,7 +142,7 @@ theorem declarationNames_perm_of_lower
     obtain ⟨index, inBounds, rfl⟩ := Array.exists_of_mem_mapIdx (by simpa using member)
     rfl
   simp only [List.filterMap_eq_map'] at functionNames
-  rw [importsEq, Array.toList_append, List.filterMap_append, runtimeNames,
+  rw [exportsEq, Array.toList_map, importsEq, Array.toList_append, List.filterMap_append, runtimeNames,
     List.nil_append, externalNames, functionNames]
   exact declarationNames_partition program.decls.toList
 
@@ -148,7 +154,13 @@ theorem namesUnique_of_lower_namesNodup
     (namesNodup : (source.imports.toList.filterMap (·.declaration?) ++
       source.functions.toList.map (·.name)).Nodup) :
     program.NamesUnique := by
-  have sourceNames := (declarationNames_perm_of_lower lowered).nodup_iff.mpr namesNodup
+  have exported : source.exports.toList.Sublist (source.functions.toList.map (·.name)) := by
+    obtain ⟨declared, _, _, _, _, _, rfl⟩ :=
+      Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
+    simp only [Fir.Wasm.loweredModule, Array.toList_map, Array.toList_append, List.map_append]
+    exact List.sublist_append_left _ _
+  have sourceNames := (declarationNames_perm_of_lower lowered).nodup_iff.mpr
+    (namesNodup.sublist (List.Sublist.append (List.Sublist.refl _) exported))
   simpa [Fir.LeanIR.Program.NamesUnique, List.nodup_iff_pairwise_ne,
     List.pairwise_map] using sourceNames
 

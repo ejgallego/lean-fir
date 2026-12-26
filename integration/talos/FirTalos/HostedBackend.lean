@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import Fir.Wasm.LoweredCalls
 import Fir.Compiler.Contract
 import Fir.Compiler.Coverage
 import Fir.Compiler.ContractProbes
@@ -483,6 +484,31 @@ private theorem lowerCodeDecl_success_isSome
                             pure, Except.pure, Except.ok.injEq] at lowered
                           exact ⟨Fir.Wasm.Function.mk declaration.name params.reverse.toArray
                             results refinedLocals.reverse.toArray body, lowered.symm⟩
+
+private theorem lower_functions_of_success
+    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
+    (free : Fir.Wasm.ApplicationFree program)
+    (lowered : Fir.Wasm.lower program = .ok source) :
+    program.decls.filterMapM
+        (Fir.Wasm.lowerDecl program
+          (Fir.Wasm.cachedDeclarationNames program)) = .ok source.functions :=
+  Fir.Wasm.applyFunctions_empty_of_lower free lowered
+
+/-- With unique names, the function with the name of a declaration is its lowering. -/
+theorem lowered_row_of_name
+    {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}
+    (names : program.NamesUnique) (lowered : Fir.Wasm.lower program = .ok source)
+    {function : Fir.Wasm.Function} (member : function ∈ source.functions)
+    {decl : Lean.Compiler.LCNF.Decl .impure} (declMember : decl ∈ program.decls)
+    (name : function.name = decl.name) :
+    Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) := by
+  obtain ⟨other, otherMember, same, row⟩ :=
+    Fir.Compiler.Coverage.lower_success_function_of_name lowered member declMember name
+  have one := findDecl_of_nameUnique_mem names otherMember same
+  rw [findDecl_of_nameUnique_mem names declMember rfl] at one
+  cases one
+  exact row
 
 private theorem lower_success_has_code_row
     {program : Fir.LeanIR.ImpureProgram} {source : Fir.Wasm.Module}

@@ -514,18 +514,11 @@ theorem callerLetErasedAlign_of_lower
   let caches := cachedDeclarationNames mod.program
   let closureCands := closureTargets?.map fun names =>
     mod.program.decls.filter fun target => names.contains target.name
-  have hRows := (lowerWithClosureTargetFilter_fields hLower).1
-  have hRowsList : mod.program.decls.toList.filterMapM
-      (lowerDeclWithClosureCandidates mod.program caches closureCands) =
-      .ok art.symbolic.functions.toList := by
-    rw [← Array.toList_filterMapM, hRows]; rfl
-  obtain ⟨d', hd'Mem, hd'Lower⟩ :=
-    filterMapM_source_of_mem hRowsList (Array.mem_toList_iff.mpr hFnMem)
-  have hd'Name : d'.name = decl.name :=
-    (lowerDeclWithClosureCandidates_name_eq hd'Lower).symm.trans hFnName
+  obtain ⟨d', hd'Mem, hd'Name, hd'Lower⟩ :=
+    lowerWithClosureTargetFilter_function_of_name hLower hFnMem hDeclMem hFnName
   have names := (Spec.checkModule_sound hChecked).typed.names
   have hFind1 := findDecl_of_nameUnique_mem names hDeclMem rfl
-  have hFind2 := findDecl_of_nameUnique_mem names (Array.mem_toList_iff.mp hd'Mem) hd'Name
+  have hFind2 := findDecl_of_nameUnique_mem names hd'Mem hd'Name
   rw [hFind1] at hFind2
   have hEqD : d' = decl := Option.some.inj hFind2.symm
   subst hEqD
