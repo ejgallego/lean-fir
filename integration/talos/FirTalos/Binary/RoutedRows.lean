@@ -2,6 +2,7 @@ import FirTalos.Binary.BinaryNamesPass
 import FirTalos.Binary.LinkerTable
 import FirTalos.ExportRoutingRefinementCommute
 import Fir.Wasm.InstructionLaws
+import FirTalos.Binary.BinaryScalarContract
 
 /-!
 # Export routing and the renaming of definitions commute
@@ -31,6 +32,7 @@ open private routeOne singletonResult? freshEvaluator freshEvaluator_not_used
 open private one_internal from FirTalos.ExportRoutingRefinementRoute
 open private routeOne_success from FirTalos.ExportRoutingRefinementCommute
 open private BinaryNames.operation from Fir.Wasm.Emit.BinaryNames
+open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
 open private hostedCompile_lower_and_route hostedLookupExport_source_fields adapted_export_lookup_source
   route_preserves_exports
   from FirTalos.HostedBackend
@@ -612,6 +614,10 @@ structure RoutedLink (art : BinaryArtifact) (entries : Array Name) (entry : Name
   routed : route (BinaryNames.prepare art.source) (entries.map binaryName) = .ok R
   base : R = { BinaryNames.prepare art.source with functions := R.functions }
   rows : Linker.Rows R hosted.adapted.wasmModule
+  /-- Routing keeps the constants of the lowered module. -/
+  same : hosted.symbolic.initializers = art.source.initializers
+  /-- The hosted module has the cache slots only. -/
+  bare : hosted.symbolic.globals = #[]
   selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
   row : ∃ f, R.functions[sym.sourceIndex]? = some f ∧
     f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
@@ -629,7 +635,9 @@ theorem RoutedLink.compiled {entry : Name} (compiled : compileBinaryArtifact pro
   have exportsEq : h.artifact.symbolic.exports = art.source.exports := congrArg (·.exports) data
   have def_ : entry ∈ defined art.source :=
     (valid_names L.valid).2.2.2 entry (by rw [exportsEq] at exported; simpa using exported)
-  refine ⟨R, ok', ?_, rows, ⟨_, _, selected⟩, renFun ρ' h.exportSymbol.symbolicFunction, ?_, ?_, rfl, rfl⟩
+  refine ⟨R, ok', ?_, rows, congrArg (·.initializers) data,
+    (congrArg (·.globals) data).trans (lowerWithTailCalls_empty_storage (compileBinaryArtifact_source compiled)).2.1,
+    ⟨_, _, selected⟩, renFun ρ' h.exportSymbol.symbolicFunction, ?_, ?_, rfl, rfl⟩
   · have whole : renMod h.artifact.symbolic ρ' =
         { renMod art.source ρ' with functions := (renMod h.artifact.symbolic ρ').functions } := by
       rw [data]; rfl
