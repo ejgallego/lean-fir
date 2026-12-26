@@ -222,20 +222,6 @@ theorem Falls.any {p : List Ins} (h : Falls p) (r : Bool) : flows r p = (r, []) 
   | false => exact flows_dead p
 
 mutual
-/-- The targets of all calls. -/
-def targets : List Ins → List CallTarget
-  | [] => []
-  | i :: is => targetsOne i ++ targets is
-termination_by p => sizeOf p
-def targetsOne : Ins → List CallTarget
-  | .call t => [t]
-  | .block _ b | .loop _ b => targets b
-  | .ifElse a b => targets a ++ targets b
-  | _ => []
-termination_by i => sizeOf i
-end
-
-mutual
 /-- The replacement of calls keeps the flow. -/
 theorem flows_subst {c : Code} : ∀ (p : List Ins) (r : Bool), (∀ t ∈ targets p, Falls (c t)) →
     flows r (subst c p) = flows r p

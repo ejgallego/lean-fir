@@ -98,7 +98,7 @@ variable {s out : Mod} {c : Code} {ρ : Nat → Nat}
 /-- Where the linker puts things. The first two arguments fix it. -/
 def table (s out : Mod) (c : Code) (ρ : Nat → Nat) : Table where
   code j k q := ∃ f g t L, s.functions[j - s.imports.size]? = some f ∧ g ∈ out.functions ∧ Placed c ρ f g ∧
-    callIndex? s t = some k ∧ instructions out g L (regl ρ (c t)) = .ok q
+    callIndex? s t = some k ∧ t ∈ targets f.body ∧ instructions out g L (regl ρ (c t)) = .ok q
   shape j := match s.functions[j - s.imports.size]? with
     | none => ⟨0, 0⟩
     | some f => ⟨f.params.size + f.locals.size, match out.functions.find? (·.name == f.name) with
@@ -175,7 +175,7 @@ theorem fits {w : Wasm.Module} (L : Layout s out c ρ) (S : Rows s w) {j : Nat} 
     have := congrArg (List.map (·.1)) eq
     simp only [slots, List.map_append, List.map_map, Function.comp_def] at this
     rw [List.map_append, List.map_append, P.params, this, List.append_assoc]
-  operation t k labels q idx _ ok := ⟨f, g, t, labels, at_, mem, P, idx, ok⟩
+  operation t k labels q inside idx _ ok := ⟨f, g, t, labels, at_, mem, P, idx, inside, ok⟩
   call t k labels q idx ge ok := by
     obtain ⟨i, lt, rfl, rfl⟩ := defined_target idx ge
     · have here : s.functions[s.imports.size + i - s.imports.size]? = some s.functions[i] := by
@@ -281,7 +281,7 @@ theorem linked_funcs {w W : Wasm.Module} (L : Layout s out c ρ) (S : Rows s w) 
       simpa [slots, Function.comp_def, abiKind] using this
   · rw [shape]; simp
   · dsimp only
-    refine Code.append (adapted F f.body [] p q (L.emitted f (Array.mem_of_getElem? at_)) hp (by rw [← P.body]; exact hq)) ?_
+    refine Code.append (adapted F f.body [] p q (List.Subset.refl _) (L.emitted f (Array.mem_of_getElem? at_)) hp (by rw [← P.body]; exact hq)) ?_
     rw [terminal_checked S.valid (Array.mem_of_getElem? at_), terminal_checked O.valid mem, P.body,
       terminal_linked fun t mem => L.fine (targets_found f.body [] p hp t mem)]
     unfold terminal

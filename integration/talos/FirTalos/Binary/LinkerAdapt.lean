@@ -51,14 +51,28 @@ theorem instructions_append {m : Mod} {f : Fn} {L : LabelContext} : ∀ {p p' : 
     obtain ⟨a, b, ha, hb, rfl⟩ := instructions_append hjs
     exact ⟨j :: a, b, by rw [instructions, hj, ha]; rfl, hb, rfl⟩
 
+mutual
+/-- The targets of all calls. -/
+def targets : List Ins → List CallTarget
+  | [] => []
+  | i :: is => targetsOne i ++ targets is
+termination_by p => sizeOf p
+def targetsOne : Ins → List CallTarget
+  | .call t => [t]
+  | .block _ b | .loop _ b => targets b
+  | .ifElse a b => targets a ++ targets b
+  | _ => []
+termination_by i => sizeOf i
+end
+
 /-- What the adapter needs to know about a function `f` of `m` and its linked form `g` in `n`. -/
 structure Fits (T : FirTalos.Linking.Table) (m n : Mod) (w : Wasm.Module) (j : Nat) (c : Code) (ρ : Nat → Nat) (f g : Fn) : Prop where
   imports : ∀ k, w.imports[k]? = none ↔ m.imports.size ≤ k
   global : T.global = ρ
   locals : ∀ v i, findFVar? (f.params.toList ++ f.locals.toList) v = some i →
     findFVar? (g.params.toList ++ g.locals.toList) v = some i
-  /-- A call of an import becomes the code of the table. -/
-  operation : ∀ t k L q, callIndex? m t = some k → k < m.imports.size →
+  /-- A call of an import in this function becomes the code of the table. -/
+  operation : ∀ t k L q, t ∈ targets f.body → callIndex? m t = some k → k < m.imports.size →
     instructions n g L (regl ρ (c t)) = .ok q → T.code j k q
   /-- A call of another function stays. -/
   call : ∀ t k L q, callIndex? m t = some k → m.imports.size ≤ k →
@@ -69,22 +83,23 @@ open FirTalos.Linking (Plain)
 
 mutual
 theorem adapted (F : Fits T m n w j c ρ f g) : ∀ (p : List Ins) (L : LabelContext) (q q' : Wasm.Program),
-    emitted p = true → instructions m f L p = .ok q → instructions n g L (regl ρ (subst c p)) = .ok q' →
+    targets p ⊆ targets f.body → emitted p = true → instructions m f L p = .ok q → instructions n g L (regl ρ (subst c p)) = .ok q' →
     FirTalos.Linking.Code T w j q q'
-  | [], L, q, q', _, h, h' => by
+  | [], L, q, q', _, _, h, h' => by
     simp only [subst, regl] at h'
     rw [instructions] at h h'; cases h; cases h'; exact .nil
-  | i :: is, L, q, q', e, h, h' => by
+  | i :: is, L, q, q', inside, e, h, h' => by
+    rw [targets, List.append_subset] at inside
     rw [emitted, Bool.and_eq_true] at e
     obtain ⟨a, as, ha, has, rfl⟩ := instructions_cons h
     rw [subst, regl_append] at h'
     obtain ⟨b, bs, hb, hbs, rfl⟩ := instructions_append h'
-    exact adaptedOne F i L a b as bs e.1 ha hb (adapted F is L as bs e.2 has hbs)
+    exact adaptedOne F i L a b as bs inside.1 e.1 ha hb (adapted F is L as bs inside.2 e.2 has hbs)
 termination_by p => sizeOf p
 theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelContext) (a : Wasm.Instruction) (b : Wasm.Program)
-    (p q : Wasm.Program), emittedOne i = true → instruction m f L i = .ok a →
+    (p q : Wasm.Program), targetsOne i ⊆ targets f.body → emittedOne i = true → instruction m f L i = .ok a →
     instructions n g L (regl ρ (substOne c i)) = .ok b → FirTalos.Linking.Code T w j p q → FirTalos.Linking.Code T w j (a :: p) (b ++ q)
-  | i, L, a, b, p, q, e, h, h', rest => by
+  | i, L, a, b, p, q, inside, e, h, h', rest => by
     cases i
     case call t =>
       rw [instruction] at h
@@ -93,7 +108,7 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       · next k at_ =>
         cases h
         rcases Nat.lt_or_ge k m.imports.size with lt | ge
-        · have uses := F.operation t k L b at_ lt h'
+        · have uses := F.operation t k L b (inside (by simp [targetsOne])) at_ lt h'
           cases hk : w.imports[k]? with
           | none => exact absurd ((F.imports k).mp hk) (by omega)
           | some imp => exact .operation hk uses rest
@@ -108,7 +123,7 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       obtain ⟨x, hx, h⟩ := bind_ok h
       obtain ⟨y, hy, hb⟩ := bind_ok hb
       cases h; cases hb
-      exact .block (adapted F s _ x y (by simpa [emittedOne] using e) hx hy) rest
+      exact .block (adapted F s _ x y (by simpa only [targetsOne] using inside) (by simpa [emittedOne] using e) hx hy) rest
     case loop l s =>
       simp only [substOne, regl, reglOne] at h'
       obtain ⟨b₁, bs, hb, hbs, rfl⟩ := instructions_cons h'
@@ -117,7 +132,7 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       obtain ⟨x, hx, h⟩ := bind_ok h
       obtain ⟨y, hy, hb⟩ := bind_ok hb
       cases h; cases hb
-      exact .loop (adapted F s _ x y (by simpa [emittedOne] using e) hx hy) rest
+      exact .loop (adapted F s _ x y (by simpa only [targetsOne] using inside) (by simpa [emittedOne] using e) hx hy) rest
     case ifElse s t =>
       simp only [substOne, regl, reglOne] at h'
       obtain ⟨b₁, bs, hb, hbs, rfl⟩ := instructions_cons h'
@@ -129,7 +144,8 @@ theorem adaptedOne (F : Fits T m n w j c ρ f g) : ∀ (i : Ins) (L : LabelConte
       obtain ⟨y', hy', hb⟩ := bind_ok hb
       cases h; cases hb
       rw [emittedOne, Bool.and_eq_true] at e
-      exact .iff (adapted F s _ x y e.1 hx hy) (adapted F t _ x' y' e.2 hx' hy') rest
+      rw [targetsOne, List.append_subset] at inside
+      exact .iff (adapted F s _ x y inside.1 e.1 hx hy) (adapted F t _ x' y' inside.2 e.2 hx' hy') rest
     all_goals first
       | (simp only [emittedOne, Bool.false_eq_true] at e; done)
       | (rename_i v

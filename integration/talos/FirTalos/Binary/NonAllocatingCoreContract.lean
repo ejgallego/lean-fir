@@ -927,7 +927,7 @@ theorem getTag_inline_of_hit {art : BinaryArtifact} {rows : List Wasm.Function} 
       (∀ e ∈ f.params, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal) ∧
       (∀ e ∈ f.locals, e.1 ≠ inlineGetTagObjectLocal ∧ e.1 ≠ inlineGetTagResultLocal)) :
     CoreOpSpec art ((FirTalos.Linker.table s art.linked c ρ).shape j) .getTag q := by
-  obtain ⟨f, g, t, L, atF, memG, placed, hCallS, hCode⟩ := hit
+  obtain ⟨f, g, t, L, atF, memG, placed, hCallS, _, hCode⟩ := hit
   cases target_operation target hCallS
   rcases resolved .getTag rfl with same | ⟨hf, ⟨_, rfl, hInline⟩, _, hThere⟩
   · rw [same] at hCode

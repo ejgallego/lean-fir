@@ -65,7 +65,7 @@ theorem operation_hit {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.
     (calls : ∀ p f, G op p f → p = [.call (.declaration f.name)]) {j k : Nat} {q : Wasm.Program}
     (target : FirTalos.callIndex? s (.runtime op) = some k) (hit : (FirTalos.Linker.table s out c ρ).code j k q) :
     ∃ i f h, q = [.call i] ∧ G op [.call (.declaration f.name)] f ∧ out.functions[i]? = some h ∧ Moved ρ f h := by
-  obtain ⟨_, g, t, L, _, _, _, index, code⟩ := hit
+  obtain ⟨_, g, t, L, _, _, _, index, _, code⟩ := hit
   cases target_operation target index
   have single : ∀ t, FirTalos.instructions out g L (regl ρ [.call t]) = .ok q → ∃ i, q = [.call i] ∧ FirTalos.callIndex? out t = some i := by
     intro t code

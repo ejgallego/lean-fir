@@ -1478,7 +1478,7 @@ theorem operation_hit_partialApply {s out : Fir.Wasm.Module} {w : Wasm.Module}
       G op [.i32Const .uint32 (UInt32.ofNat targetId),
         .i32Const .uint32 (UInt32.ofNat arity), .call (.declaration f.name)] f ∧
       out.functions[i]? = some h ∧ Moved ρ f h := by
-  obtain ⟨_, g, t, L, _, _, _, index, code⟩ := hit
+  obtain ⟨_, g, t, L, _, _, _, index, _, code⟩ := hit
   cases target_operation target index
   have single : ∀ t {q' : Wasm.Program}, instructions out g L (regl ρ [.call t]) = .ok q' →
       ∃ i, q' = [.call i] ∧ FirTalos.callIndex? out t = some i := by
