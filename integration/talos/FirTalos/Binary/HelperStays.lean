@@ -30,27 +30,30 @@ def isHelper : Name → Bool
   | _ => false
 
 mutual
-/-- Every call in the code is a call of a declaration in `P`. -/
-def Calls (P : Name → Prop) : List Instruction → Prop
+/-- Every call in the code is a call of a declaration in `P` or of a runtime operation in `W`.
+Without `W` no runtime operation is called. -/
+def Calls (P : Name → Prop) (p : List Instruction) (W : RuntimeOp → Prop := fun _ => False) : Prop :=
+  match p with
   | [] => True
-  | i :: is => CallsOne P i ∧ Calls P is
-termination_by is => sizeOf is
-def CallsOne (P : Name → Prop) : Instruction → Prop
+  | i :: is => CallsOne P i W ∧ Calls P is W
+termination_by sizeOf p
+def CallsOne (P : Name → Prop) (i : Instruction) (W : RuntimeOp → Prop := fun _ => False) : Prop :=
+  match i with
   | .call (.declaration n) => P n
-  | .call (.runtime _) => False
-  | .block _ b => Calls P b
-  | .loop _ b => Calls P b
-  | .ifElse a b => Calls P a ∧ Calls P b
+  | .call (.runtime op) => W op
+  | .block _ b => Calls P b W
+  | .loop _ b => Calls P b W
+  | .ifElse a b => Calls P a W ∧ Calls P b W
   | _ => True
-termination_by i => sizeOf i
+termination_by sizeOf i
 end
 
 mutual
-theorem Calls.imp {P Q : Name → Prop} (h : ∀ n, P n → Q n) : ∀ p, Calls P p → Calls Q p
+theorem Calls.imp {P Q : Name → Prop} {W : RuntimeOp → Prop} (h : ∀ n, P n → Q n) : ∀ p, Calls P p W → Calls Q p W
   | [], _ => by rw [Calls]; trivial
   | i :: is, ok => by rw [Calls] at ok ⊢; exact ⟨CallsOne.imp h i ok.1, Calls.imp h is ok.2⟩
 termination_by p => sizeOf p
-theorem CallsOne.imp {P Q : Name → Prop} (h : ∀ n, P n → Q n) : ∀ i, CallsOne P i → CallsOne Q i
+theorem CallsOne.imp {P Q : Name → Prop} {W : RuntimeOp → Prop} (h : ∀ n, P n → Q n) : ∀ i, CallsOne P i W → CallsOne Q i W
   | i, ok => by
     cases i
     case call t => cases t <;> rw [CallsOne] at ok ⊢ <;> first | exact h _ ok | exact ok
@@ -68,29 +71,31 @@ structure Rewriter (φ : Instruction → Instruction) : Prop where
   ifElse : ∀ a b, φ (.ifElse a b) = .ifElse (a.map φ) (b.map φ)
   other : ∀ i, (∀ t, i ≠ .call t) → (∀ l b, i ≠ .block l b) → (∀ l b, i ≠ .loop l b) → (∀ a b, i ≠ .ifElse a b) → φ i = i
 
-variable {P : Name → Prop} {φ : Instruction → Instruction}
+variable {P : Name → Prop} {W : RuntimeOp → Prop} {φ : Instruction → Instruction}
 
 mutual
-theorem Rewriter.fixed (w : Rewriter φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = .call (.declaration n)) :
-    ∀ p : List Instruction, Calls P p → p.map φ = p
+theorem Rewriter.fixed (w : Rewriter φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = .call (.declaration n))
+    (runs : ∀ op, W op → φ (.call (.runtime op)) = .call (.runtime op)) :
+    ∀ p : List Instruction, Calls P p W → p.map φ = p
   | [], _ => rfl
   | i :: is, ok => by
     rw [Calls] at ok
-    rw [List.map_cons, w.fixedOne calls i ok.1, w.fixed calls is ok.2]
+    rw [List.map_cons, w.fixedOne calls runs i ok.1, w.fixed calls runs is ok.2]
 termination_by p => sizeOf p
-theorem Rewriter.fixedOne (w : Rewriter φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = .call (.declaration n)) :
-    ∀ i : Instruction, CallsOne P i → φ i = i
+theorem Rewriter.fixedOne (w : Rewriter φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = .call (.declaration n))
+    (runs : ∀ op, W op → φ (.call (.runtime op)) = .call (.runtime op)) :
+    ∀ i : Instruction, CallsOne P i W → φ i = i
   | .call (.declaration n), ok => by rw [CallsOne] at ok; exact calls n ok
-  | .call (.runtime _), ok => by rw [CallsOne] at ok; exact ok.elim
-  | .block l b, ok => by rw [CallsOne] at ok; rw [w.block, w.fixed calls b ok]
-  | .loop l b, ok => by rw [CallsOne] at ok; rw [w.loop, w.fixed calls b ok]
-  | .ifElse a b, ok => by rw [CallsOne] at ok; rw [w.ifElse, w.fixed calls a ok.1, w.fixed calls b ok.2]
+  | .call (.runtime op), ok => by rw [CallsOne] at ok; exact runs op ok
+  | .block l b, ok => by rw [CallsOne] at ok; rw [w.block, w.fixed calls runs b ok]
+  | .loop l b, ok => by rw [CallsOne] at ok; rw [w.loop, w.fixed calls runs b ok]
+  | .ifElse a b, ok => by rw [CallsOne] at ok; rw [w.ifElse, w.fixed calls runs a ok.1, w.fixed calls runs b ok.2]
   | i, ok => by
     cases i
-    case call t => cases t <;> rw [CallsOne] at ok <;> first | exact calls _ ok | exact ok.elim
-    case block l b => rw [CallsOne] at ok; rw [w.block, w.fixed calls b ok]
-    case loop l b => rw [CallsOne] at ok; rw [w.loop, w.fixed calls b ok]
-    case ifElse a b => rw [CallsOne] at ok; rw [w.ifElse, w.fixed calls a ok.1, w.fixed calls b ok.2]
+    case call t => cases t <;> rw [CallsOne] at ok <;> first | exact calls _ ok | exact runs _ ok
+    case block l b => rw [CallsOne] at ok; rw [w.block, w.fixed calls runs b ok]
+    case loop l b => rw [CallsOne] at ok; rw [w.loop, w.fixed calls runs b ok]
+    case ifElse a b => rw [CallsOne] at ok; rw [w.ifElse, w.fixed calls runs a ok.1, w.fixed calls runs b ok.2]
     all_goals exact w.other _ (by simp) (by simp) (by simp) (by simp)
 termination_by i => sizeOf i
 end
@@ -213,9 +218,168 @@ theorem Stay.foldlM {ε α : Type} {φ : Array Function → α → Except ε (Ar
     obtain ⟨c, first, ok⟩ := FirTalos.Linker.bind_ok ok
     exact (each _ _ _ first).trans (ih ok)
 
-theorem Rewriter.same (w : Rewriter φ) (calls : ∀ n, isHelper n = true → φ (.call (.declaration n)) = .call (.declaration n))
-    (f : Function) (ok : Settled f) : Same f { f with body := f.body.map φ } :=
-  ⟨rfl, rfl, rfl, rfl, w.fixed calls _ ok.calls⟩
+/-! ### Blocks at their places
+
+The linker reads the code for an operation from a probe: a function that has one block
+for each operation and for each external declaration. A step that does not know an
+operation leaves its block alone, but it can change the blocks beside it. -/
+
+/-- The body has blocks only. -/
+structure Cells (f : Function) : Prop where
+  name : f.name ≠ ResidentAllocator.rewindName
+  blocks : ∀ i ∈ f.body, ∃ l b, i = .block l b
+
+/-- The blocks of `f` that call helpers and operations in `W` only are in `g`, at the same places. -/
+structure Beside (W : RuntimeOp → Prop) (f g : Function) : Prop where
+  name : g.name = f.name
+  cells : Cells g
+  stays : ∀ (j : Nat) l b, f.body[j]? = some (.block l b) → Calls (fun n => isHelper n = true) b W → g.body[j]? = some (.block l b)
+
+/-- What a step does to one function: a helper stays, and so do blocks with operations in `W`. -/
+structure Link (W : RuntimeOp → Prop) (f g : Function) : Prop where
+  name : g.name = f.name
+  same : Settled f → Same f g
+  cells : Cells f → Beside W f g
+
+theorem Link.refl (f : Function) : Link W f f := ⟨rfl, fun _ => .refl f, fun ok => ⟨rfl, ok, fun _ _ _ h _ => h⟩⟩
+theorem Link.trans {f g h : Function} (a : Link W f g) (b : Link W g h) : Link W f h where
+  name := b.name.trans a.name
+  same ok := (a.same ok).trans (b.same ((a.same ok).settled ok))
+  cells ok := by
+    have x := a.cells ok
+    have y := b.cells x.cells
+    exact ⟨y.name.trans x.name, y.cells, fun j l p at_ c => y.stays j l p (x.stays j l p at_ c) c⟩
+
+theorem Cells.map {f g : Function} {φ : Instruction → Instruction} (block : ∀ l b, ∃ b', φ (.block l b) = .block l b')
+    (fixed : ∀ l b, Calls (fun n => isHelper n = true) b W → φ (.block l b) = .block l b)
+    (body : g.body = f.body.map φ) (name : g.name = f.name) (ok : Cells f) : Beside W f g where
+  name := name
+  cells := ⟨by rw [name]; exact ok.name, by
+    rw [body]
+    intro i mem
+    obtain ⟨j, inside, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨l, b, rfl⟩ := ok.blocks j inside
+    obtain ⟨b', eq⟩ := block l b
+    exact ⟨l, b', eq⟩⟩
+  stays j l b at_ c := by rw [body, List.getElem?_map, at_]; exact congrArg some (fixed l b c)
+
+theorem Rewriter.link (w : Rewriter φ) (calls : ∀ n, isHelper n = true → φ (.call (.declaration n)) = .call (.declaration n))
+    (runs : ∀ op, W op → φ (.call (.runtime op)) = .call (.runtime op)) (f : Function) : Link W f { f with body := f.body.map φ } where
+  name := rfl
+  same ok := ⟨rfl, rfl, rfl, rfl, w.fixed calls (W := fun _ => False) (fun _ h => h.elim) _ ok.calls⟩
+  cells := Cells.map (fun l b => ⟨_, w.block l b⟩) (fun l b c => by rw [w.block, w.fixed calls runs b c]) rfl rfl
+
+/-- Each function of `a` is in `b`, at the same place. -/
+def Track (W : RuntimeOp → Prop) (a b : Array Function) : Prop := ∀ (i : Nat) f, a[i]? = some f → ∃ g, b[i]? = some g ∧ Link W f g
+
+theorem Track.stay {a b : Array Function} (t : Track W a b) : Stay a b := fun f mem ok => by
+  obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
+  obtain ⟨g, at_, link⟩ := t i f at_
+  exact ⟨g, Array.mem_of_getElem? at_, link.same ok⟩
+theorem Track.refl (a : Array Function) : Track W a a := fun _ f at_ => ⟨f, at_, .refl f⟩
+theorem Track.trans {a b c : Array Function} (x : Track W a b) (y : Track W b c) : Track W a c := fun i f at_ => by
+  obtain ⟨g, at_, fg⟩ := x i f at_
+  obtain ⟨h, at_, gh⟩ := y i g at_
+  exact ⟨h, at_, fg.trans gh⟩
+theorem Track.append {a b : Array Function} (c : Array Function) (x : Track W a b) : Track W a (b ++ c) := fun i f at_ => by
+  obtain ⟨g, at_, link⟩ := x i f at_
+  exact ⟨g, by rw [Array.getElem?_append_left (Array.getElem?_eq_some_iff.mp at_).1]; exact at_, link⟩
+theorem Track.push {a b : Array Function} (c : Function) (x : Track W a b) : Track W a (b.push c) := by
+  rw [Array.push_eq_append]; exact x.append _
+theorem Track.map {a : Array Function} {φ : Function → Function} (link : ∀ f, Link W f (φ f)) : Track W a (a.map φ) :=
+  fun i f at_ => ⟨φ f, by rw [Array.getElem?_map, at_]; rfl, link f⟩
+theorem Track.mapM {ε : Type} {a b : Array Function} {φ : Function → Except ε Function}
+    (link : ∀ f g, φ f = .ok g → Link W f g) (ok : a.mapM φ = .ok b) : Track W a b := fun i f at_ => by
+  have list : ∀ (xs : List Function) (ys : List Function), xs.mapM φ = .ok ys → ∀ (i : Nat) f, xs[i]? = some f → ∃ g, ys[i]? = some g ∧ φ f = .ok g := by
+    intro xs
+    induction xs with
+    | nil => intro _ _ i f at_; simp at at_
+    | cons x xs ih =>
+      intro ys ok i f at_
+      rw [List.mapM_cons] at ok
+      obtain ⟨y, hy, ok⟩ := FirTalos.Linker.bind_ok ok
+      obtain ⟨zs, hz, ok⟩ := FirTalos.Linker.bind_ok ok
+      cases ok
+      cases i with
+      | zero => cases at_; exact ⟨y, rfl, hy⟩
+      | succ i => exact ih zs hz i f at_
+  obtain ⟨g, at_, eq⟩ := list _ _ (FirTalos.Binary.CompiledAbi.mapM_at ok) i f (by simpa using at_)
+  exact ⟨g, by simpa using at_, link f g eq⟩
+theorem Track.foldlM {ε α : Type} {φ : Array Function → α → Except ε (Array Function)}
+    (each : ∀ a x b, φ a x = .ok b → Track W a b) {xs : Array α} {a b : Array Function} (ok : xs.foldlM φ a = .ok b) : Track W a b := by
+  rw [← Array.foldlM_toList] at ok
+  revert a
+  induction xs.toList with
+  | nil => intro a ok; cases ok; exact .refl _
+  | cons x xs ih =>
+    intro a ok
+    rw [List.foldlM_cons] at ok
+    obtain ⟨c, first, ok⟩ := FirTalos.Linker.bind_ok ok
+    exact (each _ _ _ first).trans (ih ok)
+
+/-- None of the operations in `W` is one of `p`. -/
+def Spares (W : RuntimeOp → Prop) (p : RuntimeOp → Bool) : Prop := ∀ op, W op → p op = false
+
+theorem Spares.not {p : RuntimeOp → Bool} {op : RuntimeOp} (free : Spares W p) (yes : p op = true) : ¬W op := fun w => by
+  rw [free op w] at yes; cases yes
+
+/-- Everything that a loop builds comes from an entry. -/
+theorem mapM_all {ε α β : Type} {φ : α → Except ε β} {Q : β → Prop} {a : List α} {b : List β} (ok : a.mapM φ = .ok b)
+    (each : ∀ x ∈ a, Post Q (φ x)) : ∀ y ∈ b, Q y := by
+  induction a generalizing b with
+  | nil => cases ok; intro y mem; cases mem
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y, hy, ok⟩ := FirTalos.Linker.bind_ok ok
+    obtain ⟨zs, hz, ok⟩ := FirTalos.Linker.bind_ok ok
+    cases ok
+    intro z mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact each x (by simp) _ hy
+    · exact ih hz (fun x mem => each x (by simp [mem])) z mem
+theorem mapM_every {ε α β : Type} {φ : α → Except ε β} {Q : β → Prop} {a : Array α} {b : Array β} (ok : a.mapM φ = .ok b)
+    (each : ∀ x ∈ a, Post Q (φ x)) : ∀ y ∈ b, Q y := by
+  rw [Array.mapM_eq_mapM_toList] at ok
+  cases e : a.toList.mapM φ with
+  | error _ => rw [e] at ok; cases ok
+  | ok ys =>
+    rw [e] at ok; cases ok
+    exact fun y mem => mapM_all e (fun x mem => each x (by simpa using mem)) y (by simpa using mem)
+theorem numbered {ops : Array RuntimeOp} {p : RuntimeOp → Bool} {x : RuntimeOp × Nat} (mem : x ∈ (ops.filter p).toList.zipIdx) : p x.1 = true := by
+  have := List.mem_zipIdx_iff_getElem?.mp mem
+  exact (Array.mem_filter.mp (Array.mem_toList_iff.mp (List.mem_of_getElem? this))).2
+
+/-- A table with entries for operations of `p` only has none for `W`. -/
+theorem no_entry {β δ : Type} {op : β → RuntimeOp} {name : β → δ} {p : RuntimeOp → Bool} {n : Nat} (free : Spares W p) {bs : Array β}
+    (all : ∀ b ∈ bs, p (op b) = true) :
+    ∀ o, W o → (bs.foldl (fun t b => t.insert (op b) (name b)) (Std.HashMap.emptyWithCapacity n)).get? o = none := by
+  intro o w
+  rw [← Array.foldl_toList]
+  have key : ∀ (xs : List β) (t : Std.HashMap RuntimeOp δ), (∀ b ∈ xs, p (op b) = true) → t.get? o = none →
+      (xs.foldl (fun t b => t.insert (op b) (name b)) t).get? o = none := by
+    intro xs
+    induction xs with
+    | nil => intro t _ h; exact h
+    | cons x xs ih =>
+      intro t all h
+      refine ih _ (fun b mem => all b (by simp [mem])) ?_
+      have ne : (op x == o) = false := by
+        rw [beq_eq_false_iff_ne]; rintro rfl
+        have := all x (by simp); rw [free _ w] at this; cases this
+      simp only [Std.HashMap.get?_eq_getElem?] at h ⊢
+      rw [Std.HashMap.getElem?_insert, ne]; exact h
+  exact key _ _ (fun b mem => all b (by simpa using mem)) (by simp)
+theorem no_pair {ops : Array RuntimeOp} {p : RuntimeOp → Bool} {name : Nat → Name} (free : Spares W p) :
+    ∀ o, W o → ((ops.filter p).toList.zipIdx.map fun (x : RuntimeOp × Nat) => (x.1, name x.2)).find? (·.1 == o) = none := by
+  intro o w
+  rw [List.find?_eq_none]
+  intro x mem eq
+  obtain ⟨y, inside, rfl⟩ := List.mem_map.mp mem
+  have := numbered inside
+  rw [beq_iff_eq.mp eq, free o w] at this; cases this
+
+/-- The rewriter does not look at calls of operations. -/
+macro "plain" f:ident : tactic => `(tactic| (intro op _; rw [$f:ident] <;> simp))
 
 /-- A list of declarations without helpers. -/
 theorem absent {ds : Array Name} (none : ds.all (fun n => !isHelper n) = true) {n : Name} (h : isHelper n = true) : ds.contains n = false := by
@@ -230,142 +394,155 @@ theorem absent_filter {ds : Array Name} (none : ds.all (fun n => !isHelper n) = 
 
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
-theorem ResidentRelease_rewrites (r : List (RuntimeOp × Name)) (f : Function) (ok : Settled f) : Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp) f ok
+theorem ResidentRelease_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentCache
-theorem ResidentCache_rewrites (r : List (RuntimeOp × Name)) (f : Function) (ok : Settled f) : Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp) f ok
+theorem ResidentCache_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
-theorem ResidentConstructor_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) : Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp) f ok
+theorem ResidentConstructor_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
-theorem ResidentLiteral_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) : Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp) f ok
+theorem ResidentLiteral_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
-theorem ResidentMutation_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) : Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp) f ok
+theorem ResidentMutation_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
-theorem ResidentReferenceCount_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) : Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp) f ok
+theorem ResidentReferenceCount_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNumeric
-theorem ResidentNumeric_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentNumeric_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentFallback
-theorem ResidentFallback_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentFallback_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
-theorem ResidentByteArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentByteArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentHash
-theorem ResidentHash_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentHash_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatArithmetic
-theorem ResidentNatArithmetic_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentNatArithmetic_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentArray
-theorem ResidentArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentString
-theorem ResidentString_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentString_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentUSize
-theorem ResidentUSize_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentUSize_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
-theorem ResidentFixedWidth_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) f ok
+theorem ResidentFixedWidth_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatMod
-theorem ResidentNatMod_rewrites (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map rewriteInstruction } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by
+theorem ResidentNatMod_rewrites (f : Function) :
+    Link W f { f with body := f.body.map rewriteInstruction } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
     rw [rewriteInstruction, ite_eq_right]
-    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) f ok
+    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentPlatform
-theorem ResidentPlatform_rewrites (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map rewriteInstruction } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by
+theorem ResidentPlatform_rewrites (f : Function) :
+    Link W f { f with body := f.body.map rewriteInstruction } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
     rw [rewriteInstruction, ite_eq_right]
-    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) f ok
+    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) (by plain rewriteInstruction) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentName
-theorem ResidentName_rewrites (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map rewriteInstruction } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by
+theorem ResidentName_rewrites (f : Function) :
+    Link W f { f with body := f.body.map rewriteInstruction } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
     rw [rewriteInstruction, ite_eq_right]
-    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) f ok
+    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) (by plain rewriteInstruction) f
 end
 section
 open private rewriteRuntimeInstruction rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
-theorem runtime_rewrites (op : RuntimeOp) (name : Name) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
-  Rewriter.same (by rewriter rewriteRuntimeInstruction) (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp) f ok
+theorem runtime_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
+  Rewriter.link (by rewriter rewriteRuntimeInstruction) (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp)
+    (fun o h => by rw [rewriteRuntimeInstruction, ite_eq_right]; intro e; exact free (beq_iff_eq.mp e ▸ h)) f
+theorem runtimeBatch_link {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteRuntimeInstructionBatch r) } :=
+  Rewriter.link (by rewriter rewriteRuntimeInstructionBatch) (fun n _ => by rw [rewriteRuntimeInstructionBatch] <;> simp)
+    (fun op h => by rw [rewriteRuntimeInstructionBatch, free op h]) f
 theorem runtimeBatch_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) :
     Same f { f with body := f.body.map (rewriteRuntimeInstructionBatch r) } :=
-  Rewriter.same (by rewriter rewriteRuntimeInstructionBatch) (fun n _ => by rw [rewriteRuntimeInstructionBatch] <;> simp) f ok
+  (runtimeBatch_link (W := fun _ => False) (fun _ h => h.elim) f).same ok
 end
 section
 open private rewriteRuntimeInstruction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
-theorem float_rewrites (op : RuntimeOp) (name : Name) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
-  Rewriter.same (by rewriter rewriteRuntimeInstruction) (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp) f ok
-theorem floatExternal_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteExternalInstruction r) } :=
-  Rewriter.same (by rewriter rewriteExternalInstruction) (fun n h => by rw [rewriteExternalInstruction, absent none h]; rfl) f ok
+theorem float_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
+  Rewriter.link (by rewriter rewriteRuntimeInstruction) (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp)
+    (fun o h => by rw [rewriteRuntimeInstruction, ite_eq_right]; intro e; exact free (beq_iff_eq.mp e ▸ h)) f
+theorem floatExternal_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteExternalInstruction r) } :=
+  Rewriter.link (by rewriter rewriteExternalInstruction) (fun n h => by rw [rewriteExternalInstruction, absent none h]; rfl) (by plain rewriteExternalInstruction) f
 end
 section
-open private rewriteInstruction Binding from Fir.Wasm.Emit.ResidentScalarBox
-theorem box_rewrites (r : Array Binding) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent (by simp [ResidentScalarBox.externalDeclarations, isHelper]) h]; rfl) f ok
+open private rewriteInstruction Binding Binding.operation from Fir.Wasm.Emit.ResidentScalarBox
+theorem box_rewrites {r : Array Binding} (free : ∀ op, W op → r.find? (fun b => Binding.operation b == op) = none) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction r) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent (by simp [ResidentScalarBox.externalDeclarations, isHelper]) h]; rfl)
+    (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatShift
-theorem shift_rewrites (a b : Bool) (f : Function) (ok : Settled f) :
-    Same f { f with body := f.body.map (rewriteInstruction a b) } :=
-  Rewriter.same (by rewriter rewriteInstruction) (fun n h => by
-    rw [rewriteInstruction, ite_eq_right, ite_eq_right] <;> intro e <;> rw [beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2] at h <;> revert h <;> decide) f ok
+theorem shift_rewrites (a b : Bool) (f : Function) :
+    Link W f { f with body := f.body.map (rewriteInstruction a b) } :=
+  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
+    rw [rewriteInstruction, ite_eq_right, ite_eq_right] <;> intro e <;> rw [beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2] at h <;> revert h <;> decide) (by plain rewriteInstruction) f
 end
 
 /-! ### Rewriters of another shape -/
@@ -379,26 +556,47 @@ structure RewriterMany (ψ : List Instruction → List Instruction) (φ : Instru
   other : ∀ i, (∀ t, i ≠ .call t) → (∀ l b, i ≠ .block l b) → (∀ l b, i ≠ .loop l b) → (∀ a b, i ≠ .ifElse a b) → φ i = [i]
 
 mutual
-theorem RewriterMany.fixed {ψ φ} (w : RewriterMany ψ φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = [.call (.declaration n)]) :
-    ∀ p : List Instruction, Calls P p → ψ p = p
+theorem RewriterMany.fixed {ψ φ} (w : RewriterMany ψ φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = [.call (.declaration n)])
+    (runs : ∀ op, W op → φ (.call (.runtime op)) = [.call (.runtime op)]) :
+    ∀ p : List Instruction, Calls P p W → ψ p = p
   | [], _ => by rw [w.list]; rfl
   | i :: is, ok => by
     rw [Calls] at ok
-    have rest := w.fixed calls is ok.2
+    have rest := w.fixed calls runs is ok.2
     rw [w.list] at rest ⊢
-    rw [List.flatMap_cons, w.fixedOne calls i ok.1, rest]; rfl
+    rw [List.flatMap_cons, w.fixedOne calls runs i ok.1, rest]; rfl
 termination_by p => sizeOf p
-theorem RewriterMany.fixedOne {ψ φ} (w : RewriterMany ψ φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = [.call (.declaration n)]) :
-    ∀ i : Instruction, CallsOne P i → φ i = [i]
+theorem RewriterMany.fixedOne {ψ φ} (w : RewriterMany ψ φ) (calls : ∀ n, P n → φ (.call (.declaration n)) = [.call (.declaration n)])
+    (runs : ∀ op, W op → φ (.call (.runtime op)) = [.call (.runtime op)]) :
+    ∀ i : Instruction, CallsOne P i W → φ i = [i]
   | i, ok => by
     cases i
-    case call t => cases t <;> rw [CallsOne] at ok <;> first | exact calls _ ok | exact ok.elim
-    case block l b => rw [CallsOne] at ok; rw [w.block, w.fixed calls b ok]
-    case loop l b => rw [CallsOne] at ok; rw [w.loop, w.fixed calls b ok]
-    case ifElse a b => rw [CallsOne] at ok; rw [w.ifElse, w.fixed calls a ok.1, w.fixed calls b ok.2]
+    case call t => cases t <;> rw [CallsOne] at ok <;> first | exact calls _ ok | exact runs _ ok
+    case block l b => rw [CallsOne] at ok; rw [w.block, w.fixed calls runs b ok]
+    case loop l b => rw [CallsOne] at ok; rw [w.loop, w.fixed calls runs b ok]
+    case ifElse a b => rw [CallsOne] at ok; rw [w.ifElse, w.fixed calls runs a ok.1, w.fixed calls runs b ok.2]
     all_goals exact w.other _ (by simp) (by simp) (by simp) (by simp)
 termination_by i => sizeOf i
 end
+
+theorem RewriterMany.link {ψ φ} (w : RewriterMany ψ φ) (calls : ∀ n, isHelper n = true → φ (.call (.declaration n)) = [.call (.declaration n)])
+    (runs : ∀ op, W op → φ (.call (.runtime op)) = [.call (.runtime op)]) (f : Function) : Link W f { f with body := ψ f.body } where
+  name := rfl
+  same ok := ⟨rfl, rfl, rfl, rfl, w.fixed calls (fun _ h => h.elim) _ ok.calls⟩
+  cells ok := by
+    have shape : ψ f.body = f.body.map fun i => (φ i).headD i := by
+      rw [w.list]
+      have key : ∀ p : List Instruction, (∀ i ∈ p, ∃ l b, i = .block l b) → p.flatMap φ = p.map fun i => (φ i).headD i := by
+        intro p
+        induction p with
+        | nil => intro _; rfl
+        | cons i p ih =>
+          intro all
+          obtain ⟨l, b, rfl⟩ := all i (by simp)
+          rw [List.flatMap_cons, List.map_cons, ih fun j mem => all j (by simp [mem]), w.block]; rfl
+      exact key _ ok.blocks
+    refine Cells.map (φ := fun i => (φ i).headD i) (fun l b => ⟨ψ b, by simp only [w.block]; rfl⟩) (fun l b c => ?_) shape rfl ok
+    simp only [w.block, w.fixed calls runs b c]; rfl
 
 macro "rewriterMany" g:ident f:ident : tactic => `(tactic| (
   constructor
@@ -412,10 +610,10 @@ macro "rewriterMany" g:ident f:ident : tactic => `(tactic| (
 
 section
 open private rewriteInstructions rewriteInstruction RewriteBinding from Fir.Wasm.Emit.ResidentClosureAllocation
-theorem closure_rewrites (r : Std.HashMap RuntimeOp RewriteBinding) (f : Function) (ok : Settled f) :
-    Same f { f with body := rewriteInstructions r f.body } :=
-  ⟨rfl, rfl, rfl, rfl, RewriterMany.fixed (φ := rewriteInstruction r) (by rewriterMany rewriteInstructions rewriteInstruction)
-    (fun n _ => by rw [rewriteInstruction] <;> simp) _ ok.calls⟩
+theorem closure_rewrites {r : Std.HashMap RuntimeOp RewriteBinding} (free : ∀ op, W op → r.get? op = none) (f : Function) :
+    Link W f { f with body := rewriteInstructions r f.body } :=
+  RewriterMany.link (φ := rewriteInstruction r) (by rewriterMany rewriteInstructions rewriteInstruction)
+    (fun n _ => by rw [rewriteInstruction] <;> simp) (fun op h => by rw [rewriteInstruction, free op h]) f
 end
 
 section
@@ -423,6 +621,8 @@ open private rewriteInstructions rewriteInstruction rewriteFunction instructionC
 
 /-- No rewrite is for calls of a helper. -/
 def Outside (r : Array ResidentCallSite.Rewrite) : Prop := ∀ x ∈ r, ∀ n, isHelper n = true → x.target ≠ .declaration n
+/-- No rewrite is for operations in `W`. -/
+def Away (W : RuntimeOp → Prop) (r : Array ResidentCallSite.Rewrite) : Prop := ∀ x ∈ r, ∀ op, W op → x.target ≠ .runtime op
 
 mutual
 theorem no_call {t : CallTarget} (out : ∀ n, isHelper n = true → t ≠ .declaration n) :
@@ -475,60 +675,90 @@ theorem refine_same (r : Array ResidentCallSite.Rewrite) (f : Function) : Same f
   obtain ⟨a, b, c, d, e⟩ := refineLoop r (f.locals.size * (r.size + 1)) start
   exact ⟨a, b, c, e, d⟩
 
-theorem callSite_rewrites {r : Array ResidentCallSite.Rewrite} (out : Outside r) (f g : Function) (ok : Settled f)
-    (h : rewriteFunction r f = .ok g) : Same f g := by
+theorem reserve_link {r : Array ResidentCallSite.Rewrite} (out : Outside r) {f g : Function}
+    (h : ResidentCallSite.reserveLocals r f = .ok g) : Link W f g where
+  name := (FirTalos.Linker.reserveLocals_keeps h).name
+  same ok := by cases reserve_same out ok h; exact .refl f
+  cells ok := by
+    have k := FirTalos.Linker.reserveLocals_keeps h
+    have body : g.body = f.body := by rw [k.body, FirTalos.Linker.subst_keep]
+    exact ⟨k.name, ⟨by rw [k.name]; exact ok.name, by rw [body]; exact ok.blocks⟩, fun j l b at_ _ => by rw [body]; exact at_⟩
+theorem refine_link (r : Array ResidentCallSite.Rewrite) (f : Function) : Link W f (ResidentCallSite.refineFunctionLocals r f) where
+  name := (refine_same r f).name
+  same _ := refine_same r f
+  cells ok := by
+    have k := refine_same r f
+    exact ⟨k.name, ⟨by rw [k.name]; exact ok.name, by rw [k.body]; exact ok.blocks⟩, fun j l b at_ _ => by rw [k.body]; exact at_⟩
+
+theorem callSite_rewrites {r : Array ResidentCallSite.Rewrite} (out : Outside r) (away : Away W r) (f g : Function)
+    (h : rewriteFunction r f = .ok g) : Link W f g := by
   unfold rewriteFunction at h
   obtain ⟨x, first, h⟩ := FirTalos.Linker.bind_ok h
   cases h
-  have same := refine_same r f
-  have settled := same.settled ok
-  cases reserve_same out settled first
-  refine same.trans ⟨rfl, rfl, rfl, rfl, RewriterMany.fixed (φ := rewriteInstruction r) (by rewriterMany rewriteInstructions rewriteInstruction)
-    (fun n h => ?_) _ settled.calls⟩
-  rw [rewriteInstruction]
-  have none : r.find? (·.target == .declaration n) = none := by
-    rw [Array.find?_eq_none]
-    exact fun x mem e => out x mem n h (beq_iff_eq.mp e)
-  rw [none]
+  refine (refine_link r f).trans ((reserve_link out first).trans
+    (RewriterMany.link (φ := rewriteInstruction r) (by rewriterMany rewriteInstructions rewriteInstruction) (fun n h => ?_) (fun op h => ?_) x))
+  · rw [rewriteInstruction]
+    have none : r.find? (·.target == .declaration n) = none := by
+      rw [Array.find?_eq_none]
+      exact fun x mem e => out x mem n h (beq_iff_eq.mp e)
+    rw [none]
+  · rw [rewriteInstruction]
+    have none : r.find? (·.target == .runtime op) = none := by
+      rw [Array.find?_eq_none]
+      exact fun x mem e => away x mem op h (beq_iff_eq.mp e)
+    rw [none]
 
-theorem callSites {r : Array ResidentCallSite.Rewrite} (out : Outside r) {m : Fir.Wasm.Module} {b : Array Function}
-    (ok : ResidentCallSite.rewriteModuleFunctions r m = .ok b) : Stay m.functions b := by
+theorem callSites {r : Array ResidentCallSite.Rewrite} (out : Outside r) (away : Away W r) {m : Fir.Wasm.Module} {b : Array Function}
+    (ok : ResidentCallSite.rewriteModuleFunctions r m = .ok b) : Track W m.functions b := by
   unfold ResidentCallSite.rewriteModuleFunctions at ok
   obtain ⟨_, _, ok⟩ := FirTalos.Linker.bind_ok ok
-  exact Stay.mapM (callSite_rewrites out) ok
+  exact Track.mapM (callSite_rewrites out away) ok
 end
 
 section
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-theorem specialize_fixed (ls : LocalKinds) : ∀ p, Calls (fun n => isHelper n = true) p → specializeCheckedDecrementInstructions ls p = p
+theorem specialize_fixed (none : Spares W ResidentRelease.isRelease) (ls : LocalKinds) : ∀ p, Calls (fun n => isHelper n = true) p W → specializeCheckedDecrementInstructions ls p = p
   | [], _ => by rw [specializeCheckedDecrementInstructions]
   | i :: is, ok => by
     rw [Calls] at ok
-    have rest := specialize_fixed ls is ok.2
+    have rest := specialize_fixed none ls is ok.2
     have away : ∀ a o q, is ≠ .call (.runtime (.dec a true o)) :: q := by
       intro a o q e
       have := ok.2
       rw [e, Calls, CallsOne] at this
-      exact this.1
+      exact absurd (none _ this.1) (by simp [ResidentRelease.isRelease])
     cases i
     case block l b =>
       have one := ok.1
       rw [CallsOne] at one
-      rw [specializeCheckedDecrementInstructions, rest, specialize_fixed ls b one]
+      rw [specializeCheckedDecrementInstructions, rest, specialize_fixed none ls b one]
     case loop l b =>
       have one := ok.1
       rw [CallsOne] at one
-      rw [specializeCheckedDecrementInstructions, rest, specialize_fixed ls b one]
+      rw [specializeCheckedDecrementInstructions, rest, specialize_fixed none ls b one]
     case ifElse a b =>
       have one := ok.1
       rw [CallsOne] at one
-      rw [specializeCheckedDecrementInstructions, rest, specialize_fixed ls a one.1, specialize_fixed ls b one.2]
+      rw [specializeCheckedDecrementInstructions, rest, specialize_fixed none ls a one.1, specialize_fixed none ls b one.2]
     all_goals
       rw [specializeCheckedDecrementInstructions, rest] <;>
         first | (intros; contradiction) | (intros; exact away _ _ _ (by assumption))
 termination_by p => sizeOf p
-theorem specialize_same (f : Function) (ok : Settled f) : Same f (ResidentRelease.specializeCheckedDecrementFunction f) :=
-  ⟨rfl, rfl, rfl, rfl, specialize_fixed _ _ ok.calls⟩
+theorem specialize_blocks (ls : LocalKinds) : ∀ p : List Instruction, (∀ i ∈ p, ∃ l b, i = .block l b) →
+    specializeCheckedDecrementInstructions ls p = p.map fun
+      | .block l b => .block l (specializeCheckedDecrementInstructions ls b)
+      | i => i
+  | [], _ => by rw [specializeCheckedDecrementInstructions]; rfl
+  | i :: is, ok => by
+    obtain ⟨l, b, rfl⟩ := ok i (by simp)
+    rw [specializeCheckedDecrementInstructions, specialize_blocks ls is fun j mem => ok j (by simp [mem])]
+    · rfl
+    all_goals simp
+theorem specialize_same (none : Spares W ResidentRelease.isRelease) (f : Function) :
+    Link W f (ResidentRelease.specializeCheckedDecrementFunction f) where
+  name := rfl
+  same ok := ⟨rfl, rfl, rfl, rfl, specialize_fixed (W := fun _ => False) (fun _ h => h.elim) _ _ ok.calls⟩
+  cells ok := Cells.map (fun l b => ⟨_, rfl⟩) (fun l b c => by dsimp only; rw [specialize_fixed none _ b c]) (specialize_blocks _ _ ok.blocks) rfl ok
 end
 
 theorem not_small (d : Name) (mem : d ∈ ResidentNumeric.externalDeclarations) : isHelper (ResidentNumeric.externalName d) ≠ true := by
@@ -561,15 +791,17 @@ theorem replaced (n : Name) (h : isHelper n = true) : replacementNames.get? n = 
       have := out x (by simp)
       simpa [this] using h
   exact key _ _ (fun d mem => out d (by simpa using mem)) (by simp)
-theorem big_rewrites (f : Function) (ok : Settled f) : Same f (rewriteFunction f) :=
-  Rewriter.same (φ := rewriteInstruction replacementNames) (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, replaced n h]) f ok
+theorem big_rewrites (f : Function) : Link W f (rewriteFunction f) :=
+  Rewriter.link (φ := rewriteInstruction replacementNames) (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, replaced n h]) (by plain rewriteInstruction) f
 end
 
 /-! ## The steps -/
 
-/-- The step keeps every helper. -/
-abbrev Keeps {ε : Type} (link : Fir.Wasm.Module → Except ε Fir.Wasm.Module) : Prop :=
-  ∀ m, Post (fun out => Stay m.functions out.functions) (link m)
+
+
+/-- The step keeps every helper, and it does not touch the operations in `W`. -/
+abbrev Keeps (W : RuntimeOp → Prop) {ε : Type} (link : Fir.Wasm.Module → Except ε Fir.Wasm.Module) : Prop :=
+  ∀ m, Post (fun out => Track W m.functions out.functions) (link m)
 
 theorem Post.imp {ε α : Type} {P Q : α → Prop} {x : Except ε α} (h : Post P x) (f : ∀ {a}, P a → Q a) : Post Q x :=
   fun a e => f (h a e)
@@ -587,9 +819,19 @@ macro "post" : tactic => `(tactic| repeat' with_reducible first
   | dsimp only)
 
 
+/-- The entries of a table are for the operations that the step looks for. -/
+macro "entries" free:term : tactic => `(tactic| (
+  refine no_entry $free ?_
+  refine mapM_every (by assumption) fun x mem => ?_
+  have good := by first
+    | exact numbered (List.mem_toArray.mp mem)
+    | exact (Array.mem_filter.mp mem).2
+  post
+  all_goals exact good))
+
 /-- A loop whose state has the functions in it. -/
-theorem Stay.forInOf {ε α σ : Type} (π : σ → Array Function) {φ : α → σ → Except ε (ForInStep σ)}
-    (each : ∀ x a r, φ x a = .ok r → Stay (π a) (π r.value)) {xs : Array α} {a b : σ} (ok : forIn xs a φ = .ok b) : Stay (π a) (π b) := by
+theorem Track.forInOf {ε α σ : Type} (π : σ → Array Function) {φ : α → σ → Except ε (ForInStep σ)}
+    (each : ∀ x a r, φ x a = .ok r → Track W (π a) (π r.value)) {xs : Array α} {a b : σ} (ok : forIn xs a φ = .ok b) : Track W (π a) (π b) := by
   rw [← Array.toArray_toList (xs := xs)] at ok
   simp only [List.forIn_toArray] at ok
   revert a
@@ -603,18 +845,18 @@ theorem Stay.forInOf {ε α σ : Type} (π : σ → Array Function) {φ : α →
     cases r with
     | done c => cases ok; exact one
     | yield c => exact one.trans (ih ok)
-theorem Stay.forIn {ε α : Type} {φ : α → Array Function → Except ε (ForInStep (Array Function))}
-    (each : ∀ x a r, φ x a = .ok r → Stay a r.value) {xs : Array α} {a b : Array Function} (ok : forIn xs a φ = .ok b) : Stay a b :=
-  Stay.forInOf id each ok
+theorem Track.forIn {ε α : Type} {φ : α → Array Function → Except ε (ForInStep (Array Function))}
+    (each : ∀ x a r, φ x a = .ok r → Track W a r.value) {xs : Array α} {a b : Array Function} (ok : forIn xs a φ = .ok b) : Track W a b :=
+  Track.forInOf id each ok
 
 /-- Go through the functions that a step adds. -/
 macro "added" : tactic => `(tactic| repeat' first
-  | with_reducible exact Stay.refl _
-  | refine Stay.append _ ?_
-  | refine Stay.push _ ?_
+  | with_reducible exact Track.refl _
+  | refine Track.append _ ?_
+  | refine Track.push _ ?_
   | split)
 
-theorem allocator : Keeps (ResidentAllocator.install · false) := by
+theorem allocator : Keeps W (ResidentAllocator.install · false) := by
   intro m
   unfold ResidentAllocator.install
   simp only [Bool.false_eq_true, ite_false]
@@ -622,66 +864,82 @@ theorem allocator : Keeps (ResidentAllocator.install · false) := by
   all_goals added
 section
 open private installBinding from Fir.Wasm.Emit.ResidentConstructor
-theorem ResidentConstructor_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Stay a b := by
-  have : Post (fun b => Stay a b) (installBinding a x) := by
+theorem ResidentConstructor_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Track W a b := by
+  have : Post (fun b => Track W a b) (installBinding a x) := by
     unfold installBinding
     post
     all_goals added
   exact this _ ok
-theorem constructors : Keeps (ResidentConstructor.internalizeConstructors · false) := by
+theorem constructors (free : Spares W ResidentConstructor.isConstructor) : Keeps W (ResidentConstructor.internalizeConstructors · false) := by
   intro m
   unfold ResidentConstructor.internalizeConstructors
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
-    refine .trans (Stay.map (ResidentConstructor_rewrites _)) (Stay.foldlM (fun _ _ _ => ResidentConstructor_installs) (by assumption))
+    refine .trans (Track.map (ResidentConstructor_rewrites ?_)) (Track.foldlM (fun _ _ _ => ResidentConstructor_installs) (by assumption))
+    entries free
 end
 section
 open private installBinding from Fir.Wasm.Emit.ResidentLiteral
-theorem ResidentLiteral_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Stay a b := by
-  have : Post (fun b => Stay a b) (installBinding a x) := by
+theorem ResidentLiteral_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Track W a b := by
+  have : Post (fun b => Track W a b) (installBinding a x) := by
     unfold installBinding
     post
     all_goals added
   exact this _ ok
 open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
-theorem literals (p : RuntimeOp → Bool) (m : Fir.Wasm.Module) :
-    Post (fun out => Stay m.functions out.functions) (internalizeMatching p m false) := by
+theorem literals {p : RuntimeOp → Bool} (free : Spares W p) (m : Fir.Wasm.Module) :
+    Post (fun out => Track W m.functions out.functions) (internalizeMatching p m false) := by
   unfold internalizeMatching
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
-    refine .trans (Stay.map (ResidentLiteral_rewrites _)) (Stay.foldlM (fun _ _ _ => ResidentLiteral_installs) (by assumption))
-theorem immediateNaturals : Keeps (ResidentLiteral.internalizeImmediateNaturals · false) := fun _ => literals _ _
-theorem strings : Keeps (ResidentLiteral.internalizeStrings · false) := fun _ => literals _ _
+    refine .trans (Track.map (ResidentLiteral_rewrites ?_)) (Track.foldlM (fun _ _ _ => ResidentLiteral_installs) (by assumption))
+    entries free
+theorem immediateNaturals (free : Spares W ResidentLiteral.isNaturalLiteral) : Keeps W (ResidentLiteral.internalizeImmediateNaturals · false) := fun _ => literals free _
+theorem strings (free : Spares W ResidentLiteral.isStringLiteral) : Keeps W (ResidentLiteral.internalizeStrings · false) := fun _ => literals free _
 end
 section
-open private installBinding from Fir.Wasm.Emit.ResidentScalarBox
-theorem ResidentScalarBox_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Stay a b := by
-  have : Post (fun b => Stay a b) (installBinding a x) := by
+open private installBinding Binding Binding.operation runtimeName? from Fir.Wasm.Emit.ResidentScalarBox
+theorem ResidentScalarBox_installs {a b : Array Function} {x : _} (ok : installBinding a x = .ok b) : Track W a b := by
+  have : Post (fun b => Track W a b) (installBinding a x) := by
     unfold installBinding
     post
     all_goals added
   exact this _ ok
-theorem boxes (m : Fir.Wasm.Module) (ops : Array RuntimeOp) :
-    Post (fun out => Stay m.functions out.functions) (ResidentScalarBox.internalizeOperations m ops false) := by
+theorem one_op {op : RuntimeOp} (h : ¬W op) : ∀ o ∈ #[op], ¬W o := by intro o mem; rw [List.mem_toArray.mp mem |> List.mem_singleton.mp]; exact h
+theorem box_none {ops : Array RuntimeOp} {bs : Array Binding} {φ : RuntimeOp → Except ResidentScalarBox.LinkError Binding} (free : ∀ op ∈ ops, ¬W op)
+    (made : ops.mapM φ = .ok bs) (same : ∀ op, Post (fun b => Binding.operation b = op) (φ op) := by intro op; post; all_goals rfl) :
+    ∀ op, W op → bs.find? (fun b => Binding.operation b == op) = none := by
+  intro o w
+  rw [Array.find?_eq_none]
+  intro b mem eq
+  have := mapM_every (Q := fun b => ¬W (Binding.operation b)) made (fun x mem b e => by show ¬W (Binding.operation b); rw [same x b e]; exact free x mem) b mem
+  rw [beq_iff_eq.mp eq] at this
+  exact this w
+theorem boxes (m : Fir.Wasm.Module) {ops : Array RuntimeOp} (free : ∀ op ∈ ops, ¬W op) :
+    Post (fun out => Track W m.functions out.functions) (ResidentScalarBox.internalizeOperations m ops false) := by
   unfold ResidentScalarBox.internalizeOperations
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals refine .trans (Stay.map (box_rewrites _)) (Stay.foldlM (fun _ _ _ => ResidentScalarBox_installs) (by assumption))
-theorem scalarBoxes : Keeps (ResidentScalarBox.internalizeAvailable · false) := fun _ => boxes _ _
+    all_goals refine .trans (Track.map (box_rewrites (box_none free (by assumption)))) (Track.foldlM (fun _ _ _ => ResidentScalarBox_installs) (by assumption))
+theorem box_one {op : RuntimeOp} (h : ¬W op) (m : Fir.Wasm.Module) :
+    Post (fun out => Track W m.functions out.functions) (ResidentScalarBox.internalizeOperations m #[op] false) := boxes m (one_op h)
+theorem scalarBoxes (free : Spares W (runtimeName? · |>.isSome)) : Keeps W (ResidentScalarBox.internalizeAvailable · false) := fun _ =>
+  boxes _ fun op mem => free.not (Array.mem_filter.mp mem).2
 end
-theorem increments : Keeps (ResidentReferenceCount.internalizeIncrements · false) := by
+theorem increments (free : Spares W ResidentReferenceCount.isIncrement) : Keeps W (ResidentReferenceCount.internalizeIncrements · false) := by
   intro m
   unfold ResidentReferenceCount.internalizeIncrements
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
-    refine ((Stay.refl _).push _).trans ((Stay.map (ResidentReferenceCount_rewrites _)).trans (Stay.forIn (fun x a r ok => ?_) (by assumption)))
+    refine ((Track.refl _).push _).trans ((Track.map (ResidentReferenceCount_rewrites ?_)).trans (Track.forIn (fun x a r ok => ?_) (by assumption)))
+    · entries free
     revert r
-    change Post (fun r : ForInStep (Array Function) => Stay a r.value) _
+    change Post (fun r : ForInStep (Array Function) => Track W a r.value) _
     post
     all_goals added
 /-- The registries of external declarations have no helpers. -/
@@ -697,60 +955,60 @@ theorem String_available_none : (ResidentString.availableExternalDeclarations.al
 theorem Array_none : (ResidentArray.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
 theorem ByteArray_none : (ResidentByteArray.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
 theorem Fallback_none : (ResidentFallback.externalDeclarations.all fun n => !isHelper n) = true := by decide +kernel
-theorem numeric : Keeps (ResidentNumeric.internalize · false) := by
+theorem numeric : Keeps W (ResidentNumeric.internalize · false) := by
   intro m
   unfold ResidentNumeric.internalize
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map (ResidentNumeric_rewrites (absent_filter Numeric_none _))
-theorem numeric_available : Keeps (ResidentNumeric.internalizeAvailable · false) := by
+    all_goals exact Track.map (ResidentNumeric_rewrites (absent_filter Numeric_none _))
+theorem numeric_available : Keeps W (ResidentNumeric.internalizeAvailable · false) := by
   intro m
   unfold ResidentNumeric.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map (ResidentNumeric_rewrites (absent_filter Numeric_none _))
-theorem natMod : Keeps (ResidentNatMod.internalize · false) := by
+    all_goals exact Track.map (ResidentNumeric_rewrites (absent_filter Numeric_none _))
+theorem natMod : Keeps W (ResidentNatMod.internalize · false) := by
   intro m
   unfold ResidentNatMod.internalize
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map ResidentNatMod_rewrites
-theorem natMod_available : Keeps (ResidentNatMod.internalizeAvailable · false) := by
+    all_goals exact Track.map ResidentNatMod_rewrites
+theorem natMod_available : Keeps W (ResidentNatMod.internalizeAvailable · false) := by
   intro m
   unfold ResidentNatMod.internalizeAvailable ResidentNatMod.internalize
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map ResidentNatMod_rewrites
-theorem platform : Keeps (ResidentPlatform.internalizeAvailable · false) := by
+    all_goals exact Track.map ResidentNatMod_rewrites
+theorem platform : Keeps W (ResidentPlatform.internalizeAvailable · false) := by
   intro m
   unfold ResidentPlatform.internalizeAvailable ResidentPlatform.internalize
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map ResidentPlatform_rewrites
+    all_goals exact Track.map ResidentPlatform_rewrites
 theorem ensure (m : Fir.Wasm.Module) (ds : Array Name) :
-    Post (fun out => Stay m.functions out.functions) (ResidentString.ensureHelpers m ds) := by
+    Post (fun out => Track W m.functions out.functions) (ResidentString.ensureHelpers m ds) := by
   unfold ResidentString.ensureHelpers
   post
   all_goals added
-theorem name_available : Keeps (ResidentName.internalizeAvailable · false) := by
+theorem name_available : Keeps W (ResidentName.internalizeAvailable · false) := by
   intro m
   unfold ResidentName.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (Post.mapError (ensure _ _) _ (by assumption)).trans (Stay.map ResidentName_rewrites)
-theorem hash_available : Keeps (ResidentHash.internalizeAvailable · false) := by
+    all_goals exact (Post.mapError (ensure _ _) _ (by assumption)).trans (Track.map ResidentName_rewrites)
+theorem hash_available : Keeps W (ResidentHash.internalizeAvailable · false) := by
   intro m
   unfold ResidentHash.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
@@ -758,24 +1016,78 @@ theorem hash_available : Keeps (ResidentHash.internalizeAvailable · false) := b
   all_goals
     added
     all_goals first
-      | exact Stay.map (ResidentHash_rewrites (absent_filter Hash_none _))
-      | exact (Post.mapError (ensure _ _) _ (by assumption)).trans (Stay.map (ResidentHash_rewrites (absent_filter Hash_none _)))
-theorem releases : Keeps (ResidentRelease.internalizeReleases · false) := by
+      | exact Track.map (ResidentHash_rewrites (absent_filter Hash_none _))
+      | exact (Post.mapError (ensure _ _) _ (by assumption)).trans (Track.map (ResidentHash_rewrites (absent_filter Hash_none _)))
+theorem release_table {ops : Array RuntimeOp} {name : Nat → Name} (free : Spares W ResidentRelease.isRelease) :
+    ∀ o, W o → ((((ops.filter ResidentRelease.isRelease).foldl (init := ops.filter fun o =>
+      ResidentRelease.isRelease o && (ops.filter ResidentRelease.isRelease).contains o) Fir.Wasm.addUnique).toList.zipIdx.map
+        fun (x : RuntimeOp × Nat) => (x.1, name x.2))).find? (·.1 == o) = none := by
+  intro o w
+  have only : ∀ (xs : List RuntimeOp) (a : Array RuntimeOp), (∀ x ∈ xs, ResidentRelease.isRelease x = true) → (∀ x ∈ a, ResidentRelease.isRelease x = true) →
+      ∀ x ∈ xs.foldl Fir.Wasm.addUnique a, ResidentRelease.isRelease x = true := by
+    intro xs
+    induction xs with
+    | nil => intro a _ h; exact h
+    | cons y xs ih =>
+      intro a all h
+      refine ih _ (fun x mem => all x (by simp [mem])) fun x mem => ?_
+      unfold Fir.Wasm.addUnique at mem
+      split at mem
+      · exact h x mem
+      · rcases Array.mem_push.mp mem with mem | rfl
+        · exact h x mem
+        · exact all _ (by simp)
+  rw [List.find?_eq_none]
+  intro x mem eq
+  obtain ⟨y, inside, rfl⟩ := List.mem_map.mp mem
+  have at_ := List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp inside)
+  rw [← Array.foldl_toList] at at_
+  have := only _ _ (fun x mem => (Array.mem_filter.mp (Array.mem_toList_iff.mp mem)).2)
+    (fun x mem => (Bool.and_eq_true_iff.mp (Array.mem_filter.mp mem).2).1) _ (Array.mem_toList_iff.mp at_)
+  rw [beq_iff_eq.mp eq, free o w] at this; cases this
+theorem releases (free : Spares W ResidentRelease.isRelease) : Keeps W (ResidentRelease.internalizeReleases · false) := by
   intro m
   unfold ResidentRelease.internalizeReleases
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (Stay.map specialize_same).trans (Stay.map (ResidentRelease_rewrites _))
-theorem partialApplications : Keeps (ResidentClosureAllocation.internalizePartialApplications · false) := by
+    all_goals exact (Track.map (specialize_same free)).trans (Track.map (ResidentRelease_rewrites (release_table free)))
+section
+open private RewriteBinding from Fir.Wasm.Emit.ResidentClosureAllocation
+theorem closure_table {ε : Type} {ops : Array RuntimeOp} {p : RuntimeOp → Bool} {n : Nat}
+    {φ : Std.HashMap RuntimeOp RewriteBinding → RuntimeOp → Except ε (Std.HashMap RuntimeOp RewriteBinding)} {r : Std.HashMap RuntimeOp RewriteBinding}
+    (free : Spares W p) (ok : (ops.filter p).foldlM φ (Std.HashMap.emptyWithCapacity n) = .ok r)
+    (each : ∀ t o, Post (fun u => ∃ b, u = t.insert o b) (φ t o) := by intro t o; post; all_goals exact ⟨_, rfl⟩) :
+    ∀ o, W o → r.get? o = none := by
+  intro o w
+  have key : ∀ (xs : List RuntimeOp) (t : Std.HashMap RuntimeOp RewriteBinding), (∀ x ∈ xs, p x = true) → t.get? o = none →
+      xs.foldlM φ t = .ok r → r.get? o = none := by
+    intro xs
+    induction xs with
+    | nil => intro t _ h ok; cases ok; exact h
+    | cons x xs ih =>
+      intro t all h ok
+      rw [List.foldlM_cons] at ok
+      obtain ⟨u, first, ok⟩ := FirTalos.Linker.bind_ok ok
+      obtain ⟨b, rfl⟩ := each _ _ _ first
+      refine ih _ (fun x mem => all x (by simp [mem])) ?_ ok
+      have ne : (x == o) = false := by
+        rw [beq_eq_false_iff_ne]; rintro rfl
+        have := all x (by simp); rw [free _ w] at this; cases this
+      simp only [Std.HashMap.get?_eq_getElem?] at h ⊢
+      rw [Std.HashMap.getElem?_insert, ne]; exact h
+  rw [← Array.foldlM_toList] at ok
+  exact key _ _ (fun x mem => (Array.mem_filter.mp (Array.mem_toList_iff.mp mem)).2) (by simp) ok
+end
+theorem partialApplications (free : Spares W ResidentClosureAllocation.isPartialApplication) : Keeps W (ResidentClosureAllocation.internalizePartialApplications · false) := by
   intro m
   unfold ResidentClosureAllocation.internalizePartialApplications
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map (closure_rewrites _)
+    all_goals exact Track.map (closure_rewrites (closure_table free (by assumption)))
 /-- The same as a computation. -/
 theorem outside_of {r : Array ResidentCallSite.Rewrite}
     (h : (r.all fun x => match x.target with | .declaration n => !isHelper n | _ => true) = true) : Outside r := by
@@ -802,6 +1114,31 @@ theorem arithmetic_outside : Outside ResidentNatArithmetic.callSiteRewrites := o
 theorem shift_outside : Outside ResidentNatShift.callSiteRewrites := outside_of (by decide +kernel)
 theorem usize_outside : Outside ResidentUSize.callSiteRewrites := outside_of (by decide +kernel)
 theorem array_outside : Outside ResidentArray.trustedCallSiteRewrites := outside_of (by decide +kernel)
+/-- A registry for declarations only. -/
+theorem away_of {r : Array ResidentCallSite.Rewrite} (h : (r.all fun x => match x.target with | .declaration _ => true | _ => false) = true) : Away W r := by
+  intro x mem op _ e
+  have := Array.all_eq_true_iff_forall_mem.mp h x mem
+  rw [e] at this
+  cases this
+open private internalCallSiteRewrites from Fir.Wasm.Emit.ResidentBigNumeric in
+theorem big_away : Away W internalCallSiteRewrites := away_of (by decide +kernel)
+theorem runtime_away (free : Spares W (· == .getTag)) : Away W ResidentRuntime.callSiteRewrites := by
+  intro x mem op w e
+  have only : (ResidentRuntime.callSiteRewrites.all fun x => match x.target with | .runtime op => op == .getTag | _ => true) = true := by decide +kernel
+  have := Array.all_eq_true_iff_forall_mem.mp only x mem
+  rw [e] at this
+  exact free.not this w
+theorem arithmetic_away : Away W ResidentNatArithmetic.callSiteRewrites := away_of (by decide +kernel)
+theorem shift_away : Away W ResidentNatShift.callSiteRewrites := away_of (by decide +kernel)
+theorem usize_away : Away W ResidentUSize.callSiteRewrites := away_of (by decide +kernel)
+theorem array_away : Away W ResidentArray.trustedCallSiteRewrites := away_of (by decide +kernel)
+theorem away_nil : Away W #[] := fun x mem => by simp at mem
+theorem Away.filter {r : Array ResidentCallSite.Rewrite} (away : Away W r) (p : ResidentCallSite.Rewrite → Bool) : Away W (r.filter p) :=
+  fun x mem => away x (Array.mem_filter.mp mem).1
+theorem Away.ite {r : Array ResidentCallSite.Rewrite} (away : Away W r) (c : Bool) : Away W (if c then r else #[]) := by
+  cases c
+  · exact away_nil
+  · exact away
 theorem Outside.filter {r : Array ResidentCallSite.Rewrite} (out : Outside r) (p : ResidentCallSite.Rewrite → Bool) : Outside (r.filter p) :=
   fun x mem => out x (Array.mem_filter.mp mem).1
 theorem outside_nil : Outside #[] := fun x mem => by simp at mem
@@ -809,54 +1146,54 @@ theorem Outside.ite {r : Array ResidentCallSite.Rewrite} (out : Outside r) (c : 
   cases c
   · exact outside_nil
   · exact out
-theorem bigNumeric : Keeps (ResidentBigNumeric.internalize · false) := by
+theorem bigNumeric : Keeps W (ResidentBigNumeric.internalize · false) := by
   intro m
   unfold ResidentBigNumeric.internalize
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (Post.mapError (P := fun b => Stay m.functions b) (fun _ => callSites big_outside) _ (by assumption)).trans (Stay.map big_rewrites)
-theorem natArithmetic : Keeps (ResidentNatArithmetic.internalizeAvailable · false) := by
+    all_goals exact (Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites big_outside big_away) _ (by assumption)).trans (Track.map big_rewrites)
+theorem natArithmetic : Keeps W (ResidentNatArithmetic.internalizeAvailable · false) := by
   intro m
   unfold ResidentNatArithmetic.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (Post.mapError (P := fun b => Stay m.functions b) (fun _ => callSites (arithmetic_outside.filter _)) _ (by assumption)).trans (Stay.map (ResidentNatArithmetic_rewrites (absent_filter NatArithmetic_none _)))
-theorem natShift : Keeps (ResidentNatShift.internalizeAvailable · false) := by
+    all_goals exact (Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites (arithmetic_outside.filter _) (arithmetic_away.filter _)) _ (by assumption)).trans (Track.map (ResidentNatArithmetic_rewrites (absent_filter NatArithmetic_none _)))
+theorem natShift : Keeps W (ResidentNatShift.internalizeAvailable · false) := by
   intro m
   unfold ResidentNatShift.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (Post.mapError (P := fun b => Stay m.functions b) (fun _ => callSites (shift_outside.ite _)) _ (by assumption)).trans (Stay.map (shift_rewrites _ _))
-theorem usize : Keeps (ResidentUSize.internalizeAvailable · false) := by
+    all_goals exact (Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites (shift_outside.ite _) (shift_away.ite _)) _ (by assumption)).trans (Track.map (shift_rewrites _ _))
+theorem usize : Keeps W (ResidentUSize.internalizeAvailable · false) := by
   intro m
   unfold ResidentUSize.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (Post.mapError (P := fun b => Stay m.functions b) (fun _ => callSites (usize_outside.filter _)) _ (by assumption)).trans (Stay.map (ResidentUSize_rewrites (absent_filter USize_none _)))
+    all_goals exact (Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites (usize_outside.filter _) (usize_away.filter _)) _ (by assumption)).trans (Track.map (ResidentUSize_rewrites (absent_filter USize_none _)))
 section
 open private internalizeSelected from Fir.Wasm.Emit.ResidentFallback
 theorem Fallback_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
-    Post (fun out => Stay m.functions out.functions) (internalizeSelected m ds false) := by
+    Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds false) := by
   unfold internalizeSelected
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map (ResidentFallback_rewrites none)
-theorem fallbacks : Keeps (ResidentFallback.internalize · false) := by
+    all_goals exact Track.map (ResidentFallback_rewrites none)
+theorem fallbacks : Keeps W (ResidentFallback.internalize · false) := by
   intro m
   unfold ResidentFallback.internalize
   post
   all_goals first | exact Fallback_selected _ _ Fallback_none | added
-theorem fallbacks_available : Keeps (ResidentFallback.internalizeAvailable · false) := by
+theorem fallbacks_available : Keeps W (ResidentFallback.internalizeAvailable · false) := by
   intro m
   unfold ResidentFallback.internalizeAvailable
   post
@@ -865,14 +1202,14 @@ end
 section
 open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth
 theorem FixedWidth_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
-    Post (fun out => Stay m.functions out.functions) (internalizeSelected m ds false) := by
+    Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds false) := by
   unfold internalizeSelected
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map (ResidentFixedWidth_rewrites none)
-theorem fixedWidth : Keeps (ResidentFixedWidth.internalizeAvailable · false) := by
+    all_goals exact Track.map (ResidentFixedWidth_rewrites none)
+theorem fixedWidth : Keeps W (ResidentFixedWidth.internalizeAvailable · false) := by
   intro m
   unfold ResidentFixedWidth.internalizeAvailable
   post
@@ -881,247 +1218,269 @@ end
 section
 open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray
 theorem ByteArray_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) (c : _) :
-    Post (fun out => Stay m.functions out.functions) (internalizeSelected m ds c false) := by
+    Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact Stay.map (ResidentByteArray_rewrites none)
-theorem byteArrays : Keeps (ResidentByteArray.internalizeAvailable · false) := by
+    all_goals exact Track.map (ResidentByteArray_rewrites none)
+theorem byteArrays (free : Spares W (· == .unbox .uint8)) : Keeps W (ResidentByteArray.internalizeAvailable · false) := by
   intro m
   unfold ResidentByteArray.internalizeAvailable
   post
   all_goals first
-    | with_reducible exact Stay.refl _
+    | with_reducible exact Track.refl _
     | exact ByteArray_selected _ _ (absent_filter ByteArray_none _) _
-    | exact Post.imp (ByteArray_selected _ _ (absent_filter ByteArray_none _) _) fun h => (Post.mapError (boxes _ _) _ (by assumption)).trans h
-theorem byteArrays_trusted : Keeps (ResidentByteArray.internalizeAvailableTrusted · false) := by
+    | exact Post.imp (ByteArray_selected _ _ (absent_filter ByteArray_none _) _) fun h => (Post.mapError (box_one (op := .unbox .uint8) (free.not (by simp)) _) _ (by assumption)).trans h
+theorem byteArrays_trusted (free : Spares W (· == .unbox .uint8)) : Keeps W (ResidentByteArray.internalizeAvailableTrusted · false) := by
   intro m
   unfold ResidentByteArray.internalizeAvailableTrusted
   post
   all_goals first
-    | with_reducible exact Stay.refl _
+    | with_reducible exact Track.refl _
     | exact ByteArray_selected _ _ (absent_filter ByteArray_none _) _
-    | exact Post.imp (ByteArray_selected _ _ (absent_filter ByteArray_none _) _) fun h => (Post.mapError (boxes _ _) _ (by assumption)).trans h
+    | exact Post.imp (ByteArray_selected _ _ (absent_filter ByteArray_none _) _) fun h => (Post.mapError (box_one (op := .unbox .uint8) (free.not (by simp)) _) _ (by assumption)).trans h
 end
 section
 open private internalizeSelected from Fir.Wasm.Emit.ResidentArray
 theorem Array_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) (c : _) :
-    Post (fun out => Stay m.functions out.functions) (internalizeSelected m ds c false) := by
+    Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds c false) := by
   unfold internalizeSelected
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
     all_goals
-      refine (Post.mapError (P := fun b => Stay m.functions b) (fun _ => callSites ?_) _ (by assumption)).trans (Stay.map (ResidentArray_rewrites none))
-      first | exact outside_nil | exact array_outside.filter _ | (split <;> first | exact array_outside.filter _ | exact outside_nil)
-theorem arrays : Keeps (ResidentArray.internalize · false) := by
+      refine (Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites ?_ ?_) _ (by assumption)).trans (Track.map (ResidentArray_rewrites none))
+      all_goals first
+        | exact outside_nil | exact away_nil | exact array_outside.filter _ | exact array_away.filter _
+        | (split <;> first | exact array_outside.filter _ | exact array_away.filter _ | exact outside_nil | exact away_nil)
+theorem arrays : Keeps W (ResidentArray.internalize · false) := by
   intro m
   unfold ResidentArray.internalize
   post
   all_goals exact Array_selected _ _ Array_none _
-theorem arrays_trusted : Keeps (ResidentArray.internalizeTrusted · false) := by
+theorem arrays_trusted : Keeps W (ResidentArray.internalizeTrusted · false) := by
   intro m
   unfold ResidentArray.internalizeTrusted
   post
   all_goals exact Array_selected _ _ Array_none _
-theorem arrays_available : Keeps (ResidentArray.internalizeAvailable · false) := by
+theorem arrays_available : Keeps W (ResidentArray.internalizeAvailable · false) := by
   intro m
   unfold ResidentArray.internalizeAvailable
   post
-  all_goals first | with_reducible exact Stay.refl _ | exact Array_selected _ _ (absent_filter Array_available_none _) _
-theorem arrays_availableTrusted : Keeps (ResidentArray.internalizeAvailableTrusted · false) := by
+  all_goals first | with_reducible exact Track.refl _ | exact Array_selected _ _ (absent_filter Array_available_none _) _
+theorem arrays_availableTrusted : Keeps W (ResidentArray.internalizeAvailableTrusted · false) := by
   intro m
   unfold ResidentArray.internalizeAvailableTrusted
   post
-  all_goals first | with_reducible exact Stay.refl _ | exact Array_selected _ _ (absent_filter Array_available_none _) _
+  all_goals first | with_reducible exact Track.refl _ | exact Array_selected _ _ (absent_filter Array_available_none _) _
 end
 section
-open private internalizeBindings Binding from Fir.Wasm.Emit.ResidentMutation
-theorem bindings (bs : Array Binding) (m : Fir.Wasm.Module) :
-    Post (fun out => Stay m.functions out.functions) (internalizeBindings bs m) := by
+open private internalizeBindings Binding Binding.operation from Fir.Wasm.Emit.ResidentMutation
+theorem bindings {p : RuntimeOp → Bool} (free : Spares W p) {bs : Array Binding} (all : ∀ b ∈ bs, p (Binding.operation b) = true) (m : Fir.Wasm.Module) :
+    Post (fun out => Track W m.functions out.functions) (internalizeBindings bs m) := by
   unfold internalizeBindings
   post
   all_goals
-    refine (Stay.map (ResidentMutation_rewrites _)).trans (Stay.forIn (fun x a r ok => ?_) (by assumption))
+    refine (Track.map (ResidentMutation_rewrites (no_entry free all))).trans (Track.forIn (fun x a r ok => ?_) (by assumption))
     revert r
-    change Post (fun r : ForInStep (Array Function) => Stay a r.value) _
+    change Post (fun r : ForInStep (Array Function) => Track W a r.value) _
     post
     all_goals added
-theorem setters : Keeps (ResidentMutation.internalizeSetters · false) := by
+theorem setters (free : Spares W ResidentMutation.isSetter) : Keeps W (ResidentMutation.internalizeSetters · false) := by
   intro m
   unfold ResidentMutation.internalizeSetters
   simp only [Bool.false_eq_true, ite_false]
   post
-  all_goals exact bindings _ _ _ ‹_›
-theorem tagSetters : Keeps (ResidentMutation.internalizeTagSetters · false) := by
+  all_goals
+    refine bindings free (mapM_every (by assumption) fun x mem => ?_) _ _ ‹_›
+    have good := numbered (List.mem_toArray.mp mem)
+    post
+    all_goals exact good
+theorem tagSetters (free : Spares W ResidentMutation.isTagSetter) : Keeps W (ResidentMutation.internalizeTagSetters · false) := by
   intro m
   unfold ResidentMutation.internalizeTagSetters
   simp only [Bool.false_eq_true, ite_false]
   post
-  all_goals exact bindings _ _ _ ‹_›
+  all_goals
+    refine bindings free (mapM_every (by assumption) fun x mem => ?_) _ _ ‹_›
+    have good := numbered (List.mem_toArray.mp mem)
+    post
+    all_goals exact good
 end
 
 section
 open private internalizeOperation internalizeOperationWithCallSiteRewrites
   internalizeOperationUnchecked internalizeOperationsUnchecked validateOutput
-  installClosureApplicationGlobals RuntimeBinding from Fir.Wasm.Emit.ResidentRuntime
-theorem output {a : Array Function} (m : Fir.Wasm.Module) (h : Stay a m.functions) :
-    Post (fun out => Stay a out.functions) (validateOutput false m) := by
+  installClosureApplicationGlobals RuntimeBinding RuntimeBinding.operation from Fir.Wasm.Emit.ResidentRuntime
+theorem output {a : Array Function} (m : Fir.Wasm.Module) (h : Track W a m.functions) :
+    Post (fun out => Track W a out.functions) (validateOutput false m) := by
   unfold validateOutput
   simp only [Bool.false_eq_true, ite_false]
   exact .pure h
-theorem getObjTagNat : Keeps (ResidentRuntime.internalizeGetObjTagNat · false) := by
+theorem getObjTagNat : Keeps W (ResidentRuntime.internalizeGetObjTagNat · false) := by
   intro m
   unfold ResidentRuntime.internalizeGetObjTagNat
   post
-  all_goals first | exact output _ ((Stay.refl _).push _) | added
-theorem operation (op : RuntimeOp) (n : Name) (f : Function) (m : Fir.Wasm.Module) :
-    Post (fun out => Stay m.functions out.functions) (internalizeOperationUnchecked op n f m) := by
+  all_goals first | exact output _ ((Track.refl _).push _) | added
+theorem operation {op : RuntimeOp} (free : ¬W op) (n : Name) (f : Function) (m : Fir.Wasm.Module) :
+    Post (fun out => Track W m.functions out.functions) (internalizeOperationUnchecked op n f m) := by
   unfold internalizeOperationUnchecked
   post
   all_goals
     added
-    all_goals exact Stay.map (runtime_rewrites _ _)
-theorem getTag : Keeps (ResidentRuntime.internalizeGetTag · false) := by
+    all_goals exact Track.map (runtime_rewrites free _)
+theorem getTag (free : Spares W (· == .getTag)) : Keeps W (ResidentRuntime.internalizeGetTag · false) := by
   intro m
   unfold ResidentRuntime.internalizeGetTag internalizeOperationWithCallSiteRewrites
   post
   rename_i first _ e
-  have kept := operation _ _ _ _ _ e
-  exact output _ ((Post.mapError (P := fun b => Stay m.functions b) (fun _ => callSites runtime_outside) _ (by assumption)).trans kept)
-theorem isShared : Keeps (ResidentRuntime.internalizeIsShared · false) := by
+  have kept := operation (op := .getTag) (free.not (by simp)) _ _ _ _ e
+  exact output _ ((Post.mapError (P := fun b => Track W m.functions b) (fun _ => callSites runtime_outside (runtime_away free)) _ (by assumption)).trans kept)
+theorem isShared (free : Spares W (· == .isShared)) : Keeps W (ResidentRuntime.internalizeIsShared · false) := by
   intro m
   unfold ResidentRuntime.internalizeIsShared internalizeOperation
   post
-  exact output _ (operation _ _ _ _ _ ‹_›)
-theorem batch (bs : Array RuntimeBinding) (m : Fir.Wasm.Module) :
-    Post (fun out => Stay m.functions out.functions) (internalizeOperationsUnchecked bs m) := by
+  exact output _ (operation (op := .isShared) (free.not (by simp)) _ _ _ _ ‹_›)
+theorem batch {p : RuntimeOp → Bool} (free : Spares W p) {bs : Array RuntimeBinding} (all : ∀ b ∈ bs, p (RuntimeBinding.operation b) = true) (m : Fir.Wasm.Module) :
+    Post (fun out => Track W m.functions out.functions) (internalizeOperationsUnchecked bs m) := by
   unfold internalizeOperationsUnchecked
   refine Post.ite (fun _ => .pure (.refl _)) (fun _ => ?_)
   post
   all_goals
-    refine (Stay.map (runtimeBatch_rewrites _)).trans (Stay.forInOf Prod.fst (fun x a r ok => ?_) (by assumption))
+    refine (Track.map (runtimeBatch_link (no_entry free all))).trans (Track.forInOf Prod.fst (fun x a r ok => ?_) (by assumption))
     revert r
-    change Post (fun r : ForInStep _ => Stay _ _) _
+    change Post (fun r : ForInStep _ => Track W _ _) _
     post
-    all_goals first | exact Stay.refl _ | exact (Stay.refl _).push _
-theorem readProjections : Keeps (ResidentRuntime.internalizeReadProjections · false) := by
+    all_goals first | exact Track.refl _ | exact (Track.refl _).push _
+theorem readProjections (free : Spares W ResidentRuntime.supportsReadProjection) : Keeps W (ResidentRuntime.internalizeReadProjections · false) := by
   intro m
   unfold ResidentRuntime.internalizeReadProjections
   post
-  exact output _ (batch _ _ _ ‹_›)
-theorem closureProjections : Keeps (ResidentRuntime.internalizeClosureProjections · false) := by
+  exact output _ (batch free (mapM_every (by assumption) fun x mem => by
+      have good := (Array.mem_filter.mp mem).2
+      post
+      all_goals exact good) _ _ ‹_›)
+theorem closureProjections (free : Spares W ResidentRuntime.supportsClosureProjection) : Keeps W (ResidentRuntime.internalizeClosureProjections · false) := by
   intro m
   unfold ResidentRuntime.internalizeClosureProjections
   have same : ∀ (c : Bool) g, (if c then installClosureApplicationGlobals m else (m, g)).1.functions = m.functions := by
     intro c g; cases c <;> rfl
   post
   all_goals
-    have kept := batch _ _ _ ‹_›
+    have kept := batch free (mapM_every (by assumption) fun x mem => by
+      have good := (Array.mem_filter.mp mem).2
+      post
+      all_goals exact good) _ _ ‹_›
     rw [same] at kept
     exact output _ kept
-theorem closureMatches : Keeps (ResidentRuntime.internalizeClosureMatches · false) := by
+theorem closureMatches (free : Spares W ResidentRuntime.isClosureMatch) : Keeps W (ResidentRuntime.internalizeClosureMatches · false) := by
   intro m
   unfold ResidentRuntime.internalizeClosureMatches
   post
   all_goals first
-    | with_reducible exact Stay.refl _
+    | with_reducible exact Track.refl _
     | rename_i e
-      have kept := batch _ _ _ e
-      first | exact output _ kept | exact output _ (((Stay.refl _).push _).trans kept)
+      have kept := batch free (mapM_every (by assumption) fun x mem => by
+      have good := (Array.mem_filter.mp mem).2
+      post
+      all_goals exact good) _ _ e
+      first | exact output _ kept | exact output _ (((Track.refl _).push _).trans kept)
 end
 
 section
 open private internalizeSelected from Fir.Wasm.Emit.ResidentString
-theorem String_selected (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
-    Post (fun out => Stay m.functions out.functions) (internalizeSelected m ds false) := by
+theorem String_selected (free : Spares W (fun o => ResidentReferenceCount.isIncrement o || o == .unbox .uint32)) (m : Fir.Wasm.Module) (ds : Array Name) (none : (ds.all fun n => !isHelper n) = true) :
+    Post (fun out => Track W m.functions out.functions) (internalizeSelected m ds false) := by
   unfold internalizeSelected
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
     all_goals first
-      | exact Stay.map (ResidentString_rewrites none)
-      | exact ((Post.mapError (increments _) _ (by assumption)).trans (Post.mapError (boxes _ _) _ (by assumption))).trans (Stay.map (ResidentString_rewrites none))
-      | exact (Post.mapError (increments _) _ (by assumption)).trans (Stay.map (ResidentString_rewrites none))
-      | exact (Post.mapError (boxes _ _) _ (by assumption)).trans (Stay.map (ResidentString_rewrites none))
-theorem string_strict : Keeps (ResidentString.internalize · false) := fun _ => String_selected _ _ String_none
-theorem string_available : Keeps (ResidentString.internalizeAvailable · false) := by
+      | exact Track.map (ResidentString_rewrites none)
+      | exact ((Post.mapError (increments (fun o w => (Bool.or_eq_false_iff.mp (free o w)).1) _) _ (by assumption)).trans (Post.mapError (box_one (op := .unbox .uint32) (free.not (by simp)) _) _ (by assumption))).trans (Track.map (ResidentString_rewrites none))
+      | exact (Post.mapError (increments (fun o w => (Bool.or_eq_false_iff.mp (free o w)).1) _) _ (by assumption)).trans (Track.map (ResidentString_rewrites none))
+      | exact (Post.mapError (box_one (op := .unbox .uint32) (free.not (by simp)) _) _ (by assumption)).trans (Track.map (ResidentString_rewrites none))
+theorem string_strict (free : Spares W (fun o => ResidentReferenceCount.isIncrement o || o == .unbox .uint32)) : Keeps W (ResidentString.internalize · false) := fun _ => String_selected free _ _ String_none
+theorem string_available (free : Spares W (fun o => ResidentReferenceCount.isIncrement o || o == .unbox .uint32)) : Keeps W (ResidentString.internalizeAvailable · false) := by
   intro m
   unfold ResidentString.internalizeAvailable
   post
-  all_goals first | exact String_selected _ _ (absent_filter String_available_none _) | added
+  all_goals first | exact String_selected free _ _ (absent_filter String_available_none _) | added
 end
 
 section
-open private internalizeRuntimeOne internalizeRuntime from Fir.Wasm.Emit.ResidentFloat
-theorem float_one (m : Fir.Wasm.Module) (op : RuntimeOp) :
-    Post (fun out => Stay m.functions out.functions) (internalizeRuntimeOne m op) := by
+open private internalizeRuntimeOne internalizeRuntime runtimeName? from Fir.Wasm.Emit.ResidentFloat
+theorem float_one (m : Fir.Wasm.Module) {op : RuntimeOp} (free : ¬W op) :
+    Post (fun out => Track W m.functions out.functions) (internalizeRuntimeOne m op) := by
   unfold internalizeRuntimeOne
   post
   all_goals
     added
-    all_goals exact Stay.map (float_rewrites _ _)
-theorem float_runtime (m : Fir.Wasm.Module) : Post (fun out => Stay m.functions out.functions) (internalizeRuntime m) := by
+    all_goals exact Track.map (float_rewrites free _)
+theorem float_runtime (free : Spares W (runtimeName? · |>.isSome)) (m : Fir.Wasm.Module) : Post (fun out => Track W m.functions out.functions) (internalizeRuntime m) := by
   unfold internalizeRuntime
   intro out ok
   dsimp only at ok
   rw [← Array.foldlM_toList] at ok
-  revert ok
+  have each : ∀ op ∈ (m.runtimeOperations.filter (runtimeName? · |>.isSome)).toList, ¬W op := fun op mem => free.not (Array.mem_filter.mp (Array.mem_toList_iff.mp mem)).2
+  revert ok each
   generalize (Array.toList _) = xs
-  intro ok
+  intro ok each
   induction xs generalizing m with
   | nil => cases ok; exact .refl _
   | cons x xs ih =>
     rw [List.foldlM_cons] at ok
     obtain ⟨c, first, ok⟩ := FirTalos.Linker.bind_ok ok
-    exact (float_one _ _ _ first).trans (ih _ ok)
-theorem float_strict : Keeps (ResidentFloat.internalize · false) := by
+    exact (float_one _ (each x (by simp)) _ first).trans (ih _ ok fun op mem => each op (by simp [mem]))
+theorem float_strict (free : Spares W (runtimeName? · |>.isSome)) : Keeps W (ResidentFloat.internalize · false) := by
   intro m
   unfold ResidentFloat.internalize
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (float_runtime _ _ (by assumption)).trans (Stay.map (floatExternal_rewrites Float_none))
-theorem float_available : Keeps (ResidentFloat.internalizeAvailable · false) := by
+    all_goals exact (float_runtime free _ _ (by assumption)).trans (Track.map (floatExternal_rewrites Float_none))
+theorem float_available (free : Spares W (runtimeName? · |>.isSome)) : Keeps W (ResidentFloat.internalizeAvailable · false) := by
   intro m
   unfold ResidentFloat.internalizeAvailable
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals
     added
-    all_goals exact (float_runtime _ _ (by assumption)).trans (Stay.map (floatExternal_rewrites (absent_filter Float_none _)))
+    all_goals exact (float_runtime free _ _ (by assumption)).trans (Track.map (floatExternal_rewrites (absent_filter Float_none _)))
 end
 
 section
 open private rewriteFunction installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
 theorem rewind {a : Array Function} {m out : Fir.Wasm.Module} {n : Nat} (ok : installCacheAwareRewind m n = .ok out)
-    (h : Stay a m.functions) : Stay a out.functions := by
+    (h : Track W a m.functions) : Track W a out.functions := by
   refine h.trans ?_
   revert out
-  change Post (fun out : Fir.Wasm.Module => Stay m.functions out.functions) _
+  change Post (fun out : Fir.Wasm.Module => Track W m.functions out.functions) _
   unfold installCacheAwareRewind
   post
   all_goals
-    refine Stay.map fun f ok => ?_
-    rw [ite_eq_right (by simpa using ok.name)]
-    exact .refl f
-theorem cacheSets : Keeps (ResidentCache.internalizeCacheSets · false) := by
+    refine Track.map fun f => ⟨by split <;> first | rfl | (rename_i h; exact (beq_iff_eq.mp h).symm) | (rename_i h; exact h.symm), fun ok => ?_, fun ok => ?_⟩
+    · rw [ite_eq_right (by simpa using ok.name)]
+      exact .refl f
+    · rw [ite_eq_right (by simpa using ok.name)]
+      exact (Link.refl f).cells ok
+theorem cacheSets (free : Spares W ResidentCache.isCacheSet) : Keeps W (ResidentCache.internalizeCacheSets · false) := by
   intro m
   unfold ResidentCache.internalizeCacheSets
   simp only [Bool.false_eq_true, ite_false]
   post
   all_goals first
-    | with_reducible exact Stay.refl _
+    | with_reducible exact Track.refl _
     | (refine rewind (by assumption) ?_
        added
-       all_goals exact Stay.map (ResidentCache_rewrites _))
+       all_goals exact Track.map (ResidentCache_rewrites (no_pair free)))
     | (added
-       all_goals exact Stay.map (ResidentCache_rewrites _))
+       all_goals exact Track.map (ResidentCache_rewrites (no_pair free)))
 end
 
 theorem tailCalls {m : Fir.Wasm.Module} {out : TailCall.Result}
@@ -1134,56 +1493,101 @@ theorem tailCalls {m : Fir.Wasm.Module} {out : TailCall.Result}
   exact kept
 
 section
-open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
+open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open private runtimeName? from Fir.Wasm.Emit.ResidentScalarBox
+/-- The scalar boxes that the linker makes. -/
+def isBox (op : RuntimeOp) : Bool := (runtimeName? op).isSome
+end
+section
+open private runtimeName? from Fir.Wasm.Emit.ResidentFloat
+/-- The operations with a float that the linker makes. -/
+def isFloat (op : RuntimeOp) : Bool := (runtimeName? op).isSome
+end
+
+/-- The operations that a step of the linker replaces. -/
+def touches : ResidentLinker.Step → RuntimeOp → Bool
+  | .getTag => (· == .getTag)
+  | .isShared => (· == .isShared)
+  | .readProjections => ResidentRuntime.supportsReadProjection
+  | .closureProjections => ResidentRuntime.supportsClosureProjection
+  | .closureMatches => ResidentRuntime.isClosureMatch
+  | .constructors => ResidentConstructor.isConstructor
+  | .immediateNaturals => ResidentLiteral.isNaturalLiteral
+  | .stringLiterals => ResidentLiteral.isStringLiteral
+  | .partialApplications => ResidentClosureAllocation.isPartialApplication
+  | .setters => ResidentMutation.isSetter
+  | .tagSetters => ResidentMutation.isTagSetter
+  | .increments => ResidentReferenceCount.isIncrement
+  | .releases => ResidentRelease.isRelease
+  | .cacheSets => ResidentCache.isCacheSet
+  | .scalarBoxesAvailable => isBox
+  | .floatStrict | .floatAvailable => isFloat
+  | .stringOperations | .stringOperationsAvailable => fun o => ResidentReferenceCount.isIncrement o || o == .unbox .uint32
+  | .byteArraysAvailable | .byteArraysTrustedAvailable => (· == .unbox .uint8)
+  | _ => fun _ => false
+
+section
+open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+/-- A step keeps every helper, and the blocks of the operations that it does not replace. -/
+theorem step_track {step : ResidentLinker.Step} (other : isTailCallStep step = false) (free : Spares W (touches step)) (m : Fir.Wasm.Module) :
+    Post (fun out => Track W m.functions out.functions) (applyStep false step m) := by
+  cases step <;> first | (simp only [isTailCallStep, Bool.true_eq_false] at other; done) | skip
+  all_goals
+    unfold applyStep
+    dsimp only
+    refine HelperExports.transform_post ?_
+    with_reducible first
+    | exact allocator _
+    | exact bigNumeric _
+    | exact natArithmetic _
+    | exact natMod _
+    | exact natMod_available _
+    | exact natShift _
+    | exact numeric _
+    | exact numeric_available _
+    | exact usize _
+    | exact arrays _
+    | exact arrays_trusted _
+    | exact arrays_available _
+    | exact arrays_availableTrusted _
+    | exact fallbacks _
+    | exact fallbacks_available _
+    | exact fixedWidth _
+    | exact getObjTagNat _
+    | exact platform _
+    | exact name_available _
+    | exact hash_available _
+    | exact constructors (by with_unfolding_all exact free) _
+    | exact getTag (by with_unfolding_all exact free) _
+    | exact isShared (by with_unfolding_all exact free) _
+    | exact readProjections (by with_unfolding_all exact free) _
+    | exact closureProjections (by with_unfolding_all exact free) _
+    | exact closureMatches (by with_unfolding_all exact free) _
+    | exact setters (by with_unfolding_all exact free) _
+    | exact tagSetters (by with_unfolding_all exact free) _
+    | exact immediateNaturals (by with_unfolding_all exact free) _
+    | exact strings (by with_unfolding_all exact free) _
+    | exact releases (by with_unfolding_all exact free) _
+    | exact partialApplications (by with_unfolding_all exact free) _
+    | exact increments (by with_unfolding_all exact free) _
+    | exact scalarBoxes (by with_unfolding_all exact free) _
+    | exact float_strict (by with_unfolding_all exact free) _
+    | exact float_available (by with_unfolding_all exact free) _
+    | exact string_strict (by with_unfolding_all exact free) _
+    | exact string_available (by with_unfolding_all exact free) _
+    | exact byteArrays (by with_unfolding_all exact free) _
+    | exact byteArrays_trusted (by with_unfolding_all exact free) _
+    | exact cacheSets (by with_unfolding_all exact free) _
 /-- Every step of the linker keeps every helper. -/
 theorem step (step : ResidentLinker.Step) (m : Fir.Wasm.Module) :
     Post (fun out => Stay m.functions out.functions) (applyStep false step m) := by
-  cases step <;> unfold applyStep <;> dsimp only
-  all_goals first
-    | refine HelperExports.transform_post ?_
-      with_reducible first
-      | exact allocator _
-      | exact bigNumeric _
-      | exact constructors _
-      | exact natArithmetic _
-      | exact natMod _
-      | exact natMod_available _
-      | exact natShift _
-      | exact numeric _
-      | exact numeric_available _
-      | exact increments _
-      | exact usize _
-      | exact arrays _
-      | exact arrays_trusted _
-      | exact arrays_available _
-      | exact arrays_availableTrusted _
-      | exact fallbacks _
-      | exact fallbacks_available _
-      | exact fixedWidth _
-      | exact getObjTagNat _
-      | exact getTag _
-      | exact isShared _
-      | exact readProjections _
-      | exact closureProjections _
-      | exact closureMatches _
-      | exact platform _
-      | exact setters _
-      | exact tagSetters _
-      | exact immediateNaturals _
-      | exact strings _
-      | exact releases _
-      | exact partialApplications _
-      | exact scalarBoxes _
-      | exact float_strict _
-      | exact float_available _
-      | exact string_strict _
-      | exact string_available _
-      | exact name_available _
-      | exact hash_available _
-      | exact byteArrays _
-      | exact byteArrays_trusted _
-      | exact cacheSets _
-    | post
+  cases e : isTailCallStep step with
+  | false => exact Post.imp (step_track (W := fun _ => False) e (fun _ h => h.elim) m) Track.stay
+  | true =>
+    cases step <;> first | (simp only [isTailCallStep, Bool.false_eq_true] at e; done) | skip
+    all_goals
+      unfold applyStep
+      post
       all_goals exact tailCalls (FirTalos.Binary.CompiledAbi.mapError_ok ‹_›)
 theorem steps : ∀ (xs : List ResidentLinker.Step) (m : Fir.Wasm.Module),
     Post (fun out => Stay m.functions out.functions) (applySteps false xs m)
@@ -1191,6 +1595,13 @@ theorem steps : ∀ (xs : List ResidentLinker.Step) (m : Fir.Wasm.Module),
   | s :: xs, m => by
     rw [applySteps]
     exact .bind _ (step s m) fun a g => fun out e => g.trans (steps xs a out e)
+theorem steps_track : ∀ (xs : List ResidentLinker.Step) (_ : ∀ s ∈ xs, isTailCallStep s = false ∧ Spares W (touches s)) (m : Fir.Wasm.Module),
+    Post (fun out => Track W m.functions out.functions) (applySteps false xs m)
+  | [], _, m => by rw [applySteps]; exact .pure (.refl _)
+  | s :: xs, all, m => by
+    rw [applySteps]
+    have one := all s (by simp)
+    exact .bind _ (step_track one.1 one.2 m) fun a g => fun out e => g.trans (steps_track xs (fun s mem => all s (by simp [mem])) a out e)
 end
 
 /-! ## A plan -/
@@ -1221,7 +1632,7 @@ theorem subst_fixed {c : Code} (calls : ∀ n, P n → c (.declaration n) = [.ca
     · intros; rw [substOne]
     · intro i a b d e; cases i <;> first
         | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _)) | (exact absurd rfl (d _ _)) | (exact absurd rfl (e _ _))
-        | (rw [substOne] <;> simp)) (fun n h => by rw [substOne]; exact calls n h) p ok
+        | (rw [substOne] <;> simp)) (fun n h => by rw [substOne]; exact calls n h) (W := fun _ => False) (fun _ h => h.elim) p ok
 
 theorem sites_outside (steps : Array ResidentLinker.Step) (m : Fir.Wasm.Module) : Outside (availableCallSiteRewrites steps m) := by
   intro x mem
