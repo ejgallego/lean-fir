@@ -783,6 +783,55 @@ theorem planned_invariant {I : List ResidentLinker.Step → Fir.Wasm.Module → 
       · exact known t mem
       · simpa using plain
 
+/-- An invariant of the modules that the linker really makes. No probe of a plan has to keep it. Of the steps that run on the
+whole module, only the one for the caches is no tail step. -/
+structure RunInvariant (R : List ResidentLinker.Step → Fir.Wasm.Module → Prop) : Prop where
+  cache : ∀ {ss m out}, R (.cacheSets :: ss) m → applyStep false .cacheSets m = .ok out → R ss out
+  tails : ∀ {s ss m} n, isTailCallStep s = true → R (s :: ss) m → R ss (helperTailCalls n m)
+  plan : ∀ {xs : Array ResidentLinker.Step} {ss m out},
+    (∀ s ∈ xs, isTailCallStep s = false) → R (xs.toList ++ ss) m →
+    applyPersistentPlan xs m = .ok out → R ss out
+
+theorem RunInvariant.any : RunInvariant (fun _ _ => True) where
+  cache _ _ := trivial
+  tails _ _ _ := trivial
+  plan _ _ _ := trivial
+
+theorem PlanInvariant.run {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop} (inv : PlanInvariant I) : RunInvariant I where
+  cache := inv.step rfl
+  tails := inv.tails
+  plan := inv.plan
+
+/-- The invariant holds at the end of the steps. -/
+theorem planned_run {R : List ResidentLinker.Step → Fir.Wasm.Module → Prop} (inv : RunInvariant R) (n : Nat) (steps_ : List ResidentLinker.Step) :
+    ∀ (pending : Array ResidentLinker.Step), (∀ s ∈ pending, isTailCallStep s = false) → ∀ (m out : Fir.Wasm.Module), R (pending.toList ++ steps_) m →
+      applyStepsPlanned n steps_ pending m = .ok out → R [] out := by
+  induction steps_ with
+  | nil =>
+    intro pending plain m out ready ok
+    rw [applyStepsPlanned] at ok
+    exact inv.plan plain ready ok
+  | cons s xs ih =>
+    intro pending known m out ready ok
+    have left := fun a ok => inv.plan (xs := pending) (out := a) known ready ok
+    rw [applyStepsPlanned] at ok
+    split at ok
+    · obtain ⟨a, first, run⟩ := bind_ok ok
+      exact ih #[] (by simp) _ _ (inv.tails n (by assumption) (left a first)) run
+    next plain =>
+    split at ok
+    next whole =>
+      obtain ⟨a, first, more⟩ := bind_ok ok
+      obtain ⟨b, second, run⟩ := bind_ok more
+      have is : s = .cacheSets := by
+        cases s <;> first | rfl | (simp [requiresMaterializedBodies, isTailCallStep] at whole plain; done)
+      subst is
+      exact ih #[] (by simp) _ _ (inv.cache (left a first) second) run
+    · refine ih _ (fun t mem => ?_) _ _ (by simpa using ready) ok
+      rcases Array.mem_push.mp mem with mem | rfl
+      · exact known t mem
+      · simpa using plain
+
 theorem planned_stage {G : Maker} {D : RuntimeOp → Prop} (own : Caches G D) (n : Nat) (steps_ : List ResidentLinker.Step) :
     (∀ s ∈ steps_, s ≠ .cacheSets → Known G D s) → ∀ (pending : Array ResidentLinker.Step), (∀ s ∈ pending, isTailCallStep s = false ∧ Known G D s) →
       ∀ (m out : Fir.Wasm.Module), applyStepsPlanned n steps_ pending m = .ok out → ∃ c, Stage G D n m.functions out.functions c := by
@@ -806,7 +855,7 @@ def Resolved (G : Maker) (D : RuntimeOp → Prop) (out : Fir.Wasm.Module) (c : C
 /-- What the linker does behind its steps: it can prune, and it reserves the range of the report. -/
 def Ends (x out : Fir.Wasm.Module) (d : ResidentPanicReport.Descriptor) (ρ : Nat → Nat) : Prop :=
   ∃ l, ResidentPanicReport.reserveRange d (ResidentPanicReport.installBounds d l) = .ok out ∧ Moves x l ρ ∧
-    (FirTalos.Linker.Full x → FirTalos.Linker.Full l → FirTalos.Linker.Places x l ρ)
+    FirTalos.Linker.Places x l ρ
 
 section
 open private markPersistentName markPersistentFunction from Fir.Wasm.Emit.ResidentCache
@@ -820,22 +869,22 @@ def MarkerResolved (out : Fir.Wasm.Module) (c : Code) : Prop := ∀ op, keepsObj
 theorem marker_free : Free markPersistentName :=
   Under.free (pre := "fir_mark_persistent") (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
-/-- `link_code_ends`, and the marker when the cache operation of an object is replaced. -/
-theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
-    (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m)
+/-- `link_code_marked` with a second invariant, which only the modules that the linker really makes have to keep. -/
+theorem link_code_run {I R : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+    (inv : PlanInvariant I) (run : RunInvariant R) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m)
     (named : ∀ op p f, D op → G op p f → Free f.name)
     {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
     {d : ResidentPanicReport.Descriptor} (planned : policy.validateEachStep = false) (known : ∀ s ∈ policy.steps, s ≠ .cacheSets → KnownUnder I G D s)
     (start : ∀ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) →
       Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s →
-      I policy.steps.toList s)
+      I policy.steps.toList s ∧ R policy.steps.toList s)
     (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
     ∃ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) ∧
       Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
       ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
         c (.declaration f.name) = [.call (.declaration f.name)] ∧
         ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved G D out c ρ ∧
-        (∃ x, I [] x ∧ Ends x out d ρ) ∧ MarkerResolved out c := by
+        (∃ x, I [] x ∧ R [] x ∧ Ends x out d ρ) ∧ MarkerResolved out c := by
   have whole := FirTalos.Binary.ClosureTables.link planned ok
   unfold ResidentPanicReport.link at ok
   obtain ⟨⟨p, d'⟩, first, ok⟩ := bind_ok ok
@@ -851,7 +900,7 @@ theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → P
     | error => intro h; cases h
     | ok => intro h; cases h; rfl
   obtain ⟨s, x, front, steps, ending⟩ := linkModule_runs (by exact planned) linked
-  obtain ⟨c, stage, marked⟩ := planned_stage_marked inv own _ _ (fun s mem => known s (by simpa using mem)) #[] (by simp) _ _ (start p s first front) steps
+  obtain ⟨c, stage, marked⟩ := planned_stage_marked inv own _ _ (fun s mem => known s (by simpa using mem)) #[] (by simp) _ _ (start p s first front).1 steps
   have tables : s.closureDescriptors = out.closureDescriptors := by
     have one := FirTalos.Binary.ClosureTables.plannedSteps _ _ #[] s x steps
     have two : FirTalos.Binary.ClosureTables.tables l = FirTalos.Binary.ClosureTables.tables x := by
@@ -861,7 +910,8 @@ theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → P
     have three := FirTalos.Binary.ClosureTables.linkModule (by exact planned) linked
     have four := FirTalos.Binary.ClosureTables.installFunctions first
     exact congrArg Prod.snd ((one.symm.trans two.symm).trans ((three.trans four).trans whole.symm))
-  have held := planned_invariant inv _ _ #[] (by simp) _ _ (start p s first front) steps
+  have held := planned_invariant inv _ _ #[] (by simp) _ _ (start p s first front).1 steps
+  have real := planned_run run _ _ #[] (by simp) _ _ (start p s first front).2 steps
   obtain ⟨ρ, moves, places⟩ := FirTalos.Linker.last_places ending
   have shape := shape_moves stage.keeps moves
   have back : ∀ {n : Name}, Free n → (∃ g ∈ out.functions, g.name = n) → ∃ g ∈ l.functions, g.name = n := by
@@ -872,7 +922,7 @@ theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → P
     · exact ⟨k, memK, eq'.trans (eq.trans same)⟩
   have forth : ∀ {g : Function}, Free g.name → g ∈ l.functions → g ∈ out.functions := fun free mem =>
     reserveRange_keeps last (installBounds_keeps _ _ mem free) free.1
-  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_, ⟨_, held, l, last, moves, places⟩,
+  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_, ⟨_, held, real, l, last, moves, places⟩,
     fun op object => ?_⟩
   · obtain ⟨g, at_, placed⟩ := (shape f mem free.1).2 (back free there)
     exact ⟨g, forth (placed.name ▸ free) at_, placed⟩
@@ -893,6 +943,26 @@ theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → P
       have at_ := moves g mem ⟨h, memH, eq.trans name.symm⟩
       rw [ship.still (marker_still made) ρ] at at_
       exact ⟨f, g, by rw [← tables]; exact made, forth (by rw [name]; exact marker_free) at_, ship⟩
+
+/-- `link_code_ends`, and the marker when the cache operation of an object is replaced. -/
+theorem link_code_marked {I : List ResidentLinker.Step → Fir.Wasm.Module → Prop}
+    (inv : PlanInvariant I) {G : Maker} {D : RuntimeOp → Prop} (own : ∀ {ss} m, I (.cacheSets :: ss) m → CachesAt G D m)
+    (named : ∀ op p f, D op → G op p f → Free f.name)
+    {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
+    {d : ResidentPanicReport.Descriptor} (planned : policy.validateEachStep = false) (known : ∀ s ∈ policy.steps, s ≠ .cacheSets → KnownUnder I G D s)
+    (start : ∀ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) →
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s →
+      I policy.steps.toList s)
+    (ok : ResidentPanicReport.link config policy m = .ok (out, d)) :
+    ∃ p s, ResidentPanicReport.installFunctions config m = .ok (p, d) ∧
+      Front { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } p s ∧
+      ∃ (c : Code) (ρ : Nat → Nat), (∀ f ∈ s.functions, Free f.name →
+        c (.declaration f.name) = [.call (.declaration f.name)] ∧
+        ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Placed c ρ f g)) ∧ Resolved G D out c ρ ∧
+        (∃ x, I [] x ∧ Ends x out d ρ) ∧ MarkerResolved out c := by
+  obtain ⟨p, s, first, front, c, ρ, shape, resolved, ⟨x, held, _, ends⟩, marker⟩ :=
+    link_code_run inv RunInvariant.any own named planned known (fun p s first front => ⟨start p s first front, trivial⟩) ok
+  exact ⟨p, s, first, front, c, ρ, shape, resolved, ⟨x, held, ends⟩, marker⟩
 end
 
 /-- `link_shape`, and which code it is. The invariant holds before the last part of the linker, and `Ends` says what that does. -/

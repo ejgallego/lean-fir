@@ -13,18 +13,19 @@ open Lean Fir.Wasm.Emit
 open private remapGlobalIndex from Fir.Wasm.Emit.ResidentDeadCode
 open FirTalos.Binary.CompiledAbi (mapM_at)
 
-/-- `ρ` gives the globals of `m` their places in `n`. -/
+/-- `ρ` gives the globals of `m` their places in `n`. The linker counts two slots for each constant
+(`Module.cacheGlobalCount`), also in a module between its steps, where a constant can be without a declaration. -/
 structure Places (m n : Fir.Wasm.Module) (ρ : Nat → Nat) : Prop where
   /-- The globals of the runtime keep their order behind the slots. -/
-  runtime : ∀ i, m.cacheGlobalKinds.size ≤ i → ρ i = n.cacheGlobalKinds.size + (i - m.cacheGlobalKinds.size)
+  runtime : ∀ i, m.cacheGlobalCount ≤ i → ρ i = n.cacheGlobalCount + (i - m.cacheGlobalCount)
   /-- A slot that is there belongs to the same constant. -/
-  slot : ∀ i, i < m.cacheGlobalKinds.size → ρ i < n.cacheGlobalKinds.size + n.globals.size →
+  slot : ∀ i, i < m.cacheGlobalCount → ρ i < n.cacheGlobalKinds.size + n.globals.size →
     ∃ (k : Nat) (name : Name), m.initializers[i / 2]? = some name ∧ n.initializers[k]? = some name ∧ ρ i = 2 * k + i % 2
 
-theorem Places.refl (m : Fir.Wasm.Module) (pairs : m.cacheGlobalKinds.size = 2 * m.initializers.size) : Places m m id where
+theorem Places.refl (m : Fir.Wasm.Module) : Places m m id where
   runtime i le := by simp only [id]; omega
   slot i lt _ := by
-    have half : i / 2 < m.initializers.size := by omega
+    have half : i / 2 < m.initializers.size := by unfold Fir.Wasm.Module.cacheGlobalCount at lt; omega
     exact ⟨i / 2, _, Array.getElem?_eq_getElem half, Array.getElem?_eq_getElem half, by simp only [id]; omega⟩
 
 /-- Every constant has a declaration with a result. Validation asks for it. -/
@@ -106,25 +107,22 @@ theorem prune_table {m n : Fir.Wasm.Module} {exports : Array Name}
 
 /-- Pruning drops functions and constants that nothing reaches, and every global that is left has its place. -/
 theorem prune_ends {m n : Fir.Wasm.Module} {exports : Array Name}
-    (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ (Full m → Full n → Places m n ρ) := by
+    (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ := by
   obtain ⟨live, names, at_, old, new, pruned, each⟩ := prune_table ok
-  refine ⟨live, _, pruned, fun full full' => ?_⟩
-  have size : new = n.cacheGlobalKinds.size := (each 0).2.2.2.trans full'.pairs.symm
-  have before : old = m.cacheGlobalKinds.size := (each 0).2.2.1.trans full.pairs.symm
+  obtain ⟨before, size⟩ := (each 0).2.2
   subst size before
-  exact ⟨fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
+  exact ⟨live, _, pruned, fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
 
-theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (full : Full m) (full' : Full n)
+theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (_ : Full m) (_ : Full n)
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ :=
-  let ⟨live, ρ, pruned, places⟩ := prune_ends ok
-  ⟨live, ρ, pruned, places full full'⟩
+  prune_ends ok
 
 /-- `last_moves`, and where the globals are. -/
 theorem last_places {x out : Fir.Wasm.Module}
     (last : x = out ∨ ∃ exports, ResidentDeadCode.pruneToExports x exports false = .ok out) :
-    ∃ ρ, Moves x out ρ ∧ (Full x → Full out → Places x out ρ) := by
+    ∃ ρ, Moves x out ρ ∧ Places x out ρ := by
   rcases last with rfl | ⟨exports, pruned⟩
-  · exact ⟨id, fun f mem _ => by rw [regl_id]; exact mem, fun full _ => .refl _ full.pairs⟩
+  · exact ⟨id, fun f mem _ => by rw [regl_id]; exact mem, .refl _⟩
   · obtain ⟨live, ρ, P, places⟩ := prune_ends pruned
     refine ⟨ρ, fun f mem there => ?_, places⟩
     have alive : live f.name = true := by

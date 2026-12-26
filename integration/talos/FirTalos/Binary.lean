@@ -24,6 +24,7 @@ import FirTalos.Binary.DecrementPlaced
 import FirTalos.Binary.IncrementPlaced
 import FirTalos.Binary.CachePlaced
 import FirTalos.Binary.OperationHit
+import FirTalos.Binary.FrontierSlots
 import FirTalos.Binary.IncrementInstalled
 import FirTalos.Binary.CacheInstalled
 import FirTalos.Binary.HostedCache
