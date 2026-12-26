@@ -125,3 +125,5 @@ import FirTalos.Binary.StringReadContract
 import FirTalos.Binary.StringReadContractAll
 import FirTalos.Binary.LinkerNatDecision
 import FirTalos.Binary.NatDecisionContract
+import FirTalos.Binary.LinkerFixedWidthNat
+import FirTalos.Binary.FixedWidthNatContract
