@@ -33,8 +33,10 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
 set_option maxHeartbeats 1200000 in
 /-- A routed binary cannot exhaust while its warm hosted entry runs within the
 headroom bound. The initial instance may contain cache values, and supported
-external calls preserve the fixed concrete handler's cursor bound. -/
-theorem external_headroom_constants {Ext : Name → Prop}
+external calls preserve the fixed concrete handler's cursor bound. The public
+oracle supplies the small-run witness. The intermediate host may use a
+stricter oracle on the same related calls. -/
+theorem external_headroom_constants {Ext : Name → Prop} (publicTarget : TargetOracle)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -61,15 +63,15 @@ theorem external_headroom_constants {Ext : Name → Prop}
     (∀ input init, legal artifact.abi input → starts input init →
       (∃ base : Nat, base + floorBytes < wordModulus ∧
         init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHeapRel art) other tgt →
-      Frugal mod (binaryHeapRel art) other tgt →
+      ∀ prims other, Hosts mod prims (binaryHeapRel art) other publicTarget →
+      Frugal mod (binaryHeapRel art) other publicTarget →
       SmallRun mod other entry input → SmallRun mod src entry input) →
     (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
       ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
       PinnedRoomOperationsWarmAt R art h.artifact code ρ rows hosts tgt init (binarySlots art)) →
     NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
-      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) := by
+      (binaryModel.FitsHeadroom art publicTarget mod entry) (binaryModel.Behaves publicTarget) := by
   intro art legal starts noFail transfer ops input init valid start room tr w ev behavior
   obtain ⟨out, run, matchOut⟩ := behavior
   cases out <;> cases matchOut
