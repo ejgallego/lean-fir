@@ -25,6 +25,22 @@ def ExternalDecl (m : Spec.Module) (n : Name) : Prop :=
 
 end FirTalos.Binary.ExternalSlots
 
+namespace FirTalos.Binary.ExternalWords
+
+open Lean Fir.LeanIR Fir.Compiler.Contract FirTalos.Binary.ExternalSlots
+
+/-- Every name in the word interface has at least two components. Neither
+the validated front nor the helper installers can define one of them. -/
+theorem WordDeclarations.absent {mod : Spec.Module} {entries : Array Name} {art : BinaryArtifact}
+    (typed : WordDeclarations mod) (compiled : compileBinaryArtifact mod.program entries = .ok art) :
+    ∀ n, ExternalDecl mod n → ∀ f ∈ art.linked.functions, f.name ≠ n := by
+  rintro n ⟨d, found, attr, ext⟩
+  obtain ⟨_, _, _, row, _⟩ := typed n d found attr ext
+  exact ExternalNames.hierarchical_absent (m := mod) compiled
+    (ExternalNames.closed_steps _ _) found ext row.not_flat
+
+end FirTalos.Binary.ExternalWords
+
 namespace FirTalos.Linking
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
@@ -79,16 +95,11 @@ theorem binaryMeetsContract_regular_or_ground_words
     have ordinary := (typed _ d found attr ext).1
     change Spec.isPanicCore `panicCore attr = false at ordinary
     contradiction
-  have absent : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.linked.functions, f.name ≠ n := by
-    rintro n ⟨d, found, attr, ext⟩
-    obtain ⟨_, _, _, row, _⟩ := typed n d found attr ext
-    exact Binary.ExternalNames.hierarchical_absent (m := mod) compiled
-      (Binary.ExternalNames.closed_steps _ _) found ext row.not_flat
   exact binaryMeetsContract_regular_or_ground_of_transfer (Ext := ExternalDecl mod)
     artifact h accepted empty kind privateImports admissible agrees
     (fun _ d found attr external => ⟨d, found, attr, external⟩)
     nonallocating imports noPanic fresh
-    (mixed_of_installs compiled facts absent unchanged steps)
+    (mixed_of_installs compiled facts (typed.absent compiled) unchanged steps)
     (fun input _ => typed.handled accepted src input)
     (typed.transfer accepted privateImports admissible agrees)
 
