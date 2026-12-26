@@ -27,6 +27,7 @@ import FirTalos.Binary.IncrementInstalled
 import FirTalos.Binary.CacheInstalled
 import FirTalos.Binary.HostedCache
 import FirTalos.Binary.HostedSized
+import FirTalos.Binary.CacheShips
 import FirTalos.Binary.LinkerTable
 import FirTalos.Binary.LinkerCall
 import FirTalos.Binary.LinkerIncrement
