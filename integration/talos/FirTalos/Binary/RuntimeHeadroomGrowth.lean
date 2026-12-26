@@ -338,7 +338,8 @@ private theorem reusingRuntimeHostCursorGrow
     exact partialApplyReuse_cursor_mono returned
   case closureProj function arity fixed index result =>
     split at selected <;> cases selected
-    exact hostCursorGrow_closureProjFn function arity fixed index result
+    intro _ _ _ _ returned
+    exact closureProjReuse_cursor returned
   case box scalar result =>
     cases kind : boxedScalarKind? scalar <;> simp [kind] at selected
     cases selected
@@ -357,7 +358,9 @@ private theorem reusingRuntimeHostCursorGrow
     exact allocCtorReuse_cursor_mono returned
   case objectProj => exact hostCursorGrow_objectProjFn _
   case usizeProj => exact hostCursorGrow_usizeProjFn _
-  case closureMatches => exact hostCursorGrow_closureMatchesFn _ _ _
+  case closureMatches =>
+    intro _ _ _ _ returned
+    exact closureMatchesReuse_cursor returned
   case reset =>
     intro _ _ _ _ returned
     exact resetStep_cursor_mono returned

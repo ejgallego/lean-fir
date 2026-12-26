@@ -166,4 +166,54 @@ theorem hostCursorGrow_closureMatchesFn (function : Lean.Name) (arity fixed : Na
   · rename_i taken
     exact (takeClosureApplication_cursor taken).symm.le
 
+/-! ## The two operations of a closure application with reuse -/
+
+theorem beginApplicationIn_cursor {state state' : MemoryState} {blocks blocks' : ReleasedBlockIndex}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable} {object : Word32}
+    {application : ClosureApplication} {remaining : Nat}
+    (ran : beginApplicationIn (state, blocks) dispatch descriptors object = .ok ((state', blocks'), application, remaining)) :
+    state'.heapCursor = state.heapCursor := by
+  unfold beginApplicationIn at ran
+  simp only [bind, Except.bind, pure, Except.pure] at ran
+  split at ran
+  · cases ran
+  split at ran
+  · cases ran
+  next taken =>
+  repeat' split at ran
+  all_goals cases ran
+  · exact takeClosureApplication_cursor taken
+  · exact takeClosureApplication_cursor taken
+  · next wrote => exact writeLiveHeader_cursor wrote
+
+theorem finishApplicationIn_cursor {state state' : MemoryState} {blocks blocks' : ReleasedBlockIndex} {object : Word32}
+    (ran : finishApplicationIn (state, blocks) object = .ok (state', blocks')) : state'.heapCursor = state.heapCursor := by
+  unfold finishApplicationIn at ran
+  simp only [bind, Except.bind, pure, Except.pure] at ran
+  repeat' split at ran
+  · cases ran
+  · cases ran; rfl
+  · exact deleteIn_cursor ran
+
+theorem closureMatchesReuse_cursor {function : Lean.Name} {arity fixed : Nat} {store after : Wasm.Store Host}
+    {args values : List Wasm.Value} (returned : closureMatchesReuse function arity fixed store args = .Return values after) :
+    store.host.runtime.heap.heapCursor ≤ after.host.runtime.heap.heapCursor := by
+  unfold closureMatchesReuse at returned
+  dsimp only at returned
+  repeat' split at returned
+  all_goals cases returned
+  · exact Nat.le_refl _
+  · next begun => exact (beginApplicationIn_cursor begun).symm.le
+
+theorem closureProjReuse_cursor {function : Lean.Name} {arity fixed index : Nat} {kind : AbiKind}
+    {store after : Wasm.Store Host} {args values : List Wasm.Value}
+    (returned : closureProjReuse function arity fixed index kind store args = .Return values after) :
+    store.host.runtime.heap.heapCursor ≤ after.host.runtime.heap.heapCursor := by
+  unfold closureProjReuse at returned
+  dsimp only at returned
+  repeat' split at returned
+  all_goals cases returned
+  · next finished => exact (finishApplicationIn_cursor finished).symm.le
+  · exact Nat.le_refl _
+
 end FirTalos.Linking.Headroom

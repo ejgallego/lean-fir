@@ -1,4 +1,5 @@
 import FirTalos.HostedTrace
+import FirTalos.ClosureReuseLaws
 
 /-! # Observation laws for the concrete runtime host table
 
@@ -618,6 +619,14 @@ theorem reuseStep_return_law {operation : RuntimeOp} {invoke : Wasm.Store Host â
     repeat' split at returned
     all_goals cases returned
     all_goals exact StoreObservationLaw.of_same rfl rfl
+  case h_8 =>
+    cases selected
+    have same := closureMatchesReuse_return returned
+    exact StoreObservationLaw.of_same same.trace same.world
+  case h_9 =>
+    cases selected
+    have same := closureProjReuse_return returned
+    exact StoreObservationLaw.of_same same.trace same.world
   all_goals
     cases selected
     try simp only [naturalLiteralReuse, stringLiteralReuse, allocCtorReuse, partialApplyReuse, decrementReuse,

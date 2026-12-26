@@ -1884,6 +1884,13 @@ private theorem runtimeHostResultsExactIn (reuse : FirTalos.Concrete.Hosting) :
           · -- deleteReuse
             simp only [FirTalos.Concrete.hostFn?, Option.some.injEq] at baseSelected
             subst baseSelected; simp [deleteFn]
+          · -- closureMatchesReuse
+            simp only [FirTalos.Concrete.hostFn?, Option.some.injEq] at baseSelected
+            subst baseSelected; simp [closureMatchesFn, (closureMatchesReuse_return hRet).arity]
+          · -- closureProjReuse
+            simp only [FirTalos.Concrete.hostFn?, Option.ite_none_right_eq_some, Option.some.injEq] at baseSelected
+            obtain ⟨_, rfl⟩ := baseSelected
+            simp [closureProjFn, (closureProjReuse_return hRet).arity]
 
 private theorem runtimeHost_results_len_eq {reuse : FirTalos.Concrete.Hosting}
     {op : RuntimeOp} {fn : Wasm.HostFn Host}

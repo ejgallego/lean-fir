@@ -192,6 +192,12 @@ private theorem reuseStep_trap_law
     repeat' split at hTrap
     all_goals cases hTrap
     all_goals rfl
+  case h_8 =>
+    cases selected
+    exact closureMatchesReuse_trap hTrap
+  case h_9 =>
+    cases selected
+    exact closureProjReuse_trap hTrap
   all_goals cases selected
   all_goals simp only [naturalLiteralReuse, stringLiteralReuse, allocCtorReuse, partialApplyReuse,
     decrementReuse, deleteReuse, allocStep, releaseStep] at hTrap

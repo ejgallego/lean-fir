@@ -964,8 +964,12 @@ theorem reuseStep_arity {op : RuntimeOp} {invoke : Wasm.Store Host → List Wasm
   | scalarProj width offset result => simp [reuseStep?] at hStep
   | cacheSet declaration value => simp [reuseStep?] at hStep
   | closureApply args result => simp [reuseStep?] at hStep
-  | closureMatches function arity fixed => simp [reuseStep?] at hStep
-  | closureProj function arity fixed index result => simp [reuseStep?] at hStep
+  | closureMatches function arity fixed =>
+      cases hStep
+      simp [RuntimeOp.signature, (closureMatchesReuse_return ret).arity]
+  | closureProj function arity fixed index result =>
+      cases hStep
+      simp [RuntimeOp.signature, (closureProjReuse_return ret).arity]
   | reset objectFields => simp [reuseStep?] at hStep
   | reuse info updateHeader fields result => simp [reuseStep?] at hStep
   | unbox scalar => simp [reuseStep?] at hStep

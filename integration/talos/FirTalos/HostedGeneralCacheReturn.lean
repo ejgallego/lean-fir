@@ -2456,7 +2456,7 @@ private theorem clearFailure_of_none (store : Wasm.Store Host)
     ⟨globals, globalIds, functionIds, mem, extraMems, memoryCaps, memoryIds,
       dataSegments, tables, tableIds, elementSegments, elementValues, tagIds,
       exns, gcHeap, host⟩
-  rcases host with ⟨rt, cd, cdesc, capp, ext, fail⟩
+  rcases host with ⟨rt, cd, cdesc, capp, pending, ext, fail⟩
   simp only at hNone; subst fail; rfl
 
 private theorem persistAt_error_eq_invalid (d : Nat) (h : Spec.Heap .bits32)

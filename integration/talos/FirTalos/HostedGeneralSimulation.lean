@@ -4330,6 +4330,10 @@ private theorem hostFnIn?_noFailure {reuse : FirTalos.Concrete.Hosting} {op : Ru
             decrementReuse, deleteReuse] at ran
           repeat' split at ran
           all_goals first
+            | exact (closureMatchesReuse_return ran).marker
+            | exact (closureProjReuse_return ran).marker
+            | exact congrArg (·.trace) (closureMatchesReuse_trap ran)
+            | exact congrArg (·.trace) (closureProjReuse_trap ran)
             | exact allocStep_noFailure.1 ran
             | exact releaseStep_noFailure.1 ran
             | exact (allocStep_noFailure.2 ran).trans rfl

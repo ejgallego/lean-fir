@@ -9,8 +9,8 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
 `CallGuard.strict.wrap`, covering:
 
 1. **Positive pointwise `HostedStoreRel` transport theorems** (Sections 1–3):
-   - `ClosureFine` / `ClosureJustified`: the `Hosting.Fine` clause (now part of
-     `Hosting.Fine`, see `closureJustified_iff`)
+   - `ClosureFine` / `ClosureJustified`: the part of the `Hosting.Fine` clause (see
+     `closureJustified_of_justified`) that these theorems use,
      requiring a live source closure in a `MemRel`-related heap with matching
      dispatch/descriptor tables, plus `liveClosure_mirrors` transporting
      `readClosureMetadata` across `StoreView` / `Mirrors`.
@@ -40,9 +40,12 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
      transport proving `¬ HostedExhausted a'` for any trapped `.closureMatches`
      call under `CallGuard.strict.wrap`.
 
+   These theorems speak of `closureMatchesFn`, the function of the host that
+   allocates at the frontier. The reusing host runs `closureMatchesReuse`.
+
 2. **Exact formal obstructions on `bc9f93538`** (Section 4), proving why
-   unconditional `Operation` for `.closureMatches` on `HostedStoreRel` under
-   `CallGuard.strict.wrap` failed without four specific fixes, of which the first is made:
+   unconditional `Operation` for `closureMatchesFn` on `HostedStoreRel` under
+   `CallGuard.strict.wrap` failed:
    - **Obstruction 1, closed (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`):**
      `Hosting.Fine` was `True` on `.closureMatches`, so `CallGuard.strict`
      accepted a call pointing at the free-list link word of a released block
@@ -56,18 +59,12 @@ Analyzes `.closureMatches fn arity fixed` on `HostedStoreRel` under
      on a live persistent matching closure with `b.globals[objGlobal]? = some (.i32 1)`,
      the host returns `1` while emitted `takeClosureApplicationFunction` traps.
    - **Obstruction 3 (`hostedStoreRel_closureMatches_exclusive_post_memory_diverges`):**
-     On a matched exclusive closure with `projectedCaptureCount > 0`, the host
+     On a matched exclusive closure with `projectedCaptureCount > 0`, `closureMatchesFn`
      immediately deletes the closure (`ObjectKind.freed`) whereas emitted
      `beginClosureApplication` leaves `ObjectKind.closure` with `refCount := 0`
      (deferring deletion to the final `closureProj`), breaking `HostedStoreRel`
-     (`Mirrors`) mid-prefix.
-   - **Obstruction 4 (`hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges`):**
-     On a matched exclusive closure with `projectedCaptureCount = 0` and
-     `fixed ≥ 1` (`allocationBytes ≥ 40 ≥ leastReusable`), `reuseStep? (.closureMatches ..) = none`
-     leaves `a'.host.runtime.heap.released` unchanged while emitted
-     `beginClosureApplication` (`recycle = true`) pushes the block onto the
-     Wasm free list, breaking `HostedStoreRel.store.lists` (`FreeLists`,
-     confirming `FIR-BUG-wasm-none-closure-application-recycle-mismatch`).
+     (`Mirrors`) mid-prefix. `closureMatchesReuse` defers it in the same way, and it
+     also lists the block of a closure that is released at the match.
 
 3. **Concrete non-vacuity witness** (Section 5):
    - `closureMatches_hostedStoreRel_persistent_match_nonvacuous`: constructs
@@ -110,9 +107,9 @@ open private closureHeader_facts closureMetadata_facts wp_weaken wp_closureHeapB
 
 /-! ## 1. Missing `Hosting.Fine` / `HostedStoreRel` invariants and live-closure transport -/
 
-/-- The clause of `Hosting.Fine` for `.closureMatches fn arity fixed`, as this file first stated it:
+/-- The part of the clause of `Hosting.Fine` for `.closureMatches fn arity fixed` that this file uses:
 the argument is a live heap closure in the related source heap, and the host
-tables agree with `tables`. `closureJustified_iff` relates it to `Hosting.Fine`. -/
+tables agree with `tables`. `closureJustified_of_justified` relates it to `Hosting.Fine`. -/
 def ClosureFine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap)
     (store : Store Host) (args : List Value) : Prop :=
   store.host.closureDispatch = tables.dispatch ∧
@@ -130,14 +127,12 @@ def ClosureJustified (store : Store Host) (args : List Value) : Prop :=
     MemRel true tables h store.host.runtime.heap am ∧
     ClosureFine tables h am store args
 
-/-- `Hosting.Fine` now has this clause, so the two notions of a justified test agree. -/
-theorem closureJustified_iff {store : Store Host} {args : List Value} {fn : Lean.Name} {arity fixed : Nat} :
-    Justified (.closureMatches fn arity fixed) store args ↔ ClosureJustified store args := by
-  constructor
-  · rintro ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape⟩
-    exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
-  · rintro ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
-    exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape⟩
+/-- A justified test satisfies this clause. `Hosting.Fine` asks for more: no projection may be pending, and the source
+must be able to take the captures. -/
+theorem closureJustified_of_justified {store : Store Host} {args : List Value} {fn : Lean.Name} {arity fixed : Nat}
+    (ok : Justified (.closureMatches fn arity fixed) store args) : ClosureJustified store args := by
+  obtain ⟨tables, h, am, rel, _, dispatch, descriptors, w, l, c, f, n, captures, eq, val, live, shape, _⟩ := ok
+  exact ⟨tables, h, am, rel, dispatch, descriptors, w, l, c, eq, val, live, f, n, captures, shape⟩
 
 /-- A test that returns under the strict guard had a live source closure behind its argument. This gives the premise
 `live` of the transport theorems below from the call itself. -/
@@ -145,7 +140,7 @@ theorem closureJustified_of_strict_return {fn : Lean.Name} {arity fixed : Nat} {
     {a a' : Store Host} {args vs : List Value}
     (ran : (CallGuard.strict.wrap (.closureMatches fn arity fixed) f).invoke a args = .Return vs a') :
     ClosureJustified a args :=
-  closureJustified_iff.mp (strict_return ran).1
+  closureJustified_of_justified (strict_return ran).1
 
 /-- Exact missing closure-application globals invariant needed on `HostedStoreRel`
 for `takeClosureApplicationFunction` to succeed without trapping or clobbering
@@ -2201,7 +2196,7 @@ theorem hostedStoreRel_closureMatches_unjustified_mismatch_rejected :
       decide_eq_true (by simp only [UInt32.toNat_ofNat]; omega)]
     rfl
   have hNot : ¬ Justified (.closureMatches `f 2 1) a [.i32 66600] := by
-    rintro ⟨tables, h, am, ⟨_, free⟩, _, _, w, l, c, _, _, _, eq, val, live, _⟩
+    rintro ⟨tables, h, am, ⟨_, free⟩, _, _, _, w, l, c, _, _, _, eq, val, live, _⟩
     obtain ⟨cell, alive⟩ := Spec.live_ok live
     have mapped : am l = some w := by
       cases val with
@@ -2621,232 +2616,6 @@ theorem hostedStoreRel_closureMatches_exclusive_post_memory_diverges
               have hWasmFreed := hResT.readUInt32_eq_read32 hInT
               rw [hTRead, UInt32.ofNat_toNat, hB'Closure, Except.ok.injEq] at hWasmFreed
               exact absurd hWasmFreed (by decide)
-
-/-- **Obstruction 4 (free-list divergence for exclusive closures with
-`projectedCaptureCount = 0` and `fixed ≥ 1`):**
-Because `reuseStep? (.closureMatches fn arity fixed) = none`, the reusing host
-leaves `a'.host.runtime.heap.released = a.host.runtime.heap.released` (so if
-`released = []`, it stays `[]`), whereas emitted `beginClosureApplication` with
-`recycle = true` pushes the freed block (`allocationBytes ≥ 40 ≥ leastReusable`)
-onto the Wasm free list (`b'.mem.read32 (entryAt (slot allocationBytes)) = bits ≠ 0`),
-directly falsifying `HostedStoreRel.store.lists` (`FreeLists`). -/
-theorem hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges
-    {n : Wasm.Module} {T : Table} {start g world0 : Nat}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
-    {a a' : Store Host} {b' : Store Unit}
-    {fn : Lean.Name} {arity fixed : Nat} {bits : UInt32} {allocBytes : Nat}
-    (hEmptyRel : a.host.runtime.heap.released = [])
-    (hRet : (reusingFn? (.closureMatches fn arity fixed)).bind
-      (fun hf => some (hf.invoke a [.i32 bits])) = some (.Return [.i32 1] a'))
-    (hRecycled : b'.mem.read32 (entryAt (slot allocBytes)) = bits)
-    (hNonzero : bits ≠ 0) :
-    ¬ HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b' := by
-  intro rel'
-  have hNoReuse : reuseStep? (.closureMatches fn arity fixed) = none := rfl
-  simp only [reusingFn?, FirTalos.Concrete.hostFn?, Option.map_some, hNoReuse,
-    Option.bind_some, Option.some.injEq] at hRet
-  change closureMatchesStep fn arity fixed a [.i32 bits] = .Return [.i32 1] a' at hRet
-  -- Show `a'.host.runtime.heap.released = []`
-  have hA'Rel : a'.host.runtime.heap.released = [] := by
-    unfold closureMatchesStep at hRet
-    dsimp only [clearFailure] at hRet
-    cases hM : Fir.Wasm.Concrete.closureMatches a.host.runtime.heap a.host.closureDispatch
-        a.host.closureDescriptors (Word32.ofUInt32 bits) fn arity fixed with
-    | error _ => simp [hM, trap] at hRet
-    | ok matched =>
-        simp only [hM] at hRet
-        split at hRet
-        · rename_i hZero
-          simp only [Wasm.HostResult.Return.injEq, List.cons.injEq, Wasm.Value.i32.injEq] at hRet
-          obtain ⟨⟨h01, _⟩, _⟩ := hRet
-          subst h01; cases hZero
-        · cases hTake : takeClosureApplication a.host.runtime.heap a.host.closureDispatch
-              a.host.closureDescriptors (Word32.ofUInt32 bits) with
-          | error _ => simp [hTake, trap] at hRet
-          | ok pair =>
-              obtain ⟨heap', app⟩ := pair
-              simp only [hTake, Wasm.HostResult.Return.injEq] at hRet
-              obtain ⟨_, rfl⟩ := hRet
-              -- Every branch of `takeClosureApplication` preserves `.released`!
-              have hPres : heap'.released = a.host.runtime.heap.released := by
-                unfold takeClosureApplication at hTake
-                simp only [Bind.bind, Except.bind] at hTake
-                cases hMd : readClosureMetadata a.host.runtime.heap a.host.closureDispatch
-                    a.host.closureDescriptors (Word32.ofUInt32 bits) with
-                | error _ => simp [hMd] at hTake
-                | ok md =>
-                    simp only [hMd] at hTake
-                    cases hCaps : readClosureCaptures a.host.runtime.heap (Word32.ofUInt32 bits) 0 md.captureKinds.toList with
-                    | error _ => simp [hCaps] at hTake
-                    | ok caps =>
-                        simp only [hCaps] at hTake
-                        split at hTake
-                        · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hTake
-                          rw [← hTake.1]
-                        · split at hTake
-                          · cases hTake
-                          · split at hTake
-                            · cases hDel : deleteObject a.host.runtime.heap (Word32.ofUInt32 bits) with
-                              | error _ => simp [hDel] at hTake
-                              | ok s' =>
-                                  simp only [hDel, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hTake
-                                  rw [← hTake.1]
-                                  unfold deleteObject at hDel
-                                  split at hDel
-                                  · simp only [pure, Except.pure, Except.ok.injEq] at hDel; rw [← hDel]
-                                  · split at hDel
-                                    · cases hL : a.host.runtime.heap.readLiveHeader (Word32.ofUInt32 bits) with
-                                      | error _ => simp [hL, liftMemory, Bind.bind, Except.bind] at hDel
-                                      | ok hdr =>
-                                          simp only [hL, liftMemory, Bind.bind, Except.bind] at hDel
-                                          split at hDel
-                                          · cases hDel
-                                          · unfold writeLiveHeader at hDel
-                                            cases hW : Header.write a.host.runtime.heap.memory (Word32.ofUInt32 bits) hdr.forRelease with
-                                            | error _ => simp [hW, liftMemory, Bind.bind, Except.bind] at hDel
-                                            | ok m' =>
-                                                simp only [hW, liftMemory, Bind.bind, Except.bind, pure, Except.pure,
-                                                  Except.ok.injEq] at hDel
-                                                rw [← hDel]
-                                    · cases hDel
-                            · -- Shared closure branch: `decrementReferenceOnce` + `retainClosureCapture` also preserve `.released`!
-                              have hWlh : ∀ s w hdr s', writeLiveHeader s w hdr = .ok s' → s'.released = s.released := by
-                                intro s w hdr s' hw
-                                unfold writeLiveHeader at hw
-                                cases hW : Header.write s.memory w hdr with
-                                | error _ => simp [hW, liftMemory, Bind.bind, Except.bind] at hw
-                                | ok m' =>
-                                    simp only [hW, liftMemory, Bind.bind, Except.bind, pure, Except.pure,
-                                      Except.ok.injEq] at hw
-                                    rw [← hw]
-                              have hDecPres : ∀ fuel s w chk ds s',
-                                  decrementReferenceOnceFuel fuel s w chk ds = .ok s' → s'.released = s.released := by
-                                intro fuel
-                                induction fuel with
-                                | zero =>
-                                    intro s w chk ds s' hd
-                                    unfold decrementReferenceOnceFuel at hd
-                                    split at hd
-                                    · split at hd
-                                      · simp only [pure, Except.pure, Except.ok.injEq] at hd; rw [← hd]
-                                      · cases hd
-                                    · cases hL : s.readLiveHeader w with
-                                      | error _ => simp [hL, liftMemory, Bind.bind, Except.bind] at hd
-                                      | ok hdr =>
-                                          simp only [hL, liftMemory, Bind.bind, Except.bind] at hd
-                                          repeat' split at hd
-                                          all_goals first
-                                            | (simp only [pure, Except.pure, Except.ok.injEq] at hd; rw [← hd])
-                                            | cases hd
-                                    · split at hd
-                                      · simp only [pure, Except.pure, Except.ok.injEq] at hd; rw [← hd]
-                                      · cases hd
-                                    · cases hd
-                                | succ f ih =>
-                                    intro s w chk ds s' hd
-                                    unfold decrementReferenceOnceFuel at hd
-                                    split at hd
-                                    · split at hd
-                                      · simp only [pure, Except.pure, Except.ok.injEq] at hd; rw [← hd]
-                                      · cases hd
-                                    · cases hL : s.readLiveHeader w with
-                                      | error _ => simp [hL, liftMemory, Bind.bind, Except.bind] at hd
-                                      | ok hdr =>
-                                          simp only [hL, liftMemory, Bind.bind, Except.bind] at hd
-                                          by_cases hProm : hdr.isPromotedTag = true
-                                          · simp only [hProm, ↓reduceIte] at hd
-                                            split at hd
-                                            · simp only [pure, Except.pure, Except.ok.injEq] at hd; rw [← hd]
-                                            · cases hd
-                                          · simp only [hProm, Bool.false_eq_true, ↓reduceIte] at hd
-                                            by_cases hPF : (hdr.persistent || hdr.isFrozen) = true
-                                            · simp only [hPF, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hd
-                                              rw [← hd]
-                                            · simp only [hPF, Bool.false_eq_true, ↓reduceIte] at hd
-                                              by_cases hZ : (hdr.refCount == 0) = true
-                                              · simp only [hZ, ↓reduceIte] at hd; cases hd
-                                              · simp only [hZ, Bool.false_eq_true, ↓reduceIte] at hd
-                                                by_cases hGt : 1 < hdr.refCount.toNat
-                                                · simp only [hGt, ↓reduceIte] at hd
-                                                  exact hWlh _ _ _ _ hd
-                                                · simp only [hGt, ↓reduceIte] at hd
-                                                  cases hOwn : readOwnedReferences s w hdr ds with
-                                                  | error _ => simp [hOwn] at hd
-                                                  | ok owned =>
-                                                      simp only [hOwn] at hd
-                                                      cases hW : writeLiveHeader s w hdr.forRelease with
-                                                      | error _ => simp [hW] at hd
-                                                      | ok s1 =>
-                                                          simp only [hW] at hd
-                                                          have hFold : ∀ (ws : List Word32) (st st' : MemoryState),
-                                                              ws.foldlM (init := st) (fun st'' ch => decrementReferenceOnceFuel f st'' ch true ds) = .ok st' →
-                                                              st'.released = st.released := by
-                                                            intro ws; induction ws with
-                                                            | nil => intro _ _ h0; simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at h0; rw [← h0]
-                                                            | cons ch r ihr =>
-                                                                intro st st' h0
-                                                                simp only [List.foldlM_cons, Bind.bind, Except.bind] at h0
-                                                                cases h1 : decrementReferenceOnceFuel f st ch true ds with
-                                                                | error _ => rw [h1] at h0; cases h0
-                                                                | ok st1 => rw [h1] at h0; exact (ihr st1 st' h0).trans (ih _ _ _ _ _ h1)
-                                                          exact (hFold owned s1 s' hd).trans (hWlh _ _ _ _ hW)
-                                    · split at hd
-                                      · simp only [pure, Except.pure, Except.ok.injEq] at hd; rw [← hd]
-                                      · cases hd
-                                    · cases hd
-                              have hRetPres : ∀ s w s', retainClosureCapture s w = .ok s' → s'.released = s.released := by
-                                intro s w s' hr
-                                unfold retainClosureCapture at hr
-                                split at hr
-                                · simp only [Except.ok.injEq] at hr; rw [← hr]
-                                · unfold incrementReference at hr
-                                  split at hr
-                                  · split at hr
-                                    · simp only [pure, Except.pure, Except.ok.injEq] at hr; rw [← hr]
-                                    · cases hr
-                                  · cases hL : s.readLiveHeader w with
-                                    | error _ => simp [hL, liftMemory, Bind.bind, Except.bind] at hr
-                                    | ok hdr =>
-                                        simp only [hL, liftMemory, Bind.bind, Except.bind] at hr
-                                        repeat' split at hr
-                                        all_goals first
-                                          | (simp only [pure, Except.pure, Except.ok.injEq] at hr; rw [← hr])
-                                          | exact hWlh _ _ _ _ hr
-                                          | cases hr
-                                  · split at hr
-                                    · simp only [pure, Except.pure, Except.ok.injEq] at hr; rw [← hr]
-                                    · cases hr
-                                  · cases hr
-                              cases hOwn : readClosureOwnedReferences a.host.runtime.heap (Word32.ofUInt32 bits) 0 md.captureKinds.toList with
-                              | error _ => simp [hOwn] at hTake
-                              | ok owned =>
-                                  simp only [hOwn] at hTake
-                                  cases hDec : decrementReferenceOnce a.host.runtime.heap (Word32.ofUInt32 bits) true a.host.closureDescriptors with
-                                  | error _ => simp [hDec] at hTake
-                                  | ok s1 =>
-                                      simp only [hDec] at hTake
-                                      have hFold : ∀ (ws : List Word32) (st st' : MemoryState),
-                                          ws.foldlM (init := st) (fun st'' ch => retainClosureCapture st'' ch) = .ok st' →
-                                          st'.released = st.released := by
-                                        intro ws; induction ws with
-                                        | nil => intro _ _ h0; simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at h0; rw [← h0]
-                                        | cons ch r ihr =>
-                                            intro st st' h0
-                                            simp only [List.foldlM_cons, Bind.bind, Except.bind] at h0
-                                            cases h1 : retainClosureCapture st ch with
-                                            | error _ => rw [h1] at h0; cases h0
-                                            | ok st1 => rw [h1] at h0; exact (ihr st1 st' h0).trans (hRetPres _ _ _ h1)
-                                      cases hRetM : owned.foldlM (init := s1) (fun st' ch => retainClosureCapture st' ch) with
-                                      | error _ => simp [hRetM] at hTake
-                                      | ok s2 =>
-                                          simp only [hRetM, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hTake
-                                          rw [← hTake.1]
-                                          exact (hFold owned s1 s2 hRetM).trans (hDecPres _ _ _ _ _ _ hDec)
-              simpa [replaceHeap, hEmptyRel] using hPres
-  have hChain := rel'.store.lists.chain (slot allocBytes) (slot_lt allocBytes)
-  rw [hA'Rel, inSlot, List.filter_nil, Chain, hRecycled] at hChain
-  exact hNonzero hChain
 
 /-! ## 5. Concrete non-vacuity witness for pointwise transport on `HostedStoreRel` -/
 
@@ -3298,12 +3067,10 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
   }
   have hMemRel : MemRel true tables hSpec heap am := by
     simpa [heap] using MemRel.emptied true hHeapRel hCanon
-  have hJust : ClosureJustified a [.i32 66568] := by
-    refine ⟨tables, hSpec, am, hMemRel, rfl, rfl, Word32.ofUInt32 66568, 0, cell0, ?_, ?_, ?_,
-      `f, 1, #[], rfl⟩
-    · simp [objectArg]
-    · exact .heap 0 (Word32.ofUInt32 66568) rfl hCls66568
-    · rfl
+  have hHosting : ∀ arity fixed, Justified (.closureMatches `f arity fixed) a [.i32 66568] := fun _ _ =>
+    ⟨tables, hSpec, am, hMemRel, rfl, rfl, rfl, Word32.ofUInt32 66568, 0, cell0, `f, 1, #[], by simp [objectArg],
+      .heap 0 (Word32.ofUInt32 66568) rfl hCls66568, rfl, rfl, by decide, by simp, hSpec, hSpec, rfl, rfl⟩
+  have hJust : ClosureJustified a [.i32 66568] := closureJustified_of_justified (hHosting 1 0)
   -- 4. Evaluate both concrete hosted calls (`match` on `(`f, 1, 0)` and `mismatch` on `(`f, 2, 0)`)
   have hHdr66568 : readClosureHeader heap (Word32.ofUInt32 66568) = .ok expHdr := by
     unfold readClosureHeader
@@ -3322,10 +3089,8 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
       captureKinds := #[], captures := #[] }
   let aMatch : Store Host :=
     { a with host := { a.host with closureApplication? := some app } }
-  have hJustHostingMatch : Justified (.closureMatches `f 1 0) a [.i32 66568] :=
-    closureJustified_iff.mpr hJust
-  have hJustHostingMis : Justified (.closureMatches `f 2 0) a [.i32 66568] :=
-    closureJustified_iff.mpr hJust
+  have hJustHostingMatch := hHosting 1 0
+  have hJustHostingMis := hHosting 2 0
   have hRanMatch : (CallGuard.strict.wrap (.closureMatches `f 1 0)
       (closureMatchesFn `f 1 0)).invoke a [.i32 66568] = .Return [.i32 1] aMatch := by
     simp only [CallGuard.wrap, CallGuard.strict, hJustHostingMatch, decide_eq_true_eq, ↓reduceIte]

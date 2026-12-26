@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-closure-application-recycle-mismatch
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,15 +9,16 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-25
 reproduction: bugs/repro/ClosureApplicationRecycleMismatch.lean
-regression: none
+regression: bugs/repro/ClosureApplicationRecycleMismatch.lean
 ---
 
 # Summary
 
 Emitted Wasm recycles exclusive closures (`fixed ≥ 1`, `allocationBytes ≥ 40`)
 into the free lists during closure application, whereas the reusing hosted model
-(`ConcreteResolver.reuseStep?`) returns `none` for `.closureMatches` and
-`.closureProj` and never adds the freed block to `MemoryState.released`.
+(`ConcreteResolver.reuseStep?`) returned `none` for `.closureMatches` and
+`.closureProj` and never added the freed block to `MemoryState.released`.
+The sections below describe the state before the fix.
 
 ## Minimal reproduction
 
@@ -52,12 +53,12 @@ closures with `allocationBytes ≥ 36`. Meanwhile
 
 ## Proof or differential evidence
 
-1. `bugs/repro/ClosureApplicationRecycleMismatch.lean` verifies both
+1. Before the fix `bugs/repro/ClosureApplicationRecycleMismatch.lean` verified both
    `reuseStep? (.closureMatches ...) = none` and
    `reuseStep? (.closureProj ...) = none`, while
    `ResidentRuntime.internalizeClosureProjections` emits calls to
    `ResidentAllocator.recycleName` when `fir_heap_recycle` is present.
-2. `integration/talos/FirTalos/Binary/HostedClosureMatches.lean` formally proves
+2. `integration/talos/FirTalos/Binary/HostedClosureMatches.lean` formally proved
    both post-match `HostedStoreRel` falsifications directly on `bc9f93538`
    (zero `sorry`, standard axioms `{propext, Classical.choice, Quot.sound}`):
    - **Mid-prefix memory divergence (`projectedCaptureCount > 0`):**
@@ -72,7 +73,7 @@ closures with `allocationBytes ≥ 36`. Meanwhile
      `¬ HostedStoreRel ... a' b'`.
    - **Free-list divergence (`projectedCaptureCount = 0`, `fixed ≥ 1`):**
      `FirTalos.Linking.hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges`
-     proves that because `reuseStep? (.closureMatches fn arity fixed) = none`,
+     (retired with the fix) proved that because `reuseStep? (.closureMatches fn arity fixed) = none`,
      an initially empty `a.host.runtime.heap.released = []` remains `[]` in `a'`,
      whereas emitted `beginClosureApplication` with `recycle = true` pushes the
      freed block (`allocationBytes ≥ 40 ≥ leastReusable`) onto the Wasm free
@@ -103,4 +104,19 @@ none
 
 ## Resolution and regression
 
-unresolved
+`reuseStep?` now has `closureMatchesReuse` and `closureProjReuse`
+(`integration/talos/FirTalos/ConcreteReuse.lean`). A match on an exclusive
+closure sets its count to zero and keeps the block. The last projection
+releases it and adds it to `MemoryState.released`. If no capture is projected,
+the match releases the closure at once. The new host field `closureRemaining`
+counts the projections that are still to come.
+
+The regression checks that both operations have a reusing version, and it runs
+an application with a projected capture and one with an erased capture. In both
+cases the block of the closure ends in the list. The theorem about the host
+that allocates at the frontier,
+`hostedStoreRel_closureMatches_exclusive_post_memory_diverges`, still holds for
+`closureMatchesFn`.
+
+The proof that the emitted helpers and the reusing host agree after every call
+is not part of this fix. It is still to come.

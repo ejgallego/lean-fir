@@ -73,21 +73,18 @@ Beyond abstract statement probes, FIR maintains executable reproductions and
 kernel-checked counterexamples for semantic and proof-boundary bugs discovered
 during Phase 2:
 
-:::theorem "probe-closure-matches-obstructions" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected, FirTalos.Linking.hostedStoreRel_closureMatches_dirtyGlobal_traps, FirTalos.Linking.hostedStoreRel_closureMatches_exclusive_post_memory_diverges, FirTalos.Linking.hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges")
-Four kernel-checked boundary theorems in `FirTalos.Binary.HostedClosureMatches`
+:::theorem "probe-closure-matches-obstructions" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected, FirTalos.Linking.hostedStoreRel_closureMatches_dirtyGlobal_traps, FirTalos.Linking.hostedStoreRel_closureMatches_exclusive_post_memory_diverges")
+Three kernel-checked boundary theorems in `FirTalos.Binary.HostedClosureMatches`
 for `.closureMatches` on `HostedStoreRel` under `CallGuard.strict`:
 (1) `hostedStoreRel_closureMatches_unjustified_mismatch_rejected` confirms the
 strict closure guard (`d5671a6c3`) now rejects calls pointing at a released
 block's free-list link word, closing the guard half of
 `FIR-BUG-wasm-none-closure-matches-guard-and-globals`;
 (2) `hostedStoreRel_closureMatches_dirtyGlobal_traps` proves untracked
-closure-application globals `(objGlobal, remGlobal)` still trap when dirty;
+closure-application globals `(objGlobal, remGlobal)` still trap when dirty; and
 (3) `hostedStoreRel_closureMatches_exclusive_post_memory_diverges` proves
 immediate host deletion vs. deferred resident deletion diverges on exclusive
-closures with `projectedCaptureCount > 0`; and
-(4) `hostedStoreRel_closureMatches_erasedExclusive_recycle_diverges` proves
-`reuseStep?` omits `.closureMatches` while the emitted helper recycles exclusive
-closures with `fixed ≥ 1` (`FIR-BUG-wasm-none-closure-application-recycle-mismatch`).
+closures with `projectedCaptureCount > 0`.
 :::
 
 :::table +header
@@ -121,8 +118,8 @@ closures with `fixed ≥ 1` (`FIR-BUG-wasm-none-closure-application-recycle-mism
   * Guard half closed at `d5671a6c3` (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`); untracked stale closure-application globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) remain open in {bpref "probe-closure-matches-obstructions"}[].
 *
   * `FIR-BUG-wasm-none-closure-application-recycle-mismatch`
-  * `confirmed`
-  * Witnessed formally by {bpref "probe-closure-matches-obstructions"}[]; D6 exclusive closure recycling mismatch between `reuseStep?` and `ResidentRuntime`.
+  * `fixed`
+  * `reuseStep?` now covers both closure operations: the reusing host releases an exclusive closure at its last projection and lists the block, as the emitted helpers do. The proof that both sides agree is still to come.
 *
   * `FIR-BUG-wasm-none-public-report-collision`
   * `confirmed`

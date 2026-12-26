@@ -120,7 +120,14 @@ released it. The control
 of the old counterexample and shows that no related source heap justifies the
 call at `66600`, that the strict guard refuses it, and that the host function
 alone would still return the mismatch that the emitted helper cannot follow.
-`closureJustified_iff` relates the new clause to `ClosureFine`.
+`closureJustified_of_justified` relates the new clause to `ClosureFine`.
+
+The clauses were later made stronger. A justified match also needs that no
+projection is pending and that the source can take the captures, and a
+justified projection needs a pending one. Without this, a justified call could
+trap on the reusing host. The reusing host now counts the pending projections in
+`closureRemaining`, as the second global of the emitted helpers does. No
+relation between the two is stated yet.
 
 The text above describes the state before this change where it speaks of the
 first gap. The second gap, the closure-application globals in

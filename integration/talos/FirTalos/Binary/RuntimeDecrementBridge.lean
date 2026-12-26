@@ -1530,6 +1530,12 @@ private theorem reuseStep_clears {op : RuntimeOp}
         cases a with
         | i32 w => exact releaseStep_clears h
         | _ => simp [FirTalos.Concrete.trap] at h
+  | closureMatches =>
+    cases hStep
+    exact fun h => ⟨(closureMatchesReuse_return h).marker, (closureMatchesReuse_return h).externals⟩
+  | closureProj =>
+    cases hStep
+    exact fun h => ⟨(closureProjReuse_return h).marker, (closureProjReuse_return h).externals⟩
   | _ => simp [reuseStep?] at hStep
 
 /-- Generalization of `DecrementPass.runtime_clears` to arbitrary `Hosting`. -/

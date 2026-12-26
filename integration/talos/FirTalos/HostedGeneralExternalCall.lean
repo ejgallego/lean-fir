@@ -333,6 +333,8 @@ private theorem reuseStep?_preserves_externals {op : RuntimeOp}
       unfold deleteReuse at hRet; dsimp only at hRet
       repeat' split at hRet
       all_goals first | cases hRet | exact (releaseStep_preserves_externals hRet).trans rfl
+  | closureMatches => cases hReuse; exact (closureMatchesReuse_return hRet).externals
+  | closureProj => cases hReuse; exact (closureProjReuse_return hRet).externals
   | _ => simp [FirTalos.Concrete.reuseStep?] at hReuse
 
 private theorem hostFnIn?_preserves_externals {reuse : FirTalos.Concrete.Hosting} {op : RuntimeOp} {hf : Wasm.HostFn Host}
