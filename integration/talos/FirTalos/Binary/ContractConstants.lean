@@ -1,0 +1,134 @@
+import FirTalos.Binary.KindsKept
+import FirTalos.Binary.RoutedRows
+import FirTalos.Binary.BoundConstants
+import FirTalos.HostedUnslottedLazy
+
+/-!
+# The contract of a compiled binary with constants
+
+The binary and the hosted artifact of one program are linked at the routed prepared module `R`: the hosted module has
+its rows (`RoutedLink`), and the linker sees them. With the warm instance (`compiled_binaryArtifactRefines_warm`) and
+the warm headroom (`Headroom.compiled_binary_excludes_warm_kept`), the hosted contract with constants gives the
+contract of the binary, without the premise that the source has no constants.
+
+All imports of the source are runtime operations here. What stays assumed is named in each theorem: the layout of the
+linker over `R` and the floor of the cache helpers for one code and one placing, and the runtime operations on the
+related stores (`InstanceOperationsAt`, `RoomOperationsWarmAt`).
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Linking
+
+open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
+open FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Resident.Reuse
+open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
+open FirTalos.Binary.HelperStays (FloorLinked valid_declarations compiled_valid)
+open FirTalos.Routed (RoutedLink routed_rows)
+open Fir.Wasm.Emit
+open Fir.Wasm.Emit.BinaryNames (prepare)
+open Fir.Wasm.Symbol (binaryName)
+open Headroom
+
+open private hostedCompile_lower_and_route hostedLookupExport_source_fields adapted_export_lookup_source
+  from FirTalos.HostedBackend
+open private linkedReportFinish_fits_of_empty_data from FirTalos.Binary.HostedStoreStart
+
+variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
+  {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+  {dsc : ResidentPanicReport.Descriptor} {code : Linker.Code} {ρ : Nat → Nat}
+
+/-! ## The link of the two artifacts -/
+
+/-- What compilation gives for the two artifacts of one program, when all imports are runtime operations: the routed
+prepared module `R` is the one whose rows the hosted module has, the entry is linked at `R`, and the constants that
+the linker keeps have their kinds on both sides. The hosted module is the source with other functions, so it has the
+imports, the constants and the closure tables of the source. -/
+structure RoutedParts (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) (R : Fir.Wasm.Module) : Prop where
+  link : InstanceLinkAt R artifact.artifact entry h.artifact h.exportSymbol
+  same : h.artifact.symbolic.initializers = artifact.artifact.source.initializers
+  bare : h.artifact.symbolic.globals = #[]
+  constants : ConstantsKept artifact.artifact h.artifact
+  runtime : RuntimeOnly h.artifact.symbolic
+  tables : ClosureTables.ofModule h.artifact.symbolic = ClosureTables.ofModule artifact.artifact.source
+
+/-- **The link of every compiled binary whose imports are runtime operations.** `routed` names the routed prepared
+module; it exists (`RoutedLink.compiled`). -/
+theorem RoutedParts.compiled (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (runtime : RuntimeOnly artifact.artifact.source) {R : Fir.Wasm.Module}
+    (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R) :
+    RoutedParts artifact h R := by
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨R', link⟩ := RoutedLink.compiled (entry := entry) compiled h
+  cases Except.ok.inj (link.routed.symm.trans routed)
+  obtain ⟨_, _, _, _, _, data, _⟩ := routed_rows compiled h.compiled
+  obtain ⟨low, lower, route⟩ := hostedCompile_lower_and_route h.compiled
+  cases Except.ok.inj ((compileBinaryArtifact_source compiled).symm.trans lower)
+  have valid := (compiled_valid compiled).1
+  -- The entry is an export of the source, so one of its functions.
+  have selected : hostedLookupExport h.artifact entry = some (h.exportSymbol, h.abi) := h.exported
+  obtain ⟨idx, found, _⟩ := hostedLookupExport_source_fields selected
+  have exported := (adapted_export_lookup_source h.artifact.adaptedFromSource found).choose_spec.1
+  have exportsEq : h.artifact.symbolic.exports = artifact.artifact.source.exports := congrArg (·.exports) data
+  have defined : entry ∈ artifact.artifact.source.functions.toList.map Function.name :=
+    (FirTalos.Renaming.valid_names valid).2.2.2 entry (by rw [exportsEq] at exported; simpa using exported)
+  have imports : h.artifact.symbolic.imports = artifact.artifact.source.imports := congrArg (·.imports) data
+  refine ⟨.of_route link.routed link.rows link.selected link.row defined, link.same, link.bare,
+    .of_runtime_route compiled runtime route, ?_, ?_⟩
+  · unfold RuntimeOnly
+    rw [imports]
+    exact runtime
+  · unfold ClosureTables.ofModule
+    rw [congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data]
+
+/-- A legal input of the binary is a legal input of the hosted artifact. The hosted instance has a slot for every
+constant of the source, and the binary only for those that the linker keeps, so the condition on the entry gets
+weaker. -/
+theorem RoutedParts.legal {artifact : CompiledArtifact typedBinaryBackend mod.program entries entry}
+    {h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry} {R : Fir.Wasm.Module}
+    (parts : RoutedParts artifact h R) (accepted : Accepted mod entry)
+    {input : SourceInput}
+    (ok : LegalInput mod entry (binarySlots artifact.artifact) src (binaryHeapRel artifact.artifact)
+      HostedAbiMatches artifact.abi input)
+    {init : TargetInit}
+    (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input init) :
+    LegalInput mod entry (instanceSlots h.artifact) src
+      (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input := by
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨_, am, state, _⟩ := start
+  refine ⟨hostedBackend_abi h (accepted_start accepted).1, ok.trace, ok.args, ok.owned, ok.caches, ?_, _, am,
+    state.heap⟩
+  refine ok.entrySlot.imp id fun slot => ?_
+  have declared := binarySlots_declared slot
+  unfold FirTalos.HostedSteps.instanceSlots
+  rw [valid_declarations (compiled_valid compiled).1] at declared
+  rw [valid_declarations (FirTalos.Correctness.adapt_source_valid h.artifact.adaptedFromSource), parts.same]
+  exact declared
+
+/-- The start of the binary caller is a start of the hosted entry on the sanitized pages. This is
+`binaryHostedInit_related` for a hosted module that is not the source but has its closure tables. -/
+theorem RoutedParts.start {artifact : CompiledArtifact typedBinaryBackend mod.program entries entry}
+    {h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry} {R : Fir.Wasm.Module}
+    (parts : RoutedParts artifact h R)
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {blocks : ReleasedBlockIndex} {input : SourceInput} {init : TargetInit}
+    (d : Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded)
+    (start : RelatedStart (BinaryBlocks artifact.artifact blocks) artifact input init) :
+    RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input
+      (binaryHostedInit artifact.artifact rows blocks init) := by
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨k, setter, heap⟩ := Linker.compiled_frontierSetter compiled d
+  obtain ⟨world, am, state, args⟩ := start
+  have size := (binaryInitialStore_pages_bounds (init := init) d setter heap.data heap.memory state.heap).2.1
+  rw [parts.tables]
+  exact ⟨world, am, sanitizeStartHeap_stateRel_reuse state
+    (linkedReportFinish_fits_of_empty_data heap.data) size, args⟩
+
+end FirTalos.Linking
