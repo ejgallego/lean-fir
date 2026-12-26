@@ -1241,14 +1241,17 @@ def closureNames (m : Module) (first : Bool) (seeds : List Name) : Bool × List 
     (true,reachClosures m size all all)
   else (false,direct)
 
-/-- A declaration body or import for a certificate with closures. A closure
-target is also entered from any binding of its parameters. -/
+/-- A declaration body or import for a certificate with closures. When values
+are applied, a closure target is also entered from any binding of its
+parameters. Without applications nothing enters it that way, and an import
+that is only called may have erased parameters. -/
 def GoodClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) : Prop :=
   ∀ d t, m.program.findDecl? f = some d → ImpureType.ofExpr? d.type = some t →
     (d.params.isEmpty = true → ConstantBody m f) ∧
     ∀ R : Assumptions a true true, CallRules R m names app →
       Enters R m f d.params t ∧
-      (boxedABI d = true → (m.metaOf f).boxedABI = true → EntersBoxed R m f d.params t)
+      (app = true → boxedABI d = true → (m.metaOf f).boxedABI = true →
+        EntersBoxed R m f d.params t)
 
 private theorem boxed_nonempty {d : Decl} (abi : boxedABI d = true) : d.params.isEmpty = false := by
   simp only [boxedABI,Bool.and_eq_true] at abi
@@ -1296,7 +1299,7 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
         refine ⟨fun _ => ⟨d,k,found,kind,init.down⟩,?_⟩
         intro R calls
         refine ⟨enterConstant rfl found (by simpa [Array.isEmpty] using empty) ty kind
-          (proof.down R calls) init.down,fun abi => ?_⟩
+          (proof.down R calls) init.down,fun _ abi => ?_⟩
         rw [boxed_nonempty abi] at empty; contradiction⟩
   let reg ← require ((m.metaOf f).initClass = .regular) "nullary or initializer"
   let ne ← require (d.params.isEmpty = false) "nullary call"
@@ -1310,7 +1313,7 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
           rw [ty] at ty'; cases ty'
           refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
           intro R _
-          refine ⟨Walk.sound found reg.down ne.down ty kind all proof.down,fun abi => ?_⟩
+          refine ⟨Walk.sound found reg.down ne.down ty kind all proof.down,fun _ abi => ?_⟩
           rw [borrowed_plain ne.down all] at abi; contradiction⟩
     let proof ← runCodeCheck (mode := ⟨true,app⟩) true a m names t (parameters d.params.toList) k
     return ⟨by
@@ -1319,15 +1322,15 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
       rw [ty] at ty'; cases ty'
       refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
       intro R calls
-      exact ⟨regular found reg.down ne.down ty kind (proof.down R calls),fun abi _ =>
+      exact ⟨regular found reg.down ne.down ty kind (proof.down R calls),fun _ abi _ =>
         regularBoxed found reg.down ne.down ty kind (boxedABI_owned abi) (proof.down R calls)⟩⟩
   | .extern attr =>
     let unique ← require (d.params.toList.map (·.fvarId)).Nodup "duplicate parameter"
     let leaf ← require (isPanicCore f attr = false) "panicCore"
     let value ← require ((t == .erased || t == .void) = false) "void import"
     let mode ← require ((m.metaOf f).resultMode = .owned) "borrowed import result"
-    let kept ← require (boxedABI d = true → (m.metaOf f).boxedABI = true → keptParams d = true)
-      "erased parameter of a closure target"
+    let kept ← require (app = true → boxedABI d = true → (m.metaOf f).boxedABI = true →
+      keptParams d = true) "erased parameter of a closure target"
     return ⟨by
       intro d' t' found' ty'
       rw [found] at found'; cases found'
@@ -1335,8 +1338,8 @@ def checkDeclClosures (app : Bool) (a : WordSize) (m : Module) (names : List Nam
       refine ⟨fun e => by rw [ne.down] at e; contradiction,?_⟩
       intro R _
       exact ⟨foreign found reg.down ne.down ty kind unique.down leaf.down value.down mode.down,
-        fun abi flag => foreignBoxed found reg.down ne.down ty kind unique.down leaf.down value.down
-          mode.down (keptParams_sound (kept.down abi flag)) (boxedABI_owned abi)⟩⟩
+        fun on abi flag => foreignBoxed found reg.down ne.down ty kind unique.down leaf.down
+          value.down mode.down (keptParams_sound (kept.down on abi flag)) (boxedABI_owned abi)⟩⟩
 
 def checkAllClosures (app : Bool) (a : WordSize) (m : Module) (names : List Name) :
     (fs : List Name) → CheckResult (∀ f ∈ fs, GoodClosures app a m names f)
@@ -1395,7 +1398,7 @@ theorem closure_certificate {app : Bool} {names : List Name}
     | none => simp [ty] at typed
     | some t =>
       exact ⟨t,rfl,((good f (covered_listed (cover rfl) found abi flag) d t found ty).2 _ calls).2
-        abi flag⟩
+        rfl abi flag⟩
 
 /-- One invariant for the selected entry, everything it calls or captures,
 and every closure target when something is applied. -/
