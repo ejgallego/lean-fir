@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-cached-export-operation-order
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,14 +9,14 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-25
 reproduction: bugs/repro/RouteOrder.lean
-regression: none
+regression: bugs/repro/RouteOrder.lean
 ---
 
 # Summary
 
-Requesting a cached initializer as an export can make a validated module
-fail validation after routing. The hosted compiler refuses this accepted,
-supported program.
+Before the fix, requesting a cached initializer as an export could make
+a validated module fail validation after routing. The hosted compiler
+refused an accepted, supported program.
 
 ## Minimal reproduction
 
@@ -35,18 +35,18 @@ export TMPDIR="$PWD/.deps/tmp"
 export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
 make talos-setup
 cd .deps/talos-434/project
-lake build FirTalos.HostedCacheAllocCheck
+lake build FirTalos.HostedCacheAllocCheck FirTalos.Binary.RoutedOrderControl Fir.Wasm.Examples
 lake env lean ../../../bugs/repro/RouteOrder.lean
 ```
 
 ## Expected semantics
 
 The hosted backend promises a compiled artifact for each accepted entry
-of a supported program, except for a classified size refusal. The validator
-requires runtime operations in order of first use and a matching import
-prefix.
+of a supported program, except for a classified size refusal. The runtime table must
+cover exactly the operations used by the functions. Its indexed imports
+must agree with that table, even when a pass changes first use.
 
-## Actual behavior
+## Behavior before the fix
 
 `CachedExport.route` moves the original allocator to an evaluator appended
 after the caller. The wrapper now uses the setter before either allocation.
@@ -61,14 +61,14 @@ Validation of the routed module returns `.runtimeOperationOrder`.
 
 ## Proof or differential evidence
 
-At `87a514b6e` the guards check module validity, Tier 1 ownership, the
+At `87a514b6e` the guards checked module validity, Tier 1 ownership, the
 three conditions of `SupportedEntries`, lowerer success, both operation
 orders, the exact validation error, and the outcome of hosted compilation.
 The hosted compiler accepts `caller` and refuses `nested`. Both
 `compileBinaryArtifact` checks succeed. The binary linker collects the
 runtime operations again during decrement specialization.
 
-## Semantic impact
+## Semantic impact before the fix
 
 This is executable evidence against `Covers FirTalos.hostedBackend`.
 The hosted backend inherits `tooLarge := fun _ => False`. A refinement
@@ -98,5 +98,15 @@ None.
 
 ## Resolution and regression
 
-Open. Preserve the first-use invariant and check that the runtime import
-prefix, import dispatch, and function indices agree after any repair.
+The lowerer still assigns indices in order of first use. The symbolic
+validator now checks both directions of operation membership, retaining
+the checks on unique import keys and the complete indexed import prefix.
+Routing leaves those indices in place. The proof
+`FirTalos.RoutedOps.validate_route` establishes that every successful
+route preserves symbolic validation. Target validation remains separate.
+
+`RouteOrder.lean` now requires both exports to compile through both
+backends, with the same imports before and after routing.
+`FirTalos.Binary.RoutedOrderControl` also checks the object and scalar
+constants with their declarations before the callers. `Fir.Wasm.Examples`
+rejects missing, extra or duplicate operations and mismatched import indices.

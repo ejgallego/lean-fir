@@ -109,3 +109,6 @@ import FirTalos.Binary.ExternalWarmContract
 import FirTalos.Binary.ConstantsControlContract
 import FirTalos.Binary.ExternalWarmWordContract
 import FirTalos.Binary.RoutedOperationSet
+import FirTalos.Binary.RoutedValidate
+import FirTalos.Binary.RoutedArtifact
+import FirTalos.Binary.RoutedOrderControl
