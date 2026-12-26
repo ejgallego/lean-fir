@@ -96,3 +96,4 @@ import FirTalos.Binary.ExternalWordContract
 import FirTalos.Binary.ExternalProbe
 import FirTalos.Binary.BoundConstants
 import FirTalos.Binary.RoutedRows
+import FirTalos.Binary.RoutedFront
