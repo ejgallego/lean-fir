@@ -12,8 +12,11 @@ constant. The binary has the same for the constants that the linker keeps, under
 the header of every function of the source (`linked_type`), so the two kinds are the same (`compiled_function_results`),
 and the premise on the globals holds for every compiled binary (`compiled_hosted_globals`).
 
-On the hosted side the hypothesis is `ConstantsKept`: each constant of the source is one of its functions, and the hosted
-module has a function with that name and the same results. Export routing keeps the header of each old name.
+On the hosted side the hypothesis is `ConstantsKept`: each constant that the linker keeps is a function of the source, and
+the hosted module has a function with that name and the same results. Export routing keeps the header of each old name
+(`ConstantsKept.of_route`). A constant that the linker drops is not asked for, since it can be an import that is called in
+dead code only. When all imports of the source are runtime operations, every constant is a function
+(`runtime_constants_defined`).
 
 The last section states closed calls and headroom on a warm instance with this premise discharged.
 -/
@@ -27,10 +30,11 @@ open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Resident.Reuse
 open FirTalos.GenericTargetMachine FirTalos.ExecSteps FirTalos.Binary.Endless
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledTransport FirTalos.Binary.CompiledDecode
-open FirTalos.Binary.HelperStays (FloorLinked valid_declarations compiled_slot_constant initial_cache_global)
+open FirTalos.Binary.HelperStays (FloorLinked valid_declarations compiled_valid compiled_slot_constant initial_cache_global)
 open Fir.Wasm.Emit
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open Fir.Wasm.Symbol (binaryName)
+open private functionShape functionShapeAt from Fir.Wasm.Emit.CachedExport
 
 variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
   {dsc : ResidentPanicReport.Descriptor} {code : Linker.Code} {ρ : Nat → Nat}
@@ -55,24 +59,51 @@ theorem compiled_function_results (success : compileBinaryArtifact program entri
     (named.trans (ref.trans pName.symm)) (pName ▸ apart.1) (pName ▸ apart.2)
   exact header.results.trans pResults
 
-/-- What the warm start needs of the constants on the two sides. Each constant of the source is one of its functions,
-and the hosted module has a function with that name and the same results. Export routing keeps this: it replaces the
-body of an exported constant and adds evaluators with new names, and each old name keeps its header (`route_kept`). -/
+/-- What the warm start needs of the constants on the two sides. Each constant that the linker keeps is a function of
+the source, and the hosted module has a function with that name and the same results. A constant that the linker drops
+is not asked for: it can be an import that is called in dead code only. Export routing keeps the header of each old
+name (`ConstantsKept.of_route`). -/
 def ConstantsKept (art : BinaryArtifact) (hosted : HostedArtifact) : Prop :=
-  ∀ n ∈ art.source.initializers, ∃ f ∈ art.source.functions, ∃ h ∈ hosted.symbolic.functions,
+  ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, ∃ h ∈ hosted.symbolic.functions,
     f.name = n ∧ h.name = n ∧ h.results = f.results
 
-/-- A hosted module that is the source keeps the constants, when they are functions. -/
+/-- **Every constant of a source whose imports are runtime operations is one of its functions.** Validation gives each
+constant a signature, and no import declares a name. -/
+theorem runtime_constants_defined (success : compileBinaryArtifact program entries = .ok art)
+    (runtime : RuntimeOnly art.source) :
+    ∀ n ∈ art.source.initializers, ∃ f ∈ art.source.functions, f.name = n := by
+  intro n mem
+  obtain ⟨s, sig⟩ := FirTalos.Renaming.initializers_known (compiled_valid success).1 n (Array.mem_toList_iff.mpr mem)
+  simp only [Module.callSignature?] at sig
+  cases imported : art.source.imports.find? (·.declaration? == some n) with
+  | some i =>
+    obtain ⟨op, key⟩ := runtime i (Array.mem_of_find?_eq_some imported)
+    have declares := Array.find?_some imported
+    simp [Import.declaration?, key] at declares
+  | none =>
+    rw [imported] at sig
+    cases found : art.source.functions.find? (·.name == n) with
+    | none => simp [found] at sig
+    | some f => exact ⟨f, Array.mem_of_find?_eq_some found, by simpa using Array.find?_some found⟩
+
+/-- The same for the slots of the binary: they are constants of the source. -/
+theorem runtime_slots_defined (success : compileBinaryArtifact program entries = .ok art)
+    (runtime : RuntimeOnly art.source) : ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, f.name = n := by
+  intro n slot
+  have declared := binarySlots_declared slot
+  rw [valid_declarations (compiled_valid success).1] at declared
+  exact runtime_constants_defined success runtime n (Array.mem_toList_iff.mp declared)
+
+/-- A hosted module that is the source keeps the constants, when the kept ones are functions. -/
 theorem ConstantsKept.same {hosted : HostedArtifact} (same : hosted.symbolic = art.source)
-    (defined : ∀ n ∈ art.source.initializers, ∃ f ∈ art.source.functions, f.name = n) : ConstantsKept art hosted :=
+    (defined : ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, f.name = n) : ConstantsKept art hosted :=
   fun n mem => by
     obtain ⟨f, hf, named⟩ := defined n mem
     exact ⟨f, hf, f, same ▸ hf, named, named, rfl⟩
 
-/-- The same from the form that export routing gives (`route_kept`): each function of the source is at its index in the
-hosted module with its header. -/
+/-- The same when each function of the source is at its index in the hosted module with its header. -/
 theorem ConstantsKept.of_headers {hosted : HostedArtifact}
-    (defined : ∀ n ∈ art.source.initializers, ∃ f ∈ art.source.functions, f.name = n)
+    (defined : ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, f.name = n)
     (headers : ∀ (i : Nat) (f : Fir.Wasm.Function), art.source.functions[i]? = some f →
       ∃ h, hosted.symbolic.functions[i]? = some h ∧ Binary.CompiledAbi.SameHeader f h) : ConstantsKept art hosted :=
   fun n mem => by
@@ -80,6 +111,29 @@ theorem ConstantsKept.of_headers {hosted : HostedArtifact}
     obtain ⟨i, inside, at_⟩ := Array.mem_iff_getElem.mp hf
     obtain ⟨h, atH, header⟩ := headers i f (by rw [← at_]; exact Array.getElem?_eq_getElem inside)
     exact ⟨f, hf, h, Array.mem_of_getElem? atH, named, header.name.trans named, header.results⟩
+
+/-- **A hosted module that is the routed source keeps the constants**, when the kept ones are functions. Export routing
+keeps the name, the parameters and the results of the function at each index of the source
+(`route_preserves_functionShape`). -/
+theorem ConstantsKept.of_route {hosted : HostedArtifact} {names : Array Name}
+    (routed : CachedExport.route art.source names = .ok hosted.symbolic)
+    (defined : ∀ n ∈ binarySlots art, ∃ f ∈ art.source.functions, f.name = n) : ConstantsKept art hosted := by
+  refine .of_headers defined fun i f at_ => ?_
+  obtain ⟨inside, _⟩ := Array.getElem?_eq_some_iff.mp at_
+  have shape := CachedExport.route_preserves_functionShape art.source names i hosted.symbolic routed inside
+  unfold functionShapeAt at shape
+  rw [at_] at shape
+  cases found : hosted.symbolic.functions[i]? with
+  | none => simp [found] at shape
+  | some h =>
+    simp only [found, Option.map_some, Option.some.injEq, functionShape, Prod.mk.injEq] at shape
+    exact ⟨h, rfl, shape.1, shape.2.1, shape.2.2⟩
+
+/-- The routed source of a binary whose imports are runtime operations keeps the constants. -/
+theorem ConstantsKept.of_runtime_route {hosted : HostedArtifact} {names : Array Name}
+    (success : compileBinaryArtifact program entries = .ok art) (runtime : RuntimeOnly art.source)
+    (routed : CachedExport.route art.source names = .ok hosted.symbolic) : ConstantsKept art hosted :=
+  .of_route routed (runtime_slots_defined success runtime)
 
 /-- **A live global of the hosted module starts with the value at its place in every compiled binary.** The hosted
 module has the constants of the source and no other globals. A constant that the linker keeps has its flag and its
@@ -134,7 +188,7 @@ theorem compiled_hosted_globals {hosted : HostedArtifact} {rows : List Wasm.Func
     rw [odd, initial_cache_global _ _ valueB]
     -- The two kinds are the first result of one function of the source.
     obtain ⟨f, hf, h, hh, fName, hName, results⟩ :=
-      constants name (Array.mem_of_getElem? atS)
+      constants name (List.mem_of_getElem? atP)
     rw [← hName, FirTalos.Renaming.signature_defined validH hh] at sigH
     have sigB' := sigB
     simp only [Module.callSignature?, d.closed] at sigB'
