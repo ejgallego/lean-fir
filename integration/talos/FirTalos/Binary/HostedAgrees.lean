@@ -279,7 +279,7 @@ structure ObserverView (n : Wasm.Module) (slots : List Lean.Name) (init : Target
   reports : ReportImage n observe b.mem.bytes a.host.runtime.trace
   world : a.host.runtime.world = init.world
   clean : a.host.failure? = none
-  caches : ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a
+  caches : ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots b, c ∈ cache a
 
 variable {cache : CacheProjection}
 

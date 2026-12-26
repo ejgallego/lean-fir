@@ -88,10 +88,11 @@ their source names, in slot order: the source declarations whose prepared name
 is an initializer of `art.linked`. `binaryInitialStore` takes these names and
 installs every filled cache of `init.state.caches` in the globals of its slot
 (value global `2 * i + 1`, flag global `2 * i` set to `1`). `returnedBehavior`
-returns the filled slots read back in slot order, followed by the caches of the
-start whose names are not slots. With no slots both are the former definitions
-(`binaryInitialStore_nil`, `returnedBehavior_nil`), and a start without filled
-slots has the former store (`binaryInitialStore_cold`).
+returns the filled slots read back in slot order, and no other caches: see
+`FIR-BUG-wasm-none-warm-cache-returned-list`. With no slots the start store is
+the former one (`binaryInitialStore_nil`) and a run returns no caches
+(`returnedBehavior_nil`). A start without filled slots has the former store
+(`binaryInitialStore_cold`).
 `returnedCaches_start_perm` is the round trip for a start with one cache per
 name, all of them slots.
 

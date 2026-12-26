@@ -3972,9 +3972,21 @@ theorem binaryInitialStore_pure_facts {art : BinaryArtifact} {rows : List Wasm.F
 
 /-! ## 7. Pure-run behavior bridge into `binaryModel.Behaves` -/
 
+/-- A result stays related when it returns no caches: its runtime then has no globals. -/
+theorem resultRel_uncached {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {H : HeapRelation}
+    {mem : MemoryState} {caches : List (Lean.Name × ConcreteValue)} {c : ConcreteValue} {host : List Word32}
+    {s : SourceResult} (rel : ResultRel m src H ⟨⟨⟨mem, caches⟩, c⟩, host⟩ s) :
+    ResultRel m src H ⟨⟨⟨mem, []⟩, c⟩, host⟩ s := by
+  obtain ⟨rt, v, base, am, state, val, world, trace, owned, _, same, held⟩ := rel
+  exact ⟨{ rt with globals := [] }, v, base, am,
+    ⟨state.heap, ⟨rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩, state.host⟩, val, world, trace,
+    ⟨owned.aligned, { owned.heap with global := fun _ mem => absurd mem List.not_mem_nil }⟩,
+    fun _ mem => absurd mem List.not_mem_nil, same, held⟩
+
 /-- If executing the entry function on `translated art.linked rows` succeeds
 with `[physicalOfLane c.toLaneValue]` without modifying `store`, then
-`binaryModel.Behaves` terminates uniquely with `c` and preserves `StateRel`. -/
+`binaryModel.Behaves` terminates uniquely with `c` and the module without slots returns no
+caches. The memory and the caches of the caller stay related. -/
 theorem binaryModel_behaves_of_pure_run {art : BinaryArtifact} {rows : List Wasm.Function}
     {decoded : Wasm.Module} {exp : Nat} {fn : Fir.Wasm.Function}
     (pc : BinaryPureCompiled art rows decoded exp fn)
@@ -3990,15 +4002,14 @@ theorem binaryModel_behaves_of_pure_run {art : BinaryArtifact} {rows : List Wasm
     ∃ outMem : MemoryState,
       StateRel (binaryModel.HeapRel art) addrMap rt ⟨outMem, init.state.caches⟩ base init.hostAddrs ∧
       ∀ tgt out, binaryModel.Behaves tgt art exp init out ↔
-        out = .terminates #[] rt.world ⟨⟨⟨outMem, init.state.caches⟩, c⟩, init.hostAddrs⟩ := by
+        out = .terminates #[] rt.world ⟨⟨⟨outMem, []⟩, c⟩, init.hostAddrs⟩ := by
   let tm := translated art.linked rows
   let st := binaryInitialStore tm [] init
   obtain ⟨hRep, _, hOutHeap⟩ := binaryInitialStore_pure_facts pc hState.heap
   let outMem := readMemoryState tm st init.state.mem.heapCursor
   have hModRuns : moduleRuns tm [] exp init
-      (.terminates #[] init.world ⟨⟨outMem, init.state.caches⟩, c⟩) := by
-    have ran := moduleRuns_of_run_success (translated_emitted pc.decoded_ok) hRun hRep hLane
-    rwa [returnedCaches_nil] at ran
+      (.terminates #[] init.world ⟨⟨outMem, []⟩, c⟩) :=
+    moduleRuns_of_run_success (translated_emitted pc.decoded_ok) hRun hRep hLane
   refine ⟨outMem, ⟨hOutHeap, hState.caches, hState.host⟩, fun tgt out => ?_⟩
   rw [binaryModel_behaves_eq_translated pc.decoded_ok, pc.slots_empty]
   constructor

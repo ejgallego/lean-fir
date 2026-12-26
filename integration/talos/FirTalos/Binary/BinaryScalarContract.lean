@@ -589,11 +589,11 @@ private theorem binary_meetsContract_of_pure_termination {mod : Spec.Module}
         SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input
           (.terminates #[] input.rt.world ⟨rt, v, .owned, input.base⟩) ∧
         ResultRel mod oracle (binaryModel.HeapRel art.artifact)
-          ⟨⟨⟨outMem, init.state.caches⟩, c⟩, init.hostAddrs⟩
+          ⟨⟨⟨outMem, []⟩, c⟩, init.hostAddrs⟩
           ⟨rt, v, .owned, input.base⟩ ∧
         ∀ out, binaryModel.Behaves tgt art.artifact art.exportSymbol init out ↔
           out = .terminates #[] input.rt.world
-            ⟨⟨⟨outMem, init.state.caches⟩, c⟩, init.hostAddrs⟩) :
+            ⟨⟨⟨outMem, []⟩, c⟩, init.hostAddrs⟩) :
     MeetsContract binaryModel art oracle tgt := by
   refine ⟨⟨?_, ?_, ?_⟩, ?_, binaryModel_validCutIsReal art oracle tgt⟩
   · intro src legal
@@ -665,8 +665,8 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
       simpa [publicObservedTrace, legal.trace, Spec.publicTrace] using
         source_of_owned_return legal.trace final owned
     refine ⟨v, c, input.rt, outMem, hSrc, ?_, hBeh tgt⟩
-    exact ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
-      hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val
+    exact resultRel_uncached (ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
+      hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
   | @branch cs info x y p ps isCode alts fit tag params which type =>
     obtain ⟨ty, result, entered⟩ :=
       regular_start (oracle := oracle) accepted found regular isCode inputs
@@ -692,8 +692,8 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
       simpa [publicObservedTrace, legal.trace, Spec.publicTrace] using
         source_of_owned_return legal.trace final owned
     refine ⟨v, c, input.rt, outMem, hSrc, ?_, hBeh tgt⟩
-    exact ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
-      hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val
+    exact resultRel_uncached (ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
+      hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for regular scalar
 literal-chain entries. -/
@@ -823,8 +823,8 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
     argsEmpty found nullary frame final immediate
   obtain ⟨rt, heap, w, source⟩ := finish_nullary_source legal.trace frame final immediate
   refine ⟨v, c, rt, outMem, source, ?_, hBeh tgt⟩
-  have res := ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
-    hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val
+  have res := resultRel_uncached (ResultRel.of_owned_return (init := init) (out := ⟨outMem, init.state.caches⟩)
+    hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
   simpa only [ResultRel, heap, w] using res
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for arbitrary-arity

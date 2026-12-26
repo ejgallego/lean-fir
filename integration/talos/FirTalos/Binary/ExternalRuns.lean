@@ -117,9 +117,7 @@ theorem pinned_instance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
   rw [cuts, ← target]
   apply afterEntryCall_refines
   exact linked.hosted_runs (cache := cache) (observe := observe) resolved
-    (fun h => hostedStoreRel_observerView h.1 (fun _ => by
-      unfold cache
-      rw [readInstance_empty bare, returnedCaches_nil]; exact fun _ mem => mem))
+    (fun h => hostedStoreRel_observerView h.1 (fun _ _ mem => absurd mem List.not_mem_nil))
     (FrontierExport.compiled compiled d hStart) last unsafeTrapFallback_goesWrong
     (translated_emitted d) (hostedCall_related localFn kept ready init) enough
     (hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init)

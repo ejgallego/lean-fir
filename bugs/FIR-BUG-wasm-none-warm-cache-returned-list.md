@@ -51,9 +51,16 @@ give (no cache names a dropped constant). `ResultRel` does not need the
 equality: it is existential in the runtime, and `GenuineCaches` and
 `Ownership.global` speak about each global alone.
 
-## Resolution in progress
+## Resolution
 
 - The link asks only that each cache the binary returns is a cache of the
   hosted result.
-- The binary model returns what its slots hold. A cache of the caller without
-  a slot has no place in an instance and is not returned.
+- The binary model returns what its slots hold (`returnedCaches`). A cache of
+  the caller without a slot has no place in an instance and is not returned.
+  The example after `readSlots_installSlots` covers a repeated name, an empty
+  slot and a cache without a slot.
+- For the next call, `ResultRel.legalNext` needs that every returned cache has a
+  slot. `binaryRuns_slotted` gives this for every run, with no premise on the
+  start.
+
+The card stays open until the warm start of `HostedStoreRel` uses this.

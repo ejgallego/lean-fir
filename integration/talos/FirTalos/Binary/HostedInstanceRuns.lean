@@ -291,8 +291,7 @@ theorem hostedInstance_binaryRuns {exp : Nat} {binaryAbi : HostedAbi}
     (offset.symm ▸ row) (args.trans params.symm) (by simp [noSlots])
   rw [noSlots] at lifted
   have compare := lifted kept (by simp [slots]) (by simp [slots]) (by simp [slots])
-    ops (fun _ _ _ _ _ _ => by
-      rw [readInstance_empty bare, returnedCaches_nil]; exact fun _ mem => mem)
+    ops (fun _ _ _ _ _ _ => fun _ mem => absurd mem List.not_mem_nil)
     replay clean (target.symm ▸ exec)
   rw [target] at compare
   exact compare

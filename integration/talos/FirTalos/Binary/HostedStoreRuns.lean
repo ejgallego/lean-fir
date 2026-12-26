@@ -62,7 +62,7 @@ theorem hostedStore_binaryRuns {art : BinaryArtifact} {hosted : HostedArtifact}
       ∀ j k imp q, T.code j k q → m.imports[k]? = some imp →
         Operation m n hosts.env R (shows (observer n slots init)) (ReadableMarked n g)
           HostedExhausted (T.shape j) k q) →
-    (∀ {a b}, R a b → ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a) →
+    (∀ {a b}, R a b → ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots b, c ∈ cache a) →
     Related T m R s (Observer.start exp (binaryInitialStore n slots init) (binaryEntryArgs init)) →
     (∀ i x, atTime machine s i = .inr x → Supplied m x) →
     TraceRuns machine hostedTrace hostedWorld s c → c.isSafe →
@@ -129,13 +129,13 @@ theorem hostedStore_binaryRuns_empty {art : BinaryArtifact} {hosted : HostedArti
     binaryRuns tgt art exp init out →
     Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art exp init)
       out (projectOutcome observe init.world c) := by
-  intro n m T start R machine front operations caches entry enough run safe binary
+  intro n m T start R machine front operations _ entry enough run safe binary
   have general := hostedStore_binaryRuns (hosted := hosted) (g := g) (exp := exp) (init := init) (tgt := tgt)
     (dispatch := dispatch) (descriptors := descriptors) (observe := observe) (cache := cache)
     (fallback := fallback) (s := s) (c := c) (out := out) d beforeRows layout resolved unsafeFallback
   rw [noSlots] at general
   exact general front operations
-    (fun rel full _ mem => caches rel full ▸ (returnedCaches_nil init _ ▸ mem))
+    (fun _ _ _ mem => absurd mem List.not_mem_nil)
     entry enough run safe binary
 
 end FirTalos.Linking

@@ -336,7 +336,7 @@ theorem hostedEntry_binaryRuns_all {program : Fir.LeanIR.ImpureProgram} {entries
         Operation m n hosts.env (R g) (shows (observer n slots init)) (ReadableMarked n g)
           HostedExhausted (T.shape j) l q) →
     (∀ g, Linker.HeapStart art.linked g → ∀ {a b}, R g a b →
-      ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a) →
+      ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots b, c ∈ cache a) →
     TraceRuns (returnMachine cache fallback m hosts.env) hostedTrace hostedWorld
       (entryFrame (entryStore hosted input externals) f input) c → c.isSafe →
     binaryRuns tgt art (T.func k) init out →
@@ -404,7 +404,7 @@ theorem hostedEntry_binaryRuns {program : Fir.LeanIR.ImpureProgram} {entries : A
         Operation m n hosts.env (R g) (shows (observer n slots init)) (ReadableMarked n g)
           HostedExhausted (T.shape j) l q) →
     (∀ g, Linker.HeapStart art.linked g → ∀ {a b}, R g a b →
-      ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots init b, c ∈ cache a) →
+      ¬ (observer n slots init).full b → ∀ c ∈ returnedCaches slots b, c ∈ cache a) →
     TraceRuns (returnMachine cache fallback m hosts.env) hostedTrace hostedWorld
       (entryFrame (entryStore hosted input externals) f input) c → c.isSafe →
     binaryRuns tgt art (T.func k) init out →

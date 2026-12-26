@@ -238,13 +238,12 @@ theorem compiled_start_clear {program : Fir.LeanIR.ImpureProgram} {entries : Arr
   decide
 
 /-- **Reading back right after the start of a compiled binary** gives the caches of the caller that have a slot, in slot
-order, then those without a slot. There is no condition on the start state. -/
+order. There is no condition on the start state. -/
 theorem compiled_returnedCaches_start {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded) (init : TargetInit) :
-    returnedCaches (binarySlots art) init (binaryInitialStore (translated art.linked rows) (binarySlots art) init) =
-      ((binarySlots art).filterMap fun name => (init.state.caches.lookup name).map fun value => (name, value)) ++
-        init.state.caches.filter fun cache => decide (cache.1 ∉ binarySlots art) :=
+    returnedCaches (binarySlots art) (binaryInitialStore (translated art.linked rows) (binarySlots art) init) =
+      (binarySlots art).filterMap fun name => (init.state.caches.lookup name).map fun value => (name, value) :=
   returnedCaches_start (compiled_start_range success d init) (compiled_start_clear success d init)
 
 /-- **The round trip in every compiled binary**: with one cache per name and all names slots, reading back right after
@@ -253,7 +252,7 @@ theorem compiled_returnedCaches_perm {program : Fir.LeanIR.ImpureProgram} {entri
     {rows : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded) {init : TargetInit}
     (single : (init.state.caches.map Prod.fst).Nodup) (named : ∀ c ∈ init.state.caches, c.1 ∈ binarySlots art) :
-    (returnedCaches (binarySlots art) init (binaryInitialStore (translated art.linked rows) (binarySlots art) init)).Perm
+    (returnedCaches (binarySlots art) (binaryInitialStore (translated art.linked rows) (binarySlots art) init)).Perm
       init.state.caches :=
   returnedCaches_start_perm (compiled_start_range success d init) (compiled_start_clear success d init) single named
     (compiled_slots_nodup success)
@@ -263,7 +262,7 @@ theorem compiled_returnedCaches_decoded {program : Fir.LeanIR.ImpureProgram} {en
     {rows : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded) {init : TargetInit}
     (single : (init.state.caches.map Prod.fst).Nodup) (named : ∀ c ∈ init.state.caches, c.1 ∈ binarySlots art) :
-    (returnedCaches (binarySlots art) init (binaryInitialStore decoded (binarySlots art) init)).Perm init.state.caches := by
+    (returnedCaches (binarySlots art) (binaryInitialStore decoded (binarySlots art) init)).Perm init.state.caches := by
   rw [(binary_transport_step d).2.2.1]
   exact compiled_returnedCaches_perm success d single named
 
