@@ -1,0 +1,93 @@
+import FirTalos.Binary.ExternalWarmParts
+import FirTalos.Binary.ExternalWarmRuns
+import FirTalos.Binary.KindsKept
+import FirTalos.Binary.SlotsWarm
+
+/-!
+# Warm refinement with pinned external operations
+
+Transfer refinement from a compiled hosted artifact to a compiled binary
+over the routed prepared module. The operation contract is tied to the
+warm binary instance and its actual hosted imports.
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Linking
+
+open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
+open FirTalos.HostedSteps FirTalos.HostedTrace FirTalos.Resident.Reuse
+open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
+open FirTalos.Binary.HelperStays (FloorLinked)
+open Fir.Wasm.Emit
+open Fir.Wasm.Emit.BinaryNames (prepare)
+open Fir.Wasm.Symbol (binaryName)
+open Headroom
+
+variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
+  {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+  {dsc : ResidentPanicReport.Descriptor} {code : Linker.Code} {ρ : Nat → Nat}
+
+/-- **Constants in a warm binary transfer to the hosted artifact through
+pinned operations at the routed module.** `parts` supplies the mixed link,
+the initializer layout, the constant layout, and matching closure tables.
+The caller supplies the pinned operation family and the hosted refinement.
+-/
+theorem binaryArtifactRefines_constants_pinned
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    {R : Fir.Wasm.Module}
+    (parts : MixedParts artifact h R)
+    (layout : Linker.Layout R artifact.artifact.linked code ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      PinnedInstanceOperationsAt R art h.artifact code ρ rows hosts tgt init (binarySlots art)) →
+    (∀ input, legal artifact.abi input →
+      ∀ u, source input u → ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) →
+    let T := hostedModelIn (.lists CallGuard.strict) hostedServices
+    ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
+      (T.ValidCut tgt h.artifact h.exportSymbol)
+      (LegalInput mod entry (T.slots h.artifact) src (T.HeapRel h.artifact) T.AbiMatches)
+      (RelatedStart (T.HeapRel h.artifact)) source (T.Behaves tgt) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source ops closed T simulation
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨rows, decoded, d⟩ := compileBinaryArtifact_decodes compiled
+  obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
+  obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
+  let places := compiled_hostedPlaces compiled linked R parts.same
+  obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked parts.same parts.bare R
+  exact pinned_binaryArtifactRefines_of_hosted_warm artifact parts.link layout resolved places
+    (fun _ _ d' => compiled_hosted_globals compiled d' linked parts.same parts.bare parts.constants R)
+    distinct sep
+    (fun rows' decoded' d' input init ok start => ops hosts resolved rows' decoded' d' input init ok start)
+    (by
+      intro rows' decoded' d' input init ok start blocks blockStart initial b run
+      have hostedStart : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial :=
+        parts.start d' blockStart
+      have hostedLegal : LegalInput mod entry (instanceSlots h.artifact) src
+          (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input :=
+        parts.legal accepted ok hostedStart
+      obtain ⟨u, behavior, result⟩ := simulation.allRelatedRefine input initial hostedLegal hostedStart
+        (keepHost initial b) ⟨b, run, rfl⟩
+      have refined : Behavior.Refines Eq (ResultRel mod src
+          (MemRel true (ClosureTables.ofModule art.source)))
+          (instanceCutIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial)
+          (keepHost initial b) u := by
+        rw [← parts.tables]
+        exact result
+      exact ⟨u, behavior, closed input ok u behavior, refined⟩)
+
+end FirTalos.Linking
