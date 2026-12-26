@@ -23,7 +23,7 @@ Remote `origin/main` remains at `807f59ae0`.
 
 | Lane | Owner | Branch / Worktree | Strict Write Scope & Goal |
 | --- | --- | --- | --- |
-| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-simple-ground`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Extend the binary contract to simple ground exports. |
+| Review & overnight local integration | Astra (`fir/astra_codex`) | `.worktrees/w5-cache` (`int/dec26-overnight`) and `.worktrees/night-source` (`phase2/binary-external-placement`) | Review and fast-forward checked candidates to local `main` through 16:00 CET. Derive mixed placement and private scalar execution from compiled programs and helper laws. |
 | Warm caches & `closedLazy` binary | Claude (`fir/advisor_claude`) | `phase2/marker-ships`, `phase2/cache-*` | `OperationCode.lean`, `HelperStays.lean`, `CacheShips.lean`; isolated 4-file cache-slot count emitter (`ResidentAllocator`, `ResidentCache`, `ResidentRuntime`, `ResidentDeadCode`, landed alone between batches with byte-identity + `artifact/check.sh`); then warm `HostedStoreRel` & dropping `initializers = #[]`. |
 | Hosted validation from binary | Neon Worker 1 (`bc0da896`) | `phase2/hosted-validate-from-binary` | New `FirTalos/HostedValidate.lean` (drop redundant `h : CompiledArtifact hostedBackend` + `.targetValidation` escape). |
 | `Nat`/`Int` decision externals | Neon Worker 2 (`d04bdfcf`) | `phase2/binary-linker-nat-decision` | New `Binary/LinkerNatDecision.lean` (non-allocating `Nat`/`Int` decisions vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
@@ -31,6 +31,27 @@ Remote `origin/main` remains at `807f59ae0`.
 | Fixed-width & `USize` externals | Neon Worker 4 (`88d9ab58`) | `phase2/binary-linker-fixed-width` | New `Binary/LinkerFixedWidth.lean` (pure scalar `ResidentFixedWidth` + `ResidentUSize` vs `scalarPrimitives`, aligned to Astra `Pinned` + `observe = none` + `Mirrors`). |
 | Verso Blueprint sync & evaluation | Neon Worker 5 (`310e809e`) | `phase2/blueprint-v2-sync` | `blueprint/` ONLY — refresh chapters strictly from compiled `7237d511b` theorem statements, state open gaps plainly, run `make blueprint && make blueprint-targets`, update `Evaluation.lean`. |
 | Differential & V8/Chrome audit | Agy (`fir/neon_agy`) | `.worktrees/agy-val` | `bugs/`, `bugs/repro/` — 15-op differential & V8/Chrome audit. |
+
+## Cache and word contracts
+
+The emitter at `071aa7772` reserves two cache slots per initializer.
+At `6f69cb0a2`, `compiled_cacheSet_object` relates the linked object write
+to the marker and clock. The general binary theorem still requires an
+empty initializer table. Claude is proving the slot bounds and the warm
+initial store relation needed to extend that theorem.
+
+The source lane at `e116a9644` adds
+`FirTalos.Linking.binaryMeetsContract_regular_or_ground_words`.
+For private unary and binary scalar calls, `WordDeclarations` fixes the
+primitive and scalar tags. A heap embedding transports the small-budget
+witness across oracles even when the witness appends cells. This discharges
+both scalar dispatch and witness agreement in the mixed contract.
+
+The theorem still takes the hosted artifact, empty initialization, a
+supported runtime import set, unchanged decrement specialization, absence
+of external names from linked definitions, and `HelperFacts` and `Installs`
+for the emitted helpers. Concrete fixed-width placement remains open.
+The probe checks declarations and compilation separately.
 
 ## Simple ground entries
 

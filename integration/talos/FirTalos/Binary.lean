@@ -88,4 +88,5 @@ import FirTalos.Binary.GetTagPlacement
 import FirTalos.Binary.AllocOpsPlaced
 import FirTalos.Binary.GroundControl
 import FirTalos.Binary.ExternalContract
+import FirTalos.Binary.ExternalWordContract
 import FirTalos.Binary.ExternalProbe
