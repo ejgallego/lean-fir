@@ -37,7 +37,7 @@ private theorem allocating_operation (rename : Name → Name) {op : RuntimeOp}
     exact .inr ⟨rename fn, arity, fixed, fields, result, rfl⟩
 
 /-- Binary name preparation preserves the mixed import classifier. Runtime
-keys are renamed within their operation family; external declaration keys are
+keys are renamed within their operation family. External declaration keys are
 left untouched. -/
 theorem prepare_externalImports {Ext : Name → Prop} {m : Fir.Wasm.Module}
     (imports : ExternalImports Ext m) : ExternalImports Ext (BinaryNames.prepare m) := by

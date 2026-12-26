@@ -44,7 +44,7 @@ theorem runtimeCoreSpecAt
 
 /-- At the prepared source, a runtime import’s source slot supplies the call
 index needed by `runtimeCoreSpecAt`. External imports may coexist at other
-slots; they do not enter this dispatcher. -/
+slots outside this dispatcher. -/
 theorem preparedRuntimeCoreSpec
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {srcImp : Fir.Wasm.Import}
