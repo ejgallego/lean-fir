@@ -78,4 +78,5 @@ import FirTalos.Binary.ReadWriteOpsPlaced
 import FirTalos.Binary.RuntimeDecrementBridge
 import FirTalos.Binary.NonAllocatingCoreContract
 import FirTalos.Binary.CoreHelperStays
+import FirTalos.Binary.GetTagPlacement
 import FirTalos.Binary.AllocOpsPlaced
