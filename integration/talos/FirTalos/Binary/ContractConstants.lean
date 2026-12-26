@@ -191,4 +191,62 @@ theorem binaryArtifactRefines_constants
   rw [← parts.tables]
   exact result
 
+/-! ## Exhaustion -/
+
+/-- **A compiled binary with constants does not exhaust within its headroom**, when all imports are runtime
+operations. This is `runtime_headroom_uncached` without the premise that the source has no constants: the bound on
+the run of the hosted instance is `entry_bounded_runtime`, and the instance starts without a failure
+(`instance_start_clear`). Left as premises: the layout over the routed module `R`, the floor of the cache helpers,
+and the operations with room. -/
+theorem runtime_headroom_constants
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (request : entry ∈ entries)
+    (runtime : RuntimeOnly artifact.artifact.source)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
+    {R : Fir.Wasm.Module}
+    (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R)
+    (layout : Linker.Layout R artifact.artifact.linked code ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      RoomOperationsWarmAt R art h.artifact code ρ rows hosts init) →
+    NoExhaustionWithinHeadroom artifact legal (RelatedStart (binaryHeapRel art))
+      (binaryModel.FitsHeadroom art tgt mod entry) (binaryModel.Behaves tgt) := by
+  intro art legal starts ops input init valid start room tr w ev behavior
+  obtain ⟨out, run, matchOut⟩ := behavior
+  cases out <;> cases matchOut
+  obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled
+  obtain ⟨rows, decoded, d⟩ := compileBinaryArtifact_decodes compiled
+  have parts := RoutedParts.compiled artifact h runtime routed
+  obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
+  obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
+  have operations := ops hosts resolved rows decoded d input init valid start
+  have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
+  obtain ⟨live, target, localFn, offset, f, row, params, _⟩ :=
+    requested_instance (code := code) (ρ := ρ) compiled d requested parts.link artifact.exported
+  obtain ⟨world, am, state, args⟩ := start
+  obtain ⟨blocks, related⟩ := state.heap
+  let initial := binaryHostedInit art rows blocks init
+  have startH := parts.start (blocks := blocks) (input := input) (init := init) d
+    ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩
+  have validH := parts.legal accepted valid startH
+  have count : init.args.size = f.numParams :=
+    args.1.trans ((binary_instance_arity compiled parts.link artifact.exported valid).trans params.symm)
+  obtain ⟨bound, _, oracle, host, _, small⟩ := room
+  have body := entry_bounded_runtime (init := initial) (tgt := tgt) h accepted noGround request validH startH
+    resolved row count bound host.admissible small parts.runtime
+  have ready := instance_start_clear h accepted validH startH (hostedServices.externals tgt)
+  have realRow := offset.symm ▸ row
+  have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count
+    (growing_of_runtime h.artifact.adaptedFromSource resolved parts.runtime) body
+  exact compiled_binary_excludes_warm_kept (init := init) (tgt := tgt) compiled d parts.link layout linked parts.same
+    parts.bare parts.constants resolved related localFn realRow count ready operations live outer
+    (target.symm ▸ run) tr w ev rfl
+
 end FirTalos.Linking
