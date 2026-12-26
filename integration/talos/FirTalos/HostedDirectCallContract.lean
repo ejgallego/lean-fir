@@ -4049,54 +4049,16 @@ private theorem helperCallModule_wf : Spec.checkModule .bits32 helperCallModule 
     hyg1, hyg2, dec1, dec2, md1, md2, show helperCallModule.initOrder = [] from rfl]
   decide
 
+private theorem ok_of_isOk {x : Except String Unit} (h : x.isOk = true) : x = .ok () := by
+  cases x with
+  | ok => rfl
+  | error => contradiction
+
 private theorem callerWrap_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 helperCallModule `callerWrap = .ok () := by
   rw [Spec.checkWith, helperCallModule_wf]
-  have lCall : helperCallModule.program.findDecl? `callerWrap = some callerWrapDecl := rfl
-  have lHelp : helperCallModule.program.findDecl? `helperWrap = some helperWrapDecl := rfl
-  have tyCall : ImpureType.ofExpr? callerWrapDecl.type = some .object := rfl
-  have tyHelp : ImpureType.ofExpr? helperWrapDecl.type = some .object := rfl
-  have fCall : Spec.RC.bodyCallees helperCallModule `callerWrap = [`helperWrap] := by
-    simp [Spec.RC.bodyCallees, lCall, callerWrapDecl, decl, param, letDecl, Spec.RC.callees]
-  have fHelp : Spec.RC.bodyCallees helperCallModule `helperWrap = [] := by
-    simp [Spec.RC.bodyCallees, lHelp, helperWrapDecl, decl, param, letDecl, Spec.RC.callees]
-  have names : Spec.RC.reach helperCallModule (helperCallModule.program.decls.size + 1)
-      [`callerWrap] [`callerWrap] = [`helperWrap, `callerWrap] := by
-    rw [show helperCallModule.program.decls.size = 2 from rfl]
-    rw [Spec.RC.reach]; simp [fCall]
-    rw [Spec.RC.reach]; simp [fHelp]; rfl
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  have all : ∃ q, Spec.RC.checkAll tier1 .bits32 helperCallModule
-      (Spec.RC.reach helperCallModule (helperCallModule.program.decls.size + 1)
-        [`callerWrap] [`callerWrap])
-      (Spec.RC.reach helperCallModule (helperCallModule.program.decls.size + 1)
-        [`callerWrap] [`callerWrap]) = .ok q := by
-    rw [names]
-    cases tier1
-    all_goals
-      simp only [Spec.RC.checkAll, Spec.RC.checkDecl, got lHelp, got lCall, got tyHelp, got tyCall,
-        Spec.RC.require, Bind.bind, Except.bind, pure, Except.pure,
-        show (helperCallModule.metaOf `helperWrap).initClass = .regular from rfl,
-        show (helperCallModule.metaOf `callerWrap).initClass = .regular from rfl,
-        show helperWrapDecl.params.isEmpty = false from rfl,
-        show callerWrapDecl.params.isEmpty = false from rfl,
-        Bool.false_eq_true, ↓reduceDIte]
-      simp only [helperWrapDecl, callerWrapDecl, decl, param, letDecl, succInfo, p0, r0, r1, r2,
-        List.all_cons, List.all_nil, Bool.and_true, Bool.false_eq_true, ↓reduceDIte,
-        Spec.RC.runCodeCheck, Spec.RC.checkCode, Fir.LeanIR.Spec.RC.checkLet, Spec.RC.checkPrefix,
-        StateT.run', StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-        Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-      exact ⟨_, rfl⟩
-  have mem : `callerWrap ∈ Spec.RC.reach helperCallModule
-      (helperCallModule.program.decls.size + 1) [`callerWrap] [`callerWrap] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got lCall, got tyCall, Spec.RC.require,
-    show helperCallModule.initOrder = [] from rfl,
-    show callerWrapDecl.params.isEmpty = false from rfl, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  apply ok_of_isOk
+  cases tier1 <;> decide +kernel
 
 /-- Concrete two-function helper-call witness (`callerWrap` → `helperWrap`)
 proved directly as a 1-line instance of `DirectCallProgram.meetsContract`. -/
@@ -4139,99 +4101,11 @@ private theorem countdownModule_wf : Spec.checkModule .bits32 countdownModule = 
     show countdownModule.program.decls = #[countdownDecl] from rfl,
     hyg, dec1, md1, show countdownModule.initOrder = [] from rfl]
 
-private theorem exists_ok_of_isOk {ε α : Type _} {x : Except ε α} (h : x.isOk = true) :
-    ∃ q, x = .ok q := by
-  cases x with
-  | ok q => exact ⟨q, rfl⟩
-  | error e => simp [Except.isOk, Except.toBool] at h
-
-private theorem exists_checkAll_singleton_regular
-    {tier : Bool} {m : Spec.Module} {f : Name} {d : LCNF.Decl .impure}
-    {t : ImpureType} {k : LCNF.Code .impure} {Γ : Spec.RC.Context}
-    (hFind : m.program.findDecl? f = some d)
-    (hTy : ImpureType.ofExpr? d.type = some t)
-    (hInit : (m.metaOf f).initClass = .regular)
-    (hNonEmpty : d.params.isEmpty = false)
-    (hVal : d.value = .code k)
-    (hNotAllBorrow : d.params.toList.all (·.borrow) = false)
-    (hParams : Spec.RC.parameters d.params.toList = Γ)
-    (hRun : ∃ q, Spec.RC.runCodeCheck tier .bits32 m [f] t Γ k = .ok q) :
-    ∃ q, Spec.RC.checkAll tier .bits32 m [f] [f] = .ok q := by
-  subst hParams
-  obtain ⟨q, hq⟩ := hRun
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  rcases d with ⟨sig, val, inl⟩
-  dsimp at hTy hNonEmpty hVal hNotAllBorrow hq
-  subst hVal
-  apply exists_ok_of_isOk
-  cases tier
-  all_goals
-    simp only [Spec.RC.checkAll, Spec.RC.checkDecl, got hFind, got hTy,
-      Spec.RC.require, hInit, hNonEmpty, hNotAllBorrow, hq,
-      Bool.false_eq_true, ↓reduceDIte, Bind.bind, Except.bind, pure, Except.pure,
-      Except.isOk, Except.toBool]
-
 private theorem countdownWrap_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 countdownModule `countdownWrap = .ok () := by
   rw [Spec.checkWith, countdownModule_wf]
-  have lCd : countdownModule.program.findDecl? `countdownWrap = some countdownDecl := rfl
-  have tyCd : ImpureType.ofExpr? countdownDecl.type = some .object := rfl
-  have fCd : Spec.RC.bodyCallees countdownModule `countdownWrap = [`countdownWrap, `countdownWrap] := by
-    simp [Spec.RC.bodyCallees, lCd, countdownDecl, decl, param, letDecl,
-      LCNF.Cases.alts, LCNF.Alt.getCode, Spec.RC.callees, Spec.RC.armCallees]
-  have names : Spec.RC.reach countdownModule (countdownModule.program.decls.size + 1)
-      [`countdownWrap] [`countdownWrap] = [`countdownWrap] := by
-    rw [show countdownModule.program.decls.size = 1 from rfl]
-    rw [Spec.RC.reach]; simp [fCd]
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  have all : ∃ q, Spec.RC.checkAll tier1 .bits32 countdownModule
-      (Spec.RC.reach countdownModule (countdownModule.program.decls.size + 1)
-        [`countdownWrap] [`countdownWrap])
-      (Spec.RC.reach countdownModule (countdownModule.program.decls.size + 1)
-        [`countdownWrap] [`countdownWrap]) = .ok q := by
-    rw [names]
-    apply exists_checkAll_singleton_regular (d := countdownDecl) (t := .object)
-      (Γ := [⟨p1, .object, .own⟩, ⟨p0, .scalar .uint8, .own⟩]) rfl rfl rfl rfl rfl rfl rfl
-    have hAcc : Spec.RC.access .read p0 [⟨p1, .object, .own⟩, ⟨p0, .scalar .uint8, .own⟩] =
-        some ((.scalar .uint8, [⟨p1, .object, .own⟩, ⟨p0, .scalar .uint8, .own⟩])) := rfl
-    have hCov : Spec.RC.covers (.scalar .uint8)
-        #[LCNF.Alt.ctorAlt tag1Info
-            (.let (letDecl r0 LCNF.ImpureType.uint8 (.lit (.uint8 0)))
-              (.let (letDecl r1 LCNF.ImpureType.object (.fap `countdownWrap #[.fvar r0, .fvar p1]))
-                (.let (letDecl r2 LCNF.ImpureType.object (.ctor succInfo #[.fvar r1]))
-                  (.return r2)))),
-          LCNF.Alt.ctorAlt tag2Info
-            (.let (letDecl r3 LCNF.ImpureType.uint8 (.lit (.uint8 1)))
-              (.let (letDecl r4 LCNF.ImpureType.object (.fap `countdownWrap #[.fvar r3, .fvar p1]))
-                (.let (letDecl r5 LCNF.ImpureType.object (.ctor succInfo #[.fvar r4]))
-                  (.return r5)))),
-          LCNF.Alt.default (.return p1)] = true := by
-      simp [Spec.RC.covers, tag1Info, tag2Info, LCNF.CtorInfo.isRef]
-    cases tier1
-    all_goals
-      simp only [Spec.RC.runCodeCheck]
-      rw [Spec.RC.checkCode]
-      simp only [LCNF.Cases.discr, LCNF.Cases.alts, got hAcc, hCov, Spec.RC.require,
-        Bool.false_eq_true, eq_self, true_or, false_or, ↓reduceDIte,
-        StateT.run', StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-        Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-      simp only [Spec.RC.checkArms, LCNF.Alt.getCode, Spec.RC.checkCode, Fir.LeanIR.Spec.RC.checkLet,
-        Spec.RC.checkPrefix, got lCd, got tyCd, show countdownDecl.params.isEmpty = false from rfl,
-        letDecl, tag1Info, tag2Info, succInfo, p0, p1, r0, r1, r2, r3, r4, r5,
-        Bool.false_eq_true, ↓reduceDIte, StateT.bind, StateT.pure, StateT.lift, liftM, monadLift,
-        MonadLift.monadLift, Bind.bind, Except.bind, pure, Except.pure]
-      exact ⟨_, rfl⟩
-  have mem : `countdownWrap ∈ Spec.RC.reach countdownModule
-      (countdownModule.program.decls.size + 1) [`countdownWrap] [`countdownWrap] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got lCd, got tyCd, Spec.RC.require,
-    show countdownModule.initOrder = [] from rfl,
-    show countdownDecl.params.isEmpty = false from rfl, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  apply ok_of_isOk
+  cases tier1 <;> decide +kernel
 
 /-- Concrete strict-ownership recursive countdown & heap-accumulator witness
 (`countdownWrap`: `scalarUInt8` `.cases`, non-tail recursive `fap`, heap `ctor`
@@ -4284,51 +4158,8 @@ private theorem mutualDivModule_wf : Spec.checkModule .bits32 mutualDivModule = 
 private theorem ping_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 mutualDivModule `ping = .ok () := by
   rw [Spec.checkWith, mutualDivModule_wf]
-  have lPing : mutualDivModule.program.findDecl? `ping = some pingDecl := rfl
-  have lPong : mutualDivModule.program.findDecl? `pong = some pongDecl := rfl
-  have tyPing : ImpureType.ofExpr? pingDecl.type = some (.scalar .uint32) := rfl
-  have tyPong : ImpureType.ofExpr? pongDecl.type = some (.scalar .uint32) := rfl
-  have fPing : Spec.RC.bodyCallees mutualDivModule `ping = [`pong] := by
-    simp [Spec.RC.bodyCallees, lPing, pingDecl, decl, param, letDecl, Spec.RC.callees]
-  have fPong : Spec.RC.bodyCallees mutualDivModule `pong = [`ping] := by
-    simp [Spec.RC.bodyCallees, lPong, pongDecl, decl, param, letDecl, Spec.RC.callees]
-  have names : Spec.RC.reach mutualDivModule (mutualDivModule.program.decls.size + 1)
-      [`ping] [`ping] = [`pong, `ping] := by
-    rw [show mutualDivModule.program.decls.size = 2 from rfl]
-    rw [Spec.RC.reach]; simp [fPing]
-    rw [Spec.RC.reach]; simp [fPong]; rfl
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  have all : ∃ q, Spec.RC.checkAll tier1 .bits32 mutualDivModule
-      (Spec.RC.reach mutualDivModule (mutualDivModule.program.decls.size + 1)
-        [`ping] [`ping])
-      (Spec.RC.reach mutualDivModule (mutualDivModule.program.decls.size + 1)
-        [`ping] [`ping]) = .ok q := by
-    rw [names]
-    cases tier1
-    all_goals
-      simp only [Spec.RC.checkAll, Spec.RC.checkDecl, got lPing, got lPong, got tyPing, got tyPong,
-        Spec.RC.require, Bind.bind, Except.bind, pure, Except.pure,
-        show (mutualDivModule.metaOf `ping).initClass = .regular from rfl,
-        show (mutualDivModule.metaOf `pong).initClass = .regular from rfl,
-        show pingDecl.params.isEmpty = false from rfl,
-        show pongDecl.params.isEmpty = false from rfl,
-        Bool.false_eq_true, ↓reduceDIte]
-      simp only [pingDecl, pongDecl, decl, param, letDecl, p0, r0,
-        List.all_cons, List.all_nil, Bool.and_true, Bool.false_eq_true, ↓reduceDIte,
-        Spec.RC.runCodeCheck, Spec.RC.checkCode, Fir.LeanIR.Spec.RC.checkLet,
-        StateT.run', StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-        Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-      exact ⟨_, rfl⟩
-  have mem : `ping ∈ Spec.RC.reach mutualDivModule
-      (mutualDivModule.program.decls.size + 1) [`ping] [`ping] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got lPing, got tyPing, Spec.RC.require,
-    show mutualDivModule.initOrder = [] from rfl,
-    show pingDecl.params.isEmpty = false from rfl, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  apply ok_of_isOk
+  cases tier1 <;> decide +kernel
 
 /-- Concrete diverging mutual-recursion witness (`ping` ↔ `pong`) proved as a
 1-line instance of `DirectCallProgram.meetsContract`. -/
@@ -4369,56 +4200,10 @@ private theorem copyChainModule_wf : Spec.checkModule .bits32 copyChainModule = 
     hyg, dec1, md1, show copyChainModule.initOrder = [] from rfl]
 
 private theorem copyChain_accepted : Accepted copyChainModule `copyChain := by
-  unfold Accepted Spec.checkTier1Ownership Spec.checkWith
-  rw [copyChainModule_wf]
-  have lCopy : copyChainModule.program.findDecl? `copyChain = some copyChainDecl := rfl
-  have tyCopy : ImpureType.ofExpr? copyChainDecl.type = some .tobject := rfl
-  have fCopy : Spec.RC.bodyCallees copyChainModule `copyChain = [`copyChain] := by
-    simp [Spec.RC.bodyCallees, lCopy, copyChainDecl, decl, param, letDecl,
-      LCNF.Cases.alts, LCNF.Alt.getCode, Spec.RC.callees, Spec.RC.armCallees]
-  have names : Spec.RC.reach copyChainModule (copyChainModule.program.decls.size + 1)
-      [`copyChain] [`copyChain] = [`copyChain] := by
-    rw [show copyChainModule.program.decls.size = 1 from rfl]
-    rw [Spec.RC.reach]; simp [fCopy]
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  have all : ∃ q, Spec.RC.checkAll true .bits32 copyChainModule
-      (Spec.RC.reach copyChainModule (copyChainModule.program.decls.size + 1)
-        [`copyChain] [`copyChain])
-      (Spec.RC.reach copyChainModule (copyChainModule.program.decls.size + 1)
-        [`copyChain] [`copyChain]) = .ok q := by
-    rw [names]
-    apply exists_checkAll_singleton_regular (d := copyChainDecl) (t := .tobject)
-      (Γ := [⟨p0, .tobject, .own⟩]) rfl rfl rfl rfl rfl rfl rfl
-    have hAcc : Spec.RC.access .read p0 [⟨p0, .tobject, .own⟩] =
-        some ((.tobject, [⟨p0, .tobject, .own⟩])) := rfl
-    have hTyTob : ImpureType.ofExpr? LCNF.ImpureType.tobject = some .tobject := rfl
-    simp only [Spec.RC.runCodeCheck]
-    rw [Spec.RC.checkCode]
-    simp only [LCNF.Cases.discr, LCNF.Cases.alts, got hAcc, Spec.RC.require,
-      eq_self, true_or, ↓reduceDIte,
-      StateT.run', StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-      Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-    rw [Spec.RC.checkArms, Spec.RC.checkArms, Spec.RC.checkArms]
-    simp only [LCNF.Alt.getCode, StateT.bind, StateT.pure,
-      Bind.bind, Except.bind, pure, Except.pure]
-    simp only [Spec.RC.checkCode, Fir.LeanIR.Spec.RC.checkFields, Fir.LeanIR.Spec.RC.continueFields,
-      Fir.LeanIR.Spec.RC.loanStep, Fir.LeanIR.Spec.RC.checkLet, Spec.RC.checkPrefix,
-      got hTyTob, got lCopy,
-      Spec.RC.require, eq_self, Bool.false_eq_true, ↓reduceDIte,
-      letDecl, zeroInfo, succInfo, p0, p1, r1, r2,
-      StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-      Bind.bind, Except.bind, pure, Except.pure]
-    exact ⟨_, rfl⟩
-  have mem : `copyChain ∈ Spec.RC.reach copyChainModule
-      (copyChainModule.program.decls.size + 1) [`copyChain] [`copyChain] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got lCopy, got tyCopy, Spec.RC.require,
-    show copyChainModule.initOrder = [] from rfl,
-    show copyChainDecl.params.isEmpty = false from rfl, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  unfold Accepted Spec.checkTier1Ownership
+  rw [Spec.checkWith, copyChainModule_wf]
+  apply ok_of_isOk
+  decide +kernel
 
 /-- Concrete arbitrary-depth recursive linked-chain copy witness (`copyChain`:
 `objectTag` `.cases` via `getTag`, `oproj`, `inc`/`dec`, non-tail self-recursion,

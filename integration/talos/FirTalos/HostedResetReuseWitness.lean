@@ -396,15 +396,23 @@ private theorem fullReuseProgram_resetReuse : ResetReuseProgram fullReuseProgram
 private theorem fullReuseModule_wf : Spec.checkModule .bits32 fullReuseModule = true := by
   cbv
 
+private theorem ok_of_isOk {x : Except String Unit} (h : x.isOk = true) : x = .ok () := by
+  cases x with
+  | ok => rfl
+  | error => contradiction
+
+-- The kernel cannot evaluate this one: the check of the open slots does not reduce.
+set_option maxHeartbeats 2000000 in
 private theorem fullReuseUpdate_accepted : Accepted fullReuseModule `fullReuseUpdate := by
   refine checkWith_of_single_regular (d := fullReuseUpdateDecl) fullReuseModule_wf rfl rfl rfl rfl rfl rfl rfl (by cbv) ?_
   unfold Spec.RC.runCodeCheck fullReuseUpdateCode
   solve_runCodeCheck_isOk
 
 private theorem delAfterReset_accepted : Accepted fullReuseModule `delAfterReset := by
-  refine checkWith_of_single_regular (d := delAfterResetDecl) fullReuseModule_wf rfl rfl rfl rfl rfl rfl rfl (by cbv) ?_
-  unfold Spec.RC.runCodeCheck delAfterResetCode
-  solve_runCodeCheck_isOk
+  unfold Accepted Spec.checkTier1Ownership
+  rw [Spec.checkWith, fullReuseModule_wf]
+  apply ok_of_isOk
+  decide +kernel
 
 /-- End-to-end `MeetsContract` witness for `fullReuseUpdate` (`isShared` fast
 in-place `oset` vs slow `ctor`+`uset`+`setTag`+`dec`, plus shared join `sset`
@@ -504,8 +512,9 @@ private theorem branchJoinRCModule_wf : Spec.checkModule .bits32 branchJoinRCMod
 
 private theorem branchJoinRC_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 branchJoinRCModule `branchJoinRC = .ok () := by
-  refine checkWith_of_single_regular (d := branchJoinRCDecl) branchJoinRCModule_wf rfl rfl rfl rfl rfl rfl rfl (by cbv) ?_
-  cases tier1 <;> (unfold Spec.RC.runCodeCheck branchJoinRCCode; solve_runCodeCheck_isOk)
+  rw [Spec.checkWith, branchJoinRCModule_wf]
+  apply ok_of_isOk
+  cases tier1 <;> decide +kernel
 
 /-- End-to-end `MeetsContract` witness for `branchJoinRC` via
 `ResetReuseProgram.meetsContract_of_checkOwnership` (no `OrdinaryTraps` and no
