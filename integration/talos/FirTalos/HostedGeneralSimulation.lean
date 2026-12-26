@@ -487,11 +487,17 @@ theorem GeneralFrameStackRel.mono {mod art caches closureCands CustomFrame
 
 /-! ## 3. General Simulation Invariant (`SimStateRel`) -/
 
+/-- Preserve an arbitrary additional reservation below the heap. The hosted
+contract uses zero. A linked module also reserves space for panic reports.
+The same reservation applies to every state in one simulation. -/
+def WithinReserve (extra : Nat) (mem : MemoryState) (rt : Spec.Runtime .bits32) : Prop :=
+  mem.heapCursor ≤ heapBase + heapBytes rt.heap + (traceBytes rt.trace + extra)
+
 /-- General multi-function simulation state relating an arbitrary `Spec.State .bits32`
 at `.code sc body` (arbitrary `body : LCNF.Code .impure`, arbitrary `sFrames`,
 arbitrary `rt`) to a `StructuredWasmState Host` on `hostedModel services`.
 Uses:
-- `Fir.Wasm.Concrete.SpecHeap.WithinBudget` guarded by `budgetGuard` (instantiated
+- `WithinReserve` guarded by `budgetGuard` (instantiated
   with `Frugal mod (HeapRel tables) oracle tgt` in `general_meetsContract`),
 - physical slots and typed cache values from `FirTalos.HostedInstanceImage`,
 - guarded `genuineLift` (requiring `GenuineCaches mod oracle input.rt`, so Run 2 on
@@ -584,8 +590,8 @@ structure SimStateRel
   heapRel : MemRel reuse tables rt.heap store.host.runtime.heap am
   descriptors : store.host.closureDescriptors = tables.descriptors
   ready : clearFailure store = store
-  chargeKeep : budgetGuard → WithinBudget init.state.mem input.rt →
-    WithinBudget store.host.runtime.heap rt
+  chargeKeep : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+    WithinReserve extra store.host.runtime.heap rt
   targetAt : atTime (returnMachine (readInstance art init) (services.trap tgt)
       art.adapted.wasmModule hosts.env) initial time =
     .inr ⟨store, .running ls (prog ++ outer), curLabels ++ restWasm⟩
@@ -621,8 +627,8 @@ theorem SimStateRel.toCodeImage {mod entry art tables hosts services oracle tgt 
     rfl, st.compiled, st.emitted, rfl, st.emptyStack, st.amExt,
     st.heapRel.heap,
     (by
-      have hB := st.chargeKeep hGuard (WithinCharge.budget hWithin)
-      unfold WithinBudget at hB
+      have hB := st.chargeKeep hGuard (extra := 0) (WithinCharge.budget hWithin)
+      unfold WithinReserve at hB
       unfold WithinCharge
       dsimp only
       omega),
@@ -660,6 +666,7 @@ inductive GeneralStepOutcome
       (hExt : am0.Extends am')
       (hHeap : MemRel reuse tables finalRt.heap finalStore.host.runtime.heap am')
       (hVal : SpecValueRel am' c v)
+      (cursor : finalStore.host.runtime.heap.heapCursor = st.store.host.runtime.heap.heapCursor)
       (hTerm : atTime (returnMachine (readInstance art init) (services.trap tgt)
           art.adapted.wasmModule hosts.env) initial finalTime =
         .inl (.terminates finalStore.host.runtime.trace finalStore.host.runtime.world
@@ -683,7 +690,8 @@ inductive GeneralStepOutcome
       (failAt : Nat) (witness : ExhaustionWitness)
       (cut : ValidCut (classifyHeapTrap (viewEvents id) (services.trap tgt))
         art.adapted.wasmModule hosts.env initial failAt)
-      (hNoRoom : budgetGuard → WithinBudget init.state.mem input.rt →
+      (hNoRoom : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+        heapBase + floorBytes + extra < wordModulus →
         (∀ n s, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
           (Spec.start mod entry input.args input.rt) n = .inr s →
           heapBytes s.rt.heap + traceBytes s.rt.trace ≤ floorBytes) → False)
@@ -1404,7 +1412,7 @@ theorem general_step
             exact ⟨.topReturn (n + 1) (time + curLabels.length + 4) rt v c am store
               hAtRet1 traceRel worldEq cachesRel.view
               (fun hGen => genuineLift hGen (persistentPreserved_refl rt.heap))
-              amExt heapRel hValRel hTerm⟩
+              amExt heapRel hValRel rfl hTerm⟩
         | @bind sRest wRest callerDecl callerBody tail callerFn callerLabels callerJoinsCtx
             callerCheckLabels callerFlow callerSc y letTy callerResTy yIdx restCode restProg
             callerOuter callerLs callerCurLabels amSaved _ _ callerRetKind ky hCMem hCCode hCLowered hCResults
@@ -1555,10 +1563,10 @@ theorem general_step
                     cachesRel := st.cachesRel.replaceHeap (.refl _) _
                     genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                     heapRel := postHeap, ready := rfl
-                    chargeKeep := fun hG b => by
+                    chargeKeep := fun hG {extra} b => by
                       have hb := st.chargeKeep hG b
-                      unfold WithinBudget at hb ⊢
-                      change mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + traceBytes st.rt.trace
+                      unfold WithinReserve at hb ⊢
+                      change mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + (traceBytes st.rt.trace + extra)
                       rw [cursor, heapBytes_retains retained]; exact hb
                     targetAt := hLater }
                   (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
@@ -1657,10 +1665,10 @@ theorem general_step
                     cachesRel := st.cachesRel.replaceHeap (.refl _) _
                     genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                     heapRel := postHeap, ready := rfl
-                    chargeKeep := fun hG b => by
+                    chargeKeep := fun hG {extra} b => by
                       have hb := st.chargeKeep hG b
-                      unfold WithinBudget at hb ⊢
-                      change mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + traceBytes st.rt.trace
+                      unfold WithinReserve at hb ⊢
+                      change mem.heapCursor ≤ heapBase + heapBytes next.rt.heap + (traceBytes st.rt.trace + extra)
                       rw [cursor, heapBytes_release released]; exact hb
                     targetAt := hLater }
                   (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
@@ -1717,7 +1725,7 @@ theorem general_step
             cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
-            chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+            chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
@@ -1775,7 +1783,7 @@ theorem general_step
             cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
-            chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+            chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
@@ -1848,7 +1856,7 @@ theorem general_step
             cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
-            chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+            chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
@@ -1898,7 +1906,7 @@ theorem general_step
             cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
-            chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+            chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
@@ -1948,7 +1956,7 @@ theorem general_step
             cachesRel := st.cachesRel.replaceHeap (.refl _) _
             genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans hPers hP)
             heapRel := hPostHeap, ready := rfl
-            chargeKeep := fun hG b => hKeepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+            chargeKeep := fun hG {extra} b => hKeepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
             targetAt := hLater }
           (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
       · exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
@@ -2451,11 +2459,11 @@ theorem general_step
                   cachesRel := st.cachesRel.replaceHeap ext _
                   genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                   amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
-                  chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+                  chargeKeep := fun hG {extra} b => keepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
                   targetAt := later }
                 (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
             · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
-              intro hG hWithin hSmall
+              intro hG extra hWithin room hSmall
               have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
                   (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by
                 rw [Spec.atTime, hSrcAt]; exact hStep
@@ -2464,11 +2472,8 @@ theorem general_step
                 obtain ⟨_, _, _, _, _, hNextEq⟩ := step_literal hVal rfl hStep head
                 rw [hNextEq]
               rw [hTrSame] at hSmallBound
-              exact noRoom (traceBytes st.rt.trace) (st.chargeKeep hG hWithin)
-                (by have : heapBase + (heapBytes next.rt.heap + traceBytes st.rt.trace) ≤ heapBase + floorBytes :=
-                      Nat.add_le_add_left hSmallBound heapBase
-                    have hW : heapBase + floorBytes ≤ wordModulus := by decide
-                    omega)
+              exact noRoom (traceBytes st.rt.trace + extra) (st.chargeKeep hG hWithin)
+                (by omega)
           · obtain ⟨kind, v, hLitValCode, _, valueEq, stepEq⟩ := step_literal hVal rfl hStep head
             rw [hLitValCode] at part
             obtain ⟨idx, inst, c, heapEq, valRel, found, hPartEq, push⟩ := scalar_shape st.am hRtLit valueEq part
@@ -2754,11 +2759,11 @@ theorem general_step
                     cachesRel := st.cachesRel.replaceHeap ext _
                     genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                     amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
-                    chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+                    chargeKeep := fun hG {extra} b => keepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
                     targetAt := later }
                   (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
               · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
-                intro hG hWithin hSmall
+                intro hG extra hWithin room hSmall
                 have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
                     (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by
                   rw [Spec.atTime, hSrcAt]; exact hStep
@@ -2786,11 +2791,8 @@ theorem general_step
                   simp only [pure, Except.pure, Except.ok.injEq] at hE
                   rw [← hE]
                 rw [hTrSame] at hSmallBound
-                exact noRoom (traceBytes st.rt.trace) (st.chargeKeep hG hWithin)
-                  (by have : heapBase + (heapBytes next.rt.heap + traceBytes st.rt.trace) ≤ heapBase + floorBytes :=
-                        Nat.add_le_add_left hSmallBound heapBase
-                      have hW : heapBase + floorBytes ≤ wordModulus := by decide
-                      omega)
+                exact noRoom (traceBytes st.rt.trace + extra) (st.chargeKeep hG hWithin)
+                  (by omega)
       | oproj i x =>
           have hKept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void := by
             simpa only [Spec.RC.KeptProducer, hVal] using hProducer
@@ -3430,11 +3432,11 @@ theorem general_step
                 cachesRel := st.cachesRel.replaceHeap ext _
                 genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans persStep hP)
                 amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
-                chargeKeep := fun hG b => keepCharge (traceBytes st.rt.trace) (st.chargeKeep hG b)
+                chargeKeep := fun hG {extra} b => keepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
                 targetAt := later }
               (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
           · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
-            intro hG hWithin hSmall
+            intro hG extra hWithin room hSmall
             have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
                 (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by
               rw [Spec.atTime, hSrcAt]; exact hStep
@@ -3444,11 +3446,8 @@ theorem general_step
                 source_box_step_general rfl hVal hTyDecl ⟨hErDecl, hNotVoid⟩ hStep
               rw [hNextEq.2]
             rw [hTrSame] at hSmallBound
-            exact noRoom (traceBytes st.rt.trace) (st.chargeKeep hG hWithin)
-              (by have : heapBase + (heapBytes next.rt.heap + traceBytes st.rt.trace) ≤ heapBase + floorBytes :=
-                    Nat.add_le_add_left hSmallBound heapBase
-                  have hW : heapBase + floorBytes ≤ wordModulus := by decide
-                  omega)
+            exact noRoom (traceBytes st.rt.trace + extra) (st.chargeKeep hG hWithin)
+              (by omega)
       | pap _ _ | fvar _ _ =>
           simp [Spec.RC.KeptProducer, hVal] at hProducer
       | fap callee args =>
@@ -4806,14 +4805,14 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
     Sum.casesOn s (fun done => .inl done) (fun cur =>
       GeneralStepOutcome.casesOn (motive := fun _ => Sum Done St)
         (Classical.choice (general_step art accepted admissible resolved hArgs hOwned openObs cur))
-        (fun fn' ft' frt fv fc fam fstore h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
+        (fun fn' ft' frt fv fc fam fstore h1 h2 h3 h4 h5 h6 h7 h8 _ h9 =>
           .inl (.inl (.inl ⟨(fn', ft', frt, fv, fc, fam, fstore), h1, h2, h3, h4, h5, h6, h7, h8, h9⟩)))
         (fun fn' ft' ftr fw fwhy ftgt h1 h2 h3 =>
           .inl (.inl (.inr ⟨(fn', ft', ftr, fw, fwhy, ftgt), h1, h2, h3⟩)))
         (fun fAt wit cut hNo hIdx hCl hLv hSt =>
           .inl (.inr (.inl ⟨(cur.n, ⟨.code cur.sc cur.body, cur.sFrames, cur.rt⟩, fAt, wit,
             cur.store.host.runtime.trace, cur.store.host.runtime.world),
-            cur.sourceAt, cur.traceRel, cur.worldEq, hNo, hIdx, ⟨cut, hCl⟩, hLv, hSt⟩)))
+            cur.sourceAt, cur.traceRel, cur.worldEq, (fun g b => hNo g (extra := 0) b (by decide)), hIdx, ⟨cut, hCl⟩, hLv, hSt⟩)))
         (fun faultN faultTr hFault hTrEq =>
           .inl (.inr (.inr ⟨(faultN, faultTr, cur.time,
             ⟨cur.store, .running cur.ls (cur.prog ++ cur.outer), cur.curLabels ++ cur.restWasm⟩),
@@ -4985,7 +4984,7 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
       dsimp only [advance] at hNextEq
       cases hOut : Classical.choice (general_step art accepted admissible resolved
           hArgs hOwned openObs (S k)) with
-      | topReturn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
+      | topReturn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
       | definedFail _ _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
       | exhaustion _ _ _ _ _ _ _ _ => rw [hOut] at hNextEq; cases hNextEq
       | sourceFault _ _ _ _ | sourceFaultAfter _ _ _ _ _ _ _ =>

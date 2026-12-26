@@ -3542,17 +3542,17 @@ theorem panicCore_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
           have hPersStep : PersistentPreserved st.rt.heap h :=
             persistentPreserved_trans (persistentPreserved_retains hRetain)
               (persistentPreserved_release hRelease)
-          have hChargeNext : budgetGuard → WithinBudget init.state.mem input.rt →
-              WithinBudget finalStore.host.runtime.heap nextSpecRt := by
-            intro hG hW0
-            change WithinBudget mem ⟨h, st.rt.globals, st.rt.world, st.rt.trace.push srcEvent⟩
+          have hChargeNext : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+              WithinReserve extra finalStore.host.runtime.heap nextSpecRt := by
+            intro hG extra hW0
+            change WithinReserve extra mem ⟨h, st.rt.globals, st.rt.world, st.rt.trace.push srcEvent⟩
             rcases hCursorOk with hCurLe | hWithinCh
             · have hOldB := st.chargeKeep hG hW0
               have hHB := (heapBytes_release hRelease).trans (heapBytes_retains hRetain)
-              unfold WithinBudget at hOldB ⊢
+              unfold WithinReserve at hOldB ⊢
               simp only [traceBytes_push, hHB]
               omega
-            · exact WithinCharge.budget hWithinCh
+            · exact Nat.le_trans hWithinCh (Nat.le_add_right ..)
           have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
               ValueMatchesKind k' v := by
             intro k' hk'; rw [hFindY] at hk'; cases hk'
@@ -4033,11 +4033,10 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                     simp [returnMachine, targetStepWithTerminal, hImported, hExecTrap, hClassified, ev]
                   refine ⟨.exhaustion failAt ev cut ?_ rfl hClassified ⟨stCall, hAtCall⟩ hStop⟩
                   -- Discharge `hNoRoom` from `budgetGuard → Frugal` + `WithinBudget` + `hSmall (st.n + 2)`.
-                  intro hGuard hWithin0 hSmall
+                  intro hGuard extra hWithin0 hTop hSmall
                   have hFrugal := ctxExt.frugalOfGuard hGuard
                   have hBudget := st.chargeKeep hGuard hWithin0
                   have hFits := hSmall (st.n + 2) _ hAt2
-                  have hTop : heapBase + floorBytes ≤ wordModulus := by decide
                   have hRoom : st.store.host.runtime.heap.heapCursor + heapBytes h +
                       requestBytes st.rt.heap q ≤ wordModulus + heapBytes st.rt.heap := by
                     have hFits' : heapBytes h + (traceBytes st.rt.trace + reservedBytes callee xs) ≤ floorBytes := by
@@ -4045,7 +4044,7 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                     have hReqB : requestBytes st.rt.heap q = reservedBytes callee xs := by
                       simp [requestBytes, hArgsObs, q]
                     rw [hReqB]
-                    unfold WithinBudget at hBudget
+                    unfold WithinReserve at hBudget
                     omega
                   exact (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
                     concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ).1
@@ -4145,17 +4144,17 @@ theorem ordinary_externalCall_outcome {reuse : FirTalos.Concrete.Hosting}
                         { value := c.toLaneValue, heap := mem, world }
                     have hPersStep : PersistentPreserved st.rt.heap h :=
                       persistentPreserved_of_leafPost hOwns hPost
-                    have hChargeNext : budgetGuard → WithinBudget init.state.mem input.rt →
-                        WithinBudget finalStore.host.runtime.heap nextSpecRt := by
-                      intro hG hW0
+                    have hChargeNext : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+                        WithinReserve extra finalStore.host.runtime.heap nextSpecRt := by
+                      intro hG extra hW0
                       have hFrugal := ctxExt.frugalOfGuard hG
                       have hOldB := st.chargeKeep hG hW0
                       have hBound := (hFrugal q st.rt.heap st.store.host.runtime.heap st.am
                         concreteArgs.toArray st.rt.world hQWell hLive st.heapRel hArgTraceQ).2
                         v h world report c mem world obs hSrcReply hTgtOk
                       simp only [requestBytes, hArgsObs, q] at hBound
-                      change WithinBudget mem ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩
-                      unfold WithinBudget at hOldB ⊢
+                      change WithinReserve extra mem ⟨h, st.rt.globals, world, st.rt.trace.push srcEvent⟩
+                      unfold WithinReserve at hOldB ⊢
                       simp only [srcEvent, traceBytes_push]
                       omega
                     have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →

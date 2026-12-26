@@ -2573,7 +2573,7 @@ theorem generalFrameV2_cacheTop_return
         st.retSound st.retKind v (by cases st.retKind <;> rfl) hVMatches
       have hErVal : st.retKind = .erased → v = .erased := fun h =>
         matchesType_erased_eq (hErTy h ▸ hVMatches)
-      obtain ⟨oldFlag, oldVal, afterCache, hOldFlag, hOldVal, hOp, hMemRel', _, _, _, hInstImg',
+      obtain ⟨oldFlag, oldVal, afterCache, hOldFlag, hOldVal, hOp, hMemRel', hCur, _, _, hInstImg',
           hWorld', hTrace', _, _⟩ :=
         republish_step_and_image st.cachesRel slotRef hValRel hVMatchesKind hNotReuse hErVal
           st.heapRel st.descriptors hPers
@@ -2596,7 +2596,7 @@ theorem generalFrameV2_cacheTop_return
         hWorld'.trans st.worldEq
       exact ⟨.topReturn (st.n + 2) (st.time + 2 + st.curLabels.length + 8 + 2) finalRt v c st.am
           publishedStore hAtRet2 hTrFinal hWorldFinal hInstImg'.view hGenuineFinal st.amExt
-          hMemRel' hValRel hTerm⟩
+          hMemRel' hValRel hCur hTerm⟩
 
 /-- **Return theorem for `GeneralFrameV2.cacheBind` (`{reuse : FirTalos.Concrete.Hosting}`):**
 Direct inline `closedLazy` call miss. Executes evaluator return, label unwind,
@@ -2744,11 +2744,11 @@ theorem generalFrameV2_cacheBind_return
                | some e => e.worldAfter
                | none => init.world) = publishedStore.host.runtime.world := by
           rw [hTrace', hWorld']; exact st.hiddenWorld
-        have hCharge' : budgetGuard → WithinBudget init.state.mem input.rt →
-            WithinBudget publishedStore.host.runtime.heap rt' := by
-          intro hG hInitB
+        have hCharge' : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+            WithinReserve extra publishedStore.host.runtime.heap rt' := by
+          intro hG extra hInitB
           have hB := st.chargeKeep hG hInitB
-          unfold WithinBudget at hB ⊢
+          unfold WithinReserve at hB ⊢
           rw [hCur']
           simpa [rt', hBytes'] using hB
         let st' : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -2957,11 +2957,11 @@ theorem generalFrameV2_cacheNested_return
                | some e => e.worldAfter
                | none => init.world) = store2.host.runtime.world := by
           rw [hTraceAll, hWorldAll]; exact st.hiddenWorld
-        have hCharge' : budgetGuard → WithinBudget init.state.mem input.rt →
-            WithinBudget store2.host.runtime.heap rt' := by
-          intro hG hInitB
+        have hCharge' : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+            WithinReserve extra store2.host.runtime.heap rt' := by
+          intro hG extra hInitB
           have hB := st.chargeKeep hG hInitB
-          unfold WithinBudget at hB ⊢
+          unfold WithinReserve at hB ⊢
           rw [hCurAll]
           simpa [rt', hBytes1] using hB
         let st' : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands

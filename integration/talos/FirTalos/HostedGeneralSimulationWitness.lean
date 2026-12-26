@@ -230,9 +230,9 @@ theorem mkInitialSimState
     rw [hStoreEq]; rfl
   have hHeap0 : HeapRel tables input.rt.heap store0.host.runtime.heap am0 := by
     rw [hStoreEq]; exact related.heap
-  have hCharge0 : budgetGuard → WithinBudget init.state.mem input.rt →
-      WithinBudget store0.host.runtime.heap input.rt := by
-    intro _; rw [hStoreEq]; exact id
+  have hCharge0 : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
+      WithinReserve extra store0.host.runtime.heap input.rt := by
+    intro _ extra; rw [hStoreEq]; exact id
   exact ⟨
     { n := 2, time := 0
       decl := decl, declBody := body, fn := art.exportSymbol.symbolicFunction
