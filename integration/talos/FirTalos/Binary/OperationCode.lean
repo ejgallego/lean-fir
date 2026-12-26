@@ -852,10 +852,11 @@ def Resolved (G : Maker) (D : RuntimeOp → Prop) (out : Fir.Wasm.Module) (c : C
   ∀ op, D op → c (.runtime op) = [.call (.runtime op)] ∨ ∃ f, G op (c (.runtime op)) f ∧ Calls (fun n => n = f.name) (c (.runtime op)) ∧
     ((∃ g ∈ out.functions, g.name = f.name) → ∃ g ∈ out.functions, Moved ρ f g)
 
-/-- What the linker does behind its steps: it can prune, and it reserves the range of the report. -/
+/-- What the linker does behind its steps: it can prune, which gives the module `l` that it checks, and it reserves the range
+of the report. -/
 def Ends (x out : Fir.Wasm.Module) (d : ResidentPanicReport.Descriptor) (ρ : Nat → Nat) : Prop :=
-  ∃ l, ResidentPanicReport.reserveRange d (ResidentPanicReport.installBounds d l) = .ok out ∧ Moves x l ρ ∧
-    FirTalos.Linker.Places x l ρ
+  ∃ l, ResidentPanicReport.reserveRange d (ResidentPanicReport.installBounds d l) = .ok out ∧
+    Fir.Wasm.validateModule l = .ok () ∧ Moves x l ρ ∧ FirTalos.Linker.Places x l ρ
 
 section
 open private markPersistentName markPersistentFunction from Fir.Wasm.Emit.ResidentCache
@@ -922,7 +923,7 @@ theorem link_code_run {I R : List ResidentLinker.Step → Fir.Wasm.Module → Pr
     · exact ⟨k, memK, eq'.trans (eq.trans same)⟩
   have forth : ∀ {g : Function}, Free g.name → g ∈ l.functions → g ∈ out.functions := fun free mem =>
     reserveRange_keeps last (installBounds_keeps _ _ mem free) free.1
-  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_, ⟨_, held, real, l, last, moves, places⟩,
+  refine ⟨p, s, first, front, c, ρ, fun f mem free => ⟨(shape f mem free.1).1, fun there => ?_⟩, fun op inside => ?_, ⟨_, held, real, l, last, FirTalos.Linker.linkModule_valid (by exact planned) linked, moves, places⟩,
     fun op object => ?_⟩
   · obtain ⟨g, at_, placed⟩ := (shape f mem free.1).2 (back free there)
     exact ⟨g, forth (placed.name ▸ free) at_, placed⟩

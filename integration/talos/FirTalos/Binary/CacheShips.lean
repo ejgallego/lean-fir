@@ -349,7 +349,7 @@ theorem marker_shipped {program : ImpureProgram} {entries : Array Name} {art : B
 /-- **The cache operation of every compiled binary, for a constant that is an object.** The linker puts the call of a generated
 helper in its place, and the helper calls the marker that the linker ships. `marked` is not a premise about the program:
 `link_counts_caches_marked` gives it together with `resolved`, for the same code `c`. Of the module there remains to be shown
-that the relation leaves the floor of the helper free (`floating`). -/
+that the relation leaves the floor of the helper that the code calls free (`floating`). `compiled_cacheSet_object` shows it. -/
 theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     {rs : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
     (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
@@ -362,7 +362,8 @@ theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Ar
     (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
     (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
     (floating : ∀ {x ordinal : Nat} {h : Fir.Wasm.Function}, h ∈ art.linked.functions →
-      cacheSetFunction ordinal (.cacheSet name kind) (some x) = .ok h → Floating R (some x))
+      cacheSetFunction ordinal (.cacheSet name kind) (some x) = .ok h →
+      c (.runtime (.cacheSet name kind)) = [.call (.declaration h.name)] → Floating R (some x))
     (target : FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k)
     (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
     (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
@@ -371,8 +372,8 @@ theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Ar
   have r := decoded_rows d
   have marker : Marking art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rs) art.source.closureDescriptors :=
     marking_of_ships r d.closed (marker_shipped success d resolved marked object target hit)
-  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, _, made, _⟩, found, moved⟩ :=
-    operation_hit r d.closed resolved ⟨name, kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
+  obtain ⟨i, f, e, rfl, ⟨ordinal, floor, _, _, eq, _, made, _⟩, found, moved, code⟩ :=
+    operation_hit_calls r d.closed resolved ⟨name, kind, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, _, call⟩; exact call) target hit
   cases eq
   have made := cacheSet_moved moved made
   obtain ⟨gf, here, adapted⟩ := r.row i e found
@@ -389,7 +390,7 @@ theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Ar
     (FirTalos.Binary.BinaryModel.translated_emitted d) here imported one host
   · cases floor with
     | none => exact ⟨fun _ h => (nomatch h), fun _ rel => rel⟩
-    | some x => exact floating (Array.mem_of_getElem? found) made
+    | some x => exact floating (Array.mem_of_getElem? found) made (by rw [moved.name]; exact code)
   · intro tables eq
     exact stores_of_visits object made adapted here empty callMark (marker eq callMark) fun _ => ⟨callFront, adaptedFront, foundFront⟩
 

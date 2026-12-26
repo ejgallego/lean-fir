@@ -59,12 +59,13 @@ theorem moved_same {ρ : Nat → Nat} {f h : Fir.Wasm.Function} (moved : Moved �
   dsimp only at name params results locals body still
   rw [name, params, results, locals, body, still]
 
-/-- The code in the table for an operation is the call of the helper made for it. -/
-theorem operation_hit {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (r : Rows out w)
+/-- `operation_hit`, and that the code of the linker for the operation is the call of this helper. -/
+theorem operation_hit_calls {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (r : Rows out w)
     (closed : out.imports = #[]) {G : Maker} {D : RuntimeOp → Prop} (resolved : Resolved G D out c ρ) {op : RuntimeOp} (one : D op)
     (calls : ∀ p f, G op p f → p = [.call (.declaration f.name)]) {j k : Nat} {q : Wasm.Program}
     (target : FirTalos.callIndex? s (.runtime op) = some k) (hit : (FirTalos.Linker.table s out c ρ).code j k q) :
-    ∃ i f h, q = [.call i] ∧ G op [.call (.declaration f.name)] f ∧ out.functions[i]? = some h ∧ Moved ρ f h := by
+    ∃ i f h, q = [.call i] ∧ G op [.call (.declaration f.name)] f ∧ out.functions[i]? = some h ∧ Moved ρ f h ∧
+      c (.runtime op) = [.call (.declaration f.name)] := by
   obtain ⟨_, g, t, L, _, _, _, index, _, code⟩ := hit
   cases target_operation target index
   have single : ∀ t, FirTalos.instructions out g L (regl ρ [.call t]) = .ok q → ∃ i, q = [.call i] ∧ FirTalos.callIndex? out t = some i := by
@@ -92,6 +93,15 @@ theorem operation_hit {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.
     obtain ⟨_, _, _, one⟩ := find_name r.valid mem
     obtain ⟨_, _, _, two⟩ := find_name r.valid (Array.getElem_mem lt)
     rw [moved.name, name, two] at one
-    exact ⟨i, f, h, rfl, made, by rw [Array.getElem?_eq_getElem lt, Option.some.inj one], moved⟩
+    exact ⟨i, f, h, rfl, made, by rw [Array.getElem?_eq_getElem lt, Option.some.inj one], moved, call⟩
+
+/-- The code in the table for an operation is the call of the helper made for it. -/
+theorem operation_hit {s out : Fir.Wasm.Module} {w : Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (r : Rows out w)
+    (closed : out.imports = #[]) {G : Maker} {D : RuntimeOp → Prop} (resolved : Resolved G D out c ρ) {op : RuntimeOp} (one : D op)
+    (calls : ∀ p f, G op p f → p = [.call (.declaration f.name)]) {j k : Nat} {q : Wasm.Program}
+    (target : FirTalos.callIndex? s (.runtime op) = some k) (hit : (FirTalos.Linker.table s out c ρ).code j k q) :
+    ∃ i f h, q = [.call i] ∧ G op [.call (.declaration f.name)] f ∧ out.functions[i]? = some h ∧ Moved ρ f h :=
+  let ⟨i, f, h, row, made, found, moved, _⟩ := operation_hit_calls r closed resolved one calls target hit
+  ⟨i, f, h, row, made, found, moved⟩
 
 end FirTalos.Linking

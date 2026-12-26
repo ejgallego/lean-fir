@@ -12,6 +12,7 @@ namespace FirTalos.Linker
 open Lean Fir.Wasm.Emit
 open private remapGlobalIndex from Fir.Wasm.Emit.ResidentDeadCode
 open FirTalos.Binary.CompiledAbi (mapM_at)
+open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
 
 /-- `ρ` gives the globals of `m` their places in `n`. The linker counts two slots for each constant
 (`Module.cacheGlobalCount`), also in a module between its steps, where a constant can be without a declaration. -/
@@ -21,12 +22,15 @@ structure Places (m n : Fir.Wasm.Module) (ρ : Nat → Nat) : Prop where
   /-- A slot that is there belongs to the same constant. -/
   slot : ∀ i, i < m.cacheGlobalCount → ρ i < n.cacheGlobalKinds.size + n.globals.size →
     ∃ (k : Nat) (name : Name), m.initializers[i / 2]? = some name ∧ n.initializers[k]? = some name ∧ ρ i = 2 * k + i % 2
+  /-- No global of the runtime goes away. -/
+  globals : n.globals = m.globals
 
 theorem Places.refl (m : Fir.Wasm.Module) : Places m m id where
   runtime i le := by simp only [id]; omega
   slot i lt _ := by
     have half : i / 2 < m.initializers.size := by unfold Fir.Wasm.Module.cacheGlobalCount at lt; omega
     exact ⟨i / 2, _, Array.getElem?_eq_getElem half, Array.getElem?_eq_getElem half, by simp only [id]; omega⟩
+  globals := rfl
 
 /-- Every constant has a declaration with a result. Validation asks for it. -/
 def Full (m : Fir.Wasm.Module) : Prop :=
@@ -111,7 +115,7 @@ theorem prune_ends {m n : Fir.Wasm.Module} {exports : Array Name}
   obtain ⟨live, names, at_, old, new, pruned, each⟩ := prune_table ok
   obtain ⟨before, size⟩ := (each 0).2.2
   subst size before
-  exact ⟨live, _, pruned, fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive⟩
+  exact ⟨live, _, pruned, fun i le => (each i).1 le, fun i lt alive => (each i).2.1 lt alive, pruned.globals⟩
 
 theorem prune_places {m n : Fir.Wasm.Module} {exports : Array Name} (_ : Full m) (_ : Full n)
     (ok : ResidentDeadCode.pruneToExports m exports false = .ok n) : ∃ live ρ, Pruned m n live ρ ∧ Places m n ρ :=
@@ -132,4 +136,28 @@ theorem last_places {x out : Fir.Wasm.Module}
       rw [← same]; exact (List.mem_filter.mp memH).2
     rw [← Array.mem_toList_iff, P.functions]
     exact List.mem_map.mpr ⟨f, List.mem_filter.mpr ⟨by simpa using mem, alive⟩, rfl⟩
+
+theorem postconditions_valid {policy : ResidentLinker.Policy} {m : Fir.Wasm.Module}
+    (ok : checkPostconditions policy m = .ok ()) : Fir.Wasm.validateModule m = .ok () := by
+  cases valid : Fir.Wasm.validateModule m with
+  | error error => simp [checkPostconditions, valid, Bind.bind, Except.bind] at ok
+  | ok _ => rfl
+
+/-- The linker checks its output. -/
+theorem linkModule_valid {policy : ResidentLinker.Policy} {m out : Fir.Wasm.Module}
+    (once : policy.validateEachStep = false) (ok : ResidentLinker.linkModule policy m = .ok out) :
+    Fir.Wasm.validateModule out = .ok () := by
+  unfold ResidentLinker.linkModule at ok
+  cases public_ : policy.publicExports with
+  | none =>
+    simp only [public_, once] at ok
+    peel ok
+    cases ok
+    cases ‹pure _ = Except.ok out›
+    exact postconditions_valid (by assumption)
+  | some exports =>
+    simp only [public_, once] at ok
+    peel ok
+    cases ok
+    exact postconditions_valid (by assumption)
 end FirTalos.Linker
