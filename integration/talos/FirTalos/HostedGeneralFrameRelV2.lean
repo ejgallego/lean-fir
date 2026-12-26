@@ -724,14 +724,9 @@ private theorem noInitFrame_runCode {a : WordSize} {m : Spec.Module}
           subst next; exact ⟨hFrames, fun _ _ _ h => nomatch h⟩
       | ctorAlt info _ =>
           simp only at hOk
-          by_cases hRef : info.isRef = true
-          · simp only [hRef, ↓reduceIte] at hOk
-            obtain ⟨_, _, hOk⟩ := bind_success hOk
-            simp only [pure, Except.pure, Except.ok.injEq] at hOk
-            subst next; exact ⟨hFrames, fun _ _ _ h => nomatch h⟩
-          · simp only [hRef, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-              Except.ok.injEq] at hOk
-            subst next; exact ⟨hFrames, fun _ _ _ h => nomatch h⟩
+          obtain ⟨_, _, hOk⟩ := bind_success hOk
+          simp only [pure, Except.pure, Except.ok.injEq] at hOk
+          subst next; exact ⟨hFrames, fun _ _ _ h => nomatch h⟩
   | inc x n check persistent k =>
       unfold Spec.runCode at hOk; dsimp only at hOk
       by_cases hp : persistent = true

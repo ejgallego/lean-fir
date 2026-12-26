@@ -907,22 +907,13 @@ private theorem advance_strip_frames_trace
                 simp [Spec.runCode, hV, hTag, hAlt, hAltShape, Bind.bind, Except.bind, pure, Except.pure]
             | ctorAlt info codeAlt =>
                 simp only [hAltShape] at hRun
-                by_cases hIsRef : info.isRef = true
-                · simp only [hIsRef, ↓reduceIte] at hRun
-                  obtain ⟨_, hEn, hRun⟩ := bind_success hRun
-                  simp only [pure, Except.pure, Except.ok.injEq, Spec.State.mk.injEq] at hRun
-                  obtain ⟨rfl, rfl, rfl⟩ := hRun
-                  refine ⟨inner, rfl, rfl, .same rfl rfl (fun _ _ h => nomatch h),
-                    (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
-                  simp [Spec.runCode, hV, hTag, hAlt, hAltShape, hIsRef, hEn,
-                    Bind.bind, Except.bind, pure, Except.pure]
-                · simp only [hIsRef, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-                    Except.ok.injEq, Spec.State.mk.injEq] at hRun
-                  obtain ⟨rfl, rfl, rfl⟩ := hRun
-                  refine ⟨inner, rfl, rfl, .same rfl rfl (fun _ _ h => nomatch h),
-                    (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
-                  simp [Spec.runCode, hV, hTag, hAlt, hAltShape, hIsRef,
-                    Bind.bind, Except.bind, pure, Except.pure]
+                obtain ⟨_, hEn, hRun⟩ := bind_success hRun
+                simp only [pure, Except.pure, Except.ok.injEq, Spec.State.mk.injEq] at hRun
+                obtain ⟨rfl, rfl, rfl⟩ := hRun
+                refine ⟨inner, rfl, rfl, .same rfl rfl (fun _ _ h => nomatch h),
+                  (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
+                simp [Spec.runCode, hV, hTag, hAlt, hAltShape, hEn,
+                  Bind.bind, Except.bind, pure, Except.pure]
             | alt _ _ _ h => nomatch h
         | «return» x =>
             unfold Spec.runCode at hRun

@@ -2908,16 +2908,9 @@ theorem checkedExternal_of_accepted
                                   simp only [pure, Except.pure, Except.ok.injEq] at hRun
                                   exact hRun.symm
                               | ctorAlt info _ =>
-                                  cases hRef : info.isRef with
-                                  | false =>
-                                      simp only [hRef, Bool.false_eq_true, ↓reduceIte,
-                                        pure, Except.pure, Except.ok.injEq] at hRun
-                                      exact hRun.symm
-                                  | true =>
-                                      simp only [hRef, ↓reduceIte] at hRun
-                                      obtain ⟨_, _, hRun⟩ := bind_success hRun
-                                      simp only [pure, Except.pure, Except.ok.injEq] at hRun
-                                      exact hRun.symm
+                                  obtain ⟨_, _, hRun⟩ := bind_success hRun
+                                  simp only [pure, Except.pure, Except.ok.injEq] at hRun
+                                  exact hRun.symm
                               | alt _ _ _ h => nomatch h
                             subst next
                             exact ⟨⟨fun g hg => hBodyCal g (by
