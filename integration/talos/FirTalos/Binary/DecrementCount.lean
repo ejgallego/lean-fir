@@ -1,7 +1,6 @@
 import Fir.Wasm.Emit.ResidentCallSite
 import Batteries.Tactic.OpenPrivate
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import FirTalos.Binary.DecrementSums
 
 /-!
 # The analysis counts assignments
@@ -39,18 +38,6 @@ theorem count_fold {α : Type} (step : Array FVarId → α → Array FVarId) (c 
   induction xs generalizing init with
   | nil => simp
   | cons e xs ih => rw [List.foldl_cons, ih, h, List.map_cons, List.sum_cons, Nat.add_assoc]
-
-theorem sum_index {α : Type} (c : α → Nat → Nat) (xs : List α) (k : Nat) :
-    ((xs.zipIdx k).map fun e => c e.1 e.2).sum =
-      ∑ i ∈ Finset.range xs.length, (xs[i]?.map fun e => c e (k + i)).getD 0 := by
-  induction xs generalizing k with
-  | nil => simp
-  | cons e xs ih =>
-    rw [List.zipIdx_cons, List.map_cons, List.sum_cons, ih, List.length_cons, Finset.sum_range_succ', Nat.add_comm]
-    simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some, Option.getD_some, Nat.add_zero]
-    congr 1
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [show k + 1 + i = k + (i + 1) by omega]
 
 theorem unattach_mk {α : Type} {P : α → Prop} (o : Option α) (h : ∀ a ∈ o, P a) :
     (Option.pmap Subtype.mk o h).unattach = o := by cases o <;> rfl
