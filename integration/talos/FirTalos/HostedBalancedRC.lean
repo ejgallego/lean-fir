@@ -2579,87 +2579,22 @@ private theorem balancedRCModule_wf : Spec.checkModule .bits32 balancedRCModule 
     hyg1, hyg2, dec1, dec2, md1, md2, show balancedRCModule.initOrder = [] from rfl]
   decide
 
+private theorem ok_of_isOk {x : Except String Unit} (h : x.isOk = true) : x = .ok () := by
+  cases x with
+  | ok => rfl
+  | error => contradiction
+
 private theorem allocRcReturnObj_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 balancedRCModule `allocRcReturnObj = .ok () := by
   rw [Spec.checkWith, balancedRCModule_wf]
-  have lookup : balancedRCModule.program.findDecl? `allocRcReturnObj = some allocRcReturnObjDecl := rfl
-  have declTy : ImpureType.ofExpr? allocRcReturnObjDecl.type = some .object := rfl
-  have find : Spec.RC.bodyCallees balancedRCModule `allocRcReturnObj = [] := by
-    simp [Spec.RC.bodyCallees, lookup, allocRcReturnObjDecl, decl, param, letDecl, Spec.RC.callees]
-  have names : Spec.RC.reach balancedRCModule (balancedRCModule.program.decls.size + 1)
-      [`allocRcReturnObj] [`allocRcReturnObj] = [`allocRcReturnObj] := by
-    rw [Spec.RC.reach]; simp [find]
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  have all : ∃ q, Spec.RC.checkAll tier1 .bits32 balancedRCModule
-      (Spec.RC.reach balancedRCModule (balancedRCModule.program.decls.size + 1)
-        [`allocRcReturnObj] [`allocRcReturnObj])
-      (Spec.RC.reach balancedRCModule (balancedRCModule.program.decls.size + 1)
-        [`allocRcReturnObj] [`allocRcReturnObj]) = .ok q := by
-    rw [names]
-    cases tier1
-    all_goals
-      simp only [Spec.RC.checkAll, Spec.RC.checkDecl, got lookup, got declTy, Spec.RC.require,
-        Bind.bind, Except.bind, pure, Except.pure,
-        show (balancedRCModule.metaOf `allocRcReturnObj).initClass = .regular from rfl,
-        show allocRcReturnObjDecl.params.isEmpty = false from rfl,
-        Bool.false_eq_true, ↓reduceDIte]
-      simp only [allocRcReturnObjDecl, decl, param, letDecl, pairInfo, p0, obj1,
-        List.all_cons, List.all_nil, Bool.and_true, Bool.false_eq_true, ↓reduceDIte,
-        Spec.RC.runCodeCheck, Spec.RC.checkCode, Fir.LeanIR.Spec.RC.checkLet, Spec.RC.checkPrefix,
-        StateT.run', StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-        Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-      exact ⟨_, rfl⟩
-  have mem : `allocRcReturnObj ∈ Spec.RC.reach balancedRCModule
-      (balancedRCModule.program.decls.size + 1) [`allocRcReturnObj] [`allocRcReturnObj] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got lookup, got declTy, Spec.RC.require,
-    show balancedRCModule.initOrder = [] from rfl,
-    show allocRcReturnObjDecl.params.isEmpty = false from rfl, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  apply ok_of_isOk
+  cases tier1 <;> decide +kernel
 
 private theorem allocRcReturnScalar_checkWith (tier1 : Bool) :
     Spec.checkWith tier1 .bits32 balancedRCModule `allocRcReturnScalar = .ok () := by
   rw [Spec.checkWith, balancedRCModule_wf]
-  have lookup : balancedRCModule.program.findDecl? `allocRcReturnScalar = some allocRcReturnScalarDecl := rfl
-  have declTy : ImpureType.ofExpr? allocRcReturnScalarDecl.type = some (.scalar .uint32) := rfl
-  have find : Spec.RC.bodyCallees balancedRCModule `allocRcReturnScalar = [] := by
-    simp [Spec.RC.bodyCallees, lookup, allocRcReturnScalarDecl, decl, param, letDecl, Spec.RC.callees]
-  have names : Spec.RC.reach balancedRCModule (balancedRCModule.program.decls.size + 1)
-      [`allocRcReturnScalar] [`allocRcReturnScalar] = [`allocRcReturnScalar] := by
-    rw [Spec.RC.reach]; simp [find]
-  have got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
-      Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
-  have all : ∃ q, Spec.RC.checkAll tier1 .bits32 balancedRCModule
-      (Spec.RC.reach balancedRCModule (balancedRCModule.program.decls.size + 1)
-        [`allocRcReturnScalar] [`allocRcReturnScalar])
-      (Spec.RC.reach balancedRCModule (balancedRCModule.program.decls.size + 1)
-        [`allocRcReturnScalar] [`allocRcReturnScalar]) = .ok q := by
-    rw [names]
-    cases tier1
-    all_goals
-      simp only [Spec.RC.checkAll, Spec.RC.checkDecl, got lookup, got declTy, Spec.RC.require,
-        Bind.bind, Except.bind, pure, Except.pure,
-        show (balancedRCModule.metaOf `allocRcReturnScalar).initClass = .regular from rfl,
-        show allocRcReturnScalarDecl.params.isEmpty = false from rfl,
-        Bool.false_eq_true, ↓reduceDIte]
-      simp only [allocRcReturnScalarDecl, decl, param, letDecl, pairInfo, p0, obj1, lit1,
-        List.all_cons, List.all_nil, Bool.and_true, Bool.false_eq_true, ↓reduceDIte,
-        Spec.RC.runCodeCheck, Spec.RC.checkCode, Fir.LeanIR.Spec.RC.checkLet, Spec.RC.checkPrefix,
-        StateT.run', StateT.bind, StateT.pure, StateT.lift, liftM, monadLift, MonadLift.monadLift,
-        Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-      exact ⟨_, rfl⟩
-  have mem : `allocRcReturnScalar ∈ Spec.RC.reach balancedRCModule
-      (balancedRCModule.program.decls.size + 1) [`allocRcReturnScalar] [`allocRcReturnScalar] := by
-    rw [names]; simp
-  obtain ⟨q, ok⟩ := all
-  simp only [Spec.RC.certify, got lookup, got declTy, Spec.RC.require,
-    show balancedRCModule.initOrder = [] from rfl,
-    show allocRcReturnScalarDecl.params.isEmpty = false from rfl, Bool.false_eq_true, ↓reduceDIte,
-    Bind.bind, Except.bind, pure, Except.pure, ok, mem]
-  rfl
+  apply ok_of_isOk
+  cases tier1 <;> decide +kernel
 
 /-- Compiled object-returning balanced-RC + heap-allocating entry meets the
 full hosted contract for every admissible oracle and host service. -/
