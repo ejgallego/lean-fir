@@ -131,4 +131,64 @@ theorem RoutedParts.start {artifact : CompiledArtifact typedBinaryBackend mod.pr
   exact ⟨world, am, sanitizeStartHeap_stateRel_reuse state
     (linkedReportFinish_fits_of_empty_data heap.data) size, args⟩
 
+/-! ## Refinement -/
+
+/-- The hosted contract with constants, for every oracle: no declaration of the program is external, so the oracle is
+never asked. The entry is not a ground constant, and no cached constant is (`noGround`). -/
+theorem hosted_contract_runtime
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (request : entry ∈ entries)
+    (runtime : RuntimeOnly h.artifact.symbolic)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
+    (notGround : (mod.metaOf entry).initClass ≠ .simpleGround) :
+    MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt := by
+  have decls := RuntimeOnly.internal h runtime
+  apply decls.arbitrary_oracle
+  intro oracle admissible
+  exact compiled_meetsContract_of_all_nonGround h oracle tgt accepted request noGround notGround admissible
+    (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
+
+/-- **Closed calls of every compiled binary with constants refine the source**, when all imports are runtime
+operations. The simulation is that of the hosted artifact with constants, on the instance started with the caches of
+the caller; the start of the globals is `compiled_hosted_globals`. Left as premises: the layout over the routed
+module `R`, the floor of the cache helpers, and the operations of the warm instance. -/
+theorem binaryArtifactRefines_constants
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (request : entry ∈ entries)
+    (runtime : RuntimeOnly artifact.artifact.source)
+    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
+    (notGround : (mod.metaOf entry).initClass ≠ .simpleGround)
+    {R : Fir.Wasm.Module}
+    (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R)
+    (layout : Linker.Layout R artifact.artifact.linked code ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      InstanceOperationsAt R art h.artifact code ρ rows hosts tgt init) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source ops
+  have parts := RoutedParts.compiled artifact h runtime routed
+  obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
+  obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
+  have contract := (hosted_contract_runtime (src := src) (tgt := tgt) h accepted request parts.runtime noGround
+    notGround).1
+  refine compiled_binaryArtifactRefines_warm artifact parts.link layout linked parts.same parts.bare parts.constants
+    resolved (ops hosts resolved) ?_
+  intro rs dec d input init ok _ blocks start initial b run
+  have hostedStart := parts.start d start
+  have valid := parts.legal accepted ok hostedStart
+  obtain ⟨u, behavior, result⟩ := contract.allRelatedRefine input initial valid hostedStart
+    (keepHost initial b) ⟨b, run, rfl⟩
+  refine ⟨u, behavior, closed_of_runtime h accepted parts.runtime behavior, ?_⟩
+  rw [← parts.tables]
+  exact result
+
 end FirTalos.Linking
