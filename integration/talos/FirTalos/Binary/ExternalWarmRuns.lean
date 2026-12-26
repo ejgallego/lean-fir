@@ -1,0 +1,298 @@
+import FirTalos.Binary.HostedInstanceRuns
+import FirTalos.Binary.ExternalWarmPinned
+
+set_option autoImplicit false
+
+namespace FirTalos.Linking
+
+open Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Compiler Fir.Compiler.Contract
+open Fir.Compiler.Primitives FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps
+open FirTalos.HostedTrace FirTalos.GenericTargetMachine FirTalos.Binary.Endless
+open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
+open Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Resident.Reuse
+open Fir.Wasm.Emit.BinaryNames (prepare)
+open private rows_of_decoded from FirTalos.Binary.HostedStoreRuns
+open private service_unused replay_closed from FirTalos.Binary.HostedInstanceRuns
+
+variable {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+  {art : BinaryArtifact} {hosted : HostedArtifact} {sym : HostedExport} {entry : Lean.Name}
+  {code : Linker.Code} {ρ : Nat → Nat} {rows : List Wasm.Function} {decoded : Wasm.Module}
+  {init : TargetInit} {tgt : TargetOracle}
+  {m : Wasm.Module} {f : Wasm.Function} {k : Nat} {fallback : Nat → Store Host → HostedOutcome}
+  {c : HostedOutcome}
+
+private theorem Reading.pinned {E : ConcreteExternalImpl} {R : Store Host → Store Unit → Prop}
+    {ends : Store Host → Prop} {start g : Nat}
+    (reading : Reading R ends start g) : Reading (Pinned E R) ends start g where
+  store rel := reading.store rel.1
+  clear rel := by
+    refine ⟨reading.clear rel.1, ?_⟩
+    simpa [Pinned, FirTalos.Concrete.clearFailure] using rel.2
+  refusal := reading.refusal
+
+private theorem Writing.pinned {E : ConcreteExternalImpl} {R : Store Host → Store Unit → Prop}
+    {ends : Store Host → Prop} {start g : Nat}
+    (writing : Writing R ends start g) : Writing (Pinned E R) ends start g where
+  toReading := writing.toReading.pinned
+  base := writing.base
+  replace rel quiet view := by
+    refine ⟨writing.replace rel.1 quiet view, ?_⟩
+    simpa [Pinned, FirTalos.Concrete.replaceHeap, FirTalos.Concrete.clearFailure] using rel.2
+
+private theorem Allocating.pinned {E : ConcreteExternalImpl} {V : Type} {n : Wasm.Module}
+    {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {ends : Store Host → Prop} {start g : Nat}
+    (allocating : Allocating n R view full ends start g) :
+    Allocating n (Pinned E R) view full ends start g where
+  store rel := allocating.store rel.1
+  startBase := allocating.startBase
+  startLe rel := allocating.startLe rel.1
+  releasedAbove rel := allocating.releasedAbove rel.1
+  frontier rel := allocating.frontier rel.1
+  pageAlign rel := allocating.pageAlign rel.1
+  zeroTail rel := allocating.zeroTail rel.1
+  cap rel := allocating.cap rel.1
+  clear rel := by
+    refine ⟨allocating.clear rel.1, ?_⟩
+    simpa [Pinned, FirTalos.Concrete.clearFailure] using rel.2
+  keep {a b b' heap blocks} rel view startLe released front align zero cap same size other bytes := by
+    refine ⟨allocating.keep rel.1 view startLe released front align zero cap same size other bytes,
+      ?_⟩
+    simpa [Pinned, FirTalos.Concrete.setHeap, FirTalos.Concrete.replaceHeap,
+      FirTalos.Concrete.clearFailure] using rel.2
+  oom rel := allocating.oom rel.1
+  endsIsOom := allocating.endsIsOom
+
+private theorem pinnedHostedEntry_binaryRuns_all_warm {program : Fir.LeanIR.ImpureProgram}
+    {entries : Array Lean.Name} {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {code : Linker.Code} {ρ : Nat → Nat}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {tgt : TargetOracle}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    {before : Fir.Wasm.Module}
+    (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
+    (layout : Linker.Layout before art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (bad : UnsafeTrapFallback fallback)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (localFn : hosted.adapted.wasmModule.imports[k]? = none)
+    (row : hosted.adapted.wasmModule.funcs[k - hosted.adapted.wasmModule.imports.length]? = some f)
+    (args : init.args.size = f.numParams)
+    (ready : (initializeInstance hosted (binaryHostedInit art rows blocks init)
+      (hostedServices.externals tgt)).host.failure? = none) :
+    let n := translated art.linked rows
+    let m := hosted.adapted.wasmModule
+    let T := Linker.table before art.linked code ρ
+    let start := linkedReportFinish art.linked
+    let gs := (m.initialStore : Store Host).globals.globals
+    let baseRel := fun g => HostedStoreRel n T start g init.world (closureDispatch hosted.symbolic)
+      (closureDescriptors hosted.symbolic) (ReportImage n (hostedServices.observe tgt))
+    let _sizedRel := fun g => Sized (baseRel g) gs.length
+      (art.linked.cacheGlobalKinds.size + art.linked.globals.size)
+    let input := binaryHostedInit art rows blocks init
+    let slots := binarySlots art
+    T.kept k →
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) slots →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    PinnedInstanceOperationsAt before art hosted code ρ rows hosts tgt init slots →
+    TraceRuns (returnMachine (readInstance hosted input) fallback m hosts.env) hostedTrace hostedWorld
+      (entryFrame (initializeInstance hosted input (hostedServices.externals tgt)) f input) c →
+    c.isSafe → binaryRuns tgt art (T.func k) init out →
+    Behavior.Refines Eq (LinkedResult start) (binaryValidCut tgt art (T.func k) init)
+      out (projectOutcome (hostedServices.observe tgt) init.world c) := by
+  intro n m T start gs baseRel sizedRel input slots kept places globals distinct sep operations run safe binary
+  let initial := initializeInstance hosted input (hostedServices.externals tgt)
+  obtain ⟨g, hStart, rel⟩ := compiled_hostedStoreRel_warm (hosted := hosted) (input := input)
+    (externals := hostedServices.externals tgt) (observe := hostedServices.observe tgt)
+    (T := T) (init := init) (slots := slots)
+    compiled d related rfl rfl rfl ready places globals distinct sep
+  have sized : sizedRel g initial (binaryInitialStore n slots init) :=
+    ⟨rel, initializeInstance_globals_length ready, compiled_start_globals_length compiled d related slots⟩
+  have pinnedSized : Pinned (hostedServices.externals tgt) (sizedRel g)
+      initial (binaryInitialStore n slots init) :=
+    ⟨sized, by simpa [initial] using
+      initializeInstance_externals hosted input (hostedServices.externals tgt)⟩
+  have enough := supplied_of_hosted_topCall_run (store := initial) (args := binaryEntryArgs init)
+    (cache := readInstance hosted input) (fallback := fallback) (art := hosted) resolved localFn row
+    (by simp [binaryEntryArgs, args])
+  have startBase : heapBase ≤ start := by
+    change heapBase ≤ linkedReportFinish art.linked
+    exact linkedReportFinish_ge_heapBase art.linked
+  have reportDescriptorEq : reportDescriptor decoded = reportDescriptor n :=
+    (binary_transport_step d).2.1
+  have reportLow : heapBase ≤ (reportDescriptor n).start := by
+    rw [← reportDescriptorEq, (reportDescriptor_eq_linked d).1]
+    exact linkedReportStart_ge_heapBase _
+  have reportHigh : (reportDescriptor n).finish ≤ start := by
+    rw [← reportDescriptorEq, (reportDescriptor_eq_linked d).2]
+  have startFits : start ≤ UInt32.size := by
+    change linkedReportFinish art.linked ≤ UInt32.size
+    rw [hStart.finish]
+    decide
+  apply afterEntryCall_refines
+  exact hostedStore_binaryRuns_over (hosted := hosted)
+    (cache := readInstance hosted input)
+    (R := Pinned (hostedServices.externals tgt) (sizedRel g)) d beforeRows layout resolved bad
+    (fun rel => rel.1.rel)
+    (fun reading => (reading.sized (count := gs.length)
+      (count' := art.linked.cacheGlobalKinds.size + art.linked.globals.size)).pinned)
+    (fun writing => (writing.sized (count := gs.length)
+      (count' := art.linked.cacheGlobalKinds.size + art.linked.globals.size)).pinned)
+    (fun allocating => (allocating.sized
+      (count := gs.length) (count' := art.linked.cacheGlobalKinds.size + art.linked.globals.size)).pinned)
+    (fun {a b} i v {old} alive rel at_ =>
+      ⟨⟨hostedStoreRel_globalSet i v alive rel.1.rel at_,
+        (List.length_set ..).trans rel.1.size, (List.length_set ..).trans rel.1.size'⟩,
+        by simpa [Pinned] using rel.2⟩)
+    (FrontierExport.compiled compiled d hStart)
+    (fun _reading _writing _allocating j l imp q codeAt impAt => by
+      simpa [sizedRel, baseRel, n, T, start, gs, slots] using operations g hStart
+        (hostedStoreRel_reading.sized (count := gs.length)
+          (count' := art.linked.cacheGlobalKinds.size + art.linked.globals.size))
+        ((hostedStoreRel_writing startBase
+          (reportImage_lowCongr reportLow reportHigh startFits)).sized
+          (count := gs.length) (count' := art.linked.cacheGlobalKinds.size + art.linked.globals.size))
+        ((hostedStoreRel_allocating_observer startBase reportLow reportHigh startFits).sized
+          (count := gs.length) (count' := art.linked.cacheGlobalKinds.size + art.linked.globals.size))
+        j l imp q codeAt impAt)
+    (fun rel notFull => returnedCaches_readInstance
+      (hosted := hosted) (slots := slots) (input := input) rel.1.rel places
+      (rel.1.size ▸ hosted_slots_range hosted))
+    (hostedCall_related localFn kept pinnedSized init) enough
+    (hostedCall_runs_adapted (hosted := hosted) (a := initial) (init := init)
+      resolved localFn row args bad run safe)
+    (afterEntryCall_safe safe) binary
+
+theorem pinned_hostedInstance_binaryRuns_warm {exp : Nat} {binaryAbi : HostedAbi}
+    {before : Fir.Wasm.Module}
+    {blocks : ReleasedBlockIndex} {h : Fir.LeanIR.Spec.Heap .bits32} {addrMap : AddrMap}
+    {hosts : FirTalos.Concrete.ResolvedHosts} {raw out : RawTargetBehavior}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (link : InstanceLinkAt before art entry hosted sym)
+    (binary : typedExportLookup art.bytes (Fir.Wasm.Symbol.binaryName entry) = some (exp, binaryAbi))
+    (layout : Linker.Layout before art.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (args : init.args.size = sym.symbolicFunction.params.size) :
+    let n := translated art.linked rows
+    let T := Linker.table before art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) (binarySlots art) →
+    (∀ i v, T.live i → gs[i]? = some v → (n.initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    PinnedInstanceOperationsAt before art hosted code ρ rows hosts tgt init (binarySlots art) →
+    instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
+      (binaryHostedInit art rows blocks init) raw →
+    raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+    binaryRuns tgt art exp init out →
+    Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked)) (binaryValidCut tgt art exp init) out
+      (atWorld init.world raw) := by
+  intro n T gs places globals distinct sep operations run safe noFail exec
+  have compiledBytes : compileBinary program entries = .ok art.bytes :=
+    compileBinary_eq_ok_iff.mpr ⟨art, compiled, rfl⟩
+  have requested := Binary.CompiledAbi.requested_of_resolved compiledBytes binary
+  obtain ⟨keptFn, target, localFn, offset, f, row, params, _⟩ :=
+    requested_instance (code := code) (ρ := ρ) compiled d requested link binary
+  let input := binaryHostedInit art rows blocks init
+  unfold instanceRunsIn at run
+  dsimp only at run
+  have ready : (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none := by
+    cases failed : (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? with
+    | none => rfl
+    | some failure =>
+        rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? =
+          some failure from failed] at run
+        simp only [Option.isSome_some, ↓reduceIte] at run
+        rw [run] at safe
+        exact safe.elim
+  rw [show (initializeInstance hosted input (hostedServices.externals tgt)).host.failure? = none
+    from ready] at run
+  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, resolved, row] at run
+  obtain ⟨c, trace, rfl⟩ := run
+  have clean : c.isSafe := by cases c <;> trivial
+  have replay := run_without_fallback (fallback' := fun _ a => .goesWrong a.host.runtime.trace)
+    trace (service_unused (tgt := tgt) safe noFail)
+  have compare := pinnedHostedEntry_binaryRuns_all_warm (hosted := hosted) (init := init)
+    (tgt := tgt) (out := out)
+    (c := c) compiled d link.rows layout resolved
+    unsafeTrapFallback_goesWrong related localFn (offset.symm ▸ row) (args.trans params.symm)
+    ready keptFn places globals distinct sep operations replay clean (target.symm ▸ exec)
+  rw [target] at compare
+  exact compare
+
+open Fir.LeanIR
+
+variable {mod : Spec.Module} {src : Spec.ExternalOracle .bits32}
+
+theorem pinned_binaryArtifactRefines_of_hosted_warm
+    {before : Fir.Wasm.Module}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (link : InstanceLinkAt before artifact.artifact entry hosted sym)
+    (layout : Linker.Layout before artifact.artifact.linked code ρ)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    let T := Linker.table before art.linked code ρ
+    let gs := (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals
+    SlotPlaces T ((cacheDeclarations hosted.symbolic).map Prod.fst) (binarySlots art) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ i v, T.live i → gs[i]? = some v →
+      ((translated art.linked rows).initialStore : Store Unit).globals.globals[T.global i]? = some v) →
+    (∀ i j, T.live i → T.live j → i < gs.length → j < gs.length → T.global i = T.global j → i = j) →
+    (∀ g, Linker.HeapStart art.linked g → ∀ i, T.live i → i < gs.length → T.global i ≠ g) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      PinnedInstanceOperationsAt before art hosted code ρ rows hosts tgt init (binarySlots art)) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
+      let initial := binaryHostedInit art rows blocks init
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
+        ∃ u, source input u ∧ (ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) ∧
+          Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
+            (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
+            (keepHost initial b) u) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source T gs places globals distinct sep ops simulation
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
+  refine ⟨fun input ok => binaryModel.startExists artifact input ok, ?_, ?_⟩
+  · intro input init _ _
+    obtain ⟨out, run⟩ := binaryRuns_total tgt art artifact.exportSymbol init
+    exact ⟨_, out, run, rfl⟩
+  intro input init ok start b behaves
+  obtain ⟨out, binary, rfl⟩ := behaves
+  obtain ⟨world, am, state, args⟩ := start
+  obtain ⟨blocks, related⟩ := state.heap
+  let initial := binaryHostedInit art rs blocks init
+  obtain ⟨raw, run⟩ := (hostedModelIn (.lists CallGuard.strict) hostedServices).total
+    tgt hosted sym initial
+  obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
+    ⟨world, am, state, args⟩ blocks ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩ raw run
+  rcases closed with closed | eq
+  case inr =>
+    subst u
+    exact ⟨_, behavior, binary_refines_initial_fault binary⟩
+  rw [← world] at closed
+  obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
+  have linked := pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
+    link artifact.exported layout resolved related
+    (args.1.trans (binary_instance_arity compiled link artifact.exported ok))
+    places (globals rs decoded d) distinct sep
+    (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
+  exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
+
+end FirTalos.Linking
