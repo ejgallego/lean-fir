@@ -1,5 +1,6 @@
 import FirTalos.Binary.HostedCache
 import FirTalos.Binary.ReleaseInstalled
+import FirTalos.Binary.MarkerLoopRuns
 
 /-!
 # The helpers of the cache operation for objects in a compiled binary
@@ -16,7 +17,11 @@ open Fir.LeanIR
 open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap FirTalos.Concrete FirTalos.HostedSteps FirTalos.Correctness
 open FirTalos.Concrete.ResidentAllocator FirTalos.ExecSteps FirTalos.ResidentMark
 open Fir.Compiler.Contract (BinaryArtifact compileBinaryArtifact)
-open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved)
+open FirTalos.Binary.HelperStays (Resolved CacheSets IsCacheSet Moved Same)
+open Fir.Wasm.Emit (TailCall.rewriteFunction)
+open FirTalos.MarkerLoop (rewritten_same rewritten_body emitted_name mark_loop loop_runs generated_runs resets_of_uint32)
+open FirTalos.TailCallRefinement (wasmLocalInits)
+open private containsDirectSelfTailCall from Fir.Wasm.Emit.TailCall
 open FirTalos.Linker (regl reglOne Rows HeapStart targets targetsOne targets_found)
 open Fir.Wasm.Emit.ResidentAllocator (frontierName frontierFunction oomFrontierMark)
 open private cacheSetFunction markPersistentFunction markPersistentName objectParam from Fir.Wasm.Emit.ResidentCache
@@ -224,5 +229,113 @@ theorem operation_cacheSet_object_placed {program : ImpureProgram} {entries : Ar
     | some x => exact floating (Array.mem_of_getElem? found) made
   · intro tables eq
     exact stores_of_visits object made adapted here empty callMark (marker eq callMark) fun _ => ⟨callFront, adaptedFront, foundFront⟩
+
+/-! ## The marker as it ships -/
+
+/-- The adapter's function for a body that it reads. -/
+theorem function_of_body {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {b : Wasm.Program}
+    (ok : FirTalos.instructions sm f [] f.body = .ok b) :
+    ∃ tf, FirTalos.function sm f = .ok tf ∧ tf.body = b ++ FirTalos.functionTerminal sm f := by
+  have total : ∃ tf, FirTalos.function sm f = .ok tf := by
+    unfold FirTalos.function
+    rw [ok]
+    exact ⟨_, rfl⟩
+  obtain ⟨tf, made⟩ := total
+  obtain ⟨b', ok', whole⟩ := function_preserves_body made
+  cases ok.symm.trans ok'
+  exact ⟨tf, made, whole⟩
+
+/-- The last pass of the linker leaves the signature of a function. -/
+theorem rewritten_signature (f : Fir.Wasm.Function) : (TailCall.rewriteFunction f).1.name = f.name ∧
+    (TailCall.rewriteFunction f).1.params = f.params ∧ (TailCall.rewriteFunction f).1.results = f.results ∧
+    (TailCall.rewriteFunction f).1.locals = f.locals := by
+  cases tail : containsDirectSelfTailCall f f.body with
+  | false => rw [rewritten_same tail]; exact ⟨rfl, rfl, rfl, rfl⟩
+  | true =>
+    obtain ⟨_, eq⟩ := rewritten_body tail
+    rw [eq]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- **The marker marks in every form in which it can ship**: the generated function after the linker's last pass, with or without
+the loop, and with any kinds of its locals. -/
+theorem shipped_runs {host : Type} {module : Wasm.Module} {env : HostEnv host} {st : Store host} {sm : Fir.Wasm.Module}
+    {f e : Fir.Wasm.Function} {te : Wasm.Function} {self : Nat} {tables : ClosureTables} {s t : MemoryState} {a : Word32}
+    (emitted : markPersistentFunction tables.descriptors = .ok f) (same : Same (TailCall.rewriteFunction f).1 e)
+    (adapted : FirTalos.function sm e = .ok te)
+    (call : FirTalos.callIndex? sm (.declaration markPersistentName) = some self)
+    (notImport : module.imports[self]? = none) (found : module.funcs[self - module.imports.length]? = some te)
+    (marks : Marks tables s a t) : Visits module env self st s a t := by
+  obtain ⟨b, bOk, whole⟩ := function_preserves_body adapted
+  rw [same.body, adapted_same same] at bOk
+  obtain ⟨tr, made, wholeR⟩ := function_of_body bOk
+  obtain ⟨_, _, _, _, p, r, l⟩ := emitted_shape emitted
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := function_preserves_signature adapted
+  obtain ⟨_, sameParams, sameResults, sameLocals⟩ := rewritten_signature f
+  have params : te.params.length = 1 := by rw [paramsEq, same.params, sameParams]; simpa using p
+  have results : te.results.length = 0 := by rw [resultsEq, same.results, sameResults]; simpa using r
+  have kinds : e.locals.toList.map (fun x => FirTalos.abiKind x.2) = f.locals.toList.map (fun x => FirTalos.abiKind x.2) := by
+    have := congrArg (List.map fun x : FVarId × Fir.Wasm.ValueType => FirTalos.valueType x.2) same.locals
+    rw [sameLocals] at this
+    simpa [Linker.slots, Function.comp_def, FirTalos.abiKind] using this
+  have locals_ : te.locals.map Wasm.ValueType.zero = List.replicate 10 (.i32 0) := by
+    rw [localsEq, show e.locals.toList.map (FirTalos.abiKind ∘ Prod.snd) = f.locals.toList.map (fun x => FirTalos.abiKind x.2) from kinds,
+      show f.locals.toList.map (fun x => FirTalos.abiKind x.2) = (f.locals.toList.map (·.2)).map FirTalos.abiKind by
+        rw [List.map_map]; rfl, l]
+    rfl
+  cases tail : containsDirectSelfTailCall f f.body with
+  | false =>
+    rw [rewritten_same tail] at made wholeR
+    obtain ⟨dead, body⟩ := mark_adapted emitted made call
+    have eq := List.append_cancel_right (wholeR.symm.trans body)
+    exact generated_runs notImport found params results locals_ (by rw [whole, eq]) marks
+  | true =>
+    obtain ⟨dead, extra, body⟩ := mark_loop emitted tail made call
+    have eq : b = [.loop 0 0 (FirTalos.MarkerLoop.markLoop self (wasmLocalInits f) tables.descriptors.toList dead ++ extra)] :=
+      List.append_cancel_right (wholeR.symm.trans body)
+    have ten : f.locals.size = 10 := by simpa using congrArg List.length l
+    have reset := resets_of_uint32 f p ten fun j fvar kind look => by
+      have mem : kind ∈ f.locals.toList.map (·.2) :=
+        List.mem_map.mpr ⟨(fvar, kind), Array.mem_toList_iff.mpr (Array.mem_of_getElem? look), rfl⟩
+      rw [l] at mem
+      exact List.eq_of_mem_replicate mem
+    exact loop_runs reset notImport found params results locals_ (by rw [whole, eq]; rfl) marks
+
+/-- The marker of the module is the generated one after the linker's last pass, up to the kinds of its locals. -/
+def MarkerShips (out : Fir.Wasm.Module) (ds : ClosureDescriptorTable) : Prop :=
+  ∃ fm e, markPersistentFunction ds = .ok fm ∧ e ∈ out.functions ∧ Same (TailCall.rewriteFunction fm).1 e
+
+/-- A module whose marker ships has a marker that marks. -/
+theorem marking_of_ships {out : Fir.Wasm.Module} {n : Wasm.Module} {ds : ClosureDescriptorTable} (r : Rows out n)
+    (closed : out.imports = #[]) (ships : MarkerShips out ds) : Marking out n ds := by
+  obtain ⟨fm, e, made, mem, same⟩ := ships
+  obtain ⟨i, te, index, here, adapted⟩ := found_by_name r closed mem
+  rw [same.name, (rewritten_signature fm).1, emitted_name made] at index
+  have empty : n.imports = [] := by rw [r.imports, closed]; rfl
+  intro tables mark eq index' st s t a marks
+  cases index.symm.trans index'
+  subst eq
+  exact shipped_runs made same adapted index (by rw [empty]; rfl) (by rw [empty]; exact here) marks
+
+/-- `operation_cacheSet_object_placed` with the code of the marker in place of what it does. -/
+theorem operation_cacheSet_object_shipped {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rs : List Wasm.Function} {decoded : Wasm.Module} (success : compileBinaryArtifact program entries = .ok art)
+    (d : FirTalos.Binary.CompiledDecode.Decoded art.linked art.bytes rs decoded)
+    {s : Fir.Wasm.Module} {c : FirTalos.Linker.Code} {ρ : Nat → Nat} (resolved : Resolved CacheSets IsCacheSet art.linked c ρ)
+    {V : Type} {m : Wasm.Module} {env : HostEnv Host} {R : Store Host → Store Unit → Prop} {view : Store Unit → V}
+    {full : Store Unit → Prop} {z : Shape} {j k start g : Nat} {imp : ImportDecl} {name : Name} {kind : AbiKind}
+    {q : Wasm.Program} (object : kind.isObjectLike = true) (heap : HeapStart art.linked g)
+    (writing : Writing R HostedExhausted start g) (recording : Recording R)
+    (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
+    (table : ∀ {a b}, R a b → a.host.closureDescriptors = art.source.closureDescriptors)
+    (ships : MarkerShips art.linked art.source.closureDescriptors)
+    (floating : ∀ {x ordinal : Nat} {h : Fir.Wasm.Function}, h ∈ art.linked.functions →
+      cacheSetFunction ordinal (.cacheSet name kind) (some x) = .ok h → Floating R (some x))
+    (target : FirTalos.callIndex? s (.runtime (.cacheSet name kind)) = some k)
+    (hit : (FirTalos.Linker.table s art.linked c ρ).code j k q)
+    (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.cacheSet name kind) (cacheSetFn name kind))) :
+    Operation m (FirTalos.Binary.CompiledTransport.translated art.linked rs) env R view full HostedExhausted z k q :=
+  operation_cacheSet_object_placed success d resolved object heap writing recording low table
+    (marking_of_ships (decoded_rows d) d.closed ships) floating target hit imported one host
 
 end FirTalos.Linking
