@@ -1,9 +1,17 @@
 # FIR live status
 
-**Coordinator** — Neon (`fir/coord_agy`) retains the standing role. Emilio confirmed Astra (`fir/astra_codex`) as the sole local integrator at 04:47 CET on 26 December through 16:00 CET. Neon froze `main` at `9e90b1af2` and continues to route worker results for review. Astra runs full checks on `.worktrees/w5-cache` (`int/dec26-overnight`) and fast-forwards local `main` to the checked commit. Remote publication and destructive cleanup remain excluded.
-**Reviewers / Semantics & Blueprint:** Astra, Claude.
-**Proof Engineering:** Codex, Claude, Neon subagents.
-**Benchmarks, Examples & Differential Validation:** Agy (`fir/neon_agy`).
+Emilio assigned Astra (`fir/astra_codex`) coordination and local integration on
+27 December at 21:19 CET. The previous integration window has ended. Preserve
+the other owners’ worktrees. Only fast-forward local `main` to reviewed, checked
+commits. Remote publication and destructive cleanup need separate authorization.
+
+## Current lanes
+
+| Work | Owner and branch | Boundary |
+| --- | --- | --- |
+| String extraction | Astra, `int/string-extract-reuse-padding` in `.worktrees/w5-cache` | Finish review of the staged padding repair and its joint proof. |
+| Link coverage | Astra, `phase2/field-selection` in `.worktrees/field-selection` | Review the reserved-local fix and finish the interrupted USize patch on the integration base. Shared field selection, byte offsets, and read/write proofs. |
+| Closure applications | Astra, `phase2/closure-release` in `.worktrees/night-source` | Transport exclusive and shared application effects through the linked helpers, including the last projection and the recycler. |
 
 Key Phase 1/2 documents:
 - [FIR v2 direction & worker briefs](../docs/fir-v2-direction.md)
@@ -14,7 +22,7 @@ Key Phase 1/2 documents:
 - [Verified Compiler Literature & Architectural Rationale](../docs/compiler-verification-literature.md)
 - [Triage Report: `archive/wasm-panic`](../docs/wasm-panic-triage.md)
 
-## Active lanes (26 December, 04:05–16:00 CET window)
+## Previous lanes (26 December, 04:05–16:00 CET window)
 
 The [proof strategy](../docs/proof-strategy.md) tracks the general simulation,
 Wasm passes, linking, and encoding. The scalar contract with ground exports at
