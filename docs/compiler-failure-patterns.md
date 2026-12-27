@@ -66,8 +66,8 @@ the emitters use the same offsets before narrowing to Wasm32.
 * **Executable checks.** [The shared predicate](../integration/talos/FirTalos/Binary/CoreRuntimeCheck.lean)
   checks the 17 core families with one-step decrements and admits cache writes.
   `coreOrCache_iff` proves agreement with the placement predicates. The word
-  contract further disallows checked decrements. All three checks now admit
-  USize access.
+  contract further disallows checked decrements. All three checks accept
+  USize reads and writes.
 
 The adjacent [large-offset](../bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md)
 failure has a different remedy. A valid UInt32 index can produce an invalid
