@@ -148,6 +148,7 @@ import FirTalos.Binary.JointNatDecision
 import FirTalos.Binary.JointReleased
 import FirTalos.Binary.JointContract
 import FirTalos.Binary.ClosureJointProjection
+import FirTalos.Binary.ClosureJointMatch
 import FirTalos.Binary.JointArrayRead
 import FirTalos.Binary.JointStringRead
 import FirTalos.Binary.LinkerNatMulDiv
@@ -155,6 +156,7 @@ import FirTalos.Binary.LinkerArrayRead
 import FirTalos.Binary.LinkerNatAddSubAlloc
 import FirTalos.Binary.LinkerFloat
 import FirTalos.Binary.LinkerArrayWrite
+import FirTalos.Binary.LinkerArrayWriteFull
 import FirTalos.Binary.LinkerIntArith
 import FirTalos.Binary.JointNumberCodeHas
 import FirTalos.Binary.JointStringPosRaw
