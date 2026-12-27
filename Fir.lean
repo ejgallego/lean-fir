@@ -8,6 +8,7 @@ import Fir.Compiler.ScalarLocals
 import Fir.Compiler.ScalarLowering
 import Fir.Compiler.RuntimeOps
 import Fir.Compiler.Simulation
+import Fir.Compiler.WideCheck
 import Fir.Compiler.Primitives
 import Fir.Compiler.LeafPrimitives
 import Fir.Compiler.PrimitiveTable
