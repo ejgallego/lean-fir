@@ -3,6 +3,8 @@ import Fir.Wasm.Emit.Binary
 
 open Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 
+namespace ClosureTakeInventory
+
 def op : RuntimeOp := .closureMatches `f 2 1
 
 def fixture (kind : AbiKind) : Fir.Wasm.Module :=
@@ -22,16 +24,31 @@ def fixture (kind : AbiKind) : Fir.Wasm.Module :=
     closureDescriptors := #[#[kind]]
     globals := #[{ kind := .tobject, init := .i32 0 }, { kind := .uint32, init := .i32 0 }] }
 
-def inventoryResult (kind : AbiKind) : Bool :=
+/-- Execute the two consecutive standalone steps with validation enabled.
+No intervening pass may be needed to repair the import list. -/
+def linked (kind : AbiKind) : Except String Fir.Wasm.Module := do
   let m := fixture kind
-  match validateModule m, internalizeClosureMatches m with
-  | .ok (), .error (.invalidOutput .runtimeOperationOrder) =>
-    match internalizeClosureMatches m false with
-    | .ok r =>
-        r.runtimeOperations.isEmpty && collectRuntimeOps r.functions == #[.inc 1 true]
-    | .error _ => false
+  let r ← (internalizeClosureMatches m).mapError fun e => reprStr e
+  if r.runtimeOperations != collectRuntimeOps r.functions then
+    throw "runtime operations disagree with helper code"
+  let out ← (ResidentReferenceCount.internalizeIncrements r).mapError fun e => reprStr e
+  unless out.imports.isEmpty do throw "unresolved function import"
+  return out
+
+def inventoryResult (kind : AbiKind) (expected : Array RuntimeOp) : Bool :=
+  match internalizeClosureMatches (fixture kind), linked kind with
+  | .ok r, .ok _ => r.runtimeOperations == expected
   | _, _ => false
 
-#guard inventoryResult .object
-#guard !inventoryResult .erased
-#guard !inventoryResult .uint32
+#guard inventoryResult .object #[.inc 1 true]
+#guard inventoryResult .erased #[]
+#guard inventoryResult .uint32 #[]
+
+end ClosureTakeInventory
+
+def main : IO Unit := do
+  IO.FS.createDirAll ".deps/closure-take"
+  for (kind, name) in [(AbiKind.object, "object"), (.erased, "erased"), (.uint32, "scalar")] do
+    let m ← IO.ofExcept (ClosureTakeInventory.linked kind)
+    let bytes ← IO.ofExcept ((Fir.Wasm.Emit.encode m).mapError fun e => reprStr e)
+    IO.FS.writeBinFile s!".deps/closure-take/{name}.wasm" bytes

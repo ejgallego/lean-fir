@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-closure-take-operation-inventory
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-27
 reproduction: bugs/repro/ClosureTakeInventory.lean
-regression: none
+regression: bugs/repro/ClosureTakeInventory.lean
 ---
 
 # Summary
@@ -29,7 +29,7 @@ With FIR's Lake cache configured, run
 
 ```sh
 lake build Fir.Wasm.Emit.ResidentReferenceCount Fir.Wasm.Emit.Binary
-lake env lean bugs/repro/ClosureTakeInventory.lean
+lake env lean --run bugs/repro/ClosureTakeInventory.lean
 ```
 
 ## Expected semantics
@@ -46,8 +46,8 @@ discovers a checked increment.
 
 ## Proof or differential evidence
 
-The Lean regression checks input validation, the exact failure, and both
-inventories. A scalar descriptor is a control with no such call.
+The pre-fix regression at `33192b8a8` checks input validation, the exact
+failure and both inventories. A scalar descriptor is a control with no such call.
 
 ## Semantic impact
 
@@ -71,4 +71,6 @@ Local.
 
 ## Resolution and regression
 
-Open. Derive the new dependency from the emitted take function.
+The match pass now collects calls from the take function when inserting it.
+The regression runs the match and increment steps consecutively with validation
+enabled, verifies the exact dependency and encodes each closed module.

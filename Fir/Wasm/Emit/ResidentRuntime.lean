@@ -1260,7 +1260,12 @@ def internalizeClosureMatches (module : Module) (validate : Bool := true) :
     throw (.reservedDeclaration takeClosureApplicationName)
   let applicationFunction ←
     takeClosureApplicationFunction module.closureDescriptors globals recycle
-  let module := { module with functions := module.functions.push applicationFunction }
+  -- The take helper precedes the match bindings and can itself call the
+  -- checked increment. Include those calls in the input to the binding pass,
+  -- which derives the import slots from the resulting operation list.
+  let module := { module with
+    functions := module.functions.push applicationFunction
+    runtimeOperations := collectRuntimeOpsFrom module.runtimeOperations #[applicationFunction] }
   let bindings ← operations.mapM fun operation => do
     let some name := closureMatchName? module.closureDispatch operation |
       match operation.closureTarget? with
