@@ -1734,7 +1734,7 @@ def byteArrayUgetInstalled :
       have hNoChecked : s ≠ .byteArraysAvailable := ready s (by simp)
       have hInst : Installs ByteArrayUgetHelper n s := by
         intro m' out' ok'
-        rcases byteArrayRead_installs nc hNoChecked light (.inr hOwn) m' out' ok' with
+        rcases byteArrayRead_installs nc hNoChecked light hOwn m' out' ok' with
           hId | ⟨f, hF, hRoot, hFree, hSl⟩
         · exact .inl hId
         · rcases hF with ⟨hBad, _⟩ | ⟨_, rfl⟩

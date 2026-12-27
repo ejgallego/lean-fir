@@ -1436,14 +1436,12 @@ theorem zeroPosRead_multiInstalls {s : ResidentLinker.Step}
     MultiInstalls ZeroPosReadHelper zeroPosReadStringDeps n s := by
   intro m out ok
   rcases hDecl with rfl | rfl | hStr
-  · rcases byteArrayRead_installs hNoCache hNoCheckedBA hNoTail (.inl rfl) m out ok with
-      hId | ⟨f, hF, hRoot, _, hSl⟩
+  · rcases byteArraySize_step_installs hNoCache hNoCheckedBA hNoTail ok with
+      hId | ⟨hRoot, hSl⟩
     · exact .inl hId
-    · rcases hF with ⟨_, rfl⟩ | ⟨hEq, _⟩
-      · exact .inr ⟨byteArraySizeTrusted, .inl ⟨rfl, rfl⟩, hRoot,
-          fun _ hd => by simp [zeroPosReadStringDeps] at hd, hSl⟩
-      · exact absurd hEq (by decide)
-  · rcases byteArrayRead_installs hNoCache hNoCheckedBA hNoTail (.inr rfl) m out ok with
+    · exact .inr ⟨byteArraySizeTrusted, .inl ⟨rfl, rfl⟩, hRoot,
+        fun _ hd => by simp [zeroPosReadStringDeps] at hd, hSl⟩
+  · rcases byteArrayRead_installs hNoCache hNoCheckedBA hNoTail rfl m out ok with
       hId | ⟨f, hF, hRoot, _, hSl⟩
     · exact .inl hId
     · rcases hF with ⟨hEq, _⟩ | ⟨_, rfl⟩
@@ -1661,7 +1659,7 @@ theorem zeroPosRead_mixedPlacement {Ext : Name → Prop} {mod : Spec.Module}
   · refine .inr ⟨f, call, (zeroPosReadHelper_invariants made).still, moved, ?_⟩
     rcases made with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact scalarHelperOperation_live_to_canonicalLive (hOrd _ ext k)
-        (@byteArraySize_trusted_operation mod art hosted k (hTyBASize ext)
+        (@byteArraySize_trusted_operation mod art hosted k (hTyBASize ext) mkKept
           (hOrd _ ext k).1 (hOrd _ ext k).2)
     · exact scalarHelperOperation_live_to_canonicalLive (hOrd _ ext k)
         (@byteArrayUget_trusted_operation mod art hosted k

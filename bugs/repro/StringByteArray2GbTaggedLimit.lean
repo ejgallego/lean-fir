@@ -22,6 +22,7 @@ private def containsConst (target : UInt32) : List Instruction → Bool
 
 #guard ResidentString.utf8ByteSizeFunction.results == #[.tagged]
 #guard containsConst 0x80000000 ResidentString.utf8ByteSizeFunction.body == false
+#guard containsConst 0x80000000 ResidentByteArray.sizeFunction.body == false
 #guard containsConst 0x80000000 ResidentString.allocateCapacityFunction.body == false
 #guard containsConst 0x80000000 ResidentByteArray.allocateFunction.body == false
 

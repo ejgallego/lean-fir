@@ -503,51 +503,20 @@ private def releaseConsumedFunctionFor (validation : InputValidation) : Function
 
 def releaseConsumedFunction : Function := releaseConsumedFunctionFor .checked
 
-private def loadSizeAndCheck : List Instruction := [
-  .localGet sourceParam,
-  .i32Load .uint32 (u32 headerAux1Offset),
-  .localSet sizeLocal] ++
-  trapUnlessTrue [
-    .localGet sizeLocal,
-    .i32Const .uint32 0x80000000,
-    .i32LtU]
-
-private def checkedSizeResult : List Instruction := [
-  .localGet sizeLocal,
-  .localGet sizeLocal,
-  .i32Add,
-  .i32Const .uint32 1,
-  .i32Add] ++ retypeRaw .tagged taggedResultLocal
-
-/-
-The trusted closed-application path already carries the resident ByteArray
-invariant.  Preserve its existing tagged-Nat range check, then use the same
-typed extend/tag/wrap bridge as the accepted direct Nat/USize result paths.
-Binaryen erases the bridge to the physical i32 representation, without using
-scratch memory merely to reclassify that word as `.tagged`.
--/
-private def trustedSizeResult : List Instruction := [
-  .localGet sizeLocal,
-  .i64ExtendI32U .uint64,
-  .i64Const .uint64 1,
-  .i64Shl,
-  .i64Const .uint64 1,
-  .i64Or,
-  .i32WrapI64 .tagged,
-  .ret]
-
 private def sizeFunctionFor (validation : InputValidation) : Function := {
   name := externalName `ByteArray.size
   params := #[(sourceParam, .object)]
   results := #[.tagged]
-  locals := match validation with
-    | .checked => #[(sizeLocal, .uint32), (rawLocal, .uint32),
-        (savedScratchLocal, .uint32), (taggedResultLocal, .tagged)]
-    | .trusted => #[(sizeLocal, .uint32)]
-  body := validateByteArrayInput validation sourceParam ++ loadSizeAndCheck ++
-    match validation with
-    | .checked => checkedSizeResult
-    | .trusted => trustedSizeResult }
+  locals := #[(sizeLocal, .uint32), (rawLocal, .uint32),
+    (savedScratchLocal, .uint32), (taggedResultLocal, .tagged)]
+  body := validateByteArrayInput validation sourceParam ++ [
+    .localGet sourceParam,
+    .i32Load .uint32 (u32 headerAux1Offset),
+    .localSet sizeLocal,
+    .localGet sizeLocal,
+    .i32Const .uint32 0,
+    .call (.declaration ResidentNumeric.makeNaturalName)] ++
+    retypeRaw .tagged taggedResultLocal }
 
 def sizeFunction : Function := sizeFunctionFor .checked
 
@@ -1279,12 +1248,8 @@ private def inputValidatorAfterPrefixDelta (prefixLength : Nat)
     (checked.body.drop (prefixLength + validation.length)) ==
       trusted.body.drop prefixLength
 
-#guard (sizeFunctionFor .checked).body ==
-  validateByteArrayInput .checked sourceParam ++ loadSizeAndCheck ++
-    checkedSizeResult
-#guard (sizeFunctionFor .trusted).body == loadSizeAndCheck ++ trustedSizeResult
-#guard (sizeFunctionFor .trusted).locals == #[(sizeLocal, .uint32)]
-#guard trustedSizeResult.contains (.i32WrapI64 .tagged)
+#guard inputValidatorDelta sourceParam
+  (sizeFunctionFor .checked) (sizeFunctionFor .trusted)
 #guard inputValidatorDelta destinationParam
   (releaseConsumedFunctionFor .checked) (releaseConsumedFunctionFor .trusted)
 #guard inputValidatorAfterPrefixDelta 2 destinationParam
@@ -1403,6 +1368,9 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
       module.functions.any (·.name == ResidentAllocator.recycleName) &&
       module.functions.any (·.name == ResidentAllocator.oomTrapName) do
     throw .missingAllocator
+  unless !declarations.contains `ByteArray.size ||
+      module.functions.any (·.name == ResidentNumeric.makeNaturalName) do
+    throw (.missingNumericHelper ResidentNumeric.makeNaturalName)
   if declarations.contains `ByteArray.emptyWithCapacity ||
       declarations.contains `ByteArray.copySlice ||
       declarations.contains `ByteArray.get then
@@ -1430,7 +1398,8 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
       throw (.missingExternal declaration)
     let some signature := expectedSignature? declaration |
       throw (.incompatibleExternal declaration)
-    unless imports[0]!.signature == signature do
+    unless signature.params == imports[0]!.signature.params &&
+        Fir.Wasm.kindsRefine signature.results imports[0]!.signature.results do
       throw (.incompatibleExternal declaration)
   let linkedFunctions := module.functions.map fun function =>
     { function with body := function.body.map (rewriteInstruction declarations) }

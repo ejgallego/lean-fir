@@ -66,8 +66,8 @@ open Fir.Wasm.Emit.BinaryNames (prepare)
 open private checkedCalls trustedCalls
   sizeFunctionFor ugetFunctionFor getFunctionFor functionsFor
   selectedInternalHelperNames
-  loadSizeAndCheck trustedSizeResult checkedSizeResult decodeUSizeOffset decodeProofNaturalIndex
-  dataAddress validateByteArrayInput
+  decodeUSizeOffset decodeProofNaturalIndex
+  dataAddress validateByteArrayInput retypeRaw
   sourceParam indexParam proofParam sizeLocal indexLocal rawLocal savedScratchLocal taggedResultLocal
   equalsConst trapWhenTrue trapUnlessTrue u32
   from Fir.Wasm.Emit.ResidentByteArray
@@ -648,25 +648,6 @@ def byteArraySizeTrusted : Fir.Wasm.Function := (functionsFor trustedCalls)[16]!
 /-- The trusted `ByteArray.uget` helper emitted by `.byteArraysTrustedAvailable`. -/
 def byteArrayUgetTrusted : Fir.Wasm.Function := (functionsFor trustedCalls)[8]!
 
-private def byteArraySizeTrustedProgram : Wasm.Program := [
-  .localGet 0,
-  .load32 (UInt32.ofNat headerAux1Offset),
-  .localSet 1,
-  .localGet 1,
-  .const 0x80000000,
-  .ltU,
-  .const 0,
-  .eq,
-  .iff 0 0 [.unreachable] [],
-  .localGet 1,
-  .extendUI32,
-  .constI64 1,
-  .shlI64,
-  .constI64 1,
-  .orI64,
-  .wrapI64,
-  .ret]
-
 private def byteArrayUgetTrustedProgram : Wasm.Program := [
   .localGet 1,
   .extendUI32,
@@ -679,18 +660,6 @@ private def byteArrayUgetTrustedProgram : Wasm.Program := [
   .add,
   .load8U 0,
   .ret]
-
-private theorem byteArraySizeTrusted_body_adapted {sm : Fir.Wasm.Module} :
-    FirTalos.instructions sm byteArraySizeTrusted [] byteArraySizeTrusted.body =
-      .ok byteArraySizeTrustedProgram := by
-  have hSrc : FirTalos.findFVar? [(sourceParam, AbiKind.object), (sizeLocal, AbiKind.uint32)]
-      sourceParam = some 0 := by decide
-  have hSz : FirTalos.findFVar? [(sourceParam, AbiKind.object), (sizeLocal, AbiKind.uint32)]
-      sizeLocal = some 1 := by decide
-  simp [byteArraySizeTrusted, functionsFor, sizeFunctionFor, trustedCalls, validateByteArrayInput,
-    loadSizeAndCheck, trustedSizeResult, trapUnlessTrue, trapWhenTrue, equalsConst, u32,
-    byteArraySizeTrustedProgram, FirTalos.instructions, FirTalos.instruction,
-    hSrc, hSz, Bind.bind, Except.bind, pure, Except.pure]
 
 private theorem byteArrayUgetTrusted_body_adapted {sm : Fir.Wasm.Module} :
     FirTalos.instructions sm byteArrayUgetTrusted [] byteArrayUgetTrusted.body =
@@ -712,22 +681,6 @@ private theorem byteArrayUgetTrusted_body_adapted {sm : Fir.Wasm.Module} :
     FirTalos.instructions, FirTalos.instruction, hSrc, hIdxP, hIdxL,
     Bind.bind, Except.bind, pure, Except.pure]
 
-private theorem tagged_u64_encode (size : UInt32) (hSmall : size.toNat < 0x80000000) :
-    (((size.toUInt64 <<< (1 : UInt64)) ||| (1 : UInt64)).toUInt32) =
-      UInt32.ofNat (2 * size.toNat + 1) := by
-  apply UInt32.toNat_inj.mp
-  simp only [UInt64.toNat_toUInt32, UInt64.toNat_or, UInt64.toNat_shiftLeft,
-    UInt32.toNat_toUInt64, UInt64.reduceToNat, Nat.reduceMod, UInt32.toNat_ofNat']
-  have hSh : size.toNat <<< 1 = 2 * size.toNat := by rw [Nat.shiftLeft_eq]; omega
-  rw [hSh]
-  have hMod64 : 2 * size.toNat % 2 ^ 64 = 2 * size.toNat :=
-    Nat.mod_eq_of_lt (by omega)
-  rw [hMod64]
-  have hOr : (2 * size.toNat) ||| 1 = 2 * size.toNat + 1 := by
-    have h1 : (2 * size.toNat) = size.toNat <<< 1 := by rw [Nat.shiftLeft_eq]; omega
-    rw [h1, ← Nat.shiftLeft_add_eq_or_of_lt (by decide : 1 < 2 ^ 1)]
-  rw [hOr]
-
 private theorem u64_ofNat_toNat (x : UInt32) : UInt64.ofNat x.toNat = x.toUInt64 := by
   apply UInt64.toNat_inj.mp
   simp [UInt32.toNat_toUInt64]
@@ -739,67 +692,6 @@ private theorem u32_ofNat_u64_wrap (x : UInt32) :
   simp only [UInt32.toNat_ofNat', UInt64.toNat_ofNat',
     Nat.mod_eq_of_lt (Nat.lt_trans hLt (by decide : 2 ^ 32 < 2 ^ 64)),
     Nat.mod_eq_of_lt hLt]
-
-/-- `byteArraySizeTrusted` returns the tagged immediate length of any live `ByteArray`
-whose size fits in a 31-bit tagged payload (`< 2^31`), without modifying memory. -/
-theorem byteArraySize_trusted_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {actual : Fir.Wasm.Function} {adapted : Wasm.Function} {i : Nat}
-    {s : MemoryState} {b : Store Unit} {addr : Word32} {hdr : Header}
-    {tail : List Wasm.Value}
-    (memRel : ResidentMemoryRel s b.mem)
-    (same : Same byteArraySizeTrusted actual)
-    (hAdapt : FirTalos.function sm actual = .ok adapted)
-    (notImport : n.imports[i]? = none)
-    (found : n.funcs[i - n.imports.length]? = some adapted)
-    (hRead : s.readLiveHeader addr = .ok hdr)
-    (hSmall : hdr.aux1.toNat < 0x80000000) :
-    TerminatesWith {} n i b (.i32 (UInt32.ofNat addr.value) :: tail)
-      (fun final values => final = b ∧
-        values = .i32 (UInt32.ofNat (2 * hdr.aux1.toNat + 1)) :: tail) := by
-  obtain ⟨hBody, hParams, hResults, hLocals⟩ :=
-    adapted_body_of_same same hAdapt byteArraySizeTrusted_body_adapted
-  have hParams1 : adapted.params.length = 1 := by
-    rw [hParams]; rfl
-  have hResults1 : adapted.results.length = 1 := by
-    rw [hResults]; rfl
-  have hLocZero : adapted.locals.map Wasm.ValueType.zero = [.i32 0] := by
-    rw [hLocals]; rfl
-  have hHdr := fullHeaderMem_of_readLiveHeader memRel hRead
-  have hBnd := hHdr.bound
-  have hAux1Off : (UInt32.ofNat headerAux1Offset).toNat = 20 := rfl
-  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
-  rw [hBody]
-  simp only [Wasm.Function.numParams, hParams1, Wasm.Function.toLocals, hLocZero,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append,
-    byteArraySizeTrustedProgram, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_singleton, Nat.zero_lt_one, ite_true, List.getElem?_cons_zero,
-    Wasm.wp_load32_cons]
-  rw [ite_eq_right (by rw [hAux1Off]; unfold headerBytes wasmPageBytes at hBnd; omega), hHdr.aux1]
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_singleton,
-    Nat.not_lt.mpr (Nat.le_refl 1), ↓reduceIte, show (1 : Nat) < 1 + 1 by decide,
-    Nat.sub_self, List.set_cons_zero, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.getElem?_cons_zero, Wasm.wp_const_cons, Wasm.wp_ltU_cons]
-  have hLt : hdr.aux1 < (0x80000000 : UInt32) := hSmall
-  rw [ite_eq_left hLt]
-  simp only [Wasm.wp_eq_cons]
-  rw [ite_eq_right (by decide : ¬ ((1 : UInt32) = 0))]
-  apply Wasm.wp_iff_cons rfl
-  rw [ite_eq_right (by decide : ¬ ((0 : UInt32) ≠ 0))]
-  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-    Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_singleton,
-    Nat.not_lt.mpr (Nat.le_refl 1), ↓reduceIte, show (1 : Nat) < 1 + 1 by decide,
-    Nat.sub_self, List.getElem?_cons_zero, Wasm.wp_extendUI32_cons, Wasm.wp_constI64_cons,
-    Wasm.wp_shlI64_cons, Wasm.wp_orI64_cons, Wasm.wp_wrapI64_cons, Wasm.wp_ret_cons]
-  have hEnc : UInt32.ofNat ((((UInt64.ofNat hdr.aux1.toNat <<< ((1 : UInt64) % 64)) |||
-      (1 : UInt64)).toNat) % 2 ^ 32) = UInt32.ofNat (2 * hdr.aux1.toNat + 1) := by
-    have hMod64 : (1 : UInt64) % 64 = 1 := rfl
-    rw [hMod64, u64_ofNat_toNat]
-    have hWrap : ∀ x : UInt64, UInt32.ofNat (x.toNat % 2 ^ 32) = x.toUInt32 := by
-      intro x; apply UInt32.toNat_inj.mp; simp [UInt64.toNat_toUInt32]
-    rw [hWrap]
-    exact tagged_u64_encode hdr.aux1 hSmall
-  rw [hEnc]
-  simp [FirTalos.Correctness.FunctionBodyPost, hResults1, Wasm.Function.numParams, hParams1]
 
 /-- `byteArrayUgetTrusted` returns the `i`-th byte of any live `ByteArray` when
 `i.toNat < b.size`, without modifying memory. -/
@@ -1183,161 +1075,6 @@ private theorem list_mapM_eq_triple {α β : Type} {f : α → Option β} {xs : 
               obtain ⟨rfl, rfl⟩ := h
               obtain ⟨x1, x2, rfl, hx1, hx2⟩ := list_mapM_eq_pair hRest
               exact ⟨x0, x1, x2, rfl, hx0, hx1, hx2⟩
-
-/-- **Binary `ScalarHelperOperation` for `ByteArray.size` (trusted):**
-Plugs directly into `ExternalOperations.ScalarHelperOperation` and `liveTarget`
-with ZERO `CanonicalHeaders` requirement and ZERO scratch-memory usage. -/
-theorem byteArraySize_trusted_operation {mod : Spec.Module}
-    {art : BinaryArtifact} {hosted : HostedArtifact} {l : Nat}
-    (hDeclTy : ((mod.program.findDecl? ``ByteArray.size).map (·.type)).bind ImpureType.ofExpr? =
-      some .tagged)
-    (hResultOne : ∀ s, hosted.symbolic.imports[l]? = some s →
-      s.key = .external ``ByteArray.size → s.signature.results.size = 1)
-    (hNotPanic : ∀ s ts, hosted.symbolic.imports[l]? = some s →
-      s.key = .external ``ByteArray.size → s.externalTypes? = some ts →
-      ts.isPanicCore = false) :
-    ScalarHelperOperation art hosted
-      (liveTarget mod (ClosureTables.ofModule hosted.symbolic) (scalarExternalTarget mod))
-      ``ByteArray.size l byteArraySizeTrusted := by
-  intro rows decoded hosts d _ resolved imp srcImp srcAt impAt key i actual adapted
-    same hAdapt hFunc g _ R ends store V view full z
-  have hResSz := hResultOne srcImp srcAt key
-  obtain ⟨rKind, hResEq⟩ : ∃ rKind, srcImp.signature.results = #[rKind] := by
-    cases hR : srcImp.signature.results.toList with
-    | nil =>
-        have : srcImp.signature.results.size = 0 := by simpa using congrArg List.length hR
-        omega
-    | cons rk tl =>
-        cases tl with
-        | nil => exact ⟨rk, Array.toList_inj.mp (by simpa using hR)⟩
-        | cons _ _ =>
-            have : srcImp.signature.results.size ≥ 2 := by
-              have := congrArg List.length hR; simp at this; omega
-            omega
-  obtain ⟨types, hTypes, _, hHostAt⟩ := resolveHostsIn_external_at resolved srcAt key hResEq
-  let op : ExternalOperation := {
-    name := ``ByteArray.size
-    signature := srcImp.signature
-    paramTypes := types.params
-    resultType := types.result
-    isPanicCore := types.isPanicCore }
-  have hOrd : op.isPanicCore = false := hNotPanic srcImp types srcAt key hTypes
-  have hClosed : (translated art.linked rows).imports = [] := by
-    simp [translated, d.closed]
-  have hEmitted : Emitted (translated art.linked rows) :=
-    translated_emitted d
-  have hImpResLen : imp.results.length = 1 := by
-    rw [adapted_import_results_length srcAt impAt, hResEq]; rfl
-  refine operation_helper hClosed hEmitted hFunc impAt hHostAt ?_ ?_
-  · intro a a' b args vs tail rel ran
-    refine .inl ?_
-    obtain ⟨lanes, res, mem', w', ev, hDec, hTgt, hResTy, hVs, hA'⟩ :=
-      externalFn_return_decomp (store.pinned rel) hOrd ran
-    have hLive : LiveCall mod (ClosureTables.ofModule hosted.symbolic) ``ByteArray.size
-        (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap :=
-      live_of_return (store.pinned rel) hOrd hDec ran
-    have hScalar : scalarExternalTarget mod ``ByteArray.size
-        (lanes.toArray.map ConcreteValue.ofLaneValue)
-        a.host.runtime.heap a.host.runtime.world = .ok res mem' w' ev := by
-      dsimp only [op] at hTgt
-      simpa only [liveTarget, hLive, ↓reduceIte] using hTgt
-    obtain ⟨_, dDecl, cArgs, cRes, hFindD, _, _, hContentsAt, hTbl, _, hHasTy, hAns⟩ :=
-      scalarExternalTarget_ok_decomp hScalar
-    obtain ⟨q, hSpec, am, hQName, hWf, hLiveArgs, hMemRel, hVals⟩ := hLive
-    obtain ⟨_, dWf, hFindWf, _, hParamsWf, _, _, _, _, hBind⟩ := hWf
-    rw [← hQName] at hFindWf
-    cases hFindD.symm.trans hFindWf
-    have hSameArgs := arguments_eq hMemRel.1 (fun _ mem => LiveArgs.value hLiveArgs mem) hBind hVals
-    rw [← hParamsWf] at hContentsAt
-    rw [hSameArgs.1] at hContentsAt
-    change (fn1 ByteArray.size) cArgs = some cRes at hTbl
-    cases cArgs with
-    | nil => cases hTbl
-    | cons c0 cs =>
-        cases cs with
-        | cons _ _ => cases hTbl
-        | nil =>
-            unfold fn1 fn1? at hTbl
-            cases hRead0 : (Leaf.read c0 : Option ByteArray) with
-            | none => simp [hRead0] at hTbl
-            | some ba =>
-                simp only [hRead0, Pure.pure] at hTbl
-                have hTblEq : Leaf.give ba.size = cRes := Option.some.inj hTbl
-                have hC0 : c0 = .leaf (.byteArray ba) := by
-                  cases c0 with
-                  | leaf o =>
-                      cases o <;> simp [Leaf.read] at hRead0
-                      subst hRead0; rfl
-                  | _ => simp [Leaf.read] at hRead0
-                subst hC0
-                have hDTy : ImpureType.ofExpr? dDecl.type = some .tagged := by
-                  simpa [hFindD] using hDeclTy
-                have hSmall : ba.size ≤ maxImmediatePayload := by
-                  by_contra hBig
-                  have hCRes : cRes = .leaf (.natural ba.size) := by
-                    rw [← hTblEq]; simp [Leaf.give, hBig]
-                  rw [hCRes, hDTy] at hHasTy
-                  simp only [Option.any_some, hasType, build, Spec.alloc,
-                    Spec.Value.matchesType] at hHasTy
-                  cases hHasTy
-                have hCRes : cRes = .tagged ba.size hSmall := by
-                  rw [← hTblEq]; simp [Leaf.give, hSmall]
-                rw [hCRes] at hAns
-                simp only [answer, TargetReply.ok.injEq] at hAns
-                obtain ⟨rfl, rfl, rfl, rfl⟩ := hAns
-                obtain ⟨v0, hQList, hContent0⟩ := list_mapM_eq_singleton
-                  (by simpa [contents] using hContentsAt)
-                have hQArr : q.args = #[v0] := Array.toList_inj.mp (by simpa using hQList)
-                have hLanesLen : lanes.length = 1 := by
-                  have h := hVals.1
-                  rw [hQArr] at h
-                  simpa using h
-                obtain ⟨l0, rfl⟩ : ∃ l0, lanes = [l0] := by
-                  cases lanes with
-                  | nil => simp at hLanesLen
-                  | cons l0 tl =>
-                      cases tl with
-                      | nil => exact ⟨l0, rfl⟩
-                      | cons _ _ => simp at hLanesLen
-                obtain ⟨k0, a0, _, hArgsEq, hDec0⟩ := decodePhysicalLanes_singleton hDec
-                subst hArgsEq
-                have hVal0 : SpecValueRel am (ConcreteValue.ofLaneValue l0) v0 := by
-                  have h := hVals.2 0 (by simp) (by rw [hQArr]; simp)
-                  simpa [hQArr] using h
-                have hAlive0 : LiveValue hSpec v0 :=
-                  LiveArgs.value hLiveArgs (by rw [hQArr]; simp)
-                obtain ⟨t, hMemT, hMirr⟩ := store.mirror rel
-                have hHeapT := hMirr.heapRel hMemRel.1 hMemRel.2.blocks
-                obtain ⟨addr, loc, cell, hdr, rfl, _, _, _, _, _, hObj, hReadT, _, _, hObjRel⟩ :=
-                  byteArray_from_liveCall_arg hHeapT hAlive0 hVal0 hContent0
-                have hA0 : a0 = .i32 (UInt32.ofNat addr.value) :=
-                  decodePhysicalLane_word32 hDec0
-                subst hA0
-                simp only [ObjectRel, hObj] at hObjRel
-                have hAux1 : hdr.aux1.toNat = ba.size := hObjRel.2.2.1
-                have hSmallLt : hdr.aux1.toNat < 0x80000000 := by
-                  rw [hAux1]
-                  have hMax : maxImmediatePayload = 2147483647 := rfl
-                  omega
-                have hRuns := byteArraySize_trusted_runs (tail := tail) hMemT same hAdapt
-                  (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc) hReadT hSmallLt
-                have hPostRel : R a' b := by
-                  rw [hA']
-                  refine store.response rel rfl rfl ?_
-                  refine live_observe_none ?_
-                  exact hostedServices_observe_scalar_none hOrd hScalar
-                refine terminatesWith_mono hRuns ?_
-                rintro final values ⟨rfl, rfl⟩
-                refine ⟨?_, hPostRel⟩
-                simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
-                  List.nil_append, ConcreteValue.toLaneValue, physicalOfLane, Word32.encodeImmediate,
-                  hAux1, Nat.mul_comm 2 ba.size]
-  · intro a a' b args tail msg rel trapped ended
-    have hNoEx := liveTarget_noExhaust (mod := mod)
-      (tables := ClosureTables.ofModule hosted.symbolic)
-      (scalarExternalTarget_noExhaust_of_nonLeaf (scalarTable_byteArraySize_nonLeaf hDeclTy))
-    exact absurd (store.exhausted a' ended)
-      (externalFn_trap_not_exhausted (store.pinned rel) hOrd hNoEx trapped)
 
 /-- **Binary `ScalarHelperOperation` for `ByteArray.uget` (trusted):**
 Plugs directly into `ExternalOperations.ScalarHelperOperation` and `liveTarget`
@@ -5861,6 +5598,241 @@ theorem stringUtf8ByteSize_operation {mod : Spec.Module} {art : BinaryArtifact}
     exact absurd (store.exhausted a' ended)
       (externalFn_trap_not_exhausted (store.pinned rel) hOrd hNoEx trapped)
 
+/-- `byteArraySizeTrusted` parameterized over any `makeNatural` outcome `(bOut, res)`
+with `0 < bOut.mem.pages` (covers both immediate `< 2^31` and 1-limb allocated `≥ 2^31`). -/
+theorem byteArraySize_trusted_runs_any {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
+    {actual : Fir.Wasm.Function} {adapted : Wasm.Function}
+    {fnIdx mkIdx : Nat} {s : MemoryState} {b bOut : Store Unit}
+    {addr : Word32} {hdr : Header} {res : UInt32} {tail : List Wasm.Value}
+    (memRel : ResidentMemoryRel s b.mem)
+    (hPagesOut : 0 < bOut.mem.pages)
+    (same : Same byteArraySizeTrusted actual)
+    (hAdapt : FirTalos.function sm actual = .ok adapted)
+    (hMkIdx : FirTalos.callIndex? sm (.declaration ResidentNumeric.makeNaturalName) = some mkIdx)
+    (hRead : s.readLiveHeader addr = .ok hdr)
+    (hMkRuns : ∀ st, TerminatesWith {} nMod mkIdx b (.i32 0 :: .i32 hdr.aux1 :: st)
+      (fun final values => final = bOut ∧ values = .i32 res :: st))
+    (notImport : nMod.imports[fnIdx]? = none)
+    (found : nMod.funcs[fnIdx - nMod.imports.length]? = some adapted) :
+    TerminatesWith {} nMod fnIdx b (.i32 (UInt32.ofNat addr.value) :: tail)
+      (fun final values => final = bOut ∧ values = .i32 res :: tail) := by
+  have hBodySpec : FirTalos.instructions sm byteArraySizeTrusted [] byteArraySizeTrusted.body =
+      .ok [.localGet 0, .load32 (UInt32.ofNat headerAux1Offset), .localSet 1,
+           .localGet 1, .const 0, .call mkIdx,
+           .localSet 2, .const 0, .load32 0, .localSet 3,
+           .const 0, .localGet 2, .store32 0,
+           .const 0, .load32 0, .localSet 4,
+           .const 0, .localGet 3, .store32 0,
+           .localGet 4, .ret] := by
+    have hSrc : FirTalos.findFVar? (byteArraySizeTrusted.params.toList ++ byteArraySizeTrusted.locals.toList) sourceParam = some 0 := by decide
+    have hSz : FirTalos.findFVar? (byteArraySizeTrusted.params.toList ++ byteArraySizeTrusted.locals.toList) sizeLocal = some 1 := by decide
+    have hRaw : FirTalos.findFVar? (byteArraySizeTrusted.params.toList ++ byteArraySizeTrusted.locals.toList) rawLocal = some 2 := by decide
+    have hSav : FirTalos.findFVar? (byteArraySizeTrusted.params.toList ++ byteArraySizeTrusted.locals.toList) savedScratchLocal = some 3 := by decide
+    have hTag : FirTalos.findFVar? (byteArraySizeTrusted.params.toList ++ byteArraySizeTrusted.locals.toList) taggedResultLocal = some 4 := by decide
+    have hBodyRaw : byteArraySizeTrusted.body =
+        [.localGet sourceParam, .i32Load .uint32 (UInt32.ofNat headerAux1Offset), .localSet sizeLocal,
+         .localGet sizeLocal, .i32Const .uint32 0, .call (.declaration ResidentNumeric.makeNaturalName),
+         .localSet rawLocal, .i32Const .uint32 0, .i32Load .uint32 0, .localSet savedScratchLocal,
+         .i32Const .uint32 0, .localGet rawLocal, .i32Store .uint32 0,
+         .i32Const .uint32 0, .i32Load .tagged 0, .localSet taggedResultLocal,
+         .i32Const .uint32 0, .localGet savedScratchLocal, .i32Store .uint32 0,
+         .localGet taggedResultLocal, .ret] := rfl
+    rw [hBodyRaw]
+    simp only [FirTalos.instructions, FirTalos.instruction, hSrc, hSz, hRaw, hSav, hTag,
+      hMkIdx, Bind.bind, Except.bind, pure, Except.pure]
+  obtain ⟨hBody, hParams, hResults, hLocals⟩ := adapted_body_of_same same hAdapt hBodySpec
+  have hParams1 : adapted.params.length = 1 := by rw [hParams]; rfl
+  have hResults1 : adapted.results.length = 1 := by rw [hResults]; rfl
+  have hLocZero : adapted.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0, .i32 0] := by
+    rw [hLocals]; rfl
+  have hHdr := fullHeaderMem_of_readLiveHeader memRel hRead
+  have hBnd := hHdr.bound
+  have hAux1Off : (UInt32.ofNat headerAux1Offset).toNat = 20 := rfl
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+  rw [hBody]
+  simp only [Wasm.Function.numParams, hParams1, Wasm.Function.toLocals, hLocZero,
+    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
+    List.nil_append, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, Nat.reduceAdd, Nat.zero_lt_one, ↓reduceIte,
+    List.getElem?_cons_zero, Wasm.wp_load32_cons]
+  rw [ite_eq_right (by rw [hAux1Off]; unfold headerBytes wasmPageBytes at hBnd; omega), hHdr.aux1]
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
+    Nat.reduceAdd, show ¬ ((1 : Nat) < 1) by decide, show (1 : Nat) < 5 by decide, ↓reduceIte,
+    Nat.sub_self, List.set_cons_zero, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.getElem?_cons_zero, Wasm.wp_const_cons]
+  apply Wasm.wp_call_tw (hMkRuns [])
+  rintro b1 _ ⟨hB1, rfl⟩; rw [hB1]
+  exact wp_retypeRaw_ret
+    (locals := ⟨[.i32 (UInt32.ofNat addr.value)], [.i32 hdr.aux1, .i32 0, .i32 0, .i32 0], []⟩)
+    (rawIdx := 2) (savedIdx := 3) (resIdx := 4)
+    (val := res) (rest := functionTerminal sm actual)
+    hPagesOut (by simp) (by simp) (by simp) (by decide) (by decide)
+    (by simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hParams1, hResults1])
+
+/-- **Binary `ScalarHelperOperation` for `ByteArray.size` (trusted, `.tagged`-returning):**
+delegates to `ResidentNumeric.makeNaturalFunction` on the immediate `< 2^31` branch,
+restoring scratch word 0 identically. -/
+theorem byteArraySize_trusted_operation {mod : Spec.Module}
+    {art : BinaryArtifact} {hosted : HostedArtifact} {l : Nat}
+    (hDeclTy : ((mod.program.findDecl? ``ByteArray.size).map (·.type)).bind ImpureType.ofExpr? =
+      some .tagged)
+    (kept : Kept art.linked.functions [ResidentNumeric.makeNaturalFunction])
+    (hResultOne : ∀ s, hosted.symbolic.imports[l]? = some s →
+      s.key = .external ``ByteArray.size → s.signature.results.size = 1)
+    (hNotPanic : ∀ s ts, hosted.symbolic.imports[l]? = some s →
+      s.key = .external ``ByteArray.size → s.externalTypes? = some ts →
+      ts.isPanicCore = false) :
+    ScalarHelperOperation art hosted
+      (liveTarget mod (ClosureTables.ofModule hosted.symbolic) (scalarExternalTarget mod))
+      ``ByteArray.size l byteArraySizeTrusted := by
+  intro rows decoded hosts d _ resolved imp srcImp srcAt impAt key i actual adapted
+    same hAdapt hFunc g _ R ends store V view full z
+  have hResSz := hResultOne srcImp srcAt key
+  obtain ⟨rKind, hResEq⟩ : ∃ rKind, srcImp.signature.results = #[rKind] := by
+    cases hR : srcImp.signature.results.toList with
+    | nil =>
+        have : srcImp.signature.results.size = 0 := by simpa using congrArg List.length hR
+        omega
+    | cons rk tl =>
+        cases tl with
+        | nil => exact ⟨rk, Array.toList_inj.mp (by simpa using hR)⟩
+        | cons _ _ =>
+            have : srcImp.signature.results.size ≥ 2 := by
+              have := congrArg List.length hR; simp at this; omega
+            omega
+  obtain ⟨types, hTypes, _, hHostAt⟩ := resolveHostsIn_external_at resolved srcAt key hResEq
+  let op : ExternalOperation := {
+    name := ``ByteArray.size
+    signature := srcImp.signature
+    paramTypes := types.params
+    resultType := types.result
+    isPanicCore := types.isPanicCore }
+  have hOrd : op.isPanicCore = false := hNotPanic srcImp types srcAt key hTypes
+  have hClosed : (translated art.linked rows).imports = [] := by
+    simp [translated, d.closed]
+  have hEmitted : Emitted (translated art.linked rows) :=
+    translated_emitted d
+  have hImpResLen : imp.results.length = 1 := by
+    rw [adapted_import_results_length srcAt impAt, hResEq]; rfl
+  obtain ⟨mkIdx, hMkIdx⟩ :=
+    callIndex_of_same_contains (callee := ResidentNumeric.makeNaturalName) same hAdapt (by decide)
+  obtain ⟨acMk, adMk, sameMk, hAdaptMk, hFuncMk⟩ :=
+    kept_func_at (f := ResidentNumeric.makeNaturalFunction) d kept (by simp) hMkIdx
+  refine operation_helper hClosed hEmitted hFunc impAt hHostAt ?_ ?_
+  · intro a a' b args vs tail rel ran
+    refine .inl ?_
+    obtain ⟨lanes, res, mem', w', ev, hDec, hTgt, hResTy, hVs, hA'⟩ :=
+      externalFn_return_decomp (store.pinned rel) hOrd ran
+    have hLive : LiveCall mod (ClosureTables.ofModule hosted.symbolic) ``ByteArray.size
+        (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap :=
+      live_of_return (store.pinned rel) hOrd hDec ran
+    have hScalar : scalarExternalTarget mod ``ByteArray.size
+        (lanes.toArray.map ConcreteValue.ofLaneValue)
+        a.host.runtime.heap a.host.runtime.world = .ok res mem' w' ev := by
+      dsimp only [op] at hTgt
+      simpa only [liveTarget, hLive, ↓reduceIte] using hTgt
+    obtain ⟨_, dDecl, cArgs, cRes, hFindD, _, _, hContentsAt, hTbl, _, hHasTy, hAns⟩ :=
+      scalarExternalTarget_ok_decomp hScalar
+    obtain ⟨q, hSpec, am, hQName, hWf, hLiveArgs, hMemRel, hVals⟩ := hLive
+    obtain ⟨_, dWf, hFindWf, _, hParamsWf, _, _, _, _, hBind⟩ := hWf
+    rw [← hQName] at hFindWf
+    cases hFindD.symm.trans hFindWf
+    have hSameArgs := arguments_eq hMemRel.1 (fun _ mem => LiveArgs.value hLiveArgs mem) hBind hVals
+    rw [← hParamsWf] at hContentsAt
+    rw [hSameArgs.1] at hContentsAt
+    change (fn1 ByteArray.size) cArgs = some cRes at hTbl
+    cases cArgs with
+    | nil => cases hTbl
+    | cons c0 cs =>
+        cases cs with
+        | cons _ _ => cases hTbl
+        | nil =>
+            unfold fn1 fn1? at hTbl
+            cases hRead0 : (Leaf.read c0 : Option ByteArray) with
+            | none => simp [hRead0] at hTbl
+            | some ba =>
+                simp only [hRead0, Pure.pure] at hTbl
+                have hTblEq : Leaf.give ba.size = cRes := Option.some.inj hTbl
+                have hC0 : c0 = .leaf (.byteArray ba) := by
+                  cases c0 with
+                  | leaf o =>
+                      cases o <;> simp [Leaf.read] at hRead0
+                      subst hRead0; rfl
+                  | _ => simp [Leaf.read] at hRead0
+                subst hC0
+                have hDTy : ImpureType.ofExpr? dDecl.type = some .tagged := by
+                  simpa [hFindD] using hDeclTy
+                have hSmall : ba.size ≤ maxImmediatePayload := by
+                  by_contra hBig
+                  have hCRes : cRes = .leaf (.natural ba.size) := by
+                    rw [← hTblEq]; simp [Leaf.give, hBig]
+                  rw [hCRes, hDTy] at hHasTy
+                  simp only [Option.any_some, hasType, build, Spec.alloc,
+                    Spec.Value.matchesType] at hHasTy
+                  cases hHasTy
+                have hCRes : cRes = .tagged ba.size hSmall := by
+                  rw [← hTblEq]; simp [Leaf.give, hSmall]
+                rw [hCRes] at hAns
+                simp only [answer, TargetReply.ok.injEq] at hAns
+                obtain ⟨rfl, rfl, rfl, rfl⟩ := hAns
+                obtain ⟨v0, hQList, hContent0⟩ := list_mapM_eq_singleton
+                  (by simpa [contents] using hContentsAt)
+                have hQArr : q.args = #[v0] := Array.toList_inj.mp (by simpa using hQList)
+                have hLanesLen : lanes.length = 1 := by
+                  have h := hVals.1
+                  rw [hQArr] at h
+                  simpa using h
+                obtain ⟨l0, rfl⟩ : ∃ l0, lanes = [l0] := by
+                  cases lanes with
+                  | nil => simp at hLanesLen
+                  | cons l0 tl =>
+                      cases tl with
+                      | nil => exact ⟨l0, rfl⟩
+                      | cons _ _ => simp at hLanesLen
+                obtain ⟨k0, a0, _, hArgsEq, hDec0⟩ := decodePhysicalLanes_singleton hDec
+                subst hArgsEq
+                have hVal0 : SpecValueRel am (ConcreteValue.ofLaneValue l0) v0 := by
+                  have h := hVals.2 0 (by simp) (by rw [hQArr]; simp)
+                  simpa [hQArr] using h
+                have hAlive0 : LiveValue hSpec v0 :=
+                  LiveArgs.value hLiveArgs (by rw [hQArr]; simp)
+                obtain ⟨t, hMemT, hMirr⟩ := store.mirror rel
+                have hHeapT := hMirr.heapRel hMemRel.1 hMemRel.2.blocks
+                obtain ⟨addr, loc, cell, hdr, rfl, _, _, _, _, _, hObj, hReadT, _, _, hObjRel⟩ :=
+                  byteArray_from_liveCall_arg hHeapT hAlive0 hVal0 hContent0
+                have hA0 : a0 = .i32 (UInt32.ofNat addr.value) :=
+                  decodePhysicalLane_word32 hDec0
+                subst hA0
+                simp only [ObjectRel, hObj] at hObjRel
+                have hAux1 : hdr.aux1.toNat = ba.size := hObjRel.2.2.1
+                have hMkRuns : ∀ st, TerminatesWith {} (translated art.linked rows) mkIdx b
+                    (.i32 0 :: .i32 hdr.aux1 :: st)
+                    (fun final values => final = b ∧
+                      values = .i32 (UInt32.ofNat (2 * hdr.aux1.toNat + 1)) :: st) :=
+                  fun st => makeNaturalImmediate_of_same sameMk hAdaptMk
+                    (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFuncMk)
+                    (by rw [hAux1]; exact hSmall)
+                have hPages := zero_lt_pages_of_readLiveHeader hMemT hReadT
+                have hRuns := byteArraySize_trusted_runs_any (tail := tail) hMemT hPages same hAdapt
+                  hMkIdx hReadT hMkRuns (by rw [hClosed]; rfl) (by rw [hClosed]; exact hFunc)
+                have hPostRel : R a' b := by
+                  rw [hA']
+                  refine store.response rel rfl rfl ?_
+                  refine live_observe_none ?_
+                  exact hostedServices_observe_scalar_none hOrd hScalar
+                refine terminatesWith_mono hRuns ?_
+                rintro final values ⟨rfl, rfl⟩
+                refine ⟨?_, hPostRel⟩
+                simp only [hVs, hImpResLen, List.take_succ_cons, List.take_zero, List.cons_append,
+                  List.nil_append, ConcreteValue.toLaneValue, physicalOfLane, Word32.encodeImmediate,
+                  hAux1, Nat.mul_comm 2 ba.size]
+  · intro a a' b args tail msg rel trapped ended
+    have hNoEx := liveTarget_noExhaust (mod := mod)
+      (tables := ClosureTables.ofModule hosted.symbolic)
+      (scalarExternalTarget_noExhaust_of_nonLeaf (scalarTable_byteArraySize_nonLeaf hDeclTy))
+    exact absurd (store.exhausted a' ended)
+      (externalFn_trap_not_exhausted (store.pinned rel) hOrd hNoEx trapped)
+
 /-- `ResidentString.lengthFunction` (`String.Internal.length`) on a live `String` whose
 Unicode code-point length fits in a tagged immediate (`≤ maxImmediatePayload`). -/
 theorem stringInternalLength_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
@@ -8722,17 +8694,17 @@ structure ReadHelperInvariants (f : Fir.Wasm.Function) : Prop where
   free : Free f.name
   real : f.body ≠ []
 
-theorem byteArraySizeTrusted_calls_empty : Calls (fun _ => False) byteArraySizeTrusted.body :=
-  calls_of_declCalls byteArraySizeTrusted.body (by decide +kernel) (fun _ h => by cases h)
-
 theorem byteArrayUgetTrusted_calls_empty : Calls (fun _ => False) byteArrayUgetTrusted.body :=
   calls_of_declCalls byteArrayUgetTrusted.body (by decide +kernel) (fun _ h => by cases h)
 
 theorem byteArraySizeTrusted_invariants : ReadHelperInvariants byteArraySizeTrusted := by
   have hf := byteArrayExtName_facts ``ByteArray.size (name_head_ByteArray _)
-  refine ⟨still_of_isStillList _ (by decide +kernel),
-    ⟨hf.2.1, Calls.imp (fun _ h => h.elim) _ byteArraySizeTrusted_calls_empty, by decide⟩,
-    hf.1, hf.2, by decide⟩
+  refine ⟨still_of_isStillList _ (by decide +kernel), ⟨hf.2.1, ?_, by decide⟩, hf.1, hf.2, by decide⟩
+  refine calls_of_declCalls _ (by decide +kernel) (fun n hn => ?_)
+  have hList : declCalls byteArraySizeTrusted.body = [ResidentNumeric.makeNaturalName] := rfl
+  rw [hList, List.mem_singleton] at hn
+  subst hn
+  exact numericMakeNatural_facts.1
 
 theorem byteArrayUgetTrusted_invariants : ReadHelperInvariants byteArrayUgetTrusted := by
   have hf := byteArrayExtName_facts ``ByteArray.uget (name_head_ByteArray _)
@@ -8995,6 +8967,7 @@ over `liveTarget` (ready for `ExternalSlots.mixed_cache_placement` / `warm_word_
 theorem byteArrayRead_helperFacts {mod : Spec.Module} {art : BinaryArtifact} {hosted : HostedArtifact}
     (hDeclSize : ((mod.program.findDecl? ``ByteArray.size).map (·.type)).bind ImpureType.ofExpr? =
       some .tagged)
+    (hMkKept : Kept art.linked.functions [ResidentNumeric.makeNaturalFunction])
     (hOrdSize : ∀ k, OrdinaryExternalImport hosted k ``ByteArray.size)
     (hOrdUget : ∀ k, OrdinaryExternalImport hosted k ``ByteArray.uget) :
     HelperFacts ByteArrayReadHelper (fun n => n = ``ByteArray.size ∨ n = ``ByteArray.uget)
@@ -9010,7 +8983,7 @@ theorem byteArrayRead_helperFacts {mod : Spec.Module} {art : BinaryArtifact} {ho
     · exact byteArrayUgetTrusted_invariants.still
   · intro n f _ hf k _
     rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact byteArraySize_trusted_operation hDeclSize (hOrdSize k).1 (hOrdSize k).2
+    · exact byteArraySize_trusted_operation hDeclSize hMkKept (hOrdSize k).1 (hOrdSize k).2
     · exact byteArrayUget_trusted_operation (hOrdUget k).1 (hOrdUget k).2
 
 end StructuralHelpers
@@ -10121,31 +10094,30 @@ theorem other_step_slots_id {n : Name} (hOut : OutsideOtherFamilies n)
   exact hPost out ok
 
 open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
-/-- Direct `ExternalSlots.Installs` theorem for `ByteArray.size` and `ByteArray.uget`
+/-- Direct `ExternalSlots.Installs` theorem for `ByteArray.uget`
 across every `ResidentLinker.Step` with `s ≠ .cacheSets`, `s ≠ .byteArraysAvailable`,
 and `isTailCallStep s = false`. -/
 theorem byteArrayRead_installs {s : ResidentLinker.Step}
     (hNoCache : s ≠ .cacheSets)
     (hNoCheckedBA : s ≠ .byteArraysAvailable)
     (hNoTail : isTailCallStep s = false)
-    {n : Name} (hDecl : n = ``ByteArray.size ∨ n = ``ByteArray.uget) :
+    {n : Name} (hDecl : n = ``ByteArray.uget) :
     Installs ByteArrayReadHelper n s := by
-  have hOut : OutsideOtherFamilies n := by
-    rcases hDecl with rfl | rfl
-    · exact outsideOtherFamilies_of_check (fun _ h => by cases h) (by decide +kernel)
-    · exact outsideOtherFamilies_of_check (fun _ h => by cases h) (by decide +kernel)
-  have hNotStr : n ∉ ResidentString.externalDeclarations.toList ∧
-      n ∉ ResidentString.availableExternalDeclarations.toList := by
-    have hCheck : (!ResidentString.externalDeclarations.contains n &&
-        !ResidentString.availableExternalDeclarations.contains n) = true := by
-      rcases hDecl with rfl | rfl <;> decide +kernel
+  subst hDecl
+  have hOut : OutsideOtherFamilies ``ByteArray.uget :=
+    outsideOtherFamilies_of_check (fun _ h => by cases h) (by decide +kernel)
+  have hNotStr : ``ByteArray.uget ∉ ResidentString.externalDeclarations.toList ∧
+      ``ByteArray.uget ∉ ResidentString.availableExternalDeclarations.toList := by
+    have hCheck : (!ResidentString.externalDeclarations.contains ``ByteArray.uget &&
+        !ResidentString.availableExternalDeclarations.contains ``ByteArray.uget) = true := by
+      decide +kernel
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hCheck
     refine ⟨?_, ?_⟩
     · intro hm
-      have hYes := Array.contains_iff_exists_mem_beq.mpr ⟨n, Array.mem_toList_iff.mp hm, beq_self_eq_true n⟩
+      have hYes := Array.contains_iff_exists_mem_beq.mpr ⟨``ByteArray.uget, Array.mem_toList_iff.mp hm, beq_self_eq_true _⟩
       rw [hYes] at hCheck; cases hCheck.1
     · intro hm
-      have hYes := Array.contains_iff_exists_mem_beq.mpr ⟨n, Array.mem_toList_iff.mp hm, beq_self_eq_true n⟩
+      have hYes := Array.contains_iff_exists_mem_beq.mpr ⟨``ByteArray.uget, Array.mem_toList_iff.mp hm, beq_self_eq_true _⟩
       rw [hYes] at hCheck; cases hCheck.2
   intro m out ok
   by_cases hStr1 : s = .stringOperations
@@ -10177,7 +10149,7 @@ theorem byteArrayRead_installs {s : ResidentLinker.Step}
     · cases ok'; exact .inl (.refl _ _)
     · set ds := ResidentByteArray.externalDeclarations.filter
         (fun d => m.imports.any (·.declaration? == some d))
-      have hStep : ∃ mid, Slots n n m.functions mid.functions ∧
+      have hStep : ∃ mid, Slots ``ByteArray.uget ``ByteArray.uget m.functions mid.functions ∧
           internalizeSelected mid ds trustedCalls false = .ok out := by
         split at ok'
         · obtain ⟨mid, hPure, hSelOk⟩ := bind_ok ok'
@@ -10187,37 +10159,132 @@ theorem byteArrayRead_installs {s : ResidentLinker.Step}
           exact ⟨mid, scalarBox_slots_id hOut.2.2.2.2.2.2.1 m #[.unbox .uint8] mid
             (CompiledAbi.mapError_ok hMid), hSelOk⟩
       obtain ⟨mid, hMidSlots, hSelOk⟩ := hStep
-      have hSl := byteArray_selected_slots (n := n) mid ds trustedCalls out hSelOk
-      cases hC : ds.contains n
+      have hSl := byteArray_selected_slots (n := ``ByteArray.uget) mid ds trustedCalls out hSelOk
+      cases hC : ds.contains ``ByteArray.uget
       · rw [hC] at hSl
         exact .inl (hMidSlots.trans hSl)
       · rw [hC] at hSl
         right
-        have hMemDs : n ∈ ds := Array.mem_of_contains_eq_true hC
-        have hInExt : ResidentByteArray.externalName n ∈ ds.map ResidentByteArray.externalName :=
+        have hMemDs : ``ByteArray.uget ∈ ds := Array.mem_of_contains_eq_true hC
+        have hInExt : ResidentByteArray.externalName ``ByteArray.uget ∈ ds.map ResidentByteArray.externalName :=
           Array.mem_map_of_mem hMemDs
         have hSelName : (selectedInternalHelperNames ds trustedCalls ++
-            ds.map ResidentByteArray.externalName).contains (ResidentByteArray.externalName n) = true :=
+            ds.map ResidentByteArray.externalName).contains (ResidentByteArray.externalName ``ByteArray.uget) = true :=
           Array.contains_iff_exists_mem_beq.mpr ⟨_, Array.mem_append_right _ hInExt, beq_self_eq_true _⟩
-        rcases hDecl with rfl | rfl
-        · have hInFor : byteArraySizeTrusted ∈ functionsFor trustedCalls := by
-            simp [byteArraySizeTrusted, functionsFor, trustedCalls]
-          have hMemOut : byteArraySizeTrusted ∈ out.functions :=
-            byteArray_selected_has hSelOk hInFor hSelName
-          have hInv := byteArraySizeTrusted_invariants
-          refine ⟨byteArraySizeTrusted, .inl ⟨rfl, rfl⟩,
-            ⟨⟨_, hMemOut, .refl _⟩, hInv.settled,
-             Calls.imp (fun _ h => h.elim) _ byteArraySizeTrusted_calls_empty, hInv.helper, hInv.real⟩,
-            byteArraySizeTrusted_calls_empty, hMidSlots.trans hSl⟩
-        · have hInFor : byteArrayUgetTrusted ∈ functionsFor trustedCalls := by
-            simp [byteArrayUgetTrusted, functionsFor, trustedCalls]
-          have hMemOut : byteArrayUgetTrusted ∈ out.functions :=
-            byteArray_selected_has hSelOk hInFor hSelName
-          have hInv := byteArrayUgetTrusted_invariants
-          refine ⟨byteArrayUgetTrusted, .inr ⟨rfl, rfl⟩,
-            ⟨⟨_, hMemOut, .refl _⟩, hInv.settled,
-             Calls.imp (fun _ h => h.elim) _ byteArrayUgetTrusted_calls_empty, hInv.helper, hInv.real⟩,
-            byteArrayUgetTrusted_calls_empty, hMidSlots.trans hSl⟩
+        have hInFor : byteArrayUgetTrusted ∈ functionsFor trustedCalls := by
+          simp [byteArrayUgetTrusted, functionsFor, trustedCalls]
+        have hMemOut : byteArrayUgetTrusted ∈ out.functions :=
+          byteArray_selected_has hSelOk hInFor hSelName
+        have hInv := byteArrayUgetTrusted_invariants
+        refine ⟨byteArrayUgetTrusted, .inr ⟨rfl, rfl⟩,
+          ⟨⟨_, hMemOut, .refl _⟩, hInv.settled,
+           Calls.imp (fun _ h => h.elim) _ byteArrayUgetTrusted_calls_empty, hInv.helper, hInv.real⟩,
+          byteArrayUgetTrusted_calls_empty, hMidSlots.trans hSl⟩
+  · exact .inl (other_step_slots_id hOut hNoCache hNoTail hStr1 hStr2 hNoCheckedBA hBA ok)
+
+open private internalizeSelected from Fir.Wasm.Emit.ResidentByteArray in
+/-- Step-level installation theorem for `ByteArray.size` across every non-cache, non-tail,
+non-`.byteArraysAvailable` step: whenever `.byteArraysTrustedAvailable` installs
+`byteArraySizeTrusted`, `internalizeSelected` guarantees `ResidentNumeric.makeNaturalName`
+is already present in `out.functions`, making `byteArraySizeTrusted` unconditionally `Rooted`. -/
+theorem byteArraySize_step_installs {s : ResidentLinker.Step}
+    (hNoCache : s ≠ .cacheSets)
+    (hNoCheckedBA : s ≠ .byteArraysAvailable)
+    (hNoTail : isTailCallStep s = false)
+    {m out : Fir.Wasm.Module} (ok : applyStep false s m = .ok out) :
+    Slots ``ByteArray.size ``ByteArray.size m.functions out.functions ∨
+    (Rooted out.functions byteArraySizeTrusted ∧
+     Slots ``ByteArray.size byteArraySizeTrusted.name m.functions out.functions) := by
+  have hOut : OutsideOtherFamilies ``ByteArray.size :=
+    outsideOtherFamilies_of_check (fun _ h => by cases h) (by decide +kernel)
+  have hNotStr : ``ByteArray.size ∉ ResidentString.externalDeclarations.toList ∧
+      ``ByteArray.size ∉ ResidentString.availableExternalDeclarations.toList := by
+    have hCheck : (!ResidentString.externalDeclarations.contains ``ByteArray.size &&
+        !ResidentString.availableExternalDeclarations.contains ``ByteArray.size) = true := by
+      decide +kernel
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hCheck
+    refine ⟨?_, ?_⟩
+    · intro hm
+      have hYes := Array.contains_iff_exists_mem_beq.mpr ⟨``ByteArray.size, Array.mem_toList_iff.mp hm, beq_self_eq_true _⟩
+      rw [hYes] at hCheck; cases hCheck.1
+    · intro hm
+      have hYes := Array.contains_iff_exists_mem_beq.mpr ⟨``ByteArray.size, Array.mem_toList_iff.mp hm, beq_self_eq_true _⟩
+      rw [hYes] at hCheck; cases hCheck.2
+  by_cases hStr1 : s = .stringOperations
+  · subst hStr1
+    left
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := CompiledAbi.mapError_ok ok
+    unfold ResidentString.internalize at ok'
+    have hSl := string_selected_slots hOut.2.2.2.2.2.2.1 m ResidentString.externalDeclarations out ok'
+    rwa [not_contains_of_not_mem hNotStr.1] at hSl
+  by_cases hStr2 : s = .stringOperationsAvailable
+  · subst hStr2
+    left
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := CompiledAbi.mapError_ok ok
+    unfold ResidentString.internalizeAvailable at ok'
+    dsimp only at ok'
+    split at ok'
+    · cases ok'; exact .refl _ _
+    · have hSl := string_selected_slots hOut.2.2.2.2.2.2.1 m _ out ok'
+      rwa [not_contains_filter hNotStr.2] at hSl
+  by_cases hBA : s = .byteArraysTrustedAvailable
+  · subst hBA
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := CompiledAbi.mapError_ok ok
+    unfold ResidentByteArray.internalizeAvailableTrusted at ok'
+    dsimp only at ok'
+    split at ok'
+    · cases ok'; exact .inl (.refl _ _)
+    · set ds := ResidentByteArray.externalDeclarations.filter
+        (fun d => m.imports.any (·.declaration? == some d))
+      have hStep : ∃ mid, Slots ``ByteArray.size ``ByteArray.size m.functions mid.functions ∧
+          internalizeSelected mid ds trustedCalls false = .ok out := by
+        split at ok'
+        · obtain ⟨mid, hPure, hSelOk⟩ := bind_ok ok'
+          cases hPure
+          exact ⟨m, .refl _ _, hSelOk⟩
+        · obtain ⟨mid, hMid, hSelOk⟩ := bind_ok ok'
+          exact ⟨mid, scalarBox_slots_id hOut.2.2.2.2.2.2.1 m #[.unbox .uint8] mid
+            (CompiledAbi.mapError_ok hMid), hSelOk⟩
+      obtain ⟨mid, hMidSlots, hSelOk⟩ := hStep
+      have hSl := byteArray_selected_slots (n := ``ByteArray.size) mid ds trustedCalls out hSelOk
+      cases hC : ds.contains ``ByteArray.size
+      · rw [hC] at hSl
+        exact .inl (hMidSlots.trans hSl)
+      · rw [hC] at hSl
+        right
+        have hMemDs : ``ByteArray.size ∈ ds := Array.mem_of_contains_eq_true hC
+        have hInExt : ResidentByteArray.externalName ``ByteArray.size ∈ ds.map ResidentByteArray.externalName :=
+          Array.mem_map_of_mem hMemDs
+        have hSelName : (selectedInternalHelperNames ds trustedCalls ++
+            ds.map ResidentByteArray.externalName).contains (ResidentByteArray.externalName ``ByteArray.size) = true :=
+          Array.contains_iff_exists_mem_beq.mpr ⟨_, Array.mem_append_right _ hInExt, beq_self_eq_true _⟩
+        have hInFor : byteArraySizeTrusted ∈ functionsFor trustedCalls := by
+          simp [byteArraySizeTrusted, functionsFor, trustedCalls]
+        have hMemOut : byteArraySizeTrusted ∈ out.functions :=
+          byteArray_selected_has hSelOk hInFor hSelName
+        have hMkOut : ∃ g ∈ out.functions, g.name = ResidentNumeric.makeNaturalName := by
+          have hP : Post (fun o => ∃ g ∈ o.functions, g.name = ResidentNumeric.makeNaturalName)
+              (internalizeSelected mid ds trustedCalls false) := by
+            unfold internalizeSelected
+            simp only [Bool.false_eq_true, hC, Bool.not_true, Bool.false_or, ↓reduceIte]
+            repeat' with_reducible first
+              | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+              | exact Post.throwBind | refine Post.keep fun _ _ => ?_ | dsimp only
+            all_goals
+              have hAny : mid.functions.any (·.name == ResidentNumeric.makeNaturalName) = true := by
+                assumption
+              obtain ⟨idx, hLt, hAt⟩ := Array.any_eq_true.mp hAny
+              exact ⟨_, Array.mem_append_left _ (Array.mem_map_of_mem (Array.getElem_mem hLt)),
+                eq_of_beq hAt⟩
+          exact hP out hSelOk
+        have hInv := byteArraySizeTrusted_invariants
+        refine ⟨⟨⟨_, hMemOut, .refl _⟩, hInv.settled, ?_, hInv.helper, hInv.real⟩, hMidSlots.trans hSl⟩
+        refine calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_)
+        have hList : declCalls byteArraySizeTrusted.body = [ResidentNumeric.makeNaturalName] := rfl
+        rw [hList, List.mem_singleton] at h; subst h; exact hMkOut
   · exact .inl (other_step_slots_id hOut hNoCache hNoTail hStr1 hStr2 hNoCheckedBA hBA ok)
 
 /-- The standard `closedApplicationAvailablePolicy` never includes `.byteArraysAvailable`,

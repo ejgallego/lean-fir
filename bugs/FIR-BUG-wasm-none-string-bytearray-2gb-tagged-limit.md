@@ -16,9 +16,17 @@ regression: none
 
 `ResidentString.allocateCapacityFunction` and `ResidentByteArray.allocateFunction`
 allow byte capacities up to `2^32 - 40`, whereas `String.utf8ByteSize`,
-`String.length`, and `String.Pos.next` unconditionally retype heap `Nat`
-pointers (`≥ 2^31`) as `.tagged` (ABI corruption), and `ByteArray.size` traps
-unmarked at `≥ 2^31`.
+`String.length`, `String.Pos.next`, and `ByteArray.size` declare result kind
+`.tagged` while delegating to `ResidentNumeric.makeNaturalName` (which allocates
+a 1-limb heap `Nat` pointer for values `≥ 2^31` and is sound when the source
+provider expects `.tobject`, but violates `.tagged` if a caller relies on a
+narrower `.tagged` source type).
+
+*Update:* `ResidentByteArray.sizeFunctionFor`'s unmarked `.unreachable` trap at
+`≥ 2^31` has been fixed to delegate to `ResidentNumeric.makeNaturalName` and
+`ResidentByteArray.internalizeSelected` now checks `kindsRefine` (accepting
+`.tobject` callers, matching `ResidentString.utf8ByteSizeFunction`). The
+remaining `.tagged` vs `.tobject` helper-result-kind remark stays open here.
 
 ## Minimal reproduction
 
@@ -49,9 +57,11 @@ return `.tobject` rather than `.tagged`.
   call `makeNaturalName` (which allocates an even heap `Nat` pointer for values
   `≥ 2^31`) and retype it as `.tagged` without any `< 2^31` check, violating
   the `.tagged` ABI invariant.
-- `Fir/Wasm/Emit/ResidentByteArray.lean:327-330` also permits `capacity ≤ 2^32 - 40`,
-  while `loadSizeAndCheck` (`:483-491`) traps with plain `.unreachable` (no
-  `0xFFFFFFFF` OOM mark) when `size ≥ 2^31`.
+- `Fir/Wasm/Emit/ResidentByteArray.lean` also permits `capacity ≤ 2^32 - 40`;
+  `sizeFunctionFor` previously trapped with plain `.unreachable` when `size ≥ 2^31`
+  and is now aligned with `ResidentString.utf8ByteSizeFunction` (delegating to
+  `ResidentNumeric.makeNaturalName` and accepting `.tobject` providers via
+  `kindsRefine`).
 
 ## Proof or differential evidence
 
@@ -83,4 +93,9 @@ none
 
 ## Resolution and regression
 
-unresolved
+Partially resolved: `ResidentByteArray.sizeFunctionFor` no longer traps unmarked
+at `≥ 2^31` (delegates to `ResidentNumeric.makeNaturalName`, with `kindsRefine`
+provider compatibility in `ResidentByteArray.internalizeSelected` and full
+allocating `JointByteArraySize` proof over `tableHostIn`). The `.tagged` helper
+signature vs `2^31` capacity limit remark remains open for legacy `.tagged`
+source callers.

@@ -821,7 +821,7 @@ theorem binaryMeetsContract_regular_or_ground_live {Ext : Name → Prop}
 /-! ## Section 3: General `MixedPlacement` and `MeetsContract binaryModel` for `ByteArrayReadHelper` -/
 
 private theorem byteArrayRead_link_joint_policy {Ext : Name → Prop}
-    (hSub : ∀ n, Ext n → n = ``ByteArray.size ∨ n = ``ByteArray.uget)
+    (hSub : ∀ n, Ext n → n = ``ByteArray.uget)
     {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy}
     {source out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
     (plain : policy.validateEachStep = false)
@@ -883,7 +883,7 @@ private theorem byteArrayRead_link_joint_policy {Ext : Name → Prop}
 using `ExternalSlots.link_joint` + `planned_joint` + `LinkerStringRead.byteArrayRead_installs`
 + `LinkerStringRead.closedApplicationAvailablePolicy_no_byteArraysAvailable`. -/
 theorem byteArrayRead_link_joint {Ext : Name → Prop}
-    (hSub : ∀ n, Ext n → n = ``ByteArray.size ∨ n = ``ByteArray.uget)
+    (hSub : ∀ n, Ext n → n = ``ByteArray.uget)
     {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     (compiled : compileBinaryArtifact program entries = .ok art) :
     ∃ p s d, ∃ (c : Linker.Code) (ρ : Nat → Nat),
@@ -930,7 +930,7 @@ theorem byteArrayUget_helperFacts {mod : Spec.Module} {art : BinaryArtifact} {ho
 `{ByteArray.size, ByteArray.uget}`. -/
 theorem byteArrayRead_mixedPlacement {Ext : Name → Prop} {mod : Spec.Module}
     {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact}
-    (hSub : ∀ n, Ext n → n = ``ByteArray.size ∨ n = ``ByteArray.uget)
+    (hSub : ∀ n, Ext n → n = ``ByteArray.uget)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (facts : HelperFacts ByteArrayReadHelper Ext art hosted
       (liveTarget mod (ClosureTables.ofModule hosted.symbolic) (scalarExternalTarget mod)))
@@ -948,7 +948,7 @@ theorem byteArrayRead_mixedPlacement {Ext : Name → Prop} {mod : Spec.Module}
 by `FirTalos.Binary.LinkerStringRead`). -/
 theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
-    (hSub : ∀ n, Ext n → n = ``ByteArray.size ∨ n = ``ByteArray.uget)
+    (hSub : ∀ n, Ext n → n = ``ByteArray.uget)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -963,9 +963,6 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     (nonallocating : ScalarExternalNoLeaf Ext)
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∀ op, i.key = .runtime op →
       (NonAllocatingOps op ∨ AllocatingOps op) ∧ ∀ a o, op ≠ .dec a true o)
-    (hDeclSize : Ext ``ByteArray.size →
-      ((mod.program.findDecl? ``ByteArray.size).map (·.type)).bind ImpureType.ofExpr? = some .tagged)
-    (hOrdSize : Ext ``ByteArray.size → ∀ k, OrdinaryExternalImport h.artifact k ``ByteArray.size)
     (hOrdUget : Ext ``ByteArray.uget → ∀ k, OrdinaryExternalImport h.artifact k ``ByteArray.uget)
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
@@ -981,7 +978,7 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     | external n =>
       obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
       exact .inr ⟨n, rfl, d, found, attr, ext⟩
-  have hSubDecl : ∀ n, ExternalDecl mod n → n = ``ByteArray.size ∨ n = ``ByteArray.uget := by
+  have hSubDecl : ∀ n, ExternalDecl mod n → n = ``ByteArray.uget := by
     rintro n ⟨d, found, attr, ext⟩
     exact hSub n (covered n d found attr ext)
   have hNoChecked : NoCheckedImports artifact.artifact.source := by
@@ -1001,16 +998,18 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     · intro n f hED hf k _
       obtain ⟨d, found, attr, ext⟩ := hED
       have hExt := covered n d found attr ext
-      rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact @byteArraySize_trusted_operation mod artifact.artifact h.artifact k
-          (hDeclSize hExt) (hOrdSize hExt k).1 (hOrdSize hExt k).2
+      rcases hf with ⟨hEq, rfl⟩ | ⟨rfl, rfl⟩
+      · exfalso
+        have hContra : ``ByteArray.uget = ``ByteArray.size := (hSub n hExt).symm.trans hEq
+        exact absurd hContra (by decide)
       · exact @byteArrayUget_trusted_operation mod artifact.artifact h.artifact k
           (hOrdUget hExt k).1 (hOrdUget hExt k).2
   have hAbsent : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.linked.functions, f.name ≠ n := by
     rintro n ⟨d, found, attr, ext⟩
     have hNotFlat : ¬ ExternalNames.Flat n := by
-      rcases hSub n (covered n d found attr ext) with rfl | rfl <;>
-        (intro hF; rcases hF with ⟨s, hEq⟩; cases hEq)
+      have hEq := hSub n (covered n d found attr ext)
+      subst hEq
+      intro hF; rcases hF with ⟨s, hEq⟩; cases hEq
     exact ExternalNames.hierarchical_absent (m := mod) compiled
       (ExternalNames.closed_steps _ _) found ext hNotFlat
   have hFresh : ∀ n, ExternalDecl mod n → ∀ f ∈ artifact.artifact.source.functions,
@@ -1019,7 +1018,8 @@ theorem byteArrayRead_meetsContract {Ext : Name → Prop} {mod : Spec.Module}
     exact external_fresh (mod := mod) compiled n d attr found ext
   have hNoPanic : ¬ ExternalDecl mod ResidentPanicReport.panicFunction.name := by
     rintro ⟨d, found, attr, ext⟩
-    rcases hSub _ (covered _ d found attr ext) with hEq | hEq <;> cases hEq
+    have hEq := hSub _ (covered _ d found attr ext)
+    cases hEq
   have hNonAlloc : ScalarExternalNoLeaf (ExternalDecl mod) := by
     rintro n ⟨d, found, attr, ext⟩
     exact nonallocating n (covered n d found attr ext)
@@ -1538,7 +1538,7 @@ theorem ugetControl_meetsContract
     typedExportLookup artifact.compiled).1
   obtain ⟨hAcc, hEmpty, hOps, hOrdUget⟩ := ugetMod_checks_decomp checked compiled h.compiled
   refine byteArrayRead_meetsContract (Ext := fun n => n = ``ByteArray.uget)
-    (fun n hn => .inr hn) artifact h hAcc hEmpty (.inl rfl)
+    (fun _ hn => hn) artifact h hAcc hEmpty (.inl rfl)
     (fun f d found attr ext => by
       obtain ⟨rfl, _, _⟩ := ugetMod_extern_only found ext; rfl)
     (scalarPrimitives.admissible ugetMod)
@@ -1546,8 +1546,6 @@ theorem ugetControl_meetsContract
     (fun _ _ _ _ _ => rfl)
     (fun f d found attr ext => (ugetMod_extern_only found ext).1)
     ugetMod_noLeaf hOps
-    (fun hBad => absurd hBad (by decide))
-    (fun hBad => absurd hBad (by decide))
     (fun _ k => hOrdUget k)
     ?_ ?_
   · -- TypedScalarHandled for ugetMod
