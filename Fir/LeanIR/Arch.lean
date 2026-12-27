@@ -261,7 +261,7 @@ end ImpureType
 (`EmitC.lean:988-1007, 1040-1056`). Zero arguments alone does not imply lazy
 caching; all six init classes govern module-init execution and persistence. -/
 inductive DeclInitClass where
-  /-- Pure nullary value materialized directly without a cached global slot. -/
+  /-- Nullary ground constant evaluated once on first use, persisted, and shared via the global cache. -/
   | simpleGround
   /-- Closed nullary constant initialized lazily or during module init and marked persistent. -/
   | closedLazy

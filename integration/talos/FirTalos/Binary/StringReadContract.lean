@@ -705,8 +705,8 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   have body := entry_bounded_with_externals (init := initial) (tgt := tgt) h accepted link.empty
-    found kind isCode repr valid startH resolved row count bound admissible oracleRel frugal
-    smallSrc (noFail input valid) route
+    found kind isCode repr valid (by rw [binarySlots_empty empty]; simp) startH resolved row count
+    bound admissible oracleRel frugal smallSrc (noFail input valid) route
   have realRow := offset.symm ▸ row
   have growth : GrowingAt h.artifact.adapted.wasmModule hosts.env (hostedServices.externals tgt) :=
     growingAt_of_importedCallsGrowAt (importedCallsGrowAt_of_resolved_externalImports
@@ -716,17 +716,6 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
     resolved localFn realRow count rfl growth body
   exact pinned_binary_excludes (init := init) (tgt := tgt) compiled d link layout resolved related
     localFn realRow count operations (binarySlots_empty empty) live outer (target.symm ▸ run) tr w ev rfl
-
-private theorem noGround_of_empty_hosted {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (empty : art.artifact.symbolic.initializers = #[]) :
-    ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by
-  have noCaches : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq art.compiled, empty]
-  intro n mem
-  rw [noCaches] at mem
-  simp at mem
 
 private theorem hostedMeetsContract_regular_or_ground_live {mod : Spec.Module}
     {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
@@ -743,9 +732,12 @@ private theorem hostedMeetsContract_regular_or_ground_live {mod : Spec.Module}
   have hRel := live_oracleRel (privateScalarLeaf_oracleRel
     (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees)
   rcases kind with regular | ground
-  · exact compiled_meetsContract_of_protocol art src _ accepted
-      (noGround_of_empty_hosted art empty) admissible hRel (.inl regular)
-  · obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
+  · exact compiled_meetsContract_of_protocol art src _ accepted admissible hRel (.inl regular)
+  · have unslotted : entry ∉ instanceSlots art.artifact := by
+      unfold instanceSlots
+      rw [cacheDeclarationNames art.artifact, empty]
+      simp
+    obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
     have nullary : d.params = #[] := by
       cases emptyParams : d.params.isEmpty with
       | true => simpa using emptyParams
@@ -753,8 +745,8 @@ private theorem hostedMeetsContract_regular_or_ground_live {mod : Spec.Module}
         have reg := regular_of_nonempty_params accepted found emptyParams
         rw [ground] at reg
         cases reg
-    exact compiled_meetsContract_of_simpleGround art src _ accepted
-      (noGround_of_empty_hosted art empty) admissible hRel found nullary ground code repr
+    exact compiled_meetsContract_of_simpleGround art src _ accepted admissible hRel
+      (.inr unslotted) found nullary ground code repr
 
 set_option maxHeartbeats 1200000 in
 /-- End-to-end 3-clause `MeetsContract binaryModel` for regular and simple-ground entries

@@ -32,13 +32,12 @@ theorem binaryMeetsContract_constants_compiled
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) :
+      ResidentRelease.specializeCheckedDecrementFunction f = f) :
     MeetsContract binaryModel artifact src tgt := by
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
-  exact binaryMeetsContract_constants artifact h accepted request ops unchanged noGround
+  exact binaryMeetsContract_constants artifact h accepted request ops unchanged
     (fun _ _ link => WarmImports.compiled compiled h.compiled link)
 
 end FirTalos.Linking

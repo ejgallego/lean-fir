@@ -107,4 +107,4 @@ global there, and `ResultRel` allows the runtime before the global was filled. A
 second source call that keeps the exact final runtime reads the global instead, which
 the contract of a single call does not cover.
 
-The premise `noGround` of the hosted and binary theorems is still to be removed.
+The premise `noGround` has been removed from the hosted and binary contract theorems.

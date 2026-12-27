@@ -104,17 +104,6 @@ private theorem privateImports : PrivateScalarImports mod := by
   rw [(same_external found ext).2]
   rfl
 
-private theorem noGround : ∀ n ∈ cachedDeclarationNames program, (mod.metaOf n).initClass ≠ .simpleGround := by
-  intro n mem
-  have slots : cachedDeclarationNames program = #[`scalarConst] := by
-    simp [cachedDeclarationNames, program, addProgram, Fir.Compiler.ContractProbes.externCall,
-      groundSum, readConst, scalarConst, decl, ld, collectCachedCallsCode, addUniqueName]
-  rw [slots] at mem
-  simp at mem
-  subst n
-  intro eq
-  cases eq
-
 theorem ground_and_lazy_of_check {F : Name → Fir.Wasm.Function → Prop} {e : Name}
     (checked : checks = true)
     (artifact : CompiledArtifact typedBinaryBackend mod.program exports e)
@@ -129,7 +118,7 @@ theorem ground_and_lazy_of_check {F : Name → Fir.Wasm.Function → Prop} {e : 
   unfold checks at checked
   rw [artifact.compiled] at checked
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
-  refine binaryMeetsContract_words_of_imports artifact h ?_ noGround privateImports words ?_ facts steps
+  refine binaryMeetsContract_words_of_imports artifact h ?_ privateImports words ?_ facts steps
   · have ok := checked.1 e request
     unfold Accepted
     cases run : Spec.checkTier1Ownership .bits32 mod e with

@@ -110,7 +110,7 @@ theorem widens_of_check {F : Name → Fir.Wasm.Function → Prop}
   unfold checks at checked
   rw [artifact.compiled] at checked
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
-  refine binaryMeetsContract_words_of_bounds artifact h ?_ (fun _ _ eq => by cases eq)
+  refine binaryMeetsContract_words_of_bounds artifact h ?_
     priv words declared ?_ facts steps
   · unfold Accepted
     cases run : Spec.checkTier1Ownership .bits32 mod `zero with

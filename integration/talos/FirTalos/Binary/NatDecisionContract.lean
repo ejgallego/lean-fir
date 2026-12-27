@@ -6356,7 +6356,11 @@ private theorem natDecision_invoke_both {m : Spec.Module} {src other : Spec.Exte
   | simpleGround =>
     refine (Both.refl _).bind ?_
     intro _ _ _
-    exact finish (.cons .ground st.frames)
+    rcases cached with ⟨miss, miss'⟩ | ⟨v, w, hit, hit', vw⟩
+    · rw [miss, miss']
+      exact finish (.cons (.cache f) st.frames)
+    · rw [hit, hit']
+      exact .ok ⟨.ret _ vw, st.frames, st.rt⟩
   | initEffect | moduleInit =>
     simp only
     refine Both.bind (R := Eq) ?_ ?_
@@ -6864,7 +6868,6 @@ theorem binaryArtifactRefines_constants_natDecision
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -6893,8 +6896,7 @@ theorem binaryArtifactRefines_constants_natDecision
     keepsRel (privateScalarLeaf_oracleRel privateImports typed.moduleNoLeaf agrees)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt :=
-    compiled_meetsContract_of_noInternalGround h src tgt accepted request
-      noGround admissible related
+    compiled_meetsContract_hosted h src tgt accepted request admissible related
   exact binaryArtifactRefines_constants_pinned (tgt := tgt) artifact h accepted parts layout linked
     (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1)
     (fun input legal u run =>
@@ -6912,7 +6914,6 @@ theorem binaryMeetsContract_constants_natDecision_via
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -6941,11 +6942,10 @@ theorem binaryMeetsContract_constants_natDecision_via
     keepsRel (privateScalarLeaf_oracleRel privateImports typed.moduleNoLeaf agrees)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt :=
-    compiled_meetsContract_of_noInternalGround h src tgt accepted request
-      noGround admissible related
+    compiled_meetsContract_hosted h src tgt accepted request admissible related
   refine ⟨binaryArtifactRefines_constants_pinned (tgt := tgt) artifact h accepted parts layout linked
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1) ?_ hosted.1,
-    external_headroom_constants (scalarExternalTarget mod) artifact h accepted request noGround
+    external_headroom_constants (scalarExternalTarget mod) artifact h accepted request
       parts keys admissible related
       (keepsCost (privateScalarLeaf_frugal privateImports agrees))
       (canonicalLive_cursorGrow (hostedScalar_cursorGrow (mod := mod) typed.noLeaf))
@@ -6967,7 +6967,6 @@ theorem binaryMeetsContract_natDecision_of_imports
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : NatDecisionDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
@@ -6979,7 +6978,7 @@ theorem binaryMeetsContract_natDecision_of_imports
     typedExportLookup artifact.compiled
   have agrees : Interprets mod scalarPrimitives scalarPrimitives.meaning := fun _ _ _ _ _ => rfl
   have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
-  exact binaryMeetsContract_constants_natDecision_via artifact h accepted request noGround
+  exact binaryMeetsContract_constants_natDecision_via artifact h accepted request
     privateImports (scalarPrimitives.admissible mod) agrees typed
     (fun i mem op key => (ops i mem op key).1)
     (fun rel => canon.oracleRel rel)
@@ -6994,7 +6993,6 @@ theorem binaryMeetsContract_natDecision_canonical
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : NatDecisionDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
@@ -7008,7 +7006,7 @@ theorem binaryMeetsContract_natDecision_canonical
         other q hp w = .ok (.scalar (.uint8 b)) k' w none →
         hp.size ≤ k'.size ∧ ∀ i, i < hp.size → k'[i]? = hp[i]?) :
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) :=
-  binaryMeetsContract_natDecision_of_imports artifact h accepted noGround privateImports
+  binaryMeetsContract_natDecision_of_imports artifact h accepted privateImports
     typed ops canon
     (typed.transfer_of_frame accepted privateImports (scalarPrimitives.admissible mod)
       (fun _ _ _ _ _ => rfl) frame)
@@ -7021,7 +7019,6 @@ theorem binaryMeetsContract_natDecision_immediate
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : NatDecisionDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
@@ -7029,7 +7026,7 @@ theorem binaryMeetsContract_natDecision_immediate
       q.wellFormed mod → q.typed hp = true →
       ∀ v ∈ q.args, ∃ n bound, v = .object (.tagged n bound)) :
     MeetsContract binaryModel artifact scalarPrimitives.meaning (scalarExternalTarget mod) :=
-  binaryMeetsContract_natDecision_of_imports artifact h accepted noGround privateImports
+  binaryMeetsContract_natDecision_of_imports artifact h accepted privateImports
     typed ops (CanonicalArgsAt.of_immediate _ _ imm)
     (typed.transfer_immediate accepted privateImports (scalarPrimitives.admissible mod)
       (fun _ _ _ _ _ => rfl) imm)

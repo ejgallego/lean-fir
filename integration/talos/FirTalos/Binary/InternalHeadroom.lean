@@ -265,7 +265,6 @@ theorem binaryMeetsContract_internal_regular
     (accepted : Accepted mod entry)
     (bare : artifact.artifact.source.imports = #[])
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -276,7 +275,7 @@ theorem binaryMeetsContract_internal_regular
   have ok := (Binary.CompilerImports.binaryBackend_compile_ok_decomp typedExportLookup artifact.compiled).1
   have empty := no_slots_of_compilation accepted ok bare
   exact ⟨binaryArtifactRefines_internal_regular artifact h accepted bare
-    lower noGround admissible found regular isCode repr kept,
+    lower admissible found regular isCode repr kept,
     internal_headroom artifact h empty bare src tgt,
     binaryModel_validCutIsReal artifact src tgt⟩
 

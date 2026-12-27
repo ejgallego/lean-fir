@@ -34,7 +34,6 @@ theorem binaryMeetsContract_constants_words_via
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -75,11 +74,10 @@ theorem binaryMeetsContract_constants_words_via
     keepsRel (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt :=
-    compiled_meetsContract_of_noInternalGround h src tgt accepted request
-      noGround admissible related
+    compiled_meetsContract_hosted h src tgt accepted request admissible related
   refine ⟨binaryArtifactRefines_constants_pinned (tgt := tgt) artifact h accepted parts layout linked
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1) ?_ hosted.1,
-    external_headroom_constants (scalarExternalTarget mod) artifact h accepted request noGround parts keys admissible
+    external_headroom_constants (scalarExternalTarget mod) artifact h accepted request parts keys admissible
       related (keepsCost (privateScalarLeaf_frugal privateImports agrees))
       (keepsGrowth (hostedScalar_cursorGrow (mod := mod) nonallocating)) layout linked ?_
       (fun input init legal start bound prims other hosts cost =>
@@ -99,7 +97,6 @@ theorem binaryMeetsContract_constants_guarded_words
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -112,7 +109,7 @@ theorem binaryMeetsContract_constants_guarded_words
     (steps : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, ExternalDecl mod n → Installs F n s)
     (unchanged : WarmUnchanged artifact.artifact entries) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
-  exact binaryMeetsContract_constants_words_via artifact h accepted request noGround
+  exact binaryMeetsContract_constants_words_via artifact h accepted request
     privateImports admissible agrees typed ops
     (fun rel => valid.oracleRel.mp rel) (fun cost => valid.frugal.mp cost)
     (guarded_cursorGrow check) facts steps unchanged
@@ -125,7 +122,6 @@ theorem binaryMeetsContract_constants_live_words
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -137,7 +133,7 @@ theorem binaryMeetsContract_constants_live_words
     (steps : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, ExternalDecl mod n → Installs F n s)
     (unchanged : WarmUnchanged artifact.artifact entries) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
-  exact binaryMeetsContract_constants_words_via artifact h accepted request noGround
+  exact binaryMeetsContract_constants_words_via artifact h accepted request
     privateImports admissible agrees typed ops
     (fun rel => live_oracleRel rel) (fun cost => live_frugal cost)
     live_cursorGrow facts steps unchanged
@@ -150,7 +146,6 @@ theorem binaryMeetsContract_constants_words
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
@@ -162,7 +157,7 @@ theorem binaryMeetsContract_constants_words
     (steps : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ n, ExternalDecl mod n → Installs F n s)
     (unchanged : WarmUnchanged artifact.artifact entries) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
-  exact binaryMeetsContract_constants_guarded_words artifact h accepted request noGround
+  exact binaryMeetsContract_constants_guarded_words artifact h accepted request
     privateImports admissible agrees typed ops (check := fun _ _ => true)
     (fun _ _ _ _ _ => rfl) facts steps unchanged
 

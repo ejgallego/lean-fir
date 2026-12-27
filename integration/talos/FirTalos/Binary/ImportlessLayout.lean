@@ -267,7 +267,6 @@ theorem binaryArtifactRefines_internal_regular
     (accepted : Accepted mod entry)
     (bare : artifact.artifact.source.imports = #[])
     (lower : Fir.Wasm.lower mod.program = .ok artifact.artifact.source)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -288,7 +287,7 @@ theorem binaryArtifactRefines_internal_regular
     exact lower
   apply binaryArtifactRefines_internal artifact h accepted bare
   exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
-    h raw accepted noGround admissible found regular isCode repr kept tgt
+    h raw accepted admissible found regular isCode repr kept tgt
     (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)).1
 
 end FirTalos.Linking

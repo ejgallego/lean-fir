@@ -776,17 +776,11 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
   have argsEmpty : input.args = #[] := by
     have len := inputs.length
     simpa [zero] using len.symm
-  obtain ⟨ty, result, entered⟩ :=
+  obtain ⟨ty, result, sourceAt⟩ :=
     nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
   rw [repr] at result; cases result
-  obtain ⟨frames, frame, sourceAt⟩ : ∃ frames : List (Spec.Frame .bits32),
-      (frames = [.ground] ∨ frames = [.cache entry]) ∧
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) 2 =
-          .inr ⟨.code (entryScope decl input (.scalar t)) body, frames, input.rt⟩ := by
-    rcases entered with g | c
-    · exact ⟨_, .inl rfl, g⟩
-    · exact ⟨_, .inr rfl, c⟩
+  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.ground] ∨
+      ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := .inr rfl
   obtain ⟨order, compiled⟩ := regular_lower unique isCode hRow
   let fnBin : Fir.Wasm.Function := { fn with name := Fir.Wasm.Symbol.binaryName fn.name }
   obtain ⟨image⟩ := entry_locals (fn := fnBin) (ty := .scalar t)

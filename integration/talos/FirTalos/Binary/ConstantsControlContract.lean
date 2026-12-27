@@ -13,7 +13,7 @@ theorem meetsContract_of_check {src : Spec.ExternalOracle .bits32} {tgt : Target
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries e)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries e) :
     MeetsContract binaryModel artifact src tgt :=
-  have ⟨accepted, ops, unchanged, noGround⟩ := premises_of_check checked request artifact
-  FirTalos.Linking.binaryMeetsContract_constants_compiled artifact h accepted ops unchanged noGround
+  have ⟨accepted, ops, unchanged⟩ := premises_of_check checked request artifact
+  FirTalos.Linking.binaryMeetsContract_constants_compiled artifact h accepted ops unchanged
 
 end FirTalos.Binary.ConstantsControl

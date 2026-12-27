@@ -41,8 +41,6 @@ theorem external_headroom_constants {Ext : Name → Prop} (publicTarget : Target
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (request : entry ∈ entries)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround)
     {R : Fir.Wasm.Module}
     (parts : FirTalos.Linking.MixedParts artifact h R)
     (imports : SupportedExternalKeys Ext artifact.artifact.source)
@@ -109,7 +107,7 @@ theorem external_headroom_constants {Ext : Name → Prop} (publicTarget : Target
   have validH := parts.legal accepted valid startH
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_instance_arity compiled parts.link artifact.exported valid).trans params.symm)
-  have body := entry_bounded_all (init := hostInput) (tgt := tgt) h accepted noGround request
+  have body := entry_bounded_all (init := hostInput) (tgt := tgt) h accepted request
     validH startH resolved row count bound admissible oracleRel frugal smallSrc (noFail input valid) route
   let initial := initializeInstance h.artifact hostInput (hostedServices.externals tgt)
   have ready := instance_start_clear h accepted validH startH (hostedServices.externals tgt)

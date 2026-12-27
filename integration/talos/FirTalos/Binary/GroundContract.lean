@@ -49,11 +49,10 @@ theorem binaryMeetsContract_simpleGround_core
   have setter : setFrontierName ∈ artifact.artifact.linked.exports := by
     rw [exports.2.2.1]
     simp [Fir.Wasm.Emit.ResidentLinker.allocatorExports]
-  have noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by
-    have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-      rw [← hostedArtifact_initializers_eq h.compiled, link.empty]
-    simp [slots]
+  have unslotted : entry ∉ instanceSlots h.artifact := by
+    unfold instanceSlots
+    rw [cacheDeclarationNames h.artifact, link.empty]
+    simp
   have refinement :
       ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel artifact.artifact))
         (binaryValidCut tgt artifact.artifact artifact.exportSymbol)
@@ -82,9 +81,9 @@ theorem binaryMeetsContract_simpleGround_core
               have regular := regular_of_nonempty_params accepted found emptyParams
               rw [ground] at regular
               cases regular
-          compiled_meetsContract_of_simpleGround h oracle tgt accepted noGround admissible
+          compiled_meetsContract_of_simpleGround h oracle tgt accepted admissible
             (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
-            found nullary ground code repr)).1
+            (.inr unslotted) found nullary ground code repr)).1
   refine ⟨refinement,
     runtime_headroom_uncached artifact h accepted empty runtime layout (.inr ground) ?_,
     binaryModel_validCutIsReal artifact src tgt⟩

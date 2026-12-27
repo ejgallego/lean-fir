@@ -277,13 +277,10 @@ scalarConst given 85: 0 reports, values=[i32 85], caches=[scalarConst=85], heap 
 
 /-! ## The premises as one check -/
 
-/-- Check ownership for each entry, exclude ground declarations from the
-cache slots, and check operations and decrement specialization on the
-actual binary. Ground exports without slots are allowed. -/
+/-- Check ownership for each entry, and check operations and decrement
+specialization on the actual binary. -/
 def premisesHold : Bool :=
   entries.toList.all (fun e => (Spec.checkTier1Ownership .bits32 mod e).isOk) &&
-  (cachedDeclarationNames mod.program).toList.all (fun n =>
-    match (mod.metaOf n).initClass with | .simpleGround => false | _ => true) &&
   match typedBinaryBackend.compile mod.program entries with
   | .error _ => false
   | .ok art =>
@@ -295,7 +292,7 @@ def premisesHold : Bool :=
 #guard premisesHold
 
 /-- **The premises of the contract theorem for this program, from the check.** For each entry: acceptance, `ops`,
-`unchanged` and `noGround`, in the form in which the contract theorem takes them. The check itself is
+and `unchanged`, in the form in which the contract theorem takes them. The check itself is
 evaluated by `#guard` and not proved. -/
 theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : e ∈ entries)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries e) :
@@ -303,14 +300,13 @@ theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : 
     (∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) ∧
     (∀ f ∈ (BinaryNames.prepare artifact.artifact.source).functions,
-      ResidentRelease.specializeCheckedDecrementFunction f = f) ∧
-    (∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) := by
+      ResidentRelease.specializeCheckedDecrementFunction f = f) := by
   unfold premisesHold at checked
   rw [artifact.compiled] at checked
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
-  obtain ⟨⟨perEntry, ground⟩, ops, unchanged⟩ := checked
+  obtain ⟨perEntry, ops, unchanged⟩ := checked
   have mine := perEntry e request
-  refine ⟨?_, ?_, fun f member => LawfulBEq.eq_of_beq (unchanged f member), ?_⟩
+  refine ⟨?_, ?_, fun f member => LawfulBEq.eq_of_beq (unchanged f member)⟩
   · unfold Accepted
     cases run : Spec.checkTier1Ownership .bits32 mod e with
     | ok u => rfl
@@ -320,9 +316,5 @@ theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : 
     cases key : i.key with
     | runtime op => rw [key] at ok; exact ⟨op, rfl, coreOrCache_sound ok⟩
     | external d => rw [key] at ok; cases ok
-  · intro n member eq
-    have ok := ground n member
-    rw [eq] at ok
-    cases ok
 
 end FirTalos.Binary.ConstantsControl

@@ -28,7 +28,7 @@ open FirTalos.Binary.Endless
 open private routed_artN_facts routed_artN_cacheRows routed_artN_instanceImage
   routed_openStepObligations from FirTalos.HostedProtocolCold
 open private regular_row from FirTalos.HostedProtocolRegular
-open private ground_step from FirTalos.HostedSimpleGround
+open private unslotted_step from FirTalos.HostedUnslottedLazy
 open FirTalos.Binary.RuntimeDecrementBridge
 
 variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -69,6 +69,7 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
+    (noSlot : entry ∉ slots)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
     (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
@@ -108,7 +109,7 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache := rowsN.withSlotPolicy (by simp [noSlots])
+  have cache := rowsN.withSlotPolicy
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel true (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -179,15 +180,17 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
           have bad := regular_of_nonempty_params accepted found h
           rw [ground] at bad
           cases bad
-      obtain ⟨st⟩ := mkInitialSimState_of_simpleGround (reuse := .lists CallGuard.strict)
+      have miss : input.rt.globals.lookup entry = none :=
+        legal.entrySlot.resolve_right noSlot
+      obtain ⟨st⟩ := mkInitialSimState_of_unslotted_lazy (reuse := .lists CallGuard.strict)
         (art := before) (hosts := hosts) (services := hostedServices)
         (oracle := src) (tgt := tgt) (budgetGuard := True)
-        accepted found ground nullary code repr mem lowered translated rfl
+        accepted found (.inl ground) nullary code repr miss mem lowered translated rfl
         legal.trace legal.args legal.owned world relN args cache imageN
-      let stepFn := ground_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
+      let stepFn := unslotted_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
         (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
         art order order.lowered order.valid layout adapted accepted admissible resolvedN
-        legal.args legal.owned ground oracleRelN (fun _ => frugalN)
+        legal.args legal.owned (.inl ground) miss oracleRelN (fun _ => frugalN)
       exact fun i => cursor_bound_external (art := before) (hosts := hosts) (init := init)
         (initial := initial) stepFn
         grow externalState budget room small noDefinedFail i st

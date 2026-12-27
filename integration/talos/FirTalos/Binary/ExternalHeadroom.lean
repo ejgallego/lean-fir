@@ -298,8 +298,8 @@ theorem external_headroom {Ext : Name → Prop}
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   have body := entry_bounded_with_externals (init := initial) (tgt := tgt) h accepted link.empty
-    found kind isCode repr valid startH resolved row count bound admissible oracleRel frugal
-    smallSrc (noFail input valid) route
+    found kind isCode repr valid (by rw [binarySlots_empty empty]; simp) startH resolved row count
+    bound admissible oracleRel frugal smallSrc (noFail input valid) route
   have realRow := offset.symm ▸ row
   have growth : GrowingAt h.artifact.adapted.wasmModule hosts.env (hostedServices.externals tgt) :=
     growingAt_of_importedCallsGrowAt (importedCallsGrowAt_of_resolved_externalImports

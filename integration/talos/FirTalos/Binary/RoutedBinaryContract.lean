@@ -61,8 +61,7 @@ theorem binaryMeetsContract_constants_or_targetError
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) :
+      ResidentRelease.specializeCheckedDecrementFunction f = f) :
     MeetsContract binaryModel artifact src tgt ∨
       (∃ r message, CachedExport.route artifact.artifact.source entries = .ok r ∧
         validateModule r = .ok () ∧ adapt r Fir.Wasm.Symbol.spelling = .error (.targetValidation message)) := by
@@ -72,7 +71,7 @@ theorem binaryMeetsContract_constants_or_targetError
   rcases artifacts_of_binary_or_targetError compiled with allEntries | bad
   · obtain ⟨h⟩ := allEntries entry request
     exact .inl (binaryMeetsContract_constants_compiled artifact h accepted ops
-      unchanged noGround)
+      unchanged)
   · exact .inr bad
 
 end FirTalos.Linking

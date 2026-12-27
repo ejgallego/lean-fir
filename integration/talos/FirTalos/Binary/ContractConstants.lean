@@ -109,17 +109,16 @@ theorem RoutedParts.start {artifact : CompiledArtifact typedBinaryBackend mod.pr
 /-! ## Refinement -/
 
 /-- The hosted contract with constants, for every oracle: no declaration of the program is external, so the oracle is
-never asked. Only declarations with cache slots have to be non-ground. -/
+never asked. -/
 theorem hosted_contract_runtime
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
-    (runtime : RuntimeOnly h.artifact.symbolic)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) :
+    (runtime : RuntimeOnly h.artifact.symbolic) :
     MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt := by
   have decls := RuntimeOnly.internal h runtime
   apply decls.arbitrary_oracle
   intro oracle admissible
-  exact compiled_meetsContract_of_noInternalGround h oracle tgt accepted request noGround admissible
+  exact compiled_meetsContract_hosted h oracle tgt accepted request admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
 
 /-- **Closed calls of every compiled binary with constants refine the source**, when all imports are runtime
@@ -131,7 +130,6 @@ theorem binaryArtifactRefines_constants
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
     (runtime : RuntimeOnly artifact.artifact.source)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     {R : Fir.Wasm.Module}
     (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R)
     (layout : Linker.Layout R artifact.artifact.linked code ρ)
@@ -151,7 +149,7 @@ theorem binaryArtifactRefines_constants
   have parts := RoutedParts.compiled artifact h runtime routed
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
-  have contract := (hosted_contract_runtime (src := src) (tgt := tgt) h accepted request parts.runtime noGround).1
+  have contract := (hosted_contract_runtime (src := src) (tgt := tgt) h accepted request parts.runtime).1
   refine compiled_binaryArtifactRefines_warm artifact parts.link layout linked parts.same parts.bare parts.constants
     resolved (ops hosts resolved) ?_
   intro rs dec d input init ok _ blocks start initial b run
@@ -175,7 +173,6 @@ theorem runtime_headroom_constants
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
     (runtime : RuntimeOnly artifact.artifact.source)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     {R : Fir.Wasm.Module}
     (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R)
     (layout : Linker.Layout R artifact.artifact.linked code ρ)
@@ -211,7 +208,7 @@ theorem runtime_headroom_constants
   have count : init.args.size = f.numParams :=
     args.1.trans ((binary_instance_arity compiled parts.link artifact.exported valid).trans params.symm)
   obtain ⟨bound, _, oracle, host, _, small⟩ := room
-  have body := entry_bounded_runtime (init := initial) (tgt := tgt) h accepted noGround request validH startH
+  have body := entry_bounded_runtime (init := initial) (tgt := tgt) h accepted request validH startH
     resolved row count bound host.admissible small parts.runtime
   have ready := instance_start_clear h accepted validH startH (hostedServices.externals tgt)
   have realRow := offset.symm ▸ row
@@ -231,7 +228,6 @@ theorem binaryMeetsContract_constants_of_operations
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries)
     (runtime : RuntimeOnly artifact.artifact.source)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     {R : Fir.Wasm.Module}
     (routed : CachedExport.route (prepare artifact.artifact.source) (entries.map binaryName) = .ok R)
     (layout : Linker.Layout R artifact.artifact.linked code ρ)
@@ -243,9 +239,9 @@ theorem binaryMeetsContract_constants_of_operations
       ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
       RoomOperationsWarmAt R artifact.artifact h.artifact code ρ rows hosts init) :
     MeetsContract binaryModel artifact src tgt :=
-  ⟨binaryArtifactRefines_constants artifact h accepted request runtime noGround routed layout linked
+  ⟨binaryArtifactRefines_constants artifact h accepted request runtime routed layout linked
       (fun hosts resolved rows decoded d _ init _ _ => instance_ hosts resolved rows decoded d init),
-    runtime_headroom_constants artifact h accepted request runtime noGround routed layout linked
+    runtime_headroom_constants artifact h accepted request runtime routed layout linked
       (fun hosts resolved rows decoded d _ init _ _ => room hosts resolved rows decoded d init),
     binaryModel_validCutIsReal artifact src tgt⟩
 

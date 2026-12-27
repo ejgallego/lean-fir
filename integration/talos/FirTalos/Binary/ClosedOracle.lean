@@ -155,13 +155,9 @@ theorem InternalDecls.regular_contract
     (repr : ImpureType.ofExpr? d.type = some ty)
     (kept : ty ≠ .void) :
     MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt := by
-  have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq h.compiled, empty]
-  have noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by simp [slots]
   apply decls.arbitrary_oracle
   intro oracle admissible
-  exact compiled_meetsContract_of_regular_protocol h oracle tgt accepted noGround admissible
+  exact compiled_meetsContract_of_regular_protocol h oracle tgt accepted admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
     found regular isCode repr kept
 

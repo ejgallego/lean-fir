@@ -36,7 +36,6 @@ open private routed_artN_facts routed_artN_cacheRows routed_artN_instanceImage
   routed_openStepObligations from FirTalos.HostedProtocolCold
 open private routed_entry_and_eval_of_reached from FirTalos.HostedProtocolCold
 open private regular_row from FirTalos.HostedProtocolRegular
-open private ground_step from FirTalos.HostedSimpleGround
 open private unslotted_step from FirTalos.HostedUnslottedLazy
 open private warm_row warm_stop from FirTalos.HostedProtocolWarm
 open private compiled_code_entry from FirTalos.HostedVoidEntry
@@ -63,15 +62,14 @@ theorem instance_start_clear
   exact (compiledCacheStart art accepted legal.caches rel.caches externals).2.initialReady
 
 set_option maxHeartbeats 1200000 in
-/-- Regular and ground entries of a program that may have constants. The
+/-- Regular entries of a program that may have constants. The
 run starts on the restored instance. -/
 theorem entry_bounded_constants {postFn : Wasm.Function}
     {slots : List Name} {HeapRel : HeapRelation} {abi : HostedAbi}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (found : mod.program.findDecl? entry = some decl)
-    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround)
+    (regular : (mod.metaOf entry).initClass = .regular)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
@@ -100,10 +98,8 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
   obtain ⟨mid, adapted⟩ := adapt_routed_of_compiled art (accepted_start accepted).1 m n
     order.lowered order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
-  have uncached : entry ∉ cachedDeclarationNames mod.program := by
-    rcases kind with regular | ground
-    · exact CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
-    · exact fun mem => noGround _ mem ground
+  have uncached : entry ∉ cachedDeclarationNames mod.program :=
+    CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
     regular_row art order adapted accepted uncached found code
   obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
@@ -115,7 +111,7 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache := rowsN.withSlotPolicy noGround
+  have cache := rowsN.withSlotPolicy
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel true (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -146,57 +142,37 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
   have beforeBound : ∀ i, Bounded (GenericTargetMachine.atTime
       (returnMachine (readInstance before init) (hostedServices.trap tgt)
         mid.wasmModule hosts.env) initial i) := by
-    rcases kind with regular | ground
-    · let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
-      have initialSimState : Nonempty (SimStateRel mod entry before
-          (ClosureTables.ofModule before.symbolic) hosts hostedServices src tgt
-          (cachedDeclarationNames mod.program) none frame True input init am
-          (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
-          (.lists CallGuard.strict)) := by
-        by_cases hVoid : ty = .void
-        · subst ty
-          exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
-            (art := before) (hosts := hosts) (services := hostedServices)
-            (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-            accepted found regular code repr mem lowered translated rfl
-            legal.trace legal.args legal.owned world relN args cache imageN
-        · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
-            (art := before) (hosts := hosts) (services := hostedServices)
-            (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-            accepted found regular code repr hVoid mem lowered translated rfl
-            legal.trace legal.args legal.owned world relN args cache imageN
-      obtain ⟨st⟩ := initialSimState
-      let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
-        (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-        art order order.lowered order.valid layout adapted accepted admissible resolvedN
-        legal.args legal.owned oracleRelN (fun _ => frugalN)
-      intro i
-      refine cursor_bound_external (art := before) (hosts := hosts) (init := init) (initial := initial)
-        ?_
-        grow externalState budget room small noDefinedFail i st
-      intro state
-      obtain ⟨outcome⟩ := general_step before accepted admissible resolvedN
-        legal.args legal.owned steps state
-      exact ⟨.inl outcome⟩
-    · have nullary : decl.params = #[] := by
-        cases h : decl.params.isEmpty with
-        | true => simpa using h
-        | false =>
-          have bad := regular_of_nonempty_params accepted found h
-          rw [ground] at bad
-          cases bad
-      obtain ⟨st⟩ := mkInitialSimState_of_simpleGround (reuse := .lists CallGuard.strict)
-        (art := before) (hosts := hosts) (services := hostedServices)
-        (oracle := src) (tgt := tgt) (budgetGuard := True)
-        accepted found ground nullary code repr mem lowered translated rfl
-        legal.trace legal.args legal.owned world relN args cache imageN
-      let stepFn := ground_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
-        (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-        art order order.lowered order.valid layout adapted accepted admissible resolvedN
-        legal.args legal.owned ground oracleRelN (fun _ => frugalN)
-      exact fun i => cursor_bound_external (art := before) (hosts := hosts) (init := init)
-        (initial := initial) stepFn
-        grow externalState budget room small noDefinedFail i st
+    let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
+    have initialSimState : Nonempty (SimStateRel mod entry before
+        (ClosureTables.ofModule before.symbolic) hosts hostedServices src tgt
+        (cachedDeclarationNames mod.program) none frame True input init am
+        (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
+        (.lists CallGuard.strict)) := by
+      by_cases hVoid : ty = .void
+      · subst ty
+        exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
+          (art := before) (hosts := hosts) (services := hostedServices)
+          (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+          accepted found regular code repr mem lowered translated rfl
+          legal.trace legal.args legal.owned world relN args cache imageN
+      · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
+          (art := before) (hosts := hosts) (services := hostedServices)
+          (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+          accepted found regular code repr hVoid mem lowered translated rfl
+          legal.trace legal.args legal.owned world relN args cache imageN
+    obtain ⟨st⟩ := initialSimState
+    let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
+      (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
+      art order order.lowered order.valid layout adapted accepted admissible resolvedN
+      legal.args legal.owned oracleRelN (fun _ => frugalN)
+    intro i
+    refine cursor_bound_external (art := before) (hosts := hosts) (init := init) (initial := initial)
+      ?_
+      grow externalState budget room small noDefinedFail i st
+    intro state
+    obtain ⟨outcome⟩ := general_step before accepted admissible resolvedN
+      legal.args legal.owned steps state
+    exact ⟨.inl outcome⟩
   unfold initial at beforeBound
   rw [cacheEq, storeEq] at beforeBound
   have post : AdaptedLayout r.module Fir.Wasm.Symbol.spelling art.artifact.adapted := by
@@ -219,14 +195,14 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
   exact tail_bounded order.elim rowsLayout post fn old new hosts.env sound _ tgt _ init length beforeBound
 
 /-- The earlier statement for an empty initializer table is the case
-without slots. -/
+without slots (for regular entries). -/
 theorem entry_bounded_with_externals_of_constants {postFn : Wasm.Function}
     {slots : List Name} {HeapRel : HeapRelation} {abi : HostedAbi}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (empty : art.artifact.symbolic.initializers = #[])
     (found : mod.program.findDecl? entry = some decl)
-    (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround)
+    (regular : (mod.metaOf entry).initClass = .regular)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
@@ -250,10 +226,8 @@ theorem entry_bounded_with_externals_of_constants {postFn : Wasm.Function}
       (returnMachine (readInstance art.artifact init) (hostedServices.trap tgt)
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (entryStore art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
-  have noSlots : cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq art.compiled, empty]
   have all := entry_bounded_constants (init := init) (tgt := tgt) art accepted
-    (by simp [noSlots]) found kind code repr legal start resolved row arity bound admissible
+    found regular code repr legal start resolved row arity bound admissible
     oracleRel frugal small noDefinedFail growth
   rwa [initializeInstance_empty empty] at all
 
@@ -302,10 +276,10 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
     {slots : List Name} {HeapRel : HeapRelation} {abi : HostedAbi}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (uncached : entry ∉ cachedDeclarationNames mod.program)
     (miss : input.rt.globals.lookup entry = none)
     (code : decl.value = .code body)
@@ -348,7 +322,7 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
   have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache := rowsN.withSlotPolicy noGround
+  have cache := rowsN.withSlotPolicy
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel true (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -398,12 +372,12 @@ evaluator runs and the result is published. -/
 theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (request : entry ∈ entries)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (miss : input.rt.globals.lookup entry = none)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
@@ -455,7 +429,7 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
   have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache := rowsN.withSlotPolicy noGround
+  have cache := rowsN.withSlotPolicy
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel true (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -592,7 +566,6 @@ contract. -/
 theorem entry_bounded_all {postFn : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (request : entry ∈ entries)
     (legal : LegalInput mod entry (instanceSlots art.artifact) inputSrc
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
@@ -617,22 +590,20 @@ theorem entry_bounded_all {postFn : Wasm.Function}
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (initializeInstance art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
   obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
-  by_cases ground : (mod.metaOf entry).initClass = .simpleGround
-  · exact entry_bounded_constants art accepted noGround found (.inr ground) code repr legal start
-      resolved row arity bound admissible oracleRel frugal small noDefinedFail growth
   by_cases regular : (mod.metaOf entry).initClass = .regular
-  · exact entry_bounded_constants art accepted noGround found (.inl regular) code repr legal start
+  · exact entry_bounded_constants art accepted found regular code repr legal start
       resolved row arity bound admissible oracleRel frugal small noDefinedFail growth
   cases empty : d.params.isEmpty with
   | false => exact (regular (regular_of_nonempty_params accepted found empty)).elim
   | true =>
     have nullary : d.params = #[] := by simpa using empty
     obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted found nullary
-    have lazy : (mod.metaOf entry).initClass = .closedLazy := (kind.resolve_left ground).1
+    have nullaryClass : (mod.metaOf entry).initClass = .simpleGround ∨
+        (mod.metaOf entry).initClass = .closedLazy := kind.imp_right (·.1)
     by_cases slotted : entry ∈ instanceSlots art.artifact
     · cases looked : input.rt.globals.lookup entry with
       | none =>
-        exact entry_bounded_slotted_miss art accepted noGround request slotted found nullary lazy
+        exact entry_bounded_slotted_miss art accepted request slotted found nullary nullaryClass
           looked code repr legal start resolved row arity bound admissible oracleRel frugal small
           noDefinedFail growth
       | some v =>
@@ -645,7 +616,7 @@ theorem entry_bounded_all {postFn : Wasm.Function}
         rw [cacheDeclarationNames art.artifact, hostedArtifact_initializers_eq art.compiled,
           Array.mem_toList_iff]
         exact mem
-      exact entry_bounded_unslotted art accepted noGround found nullary lazy uncached
+      exact entry_bounded_unslotted art accepted found nullary nullaryClass uncached
         (legal.entrySlot.resolve_right slotted) code repr legal start resolved row arity bound
         admissible oracleRel frugal small noDefinedFail growth
 
@@ -655,7 +626,6 @@ for programs with constants. -/
 theorem entry_bounded_runtime {postFn : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (request : entry ∈ entries)
     (legal : LegalInput mod entry (instanceSlots art.artifact) inputSrc
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
@@ -674,7 +644,7 @@ theorem entry_bounded_runtime {postFn : Wasm.Function}
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (initializeInstance art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
   have decls := runtime.internal art
-  refine entry_bounded_all (init := init) (tgt := tgt) art accepted noGround request legal start
+  refine entry_bounded_all (init := init) (tgt := tgt) art accepted request legal start
     resolved row arity bound admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim) small ?_ ?_

@@ -46,6 +46,7 @@ theorem entry_bounded {postFn : Wasm.Function}
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (legal : LegalInput mod entry slots src HeapRel HostedAbiMatches abi input)
+    (noSlot : entry ∉ slots)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
     (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
@@ -61,7 +62,7 @@ theorem entry_bounded {postFn : Wasm.Function}
         art.artifact.adapted.wasmModule hosts.env)
       (entryFrame (entryStore art.artifact init (hostedServices.externals tgt)) postFn init) i) := by
   refine entry_bounded_with_externals (init := init) (tgt := tgt) art accepted empty
-    found kind code repr legal start resolved row arity bound admissible
+    found kind code repr legal noSlot start resolved row arity bound admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim) small ?_ ?_
   · intro n tr world why failure
@@ -147,7 +148,8 @@ theorem runtime_headroom_uncached
     args.1.trans ((binary_entry_arity compiled link artifact.exported valid).trans params.symm)
   obtain ⟨bound, _, oracle, host, _, small⟩ := room
   have body := entry_bounded (init := initial) (tgt := tgt) h decls accepted link.empty
-    found kind isCode repr valid startH resolved row count bound host.admissible small runtimeH
+    found kind isCode repr valid (by rw [binarySlots_empty empty]; simp) startH resolved row count
+    bound host.admissible small runtimeH
   have realRow := offset.symm ▸ row
   have outer := hostedCall_bounded (hosted := h.artifact) resolved localFn realRow count
     (growing_of_runtime h.artifact.adaptedFromSource resolved runtimeH) body

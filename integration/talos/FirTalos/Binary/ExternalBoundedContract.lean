@@ -25,7 +25,6 @@ theorem binaryMeetsContract_words_of_bounds
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : WordDeclarations mod)
     (bounds : DeclaredBounds mod limit)
@@ -37,7 +36,7 @@ theorem binaryMeetsContract_words_of_bounds
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
-  exact binaryMeetsContract_constants_guarded_words artifact h accepted request noGround
+  exact binaryMeetsContract_constants_guarded_words artifact h accepted request
     privateImports (scalarPrimitives.admissible mod) (fun _ _ _ _ _ => rfl) typed
     (fun i mem op key => (ops i mem op key).1) (boundedArgs_valid bounds) facts steps
     (ops.absent.warm compiled)

@@ -26,13 +26,9 @@ theorem InternalDecls.regular_entry_contract
     (empty : h.artifact.symbolic.initializers = #[])
     (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt := by
-  have slots : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq h.compiled, empty]
-  have noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by simp [slots]
   apply decls.arbitrary_oracle
   intro oracle admissible
-  exact compiled_meetsContract_of_protocol h oracle tgt accepted noGround admissible
+  exact compiled_meetsContract_of_protocol h oracle tgt accepted admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
     (.inl regular)
 

@@ -86,7 +86,11 @@ theorem invoke_both (st : States ρ s t) (vals : Vs ρ xs ys)
   | simpleGround =>
     refine (Both.refl _).bind ?_
     intro _ _ _
-    exact finish (.cons .ground st.frames)
+    rcases cached with ⟨miss, miss'⟩ | ⟨v, w, hit, hit', vw⟩
+    · rw [miss, miss']
+      exact finish (.cons (.cache f) st.frames)
+    · rw [hit, hit']
+      exact .ok ⟨.ret _ vw, st.frames, st.rt⟩
   | initEffect | moduleInit =>
     simp only
     refine Both.bind (R := Eq) ?_ ?_

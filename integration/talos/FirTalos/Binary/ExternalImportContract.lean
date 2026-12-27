@@ -42,7 +42,6 @@ theorem binaryMeetsContract_words_of_imports
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : WordDeclarations mod)
     (ops : WordRuntimeImports artifact.artifact.source)
@@ -54,7 +53,7 @@ theorem binaryMeetsContract_words_of_imports
     typedExportLookup artifact.compiled
   have agrees : Interprets mod scalarPrimitives scalarPrimitives.meaning := fun _ _ _ _ _ => rfl
   have request := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
-  exact binaryMeetsContract_constants_words artifact h accepted request noGround
+  exact binaryMeetsContract_constants_words artifact h accepted request
     privateImports (scalarPrimitives.admissible mod) agrees typed
     (fun i mem op key => (ops i mem op key).1) facts steps (ops.absent.warm compiled)
 

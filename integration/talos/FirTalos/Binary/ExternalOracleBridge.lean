@@ -166,26 +166,13 @@ theorem privateScalarLeaf_hosts
   refine ⟨admissible, agrees, privateScalarLeaf_oracleRel
     (tables := tables) privateImports noLeaf agrees⟩
 
-/-- Empty initializer tables imply the no-ground precondition used by the
-hosted protocol theorem. -/
-private theorem noGround_of_empty
-    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (empty : art.artifact.symbolic.initializers = #[]) :
-    ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program,
-      (mod.metaOf n).initClass ≠ .simpleGround := by
-  have noCaches : Fir.Wasm.cachedDeclarationNames mod.program = #[] := by
-    rw [← hostedArtifact_initializers_eq art.compiled, empty]
-  intro n mem
-  rw [noCaches] at mem
-  simp at mem
-
 /-- Full hosted contract for every accepted regular entry, void or valued,
 when all imports are private scalar externals interpreted by the leaf table. -/
 theorem hostedMeetsContract_regular_with_externals
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32)
     (accepted : Accepted mod entry)
-    (empty : art.artifact.symbolic.initializers = #[])
+    (_empty : art.artifact.symbolic.initializers = #[])
     (privateImports : PrivateScalarImports mod)
     (noLeaf : ModuleScalarNoLeaf mod)
     (admissible : Spec.ExternalOracle.Admissible mod src)
@@ -193,8 +180,7 @@ theorem hostedMeetsContract_regular_with_externals
     (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract (hostedModelIn (.lists FirTalos.Concrete.CallGuard.strict) hostedServices)
       art src (scalarExternalTarget mod) := by
-  exact compiled_meetsContract_of_protocol art src (scalarExternalTarget mod) accepted
-    (noGround_of_empty art empty) admissible
+  exact compiled_meetsContract_of_protocol art src (scalarExternalTarget mod) accepted admissible
     (privateScalarLeaf_oracleRel
       (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees)
     (.inl regular)
@@ -215,6 +201,10 @@ theorem hostedMeetsContract_ground_with_externals
     (ground : (mod.metaOf entry).initClass = .simpleGround) :
     MeetsContract (hostedModelIn (.lists FirTalos.Concrete.CallGuard.strict) hostedServices)
       art src (scalarExternalTarget mod) := by
+  have unslotted : entry ∉ instanceSlots art.artifact := by
+    unfold instanceSlots
+    rw [cacheDeclarationNames art.artifact, empty]
+    simp
   obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
   have nullary : d.params = #[] := by
     cases emptyParams : d.params.isEmpty with
@@ -224,7 +214,7 @@ theorem hostedMeetsContract_ground_with_externals
       rw [ground] at reg
       cases reg
   exact compiled_meetsContract_of_simpleGround art src (scalarExternalTarget mod) accepted
-    (noGround_of_empty art empty) admissible (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
-    found nullary ground code repr
+    admissible (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
+    (.inr unslotted) found nullary ground code repr
 
 end FirTalos.Binary.ExternalOracleBridge

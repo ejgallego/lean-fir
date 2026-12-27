@@ -32,8 +32,8 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
 
 /-- A compiled binary with core or cache operations meets the contract for
-every entry class. Only cached declarations have to be non-ground. The
-caller supplies routed import agreement and unchanged checked decrements. -/
+every entry class. The caller supplies routed import agreement and unchanged
+checked decrements. -/
 theorem binaryMeetsContract_constants
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -42,7 +42,6 @@ theorem binaryMeetsContract_constants
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (imports : ∀ R sym, RoutedLink artifact.artifact entries entry h.artifact sym R →
       WarmImports artifact.artifact h.artifact R) :
     MeetsContract binaryModel artifact src tgt := by
@@ -55,7 +54,7 @@ theorem binaryMeetsContract_constants
     ⟨op, key⟩
   have warm := imports R h.exportSymbol link
   have clean := link.getTagCallersClean compiled ops
-  exact binaryMeetsContract_constants_of_operations artifact h accepted request runtime noGround
+  exact binaryMeetsContract_constants_of_operations artifact h accepted request runtime
     link.routed (link.layout compiled placed ops unchanged) placed.floor
     (fun _ resolved _ _ d init => (warm.operations compiled d placed resolved clean ops tgt init).1)
     (fun _ resolved _ _ d init => (warm.operations compiled d placed resolved clean ops tgt init).2)
@@ -69,11 +68,10 @@ theorem binaryMeetsContract_regular_constants
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (_regular : (mod.metaOf entry).initClass = .regular)
     (imports : ∀ R sym, RoutedLink artifact.artifact entries entry h.artifact sym R →
       WarmImports artifact.artifact h.artifact R) :
     MeetsContract binaryModel artifact src tgt :=
-  binaryMeetsContract_constants artifact h accepted request ops unchanged noGround imports
+  binaryMeetsContract_constants artifact h accepted request ops unchanged imports
 
 end FirTalos.Linking
