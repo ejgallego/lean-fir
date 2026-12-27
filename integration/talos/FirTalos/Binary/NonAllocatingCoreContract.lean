@@ -80,6 +80,9 @@ private theorem noCheckedDec_bnInstructions (ren : Lean.Name → Lean.Name) :
       simp only [instructions, FirTalos.Linker.NoCheckedDec, FirTalos.Linker.NoCheckedDecInst] at h ⊢
       exact ⟨⟨noCheckedDec_bnInstructions ren a h.1.1, noCheckedDec_bnInstructions ren b h.1.2⟩,
              noCheckedDec_bnInstructions ren is h.2⟩
+    | localGet _ | localGetObject _ | localSet _ =>
+      simp only [instructions, FirTalos.Linker.NoCheckedDec, FirTalos.Linker.NoCheckedDecInst] at h ⊢
+      exact ⟨trivial, noCheckedDec_bnInstructions ren is h.2⟩
     | _ =>
       simp only [instructions, FirTalos.Linker.NoCheckedDec] at h ⊢
       exact ⟨h.1, noCheckedDec_bnInstructions ren is h.2⟩

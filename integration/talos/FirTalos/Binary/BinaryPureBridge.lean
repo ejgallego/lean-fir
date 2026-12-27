@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.BinaryModel
+import FirTalos.Binary.BinaryNamesTyping
 import FirTalos.HostedScalarModule
 import FirTalos.Resident.FreeListsCode
 import FirTalos.Binary.LinkerAllocator
@@ -219,62 +220,247 @@ open private find_named simple_toString from FirTalos.Binary.CompiledDecode
 open private ResidentPanicReport.validateInput from Fir.Wasm.Emit.ResidentPanicReport
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 
+private def renCallFreeFn (f : Fir.Wasm.Function) (nm : Name) : Fir.Wasm.Function :=
+  { f with
+    name := nm
+    params := f.params.map fun p => (Fir.Wasm.Symbol.binaryLocalName p.1, p.2)
+    locals := f.locals.map fun l => (Fir.Wasm.Symbol.binaryLocalName l.1, l.2)
+    body := BinaryNames.instructions id f.body }
+
 private theorem binaryNames_instructions_of_callFree (rename : Name → Name) :
     ∀ {is : List Fir.Wasm.Instruction}, CallFree is →
-      BinaryNames.instructions rename is = is := by
+      BinaryNames.instructions rename is = BinaryNames.instructions id is := by
   intro is h
   cases is with
-  | nil => rw [BinaryNames.instructions.eq_def]
+  | nil => rw [BinaryNames.instructions.eq_def, BinaryNames.instructions.eq_def]
   | cons i rest =>
     have hi := h i (by simp)
     have hrest : CallFree rest := fun j hj => h j (by simp [hj])
     have ihRest := binaryNames_instructions_of_callFree rename hrest
     cases i with
     | call _ => simp [CallFreeInst.eq_def] at hi
+    | localGet _ | localGetObject _ | localSet _ =>
+      rw [BinaryNames.instructions.eq_def, BinaryNames.instructions.eq_def]
+      simp only [ihRest]
     | block label body =>
       rw [CallFreeInst.eq_def] at hi
-      rw [BinaryNames.instructions.eq_def]
+      rw [BinaryNames.instructions.eq_def, BinaryNames.instructions.eq_def]
       simp only [binaryNames_instructions_of_callFree rename hi, ihRest]
     | loop label body =>
       rw [CallFreeInst.eq_def] at hi
-      rw [BinaryNames.instructions.eq_def]
+      rw [BinaryNames.instructions.eq_def, BinaryNames.instructions.eq_def]
       simp only [binaryNames_instructions_of_callFree rename hi, ihRest]
     | ifElse t e =>
       rw [CallFreeInst.eq_def] at hi
-      rw [BinaryNames.instructions.eq_def]
+      rw [BinaryNames.instructions.eq_def, BinaryNames.instructions.eq_def]
       simp only [binaryNames_instructions_of_callFree rename hi.1,
         binaryNames_instructions_of_callFree rename hi.2, ihRest]
     | _ =>
-      rw [BinaryNames.instructions.eq_def]
+      rw [BinaryNames.instructions.eq_def, BinaryNames.instructions.eq_def]
       simp only [ihRest]
 termination_by is => sizeOf is
 
-/-- `BinaryNames.prepare` preserves every call-free function's `params`,
-`locals`, `results`, and `body` identically, only renaming `name`. -/
+private theorem callFree_binaryNames_instructions (rename : Name → Name) :
+    ∀ {is : List Fir.Wasm.Instruction}, CallFree is →
+      CallFree (BinaryNames.instructions rename is) := by
+  intro is h
+  cases is with
+  | nil =>
+    rw [BinaryNames.instructions.eq_def]; intro j hj; cases hj
+  | cons i rest =>
+    have hi := h i (by simp)
+    have hrest : CallFree rest := fun j hj => h j (by simp [hj])
+    have ihRest := callFree_binaryNames_instructions rename hrest
+    cases i with
+    | call _ => simp [CallFreeInst.eq_def] at hi
+    | localGet _ | localGetObject _ | localSet _ =>
+      rw [BinaryNames.instructions.eq_def]
+      intro j hj; rcases List.mem_cons.mp hj with rfl | hj
+      · rw [CallFreeInst.eq_def]; trivial
+      · exact ihRest j hj
+    | block label body =>
+      rw [CallFreeInst.eq_def] at hi
+      rw [BinaryNames.instructions.eq_def]
+      intro j hj; rcases List.mem_cons.mp hj with rfl | hj
+      · rw [CallFreeInst.eq_def]; exact callFree_binaryNames_instructions rename hi
+      · exact ihRest j hj
+    | loop label body =>
+      rw [CallFreeInst.eq_def] at hi
+      rw [BinaryNames.instructions.eq_def]
+      intro j hj; rcases List.mem_cons.mp hj with rfl | hj
+      · rw [CallFreeInst.eq_def]; exact callFree_binaryNames_instructions rename hi
+      · exact ihRest j hj
+    | ifElse t e =>
+      rw [CallFreeInst.eq_def] at hi
+      rw [BinaryNames.instructions.eq_def]
+      intro j hj; rcases List.mem_cons.mp hj with rfl | hj
+      · rw [CallFreeInst.eq_def]
+        exact ⟨callFree_binaryNames_instructions rename hi.1,
+               callFree_binaryNames_instructions rename hi.2⟩
+      · exact ihRest j hj
+    | _ =>
+      rw [BinaryNames.instructions.eq_def]
+      intro j hj; rcases List.mem_cons.mp hj with rfl | hj
+      · exact hi
+      · exact ihRest j hj
+termination_by is => sizeOf is
+
+private theorem except_toOption_bind {ε α β : Type} (x : Except ε α) (f : α → Except ε β) :
+    (x >>= f).toOption = x.toOption.bind (fun a => (f a).toOption) := by
+  cases x <;> rfl
+
+private theorem instructions_renCallFreeFn (m : Fir.Wasm.Module) (f : Fir.Wasm.Function) (nm : Name)
+    (L : FirTalos.LabelContext) :
+    ∀ {is : List Fir.Wasm.Instruction}, CallFree is →
+      (FirTalos.instructions m (renCallFreeFn f nm) L (BinaryNames.instructions id is)).toOption =
+        (FirTalos.instructions m { f with name := nm } L is).toOption := by
+  intro is h
+  cases is with
+  | nil =>
+    change (FirTalos.instructions m (renCallFreeFn f nm) L (FirTalos.Renaming.renCode id [])).toOption = _
+    rw [FirTalos.Renaming.renCode_nil, FirTalos.instructions, FirTalos.instructions]
+  | cons i rest =>
+    have hi := h i (by simp)
+    have hrest : CallFree rest := fun j hj => h j (by simp [hj])
+    have ihRest := instructions_renCallFreeFn m f nm L hrest
+    have hLoc : (renCallFreeFn f nm).params.toList ++ (renCallFreeFn f nm).locals.toList =
+        (f.params.toList ++ f.locals.toList).map fun p => (Fir.Wasm.Symbol.binaryLocalName p.1, p.2) := by
+      simp [renCallFreeFn, Array.toList_map, List.map_append]
+    have step : ∀ (i' : Fir.Wasm.Instruction),
+        BinaryNames.instructions id (i :: rest) = i' :: BinaryNames.instructions id rest →
+        (FirTalos.instruction m (renCallFreeFn f nm) L i').toOption =
+          (FirTalos.instruction m { f with name := nm } L i).toOption →
+        (FirTalos.instructions m (renCallFreeFn f nm) L (BinaryNames.instructions id (i :: rest))).toOption =
+          (FirTalos.instructions m { f with name := nm } L (i :: rest)).toOption := by
+      intro i' hEq hOne
+      rw [hEq, FirTalos.instructions, FirTalos.instructions]
+      simp only [except_toOption_bind, hOne, ihRest]
+    cases i with
+    | call _ => simp [CallFreeInst.eq_def] at hi
+    | localGet v =>
+      refine step (.localGet (Fir.Wasm.Symbol.binaryLocalName v))
+        (FirTalos.Renaming.renCode_cons id (.localGet v) rest) ?_
+      simp only [FirTalos.instruction, hLoc, FirTalos.Renaming.findFVar?_ren]
+      cases FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v <;> rfl
+    | localGetObject v =>
+      refine step (.localGetObject (Fir.Wasm.Symbol.binaryLocalName v))
+        (FirTalos.Renaming.renCode_cons id (.localGetObject v) rest) ?_
+      simp only [FirTalos.instruction, hLoc, FirTalos.Renaming.findFVar?_ren]
+      cases FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v <;> rfl
+    | localSet v =>
+      refine step (.localSet (Fir.Wasm.Symbol.binaryLocalName v))
+        (FirTalos.Renaming.renCode_cons id (.localSet v) rest) ?_
+      simp only [FirTalos.instruction, hLoc, FirTalos.Renaming.findFVar?_ren]
+      cases FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v <;> rfl
+    | block label body =>
+      rw [CallFreeInst.eq_def] at hi
+      refine step (.block label (BinaryNames.instructions id body))
+        (FirTalos.Renaming.renCode_cons id (.block label body) rest) ?_
+      simp only [FirTalos.instruction, except_toOption_bind,
+        instructions_renCallFreeFn m f nm (some label :: L) hi]
+    | loop label body =>
+      rw [CallFreeInst.eq_def] at hi
+      refine step (.loop label (BinaryNames.instructions id body))
+        (FirTalos.Renaming.renCode_cons id (.loop label body) rest) ?_
+      simp only [FirTalos.instruction, except_toOption_bind,
+        instructions_renCallFreeFn m f nm (some label :: L) hi]
+    | ifElse t e =>
+      rw [CallFreeInst.eq_def] at hi
+      refine step (.ifElse (BinaryNames.instructions id t) (BinaryNames.instructions id e))
+        (FirTalos.Renaming.renCode_cons id (.ifElse t e) rest) ?_
+      simp only [FirTalos.instruction, except_toOption_bind,
+        instructions_renCallFreeFn m f nm (none :: L) hi.1,
+        instructions_renCallFreeFn m f nm (none :: L) hi.2]
+    | _ =>
+      refine step _ (FirTalos.Renaming.renCode_cons id _ rest) ?_
+      simp only [FirTalos.Renaming.renInstr, FirTalos.instruction, renCallFreeFn]
+termination_by is => sizeOf is
+
+private theorem callees_of_callFree : ∀ c, CallFree c → FirTalos.Renaming.callees c = [] := by
+  intro c hc
+  cases c with
+  | nil => rw [FirTalos.Renaming.callees.eq_def]
+  | cons i rest =>
+    have hi := hc i (by simp)
+    have hr := callees_of_callFree rest (fun j hj => hc j (by simp [hj]))
+    cases i with
+    | call _ => simp [CallFreeInst.eq_def] at hi
+    | block _ b | loop _ b =>
+      rw [CallFreeInst.eq_def] at hi
+      simp [FirTalos.Renaming.callees, callees_of_callFree b hi, hr]
+    | ifElse a b =>
+      rw [CallFreeInst.eq_def] at hi
+      simp [FirTalos.Renaming.callees, callees_of_callFree a hi.1, callees_of_callFree b hi.2, hr]
+    | _ => simp [FirTalos.Renaming.callees, hr]
+termination_by c => sizeOf c
+
+private theorem function_renCallFreeFn_of_callFree (m : Fir.Wasm.Module)
+    (f : Fir.Wasm.Function) (nm : Name) (hcf : CallFree f.body) {wf : Wasm.Function} :
+    FirTalos.function m (renCallFreeFn f nm) = .ok wf ↔
+      FirTalos.function m { f with name := nm } = .ok wf := by
+  have hAlike : FirTalos.Renaming.Alike id (fun _ => False)
+      { module := m, function := { f with name := nm }, locals := (f.params ++ f.locals).toList }
+      { module := m, function := renCallFreeFn f nm,
+        locals := ((renCallFreeFn f nm).params ++ (renCallFreeFn f nm).locals).toList } := by
+    refine ⟨fun _ h => False.elim h, rfl, rfl, fun x => ?_, rfl, rfl⟩
+    simp only [Fir.Wasm.CheckContext.localKind?, renCallFreeFn, Array.toList_append,
+      Array.toList_map, ← List.map_append]
+    exact FirTalos.Renaming.findLocalKind?_ren (f.params.toList ++ f.locals.toList) x
+  have hChk := FirTalos.Renaming.check_opt hAlike (some []) f.body
+    (fun t ht => by rw [callees_of_callFree f.body hcf] at ht; cases ht)
+  have hTerm : FirTalos.functionTerminal m (renCallFreeFn f nm) =
+      FirTalos.functionTerminal m { f with name := nm } := by
+    unfold FirTalos.functionTerminal
+    dsimp only
+    have hLast := FirTalos.Renaming.getLast_ren (ρ := id) f.body
+    change _ = _ at hChk
+    have hB : (renCallFreeFn f nm).body = FirTalos.Renaming.renCode id f.body := rfl
+    rw [hB, hLast]
+    revert hChk
+    generalize Fir.Wasm.checkInstructions _ _ (FirTalos.Renaming.renCode id f.body) = x
+    generalize Fir.Wasm.checkInstructions _ _ f.body = y
+    intro hChk
+    cases x <;> cases y <;> cases hChk
+    · rfl
+    · dsimp only
+      cases f.body.getLast? with
+      | none => rfl
+      | some i => cases i <;> rfl
+  have hOpt : (FirTalos.function m (renCallFreeFn f nm)).toOption =
+      (FirTalos.function m { f with name := nm }).toOption := by
+    unfold FirTalos.function
+    have hP : (renCallFreeFn f nm).params.toList.map (fun entry => FirTalos.abiKind entry.snd) =
+        f.params.toList.map (fun entry => FirTalos.abiKind entry.snd) := by
+      simp [renCallFreeFn, Array.toList_map, List.map_map, Function.comp_def]
+    have hL : (renCallFreeFn f nm).locals.toList.map (fun entry => FirTalos.abiKind entry.snd) =
+        f.locals.toList.map (fun entry => FirTalos.abiKind entry.snd) := by
+      simp [renCallFreeFn, Array.toList_map, List.map_map, Function.comp_def]
+    have hI : (FirTalos.instructions m (renCallFreeFn f nm) [] (renCallFreeFn f nm).body).toOption =
+        (FirTalos.instructions m { f with name := nm } [] f.body).toOption :=
+      instructions_renCallFreeFn m f nm [] hcf
+    simp only [except_toOption_bind, hP, hL, hTerm, hI]
+    rfl
+  cases h1 : FirTalos.function m (renCallFreeFn f nm) <;>
+    cases h2 : FirTalos.function m { f with name := nm } <;>
+    simp [h1, h2, Except.toOption] at hOpt ⊢
+  rw [hOpt]
+
+/-- `BinaryNames.prepare` preserves every call-free function's `results` and
+renames `name` via `binaryName` and locals via `binaryLocalName`. -/
 theorem prepare_callFree_at {m : Fir.Wasm.Module} {i : Nat} {f : Fir.Wasm.Function}
     (at_ : m.functions[i]? = some f) (hcf : CallFree f.body) :
     (BinaryNames.prepare m).functions[i]? =
-      some { f with name := Fir.Wasm.Symbol.binaryName f.name } := by
-  obtain ⟨g, atG, gName, _, _⟩ := prepare_at at_
-  have hBody : g.params = f.params ∧ g.locals = f.locals ∧ g.results = f.results ∧
-      g.body = f.body := by
-    unfold BinaryNames.prepare at atG
-    dsimp only at atG
-    split at atG
-    · rw [at_] at atG
-      cases atG
-      exact ⟨rfl, rfl, rfl, rfl⟩
-    · simp only [BinaryNames.rewrite, Array.getElem?_map, at_, Option.map_some,
-        Option.some.injEq] at atG
-      subst g
-      exact ⟨rfl, rfl, rfl, binaryNames_instructions_of_callFree _ hcf⟩
-  rw [atG]
-  congr 1
-  cases g
-  cases f
-  simp only at gName hBody
-  rcases hBody with ⟨rfl, rfl, rfl, rfl⟩
-  subst gName
+      some (renCallFreeFn f (Fir.Wasm.Symbol.binaryName f.name)) := by
+  have hEq := FirTalos.Renaming.prepare_eq m
+  rw [hEq, FirTalos.Renaming.renMod_eq]
+  simp only [Array.getElem?_map, at_, Option.map_some, Option.some.injEq]
+  have hRef : BinaryNames.reference m f.name = Fir.Wasm.Symbol.binaryName f.name := by
+    have hMem : f.name ∈ m.functions.toList.map Fir.Wasm.Function.name :=
+      List.mem_map.mpr ⟨f, Array.mem_toList_iff.mpr (Array.mem_of_getElem? at_), rfl⟩
+    simp [BinaryNames.reference, hMem]
+  unfold FirTalos.Renaming.renFun renCallFreeFn
+  simp only [hRef, FirTalos.Renaming.renCode,
+    binaryNames_instructions_of_callFree _ hcf]
   rfl
 
 private theorem binaryNames_instructions_noRuntime (rename : Name → Name) :
@@ -319,6 +505,12 @@ private theorem binaryNames_instructions_noRuntime (rename : Name → Name) :
       · rw [NoRuntimeCallInst.eq_def]
         exact ⟨binaryNames_instructions_noRuntime rename hi.1,
           binaryNames_instructions_noRuntime rename hi.2⟩
+      · exact ihRest j hj
+    | localGet _ | localGetObject _ | localSet _ =>
+      rw [BinaryNames.instructions.eq_def]
+      intro j hj
+      rcases List.mem_cons.mp hj with rfl | hj
+      · rw [NoRuntimeCallInst.eq_def]; trivial
       · exact ihRest j hj
     | _ =>
       rw [BinaryNames.instructions.eq_def]
@@ -3190,9 +3382,11 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
   let prep := BinaryNames.prepare lowered
   have hPrepPure := prepare_pureLowered hPure
   obtain ⟨iFn, hiFnLt, hiFnAt⟩ := Array.mem_iff_getElem.mp hFnMem
-  have hFnPrepAt : prep.functions[iFn]? = some { fn with name := Fir.Wasm.Symbol.binaryName entry } := by
+  let fnPrep := renCallFreeFn fn (Fir.Wasm.Symbol.binaryName entry)
+  have hCFPrep : CallFree fnPrep.body := callFree_binaryNames_instructions id hCF
+  have hFnPrepAt : prep.functions[iFn]? = some fnPrep := by
     have h := prepare_callFree_at (m := lowered) (i := iFn) (f := fn) (by simp [hiFnLt, hiFnAt]) hCF
-    simpa [prep, hFnName] using h
+    simpa [prep, fnPrep, hFnName] using h
   -- Step 2: Unfold `ResidentPanicReport.link`
   unfold ResidentPanicReport.link at hLinkMap
   obtain ⟨⟨inst, desc'⟩, hInst, hLinkMap⟩ := boundOk hLinkMap
@@ -3210,13 +3404,13 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
   replace hLMMap := CompiledAbi.mapError_ok hLMMap
   obtain ⟨hL0Data, hL0Init, hL0G1, hL0Exp, hL0Fn, hL0F, hL0SF⟩ :=
     linkModule_pure_spec hPrepPure.ops_empty hInstImp hInstOps hInstInit hInstData
-      hInstGlob hInstDesc hInstAll hInstKept hFnPrepAt hCF hReq hLMMap
+      hInstGlob hInstDesc hInstAll hInstKept hFnPrepAt hCFPrep hReq hLMMap
   -- Step 2c: `installBounds` + `reserveRange`
   have hBMeta := installBounds_preserves_meta desc' linked0
-  have hBFn : { fn with name := Fir.Wasm.Symbol.binaryName entry } ∈
+  have hBFn : fnPrep ∈
       (ResidentPanicReport.installBounds desc' linked0).functions :=
     installBounds_preserves_nonBounds desc' linked0 hL0Fn fun g hg hEq => by
-      dsimp only at hEq
+      dsimp only [fnPrep, renCallFreeFn] at hEq
       exact CompiledEntry.binaryName_not_helper entry (hEq ▸ boundsFunctions_all_helper g hg)
   have hBF : ResidentAllocator.frontierFunction 0 ∈
       (ResidentPanicReport.installBounds desc' linked0).functions :=
@@ -3233,7 +3427,7 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
       (by rw [hBMeta.2.2.1, hL0G1]) hDescFinish hRes
   have hExpEq : art.artifact.linked.exports = pubExports :=
     hRExp.trans (hBMeta.2.2.2.trans hL0Exp)
-  have hFnFinal : { fn with name := Fir.Wasm.Symbol.binaryName entry } ∈ art.artifact.linked.functions :=
+  have hFnFinal : fnPrep ∈ art.artifact.linked.functions :=
     hRKeep _ hBFn (CompiledDecode.binaryName_ne_replaced entry).1
   have hFFinal : ResidentAllocator.frontierFunction 0 ∈ art.artifact.linked.functions :=
     hRKeep _ hBF (by decide)
@@ -3257,7 +3451,7 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
     simp only [typedBinaryBackend, binaryBackend] at hExpd
     rw [hLookupExp] at hExpd
     exact (Prod.mk.inj (Option.some.inj hExpd)).1.symm
-  have hFnExpEq : fnExp = { fn with name := Fir.Wasm.Symbol.binaryName entry } := by
+  have hFnExpEq : fnExp = fnPrep := by
     have hNodup := functionNames_nodup_of_validate d.valid
     have h1 := find?_eq_of_mem_nodup hNodup (Array.mem_of_getElem? hAtExp)
     have h2 := find?_eq_of_mem_nodup hNodup hFnFinal
@@ -3265,9 +3459,11 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
     exact Option.some.inj (h1.symm.trans h2)
   obtain ⟨wfEntry, hRowEntry, hWfEntryOk⟩ := list_mapM_getElem? d.translated
     (index := iExp) (x := fnExp) (by simpa using hAtExp)
-  have hFnEq' : fnExp = { fn with name := Fir.Wasm.Symbol.binaryName fn.name } := by
-    rw [hFnExpEq, hFnName]
-  rw [hFnEq'] at hWfEntryOk
+  rw [hFnExpEq] at hWfEntryOk
+  have hWfEntryOk' : FirTalos.function art.artifact.linked
+      { fn with name := Fir.Wasm.Symbol.binaryName fn.name } = .ok wfEntry := by
+    have h1 := (function_renCallFreeFn_of_callFree art.artifact.linked fn _ hCF).mp hWfEntryOk
+    simpa [hFnName] using h1
   rw [← hExpSymEq] at hRowEntry
   refine ⟨rows, decoded, {
     decoded_ok := d
@@ -3287,7 +3483,7 @@ theorem binaryCompiled_pure_facts {program : ImpureProgram} {entries : Array Nam
     setFrontier_mem := hSFFinal
     frontier_export := hFrontExp
     setFrontier_export := hSetFrontExp
-    entry_row := ⟨wfEntry, hWfEntryOk, hRowEntry⟩ }⟩
+    entry_row := ⟨wfEntry, hWfEntryOk', hRowEntry⟩ }⟩
 
 /-! ## 6. Memory, frontier, and `binaryHeapRel` preservation -/
 

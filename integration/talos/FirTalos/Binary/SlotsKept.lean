@@ -29,7 +29,8 @@ theorem prepare_initializers (m : Fir.Wasm.Module) :
   unfold BinaryNames.prepare
   dsimp only
   split
-  · rename_i empty
+  · rename_i fast
+    have empty := (Bool.and_eq_true _ _ |>.mp fast).1
     symm
     refine Eq.trans (List.map_congr_left ?_) (List.map_id _)
     intro n _

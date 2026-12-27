@@ -42,7 +42,8 @@ abbrev Instr := Fir.Wasm.Instruction
 abbrev Code := List Instr
 
 open private BinaryNames.operation BinaryNames.instructions BinaryNames.rewrite BinaryNames.table
-  BinaryNames.table_reference from Fir.Wasm.Emit.BinaryNames
+  BinaryNames.table_reference BinaryNames.instructionsLocalsPlain BinaryNames.functionLocalsPlain
+  from Fir.Wasm.Emit.BinaryNames
 open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
   from Fir.Wasm.Validate
 
@@ -57,6 +58,9 @@ def renTarget (ρ : Name → Name) : CallTarget → CallTarget
 
 /-- One instruction under a renaming. -/
 def renInstr (ρ : Name → Name) : Instr → Instr
+  | .localGet v => .localGet (binaryLocalName v)
+  | .localGetObject v => .localGetObject (binaryLocalName v)
+  | .localSet v => .localSet (binaryLocalName v)
   | .call t => .call (renTarget ρ t)
   | .block l b => .block l (renCode ρ b)
   | .loop l b => .loop l (renCode ρ b)
@@ -70,26 +74,80 @@ theorem renCode_cons (ρ : Name → Name) (i : Instr) (c : Code) :
     renCode ρ (i :: c) = renInstr ρ i :: renCode ρ c := by
   rw [renCode, BinaryNames.instructions.eq_def]
   cases i with
+  | localGet _ | localGetObject _ | localSet _ => rfl
   | call t => cases t <;> rfl
   | _ => rfl
 
-theorem renCode_id (ρ : Name → Name) (h : ∀ n, ρ n = n) (c : Code) : renCode ρ c = c := by
+theorem renCode_id (ρ : Name → Name) (h : ∀ n, ρ n = n) (c : Code)
+    (hp : BinaryNames.instructionsLocalsPlain c = true) : renCode ρ c = c := by
   have op : ∀ op, renOp ρ op = op := by intro op; cases op <;> simp [renOp, BinaryNames.operation, h]
   cases c with
   | nil => exact renCode_nil ρ
   | cons i c =>
-    rw [renCode_cons, renCode_id ρ h c]
-    congr 1
+    rw [BinaryNames.instructionsLocalsPlain.eq_def] at hp
     cases i with
-    | call t => cases t <;> simp [renInstr, renTarget, h, op]
-    | block l b | loop l b => simp only [renInstr]; rw [renCode_id ρ h b]
-    | ifElse a b => simp only [renInstr]; rw [renCode_id ρ h a, renCode_id ρ h b]
-    | _ => rfl
+    | localGet v =>
+      simp only [Bool.and_eq_true] at hp
+      rw [renCode_cons, renInstr, binaryLocalName_eq_self hp.1, renCode_id ρ h c hp.2]
+    | localGetObject v =>
+      simp only [Bool.and_eq_true] at hp
+      rw [renCode_cons, renInstr, binaryLocalName_eq_self hp.1, renCode_id ρ h c hp.2]
+    | localSet v =>
+      simp only [Bool.and_eq_true] at hp
+      rw [renCode_cons, renInstr, binaryLocalName_eq_self hp.1, renCode_id ρ h c hp.2]
+    | call t =>
+      rw [renCode_cons, renCode_id ρ h c hp]
+      cases t <;> simp [renInstr, renTarget, h, op]
+    | block l b | loop l b =>
+      simp only [Bool.and_eq_true] at hp
+      rw [renCode_cons, renInstr, renCode_id ρ h b hp.1, renCode_id ρ h c hp.2]
+    | ifElse a b =>
+      simp only [Bool.and_eq_true] at hp
+      rw [renCode_cons, renInstr, renCode_id ρ h a hp.1.1, renCode_id ρ h b hp.1.2,
+        renCode_id ρ h c hp.2]
+    | _ =>
+      rw [renCode_cons, renCode_id ρ h c hp]; rfl
 termination_by sizeOf c
+
+/-- Map a local or parameter binding through `binaryLocalName`. -/
+def renLocalBind (p : FVarId × AbiKind) : FVarId × AbiKind :=
+  (binaryLocalName p.1, p.2)
+
+theorem binaryLocalName_name_beq (a b : FVarId) :
+    ((binaryLocalName a).name == (binaryLocalName b).name) = (a.name == b.name) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [beq_iff_eq]
+  constructor
+  · intro hEq
+    have hF : binaryLocalName a = binaryLocalName b := by
+      cases ha : binaryLocalName a; cases hb : binaryLocalName b
+      rw [ha, hb] at hEq; dsimp only at hEq; rw [hEq]
+    exact congrArg FVarId.name (binaryLocalName_inj hF)
+  · intro hEq
+    have hF : a = b := by cases a; cases b; dsimp only at hEq; rw [hEq]
+    rw [hF]
+
+theorem findLocalKind?_ren (xs : Fir.Wasm.LocalKinds) (v : FVarId) :
+    Fir.Wasm.findLocalKind? (xs.map renLocalBind) (binaryLocalName v) =
+      Fir.Wasm.findLocalKind? xs v := by
+  induction xs with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.map_cons, Fir.Wasm.findLocalKind?, renLocalBind, Fir.Wasm.sameFVar,
+      binaryLocalName_name_beq]
+    split <;> simp [ih]
 
 /-- One function under a renaming. -/
 def renFun (ρ : Name → Name) (f : Fir.Wasm.Function) : Fir.Wasm.Function :=
-  { f with name := ρ f.name, body := renCode ρ f.body }
+  { f with
+    name := ρ f.name
+    params := f.params.map renLocalBind
+    locals := f.locals.map renLocalBind
+    body := renCode ρ f.body }
+
+theorem renFun_signature (ρ : Name → Name) (f : Fir.Wasm.Function) :
+    (renFun ρ f).signature = f.signature := by
+  simp [renFun, renLocalBind, Fir.Wasm.Function.signature, Array.map_map, Function.comp_def]
 
 /-- One import under a renaming. The wire names stay. -/
 def renImport (ρ : Name → Name) (i : Import) : Import :=
@@ -113,21 +171,44 @@ theorem prepare_eq (m : Mod) : BinaryNames.prepare m = renMod m (BinaryNames.ref
   unfold BinaryNames.prepare
   dsimp only
   split
-  · rename_i empty
+  · rename_i fast
+    have ⟨empty, plainFns⟩ := Bool.and_eq_true _ _ |>.mp fast
     have id_ : ∀ n, BinaryNames.reference m n = n := by
       intro n
       rw [← BinaryNames.table_reference, Std.HashMap.getElem?_of_isEmpty empty]; rfl
     have op : ∀ op, renOp (BinaryNames.reference m) op = op := by
       intro op; cases op <;> simp [renOp, BinaryNames.operation, id_]
-    have fn : renFun (BinaryNames.reference m) = id := by
-      funext f; simp only [renFun, id_, renCode_id _ id_]; rfl
+    have fn : ∀ f ∈ m.functions, renFun (BinaryNames.reference m) f = f := by
+      intro f hf
+      have hF := Array.all_eq_true'.mp plainFns f hf
+      unfold BinaryNames.functionLocalsPlain at hF
+      simp only [Bool.and_eq_true] at hF
+      have hP : f.params.map renLocalBind = f.params := by
+        apply Array.ext'
+        rw [Array.toList_map]
+        refine (List.map_congr_left fun p hp => ?_).trans (List.map_id _)
+        simp only [renLocalBind, id,
+          binaryLocalName_eq_self (Array.all_eq_true'.mp hF.1.1 p (Array.mem_toList_iff.mp hp))]
+      have hL : f.locals.map renLocalBind = f.locals := by
+        apply Array.ext'
+        rw [Array.toList_map]
+        refine (List.map_congr_left fun l hl => ?_).trans (List.map_id _)
+        simp only [renLocalBind, id,
+          binaryLocalName_eq_self (Array.all_eq_true'.mp hF.1.2 l (Array.mem_toList_iff.mp hl))]
+      cases f with
+      | mk name params results locals body =>
+        simp only [renFun, id_, hP, hL, renCode_id _ id_ _ hF.2]
+    have fnsEq : m.functions.map (renFun (BinaryNames.reference m)) = m.functions := by
+      apply Array.ext'
+      rw [Array.toList_map]
+      exact (List.map_congr_left fun f hf => fn f (Array.mem_toList_iff.mp hf)).trans (List.map_id _)
     have im : renImport (BinaryNames.reference m) = id := by
       funext i; unfold renImport; split
       · next h => rw [op, ← h]; rfl
       · rfl
     have nm : BinaryNames.reference m = id := funext id_
     have opf : renOp id = id := by rw [← nm]; exact funext op
-    rw [renMod_eq, fn, im, nm, opf]
+    rw [renMod_eq, fnsEq, im, nm, opf]
     simp
   · rw [same]
 
@@ -272,7 +353,8 @@ theorem signatureAt_ren (m : Mod) (ρ : Name → Name) (k : Nat) :
   simp only [signatureAt, renMod_eq, Array.size_map, Array.getElem?_map, Option.map_map]
   have i : (fun i : Import => i.signature) ∘ renImport ρ = fun i => i.signature :=
     funext fun i => (renImport_wire ρ i).2.1
-  have f : (fun f : Fir.Wasm.Function => f.signature) ∘ renFun ρ = fun f => f.signature := rfl
+  have f : (fun f : Fir.Wasm.Function => f.signature) ∘ renFun ρ = fun f => f.signature :=
+    funext fun f => renFun_signature ρ f
   rw [i, f]
 
 /-- A resolved call keeps its signature. -/
@@ -329,7 +411,7 @@ structure Alike (ρ : Name → Name) (T : CallTarget → Prop) (c d : CheckConte
   calls : ∀ t, T t → d.callSignature? (renTarget ρ t) = c.callSignature? t
   globals : d.globalKinds = c.globalKinds
   memory : d.module.memory = c.module.memory
-  locals : ∀ x, d.localKind? x = c.localKind? x
+  locals : ∀ x, d.localKind? (binaryLocalName x) = c.localKind? x
   labels : d.labels = c.labels
   results : d.function.results = c.function.results
 
@@ -406,54 +488,54 @@ def flat : Instr → Bool
 
 set_option maxHeartbeats 1000000 in
 theorem flat_opt (L : Alike ρ T c d) (s : Option OperandStack) (i : Instr) (h : flat i = true) :
-    (checkInstruction d s i).toOption = (checkInstruction c s i).toOption := by
+    (checkInstruction d s (renInstr ρ i)).toOption = (checkInstruction c s i).toOption := by
   cases i
   case block | loop | ifElse | call => cases h
   case br l =>
-    simp only [checkInstruction, CheckContext.findLabel?, L.labels]
+    simp only [renInstr, checkInstruction, CheckContext.findLabel?, L.labels]
     split
     · repeat' split
       all_goals rfl
     · rfl
-  case ret => simp only [checkInstruction, L.results]; repeat' split
+  case ret => simp only [renInstr, checkInstruction, L.results]; repeat' split
               all_goals rfl
   case localGet | localGetObject =>
-    simp only [checkInstruction, L.locals]; repeat' split
+    simp only [renInstr, checkInstruction, L.locals]; repeat' split
     all_goals rfl
   case localSet =>
-    simp only [checkInstruction, L.locals]; split
+    simp only [renInstr, checkInstruction, L.locals]; split
     · simp only [opt_bind]; congr 1; exact opt_mapM _ _ _ fun a => popKinds_opt _ _ _ _
     · rfl
   case globalGet =>
-    simp only [checkInstruction, L.globals]; repeat' split
+    simp only [renInstr, checkInstruction, L.globals]; repeat' split
     all_goals rfl
   case globalSet =>
-    simp only [checkInstruction, L.globals]; split
+    simp only [renInstr, checkInstruction, L.globals]; split
     · split
       · simp only [opt_bind]; congr 1; exact opt_mapM _ _ _ fun a => popKinds_opt _ _ _ _
       · rfl
     · rfl
-  case memorySize => simp only [checkInstruction, L.memory]; split <;> rfl
+  case memorySize => simp only [renInstr, checkInstruction, L.memory]; split <;> rfl
   case memoryGrow =>
-    simp only [checkInstruction, L.memory]; split
+    simp only [renInstr, checkInstruction, L.memory]; split
     · simp only [opt_bind]; congr 1
       refine opt_mapM _ _ _ fun a => ?_
       simp only [opt_bind]; congr 1; exact popKinds_opt _ _ _ _
     · rfl
-  case f32Const | f64Const | unreachable => simp only [checkInstruction]
+  case f32Const | f64Const | unreachable => simp only [renInstr, checkInstruction]
   case i32Eq =>
-    simp only [checkInstruction, opt_bind]; congr 1
+    simp only [renInstr, checkInstruction, opt_bind]; congr 1
     refine opt_mapM _ _ _ fun a => ?_
     repeat' split
     all_goals rfl
   case i32ReinterpretF32 | i64ReinterpretF64 | f32ReinterpretI32 | f64ReinterpretI64 =>
-    simp only [checkInstruction]; split
+    simp only [renInstr, checkInstruction]; split
     · simp only [opt_bind]; congr 1
       refine opt_mapM _ _ _ fun a => ?_
       repeat' split
       all_goals rfl
     · rfl
-  all_goals simp only [checkInstruction]
+  all_goals simp only [renInstr, checkInstruction]
   all_goals first
     | with_reducible exact unary_opt _ _ _
     | with_reducible exact binary_opt _ _ _

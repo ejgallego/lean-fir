@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-linker-callsite-reserved-local
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9a5c665ceb32a1d211b7a6f69726d1b3632162b7
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Compiler/LinkCoverage.lean
-regression: none
+regression: Fir/Compiler/LinkCoverage.lean
 ---
 
 # Summary
@@ -85,4 +85,22 @@ none
 
 ## Resolution and regression
 
-Open; formal counterexample proved in `Fir/Compiler/LinkCoverage.lean`.
+Fixed in `Fir/Wasm/Symbol.lean` and `Fir/Wasm/Emit/BinaryNames.lean`:
+- Added `Fir.Wasm.Symbol.binaryLocalPlain` and `Fir.Wasm.Symbol.binaryLocalName`,
+  injectively escaping any function parameter or local `FVarId` starting with
+  `"_fir_"` or `"inline"` (proved via `binaryLocalName_inj` and
+  `binaryLocalName_separate`).
+- Updated `Fir.Wasm.Emit.BinaryNames.prepare` to escape function parameters,
+  locals, and `.localGet`/`.localGetObject`/`.localSet` references via
+  `binaryLocalName`, preserving `validateModule`, Talos adaptation, and
+  `BinaryNames.prepare_locals_separate`.
+
+Regression and general proofs in `Fir/Compiler/LinkCoverage.lean`:
+- `reserveLocals_ok_of_prepared` and `reserveLocals_available_ok_of_prepared`
+  prove that `ResidentCallSite.reserveLocals` succeeds unconditionally on every
+  function prepared by `BinaryNames.prepare` for every `ResidentLinker.Step`
+  call-site rewrite family.
+- `reservedLocalCounterexample_fixed` proves that `reservedLocalCounterexampleModule`
+  (parameter `⟨`_fir_inline_getTag_object⟩` branching via `.cases`) now links
+  cleanly through `ResidentPanicReport.link` and compiles through
+  `compileBinaryArtifact`.

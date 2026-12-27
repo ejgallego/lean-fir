@@ -438,16 +438,18 @@ theorem reserve_kept {d : ResidentPanicReport.Descriptor} {m out : Fir.Wasm.Modu
 theorem prepare_at {m : Fir.Wasm.Module} {i : Nat} {f : Fir.Wasm.Function}
     (at_ : m.functions[i]? = some f) :
     ∃ g, (BinaryNames.prepare m).functions[i]? = some g ∧
-      g.name = Fir.Wasm.Symbol.binaryName f.name ∧ g.params = f.params ∧ g.results = f.results := by
+      g.name = Fir.Wasm.Symbol.binaryName f.name ∧
+      g.params.map Prod.snd = f.params.map Prod.snd ∧
+      g.results = f.results := by
   have names := congrArg (·[i]?) (BinaryNames.prepare_definitions m)
   simp only [List.getElem?_map, Array.getElem?_toList, at_, Option.map_some] at names
-  have shape : ((BinaryNames.prepare m).functions[i]?).map (fun g => (g.params, g.results)) =
-      some (f.params, f.results) := by
+  have shape : ((BinaryNames.prepare m).functions[i]?).map (fun g => (g.params.map Prod.snd, g.results)) =
+      some (f.params.map Prod.snd, f.results) := by
     unfold BinaryNames.prepare
     dsimp only
     split
     · simp [at_]
-    · simp [BinaryNames.rewrite, at_]
+    · simp [BinaryNames.rewrite, at_, Array.map_map, Function.comp_def]
   cases found : (BinaryNames.prepare m).functions[i]? with
   | none => simp [found] at names
   | some g =>
@@ -547,7 +549,12 @@ theorem entry_type {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
   have header := linked_type rfl rfl link valid (Array.mem_of_getElem? atP)
     (Array.mem_of_getElem? atG) (named.trans pName.symm) (pName ▸ apart.1) (pName ▸ apart.2)
   refine ⟨i, found.trans ?_⟩
-  simp only [FirTalos.symbolicFunctionAbi, header.params, header.results, pParams, pResults]
+  have hParamKinds : g.params.toList.map (FirTalos.abiKind ∘ Prod.snd) =
+      f.params.toList.map (FirTalos.abiKind ∘ Prod.snd) := by
+    have hPS : p.params.toList.map Prod.snd = f.params.toList.map Prod.snd := by
+      simpa [Array.toList_map] using congrArg Array.toList pParams
+    rw [header.params, ← List.map_map, hPS, List.map_map]
+  simp only [FirTalos.symbolicFunctionAbi, hParamKinds, header.results, pResults]
 
 /-- Only requested entries resolve. -/
 theorem requested_of_resolved {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}

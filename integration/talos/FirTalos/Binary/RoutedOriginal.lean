@@ -21,6 +21,8 @@ theorem original_valid {m n : Fir.Wasm.Module} {f : Fir.Wasm.Function}
   obtain ⟨locals, labels, flow, checked, noBranches, results⟩ := validateFunction_facts one
   let c := validationContext m.checkIndex m f
   let d := validationContext n.checkIndex n { f with name := name }
+  let f' := Renaming.renFun id f
+  let d' := validationContext n.checkIndex n { f' with name := name }
   have calls : ∀ t ∈ callees f.body, ∃ k, FirTalos.callIndex? m t = some k := by
     intro t member
     obtain ⟨sig, signature⟩ := Renaming.checked_calls checked t member
@@ -28,28 +30,35 @@ theorem original_valid {m n : Fir.Wasm.Module} {f : Fir.Wasm.Function}
       simpa [c, validationContext, CheckContext.callSignature?] using signature
     exact Renaming.resolved_of_signature
       ((Renaming.checkIndex_signature m t).symm.trans signature)
-  have L : Renaming.Alike id (fun t => ∃ k, FirTalos.callIndex? m t = some k) c d := by
-    refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩
+  have targetId : ∀ t : CallTarget, Renaming.renTarget id t = t := by
+    intro t
+    cases t with
+    | runtime op =>
+        have opId : Renaming.renOp id op = op := by cases op <;> rfl
+        simpa [Renaming.renTarget] using congrArg CallTarget.runtime opId
+    | declaration n => rfl
+  have locSame : ∀ x, d'.localKind? (Fir.Wasm.Symbol.binaryLocalName x) = c.localKind? x :=
+    fun x => Renaming.localKind?_validationContext_ren m id f x
+  have L1 : Renaming.Alike id (fun t => ∃ k, FirTalos.callIndex? m t = some k) c d' := by
+    refine ⟨?_, ?_, ?_, locSame, rfl, rfl⟩
     · intro t hasCall
       obtain ⟨k, found⟩ := hasCall
       have sig := (ext.call t k found).2
-      have target : Renaming.renTarget id t = t := by
-        cases t with
-        | runtime op =>
-            have opId : Renaming.renOp id op = op := by cases op <;> rfl
-            simpa [Renaming.renTarget] using congrArg CallTarget.runtime opId
-        | declaration n => rfl
       change n.checkIndex.callSignature? (Renaming.renTarget id t) =
         m.checkIndex.callSignature? t
-      rw [target, Renaming.checkIndex_signature, Renaming.checkIndex_signature]
+      rw [targetId t, Renaming.checkIndex_signature, Renaming.checkIndex_signature]
       exact sig.symm
     · change n.globalKinds = m.globalKinds
       exact globals
     · exact memory
-    · intro x
-      rfl
-  have same := Renaming.check_opt L (some []) f.body calls
-  rw [Renaming.renCode_id id (fun _ => rfl)] at same
+  have L2 : Renaming.Alike id (fun t => ∃ k, FirTalos.callIndex? m t = some k) d d' := by
+    refine ⟨fun t _ => by change n.checkIndex.callSignature? (Renaming.renTarget id t) = n.checkIndex.callSignature? t; rw [targetId t],
+      rfl, rfl, locSame, rfl, rfl⟩
+  have same1 := Renaming.check_opt L1 (some []) f.body calls
+  have same2 := Renaming.check_opt L2 (some []) f.body calls
+  have same : (checkInstructions d (some []) f.body).toOption =
+      (checkInstructions c (some []) f.body).toOption :=
+    same2.symm.trans same1
   have checked' : checkInstructions d (some []) f.body = .ok flow := by
     have optionEq : (checkInstructions d (some []) f.body).toOption = some flow := by
       rw [same, checked]

@@ -85,8 +85,9 @@ open private getTagCallSiteRewrite from Fir.Wasm.Emit.ResidentRuntime
 open private RefinementState RefinementState.function RefinementState.facts
   refineFunctionLocalsOnce from Fir.Wasm.Emit.ResidentCallSite
 open private specializeCheckedDecrementInstructions from Fir.Wasm.Emit.ResidentRelease
-open private sameFVar parameterAssignments functionLocalNames containsFVar
-  AssignmentFlow AssignmentFlow.fallthrough
+open private sameFVar parameterAssignments functionLocalNames containsFVar insertFVar
+  intersectFVars isFunctionLocal mergeAssigned
+  AssignmentFlow AssignmentFlow.fallthrough AssignmentFlow.branches AssignmentFlow.needsInitialization
   analyzeInstructions analyzeInstruction localsNeedingInitialization
   functionBodyFallsThrough localInitializations restartInstructions
   boundLabels containsLabel maxLabelOrdinal freshLoopLabel freshLoopLabel_not_contains
@@ -270,25 +271,26 @@ private theorem specializeCheckedDecrementInstructions_cons_other
 
 theorem specializeCheckedDecrementInstructions_ren (ρ : Name → Name)
     (locals : Fir.Wasm.LocalKinds) (body : List Instruction) :
-    specializeCheckedDecrementInstructions locals (renCode ρ body) =
+    specializeCheckedDecrementInstructions (locals.map renLocalBind) (renCode ρ body) =
       renCode ρ (specializeCheckedDecrementInstructions locals body) := by
   induction hSz : sizeOf body using Nat.strongRecOn generalizing body with
   | _ sz ih =>
   subst hSz
   cases body with
   | nil =>
-    rw [renCode_nil, specializeCheckedDecrementInstructions.eq_def]
-    simp [renCode_nil]
+    rw [renCode_nil, specializeCheckedDecrementInstructions.eq_def,
+      specializeCheckedDecrementInstructions.eq_def, renCode_nil]
   | cons i rest =>
     by_cases hPat : ∃ v a o rest0, i = .localGet v ∧
         rest = .call (.runtime (.dec a true o)) :: rest0
     · obtain ⟨v, a, o, rest0, rfl, rfl⟩ := hPat
       have hRec := ih (sizeOf rest0) (by simp +arith) rest0 rfl
       rw [renCode_cons, renCode_cons]
-      change specializeCheckedDecrementInstructions locals
-          (.localGet v :: .call (.runtime (.dec a true o)) :: renCode ρ rest0) = _
+      change specializeCheckedDecrementInstructions (locals.map renLocalBind)
+          (.localGet (binaryLocalName v) :: .call (.runtime (.dec a true o)) :: renCode ρ rest0) = _
       rw [specializeCheckedDecrementInstructions.eq_def, specializeCheckedDecrementInstructions.eq_def]
       dsimp only
+      rw [findLocalKind?_ren]
       split
       · exact hRec
       · rw [renCode_cons, renCode_cons, hRec]; rfl
@@ -298,18 +300,18 @@ theorem specializeCheckedDecrementInstructions_ren (ρ : Name → Name)
       have hNotRen : ∀ v a o rest0, renInstr ρ i = .localGet v →
           renCode ρ rest = .call (.runtime (.dec a true o)) :: rest0 → False := by
         intro v a o rest0 h1 h2
-        have hI : i = .localGet v := by
+        obtain ⟨v0, hI⟩ : ∃ v0, i = .localGet v0 := by
           cases i <;> simp only [renInstr] at h1
-          case localGet v0 => cases h1; rfl
+          case localGet v0 => exact ⟨v0, rfl⟩
           all_goals cases h1
         cases rest with
         | nil => rw [renCode_nil] at h2; cases h2
         | cons j rest' =>
           rw [renCode_cons] at h2
           injection h2 with hj _
-          exact hNotOrig v a o rest' hI (by rw [renInstr_eq_checkedDec hj])
+          exact hNotOrig v0 a o rest' hI (by rw [renInstr_eq_checkedDec hj])
       rw [renCode_cons,
-          specializeCheckedDecrementInstructions_cons_other locals (renInstr ρ i) (renCode ρ rest) hNotRen,
+          specializeCheckedDecrementInstructions_cons_other (locals.map renLocalBind) (renInstr ρ i) (renCode ρ rest) hNotRen,
           specializeCheckedDecrementInstructions_cons_other locals i rest hNotOrig]
       have hRecRest := ih (sizeOf rest) (by simp +arith) rest rfl
       rw [renCode_cons, hRecRest]
@@ -330,8 +332,13 @@ theorem specializeCheckedDecrementInstructions_ren (ρ : Name → Name)
 theorem specializeCheckedDecrementFunction_ren (ρ : Name → Name) (f : Function) :
     ResidentRelease.specializeCheckedDecrementFunction (renFun ρ f) =
       renFun ρ (ResidentRelease.specializeCheckedDecrementFunction f) := by
-  simp only [ResidentRelease.specializeCheckedDecrementFunction, renFun,
-    specializeCheckedDecrementInstructions_ren]
+  have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+      (f.params.toList ++ f.locals.toList).map renLocalBind := by
+    simp [renFun, Array.toList_map, List.map_append]
+  have hBody : (renFun ρ f).body = renCode ρ f.body := rfl
+  unfold ResidentRelease.specializeCheckedDecrementFunction
+  rw [hLoc, hBody, specializeCheckedDecrementInstructions_ren]
+  rfl
 
 private theorem operations_specialize_sub (locals : Fir.Wasm.LocalKinds) (body : List Instruction) :
     ∀ op ∈ operations (specializeCheckedDecrementInstructions locals body), op ∈ operations body := by
@@ -613,65 +620,302 @@ theorem separate_srcFrontBase {policy : ResidentLinker.Policy} {m : Mod} {ρ : N
 
 /-! ### Alignment of `TailCall.rewriteFunction` across `renMod` for `Linker.Rows` -/
 
+private def SetRel (s₁ s₂ : Std.HashSet Name) : Prop :=
+  ∀ v : FVarId, s₁.contains (binaryLocalName v).name = s₂.contains v.name
+
+private def OptSetRel : Option (Std.HashSet Name) → Option (Std.HashSet Name) → Prop
+  | none, none => True
+  | some s₁, some s₂ => SetRel s₁ s₂
+  | _, _ => False
+
+private def FlowRel (f₁ f₂ : AssignmentFlow) : Prop :=
+  OptSetRel (AssignmentFlow.fallthrough f₁) (AssignmentFlow.fallthrough f₂) ∧
+  List.Forall₂ (fun a b => a.1 = b.1 ∧ SetRel a.2 b.2)
+    (AssignmentFlow.branches f₁) (AssignmentFlow.branches f₂) ∧
+  SetRel (AssignmentFlow.needsInitialization f₁) (AssignmentFlow.needsInitialization f₂)
+
+private theorem setRel_empty (n₁ n₂ : Nat) :
+    SetRel (Std.HashSet.emptyWithCapacity n₁) (Std.HashSet.emptyWithCapacity n₂) := by
+  intro v; simp
+
+private theorem setRel_insert {s₁ s₂ : Std.HashSet Name} (h : SetRel s₁ s₂) (v : FVarId) :
+    SetRel (insertFVar s₁ (binaryLocalName v)) (insertFVar s₂ v) := by
+  intro u
+  simp only [insertFVar, Std.HashSet.contains_insert, binaryLocalName_name_beq, h u]
+
+private theorem intersectFVars_contains (a b : Std.HashSet Name) (k : Name) :
+    (intersectFVars a b).contains k = (a.contains k && b.contains k) := by
+  unfold intersectFVars
+  rw [Std.HashSet.fold_eq_foldl_toList]
+  have go : ∀ (xs : List Name) (acc : Std.HashSet Name),
+      (xs.foldl (fun common name => if b.contains name then common.insert name else common) acc).contains k =
+        (acc.contains k || (xs.contains k && b.contains k)) := by
+    intro xs
+    induction xs with
+    | nil => intro acc; simp
+    | cons x rest ih =>
+      intro acc
+      simp only [List.foldl_cons, ih]
+      by_cases hB : b.contains x = true
+      · simp only [hB, ↓reduceIte, Std.HashSet.contains_insert]
+        by_cases hEq : k = x
+        · subst hEq
+          simp [hB]
+        · have hBeq : (x == k) = false := beq_false_of_ne (Ne.symm hEq)
+          simp [hEq, hBeq]
+      · simp only [hB, Bool.false_eq_true, ↓reduceIte]
+        by_cases hEq : k = x
+        · subst hEq
+          have hBf : b.contains k = false := Bool.eq_false_iff.mpr hB
+          simp [hBf]
+        · simp [hEq]
+  rw [go]
+  simp only [Std.HashSet.contains_emptyWithCapacity, Bool.false_or]
+  have hMem : a.toList.contains k = a.contains k := by
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, Std.HashSet.mem_toList, Std.HashSet.mem_iff_contains]
+  rw [hMem]
+
+private theorem forall₂_append {α β : Type} {R : α → β → Prop}
+    {xs₁ xs₂ : List α} {ys₁ ys₂ : List β}
+    (h₁ : List.Forall₂ R xs₁ ys₁) (h₂ : List.Forall₂ R xs₂ ys₂) :
+    List.Forall₂ R (xs₁ ++ xs₂) (ys₁ ++ ys₂) := by
+  induction h₁ with
+  | nil => exact h₂
+  | cons hab _ ih => exact .cons hab ih
+
+private theorem setRel_intersect {a₁ a₂ b₁ b₂ : Std.HashSet Name}
+    (ha : SetRel a₁ a₂) (hb : SetRel b₁ b₂) :
+    SetRel (intersectFVars a₁ b₁) (intersectFVars a₂ b₂) := by
+  intro v
+  rw [intersectFVars_contains, intersectFVars_contains, ha v, hb v]
+
+private theorem optSetRel_merge {o₁ o₂ : Option (Std.HashSet Name)} {s₁ s₂ : Std.HashSet Name}
+    (ho : OptSetRel o₁ o₂) (hs : SetRel s₁ s₂) :
+    OptSetRel (mergeAssigned o₁ s₁) (mergeAssigned o₂ s₂) := by
+  cases o₁ <;> cases o₂
+  · exact hs
+  · cases ho
+  · cases ho
+  · exact setRel_intersect ho hs
+
+private theorem forall₂_filter {α : Type} {R : α → α → Prop} {p₁ p₂ : α → Bool}
+    {xs ys : List α} (h : List.Forall₂ R xs ys) (hp : ∀ x y, R x y → p₁ x = p₂ y) :
+    List.Forall₂ R (xs.filter p₁) (ys.filter p₂) := by
+  induction h with
+  | nil => exact .nil
+  | cons hab _ ih =>
+    simp only [List.filter_cons, hp _ _ hab]
+    split
+    · exact .cons hab ih
+    · exact ih
+
+private theorem foldl_mergeAssigned_rel
+    {xs ys : List (FVarId × Std.HashSet Name)}
+    (h : List.Forall₂ (fun a b => a.1 = b.1 ∧ SetRel a.2 b.2) xs ys)
+    {o₁ o₂ : Option (Std.HashSet Name)} (ho : OptSetRel o₁ o₂) :
+    OptSetRel
+      (xs.foldl (fun ft (_, ba) => mergeAssigned ft ba) o₁)
+      (ys.foldl (fun ft (_, ba) => mergeAssigned ft ba) o₂) := by
+  induction h generalizing o₁ o₂ with
+  | nil => exact ho
+  | cons hab _ ih => exact ih (optSetRel_merge ho hab.2)
+
 mutual
 private theorem analyzeInstruction_ren (ρ : Name → Name)
-    (localNames assigned needs : Std.HashSet Name) (i : Instruction) :
-    analyzeInstruction localNames assigned needs (renInstr ρ i) =
-      analyzeInstruction localNames assigned needs i := by
+    {localNames₁ localNames₂ assigned₁ assigned₂ needs₁ needs₂ : Std.HashSet Name}
+    (hLoc : SetRel localNames₁ localNames₂)
+    (hAss : SetRel assigned₁ assigned₂)
+    (hNeed : SetRel needs₁ needs₂)
+    (i : Instruction) :
+    FlowRel
+      (analyzeInstruction localNames₁ assigned₁ needs₁ (renInstr ρ i))
+      (analyzeInstruction localNames₂ assigned₂ needs₂ i) := by
   cases i with
+  | localGet v | localGetObject v =>
+    simp only [renInstr, analyzeInstruction, isFunctionLocal, containsFVar, hLoc v, hAss v]
+    by_cases hC : (localNames₂.contains v.name && !assigned₂.contains v.name) = true
+    · simp only [hC, ↓reduceIte]
+      exact ⟨hAss, .nil, setRel_insert hNeed v⟩
+    · simp only [hC]
+      exact ⟨hAss, .nil, hNeed⟩
+  | localSet v =>
+    simp only [renInstr, analyzeInstruction, isFunctionLocal, hLoc v]
+    by_cases hC : localNames₂.contains v.name = true
+    · simp only [hC, ↓reduceIte]
+      exact ⟨setRel_insert hAss v, .nil, hNeed⟩
+    · simp only [hC]
+      exact ⟨hAss, .nil, hNeed⟩
   | block l b =>
     simp only [renInstr, analyzeInstruction]
-    rw [analyzeInstructions_ren ρ localNames assigned needs b]
+    have hb := analyzeInstructions_ren ρ hLoc hAss hNeed b
+    refine ⟨?_, ?_, hb.2.2⟩
+    · exact foldl_mergeAssigned_rel
+        (forall₂_filter hb.2.1 (fun x y hxy => by rw [hxy.1])) hb.1
+    · exact forall₂_filter hb.2.1 (fun x y hxy => by rw [hxy.1])
   | loop l b =>
     simp only [renInstr, analyzeInstruction]
-    rw [analyzeInstructions_ren ρ localNames assigned needs b]
+    have hb := analyzeInstructions_ren ρ hLoc hAss hNeed b
+    exact ⟨hb.1, forall₂_filter hb.2.1 (fun x y hxy => by rw [hxy.1]), hb.2.2⟩
   | ifElse a b =>
     simp only [renInstr, analyzeInstruction]
-    rw [analyzeInstructions_ren ρ localNames assigned needs a]
-    rw [analyzeInstructions_ren ρ localNames assigned _ b]
+    have ha := analyzeInstructions_ren ρ hLoc hAss hNeed a
+    have hb := analyzeInstructions_ren ρ hLoc hAss ha.2.2 b
+    refine ⟨?_, forall₂_append ha.2.1 hb.2.1, hb.2.2⟩
+    cases h1 : AssignmentFlow.fallthrough (analyzeInstructions localNames₁ assigned₁ needs₁ (renCode ρ a)) <;>
+      cases h2 : AssignmentFlow.fallthrough (analyzeInstructions localNames₂ assigned₂ needs₂ a) <;>
+      cases h3 : AssignmentFlow.fallthrough (analyzeInstructions localNames₁ assigned₁ (AssignmentFlow.needsInitialization (analyzeInstructions localNames₁ assigned₁ needs₁ (renCode ρ a))) (renCode ρ b)) <;>
+      cases h4 : AssignmentFlow.fallthrough (analyzeInstructions localNames₂ assigned₂ (AssignmentFlow.needsInitialization (analyzeInstructions localNames₂ assigned₂ needs₂ a)) b)
+    all_goals have ha1 := ha.1; have hb1 := hb.1; rw [h1, h2] at ha1; rw [h3, h4] at hb1; dsimp only [OptSetRel] at ha1 hb1
+    all_goals first | exact trivial | exact ha1 | exact hb1 | exact setRel_intersect ha1 hb1
+  | br l =>
+    simp only [renInstr, analyzeInstruction]
+    exact ⟨trivial, .cons ⟨rfl, hAss⟩ .nil, hNeed⟩
+  | ret | unreachable =>
+    simp only [renInstr, analyzeInstruction]
+    exact ⟨trivial, .nil, hNeed⟩
   | call t =>
     simp only [renInstr, analyzeInstruction]
-  | _ => rfl
+    exact ⟨hAss, .nil, hNeed⟩
+  | _ =>
+    simp only [renInstr, analyzeInstruction]
+    exact ⟨hAss, .nil, hNeed⟩
 termination_by sizeOf i
 decreasing_by all_goals first | (simp_wf; done) | (simp_wf; omega)
 
 private theorem analyzeInstructions_ren (ρ : Name → Name)
-    (localNames assigned needs : Std.HashSet Name) (body : List Instruction) :
-    analyzeInstructions localNames assigned needs (renCode ρ body) =
-      analyzeInstructions localNames assigned needs body := by
+    {localNames₁ localNames₂ assigned₁ assigned₂ needs₁ needs₂ : Std.HashSet Name}
+    (hLoc : SetRel localNames₁ localNames₂)
+    (hAss : SetRel assigned₁ assigned₂)
+    (hNeed : SetRel needs₁ needs₂)
+    (body : List Instruction) :
+    FlowRel
+      (analyzeInstructions localNames₁ assigned₁ needs₁ (renCode ρ body))
+      (analyzeInstructions localNames₂ assigned₂ needs₂ body) := by
   cases body with
-  | nil => rw [renCode_nil]
+  | nil =>
+    rw [renCode_nil]
+    simp only [analyzeInstructions]
+    exact ⟨hAss, .nil, hNeed⟩
   | cons i rest =>
     rw [renCode_cons]
     simp only [analyzeInstructions]
-    rw [analyzeInstruction_ren ρ localNames assigned needs i]
-    cases AssignmentFlow.fallthrough (analyzeInstruction localNames assigned needs i) with
-    | none => rfl
-    | some assigned' =>
-      dsimp only
-      rw [analyzeInstructions_ren ρ localNames assigned' _ rest]
+    have hi := analyzeInstruction_ren ρ hLoc hAss hNeed i
+    cases h1 : AssignmentFlow.fallthrough (analyzeInstruction localNames₁ assigned₁ needs₁ (renInstr ρ i)) with
+    | none =>
+      cases h2 : AssignmentFlow.fallthrough (analyzeInstruction localNames₂ assigned₂ needs₂ i) with
+      | none => exact hi
+      | some a2 => have := hi.1; rw [h1, h2] at this; cases this
+    | some a1 =>
+      cases h2 : AssignmentFlow.fallthrough (analyzeInstruction localNames₂ assigned₂ needs₂ i) with
+      | none => have := hi.1; rw [h1, h2] at this; cases this
+      | some a2 =>
+        have hAss' : SetRel a1 a2 := by have := hi.1; rw [h1, h2] at this; exact this
+        have hr := analyzeInstructions_ren ρ hLoc hAss' hi.2.2 rest
+        exact ⟨hr.1, forall₂_append hi.2.1 hr.2.1, hr.2.2⟩
 termination_by sizeOf body
 decreasing_by all_goals first | (simp_wf; done) | (simp_wf; omega)
 end
 
+private theorem functionLocalNames_ren (ρ : Name → Name) (f : Function) :
+    SetRel (functionLocalNames (renFun ρ f)) (functionLocalNames f) := by
+  have go : ∀ (xs : List (FVarId × AbiKind)) (s₁ s₂ : Std.HashSet Name),
+      SetRel s₁ s₂ →
+      SetRel
+        ((xs.map renLocalBind).foldl (fun names (fv, _) => names.insert fv.name) s₁)
+        (xs.foldl (fun names (fv, _) => names.insert fv.name) s₂) := by
+    intro xs
+    induction xs with
+    | nil => intro _ _ h; exact h
+    | cons p rest ih =>
+      intro s₁ s₂ h
+      simp only [List.map_cons, List.foldl_cons, renLocalBind]
+      exact ih _ _ (setRel_insert h p.1)
+  unfold functionLocalNames
+  simp only [renFun, ← Array.foldl_toList, Array.toList_map]
+  exact go f.locals.toList _ _ (setRel_empty _ _)
+
 private theorem functionBodyFallsThrough_ren (ρ : Name → Name) (f : Function) :
     functionBodyFallsThrough (renFun ρ f) = functionBodyFallsThrough f := by
-  unfold functionBodyFallsThrough functionLocalNames
-  simp only [renFun]
-  rw [analyzeInstructions_ren]
+  unfold functionBodyFallsThrough
+  have hFlow := analyzeInstructions_ren ρ (functionLocalNames_ren ρ f)
+    (setRel_empty (renFun ρ f).locals.size f.locals.size)
+    (setRel_empty (renFun ρ f).locals.size f.locals.size) f.body
+  have h1 := hFlow.1
+  change (AssignmentFlow.fallthrough (analyzeInstructions (functionLocalNames (renFun ρ f))
+      (Std.HashSet.emptyWithCapacity (renFun ρ f).locals.size)
+      (Std.HashSet.emptyWithCapacity (renFun ρ f).locals.size) (renCode ρ f.body))).isSome =
+    (AssignmentFlow.fallthrough (analyzeInstructions (functionLocalNames f)
+      (Std.HashSet.emptyWithCapacity f.locals.size)
+      (Std.HashSet.emptyWithCapacity f.locals.size) f.body)).isSome
+  cases hf1 : AssignmentFlow.fallthrough (analyzeInstructions (functionLocalNames (renFun ρ f))
+      (Std.HashSet.emptyWithCapacity (renFun ρ f).locals.size)
+      (Std.HashSet.emptyWithCapacity (renFun ρ f).locals.size) (renCode ρ f.body)) <;>
+    cases hf2 : AssignmentFlow.fallthrough (analyzeInstructions (functionLocalNames f)
+      (Std.HashSet.emptyWithCapacity f.locals.size)
+      (Std.HashSet.emptyWithCapacity f.locals.size) f.body)
+  · rfl
+  · rw [hf1, hf2] at h1; cases h1
+  · rw [hf1, hf2] at h1; cases h1
+  · rfl
+
+private theorem localsNeedingInitialization_ren (ρ : Name → Name) (f : Function) :
+    SetRel (localsNeedingInitialization (renFun ρ f)) (localsNeedingInitialization f) := by
+  unfold localsNeedingInitialization
+  exact (analyzeInstructions_ren ρ (functionLocalNames_ren ρ f)
+    (setRel_empty (renFun ρ f).locals.size f.locals.size)
+    (setRel_empty (renFun ρ f).locals.size f.locals.size) f.body).2.2
+
+private theorem renCode_append (ρ : Name → Name) (a b : List Instruction) :
+    renCode ρ (a ++ b) = renCode ρ a ++ renCode ρ b := by
+  induction a with
+  | nil => simp [renCode_nil]
+  | cons i rest ih => simp [renCode_cons, ih]
+
+private theorem renCode_tcZeroValue (ρ : Name → Name) (k : AbiKind) :
+    renCode ρ (tcZeroValue k) = tcZeroValue k := by
+  rw [tcZeroValue_def]
+  cases k <;> simp [renCode_cons, renCode_nil, renInstr]
 
 private theorem localInitializations_ren (ρ : Name → Name) (f : Function) :
-    localInitializations (renFun ρ f) = localInitializations f := by
-  have hNeed : localsNeedingInitialization (renFun ρ f) = localsNeedingInitialization f := by
-    unfold localsNeedingInitialization functionLocalNames
-    simp only [renFun]
-    rw [analyzeInstructions_ren]
+    localInitializations (renFun ρ f) = renCode ρ (localInitializations f) := by
+  have hNeed := localsNeedingInitialization_ren ρ f
+  have hGo : ∀ (ls : List (FVarId × AbiKind)),
+      (ls.map renLocalBind).flatMap (fun (fv, k) =>
+        if containsFVar (localsNeedingInitialization (renFun ρ f)) fv then
+          tcZeroValue k ++ [.localSet fv]
+        else []) =
+      renCode ρ (ls.flatMap fun (fv, k) =>
+        if containsFVar (localsNeedingInitialization f) fv then
+          tcZeroValue k ++ [.localSet fv]
+        else []) := by
+    intro ls
+    induction ls with
+    | nil => simp [renCode_nil]
+    | cons p rest ih =>
+      simp only [List.map_cons, List.flatMap_cons, renLocalBind]
+      rw [renCode_append, ← ih]
+      congr 1
+      have hC : containsFVar (localsNeedingInitialization (renFun ρ f)) (binaryLocalName p.1) =
+          containsFVar (localsNeedingInitialization f) p.1 := hNeed p.1
+      rw [hC]
+      cases containsFVar (localsNeedingInitialization f) p.1 with
+      | false => simp [renCode_nil]
+      | true => simp [renCode_append, renCode_cons, renCode_nil, renCode_tcZeroValue, renInstr]
   unfold localInitializations
-  rw [hNeed]
-  rfl
+  have hLocs : (renFun ρ f).locals.toList = f.locals.toList.map renLocalBind := by
+    simp [renFun, Array.toList_map]
+  rw [hLocs]
+  exact hGo f.locals.toList
 
 private theorem parameterAssignments_ren (ρ : Name → Name) (f : Function) :
-    parameterAssignments (renFun ρ f) = parameterAssignments f := rfl
+    parameterAssignments (renFun ρ f) = renCode ρ (parameterAssignments f) := by
+  unfold parameterAssignments
+  simp only [renFun, Array.toList_map, ← List.map_reverse]
+  generalize f.params.toList.reverse = ps
+  induction ps with
+  | nil => simp [renCode_nil]
+  | cons p rest ih =>
+    simp only [List.map_cons, renCode_cons, renInstr, renLocalBind, ih]
 
 private theorem boundLabels_ren (ρ : Name → Name) (body : List Instruction) :
     boundLabels (renCode ρ body) = boundLabels body := by
@@ -717,15 +961,15 @@ private theorem renInstr_eq_ret {ρ : Name → Name} {i : Instruction} (h : renI
   all_goals cases h
 
 private theorem renInstr_eq_localSet {ρ : Name → Name} {i : Instruction} {v : FVarId}
-    (h : renInstr ρ i = .localSet v) : i = .localSet v := by
+    (h : renInstr ρ i = .localSet v) : ∃ v0, i = .localSet v0 ∧ binaryLocalName v0 = v := by
   cases i <;> simp only [renInstr] at h
-  case localSet v0 => cases h; rfl
+  case localSet v0 => cases h; exact ⟨v0, rfl, rfl⟩
   all_goals cases h
 
 private theorem renInstr_eq_localGet {ρ : Name → Name} {i : Instruction} {v : FVarId}
-    (h : renInstr ρ i = .localGet v) : i = .localGet v := by
+    (h : renInstr ρ i = .localGet v) : ∃ v0, i = .localGet v0 ∧ binaryLocalName v0 = v := by
   cases i <;> simp only [renInstr] at h
-  case localGet v0 => cases h; rfl
+  case localGet v0 => cases h; exact ⟨v0, rfl, rfl⟩
   all_goals cases h
 
 private theorem renCode_eq_nil_iff {ρ : Name → Name} {xs : List Instruction} :
@@ -755,7 +999,8 @@ private theorem renCode_eq_pair_call_ret {ρ : Name → Name} {xs : List Instruc
 private theorem renCode_eq_quad_call_ret {ρ : Name → Name} {xs : List Instruction}
     {c : Name} {r1 r2 : FVarId}
     (h : renCode ρ xs = [.call (.declaration c), .localSet r1, .localGet r2, .ret]) :
-    ∃ c0, xs = [.call (.declaration c0), .localSet r1, .localGet r2, .ret] ∧ ρ c0 = c := by
+    ∃ c0 v1 v2, xs = [.call (.declaration c0), .localSet v1, .localGet v2, .ret] ∧
+      ρ c0 = c ∧ binaryLocalName v1 = r1 ∧ binaryLocalName v2 = r2 := by
   cases xs with
   | nil => rw [renCode_nil] at h; cases h
   | cons i rest =>
@@ -767,13 +1012,13 @@ private theorem renCode_eq_quad_call_ret {ρ : Name → Name} {xs : List Instruc
     | cons j rest2 =>
       rw [renCode_cons] at h2
       injection h2 with h3 h4
-      obtain rfl := renInstr_eq_localSet h3
+      obtain ⟨v1, rfl, rfl⟩ := renInstr_eq_localSet h3
       cases rest2 with
       | nil => rw [renCode_nil] at h4; cases h4
       | cons k rest3 =>
         rw [renCode_cons] at h4
         injection h4 with h5 h6
-        obtain rfl := renInstr_eq_localGet h5
+        obtain ⟨v2, rfl, rfl⟩ := renInstr_eq_localGet h5
         cases rest3 with
         | nil => rw [renCode_nil] at h6; cases h6
         | cons l rest4 =>
@@ -781,7 +1026,7 @@ private theorem renCode_eq_quad_call_ret {ρ : Name → Name} {xs : List Instruc
           injection h6 with h7 h8
           obtain rfl := renInstr_eq_ret h7
           obtain rfl := renCode_eq_nil_iff.mp h8
-          exact ⟨c0, rfl, rfl⟩
+          exact ⟨c0, v1, v2, rfl, rfl, rfl, rfl⟩
 
 private def SelfInj (ρ : Name → Name) (fnName : Name) (body : List Instruction) : Prop :=
   ∀ n, CallTarget.declaration n ∈ callees body → (ρ n == ρ fnName) = (n == fnName)
@@ -857,7 +1102,8 @@ private theorem containsDirectSelfTailCall_ren {ρ : Name → Name} {f : Functio
       · obtain ⟨c, r1, r2, hC⟩ := hP2
         rw [hC, renCode_cons, renCode_cons, renCode_cons, renCode_cons, renCode_nil]
         have hInj := inj c (by rw [hC]; simp [callees])
-        simp [renInstr, renTarget, renFun, containsDirectSelfTailCall, hInj]
+        simp [renInstr, renTarget, renFun, containsDirectSelfTailCall, hInj, sameFVar,
+          binaryLocalName_name_beq]
       · have hNot1 : ∀ c, i :: rest ≠ [.call (.declaration c), .ret] := fun c h => hP1 ⟨c, h⟩
         have hNot2 : ∀ c r1 r2, i :: rest ≠ [.call (.declaration c), .localSet r1, .localGet r2, .ret] :=
           fun c r1 r2 h => hP2 ⟨c, r1, r2, h⟩
@@ -870,8 +1116,8 @@ private theorem containsDirectSelfTailCall_ren {ρ : Name → Name} {f : Functio
             [.call (.declaration c), .localSet r1, .localGet r2, .ret] := by
           intro c r1 r2 h
           rw [← renCode_cons] at h
-          obtain ⟨c0, h0, _⟩ := renCode_eq_quad_call_ret h
-          exact hNot2 c0 r1 r2 h0
+          obtain ⟨c0, v1, v2, h0, _⟩ := renCode_eq_quad_call_ret h
+          exact hNot2 c0 v1 v2 h0
         rw [renCode_cons,
             containsDirectSelfTailCall_cons_other _ _ _ hNotRen1 hNotRen2,
             containsDirectSelfTailCall_cons_other _ _ _ hNot1 hNot2]
@@ -901,60 +1147,105 @@ private theorem instructions_restart_eq {m m' : Mod} {f : Function} {ρ : Name �
         (restartInstructions (renFun ρ f) lbl₁) =
       FirTalos.instructions m f (labels ++ [some lbl₂])
         (restartInstructions f lbl₂) := by
+  have hFindMem : ∀ (xs : List (FVarId × AbiKind)) (p : FVarId × AbiKind),
+      p ∈ xs → ∃ idx, FirTalos.findFVar? xs p.1 = some idx := by
+    intro xs p hp
+    induction xs with
+    | nil => cases hp
+    | cons hd tl ih =>
+      simp only [FirTalos.findFVar?]
+      by_cases hEq : (hd.1.name == p.1.name) = true
+      · exact ⟨0, by simp [hEq]⟩
+      · rcases List.mem_cons.mp hp with rfl | hTl
+        · simp at hEq
+        · obtain ⟨idx, hIdx⟩ := ih hTl
+          exact ⟨idx + 1, by simp [hEq, hIdx]⟩
   have hNoCall : ∀ (ops : List Instruction),
       (∀ op ∈ ops, (∀ t, op ≠ .call t) ∧ (∀ l b, op ≠ .block l b) ∧
-        (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l)) →
-      FirTalos.instructions m' (renFun ρ f) (labels ++ [some lbl₁]) ops =
+        (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) ∧
+        (∀ v, (op = .localGet v ∨ op = .localGetObject v ∨ op = .localSet v) →
+          ∃ idx, FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v = some idx)) →
+      FirTalos.instructions m' (renFun ρ f) (labels ++ [some lbl₁]) (renCode ρ ops) =
         FirTalos.instructions m f (labels ++ [some lbl₂]) ops := by
     intro ops
+    have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+        (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+      simp only [renFun, Array.toList_map, List.map_append]; rfl
     induction ops with
-    | nil => intro _; simp [FirTalos.instructions]
+    | nil => intro _; simp [renCode_nil, FirTalos.instructions]
     | cons op rest ih =>
       intro hAll
       have hOp := hAll op List.mem_cons_self
-      have hOne : FirTalos.instruction m' (renFun ρ f) (labels ++ [some lbl₁]) op =
+      have hOne : FirTalos.instruction m' (renFun ρ f) (labels ++ [some lbl₁]) (renInstr ρ op) =
           FirTalos.instruction m f (labels ++ [some lbl₂]) op := by
         cases op with
         | call t => exact absurd rfl (hOp.1 t)
         | block l b => exact absurd rfl (hOp.2.1 l b)
         | loop l b => exact absurd rfl (hOp.2.2.1 l b)
         | ifElse a b => exact absurd rfl (hOp.2.2.2.1 a b)
-        | br l => exact absurd rfl (hOp.2.2.2.2 l)
-        | localGet _ | localGetObject _ | localSet _ =>
-          simp only [FirTalos.instruction, renFun]
-        | _ => simp only [FirTalos.instruction]
-      simp only [FirTalos.instructions, hOne, ih (fun x hx => hAll x (List.mem_cons_of_mem _ hx))]
+        | br l => exact absurd rfl (hOp.2.2.2.2.1 l)
+        | localGet v =>
+          obtain ⟨idx, hIdx⟩ := hOp.2.2.2.2.2 v (Or.inl rfl)
+          simp only [renInstr, FirTalos.instruction, hLoc, findFVar?_ren, hIdx]
+        | localGetObject v =>
+          obtain ⟨idx, hIdx⟩ := hOp.2.2.2.2.2 v (Or.inr (Or.inl rfl))
+          simp only [renInstr, FirTalos.instruction, hLoc, findFVar?_ren, hIdx]
+        | localSet v =>
+          obtain ⟨idx, hIdx⟩ := hOp.2.2.2.2.2 v (Or.inr (Or.inr rfl))
+          simp only [renInstr, FirTalos.instruction, hLoc, findFVar?_ren, hIdx]
+        | _ => simp only [renInstr, FirTalos.instruction]
+      simp only [renCode_cons, FirTalos.instructions, hOne,
+        ih (fun x hx => hAll x (List.mem_cons_of_mem _ hx))]
   unfold restartInstructions
   rw [parameterAssignments_ren, localInitializations_ren,
     FirTalos.Correctness.instructions_append, FirTalos.Correctness.instructions_append,
     FirTalos.Correctness.instructions_append, FirTalos.Correctness.instructions_append]
   have hParamOps : ∀ op ∈ parameterAssignments f,
       (∀ t, op ≠ .call t) ∧ (∀ l b, op ≠ .block l b) ∧
-      (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) := by
+      (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) ∧
+      (∀ v, (op = .localGet v ∨ op = .localGetObject v ∨ op = .localSet v) →
+        ∃ idx, FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v = some idx) := by
     intro op hMem
     unfold parameterAssignments at hMem
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hMem
-    exact ⟨fun _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ => nofun⟩
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hMem
+    refine ⟨fun _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ => nofun,
+      fun v hv => ?_⟩
+    rcases hv with h | h | h
+    · cases h
+    · cases h
+    · injection h with hv'; subst hv'
+      exact hFindMem _ p (List.mem_append_left _ (List.mem_reverse.mp hp))
   have hZeroOps : ∀ (k : AbiKind) (op : Instruction), op ∈ tcZeroValue k →
       (∀ t, op ≠ .call t) ∧ (∀ l b, op ≠ .block l b) ∧
-      (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) := by
+      (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) ∧
+      (∀ v, (op = .localGet v ∨ op = .localGetObject v ∨ op = .localSet v) →
+        ∃ idx, FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v = some idx) := by
     intro k op hMem
     rw [tcZeroValue_def] at hMem
     cases k <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
     all_goals rcases hMem with rfl | rfl <;>
-      exact ⟨fun _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ => nofun⟩
+      exact ⟨fun _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ => nofun,
+        fun _ h => by rcases h with h | h | h <;> cases h⟩
   have hLocalOps : ∀ op ∈ localInitializations f,
       (∀ t, op ≠ .call t) ∧ (∀ l b, op ≠ .block l b) ∧
-      (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) := by
+      (∀ l b, op ≠ .loop l b) ∧ (∀ a b, op ≠ .ifElse a b) ∧ (∀ l, op ≠ .br l) ∧
+      (∀ v, (op = .localGet v ∨ op = .localGetObject v ∨ op = .localSet v) →
+        ∃ idx, FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v = some idx) := by
     intro op hMem
     unfold localInitializations at hMem
-    obtain ⟨⟨v, k⟩, _, hIn⟩ := List.mem_flatMap.mp hMem
+    obtain ⟨⟨v, k⟩, hvk, hIn⟩ := List.mem_flatMap.mp hMem
     dsimp only at hIn
     split at hIn
     · rcases List.mem_append.mp hIn with hZ | hSet
       · exact hZeroOps k op hZ
       · rw [List.mem_singleton.mp hSet]
-        exact ⟨fun _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ => nofun⟩
+        refine ⟨fun _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ _ => nofun, fun _ => nofun,
+          fun v' hv' => ?_⟩
+        rcases hv' with h | h | h
+        · cases h
+        · cases h
+        · injection h with hv0; subst hv0
+          exact hFindMem _ (v, k) (List.mem_append_right _ hvk)
     · cases hIn
   rw [hNoCall _ hParamOps, hNoCall _ hLocalOps]
   have hBr : FirTalos.instructions m' (renFun ρ f) (labels ++ [some lbl₁]) [.br lbl₁] =
@@ -1028,22 +1319,39 @@ private theorem instructions_rewrite_ren {m m' : Mod} {f : Function} {ρ : Name 
         rw [renCode_cons, renCode_cons, renCode_cons, renCode_cons, renCode_nil]
         change FirTalos.instructions m' (renFun ρ f) (labels ++ [some lbl₁])
             (rewriteInstructions (renFun ρ f) lbl₁ (restartInstructions (renFun ρ f) lbl₁)
-              [.call (.declaration (ρ c0)), .localSet r1, .localGet r2, .ret]).1 = _
+              [.call (.declaration (ρ c0)), .localSet (binaryLocalName r1),
+                .localGet (binaryLocalName r2), .ret]).1 = _
         rw [rewriteInstructions.eq_def, rewriteInstructions.eq_def]
         have hInj := inj c0 (by simp [callees])
+        have hSame : sameFVar (binaryLocalName r1) (binaryLocalName r2) = sameFVar r1 r2 :=
+          binaryLocalName_name_beq r1 r2
         dsimp only [renFun]
         by_cases hY : ((c0 == f.name && sameFVar r1 r2) && (f.results.size == 1)) = true
-        · have hY' : ((ρ c0 == ρ f.name && sameFVar r1 r2) && (f.results.size == 1)) = true := by
-            rw [hInj]; exact hY
+        · have hY' : ((ρ c0 == ρ f.name && sameFVar (binaryLocalName r1) (binaryLocalName r2)) &&
+              (f.results.size == 1)) = true := by
+            rw [hInj, hSame]; exact hY
           simp only [hY, hY', ↓reduceIte]
           exact instructions_restart_eq hFresh₁ hFresh₂
-        · have hN' : ¬ ((ρ c0 == ρ f.name && sameFVar r1 r2) && (f.results.size == 1)) = true := by
-            rw [hInj]; exact hY
+        · have hN' : ¬ ((ρ c0 == ρ f.name && sameFVar (binaryLocalName r1) (binaryLocalName r2)) &&
+              (f.results.size == 1)) = true := by
+            rw [hInj, hSame]; exact hY
           simp only [hY, hN']
-          obtain ⟨_, _, _, hCallI, _⟩ := DecrementPass.adapt_cons hOrig
+          obtain ⟨_, _, _, hCallI, hRest1⟩ := DecrementPass.adapt_cons hOrig
+          obtain ⟨_, _, _, hSetI, hRest2⟩ := DecrementPass.adapt_cons hRest1
+          obtain ⟨_, _, _, hGetI, _⟩ := DecrementPass.adapt_cons hRest2
           obtain ⟨k, hIdx, _⟩ := DecrementPass.adapt_call hCallI
           have hIdx' : callIndex? m' (.declaration (ρ c0)) = some k := hCall (.declaration c0) k hIdx
-          simp [FirTalos.instructions, FirTalos.instruction, hIdx, hIdx']
+          have hLoc : f.params.toList.map renLocalBind ++ f.locals.toList.map renLocalBind =
+              (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+            rw [← List.map_append]; rfl
+          cases hF1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) r1 with
+          | none => simp [FirTalos.instruction, hF1] at hSetI
+          | some idx1 =>
+            cases hF2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) r2 with
+            | none => simp [FirTalos.instruction, hF2] at hGetI
+            | some idx2 =>
+              simp [FirTalos.instructions, FirTalos.instruction, hIdx, hIdx', hF1, hF2]
+              rw [hLoc, findFVar?_ren, findFVar?_ren, hF1, hF2]; rfl
       · have hNot1 : ∀ c, i :: rest ≠ [.call (.declaration c), .ret] := fun c h => hP1 ⟨c, h⟩
         have hNot2 : ∀ c r1 r2, i :: rest ≠ [.call (.declaration c), .localSet r1, .localGet r2, .ret] :=
           fun c r1 r2 h => hP2 ⟨c, r1, r2, h⟩
@@ -1053,7 +1361,7 @@ private theorem instructions_rewrite_ren {m m' : Mod} {f : Function} {ρ : Name 
         have hNotRen2 : ∀ c r1 r2, renInstr ρ i :: renCode ρ rest ≠
             [.call (.declaration c), .localSet r1, .localGet r2, .ret] := by
           intro c r1 r2 h; rw [← renCode_cons] at h
-          obtain ⟨c0, h0, _⟩ := renCode_eq_quad_call_ret h; exact hNot2 c0 r1 r2 h0
+          obtain ⟨c0, v1, v2, h0, _⟩ := renCode_eq_quad_call_ret h; exact hNot2 c0 v1 v2 h0
         rw [renCode_cons,
             rewriteInstructions_cons_other _ _ _ _ _ hNotRen1 hNotRen2,
             rewriteInstructions_cons_other _ _ _ _ _ hNot1 hNot2]
@@ -1149,8 +1457,30 @@ private theorem instructions_rewrite_ren {m m' : Mod} {f : Function} {ρ : Name 
             obtain ⟨d, hFind, _⟩ := DecrementPass.adapt_br hOrigI
             simp only [renInstr, rewriteInstruction, FirTalos.instruction,
               findLabel?_append_of_some hFind]
-          | localGet _ | localGetObject _ | localSet _ =>
-            simp only [renInstr, rewriteInstruction, FirTalos.instruction, renFun]
+          | localGet v =>
+            have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+                (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+              simp only [renFun, Array.toList_map, List.map_append]; rfl
+            cases hF : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v with
+            | none => simp [FirTalos.instruction, hF] at hOrigI
+            | some idx =>
+              simp only [renInstr, rewriteInstruction, FirTalos.instruction, hLoc, findFVar?_ren, hF]
+          | localGetObject v =>
+            have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+                (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+              simp only [renFun, Array.toList_map, List.map_append]; rfl
+            cases hF : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v with
+            | none => simp [FirTalos.instruction, hF] at hOrigI
+            | some idx =>
+              simp only [renInstr, rewriteInstruction, FirTalos.instruction, hLoc, findFVar?_ren, hF]
+          | localSet v =>
+            have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+                (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+              simp only [renFun, Array.toList_map, List.map_append]; rfl
+            cases hF : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v with
+            | none => simp [FirTalos.instruction, hF] at hOrigI
+            | some idx =>
+              simp only [renInstr, rewriteInstruction, FirTalos.instruction, hLoc, findFVar?_ren, hF]
           | _ =>
             simp only [renInstr, rewriteInstruction, FirTalos.instruction]
         simp only [FirTalos.instructions, hOne, hRecRest]
@@ -1283,15 +1613,19 @@ private theorem flows_rewrite_fst_eq {m : Mod} {ρ : Name → Name} {f : Functio
         dsimp only [renInstr, renTarget]
         rw [rewriteInstructions.eq_def, rewriteInstructions.eq_def]
         have hInj := inj c0 (by simp [callees])
+        have hSame : sameFVar (binaryLocalName r1) (binaryLocalName r2) = sameFVar r1 r2 :=
+          binaryLocalName_name_beq r1 r2
         dsimp only [renFun]
         by_cases hY : ((c0 == f.name && sameFVar r1 r2) && (f.results.size == 1)) = true
-        · have hY' : ((ρ c0 == ρ f.name && sameFVar r1 r2) && (f.results.size == 1)) = true := by
-            rw [hInj]; exact hY
+        · have hY' : ((ρ c0 == ρ f.name && sameFVar (binaryLocalName r1) (binaryLocalName r2)) &&
+              (f.results.size == 1)) = true := by
+            rw [hInj, hSame]; exact hY
           simp only [hY, hY', ↓reduceIte]
           exact ⟨by rw [flows_restart_fst, flows_restart_fst],
             by rw [hRestartFilter, hRestartFilter]⟩
-        · have hN' : ¬ ((ρ c0 == ρ f.name && sameFVar r1 r2) && (f.results.size == 1)) = true := by
-            rw [hInj]; exact hY
+        · have hN' : ¬ ((ρ c0 == ρ f.name && sameFVar (binaryLocalName r1) (binaryLocalName r2)) &&
+              (f.results.size == 1)) = true := by
+            rw [hInj, hSame]; exact hY
           simp only [hY, hN']
           simp [Linker.flows, Linker.flowsOne]
       · have hNot1 : ∀ c, i :: rest ≠ [.call (.declaration c), .ret] := fun c h => hP1 ⟨c, h⟩
@@ -1303,7 +1637,7 @@ private theorem flows_rewrite_fst_eq {m : Mod} {ρ : Name → Name} {f : Functio
         have hNotRen2 : ∀ c r1 r2, renInstr ρ i :: renCode ρ rest ≠
             [.call (.declaration c), .localSet r1, .localGet r2, .ret] := by
           intro c r1 r2 h; rw [← renCode_cons] at h
-          obtain ⟨c0, h0, _⟩ := renCode_eq_quad_call_ret h; exact hNot2 c0 r1 r2 h0
+          obtain ⟨c0, v1, v2, h0, _⟩ := renCode_eq_quad_call_ret h; exact hNot2 c0 v1 v2 h0
         rw [renCode_cons,
             rewriteInstructions_cons_other _ _ _ _ _ hNotRen1 hNotRen2,
             rewriteInstructions_cons_other _ _ _ _ _ hNot1 hNot2]
@@ -2148,7 +2482,7 @@ private theorem requested_entry_at {program : ImpureProgram} {entries : Array Na
     (member : entry ∈ entries)
     (beforeRows : Linker.Rows before hosted.adapted.wasmModule)
     (hBeforeAt : ∃ f, before.functions[srcIdx]? = some f ∧
-      f.name = binaryName entry ∧ f.params = symFn.params ∧ f.results = symFn.results)
+      f.name = binaryName entry ∧ f.params.map Prod.snd = symFn.params.map Prod.snd ∧ f.results = symFn.results)
     (hHostedAt : ∃ f, hosted.symbolic.functions[srcIdx]? = some f ∧
       f.params = symFn.params ∧ f.results = symFn.results)
     (binary : typedExportLookup art.bytes (binaryName entry) = some (exp, binaryAbi)) :
@@ -2441,10 +2775,14 @@ theorem rows_postFront_of_src
           rw [hInstBody, hTermEq]
           have hHdr1 := TailCall.rewriteFunction_preservesHeader f
           have hHdr2 := TailCall.rewriteFunction_preservesHeader (renFun ρ f)
-          have hP : (TailCall.rewriteFunction (renFun ρ f)).1.params = (TailCall.rewriteFunction f).1.params := by
-            rw [hHdr2.2.1, hHdr1.2.1]; rfl
-          have hL : (TailCall.rewriteFunction (renFun ρ f)).1.locals = (TailCall.rewriteFunction f).1.locals := by
-            rw [hHdr2.2.2.2, hHdr1.2.2.2]; rfl
+          have hP : (TailCall.rewriteFunction (renFun ρ f)).1.params.toList.map (fun e => FirTalos.abiKind e.2) =
+              (TailCall.rewriteFunction f).1.params.toList.map (fun e => FirTalos.abiKind e.2) := by
+            rw [hHdr2.2.1, hHdr1.2.1]
+            simp [renFun, renLocalBind, Array.toList_map, List.map_map, Function.comp_def]
+          have hL : (TailCall.rewriteFunction (renFun ρ f)).1.locals.toList.map (fun e => FirTalos.abiKind e.2) =
+              (TailCall.rewriteFunction f).1.locals.toList.map (fun e => FirTalos.abiKind e.2) := by
+            rw [hHdr2.2.2.2, hHdr1.2.2.2]
+            simp [renFun, renLocalBind, Array.toList_map, List.map_map, Function.comp_def]
           have hR : (TailCall.rewriteFunction (renFun ρ f)).1.results = (TailCall.rewriteFunction f).1.results := by
             rw [hHdr2.2.2.1, hHdr1.2.2.1]; rfl
           rw [hP, hL, hR]
@@ -2663,16 +3001,20 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
       change (srcBase.functions.map fun f => (TailCall.rewriteFunction f).1)[h.exportSymbol.sourceIndex]? = _
       rw [Array.getElem?_map, hAtBaseFn]; rfl
   have hAtS₁ : ∃ g₁, s₁.functions[h.exportSymbol.sourceIndex]? = some g₁ ∧
-      g₁.name = binaryName entry ∧ g₁.params = h.exportSymbol.symbolicFunction.params ∧
+      g₁.name = binaryName entry ∧
+      g₁.params.map Prod.snd = h.exportSymbol.symbolicFunction.params.map Prod.snd ∧
       g₁.results = h.exportSymbol.symbolicFunction.results := by
     have hRefEntry : BinaryNames.reference art.source entry = binaryName entry := by
       apply Renaming.reference_defined
       exact List.mem_map.mpr ⟨h.exportSymbol.symbolicFunction,
         by simpa using Array.mem_of_getElem? atSrcH, hNameH⟩
+    have hRenParams : (renFun (BinaryNames.reference art.source) fBase).params.map Prod.snd =
+        h.exportSymbol.symbolicFunction.params.map Prod.snd := by
+      simp [renFun, renLocalBind, Array.map_map, Function.comp_def, hParamsBase]
     rw [hS₁Eq]
     cases rewritten with
     | false =>
-      refine ⟨renFun (BinaryNames.reference art.source) fBase, ?_, ?_, hParamsBase, hResultsBase⟩
+      refine ⟨renFun (BinaryNames.reference art.source) fBase, ?_, ?_, hRenParams, hResultsBase⟩
       · change (renMod srcBase (BinaryNames.reference art.source)).functions[h.exportSymbol.sourceIndex]? = _
         rw [renMod_eq]; dsimp only
         rw [Array.getElem?_map, hAtBaseFn]; rfl
@@ -2680,7 +3022,7 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
     | true =>
       have hHdr := TailCall.rewriteFunction_preservesHeader (renFun (BinaryNames.reference art.source) fBase)
       refine ⟨(TailCall.rewriteFunction (renFun (BinaryNames.reference art.source) fBase)).1, ?_, ?_,
-        hHdr.2.1.trans hParamsBase, hHdr.2.2.1.trans hResultsBase⟩
+        by rw [hHdr.2.1]; exact hRenParams, hHdr.2.2.1.trans hResultsBase⟩
       · change ((renMod srcBase (BinaryNames.reference art.source)).functions.map
           fun f => (TailCall.rewriteFunction f).1)[h.exportSymbol.sourceIndex]? = _
         rw [renMod_eq]; dsimp only

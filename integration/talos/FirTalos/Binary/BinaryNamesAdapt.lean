@@ -263,7 +263,8 @@ theorem callees_ren (c : Code) : callees (renCode ρ c) = (callees c).map (renTa
     rw [renCode_cons]
     have ih := callees_ren c
     by_cases h : flat i = true
-    · rw [renInstr_flat h, callees_flat h, callees_flat h, ih]
+    · have h' : flat (renInstr ρ i) = true := by cases i <;> first | rfl | cases h
+      rw [callees_flat h', callees_flat h, ih]
     cases i with
     | call t => rw [renInstr, callees, callees, ih]; rfl
     | block l b | loop l b => rw [renInstr, callees, callees, ih, callees_ren b, List.map_append]

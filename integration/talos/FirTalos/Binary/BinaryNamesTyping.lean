@@ -21,8 +21,14 @@ theorem Alike.nest {c d : CheckContext} (L : Alike ρ T c d) (x : LabelTarget) :
     Alike ρ T { c with labels := x :: c.labels } { d with labels := x :: d.labels } :=
   ⟨L.calls, L.globals, L.memory, L.locals, by simp only [L.labels], L.results⟩
 
-theorem renInstr_flat {i : Instr} (h : flat i = true) : renInstr ρ i = i := by
-  cases i <;> first | rfl | cases h
+theorem findFVar?_ren {α : Type} (xs : List (FVarId × α)) (v : FVarId) :
+    FirTalos.findFVar? (xs.map fun p => (binaryLocalName p.1, p.2)) (binaryLocalName v) =
+      FirTalos.findFVar? xs v := by
+  induction xs with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.map_cons, FirTalos.findFVar?, binaryLocalName_name_beq]
+    split <;> simp [ih]
 
 theorem callees_flat {i : Instr} (h : flat i = true) (c : Code) : callees (i :: c) = callees c := by
   cases i <;> first | (rw [callees.eq_def]; done) | cases h
@@ -35,7 +41,7 @@ theorem check_opt {c d : CheckContext} (L : Alike ρ T c d) (s : Option OperandS
   | cons i rest =>
     have one : (checkInstruction d s (renInstr ρ i)).toOption = (checkInstruction c s i).toOption := by
       by_cases f : flat i = true
-      · rw [renInstr_flat f]; exact flat_opt L s i f
+      · exact flat_opt L s i f
       cases i with
       | call t =>
         have sig := L.calls t (h t (by rw [callees]; exact List.mem_cons_self))
@@ -139,8 +145,46 @@ theorem instructions_ren {m : Mod} (A : Apart m ρ) {f : Fir.Wasm.Function} {L :
     have ih := instructions_ren A more
     have one' : FirTalos.instruction (renMod m ρ) (renFun ρ f) L (renInstr ρ i) = .ok j := by
       by_cases h : flat i = true
-      · rw [renInstr_flat h, ← one]
-        cases i <;> first | (simp only [FirTalos.instruction, renFun]; done) | cases h
+      · cases i with
+        | localGet v =>
+          rw [renInstr, FirTalos.instruction]
+          rw [FirTalos.instruction] at one
+          have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+              (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+            simp only [renFun, Array.toList_map, List.map_append]; rfl
+          dsimp only at one ⊢
+          rw [hLoc, findFVar?_ren]
+          cases hF : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v with
+          | none => simp [hF] at one
+          | some idx => simp [hF] at one ⊢; exact one
+        | localGetObject v =>
+          rw [renInstr, FirTalos.instruction]
+          rw [FirTalos.instruction] at one
+          have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+              (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+            simp only [renFun, Array.toList_map, List.map_append]; rfl
+          dsimp only at one ⊢
+          rw [hLoc, findFVar?_ren]
+          cases hF : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v with
+          | none => simp [hF] at one
+          | some idx => simp [hF] at one ⊢; exact one
+        | localSet v =>
+          rw [renInstr, FirTalos.instruction]
+          rw [FirTalos.instruction] at one
+          have hLoc : (renFun ρ f).params.toList ++ (renFun ρ f).locals.toList =
+              (f.params.toList ++ f.locals.toList).map fun p => (binaryLocalName p.1, p.2) := by
+            simp only [renFun, Array.toList_map, List.map_append]; rfl
+          dsimp only at one ⊢
+          rw [hLoc, findFVar?_ren]
+          cases hF : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) v with
+          | none => simp [hF] at one
+          | some idx => simp [hF] at one ⊢; exact one
+        | block _ _ | loop _ _ | ifElse _ _ | call _ => cases h
+        | _ =>
+          dsimp only [renInstr]
+          rw [FirTalos.instruction] at one ⊢
+          try simp only [renFun, renMod_eq] at one ⊢
+          exact one
       cases i with
       | call t =>
         rw [FirTalos.instruction] at one
@@ -211,8 +255,13 @@ theorem function_ren {m : Mod} (A : Apart m ρ) (valid : validateModule m = .ok 
     rw [cacheKinds_ren A (initializers_known valid)]; rfl
   have L : Alike ρ (fun t => ∃ k, callIndex? m t = some k)
       { module := m, function := f, locals := (f.params ++ f.locals).toList }
-      { module := renMod m ρ, function := renFun ρ f, locals := (f.params ++ f.locals).toList } :=
-    ⟨fun t h => by obtain ⟨k, found⟩ := h; exact signature_ren A found, globals, rfl, fun _ => rfl, rfl, rfl⟩
+      { module := renMod m ρ, function := renFun ρ f,
+        locals := ((renFun ρ f).params ++ (renFun ρ f).locals).toList } := by
+    refine ⟨fun t h => by obtain ⟨k, found⟩ := h; exact signature_ren A found, globals, rfl,
+      fun x => ?_, rfl, rfl⟩
+    simp only [CheckContext.localKind?, renFun, Array.toList_append, Array.toList_map,
+      ← List.map_append]
+    exact findLocalKind?_ren (f.params.toList ++ f.locals.toList) x
   have same := check_opt L (some []) f.body calls
   have terminal : functionTerminal (renMod m ρ) (renFun ρ f) = functionTerminal m f := by
     unfold functionTerminal
@@ -221,8 +270,6 @@ theorem function_ren {m : Mod} (A : Apart m ρ) (valid : validateModule m = .ok 
     dsimp only
     rw [b, last]
     change _ = _ at same
-    have e : (renFun ρ f).params ++ (renFun ρ f).locals = f.params ++ f.locals := rfl
-    rw [e]
     revert same
     generalize checkInstructions _ _ (renCode ρ f.body) = x
     generalize checkInstructions _ _ f.body = y
@@ -234,7 +281,14 @@ theorem function_ren {m : Mod} (A : Apart m ρ) (valid : validateModule m = .ok 
       | none => rfl
       | some i => cases i <;> rfl
   have b : (renFun ρ f).body = renCode ρ f.body := rfl
+  have pKinds : (renFun ρ f).params.toList.map (fun entry => abiKind entry.snd) =
+      f.params.toList.map (fun entry => abiKind entry.snd) := by
+    simp [renFun, renLocalBind, Array.toList_map, List.map_map, Function.comp_def]
+  have lKinds : (renFun ρ f).locals.toList.map (fun entry => abiKind entry.snd) =
+      f.locals.toList.map (fun entry => abiKind entry.snd) := by
+    simp [renFun, renLocalBind, Array.toList_map, List.map_map, Function.comp_def]
   rw [b, instructions_ren A body, terminal]
+  simp only [pKinds, lKinds]
   exact ok
 
 end

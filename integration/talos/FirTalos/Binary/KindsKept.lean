@@ -306,7 +306,7 @@ theorem InstanceLinkAt.of_route {hosted : HostedArtifact} {sym : HostedExport} {
     (rows : Linker.Rows R hosted.adapted.wasmModule)
     (selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi))
     (row : ∃ f, R.functions[sym.sourceIndex]? = some f ∧
-      f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+      f.name = binaryName entry ∧ f.params.map Prod.snd = sym.symbolicFunction.params.map Prod.snd ∧
       f.results = sym.symbolicFunction.results)
     (defined : entry ∈ art.source.functions.toList.map Function.name) :
     InstanceLinkAt R art entry hosted sym := by
@@ -328,6 +328,6 @@ theorem InstanceLinkAt.of_route {hosted : HostedArtifact} {sym : HostedExport} {
       (Array.mem_toList_iff.mpr (Array.mem_of_getElem? atF)) (by rw [shape.1, gName, name0, fName])
     subst eq
     exact ⟨rows, selected, ⟨h, atF, fName, fParams, fResults⟩, g, Array.mem_of_getElem? atG, by rw [gName, name0],
-      by rw [← shape.2.1, fParams]⟩
+      by rw [← congrArg (Array.map Prod.snd) shape.2.1, fParams]⟩
 
 end FirTalos.Linking

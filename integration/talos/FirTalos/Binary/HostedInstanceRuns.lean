@@ -110,7 +110,7 @@ structure EntryLink (art : BinaryArtifact) (entry : Lean.Name)
   globals : hosted.symbolic.globals = #[]
   selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
   row : ∃ f, (prepare art.source).functions[sym.sourceIndex]? = some f ∧
-    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+    f.name = binaryName entry ∧ f.params.map Prod.snd = sym.symbolicFunction.params.map Prod.snd ∧
     f.results = sym.symbolicFunction.results
 
 theorem EntryLink.prepared (compiled : compileBinaryArtifact program entries = .ok art)
@@ -169,10 +169,10 @@ structure InstanceLinkAt (before : Fir.Wasm.Module) (art : BinaryArtifact) (entr
   rows : Linker.Rows before hosted.adapted.wasmModule
   selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
   row : ∃ f, before.functions[sym.sourceIndex]? = some f ∧
-    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+    f.name = binaryName entry ∧ f.params.map Prod.snd = sym.symbolicFunction.params.map Prod.snd ∧
     f.results = sym.symbolicFunction.results
   prepared : ∃ f ∈ (prepare art.source).functions,
-    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params
+    f.name = binaryName entry ∧ f.params.map Prod.snd = sym.symbolicFunction.params.map Prod.snd
 
 /-- `InstanceLinkAt` for the prepared source. -/
 abbrev InstanceLink (art : BinaryArtifact) (entry : Lean.Name) (hosted : HostedArtifact) (sym : HostedExport) : Prop :=
@@ -552,7 +552,9 @@ theorem binary_instance_arity {slots : List Lean.Name} {heap : HeapRelation}
     have eq := congrArg (fun sig : HostedAbi => sig.params.length)
       ((Option.some.inj same).trans signature)
     simp only [symbolicFunctionAbi, List.length_map, Array.length_toList] at eq
-    rw [← parameterEq, params, ← eq, length, inputs.length, Array.length_toList]
+    have pSz := congrArg Array.size (parameterEq.symm.trans params)
+    simp only [Array.size_map] at pSz
+    rw [pSz, ← eq, length, inputs.length, Array.length_toList]
 
 /-- `binary_instance_arity` for a hosted module without constants. -/
 theorem binary_entry_arity {slots : List Lean.Name} {heap : HeapRelation}

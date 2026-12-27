@@ -391,17 +391,40 @@ theorem lowered_stable {prog : ImpureProgram} {m : Mod}
   · exact tail_stable _ ⟨compileClosureCandidateChain (applyCandidates prog prog.decls n) ++
       [.localGet applyResultId], .ret, by simp [applyFunction], trivial⟩
 
-private theorem short_code {ρ : Name → Name}
-    (all : ∀ j ∈ renCode ρ p, Short j) : renCode ρ p = p := by
-  induction p with
-  | nil => exact renCode_nil ρ
-  | cons i p ih =>
-    rw [renCode_cons] at all ⊢
-    rw [ih (fun j h => all j (List.mem_cons_of_mem _ h))]
-    have ok := all _ (List.mem_cons_self ..)
-    by_cases flat : FirTalos.Renaming.flat i = true
-    · rw [renInstr_flat flat]
-    · cases i <;> first | exact absurd rfl flat | exact False.elim ok
+private theorem renCode_eq_ret {ρ : Name → Name} {p : List Ins}
+    (h : renCode ρ p = [.ret]) : p = [.ret] := by
+  cases p with
+  | nil => rw [renCode_nil] at h; cases h
+  | cons i rest =>
+    rw [renCode_cons] at h
+    injection h with hi hr
+    have hRest : rest = [] := by
+      cases rest with
+      | nil => rfl
+      | cons _ _ => rw [renCode_cons] at hr; cases hr
+    subst hRest
+    cases i <;> simp [renInstr] at hi
+    rfl
+
+private theorem renCode_eq_set_get_ret {ρ : Name → Name} {p : List Ins} {x y : FVarId}
+    (h : renCode ρ p = [.localSet x, .localGet y, .ret]) :
+    ∃ x₀ y₀, p = [.localSet x₀, .localGet y₀, .ret] ∧
+      Fir.Wasm.Symbol.binaryLocalName x₀ = x ∧ Fir.Wasm.Symbol.binaryLocalName y₀ = y := by
+  cases p with
+  | nil => rw [renCode_nil] at h; cases h
+  | cons i1 r1 =>
+    rw [renCode_cons] at h
+    injection h with hi1 hr1
+    cases r1 with
+    | nil => rw [renCode_nil] at hr1; cases hr1
+    | cons i2 r2 =>
+      rw [renCode_cons] at hr1
+      injection hr1 with hi2 hr2
+      have hR2 := renCode_eq_ret hr2
+      subst hR2
+      cases i1 <;> simp [renInstr] at hi1
+      cases i2 <;> simp [renInstr] at hi2
+      exact ⟨_, _, rfl, hi1, hi2⟩
 
 private theorem ren_call {ρ : Name → Name} {n : Name}
     (h : renInstr ρ i = .call (.declaration n)) :
@@ -434,21 +457,25 @@ private theorem ren_quiet (ρ : Name → Name) (p : List Ins)
     refine quiet_cons (ren_quiet_one ρ i one a) (ren_quiet ρ p rest b) ?_ ?_
     · intro n call eq
       obtain ⟨k, rfl, rfl⟩ := ren_call call
-      have back := short_code (p := p) (ρ := ρ) (by rw [eq]; simp [Short])
-      cases back.symm.trans eq
+      have hp := renCode_eq_ret eq
+      subst hp
       rw [one.eq]
       unfold Quiet at h
       rw [containsDirectSelfTailCall] at h
       exact h
     · intro n x y call eq
       obtain ⟨k, rfl, rfl⟩ := ren_call call
-      have back := short_code (p := p) (ρ := ρ) (by rw [eq]; simp [Short])
-      cases back.symm.trans eq
+      obtain ⟨x₀, y₀, hp, rfl, rfl⟩ := renCode_eq_set_get_ret eq
+      subst hp
       rw [one.eq]
+      have hSame : (k == f.name &&
+          ((Fir.Wasm.Symbol.binaryLocalName x₀).name == (Fir.Wasm.Symbol.binaryLocalName y₀).name) &&
+          (renFun ρ f).results.size == 1) =
+          (k == f.name && (x₀.name == y₀.name) && f.results.size == 1) := by
+        rw [binaryLocalName_name_beq x₀ y₀]; rfl
       unfold Quiet at h
       rw [containsDirectSelfTailCall] at h
-      exact h
-termination_by sizeOf p
+      exact hSame.trans h
 
 private theorem ren_quiet_one (ρ : Name → Name) (i : Ins)
     (names : Reflects ρ f [i]) (h : instructionContainsDirectSelfTailCall f i = false) :
@@ -463,7 +490,6 @@ private theorem ren_quiet_one (ρ : Name → Name) (i : Ins)
     exact ⟨ren_quiet ρ a (fun n mem => names n (List.mem_append_left _ mem)) h.1,
       ren_quiet ρ b (fun n mem => names n (List.mem_append_right _ mem)) h.2⟩
   | _ => rfl
-termination_by sizeOf i
 end
 
 private theorem reflects_reference {m : Mod} (valid : validateModule m = .ok ())

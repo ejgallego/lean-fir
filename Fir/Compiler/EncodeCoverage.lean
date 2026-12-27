@@ -1293,7 +1293,21 @@ private theorem list_nodup_map_on {α β : Type} {f : α → β} {xs : List α}
       subst hxy
       exact hNd.1 hy
 
+private def bnFun (r : Name → Name) (f : Fir.Wasm.Function) : Fir.Wasm.Function :=
+  { f with
+    name := r f.name
+    params := f.params.map fun p => (binaryLocalName p.1, p.2)
+    locals := f.locals.map fun l => (binaryLocalName l.1, l.2)
+    body := bnInstructions r f.body }
+
+private theorem bnFun_signature (r : Name → Name) (f : Fir.Wasm.Function) :
+    (bnFun r f).signature = f.signature := by
+  simp [bnFun, Function.signature, Array.map_map, Function.comp_def]
+
 private def bnInstr (r : Name → Name) : Instruction → Instruction
+  | .localGet v => .localGet (binaryLocalName v)
+  | .localGetObject v => .localGetObject (binaryLocalName v)
+  | .localSet v => .localSet (binaryLocalName v)
   | .call (.declaration n) => .call (.declaration (r n))
   | .call (.runtime op) => .call (.runtime (bnOperation r op))
   | .block label body => .block label (bnInstructions r body)
@@ -1304,6 +1318,9 @@ private def bnInstr (r : Name → Name) : Instruction → Instruction
 private theorem bnInstructions_cons (r : Name → Name) (i : Instruction) (rest : List Instruction) :
     bnInstructions r (i :: rest) = bnInstr r i :: bnInstructions r rest := by
   cases i with
+  | localGet _ => rw [bnInstructions]; rfl
+  | localGetObject _ => rw [bnInstructions]; rfl
+  | localSet _ => rw [bnInstructions]; rfl
   | call target =>
       cases target <;> rw [bnInstructions] <;> rfl
   | block _ _ => rw [bnInstructions]; rfl
@@ -1325,6 +1342,7 @@ private theorem collectLabels_bnInstructions (r : Name → Name) (body : List In
         collectLabels_bnInstructions r rest]
       congr 1
       cases instr with
+      | localGet _ | localGetObject _ | localSet _ => simp only [bnInstr, collectLabelsInstruction]
       | block lbl inner =>
           simp only [bnInstr, collectLabelsInstruction, collectLabels_bnInstructions r inner]
       | loop lbl inner =>
@@ -1338,7 +1356,7 @@ termination_by sizeOf body
 decreasing_by all_goals simp_wf <;> omega
 
 private theorem collectRuntimeOps_bnRewrite (r : Name → Name) (fns : Array Fir.Wasm.Function) :
-    ∀ op', op' ∈ collectRuntimeOps (fns.map fun f => { f with name := r f.name, body := bnInstructions r f.body }) ↔
+    ∀ op', op' ∈ collectRuntimeOps (fns.map (bnFun r)) ↔
       ∃ op ∈ collectRuntimeOps fns, op' = bnOperation r op := by
   have hStep : ∀ (instr : Instruction)
       (st st' : Array RuntimeOp × Std.HashSet RuntimeOp),
@@ -1470,7 +1488,7 @@ private theorem collectRuntimeOps_bnRewrite (r : Name → Name) (fns : Array Fir
       (∀ q', st'.2.contains q' = true ↔ q' ∈ st'.1) →
       (∀ q', q' ∈ st'.1 ↔ ∃ q ∈ st.1, q' = bnOperation r q) →
       let res := fs.foldl (fun s f => f.body.foldl collectRuntimeOpsFrom.collectInstruction s) st
-      let res' := (fs.map fun f => { f with name := r f.name, body := bnInstructions r f.body }).foldl
+      let res' := (fs.map (bnFun r)).foldl
         (fun s f => f.body.foldl collectRuntimeOpsFrom.collectInstruction s) st'
       (∀ q, res.2.contains q = true ↔ q ∈ res.1) ∧
       (∀ q', res'.2.contains q' = true ↔ q' ∈ res'.1) ∧
@@ -1480,7 +1498,7 @@ private theorem collectRuntimeOps_bnRewrite (r : Name → Name) (fns : Array Fir
     | nil => intro st st' h1 h2 h3; exact ⟨h1, h2, h3⟩
     | cons f rest ih =>
         intro st st' h1 h2 h3
-        simp only [List.map_cons, List.foldl_cons]
+        simp only [List.map_cons, List.foldl_cons, bnFun]
         have hB := hBody f.body st st' h1 h2 h3
         exact ih _ _ hB.1 hB.2.1 hB.2.2
   intro op'
@@ -1490,8 +1508,7 @@ private theorem collectRuntimeOps_bnRewrite (r : Name → Name) (fns : Array Fir
   rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map]
   have hRes := hFns fns.toList
     (#[], Std.HashSet.emptyWithCapacity ((#[] : Array RuntimeOp).size + fns.size))
-    (#[], Std.HashSet.emptyWithCapacity ((#[] : Array RuntimeOp).size +
-      (fns.map fun f => { f with name := r f.name, body := bnInstructions r f.body }).size))
+    (#[], Std.HashSet.emptyWithCapacity ((#[] : Array RuntimeOp).size + (fns.map (bnFun r)).size))
     (by intro q; simp) (by intro q'; simp) (by intro q'; simp)
   exact hRes.2.2 op'
 
@@ -1748,8 +1765,7 @@ private theorem bnRewrite_callSignature?_decl {m : Fir.Wasm.Module}
       (m.functions.find? (·.name == name)).map Function.signature := by
     have go : ∀ (fns : List Fir.Wasm.Function),
         (∀ f ∈ fns, f.name ∈ m.functions.map (·.name)) →
-        ((fns.map fun f => { f with name := r f.name, body := bnInstructions r f.body }).find?
-            (·.name == r name)).map Function.signature =
+        ((fns.map (bnFun r)).find? (·.name == r name)).map Function.signature =
         (fns.find? (·.name == name)).map Function.signature := by
       intro fns
       induction fns with
@@ -1758,13 +1774,13 @@ private theorem bnRewrite_callSignature?_decl {m : Fir.Wasm.Module}
           intro hAll
           simp only [List.map_cons, List.find?_cons]
           have hFnSafe : SafeRefName m fn.name := Or.inl (hAll fn List.mem_cons_self)
-          have hBeq : (r fn.name == r name) = (fn.name == name) := by
+          have hBeq : ((bnFun r fn).name == r name) = (fn.name == name) := by
             apply Bool.eq_iff_iff.mpr
-            simp only [beq_iff_eq]
+            simp only [bnFun, beq_iff_eq]
             exact ⟨reference_inj_on_safe hFnSafe hNameSafe, congrArg r⟩
           rw [hBeq]
           cases (fn.name == name) with
-          | true => rfl
+          | true => exact congrArg some (bnFun_signature r fn)
           | false => exact ih fun f hf => hAll f (List.mem_cons_of_mem _ hf)
     simp only [bnRewrite, ← Array.find?_toList, Array.toList_map]
     apply go m.functions.toList
@@ -1912,7 +1928,7 @@ private theorem bnRewrite_checkIndex_decl {m : Fir.Wasm.Module}
       (∀ f ∈ fns, f.name ∈ m.functions.map (·.name)) →
       c2.get? (r name) = c1.get? name →
       (∀ n, SafeRefName m n → c2.contains (r n) = c1.contains n) →
-      ((fns.map fun f => { f with name := r f.name, body := bnInstructions r f.body }).foldl
+      ((fns.map (bnFun r)).foldl
         (fun calls fn => valInsertDeclCall calls fn.name fn.signature) c2).get? (r name) =
       (fns.foldl (fun calls fn => valInsertDeclCall calls fn.name fn.signature) c1).get? name := by
     intro fns
@@ -1922,8 +1938,9 @@ private theorem bnRewrite_checkIndex_decl {m : Fir.Wasm.Module}
         intro c1 c2 hAll hG hCont
         simp only [List.map_cons, List.foldl_cons]
         have hFnSafe : SafeRefName m fn.name := Or.inl (hAll fn List.mem_cons_self)
-        have hSigEq : ({ fn with name := r fn.name, body := bnInstructions r fn.body }).signature = fn.signature := rfl
-        rw [hSigEq]
+        have hSigEq : (bnFun r fn).signature = fn.signature := bnFun_signature r fn
+        have hNmEq : (bnFun r fn).name = r fn.name := rfl
+        rw [hSigEq, hNmEq]
         apply ih _ _ (fun f hf => hAll f (List.mem_cons_of_mem _ hf))
         · unfold valInsertDeclCall
           rw [hCont fn.name hFnSafe]
@@ -2099,6 +2116,44 @@ private theorem bnRewrite_globalKinds_and_lazy {m : Fir.Wasm.Module}
       exact hLazy.2 n hn
   exact ⟨hCache, hGlobals, hLazy'⟩
 
+private theorem localKind?_bnFun (m m' : Fir.Wasm.Module) (r : Name → Name)
+    (fn : Fir.Wasm.Function) (lbls : List LabelTarget) (fv : FVarId) :
+    ({ validationContext m'.checkIndex m' (bnFun r fn) with labels := lbls }).localKind?
+        (binaryLocalName fv) =
+      ({ validationContext m.checkIndex m fn with labels := lbls }).localKind? fv := by
+  have hStep : ∀ (xs : List (FVarId × AbiKind))
+      (t1 t2 : Std.HashMap Name AbiKind),
+      (∀ v : FVarId, t2[(binaryLocalName v).name]? = t1[v.name]?) →
+      ((xs.map fun p => (binaryLocalName p.1, p.2)).foldl (fun t p => t.insert p.1.name p.2) t2)[(binaryLocalName fv).name]? =
+      (xs.foldl (fun t p => t.insert p.1.name p.2) t1)[fv.name]? := by
+    intro xs
+    induction xs with
+    | nil => intro t1 t2 h; exact h fv
+    | cons p rest ih =>
+        intro t1 t2 h
+        simp only [List.map_cons, List.foldl_cons]
+        apply ih
+        intro v
+        rw [Std.HashMap.getElem?_insert, Std.HashMap.getElem?_insert]
+        have hBeq : ((binaryLocalName p.1).name == (binaryLocalName v).name) = (p.1.name == v.name) := by
+          apply Bool.eq_iff_iff.mpr
+          simp only [beq_iff_eq]
+          constructor
+          · intro hEq
+            have hF : binaryLocalName p.1 = binaryLocalName v := by
+              cases ha : binaryLocalName p.1; cases hb : binaryLocalName v
+              rw [ha, hb] at hEq; dsimp only at hEq; rw [hEq]
+            exact congrArg FVarId.name (binaryLocalName_inj hF)
+          · intro hEq
+            have hF : p.1 = v := by
+              cases p with | mk p1 _ => cases p1; cases v; dsimp only at hEq; rw [hEq]
+            rw [hF]
+        rw [hBeq]
+        cases (p.1.name == v.name) <;> simp [h v]
+  simp only [CheckContext.localKind?, validationContext, bnFun, ← Array.foldl_toList,
+    Array.toList_append, Array.toList_map, ← List.map_append]
+  exact hStep (fn.params.toList ++ fn.locals.toList) _ _ (fun _ => by simp)
+
 set_option maxHeartbeats 800000 in
 mutual
 
@@ -2113,12 +2168,12 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
         stack? instr = .ok flow) :
     let r := BinaryNames.reference m
     let m' := bnRewrite m r
-    let fn' := { fn with name := r fn.name, body := bnInstructions r fn.body }
+    let fn' := bnFun r fn
     checkInstruction { validationContext m'.checkIndex m' fn' with labels := lbls }
         stack? (bnInstr r instr) = .ok flow := by
   let r := BinaryNames.reference m
   let m' := bnRewrite m r
-  let fn' := { fn with name := r fn.name, body := bnInstructions r fn.body }
+  let fn' := bnFun r fn
   let ctx := { validationContext m.checkIndex m fn with labels := lbls }
   let ctx' := { validationContext m'.checkIndex m' fn' with labels := lbls }
   have ⟨_, hGlobEq, _⟩ := bnRewrite_globalKinds_and_lazy hShape hLazy hSafe
@@ -2133,7 +2188,8 @@ private theorem checkInstruction_bnInstr {m : Fir.Wasm.Module}
       by_cases hM : stackMatches (s.drop (s.length - exp.length)) exp = true
       · simp only [hM, ↓reduceIte] at h ⊢; exact h
       · simp [hM] at h
-  have hLocal : ∀ fv, ctx'.localKind? fv = ctx.localKind? fv := fun _ => rfl
+  have hLocal : ∀ fv, ctx'.localKind? (binaryLocalName fv) = ctx.localKind? fv :=
+    localKind?_bnFun m m' r fn lbls
   have hGlobal : ctx'.globalKinds = ctx.globalKinds := by
     simp only [ctx', ctx, CheckContext.globalKinds, validationContext, Module.checkIndex]
     exact hGlobEq
@@ -2581,12 +2637,12 @@ private theorem checkInstructions_bnInstructions {m : Fir.Wasm.Module}
         stack? instrs = .ok flow) :
     let r := BinaryNames.reference m
     let m' := bnRewrite m r
-    let fn' := { fn with name := r fn.name, body := bnInstructions r fn.body }
+    let fn' := bnFun r fn
     checkInstructions { validationContext m'.checkIndex m' fn' with labels := lbls }
         stack? (bnInstructions r instrs) = .ok flow := by
   let r := BinaryNames.reference m
   let m' := bnRewrite m r
-  let fn' := { fn with name := r fn.name, body := bnInstructions r fn.body }
+  let fn' := bnFun r fn
   let ctx := { validationContext m.checkIndex m fn with labels := lbls }
   let ctx' := { validationContext m'.checkIndex m' fn' with labels := lbls }
   cases instrs with
@@ -2722,7 +2778,8 @@ private theorem validateModuleShape_bnRewrite {m : Fir.Wasm.Module}
                                                     rw [runtimeOperationsCover_iff]
                                                     have hCov := (runtimeOperationsCover_iff _ _).mp hCover
                                                     intro op'
-                                                    dsimp only [m', bnRewrite]
+                                                    change op' ∈ collectRuntimeOps (m.functions.map (bnFun r)) ↔
+                                                      op' ∈ m.runtimeOperations.map (bnOperation r)
                                                     rw [collectRuntimeOps_bnRewrite]
                                                     simp only [Array.mem_map]
                                                     constructor
@@ -3036,7 +3093,7 @@ private theorem validateModuleShape_bnRewrite {m : Fir.Wasm.Module}
                                                       have hIn := hExpsInFns e he
                                                       obtain ⟨fn, hFn, hEq⟩ := Array.mem_map.mp hIn
                                                       have hIn' : r e ∈ m'.functions.map (·.name) :=
-                                                        Array.mem_map.mpr ⟨{ fn with name := r fn.name, body := bnInstructions r fn.body },
+                                                        Array.mem_map.mpr ⟨bnFun r fn,
                                                           Array.mem_map.mpr ⟨fn, hFn, rfl⟩, congrArg r hEq⟩
                                                       have hc := (valHashSetOfArray_contains_iff _ _).mpr hIn'
                                                       simp [hc]
@@ -3174,7 +3231,20 @@ theorem prepare_preserves_validateModule {m : Fir.Wasm.Module}
     cases hDL : valFirstDup? (fn.params.map (·.fst) ++ fn.locals.map (·.fst)) with
     | some _ => simp [hDL, Array.map_append] at hValFn
     | none =>
+        have hDL' : valFirstDup? ((bnFun (BinaryNames.reference m) fn).params.map (·.fst) ++
+            (bnFun (BinaryNames.reference m) fn).locals.map (·.fst)) = none := by
+          rw [valFirstDup_none_iff_nodup]
+          have hNd := (valFirstDup_none_iff_nodup _).mp hDL
+          have hEq : ((bnFun (BinaryNames.reference m) fn).params.map (·.fst) ++
+              (bnFun (BinaryNames.reference m) fn).locals.map (·.fst)).toList =
+              (fn.params.map (·.fst) ++ fn.locals.map (·.fst)).toList.map binaryLocalName := by
+            simp [bnFun, Array.toList_append, Array.toList_map, List.map_map, Function.comp_def]
+          rw [hEq]
+          exact list_nodup_map_on hNd fun _ _ _ _ h => binaryLocalName_inj h
+        simp only [bnFun] at hDL'
         simp only [hDL, Array.map_append] at hValFn ⊢
+        rw [hDL']
+        dsimp only
         cases hDB : valFirstDup? (collectLabels fn.body).toArray with
         | some _ => simp [hDB] at hValFn
         | none =>
@@ -3187,10 +3257,10 @@ theorem prepare_preserves_validateModule {m : Fir.Wasm.Module}
                 have hChk' : checkInstructions
                     (validationContext (bnRewrite m (BinaryNames.reference m)).checkIndex
                       (bnRewrite m (BinaryNames.reference m))
-                      { fn with name := BinaryNames.reference m fn.name,
-                                body := bnInstructions (BinaryNames.reference m) fn.body })
+                      (bnFun (BinaryNames.reference m) fn))
                     (some []) (bnInstructions (BinaryNames.reference m) fn.body) = .ok flow :=
                   checkInstructions_bnInstructions hShape hLazy hSafe (lbls := []) hChk
+                simp only [bnFun] at hChk'
                 simp only [hChk, hChk'] at hValFn ⊢
                 cases hBr : flow.branches.head? with
                 | some _ => simp [hBr] at hValFn

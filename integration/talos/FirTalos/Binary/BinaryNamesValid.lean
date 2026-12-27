@@ -225,13 +225,12 @@ theorem labels_ren (c : Code) : collectLabels (renCode ρ c) = collectLabels c :
     rw [collectLabels_eq_flatMap] at ih ⊢
     rw [renCode_cons, List.flatMap_cons, List.flatMap_cons, ih]
     congr 1
-    by_cases h : flat i = true
-    · rw [renInstr_flat h]
     cases i with
+    | localGet _ | localGetObject _ | localSet _ => simp only [renInstr, collectLabelsInstruction]
     | call t => rw [renInstr, collectLabelsInstruction, collectLabelsInstruction] <;> simp
     | block l b | loop l b => rw [renInstr, collectLabelsInstruction, collectLabelsInstruction, labels_ren b]
     | ifElse a b => rw [renInstr, collectLabelsInstruction, collectLabelsInstruction, labels_ren a, labels_ren b]
-    | _ => exact absurd rfl h
+    | _ => rfl
 termination_by sizeOf c
 
 /-- Code that the checker accepts has only calls with a signature. -/
@@ -280,6 +279,29 @@ theorem checked_calls {c : CheckContext} {s : Option OperandStack} {code : Code}
     | _ => exact absurd rfl f
 termination_by sizeOf code
 
+theorem localKind?_validationContext_ren (m : Mod) (ρ : Name → Name) (f : Fir.Wasm.Function)
+    (v : FVarId) :
+    (validationContext (renMod m ρ).checkIndex (renMod m ρ) (renFun ρ f)).localKind? (binaryLocalName v) =
+      (validationContext m.checkIndex m f).localKind? v := by
+  have hStep : ∀ (xs : List (FVarId × AbiKind))
+      (t1 t2 : Std.HashMap Name AbiKind),
+      (∀ u : FVarId, t2[(binaryLocalName u).name]? = t1[u.name]?) →
+      ((xs.map renLocalBind).foldl (fun t p => t.insert p.1.name p.2) t2)[(binaryLocalName v).name]? =
+      (xs.foldl (fun t p => t.insert p.1.name p.2) t1)[v.name]? := by
+    intro xs
+    induction xs with
+    | nil => intro t1 t2 h; exact h v
+    | cons p rest ih =>
+        intro t1 t2 h
+        simp only [List.map_cons, List.foldl_cons, renLocalBind]
+        apply ih
+        intro u
+        rw [Std.HashMap.getElem?_insert, Std.HashMap.getElem?_insert, binaryLocalName_name_beq]
+        cases (p.1.name == u.name) <;> simp [h u]
+  simp only [CheckContext.localKind?, validationContext, renFun, ← Array.foldl_toList,
+    Array.toList_append, Array.toList_map, ← List.map_append]
+  exact hStep (f.params.toList ++ f.locals.toList) _ _ (fun _ => by simp)
+
 theorem validFunction_ren {m : Mod} (A : Apart m ρ) (ok : validateModule m = .ok ()) {f : Fir.Wasm.Function}
     (one : validateFunction m f = .ok ()) : validateFunction (renMod m ρ) (renFun ρ f) = .ok () := by
   obtain ⟨locals, labels, flow, checked, none_, results⟩ := validateFunction_facts one
@@ -292,7 +314,7 @@ theorem validFunction_ren {m : Mod} (A : Apart m ρ) (ok : validateModule m = .o
     rw [cacheKinds_ren A (initializers_known ok)]; rfl
   have L : Alike ρ (fun t => ∃ k, callIndex? m t = some k) (validationContext m.checkIndex m f)
       (validationContext (renMod m ρ).checkIndex (renMod m ρ) (renFun ρ f)) := by
-    refine ⟨fun t h => ?_, globals, rfl, fun _ => rfl, rfl, rfl⟩
+    refine ⟨fun t h => ?_, globals, rfl, localKind?_validationContext_ren m ρ f, rfl, rfl⟩
     obtain ⟨k, found⟩ := h
     change (renMod m ρ).checkIndex.callSignature? _ = m.checkIndex.callSignature? _
     rw [checkIndex_signature, checkIndex_signature]; exact signature_ren A found
@@ -304,7 +326,14 @@ theorem validFunction_ren {m : Mod} (A : Apart m ρ) (ok : validateModule m = .o
     generalize checkInstructions _ _ (renCode ρ f.body) = x
     intro same
     cases x <;> cases same; rfl
-  refine validateFunction_ok_of_nodup _ _ locals ?_ flow checked' (by rw [none_]; rfl) results
+  have locals' : (((renFun ρ f).params ++ (renFun ρ f).locals).map (·.fst)).toList.Nodup := by
+    have hEq : (((renFun ρ f).params ++ (renFun ρ f).locals).map (·.fst)).toList =
+        ((f.params ++ f.locals).map (·.fst)).toList.map binaryLocalName := by
+      simp [renFun, renLocalBind, Array.toList_append, Array.toList_map, List.map_append,
+        List.map_map, Function.comp_def]
+    rw [hEq]
+    exact nodup_map locals fun _ _ _ _ h => binaryLocalName_inj h
+  refine validateFunction_ok_of_nodup _ _ locals' ?_ flow checked' (by rw [none_]; rfl) results
   change (collectLabels (renCode ρ f.body)).Nodup
   rw [labels_ren]; exact labels
 

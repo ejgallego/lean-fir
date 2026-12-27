@@ -146,10 +146,6 @@ open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall sa
 private def Quiet (f : Function) (p : List Instruction) : Prop :=
   containsDirectSelfTailCall f p = false
 
-private def Short : Instruction → Prop
-  | .ret | .localSet _ | .localGet _ => True
-  | _ => False
-
 private theorem parts {f : Function} {i : Instruction} {p : List Instruction}
     (quiet : Quiet f (i :: p)) :
     instructionContainsDirectSelfTailCall f i = false ∧ Quiet f p := by
@@ -173,17 +169,42 @@ private theorem quietCons {f : Function} {i : Instruction} {p : List Instruction
   · next eq => cases eq; rw [a, b]; rfl
   · rfl
 
-private theorem shortCode {ρ : Name → Name} {p : List Instruction}
-    (all : ∀ j ∈ renCode ρ p, Short j) : renCode ρ p = p := by
-  induction p with
-  | nil => exact renCode_nil ρ
-  | cons i p ih =>
-      rw [renCode_cons] at all ⊢
-      rw [ih (fun j h => all j (List.mem_cons_of_mem _ h))]
-      have ok := all _ (List.mem_cons_self ..)
-      by_cases flat : FirTalos.Renaming.flat i = true
-      · rw [renInstr_flat flat]
-      · cases i <;> first | exact absurd rfl flat | exact False.elim ok
+private theorem renCode_eq_nil {ρ : Name → Name} {p : List Instruction}
+    (h : renCode ρ p = []) : p = [] := by
+  cases p with
+  | nil => rfl
+  | cons _ _ => rw [renCode_cons] at h; cases h
+
+private theorem renCode_eq_ret {ρ : Name → Name} {p : List Instruction}
+    (h : renCode ρ p = [.ret]) : p = [.ret] := by
+  cases p with
+  | nil => rw [renCode_nil] at h; cases h
+  | cons i r =>
+      rw [renCode_cons] at h
+      have ⟨h1, h2⟩ := List.cons.inj h
+      cases renCode_eq_nil h2
+      cases i <;> first | rfl | cases h1
+
+private theorem renCode_eq_set_get_ret {ρ : Name → Name} {p : List Instruction} {x y : FVarId}
+    (h : renCode ρ p = [.localSet x, .localGet y, .ret]) :
+    ∃ x' y', p = [.localSet x', .localGet y', .ret] ∧
+      binaryLocalName x' = x ∧ binaryLocalName y' = y := by
+  cases p with
+  | nil => rw [renCode_nil] at h; cases h
+  | cons i1 r1 =>
+      rw [renCode_cons] at h
+      have ⟨h1, hr1⟩ := List.cons.inj h
+      cases i1 <;> try cases h1
+      rename_i x'
+      cases r1 with
+      | nil => rw [renCode_nil] at hr1; cases hr1
+      | cons i2 r2 =>
+          rw [renCode_cons] at hr1
+          have ⟨h2, hr2⟩ := List.cons.inj hr1
+          cases i2 <;> try cases h2
+          rename_i y'
+          cases renCode_eq_ret hr2
+          exact ⟨x', y', rfl, rfl, rfl⟩
 
 private theorem renCall {ρ : Name → Name} {i : Instruction} {n : Name}
     (h : renInstr ρ i = .call (.declaration n)) :
@@ -223,17 +244,21 @@ private theorem renQuiet {ρ : Name → Name} {f : Function} {p : List Instructi
         (renQuiet rest b) ?_ ?_
       · intro n call eq
         obtain ⟨k, rfl, rfl⟩ := renCall call
-        have back := shortCode (p := p) (ρ := ρ) (by rw [eq]; simp [Short])
-        cases back.symm.trans eq
+        cases renCode_eq_ret eq
         rw [one.eq]
         unfold Quiet at quiet
         rw [containsDirectSelfTailCall] at quiet
         exact quiet
       · intro n x y call eq
         obtain ⟨k, rfl, rfl⟩ := renCall call
-        have back := shortCode (p := p) (ρ := ρ) (by rw [eq]; simp [Short])
-        cases back.symm.trans eq
-        rw [one.eq]
+        obtain ⟨x', y', rfl, rfl, rfl⟩ := renCode_eq_set_get_ret eq
+        have hSame : sameFVar (binaryLocalName x') (binaryLocalName y') = sameFVar x' y' := by
+          rw [Bool.eq_iff_iff]; simp only [sameFVar, beq_iff_eq]
+          exact ⟨fun h => congrArg FVarId.name (binaryLocalName_inj
+                   (by cases hEq : binaryLocalName x'; cases hEq2 : binaryLocalName y'
+                       rw [hEq, hEq2] at h; simp at h; subst h; rfl)),
+                 fun h => by cases x'; cases y'; simp at h; subst h; rfl⟩
+        rw [one.eq, hSame]
         unfold Quiet at quiet
         rw [containsDirectSelfTailCall] at quiet
         exact quiet

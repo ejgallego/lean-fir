@@ -41,7 +41,7 @@ private theorem tail_row {m : Mod} {j : Nat} {f : Fir.Wasm.Function}
 private theorem post_rows {m : Mod} {j : Nat} {f : Fir.Wasm.Function}
     (policy : ResidentLinker.Policy) (rewritten : Bool) (atF : m.functions[j]? = some f) :
     (∃ g, (postBefore policy m rewritten).functions[j]? = some g ∧
-      g.name = binaryName f.name ∧ g.params = f.params ∧ g.results = f.results) ∧
+      g.name = binaryName f.name ∧ g.params.map Prod.snd = f.params.map Prod.snd ∧ g.results = f.results) ∧
     (∃ g, (postSource policy m rewritten).functions[j]? = some g ∧
       g.params = f.params ∧ g.results = f.results) := by
   obtain ⟨b, row, name, params, results⟩ := srcFrontBase_func_at policy m atF
@@ -54,7 +54,10 @@ private theorem post_rows {m : Mod} {j : Nat} {f : Fir.Wasm.Function}
     rw [Array.getElem?_map, row]; rfl
   obtain ⟨g, atG, ng, pg, rg⟩ := tail_row renamed rewritten
   obtain ⟨u, atU, _, pu, ru⟩ := tail_row row rewritten
-  exact ⟨⟨g, atG, by rw [ng]; simp [renFun, name, original], pg.trans params, rg.trans results⟩,
+  have pg' : g.params.map Prod.snd = f.params.map Prod.snd := by
+    rw [pg]
+    simp [renFun, renLocalBind, Array.map_map, Function.comp_def, params]
+  exact ⟨⟨g, atG, by rw [ng]; simp [renFun, name, original], pg', rg.trans results⟩,
     ⟨u, atU, pu.trans params, ru.trans results⟩⟩
 
 private theorem resolve_front {m : Mod} {pre base : AdaptedModule}

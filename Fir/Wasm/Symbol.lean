@@ -164,11 +164,64 @@ theorem binaryName_not_underscore_fir (n : Name) :
   · rw [escaped_print]
     simp [escaped, String.startsWith_string_eq_false_iff]
 
+/-- A function parameter or local variable in the resident binary must avoid
+the internal `_fir_` and `inline` call-site temporary local namespaces. -/
+def binaryLocalPlain (n : Name) : Bool :=
+  ordinary n && !n.toString.startsWith "_fir_" && !n.toString.startsWith "inline"
+
+def binaryLocalName (id : FVarId) : FVarId :=
+  ⟨if binaryLocalPlain id.name then id.name else escapedName id.name⟩
+
+theorem binaryLocalName_eq_self {id : FVarId} (h : binaryLocalPlain id.name = true) :
+    binaryLocalName id = id := by
+  cases id
+  simp [binaryLocalName, h]
+
+theorem binaryLocalName_inj {a b : FVarId}
+    (h : binaryLocalName a = binaryLocalName b) : a = b := by
+  cases a with
+  | mk na =>
+    cases b with
+    | mk nb =>
+      have hs : (if binaryLocalPlain na then na else escapedName na).toString =
+          (if binaryLocalPlain nb then nb else escapedName nb).toString := by
+        have hn : (if binaryLocalPlain na then na else escapedName na) =
+            (if binaryLocalPlain nb then nb else escapedName nb) := by
+          simpa [binaryLocalName] using congrArg FVarId.name h
+        exact congrArg Name.toString hn
+      have hEq : na = nb := by
+        split at hs <;> split at hs <;> try simp only [escaped_print] at hs
+        · rename_i ha hb
+          simp [binaryLocalPlain, ordinary] at ha hb
+          exact ha.1.1.1.symm.trans ((congrArg readOrdinary hs).trans hb.1.1.1)
+        · rename_i ha _
+          simp [binaryLocalPlain, ordinary, hs, escaped] at ha
+        · rename_i _ hb
+          simp [binaryLocalPlain, ordinary, ← hs, escaped] at hb
+        · exact escaped_inj hs
+      rw [hEq]
+
+theorem binaryLocalName_separate (id : FVarId) :
+    (binaryLocalName id).name.toString.startsWith "_fir_" = false ∧
+    (binaryLocalName id).name.toString.startsWith "inline" = false := by
+  unfold binaryLocalName
+  dsimp only
+  split
+  · rename_i h
+    simp [binaryLocalPlain] at h
+    exact ⟨by simpa using h.1.2, by simpa using h.2⟩
+  · rw [escaped_print]
+    exact ⟨by simp [escaped, String.startsWith_string_eq_false_iff],
+           by simp [escaped, String.startsWith_string_eq_false_iff]⟩
+
 #guard spelling `Nat.add == "Nat.add"
 #guard binaryName `Nat.add == `Nat.add
 #guard binaryName `memory != `memory
 #guard binaryName `fir_heap_frontier != `fir_heap_frontier
 #guard binaryName `_fir_resident_link_rewrite_probe != `_fir_resident_link_rewrite_probe
+#guard binaryLocalName ⟨`x⟩ == ⟨`x⟩
+#guard binaryLocalName ⟨`_fir_inline_getTag_object⟩ != ⟨`_fir_inline_getTag_object⟩
+#guard binaryLocalName ⟨`inlineNatShiftRightValue⟩ != ⟨`inlineNatShiftRightValue⟩
 #guard (Name.mkSimple "a».b").toString == (Name.str (Name.mkSimple "a»") "b").toString
 #guard spelling (Name.mkSimple "a».b") != spelling (Name.str (Name.mkSimple "a»") "b")
 #guard spelling (.num `xyz 7) != spelling (.str `xyz "7")

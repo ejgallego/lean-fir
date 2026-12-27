@@ -309,7 +309,7 @@ theorem Inv.install {i : Nat} {s : Slot} (I : Inv n n' ρ) (hi : i < n.functions
     rw [Array.map_push, Array.set!_eq_setIfInBounds, Array.set!_eq_setIfInBounds, Array.map_setIfInBounds, fs, atF]
     congr 1
     · congr 1
-      simp only [renFun, renCode_loadBody, new, agree₂ _ knownF, named]
+      simp only [renFun, renCode_loadBody, new, agree₂ _ knownF, named, Array.map_empty]
       rw [agree₂ _ knownF]
     · simp only [renFun, new, body]
   · intro x h
@@ -620,7 +620,7 @@ structure RoutedLink (art : BinaryArtifact) (entries : Array Name) (entry : Name
   bare : hosted.symbolic.globals = #[]
   selected : ∃ name abi, hostedLookupExport hosted name = some (sym, abi)
   row : ∃ f, R.functions[sym.sourceIndex]? = some f ∧
-    f.name = binaryName entry ∧ f.params = sym.symbolicFunction.params ∧
+    f.name = binaryName entry ∧ f.params.map Prod.snd = sym.symbolicFunction.params.map Prod.snd ∧
     f.results = sym.symbolicFunction.results
 
 /-- The link of a compiled binary and the hosted artifact of the same program and entries. -/
@@ -637,7 +637,7 @@ theorem RoutedLink.compiled {entry : Name} (compiled : compileBinaryArtifact pro
     (valid_names L.valid).2.2.2 entry (by rw [exportsEq] at exported; simpa using exported)
   refine ⟨R, ok', ?_, rows, congrArg (·.initializers) data,
     (congrArg (·.globals) data).trans (lowerWithTailCalls_empty_storage (compileBinaryArtifact_source compiled)).2.1,
-    ⟨_, _, selected⟩, renFun ρ' h.exportSymbol.symbolicFunction, ?_, ?_, rfl, rfl⟩
+    ⟨_, _, selected⟩, renFun ρ' h.exportSymbol.symbolicFunction, ?_, ?_, ?_, rfl⟩
   · have whole : renMod h.artifact.symbolic ρ' =
         { renMod art.source ρ' with functions := (renMod h.artifact.symbolic ρ').functions } := by
       rw [data]; rfl
@@ -646,5 +646,6 @@ theorem RoutedLink.compiled {entry : Name} (compiled : compileBinaryArtifact pro
     simp [atF]
   · show ρ' h.exportSymbol.symbolicFunction.name = binaryName entry
     rw [name, agree entry (List.mem_append_right _ def_), reference_defined def_]
+  · simp [renFun, renLocalBind, Array.map_map, Function.comp_def]
 
 end FirTalos.Routed
