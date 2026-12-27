@@ -24,8 +24,8 @@ theorem checkedWidth_sound {m : Spec.Module} {entries : Array Name} {entry : Nam
     (source : checkSource m entry = true)
     (imports : wordRuntimeImports a.artifact.source = true) :
     MeetsContract binaryModel a scalarPrimitives.meaning (scalarExternalTarget m) := by
-  obtain ⟨ok, cache, priv, typed⟩ := checkSource_sound source
-  exact binaryMeetsContract_fixedWidth_of_binary a ok cache priv typed
+  obtain ⟨ok, priv, typed⟩ := checkSource_sound source
+  exact binaryMeetsContract_fixedWidth_of_binary a ok priv typed
     ((wordRuntimeImports_iff _).mp imports)
 
 /-- Compile once and use the selected entry's decoded symbol and ABI. -/

@@ -86,7 +86,6 @@ theorem binaryMeetsContract_fixedWidth_of_imports
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : TypedWords mod)
     (ops : WordRuntimeImports artifact.artifact.source) :
@@ -105,7 +104,7 @@ theorem binaryMeetsContract_fixedWidth_of_imports
     rw [imports.same] at mem
     exact typed.matchesImport accepted compiled n d attr f found ext made i mem key
   exact binaryMeetsContract_words_of_bounds
-    artifact h accepted noGround privateImports typed.declarations typed.bounds ops
+    artifact h accepted privateImports typed.declarations typed.bounds ops
     (fixed_helpers privateImports full matchesImport)
     (fun s nc plain n ext => fixed_installs s nc plain (full n ext))
 

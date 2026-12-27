@@ -17,7 +17,6 @@ theorem binaryMeetsContract_fixedWidth_of_binary
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ Fir.Wasm.cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (privateImports : PrivateScalarImports mod)
     (typed : TypedWords mod)
     (ops : WordRuntimeImports artifact.artifact.source) :
@@ -26,7 +25,7 @@ theorem binaryMeetsContract_fixedWidth_of_binary
     typedExportLookup artifact.compiled
   obtain ⟨h⟩ := HostedValidate.artifacts_of_checked_binary compiled
     (accepted_start accepted).1 entry (Binary.CompiledAbi.requested_of_resolved bytes artifact.exported)
-  exact binaryMeetsContract_fixedWidth_of_imports artifact h accepted noGround privateImports typed ops
+  exact binaryMeetsContract_fixedWidth_of_imports artifact h accepted privateImports typed ops
 
 end FirTalos.Linking
 
@@ -66,7 +65,7 @@ theorem widen_from_binary
   unfold checks at checked
   rw [artifact.compiled] at checked
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
-  refine binaryMeetsContract_fixedWidth_of_binary artifact ?_ (fun _ _ eq => by cases eq)
+  refine binaryMeetsContract_fixedWidth_of_binary artifact ?_
     priv typed_byte ?_
   · unfold Accepted
     cases run : Spec.checkTier1Ownership .bits32 mod `zero with

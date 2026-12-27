@@ -81,7 +81,6 @@ open private Guarded KnownUnder.guarded KnownRecycled.underReady alloc_disjoint
   from FirTalos.Binary.AllocOpsPlaced
 open private checkUnaryPhysical checkBinaryPhysical checkLoadPhysical checkStorePhysical
   from Fir.Wasm.Validate
-open private noGround_of_empty from FirTalos.Binary.ExternalOracleBridge
 open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
   from Init.Data.ToString.Name
 open private load32 equalsConst trapWhenTrue trapUnlessTrue scale8 limbAddress
@@ -3164,9 +3163,12 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt := by
     rcases kind with regular | ground
-    · exact compiled_meetsContract_of_protocol h src tgt accepted
-        (noGround_of_empty h link.empty) admissible canonicalRel (.inl regular)
-    · obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry h accepted
+    · exact compiled_meetsContract_of_protocol h src tgt accepted admissible canonicalRel (.inl regular)
+    · have unslotted : entry ∉ instanceSlots h.artifact := by
+        unfold instanceSlots
+        rw [cacheDeclarationNames h.artifact, link.empty]
+        simp
+      obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry h accepted
       have nullary : d.params = #[] := by
         cases emptyParams : d.params.isEmpty with
         | true => simpa using emptyParams
@@ -3174,8 +3176,8 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
           have reg := regular_of_nonempty_params accepted found emptyParams
           rw [ground] at reg
           cases reg
-      exact compiled_meetsContract_of_simpleGround h src tgt accepted
-        (noGround_of_empty h link.empty) admissible canonicalRel found nullary ground code repr
+      exact compiled_meetsContract_of_simpleGround h src tgt accepted admissible canonicalRel
+        (.inr unslotted) found nullary ground code repr
   have supp : SupportedExternalKeys (ExternalDecl mod) artifact.artifact.source := by
     intro i mem
     rcases imports i mem with ⟨op, eq, _⟩ | s

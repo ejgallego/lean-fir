@@ -63,8 +63,7 @@ theorem binaryMeetsContract_constants_of_binary
     (ops : ∀ i ∈ artifact.artifact.source.imports, ∃ op, i.key = .runtime op ∧
       ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
-      ResidentRelease.specializeCheckedDecrementFunction f = f)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround) :
+      ResidentRelease.specializeCheckedDecrementFunction f = f) :
     MeetsContract binaryModel artifact src tgt := by
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
@@ -72,6 +71,5 @@ theorem binaryMeetsContract_constants_of_binary
   obtain ⟨hosted⟩ := HostedValidate.artifacts_of_checked_binary compiled
     (accepted_start accepted).1 entry request
   exact binaryMeetsContract_constants_compiled artifact hosted accepted ops unchanged
-    noGround
 
 end FirTalos.Linking

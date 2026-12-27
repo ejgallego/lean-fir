@@ -30,8 +30,6 @@ def checkDeclaration (m : Spec.Module) (d : Spec.Decl) : Bool :=
 
 def checkSource (m : Spec.Module) (entry : Name) : Bool :=
   (Spec.checkTier1Ownership .bits32 m entry).isOk &&
-  (Fir.Wasm.cachedDeclarationNames m.program).toList.all
-    (fun n => decide ((m.metaOf n).initClass ≠ .simpleGround)) &&
   m.program.decls.toList.all (checkDeclaration m)
 
 private theorem extern_ok {m : Spec.Module}
@@ -54,15 +52,13 @@ private theorem extern_ok {m : Spec.Module}
 theorem checkSource_sound {m : Spec.Module} {entry : Name}
     (ok : checkSource m entry = true) :
     Accepted m entry ∧
-    (∀ n ∈ Fir.Wasm.cachedDeclarationNames m.program, (m.metaOf n).initClass ≠ .simpleGround) ∧
     PrivateScalarImports m ∧ TypedWords m := by
-  simp only [checkSource, Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff,
-    decide_eq_true_eq] at ok
-  refine ⟨?_, ok.1.2, (fun _ _ find _ ext => (extern_ok ok.2 find ext).1),
+  simp only [checkSource, Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at ok
+  refine ⟨?_, (fun _ _ find _ ext => (extern_ok ok.2 find ext).1),
     fun _ _ find _ ext => (extern_ok ok.2 find ext).2⟩
   unfold Accepted
   cases run : Spec.checkTier1Ownership .bits32 m entry with
   | ok _ => rfl
-  | error e => rw [run] at ok; cases ok.1.1
+  | error e => rw [run] at ok; cases ok.1
 
 end FirTalos.Binary.ExternalWords
