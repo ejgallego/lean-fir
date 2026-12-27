@@ -1250,6 +1250,7 @@ def posOfFunction : Function := {
     (codePointParam, .uint32)]
   results := #[.tobject]
   locals := naturalResultLocals ++ encodedLocals ++ #[
+    (inputTobjectLocal, .tobject),
     (sourceLengthLocal, .uint32)]
   body := [
     .localGet sourceParam,
@@ -1267,6 +1268,13 @@ def posOfFunction : Function := {
     .localGet byte2Local,
     .localGet byte3Local,
     .call (.declaration findCodePointName),
+    .localSet sourceLengthLocal,
+    .localGet sourceParam,
+    .i64ExtendI32U .uint64,
+    .i32WrapI64 .tobject,
+    .localSet inputTobjectLocal] ++
+    ResidentRelease.checkedDecrementLocal inputTobjectLocal ++ [
+    .localGet sourceLengthLocal,
     .call (.declaration makeNatural32Name),
     .ret] }
 
@@ -1277,6 +1285,7 @@ def offsetOfPosFunction : Function := {
     (positionParam, .tobject)]
   results := #[.tobject]
   locals := naturalResultLocals ++ #[
+    (inputTobjectLocal, .tobject),
     (sourceLengthLocal, .uint32),
     (lowLocal, .uint32),
     (highLocal, .uint32),
@@ -1303,6 +1312,14 @@ def offsetOfPosFunction : Function := {
     .i32Add,
     .localGet limitLocal,
     .call (.declaration countLeadingName),
+    .localSet limitLocal,
+    .localGet sourceParam,
+    .i64ExtendI32U .uint64,
+    .i32WrapI64 .tobject,
+    .localSet inputTobjectLocal] ++
+    ResidentRelease.checkedDecrementLocal inputTobjectLocal ++
+    ResidentRelease.checkedDecrementLocal positionParam ++ [
+    .localGet limitLocal,
     .call (.declaration makeNatural32Name),
     .ret] }
 

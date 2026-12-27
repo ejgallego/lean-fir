@@ -302,18 +302,24 @@ export async function checkResidentString({
   }
   assert.equal(naturalValue(host,
     length(stringInput(host, "A💩λ"))), 3n);
-  assert.equal(naturalValue(host,
-    posOf(stringInput(host, "A💩λ💩"), 0x03bb)), 5n);
+  const ownedPosOfSource = stringInput(host, "A💩λ💩");
+  assert.equal(naturalValue(host, posOf(ownedPosOfSource, 0x03bb)), 5n);
+  assert.equal(host.readHeader(ownedPosOfSource, false).live, false,
+    "String.Internal.posOf leaked its owned exclusive source string");
   assert.equal(naturalValue(host,
     posOf(stringInput(host, "A💩λ💩"), 0x2603)), 11n);
   assert.equal(naturalValue(host,
     offsetOfPos(stringInput(host, "A💩λ"), naturalInput(host, 2n))), 2n);
   assert.equal(naturalValue(host,
     offsetOfPos(stringInput(host, "A💩λ"), naturalInput(host, 5n))), 2n);
+  const ownedOffsetSource = stringInput(host, "A💩λ");
+  const ownedOffsetPos = naturalInput(host, 0x100000000n);
   assert.equal(naturalValue(host,
-    offsetOfPos(
-      stringInput(host, "A💩λ"),
-      naturalInput(host, 0x100000000n))), 3n);
+    offsetOfPos(ownedOffsetSource, ownedOffsetPos)), 3n);
+  assert.equal(host.readHeader(ownedOffsetSource, false).live, false,
+    "String.Internal.offsetOfPos leaked its owned exclusive source string");
+  assert.equal(host.readHeader(ownedOffsetPos, false).live, false,
+    "String.Internal.offsetOfPos leaked its owned heap Nat position");
   assert.equal(host.taggedPayload(
     utf8ByteSize(stringInput(host, "A💩λ"))), 7n);
   assert.equal(stringValue(host,

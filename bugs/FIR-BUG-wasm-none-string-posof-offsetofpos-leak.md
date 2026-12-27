@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-string-posof-offsetofpos-leak
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-27
 reproduction: bugs/repro/StringPosOfOffsetOfPosLeak.lean
-regression: none
+regression: bugs/repro/StringPosOfOffsetOfPosLeak.lean
 ---
 
 # Summary
@@ -76,4 +76,10 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/Emit/ResidentString.lean`: `posOfFunction` decrements
+owned `sourceParam` and `offsetOfPosFunction` decrements both owned
+`sourceParam` and owned `positionParam` via
+`ResidentRelease.checkedDecrementLocal` before returning (`checkPrerequisites`
+already enforces `ResidentRelease.decrementOnceName`). Regressed in
+`bugs/repro/StringPosOfOffsetOfPosLeak.lean` and
+`integration/talos/artifact/resident-string-client.mjs`.
