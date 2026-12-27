@@ -61,6 +61,7 @@ import FirTalos.HostedUnslottedLazy
 import FirTalos.HostedSimpleGround
 import FirTalos.Binary.LinkerGlobals
 import FirTalos.Binary.MarkerLoopRuns
+import FirTalos.Binary.ClosureEntry
 import FirTalos.ReturnShape
 import FirTalos.HostedReturnTypes
 import FirTalos.HostedReturnInterface
@@ -916,22 +917,33 @@ Stage 4 `LinkCoverage` to establish total coverage.
 
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
 
-:::theorem "tier2-boxed-closure-refinement" (parent := "frontier") (owner := "wasm32") (uses := "tier1-core-refinement")
-*Partially discharged (Track D).* Generated `apply_n` dispatchers
-({bpref "wasm-generated-apply-n"}[]), reusing-host closure-application
-recycling (`1160d7e5a`, closing
-`FIR-BUG-wasm-none-closure-application-recycle-mismatch`), and the strict
-closure guard (`d5671a6c3`, {bpref "probe-closure-matches-obstructions"}[])
-are landed; remaining open work closes stale closure-application globals
-(`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and proves linked
-`closureProj` and `closureApply` end-to-end against `HostedStoreRel`.
+:::theorem "v2-joint-closure-operations" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.Joint.ClosureEntry.pair, FirTalos.Linking.Joint.closurePair_take_operation, FirTalos.Linking.Joint.closurePair_project_operation, FirTalos.Linking.Joint.shared_begin, FirTalos.Linking.Joint.exclusive_begin, FirTalos.Linking.closureRetain_fold, FirTalos.Linking.compiled_match_take_row_increments")
+For any external host, `ClosureEntry.pair` implements `closureMatches` and
+`closureProj` under the joint table interface. The operation proofs recover
+the helper rows from the compiled artifact. They require a joint site, the
+helper store relation and permission to update the two application cells.
+The idle and pending states record when the next projection can run.
+
+On a shared hit the helper retains every owned capture in order, even when
+several slots point to one child. A zero word is skipped. Erased slots count
+toward ownership but contribute no projections. On an exclusive hit the last
+projection returns the block to the recycler. The match does this immediately
+if no projection is due. Misses and persistent hits use the same interface.
 :::
 
-:::proof "tier2-boxed-closure-refinement" (uses := "v2-closure-transfer, probe-closure-matches-obstructions")
-Match emitted closure helpers (`closureMatchFunction`, `closureProj`,
-`closureApply`) to the concrete allocation and capture transfers under
-free-list-aware `HostedStoreRel`, carrying descriptor, dispatch, and
-closure-global invariants through resident linking.
+:::theorem "tier2-boxed-closure-refinement" (parent := "frontier") (owner := "wasm32") (uses := "tier1-core-refinement")
+The reusing host and the linked match and projection operations now agree
+under the joint interface ({bpref "v2-joint-closure-operations"}[]).
+The stale-global counterexample ({bpref "probe-closure-matches-obstructions"}[])
+still applies to a store relation that leaves the two cells unconstrained.
+The whole-program proof must carry the application state across the generated
+dispatchers ({bpref "wasm-generated-apply-n"}[]) and all intervening calls.
+:::
+
+:::proof "tier2-boxed-closure-refinement" (uses := "v2-closure-transfer, probe-closure-matches-obstructions, v2-joint-closure-operations")
+Compose the joint entry and the other helper operations in `JointContract`.
+Establish the idle state at entry and when returning to ordinary helpers,
+and preserve the pending region through the last projection.
 :::
 
 :::theorem "v2-binary-target-model" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.BinaryModel.typedBinaryBackend, FirTalos.Binary.BinaryModel.binarySlots, FirTalos.Binary.BinaryModel.binaryModel, FirTalos.Binary.BinaryModel.bytesOnly_binaryRuns, FirTalos.Binary.BinaryModel.binary_selfContained, FirTalos.Binary.BinaryModel.binaryModel_validCutIsReal, FirTalos.Binary.BinaryModel.compileBinaryArtifact_decodes, FirTalos.Binary.BinaryModel.binaryRuns_eq_translated")
@@ -1120,9 +1132,8 @@ end-to-end in `binaryModel`.
 Remaining open work: (1) dynamic `DecrementPass.SmallRun` for active release
 specialization; (2) allocating `Nat`/`Int` arithmetic, multi-limb `String`
 position ops and `Array` mutation helpers, plus whole-program composition of the
-joint entries, including `USize.repr`; (3) closure
-stale-globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and linked
-`closureProj`/`closureApply`.
+joint entries, including `USize.repr`; (3) preserve the joint closure
+state across program control flow ({bpref "v2-joint-closure-operations"}[]).
 :::
 
 :::theorem "v2-compiled-decode" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompiledDecode.maxBytes, FirTalos.Binary.CompiledDecode.decodes_of_encoded, FirTalos.Binary.CompiledDecode.compileBinary_decodes, FirTalos.Binary.CompiledDecode.artifact_of_compileBinary, FirTalos.Binary.CompiledDecode.typedExportLookup, FirTalos.Binary.CompiledDecode.entry_resolves, FirTalos.Binary.CompiledDecode.typedArtifact_of_compileBinary")

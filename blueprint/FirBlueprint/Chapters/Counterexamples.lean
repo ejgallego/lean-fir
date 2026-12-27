@@ -104,7 +104,10 @@ block's free-list link word, closing the guard half of
 closure-application globals `(objGlobal, remGlobal)` still trap when dirty; and
 (3) `hostedStoreRel_closureMatches_exclusive_post_memory_diverges` proves
 immediate host deletion vs. deferred resident deletion diverges on exclusive
-closures with `projectedCaptureCount > 0`.
+closures with `projectedCaptureCount > 0`. These last two controls still
+apply to the old relation and immediate-deletion host. The joint proof
+({bpref "v2-joint-closure-operations"}[]) tracks the two cells and uses
+the reusing host.
 :::
 
 :::table +header

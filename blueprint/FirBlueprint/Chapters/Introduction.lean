@@ -104,9 +104,10 @@ today from what remains open toward {bpref "compiler-v2-refinement"}[].
    multi-limb `String` position ops (addressing
    `FIR-BUG-wasm-none-string-pos-multilimb-nat`), and `Array` read/update helpers.
    Compose the proved joint entries, including `USize.repr`, into a program contract.
-4. *Linked closures:* Close the remaining closure stale-globals invariant
-   (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and prove linked
-   `closureProj` and `closureApply` end-to-end against `HostedStoreRel`.
+4. *Linked closures.* Compose the match and projection operations
+   ({bpref "v2-joint-closure-operations"}[]) with the rest of the table.
+   The program simulation must preserve the idle or pending application
+   state, including both closure globals.
 5. *Boundary decisions:* Resolve the `noGround`
    (`FIR-BUG-wasm-none-ground-repeat-io`), public-report observer
    (`FIR-BUG-wasm-none-public-report-collision`), and erased-admission

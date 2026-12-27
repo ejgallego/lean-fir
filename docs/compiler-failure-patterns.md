@@ -1,8 +1,18 @@
 # FIR compiler failure patterns
 
-27 December 2026 · Binary pipeline at `61a0d66f9` and the field-selection repair
-built from `331d5f43e`. The external inventory and call traversal counts refer to this
-snapshot. The probes below can be rerun as the linker evolves.
+27 December 2026 · Field changes through `65c0ff71a`, closure changes
+through `e6c3ab423`. The external count and call traversal inventory were
+measured on the field branch. The probes below can be rerun as the linker
+evolves.
+
+## Severity
+
+| Finding | Impact established by the evidence |
+| --- | --- |
+| Missing USize reads and writes | **Compiler coverage failure.** Both accepted programs were rejected by the binary linker. Both now compile, validate and run. |
+| Shared closure with an address in an erased slot | **Wrong reference count on a justified call.** The old helper left the child count at 1 while the host raised it to 2. A complete run under `Correct` reaching this state has not been shown. |
+| Missing increment import in the closure matcher pass | **Standalone linker failure.** The validated step failed. A later pass repaired the list in the normal combined build. |
+| Stale Format inventories and Blueprint names | **Validation failures.** They blocked the checks. They supply no evidence of incorrect execution. |
 
 **The first repair is to make lowering, selection and helper generation share a
 field description.** The next two places to apply the same principle are the
@@ -110,6 +120,14 @@ Derive runtime imports from the transformed functions in first-use order.
 The [cached export ordering bug](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md)
 shows why retaining a second pre-rewrite list is unsafe.
 
+The [take-helper inventory](../bugs/FIR-BUG-wasm-none-closure-take-operation-inventory.md)
+exhibited another instance. The match pass appended a take function but
+collected calls only from the matcher bindings. A single object capture was
+enough for the take function to require a checked increment. Standalone
+validation rejected the missing import. In the complete pipeline, validation
+was deferred and the setter pass recomputed the inventory. The match pass
+now records the take function's calls when appending it.
+
 ### 4. Retaining a name, implementing a signature and promising coverage differ
 
 [ResidentLinker](../Fir/Wasm/Emit/ResidentLinker.lean) separately defines
@@ -161,11 +179,32 @@ different properties and require distinct checks.
   near-limit state still needs a legal start and a covered run to refute
   top-level `Correct`.
 * [Closure transfer](../bugs/FIR-BUG-wasm-none-closure-application-recycle-mismatch.md)
-  requires the host and linked helper to agree on when the last projection
-  recycles the closure. Check exclusive, shared and persistent hits separately.
-  An erased capture is an additional proof boundary. A broad heap relation
-  allowing a nonzero erased word needs a justification for any retain skipped
-  by generated code. Reachability from ordinary compiled captures is separate.
+  depends on the number of owners and the number of projected values.
+  An exclusive closure is recycled at the last projection, immediately if
+  no projection is due. A shared closure retains each owned capture. A
+  persistent parent keeps its count. The matcher and the projections now
+  have a [joint operation proof](../integration/talos/FirTalos/Binary/ClosureEntry.lean).
+  Its compiled definition uses the installed increment and recycler, both
+  ordinary branches and the final projection proof. It requires the joint
+  table's state, host, placement and execution assumptions. The whole-program
+  [composition](../integration/talos/FirTalos/Binary/JointContract.lean)
+  remains open.
+* [Erased capture](../bugs/FIR-BUG-wasm-none-closure-erased-descriptor-owned-word.md).
+  The helper used the projection filter for ownership. A capture labelled
+  erased contributes no projected value, yet the host can own its word.
+  A [strictly justified invocation](../bugs/repro/ClosureErasedDescriptor.lean)
+  can have a live pointer there. The emitter now uses `isObjectField` for
+  ownership and skips physical zero. The [engine test](../bugs/repro/closure-take.mjs)
+  checks all memory in 79 comparisons, including aliased captures, a repeated
+  call and reuse of the released blocks.
+
+The [source controls](../bugs/repro/ClosureApplicationProgram.lean) check the
+normal zero case. Both pass `checkTier1Closures` and agree with the source
+on the sharing flag. The narrower `checkTier1Ownership` in `Accepted` rejects
+these programs with `"closure"`. The same file proves that a successful inline
+row requires an argument classified as erased at every erased parameter.
+That fact alone cannot establish what word is in the local, or rule out every
+related initial heap or host reply. These are separate reachability questions.
 
 Define an allocation plan at the producer with the result extent, temporary
 storage, ownership and release point. Use it for sizing and the host-side

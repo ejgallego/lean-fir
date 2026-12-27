@@ -9,9 +9,9 @@ commits. Remote publication and destructive cleanup need separate authorization.
 
 | Work | Owner and branch | Boundary |
 | --- | --- | --- |
-| String extraction | Astra, `int/string-extract-reuse-padding` in `.worktrees/w5-cache` | Padding repair and joint proof reviewed at `3bf19e439`. Included in the field-selection integration candidate. |
-| Link coverage | Astra, `phase2/field-selection` in `.worktrees/field-selection` | The reserved-local fix, shared field selector and both USize execution proofs are in the integration candidate. See the [failure analysis](../docs/compiler-failure-patterns.md). |
-| Closure applications | Astra, `phase2/closure-release` in `.worktrees/night-source` | The combined match and projection proof consumes the shared retain and final recycle proofs. Rebase and check after field-selection integration. |
+| String extraction and link coverage | Astra, integrated at `65c0ff71a` | Padding, reserved-local hygiene, shared field selection and USize execution proofs are on local main. See the [failure analysis](../docs/compiler-failure-patterns.md). |
+| Closure applications | Astra, `phase2/closure-release` in `.worktrees/night-source` | The joint match and projection proof at `72d5af524` consumes the shared retain and final recycle proofs. Engine and source controls at `e6c3ab423`. Whole-program composition remains open. |
+| Resident call traversal | Astra, `phase2/resident-call-traversal` in `.worktrees/field-selection` | Share recursion and its proof across pointwise call replacements. Preserve the selection rules, byte output and separate sequence rewrites. |
 
 Key Phase 1/2 documents:
 - [FIR v2 direction & worker briefs](../docs/fir-v2-direction.md)

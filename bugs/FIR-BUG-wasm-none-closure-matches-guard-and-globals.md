@@ -151,4 +151,9 @@ none
 
 ## Resolution and regression
 
-unresolved
+The [joint closure entry](../integration/talos/FirTalos/Binary/ClosureEntry.lean)
+now tracks both globals using the idle and pending states of the match and
+projection operations. It covers shared, exclusive and persistent hits,
+including final recycling. The counterexample for untracked globals in
+`HostedStoreRel` still holds. Composing the joint entry through all calls
+of a program remains open, so this card stays confirmed.
