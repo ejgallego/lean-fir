@@ -129,7 +129,7 @@ theorem closureProj_hit_adapted
 `Resolved (ClosureMatches (prepare art.source).closureDispatch)`,
 `compileBinaryArtifact`, `Decoded`, and `compiled_match_emission` directly to
 the unrenamed source `closureMatchFunction` and its adapted Wasm function row. -/
-theorem closureMatches_hit_adapted
+theorem closureMatches_hit_at
     {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {before : Fir.Wasm.Module}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
@@ -137,8 +137,10 @@ theorem closureMatches_hit_adapted
     {fn : Name} {arity fixed j k : Nat} {q : Wasm.Program}
     (compiled : compileBinaryArtifact program entries = .ok art)
     (d : Decoded art.linked art.bytes rows decoded)
+    {D : RuntimeOp → Prop}
     (resolved : Resolved (ClosureMatches (prepare art.source).closureDispatch)
-      IsClosureMatch art.linked c ρ)
+      D art.linked c ρ)
+    (supported : D (.closureMatches (reference art.source fn) arity fixed))
     (hOpMem : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
     (target : FirTalos.callIndex? before
       (.runtime (.closureMatches (reference art.source fn) arity fixed)) = some k)
@@ -150,7 +152,7 @@ theorem closureMatches_hit_adapted
       FirTalos.function art.linked f = .ok g ∧
       (translated art.linked rows).funcs[i]? = some g := by
   obtain ⟨i, f, h, rfl, made, hAt, hMoved⟩ :=
-    operation_hit (decoded_rows d) d.closed resolved (by simp [IsClosureMatch, isClosureMatch])
+    operation_hit (decoded_rows d) d.closed resolved supported
       (fun _ _ => closureMatch_calls) target hit
   obtain ⟨_, _, _, hOpEq, hEmitPrep, _⟩ := made
   cases hOpEq
@@ -172,5 +174,28 @@ theorem closureMatches_hit_adapted
     function_of_same_terminal_nil d.valid (Array.mem_of_getElem? hAt) hSame hAdaptH
       (closureMatchFunction_terminal_nil hEmitPrep)
   exact ⟨i, f, g, rfl, hNodup, hEmitPrep, hAdaptF, hRow⟩
+
+theorem closureMatches_hit_adapted
+    {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {before : Fir.Wasm.Module}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {c : Linker.Code} {ρ : Nat → Nat}
+    {fn : Name} {arity fixed j k : Nat} {q : Wasm.Program}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (resolved : Resolved (ClosureMatches (prepare art.source).closureDispatch)
+      IsClosureMatch art.linked c ρ)
+    (hOpMem : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
+    (target : FirTalos.callIndex? before
+      (.runtime (.closureMatches (reference art.source fn) arity fixed)) = some k)
+    (hit : (Linker.table before art.linked c ρ).code j k q) :
+    ∃ i f g,
+      q = [.call i] ∧
+      art.source.closureDispatch.toList.Nodup ∧
+      closureMatchFunction art.source.closureDispatch true (.closureMatches fn arity fixed) = .ok f ∧
+      FirTalos.function art.linked f = .ok g ∧
+      (translated art.linked rows).funcs[i]? = some g := by
+  exact closureMatches_hit_at compiled d resolved (by simp [IsClosureMatch, isClosureMatch])
+    hOpMem target hit
 
 end FirTalos.Linking

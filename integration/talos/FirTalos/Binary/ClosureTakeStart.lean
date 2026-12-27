@@ -211,13 +211,13 @@ private theorem internalizeOperationsUnchecked_same_of_calls
       ⟨rfl, rfl, rfl, rfl, hBody⟩⟩
 
 theorem closureMatches_installs_take
-    {m out : Module} {ds : Array (Array AbiKind)}
+    {m out : Module} {ds : Array (Array AbiKind)} {obj rem : Nat}
     (hNonEmpty : (m.runtimeOperations.filter isClosureMatch).isEmpty = false)
-    (hExist : existingClosureApplicationGlobals m = .ok (ClosureApplicationGlobals.mk 1 2))
+    (hExist : existingClosureApplicationGlobals m = .ok (ClosureApplicationGlobals.mk obj rem))
     (hDS : m.closureDescriptors = ds)
     (hStep : applyStep false .closureMatches m = .ok out) :
     ∃ recycle tf g,
-      takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk 1 2) recycle = .ok tf ∧
+      takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk obj rem) recycle = .ok tf ∧
       g ∈ out.functions ∧ Same tf g ∧
       Calls (fun n => n = releasedBlockRecyclerName) tf.body (· = .inc 1 true) := by
   unfold applyStep at hStep
@@ -228,7 +228,7 @@ theorem closureMatches_installs_take
   unfold validateOutput at hStep
   cases hStep
   rename_i globalsResult globals appFnResult appFn bindingsResult bindings resultResult result
-  have hGlobsEq : _ = ClosureApplicationGlobals.mk 1 2 :=
+  have hGlobsEq : _ = ClosureApplicationGlobals.mk obj rem :=
     Except.ok.inj ((‹existingClosureApplicationGlobals m = Except.ok _›).symm.trans hExist)
   have hTf := ‹takeClosureApplicationFunction m.closureDescriptors _ _ = Except.ok _›
   rw [hGlobsEq, hDS] at hTf
