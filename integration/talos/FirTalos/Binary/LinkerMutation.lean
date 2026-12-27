@@ -23,9 +23,9 @@ by `Fir.Wasm.Emit.ResidentMutation`:
 3. **`.scalarSet width byteOffset field`** (`scalarSet_runs`, `operation_scalarSet`):
    - Requires **NO `Header.ExactWords`** at all — covers all 6 packed scalar kinds
      (`.uint8`, `.uint16`, `.uint32`, `.uint64`, `.float32`, `.float`).
-4. **`.usizeSet index`** (`setterFunction_usizeSet_unsupported`):
-   - Machine-checked confirmation that `ResidentMutation.setterFunction` does NOT
-     yet emit a helper for `.usizeSet` (returns `.error .unsupportedOperation`).
+4. **`.usizeSet index`** (`usizeSet_runs`, `operation_usizeSet`):
+   - Updates one constructor USize slot after checking its absolute fixed-slot
+     index against the object and USize prefixes; requires no `Header.ExactWords`.
 -/
 
 set_option autoImplicit false
@@ -38,7 +38,7 @@ open FirTalos.ResidentIncrement (SameTail)
 open Fir.Wasm.Emit.ResidentMutation
 open private objectParam valueParam addressLocal savedScratchLocal
   u32 checkedOffset equalsConst rawAddressPrefix requireLiveConstructor
-  objectSetFunction scalarBytes scalarStore scalarSetFunction
+  objectSetFunction usizeSetFunction scalarBytes scalarStore scalarSetFunction
   from Fir.Wasm.Emit.ResidentMutation
 open FirTalos.Concrete.ResidentRelease (writeUInt32sMemoryRel residentHeaderWord)
 open private byte16 from Fir.Wasm.Concrete.Memory
@@ -679,17 +679,20 @@ private theorem objectSetFunction_fields {ordinal index : Nat} {field : AbiKind}
   | true =>
       have hField : field = .object ∨ field = .tagged ∨ field = .tobject ∨ field = .erased := by
         cases field <;> simp [RuntimeOp.abiWellFormed, AbiKind.isObjectField] at hWf <;> simp
-      simp only [hWf, ↓reduceIte] at emitted
-      unfold objectSetFunction checkedOffset at emitted
+      simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at emitted
+      unfold objectSetFunction checkedOffset Fir.Wasm.ConstructorField.slotOffset at emitted
       by_cases hOffLt : headerBytes + objectSlotBytes * index < UInt32.size
-      · simp only [hOffLt, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at emitted
+      · rw [if_pos hOffLt] at emitted
+        simp only [Bind.bind, Except.bind, pure, Except.pure] at emitted
         by_cases hIdxLt : index < UInt32.size
-        · simp only [hIdxLt, ↓reduceIte, Except.ok.injEq] at emitted
+        · rw [if_pos hIdxLt] at emitted
+          simp only [Except.ok.injEq] at emitted
           subst f
           exact ⟨hOffLt, hIdxLt, hField, rfl, rfl, rfl, rfl⟩
-        · simp [hIdxLt, throw, throwThe, MonadExceptOf.throw] at emitted
-      · have hOffLt' : ¬ headerBytes + 4 * index < UInt32.size := hOffLt
-        simp [hOffLt', throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at emitted
+        · rw [if_neg hIdxLt] at emitted
+          simp [throw, throwThe, MonadExceptOf.throw] at emitted
+      · rw [if_neg hOffLt] at emitted
+        simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at emitted
 
 set_option maxRecDepth 8000 in
 private theorem objectSetFunction_body_adapted {sm : Fir.Wasm.Module}
@@ -963,22 +966,26 @@ private theorem scalarSetFunction_fields {ordinal width byteOffset : Nat} {field
   cases hWf : (RuntimeOp.scalarSet width byteOffset field).abiWellFormed with
   | false => simp [hWf, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at emitted
   | true =>
-      simp only [hWf, ↓reduceIte] at emitted
+      simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at emitted
       unfold scalarSetFunction at emitted
       cases hBytes : scalarBytes field with
       | none => simp [hBytes, throw, throwThe, MonadExceptOf.throw] at emitted
       | some bytes =>
+          simp only [hBytes] at emitted
           have hField : field = .uint8 ∨ field = .uint16 ∨ field = .uint32 ∨ field = .uint64 ∨
               field = .float32 ∨ field = .float := by
             cases field <;> simp [scalarBytes] at hBytes <;> simp
-          simp only [hBytes] at emitted
-          unfold checkedOffset at emitted
+          unfold checkedOffset Fir.Wasm.ConstructorField.scalarOffset
+            Fir.Wasm.ConstructorField.slotOffset at emitted
           by_cases hOffLt : headerBytes + objectSlotBytes * width + byteOffset < UInt32.size
-          · simp only [hOffLt, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at emitted
+          · rw [if_pos hOffLt] at emitted
+            simp only [Bind.bind, Except.bind, pure, Except.pure] at emitted
             by_cases hWidthLt : width < UInt32.size
-            · simp only [hWidthLt, ↓reduceIte] at emitted
+            · rw [if_pos hWidthLt] at emitted
+              simp only [Bind.bind, Except.bind, pure, Except.pure] at emitted
               by_cases hReqLt : byteOffset + bytes < UInt32.size
-              · simp only [hReqLt, ↓reduceIte] at emitted
+              · rw [if_pos hReqLt] at emitted
+                simp only [Bind.bind, Except.bind, pure, Except.pure] at emitted
                 cases hStore : scalarStore field
                     (u32 (headerBytes + objectSlotBytes * width + byteOffset)) with
                 | error e =>
@@ -990,10 +997,12 @@ private theorem scalarSetFunction_fields {ordinal width byteOffset : Nat} {field
                     subst f
                     exact ⟨bytes, storeInsts, rfl, hField, hOffLt, hWidthLt, hReqLt,
                       rfl, rfl, rfl, rfl, rfl⟩
-              · simp [hReqLt, throw, throwThe, MonadExceptOf.throw] at emitted
-            · simp [hWidthLt, throw, throwThe, MonadExceptOf.throw] at emitted
-          · have hOffLt' : ¬ headerBytes + 4 * width + byteOffset < UInt32.size := hOffLt
-            simp [hOffLt', throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at emitted
+              · rw [if_neg hReqLt] at emitted
+                simp [throw, throwThe, MonadExceptOf.throw] at emitted
+            · rw [if_neg hWidthLt] at emitted
+              simp [throw, throwThe, MonadExceptOf.throw] at emitted
+          · rw [if_neg hOffLt] at emitted
+            simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at emitted
 
 set_option maxRecDepth 12000 in
 private theorem scalarSetFunction_body_adapted {sm : Fir.Wasm.Module}
@@ -1505,12 +1514,265 @@ theorem operation_scalarSet {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
       simp [hOut]
   all_goals simp [trap] at ran
 
-/-! ## 6. Machine-checked audit for `.usizeSet` -/
+/-! ## 6. Op 4 — `.usizeSet index` (`usizeSet_runs` & `operation_usizeSet`) -/
 
-/-- `ResidentMutation.setterFunction` does not yet emit a helper for `.usizeSet`
-(nor does any other pass in `ResidentLinker`). -/
-theorem setterFunction_usizeSet_unsupported (ordinal index : Nat) :
-    setterFunction ordinal (.usizeSet index) = .error .unsupportedOperation := by
-  simp [setterFunction, RuntimeOp.abiWellFormed, throw, throwThe, MonadExceptOf.throw]
+private def usizeSetProgram (indexWord fieldOffset : UInt32) : Wasm.Program :=
+  rawAddressProgram 2 3 ++
+    requireLiveCtorProgram 2
+      [.localGet 2, .load32 (UInt32.ofNat headerAux1Offset),
+        .const indexWord, .leU,
+        .iff 0 0
+          [.const indexWord,
+            .localGet 2, .load32 (UInt32.ofNat headerAux1Offset), .sub,
+            .localGet 2, .load32 (UInt32.ofNat headerAux2Offset), .ltU,
+            .iff 0 0 [.localGet 2, .localGet 1, .store32 fieldOffset] [.unreachable]]
+          [.unreachable],
+        .ret]
+
+private theorem usizeSetFunction_fields {ordinal index : Nat} {f : Fir.Wasm.Function}
+    (emitted : setterFunction ordinal (.usizeSet index) = .ok f) :
+    headerBytes + objectSlotBytes * index < UInt32.size ∧
+    index < UInt32.size ∧
+    f.params = #[(objectParam, .object), (valueParam, .usize)] ∧
+    f.results = #[] ∧
+    f.locals = #[(addressLocal, .uint32), (savedScratchLocal, .uint32)] ∧
+    f.body = rawAddressPrefix ++ requireLiveConstructor
+      [.localGet addressLocal,
+        .i32Load .uint32 (u32 headerAux1Offset),
+        .i32Const .uint32 (u32 index),
+        .i32LeU,
+        .ifElse
+          [.i32Const .uint32 (u32 index),
+            .localGet addressLocal,
+            .i32Load .uint32 (u32 headerAux1Offset),
+            .i32Sub,
+            .localGet addressLocal,
+            .i32Load .uint32 (u32 headerAux2Offset),
+            .i32LtU,
+            .ifElse
+              [.localGet addressLocal, .localGet valueParam,
+                .i32Store .usize (u32 (headerBytes + objectSlotBytes * index))]
+              [.unreachable]]
+          [.unreachable],
+        .ret] := by
+  unfold setterFunction at emitted
+  simp only [RuntimeOp.abiWellFormed, RuntimeOp.constructorAccess, ↓reduceIte] at emitted
+  unfold usizeSetFunction checkedOffset Fir.Wasm.ConstructorField.slotOffset at emitted
+  by_cases hOffLt : headerBytes + objectSlotBytes * index < UInt32.size
+  · rw [if_pos hOffLt] at emitted
+    simp only [Bind.bind, Except.bind, pure, Except.pure] at emitted
+    by_cases hIdxLt : index < UInt32.size
+    · rw [if_pos hIdxLt] at emitted
+      simp only [Except.ok.injEq] at emitted
+      subst f
+      exact ⟨hOffLt, hIdxLt, rfl, rfl, rfl, rfl⟩
+    · rw [if_neg hIdxLt] at emitted
+      simp [throw, throwThe, MonadExceptOf.throw] at emitted
+  · rw [if_neg hOffLt] at emitted
+    simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at emitted
+
+set_option maxRecDepth 8000 in
+private theorem usizeSetFunction_body_adapted {sm : Fir.Wasm.Module}
+    {ordinal index : Nat} {f : Fir.Wasm.Function}
+    (emitted : setterFunction ordinal (.usizeSet index) = .ok f) :
+    FirTalos.instructions sm f [] f.body =
+      .ok (usizeSetProgram (UInt32.ofNat index)
+        (UInt32.ofNat (headerBytes + objectSlotBytes * index))) := by
+  obtain ⟨_, _, hP, _, hL, hB⟩ := usizeSetFunction_fields emitted
+  have hObj : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
+      (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
+      objectParam = some 0 := by decide
+  have hVal : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
+      (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
+      valueParam = some 1 := by decide
+  have hAddr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
+      (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
+      addressLocal = some 2 := by decide
+  have hScr : FirTalos.findFVar? [(objectParam, AbiKind.object), (valueParam, AbiKind.usize),
+      (addressLocal, AbiKind.uint32), (savedScratchLocal, AbiKind.uint32)]
+      savedScratchLocal = some 3 := by decide
+  rw [hB]
+  simp [usizeSetProgram, rawAddressProgram, requireLiveCtorProgram,
+    rawAddressPrefix, requireLiveConstructor, equalsConst, u32, hP, hL,
+    FirTalos.instructions, FirTalos.instruction, hObj, hVal, hAddr, hScr,
+    List.cons_append, List.nil_append, Bind.bind, Except.bind, pure, Except.pure]
+
+/-- Running the emitted `setterFunction ordinal (.usizeSet index)` updates
+the constructor USize slot in linear memory to match `Concrete.writeUSizeSlot`
+(ZERO `Header.ExactWords` required!). -/
+theorem usizeSet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    {ordinal index i : Nat} {f : Fir.Wasm.Function} {g : Wasm.Function}
+    {s t : MemoryState} {b : Store Unit} {objBits valBits : UInt32} {tail : List Value}
+    (emitted : setterFunction ordinal (.usizeSet index) = .ok f)
+    (adapted : FirTalos.function sm f = .ok g)
+    (notImport : n.imports[i]? = none)
+    (found : n.funcs[i - n.imports.length]? = some g)
+    (memRel : ResidentMemoryRel s b.mem)
+    (hWrite : writeUSizeSlot s (Word32.ofUInt32 objBits) index valBits = .ok t) :
+    TerminatesWith {} n i b (.i32 valBits :: .i32 objBits :: tail)
+      (fun final values => values = tail ∧
+        ∃ mem, final = { b with mem := mem } ∧ ResidentMemoryRel t mem ∧ SameTail b.mem mem) := by
+  obtain ⟨hOffLt, hIdxLt, hP, hR, hL, _⟩ := usizeSetFunction_fields emitted
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  have hBody : g.body =
+      usizeSetProgram (UInt32.ofNat index)
+        (UInt32.ofNat (headerBytes + objectSlotBytes * index)) ++
+        FirTalos.functionTerminal sm f :=
+    ResidentPrimitives.adaptedFunction_body_of_exact adapted (usizeSetFunction_body_adapted emitted)
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+  have hParams : g.params.length = 2 := by rw [paramsEq, hP]; rfl
+  have hLocals : g.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0] := by rw [localsEq, hL]; rfl
+  have hResults : g.results.length = 0 := by rw [resultsEq, hR]; rfl
+  unfold writeUSizeSlot writeUSizeField at hWrite
+  cases hCtor : readConstructorHeader s (Word32.ofUInt32 objBits) with
+  | error e => rw [hCtor] at hWrite; cases hWrite
+  | ok hdr =>
+      rw [hCtor] at hWrite
+      simp only [Bind.bind, Except.bind] at hWrite
+      by_cases hSlot : hdr.aux1.toNat ≤ index ∧ index < hdr.aux1.toNat + hdr.aux2.toNat
+      · have hSub : index - hdr.aux1.toNat < hdr.aux2.toNat := by omega
+        have hAddSub : hdr.aux1.toNat + (index - hdr.aux1.toNat) = index := by omega
+        simp only [hSlot.1, hSlot.2, hSub, decide_true, Bool.and_self, ↓reduceIte,
+          hAddSub] at hWrite
+        cases hMemWr : s.memory.writeUInt32
+            ((Word32.ofUInt32 objBits).value + headerBytes + target.semanticSlotBytes * index)
+            valBits with
+        | error e => rw [hMemWr] at hWrite; simp [liftMemory] at hWrite
+        | ok resMem =>
+            simp only [hMemWr, liftMemory, pure, Except.pure, Except.ok.injEq] at hWrite
+            subst t
+            obtain ⟨_, hLive, _⟩ := readConstructorHeader_facts hCtor
+            have hPage := page_ge_four_of_readLiveHeader memRel hLive
+            have hAux := liveHeaderAux_of_readLiveHeader memRel hLive
+            have hBnd := liveHeaderBound_of_readLiveHeader hLive
+            have hWordEq : UInt32.ofNat (Word32.ofUInt32 objBits).value = objBits := by
+              simp [Word32.ofUInt32]
+            rw [hWordEq] at hAux
+            have hAddrEq : (Word32.ofUInt32 objBits).value + headerBytes +
+                target.semanticSlotBytes * index =
+                objBits.toNat + (headerBytes + objectSlotBytes * index) := by
+              unfold Word32.ofUInt32 objectSlotBytes target
+              simp [Nat.add_assoc]
+            have hWrU32 : s.memory.writeUInt32
+                (objBits.toNat + (headerBytes + objectSlotBytes * index)) valBits = .ok resMem := by
+              rwa [hAddrEq] at hMemWr
+            have hFieldIn : objBits.toNat + (headerBytes + objectSlotBytes * index) + 3 <
+                s.memory.size := writeUInt32_inBounds hWrU32
+            have hMemAfter := memRel.writeUInt32 hFieldIn hWrU32
+            rw [UInt32.ofNat_add, UInt32.ofNat_toNat] at hMemAfter
+            let mem' := b.mem.write32
+              (objBits + UInt32.ofNat (headerBytes + objectSlotBytes * index)) valBits
+            have hFinish : FirTalos.Correctness.FunctionBodyPost g
+                (.i32 valBits :: .i32 objBits :: tail)
+                (fun final values => values = tail ∧
+                  ∃ mem, final = { b with mem := mem } ∧
+                    ResidentMemoryRel { s with memory := resMem } mem ∧ SameTail b.mem mem)
+                (.Return { b with mem := mem' } []) := by
+              simp only [FirTalos.Correctness.FunctionBodyPost, hResults, Wasm.Function.numParams,
+                hParams, List.take_zero, List.nil_append, List.drop_succ_cons, List.drop_zero]
+              exact ⟨trivial, mem', rfl, hMemAfter, SameTail.write32 (inside_add memRel (UInt32.toNat_ofNat_of_lt' hOffLt)
+                (by rw [← memRel.size_eq]; omega) (by decide))⟩
+            rw [hBody]
+            simp only [Wasm.Function.numParams, hParams, Wasm.Function.toLocals, hLocals,
+              List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil,
+              List.nil_append, List.cons_append, usizeSetProgram, List.append_assoc]
+            refine wp_rawAddressProgram_2 hPage ?_
+            refine wp_requireLiveCtorProgram memRel hCtor (by rfl) rfl fun R hRet => ?_
+            have hA1Off : (UInt32.ofNat headerAux1Offset).toNat = 20 := rfl
+            have hA2Off : (UInt32.ofNat headerAux2Offset).toNat = 24 := rfl
+            have hOffNat : (UInt32.ofNat (headerBytes + objectSlotBytes * index)).toNat =
+                headerBytes + objectSlotBytes * index := UInt32.toNat_ofNat_of_lt' hOffLt
+            have hBitsBnd : objBits.toNat + headerBytes ≤ b.mem.pages * wasmPageBytes := by
+              rw [← memRel.size_eq]; simpa [Word32.ofUInt32] using hBnd
+            have hFieldBnd : objBits.toNat + (headerBytes + objectSlotBytes * index) + 4 ≤
+                b.mem.pages * wasmPageBytes := by
+              rw [← memRel.size_eq]; omega
+            simp only [Wasm.wp_localGet_cons, Wasm.Locals.get,
+              List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
+              Nat.sub_self, ↓reduceIte, List.getElem?_cons_zero, Wasm.wp_load32_cons]
+            rw [ite_eq_right (by rw [hA1Off]; unfold headerBytes wasmPageBytes at hBitsBnd; omega),
+              hAux.1]
+            simp only [Wasm.wp_const_cons, Wasm.wp_leU_cons]
+            have hLeU : hdr.aux1 ≤ UInt32.ofNat index := by
+              rw [UInt32.le_iff_toNat_le, UInt32.toNat_ofNat_of_lt' hIdxLt]
+              exact hSlot.1
+            apply Wasm.wp_iff_cons rfl
+            rw [ite_eq_left hLeU, ite_eq_left (by decide)]
+            simp only [Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+              List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
+              Nat.sub_self, ↓reduceIte, List.getElem?_cons_zero, Wasm.wp_load32_cons]
+            rw [ite_eq_right (by rw [hA1Off]; unfold headerBytes wasmPageBytes at hBitsBnd; omega),
+              hAux.1]
+            simp only [Wasm.wp_sub_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
+              List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
+              Nat.sub_self, ↓reduceIte, List.getElem?_cons_zero, Wasm.wp_load32_cons]
+            rw [ite_eq_right (by rw [hA2Off]; unfold headerBytes wasmPageBytes at hBitsBnd; omega),
+              hAux.2.1]
+            simp only [Wasm.wp_ltU_cons]
+            have hDiffLt : UInt32.ofNat index - hdr.aux1 < hdr.aux2 := by
+              rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_sub_of_le _ _ hLeU,
+                UInt32.toNat_ofNat_of_lt' hIdxLt]
+              exact hSub
+            apply Wasm.wp_iff_cons rfl
+            rw [ite_eq_left hDiffLt, ite_eq_left (by decide)]
+            simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+              List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
+              Nat.sub_self, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+              Wasm.wp_store32_cons]
+            rw [ite_eq_right (by rw [hOffNat]; unfold wasmPageBytes at hFieldBnd; omega),
+              Wasm.wp_nil]
+            simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
+            rw [Wasm.wp_ret_cons]
+            exact hRet _ _ hFinish
+      · have hF : (decide (hdr.aux1.toNat ≤ index) && decide (index < hdr.aux1.toNat + hdr.aux2.toNat)) = false := by
+          by_cases h1 : hdr.aux1.toNat ≤ index
+          · by_cases h2 : index < hdr.aux1.toNat + hdr.aux2.toNat
+            · exact False.elim (hSlot ⟨h1, h2⟩)
+            · simp [h1, h2]
+          · simp [h1]
+        simp [hF, throw, throwThe, MonadExceptOf.throw] at hWrite
+
+/-- `Linking.Operation` wrapper for `.usizeSet index` (`ResidentMutation.setterFunction`),
+requiring ZERO `Header.ExactWords`. -/
+theorem operation_usizeSet {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {R : Store Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop} {ends : Store Host → Prop}
+    {z : Shape} {k i ordinal index : Nat} {imp : ImportDecl}
+    {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function} {g : Wasm.Function}
+    (memory : ∀ {a b}, R a b → ResidentMemoryRel a.host.runtime.heap b.mem)
+    (keep : ∀ {a b o v t mem}, R a b → writeUSizeSlot a.host.runtime.heap o index v = .ok t →
+      ResidentMemoryRel t mem → SameTail b.mem mem → R (replaceHeap a t) { b with mem := mem })
+    (fault : ReadFault R ends (usizeSetFn index))
+    (closed : n.imports = []) (emitted : Emitted n)
+    (function : setterFunction ordinal (.usizeSet index) = .ok f)
+    (adapted : FirTalos.function sm f = .ok g)
+    (found : n.funcs[i]? = some g)
+    (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (usizeSetFn index)) :
+    Operation m n env R view full ends z k [.call i] := by
+  refine operation_helper closed emitted found imported host ?_
+    (fun rel trap ended => absurd ended (fault rel trap))
+  intro a a' b args vs tail rel ran
+  refine .inl ?_
+  change usizeSetStep index a args = _ at ran
+  unfold usizeSetStep at ran
+  dsimp only at ran
+  split at ran
+  · next objBits valBits =>
+      simp only [clearFailure] at ran
+      split at ran
+      · next t hWr =>
+          cases ran
+          have hRuns := usizeSet_runs (n := n) (f := f) (g := g) (i := i) (tail := tail)
+            function adapted (by rw [closed]; rfl) (by rw [closed]; exact found)
+            (memory rel) hWr
+          obtain ⟨N, hRuns⟩ := hRuns
+          refine ⟨N, fun fuel hle => ?_⟩
+          obtain ⟨out, st, hRun, hOut, mem', rfl, hRel', hTail⟩ := hRuns fuel hle
+          refine ⟨out, _, hRun, ?_, ?_⟩
+          · simp [hOut]
+          · simpa [replaceHeap, clearFailure] using keep rel hWr hRel' hTail
+      · cases ran
+  all_goals cases ran
 
 end FirTalos.Linking

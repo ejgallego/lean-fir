@@ -5,9 +5,9 @@ import FirTalos.Binary.RuntimeHeadroom
 import FirTalos.Binary.GetTagPlacement
 
 /-!
-# Unconditional 3-clause binary contract for all 11 non-allocating core ops
+# Unconditional 3-clause binary contract for all 13 non-allocating core ops
 
-Bridges `ReadWriteOpsPlaced` (linker op-to-code + helper placement for all 11
+Bridges `ReadWriteOpsPlaced` (linker op-to-code + helper placement for all 13
 non-allocating core `RuntimeOp`s) into `RuntimeOperations.CoreOpSpec` and
 Astra's `RuntimeHeadroom.binaryMeetsContract_regular_core`, yielding a full
 3-clause `MeetsContract binaryModel artifact src tgt` with ZERO `Layout`,
@@ -27,10 +27,10 @@ Structure:
    `z.own ≤ resIdx < z.own + z.extra` from `Placed.locals` and
    `GetTagCallersClean`. The first persistent plan checks these two names on
    every function whose body contains a call to `.getTag`.
-3. **Reusable 11-op `CoreOpSpec` bridge (`coreOpSpec_of_nonAllocating_hit`):**
-   Dispatches all 11 non-allocating core ops (`.getTag` inline, `.isShared`,
-   `.objectProj`, `.scalarProj` runtime & float, `.unbox` all 7 kinds,
-   `.objectSet`, `.scalarSet`, `.setTag`, `.inc`, `.delete`, `.dec 1`) onto
+3. **Reusable 13-op `CoreOpSpec` bridge (`coreOpSpec_of_nonAllocating_hit`):**
+   Dispatches all 13 non-allocating core ops (`.getTag` inline, `.isShared`,
+   `.objectProj`, `.usizeProj`, `.scalarProj` runtime & float, `.unbox` all 7 kinds,
+   `.objectSet`, `.usizeSet`, `.scalarSet`, `.setTag`, `.inc`, `.delete`, `.dec 1`) onto
    `RuntimeOperations.CoreOpSpec`, designed to combine in a few lines with
    allocating ops via `Resolved.pick`.
 4. **End-to-end 3-clause `MeetsContract` theorems:**
@@ -134,9 +134,9 @@ def ReadWriteDelete9RecycledMaker : Maker :=
   GetTags.or (IsShareds.or (ObjectProjs.or (ScalarProjs.or (Unboxes.or
     (ObjectSets.or (ScalarSets.or (SetTags.or DeletesRecycled)))))))
 
-/-- Combined `Maker` for all 11 non-allocating core ops with recycled `.delete`. -/
+/-- Combined `Maker` for all 13 non-allocating core ops with recycled `.delete`. -/
 def NonAllocatingRecycledMaker : Maker :=
-  ReadWriteDelete9RecycledMaker.or (Increments.or Decrements)
+  ReadWriteDelete9RecycledMaker.or (Increments.or (Decrements.or (USizeProjs.or USizeSets)))
 
 /-- `Does` for `.releases` when `ResidentAllocator.recycleName` is already present. -/
 def DoesRecycled (G : Maker) (op : RuntimeOp) : Prop :=
@@ -272,61 +272,40 @@ theorem nonAllocatingRecycled_knownRecycled :
                 ((KnownRecycled.of_known fun s _ => setTag_known s).or
                   deleteRecycled_knownRecycled)))))))).or
     ((KnownRecycled.of_known fun s _ => increments_known s).or
-      (KnownRecycled.of_known fun s _ => decrements_known s))
+      ((KnownRecycled.of_known fun s _ => decrements_known s).or
+        ((KnownRecycled.of_known fun s _ => usizeProj_known s).or
+          (KnownRecycled.of_known fun s _ => usizeSet_known s))))
+
+/-- The extra ordering fact selects the recycling version of the generic
+delete helper. Every other operation uses the same generated code. -/
+private theorem forgetRecycling {op : RuntimeOp} {p : List Instruction} {f : Function}
+    (made : NonAllocatingRecycledMaker op p f) : NonAllocatingMaker op p f := by
+  refine made.imp ?_ id
+  intro rw
+  refine rw.imp id fun rest => ?_
+  refine rest.imp id fun rest => ?_
+  refine rest.imp id fun rest => ?_
+  refine rest.imp id fun rest => ?_
+  refine rest.imp id fun rest => ?_
+  refine rest.imp id fun rest => ?_
+  refine rest.imp id fun rest => ?_
+  refine rest.imp id fun del => ?_
+  obtain ⟨ordinal, same, code⟩ := del
+  exact ⟨ordinal, true, same, code⟩
 
 theorem nonAllocatingRecycled_free :
-    ∀ op p f, NonAllocatingOps op → NonAllocatingRecycledMaker op p f → Free f.name := by
-  intro op p f _ hM
-  rcases hM with (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ | ⟨_, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩ |
-      ⟨k, _, rfl, _⟩ | ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, _, hFn, _⟩ |
-      ⟨_, _, _, hFn, _⟩ | ⟨ord, _, rfl, _⟩) |
-    ⟨_, _, _, _, hFn, _⟩ | ⟨ord, _, _, _, hFn, _⟩
-  · exact getTag_free
-  · exact isShared_free
-  · exact (objectProj_facts hFn).2.1
-  · rcases hFn with hSc | ⟨_, hFl⟩
-    · exact (scalarProj_facts hSc).2.1
-    · exact (floatScalarProj_facts hFl).2.1
-  · exact unbox_free k
-  · exact (objectSet_facts hFn).2.2.1
-  · exact (scalarSet_facts hFn).2.2.1
-  · exact (tagSetter_facts hFn).2.2.1
-  · exact release_free ord
-  · exact increment_free hFn
-  · rw [wrapper_name hFn]; exact release_free ord
+    ∀ op p f, NonAllocatingOps op → NonAllocatingRecycledMaker op p f → Free f.name :=
+  fun op p f h made => nonAllocating_free op p f h (forgetRecycling made)
 
 theorem nonAllocatingRecycled_still {op : RuntimeOp} {p : List Instruction} {f : Function}
-    (hM : NonAllocatingRecycledMaker op p f) : Still f.body := by
-  rcases hM with (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ | ⟨_, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩ |
-      ⟨k, _, rfl, _⟩ | ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, _, hFn, _⟩ |
-      ⟨_, _, _, hFn, _⟩ | ⟨ord, _, rfl, _⟩) |
-    ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩
-  · exact getTag_still
-  · exact isShared_still
-  · exact (objectProj_facts hFn).2.2.2.2.1
-  · rcases hFn with hSc | ⟨_, hFl⟩
-    · exact (scalarProj_facts hSc).2.2.2.2.1
-    · exact (floatScalarProj_facts hFl).2.2.2.2.1
-  · exact unbox_still k
-  · exact (objectSet_facts hFn).2.2.2.2.2.1
-  · exact (scalarSet_facts hFn).2.2.2.2.2.1
-  · exact (tagSetter_facts hFn).2.2.2.2.2.1
-  · exact delete_still ord true
-  · exact increment_still_body hFn
-  · exact decrement_still hFn
+    (made : NonAllocatingRecycledMaker op p f) : Still f.body :=
+  nonAllocating_still (forgetRecycling made)
 
 theorem nonAllocatingRecycled_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
     (resolved : Resolved NonAllocatingRecycledMaker NonAllocatingOps out c ρ)
     {op : RuntimeOp} (hOp : NonAllocatingOps op) :
-    Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
-  rcases resolved op hOp with same | ⟨_, hM, _⟩
-  · rw [same]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
-  · rcases hM with (⟨_, _, call⟩ | ⟨_, _, call⟩ | ⟨_, _, _, _, call⟩ | ⟨_, _, _, _, _, call⟩ |
-        ⟨_, _, _, call⟩ | ⟨_, _, _, _, _, call⟩ | ⟨_, _, _, _, _, _, call⟩ |
-        ⟨_, _, _, _, call⟩ | ⟨_, _, _, call⟩) |
-      ⟨_, _, _, _, _, call⟩ | ⟨_, _, _, _, _, call⟩
-    · rw [call]; exact getTagInlineCode_falls
-    all_goals rw [call]; simp [Falls, FirTalos.Linker.flows, FirTalos.Linker.flowsOne]
+    Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] :=
+  nonAllocating_falls (resolved.pick (fun _ => id) fun _ _ _ _ => forgetRecycling) hOp
 
 /-- Steps have `.allocator` and no `.releases` before `.allocator`. -/
 abbrev OrderedNoPreRelease (xs : Array ResidentLinker.Step) : Prop :=
@@ -941,7 +920,7 @@ theorem getTag_inline_of_hit {art : BinaryArtifact} {rows : List Wasm.Function} 
 
 end GetTagInlineBridge
 
-/-! ## 3. Reusable 11-op `CoreOpSpec` bridge (`coreOpSpec_of_nonAllocating_hit`) -/
+/-! ## 3. Reusable 13-op `CoreOpSpec` bridge (`coreOpSpec_of_nonAllocating_hit`) -/
 
 section CoreOpSpecBridge
 
@@ -949,7 +928,8 @@ section CoreOpSpecBridge
 theorem nonAllocating_operation_fixed (ren : Name → Name) {op : RuntimeOp}
     (hOp : NonAllocatingOps op) : bnOperation ren op = op := by
   rcases hOp with (rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ |
-    ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+    ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ |
+    ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
 
 /-- From a `Linker.table (prepare art.source) ...` hit at import slot `l` for a
 non-allocating core op, extract `callIndex? (prepare art.source) (.runtime op) = some l`. -/
@@ -995,6 +975,38 @@ private theorem helperAt_of_moved_still {linked : Fir.Wasm.Module} {ρ : Nat →
     HelperAt linked f i :=
   ⟨h, hAt, moved_same_of_still hMoved hStill⟩
 
+/-- Each maker gives either the inline tag sequence, or one call together
+with its specification at any installed index. Split on the generated code
+once, so adding a family does not require modifying all preceding cases. -/
+private theorem classifyNonAllocating {op : RuntimeOp} {p : List Instruction} {f : Function}
+    (made : NonAllocatingRecycledMaker op p f) :
+    GetTags op p f ∨
+      (op ≠ .getTag ∧ p = [.call (.declaration f.name)] ∧
+        ∀ (art : BinaryArtifact) z i, HelperAt art.linked f i → CoreOpSpec art z op [.call i]) := by
+  rcases made with (tag | ⟨rfl, rfl, rfl⟩ | ⟨_, _, rfl, gen, rfl⟩ |
+      ⟨_, _, _, rfl, gen, rfl⟩ | ⟨k, rfl, rfl, rfl⟩ | ⟨_, _, _, rfl, gen, rfl⟩ |
+      ⟨_, _, _, _, rfl, gen, rfl⟩ | ⟨_, _, rfl, gen, rfl⟩ | ⟨ord, rfl, rfl, rfl⟩) |
+    ⟨_, _, _, rfl, gen, rfl⟩ | ⟨_, _, _, rfl, gen, rfl⟩ |
+    ⟨_, rfl, gen, rfl⟩ | ⟨_, _, rfl, gen, rfl⟩
+  · exact .inl tag
+  all_goals
+    refine .inr ⟨(by intro eq; cases eq), rfl, ?_⟩
+    intro art z i installed
+  · exact .isShared installed
+  · exact .objectProj gen installed
+  · rcases gen with ordinary | ⟨rfl, floating⟩
+    · exact .scalarProj ordinary installed
+    · exact .floatScalarProj floating installed
+  · exact .unbox (kind := k) installed
+  · exact .objectSet gen installed
+  · exact .scalarSet gen installed
+  · exact .setTag gen installed
+  · exact .delete (ordinal := ord) installed
+  · exact .inc gen installed
+  · exact .dec gen installed
+  · exact .usizeProj gen installed
+  · exact .usizeSet gen installed
+
 /-- A resolved non-allocating operation at its actual import index provides
 the installed code specification. Inline tag reads use the local bounds
 of the functions in the same linker input. -/
@@ -1009,217 +1021,22 @@ theorem coreOpSpec_of_nonAllocating_hit_at
     (hOp : NonAllocatingOps op)
     (hGetTagClean : FirTalos.Linker.GetTagCallersClean before) :
     CoreOpSpec art ((FirTalos.Linker.table before art.linked c ρ).shape j) op q := by
-  have r : Rows art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rows) :=
-    decoded_rows d
-  have singleHit : ∀ {G : Maker} {D : RuntimeOp → Prop},
-      Resolved G D art.linked c ρ → D op →
-      (∀ p f, G op p f → p = [.call (.declaration f.name)]) →
-      ∃ i f h, q = [.call i] ∧ G op [.call (.declaration f.name)] f ∧
-        art.linked.functions[i]? = some h ∧ Moved ρ f h :=
-    fun hR hD hCalls => operation_hit r d.closed hR hD hCalls hTarget hit
-  rcases hOp with (rfl | rfl | ⟨idx, res, rfl⟩ | ⟨w, off, k, rfl⟩ | ⟨k, rfl⟩ |
-    ⟨idx, fld, rfl⟩ | ⟨w, off, fld, rfl⟩ | ⟨tag, rfl⟩ | rfl) | ⟨amt, chk, rfl⟩ | ⟨chk, kn, rfl⟩
-  · -- 1. `.getTag` (inline call-site rewrite)
-    have hGetTagRes : Resolved GetTags IsGetTag art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inl ho)) fun o p f ho hM => by
-        subst ho
-        rcases hM with (h | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · exact h
-        all_goals cases eq
-    exact getTag_inline_of_hit d hGetTagRes hTarget hit fun f atF =>
+  by_cases tag : op = .getTag
+  · subst op
+    have tags : Resolved GetTags IsGetTag art.linked c ρ := by
+      refine resolved.pick (fun _ h => .inl (.inl h)) ?_
+      intro op p f isTag made
+      exact (classifyNonAllocating made).resolve_right (fun call => call.1 isTag)
+    exact getTag_inline_of_hit d tags hTarget hit fun f atF =>
       hGetTagClean f (Array.mem_of_getElem? atF)
-  · -- 2. `.isShared`
-    have hRes : Resolved IsShareds IsShared art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inl ho))) fun o p f ho hM => by
-        subst ho
-        rcases hM with (⟨eq, _⟩ | h | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨_, rfl, _⟩, hAt, hMov⟩ :=
-      singleHit hRes rfl (by rintro _ _ ⟨_, rfl, rfl⟩; rfl)
-    exact CoreOpSpec.isShared (helperAt_of_moved_still hAt hMov isShared_still)
-  · -- 3. `.objectProj`
-    have hRes : Resolved ObjectProjs IsObjectProj art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inl ho)))) fun o p f ho hM => by
-        obtain ⟨_, _, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | h | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨idx', res', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨idx, res, rfl⟩ (by rintro _ _ ⟨_, _, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.objectProj hFn
-      (helperAt_of_moved_still hAt hMov (objectProj_facts hFn).2.2.2.2.1)
-  · -- 4. `.scalarProj` (runtime + float)
-    have hRes : Resolved ScalarProjs IsScalarProj art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inr (.inl ho))))) fun o p f ho hM => by
-        obtain ⟨_, _, _, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | h | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨w', off', k', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨w, off, k, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl)
-    cases hEq
-    rcases hFn with hSc | ⟨rfl, hFl⟩
-    · exact CoreOpSpec.scalarProj hSc
-        (helperAt_of_moved_still hAt hMov (scalarProj_facts hSc).2.2.2.2.1)
-    · exact CoreOpSpec.floatScalarProj hFl
-        (helperAt_of_moved_still hAt hMov (floatScalarProj_facts hFl).2.2.2.2.1)
-  · -- 5. `.unbox` (all 7 `BoxedScalarKind`s)
-    have hRes : Resolved Unboxes IsUnbox art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inr (.inr (.inl ho)))))) fun o p f ho hM => by
-        obtain ⟨_, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | h |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨bk, hEq, rfl, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨k, rfl⟩ (by rintro _ _ ⟨_, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.unbox (helperAt_of_moved_still hAt hMov (unbox_still bk))
-  · -- 6. `.objectSet`
-    have hRes : Resolved ObjectSets IsObjectSet art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inr (.inr (.inr (.inl ho))))))) fun o p f ho hM => by
-        obtain ⟨_, _, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          h | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨ord, idx', fld', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨idx, fld, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.objectSet hFn
-      (helperAt_of_moved_still hAt hMov (objectSet_facts hFn).2.2.2.2.2.1)
-  · -- 7. `.scalarSet`
-    have hRes : Resolved ScalarSets IsScalarSet art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inr (.inr (.inr (.inr (.inl ho)))))))) fun o p f ho hM => by
-        obtain ⟨_, _, _, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | h | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨ord, w', off', fld', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨w, off, fld, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.scalarSet hFn
-      (helperAt_of_moved_still hAt hMov (scalarSet_facts hFn).2.2.2.2.2.1)
-  · -- 8. `.setTag`
-    have hRes : Resolved SetTags IsSetTag art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ho))))))))) fun o p f ho hM => by
-        obtain ⟨_, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | h | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨ord, tag', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨tag, rfl⟩ (by rintro _ _ ⟨_, _, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.setTag hFn
-      (helperAt_of_moved_still hAt hMov (tagSetter_facts hFn).2.2.2.2.2.1)
-  · -- 9. `.delete` (unconditionally `recycle = true`!)
-    have hRes : Resolved DeletesRecycled IsDelete art.linked c ρ :=
-      resolved.pick (fun o ho => .inl (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ho))))))))) fun o p f ho hM => by
-        subst ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | h) |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        all_goals cases eq
-    obtain ⟨i, f, h, rfl, ⟨ord, _, rfl, _⟩, hAt, hMov⟩ :=
-      singleHit hRes rfl (by rintro _ _ ⟨_, _, _, rfl⟩; rfl)
-    exact CoreOpSpec.delete (helperAt_of_moved_still hAt hMov (delete_still ord true))
-  · -- 10. `.inc`
-    have hRes : Resolved Increments IsIncrement art.linked c ρ :=
-      resolved.pick (fun o ho => .inr (.inl ho)) fun o p f ho hM => by
-        obtain ⟨_, _, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          h | ⟨_, _, _, eq, _⟩
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-        · cases eq
-    obtain ⟨i, f, h, rfl, ⟨ord, amt', chk', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨amt, chk, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.inc hFn (helperAt_of_moved_still hAt hMov (increment_still_body hFn))
-  · -- 11. `.dec 1`
-    have hRes : Resolved Decrements IsDecrement art.linked c ρ :=
-      resolved.pick (fun o ho => .inr (.inr ho)) fun o p f ho hM => by
-        obtain ⟨_, _, rfl⟩ := ho
-        rcases hM with (⟨eq, _⟩ | ⟨eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩ |
-          ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩) |
-          ⟨_, _, _, eq, _⟩ | h
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · cases eq
-        · exact h
-    obtain ⟨i, f, h, rfl, ⟨ord, chk', kn', hEq, hFn, _⟩, hAt, hMov⟩ :=
-      singleHit hRes ⟨chk, kn, rfl⟩ (by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl)
-    cases hEq
-    exact CoreOpSpec.dec hFn (helperAt_of_moved_still hAt hMov (decrement_still hFn))
+  have single : ∀ p f, NonAllocatingRecycledMaker op p f →
+      p = [.call (.declaration f.name)] := by
+    intro p f made
+    exact ((classifyNonAllocating made).resolve_left (fun h => tag h.1)).2.1
+  obtain ⟨i, f, h, rfl, made, found, moved⟩ :=
+    operation_hit (decoded_rows d) d.closed resolved hOp single hTarget hit
+  have installed := helperAt_of_moved_still found moved (nonAllocatingRecycled_still made)
+  exact ((classifyNonAllocating made).resolve_left (fun h => tag h.1)).2.2 art _ i installed
 
 /-- The prepared-source specialization obtains its target index from the
 runtime-only import hit, then reuses the general before-module theorem. -/
@@ -1268,7 +1085,7 @@ private theorem noCheckedDec_prepare {m : Fir.Wasm.Module}
     exact noCheckedDec_bnInstructions _ g.body (h g memG)
 
 /-- **Full 3-clause `MeetsContract binaryModel` for regular programs using any
-combination of the 11 non-allocating core `RuntimeOp`s** (ZERO `Layout`, ZERO `CoreOpSpec`,
+combination of the 13 non-allocating core `RuntimeOp`s** (ZERO `Layout`, ZERO `CoreOpSpec`,
 ZERO `ResidentOperations` hypotheses!). -/
 theorem binaryMeetsContract_regular_nonAllocating
     {mod : Spec.Module} {entries : Array Name} {entry : Name}

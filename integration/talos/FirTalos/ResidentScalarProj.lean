@@ -330,9 +330,8 @@ theorem runtimeScalarProj_adapted
             FirTalos.instructions, FirTalos.instruction, hObj, hRes,
             Bind.bind, Except.bind, pure, Except.pure,
             headerKindOffset, headerFlagsOffset]
-      · have hLt' : ¬ headerBytes + 4 * width + byteOffset < UInt32.size := by
-          simpa [objectSlotBytes, target] using hLt
-        simp [hLt'] at emitted
+      · simp only [ConstructorField.scalarOffset, ConstructorField.slotOffset, hLt, ↓reduceIte] at emitted
+        cases emitted
 
 /-- Generic WP step through `runtimeProjProgram load` on any live constructor
 header, handing off to the specific `load` instruction sequence. -/
@@ -905,9 +904,8 @@ theorem floatScalarProj_adapted
       FirTalos.instructions, FirTalos.instruction, hObj,
       Bind.bind, Except.bind, pure, Except.pure,
       headerKindOffset, headerFlagsOffset]
-  · have hLt' : ¬ headerBytes + 4 * width + byteOffset < UInt32.size := by
-      simpa [objectSlotBytes, target] using hLt
-    simp [hLt'] at emitted
+  · simp only [ConstructorField.scalarOffset, ConstructorField.slotOffset, hLt, ↓reduceIte] at emitted
+    cases emitted
 
 /-- `ResidentFloat.scalarProjectionFunction width byteOffset` reads `[a, a + 32)` and
 `[a + 32 + 4 * width + byteOffset, ... + 8)`, leaves `st` unchanged, and returns the

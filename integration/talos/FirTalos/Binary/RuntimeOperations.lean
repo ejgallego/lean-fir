@@ -16,17 +16,17 @@ import FirTalos.ConcreteResolver
 /-!
 # Resident runtime operations dispatcher
 
-Central dispatcher closing `HostedInstanceRuns.ResidentOperations` across all 15
+Central dispatcher closing `HostedInstanceRuns.ResidentOperations` across all 17
 proved core `RuntimeOp`s and wiring directly into
 `ClosedSource.binaryArtifactRefines_regular_runtime`, structured in two layers so
 both `ArtifactRefines` (`HostedStoreRel`, `HostedExhausted`, `ReadableMarked`)
 and `RuntimeHeadroom` (`full := fun _ => False`, `ends := fun _ => False`) share
-the same 11 read/write/RC/delete/dec dispatch:
+the same 13 read/write/RC/delete/dec dispatch:
 
-- **Reads (`Reading`):** `.isShared`, `.objectProj`, `.getTag` (both direct helper
+- **Reads (`Reading`):** `.isShared`, `.objectProj`, `.usizeProj`, `.getTag` (both direct helper
   call and inline call-site fast path), `.unbox`, `.scalarProj` (both
   `ResidentRuntime` and `ResidentFloat` emitters)
-- **Writes / RC (`Writing`):** `.objectSet`, `.scalarSet`, `.setTag`, `.inc`,
+- **Writes / RC (`Writing`):** `.objectSet`, `.usizeSet`, `.scalarSet`, `.setTag`, `.inc`,
   `.delete`, `.dec` (for `amount = 1`, reusing `HelperStays.compiled_ships`)
 - **Allocators / Boxing / Literals (`AllocOpCallbacks` / `Allocating`):**
   `.allocCtor`, `.partialApply` (bridging `BinaryNames.prepare` via
@@ -41,7 +41,7 @@ Structure:
    `n.funcs[idx]?`): lifts helpers preserved up to refined local kinds, and
    discharges `allocateFunction g`, `releaseHeaderFunction`, `recycleFunction g`,
    and `decrementOnceFunction` from `Linker.HeapStart` and `HelperStays.Shipped`.
-3. **Layer 1 — Polymorphic 15-way dispatcher** (`CoreOpSpec`, `AllocOpCallbacks`,
+3. **Layer 1 — Polymorphic 17-way dispatcher** (`CoreOpSpec`, `AllocOpCallbacks`,
    `allocOpCallbacks_of_allocating`, `operation_of_coreOpSpec_poly`,
    `operations_of_core_poly`).
 4. **Layer 2 — Concrete `HostedStoreRel` / `ArtifactRefines` specialization**
@@ -65,7 +65,7 @@ open Fir.Wasm.Emit.ResidentAllocator (allocateName allocateFunction recycleName 
 open Fir.Wasm.Emit.ResidentRelease (decrementOnceName decrementOnceFunction
   releaseHeaderName releaseHeaderFunction)
 
-open private objectProjectionFunction scalarProjectionFunction
+open private wordProjection objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
   from Fir.Wasm.Emit.ResidentRuntime
 open private deleteWrapper decrementWrapper deleteAlignedBody deleteLiveBody
   deleteReleasedBody decrementOnceCall checkedDecrementCalls
@@ -451,7 +451,7 @@ private theorem valueType_beq_refl (t : Fir.Wasm.ValueType) : (t == t) = true :=
   cases t <;> rfl
 
 section CheckMutation
-open private rawAddressPrefix requireLiveConstructor objectSetFunction scalarBytes
+open private rawAddressPrefix requireLiveConstructor objectSetFunction usizeSetFunction scalarBytes
   scalarStore scalarSetFunction u32 checkedOffset equalsConst
   objectParam valueParam addressLocal savedScratchLocal
   from Fir.Wasm.Emit.ResidentMutation
@@ -530,8 +530,8 @@ theorem checkInstructions_objectSet {sm : Fir.Wasm.Module} {ordinal index : Nat}
   | true =>
       have hField : field = .object ∨ field = .tagged ∨ field = .tobject ∨ field = .erased := by
         cases field <;> simp [RuntimeOp.abiWellFormed, AbiKind.isObjectField] at hWf <;> simp
-      simp only [hWf, ↓reduceIte] at hFn
-      unfold objectSetFunction checkedOffset at hFn
+      simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at hFn
+      unfold objectSetFunction checkedOffset Fir.Wasm.ConstructorField.slotOffset at hFn
       by_cases h1 : headerBytes + objectSlotBytes * index < UInt32.size
       · simp only [h1, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at hFn
         by_cases h2 : index < UInt32.size
@@ -568,6 +568,55 @@ theorem checkInstructions_objectSet {sm : Fir.Wasm.Module} {ordinal index : Nat}
           MonadExceptOf.throw] at hFn
         cases hFn
 
+theorem checkInstructions_usizeSet {sm : Fir.Wasm.Module} {ordinal index : Nat}
+    {f : Fir.Wasm.Function}
+    (hMem : sm.memory.isSome = true)
+    (hFn : Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.usizeSet index) = .ok f) :
+    ∃ flow, checkInstructions
+      { module := sm, function := f, locals := (f.params ++ f.locals).toList } (some []) f.body =
+      .ok flow := by
+  unfold Fir.Wasm.Emit.ResidentMutation.setterFunction at hFn
+  cases hWf : (RuntimeOp.usizeSet index).abiWellFormed with
+  | false => simp [hWf, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hFn
+  | true =>
+      simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at hFn
+      unfold usizeSetFunction checkedOffset Fir.Wasm.ConstructorField.slotOffset at hFn
+      by_cases h1 : headerBytes + objectSlotBytes * index < UInt32.size
+      · simp only [h1, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at hFn
+        by_cases h2 : index < UInt32.size
+        · simp only [h2, ↓reduceIte, Except.ok.injEq] at hFn
+          let ctx : CheckContext :=
+            { module := sm, function := f, locals := (f.params ++ f.locals).toList }
+          have hMemC : ctx.module.memory.isSome = true := hMem
+          have hRes : ctx.function.results = #[] := by simp [ctx, ← hFn]
+          have hObj : ctx.localKind? objectParam = some .object := by
+            simp [ctx, ← hFn, CheckContext.localKind?, Fir.Wasm.findLocalKind?, objectParam]
+          have hVal : ctx.localKind? valueParam = some .usize := by
+            simp [ctx, ← hFn, CheckContext.localKind?, Fir.Wasm.findLocalKind?, objectParam, valueParam]
+          have hAddr : ctx.localKind? addressLocal = some .uint32 := by
+            simp [ctx, ← hFn, CheckContext.localKind?, Fir.Wasm.findLocalKind?, objectParam, valueParam,
+              addressLocal]
+          have hScr : ctx.localKind? savedScratchLocal = some .uint32 := by
+            simp [ctx, ← hFn, CheckContext.localKind?, Fir.Wasm.findLocalKind?, objectParam, valueParam,
+              addressLocal, savedScratchLocal]
+          have hPre := checkInstructions_rawAddress (ctx := ctx) hMemC hObj hAddr hScr
+          refine ⟨{ fallthrough := none }, ?_⟩
+          change checkInstructions ctx (some []) f.body = _
+          rw [← hFn]
+          exact checkInstructions_append hPre (checkInstructions_requireLiveCtor hMemC hAddr (by
+            simp [Fir.Wasm.checkInstructions, checkInstruction,
+              checkBinaryPhysical, checkLoadPhysical, checkStorePhysical,
+              hMemC, hAddr, hVal, hRes, valueType_beq_refl,
+              Fir.Wasm.mergeFallthrough, Fir.Wasm.popKinds,
+              Fir.Wasm.stackMatches, Fir.Wasm.stackEquivalent, Fir.Wasm.AbiKind.leanCompatible,
+              Option.mapM, Fir.Wasm.AbiKind.refines, Fir.Wasm.AbiKind.valueType,
+              Bind.bind, Except.bind, pure, Except.pure]))
+        · simp only [h2, ↓reduceIte, throw, throwThe, MonadExceptOf.throw] at hFn
+          cases hFn
+      · simp only [h1, ↓reduceIte, Bind.bind, Except.bind, throw, throwThe,
+          MonadExceptOf.throw] at hFn
+        cases hFn
+
 theorem checkInstructions_scalarSet {sm : Fir.Wasm.Module} {ordinal width off : Nat}
     {field : AbiKind} {f : Fir.Wasm.Function}
     (hMem : sm.memory.isSome = true)
@@ -579,8 +628,9 @@ theorem checkInstructions_scalarSet {sm : Fir.Wasm.Module} {ordinal width off : 
   cases hWf : (RuntimeOp.scalarSet width off field).abiWellFormed with
   | false => simp [hWf, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hFn
   | true =>
-      simp only [hWf, ↓reduceIte] at hFn
-      unfold scalarSetFunction checkedOffset at hFn
+      simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at hFn
+      unfold scalarSetFunction checkedOffset Fir.Wasm.ConstructorField.scalarOffset
+        Fir.Wasm.ConstructorField.slotOffset at hFn
       cases hBytes : scalarBytes field with
       | none => simp only [hBytes, throw, throwThe, MonadExceptOf.throw] at hFn; cases hFn
       | some bytes =>
@@ -1121,10 +1171,10 @@ theorem operation_floatScalarProj_linked {V : Type} {m n : Wasm.Module}
     · obtain ⟨_, first, _⟩ := pure_scalarProj (ty := .float) mem.1 mem.1 fine
       cases first.symm.trans raw
 
-/-! ## 4. Layer 1 — `CoreOpSpec`, `AllocOpCallbacks`, and polymorphic 15-way dispatcher -/
+/-! ## 4. Layer 1 — `CoreOpSpec`, `AllocOpCallbacks`, and polymorphic 17-way dispatcher -/
 
-/-- Per-call-site installation specification for all **15** proved core
-`RuntimeOp`s (`isShared`, `objectProj`, `getTag` call + inline, `unbox`,
+/-- Per-call-site installation specification for all **17** proved core
+`RuntimeOp`s (`isShared`, `objectProj`, `usizeProj`, `getTag` call + inline, `unbox`,
 `scalarProj` runtime + float, `objectSet`, `scalarSet`, `setTag`, `inc`,
 `delete`, `dec` with `amount = 1`, `allocCtor`, `partialApply`, `box`,
 `literal`).
@@ -1141,6 +1191,10 @@ inductive CoreOpSpec (art : BinaryArtifact) (z : Shape) :
       objectProjectionFunction index result = .ok f →
       HelperAt art.linked f i →
       CoreOpSpec art z (.objectProj index result) [.call i]
+  | usizeProj {i index : Nat} {f : Fir.Wasm.Function} :
+      usizeProjectionFunction index = .ok f →
+      HelperAt art.linked f i →
+      CoreOpSpec art z (.usizeProj index) [.call i]
   | getTagCall {i : Nat} :
       HelperAt art.linked Fir.Wasm.Emit.ResidentRuntime.getTagFunction i →
       CoreOpSpec art z .getTag [.call i]
@@ -1164,6 +1218,10 @@ inductive CoreOpSpec (art : BinaryArtifact) (z : Shape) :
       Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.objectSet index field) = .ok f →
       HelperAt art.linked f i →
       CoreOpSpec art z (.objectSet index field) [.call i]
+  | usizeSet {i ordinal index : Nat} {f : Fir.Wasm.Function} :
+      Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.usizeSet index) = .ok f →
+      HelperAt art.linked f i →
+      CoreOpSpec art z (.usizeSet index) [.call i]
   | scalarSet {i ordinal width off : Nat} {field : AbiKind} {f : Fir.Wasm.Function} :
       Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.scalarSet width off field) = .ok f →
       HelperAt art.linked f i →
@@ -1212,6 +1270,51 @@ inductive CoreOpSpec (art : BinaryArtifact) (z : Shape) :
       HelperAt art.linked f i →
       CoreOpSpec art z (.literal value result) [.call i]
 
+/-- Transport through a change of source while keeping the decoded code and
+its placements. Only partial applications read the prepared source tables,
+and only their own target needs to agree after renaming. -/
+theorem CoreOpSpec.changeSource
+    {art : BinaryArtifact} {source : Fir.Wasm.Module} {z : Shape}
+    {op : RuntimeOp} {q : Wasm.Program} (spec : CoreOpSpec art z op q)
+    (dispatchEq : (prepare source).closureDispatch = (prepare art.source).closureDispatch)
+    (descriptorEq : (prepare source).closureDescriptors = (prepare art.source).closureDescriptors)
+    (refEq : ∀ fn arity fixed fields result, op = .partialApply fn arity fixed fields result →
+      reference source fn = reference art.source fn) :
+    CoreOpSpec { art with source := source } z op q := by
+  cases spec with
+  | isShared hAt => exact .isShared hAt
+  | objectProj hFn hAt => exact .objectProj hFn hAt
+  | usizeProj hFn hAt => exact .usizeProj hFn hAt
+  | getTagCall hAt => exact .getTagCall hAt
+  | getTagInline hAt hObjGe hObjLt hResGe hResLt =>
+      exact .getTagInline hAt hObjGe hObjLt hResGe hResLt
+  | unbox hAt => exact .unbox hAt
+  | scalarProj hFn hAt => exact .scalarProj hFn hAt
+  | floatScalarProj hFn hAt => exact .floatScalarProj hFn hAt
+  | objectSet hFn hAt => exact .objectSet hFn hAt
+  | usizeSet hFn hAt => exact .usizeSet hFn hAt
+  | scalarSet hFn hAt => exact .scalarSet hFn hAt
+  | setTag hFn hAt => exact .setTag hFn hAt
+  | inc hFn hAt => exact .inc hFn hAt
+  | delete hAt => exact .delete hAt
+  | dec hFn hAt => exact .dec hFn hAt
+  | allocCtor hFn hAt => exact .allocCtor hFn hAt
+  | @partialApply i ordinal arity fixed targetId descriptorId fn fields result
+      descriptorIndices f hTarget hTargetLt hDesc hIndices hFn hAt =>
+      have target :
+          ClosureDispatchTable.resolve? (prepare source).closureDispatch (reference source fn) =
+            some targetId := by
+        rw [dispatchEq, refEq fn arity fixed fields result rfl]
+        exact hTarget
+      have desc :
+          ClosureDescriptorTable.resolve? (prepare source).closureDescriptors fields =
+            some descriptorId := by
+        rw [descriptorEq]
+        exact hDesc
+      exact .partialApply target hTargetLt desc hIndices hFn hAt
+  | box hSpec hAt => exact .box hSpec hAt
+  | literal hFn hAt => exact .literal hFn hAt
+
 /-! ### `getLast? = some .ret` helpers for `.ret`-terminated generators -/
 
 section LastRetHelpers
@@ -1225,6 +1328,10 @@ private theorem getLast?_append_of_getLast?_eq {α : Type} {xs ys : List α} {a 
   have hNe : ys ≠ [] := by intro hNil; simp [hNil] at h
   rw [List.getLast?_append_of_ne_nil xs hNe, h]
 
+private theorem wordProjection_last_ret (name : Lean.Name) (kind : AbiKind) (off : UInt32) :
+    (wordProjection name kind off).body.getLast? = some .ret := by
+  simp [wordProjection]
+
 private theorem objectProj_last_ret {index : Nat} {result : AbiKind} {f : Fir.Wasm.Function}
     (h : objectProjectionFunction index result = .ok f) : f.body.getLast? = some .ret := by
   unfold objectProjectionFunction at h
@@ -1234,7 +1341,18 @@ private theorem objectProj_last_ret {index : Nat} {result : AbiKind} {f : Fir.Wa
       simp only [hN] at h
       obtain ⟨_, _, hEq⟩ := Linker.bind_ok h
       cases hEq
-      simp
+      exact wordProjection_last_ret _ _ _
+
+private theorem usizeProj_last_ret {index : Nat} {f : Fir.Wasm.Function}
+    (h : usizeProjectionFunction index = .ok f) : f.body.getLast? = some .ret := by
+  unfold usizeProjectionFunction at h
+  cases hN : Fir.Wasm.Emit.ResidentRuntime.readProjectionName? (.usizeProj index) with
+  | none => simp [hN, throw, throwThe, MonadExceptOf.throw] at h
+  | some name =>
+      simp only [hN] at h
+      obtain ⟨_, _, hEq⟩ := Linker.bind_ok h
+      cases hEq
+      exact wordProjection_last_ret _ _ _
 
 private theorem scalarProj_last_ret {width off : Nat} {kind : AbiKind} {f : Fir.Wasm.Function}
     (h : scalarProjectionFunction width off kind = .ok f) : f.body.getLast? = some .ret := by
@@ -1536,6 +1654,31 @@ theorem operation_objectProj_core {V : Type}
   exact operation_objectProj_linked reading (by simp [translated, d.closed]) (translated_emitted d)
     hFn hAdapt hFound hImp (by simpa [RuntimeOp.signature] using hResultsLen) hHost
 
+theorem operation_usizeProj_core {V : Type}
+    {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {R : Store FirTalos.Concrete.Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop}
+    {ends : Store FirTalos.Concrete.Host → Prop}
+    {start g l i index : Nat} {z : Shape}
+    {imp : Wasm.ImportDecl} {srcImp : Fir.Wasm.Import} {f : Fir.Wasm.Function}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (reading : Reading R ends start g)
+    (hImp : hosted.adapted.wasmModule.imports[l]? = some imp)
+    (hSrc : hosted.symbolic.imports[l]? = some srcImp)
+    (hKey : srcImp.key = .runtime (.usizeProj index))
+    (hFn : usizeProjectionFunction index = .ok f)
+    (hAt : HelperAt art.linked f i) :
+    Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R view full ends z l [.call i] := by
+  obtain ⟨hf, hReuse, hHost, _, hResultsLen, _⟩ := host_runtime_at_strict resolved hImp hSrc hKey
+  simp only [reusingFn?, hostFn?, reuseStep?, Option.map_some, Option.some.injEq] at hReuse
+  subst hReuse
+  obtain ⟨gf, hAdapt, hFound⟩ := helperAt_adapted_ret d hAt (usizeProj_last_ret hFn)
+  exact operation_usizeProj_linked reading (by simp [translated, d.closed]) (translated_emitted d)
+    hFn hAdapt hFound hImp (by simpa [RuntimeOp.signature] using hResultsLen) hHost
+
 theorem operation_getTagCall_core {V : Type}
     {art : BinaryArtifact} {hosted : HostedArtifact}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
@@ -1694,6 +1837,32 @@ theorem operation_objectSet_core {V : Type}
   obtain ⟨gf, hAdapt, hFound⟩ :=
     helperAt_adapted_checked d hAt (checkInstructions_objectSet d.hasMemory hFn)
   exact operation_objectSet_linked writing (by simp [translated, d.closed]) (translated_emitted d)
+    hFn hAdapt hFound hImp hHost
+
+theorem operation_usizeSet_core {V : Type}
+    {art : BinaryArtifact} {hosted : HostedArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {R : Store FirTalos.Concrete.Host → Store Unit → Prop}
+    {view : Store Unit → V} {full : Store Unit → Prop}
+    {ends : Store FirTalos.Concrete.Host → Prop}
+    {start g l i ordinal index : Nat} {z : Shape}
+    {imp : Wasm.ImportDecl} {srcImp : Fir.Wasm.Import} {f : Fir.Wasm.Function}
+    (d : Decoded art.linked art.bytes rows decoded)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (writing : Writing R ends start g)
+    (hImp : hosted.adapted.wasmModule.imports[l]? = some imp)
+    (hSrc : hosted.symbolic.imports[l]? = some srcImp)
+    (hKey : srcImp.key = .runtime (.usizeSet index))
+    (hFn : Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.usizeSet index) = .ok f)
+    (hAt : HelperAt art.linked f i) :
+    Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R view full ends z l [.call i] := by
+  obtain ⟨hf, hReuse, hHost, _, _, _⟩ := host_runtime_at_strict resolved hImp hSrc hKey
+  simp only [reusingFn?, hostFn?, reuseStep?, Option.map_some, Option.some.injEq] at hReuse
+  subst hReuse
+  obtain ⟨gf, hAdapt, hFound⟩ :=
+    helperAt_adapted_checked d hAt (checkInstructions_usizeSet d.hasMemory hFn)
+  exact operation_usizeSet_linked writing (by simp [translated, d.closed]) (translated_emitted d)
     hFn hAdapt hFound hImp hHost
 
 theorem operation_scalarSet_core {V : Type}
@@ -2009,8 +2178,8 @@ theorem operation_literal_core {V : Type}
 
 end PerOpDispatch
 
-/-- **Polymorphic 15-way core runtime operations dispatcher.**
-Dispatches all 11 read/write/RC/delete/dec operations once for ANY
+/-- **Polymorphic 17-family core runtime operations dispatcher.**
+Dispatches all 13 read/write/RC/delete/dec operations once for ANY
 `(V, env', R, view, full, ends, start, g)` (transporting them from `hosts.env`
 to `env'` via `lift`), and delegates the 4 allocating operations (`.allocCtor`,
 `.partialApply`, `.box`, `.literal`) to `allocOps`. -/
@@ -2052,6 +2221,8 @@ theorem operation_of_coreOpSpec_poly {V : Type}
       exact lift hImp (operation_isShared_core d resolved reading hImp hSrc hKey hAt)
   | objectProj hFn hAt =>
       exact lift hImp (operation_objectProj_core d resolved reading hImp hSrc hKey hFn hAt)
+  | usizeProj hFn hAt =>
+      exact lift hImp (operation_usizeProj_core d resolved reading hImp hSrc hKey hFn hAt)
   | getTagCall hAt =>
       exact lift hImp (operation_getTagCall_core d resolved reading hImp hSrc hKey hAt)
   | getTagInline hAt hObjGe hObjLt hResGe hResLt =>
@@ -2065,6 +2236,8 @@ theorem operation_of_coreOpSpec_poly {V : Type}
       exact lift hImp (operation_floatScalarProj_core d resolved hBase reading hImp hSrc hKey hFn hAt)
   | objectSet hFn hAt =>
       exact lift hImp (operation_objectSet_core d resolved writing hImp hSrc hKey hFn hAt)
+  | usizeSet hFn hAt =>
+      exact lift hImp (operation_usizeSet_core d resolved writing hImp hSrc hKey hFn hAt)
   | scalarSet hFn hAt =>
       exact lift hImp (operation_scalarSet_core d resolved writing hImp hSrc hKey hFn hAt)
   | setTag hFn hAt =>

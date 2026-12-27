@@ -330,7 +330,7 @@ theorem pure_getTag : Pure .getTag getTagFn := by
 
 /-! ## The operations -/
 
-open private objectProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
+open private objectProjectionFunction usizeProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
 
 theorem operation_isShared_linked {i : Nat} {sm : Fir.Wasm.Module} {g' : Wasm.Function}
     (reading : Reading R ends start g) (closed : n.imports = []) (emitted : Emitted n)
@@ -348,6 +348,15 @@ theorem operation_objectProj_linked {i index : Nat} {result : Fir.Wasm.AbiKind} 
     Operation m n env R view full ends z k [.call i] :=
   operation_read pure_objectProj reading imported host fun memory clear =>
     operation_objectProj memory clear (fun _ _ no => no) closed emitted function adapted found imported one (withHost_at host)
+
+theorem operation_usizeProj_linked {i index : Nat} {sm : Fir.Wasm.Module} {f' : Fir.Wasm.Function} {g' : Wasm.Function}
+    (reading : Reading R ends start g) (closed : n.imports = []) (emitted : Emitted n)
+    (function : usizeProjectionFunction index = .ok f') (adapted : FirTalos.function sm f' = .ok g')
+    (found : n.funcs[i]? = some g') (imported : m.imports[k]? = some imp) (one : imp.results.length = 1)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.usizeProj index) (usizeProjFn index))) :
+    Operation m n env R view full ends z k [.call i] :=
+  operation_read pure_usizeProj reading imported host fun memory clear =>
+    operation_usizeProj memory clear (fun _ _ no => no) closed emitted function adapted found imported one (withHost_at host)
 
 theorem operation_getTag_linked {i : Nat} {sm : Fir.Wasm.Module} {g' : Wasm.Function}
     (reading : Reading R ends start g) (closed : n.imports = []) (emitted : Emitted n)

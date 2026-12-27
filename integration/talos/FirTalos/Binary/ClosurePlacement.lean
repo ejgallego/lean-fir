@@ -96,11 +96,11 @@ private theorem closure_disjoint_nonAlloc {op : RuntimeOp}
   · obtain ⟨_, _, _, _, _, rfl, _⟩ := isClosureProj_iff.mp hProj
     simp [NonAllocatingOps, ReadWriteDelete9Ops, IsGetTag, IsShared, IsObjectProj,
       IsScalarProj, IsUnbox, IsObjectSet, IsScalarSet, IsSetTag, IsDelete, IsIncrement,
-      IsDecrement] at b
+      IsDecrement, IsUSizeProj, IsUSizeSet] at b
   · obtain ⟨_, _, _, rfl⟩ := isClosureMatch_iff.mp hMatch
     simp [NonAllocatingOps, ReadWriteDelete9Ops, IsGetTag, IsShared, IsObjectProj,
       IsScalarProj, IsUnbox, IsObjectSet, IsScalarSet, IsSetTag, IsDelete, IsIncrement,
-      IsDecrement] at b
+      IsDecrement, IsUSizeProj, IsUSizeSet] at b
 
 private theorem closure_disjoint_alloc {op : RuntimeOp}
     (a : ClosureOps op) (b : AllocatingOps op) : False := by

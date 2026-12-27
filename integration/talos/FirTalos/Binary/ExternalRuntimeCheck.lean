@@ -13,6 +13,7 @@ def wordRuntimeOp : RuntimeOp → Bool
   | .literal .. => true
   | .allocCtor .. => true
   | .objectProj .. => true
+  | .usizeProj .. => true
   | .scalarProj .. => true
   | .cacheSet .. => true
   | .partialApply .. => true
@@ -20,6 +21,7 @@ def wordRuntimeOp : RuntimeOp → Bool
   | .unbox .. => true
   | .isShared => true
   | .objectSet .. => true
+  | .usizeSet .. => true
   | .scalarSet .. => true
   | .setTag .. => true
   | .inc .. => true
@@ -43,7 +45,7 @@ theorem wordRuntimeOp_iff (op : RuntimeOp) :
   cases op <;> simp [wordRuntimeOp, NonAllocatingOps, ReadWriteDelete9Ops,
     IsGetTag, IsShared, IsObjectProj, IsScalarProj, IsUnbox,
     IsObjectSet, IsScalarSet, IsSetTag, IsDelete, IsIncrement,
-    IsDecrement, AllocatingOps, IsDirectAlloc, IsCtorAlloc,
+    IsDecrement, IsUSizeProj, IsUSizeSet, AllocatingOps, IsDirectAlloc, IsCtorAlloc,
     IsLiteralAlloc, IsBoxAlloc, IsPapAlloc, IsCacheSet]
   case dec amount check known =>
     match amount, check with

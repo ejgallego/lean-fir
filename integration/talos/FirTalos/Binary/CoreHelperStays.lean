@@ -1,5 +1,5 @@
 import Batteries.Tactic.OpenPrivate
-import FirTalos.Binary.HelperStays
+import FirTalos.Binary.ReadWriteOpsPlaced
 import FirTalos.Binary.LinkerStart
 
 /-!
@@ -370,88 +370,42 @@ section ReadHelpers
 open ResidentRuntime
 open private immediateBody checkedHeapBody alignedHeapBody heapKindBody promotedTagBody
   requireFlag loadFlags equalsConst offset setShared isSharedHeapBody isSharedAlignedHeapBody
-  sharingHeaderBody refCountSharingBody objectProjectionFunction scalarProjectionFunction
+  sharingHeaderBody refCountSharingBody objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
   readProjectionFunction projectionHeapBody liveConstructorProjectionBody
   objectProjectionSuffix? scalarProjectionSuffix? checkedProjectionOffset
   from Fir.Wasm.Emit.ResidentRuntime
 
-theorem getTagFunction_pure : PureCoreHelper getTagFunction := by
-  have ⟨hH, hF, _⟩ := fir_const_facts "fir_getTag" (by decide) ⟨'g', rfl, by decide, by decide, by decide⟩
-  refine ⟨?_, ?_, hF, hH, by simp [getTagFunction]⟩
-  · simp only [getTagFunction, immediateBody, checkedHeapBody, alignedHeapBody, heapKindBody,
-      promotedTagBody, requireFlag, loadFlags, equalsConst, List.cons_append, List.nil_append]
-    pure_calls
-  · simp only [getTagFunction, immediateBody, checkedHeapBody, alignedHeapBody, heapKindBody,
-      promotedTagBody, requireFlag, loadFlags, equalsConst, List.cons_append, List.nil_append]
-    core_still
+/-- Use the facts proved when placing the helper. In particular there is
+only one proof about the code shared by object and USize word loads. -/
+private theorem pureOfPlacement {f : Function}
+    (placed : isHelper f.name = true ∧ Free f.name ∧ Calls (fun _ => False) f.body ∧
+      Settled f ∧ Still f.body ∧ f.body ≠ []) : PureCoreHelper f := by
+  obtain ⟨helper, free, calls, _, still, real⟩ := placed
+  exact ⟨calls, still, free, helper, real⟩
 
-theorem isSharedFunction_pure : PureCoreHelper isSharedFunction := by
-  have ⟨hH, hF, _⟩ := fir_const_facts "fir_isShared" (by decide) ⟨'i', rfl, by decide, by decide, by decide⟩
-  refine ⟨?_, ?_, hF, hH, by simp [isSharedFunction]⟩
-  · simp only [isSharedFunction, setShared, isSharedHeapBody, isSharedAlignedHeapBody,
-      sharingHeaderBody, refCountSharingBody, requireFlag, loadFlags, equalsConst,
-      List.cons_append, List.nil_append]
-    pure_calls
-  · simp only [isSharedFunction, setShared, isSharedHeapBody, isSharedAlignedHeapBody,
-      sharingHeaderBody, refCountSharingBody, requireFlag, loadFlags, equalsConst,
-      List.cons_append, List.nil_append]
-    core_still
+theorem getTagFunction_pure : PureCoreHelper getTagFunction :=
+  ⟨getTag_no_calls, getTag_still, getTag_free, getTag_helper, getTag_real⟩
+
+theorem isSharedFunction_pure : PureCoreHelper isSharedFunction :=
+  ⟨isShared_no_calls, isShared_still, isShared_free, isShared_helper, isShared_real⟩
 
 theorem objectProjectionFunction_pure {index : Nat} {result : AbiKind} {f : Function}
-    (ok : objectProjectionFunction index result = .ok f) : PureCoreHelper f := by
-  unfold objectProjectionFunction at ok
-  cases hName : readProjectionName? (.objectProj index result) with
-  | none => rw [hName] at ok; cases ok
-  | some name =>
-    rw [hName] at ok
-    obtain ⟨off, _, ok⟩ := bind_ok ok
-    cases ok
-    have hNameShape : ∃ suf, name = Name.mkSimple ("fir_oproj_" ++ (toString index ++ "_" ++ suf)) := by
-      simp only [readProjectionName?, Option.map_eq_some_iff] at hName
-      obtain ⟨suf, _, rfl⟩ := hName
-      exact ⟨suf, by simp [toString, String.append_assoc]⟩
-    obtain ⟨suf, rfl⟩ := hNameShape
-    have ⟨hH, hF, _⟩ := fir_name_facts "fir_oproj_" (toString index ++ "_" ++ suf)
-      (by decide) ⟨'o', rfl, by decide, by decide, by decide⟩
-    refine ⟨?_, ?_, hF, hH, by simp [projectionHeapBody, equalsConst]⟩
-    · simp only [projectionHeapBody, liveConstructorProjectionBody, requireFlag, loadFlags,
-        equalsConst, List.cons_append, List.nil_append]
-      pure_calls
-    · simp only [projectionHeapBody, liveConstructorProjectionBody, requireFlag, loadFlags,
-        equalsConst, List.cons_append, List.nil_append]
-      core_still
+    (ok : objectProjectionFunction index result = .ok f) : PureCoreHelper f :=
+  pureOfPlacement (objectProj_facts ok)
 
 theorem scalarProjectionFunction_pure {width byteOffset : Nat} {result : AbiKind} {f : Function}
-    (ok : scalarProjectionFunction width byteOffset result = .ok f) : PureCoreHelper f := by
-  unfold scalarProjectionFunction at ok
-  cases hName : readProjectionName? (.scalarProj width byteOffset result) with
-  | none => rw [hName] at ok; cases ok
-  | some name =>
-    rw [hName] at ok
-    obtain ⟨off, _, ok⟩ := bind_ok ok
-    cases ok
-    have hNameShape : ∃ rest, name = Name.mkSimple ("fir_sproj_" ++ rest) := by
-      simp only [readProjectionName?, Option.map_eq_some_iff] at hName
-      obtain ⟨suf, _, rfl⟩ := hName
-      exact ⟨suf ++ "_" ++ toString width ++ "_" ++ toString byteOffset,
-        by simp [toString, String.append_assoc]⟩
-    obtain ⟨rest, rfl⟩ := hNameShape
-    have ⟨hH, hF, _⟩ := fir_name_facts "fir_sproj_" rest
-      (by decide) ⟨'s', rfl, by decide, by decide, by decide⟩
-    refine ⟨?_, ?_, hF, hH, by simp [projectionHeapBody, equalsConst]⟩
-    · cases result <;>
-        simp only [projectionHeapBody, liveConstructorProjectionBody, requireFlag, loadFlags,
-          equalsConst, List.cons_append, List.nil_append] <;>
-        pure_calls
-    · cases result <;>
-        simp only [projectionHeapBody, liveConstructorProjectionBody, requireFlag, loadFlags,
-          equalsConst, List.cons_append, List.nil_append] <;>
-        core_still
+    (ok : scalarProjectionFunction width byteOffset result = .ok f) : PureCoreHelper f :=
+  pureOfPlacement (scalarProj_facts ok)
+
+theorem usizeProjectionFunction_pure {index : Nat} {f : Function}
+    (ok : usizeProjectionFunction index = .ok f) : PureCoreHelper f :=
+  pureOfPlacement (usizeProj_facts ok)
 
 theorem readProjectionFunction_pure {op : RuntimeOp} {f : Function}
     (ok : readProjectionFunction op = .ok f) : PureCoreHelper f := by
   cases op with
   | objectProj idx res => exact objectProjectionFunction_pure ok
+  | usizeProj idx => exact usizeProjectionFunction_pure ok
   | scalarProj w off res => exact scalarProjectionFunction_pure ok
   | _ => cases ok
 
@@ -461,7 +415,7 @@ end ReadHelpers
 
 section WriteAndRCHelpers
 open ResidentMutation
-open private objectSetFunction scalarSetFunction scalarStore scalarBytes
+open private objectSetFunction usizeSetFunction scalarSetFunction scalarStore scalarBytes
   rawAddressPrefix requireLiveConstructor equalsConst
   from Fir.Wasm.Emit.ResidentMutation
 
@@ -515,6 +469,24 @@ theorem scalarSetFunction_pure {ordinal width byteOffset : Nat} {field : AbiKind
         List.cons_append, List.nil_append]
       core_still
 
+theorem usizeSetFunction_pure {ordinal index : Nat} {f : Function}
+    (ok : usizeSetFunction ordinal index = .ok f) : PureCoreHelper f := by
+  unfold usizeSetFunction at ok
+  obtain ⟨off, _, ok⟩ := bind_ok ok
+  obtain ⟨idxW, _, ok⟩ := bind_ok ok
+  cases ok
+  have hNameEq : setterName ordinal = Name.mkSimple ("fir_setter_" ++ toString ordinal) := rfl
+  have ⟨hH, hF, _⟩ := fir_name_facts "fir_setter_" (toString ordinal)
+    (by decide) ⟨'s', rfl, by decide, by decide, by decide⟩
+  rw [← hNameEq] at hH hF
+  refine ⟨?_, ?_, hF, hH, by simp [rawAddressPrefix]⟩
+  · simp only [rawAddressPrefix, requireLiveConstructor, equalsConst,
+      List.cons_append, List.nil_append]
+    pure_calls
+  · simp only [rawAddressPrefix, requireLiveConstructor, equalsConst,
+      List.cons_append, List.nil_append]
+    core_still
+
 theorem setterFunction_pure {ordinal : Nat} {op : RuntimeOp} {f : Function}
     (ok : setterFunction ordinal op = .ok f) : PureCoreHelper f := by
   unfold setterFunction at ok
@@ -522,6 +494,7 @@ theorem setterFunction_pure {ordinal : Nat} {op : RuntimeOp} {f : Function}
   split at ok
   · cases op with
     | objectSet idx field => exact objectSetFunction_pure ok
+    | usizeSet idx => exact usizeSetFunction_pure ok
     | scalarSet w off field => exact scalarSetFunction_pure ok
     | _ => cases ok
   · cases ok
@@ -896,20 +869,7 @@ theorem float32UnboxFunction_pure : PureCoreHelper ResidentFloat.float32UnboxFun
 
 theorem floatScalarProjectionFunction_pure {width byteOffset : Nat} {f : Function}
     (ok : ResidentFloat.scalarProjectionFunction width byteOffset = .ok f) : PureCoreHelper f := by
-  unfold ResidentFloat.scalarProjectionFunction at ok
-  peel ok
-  cases ok
-  have hNameEq : ResidentFloat.scalarProjectionName width byteOffset =
-      Name.mkSimple ("fir_sproj_f64_" ++ (toString width ++ "_" ++ toString byteOffset)) := by
-    simp [ResidentFloat.scalarProjectionName, toString, String.append_assoc]
-  have ⟨hH, hF, _⟩ := fir_name_facts "fir_sproj_f64_" (toString width ++ "_" ++ toString byteOffset)
-    (by decide) ⟨'s', rfl, by decide, by decide, by decide⟩
-  rw [← hNameEq] at hH hF
-  exact ⟨by simp only [requireHeader, requireHeapAddress, equalsConst,
-      List.cons_append, List.nil_append]; pure_calls,
-    by simp only [requireHeader, requireHeapAddress, equalsConst,
-      List.cons_append, List.nil_append]; core_still,
-    hF, hH, by simp [requireHeader, requireHeapAddress]⟩
+  exact pureOfPlacement (floatScalarProj_facts ok)
 
 theorem float_runtimeFunction_core {op : RuntimeOp} {f : Function}
     (ok : runtimeFunction op = .ok f) : CoreHelper f := by
@@ -926,7 +886,7 @@ theorem float_runtimeFunction_core {op : RuntimeOp} {f : Function}
       cases ok
       have hNameEq : ResidentFloat.scalarProjectionName width byteOffset =
           Name.mkSimple ("fir_sproj_f64_" ++ (toString width ++ "_" ++ toString byteOffset)) := by
-        simp [ResidentFloat.scalarProjectionName, toString, String.append_assoc]
+        simp [ResidentFloat.scalarProjectionName, ResidentRuntime.scalarReadName, toString, String.append_assoc]
       have ⟨_, _, hNeA⟩ := fir_name_facts "fir_sproj_f64_" (toString width ++ "_" ++ toString byteOffset)
         (by decide) ⟨'s', rfl, by decide, by decide, by decide⟩
       rw [← hNameEq] at hNeA
@@ -4718,7 +4678,7 @@ open private readProjectionFunction from Fir.Wasm.Emit.ResidentRuntime in
 open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount in
 /-- **Umbrella theorem (`compiled_core_ships`):**
 For every binary artifact produced by `compileBinaryArtifact program entries = .ok art`,
-ALL 15 proved core resident helper families (allocator + release helpers + reads + writes +
+All 17 proved core resident helper families (allocator + release helpers + reads + writes +
 increments + constructors + partial applications + small-scalar/float boxes & unboxes +
 natural & string literals) ship their exact generated helpers unchanged (up to `HelperStays.Same`)
 in `art.linked.functions`. -/

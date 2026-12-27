@@ -9,7 +9,7 @@ open Fir.Wasm Fir.Wasm.Emit
 open HelperExports (Post)
 open private internalizeOperationUnchecked internalizeOperation
   internalizeOperationWithCallSiteRewrites rewriteRuntimeFunction validateInput validateOutput
-  getObjTagNatFunction objectProjectionFunction scalarProjectionFunction
+  getObjTagNatFunction objectProjectionFunction usizeProjectionFunction scalarProjectionFunction
   closureProjectionFunction ClosureApplicationGlobals installClosureApplicationGlobals isClosureApplicationOperation
   closureMatchFunction takeClosureApplicationFunction closureDescriptorApplicationBody
   checkedClosureWord takeClosureApplicationName
@@ -78,17 +78,9 @@ private theorem objectProjectionFunction_flat {index : Nat} {result : AbiKind} {
   cases nameEq : ResidentRuntime.readProjectionName? (.objectProj index result) with
   | none => simp [objectProjectionFunction, nameEq] at ok
   | some name =>
-      cases offsetEq : checkedProjectionOffset (Concrete.headerBytes + Concrete.target.semanticSlotBytes * index) with
-      | error err =>
-          have hOffset : checkedProjectionOffset (Concrete.headerBytes + 4 * index) = .error err := by
-            simpa [Concrete.target] using offsetEq
-          rcases (by simpa [objectProjectionFunction, nameEq] using ok) with ⟨offset, hOk, _⟩
-          rw [hOffset] at hOk
-          cases hOk
-      | ok offset =>
-          rcases (by simpa [objectProjectionFunction, nameEq] using ok) with ⟨fieldOffset, _, functionEq⟩
-          rw [functionEq]
-          exact flat_of_helper (HelperExports.read_helper nameEq)
+      rcases (by simpa [objectProjectionFunction, nameEq] using ok) with ⟨fieldOffset, _, functionEq⟩
+      rw [functionEq]
+      exact flat_of_helper (HelperExports.read_helper nameEq)
 
 private theorem scalarProjectionFunction_flat {width byteOffset : Nat} {result : AbiKind}
     {function : Function}
@@ -96,23 +88,25 @@ private theorem scalarProjectionFunction_flat {width byteOffset : Nat} {result :
   cases nameEq : ResidentRuntime.readProjectionName? (.scalarProj width byteOffset result) with
   | none => simp [scalarProjectionFunction, nameEq] at ok
   | some name =>
-      cases offsetEq : checkedProjectionOffset (Concrete.headerBytes + Concrete.target.semanticSlotBytes * width + byteOffset) with
-      | error err =>
-          have hOffset : checkedProjectionOffset (Concrete.headerBytes + 4 * width + byteOffset) = .error err := by
-            simpa [Concrete.target] using offsetEq
-          rcases (by simpa [scalarProjectionFunction, nameEq] using ok) with ⟨offset, hOk, _⟩
-          rw [hOffset] at hOk
-          cases hOk
-      | ok offset =>
-          rcases (by simpa [scalarProjectionFunction, nameEq] using ok) with ⟨fieldOffset, _, functionEq⟩
-          rw [functionEq]
-          exact flat_of_helper (HelperExports.read_helper nameEq)
+      rcases (by simpa [scalarProjectionFunction, nameEq] using ok) with ⟨fieldOffset, _, functionEq⟩
+      rw [functionEq]
+      exact flat_of_helper (HelperExports.read_helper nameEq)
+
+private theorem usizeProjectionFunction_flat {index : Nat} {function : Function}
+    (ok : usizeProjectionFunction index = .ok function) : Flat function.name := by
+  cases nameEq : ResidentRuntime.readProjectionName? (.usizeProj index) with
+  | none => simp [usizeProjectionFunction, nameEq] at ok
+  | some name =>
+      rcases (by simpa [usizeProjectionFunction, nameEq] using ok) with ⟨fieldOffset, _, functionEq⟩
+      rw [functionEq]
+      exact flat_of_helper (HelperExports.read_helper nameEq)
 
 private theorem readProjectionFunction_flat {operation : RuntimeOp} {function : Function}
     (ok : readProjectionFunction operation = .ok function) : Flat function.name := by
   unfold readProjectionFunction at ok
   cases operation with
   | objectProj index result => exact objectProjectionFunction_flat ok
+  | usizeProj index => exact usizeProjectionFunction_flat ok
   | scalarProj width byteOffset result => exact scalarProjectionFunction_flat ok
   | _ => simp at ok
 

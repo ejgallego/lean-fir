@@ -363,6 +363,30 @@ theorem writes_objectField {a w : Word32} {i : Nat} : WritesCtor a (writeObjectF
       (by simp only [objectFieldAddress, target] at room ⊢; omega), r, lifted wrote, rfl⟩
   · simp [lt, throw, throwThe, MonadExceptOf.throw] at ran
 
+theorem writes_usizeSlot {a : Word32} {slot : Nat} {v : UInt32} :
+    WritesCtor a (writeUSizeSlot · a slot v) := by
+  intro hdr room
+  refine ⟨fun m => m.writeUInt32 (a.value + headerBytes + target.semanticSlotBytes * slot) v,
+    fun {s t} read ran => ?_⟩
+  simp only [writeUSizeSlot, writeUSizeField, read, bind, Except.bind, pure, Except.pure] at ran
+  by_cases lt : hdr.aux1.toNat ≤ slot ∧ slot < hdr.aux1.toNat + hdr.aux2.toNat
+  · have lt' : slot - hdr.aux1.toNat < hdr.aux2.toNat := by omega
+    have addSub : hdr.aux1.toNat + (slot - hdr.aux1.toNat) = slot := by omega
+    simp only [lt.1, lt.2, lt', decide_true, Bool.and_self, ↓reduceIte, addSub] at ran
+    split at ran
+    · cases ran
+    next r wrote =>
+    cases ran
+    exact ⟨writes_word (by omega) (by simp only [target] at room ⊢; omega), r, lifted wrote, rfl⟩
+  · have no : (decide (hdr.aux1.toNat ≤ slot) && decide (slot < hdr.aux1.toNat + hdr.aux2.toNat)) = false := by
+      by_cases h1 : hdr.aux1.toNat ≤ slot
+      · have h2 : ¬ slot < hdr.aux1.toNat + hdr.aux2.toNat := by
+          intro h2
+          exact lt ⟨h1, h2⟩
+        simp [h1, h2]
+      · simp [h1]
+    simp [no, throw, throwThe, MonadExceptOf.throw] at ran
+
 theorem writes_tag {a : Word32} {tag : Nat} : WritesCtor a (writeTag · a tag) := by
   intro hdr room
   refine ⟨fun m => { hdr with aux0 := UInt32.ofNat tag }.write m a, fun {s t} read ran => ?_⟩
@@ -426,6 +450,14 @@ theorem mutates_objectSet {i : Nat} {kind : Fir.Wasm.AbiKind} : Mutates start (.
   · simp [objectSetFn, objectSetStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran, replaceHeap]
   · simp [objectSetFn, objectSetStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran', replaceHeap]
 
+theorem mutates_usizeSet {slot : Nat} : Mutates start (.usizeSet slot) (usizeSetFn slot) := by
+  rintro tables h am a u _ rel rel' free mirrors ⟨w, v, x, h', rfl, val, step⟩
+  obtain ⟨s', ran, _⟩ := rel.uset val x step
+  obtain ⟨u', ran', _⟩ := rel'.uset val x step
+  refine ⟨[], s', u', ?_, ?_, mirrors.writeCtor rel rel' free val step writes_usizeSlot ran ran'⟩
+  · simp [usizeSetFn, usizeSetStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran, replaceHeap]
+  · simp [usizeSetFn, usizeSetStep, objectArg, clearFailure, Word32.ofUInt32_ofNat_value, ran', replaceHeap]
+
 theorem mutates_setTag {tag : Nat} (fits : tag < UInt32.size) : Mutates start (.setTag tag) (setTagFn tag) := by
   rintro tables h am a u _ rel rel' free mirrors ⟨w, v, h', rfl, val, step⟩
   obtain ⟨s', ran, _⟩ := rel.setTag val fits step
@@ -469,6 +501,16 @@ theorem operation_objectSet_linked {i ordinal index : Nat} {field : Fir.Wasm.Abi
     Operation m n env R view full ends z k [.call i] :=
   operation_write mutates_objectSet writing imported host fun _ =>
     operation_objectSet (fun rel => rel.1) (fun rel _ => rel.write) (fun _ _ no => no) closed emitted function adapted found
+      imported (withHost_at host)
+
+theorem operation_usizeSet_linked {i ordinal index : Nat} {sm : Fir.Wasm.Module}
+    {f' : Fir.Wasm.Function} {g' : Wasm.Function} (writing : Writing R ends start g) (closed : n.imports = [])
+    (emitted : Emitted n) (function : Fir.Wasm.Emit.ResidentMutation.setterFunction ordinal (.usizeSet index) = .ok f')
+    (adapted : FirTalos.function sm f' = .ok g') (found : n.funcs[i]? = some g') (imported : m.imports[k]? = some imp)
+    (host : env.funcs[k]? = some (CallGuard.strict.wrap (.usizeSet index) (usizeSetFn index))) :
+    Operation m n env R view full ends z k [.call i] :=
+  operation_write mutates_usizeSet writing imported host fun _ =>
+    operation_usizeSet (fun rel => rel.1) (fun rel _ => rel.write) (fun _ _ no => no) closed emitted function adapted found
       imported (withHost_at host)
 
 theorem operation_scalarSet_linked {i ordinal width off : Nat} {field : Fir.Wasm.AbiKind} {sm : Fir.Wasm.Module}

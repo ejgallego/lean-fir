@@ -67,42 +67,13 @@ theorem coreOpSpec_routed
       reference source n = reference art.source n)
     (spec : CoreOpSpec art z op q) :
     CoreOpSpec { art with source := source } z op q := by
-  cases spec with
-  | isShared helperAt => exact .isShared helperAt
-  | objectProj generated helperAt => exact .objectProj generated helperAt
-  | getTagCall helperAt => exact .getTagCall helperAt
-  | getTagInline helperAt objGe objLt resGe resLt =>
-      exact .getTagInline helperAt objGe objLt resGe resLt
-  | unbox helperAt => exact .unbox helperAt
-  | scalarProj generated helperAt => exact .scalarProj generated helperAt
-  | floatScalarProj generated helperAt => exact .floatScalarProj generated helperAt
-  | objectSet generated helperAt => exact .objectSet generated helperAt
-  | scalarSet generated helperAt => exact .scalarSet generated helperAt
-  | setTag generated helperAt => exact .setTag generated helperAt
-  | inc generated helperAt => exact .inc generated helperAt
-  | delete helperAt => exact .delete helperAt
-  | dec generated helperAt => exact .dec generated helperAt
-  | allocCtor generated helperAt => exact .allocCtor generated helperAt
-  | @partialApply i ordinal arity fixed targetId descriptorId fn fields result
-      descriptorIndices function target targetFit descriptor descriptorIndex generated helperAt =>
-      have fnSource : fn ∈ source.closureDispatch := by
-        apply routedPartialApplyTargetMem valid srcAt
-        simpa using key
-      have fnArtifact : fn ∈ art.source.closureDispatch := by
-        rw [← dispatch]
-        exact fnSource
-      have targetSource :
-          ClosureDispatchTable.resolve? (prepare source).closureDispatch (reference source fn) =
-            some targetId := by
-        rw [preparedDispatchEq_of_agree dispatch agree, agree fn fnArtifact]
-        exact target
-      have descriptorSource :
-          ClosureDescriptorTable.resolve? (prepare source).closureDescriptors fields =
-            some descriptorId := by
-        rw [preparedDescriptors_eq descriptors]
-        exact descriptor
-      exact .partialApply targetSource targetFit descriptorSource descriptorIndex generated helperAt
-  | box functionSpec helperAt => exact .box functionSpec helperAt
-  | literal generated helperAt => exact .literal generated helperAt
+  refine spec.changeSource (preparedDispatchEq_of_agree dispatch agree)
+    (preparedDescriptors_eq descriptors) ?_
+  intro fn arity fixed fields result shape
+  apply agree
+  rw [← dispatch]
+  apply routedPartialApplyTargetMem valid srcAt (arity := arity) (fixed := fixed)
+    (fields := fields) (result := result)
+  rw [key, shape]
 
 end FirTalos.Linking

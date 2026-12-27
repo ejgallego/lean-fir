@@ -390,7 +390,9 @@ theorem read_helper {op : RuntimeOp} {n : Name}
   unfold ResidentRuntime.readProjectionName? at h
   split at h
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; helper
+  · cases h; helper
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; helper
+  · cases h
   · cases h
 theorem closure_helper {op : RuntimeOp} {n : Name}
     (h : ResidentRuntime.closureProjectionName? op = some n) : Helper n := by

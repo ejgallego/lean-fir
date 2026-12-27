@@ -27,43 +27,25 @@ private theorem setterName_flat (ordinal : Nat) :
   unfold Flat ResidentMutation.setterName
   exact ⟨_, rfl⟩
 
-open private objectSetFunction scalarSetFunction from Fir.Wasm.Emit.ResidentMutation
-
-private theorem objectSetFunction_flat {ordinal index : Nat} {field : AbiKind} {fn : Function}
-    (made : ResidentMutation.setterFunction ordinal (.objectSet index field) = .ok fn) :
-    Flat fn.name := by
-  simp only [ResidentMutation.setterFunction] at made
-  split at made
-  · unfold objectSetFunction at made
-    peel made
-    simp only [pure, Except.pure] at made
-    injection made with fnEq
-    subst fn
-    exact setterName_flat ordinal
-  · simp [Bind.bind, Except.bind] at made
-
-private theorem scalarSetFunction_flat {ordinal width offset : Nat} {field : AbiKind}
-    {fn : Function}
-    (made : ResidentMutation.setterFunction ordinal (.scalarSet width offset field) = .ok fn) :
-    Flat fn.name := by
-  simp only [ResidentMutation.setterFunction] at made
-  split at made
-  · unfold scalarSetFunction at made
-    peel made
-    simp only [pure, Except.pure] at made
-    injection made with fnEq
-    subst fn
-    exact setterName_flat ordinal
-  · simp [Bind.bind, Except.bind] at made
+open private objectSetFunction usizeSetFunction scalarSetFunction from Fir.Wasm.Emit.ResidentMutation
 
 private theorem setterFunction_flat {ordinal : Nat} {operation : RuntimeOp} {fn : Function}
     (made : ResidentMutation.setterFunction ordinal operation = .ok fn) : Flat fn.name := by
-  cases operation with
-  | objectSet index field => exact objectSetFunction_flat made
-  | scalarSet width offset field => exact scalarSetFunction_flat made
-  | _ =>
-      simp only [ResidentMutation.setterFunction] at made
-      split at made <;> simp [Bind.bind, Except.bind] at made
+  by_cases wf : operation.abiWellFormed = true
+  · simp only [ResidentMutation.setterFunction, wf, ↓reduceIte] at made
+    split at made
+    all_goals first
+      | unfold objectSetFunction at made
+      | unfold usizeSetFunction at made
+      | unfold scalarSetFunction at made
+      | cases made
+    all_goals
+      peel made
+      simp only [pure, Except.pure] at made
+      injection made with fnEq
+      subst fn
+      exact setterName_flat ordinal
+  · simp [ResidentMutation.setterFunction, wf, Bind.bind, Except.bind] at made
 
 private theorem tagSetterFunction_flat {ordinal : Nat} {operation : RuntimeOp}
     {fn : Function} (made : ResidentMutation.tagSetterFunction ordinal operation = .ok fn) :

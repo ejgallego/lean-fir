@@ -7,25 +7,27 @@ import Fir.Wasm.InstructionLaws
 
 Following `DecrementPlaced` and `IncrementPlaced`, this module proves
 `OperationCode.Does`, `Known`, `Settled`, `Still` (`regl ρ f.body = f.body`),
-`Free`, `isHelper`, `f.body ≠ []`, and `Falls` for all **9** remaining
+`Free`, `isHelper`, `f.body ≠ []`, and `Falls` for read, write, and other
 non-allocating core runtime operations, then combines them with
 `IncrementPlaced.Increments` and `DecrementPlaced.Decrements` via `Known.or`
-so all **11** non-allocating core operations share ONE `(c, ρ)`:
+so all **13** non-allocating core operations share ONE `(c, ρ)`:
 
 1. `.getTag` (`.getTag` step — inline call-site rewrite calling `fir_getTag`)
 2. `.isShared` (`.isShared` step)
 3. `.objectProj` (`.readProjections` step)
-4. `.scalarProj` (`.readProjections` step, plus `.floatStrict`/`.floatAvailable`
+4. `.usizeProj` (`.readProjections` step)
+5. `.scalarProj` (`.readProjections` step, plus `.floatStrict`/`.floatAvailable`
    when `kind = .float`)
-5. `.unbox` (`.scalarBoxesAvailable` for `uint8`/`uint16`/`uint32`/`uint64`/`usize`,
+6. `.unbox` (`.scalarBoxesAvailable` for `uint8`/`uint16`/`uint32`/`uint64`/`usize`,
    `.floatStrict`/`.floatAvailable` for `float32`/`float`,
    `.stringOperations`/`.stringOperationsAvailable` for `.unbox .uint32`,
    `.byteArraysAvailable`/`.byteArraysTrustedAvailable` for `.unbox .uint8`)
-6. `.objectSet` (`.setters` step)
-7. `.scalarSet` (`.setters` step)
-8. `.setTag` (`.tagSetters` step)
-9. `.delete` (`.releases` step, alongside `.dec`)
-(+ 10. `.inc` from `IncrementPlaced`, 11. `.dec 1` from `DecrementPlaced`)
+7. `.objectSet` (`.setters` step)
+8. `.usizeSet` (`.setters` step)
+9. `.scalarSet` (`.setters` step)
+10. `.setTag` (`.tagSetters` step)
+11. `.delete` (`.releases` step, alongside `.dec`)
+(+ 12. `.inc` from `IncrementPlaced`, 13. `.dec 1` from `DecrementPlaced`)
 -/
 
 set_option autoImplicit false
@@ -690,7 +692,8 @@ section ProjectionsSection
 
 open Fir.Wasm.Emit.ResidentRuntime
 open private projectionHeapBody liveConstructorProjectionBody requireFlag loadFlags equalsConst
-  objectProjectionSuffix? scalarProjectionSuffix? objectProjectionFunction
+  objectProjectionSuffix? scalarProjectionSuffix? wordProjection objectProjectionFunction
+  usizeProjectionFunction
   scalarProjectionFunction readProjectionFunction rewriteRuntimeInstructionBatch
   internalizeOperationsUnchecked RuntimeBinding RuntimeBinding.operation
   RuntimeBinding.name RuntimeBinding.function validateInput validateOutput
@@ -702,10 +705,19 @@ def IsObjectProj (op : RuntimeOp) : Prop := ∃ index result, op = .objectProj i
 /-- A packed scalar-field projection runtime operation. -/
 def IsScalarProj (op : RuntimeOp) : Prop := ∃ width off kind, op = .scalarProj width off kind
 
+/-- A USize-field projection runtime operation. -/
+def IsUSizeProj (op : RuntimeOp) : Prop := ∃ index, op = .usizeProj index
+
 /-- The code for `.objectProj` calls the helper from `objectProjectionFunction`. -/
 def ObjectProjs : Maker := fun op p f =>
   ∃ index result, op = .objectProj index result ∧
     objectProjectionFunction index result = .ok f ∧
+    p = [.call (.declaration f.name)]
+
+/-- The code for `.usizeProj` calls the helper from `usizeProjectionFunction`. -/
+def USizeProjs : Maker := fun op p f =>
+  ∃ index, op = .usizeProj index ∧
+    usizeProjectionFunction index = .ok f ∧
     p = [.call (.declaration f.name)]
 
 /-- The code for `.scalarProj` calls either `ResidentRuntime.scalarProjectionFunction`
@@ -726,6 +738,14 @@ theorem objectProj_under {index : Nat} {result : AbiKind} {n : Name}
     rw [← h]
     exact under_append "fir_oproj_" s!"{index}_{s}"
 
+theorem usizeProj_under {index : Nat} {n : Name}
+    (h : readProjectionName? (.usizeProj index) = some n) :
+    Under "fir_uproj_" n = true := by
+  have hName : Name.mkSimple s!"fir_uproj_{index}" = n := by
+    simpa [readProjectionName?] using h
+  rw [← hName]
+  exact under_append "fir_uproj_" s!"{index}"
+
 theorem scalarProj_under {width off : Nat} {kind : AbiKind} {n : Name}
     (h : readProjectionName? (.scalarProj width off kind) = some n) :
     Under "fir_sproj_" n = true := by
@@ -735,6 +755,23 @@ theorem scalarProj_under {width off : Nat} {kind : AbiKind} {n : Name}
     simp [readProjectionName?, hS] at h
     rw [← h]
     exact under_append "fir_sproj_" s!"{s}_{width}_{off}"
+
+private theorem wordProjection_facts {name : Name} {result : AbiKind}
+    {fieldOffset : UInt32} (helper : isHelper name = true) (free : Free name) :
+    isHelper (wordProjection name result fieldOffset).name = true ∧
+      Free (wordProjection name result fieldOffset).name ∧
+      Calls (fun _ => False) (wordProjection name result fieldOffset).body ∧
+      Settled (wordProjection name result fieldOffset) ∧
+      Still (wordProjection name result fieldOffset).body ∧
+      (wordProjection name result fieldOffset).body ≠ [] := by
+  refine ⟨helper, free, ?_, settled_of_silent free.1 ?_, ?_, by simp [wordProjection]⟩
+  · simp [wordProjection, projectionHeapBody, liveConstructorProjectionBody,
+      requireFlag, loadFlags, equalsConst, Calls, CallsOne]
+  · simp [wordProjection, projectionHeapBody, liveConstructorProjectionBody,
+      requireFlag, loadFlags, equalsConst, Calls, CallsOne]
+  · apply still_of_noGlobals
+    simp [wordProjection, projectionHeapBody, liveConstructorProjectionBody,
+      requireFlag, loadFlags, equalsConst, NoGlobals, NoGlobalsOne]
 
 theorem objectProj_facts {index : Nat} {result : AbiKind} {f : Function}
     (h : objectProjectionFunction index result = .ok f) :
@@ -748,16 +785,25 @@ theorem objectProj_facts {index : Nat} {result : AbiKind} {f : Function}
     obtain ⟨off, _, hEq⟩ := bind_ok h
     cases hEq
     have hU := objectProj_under hN
-    have hHelp := Under.helper hU (by decide +kernel) (by decide +kernel)
-    have hFree := Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    refine ⟨hHelp, hFree, ?_, settled_of_silent hFree.1 ?_, ?_, by simp⟩
-    · simp [projectionHeapBody, liveConstructorProjectionBody,
-        requireFlag, loadFlags, equalsConst, Calls, CallsOne]
-    · simp [projectionHeapBody, liveConstructorProjectionBody,
-        requireFlag, loadFlags, equalsConst, Calls, CallsOne]
-    · apply still_of_noGlobals
-      simp [projectionHeapBody, liveConstructorProjectionBody,
-        requireFlag, loadFlags, equalsConst, NoGlobals, NoGlobalsOne]
+    exact wordProjection_facts
+      (Under.helper hU (by decide +kernel) (by decide +kernel))
+      (Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel))
+
+theorem usizeProj_facts {index : Nat} {f : Function}
+    (h : usizeProjectionFunction index = .ok f) :
+    isHelper f.name = true ∧ Free f.name ∧ Calls (fun _ => False) f.body ∧
+      Settled f ∧ Still f.body ∧ f.body ≠ [] := by
+  unfold usizeProjectionFunction at h
+  cases hN : readProjectionName? (.usizeProj index) with
+  | none => rw [hN] at h; cases h
+  | some name =>
+    rw [hN] at h
+    obtain ⟨fieldOffset, _, hEq⟩ := bind_ok h
+    cases hEq
+    have hU := usizeProj_under hN
+    exact wordProjection_facts
+      (Under.helper hU (by decide +kernel) (by decide +kernel))
+      (Under.free hU (by decide +kernel) (by decide +kernel) (by decide +kernel))
 
 theorem scalarProj_facts {width off : Nat} {kind : AbiKind} {f : Function}
     (h : scalarProjectionFunction width off kind = .ok f) :
@@ -922,13 +968,18 @@ private theorem readProjectionFunction_name {op : RuntimeOp} {name : Name} {f : 
     (hFn : readProjectionFunction op = .ok f) : f.name = name := by
   cases op with
   | objectProj idx res =>
-    unfold readProjectionFunction objectProjectionFunction at hFn
-    dsimp only at hFn
+    simp only [readProjectionFunction, RuntimeOp.constructorAccess] at hFn
+    unfold objectProjectionFunction at hFn
+    rw [hName] at hFn
+    obtain ⟨_, _, hEq⟩ := bind_ok hFn; cases hEq; rfl
+  | usizeProj idx =>
+    simp only [readProjectionFunction, RuntimeOp.constructorAccess] at hFn
+    unfold usizeProjectionFunction at hFn
     rw [hName] at hFn
     obtain ⟨_, _, hEq⟩ := bind_ok hFn; cases hEq; rfl
   | scalarProj w off k =>
-    unfold readProjectionFunction scalarProjectionFunction at hFn
-    dsimp only at hFn
+    simp only [readProjectionFunction, RuntimeOp.constructorAccess] at hFn
+    unfold scalarProjectionFunction at hFn
     rw [hName] at hFn
     obtain ⟨_, _, hEq⟩ := bind_ok hFn; cases hEq; rfl
   | _ => simp [readProjectionName?] at hName
@@ -1017,6 +1068,29 @@ theorem objectProj_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
     (resolved : Resolved ObjectProjs IsObjectProj out c ρ) {op : RuntimeOp} (hOp : IsObjectProj op) :
     Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
   rcases resolved op hOp with same | ⟨_, ⟨_, _, _, _, call⟩, _⟩
+  · rw [same]; exact falls_single_call _
+  · rw [call]; exact falls_single_call _
+
+theorem usizeProj_does {op : RuntimeOp} (hOp : IsUSizeProj op) :
+    Does USizeProjs op .readProjections := by
+  obtain ⟨idx, rfl⟩ := hOp
+  refine readProjections_does_aux fun f hFn => ?_
+  have hUFn : usizeProjectionFunction idx = .ok f := hFn
+  obtain ⟨hHelp, hFree, hNo, hSet, _, hReal⟩ := usizeProj_facts hUFn
+  exact ⟨⟨idx, rfl, hUFn, rfl⟩, hHelp, hFree, hNo, hSet, hReal⟩
+
+theorem usizeProj_known (s : ResidentLinker.Step) : Known USizeProjs IsUSizeProj s := by
+  intro plain op hOp
+  by_cases own : s = .readProjections
+  · rw [own]; exact usizeProj_does hOp
+  · refine .other plain ?_
+    obtain ⟨idx, rfl⟩ := hOp
+    cases s <;> first | rfl | exact absurd rfl own
+
+theorem usizeProj_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
+    (resolved : Resolved USizeProjs IsUSizeProj out c ρ) {op : RuntimeOp} (hOp : IsUSizeProj op) :
+    Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
+  rcases resolved op hOp with same | ⟨_, ⟨_, _, _, call⟩, _⟩
   · rw [same]; exact falls_single_call _
   · rw [call]; exact falls_single_call _
 
@@ -1485,7 +1559,7 @@ end UnboxCombined
 section MutationSection
 
 open Fir.Wasm.Emit.ResidentMutation
-open private objectSetFunction scalarSetFunction scalarBytes scalarStore
+open private objectSetFunction usizeSetFunction scalarSetFunction scalarBytes scalarStore
   rawAddressPrefix requireLiveConstructor equalsConst u32 checkedOffset
   Binding Binding.operation Binding.name Binding.function
   rewriteInstruction internalizeBindings from Fir.Wasm.Emit.ResidentMutation
@@ -1496,6 +1570,9 @@ def IsObjectSet (op : RuntimeOp) : Prop := ∃ index field, op = .objectSet inde
 /-- A packed-scalar mutation runtime operation. -/
 def IsScalarSet (op : RuntimeOp) : Prop := ∃ width off field, op = .scalarSet width off field
 
+/-- A USize-field mutation runtime operation. -/
+def IsUSizeSet (op : RuntimeOp) : Prop := ∃ index, op = .usizeSet index
+
 /-- A constructor-tag mutation runtime operation. -/
 def IsSetTag (op : RuntimeOp) : Prop := ∃ tag, op = .setTag tag
 
@@ -1503,6 +1580,12 @@ def IsSetTag (op : RuntimeOp) : Prop := ∃ tag, op = .setTag tag
 def ObjectSets : Maker := fun op p f =>
   ∃ ordinal index field, op = .objectSet index field ∧
     setterFunction ordinal (.objectSet index field) = .ok f ∧
+    p = [.call (.declaration f.name)]
+
+/-- The code for `.usizeSet` calls the helper from `setterFunction`. -/
+def USizeSets : Maker := fun op p f =>
+  ∃ ordinal index, op = .usizeSet index ∧
+    setterFunction ordinal (.usizeSet index) = .ok f ∧
     p = [.call (.declaration f.name)]
 
 /-- The code for `.scalarSet` calls the helper from `setterFunction`. -/
@@ -1541,7 +1624,7 @@ theorem objectSet_facts {ordinal index : Nat} {field : AbiKind} {f : Function}
       Calls (fun _ => False) f.body ∧ Settled f ∧ Still f.body ∧ f.body ≠ [] := by
   unfold setterFunction at h
   by_cases hWf : (RuntimeOp.objectSet index field).abiWellFormed = true
-  · simp only [hWf, ↓reduceIte] at h
+  · simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at h
     unfold objectSetFunction at h
     obtain ⟨_, _, h⟩ := bind_ok h
     obtain ⟨_, _, hEq⟩ := bind_ok h
@@ -1557,13 +1640,37 @@ theorem objectSet_facts {ordinal index : Nat} {field : AbiKind} {f : Function}
       MonadExceptOf.throw] at h
     cases h
 
+theorem usizeSet_facts {ordinal index : Nat} {f : Function}
+    (h : setterFunction ordinal (.usizeSet index) = .ok f) :
+    f.name = setterName ordinal ∧ isHelper f.name = true ∧ Free f.name ∧
+      Calls (fun _ => False) f.body ∧ Settled f ∧ Still f.body ∧ f.body ≠ [] := by
+  have hU : usizeSetFunction ordinal index = .ok f := by
+    simpa [setterFunction, RuntimeOp.abiWellFormed, RuntimeOp.constructorAccess] using h
+  unfold usizeSetFunction at hU
+  cases hOffset : checkedOffset (ConstructorField.slotOffset index) with
+  | error err => rw [hOffset] at hU; cases hU
+  | ok fieldOffset =>
+    cases hIndex : checkedOffset index with
+    | error err => rw [hOffset, hIndex] at hU; cases hU
+    | ok indexWord =>
+      simp only [hOffset, hIndex, pure, Except.pure, Bind.bind, Except.bind,
+        Except.ok.injEq] at hU
+      cases hU
+      refine ⟨rfl, setter_helper ordinal, setter_free ordinal, ?_,
+        settled_of_silent (setter_free ordinal).1 ?_, ?_, by simp [rawAddressPrefix]⟩
+      · simp [rawAddressPrefix, requireLiveConstructor, equalsConst, Calls, CallsOne]
+      · simp [rawAddressPrefix, requireLiveConstructor, equalsConst, Calls, CallsOne]
+      · apply still_of_noGlobals
+        simp [rawAddressPrefix, requireLiveConstructor, equalsConst,
+          NoGlobals, NoGlobalsOne]
+
 theorem scalarSet_facts {ordinal width off : Nat} {field : AbiKind} {f : Function}
     (h : setterFunction ordinal (.scalarSet width off field) = .ok f) :
     f.name = setterName ordinal ∧ isHelper f.name = true ∧ Free f.name ∧
       Calls (fun _ => False) f.body ∧ Settled f ∧ Still f.body ∧ f.body ≠ [] := by
   unfold setterFunction at h
   by_cases hWf : (RuntimeOp.scalarSet width off field).abiWellFormed = true
-  · simp only [hWf, ↓reduceIte] at h
+  · simp only [hWf, RuntimeOp.constructorAccess, ↓reduceIte] at h
     unfold scalarSetFunction at h
     cases hB : scalarBytes field with
     | none => rw [hB] at h; cases h
@@ -1673,6 +1780,48 @@ theorem objectSet_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
     (resolved : Resolved ObjectSets IsObjectSet out c ρ) {op : RuntimeOp} (hOp : IsObjectSet op) :
     Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
   rcases resolved op hOp with same | ⟨_, ⟨_, _, _, _, _, call⟩, _⟩
+  · rw [same]; exact falls_single_call _
+  · rw [call]; exact falls_single_call _
+
+theorem usizeSet_does {op : RuntimeOp} (hOp : IsUSizeSet op) :
+    Does USizeSets op .setters := by
+  obtain ⟨idx, rfl⟩ := hOp
+  refine Puts.does fun m => ?_
+  unfold applyStep
+  refine HelperExports.transform_post ?_
+  unfold ResidentMutation.internalizeSetters
+  simp only [Bool.false_eq_true, ite_false]
+  post
+  rename_i bs hBs result hRes
+  refine mutation_internalizeBindings_puts bs m (fun b hb hEqOp => ?_) result hRes
+  obtain ⟨⟨op', ord⟩, _, hMk⟩ := array_mapM_mem_exists hBs b hb
+  have hSpec : Binding.operation b = op' ∧ Binding.name b = setterName ord ∧
+      setterFunction ord op' = .ok (Binding.function b) := by
+    dsimp only at hMk
+    split at hMk
+    · cases hMk
+    · obtain ⟨fn, hFn, hEq⟩ := bind_ok hMk
+      cases hEq
+      exact ⟨rfl, rfl, hFn⟩
+  obtain ⟨hOp'Eq, hNameEq, hFnEq⟩ := hSpec
+  have hSameOp : op' = .usizeSet idx := hOp'Eq.symm.trans hEqOp
+  subst hSameOp
+  obtain ⟨hFN, hHelp, hFree, hNo, hSet, _, hReal⟩ := usizeSet_facts hFnEq
+  exact ⟨hFN.trans hNameEq.symm, ⟨ord, idx, rfl, hFnEq, rfl⟩,
+    hHelp, hFree, hNo, hSet, hReal⟩
+
+theorem usizeSet_known (s : ResidentLinker.Step) : Known USizeSets IsUSizeSet s := by
+  intro plain op hOp
+  by_cases own : s = .setters
+  · rw [own]; exact usizeSet_does hOp
+  · refine .other plain ?_
+    obtain ⟨idx, rfl⟩ := hOp
+    cases s <;> first | rfl | exact absurd rfl own
+
+theorem usizeSet_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
+    (resolved : Resolved USizeSets IsUSizeSet out c ρ) {op : RuntimeOp} (hOp : IsUSizeSet op) :
+    Falls (c (.runtime op)) ∧ c (.runtime op) ≠ [] := by
+  rcases resolved op hOp with same | ⟨_, ⟨_, _, _, _, call⟩, _⟩
   · rw [same]; exact falls_single_call _
   · rw [call]; exact falls_single_call _
 
@@ -1944,7 +2093,7 @@ theorem delete_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
 
 end DeleteSection
 
-/-! ## 8. Combined 11-op non-allocating `Known` + `link_nonAllocating` + `link_readWriteDelete` -/
+/-! ## 8. Combined 13-op non-allocating `Known` + `link_nonAllocating` + `link_readWriteDelete` -/
 
 section Combined
 
@@ -1986,24 +2135,26 @@ theorem readWriteDelete9_known (s : ResidentLinker.Step) :
     ((scalarProj_known s).or ((unbox_known s).or ((objectSet_known s).or
       ((scalarSet_known s).or ((setTag_known s).or (delete_known s))))))))
 
-/-- All **11** non-allocating core operations (all 9 read/setter/tagSetter/unbox/delete
-ops + `.inc` from `IncrementPlaced` + `.dec 1` from `DecrementPlaced`). -/
+/-- All **13** non-allocating core operations: the 9 read/setter/tagSetter/unbox/delete
+ops, `.inc`, `.dec 1`, and the two USize-field operations. -/
 def NonAllocatingOps (op : RuntimeOp) : Prop :=
-  ReadWriteDelete9Ops op ∨ IsIncrement op ∨ IsDecrement op
+  ReadWriteDelete9Ops op ∨ IsIncrement op ∨ IsDecrement op ∨ IsUSizeProj op ∨ IsUSizeSet op
 
-/-- Combined `Maker` for all **11** non-allocating core operations, built via `Maker.or`. -/
+/-- Combined `Maker` for all **13** non-allocating core operations, built via `Maker.or`. -/
 def NonAllocatingMaker : Maker :=
-  ReadWriteDelete9Maker.or (Increments.or Decrements)
+  ReadWriteDelete9Maker.or (Increments.or (Decrements.or (USizeProjs.or USizeSets)))
 
-/-- Every linker step is known for all **11** non-allocating core operations (via `Known.or`). -/
+/-- Every linker step is known for all **13** non-allocating core operations (via `Known.or`). -/
 theorem nonAllocating_known (s : ResidentLinker.Step) :
     Known NonAllocatingMaker NonAllocatingOps s :=
-  (readWriteDelete9_known s).or ((increments_known s).or (decrements_known s))
+  (readWriteDelete9_known s).or ((increments_known s).or
+    ((decrements_known s).or ((usizeProj_known s).or (usizeSet_known s))))
 
 theorem nonAllocating_not_cacheSet :
     ∀ op, NonAllocatingOps op → ResidentCache.isCacheSet op = false := by
   rintro op ((rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ |
-    ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) <;> rfl
+    ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) | ⟨_, _, rfl⟩ |
+    ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩) <;> rfl
 
 theorem nonAllocating_free :
     ∀ op p f, NonAllocatingOps op → NonAllocatingMaker op p f → Free f.name := by
@@ -2011,7 +2162,8 @@ theorem nonAllocating_free :
   rcases hM with (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ | ⟨_, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩ |
       ⟨k, _, rfl, _⟩ | ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, _, hFn, _⟩ |
       ⟨_, _, _, hFn, _⟩ | ⟨ord, _, _, rfl, _⟩) |
-    ⟨_, _, _, _, hFn, _⟩ | ⟨ord, _, _, _, hFn, _⟩
+    ⟨_, _, _, _, hFn, _⟩ | ⟨ord, _, _, _, hFn, _⟩ |
+    ⟨_, _, hFn, _⟩ | ⟨_, _, _, hFn, _⟩
   · exact getTag_free
   · exact isShared_free
   · exact (objectProj_facts hFn).2.1
@@ -2025,15 +2177,18 @@ theorem nonAllocating_free :
   · exact release_free ord
   · exact increment_free hFn
   · rw [wrapper_name hFn]; exact release_free ord
+  · exact (usizeProj_facts hFn).2.1
+  · exact (usizeSet_facts hFn).2.2.1
 
-/-- Every helper emitted for any of the 11 non-allocating core operations uses no globals
+/-- Every helper emitted for any of the 13 non-allocating core operations uses no globals
 (`Still f.body`), so `Moved ρ f g` immediately yields `Same f g`. -/
 theorem nonAllocating_still {op : RuntimeOp} {p : List Instruction} {f : Function}
     (hM : NonAllocatingMaker op p f) : Still f.body := by
   rcases hM with (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ | ⟨_, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩ |
       ⟨k, _, rfl, _⟩ | ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, _, hFn, _⟩ |
       ⟨_, _, _, hFn, _⟩ | ⟨ord, rec, _, rfl, _⟩) |
-    ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩
+    ⟨_, _, _, _, hFn, _⟩ | ⟨_, _, _, _, hFn, _⟩ |
+    ⟨_, _, hFn, _⟩ | ⟨_, _, _, hFn, _⟩
   · exact getTag_still
   · exact isShared_still
   · exact (objectProj_facts hFn).2.2.2.2.1
@@ -2047,10 +2202,11 @@ theorem nonAllocating_still {op : RuntimeOp} {p : List Instruction} {f : Functio
   · exact delete_still ord rec
   · exact increment_still_body hFn
   · exact decrement_still hFn
+  · exact (usizeProj_facts hFn).2.2.2.2.1
+  · exact (usizeSet_facts hFn).2.2.2.2.2.1
 
-/-- `link_shape` with exact call-site code and helper presence for all **11**
-non-allocating core runtime operations (all 9 read/setter/tagSetter/unbox/delete
-ops + `.inc` + `.dec 1`), sharing ONE `(c, ρ)`. -/
+/-- `link_shape` with exact call-site code and helper presence for all **13**
+non-allocating core runtime operations, sharing ONE `(c, ρ)`. -/
 theorem link_nonAllocating
     {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy}
     {m out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
@@ -2065,7 +2221,7 @@ theorem link_nonAllocating
   link_code (.none nonAllocating_not_cacheSet) nonAllocating_free planned
     (fun s _ _ => nonAllocating_known s) ok
 
-/-- `Layout.falls` for all **11** non-allocating core operations. -/
+/-- `Layout.falls` for all **13** non-allocating core operations. -/
 theorem nonAllocating_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat}
     (resolved : Resolved NonAllocatingMaker NonAllocatingOps out c ρ)
     {op : RuntimeOp} (hOp : NonAllocatingOps op) :
@@ -2075,7 +2231,8 @@ theorem nonAllocating_falls {out : Fir.Wasm.Module} {c : Code} {ρ : Nat → Nat
   · rcases hM with (⟨_, _, call⟩ | ⟨_, _, call⟩ | ⟨_, _, _, _, call⟩ | ⟨_, _, _, _, _, call⟩ |
         ⟨_, _, _, call⟩ | ⟨_, _, _, _, _, call⟩ | ⟨_, _, _, _, _, _, call⟩ |
         ⟨_, _, _, _, call⟩ | ⟨_, _, _, _, call⟩) |
-      ⟨_, _, _, _, _, call⟩ | ⟨_, _, _, _, _, call⟩
+      ⟨_, _, _, _, _, call⟩ | ⟨_, _, _, _, _, call⟩ | ⟨_, _, _, call⟩ |
+      ⟨_, _, _, _, call⟩
     · rw [call]; exact getTagInlineCode_falls
     all_goals rw [call]; exact falls_single_call _
 
@@ -2091,6 +2248,16 @@ theorem readWriteDelete_known (s : ResidentLinker.Step) :
     Known ReadWriteDeleteMaker ReadWriteDeleteOps s :=
   (readWriteDelete9_known s).or (decrements_known s)
 
+private theorem notReadWriteDeleteUSizeProj (index : Nat) :
+    ¬ ReadWriteDeleteOps (.usizeProj index) := by
+  simp [ReadWriteDeleteOps, ReadWriteDelete9Ops, IsGetTag, IsShared, IsObjectProj,
+    IsScalarProj, IsUnbox, IsObjectSet, IsScalarSet, IsSetTag, IsDelete, IsDecrement]
+
+private theorem notReadWriteDeleteUSizeSet (index : Nat) :
+    ¬ ReadWriteDeleteOps (.usizeSet index) := by
+  simp [ReadWriteDeleteOps, ReadWriteDelete9Ops, IsGetTag, IsShared, IsObjectProj,
+    IsScalarProj, IsUnbox, IsObjectSet, IsScalarSet, IsSetTag, IsDelete, IsDecrement]
+
 theorem link_readWriteDelete
     {config : ResidentPanicReport.Config} {policy : ResidentLinker.Policy}
     {m out : Fir.Wasm.Module} {d : ResidentPanicReport.Descriptor}
@@ -2104,13 +2271,26 @@ theorem link_readWriteDelete
       Resolved ReadWriteDeleteMaker ReadWriteDeleteOps out c ρ := by
   obtain ⟨p, s, first, front, c, ρ, shape, all⟩ := link_nonAllocating planned ok
   refine ⟨p, s, first, front, c, ρ, shape,
-    all.pick (fun op h => by rcases h with h | h; exact .inl h; exact .inr (.inr h)) ?_⟩
+    all.pick (fun op h => by
+      rcases h with h9 | hDec
+      · exact .inl h9
+      · exact .inr (.inr (.inl hDec))) ?_⟩
   intro op p' f hOp hM
-  rcases hM with h9 | ⟨_, _, _, eq, _⟩ | hDec
+  rcases hM with h9 | hRest
   · exact .inl h9
-  · rcases hOp with (rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ |
-      ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) | ⟨_, _, rfl⟩ <;> cases eq
-  · exact .inr hDec
+  · rcases hRest with hInc | hRest
+    · rcases hInc with ⟨_, _, _, eq, _⟩
+      rcases hOp with (rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ |
+        ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) | ⟨_, _, rfl⟩ <;> cases eq
+    · rcases hRest with hDec | hRest
+      · exact .inr hDec
+      · rcases hRest with hUProj | hUSet
+        · rcases hUProj with ⟨idx, hEq, _, _⟩
+          cases hEq
+          exact False.elim (notReadWriteDeleteUSizeProj idx hOp)
+        · rcases hUSet with ⟨_, idx, hEq, _, _⟩
+          have hOp' : ReadWriteDeleteOps (.usizeSet idx) := by simpa [hEq] using hOp
+          exact False.elim (notReadWriteDeleteUSizeSet idx hOp')
 
 end Combined
 

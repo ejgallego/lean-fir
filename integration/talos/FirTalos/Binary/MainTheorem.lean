@@ -313,8 +313,7 @@ theorem binary_decrement_allResults_meetsContract
 /-- **3. Core + unemitted runtime operations (20/23 `RuntimeOp`s alongside `cacheSet`)
 (`binary_core_and_unemitted_meetsContract`):**
 Covers `.regular` and `.simpleGround` entries whose source imports are drawn from
-all 15 core runtime ops plus the 4 unemitted core ops (`.reset`, `.reuse`,
-`.usizeProj`, `.usizeSet`), with no `h` witness. -/
+all 17 core runtime ops plus the 2 raw operations (`.reset`, `.reuse`), with no `h` witness. -/
 theorem binary_core_and_unemitted_meetsContract
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
@@ -323,13 +322,13 @@ theorem binary_core_and_unemitted_meetsContract
     (empty : artifact.artifact.source.initializers = #[])
     (ops : ∀ i ∈ artifact.artifact.source.imports,
       ∃ op, i.key = .runtime op ∧
-        (NonAllocatingOps op ∨ AllocatingOps op ∨ IsUnemittedCoreOp op))
+        (NonAllocatingOps op ∨ AllocatingOps op ∨ IsResetReuse op))
     (unchanged : ∀ f ∈ (prepare artifact.artifact.source).functions,
       specializeCheckedDecrementFunction f = f)
     (kind : (mod.metaOf entry).initClass = .regular ∨ (mod.metaOf entry).initClass = .simpleGround) :
     MeetsContract binaryModel artifact src tgt := by
   obtain ⟨h, _, _, _⟩ := hosted_of_checked_binary artifact accepted
-  exact binaryMeetsContract_regular_or_ground_placed_with_unemitted
+  exact binaryMeetsContract_regular_or_ground_placed_with_resetReuse
     artifact h accepted empty ops unchanged kind
 
 /-- **4. Private fixed-width scalar operations (40+ ops)

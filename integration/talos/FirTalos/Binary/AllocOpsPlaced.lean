@@ -1666,7 +1666,7 @@ private theorem alloc_disjoint {op : RuntimeOp}
   rcases a with (⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | ⟨_, _, _, _, _, rfl⟩ <;>
     simp [NonAllocatingOps, ReadWriteDelete9Ops, IsGetTag, IsShared, IsObjectProj,
       IsScalarProj, IsUnbox, IsObjectSet, IsScalarSet, IsSetTag, IsDelete, IsIncrement,
-      IsDecrement] at b
+      IsDecrement, IsUSizeProj, IsUSizeSet] at b
 
 /-- Both operation classes are resolved for the same emitted code, with the
 same global renaming. This also supplies the fallthrough facts used by layout. -/

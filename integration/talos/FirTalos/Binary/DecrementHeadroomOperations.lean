@@ -60,40 +60,8 @@ private theorem coreOpSpec_source
     (descriptors : source.closureDescriptors = art.source.closureDescriptors)
     (spec : CoreOpSpec art z op q) :
     CoreOpSpec { art with source := source } z op q := by
-  have refEq := reference_eq_of_functionNames names
-  have dispatchEq := preparedDispatch_eq names dispatch
-  have descriptorEq := preparedDescriptors_eq descriptors
-  cases spec with
-  | isShared hAt => exact .isShared hAt
-  | objectProj hFn hAt => exact .objectProj hFn hAt
-  | getTagCall hAt => exact .getTagCall hAt
-  | getTagInline hAt hObjGe hObjLt hResGe hResLt =>
-      exact .getTagInline hAt hObjGe hObjLt hResGe hResLt
-  | unbox hAt => exact .unbox hAt
-  | scalarProj hFn hAt => exact .scalarProj hFn hAt
-  | floatScalarProj hFn hAt => exact .floatScalarProj hFn hAt
-  | objectSet hFn hAt => exact .objectSet hFn hAt
-  | scalarSet hFn hAt => exact .scalarSet hFn hAt
-  | setTag hFn hAt => exact .setTag hFn hAt
-  | inc hFn hAt => exact .inc hFn hAt
-  | delete hAt => exact .delete hAt
-  | dec hFn hAt => exact .dec hFn hAt
-  | allocCtor hFn hAt => exact .allocCtor hFn hAt
-  | @partialApply i ordinal arity fixed targetId descriptorId fn fields result
-      descriptorIndices f hTarget hTargetLt hDesc hIndices hFn hAt =>
-      have target :
-          ClosureDispatchTable.resolve? (prepare source).closureDispatch (reference source fn) =
-            some targetId := by
-        rw [dispatchEq, refEq]
-        exact hTarget
-      have desc :
-          ClosureDescriptorTable.resolve? (prepare source).closureDescriptors fields =
-            some descriptorId := by
-        rw [descriptorEq]
-        exact hDesc
-      exact .partialApply target hTargetLt desc hIndices hFn hAt
-  | box hSpec hAt => exact .box hSpec hAt
-  | literal hFn hAt => exact .literal hFn hAt
+  exact spec.changeSource (preparedDispatch_eq names dispatch) (preparedDescriptors_eq descriptors)
+    fun fn _ _ _ _ _ => reference_eq_of_functionNames names fn
 
 private theorem operationAt_of_core
     {V : Type}
