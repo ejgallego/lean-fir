@@ -135,3 +135,5 @@ import FirTalos.Binary.FixedWidthNatContract
 import FirTalos.Binary.LinkerNatArith
 import FirTalos.Binary.NatLog2Contract
 import FirTalos.Binary.MainTheorem
+import FirTalos.Binary.LinkerStringPosRaw
+import FirTalos.Binary.StringPosRawContract
