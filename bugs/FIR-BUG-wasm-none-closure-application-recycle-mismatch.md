@@ -124,3 +124,16 @@ uses the compiled recycler, the matched helper and the pending closure region.
 Its projection operation covers the final projection, including release.
 This discharges the two operation laws under the joint table interface.
 Composing the entire table into `JointContract` remains open.
+
+The [engine regression](repro/closure-take.mjs) checks the intermediate
+memory before and after the last projection, immediate release for an
+erased-only descriptor and subsequent reuse in two size classes. It also
+runs two compiled closure programs three times each. Run the following in
+the FIR worktree with its cache and temporary directory configured.
+
+```sh
+lake build Fir.Compiler.Contract Fir.Wasm.Emit.ResidentAllocator Fir.Wasm.Emit.ResidentReferenceCount
+lake env lean --run bugs/repro/ClosureTakeInventory.lean
+lake env lean --run bugs/repro/ClosureApplicationProgram.lean
+node bugs/repro/closure-take.mjs
+```

@@ -28,7 +28,7 @@ other reason for the input to import a checked increment.
 With FIR's Lake cache configured, run
 
 ```sh
-lake build Fir.Wasm.Emit.ResidentReferenceCount Fir.Wasm.Emit.Binary
+lake build Fir.Wasm.Emit.ResidentAllocator Fir.Wasm.Emit.ResidentReferenceCount
 lake env lean --run bugs/repro/ClosureTakeInventory.lean
 ```
 
