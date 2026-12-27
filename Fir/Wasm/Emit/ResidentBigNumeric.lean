@@ -91,8 +91,6 @@ private def rightSignLocal : FVarId := ⟨`rightSign⟩
 private def resultSignLocal : FVarId := ⟨`resultSign⟩
 private def minuendLocal : FVarId := ⟨`minuend⟩
 private def subtrahendLocal : FVarId := ⟨`subtrahend⟩
-private def naturalLocal : FVarId := ⟨`naturalValue⟩
-private def integerLocal : FVarId := ⟨`integerValue⟩
 
 private def compareAtLoop : FVarId := ⟨`compareAtLoop⟩
 private def copyFromLoop : FVarId := ⟨`copyFromLoop⟩
@@ -1834,12 +1832,19 @@ def intNegFunction : Function := {
         .call (.declaration integerCombineName)] ++
         retypeRawResult .tobject objectResultLocal)] }
 
-/-- `-(value + 1)`. An immediate argument needs no intermediate object. -/
+/-- `-(value + 1)`. An immediate argument uses `makeInteger`, while a heap
+`Natural` (`≥ 2^31`) allocates its single negative `Integer` result directly
+without leaking intermediate `Nat.add` or `Int.ofNat` objects. -/
 def intNegSuccFunction : Function := {
   name := externalName `Int.negSucc
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
-  locals := objectResultLocals ++ #[(naturalLocal, .tobject), (integerLocal, .tobject)]
+  locals := objectResultLocals ++ #[
+    (countLocal, .uint32),
+    (carryLocal, .uint32),
+    (resultCountLocal, .uint32),
+    (carryExtraLocal, .uint32),
+    (scaledLocal, .uint32)]
   body := [
     .localGet valueParam,
     .i32Const .uint32 1,
@@ -1855,17 +1860,58 @@ def intNegSuccFunction : Function := {
         .call (.declaration ResidentNumeric.makeIntegerName)] ++
         retypeRawResult .tobject objectResultLocal)
       ([.localGet valueParam,
+        .call (.declaration validateNaturalName),
+        .localGet valueParam,
+        .call (.declaration naturalCountName),
+        .localSet countLocal,
+        .localGet valueParam,
+        .i32Const .uint32 0,
         .i32Const .tobject 3,
-        .call (.declaration (externalName `Nat.add)),
-        .localSet naturalLocal,
-        .localGet naturalLocal,
-        .call (.declaration (externalName `Int.ofNat)),
-        .localSet integerLocal,
-        .i32Const .tobject 1,
-        .localGet integerLocal,
-        .i32Const .uint32 1,
-        .call (.declaration integerCombineName)] ++
-        retypeRawResult .tobject objectResultLocal)] }
+        .i32Const .uint32 0,
+        .i32Const .uint32 0,
+        .localGet countLocal,
+        .i32Const .uint32 0,
+        .call (.declaration sumCarryFromName),
+        .localSet carryLocal,
+        .localGet countLocal,
+        .localGet carryLocal,
+        .i32Add,
+        .localSet resultCountLocal] ++
+        allocateIntegerConst 1 resultCountLocal ++ [
+        .localSet rawLocal,
+        .localGet valueParam,
+        .i32Const .uint32 0,
+        .i32Const .tobject 3,
+        .i32Const .uint32 0,
+        .localGet rawLocal,
+        .i32Const .uint32 0,
+        .localGet countLocal,
+        .i32Const .uint32 0,
+        .call (.declaration writeSumFromName),
+        .localSet carryExtraLocal] ++
+        trapUnlessTrue [
+          .localGet carryExtraLocal,
+          .localGet carryLocal,
+          .i32Eq] ++ [
+        .localGet carryLocal,
+        .ifElse
+          (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 ++
+            storeConstantLimbPart rawLocal countLocal scaledLocal 0 4)
+          [],
+        .localGet rawLocal] ++
+        retypeKnownObjectResult)] }
+
+-- Regression check (`FIR-BUG-wasm-none-int-negsucc-heap-leak`): the heap
+-- `Natural` branch allocates a single negative `Integer` directly via
+-- `allocateName` + `writeSumFromName`, without allocating intermediate
+-- `Nat.add` / `Int.ofNat` / `integerCombine` blocks.
+#guard intNegSuccFunction.body.any (callSiteContains (.call (.declaration validateNaturalName)))
+#guard intNegSuccFunction.body.any (callSiteContains (.call (.declaration sumCarryFromName)))
+#guard intNegSuccFunction.body.any (callSiteContains (.call (.declaration allocateName)))
+#guard intNegSuccFunction.body.any (callSiteContains (.call (.declaration writeSumFromName)))
+#guard !intNegSuccFunction.body.any (callSiteContains (.call (.declaration (externalName `Nat.add))))
+#guard !intNegSuccFunction.body.any (callSiteContains (.call (.declaration (externalName `Int.ofNat))))
+#guard !intNegSuccFunction.body.any (callSiteContains (.call (.declaration integerCombineName)))
 
 inductive DecisionKind where
   | eq
