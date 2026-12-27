@@ -153,3 +153,4 @@ import FirTalos.Binary.JointStringRead
 import FirTalos.Binary.LinkerNatMulDiv
 import FirTalos.Binary.LinkerArrayRead
 import FirTalos.Binary.LinkerNatAddSubAlloc
+import FirTalos.Binary.LinkerFloat
