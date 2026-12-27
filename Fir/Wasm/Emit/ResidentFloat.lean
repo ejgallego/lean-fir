@@ -62,7 +62,7 @@ def boxName : Name := `fir_float_box
 def unboxName : Name := `fir_float_unbox
 
 def scalarProjectionName (width byteOffset : Nat) : Name :=
-  Name.mkSimple s!"fir_sproj_f64_{width}_{byteOffset}"
+  ResidentRuntime.scalarReadName "f64" width byteOffset
 
 def externalDeclarations : Array Name := ExternalRuntime.coreScalarDeclarations ++ #[
   `Float.round,
@@ -271,7 +271,7 @@ def float32UnboxFunction : Function := {
     .ret] }
 
 def scalarProjectionFunction (width byteOffset : Nat) : Except LinkError Function := do
-  let offset := headerBytes + objectSlotBytes * width + byteOffset
+  let offset := ConstructorField.scalarOffset width byteOffset
   unless offset < UInt32.size do
     throw (.projectionOffsetOverflow offset)
   return {

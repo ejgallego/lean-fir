@@ -4325,7 +4325,7 @@ theorem compileCode_ok_of_supported
                 exact hRestLabMem l hl
   | .uset objId idx fieldId continuation =>
       simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
-      have hObj : findLocalKind? scopedLocals objId = some .object := eq_of_beq hSup.1.1
+      have hObj : findLocalKind? scopedLocals objId = some .object := eq_of_beq hSup.1.1.2
       have hFld : findLocalKind? scopedLocals fieldId = some .usize := eq_of_beq hSup.1.2
       have hLocO : getLocal ctx objId = .ok (.localGet objId, .object) := by
         simp [getLocal, hAgree objId .object hObj]
@@ -8612,7 +8612,7 @@ private theorem checkInstructions_compileLetValue_ok
                   have hDkEq : dk = effKind := Option.some.inj hSup
                   subst dk
                   have hObjLike : objK.isObjectLike = true := by
-                    have h1 := (Bool.and_eq_true _ _ |>.mp hCond).1
+                    have h1 := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hCond).1).2
                     cases objK <;> simp_all [AbiKind.isObjectLike]
                   have hUsize : effKind = .usize := eq_of_beq (Bool.and_eq_true _ _ |>.mp hCond).2
                   subst hUsize
@@ -10042,7 +10042,7 @@ private theorem checkInstructions_compileCode_ok
           | usize | float32 | float => simp [hFO] at hSup
   | .uset objectId index fieldId continuation =>
       simp only [supportedCodeWithJoins, Bool.and_eq_true, beq_iff_eq] at hSup
-      have hObjG := hAgree objectId .object hSup.1.1
+      have hObjG := hAgree objectId .object hSup.1.1.2
       have hFldG := hAgree fieldId .usize hSup.1.2
       have hObjC := hEnv.localAgree objectId .object hObjG
       have hFldC := hEnv.localAgree fieldId .usize hFldG

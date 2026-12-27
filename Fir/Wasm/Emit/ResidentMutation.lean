@@ -30,9 +30,10 @@ private def checkedOffset (value : Nat) : Except LinkError UInt32 :=
   else
     throw (.offsetOverflow value)
 
-def isSetter : RuntimeOp → Bool
-  | .objectSet .. | .scalarSet .. => true
-  | _ => false
+def isSetter (operation : RuntimeOp) : Bool :=
+  match operation.constructorAccess with
+  | .write _ => true
+  | .read _ | .other => false
 
 def isTagSetter : RuntimeOp → Bool
   | .setTag .. => true
@@ -88,8 +89,7 @@ private def requireLiveConstructor (success : List Instruction) :
 
 private def objectSetFunction (ordinal index : Nat) (field : AbiKind) :
     Except LinkError Function := do
-  let fieldOffset ← checkedOffset <|
-    headerBytes + objectSlotBytes * index
+  let fieldOffset ← checkedOffset (ConstructorField.slotOffset index)
   let indexWord ← checkedOffset index
   return {
     name := setterName ordinal
@@ -146,8 +146,7 @@ private def scalarSetFunction (ordinal width byteOffset : Nat)
     (field : AbiKind) : Except LinkError Function := do
   let some bytes := scalarBytes field |
     throw (.unsupportedScalarKind field)
-  let fieldOffset ← checkedOffset <|
-    headerBytes + objectSlotBytes * width + byteOffset
+  let fieldOffset ← checkedOffset (ConstructorField.scalarOffset width byteOffset)
   let widthWord ← checkedOffset width
   let requiredWord ← checkedOffset (byteOffset + bytes)
   let store ← scalarStore field fieldOffset
@@ -174,15 +173,48 @@ private def scalarSetFunction (ordinal width byteOffset : Nat)
         [.unreachable],
         .ret]) }
 
+private def usizeSetFunction (ordinal index : Nat) :
+    Except LinkError Function := do
+  let fieldOffset ← checkedOffset (ConstructorField.slotOffset index)
+  let indexWord ← checkedOffset index
+  return {
+    name := setterName ordinal
+    params := #[(objectParam, .object), (valueParam, .usize)]
+    results := #[]
+    locals := #[
+      (addressLocal, .uint32),
+      (savedScratchLocal, .uint32)]
+    body := rawAddressPrefix ++ requireLiveConstructor
+      [.localGet addressLocal,
+        .i32Load .uint32 (u32 headerAux1Offset),
+        .i32Const .uint32 indexWord,
+        .i32LeU,
+        .ifElse
+          [.i32Const .uint32 indexWord,
+            .localGet addressLocal,
+            .i32Load .uint32 (u32 headerAux1Offset),
+            .i32Sub,
+            .localGet addressLocal,
+            .i32Load .uint32 (u32 headerAux2Offset),
+            .i32LtU,
+            .ifElse
+              [.localGet addressLocal,
+                .localGet valueParam,
+                .i32Store .usize fieldOffset]
+              [.unreachable]]
+          [.unreachable],
+        .ret] }
+
 def setterFunction (ordinal : Nat) (operation : RuntimeOp) :
     Except LinkError Function := do
   unless operation.abiWellFormed do
     throw .unsupportedOperation
-  match operation with
-  | .objectSet index field => objectSetFunction ordinal index field
-  | .scalarSet width byteOffset field =>
+  match operation.constructorAccess with
+  | .write (.object index field) => objectSetFunction ordinal index field
+  | .write (.usize index) => usizeSetFunction ordinal index
+  | .write (.scalar width byteOffset field) =>
       scalarSetFunction ordinal width byteOffset field
-  | _ => throw .unsupportedOperation
+  | .read _ | .other => throw .unsupportedOperation
 
 def tagSetterFunction (ordinal : Nat) (operation : RuntimeOp) :
     Except LinkError Function := do
@@ -248,7 +280,7 @@ private def internalizeBindings (bindings : Array Binding) (module : Module) :
     runtimeOperations }
 
 /--
-Internalize direct constructor object-slot and packed-scalar writes. The
+Internalize constructor object, USize and packed scalar writes. The
 helpers validate the recognized live-constructor boundary and the exact W6
 header coordinates before writing module-owned memory. They intentionally do
 not perform ownership updates: LCNF emits `inc`/`dec` as separate operations.

@@ -1,3 +1,4 @@
+import Fir.Wasm.ConstructorField
 import Fir.Wasm.Concrete.RuntimeLayout
 import Fir.Wasm.Emit.Binary
 import Fir.Wasm.Emit.ResidentCallSite
@@ -353,19 +354,26 @@ private def scalarProjectionSuffix? : AbiKind → Option String
   | .float => some "f64"
   | _ => none
 
+/-- The runtime and float passes can both internalize a packed Float read. -/
+def scalarReadName (suffix : String) (width byteOffset : Nat) : Name :=
+  Name.mkSimple s!"fir_sproj_{suffix}_{width}_{byteOffset}"
+
 /--
 Reserved declaration/export name for one supported resident projection.
 The full semantic descriptor is encoded in the name so two distinct runtime
 imports can never alias one helper.
 -/
-def readProjectionName? : RuntimeOp → Option Name
-  | .objectProj index result =>
+def readProjectionName? (operation : RuntimeOp) : Option Name :=
+  match operation.constructorAccess with
+  | .read (.object index result) =>
       (objectProjectionSuffix? result).map fun suffix =>
         Name.mkSimple s!"fir_oproj_{index}_{suffix}"
-  | .scalarProj width byteOffset result =>
+  | .read (.usize index) =>
+      some (Name.mkSimple s!"fir_uproj_{index}")
+  | .read (.scalar width byteOffset result) =>
       (scalarProjectionSuffix? result).map fun suffix =>
-        Name.mkSimple s!"fir_sproj_{suffix}_{width}_{byteOffset}"
-  | _ => none
+        scalarReadName suffix width byteOffset
+  | .write _ | .other => none
 
 def supportsReadProjection (operation : RuntimeOp) : Bool :=
   (readProjectionName? operation).isSome
@@ -395,13 +403,8 @@ private def projectionHeapBody (load : List Instruction) : List Instruction :=
         equalsConst .uint32 0 ++
         [.ifElse (liveConstructorProjectionBody load) [.unreachable]])]
 
-private def objectProjectionFunction (index : Nat) (result : AbiKind) :
-    Except LinkError Function := do
-  let some name := readProjectionName? (.objectProj index result) |
-    throw (.unsupportedProjection index 0 result)
-  let fieldOffset ← checkedProjectionOffset <|
-    headerBytes + objectSlotBytes * index
-  return {
+private def wordProjection (name : Name) (result : AbiKind) (fieldOffset : UInt32) : Function :=
+  {
     name
     params := #[(objectParam, .tobject)]
     results := #[result]
@@ -412,13 +415,26 @@ private def objectProjectionFunction (index : Nat) (result : AbiKind) :
         .localSet resultLocal] ++
       [.localGet resultLocal, .ret] }
 
+private def objectProjectionFunction (index : Nat) (result : AbiKind) :
+    Except LinkError Function := do
+  let some name := readProjectionName? (.objectProj index result) |
+    throw (.unsupportedProjection index 0 result)
+  let fieldOffset ← checkedProjectionOffset (ConstructorField.slotOffset index)
+  return wordProjection name result fieldOffset
+
+private def usizeProjectionFunction (index : Nat) :
+    Except LinkError Function := do
+  let some name := readProjectionName? (.usizeProj index) |
+    throw (.unsupportedProjection index 0 .usize)
+  let fieldOffset ← checkedProjectionOffset (ConstructorField.slotOffset index)
+  return wordProjection name .usize fieldOffset
+
 private def scalarProjectionFunction (width byteOffset : Nat)
     (result : AbiKind) :
     Except LinkError Function := do
   let some name := readProjectionName? (.scalarProj width byteOffset result) |
     throw (.unsupportedProjection width byteOffset result)
-  let fieldOffset ← checkedProjectionOffset <|
-    headerBytes + objectSlotBytes * width + byteOffset
+  let fieldOffset ← checkedProjectionOffset (ConstructorField.scalarOffset width byteOffset)
   let load := match result with
     | .uint8 => [.i32Load8U .uint8 fieldOffset]
     | .uint16 => [.i32Load16U .uint16 fieldOffset]
@@ -440,11 +456,12 @@ private def scalarProjectionFunction (width byteOffset : Nat)
 
 private def readProjectionFunction (operation : RuntimeOp) :
     Except LinkError Function :=
-  match operation with
-  | .objectProj index result => objectProjectionFunction index result
-  | .scalarProj width byteOffset result =>
+  match operation.constructorAccess with
+  | .read (.object index result) => objectProjectionFunction index result
+  | .read (.usize index) => usizeProjectionFunction index
+  | .read (.scalar width byteOffset result) =>
       scalarProjectionFunction width byteOffset result
-  | _ => throw (.unsupportedProjection 0 0 .erased)
+  | .write _ | .other => throw (.unsupportedProjection 0 0 .erased)
 
 private def rewriteRuntimeInstruction (operation : RuntimeOp)
     (name : Name) : Instruction → Instruction

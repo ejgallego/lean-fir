@@ -1,5 +1,5 @@
 import Fir.Wasm.Lower
-import Fir.Wasm.Concrete.Layout
+import Fir.Wasm.ConstructorField
 
 namespace Fir.Wasm
 
@@ -167,14 +167,14 @@ def supportedClosureCall (program : Fir.LeanIR.ImpureProgram)
 /-- Byte offset of an object field fits in wasm32 `u32` (matching
 `ResidentRuntime.checkedProjectionOffset` and `ResidentMutation.checkedOffset`). -/
 def objectFieldOffsetFitsU32 (index : Nat) : Bool :=
-  decide (Concrete.headerBytes + Concrete.objectSlotBytes * index < UInt32.size)
+  decide (ConstructorField.slotOffset index < UInt32.size)
 
 /-- Byte offset of a scalar field fits in wasm32 `u32` (matching
 `ResidentRuntime.checkedProjectionOffset` and `ResidentMutation.checkedOffset`,
 which also bounds `width < UInt32.size` and `byteOffset + bytes < UInt32.size`
 for every scalar width `bytes ≤ 8 ≤ Concrete.headerBytes`). -/
 def scalarFieldOffsetFitsU32 (width byteOffset : Nat) : Bool :=
-  decide (Concrete.headerBytes + Concrete.objectSlotBytes * width + byteOffset < UInt32.size)
+  decide (ConstructorField.scalarOffset width byteOffset < UInt32.size)
 
 def supportedLetDeclKind? (program : Fir.LeanIR.ImpureProgram)
     (locals : LocalKinds) (decl : LCNF.LetDecl .impure) :
@@ -200,9 +200,10 @@ def supportedLetDeclKind? (program : Fir.LeanIR.ImpureProgram)
         some declared
       else
         none
-  | .uproj _ objectId =>
+  | .uproj index objectId =>
       let objectKind ← findLocalKind? locals objectId
-      if (objectKind == .object || objectKind == .tobject) && declared == .usize then
+      if objectFieldOffsetFitsU32 index &&
+          (objectKind == .object || objectKind == .tobject) && declared == .usize then
         some declared
       else
         none
@@ -443,8 +444,9 @@ def supportedCodeWithJoins (program : Fir.LeanIR.ImpureProgram)
           objectFieldOffsetFitsU32 index && fieldKind.isObjectField &&
             supportedCodeWithJoins program joins locals expectedResult facts sharing continuation
       | _, _ => false
-  | .uset objectId _ fieldId continuation =>
-      findLocalKind? locals objectId == some .object &&
+  | .uset objectId index fieldId continuation =>
+      objectFieldOffsetFitsU32 index &&
+        findLocalKind? locals objectId == some .object &&
         findLocalKind? locals fieldId == some .usize &&
         supportedCodeWithJoins program joins locals expectedResult facts sharing continuation
   | .sset objectId width byteOffset fieldId type continuation =>
