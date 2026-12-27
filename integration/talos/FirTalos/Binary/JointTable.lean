@@ -18,7 +18,8 @@ What a family has to prove:
 | `make` | Nothing. The code of a call, the helper it calls and the functions behind it. | `HelperEntry.plain` |
 | `names`, `ordinary`, `free`, `falls` | Finite facts about names and code. | `Fixed.entry` |
 | `served` | The host answers as the primitive does, within the memory bound. | `Fixed.served`, `ArraySize.served` |
-| `installed` | What each step of the linker does to the calls. | `StepAt.of_installs` |
+| `installed` | What a batch of linker steps does to the calls. | `HelperInstalled.of_steps`, `StepAt.of_installs` |
+| `reserved` | The call site reserves the scratch locals of inline code. | nothing, if `scratch` is empty |
 | `operates` | One call in the linked module agrees with the host call. | `HelperEntry.plain` |
 
 The parts `served`, `installed` and `operates` do not depend on each other.
@@ -50,7 +51,7 @@ open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContr
 open FirTalos.Resident.Reuse Fir.Wasm.Emit Headroom
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open private applyStep applySteps isTailCallStep callSiteRewritesForStep from Fir.Wasm.Emit.ResidentLinker
 
 
 abbrev FwFunction := Fir.Wasm.Function
@@ -190,12 +191,19 @@ not. They can belong to several families. Inline code without a call has the
 empty list. `source` is the prepared module. -/
 abbrev Make := FwModule → CallTarget → List Ins → List FwFunction → Prop
 
-/-- What one step of the linker does to the calls of `t`. -/
+/-- What the linker does to the calls of `t` between `m` and `out`. -/
 def StepAt (make : List Ins → List FwFunction → Prop) (t : CallTarget) (m out : FwModule) : Prop :=
   ∃ p, (p = [.call t] ∨ ∃ fs, make p fs ∧ (∀ f ∈ fs.head?, Rooted out.functions f) ∧
       Calls (fun n => ∃ f ∈ fs.head?, n = f.name) p) ∧
     ∀ (i : Nat) f, m.functions[i]? = some f → Cells f → ∃ g, out.functions[i]? = some g ∧
       ∀ (j : Nat) l, f.body[j]? = some (.block l [.call t]) → g.body[j]? = some (.block l p)
+
+/-- The steps `xs`, in front of `ss`, run as one batch. The linker runs a batch
+on a probe and then puts the result into the real functions. Only the step for
+the caches and the tail calls end a batch. -/
+structure Batch (xs ss : List ResidentLinker.Step) : Prop where
+  light : ∀ s ∈ xs, s ≠ .cacheSets ∧ isTailCallStep s = false
+  closed : ∀ s ∈ ss.head?, s = .cacheSets ∨ isTailCallStep s = true
 
 abbrev StepInv := FwModule → List ResidentLinker.Step → FwModule → Prop
 
@@ -214,9 +222,11 @@ structure HelperInstalled (owns : CallTarget → Prop) (make : Make) where
     Linker.Front (Linker.artifactFrontPolicy art entries) p s →
     Names (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s ∧
       Real (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s
-  step : ∀ source t, owns t → ∀ s, s ≠ .cacheSets → isTailCallStep s = false →
-    ∀ {ss m out}, Names source (s :: ss) m → applyStep false s m = .ok out →
-      StepAt (make source t) t m out
+  /-- It is about a batch, not about a step: a number helper takes two steps, and
+  the code between them is not final. If each step makes final code,
+  `HelperInstalled.of_steps` applies. -/
+  batch : ∀ source t, owns t → ∀ {xs ss m out}, Batch xs ss → Names source (xs ++ ss) m →
+    applySteps false xs m = .ok out → StepAt (make source t) t m out
   /-- With the helper itself, the functions behind it are there at the end. The
   theorem tracks the helper itself. -/
   finish : ∀ source t p fs x, owns t → make source t p fs → Real source [] x →
@@ -363,6 +373,11 @@ structure HelperEntry (prims : Primitives) (host : Spec.Module → TargetOracle)
   make : Make
   /-- Scratch locals of inline code. -/
   scratch : CallTarget → List FVarId
+  /-- A call site reserves them, so the linker refuses a caller that has one of
+  the names. This gives the last premise of `Operates`. -/
+  reserved : ∀ {t v}, v ∈ scratch t → ∀ (art : BinaryArtifact) entries,
+    ∃ s ∈ (Linker.artifactFrontPolicy art entries).steps, ∃ r ∈ callSiteRewritesForStep s,
+      r.target = t ∧ v ∈ r.locals.map (·.1)
   /-- A primitive is private and is not `panicCore`. The names of the linker are flat. -/
   names : ∀ {m n}, covers m (.declaration n) → ¬ Binary.ExternalNames.Flat n
   ordinary : ∀ {m n d attr}, covers m (.declaration n) → m.program.findDecl? n = some d →
@@ -411,10 +426,10 @@ def HelperInstalled.union {A B : CallTarget → Prop} {make make' : Make}
     have a := x.start ok install front
     have b := y.start ok install front
     ⟨⟨a.1, b.1⟩, ⟨a.2, b.2⟩⟩
-  step source t own s nc light {ss m out} ready run := by
+  batch source t own {xs ss m out} whole ready run := by
     rcases own with own | own
-    · exact (x.step source t own s nc light ready.1 run).imp fun _ _ made => .inl ⟨own, made⟩
-    · exact (y.step source t own s nc light ready.2 run).imp fun _ _ made => .inr ⟨own, made⟩
+    · exact (x.batch source t own whole ready.1 run).imp fun _ _ made => .inl ⟨own, made⟩
+    · exact (y.batch source t own whole ready.2 run).imp fun _ _ made => .inr ⟨own, made⟩
   finish source t p fs z _ made ready there := by
     rcases made with ⟨own, made⟩ | ⟨own, made⟩
     · exact x.finish source t p fs z own made ready.1 there
@@ -428,6 +443,10 @@ noncomputable def HelperEntry.union {prims : Primitives} {host : Spec.Module →
   owned h := h.imp x.owned y.owned
   make := Make.either x.owns y.owns x.make y.make
   scratch t := if x.owns t then x.scratch t else y.scratch t
+  reserved {t v} mem := by
+    split at mem
+    · exact x.reserved mem
+    · exact y.reserved mem
   names h := h.elim x.names y.names
   ordinary h := h.elim x.ordinary y.ordinary
   free h := h.elim (fun h => x.free h.2) (fun h => y.free h.2)
@@ -461,6 +480,7 @@ def HelperEntry.empty (prims : Primitives) (host : Spec.Module → TargetOracle)
   owned h := h
   make _ _ _ _ := False
   scratch _ := []
+  reserved mem := (List.not_mem_nil mem).elim
   names h := h.elim
   ordinary h := h.elim
   free h := h.elim
@@ -472,7 +492,7 @@ def HelperEntry.empty (prims : Primitives) (host : Spec.Module → TargetOracle)
     names := fun _ => .any
     real := fun _ => .any
     start := fun _ _ _ => ⟨trivial, trivial⟩
-    step := fun _ _ h => h.elim
+    batch := fun _ _ h => h.elim
     finish := fun _ _ _ _ _ h => h.elim }
   operates := by intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h; exact h.elim
 

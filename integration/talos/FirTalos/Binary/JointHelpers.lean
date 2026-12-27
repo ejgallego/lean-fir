@@ -5,6 +5,7 @@ import FirTalos.Binary.JointTable
 /-!
 # Existing proofs as parts of an entry
 
+* `HelperInstalled.of_steps`: a family whose code comes in one step.
 * `StepAt.of_installs`: placement of a helper that calls nothing.
 * `StepAt.of_does`, `HelperInstalled.of_known`: placement of runtime operations.
 * `HelperStore.scalar`, `retarget`: a `ScalarHelperOperation`, proved for the target of
@@ -27,9 +28,67 @@ open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContr
 open FirTalos.Resident.Reuse Fir.Wasm.Emit Headroom
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.BinaryNames (prepare)
-open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
+open private applyStep applySteps isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 
 
+/-- If each step makes final code, so does a batch. Later steps leave this code
+alone, because it calls helpers only. -/
+theorem StepAt.steps {I : List ResidentLinker.Step → FwModule → Prop} (inv : PlanInvariant I)
+    {make : List Ins → List FwFunction → Prop} {t : CallTarget}
+    (step : ∀ s, s ≠ .cacheSets → isTailCallStep s = false → ∀ {ss m out}, I (s :: ss) m →
+      applyStep false s m = .ok out → StepAt make t m out) (rest : List ResidentLinker.Step) :
+    ∀ (xs : List ResidentLinker.Step), (∀ s ∈ xs, s ≠ .cacheSets ∧ isTailCallStep s = false) →
+      ∀ {m out}, I (xs ++ rest) m → applySteps false xs m = .ok out → StepAt make t m out
+  | [], _, m, out, _, ok => by
+    rw [applySteps] at ok; cases ok
+    exact ⟨_, .inl rfl, fun i f at_ _ => ⟨f, at_, fun _ _ h => h⟩⟩
+  | s :: xs, all, m, out, ready, ok => by
+    rw [applySteps] at ok
+    obtain ⟨a, first, ok⟩ := Linker.bind_ok ok
+    obtain ⟨nc, light⟩ := all s (by simp)
+    have one := step_track (W := fun _ => False) light (fun _ h => h.elim) m a first
+    have more := steps_track (W := fun _ => False) xs
+      (fun s mem => ⟨(all s (List.mem_cons_of_mem _ mem)).2, fun _ h => h.elim⟩) a out ok
+    obtain ⟨p, kind, rows⟩ := step s nc light ready first
+    rcases kind with rfl | ⟨fs, made, root, calls⟩
+    · obtain ⟨q, last, rows'⟩ := StepAt.steps inv step rest xs
+        (fun s mem => all s (List.mem_cons_of_mem _ mem)) (inv.step light ready first) ok
+      refine ⟨q, last, fun i f at_ cells => ?_⟩
+      obtain ⟨g, there, blocks⟩ := rows i f at_ cells
+      obtain ⟨g', there', link⟩ := one i f at_
+      cases there.symm.trans there'
+      obtain ⟨h, there, blocks'⟩ := rows' i g there (link.cells cells).cells
+      exact ⟨h, there, fun j l block => blocks' j l (blocks j l block)⟩
+    · refine ⟨p, .inr ⟨fs, made, fun f mem => (root f mem).next more.stay more.names, calls⟩, fun i f at_ cells => ?_⟩
+      obtain ⟨g, there, blocks⟩ := rows i f at_ cells
+      obtain ⟨g', there', link⟩ := one i f at_
+      cases there.symm.trans there'
+      obtain ⟨h, there, link'⟩ := more i g there
+      exact ⟨h, there, fun j l block => (link'.cells (link.cells cells).cells).stays j l _ (blocks j l block)
+        (calls.imp (fun _ ⟨f, mem, eq⟩ => by rw [eq]; exact (root f mem).helper) _)⟩
+
+/-- The linker part of a family whose code comes in one step. -/
+def HelperInstalled.of_steps {owns : CallTarget → Prop} {make : Make} (Names Real : StepInv)
+    (names : ∀ source, PlanInvariant (Names source)) (real : ∀ source, RunInvariant (Real source))
+    (start : ∀ {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+      {p s : FwModule} {d : ResidentPanicReport.Descriptor},
+      compileBinaryArtifact program entries = .ok art →
+      ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d) →
+      Linker.Front (Linker.artifactFrontPolicy art entries) p s →
+      Names (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s ∧
+        Real (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s)
+    (step : ∀ source t, owns t → ∀ s, s ≠ .cacheSets → isTailCallStep s = false →
+      ∀ {ss m out}, Names source (s :: ss) m → applyStep false s m = .ok out → StepAt (make source t) t m out)
+    (finish : ∀ source t p fs x, owns t → make source t p fs → Real source [] x →
+      (∀ f ∈ fs.head?, Has x.functions [f]) → Has x.functions fs) : HelperInstalled owns make where
+  Names := Names
+  Real := Real
+  names := names
+  real := real
+  start := start
+  batch source t own {xs ss _ _} whole ready run :=
+    StepAt.steps (names source) (step source t own) ss xs whole.light ready run
+  finish := finish
 
 /-- The placement of a family whose helpers call nothing. -/
 theorem StepAt.of_installs {F : Name → FwFunction → Prop} {n : Name} {s : ResidentLinker.Step}
@@ -68,24 +127,21 @@ def HelperInstalled.of_known {G : FwModule → Maker} {D : RuntimeOp → Prop} {
     (some_ : ∀ source, ∃ fs, behind source fs)
     (finish : ∀ source fs x, behind source fs → I source [] x → Has x.functions fs) :
     HelperInstalled (fun t => ∃ op, t = .runtime op ∧ D op)
-      (fun source t p fs => ∃ op f gs, t = .runtime op ∧ G source op p f ∧ behind source gs ∧ fs = f :: gs) where
-  Names := I
-  Real := I
-  names := inv
-  real source := (inv source).run
-  start ok install front := ⟨start ok install front, start ok install front⟩
-  step := by
+      (fun source t p fs => ∃ op f gs, t = .runtime op ∧ G source op p f ∧ behind source gs ∧ fs = f :: gs) :=
+  .of_steps I I inv (fun source => (inv source).run)
+  (start := fun ok install front => ⟨start ok install front, start ok install front⟩)
+  (step := by
     rintro source _ ⟨op, rfl, d⟩ s nc light ss m out ready run
     obtain ⟨p, kind, rows⟩ := known source s nc light op d m ready out run
     refine ⟨p, kind.imp id ?_, rows⟩
     rintro ⟨f, made, root, calls⟩
     obtain ⟨gs, b⟩ := some_ source
-    exact ⟨f :: gs, ⟨op, f, gs, rfl, made, b, rfl⟩, by simpa using root, by simpa using calls⟩
-  finish := by
+    exact ⟨f :: gs, ⟨op, f, gs, rfl, made, b, rfl⟩, by simpa using root, by simpa using calls⟩)
+  (finish := by
     rintro source t p fs x _ ⟨op, f, gs, _, _, b, rfl⟩ ready there u mem
     rcases List.mem_cons.mp mem with rfl | mem
     · exact there u rfl u (List.mem_singleton.mpr rfl)
-    · exact finish source gs x b ready u mem
+    · exact finish source gs x b ready u mem)
 
 /-- What the existing scalar operations ask of the stores. -/
 theorem HelperStore.scalar {V : Type} {tgt : TargetOracle} {n : Wasm.Module} {start g : Nat}
@@ -325,6 +381,7 @@ def HelperEntry.plain {prims : Primitives} {host : Spec.Module → TargetOracle}
   owned := fun ⟨n, eq, h⟩ => ⟨n, eq, own h⟩
   make _ t p fs := ∃ n f, t = .declaration n ∧ Own n ∧ F n f ∧ p = [.call (.declaration f.name)] ∧ fs = [f]
   scratch _ := []
+  reserved mem := (List.not_mem_nil mem).elim
   names := by rintro m n ⟨_, eq, h⟩; cases eq; exact names (own h)
   ordinary := by rintro m n d attr ⟨_, eq, h⟩; cases eq; exact ordinary h
   free := by
@@ -337,19 +394,15 @@ def HelperEntry.plain {prims : Primitives} {host : Spec.Module → TargetOracle}
   served := {
     total := by rintro m entry tables q h s am w p ⟨_, eq, t⟩; cases eq; exact served.total w p t
     related := by rintro m entry tables q h h' s am args w v p ⟨_, eq, t⟩; cases eq; exact served.related p t }
-  installed := {
-    Names := fun _ _ _ => True
-    Real := fun _ _ _ => True
-    names := fun _ => .any
-    real := fun _ => .any
-    start := fun _ _ _ => ⟨trivial, trivial⟩
-    step := by
+  installed := .of_steps (fun _ _ _ => True) (fun _ _ _ => True) (fun _ => .any) (fun _ => .any)
+    (start := fun _ _ _ => ⟨trivial, trivial⟩)
+    (step := by
       rintro source _ ⟨n, rfl, h⟩ s nc light ss m out _ run
       exact (StepAt.of_installs (installs n h s nc light) run).imp
-        fun p fs ⟨f, made, call, eq⟩ => ⟨n, f, rfl, h, made, call, eq⟩
-    finish := by
+        fun p fs ⟨f, made, call, eq⟩ => ⟨n, f, rfl, h, made, call, eq⟩)
+    (finish := by
       rintro source t p fs x _ ⟨n, g, _, _, _, _, rfl⟩ _ there
-      exact there g rfl }
+      exact there g rfl)
   operates := by
     intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
       covered fs made moved _ n T start tables j q hit V R view full cut ends env' store mode
