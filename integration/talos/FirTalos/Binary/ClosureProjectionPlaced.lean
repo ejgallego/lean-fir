@@ -41,15 +41,31 @@ def ClosureProjs : Maker := fun op p f =>
       index result recycle = .ok f ∧
     p = [.call (.declaration f.name)]
 
-/-- Closure projection code with an additional fact about the physical globals
-used for the active closure and remaining-capture count. -/
-def ClosureProjsAt (P : Nat → Nat → Prop) : Maker := fun op p f =>
+/-- Closure projection code with facts about the physical application globals
+and whether the installed allocator recycle helper is available. -/
+def ClosureProjsWith (P : Nat → Nat → Bool → Prop) : Maker := fun op p f =>
   ∃ fn arity fixed index result objGlobal remGlobal recycle,
     op = .closureProj fn arity fixed index result ∧
     closureProjectionFunction (ClosureApplicationGlobals.mk objGlobal remGlobal) true
       index result recycle = .ok f ∧
-    P objGlobal remGlobal ∧
+    P objGlobal remGlobal recycle ∧
     p = [.call (.declaration f.name)]
+
+/-- Compatibility predicate for clients that only track the two globals. -/
+def ClosureProjsAt (P : Nat → Nat → Prop) : Maker :=
+  ClosureProjsWith (fun objGlobal remGlobal _ => P objGlobal remGlobal)
+
+theorem closureProjsWith_forget {P : Nat → Nat → Bool → Prop} {op : RuntimeOp}
+    {p : List Instruction} {f : Function} (h : ClosureProjsWith P op p f) :
+    ClosureProjs op p f := by
+  obtain ⟨fn, arity, fixed, index, result, obj, rem, recycle, eq, emit, _, code⟩ := h
+  exact ⟨fn, arity, fixed, index, result, obj, rem, recycle, eq, emit, code⟩
+
+theorem closureProjsWith_calls {P : Nat → Nat → Bool → Prop} {op : RuntimeOp}
+    {p : List Instruction} {f : Function} (h : ClosureProjsWith P op p f) :
+    p = [.call (.declaration f.name)] := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, code⟩ := h
+  exact code
 
 theorem isClosureProj_iff {op : RuntimeOp} :
     IsClosureProj op ↔
@@ -295,11 +311,12 @@ private theorem closureProj_puts_at {G : Maker} {op : RuntimeOp}
   obtain ⟨g, there, _, placed⟩ := blocks i f at_ cells
   exact ⟨g, there, placed⟩
 
-theorem closureProj_does_at {P : Nat → Nat → Prop} {op : RuntimeOp}
+theorem closureProj_does_with {P : Nat → Nat → Bool → Prop} {op : RuntimeOp}
     (hOp : IsClosureProj op) (m : Fir.Wasm.Module)
     (slots : P (m.cacheGlobalCount + m.globals.size)
-      (m.cacheGlobalCount + m.globals.size + 1)) :
-    DoesAt (ClosureProjsAt P) op .closureProjections m := by
+      (m.cacheGlobalCount + m.globals.size + 1)
+      (m.functions.any (·.name == releasedBlockRecyclerName))) :
+    DoesAt (ClosureProjsWith P) op .closureProjections m := by
   obtain ⟨fn, arity, fixed, index, result, rfl, _⟩ := isClosureProj_iff.mp hOp
   apply closureProj_puts_at
   unfold applyStep
@@ -316,7 +333,7 @@ theorem closureProj_does_at {P : Nat → Nat → Prop} {op : RuntimeOp}
   post
   rename_i _ bs hBs _ resultMod hUnch
   rw [← hFnsEq]
-  refine runtime_batch_puts_rooted (G := ClosureProjsAt P)
+  refine runtime_batch_puts_rooted (G := ClosureProjsWith P)
     (op := .closureProj fn arity fixed index result) bs pair.1 (fun b hb hbOp => ?_) resultMod hUnch
   · obtain ⟨op', hMemOp, hMkB⟩ := array_mapM_mem_exists hBs b hb
     cases hN : closureProjectionName? op' with
@@ -348,7 +365,8 @@ theorem closureProj_does_at {P : Nat → Nat → Prop} {op : RuntimeOp}
         have hAnyApp : m.runtimeOperations.any isClosureApplicationOperation = true :=
           Array.any_eq_true'.mpr ⟨.closureProj fn arity fixed index result, hMemRuntime, rfl⟩
         have hSlots : P (ClosureApplicationGlobals.object pair.2)
-            (ClosureApplicationGlobals.remaining pair.2) := by
+            (ClosureApplicationGlobals.remaining pair.2)
+            (pair.1.functions.any (·.name == releasedBlockRecyclerName)) := by
           have hHasApp : hasApp := hAnyApp
           simp only [pair]
           rw [ite_eq_left hHasApp]
@@ -365,6 +383,13 @@ theorem closureProj_does_at {P : Nat → Nat → Prop} {op : RuntimeOp}
         obtain ⟨g, hGMem, hGName⟩ := Array.any_eq_true'.mp hAny
         obtain ⟨h, hHMem, hHName⟩ := hNames g hGMem
         exact ⟨h, hHMem, hHName.trans (beq_iff_eq.mp hGName)⟩
+
+theorem closureProj_does_at {P : Nat → Nat → Prop} {op : RuntimeOp}
+    (hOp : IsClosureProj op) (m : Fir.Wasm.Module)
+    (slots : P (m.cacheGlobalCount + m.globals.size)
+      (m.cacheGlobalCount + m.globals.size + 1)) :
+    DoesAt (ClosureProjsAt P) op .closureProjections m := by
+  exact closureProj_does_with (P := fun obj rem _ => P obj rem) hOp m slots
 
 theorem closureProj_does {op : RuntimeOp} (hOp : IsClosureProj op) :
     Does ClosureProjs op .closureProjections := by

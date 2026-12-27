@@ -43,7 +43,7 @@ theorem closurePairMake_free {source : FwModule} {t : CallTarget} {p : List Ins}
 theorem closurePairMake_falls {source : FwModule} {t : CallTarget} {p : List Ins} {fs : List FwFunction}
     (made : closurePairMake source t p fs) : Linker.Falls p ∧ p ≠ [] := by
   obtain ⟨op, f, gs, key, made, empty, eq⟩ := made
-  exact closureMake_falls ⟨op, f, gs, key, Or.imp closureProjsAt_forget id made, empty, eq⟩
+  exact closureMake_falls ⟨op, f, gs, key, Or.imp closureProjsWith_forget id made, empty, eq⟩
 
 /-- The `cells` field of the joint entry uses the table's own renaming
 and frontier, for either a matcher or a projection import. -/

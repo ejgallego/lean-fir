@@ -103,7 +103,7 @@ theorem closurePair_projection_operation
   rw [name] at made
   obtain ⟨op, f, _, eq, made, rfl, rfl⟩ := made
   cases eq
-  obtain ⟨i, recycle, f', wf, rfl, emit, adapt, found⟩ :=
+  obtain ⟨i, f', wf, rfl, emit, adapt, found⟩ :=
     closureProj_cache_hit site.bytes site.placed.floor site.frontier made
       (there f (List.mem_singleton_self _)) target hit
   intro T State mode

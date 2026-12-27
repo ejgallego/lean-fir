@@ -100,6 +100,43 @@ theorem closureProj_hit_at
   exact ⟨i, recycle, { f with body := Linker.regl ρ f.body }, g,
     rfl, hEmitRemapped, hAdaptF', hRow⟩
 
+/-- A closure projection whose maker records both installation slots and the
+recycler choice adapts to a helper emitted with recycling enabled. -/
+theorem closureProj_hit_with_at
+    {art : BinaryArtifact} {before : Fir.Wasm.Module}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {c : Linker.Code} {ρ : Nat → Nat}
+    {fn : Name} {arity fixed index j k : Nat} {result : AbiKind} {q : Wasm.Program}
+    (d : Decoded art.linked art.bytes rows decoded)
+    {obj rem : Nat} {P : Nat → Nat → Bool → Prop} {D : RuntimeOp → Prop}
+    (resolved : Resolved (ClosureProjsWith P) D art.linked c ρ)
+    (slots : ∀ {a r recycle}, P a r recycle → a = obj ∧ r = rem ∧ recycle = true)
+    (hSupp : D (.closureProj fn arity fixed index result))
+    (target : FirTalos.callIndex? before
+      (.runtime (.closureProj fn arity fixed index result)) = some k)
+    (hit : (Linker.table before art.linked c ρ).code j k q) :
+    ∃ i f' g,
+      q = [.call i] ∧
+      closureProjectionFunction (ClosureApplicationGlobals.mk (ρ obj) (ρ rem)) true
+        index result true = .ok f' ∧
+      FirTalos.function art.linked f' = .ok g ∧
+      (translated art.linked rows).funcs[i]? = some g := by
+  obtain ⟨i, f, h, rfl, made, hAt, hMoved⟩ :=
+    operation_hit (decoded_rows d) d.closed resolved hSupp
+      (fun _ _ h => closureProjsWith_calls h) target hit
+  obtain ⟨_, _, _, _, _, objGlobal, remGlobal, recycle, hOpEq, hEmit, hSlots, _⟩ := made
+  cases hOpEq
+  obtain ⟨rfl, rfl, rfl⟩ := slots hSlots
+  have hEmitRemapped := closureProjectionFunction_regl_ok ρ hEmit
+  have hSame : Same { f with body := Linker.regl ρ f.body } h :=
+    ⟨hMoved.name, hMoved.params, hMoved.results, hMoved.locals, hMoved.body⟩
+  obtain ⟨g, hRow, hAdaptH⟩ := list_mapM_getElem? d.translated (Array.getElem?_toList.trans hAt)
+  have hAdaptF' : FirTalos.function art.linked { f with body := Linker.regl ρ f.body } = .ok g :=
+    function_of_same_terminal_nil d.valid (Array.mem_of_getElem? hAt) hSame hAdaptH
+      (closureProjectionFunction_terminal_nil hEmitRemapped)
+  exact ⟨i, { f with body := Linker.regl ρ f.body }, g,
+    rfl, hEmitRemapped, hAdaptF', hRow⟩
+
 /-- Lift a `Linker.table` hit for `.closureProj` to the adapted row that
 uses the same two global slots as the ownership helper. -/
 theorem closureProj_hit_adapted
