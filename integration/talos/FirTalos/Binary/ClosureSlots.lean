@@ -2,8 +2,8 @@ import FirTalos.Binary.FrontierSlots
 
 /-!
 The projection pass assigns the next two globals to the active object and
-the number of projections left. In a program without initializers the only
-earlier global is the allocator frontier. The invariant tracks this fact
+the number of projections left. The allocator frontier comes immediately after
+the cache slots and is the only earlier runtime global. The invariant tracks this fact
 through the policy suffix and the probes used by persistent plans.
 -/
 
@@ -24,19 +24,19 @@ private def SlotStage : List ResidentLinker.Step → Nat → Prop
   | .allocator :: ss, k => SlotStage ss 1 ∧ k = 0
   | s :: ss, k => SlotStage ss k ∧ s ≠ .closureMatches ∧ s ≠ .cacheSets
 
-def ClosureSlotReady (ss : List ResidentLinker.Step) (m : Fir.Wasm.Module) : Prop :=
-  m.initializers = #[] ∧ (.closureProjections ∈ ss → SlotStage ss m.globals.size)
+def ClosureSlotReadyAt (initializers : Array Lean.Name) (ss : List ResidentLinker.Step) (m : Fir.Wasm.Module) : Prop :=
+  m.initializers = initializers ∧ (.closureProjections ∈ ss → SlotStage ss m.globals.size)
 
-theorem ClosureSlotReady.empty {ss m} (h : ClosureSlotReady ss m) : m.initializers = #[] := h.1
+variable {initializers : Array Lean.Name}
 
-theorem ClosureSlotReady.here {ss m} (h : ClosureSlotReady (.closureProjections :: ss) m) :
-    m.cacheGlobalCount + m.globals.size = 1 := by
+theorem ClosureSlotReadyAt.here {ss m} (h : ClosureSlotReadyAt initializers (.closureProjections :: ss) m) :
+    m.cacheGlobalCount + m.globals.size = 2 * initializers.size + 1 := by
   have hh := h.2 (List.mem_cons_self ..)
   rw [SlotStage] at hh
   simp [Fir.Wasm.Module.cacheGlobalCount, h.1, hh.1]
 
-private theorem slot_step {s ss m out} (h : ClosureSlotReady (s :: ss) m)
-    (ok : applyStep false s m = .ok out) : ClosureSlotReady ss out := by
+private theorem slot_step {s ss m out} (h : ClosureSlotReadyAt initializers (s :: ss) m)
+    (ok : applyStep false s m = .ok out) : ClosureSlotReadyAt initializers ss out := by
   have data := step_preserves_data_and_init s m out ok
   refine ⟨data.2.1.trans h.1, fun mem => ?_⟩
   have before := h.2 (List.mem_cons_of_mem _ mem)
@@ -55,8 +55,8 @@ private theorem slot_step {s ss m out} (h : ClosureSlotReady (s :: ss) m)
   exact good.1
 
 private theorem slot_steps (xs ss : List ResidentLinker.Step) {m out : Fir.Wasm.Module}
-    (h : ClosureSlotReady (xs ++ ss) m) (ok : applySteps false xs m = .ok out) :
-    ClosureSlotReady ss out := by
+    (h : ClosureSlotReadyAt initializers (xs ++ ss) m) (ok : applySteps false xs m = .ok out) :
+    ClosureSlotReadyAt initializers ss out := by
   induction xs generalizing m with
   | nil => cases ok; exact h
   | cons s xs ih =>
@@ -64,7 +64,8 @@ private theorem slot_steps (xs ss : List ResidentLinker.Step) {m out : Fir.Wasm.
     obtain ⟨_, step, rest⟩ := bind_ok ok
     exact ih (slot_step h step) rest
 
-theorem closureSlotReady_invariant : PlanInvariant ClosureSlotReady where
+theorem closureSlotReadyAt_invariant (initializers : Array Lean.Name) :
+    PlanInvariant (ClosureSlotReadyAt initializers) where
   probe h := ⟨h.1, h.2⟩
   step _ h ok := slot_step h ok
   tails := by
@@ -82,9 +83,9 @@ theorem closureSlotReady_invariant : PlanInvariant ClosureSlotReady where
     · rw [r.rest.2.2.2.2]
       exact (slot_steps xs.toList ss (m := probeModule m) ⟨h.1, h.2⟩ r.steps).2
 
-theorem closureSlotReady_start {m : Fir.Wasm.Module} (src : Fir.Wasm.Module)
-    (hi : m.initializers = #[]) (hg : m.globals = #[]) :
-    ClosureSlotReady (ResidentLinker.availableCommonSteps src ++
+theorem closureSlotReadyAt_start {m : Fir.Wasm.Module} (src : Fir.Wasm.Module)
+    (hi : m.initializers = initializers) (hg : m.globals = #[]) :
+    ClosureSlotReadyAt initializers (ResidentLinker.availableCommonSteps src ++
       ResidentLinker.closedApplicationFamilySteps).toList m := by
   obtain ⟨xs, pre, steps⟩ := availableClosedApp_split src
   rw [steps]

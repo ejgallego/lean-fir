@@ -694,8 +694,12 @@ private theorem installFunctions_init_globals {config : ResidentPanicReport.Conf
     obtain ⟨f, hf, hFrag⟩ := has_fragment_of_collectRuntimeOps hOpUsed
     exact collectRuntimeOps_indexed (hFns f hf) hFrag (List.mem_singleton_self _)
 
-private theorem specializeCheckedDecrementInstructions_preserves_closureMatch
-    (locals : Fir.Wasm.LocalKinds) {op : RuntimeOp} (hIs : isClosureMatch op = true) :
+private theorem match_is_application {op : RuntimeOp} (h : isClosureMatch op = true) :
+    isClosureApplicationOperation op = true := by
+  cases op <;> simp [isClosureMatch, isClosureApplicationOperation] at h ⊢
+
+private theorem specializeCheckedDecrementInstructions_preserves_application
+    (locals : Fir.Wasm.LocalKinds) {op : RuntimeOp} (hIs : isClosureApplicationOperation op = true) :
     ∀ (xs : List Fir.Wasm.Instruction),
       Fragment [.call (.runtime op)] xs →
       Fragment [.call (.runtime op)] (specializeCheckedDecrementInstructions locals xs) := by
@@ -1059,16 +1063,16 @@ private theorem array_mapM_mem {ε α β : Type} {f : α → Except ε β}
   obtain ⟨x, hx, hfx⟩ := hL hList y (Array.mem_toList_iff.mpr hy)
   exact ⟨x, Array.mem_toList_iff.mp hx, hfx⟩
 
-private theorem preMatch_step_preserves_closureMatch
+private theorem preProjection_step_preserves_application
     {s : ResidentLinker.Step}
     (hS : s = .getTag ∨ s = .isShared ∨ s = .getObjTagNatAvailable ∨
-          s = .readProjections ∨ s = .allocator ∨ s = .closureProjections)
-    {m out : Fir.Wasm.Module} {op : RuntimeOp} (hIs : isClosureMatch op = true)
+          s = .readProjections ∨ s = .allocator)
+    {m out : Fir.Wasm.Module} {op : RuntimeOp} (hIs : isClosureApplicationOperation op = true)
     (hOpMem : op ∈ m.runtimeOperations)
     (hFrag : ∃ f ∈ m.functions, Fragment [.call (.runtime op)] f.body)
     (ok : applyStep false s m = .ok out) :
     op ∈ out.runtimeOperations ∧ ∃ f ∈ out.functions, Fragment [.call (.runtime op)] f.body := by
-  rcases hS with rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hS with rfl | rfl | rfl | rfl | rfl
   · -- `.getTag`
     unfold applyStep at ok
     replace ok := transform_ok ok
@@ -1082,8 +1086,8 @@ private theorem preMatch_step_preserves_closureMatch
         ResidentRuntime.getTagFunction _ = Except.ok out›
     have hNeGT : op ≠ .getTag := by intro h; rw [h] at hIs; cases hIs
     have hNone : ResidentRuntime.callSiteRewrites.find? (·.target == .runtime op) = none := by
-      cases op <;> simp [isClosureMatch] at hIs
-      simp [ResidentRuntime.callSiteRewrites, getTagCallSiteRewrite]
+      cases op <;> simp [isClosureApplicationOperation] at hIs
+      all_goals simp [ResidentRuntime.callSiteRewrites, getTagCallSiteRewrite]
     obtain ⟨f, hf, hF⟩ := hFrag
     have hInFns : ∀ {fns : Array Fir.Wasm.Function},
         ResidentCallSite.rewriteModuleFunctions ResidentRuntime.callSiteRewrites m = .ok fns →
@@ -1148,7 +1152,7 @@ private theorem preMatch_step_preserves_closureMatch
     rw [hOpEq] at hEq
     rw [hEq] at hSupp
     unfold ResidentRuntime.supportsReadProjection at hSupp
-    cases op <;> simp [isClosureMatch, ResidentRuntime.readProjectionName?] at hIs hSupp
+    cases op <;> simp [isClosureApplicationOperation, ResidentRuntime.readProjectionName?] at hIs hSupp
   · -- `.allocator`
     unfold applyStep at ok
     replace ok := transform_ok ok
@@ -1158,6 +1162,13 @@ private theorem preMatch_step_preserves_closureMatch
       cases ok
       obtain ⟨f, hf, hF⟩ := hFrag
       exact ⟨hOpMem, f, Array.mem_append.mpr (.inl hf), hF⟩
+
+private theorem projection_step_preserves_match
+    {m out : Fir.Wasm.Module} {op : RuntimeOp} (hIs : isClosureMatch op = true)
+    (hOpMem : op ∈ m.runtimeOperations)
+    (hFrag : ∃ f ∈ m.functions, Fragment [.call (.runtime op)] f.body)
+    (ok : applyStep false .closureProjections m = .ok out) :
+    op ∈ out.runtimeOperations ∧ ∃ f ∈ out.functions, Fragment [.call (.runtime op)] f.body := by
   · -- `.closureProjections`
     unfold applyStep at ok
     replace ok := transform_ok ok
@@ -1634,6 +1645,54 @@ private theorem availableClosedApp_split (m : Fir.Wasm.Module) :
   · refine ⟨[.getTag, .isShared, .getObjTagNatAvailable, .readProjections], by simp, ?_⟩
     simp [midPreCacheSteps, postCacheSteps]
 
+/-- The persistent plan installs both closure helpers before cache setters.
+The second plan cannot move the globals that the first plan installed. -/
+private theorem closure_plans {preAlloc : List ResidentLinker.Step} {s x : Fir.Wasm.Module}
+    (hPreAllocMem : ∀ t ∈ preAlloc, t = .getTag ∨ t = .isShared ∨
+      t = .getObjTagNatAvailable ∨ t = .readProjections)
+    (hPlanned : applyStepsPlanned s.functions.size
+      ((preAlloc ++ [.allocator, .closureProjections, .closureMatches] ++ midPreCacheSteps) ++
+        (.cacheSets :: (postCacheSteps ++ [.directSelfTailCallsAvailable]))) #[] s = .ok x) :
+    ∃ m1 m2 m3,
+      applyPersistentPlan (preAlloc ++ [ResidentLinker.Step.allocator, .closureProjections, .closureMatches] ++
+        midPreCacheSteps).toArray s = .ok m1 ∧
+      applyStep false .cacheSets m1 = .ok m2 ∧
+      applyPersistentPlan postCacheSteps.toArray m2 = .ok m3 ∧
+      x = helperTailCalls s.functions.size m3 := by
+  have hPreNonMat : ∀ st ∈ preAlloc ++ [.allocator, .closureProjections, .closureMatches] ++ midPreCacheSteps,
+      requiresMaterializedBodies st = false ∧ isTailCallStep st = false := by
+    intro st hst
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hst
+    rcases hst with (h1 | rfl | rfl | rfl) | h2
+    · rcases hPreAllocMem st h1 with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+    · simp only [midPreCacheSteps, List.mem_cons, List.not_mem_nil, or_false] at h2
+      rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+  have hPostNonMat : ∀ st ∈ postCacheSteps,
+      requiresMaterializedBodies st = false ∧ isTailCallStep st = false := by
+    intro st hst
+    simp only [postCacheSteps, List.mem_cons, List.not_mem_nil, or_false] at hst
+    rcases hst with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+  rw [applyStepsPlanned_append_nonMat _ _ hPreNonMat] at hPlanned
+  simp only [Array.empty_append] at hPlanned
+  rw [applyStepsPlanned] at hPlanned
+  simp only [requiresMaterializedBodies, isTailCallStep, Bool.false_eq_true, ↓reduceIte] at hPlanned
+  obtain ⟨m1, hPlan1, hPlanned⟩ := boundOk hPlanned
+  obtain ⟨m2, hCacheStep, hPlanned⟩ := boundOk hPlanned
+  rw [applyStepsPlanned_append_nonMat _ _ hPostNonMat] at hPlanned
+  simp only [Array.empty_append] at hPlanned
+  rw [applyStepsPlanned] at hPlanned
+  simp only [isTailCallStep, ↓reduceIte] at hPlanned
+  obtain ⟨m3, hPlan3, hPlanned⟩ := boundOk hPlanned
+  rw [applyStepsPlanned] at hPlanned
+  have hXEq : x = helperTailCalls s.functions.size m3 := by
+    unfold applyPersistentPlan at hPlanned
+    simp [pure, Except.pure] at hPlanned; exact hPlanned.symm
+  exact ⟨m1, m2, m3, hPlan1, hCacheStep, hPlan3, hXEq⟩
+
 private theorem applySteps_append_ok {xs ys : List ResidentLinker.Step} {m out : Fir.Wasm.Module}
     (ok : applySteps false (xs ++ ys) m = .ok out) :
     ∃ mid, applySteps false xs m = .ok mid ∧ applySteps false ys mid = .ok out := by
@@ -1655,12 +1714,32 @@ private theorem applySteps_stay {steps : List ResidentLinker.Step} {m out : Fir.
       obtain ⟨mid, h1, h2⟩ := boundOk ok
       exact (FirTalos.Binary.HelperStays.step s m mid h1).trans (ih h2)
 
+private theorem probe_runtime_fragment {s : Fir.Wasm.Module} {op : RuntimeOp}
+    (hOpS : op ∈ s.runtimeOperations) :
+    ∃ f ∈ (probeModule s).functions, Fragment [.call (.runtime op)] f.body := by
+  refine ⟨_, Array.mem_push_self, ?_⟩
+  obtain ⟨idx, hLt, hEq⟩ := Array.mem_iff_getElem.mp hOpS
+  have hTargetMem : (CallTarget.runtime op, idx) ∈
+      (s.runtimeOperations.map CallTarget.runtime ++
+        ((s.imports.filterMap (·.declaration?)).filter fun name => !s.functions.any (·.name == name)).map CallTarget.declaration).toList.zipIdx := by
+    rw [List.mem_iff_getElem]
+    refine ⟨idx, by simp; omega, ?_⟩
+    simp only [List.getElem_zipIdx, Array.toList_append, Array.toList_map,
+      List.getElem_append_left (by simp [hLt] : idx < (s.runtimeOperations.toList.map CallTarget.runtime).length),
+      List.getElem_map, Array.getElem_toList, hEq, Nat.zero_add]
+  have hBlkMem : Fir.Wasm.Instruction.block (rewriteProbeLabel idx) [.call (.runtime op)] ∈
+      ((s.runtimeOperations.map CallTarget.runtime ++
+        ((s.imports.filterMap (·.declaration?)).filter fun name => !s.functions.any (·.name == name)).map CallTarget.declaration).toList.zipIdx.map
+        fun (target, index) => Fir.Wasm.Instruction.block (rewriteProbeLabel index) [.call target]) :=
+    List.mem_map.mpr ⟨(.runtime op, idx), hTargetMem, rfl⟩
+  exact .block hBlkMem (.here [] [])
+
 private theorem applySteps_preAlloc {preAlloc : List ResidentLinker.Step}
     (hPre : ∀ s ∈ preAlloc, s = .getTag ∨ s = .isShared ∨ s = .getObjTagNatAvailable ∨ s = .readProjections)
     {m out : Fir.Wasm.Module}
     (ok : applySteps false preAlloc m = .ok out) :
     out.globals = m.globals ∧ out.initializers = m.initializers ∧
-    (∀ op, isClosureMatch op = true → op ∈ m.runtimeOperations →
+    (∀ op, isClosureApplicationOperation op = true → op ∈ m.runtimeOperations →
       (∃ f ∈ m.functions, Fragment [.call (.runtime op)] f.body) →
       op ∈ out.runtimeOperations ∧ ∃ f ∈ out.functions, Fragment [.call (.runtime op)] f.body) := by
   induction preAlloc generalizing m with
@@ -1676,14 +1755,14 @@ private theorem applySteps_preAlloc {preAlloc : List ResidentLinker.Step}
         apply hMeta.2.2 <;> (rcases hS with rfl | rfl | rfl | rfl <;> intro h <;> cases h)
       obtain ⟨hOutGlob, hOutInit, hOutCM⟩ := ih (fun x hx => hPre x (List.mem_cons_of_mem _ hx)) h2
       refine ⟨hOutGlob.trans hMidGlob, hOutInit.trans hMeta.2.1, fun op hIs hOpM hFragM => ?_⟩
-      have hS6 : s = .getTag ∨ s = .isShared ∨ s = .getObjTagNatAvailable ∨
-          s = .readProjections ∨ s = .allocator ∨ s = .closureProjections := by
+      have hS5 : s = .getTag ∨ s = .isShared ∨ s = .getObjTagNatAvailable ∨
+          s = .readProjections ∨ s = .allocator := by
         rcases hS with h | h | h | h
         · exact .inl h
         · exact .inr (.inl h)
         · exact .inr (.inr (.inl h))
         · exact .inr (.inr (.inr (.inl h)))
-      obtain ⟨hMidOp, hMidFrag⟩ := preMatch_step_preserves_closureMatch hS6 hIs hOpM hFragM h1
+      obtain ⟨hMidOp, hMidFrag⟩ := preProjection_step_preserves_application hS5 hIs hOpM hFragM h1
       exact hOutCM op hIs hMidOp hMidFrag
 
 private theorem pruneToExports_cacheFree_shape {m n : Fir.Wasm.Module} {exports : Array Name}
@@ -1955,23 +2034,6 @@ private theorem compileBinaryArtifact_cacheFree_core
         rcases ResidentLinker.sourceTailCalls_ok hTails with rfl | rfl <;> exact hPGlob
       -- Split `applyStepsPlanned` into pre-cache, `.cacheSets`, post-cache, and tail-calls!
       rw [hSplitSteps] at hPlanned
-      have hPreNonMat : ∀ st ∈ preAlloc ++ [.allocator, .closureProjections, .closureMatches] ++ midPreCacheSteps,
-          requiresMaterializedBodies st = false ∧ isTailCallStep st = false := by
-        intro st hst
-        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hst
-        rcases hst with (h1 | rfl | rfl | rfl) | h2
-        · rcases hPreAllocMem st h1 with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
-        · exact ⟨rfl, rfl⟩
-        · exact ⟨rfl, rfl⟩
-        · exact ⟨rfl, rfl⟩
-        · simp only [midPreCacheSteps, List.mem_cons, List.not_mem_nil, or_false] at h2
-          rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
-      have hPostNonMat : ∀ st ∈ postCacheSteps,
-          requiresMaterializedBodies st = false ∧ isTailCallStep st = false := by
-        intro st hst
-        simp only [postCacheSteps, List.mem_cons, List.not_mem_nil, or_false] at hst
-        rcases hst with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
       have hMidNoGlob : ∀ st ∈ midPreCacheSteps,
           st ≠ .allocator ∧ st ≠ .closureProjections ∧ st ≠ .closureMatches ∧ st ≠ .cacheSets := by
         intro st hst
@@ -1985,21 +2047,8 @@ private theorem compileBinaryArtifact_cacheFree_core
         rcases hst with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           (refine ⟨?_, ?_, ?_, ?_⟩ <;> (intro h; cases h))
-      rw [applyStepsPlanned_append_nonMat _ _ hPreNonMat] at hPlanned
-      simp only [Array.empty_append] at hPlanned
-      rw [applyStepsPlanned] at hPlanned
-      simp only [requiresMaterializedBodies, isTailCallStep, Bool.false_eq_true, ↓reduceIte] at hPlanned
-      obtain ⟨m1, hPlan1, hPlanned⟩ := boundOk hPlanned
-      obtain ⟨m2, hCacheStep, hPlanned⟩ := boundOk hPlanned
-      rw [applyStepsPlanned_append_nonMat _ _ hPostNonMat] at hPlanned
-      simp only [Array.empty_append] at hPlanned
-      rw [applyStepsPlanned] at hPlanned
-      simp only [isTailCallStep, ↓reduceIte] at hPlanned
-      obtain ⟨m3, hPlan3, hPlanned⟩ := boundOk hPlanned
-      rw [applyStepsPlanned] at hPlanned
-      have hXEq : x = helperTailCalls s.functions.size m3 := by
-        unfold applyPersistentPlan at hPlanned
-        simp [pure, Except.pure] at hPlanned; exact hPlanned.symm
+      obtain ⟨m1, m2, m3, hPlan1, hCacheStep, hPlan3, hXEq⟩ :=
+        closure_plans hPreAllocMem hPlanned
       -- Analyze Stage 1 (`hPlan1`: `preAlloc ++ [.allocator, .closureProjections, .closureMatches] ++ midPreCacheSteps`)
       rcases persistentPlan _ s m1 hPlan1 with ⟨hEmpty1, _⟩ | ⟨pl1, _, rPlan1⟩
       · simp at hEmpty1
@@ -2103,7 +2152,7 @@ private theorem compileBinaryArtifact_cacheFree_core
             f).body = f.body :=
           refineFunctionLocals_body _ f
         exact collectRuntimeOps_indexed (Array.mem_map.mpr ⟨_, hRefMem, rfl⟩)
-          (specializeCheckedDecrementInstructions_preserves_closureMatch _ hIs _ (hRefBody ▸ hFrag))
+          (specializeCheckedDecrementInstructions_preserves_application _ (match_is_application hIs) _ (hRefBody ▸ hFrag))
           (List.mem_singleton_self _)
       have hSCM : HasClosureMatchOp s := by
         obtain ⟨op, hMem, hIs⟩ := hPSpecCM
@@ -2111,27 +2160,10 @@ private theorem compileBinaryArtifact_cacheFree_core
         · exact ⟨op, hMem, hIs⟩
         · exact ⟨op, hMem, hIs⟩
       obtain ⟨opCM, hOpS, hIsCM⟩ := hSCM
-      -- Show `opCM ∈ (probeModule s).runtimeOperations` AND `Fragment [.call (.runtime opCM)] probe.body`
       have hProbeOp : opCM ∈ (probeModule s).runtimeOperations := hOpS
-      have hProbeFrag : ∃ f ∈ (probeModule s).functions, Fragment [.call (.runtime opCM)] f.body := by
-        refine ⟨_, Array.mem_push_self, ?_⟩
-        obtain ⟨idx, hLt, hEq⟩ := Array.mem_iff_getElem.mp hOpS
-        have hTargetMem : (CallTarget.runtime opCM, idx) ∈
-            (s.runtimeOperations.map CallTarget.runtime ++
-              ((s.imports.filterMap (·.declaration?)).filter fun name => !s.functions.any (·.name == name)).map CallTarget.declaration).toList.zipIdx := by
-          rw [List.mem_iff_getElem]
-          refine ⟨idx, by simp; omega, ?_⟩
-          simp only [List.getElem_zipIdx, Array.toList_append, Array.toList_map,
-            List.getElem_append_left (by simp [hLt] : idx < (s.runtimeOperations.toList.map CallTarget.runtime).length),
-            List.getElem_map, Array.getElem_toList, hEq, Nat.zero_add]
-        have hBlkMem : Fir.Wasm.Instruction.block (rewriteProbeLabel idx) [.call (.runtime opCM)] ∈
-            ((s.runtimeOperations.map CallTarget.runtime ++
-              ((s.imports.filterMap (·.declaration?)).filter fun name => !s.functions.any (·.name == name)).map CallTarget.declaration).toList.zipIdx.map
-              fun (target, index) => Fir.Wasm.Instruction.block (rewriteProbeLabel index) [.call target]) :=
-          List.mem_map.mpr ⟨(.runtime opCM, idx), hTargetMem, rfl⟩
-        exact .block hBlkMem (.here [] [])
+      have hProbeFrag := probe_runtime_fragment hOpS
       -- Propagate `opCM` through `preAlloc`, `.allocator`, and `.closureProjections`!
-      obtain ⟨hPAOp, hPAFrag⟩ := hPACM opCM hIsCM hProbeOp hProbeFrag
+      obtain ⟨hPAOp, hPAFrag⟩ := hPACM opCM (match_is_application hIsCM) hProbeOp hProbeFrag
       have hAllocOp : opCM ∈ pAlloc.runtimeOperations := hAllocOps ▸ hPAOp
       have hAllocFrag : ∃ f ∈ pAlloc.functions, Fragment [.call (.runtime opCM)] f.body := by
         obtain ⟨f, hf, hF⟩ := hPAFrag
@@ -2152,7 +2184,7 @@ private theorem compileBinaryArtifact_cacheFree_core
         · exact h3
       refine ⟨hLGlob3, ?_⟩
       -- Propagate `opCM` through `.closureProjections` so `.closureMatches` runs its nonempty branch!
-      obtain ⟨hCPOp, _⟩ := preMatch_step_preserves_closureMatch (.inr (.inr (.inr (.inr (.inr rfl)))))
+      obtain ⟨hCPOp, _⟩ := projection_step_preserves_match
         hIsCM hAllocOp hAllocFrag hCProjStep
       -- Unpack `.closureMatches` (`hCMatchStep`) with nonempty `operations`!
       have hCMNonEmpty : (pCProj.runtimeOperations.filter isClosureMatch).isEmpty = false := by

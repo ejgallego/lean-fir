@@ -87,14 +87,14 @@ theorem compiled_closure_layout {program : ImpureProgram} {entries : Array Name}
   obtain ⟨pMod, s, install, front, c, ρ, shape, non, alloc, projection, matcher,
       ⟨x, ready, l, _, _, _, places⟩, falls⟩ :=
     link_all_core_with_closures_at (P := fun obj rem => obj = 1 ∧ rem = 2)
-      rfl (closed_before_allocator _ _) closureSlotReady_invariant
-      (fun p s first front => closureSlotReady_start (prepare art.source)
+      rfl (closed_before_allocator _ _) (closureSlotReadyAt_invariant #[])
+      (fun p s first front => closureSlotReadyAt_start (prepare art.source)
         ((front_rest front).1.trans ((install_rest first).1.trans hi))
         ((front_rest front).2.trans ((install_rest first).2.trans globals)))
-      (fun h => ⟨h.here, by rw [h.here]⟩) hLinked
+      (fun h => ⟨h.here, by rw [h.here]; rfl⟩) hLinked
   have fixedGlobals : ρ = id := by
     obtain ⟨live, kept⟩ := places.kept
-    have xi := ready.empty
+    have xi := ready.1
     have li : l.initializers = #[] := by simp [kept, xi]
     funext i
     simpa [Fir.Wasm.Module.cacheGlobalCount, xi, li] using

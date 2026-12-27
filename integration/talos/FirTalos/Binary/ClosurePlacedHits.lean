@@ -63,6 +63,43 @@ private theorem closureMatchFunction_terminal_nil
       dsimp only
       simp [FirTalos.Linker.terminal]
 
+/-- The adapted projection uses the image of the two installation slots
+under the global remapping produced by pruning. -/
+theorem closureProj_hit_at
+    {art : BinaryArtifact} {before : Fir.Wasm.Module}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {c : Linker.Code} {ρ : Nat → Nat}
+    {fn : Name} {arity fixed index j k : Nat} {result : AbiKind} {q : Wasm.Program}
+    (d : Decoded art.linked art.bytes rows decoded)
+    {obj rem : Nat} {D : RuntimeOp → Prop}
+    (resolved : Resolved (ClosureProjsAt (fun a r => a = obj ∧ r = rem))
+      D art.linked c ρ)
+    (hSupp : D
+      (.closureProj fn arity fixed index result))
+    (target : FirTalos.callIndex? before
+      (.runtime (.closureProj fn arity fixed index result)) = some k)
+    (hit : (Linker.table before art.linked c ρ).code j k q) :
+    ∃ i recycle f' g,
+      q = [.call i] ∧
+      closureProjectionFunction (ClosureApplicationGlobals.mk (ρ obj) (ρ rem)) true
+        index result recycle = .ok f' ∧
+      FirTalos.function art.linked f' = .ok g ∧
+      (translated art.linked rows).funcs[i]? = some g := by
+  obtain ⟨i, f, h, rfl, made, hAt, hMoved⟩ :=
+    operation_hit (decoded_rows d) d.closed resolved hSupp
+      (fun _ _ h => closureProj_calls (closureProjsAt_forget h)) target hit
+  obtain ⟨_, _, _, _, _, objGlobal, remGlobal, recycle, hOpEq, hEmit, ⟨rfl, rfl⟩, _⟩ := made
+  cases hOpEq
+  have hEmitRemapped := closureProjectionFunction_regl_ok ρ hEmit
+  have hSame : Same { f with body := Linker.regl ρ f.body } h :=
+    ⟨hMoved.name, hMoved.params, hMoved.results, hMoved.locals, hMoved.body⟩
+  obtain ⟨g, hRow, hAdaptH⟩ := list_mapM_getElem? d.translated (Array.getElem?_toList.trans hAt)
+  have hAdaptF' : FirTalos.function art.linked { f with body := Linker.regl ρ f.body } = .ok g :=
+    function_of_same_terminal_nil d.valid (Array.mem_of_getElem? hAt) hSame hAdaptH
+      (closureProjectionFunction_terminal_nil hEmitRemapped)
+  exact ⟨i, recycle, { f with body := Linker.regl ρ f.body }, g,
+    rfl, hEmitRemapped, hAdaptF', hRow⟩
+
 /-- Lift a `Linker.table` hit for `.closureProj` to the adapted row that
 uses the same two global slots as the ownership helper. -/
 theorem closureProj_hit_adapted
@@ -85,22 +122,8 @@ theorem closureProj_hit_adapted
         index result recycle = .ok f' ∧
       FirTalos.function art.linked f' = .ok g ∧
       (translated art.linked rows).funcs[i]? = some g := by
-  obtain ⟨i, f, h, rfl, made, hAt, hMoved⟩ :=
-    operation_hit (decoded_rows d) d.closed resolved hSupp
-      (fun _ _ h => closureProj_calls (closureProjsAt_forget h)) target hit
-  obtain ⟨_, _, _, _, _, objGlobal, remGlobal, recycle, hOpEq, hEmit, ⟨rfl, rfl⟩, _⟩ := made
-  cases hOpEq
-  have hEmitRemapped := closureProjectionFunction_regl_ok ρ hEmit
-  have hSame : Same { f with body := Linker.regl ρ f.body } h :=
-    ⟨hMoved.name, hMoved.params, hMoved.results, hMoved.locals, hMoved.body⟩
-  obtain ⟨g, hRow, hAdaptH⟩ := list_mapM_getElem? d.translated (Array.getElem?_toList.trans hAt)
-  have hAdaptF' : FirTalos.function art.linked { f with body := Linker.regl ρ f.body } = .ok g :=
-    function_of_same_terminal_nil d.valid (Array.mem_of_getElem? hAt) hSame hAdaptH
-      (closureProjectionFunction_terminal_nil hEmitRemapped)
-  rw [fixedGlobals] at hEmitRemapped
   subst ρ
-  exact ⟨i, recycle, { f with body := Linker.regl id f.body }, g,
-    rfl, hEmitRemapped, hAdaptF', hRow⟩
+  exact closureProj_hit_at d resolved hSupp target hit
 
 /-- Lift a `Linker.table` hit for `.closureMatches` via
 `Resolved (ClosureMatches (prepare art.source).closureDispatch)`,
