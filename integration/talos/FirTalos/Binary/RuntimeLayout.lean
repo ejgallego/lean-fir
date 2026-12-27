@@ -52,13 +52,15 @@ open private sameFVar instructionContainsDirectSelfTailCall from Fir.Wasm.Emit.T
 
 /-! ## Core proved resident runtime operations and `RuntimeOnly` metadata -/
 
-/-- The 15 resident runtime operations whose concrete linker implementations are
-proved (5 reads, 6 writes/RC operations, 4 allocators/boxing/literals). -/
-def CoreRuntimeOp : RuntimeOp → Prop
-  | .getTag | .isShared | .objectProj .. | .scalarProj .. | .unbox .. => True
-  | .objectSet .. | .scalarSet .. | .setTag .. | .inc .. | .delete | .dec .. => True
-  | .allocCtor .. | .partialApply .. | .box .. | .literal .. => True
-  | _ => False
+/-- Families handled by the core linker, independent of decrement amount.
+The placement check adds the one-step restriction and admits cache writes. -/
+def coreRuntimeFamily : RuntimeOp → Bool
+  | .getTag | .isShared | .objectProj .. | .usizeProj .. | .scalarProj .. | .unbox .. => true
+  | .objectSet .. | .usizeSet .. | .scalarSet .. | .setTag .. | .inc .. | .delete | .dec .. => true
+  | .allocCtor .. | .partialApply .. | .box .. | .literal .. => true
+  | .cacheSet .. | .reset .. | .reuse .. | .closureMatches .. | .closureProj .. | .closureApply .. => false
+
+def CoreRuntimeOp (op : RuntimeOp) : Prop := coreRuntimeFamily op = true
 
 theorem coreRuntimeOp_operation (rename : Name → Name) {op : RuntimeOp}
     (h : CoreRuntimeOp op) : CoreRuntimeOp (operation rename op) := by

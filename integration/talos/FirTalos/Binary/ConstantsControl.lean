@@ -1,5 +1,4 @@
-import FirTalos.Binary.AllocOpsPlaced
-import FirTalos.Binary.CachePlaced
+import FirTalos.Binary.CoreRuntimeCheck
 import FirTalos.Binary.BinaryModel
 import FirTalos.HostedBackend
 import Fir.Wasm.InstructionLaws
@@ -92,47 +91,13 @@ def mod : Spec.Module := Spec.Module.ofProgram program fun n =>
 
 def entries : Array Name := #[`entry, `objConst, `scalarConst, `groundAnswer]
 
-/-- The runtime operations that the contract theorem covers, as a check. -/
-def coreOrCache : RuntimeOp → Bool
-  | .getTag | .isShared | .delete => true
-  | .objectProj .. | .scalarProj .. | .unbox _ | .objectSet .. | .scalarSet .. | .setTag _ => true
-  | .inc .. | .dec 1 _ _ => true
-  | .allocCtor .. | .literal .. | .box .. | .partialApply .. => true
-  | .cacheSet .. => true
-  | _ => false
-
-/-- The check is sound for the premise `ops` of the contract theorem. -/
-theorem coreOrCache_sound {op : RuntimeOp} (ok : coreOrCache op = true) :
-    (NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op := by
-  cases op
-  case getTag => exact .inl (.inl (.inl (.inl rfl)))
-  case isShared => exact .inl (.inl (.inl (.inr (.inl rfl))))
-  case objectProj i r => exact .inl (.inl (.inl (.inr (.inr (.inl ⟨i, r, rfl⟩)))))
-  case scalarProj w o r => exact .inl (.inl (.inl (.inr (.inr (.inr (.inl ⟨w, o, r, rfl⟩))))))
-  case unbox k => exact .inl (.inl (.inl (.inr (.inr (.inr (.inr (.inl ⟨k, rfl⟩)))))))
-  case objectSet i f => exact .inl (.inl (.inl (.inr (.inr (.inr (.inr (.inr (.inl ⟨i, f, rfl⟩))))))))
-  case scalarSet w o f => exact .inl (.inl (.inl (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨w, o, f, rfl⟩)))))))))
-  case setTag t => exact .inl (.inl (.inl (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨t, rfl⟩))))))))))
-  case delete => exact .inl (.inl (.inl (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr rfl))))))))))
-  case inc a c => exact .inl (.inl (.inr (.inl ⟨a, c, rfl⟩)))
-  case dec a c k =>
-    by_cases one : a = 1
-    · subst one
-      exact .inl (.inl (.inr (.inr ⟨c, k, rfl⟩)))
-    · exfalso
-      unfold coreOrCache at ok
-      split at ok <;> simp_all
-  case allocCtor i f r => exact .inl (.inr (.inl (.inl ⟨i, f, r, rfl⟩)))
-  case literal v r => exact .inl (.inr (.inl (.inr (.inl ⟨v, r, rfl⟩))))
-  case box s r => exact .inl (.inr (.inl (.inr (.inr ⟨s, r, rfl⟩))))
-  case partialApply fn a x fs r => exact .inl (.inr (.inr ⟨fn, a, x, fs, r, rfl⟩))
-  case cacheSet d k => exact .inr ⟨d, k, rfl⟩
-  all_goals simp [coreOrCache] at ok
+open FirTalos.Linking (coreOrCache coreOrCache_iff)
 
 private def opTag : RuntimeOp → String
   | .getTag => "getTag" | .isShared => "isShared" | .delete => "delete"
   | .objectProj .. => "objectProj" | .scalarProj .. => "scalarProj" | .unbox _ => "unbox"
   | .objectSet .. => "objectSet" | .scalarSet .. => "scalarSet" | .setTag _ => "setTag"
+  | .usizeProj .. => "usizeProj" | .usizeSet .. => "usizeSet"
   | .inc a _ => s!"inc {a}" | .dec a _ _ => s!"dec {a}"
   | .allocCtor .. => "allocCtor" | .literal .. => "literal" | .box .. => "box" | .partialApply .. => "partialApply"
   | .cacheSet d _ => s!"cacheSet {d}"
@@ -314,7 +279,7 @@ theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : 
   · intro i member
     have ok := ops i member
     cases key : i.key with
-    | runtime op => rw [key] at ok; exact ⟨op, rfl, coreOrCache_sound ok⟩
+    | runtime op => rw [key] at ok; exact ⟨op, rfl, (coreOrCache_iff op).mp ok⟩
     | external d => rw [key] at ok; cases ok
 
 end FirTalos.Binary.ConstantsControl

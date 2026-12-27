@@ -114,3 +114,9 @@ The engine regression checks the raw slot bytes and round-trips 134 values
 through the stand-alone helpers and through a mixed constructor. It also checks
 that adjacent fields survive, that the reserved-local example runs, and that
 the fragment rejects the first slot beyond the immediate boundary.
+
+At `94633ce47`, the proofs of `binary_core_and_unemitted_meetsContract`
+and `binary_constants_meetsContract` both use the placed read and write
+execution lemmas. The constants and word checks share `coreOrCache_iff`
+and exercise both USize operations. No change to the source acceptance
+policy or the binary contract is required.

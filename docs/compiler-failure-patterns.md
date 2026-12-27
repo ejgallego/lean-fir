@@ -1,7 +1,7 @@
 # FIR compiler failure patterns
 
 27 December 2026 · Binary pipeline at `61a0d66f9` and the field-selection repair
-on `331d5f43e`. The external inventory and call traversal counts refer to this
+built from `331d5f43e`. The external inventory and call traversal counts refer to this
 snapshot. The probes below can be rerun as the linker evolves.
 
 **The first repair is to make lowering, selection and helper generation share a
@@ -57,9 +57,17 @@ the emitters use the same offsets before narrowing to Wasm32.
   packed UInt32. The 134 input patterns include zero, high-bit and all-ones
   words. Inspecting the memory as well as reading it back catches a read and
   write that agree on the wrong address.
-* **Remaining consumer.** Carry the emitted operations through helper placement,
-  the non-allocating table and execution refinement. A generated function
-  with the right signature alone says nothing about its memory effects.
+* **Execution proof.** At `94633ce47` both operations have helper placement
+  and execution proofs. The compiled proofs of
+  `binary_core_and_unemitted_meetsContract` and `binary_constants_meetsContract`
+  both use `operation_usizeProj_core` and `operation_usizeSet_core`. Only raw
+  `reset` and `reuse` remain in the exclusion argument. These theorems retain
+  their program and host premises.
+* **Executable checks.** [The shared predicate](../integration/talos/FirTalos/Binary/CoreRuntimeCheck.lean)
+  checks the 17 core families with one-step decrements and admits cache writes.
+  `coreOrCache_iff` proves agreement with the placement predicates. The word
+  contract further disallows checked decrements. All three checks now admit
+  USize access.
 
 The adjacent [large-offset](../bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md)
 failure has a different remedy. A valid UInt32 index can produce an invalid
@@ -142,7 +150,7 @@ different properties and require distinct checks.
 
 * [USize.repr](../bugs/FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch.md)
   reserved 56 bytes even for short strings. `f2af3fd31` chooses the exact
-  40- or 48-byte allocation and zeroes the payload. The staged
+  40- or 48-byte allocation and zeroes the payload. The
   `String.Pos.Raw.extract` repair at `0bf0baada` clears alignment padding
   visible on reuse. A fresh zero-filled memory can hide this class of error.
 * [Wide arithmetic](../bugs/FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch.md)
@@ -178,6 +186,17 @@ source faults, and [`Frugal`](../bugs/FIR-BUG-contract-frugal-host-allocating-pr
 accounts for available capacity. Keep the witnesses for legal hosts and
 legal inputs alongside general theorems. Consolidate the *construction* of
 invariants while retaining independent semantics and negative controls.
+
+### 7. A stale test can block investigation of a real failure
+
+The [Format fixture](../bugs/FIR-BUG-wasm-none-format-closure-match-inventory.md)
+had 119 closure matches and 150 partial applications, exceeding two hard-coded
+counts. The styled artifact still selected the same 11 functions. Their 68
+partial applications needed 17 capture descriptors, including four erased
+prefixes absent in the old test. A count alone cannot show a lost operation.
+Compare each ordered operation list with the lowered module, exported functions
+with expected helpers and the closed table with the selected applications in
+the earlier styled fixture. Preserve the independent list of 11 target names.
 
 ## Two useful exclusions
 

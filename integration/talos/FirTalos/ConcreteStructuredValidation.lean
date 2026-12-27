@@ -9346,7 +9346,7 @@ theorem ConcreteStructuredAlignedValidationState.admit_oset_erased_of_step
   obtain ⟨joins, locals, validatorFacts, sharing, focus, agrees, localAlignment⟩ := validated
   exact focus.admit_oset_erased_of_step agrees related sourceStep fieldTyped
 
-/-- Validation of a `USize` field write fixes both compiler-local lanes. -/
+/-- Validation of a `USize` field write bounds its byte offset and fixes both local lanes. -/
 theorem ConcreteStructuredValidationFocus.uset_eq
     {program : Fir.LeanIR.ImpureProgram}
     {joins : Fir.Wasm.JoinPoints}
@@ -9359,11 +9359,12 @@ theorem ConcreteStructuredValidationFocus.uset_eq
     (validated : ConcreteStructuredValidationFocus program joins locals
       expectedResult facts sharing
       (.uset objectId index fieldId continuation)) :
-    Fir.Wasm.findLocalKind? locals objectId = some .object ∧
+    Fir.Wasm.objectFieldOffsetFitsU32 index = true ∧
+      Fir.Wasm.findLocalKind? locals objectId = some .object ∧
       Fir.Wasm.findLocalKind? locals fieldId = some .usize := by
   have supported := validated.supported
   simp [Fir.Wasm.supportedCodeWithJoins, Bool.and_eq_true] at supported
-  exact supported.1
+  exact ⟨supported.1.1.1, supported.1.1.2, supported.1.2⟩
 
 /-- Residual-local agreement turns the two `USize` validator guards into the
 exact production compiler equations. -/
@@ -9385,7 +9386,7 @@ theorem ConcreteStructuredValidationFocus.uset_compiler
         .ok (.localGet objectId, .object) ∧
       Fir.Wasm.getLocal context fieldId =
         .ok (.localGet fieldId, .usize) := by
-  obtain ⟨objectFound, fieldFound⟩ := validated.uset_eq
+  obtain ⟨_, objectFound, fieldFound⟩ := validated.uset_eq
   exact ⟨agrees objectFound, agrees fieldFound⟩
 
 /-- A successful semantic `USize` write determines its heap constructor,
