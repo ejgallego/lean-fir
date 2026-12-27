@@ -1,0 +1,98 @@
+---
+id: FIR-BUG-wasm-none-binary-linker-usize-field-ops
+status: confirmed
+classification: compiler
+lean-toolchain: leanprover/lean4:v4.37.1
+lean-revision: 9a5c665ceb32a1d211b7a6f69726d1b3632162b7
+phase: wasm
+pass: none
+discovered-by: proof
+first-seen: 2026-12-26
+reproduction: Fir/Compiler/LinkCoverage.lean
+regression: none
+---
+
+# Summary
+
+`Fir.LeanIR.Spec.checkTier1Ownership .bits32` (`Accepted`) and
+`Fir.Wasm.WasmSupported` (`binaryBackend.Supported`) both admit `LCNF.LetValue.uproj`
+and `LCNF.Code.uset`, which `Fir.Wasm.lower` lowers to `RuntimeOp.usizeProj` and
+`RuntimeOp.usizeSet`, yet `Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy`
+contains no step that internalizes either runtime operation.
+
+## Minimal reproduction
+
+In `Fir/Compiler/LinkCoverage.lean` (`uprojCounterexampleModule` /
+`uprojCounterexample_gap` and `usetCounterexampleModule` /
+`usetCounterexample_gap`):
+
+- `uprojCounterexampleModule`:
+  `main (p : object, borrow := true) : usize := let u : usize := .uproj 0 p; return u`
+- `usetCounterexampleModule`:
+  `main (u : usize) : object := let p : object := .ctor BoxU.mk #[]; .uset p 0 u (return p)`
+
+Both modules satisfy `Accepted m `main`, `(binaryBackend lookupExport).Supported m.program #[`main]`,
+`NoErasedCachedCalls m.program`, `DirectErasedJumpsProgram m.program`, and
+`NoApplyNameCollision m.program`, yet `compileBinaryArtifact m.program #[`main]` fails
+with `ResidentPanicReport.Error.linker (Source.CompileError.manifest "resident linker left 1 function import(s)")`
+(which is not `binaryTooLargeError`).
+
+## Exact commands
+
+```text
+LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true lake build Fir.Compiler.LinkCoverage
+```
+
+The theorems `uprojCounterexample_gap`, `usetCounterexample_gap`, and
+`binaryBackend_not_covers_current` in `Fir/Compiler/LinkCoverage.lean` prove this
+discrepancy directly in Lean with only standard axioms.
+
+## Expected semantics
+
+Every program satisfying `Accepted m entry` and `(binaryBackend lookupExport).Supported m.program entries`
+(with `entry ∈ entries`) must either compile cleanly through `compileBinaryArtifact` or
+fail with `binaryTooLargeError`: either `ResidentRuntime.internalizeReadProjections` and
+`ResidentMutation.internalizeSetters` (or dedicated resident steps in
+`closedApplicationAvailablePolicy`) should internalize `RuntimeOp.usizeProj` and
+`RuntimeOp.usizeSet`, or `binaryBackend.Supported` / `WasmSupported` should exclude them.
+
+## Actual behavior
+
+`ResidentRuntime.readProjectionName?` matches only `.objectProj` and `.scalarProj`
+(ignoring `.usizeProj`), and `ResidentMutation.isSetter` matches only `.objectSet`
+and `.scalarSet` (ignoring `.usizeSet`). Both runtime operations remain unlinked
+imports after all steps of `closedApplicationAvailablePolicy`, causing
+`ResidentLinker.checkPostconditions` (`requireZeroImports`) to fail closed.
+
+## Proof or differential evidence
+
+Proved in `Fir/Compiler/LinkCoverage.lean`:
+- `uprojCounterexample_gap`
+- `usetCounterexample_gap`
+- `binaryBackend_not_covers_current`: proves `¬ Covers (binaryBackend lookupExport)`
+  for arbitrary `lookupExport` on the current compiler (parameterized only by the
+  1-line inequality `reprStr (ResidentPanicReport.Error.linker (.manifest "resident linker left 1 function import(s)")) ≠ binaryTooLargeError`
+  to isolate Lean's opaque `partial def Std.Format.be` and keep axioms strictly standard).
+
+## Semantic impact
+
+Directly refutes `Covers (binaryBackend lookupExport)` (a conjunct of `CompilerV2Goal`)
+for any accepted, supported program that reads or writes `USize` constructor fields.
+
+## Classification and triage
+
+Confirmed resident-linker coverage gap between `Fir/Wasm/WellFormed.lean` +
+`Fir/Wasm/Lower.lean` (`uproj`/`uset`) and `Fir/Wasm/Emit/ResidentRuntime.lean` /
+`Fir/Wasm/Emit/ResidentMutation.lean` / `Fir/Wasm/Emit/ResidentLinker.lean`.
+
+## Workaround
+
+none
+
+## Upstream tracking
+
+none
+
+## Resolution and regression
+
+Open; formal counterexamples proved in `Fir/Compiler/LinkCoverage.lean`.
