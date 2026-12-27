@@ -1,3 +1,8 @@
+import FirTalos.Binary.ClosureFront
+import FirTalos.Binary.ClosureTransfer
+import FirTalos.Binary.ClosureMatchPlan
+import FirTalos.Binary.ClosureTakeRemap
+import FirTalos.Binary.ClosureRewriteRemap
 import FirTalos.Binary.ClosurePlacedHits
 import FirTalos.Binary.ClosureTakeStart
 import FirTalos.Binary.ClosureBeforeIncrement
@@ -24,15 +29,15 @@ open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
   takeClosureApplicationFunction takeClosureApplicationName closureMatchFunction
   existingClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime
 open private applyStep applySteps from Fir.Wasm.Emit.ResidentLinker
-open private TakePath compileBinaryArtifact_cacheFree_core midPreCacheSteps
+open private midPreCacheSteps
   applySteps_append_ok applySteps_stay noSelfTail_of_callsNe
-  isHelper_takeClosureApplicationName isHelper_releasedBlockRecyclerName
+  isHelper_releasedBlockRecyclerName
   callIndex_of_mem_valid_closed from FirTalos.Binary.HostedClosureStart
 open private closureMatchLinked_adapted from FirTalos.Binary.LinkerClosureRead
 
 private theorem rewritten_take_shape {ds : Array (Array AbiKind)}
-    {recycle : Bool} {tf : Function} {φ : Instruction → Instruction}
-    (emit : takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk 1 2)
+    {obj rem : Nat} {recycle : Bool} {tf : Function} {φ : Instruction → Instruction}
+    (emit : takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk obj rem)
       recycle = .ok tf) (rewrite : Rewriter φ) :
     tf.name = takeClosureApplicationName ∧ tf.body.map φ ≠ [] ∧
       FirTalos.Linker.terminal (tf.body.map φ) = [] := by
@@ -42,16 +47,23 @@ private theorem rewritten_take_shape {ds : Array (Array AbiKind)}
   have ret : φ .ret = .ret := rewrite.other _ (by simp) (by simp) (by simp) (by simp)
   exact ⟨rfl, by simp, by simp [FirTalos.Linker.terminal, ret]⟩
 
-private theorem take_from_path {art : BinaryArtifact}
-    (path : TakePath art)
-    (survives : ∃ g ∈ art.linked.functions, g.name = takeClosureApplicationName) :
-    ∃ recycle tf φ g,
-      takeClosureApplicationFunction art.linked.closureDescriptors
-        (ClosureApplicationGlobals.mk 1 2) recycle = .ok tf ∧
-      Rewriter φ ∧ g ∈ art.linked.functions ∧ Same {tf with body := tf.body.map φ} g := by
-  obtain ⟨before, middle, after, nonempty, globs, ds, cm, mid, transfer⟩ := path
+private theorem rewritten_take {before middle after : Fir.Wasm.Module}
+    {ds : Array (Array AbiKind)} {obj rem : Nat}
+    (nonempty : (before.runtimeOperations.filter isClosureMatch).isEmpty = false)
+    (globs : existingClosureApplicationGlobals before = .ok (ClosureApplicationGlobals.mk obj rem))
+    (dsEq : before.closureDescriptors = ds)
+    (cm : applyStep false .closureMatches before = .ok middle)
+    (mid : applySteps false midPreCacheSteps middle = .ok after) :
+    ∃ recycle tf φ,
+      takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk obj rem) recycle = .ok tf ∧
+      Rewriter φ ∧
+      let t := {tf with body := tf.body.map φ}
+      t.name = takeClosureApplicationName ∧ Settled t ∧ t.body ≠ [] ∧ Has after.functions [t] ∧
+      Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
+        ∃ h : Fir.Wasm.Function, h.name = n ∧ Settled h ∧ h.body ≠ [] ∧
+          isHelper h.name = true ∧ Has after.functions [h]) t.body := by
   obtain ⟨recycle, tf, g, emit, mem, same, calls⟩ :=
-    closureMatches_installs_take nonempty globs ds cm
+    closureMatches_installs_take nonempty globs dsEq cm
   have helperCalls : Calls (fun n => isHelper n = true) tf.body (· = .inc 1 true) :=
     calls.imp (fun n hn => by rw [hn]; exact isHelper_releasedBlockRecyclerName) _
   obtain ⟨m, prep, later⟩ := applySteps_append_ok
@@ -83,22 +95,130 @@ private theorem take_from_path {art : BinaryArtifact}
       · exact ne
   have stay := applySteps_stay rest
   obtain ⟨v, atV, sameV⟩ := stay k installed (placed.settled settled)
-  refine ⟨recycle, tf, φ, ?_⟩
-  have kept := transfer t named settled real
-    (by intro h hh; rw [List.mem_singleton.mp hh]; exact ⟨v, atV, placed.trans sameV⟩)
-  obtain ⟨out, memOut, sameOut⟩ := kept (by
-    refine Calls.imp ?_ _ targets
-    rintro n (rfl | ⟨h, rooted, hn, _⟩)
-    · exact .inl rfl
-    obtain ⟨h', mem', same'⟩ := rooted.here
-    obtain ⟨h'', mem'', more⟩ := stay h' mem' (same'.settled rooted.settled)
-    exact .inr ⟨h, hn, rooted.settled, rooted.real, rooted.helper,
-      by intro j hj; rw [List.mem_singleton.mp hj]; exact ⟨h'', mem'', same'.trans more⟩⟩)
-    survives
-  exact ⟨out, emit, rewrite, memOut, sameOut⟩
+  refine ⟨recycle, tf, φ, emit, rewrite, named, settled, real, ?_, ?_⟩
+  · intro h hh
+    rw [List.mem_singleton.mp hh]
+    exact ⟨v, atV, placed.trans sameV⟩
+  refine Calls.imp ?_ _ targets
+  rintro n (rfl | ⟨h, rooted, hn, _⟩)
+  · exact .inl rfl
+  obtain ⟨h', mem', same'⟩ := rooted.here
+  obtain ⟨h'', mem'', more⟩ := stay h' mem' (same'.settled rooted.settled)
+  exact .inr ⟨h, hn, rooted.settled, rooted.real, rooted.helper,
+    by intro j hj; rw [List.mem_singleton.mp hj]; exact ⟨h'', mem'', same'.trans more⟩⟩
+
+open FirTalos.Linker FirTalos.Binary.CompiledAbi
+open private applyStepsPlanned from Fir.Wasm.Emit.ResidentLinker
+open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
+open private applyStepsPlanned_preserves_data_and_init from FirTalos.Binary.BinaryPureBridge
+open private availableClosedApp_split closure_plans prepare_preserves_hasClosureMatch
+  match_is_application installFunctions_init_globals from FirTalos.Binary.HostedClosureStart
+open private front_application from FirTalos.Binary.ClosureFront
+
+/-- Recover the take helper from the real plan, following its calls through
+the increment pass and its global operands through pruning. -/
+private theorem compiled_take_helper {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {fn : Name} {arity fixed : Nat}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (mem : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
+    (survives : ∃ g ∈ art.linked.functions, g.name = takeClosureApplicationName) :
+    ∃ recycle tf φ g,
+      takeClosureApplicationFunction art.linked.closureDescriptors
+        (ClosureApplicationGlobals.mk (art.linked.cacheGlobalCount + 1)
+          (art.linked.cacheGlobalCount + 2)) recycle = .ok tf ∧
+      Rewriter φ ∧ g ∈ art.linked.functions ∧ Same {tf with body := tf.body.map φ} g := by
+  obtain ⟨d, link⟩ := compiled_link compiled
+  unfold ResidentPanicReport.link at link
+  obtain ⟨⟨p, report⟩, install, link⟩ := bind_ok link
+  dsimp only at link
+  obtain ⟨l, linked, link⟩ := bind_ok link
+  obtain ⟨out, reserve, link⟩ := bind_ok link
+  cases link
+  have linked : ResidentLinker.linkModule (artifactFrontPolicy art entries) p = .ok l :=
+    mapError_ok linked
+  obtain ⟨s, x, front, steps, ending⟩ := linkModule_runs rfl linked
+  obtain ⟨op, used, matcher⟩ := prepare_preserves_hasClosureMatch
+    (m := art.source) ⟨_, mem, rfl⟩
+  obtain ⟨_, _, ops, checked⟩ := installFunctions_init_globals install
+  have present := front_application checked (ops op used) (match_is_application matcher) front
+  have gs := (front_rest front).2.trans ((install_rest install).2.trans
+    ((FirTalos.Binary.BinaryPureBridge.prepare_preserves_metadata art.source).2.1.trans
+      (lowerWithTailCalls_empty_storage (compileBinaryArtifact_source compiled)).2.1))
+  obtain ⟨ρ, moves, places⟩ := last_places ending
+  have ends : Ends x art.linked d ρ := ⟨l, reserve, linkModule_valid rfl linked, moves, places⟩
+  obtain ⟨_, reserved⟩ := reserveRange_reserved reserve
+  have ds : art.linked.closureDescriptors = s.closureDescriptors := by
+    have bounds : (ResidentPanicReport.installBounds d l).closureDescriptors =
+        l.closureDescriptors := by
+      unfold ResidentPanicReport.installBounds
+      dsimp only
+      split <;> rfl
+    have pruned : l.closureDescriptors = x.closureDescriptors := by
+      rcases ending with eq | ⟨_, pr⟩
+      · rw [eq]
+      · exact congrArg Prod.snd (FirTalos.Binary.ClosureTables.prune pr)
+    exact (congrArg Fir.Wasm.Module.closureDescriptors reserved.rest).trans
+      (bounds.trans (pruned.trans (congrArg Prod.snd
+        (FirTalos.Binary.ClosureTables.plannedSteps _ _ #[] s x steps))))
+  have shift (k : Nat) : ρ (s.cacheGlobalCount + k) = art.linked.cacheGlobalCount + k := by
+    have old : x.cacheGlobalCount = s.cacheGlobalCount := by
+      unfold Fir.Wasm.Module.cacheGlobalCount
+      rw [(applyStepsPlanned_preserves_data_and_init _ _ #[] steps).2]
+    have new : art.linked.cacheGlobalCount = l.cacheGlobalCount := by
+      unfold Fir.Wasm.Module.cacheGlobalCount
+      rw [(congrArg Fir.Wasm.Module.initializers reserved.rest).trans (bounds_rest d l).1]
+    rw [places.runtime _ (by omega), new, old, Nat.add_sub_cancel_left]
+  obtain ⟨pre, allowed, eq⟩ := availableClosedApp_split (BinaryNames.prepare art.source)
+  change applyStepsPlanned s.functions.size (ResidentLinker.availableCommonSteps
+    (BinaryNames.prepare art.source) ++ ResidentLinker.closedApplicationFamilySteps).toList #[] s = .ok x at steps
+  rw [eq] at steps
+  obtain ⟨m, n, z, first, cache, last, tail⟩ := closure_plans allowed steps
+  rcases persistentPlan _ s m first with ⟨nil, _⟩ | ⟨after, _, run⟩
+  · simp at nil
+  obtain ⟨before, middle, nonempty, globs, tables, cm, mid⟩ :=
+    closure_probe_match (pre := pre) (after := after) gs ⟨_, present, matcher⟩ allowed
+      (by simpa using run.steps)
+  obtain ⟨recycle, tf, φ, emit, rewrite, name, settled, real, has, calls⟩ :=
+    rewritten_take nonempty globs (tables.trans ds.symm) cm mid
+  rw [tail] at ends
+  obtain ⟨g, found, moved⟩ :=
+    transfer_take first run cache last ends name settled real has calls survives
+  have remap := takeClosureApplicationFunction_regl_ok ρ emit
+  rw [shift, shift] at remap
+  obtain ⟨ψ, valid, commutes⟩ := rewrite.regl ρ
+  exact ⟨recycle, _, ψ, g, remap, valid, found, moved.name, moved.params, moved.results,
+    moved.locals, moved.body.trans (commutes tf.body)⟩
 
 /-- An adapted match calls a defined take function. The emitting step and
 the increment pass together determine its actual decoded row. -/
+theorem compiled_match_take_row_cached {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {fn : Name} {arity fixed : Nat} {f : Function} {wf : Wasm.Function}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (mem : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
+    (emit : closureMatchFunction art.source.closureDispatch true
+      (.closureMatches fn arity fixed) = .ok f)
+    (adapt : FirTalos.function art.linked f = .ok wf) :
+    ∃ idx recycle tf φ w,
+      FirTalos.callIndex? art.linked (.declaration takeClosureApplicationName) = some idx ∧
+      takeClosureApplicationFunction art.source.closureDescriptors
+        (ClosureApplicationGlobals.mk (art.linked.cacheGlobalCount + 1)
+          (art.linked.cacheGlobalCount + 2)) recycle = .ok tf ∧
+      Rewriter φ ∧ FirTalos.function art.linked {tf with body := tf.body.map φ} = .ok w ∧
+      (translated art.linked rows).funcs[idx]? = some w := by
+  obtain ⟨_, k, _, _, _, _, atK, _⟩ := closureMatchLinked_adapted emit adapt
+  obtain ⟨i, lt, name, _⟩ := FirTalos.Linker.defined_target atK (by simp [d.closed])
+  obtain ⟨recycle, tf, φ, g, take, rewrite, found, same⟩ :=
+    compiled_take_helper compiled mem ⟨_, Array.getElem_mem lt, (CallTarget.declaration.inj name).symm⟩
+  obtain ⟨named, _, terminal⟩ := rewritten_take_shape take rewrite
+  obtain ⟨idx, w, atIdx, adapted, row⟩ :=
+    callIndex_of_mem_valid_closed d.valid d.closed d.translated found
+  rw [show g.name = takeClosureApplicationName from same.name.trans named] at atIdx
+  rw [(FirTalos.Binary.ClosureTables.compiled compiled).1] at take
+  exact ⟨idx, recycle, tf, φ, w, atIdx, take, rewrite,
+    function_of_same_terminal_nil d.valid found same adapted terminal, row⟩
+
 theorem compiled_match_take_row {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
     {fn : Name} {arity fixed : Nat} {f : Function} {wf : Wasm.Function}
@@ -115,19 +235,9 @@ theorem compiled_match_take_row {program : ImpureProgram} {entries : Array Name}
         (ClosureApplicationGlobals.mk 1 2) recycle = .ok tf ∧
       Rewriter φ ∧ FirTalos.function art.linked {tf with body := tf.body.map φ} = .ok w ∧
       (translated art.linked rows).funcs[idx]? = some w := by
-  obtain ⟨_, k, _, _, _, _, atK, _⟩ := closureMatchLinked_adapted emit adapt
-  obtain ⟨i, lt, name, _⟩ := FirTalos.Linker.defined_target atK (by simp [d.closed])
-  obtain ⟨_, _, _, _, _, _, _, matched⟩ := compileBinaryArtifact_cacheFree_core compiled empty
-  obtain ⟨_, path⟩ := matched ⟨_, mem, rfl⟩
-  obtain ⟨recycle, tf, φ, g, take, rewrite, found, same⟩ :=
-    take_from_path path ⟨_, Array.getElem_mem lt, (CallTarget.declaration.inj name).symm⟩
-  obtain ⟨named, _, terminal⟩ := rewritten_take_shape take rewrite
-  obtain ⟨idx, w, atIdx, adapted, row⟩ :=
-    callIndex_of_mem_valid_closed d.valid d.closed d.translated found
-  rw [show g.name = takeClosureApplicationName from same.name.trans named] at atIdx
-  rw [(FirTalos.Binary.ClosureTables.compiled compiled).1] at take
-  exact ⟨idx, recycle, tf, φ, w, atIdx, take, rewrite,
-    function_of_same_terminal_nil d.valid found same adapted terminal, row⟩
+  have noCache := (compiled_cacheFree_globals_shape compiled empty).1
+  simpa only [Fir.Wasm.Module.cacheGlobalCount, noCache, Array.size_empty, Nat.mul_zero,
+    Nat.zero_add] using compiled_match_take_row_cached compiled d mem emit adapt
 
 open Wasm Fir.Compiler Fir.Compiler.Primitives Fir.Compiler.Coverage
 open Fir.Wasm.Concrete.SpecHeap hiding offset
