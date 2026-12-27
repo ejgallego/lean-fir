@@ -16,16 +16,11 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  requireActiveClosureApplication closureHeapBody finishClosureProjection
-  closureProjectionFunction closureMatchFunction
-  takeClosureApplicationName takeClosureApplicationFunction
-  projectedCaptureCount
+open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureProjectionFunction
+  closureMatchFunction
   from Fir.Wasm.Emit.ResidentRuntime
-open private closureHeader_facts closureMetadata_facts
-  from FirTalos.Binary.LinkerClosureRead
-open private list_mapM_getElem? from FirTalos.HostedBackend
+open private list_mapM_getElem?
+  from FirTalos.HostedBackend
 
 /-! Decoded rows for the two closure helpers. -/
 

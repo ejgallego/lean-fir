@@ -10,31 +10,18 @@ open FirTalos.Binary.HelperExports (Post)
 open FirTalos.Linker (Code Free Front Placed Falls Layout bind_ok regl reglOne slots)
 open FirTalos.Binary.NonAllocatingCoreContract
 
-open private applyStep from Fir.Wasm.Emit.ResidentLinker
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  closureApplicationGlobalDecls isClosureApplicationOperation
-  installClosureApplicationGlobals existingClosureApplicationGlobals
-  closureProjectionSuffix? checkedProjectionOffset
-  liveClosureBody closureHeapBody requireActiveClosureApplication
-  clearClosureApplication finishClosureProjection
-  closureProjectionFunction closureMatchFunction
-  takeClosureApplicationName takeClosureApplicationFunction
-  checkedClosureWord equalsConst loadFlags requireFlag offset
-  RuntimeBinding RuntimeBinding.mk
-  RuntimeBinding.operation RuntimeBinding.name RuntimeBinding.function
-  internalizeOperationsUnchecked rewriteRuntimeInstructionBatch
-  validateInput validateOutput
+open private applyStep
+  from Fir.Wasm.Emit.ResidentLinker
+open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureHeapBody
+  closureMatchFunction takeClosureApplicationName takeClosureApplicationFunction equalsConst
+  offset RuntimeBinding.name validateInput validateOutput
   from Fir.Wasm.Emit.ResidentRuntime
-open private runtime_batch_forIn_track_mem functionsByName_init_inv
-  from FirTalos.Binary.ReadWriteOpsPlaced
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
 
-open private calls_append regl_append regl_noGlobals array_mapM_mem_exists noTailCall_of_calls_ne runtime_batch_puts_rooted closureHeapBody_noGlobals closureHeapBody_calls from FirTalos.Binary.ClosureBatch
+open private calls_append array_mapM_mem_exists noTailCall_of_calls_ne runtime_batch_puts_rooted
+  closureHeapBody_noGlobals closureHeapBody_calls
+  from FirTalos.Binary.ClosureBatch
 
-
-/-! ## 2. `.closureMatches` `OperationCode` placement -/
+/-! ## `.closureMatches` `OperationCode` placement -/
 
 section ClosureMatchSection
 

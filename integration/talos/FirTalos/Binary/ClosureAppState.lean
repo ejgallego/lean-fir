@@ -21,19 +21,15 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  ClosureApplicationGlobals.object ClosureApplicationGlobals.remaining
-  requireActiveClosureApplication closureHeapBody finishClosureProjection
-  closureProjectionFunction closureMatchFunction
-  takeClosureApplicationName takeClosureApplicationFunction
-  projectedCaptureCount
+open private ClosureApplicationGlobals.mk ClosureApplicationGlobals.object
+  ClosureApplicationGlobals.remaining
   from Fir.Wasm.Emit.ResidentRuntime
-open private closureHeader_facts closureMetadata_facts
+open private closureHeader_facts
   from FirTalos.Binary.LinkerClosureRead
-open private readClosureHeader_of_bytes_eq from FirTalos.Binary.HostedClosureMatches
-open private list_mapM_getElem? from FirTalos.HostedBackend
+open private readClosureHeader_of_bytes_eq
+  from FirTalos.Binary.HostedClosureMatches
 
-/-! ### 4b. `Mirrors` transport for closure headers & captures (ZERO `SameMemory`!) -/
+/-! ## Reading captured values from mirrored memory -/
 
 private theorem readClosureCapture_of_bytes_eq {m₁ m₂ : LinearMemory} {addr : Nat}
     {kind : AbiKind} {lane : LaneValue}
@@ -45,10 +41,8 @@ private theorem readClosureCapture_of_bytes_eq {m₁ m₂ : LinearMemory} {addr 
   rw [hRead] at same
   exact same
 
-/-- Under `StoreView` and `ClosureJustified`, BOTH `readClosureHeader` AND
-`readClosureCapture` for every in-bounds slot `index < hdr.aux2.toNat` transport
-identically from `a.host.runtime.heap` to the mirrored resident memory `t`
-(`ResidentMemoryRel t b.mem`), with ZERO `SameMemory` assumption. -/
+/-- The resident memory agrees with the hosted heap on the live header and
+an in-bounds capture. Only the bytes of these reads need to agree. -/
 theorem liveClosureCapture_mirrors {start g index : Nat}
     {a : Store Host} {b : Store Unit} {bits : UInt32} {hdr : Header}
     {actualKind : AbiKind} {lane : LaneValue}
@@ -125,7 +119,22 @@ theorem liveClosureCapture_mirrors {start g index : Nat}
       exact hByteEq _ hLo hHi)
   exact ⟨t, hResMem, hMir, hHdrT, hCapT⟩
 
-/-! ### 4c. Two-state closure-application invariant (`ClosureAppPersistentState`) -/
+/-! ## Idle and active applications -/
+
+theorem hostedStoreRel_closureRemaining
+    {n : Wasm.Module} {T : Table} {start g world0 : Nat}
+    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
+    {a : Store Host} {b : Store Unit}
+    (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    (remaining : Nat) :
+    HostedStoreRel n T start g world0 dispatch descriptors lowInv
+      { a with host := { a.host with closureRemaining := remaining } } b := by
+  cases rel with
+  | mk store startBase startLe releasedAbove frontier pageAlign zeroTail cap separate distinct globals world low dispatchEq descriptorsEq noFailure =>
+    exact ⟨⟨store.memory, store.lists, store.frontier⟩, startBase, startLe, releasedAbove,
+      frontier, pageAlign, zeroTail, cap, separate, distinct, globals, world, low, dispatchEq,
+      descriptorsEq, noFailure⟩
 
 /-- Structural separation of the two resident closure-application globals
 `(objGlobal, remGlobal)` from the heap frontier `g` and all mapped source
