@@ -1906,7 +1906,7 @@ private theorem internalizeClosureMatches_installs_take
        have hTf0 := ‹takeClosureApplicationFunction m.closureDescriptors _ _ = Except.ok _›
        rw [hGlobsEq, hDS] at hTf0
        have hSettled0 := (takeClosure_settled hTf0 hNoObj).1
-       have hIntCM := ‹internalizeOperationsUnchecked _ { m with functions := m.functions.push _ } = Except.ok out›
+       have hIntCM := ‹internalizeOperationsUnchecked _ _ = Except.ok out›
        obtain ⟨g0, hG0Mem, hSame0⟩ :=
          internalizeOperationsUnchecked_stay hIntCM _ Array.mem_push_self hSettled0
        exact ⟨_, _, g0, hTf0, hG0Mem, hSame0⟩)

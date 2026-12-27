@@ -1957,7 +1957,7 @@ private theorem closureMatches_keepsROp {op : RuntimeOp}
     | with_reducible exact fun h _ => h
     | (intro hOp hColl
        have hInt := ‹internalizeOperationsUnchecked _ _ = Except.ok _›
-       refine runtime_batch_keepsROp ?_ _ _ hInt hOp hColl
+       refine runtime_batch_keepsROp ?_ _ _ hInt (collectRuntimeOpsFrom_mono hOp) hColl
        intro b hb hEq
        obtain ⟨x, hx, hbx⟩ := array_mapM_mem_local ‹_› b hb
        have hS := (Array.mem_filter.mp hx).2

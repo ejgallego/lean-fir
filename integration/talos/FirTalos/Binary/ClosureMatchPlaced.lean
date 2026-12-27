@@ -266,8 +266,7 @@ theorem closureMatch_doesUnder (source : Fir.Wasm.Module) {op : RuntimeOp}
     have hTakeName : appFn.name = takeClosureApplicationName :=
       takeClosureApplicationFunction_name appFnEq
     have hPuts := runtime_batch_puts_rooted (G := ClosureMatches source.closureDispatch)
-      (op := .closureMatches fn arity fixed) bindings
-      { m with functions := m.functions.push appFn, closureDispatch := source.closureDispatch }
+      (op := .closureMatches fn arity fixed) bindings _
       (fun b hb hbOp => ?_) result resultEq
     · exact Puts.first (Track.refl m.functions |>.push appFn) hPuts
     · obtain ⟨op', _, hMkB⟩ := array_mapM_mem_exists bindingsEq b hb

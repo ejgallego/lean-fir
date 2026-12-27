@@ -335,15 +335,12 @@ theorem closureMatches : Grows (ResidentRuntime.internalizeClosureMatches · fal
   all_goals first
     | exact Growth.refl _
     | rename_i inputUnit inputOk globals globalsRun reserved takeFunction takeRun bindings hBindings result hBatch
-      let base : Module := { m with functions := m.functions.push takeFunction }
       have takeFlat : Flat takeFunction.name := takeClosureApplicationFunction_flat takeRun
-      have baseGrowth : Growth m.functions base.functions := by
-        simp [base]
-        exact (Growth.refl _).push takeFlat
+      have baseGrowth := (Growth.refl m.functions).push takeFlat
       have allFlat : ∀ b ∈ bindings, Flat (RuntimeBinding.function b).name := by
         intro b member
         obtain ⟨operation, operationMember, row⟩ := array_mapM_member hBindings member
-        cases nameEq : ResidentRuntime.closureMatchName? base.closureDispatch operation with
+        cases nameEq : ResidentRuntime.closureMatchName? m.closureDispatch operation with
         | none =>
             rw [nameEq] at row
             cases target : operation.closureTarget? <;> simp [target] at row
@@ -357,11 +354,9 @@ theorem closureMatches : Grows (ResidentRuntime.internalizeClosureMatches · fal
               simpa using fields
             rw [← functionEq]
             exact closureMatchFunction_flat functionRun
-      have batchRun : internalizeOperationsUnchecked bindings base = .ok result := by
-        simpa [base] using hBatch
       change Post (fun (output : Module) => Growth m.functions output.functions) (.ok result)
       exact Post.ok (P := fun (output : Module) => Growth m.functions output.functions)
-        (baseGrowth.trans (batch_grows bindings allFlat base result batchRun))
+        (baseGrowth.trans (batch_grows bindings allFlat _ result hBatch))
 
 theorem getTag : Grows (ResidentRuntime.internalizeGetTag · false) := by
   unfold ResidentRuntime.internalizeGetTag
