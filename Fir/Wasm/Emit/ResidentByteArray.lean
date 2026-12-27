@@ -187,6 +187,7 @@ private def appendCountLocal : FVarId := ⟨`appendCount⟩
 private def wideValueLocal : FVarId := ⟨`wideValue⟩
 
 private def copyLoopLabel : FVarId := ⟨`copyLoop⟩
+private def copyBackwardLoopLabel : FVarId := ⟨`copyBackwardLoop⟩
 private def packLoopLabel : FVarId := ⟨`packLoop⟩
 private def appendLoopLabel : FVarId := ⟨`appendLoop⟩
 private def appendAllocatedLoopLabel : FVarId := ⟨`appendAllocatedLoop⟩
@@ -393,28 +394,50 @@ def copyBytesFunction : Function := {
   results := #[]
   locals := #[]
   body := [
-    .loop copyLoopLabel [
-      .localGet countParam,
-      .i32Const .uint32 0,
-      .i32Eq,
-      .ifElse [.ret] [],
-      .localGet destinationParam,
-      .localGet sourceParam,
-      .i32Load8U .uint32 0,
-      .i32Store8 .uint32 0,
-      .localGet destinationParam,
-      .i32Const .uint32 1,
-      .i32Add,
-      .localSet destinationParam,
-      .localGet sourceParam,
-      .i32Const .uint32 1,
-      .i32Add,
-      .localSet sourceParam,
-      .localGet countParam,
-      .i32Const .uint32 1,
-      .i32Sub,
-      .localSet countParam,
-      .br copyLoopLabel]] }
+    .localGet sourceParam,
+    .localGet destinationParam,
+    .i32LtU,
+    .ifElse [
+      .loop copyBackwardLoopLabel [
+        .localGet countParam,
+        .i32Const .uint32 0,
+        .i32Eq,
+        .ifElse [.ret] [],
+        .localGet countParam,
+        .i32Const .uint32 1,
+        .i32Sub,
+        .localSet countParam,
+        .localGet destinationParam,
+        .localGet countParam,
+        .i32Add,
+        .localGet sourceParam,
+        .localGet countParam,
+        .i32Add,
+        .i32Load8U .uint32 0,
+        .i32Store8 .uint32 0,
+        .br copyBackwardLoopLabel]]
+      [.loop copyLoopLabel [
+        .localGet countParam,
+        .i32Const .uint32 0,
+        .i32Eq,
+        .ifElse [.ret] [],
+        .localGet destinationParam,
+        .localGet sourceParam,
+        .i32Load8U .uint32 0,
+        .i32Store8 .uint32 0,
+        .localGet destinationParam,
+        .i32Const .uint32 1,
+        .i32Add,
+        .localSet destinationParam,
+        .localGet sourceParam,
+        .i32Const .uint32 1,
+        .i32Add,
+        .localSet sourceParam,
+        .localGet countParam,
+        .i32Const .uint32 1,
+        .i32Sub,
+        .localSet countParam,
+        .br copyLoopLabel]]] }
 
 /-- Consume one ByteArray reference after copying it to a fresh destination. -/
 private def releaseConsumedFunctionFor (validation : InputValidation) : Function := {
@@ -1049,6 +1072,34 @@ private def pushUInt64LEFunctionFor (inputValidation : InputValidation)
 def pushUInt64LEFunction : Function :=
   pushUInt64LEFunctionFor .checked .checked
 
+/-- Decode a canonical `Nat` into a `uint32`, saturating valid naturals
+`≥ 2^32` (one-limb with nonzero high word or multi-limb) to `0xFFFFFFFF`.
+Because every live wasm32 `ByteArray` has `size ≤ 2^32 - 40 < 0xFFFFFFFF`,
+saturating `srcOff`, `destOff`, and `len` at `0xFFFFFFFF` is exact for
+`ByteArray.copySlice` bounds and clamping. -/
+private def decodeSaturatingNatural32 (value dest : FVarId) : List Instruction := [
+  .localGet value,
+  .i32Const .uint32 1,
+  .i32And,
+  .ifElse
+    [.localGet value,
+      .i32Const .uint32 1,
+      .i32ShrU,
+      .localSet dest]
+    (requireLiveNatural value ++
+      load32 value headerAux1Offset ++ equalsConst .uint32 1 ++ [
+      .ifElse
+        (trapUnlessTrue (load32 value headerAllocationBytesOffset ++
+            equalsConst .uint32 (u32 (headerBytes + naturalLimbBytes))) ++
+          load32 value (headerBytes + 4) ++ equalsConst .uint32 0 ++ [
+          .ifElse
+            (trapUnlessTrue ([
+              .i32Const .uint32 (u32 maxImmediatePayload)] ++
+              load32 value headerBytes ++ [.i32LtU]) ++
+              load32 value headerBytes ++ [.localSet dest])
+            [.i32Const .uint32 0xffffffff, .localSet dest]])
+        [.i32Const .uint32 0xffffffff, .localSet dest]])]
+
 private def copySliceFunctionFor (validation : InputValidation) : Function := {
   name := externalName `ByteArray.copySlice
   params := #[(sourceParam, .object), (sourceOffsetParam, .tobject),
@@ -1074,20 +1125,17 @@ private def copySliceFunctionFor (validation : InputValidation) : Function := {
     .localSet destinationSizeLocal,
     .localGet destinationParam,
     .i32Load .uint32 (u32 headerAux2Offset),
-    .localSet capacityLocal,
-    .localGet sourceOffsetParam,
-    .call (.declaration decodeNatural32Name),
-    .localSet sourceOffsetLocal,
+    .localSet capacityLocal] ++
+    decodeSaturatingNatural32 sourceOffsetParam sourceOffsetLocal ++
+    decodeSaturatingNatural32 destinationOffsetParam destinationOffsetLocal ++
+    decodeSaturatingNatural32 lengthParam requestedLengthLocal ++
+    ResidentRelease.checkedDecrementLocal sourceOffsetParam ++
+    ResidentRelease.checkedDecrementLocal destinationOffsetParam ++
+    ResidentRelease.checkedDecrementLocal lengthParam ++ [
     .localGet sourceSizeLocal,
     .localGet sourceOffsetLocal,
     .i32LtU,
     .ifElse [.localGet destinationParam, .ret] [],
-    .localGet lengthParam,
-    .call (.declaration decodeNatural32Name),
-    .localSet requestedLengthLocal,
-    .localGet destinationOffsetParam,
-    .call (.declaration decodeNatural32Name),
-    .localSet destinationOffsetLocal,
     .localGet sourceSizeLocal,
     .localGet sourceOffsetLocal,
     .i32Sub,
@@ -1365,6 +1413,7 @@ private def internalizeSelected (module : Module) (declarations : Array Name)
   if declarations.contains `ByteArray.mk then
     unless module.functions.any (·.name == ResidentScalarBox.unboxUInt8Name) do
       throw (.missingScalarHelper ResidentScalarBox.unboxUInt8Name)
+  if declarations.contains `ByteArray.mk || declarations.contains `ByteArray.copySlice then
     unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
       throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
   let selectedExternalHelperNames := declarations.map externalName

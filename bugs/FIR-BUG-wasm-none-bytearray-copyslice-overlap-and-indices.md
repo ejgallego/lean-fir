@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-bytearray-copyslice-overlap-and-indices
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-12-27
 reproduction: bugs/repro/ByteArrayCopySliceOverlapAndIndices.lean
-regression: none
+regression: bugs/repro/ByteArrayCopySliceOverlapAndIndices.lean
 ---
 
 # Summary
@@ -83,4 +83,17 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/Emit/ResidentByteArray.lean`:
+1. `copyBytesFunction` copies backward when `source < destination` (`memmove`
+   semantics), preventing self-aliasing overlap corruption.
+2. `copySliceFunctionFor` decodes `sourceOffset`, `destinationOffset`, and
+   `length` through `decodeSaturatingNatural32` (saturating valid naturals
+   `≥ 2^32`, including multi-limb naturals, to `0xFFFFFFFF`, which is strictly
+   above every wasm32 `ByteArray.size`).
+3. `copySliceFunctionFor` decrements all three owned `Nat` arguments via
+   `ResidentRelease.checkedDecrementLocal` before returning on all paths, and
+   `internalizeSelected` requires `ResidentRelease.decrementOnceName` whenever
+   `ByteArray.copySlice` is linked.
+
+Regressed in `bugs/repro/ByteArrayCopySliceOverlapAndIndices.lean` and
+`integration/talos/artifact/resident-byte-array-client.mjs`.

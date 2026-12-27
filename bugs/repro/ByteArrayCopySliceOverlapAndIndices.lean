@@ -1,9 +1,10 @@
 import FirTalos.Binary.BinaryModel
 
 /-!
-Reproduces `bugs/FIR-BUG-wasm-none-bytearray-copyslice-overlap-and-indices.md`:
-1. `b.copySlice 0 b 1 3 true` on `#[1,2,3,4]` (cap 8) returns `[1,1,1,1]` instead of `[1,1,2,3]`.
-2. `ByteArray.copySlice empty (2^32) empty 0 0 false` traps unmarked -> `.goesWrong`.
+Regression test for `bugs/FIR-BUG-wasm-none-bytearray-copyslice-overlap-and-indices.md`:
+1. `b.copySlice 0 b 1 3 true` on `#[1,2,3,4]` (cap 8) returns `[1,1,2,3]`.
+2. `ByteArray.copySlice empty (2^32) empty 0 0 false` returns empty `ByteArray`
+   cleanly without trapping (and releases the owned heap `Nat` offset).
 -/
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
@@ -122,18 +123,20 @@ def report : IO Unit := do
         world := 0
       }
       match Wasm.run 100000 d exp (binaryInitialStore d (binarySlots art) init) (binaryEntryArgs init) {} with
+      | .Success [.i32 _] _ =>
+        IO.println "wide: ok=true"
       | .Trap last msg =>
         let beh := match trappedBehavior d init 1 last with
           | .goesWrong _ => "goesWrong"
           | .exhausted .. => "exhausted"
           | _ => "other"
         IO.println s!"wide: trap={msg}, marked={readFrontier d last 0 == exhaustedFrontier}, read={beh}"
-      | _ => IO.println "wide: unexpected non-trap"
+      | other => IO.println s!"wide: unexpected {repr other}"
     | _, _ => IO.println "wide decode/export failed"
 
-/-- info: overlap: lean=[1, 1, 2, 3] wasm=[1, 1, 1, 1]
+/-- info: overlap: lean=[1, 1, 2, 3] wasm=[1, 1, 2, 3]
 wide tier1 accepted: true
-wide: trap=unreachable, marked=false, read=goesWrong -/
+wide: ok=true -/
 #guard_msgs in
 #eval report
 

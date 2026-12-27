@@ -502,6 +502,64 @@ export async function checkResidentByteArray(bytes) {
   equal(decodeByteArray(exports, recoveredByteArray).capacity, 4,
     "ByteArray allocation after OOM rewind failed");
 
+  // Self-aliasing overlapping copySlice (FIR-BUG-wasm-none-bytearray-copyslice-overlap-and-indices).
+  let overlapRight = exports.fir_ext_ByteArray_emptyWithCapacity(nat(8)) >>> 0;
+  for (const b of [1, 2, 3, 4]) {
+    overlapRight = exports.fir_ext_ByteArray_push(overlapRight, b) >>> 0;
+  }
+  const shiftedRight = exports.fir_ext_ByteArray_copySlice(
+    overlapRight, nat(0), overlapRight, nat(1), nat(3), 1) >>> 0;
+  equal(shiftedRight, overlapRight,
+    "self-aliasing copySlice right-shift should reuse exclusive destination");
+  deepEqual(decodeByteArray(exports, shiftedRight).bytes, [1, 1, 2, 3],
+    "self-aliasing copySlice right-shift overlap corrupted bytes");
+
+  let overlapLeft = exports.fir_ext_ByteArray_emptyWithCapacity(nat(8)) >>> 0;
+  for (const b of [1, 2, 3, 4]) {
+    overlapLeft = exports.fir_ext_ByteArray_push(overlapLeft, b) >>> 0;
+  }
+  const shiftedLeft = exports.fir_ext_ByteArray_copySlice(
+    overlapLeft, nat(1), overlapLeft, nat(0), nat(3), 1) >>> 0;
+  equal(shiftedLeft, overlapLeft,
+    "self-aliasing copySlice left-shift should reuse exclusive destination");
+  deepEqual(decodeByteArray(exports, shiftedLeft).bytes, [2, 3, 4, 4],
+    "self-aliasing copySlice left-shift overlap corrupted bytes");
+
+  // Wide Nat offsets (>= 2^32) clamp without trapping, and owned heap Nats are released.
+  const wideSrc = makeByteArray([10, 20, 30]);
+  const wideDestPast = makeByteArray([1, 2]);
+  const wideSrcOff = exports.fir_numeric_make_natural(0, 1) >>> 0; // 2^32
+  const wideDstOff0 = exports.fir_numeric_make_natural(0x80000000, 0) >>> 0; // 2^31
+  const wideLen0 = exports.fir_numeric_make_natural(0, 1) >>> 0; // 2^32
+  const widePastRes = exports.fir_ext_ByteArray_copySlice(
+    wideSrc, wideSrcOff, wideDestPast, wideDstOff0, wideLen0, 1) >>> 0;
+  equal(widePastRes, wideDestPast,
+    "copySlice with srcOff >= 2^32 must return destination unchanged");
+  deepEqual(decodeByteArray(exports, widePastRes).bytes, [1, 2],
+    "copySlice with srcOff >= 2^32 mutated destination");
+  const natView = new DataView(exports.memory.buffer);
+  equal(natView.getUint32(wideSrcOff, true), KIND_FREED,
+    "copySlice leaked owned heap srcOff on early return");
+  equal(natView.getUint32(wideDstOff0, true), KIND_FREED,
+    "copySlice leaked owned heap destOff on early return");
+  equal(natView.getUint32(wideLen0, true), KIND_FREED,
+    "copySlice leaked owned heap len on early return");
+
+  const wideDestClamp = makeByteArray([1, 2]);
+  const wideDstOffClamp = exports.fir_numeric_make_natural(0, 1) >>> 0; // 2^32 -> clamp to 2
+  const wideLenClamp = exports.fir_numeric_make_natural(0, 2) >>> 0; // 2^33 -> clamp to 2
+  const wideClampRes = exports.fir_ext_ByteArray_copySlice(
+    wideSrc, nat(1), wideDestClamp, wideDstOffClamp, wideLenClamp, 1) >>> 0;
+  deepEqual(decodeByteArray(exports, wideClampRes).bytes, [1, 2, 20, 30],
+    "copySlice with wide destOff/len did not clamp to exact slice");
+  const natView2 = new DataView(exports.memory.buffer);
+  equal(natView2.getUint32(wideDstOffClamp, true), KIND_FREED,
+    "copySlice leaked owned heap destOff");
+  expect(
+    wideClampRes === wideLenClamp ||
+      natView2.getUint32(wideLenClamp, true) === KIND_FREED,
+    "copySlice leaked owned heap len (neither freed nor recycled)");
+
   const frontier = exports.fir_heap_frontier() >>> 0;
   expect(frontier > 1024, "ByteArray checks did not advance the resident frontier");
   return "PASS zero-import resident packed ByteArrays";
