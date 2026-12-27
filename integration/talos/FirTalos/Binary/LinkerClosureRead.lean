@@ -653,7 +653,7 @@ private def closureCaptureLoadProgram (fieldOffset : UInt32) (result : AbiKind) 
 private def closureProjStandaloneProgram (fieldOffset : UInt32) (result : AbiKind) : Wasm.Program :=
   closureHeapProgram (closureCaptureLoadProgram fieldOffset result) ++ [.localGet 1, .ret]
 
-private def closureProjLinkedProgram (objGlobal remGlobal : Nat)
+def closureProjLinkedProgram (objGlobal remGlobal : Nat)
     (fieldOffset : UInt32) (result : AbiKind) (releaseProg : Wasm.Program) : Wasm.Program :=
   [.globalGet objGlobal, .localGet 0, .eq, .iff 0 0 [] [.unreachable],
    .globalGet remGlobal, .const 0, .eq, .iff 0 0 [.unreachable] []] ++
@@ -671,7 +671,7 @@ private def closureProjLinkedProgram (objGlobal remGlobal : Nat)
      [],
    .localGet 1, .ret]
 
-private theorem closureProjectionFunction_fields
+theorem closureProjectionFunction_fields
     {globals : ClosureApplicationGlobals} {appOwn : Bool} {index : Nat}
     {result : AbiKind} {recycle : Bool} {f : Fir.Wasm.Function}
     (emitted : closureProjectionFunction globals appOwn index result recycle = .ok f) :
@@ -737,7 +737,7 @@ private theorem closureProjStandalone_adapted
       headerKindOffset, headerFlagsOffset, Bind.bind, Except.bind, pure, Except.pure]
 
 set_option maxRecDepth 4000 in
-private theorem closureProjLinked_adapted
+theorem closureProjLinked_adapted
     {sm : Fir.Wasm.Module} {objGlobal remGlobal index : Nat}
     {result : AbiKind} {recycle : Bool} {f : Fir.Wasm.Function} {tf : Wasm.Function}
     (emitted : closureProjectionFunction (ClosureApplicationGlobals.mk objGlobal remGlobal)
@@ -745,6 +745,8 @@ private theorem closureProjLinked_adapted
     (adapted : FirTalos.function sm f = .ok tf) :
     headerBytes + captureSlotBytes * index < UInt32.size ∧
     ∃ releaseProg,
+      FirTalos.instructions sm f [none, none, none] (canonicalClosureApplicationRelease recycle) =
+        .ok releaseProg ∧
       tf.body = closureProjLinkedProgram objGlobal remGlobal
           (UInt32.ofNat (headerBytes + captureSlotBytes * index)) result releaseProg ++
         FirTalos.functionTerminal sm f := by
@@ -775,7 +777,7 @@ private theorem closureProjLinked_adapted
           headerKindOffset, headerFlagsOffset, headerRefCountOffset,
           Bind.bind, Except.bind, pure, Except.pure, hRel] at hInst
   | ok releaseProg =>
-      refine ⟨hLt, releaseProg, ?_⟩
+      refine ⟨hLt, releaseProg, rfl, ?_⟩
       rw [hB] at hInst
       cases result <;> simp [closureProjectionSuffix?] at hSuf
       all_goals
@@ -1049,6 +1051,31 @@ private theorem wp_closureCaptureLoad
         ite_true, Nat.sub_self, List.set_cons_zero, Wasm.wp_nil]
       rw [← hVal]; exact done
 
+/-- Shared heap-validation and typed capture-load prefix for linked projection
+functions. The continuation starts with the projected lane in local 1. -/
+theorem closureProj_linked_capture_prefix
+    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host} {Q : Wasm.Assertion host}
+    {st : Wasm.Store host} {hdr : Header} {bits : UInt32} {index : Nat}
+    {actualKind result : AbiKind} {lane : LaneValue} {initLocal : Wasm.Value}
+    {s : MemoryState} {rest : Wasm.Program}
+    (hw : LiveHeaderWords st.mem bits hdr)
+    (hNonzero : bits ≠ 0)
+    (hAligned : bits &&& UInt32.ofNat (target.heapAlignment - 1) = 0)
+    (hClosure : hdr.kind = .closure)
+    (memRel : ResidentMemoryRel s st.mem)
+    (hRef : actualKind.refines result = true)
+    (hOffLt : headerBytes + captureSlotBytes * index < UInt32.size)
+    (hRead : s.memory.readClosureCapture
+      (closureCaptureAddress (Word32.ofUInt32 bits).value index) actualKind = .ok lane)
+    (done : Wasm.wp module rest Q st ⟨[.i32 bits], [physicalOfLane lane], []⟩ env) :
+    Wasm.wp module
+      (closureHeapProgram (closureCaptureLoadProgram
+        (UInt32.ofNat (headerBytes + captureSlotBytes * index)) result) ++ rest)
+      Q st ⟨[.i32 bits], [initLocal], []⟩ env := by
+  refine wp_closureHeapBody hw hNonzero hAligned hClosure ?_
+  refine wp_closureCaptureLoad memRel hRef hOffLt hRead ?_
+  exact ⟨st, [.i32 bits], [physicalOfLane lane], rfl, done⟩
+
 /-- Standalone (`applicationOwnership = false`) `closureProjectionFunction` matches
 `Fir.Wasm.Concrete.projectClosureCapture` across all 10 supported `AbiKind`s
 over `ResidentMemoryRel` alone (ZERO `ExactWords`!). -/
@@ -1156,7 +1183,7 @@ theorem closureProj_linked_nonReleasing_runs
       (fun final values =>
         final = { b with globals := { globals := nextClosureGlobals objGlobal remGlobal b.globals.globals rem } } ∧
         values = physicalOfLane lane :: tail) := by
-  obtain ⟨hOffLt, releaseProg, hBody⟩ := closureProjLinked_adapted emitted adapted
+  obtain ⟨hOffLt, releaseProg, _, hBody⟩ := closureProjLinked_adapted emitted adapted
   obtain ⟨_, _, hP, hR, hL, _⟩ := closureProjectionFunction_fields emitted
   obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
   have params : g.params.length = 1 := by rw [paramsEq, hP]; rfl
@@ -1191,9 +1218,8 @@ theorem closureProj_linked_nonReleasing_runs
   rw [ite_eq_right (by decide)]
   simp only [Wasm.wp_nil]
   -- Closure heap header checks + typed capture load
-  refine wp_closureHeapBody hw hChecks.2.1 hChecks.2.2 hKind ?_
-  refine wp_closureCaptureLoad memRel hRef hOffLt hRead ?_
-  refine ⟨_, _, _, rfl, ?_⟩
+  refine closureProj_linked_capture_prefix hw hChecks.2.1 hChecks.2.2 hKind
+    memRel hRef hOffLt hRead ?_
   -- Suffix: decrement remGlobal
   have hGs1Rem : (b.globals.globals.set remGlobal (.i32 (rem - 1)))[remGlobal]? =
       some (.i32 (rem - 1)) := List.getElem?_set_self hRemLt
