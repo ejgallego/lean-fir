@@ -166,4 +166,5 @@ import FirTalos.Binary.JointByteArraySizeAndReads
 import FirTalos.Binary.JointIntArith
 import FirTalos.Binary.JointArrayGetInternal
 import FirTalos.Binary.JointStringPosRawAlloc
+import FirTalos.Binary.JointNatBitwise
 import FirTalos.Binary.JointAll
