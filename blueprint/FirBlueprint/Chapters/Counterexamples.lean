@@ -154,8 +154,8 @@ closures with `projectedCaptureCount > 0`.
   * `Numbers` in `Free`/`BinaryBlocks` now enforces canonical heap numerics directly (closing `Decision.entry` without `CanonicalArgsAt`), and `ResidentString` now decodes arbitrary multi-limb `Nat` positions.
 *
   * `FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`
-  * `confirmed`
-  * Witnessed by {bpref "probe-usize-repr-capacity-mismatch"}[] (`usizeRepr_frontier_and_oom_mismatch`), separating `USize.repr` from the 16 proved `Nat` ↔ fixed-width conversions in {bpref "v2-binary-fixed-width-nat"}[].
+  * `fixed`
+  * `ResidentString.usizeReprFunction` now computes the exact 32-bit decimal digit count, allocates exact 40B/48B blocks matching `Concrete.allocateString`, zeroes aligned payload padding on reuse, and plugs into `JointUSizeRepr` (completing 100% of `usizeTable`).
 *
   * `FIR-BUG-impure-none-erased-value-applied` (`bugs/repro/ErasedApplication.lean`)
   * `confirmed`
