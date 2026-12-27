@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-string-pos-multilimb-nat
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Wasm/Emit/ResidentString.lean
-regression: none
+regression: Fir/Wasm/Emit/ResidentString.lean
 ---
 
 # Summary
@@ -68,4 +68,4 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/Emit/ResidentString.lean`: `offsetOfPosFunction`, `extractFunction`, `nextFunction`, `rawIsValidFunction`, `rawGetFunction`, and `rawPrevFunction` now validate `Nat` position argument(s) via `ResidentBigNumeric.validateNaturalName` and decode via `loadPositionParts` (branching on `ResidentBigNumeric.naturalCountName > 1` to set `highTarget = 1` for multi-limb positions `≥ 2^64`). Structural `#guard` checks in `Fir/Wasm/Emit/ResidentString.lean` verify that all six helpers call `ResidentBigNumeric.validateNaturalName` and `ResidentBigNumeric.naturalCountName` and never call the one-limb `ResidentNumeric.validateNaturalName`; V8/Node execution on `resident-string` confirms `isValid`, `get`, `next`, `prev`, `offsetOfPos`, and `extract` on `2^64`.

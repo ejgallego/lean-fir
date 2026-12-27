@@ -967,6 +967,32 @@ private def loadNaturalParts (value : FVarId) : List Instruction := [
   .call (.declaration ResidentNumeric.naturalHighName),
   .localSet highLocal]
 
+private def validateBigNatural (value : FVarId) : List Instruction := [
+  .localGet value,
+  .call (.declaration ResidentBigNumeric.validateNaturalName)]
+
+/-- Load a canonical arbitrary-precision `Nat` position into `(lowTarget, highTarget)`
+so that `highTarget == 0` iff the value fits in `UInt32` (with `lowTarget` holding the
+exact 32-bit byte offset), and `highTarget ≠ 0` iff the value is `≥ 2^32` (including
+multi-limb `Nat`s `≥ 2^64`). -/
+private def loadPositionParts (value lowTarget highTarget : FVarId) :
+    List Instruction := [
+  .i32Const .uint32 1,
+  .localGet value,
+  .call (.declaration ResidentBigNumeric.naturalCountName),
+  .i32LtU,
+  .ifElse
+    [.i32Const .uint32 0,
+      .localSet lowTarget,
+      .i32Const .uint32 1,
+      .localSet highTarget]
+    [.localGet value,
+      .call (.declaration ResidentNumeric.naturalLowName),
+      .localSet lowTarget,
+      .localGet value,
+      .call (.declaration ResidentNumeric.naturalHighName),
+      .localSet highTarget]]
+
 private def callCopyPayload
     (destinationObject sourceObject : FVarId)
     (destinationOffset : List Instruction)
@@ -1258,8 +1284,8 @@ def offsetOfPosFunction : Function := {
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++
-    validateNatural positionParam ++
-    loadNaturalParts positionParam ++ [
+    validateBigNatural positionParam ++
+    loadPositionParts positionParam lowLocal highLocal ++ [
     .localGet sourceParam,
     .call (.declaration byteLengthName),
     .localSet sourceLengthLocal,
@@ -1324,25 +1350,15 @@ def extractFunction : Function := {
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++
-    validateNatural beginParam ++
-    validateNatural endParam ++ [
+    validateBigNatural beginParam ++
+    validateBigNatural endParam ++ [
     .localGet sourceParam,
     .call (.declaration byteLengthName),
-    .localSet sourceLengthLocal,
-    .localGet beginParam,
-    .call (.declaration ResidentNumeric.naturalLowName),
-    .localSet leftLengthLocal,
-    .localGet beginParam,
-    .call (.declaration ResidentNumeric.naturalHighName),
-    .localSet highLocal,
+    .localSet sourceLengthLocal] ++
+    loadPositionParts beginParam leftLengthLocal highLocal ++ [
     .localGet highLocal,
-    .ifElse allocateEmptyResult [],
-    .localGet endParam,
-    .call (.declaration ResidentNumeric.naturalLowName),
-    .localSet rightLengthLocal,
-    .localGet endParam,
-    .call (.declaration ResidentNumeric.naturalHighName),
-    .localSet highLocal,
+    .ifElse allocateEmptyResult []] ++
+    loadPositionParts endParam rightLengthLocal highLocal ++ [
     .localGet highLocal,
     .i32Const .uint32 0,
     .i32Eq,
@@ -1409,8 +1425,8 @@ def nextFunction : Function := {
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++
-    validateNatural positionParam ++
-    loadNaturalParts positionParam ++ [
+    validateBigNatural positionParam ++
+    loadPositionParts positionParam lowLocal highLocal ++ [
     .localGet sourceParam,
     .call (.declaration byteLengthName),
     .localSet sourceLengthLocal,
@@ -1504,7 +1520,8 @@ def rawIsValidFunction : Function := {
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++
-    validateNatural positionParam ++ loadNaturalParts positionParam ++ [
+    validateBigNatural positionParam ++
+    loadPositionParts positionParam lowLocal highLocal ++ [
     .i32Const .uint32 0,
     .localSet rawLocal,
     .localGet highLocal,
@@ -1542,7 +1559,8 @@ def rawGetFunction : Function := {
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++
-    validateNatural positionParam ++ loadNaturalParts positionParam ++ [
+    validateBigNatural positionParam ++
+    loadPositionParts positionParam lowLocal highLocal ++ [
     .localGet highLocal,
     .ifElse [.i32Const .uint32 65, .ret] [],
     .localGet sourceParam,
@@ -1574,7 +1592,8 @@ def rawPrevFunction : Function := {
   body := [
     .localGet sourceParam,
     .call (.declaration validateName)] ++
-    validateNatural positionParam ++ loadNaturalParts positionParam ++ [
+    validateBigNatural positionParam ++
+    loadPositionParts positionParam lowLocal highLocal ++ [
     .localGet highLocal,
     .ifElse
       [.localGet positionParam,
@@ -2633,5 +2652,15 @@ private partial def instructionContains (target : Instruction) :
   (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
 #guard !expectedAllocationFunction.body.any
   (instructionContains (.call (.declaration ResidentAllocator.oomTrapName)))
+
+-- Regression check (`FIR-BUG-wasm-none-string-pos-multilimb-nat`): all six
+-- arbitrary-position String helpers validate positions via arbitrary-precision
+-- `ResidentBigNumeric.validateNaturalName` and branch on `naturalCountName > 1`,
+-- never calling the one-limb `ResidentNumeric.validateNaturalName`.
+#guard #[offsetOfPosFunction.body, extractFunction.body, nextFunction.body,
+    rawIsValidFunction.body, rawGetFunction.body, rawPrevFunction.body].all fun body =>
+  body.any (instructionContains (.call (.declaration ResidentBigNumeric.validateNaturalName))) &&
+  body.any (instructionContains (.call (.declaration ResidentBigNumeric.naturalCountName))) &&
+  !body.any (instructionContains (.call (.declaration ResidentNumeric.validateNaturalName)))
 
 end Fir.Wasm.Emit.ResidentString
