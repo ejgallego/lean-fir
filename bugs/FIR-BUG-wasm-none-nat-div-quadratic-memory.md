@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-nat-div-quadratic-memory
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-27
 reproduction: bugs/repro/nat-division-memory.mjs
-regression: none
+regression: integration/talos/artifact/resident-nat-arithmetic-client.mjs
 ---
 
 # Summary
@@ -94,4 +94,15 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `1316ab1cc` (cherry-picked from `3aa3b6e0e`, `phase2/fix-nat-div-mul-memory`).
+`ResidentNatMultiplication.function` now uses exact-size Comba column-by-column
+multiplication with zero temporary scratch and zero operand aliasing (ready for
+a `JointTable` entry, verified in
+`integration/talos/FirTalos/Binary/LinkerNatMulDiv.lean`). `divGenericFunction`
+and `modGenericFunction` eliminate the quadratic bit-walker allocations:
+single-limb divisors run in registers with zero remainder-buffer allocation, and
+multi-limb divisors divide in place using a single divisor-sized (`nb`-limb)
+temporary remainder buffer. Multi-limb `Nat.div`/`Nat.mod` remain outside
+`JointTable` until `Contract.reservedBytes` accounts for that single `nb`-limb
+remainder buffer (tracked in
+`bugs/FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch.md`).

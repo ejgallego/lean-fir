@@ -14,70 +14,58 @@ regression: none
 
 # Summary
 
-The four generic Wasm-resident `Nat` arithmetic helpers in
-`Fir/Wasm/Emit/ResidentNatArithmetic.lean` and
-`Fir/Wasm/Emit/ResidentNatMultiplication.lean` (`Nat.mul`, `Nat.div`,
-`Nat.mod`, `Nat.pow`) allocate temporary scratch `Natural` heap objects (and on
-unit/zero-divisor paths retain-and-alias borrowed heap inputs) that are neither
-modeled by `Fir.Compiler.Primitives.leafHost` (`scalarExternalTarget`) nor
-charged by `Fir.Compiler.Contract.objectBytes` / `reservedBytes` / `SmallRun`.
+Wide Wasm-resident `Nat` arithmetic helpers in
+`Fir/Wasm/Emit/ResidentNatArithmetic.lean` (`Nat.div`, `Nat.mod` for multi-limb
+divisors, and `Nat.pow`) still allocate temporary scratch `Natural` heap objects
+that are neither modeled by `Fir.Compiler.Primitives.leafHost`
+(`scalarExternalTarget`) nor charged by `Fir.Compiler.Contract.objectBytes` /
+`reservedBytes` / `SmallRun`.
 
-As a result, on valid canonical inputs whose mathematical result fits in
-`binaryHeadroom` / `SmallRun` (and succeeds in `leafHost`), all four wide
-helpers can both break `StoreView` / `HostedStoreRel` (cursor, free-list, and
-input-refcount divergence) and OOM-trap inside `binaryHeadroom` (falsifying
-`NoExhaustionWithinHeadroom` for `binaryModel`).
+**Partially fixed in `1316ab1cc` (`3aa3b6e0e`):** `Nat.mul`
+(`Fir/Wasm/Emit/ResidentNatMultiplication.lean`) now determines the exact output
+limb count before allocation and allocates once at the exact final result extent
+with zero scratch overhead and zero operand aliasing (`1 * x` and `x * 1` return
+fresh copies for heap naturals). Single-limb `Nat.div`/`Nat.mod` also allocate
+zero remainder scratch, and operand aliasing on `x % 0`, `x / 1`, and `x % d`
+(`x < d`) is fixed. Multi-limb `Nat.div`/`Nat.mod` (one `nb`-limb remainder
+buffer) and `Nat.pow` (transient `factor`/`result` scratch) remain open.
 
 ## Minimal reproduction
 
 Consider a `StoreView` / `binaryHeadroom` state with empty released lists and
 `base = wordModulus - floorBytes - 1` (`base + floorBytes < wordModulus`):
 
-1. **`Nat.div (2^31) (2^31) = 1`** (`divFunction` -> `divGenericFunction`):
-   - Result `1 ≤ maxTaggedPayload` is immediate: source heap growth is `0`
-     bytes, `reservedBytes ``Nat.div _ = 0`, and `leafHost` allocates `0` bytes.
-   - `divGenericFunction` runs bit-by-bit long division calling `Nat.add` on
-     `remainder`, allocating a `40`-byte heap `Natural` for intermediate
-     `remainder = 2^31` before subtracting `2^31` and releasing it.
+1. **`Nat.div (2^128) (2^64 + 1) = 2^64 - 1`** (`divFunction` -> `divGenericFunction`, `nb = 2`):
+   - `divMultiLimbBody` allocates a single `2`-limb (`48`-byte) remainder buffer
+     `rawLocal` before dividing in place, even for immediate-result quotients
+     such as `Nat.div (2^65) (2^64 + 1) = 1` (`0` source heap growth,
+     `reservedBytes = 0`, `leafHost` allocates `0` bytes, while
+     `divMultiLimbBody` allocates `48` bytes).
    - At `heapCursor = wordModulus - 17`, `leafHost` succeeds (`0 ≤ 17`) while
-     `divGenericFunction` OOM-traps (`40 > 17`).
+     `divMultiLimbBody` OOM-traps (`48 > 17`).
 
-2. **`Nat.mod (2^32) (2^31 + 1) = 2^31 - 1`** (`modFunction` -> `modGenericFunction`):
-   - Result `2^31 - 1 ≤ maxTaggedPayload` is immediate: source heap growth is
-     `0` bytes and `leafHost` allocates `0` bytes.
-   - `modGenericFunction` allocates `40`-byte intermediate heap `Natural`s for
-     `remainder = 2^31` and `2^32` before subtracting `2^31 + 1` and releasing
-     them; OOM-traps at `heapCursor = wordModulus - 17`.
-   - Additionally, on `(2^31) % 0 = 2^31`, `checkedModFallback` increments
-     `left`'s refcount in-place (`1 -> 2`) and returns `left` (`Δcursor = 0`),
-     whereas `leafHost` allocates a fresh `40`-byte copy (`Δcursor = 40`,
-     `left.rc = 1`).
+2. **`Nat.mod (2^65) (2^64 + 1) = 2^64 - 1`** / **`Nat.mod (2^64 + 2) (2^64 + 1) = 1`** (`modFunction` -> `modGenericFunction`, `nb = 2`):
+   - Result `1 ≤ maxTaggedPayload` is immediate (`0` bytes in `leafHost`), while
+     `divMultiLimbBody` allocates a `2`-limb (`48`-byte) remainder buffer
+     `rawLocal` before trimming and releasing it; OOM-traps at
+     `heapCursor = wordModulus - 17`.
+   - (Note: `x % 0` aliasing is now FIXED in `1316ab1cc`: `divReturnFreshLeft`
+     allocates a fresh copy for heap operands.)
 
-3. **`Nat.mul (2^32) 2 = 2^33`** (`mulFunction` -> `mulGenericFunction`):
-   - `objectBytes (.natural (2^33)) = 52`, `cellBytes (.natural (2^33)) = 40`,
-     and `reservedBytes ``Nat.mul _ = 0`.
-   - `mulGenericFunction` allocates a `2`-limb scratch buffer `raw` (`48` bytes)
-     and then allocates `out` via `makeNatural` (`40` bytes) *before* releasing
-     `raw` — peak cursor advance `88` bytes (`> 52` and `> 40`). Generally,
-     multiplying a `k`-limb natural by `2` charges `objectBytes = 40 + 8*k` but
-     consumes `72 + 16*k` bytes before releasing `raw`.
-   - At `heapCursor = wordModulus - 53`, `SmallRun`, `binaryHeadroom`, and
-     `leafHost` (`40 ≤ 53`) all succeed while `mulGenericFunction` OOM-traps
-     (`88 > 53`).
-   - Additionally, on `1 * 2^32 = 2^32`, `returnOtherIfOne` increments `b`'s
-     refcount (`1 -> 2`) and returns `b` (`Δcursor = 0`), whereas `leafHost`
-     allocates a fresh `40`-byte copy.
+3. **`Nat.mul` (FIXED in `1316ab1cc` / `3aa3b6e0e`):**
+   - Exact-size Comba multiplication now allocates once at exact `cellBytes`
+     with zero scratch and zero operand aliasing (`1 * x` copies heap operands).
+     Full arbitrary-precision `Nat.mul` refinement is proved in
+     `integration/talos/FirTalos/Binary/LinkerNatMulDiv.lean`.
 
 4. **`Nat.pow 2 33 = 2^33`** (`powFunction`):
    - `objectBytes (.natural (2^33)) = 52`, `cellBytes (.natural (2^33)) = 40`,
      and `reservedBytes ``Nat.pow _ = 0`.
-   - `powFunction` squares `factor` to `2^32` (`40` bytes) and then calls
-     `mulFunction 2 (2^32)` (`48 + 40 = 88` bytes) *before* releasing `factor`
-     — peak cursor advance `128` bytes (`> 52` and `> 40`).
+   - Even with exact-size `Nat.mul`, `powFunction` squares `factor` to `2^32`
+     (`40` bytes) and then computes `2 * 2^32` (`40` bytes) *before* releasing
+     `factor` — peak cursor advance `80` bytes (`> 52` and `> 40`).
    - At `heapCursor = wordModulus - 53`, `SmallRun`, `binaryHeadroom`, and
-     `leafHost` all succeed while `powFunction` OOM-traps (`128 > 53`).
-   - Additionally, on `(2^32) ^ 1 = 2^32`, `powFunction` delegates `1 * 2^32` to
-     `returnOtherIfOne`, aliasing `left` (`rc + 1`, `Δcursor = 0`).
+     `leafHost` (`40 ≤ 53`) all succeed while `powFunction` OOM-traps (`80 > 53`).
 
 ## Exact commands
 
@@ -112,16 +100,16 @@ refcount transitions.
 Mechanized counterexample theorems in
 `integration/talos/FirTalos/Binary/LinkerNatMulDiv.lean`:
 
-- `natMul_generic_scratch_exceeds_objectBytes` (`88 > 52` for `2^32 * 2`,
-  OOM at `wordModulus - 53`).
-- `natDiv_generic_scratch_exceeds_zero` (`40 > 0` for `2^31 / 2^31 = 1`,
+- `natDiv_multiLimb_remBuf_exceeds_zero` (`48 > 0` for `Nat.div (2^65) (2^64 + 1) = 1`,
   OOM at `wordModulus - 17`).
-- `natMod_generic_scratch_exceeds_zero` (`40 > 0` for `2^32 % (2^31 + 1) = 2^31 - 1`,
+- `natMod_multiLimb_remBuf_exceeds_zero` (`48 > 0` for `Nat.mod (2^64 + 2) (2^64 + 1) = 1`,
   OOM at `wordModulus - 17`).
-- `natPow_scratch_exceeds_objectBytes` (`128 > 52` for `2 ^ 33 = 2^33`,
+- `natPow_scratch_exceeds_objectBytes` (`80 > 52` for `2 ^ 33 = 2^33`,
   OOM at `wordModulus - 53`).
-- `natMul_unit_and_natMod_zero_aliasing` (refcount/cursor divergence between
-  `returnOtherIfOne`/`checkedModFallback` and `leafHost`).
+
+(`Nat.mul` scratch and `1 * x` / `x % 0` aliasing counterexamples were retired
+after `1316ab1cc` fixed them and full arbitrary-precision `Nat.mul` refinement
+was proved.)
 
 ## Semantic impact
 
@@ -160,4 +148,7 @@ none
 
 ## Resolution and regression
 
-Open.
+Partially fixed in `1316ab1cc` (`3aa3b6e0e`): `Nat.mul` exact-size allocation
+and zero operand aliasing (`1 * x`, `x % 0`, `x / 1`, `x % d` for `x < d`) are
+resolved; multi-limb `Nat.div`/`Nat.mod` divisor-sized remainder buffer and
+`Nat.pow` transient scratch remain open.
