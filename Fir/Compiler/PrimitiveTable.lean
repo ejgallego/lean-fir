@@ -151,7 +151,7 @@ instance : Leaf String.Pos.Raw where
 structure Gone where
 
 instance : Leaf Gone where
-  read | .erased => some {} | _ => none
+  read | .erased | .tagged .. => some {} | _ => none
   give _ := .erased
   read_give _ := rfl
   allowed _ := rfl
