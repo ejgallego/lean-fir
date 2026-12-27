@@ -369,19 +369,26 @@ export async function checkResidentString({
       9,
       10,
       307,
+      99999999,
+      100000000,
       0x7fffffff,
       0x80000000,
       0xffffffff,
     ]) {
-      assert.equal(stringValue(host, usizeRepr(value)), (value >>> 0).toString(),
+      const ptr = usizeRepr(value);
+      const expected = (value >>> 0).toString();
+      assert.equal(stringValue(host, ptr), expected,
         `USize.repr(${value})`);
+      const expectedBytes = expected.length <= 8 ? 40 : 48;
+      assert.equal(host.readHeader(ptr).bytes, expectedBytes,
+        `USize.repr(${value}) exact allocation bytes`);
     }
     const reprZero = usizeRepr(0);
     const selfAppendedRepr = append(reprZero, reprZero);
     assert.equal(stringValue(host, selfAppendedRepr), "00",
-      "exclusive self-append on roomy USize.repr payload");
+      "exclusive self-append on USize.repr payload");
     assert.ok(host.readHeader(selfAppendedRepr).bytes <= 32 + 2 * 2 + 24,
-      "exclusive self-append on roomy String exceeded 2x size bound");
+      "exclusive self-append on String exceeded 2x size bound");
   }
   if (ofList !== undefined) {
     const emptyList = charListInput(host, "");

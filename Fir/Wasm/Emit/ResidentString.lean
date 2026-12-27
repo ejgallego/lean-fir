@@ -115,8 +115,6 @@ private def decodedCodePointLocal : FVarId := ⟨`decodedCodePoint⟩
 private def decimalRemainderLocal : FVarId := ⟨`decimalRemainder⟩
 private def decimalLengthLocal : FVarId := ⟨`decimalLength⟩
 private def decimalDigitLocal : FVarId := ⟨`decimalDigit⟩
-private def decimalStartedLocal : FVarId := ⟨`decimalStarted⟩
-private def decimalBorrowLocal : FVarId := ⟨`decimalBorrow⟩
 private def listLocal : FVarId := ⟨`listValue⟩
 private def tailLocal : FVarId := ⟨`tailValue⟩
 private def charLocal : FVarId := ⟨`charValue⟩
@@ -1943,127 +1941,94 @@ def decodeCharFunction : Function := {
       decodeWidthBranch 3 decodeThreeBytes <|
       decodeWidthBranch 4 decodeFourBytes [.unreachable]) }
 
-private def decimalPowers : List UInt64 :=
-  (List.range 20).reverse.map fun exponent => UInt64.ofNat (10 ^ exponent)
+private def decimalCountLoopLabel : FVarId :=
+  ⟨Name.mkSimple "usizeReprCountLoop"⟩
 
-private def decimalLoopLabel (index : Nat) : FVarId :=
-  ⟨Name.mkSimple s!"usizeReprDigitLoop{index}"⟩
+private def decimalWriteLoopLabel : FVarId :=
+  ⟨Name.mkSimple "usizeReprWriteLoop"⟩
 
-private def uint64Low (value : UInt64) : UInt32 :=
-  UInt32.ofNat value.toNat
-
-private def uint64High (value : UInt64) : UInt32 :=
-  UInt32.ofNat (value.toNat / UInt32.size)
-
-private def splitDecimalRemainder : List Instruction := [
-  .localGet decimalRemainderLocal,
-  .i32WrapI64 .uint32,
-  .localSet lowLocal,
-  .localGet decimalRemainderLocal,
-  .i64Const .uint64 32,
-  .i64ShrU,
-  .i32WrapI64 .uint32,
-  .localSet highLocal]
-
-private def combineDecimalRemainder : List Instruction := [
-  .localGet highLocal,
-  .i64ExtendI32U .uint64,
-  .i64Const .uint64 32,
-  .i64Shl,
-  .localGet lowLocal,
-  .i64ExtendI32U .uint64,
-  .i64Or,
-  .localSet decimalRemainderLocal]
-
-private def writeDecimalDigit : List Instruction := [
-  .localGet addressLocal,
-  .localGet decimalLengthLocal,
-  .i32Add,
-  .localGet decimalDigitLocal,
-  .i32Const .uint32 48,
-  .i32Add,
-  .i32Store8 .uint32 (u32 headerBytes),
-  .localGet decimalLengthLocal,
-  .i32Const .uint32 1,
-  .i32Add,
-  .localSet decimalLengthLocal,
-  .i32Const .uint32 1,
-  .localSet decimalStartedLocal]
-
-private def emitDecimalDigit (last : Bool) : List Instruction :=
-  if last then
-    writeDecimalDigit
-  else [
-    .localGet decimalStartedLocal,
-    .i32Const .uint32 0,
-    .i32Eq,
-    .ifElse
-      [.localGet decimalDigitLocal,
-        .i32Const .uint32 0,
-        .i32Eq,
-        .ifElse [] writeDecimalDigit]
-      writeDecimalDigit]
-
-private def decimalDigitBody (index : Nat) (divisor : UInt64) :
-    List Instruction := [
-  .i32Const .uint32 0,
-  .localSet decimalDigitLocal,
-  .loop (decimalLoopLabel index) ([
-    .localGet decimalRemainderLocal,
-    .i64Const .uint64 divisor,
-    .i64LtU,
-    .ifElse [] (
-      splitDecimalRemainder ++ [
-        .localGet lowLocal,
-        .i32Const .uint32 (uint64Low divisor),
-        .i32Sub,
-        .localSet lowLocal,
-        .localGet decimalRemainderLocal,
-        .i32WrapI64 .uint32,
-        .i32Const .uint32 (uint64Low divisor),
-        .i32LtU,
-        .localSet decimalBorrowLocal,
-        .localGet highLocal,
-        .i32Const .uint32 (uint64High divisor),
-        .i32Sub,
-        .localGet decimalBorrowLocal,
-        .i32Sub,
-        .localSet highLocal] ++
-      combineDecimalRemainder ++ [
-        .localGet decimalDigitLocal,
-        .i32Const .uint32 1,
-        .i32Add,
-        .localSet decimalDigitLocal,
-        .br (decimalLoopLabel index)])])] ++
-  emitDecimalDigit (index == 19)
-
-/-- Decimal rendering for the native word-sized integer frontier. -/
+/-- Decimal rendering for the native word-sized integer frontier (`USize`).
+Uses a two-pass 32-bit decimal encoding: pass 1 counts the exact ASCII digit
+length (`1..10`), allocates an exact-size resident String via
+`allocateCapacityName` (`40` bytes for `1..8` digits, `48` bytes for `9..10`
+digits, matching `Concrete.allocateString`), and pass 2 writes the ASCII digits
+backward from `len - 1` down to `0`. -/
 def usizeReprFunction : Function := {
   name := externalName `USize.repr
   params := #[(usizeParam, .usize)]
   results := #[.object]
-  locals := #[(addressLocal, .uint32), (savedScratchLocal, .uint64),
-    (objectResultLocal, .object), (decimalRemainderLocal, .uint64),
+  locals := #[(addressLocal, .uint32), (decimalRemainderLocal, .uint32),
     (decimalLengthLocal, .uint32), (decimalDigitLocal, .uint32),
-    (decimalStartedLocal, .uint32), (decimalBorrowLocal, .uint32),
-    (lowLocal, .uint32), (highLocal, .uint32)]
+    (lowLocal, .uint32)]
   body := [
     .localGet usizeParam,
     .i64ExtendI32U .uint64,
+    .i32WrapI64 .uint32,
+    .localSet lowLocal,
+    .localGet lowLocal,
     .localSet decimalRemainderLocal,
-    .i32Const .uint32 0,
-    .i32Const .uint32 20,
+    .i32Const .uint32 1,
+    .localSet decimalLengthLocal,
+    .loop decimalCountLoopLabel [
+      .localGet decimalRemainderLocal,
+      .i32Const .uint32 10,
+      .i32LtU,
+      .ifElse [] [
+        .localGet decimalRemainderLocal,
+        .i32Const .uint32 10,
+        .i32DivU,
+        .localSet decimalRemainderLocal,
+        .localGet decimalLengthLocal,
+        .i32Const .uint32 1,
+        .i32Add,
+        .localSet decimalLengthLocal,
+        .br decimalCountLoopLabel]],
+    .localGet decimalLengthLocal,
+    .localGet decimalLengthLocal,
     .call (.declaration allocateCapacityName),
     .localSet addressLocal,
-    .i32Const .uint32 0,
-    .localSet decimalLengthLocal,
-    .i32Const .uint32 0,
-    .localSet decimalStartedLocal] ++
-    (decimalPowers.zipIdx.flatMap fun (divisor, index) =>
-      decimalDigitBody index divisor) ++ [
     .localGet addressLocal,
+    .i32Const .uint32 0,
+    .i32Store .uint32 (u32 headerBytes),
+    .localGet addressLocal,
+    .i32Const .uint32 0,
+    .i32Store .uint32 (u32 (headerBytes + 4)),
+    .i32Const .uint32 8,
     .localGet decimalLengthLocal,
-    .i32Store .uint32 (u32 headerAux1Offset),
+    .i32LtU,
+    .ifElse [
+      .localGet addressLocal,
+      .i32Const .uint32 0,
+      .i32Store .uint32 (u32 (headerBytes + 8)),
+      .localGet addressLocal,
+      .i32Const .uint32 0,
+      .i32Store .uint32 (u32 (headerBytes + 12))] [],
+    .localGet lowLocal,
+    .localSet decimalRemainderLocal,
+    .loop decimalWriteLoopLabel [
+      .localGet decimalLengthLocal,
+      .i32Const .uint32 1,
+      .i32Sub,
+      .localSet decimalLengthLocal,
+      .localGet decimalRemainderLocal,
+      .i32Const .uint32 10,
+      .i32RemU,
+      .localSet decimalDigitLocal,
+      .localGet addressLocal,
+      .localGet decimalLengthLocal,
+      .i32Add,
+      .localGet decimalDigitLocal,
+      .i32Const .uint32 48,
+      .i32Add,
+      .i32Store8 .uint32 (u32 headerBytes),
+      .localGet decimalRemainderLocal,
+      .i32Const .uint32 10,
+      .i32DivU,
+      .localSet decimalRemainderLocal,
+      .i32Const .uint32 0,
+      .localGet decimalLengthLocal,
+      .i32LtU,
+      .ifElse [.br decimalWriteLoopLabel] []],
     .localGet addressLocal,
     .call (.declaration retypeObjectName),
     .ret] }

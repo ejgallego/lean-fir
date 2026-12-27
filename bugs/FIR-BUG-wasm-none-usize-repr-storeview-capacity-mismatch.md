@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch
-status: confirmed
+status: fixed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 78f3e2cfc3289d521a7a045739d9f4d0eea95dca
@@ -9,7 +9,7 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-26
 reproduction: integration/talos/FirTalos/Binary/LinkerFixedWidthNat.lean
-regression: none
+regression: integration/talos/artifact/resident-string-client.mjs
 ---
 
 # Summary
@@ -121,5 +121,18 @@ None (FIR Wasm emitter and concrete host contract).
 
 ## Resolution and regression
 
-Open. Once aligned, replace the counterexample with a `HostedStoreRel`
-refinement proof for `ResidentString.usizeReprFunction`.
+Fixed in `Fir/Wasm/Emit/ResidentString.lean` (`usizeReprFunction`): replaced the
+fixed 20-byte (`56`-byte block) allocation and 64-bit subtraction loop with a
+two-pass 32-bit decimal renderer that first counts the exact ASCII digit length
+`len ∈ [1..10]`, allocates an exact-size string via `allocateCapacityName(len, len)`
+(`40` bytes for `0..99999999`, `48` bytes for `100000000..4294967295`, matching
+`Concrete.allocateString`), and writes the ASCII decimal digits backward from
+`len - 1` down to `0`.
+
+Verified by:
+- Exact-size Wasm refinement and `StoreView` / `allocateIn (allocateString · x.toNat.repr)`
+  proofs in `integration/talos/FirTalos/Binary/LinkerFixedWidthNat.lean` and the
+  unconditional allocating `HelperEntry tablePrimitives tableHostIn` in
+  `integration/talos/FirTalos/Binary/JointUSizeRepr.lean`.
+- Exact 40B/48B allocation regression assertions in
+  `integration/talos/artifact/resident-string-client.mjs`.

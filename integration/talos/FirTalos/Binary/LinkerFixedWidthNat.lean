@@ -43,13 +43,14 @@ Closes all 16 `Nat ↔ FixedWidth` conversion primitives omitted from
    - `UInt64.toNat` (`ResidentFloat.uint64ToNatFunction`, including `retypeNatural`)
    - `USize.toNat` (`ResidentUSize.toNatFunction` and inline `toNatCallSiteRewrite`)
 3. **1 allocating `FixedWidth → String` conversion (`USize.repr`)**:
-   - Proves a mechanized counterexample (`usizeRepr_allocationBytes_eq_56`,
-     `allocateString_usize_bytes_le_48`, `usizeRepr_frontier_and_oom_mismatch`):
-     `ResidentString.usizeReprFunction` allocates 56 bytes (`allocateCapacity 0 20`),
-     whereas `Concrete.allocateString` allocates 40 bytes (`x < 10^8`) or 48 bytes
-     (`10^8 ≤ x < 2^32`), causing frontier, free-list bucket, and OOM divergence
-     against `StoreView` / `leafHost` (tracked in
-     `bugs/FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch.md`).
+   - Proves positive exact-size Wasm refinement (`usizeRepr_runs`, `usizeRepr_oom_runs`,
+     `usizeRepr_mem_eq_writeStringBytesWasm`, `usizeRepr_exact_allocation_bytes`):
+     `ResidentString.usizeReprFunction` computes the exact decimal digit length
+     (`1..10`), allocates `40` bytes (`x < 10^8`) or `48` bytes (`10^8 ≤ x < 2^32`)
+     via `allocateCapacityName`, zeros payload padding, writes ASCII decimal digits
+     backward, and produces a `Wasm.Mem` propositionally equal to
+     `writeStringBytesWasm b1.mem addr x.toNat.repr` (matching `Concrete.allocateString`
+     and `LinkerLiteral.stringLiteral_objectWriteSpec` under `StoreView`!).
 -/
 
 set_option autoImplicit false
@@ -82,6 +83,12 @@ open private lowLocal highLocal raw32Local savedScratchLocal objectResultLocal
 open private kindParam flagsParam refCountParam markerParam aux2Param lowParam highParam
   addressLocal equalsConst callAllocateOneLimb
   from Fir.Wasm.Emit.ResidentNumeric
+
+open private usizeParam decimalRemainderLocal decimalLengthLocal decimalDigitLocal
+  decimalCountLoopLabel decimalWriteLoopLabel
+  from Fir.Wasm.Emit.ResidentString
+
+open private writeHeader32_rel_eq from FirTalos.Binary.LinkerLiteral
 
 /-! ## 1. Canonical `Nat` relation, mirror transport, and limb arithmetic -/
 
@@ -3040,135 +3047,1067 @@ theorem uint64ToNat_of_makeNatural
   rw [hStoreEq]
   simp [FirTalos.Correctness.FunctionBodyPost, args, Wasm.Function.numParams, hP, hR]
 
-/-! ## 5. Mechanized counterexample for `USize.repr` (`ResidentString.usizeReprFunction`) -/
+/-! ## 5. Exact-size Wasm refinement for `USize.repr` (`ResidentString.usizeReprFunction`) -/
 
-/-- `ResidentString.usizeReprFunction` allocates via `allocateCapacityName 0 20`
-→ `expectedAllocationFunction 20`, which always requests `56` bytes. -/
-theorem usizeRepr_allocationBytes_eq_56 :
-    align8 (headerBytes + 20) = 56 := by decide
+/-- Exact number of base-10 ASCII digits of `n : Nat` (`1` for `n < 10`,
+`1 + decimalDigitCount (n / 10)` otherwise). -/
+def decimalDigitCount (n : Nat) : Nat :=
+  if n < 10 then 1 else 1 + decimalDigitCount (n / 10)
+termination_by n
 
-/-- On `x = 0#32`, `Concrete.allocateString` allocates `40` bytes (`"0"` has 1 UTF-8 byte). -/
-theorem allocateString_zero_bytes_eq_40 :
-    cellBytes (.string (0#32 : BitVec 32).toNat.repr) = 40 := by decide
+theorem decimalDigitCount_pos (n : Nat) : 1 ≤ decimalDigitCount n := by
+  unfold decimalDigitCount; split <;> omega
 
-/-- For EVERY 32-bit `USize`, `x.toNat.repr` has at most 10 ASCII decimal digits,
-so `Concrete.allocateString` allocates at most `48` bytes — strictly less than
-the `56` bytes allocated by `ResidentString.usizeReprFunction`! -/
-theorem allocateString_usize_bytes_le_48 (x : BitVec 32) :
-    cellBytes (.string x.toNat.repr) ≤ 48 ∧ 48 < align8 (headerBytes + 20) := by
-  have hLt : x.toNat < 10 ^ 10 := Nat.lt_trans x.isLt (by decide)
-  have hCoreLen : ∀ fuel m acc,
-      (Nat.toDigitsCore 10 fuel m acc).length ≤ acc.length + fuel := by
-    intro fuel
-    induction fuel with
-    | zero => intro m acc; simp [Nat.toDigitsCore]
-    | succ f ih =>
-      intro m acc
-      rw [Nat.toDigitsCore]
-      dsimp only
-      by_cases h0 : m / 10 = 0
-      · simp [h0]
-      · simp only [h0, ↓reduceIte]
-        have := ih (m / 10) (Nat.digitChar (m % 10) :: acc)
-        simp only [List.length_cons] at this
+theorem decimalDigitCount_lt_ten {n : Nat} (h : n < 10) : decimalDigitCount n = 1 := by
+  unfold decimalDigitCount; simp [h]
+
+theorem decimalDigitCount_ge_ten {n : Nat} (h : 10 ≤ n) :
+    decimalDigitCount n = 1 + decimalDigitCount (n / 10) := by
+  conv => lhs; unfold decimalDigitCount
+  simp [show ¬ (n < 10) by omega]
+
+theorem decimalDigitCount_le_pow {k n : Nat} (hk : 1 ≤ k) (hn : n < 10 ^ k) :
+    decimalDigitCount n ≤ k := by
+  induction k generalizing n with
+  | zero => omega
+  | succ k ih =>
+    by_cases h10 : n < 10
+    · rw [decimalDigitCount_lt_ten h10]; omega
+    · rw [decimalDigitCount_ge_ten (by omega)]
+      have hDiv : n / 10 < 10 ^ k := by rw [Nat.pow_succ] at hn; omega
+      cases k with
+      | zero => simp at hDiv; omega
+      | succ k' =>
+        have := ih (by omega) hDiv
         omega
-  have hCoreBound : ∀ k fuel m acc, m < 10 ^ k → k ≤ fuel →
-      (Nat.toDigitsCore 10 fuel m acc).length ≤ acc.length + max 1 k := by
+
+theorem decimalDigitCount_le_10 {n : Nat} (h : n < UInt32.size) :
+    decimalDigitCount n ≤ 10 :=
+  decimalDigitCount_le_pow (k := 10) (by decide) (Nat.lt_trans h (by decide))
+
+theorem decimalDigitCount_le_8_iff {n : Nat} :
+    decimalDigitCount n ≤ 8 ↔ n < 100000000 := by
+  constructor
+  · intro h
+    by_contra hGe
+    have hGe' : 100000000 ≤ n := by omega
+    have hStep : ∀ k m, 10 ^ k ≤ m → k + 1 ≤ decimalDigitCount m := by
+      intro k
+      induction k with
+      | zero => intro m _; exact decimalDigitCount_pos m
+      | succ k ih =>
+        intro m hm
+        have hm10 : 10 ≤ m := by
+          have : 10 ≤ 10 ^ (k + 1) := by
+            rw [Nat.pow_succ]; have := Nat.one_le_pow k 10 (by decide); omega
+          omega
+        rw [decimalDigitCount_ge_ten hm10]
+        have hDiv : 10 ^ k ≤ m / 10 := by rw [Nat.pow_succ] at hm; omega
+        have := ih (m / 10) hDiv
+        omega
+    have := hStep 8 n (by simpa using hGe')
+    omega
+  · intro h
+    exact decimalDigitCount_le_pow (k := 8) (by decide) (by simpa using h)
+
+/-- Canonical MSB-first ASCII decimal characters for `n : Nat`. -/
+def decimalChars (n : Nat) : List Char :=
+  if n < 10 then [Nat.digitChar n]
+  else decimalChars (n / 10) ++ [Nat.digitChar (n % 10)]
+termination_by n
+
+/-- Canonical MSB-first ASCII decimal bytes for `n : Nat`. -/
+def decimalBytes (n : Nat) : List UInt8 :=
+  if n < 10 then [UInt8.ofNat (n + 48)]
+  else decimalBytes (n / 10) ++ [UInt8.ofNat (n % 10 + 48)]
+termination_by n
+
+theorem decimalBytes_length (n : Nat) : (decimalBytes n).length = decimalDigitCount n := by
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+    by_cases h10 : n < 10
+    · unfold decimalBytes decimalDigitCount; simp [h10]
+    · conv => lhs; unfold decimalBytes
+      conv => rhs; unfold decimalDigitCount
+      simp only [h10, ↓reduceIte, List.length_append, List.length_singleton]
+      rw [ih (n / 10) (by omega), Nat.add_comm]
+
+private theorem utf8EncodeChar_digitChar {d : Nat} (hd : d < 10) :
+    String.utf8EncodeChar (Nat.digitChar d) = [UInt8.ofNat (d + 48)] := by
+  interval_cases d <;> decide
+
+private theorem toDigitsCore_eq_decimalChars (fuel m : Nat) (acc : List Char) (h : m < fuel) :
+    Nat.toDigitsCore 10 fuel m acc = decimalChars m ++ acc := by
+  induction fuel generalizing m acc with
+  | zero => omega
+  | succ f ih =>
+    rw [Nat.toDigitsCore]
+    dsimp only
+    by_cases h10 : m < 10
+    · have hDiv : m / 10 = 0 := by omega
+      have hMod : m % 10 = m := Nat.mod_eq_of_lt h10
+      simp only [hDiv, ↓reduceIte, hMod]
+      conv => rhs; unfold decimalChars
+      simp [h10]
+    · have hDivNe : ¬ (m / 10 = 0) := by omega
+      simp only [hDivNe, ↓reduceIte]
+      rw [ih (m / 10) (Nat.digitChar (m % 10) :: acc) (by omega)]
+      conv => rhs; unfold decimalChars
+      simp [h10, List.append_assoc]
+
+private theorem decimalChars_flatMap_utf8 (n : Nat) :
+    (decimalChars n).flatMap String.utf8EncodeChar = decimalBytes n := by
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+    by_cases h10 : n < 10
+    · unfold decimalChars decimalBytes
+      simp [h10, utf8EncodeChar_digitChar h10]
+    · conv => lhs; unfold decimalChars
+      conv => rhs; unfold decimalBytes
+      simp only [h10, ↓reduceIte, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+        List.append_nil]
+      rw [ih (n / 10) (by omega), utf8EncodeChar_digitChar (Nat.mod_lt n (by decide))]
+
+theorem decimalBytes_eq_stringUtf8Bytes (n : Nat) :
+    decimalBytes n = stringUtf8Bytes n.repr := by
+  have hBytes : stringUtf8Bytes n.repr = (Nat.toDigits 10 n).flatMap String.utf8EncodeChar := by
+    change (String.ofList (Nat.toDigits 10 n)).toUTF8.data.toList = _
+    simp only [String.toUTF8, String.toByteArray_ofList, List.utf8Encode]
+  have hDigits : Nat.toDigits 10 n = decimalChars n := by
+    unfold Nat.toDigits
+    have h := toDigitsCore_eq_decimalChars (n + 1) n [] (Nat.lt_succ_self n)
+    simpa using h
+  rw [hBytes, hDigits, decimalChars_flatMap_utf8]
+
+theorem stringUtf8Bytes_natRepr_length (n : Nat) :
+    (stringUtf8Bytes n.repr).length = decimalDigitCount n := by
+  rw [← decimalBytes_eq_stringUtf8Bytes, decimalBytes_length]
+
+/-- Exact allocation byte size for every 32-bit `USize` (`40` bytes for
+`0..99999999`, `48` bytes for `100000000..4294967295`), matching `Concrete.allocateString`. -/
+theorem usizeRepr_exact_allocation_bytes (x : BitVec 32) :
+    align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) =
+      if x.toNat < 100000000 then 40 else 48 := by
+  rw [stringUtf8Bytes_natRepr_length]
+  have hPos := decimalDigitCount_pos x.toNat
+  have hLe10 := decimalDigitCount_le_10 x.isLt
+  by_cases h : x.toNat < 100000000
+  · have hLe8 := decimalDigitCount_le_8_iff.mpr h
+    simp only [h, ↓reduceIte, align8, headerBytes]
+    omega
+  · have hGt8 : ¬ (decimalDigitCount x.toNat ≤ 8) := fun hLe => h (decimalDigitCount_le_8_iff.mp hLe)
+    simp only [h, ↓reduceIte, align8, headerBytes]
+    omega
+
+/-- Backward decimal write matching pass 2 of `ResidentString.usizeReprFunction`:
+writes `k` least-significant base-10 digits of `r` at offsets `k - 1, ..., 0`. -/
+def writeDecimalBack (mem : Wasm.Mem) (addr : UInt32) : Nat → Nat → Wasm.Mem
+  | 0, _ => mem
+  | k + 1, r =>
+    let m1 := mem.write8 (addr + UInt32.ofNat k + UInt32.ofNat headerBytes)
+      (UInt8.ofNat (r % 10 + 48))
+    writeDecimalBack m1 addr k (r / 10)
+
+@[simp] theorem writeDecimalBack_pages (mem : Wasm.Mem) (addr : UInt32) (k r : Nat) :
+    (writeDecimalBack mem addr k r).pages = mem.pages := by
+  induction k generalizing mem r with
+  | zero => rfl
+  | succ k ih => exact ih ..
+
+private theorem u32_add_two_toNat {a : UInt32} {b c : Nat}
+    (h : a.toNat + b + c < UInt32.size) :
+    (a + UInt32.ofNat b + UInt32.ofNat c).toNat = a.toNat + b + c := by
+  have hU : UInt32.size = 4294967296 := rfl
+  have h1 : (a + UInt32.ofNat b).toNat = a.toNat + b := by
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+  rw [UInt32.toNat_add, h1, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+
+private theorem writeBytesWasm_append (mem : Wasm.Mem) (addr : UInt32) (startIdx : Nat)
+    (xs ys : List UInt8) :
+    writeBytesWasm mem addr startIdx (xs ++ ys) =
+      writeBytesWasm (writeBytesWasm mem addr startIdx xs)
+        addr (startIdx + xs.length) ys := by
+  induction xs generalizing mem startIdx with
+  | nil => simp [writeBytesWasm]
+  | cons b bs ih =>
+    simp only [List.cons_append, writeBytesWasm, List.length_cons]
+    rw [ih _ (startIdx + 1)]
+    congr 1; omega
+
+private theorem writeBytesWasm_comm_write8 (mem : Wasm.Mem) {addr : UInt32} {startIdx : Nat}
+    {xs : List UInt8} {pos : UInt32} {byte : UInt8}
+    (hFit : addr.toNat + headerBytes + startIdx + xs.length ≤ UInt32.size)
+    (hDisj : pos.toNat < addr.toNat + headerBytes + startIdx ∨
+      addr.toNat + headerBytes + startIdx + xs.length ≤ pos.toNat) :
+    writeBytesWasm (mem.write8 pos byte) addr startIdx xs =
+      (writeBytesWasm mem addr startIdx xs).write8 pos byte := by
+  induction xs generalizing mem startIdx with
+  | nil => rfl
+  | cons b bs ih =>
+    simp only [List.length_cons] at hFit hDisj
+    simp only [writeBytesWasm]
+    have hU : UInt32.size = 4294967296 := rfl
+    have hOff : (addr + UInt32.ofNat (headerBytes + startIdx)).toNat =
+        addr.toNat + headerBytes + startIdx := by
+      rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+      omega
+    have hSwap : (mem.write8 pos byte).write8 (addr + UInt32.ofNat (headerBytes + startIdx)) b =
+        (mem.write8 (addr + UInt32.ofNat (headerBytes + startIdx)) b).write8 pos byte := by
+      cases mem with
+      | mk pages bytes =>
+        simp only [Wasm.Mem.write8, Wasm.Mem.mk.injEq, true_and]
+        funext x
+        by_cases h1 : x = pos.toNat
+        · subst h1
+          have h2 : pos.toNat ≠ (addr + UInt32.ofNat (headerBytes + startIdx)).toNat := by omega
+          simp only [ite_eq_right h2]
+        · by_cases h2 : x = (addr + UInt32.ofNat (headerBytes + startIdx)).toNat
+          · subst h2
+            simp only [ite_eq_right h1]
+          · simp only [ite_eq_right h1, ite_eq_right h2]
+    rw [hSwap]
+    exact ih _ (by omega) (by omega)
+
+theorem writeDecimalBack_eq_writeBytesWasm (mem : Wasm.Mem) {addr : UInt32} {r : Nat}
+    (hFit : addr.toNat + headerBytes + decimalDigitCount r ≤ UInt32.size) :
+    writeDecimalBack mem addr (decimalDigitCount r) r =
+      writeBytesWasm mem addr 0 (decimalBytes r) := by
+  have hU : UInt32.size = 4294967296 := rfl
+  induction r using Nat.strong_induction_on generalizing mem with
+  | _ r ih =>
+    by_cases h10 : r < 10
+    · rw [decimalDigitCount_lt_ten h10]
+      unfold writeDecimalBack decimalBytes
+      simp only [h10, ↓reduceIte, Nat.mod_eq_of_lt h10, writeBytesWasm, writeDecimalBack]
+      congr 1
+      simp
+    · have hGe10 : 10 ≤ r := by omega
+      have hCount := decimalDigitCount_ge_ten hGe10
+      rw [hCount] at hFit ⊢
+      have hCountEq : 1 + decimalDigitCount (r / 10) = decimalDigitCount (r / 10) + 1 := by omega
+      rw [hCountEq, writeDecimalBack]
+      dsimp only
+      have hPosEq : addr + UInt32.ofNat (decimalDigitCount (r / 10)) + UInt32.ofNat headerBytes =
+          addr + UInt32.ofNat (headerBytes + decimalDigitCount (r / 10)) := by
+        apply UInt32.toNat_inj.mp
+        rw [u32_add_two_toNat (by omega), UInt32.toNat_add,
+          UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      rw [hPosEq]
+      have hSub := ih (r / 10) (by omega)
+        (mem.write8 (addr + UInt32.ofNat (headerBytes + decimalDigitCount (r / 10)))
+          (UInt8.ofNat (r % 10 + 48))) (by omega)
+      rw [hSub]
+      conv => rhs; unfold decimalBytes
+      simp only [h10, ↓reduceIte]
+      rw [writeBytesWasm_append, Nat.zero_add, decimalBytes_length]
+      simp only [writeBytesWasm]
+      rw [writeBytesWasm_comm_write8 mem (by rw [decimalBytes_length]; omega)
+        (Or.inr (by
+          rw [decimalBytes_length, UInt32.toNat_add,
+            UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+          omega))]
+
+/-- Exact payload-zeroing + header + backward decimal write equality with
+`LinkerLiteral.writeStringBytesWasm` for every 32-bit `USize`. -/
+theorem usizeRepr_mem_eq_writeStringBytesWasm (mem : Wasm.Mem) {addr : UInt32} (x : UInt32)
+    (hFit : addr.toNat + align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) ≤ UInt32.size) :
+    let len := decimalDigitCount x.toNat
+    let allocBytes := align8 (headerBytes + len)
+    let mHdr := writeHeader32 mem addr
+      ObjectKind.string.code stringUtf8Marker (UInt32.ofNat len) (UInt32.ofNat allocBytes)
+    let mZero0 := (mHdr.write32 (addr + UInt32.ofNat headerBytes) 0).write32
+      (addr + UInt32.ofNat (headerBytes + 4)) 0
+    let mZero := if 8 < len then
+        (mZero0.write32 (addr + UInt32.ofNat (headerBytes + 8)) 0).write32
+          (addr + UInt32.ofNat (headerBytes + 12)) 0
+      else mZero0
+    writeDecimalBack mZero addr len x.toNat =
+      writeStringBytesWasm mem addr x.toNat.repr := by
+  intro len allocBytes mHdr mZero0 mZero
+  have hLenEq : (stringUtf8Bytes x.toNat.repr).length = len := stringUtf8Bytes_natRepr_length x.toNat
+  have hPos : 1 ≤ len := decimalDigitCount_pos x.toNat
+  have hLe10 : len ≤ 10 := decimalDigitCount_le_10 x.toBitVec.isLt
+  have hB : headerBytes = 32 := rfl
+  have hU : UInt32.size = 4294967296 := rfl
+  have hAllocEq : allocBytes = if 8 < len then 48 else 40 := by
+    simp only [allocBytes, align8, hB]
+    split <;> omega
+  have hFitA : addr.toNat + allocBytes ≤ UInt32.size := by
+    show addr.toNat + align8 (headerBytes + len) ≤ UInt32.size
+    rw [← hLenEq]; exact hFit
+  have hFitLen : addr.toNat + headerBytes + len ≤ UInt32.size := by
+    have : headerBytes + len ≤ allocBytes := by simp only [allocBytes, align8]; omega
+    omega
+  rw [writeDecimalBack_eq_writeBytesWasm mZero hFitLen, decimalBytes_eq_stringUtf8Bytes]
+  unfold writeStringBytesWasm
+  dsimp only
+  suffices hZeroEq : mZero =
+      writeHeader32
+        (zeroMemWords mem addr
+          (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) / 4))
+        addr ObjectKind.string.code stringUtf8Marker
+        (UInt32.ofNat (stringUtf8Bytes x.toNat.repr).length)
+        (UInt32.ofNat (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length))) by
+    rw [hZeroEq]
+  have hPagesL : mZero.pages = mem.pages := by
+    dsimp only [mZero, mZero0, mHdr]
+    split <;> simp [writeHeader32_pages, Wasm.Mem.write32]
+  have hPagesR : (writeHeader32
+      (zeroMemWords mem addr
+        (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) / 4))
+      addr ObjectKind.string.code stringUtf8Marker
+      (UInt32.ofNat (stringUtf8Bytes x.toNat.repr).length)
+      (UInt32.ofNat (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length)))).pages = mem.pages := by
+    simp [writeHeader32_pages, zeroMemWords_pages]
+  have hDiv4 : 4 * (allocBytes / 4) = allocBytes := by
+    rw [hAllocEq]; split <;> decide
+  have hWrite32Zero : ∀ (m : Wasm.Mem) (p : UInt32) (y : Nat),
+      p.toNat ≤ y → y < p.toNat + 4 → (m.write32 p 0).bytes y = 0 := by
+    intro m p y hLo hHi
+    have hD : y - p.toNat = 0 ∨ y - p.toNat = 1 ∨ y - p.toNat = 2 ∨ y - p.toNat = 3 := by omega
+    rcases hD with hd | hd | hd | hd <;>
+    · have hy : y = p.toNat + (y - p.toNat) := by omega
+      rw [hy, hd]
+      simp [Wasm.Mem.write32]
+  have hWrite32Out : ∀ (m : Wasm.Mem) (p : UInt32) (v : UInt32) (y : Nat),
+      (y < p.toNat ∨ p.toNat + 4 ≤ y) → (m.write32 p v).bytes y = m.bytes y :=
+    fun _ _ _ _ h => mem_write32_byte_outside h
+  have hAddrOff : ∀ off : Nat, off < allocBytes →
+      (addr + UInt32.ofNat off).toNat = addr.toNat + off := fun off ho => by
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+  have hBytesEq : mZero.bytes =
+      (writeHeader32
+        (zeroMemWords mem addr
+          (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) / 4))
+        addr ObjectKind.string.code stringUtf8Marker
+        (UInt32.ofNat (stringUtf8Bytes x.toNat.repr).length)
+        (UInt32.ofNat (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length)))).bytes := by
+    funext y
+    rw [hLenEq]
+    change mZero.bytes y =
+      (writeHeader32
+        (zeroMemWords mem addr (allocBytes / 4))
+        addr ObjectKind.string.code stringUtf8Marker
+        (UInt32.ofNat len) (UInt32.ofNat allocBytes)).bytes y
+    by_cases hOut : y < addr.toNat ∨ addr.toNat + allocBytes ≤ y
+    · have hOutHdr : y < addr.toNat ∨ addr.toNat + headerBytes ≤ y := by
+        rw [hAllocEq] at hOut; rw [hB]; split at hOut <;> omega
+      have hR : (writeHeader32
+          (zeroMemWords mem addr (allocBytes / 4))
+          addr ObjectKind.string.code stringUtf8Marker
+          (UInt32.ofNat len) (UInt32.ofNat allocBytes)).bytes y = mem.bytes y := by
+        rw [writeHeader32_outside _ (by omega) hOutHdr,
+          zeroMemWords_outside _ (by rw [hDiv4]; exact hFitA) (by rw [hDiv4]; exact hOut)]
+      rw [hR]
+      have hHdrOut : mHdr.bytes y = mem.bytes y :=
+        writeHeader32_outside mem (by omega) hOutHdr
+      dsimp only [mZero, mZero0]
+      split
+      · rename_i hGt8
+        rw [hAllocEq, ite_eq_left hGt8] at hOut
+        rw [hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 12) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB]; omega),
+            hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 8) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB]; omega),
+            hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB]; omega),
+            hWrite32Out _ _ _ _ (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB]; omega),
+            hHdrOut]
+      · rename_i hLe8
+        rw [hAllocEq, ite_eq_right hLe8] at hOut
+        rw [hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; rw [hB]; omega),
+            hWrite32Out _ _ _ _ (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; rw [hB]; omega),
+            hHdrOut]
+    · push Not at hOut
+      by_cases hInHdr : y < addr.toNat + headerBytes
+      · have hOff : y = addr.toNat + (y - addr.toNat) := by omega
+        have hEqHdr : mHdr.bytes y =
+            (writeHeader32
+              (zeroMemWords mem addr (allocBytes / 4))
+              addr ObjectKind.string.code stringUtf8Marker
+              (UInt32.ofNat len) (UInt32.ofNat allocBytes)).bytes y := by
+          rw [hOff]
+          exact writeHeader32_rel_eq _ _ addr addr _ _ _ _
+            (y - addr.toNat) (by omega) (by omega) (by omega)
+        rw [← hEqHdr]
+        dsimp only [mZero, mZero0]
+        split
+        · rename_i hGt8
+          rw [hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 12) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB] at hInHdr ⊢; omega),
+              hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 8) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB] at hInHdr ⊢; omega),
+              hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB] at hInHdr ⊢; omega),
+              hWrite32Out _ _ _ _ (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB] at hInHdr ⊢; omega)]
+        · rename_i hLe8
+          rw [hWrite32Out _ _ _ _ (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; rw [hB] at hInHdr ⊢; omega),
+              hWrite32Out _ _ _ _ (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; rw [hB] at hInHdr ⊢; omega)]
+      · have hR : (writeHeader32
+            (zeroMemWords mem addr (allocBytes / 4))
+            addr ObjectKind.string.code stringUtf8Marker
+            (UInt32.ofNat len) (UInt32.ofNat allocBytes)).bytes y = 0 := by
+          rw [writeHeader32_outside _ (by omega) (Or.inr (by omega))]
+          exact zeroMemWords_inside mem (by rw [hDiv4]; exact hFitA) hOut.1 (by rw [hDiv4]; exact hOut.2)
+        rw [hR]
+        dsimp only [mZero, mZero0]
+        split
+        · rename_i hGt8
+          rw [hAllocEq, ite_eq_left hGt8] at hOut
+          by_cases h12 : addr.toNat + (headerBytes + 12) ≤ y
+          · exact hWrite32Zero _ _ y (by rw [hAddrOff (headerBytes + 12) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+              (by rw [hAddrOff (headerBytes + 12) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; rw [hB] at *; omega)
+          · rw [hWrite32Out _ _ _ _ (Or.inl (by rw [hAddrOff (headerBytes + 12) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega))]
+            by_cases h8 : addr.toNat + (headerBytes + 8) ≤ y
+            · exact hWrite32Zero _ _ y (by rw [hAddrOff (headerBytes + 8) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+                (by rw [hAddrOff (headerBytes + 8) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+            · rw [hWrite32Out _ _ _ _ (Or.inl (by rw [hAddrOff (headerBytes + 8) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega))]
+              by_cases h4 : addr.toNat + (headerBytes + 4) ≤ y
+              · exact hWrite32Zero _ _ y (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+                  (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+              · rw [hWrite32Out _ _ _ _ (Or.inl (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega))]
+                exact hWrite32Zero _ _ y (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+                  (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_left hGt8, hB]; decide)]; omega)
+        · rename_i hLe8
+          rw [hAllocEq, ite_eq_right hLe8] at hOut
+          by_cases h4 : addr.toNat + (headerBytes + 4) ≤ y
+          · exact hWrite32Zero _ _ y (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; omega)
+              (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; rw [hB] at *; omega)
+          · rw [hWrite32Out _ _ _ _ (Or.inl (by rw [hAddrOff (headerBytes + 4) (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; omega))]
+            exact hWrite32Zero _ _ y (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; omega)
+              (by rw [hAddrOff headerBytes (by rw [hAllocEq, ite_eq_right hLe8, hB]; decide)]; omega)
+  cases hM1 : mZero with
+  | mk p1 b1 =>
+    cases hM2 : writeHeader32
+        (zeroMemWords mem addr
+          (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) / 4))
+        addr ObjectKind.string.code stringUtf8Marker
+        (UInt32.ofNat (stringUtf8Bytes x.toNat.repr).length)
+        (UInt32.ofNat (align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length))) with
+    | mk p2 b2 =>
+      rw [hM1] at hPagesL hBytesEq
+      rw [hM2] at hPagesR hBytesEq
+      simp only [Wasm.Mem.mk.injEq]
+      exact ⟨hPagesL.trans hPagesR.symm, hBytesEq⟩
+
+private def usizeReprProg (capIdx retypeIdx : Nat) : Wasm.Program :=
+  [ .localGet 0, .extendUI32, .wrapI64, .localSet 5,
+    .localGet 5, .localSet 2,
+    .const 1, .localSet 3,
+    .loop 0 0 [
+      .localGet 2, .const 10, .ltU,
+      .iff 0 0 [] [
+        .localGet 2, .const 10, .divU, .localSet 2,
+        .localGet 3, .const 1, .add, .localSet 3,
+        .br 1]],
+    .localGet 3, .localGet 3, .call capIdx, .localSet 1,
+    .localGet 1, .const 0, .store32 (UInt32.ofNat headerBytes),
+    .localGet 1, .const 0, .store32 (UInt32.ofNat (headerBytes + 4)),
+    .const 8, .localGet 3, .ltU,
+    .iff 0 0 [
+      .localGet 1, .const 0, .store32 (UInt32.ofNat (headerBytes + 8)),
+      .localGet 1, .const 0, .store32 (UInt32.ofNat (headerBytes + 12))] [],
+    .localGet 5, .localSet 2,
+    .loop 0 0 [
+      .localGet 3, .const 1, .sub, .localSet 3,
+      .localGet 2, .const 10, .remU, .localSet 4,
+      .localGet 1, .localGet 3, .add,
+      .localGet 4, .const 48, .add,
+      .store8 (UInt32.ofNat headerBytes),
+      .localGet 2, .const 10, .divU, .localSet 2,
+      .const 0, .localGet 3, .ltU,
+      .iff 0 0 [.br 1] []],
+    .localGet 1, .call retypeIdx, .ret ]
+
+set_option maxRecDepth 1024 in
+private theorem usizeRepr_adapted_body {sm : Fir.Wasm.Module} {capIdx retypeIdx : Nat}
+    (hCap : FirTalos.callIndex? sm (.declaration ResidentString.allocateCapacityName) = some capIdx)
+    (hRetype : FirTalos.callIndex? sm (.declaration ResidentString.retypeObjectName) = some retypeIdx) :
+    FirTalos.instructions sm ResidentString.usizeReprFunction []
+      ResidentString.usizeReprFunction.body = .ok (usizeReprProg capIdx retypeIdx) := by
+  let f := ResidentString.usizeReprFunction
+  let strLowLocal : FVarId := ⟨`lowValue⟩
+  have hF0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) usizeParam = some 0 := by decide
+  have hF1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) addressLocal = some 1 := by decide
+  have hF2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalRemainderLocal = some 2 := by decide
+  have hF3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalLengthLocal = some 3 := by decide
+  have hF4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) decimalDigitLocal = some 4 := by decide
+  have hF5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) strLowLocal = some 5 := by decide
+  have hL1 : FirTalos.findLabel? [none, some decimalCountLoopLabel] decimalCountLoopLabel = some 1 := by decide
+  have hL2 : FirTalos.findLabel? [none, some decimalWriteLoopLabel] decimalWriteLoopLabel = some 1 := by decide
+  change FirTalos.instructions sm f [] f.body = .ok (usizeReprProg capIdx retypeIdx)
+  have hBodyDef : f.body = [
+    .localGet usizeParam,
+    .i64ExtendI32U .uint64,
+    .i32WrapI64 .uint32,
+    .localSet strLowLocal,
+    .localGet strLowLocal,
+    .localSet decimalRemainderLocal,
+    .i32Const .uint32 1,
+    .localSet decimalLengthLocal,
+    .loop decimalCountLoopLabel [
+      .localGet decimalRemainderLocal,
+      .i32Const .uint32 10,
+      .i32LtU,
+      .ifElse [] [
+        .localGet decimalRemainderLocal,
+        .i32Const .uint32 10,
+        .i32DivU,
+        .localSet decimalRemainderLocal,
+        .localGet decimalLengthLocal,
+        .i32Const .uint32 1,
+        .i32Add,
+        .localSet decimalLengthLocal,
+        .br decimalCountLoopLabel]],
+    .localGet decimalLengthLocal,
+    .localGet decimalLengthLocal,
+    .call (.declaration ResidentString.allocateCapacityName),
+    .localSet addressLocal,
+    .localGet addressLocal,
+    .i32Const .uint32 0,
+    .i32Store .uint32 (UInt32.ofNat headerBytes),
+    .localGet addressLocal,
+    .i32Const .uint32 0,
+    .i32Store .uint32 (UInt32.ofNat (headerBytes + 4)),
+    .i32Const .uint32 8,
+    .localGet decimalLengthLocal,
+    .i32LtU,
+    .ifElse [
+      .localGet addressLocal,
+      .i32Const .uint32 0,
+      .i32Store .uint32 (UInt32.ofNat (headerBytes + 8)),
+      .localGet addressLocal,
+      .i32Const .uint32 0,
+      .i32Store .uint32 (UInt32.ofNat (headerBytes + 12))] [],
+    .localGet strLowLocal,
+    .localSet decimalRemainderLocal,
+    .loop decimalWriteLoopLabel [
+      .localGet decimalLengthLocal,
+      .i32Const .uint32 1,
+      .i32Sub,
+      .localSet decimalLengthLocal,
+      .localGet decimalRemainderLocal,
+      .i32Const .uint32 10,
+      .i32RemU,
+      .localSet decimalDigitLocal,
+      .localGet addressLocal,
+      .localGet decimalLengthLocal,
+      .i32Add,
+      .localGet decimalDigitLocal,
+      .i32Const .uint32 48,
+      .i32Add,
+      .i32Store8 .uint32 (UInt32.ofNat headerBytes),
+      .localGet decimalRemainderLocal,
+      .i32Const .uint32 10,
+      .i32DivU,
+      .localSet decimalRemainderLocal,
+      .i32Const .uint32 0,
+      .localGet decimalLengthLocal,
+      .i32LtU,
+      .ifElse [.br decimalWriteLoopLabel] []],
+    .localGet addressLocal,
+    .call (.declaration ResidentString.retypeObjectName),
+    .ret] := rfl
+  rw [hBodyDef]
+  unfold usizeReprProg
+  simp only [FirTalos.instructions, FirTalos.instruction, hF0, hF1, hF2, hF3, hF4, hF5,
+    hL1, hL2, hCap, hRetype, Bind.bind, Except.bind, pure, Except.pure]
+
+/-- Pass 1 of `ResidentString.usizeReprFunction`: counts the exact decimal digit
+length `decimalDigitCount x.toNat` without modifying the store. -/
+private theorem wp_usizeRepr_countLoop {nMod : Wasm.Module} {rest : Wasm.Program}
+    {Q : Wasm.Assertion Unit} {b : Store Unit} {x : UInt32}
+    (hAfter : Wasm.wp nMod rest Q b
+      { params := [.i32 x],
+        locals := [.i32 0, .i32 (UInt32.ofNat (x.toNat / 10 ^ (decimalDigitCount x.toNat - 1))),
+          .i32 (UInt32.ofNat (decimalDigitCount x.toNat)), .i32 0, .i32 x],
+        values := [] } {}) :
+    Wasm.wp nMod
+      (.loop 0 0 [
+          .localGet 2, .const 10, .ltU,
+          .iff 0 0 [] [
+            .localGet 2, .const 10, .divU, .localSet 2,
+            .localGet 3, .const 1, .add, .localSet 3,
+            .br 1]] :: rest)
+      Q b
+      { params := [.i32 x], locals := [.i32 0, .i32 x, .i32 1, .i32 0, .i32 x], values := [] } {} := by
+  let Inv : Wasm.AssertionF Unit := fun st s =>
+    st = b ∧
+    ∃ k : Nat, k < decimalDigitCount x.toNat ∧
+      s = { params := [.i32 x],
+            locals := [.i32 0, .i32 (UInt32.ofNat (x.toNat / 10 ^ k)),
+              .i32 (UInt32.ofNat (k + 1)), .i32 0, .i32 x],
+            values := [] }
+  let μ : Store Unit → Wasm.Locals → Nat := fun _ s =>
+    match s.locals[2]? with
+    | some (Wasm.Value.i32 c) => decimalDigitCount x.toNat - c.toNat
+    | _ => 0
+  have hU : UInt32.size = 4294967296 := rfl
+  have hLe10 : decimalDigitCount x.toNat ≤ 10 := decimalDigitCount_le_10 x.toBitVec.isLt
+  have hPos : 1 ≤ decimalDigitCount x.toNat := decimalDigitCount_pos x.toNat
+  have hPowDigit : ∀ k m, k < decimalDigitCount m →
+      decimalDigitCount (m / 10 ^ k) = decimalDigitCount m - k := by
     intro k
     induction k with
-    | zero =>
-      intro fuel m acc hm _
-      have : m = 0 := by omega
-      subst this
-      cases fuel with
-      | zero => simp [Nat.toDigitsCore]
-      | succ f => simp [Nat.toDigitsCore]
+    | zero => intro m _; simp
     | succ k ih =>
-      intro fuel m acc hm hfuel
-      cases fuel with
-      | zero => omega
-      | succ f =>
-        rw [Nat.toDigitsCore]
-        dsimp only
-        by_cases h0 : m / 10 = 0
-        · simp [h0]
-        · simp only [h0, ↓reduceIte]
-          have hDiv : m / 10 < 10 ^ k := by rw [Nat.pow_succ] at hm; omega
-          have hStep := ih f (m / 10) (Nat.digitChar (m % 10) :: acc) hDiv (by omega)
-          simp only [List.length_cons] at hStep
-          by_cases hk : k = 0
-          · subst hk; omega
-          · omega
-  have hDigits : (Nat.toDigits 10 x.toNat).length ≤ 10 := by
-    unfold Nat.toDigits
-    by_cases h10 : x.toNat < 10
-    · interval_cases hV : x.toNat <;> decide
-    · have := hCoreBound 10 (x.toNat + 1) x.toNat [] hLt (by omega)
-      simpa using this
-  have hAllAscii : ∀ c ∈ Nat.toDigits 10 x.toNat, c.utf8Size = 1 := by
-    have hCore : ∀ fuel m acc, (∀ c ∈ acc, c.utf8Size = 1) →
-        ∀ c ∈ Nat.toDigitsCore 10 fuel m acc, c.utf8Size = 1 := by
-      intro fuel
-      induction fuel with
-      | zero => intro m acc hacc c hc; simpa [Nat.toDigitsCore] using hacc c hc
-      | succ f ihf =>
-        intro m acc hacc c hc
-        rw [Nat.toDigitsCore] at hc
-        dsimp only at hc
-        have hDigit : (Nat.digitChar (m % 10)).utf8Size = 1 := by
-          have hM : m % 10 < 10 := Nat.mod_lt m (by decide)
-          have hCases : m % 10 = 0 ∨ m % 10 = 1 ∨ m % 10 = 2 ∨ m % 10 = 3 ∨ m % 10 = 4 ∨
-              m % 10 = 5 ∨ m % 10 = 6 ∨ m % 10 = 7 ∨ m % 10 = 8 ∨ m % 10 = 9 := by omega
-          rcases hCases with h | h | h | h | h | h | h | h | h | h <;> rw [h] <;> decide
-        by_cases h0 : m / 10 = 0
-        · simp only [h0, ↓reduceIte] at hc
-          rcases List.mem_cons.mp hc with rfl | hc'
-          · exact hDigit
-          · exact hacc c hc'
-        · simp only [h0, ↓reduceIte] at hc
-          exact ihf (m / 10) _ (fun c' hc' => by
-            rcases List.mem_cons.mp hc' with rfl | hc''
-            · exact hDigit
-            · exact hacc c' hc'') c hc
-    exact hCore (x.toNat + 1) x.toNat [] (by simp)
-  have hUtf8 : ∀ cs : List Char, (∀ c ∈ cs, c.utf8Size = 1) →
-      (String.ofList cs).utf8ByteSize = cs.length := by
-    intro cs
-    induction cs with
-    | nil => intro _; rfl
-    | cons c cs ih =>
-      intro hall
-      have hc := hall c (by simp)
-      have hcs := ih (fun d hd => hall d (by simp [hd]))
-      simp [hc, hcs, Nat.add_comm]
-  have hBytesLen : (stringUtf8Bytes x.toNat.repr).length ≤ 10 := by
-    have hEqStr : x.toNat.repr = String.ofList (Nat.toDigits 10 x.toNat) := rfl
-    have hLenEq : (stringUtf8Bytes x.toNat.repr).length = x.toNat.repr.utf8ByteSize := by
-      unfold stringUtf8Bytes String.toUTF8
-      rw [Array.length_toList, ByteArray.size_data, String.size_toByteArray]
-    rw [hLenEq, hEqStr, hUtf8 _ hAllAscii]
-    exact hDigits
-  refine ⟨?_, by decide⟩
-  change align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) ≤ 48
-  unfold align8 headerBytes
-  omega
+      intro m hk
+      have hGe10 : 10 ≤ m := by
+        by_contra hLt
+        rw [decimalDigitCount_lt_ten (by omega)] at hk; omega
+      rw [decimalDigitCount_ge_ten hGe10] at hk ⊢
+      have hDivPow : m / 10 ^ (k + 1) = (m / 10) / 10 ^ k := by
+        rw [Nat.pow_succ', Nat.div_div_eq_div_mul]
+      rw [hDivPow, ih (m / 10) (by omega)]
+      omega
+  refine Wasm.wp_loop_cons Inv μ ⟨rfl, 0, hPos, by simp⟩ ?_
+  rintro st s ⟨rfl, k, hk, rfl⟩
+  have hDivFit : x.toNat / 10 ^ k < UInt32.size := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.toBitVec.isLt
+  have hDivToNat : (UInt32.ofNat (x.toNat / 10 ^ k)).toNat = x.toNat / 10 ^ k :=
+    UInt32.toNat_ofNat_of_lt' hDivFit
+  have hCntToNat : (UInt32.ofNat (k + 1)).toNat = k + 1 :=
+    UInt32.toNat_ofNat_of_lt' (by omega)
+  have hRemCnt := hPowDigit k x.toNat hk
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+    show ¬ (2 < 1) by decide, show 2 < 1 + 5 by decide, show 2 - 1 = 1 by decide,
+    ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero,
+    Wasm.wp_const_cons, Wasm.wp_ltU_cons]
+  by_cases hLast : k + 1 = decimalDigitCount x.toNat
+  · have hLt10 : x.toNat / 10 ^ k < 10 := by
+      by_contra hGe
+      have := decimalDigitCount_ge_ten (show 10 ≤ x.toNat / 10 ^ k by omega)
+      have := decimalDigitCount_pos ((x.toNat / 10 ^ k) / 10)
+      omega
+    have hCmp : UInt32.ofNat (x.toNat / 10 ^ k) < (10 : UInt32) := by
+      rw [UInt32.lt_iff_toNat_lt, hDivToNat]; exact hLt10
+    rw [ite_eq_left hCmp]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_left (by decide), Wasm.wp_nil]
+    dsimp only
+    rw [Wasm.wp_nil]
+    dsimp only
+    simp only [List.take_zero, List.drop_zero, List.nil_append]
+    have hK : k = decimalDigitCount x.toNat - 1 := by omega
+    rw [hLast, hK]
+    exact hAfter
+  · have hGe10 : 10 ≤ x.toNat / 10 ^ k := by
+      by_contra hLt
+      have := decimalDigitCount_lt_ten (show x.toNat / 10 ^ k < 10 by omega)
+      omega
+    have hCmp : ¬ (UInt32.ofNat (x.toNat / 10 ^ k) < (10 : UInt32)) := by
+      rw [UInt32.lt_iff_toNat_lt, hDivToNat]; show ¬ (x.toNat / 10 ^ k < 10); omega
+    rw [ite_eq_right hCmp]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_right (by decide)]
+    have hDivStep : UInt32.ofNat (x.toNat / 10 ^ k) / (10 : UInt32) =
+        UInt32.ofNat (x.toNat / 10 ^ (k + 1)) := by
+      apply UInt32.toNat_inj.mp
+      rw [UInt32.toNat_div, hDivToNat,
+        UInt32.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.toNat_lt)]
+      show (x.toNat / 10 ^ k) / 10 = x.toNat / 10 ^ (k + 1)
+      rw [Nat.pow_succ, Nat.div_div_eq_div_mul]
+    have hAddStep : (1 : UInt32) + UInt32.ofNat (k + 1) = UInt32.ofNat (k + 2) := by
+      apply UInt32.toNat_inj.mp
+      rw [UInt32.toNat_add, hCntToNat, UInt32.toNat_ofNat_of_lt' (by omega),
+        show (1 : UInt32).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega)]
+      omega
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_divU_cons,
+      show (10 : UInt32) ≠ 0 by decide, ↓reduceIte, hDivStep,
+      Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_add_cons, hAddStep,
+      Wasm.wp_br_cons, List.length_cons, List.length_nil,
+      show ¬ (2 < 1) by decide, show 2 < 1 + 5 by decide, show 2 - 1 = 1 by decide,
+      show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+      List.getElem?_cons_succ, List.getElem?_cons_zero,
+      List.set_cons_succ, List.set_cons_zero,
+      List.take_zero, List.drop_zero, List.nil_append]
+    refine ⟨⟨rfl, k + 1, by omega, rfl⟩, ?_⟩
+    simp only [μ, List.getElem?_cons_succ, List.getElem?_cons_zero,
+      hCntToNat, UInt32.toNat_ofNat_of_lt' (show k + 2 < UInt32.size by omega)]
+    omega
 
-/-- Concrete frontier, free-list bucket, and OOM divergence for `USize.repr` at
-`x = 0#32`:
-- At `heapCursor = wordModulus - 48` with empty free list, `allocateString`
-  succeeds (`+40 ≤ wordModulus`), while `ResidentString.usizeReprFunction`'s
-  `56`-byte allocation exceeds `wordModulus` (`wordModulus - 48 + 56 > wordModulus`)
-  and OOM-traps.
-- Even when both fit (`heapCursor = heapBase`), post-call frontier and exact
-  free-list bucket diverge (`40 ≠ 56`), so `StoreView` / `HostedStoreRel` cannot
-  hold for `USize.repr` against `leafHost` / `allocateString`. -/
-theorem usizeRepr_frontier_and_oom_mismatch :
-    let hostBytes := cellBytes (.string (0#32 : BitVec 32).toNat.repr)
-    let wasmBytes := align8 (headerBytes + 20)
-    let cursor := wordModulus - 48
-    hostBytes ≠ wasmBytes ∧
-    cursor + hostBytes < wordModulus ∧
-    wordModulus ≤ cursor + wasmBytes := by
-  decide
+/-- Pass 2 of `ResidentString.usizeReprFunction`: writes all `decimalDigitCount x.toNat`
+ASCII digits backward into `[addr + headerBytes, addr + headerBytes + len)`. -/
+private theorem wp_usizeRepr_writeLoop {nMod : Wasm.Module} {rest : Wasm.Program}
+    {Q : Wasm.Assertion Unit} {b : Store Unit} {x addr : UInt32}
+    (hInMem : addr.toNat + headerBytes + decimalDigitCount x.toNat ≤ b.mem.pages * wasmPageBytes)
+    (hFit : addr.toNat + headerBytes + decimalDigitCount x.toNat ≤ UInt32.size)
+    (hAfter : ∀ remEnd digitEnd : UInt32, Wasm.wp nMod rest Q
+      { b with mem := writeDecimalBack b.mem addr (decimalDigitCount x.toNat) x.toNat }
+      { params := [.i32 x],
+        locals := [.i32 addr, .i32 remEnd, .i32 0, .i32 digitEnd, .i32 x],
+        values := [] } {}) :
+    Wasm.wp nMod
+      (.loop 0 0 [
+          .localGet 3, .const 1, .sub, .localSet 3,
+          .localGet 2, .const 10, .remU, .localSet 4,
+          .localGet 1, .localGet 3, .add,
+          .localGet 4, .const 48, .add,
+          .store8 (UInt32.ofNat headerBytes),
+          .localGet 2, .const 10, .divU, .localSet 2,
+          .const 0, .localGet 3, .ltU,
+          .iff 0 0 [.br 1] []] :: rest)
+      Q b
+      { params := [.i32 x],
+        locals := [.i32 addr, .i32 x, .i32 (UInt32.ofNat (decimalDigitCount x.toNat)), .i32 0, .i32 x],
+        values := [] } {} := by
+  let len := decimalDigitCount x.toNat
+  have hU : UInt32.size = 4294967296 := rfl
+  have hPos : 1 ≤ len := decimalDigitCount_pos x.toNat
+  have hLe10 : len ≤ 10 := decimalDigitCount_le_10 x.toBitVec.isLt
+  let Inv : Wasm.AssertionF Unit := fun st s =>
+    ∃ (k : Nat) (r : Nat) (d : UInt32),
+      1 ≤ k ∧ k ≤ len ∧ r < UInt32.size ∧
+      st.mem.pages = b.mem.pages ∧
+      writeDecimalBack st.mem addr k r = writeDecimalBack b.mem addr len x.toNat ∧
+      { st with mem := b.mem } = b ∧
+      s = { params := [.i32 x],
+            locals := [.i32 addr, .i32 (UInt32.ofNat r), .i32 (UInt32.ofNat k), .i32 d, .i32 x],
+            values := [] }
+  let μ : Store Unit → Wasm.Locals → Nat := fun _ s =>
+    match s.locals[2]? with
+    | some (Wasm.Value.i32 k) => k.toNat
+    | _ => 0
+  refine Wasm.wp_loop_cons Inv μ
+    ⟨len, x.toNat, 0, hPos, le_rfl, x.toNat_lt, rfl, rfl, rfl,
+      by rw [UInt32.ofNat_toNat]⟩ ?_
+  rintro st s ⟨k, r, d, hkPos, hkLe, hrFit, hPages, hEqBack, hBase, rfl⟩
+  obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+  have hkToNat : (UInt32.ofNat (k' + 1)).toNat = k' + 1 := UInt32.toNat_ofNat_of_lt' (by omega)
+  have hk'ToNat : (UInt32.ofNat k').toNat = k' := UInt32.toNat_ofNat_of_lt' (by omega)
+  have hrToNat : (UInt32.ofNat r).toNat = r := UInt32.toNat_ofNat_of_lt' hrFit
+  have hSub : UInt32.ofNat (k' + 1) - (1 : UInt32) = UInt32.ofNat k' := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_sub_of_le (UInt32.ofNat (k' + 1)) (1 : UInt32)
+        (show (1 : UInt32) ≤ UInt32.ofNat (k' + 1) by
+          rw [UInt32.le_iff_toNat_le, hkToNat]; show 1 ≤ k' + 1; omega),
+      hkToNat, hk'ToNat]
+    rfl
+  have hRem : UInt32.ofNat r % (10 : UInt32) = UInt32.ofNat (r % 10) := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_mod, hrToNat, UInt32.toNat_ofNat_of_lt' (by omega)]
+    rfl
+  have hDiv : UInt32.ofNat r / (10 : UInt32) = UInt32.ofNat (r / 10) := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_div, hrToNat, UInt32.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hrFit)]
+    rfl
+  have hAdd48 : (48 : UInt32) + UInt32.ofNat (r % 10) = UInt32.ofNat (r % 10 + 48) := by
+    apply UInt32.toNat_inj.mp
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
+      show (48 : UInt32).toNat = 48 by decide, UInt32.toNat_ofNat_of_lt' (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+    omega
+  have hAddrComm : UInt32.ofNat k' + addr = addr + UInt32.ofNat k' := UInt32.add_comm ..
+  have hByteEq : (UInt32.ofNat (r % 10 + 48)).toUInt8 = UInt8.ofNat (r % 10 + 48) := by
+    have hU8 : UInt8.size = 256 := rfl
+    apply UInt8.toNat_inj.mp
+    rw [UInt32.toNat_toUInt8, UInt32.toNat_ofNat_of_lt' (by omega),
+      UInt8.toNat_ofNat_of_lt' (by omega)]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hNoTrap : ¬ ((addr + UInt32.ofNat k').toNat + (UInt32.ofNat headerBytes).toNat + 1 >
+      st.mem.pages * 65536) := by
+    have h1 : (addr + UInt32.ofNat k').toNat = addr.toNat + k' := by
+      rw [UInt32.toNat_add, hk'ToNat, Nat.mod_eq_of_lt (by omega)]
+    have h2 : (UInt32.ofNat headerBytes).toNat = headerBytes := by decide
+    rw [h1, h2, hPages]
+    unfold wasmPageBytes at hInMem; omega
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_sub_cons,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_remU_cons, Wasm.wp_add_cons,
+    Wasm.wp_store8_cons, Wasm.wp_divU_cons, Wasm.wp_ltU_cons,
+    show (10 : UInt32) ≠ 0 by decide, ↓reduceIte, hSub, hRem, hAdd48, hAddrComm, hByteEq, hDiv,
+    ite_eq_right hNoTrap,
+    List.length_cons, List.length_nil,
+    show ¬ (1 < 1) by decide, show 1 < 1 + 5 by decide, show 1 - 1 = 0 by decide,
+    show ¬ (2 < 1) by decide, show 2 < 1 + 5 by decide, show 2 - 1 = 1 by decide,
+    show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+    show ¬ (4 < 1) by decide, show 4 < 1 + 5 by decide, show 4 - 1 = 3 by decide,
+    List.getElem?_cons_succ, List.getElem?_cons_zero,
+    List.set_cons_succ, List.set_cons_zero]
+  set mNext := st.mem.write8 (addr + UInt32.ofNat k' + UInt32.ofNat headerBytes)
+    (UInt8.ofNat (r % 10 + 48))
+  have hBackStep : writeDecimalBack mNext addr k' (r / 10) =
+      writeDecimalBack b.mem addr len x.toNat := hEqBack
+  cases k' with
+  | zero =>
+    rw [ite_eq_right (by decide)]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_right (by decide), Wasm.wp_nil]
+    dsimp only
+    rw [Wasm.wp_nil]
+    dsimp only
+    simp only [List.take_zero, List.drop_zero, List.nil_append]
+    have hStEq : { st with mem := mNext } =
+        { b with mem := writeDecimalBack b.mem addr len x.toNat } := by
+      have hM : mNext = writeDecimalBack b.mem addr len x.toNat := by
+        simpa [writeDecimalBack] using hBackStep
+      cases st; cases b; cases hBase; simp [hM]
+    rw [hStEq]
+    exact hAfter (UInt32.ofNat (r / 10)) (UInt32.ofNat (r % 10))
+  | succ k'' =>
+    have hGt0 : (0 : UInt32) < UInt32.ofNat (k'' + 1) := by
+      rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega)]; show 0 < k'' + 1; omega
+    rw [ite_eq_left hGt0]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_left (by decide), Wasm.wp_br_cons]
+    simp only [List.take_zero, List.drop_zero, List.nil_append]
+    refine ⟨⟨k'' + 1, r / 10, UInt32.ofNat (r % 10), by omega, by omega,
+      Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hrFit, hPages, hBackStep, hBase, rfl⟩, ?_⟩
+    simp only [μ, List.getElem?_cons_succ, List.getElem?_cons_zero,
+      UInt32.toNat_ofNat_of_lt' (show k'' + 1 < UInt32.size by omega),
+      UInt32.toNat_ofNat_of_lt' (show k'' + 2 < UInt32.size by omega)]
+    omega
+
+/-- Complete exact-size Wasm refinement of `ResidentString.usizeReprFunction`:
+returns `.i32 addr` with store memory propositionally equal to
+`writeStringBytesWasm b1.mem addr x.toNat.repr` (matching `Concrete.allocateString`). -/
+theorem usizeRepr_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
+    {fnIdx capIdx retypeIdx : Nat} {adapted : Wasm.Function}
+    {b b1 : Store Unit} {x addr : UInt32} {tail : List Wasm.Value}
+    (hCapCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateCapacityName) = some capIdx)
+    (hRetypeCall : FirTalos.callIndex? sm (.declaration ResidentString.retypeObjectName) = some retypeIdx)
+    (hAdapt : FirTalos.function sm ResidentString.usizeReprFunction = .ok adapted)
+    (notImport : nMod.imports[fnIdx]? = none)
+    (found : nMod.funcs[fnIdx - nMod.imports.length]? = some adapted)
+    (hCapRun : Wasm.TerminatesWith {} nMod capIdx b
+      [.i32 (UInt32.ofNat (decimalDigitCount x.toNat)),
+       .i32 (UInt32.ofNat (decimalDigitCount x.toNat))]
+      (fun st' vs =>
+        st' = { b1 with mem := (writeHeader32 b1.mem addr
+          ObjectKind.string.code stringUtf8Marker
+          (UInt32.ofNat (decimalDigitCount x.toNat))
+          (UInt32.ofNat (align8 (headerBytes + decimalDigitCount x.toNat)))) } ∧
+        vs = [.i32 addr]))
+    (hAddrIn : addr.toNat + align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) ≤
+      b1.mem.pages * wasmPageBytes)
+    (hAddrFit : addr.toNat + align8 (headerBytes + (stringUtf8Bytes x.toNat.repr).length) ≤
+      UInt32.size)
+    (hRetypeRun : ∀ bFinal : Store Unit, bFinal.mem.pages = b1.mem.pages →
+      Wasm.TerminatesWith {} nMod retypeIdx bFinal [.i32 addr]
+        (fun st' vs => st' = bFinal ∧ vs = [.i32 addr])) :
+    Wasm.TerminatesWith {} nMod fnIdx b (.i32 x :: tail)
+      (fun final values =>
+        final = { b1 with mem := writeStringBytesWasm b1.mem addr x.toNat.repr } ∧
+        values = .i32 addr :: tail) := by
+  have hProg := usizeRepr_adapted_body hCapCall hRetypeCall
+  have hBody := adapted_body_eq hAdapt hProg
+  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
+  have hNP : adapted.numParams = 1 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.usizeReprFunction]
+  have hNR : adapted.results.length = 1 := by simp [hSig.2.2, ResidentString.usizeReprFunction]
+  have hLoc : adapted.locals = [.i32, .i32, .i32, .i32, .i32] := by
+    simp [hSig.2.1, ResidentString.usizeReprFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
+  have hLenEq : (stringUtf8Bytes x.toNat.repr).length = decimalDigitCount x.toNat :=
+    stringUtf8Bytes_natRepr_length x.toNat
+  set len := decimalDigitCount x.toNat
+  have hU : UInt32.size = 4294967296 := rfl
+  have hPos : 1 ≤ len := decimalDigitCount_pos x.toNat
+  have hLe10 : len ≤ 10 := decimalDigitCount_le_10 x.toBitVec.isLt
+  have hAllocEq : align8 (headerBytes + len) = if 8 < len then 48 else 40 := by
+    simp only [align8, headerBytes]; split <;> omega
+  have hWrap : UInt32.ofNat ((UInt64.ofNat x.toNat).toNat % 2 ^ 32) = x := by
+    apply UInt32.toNat_inj.mp
+    have hxLt := x.toNat_lt
+    have hU64 : UInt64.size = 18446744073709551616 := rfl
+    rw [UInt32.toNat_ofNat', UInt64.toNat_ofNat_of_lt' (by omega)]
+    change (x.toNat % 4294967296) % 4294967296 = x.toNat
+    omega
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+  rw [hBody]
+  have hInit : adapted.toLocals ((.i32 x :: tail).take adapted.numParams).reverse =
+      { params := [.i32 x], locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
+    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
+  rw [hInit]
+  unfold usizeReprProg
+  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, hWrap,
+    Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_const_cons,
+    List.length_cons, List.length_nil,
+    show 0 < 1 by decide,
+    show ¬ (2 < 1) by decide, show 2 < 1 + 5 by decide, show 2 - 1 = 1 by decide,
+    show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+    show ¬ (5 < 1) by decide, show 5 < 1 + 5 by decide, show 5 - 1 = 4 by decide,
+    ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    List.set_cons_zero, List.set_cons_succ]
+  refine wp_usizeRepr_countLoop ?_
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+    show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+    ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
+  refine wp_terminatesWith_call hCapRun ?_
+  have hIn32 : ∀ off : Nat, off + 4 ≤ align8 (headerBytes + len) →
+      ¬ (addr.toNat + (UInt32.ofNat off).toNat + 4 > b1.mem.pages * 65536) := fun off ho => by
+    rw [UInt32.toNat_ofNat_of_lt' (by rw [hAllocEq] at ho; split at ho <;> omega)]
+    rw [hLenEq] at hAddrIn; unfold wasmPageBytes at hAddrIn; omega
+  have hIn0 := hIn32 headerBytes (by rw [hAllocEq]; unfold headerBytes; split <;> omega)
+  have hIn4 := hIn32 (headerBytes + 4) (by rw [hAllocEq]; unfold headerBytes; split <;> omega)
+  have hPagesHdr : (writeHeader32 b1.mem addr
+      ObjectKind.string.code stringUtf8Marker (UInt32.ofNat len)
+      (UInt32.ofNat (align8 (headerBytes + len)))).pages = b1.mem.pages := rfl
+  have hPagesW32 : ∀ (m : Wasm.Mem) (p v : UInt32), (m.write32 p v).pages = m.pages := fun _ _ _ => rfl
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    Wasm.wp_const_cons, Wasm.wp_store32_cons, Wasm.wp_ltU_cons,
+    List.length_cons, List.length_nil,
+    show ¬ (1 < 1) by decide, show 1 < 1 + 5 by decide, show 1 - 1 = 0 by decide,
+    show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+    ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero,
+    List.set_cons_zero,
+    hPagesHdr, hPagesW32, ite_eq_right hIn0, ite_eq_right hIn4]
+  set mHdr := writeHeader32 b1.mem addr
+    ObjectKind.string.code stringUtf8Marker (UInt32.ofNat len)
+    (UInt32.ofNat (align8 (headerBytes + len)))
+  set mZero0 := (mHdr.write32 (addr + UInt32.ofNat headerBytes) 0).write32
+    (addr + UInt32.ofNat (headerBytes + 4)) 0
+  set mZero := if 8 < len then
+      (mZero0.write32 (addr + UInt32.ofNat (headerBytes + 8)) 0).write32
+        (addr + UInt32.ofNat (headerBytes + 12)) 0
+    else mZero0
+  have hPagesZero0 : mZero0.pages = b1.mem.pages := rfl
+  have hZeroPages : mZero.pages = b1.mem.pages := by
+    dsimp only [mZero, mZero0, mHdr]
+    split <;> rfl
+  have hAfterZero : Wasm.wp nMod
+      (.localGet 5 :: .localSet 2 ::
+        .loop 0 0 [
+          .localGet 3, .const 1, .sub, .localSet 3,
+          .localGet 2, .const 10, .remU, .localSet 4,
+          .localGet 1, .localGet 3, .add,
+          .localGet 4, .const 48, .add,
+          .store8 (UInt32.ofNat headerBytes),
+          .localGet 2, .const 10, .divU, .localSet 2,
+          .const 0, .localGet 3, .ltU,
+          .iff 0 0 [.br 1] []] ::
+        .localGet 1 :: .call retypeIdx :: .ret ::
+        FirTalos.functionTerminal sm ResidentString.usizeReprFunction)
+      (FunctionBodyPost adapted (.i32 x :: tail)
+        (fun final values =>
+          final = { b1 with mem := writeStringBytesWasm b1.mem addr x.toNat.repr } ∧
+          values = .i32 addr :: tail))
+      { b1 with mem := mZero }
+      { params := [.i32 x],
+        locals := [.i32 addr, .i32 (UInt32.ofNat (x.toNat / 10 ^ (len - 1))),
+          .i32 (UInt32.ofNat len), .i32 0, .i32 x],
+        values := [] } {} := by
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+      List.length_cons, List.length_nil,
+      show ¬ (2 < 1) by decide, show 2 < 1 + 5 by decide, show 2 - 1 = 1 by decide,
+      show ¬ (5 < 1) by decide, show 5 < 1 + 5 by decide, show 5 - 1 = 4 by decide,
+      ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero,
+      List.set_cons_succ, List.set_cons_zero]
+    refine wp_usizeRepr_writeLoop
+      (by
+        rw [hZeroPages]; rw [hLenEq] at hAddrIn
+        have hLe : headerBytes + len ≤ align8 (headerBytes + len) := by unfold align8; omega
+        omega)
+      (by
+        rw [hLenEq] at hAddrFit
+        have hLe : headerBytes + len ≤ align8 (headerBytes + len) := by unfold align8; omega
+        omega)
+      ?_
+    intro remEnd digitEnd
+    have hMemEq : writeDecimalBack mZero addr len x.toNat =
+        writeStringBytesWasm b1.mem addr x.toNat.repr :=
+      usizeRepr_mem_eq_writeStringBytesWasm b1.mem x hAddrFit
+    rw [hMemEq]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show ¬ (1 < 1) by decide, show 1 < 1 + 5 by decide, show 1 - 1 = 0 by decide,
+      ↓reduceIte, List.getElem?_cons_zero]
+    refine wp_terminatesWith_call
+      (hRetypeRun { b1 with mem := writeStringBytesWasm b1.mem addr x.toNat.repr }
+        (writeStringBytesWasm_pages ..)) ?_
+    simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR,
+      List.drop_succ_cons, List.drop_zero, List.take_succ_cons, List.take_zero,
+      List.cons_append, List.nil_append]
+    exact ⟨trivial, trivial⟩
+  by_cases hGt8 : 8 < len
+  · have hCmp8 : (8 : UInt32) < UInt32.ofNat len := by
+      rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega)]; exact hGt8
+    have hIn8 := hIn32 (headerBytes + 8) (by rw [hAllocEq, ite_eq_left hGt8]; unfold headerBytes; omega)
+    have hIn12 := hIn32 (headerBytes + 12) (by rw [hAllocEq, ite_eq_left hGt8]; unfold headerBytes; omega)
+    rw [ite_eq_left hCmp8]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_left (by decide)]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_const_cons, Wasm.wp_store32_cons,
+      List.length_cons, List.length_nil,
+      show ¬ (1 < 1) by decide, show 1 < 1 + 5 by decide, show 1 - 1 = 0 by decide,
+      ↓reduceIte, List.getElem?_cons_zero, hPagesZero0, hPagesW32,
+      ite_eq_right hIn8, ite_eq_right hIn12]
+    rw [Wasm.wp_nil]
+    dsimp only
+    simp only [List.take_zero, List.drop_zero, List.nil_append]
+    have hZ : mZero = (mZero0.write32 (addr + UInt32.ofNat (headerBytes + 8)) 0).write32
+        (addr + UInt32.ofNat (headerBytes + 12)) 0 := ite_eq_left hGt8
+    rw [← hZ]
+    simpa only [Wasm.wp_localGet_cons, Wasm.Locals.get] using hAfterZero
+  · have hCmp8 : ¬ ((8 : UInt32) < UInt32.ofNat len) := by
+      rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by omega)]; exact hGt8
+    rw [ite_eq_right hCmp8]
+    apply Wasm.wp_iff_cons rfl
+    rw [ite_eq_right (by decide), Wasm.wp_nil]
+    dsimp only
+    simp only [List.take_zero, List.drop_zero, List.nil_append]
+    have hZ : mZero = mZero0 := ite_eq_right hGt8
+    rw [← hZ]
+    exact hAfterZero
+
+/-- OOM trap propagation through `ResidentString.usizeReprFunction`: pass 1
+modifies only locals and calls `allocateCapacityName(len, len)`, so any OOM
+trap in `allocateCapacityName` propagates directly with unchanged trap store. -/
+theorem usizeRepr_oom_runs {sm : Fir.Wasm.Module} {nMod : Wasm.Module}
+    {fnIdx capIdx retypeIdx : Nat} {adapted : Wasm.Function}
+    {b bOom : Store Unit} {x : UInt32} {tail : List Wasm.Value}
+    (hClosed : nMod.imports = [])
+    (hCapCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateCapacityName) = some capIdx)
+    (hRetypeCall : FirTalos.callIndex? sm (.declaration ResidentString.retypeObjectName) = some retypeIdx)
+    (hAdapt : FirTalos.function sm ResidentString.usizeReprFunction = .ok adapted)
+    (found : nMod.funcs[fnIdx]? = some adapted)
+    (hCapOom : ∃ N, ∀ fuel ≥ N,
+      Wasm.run fuel nMod capIdx b
+        [.i32 (UInt32.ofNat (decimalDigitCount x.toNat)),
+         .i32 (UInt32.ofNat (decimalDigitCount x.toNat))] {} =
+        .Trap bOom "unreachable") :
+    ∃ N, ∀ fuel ≥ N,
+      Wasm.run fuel nMod fnIdx b (.i32 x :: tail) {} = .Trap bOom "unreachable" := by
+  have hProg := usizeRepr_adapted_body hCapCall hRetypeCall
+  have hBody := adapted_body_eq hAdapt hProg
+  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
+  have hNP : adapted.numParams = 1 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.usizeReprFunction]
+  have hLoc : adapted.locals = [.i32, .i32, .i32, .i32, .i32] := by
+    simp [hSig.2.1, ResidentString.usizeReprFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
+  have hU : UInt32.size = 4294967296 := rfl
+  have hWrap : UInt32.ofNat ((UInt64.ofNat x.toNat).toNat % 2 ^ 32) = x := by
+    apply UInt32.toNat_inj.mp
+    have hxLt := x.toNat_lt
+    have hU64 : UInt64.size = 18446744073709551616 := rfl
+    rw [UInt32.toNat_ofNat', UInt64.toNat_ofNat_of_lt' (by omega)]
+    change (x.toNat % 4294967296) % 4294967296 = x.toNat
+    omega
+  have hWp : Wasm.wp nMod adapted.body (fun c => c = .Trap bOom "unreachable") b
+      (adapted.toLocals ((.i32 x :: tail).take adapted.numParams).reverse) {} := by
+    rw [hBody]
+    have hInit : adapted.toLocals ((.i32 x :: tail).take adapted.numParams).reverse =
+        { params := [.i32 x], locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
+      simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
+    rw [hInit]
+    unfold usizeReprProg
+    simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, hWrap,
+      Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_const_cons,
+      List.length_cons, List.length_nil,
+      show 0 < 1 by decide,
+      show ¬ (2 < 1) by decide, show 2 < 1 + 5 by decide, show 2 - 1 = 1 by decide,
+      show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+      show ¬ (5 < 1) by decide, show 5 < 1 + 5 by decide, show 5 - 1 = 4 by decide,
+      ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      List.set_cons_zero, List.set_cons_succ]
+    refine wp_usizeRepr_countLoop ?_
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+      show ¬ (3 < 1) by decide, show 3 < 1 + 5 by decide, show 3 - 1 = 2 by decide,
+      ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
+    unfold Wasm.wp
+    obtain ⟨N, hN⟩ := hCapOom
+    refine ⟨N + 1, fun fuel hle => ?_⟩
+    obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
+    rw [Wasm.exec_call_cons, hN f (by omega)]
+  unfold Wasm.wp at hWp
+  obtain ⟨N, hN⟩ := hWp
+  refine ⟨N + 1, fun fuel hle => ?_⟩
+  obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
+  have hImpNone : nMod.imports[fnIdx]? = none := by rw [hClosed]; rfl
+  have hAt : nMod.funcs[fnIdx - nMod.imports.length]? = some adapted := by
+    rw [hClosed, List.length_nil, Nat.sub_zero]; exact found
+  have hExec := hN (f + 1) (by omega)
+  simp only [Wasm.run, hImpNone, hAt, hExec]
 
 end FirTalos.Linking.FixedWidthNat
