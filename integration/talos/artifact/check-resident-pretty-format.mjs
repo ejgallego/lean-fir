@@ -90,16 +90,23 @@ const residentClosed = readArtifact(residentClosedPath);
 const styledClosed = readArtifact(styledClosedPath);
 const operationCount = ({ manifest }, kind) =>
   manifest.imports.filter(({ operation }) => operation?.kind === kind).length;
+const operationInventory = ({ manifest }, kind) =>
+  manifest.imports.filter(({ operation }) => operation?.kind === kind)
+    .map(({ operation }) => operation);
 const functionImportCount = ({ imports }) =>
   imports.filter(({ kind }) => kind === "function").length;
-const partialApplicationHelperCount = ({ manifest }) => {
+const partialApplicationHelperCount = (operations) => {
   const seen = new Set();
-  for (const { operation } of manifest.imports) {
+  for (const operation of operations) {
     if (operation?.kind !== "partialApply") continue;
     seen.add(JSON.stringify({ fields: operation.fields, result: operation.result }));
   }
   return seen.size;
 };
+const loweredClosureMatches = operationInventory(baseline, "closureMatches");
+const loweredPartialApplications = operationInventory(baseline, "partialApply");
+const loweredPartialApplicationHelperCount =
+  partialApplicationHelperCount(loweredPartialApplications);
 
 // The styled closed boundary uses the compiler-selected source `pap` target
 // set. Keep this exact ratchet separate from the preceding incremental
@@ -162,8 +169,18 @@ assert.equal(operationCount(residentProjections, "closureProj"), 104,
   "resident-projection prettyM closure-projection inventory changed");
 assert.equal(operationCount(residentClosures, "closureProj"), 0,
   "resident-closure prettyM retained semantic closure projections");
-assert.equal(operationCount(residentClosures, "closureMatches"), 118,
+assert.equal(operationCount(residentProjections, "closureMatches"),
+  loweredClosureMatches.length,
+  "resident-projection prettyM changed the lowered closure-match count");
+assert.deepEqual(operationInventory(residentProjections, "closureMatches"),
+  loweredClosureMatches,
+  "resident-projection prettyM changed the lowered closure-match coordinates");
+assert.equal(operationCount(residentClosures, "closureMatches"),
+  loweredClosureMatches.length,
   "resident-closure prettyM closure-match inventory changed");
+assert.deepEqual(operationInventory(residentClosures, "closureMatches"),
+  loweredClosureMatches,
+  "resident-closure prettyM changed the lowered closure-match coordinates");
 assert.equal(operationCount(residentMatches, "closureMatches"), 0,
   "resident-match prettyM retained semantic closure matches");
 assert.equal(operationCount(residentAllocator, "closureMatches"), 0,
@@ -180,8 +197,12 @@ assert.equal(operationCount(residentNaturals, "naturalLiteral"), 0,
   "resident-Natural prettyM retained supported natural literals");
 assert.equal(operationCount(residentNaturals, "stringLiteral"), 4,
   "resident-Natural prettyM moved strings across the host boundary");
-assert.equal(operationCount(residentNaturals, "partialApply"), 133,
+assert.equal(operationCount(residentNaturals, "partialApply"),
+  loweredPartialApplications.length,
   "resident-Natural prettyM partial-application inventory changed");
+assert.deepEqual(operationInventory(residentNaturals, "partialApply"),
+  loweredPartialApplications,
+  "resident-Natural prettyM changed the lowered partial-application coordinates");
 assert.equal(operationCount(residentPartialApplications, "partialApply"), 0,
   "resident partial-application prettyM retained closure allocations");
 assert.equal(operationCount(residentPartialApplications, "stringLiteral"), 4,
@@ -269,9 +290,9 @@ assert.equal(
   "resident-closure prettyM descriptor and Wasm imports disagree",
 );
 assert.equal(
-  functionImportCount(residentMatches) + 118,
+  functionImportCount(residentMatches) + loweredClosureMatches.length,
   functionImportCount(residentClosures),
-  "resident-match prettyM did not remove exactly 118 function imports",
+  "resident-match prettyM did not remove exactly the lowered closure-match function imports",
 );
 assert.equal(
   residentMatches.manifest.imports.length,
@@ -309,9 +330,9 @@ assert.equal(
   "resident-Natural prettyM descriptor and Wasm imports disagree",
 );
 assert.equal(
-  functionImportCount(residentPartialApplications) + 133,
+  functionImportCount(residentPartialApplications) + loweredPartialApplications.length,
   functionImportCount(residentNaturals),
-  "resident closure allocation did not remove exactly 133 function imports",
+  "resident closure allocation did not remove exactly the lowered partial-application function imports",
 );
 assert.equal(functionImportCount(residentPartialApplications), 65,
   "resident partial-application prettyM frontier changed");
@@ -895,16 +916,21 @@ assert.ok(residentClosures.exports.some(({ name, kind }) =>
 assert.ok(residentMatches.exports.some(({ name, kind }) =>
   name === residentMatches.manifest.entry && kind === "function"),
 "resident-match prettyM entry export is missing");
-for (const descriptor of residentClosures.manifest.imports.filter(
-  ({ operation }) => operation.kind === "closureMatches")) {
-  const { function: target, arity, fixed } = descriptor.operation;
+const expectedClosureMatchHelpers = new Set();
+for (const operation of loweredClosureMatches) {
+  const { function: target, arity, fixed } = operation;
   const targetId = residentMatches.manifest.closureDispatch.indexOf(target);
   assert.ok(targetId >= 0, `resident-match target ${target} is absent from dispatch`);
   const name = `fir_cmatch_${targetId}_${arity}_${fixed}`;
+  expectedClosureMatchHelpers.add(name);
   assert.ok(residentMatches.exports.some((entry) =>
     entry.name === name && entry.kind === "function"),
   `resident-match prettyM helper export ${name} is missing`);
 }
+assert.deepEqual(residentMatches.exports
+  .filter(({ name, kind }) => name.startsWith("fir_cmatch_") && kind === "function")
+  .map(({ name }) => name).sort(), [...expectedClosureMatchHelpers].sort(),
+"resident-match prettyM helper exports differ from the lowered closure-match inventory");
 assert.ok(residentMatches.exports.some(({ name, kind }) =>
   name === "memory" && kind === "memory"),
 "resident-match prettyM memory export is missing");
@@ -957,9 +983,10 @@ assert.ok(residentPartialApplications.exports.some(({ name, kind }) =>
 assert.ok(residentPartialApplications.exports.some(({ name, kind }) =>
   name === "memory" && kind === "memory"),
 "resident partial-application prettyM memory export is missing");
-const partialApplicationHelpers = partialApplicationHelperCount(residentNaturals);
-assert.equal(partialApplicationHelpers, 37,
-  "resident partial-application typed-helper inventory changed");
+const partialApplicationHelpers = partialApplicationHelperCount(
+  operationInventory(residentNaturals, "partialApply"));
+assert.equal(partialApplicationHelpers, loweredPartialApplicationHelperCount,
+  "resident partial-application typed-helper inventory differs from the lowered operations");
 for (let ordinal = 0; ordinal < partialApplicationHelpers; ordinal += 1) {
   const name = `fir_alloc_closure_${ordinal}`;
   assert.ok(residentPartialApplications.exports.some((entry) =>

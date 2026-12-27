@@ -523,10 +523,13 @@ run_cmd do
       throwError "failed to write resident closure-projection Format module: {repr error}"
   let closureMatches := residentClosureArtifact.module.runtimeOperations.filter
     Fir.Wasm.Emit.ResidentRuntime.isClosureMatch
+  let loweredClosureMatches := moduleArtifact.module.runtimeOperations.filter
+    Fir.Wasm.Emit.ResidentRuntime.isClosureMatch
   let tagNatMatches := closureMatches.filter (·.closureTarget? == some `getObjTagNat)
-  unless closureMatches.size == 118 &&
+  unless closureMatches.size == loweredClosureMatches.size &&
+      closureMatches == loweredClosureMatches &&
       tagNatMatches == #[.closureMatches `getObjTagNat 2 1, .closureMatches `getObjTagNat 2 0] do
-    throwError "resident Format closure-match inventory changed: {closureMatches.size}"
+    throwError "resident Format closure-match inventory changed ({closureMatches.size} actual, {loweredClosureMatches.size} lowered)"
   let residentMatchArtifact ← match
       Fir.Wasm.Emit.ResidentPrettyFormat.internalizeClosureMatches
         residentClosureArtifact with
@@ -545,10 +548,14 @@ run_cmd do
   unless residentMatchArtifact.module.closureDescriptors ==
       moduleArtifact.module.closureDescriptors do
     throwError "closure-match linking changed the stable closure-descriptor table"
-  unless closureMatches.all fun operation =>
-      (Fir.Wasm.Emit.ResidentRuntime.closureMatchName?
-        residentMatchArtifact.module.closureDispatch operation).any
-          residentMatchArtifact.module.exports.contains do
+  let expectedClosureMatchHelpers := closureMatches.filterMap fun operation =>
+    Fir.Wasm.Emit.ResidentRuntime.closureMatchName?
+      residentMatchArtifact.module.closureDispatch operation
+  let actualClosureMatchHelpers := residentMatchArtifact.module.exports.filter
+    fun name => name.toString.startsWith "fir_cmatch_"
+  unless expectedClosureMatchHelpers.size == actualClosureMatchHelpers.size &&
+      expectedClosureMatchHelpers.all residentMatchArtifact.module.exports.contains &&
+      actualClosureMatchHelpers.all expectedClosureMatchHelpers.contains do
     throwError "resident Format closure-match helper exports changed"
   match ← residentMatchArtifact.write
       "_build/source-pretty-format-resident-closure-matches.wasm" with
@@ -646,8 +653,11 @@ run_cmd do
   let partialApplications :=
     residentNaturalArtifact.module.runtimeOperations.filter
       Fir.Wasm.Emit.ResidentClosureAllocation.isPartialApplication
-  unless partialApplications.size == 133 do
-    throwError "resident Format partial-application inventory changed: {partialApplications.size}"
+  let loweredPartialApplications := moduleArtifact.module.runtimeOperations.filter
+    Fir.Wasm.Emit.ResidentClosureAllocation.isPartialApplication
+  unless partialApplications.size == loweredPartialApplications.size &&
+      partialApplications == loweredPartialApplications do
+    throwError "resident Format partial-application inventory changed ({partialApplications.size} actual, {loweredPartialApplications.size} lowered)"
   let residentPartialApplicationArtifact ← match
       Fir.Wasm.Emit.ResidentPrettyFormat.internalizePartialApplications
         residentNaturalArtifact with

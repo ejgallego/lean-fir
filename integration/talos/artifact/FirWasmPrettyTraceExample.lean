@@ -71,10 +71,12 @@ run_cmd do
   unless Fir.Wasm.Emit.ResidentAllocator.helperNames.all
       constructorArtifact.module.exports.contains do
     throwError "resident styled Format module lost allocator exports"
-  unless constructorArtifact.module.imports.size == 203 &&
+  let partialApplications := constructorArtifact.module.runtimeOperations.filter
+    Fir.Wasm.Emit.ResidentClosureAllocation.isPartialApplication
+  unless constructorArtifact.module.imports.size == 70 + partialApplications.size &&
       constructorArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentConstructor.isConstructor operation do
-    throwError "resident styled Format constructor frontier changed"
+    throwError "resident styled Format constructor frontier changed ({constructorArtifact.module.imports.size} imports, {partialApplications.size} lowered partial applications)"
   match ← constructorArtifact.write
       "_build/source-pretty-format-trace-resident-constructors.wasm" with
   | .ok () => pure ()
@@ -90,7 +92,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident styled Natural facade: {repr error}"
-  unless naturalArtifact.module.imports.size == 199 &&
+  unless naturalArtifact.module.imports.size == 66 + partialApplications.size &&
       naturalArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentLiteral.isImmediateNatural operation do
     throwError "resident styled Format Natural frontier changed"
@@ -107,10 +109,11 @@ run_cmd do
   | .ok () => pure ()
   | .error error =>
       throwError "failed to write resident styled Natural module: {repr error}"
-  let partialApplications := naturalArtifact.module.runtimeOperations.filter
+  let naturalPartialApplications := naturalArtifact.module.runtimeOperations.filter
     Fir.Wasm.Emit.ResidentClosureAllocation.isPartialApplication
-  unless partialApplications.size == 133 do
-    throwError "resident styled Format partial-application inventory changed"
+  unless naturalPartialApplications.size == partialApplications.size &&
+      naturalPartialApplications == partialApplications do
+    throwError "resident styled Format partial-application inventory changed ({naturalPartialApplications.size} actual, {partialApplications.size} lowered)"
   let partialApplicationArtifact ← match
       Fir.Wasm.Emit.ResidentPrettyFormat.internalizePartialApplications
         naturalArtifact with
