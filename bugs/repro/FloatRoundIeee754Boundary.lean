@@ -1,9 +1,9 @@
 import FirTalos.Binary.BinaryModel
 
 /-!
-Reproduces `bugs/FIR-BUG-wasm-none-float-round-ieee754-boundary.md`:
-`ResidentFloat.roundFunction` double-rounds on `±0.49999999999999994` and
-`2^52 + 1`.
+Regression test for `bugs/FIR-BUG-wasm-none-float-round-ieee754-boundary.md`:
+`ResidentFloat.roundFunction` matches Lean's `Float.round` bit-for-bit on
+`±0.49999999999999994` and `2^52 + 1`.
 -/
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
@@ -55,9 +55,9 @@ def report : IO Unit := do
         | other => IO.println s!"{label}: unexpected {repr other}"
     | _, _ => IO.println "decode/export failed"
 
-/-- info: 0.5 - ulp: lean=0 wasm=4607182418800017408 match=false
--0.5 + ulp: lean=9223372036854775808 wasm=13830554455654793216 match=false
-2^52 + 1: lean=4841369599423283201 wasm=4841369599423283202 match=false -/
+/-- info: 0.5 - ulp: lean=0 wasm=0 match=true
+-0.5 + ulp: lean=9223372036854775808 wasm=9223372036854775808 match=true
+2^52 + 1: lean=4841369599423283201 wasm=4841369599423283201 match=true -/
 #guard_msgs in
 #eval report
 

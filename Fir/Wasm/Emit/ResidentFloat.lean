@@ -405,24 +405,22 @@ def roundFunction : Function := {
   locals := #[(floatLocal, .float)]
   body := [
     .localGet valueParam,
-    .f64Const 0,
-    .f64Eq,
+    .f64Trunc,
+    .localSet floatLocal,
+    .localGet valueParam,
+    .localGet floatLocal,
+    .f64Sub,
+    .f64Abs,
+    .f64Const 0x3fe0000000000000,
+    .f64Ge,
     .ifElse
-      [.localGet valueParam, .localSet floatLocal]
-      [.localGet valueParam,
-        .f64Const 0,
-        .f64Lt,
-        .ifElse
-          [.localGet valueParam,
-            .f64Const 0x3fe0000000000000,
-            .f64Sub,
-            .f64Ceil,
-            .localSet floatLocal]
-          [.localGet valueParam,
-            .f64Const 0x3fe0000000000000,
-            .f64Add,
-            .f64Floor,
-            .localSet floatLocal]],
+      [.localGet floatLocal,
+        .f64Const 0x3ff0000000000000,
+        .localGet valueParam,
+        .f64Copysign,
+        .f64Add,
+        .localSet floatLocal]
+      [],
     .localGet floatLocal,
     .ret] }
 
@@ -772,8 +770,8 @@ private partial def instructionContains (target : Instruction) : Instruction →
 #guard sqrtFunction.body.any (instructionContains .f64Sqrt)
 #guard floorFunction.body.any (instructionContains .f64Floor)
 #guard toUInt64Function.body.any (instructionContains (.i64TruncSatF64U .uint64))
-#guard roundFunction.body.any (instructionContains .f64Floor)
-#guard roundFunction.body.any (instructionContains .f64Ceil)
+#guard roundFunction.body.any (instructionContains .f64Trunc)
+#guard roundFunction.body.any (instructionContains .f64Copysign)
 #guard !roundFunction.body.any (instructionContains .f64Nearest)
 
 #guard match selectedExampleModule with

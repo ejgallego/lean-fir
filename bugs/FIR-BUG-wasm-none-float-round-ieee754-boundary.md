@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-float-round-ieee754-boundary
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-12-27
 reproduction: bugs/repro/FloatRoundIeee754Boundary.lean
-regression: none
+regression: bugs/repro/FloatRoundIeee754Boundary.lean
 ---
 
 # Summary
@@ -76,4 +76,8 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/Emit/ResidentFloat.lean` (`roundFunction`): compute
+`t := f64.trunc(x)`, exact fractional magnitude `|x - t|`, and add
+`f64.copysign(1.0, x)` iff `|x - t| >= 0.5`. Regressed in
+`bugs/repro/FloatRoundIeee754Boundary.lean` and
+`integration/talos/artifact/resident-float-client.mjs`.

@@ -200,6 +200,17 @@ export async function checkResidentFloat(bytes) {
     equal(exports.fir_ext_Float_round(value), expected,
       `Float.round(${String(value)})`);
   }
+  for (const [bits, expectedBits, label] of [
+    [0x3fdfffffffffffffn, 0x0000000000000000n, "0.5 - ulp"],
+    [0xbfdfffffffffffffn, 0x8000000000000000n, "-0.5 + ulp"],
+    [0x4330000000000001n, 0x4330000000000001n, "2^52 + 1"],
+    [0xc330000000000001n, 0xc330000000000001n, "-(2^52 + 1)"],
+    [0x4320000000000001n, 0x4320000000000002n, "2^51 + 0.5"],
+    [0xc320000000000001n, 0xc320000000000002n, "-(2^51 + 0.5)"],
+  ]) {
+    equal(BigInt.asUintN(64, exports.resident_Float_round_bits(bits)),
+      expectedBits, `Float.round IEEE-754 boundary (${label})`);
+  }
   expect(Number.isNaN(exports.fir_ext_Float_round(Number.NaN)),
     "Float.round NaN must remain NaN");
 
