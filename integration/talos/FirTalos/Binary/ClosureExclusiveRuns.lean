@@ -1,6 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.HostedClosureMatches
 import FirTalos.Binary.ClosureExclusiveBody
+import FirTalos.Binary.ClosureSharedBody
 import FirTalos.Binary.ClosureRecycleCall
 import FirTalos.Binary.LinkerClosureRead
 
@@ -26,9 +27,9 @@ open private closureHeader_facts closureMetadata_facts wp_closureHeapBody
   closureMatchLinkedProgram closureHeapProgram wp_closureMatchCompare
   from FirTalos.Binary.LinkerClosureRead
 
-/-- Rewritten take helper execution for a matched exclusive closure, including
-the final recycle or zero-count refcount store. -/
-theorem takeClosureApplication_exclusive_runs_rewritten
+/-- Rewritten take helper execution for any nonpersistent closure with a
+nonzero reference count, including shared capture retains. -/
+theorem takeClosureApplication_ordinary_runs_rewritten
     {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction}
     {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
@@ -47,7 +48,7 @@ theorem takeClosureApplication_exclusive_runs_rewritten
     (found : n.funcs[takeIdx - n.imports.length]? = some tfWasm)
     (hMd : readClosureMetadata s dispatch descriptors (Word32.ofUInt32 bits) = .ok md)
     (hPers : md.header.persistent = false)
-    (hRef : md.header.refCount = 1)
+    (hRef : md.header.refCount ≠ 0)
     (hObjZ : b.globals.globals[objGlobal]? = some (.i32 0))
     (hRemB : ∃ v, b.globals.globals[remGlobal]? = some v)
     (hNe : objGlobal ≠ remGlobal)
@@ -55,10 +56,16 @@ theorem takeClosureApplication_exclusive_runs_rewritten
     (hRemFront : remGlobal ≠ front)
     (hRecycleFixed : φ (.call (.declaration ResidentAllocator.recycleName)) =
       .call (.declaration ResidentAllocator.recycleName))
-    (hRecycle : UInt32.ofNat (projectedCaptureCount md.captureKinds) = 0 →
+    (hRecycle : md.header.refCount = 1 →
+      UInt32.ofNat (projectedCaptureCount md.captureKinds) = 0 →
       ClosureRecycleCall sm n front b bits mem)
-    (hMem : UInt32.ofNat (projectedCaptureCount md.captureKinds) ≠ 0 →
-      mem = b.mem.write32 (bits + UInt32.ofNat headerRefCountOffset) 0) :
+    (hMem : md.header.refCount = 1 →
+      UInt32.ofNat (projectedCaptureCount md.captureKinds) ≠ 0 →
+      mem = b.mem.write32 (bits + UInt32.ofNat headerRefCountOffset) 0)
+    (hShared : md.header.refCount ≠ 1 → ∀ gs : List Wasm.Value,
+      ClosureRetainPlan sm n φ bits mem md.captureKinds.toList 0
+        (closureSharedCountStore { b with globals := { globals := gs } }
+          bits md.header.refCount)) :
     let projCount := UInt32.ofNat (projectedCaptureCount md.captureKinds)
     let b' : Store Unit :=
       if projCount == 0 then
@@ -158,10 +165,10 @@ theorem takeClosureApplication_exclusive_runs_rewritten
             else
               { b with globals := {
                   globals := (b.globals.globals.set objGlobal (.i32 bits)).set remGlobal (.i32 projCount) }, mem := mem }
-          have hBodyWp := wp_closureDescriptorBody_exclusive rewrite
+          have hBodyWp := wp_closureDescriptorBody_ordinary rewrite
             (n := n) (index := 0) (lbls := [none, none, none, none])
             rfl rfl hDesc hDescProg (Nat.zero_le _) hDescAt hw hm hPers hRef hCapSz.symm
-            hObjZ hRemB hNe hObjFront hRemFront hRecycleFixed hRecycle hMem (rest := [])
+            hObjZ hRemB hNe hObjFront hRemFront hRecycleFixed hRecycle hMem hShared (rest := [])
             (Q := fun c => ∃ st' ps ls, c = .Fallthrough st' ⟨ps, ls, []⟩ ∧
               Wasm.wp n ([.ret] ++ FirTalos.functionTerminal sm tfDefRewritten)
                 (FunctionBodyPost tfWasm (.i32 bits :: tail)
@@ -177,9 +184,9 @@ theorem takeClosureApplication_exclusive_runs_rewritten
           exact hBodyWp
 
 
-/-- A linked closure matcher executes its take helper on a matched exclusive
-closure and returns one with the exact heap-memory result. -/
-theorem closureMatches_linked_exclusive_match_runs_rewritten
+/-- A linked closure matcher executes its take helper on any matched
+nonpersistent closure with a nonzero reference count. -/
+theorem closureMatches_linked_ordinary_match_runs_rewritten
     {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction}
     {sm : Fir.Wasm.Module} {n : Wasm.Module}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
@@ -204,7 +211,7 @@ theorem closureMatches_linked_exclusive_match_runs_rewritten
     (hMd : readClosureMetadata s dispatch descriptors (Word32.ofUInt32 bits) = .ok md)
     (hMatch : (md.function == fn && md.arity == arity && md.fixed == fixed) = true)
     (hPers : md.header.persistent = false)
-    (hRef : md.header.refCount = 1)
+    (hRef : md.header.refCount ≠ 0)
     (hObjZ : b.globals.globals[objGlobal]? = some (.i32 0))
     (hRemB : ∃ v, b.globals.globals[remGlobal]? = some v)
     (hNe : objGlobal ≠ remGlobal)
@@ -212,10 +219,16 @@ theorem closureMatches_linked_exclusive_match_runs_rewritten
     (hRemFront : remGlobal ≠ front)
     (hRecycleFixed : φ (.call (.declaration ResidentAllocator.recycleName)) =
       .call (.declaration ResidentAllocator.recycleName))
-    (hRecycle : UInt32.ofNat (projectedCaptureCount md.captureKinds) = 0 →
+    (hRecycle : md.header.refCount = 1 →
+      UInt32.ofNat (projectedCaptureCount md.captureKinds) = 0 →
       ClosureRecycleCall sm n front b bits mem)
-    (hMem : UInt32.ofNat (projectedCaptureCount md.captureKinds) ≠ 0 →
-      mem = b.mem.write32 (bits + UInt32.ofNat headerRefCountOffset) 0) :
+    (hMem : md.header.refCount = 1 →
+      UInt32.ofNat (projectedCaptureCount md.captureKinds) ≠ 0 →
+      mem = b.mem.write32 (bits + UInt32.ofNat headerRefCountOffset) 0)
+    (hShared : md.header.refCount ≠ 1 → ∀ gs : List Wasm.Value,
+      ClosureRetainPlan sm n φ bits mem md.captureKinds.toList 0
+        (closureSharedCountStore { b with globals := { globals := gs } }
+          bits md.header.refCount)) :
     let projCount := UInt32.ofNat (projectedCaptureCount md.captureKinds)
     let b' : Store Unit :=
       if projCount == 0 then
@@ -246,9 +259,9 @@ theorem closureMatches_linked_exclusive_match_runs_rewritten
         (if md.header.aux0 = UInt32.ofNat tid then (1 : UInt32) else 0))) = 1 := by
     rw [closureMatch_eq_bool nodup hFind hLook hT hA hF hAr hFx, hMatch]
     rfl
-  have hTakeRuns := takeClosureApplication_exclusive_runs_rewritten
+  have hTakeRuns := takeClosureApplication_ordinary_runs_rewritten
     (tail := []) memRel emittedTake rewrite adaptedTake notImportTake foundTake
-    hMd hPers hRef hObjZ hRemB hNe hObjFront hRemFront hRecycleFixed hRecycle hMem
+    hMd hPers hRef hObjZ hRemB hNe hObjFront hRemFront hRecycleFixed hRecycle hMem hShared
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
   rw [hBody]
   simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_,
