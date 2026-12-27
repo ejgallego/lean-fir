@@ -62,7 +62,7 @@ Every binary `MeetsContract` theorem in this facade:
 
 ## Exact Remaining Delta to Full `CompilerV2Goal binaryModel scalarPrimitives`
 
-- **3 closure runtime operations** (`.closureMatches`, `.closureProj`, `.closureApply` — `.closureApply` already proved impossible by validation and `.closureMatches`/`.closureProj` placement + persistent walks landed in `ClosureOpsPlaced`; remaining: `TakeInstalled`, nonpersistent applications, and state propagation in the joint table).
+- **3 closure runtime operations** (`.closureMatches`, `.closureProj`, `.closureApply` — `.closureApply` already proved impossible by validation and `.closureMatches`/`.closureProj` placement + linked take row + persistent walks landed in `ClosureOpsPlaced`/`ClosureTakePlacement`; remaining: nonpersistent applications and state propagation in the joint table).
 - **Lifting `DecrementPass.SmallRun`** in `binary_decrement_allResults_meetsContract`
   so checked-decrement specialization is unconditional for arbitrary legal runs.
 - **Stage 4 `LinkCoverage`**: proving `ResidentPanicReport.link` succeeds and
