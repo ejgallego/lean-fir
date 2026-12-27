@@ -2341,8 +2341,8 @@ theorem generalDirectJpBox_meetsContract
         simp [codeSsetVars, altsSsetVars, funDecl, LCNF.FunDecl.value, LCNF.Cases.alts, LCNF.Alt.getCode] at hyIn
       · cases hNil
   obtain ⟨hosts, resolved⟩ :=
-    jpBoxProgram_in_fragment.resolved_hosts art (jpBox_checkWith true) hNoSset
-  exact jpBoxProgram_in_fragment.meetsContract art (jpBox_checkWith true) (jpBox_checkWith false)
+    jpBoxProgram_in_fragment.resolved_hosts art ⟨jpBox_checkWith true, by cbv⟩ hNoSset
+  exact jpBoxProgram_in_fragment.meetsContract art ⟨jpBox_checkWith true, by cbv⟩ (jpBox_checkWith false)
     oracle admissible resolved rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 /-! ### Witness 2: Tier-1 Kitchen-Sink Multi-Function Program (`.oset`, `.uset`, `.sset`, `.setTag`, `.del`, `.oproj`, `.uproj`, `.sproj`, `.unbox`, `.isShared`, `.box`, `.erased`, `.jp`/`.jmp`, `.fap`, `objectTag` `.cases`) -/
@@ -2486,7 +2486,8 @@ private theorem kitchenSinkModule_wf : Spec.checkModule .bits32 kitchenSinkModul
   decide
 
 private theorem kitchenSink_accepted : Accepted kitchenSinkModule `kitchenEntry := by
-  unfold Accepted Spec.checkTier1Ownership
+  refine ⟨?_, by cbv⟩
+  unfold Spec.checkTier1Ownership
   rw [Spec.checkWith, kitchenSinkModule_wf]
   apply ok_of_isOk
   decide +kernel

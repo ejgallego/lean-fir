@@ -4063,7 +4063,7 @@ theorem callerWrap_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   DirectCallProgram.meetsContract helperCallProgram_in_fragment art
-    (callerWrap_checkWith true) (callerWrap_checkWith false)
+    ⟨callerWrap_checkWith true, by cbv⟩ (callerWrap_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem countdownModule_wf : Spec.checkModule .bits32 countdownModule = true := by
@@ -4111,7 +4111,7 @@ theorem countdownWrap_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   DirectCallProgram.meetsContract countdownProgram_in_fragment art
-    (countdownWrap_checkWith true) (countdownWrap_checkWith false)
+    ⟨countdownWrap_checkWith true, by cbv⟩ (countdownWrap_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem mutualDivModule_wf : Spec.checkModule .bits32 mutualDivModule = true := by
@@ -4164,7 +4164,7 @@ theorem ping_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   DirectCallProgram.meetsContract mutualDivProgram_in_fragment art
-    (ping_checkWith true) (ping_checkWith false)
+    ⟨ping_checkWith true, by cbv⟩ (ping_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem copyChainModule_wf : Spec.checkModule .bits32 copyChainModule = true := by
@@ -4193,7 +4193,8 @@ private theorem copyChainModule_wf : Spec.checkModule .bits32 copyChainModule = 
     hyg, dec1, md1, show copyChainModule.initOrder = [] from rfl]
 
 private theorem copyChain_accepted : Accepted copyChainModule `copyChain := by
-  unfold Accepted Spec.checkTier1Ownership
+  refine ⟨?_, by cbv⟩
+  unfold Spec.checkTier1Ownership
   rw [Spec.checkWith, copyChainModule_wf]
   apply ok_of_isOk
   decide +kernel

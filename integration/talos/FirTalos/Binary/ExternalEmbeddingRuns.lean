@@ -38,7 +38,7 @@ theorem smallRun {entry : Name} {input : SourceInput}
       atTime m (stickyRcPolicy .bits32) other (start m entry input.args input.rt) n = .inr t →
         Next s t → Advances m src other s t)
     (small : SmallRun m other entry input) : SmallRun m src entry input := by
-  obtain ⟨_, _, _, valid, _⟩ := tier1_preservation accepted args own admissible (stickyRcPolicy .bits32)
+  obtain ⟨_, _, _, valid, _⟩ := tier1_preservation accepted.tier1 args own admissible (stickyRcPolicy .bits32)
   have reach : ∀ n s, atTime m (stickyRcPolicy .bits32) src
       (start m entry input.args input.rt) n = .inr s →
       ∃ t, atTime m (stickyRcPolicy .bits32) other

@@ -617,7 +617,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
   apply binary_meetsContract_of_pure_termination art tgt
   intro input init legal start
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted legal.args legal.owned admissible
+    accepted.tier1 legal.args legal.owned admissible
   obtain ⟨world, am, related, args⟩ := start
   obtain ⟨d, lookup, inputs⟩ := legal.args.params
   rw [found] at lookup
@@ -769,7 +769,7 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
     have hSlot := legal.entrySlot
     simpa [binaryModel, pc.slots_empty] using hSlot
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted legal.args legal.owned admissible
+    accepted.tier1 legal.args legal.owned admissible
   obtain ⟨world, am, related, args⟩ := start
   obtain ⟨d, lookup, inputs⟩ := legal.args.params
   rw [found] at lookup; cases lookup
@@ -990,7 +990,8 @@ private theorem witnessModule_check : Spec.checkModule .bits32 witnessModule = t
 private theorem witness_accepted_aux (entry : Name)
     (h : (Spec.RC.certify true .bits32 witnessModule entry).isOk = true) :
     Accepted witnessModule entry := by
-  unfold Accepted Spec.checkTier1Ownership Spec.checkWith
+  refine ⟨?_, Fir.Compiler.Unrefined.unrefined_of_program (by decide_cbv)⟩
+  unfold Spec.checkTier1Ownership Spec.checkWith
   rw [witnessModule_check]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   cases hC : Spec.RC.certify true .bits32 witnessModule entry with

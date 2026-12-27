@@ -144,7 +144,8 @@ variable {oracle : Spec.ExternalOracle .bits32}
 /-- Acceptance supplies both static checks and an empty startup schedule. -/
 theorem accepted_start (accepted : Accepted mod entry) :
     Spec.checkModule .bits32 mod = true ∧ mod.initOrder = [] := by
-  unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
+  obtain ⟨accepted, _⟩ := accepted
+  unfold Spec.checkTier1Ownership Spec.checkWith at accepted
   split at accepted
   · contradiction
   next passed =>
@@ -349,7 +350,7 @@ theorem regular_scalar_return_refines {count : Nat} {t : ScalarType}
     regular_entry (oracle := oracle) (observe := observe) accepted entryArgs found regular isCode
       lowered translated fresh emptyTrace world atWorld heap start args budget
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted entryArgs owned admissible
+    accepted.tier1 entryArgs owned admissible
   obtain ⟨kept,v,step,immediate⟩ := scalar_return evidence final ctrl result
   exact CodeImage.local_return_refines (time := 0) accepted admissible entryArgs owned fresh
     empty small start sourceAt root (rt.symm ▸ uncached) current final domain ctrl kept step

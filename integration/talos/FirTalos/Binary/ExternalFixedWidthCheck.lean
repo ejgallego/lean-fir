@@ -29,7 +29,7 @@ def checkDeclaration (m : Spec.Module) (d : Spec.Decl) : Bool :=
       decide (DeclSignature d f)
 
 def checkSource (m : Spec.Module) (entry : Name) : Bool :=
-  (Spec.checkTier1Ownership .bits32 m entry).isOk &&
+  accepts m entry &&
   m.program.decls.toList.all (checkDeclaration m)
 
 private theorem extern_ok {m : Spec.Module}
@@ -56,9 +56,6 @@ theorem checkSource_sound {m : Spec.Module} {entry : Name}
   simp only [checkSource, Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at ok
   refine ⟨?_, (fun _ _ find _ ext => (extern_ok ok.2 find ext).1),
     fun _ _ find _ ext => (extern_ok ok.2 find ext).2⟩
-  unfold Accepted
-  cases run : Spec.checkTier1Ownership .bits32 m entry with
-  | ok _ => rfl
-  | error e => rw [run] at ok; cases ok.1
+  exact accepted_of_accepts ok.1
 
 end FirTalos.Binary.ExternalWords

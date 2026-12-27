@@ -3070,7 +3070,7 @@ theorem owned_return_of_accepted
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [], rt⟩)
     (hasTy : Spec.checkedValue v ty = .ok v) :
     Spec.Owned mod ⟨.ret v, [], rt⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_return (WideCheck.wide_of_tier1 accepted) entryArgs initial admissible reached (.inl rfl)
+  WideCheck.wide_return (WideCheck.wide_of_tier1 accepted.tier1) entryArgs initial admissible reached (.inl rfl)
 
 private theorem mem_of_lookup_eq_some {α β : Type} [BEq α] [LawfulBEq α]
     {x : α} {v : β} {l : List (α × β)} (h : l.lookup x = some v) : (x, v) ∈ l := by

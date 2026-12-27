@@ -520,10 +520,7 @@ theorem control_uget_meetsContract
   have hAcc : Accepted ugetMod `zero := by
     unfold ugetChecks at checked
     simp only [Bool.and_eq_true] at checked
-    unfold Accepted
-    cases hRun : Spec.checkTier1Ownership .bits32 ugetMod `zero with
-    | ok _ => rfl
-    | error _ => rw [hRun] at checked; simp [Except.isOk, Except.toBool] at checked
+    exact accepted_of_accepts checked.1.1
   obtain ⟨h, _, _, _⟩ := hosted_of_checked_binary artifact hAcc
   exact ugetControl_meetsContract checked artifact h
 
@@ -536,10 +533,7 @@ theorem control_stringEq_meetsContract
   have hAcc : Accepted stringEqMod `eqStr := by
     unfold stringEqChecks at checked
     simp only [Bool.and_eq_true] at checked
-    unfold Accepted
-    cases hRun : Spec.checkTier1Ownership .bits32 stringEqMod `eqStr with
-    | ok _ => rfl
-    | error _ => rw [hRun] at checked; simp [Except.isOk, Except.toBool] at checked
+    exact accepted_of_accepts checked.1.1
   obtain ⟨h, _, _, _⟩ := hosted_of_checked_binary artifact hAcc
   exact stringEqControl_meetsContract checked artifact h
 

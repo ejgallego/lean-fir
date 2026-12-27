@@ -36,7 +36,7 @@ private def args (x : UInt32) := #[ConcreteValue.word32 (Word32.ofUInt32 x)]
 #guard !boundedArgs limit ``UInt8.toUInt32 (args 256)
 
 private def checks : Bool :=
-  (Spec.checkTier1Ownership .bits32 mod `zero).isOk &&
+  accepts mod `zero &&
   match typedBinaryBackend.compile mod.program #[`zero] with
   | .ok art => art.source.imports.toList.all fun i => i.key == .external ``UInt8.toUInt32
   | .error _ => false
@@ -112,10 +112,7 @@ theorem widens_of_check {F : Name → Fir.Wasm.Function → Prop}
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
   refine binaryMeetsContract_words_of_bounds artifact h ?_
     priv words declared ?_ facts steps
-  · unfold Accepted
-    cases run : Spec.checkTier1Ownership .bits32 mod `zero with
-    | ok _ => rfl
-    | error err => rw [run] at checked; cases checked.1
+  · exact accepted_of_accepts checked.1
   · intro i mem op key
     have ext := eq_of_beq (checked.2 i mem)
     rw [key] at ext

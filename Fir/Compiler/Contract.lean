@@ -1,6 +1,7 @@
 import Fir.Compiler.Target
 import Fir.LeanIR.Spec.Execution
 import Fir.LeanIR.Spec.OwnershipCheck
+import Fir.Compiler.Unrefined
 import Fir.Wasm.Lower
 import Fir.Wasm.Concrete.SpecBridge
 import Fir.Wasm.Emit.TailCall
@@ -651,8 +652,32 @@ def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : T
   NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
   ValidCutIsReal art cut legal (RelatedStart (T.HeapRel art.artifact)) (T.Behaves tgt)
 
-/-- The domain: what A5 certifies. The checker also excludes initializers. -/
-def Accepted (m : Spec.Module) (entry : Name) : Prop := Spec.checkTier1Ownership .bits32 m entry = .ok ()
+/-- The domain: what A5 certifies, without refined parameters. The checker also
+excludes initializers. -/
+def Accepted (m : Spec.Module) (entry : Name) : Prop :=
+  Spec.checkTier1Ownership .bits32 m entry = .ok () ∧ Unrefined.unrefined m entry = true
+
+/-- `Accepted` as one check. -/
+def accepts (m : Spec.Module) (entry : Name) : Bool :=
+  (Spec.checkTier1Ownership .bits32 m entry).isOk && Unrefined.unrefined m entry
+
+theorem accepted_of_accepts {m : Spec.Module} {entry : Name} (ok : accepts m entry = true) :
+    Accepted m entry := by
+  simp only [accepts,Bool.and_eq_true] at ok
+  refine ⟨?_,ok.2⟩
+  cases run : Spec.checkTier1Ownership .bits32 m entry with
+  | ok _ => rfl
+  | error _ => rw [run] at ok; cases ok.1
+
+/-- What A5 certifies. -/
+theorem Accepted.tier1 {m : Spec.Module} {entry : Name} (accepted : Accepted m entry) :
+    Spec.checkTier1Ownership .bits32 m entry = .ok () := accepted.1
+
+/-- An accepted entry has no refined parameter. -/
+theorem Accepted.entry_unrefined {m : Spec.Module} {entry : Name} (accepted : Accepted m entry)
+    {d : Spec.Decl} (found : m.program.findDecl? entry = some d) :
+    ∀ p ∈ d.params, Fir.Wasm.erasedOnlyParameter m.program d p = false :=
+  Unrefined.unrefined_param accepted.2 Unrefined.entered_entry found
 
 /-- The compiler does not see the metadata. A function marked as public I/O
 must therefore really be imported, and not computed inside the module. -/

@@ -177,7 +177,7 @@ theorem constructor_operands {entry : Name} {input : SourceInput} {n : Nat}
       let alloc := Spec.alloc st.rt.heap (.ctor (newCtor info xs))
       next = { st with rt.heap := alloc.1
                        control := .code {sc with env := (decl.fvarId, alloc.2) :: sc.env} tail } := by
-  obtain ⟨_, _, _, valid, _⟩ := Spec.tier1_preservation accepted entryArgs initial admissible policy
+  obtain ⟨_, _, _, valid, _⟩ := Spec.tier1_preservation accepted.tier1 entryArgs initial admissible policy
   have own := valid.owned (n + 1) next (by rw [Spec.atTime, reached]; exact step)
   obtain ⟨xs, fits, arity, mapped, state⟩ := step_constructor ctor ref ctrl step
   have objects := constructor_fields (st := st) (xs := xs) (info := info) own (by rw [state])

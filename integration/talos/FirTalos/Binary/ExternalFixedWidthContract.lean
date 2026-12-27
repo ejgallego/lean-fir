@@ -67,10 +67,7 @@ theorem widen_from_binary
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
   refine binaryMeetsContract_fixedWidth_of_binary artifact ?_
     priv typed_byte ?_
-  · unfold Accepted
-    cases run : Spec.checkTier1Ownership .bits32 mod `zero with
-    | ok _ => rfl
-    | error err => rw [run] at checked; cases checked.1
+  · exact accepted_of_accepts checked.1
   · intro i mem op key
     have ext := eq_of_beq (checked.2 i mem)
     rw [key] at ext

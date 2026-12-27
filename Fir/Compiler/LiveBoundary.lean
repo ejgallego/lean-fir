@@ -85,7 +85,7 @@ theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Val
       .inr ⟨.call q.name q.args, frames, now⟩) (rule : Spec.HostRule m q) :
     LiveArgs now.heap q.args ∧ ∃ caller o, Spec.Ownership m now (Spec.requestRoots caller q) o ∧
       ∀ l, Spec.Reachable now.heap q.args l → Spec.Closed o l := by
-  obtain ⟨_, _, _, ok, _⟩ := Spec.tier1_preservation accepted args owned adm (Spec.stickyRcPolicy .bits32)
+  obtain ⟨_, _, _, ok, _⟩ := Spec.tier1_preservation accepted.tier1 args owned adm (Spec.stickyRcPolicy .bits32)
   obtain ⟨own, closed⟩ := ok.externalCall at_ rule
   exact ⟨own.liveArgs rule.valid closed, _, _, own, closed⟩
 

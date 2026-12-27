@@ -59,7 +59,7 @@ private theorem cached_target {c : ConcreteValue} {am : AddrMap} {s : Spec.Scala
   rw [← start.1]
   rcases path with ⟨miss,empty,returned⟩ | hit
   · obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-      accepted legal.args legal.owned admissible
+      accepted.tier1 legal.args legal.owned admissible
     obtain ⟨d,lookup,inputs⟩ := legal.args.params
     rw [found] at lookup
     cases lookup

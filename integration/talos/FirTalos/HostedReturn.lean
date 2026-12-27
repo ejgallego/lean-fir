@@ -473,7 +473,7 @@ theorem CodeImage.local_return_refines {count : Nat} {last : Spec.State .bits32}
       Behavior.Refines Eq (ResultRel mod oracle (HeapRel tables)) cut
         (keepHost init (filterMapEvents observe init.world behavior)) b := by
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted entryArgs owned admissible
+    accepted.tier1 entryArgs owned admissible
   have upto : ∃ t s, CodeImage mod tables seed ctx source fn labels [] outer [] id
         (fun e a => observe e = some a) last s ∧ last.frames = [] ∧ last.rt.globals = [] ∧
         atTime (returnMachine (fun _ => []) trap target.wasmModule hosts.env)

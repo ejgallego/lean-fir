@@ -51,7 +51,7 @@ private def supported (i : Fir.Wasm.Import) : Bool :=
   | _ => false
 
 private def checks : Bool :=
-  exports.toList.all (fun e => (Spec.checkTier1Ownership .bits32 mod e).isOk) &&
+  exports.toList.all (fun e => accepts mod e) &&
   match typedBinaryBackend.compile mod.program exports with
   | .ok art => art.source.imports.toList.all supported
   | .error _ => false
@@ -120,10 +120,7 @@ theorem ground_and_lazy_of_check {F : Name → Fir.Wasm.Function → Prop} {e : 
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
   refine binaryMeetsContract_words_of_imports artifact h ?_ privateImports words ?_ facts steps
   · have ok := checked.1 e request
-    unfold Accepted
-    cases run : Spec.checkTier1Ownership .bits32 mod e with
-    | ok _ => rfl
-    | error err => rw [run] at ok; cases ok
+    exact accepted_of_accepts ok
   · intro i mem op key
     have ok := checked.2 i mem
     unfold supported at ok

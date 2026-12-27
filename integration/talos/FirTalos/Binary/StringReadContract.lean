@@ -1053,7 +1053,7 @@ def ugetProgram : ImpureProgram :=
 def ugetMod : Spec.Module := Spec.Module.ofProgram ugetProgram fun n =>
   { initClass := .regular, publicIO := n != ``ByteArray.uget }
 
-#guard (Spec.checkTier1Ownership .bits32 ugetMod `zero).isOk
+#guard accepts ugetMod `zero
 #guard (typedBinaryBackend.compile ugetMod.program #[`zero]).isOk
 #guard (FirTalos.hostedBackend.compile ugetMod.program #[`zero]).isOk
 
@@ -1083,7 +1083,7 @@ private def runsUgetControl (idx : UInt32) (expected : UInt8) : Bool := Id.run d
 /-- Executable frontend check for `ugetMod` (matching the pattern of
 `ExternalByteControl` / `ExternalImportControl`). -/
 def ugetChecks : Bool :=
-  (Spec.checkTier1Ownership .bits32 ugetMod `zero).isOk &&
+  accepts ugetMod `zero &&
   (match lowerWithTailCalls ugetMod.program with
    | .ok s => s.initializers.isEmpty && s.imports.all (fun i => i.key == .external ``ByteArray.uget)
    | .error _ => false) &&
@@ -1152,10 +1152,7 @@ private theorem ugetMod_checks_decomp (checked : ugetChecks = true)
   simp only [Bool.and_eq_true, Array.isEmpty_iff, Array.all_eq_true] at checked
   obtain ⟨⟨hAcc, hInit, hImps⟩, hOrd⟩ := checked
   refine ⟨?_, hInit, ?_, ?_⟩
-  · unfold Accepted
-    cases hR : Spec.checkTier1Ownership .bits32 ugetMod `zero with
-    | ok _ => rfl
-    | error err => rw [hR] at hAcc; cases hAcc
+  · exact accepted_of_accepts hAcc
   · intro i hi op hKey
     obtain ⟨idx, hLt, rfl⟩ := Array.getElem_of_mem hi
     have hExt := eq_of_beq (hImps idx hLt)

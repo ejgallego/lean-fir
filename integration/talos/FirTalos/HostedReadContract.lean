@@ -77,7 +77,7 @@ theorem ReadBody.meetsContract
       chain.behavior art accepted admissible found regular isCode repr lane resolved empty
         services tgt legal safe start
     obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-      accepted legal.args legal.owned admissible
+      accepted.tier1 legal.args legal.owned admissible
     have owned := owned_scalar_return evidence final rfl immediate
     rw [(runs out).mp run]
     refine ⟨_, source_of_owned_return legal.trace final owned, ?_, rfl, ?_⟩

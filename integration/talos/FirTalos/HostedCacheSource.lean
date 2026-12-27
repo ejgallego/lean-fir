@@ -497,7 +497,7 @@ theorem ScalarProgram.cachedSingleSlotMiss
   have argsEmpty := legal_nullary_args_empty legal found nullary
   have targetMiss := lookup_none_cache_rel related.caches miss
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted legal.args legal.owned admissible
+    accepted.tier1 legal.args legal.owned admissible
   have entered0 := cachedEntry_start oracle accepted found nullary code scalar lazy eager miss
   have entered : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 2 =
@@ -569,7 +569,7 @@ theorem ScalarProgram.cachedSingleSlotHit
   obtain ⟨world, am, related, argsRel⟩ := start
   have argsEmpty := legal_nullary_args_empty legal found nullary
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted legal.args legal.owned admissible
+    accepted.tier1 legal.args legal.owned admissible
   obtain ⟨c, targetHit, valueRel⟩ := lookup_cache_rel related.caches hit
   obtain ⟨left, right, eq, _⟩ := List.lookup_eq_some_iff.mp hit
   have cachedMember : (entry, cached) ∈ input.rt.globals := by

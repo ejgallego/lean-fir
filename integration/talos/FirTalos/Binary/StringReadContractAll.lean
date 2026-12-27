@@ -1810,7 +1810,7 @@ def stringEqProgram : ImpureProgram :=
 def stringEqMod : Spec.Module := Spec.Module.ofProgram stringEqProgram fun n =>
   { initClass := .regular, publicIO := n != ``String.decEq }
 
-#guard (Spec.checkTier1Ownership .bits32 stringEqMod `eqStr).isOk
+#guard accepts stringEqMod `eqStr
 #guard (typedBinaryBackend.compile stringEqMod.program #[`eqStr]).isOk
 #guard (FirTalos.hostedBackend.compile stringEqMod.program #[`eqStr]).isOk
 
@@ -1840,7 +1840,7 @@ private def runsStringEqControl (s0 s1 : String) (expected : UInt8) : Bool := Id
 
 /-- Executable frontend check for `stringEqMod`. -/
 def stringEqChecks : Bool :=
-  (Spec.checkTier1Ownership .bits32 stringEqMod `eqStr).isOk &&
+  accepts stringEqMod `eqStr &&
   (match lowerWithTailCalls stringEqMod.program with
    | .ok s => s.initializers.isEmpty && s.imports.all (fun i => i.key == .external ``String.decEq)
    | .error _ => false) &&
@@ -1886,10 +1886,7 @@ private theorem stringEqMod_checks_decomp (checked : stringEqChecks = true)
   simp only [Bool.and_eq_true, Array.isEmpty_iff, Array.all_eq_true] at checked
   obtain ⟨⟨hAcc, hInit, hImps⟩, hOrd⟩ := checked
   refine ⟨?_, hInit, ?_, ?_⟩
-  · unfold Accepted
-    cases hR : Spec.checkTier1Ownership .bits32 stringEqMod `eqStr with
-    | ok _ => rfl
-    | error _ => rw [hR] at hAcc; cases hAcc
+  · exact accepted_of_accepts hAcc
   · intro i hi op hKey
     obtain ⟨idx, hLt, rfl⟩ := Array.getElem_of_mem hi
     have hExt := eq_of_beq (hImps idx hLt)

@@ -2630,7 +2630,7 @@ theorem allocRcReturnObj_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   BalancedRCProgram.meetsContract balancedRCProgram_in_fragment allocRcReturnObj_body art
-    (allocRcReturnObj_checkWith true) (allocRcReturnObj_checkWith false)
+    ⟨allocRcReturnObj_checkWith true, by cbv⟩ (allocRcReturnObj_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 /-- Compiled scalar-returning balanced-RC + heap-allocating entry meets the
@@ -2643,7 +2643,7 @@ theorem allocRcReturnScalar_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   BalancedRCProgram.meetsContract balancedRCProgram_in_fragment allocRcReturnScalar_body art
-    (allocRcReturnScalar_checkWith true) (allocRcReturnScalar_checkWith false)
+    ⟨allocRcReturnScalar_checkWith true, by cbv⟩ (allocRcReturnScalar_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 end FirTalos.BalancedRCWitness

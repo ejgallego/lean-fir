@@ -110,7 +110,7 @@ private def keyTag : ImportKey → String
 /-! ## The premises of the contract theorem, by evaluation -/
 
 -- `Accepted mod e` for each entry.
-#guard entries.all fun e => (Spec.checkTier1Ownership .bits32 mod e).isOk
+#guard entries.all fun e => accepts mod e
 
 -- `noGround`: no cached constant is a ground constant.
 #guard (cachedDeclarationNames program).all fun n =>
@@ -245,7 +245,7 @@ scalarConst given 85: 0 reports, values=[i32 85], caches=[scalarConst=85], heap 
 /-- Check ownership for each entry, and check operations and decrement
 specialization on the actual binary. -/
 def premisesHold : Bool :=
-  entries.toList.all (fun e => (Spec.checkTier1Ownership .bits32 mod e).isOk) &&
+  entries.toList.all (fun e => accepts mod e) &&
   match typedBinaryBackend.compile mod.program entries with
   | .error _ => false
   | .ok art =>
@@ -272,10 +272,7 @@ theorem premises_of_check (checked : premisesHold = true) {e : Name} (request : 
   obtain ⟨perEntry, ops, unchanged⟩ := checked
   have mine := perEntry e request
   refine ⟨?_, ?_, fun f member => LawfulBEq.eq_of_beq (unchanged f member)⟩
-  · unfold Accepted
-    cases run : Spec.checkTier1Ownership .bits32 mod e with
-    | ok u => rfl
-    | error err => rw [run] at mine; simp [Except.isOk, Except.toBool] at mine
+  · exact accepted_of_accepts mine
   · intro i member
     have ok := ops i member
     cases key : i.key with

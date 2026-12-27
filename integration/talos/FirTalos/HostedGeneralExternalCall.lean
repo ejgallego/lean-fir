@@ -2614,7 +2614,8 @@ theorem checkedExternal_of_accepted
     (hExtern : calleeDecl.value = .extern attr) :
     CheckedExternal callee calleeDecl attr := by
   have hCert : ∃ cert, Spec.RC.certify true .bits32 mod entry = .ok cert := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
+    obtain ⟨accepted, _⟩ := accepted
+    unfold Spec.checkTier1Ownership Spec.checkWith at accepted
     split at accepted
     · cases accepted
     · cases hC : Spec.RC.certify true .bits32 mod entry with

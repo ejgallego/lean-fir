@@ -28,7 +28,7 @@ private def boxOrExternal (i : Fir.Wasm.Import) : Bool :=
   | _ => false
 
 def importCheck : Bool :=
-  exports.toList.all (fun e => (Spec.checkTier1Ownership .bits32 addModule e).isOk) &&
+  exports.toList.all (fun e => accepts addModule e) &&
   match typedBinaryBackend.compile addModule.program exports with
   | .ok art => art.source.imports.toList.all boxOrExternal
   | .error _ => false
@@ -60,10 +60,7 @@ theorem importCheck_sound {e : Name} (checked : importCheck = true)
   simp only [Bool.and_eq_true, List.all_eq_true, Array.mem_toList_iff] at checked
   refine ⟨?_, ?_⟩
   · have ok := checked.1 e request
-    unfold Accepted
-    cases run : Spec.checkTier1Ownership .bits32 addModule e with
-    | ok _ => rfl
-    | error err => rw [run] at ok; cases ok
+    exact accepted_of_accepts ok
   · intro i mem op key
     have ok := checked.2 i mem
     unfold boxOrExternal at ok

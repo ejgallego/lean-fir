@@ -26,7 +26,7 @@ theorem checked_representation
       (Spec.start m entry input.args input.rt) n = .inr s) :
     RC.Represented m s := by
   obtain ⟨_, _, _, preserved, _⟩ :=
-    tier1_preservation accepted args owned admissible (Spec.stickyRcPolicy .bits32)
+    tier1_preservation accepted.tier1 args owned admissible (Spec.stickyRcPolicy .bits32)
   exact preserved.represented n s atSource
 
 private theorem inputs_erased_position {ps : List Spec.Param}

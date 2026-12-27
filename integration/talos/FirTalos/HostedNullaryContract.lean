@@ -85,7 +85,7 @@ private theorem nullary_behavior
     simpa [instanceSlots, cacheDeclarations_empty empty] using legal.entrySlot
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted legal.args legal.owned admissible
+    accepted.tier1 legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨d,lookup,inputs⟩ := legal.args.params
   rw [found] at lookup

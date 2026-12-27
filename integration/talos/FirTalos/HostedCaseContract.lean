@@ -53,7 +53,7 @@ private theorem contract_of_scalar_termination
   · intro src dst legal start out run
     obtain ⟨_,v,c,am,final,immediate,val,related,runs⟩ := term legal start
     obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-      accepted legal.args legal.owned admissible
+      accepted.tier1 legal.args legal.owned admissible
     have owned := owned_scalar_return evidence final rfl immediate
     rw [(runs out).mp run]
     refine ⟨_, source_of_owned_return legal.trace final owned, ?_, rfl, ?_⟩
@@ -94,7 +94,7 @@ theorem caseDefault_behavior
         out = .terminates #[] input.rt.world ⟨⟨init.state,c⟩,init.hostAddrs⟩ := by
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted legal.args legal.owned admissible
+    accepted.tier1 legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨d,lookup,inputs⟩ := legal.args.params
   rw [found] at lookup

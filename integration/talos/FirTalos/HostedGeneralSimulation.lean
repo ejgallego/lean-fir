@@ -3267,7 +3267,7 @@ theorem general_step_with_customReturn
           have law := targetTraceStepLaw (terminal := readReturn (readInstance art init))
             (classifyTrap := classifyHeapTrap (viewEvents id) (services.trap tgt)) imported
           have large : FirTalos.Concrete.BoxedLarge st.rt.heap := by
-            obtain ⟨_, _, _, valid, _⟩ := Spec.tier1_preservation accepted entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
+            obtain ⟨_, _, _, valid, _⟩ := Spec.tier1_preservation accepted.tier1 entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
             exact .of_ownership (valid.owned _ _ hSrcAt).heap
           have seg : ∃ advance : SegmentAdvance
               (target := localMachine (readReturn (readInstance art init)) (services.trap tgt) imported)
@@ -5796,7 +5796,7 @@ theorem owned_cacheReturn_of_accepted
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [.cache entry], rtMid⟩) :
     Spec.Owned mod ⟨.ret v, [], { rtMid with trace := #[] }⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_cacheReturn (WideCheck.wide_of_tier1 accepted) entryArgs initial admissible (.inr ⟨entry, rfl⟩) reached
+  WideCheck.wide_cacheReturn (WideCheck.wide_of_tier1 accepted.tier1) entryArgs initial admissible (.inr ⟨entry, rfl⟩) reached
 
 /-- When an accepted entry of any class returns to the host, no field is open and
 the result and the shares of the host pay for the whole heap. -/
@@ -5810,7 +5810,7 @@ theorem owned_return_of_accepted_any
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [], rt⟩) :
     Spec.Owned mod ⟨.ret v, [], rt⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_return (WideCheck.wide_of_tier1 accepted) entryArgs initial admissible reached (.inl rfl)
+  WideCheck.wide_return (WideCheck.wide_of_tier1 accepted.tier1) entryArgs initial admissible reached (.inl rfl)
 
 private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}

@@ -1513,7 +1513,7 @@ private theorem genuineCaches_and_frames_of_atTime
   obtain ⟨hChecked, hInitNil⟩ := accepted_start accepted
   have hWF := Spec.checkModule_sound hChecked
   obtain ⟨ev⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted entryArgs owned admissible
+    accepted.tier1 entryArgs owned admissible
   intro n
   induction n with
   | zero =>
@@ -1806,7 +1806,7 @@ theorem genuineLift_of_atTime
       GenuineCaches mod oracle { s.rt with heap := h' } := by
   intro h' hGen0 hPres
   obtain ⟨ev⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted entryArgs owned admissible
+    accepted.tier1 entryArgs owned admissible
   have hOwn := ev.preserved.owned n s hAt
   have hGen := genuineCaches_of_atTime accepted entryArgs owned admissible hGen0 hAt
   exact genuineCaches_of_persistentPreserved_any hOwn.heap hGen rfl hPres
