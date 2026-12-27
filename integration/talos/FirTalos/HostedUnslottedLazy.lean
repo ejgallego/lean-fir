@@ -600,7 +600,7 @@ theorem mkInitialSimState_of_unslotted_lazy {reuse : FirTalos.Concrete.Hosting}
     · subst ty
       refine ⟨.erased, fun h => absurd rfl h, fun ky v hCompat hMatch => ?_⟩
       rw [value_eq_erased_of_matchesType_void hMatch]
-      exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp (.inr rfl)
+      exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp rfl
     · obtain ⟨kRet, hRes, hRS⟩ :=
         lowerDeclWithClosureCandidates_resultKind_sound_not_void isCode repr hVoid hLower
       exact ⟨kRet, fun _ => hRes, hRS⟩
@@ -616,7 +616,7 @@ theorem mkInitialSimState_of_unslotted_lazy {reuse : FirTalos.Concrete.Hosting}
   have hKS : KindSound
       (fnSym.params.toList ++ fnSym.locals.toList)
       (entryScope decl input ty) :=
-    lowerDeclWithClosureCandidates_param_kindSound hUnique isCode hLower hBindEntry
+    lowerDeclWithClosureCandidates_param_kindSound hUnique isCode hLower (accepted.entry_unrefined found) hBindEntry
   have hProgEq : ∃ codeProg,
       instructions art.symbolic fnSym [] fnSym.body = .ok codeProg ∧
       f.body = codeProg ++ functionTerminal art.symbolic fnSym := by
@@ -751,7 +751,7 @@ private theorem unslotted_erasedCall_fallback
   have hProducer : Spec.RC.KeptProducer mod st.sc d :=
     checked_representation accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
-  exact erasedCall_enter_obligation hChecked hValidA
+  exact erasedCall_enter_obligation accepted hChecked hValidA
     (unslottedFrame_pushesErasedBind mod entry art (cachedDeclarationNames mod.program) none)
     st hMem hCode hEntry hBody hVal hEmptyArgs hFind hReg
     (hBothEr.1 ▸ hTyDecl) (hBothEr.2 ▸ hCalleeTy)

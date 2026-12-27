@@ -75,7 +75,7 @@ noncomputable def generalFrameV2_openStepObligations
     have hProducer : Spec.RC.KeptProducer mod st.sc d :=
       checked_representation accepted entryArgs owned admissible hSrcAt
     simp only [Spec.RC.KeptProducer, hVal] at hProducer
-    exact internalCallFallback_obligation hChecked hLower hValid
+    exact internalCallFallback_obligation accepted hChecked hLower hValid
       (generalFrameV2_pushesErasedBind mod art (cachedDeclarationNames mod.program)
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
       st d callee args tail calleeDecl calleeBody hMem hCode hBody hVal hNonempty hFind hAlign

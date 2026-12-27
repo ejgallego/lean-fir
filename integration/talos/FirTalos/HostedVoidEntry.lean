@@ -107,7 +107,7 @@ theorem mkInitialSimState_of_void_row {reuse : FirTalos.Concrete.Hosting}
       v.matchesType .void = true → ValueMatchesKind ky v := by
     intro ky v hCompat hMatch
     rw [value_eq_erased_of_matchesType_void hMatch]
-    exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp (.inr rfl)
+    exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp rfl
   obtain ⟨order, compiled⟩ := regular_lower hUnique isCode hLower
   obtain ⟨locImage⟩ := entry_locals (ty := .void) order hUnique inputs hArgs translated
   have hTypedDecl := (Spec.checkModule_sound hCheckedMod).typed.declarations decl hDeclMem
@@ -119,7 +119,7 @@ theorem mkInitialSimState_of_void_row {reuse : FirTalos.Concrete.Hosting}
   have hKS : KindSound
       (fnSym.params.toList ++ fnSym.locals.toList)
       (entryScope decl input .void) :=
-    lowerDeclWithClosureCandidates_param_kindSound hUnique isCode hLower hBindEntry
+    lowerDeclWithClosureCandidates_param_kindSound hUnique isCode hLower (accepted.entry_unrefined found) hBindEntry
   have hProgEq : ∃ codeProg,
       instructions art.symbolic fnSym [] fnSym.body = .ok codeProg ∧
       f.body = codeProg ++ functionTerminal art.symbolic fnSym := by

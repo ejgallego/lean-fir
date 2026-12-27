@@ -128,7 +128,7 @@ theorem mkInitialSimState
   have hKS : KindSound
       (art.exportSymbol.symbolicFunction.params.toList ++ art.exportSymbol.symbolicFunction.locals.toList)
       (entryScope decl input ty) :=
-    lowerDecl_param_kindSound hUnique isCode hLowerReg hBindEntry
+    lowerDecl_param_kindSound hUnique isCode hLowerReg (accepted.entry_unrefined found) hBindEntry
   have hProgEq : ∃ codeProg,
       instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
         art.exportSymbol.symbolicFunction.body = .ok codeProg ∧

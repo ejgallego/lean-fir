@@ -177,7 +177,7 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
   have hKS : KindSound
       (fnSym.params.toList ++ fnSym.locals.toList)
       (entryScope decl input ty) :=
-    lowerDeclWithClosureCandidates_param_kindSound hUnique isCode hLower hBindEntry
+    lowerDeclWithClosureCandidates_param_kindSound hUnique isCode hLower (accepted.entry_unrefined found) hBindEntry
   have hProgEq : ∃ codeProg,
       instructions art.symbolic fnSym [] fnSym.body = .ok codeProg ∧
       f.body = codeProg ++ functionTerminal art.symbolic fnSym := by

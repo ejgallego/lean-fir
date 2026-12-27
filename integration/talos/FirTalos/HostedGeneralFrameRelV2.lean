@@ -1324,6 +1324,7 @@ theorem generalFrameV2_erasedCall_enter
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
+    (accepted : Accepted mod entry)
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt
@@ -1344,7 +1345,7 @@ theorem generalFrameV2_erasedCall_enter
       calleeDecl.params[i]? = some p → args[i]? = some a →
       ImpureType.ofExpr? p.type = some .erased → st.sc.arg a = .ok .erased) :
     Nonempty (GeneralStepOutcome st) :=
-  erasedCall_enter_obligation hChecked hValid
+  erasedCall_enter_obligation accepted hChecked hValid
     (generalFrameV2_pushesErasedBind mod art caches closureCands)
     st hCalleeMem hCalleeVal hEntry hBody hVal hEmptyArgs hFind hReg hTyEr hCalleeTyEr hErParamOk
 

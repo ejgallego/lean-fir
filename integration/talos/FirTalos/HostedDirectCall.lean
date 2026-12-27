@@ -1682,7 +1682,8 @@ def ValueMatchesKind (k : AbiKind) (v : Spec.Value .bits32) : Prop :=
   | .usize => ∃ u : Spec.USizeVal .bits32, v = .scalar (.usize u)
   | .float32 => ∃ u : UInt32, v = .scalar (.float32 u)
   | .float => ∃ u : UInt64, v = .scalar (.float u)
-  | .object | .tagged | .tobject | .erased => (∃ obj, v = .object obj) ∨ v = .erased
+  | .object | .tagged | .tobject => (∃ obj, v = .object obj) ∨ v = .erased
+  | .erased => v = .erased
   | .reuseToken => True
 
 theorem valueMatchesKind_of_leanCompatible_iff {k1 k2 : AbiKind} {v : Spec.Value .bits32}
@@ -1707,8 +1708,8 @@ theorem valueMatchesKind_of_matchesType {ty : ImpureType} {k : AbiKind} {v : Spe
   | erased =>
       simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst k
       cases v with
-      | erased => exact .inr rfl
-      | object obj => exact .inl ⟨obj, rfl⟩
+      | erased => rfl
+      | object obj => cases obj <;> simp [Spec.Value.matchesType] at hMatch <;> contradiction
       | scalar sv => cases sv <;> simp [Spec.Value.matchesType, Spec.ScalarValue.type] at hMatch <;> contradiction
   | object =>
       simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst k
@@ -1768,6 +1769,7 @@ theorem lowerDecl_param_kindSound {mod : Spec.Module} {decl : Spec.Decl}
     (hUnique : (decl.params.toList.map fun p => p.fvarId.name).Nodup)
     (isCode : decl.value = .code body)
     (hLower : lowerDecl mod.program #[] decl = .ok (some fn))
+    (plain : ∀ p ∈ decl.params, erasedOnlyParameter mod.program decl p = false)
     (hBind : Spec.bindParams [] decl.params vs = .ok env) :
     KindSound (fn.params.toList ++ fn.locals.toList) { env := env, result := some ty } := by
   obtain ⟨paramLocals, _, bodyLocalsRef, _, _, hAddParams, _, _, _, _, _, hFnParams, _, hFnLocals, _⟩ :=
@@ -1785,18 +1787,19 @@ theorem lowerDecl_param_kindSound {mod : Spec.Module} {decl : Spec.Decl}
           (rs : LocalKinds) (acc out : Spec.Env .bits32),
           checkedParamRows mod.program decl ps = .ok rs →
           ps.length = vsL.length →
+          (∀ q ∈ ps, erasedOnlyParameter mod.program decl q = false) →
           Fir.LeanIR.Spec.RC.bindList acc ps vsL = .ok out →
           ∀ {x v}, (x, v) ∈ out →
             (x, v) ∈ acc ∨ (∃ k, (x, k) ∈ rs ∧ ValueMatchesKind k v) := by
         intro ps
         induction ps with
         | nil =>
-            intro vsL rs acc out _ hLen hFold x v hMem
+            intro vsL rs acc out _ hLen _ hFold x v hMem
             cases vsL with
             | nil => simp [Fir.LeanIR.Spec.RC.bindList] at hFold; subst out; exact .inl hMem
             | cons _ _ => simp at hLen
         | cons p ps ih =>
-            intro vsL rs acc out hR hLen hFold x v hMem
+            intro vsL rs acc out hR hLen hPlain hFold x v hMem
             cases vsL with
             | nil => simp at hLen
             | cons a as =>
@@ -1832,7 +1835,7 @@ theorem lowerDecl_param_kindSound {mod : Spec.Module} {decl : Spec.Decl}
                       rw [hVCond] at hVP
                       simp only [↓reduceIte] at hVP
                       obtain ⟨_, _, hVP⟩ := bind_success hVP
-                      cases hVP; exact .inr rfl
+                      cases hVP; rfl
                   | some kT =>
                       simp only [hAbi, pure, Except.pure, Bind.bind, Except.bind] at hKP
                       have hValKT : ValueMatchesKind kT vP := by
@@ -1842,7 +1845,7 @@ theorem lowerDecl_param_kindSound {mod : Spec.Module} {decl : Spec.Decl}
                           obtain ⟨_, _, hVP⟩ := bind_success hVP
                           cases hVP
                           cases tP with
-                          | erased => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; exact .inr rfl
+                          | erased => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; rfl
                           | void => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi
                           | scalar s => cases s <;> cases hCond
                           | _ => cases hCond
@@ -1852,23 +1855,12 @@ theorem lowerDecl_param_kindSound {mod : Spec.Module} {decl : Spec.Decl}
                             unfold Spec.ensure at hEns; split at hEns <;> simp_all
                           exact valueMatchesKind_of_matchesType hAbi hMatch
                       by_cases hEr : erasedOnlyParameter mod.program decl p = true
-                      · simp only [hEr, ↓reduceIte, Except.ok.injEq] at hKP; subst kP
-                        have hCarr : erasedParameterCarrierType p.type = true := by
-                          unfold erasedOnlyParameter at hEr
-                          exact (Bool.and_eq_true _ _ |>.mp hEr).1
-                        have hTObj : tP = .tobject ∨ tP = .tagged := by
-                          generalize p.type = e at hTyP hCarr
-                          unfold ImpureType.ofExpr? at hTyP
-                          split at hTyP <;> cases hTyP <;> first
-                            | exact .inl rfl
-                            | exact .inr rfl
-                            | exact False.elim (by cases hCarr)
-                        rcases hTObj with rfl | rfl <;>
-                          (simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; exact hValKT)
+                      · simp [hPlain p List.mem_cons_self] at hEr
                       · simp only [hEr, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hKP; subst kP
                         exact hValKT
                 rcases ih as rs' ((p.fvarId, vP) :: acc) out hRs'
-                    (by simpa using hLen) hFold hMem with hAcc | ⟨k', hInRs', hVM⟩
+                    (by simpa using hLen)
+                    (fun q hq => hPlain q (List.mem_cons_of_mem _ hq)) hFold hMem with hAcc | ⟨k', hInRs', hVM⟩
                 · rcases List.mem_cons.mp hAcc with hHead | hOld
                   · cases hHead; exact .inr ⟨kP, by simp, hValKP⟩
                   · exact .inl hOld
@@ -1907,7 +1899,7 @@ theorem lowerDecl_param_kindSound {mod : Spec.Module} {decl : Spec.Decl}
         dsimp only at hEq
         rw [hEq]; simp
       rcases hMemStep decl.params.toList vs.toList rows [] env hRows
-          (by simpa using hSizeEq) hBind hMem with hEmpty | ⟨k1, hInRows, hVM⟩
+          (by simpa using hSizeEq) (fun q hq => plain q (by simpa using hq)) hBind hMem with hEmpty | ⟨k1, hInRows, hVM⟩
       · cases hEmpty
       · rw [hFnParams, hFnLocals] at hKind
         have hKind' : findLocalKind? (rows ++ bodyLocalsRef.reverse) x = some k := by
@@ -2878,6 +2870,7 @@ theorem directCall_enter
     (hImage : LocalImage am sc (fun _ => True) callerFn ls)
     (hEmpty : ls.values = [])
     (hRaw : args.mapM sc.arg = .ok rawVals)
+    (hPlain : ∀ p ∈ calleeDecl.params, erasedOnlyParameter mod.program calleeDecl p = false)
     (hBind : Spec.bindParams [] calleeDecl.params rawVals = .ok calleeEnv)
     (hErased : ∀ (i : Nat) p a,
       calleeDecl.params[i]? = some p → args[i]? = some a →
@@ -2973,7 +2966,7 @@ theorem directCall_enter
   have hCalleeKind : KindSound (hEntry.fnSym.params.toList ++ hEntry.fnSym.locals.toList)
       { env := calleeEnv, result := some calleeTy } :=
     lowerDecl_param_kindSound (ty := calleeTy) hUniqueCallee hCalleeCode
-      hEntry.lowered hBind
+      hEntry.lowered hPlain hBind
   -- Source steps (oracle-independent!)
   have hRawNonempty : rawVals.isEmpty = false := by
     have hMapList := array_mapM_toList_ok hRaw

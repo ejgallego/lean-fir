@@ -913,6 +913,7 @@ theorem erasedCall_enter_obligation
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
+    (accepted : Accepted mod entry)
     (hCheckedMod : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (hPushErased : PushesErasedBind mod art caches closureCands CustomFrame)
@@ -955,7 +956,8 @@ theorem erasedCall_enter_obligation
       ⟨hCalleeImg⟩, hCalleeEmpty, hCalleeKS, hSrcSteps, hAfterCall⟩ :=
       directCall_enter_general rfl hEntry hVal hEmptyArgs hFind hCalleeName
         hReg hCalleeVal hCalleeEr hLetEr hUniqueCallee hComp st.emitted
-        st.image st.emptyStack hRaw hBind hErArgs st.targetAt
+        st.image st.emptyStack hRaw
+        (accepted_callee_unrefined accepted hSrcAt hVal hFind) hBind hErArgs st.targetAt
     have hCalleeResEq : hEntry.fnSym.results = #[.erased] :=
       (lowerDeclWithClosureCandidates_results_of_type hCalleeVal hCalleeEr hEntry.lowered).2.1 rfl
     have hCalleeRetSound : ∀ ky' v, AbiKind.erased.leanCompatible ky' = true →
@@ -966,7 +968,7 @@ theorem erasedCall_enter_obligation
         rfl
       subst ky'
       cases v with
-      | erased => exact .inr rfl
+      | erased => exact rfl
       | object ref => cases ref <;> cases hMatch
       | scalar _ => cases hMatch
     have hCalleeFnMem : hEntry.fnSym ∈ art.symbolic.functions := Array.mem_of_getElem? hEntry.symAt
@@ -1234,7 +1236,7 @@ theorem erasedBind_return_obligation
           ValueMatchesKind k' .erased := by
         intro k' hk'
         rw [hFindY] at hk'; cases hk'
-        exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp (.inr rfl)
+        exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp rfl
       exact ⟨.next
         { n := st.n + 2
           time := st.time + st.curLabels.length + 4
@@ -1495,6 +1497,7 @@ theorem internalCallFallback_obligation
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
+    (accepted : Accepted mod entry)
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
@@ -1573,7 +1576,7 @@ theorem internalCallFallback_obligation
             rcases hEv with hE | hV
             · exact ⟨hIff.mpr hE, hE⟩
             · exact False.elim (hCalleeVoid hV)
-        exact erasedCall_enter_obligation hChecked hValid hPushErased st hMem hCode hEntry
+        exact erasedCall_enter_obligation accepted hChecked hValid hPushErased st hMem hCode hEntry
           hBody hVal hEmptyArgs hFind hReg (hBothEr.1 ▸ hTyDecl) (hBothEr.2 ▸ hCalleeTy) hErArgs
   · exact nonRegular_fap_sourceFault st hBody hVal hEmptyArgs hFind hReg
 

@@ -2445,7 +2445,7 @@ theorem jmp_step_exec
                         · rename_i hCond
                           obtain ⟨_, _, hChkV⟩ := bind_success hChkV; cases hChkV
                           cases tP with
-                          | erased => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; exact .inr rfl
+                          | erased => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; exact rfl
                           | void => exact False.elim (hNotVoid rfl)
                           | scalar s => cases s <;> cases hCond
                           | _ => cases hCond
@@ -3330,6 +3330,7 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
     (hUnique : (decl.params.toList.map fun p => p.fvarId.name).Nodup)
     (isCode : decl.value = .code body)
     (hLower : lowerDeclWithClosureCandidates mod.program caches closureCands decl = .ok (some fn))
+    (plain : ∀ p ∈ decl.params, erasedOnlyParameter mod.program decl p = false)
     (hBind : Spec.bindParams [] decl.params vs = .ok env) :
     KindSound (fn.params.toList ++ fn.locals.toList) { env := env, result := some ty } := by
   -- Identical proof to `lowerDecl_param_kindSound`, independent of `caches` and `closureCands`!
@@ -3348,6 +3349,7 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
       (accLoc : LocalKinds) (outLoc : LocalKinds) (accEnv outEnv : Spec.Env .bits32),
       (ps.map fun p => p.fvarId.name).Nodup →
       ps.length = vsL.length →
+      (∀ q ∈ ps, erasedOnlyParameter mod.program decl q = false) →
       ps.foldlM (fun locals param => do
         let kind ← checkedDeclarationParamKind mod.program decl param
         return insertLocal locals param.fvarId kind) accLoc = .ok outLoc →
@@ -3358,7 +3360,7 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
     intro ps
     induction ps with
     | nil =>
-        intro vsL accLoc outLoc accEnv outEnv _ hLen hFold hB hAcc _ x v k hMem hKind
+        intro vsL accLoc outLoc accEnv outEnv _ hLen _ hFold hB hAcc _ x v k hMem hKind
         cases vsL with
         | cons _ _ => simp at hLen
         | nil =>
@@ -3366,7 +3368,7 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
             simp only [Fir.LeanIR.Spec.RC.bindList, Except.ok.injEq] at hB; subst outEnv
             exact hAcc x v k hMem hKind
     | cons p ps' ih =>
-        intro vsL accLoc outLoc accEnv outEnv hNd hLen hFold hB hAcc hDisj x v k hMem hKind
+        intro vsL accLoc outLoc accEnv outEnv hNd hLen hPlain hFold hB hAcc hDisj x v k hMem hKind
         have hNdC := List.nodup_cons.mp hNd
         cases vsL with
         | nil => simp at hLen
@@ -3396,7 +3398,7 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
                   unfold Spec.checkedValue at hVP
                   have hVCond : (ImpureType.void == .erased || ImpureType.void == .void) = true := rfl
                   rw [hVCond] at hVP; simp only [↓reduceIte] at hVP
-                  obtain ⟨_, _, hVP⟩ := bind_success hVP; cases hVP; exact .inr rfl
+                  obtain ⟨_, _, hVP⟩ := bind_success hVP; cases hVP; rfl
               | some kT =>
                   simp only [hAbi, pure, Except.pure, Bind.bind, Except.bind] at hKP
                   have hValKT : ValueMatchesKind kT vP := by
@@ -3405,7 +3407,7 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
                     · rename_i hCond
                       obtain ⟨_, _, hVP⟩ := bind_success hVP; cases hVP
                       cases tP with
-                      | erased => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; exact .inr rfl
+                      | erased => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; rfl
                       | void => simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi
                       | scalar s => cases s <;> cases hCond
                       | _ => cases hCond
@@ -3414,21 +3416,11 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
                         unfold Spec.ensure at hEns; split at hEns <;> simp_all
                       exact valueMatchesKind_of_matchesType hAbi hMatch
                   by_cases hEr : erasedOnlyParameter mod.program decl p = true
-                  · simp only [hEr, ↓reduceIte, Except.ok.injEq] at hKP; subst kP
-                    have hCarr : erasedParameterCarrierType p.type = true := by
-                      unfold erasedOnlyParameter at hEr
-                      exact (Bool.and_eq_true _ _ |>.mp hEr).1
-                    have hTObj : tP = .tobject ∨ tP = .tagged := by
-                      generalize p.type = e at hTyP hCarr
-                      unfold ImpureType.ofExpr? at hTyP
-                      split at hTyP <;> cases hTyP <;> first
-                        | exact .inl rfl | exact .inr rfl | exact False.elim (by cases hCarr)
-                    rcases hTObj with rfl | rfl <;>
-                      (simp [Fir.Wasm.impureTypeToAbiKind?] at hAbi; subst kT; exact hValKT)
+                  · simp [hPlain p List.mem_cons_self] at hEr
                   · simp only [hEr, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hKP; subst kP
                     exact hValKT
             apply ih as' (insertLocal accLoc p.fvarId kP) outLoc ((p.fvarId, vP) :: accEnv) outEnv
-              hNdC.2 (by simpa using hLen) hFoldRest hBRest _ _ x v k hMem hKind
+              hNdC.2 (by simpa using hLen) (fun q hq => hPlain q (List.mem_cons_of_mem _ hq)) hFoldRest hBRest _ _ x v k hMem hKind
             · intro x' v' k' hM' hK'
               rcases List.mem_cons.mp hM' with hHead | hOld
               · cases hHead
@@ -3571,7 +3563,8 @@ theorem lowerDeclWithClosureCandidates_param_kindSound {mod : Spec.Module}
   rw [hApp, hRevLookup paramLocals x hParamNd, hK0] at hKind'
   cases hKind'
   exact hFoldParam decl.params.toList vs.toList [] paramLocals [] env hUnique
-    (by simpa using hSizeEq) hAddList hBind (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    (by simpa using hSizeEq) (fun q mem => plain q (Array.mem_toList_iff.mp mem))
+    hAddList hBind (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
     x v k hMem hK0
 
 theorem lowerDeclWithClosureCandidates_resultKind_sound {program : ImpureProgram}
@@ -3953,6 +3946,7 @@ theorem directCall_enter_general
     (hImage : LocalImage am sc (fun _ => True) callerFn ls)
     (hEmpty : ls.values = [])
     (hRaw : args.mapM sc.arg = .ok rawVals)
+    (hPlain : ∀ p ∈ calleeDecl.params, erasedOnlyParameter mod.program calleeDecl p = false)
     (hBind : Spec.bindParams [] calleeDecl.params rawVals = .ok calleeEnv)
     (hErased : ∀ (i : Nat) p a,
       calleeDecl.params[i]? = some p → args[i]? = some a →
@@ -4046,7 +4040,7 @@ theorem directCall_enter_general
   have hCalleeKind : KindSound (hEntry.fnSym.params.toList ++ hEntry.fnSym.locals.toList)
       { env := calleeEnv, result := some calleeTy } :=
     lowerDeclWithClosureCandidates_param_kindSound (ty := calleeTy) hUniqueCallee hCalleeCode
-      hEntry.lowered hBind
+      hEntry.lowered hPlain hBind
   have hRawNonempty : rawVals.isEmpty = false := by
     have hMapList : args.toList.mapM sc.arg = .ok rawVals.toList := by
       rw [Array.mapM_eq_mapM_toList] at hRaw

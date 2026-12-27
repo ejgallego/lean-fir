@@ -1427,7 +1427,7 @@ private theorem erasedCall_fallback_of_entry
   have hProducer : Spec.RC.KeptProducer mod st.sc d :=
     checked_representation accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
-  exact erasedCall_enter_obligation hChecked hValidA
+  exact erasedCall_enter_obligation accepted hChecked hValidA
     (generalFrameV2_pushesErasedBind mod art (cachedDeclarationNames mod.program) none)
     st hMem hCode hEntry hBody hVal hEmptyArgs hFind hReg
     (hBothEr.1 ▸ hTyDecl) (hBothEr.2 ▸ hCalleeTy)

@@ -2504,7 +2504,7 @@ theorem general_step_with_customReturn
           have hValKy : ∀ k', findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some k' →
               ValueMatchesKind k' .erased := by
             intro k' hk'; rw [hFindY] at hk'; cases hk'
-            exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp (.inr rfl)
+            exact (valueMatchesKind_of_leanCompatible_iff hCompatY).mp rfl
           have hAtNext : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
               (Spec.start mod entry input.args input.rt) (st.n + 1) =
               .inr ⟨.code (Spec.boundScope st.sc d.fvarId .erased) tail, st.sFrames, st.rt⟩ := by
@@ -2838,11 +2838,8 @@ theorem general_step_with_customReturn
                   · simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at head
                 have hValKResult : ValueMatchesKind kResult v := by
                   by_cases hEr : tDecl = .erased
-                  · unfold Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at hLVKCtor
-                    rw [Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type tDecl hTyDecl, hEr] at hLVKCtor
-                    simp only [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Except.bind, pure, Except.pure,
-                      Except.ok.injEq] at hLVKCtor
-                    rw [← hLVKCtor]; exact .inl ⟨obj, hvObj⟩
+                  · simp only [Spec.RC.KeptProducer, hVal] at hProducer
+                    exact absurd hEr (hProducer tDecl hTyDecl).1
                   · have hNotVoid : tDecl ≠ .void := by
                       intro hV
                       unfold Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at hLVKCtor
@@ -3705,7 +3702,9 @@ theorem general_step_with_customReturn
                                     ⟨hCalleeImg⟩, hCalleeEmpty, hCalleeKS, hSrcSteps, hAfterCall⟩ :=
                                     directCall_enter_general rfl hEntry hVal hEmptyArgs hFind hCalleeName
                                       hReg hCalleeVal hCalleeTy hTyDecl hUniqueCallee hComp st.emitted
-                                      st.image st.emptyStack hRaw hBind hErArgs st.targetAt
+                                      st.image st.emptyStack hRaw
+                                      (accepted_callee_unrefined accepted hSrcAt hVal hFind)
+                                      hBind hErArgs st.targetAt
                                   obtain ⟨calleeRetKind, hCalleeResEq, hCalleeRetSound⟩ :=
                                     lowerDeclWithClosureCandidates_resultKind_sound hCalleeVal hCalleeTy
                                       hCTyKept hEntry.lowered

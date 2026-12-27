@@ -2077,11 +2077,11 @@ theorem directCall_step
           · simp [throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at head
         have hValKResult : ValueMatchesKind kResult v := by
           by_cases hEr : tDecl = .erased
-          · unfold Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at hLVKCtor
-            rw [Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type tDecl hTyDecl, hEr] at hLVKCtor
-            simp only [Fir.Wasm.impureTypeToAbiKind?, Bind.bind, Except.bind, pure, Except.pure,
-              Except.ok.injEq] at hLVKCtor
-            rw [← hLVKCtor]; exact .inl ⟨obj, hvObj⟩
+          · obtain ⟨_, _, _, preserved, _⟩ :=
+              Spec.tier1_preservation accepted.tier1 entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
+            have hProducer : Spec.RC.KeptProducer mod st.sc d := preserved.represented _ _ st.sourceAt
+            simp only [Spec.RC.KeptProducer, rhs] at hProducer
+            exact absurd hEr (hProducer tDecl hTyDecl).1
           · have hNotVoid : tDecl ≠ .void := by
               intro hV
               unfold Fir.Wasm.checkedAbiKind Fir.Wasm.abiKind at hLVKCtor
@@ -2653,7 +2653,8 @@ theorem directCall_step
           hCalleeEmpty, hCalleeKS, hSrcSteps, hAfterCall⟩ :=
           directCall_enter hEntry hValue hNonempty hFind hCalleeName hCalleeReg hCalleeCode
             hCalleeTy hLetTy hUniqueCallee st.compiled st.emitted st.image st.emptyStack
-            hRaw hBind hErased st.targetAt
+            hRaw (accepted_callee_unrefined accepted st.sourceAt hValue hFind)
+            hBind hErased st.targetAt
         -- Extract validation for caller continuation + callee return kind compatibility!
         obtain ⟨calleeDecl', argCode, argKinds, restCode', hFind', hArgsComp, hRestComp', hCodeEq⟩ :=
           directCall_lowered hValue hNonempty st.compiled
@@ -3108,7 +3109,7 @@ private theorem directCall_init_state
   have hKS : KindSound
       (art.exportSymbol.symbolicFunction.params.toList ++ art.exportSymbol.symbolicFunction.locals.toList)
       (entryScope decl input ty) :=
-    lowerDecl_param_kindSound hUnique isCode hExportLower hBindEntry
+    lowerDecl_param_kindSound hUnique isCode hExportLower (accepted.entry_unrefined found) hBindEntry
   have hProgEq : ∃ codeProg,
       instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
         art.exportSymbol.symbolicFunction.body = .ok codeProg ∧

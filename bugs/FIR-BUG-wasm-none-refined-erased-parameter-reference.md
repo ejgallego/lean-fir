@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-refined-erased-parameter-reference
-status: candidate
+status: confirmed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -23,8 +23,8 @@ reference, the source value and the word 0 of the binary are not related.
 
 `bridge x y` releases `y` and passes `x` to a function whose parameter is erased.
 `entry p` captures `p` in a partial application of `bridge` and releases it. The
-fixture shows which checks accept this program. The leak itself has not been run. It
-also needs an application site that calls `apply_n`.
+fixture shows which checks accept this program. `stored` and `applyStored` add an
+application site and are accepted by `checkTier1Wide`.
 
 ## Exact commands
 
@@ -62,6 +62,12 @@ reads the body of a join point that is never entered. If the only forwarding cal
 stands there, the parameter is refined and the program is accepted. With a direct
 call (`second`), `checkTier1Ownership` accepts it as well.
 
+The emitted binary of `applyStored` leaks one object per call. The entry was changed
+to allocate `q` itself, a constructor with one field, and called in node. After the
+first call `fir_heap_frontier` grows by 40 bytes in each call, and after 200000 calls
+the memory has grown from 2 to 124 pages. If `stored` does not mention `x`, the
+parameter is not refined. Then the frontier stays and the memory keeps its 2 pages.
+
 ## Semantic impact
 
 The result is right: the body never inspects the parameter, and forwarding a
@@ -82,9 +88,12 @@ None; the defect is in FIR.
 
 ## Resolution and regression
 
-Open. The certificates do not exclude refined parameters, not even for functions
-that a run enters. The wide check needs a separate test, or it must also check the
-bodies of join points that are never entered.
+The contract excludes these programs. `Accepted` also needs `Unrefined.unrefined`: no
+function in the list of the certificates with closures has a refined parameter. The
+list of `RC.reach` would not be enough, because it leaves out closure targets, and
+`stored` is one. `unrefined` rejects both variants of the fixture. In the samples of
+105 library functions, at both captures, and of 45 corpus programs, no accepted
+program is lost. The compiler still accepts these programs, and the binary leaks.
 
 `checkTier1Erased` needs a change of the lowering: remove the classification, and
 pass the word 0 where argument and parameter disagree on being erased. The word 0 is

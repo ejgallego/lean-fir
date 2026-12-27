@@ -1,5 +1,6 @@
 import Fir.LeanIR.Spec.OwnershipCheck
 import Fir.Wasm.Lower
+import Fir.Compiler.Unrefined
 
 /-! Which ownership checks accept a program that forwards an object parameter only
 to an erased parameter. See
@@ -54,3 +55,9 @@ def applyStored := decl `entry #[param `p tobject, param `q tobject] tobject
 #guard Fir.Wasm.erasedOnlyParameter ⟨#[sink, loop, stored, applyStored]⟩ stored stored.params[1]!
 #guard accepted Spec.checkTier1Wide #[sink, loop, stored, applyStored]
 #guard (Fir.Wasm.lower ⟨#[sink, loop, stored, applyStored]⟩).isOk
+
+/-! The contract excludes both, and an entry whose own parameter is refined. -/
+def unrefined (ds : Array Spec.Decl) : Bool := Fir.Compiler.Unrefined.unrefined (Spec.Module.ofProgram ⟨ds⟩) `entry
+#guard !unrefined #[sink, second, callSecond]
+#guard !unrefined #[sink, loop, stored, applyStored]
+#guard !unrefined #[sink, direct]

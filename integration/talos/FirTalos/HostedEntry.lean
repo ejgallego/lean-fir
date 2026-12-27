@@ -153,6 +153,19 @@ theorem accepted_start (accepted : Accepted mod entry) :
     | error => simp [cert] at accepted
     | ok result => exact ⟨by simpa using passed, result.down.init⟩
 
+/-- A function that an accepted run calls directly has no refined parameter. -/
+theorem accepted_callee_unrefined (accepted : Accepted mod entry)
+    {xs : Array (Spec.Value .bits32)} {rt now : Spec.Runtime .bits32} {n : Nat}
+    {policy : Spec.ExclusivityPolicy .bits32} {sc : Spec.Scope .bits32}
+    {d : LCNF.LetDecl .impure} {tail : Spec.Code} {frames : List (Spec.Frame .bits32)}
+    {callee : Name} {args : Array Spec.Arg} {target : Spec.Decl}
+    (reached : Spec.atTime mod policy oracle (Spec.start mod entry xs rt) n =
+      .inr ⟨.code sc (.let d tail), frames, now⟩)
+    (value : d.value = .fap callee args) (found : mod.program.findDecl? callee = some target) :
+    ∀ p ∈ target.params, Fir.Wasm.erasedOnlyParameter mod.program target p = false :=
+  Unrefined.unrefined_param accepted.2
+    (Unrefined.direct_entered (accepted_start accepted).2 reached value) found
+
 theorem regular_start
     (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)

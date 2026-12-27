@@ -18,10 +18,10 @@ and calls the function. The frames of the new state are the ones of
 The step works with both kinds of hosts, for every closure, any number of
 tests before the row, at any call depth and after any trace.
 
-Two premises are about erased slots. `ErasedLocals` says that a local of the
-kind `erased` holds the erased value. `Unrefined` says that the function has
-no parameter that the compiler erases although its type is an object type.
-Without them the target passes the word 0 where the source has an object.
+The target passes the word 0 for an erased argument. `KindSound` says that a
+local of the kind `erased` holds the erased value, and `unrefined`, the second
+half of `Accepted`, that the function has no parameter that the compiler erases
+although its type is an object type.
 -/
 
 set_option autoImplicit false
@@ -45,14 +45,6 @@ open private noFail_retains noFail_release from FirTalos.HostedGeneralExternalCa
 open private noFail_bindParams from FirTalos.HostedResetReuseExec
 open private check_let_tail_dc' from FirTalos.HostedDirectCallContract
 open private binderNamesUnique_let_step binderNamesUnique_jmp_step from FirTalos.HostedGeneralSimulation
-
-/-- A local of the kind `erased` holds the erased value. -/
-def ErasedLocals (locals : LocalKinds) (sc : Spec.Scope .bits32) : Prop :=
-  ∀ x v, findLocalKind? locals x = some .erased → sc.get x = .ok v → v = .erased
-
-/-- The compiler erases no parameter of an object type. -/
-def Unrefined (program : ImpureProgram) (decl : Spec.Decl) : Prop :=
-  ∀ p ∈ decl.params, erasedOnlyParameter program decl p = false
 
 /-! ## The arguments -/
 
@@ -242,7 +234,8 @@ private theorem call_words {program : ImpureProgram} {decl : Spec.Decl} {ctx : F
     {sc : Spec.Scope .bits32} {raw : Array Spec.Arg} {fixed args : Array (Spec.Value .bits32)} {am : AddrMap}
     {code : List Instruction} {kinds params : Array AbiKind} {arity : Nat} {env : Spec.Env .bits32}
     {words fields : List Word32}
-    (plain : Unrefined program decl) (erased : ErasedLocals ctx.localKinds sc)
+    (plain : ∀ p ∈ decl.params, erasedOnlyParameter program decl p = false)
+    (sound : KindSound ctx.localKinds sc)
     (paramKinds : declarationParameterKinds? program decl = some params) (count : params.size = arity)
     (compiled : compileArgs ctx raw = .ok (code, kinds)) (mapped : raw.mapM sc.arg = .ok args)
     (fit : kindsLeanCompatible kinds (params.extract fixed.size arity) = true)
@@ -320,7 +313,7 @@ private theorem call_words {program : ImpureProgram} {decl : Spec.Decl} {ctx : F
       have empty : v = .erased := by
         rcases args_kind compiled (Array.getElem?_eq_getElem inRaw) atArgKind with e | ⟨y, e, found⟩
         · rw [e] at read; exact (Except.ok.inj read).symm
-        · rw [e] at read; exact erased y v found read
+        · rw [e] at read; exact sound read found
       rw [checked_erased gone value]
       exact empty ▸ related
     · rw [checked_kept gone value]
@@ -560,7 +553,8 @@ variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : Clo
 
 /-- **Calling a closure with all its arguments.** The step enters the function of the closure, or the
 source faults. -/
-theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true)
+theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noInit : mod.initOrder = [])
+    (unrefined : Unrefined.unrefined mod entry = true)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (fits : ∀ {f ks d}, mod.program.findDecl? f = some d → (f, ks) ∈ tables.shapes →
       ∃ params, declarationParameterKinds? mod.program d = some params ∧ KindsFit ks params)
@@ -572,14 +566,14 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true)
       (Spec.start mod entry input.args input.rt) base g true lax)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st) (erased : ErasedLocals (st.fn.params.toList ++ st.fn.locals.toList) st.sc)
+    (facts : ClosureFacts st)
     {d : LCNF.LetDecl .impure} {tail : Spec.Code} {x : FVarId} {raw : Array Spec.Arg}
     (hBody : st.body = .let d tail) (hVal : d.value = .fvar x raw)
     {loc : Spec.Location} {c : Spec.HeapCell .bits32} {f : Name} {arity : Nat} {fixed : Array (Spec.Value .bits32)}
     (read : st.sc.get x = .ok (.object (.heap loc))) (live : Spec.live st.rt.heap loc = .ok c)
     (shape : c.object = .closure f arity fixed) (size : fixed.size + raw.size = arity)
     (callee : ∀ decl body, mod.program.findDecl? f = some decl → decl.value = .code body →
-      Unrefined mod.program decl ∧ Nonempty (GeneralInternalFuncEntry mod art caches closureCands decl body))
+      Nonempty (GeneralInternalFuncEntry mod art caches closureCands decl body))
     (row : ∃ r ∈ siteRows st.ctx d x raw, r.1 = rowTest x f arity fixed.size) : Stepped st := by
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   have hComp : compileCode st.ctx (.let d tail) = .ok st.code := by have h := st.compiled; rwa [hBody] at h
@@ -598,9 +592,16 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true)
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
   have declName : decl.name = f := by simpa using Array.find?_some found
   subst f
-  obtain ⟨plain, ⟨entered⟩⟩ := callee decl body found isCode
+  obtain ⟨entered⟩ := callee decl body found isCode
   have wf : ∃ roots, Spec.HeapWF mod st.rt roots := ⟨_, _, (preserved.owned _ _ at1).heap⟩
   obtain ⟨roots, wf⟩ := wf
+  have plain : ∀ p ∈ decl.params, erasedOnlyParameter mod.program decl p = false := by
+    obtain ⟨o, own⟩ := wf
+    obtain ⟨present, alive⟩ := Spec.live_ok live
+    have formed := (own.coherent _ _ present alive).1
+    rw [shape] at formed
+    obtain ⟨_, _, _, flag, _⟩ := formed
+    exact Unrefined.unrefined_param unrefined (Unrefined.applied_entered noInit at1 found boxed flag) found
   -- the code of the site
   obtain ⟨rk, ac, aks, last, rest, hKind, hArgs, rowsEq, hRest, codeEq⟩ := site_code hVal nonempty hComp
   have emitted := st.emitted
@@ -674,7 +675,7 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true)
     art.adapted.wasmModule hosts.env _
     { st.ls with values := (words.map objectArg).reverse ++ st.ls.values } (fun v => st.image.physical v) _ _).2 _ _ atArgs
   obtain ⟨bs, bsCount, envEq, boundRel⟩ :=
-    call_words plain erased paramKinds paramCount hArgs mapped compat bound loadedWords values
+    call_words plain st.kindSound paramKinds paramCount hArgs mapped compat bound loadedWords values
   have wordCount : ((words ++ fields).map ConcreteValue.word32).length = decl.params.size := by
     have := boundRel.1
     simp only [List.size_toArray] at this
@@ -792,7 +793,7 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true)
       compiled := entered.compiled, emitted := entered.emitted
       validated := calleeValid, nodup := validateFunction_localsNodup hValidatedMod fnMem
       image := calleeImage, emptyStack := rfl
-      kindSound := lowerDeclWithClosureCandidates_param_kindSound unique isCode entered.lowered bound
+      kindSound := lowerDeclWithClosureCandidates_param_kindSound unique isCode entered.lowered plain bound
       hygiene := calleeHygiene, labelStack := .nil
       stackRel := .custom (framed (.exact depth ⟨{
         decl := st.decl, body := st.declBody, fn := st.fn, labels := st.labels, joinsCtx := st.joinsCtx
