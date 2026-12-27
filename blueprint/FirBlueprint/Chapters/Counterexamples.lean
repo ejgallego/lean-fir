@@ -74,16 +74,14 @@ Beyond abstract statement probes, FIR maintains executable reproductions and
 kernel-checked counterexamples for semantic and proof-boundary bugs discovered
 during Phase 2:
 
-:::theorem "probe-general-coverage-admissions" (parent := "counterexamples") (owner := "wasm32") (lean := "Fir.Compiler.GeneralCoverage.erasedCachedCall_counterexample, Fir.Compiler.GeneralCoverage.fvarErasedGuardedJump_counterexample, Fir.Compiler.GeneralCoverage.applyNameCollision_counterexample")
-Three kernel-checked Stage 1 coverage admission counterexamples in
-`Fir.Compiler.GeneralCoverage`:
-(1) `erasedCachedCall_counterexample` witnesses `FIR-BUG-wasm-none-erased-cached-call-admission`
-(a cached nullary call in an erased position rejected by lowering);
-(2) `fvarErasedGuardedJump_counterexample` witnesses `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`
-(an erased local passed to a reset-guarded join point); and
-(3) `applyNameCollision_counterexample` proves `NoApplyNameCollision` is
-necessary to prevent source declarations from colliding with generated
-`fir_apply.<n>` dispatcher names.
+:::theorem "probe-general-coverage-admissions" (parent := "counterexamples") (owner := "wasm32") (lean := "Fir.Compiler.GeneralCoverage.erasedCachedCall_rejected_by_wasmSupported, Fir.Compiler.GeneralCoverage.fvarErasedGuardedJump_rejected_by_wasmSupported, Fir.Compiler.GeneralCoverage.applyNameCollision_rejected_by_wasmSupported")
+Three kernel-checked Stage 1 coverage admission regressions in
+`Fir.Compiler.GeneralCoverage` (formerly counterexamples, now rejected by
+`Fir.Wasm.WasmSupported` so Stages 1–3 of `Covers` are unconditional):
+(1) `erasedCachedCall_rejected_by_wasmSupported` closes `FIR-BUG-wasm-none-erased-cached-call-admission`;
+(2) `fvarErasedGuardedJump_rejected_by_wasmSupported` closes `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`; and
+(3) `applyNameCollision_rejected_by_wasmSupported` confirms `WasmSupported`
+rejects declarations colliding with generated `fir_apply.<n>` dispatcher names.
 :::
 
 :::theorem "probe-usize-repr-capacity-mismatch" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.usizeRepr_allocationBytes_eq_56, FirTalos.Linking.FixedWidthNat.allocateString_usize_bytes_le_48, FirTalos.Linking.FixedWidthNat.usizeRepr_frontier_and_oom_mismatch")

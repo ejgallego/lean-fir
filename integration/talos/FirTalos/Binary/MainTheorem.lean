@@ -62,8 +62,7 @@ Every binary `MeetsContract` theorem in this facade:
 
 ## Exact Remaining Delta to Full `CompilerV2Goal binaryModel scalarPrimitives`
 
-- **3 closure runtime operations** (`.allocClosure`, `.apply`, `.papExtend`)
-  out of 23 `RuntimeOp`s in the resident binary linker.
+- **3 closure runtime operations** (`.closureMatches`, `.closureProj`, `.closureApply` — `.closureApply` already proved impossible by validation and `.closureMatches`/`.closureProj` placement + persistent walks landed in `ClosureOpsPlaced`; remaining: `TakeInstalled`, nonpersistent applications, and state propagation in the joint table).
 - **Lifting `DecrementPass.SmallRun`** in `binary_decrement_allResults_meetsContract`
   so checked-decrement specialization is unconditional for arbitrary legal runs.
 - **Stage 4 `LinkCoverage`**: proving `ResidentPanicReport.link` succeeds and
@@ -129,22 +128,18 @@ theorem hosted_correct_unconditional {reuse : FirTalos.Concrete.Hosting}
   compiled_meetsContract_hosted art src tgt accepted request admissible relatedHost
 
 /-- **Stage 1 `Covers` (Lowering & Checked Tail-Call Elimination):**
-Every `Accepted`, `SupportedEntries` module satisfying the three symbolic
-hygiene guards lowers and passes checked self-tail elimination with
-`validateModule` preserved at each step. -/
+Every `Accepted`, `SupportedEntries` module lowers and passes checked self-tail
+elimination with `validateModule` preserved at each step. -/
 theorem covers_stage1_lowering
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
-    (hNoErased : GeneralCoverage.NoErasedCachedCalls m.program)
-    (hDirect : GeneralCoverage.DirectErasedJumpsProgram m.program)
-    (hNoApply : GeneralCoverage.NoApplyNameCollision m.program) :
+    (hSup : SupportedEntries m.program entries) :
     ∃ raw lowered,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
       Fir.Wasm.validateModule lowered = .ok () :=
-  GeneralCoverage.lowerWithTailCalls_ok_of_accepted hAcc hSup hNoErased hDirect hNoApply
+  GeneralCoverage.lowerWithTailCalls_ok_of_accepted hAcc hSup
 
 /-- **Stage 2 `Covers` (Cached Export Routing):**
 Every `Accepted`, `SupportedEntries` module lowers, passes checked tail-call
@@ -154,10 +149,7 @@ theorem covers_stage2_routing
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
     (hSup : SupportedEntries m.program entries)
-    (hEntry : entry ∈ entries)
-    (hNoErased : GeneralCoverage.NoErasedCachedCalls m.program)
-    (hDirect : GeneralCoverage.DirectErasedJumpsProgram m.program)
-    (hNoApply : GeneralCoverage.NoApplyNameCollision m.program) :
+    (hEntry : entry ∈ entries) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -167,7 +159,7 @@ theorem covers_stage2_routing
       entry ∈ routed.exports ∧
       (∃ fn ∈ routed.functions, fn.name = entry) ∧
       (∀ e ∈ entries, e ∈ routed.exports ∧ ∃ fn ∈ routed.functions, fn.name = e) :=
-  RoutedCoverage.routed_entry_export_ready_of_accepted hAcc hSup hEntry hNoErased hDirect hNoApply
+  RoutedCoverage.routed_entry_export_ready_of_accepted hAcc hSup hEntry
 
 /-- **Stage 3A `Covers` (Wire-Name Preparation, Routing, and Encoding):**
 Every `Accepted`, `SupportedEntries` module whose externals are resident
@@ -177,10 +169,7 @@ theorem covers_stage3_prepare_encode
     (hAcc : Accepted m entry)
     (hSup : SupportedEntries m.program entries)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
-      Fir.Compiler.Contract.residentExtern d = true)
-    (hNoErased : GeneralCoverage.NoErasedCachedCalls m.program)
-    (hDirect : GeneralCoverage.DirectErasedJumpsProgram m.program)
-    (hNoApply : GeneralCoverage.NoApplyNameCollision m.program) :
+      Fir.Compiler.Contract.residentExtern d = true) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -194,7 +183,7 @@ theorem covers_stage3_prepare_encode
         ∃ fn ∈ routed.functions, fn.name = binaryName e) ∧
       ∃ bytes, Fir.Wasm.Emit.encode routed = .ok bytes ∧
         Fir.Wasm.Emit.encodeValidated routed = .ok bytes :=
-  EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt hNoErased hDirect hNoApply
+  EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt
 
 /-- **Stage 3B `Covers` (Post-Link Encoding & Size Gate):**
 Any validated closed linked module produced by `ResidentPanicReport.link`
@@ -359,7 +348,7 @@ theorem binary_fixedWidth_meetsContract
 
 /-- **5. Single-call `Nat → FixedWidth` conversions (11 ops)
 (`binary_fixedWidthNat_meetsContract`):**
-Covers `UInt8.{ofBitVec, ofNat, ofNatLT}`, `UInt16.{ofBitVec, ofNat}`,
+Covers `UInt8.{ofBitVec, ofNat, ofNatLT}`, `UInt16.ofNat`,
 `UInt32.{ofBitVec, ofNat, ofNatLT}`, `UInt64.{ofBitVec, ofNat, ofNatLT}`, and
 `USize.ofNatLT` alongside core runtime ops, stated purely in terms of
 `artifact.artifact.source` with no `h` witness. -/
