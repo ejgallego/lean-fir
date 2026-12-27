@@ -18,18 +18,14 @@ that `Fir.Wasm.Emit.CachedExport.route`:
    (`route_ok_of_lowerWithTailCalls`): every cached initializer in a lowered
    `WasmSupported`, `NamesUnique` program has a singleton result and a
    matching `.cacheSet` runtime operation emitted into `runtimeOperations`, so
-   `CachedExport.route lowered entries` always succeeds without any additional
-   side conditions beyond `GeneralCoverage`'s `NoErasedCachedCalls`,
-   `DirectErasedJumpsProgram`, and `NoApplyNameCollision` (in particular,
-   `CachedExport.freshEvaluator` already avoids all name collisions, and
-   `route_ok_of_lowerWithTailCalls` itself only takes an already-lowered module).
+   `CachedExport.route lowered entries` always succeeds unconditionally
+   (`CachedExport.freshEvaluator` avoids all name collisions).
 3. **Closes the `Fir/` half of `Covers`** (`routed_ok_of_accepted`,
-   `routed_entry_export_ready_of_accepted`): from `Accepted m entry`,
-   `SupportedEntries m.program entries`, `NoErasedCachedCalls m.program`,
-   `DirectErasedJumpsProgram m.program`, and `NoApplyNameCollision m.program`,
-   we obtain `raw`, `lowered`, and `routed` with `validateModule = .ok ()` at
-   every stage, and every `e ∈ entries` appears in `routed.exports` and resolves
-   to a defined function in `routed.functions` with its original lowered signature.
+   `routed_entry_export_ready_of_accepted`): unconditionally from
+   `Accepted m entry` and `SupportedEntries m.program entries`, we obtain
+   `raw`, `lowered`, and `routed` with `validateModule = .ok ()` at every
+   stage, and every `e ∈ entries` appears in `routed.exports` and resolves to a
+   defined function in `routed.functions` with its original lowered signature.
 -/
 
 namespace Fir.Compiler.RoutedCoverage
@@ -3809,16 +3805,12 @@ theorem route_ok_of_lowerWithTailCalls
     exact ⟨k, hShape.2.2.1.trans hRes, hOps.symm ▸ hOp⟩
   exact route_ok_of_valid_and_guard hValLowered hGuardLowered
 
-/-- End-to-end symbolic lowering, tail-call elimination, and export routing
-coverage for general `WasmSupported`, `NamesUnique` programs satisfying
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`. -/
+/-- Unconditional end-to-end symbolic lowering, tail-call elimination, and
+export routing coverage for every `WasmSupported`, `NamesUnique` program. -/
 theorem routed_ok_of_supported
     {program : ImpureProgram} {entries : Array Name}
     (hSup : WasmSupported program)
-    (hNames : program.NamesUnique)
-    (hNoErased : NoErasedCachedCalls program)
-    (hDirect : DirectErasedJumpsProgram program)
-    (hNoApply : NoApplyNameCollision program) :
+    (hNames : program.NamesUnique) :
     ∃ raw lowered routed,
       Fir.Wasm.lower program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
@@ -3827,24 +3819,20 @@ theorem routed_ok_of_supported
       Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed ∧
       Fir.Wasm.validateModule routed = .ok () := by
   obtain ⟨raw, lowered, hLow, hValRaw, hTail, hValLow⟩ :=
-    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup hNames hNoErased hDirect hNoApply
+    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup hNames
   obtain ⟨routed, hRoute, hValRouted⟩ :=
     route_ok_of_lowerWithTailCalls hSup hNames hLow hTail
   exact ⟨raw, lowered, routed, hLow, hValRaw, hTail, hValLow, hRoute, hValRouted⟩
 
-/-- **Stage 2 `Covers` coverage for `Accepted` & `SupportedEntries` modules:**
-every `Accepted`, `SupportedEntries` module satisfying `NoErasedCachedCalls`,
-`DirectErasedJumpsProgram`, and `NoApplyNameCollision` lowers, passes checked
+/-- **Unconditional Stage 2 `Covers` coverage for `Accepted` & `SupportedEntries`
+modules:** every `Accepted`, `SupportedEntries` module lowers, passes checked
 tail-call elimination, routes all requested exports through `CachedExport.route`,
 and validates at every stage, with every `e ∈ entries` exported in `routed.exports`
 and defined in `routed.functions` with its original lowered signature. -/
 theorem routed_ok_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
-    (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program)
-    (hNoApply : NoApplyNameCollision m.program) :
+    (hSup : SupportedEntries m.program entries) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
@@ -3857,7 +3845,7 @@ theorem routed_ok_of_accepted
         ∃ fn ∈ routed.functions, fn.name = e) := by
   have hNames := Coverage.accepted_program_names_unique hAcc
   obtain ⟨raw, lowered, routed, hLow, hValRaw, hTail, hValLow, hRoute, hValRouted⟩ :=
-    routed_ok_of_supported hSup.1 hNames hNoErased hDirect hNoApply
+    routed_ok_of_supported hSup.1 hNames
   have ⟨raw', hLow', _, hTailExp, _, _, hTailFns⟩ :=
     Coverage.lowerWithTailCalls_preserves_module_tables hTail
   have hRawEq : raw' = raw := Except.ok.inj (hLow'.symm.trans hLow)
@@ -3895,10 +3883,7 @@ theorem routed_entry_export_ready_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
     (hSup : SupportedEntries m.program entries)
-    (hEntry : entry ∈ entries)
-    (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program)
-    (hNoApply : NoApplyNameCollision m.program) :
+    (hEntry : entry ∈ entries) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -3909,7 +3894,7 @@ theorem routed_entry_export_ready_of_accepted
       (∃ fn ∈ routed.functions, fn.name = entry) ∧
       (∀ e ∈ entries, e ∈ routed.exports ∧ ∃ fn ∈ routed.functions, fn.name = e) := by
   obtain ⟨raw, lowered, routed, hLow, _, hTail, _, hRoute, hValRouted, hAllEntries⟩ :=
-    routed_ok_of_accepted hAcc hSup hNoErased hDirect hNoApply
+    routed_ok_of_accepted hAcc hSup
   have hExpNodup : routed.exports.toList.Nodup := by
     have hShape := validateModuleShape_of_validateModule hValRouted
     rw [validateModuleShape_eq_spec] at hShape

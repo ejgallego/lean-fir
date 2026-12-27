@@ -126,7 +126,8 @@ def supportedNamedCall (program : Fir.LeanIR.ImpureProgram)
           supportedDeclarationArgumentKinds? program locals target args with
       | .extern _, some result, some _
       | .code _, some result, some _ =>
-          (result.refines declared ||
+          (!args.isEmpty || result != .erased) &&
+            (result.refines declared ||
               (args.isEmpty && target.params.isEmpty &&
                 result.leanCompatible declared))
       | _, _, _ => false
@@ -329,7 +330,8 @@ def supportedJumpArgs (locals : LocalKinds) (facts : SupportedCaseFacts)
       match joinParamAbiKind? decl pair.fst, supportedArgKind? locals pair.snd with
       | some expected, some actual =>
           actual.leanCompatible expected ||
-            (actual == .erased && expected == .object &&
+            ((match pair.snd with | .erased => true | _ => false) &&
+              expected == .object &&
               guardedErasedJoinArgumentSafe facts sharing decl args pair.fst) ||
             (actual == .tobject && expected == .object &&
               guardedObjectJoinArgumentSafe facts sharing decl args pair.fst pair.snd)
@@ -1038,7 +1040,8 @@ theorem reuseCapacitySafeProgram_code
 def supportedDecl (program : Fir.LeanIR.ImpureProgram)
     (decl : LCNF.Decl .impure) : Bool :=
   Fir.LeanIR.ImpureHygiene.declHygienic decl &&
-    (declarationParameterIdsUnique decl && abiTypeKnown decl.type &&
+    ((declarationParameterIdsUnique decl && (applyArity? decl.name == none)) &&
+      abiTypeKnown decl.type &&
       match addSupportedDeclarationParams? program decl, decl.value with
       | some _, .extern _ => true
       | some locals, .code code =>

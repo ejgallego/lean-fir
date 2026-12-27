@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-erased-cached-call-admission
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9ac8611abb18eabc38870c0a764c97a770aad374
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Compiler/GeneralCoverage.lean
-regression: none
+regression: Fir/Compiler/GeneralCoverage.lean
 ---
 
 # Summary
@@ -91,4 +91,10 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/WellFormed.lean` (`supportedNamedCall`) by requiring
+`(!args.isEmpty || result != .erased)` so nullary `.fap` calls to `.erased`-result
+declarations are rejected at admission (matching `RuntimeOp.abiWellFormed` for
+`.cacheSet`). `Fir/Compiler/GeneralCoverage.lean` now proves
+`noErasedCachedCalls_of_wasmSupported`, drops `NoErasedCachedCalls` from all
+public `GeneralCoverage`, `RoutedCoverage`, and `EncodeCoverage` theorems, and
+retains `erasedCachedCall_rejected_by_wasmSupported` as a formal regression.

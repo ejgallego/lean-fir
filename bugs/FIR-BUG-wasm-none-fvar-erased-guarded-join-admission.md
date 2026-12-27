@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-fvar-erased-guarded-join-admission
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9ac8611abb18eabc38870c0a764c97a770aad374
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Compiler/GeneralCoverage.lean
-regression: none
+regression: Fir/Compiler/GeneralCoverage.lean
 ---
 
 # Summary
@@ -94,4 +94,10 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/WellFormed.lean` (`supportedJumpArgs`) by requiring the
+syntactic `.erased` argument form at guarded `.object` reset-join parameters
+(matching `compileJump`). `Fir/Compiler/GeneralCoverage.lean` now proves
+`directErasedJumpsProgram_of_wasmSupported`, drops `DirectErasedJumpsProgram`
+from all public `GeneralCoverage`, `RoutedCoverage`, and `EncodeCoverage`
+theorems, and retains `fvarErasedGuardedJump_rejected_by_wasmSupported` as a
+formal regression.

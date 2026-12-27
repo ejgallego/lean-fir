@@ -31,10 +31,9 @@ of `Fir.Compiler.Contract.compileBinaryArtifact`:
    `ResidentLinker.residentFamilies`.
 3. **Part 3 — Composition with `RoutedCoverage` (`routed_then_prepared_ok_of_accepted`,
    `prepared_then_routed_ok_of_accepted`, `compileBinaryArtifact_of_linked_valid`):**
-   Composes Stages 1–3 for every `Accepted` + `binaryBackend.Supported` module
-   (under `GeneralCoverage`'s `NoErasedCachedCalls`, `DirectErasedJumpsProgram`,
-   and `NoApplyNameCollision`),
-   both in the `routed → prepare` order and in `compileBinaryArtifact`'s exact
+   Composes Stages 1–3 unconditionally for every `Accepted` +
+   `binaryBackend.Supported` module, both in the `routed → prepare` order and in
+   `compileBinaryArtifact`'s exact
    `lowerWithTailCalls → BinaryNames.prepare → CachedExport.route → encode` order.
 -/
 
@@ -4924,20 +4923,16 @@ theorem prepareSafe_of_routed {m routed : Fir.Wasm.Module} {entries : Array Name
     exact hSafe.memoryExportSafe mem (hMemEq ▸ hM) en hEN e heM
 
 /-- **Part 3B (Stage 3 Composition — Routed then Prepared):**
-Composes `RoutedCoverage.routed_entry_export_ready_of_accepted` with
-`BinaryNames.prepare` and `Fir.Wasm.Emit.encode` for any `Accepted`,
-`binaryBackend.Supported` module satisfying `NoErasedCachedCalls` and
-`DirectErasedJumpsProgram`. -/
+Unconditionally composes `RoutedCoverage.routed_entry_export_ready_of_accepted`
+with `BinaryNames.prepare` and `Fir.Wasm.Emit.encode` for any `Accepted`,
+`binaryBackend.Supported` module. -/
 theorem routed_then_prepared_ok_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
     (hSup : SupportedEntries m.program entries)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
-    (hEntry : entry ∈ entries)
-    (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program)
-    (hNoApply : NoApplyNameCollision m.program) :
+    (hEntry : entry ∈ entries) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -4950,7 +4945,7 @@ theorem routed_then_prepared_ok_of_accepted
       ∃ bytes, Fir.Wasm.Emit.encode prepared = .ok bytes ∧
         Fir.Wasm.Emit.encodeValidated prepared = .ok bytes := by
   obtain ⟨raw, lowered, routed, hLow, hTail, hRoute, hValR, _, _, _, hAllE⟩ :=
-    RoutedCoverage.routed_entry_export_ready_of_accepted hAcc hSup hEntry hNoErased hDirect hNoApply
+    RoutedCoverage.routed_entry_export_ready_of_accepted hAcc hSup hEntry
   have hValLow := Coverage.validateModule_of_lowerWithTailCalls_success hTail
   have hSafeLow := prepareSafe_of_lowerWithTailCalls_binarySupported hResExt hTail
   have hSafeR := prepareSafe_of_routed hValLow hSafeLow hRoute
@@ -4979,8 +4974,7 @@ theorem routed_then_prepared_ok_of_accepted
 /-- **Part 3C (Stage 3 Composition — Exact `compileBinaryArtifact` Pre-Link Order):**
 Follows the exact `compileBinaryArtifact` stage order
 (`lowerWithTailCalls → BinaryNames.prepare → CachedExport.route (entries.map binaryName) → encode`):
-for every `Accepted`, `binaryBackend.Supported` module satisfying
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`,
+unconditionally for every `Accepted`, `binaryBackend.Supported` module,
 lowering, tail-call elimination, `BinaryNames.prepare`, `CachedExport.route` on
 the wire-renamed `entries.map binaryName`, symbolic validation, and binary
 encoding all succeed, with every requested `binaryName e` defined and exported
@@ -4990,10 +4984,7 @@ theorem prepared_then_routed_ok_of_accepted
     (hAcc : Accepted m entry)
     (hSup : SupportedEntries m.program entries)
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
-      Fir.Compiler.Contract.residentExtern d = true)
-    (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program)
-    (hNoApply : NoApplyNameCollision m.program) :
+      Fir.Compiler.Contract.residentExtern d = true) :
     ∃ raw lowered routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -5009,7 +5000,7 @@ theorem prepared_then_routed_ok_of_accepted
         Fir.Wasm.Emit.encodeValidated routed = .ok bytes := by
   have hNames := Coverage.accepted_program_names_unique hAcc
   obtain ⟨raw, lowered, hLow, hValRaw, hTail, hValLow⟩ :=
-    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames hNoErased hDirect hNoApply
+    GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames
   have hSafeLow := prepareSafe_of_lowerWithTailCalls_binarySupported hResExt hTail
   have ⟨raw', hLow', _, hTailExp, hTailInits, hTailOps, hTailFns⟩ :=
     Coverage.lowerWithTailCalls_preserves_module_tables hTail

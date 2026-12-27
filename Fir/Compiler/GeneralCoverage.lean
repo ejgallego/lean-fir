@@ -13,36 +13,35 @@ covering all 14 `LetValue` constructors, all 12 `Code` constructors, lazy
 caching, partial application, closure dispatch, reset/reuse, join points, and
 constructor cases.
 
-## Audit findings: genuine `WasmSupported` vs `Fir.Wasm.lower` gaps
+## Resolved `WasmSupported` vs `Fir.Wasm.lower` gaps
 
 Auditing `Accepted ∧ SupportedEntries` against `Fir.Wasm.lower` and
-`Fir.Wasm.validateModule` uncovered three genuine discrepancies (proved as
-formal counterexamples below):
+`Fir.Wasm.validateModule` originally uncovered three discrepancies, all of
+which are now closed at admission in `Fir/Wasm/WellFormed.lean` and retained
+below as formal regression checks proving `WasmSupported` rejects them:
 
 1. **Erased cached constant (`NoErasedCachedCalls`)**: `supportedNamedCall`
-   admits a nullary `.fap f #[]` to a declaration whose
-   `effectiveDeclarationResultKind?` is `some .erased`, which lowers to
-   `.cacheSet f .erased`. `RuntimeOp.abiWellFormed` requires `value != .erased`,
-   so `Fir.Wasm.lower` fails with `CompileError.malformed`.
-   See `erasedCachedCall_counterexample`.
+   now rejects nullary `.fap f #[]` calls whose target has
+   `effectiveDeclarationResultKind? = some .erased` (matching
+   `RuntimeOp.abiWellFormed` for `.cacheSet`).
+   See `erasedCachedCall_rejected_by_wasmSupported`.
 2. **Local-variable erased argument at guarded reset join
-   (`DirectErasedJumpsProgram`)**: `supportedJumpArgs` checks
-   `actual == .erased && expected == .object && guardedErasedJoinArgumentSafe ...`
-   based on `supportedArgKind?`, which admits `.fvar e` (where `e : erased`) in
-   addition to the literal argument `.erased`. `compileJump` only matches
-   `| .erased, .object => ...` and rejects `.fvar e` with `CompileError.malformed`.
-   See `fvarErasedGuardedJump_counterexample`.
+   (`DirectErasedJumpsProgram`)**: `supportedJumpArgs` now requires the
+   syntactic `.erased` argument form at guarded `.object` reset-join parameters
+   (matching `compileJump`).
+   See `fvarErasedGuardedJump_rejected_by_wasmSupported`.
 3. **Reserved apply-function name collision (`NoApplyNameCollision`)**:
-   neither `Accepted` nor `WasmSupported` prevents a declaration from being
-   named `applyName n` (`fir_apply.<n>`), which `Fir.Wasm.lower` rejects when
-   an apply function of arity `≥ n` is generated.
-   See `applyNameCollision_counterexample`.
+   `supportedDecl` now requires `applyArity? decl.name == none` so no user
+   declaration can collide with a generated `fir_apply.<n>` function.
+   See `applyNameCollision_rejected_by_wasmSupported`.
 
-Under these exact side conditions (all satisfied by real compiler output),
-we prove by general structural induction over `LCNF.Code .impure` that:
+Because all three invariants now follow directly from `WasmSupported`
+(`noErasedCachedCalls_of_wasmSupported`, `directErasedJumpsProgram_of_wasmSupported`,
+`noApplyNameCollision_of_wasmSupported`), we prove **unconditionally** by
+general structural induction over `LCNF.Code .impure` that for every
+`WasmSupported` (resp. `Accepted ∧ SupportedEntries`) program:
 - `Fir.Wasm.lower program` succeeds (`lower_ok_of_supported`),
-- `Fir.Wasm.validateModule` accepts the lowered module (`validateModule_ok_of_lower`,
-  which does not require `NoApplyNameCollision` since lowering already succeeded),
+- `Fir.Wasm.validateModule` accepts the lowered module (`validateModule_ok_of_lower`),
 - `Fir.Compiler.Contract.lowerWithTailCalls program` succeeds and produces a
   validated symbolic module (`lowerWithTailCalls_ok_of_supported`,
   `lowerWithTailCalls_ok_of_accepted`).
@@ -277,25 +276,18 @@ private theorem erasedCachedModule_accepted :
   | ok _ => rfl
   | error e => simp [hC, Except.isOk, Except.toBool] at hCert
 
-private theorem erasedCachedProgram_supported :
-    WasmSupported erasedCachedProgram := by
-  have hHyg := declHygienic_erasedCached
-  unfold WasmSupported supportedProgram
-  simp only [Bool.and_eq_true]
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · rw [Array.all_eq_true']
-    intro d hd
-    simp only [erasedCachedProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
-      or_false] at hd
-    rcases hd with rfl | rfl | rfl
-    · simp only [supportedDecl, hHyg.1]
-      decide +kernel
-    · simp only [supportedDecl, hHyg.2.1]
-      decide +kernel
-    · simp only [supportedDecl, hHyg.2.2]
-      decide +kernel
-  · decide +kernel
-  · decide +kernel
+private theorem erasedCachedProgram_not_supported :
+    ¬ WasmSupported erasedCachedProgram := by
+  intro hSup
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+  have hCaller : supportedDecl erasedCachedProgram erasedCallerDecl = true :=
+    (Array.all_eq_true'.mp hSup.1.1) erasedCallerDecl (by simp [erasedCachedProgram])
+  have hHyg := declHygienic_erasedCached.2.2
+  have hFalse : supportedDecl erasedCachedProgram erasedCallerDecl = false := by
+    simp only [supportedDecl, hHyg]
+    decide +kernel
+  rw [hFalse] at hCaller
+  cases hCaller
 
 private theorem lowerDecl_code_eq
     {program : ImpureProgram} {cached : Array Name}
@@ -456,30 +448,18 @@ private theorem erasedCachedProgram_lower_error :
   rw [hOps]
   simp [RuntimeOp.abiWellFormed, throw, throwThe, MonadExceptOf.throw]
 
-/-- Counterexample 1: an accepted, `SupportedEntries` program whose
-`Fir.Wasm.lower` fails because a nullary `.fap` returning `.erased` emits
-`.cacheSet _ .erased`, violating `RuntimeOp.abiWellFormed`. -/
-theorem erasedCachedCall_counterexample :
-    ∃ (m : Spec.Module) (entry : Name) (entries : Array Name),
-      Accepted m entry ∧
-      SupportedEntries m.program entries ∧
-      entry ∈ entries ∧
-      Fir.Wasm.lower m.program =
-        .error (.malformed "generated runtime operation violates the semantic ABI") ∧
-      ∃ err, lowerWithTailCalls m.program = .error err := by
-  refine ⟨erasedCachedModule, `entry, #[`entry], erasedCachedModule_accepted, ?_, by simp,
-    erasedCachedProgram_lower_error, ?_⟩
-  · refine ⟨erasedCachedProgram_supported, by simp, ?_⟩
-    intro e he
-    simp at he
-    subst he
-    exact ⟨counterexampleEntryDecl, by simp [erasedCachedModule, Spec.Module.ofProgram,
-      erasedCachedProgram], rfl, .return ⟨`x⟩, rfl⟩
-  · refine ⟨reprStr (CompileError.malformed
-      "generated runtime operation violates the semantic ABI"), ?_⟩
-    change lowerWithTailCalls erasedCachedProgram = _
-    simp [lowerWithTailCalls, erasedCachedProgram_lower_error,
-      Except.mapError, Bind.bind, Except.bind]
+/-- Regression 1 (`FIR-BUG-wasm-none-erased-cached-call-admission`):
+the historical erased-cached-call counterexample is `Accepted` and still fails
+raw `Fir.Wasm.lower` with `CompileError.malformed`, and `WasmSupported` /
+`SupportedEntries` now reject it at admission. -/
+theorem erasedCachedCall_rejected_by_wasmSupported :
+    Accepted erasedCachedModule `entry ∧
+    ¬ WasmSupported erasedCachedProgram ∧
+    ¬ SupportedEntries erasedCachedProgram #[`entry] ∧
+    Fir.Wasm.lower erasedCachedProgram =
+      .error (.malformed "generated runtime operation violates the semantic ABI") :=
+  ⟨erasedCachedModule_accepted, erasedCachedProgram_not_supported,
+    fun h => erasedCachedProgram_not_supported h.1, erasedCachedProgram_lower_error⟩
 
 private def fvarErasedJumpDecl : LCNF.Decl .impure :=
   let objId : FVarId := ⟨`obj⟩
@@ -597,22 +577,18 @@ private theorem fvarErasedJumpModule_accepted :
   | ok _ => rfl
   | error e => simp [hC, Except.isOk, Except.toBool] at hCert
 
-private theorem fvarErasedJumpProgram_supported :
-    WasmSupported fvarErasedJumpProgram := by
-  have hHyg1 := declHygienic_erasedCached.1
+private theorem fvarErasedJumpProgram_not_supported :
+    ¬ WasmSupported fvarErasedJumpProgram := by
+  intro hSup
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+  have hDead : supportedDecl fvarErasedJumpProgram fvarErasedJumpDecl = true :=
+    (Array.all_eq_true'.mp hSup.1.1) fvarErasedJumpDecl (by simp [fvarErasedJumpProgram])
   have hHyg2 := declHygienic_fvarErasedJump
-  unfold WasmSupported supportedProgram
-  simp only [Bool.and_eq_true]
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · rw [Array.all_eq_true']
-    intro d hd
-    simp only [fvarErasedJumpProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
-      or_false] at hd
-    rcases hd with rfl | rfl
-    · simp only [supportedDecl, hHyg1]; decide +kernel
-    · simp only [supportedDecl, hHyg2]; decide +kernel
-  · decide +kernel
-  · decide +kernel
+  have hFalse : supportedDecl fvarErasedJumpProgram fvarErasedJumpDecl = false := by
+    simp only [supportedDecl, hHyg2]
+    decide +kernel
+  rw [hFalse] at hDead
+  cases hDead
 
 private theorem fvarErasedJumpProgram_lower_error :
     Fir.Wasm.lower fvarErasedJumpProgram =
@@ -854,31 +830,18 @@ private theorem fvarErasedJumpProgram_lower_error :
     rfl
   rw [hFuns]
 
-/-- Counterexample 2: an accepted, `SupportedEntries` program whose
-`Fir.Wasm.lower` fails because `supportedJumpArgs` admits an erased local
-variable `.fvar e` at a guarded reset join while `compileJump` only matches
-literal `.erased`. -/
-theorem fvarErasedGuardedJump_counterexample :
-    ∃ (m : Spec.Module) (entry : Name) (entries : Array Name),
-      Accepted m entry ∧
-      SupportedEntries m.program entries ∧
-      entry ∈ entries ∧
-      Fir.Wasm.lower m.program =
-        .error (.malformed "jump argument is not Lean-compatible with its join parameter ABI") ∧
-      ∃ err, lowerWithTailCalls m.program = .error err := by
-  refine ⟨fvarErasedJumpModule, `entry, #[`entry], fvarErasedJumpModule_accepted, ?_, by simp,
-    fvarErasedJumpProgram_lower_error, ?_⟩
-  · refine ⟨fvarErasedJumpProgram_supported, by simp, ?_⟩
-    intro e he
-    simp at he
-    subst he
-    exact ⟨counterexampleEntryDecl, by simp [fvarErasedJumpModule, Spec.Module.ofProgram,
-      fvarErasedJumpProgram], rfl, .return ⟨`x⟩, rfl⟩
-  · refine ⟨reprStr (CompileError.malformed
-      "jump argument is not Lean-compatible with its join parameter ABI"), ?_⟩
-    change lowerWithTailCalls fvarErasedJumpProgram = _
-    simp [lowerWithTailCalls, fvarErasedJumpProgram_lower_error,
-      Except.mapError, Bind.bind, Except.bind]
+/-- Regression 2 (`FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`):
+the historical `.fvar`-erased guarded-join counterexample is `Accepted` and
+still fails raw `Fir.Wasm.lower` with `CompileError.malformed`, and
+`WasmSupported` / `SupportedEntries` now reject it at admission. -/
+theorem fvarErasedGuardedJump_rejected_by_wasmSupported :
+    Accepted fvarErasedJumpModule `entry ∧
+    ¬ WasmSupported fvarErasedJumpProgram ∧
+    ¬ SupportedEntries fvarErasedJumpProgram #[`entry] ∧
+    Fir.Wasm.lower fvarErasedJumpProgram =
+      .error (.malformed "jump argument is not Lean-compatible with its join parameter ABI") :=
+  ⟨fvarErasedJumpModule_accepted, fvarErasedJumpProgram_not_supported,
+    fun h => fvarErasedJumpProgram_not_supported h.1, fvarErasedJumpProgram_lower_error⟩
 
 private def applyCollisionTargetDecl : LCNF.Decl .impure := {
   name := applyName 1
@@ -991,121 +954,15 @@ private theorem applyCollisionModule_accepted :
   | ok _ => rfl
   | error e => simp [hC, Except.isOk, Except.toBool] at hCert
 
-private theorem applyCollisionProgram_supported :
-    WasmSupported applyCollisionProgram := by
-  have hHygE := declHygienic_erasedCached.1
-  have hHyg := declHygienic_applyCollision
-  have hFindTarget : applyCollisionProgram.findDecl? (applyName 1) =
-      some applyCollisionTargetDecl := rfl
-  have hCarrObj : erasedParameterCarrierType LCNF.ImpureType.object = false := rfl
-  have hCarrEr : erasedParameterCarrierType LCNF.ImpureType.erased = false := rfl
-  have hCarrU32 : erasedParameterCarrierType LCNF.ImpureType.uint32 = false := rfl
-  have hTargetPK : declarationParameterKinds? applyCollisionProgram applyCollisionTargetDecl =
-      some #[.object] := by
-    simp [declarationParameterKinds?, declarationParamKind?, applyCollisionTargetDecl,
-      abiKind?_object, erasedOnlyParameter, hCarrObj]
-  have hErasedPK : declarationParameterKinds? applyCollisionProgram applyCollisionErasedTargetDecl =
-      some #[.erased] := by
-    simp [declarationParameterKinds?, declarationParamKind?, applyCollisionErasedTargetDecl,
-      abiKind?_erased, erasedOnlyParameter, hCarrEr]
-  have hCallerSup : supportedDecl applyCollisionProgram applyCollisionCallerDecl = true := by
-    have hAddP : addSupportedDeclarationParams? applyCollisionProgram applyCollisionCallerDecl =
-        some [(⟨`x⟩, .uint32)] := by
-      simp [addSupportedDeclarationParams?, applyCollisionCallerDecl, declarationParamKind?,
-        abiTypeKnown, abiKind?_uint32, erasedOnlyParameter, hCarrU32, insertLocal]
-    have hLetF : supportedLetDeclKind? applyCollisionProgram [(⟨`x⟩, .uint32)]
-        { fvarId := ⟨`f⟩, binderName := `f, type := LCNF.ImpureType.object,
-          value := .pap (applyName 1) #[] } = some .object := by
-      simp [supportedLetDeclKind?, abiValueKind?, abiKind?_object, supportedPartialApply,
-        hFindTarget, hTargetPK, supportedPartialArgumentKinds?, AbiKind.isObjectLike]
-    have hLetR : supportedLetDeclKind? applyCollisionProgram
-        [(⟨`f⟩, .object), (⟨`x⟩, .uint32)]
-        { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.object,
-          value := .fvar ⟨`f⟩ #[.erased] } = some .object := by
-      have hCandErased : (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
-          applyCollisionErasedTargetDecl #[.erased] 0).isSome = true := by decide +kernel
-      have hArgM : (#[LCNF.Arg.erased] : Array (LCNF.Arg .impure)).mapM
-          (supportedArgKind? [(⟨`f⟩, .object), (⟨`x⟩, .uint32)]) = some #[.erased] := by
-        simp [supportedArgKind?]
-      have hAny : (applyCollisionProgram.decls.any fun target =>
-          match declarationParameterKinds? applyCollisionProgram target with
-          | some paramKinds =>
-              1 <= paramKinds.size &&
-                (List.range (paramKinds.size - 1 + 1)).any fun fixed =>
-                  (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
-                    target paramKinds fixed).isSome
-          | none => false) = true := by
-        rw [Array.any_eq_true]
-        refine ⟨2, by decide, ?_⟩
-        change (match declarationParameterKinds? applyCollisionProgram applyCollisionErasedTargetDecl with
-          | some paramKinds =>
-              1 <= paramKinds.size &&
-                (List.range (paramKinds.size - 1 + 1)).any fun fixed =>
-                  (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
-                    applyCollisionErasedTargetDecl paramKinds fixed).isSome
-          | none => false) = true
-        simp [hErasedPK, hCandErased]
-      simp only [supportedLetDeclKind?, abiValueKind?, abiKind?_object, Bind.bind, Option.bind,
-        supportedClosureCall, findLocalKind?, hArgM, AbiKind.isObjectLike,
-        Array.isEmpty_iff_size_eq_zero]
-      change (if (applyCollisionProgram.decls.any fun target =>
-          match declarationParameterKinds? applyCollisionProgram target with
-          | some paramKinds =>
-              1 <= paramKinds.size &&
-                (List.range (paramKinds.size - 1 + 1)).any fun fixed =>
-                  (compileClosureCandidateAt ⟨`f⟩ ⟨`f⟩ .object [] #[.erased]
-                    target paramKinds fixed).isSome
-          | none => false) = true then some AbiKind.object else none) = some AbiKind.object
-      rw [hAny]
-      rfl
-    have hIns1 : insertLocal [(⟨`x⟩, .uint32)] ⟨`f⟩ .object =
-        [(⟨`f⟩, .object), (⟨`x⟩, .uint32)] := rfl
-    have hIns2 : insertLocal [(⟨`f⟩, .object), (⟨`x⟩, .uint32)] ⟨`r⟩ .object =
-        [(⟨`r⟩, .object), (⟨`f⟩, .object), (⟨`x⟩, .uint32)] := rfl
-    have hBody : supportedCode applyCollisionProgram [(⟨`x⟩, .uint32)] (some .object)
-        (.let { fvarId := ⟨`f⟩, binderName := `f, type := LCNF.ImpureType.object,
-                value := .pap (applyName 1) #[] }
-        (.let { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.object,
-                value := .fvar ⟨`f⟩ #[.erased] }
-        (.return ⟨`r⟩))) = true := by
-      unfold supportedCode
-      rw [supportedCodeWithJoins.eq_def]
-      simp only [hLetF, hIns1]
-      rw [supportedCodeWithJoins.eq_def]
-      simp only [hLetR, hIns2]
-      rw [supportedCodeWithJoins.eq_def]
-      simp [findLocalKind?, AbiKind.leanCompatible, AbiKind.refines]
-    have hRes : effectiveDeclarationResultKind? applyCollisionCallerDecl = some .object := rfl
-    have hU : declarationParameterIdsUnique applyCollisionCallerDecl = true := by decide +kernel
-    have hT : abiTypeKnown applyCollisionCallerDecl.type = true := by decide +kernel
-    unfold supportedDecl
-    rw [hHyg.2.2, hU, hT, hAddP, hRes]
-    simpa [applyCollisionCallerDecl] using hBody
-  unfold WasmSupported supportedProgram
-  simp only [Bool.and_eq_true]
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · rw [Array.all_eq_true']
-    intro d hd
-    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
-      or_false] at hd
-    rcases hd with rfl | rfl | rfl | rfl
-    · simp only [supportedDecl, hHygE]; decide +kernel
-    · simp only [supportedDecl, hHyg.1]; decide +kernel
-    · simp only [supportedDecl, hHyg.2.1]; decide +kernel
-    · exact hCallerSup
-  · unfold closureFlowSafeProgram
-    rw [Array.all_eq_true']
-    intro d hd
-    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
-      or_false] at hd
-    rcases hd with rfl | rfl | rfl | rfl
-    · decide +kernel
-    · decide +kernel
-    · decide +kernel
-    · simp [applyCollisionCallerDecl, closureFlowSafeCode, closureApplicationSafe,
-        closureResultShape?, hFindTarget, insertClosureShape, findClosureShape?,
-        applyCollisionTargetDecl]
-  · decide +kernel
+private theorem applyCollisionProgram_not_supported :
+    ¬ WasmSupported applyCollisionProgram := by
+  intro hSup
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+  have hTarget : supportedDecl applyCollisionProgram applyCollisionTargetDecl = true :=
+    (Array.all_eq_true'.mp hSup.1.1) applyCollisionTargetDecl (by simp [applyCollisionProgram])
+  simp only [supportedDecl, Bool.and_eq_true] at hTarget
+  have hAr : applyArity? applyCollisionTargetDecl.name = none := eq_of_beq hTarget.2.1.1.2
+  simp [applyCollisionTargetDecl, applyArity?_applyName] at hAr
 
 private theorem applyCollisionProgram_lower_error :
     Fir.Wasm.lower applyCollisionProgram =
@@ -1264,61 +1121,18 @@ private theorem applyCollisionProgram_lower_error :
   dsimp only
   simp only [hNotFresh, Bool.false_eq_true, ↓reduceIte, throw, throwThe, MonadExceptOf.throw]
 
-/-- Counterexample 3: an accepted, `SupportedEntries` program satisfying both
-`NoErasedCachedCalls` and `DirectErasedJumpsProgram` whose `Fir.Wasm.lower`
-fails because a declaration is named `applyName 1` (`fir_apply.1`) while a
-closure call passing `.erased` at an `.object` parameter requires generating
-`apply_1`. -/
-theorem applyNameCollision_counterexample :
-    ∃ (m : Spec.Module) (entry : Name) (entries : Array Name),
-      Accepted m entry ∧
-      SupportedEntries m.program entries ∧
-      NoErasedCachedCalls m.program ∧
-      DirectErasedJumpsProgram m.program ∧
-      entry ∈ entries ∧
-      Fir.Wasm.lower m.program =
-        .error (.malformed "a declaration uses the name of a generated apply function") ∧
-      ∃ err, lowerWithTailCalls m.program = .error err := by
-  refine ⟨applyCollisionModule, `entry, #[`entry], applyCollisionModule_accepted, ?_, ?_, ?_,
-    by simp, applyCollisionProgram_lower_error, ?_⟩
-  · refine ⟨applyCollisionProgram_supported, by simp, ?_⟩
-    intro e he
-    simp at he
-    subst he
-    exact ⟨counterexampleEntryDecl, by simp [applyCollisionModule, Spec.Module.ofProgram,
-      applyCollisionProgram], rfl, .return ⟨`x⟩, rfl⟩
-  · intro name hn
-    have hEmpty : cachedDeclarationNames applyCollisionProgram = #[] := by decide +kernel
-    change name ∈ cachedDeclarationNames applyCollisionProgram at hn
-    simp [hEmpty] at hn
-  · intro d hd
-    change d ∈ applyCollisionProgram.decls at hd
-    simp only [applyCollisionProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil,
-      or_false] at hd
-    rcases hd with rfl | rfl | rfl | rfl
-    · intro locals _; simp [DirectErasedJumpsCode]
-    · intro locals _; simp [DirectErasedJumpsCode]
-    · intro locals _
-      rw [DirectErasedJumpsCode.eq_def]
-      dsimp only
-      split
-      · simp [DirectErasedJumpsCode]
-      · trivial
-    · intro locals _
-      rw [DirectErasedJumpsCode.eq_def]
-      dsimp only
-      split
-      · rw [DirectErasedJumpsCode.eq_def]
-        dsimp only
-        split
-        · simp [DirectErasedJumpsCode]
-        · trivial
-      · trivial
-  · refine ⟨reprStr (CompileError.malformed
-      "a declaration uses the name of a generated apply function"), ?_⟩
-    change lowerWithTailCalls applyCollisionProgram = _
-    simp [lowerWithTailCalls, applyCollisionProgram_lower_error,
-      Except.mapError, Bind.bind, Except.bind]
+/-- Regression 3 (`NoApplyNameCollision`):
+the historical `fir_apply.1` collision counterexample is `Accepted` and still
+fails raw `Fir.Wasm.lower` with `CompileError.malformed`, and `WasmSupported` /
+`SupportedEntries` now reject it at admission. -/
+theorem applyNameCollision_rejected_by_wasmSupported :
+    Accepted applyCollisionModule `entry ∧
+    ¬ WasmSupported applyCollisionProgram ∧
+    ¬ SupportedEntries applyCollisionProgram #[`entry] ∧
+    Fir.Wasm.lower applyCollisionProgram =
+      .error (.malformed "a declaration uses the name of a generated apply function") :=
+  ⟨applyCollisionModule_accepted, applyCollisionProgram_not_supported,
+    fun h => applyCollisionProgram_not_supported h.1, applyCollisionProgram_lower_error⟩
 
 /-! ## Section 2: Core ABI, local-table, label, and runtime-op utilities -/
 
@@ -1745,11 +1559,11 @@ private theorem letValueKind_and_effective_of_supported
                       cases hArgs : supportedDeclarationArgumentKinds? program locals target args <;>
                         simp only [hTV, hEff, hArgs, Bool.or_eq_true, Bool.and_eq_true] at hCall
                     · cases hCall
-                    · rcases hCall with hRef | ⟨_, hC⟩
+                    · rcases hCall.2 with hRef | ⟨_, hC⟩
                       · exact AbiKind.leanCompatible_of_refines hRef
                       · exact hC
                     · cases hCall
-                    · rcases hCall with hRef | ⟨_, hC⟩
+                    · rcases hCall.2 with hRef | ⟨_, hC⟩
                       · exact AbiKind.leanCompatible_of_refines hRef
                       · exact hC
                   refine ⟨⟨declared, ?_⟩, ?_⟩
@@ -2311,6 +2125,348 @@ private theorem cachedDeclarationNames_spec (program : ImpureProgram) :
   refine ⟨fun name => ?_, h.2 (by simp)⟩
   refine (h.1 name).trans ?_
   simp [Array.mem_toList_iff]
+
+/-- Every `WasmSupported` program satisfies `NoApplyNameCollision`. -/
+theorem noApplyNameCollision_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program) :
+    NoApplyNameCollision program := by
+  intro decl hMem
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+  have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hMem
+  simp only [supportedDecl, Bool.and_eq_true] at hDecl
+  exact eq_of_beq hDecl.2.1.1.2
+
+mutual
+
+private theorem directErasedJumpsCode_of_supported
+    {program : ImpureProgram} {joins : JoinPoints} {locals : LocalKinds}
+    {expectedResult : Option AbiKind} {facts : SupportedCaseFacts}
+    {sharing : SupportedSharingFacts} {code : LCNF.Code .impure}
+    (hSup : supportedCodeWithJoins program joins locals expectedResult facts sharing code = true) :
+    DirectErasedJumpsCode program joins locals code := by
+  match code with
+  | .let decl continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins] at hSup
+      cases hKind : supportedLetDeclKind? program locals decl with
+      | none => simp [hKind] at hSup
+      | some kind =>
+          simp only [hKind] at hSup ⊢
+          exact directErasedJumpsCode_of_supported hSup
+  | .fun _ _ h => nomatch h
+  | .jp decl continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      dsimp only
+      simp only [supportedCodeWithJoins] at hSup
+      split at hSup
+      · rename_i bodyLocals hFold
+        simp only [Bool.and_eq_true] at hSup
+        rw [hFold]
+        exact ⟨directErasedJumpsCode_of_supported hSup.1.2,
+          directErasedJumpsCode_of_supported hSup.2⟩
+      · cases hSup
+  | .jmp fvarId args =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins] at hSup
+      cases hFind : findJoinPoint? joins fvarId with
+      | none => simp [hFind] at hSup
+      | some decl =>
+          simp only [hFind, Bool.and_eq_true] at hSup ⊢
+          intro param arg hMem hObj fv hArg hEr
+          have hJmp := hSup.2
+          unfold supportedJumpArgs at hJmp
+          simp only [Bool.and_eq_true] at hJmp
+          have hPair := (Array.all_eq_true'.mp hJmp.2) (param, arg) hMem
+          subst hArg
+          simp [hObj, supportedArgKind?, hEr, AbiKind.leanCompatible, AbiKind.refines,
+            AbiKind.isObjectLike] at hPair
+  | .cases cases =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      have hAlts := hSup.2
+      cases hD : findLocalKind? locals cases.discr with
+      | none => simp [hD] at hAlts
+      | some dk =>
+          simp only [hD] at hAlts
+          cases hM : supportedCaseDiscriminatorMode? dk with
+          | none => simp [hM] at hAlts
+          | some mode =>
+              simp only [hM] at hAlts
+              exact directErasedJumpsAlts_of_supported hAlts
+  | .oset objId _ arg continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins] at hSup
+      cases hO : findLocalKind? locals objId with
+      | none => simp [hO] at hSup
+      | some ok =>
+          cases ok <;> try (simp [hO] at hSup)
+          cases hA : supportedArgKind? locals arg with
+          | none => simp [hA] at hSup
+          | some _ =>
+              simp only [hA, Bool.and_eq_true] at hSup
+              exact directErasedJumpsCode_of_supported hSup.2
+  | .uset _ _ _ continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      exact directErasedJumpsCode_of_supported hSup.2
+  | .sset objId _ _ fieldId ty continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins] at hSup
+      cases hO : findLocalKind? locals objId with
+      | none => simp [hO] at hSup
+      | some ok =>
+          cases ok <;> try (simp [hO] at hSup)
+          cases hF : findLocalKind? locals fieldId with
+          | none => simp [hF] at hSup
+          | some _ =>
+              cases hA : abiValueKind? ty with
+              | none => simp [hF, hA] at hSup
+              | some _ =>
+                  simp only [hF, hA, Bool.and_eq_true] at hSup
+                  exact directErasedJumpsCode_of_supported hSup.2
+  | .setTag _ _ continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      exact directErasedJumpsCode_of_supported hSup.2
+  | .inc _ _ _ persistent continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      cases persistent with
+      | true =>
+          simp only [supportedCodeWithJoins, ↓reduceIte] at hSup
+          exact directErasedJumpsCode_of_supported hSup
+      | false =>
+          simp only [supportedCodeWithJoins, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hSup
+          exact directErasedJumpsCode_of_supported hSup.2
+  | .dec _ _ _ persistent _ continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      cases persistent with
+      | true =>
+          simp only [supportedCodeWithJoins, ↓reduceIte] at hSup
+          exact directErasedJumpsCode_of_supported hSup
+      | false =>
+          simp only [supportedCodeWithJoins, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hSup
+          exact directErasedJumpsCode_of_supported hSup.2
+  | .del _ continuation =>
+      rw [DirectErasedJumpsCode.eq_def]
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      exact directErasedJumpsCode_of_supported hSup.2
+  | .return _ | .unreach _ =>
+      rw [DirectErasedJumpsCode.eq_def]; trivial
+termination_by sizeOf code
+decreasing_by
+  all_goals simp_wf <;> try omega
+  all_goals first
+    | apply directErased_caseAlts_sizeOf_lt
+    | apply directErased_funDeclValue_sizeOf_lt
+
+private theorem directErasedJumpsAlts_of_supported
+    {program : ImpureProgram} {joins : JoinPoints} {locals : LocalKinds}
+    {expectedResult : Option AbiKind} {facts : SupportedCaseFacts}
+    {sharing : SupportedSharingFacts} {mode : CaseDiscriminatorMode} {discr : FVarId}
+    {alts : List (LCNF.Alt .impure)}
+    (hSup : supportedAltsWithJoins program joins locals expectedResult facts sharing
+      mode discr alts = true) :
+    DirectErasedJumpsAlts program joins locals alts := by
+  match alts with
+  | [] => rw [DirectErasedJumpsAlts.eq_def]; trivial
+  | .ctorAlt _ code :: rest =>
+      rw [DirectErasedJumpsAlts.eq_def]
+      simp only [supportedAltsWithJoins, Bool.and_eq_true] at hSup
+      exact ⟨directErasedJumpsCode_of_supported hSup.1.2,
+        directErasedJumpsAlts_of_supported hSup.2⟩
+  | .default code :: rest =>
+      rw [DirectErasedJumpsAlts.eq_def]
+      simp only [supportedAltsWithJoins, Bool.and_eq_true] at hSup
+      exact ⟨directErasedJumpsCode_of_supported hSup.1,
+        directErasedJumpsAlts_of_supported hSup.2⟩
+  | .alt _ _ _ h :: _ => nomatch h
+termination_by sizeOf alts
+decreasing_by all_goals simp_wf <;> omega
+
+end
+
+/-- Every `WasmSupported` program satisfies `DirectErasedJumpsProgram`. -/
+theorem directErasedJumpsProgram_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program) :
+    DirectErasedJumpsProgram program := by
+  intro decl hMem
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+  have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hMem
+  simp only [supportedDecl, Bool.and_eq_true] at hDecl
+  cases hVal : decl.value with
+  | extern _ => trivial
+  | code code =>
+      intro locals hParams
+      have hBody := hDecl.2.2
+      simp only [hParams, hVal, supportedCode] at hBody
+      exact directErasedJumpsCode_of_supported hBody
+
+mutual
+
+private theorem hasNullaryFap_not_erased_of_supported
+    {program : ImpureProgram} {joins : JoinPoints} {locals : LocalKinds}
+    {expectedResult : Option AbiKind} {facts : SupportedCaseFacts}
+    {sharing : SupportedSharingFacts} {code : LCNF.Code .impure} {name : Name}
+    (hSup : supportedCodeWithJoins program joins locals expectedResult facts sharing code = true)
+    (hFap : HasNullaryFap name code) :
+    ∀ target, program.findDecl? name = some target →
+      effectiveDeclarationResultKind? target ≠ some .erased := by
+  match code with
+  | .let decl continuation =>
+      simp only [supportedCodeWithJoins] at hSup
+      cases hKind : supportedLetDeclKind? program locals decl with
+      | none => simp [hKind] at hSup
+      | some kind =>
+          simp only [hKind] at hSup
+          rw [HasNullaryFap] at hFap
+          rcases hFap with ⟨args, hVal, hEmpty⟩ | hCont
+          · intro target hFind hEr
+            unfold supportedLetDeclKind? at hKind
+            rw [hVal] at hKind
+            cases hDecl : abiValueKind? decl.type with
+            | none => simp [hDecl] at hKind
+            | some dk =>
+                simp only [hDecl] at hKind
+                unfold supportedNamedCall at hKind
+                rw [hFind] at hKind
+                cases hTV : target.value <;>
+                  cases hArgs : supportedDeclarationArgumentKinds? program locals target args <;>
+                    simp [hTV, hEr, hArgs, hEmpty] at hKind
+          · exact hasNullaryFap_not_erased_of_supported hSup hCont
+  | .fun _ _ h => nomatch h
+  | .jp decl continuation =>
+      simp only [supportedCodeWithJoins] at hSup
+      split at hSup
+      · simp only [Bool.and_eq_true] at hSup
+        rw [HasNullaryFap] at hFap
+        rcases hFap with hB | hC
+        · exact hasNullaryFap_not_erased_of_supported hSup.1.2 hB
+        · exact hasNullaryFap_not_erased_of_supported hSup.2 hC
+      · cases hSup
+  | .cases cases =>
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      have hAlts := hSup.2
+      cases hD : findLocalKind? locals cases.discr with
+      | none => simp [hD] at hAlts
+      | some dk =>
+          simp only [hD] at hAlts
+          cases hM : supportedCaseDiscriminatorMode? dk with
+          | none => simp [hM] at hAlts
+          | some mode =>
+              simp only [hM] at hAlts
+              rw [HasNullaryFap] at hFap
+              exact hasNullaryFapAlts_not_erased_of_supported hAlts hFap
+  | .oset objId _ arg continuation =>
+      simp only [supportedCodeWithJoins] at hSup
+      cases hO : findLocalKind? locals objId with
+      | none => simp [hO] at hSup
+      | some ok =>
+          cases ok <;> try (simp [hO] at hSup)
+          cases hA : supportedArgKind? locals arg with
+          | none => simp [hA] at hSup
+          | some _ =>
+              simp only [hA, Bool.and_eq_true] at hSup
+              rw [HasNullaryFap] at hFap
+              exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .uset _ _ _ continuation =>
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      rw [HasNullaryFap] at hFap
+      exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .sset objId _ _ fieldId ty continuation =>
+      simp only [supportedCodeWithJoins] at hSup
+      cases hO : findLocalKind? locals objId with
+      | none => simp [hO] at hSup
+      | some ok =>
+          cases ok <;> try (simp [hO] at hSup)
+          cases hF : findLocalKind? locals fieldId with
+          | none => simp [hF] at hSup
+          | some _ =>
+              cases hA : abiValueKind? ty with
+              | none => simp [hF, hA] at hSup
+              | some _ =>
+                  simp only [hF, hA, Bool.and_eq_true] at hSup
+                  rw [HasNullaryFap] at hFap
+                  exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .setTag _ _ continuation =>
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      rw [HasNullaryFap] at hFap
+      exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .inc _ _ _ persistent continuation =>
+      rw [HasNullaryFap] at hFap
+      cases persistent with
+      | true =>
+          simp only [supportedCodeWithJoins, ↓reduceIte] at hSup
+          exact hasNullaryFap_not_erased_of_supported hSup hFap
+      | false =>
+          simp only [supportedCodeWithJoins, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hSup
+          exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .dec _ _ _ persistent _ continuation =>
+      rw [HasNullaryFap] at hFap
+      cases persistent with
+      | true =>
+          simp only [supportedCodeWithJoins, ↓reduceIte] at hSup
+          exact hasNullaryFap_not_erased_of_supported hSup hFap
+      | false =>
+          simp only [supportedCodeWithJoins, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hSup
+          exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .del _ continuation =>
+      simp only [supportedCodeWithJoins, Bool.and_eq_true] at hSup
+      rw [HasNullaryFap] at hFap
+      exact hasNullaryFap_not_erased_of_supported hSup.2 hFap
+  | .jmp _ _ | .return _ | .unreach _ =>
+      rw [HasNullaryFap] at hFap; cases hFap
+termination_by sizeOf code
+decreasing_by
+  all_goals simp_wf <;> try omega
+  all_goals first
+    | apply directErased_caseAlts_sizeOf_lt
+    | apply directErased_funDeclValue_sizeOf_lt
+
+private theorem hasNullaryFapAlts_not_erased_of_supported
+    {program : ImpureProgram} {joins : JoinPoints} {locals : LocalKinds}
+    {expectedResult : Option AbiKind} {facts : SupportedCaseFacts}
+    {sharing : SupportedSharingFacts} {mode : CaseDiscriminatorMode} {discr : FVarId}
+    {alts : List (LCNF.Alt .impure)} {name : Name}
+    (hSup : supportedAltsWithJoins program joins locals expectedResult facts sharing
+      mode discr alts = true)
+    (hFap : HasNullaryFapAlts name alts) :
+    ∀ target, program.findDecl? name = some target →
+      effectiveDeclarationResultKind? target ≠ some .erased := by
+  match alts with
+  | [] => rw [HasNullaryFapAlts] at hFap; cases hFap
+  | .ctorAlt _ code :: rest =>
+      simp only [supportedAltsWithJoins, Bool.and_eq_true] at hSup
+      rw [HasNullaryFapAlts] at hFap
+      rcases hFap with hC | hR
+      · exact hasNullaryFap_not_erased_of_supported hSup.1.2 hC
+      · exact hasNullaryFapAlts_not_erased_of_supported hSup.2 hR
+  | .default code :: rest =>
+      simp only [supportedAltsWithJoins, Bool.and_eq_true] at hSup
+      rw [HasNullaryFapAlts] at hFap
+      rcases hFap with hC | hR
+      · exact hasNullaryFap_not_erased_of_supported hSup.1 hC
+      · exact hasNullaryFapAlts_not_erased_of_supported hSup.2 hR
+  | .alt _ _ _ h :: _ => nomatch h
+termination_by sizeOf alts
+decreasing_by all_goals simp_wf <;> omega
+
+end
+
+/-- Every `WasmSupported` program satisfies `NoErasedCachedCalls`. -/
+theorem noErasedCachedCalls_of_wasmSupported
+    {program : ImpureProgram} (hSup : WasmSupported program) :
+    NoErasedCachedCalls program := by
+  intro name hMem target hFind
+  obtain ⟨decl, hDeclMem, code, hVal, hFap⟩ := (cachedDeclarationNames_spec program).1 name |>.mp hMem
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
+  have hDecl := (Array.all_eq_true'.mp hSup.1.1) decl hDeclMem
+  simp only [supportedDecl, Bool.and_eq_true] at hDecl
+  have hBody := hDecl.2.2
+  cases hP : addSupportedDeclarationParams? program decl with
+  | none => simp [hP] at hBody
+  | some pLocals =>
+      simp only [hP, hVal, supportedCode] at hBody
+      exact hasNullaryFap_not_erased_of_supported hBody hFap target hFind
 
 private theorem array_findIdx?_loop_of_mem {α : Type} [BEq α] [LawfulBEq α]
     (xs : Array α) (x : α) (i : Nat) (hEx : ∃ j, i ≤ j ∧ ∃ hjlt : j < xs.size, xs[j] = x) :
@@ -3553,7 +3709,6 @@ theorem compileJump_ok_of_supported
     {args : Array (LCNF.Arg .impure)}
     (hFind : findJoinPoint? ctx.joins fvarId = some jDecl)
     (hSup : supportedJumpArgs scopedLocals facts sharing jDecl args = true)
-    (hDirect : DirectErasedJumpArgs jDecl scopedLocals args)
     (hAgree : LocalKindsAgree ctx.localKinds scopedLocals) :
     ∃ instrs, compileJump ctx fvarId args = .ok instrs ∧
       InstrsOps GoodRuntimeOp instrs ∧ collectLabels instrs = [] := by
@@ -3565,7 +3720,7 @@ theorem compileJump_ok_of_supported
       (match joinParamAbiKind? jDecl pair.1, supportedArgKind? scopedLocals pair.2 with
       | some expected, some actual =>
           actual.leanCompatible expected ||
-            (actual == .erased && expected == .object &&
+            ((match pair.2 with | .erased => true | _ => false) && expected == .object &&
               guardedErasedJoinArgumentSafe facts sharing jDecl args pair.1) ||
             (actual == .tobject && expected == .object &&
               guardedObjectJoinArgumentSafe facts sharing jDecl args pair.1 pair.2)
@@ -3649,10 +3804,7 @@ theorem compileJump_ok_of_supported
                           have hCompat : actual.leanCompatible .object = true := by
                             rcases hPair with (hC | ⟨⟨hE, _⟩, _⟩) | ⟨⟨hT, _⟩, _⟩
                             · exact hC
-                            · have hEr : actual = .erased := eq_of_beq hE
-                              exfalso
-                              apply hDirect p (.fvar fv) (Array.mem_toList_iff.mp hMem) hExp fv rfl
-                              simpa [supportedArgKind?, hEr] using hAct
+                            · cases hE
                             · rw [eq_of_beq hT]; rfl
                           refine ⟨argI, actual, ?_, hCompat, hArgOps, hArgLab⟩
                           simp only [jumpArgFn, hArgI, hGuardF, Bool.false_eq_true, ↓reduceIte,
@@ -4092,7 +4244,7 @@ theorem compileCode_ok_of_supported
           simp only [hFind, Bool.and_eq_true] at hSup
           simp only [DirectErasedJumpsCode, hFind] at hDirect
           obtain ⟨instrs, hJmp, hOps, hLab⟩ :=
-            compileJump_ok_of_supported hFind hSup.2 hDirect hAgree
+            compileJump_ok_of_supported hFind hSup.2 hAgree
           refine ⟨instrs, compileCode_jmp hJmp, hOps, by rw [hLab]; exact List.Pairwise.nil,
             by intro l hl; rw [hLab] at hl; cases hl⟩
   | .cases cases =>
@@ -5116,15 +5268,14 @@ private theorem filterMapM_ok_of_all {α β ε : Type} {f : α → Except ε (Op
     exact hMap x (Array.mem_toList_iff.mpr hx) y hfx
 
 /-- **General module-level lowering coverage**: every `WasmSupported` program
-that satisfies `NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and
-`NoApplyNameCollision` lowers cleanly to a symbolic Wasm module. -/
+lowers cleanly to a symbolic Wasm module. -/
 theorem lower_ok_of_supported
     {program : ImpureProgram}
-    (hSup : WasmSupported program)
-    (hNoErased : NoErasedCachedCalls program)
-    (hDirect : DirectErasedJumpsProgram program)
-    (hNoApply : NoApplyNameCollision program) :
+    (hSup : WasmSupported program) :
     ∃ m, Fir.Wasm.lower program = .ok m := by
+  have hNoErased := noErasedCachedCalls_of_wasmSupported hSup
+  have hDirect := directErasedJumpsProgram_of_wasmSupported hSup
+  have hNoApply := noApplyNameCollision_of_wasmSupported hSup
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
     simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
     exact Array.all_eq_true'.mp hSup.1.1
@@ -9720,8 +9871,7 @@ private theorem checkInstructions_compileCode_ok
             simp only [ImpureHygiene.codeScoped, Bool.and_eq_true] at hScoped
             exact List.contains_iff_mem.mp hScoped.1
           obtain ⟨jmpI, hJmpI, _, _⟩ := compileJump_ok_of_supported hFind
-            (Bool.and_eq_true _ _ |>.mp (by simpa [hFind] using hSup)).2
-            (by simpa [DirectErasedJumpsCode, hFind] using hDirect) hAgree
+            (Bool.and_eq_true _ _ |>.mp (by simpa [hFind] using hSup)).2 hAgree
           have hEqI : instrs = jmpI := Except.ok.inj (hComp.symm.trans (compileCode_jmp hJmpI))
           subst hEqI
           obtain ⟨brs, hChk, hBrs⟩ := checkInstructions_compileJump_ok hEnv.localAgree hFind
@@ -10944,18 +11094,17 @@ private theorem validateFunction_ok_of_lower
 
 /-! ## Section 6: Public General Lowering, Validation, and Tail-Call Coverage Theorems -/
 
-/-- Every `WasmSupported`, name-unique program satisfying `NoErasedCachedCalls`
-and `DirectErasedJumpsProgram` whose lowering succeeds produces a symbolic Wasm
-module accepted by `Fir.Wasm.validateModule` (including all generated apply
-functions). -/
+/-- Every `WasmSupported`, name-unique program whose lowering succeeds produces
+a symbolic Wasm module accepted by `Fir.Wasm.validateModule` (including all
+generated apply functions). -/
 theorem validateModule_ok_of_lower
     {program : ImpureProgram} {m : Fir.Wasm.Module}
     (hSup : WasmSupported program)
     (hNames : program.NamesUnique)
-    (hNoErased : NoErasedCachedCalls program)
-    (hDirect : DirectErasedJumpsProgram program)
     (hLow : Fir.Wasm.lower program = .ok m) :
     Fir.Wasm.validateModule m = .ok () := by
+  have hNoErased := noErasedCachedCalls_of_wasmSupported hSup
+  have hDirect := directErasedJumpsProgram_of_wasmSupported hSup
   obtain ⟨declared, extImports, hFacts⟩ :=
     loweredModuleFacts_of_lower hSup hNames hNoErased hDirect hLow
   exact validateModule_ok_of_parts
@@ -10964,41 +11113,32 @@ theorem validateModule_ok_of_lower
     (fun fn hfn => validateFunction_ok_of_lower hSup hNoErased hDirect hFacts hfn)
 
 /-- End-to-end symbolic lowering, validation, and checked tail-call elimination
-coverage for general `WasmSupported`, name-unique programs satisfying
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`. -/
+coverage for every `WasmSupported`, name-unique program. -/
 theorem lowerWithTailCalls_ok_of_supported
     {program : ImpureProgram}
     (hSup : WasmSupported program)
-    (hNames : program.NamesUnique)
-    (hNoErased : NoErasedCachedCalls program)
-    (hDirect : DirectErasedJumpsProgram program)
-    (hNoApply : NoApplyNameCollision program) :
+    (hNames : program.NamesUnique) :
     ∃ raw lowered,
       Fir.Wasm.lower program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
       Fir.Wasm.validateModule lowered = .ok () := by
-  obtain ⟨raw, hLow⟩ := lower_ok_of_supported hSup hNoErased hDirect hNoApply
-  have hValRaw := validateModule_ok_of_lower hSup hNames hNoErased hDirect hLow
+  obtain ⟨raw, hLow⟩ := lower_ok_of_supported hSup
+  have hValRaw := validateModule_ok_of_lower hSup hNames hLow
   have hTail := Coverage.lowerWithTailCalls_eq_of_valid hLow hValRaw
   exact ⟨raw, _, hLow, hValRaw, hTail, Coverage.validateModule_of_lowerWithTailCalls_success hTail⟩
 
-/-- End-to-end symbolic lowering, validation, and checked tail-call elimination
-coverage for any `Accepted` and `SupportedEntries` module satisfying
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`. -/
+/-- Unconditional end-to-end symbolic lowering, validation, and checked
+tail-call elimination coverage for any `Accepted` and `SupportedEntries` module. -/
 theorem lowerWithTailCalls_ok_of_accepted
     {m : Spec.Module} {entry : Name} {entries : Array Name}
     (hAcc : Accepted m entry)
-    (hSup : SupportedEntries m.program entries)
-    (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program)
-    (hNoApply : NoApplyNameCollision m.program) :
+    (hSup : SupportedEntries m.program entries) :
     ∃ raw lowered,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Wasm.validateModule raw = .ok () ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
       Fir.Wasm.validateModule lowered = .ok () :=
   lowerWithTailCalls_ok_of_supported hSup.1 (Coverage.accepted_program_names_unique hAcc)
-    hNoErased hDirect hNoApply
 
 end Fir.Compiler.GeneralCoverage

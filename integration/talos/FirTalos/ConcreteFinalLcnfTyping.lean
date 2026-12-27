@@ -2132,7 +2132,7 @@ theorem supportedNamedCall_internal_facts
           simp only [resultFound, argumentsFound, Bool.or_eq_true,
             Bool.and_eq_true] at supported
           have resultRefines : resultKind.refines declared = true := by
-            rcases supported with refined | cached
+            rcases supported.2 with refined | cached
             · exact refined
             · have cachedCall :
                   (args.isEmpty && target.params.isEmpty) = true := by

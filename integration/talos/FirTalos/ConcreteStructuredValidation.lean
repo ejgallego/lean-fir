@@ -2897,7 +2897,7 @@ private theorem supportedNamedCall_result_compatible
   split at supported <;>
     simp_all [Bool.or_eq_true, Bool.and_eq_true]
   all_goals
-    rcases supported with resultRefines | cached
+    rcases supported.2 with resultRefines | cached
     · exact Fir.Wasm.AbiKind.leanCompatible_of_refines resultRefines
     · exact cached.2
 
