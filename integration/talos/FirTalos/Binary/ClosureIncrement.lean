@@ -65,6 +65,7 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
       f.body (· = .inc 1 true))
     (col : m.runtimeOperations = Fir.Wasm.collectRuntimeOps m.functions) :
     ∃ φ : Instruction → Instruction, Rewriter φ ∧
+      (∀ n, φ (.call (.declaration n)) = .call (.declaration n)) ∧
       (∃ g ∈ out.functions, Same { f with body := f.body.map φ } g) ∧
       Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
         (∃ h, Rooted out.functions h ∧ h.name = n ∧ n ≠ takeClosureApplicationName))
@@ -72,6 +73,7 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
   unfold applyStep at ok
   replace ok := FirTalos.Binary.CompiledAbi.transform_ok ok
   suffices Post (fun out => ∃ φ : Instruction → Instruction, Rewriter φ ∧
+      (∀ n, φ (.call (.declaration n)) = .call (.declaration n)) ∧
       (∃ g ∈ out.functions, Same { f with body := f.body.map φ } g) ∧
       Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
         (∃ h, Rooted out.functions h ∧ h.name = n ∧ n ≠ takeClosureApplicationName))
@@ -86,7 +88,10 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
     (Std.HashMap.emptyWithCapacity bs.size)
   let ψ := rewriteInstruction names
   have w : Rewriter (rewriteInstruction names) := by rewriter rewriteInstruction
-  refine ⟨ψ, w, ⟨_, Array.mem_append_left _ (Array.mem_map.mpr
+  have declFixed : ∀ n, ψ (.call (.declaration n)) = .call (.declaration n) := by
+    intro n
+    simp [ψ, rewriteInstruction]
+  refine ⟨ψ, w, declFixed, ⟨_, Array.mem_append_left _ (Array.mem_map.mpr
     ⟨f, Array.mem_push_of_mem _ mem, rfl⟩), Same.refl _⟩, ?_⟩
   by_cases hit : CallsRuntime (.inc 1 true) f.body
   · have hm : RuntimeOp.inc 1 true ∈ m.runtimeOperations.filter isIncrement :=

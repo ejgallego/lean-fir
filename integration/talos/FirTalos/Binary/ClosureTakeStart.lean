@@ -256,4 +256,61 @@ theorem closureMatches_installs_take
     hIntCM Array.mem_push_self hCalls hBindings
   exact ⟨_, _, g, hTf, hGMem, hSame, hCalls⟩
 
+/-- When the allocator recycler is already present, the matcher emits its
+take helper with recycling enabled. -/
+theorem closureMatches_installs_take_recycling
+    {m out : Module} {ds : Array (Array AbiKind)} {obj rem : Nat}
+    (hNonEmpty : (m.runtimeOperations.filter isClosureMatch).isEmpty = false)
+    (hExist : existingClosureApplicationGlobals m = .ok (ClosureApplicationGlobals.mk obj rem))
+    (hDS : m.closureDescriptors = ds)
+    (hRecycler : ∃ f ∈ m.functions, f.name = ResidentAllocator.recycleName)
+    (hStep : applyStep false .closureMatches m = .ok out) :
+    ∃ tf g,
+      takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk obj rem) true = .ok tf ∧
+      g ∈ out.functions ∧ Same tf g ∧
+      Calls (fun n => n = releasedBlockRecyclerName) tf.body (· = .inc 1 true) := by
+  unfold applyStep at hStep
+  replace hStep := transform_ok hStep
+  unfold ResidentRuntime.internalizeClosureMatches at hStep
+  simp [validateInput, hNonEmpty] at hStep
+  peel hStep
+  unfold validateOutput at hStep
+  cases hStep
+  rename_i globalsResult globals appFnResult appFn bindingsResult bindings resultResult result
+  have hGlobsEq : _ = ClosureApplicationGlobals.mk obj rem :=
+    Except.ok.inj ((‹existingClosureApplicationGlobals m = Except.ok _›.symm).trans hExist)
+  have hTake0 := ‹takeClosureApplicationFunction m.closureDescriptors _ _ = Except.ok _›
+  rw [hGlobsEq, hDS] at hTake0
+  obtain ⟨recycler, recyclerMem, recyclerName⟩ := hRecycler
+  obtain ⟨recyclerIdx, recyclerLt, rfl⟩ := Array.mem_iff_getElem.mp recyclerMem
+  have hRecycle : m.functions.any (·.name == releasedBlockRecyclerName) = true := by
+    apply Array.any_eq_true.mpr
+    exact ⟨recyclerIdx, recyclerLt, by simp [recyclerName, ResidentAllocator.recycleName]⟩
+  have hTake : takeClosureApplicationFunction ds
+      (ClosureApplicationGlobals.mk obj rem) true = .ok appFnResult := by
+    simpa only [hRecycle] using hTake0
+  have hBindings : ∀ b ∈ bindings, RuntimeBinding.operation b ≠ .inc 1 true := by
+    intro b hb hInc
+    have hMap := ‹Array.mapM _ _ = Except.ok _›
+    obtain ⟨op, hop, hMkB⟩ := array_mapM_mem_exists hMap b hb
+    have hMem : op ∈ m.runtimeOperations.filter isClosureMatch := hop
+    have hClosure : isClosureMatch op = true := (Array.mem_filter.mp hMem).2
+    have hOpEq : RuntimeBinding.operation b = op := by
+      cases hN : closureMatchName? m.closureDispatch op with
+      | none =>
+          rw [hN] at hMkB
+          cases hTgt : op.closureTarget? <;> simp [hTgt] at hMkB
+      | some name =>
+          rw [hN] at hMkB
+          obtain ⟨fn, hFn, hEq⟩ := bind_ok hMkB
+          cases hEq
+          rfl
+    rw [hOpEq] at hInc
+    cases op <;> simp_all [isClosureMatch]
+  have hIntCM := ‹internalizeOperationsUnchecked _ _ = Except.ok out›
+  have hCalls := takeClosure_calls hTake
+  obtain ⟨g, hGMem, hSame⟩ := internalizeOperationsUnchecked_same_of_calls
+    hIntCM Array.mem_push_self hCalls hBindings
+  exact ⟨appFnResult, g, hTake, hGMem, hSame, hCalls⟩
+
 end FirTalos.Linking

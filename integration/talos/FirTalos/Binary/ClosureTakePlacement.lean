@@ -52,18 +52,21 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
     (nonempty : (before.runtimeOperations.filter isClosureMatch).isEmpty = false)
     (globs : existingClosureApplicationGlobals before = .ok (ClosureApplicationGlobals.mk obj rem))
     (dsEq : before.closureDescriptors = ds)
+    (recycler : ∃ f ∈ before.functions, f.name = ResidentAllocator.recycleName)
     (cm : applyStep false .closureMatches before = .ok middle)
     (mid : applySteps false midPreCacheSteps middle = .ok after) :
-    ∃ recycle tf φ,
-      takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk obj rem) recycle = .ok tf ∧
+    ∃ tf φ,
+      takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk obj rem) true = .ok tf ∧
       Rewriter φ ∧
+      φ (.call (.declaration ResidentAllocator.recycleName)) =
+        .call (.declaration ResidentAllocator.recycleName) ∧
       let t := {tf with body := tf.body.map φ}
       t.name = takeClosureApplicationName ∧ Settled t ∧ t.body ≠ [] ∧ Has after.functions [t] ∧
       Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
         ∃ h : Fir.Wasm.Function, h.name = n ∧ Settled h ∧ h.body ≠ [] ∧
           isHelper h.name = true ∧ Has after.functions [h]) t.body := by
-  obtain ⟨recycle, tf, g, emit, mem, same, calls⟩ :=
-    closureMatches_installs_take nonempty globs dsEq cm
+  obtain ⟨tf, g, emit, mem, same, calls⟩ :=
+    closureMatches_installs_take_recycling nonempty globs dsEq recycler cm
   have helperCalls : Calls (fun n => isHelper n = true) tf.body (· = .inc 1 true) :=
     calls.imp (fun n hn => by rw [hn]; exact isHelper_releasedBlockRecyclerName) _
   obtain ⟨m, prep, later⟩ := applySteps_append_ok
@@ -73,7 +76,7 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
   have both := same.trans same'
   rw [applySteps] at later
   obtain ⟨m', inc, rest⟩ := FirTalos.Linker.bind_ok later
-  obtain ⟨φ, rewrite, ⟨k, installed, sameK⟩, targets⟩ :=
+  obtain ⟨φ, rewrite, declFixed, ⟨k, installed, sameK⟩, targets⟩ :=
     increment_take inc here (by rw [both.body]; exact calls) (before_increments_collect prep)
   rw [both.body] at targets
   let t := {tf with body := tf.body.map φ}
@@ -95,7 +98,8 @@ private theorem rewritten_take {before middle after : Fir.Wasm.Module}
       · exact ne
   have stay := applySteps_stay rest
   obtain ⟨v, atV, sameV⟩ := stay k installed (placed.settled settled)
-  refine ⟨recycle, tf, φ, emit, rewrite, named, settled, real, ?_, ?_⟩
+  refine ⟨tf, φ, emit, rewrite, declFixed ResidentAllocator.recycleName,
+    named, settled, real, ?_, ?_⟩
   · intro h hh
     rw [List.mem_singleton.mp hh]
     exact ⟨v, atV, placed.trans sameV⟩
@@ -122,11 +126,14 @@ private theorem compiled_take_helper {program : ImpureProgram} {entries : Array 
     (compiled : compileBinaryArtifact program entries = .ok art)
     (mem : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
     (survives : ∃ g ∈ art.linked.functions, g.name = takeClosureApplicationName) :
-    ∃ recycle tf φ g,
+    ∃ tf φ g,
       takeClosureApplicationFunction art.linked.closureDescriptors
         (ClosureApplicationGlobals.mk (art.linked.cacheGlobalCount + 1)
-          (art.linked.cacheGlobalCount + 2)) recycle = .ok tf ∧
-      Rewriter φ ∧ g ∈ art.linked.functions ∧ Same {tf with body := tf.body.map φ} g := by
+          (art.linked.cacheGlobalCount + 2)) true = .ok tf ∧
+      Rewriter φ ∧
+      φ (.call (.declaration ResidentAllocator.recycleName)) =
+        .call (.declaration ResidentAllocator.recycleName) ∧
+      g ∈ art.linked.functions ∧ Same {tf with body := tf.body.map φ} g := by
   obtain ⟨d, link⟩ := compiled_link compiled
   unfold ResidentPanicReport.link at link
   obtain ⟨⟨p, report⟩, install, link⟩ := bind_ok link
@@ -175,22 +182,64 @@ private theorem compiled_take_helper {program : ImpureProgram} {entries : Array 
   obtain ⟨m, n, z, first, cache, last, tail⟩ := closure_plans allowed steps
   rcases persistentPlan _ s m first with ⟨nil, _⟩ | ⟨after, _, run⟩
   · simp at nil
-  obtain ⟨before, middle, nonempty, globs, tables, cm, mid⟩ :=
+  obtain ⟨before, middle, nonempty, globs, tables, recycler, cm, mid⟩ :=
     closure_probe_match (pre := pre) (after := after) gs ⟨_, present, matcher⟩ allowed
       (by simpa using run.steps)
-  obtain ⟨recycle, tf, φ, emit, rewrite, name, settled, real, has, calls⟩ :=
-    rewritten_take nonempty globs (tables.trans ds.symm) cm mid
+  have recyclerName : ∃ f ∈ before.functions, f.name = ResidentAllocator.recycleName := by
+    obtain ⟨f, hf, same⟩ := recycler _ (List.mem_singleton_self _)
+    exact ⟨f, hf, same.name.trans (by rfl)⟩
+  obtain ⟨tf, φ, emit, rewrite, incrementFixed, name, settled, real, has, calls⟩ :=
+    rewritten_take nonempty globs (tables.trans ds.symm) recyclerName cm mid
   rw [tail] at ends
   obtain ⟨g, found, moved⟩ :=
     transfer_take first run cache last ends name settled real has calls survives
   have remap := takeClosureApplicationFunction_regl_ok ρ emit
   rw [shift, shift] at remap
   obtain ⟨ψ, valid, commutes⟩ := rewrite.regl ρ
-  exact ⟨recycle, _, ψ, g, remap, valid, found, moved.name, moved.params, moved.results,
+  have recyclerFixed : ψ (.call (.declaration ResidentAllocator.recycleName)) =
+      .call (.declaration ResidentAllocator.recycleName) := by
+    have singleton := commutes [.call (.declaration ResidentAllocator.recycleName)]
+    have singletonFixed : .call (.declaration ResidentAllocator.recycleName) =
+        ψ (.call (.declaration ResidentAllocator.recycleName)) := by
+      simpa [incrementFixed, FirTalos.Linker.regl, FirTalos.Linker.reglOne] using singleton
+    exact singletonFixed.symm
+  exact ⟨_, ψ, g, remap, valid, recyclerFixed, found, moved.name, moved.params, moved.results,
     moved.locals, moved.body.trans (commutes tf.body)⟩
 
-/-- An adapted match calls a defined take function. The emitting step and
-the increment pass together determine its actual decoded row. -/
+/-- An adapted match calls the take function emitted with allocator recycling.
+Its increment rewrite preserves calls to the allocator recycler. -/
+theorem compiled_match_take_row_recycling {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {fn : Name} {arity fixed : Nat} {f : Function} {wf : Wasm.Function}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (mem : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
+    (emit : closureMatchFunction art.source.closureDispatch true
+      (.closureMatches fn arity fixed) = .ok f)
+    (adapt : FirTalos.function art.linked f = .ok wf) :
+    ∃ idx tf φ w,
+      FirTalos.callIndex? art.linked (.declaration takeClosureApplicationName) = some idx ∧
+      takeClosureApplicationFunction art.source.closureDescriptors
+        (ClosureApplicationGlobals.mk (art.linked.cacheGlobalCount + 1)
+          (art.linked.cacheGlobalCount + 2)) true = .ok tf ∧
+      Rewriter φ ∧
+      φ (.call (.declaration ResidentAllocator.recycleName)) =
+        .call (.declaration ResidentAllocator.recycleName) ∧
+      FirTalos.function art.linked {tf with body := tf.body.map φ} = .ok w ∧
+      (translated art.linked rows).funcs[idx]? = some w := by
+  obtain ⟨_, k, _, _, _, _, atK, _⟩ := closureMatchLinked_adapted emit adapt
+  obtain ⟨i, lt, name, _⟩ := FirTalos.Linker.defined_target atK (by simp [d.closed])
+  obtain ⟨tf, φ, g, take, rewrite, recyclerFixed, found, same⟩ :=
+    compiled_take_helper compiled mem ⟨_, Array.getElem_mem lt, (CallTarget.declaration.inj name).symm⟩
+  obtain ⟨named, _, terminal⟩ := rewritten_take_shape take rewrite
+  obtain ⟨idx, w, atIdx, adapted, row⟩ :=
+    callIndex_of_mem_valid_closed d.valid d.closed d.translated found
+  rw [show g.name = takeClosureApplicationName from same.name.trans named] at atIdx
+  rw [(FirTalos.Binary.ClosureTables.compiled compiled).1] at take
+  exact ⟨idx, tf, φ, w, atIdx, take, rewrite, recyclerFixed,
+    function_of_same_terminal_nil d.valid found same adapted terminal, row⟩
+
+/-- Compatibility form for callers that allow either take mode. -/
 theorem compiled_match_take_row_cached {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
     {fn : Name} {arity fixed : Nat} {f : Function} {wf : Wasm.Function}
@@ -207,17 +256,9 @@ theorem compiled_match_take_row_cached {program : ImpureProgram} {entries : Arra
           (art.linked.cacheGlobalCount + 2)) recycle = .ok tf ∧
       Rewriter φ ∧ FirTalos.function art.linked {tf with body := tf.body.map φ} = .ok w ∧
       (translated art.linked rows).funcs[idx]? = some w := by
-  obtain ⟨_, k, _, _, _, _, atK, _⟩ := closureMatchLinked_adapted emit adapt
-  obtain ⟨i, lt, name, _⟩ := FirTalos.Linker.defined_target atK (by simp [d.closed])
-  obtain ⟨recycle, tf, φ, g, take, rewrite, found, same⟩ :=
-    compiled_take_helper compiled mem ⟨_, Array.getElem_mem lt, (CallTarget.declaration.inj name).symm⟩
-  obtain ⟨named, _, terminal⟩ := rewritten_take_shape take rewrite
-  obtain ⟨idx, w, atIdx, adapted, row⟩ :=
-    callIndex_of_mem_valid_closed d.valid d.closed d.translated found
-  rw [show g.name = takeClosureApplicationName from same.name.trans named] at atIdx
-  rw [(FirTalos.Binary.ClosureTables.compiled compiled).1] at take
-  exact ⟨idx, recycle, tf, φ, w, atIdx, take, rewrite,
-    function_of_same_terminal_nil d.valid found same adapted terminal, row⟩
+  obtain ⟨idx, tf, φ, w, atIdx, take, rewrite, _recyclerFixed, adapted, row⟩ :=
+    compiled_match_take_row_recycling compiled d mem emit adapt
+  exact ⟨idx, true, tf, φ, w, atIdx, take, rewrite, adapted, row⟩
 
 theorem compiled_match_take_row {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact} {rows : List Wasm.Function} {decoded : Wasm.Module}
