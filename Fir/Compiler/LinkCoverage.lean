@@ -2363,8 +2363,7 @@ theorem probeNameCounterexample_gap {Export Abi : Type}
   have hValRaw : Fir.Wasm.validateModule raw = .ok () := by
     have hNames := Coverage.accepted_program_names_unique hAcc
     obtain ⟨raw', _, hLow', hValRaw', _, _⟩ :=
-      GeneralCoverage.lowerWithTailCalls_ok_of_supported probeNameCounterexample_supported
-        hNames hNoErased hDirect hNoApply
+      GeneralCoverage.lowerWithTailCalls_ok_of_supported probeNameCounterexample_supported hNames
     have : raw' = raw := Except.ok.inj (hLow'.symm.trans hLow)
     subst this; exact hValRaw'
   have hTail : lowerWithTailCalls probeNameCounterexampleProgram = .ok raw := by
@@ -3981,9 +3980,9 @@ theorem installFunctions_and_route_ok_of_accepted
     (hResExt : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr →
       Fir.Compiler.Contract.residentExtern d = true)
     (hNoPanicDecl : ∀ d ∈ m.program.decls, ∀ attr, d.value = .extern attr → d.name ≠ `panicCore)
-    (hNoErased : NoErasedCachedCalls m.program)
-    (hDirect : DirectErasedJumpsProgram m.program)
-    (hNoApply : NoApplyNameCollision m.program) :
+    (_hNoErased : NoErasedCachedCalls m.program)
+    (_hDirect : DirectErasedJumpsProgram m.program)
+    (_hNoApply : NoApplyNameCollision m.program) :
     ∃ raw lowered installed routed,
       Fir.Wasm.lower m.program = .ok raw ∧
       Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok lowered ∧
@@ -4000,11 +3999,11 @@ theorem installFunctions_and_route_ok_of_accepted
         binaryName e ∈ routed.exports ∧
         ∃ fn ∈ routed.functions, fn.name = binaryName e) := by
   obtain ⟨raw, lowered, preRouted, hLow, hTail, hValP, hGuardP, hPreRoute, _, hPreExp, _⟩ :=
-    EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt hNoErased hDirect hNoApply
+    EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt
   have hValLow : Fir.Wasm.validateModule lowered = .ok () := by
     have hNames := Coverage.accepted_program_names_unique hAcc
     obtain ⟨_, l', _, _, hT', hVL'⟩ :=
-      GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames hNoErased hDirect hNoApply
+      GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames
     have : l' = lowered := Except.ok.inj (hT'.symm.trans hTail)
     subst this; exact hVL'
   have ⟨hLowMem, hLowData, _⟩ := lowerWithTailCalls_memory_data_globals hTail
@@ -8787,12 +8786,9 @@ private theorem numeric_and_bigNumeric_facts :
       callsInList residentInstalledHelperNames.toList f.body) = true := by
     rw [residentInstalledHelperNames_eq_lit]
     simp only [(callsInList_eq_all_collectDeclCalls residentInstalledHelperNamesLit).2]
-    have hNegSuccCalls : collectDeclCalls ResidentBigNumeric.intNegSuccFunction.body =
-        [ResidentNumeric.makeIntegerName, ResidentBigNumeric.externalName `Nat.add,
-         ResidentBigNumeric.externalName `Int.ofNat, ResidentBigNumeric.integerCombineName] := rfl
     have hNegSuccOk : (collectDeclCalls ResidentBigNumeric.intNegSuccFunction.body).all
         (residentInstalledHelperNamesLit.contains ·) = true := by
-      rw [hNegSuccCalls, rb5, rb1]; decide +kernel
+      decide +kernel
     have hRestOk : (([ResidentBigNumeric.intOfNatFunction, ResidentBigNumeric.intNegFunction,
         ResidentBigNumeric.intDecEqFunction, ResidentBigNumeric.intDecLtFunction,
         ResidentBigNumeric.intDecLeFunction, ResidentBigNumeric.intNatAbsFunction,
@@ -12383,7 +12379,7 @@ theorem link_ok_of_closed_scalar_accepted
   have hValLow : Fir.Wasm.validateModule lowered = .ok () := by
     have hNames := Coverage.accepted_program_names_unique hAcc
     obtain ⟨_, l', _, _, hT', hVL'⟩ :=
-      GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames hNoErased hDirect hNoApply
+      GeneralCoverage.lowerWithTailCalls_ok_of_supported hSup.1 hNames
     have hEqL : l' = lowered := Except.ok.inj (hT'.symm.trans hTail)
     subst hEqL; exact hVL'
   have ⟨hPrepFnsBin, hPrepExpsBin, _⟩ := prepare_fn_names_and_exports_binary lowered hValLow
@@ -12397,7 +12393,7 @@ theorem link_ok_of_closed_scalar_accepted
       memory := some ResidentRuntime.residentMemory } := by
     have hValPrep : Fir.Wasm.validateModule prepared = .ok () := by
       obtain ⟨_, l', _, _, hT', hVP', _, _, _, _, _⟩ :=
-        EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt hNoErased hDirect hNoApply
+        EncodeCoverage.prepared_then_routed_ok_of_accepted hAcc hSup hResExt
       have hEqL : l' = lowered := Except.ok.inj (hT'.symm.trans hTail)
       dsimp only [prepared]
       exact hEqL ▸ hVP'
