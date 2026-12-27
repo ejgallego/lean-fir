@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-nat-shiftleft-zero-oom
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Wasm/Emit/ResidentNatArithmetic.lean
-regression: none
+regression: integration/talos/FirTalos/Binary/LinkerNatArith.lean
 ---
 
 # Summary
@@ -79,4 +79,4 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/Emit/ResidentNatArithmetic.lean`: `shiftLeftFunction` now validates both inputs via `validateInputs` (`ResidentBigNumeric.validateNaturalName`) and short-circuits `leftParam == 1` (tagged `0`) via `returnImmediate 1` before calling `Nat.pow 2 rightParam`. Verified both by structural `#guard` checks in `Fir/Wasm/Emit/ResidentNatArithmetic.lean`, by the formal execution theorem `FirTalos.Binary.LinkerNatArith.terminatesWith_shiftLeft_zeroLeft` (proving `Nat.shiftLeft 0 y = 0` with `final = store` for every arbitrary-precision `NaturalRep t w1 y`, including `y = 2^35`), and by V8/Node execution on `resident-nat-arithmetic` (`0 <<< 2^35 = 0` and `0 <<< 2^100 = 0` with exact 0-byte frontier growth).

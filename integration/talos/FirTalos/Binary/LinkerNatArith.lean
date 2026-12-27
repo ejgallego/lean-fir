@@ -20,7 +20,8 @@ Covers the 7 core `Nat` arithmetic/bitwise/shift/log2 operations in
 5. `Nat.lor` (`ResidentNatArithmetic.lorFunction`, `.natArithmeticAvailable`, out-of-line)
 6. `Nat.shiftRight` (`ResidentNatShift.function`, `.natShiftAvailable`, inline-cold)
 7. `Nat.shiftLeft` (`ResidentNatArithmetic.shiftLeftFunction`, `.natArithmeticAvailable`, out-of-line;
-   plus verified zero-left OOM bug witness `FIR-BUG-wasm-none-nat-shiftleft-zero-oom`)
+   zero-left short-circuit proved in `terminatesWith_shiftLeft_zeroLeft` closing
+   `FIR-BUG-wasm-none-nat-shiftleft-zero-oom`, plus zero-shift refinement)
 
 ## Summary of semantic audit
 - `Nat.log2`, `Nat.add`, `Nat.sub`, `Nat.land`, `Nat.lor`, and `Nat.shiftRight` are
@@ -34,10 +35,10 @@ Covers the 7 core `Nat` arithmetic/bitwise/shift/log2 operations in
     `ResidentNumeric.makeNaturalName` when `2^31 ≤ res < 2^64`, and allocate an exact
     `k`-limb `Natural` via `ResidentBigNumeric.allocateName` when `res ≥ 2^64` (with
     marked OOM via `ResidentAllocator.oomTrapName` on address-space overflow).
-- `Nat.shiftLeft` has a genuine headroom-violating semantic discrepancy documented in
-  `bugs/FIR-BUG-wasm-none-nat-shiftleft-zero-oom.md`: `shiftLeftFunction` invokes
-  `fir_ext_Nat_pow(2, rightParam)` before checking `leftParam == 0`, so `0 <<< (2^35)`
-  unconditionally traps OOM despite returning `0` with 0 heap growth in `natTable`/`leafHost`.
+- `Nat.shiftLeft` validates both inputs via `ResidentBigNumeric.validateNaturalName` and
+  short-circuits `leftParam == 0` (tagged word `1`) to return immediate `0` with zero heap
+  growth for every canonical arbitrary-precision shift count `y` (proved in
+  `terminatesWith_shiftLeft_zeroLeft`, resolving `bugs/FIR-BUG-wasm-none-nat-shiftleft-zero-oom.md`).
 -/
 
 set_option autoImplicit false
@@ -978,11 +979,14 @@ theorem natShiftLeft_invariants :
   refine mkNatHelperInvariants _ (by rw [hName]; exact hf.1) (by rw [hName]; exact hf.2) (by decide +kernel) (by decide +kernel) ?_
     (notSelfTail_of_name_eq _ _ hName (by decide +kernel)) (by decide +kernel)
   have hD : declCalls ResidentNatArithmetic.shiftLeftFunction.body =
-      [ResidentNatArithmetic.externalName `Nat.pow,
+      [ResidentBigNumeric.validateNaturalName,
+       ResidentBigNumeric.validateNaturalName,
+       ResidentNatArithmetic.externalName `Nat.pow,
        ResidentNatArithmetic.externalName `Nat.mul,
        ResidentRelease.decrementOnceName] := rfl
   rw [hD]; intro n hn; simp at hn
-  rcases hn with rfl | rfl | rfl
+  rcases hn with rfl | rfl | rfl | rfl
+  · exact bigValidateNatural_invariants.helper
   · exact arithPow_isHelper
   · exact arithMul_isHelper
   · exact decOnce_isHelper
@@ -1237,11 +1241,14 @@ theorem natSub_callees :
 
 theorem natShiftLeft_callees :
     Calls (fun n =>
+      n = ResidentBigNumeric.validateNaturalName ∨
       n = ResidentNatArithmetic.externalName `Nat.pow ∨
       n = ResidentNatArithmetic.externalName `Nat.mul ∨
       n = ResidentRelease.decrementOnceName) ResidentNatArithmetic.shiftLeftFunction.body := by
   refine calls_of_declCalls _ (by decide +kernel) ?_
   have h : declCalls ResidentNatArithmetic.shiftLeftFunction.body = [
+      ResidentBigNumeric.validateNaturalName,
+      ResidentBigNumeric.validateNaturalName,
       ResidentNatArithmetic.externalName `Nat.pow,
       ResidentNatArithmetic.externalName `Nat.mul,
       ResidentRelease.decrementOnceName] := rfl
@@ -7780,70 +7787,107 @@ theorem natShiftRight_immediate_operation {mod : Spec.Module} {art : BinaryArtif
     same hAdapt (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using hFunc)
     hMemT hPagesPos hRep0 hRep1 hP
 
-/-! ### Section 7B: `Nat.shiftLeft` Bug Discrepancy Witness (`FIR-BUG-wasm-none-nat-shiftleft-zero-oom`) & Zero-Shift Refinement -/
+/-! ### Section 7B: `Nat.shiftLeft` Zero-Left Arbitrary-Shift & Zero-Shift Refinement -/
 
-/-- Formal limb-count witness for powers of two: `2 ^ (64 * k)` has strictly more than `k`
-64-bit limbs (`(naturalLimbs (2 ^ (64 * k))).length = k + 1`). -/
-private theorem naturalLimbs_two_pow_mul64 (k : Nat) :
-    (naturalLimbs (2 ^ (64 * k))).length = k + 1 := by
-  induction k with
-  | zero =>
-    rw [Nat.mul_zero, Nat.pow_zero, naturalLimbs.eq_def]
-    simp
-  | succ k ih =>
-    rw [naturalLimbs.eq_def]
-    have hGe : ¬(2 ^ (64 * (k + 1)) < UInt64.size) := by
-      have hSz : UInt64.size = 2 ^ 64 := rfl
-      rw [hSz]
-      have hPow : 2 ^ 64 ≤ 2 ^ (64 * (k + 1)) := Nat.pow_le_pow_right (by decide) (by omega)
-      omega
-    rw [dite_eq_right hGe, List.length_cons]
-    have hDiv : 2 ^ (64 * (k + 1)) / UInt64.size = 2 ^ (64 * k) := by
-      have hSz : UInt64.size = 2 ^ 64 := rfl
-      rw [hSz, show 64 * (k + 1) = 64 * k + 64 by omega, Nat.pow_add,
-        Nat.mul_div_cancel _ (Nat.pow_pos (by decide))]
-    rw [hDiv, ih]
-
-/-- **Formal semantic discrepancy witness for `FIR-BUG-wasm-none-nat-shiftleft-zero-oom`:**
-Documents and proves the exact mismatch between `Fir.Compiler.Primitives.natTable` /
-`leafHost` and `Fir.Wasm.Emit.ResidentNatArithmetic.shiftLeftFunction` on `0 <<< (2 ^ 35)`:
-
-1. **Specification (`natTable` / `leafHost`):**
-   - `Nat.shiftLeft 0 (2 ^ 35) = 0`.
-   - `scalarTable ``Nat.shiftLeft [.tagged 0 _, .leaf (.natural (2 ^ 35))] = some (.tagged 0 _)`.
-   - For ANY memory state `s` and world `w`, `answer s w (.tagged 0 _)` succeeds immediately
-     with `.ok (.word32 (Word32.encodeImmediate 0 _)) s w none` (zero heap growth, zero OOM).
-2. **Emitted Wasm (`ResidentNatArithmetic.shiftLeftFunction`):**
-   - The body begins unconditionally with `[.i32Const .tobject 5, .localGet ⟨`right⟩, .call (.declaration (externalName `Nat.pow)), ...]` — invoking `powFunction(2, 2^35)` BEFORE inspecting `leftParam = 0`!
-   - The intermediate factor `2 ^ (2 ^ 35)` has `(naturalLimbs (2 ^ (2 ^ 35))).length = 536870913`
-     64-bit limbs, which strictly exceeds `ResidentBigNumeric.allocateFunction`'s hard Wasm32
-     address-space limb cap `536870908` (`536870908 < 536870913`, where `allocateFunction`
-     unconditionally traps via `ResidentAllocator.oomTrapName`).
-
-This falsifies `NoExhaustionWithinHeadroom` (Clause 2 of `MeetsContract binaryModel`) on
-any program invoking `Nat.shiftLeft 0 (2 ^ 35)`. -/
-theorem natShiftLeft_zero_oom_discrepancy (s : MemoryState) (w : Nat) :
-    Nat.shiftLeft 0 (2 ^ 35) = 0 ∧
-    scalarTable ``Nat.shiftLeft [.tagged 0 (by decide), .leaf (.natural (2 ^ 35))] =
-      some (.tagged 0 (by decide)) ∧
-    answer s w (.tagged 0 (by decide)) =
-      .ok (.word32 (Word32.encodeImmediate 0 (by decide))) s w none ∧
-    ResidentNatArithmetic.shiftLeftFunction.body.take 3 =
-      [.i32Const .tobject 5, .localGet ⟨`right⟩,
-        .call (.declaration (ResidentNatArithmetic.externalName `Nat.pow))] ∧
-    536870908 < (naturalLimbs (2 ^ (2 ^ 35))).length := by
-  have hZero : Nat.shiftLeft 0 (2 ^ 35) = 0 := by
-    change 0 <<< (2 ^ 35) = 0
-    rw [Nat.shiftLeft_eq, Nat.zero_mul]
-  have hTab : scalarTable ``Nat.shiftLeft = fn2 Nat.shiftLeft := rfl
-  refine ⟨hZero, ?_, rfl, rfl, ?_⟩
-  · rw [hTab]
-    unfold fn2 fn2?
-    simp only [Leaf.read, Bind.bind, Option.bind, Pure.pure, hZero, Leaf.give,
-      dite_eq_left (by decide : 0 ≤ WordSize.bits32.maxTaggedPayload)]
-  · have hExp : (2 : Nat) ^ 35 = 64 * 536870912 := by decide
-    rw [hExp, naturalLimbs_two_pow_mul64]
-    decide
+/-- Zero-left non-allocating execution of `ResidentNatArithmetic.shiftLeftFunction` on
+`x = 0` and ANY canonical arbitrary-precision shift count `y` (`NaturalRep t w1 y`,
+including `y = 2 ^ 35` and arbitrary multi-limb `Nat`s): validates both operands via
+`ResidentBigNumeric.validateNaturalName` and returns immediate `0` (`Word32.encodeImmediate 0 _`)
+with exact zero heap growth (`final = store`), closing
+`FIR-BUG-wasm-none-nat-shiftleft-zero-oom`. -/
+theorem terminatesWith_shiftLeft_zeroLeft {host : Type} {sm : Fir.Wasm.Module} {m : Wasm.Module}
+    {env : Wasm.HostEnv host} (core : NatCoreInstalled sm m)
+    {slActual : Fir.Wasm.Function} {slFn : Wasm.Function} {slIdx : Nat}
+    {t : MemoryState} {store : Wasm.Store host} {w0 w1 : Word32} {y : Nat}
+    {tail : List Wasm.Value}
+    (hSlSame : Same ResidentNatArithmetic.shiftLeftFunction slActual)
+    (hSlAdapted : FirTalos.function sm slActual = .ok slFn)
+    (hSlNotImp : m.imports[slIdx]? = none)
+    (hSlAt : m.funcs[slIdx - m.imports.length]? = some slFn)
+    (hMem : ResidentMemoryRel t store.mem)
+    (hw0 : w0 = Word32.encodeImmediate 0 (by decide))
+    (hRep1 : NaturalRep t w1 y) :
+    Wasm.TerminatesWith env m slIdx store
+      ([.i32 (UInt32.ofNat w1.value), .i32 (UInt32.ofNat w0.value)] ++ tail)
+      (fun final values =>
+        final = store ∧
+        values = .i32 (UInt32.ofNat (Word32.encodeImmediate (0 <<< y) (by simp)).value) :: tail) := by
+  have hW0Eq : UInt32.ofNat w0.value = 1 := by rw [hw0]; decide
+  have hSlIns : ∃ elseArm,
+      FirTalos.instructions sm ResidentNatArithmetic.shiftLeftFunction []
+        ResidentNatArithmetic.shiftLeftFunction.body =
+      .ok [.localGet 0, .call core.validateNaturalIdx,
+        .localGet 1, .call core.validateNaturalIdx,
+        .localGet 0, .const 1, .eq,
+        .iff 0 0 [.const 1, .ret] elseArm] := by
+    have hAd := hSlAdapted
+    unfold FirTalos.function at hAd
+    obtain ⟨progS, hProgS, _⟩ := except_bind_ok hAd
+    rw [hSlSame.body,
+      (instruction_eq_of_same (sm := sm) hSlSame).2 [] ResidentNatArithmetic.shiftLeftFunction.body] at hProgS
+    let fs := ResidentNatArithmetic.shiftLeftFunction
+    have hSDecomp : ∃ sElse,
+        fs.body = [.localGet ⟨`left⟩,
+          .call (.declaration ResidentBigNumeric.validateNaturalName),
+          .localGet ⟨`right⟩,
+          .call (.declaration ResidentBigNumeric.validateNaturalName),
+          .localGet ⟨`left⟩, .i32Const .tobject 1, .i32Eq,
+          .ifElse [.i32Const .tobject 1, .ret] sElse] := ⟨_, rfl⟩
+    obtain ⟨sElse, hSEq⟩ := hSDecomp
+    rw [hSEq] at hProgS
+    obtain ⟨_, hD7⟩ := instructions_drop_ok 7 hProgS
+    dsimp only [List.drop] at hD7
+    unfold FirTalos.instructions at hD7
+    obtain ⟨_, hIfE, _⟩ := except_bind_ok hD7
+    unfold FirTalos.instruction at hIfE
+    obtain ⟨_, _, hElseB⟩ := except_bind_ok hIfE
+    obtain ⟨elseArm, hElseArm, _⟩ := except_bind_ok hElseB
+    refine ⟨elseArm, ?_⟩
+    rw [hSEq]
+    simp only [FirTalos.instructions, FirTalos.instruction, hElseArm, Bind.bind, Except.bind,
+      pure, Except.pure]
+    simp only [ResidentNatArithmetic.shiftLeftFunction, core.validateNaturalFound]; rfl
+  obtain ⟨elseArm, hSIns⟩ := hSlIns
+  obtain ⟨hSP, _, hSR, hSB⟩ := function_decomp_of_same hSlSame hSlAdapted hSIns
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at hSlNotImp hSlAt
+  rw [hSB]
+  let arguments := [.i32 (UInt32.ofNat w1.value), .i32 (UInt32.ofNat w0.value)] ++ tail
+  let eS := slFn.toLocals (arguments.take slFn.numParams).reverse
+  have hSG0 : eS.get 0 = some (.i32 (UInt32.ofNat w0.value)) := by
+    simp [eS, arguments, Wasm.Function.toLocals, Wasm.Function.numParams, hSP,
+      ResidentNatArithmetic.shiftLeftFunction]
+  have hSG1 : eS.get 1 = some (.i32 (UInt32.ofNat w1.value)) := by
+    simp [eS, arguments, Wasm.Function.toLocals, Wasm.Function.numParams, hSP,
+      ResidentNatArithmetic.shiftLeftFunction]
+  have hWpS : Wasm.wp m
+      ([.localGet 0, .call core.validateNaturalIdx,
+        .localGet 1, .call core.validateNaturalIdx,
+        .localGet 0, .const 1, .eq,
+        .iff 0 0 [.const 1, .ret] elseArm] ++ FirTalos.functionTerminal sm slActual)
+      (FirTalos.Correctness.FunctionBodyPost slFn arguments
+        (fun final values => final = store ∧
+          values = .i32 (UInt32.ofNat (Word32.encodeImmediate (0 <<< y) (by simp)).value) :: tail))
+      store { eS with values := [] } env := by
+    simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
+      show ({ eS with values := [] } : Wasm.Locals).get 0 = some (.i32 (UInt32.ofNat w0.value)) from hSG0]
+    apply Wasm.wp_call_tw (core.validateNatural hMem (.immediate (by decide) hw0) (tail := []))
+    intro f0 vs0 ⟨hf0, hvs0⟩; rw [hf0, hvs0]
+    simp only [Wasm.wp_localGet_cons,
+      show ({ eS with values := [] } : Wasm.Locals).get 1 = some (.i32 (UInt32.ofNat w1.value)) from hSG1]
+    apply Wasm.wp_call_tw (core.validateNatural hMem hRep1 (tail := []))
+    intro f1 vs1 ⟨hf1, hvs1⟩; rw [hf1, hvs1]
+    simp only [Wasm.wp_localGet_cons,
+      show ({ eS with values := [] } : Wasm.Locals).get 0 = some (.i32 (UInt32.ofNat w0.value)) from hSG0,
+      hW0Eq, Wasm.wp_const_cons, Wasm.wp_eq_cons, ↓reduceIte]
+    apply Wasm.wp_iff_cons rfl
+    simp only [ite_eq_left (by decide : (1 : UInt32) ≠ 0), List.take_zero, List.drop_zero,
+      List.nil_append, Wasm.wp_const_cons, Wasm.wp_ret_cons]
+    have hResW : (1 : UInt32) = UInt32.ofNat (Word32.encodeImmediate (0 <<< y) (by simp)).value := by
+      simp [Word32.encodeImmediate]
+    rw [hResW]
+    simp [FirTalos.Correctness.FunctionBodyPost, arguments, Wasm.Function.numParams, hSP, hSR,
+      ResidentNatArithmetic.shiftLeftFunction]
+  simpa [eS, arguments, Wasm.Function.toLocals] using hWpS
 
 /-- Zero-shift non-allocating execution of `ResidentNatArithmetic.shiftLeftFunction` on
 immediate `x ≤ maxImmediatePayload` and `y = 0` (through `powFunction(5, 1) = 3`,
@@ -8411,28 +8455,57 @@ theorem terminatesWith_shiftLeft_zeroShift {host : Type} {sm : Fir.Wasm.Module} 
         ResidentNatArithmetic.mulFunction]
     simpa [eM, Wasm.Function.toLocals] using hWpM
   -- 4. Compose inside `shiftLeftFunction`!
+  by_cases hx0 : x = 0
+  · subst hx0
+    exact terminatesWith_shiftLeft_zeroLeft core hSlSame hSlAdapted hSlNotImp hSlAt
+      hMem hw0 (.immediate (by decide) hw1)
+  have hW0Ne1 : UInt32.ofNat w0.value ≠ 1 := by
+    intro hEq
+    have hNat : (UInt32.ofNat w0.value).toNat = 1 := congrArg UInt32.toNat hEq
+    have hMax : maxImmediatePayload = 2147483647 := rfl
+    have hLt : w0.value < UInt32.size := by
+      rw [hw0, Word32.encodeImmediate]; simp [UInt32.size]; omega
+    rw [UInt32.toNat_ofNat_of_lt' hLt, hw0, Word32.encodeImmediate] at hNat
+    dsimp only at hNat; omega
   have hSlIns : ∃ decTail,
       FirTalos.instructions sm ResidentNatArithmetic.shiftLeftFunction []
         ResidentNatArithmetic.shiftLeftFunction.body =
-      .ok [.const 5, .localGet 1, .call powIdx, .localSet 2,
-        .localGet 0, .localGet 2, .call mulIdx, .localSet 3,
-        .localGet 2, .const 1, .and, .iff 0 0 [] decTail,
-        .localGet 3, .ret] := by
+      .ok [.localGet 0, .call core.validateNaturalIdx,
+        .localGet 1, .call core.validateNaturalIdx,
+        .localGet 0, .const 1, .eq,
+        .iff 0 0 [.const 1, .ret]
+          [.const 5, .localGet 1, .call powIdx, .localSet 2,
+           .localGet 0, .localGet 2, .call mulIdx, .localSet 3,
+           .localGet 2, .const 1, .and, .iff 0 0 [] decTail,
+           .localGet 3, .ret]] := by
     have hAd := hSlAdapted
     unfold FirTalos.function at hAd
     obtain ⟨progS, hProgS, _⟩ := except_bind_ok hAd
     rw [hSlSame.body, (instruction_eq_of_same (sm := sm) hSlSame).2 [] ResidentNatArithmetic.shiftLeftFunction.body] at hProgS
     let fs := ResidentNatArithmetic.shiftLeftFunction
     have hSDecomp : ∃ sDec,
-        fs.body = [.i32Const .tobject 5, .localGet ⟨`right⟩,
-          .call (.declaration (ResidentNatArithmetic.externalName `Nat.pow)), .localSet ⟨`factor⟩,
-          .localGet ⟨`left⟩, .localGet ⟨`factor⟩,
-          .call (.declaration (ResidentNatArithmetic.externalName `Nat.mul)), .localSet ⟨`resultValue⟩,
-          .localGet ⟨`factor⟩, .i32Const .uint32 1, .i32And, .ifElse [] sDec,
-          .localGet ⟨`resultValue⟩, .ret] := ⟨_, rfl⟩
+        fs.body = [.localGet ⟨`left⟩,
+          .call (.declaration ResidentBigNumeric.validateNaturalName),
+          .localGet ⟨`right⟩,
+          .call (.declaration ResidentBigNumeric.validateNaturalName),
+          .localGet ⟨`left⟩, .i32Const .tobject 1, .i32Eq,
+          .ifElse [.i32Const .tobject 1, .ret]
+            [.i32Const .tobject 5, .localGet ⟨`right⟩,
+              .call (.declaration (ResidentNatArithmetic.externalName `Nat.pow)), .localSet ⟨`factor⟩,
+              .localGet ⟨`left⟩, .localGet ⟨`factor⟩,
+              .call (.declaration (ResidentNatArithmetic.externalName `Nat.mul)), .localSet ⟨`resultValue⟩,
+              .localGet ⟨`factor⟩, .i32Const .uint32 1, .i32And, .ifElse [] sDec,
+              .localGet ⟨`resultValue⟩, .ret]] := ⟨_, rfl⟩
     obtain ⟨sDec, hSEq⟩ := hSDecomp
     rw [hSEq] at hProgS
-    obtain ⟨_, hD11⟩ := instructions_drop_ok 11 hProgS
+    obtain ⟨_, hD7⟩ := instructions_drop_ok 7 hProgS
+    dsimp only [List.drop] at hD7
+    unfold FirTalos.instructions at hD7
+    obtain ⟨_, hIfOuter, _⟩ := except_bind_ok hD7
+    unfold FirTalos.instruction at hIfOuter
+    obtain ⟨_, _, hElseOuter⟩ := except_bind_ok hIfOuter
+    obtain ⟨_, hElseBodyOk, _⟩ := except_bind_ok hElseOuter
+    obtain ⟨_, hD11⟩ := instructions_drop_ok 11 hElseBodyOk
     dsimp only [List.drop] at hD11
     unfold FirTalos.instructions at hD11
     obtain ⟨_, hIfD, _⟩ := except_bind_ok hD11
@@ -8442,7 +8515,7 @@ theorem terminatesWith_shiftLeft_zeroShift {host : Type} {sm : Fir.Wasm.Module} 
     refine ⟨decTail, ?_⟩
     rw [hSEq]
     simp only [FirTalos.instructions, FirTalos.instruction, hDecTail, Bind.bind, Except.bind, pure, Except.pure]
-    simp only [ResidentNatArithmetic.shiftLeftFunction, hPowFound, hMulFound]; rfl
+    simp only [ResidentNatArithmetic.shiftLeftFunction, core.validateNaturalFound, hPowFound, hMulFound]; rfl
   obtain ⟨decTail, hSIns⟩ := hSlIns
   obtain ⟨hSP, hSL, hSR, hSB⟩ := function_decomp_of_same hSlSame hSlAdapted hSIns
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at hSlNotImp hSlAt
@@ -8459,15 +8532,33 @@ theorem terminatesWith_shiftLeft_zeroShift {host : Type} {sm : Fir.Wasm.Module} 
     rw [← hW1Eq]
     simp [eS, arguments, Wasm.Function.toLocals, Wasm.Function.numParams, hSP, ResidentNatArithmetic.shiftLeftFunction]
   have hWpS : Wasm.wp m
-      ([.const 5, .localGet 1, .call powIdx, .localSet 2,
-        .localGet 0, .localGet 2, .call mulIdx, .localSet 3,
-        .localGet 2, .const 1, .and, .iff 0 0 [] decTail,
-        .localGet 3, .ret] ++ FirTalos.functionTerminal sm slActual)
+      ([.localGet 0, .call core.validateNaturalIdx,
+        .localGet 1, .call core.validateNaturalIdx,
+        .localGet 0, .const 1, .eq,
+        .iff 0 0 [.const 1, .ret]
+          [.const 5, .localGet 1, .call powIdx, .localSet 2,
+           .localGet 0, .localGet 2, .call mulIdx, .localSet 3,
+           .localGet 2, .const 1, .and, .iff 0 0 [] decTail,
+           .localGet 3, .ret]] ++ FirTalos.functionTerminal sm slActual)
       (FirTalos.Correctness.FunctionBodyPost slFn arguments
         (fun final values => final = store ∧
           values = .i32 (UInt32.ofNat (Word32.encodeImmediate (x <<< 0) (by simpa using hx)).value) :: tail))
       store { eS with values := [] } env := by
-    simp only [List.cons_append, List.nil_append, Wasm.wp_const_cons, Wasm.wp_localGet_cons,
+    simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
+      show ({ eS with values := [] } : Wasm.Locals).get 0 = some (.i32 (UInt32.ofNat w0.value)) from hSG0]
+    apply Wasm.wp_call_tw (core.validateNatural hMem (.immediate hx hw0) (tail := []))
+    intro fV0 vsV0 ⟨hfV0, hvsV0⟩; rw [hfV0, hvsV0]
+    simp only [Wasm.wp_localGet_cons,
+      show ({ eS with values := [] } : Wasm.Locals).get 1 = some (.i32 (UInt32.ofNat w1.value)) from by
+        rw [hW1Eq]; exact hSG1]
+    apply Wasm.wp_call_tw (core.validateNatural hMem (.immediate (by decide) hw1) (tail := []))
+    intro fV1 vsV1 ⟨hfV1, hvsV1⟩; rw [hfV1, hvsV1]
+    simp only [Wasm.wp_localGet_cons,
+      show ({ eS with values := [] } : Wasm.Locals).get 0 = some (.i32 (UInt32.ofNat w0.value)) from hSG0,
+      Wasm.wp_const_cons, Wasm.wp_eq_cons, ite_eq_right hW0Ne1]
+    apply Wasm.wp_iff_cons rfl
+    simp only [ite_eq_right (by decide : ¬(0 : UInt32) ≠ 0), List.take_zero, List.drop_zero,
+      List.nil_append, Wasm.wp_const_cons, Wasm.wp_localGet_cons,
       show ({ eS with values := [.i32 5] } : Wasm.Locals).get 1 = some (.i32 1) from hSG1]
     apply Wasm.wp_call_tw hPow51
     intro f1 vs1 ⟨hf1, hvs1⟩; rw [hf1, hvs1]
