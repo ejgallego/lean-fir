@@ -138,3 +138,8 @@ import FirTalos.Binary.NatLog2Contract
 import FirTalos.Binary.MainTheorem
 import FirTalos.Binary.LinkerStringPosRaw
 import FirTalos.Binary.StringPosRawContract
+import FirTalos.Binary.JointTable
+import FirTalos.Binary.JointHelpers
+import FirTalos.Binary.JointClosure
+import FirTalos.Binary.JointFixedWidth
+import FirTalos.Binary.JointArraySize

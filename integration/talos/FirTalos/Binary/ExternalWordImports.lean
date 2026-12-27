@@ -23,17 +23,20 @@ open FirTalos.Binary.LinkerFixedWidth
 
 open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
 
-/-- Accepted source typing plus successful compilation fixes every source
-import's ABI to the exact emitted fixed-width word helper. -/
-theorem TypedWords.matchesImport {mod : Spec.Module} {entry : Name}
+/-- `TypedWords` for one declaration. -/
+def WordAt (n : Name) (d : Spec.Decl) (attr : Lean.ExternAttrData) : Prop :=
+  SupportedWidth n ∧ Spec.isPanicCore n attr = false ∧ ∀ f, emittedHelper n = some f → DeclSignature d f
+
+/-- The import of one typed declaration has the ABI of its emitted helper. -/
+theorem WordAt.matchesImport {mod : Spec.Module} {entry : Name}
     {entries : Array Name} {art : BinaryArtifact}
-    (typed : TypedWords mod) (accepted : Accepted mod entry)
+    (accepted : Accepted mod entry)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
     (n : Name) (d : Spec.Decl) (attr : Lean.ExternAttrData)
     (f : Fir.Wasm.Function)
     (found : mod.program.findDecl? n = some d)
     (ext : d.value = .extern attr)
-    (made : emittedHelper n = some f) :
+    (made : emittedHelper n = some f) (typed : WordAt n d attr) :
     FixedWidthImportMatches art.source n f := by
   intro imp impMem key
   obtain ⟨d', attr', found', ext', imported⟩ :=
@@ -44,7 +47,7 @@ theorem TypedWords.matchesImport {mod : Spec.Module} {entry : Name}
     injection ext'.symm.trans ext with same
   have dName : d.name = n := by
     simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
-  obtain ⟨full, notPanic, declarationSignature⟩ := typed n d found attr ext
+  obtain ⟨full, notPanic, declarationSignature⟩ := typed
   have declarationSig := declarationSignature f made
   obtain ⟨ts, r, _row, sourceTypes, returnType⟩ := declarationSig.row full made
   have sourceKinds : d.params.toList.map
@@ -192,5 +195,19 @@ theorem TypedWords.matchesImport {mod : Spec.Module} {entry : Name}
         rw [metadataEq] at selected
         cases selected
         simp [panic]
+
+/-- Accepted source typing plus successful compilation fixes every source
+import's ABI to the exact emitted fixed-width word helper. -/
+theorem TypedWords.matchesImport {mod : Spec.Module} {entry : Name}
+    {entries : Array Name} {art : BinaryArtifact}
+    (typed : TypedWords mod) (accepted : Accepted mod entry)
+    (compiled : compileBinaryArtifact mod.program entries = .ok art)
+    (n : Name) (d : Spec.Decl) (attr : Lean.ExternAttrData)
+    (f : Fir.Wasm.Function)
+    (found : mod.program.findDecl? n = some d)
+    (ext : d.value = .extern attr)
+    (made : emittedHelper n = some f) :
+    FixedWidthImportMatches art.source n f :=
+  WordAt.matchesImport accepted compiled n d attr f found ext made (typed n d found attr ext)
 
 end FirTalos.Binary.ExternalWords
