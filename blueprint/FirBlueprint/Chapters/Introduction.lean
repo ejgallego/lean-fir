@@ -86,8 +86,8 @@ today from what remains open toward {bpref "compiler-v2-refinement"}[].
   (4) `Nat` and `Int` decision primitives across warm/cold constants under
   canonical/immediate arguments (`NatDecisionContract`); and
   (5) all 16 `Nat` ↔ fixed-width conversions (`LinkerFixedWidthNat`,
-  `FixedWidthNatContract`), alongside the kernel counterexample for
-  `USize.repr` ({bpref "probe-usize-repr-capacity-mismatch"}[]).
+  `FixedWidthNatContract`). The joint operation for `USize.repr` now uses
+  the exact allocation size ({bpref "probe-usize-repr-capacity-mismatch"}[]).
 
 ## What remains open toward full `CompilerV2Goal`
 
@@ -102,8 +102,8 @@ today from what remains open toward {bpref "compiler-v2-refinement"}[].
 3. *Remaining resident external helper families:* Prove resident allocating
    `Nat`/`Int` arithmetic (`add`, `sub`, `mul`, `div`, `mod`, shifts),
    multi-limb `String` position ops (addressing
-   `FIR-BUG-wasm-none-string-pos-multilimb-nat`), `Array` read/update helpers,
-   and `USize.repr` (`FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`).
+   `FIR-BUG-wasm-none-string-pos-multilimb-nat`), and `Array` read/update helpers.
+   Compose the proved joint entries, including `USize.repr`, into a program contract.
 4. *Linked closures:* Close the remaining closure stale-globals invariant
    (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and prove linked
    `closureProj` and `closureApply` end-to-end against `HostedStoreRel`.

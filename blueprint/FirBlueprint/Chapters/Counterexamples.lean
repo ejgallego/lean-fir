@@ -84,13 +84,13 @@ Three kernel-checked Stage 1 coverage admission regressions in
 rejects declarations colliding with generated `fir_apply.<n>` dispatcher names.
 :::
 
-:::theorem "probe-usize-repr-capacity-mismatch" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.usizeRepr_allocationBytes_eq_56, FirTalos.Linking.FixedWidthNat.allocateString_usize_bytes_le_48, FirTalos.Linking.FixedWidthNat.usizeRepr_frontier_and_oom_mismatch")
-Kernel-checked counterexample witnessing
-`FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`: resident
-`USize.repr` allocates a 56-byte string buffer (`usizeRepr_allocationBytes_eq_56`)
-while the concrete host allocates at most 48 bytes
-(`allocateString_usize_bytes_le_48`), causing frontier and OOM divergence on
-tight heaps (`usizeRepr_frontier_and_oom_mismatch`).
+:::theorem "probe-usize-repr-capacity-mismatch" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.usizeRepr_exact_allocation_bytes, FirTalos.Linking.FixedWidthNat.usizeRepr_mem_eq_writeStringBytesWasm, FirTalos.Linking.FixedWidthNat.usizeRepr_runs, FirTalos.Linking.FixedWidthNat.usizeRepr_oom_runs, FirTalos.Linking.Joint.USizeRepr.usizeReprOperates")
+The 56-byte reservation in `FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`
+could exhaust memory even when the host allocation fit. For every 32-bit
+`USize`, the allocation now matches the aligned decimal string size. Values
+below 100,000,000 use 40 bytes and all other values use 48. The linked proof
+covers the writes, success and allocation failure. The joint table has an
+operation proof for this helper.
 :::
 
 :::theorem "probe-closure-matches-obstructions" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected, FirTalos.Linking.hostedStoreRel_closureMatches_dirtyGlobal_traps, FirTalos.Linking.hostedStoreRel_closureMatches_exclusive_post_memory_diverges")
@@ -155,7 +155,7 @@ closures with `projectedCaptureCount > 0`.
 *
   * `FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`
   * `fixed`
-  * `ResidentString.usizeReprFunction` now computes the exact 32-bit decimal digit count, allocates exact 40B/48B blocks matching `Concrete.allocateString`, zeroes aligned payload padding on reuse, and plugs into `JointUSizeRepr` (completing 100% of `usizeTable`).
+  * The helper uses the exact decimal string allocation and clears the aligned padding on reuse. See {bpref "probe-usize-repr-capacity-mismatch"}[].
 *
   * `FIR-BUG-impure-none-erased-value-applied` (`bugs/repro/ErasedApplication.lean`)
   * `confirmed`

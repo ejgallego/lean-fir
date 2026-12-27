@@ -1101,7 +1101,7 @@ ships unchanged (`compiled_natDecision_ships`) and discharges end-to-end
 allocation (`makeNatural_immediate`, `makeNatural_large_of_oneLimb`) and
 end-to-end `MeetsContract binaryModel` across all 16 `Nat` ↔ fixed-width
 conversions (`binaryMeetsContract_regular_or_ground_fixedWidthNat`). The
-separate `USize.repr` buffer-capacity discrepancy is recorded in
+repair and joint operation proof for `USize.repr` are recorded in
 {bpref "probe-usize-repr-capacity-mismatch"}[].
 :::
 
@@ -1119,7 +1119,8 @@ fixed-width conversions ({bpref "v2-binary-fixed-width-nat"}[]) are proved
 end-to-end in `binaryModel`.
 Remaining open work: (1) dynamic `DecrementPass.SmallRun` for active release
 specialization; (2) allocating `Nat`/`Int` arithmetic, multi-limb `String`
-position ops, `Array` mutation helpers, and `USize.repr`; (3) closure
+position ops and `Array` mutation helpers, plus whole-program composition of the
+joint entries, including `USize.repr`; (3) closure
 stale-globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and linked
 `closureProj`/`closureApply`.
 :::
@@ -1162,8 +1163,8 @@ of `Covers` ({bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[],
 {bpref "v2-encode-coverage"}[]) reduce total binary compilation coverage to
 Stage 4 `LinkCoverage`. Remaining open work: Stage 4 `LinkCoverage`, dynamic
 `SmallRun` checked-`.dec`, remaining allocating external families (`Nat`/`Int`
-arithmetic, `String` position ops, `Array` mutation, `USize.repr`), and linked
-closure stale globals.
+arithmetic, `String` position ops and `Array` mutation), composition of the
+joint entries and the linked closure globals.
 :::
 
 :::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports, v2-compiled-decode, v2-compiled-transport, v2-compiled-binary-abi, v2-binary-target-model, v2-core-helpers-ship, v2-linker-live-globals, v2-binary-cache-marker, v2-binary-core-placed, v2-binary-routed-constants, v2-binary-live-external-guard, v2-binary-external-words, v2-hosted-validate, v2-runtime-decrement-adapt, v2-reset-reuse-placed, v2-binary-fixed-width, v2-binary-array-size, v2-binary-string-reads, v2-binary-nat-decisions, v2-binary-fixed-width-nat, v2-general-coverage, v2-routed-coverage, v2-encode-coverage")
