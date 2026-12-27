@@ -1,0 +1,1859 @@
+import FirTalos.Binary.JointArrayRead
+import FirTalos.Binary.StringReadContractAll
+
+/-!
+# Zero-Position Non-Allocating `String` / `ByteArray` Read Entries for the Joint Table
+
+Constructs complete `HelperEntry tablePrimitives tableHost` rows for the unconditional
+non-allocating zero-position `String` read externals — with **zero** argument conditions
+in `covers` — combines them with `Fixed.entry` and `ArrayRead.entry` via `HelperEntry.union`,
+and prepares the linker + operation components for `ByteArray.uget`:
+
+1. **`stringCmpEntry` (`String.compare`, `String.decEq`, `String.decidableLT`)**:
+   - Signature-only `StringCmpTyped` (no argument conditions).
+   - `Served`: `StringReadContract.stringPair_typed_meaning` + `scalar_target`.
+   - `Installed`: all non-cache, non-tail steps via `LinkerStringRead.stringRead_step_installs`
+     and `LinkerStringRead.stringRead_other_step_slots_id`.
+   - `Operates`: proves `compiled_stringCmp_kept_deps` (any `String.{compare,decEq,decidableLT}`
+     external import in `art.source` survives the 27 pre-string steps of
+     `closedApplicationAvailablePolicy`, forcing `.stringOperationsAvailable` to install all
+     of `stringCmpAll n` and keeping `stringCompareDeps`/`stringDecisionDeps` intact in
+     `art.linked`), then applies `stringCompare_operation` / `stringDecEq_operation` /
+     `stringDecidableLT_operation` + `JointHelpers.retarget`.
+2. **Combined entry**:
+   - `all := ArrayRead.withFixed.union stringCmpEntry`
+     (`Fixed` + `Array.{size,usize,ugetBorrowed,uget}` + `String.{compare,decEq,decidableLT}`).
+3. **Ready-to-wire `ByteArray.uget` placement & operation (`byteArrayUgetInstalled`,
+   `byteArrayUgetOperates`, `byteArrayUgetEntryOfServed`)**:
+   - All linker (`NoCheckedByteArrayStep` + `LinkerStringRead.byteArrayRead_installs`) and
+     operation (`LinkerStringRead.byteArrayUget_trusted_operation` + `JointHelpers.retarget`)
+     proofs are complete.
+   - **Blocker on `Served.total` (shared spec/table contract)**:
+     `Spec.checkedValue (.object (.tagged 0 _)) .erased` returns `.ok .erased`, so
+     `Spec.Request.wellFormed` (`∃ env, bindParams [] q.params q.args = .ok env`) and
+     `q.typed h = true` (`Spec.argTypes .bits32 ``ByteArray.uget = some [.bytes, .any, .any]`)
+     admit `q.args = #[.object (.heap l), .scalar (.usize 0), .object (.tagged 0 _)]`
+     (whereas real `Spec.invoke` dispatches the normalized `.erased` value from `env`).
+     On that request, `PrimitiveTable.Leaf Gone` (`read | .erased => some {} | _ => none`)
+     returns `none`, causing `scalarPrimitives.meaning` to refuse and falsifying `Served.total`.
+     A 1-line root fix — either allowing `.tagged _ _` in `Leaf Gone.read`, adding `.erased`
+     to `Spec.argTypes`, or requiring `q.args` normalized in `Spec.Request.wellFormed` —
+     immediately closes `ByteArray.uget` via `byteArrayUgetEntryOfServed`.
+
+## Scope note on `.tagged`-size reads (`ByteArray.size`, `String.utf8ByteSize`, `String.length`)
+
+Unlike `Array.size` (where 4- or 8-byte elements bound `xs.size < 2^30 ≤ maxTaggedPayload`
+under 32-bit `MemoryState`), 1-byte-per-element `ByteArray` and `String` objects of length
+`2^31 ≤ len < 2^32` fit in a 32-bit `MemoryState` (`32 + 2^31 < 2^32`). For such objects,
+`leafTable` returns `.leaf (.natural len)` rather than `.tagged`:
+- Declaring return type `.tagged` fails `Served.total` on unrestricted `MemRel true`
+  (adding a length condition to `covers` is forbidden by `JointTable`).
+- Declaring return type `.tobject` requires an allocating `HelperStore.allocating` proof for
+  `String.utf8ByteSize` and `String.length` (which call `ResidentNumeric.makeNaturalName` to
+  allocate a 1-limb `Natural` when `len ≥ 2^31`), whereas `ResidentByteArray.sizeFunctionFor`
+  traps unmarked (`.unreachable`) on `len ≥ 0x80000000`.
+These three size helpers are therefore intentionally excluded here rather than weakening
+`covers`.
+-/
+
+set_option autoImplicit false
+
+namespace FirTalos.Linking.Joint.StringRead
+
+open Lean Lean.Compiler Wasm Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap Fir.Wasm.Emit
+open FirTalos.Concrete FirTalos.Correctness FirTalos.HostedSteps FirTalos.HostedTrace
+open FirTalos.Linking FirTalos.Linking.Headroom FirTalos.Linking.Joint
+open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.CompiledTransport
+open FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots FirTalos.Binary.ExternalWords
+open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContract
+open FirTalos.Binary.LinkerStringRead FirTalos.Binary.StringReadContract
+open FirTalos.Binary.StringReadContractAll FirTalos.Binary.HelperExports
+open FirTalos.Linker (PlanResult persistentPlan probeModule bind_ok linkModule_runs
+  reserveRange_names reserveRange_keeps installBounds_names installBounds_keeps)
+open Fir.Wasm.Emit.BinaryNames (prepare)
+
+open private applyStep applySteps applyStepsPlanned applyPersistentPlan isTailCallStep
+  requiresMaterializedBodies helperTailCalls rewriteFunctionBatch RewritePlan sourceTailCalls
+  transform from Fir.Wasm.Emit.ResidentLinker
+open private externalTypes_signature_params_list from FirTalos.HostedGeneralExternalCall
+open private calls_of_declCalls declCalls from FirTalos.Binary.LinkerStringRead
+open private implementationHelperNames from Fir.Wasm.Emit.ResidentString
+open private internalizeRuntime internalizeRuntimeOne from Fir.Wasm.Emit.ResidentFloat
+open private installPanic validateOutput_preservesImports from Fir.Wasm.Emit.ResidentPanicReport
+open private internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
+open private installCacheAwareRewind from Fir.Wasm.Emit.ResidentCache
+open private internalizeBindings Binding from Fir.Wasm.Emit.ResidentMutation
+open private routeOne from Fir.Wasm.Emit.CachedExport
+open private RuntimeBinding validateInput validateOutput internalizeOperation
+  internalizeOperationUnchecked internalizeOperationsUnchecked
+  internalizeOperationWithCallSiteRewrites from Fir.Wasm.Emit.ResidentRuntime
+
+private theorem mapError_ok {α β γ : Type} {f : α → β} {x : Except α γ} {y : γ}
+    (h : x.mapError f = .ok y) : x = .ok y := by
+  cases x <;> cases h; rfl
+
+private theorem transform_ok {ε : Type} [Repr ε] {label : String}
+    {link : FwModule → Except ε FwModule} {m out : FwModule}
+    (h : transform label link m = .ok out) : link m = .ok out :=
+  mapError_ok h
+
+/-! ## Section 1: Shared import-metadata and target-agreement bridges -/
+
+/-- Any accepted compiled external declaration returning `.scalar .uint8` with
+`Spec.isPanicCore n attr = false` yields `OrdinaryExternalImport hosted l n`. -/
+theorem ordinaryExternalImport_of_uint8 {mod : Spec.Module} {entry : Name}
+    {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact} {before : FwModule}
+    {n : Name} {d : Spec.Decl} {attr : ExternAttrData} {l : Nat}
+    (prog : ProgramFacts mod entry)
+    (compiled : compileBinaryArtifact mod.program entries = .ok art)
+    (warm : WarmImports art hosted before)
+    (found : mod.program.findDecl? n = some d)
+    (ext : d.value = .extern attr)
+    (notPanic : Spec.isPanicCore n attr = false)
+    (hRet : ImpureType.ofExpr? d.type = some (.scalar .uint8)) :
+    OrdinaryExternalImport hosted l n := by
+  have hImp : ∀ s, hosted.symbolic.imports[l]? = some s → s.key = .external n →
+      s.signature.results.size = 1 ∧
+      (∀ ts, s.externalTypes? = some ts → ts.isPanicCore = false) := by
+    intro s hAt hKey
+    have hMem : s ∈ art.source.imports := by
+      rw [← warm.same]; exact Array.mem_of_getElem? hAt
+    obtain ⟨d', attr', found', ext', emitted⟩ :=
+      sourceExternal_of_key prog.accepted compiled hMem hKey
+    have hd : d' = d := Option.some.inj (found'.symm.trans found)
+    subst d'
+    have ha : attr' = attr := by injection ext'.symm.trans ext
+    subst attr'
+    have dName : d.name = n := by
+      simpa [Fir.LeanIR.Program.findDecl?] using Array.find?_some found
+    let types : ExternalTypes := { params := d.params.map (·.type), result := d.type }
+    cases sigRes : types.signature with
+    | error _ => simp [Fir.Wasm.externalImport, types, sigRes] at emitted
+    | ok sig =>
+      let meta_ : ExternalTypes := { types with isPanicCore := Spec.isPanicCore d.name attr }
+      let expected : Fir.Wasm.Import := {
+        key := .external d.name
+        moduleName := "lean.extern"
+        itemName := Fir.Wasm.Symbol.spelling d.name
+        signature := sig
+        externalTypes? := some meta_ }
+      have hEq : expected = s := by
+        simpa [expected, meta_, Fir.Wasm.externalImport, types, sigRes, ext] using emitted
+      have hSigEq : sig = s.signature := congrArg (fun i : Fir.Wasm.Import => i.signature) hEq
+      have hMetaEq : s.externalTypes? = some meta_ :=
+        (congrArg (fun i : Fir.Wasm.Import => i.externalTypes?) hEq).symm
+      have rowSig : (ExternalTypes.mk (d.params.toList.toArray.map (·.type)) d.type
+          (Spec.isPanicCore d.name attr)).signature = .ok s.signature := by
+        have h0 : types.signature = .ok s.signature := sigRes.trans (congrArg Except.ok hSigEq)
+        simpa [ExternalTypes.signature, types, Array.toArray_toList] using h0
+      obtain ⟨_, _, hResKinds⟩ := externalTypes_signature_params_list
+        (ps := d.params.toList) (resExpr := d.type)
+        (isPanic := Spec.isPanicCore d.name attr) (sig := s.signature) rowSig
+      have hResSz : s.signature.results.size = 1 := by
+        have hAbi := Fir.Wasm.abiKind?_eq_impureType_ofExpr? d.type (.scalar .uint8) hRet
+        have hArr : Fir.Wasm.resultKinds d.type = .ok #[.uint8] := by
+          unfold Fir.Wasm.resultKinds
+          rw [hAbi]; rfl
+        have hEqR : s.signature.results = #[.uint8] := (Except.ok.inj (hArr.symm.trans hResKinds)).symm
+        simp [hEqR]
+      refine ⟨hResSz, fun ts hTs => ?_⟩
+      cases Option.some.inj (hTs.symm.trans hMetaEq)
+      simp only [meta_, dName]
+      exact notPanic
+  exact ⟨fun s hAt hKey => (hImp s hAt hKey).1, fun s ts hAt hKey hTs => (hImp s hAt hKey).2 ts hTs⟩
+
+/-- For any non-array-read private name, `typedTarget mod tables (tableHost mod)` agrees with
+`liveTarget mod tables (scalarExternalTarget mod)`. -/
+theorem scalarTarget_agrees_live {mod : Spec.Module} {tables : ClosureTables} {n : Name}
+    (hNotArr : isArrayRead n = false) (io : (mod.metaOf n).publicIO = false) :
+    AgreesAt (liveTarget mod tables (scalarExternalTarget mod))
+      (typedTarget mod tables (tableHost mod)) n := by
+  intro args s w
+  by_cases h : TypedCall mod tables n args s
+  · left
+    obtain ⟨q, hH, am, hEq, wf, _, live, mem, vals⟩ := id h
+    have hL : LiveCall mod tables n args s := ⟨q, hH, am, hEq, wf, live, mem, vals⟩
+    simp only [typedTarget, liveTarget, h, hL, ↓reduceIte, tableHost, hNotArr, Bool.false_eq_true,
+      scalarExternalTarget, withPublicHost, io]
+  · right
+    exact ⟨"no related typed arguments", by simp only [typedTarget, h, ↓reduceIte]⟩
+
+/-- For any non-array-read private name, `typedTarget mod tables (tableHost mod)` agrees with
+`canonicalLiveTarget mod tables (scalarExternalTarget mod)`. -/
+theorem scalarTarget_agrees_canonicalLive {mod : Spec.Module} {tables : ClosureTables} {n : Name}
+    (hNotArr : isArrayRead n = false) (io : (mod.metaOf n).publicIO = false) :
+    AgreesAt (canonicalLiveTarget mod tables (scalarExternalTarget mod))
+      (typedTarget mod tables (tableHost mod)) n := by
+  intro args s w
+  by_cases h : TypedCall mod tables n args s
+  · left
+    obtain ⟨q, hH, am, hEq, wf, _, live, mem, vals⟩ := id h
+    have hC : CanonicalLiveCall mod tables n args s :=
+      ⟨q, hH, am, hEq, wf, live, mem, mem.2.headers, vals⟩
+    simp only [typedTarget, canonicalLiveTarget, h, hC, ↓reduceIte, tableHost, hNotArr,
+      Bool.false_eq_true, scalarExternalTarget, withPublicHost, io]
+  · right
+    exact ⟨"no related typed arguments", by simp only [typedTarget, h, ↓reduceIte]⟩
+
+private theorem host_eq_scalar {m : Spec.Module} {n : Name} (hNotArr : isArrayRead n = false)
+    (io : (m.metaOf n).publicIO = false)
+    (args : Array ConcreteValue) (s : MemoryState) (w : Nat) :
+    tableHost m n args s w = scalarExternalTarget m n args s w := by
+  simp only [tableHost, hNotArr, Bool.false_eq_true, ↓reduceIte, scalarExternalTarget,
+    withPublicHost, io]
+
+private theorem meaning_eq_scalar {q : Spec.Request .bits32} {h : Spec.Heap .bits32} {w : Nat}
+    (hNotArr : isArrayRead q.name = false) :
+    tablePrimitives.meaning q h w = scalarPrimitives.meaning q h w := by
+  simp only [tablePrimitives, Contract.Primitives.select, hNotArr, Bool.false_eq_true, ↓reduceIte]
+
+private theorem scalarPrimitives_world_indep {q : Spec.Request .bits32}
+    {h h1 h2 : Spec.Heap .bits32} {v1 v2 : Spec.Value .bits32} {w1 w2 : Nat}
+    (h1' : scalarPrimitives.meaning q h w1 = .ok v1 h1 w1 none)
+    (h2' : scalarPrimitives.meaning q h w2 = .ok v2 h2 w2 none) : v1 = v2 := by
+  change leafMeaning (fun args => do (← leafTable q.name) args) q h w1 = _ at h1'
+  change leafMeaning (fun args => do (← leafTable q.name) args) q h w2 = _ at h2'
+  unfold leafMeaning at h1' h2'
+  cases hCond : (allLent q.params q.args && q.resultMode == .owned)
+  · simp [hCond] at h1'
+  · simp only [hCond, ↓reduceIte] at h1' h2'
+    cases hBind : (contents h q.args).bind fun args => do (← leafTable q.name) args with
+    | none => rw [hBind] at h1'; cases h1'
+    | some c =>
+      rw [hBind] at h1' h2'
+      cases hOk : (answerable c && (build h c).2.matchesType q.result)
+      · simp [hOk] at h1'
+      · simp only [hOk, ↓reduceIte, Spec.Reply.ok.injEq] at h1' h2'
+        exact h1'.1.symm.trans h2'.1
+
+/-! ## Section 2: `String.{compare, decEq, decidableLT}` definitions, `Served`, and `Installed` -/
+
+/-- The three zero-position `UInt8`-returning `String` comparison externals. -/
+def StringCmpDecl (n : Name) : Prop :=
+  n = ``String.compare ∨ n = ``String.decEq ∨ n = ``String.decidableLT
+
+/-- The resident helper emitted for each `StringCmpDecl`. -/
+def stringCmpHelper (n : Name) : FwFunction :=
+  if n == ``String.compare then ResidentString.stringCompareFunction
+  else if n == ``String.decEq then ResidentString.stringDecEqFunction
+  else ResidentString.stringDecidableLTFunction
+
+/-- Signature-only typing predicate for `String.{compare, decEq, decidableLT}`
+(zero conditions on call arguments). -/
+def StringCmpTyped (m : Spec.Module) (n : Name) : Prop :=
+  StringCmpDecl n ∧
+  ∃ d attr p0 p1,
+    m.program.findDecl? n = some d ∧ d.value = .extern attr ∧
+    Spec.isPanicCore n attr = false ∧
+    d.params = #[p0, p1] ∧ p0.borrow = true ∧ p1.borrow = true ∧
+    ImpureType.ofExpr? d.type = some (.scalar .uint8)
+
+private theorem stringCmp_not_arrayRead {n : Name} (h : StringCmpDecl n) :
+    isArrayRead n = false := by
+  rcases h with rfl | rfl | rfl <;> rfl
+
+private theorem stringCmp_not_flat {n : Name} (h : StringCmpDecl n) :
+    ¬ FirTalos.Binary.ExternalNames.Flat n := by
+  rintro ⟨s, hs⟩
+  rcases h with rfl | rfl | rfl <;> cases hs
+
+private theorem stringCmp_helper_name {n : Name} (h : StringCmpDecl n) :
+    (stringCmpHelper n).name = ResidentString.externalName n := by
+  rcases h with rfl | rfl | rfl <;> rfl
+
+private theorem stringCmp_helper_invariants {n : Name} (h : StringCmpDecl n) :
+    ReadHelperInvariants (stringCmpHelper n) := by
+  rcases h with rfl | rfl | rfl
+  · exact stringCompare_invariants
+  · exact stringDecEq_invariants
+  · exact stringDecidableLT_invariants
+
+private theorem stringCmp_to_stringRead {n : Name} (h : StringCmpDecl n) :
+    StringReadDecl n := by
+  rcases h with rfl | rfl | rfl <;> simp [StringReadDecl]
+
+theorem stringCmp_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry)
+    {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
+    (t : StringCmpTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
+    (live : LiveArgs h q.args) :
+    ∃ (b : UInt8), ∀ w,
+      tablePrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none ∧
+      scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
+  obtain ⟨hDecl, d, attr, p0, p1, found, ext, _, ps, hB0, hB1, hRet⟩ := t
+  obtain ⟨_, d', found', ext', params, result, io, mode, _, _⟩ := wf
+  cases Option.some.inj (found.symm.trans found')
+  have hPriv : q.publicIO = false := by
+    rw [← io]; exact prog.priv q.name d found attr ext
+  have hMode : q.resultMode = .owned := by
+    have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
+    rw [← mode, hM]
+    rcases hDecl with h | h | h <;> (rw [h]; rfl)
+  have hRes : q.result = .scalar .uint8 := Option.some.inj (result.symm.trans hRet)
+  have hNameOr : q.name = ``String.decEq ∨ q.name = ``String.decidableLT ∨ q.name = ``String.compare := by
+    rcases hDecl with h | h | h
+    · exact .inr (.inr h)
+    · exact .inl h
+    · exact .inr (.inl h)
+  obtain ⟨b, hOk0⟩ := stringPair_typed_meaning (w := 0) hNameOr hPriv hMode hRes
+    ⟨p0, p1, params.trans ps, hB0, hB1⟩ typed live
+  refine ⟨b, fun w => ?_⟩
+  have hS : scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
+    obtain ⟨b', hOkW⟩ := stringPair_typed_meaning (w := w) hNameOr hPriv hMode hRes
+      ⟨p0, p1, params.trans ps, hB0, hB1⟩ typed live
+    have hV := scalarPrimitives_world_indep hOk0 hOkW
+    injection hV with hSc
+    injection hSc with hEq
+    subst hEq; exact hOkW
+  exact ⟨by rw [meaning_eq_scalar (stringCmp_not_arrayRead hDecl)]; exact hS, hS⟩
+
+theorem stringCmp_served : Served tablePrimitives tableHost StringCmpTyped where
+  total w prog t wf typed live _ :=
+    let ⟨_, eq⟩ := stringCmp_answers prog t wf typed live
+    ⟨_, _, (eq w).1⟩
+  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+    obtain ⟨b, eq⟩ := stringCmp_answers prog t wf typed live
+    rw [(eq w).1] at ok
+    cases ok
+    refine .inr ⟨lane (.uint8 b), s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel (.uint8 b),
+      Nat.le_refl _, Nat.le_add_right _ _⟩
+    have hIo : (m.metaOf q.name).publicIO = false := by
+      obtain ⟨_, d, attr, _, _, found, ext, _⟩ := t
+      exact prog.priv q.name d found attr ext
+    rw [host_eq_scalar (stringCmp_not_arrayRead t.1) hIo]
+    exact scalar_target prog.priv wf live mem.heap vals (eq w).2
+
+/-- The `Rooted` helper property for `stringCmpHelper n` directly from `Has out.functions (stringReadHelpers n)`. -/
+private theorem stringCmpHelper_rooted_of_has {out : FwModule} {n : Name}
+    (hDecl : StringCmpDecl n) (hHas : Has out.functions (stringReadHelpers n)) :
+    Rooted out.functions (stringCmpHelper n) := by
+  have hMem : ∀ d ∈ stringReadHelpers n, ∃ g ∈ out.functions, g.name = d.name := fun d hd =>
+    let ⟨g, hG, hSame⟩ := hHas d hd; ⟨g, hG, hSame.name⟩
+  have hInv := stringCmp_helper_invariants hDecl
+  have hHere : Has out.functions [stringCmpHelper n] := by
+    intro f hf
+    cases List.mem_singleton.mp hf
+    apply hHas
+    rcases hDecl with rfl | rfl | rfl <;> simp [stringCmpHelper, stringReadHelpers]
+  refine ⟨hHere _ (by simp), hInv.settled, ?_, hInv.helper, hInv.real⟩
+  rcases hDecl with rfl | rfl | rfl
+  · change Calls _ ResidentString.stringCompareFunction.body
+    refine calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_)
+    have hL : declCalls ResidentString.stringCompareFunction.body =
+        [ResidentString.validateName, ResidentString.validateName,
+         ResidentString.byteLengthName, ResidentString.byteLengthName] := rfl
+    rw [hL] at h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl
+    · exact hMem ResidentString.validateFunction (by simp [stringReadHelpers])
+    · exact hMem ResidentString.validateFunction (by simp [stringReadHelpers])
+    · exact hMem ResidentString.byteLengthFunction (by simp [stringReadHelpers])
+    · exact hMem ResidentString.byteLengthFunction (by simp [stringReadHelpers])
+  · change Calls _ ResidentString.stringDecEqFunction.body
+    refine calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_)
+    have hL : declCalls ResidentString.stringDecEqFunction.body =
+        [ResidentString.externalName ``String.compare] := rfl
+    rw [hL] at h; cases List.mem_singleton.mp h
+    exact hMem ResidentString.stringCompareFunction (by simp [stringReadHelpers])
+  · change Calls _ ResidentString.stringDecidableLTFunction.body
+    refine calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_)
+    have hL : declCalls ResidentString.stringDecidableLTFunction.body =
+        [ResidentString.externalName ``String.compare] := rfl
+    rw [hL] at h; cases List.mem_singleton.mp h
+    exact hMem ResidentString.stringCompareFunction (by simp [stringReadHelpers])
+
+/-- Complete `HelperInstalled` for `String.{compare, decEq, decidableLT}` across all
+non-cache, non-tail steps. -/
+def stringCmpInstalled :
+    HelperInstalled (fun t => ∃ n, t = .declaration n ∧ StringCmpDecl n)
+      (fun _ t p fs => ∃ n, t = .declaration n ∧ StringCmpDecl n ∧
+        p = [.call (.declaration (stringCmpHelper n).name)] ∧ fs = [stringCmpHelper n]) where
+  Names := fun _ _ _ => True
+  Real := fun _ _ _ => True
+  names := fun _ => .any
+  real := fun _ => .any
+  start := fun _ _ _ => ⟨trivial, trivial⟩
+  step := by
+    rintro source _ ⟨n, rfl, hDecl⟩ s nc light ss m out _ run
+    have hSD := stringCmp_to_stringRead hDecl
+    have mkSame : Slots n n m.functions out.functions →
+        StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
+          StringCmpDecl k ∧ p = [.call (.declaration (stringCmpHelper k).name)] ∧
+          fs = [stringCmpHelper k]) (.declaration n) m out := fun rows => by
+      refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩
+      obtain ⟨g, there, slot⟩ := rows i f at_
+      exact ⟨g, there, (slot cells).2⟩
+    have mkInst : Has out.functions (stringReadHelpers n) →
+        Slots n (ResidentString.externalName n) m.functions out.functions →
+        StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
+          StringCmpDecl k ∧ p = [.call (.declaration (stringCmpHelper k).name)] ∧
+          fs = [stringCmpHelper k]) (.declaration n) m out := fun hHas rows => by
+      rw [← stringCmp_helper_name hDecl] at rows
+      refine ⟨_, .inr ⟨[stringCmpHelper n], ⟨n, rfl, hDecl, rfl, rfl⟩,
+        by simpa using stringCmpHelper_rooted_of_has hDecl hHas,
+        by simp [Calls, CallsOne]⟩, fun i f at_ cells => ?_⟩
+      obtain ⟨g, there, slot⟩ := rows i f at_
+      exact ⟨g, there, (slot cells).2⟩
+    by_cases hS1 : s = .stringOperations
+    · rcases stringRead_step_installs (.inl hS1) hSD run with hId | ⟨hHas, hSl⟩
+      · exact mkSame hId
+      · exact mkInst hHas hSl
+    · by_cases hS2 : s = .stringOperationsAvailable
+      · rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
+        · exact mkSame hId
+        · exact mkInst hHas hSl
+      · exact mkSame (stringRead_other_step_slots_id nc light hS1 hS2 hSD run)
+  finish := by
+    rintro _ _ _ _ _ _ ⟨_, _, _, _, rfl⟩ _ there
+    exact there _ rfl
+
+/-! ## Section 3: Pre-string import preservation & `compiled_stringCmp_kept_deps` -/
+
+/-- `m` contains an external import for declaration `n`. -/
+def HasExtImport (n : Name) (m : FwModule) : Prop :=
+  ∃ imp ∈ m.imports, imp.key = .external n
+
+private theorem hasExtImport_of_runtime_filter {n : Name} {m : FwModule}
+    (h : HasExtImport n m) (ops : Array RuntimeOp) :
+    ∃ imp ∈ ops.mapIdx Fir.Wasm.runtimeImport ++ m.imports.filter (fun i => i.operation?.isNone),
+      imp.key = .external n := by
+  obtain ⟨imp, hMem, hKey⟩ := h
+  refine ⟨imp, Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, ?_⟩), hKey⟩
+  simp [Fir.Wasm.Import.operation?, hKey]
+
+private theorem hasExtImport_of_decl_filter {n : Name} {m : FwModule}
+    (h : HasExtImport n m) {p : Fir.Wasm.Import → Bool}
+    (hp : ∀ imp, imp.key = .external n → p imp = true) :
+    ∃ imp ∈ m.imports.filter p, imp.key = .external n := by
+  obtain ⟨imp, hMem, hKey⟩ := h
+  exact ⟨imp, Array.mem_filter.mpr ⟨hMem, hp imp hKey⟩, hKey⟩
+
+private theorem hasExtImport_of_contains_filter {n : Name} {m : FwModule}
+    (h : HasExtImport n m) {ds : Array Name} (hNot : ds.contains n = false) :
+    ∃ imp ∈ m.imports.filter (fun import_ =>
+        match import_.declaration? with
+        | some declaration => !ds.contains declaration
+        | none => true),
+      imp.key = .external n :=
+  hasExtImport_of_decl_filter h fun imp hKey => by
+    simp only [Fir.Wasm.Import.declaration?, hKey, hNot, Bool.not_false]
+
+private theorem not_contains_of_filter_subset {n : Name} {base : Array Name}
+    {pred : Name → Bool} (hNot : base.contains n = false) :
+    (base.filter pred).contains n = false := by
+  cases hC : (base.filter pred).contains n with
+  | false => rfl
+  | true =>
+    have hMem := (Array.mem_filter.mp (Array.mem_of_contains_eq_true hC)).1
+    have hIn : base.contains n = true :=
+      Array.contains_iff_exists_mem_beq.mpr ⟨n, hMem, beq_self_eq_true n⟩
+    rw [hIn] at hNot; cases hNot
+
+private theorem runtimeUnchecked_keeps_import {n : Name} {op : RuntimeOp} {nm : Name}
+    {f : FwFunction} {m out : FwModule} (h : HasExtImport n m)
+    (ok : internalizeOperationUnchecked op nm f m = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (internalizeOperationUnchecked op nm f m) := by
+    unfold internalizeOperationUnchecked
+    cases m.memory <;> dsimp only
+    all_goals
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.keep fun _ _ => ?_ | split
+      all_goals exact hasExtImport_of_runtime_filter h _
+  exact hP out ok
+
+private theorem runtimeOpsUnchecked_keeps_import {n : Name} {bs : Array RuntimeBinding}
+    {m out : FwModule} (h : HasExtImport n m)
+    (ok : internalizeOperationsUnchecked bs m = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (internalizeOperationsUnchecked bs m) := by
+    unfold internalizeOperationsUnchecked
+    cases m.memory <;> dsimp only
+    all_goals
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.keep fun _ _ => ?_
+      all_goals first | exact h | exact hasExtImport_of_runtime_filter h _
+  exact hP out ok
+
+private theorem runtimeOp_keeps_import {n : Name} {op : RuntimeOp} {nm : Name}
+    {f : FwFunction} {m out : FwModule} (h : HasExtImport n m)
+    (ok : internalizeOperation op nm f m false = .ok out) : HasExtImport n out := by
+  unfold internalizeOperation validateInput validateOutput at ok
+  simp only [Bool.false_eq_true, ite_false, pure, Except.pure, bind, Except.bind] at ok
+  cases hU : internalizeOperationUnchecked op nm f m with
+  | error _ => rw [hU] at ok; cases ok
+  | ok mid =>
+    rw [hU] at ok; cases ok
+    exact runtimeUnchecked_keeps_import h hU
+
+private theorem runtimeOpWithRewrites_keeps_import {n : Name}
+    {rws : Array ResidentCallSite.Rewrite} {op : RuntimeOp} {nm : Name}
+    {f : FwFunction} {m out : FwModule} (h : HasExtImport n m)
+    (ok : internalizeOperationWithCallSiteRewrites rws op nm f m false = .ok out) :
+    HasExtImport n out := by
+  unfold internalizeOperationWithCallSiteRewrites validateInput validateOutput at ok
+  simp only [Bool.false_eq_true, ite_false, pure, Except.pure, bind, Except.bind] at ok
+  cases hR : (ResidentCallSite.rewriteModuleFunctions rws m).mapError ResidentRuntime.LinkError.callSite with
+  | error _ => rw [hR] at ok; cases ok
+  | ok fns =>
+    rw [hR] at ok
+    dsimp only at ok
+    cases hU : internalizeOperationUnchecked op nm f
+        { m with functions := fns, runtimeOperations := Fir.Wasm.collectRuntimeOps fns } with
+    | error _ => rw [hU] at ok; cases ok
+    | ok mid =>
+      rw [hU] at ok; cases ok
+      let m1 : FwModule := {
+        m with
+        functions := fns
+        runtimeOperations := Fir.Wasm.collectRuntimeOps fns }
+      exact runtimeUnchecked_keeps_import (m := m1) h hU
+
+private theorem internalizeBindings_keeps_import {n : Name} {bs : Array Binding}
+    {m out : FwModule} (h : HasExtImport n m)
+    (ok : internalizeBindings bs m = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (internalizeBindings bs m) := by
+    unfold internalizeBindings
+    post
+    exact hasExtImport_of_runtime_filter h _
+  exact hP out ok
+
+private theorem installCacheAwareRewind_keeps_import {n : Name} {idx : Nat}
+    {m out : FwModule} (h : HasExtImport n m)
+    (ok : installCacheAwareRewind m idx = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (installCacheAwareRewind m idx) := by
+    unfold installCacheAwareRewind
+    post
+    exact h
+  exact hP out ok
+
+private theorem Post.runtimeOpsUnchecked_of {n : Name} {bs : Array RuntimeBinding}
+    {m0 m1 : FwModule} {f : FwModule → Except ResidentRuntime.LinkError FwModule}
+    (h : HasExtImport n m0) (hEq : m1.imports = m0.imports)
+    (next : ∀ m2, HasExtImport n m2 → Post (HasExtImport n) (f m2)) :
+    Post (HasExtImport n) (internalizeOperationsUnchecked bs m1 >>= f) :=
+  Post.bind (HasExtImport n)
+    (fun _ ok => runtimeOpsUnchecked_keeps_import
+      (let ⟨imp, hMem, hKey⟩ := h; ⟨imp, hEq.symm ▸ hMem, hKey⟩) ok) next
+
+private theorem Post.mutBindings {n : Name} {bs : Array Binding} {m : FwModule}
+    {f : FwModule → Except ResidentMutation.LinkError FwModule}
+    (h : HasExtImport n m)
+    (next : ∀ m1, HasExtImport n m1 → Post (HasExtImport n) (f m1)) :
+    Post (HasExtImport n) (internalizeBindings bs m >>= f) :=
+  Post.bind (HasExtImport n) (fun _ ok => internalizeBindings_keeps_import h ok) next
+
+private theorem Post.cacheRewind_of {n : Name} {idx : Nat} {m0 m1 : FwModule}
+    {ops : Array RuntimeOp} {f : FwModule → Except ResidentCache.LinkError FwModule}
+    (h : HasExtImport n m0)
+    (hEq : m1.imports = ops.mapIdx Fir.Wasm.runtimeImport ++ m0.imports.filter (·.operation?.isNone))
+    (next : ∀ m2, HasExtImport n m2 → Post (HasExtImport n) (f m2)) :
+    Post (HasExtImport n) (installCacheAwareRewind m1 idx >>= f) :=
+  Post.bind (HasExtImport n)
+    (fun _ ok => installCacheAwareRewind_keeps_import (by
+      obtain ⟨imp, hMem, hKey⟩ := hasExtImport_of_runtime_filter h ops
+      exact ⟨imp, hEq.symm ▸ hMem, hKey⟩) ok) next
+
+private theorem scalarBox_keeps_import {n : Name} (hNe : n ≠ `UInt32.decEq)
+    {ops : Array RuntimeOp} {m out : FwModule} (h : HasExtImport n m)
+    (ok : ResidentScalarBox.internalizeOperations m ops false = .ok out) :
+    HasExtImport n out := by
+  have hP : Post (HasExtImport n) (ResidentScalarBox.internalizeOperations m ops false) := by
+    unfold ResidentScalarBox.internalizeOperations
+    simp only [Bool.false_eq_true, ite_false]
+    post
+    all_goals
+      obtain ⟨imp, hMem, hKey⟩ := h
+      refine ⟨imp, Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, ?_⟩), hKey⟩
+      simp [Fir.Wasm.Import.operation?, Fir.Wasm.Import.declaration?, hKey, hNe]
+  exact hP out ok
+
+open private installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime in
+private theorem preStringCommon_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+    {s : ResidentLinker.Step} (hMem : s ∈ ResidentLinker.commonSteps.toList)
+    {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
+    HasExtImport n out := by
+  have hNeTag : n ≠ ResidentRuntime.getObjTagNatDeclaration := by
+    rcases hDecl with rfl | rfl | rfl <;> decide
+  have hNeU32 : n ≠ `UInt32.decEq := by
+    rcases hDecl with rfl | rfl | rfl <;> decide
+  simp only [ResidentLinker.commonSteps, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · -- getTag
+    unfold applyStep at ok; dsimp only at ok
+    exact runtimeOpWithRewrites_keeps_import h (transform_ok ok)
+  · -- isShared
+    unfold applyStep at ok; dsimp only at ok
+    exact runtimeOp_keeps_import h (transform_ok ok)
+  · -- getObjTagNatAvailable
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentRuntime.internalizeGetObjTagNat m false) := by
+      unfold ResidentRuntime.internalizeGetObjTagNat validateInput validateOutput
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      · exact h
+      · exact hasExtImport_of_decl_filter h fun imp hKey => by
+          simp [Fir.Wasm.Import.declaration?, hKey, hNeTag]
+    exact hP out ok'
+  · -- readProjections
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentRuntime.internalizeReadProjections m false) := by
+      unfold ResidentRuntime.internalizeReadProjections validateInput validateOutput
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.pureBind ?_
+        | refine Post.runtimeOpsUnchecked_of h rfl fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_
+      exact h1
+    exact hP out ok'
+  · -- allocator
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentAllocator.install m false) := by
+      unfold ResidentAllocator.install
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals exact h
+    exact hP out ok'
+  · -- closureProjections
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hG : ∀ (b : Bool) (g),
+        (if b then installClosureApplicationGlobals m else (m, g)).1.imports = m.imports :=
+      fun b _ => by cases b <;> rfl
+    have hP : Post (HasExtImport n) (ResidentRuntime.internalizeClosureProjections m false) := by
+      unfold ResidentRuntime.internalizeClosureProjections validateInput validateOutput
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.pureBind ?_
+        | refine Post.runtimeOpsUnchecked_of h (hG _ _) fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_
+      exact h1
+    exact hP out ok'
+  · -- closureMatches
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentRuntime.internalizeClosureMatches m false) := by
+      unfold ResidentRuntime.internalizeClosureMatches validateInput validateOutput
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.pureBind ?_
+        | refine Post.runtimeOpsUnchecked_of h rfl fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_
+      · exact h
+      · exact h1
+    exact hP out ok'
+  · -- constructors
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentConstructor.internalizeConstructors m false) := by
+      unfold ResidentConstructor.internalizeConstructors
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      exact hasExtImport_of_runtime_filter h _
+    exact hP out ok'
+  · -- immediateNaturals
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentLiteral.internalizeImmediateNaturals m false) := by
+      unfold ResidentLiteral.internalizeImmediateNaturals internalizeMatching
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      exact hasExtImport_of_runtime_filter h _
+    exact hP out ok'
+  · -- partialApplications
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentClosureAllocation.internalizePartialApplications m false) := by
+      unfold ResidentClosureAllocation.internalizePartialApplications
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      exact hasExtImport_of_runtime_filter h _
+    exact hP out ok'
+  · -- setters
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentMutation.internalizeSetters m false) := by
+      unfold ResidentMutation.internalizeSetters
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.mutBindings h fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_
+      exact h1
+    exact hP out ok'
+  · -- increments
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentReferenceCount.internalizeIncrements m false) := by
+      unfold ResidentReferenceCount.internalizeIncrements
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      exact hasExtImport_of_runtime_filter h _
+    exact hP out ok'
+  · -- releases
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hSpec : HasExtImport n (ResidentRelease.specializeCheckedDecrements m) :=
+      hasExtImport_of_runtime_filter h _
+    have hP : Post (HasExtImport n) (ResidentRelease.internalizeReleases m false) := by
+      unfold ResidentRelease.internalizeReleases
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      exact hasExtImport_of_runtime_filter hSpec _
+    exact hP out ok'
+  · -- tagSetters
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentMutation.internalizeTagSetters m false) := by
+      unfold ResidentMutation.internalizeTagSetters
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.mutBindings h fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_
+      exact h1
+    exact hP out ok'
+  · -- cacheSets
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentCache.internalizeCacheSets m false) := by
+      unfold ResidentCache.internalizeCacheSets
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.pureBind ?_
+        | refine Post.cacheRewind_of h rfl fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_ | split
+      all_goals first | exact h | exact h1 | exact hasExtImport_of_runtime_filter h _
+    exact hP out ok'
+  · -- scalarBoxesAvailable
+    unfold applyStep at ok; dsimp only at ok
+    exact scalarBox_keeps_import hNeU32 h (transform_ok ok)
+
+/-- The 11 family steps in `closedApplicationFamilySteps` strictly before `.stringOperationsAvailable`. -/
+def PreStringFamilyStep (s : ResidentLinker.Step) : Prop :=
+  s = .numericAvailable ∨ s = .bigNumeric ∨ s = .natArithmeticAvailable ∨
+  s = .fixedWidthAvailable ∨ s = .floatAvailable ∨ s = .arraysTrustedAvailable ∨
+  s = .byteArraysTrustedAvailable ∨ s = .natModAvailable ∨ s = .natShiftAvailable ∨
+  s = .platformAvailable ∨ s = .usizeAvailable
+
+private theorem floatRuntimeOne_keeps_import {n : Name} {m out : FwModule} {op : RuntimeOp}
+    (h : HasExtImport n m) (ok : internalizeRuntimeOne m op = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (internalizeRuntimeOne m op) := by
+    unfold internalizeRuntimeOne
+    post
+    exact hasExtImport_of_runtime_filter h _
+  exact hP out ok
+
+private theorem floatRuntime_keeps_import {n : Name} {m out : FwModule}
+    (h : HasExtImport n m) (ok : internalizeRuntime m = .ok out) : HasExtImport n out := by
+  unfold internalizeRuntime at ok
+  rw [← Array.foldlM_toList] at ok
+  have hL : ∀ (xs : List RuntimeOp) (a b : FwModule),
+      HasExtImport n a → xs.foldlM internalizeRuntimeOne a = .ok b → HasExtImport n b := by
+    intro xs
+    induction xs with
+    | nil => intro a b hA hOk; cases hOk; exact hA
+    | cons x tl ih =>
+      intro a b hA hOk
+      simp only [List.foldlM_cons] at hOk
+      obtain ⟨mid, h1, h2⟩ := bind_ok hOk
+      exact ih mid b (floatRuntimeOne_keeps_import hA h1) h2
+  exact hL _ m out h ok
+
+private theorem Post.floatRt {n : Name} {m : FwModule}
+    {f : FwModule → Except ResidentFloat.LinkError FwModule}
+    (h : HasExtImport n m)
+    (next : ∀ m1, HasExtImport n m1 → Post (HasExtImport n) (f m1)) :
+    Post (HasExtImport n) (internalizeRuntime m >>= f) :=
+  Post.bind (HasExtImport n) (fun _ ok => floatRuntime_keeps_import h ok) next
+
+open private internalizeSelected from Fir.Wasm.Emit.ResidentFixedWidth in
+private theorem fixedWidthAvailable_keeps_import {n : Name} (hNot : ResidentFixedWidth.externalDeclarations.contains n = false)
+    {m out : FwModule} (h : HasExtImport n m)
+    (ok : ResidentFixedWidth.internalizeAvailable m false = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (ResidentFixedWidth.internalizeAvailable m false) := by
+    unfold ResidentFixedWidth.internalizeAvailable internalizeSelected
+    simp only [Bool.false_eq_true, ite_false]
+    post
+    all_goals first | exact h | exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
+  exact hP out ok
+
+open private internalizeSelected from Fir.Wasm.Emit.ResidentArray in
+private theorem arraysTrustedAvailable_keeps_import {n : Name}
+    (hNot : ResidentArray.availableExternalDeclarations.contains n = false)
+    {m out : FwModule} (h : HasExtImport n m)
+    (ok : ResidentArray.internalizeAvailableTrusted m false = .ok out) : HasExtImport n out := by
+  have hP : Post (HasExtImport n) (ResidentArray.internalizeAvailableTrusted m false) := by
+    unfold ResidentArray.internalizeAvailableTrusted internalizeSelected
+    simp only [Bool.false_eq_true, ite_false]
+    post
+    all_goals exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
+  exact hP out ok
+
+open private internalizeSelected trustedCalls from Fir.Wasm.Emit.ResidentByteArray in
+private theorem byteArraysTrustedAvailable_keeps_import {n : Name}
+    (hNeU32 : n ≠ `UInt32.decEq) (hNot : ResidentByteArray.externalDeclarations.contains n = false)
+    {m out : FwModule} (h : HasExtImport n m)
+    (ok : ResidentByteArray.internalizeAvailableTrusted m false = .ok out) : HasExtImport n out := by
+  unfold ResidentByteArray.internalizeAvailableTrusted at ok
+  dsimp only at ok
+  split at ok
+  · cases ok; exact h
+  · have hMid : ∃ mid, HasExtImport n mid ∧
+        internalizeSelected mid
+          (ResidentByteArray.externalDeclarations.filter fun d => m.imports.any (·.declaration? == some d))
+          trustedCalls false = .ok out := by
+      split at ok
+      · obtain ⟨mid, hPure, hSel⟩ := bind_ok ok
+        cases hPure; exact ⟨m, h, hSel⟩
+      · obtain ⟨mid, hBox, hSel⟩ := bind_ok ok
+        exact ⟨mid, scalarBox_keeps_import hNeU32 h (mapError_ok hBox), hSel⟩
+    obtain ⟨mid, hM, hSel⟩ := hMid
+    have hP : Post (HasExtImport n) (internalizeSelected mid
+        (ResidentByteArray.externalDeclarations.filter fun d => m.imports.any (·.declaration? == some d))
+        trustedCalls false) := by
+      unfold internalizeSelected
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals exact hasExtImport_of_contains_filter hM (not_contains_of_filter_subset hNot)
+    exact hP out hSel
+
+private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+    {s : ResidentLinker.Step} (hPre : PreStringFamilyStep s)
+    {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
+    HasExtImport n out := by
+  have hNeU32 : n ≠ `UInt32.decEq := by rcases hDecl with rfl | rfl | rfl <;> decide
+  rcases hPre with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · -- numericAvailable
+    have hNot : ResidentNumeric.externalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentNumeric.internalizeAvailable m false) := by
+      unfold ResidentNumeric.internalizeAvailable
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
+    exact hP out ok'
+  · -- bigNumeric
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentBigNumeric.internalize m false) := by
+      unfold ResidentBigNumeric.internalize
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      obtain ⟨imp, hMem, hKey⟩ := h
+      exact ⟨imp, hMem, hKey⟩
+    exact hP out ok'
+  · -- natArithmeticAvailable
+    have hNot : ResidentNatArithmetic.externalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentNatArithmetic.internalizeAvailable m false) := by
+      unfold ResidentNatArithmetic.internalizeAvailable
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals first
+        | (obtain ⟨imp, hMem, hKey⟩ := h; exact ⟨imp, hMem, hKey⟩)
+        | exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
+    exact hP out ok'
+  · -- fixedWidthAvailable
+    have hNot : ResidentFixedWidth.externalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    exact fixedWidthAvailable_keeps_import hNot h (transform_ok ok)
+  · -- floatAvailable
+    have hNot : ResidentFloat.externalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentFloat.internalizeAvailable m false) := by
+      unfold ResidentFloat.internalizeAvailable
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.floatRt h fun _ h1 => ?_
+        | refine Post.keep fun _ _ => ?_
+      all_goals first | exact h | exact hasExtImport_of_contains_filter h1 (not_contains_of_filter_subset hNot)
+    exact hP out ok'
+  · -- arraysTrustedAvailable
+    have hNot : ResidentArray.availableExternalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    exact arraysTrustedAvailable_keeps_import hNot h (transform_ok ok)
+  · -- byteArraysTrustedAvailable
+    have hNot : ResidentByteArray.externalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    exact byteArraysTrustedAvailable_keeps_import hNeU32 hNot h (transform_ok ok)
+  · -- natModAvailable
+    have hNeMod : n ≠ ResidentNatMod.declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentNatMod.internalizeAvailable m false) := by
+      unfold ResidentNatMod.internalizeAvailable ResidentNatMod.internalize
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals first
+        | exact h
+        | (exact hasExtImport_of_decl_filter h fun imp hKey => by
+            simp [Fir.Wasm.Import.declaration?, hKey, hNeMod])
+    exact hP out ok'
+  · -- natShiftAvailable
+    have hNeSr : n ≠ ResidentNatShift.declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    have hNeLog : n ≠ ResidentNatShift.log2Declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentNatShift.internalizeAvailable m false) := by
+      unfold ResidentNatShift.internalizeAvailable
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals first
+        | exact h
+        | (exact hasExtImport_of_decl_filter h fun imp hKey => by
+            simp [Fir.Wasm.Import.declaration?, hKey, hNeSr, hNeLog])
+    exact hP out ok'
+  · -- platformAvailable
+    have hNePlat : n ≠ ResidentPlatform.declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentPlatform.internalizeAvailable m false) := by
+      unfold ResidentPlatform.internalizeAvailable ResidentPlatform.internalize
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals first
+        | exact h
+        | (exact hasExtImport_of_decl_filter h fun imp hKey => by
+            simp [Fir.Wasm.Import.declaration?, hKey, hNePlat])
+    exact hP out ok'
+  · -- usizeAvailable
+    have hNot : ResidentUSize.externalDeclarations.contains n = false := by
+      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+    unfold applyStep at ok; dsimp only at ok
+    have ok' := transform_ok ok
+    have hP : Post (HasExtImport n) (ResidentUSize.internalizeAvailable m false) := by
+      unfold ResidentUSize.internalizeAvailable
+      simp only [Bool.false_eq_true, ite_false]
+      post
+      all_goals exact hasExtImport_of_contains_filter h (not_contains_of_filter_subset hNot)
+    exact hP out ok'
+
+/-- The minimal helper list for `StringCmpDecl` (each helper calls only helpers in this list). -/
+def stringCmpAll (n : Name) : List FwFunction :=
+  if n == ``String.compare then ResidentString.stringCompareFunction :: stringCompareDeps
+  else if n == ``String.decEq then ResidentString.stringDecEqFunction :: stringDecisionDeps
+  else ResidentString.stringDecidableLTFunction :: stringDecisionDeps
+
+private theorem stringCmpAll_sub_stringReadHelpers {n : Name} (hDecl : StringCmpDecl n) :
+    ∀ f ∈ stringCmpAll n, f ∈ stringReadHelpers n := by
+  intro f hf
+  rcases hDecl with rfl | rfl | rfl
+  · change f ∈ ResidentString.stringCompareFunction :: stringCompareDeps at hf
+    simp only [stringCompareDeps, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl <;> simp [stringReadHelpers]
+  · change f ∈ ResidentString.stringDecEqFunction :: stringDecisionDeps at hf
+    simp only [stringDecisionDeps, stringCompareDeps, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl <;> simp [stringReadHelpers]
+  · change f ∈ ResidentString.stringDecidableLTFunction :: stringDecisionDeps at hf
+    simp only [stringDecisionDeps, stringCompareDeps, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl <;> simp [stringReadHelpers]
+
+private theorem stringCmpAll_invariants {n : Name} (hDecl : StringCmpDecl n) :
+    ∀ f ∈ stringCmpAll n, ReadHelperInvariants f := fun f hf =>
+  stringReadHelpers_invariants (stringCmp_to_stringRead hDecl) f
+    (stringCmpAll_sub_stringReadHelpers hDecl f hf)
+
+private theorem mem_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {xs : Array α} {a b : α}
+    (h : a ∈ xs) : a ∈ Fir.Wasm.addUnique xs b := by
+  unfold Fir.Wasm.addUnique
+  split
+  · exact h
+  · exact Array.mem_push_of_mem b h
+
+private theorem mem_addUnique_self {α : Type} [BEq α] [LawfulBEq α] (xs : Array α) (b : α) :
+    b ∈ Fir.Wasm.addUnique xs b := by
+  unfold Fir.Wasm.addUnique
+  split
+  · next hC => exact Array.mem_of_contains_eq_true hC
+  · exact Array.mem_push_self
+
+private theorem mem_if_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {c : Bool} {xs : Array α} {a b : α}
+    (h : a ∈ xs) : a ∈ (if c then Fir.Wasm.addUnique xs b else xs) := by
+  split <;> [exact mem_addUnique_left h; exact h]
+
+open private internalizeSelected from Fir.Wasm.Emit.ResidentString in
+private theorem stringOpAvailable_installs_of_hasExtImport {n : Name} (hDecl : StringCmpDecl n)
+    {m out : FwModule} (hImp : HasExtImport n m)
+    (ok : applyStep false .stringOperationsAvailable m = .ok out) :
+    ∀ d ∈ stringCmpAll n, Rooted out.functions d := by
+  have hInDecl : n ∈ ResidentString.availableExternalDeclarations := by
+    rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+  obtain ⟨imp, hMem, hKey⟩ := hImp
+  obtain ⟨idxImp, hLtImp, hAtImp⟩ := Array.mem_iff_getElem.mp hMem
+  have hAny : m.imports.any (·.declaration? == some n) = true :=
+    Array.any_eq_true.mpr ⟨idxImp, hLtImp, by rw [hAtImp]; simp [Fir.Wasm.Import.declaration?, hKey]⟩
+  set ds := ResidentString.availableExternalDeclarations.filter
+    (fun d => m.imports.any (·.declaration? == some d))
+  have hInDs : n ∈ ds := Array.mem_filter.mpr ⟨hInDecl, hAny⟩
+  have hDsNonEmpty : ds.isEmpty = false := by
+    cases hE : ds.isEmpty with
+    | false => rfl
+    | true =>
+      have hNil : ds = #[] := Array.isEmpty_iff.mp hE
+      rw [hNil] at hInDs
+      exact absurd hInDs (by simp)
+  have hDsContains : ds.contains n = true :=
+    Array.contains_iff_exists_mem_beq.mpr ⟨n, hInDs, beq_self_eq_true n⟩
+  unfold applyStep at ok; dsimp only at ok
+  have ok' := transform_ok ok
+  unfold ResidentString.internalizeAvailable at ok'
+  dsimp only at ok'
+  change (if ds.isEmpty = true then Except.ok m else internalizeSelected m ds false) =
+    .ok out at ok'
+  rw [hDsNonEmpty] at ok'
+  simp only [Bool.false_eq_true, ↓reduceIte] at ok'
+  have hHasInt : ∀ f ∈ ResidentString.internalFunctions, f ∈ out.functions := by
+    have hP : Post (fun o => ∀ f ∈ ResidentString.internalFunctions, f ∈ o.functions)
+        (internalizeSelected m ds false) := by
+      unfold internalizeSelected
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.keep fun _ _ => ?_ | dsimp only
+      all_goals
+        exact fun f hf => Array.mem_append_left _ (Array.mem_append_right _ hf)
+    exact hP out ok'
+  have hHasExt : ∀ f ∈ ResidentString.externalFunctions,
+      (implementationHelperNames ds).contains f.name = true → f ∈ out.functions := by
+    have hP : Post (fun o => ∀ f ∈ ResidentString.externalFunctions,
+        (implementationHelperNames ds).contains f.name = true → f ∈ o.functions)
+        (internalizeSelected m ds false) := by
+      unfold internalizeSelected
+      simp only [Bool.false_eq_true, ite_false]
+      repeat' with_reducible first
+        | refine Post.pure ?_ | refine Post.ite (fun _ => ?_) (fun _ => ?_)
+        | exact Post.throwBind | refine Post.keep fun _ _ => ?_ | dsimp only
+      all_goals
+        intro f hf hC
+        exact Array.mem_append_right _ (Array.mem_filter.mpr ⟨hf, hC⟩)
+    exact hP out ok'
+  have hBase : ∀ f ∈ stringCompareDeps, ∃ g ∈ out.functions, Same f g := by
+    intro f hf
+    simp only [stringCompareDeps, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl <;>
+      exact ⟨_, hHasInt _ (by simp [ResidentString.internalFunctions]), .refl _⟩
+  have hImplMem : ∀ d ∈ ds, ResidentString.externalName d ∈ implementationHelperNames ds := by
+    intro d hd
+    unfold implementationHelperNames
+    dsimp only
+    repeat' apply mem_if_addUnique_left
+    exact Array.mem_map_of_mem hd
+  have hImplCmp : (ds.contains ``String.decEq || ds.contains ``String.decidableLT) = true →
+      ResidentString.externalName ``String.compare ∈ implementationHelperNames ds := by
+    intro hOr
+    unfold implementationHelperNames
+    dsimp only
+    apply mem_if_addUnique_left
+    apply mem_if_addUnique_left
+    apply mem_if_addUnique_left
+    simp only [hOr, ↓reduceIte]
+    exact mem_addUnique_self (α := Name) _ _
+  have hCmpIn : ∃ g ∈ out.functions, Same ResidentString.stringCompareFunction g := by
+    have hC : (implementationHelperNames ds).contains
+        ResidentString.stringCompareFunction.name = true := by
+      rcases hDecl with rfl | rfl | rfl
+      · exact Array.contains_iff_exists_mem_beq.mpr
+          ⟨_, hImplMem _ hInDs, beq_self_eq_true _⟩
+      · exact Array.contains_iff_exists_mem_beq.mpr
+          ⟨_, hImplCmp (by rw [hDsContains]; rfl), beq_self_eq_true _⟩
+      · exact Array.contains_iff_exists_mem_beq.mpr
+          ⟨_, hImplCmp (by rw [hDsContains, Bool.or_true]), beq_self_eq_true _⟩
+    exact ⟨_, hHasExt _ (by simp [ResidentString.externalFunctions]) hC, .refl _⟩
+  have hOwnIn : ∃ g ∈ out.functions, Same (stringCmpHelper n) g := by
+    have hC : (implementationHelperNames ds).contains (stringCmpHelper n).name = true := by
+      rw [stringCmp_helper_name hDecl]
+      exact Array.contains_iff_exists_mem_beq.mpr ⟨_, hImplMem _ hInDs, beq_self_eq_true _⟩
+    have hMemExt : stringCmpHelper n ∈ ResidentString.externalFunctions := by
+      rcases hDecl with rfl | rfl | rfl <;> simp [stringCmpHelper, ResidentString.externalFunctions]
+    exact ⟨_, hHasExt _ hMemExt hC, .refl _⟩
+  have hHasAll : Has out.functions (stringCmpAll n) := by
+    intro f hf
+    rcases hDecl with rfl | rfl | rfl
+    · change f ∈ ResidentString.stringCompareFunction :: stringCompareDeps at hf
+      rcases List.mem_cons.mp hf with rfl | hD
+      · exact hCmpIn
+      · exact hBase f hD
+    · change f ∈ ResidentString.stringDecEqFunction :: stringDecisionDeps at hf
+      rcases List.mem_cons.mp hf with rfl | hD1
+      · exact hOwnIn
+      · rcases List.mem_cons.mp hD1 with rfl | hD
+        · exact hCmpIn
+        · exact hBase f hD
+    · change f ∈ ResidentString.stringDecidableLTFunction :: stringDecisionDeps at hf
+      rcases List.mem_cons.mp hf with rfl | hD1
+      · exact hOwnIn
+      · rcases List.mem_cons.mp hD1 with rfl | hD
+        · exact hCmpIn
+        · exact hBase f hD
+  have hMemOut : ∀ d ∈ stringCmpAll n, ∃ g ∈ out.functions, g.name = d.name := fun d hd =>
+    let ⟨g, hG, hSame⟩ := hHasAll d hd; ⟨g, hG, hSame.name⟩
+  have hRootOf : ∀ (f : FwFunction), f ∈ stringCmpAll n →
+      Calls (fun nm => ∃ g ∈ out.functions, g.name = nm) f.body → Rooted out.functions f := by
+    intro f hf hCalls
+    have hInv := stringCmpAll_invariants hDecl f hf
+    exact ⟨hHasAll f hf, hInv.settled, hCalls, hInv.helper, hInv.real⟩
+  have hInAll : ∀ d ∈ stringCompareDeps, d ∈ stringCmpAll n := by
+    intro d hd
+    simp only [stringCompareDeps, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl <;> rcases hDecl with rfl | rfl | rfl <;>
+      simp [stringCmpAll, stringDecisionDeps, stringCompareDeps]
+  have hCmpInAll : ResidentString.stringCompareFunction ∈ stringCmpAll n := by
+    rcases hDecl with rfl | rfl | rfl <;> simp [stringCmpAll, stringDecisionDeps]
+  have hCmpRoot : Rooted out.functions ResidentString.stringCompareFunction := by
+    refine hRootOf _ hCmpInAll (calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_))
+    have hL : declCalls ResidentString.stringCompareFunction.body =
+        [ResidentString.validateName, ResidentString.validateName,
+         ResidentString.byteLengthName, ResidentString.byteLengthName] := rfl
+    rw [hL] at h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl
+    · exact hMemOut _ (hInAll ResidentString.validateFunction (by simp [stringCompareDeps]))
+    · exact hMemOut _ (hInAll ResidentString.validateFunction (by simp [stringCompareDeps]))
+    · exact hMemOut _ (hInAll ResidentString.byteLengthFunction (by simp [stringCompareDeps]))
+    · exact hMemOut _ (hInAll ResidentString.byteLengthFunction (by simp [stringCompareDeps]))
+  have hDepRoot : ∀ d ∈ stringCompareDeps, Rooted out.functions d := by
+    intro d hd
+    have hIn := hInAll d hd
+    simp only [stringCompareDeps, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl
+    · exact hRootOf _ hIn (calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h))
+    · refine hRootOf _ hIn (calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_))
+      have hL : declCalls ResidentString.validateFunction.body =
+          [ResidentString.expectedAllocationName] := rfl
+      rw [hL] at h; cases List.mem_singleton.mp h
+      exact hMemOut _ (hInAll ResidentString.expectedAllocationFunction (by simp [stringCompareDeps]))
+    · exact hRootOf _ hIn (calls_of_declCalls _ (by decide +kernel) (fun _ h => by cases h))
+  intro d hd
+  rcases hDecl with rfl | rfl | rfl
+  · change d ∈ ResidentString.stringCompareFunction :: stringCompareDeps at hd
+    rcases List.mem_cons.mp hd with rfl | hD
+    · exact hCmpRoot
+    · exact hDepRoot d hD
+  · change d ∈ ResidentString.stringDecEqFunction :: stringDecisionDeps at hd
+    rcases List.mem_cons.mp hd with rfl | hD1
+    · refine hRootOf _ (by simp [stringCmpAll]) (calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_))
+      have hL : declCalls ResidentString.stringDecEqFunction.body =
+          [ResidentString.externalName ``String.compare] := rfl
+      rw [hL] at h; cases List.mem_singleton.mp h
+      exact hMemOut _ hCmpInAll
+    · rcases List.mem_cons.mp hD1 with rfl | hD
+      · exact hCmpRoot
+      · exact hDepRoot d hD
+  · change d ∈ ResidentString.stringDecidableLTFunction :: stringDecisionDeps at hd
+    rcases List.mem_cons.mp hd with rfl | hD1
+    · refine hRootOf _ (by simp [stringCmpAll]) (calls_of_declCalls _ (by decide +kernel) (fun nm h => ?_))
+      have hL : declCalls ResidentString.stringDecidableLTFunction.body =
+          [ResidentString.externalName ``String.compare] := rfl
+      rw [hL] at h; cases List.mem_singleton.mp h
+      exact hMemOut _ hCmpInAll
+    · rcases List.mem_cons.mp hD1 with rfl | hD
+      · exact hCmpRoot
+      · exact hDepRoot d hD
+
+private theorem installPanic_keeps_import {n : Name} (hNe : n ≠ ResidentPanicReport.panicFunction.name)
+    {m out : FwModule} (h : HasExtImport n m) (ok : installPanic m = .ok out) :
+    HasExtImport n out := by
+  have hP : Post (HasExtImport n) (installPanic m) := by
+    unfold installPanic
+    post
+    all_goals first
+      | exact h
+      | (obtain ⟨imp, hMem, hKey⟩ := h
+         refine ⟨imp, Array.mem_append_right _ (Array.mem_filter.mpr ⟨hMem, ?_⟩), hKey⟩
+         simp [Fir.Wasm.Import.operation?, Fir.Wasm.Import.declaration?, hKey, hNe])
+  exact hP out ok
+
+open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
+/-- `installFunctions` preserves external imports. -/
+private theorem installFunctions_keeps_import {n : Name} (hNe : n ≠ ResidentPanicReport.panicFunction.name)
+    {cfg : ResidentPanicReport.Config} {m p : FwModule} {d : ResidentPanicReport.Descriptor}
+    (h : HasExtImport n m) (ok : ResidentPanicReport.installFunctions cfg m = .ok (p, d)) :
+    HasExtImport n p := by
+  unfold ResidentPanicReport.installFunctions at ok
+  obtain ⟨_, _, ok⟩ := bind_ok ok
+  split at ok
+  · dsimp only at ok
+    obtain ⟨_, _, ok⟩ := bind_ok ok
+    obtain ⟨desc, _, ok⟩ := bind_ok ok
+    obtain ⟨m1, hPan, ok⟩ := bind_ok ok
+    obtain ⟨res, hVal, ok⟩ := bind_ok ok
+    cases ok
+    have h1 := installPanic_keeps_import hNe h hPan
+    have hEq := validateOutput_preservesImports _ p hVal
+    obtain ⟨imp, hMem, hKey⟩ := h1
+    exact ⟨imp, by rw [hEq]; exact hMem, hKey⟩
+  · simp [throw, Except.bind, bind] at ok
+
+private theorem routeOne_preserves_imports (m : FwModule) (nm : Name) :
+    ∀ out, routeOne m nm = .ok out → out.imports = m.imports := by
+  intro out ok
+  unfold routeOne at ok
+  peel ok
+  all_goals (cases ok; rfl)
+
+private theorem route_preserves_imports {m out : FwModule} {exports : Array Name}
+    (ok : CachedExport.route m exports = .ok out) : out.imports = m.imports := by
+  unfold CachedExport.route at ok
+  rw [← Array.foldlM_toList] at ok
+  have hList : ∀ (xs : List Name) (a b : FwModule),
+      xs.foldlM routeOne a = .ok b → b.imports = a.imports := by
+    intro xs
+    induction xs with
+    | nil => intro a b h; cases h; rfl
+    | cons x tl ih =>
+      intro a b h
+      simp only [List.foldlM_cons] at h
+      obtain ⟨mid, h1, h2⟩ := bind_ok h
+      exact (ih mid b h2).trans (routeOne_preserves_imports a x mid h1)
+  exact hList exports.toList m out ok
+
+/-- `Linker.Front` preserves external imports. -/
+private theorem front_keeps_import {n : Name} {policy : ResidentLinker.Policy} {p s : FwModule}
+    (h : HasExtImport n p) (front : Linker.Front policy p s) : HasExtImport n s := by
+  obtain ⟨routed, hRoute, hTails, _⟩ := front
+  have hR : routed.imports = p.imports := by
+    cases hPE : policy.publicExports with
+    | none => rw [hPE] at hRoute; exact hRoute ▸ rfl
+    | some exports =>
+      rw [hPE] at hRoute
+      exact route_preserves_imports hRoute
+  have hImpRouted : HasExtImport n routed := by
+    obtain ⟨imp, hMem, hKey⟩ := h
+    exact ⟨imp, by rw [hR]; exact hMem, hKey⟩
+  have hImpMid : HasExtImport n (if policy.steps.contains .releases then
+      ResidentRelease.specializeCheckedDecrements (Linker.typed policy routed)
+      else Linker.typed policy routed) := by
+    split
+    · exact hasExtImport_of_runtime_filter hImpRouted _
+    · exact hImpRouted
+  have hTailEq : s.imports = (if policy.steps.contains .releases then
+      ResidentRelease.specializeCheckedDecrements (Linker.typed policy routed)
+      else Linker.typed policy routed).imports := by
+    rcases ResidentLinker.sourceTailCalls_ok hTails with rfl | rfl <;> rfl
+  obtain ⟨imp, hMem, hKey⟩ := hImpMid
+  exact ⟨imp, by rw [hTailEq]; exact hMem, hKey⟩
+
+/-- Pre-string steps in `closedApplicationAvailablePolicy`: either in `commonSteps` or one of the
+11 pre-string family steps. -/
+def PreStringStep (s : ResidentLinker.Step) : Prop :=
+  s ∈ ResidentLinker.commonSteps.toList ∨ PreStringFamilyStep s
+
+private theorem preStringStep_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+    {s : ResidentLinker.Step} (hPre : PreStringStep s)
+    {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
+    HasExtImport n out :=
+  hPre.elim (fun hC => preStringCommon_keeps_import hDecl hC h ok)
+    (fun hF => preStringFamily_keeps_import hDecl hF h ok)
+
+private theorem plan_probed_helper_local {xs : Array ResidentLinker.Step}
+    {m out p : FwModule} {plan : RewritePlan}
+    (r : PlanResult xs m out p plan)
+    (light : ∀ s ∈ xs, isTailCallStep s = false)
+    {nm : Name} (helper : isHelper nm = true)
+    (hIn : ∃ g ∈ p.functions, g.name = nm) :
+    ∃ g ∈ out.functions, g.name = nm := by
+  have names : Names m.functions out.functions := by
+    obtain ⟨fs, mapped, eq⟩ := r.functions
+    intro f mem
+    obtain ⟨g, at_, one⟩ := mapM_image mapped f mem
+    exact ⟨g, by rw [eq]; exact Array.mem_append_left _ at_,
+      (Linker.rewriteFunctionBatch_keeps (plan_stays r mem) one).name⟩
+  have track := steps_track (W := fun _ => False) xs.toList
+    (fun s mem => ⟨light s (by simpa using mem), fun _ h => h.elim⟩) (probeModule m) p r.steps
+  obtain ⟨g, mem, name⟩ := hIn
+  obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp mem
+  obtain ⟨fs, _, eq⟩ := r.functions
+  rcases Nat.lt_trichotomy i m.functions.size with small | rfl | big
+  · obtain ⟨g', there, link⟩ := track i { m.functions[i] with body := [] } (by
+      simp only [probeModule]; rw [Array.getElem?_push_lt (by simpa using small)]; simp)
+    rw [Array.getElem?_eq_getElem lt] at there
+    cases there
+    obtain ⟨k, mem, same⟩ := names _ (Array.getElem_mem small)
+    exact ⟨k, mem, same.trans (link.name.symm.trans name)⟩
+  · have := r.probe
+    rw [getElem!_pos p.functions _ lt, name] at this
+    rw [this] at helper
+    exact absurd helper (by decide +kernel)
+  · refine ⟨_, ?_, name⟩
+    rw [eq]
+    refine Array.mem_append_right _ (Array.mem_iff_getElem.mpr
+      ⟨i - (m.functions.size + 1), by simp; omega, ?_⟩)
+    rw [Array.getElem_extract]
+    congr 1; omega
+
+private theorem plan_rooted_of_probe_local {xs : Array ResidentLinker.Step}
+    {m out p : FwModule} {plan : RewritePlan}
+    (r : PlanResult xs m out p plan)
+    (light : ∀ s ∈ xs, isTailCallStep s = false)
+    {f : FwFunction} (root : Rooted p.functions f) :
+    Rooted out.functions f := by
+  refine ⟨?_, root.settled, ?_, root.helper, root.real⟩
+  · exact plan_new r (fs := [f])
+      (fun k mem => by rw [List.mem_singleton.mp mem]; exact root.here)
+      (fun k mem => by rw [List.mem_singleton.mp mem]; exact ⟨root.real, root.helper⟩)
+      f (by simp)
+  · have hCalls : Calls (fun nm => isHelper nm = true ∧ ∃ g ∈ p.functions, g.name = nm) f.body :=
+      Calls.and f.body root.settled.calls root.calls
+    exact hCalls.imp (fun nm ⟨hH, hIn⟩ => plan_probed_helper_local r light hH hIn) _
+
+/-- `PlanResult` preserves `Rooted` helpers already in `m`. -/
+private theorem plan_keeps_rooted {xs : Array ResidentLinker.Step}
+    {m out p : FwModule} {plan : RewritePlan}
+    (r : PlanResult xs m out p plan)
+    (light : ∀ s ∈ xs, isTailCallStep s = false)
+    {f : FwFunction} (root : Rooted m.functions f) :
+    Rooted out.functions f := by
+  have st := plan_stage_of (I := fun _ _ => True) (G := fun _ _ _ => False) (D := fun _ => False)
+    PlanInvariant.any [] (fun s mem => ⟨light s mem, fun _ h => h.elim⟩) trivial r 0
+  exact st.roots f root
+
+/-- Across a straight-line `applySteps` sequence where `.stringOperationsAvailable` occurs once
+and every step before it is a `PreStringStep`, `HasExtImport n` either survives (if
+`.stringOperationsAvailable` has not run yet) or yields `∀ d ∈ stringCmpAll n, Rooted out.functions d`. -/
+private theorem steps_stringCmp_progress {n : Name} (hDecl : StringCmpDecl n)
+    (steps : List ResidentLinker.Step)
+    (light : ∀ s ∈ steps, isTailCallStep s = false) :
+    ∀ {m out : FwModule},
+      applySteps false steps m = .ok out →
+      ((∀ s ∈ steps, PreStringStep s) → HasExtImport n m → HasExtImport n out) ∧
+      (∀ pre post, steps = pre ++ .stringOperationsAvailable :: post →
+        (∀ s ∈ pre, PreStringStep s) → HasExtImport n m →
+        ∀ d ∈ stringCmpAll n, Rooted out.functions d) := by
+  induction steps with
+  | nil =>
+    intro m out ok
+    rw [applySteps] at ok; cases ok
+    refine ⟨fun _ h => h, fun pre post hEq _ _ => ?_⟩
+    cases pre <;> simp at hEq
+  | cons s xs ih =>
+    intro m out ok
+    rw [applySteps] at ok
+    obtain ⟨a, first, rest⟩ := bind_ok ok
+    have lightRest : ∀ t ∈ xs, isTailCallStep t = false := fun t ht => light t (List.mem_cons_of_mem s ht)
+    obtain ⟨ihKeep, ihInst⟩ := ih lightRest rest
+    refine ⟨fun hAll hM => ihKeep (fun t ht => hAll t (List.mem_cons_of_mem s ht))
+        (preStringStep_keeps_import hDecl (hAll s (by simp)) hM first), ?_⟩
+    intro pre post hEq hPre hM
+    cases pre with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at hEq
+      obtain ⟨rfl, rfl⟩ := hEq
+      have hRootA := stringOpAvailable_installs_of_hasExtImport hDecl hM first
+      have track := steps_track (W := fun _ => False) xs
+        (fun t mem => ⟨lightRest t mem, fun _ h => h.elim⟩) a out rest
+      exact fun d hd => (hRootA d hd).next track.stay track.names
+    | cons p0 pre' =>
+      simp only [List.cons_append, List.cons.injEq] at hEq
+      obtain ⟨rfl, rfl⟩ := hEq
+      have hA := preStringStep_keeps_import hDecl (hPre s (by simp)) hM first
+      exact ihInst pre' post rfl (fun t ht => hPre t (List.mem_cons_of_mem s ht)) hA
+
+private theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+    {xs : Array ResidentLinker.Step} {m out : FwModule}
+    (light : ∀ s ∈ xs, isTailCallStep s = false)
+    (hPre : ∀ s ∈ xs, PreStringStep s)
+    (hImp : HasExtImport n m)
+    (ok : applyPersistentPlan xs m = .ok out) : HasExtImport n out := by
+  unfold applyPersistentPlan at ok
+  split at ok
+  · cases ok; exact hImp
+  · split at ok
+    · simp [throw, Except.bind, bind] at ok
+    · dsimp only at ok
+      obtain ⟨planned, okSteps, ok⟩ := bind_ok ok
+      have hPlanned := (steps_stringCmp_progress hDecl xs.toList
+        (fun s hs => light s (by simpa using hs)) okSteps).1
+        (fun s hs => hPre s (by simpa using hs)) hImp
+      refine (show Post (HasExtImport n) _ from ?_) out ok
+      post
+      exact hasExtImport_of_runtime_filter hPlanned _
+
+/-- Across `applyStepsPlanned`, if `.stringOperationsAvailable` occurs in `pending ++ steps`
+preceded only by `PreStringStep`s, then `HasExtImport n m` yields `∀ d ∈ stringCmpAll n, Rooted out.functions d`. -/
+private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k : Nat)
+    (steps : List ResidentLinker.Step) :
+    ∀ (pending : Array ResidentLinker.Step) {m out : FwModule},
+      (∀ s ∈ pending, isTailCallStep s = false) →
+      applyStepsPlanned k steps pending m = .ok out →
+      (∀ pre post, pending.toList ++ steps = pre ++ .stringOperationsAvailable :: post →
+        (∀ s ∈ pre, PreStringStep s) → HasExtImport n m →
+        ∀ d ∈ stringCmpAll n, Rooted out.functions d) ∧
+      ((∀ d ∈ stringCmpAll n, Rooted m.functions d) →
+        ∀ d ∈ stringCmpAll n, Rooted out.functions d) := by
+  have batchRoot : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule},
+      (∀ s ∈ xs, isTailCallStep s = false) → applyPersistentPlan xs a = .ok b →
+      (∀ d ∈ stringCmpAll n, Rooted a.functions d) → ∀ d ∈ stringCmpAll n, Rooted b.functions d := by
+    intro xs a b light ok hR d hd
+    rcases persistentPlan xs a b ok with ⟨_, rfl⟩ | ⟨p, plan, r⟩
+    · exact hR d hd
+    · exact plan_keeps_rooted r light (hR d hd)
+  have batchInstall : ∀ {xs : Array ResidentLinker.Step} {a b : FwModule} {pre post},
+      (∀ s ∈ xs, isTailCallStep s = false) →
+      xs.toList = pre ++ .stringOperationsAvailable :: post →
+      (∀ s ∈ pre, PreStringStep s) →
+      applyPersistentPlan xs a = .ok b → HasExtImport n a →
+      ∀ d ∈ stringCmpAll n, Rooted b.functions d := by
+    intro xs a b pre post light hEq hPre ok hImp d hd
+    rcases persistentPlan xs a b ok with ⟨hE, rfl⟩ | ⟨p, plan, r⟩
+    · have hNil : xs.toList = [] := by simp [Array.isEmpty_iff.mp hE]
+      rw [hNil] at hEq
+      cases pre
+      · cases hEq
+      · cases hEq
+    · have hRootP := (steps_stringCmp_progress hDecl xs.toList
+        (fun s hs => light s (by simpa using hs)) r.steps).2
+        pre post hEq hPre hImp d hd
+      exact plan_rooted_of_probe_local r light hRootP
+  have splitList : ∀ {α : Type} {a b pre post : List α} {x : α},
+      a ++ b = pre ++ x :: post →
+      (∃ pre1 post1, a = pre1 ++ x :: post1 ∧ pre = pre1) ∨
+      (∃ pre2, pre = a ++ pre2 ∧ b = pre2 ++ x :: post) := by
+    intro α a
+    induction a with
+    | nil =>
+      intro b pre post x hEq
+      exact .inr ⟨pre, rfl, by simpa using hEq⟩
+    | cons hd tl ih =>
+      intro b pre post x hEq
+      cases pre with
+      | nil =>
+        simp only [List.cons_append, List.nil_append, List.cons.injEq] at hEq
+        obtain ⟨rfl, _⟩ := hEq
+        exact .inl ⟨[], tl, rfl, rfl⟩
+      | cons p0 pre' =>
+        simp only [List.cons_append, List.cons.injEq] at hEq
+        obtain ⟨rfl, hTail⟩ := hEq
+        rcases ih hTail with ⟨pre1, post1, hA, hP⟩ | ⟨pre2, hP, hB⟩
+        · exact .inl ⟨hd :: pre1, post1, by simp [hA], by simp [hP]⟩
+        · exact .inr ⟨pre2, by simp [hP], hB⟩
+  induction steps with
+  | nil =>
+    intro pending m out light ok
+    rw [applyStepsPlanned] at ok
+    refine ⟨fun pre post hEq hPre hImp => ?_, fun hR => batchRoot light ok hR⟩
+    rw [List.append_nil] at hEq
+    exact batchInstall light hEq hPre ok hImp
+  | cons s xs ih =>
+    intro pending m out light ok
+    rw [applyStepsPlanned] at ok
+    split at ok
+    · next hTail =>
+      obtain ⟨a, first, run⟩ := bind_ok ok
+      obtain ⟨ihInst, ihKeep⟩ := ih #[] (by simp) run
+      have hTailKeep : ∀ d ∈ stringCmpAll n, Rooted a.functions d →
+          Rooted (helperTailCalls k a).functions d := fun d _ hR =>
+        (tails_stage (G := fun _ _ _ => False) (D := fun _ => False) k a).roots d hR
+      refine ⟨fun pre post hEq hPre hImp => ?_,
+        fun hR => ihKeep (fun d hd => hTailKeep d hd (batchRoot light first hR d hd))⟩
+      rcases splitList hEq with ⟨pre1, post1, hPend, rfl⟩ | ⟨pre2, rfl, hTailEq⟩
+      · exact ihKeep (fun d hd => hTailKeep d hd (batchInstall light hPend hPre first hImp d hd))
+      · cases pre2 with
+        | nil =>
+          simp only [List.nil_append, List.cons.injEq] at hTailEq
+          obtain ⟨rfl, _⟩ := hTailEq
+          simp [isTailCallStep] at hTail
+        | cons s0 pre2' =>
+          simp only [List.cons_append, List.cons.injEq] at hTailEq
+          obtain ⟨rfl, hXs⟩ := hTailEq
+          have hPrePend : ∀ t ∈ pending, PreStringStep t := fun t ht =>
+            hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
+          have hImpA := applyPersistentPlan_keeps_import hDecl light hPrePend hImp first
+          have hImpTail : HasExtImport n (helperTailCalls k a) := hImpA
+          exact ihInst pre2' post (by simpa using hXs)
+            (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem s ht))) hImpTail
+    next plain =>
+    split at ok
+    · next materialized =>
+      obtain ⟨a, first, more⟩ := bind_ok ok
+      obtain ⟨b, second, run⟩ := bind_ok more
+      have hCache : s = .cacheSets := by
+        cases s <;> first | rfl |
+          (simp only [requiresMaterializedBodies, Bool.false_eq_true] at materialized; done) |
+          (simp only [isTailCallStep, not_true_eq_false] at plain)
+      subst hCache
+      obtain ⟨ihInst, ihKeep⟩ := ih #[] (by simp) run
+      have hCacheKeep : ∀ d ∈ stringCmpAll n, Rooted a.functions d → Rooted b.functions d := by
+        obtain ⟨_, st, _, _⟩ := cache_stage_marked (G := fun _ _ _ => False) (D := fun _ => False)
+          (fun _ h => h.elim) second k
+        exact fun d _ hR => st.roots d hR
+      refine ⟨fun pre post hEq hPre hImp => ?_,
+        fun hR => ihKeep (fun d hd => hCacheKeep d hd (batchRoot light first hR d hd))⟩
+      rcases splitList hEq with ⟨pre1, post1, hPend, rfl⟩ | ⟨pre2, rfl, hTailEq⟩
+      · exact ihKeep (fun d hd => hCacheKeep d hd (batchInstall light hPend hPre first hImp d hd))
+      · cases pre2 with
+        | nil =>
+          simp only [List.nil_append, List.cons.injEq] at hTailEq
+          cases hTailEq.1
+        | cons s0 pre2' =>
+          simp only [List.cons_append, List.cons.injEq] at hTailEq
+          obtain ⟨rfl, hXs⟩ := hTailEq
+          have hPrePend : ∀ t ∈ pending, PreStringStep t := fun t ht =>
+            hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
+          have hImpA := applyPersistentPlan_keeps_import hDecl light hPrePend hImp first
+          have hImpB := preStringCommon_keeps_import hDecl (by simp [ResidentLinker.commonSteps]) hImpA second
+          exact ihInst pre2' post (by simpa using hXs)
+            (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem .cacheSets ht))) hImpB
+    · rename_i notMat
+      have hPush : (pending.push s).toList ++ xs = pending.toList ++ s :: xs := by
+        simp [List.append_assoc]
+      have lightPush : ∀ t ∈ pending.push s, isTailCallStep t = false := by
+        intro t ht
+        rcases Array.mem_push.mp ht with ht | rfl
+        · exact light t ht
+        · simpa using plain
+      obtain ⟨ihInst, ihKeep⟩ := ih (pending.push s) lightPush ok
+      exact ⟨fun pre post hEq hPre hImp => ihInst pre post (hPush.trans hEq) hPre hImp, ihKeep⟩
+
+/-- **Compiled dependency shipping for `String.{compare, decEq, decidableLT}`:**
+whenever `compileBinaryArtifact` succeeds on a module with an external import for
+`nm ∈ {String.compare, String.decEq, String.decidableLT}`, every helper in `stringCmpAll nm`
+(hence `stringCompareDeps` / `stringDecisionDeps`) is shipped intact (`Kept`) in `art.linked.functions`. -/
+theorem compiled_stringCmp_kept_deps {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {l : Nat} {row : Fir.Wasm.Import} {nm : Name}
+    (compiled : compileBinaryArtifact program entries = .ok art)
+    (srcAt : art.source.imports[l]? = some row)
+    (key : row.key = .external nm)
+    (hDecl : StringCmpDecl nm) :
+    Kept art.linked.functions (stringCmpAll nm) := by
+  have hImpPrep : HasExtImport nm (prepare art.source) := by
+    have hIdx := compiled_prepared_external_import_index compiled srcAt key
+    unfold FirTalos.findImportTarget? at hIdx
+    obtain ⟨hLt, hAt, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp hIdx
+    have hDeclEq : (prepare art.source).imports[l].declaration? = some nm := eq_of_beq hAt
+    have hKeyEq : (prepare art.source).imports[l].key = .external nm := by
+      cases hK : (prepare art.source).imports[l].key <;>
+        simp [Fir.Wasm.Import.declaration?, hK] at hDeclEq
+      rw [hDeclEq]
+    exact ⟨(prepare art.source).imports[l], Array.getElem_mem hLt, hKeyEq⟩
+  obtain ⟨d, link⟩ := FirTalos.Linker.compiled_link compiled
+  unfold ResidentPanicReport.link at link
+  obtain ⟨⟨p, d'⟩, hInst, link⟩ := bind_ok link
+  dsimp only at link
+  obtain ⟨lMod, hLink, link⟩ := bind_ok link
+  obtain ⟨rMod, hRes, link⟩ := bind_ok link
+  cases link
+  have hLink' : ResidentLinker.linkModule { ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName) with
+      publicExports := (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+        (entries.map Fir.Wasm.Symbol.binaryName)).publicExports.map (·.push ResidentPanicReport.resetName) } p = .ok lMod := by
+    revert hLink
+    cases ResidentLinker.linkModule _ p with
+    | error => intro h; cases h
+    | ok => intro h; cases h; rfl
+  obtain ⟨s, x, hFront, hSteps, hEnding⟩ := linkModule_runs rfl hLink'
+  have hNePanic : nm ≠ ResidentPanicReport.panicFunction.name := by
+    rcases hDecl with rfl | rfl | rfl <;> decide
+  have hImpS : HasExtImport nm s :=
+    front_keeps_import (installFunctions_keeps_import hNePanic hImpPrep hInst) hFront
+  have hSplit : (ResidentLinker.closedApplicationAvailablePolicy (prepare art.source)
+      (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
+      ((ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+        [.numericAvailable, .bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
+         .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
+         .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable]) ++
+      .stringOperationsAvailable ::
+      [.hashAvailable, .nameAvailable, .stringLiterals, .fallbacksAvailable,
+       .directSelfTailCallsAvailable] := by
+    simp [ResidentLinker.closedApplicationAvailablePolicy, ResidentLinker.closedApplicationFamilySteps,
+      Array.toList_append, List.append_assoc]
+  have hPreAll : ∀ st ∈ (ResidentLinker.availableCommonSteps (prepare art.source)).toList ++
+      [.numericAvailable, .bigNumeric, .natArithmeticAvailable, .fixedWidthAvailable,
+       .floatAvailable, .arraysTrustedAvailable, .byteArraysTrustedAvailable,
+       .natModAvailable, .natShiftAvailable, .platformAvailable, .usizeAvailable],
+      PreStringStep st := by
+    intro st hst
+    rcases List.mem_append.mp hst with hC | hF
+    · left
+      unfold ResidentLinker.availableCommonSteps at hC
+      exact Array.mem_toList_iff.mpr (Array.mem_filter.mp (Array.mem_toList_iff.mp hC)).1
+    · right
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hF
+      rcases hF with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        simp [PreStringFamilyStep]
+  have hRootX : ∀ u ∈ stringCmpAll nm, Rooted x.functions u :=
+    (planned_stringCmp_rooted hDecl s.functions.size _ #[] (by simp) hSteps).1 _ _
+      (by simpa using hSplit) hPreAll hImpS
+  obtain ⟨ρ, moves, _⟩ := FirTalos.Linker.last_places hEnding
+  intro u hu there
+  have hInv := stringCmpAll_invariants hDecl u hu
+  obtain ⟨g, memG, sameG⟩ := (hRootX u hu).here
+  have back : ∃ h ∈ lMod.functions, h.name = u.name := by
+    obtain ⟨g1, mem1, eq1⟩ := there
+    obtain ⟨h1, memH1, eqH1⟩ := reserveRange_names hRes mem1
+    rcases installBounds_names memH1 with bad | ⟨k1, memK1, eqK1⟩
+    · exact absurd ((eq1.symm.trans eqH1.symm).trans bad) hInv.free.2.1
+    · exact ⟨k1, memK1, eqK1.trans (eqH1.trans eq1)⟩
+  obtain ⟨h1, memH1, eqH1⟩ := back
+  have atL := moves g memG ⟨h1, memH1, eqH1.trans sameG.name.symm⟩
+  have atOut := reserveRange_keeps hRes
+    (installBounds_keeps _ _ atL (by show Linker.Free g.name; rw [sameG.name]; exact hInv.free))
+    (by show g.name ≠ ResidentAllocator.rewindName; rw [sameG.name]; exact hInv.free.1)
+  exact ⟨_, atOut, sameG.name, sameG.params, sameG.results, sameG.locals,
+    by dsimp only; rw [sameG.body, hInv.still ρ]⟩
+
+/-! ## Section 4: Complete `stringCmpEntry` and unified `all` entry -/
+
+/-- **Complete `HelperEntry` for `String.compare`, `String.decEq`, and `String.decidableLT`**
+with zero argument conditions in `covers`. -/
+noncomputable def stringCmpEntry : HelperEntry tablePrimitives tableHost where
+  covers m t := ∃ n, t = .declaration n ∧ StringCmpTyped m n
+  owns t := ∃ n, t = .declaration n ∧ StringCmpDecl n
+  owned := fun ⟨n, eq, t⟩ => ⟨n, eq, t.1⟩
+  make _ t p fs := ∃ n, t = .declaration n ∧ StringCmpDecl n ∧
+    p = [.call (.declaration (stringCmpHelper n).name)] ∧ fs = [stringCmpHelper n]
+  scratch _ := []
+  names := by rintro _ _ ⟨_, eq, t⟩; cases eq; exact stringCmp_not_flat t.1
+  ordinary := by
+    rintro m n d attr ⟨_, eq, _, d', attr', _, _, found', ext', notPanic, _⟩ found ext
+    cases eq
+    cases Option.some.inj (found'.symm.trans found)
+    cases (by injection ext'.symm.trans ext : attr' = attr)
+    exact notPanic
+  free := by
+    rintro _ _ _ _ ⟨n, _, hDecl, _, rfl⟩ g mem
+    cases List.mem_singleton.mp mem
+    exact (stringCmp_helper_invariants hDecl).free
+  falls := by
+    rintro _ _ _ _ ⟨_, _, _, rfl, _⟩
+    simp [Linker.Falls, Linker.flows, Linker.flowsOne]
+  served := {
+    total := by rintro _ _ _ _ _ _ _ w prog ⟨_, eq, t⟩; cases eq; exact stringCmp_served.total w prog t
+    related := by rintro _ _ _ _ _ _ _ _ _ _ _ prog ⟨_, eq, t⟩; cases eq; exact stringCmp_served.related prog t }
+  installed := stringCmpInstalled
+  operates := by
+    intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
+      covered fs made moved _ n T start tables j q hit V R view full cut ends env' store mode
+    obtain ⟨nm, eq, typed⟩ := covered
+    have key : row.key = .external nm := by
+      have eq : targetOf art.source row = .declaration nm := eq
+      unfold targetOf at eq
+      split at eq
+      · next k => cases eq; exact k
+      · cases eq
+    have teq : t = .declaration nm := eq
+    rw [teq] at made
+    obtain ⟨_, e, hDecl, call, rfl⟩ := made
+    cases e
+    obtain ⟨_, _, hostRow, _, _, _, hostAt, _⟩ := Concrete.resolveHostsIn_external_at site.resolved orig key
+    have hostAt : hosts.env.funcs[l]? = some hostRow.function := by
+      simp [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
+    refine mode.lift at_ hostAt ?_
+    have srcAt : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact orig
+    obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit_at site.compiled site.imports.base srcAt key hit call
+    obtain ⟨k, fn, atIndex, mem, eq', adapt, func⟩ := decoded_func_of_callIndex site.bytes idx
+    obtain ⟨_, there, move⟩ := moved (stringCmpHelper nm) (by simp) ⟨k, mem, eq'⟩
+    obtain ⟨_, atIndex', same⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed there
+      (moved_same_of_still move (stringCmp_helper_invariants hDecl).still) idx
+    cases Option.some.inj (atIndex.symm.trans atIndex')
+    obtain ⟨_, decl, attr, _, _, found, ext, notPanic, _, _, _, hRet⟩ := typed
+    have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
+      found ext notPanic hRet
+    have hDeps := compiled_stringCmp_kept_deps site.compiled srcAt key hDecl
+    have hRaw : ScalarHelperOperation (seen art hosted) hosted
+        (canonicalLiveTarget mod tables (scalarExternalTarget mod)) nm l (stringCmpHelper nm) := by
+      rcases hDecl with rfl | rfl | rfl
+      · have hKept : Kept (seen art hosted).linked.functions stringCompareDeps := fun u hu there =>
+          hDeps u (by simp [stringCmpAll, hu]) there
+        exact @stringCompare_operation mod (seen art hosted) hosted l hKept hOrd
+      · have hKept : Kept (seen art hosted).linked.functions stringDecisionDeps := fun u hu there =>
+          hDeps u (by simp [stringCmpAll, hu]) there
+        exact @stringDecEq_operation mod (seen art hosted) hosted l hKept hOrd
+      · have hKept : Kept (seen art hosted).linked.functions stringDecisionDeps := fun u hu there =>
+          hDeps u (by simp [stringCmpAll, hu]) there
+        exact @stringDecidableLT_operation mod (seen art hosted) hosted l hKept hOrd
+    have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext
+    have op : ScalarHelperOperation (seen art hosted) hosted
+        (typedTarget mod tables (tableHost mod)) nm l (stringCmpHelper nm) :=
+      retarget (scalarTarget_agrees_canonicalLive (stringCmp_not_arrayRead hDecl) hIo) hRaw
+    exact op site.bytes rfl site.resolved row orig at_ key same adapt func site.frontier store.scalar
+
+/-- **Combined joint-table entry** uniting `Fixed.entry` (fixed-width arithmetic/bitops),
+`ArrayRead.entry` (`Array.{size, usize, ugetBorrowed, uget}`), and `stringCmpEntry`
+(`String.{compare, decEq, decidableLT}`) — all with zero argument conditions in `covers`. -/
+noncomputable def all : HelperEntry tablePrimitives tableHost :=
+  ArrayRead.withFixed.union stringCmpEntry (by
+    intro t hLeft hRight
+    obtain ⟨n, rfl, hStr⟩ := hRight
+    change Fixed.entry.owns (.declaration n) ∨ ArrayRead.entry.owns (.declaration n) at hLeft
+    rcases hLeft with hFix | hArr
+    · change ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
+        FirTalos.Binary.ExternalWords.SupportedWidth k at hFix
+      obtain ⟨_, hEq, hSupp⟩ := hFix
+      cases hEq
+      have hMem := Array.contains_iff_mem.mp hSupp.1
+      have hDisj : FirTalos.Binary.LinkerFixedWidth.allPureFixedWidthDecls.all
+          (fun k => k != ``String.compare && k != ``String.decEq && k != ``String.decidableLT) = true := by
+        decide +kernel
+      have hRes := Array.all_eq_true_iff_forall_mem.mp hDisj n hMem
+      rcases hStr with rfl | rfl | rfl <;> simp at hRes
+    · change (((∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.size) ∨
+        (∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.usize)) ∨
+        (∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.ugetBorrowed)) ∨
+        CallTarget.declaration n = CallTarget.declaration `Array.uget at hArr
+      rcases hArr with ((⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩) | ⟨_, eq, rfl⟩) | eq
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide))
+
+/-! ## Section 5: Ready-to-wire `ByteArray.uget` placement & operation components
+
+See module docstring for the 1-line shared-contract blocker (`Leaf Gone` vs `.erased`
+normalization in `Spec.Request.wellFormed`) preventing unconditional `Served.total` today.
+All linker installation and Wasm operation proofs for `ByteArray.uget` are proved below. -/
+
+def ByteArrayUgetOwn (n : Name) : Prop := n = ``ByteArray.uget
+
+def ByteArrayUgetTyped (m : Spec.Module) (n : Name) : Prop :=
+  n = ``ByteArray.uget ∧
+  ∃ d attr p0 p1 p2,
+    m.program.findDecl? n = some d ∧ d.value = .extern attr ∧
+    Spec.isPanicCore n attr = false ∧
+    d.params = #[p0, p1, p2] ∧ p0.borrow = true ∧
+    ImpureType.ofExpr? p1.type = some (.scalar .usize) ∧
+    ImpureType.ofExpr? p2.type = some .erased ∧
+    ImpureType.ofExpr? d.type = some (.scalar .uint8)
+
+def ByteArrayUgetHelper (n : Name) (f : FwFunction) : Prop :=
+  n = ``ByteArray.uget ∧ f = byteArrayUgetTrusted
+
+/-- Step invariant: `.byteArraysAvailable` does not occur in the remaining step list. -/
+def NoCheckedByteArrayStep : StepInv := fun _ ss _ =>
+  ∀ s ∈ ss, s ≠ .byteArraysAvailable
+
+theorem noCheckedByteArrayStep_invariant (source : FwModule) :
+    PlanInvariant (NoCheckedByteArrayStep source) where
+  probe h := h
+  step _ h _ s hs := h s (List.mem_cons_of_mem _ hs)
+  tails _ _ h s hs := h s (List.mem_cons_of_mem _ hs)
+  plan _ h _ s hs := h s (List.mem_append_right _ hs)
+
+theorem noCheckedByteArrayStep_start {program : ImpureProgram} {entries : Array Name}
+    {art : BinaryArtifact} {p s : FwModule} {d : ResidentPanicReport.Descriptor}
+    (_ : compileBinaryArtifact program entries = .ok art)
+    (_ : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) = .ok (p, d))
+    (_ : Linker.Front (Linker.artifactFrontPolicy art entries) p s) :
+    NoCheckedByteArrayStep (prepare art.source) (Linker.artifactFrontPolicy art entries).steps.toList s := by
+  intro step hMem hEq
+  subst hEq
+  exact closedApplicationAvailablePolicy_no_byteArraysAvailable (prepare art.source)
+    (entries.map Fir.Wasm.Symbol.binaryName) hMem
+
+/-- Complete `HelperInstalled` for `ByteArray.uget` over `closedApplicationAvailablePolicy`. -/
+def byteArrayUgetInstalled :
+    HelperInstalled (fun t => ∃ n, t = .declaration n ∧ ByteArrayUgetOwn n)
+      (fun _ t p fs => ∃ n f, t = .declaration n ∧ ByteArrayUgetOwn n ∧ ByteArrayUgetHelper n f ∧
+        p = [.call (.declaration f.name)] ∧ fs = [f]) where
+  Names := NoCheckedByteArrayStep
+  Real := fun _ _ _ => True
+  names := noCheckedByteArrayStep_invariant
+  real := fun _ => .any
+  start ok install front := ⟨noCheckedByteArrayStep_start ok install front, trivial⟩
+  step := by
+    rintro source _ ⟨n, rfl, hOwn⟩ s nc light ss m out ready run
+    have hNoChecked : s ≠ .byteArraysAvailable := ready s (by simp)
+    have hInst : Installs ByteArrayUgetHelper n s := by
+      intro m' out' ok'
+      rcases byteArrayRead_installs nc hNoChecked light (.inr hOwn) m' out' ok' with
+        hId | ⟨f, hF, hRoot, hFree, hSl⟩
+      · exact .inl hId
+      · rcases hF with ⟨hBad, _⟩ | ⟨_, rfl⟩
+        · exact absurd (hOwn.symm.trans hBad) (by decide)
+        · exact .inr ⟨byteArrayUgetTrusted, ⟨hOwn, rfl⟩, hRoot, hFree, hSl⟩
+    exact (StepAt.of_installs hInst run).imp
+      fun p fs ⟨f, made, call, eq⟩ => ⟨n, f, rfl, hOwn, made, call, eq⟩
+  finish := by
+    rintro _ _ _ _ _ _ ⟨_, g, _, _, _, _, rfl⟩ _ there
+    exact there g rfl
+
+/-- Complete `Operates` for `ByteArray.uget` against `tableHost`. -/
+theorem byteArrayUgetOperates :
+    Operates tableHost (fun m t => ∃ n, t = .declaration n ∧ ByteArrayUgetTyped m n)
+      (fun _ t p fs => ∃ n f, t = .declaration n ∧ ByteArrayUgetOwn n ∧ ByteArrayUgetHelper n f ∧
+        p = [.call (.declaration f.name)] ∧ fs = [f])
+      (fun _ => []) := by
+  intro mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts site l row imp orig at_ t
+    covered fs made moved _ n T start tables j q hit V R view full cut ends env' store mode
+  obtain ⟨nm, eq, typed⟩ := covered
+  have key : row.key = .external nm := by
+    have eq : targetOf art.source row = .declaration nm := eq
+    unfold targetOf at eq
+    split at eq
+    · next k => cases eq; exact k
+    · cases eq
+  have teq : t = .declaration nm := eq
+  rw [teq] at made
+  obtain ⟨_, f, e, _, ⟨hNm, rfl⟩, call, rfl⟩ := made
+  cases e
+  obtain ⟨_, _, hostRow, _, _, _, hostAt, _⟩ := Concrete.resolveHostsIn_external_at site.resolved orig key
+  have hostAt : hosts.env.funcs[l]? = some hostRow.function := by
+    simp [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
+  refine mode.lift at_ hostAt ?_
+  have srcAt : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact orig
+  obtain ⟨i, rfl, idx⟩ := compiled_prepared_external_call_hit_at site.compiled site.imports.base srcAt key hit call
+  obtain ⟨k, fn, atIndex, mem, eq', adapt, func⟩ := decoded_func_of_callIndex site.bytes idx
+  obtain ⟨_, there, move⟩ := moved byteArrayUgetTrusted (by simp) ⟨k, mem, eq'⟩
+  obtain ⟨_, atIndex', same⟩ := HelperAt.of_mem_callIndex site.bytes.valid site.bytes.closed there
+    (moved_same_of_still move byteArrayUgetTrusted_invariants.still) idx
+  cases Option.some.inj (atIndex.symm.trans atIndex')
+  obtain ⟨_, decl, attr, _, _, _, found, ext, notPanic, _, _, _, _, hRet⟩ := typed
+  have hOrd := ordinaryExternalImport_of_uint8 (l := l) site.program site.compiled site.imports
+    found ext notPanic hRet
+  have hIo : (mod.metaOf nm).publicIO = false := site.program.priv nm decl found attr ext
+  subst hNm
+  have op : ScalarHelperOperation (seen art hosted) hosted (typedTarget mod tables (tableHost mod))
+      ``ByteArray.uget l byteArrayUgetTrusted :=
+    retarget (scalarTarget_agrees_live (n := ``ByteArray.uget) rfl hIo)
+      (byteArrayUget_trusted_operation (mod := mod) (art := seen art hosted) (hosted := hosted) (l := l)
+        hOrd.1 hOrd.2)
+  exact op site.bytes rfl site.resolved row orig at_ key same adapt func site.frontier store.scalar
+
+/-- Complete `HelperEntry` constructor for `ByteArray.uget`, parameterized only by the
+shared-contract `Served` proof once `.erased` normalization / `Leaf Gone` is fixed. -/
+noncomputable def byteArrayUgetEntryOfServed
+    (served : Served tablePrimitives tableHost ByteArrayUgetTyped) :
+    HelperEntry tablePrimitives tableHost where
+  covers m t := ∃ n, t = .declaration n ∧ ByteArrayUgetTyped m n
+  owns t := ∃ n, t = .declaration n ∧ ByteArrayUgetOwn n
+  owned := fun ⟨n, eq, t⟩ => ⟨n, eq, t.1⟩
+  make _ t p fs := ∃ n f, t = .declaration n ∧ ByteArrayUgetOwn n ∧ ByteArrayUgetHelper n f ∧
+    p = [.call (.declaration f.name)] ∧ fs = [f]
+  scratch _ := []
+  names := by rintro _ _ ⟨_, eq, h, _⟩ ⟨s, hs⟩; cases eq; rw [h] at hs; cases hs
+  ordinary := by
+    rintro m n d attr ⟨_, eq, _, d', attr', _, _, _, found', ext', notPanic, _⟩ found ext
+    cases eq
+    cases Option.some.inj (found'.symm.trans found)
+    cases (by injection ext'.symm.trans ext : attr' = attr)
+    exact notPanic
+  free := by
+    rintro _ _ _ _ ⟨_, _, _, _, ⟨_, rfl⟩, _, rfl⟩ g mem
+    cases List.mem_singleton.mp mem
+    exact byteArrayUgetTrusted_invariants.free
+  falls := by
+    rintro _ _ _ _ ⟨_, _, _, _, _, rfl, _⟩
+    simp [Linker.Falls, Linker.flows, Linker.flowsOne]
+  served := {
+    total := by rintro _ _ _ _ _ _ _ w prog ⟨_, eq, t⟩; cases eq; exact served.total w prog t
+    related := by rintro _ _ _ _ _ _ _ _ _ _ _ prog ⟨_, eq, t⟩; cases eq; exact served.related prog t }
+  installed := byteArrayUgetInstalled
+  operates := byteArrayUgetOperates
+
+end FirTalos.Linking.Joint.StringRead
