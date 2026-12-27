@@ -69,7 +69,12 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
       (∃ g ∈ out.functions, Same { f with body := f.body.map φ } g) ∧
       Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
         (∃ h, Rooted out.functions h ∧ h.name = n ∧ n ≠ takeClosureApplicationName))
-        (f.body.map φ) := by
+        (f.body.map φ) ∧
+      (CallsRuntime (.inc 1 true) f.body →
+        ∃ name k e,
+          φ (.call (.runtime (.inc 1 true))) = .call (.declaration name) ∧
+          incrementFunction k 1 true = .ok e ∧ e.name = name ∧
+          Rooted out.functions e) := by
   unfold applyStep at ok
   replace ok := FirTalos.Binary.CompiledAbi.transform_ok ok
   suffices Post (fun out => ∃ φ : Instruction → Instruction, Rewriter φ ∧
@@ -77,7 +82,13 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
       (∃ g ∈ out.functions, Same { f with body := f.body.map φ } g) ∧
       Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
         (∃ h, Rooted out.functions h ∧ h.name = n ∧ n ≠ takeClosureApplicationName))
-        (f.body.map φ)) (internalizeIncrements m false) from this out ok
+        (f.body.map φ) ∧
+      (CallsRuntime (.inc 1 true) f.body →
+        ∃ name k e,
+          φ (.call (.runtime (.inc 1 true))) = .call (.declaration name) ∧
+          incrementFunction k 1 true = .ok e ∧ e.name = name ∧
+          Rooted out.functions e))
+      (internalizeIncrements m false) from this out ok
   unfold internalizeIncrements
   simp only [Bool.false_eq_true, ite_false]
   post
@@ -118,14 +129,22 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
         have under := increment_under step
         rw [bad] at under
         exact absurd under (by decide)
-      refine calls_map w (fun n hn => ⟨by rw [rewriteInstruction] <;> simp, .inl hn⟩) ?_ f.body calls
-      intro op hop
-      subst op
-      refine ⟨name, ?_, .inr ⟨_, increment_rooted step
-        (Array.mem_append_right _ (Array.mem_map.mpr ⟨b, hb, rfl⟩)), named.symm.trans eq, ?_⟩⟩
-      · change names.get? (.inc 1 true) = some name at found
-        rw [rewriteInstruction, found]
-      · rwa [← eq, named]
+      refine ⟨?_, ?_⟩
+      · refine calls_map w (fun n hn => ⟨by rw [rewriteInstruction] <;> simp, .inl hn⟩) ?_ f.body calls
+        intro op hop
+        subst op
+        refine ⟨name, ?_, .inr ⟨_, increment_rooted step
+          (Array.mem_append_right _ (Array.mem_map.mpr ⟨b, hb, rfl⟩)), named.symm.trans eq, ?_⟩⟩
+        · change names.get? (.inc 1 true) = some name at found
+          rw [rewriteInstruction, found]
+        · rwa [← eq, named]
+      · intro _
+        refine ⟨name, k, Binding.function b, ?_, step, named.symm.trans eq, ?_⟩
+        · change (rewriteInstruction names) (.call (.runtime (.inc 1 true))) =
+            .call (.declaration name)
+          rw [rewriteInstruction, found]
+        · exact increment_rooted step
+            (Array.mem_append_right _ (Array.mem_map.mpr ⟨b, hb, rfl⟩))
     · obtain ⟨op, k⟩ := x
       cases op <;> post
       intro e
@@ -133,6 +152,8 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
       rename_i f made'
       exact ⟨k, made', by cases made'; rfl⟩
   · have yes := calls_without_runtime f.body calls hit
-    exact calls_map w (fun n hn => ⟨by rw [rewriteInstruction] <;> simp, .inl hn⟩)
-      (fun _ bad => bad.elim) _ yes
+    refine ⟨calls_map w (fun n hn => ⟨by rw [rewriteInstruction] <;> simp, .inl hn⟩)
+      (fun _ bad => bad.elim) _ yes, ?_⟩
+    intro runtime
+    exact False.elim (hit runtime)
 end FirTalos.Binary.HelperStays
