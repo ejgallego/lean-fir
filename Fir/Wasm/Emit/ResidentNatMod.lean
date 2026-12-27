@@ -104,15 +104,8 @@ def function : Function := {
     .call (.declaration ResidentNumeric.makeNaturalName)] ++
     retypeNatural }
 
-private def rewriteInstruction : Instruction → Instruction
-  | .call (.declaration candidate) =>
-      if candidate == declaration then .call (.declaration helperName)
-      else .call (.declaration candidate)
-  | .block label body => .block label (body.map rewriteInstruction)
-  | .loop label body => .loop label (body.map rewriteInstruction)
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map rewriteInstruction) (elseBody.map rewriteInstruction)
-  | instruction => instruction
+private def rewriteInstruction : Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if n == declaration then helperName else n) (fun _ => none)
 
 def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do
   if validate then

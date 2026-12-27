@@ -166,14 +166,14 @@ private theorem internalizeOperationsUnchecked_same_of_calls
           exact False.elim ((hNoInc b hbMem) hbOp)
     have hBody : fn.body.map (rewriteRuntimeInstructionBatch names) = fn.body := by
       have rwtr : Rewriter (rewriteRuntimeInstructionBatch names) := by
-        rewriter rewriteRuntimeInstructionBatch
+        exact Rewriter.mapCalls _ _
       apply rwtr.fixed
       · intro n hn
-        simp [rewriteRuntimeInstructionBatch]
+        simp [rewriteRuntimeInstructionBatch, Instruction.mapCalls]
       · intro op hop
         have : op = .inc 1 true := hop
         subst op
-        simp only [rewriteRuntimeInstructionBatch, hNamesFree]
+        simp only [rewriteRuntimeInstructionBatch, Instruction.mapCalls, hNamesFree]
       · exact hCalls
     have hForMem : ∀ (bs' : Array RuntimeBinding)
         (acc out : Array Function × Std.HashMap Name Function × Array Function)

@@ -438,17 +438,11 @@ private partial def containsInstruction (needle : Instruction) :
 #guard shiftRightCallSiteRewrite.body.any
   (containsInstruction (.call (.declaration helperName)))
 
-private def rewriteInstruction (shiftRight log2 : Bool) : Instruction → Instruction
-  | .call (.declaration candidate) =>
-      if shiftRight && candidate == declaration then .call (.declaration helperName)
-      else if log2 && candidate == log2Declaration then .call (.declaration log2HelperName)
-      else .call (.declaration candidate)
-  | .block label body => .block label (body.map (rewriteInstruction shiftRight log2))
-  | .loop label body => .loop label (body.map (rewriteInstruction shiftRight log2))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteInstruction shiftRight log2))
-        (elseBody.map (rewriteInstruction shiftRight log2))
-  | instruction => instruction
+private def rewriteInstruction (shiftRight log2 : Bool) : Instruction → Instruction :=
+  Instruction.mapCalls (fun n =>
+    if shiftRight && n == declaration then helperName
+    else if log2 && n == log2Declaration then log2HelperName
+    else n) (fun _ => none)
 
 /-- Internalize the available generic Nat bit-position operations. -/
 def internalizeAvailable (module : Module) (validate : Bool := true) :

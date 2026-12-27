@@ -8993,19 +8993,6 @@ end StructuralHelpers
 section SlotLinking
 set_option linter.unusedTactic false
 
-private theorem slot_of_rewriter {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction} (w : Rewriter φ) {n t : Name}
-    (hCall : φ (.call (.declaration n)) = .call (.declaration t)) (f : Fir.Wasm.Function) :
-    Slot n t f { f with body := f.body.map φ } := by
-  intro cells
-  refine ⟨⟨cells.name, ?_⟩, ?_⟩
-  · intro i mem
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
-    obtain ⟨l, b, rfl⟩ := cells.blocks j hj
-    exact ⟨l, b.map φ, w.block l b⟩
-  · intro j l hAt
-    rw [List.getElem?_map, hAt]
-    simp only [Option.map_some, w.block, List.map_cons, List.map_nil, hCall]
-
 private theorem slot_of_rewriterMany {ψ : List Fir.Wasm.Instruction → List Fir.Wasm.Instruction}
     {φ : Fir.Wasm.Instruction → List Fir.Wasm.Instruction} (w : RewriterMany ψ φ) {n t : Name}
     (hCall : φ (.call (.declaration n)) = [.call (.declaration t)]) (f : Fir.Wasm.Function) :
@@ -9033,42 +9020,6 @@ private theorem slot_of_rewriterMany {ψ : List Fir.Wasm.Instruction → List Fi
     rw [hShape, List.getElem?_map, hAt]
     simp only [Option.map_some, w.block, w.list, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, hCall, List.headD_cons]
-
-private theorem slots_append {n t : Name} {a b : Array Fir.Wasm.Function} (c : Array Fir.Wasm.Function)
-    (h : Slots n t a b) : Slots n t a (b ++ c) := by
-  intro i f hAt
-  obtain ⟨g, hG, hSlot⟩ := h i f hAt
-  exact ⟨g, by rw [Array.getElem?_append_left (Array.getElem?_eq_some_iff.mp hG).1]; exact hG, hSlot⟩
-
-private theorem slots_push {n t : Name} {a b : Array Fir.Wasm.Function} (c : Fir.Wasm.Function)
-    (h : Slots n t a b) : Slots n t a (b.push c) := by
-  rw [Array.push_eq_append]; exact slots_append _ h
-
-private theorem slots_map {n t : Name} {a : Array Fir.Wasm.Function}
-    {φ : Fir.Wasm.Function → Fir.Wasm.Function} (h : ∀ f, Slot n t f (φ f)) :
-    Slots n t a (a.map φ) :=
-  fun i f hAt => ⟨φ f, by rw [Array.getElem?_map, hAt]; rfl, h f⟩
-
-private theorem slots_mapM {ε : Type} {n t : Name} {a b : Array Fir.Wasm.Function}
-    {φ : Fir.Wasm.Function → Except ε Fir.Wasm.Function}
-    (h : ∀ f g, φ f = .ok g → Slot n t f g) (ok : a.mapM φ = .ok b) : Slots n t a b := by
-  intro i f hAt
-  have key : ∀ (xs ys : List Fir.Wasm.Function), xs.mapM φ = .ok ys →
-      ∀ (i : Nat) f, xs[i]? = some f → ∃ g, ys[i]? = some g ∧ φ f = .ok g := by
-    intro xs
-    induction xs with
-    | nil => intro _ _ _ _ hA; simp at hA
-    | cons x xs ih =>
-      intro ys ok i f hA
-      rw [List.mapM_cons] at ok
-      obtain ⟨y, hy, ok⟩ := bind_ok ok
-      obtain ⟨zs, hz, ok⟩ := bind_ok ok
-      cases ok
-      cases i with
-      | zero => cases hA; exact ⟨y, rfl, hy⟩
-      | succ i => exact ih zs hz i f hA
-  obtain ⟨g, hG, hEq⟩ := key _ _ (FirTalos.Binary.CompiledAbi.mapM_at ok) i f (by simpa using hAt)
-  exact ⟨g, by simpa using hG, h f g hEq⟩
 
 private theorem slots_foldlM {ε α : Type} {n : Name}
     {φ : Array Fir.Wasm.Function → α → Except ε (Array Fir.Wasm.Function)}
@@ -9154,7 +9105,7 @@ private theorem callSite_slots_id {n : Name} {r : Array ResidentCallSite.Rewrite
     (ok : ResidentCallSite.rewriteModuleFunctions r m = .ok b) : Slots n n m.functions b := by
   unfold ResidentCallSite.rewriteModuleFunctions at ok
   obtain ⟨_, _, ok⟩ := bind_ok ok
-  exact slots_mapM (fun _ _ hFg => callSite_slot_one hAway hFg) ok
+  exact Slots.mapM (fun _ _ hFg => callSite_slot_one hAway hFg) ok
 
 end CallSiteSlots
 
@@ -9267,17 +9218,9 @@ private theorem bigNumeric_slots_id {n : Name} (hNonFlat : ∀ s, n ≠ .str .an
         simpa [hNe] using h
     exact key _ _ (by simp)
   have hRew : ∀ f, Slot n n f (rewriteFunction f) := fun f =>
-    slot_of_rewriter (φ := rewriteInstruction replacementNames)
-      (by
-        constructor
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intro i a b c d; cases i <;> first
-            | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-            | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-            | (rw [rewriteInstruction] <;> simp))
-      (by rw [rewriteInstruction, hRepl]) f
+    Slot.map (φ := rewriteInstruction replacementNames)
+      (Rewriter.mapCalls _ _).block
+      (by rw [rewriteInstruction, Instruction.mapCalls, hRepl]; rfl) f
   unfold ResidentBigNumeric.internalize
   simp only [Bool.false_eq_true, ite_false]
   repeat' with_reducible first
@@ -9293,12 +9236,12 @@ private theorem bigNumeric_slots_id {n : Name} (hNonFlat : ∀ s, n ≠ .str .an
     | dsimp only
   all_goals
     repeat' first
-      | refine slots_append _ ?_
-      | refine slots_push _ ?_
+      | refine Slots.append _ ?_
+      | refine Slots.push _ ?_
       | split
     all_goals
       exact (Post.mapError (P := fun b => Slots n n m.functions b)
-        (fun _ => callSite_slots_id hAway) _ (by assumption)).trans (slots_map hRew)
+        (fun _ => callSite_slots_id hAway) _ (by assumption)).trans (Slots.map hRew)
 
 end BigNumSlots
 
@@ -9318,7 +9261,7 @@ private theorem scalarBox_slots_id {n : Name}
         | exact Post.throw | exact Post.error | refine Post.pure ?_ | refine Post.ok ?_
         | refine Post.ite (fun _ => ?_) (fun _ => ?_) | exact Post.throwBind
         | refine Post.pureBind ?_ | refine Post.keep fun _ _ => ?_ | split | dsimp only
-      all_goals repeat' first | exact Slots.refl _ _ | refine slots_append _ ?_ | refine slots_push _ ?_
+      all_goals repeat' first | exact Slots.refl _ _ | refine Slots.append _ ?_ | refine Slots.push _ ?_
     exact this _ ok
   unfold ResidentScalarBox.internalizeOperations
   simp only [Bool.false_eq_true, ite_false]
@@ -9327,18 +9270,11 @@ private theorem scalarBox_slots_id {n : Name}
     | refine Post.ite (fun _ => ?_) (fun _ => ?_) | exact Post.throwBind
     | refine Post.pureBind ?_ | refine Post.keep fun _ _ => ?_ | split | dsimp only
   all_goals
-    repeat' first | exact Slots.refl _ _ | refine slots_append _ ?_ | refine slots_push _ ?_ | split
+    repeat' first | exact Slots.refl _ _ | refine Slots.append _ ?_ | refine Slots.push _ ?_ | split
     all_goals
-      refine Slots.trans (slots_map fun f => slot_of_rewriter ?_ ?_ f) (slots_foldlM hInst (by assumption))
-      · constructor
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intro i a b c d; cases i <;> first
-            | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-            | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-            | (rw [rewriteInstruction] <;> simp)
-      · rw [rewriteInstruction, not_contains_of_not_mem hNotBox]; rfl
+      refine Slots.trans (Slots.map fun f => Slot.map ?_ ?_ f) (slots_foldlM hInst (by assumption))
+      · exact (Rewriter.mapCalls _ _).block
+      · rw [rewriteInstruction, Instruction.mapCalls, not_contains_of_not_mem hNotBox]; rfl
 
 end ScalarBoxSlots
 
@@ -9363,16 +9299,9 @@ private theorem byteArray_selected_slots {n : Name} (m : Fir.Wasm.Module) (ds : 
       | refine Post.ite (fun _ => ?_) (fun _ => ?_) | exact Post.throwBind
       | refine Post.pureBind ?_ | refine Post.keep fun _ _ => ?_ | split | dsimp only
     all_goals
-      refine slots_append _ (slots_map fun f => slot_of_rewriter ?_ ?_ f)
-      · constructor
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intro i a b c d; cases i <;> first
-            | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-            | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-            | (rw [rewriteInstruction] <;> simp)
-      · unfold slotTarget; cases hC : ds.contains n <;> rw [rewriteInstruction, hC] <;> rfl
+      refine Slots.append _ (Slots.map fun f => Slot.map ?_ ?_ f)
+      · exact (Rewriter.mapCalls _ _).block
+      · unfold slotTarget; rw [rewriteInstruction, Instruction.mapCalls]
   intro out ok
   have h := hCore out ok
   unfold slotTarget at h
@@ -9409,24 +9338,17 @@ private theorem inc_slots_id {n : Name} (m : Fir.Wasm.Module) :
     | refine Post.ite (fun _ => ?_) (fun _ => ?_) | exact Post.throwBind
     | refine Post.pureBind ?_ | refine Post.keep fun _ _ => ?_ | split | dsimp only
   all_goals
-    refine (slots_push _ (Slots.refl _ _)).trans ((slots_map fun f => slot_of_rewriter ?_ ?_ f).trans
+    refine (Slots.push _ (Slots.refl _ _)).trans ((Slots.map fun f => Slot.map ?_ ?_ f).trans
       (slots_forIn (fun x a r ok => ?_) (by assumption)))
-    · constructor
-      · intros; rw [rewriteInstruction]
-      · intros; rw [rewriteInstruction]
-      · intros; rw [rewriteInstruction]
-      · intro i a b c d; cases i <;> first
-          | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-          | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-          | (rw [rewriteInstruction] <;> simp)
-    · rw [rewriteInstruction] <;> simp
+    · exact (Rewriter.mapCalls _ _).block
+    · rw [rewriteInstruction, Instruction.mapCalls]; simp
     · revert r
       change Post (fun r : ForInStep (Array Fir.Wasm.Function) => Slots n n a r.value) _
       repeat' with_reducible first
         | exact Post.throw | exact Post.error | refine Post.pure ?_ | refine Post.ok ?_
         | refine Post.ite (fun _ => ?_) (fun _ => ?_) | exact Post.throwBind
         | refine Post.pureBind ?_ | refine Post.keep fun _ _ => ?_ | split | dsimp only
-      all_goals repeat' first | exact Slots.refl _ _ | refine slots_append _ ?_ | refine slots_push _ ?_
+      all_goals repeat' first | exact Slots.refl _ _ | refine Slots.append _ ?_ | refine Slots.push _ ?_
 
 end IncSlots
 
@@ -9444,18 +9366,10 @@ private theorem string_selected_slots {n : Name}
       Slots n (slotTarget ds ResidentString.externalName n) a
         (a.map (rewriteFunction ds) ++ extra1 ++ extra2) := by
     intro a extra1 extra2
-    refine slots_append _ (slots_append _ (slots_map fun f => ?_))
-    exact slot_of_rewriter (φ := rewriteInstruction ds)
-      (by
-        constructor
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intros; rw [rewriteInstruction]
-        · intro i a b c d; cases i <;> first
-            | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-            | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-            | (rw [rewriteInstruction] <;> simp))
-      (by unfold slotTarget; cases hC : ds.contains n <;> rw [rewriteInstruction, hC] <;> rfl) f
+    refine Slots.append _ (Slots.append _ (Slots.map fun f => ?_))
+    exact Slot.map (φ := rewriteInstruction ds)
+      (Rewriter.mapCalls _ _).block
+      (by unfold slotTarget; rw [rewriteInstruction, Instruction.mapCalls]) f
   have hCore : Post (fun out => Slots n (slotTarget ds ResidentString.externalName n) m.functions out.functions)
       (internalizeSelected m ds false) := by
     unfold internalizeSelected
@@ -9486,17 +9400,7 @@ local macro "slot_post" : tactic => `(tactic| repeat' with_reducible first
   | refine Post.pureBind ?_ | refine Post.keep fun _ _ => ?_ | split | dsimp only)
 
 local macro "slot_added" : tactic => `(tactic| repeat' first
-  | exact Slots.refl _ _ | refine slots_append _ ?_ | refine slots_push _ ?_ | split)
-
-local macro "slot_rewriter" f:ident : tactic => `(tactic| (
-  constructor
-  · intros; rw [$f:ident]
-  · intros; rw [$f:ident]
-  · intros; rw [$f:ident]
-  · intro i a b c d; cases i <;> first
-      | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-      | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-      | (rw [$f:ident] <;> simp)))
+  | exact Slots.refl _ _ | refine Slots.append _ ?_ | refine Slots.push _ ?_ | split)
 
 section RuntimeSlots
 open private
@@ -9516,23 +9420,22 @@ private theorem rtOp_slots {n : Name} (op : RuntimeOp) (nm : Name) (fn : Fir.Was
   all_goals
     slot_added
     all_goals
-      refine slots_map fun f => slot_of_rewriter ?_ (by simp [rewriteRuntimeInstruction]) f
-      slot_rewriter rewriteRuntimeInstruction
-
+      refine Slots.map fun f => Slot.map ?_ (by simp [rewriteRuntimeInstruction, Instruction.mapCalls]) f
+      exact (Rewriter.mapCalls _ _).block
 private theorem rtBatch_slots {n : Name} (bs : _) (x : Fir.Wasm.Module) :
     Post (fun y => Slots n n x.functions y.functions) (internalizeOperationsUnchecked bs x) := by
   unfold internalizeOperationsUnchecked
   refine Post.ite (fun _ => .pure (.refl _ _)) (fun _ => ?_)
   slot_post
   all_goals
-    refine (slots_map fun f => slot_of_rewriter (φ := rewriteRuntimeInstructionBatch _)
-        (by slot_rewriter rewriteRuntimeInstructionBatch)
-        (by simp [rewriteRuntimeInstructionBatch]; rfl) f).trans
+    refine (Slots.map fun f => Slot.map (φ := rewriteRuntimeInstructionBatch _)
+        (Rewriter.mapCalls _ _).block
+        (by simp [rewriteRuntimeInstructionBatch, Instruction.mapCalls]; rfl) f).trans
       (slots_forInOf Prod.fst (fun _ _ r ok => ?_) (by assumption))
     revert r
     change Post (fun r : ForInStep _ => Slots n n _ _) _
     slot_post
-    all_goals first | exact Slots.refl _ _ | exact slots_push _ (Slots.refl _ _)
+    all_goals first | exact Slots.refl _ _ | exact Slots.push _ (Slots.refl _ _)
 
 private theorem getTag_slots_id {n : Name}
     (hRtCS : ∀ x ∈ ResidentRuntime.callSiteRewrites.toList, x.target ≠ .declaration n) (m : Fir.Wasm.Module) :
@@ -9555,7 +9458,7 @@ private theorem getObjTagNat_slots_id {n : Name} (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentRuntime.internalizeGetObjTagNat m false) := by
   unfold ResidentRuntime.internalizeGetObjTagNat
   slot_post
-  all_goals first | exact rtOut_slots _ (slots_push _ (Slots.refl _ _)) | exact Slots.refl _ _
+  all_goals first | exact rtOut_slots _ (Slots.push _ (Slots.refl _ _)) | exact Slots.refl _ _
 
 private theorem readProj_slots_id {n : Name} (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentRuntime.internalizeReadProjections m false) := by
@@ -9582,7 +9485,7 @@ private theorem closureMatch_slots_id {n : Name} (m : Fir.Wasm.Module) :
     | exact Slots.refl _ _
     | (rename_i e
        have kept := rtBatch_slots (n := n) _ _ _ e
-       first | exact rtOut_slots _ kept | exact rtOut_slots _ ((slots_push _ (Slots.refl _ _)).trans kept))
+       first | exact rtOut_slots _ kept | exact rtOut_slots _ ((Slots.push _ (Slots.refl _ _)).trans kept))
 
 end RuntimeSlots
 
@@ -9606,9 +9509,9 @@ private theorem constructors_slots_id {n : Name} (m : Fir.Wasm.Module) :
   unfold ResidentConstructor.internalizeConstructors; simp only [Bool.false_eq_true, ite_false]
   slot_post
   all_goals
-    exact (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by simp [rewriteInstruction]) f).trans (slots_foldlM hInst (by assumption))
+    exact (Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by simp [rewriteInstruction, Instruction.mapCalls]) f).trans (slots_foldlM hInst (by assumption))
 end CtorSlots
 
 section LitSlots
@@ -9623,9 +9526,9 @@ private theorem literals_slots_id {n : Name} (p : RuntimeOp → Bool) (m : Fir.W
   unfold internalizeMatching; simp only [Bool.false_eq_true, ite_false]
   slot_post
   all_goals
-    exact (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by simp [rewriteInstruction]) f).trans (slots_foldlM hInst (by assumption))
+    exact (Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by simp [rewriteInstruction, Instruction.mapCalls]) f).trans (slots_foldlM hInst (by assumption))
 end LitSlots
 
 section PartialAppSlots
@@ -9648,7 +9551,7 @@ private theorem partialApps_slots_id {n : Name} (m : Fir.Wasm.Module) :
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriterMany (hRew _) (by simp [rewriteInstruction]) f
+      exact Slots.map fun f => slot_of_rewriterMany (hRew _) (by simp [rewriteInstruction]) f
 end PartialAppSlots
 
 section MutSlots
@@ -9658,9 +9561,9 @@ private theorem mutBindings_slots_id {n : Name} (bs : _) (m : Fir.Wasm.Module) :
   unfold internalizeBindings
   slot_post
   all_goals
-    refine (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by simp [rewriteInstruction]) f).trans (slots_forIn (fun _ a r ok' => ?_) (by assumption))
+    refine (Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by simp [rewriteInstruction, Instruction.mapCalls]) f).trans (slots_forIn (fun _ a r ok' => ?_) (by assumption))
     revert r
     change Post (fun r : ForInStep (Array Fir.Wasm.Function) => Slots n n a r.value) _
     slot_post
@@ -9698,9 +9601,9 @@ private theorem releases_slots_id {n : Name} (m : Fir.Wasm.Module) :
   all_goals
     slot_added
     all_goals
-      exact (slots_map hSpec).trans (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by simp [rewriteInstruction]) f)
+      exact (Slots.map hSpec).trans (Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by simp [rewriteInstruction, Instruction.mapCalls]) f)
 end RelSlots
 
 section NumSlots
@@ -9715,9 +9618,9 @@ private theorem numericStrict_slots_id {n : Name} (hNum : n ∉ ResidentNumeric.
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by rw [rewriteInstruction, not_contains_filter hNum]; rfl) f
+      exact Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_filter hNum]; rfl) f
 private theorem numericAvailable_slots_id {n : Name} (hNum : n ∉ ResidentNumeric.externalDeclarations.toList)
     (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentNumeric.internalizeAvailable m false) := by
@@ -9728,9 +9631,9 @@ private theorem numericAvailable_slots_id {n : Name} (hNum : n ∉ ResidentNumer
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by rw [rewriteInstruction, not_contains_filter hNum]; rfl) f
+      exact Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_filter hNum]; rfl) f
 end NumSlots
 
 section ArithSlots
@@ -9752,8 +9655,8 @@ private theorem natArith_slots_id {n : Name}
       exact (Post.mapError (P := fun b => Slots n n m.functions b)
         (fun _ => callSite_slots_id fun y hy => hArithCS y (Array.mem_toList_iff.mpr (Array.mem_filter.mp hy).1))
         _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _) (by slot_rewriter rewriteInstruction)
-          (by rw [rewriteInstruction, not_contains_filter hArith]; rfl) f)
+        (Slots.map fun f => Slot.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_filter hArith]; rfl) f)
 end ArithSlots
 
 section FWSlots
@@ -9770,9 +9673,9 @@ private theorem fixedWidth_slots_id {n : Name} (hFW : n ∉ ResidentFixedWidth.e
     all_goals
       slot_added
       all_goals
-        exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-          (by slot_rewriter rewriteInstruction)
-          (by rw [rewriteInstruction, not_contains_of_not_mem hNot]; rfl) f
+        exact Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+          (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_of_not_mem hNot]; rfl) f
   unfold ResidentFixedWidth.internalizeAvailable
   slot_post
   all_goals first
@@ -9798,8 +9701,8 @@ private theorem hash_slots_id {n : Name} (hHash : n ∉ ResidentHash.externalDec
   have hMap : ∀ (a : Array Fir.Wasm.Function) (ds : Array Name),
       ds.contains n = false → Slots n n a (a.map fun f => { f with body := f.body.map (rewriteInstruction ds) }) := by
     intro a ds hC
-    exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction ds) (by slot_rewriter rewriteInstruction)
-      (by rw [rewriteInstruction, hC]; rfl) f
+    exact Slots.map fun f => Slot.map (φ := rewriteInstruction ds) (Rewriter.mapCalls _ _).block
+      (by rw [rewriteInstruction, Instruction.mapCalls, hC]; rfl) f
   unfold ResidentHash.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]
   slot_post
   all_goals
@@ -9819,8 +9722,8 @@ private theorem name_slots_id {n : Name} (hName : n ≠ ResidentName.declaration
     slot_added
     all_goals
       exact (Post.mapError (ensure_slots_id _ _) _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction) (by slot_rewriter rewriteInstruction)
-          (by rw [rewriteInstruction, ite_eq_right (fun e => hName (beq_iff_eq.mp e))]) f)
+        (Slots.map fun f => Slot.map (φ := rewriteInstruction) (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right (fun e => hName (beq_iff_eq.mp e))]) f)
 end NameSlots
 
 section FallbackSlots
@@ -9832,9 +9735,9 @@ private theorem fallSel_slots_id {n : Name} (x : Fir.Wasm.Module) (ds : Array Na
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _)
-        (by slot_rewriter rewriteInstruction)
-        (by rw [rewriteInstruction, not_contains_of_not_mem hNot]; rfl) f
+      exact Slots.map fun f => Slot.map (φ := rewriteInstruction _)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_of_not_mem hNot]; rfl) f
 private theorem fallbacks_slots_id {n : Name} (hFall : n ∉ ResidentFallback.externalDeclarations.toList)
     (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentFallback.internalize m false) := by
@@ -9861,9 +9764,9 @@ private theorem floatRt_slots_id {n : Name} (x : Fir.Wasm.Module) :
     all_goals
       slot_added
       all_goals
-        exact slots_map fun f => slot_of_rewriter (φ := rewriteRuntimeInstruction _ _)
-          (by slot_rewriter rewriteRuntimeInstruction)
-          (by simp [rewriteRuntimeInstruction]) f
+        exact Slots.map fun f => Slot.map (φ := rewriteRuntimeInstruction _ _)
+          (Rewriter.mapCalls _ _).block
+          (by simp [rewriteRuntimeInstruction, Instruction.mapCalls]) f
   have hFold : ∀ (xs : List RuntimeOp) (a b : Fir.Wasm.Module),
       xs.foldlM internalizeRuntimeOne a = .ok b → Slots n n a.functions b.functions := by
     intro xs
@@ -9886,9 +9789,9 @@ private theorem floatStrict_slots_id {n : Name} (hFloat : n ∉ ResidentFloat.ex
     slot_added
     all_goals
       exact (floatRt_slots_id _ _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteExternalInstruction _)
-          (by slot_rewriter rewriteExternalInstruction)
-          (by rw [rewriteExternalInstruction, not_contains_of_not_mem hFloat]; rfl) f)
+        (Slots.map fun f => Slot.map (φ := rewriteExternalInstruction _)
+          (Rewriter.mapCalls _ _).block
+          (by rw [rewriteExternalInstruction, Instruction.mapCalls, not_contains_of_not_mem hFloat]; rfl) f)
 private theorem floatAvailable_slots_id {n : Name} (hFloat : n ∉ ResidentFloat.externalDeclarations.toList)
     (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentFloat.internalizeAvailable m false) := by
@@ -9899,9 +9802,9 @@ private theorem floatAvailable_slots_id {n : Name} (hFloat : n ∉ ResidentFloat
     slot_added
     all_goals
       exact (floatRt_slots_id _ _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteExternalInstruction _)
-          (by slot_rewriter rewriteExternalInstruction)
-          (by rw [rewriteExternalInstruction, not_contains_filter hFloat]; rfl) f)
+        (Slots.map fun f => Slot.map (φ := rewriteExternalInstruction _)
+          (Rewriter.mapCalls _ _).block
+          (by rw [rewriteExternalInstruction, Instruction.mapCalls, not_contains_filter hFloat]; rfl) f)
 end FloatSlots
 
 section ArraySlots
@@ -9921,8 +9824,8 @@ private theorem arrSel_slots_id {n : Name}
           ∀ {b}, ResidentCallSite.rewriteModuleFunctions r x = .ok b → Slots n n x.functions b :=
         fun r hA _ ok' => callSite_slots_id hA ok'
       refine (Post.mapError (P := fun b => Slots n n x.functions b) (fun _ => hCS _ ?_) _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _) (by slot_rewriter rewriteInstruction)
-          (by rw [rewriteInstruction, not_contains_of_not_mem hNot]; rfl) f)
+        (Slots.map fun f => Slot.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_of_not_mem hNot]; rfl) f)
       intro y hy
       split at hy
       · exact hArrCS y (Array.mem_toList_iff.mpr (Array.mem_filter.mp hy).1)
@@ -9960,9 +9863,9 @@ private theorem natModStrict_slots_id {n : Name} (hMod : n ≠ ResidentNatMod.de
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction)
-        (by slot_rewriter rewriteInstruction)
-        (by rw [rewriteInstruction, ite_eq_right (fun e => hMod (beq_iff_eq.mp e))]) f
+      exact Slots.map fun f => Slot.map (φ := rewriteInstruction)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right (fun e => hMod (beq_iff_eq.mp e))]) f
 private theorem natModAvailable_slots_id {n : Name} (hMod : n ≠ ResidentNatMod.declaration) (m : Fir.Wasm.Module) :
     Post (fun y => Slots n n m.functions y.functions) (ResidentNatMod.internalizeAvailable m false) := by
   unfold ResidentNatMod.internalizeAvailable ResidentNatMod.internalize; simp only [Bool.false_eq_true, ite_false]
@@ -9970,9 +9873,9 @@ private theorem natModAvailable_slots_id {n : Name} (hMod : n ≠ ResidentNatMod
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction)
-        (by slot_rewriter rewriteInstruction)
-        (by rw [rewriteInstruction, ite_eq_right (fun e => hMod (beq_iff_eq.mp e))]) f
+      exact Slots.map fun f => Slot.map (φ := rewriteInstruction)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right (fun e => hMod (beq_iff_eq.mp e))]) f
 end NatModSlots
 
 section NatShiftSlots
@@ -9988,14 +9891,14 @@ private theorem natShift_slots_id {n : Name} (hShiftR : n ≠ ResidentNatShift.d
     slot_added
     all_goals
       refine (Post.mapError (P := fun b => Slots n n m.functions b) (fun _ => callSite_slots_id ?_) _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _ _) (by slot_rewriter rewriteInstruction) ?_ f)
+        (Slots.map fun f => Slot.map (φ := rewriteInstruction _ _) (Rewriter.mapCalls _ _).block ?_ f)
       · intro y hy
         by_cases hS : (m.imports.any fun x => x.declaration? == some ResidentNatShift.declaration) = true
         · simp only [hS, ↓reduceIte] at hy
           exact hShiftCS y (Array.mem_toList_iff.mpr hy)
         · simp only [hS] at hy
           cases Array.mem_toList_iff.mpr hy
-      · rw [rewriteInstruction,
+      · rw [rewriteInstruction, Instruction.mapCalls,
           ite_eq_right (fun e => hShiftR (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2)),
           ite_eq_right (fun e => hLog2 (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2))]
 end NatShiftSlots
@@ -10009,9 +9912,9 @@ private theorem platform_slots_id {n : Name} (hPlat : n ≠ ResidentPlatform.dec
   all_goals
     slot_added
     all_goals
-      exact slots_map fun f => slot_of_rewriter (φ := rewriteInstruction)
-        (by slot_rewriter rewriteInstruction)
-        (by rw [rewriteInstruction, ite_eq_right (fun e => hPlat (beq_iff_eq.mp e))]) f
+      exact Slots.map fun f => Slot.map (φ := rewriteInstruction)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right (fun e => hPlat (beq_iff_eq.mp e))]) f
 end PlatformSlots
 
 section USizeSlots
@@ -10028,8 +9931,8 @@ private theorem usize_slots_id {n : Name} (hUSize : n ∉ ResidentUSize.external
       exact (Post.mapError (P := fun b => Slots n n m.functions b)
         (fun _ => callSite_slots_id fun y hy => hUSizeCS y (Array.mem_toList_iff.mpr (Array.mem_filter.mp hy).1))
         _ (by assumption)).trans
-        (slots_map fun f => slot_of_rewriter (φ := rewriteInstruction _) (by slot_rewriter rewriteInstruction)
-          (by rw [rewriteInstruction, not_contains_filter hUSize]; rfl) f)
+        (Slots.map fun f => Slot.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, not_contains_filter hUSize]; rfl) f)
 end USizeSlots
 
 /-- Every non-String, non-ByteArray, non-cache, non-tail `ResidentLinker.Step` preserves

@@ -100,15 +100,19 @@ theorem Rewriter.fixedOne (w : Rewriter φ) (calls : ∀ n, P n → φ (.call (.
 termination_by i => sizeOf i
 end
 
-macro "rewriter" f:ident : tactic => `(tactic| (
-  constructor
-  · intros; rw [$f:ident]
-  · intros; rw [$f:ident]
-  · intros; rw [$f:ident]
-  · intro i a b c d; cases i <;> first
-      | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _)) | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-      | (rw [$f:ident] <;> simp)))
-
+/-- All pointwise resident substitutions have this control flow. -/
+theorem Rewriter.mapCalls (rename : Name → Name) (resolve : RuntimeOp → Option Name) :
+    Rewriter (Instruction.mapCalls rename resolve) where
+  block _ _ := by rw [Instruction.mapCalls]
+  loop _ _ := by rw [Instruction.mapCalls]
+  ifElse _ _ := by rw [Instruction.mapCalls]
+  other i a b c d := by
+    cases i
+    case call => exact absurd rfl (a _)
+    case block => exact absurd rfl (b _ _)
+    case loop => exact absurd rfl (c _ _)
+    case ifElse => exact absurd rfl (d _ _)
+    all_goals simp [Instruction.mapCalls]
 
 /-- The code of a helper: it calls helpers only. -/
 structure Settled (f : Function) : Prop where
@@ -398,9 +402,6 @@ theorem no_pair {ops : Array RuntimeOp} {p : RuntimeOp → Bool} {name : Nat →
   have := numbered inside
   rw [beq_iff_eq.mp eq, free o w] at this; cases this
 
-/-- The rewriter does not look at calls of operations. -/
-macro "plain" f:ident : tactic => `(tactic| (intro op _; rw [$f:ident] <;> simp))
-
 /-- A list of declarations without helpers. -/
 theorem absent {ds : Array Name} (none : ds.all (fun n => !isHelper n) = true) {n : Name} (h : isHelper n = true) : ds.contains n = false := by
   rw [Bool.eq_false_iff]
@@ -412,130 +413,146 @@ theorem absent_filter {ds : Array Name} (none : ds.all (fun n => !isHelper n) = 
   rw [Array.all_eq_true_iff_forall_mem] at none ⊢
   exact fun n mem => none n (Array.mem_filter.mp mem).1
 
+/-- The family-specific obligations concern only the targets of calls. -/
+theorem link_mapCalls (rename : Name → Name) (resolve : RuntimeOp → Option Name)
+    (calls : ∀ n, isHelper n = true → rename n = n)
+    (runs : ∀ op, W op → resolve op = none) (f : Function) :
+    Link W f { f with body := f.body.map (Instruction.mapCalls rename resolve) } :=
+  Rewriter.link (Rewriter.mapCalls rename resolve)
+    (fun n h => by rw [Instruction.mapCalls, calls n h])
+    (fun op h => by rw [Instruction.mapCalls, runs op h]) f
+
+private theorem link_externals (externalName : Name → Name) {ds : Array Name}
+    (clean : ds.all (fun n => !isHelper n) = true) (f : Function) :
+    Link W f { f with body := f.body.map (Instruction.mapCalls
+      (fun n => if ds.contains n then externalName n else n) (fun _ => none)) } :=
+  link_mapCalls _ _ (fun n h => by rw [absent clean h]; rfl) (fun _ _ => rfl) f
+
+private theorem link_external (decl helper : Name) (clean : isHelper decl = false) (f : Function) :
+    Link W f { f with body := f.body.map (Instruction.mapCalls
+      (fun n => if n == decl then helper else n) (fun _ => none)) } :=
+  link_mapCalls _ _ (fun n h => by
+    apply ite_eq_right
+    intro same
+    rw [beq_iff_eq.mp same, clean] at h
+    contradiction) (fun _ _ => rfl) f
+
+private theorem link_runtime {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
+    Link W f { f with body := f.body.map (Instruction.mapCalls id
+      (fun o => if o == op then some name else none)) } :=
+  link_mapCalls id _ (fun _ _ => rfl)
+    (fun o h => by apply ite_eq_right; intro e; exact free (beq_iff_eq.mp e ▸ h)) f
+
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentRelease
 theorem ResidentRelease_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls id _ (fun _ _ => rfl) (fun op h => by simp [free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentCache
 theorem ResidentCache_rewrites {r : List (RuntimeOp × Name)} (free : ∀ op, W op → r.find? (·.1 == op) = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls id _ (fun _ _ => rfl) (fun op h => by simp [free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
 theorem ResidentConstructor_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentLiteral
 theorem ResidentLiteral_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
 theorem ResidentMutation_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
 theorem ResidentReferenceCount_rewrites {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) : Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls id r.get? (fun _ _ => rfl) free f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNumeric
 theorem ResidentNumeric_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentNumeric.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentFallback
 theorem ResidentFallback_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentFallback.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray
 theorem ResidentByteArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentByteArray.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentHash
 theorem ResidentHash_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentHash.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatArithmetic
 theorem ResidentNatArithmetic_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentNatArithmetic.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentArray
 theorem ResidentArray_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentArray.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentString
 theorem ResidentString_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentString.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentUSize
 theorem ResidentUSize_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentUSize.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentFixedWidth
 theorem ResidentFixedWidth_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent none h]; rfl) (by plain rewriteInstruction) f
+  link_externals ResidentFixedWidth.externalName none f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatMod
 theorem ResidentNatMod_rewrites (f : Function) :
     Link W f { f with body := f.body.map rewriteInstruction } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
-    rw [rewriteInstruction, ite_eq_right]
-    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) (by plain rewriteInstruction) f
+  link_external ResidentNatMod.declaration ResidentNatMod.helperName (by decide) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentPlatform
 theorem ResidentPlatform_rewrites (f : Function) :
     Link W f { f with body := f.body.map rewriteInstruction } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
-    rw [rewriteInstruction, ite_eq_right]
-    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) (by plain rewriteInstruction) f
+  link_external ResidentPlatform.declaration ResidentPlatform.helperName (by decide) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentName
 theorem ResidentName_rewrites (f : Function) :
     Link W f { f with body := f.body.map rewriteInstruction } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
-    rw [rewriteInstruction, ite_eq_right]
-    intro e; rw [beq_iff_eq.mp e] at h; revert h; decide) (by plain rewriteInstruction) f
+  link_external ResidentName.declaration ResidentName.helperName (by decide) f
 end
 section
 open private rewriteRuntimeInstruction rewriteRuntimeInstructionBatch from Fir.Wasm.Emit.ResidentRuntime
 theorem runtime_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
-  Rewriter.link (by rewriter rewriteRuntimeInstruction) (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp)
-    (fun o h => by rw [rewriteRuntimeInstruction, ite_eq_right]; intro e; exact free (beq_iff_eq.mp e ▸ h)) f
+  link_runtime free name f
 theorem runtimeBatch_link {r : Std.HashMap RuntimeOp Name} (free : ∀ op, W op → r.get? op = none) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstructionBatch r) } :=
-  Rewriter.link (by rewriter rewriteRuntimeInstructionBatch) (fun n _ => by rw [rewriteRuntimeInstructionBatch] <;> simp)
-    (fun op h => by rw [rewriteRuntimeInstructionBatch, free op h]) f
+  link_mapCalls id r.get? (fun _ _ => rfl) free f
 theorem runtimeBatch_rewrites (r : Std.HashMap RuntimeOp Name) (f : Function) (ok : Settled f) :
     Same f { f with body := f.body.map (rewriteRuntimeInstructionBatch r) } :=
   (runtimeBatch_link (W := fun _ => False) (fun _ h => h.elim) f).same ok
@@ -544,25 +561,27 @@ section
 open private rewriteRuntimeInstruction rewriteExternalInstruction from Fir.Wasm.Emit.ResidentFloat
 theorem float_rewrites {op : RuntimeOp} (free : ¬W op) (name : Name) (f : Function) :
     Link W f { f with body := f.body.map (rewriteRuntimeInstruction op name) } :=
-  Rewriter.link (by rewriter rewriteRuntimeInstruction) (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp)
-    (fun o h => by rw [rewriteRuntimeInstruction, ite_eq_right]; intro e; exact free (beq_iff_eq.mp e ▸ h)) f
+  link_runtime free name f
 theorem floatExternal_rewrites {r : Array Name} (none : r.all (fun n => !isHelper n) = true) (f : Function) :
     Link W f { f with body := f.body.map (rewriteExternalInstruction r) } :=
-  Rewriter.link (by rewriter rewriteExternalInstruction) (fun n h => by rw [rewriteExternalInstruction, absent none h]; rfl) (by plain rewriteExternalInstruction) f
+  link_externals ResidentFloat.externalName none f
 end
 section
 open private rewriteInstruction Binding Binding.operation from Fir.Wasm.Emit.ResidentScalarBox
 theorem box_rewrites {r : Array Binding} (free : ∀ op, W op → r.find? (fun b => Binding.operation b == op) = none) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction r) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, absent (by simp [ResidentScalarBox.externalDeclarations, isHelper]) h]; rfl)
-    (fun op h => by rw [rewriteInstruction, free op h]) f
+  link_mapCalls _ _
+    (fun n h => by rw [absent (by simp [ResidentScalarBox.externalDeclarations, isHelper]) h]; rfl)
+    (fun op h => by simp [free op h]) f
 end
 section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatShift
 theorem shift_rewrites (a b : Bool) (f : Function) :
     Link W f { f with body := f.body.map (rewriteInstruction a b) } :=
-  Rewriter.link (by rewriter rewriteInstruction) (fun n h => by
-    rw [rewriteInstruction, ite_eq_right, ite_eq_right] <;> intro e <;> rw [beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2] at h <;> revert h <;> decide) (by plain rewriteInstruction) f
+  link_mapCalls _ _ (fun n h => by
+    rw [ite_eq_right, ite_eq_right] <;> intro e <;>
+      rw [beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2] at h <;> revert h <;> decide)
+    (fun _ _ => rfl) f
 end
 
 /-! ### Rewriters of another shape -/
@@ -819,7 +838,8 @@ theorem replaced (n : Name) (h : isHelper n = true) : replacementNames.get? n = 
       simpa [this] using h
   exact key _ _ (fun d mem => out d (by simpa using mem)) (by simp)
 theorem big_rewrites (f : Function) : Link W f (rewriteFunction f) :=
-  Rewriter.link (φ := rewriteInstruction replacementNames) (by rewriter rewriteInstruction) (fun n h => by rw [rewriteInstruction, replaced n h]) (by plain rewriteInstruction) f
+  link_mapCalls (fun n => (replacementNames.get? n).getD n) (fun _ => none)
+    (fun n h => by rw [replaced n h]; rfl) (fun _ _ => rfl) f
 end
 
 /-! ## The steps -/

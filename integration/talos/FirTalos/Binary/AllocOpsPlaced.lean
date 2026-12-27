@@ -519,8 +519,8 @@ private theorem constructors_puts {op : RuntimeOp}
   have installed : bindings.foldlM installBinding base = .ok fs := loop
   have track : Track (· = .allocCtor info fields result) base fs :=
     Track.foldlM (fun _ _ _ h => ResidentConstructor_installs h) installed
-  refine Puts.map (φ := rewriteInstruction _) (by rewriter rewriteInstruction) ?_ track
-  rw [rewriteInstruction]
+  refine Puts.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _) ?_ track
+  rw [rewriteInstruction, Instruction.mapCalls]
   split
   · next name found =>
     obtain ⟨b, mem, same, eq⟩ := entry_of found
@@ -627,8 +627,8 @@ private theorem literal_puts {p : RuntimeOp → Bool} {op : RuntimeOp}
   have installed : bindings.foldlM installBinding base = .ok fs := loop
   have track : Track (· = .literal value result) base fs :=
     Track.foldlM (fun _ _ _ h => ResidentLiteral_installs h) installed
-  refine Puts.map (φ := rewriteInstruction _) (by rewriter rewriteInstruction) ?_ track
-  rw [rewriteInstruction]
+  refine Puts.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _) ?_ track
+  rw [rewriteInstruction, Instruction.mapCalls]
   split
   · next name found =>
     obtain ⟨b, mem, same, eq⟩ := entry_of found
@@ -810,12 +810,12 @@ private theorem scalarBoxesAvailable_puts
       have maker : BoxAllocs op [.call (.declaration f.name)] f := ⟨kind, result, opEq, spec, rfl⟩
       have stands : Stands BoxAllocs functions op [rewriteInstruction bindings (.call (.runtime op))] := by
         have rewriteCall : rewriteInstruction bindings (.call (.runtime op)) = .call (.declaration f.name) := by
-          unfold rewriteInstruction
-          simp only [found, nameEq]
+          unfold rewriteInstruction Instruction.mapCalls
+          simp only [found, Option.map_some, nameEq]
         rw [rewriteCall]
         refine .inr ⟨f, maker, rooted, ?_⟩
         simp [Calls, CallsOne]
-      have rew : Rewriter (rewriteInstruction bindings) := by rewriter rewriteInstruction
+      have rew : Rewriter (rewriteInstruction bindings) := Rewriter.mapCalls _ _
       exact Puts.map rew stands foldTrack
 
 end FirTalos.Binary.HelperStays
@@ -977,7 +977,7 @@ private theorem boxOne_puts
     exact Array.mem_push.mpr (.inr rfl)
   have rootedOut := box_rooted spec helperMem allocOut
   have rewritesCall : φ (.call (.runtime op)) = .call (.declaration f.name) := by
-    simp [φ, rewriteRuntimeInstruction]
+    simp [φ, rewriteRuntimeInstruction, Instruction.mapCalls]
   have stands : Stands BoxAllocs out.functions op [φ (.call (.runtime op))] := by
     rw [rewritesCall]
     refine .inr ⟨f, ?_, rootedOut, ?_⟩
@@ -985,7 +985,7 @@ private theorem boxOne_puts
     · simp [Calls, CallsOne]
   have rewriter : Rewriter φ := by
     dsimp [φ]
-    rewriter rewriteRuntimeInstruction
+    exact Rewriter.mapCalls _ _
   have rest : Track (· = op)
       (m.functions.map fun g => { g with body := g.body.map φ }) out.functions := by
     rw [functionsEq]

@@ -356,7 +356,7 @@ theorem Under.free {pre : String} {n : Name} (h : Under pre n = true) (rewind : 
 /-! ## All steps -/
 
 section
-open FirTalos.Linker (cacheCode cache_subst cacheRewind_keeps)
+open FirTalos.Linker (cacheCode cacheCode_keeps cacheCode_declaration cacheRewind_keeps)
 open private rewriteInstruction rewriteFunction cacheSetFunction markPersistentFunction markPersistentName retainedObjectCache installCacheAwareRewind
   from Fir.Wasm.Emit.ResidentCache
 
@@ -476,7 +476,7 @@ theorem cache_stands {G : Maker} {D : RuntimeOp → Prop} {m : Fir.Wasm.Module} 
     (index : ∀ op x, floor op = some x → x = m.cacheGlobalCount + m.globals.size) {op : RuntimeOp} (inside : D op) :
     Stands G a op (cacheCode ((ops.filter ResidentCache.isCacheSet).toList.zipIdx.map fun x => (x.1, ResidentCache.cacheSetName x.2)) (.runtime op)) := by
   simp only [cacheCode]
-  rw [rewriteInstruction]
+  rw [rewriteInstruction, Instruction.mapCalls_table]
   split
   · next o name found =>
     have same := List.find?_some found
@@ -528,16 +528,8 @@ theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Was
       ∀ op, keepsObject op = true → c (.runtime op) = [.call (.runtime op)] ∨ MarkerInstalled m.closureDescriptors out.functions := by
     unfold applyStep at ok
     replace ok := FirTalos.Binary.CompiledAbi.transform_ok ok
-    have rewritten : ∀ (rs : List (RuntimeOp × Name)) (p w : Array Function),
-        FirTalos.Linker.Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs) ++ p ++ w) := by
-      intro rs p w
-      have a : FirTalos.Linker.Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs)) :=
-        .map _ _ fun f _ => ⟨rfl, rfl, rfl, ⟨[], by simp [rewriteFunction]⟩, cache_subst rs _,
-          by simp [cacheCode, rewriteInstruction]⟩
-      rw [← then_keep (cacheCode rs), ← then_keep (cacheCode rs)]
-      exact (a.trans (.append _ p)).trans (.append _ w)
-    have decl : ∀ (rs : List (RuntimeOp × Name)) n, cacheCode rs (.declaration n) = [.call (.declaration n)] := by
-      intro rs n; simp [cacheCode, rewriteInstruction]
+    have rewritten := cacheCode_keeps m.functions
+    have decl := cacheCode_declaration
     unfold ResidentCache.internalizeCacheSets at ok
     simp only [Bool.false_eq_true, ite_false] at ok
     have names : ∀ (rs : List (RuntimeOp × Name)) (p w : Array Function), (m.functions.any (·.name == ResidentAllocator.frontierName)) = true →
@@ -567,7 +559,7 @@ theorem cache_stage_marked {G : Maker} {D : RuntimeOp → Prop} {m out : Fir.Was
       intro q t p is front mark op object
       obtain rfl : q = keepsObject := funext is
       simp only [cacheCode]
-      rw [rewriteInstruction]
+      rw [rewriteInstruction, Instruction.mapCalls_table]
       split
       · next o name found =>
         have same := List.find?_some found

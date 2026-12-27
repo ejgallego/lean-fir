@@ -772,17 +772,8 @@ private def sourceProviderCompatible (helper provider : Signature) : Bool :=
     Fir.Wasm.kindsRefine helper.results provider.results
 
 private def rewriteInstruction (declarations : Array Name) :
-    Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if declarations.contains declaration then
-        .call (.declaration (externalName declaration))
-      else .call (.declaration declaration)
-  | .block label body => .block label (body.map (rewriteInstruction declarations))
-  | .loop label body => .loop label (body.map (rewriteInstruction declarations))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteInstruction declarations))
-        (elseBody.map (rewriteInstruction declarations))
-  | instruction => instruction
+    Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
 private def internalizeSelected (module : Module) (declarations : Array Name)
     (validate : Bool) :

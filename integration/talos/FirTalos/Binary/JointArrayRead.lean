@@ -55,8 +55,8 @@ open private applyStep isTailCallStep from Fir.Wasm.Emit.ResidentLinker
 open private CallValidation internalizeSelected rewriteInstruction checkedCalls trustedCalls functionsFor
   from Fir.Wasm.Emit.ResidentArray
 open private incrementOnceFunction from Fir.Wasm.Emit.ResidentReferenceCount
-open private still_of_isStillList calls_of_declCalls callSite_slots_id slots_append slots_map
-  slot_of_rewriter decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
+open private still_of_isStillList calls_of_declCalls callSite_slots_id
+  decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
 open private array_selected_installs_mem from FirTalos.Binary.LinkerArrayRead
 open private residentNumeric_extName_eq from FirTalos.Binary.LinkerNatArith
 open private boundsFunctions_names_list from FirTalos.Binary.BinaryPureBridge
@@ -102,19 +102,11 @@ private theorem array_selected_slots_any {n : Name}
         rcases hCV with rfl | rfl
         · simp [checkedCalls] at hy
         · exact hArrCS y (Array.mem_toList_iff.mpr (Array.mem_filter.mp hy).1)
-      refine hCS'.trans (slots_append _ (slots_map fun f => ?_))
-      refine slot_of_rewriter (φ := rewriteInstruction ds)
-        (by
-          constructor
-          · intros; rw [rewriteInstruction]
-          · intros; rw [rewriteInstruction]
-          · intros; rw [rewriteInstruction]
-          · intro i a b c d; cases i <;> first
-              | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-              | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-              | (rw [rewriteInstruction] <;> simp))
+      refine hCS'.trans (Slots.append _ (Slots.map fun f => ?_))
+      refine Slot.map (φ := rewriteInstruction ds)
+        (Rewriter.mapCalls _ _).block
         ?_ f
-      cases hC : ds.contains n <;> rw [rewriteInstruction, hC] <;> rfl
+      rw [rewriteInstruction, Instruction.mapCalls]
 
 private theorem array_selected_mem_any {n : Name} {f : FwFunction} {ds : Array Name}
     {cv : CallValidation}

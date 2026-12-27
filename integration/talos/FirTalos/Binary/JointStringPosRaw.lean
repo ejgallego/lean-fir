@@ -536,7 +536,7 @@ theorem rawIsValidGroup_group : Group rawIsValidGroup := by
 
 section LinkerSide
 
-open private implementationHelperNames rewriteInstruction rewriteFunction
+open private implementationHelperNames rewriteFunction
   checkPrerequisites checkUnreserved sourceProviderCompatible functionSignature
   extractAliasFunction from Fir.Wasm.Emit.ResidentString
 open private getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_slots_id
@@ -693,27 +693,7 @@ private theorem string_internalizeSelected_post_uncond {m out : FwModule} {ds : 
            | exact fun d hd => hI1 d (hI2 d hd))
   exact hMain out ok
 
-private theorem string_rewriteFunction_slot (ds : Array Name) (d : Name) (f : FwFunction) :
-    Slot d (if ds.contains d then ResidentString.externalName d else d) f (rewriteFunction ds f) := by
-  intro cells
-  refine ⟨⟨cells.name, fun i hi => ?_⟩, fun j l hj => ?_⟩
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-    obtain ⟨lbl, b, rfl⟩ := cells.blocks x hx
-    exact ⟨lbl, b.map (rewriteInstruction ds), by rw [rewriteInstruction]⟩
-  · simp only [rewriteFunction, List.getElem?_map, hj, Option.map_some, Option.some.injEq,
-      rewriteInstruction, List.map_cons, List.map_nil]
-    split <;> simp_all
-
-private theorem string_rewriteFunctions_slots (ds : Array Name) (d : Name)
-    (fs extra : Array FwFunction) :
-    Slots d (if ds.contains d then ResidentString.externalName d else d)
-      fs (fs.map (rewriteFunction ds) ++ extra) := by
-  intro i f hf
-  have hLt : i < fs.size := (Array.getElem?_eq_some_iff.mp hf).1
-  have hAt : (fs.map (rewriteFunction ds) ++ extra)[i]? = some (rewriteFunction ds f) := by
-    rw [Array.getElem?_append_left (by simp [hLt]), Array.getElem?_map, hf]; rfl
-  exact ⟨rewriteFunction ds f, hAt, string_rewriteFunction_slot ds d f⟩
-
+open private string_rewriteFunctions_slots from FirTalos.Binary.LinkerStringPosRaw in
 /-- Unconditional installation theorem for `ResidentString.internalizeAvailable` on ANY
 `String.Pos.Raw.*` declaration (works with or without `String.ofList` imported). -/
 theorem string_internalizeAvailable_uncond {m out : FwModule} {d : Name}

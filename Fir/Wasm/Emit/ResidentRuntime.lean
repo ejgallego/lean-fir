@@ -1,6 +1,7 @@
 import Fir.Wasm.ConstructorField
 import Fir.Wasm.Concrete.RuntimeLayout
 import Fir.Wasm.Emit.Binary
+import Fir.Wasm.Emit.MapCalls
 import Fir.Wasm.Emit.ResidentCallSite
 
 namespace Fir.Wasm.Emit.ResidentRuntime
@@ -464,21 +465,8 @@ private def readProjectionFunction (operation : RuntimeOp) :
   | .write _ | .other => throw (.unsupportedProjection 0 0 .erased)
 
 private def rewriteRuntimeInstruction (operation : RuntimeOp)
-    (name : Name) : Instruction → Instruction
-  | .call (.runtime candidate) =>
-      if candidate == operation then
-        .call (.declaration name)
-      else
-        .call (.runtime candidate)
-  | .block label body =>
-      .block label (body.map (rewriteRuntimeInstruction operation name))
-  | .loop label body =>
-      .loop label (body.map (rewriteRuntimeInstruction operation name))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteRuntimeInstruction operation name))
-        (elseBody.map (rewriteRuntimeInstruction operation name))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+    (name : Name) : Instruction → Instruction :=
+  Instruction.mapCalls id fun op => if op == operation then some name else none
 
 private def rewriteRuntimeFunction (operation : RuntimeOp) (name : Name)
     (function : Function) : Function :=
@@ -564,21 +552,8 @@ private structure RuntimeBinding where
   function : Function
 
 private def rewriteRuntimeInstructionBatch
-    (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction
-  | .call (.runtime operation) =>
-      match names.get? operation with
-      | some name => .call (.declaration name)
-      | none => .call (.runtime operation)
-  | .block label body =>
-      .block label (body.map (rewriteRuntimeInstructionBatch names))
-  | .loop label body =>
-      .loop label (body.map (rewriteRuntimeInstructionBatch names))
-  | .ifElse thenBody elseBody =>
-      .ifElse
-        (thenBody.map (rewriteRuntimeInstructionBatch names))
-        (elseBody.map (rewriteRuntimeInstructionBatch names))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+    (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction :=
+  Instruction.mapCalls id names.get?
 
 /--
 Internalize one complete helper family with a single whole-module rewrite.

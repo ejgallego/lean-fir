@@ -1502,55 +1502,6 @@ end StructuralInvariants
 section LinkerShipping
 set_option linter.unusedTactic false
 
-private theorem slot_of_rewriter {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction} (w : Rewriter φ)
-    {n t : Name} (hCall : φ (.call (.declaration n)) = .call (.declaration t)) (f : Fir.Wasm.Function) :
-    Slot n t f { f with body := f.body.map φ } := by
-  intro cells
-  refine ⟨⟨cells.name, ?_⟩, ?_⟩
-  · intro i mem
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
-    obtain ⟨l, b, rfl⟩ := cells.blocks j hj
-    exact ⟨l, b.map φ, w.block l b⟩
-  · intro j l hAt
-    rw [List.getElem?_map, hAt]
-    simp only [Option.map_some, w.block, List.map_cons, List.map_nil, hCall]
-
-private theorem slots_append {n t : Name} {a b : Array Fir.Wasm.Function} (c : Array Fir.Wasm.Function)
-    (h : Slots n t a b) : Slots n t a (b ++ c) := by
-  intro i f hAt
-  obtain ⟨g, hG, hSlot⟩ := h i f hAt
-  exact ⟨g, by rw [Array.getElem?_append_left (Array.getElem?_eq_some_iff.mp hG).1]; exact hG, hSlot⟩
-
-private theorem slots_push {n t : Name} {a b : Array Fir.Wasm.Function} (c : Fir.Wasm.Function)
-    (h : Slots n t a b) : Slots n t a (b.push c) := by
-  rw [Array.push_eq_append]; exact slots_append _ h
-
-private theorem slots_map {n t : Name} {a : Array Fir.Wasm.Function}
-    {φ : Fir.Wasm.Function → Fir.Wasm.Function} (h : ∀ f, Slot n t f (φ f)) :
-    Slots n t a (a.map φ) :=
-  fun i f hAt => ⟨φ f, by rw [Array.getElem?_map, hAt]; rfl, h f⟩
-
-private theorem slots_mapM {ε : Type} {n t : Name} {a b : Array Fir.Wasm.Function}
-    {φ : Fir.Wasm.Function → Except ε Fir.Wasm.Function}
-    (h : ∀ f g, φ f = .ok g → Slot n t f g) (ok : a.mapM φ = .ok b) : Slots n t a b := by
-  intro i f hAt
-  have key : ∀ (xs ys : List Fir.Wasm.Function), xs.mapM φ = .ok ys →
-      ∀ (i : Nat) f, xs[i]? = some f → ∃ g, ys[i]? = some g ∧ φ f = .ok g := by
-    intro xs
-    induction xs with
-    | nil => intro _ _ _ _ hA; simp at hA
-    | cons x xs ih =>
-      intro ys ok i f hA
-      rw [List.mapM_cons] at ok
-      obtain ⟨y, hy, ok⟩ := bind_ok ok
-      obtain ⟨zs, hz, ok⟩ := bind_ok ok
-      cases ok
-      cases i with
-      | zero => cases hA; exact ⟨y, rfl, hy⟩
-      | succ i => exact ih zs hz i f hA
-  obtain ⟨g, hG, hEq⟩ := key _ _ (FirTalos.Binary.CompiledAbi.mapM_at ok) i f (by simpa using hAt)
-  exact ⟨g, by simpa using hG, h f g hEq⟩
-
 open private callSite_slots_id from FirTalos.Binary.LinkerStringRead
 
 private theorem callSite_slots {n : Name} {r : Array ResidentCallSite.Rewrite}
@@ -1566,19 +1517,6 @@ private theorem callTarget_ne_of_beq_false {a b : Fir.Wasm.CallTarget} (h : (a =
 
 section NatShiftInstall
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatShift
-
-private theorem natShift_rewriter (sr l2 : Bool) : Rewriter (rewriteInstruction sr l2) where
-  block := fun _ _ => by rw [rewriteInstruction]
-  loop := fun _ _ => by rw [rewriteInstruction]
-  ifElse := fun _ _ => by rw [rewriteInstruction]
-  other := by
-    intro i h1 h2 h3 h4
-    cases i with
-    | call t => exact (h1 t rfl).elim
-    | block l b => exact (h2 l b rfl).elim
-    | loop l b => exact (h3 l b rfl).elim
-    | ifElse a b => exact (h4 a b rfl).elim
-    | _ => simp [rewriteInstruction]
 
 private theorem except_bind_ok {ε α β : Type} {left : Except ε α} {next : α → Except ε β}
     {out : β} (ok : left >>= next = .ok out) :
@@ -1676,35 +1614,35 @@ theorem natLog2_step_installs {m out : Fir.Wasm.Module}
         simp only [Bool.false_eq_true, ↓reduceIte]
         have hS2 : Slots ``Nat.log2 ``Nat.log2 fs
             (fs.map fun c => { c with body := c.body.map (rewriteInstruction false false) }) :=
-          slots_map (slot_of_rewriter (natShift_rewriter false false) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
+          Slots.map (Slot.map (φ := rewriteInstruction false false) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
         exact hS1.trans hS2
       | true =>
         simp only [↓reduceIte]
         have hS2 : Slots ``Nat.log2 ``Nat.log2 fs
             (fs.map fun c => { c with body := c.body.map (rewriteInstruction true false) }) :=
-          slots_map (slot_of_rewriter (natShift_rewriter true false) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
-        exact slots_push _ (hS1.trans hS2)
+          Slots.map (Slot.map (φ := rewriteInstruction true false) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
+        exact Slots.push _ (hS1.trans hS2)
     | true =>
       right
       simp only [↓reduceIte]
-      refine ⟨Array.mem_push_self .., slots_push _ ?_⟩
+      refine ⟨Array.mem_push_self .., Slots.push _ ?_⟩
       cases hSR : (m.imports.any (·.declaration? == some ResidentNatShift.declaration)) with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         have hS2 : Slots ``Nat.log2 ResidentNatShift.log2HelperName fs
             (fs.map fun c => { c with body := c.body.map (rewriteInstruction false true) }) :=
-          slots_map (slot_of_rewriter (natShift_rewriter false true) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
+          Slots.map (Slot.map (φ := rewriteInstruction false true) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
         exact hS1.trans hS2
       | true =>
         simp only [↓reduceIte]
         have hS2 : Slots ``Nat.log2 ResidentNatShift.log2HelperName fs
             (fs.map fun c => { c with body := c.body.map (rewriteInstruction true true) }) :=
-          slots_map (slot_of_rewriter (natShift_rewriter true true) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
-        exact slots_push _ (hS1.trans hS2)
+          Slots.map (Slot.map (φ := rewriteInstruction true true) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
+        exact Slots.push _ (hS1.trans hS2)
 
 /-- `.natShiftAvailable` installs `ResidentNatShift.function` whenever `Nat.shiftRight`
 is imported, and `ResidentNatShift.log2Function` whenever `Nat.log2` is imported. -/
@@ -1739,20 +1677,6 @@ end NatShiftInstall
 
 section NatArithInstall
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatArithmetic
-
-private theorem natArith_rewriter (present : Array Name) :
-    Rewriter (rewriteInstruction present) where
-  block := fun _ _ => by rw [rewriteInstruction]
-  loop := fun _ _ => by rw [rewriteInstruction]
-  ifElse := fun _ _ => by rw [rewriteInstruction]
-  other := by
-    intro i h1 h2 h3 h4
-    cases i with
-    | call t => exact (h1 t rfl).elim
-    | block l b => exact (h2 l b rfl).elim
-    | loop l b => exact (h3 l b rfl).elim
-    | ifElse a b => exact (h4 a b rfl).elim
-    | _ => simp [rewriteInstruction]
 
 private theorem extName_ne_of_eq {a b sa sb : Name} (ha : a = sa) (hb : b = sb) (hne : sa ≠ sb) :
     a ≠ b := by rw [ha, hb]; exact hne
@@ -1990,17 +1914,17 @@ theorem natArith_outOfLine_step_installs {n : Name}
         left
         have hS2 : Slots n n fs
             (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
-          slots_map (slot_of_rewriter (natArith_rewriter present) (by
-            rw [rewriteInstruction, hCont]; rfl))
-        exact slots_append _ (slots_append _ (hS1.trans hS2))
+          Slots.map (Slot.map (φ := rewriteInstruction present) (Rewriter.mapCalls _ _).block (by
+            rw [rewriteInstruction, Instruction.mapCalls, hCont]; rfl))
+        exact Slots.append _ (Slots.append _ (hS1.trans hS2))
       | true =>
         right
         have hCore := natArith_extFns_installs present
         have hS2 : Slots n (ResidentNatArithmetic.externalName n) fs
             (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
-          slots_map (slot_of_rewriter (natArith_rewriter present) (by
-            rw [rewriteInstruction, hCont]; rfl))
-        refine ⟨?_, slots_append _ (slots_append _ (hS1.trans hS2))⟩
+          Slots.map (Slot.map (φ := rewriteInstruction present) (Rewriter.mapCalls _ _).block (by
+            rw [rewriteInstruction, Instruction.mapCalls, hCont]; rfl))
+        refine ⟨?_, Slots.append _ (Slots.append _ (hS1.trans hS2))⟩
         rcases hDecl with rfl | rfl
         · simp only [beq_self_eq_true, ↓reduceIte]
           exact Array.mem_append_right _ (hCore.2.1 hCont)

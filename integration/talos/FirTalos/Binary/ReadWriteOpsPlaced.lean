@@ -253,12 +253,12 @@ theorem getTag_real : getTagFunction.body ≠ [] := by simp [getTagFunction]
 
 theorem getTagInlineCode_calls : Calls (fun n => n = getTagName) getTagInlineCode := by
   unfold getTagInlineCode getTagCallSiteBody
-  simp [rewriteRuntimeInstruction, Calls, CallsOne]
+  simp [rewriteRuntimeInstruction, Instruction.mapCalls, Calls, CallsOne]
 
 theorem getTagInlineCode_falls : Falls getTagInlineCode ∧ getTagInlineCode ≠ [] := by
   constructor
   · unfold Falls getTagInlineCode getTagCallSiteBody
-    simp [rewriteRuntimeInstruction, flows, flowsOne]
+    simp [rewriteRuntimeInstruction, Instruction.mapCalls, flows, flowsOne]
   · unfold getTagInlineCode getTagCallSiteBody
     simp
 
@@ -396,7 +396,7 @@ theorem getTag_does : Does GetTags .getTag .getTag := by
     rw [List.getElem?_map, hBodyG1, callSite_rewriteInstructions_cells cells.blocks,
       List.getElem?_map, block]
     simp only [Option.map_some, getTag_callSite_block]
-    rw [rewriteRuntimeInstruction]
+    rw [rewriteRuntimeInstruction, Instruction.mapCalls]
     rfl
 
 theorem getTag_known (s : ResidentLinker.Step) : Known GetTags IsGetTag s := by
@@ -469,16 +469,16 @@ theorem isShared_does : Does IsShareds .isShared .isShared := by
     all_goals
       first
         | (refine Puts.map (φ := rewriteRuntimeInstruction .isShared isSharedName)
-              (by rewriter rewriteRuntimeInstruction) ?_ ((Track.refl _).push _)
-           rw [rewriteRuntimeInstruction]
+              (Rewriter.mapCalls _ _) ?_ ((Track.refl _).push _)
+           rw [rewriteRuntimeInstruction, Instruction.mapCalls]
            simp only [beq_self_eq_true, ↓reduceIte]
            exact .inr ⟨isSharedFunction, ⟨rfl, rfl, rfl⟩,
              rooted_of_silent Array.mem_push_self isShared_no_calls isShared_helper isShared_free.1 isShared_real,
              by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩⟩)
         | (rename_i existing hFind hEq
            refine Puts.map (φ := rewriteRuntimeInstruction .isShared isSharedName)
-              (by rewriter rewriteRuntimeInstruction) ?_ (Track.refl _)
-           rw [rewriteRuntimeInstruction]
+              (Rewriter.mapCalls _ _) ?_ (Track.refl _)
+           rw [rewriteRuntimeInstruction, Instruction.mapCalls]
            simp only [beq_self_eq_true, ↓reduceIte]
            exact .inr ⟨isSharedFunction, ⟨rfl, rfl, rfl⟩,
              rooted_of_silent (function_eq_of_beq hEq ▸ Array.mem_of_find?_eq_some hFind)
@@ -541,7 +541,7 @@ private theorem float_internalizeRuntimeOne_hits {G : Maker} {op : RuntimeOp}
   have hFName : f.name = name := hNameMatch name f hName hFn
   obtain ⟨hG, hHelp, hFree, hNo, _, hReal⟩ := hMake f hFn
   have hRw : Rewriter (rewriteRuntimeInstruction op name) := by
-    rewriter rewriteRuntimeInstruction
+    exact Rewriter.mapCalls _ _
   refine ⟨f, hG,
     rooted_of_silent (by rw [hFns]; exact Array.mem_push_self) hNo hHelp hFree.1 hReal,
     by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩, ?_⟩
@@ -560,7 +560,7 @@ private theorem float_internalizeRuntimeOne_hits {G : Maker} {op : RuntimeOp}
     hMapped, fun j l block => ?_⟩
   show (fn.body.map (rewriteRuntimeInstruction op name))[j]? = some (.block l [.call (.declaration f.name)])
   rw [List.getElem?_map, block]
-  simp [rewriteRuntimeInstruction, hFName]
+  simp [rewriteRuntimeInstruction, Instruction.mapCalls, hFName]
 
 private theorem float_foldlM_puts {G : Maker} {op : RuntimeOp}
     (hMake : ∀ f, runtimeFunction op = .ok f →
@@ -1003,8 +1003,8 @@ private theorem runtime_batch_puts {G : Maker} {op : RuntimeOp}
     obtain ⟨hTr, hMemBs⟩ := runtime_batch_forIn_track_mem (W := (· = op)) bs _ _ #[]
       (functionsByName_init_inv _ _) _ (by assumption)
     refine Puts.map (φ := rewriteRuntimeInstructionBatch _)
-      (by rewriter rewriteRuntimeInstructionBatch) ?_ hTr
-    rw [rewriteRuntimeInstructionBatch]
+      (Rewriter.mapCalls _ _) ?_ hTr
+    rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls]
     split
     · next name hGet =>
       obtain ⟨b, hbMem, hbOp, hbName⟩ := entry_of hGet
@@ -1355,11 +1355,12 @@ private theorem scalarBox_internalizeOperations_puts (kind : AbiKind)
       Track.foldlM (fun _ _ _ => ResidentScalarBox_installs) hInst
     have hMemInst : ∀ b ∈ bs, Binding.function b ∈ fns1 :=
       scalarBox_foldlM_install_mem bs _ fns1 hInst
-    refine Puts.map (φ := rewriteInstruction bs) (by rewriter rewriteInstruction) ?_
+    refine Puts.map (φ := rewriteInstruction bs) (Rewriter.mapCalls _ _) ?_
       (by first | exact hTrInst | exact hTrInst.push _)
-    rw [rewriteInstruction]
-    split
-    · next b hFind =>
+    rw [rewriteInstruction, Instruction.mapCalls]
+    cases hFind : bs.find? (fun b => Binding.operation b == .unbox kind) with
+    | some b =>
+      simp only [Option.map_some]
       have hbMem := Array.mem_of_find?_eq_some hFind
       have hbOp : Binding.operation b = .unbox kind := by
         have hP := Array.find?_some hFind
@@ -1388,7 +1389,7 @@ private theorem scalarBox_internalizeOperations_puts (kind : AbiKind)
       refine rooted_of_silent ?_ (unbox_no_calls bk) (unbox_helper bk) (unbox_free bk).1 (unbox_real bk)
       rw [← hFEq]
       first | exact hMemInst b hbMem | exact Array.mem_push_of_mem _ (hMemInst b hbMem)
-    · exact .inl rfl
+    | none => exact .inl rfl
 
 theorem unbox_scalarBoxes_does (kind : AbiKind) :
     Does Unboxes (.unbox kind) .scalarBoxesAvailable := by
@@ -1732,8 +1733,8 @@ private theorem mutation_internalizeBindings_puts {G : Maker} {op : RuntimeOp}
   rename_i fs hLoop
   have hAdded := loop_adds (fun b => Binding.function b) (fun x a => by post; all_goals rfl) hLoop
   subst hAdded
-  refine Puts.map (φ := rewriteInstruction _) (by rewriter rewriteInstruction) ?_ ((Track.refl _).append _)
-  rw [rewriteInstruction]
+  refine Puts.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _) ?_ ((Track.refl _).append _)
+  rw [rewriteInstruction, Instruction.mapCalls]
   split
   · next name hGet =>
     obtain ⟨b, hbMem, hbOp, hbName⟩ := entry_of hGet
@@ -2031,7 +2032,7 @@ theorem delete_does : Does Deletes .delete .releases := by
   obtain ⟨ops, df, recycle, ws, hRecIn, _, wrappers, form⟩ := releases_form_recycle ok
   generalize rs : (ops.toList.zipIdx.map fun x => (x.1, releaseName x.2)) = table at form
   refine ⟨[rewriteInstruction table (.call (.runtime .delete))], ?_, fun i f at_ cells => ?_⟩
-  · rw [rewriteInstruction]
+  · rw [rewriteInstruction, Instruction.mapCalls_table]
     split
     · next op' name found =>
       refine .inr ?_
@@ -2072,7 +2073,7 @@ theorem delete_does : Does Deletes .delete .releases := by
       simp only [Option.map_some]
       rw [specializeCheckedDecrementInstructions, specializeCheckedDecrementInstructions]
       · have one : ∀ b, rewriteInstruction table (.block l b) = .block l (b.map (rewriteInstruction table)) := by
-          intro b; rw [rewriteInstruction]
+          intro b; rw [rewriteInstruction, Instruction.mapCalls]
         exact congrArg some (one _)
       all_goals simp
 

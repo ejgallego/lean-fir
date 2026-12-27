@@ -928,40 +928,9 @@ theorem remapFunction_zeroCache (oldInits : Array Name)
 section IncRewrite
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
 
-mutual
-
-private theorem incRewriteInstruction_empty (i : Fir.Wasm.Instruction) :
-    rewriteInstruction (Std.HashMap.emptyWithCapacity 0) i = i := by
-  cases i with
-  | call t =>
-    cases t with
-    | declaration _ => rw [rewriteInstruction.eq_def]
-    | runtime op =>
-      rw [rewriteInstruction.eq_def]
-      dsimp only
-      have hNone : (Std.HashMap.emptyWithCapacity 0 : Std.HashMap RuntimeOp Name).get? op = none :=
-        Std.HashMap.getElem?_emptyWithCapacity
-      rw [hNone]
-  | block label body =>
-    rw [rewriteInstruction.eq_def]
-    simp only [incRewriteInstructions_empty body]
-  | loop label body =>
-    rw [rewriteInstruction.eq_def]
-    simp only [incRewriteInstructions_empty body]
-  | ifElse t e =>
-    rw [rewriteInstruction.eq_def]
-    simp only [incRewriteInstructions_empty t, incRewriteInstructions_empty e]
-  | _ => rw [rewriteInstruction.eq_def]
-termination_by sizeOf i
-
 private theorem incRewriteInstructions_empty (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) = is := by
-  cases is with
-  | nil => rfl
-  | cons i rest => rw [List.map_cons, incRewriteInstruction_empty i, incRewriteInstructions_empty rest]
-termination_by sizeOf is
-
-end
+  apply Instruction.mapCalls_list_eq_self <;> simp
 
 private theorem incRewriteFunction_empty (f : Fir.Wasm.Function) :
     ({ f with body := f.body.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) } :
@@ -1027,35 +996,9 @@ end IncRewrite
 section RelRewrite
 open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentRelease
 
-mutual
-
-private theorem relRewriteInstruction_nil (i : Fir.Wasm.Instruction) :
-    rewriteInstruction [] i = i := by
-  cases i with
-  | call t =>
-    cases t with
-    | declaration _ => rw [rewriteInstruction.eq_def]
-    | runtime op => rw [rewriteInstruction.eq_def]; rfl
-  | block label body =>
-    rw [rewriteInstruction.eq_def]
-    simp only [relRewriteInstructions_nil body]
-  | loop label body =>
-    rw [rewriteInstruction.eq_def]
-    simp only [relRewriteInstructions_nil body]
-  | ifElse t e =>
-    rw [rewriteInstruction.eq_def]
-    simp only [relRewriteInstructions_nil t, relRewriteInstructions_nil e]
-  | _ => rw [rewriteInstruction.eq_def]
-termination_by sizeOf i
-
 private theorem relRewriteInstructions_nil (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction []) = is := by
-  cases is with
-  | nil => rfl
-  | cons i rest => rw [List.map_cons, relRewriteInstruction_nil i, relRewriteInstructions_nil rest]
-termination_by sizeOf is
-
-end
+  apply Instruction.mapCalls_list_eq_self <;> simp
 
 private theorem relRewriteFunction_nil (f : Fir.Wasm.Function) :
     rewriteFunction [] f = f := by
@@ -1641,31 +1584,9 @@ section EmptyRewrites
 
 section CtorRewrite
 open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentConstructor
-mutual
-private theorem ctorRewriteInst_empty (i : Fir.Wasm.Instruction) :
-    rewriteInstruction (Std.HashMap.emptyWithCapacity 0) i = i := by
-  cases i with
-  | call t =>
-    cases t with
-    | declaration _ => rw [rewriteInstruction.eq_def]
-    | runtime op =>
-      rw [rewriteInstruction.eq_def]; dsimp only
-      have hNone : (Std.HashMap.emptyWithCapacity 0 : Std.HashMap RuntimeOp Name).get? op = none :=
-        Std.HashMap.getElem?_emptyWithCapacity
-      rw [hNone]
-  | block _ body | loop _ body =>
-    rw [rewriteInstruction.eq_def]; simp only [ctorRewriteInsts_empty body]
-  | ifElse t e =>
-    rw [rewriteInstruction.eq_def]; simp only [ctorRewriteInsts_empty t, ctorRewriteInsts_empty e]
-  | _ => rw [rewriteInstruction.eq_def]
-termination_by sizeOf i
 private theorem ctorRewriteInsts_empty (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) = is := by
-  cases is with
-  | nil => rfl
-  | cons i rest => rw [List.map_cons, ctorRewriteInst_empty i, ctorRewriteInsts_empty rest]
-termination_by sizeOf is
-end
+  apply Instruction.mapCalls_list_eq_self <;> simp
 private theorem ctorRewriteFn_empty (f : Fir.Wasm.Function) :
     rewriteFunction (Std.HashMap.emptyWithCapacity 0) f = f := by
   unfold rewriteFunction; cases f; simp [ctorRewriteInsts_empty]
@@ -1673,31 +1594,9 @@ end CtorRewrite
 
 section LitRewrite
 open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentLiteral
-mutual
-private theorem litRewriteInst_empty (i : Fir.Wasm.Instruction) :
-    rewriteInstruction (Std.HashMap.emptyWithCapacity 0) i = i := by
-  cases i with
-  | call t =>
-    cases t with
-    | declaration _ => rw [rewriteInstruction.eq_def]
-    | runtime op =>
-      rw [rewriteInstruction.eq_def]; dsimp only
-      have hNone : (Std.HashMap.emptyWithCapacity 0 : Std.HashMap RuntimeOp Name).get? op = none :=
-        Std.HashMap.getElem?_emptyWithCapacity
-      rw [hNone]
-  | block _ body | loop _ body =>
-    rw [rewriteInstruction.eq_def]; simp only [litRewriteInsts_empty body]
-  | ifElse t e =>
-    rw [rewriteInstruction.eq_def]; simp only [litRewriteInsts_empty t, litRewriteInsts_empty e]
-  | _ => rw [rewriteInstruction.eq_def]
-termination_by sizeOf i
 private theorem litRewriteInsts_empty (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) = is := by
-  cases is with
-  | nil => rfl
-  | cons i rest => rw [List.map_cons, litRewriteInst_empty i, litRewriteInsts_empty rest]
-termination_by sizeOf is
-end
+  apply Instruction.mapCalls_list_eq_self <;> simp
 private theorem litRewriteFn_empty (f : Fir.Wasm.Function) :
     rewriteFunction (Std.HashMap.emptyWithCapacity 0) f = f := by
   unfold rewriteFunction; cases f; simp [litRewriteInsts_empty]
@@ -1745,31 +1644,9 @@ end PartAppRewrite
 
 section MutRewrite
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentMutation
-mutual
-private theorem mutRewriteInst_empty (i : Fir.Wasm.Instruction) :
-    rewriteInstruction (Std.HashMap.emptyWithCapacity 0) i = i := by
-  cases i with
-  | call t =>
-    cases t with
-    | declaration _ => rw [rewriteInstruction.eq_def]
-    | runtime op =>
-      rw [rewriteInstruction.eq_def]; dsimp only
-      have hNone : (Std.HashMap.emptyWithCapacity 0 : Std.HashMap RuntimeOp Name).get? op = none :=
-        Std.HashMap.getElem?_emptyWithCapacity
-      rw [hNone]
-  | block _ body | loop _ body =>
-    rw [rewriteInstruction.eq_def]; simp only [mutRewriteInsts_empty body]
-  | ifElse t e =>
-    rw [rewriteInstruction.eq_def]; simp only [mutRewriteInsts_empty t, mutRewriteInsts_empty e]
-  | _ => rw [rewriteInstruction.eq_def]
-termination_by sizeOf i
 private theorem mutRewriteInsts_empty (is : List Fir.Wasm.Instruction) :
     is.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) = is := by
-  cases is with
-  | nil => rfl
-  | cons i rest => rw [List.map_cons, mutRewriteInst_empty i, mutRewriteInsts_empty rest]
-termination_by sizeOf is
-end
+  apply Instruction.mapCalls_list_eq_self <;> simp
 private theorem mutRewriteFns_empty (fs : Array Fir.Wasm.Function) :
     fs.map (fun fn => { fn with body := fn.body.map (rewriteInstruction (Std.HashMap.emptyWithCapacity 0)) }) =
       fs := by

@@ -825,14 +825,14 @@ private theorem internalizeOperationUnchecked_preserves_closureMatch
     (ok : internalizeOperationUnchecked targetOp name fn m = .ok out) :
     op ∈ out.runtimeOperations ∧ ∃ f ∈ out.functions, Fragment [.call (.runtime op)] f.body := by
   have hCallEq : rewriteRuntimeInstruction targetOp name (.call (.runtime op)) = .call (.runtime op) := by
-    rw [rewriteRuntimeInstruction]
+    rw [rewriteRuntimeInstruction, Instruction.mapCalls]
     simp [beq_false_of_ne hNe]
   obtain ⟨f, hf, hF⟩ := hFrag
   have hMapF : Fragment [.call (.runtime op)] (rewriteRuntimeFunction targetOp name f).body :=
     fragment_map_preserve_runtime
-      (fun l b => by rw [rewriteRuntimeInstruction])
-      (fun l b => by rw [rewriteRuntimeInstruction])
-      (fun t e => by rw [rewriteRuntimeInstruction])
+      (fun l b => by rw [rewriteRuntimeInstruction, Instruction.mapCalls])
+      (fun l b => by rw [rewriteRuntimeInstruction, Instruction.mapCalls])
+      (fun t e => by rw [rewriteRuntimeInstruction, Instruction.mapCalls])
       hCallEq hF (List.mem_singleton_self _)
   have hMemMap : rewriteRuntimeFunction targetOp name f ∈
       m.functions.map (rewriteRuntimeFunction targetOp name) :=
@@ -961,15 +961,15 @@ private theorem internalizeOperationsUnchecked_preserves_closureMatch
       (bindings.foldl (init := Std.HashMap.emptyWithCapacity bindings.size)
         (fun names binding => names.insert (RuntimeBinding.operation binding) (RuntimeBinding.name binding)))
       (.call (.runtime op)) = .call (.runtime op) := by
-    rw [rewriteRuntimeInstructionBatch, hNotInNames]
+    rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls, hNotInNames]
   obtain ⟨f, hf, hF⟩ := hFrag
   let names := bindings.foldl (init := Std.HashMap.emptyWithCapacity bindings.size)
     (fun names binding => names.insert (RuntimeBinding.operation binding) (RuntimeBinding.name binding))
   have hMapF : Fragment [.call (.runtime op)] (f.body.map (rewriteRuntimeInstructionBatch names)) :=
     fragment_map_preserve_runtime
-      (fun l b => by rw [rewriteRuntimeInstructionBatch])
-      (fun l b => by rw [rewriteRuntimeInstructionBatch])
-      (fun t e => by rw [rewriteRuntimeInstructionBatch])
+      (fun l b => by rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls])
+      (fun l b => by rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls])
+      (fun t e => by rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls])
       hCallEq hF (List.mem_singleton_self _)
   unfold internalizeOperationsUnchecked at ok
   peel ok

@@ -58,8 +58,8 @@ theorem increments_puts {op : RuntimeOp} (one : IsIncrement op) (m : Fir.Wasm.Mo
     rename_i bs made fs loop
     have loop := loop_adds (fun b => Binding.function b) (fun x a => by post; all_goals rfl) loop
     subst loop
-    refine Puts.first ((Track.refl _).push _) (Puts.map (φ := rewriteInstruction _) (by rewriter rewriteInstruction) ?_ ((Track.refl _).append _))
-    rw [rewriteInstruction]
+    refine Puts.first ((Track.refl _).push _) (Puts.map (φ := rewriteInstruction _) (Rewriter.mapCalls _ _) ?_ ((Track.refl _).append _))
+    rw [rewriteInstruction, Instruction.mapCalls]
     split
     · next name found =>
       obtain ⟨b, mem, same, eq⟩ := entry_of found

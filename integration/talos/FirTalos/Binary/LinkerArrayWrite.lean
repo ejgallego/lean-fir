@@ -732,7 +732,7 @@ end StructuralInvariants
 
 section LinkerPlacement
 
-open private slot_of_rewriter slots_map callSite_slots_id not_contains_of_not_mem
+open private callSite_slots_id not_contains_of_not_mem
   not_contains_filter
   getTag_slots_id isShared_slots_id getObjTagNat_slots_id readProj_slots_id
   closureProj_slots_id closureMatch_slots_id allocator_slots_id constructors_slots_id
@@ -800,20 +800,8 @@ private theorem array_selected_slots {n : Name}
     have hMap : Slots n (if ds.contains n then ResidentArray.externalName n else n)
         fs (fs.map fun function =>
           { function with body := function.body.map (rewriteInstruction ds) }) :=
-      slots_map fun f => slot_of_rewriter (φ := rewriteInstruction ds)
-        { block := fun _ _ => by rw [rewriteInstruction]
-          loop := fun _ _ => by rw [rewriteInstruction]
-          ifElse := fun _ _ => by rw [rewriteInstruction]
-          other := fun i hCall hBlk hLoop hIf => by
-            cases i <;> first
-              | (exact absurd rfl (hCall _))
-              | (exact absurd rfl (hBlk _ _))
-              | (exact absurd rfl (hLoop _ _))
-              | (exact absurd rfl (hIf _ _))
-              | (rw [rewriteInstruction] <;> simp) }
-        (by
-          rw [rewriteInstruction]
-          cases ds.contains n <;> simp) f
+      Slots.map fun f => Slot.map (φ := rewriteInstruction ds)
+        (Rewriter.mapCalls _ _).block (by rw [rewriteInstruction, Instruction.mapCalls]) f
     have hTrans := hCS.trans hMap
     intro i f hAt
     obtain ⟨g, hGAt, hSlot⟩ := hTrans i f hAt

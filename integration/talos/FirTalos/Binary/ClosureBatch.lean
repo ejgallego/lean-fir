@@ -95,8 +95,8 @@ private theorem runtime_batch_puts_rooted {G : Maker} {op : RuntimeOp}
     obtain ⟨hTr, hMemBs⟩ := runtime_batch_forIn_track_mem (W := (· = op)) bs _ _ #[]
       (functionsByName_init_inv _ _) _ (by assumption)
     refine Puts.map (φ := rewriteRuntimeInstructionBatch _)
-      (by rewriter rewriteRuntimeInstructionBatch) ?_ hTr
-    rw [rewriteRuntimeInstructionBatch]
+      (Rewriter.mapCalls _ _) ?_ hTr
+    rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls]
     split
     · next name hGet =>
       obtain ⟨b, hbMem, hbOp, hbName⟩ := entry_of hGet

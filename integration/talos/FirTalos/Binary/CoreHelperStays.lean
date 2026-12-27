@@ -2299,8 +2299,8 @@ private theorem cacheSets_hasOpCall {op : RuntimeOp}
            fun (r, i) => (r, ResidentCache.cacheSetName i)) f
          have hg : g ∈ a.functions := hSub g (Array.mem_map_of_mem hf)
          have hCG : CallsRuntime op g.body :=
-           rewriter_preserves_callsRuntime (by rewriter rewriteInstruction)
-             (by rw [rewriteInstruction, list_find?_none_of_ne _ hNoOp])
+           rewriter_preserves_callsRuntime (Rewriter.mapCalls _ _)
+             (by rw [Instruction.mapCalls_table, list_find?_none_of_ne _ hNoOp])
              f.body hC
          exact ⟨hROps ▸ collectRuntimeOps_of_callsRuntime hg hCG, g, hg, hNeR, hCG⟩
        first

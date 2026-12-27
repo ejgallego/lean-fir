@@ -57,7 +57,7 @@ open private calls_of_declCalls declCalls hasRuntimeCall
   adapted_import_results_length decodePhysicalLanes_singleton decodePhysicalLane_word32
   from FirTalos.Binary.LinkerStringRead
 open private nat_from_content word32_of_specValueRel_nat terminatesWith_mono
-  natShift_internalizeAvailable_extract natShift_rewriter slot_of_rewriter slots_map slots_push
+  natShift_internalizeAvailable_extract
   callSite_slots callTarget_ne_of_beq_false
   from FirTalos.Binary.LinkerNatArith
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentNatShift
@@ -533,9 +533,9 @@ theorem natLog2_installs {s : ResidentLinker.Step}
         have hS1 := callSite_slots (n := ``Nat.log2) hAway hRW
         have hS2 : Slots ``Nat.log2 ``Nat.log2 fs
             (fs.map fun c => { c with body := c.body.map (rewriteInstruction true false) }) :=
-          slots_map (slot_of_rewriter (natShift_rewriter true false) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
-        exact slots_push _ (hS1.trans hS2)
+          Slots.map (Slot.map (φ := rewriteInstruction true false) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))
+        exact Slots.push _ (hS1.trans hS2)
     | true =>
       have hBoth : (!(m.imports.any (·.declaration? == some ResidentNatShift.declaration)) &&
           !(m.imports.any (·.declaration? == some ResidentNatShift.log2Declaration))) = false := by
@@ -558,16 +558,16 @@ theorem natLog2_installs {s : ResidentLinker.Step}
         rw [hFns]; simp only [hNeeds, ↓reduceIte]; exact Array.mem_push_self ..
       have hSlots : Slots ``Nat.log2 ResidentNatShift.log2HelperName m.functions out.functions := by
         rw [hFns]; simp only [hNeeds, ↓reduceIte]
-        refine slots_push _ ?_
+        refine Slots.push _ ?_
         cases hSR : m.imports.any (·.declaration? == some ResidentNatShift.declaration) with
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          exact hS1.trans (slots_map (slot_of_rewriter (natShift_rewriter false true) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration])))
+          exact hS1.trans (Slots.map (Slot.map (φ := rewriteInstruction false true) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration])))
         | true =>
           simp only [↓reduceIte]
-          exact slots_push _ (hS1.trans (slots_map (slot_of_rewriter (natShift_rewriter true true) (by
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))))
+          exact Slots.push _ (hS1.trans (Slots.map (Slot.map (φ := rewriteInstruction true true) (Rewriter.mapCalls _ _).block (by
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]))))
       have hRoot : Rooted out.functions ResidentNatShift.log2Function := by
         refine ⟨⟨_, hInOut, .refl _⟩, natLog2_invariants.settled, ?_,
           natLog2_invariants.helper, natLog2_invariants.real⟩

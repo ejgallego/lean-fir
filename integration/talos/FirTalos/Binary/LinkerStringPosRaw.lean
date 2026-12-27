@@ -2014,7 +2014,7 @@ end HelperProperties
 
 section LinkerShipping
 
-open FirTalos.Binary.ExternalSlots (Slot Slots)
+open FirTalos.Binary.ExternalSlots (Slots)
 open FirTalos.Linker (bind_ok installBounds_keeps reserveRange_keeps)
 
 section StringInstall
@@ -2022,26 +2022,12 @@ section StringInstall
 open private internalizeSelected implementationHelperNames rewriteInstruction rewriteFunction
   from Fir.Wasm.Emit.ResidentString
 
-private theorem string_rewriteFunction_slot (ds : Array Name) (d : Name) (f : Fir.Wasm.Function) :
-    Slot d (if ds.contains d then ResidentString.externalName d else d) f (rewriteFunction ds f) := by
-  intro cells
-  refine ⟨⟨cells.name, fun i hi => ?_⟩, fun j l hj => ?_⟩
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-    obtain ⟨lbl, b, rfl⟩ := cells.blocks x hx
-    exact ⟨lbl, b.map (rewriteInstruction ds), by rw [rewriteInstruction]⟩
-  · simp only [rewriteFunction, List.getElem?_map, hj, Option.map_some, Option.some.injEq,
-      rewriteInstruction, List.map_cons, List.map_nil]
-    split <;> simp_all
-
 private theorem string_rewriteFunctions_slots (ds : Array Name) (d : Name)
     (fs extra : Array Fir.Wasm.Function) :
     Slots d (if ds.contains d then ResidentString.externalName d else d)
-      fs (fs.map (rewriteFunction ds) ++ extra) := by
-  intro i f hf
-  have hLt : i < fs.size := (Array.getElem?_eq_some_iff.mp hf).1
-  have hAt : (fs.map (rewriteFunction ds) ++ extra)[i]? = some (rewriteFunction ds f) := by
-    rw [Array.getElem?_append_left (by simp [hLt]), Array.getElem?_map, hf]; rfl
-  exact ⟨rewriteFunction ds f, hAt, string_rewriteFunction_slot ds d f⟩
+      fs (fs.map (rewriteFunction ds) ++ extra) :=
+  (Slots.mapBody (φ := rewriteInstruction ds) (Rewriter.mapCalls _ _).block
+    (by rw [rewriteInstruction, Instruction.mapCalls]) fs).append extra
 
 private theorem string_internalizeSelected_post {m out : Fir.Wasm.Module} {ds : Array Name}
     (hNoOfList : ds.contains `String.ofList = false)
@@ -2185,26 +2171,12 @@ open private internalizeSelected selectedInternalHelperNames rewriteInstruction
 private def byteArrayRewriteFn (ds : Array Name) (f : Fir.Wasm.Function) : Fir.Wasm.Function :=
   { f with body := f.body.map (rewriteInstruction ds) }
 
-private theorem byteArray_rewriteFunction_slot (ds : Array Name) (d : Name) (f : Fir.Wasm.Function) :
-    Slot d (if ds.contains d then ResidentByteArray.externalName d else d) f (byteArrayRewriteFn ds f) := by
-  intro cells
-  refine ⟨⟨cells.name, fun i hi => ?_⟩, fun j l hj => ?_⟩
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-    obtain ⟨lbl, b, rfl⟩ := cells.blocks x hx
-    exact ⟨lbl, b.map (rewriteInstruction ds), by rw [rewriteInstruction]⟩
-  · simp only [byteArrayRewriteFn, List.getElem?_map, hj, Option.map_some, Option.some.injEq,
-      rewriteInstruction, List.map_cons, List.map_nil]
-    split <;> simp_all
-
 private theorem byteArray_rewriteFunctions_slots (ds : Array Name) (d : Name)
     (fs extra : Array Fir.Wasm.Function) :
     Slots d (if ds.contains d then ResidentByteArray.externalName d else d)
-      fs (fs.map (byteArrayRewriteFn ds) ++ extra) := by
-  intro i f hf
-  have hLt : i < fs.size := (Array.getElem?_eq_some_iff.mp hf).1
-  have hAt : (fs.map (byteArrayRewriteFn ds) ++ extra)[i]? = some (byteArrayRewriteFn ds f) := by
-    rw [Array.getElem?_append_left (by simp [hLt]), Array.getElem?_map, hf]; rfl
-  exact ⟨byteArrayRewriteFn ds f, hAt, byteArray_rewriteFunction_slot ds d f⟩
+      fs (fs.map (byteArrayRewriteFn ds) ++ extra) :=
+  (Slots.mapBody (φ := rewriteInstruction ds) (Rewriter.mapCalls _ _).block
+    (by rw [rewriteInstruction, Instruction.mapCalls]) fs).append extra
 
 open FirTalos.Binary.HelperExports (Post)
 

@@ -1993,7 +1993,7 @@ open private declCalls calls_of_declCalls still_of_isStillList
   floatStrict_slots_id floatAvailable_slots_id natModStrict_slots_id
   natModAvailable_slots_id natShift_slots_id platform_slots_id usize_slots_id
   string_selected_slots byteArray_selected_slots not_contains_filter
-  callSite_slots_id slots_append slots_map slot_of_rewriter
+  callSite_slots_id
   from FirTalos.Binary.LinkerStringRead
 
 /-- The four zero-dependency pure-read trusted `Array` declarations. -/
@@ -2233,19 +2233,11 @@ private theorem array_selected_trusted_slots {n : Name}
       have hCS' : Slots n n m.functions fs :=
         callSite_slots_id (fun y hy => hArrCS y (Array.mem_toList_iff.mpr (Array.mem_filter.mp hy).1))
           (CompiledAbi.mapError_ok hCS)
-      refine hCS'.trans (slots_append _ (slots_map fun f => ?_))
-      refine slot_of_rewriter (φ := rewriteInstruction ds)
-        (by
-          constructor
-          · intros; rw [rewriteInstruction]
-          · intros; rw [rewriteInstruction]
-          · intros; rw [rewriteInstruction]
-          · intro i a b c d; cases i <;> first
-              | (exact absurd rfl (a _)) | (exact absurd rfl (b _ _))
-              | (exact absurd rfl (c _ _)) | (exact absurd rfl (d _ _))
-              | (rw [rewriteInstruction] <;> simp))
+      refine hCS'.trans (Slots.append _ (Slots.map fun f => ?_))
+      refine Slot.map (φ := rewriteInstruction ds)
+        (Rewriter.mapCalls _ _).block
         ?_ f
-      cases hC : ds.contains n <;> rw [rewriteInstruction, hC] <;> rfl
+      rw [rewriteInstruction, Instruction.mapCalls]
 
 private theorem array_selected_installs_mem {n : Name} {f : Fir.Wasm.Function} {ds : Array Name}
     (hMemFn : f ∈ functionsFor trustedCalls)

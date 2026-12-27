@@ -53,4 +53,47 @@ theorem Slots.trans (x : Slots n t a b) (y : Slots t u b c) : Slots n u a c := b
   obtain ⟨h, last, two⟩ := y i g mid
   exact ⟨h, last, one.trans two⟩
 
+/-- A proof about a probe cell needs just the block and its one call. -/
+theorem Slot.map {φ : Instruction → Instruction}
+    (block : ∀ l body, φ (.block l body) = .block l (body.map φ))
+    (call : φ (.call (.declaration n)) = .call (.declaration t)) (f : Function) :
+    Slot n t f { f with body := f.body.map φ } := by
+  intro cells
+  refine ⟨⟨cells.name, ?_⟩, ?_⟩
+  · intro i mem
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨l, body, rfl⟩ := cells.blocks j hj
+    exact ⟨l, body.map φ, block l body⟩
+  · intro j l at_
+    rw [List.getElem?_map, at_]
+    simp only [Option.map_some, block, List.map_cons, List.map_nil, call]
+
+theorem Slots.append (more : Array Function) (x : Slots n t a b) : Slots n t a (b ++ more) := by
+  intro i f at_
+  obtain ⟨g, found, slot⟩ := x i f at_
+  exact ⟨g, by rw [Array.getElem?_append_left (Array.getElem?_eq_some_iff.mp found).1]; exact found, slot⟩
+
+theorem Slots.push (g : Function) (x : Slots n t a b) : Slots n t a (b.push g) := by
+  rw [Array.push_eq_append]
+  exact x.append _
+
+theorem Slots.map {φ : Function → Function} (each : ∀ f, Slot n t f (φ f)) :
+    Slots n t a (a.map φ) :=
+  fun i f at_ => ⟨φ f, by rw [Array.getElem?_map, at_]; rfl, each f⟩
+
+theorem Slots.mapBody {φ : Instruction → Instruction}
+    (block : ∀ l body, φ (.block l body) = .block l (body.map φ))
+    (call : φ (.call (.declaration n)) = .call (.declaration t)) (fs : Array Function) :
+    Slots n t fs (fs.map fun f => { f with body := f.body.map φ }) :=
+  Slots.map (Slot.map block call)
+
+open private list_mapM_getElem? from FirTalos.HostedBackend in
+theorem Slots.mapM {ε : Type} {φ : Function → Except ε Function}
+    (each : ∀ f g, φ f = .ok g → Slot n t f g) (ok : a.mapM φ = .ok b) :
+    Slots n t a b := by
+  intro i f at_
+  obtain ⟨g, found, eq⟩ := list_mapM_getElem? (CompiledAbi.mapM_at ok)
+    (index := i) (x := f) (by simpa using at_)
+  exact ⟨g, by simpa using found, each f g eq⟩
+
 end FirTalos.Binary.ExternalSlots

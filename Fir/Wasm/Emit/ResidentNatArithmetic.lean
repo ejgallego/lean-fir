@@ -1367,17 +1367,8 @@ def externalFunctions : Array Function := #[
 def internalFunctions : Array Function := #[
   mulGenericFunction, divGenericFunction, modGenericFunction]
 
-private def rewriteInstruction (present : Array Name) : Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if present.contains declaration then
-        .call (.declaration (externalName declaration))
-      else .call (.declaration declaration)
-  | .block label body => .block label (body.map (rewriteInstruction present))
-  | .loop label body => .loop label (body.map (rewriteInstruction present))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteInstruction present))
-        (elseBody.map (rewriteInstruction present))
-  | instruction => instruction
+private def rewriteInstruction (present : Array Name) : Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if present.contains n then externalName n else n) (fun _ => none)
 
 private def requiredHelpers : Array Name := #[
   ResidentBigNumeric.validateNaturalName,

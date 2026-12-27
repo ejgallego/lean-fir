@@ -1120,22 +1120,8 @@ def internalFunctions : Array Function := #[
   integerCombineFunction]
 
 /-- Redirect the calls of the given externals to their helpers. -/
-private def rewriteInstruction (present : Array Name) : Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if present.contains declaration then
-        .call (.declaration (externalName declaration))
-      else
-        .call (.declaration declaration)
-  | .block label body =>
-      .block label (body.map (rewriteInstruction present))
-  | .loop label body =>
-      .loop label (body.map (rewriteInstruction present))
-  | .ifElse thenBody elseBody =>
-      .ifElse
-        (thenBody.map (rewriteInstruction present))
-        (elseBody.map (rewriteInstruction present))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+private def rewriteInstruction (present : Array Name) : Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if present.contains n then externalName n else n) (fun _ => none)
 
 private def rewriteFunction (present : Array Name) (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction present) }

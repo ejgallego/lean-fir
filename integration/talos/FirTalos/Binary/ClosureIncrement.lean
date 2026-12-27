@@ -98,10 +98,10 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
   let names := bs.foldl (fun t b => t.insert (Binding.operation b) (Binding.name b))
     (Std.HashMap.emptyWithCapacity bs.size)
   let ψ := rewriteInstruction names
-  have w : Rewriter (rewriteInstruction names) := by rewriter rewriteInstruction
+  have w : Rewriter (rewriteInstruction names) := Rewriter.mapCalls _ _
   have declFixed : ∀ n, ψ (.call (.declaration n)) = .call (.declaration n) := by
     intro n
-    simp [ψ, rewriteInstruction]
+    simp [ψ, rewriteInstruction, Instruction.mapCalls]
   refine ⟨ψ, w, declFixed, ⟨_, Array.mem_append_left _ (Array.mem_map.mpr
     ⟨f, Array.mem_push_of_mem _ mem, rfl⟩), Same.refl _⟩, ?_⟩
   by_cases hit : CallsRuntime (.inc 1 true) f.body
@@ -130,19 +130,19 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
         rw [bad] at under
         exact absurd under (by decide)
       refine ⟨?_, ?_⟩
-      · refine calls_map w (fun n hn => ⟨by rw [rewriteInstruction] <;> simp, .inl hn⟩) ?_ f.body calls
+      · refine calls_map w (fun n hn => ⟨by simp [rewriteInstruction, Instruction.mapCalls], .inl hn⟩) ?_ f.body calls
         intro op hop
         subst op
         refine ⟨name, ?_, .inr ⟨_, increment_rooted step
           (Array.mem_append_right _ (Array.mem_map.mpr ⟨b, hb, rfl⟩)), named.symm.trans eq, ?_⟩⟩
         · change names.get? (.inc 1 true) = some name at found
-          rw [rewriteInstruction, found]
+          rw [rewriteInstruction, Instruction.mapCalls, found]
         · rwa [← eq, named]
       · intro _
         refine ⟨name, k, Binding.function b, ?_, step, named.symm.trans eq, ?_⟩
         · change (rewriteInstruction names) (.call (.runtime (.inc 1 true))) =
             .call (.declaration name)
-          rw [rewriteInstruction, found]
+          rw [rewriteInstruction, Instruction.mapCalls, found]
         · exact increment_rooted step
             (Array.mem_append_right _ (Array.mem_map.mpr ⟨b, hb, rfl⟩))
     · obtain ⟨op, k⟩ := x
@@ -152,7 +152,7 @@ theorem increment_take {m out : Fir.Wasm.Module} {f : Function}
       rename_i f made'
       exact ⟨k, made', by cases made'; rfl⟩
   · have yes := calls_without_runtime f.body calls hit
-    refine ⟨calls_map w (fun n hn => ⟨by rw [rewriteInstruction] <;> simp, .inl hn⟩)
+    refine ⟨calls_map w (fun n hn => ⟨by simp [rewriteInstruction, Instruction.mapCalls], .inl hn⟩)
       (fun _ bad => bad.elim) _ yes, ?_⟩
     intro runtime
     exact False.elim (hit runtime)

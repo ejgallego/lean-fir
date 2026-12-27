@@ -147,21 +147,8 @@ private structure Binding where
   function : Function
 
 private def rewriteInstruction
-    (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction
-  | .call (.runtime candidate) =>
-      match names.get? candidate with
-      | some name => .call (.declaration name)
-      | none => .call (.runtime candidate)
-  | .block label body =>
-      .block label (body.map (rewriteInstruction names))
-  | .loop label body =>
-      .loop label (body.map (rewriteInstruction names))
-  | .ifElse thenBody elseBody =>
-      .ifElse
-        (thenBody.map (rewriteInstruction names))
-        (elseBody.map (rewriteInstruction names))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+    (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction :=
+  Instruction.mapCalls id names.get?
 
 /--
 Internalize nonrecursive reference-count increments. Checked immediate,

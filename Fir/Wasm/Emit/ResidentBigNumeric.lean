@@ -2155,21 +2155,8 @@ private def replacementNames : Std.HashMap Name Name :=
       names.insert (ResidentNumeric.externalName declaration) (externalName declaration)
 
 private def rewriteInstruction
-    (replacements : Std.HashMap Name Name) : Instruction → Instruction
-  | .call (.declaration name) =>
-      match replacements.get? name with
-      | some replacement => .call (.declaration replacement)
-      | none => .call (.declaration name)
-  | .block label body =>
-      .block label (body.map (rewriteInstruction replacements))
-  | .loop label body =>
-      .loop label (body.map (rewriteInstruction replacements))
-  | .ifElse thenBody elseBody =>
-      .ifElse
-        (thenBody.map (rewriteInstruction replacements))
-        (elseBody.map (rewriteInstruction replacements))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+    (replacements : Std.HashMap Name Name) : Instruction → Instruction :=
+  Instruction.mapCalls (fun n => (replacements.get? n).getD n) (fun _ => none)
 
 private def rewriteFunction (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction replacementNames) }

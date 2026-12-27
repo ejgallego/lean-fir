@@ -205,7 +205,7 @@ theorem delete_recycled_does : DoesRecycled DeletesRecycled .delete := by
   obtain ⟨ops, df, ws, _, wrappers, form⟩ := releases_form_of_named named ok
   generalize rs : (ops.toList.zipIdx.map fun x => (x.1, releaseName x.2)) = table at form
   refine ⟨[rewriteInstruction table (.call (.runtime .delete))], ?_, fun i f at_ cells => ?_⟩
-  · rw [rewriteInstruction]
+  · rw [rewriteInstruction, Instruction.mapCalls_table]
     split
     · next op' name found =>
       refine .inr ?_
@@ -246,7 +246,7 @@ theorem delete_recycled_does : DoesRecycled DeletesRecycled .delete := by
       simp only [Option.map_some]
       rw [specializeCheckedDecrementInstructions, specializeCheckedDecrementInstructions]
       · have one : ∀ b, rewriteInstruction table (.block l b) = .block l (b.map (rewriteInstruction table)) := by
-          intro b; rw [rewriteInstruction]
+          intro b; rw [rewriteInstruction, Instruction.mapCalls]
         exact congrArg some (one _)
       all_goals simp
 
@@ -783,11 +783,11 @@ private theorem getTagInlineCode_eq_linkerGetTag :
                     | x => x)
               | x => x)
         | x => x) := by
-  simp [getTagInlineCode, getTagCallSiteBody, rewriteRuntimeInstruction]
+  simp [getTagInlineCode, getTagCallSiteBody, rewriteRuntimeInstruction, Instruction.mapCalls]
 
 private theorem getTagInlineCode_still (ρ : Nat → Nat) :
     regl ρ getTagInlineCode = getTagInlineCode := by
-  simp [getTagInlineCode, getTagCallSiteBody, rewriteRuntimeInstruction, regl, reglOne]
+  simp [getTagInlineCode, getTagCallSiteBody, rewriteRuntimeInstruction, Instruction.mapCalls, regl, reglOne]
 
 private theorem instructions_getTagInline_decode {out : Fir.Wasm.Module} {g : Function}
     {L : FirTalos.LabelContext} {q : Wasm.Program}
@@ -799,7 +799,7 @@ private theorem instructions_getTagInline_decode {out : Fir.Wasm.Module} {g : Fu
       q = getTagInlineProgram objIdx resIdx i := by
   have hCopy := hCode
   unfold getTagInlineCode getTagCallSiteBody at hCopy
-  simp only [List.map_cons, List.map_nil, rewriteRuntimeInstruction, beq_self_eq_true, ↓reduceIte] at hCopy
+  simp only [List.map_cons, List.map_nil, rewriteRuntimeInstruction, Instruction.mapCalls, beq_self_eq_true, ↓reduceIte] at hCopy
   obtain ⟨_, rest1, hSetObj, hCopy, _⟩ := FirTalos.Linker.instructions_cons hCopy
   have hObj : ∃ objIdx, FirTalos.findFVar? (g.params.toList ++ g.locals.toList) inlineGetTagObjectLocal = some objIdx := by
     rw [FirTalos.instruction] at hSetObj

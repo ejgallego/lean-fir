@@ -1808,8 +1808,8 @@ private theorem natShift_log2_stepAt {m out : FwModule}
         have hS2 : CodeSlots [.call (.declaration ``Nat.log2)] [.call (.declaration ``Nat.log2)]
             fs (fs.map fun c => { c with body := c.body.map (rewriteInstruction true false) }) :=
           CodeSlots.of_map
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-            (fun l => by simp [rewriteInstruction, ResidentNatShift.declaration,
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration,
               ResidentNatShift.log2Declaration]) fs
         have hPush : ∀ (a : Array FwFunction) (x : FwFunction), a.push x = a ++ #[x] := fun _ _ => by simp
         rw [hPush]
@@ -1842,10 +1842,10 @@ private theorem natShift_log2_stepAt {m out : FwModule}
         [.call (.declaration ResidentNatShift.log2HelperName)]
         fs (fs.map fun c => { c with body := c.body.map (rewriteInstruction sr true) }) :=
       CodeSlots.of_map
-        (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
+        (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
         (fun l => by
           cases sr <;>
-            simp [rewriteInstruction, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]) fs
+            simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration, ResidentNatShift.log2Declaration]) fs
     have hOut : CodeSlots [.call (.declaration ``Nat.log2)]
         [.call (.declaration ResidentNatShift.log2HelperName)] m.functions out.functions := by
       rw [hFns]; simp only [hL2, ↓reduceIte]
@@ -1909,8 +1909,8 @@ private theorem natShift_shiftRight_stepAt {m out : FwModule}
             [.call (.declaration ``Nat.shiftRight)]
             fs (fs.map fun c => { c with body := c.body.map (rewriteInstruction false true) }) :=
           CodeSlots.of_map
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-            (fun l => by simp [rewriteInstruction, ResidentNatShift.declaration,
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteInstruction, Instruction.mapCalls, ResidentNatShift.declaration,
               ResidentNatShift.log2Declaration]) fs
         have hP : ∀ (a : Array FwFunction) (x : FwFunction), a.push x = a ++ #[x] := fun _ _ => by simp
         rw [hP]; exact CodeSlots.append _ (CodeSlots.trans hS1 hS2)
@@ -2054,8 +2054,8 @@ private theorem natArith_lor_stepAt {m out : FwModule}
           have hS2 : CodeSlots [.call (.declaration ``Nat.lor)] [.call (.declaration ``Nat.lor)]
               fs (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
             CodeSlots.of_map
-              (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-              (fun l => by simp only [List.map_cons, List.map_nil, rewriteInstruction, hNoCont,
+              (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+              (fun l => by simp only [List.map_cons, List.map_nil, rewriteInstruction, Instruction.mapCalls, hNoCont,
                 Bool.false_eq_true, ↓reduceIte]) fs
           exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.trans hS1 hS2))
     refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩
@@ -2112,9 +2112,9 @@ private theorem natArith_lor_stepAt {m out : FwModule}
             [.call (.declaration ResidentNatArithmetic.lorFunction.name)]
             fs (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
           CodeSlots.of_map
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
             (fun l => by
-              simp only [List.map_cons, List.map_nil, rewriteInstruction, hCont, ↓reduceIte]
+              simp only [List.map_cons, List.map_nil, rewriteInstruction, Instruction.mapCalls, hCont, ↓reduceIte]
               rfl) fs
         exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.trans hS1 hS2))
     refine ⟨_, .inr ⟨[ResidentNatArithmetic.lorFunction], ⟨rfl, rfl⟩, by simpa using hRoot,
@@ -2198,8 +2198,8 @@ private theorem natArith_land_stepAt {m out : FwModule}
           have hS2 : CodeSlots [.call (.declaration ``Nat.land)] [.call (.declaration ``Nat.land)]
               fs (fs.map fun fn => { fn with body := fn.body.map (rewriteInstruction present) }) :=
             CodeSlots.of_map
-              (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-              (fun l => by simp only [List.map_cons, List.map_nil, rewriteInstruction, hNoCont,
+              (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+              (fun l => by simp only [List.map_cons, List.map_nil, rewriteInstruction, Instruction.mapCalls, hNoCont,
                 Bool.false_eq_true, ↓reduceIte]) fs
           exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.trans hS1 hS2))
     refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩

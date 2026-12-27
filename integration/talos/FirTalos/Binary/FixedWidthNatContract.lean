@@ -2398,31 +2398,6 @@ theorem compiled_core_caches_with_bigNumeric_group
 
 /-! ## 4. Concrete linker installation proofs (`.bigNumeric`, `.fixedWidthAvailable`, `.usizeAvailable`, `.floatAvailable`) -/
 
-private theorem slots_of_map {n t : Name} {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction}
-    (hBlock : ∀ l b, φ (.block l b) = .block l (b.map φ))
-    (hCall : φ (.call (.declaration n)) = .call (.declaration t))
-    (fs : Array Fir.Wasm.Function) :
-    Slots n t fs (fs.map fun f => { f with body := f.body.map φ }) := by
-  intro i f hAt
-  obtain ⟨hLt, rfl⟩ := Array.getElem?_eq_some_iff.mp hAt
-  refine ⟨{ fs[i] with body := fs[i].body.map φ }, ?_, fun hCells => ⟨⟨hCells.name, ?_⟩, ?_⟩⟩
-  · rw [Array.getElem?_map, Array.getElem?_eq_getElem hLt]; rfl
-  · intro ins hMem
-    obtain ⟨orig, hOrigMem, rfl⟩ := List.mem_map.mp hMem
-    obtain ⟨l, b, rfl⟩ := hCells.blocks orig hOrigMem
-    exact ⟨l, b.map φ, hBlock l b⟩
-  · intro j l hBody
-    rw [List.getElem?_map, hBody]
-    simp [hBlock, hCall]
-
-private theorem slots_append {n t : Name} {a b c : Array Fir.Wasm.Function}
-    (h : Slots n t a b) : Slots n t a (b ++ c) := by
-  intro i f hAt
-  obtain ⟨g, hGAt, hSlot⟩ := h i f hAt
-  obtain ⟨hLt, rfl⟩ := Array.getElem?_eq_some_iff.mp hGAt
-  refine ⟨b[i], ?_, hSlot⟩
-  rw [Array.getElem?_append_left hLt, Array.getElem?_eq_getElem hLt]
-
 section CallSiteUntouched
 
 open private rewriteFunction rewriteInstructions rewriteInstruction
@@ -2547,10 +2522,10 @@ theorem bigNumeric_spares_nonflat {n : Name} (hNotFlat : ¬ Flat n)
     simp only [Bool.false_eq_true, ite_false]
     post
     have hCS := slots_callSite_untouched hNoneCS (Binary.CompiledAbi.mapError_ok (by assumption))
-    exact slots_append (slots_append (hCS.trans (slots_of_map
+    exact Slots.append _ (Slots.append _ (hCS.trans (Slots.mapBody
       (φ := rewriteInstruction replacementNames)
-      (fun l b => by rw [rewriteInstruction])
-      (by rw [rewriteInstruction, hNoneMap]) _)))
+      (Rewriter.mapCalls _ _).block
+      (by rw [rewriteInstruction, Instruction.mapCalls, hNoneMap]; rfl) _)))
   exact hPost out ok'
 
 end BigNumericSpares
@@ -2609,18 +2584,18 @@ theorem fixedWidth_groupInstalls (k : NonAllocNatConv) (hFW : k.isFixedWidth = t
             have hInDs : k.declName ∈ ds := by
               simpa [Array.contains_iff_mem] using hPres
             exact Array.contains_iff_mem.mpr (Array.mem_map_of_mem hInDs)
-          · have hMap := slots_of_map (n := k.declName) (t := k.helperFn.name)
+          · have hMap := Slots.mapBody (n := k.declName) (t := k.helperFn.name)
               (φ := rewriteInstruction ds)
-              (fun l b => by rw [rewriteInstruction])
-              (by rw [rewriteInstruction, hPres, hHelperName]; rfl) m.functions
-            exact slots_append hMap
+              (Rewriter.mapCalls _ _).block
+              (by rw [rewriteInstruction, Instruction.mapCalls, hPres, hHelperName]; rfl) m.functions
+            exact Slots.append _ hMap
         · left
           have hFalse : ds.contains k.declName = false := Bool.eq_false_iff.mpr hPres
-          have hMap := slots_of_map (n := k.declName) (t := k.declName)
+          have hMap := Slots.mapBody (n := k.declName) (t := k.declName)
             (φ := rewriteInstruction ds)
-            (fun l b => by rw [rewriteInstruction])
-            (by rw [rewriteInstruction, hFalse]; rfl) m.functions
-          exact slots_append hMap
+            (Rewriter.mapCalls _ _).block
+            (by rw [rewriteInstruction, Instruction.mapCalls, hFalse]; rfl) m.functions
+          exact Slots.append _ hMap
   rcases hPost out ok' with hSame | ⟨hMemOut, hSlots⟩
   · exact .inl hSame
   · refine .inr ⟨k.helperFn, ⟨k, hSingle, rfl, rfl⟩, ?_, k.helperFn_calls_bigNumeric, hSlots⟩
@@ -2657,9 +2632,9 @@ theorem fixedWidth_spares_other {n : Name}
           have hMem := (Array.mem_filter.mp (Array.contains_iff_mem.mp hT)).1
           have hIn := Array.contains_iff_mem.mpr hMem
           rw [hNotIn] at hIn; cases hIn
-        exact slots_append (slots_of_map (n := n) (t := n) (φ := rewriteInstruction ds)
-          (fun l b => by rw [rewriteInstruction])
-          (by rw [rewriteInstruction, hNotDs]; rfl) m.functions)
+        exact Slots.append _ (Slots.mapBody (n := n) (t := n) (φ := rewriteInstruction ds)
+          (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, hNotDs]; rfl) m.functions)
   exact hPost out ok'
 
 /-- `.fixedWidthAvailable` installs `ResidentFixedWidth.uint32ToNatFunction` for
@@ -2698,17 +2673,17 @@ theorem fixedWidth_alloc_installs_uint32ToNat {m out : Fir.Wasm.Module}
             refine Array.mem_filter.mpr ⟨hInFns, ?_⟩
             have hInDs : ``UInt32.toNat ∈ ds := Array.contains_iff_mem.mp hPres
             exact Array.contains_iff_mem.mpr (Array.mem_map_of_mem hInDs)
-          · exact slots_append (slots_of_map (n := ``UInt32.toNat)
+          · exact Slots.append _ (Slots.mapBody (n := ``UInt32.toNat)
               (t := ResidentFixedWidth.uint32ToNatFunction.name)
               (φ := rewriteInstruction ds)
-              (fun l b => by rw [rewriteInstruction])
-              (by rw [rewriteInstruction, hPres]; rfl) m.functions)
+              (Rewriter.mapCalls _ _).block
+              (by rw [rewriteInstruction, Instruction.mapCalls, hPres]; rfl) m.functions)
         · left
           have hFalse : ds.contains ``UInt32.toNat = false := Bool.eq_false_iff.mpr hPres
-          exact slots_append (slots_of_map (n := ``UInt32.toNat) (t := ``UInt32.toNat)
+          exact Slots.append _ (Slots.mapBody (n := ``UInt32.toNat) (t := ``UInt32.toNat)
             (φ := rewriteInstruction ds)
-            (fun l b => by rw [rewriteInstruction])
-            (by rw [rewriteInstruction, hFalse]; rfl) m.functions)
+            (Rewriter.mapCalls _ _).block
+            (by rw [rewriteInstruction, Instruction.mapCalls, hFalse]; rfl) m.functions)
   exact hPost out ok'
 
 end FixedWidthInstalls
@@ -2766,17 +2741,17 @@ theorem usizeOfNatLT_groupInstalls :
           refine Array.mem_filter.mpr ⟨hInFns, ?_⟩
           have hInP : `USize.ofNatLT ∈ present := Array.contains_iff_mem.mp hPres
           exact Array.contains_iff_mem.mpr (Array.mem_map_of_mem hInP)
-        · exact slots_append (hCS.trans (slots_of_map (n := `USize.ofNatLT)
+        · exact Slots.append _ (hCS.trans (Slots.mapBody (n := `USize.ofNatLT)
             (t := ResidentUSize.ofNatLTFunction.name)
             (φ := rewriteInstruction present)
-            (fun l b => by rw [rewriteInstruction])
-            (by rw [rewriteInstruction, hPres]; rfl) _))
+            (Rewriter.mapCalls _ _).block
+            (by rw [rewriteInstruction, Instruction.mapCalls, hPres]; rfl) _))
       · left
         have hFalse : present.contains `USize.ofNatLT = false := Bool.eq_false_iff.mpr hPres
-        exact slots_append (hCS.trans (slots_of_map (n := `USize.ofNatLT) (t := `USize.ofNatLT)
+        exact Slots.append _ (hCS.trans (Slots.mapBody (n := `USize.ofNatLT) (t := `USize.ofNatLT)
           (φ := rewriteInstruction present)
-          (fun l b => by rw [rewriteInstruction])
-          (by rw [rewriteInstruction, hFalse]; rfl) _))
+          (Rewriter.mapCalls _ _).block
+          (by rw [rewriteInstruction, Instruction.mapCalls, hFalse]; rfl) _))
   rcases hPost out ok' with hSame | ⟨hMemOut, hSlots⟩
   · exact .inl hSame
   · refine .inr ⟨ResidentUSize.ofNatLTFunction, ⟨.usizeOfNatLT, rfl, rfl, rfl⟩,
@@ -2818,10 +2793,10 @@ theorem usize_spares_other {n : Name}
         have hMem := (Array.mem_filter.mp (Array.contains_iff_mem.mp hT)).1
         have hIn := Array.contains_iff_mem.mpr hMem
         rw [hNotIn] at hIn; cases hIn
-      exact slots_append (hCS.trans (slots_of_map (n := n) (t := n)
+      exact Slots.append _ (hCS.trans (Slots.mapBody (n := n) (t := n)
         (φ := rewriteInstruction present)
-        (fun l b => by rw [rewriteInstruction])
-        (by rw [rewriteInstruction, hNotP]; rfl) _))
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteInstruction, Instruction.mapCalls, hNotP]; rfl) _))
   exact hPost out ok'
 
 end USizeInstalls
@@ -2840,10 +2815,10 @@ private theorem float_runtime_slots (n : Name) (m : Fir.Wasm.Module) :
     intro mod op
     unfold internalizeRuntimeOne
     post
-    exact slots_append (c := #[_]) (slots_of_map (n := n) (t := n)
+    exact Slots.append (more := #[_]) (Slots.mapBody (n := n) (t := n)
       (φ := rewriteRuntimeInstruction op _)
-      (fun l b => by rw [rewriteRuntimeInstruction])
-      (by simp [rewriteRuntimeInstruction]) mod.functions)
+      (Rewriter.mapCalls _ _).block
+      (by simp [rewriteRuntimeInstruction, Instruction.mapCalls]) mod.functions)
   have hFold : ∀ (ops : List RuntimeOp) (mod : Fir.Wasm.Module),
       Post (fun out => Slots n n mod.functions out.functions)
         (ops.foldlM internalizeRuntimeOne mod) := by
@@ -2883,19 +2858,19 @@ private theorem float_uint64ToNat_step (present : Array Name) (m mid : Fir.Wasm.
       refine Array.mem_filter.mpr ⟨hInFns, ?_⟩
       have hInP : ``UInt64.toNat ∈ present := Array.contains_iff_mem.mp hPres
       exact Array.contains_iff_mem.mpr (Array.mem_map_of_mem hInP)
-    · have hMap := slots_of_map (n := ``UInt64.toNat)
+    · have hMap := Slots.mapBody (n := ``UInt64.toNat)
         (t := ResidentFloat.uint64ToNatFunction.name)
         (φ := rewriteExternalInstruction present)
-        (fun l b => by rw [rewriteExternalInstruction])
-        (by rw [rewriteExternalInstruction, hPres]; rfl) mid.functions
-      exact slots_append (hRT.trans hMap)
+        (Rewriter.mapCalls _ _).block
+        (by rw [rewriteExternalInstruction, Instruction.mapCalls, hPres]; rfl) mid.functions
+      exact Slots.append _ (hRT.trans hMap)
   · left
     have hFalse : present.contains ``UInt64.toNat = false := Bool.eq_false_iff.mpr hPres
-    have hMap := slots_of_map (n := ``UInt64.toNat) (t := ``UInt64.toNat)
+    have hMap := Slots.mapBody (n := ``UInt64.toNat) (t := ``UInt64.toNat)
       (φ := rewriteExternalInstruction present)
-      (fun l b => by rw [rewriteExternalInstruction])
-      (by rw [rewriteExternalInstruction, hFalse]; rfl) mid.functions
-    exact slots_append (hRT.trans hMap)
+      (Rewriter.mapCalls _ _).block
+      (by rw [rewriteExternalInstruction, Instruction.mapCalls, hFalse]; rfl) mid.functions
+    exact Slots.append _ (hRT.trans hMap)
 
 /-- `.floatAvailable` installs `ResidentFloat.uint64ToNatFunction` for `UInt64.toNat`
 (leaving its probe slot untouched when not imported). -/

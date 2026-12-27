@@ -2430,8 +2430,8 @@ private theorem step_keeps_ctor {n : Name} {m out : Fir.Wasm.Module}
       | refine ⟨(CodeSlots.of_map
             (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
             (φ := rewriteInstruction _)
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-            (fun l => by simp [rewriteInstruction]) m.functions).trans
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteInstruction, Instruction.mapCalls]) m.functions).trans
             (CodeSlots.of_foldlM ‹_› fun a x => by
               unfold installBinding; post
               all_goals first | exact .refl _ _ | exact (CodeSlots.refl _ _).push _),
@@ -2455,8 +2455,8 @@ private theorem step_keeps_immNat {n : Name} {m out : Fir.Wasm.Module}
       | refine ⟨(CodeSlots.of_map
             (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
             (φ := rewriteInstruction _)
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-            (fun l => by simp [rewriteInstruction]) m.functions).trans
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteInstruction, Instruction.mapCalls]) m.functions).trans
             (CodeSlots.of_foldlM ‹_› fun a x => by
               unfold installBinding; post
               all_goals first | exact .refl _ _ | exact (CodeSlots.refl _ _).push _),
@@ -2527,8 +2527,8 @@ private theorem step_keeps_mutation {n : Name} {m out : Fir.Wasm.Module}
       | refine ⟨(CodeSlots.of_map
             (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
             (φ := rewriteInstruction _)
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-            (fun l => by simp [rewriteInstruction]) m0.functions).trans
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteInstruction, Instruction.mapCalls]) m0.functions).trans
             (CodeSlots.of_forIn (proj := id) ‹_› fun x a => by
               post
               all_goals first | exact .refl _ _ | exact (CodeSlots.refl _ _).push _),
@@ -2571,8 +2571,8 @@ private theorem step_keeps_inc {n : Name} {m out : Fir.Wasm.Module}
             ((CodeSlots.of_map
               (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
               (φ := rewriteInstruction _)
-              (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-              (fun l => by simp [rewriteInstruction]) _).trans
+              (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+              (fun l => by simp [rewriteInstruction, Instruction.mapCalls]) _).trans
               (CodeSlots.of_forIn (proj := id) ‹_› fun x a => by
                 post
                 all_goals first | exact .refl _ _ | exact (CodeSlots.refl _ _).push _)),
@@ -2621,8 +2621,8 @@ private theorem step_keeps_rel {n : Name} {m out : Fir.Wasm.Module}
       | exact ⟨((hSpec.trans (CodeSlots.of_map
           (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
           (φ := rewriteInstruction _)
-          (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-          (fun l => by simp [rewriteInstruction]) _)).append _).append _,
+          (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+          (fun l => by simp [rewriteInstruction, Instruction.mapCalls]) _)).append _).append _,
         fun h => hasExtImport_of_runtime_filter (by
           unfold ResidentRelease.specializeCheckedDecrements
           exact hasExtImport_of_runtime_filter h)⟩
@@ -2660,8 +2660,8 @@ private theorem step_keeps_scalarBox {n : Name} (hNotU32 : n ≠ `UInt32.decEq)
         (CodeSlots.of_map
           (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
           (φ := rewriteInstruction _)
-          (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-          (fun l => by simp [rewriteInstruction, ResidentScalarBox.externalDeclarations, hNotU32]) m.functions).trans
+          (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+          (fun l => by simp [rewriteInstruction, Instruction.mapCalls, ResidentScalarBox.externalDeclarations, hNotU32]) m.functions).trans
           (CodeSlots.of_foldlM ‹_› fun a x => by
             unfold installBinding; post
             all_goals first | exact .refl _ _ | exact (CodeSlots.refl _ _).push _)
@@ -2706,13 +2706,13 @@ private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Nam
         | exact (CodeSlots.of_map
             (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
             (φ := rewriteRuntimeInstruction op name)
-            (fun l b => ⟨_, by rw [rewriteRuntimeInstruction]⟩)
-            (fun l => by simp [rewriteRuntimeInstruction]) m0.functions).push _
+            (fun l b => ⟨_, by rw [rewriteRuntimeInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteRuntimeInstruction, Instruction.mapCalls]) m0.functions).push _
         | exact CodeSlots.of_map
             (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
             (φ := rewriteRuntimeInstruction op name)
-            (fun l b => ⟨_, by rw [rewriteRuntimeInstruction]⟩)
-            (fun l => by simp [rewriteRuntimeInstruction]) m0.functions
+            (fun l b => ⟨_, by rw [rewriteRuntimeInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteRuntimeInstruction, Instruction.mapCalls]) m0.functions
   have hOpsUnchecked : ∀ {bs m0 out0},
       internalizeOperationsUnchecked bs m0 = .ok out0 →
       CodeSlots [.call (.declaration n)] [.call (.declaration n)] m0.functions out0.functions ∧
@@ -2729,8 +2729,8 @@ private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Nam
         | refine ⟨(CodeSlots.of_map
               (srcCode := [.call (.declaration n)]) (dstCode := [.call (.declaration n)])
               (φ := rewriteRuntimeInstructionBatch _)
-              (fun l b => ⟨_, by rw [rewriteRuntimeInstructionBatch]⟩)
-              (fun l => by simp [rewriteRuntimeInstructionBatch]) m0.functions).trans
+              (fun l b => ⟨_, by rw [rewriteRuntimeInstructionBatch, Instruction.mapCalls]⟩)
+              (fun l => by simp [rewriteRuntimeInstructionBatch, Instruction.mapCalls]) m0.functions).trans
               (CodeSlots.of_forIn (code := [.call (.declaration n)]) (proj := Prod.fst) ‹_›
                 fun x st => by
                   post
@@ -2892,9 +2892,9 @@ private theorem numericAvailable_rewrites_decision {n : Name} (hDec : IsNatDecis
           (srcCode := [.call (.declaration n)])
           (dstCode := [.call (.declaration (ResidentNumeric.externalName n))])
           (φ := rewriteInstruction _)
-          (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
+          (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
           (fun l => by
-            simp only [rewriteInstruction, List.map_cons, List.map_nil]
+            simp only [rewriteInstruction, Instruction.mapCalls, List.map_cons, List.map_nil]
             have hC : (ResidentNumeric.externalDeclarations.filter fun decl =>
                 m.imports.any (·.declaration? == some decl)).contains n = true := hInPres
             rw [hC]; rfl) m.functions).append _).append _
@@ -3284,6 +3284,7 @@ private theorem bigNumeric_rewrites_decision {n : Name} (hDec : IsNatDecisionDec
             some (intDecisionFunction k).name := by
           have hR := replacementNames_get?_of_intDecision k
           cases k <;> exact hR
+        rw [Std.HashMap.get?_eq_getElem?] at hGet
         exact ((h1.trans (by
           rw [natDecisionTargetCode_int]
           unfold rewriteFunction
@@ -3291,8 +3292,8 @@ private theorem bigNumeric_rewrites_decision {n : Name} (hDec : IsNatDecisionDec
             (srcCode := [.call (.declaration (ResidentNumeric.externalName (intDecisionDecl k)))])
             (dstCode := [.call (.declaration (intDecisionFunction k).name)])
             (φ := rewriteInstruction replacementNames)
-            (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-            (fun l => by simp [rewriteInstruction, ← Std.HashMap.get?_eq_getElem?, hGet]) _)).append _).append _
+            (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+            (fun l => by simp [rewriteInstruction, Instruction.mapCalls, hGet]) _)).append _).append _
   unfold applyStep at ok
   exact hPost out (CompiledAbi.transform_ok ok)
 

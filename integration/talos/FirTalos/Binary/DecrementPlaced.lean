@@ -125,7 +125,7 @@ theorem releases_does {op : RuntimeOp} (one : IsDecrement op) : Does Decrements 
   obtain ⟨ops, df, recycle, ws, once, wrappers, form⟩ := releases_form ok
   generalize rs : (ops.toList.zipIdx.map fun x => (x.1, releaseName x.2)) = table at form
   refine ⟨[rewriteInstruction table (.call (.runtime (.dec 1 check known)))], ?_, fun i f at_ cells => ?_⟩
-  · rw [rewriteInstruction]
+  · rw [rewriteInstruction, Instruction.mapCalls_table]
     split
     · next op' name found =>
       refine .inr ?_
@@ -155,7 +155,7 @@ theorem releases_does {op : RuntimeOp} (one : IsDecrement op) : Does Decrements 
       simp only [Option.map_some]
       rw [specializeCheckedDecrementInstructions, specializeCheckedDecrementInstructions]
       · have one : ∀ b, rewriteInstruction table (.block l b) = .block l (b.map (rewriteInstruction table)) := by
-          intro b; rw [rewriteInstruction]
+          intro b; rw [rewriteInstruction, Instruction.mapCalls]
         exact congrArg some (one _)
       all_goals simp
 

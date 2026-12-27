@@ -592,23 +592,10 @@ private structure Binding where
   function : Function
 
 private def rewriteInstruction (bindings : Array Binding) :
-    Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if externalDeclarations.contains declaration then
-        .call (.declaration uint32DecEqName)
-      else
-        .call (.declaration declaration)
-  | .call (.runtime operation) =>
-      match bindings.find? (fun binding => binding.operation == operation) with
-      | some binding => .call (.declaration binding.name)
-      | none => .call (.runtime operation)
-  | .block label body => .block label (body.map (rewriteInstruction bindings))
-  | .loop label body => .loop label (body.map (rewriteInstruction bindings))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteInstruction bindings))
-        (elseBody.map (rewriteInstruction bindings))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+    Instruction → Instruction :=
+  Instruction.mapCalls
+    (fun n => if externalDeclarations.contains n then uint32DecEqName else n)
+    (fun op => (bindings.find? (fun b => b.operation == op)).map Binding.name)
 
 private def installBinding (functions : Array Function) (binding : Binding) :
     Except LinkError (Array Function) := do

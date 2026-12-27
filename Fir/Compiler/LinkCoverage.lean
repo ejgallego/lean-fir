@@ -7760,109 +7760,6 @@ private def UnhandledOp (op : RuntimeOp) : Prop :=
   ResidentLiteral.isStringLiteral op = false ∧
   rrIsClosureAppOp op = false
 
--- General empty-rewrite identity lemmas on `Instruction`
-private theorem rctorRewriteInstr_empty (c : Nat) :
-    ∀ (i : Instruction), rctorRewriteInstr (Std.HashMap.emptyWithCapacity c : Std.HashMap RuntimeOp Name) i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | declaration _ => unfold rctorRewriteInstr; rfl | runtime ro => simp [rctorRewriteInstr]
-  | block l b =>
-      unfold rctorRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx
-      exact rctorRewriteInstr_empty c x
-  | loop l b =>
-      unfold rctorRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx
-      exact rctorRewriteInstr_empty c x
-  | ifElse t e =>
-      unfold rctorRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rctorRewriteInstr_empty c x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rctorRewriteInstr_empty c x
-  | _ => unfold rctorRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
-private theorem rlitRewriteInstr_empty (c : Nat) :
-    ∀ (i : Instruction), rlitRewriteInstr (Std.HashMap.emptyWithCapacity c : Std.HashMap RuntimeOp Name) i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | declaration _ => unfold rlitRewriteInstr; rfl | runtime ro => simp [rlitRewriteInstr]
-  | block l b =>
-      unfold rlitRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rlitRewriteInstr_empty c x
-  | loop l b =>
-      unfold rlitRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rlitRewriteInstr_empty c x
-  | ifElse t e =>
-      unfold rlitRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rlitRewriteInstr_empty c x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rlitRewriteInstr_empty c x
-  | _ => unfold rlitRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
-private theorem rmutRewriteInstr_empty (c : Nat) :
-    ∀ (i : Instruction), rmutRewriteInstr (Std.HashMap.emptyWithCapacity c : Std.HashMap RuntimeOp Name) i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | declaration _ => unfold rmutRewriteInstr; rfl | runtime ro => simp [rmutRewriteInstr]
-  | block l b =>
-      unfold rmutRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rmutRewriteInstr_empty c x
-  | loop l b =>
-      unfold rmutRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rmutRewriteInstr_empty c x
-  | ifElse t e =>
-      unfold rmutRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rmutRewriteInstr_empty c x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rmutRewriteInstr_empty c x
-  | _ => unfold rmutRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
-private theorem rrcRewriteInstr_empty (c : Nat) :
-    ∀ (i : Instruction), rrcRewriteInstr (Std.HashMap.emptyWithCapacity c : Std.HashMap RuntimeOp Name) i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | declaration _ => unfold rrcRewriteInstr; rfl | runtime ro => simp [rrcRewriteInstr]
-  | block l b =>
-      unfold rrcRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rrcRewriteInstr_empty c x
-  | loop l b =>
-      unfold rrcRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rrcRewriteInstr_empty c x
-  | ifElse t e =>
-      unfold rrcRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rrcRewriteInstr_empty c x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rrcRewriteInstr_empty c x
-  | _ => unfold rrcRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
-private theorem rrelRewriteInstr_empty :
-    ∀ (i : Instruction), rrelRewriteInstr [] i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | declaration _ => unfold rrelRewriteInstr; rfl | runtime ro => simp [rrelRewriteInstr]
-  | block l b =>
-      unfold rrelRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rrelRewriteInstr_empty x
-  | loop l b =>
-      unfold rrelRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rrelRewriteInstr_empty x
-  | ifElse t e =>
-      unfold rrelRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rrelRewriteInstr_empty x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rrelRewriteInstr_empty x
-  | _ => unfold rrelRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
 private theorem rcaRewriteInstr_empty (c : Nat) :
     ∀ (i : Instruction),
       rcaRewriteInstr (Std.HashMap.emptyWithCapacity c : Std.HashMap RuntimeOp rcaRewriteBinding) i = [i] := by
@@ -7933,66 +7830,6 @@ private theorem rcaRewriteInstr_empty (c : Nat) :
 termination_by i => sizeOf i
 decreasing_by
   all_goals exact hSz x List.mem_cons_self
-
-private theorem rnumRewriteInstr_empty :
-    ∀ (i : Instruction), rnumRewriteInstr #[] i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | runtime _ => unfold rnumRewriteInstr; rfl | declaration nm => simp [rnumRewriteInstr]
-  | block l b =>
-      unfold rnumRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rnumRewriteInstr_empty x
-  | loop l b =>
-      unfold rnumRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rnumRewriteInstr_empty x
-  | ifElse t e =>
-      unfold rnumRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rnumRewriteInstr_empty x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rnumRewriteInstr_empty x
-  | _ => unfold rnumRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
-private theorem rarrRewriteInstr_empty :
-    ∀ (i : Instruction), rarrRewriteInstr #[] i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | runtime _ => unfold rarrRewriteInstr; rfl | declaration nm => simp [rarrRewriteInstr]
-  | block l b =>
-      unfold rarrRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rarrRewriteInstr_empty x
-  | loop l b =>
-      unfold rarrRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rarrRewriteInstr_empty x
-  | ifElse t e =>
-      unfold rarrRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rarrRewriteInstr_empty x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rarrRewriteInstr_empty x
-  | _ => unfold rarrRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-
-private theorem rusizeRewriteInstr_empty :
-    ∀ (i : Instruction), rusizeRewriteInstr #[] i = i := by
-  intro i
-  cases hi : i with
-  | call t => cases t with | runtime _ => unfold rusizeRewriteInstr; rfl | declaration nm => simp [rusizeRewriteInstr]
-  | block l b =>
-      unfold rusizeRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rusizeRewriteInstr_empty x
-  | loop l b =>
-      unfold rusizeRewriteInstr; congr 1
-      apply list_map_eq_self_of_forall; intro x hx; exact rusizeRewriteInstr_empty x
-  | ifElse t e =>
-      unfold rusizeRewriteInstr; congr 1
-      · apply list_map_eq_self_of_forall; intro x hx; exact rusizeRewriteInstr_empty x
-      · apply list_map_eq_self_of_forall; intro x hx; exact rusizeRewriteInstr_empty x
-  | _ => unfold rusizeRewriteInstr; rfl
-termination_by i => sizeOf i
-decreasing_by
-  all_goals (have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
 
 private theorem rcsRewriteInstr_empty :
     ∀ (i : Instruction), rcsRewriteInstr #[] i = [i] := by
@@ -8494,93 +8331,47 @@ private theorem rbnReplNames_mem_allowed (k v : Name) (hGet : rbnReplNames.get? 
       exact List.contains_iff_mem.mp (List.all_eq_true.mp hSub d hd))
     k v hGet
 
-private theorem rbnRewriteInstr_preserves_noRt_calls :
-    ∀ (i : Instruction),
-      (noRtInstrBool i = true → noRtInstrBool (rbnRewriteInstr rbnReplNames i) = true) ∧
-      (callsInListInstr residentInstalledHelperNames.toList i = true →
-        callsInListInstr residentInstalledHelperNames.toList (rbnRewriteInstr rbnReplNames i) = true) := by
-  intro i
-  cases hi : i with
-  | call t =>
-      cases t with
-      | runtime _ =>
-          unfold rbnRewriteInstr; exact ⟨id, id⟩
-      | declaration nm =>
-          unfold rbnRewriteInstr
-          cases hG : rbnReplNames.get? nm with
-          | none => exact ⟨id, id⟩
-          | some repl =>
-              refine ⟨fun _ => rfl, fun _ => ?_⟩
-              simp only [callsInListInstr]
-              exact List.contains_iff_mem.mpr (rbnReplNames_mem_allowed nm repl hG)
-  | block l b =>
-      unfold rbnRewriteInstr
-      have go : ∀ (xs : List Instruction), (∀ x ∈ xs, sizeOf x < sizeOf (Instruction.block l b)) →
-          (noRtListBool xs = true → noRtListBool (xs.map (rbnRewriteInstr rbnReplNames)) = true) ∧
-          (callsInList residentInstalledHelperNames.toList xs = true →
-            callsInList residentInstalledHelperNames.toList (xs.map (rbnRewriteInstr rbnReplNames)) = true) := by
-        intro xs
-        induction xs with
-        | nil => intro _; exact ⟨fun _ => rfl, fun _ => rfl⟩
-        | cons x rest ih =>
-            intro hSz
-            have h1 := rbnRewriteInstr_preserves_noRt_calls x
-            have h2 := ih (fun y hy => hSz y (List.mem_cons_of_mem _ hy))
-            constructor
-            · intro hL; simp only [noRtListBool, List.map_cons, Bool.and_eq_true] at hL ⊢
-              exact ⟨h1.1 hL.1, h2.1 hL.2⟩
-            · intro hL; simp only [callsInList, List.map_cons, Bool.and_eq_true] at hL ⊢
-              exact ⟨h1.2 hL.1, h2.2 hL.2⟩
-      have hB := go b (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-      exact ⟨fun h => by simpa [noRtInstrBool] using hB.1 h,
-             fun h => by simpa [callsInListInstr] using hB.2 h⟩
-  | loop l b =>
-      unfold rbnRewriteInstr
-      have go : ∀ (xs : List Instruction), (∀ x ∈ xs, sizeOf x < sizeOf (Instruction.loop l b)) →
-          (noRtListBool xs = true → noRtListBool (xs.map (rbnRewriteInstr rbnReplNames)) = true) ∧
-          (callsInList residentInstalledHelperNames.toList xs = true →
-            callsInList residentInstalledHelperNames.toList (xs.map (rbnRewriteInstr rbnReplNames)) = true) := by
-        intro xs
-        induction xs with
-        | nil => intro _; exact ⟨fun _ => rfl, fun _ => rfl⟩
-        | cons x rest ih =>
-            intro hSz
-            have h1 := rbnRewriteInstr_preserves_noRt_calls x
-            have h2 := ih (fun y hy => hSz y (List.mem_cons_of_mem _ hy))
-            constructor
-            · intro hL; simp only [noRtListBool, List.map_cons, Bool.and_eq_true] at hL ⊢
-              exact ⟨h1.1 hL.1, h2.1 hL.2⟩
-            · intro hL; simp only [callsInList, List.map_cons, Bool.and_eq_true] at hL ⊢
-              exact ⟨h1.2 hL.1, h2.2 hL.2⟩
-      have hB := go b (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-      exact ⟨fun h => by simpa [noRtInstrBool] using hB.1 h,
-             fun h => by simpa [callsInListInstr] using hB.2 h⟩
-  | ifElse t e =>
-      unfold rbnRewriteInstr
-      have go : ∀ (xs : List Instruction), (∀ x ∈ xs, sizeOf x < sizeOf (Instruction.ifElse t e)) →
-          (noRtListBool xs = true → noRtListBool (xs.map (rbnRewriteInstr rbnReplNames)) = true) ∧
-          (callsInList residentInstalledHelperNames.toList xs = true →
-            callsInList residentInstalledHelperNames.toList (xs.map (rbnRewriteInstr rbnReplNames)) = true) := by
-        intro xs
-        induction xs with
-        | nil => intro _; exact ⟨fun _ => rfl, fun _ => rfl⟩
-        | cons x rest ih =>
-            intro hSz
-            have h1 := rbnRewriteInstr_preserves_noRt_calls x
-            have h2 := ih (fun y hy => hSz y (List.mem_cons_of_mem _ hy))
-            constructor
-            · intro hL; simp only [noRtListBool, List.map_cons, Bool.and_eq_true] at hL ⊢
-              exact ⟨h1.1 hL.1, h2.1 hL.2⟩
-            · intro hL; simp only [callsInList, List.map_cons, Bool.and_eq_true] at hL ⊢
-              exact ⟨h1.2 hL.1, h2.2 hL.2⟩
-      have hT := go t (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-      have hE := go e (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp_wf; omega)
-      exact ⟨fun h => by simp only [noRtInstrBool, Bool.and_eq_true] at h ⊢; exact ⟨hT.1 h.1, hE.1 h.2⟩,
-             fun h => by simp only [callsInListInstr, Bool.and_eq_true] at h ⊢; exact ⟨hT.2 h.1, hE.2 h.2⟩⟩
-  | _ => unfold rbnRewriteInstr; exact ⟨id, id⟩
-termination_by i => sizeOf i
-decreasing_by
-  all_goals exact hSz x List.mem_cons_self
+-- Name substitution leaves runtime calls alone. It suffices to check that
+-- replacement names for the permitted calls are still permitted.
+private theorem rename_preserves_calls (allowed : List Name) (rename : Name → Name)
+    (kept : ∀ n ∈ allowed, rename n ∈ allowed) (body : List Instruction) :
+    (noRtListBool body = true →
+      noRtListBool (body.map (Instruction.mapCalls rename (fun _ => none))) = true) ∧
+    (callsInList allowed body = true →
+      callsInList allowed (body.map (Instruction.mapCalls rename (fun _ => none))) = true) := by
+  let φ := Instruction.mapCalls rename (fun _ => none)
+  induction body using Instruction.rec_1 (motive_1 := fun i =>
+    (noRtInstrBool i = true → noRtInstrBool (φ i) = true) ∧
+    (callsInListInstr allowed i = true → callsInListInstr allowed (φ i) = true))
+  case call t =>
+    cases t with
+    | declaration n =>
+      simp only [φ, Instruction.mapCalls, noRtInstrBool, callsInListInstr, List.contains_iff_mem]
+      exact ⟨id, kept n⟩
+    | runtime => simp [φ, Instruction.mapCalls]
+  case nil => exact ⟨id, id⟩
+  case cons i is hi hs =>
+    simp only [List.map_cons, noRtListBool, callsInList, Bool.and_eq_true]
+    exact ⟨fun h => ⟨hi.1 h.1, hs.1 h.2⟩, fun h => ⟨hi.2 h.1, hs.2 h.2⟩⟩
+  case ifElse a b ha hb =>
+    simp only [φ, Instruction.mapCalls, noRtInstrBool, callsInListInstr, Bool.and_eq_true]
+    exact ⟨fun h => ⟨ha.1 h.1, hb.1 h.2⟩, fun h => ⟨ha.2 h.1, hb.2 h.2⟩⟩
+  case block _ _ ih | loop _ _ ih =>
+    unfold φ; rw [Instruction.mapCalls]
+    exact ih
+  all_goals simp [φ, Instruction.mapCalls]
+
+private theorem rbnRewrite_preserves_calls (body : List Instruction) :
+    (noRtListBool body = true →
+      noRtListBool (body.map (rbnRewriteInstr rbnReplNames)) = true) ∧
+    (callsInList residentInstalledHelperNames.toList body = true →
+      callsInList residentInstalledHelperNames.toList
+        (body.map (rbnRewriteInstr rbnReplNames)) = true) := by
+  apply rename_preserves_calls _ (fun n => (rbnReplNames.get? n).getD n)
+  intro n hn
+  cases h : rbnReplNames.get? n with
+  | none => exact hn
+  | some repl => exact rbnReplNames_mem_allowed n repl h
 
 private theorem tcRewrite_preserves_noRt_calls (f : Function) (lbl : FVarId)
     (restart : List Instruction) (allowed : List Name)
@@ -9317,8 +9108,8 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
       unfold rlitRewriteFn
-      have hB : f.body.map (rlitRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rlitRewriteInstr_empty 0 x)
+      have hB : f.body.map (rlitRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hUpd : Fir.Wasm.updateRuntimeOps mA.runtimeOperations #[] #[] = mA.runtimeOperations := by
       simp [Fir.Wasm.updateRuntimeOps, collectRuntimeOpsFrom]
@@ -9362,8 +9153,8 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
           mA.functions := by
         apply Array.ext'; rw [Array.toList_map]
         apply list_map_eq_self_of_forall; intro f _
-        have hB : f.body.map (rmutRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body :=
-          list_map_eq_self_of_forall _ _ (fun x _ => rmutRewriteInstr_empty 0 x)
+        have hB : f.body.map (rmutRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body := by
+          apply Instruction.mapCalls_list_eq_self <;> simp
         cases f; simp [hB]
       simp only [Array.size_empty, array_foldl_empty_0,         array_forIn_empty, hMapId, hOpsCollect, Array.append_empty,
         hExtFiltEmpty, Bind.bind, Except.bind, pure, Except.pure]
@@ -9386,8 +9177,8 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
         mA.functions.push rrcIncOnceFn := by
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
-      have hB : f.body.map (rrcRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rrcRewriteInstr_empty 0 x)
+      have hB : f.body.map (rrcRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     simp only [Bool.false_eq_true, ↓reduceIte, hNR, hMem, beq_self_eq_true,
       hF, Array.toList_empty, List.zipIdx_nil,       Array.mapM_empty, Array.size_empty, array_foldl_empty_0,
@@ -9445,8 +9236,8 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
       unfold rrelRewriteFn
-      have hB : f.body.map (rrelRewriteInstr []) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rrelRewriteInstr_empty x)
+      have hB : f.body.map (rrelRewriteInstr []) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hFnsEq : mInc.functions ++ #[ResidentRelease.releaseHeaderFunction, decOnce0] =
         mRel.functions := by
@@ -9474,8 +9265,8 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
           mRel.functions := by
         apply Array.ext'; rw [Array.toList_map]
         apply list_map_eq_self_of_forall; intro f _
-        have hB : f.body.map (rmutRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body :=
-          list_map_eq_self_of_forall _ _ (fun x _ => rmutRewriteInstr_empty 0 x)
+        have hB : f.body.map (rmutRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body := by
+          apply Instruction.mapCalls_list_eq_self <;> simp
         cases f; simp [hB]
       simp only [Array.size_empty, array_foldl_empty_0,         array_forIn_empty, hMapId, hOpsRel, Array.append_empty,
         show mRel.imports.filter (·.operation?.isNone) = #[] from hExtFiltEmpty,
@@ -9554,8 +9345,8 @@ private theorem plan1_fold12_unhandled_ops (m0 : Fir.Wasm.Module) (ops : Array R
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
       unfold rctorRewriteFn
-      have hB : f.body.map (rctorRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rctorRewriteInstr_empty 0 x)
+      have hB : f.body.map (rctorRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hUpd : Fir.Wasm.updateRuntimeOps mAlloc.runtimeOperations #[] #[] = mAlloc.runtimeOperations := by
       simp [Fir.Wasm.updateRuntimeOps, collectRuntimeOpsFrom]
@@ -10041,9 +9832,7 @@ private theorem plan2_and_tail_unhandled_ops
           apply list_map_eq_self_of_forall; intro i hi
           obtain ⟨⟨t, idx⟩, ht, rfl⟩ := List.mem_map.mp hi
           obtain ⟨op, _, rfl⟩ := List.mem_map.mp (Array.toList_map ▸ mem_fst_of_mem_zipIdx ht)
-          unfold rsbRewriteInstr
-          simp only [List.map_cons, List.map_nil]
-          unfold rsbRewriteInstr; simp
+          simp [rsbRewriteInstr, Instruction.mapCalls]
         rw [hB]
     have hOpsM2_0 : collectRuntimeOps m2_0.functions = ops := by
       have hSkelNo : ∀ f ∈ skeletons2, ∀ i ∈ f.body, NoRuntimeOpInstr i := by
@@ -10078,8 +9867,8 @@ private theorem plan2_and_tail_unhandled_ops
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
       unfold rnumRewriteFn
-      have hB : f.body.map (rnumRewriteInstr #[]) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rnumRewriteInstr_empty x)
+      have hB : f.body.map (rnumRewriteInstr #[]) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hMatchTrue : ∀ (o : Option Name), (match o with | some _ => true | none => true) = true :=
       fun o => by cases o <;> rfl
@@ -10393,9 +10182,7 @@ private theorem plan2_and_tail_unhandled_ops
           obtain ⟨⟨t, idx⟩, ht, rfl⟩ := List.mem_map.mp hi
           have hTIn : t ∈ targets.toList := mem_fst_of_mem_zipIdx ht
           obtain ⟨op, _, rfl⟩ := List.mem_map.mp (Array.toList_map ▸ hTIn)
-          unfold rbnRewriteInstr
-          simp only [List.map_cons, List.map_nil]
-          unfold rbnRewriteInstr; rfl
+          simp [rbnRewriteInstr, Instruction.mapCalls]
         rw [hB]
     simp only [Bool.false_eq_true, ↓reduceIte, hAllocIn, hOomIn, Bool.and_self,
       show m2_num.memory = some ResidentRuntime.residentMemory from hMem1,
@@ -10417,17 +10204,7 @@ private theorem plan2_and_tail_unhandled_ops
     simp only [plan2Helpers, Array.mem_append] at hf
     rcases hf with (hNR | hBI) | hBE
     · obtain ⟨g, hg, rfl⟩ := Array.mem_map.mp hNR
-      have hG := (hNumRewInv g hg).1
-      unfold rbnRewriteFn
-      have go : ∀ (xs : List Instruction), noRtListBool xs = true →
-          noRtListBool (xs.map (rbnRewriteInstr rbnReplNames)) = true := by
-        intro xs
-        induction xs with
-        | nil => intro _; rfl
-        | cons x rest ih =>
-            intro hL; simp only [noRtListBool, List.map_cons, Bool.and_eq_true] at hL ⊢
-            exact ⟨(rbnRewriteInstr_preserves_noRt_calls x).1 hL.1, ih hL.2⟩
-      exact go g.body hG
+      exact (rbnRewrite_preserves_calls g.body).1 (hNumRewInv g hg).1
     · exact List.all_eq_true.mp numeric_and_bigNumeric_facts.2.2.1 f (Array.mem_toList_iff.mpr hBI)
     · exact List.all_eq_true.mp numeric_and_bigNumeric_facts.2.2.2.1 f (Array.mem_toList_iff.mpr hBE)
   have hPlan2Calls : ∀ f ∈ plan2Helpers, callsInList residentInstalledHelperNames.toList f.body = true := by
@@ -10435,17 +10212,7 @@ private theorem plan2_and_tail_unhandled_ops
     simp only [plan2Helpers, Array.mem_append] at hf
     rcases hf with (hNR | hBI) | hBE
     · obtain ⟨g, hg, rfl⟩ := Array.mem_map.mp hNR
-      have hG := (hNumRewInv g hg).2
-      unfold rbnRewriteFn
-      have go : ∀ (xs : List Instruction), callsInList residentInstalledHelperNames.toList xs = true →
-          callsInList residentInstalledHelperNames.toList (xs.map (rbnRewriteInstr rbnReplNames)) = true := by
-        intro xs
-        induction xs with
-        | nil => intro _; rfl
-        | cons x rest ih =>
-            intro hL; simp only [callsInList, List.map_cons, Bool.and_eq_true] at hL ⊢
-            exact ⟨(rbnRewriteInstr_preserves_noRt_calls x).2 hL.1, ih hL.2⟩
-      exact go g.body hG
+      exact (rbnRewrite_preserves_calls g.body).2 (hNumRewInv g hg).2
     · exact List.all_eq_true.mp numeric_and_bigNumeric_facts.2.2.2.2.2.2.2.1 f (Array.mem_toList_iff.mpr hBI)
     · exact List.all_eq_true.mp numeric_and_bigNumeric_facts.2.2.2.2.2.2.2.2.1 f (Array.mem_toList_iff.mpr hBE)
   have hPlan2Names : (plan2Helpers.map (·.name)).toList =
@@ -10547,8 +10314,8 @@ private theorem plan2_and_tail_unhandled_ops
         m2_big.functions := by
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
-      have hB : f.body.map (rarrRewriteInstr #[]) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rarrRewriteInstr_empty x)
+      have hB : f.body.map (rarrRewriteInstr #[]) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hFiltCS : ResidentArray.trustedCallSiteRewrites.filter (fun rw_ =>
         match rw_.target with | .declaration _ => false | .runtime _ => false) = #[] := by
@@ -10598,8 +10365,8 @@ private theorem plan2_and_tail_unhandled_ops
         m2_big.functions := by
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
-      have hB : f.body.map (rusizeRewriteInstr #[]) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rusizeRewriteInstr_empty x)
+      have hB : f.body.map (rusizeRewriteInstr #[]) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hFiltCS : ResidentUSize.callSiteRewrites.filter (fun rw_ =>
         match rw_.target with | .declaration _ => false | .runtime _ => false) = #[] := by
@@ -10638,8 +10405,8 @@ private theorem plan2_and_tail_unhandled_ops
       apply Array.ext'; rw [Array.toList_map]
       apply list_map_eq_self_of_forall; intro f _
       unfold rlitRewriteFn
-      have hB : f.body.map (rlitRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body :=
-        list_map_eq_self_of_forall _ _ (fun x _ => rlitRewriteInstr_empty 0 x)
+      have hB : f.body.map (rlitRewriteInstr (Std.HashMap.emptyWithCapacity 0)) = f.body := by
+        apply Instruction.mapCalls_list_eq_self <;> simp
       cases f; simp [hB]
     have hUpd : Fir.Wasm.updateRuntimeOps m2_big.runtimeOperations #[] #[] = m2_big.runtimeOperations := by
       simp [Fir.Wasm.updateRuntimeOps, collectRuntimeOpsFrom]
@@ -13311,7 +13078,7 @@ private theorem validateFunction_inlinedGetTagMain
     rw [hEqL]
     exact List.nodup_cons.mpr ⟨hNotMem, hRestNd⟩
   have hLabNd : (collectLabels fn.body).Nodup := by
-    simp [fn, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, collectLabels,
+    simp [fn, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, Instruction.mapCalls, collectLabels,
       collectLabelsInstruction]
   have hXEscLoc : ctx.localKind? xEsc = some .tobject :=
     validationContext_localKind_of_nodup m.checkIndex m fn [] hLocNameNd (xEsc, .tobject)
@@ -13401,7 +13168,7 @@ private theorem validateFunction_inlinedGetTagMain
       .ifElse
         [.i32Const .uint32 0, .localSet ⟨`r0⟩, .localGet ⟨`r0⟩, .ret]
         [.i32Const .uint32 1, .localSet ⟨`r1⟩, .localGet ⟨`r1⟩, .ret]] := by
-    simp only [fn, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr,
+    simp only [fn, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, Instruction.mapCalls,
       List.map_cons, List.map_nil, List.cons_append, List.nil_append]
     rfl
   refine validateFunction_ok_of_nodup m fn hLocNd hLabNd
@@ -14074,7 +13841,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
             ResidentPanicReport.resetName, rlRewriteProbeName, ResidentRuntime.getTagName]
       have hProbe'NoRt0 : ∀ i ∈ probe'.body, NoRuntimeOpInstr i :=
         noRuntimeOpInstr_of_noRtListBool probe'.body (by
-          simp [probe', rrRewriteRtFn, rrRewriteRtInstr, probeCS, rrGetTagCS, rrGetTagBody,
+          simp [probe', rrRewriteRtFn, rrRewriteRtInstr, Instruction.mapCalls, probeCS, rrGetTagCS, rrGetTagBody,
             noRtListBool, noRtInstrBool])
       have hGetTagNoRt0 : ∀ i ∈ ResidentRuntime.getTagFunction.body, NoRuntimeOpInstr i :=
         noRuntimeOpInstr_of_noRtListBool ResidentRuntime.getTagFunction.body (by decide +kernel)
@@ -14113,7 +13880,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
       simp only [hExtM0, hAddExp0, Array.mapIdx_empty, Array.append_empty]; rfl
     have hProbe'NoRt : ∀ i ∈ probe'.body, NoRuntimeOpInstr i :=
       noRuntimeOpInstr_of_noRtListBool probe'.body (by
-        simp [probe', rrRewriteRtFn, rrRewriteRtInstr, probeCS, rrGetTagCS, rrGetTagBody,
+        simp [probe', rrRewriteRtFn, rrRewriteRtInstr, Instruction.mapCalls, probeCS, rrGetTagCS, rrGetTagBody,
           noRtListBool, noRtInstrBool])
     have hGetTagNoRt : ∀ i ∈ ResidentRuntime.getTagFunction.body, NoRuntimeOpInstr i :=
       noRuntimeOpInstr_of_noRtListBool ResidentRuntime.getTagFunction.body (by decide +kernel)
@@ -14194,7 +13961,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
       rw [Array.getElem_append_left hLt2, Array.getElem_push_lt hLt1, Array.getElem_push_eq]
     rw [hProbeAt]
     have hB0 : probe'.body = [.block (rlRewriteProbeLabel 0) b0] := by
-      simp [probe', rrRewriteRtFn, rrRewriteRtInstr, probeCS, b0]
+      simp [probe', rrRewriteRtFn, rrRewriteRtInstr, Instruction.mapCalls, probeCS, b0]
     have hProbeName : probe'.name = rlRewriteProbeName := rfl
     have hProbeLen : probe'.body.length = targets.size := by rw [hB0]; rfl
     simp only [hProbeName, hProbeLen, beq_self_eq_true, Bool.and_self, ↓reduceIte]
@@ -14376,7 +14143,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
         hBatchNoOps _ appendFunction_no_runtime_ops, hBatchNoOps _ resetFunction_no_runtime_ops,
         Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
     have hB0Two : ∃ a b rest, b0 = a :: b :: rest := by
-      simp only [b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, List.map_cons, List.map_nil]
+      simp only [b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, Instruction.mapCalls, List.map_cons, List.map_nil]
       exact ⟨_, _, _, rfl⟩
     obtain ⟨a, b, rest, hB0Eq⟩ := hB0Two
     rw [hB0Eq]
@@ -14396,7 +14163,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
     rw [hSkelSz, hTailExtract]
     have hFnPlan1NoRt : ∀ i ∈ fnPlan1.body, NoRuntimeOpInstr i :=
       noRuntimeOpInstr_of_noRtListBool fnPlan1.body (by
-        simp [fnPlan1, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, noRtListBool, noRtInstrBool])
+        simp [fnPlan1, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, Instruction.mapCalls, noRtListBool, noRtInstrBool])
     have hOpsFinal : collectRuntimeOps ((#[fnPlan1, ResidentPanicReport.appendFunction floorReportDescriptor,
         ResidentPanicReport.resetFunction floorReportDescriptor] ++
         (#[ResidentRuntime.getTagFunction] ++ plan1Helpers))) = #[] := by
@@ -14417,7 +14184,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
     simp only [userFns1, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl | rfl
     · exact noRuntimeOpInstr_of_noRtListBool fnPlan1.body (by
-        simp [fnPlan1, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, noRtListBool, noRtInstrBool])
+        simp [fnPlan1, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, Instruction.mapCalls, noRtListBool, noRtInstrBool])
     · exact appendFunction_no_runtime_ops
     · exact resetFunction_no_runtime_ops
     · exact noRuntimeOpInstr_of_noRtListBool ResidentRuntime.getTagFunction.body (by decide +kernel)
@@ -14494,7 +14261,7 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
     · exact hUserFns1NoRt f hU
     · exact noRuntimeOpInstr_of_noRtListBool f.body (hExtraNoRtCalls f hEx).1
   have hFnPlan1Calls : rdcFunctionCalls fnPlan1 [] = [ResidentRuntime.getTagName] := by
-    simp [rdcFunctionCalls, rdcInstructionCalls, fnPlan1, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr]
+    simp [rdcFunctionCalls, rdcInstructionCalls, fnPlan1, b0, rrGetTagCS, rrGetTagBody, rrRewriteRtInstr, Instruction.mapCalls]
   have hGetTagCalls : rdcFunctionCalls ResidentRuntime.getTagFunction [] = [] := by decide +kernel
   have hAppendCalls : rdcFunctionCalls (ResidentPanicReport.appendFunction floorReportDescriptor) [] = [] := by
     decide +kernel

@@ -995,40 +995,17 @@ theorem mkFunction_invariants :
 
 /-! ### Linker installation across `.byteArraysTrustedAvailable` -/
 
-open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray in
-private def baRewriteFn (ds : Array Name) (f : Fir.Wasm.Function) : Fir.Wasm.Function :=
-  { f with body := f.body.map (rewriteInstruction ds) }
-
-open private rewriteInstruction from Fir.Wasm.Emit.ResidentByteArray in
-private theorem ba_rewriteFunction_slot (ds : Array Name) (d : Name) (f : Fir.Wasm.Function) :
-    Slot d (if ds.contains d then ResidentByteArray.externalName d else d) f (baRewriteFn ds f) := by
-  intro cells
-  refine ⟨⟨cells.name, fun i hi => ?_⟩, fun j l hj => ?_⟩
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-    obtain ⟨lbl, b, rfl⟩ := cells.blocks x hx
-    exact ⟨lbl, b.map (rewriteInstruction ds), by rw [rewriteInstruction]⟩
-  · simp only [baRewriteFn, List.getElem?_map, hj, Option.map_some, Option.some.injEq,
-      rewriteInstruction, List.map_cons, List.map_nil]
-    split <;> simp_all
-
-private theorem ba_rewriteFunctions_slots (ds : Array Name) (d : Name)
-    (fs extra : Array Fir.Wasm.Function) :
-    Slots d (if ds.contains d then ResidentByteArray.externalName d else d)
-      fs (fs.map (baRewriteFn ds) ++ extra) := by
-  intro i f hf
-  have hLt : i < fs.size := (Array.getElem?_eq_some_iff.mp hf).1
-  have hAt : (fs.map (baRewriteFn ds) ++ extra)[i]? = some (baRewriteFn ds f) := by
-    rw [Array.getElem?_append_left (by simp [hLt]), Array.getElem?_map, hf]; rfl
-  exact ⟨baRewriteFn ds f, hAt, ba_rewriteFunction_slot ds d f⟩
+open private byteArrayRewriteFn byteArray_rewriteFunctions_slots
+  from FirTalos.Binary.LinkerStringPosRaw
 
 private theorem ba_internalizeSelected_post {m out : Fir.Wasm.Module} {ds : Array Name}
     (ok : internalizeSelected m ds trustedCalls false = .ok out) :
-    out.functions = m.functions.map (baRewriteFn ds) ++
+    out.functions = m.functions.map (byteArrayRewriteFn ds) ++
       (functionsFor trustedCalls).filter (fun fn =>
         (selectedInternalHelperNames ds trustedCalls ++
           ds.map ResidentByteArray.externalName).contains fn.name) := by
   have hP : Post (fun r =>
-      r.functions = m.functions.map (baRewriteFn ds) ++
+      r.functions = m.functions.map (byteArrayRewriteFn ds) ++
         (functionsFor trustedCalls).filter (fun fn =>
           (selectedInternalHelperNames ds trustedCalls ++
             ds.map ResidentByteArray.externalName).contains fn.name))
@@ -1062,7 +1039,7 @@ theorem byteArray_internalizeSelected_trusted {m out : Fir.Wasm.Module} {ds : Ar
     byteArrayOpHelper d ∈ out.functions ∧
     ∀ dep ∈ byteArrayOpInternalDeps d, dep ∈ out.functions := by
   have hFns := ba_internalizeSelected_post ok
-  have hSlots := ba_rewriteFunctions_slots ds d m.functions
+  have hSlots := byteArray_rewriteFunctions_slots ds d m.functions
     ((functionsFor trustedCalls).filter (fun fn =>
       (selectedInternalHelperNames ds trustedCalls ++
         ds.map ResidentByteArray.externalName).contains fn.name))
@@ -1222,64 +1199,14 @@ theorem byteArray_internalizeSelected_trusted {m out : Fir.Wasm.Module} {ds : Ar
         unfold selectedInternalHelperNames; simp only [hIn, Bool.true_or, Bool.or_true, ↓reduceIte]
         exact hPushIf2 _ _ _ _ _ (hPushIf _ _ _ _ (hPushSelf _ _)))
 
-open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox in
-/-- `ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false` preserves all existing
-declaration slots for any `d ≠ `UInt32.decEq` (it only rewrites `.runtime` and `UInt32.decEq`). -/
+open private scalarBox_slots_id from FirTalos.Binary.LinkerStringRead in
 private theorem scalarBox_unboxUInt8_slot {m mid : Fir.Wasm.Module} {d : Name}
     (hNe : d ≠ `UInt32.decEq)
-    (ok : ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false = .ok mid) :
-    Slots d d m.functions mid.functions := by
-  have hRw : ∀ bs,
-      rewriteInstruction bs (Fir.Wasm.Instruction.call (.declaration d)) =
-        Fir.Wasm.Instruction.call (.declaration d) := by
-    intro bs; unfold rewriteInstruction
-    simp [ResidentScalarBox.externalDeclarations, hNe]
-  have hSlotMap : ∀ bs, Slots d d m.functions
-      (m.functions.map fun f => { f with body := f.body.map (rewriteInstruction bs) }) := by
-    intro bs i f hf
-    refine ⟨{ f with body := f.body.map (rewriteInstruction bs) }, ?_, fun cells =>
-      ⟨⟨cells.name, fun ins hi => ?_⟩, fun j l hj => ?_⟩⟩
-    · rw [Array.getElem?_map, hf]; rfl
-    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-      obtain ⟨lbl, b, rfl⟩ := cells.blocks x hx
-      exact ⟨lbl, b.map (rewriteInstruction bs), by unfold rewriteInstruction; rfl⟩
-    · simp only [List.getElem?_map, hj, Option.map_some, Option.some.injEq]
-      unfold rewriteInstruction; simp only [List.map_cons, List.map_nil, hRw]
-  have hSlotsPush : ∀ (fs : Array Fir.Wasm.Function) (g : Fir.Wasm.Function),
-      Slots d d fs (fs.push g) := fun fs g i f hf => by
-    have hLt : i < fs.size := (Array.getElem?_eq_some_iff.mp hf).1
-    exact ⟨f, by rw [Array.getElem?_push_lt hLt]; simpa [Array.getElem?_eq_getElem hLt] using hf,
-      fun c => ⟨c, fun _ _ hj => hj⟩⟩
-  have hInstall : ∀ (fs : Array Fir.Wasm.Function) (b : _),
-      Post (Slots d d fs) (installBinding fs b) := fun fs b => by
-    unfold installBinding
-    post
-    · exact hSlotsPush fs _
-    · exact Slots.refl d fs
-  have hFoldl : ∀ (bs : Array _) (fs : Array Fir.Wasm.Function),
-      Post (Slots d d fs) (bs.foldlM (init := fs) installBinding) := fun bs => by
-    intro fs out h
-    rcases bs with ⟨l⟩
-    rw [← Array.foldlM_toList] at h
-    induction l generalizing fs with
-    | nil => cases h; exact Slots.refl d _
-    | cons b bs ih =>
-      simp only [List.foldlM_cons, Bind.bind, Except.bind] at h
-      cases h1 : installBinding fs b with
-      | error e => rw [h1] at h; cases h
-      | ok mid1 =>
-        rw [h1] at h
-        exact Slots.trans (hInstall fs b mid1 h1) (ih mid1 h)
-  have hP : Post (fun r => Slots d d m.functions r.functions)
-      (ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false) := by
-    unfold ResidentScalarBox.internalizeOperations
-    simp only [Bool.false_eq_true, ite_false]
-    post
-    all_goals
-      first
-      | exact Slots.trans (Slots.trans (hSlotMap _) (hFoldl _ _ _ (by assumption))) (hSlotsPush _ _)
-      | exact Slots.trans (hSlotMap _) (hFoldl _ _ _ (by assumption))
-  exact hP mid ok
+    (ok : (ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false).mapError
+      ResidentByteArray.LinkError.scalarHelperLink = .ok mid) :
+    Slots d d m.functions mid.functions :=
+  scalarBox_slots_id (n := d) (by simp [ResidentScalarBox.externalDeclarations, hNe])
+    m #[.unbox .uint8] mid (CompiledAbi.mapError_ok ok)
 
 /-- Top-level `ResidentByteArray.internalizeAvailableTrusted` installs `byteArrayOpHelper d`,
 every internal dependency in `byteArrayOpInternalDeps d`, and rewrites all source calls to `d`
@@ -1317,11 +1244,7 @@ theorem byteArray_internalizeAvailableTrusted_installs {m out : Fir.Wasm.Module}
     | error _ => rw [hBox] at ok; cases ok
     | ok mid =>
       rw [hBox] at ok; dsimp only at ok
-      have hBoxOk : ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false = .ok mid := by
-        cases h0 : ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false with
-        | error e => simp [Except.mapError, h0] at hBox
-        | ok r => simp [Except.mapError, h0] at hBox; subst hBox; rfl
-      have hSlots1 := scalarBox_unboxUInt8_slot hNeU32 hBoxOk
+      have hSlots1 := scalarBox_unboxUInt8_slot hNeU32 hBox
       obtain ⟨hSlots2, hOwn, hDeps⟩ := byteArray_internalizeSelected_trusted hDecl hIn ok
       exact ⟨Slots.trans hSlots1 hSlots2, hOwn, hDeps⟩
 
@@ -1371,7 +1294,7 @@ theorem byteArrayWideUget_step_installs {d : Name}
       · simp only [hSkip, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at ok'
         have hFns := ba_internalizeSelected_post ok'
         rw [hFns]
-        have hS := ba_rewriteFunctions_slots ds d m.functions
+        have hS := byteArray_rewriteFunctions_slots ds d m.functions
           ((functionsFor trustedCalls).filter fun fn =>
             (selectedInternalHelperNames ds trustedCalls ++
               ds.map ResidentByteArray.externalName).contains fn.name)
@@ -1382,14 +1305,10 @@ theorem byteArrayWideUget_step_installs {d : Name}
         | error _ => rw [hBox] at ok'; cases ok'
         | ok mid =>
           rw [hBox] at ok'; dsimp only at ok'
-          have hBoxOk : ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false = .ok mid := by
-            cases h0 : ResidentScalarBox.internalizeOperations m #[.unbox .uint8] false with
-            | error e => simp [Except.mapError, h0] at hBox
-            | ok r => simp [Except.mapError, h0] at hBox; subst hBox; rfl
-          have hSlots1 := scalarBox_unboxUInt8_slot hNeU32 hBoxOk
+          have hSlots1 := scalarBox_unboxUInt8_slot hNeU32 hBox
           have hFns := ba_internalizeSelected_post ok'
           rw [hFns]
-          have hS := ba_rewriteFunctions_slots ds d mid.functions
+          have hS := byteArray_rewriteFunctions_slots ds d mid.functions
             ((functionsFor trustedCalls).filter fun fn =>
               (selectedInternalHelperNames ds trustedCalls ++
                 ds.map ResidentByteArray.externalName).contains fn.name)

@@ -3944,8 +3944,8 @@ section
 open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentConstructor
 private theorem ctor_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun _ _ => by simp [rewriteInstruction, Instruction.mapCalls]) f cf
 
 private theorem ctor_extInstalls {a b : Array Fir.Wasm.Function} {x : _}
     (ok : installBinding a x = .ok b) : ExtTrack PureFixedWidthExt a b := by
@@ -3968,8 +3968,8 @@ section
 open private rewriteInstruction installBinding internalizeMatching from Fir.Wasm.Emit.ResidentLiteral
 private theorem lit_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun _ _ => by simp [rewriteInstruction, Instruction.mapCalls]) f cf
 
 private theorem lit_extInstalls {a b : Array Fir.Wasm.Function} {x : _}
     (ok : installBinding a x = .ok b) : ExtTrack PureFixedWidthExt a b := by
@@ -3992,8 +3992,8 @@ section
 open private rewriteInstruction installBinding from Fir.Wasm.Emit.ResidentScalarBox
 private theorem box_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun n hn => by rw [rewriteInstruction, extAbsent scalarBox_disjoint_fw hn]; rfl) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent scalarBox_disjoint_fw hn]; rfl) f cf
 
 private theorem box_extInstalls {a b : Array Fir.Wasm.Function} {x : _}
     (ok : installBinding a x = .ok b) : ExtTrack PureFixedWidthExt a b := by
@@ -4023,8 +4023,8 @@ section
 open private rewriteInstruction from Fir.Wasm.Emit.ResidentReferenceCount
 private theorem inc_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun _ _ => by simp [rewriteInstruction, Instruction.mapCalls]) f cf
 
 private theorem extTrack_increments (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4070,8 +4070,8 @@ termination_by p => sizeOf p
 
 private theorem rel_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun _ _ => by simp [rewriteInstruction, Instruction.mapCalls]) f cf
 
 private theorem extTrack_releases (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4104,8 +4104,8 @@ section
 open private rewriteInstruction internalizeBindings from Fir.Wasm.Emit.ResidentMutation
 private theorem mut_extRewrites (bs : _) (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction bs) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun _ _ => by simp [rewriteInstruction, Instruction.mapCalls]) f cf
 
 private theorem extTrack_mutation_bindings (bs : _) (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4168,8 +4168,8 @@ private theorem extTrack_runtime_op (op : RuntimeOp) (n : Name) (f : Fir.Wasm.Fu
   all_goals
     ext_added
     all_goals exact ExtTrack.map (extBeside_of_rewriter (φ := rewriteRuntimeInstruction _ _)
-      (by rewriter rewriteRuntimeInstruction)
-      (fun d _ => by rw [rewriteRuntimeInstruction] <;> simp))
+      (Rewriter.mapCalls _ _)
+      (fun d _ => by simp [rewriteRuntimeInstruction, Instruction.mapCalls]))
 
 private theorem extTrack_runtime_batch (bs : _) (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4179,8 +4179,8 @@ private theorem extTrack_runtime_batch (bs : _) (m : Fir.Wasm.Module) :
   post
   all_goals
     refine (ExtTrack.map (extBeside_of_rewriter (φ := rewriteRuntimeInstructionBatch _)
-      (by rewriter rewriteRuntimeInstructionBatch)
-      (fun d _ => by rw [rewriteRuntimeInstructionBatch] <;> simp))).trans
+      (Rewriter.mapCalls _ _)
+      (fun d _ => by simp [rewriteRuntimeInstructionBatch, Instruction.mapCalls]))).trans
       (ExtTrack.forInOf Prod.fst (fun x a r ok => ?_) (by assumption))
     revert r
     change Post (fun r : ForInStep _ => ExtTrack PureFixedWidthExt _ _) _
@@ -4250,16 +4250,16 @@ private theorem extTrack_numeric (m : Fir.Wasm.Module) :
       (ResidentNumeric.internalize m false) := by
   unfold ResidentNumeric.internalize; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-      (fun n hn => by rw [rewriteInstruction, extAbsent (extAbsent_filter numeric_disjoint_fw _) hn]; rfl))
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+      (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent (extAbsent_filter numeric_disjoint_fw _) hn]; rfl))
 
 private theorem extTrack_numericAvail (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
       (ResidentNumeric.internalizeAvailable m false) := by
   unfold ResidentNumeric.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-      (fun n hn => by rw [rewriteInstruction, extAbsent (extAbsent_filter numeric_disjoint_fw _) hn]; rfl))
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+      (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent (extAbsent_filter numeric_disjoint_fw _) hn]; rfl))
 end
 
 section
@@ -4297,7 +4297,7 @@ private theorem extTrack_bigNumeric (m : Fir.Wasm.Module) :
     exact (Post.mapError (P := fun b => ExtTrack PureFixedWidthExt m.functions b)
       (fun _ => extTrack_callSites big_extOutside) _ (by assumption)).trans
       (ExtTrack.map (extBeside_of_rewriter (φ := rewriteInstruction replacementNames)
-        (by rewriter rewriteInstruction) (fun n hn => by rw [rewriteInstruction, big_ext_replaced n hn])))
+        (Rewriter.mapCalls _ _) (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, big_ext_replaced n hn]; rfl)))
 end
 
 section
@@ -4309,8 +4309,8 @@ private theorem extTrack_natArith (m : Fir.Wasm.Module) :
   post; all_goals ext_added; all_goals
     exact (Post.mapError (P := fun b => ExtTrack PureFixedWidthExt m.functions b)
       (fun _ => extTrack_callSites (natArith_extOutside.filter _)) _ (by assumption)).trans
-      (ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-        (fun n hn => by rw [rewriteInstruction, extAbsent (extAbsent_filter natArith_disjoint_fw _) hn]; rfl)))
+      (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+        (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent (extAbsent_filter natArith_disjoint_fw _) hn]; rfl)))
 end
 
 section
@@ -4320,9 +4320,9 @@ private theorem extTrack_natMod (m : Fir.Wasm.Module) :
       (ResidentNatMod.internalize m false) := by
   unfold ResidentNatMod.internalize; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
       (fun n hn => by
-        rw [rewriteInstruction, ite_eq_right]
+        rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
         intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e)))
 
 private theorem extTrack_natModAvail (m : Fir.Wasm.Module) :
@@ -4341,9 +4341,9 @@ private theorem extTrack_natShift (m : Fir.Wasm.Module) :
   post; all_goals ext_added; all_goals
     exact (Post.mapError (P := fun b => ExtTrack PureFixedWidthExt m.functions b)
       (fun _ => extTrack_callSites (natShift_extOutside.ite _)) _ (by assumption)).trans
-      (ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
+      (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
         (fun n hn => by
-          rw [rewriteInstruction, ite_eq_right, ite_eq_right] <;>
+          rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right, ite_eq_right] <;>
             intro e <;>
             exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp (Bool.and_eq_true_iff.mp e).2))))
 end
@@ -4356,9 +4356,9 @@ private theorem extTrack_platform (m : Fir.Wasm.Module) :
   unfold ResidentPlatform.internalizeAvailable ResidentPlatform.internalize
   simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
       (fun n hn => by
-        rw [rewriteInstruction, ite_eq_right]
+        rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
         intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e)))
 end
 
@@ -4375,9 +4375,9 @@ private theorem extTrack_name (m : Fir.Wasm.Module) :
   unfold ResidentName.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
     exact (Post.mapError (extTrack_ensureString _ _) _ (by assumption)).trans
-      (ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
+      (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
         (fun n hn => by
-          rw [rewriteInstruction, ite_eq_right]
+          rw [rewriteInstruction, Instruction.mapCalls, ite_eq_right]
           intro e; exact pure_ne_named hn (by decide +kernel) (beq_iff_eq.mp e))))
 end
 
@@ -4388,11 +4388,11 @@ private theorem extTrack_hash (m : Fir.Wasm.Module) :
       (ResidentHash.internalizeAvailable m false) := by
   unfold ResidentHash.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals first
-    | exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-        (fun n hn => by rw [rewriteInstruction, extAbsent (extAbsent_filter hash_disjoint_fw _) hn]; rfl))
+    | exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+        (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent (extAbsent_filter hash_disjoint_fw _) hn]; rfl))
     | exact (Post.mapError (extTrack_ensureString _ _) _ (by assumption)).trans
-        (ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-          (fun n hn => by rw [rewriteInstruction, extAbsent (extAbsent_filter hash_disjoint_fw _) hn]; rfl)))
+        (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+          (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent (extAbsent_filter hash_disjoint_fw _) hn]; rfl)))
 end
 
 section
@@ -4401,8 +4401,8 @@ private theorem str_extRewrites (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true)
     (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction ds) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun n hn => by rw [rewriteInstruction, extAbsent hDisj hn]; rfl) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent hDisj hn]; rfl) f cf
 
 private theorem extTrack_stringSelected (m : Fir.Wasm.Module) (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true) :
@@ -4441,8 +4441,8 @@ private theorem extTrack_fallbackSelected (m : Fir.Wasm.Module) (ds : Array Name
       (internalizeSelected m ds false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-      (fun n hn => by rw [rewriteInstruction, extAbsent hDisj hn]; rfl))
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+      (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent hDisj hn]; rfl))
 
 private theorem extTrack_fallbacks (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4464,8 +4464,8 @@ private theorem extTrack_floatOne (m : Fir.Wasm.Module) (op : RuntimeOp) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
       (internalizeRuntimeOne m op) := by
   unfold internalizeRuntimeOne; post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteRuntimeInstruction)
-      (fun n _ => by rw [rewriteRuntimeInstruction] <;> simp))
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+      (fun n _ => by simp [rewriteRuntimeInstruction, Instruction.mapCalls]))
 
 private theorem extTrack_floatRuntime (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4490,8 +4490,8 @@ private theorem extTrack_floatStrict (m : Fir.Wasm.Module) :
   unfold ResidentFloat.internalize; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
     exact (extTrack_floatRuntime _ _ (by assumption)).trans
-      (ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteExternalInstruction)
-        (fun n hn => by rw [rewriteExternalInstruction, extAbsent float_disjoint_fw hn]; rfl)))
+      (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+        (fun n hn => by rw [rewriteExternalInstruction, Instruction.mapCalls, extAbsent float_disjoint_fw hn]; rfl)))
 
 private theorem extTrack_floatAvail (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4499,8 +4499,8 @@ private theorem extTrack_floatAvail (m : Fir.Wasm.Module) :
   unfold ResidentFloat.internalizeAvailable; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
     exact (extTrack_floatRuntime _ _ (by assumption)).trans
-      (ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteExternalInstruction)
-        (fun n hn => by rw [rewriteExternalInstruction, extAbsent (extAbsent_filter float_disjoint_fw _) hn]; rfl)))
+      (ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+        (fun n hn => by rw [rewriteExternalInstruction, Instruction.mapCalls, extAbsent (extAbsent_filter float_disjoint_fw _) hn]; rfl)))
 end
 
 section
@@ -4509,8 +4509,8 @@ private theorem arr_extRewrites (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true)
     (f : Fir.Wasm.Function) (cf : Cells f) :
     ExtBeside PureFixedWidthExt f { f with body := f.body.map (rewriteInstruction ds) } :=
-  extBeside_of_rewriter (by rewriter rewriteInstruction)
-    (fun n hn => by rw [rewriteInstruction, extAbsent hDisj hn]; rfl) f cf
+  extBeside_of_rewriter (by exact .mapCalls _ _)
+    (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent hDisj hn]; rfl) f cf
 
 private theorem extTrack_arraySelected (m : Fir.Wasm.Module) (ds : Array Name)
     (hDisj : ds.all (fun n => !allPureFixedWidthDecls.contains n) = true) (c : _) :
@@ -4563,8 +4563,8 @@ private theorem extTrack_byteArraySelected (m : Fir.Wasm.Module) (ds : Array Nam
       (internalizeSelected m ds c false) := by
   unfold internalizeSelected; simp only [Bool.false_eq_true, ite_false]
   post; all_goals ext_added; all_goals
-    exact ExtTrack.map (extBeside_of_rewriter (by rewriter rewriteInstruction)
-      (fun n hn => by rw [rewriteInstruction, extAbsent hDisj hn]; rfl))
+    exact ExtTrack.map (extBeside_of_rewriter (by exact .mapCalls _ _)
+      (fun n hn => by rw [rewriteInstruction, Instruction.mapCalls, extAbsent hDisj hn]; rfl))
 
 private theorem extTrack_byteArraysAvail (m : Fir.Wasm.Module) :
     Post (fun out => ExtTrack PureFixedWidthExt m.functions out.functions)
@@ -4632,7 +4632,7 @@ theorem fixedWidth_does_fixedWidthAvailable {decl : Name} (hPure : PureFixedWidt
       · rw [hRes, Array.getElem?_append_left (by simp only [Array.size_map]; exact hLt),
           Array.getElem?_map, at_]; rfl
       · intro j l block
-        simp only [List.getElem?_map, block, Option.map_some, rewriteInstruction,
+        simp only [List.getElem?_map, block, Option.map_some, rewriteInstruction, Instruction.mapCalls,
           List.map_cons, List.map_nil]
     by_cases hIn : ds.contains decl = true
     · have hMemDs : decl ∈ ds := Array.contains_iff_mem.mp hIn
@@ -4657,7 +4657,7 @@ theorem fixedWidth_does_fixedWidthAvailable {decl : Name} (hPure : PureFixedWidt
           exact Array.mem_append_right _ (Array.mem_filter.mpr ⟨hInFns, hNameIn⟩)
         have hRw : rewriteInstruction ds (.call (.declaration decl)) =
             .call (.declaration helper.name) := by
-          simp only [rewriteInstruction, hIn, ite_true, hName]
+          simp only [rewriteInstruction, Instruction.mapCalls, hIn, ite_true, hName]
         refine ⟨[.call (.declaration helper.name)], .inr ⟨helper, ⟨hPure, hF, rfl⟩,
             emittedHelper_rooted hPure hF hHelperMem,
             by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩⟩, ?_⟩
@@ -4666,7 +4666,7 @@ theorem fixedWidth_does_fixedWidthAvailable {decl : Name} (hPure : PureFixedWidt
         exact ⟨g, atg, fun j l block => by rw [← hRw]; exact hBlk j l block⟩
     · have hRw : rewriteInstruction ds (.call (.declaration decl)) = .call (.declaration decl) := by
         have hF : ds.contains decl = false := Bool.eq_false_iff.mpr hIn
-        simp only [rewriteInstruction, hF, Bool.false_eq_true, ite_false]
+        simp only [rewriteInstruction, Instruction.mapCalls, hF, Bool.false_eq_true, ite_false]
       refine ⟨[.call (.declaration decl)], .inl rfl, fun i fn at_ _ => ?_⟩
       obtain ⟨g, atg, hBlk⟩ := hMapBlock i fn at_
       exact ⟨g, atg, fun j l block => by rw [← hRw]; exact hBlk j l block⟩
@@ -4720,7 +4720,7 @@ theorem fixedWidth_does_usizeAvailable {decl : Name} (hPure : PureFixedWidthExt 
         Array.getElem?_map, at']; rfl
     · intro j l block
       have hStayed := bes.stays j l _ block (by rw [Calls, CallsOne, Calls]; exact ⟨hPure, trivial⟩)
-      simp only [List.getElem?_map, hStayed, Option.map_some, rewriteInstruction,
+      simp only [List.getElem?_map, hStayed, Option.map_some, rewriteInstruction, Instruction.mapCalls,
         List.map_cons, List.map_nil]
   by_cases hIn : present.contains decl = true
   · have hMemP : decl ∈ present := Array.contains_iff_mem.mp hIn
@@ -4745,7 +4745,7 @@ theorem fixedWidth_does_usizeAvailable {decl : Name} (hPure : PureFixedWidthExt 
         exact Array.mem_append_right _ (Array.mem_filter.mpr ⟨hInFns, hNameIn⟩)
       have hRw : rewriteInstruction present (.call (.declaration decl)) =
           .call (.declaration helper.name) := by
-        simp only [rewriteInstruction, hIn, ite_true, hName]
+        simp only [rewriteInstruction, Instruction.mapCalls, hIn, ite_true, hName]
       refine ⟨[.call (.declaration helper.name)], .inr ⟨helper, ⟨hPure, hF, rfl⟩,
           emittedHelper_rooted hPure hF hHelperMem,
           by rw [Calls, CallsOne, Calls]; exact ⟨rfl, trivial⟩⟩, ?_⟩
@@ -4754,7 +4754,7 @@ theorem fixedWidth_does_usizeAvailable {decl : Name} (hPure : PureFixedWidthExt 
       exact ⟨g, atg, fun j l block => by rw [← hRw]; exact hBlk j l block⟩
   · have hRw : rewriteInstruction present (.call (.declaration decl)) = .call (.declaration decl) := by
       have hF : present.contains decl = false := Bool.eq_false_iff.mpr hIn
-      simp only [rewriteInstruction, hF, Bool.false_eq_true, ite_false]
+      simp only [rewriteInstruction, Instruction.mapCalls, hF, Bool.false_eq_true, ite_false]
     refine ⟨[.call (.declaration decl)], .inl rfl, fun i fn at_ cf => ?_⟩
     obtain ⟨g, atg, hBlk⟩ := hMapBlock i fn at_ cf
     exact ⟨g, atg, fun j l block => by rw [← hRw]; exact hBlk j l block⟩

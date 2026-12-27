@@ -45,24 +45,43 @@ theorem Keeps.mapM {ε : Type} {c : Code} {φ : Function → Except ε Function}
 /-- What the cache step puts in place of a call. -/
 def cacheCode (rs : List (RuntimeOp × Name)) : Code := fun t => [rewriteInstruction rs (.call t)]
 
-mutual
-theorem cache_subst (rs : List (RuntimeOp × Name)) : ∀ p, p.map (rewriteInstruction rs) = subst (cacheCode rs) p
-  | [] => by simp [subst]
-  | i :: is => by rw [List.map_cons, cache_subst rs is, subst, ← cacheOne_subst rs i]; rfl
-termination_by p => sizeOf p
-theorem cacheOne_subst (rs : List (RuntimeOp × Name)) : ∀ i, [rewriteInstruction rs i] = substOne (cacheCode rs) i
-  | .call t => by simp only [substOne, cacheCode]
-  | .block l b => by rw [rewriteInstruction, substOne, cache_subst rs b]
-  | .loop l b => by rw [rewriteInstruction, substOne, cache_subst rs b]
-  | .ifElse a b => by rw [rewriteInstruction, substOne, cache_subst rs a, cache_subst rs b]
-  | i => by
-    cases i <;> first
-      | (simp only [substOne, cacheCode]; done)
-      | (simp only [rewriteInstruction, substOne]; done)
-      | (rename_i a b; simp only [rewriteInstruction, substOne]; rw [cache_subst rs a, cache_subst rs b]; done)
-      | (rename_i l b; simp only [rewriteInstruction, substOne]; rw [cache_subst rs b])
-termination_by i => sizeOf i
-end
+/-- The pointwise traversal has the same order and nesting as substituting
+a singleton for each target in the linker semantics. -/
+theorem mapCalls_subst (rename : Name → Name) (resolve : RuntimeOp → Option Name)
+    (p : List Instruction) :
+    p.map (Instruction.mapCalls rename resolve) =
+      subst (fun t => [Instruction.mapCalls rename resolve (.call t)]) p := by
+  let φ := Instruction.mapCalls rename resolve
+  induction p using Instruction.rec_1 (motive_1 := fun i =>
+    [φ i] = substOne (fun t => [φ (.call t)]) i)
+  case nil => rw [subst]; rfl
+  case cons i is hi hs => rw [List.map_cons, hs, subst, ← hi]; rfl
+  case call => rw [substOne]
+  case block _ _ ih | loop _ _ ih =>
+    unfold φ; rw [Instruction.mapCalls, substOne, ih]
+  case ifElse _ _ ha hb =>
+    unfold φ; rw [Instruction.mapCalls, substOne, ha, hb]
+  all_goals simp [φ, Instruction.mapCalls, substOne]
+
+theorem cache_subst (rs : List (RuntimeOp × Name)) (p : List Instruction) :
+    p.map (rewriteInstruction rs) = subst (cacheCode rs) p :=
+  mapCalls_subst id _ p
+
+theorem cacheOne_subst (rs : List (RuntimeOp × Name)) (i : Instruction) :
+    [rewriteInstruction rs i] = substOne (cacheCode rs) i := by
+  simpa only [List.map_cons, List.map_nil, subst_single] using cache_subst rs [i]
+
+theorem cacheCode_declaration (rs : List (RuntimeOp × Name)) (n : Name) :
+    cacheCode rs (.declaration n) = [.call (.declaration n)] := by
+  simp [cacheCode, rewriteInstruction, Instruction.mapCalls]
+
+theorem cacheCode_keeps (fs : Array Function) (rs : List (RuntimeOp × Name))
+    (p w : Array Function) : Keeps (cacheCode rs) fs (fs.map (rewriteFunction rs) ++ p ++ w) := by
+  have a : Keeps (cacheCode rs) fs (fs.map (rewriteFunction rs)) :=
+    .map _ _ fun f _ => ⟨rfl, rfl, rfl, ⟨[], by simp [rewriteFunction]⟩, cache_subst rs _,
+      by simp [cacheCode_declaration]⟩
+  rw [← then_keep (cacheCode rs), ← then_keep (cacheCode rs)]
+  exact (a.trans (.append _ p)).trans (.append _ w)
 
 theorem cacheRewind_keeps {m out : Fir.Wasm.Module} {n : Nat} (ok : installCacheAwareRewind m n = .ok out) :
     Keeps keep m.functions out.functions := by
@@ -79,20 +98,12 @@ theorem cacheRewind_keeps {m out : Fir.Wasm.Module} {n : Nat} (ok : installCache
 
 theorem cacheSets_keeps {m out : Fir.Wasm.Module} (ok : ResidentCache.internalizeCacheSets m false = .ok out) :
     ∃ c, Keeps c m.functions out.functions := by
-  have rewritten : ∀ (rs : List (RuntimeOp × Name)) (p w : Array Function),
-      Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs) ++ p ++ w) := by
-    intro rs p w
-    have a : Keeps (cacheCode rs) m.functions (m.functions.map (rewriteFunction rs)) :=
-      .map _ _ fun f _ => ⟨rfl, rfl, rfl, ⟨[], by simp [rewriteFunction]⟩, cache_subst rs _,
-        by simp [cacheCode, rewriteInstruction]⟩
-    rw [← then_keep (cacheCode rs), ← then_keep (cacheCode rs)]
-    exact (a.trans (.append _ p)).trans (.append _ w)
+  have rewritten := cacheCode_keeps m.functions
   unfold ResidentCache.internalizeCacheSets at ok
   peel ok
   all_goals cases ok
   all_goals first
     | exact ⟨keep, .refl _⟩
-    | exact ⟨_, rewritten _ _ _⟩
     | exact ⟨_, (rewritten _ _ _).trans (cacheRewind_keeps (by assumption))⟩
     | (rename_i done; cases done; exact ⟨_, rewritten _ _ _⟩)
 

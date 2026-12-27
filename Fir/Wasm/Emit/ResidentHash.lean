@@ -204,17 +204,8 @@ private def functionSignature (function : Function) : Signature := {
   results := function.results }
 
 private def rewriteInstruction (declarations : Array Name) :
-    Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if declarations.contains declaration then
-        .call (.declaration (externalName declaration))
-      else .call (.declaration declaration)
-  | .block label body => .block label (body.map (rewriteInstruction declarations))
-  | .loop label body => .loop label (body.map (rewriteInstruction declarations))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteInstruction declarations))
-        (elseBody.map (rewriteInstruction declarations))
-  | instruction => instruction
+    Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
 def internalizeAvailable (module : Module) (validate : Bool := true) :
     Except LinkError Module := do

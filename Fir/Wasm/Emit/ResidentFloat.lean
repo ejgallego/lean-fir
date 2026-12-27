@@ -304,18 +304,8 @@ private def runtimeFunction (operation : RuntimeOp) : Except LinkError Function 
   | _ => throw (.missingOperation `unsupportedFloatRuntimeOperation)
 
 private def rewriteRuntimeInstruction (operation : RuntimeOp)
-    (name : Name) : Instruction → Instruction
-  | .call (.runtime candidate) =>
-      if candidate == operation then .call (.declaration name)
-      else .call (.runtime candidate)
-  | .block label body =>
-      .block label (body.map (rewriteRuntimeInstruction operation name))
-  | .loop label body =>
-      .loop label (body.map (rewriteRuntimeInstruction operation name))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteRuntimeInstruction operation name))
-        (elseBody.map (rewriteRuntimeInstruction operation name))
-  | instruction => instruction
+    (name : Name) : Instruction → Instruction :=
+  Instruction.mapCalls id fun op => if op == operation then some name else none
 
 private def rewriteRuntimeFunction (operation : RuntimeOp) (name : Name)
     (function : Function) : Function :=
@@ -472,20 +462,8 @@ def externalFunctions : Array Function := #[
   uint64ToNatFunction]
 
 private def rewriteExternalInstruction (declarations : Array Name) :
-    Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if declarations.contains declaration then
-        .call (.declaration (externalName declaration))
-      else
-        .call (.declaration declaration)
-  | .block label body =>
-      .block label (body.map (rewriteExternalInstruction declarations))
-  | .loop label body =>
-      .loop label (body.map (rewriteExternalInstruction declarations))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteExternalInstruction declarations))
-        (elseBody.map (rewriteExternalInstruction declarations))
-  | instruction => instruction
+    Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
 def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `UInt64.toFloat || declaration == `Float.ofModel ||

@@ -84,17 +84,17 @@ private theorem SameStay.forIn {ε α : Type}
       | done c => cases rest; exact one
       | yield c => exact one.trans (ih rest)
 
-private theorem same_of_rewriter {φ : Instruction → Instruction}
-    (w : Rewriter φ)
-    (calls : ∀ n, isHelper n = true → φ (.call (.declaration n)) = .call (.declaration n))
-    (runs : ∀ op, op = .inc 1 true → φ (.call (.runtime op)) = .call (.runtime op))
-    (f : Function) (h : CallsIncrement f) :
-    Same f { f with body := f.body.map φ } := by
+private theorem table_rewrite_same {r : Std.HashMap RuntimeOp Name}
+    (free : ∀ op, op = .inc 1 true → r.get? op = none)
+    {f : Function} (calls : CallsIncrement f) :
+    Same f { f with body := f.body.map (Instruction.mapCalls id r.get?) } := by
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
-  exact w.fixed calls runs f.body h
+  exact (Rewriter.mapCalls id r.get?).fixed
+    (fun _ _ => by simp [Instruction.mapCalls])
+    (fun op h => by rw [Instruction.mapCalls, free op h]) f.body calls
 
 section Constructors
-open private installBinding rewriteFunction rewriteInstruction from Fir.Wasm.Emit.ResidentConstructor
+open private installBinding rewriteFunction from Fir.Wasm.Emit.ResidentConstructor
 
 private theorem constructor_install_same {a b : Array Function} {binding : _}
     (ok : installBinding a binding = .ok b) : SameStay a b := by
@@ -104,14 +104,6 @@ private theorem constructor_install_same {a b : Array Function} {binding : _}
   · cases ok
     exact SameStay.push _ (SameStay.refl _)
 
-private theorem constructor_rewrite_same {r : _} {f : Function}
-    (free : ∀ op, op = .inc 1 true → r.get? op = none)
-    (calls : CallsIncrement f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } := by
-  exact same_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f calls
-
 private theorem constructors_same
     (free : Spares (fun op => op = .inc 1 true) ResidentConstructor.isConstructor) :
     ∀ m, Post (fun out => SameStay m.functions out.functions)
@@ -120,13 +112,13 @@ private theorem constructors_same
   unfold ResidentConstructor.internalizeConstructors
   simp only [Bool.false_eq_true, ite_false]
   post
-  refine (SameStay.map (fun f calls => constructor_rewrite_same ?_ calls)).trans
+  refine (SameStay.map (fun f calls => table_rewrite_same ?_ calls)).trans
     (SameStay.foldlM (fun _ _ _ => constructor_install_same) (by assumption))
   entries free
 end Constructors
 
 section Literals
-open private installBinding rewriteFunction rewriteInstruction internalizeMatching
+open private installBinding rewriteFunction internalizeMatching
   from Fir.Wasm.Emit.ResidentLiteral
 
 private theorem literal_install_same {a b : Array Function} {binding : _}
@@ -137,14 +129,6 @@ private theorem literal_install_same {a b : Array Function} {binding : _}
   · cases ok
     exact SameStay.push _ (SameStay.refl _)
 
-private theorem literal_rewrite_same {r : _} {f : Function}
-    (free : ∀ op, op = .inc 1 true → r.get? op = none)
-    (calls : CallsIncrement f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } := by
-  exact same_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f calls
-
 private theorem literals_same
     (free : Spares (fun op => op = .inc 1 true) ResidentLiteral.isNaturalLiteral) :
     ∀ m, Post (fun out => SameStay m.functions out.functions)
@@ -153,7 +137,7 @@ private theorem literals_same
   unfold ResidentLiteral.internalizeImmediateNaturals internalizeMatching
   simp only [Bool.false_eq_true, ite_false]
   post
-  refine (SameStay.map (fun f calls => literal_rewrite_same ?_ calls)).trans
+  refine (SameStay.map (fun f calls => table_rewrite_same ?_ calls)).trans
     (SameStay.foldlM (fun _ _ _ => literal_install_same) (by assumption))
   entries free
 end Literals
@@ -187,16 +171,8 @@ private theorem partialApplications_same
 end PartialApplications
 
 section Setters
-open private internalizeBindings Binding Binding.operation rewriteInstruction
+open private internalizeBindings Binding Binding.operation
   from Fir.Wasm.Emit.ResidentMutation
-
-private theorem mutation_rewrite_same {r : Std.HashMap RuntimeOp Name}
-    (free : ∀ op, op = .inc 1 true → r.get? op = none)
-    {f : Function} (calls : CallsIncrement f) :
-    Same f { f with body := f.body.map (rewriteInstruction r) } := by
-  exact same_of_rewriter (by rewriter rewriteInstruction)
-    (fun _ _ => by rw [rewriteInstruction] <;> simp)
-    (fun op h => by rw [rewriteInstruction, free op h]) f calls
 
 private theorem mutation_bindings_same {bs : Array Binding} {p : RuntimeOp → Bool}
     (free : Spares (fun op => op = .inc 1 true) p)
@@ -204,7 +180,7 @@ private theorem mutation_bindings_same {bs : Array Binding} {p : RuntimeOp → B
     Post (fun out => SameStay m.functions out.functions) (internalizeBindings bs m) := by
   unfold internalizeBindings
   post
-  refine (SameStay.map (fun f calls => mutation_rewrite_same (no_entry free all) calls)).trans
+  refine (SameStay.map (fun f calls => table_rewrite_same (no_entry free all) calls)).trans
     (SameStay.forIn (fun x a r ok => ?_) (by assumption))
   · revert r
     change Post (fun r : ForInStep (Array Function) => SameStay a r.value) _

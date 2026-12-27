@@ -231,8 +231,8 @@ theorem numeric_keeps {n : Name} {m : FwModule} (absent : ¬ HasExtImport m n) :
   post
   exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.of_map (srcCode := [.call (.declaration n)])
         (dstCode := [.call (.declaration n)]) (φ := rewriteInstruction _)
-        (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-        (fun l => by simp only [rewriteInstruction, List.map_cons, List.map_nil]; rw [no]; rfl) m.functions))
+        (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+        (fun l => by simp only [rewriteInstruction, Instruction.mapCalls, List.map_cons, List.map_nil]; rw [no]; rfl) m.functions))
 
 /-! ## The order of the two steps -/
 
@@ -365,8 +365,8 @@ theorem numeric_first {n : Name} (mem : n ∈ ResidentNumeric.externalDeclaratio
     post
     exact CodeSlots.append _ (CodeSlots.append _ (CodeSlots.of_map (srcCode := [.call (.declaration n)])
           (dstCode := [.call (.declaration (ResidentNumeric.externalName n))]) (φ := rewriteInstruction _)
-          (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-          (fun l => by simp only [rewriteInstruction, List.map_cons, List.map_nil]; rw [yes]; rfl) m.functions))
+          (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+          (fun l => by simp only [rewriteInstruction, Instruction.mapCalls, List.map_cons, List.map_nil]; rw [yes]; rfl) m.functions))
   unfold applyStep at ok
   exact post_ out (CompiledAbi.transform_ok ok)
 
@@ -398,8 +398,8 @@ theorem numeric_second {n : Name} (mem : n ∈ ResidentNumeric.externalDeclarati
         rw [Std.HashMap.get?_eq_getElem?] at got
         unfold rewriteFunction
         exact CodeSlots.of_map (φ := rewriteInstruction replacementNames)
-          (fun l b => ⟨_, by rw [rewriteInstruction]⟩)
-          (fun l => by simp [rewriteInstruction, got]) _
+          (fun l b => ⟨_, by rw [rewriteInstruction, Instruction.mapCalls]⟩)
+          (fun l => by simp [rewriteInstruction, Instruction.mapCalls, got]) _
   unfold applyStep at ok
   exact post_ out (CompiledAbi.transform_ok ok)
 

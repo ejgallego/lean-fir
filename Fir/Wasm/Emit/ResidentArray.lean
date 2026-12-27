@@ -1909,18 +1909,8 @@ def boundsFunctions (report? : Option Name := none) : Array Function :=
 /-- Checked helper bodies used by the standalone/public resident Array surface. -/
 def functions : Array Function := functionsFor checkedCalls
 
-private def rewriteInstruction (declarations : Array Name) : Instruction → Instruction
-  | .call (.declaration declaration) =>
-      if declarations.contains declaration then
-        .call (.declaration (externalName declaration))
-      else .call (.declaration declaration)
-  | .block label body => .block label (body.map (rewriteInstruction declarations))
-  | .loop label body => .loop label (body.map (rewriteInstruction declarations))
-  | .ifElse thenBody elseBody =>
-      .ifElse (thenBody.map (rewriteInstruction declarations))
-        (elseBody.map (rewriteInstruction declarations))
-  | instruction => instruction
-termination_by instruction => sizeOf instruction
+private def rewriteInstruction (declarations : Array Name) : Instruction → Instruction :=
+  Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
 def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `Array.size then
