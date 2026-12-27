@@ -1419,9 +1419,9 @@ private def trustedSetCallSiteRewrite : ResidentCallSite.Rewrite := {
           inlineSetCursorLocal ++ [
         .localGet inlineSetCursorLocal,
         .i32Load .tobject 0,
-        .localSet inlineSetElementLocal,
-        ] ++ storeObjectWord inlineSetCursorLocal inlineSetValueLocal ++
-        ResidentRelease.checkedDecrementLocal inlineSetElementLocal ++ [
+        .localSet inlineSetElementLocal] ++
+        ResidentRelease.checkedDecrementLocal inlineSetElementLocal ++
+        storeObjectWord inlineSetCursorLocal inlineSetValueLocal ++ [
         .localGet inlineSetArrayLocal,
         .localSet inlineSetResultLocal])
       [.localGet inlineSetErasedLocal,
@@ -1482,8 +1482,8 @@ private def trustedSetBangCallSiteRewrite : ResidentCallSite.Rewrite := {
         .localGet inlineSetBangCursorLocal,
         .i32Load .tobject 0,
         .localSet inlineSetBangElementLocal] ++
-        storeObjectWord inlineSetBangCursorLocal inlineSetBangValueLocal ++
-        ResidentRelease.checkedDecrementLocal inlineSetBangElementLocal ++ [
+        ResidentRelease.checkedDecrementLocal inlineSetBangElementLocal ++
+        storeObjectWord inlineSetBangCursorLocal inlineSetBangValueLocal ++ [
         .localGet inlineSetBangArrayLocal,
         .localSet inlineSetBangResultLocal])
       [.localGet inlineSetBangErasedLocal,
@@ -1508,7 +1508,28 @@ private partial def callSiteContains (needle : Instruction) :
         elseBody.any (callSiteContains needle)
   | instruction => instruction == needle
 
+private def flattenInstructions : List Instruction → List Instruction
+  | [] => []
+  | .block _ body :: rest | .loop _ body :: rest =>
+      flattenInstructions body ++ flattenInstructions rest
+  | .ifElse t e :: rest =>
+      flattenInstructions t ++ flattenInstructions e ++ flattenInstructions rest
+  | i :: rest => i :: flattenInstructions rest
+
+private def decBeforeObjectStore (body : List Instruction) : Bool :=
+  let flat := flattenInstructions body
+  let firstDec := flat.findIdx? fun
+    | .call (.declaration n) => n == ResidentRelease.decrementOnceName
+    | _ => false
+  let firstStore := flat.findIdx? fun
+    | .i32Store .tobject 0 => true
+    | _ => false
+  match firstDec, firstStore with
+  | some d, some s => d < s
+  | _, _ => false
+
 #guard trustedSetCallSiteRewrite.locals.size == 8
+#guard trustedCallSiteRewrites.all (fun r => decBeforeObjectStore r.body)
 #guard trustedSetCallSiteRewrite.body.any
   (callSiteContains (.i32Load .uint32 (u32 headerRefCountOffset)))
 #guard trustedSetCallSiteRewrite.body.any

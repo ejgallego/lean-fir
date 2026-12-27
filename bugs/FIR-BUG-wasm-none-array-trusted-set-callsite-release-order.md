@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-array-trusted-set-callsite-release-order
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,7 +9,7 @@ pass: none
 discovered-by: invariant-check
 first-seen: 2026-12-27
 reproduction: bugs/repro/ArrayTrustedSetCallSiteReleaseOrder.lean
-regression: none
+regression: bugs/repro/ArrayTrustedSetCallSiteReleaseOrder.lean
 ---
 
 # Summary
@@ -75,4 +75,10 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in `Fir/Wasm/Emit/ResidentArray.lean` (`trustedSetCallSiteRewrite` and
+`trustedSetBangCallSiteRewrite`): both exclusive call-site fast paths now
+decrement the displaced element (`ResidentRelease.checkedDecrementLocal`)
+before storing the replacement (`storeObjectWord`), matching
+`replaceExclusiveElementBody` and upstream `lean_array_uset`. Regressed via
+`#guard` in `Fir/Wasm/Emit/ResidentArray.lean` and
+`bugs/repro/ArrayTrustedSetCallSiteReleaseOrder.lean`.
