@@ -26,6 +26,7 @@ const residentStringPath = process.argv[23];
 const styledStringPath = process.argv[24];
 const residentClosedPath = process.argv[25];
 const styledClosedPath = process.argv[26];
+const styledNaturalPath = process.argv[27];
 assert.ok(baselinePath && getTagPath && residentRuntimePath &&
   residentProjectionPath && residentClosurePath && residentMatchPath &&
   residentAllocatorPath && residentConstructorPath && residentNaturalPath &&
@@ -35,7 +36,7 @@ assert.ok(baselinePath && getTagPath && residentRuntimePath &&
   residentNumericPath && styledNumericPath &&
   residentBigNumericPath && styledBigNumericPath &&
   residentStringPath && styledStringPath &&
-  residentClosedPath && styledClosedPath,
+  residentClosedPath && styledClosedPath && styledNaturalPath,
   "usage: node check-resident-pretty-format.mjs " +
   "BASELINE.wasm GET_TAG.wasm RESIDENT_RUNTIME.wasm RESIDENT_PROJECTIONS.wasm " +
   "RESIDENT_CLOSURES.wasm RESIDENT_MATCHES.wasm RESIDENT_ALLOCATOR.wasm " +
@@ -47,7 +48,7 @@ assert.ok(baselinePath && getTagPath && residentRuntimePath &&
   "RESIDENT_NUMERIC.wasm STYLED_NUMERIC.wasm " +
   "RESIDENT_BIG_NUMERIC.wasm STYLED_BIG_NUMERIC.wasm " +
   "RESIDENT_STRING.wasm STYLED_STRING.wasm " +
-  "RESIDENT_CLOSED.wasm STYLED_CLOSED.wasm");
+  "RESIDENT_CLOSED.wasm STYLED_CLOSED.wasm STYLED_NATURALS.wasm");
 
 function readArtifact(path) {
   const bytes = fs.readFileSync(path);
@@ -88,6 +89,7 @@ const residentString = readArtifact(residentStringPath);
 const styledString = readArtifact(styledStringPath);
 const residentClosed = readArtifact(residentClosedPath);
 const styledClosed = readArtifact(styledClosedPath);
+const styledNaturals = readArtifact(styledNaturalPath);
 const operationCount = ({ manifest }, kind) =>
   manifest.imports.filter(({ operation }) => operation?.kind === kind).length;
 const operationInventory = ({ manifest }, kind) =>
@@ -125,21 +127,19 @@ const expectedStyledClosedClosureDispatch = [
   "Fir.Wasm.Emit.SourceFixture.prettyFormatTraceRawMonad._lam_1",
   "Fir.Wasm.Emit.SourceFixture.prettyFormatTraceRawMonad._lam_0",
 ];
-const expectedStyledClosedClosureDescriptors = [
-  ["erased", "erased", "object"],
-  ["erased", "erased", "object", "object"],
-  ["object"],
-  ["object", "erased", "erased", "object"],
-  ["object", "erased", "erased", "object", "object"],
-  ["object", "object"],
-  ["object", "object", "tobject"],
-  ["tobject"],
-  ["tobject", "tobject"],
-  ["erased", "tobject"],
-  ["erased", "erased", "tobject"],
-  ["erased", "erased", "tobject", "object"],
-  [],
-];
+// Read the styled lowering before partial applications become helpers.
+// Preserve first occurrence order, including empty and erased prefixes.
+const selectedTargets = new Set(expectedStyledClosedClosureDispatch);
+const selectedApplications = operationInventory(styledNaturals, "partialApply")
+  .filter((op) => selectedTargets.has(op.function));
+assert.deepStrictEqual(
+  new Set(selectedApplications.map((op) => op.function)), selectedTargets,
+  "styled lowering lacks partial applications for selected targets",
+);
+const expectedStyledClosedClosureDescriptors = Array.from(
+  new Map(selectedApplications.map(({ fields }) =>
+    [JSON.stringify(fields), fields])).values(),
+);
 
 assert.equal(operationCount(baseline, "getTag"), 1,
   "baseline prettyM must expose exactly one semantic getTag import");

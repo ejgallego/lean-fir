@@ -507,7 +507,7 @@ The first compiler-produced W7 migration runs the identical captured final
 LCNF through a checked symbolic link step: every semantic `getTag` call is
 rewritten to the Wasm-resident `fir_getTag` helper, one-page memory is defined
 and exported, and the concrete client attaches to that memory before creating
-raw `Format` values. It retains the other 350 function imports while removing
+raw `Format` values. It retains the other function imports while removing
 exactly the one `getTag` import:
 
 ```text
@@ -536,7 +536,8 @@ node check-resident-pretty-format.mjs \
   _build/source-pretty-format-resident-string.wasm \
   _build/source-pretty-format-trace-resident-string.wasm \
   _build/source-pretty-format-resident-closed.wasm \
-  _build/source-pretty-format-trace-resident-closed.wasm
+  _build/source-pretty-format-trace-resident-closed.wasm \
+  _build/source-pretty-format-trace-resident-naturals.wasm
 node call-concrete-pretty-format.mjs \
   _build/source-pretty-format-resident-get-tag.wasm
 ```

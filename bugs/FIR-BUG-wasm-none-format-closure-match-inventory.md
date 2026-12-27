@@ -14,7 +14,7 @@ regression: integration/talos/artifact/check-resident-pretty-format.mjs
 
 # Summary
 
-Two hard-coded Format inventories drifted from the lowered module. The
+Hard-coded Format inventories drifted from the lowered module. The
 first mismatch prevented later resident checks from running.
 
 ## Minimal reproduction
@@ -41,7 +41,9 @@ helper functions.
 
 The test expected 118 matches and 133 partial applications. The lowered
 module has 119 and 150 respectively. The new match is
-`instInhabitedOfMonad` at arity 4 with no fixed arguments.
+`instInhabitedOfMonad` at arity 4 with no fixed arguments. A later check expected 13 descriptors
+for the 11 selected styled targets. Their 68 partial applications require
+17 distinct descriptors, including four extra erased prefixes.
 
 ## Proof or differential evidence
 
@@ -71,3 +73,7 @@ Local.
 Compare the resident inventories with the lowered lists, retaining the
 signature checks, independent export checks and import accounting. The styled
 trace checks keep the same bounds on imports outside partial application.
+Use the reviewed list of 11 styled targets to select partial applications
+from the styled checkpoint before helper installation. Check that every
+target occurs and that their first-occurrence descriptor list equals the
+entire closed descriptor table in order.

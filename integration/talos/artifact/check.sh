@@ -782,7 +782,8 @@ if [[ "$exhaustive_pretty" == 1 ]]; then
     _build/source-pretty-format-resident-string.wasm \
     _build/source-pretty-format-trace-resident-string.wasm \
     _build/source-pretty-format-resident-closed.wasm \
-    _build/source-pretty-format-trace-resident-closed.wasm
+    _build/source-pretty-format-trace-resident-closed.wasm \
+    _build/source-pretty-format-trace-resident-naturals.wasm
   node run-resident-numeric.mjs \
     _build/source-pretty-format-resident-numeric.wasm
   node run-resident-numeric.mjs \
