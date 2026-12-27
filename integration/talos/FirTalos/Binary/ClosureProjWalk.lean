@@ -53,10 +53,10 @@ private theorem projected_lane {app : ClosureApplication} {bits actBits : UInt32
       · cases ok
     · cases ok
 
-/-- A successful projection of a persistent snapshot reads the corresponding
-lane, even when it finishes the application and clears the resident globals. -/
+/-- Every successful non-final projection reads the corresponding capture.
+On the final projection, a persistent or still-shared closure survives. -/
 theorem closureProj_hostedStoreRel_nonReleasing_return
-    {n : Wasm.Module} {T : Table} {start g world0 objGlobal remGlobal : Nat}
+    {eligible : Header → Prop} {n : Wasm.Module} {T : Table} {start g world0 objGlobal remGlobal : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
     {i arity fixed index : Nat} {fn : Lean.Name} {result : AbiKind} {recycle : Bool}
@@ -68,17 +68,19 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
     (adapted : FirTalos.function sm f = .ok wf)
     (found : n.funcs[i]? = some wf)
     (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
+    (last : a.host.closureRemaining = 1 → ∀ h, eligible h → SurvivesProjection h)
     (sep : ClosureGlobalsSeparate T g objGlobal remGlobal a b)
-    (active : ActivePersistentClosureApp objGlobal remGlobal a b)
+    (active : ClosureSnapshot eligible a.host b.globals.globals[objGlobal]?
+          b.globals.globals[remGlobal]? (fun bits => ClosureJustified a [.i32 bits]))
     (ran : (CallGuard.strict.wrap (.closureProj fn arity fixed index result)
       { closureProjFn fn arity fixed index result with
         invoke := closureProjReuse fn arity fixed index result }).invoke a args = .Return vs a') :
     TerminatesWith {} n i b (args.reverse ++ tail)
       (fun b' out => out = vs ++ tail ∧
         HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b' ∧
-        ClosureAppPersistentState T g objGlobal remGlobal a' b') := by
+        ClosureAppStateFor eligible T g objGlobal remGlobal a' b') := by
   obtain ⟨app, actBits, rem, md, hAppEq, hObjAt, hRemAt, hRemNe, hRemCount, hAppObj,
-    hAppFn, hAppArity, hAppKinds, hAppCapsSz, hMdRead, hPers, hLive, hCapsMatch⟩ := active
+    hAppFn, hAppArity, hAppKinds, hAppCapsSz, hMdRead, eligibleMd, hLive, hCapsMatch⟩ := active
 
   have raw := (strict_return ran).2
   change closureProjReuse fn arity fixed index result a args = .Return vs a' at raw
@@ -110,11 +112,17 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
         obtain ⟨rfl, actualKind, hAk, hRef, hLn⟩ := projected_lane hAppObj hProj
         obtain ⟨hHdr, _, _, _, _, _, hFixEq, hCapSz⟩ := closureMetadata_facts hMdRead
         have live := (closureHeader_facts hHdr).2.2.2.1
-        have finish := finishApplicationIn_shared (bs := a.host.runtime.heap.released) live (.inl hPers)
-        simp only [finish, setHeap, replaceHeap] at raw
+        have survives : pending = 0 → SurvivesProjection md.header := fun zero =>
+          last (by omega) _ eligibleMd
         have returned : vs = [physicalOfLane lane] ∧
             a' = { clearFailure a with host := { (clearFailure a).host with closureRemaining := pending } } := by
-          split at raw <;> simp only [Wasm.HostResult.Return.injEq] at raw <;>
+          split at raw
+          · next zero =>
+            have finish := finishApplicationIn_shared (bs := a.host.runtime.heap.released)
+              live (survives zero)
+            simp only [finish, setHeap, replaceHeap, Wasm.HostResult.Return.injEq] at raw
+            exact ⟨raw.1.symm, by simpa [clearFailure, hAppEq] using raw.2.symm⟩
+          · simp only [Wasm.HostResult.Return.injEq] at raw
             exact ⟨raw.1.symm, by simpa [clearFailure, hAppEq] using raw.2.symm⟩
         obtain ⟨rfl, rfl⟩ := returned
         have hAkMd : md.captureKinds[index]? = some actualKind := by
@@ -130,7 +138,7 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
           hResMem emitted adapted
           (by rw [closed]; rfl) (by rw [closed]; exact found)
           sep.objNeRem hObjAt hRemAt hRemNe
-          hHdrT (fun _ => .inl hPers) hRef hCapT
+          hHdrT (fun zero => survives (by rw [zero] at hRemSub; exact hRemSub.symm)) hRef hCapT
         obtain ⟨N, hRuns⟩ := hRuns
         refine ⟨N, fun fuel hle => ?_⟩
         obtain ⟨out, st, hRun, hSt, hOut⟩ := hRuns fuel hle
@@ -170,7 +178,7 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
             exact hSep'.objSeparate i alive (by simpa [clearFailure] using hLt)
           · intro i alive hLt
             exact hSep'.remSeparate i alive (by simpa [clearFailure] using hLt)
-        have hState' : ClosureAppPersistentState T g objGlobal remGlobal
+        have hState' : ClosureAppStateFor eligible T g objGlobal remGlobal
             { clearFailure a with host := { (clearFailure a).host with closureRemaining := pending } }
             { b with globals := { globals := nextClosureGlobals objGlobal remGlobal b.globals.globals rem } } := by
           refine ⟨hSepPost, ?_⟩
@@ -186,7 +194,7 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
               rfl
           · right
             refine ⟨app, bits, rem - 1, md, hAppEq, ?_, ?_, hDone, hRemSub, hAppObj, hAppFn,
-              hAppArity, hAppKinds, hAppCapsSz, hMdRead, hPers, hLive, hCapsMatch⟩
+              hAppArity, hAppKinds, hAppCapsSz, hMdRead, eligibleMd, hLive, hCapsMatch⟩
             · show (nextClosureGlobals objGlobal remGlobal b.globals.globals rem)[objGlobal]? =
                 some (.i32 bits)
               unfold nextClosureGlobals
@@ -214,10 +222,10 @@ private theorem closureProj_return_len {fn : Lean.Name} {arity fixed index : Nat
   exact (closureProjReuse_return raw).arity
 
 /-- Pointwise `Linking.Walk` + `More` + `HostedStoreRel` +
-`ClosureAppPersistentState` transport matching the exact `.returns` goal of
+`ClosureAppStateFor` transport matching the exact `.returns` goal of
 `Linking.Operation` for `.closureProj` under `CallGuard.strict.wrap`. -/
 theorem closureProj_hostedStoreRel_nonReleasing_walk
-    {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
+    {eligible : Header → Prop} {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     {T : Table} {start g world0 objGlobal remGlobal : Nat}
     {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
     {lowInv : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
@@ -237,12 +245,13 @@ theorem closureProj_hostedStoreRel_nonReleasing_walk
       { closureProjFn fn arity fixed index result with
         invoke := closureProjReuse fn arity fixed index result }))
     (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
-    (state : ClosureAppPersistentState T g objGlobal remGlobal a b)
+    (last : a.host.closureRemaining = 1 → ∀ h, eligible h → SurvivesProjection h)
+    (state : ClosureAppStateFor eligible T g objGlobal remGlobal a b)
     (more : More z s t)
     (done : execOne fuel m a s (.call k) env = .Fallthrough a' s') :
     ∃ b' t',
       HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b' ∧
-      ClosureAppPersistentState T g objGlobal remGlobal a' b' ∧
+      ClosureAppStateFor eligible T g objGlobal remGlobal a' b' ∧
       More z s' t' ∧
       ∀ rest frames,
         Walk n (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b)
@@ -262,7 +271,8 @@ theorem closureProj_hostedStoreRel_nonReleasing_walk
         have hJust := (strict_return invoked).1
         have raw := (strict_return invoked).2
         have sep := state.sep
-        have active : ActivePersistentClosureApp objGlobal remGlobal a b := by
+        have active : ClosureSnapshot eligible a.host b.globals.globals[objGlobal]?
+          b.globals.globals[remGlobal]? (fun bits => ClosureJustified a [.i32 bits]) := by
           rcases state.state with idle | active
           · obtain ⟨_, hostIdle⟩ := idle
             obtain ⟨app, _, _, hArgs, _, _, _⟩ := hJust.projection
@@ -279,7 +289,7 @@ theorem closureProj_hostedStoreRel_nonReleasing_walk
           rw [resultsLen]; exact List.take_of_length_le (Nat.le_of_eq hVsLen)
         obtain ⟨N, hTerm⟩ := closureProj_hostedStoreRel_nonReleasing_return
           (tail := s.values.drop imp.params.length)
-          closed function adapted found rel sep active invoked
+          closed function adapted found rel last sep active invoked
         obtain ⟨out, b', hRun, hOut, rel', state'⟩ := hTerm N (Nat.le_refl _)
         have hSplit : (s.values.take imp.params.length).reverse.reverse ++
             s.values.drop imp.params.length = s.values := by

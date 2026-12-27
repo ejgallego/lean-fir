@@ -234,41 +234,52 @@ theorem hostedStoreRel_nextClosureGlobals {n : Wasm.Module} {T : Table}
     (fun i alive hLt =>
       nextClosureGlobals_getElem?_ne (sep.objSeparate i alive hLt) (sep.remSeparate i alive hLt))
 
-/-- Active persistent closure application witnessed in both the hosted snapshot
-`a.host.closureApplication?` and the resident closure globals `(objGlobal, remGlobal)`. -/
-def ActivePersistentClosureApp (objGlobal remGlobal : Nat)
-    (a : Store Host) (b : Store Unit) : Prop :=
+/-- The active application depends on the host and the two runtime cells.
+The header predicate distinguishes the cases of the last projection. -/
+def ClosureSnapshot (eligible : Header → Prop) (host : Host)
+    (object remaining : Option Value) (justified : UInt32 → Prop) : Prop :=
   ∃ (app : ClosureApplication) (bits rem : UInt32) (md : ClosureMetadata),
-    a.host.closureApplication? = some app ∧
-    b.globals.globals[objGlobal]? = some (.i32 bits) ∧
-    b.globals.globals[remGlobal]? = some (.i32 rem) ∧
+    host.closureApplication? = some app ∧
+    object = some (.i32 bits) ∧
+    remaining = some (.i32 rem) ∧
     rem ≠ 0 ∧
-    rem.toNat = a.host.closureRemaining ∧
+    rem.toNat = host.closureRemaining ∧
     app.object = Word32.ofUInt32 bits ∧
     app.function = md.function ∧
     app.arity = md.arity ∧
     app.captureKinds = md.captureKinds ∧
     app.captures.size = md.fixed ∧
-    readClosureMetadata a.host.runtime.heap a.host.closureDispatch
-      a.host.closureDescriptors (Word32.ofUInt32 bits) = .ok md ∧
-    md.header.persistent = true ∧
-    ClosureJustified a [.i32 bits] ∧
+    readClosureMetadata host.runtime.heap host.closureDispatch
+      host.closureDescriptors (Word32.ofUInt32 bits) = .ok md ∧
+    eligible md.header ∧
+    justified bits ∧
     ∀ idx ak lane,
       idx < md.captureKinds.size →
       md.captureKinds[idx]? = some ak →
       app.captures[idx]? = some lane →
-      a.host.runtime.heap.memory.readClosureCapture
+      host.runtime.heap.memory.readClosureCapture
         (closureCaptureAddress (Word32.ofUInt32 bits).value idx) ak = .ok lane
 
-/-- Two-state invariant for persistent closure applications on `HostedStoreRel`:
-the closure-application globals are separate from `g` and `T.global i`, and are
-either idle with no host projections pending or tracking a persistent
-closure application with the same positive count on both sides. -/
-structure ClosureAppPersistentState (T : Table) (g objGlobal remGlobal : Nat)
-    (a : Store Host) (b : Store Unit) : Prop where
+def ActivePersistentClosureApp (objGlobal remGlobal : Nat)
+    (a : Store Host) (b : Store Unit) : Prop :=
+  ClosureSnapshot (fun h => h.persistent = true) a.host
+    b.globals.globals[objGlobal]? b.globals.globals[remGlobal]?
+    (fun bits => ClosureJustified a [.i32 bits])
+
+/-- An application can be idle or have projections pending. -/
+structure ClosureAppStateFor (eligible : Header → Prop)
+    (T : Table) (g objGlobal remGlobal : Nat) (a : Store Host) (b : Store Unit) : Prop where
   sep : ClosureGlobalsSeparate T g objGlobal remGlobal a b
   state : (b.globals.globals[objGlobal]? = some (.i32 0) ∧ a.host.closureRemaining = 0) ∨
-    ActivePersistentClosureApp objGlobal remGlobal a b
+    ClosureSnapshot eligible a.host b.globals.globals[objGlobal]? b.globals.globals[remGlobal]?
+      (fun bits => ClosureJustified a [.i32 bits])
+
+abbrev ClosureAppPersistentState := ClosureAppStateFor (fun h => h.persistent = true)
+
+/-- A shared closure keeps a positive reference count after the matcher.
+Like a persistent closure it survives the final projection. -/
+def SurvivesProjection (h : Header) : Prop :=
+  h.persistent = true ∨ h.refCount ≠ 0
 
 theorem ClosureGlobalsIdle.toPersistentState {T : Table} {g objGlobal remGlobal : Nat}
     {a : Store Host} {b : Store Unit}

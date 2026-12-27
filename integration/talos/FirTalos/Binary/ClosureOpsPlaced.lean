@@ -1,3 +1,4 @@
+import FirTalos.Binary.ClosureJointProjection
 import FirTalos.Binary.ClosureMatchTraps
 import FirTalos.Binary.ClosureTakePlacement
 import FirTalos.Binary.ClosureLayout
@@ -104,7 +105,7 @@ theorem placed_closureProj_hostedStoreRel_walk
   have hEmitted : Emitted (translated art.linked rows) := translated_emitted d
   exact closureProj_hostedStoreRel_nonReleasing_walk
       (view := view) hClosed hEmitted hEmit hAdapt hFound hImp
-      (by simpa [RuntimeOp.signature] using hResLen) hHost rel state more done
+      (by simpa [RuntimeOp.signature] using hResLen) hHost rel (fun _ _ h => .inl h) state more done
 
 /-- A mismatch stays idle. A persistent match records the application
 whose captures the following projection calls will read. The call site
