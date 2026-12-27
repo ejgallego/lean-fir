@@ -278,7 +278,6 @@ theorem mkInitialSimState_general {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -303,7 +302,7 @@ theorem mkInitialSimState_general {reuse : FirTalos.Concrete.Hosting}
   mkInitialSimState_of_row accepted found regular isCode repr hNotVoid
     (hSameSym ▸ Array.mem_of_getElem? hEntry.symAt)
     (hSameSym ▸ hEntry.lowered)
-    translated tablesEq hTrace hEntryArgs hOwned hWorld related hArgs (rows.withPolicy noGround) image
+    translated tablesEq hTrace hEntryArgs hOwned hWorld related hArgs rows.withPolicy image
 
 /-- **Compiled-artifact drop-in for `general_meetsContract.initAndObs` (`mkInitialSimState_of_compiled`):**
 Automatically derives `art.exportSymbol.symbolicFunction ∈ art.artifact.symbolic.functions`
@@ -320,7 +319,6 @@ theorem mkInitialSimState_of_compiled {reuse : FirTalos.Concrete.Hosting}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -349,7 +347,7 @@ theorem mkInitialSimState_of_compiled {reuse : FirTalos.Concrete.Hosting}
   have hFnMem : art.exportSymbol.symbolicFunction ∈ art.artifact.symbolic.functions :=
     Array.mem_of_getElem? hAtSym
   exact mkInitialSimState_of_row accepted found regular isCode repr hNotVoid
-    hFnMem hLowerDirect hTrans' rfl hTrace hEntryArgs hOwned hWorld related hArgs (rows.withPolicy noGround) image
+    hFnMem hLowerDirect hTrans' rfl hTrace hEntryArgs hOwned hWorld related hArgs rows.withPolicy image
 
 /-- Exact `GeneralInternalFuncEntry` specialization of `mkInitialSimState_of_compiled`. -/
 theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
@@ -363,7 +361,6 @@ theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -385,12 +382,12 @@ theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
     Nonempty (SimStateRel mod entry art.artifact (ClosureTables.ofModule art.artifact.symbolic)
       hosts services oracle tgt caches closureCands CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) :=
-  mkInitialSimState_of_compiled art accepted noGround found regular isCode repr hNotVoid
+  mkInitialSimState_of_compiled art accepted found regular isCode repr hNotVoid
     (hSameSym ▸ hEntry.lowered) hSelected hTrace hEntryArgs hOwned hWorld related hArgs rows image
 
 /-- **Uncached, unchanged-row compiled entry (`mkInitialSimState_of_uncached_noSelfTail`):**
 Given `art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry`,
-`accepted`, `noGround`, and ONLY:
+`accepted`, and ONLY:
 - `regular : (mod.metaOf entry).initClass = .regular`,
 - `hUncached : entry ∉ cachedDeclarationNames mod.program`,
 - `hNotVoid : ∀ decl ty, mod.program.findDecl? entry = some decl → ImpureType.ofExpr? decl.type = some ty → ty ≠ .void`,
@@ -406,7 +403,6 @@ theorem mkInitialSimState_of_uncached_noSelfTail {reuse : FirTalos.Concrete.Host
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (regular : (mod.metaOf entry).initClass = .regular)
     (hUncached : entry ∉ cachedDeclarationNames mod.program)
     (hNotVoid : ∀ decl ty, mod.program.findDecl? entry = some decl →
@@ -442,7 +438,7 @@ theorem mkInitialSimState_of_uncached_noSelfTail {reuse : FirTalos.Concrete.Host
   | code body =>
       have hSymEq : art.exportSymbol.symbolicFunction = raw :=
         (hExportEq hUncached).trans (hUnchanged decl raw hFound hLowerRaw)
-      exact mkInitialSimState_of_compiled art accepted noGround hFound regular hVal hTy
+      exact mkInitialSimState_of_compiled art accepted hFound regular hVal hTy
         (hNotVoid decl ty hFound hTy) (hSymEq ▸ hLowerRaw) hSelected hTrace hEntryArgs hOwned
         hWorld related hArgs rows image
 
@@ -464,7 +460,6 @@ theorem mkInitialSimState_of_lower {reuse : FirTalos.Concrete.Hosting}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -531,7 +526,7 @@ theorem mkInitialSimState_of_lower {reuse : FirTalos.Concrete.Hosting}
     rw [hIdxEq] at hSelected
     exact Option.some.inj (hSelected.symm.trans hEntry.funcAt)
   subst hFEq
-  exact mkInitialSimState_general accepted noGround found regular isCode repr hNotVoid
+  exact mkInitialSimState_general accepted found regular isCode repr hNotVoid
     hEntry hSameSym (hSameSym ▸ hEntry.adaptedFn) rfl hTrace hEntryArgs hOwned hWorld
     related hArgs rows image
 
@@ -549,7 +544,6 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (found : mod.program.findDecl? entry = some decl)
@@ -599,14 +593,14 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
       budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) :=
-  ⟨mkInitialSimState_of_lower hLower accepted noGround found regular isCode repr hNotVoid
+  ⟨mkInitialSimState_of_lower hLower accepted found regular isCode repr hNotVoid
     hExpAt hExpName hSelected hTrace hEntryArgs hOwned hWorld related hArgs rows image,
    ⟨generalFrameV2_openStepObligations hLower (adapt_source_valid art.adaptedFromSource)
     accepted admissible resolved hEntryArgs hOwned externalCall⟩⟩
 
 /-- Both allocator modes run the same checked service. On a regular
 entry with an unchanged lowering, no target-step cases remain to be supplied
-by the caller. Repeated ground evaluation remains an explicit condition. -/
+by the caller. -/
 theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
@@ -614,7 +608,6 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok art.artifact.symbolic)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -629,11 +622,11 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
   exact general_meetsContract (reuse := reuse)
     (caches := cachedDeclarationNames mod.program) (closureCands := none)
     (CustomFrame := GeneralFrameV2 mod art.artifact (cachedDeclarationNames mod.program) none)
-    art accepted noGround admissible hostedServices tgt relatedHost
+    art accepted admissible hostedServices tgt relatedHost
     (hostedServices_ordinaryTraps tgt) (hostedServices_trapPreservesTrace tgt)
-    (fun hRes srcOracle input init am0 f hNoGround hAdm hHost hSel hTr hArgs hOwn hW hRel hAR rows image =>
+    (fun hRes srcOracle input init am0 f hAdm hHost hSel hTr hArgs hOwn hW hRel hAR rows image =>
       generalFrameV2_entry_and_openStepObligations (closureTargets? := none)
-        hLower accepted hNoGround hAdm hRes found regular isCode repr hNotVoid
+        hLower accepted hAdm hRes found regular isCode repr hNotVoid
         hExpAt hExpName hSel hTr hArgs hOwn hW hRel hAR rows image
         (hostedServices_externalCall_obligation art accepted hAdm hRes
           (fun h ext => GeneralFrameV2.mono h ext) hArgs hOwn hHost (fun h => h)))

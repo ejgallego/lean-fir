@@ -281,7 +281,6 @@ private theorem void_regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -322,7 +321,7 @@ private theorem void_regular_protocol
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache := rowsN.withSlotPolicy noGround
+  have cache := rowsN.withSlotPolicy
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel reuse (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -375,7 +374,6 @@ theorem compiled_meetsContract_of_void_regular
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -384,7 +382,7 @@ theorem compiled_meetsContract_of_void_regular
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some .void) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
-  have both := void_regular_protocol art src tgt accepted noGround admissible relatedHost
+  have both := void_regular_protocol art src tgt accepted admissible relatedHost
     found regular code repr
   exact FirTalos.ExportRoutingRefinement.compiled_meetsContract_of_protocol
     art src tgt (fun _ _ _ _ => True)
@@ -423,7 +421,6 @@ theorem compiled_meetsContract_of_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -434,12 +431,12 @@ theorem compiled_meetsContract_of_protocol
   by_cases hVoid : t = .void
   · subst hVoid
     rcases covered with hReg | ⟨_, hSlotted⟩
-    · exact compiled_meetsContract_of_void_regular art src tgt accepted noGround admissible
+    · exact compiled_meetsContract_of_void_regular art src tgt accepted admissible
         relatedHost found hReg code repr
     · exact absurd rfl (slotted_implies_nonvoid art accepted found repr hSlotted)
   · cases empty : d.params.isEmpty with
     | false =>
-        exact compiled_meetsContract_of_regular_protocol art src tgt accepted noGround admissible
+        exact compiled_meetsContract_of_regular_protocol art src tgt accepted admissible
           relatedHost found (regular_of_nonempty_params accepted found empty) code repr hVoid
     | true =>
         have nullary : d.params = #[] := by simpa using empty
@@ -448,12 +445,7 @@ theorem compiled_meetsContract_of_protocol
           intro eq
           rw [eq] at kind
           simp at kind)
-        have mem : entry ∈ cachedDeclarationNames mod.program := by
-          unfold instanceSlots at slotted
-          rwa [cacheDeclarationNames art.artifact, hostedArtifact_initializers_eq art.compiled,
-            Array.mem_toList_iff] at slotted
-        have lazy := (kind.resolve_left (noGround _ mem)).1
         exact compiled_meetsContract_of_closedLazy_cold_full art src tgt request accepted
-          noGround admissible relatedHost slotted found nullary repr lazy code hVoid
+          admissible relatedHost slotted found nullary repr (kind.imp_right (·.1)) code hVoid
 
 end FirTalos.HostedSteps

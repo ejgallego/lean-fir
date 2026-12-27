@@ -407,7 +407,11 @@ private theorem topResultTy_step {mod : Spec.Module} {allowCall : Option Name}
           | simpleGround =>
               simp only [hIC] at hInvk
               obtain ⟨_, _, hInvk⟩ := bind_success hInvk
-              exact hFinish (.inr ⟨.ground, rfl⟩) hInvk
+              cases hLk : rt.globals.lookup fn with
+              | some _ => simp only [hLk] at hInvk; cases hInvk; exact hKeepSame
+              | none =>
+                  simp only [hLk] at hInvk
+                  exact hFinish (.inr ⟨.cache fn, rfl⟩) hInvk
           | closedLazy =>
               simp only [hIC] at hInvk
               obtain ⟨_, _, hInvk⟩ := bind_success hInvk
@@ -592,7 +596,13 @@ private theorem step_strip_bottom {mod : Spec.Module} {oracle : Spec.ExternalOra
           simp only [hIC] at hInvk ⊢
           obtain ⟨_, he, hInvk⟩ := Spec.bind_ok hInvk
           simp only [he]
-          exact hFinish (.ground :: fr) hInvk
+          cases hLk : rt.globals.lookup f with
+          | some v' =>
+              simp only [hLk, pure, Except.pure, Except.ok.injEq] at hInvk ⊢
+              cases hInvk; exact ⟨.ret v', fr, rt, rfl, rfl⟩
+          | none =>
+              simp only [hLk] at hInvk ⊢
+              exact hFinish (.cache f :: fr) hInvk
       | closedLazy =>
           simp only [hIC] at hInvk ⊢
           obtain ⟨_, he, hInvk⟩ := Spec.bind_ok hInvk

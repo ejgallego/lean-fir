@@ -97,18 +97,12 @@ private theorem nullary_behavior
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨body,count,isCode,chain⟩ := fragment decl mem
-  obtain ⟨ty,result,entered⟩ :=
+  obtain ⟨ty,result,sourceAt⟩ :=
     nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
   rw [scalar] at result
   cases result
-  obtain ⟨frames,frame,sourceAt⟩ : ∃ frames : List (Spec.Frame .bits32),
-      (frames = [.ground] ∨ frames = [.cache entry]) ∧
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) 2 =
-          .inr ⟨.code (entryScope decl input (.scalar t)) body,frames,input.rt⟩ := by
-    rcases entered with g | c
-    · exact ⟨_,Or.inl rfl,g⟩
-    · exact ⟨_,Or.inr rfl,c⟩
+  have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.ground] ∨
+      ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := Or.inr rfl
   have free : entry ∉ cachedDeclarationNames mod.program := by
     simp [fragment.no_cache (mod := mod)]
   have lower := direct_lowered art accepted found isCode chain free

@@ -75,32 +75,17 @@ theorem CacheSources.rows {mod : Spec.Module} {art : HostedArtifact}
   subst rep
   exact atSlot
 
-/-- A repeated simple ground initializer need not have the same behavior.
-This program restriction is independent of the compiler's row layout. -/
-def NoSimpleGround (mod : Spec.Module) : Prop :=
-  ∀ d ∈ mod.program.decls, (mod.metaOf d.name).initClass ≠ .simpleGround
-
-/-- Facts required at a cache call. The permission only concerns names
-selected by the current compiler context. -/
+/-- Facts required at a cache call. -/
 structure CacheLayout (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name) : Prop where
   rows : CacheRows mod art caches
-  nonGround : ∀ name decl slot, mod.program.findDecl? name = some decl →
-    caches.findIdx? (· == name) = some slot → (mod.metaOf name).initClass ≠ .simpleGround
 
 theorem CacheRows.withPolicy {mod : Spec.Module} {art : HostedArtifact} {names : Array Name}
-    (rows : CacheRows mod art names) (noGround : NoSimpleGround mod) :
-    CacheLayout mod art names := by
-  refine ⟨rows, ?_⟩
-  intro name decl slot found _
-  have member : decl ∈ mod.program.decls := by
-    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-  have same : decl.name = name := by simpa using Array.find?_some found
-  simpa [same] using noGround decl member
+    (rows : CacheRows mod art names) :
+    CacheLayout mod art names :=
+  ⟨rows⟩
 
 theorem CacheLayout.empty (mod : Spec.Module) (art : HostedArtifact) :
-    CacheLayout mod art #[] := by
-  constructor
-  · simp [CacheRows]
-  · simp
+    CacheLayout mod art #[] :=
+  ⟨by simp [CacheRows]⟩
 
 end FirTalos.HostedSteps

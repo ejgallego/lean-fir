@@ -2763,10 +2763,16 @@ theorem checkedExternal_of_accepted
                         | simpleGround =>
                             simp only [hIC] at hInvk
                             obtain ⟨_, _, hInvk⟩ := bind_success hInvk
-                            exact hFramesPost (.ground :: frames) (fun fr hfr => by
-                              rcases List.mem_cons.mp hfr with rfl | hT
-                              · trivial
-                              · exact hFrames fr hT) hInvk
+                            cases hLk : rtS.globals.lookup f with
+                            | some v =>
+                                simp only [hLk, pure, Except.pure, Except.ok.injEq] at hInvk
+                                subst next; exact ⟨trivial, hFrames⟩
+                            | none =>
+                                simp only [hLk] at hInvk
+                                exact hFramesPost (.cache f :: frames) (fun fr hfr => by
+                                  rcases List.mem_cons.mp hfr with rfl | hT
+                                  · trivial
+                                  · exact hFrames fr hT) hInvk
                         | closedLazy | ioInit =>
                             simp only [hIC] at hInvk
                             obtain ⟨_, _, hInvk⟩ := bind_success hInvk

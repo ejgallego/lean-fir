@@ -710,12 +710,27 @@ private theorem advance_strip_frames_trace
       | simpleGround =>
           simp only [hIC] at hInv
           obtain ⟨_, hEn, hInv⟩ := bind_success hInv
-          obtain ⟨trTail, hFr, hTr, hGl, hNC, hRun⟩ := hBodyStrip (.ground :: inner) hInv
-          refine ⟨.ground :: inner, trTail, hFr, hTr,
-            .push .ground rfl hGl (fun _ _ h => nomatch h) (fun _ _ _ _ _ h => nomatch h) (fun _ h => nomatch h),
-            hNC, fun baseTr => ?_⟩
-          simp only [Spec.advance, Spec.invoke, hD, hEnv, hRes, hIC, hEn, Bind.bind, Except.bind, pure, Except.pure]
-          exact congrArg (Except.map Sum.inr) (hRun baseTr)
+          cases hLook : rt.globals.lookup f with
+          | some v =>
+              simp only [hLook, pure, Except.pure, Except.ok.injEq, Spec.State.mk.injEq] at hInv
+              obtain ⟨rfl, rfl, rfl⟩ := hInv
+              refine ⟨inner, #[], rfl, by simp, .same rfl rfl (fun _ _ h => nomatch h),
+                (fun _ _ _ _ h => nomatch h), fun baseTr => ?_⟩
+              simp [Spec.advance, Spec.invoke, hD, hEnv, hRes, hIC, hEn, hLook,
+                Bind.bind, Except.bind, pure, Except.pure]
+          | none =>
+              simp only [hLook] at hInv
+              have hXsEmpty : xs = #[] := by
+                have hB := Spec.ensure_ok hEn
+                exact Array.eq_empty_of_size_eq_zero (by simpa [Array.isEmpty_iff_size_eq_zero] using hB)
+              obtain ⟨trTail, hFr, hTr, hGl, hNC, hRun⟩ := hBodyStrip (.cache f :: inner) hInv
+              refine ⟨.cache f :: inner, trTail, hFr, hTr,
+                .push (.cache f) rfl hGl (fun _ _ h => nomatch h) (fun _ _ _ _ _ h => nomatch h)
+                  (fun cName hc => by cases hc; exact ⟨by rw [hXsEmpty], hLook⟩),
+                hNC, fun baseTr => ?_⟩
+              simp only [Spec.advance, Spec.invoke, hD, hEnv, hRes, hIC, hEn, hLook,
+                pure, Except.pure, Bind.bind, Except.bind]
+              exact congrArg (Except.map Sum.inr) (hRun baseTr)
       | closedLazy =>
           simp only [hIC] at hInv
           obtain ⟨_, hEn, hInv⟩ := bind_success hInv

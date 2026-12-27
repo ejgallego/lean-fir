@@ -6051,7 +6051,6 @@ theorem compiled_meetsContract_of_closedLazy_cold_full {reuse : FirTalos.Concret
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -6059,12 +6058,13 @@ theorem compiled_meetsContract_of_closedLazy_cold_full {reuse : FirTalos.Concret
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_closed art src tgt
-    request accepted noGround admissible relatedHost slotted found nullary declTy lazy
+    request accepted admissible relatedHost slotted found nullary declTy lazy
     declCode hNotVoid (adapt_routed_of_compiled art (accepted_start accepted).1)
 
 end FirTalos.HostedSteps

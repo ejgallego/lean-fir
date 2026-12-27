@@ -51,14 +51,18 @@ theorem NullaryCallFacts.hit_return
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n =
         .inr ⟨.code sc (.let d tail), frames, rt⟩)
-    (classCase : (mod.metaOf name).initClass = .closedLazy ∨
+    (classCase : (mod.metaOf name).initClass = .simpleGround ∨
+      (mod.metaOf name).initClass = .closedLazy ∨
       (mod.metaOf name).initClass = .ioInit)
     (cached : rt.globals.lookup name = some v) :
     Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (n + 2) =
         .inr ⟨.ret v, .bind sc d.fvarId receiverTy tail :: frames, rt⟩ := by
   rw [Spec.atTime, call.suspend reached]
-  rcases classCase with classEq | classEq
+  rcases classCase with classEq | classEq | classEq
+  · simp [Spec.step, Spec.advance, Spec.invoke, call.found, call.nullary,
+      call.calleeType, classEq, cached, Spec.bindParams, Spec.need,
+      Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
   · simp [Spec.step, Spec.advance, Spec.invoke, call.found, call.nullary,
       call.calleeType, classEq, cached, Spec.bindParams, Spec.need,
       Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
@@ -66,15 +70,15 @@ theorem NullaryCallFacts.hit_return
       call.calleeType, classEq, cached, Spec.bindParams, Spec.need,
       Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
 
-/-- A cold closed-lazy code declaration enters its body after two steps. The
+/-- A cold ground or closed-lazy code declaration enters its body after two steps. The
 body scope uses the callee's result type; the caller bind keeps its own type. -/
 theorem NullaryCallFacts.cold_code
     (call : NullaryCallFacts mod name d decl receiverTy calleeTy)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n =
         .inr ⟨.code sc (.let d tail), frames, rt⟩)
-    (lazy : (mod.metaOf name).initClass = .closedLazy)
-    (notEager : (mod.metaOf name).eager = false)
+    (kind : (mod.metaOf name).initClass = .simpleGround ∨
+      ((mod.metaOf name).initClass = .closedLazy ∧ (mod.metaOf name).eager = false))
     (empty : rt.globals.lookup name = none)
     (code : decl.value = .code body) :
     Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -82,10 +86,14 @@ theorem NullaryCallFacts.cold_code
         .inr ⟨.code {env := [], result := some calleeTy} body,
           .cache name :: .bind sc d.fvarId receiverTy tail :: frames, rt⟩ := by
   rw [Spec.atTime, call.suspend reached]
-  have notIo : (DeclInitClass.closedLazy == DeclInitClass.ioInit) = false := by decide
-  simp [Spec.step, Spec.advance, Spec.invoke, call.found, call.nullary,
-    call.calleeType, lazy, notIo, empty, notEager, code, Spec.bindParams,
-    Spec.need, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
+  rcases kind with ground | ⟨lazy, notEager⟩
+  · simp [Spec.step, Spec.advance, Spec.invoke, call.found, call.nullary,
+      call.calleeType, ground, empty, code, Spec.bindParams,
+      Spec.need, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
+  · have notIo : (DeclInitClass.closedLazy == DeclInitClass.ioInit) = false := by decide
+    simp [Spec.step, Spec.advance, Spec.invoke, call.found, call.nullary,
+      call.calleeType, lazy, notIo, empty, notEager, code, Spec.bindParams,
+      Spec.need, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure]
 
 /-- Four guard instructions and the local assignment resume the same
 continuation, with the payload read at the statically selected row.

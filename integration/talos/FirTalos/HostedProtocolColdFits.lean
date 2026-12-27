@@ -61,12 +61,12 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       route m entries = .ok n →
@@ -118,7 +118,7 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
     (services := hostedServices) (oracle := source) (tgt := tgt) (budgetGuard := True)
     accepted hHosts.admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
-    legal.trace legal.args legal.owned start.1 hRelN (hRowsN.withSlotPolicy noGround) hImageN' hMiss
+    legal.trace legal.args legal.owned start.1 hRelN hRowsN.withSlotPolicy hImageN' hMiss
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := True)
     (init := init) (am0 := start.2.choose)
     (entryFn := s.entry artN.adapted.wasmModule.imports.length)
@@ -146,7 +146,6 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -154,7 +153,8 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
@@ -162,9 +162,9 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
       ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_discharged art src tgt
-    request accepted noGround admissible relatedHost slotted found nullary declTy lazy
+    request accepted admissible relatedHost slotted found nullary declTy lazy
     declCode hNotVoid hAdaptN
-    (protocol_cold_fits art src tgt request accepted noGround slotted found nullary declTy
+    (protocol_cold_fits art src tgt request accepted slotted found nullary declTy
       lazy declCode hAdaptN)
 
 /-! ## 3. Narrowing and Discharging `hAdaptN` -/
@@ -247,7 +247,6 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -255,14 +254,15 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (noTail : ∀ m n, Fir.Wasm.lower mod.program = .ok m → route m entries = .ok n →
       ∀ f ∈ n.functions, (rewriteFunction f).1 = f) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_closed art src tgt
-    request accepted noGround admissible relatedHost slotted found nullary declTy lazy
+    request accepted admissible relatedHost slotted found nullary declTy lazy
     declCode hNotVoid (hAdaptN_of_noTailRewrites art noTail)
 
 end FirTalos.HostedSteps

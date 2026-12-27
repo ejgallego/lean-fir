@@ -3471,7 +3471,13 @@ private theorem step_append_frames {mod : Spec.Module} {p : Spec.ExclusivityPoli
             simp only [hIC] at hInv ⊢
             obtain ⟨_, hE, hInv⟩ := Spec.bind_ok hInv
             simp only [hE, bind, Except.bind]
-            exact hFinish (.ground :: fr) hInv
+            cases hG : rt.globals.lookup f with
+            | some v =>
+                simp only [hG, pure, Except.pure, Except.ok.injEq] at hInv ⊢
+                cases hInv; rfl
+            | none =>
+                simp only [hG] at hInv ⊢
+                exact hFinish (.cache f :: fr) hInv
         | closedLazy =>
             simp only [hIC] at hInv ⊢
             obtain ⟨_, hE, hInv⟩ := Spec.bind_ok hInv

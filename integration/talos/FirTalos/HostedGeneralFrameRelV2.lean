@@ -848,9 +848,14 @@ private theorem noInitFrame_invoke {a : WordSize} {m : Spec.Module}
   | simpleGround =>
       simp only [hIC] at hOk
       obtain ⟨_, _, hOk⟩ := bind_success hOk
-      simp only [pure, Except.pure, Bind.bind, Except.bind] at hOk
-      exact hAfterFrames (.ground :: st.frames)
-        (noInitFrame_cons_ne (fun _ _ _ _ _ h => nomatch h) hFrames) hOk
+      cases hLook : st.rt.globals.lookup f with
+      | some v =>
+          simp only [hLook, pure, Except.pure, Except.ok.injEq] at hOk
+          subst next; exact ⟨hFrames, fun _ _ _ h => nomatch h⟩
+      | none =>
+          simp only [hLook, pure, Except.pure, Bind.bind, Except.bind] at hOk
+          exact hAfterFrames (.cache f :: st.frames)
+            (noInitFrame_cons_ne (fun _ _ _ _ _ h => nomatch h) hFrames) hOk
   | closedLazy =>
       simp only [hIC] at hOk
       obtain ⟨_, _, hOk⟩ := bind_success hOk
@@ -1130,7 +1135,8 @@ inductive GeneralFrameV2
       (slotRef : CacheSlotRef art name slot kind setId)
       (declMem : decl ∈ mod.program.decls)
       (declName : decl.name = name)
-      (declLazy : (mod.metaOf name).initClass = .closedLazy)
+      (declLazy : (mod.metaOf name).initClass = .simpleGround ∨
+        (mod.metaOf name).initClass = .closedLazy)
       (declTy : ImpureType.ofExpr? decl.type = some evalTy)
       (guardEmpty : guardLs.values = []) :
       GeneralFrameV2 mod art caches closureCands
@@ -1153,7 +1159,8 @@ inductive GeneralFrameV2
       (slotRef : CacheSlotRef art name slot kind setId)
       (declMem : decl ∈ mod.program.decls)
       (declName : decl.name = name)
-      (declLazy : (mod.metaOf name).initClass = .closedLazy)
+      (declLazy : (mod.metaOf name).initClass = .simpleGround ∨
+        (mod.metaOf name).initClass = .closedLazy)
       (declTy : ImpureType.ofExpr? decl.type = some evalTy)
       (callerMem : callerDecl ∈ mod.program.decls)
       (callerCode : callerDecl.value = .code callerBody)
@@ -1215,7 +1222,8 @@ inductive GeneralFrameV2
       (slotRef : CacheSlotRef art name slot kind setId)
       (declMem : decl ∈ mod.program.decls)
       (declName : decl.name = name)
-      (declLazy : (mod.metaOf name).initClass = .closedLazy)
+      (declLazy : (mod.metaOf name).initClass = .simpleGround ∨
+        (mod.metaOf name).initClass = .closedLazy)
       (declTy : ImpureType.ofExpr? decl.type = some evalTy)
       (guardEmpty : guardLs.values = [])
       (callerMem : callerDecl ∈ mod.program.decls)

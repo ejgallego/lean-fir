@@ -60,7 +60,7 @@ private theorem nullary_init_kind
   | regular =>
       simp_all [Id.run, classEq, nullary, noInit, Fir.LeanIR.Spec.DeclMeta.scheduled]
 
-/-- A nullary call enters its code with its source persistence frame. -/
+/-- A nullary call enters its code with its source cache persistence frame. -/
 private theorem nullary_start
     (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
@@ -69,12 +69,9 @@ private theorem nullary_start
     (argsEmpty : input.args = #[])
     (cacheMiss : input.rt.globals.lookup entry = none) :
     ∃ ty, ImpureType.ofExpr? decl.type = some ty ∧
-      (Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-          (Spec.start mod entry input.args input.rt) 2 =
-            .inr ⟨.code (entryScope decl input ty) body, [.ground], input.rt⟩ ∨
-        Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-          (Spec.start mod entry input.args input.rt) 2 =
-            .inr ⟨.code (entryScope decl input ty) body, [.cache entry], input.rt⟩) := by
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+        (Spec.start mod entry input.args input.rt) 2 =
+          .inr ⟨.code (entryScope decl input ty) body, [.cache entry], input.rt⟩ := by
   obtain ⟨checked, noInit⟩ := accepted_start accepted
   have wf := Spec.checkModule_sound checked
   have mem : decl ∈ mod.program.decls := by
@@ -85,7 +82,7 @@ private theorem nullary_start
     simp [entryScope, paramsEmpty, argsEmpty, Spec.RC.pairs]
   have kind := nullary_init_kind accepted found nullary
   rcases kind with ground | ⟨lazy, eager⟩
-  · refine ⟨ty, typeEq, Or.inl ?_⟩
+  · refine ⟨ty, typeEq, ?_⟩
     have initStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) =
         .inr { control := .call entry #[], frames := [], rt := input.rt } := by
@@ -93,8 +90,8 @@ private theorem nullary_start
         Spec.ensure, bind, Except.bind, pure, Except.pure]
     have invokeStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
         { control := .call entry #[], frames := [], rt := input.rt } =
-        .inr ⟨.code ⟨[], [], some ty⟩ body, [.ground], input.rt⟩ := by
-      simp [Spec.step, Spec.advance, Spec.invoke, found, isCode, ground, paramsEmpty,
+        .inr ⟨.code ⟨[], [], some ty⟩ body, [.cache entry], input.rt⟩ := by
+      simp [Spec.step, Spec.advance, Spec.invoke, found, isCode, ground, cacheMiss, paramsEmpty,
         typeEq, Spec.bindParams, Spec.need, Spec.ensure, entryScope, Spec.RC.pairs,
         bind, Except.bind, pure, Except.pure]
     calc
@@ -103,9 +100,9 @@ private theorem nullary_start
           Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
             { control := .call entry #[], frames := [], rt := input.rt } := by
         simp [Spec.atTime, initStep]
-      _ = .inr ⟨.code (entryScope decl input ty) body, [.ground], input.rt⟩ := by
+      _ = .inr ⟨.code (entryScope decl input ty) body, [.cache entry], input.rt⟩ := by
         simpa [scopeEq] using invokeStep
-  · refine ⟨ty, typeEq, Or.inr ?_⟩
+  · refine ⟨ty, typeEq, ?_⟩
     have classNotIo : (DeclInitClass.closedLazy == DeclInitClass.ioInit) = false := by decide
     have initStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) =

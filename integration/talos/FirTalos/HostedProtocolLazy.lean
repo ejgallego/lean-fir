@@ -782,7 +782,8 @@ theorem protocol_coldMiss_reached
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (lowered : Fir.Wasm.lower mod.program = .ok m)
@@ -1068,7 +1069,8 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (coldSimulation : ∀ (m : Fir.Wasm.Module) (pre : AdaptedModule)

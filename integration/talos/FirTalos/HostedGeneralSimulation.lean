@@ -3590,10 +3590,12 @@ theorem general_step_with_customReturn
                   cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
                     rfl hVal hComp st.emitted st.nodup st.validated
                 have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
-                have notGround := st.cacheLayout.nonGround callee calleeDecl slot found index
                 simp only [Spec.RC.KeptProducer, hVal] at hProducer
                 obtain ⟨⟨_, _, _, _, cls⟩, kept⟩ := hProducer.2 trivial
-                have hLazy := (cls.resolve_left notGround).1
+                have hClass : (mod.metaOf callee).initClass = .simpleGround ∨
+                    (mod.metaOf callee).initClass = .closedLazy ∨
+                    (mod.metaOf callee).initClass = .ioInit :=
+                  cls.elim .inl (fun h => .inr (.inl h.1))
                 have member : calleeDecl ∈ mod.program.decls := by
                   simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
                 obtain ⟨calleeTy, _, repr, _, _⟩ :=
@@ -3601,7 +3603,7 @@ theorem general_step_with_customReturn
                 have call : NullaryCallFacts mod callee d calleeDecl tDecl calleeTy :=
                   ⟨hVal, hTyDecl, found,
                     Array.eq_empty_of_size_eq_zero (by simpa [Array.isEmpty] using nullary), repr⟩
-                have returned := call.hit_return hSrcAt (.inl hLazy) hit
+                have returned := call.hit_return hSrcAt hClass hit
                 rcases return_frame_progress_or_fault (input := input) returned (kept tDecl hTyDecl)
                   with ⟨_, resumed⟩ | fault
                 case inr => exact ⟨.sourceFault (st.n + 3) st.rt.trace fault rfl⟩
@@ -6023,10 +6025,11 @@ private theorem owned_nullary_cold_mid
           simp [hMode]
     cases plan <;> exact ⟨rfl, hRootsEq ▸ hOwnFinal.heap⟩
 
-/-- **Pre-persist ownership at a cold `closedLazy` return (`owned_cacheReturn_of_accepted`):**
-When an accepted cold `closedLazy` export reaches `⟨.ret v, [.cache entry], rtMid⟩`,
-ownership already holds for `⟨.ret v, [], { rtMid with trace := #[] }⟩` (before
-`Spec.persistAt`). Used by `HostedUnslottedLazy` to witness `Contract.ResultRel`
+/-- **Pre-persist ownership at a cold nullary cache return (`owned_cacheReturn_of_accepted`):**
+When an accepted cold nullary (`simpleGround` or `closedLazy`) export reaches
+`⟨.ret v, [.cache entry], rtMid⟩`, ownership already holds for
+`⟨.ret v, [], { rtMid with trace := #[] }⟩` (before `Spec.persistAt`).
+Used by `HostedUnslottedLazy` to witness `Contract.ResultRel`
 on the pre-persist target runtime. -/
 theorem owned_cacheReturn_of_accepted
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
@@ -6035,7 +6038,8 @@ theorem owned_cacheReturn_of_accepted
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (miss : input.rt.globals.lookup entry = none)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [.cache entry], rtMid⟩) :
@@ -6094,10 +6098,15 @@ theorem owned_cacheReturn_of_accepted
                         have hNm : decl.name = entry := by
                           simpa [Program.findDecl?] using Array.find?_some found
                         have hValid := wf.metadata decl hMem
-                        simp [Spec.Module.validDecl, hNm, lazy] at hValid
-                        cases hE : decl.params.isEmpty with
-                        | true => rfl
-                        | false => simp [hE] at hValid
+                        rcases lazy with hGr | hLz
+                        · simp [Spec.Module.validDecl, hNm, hGr] at hValid
+                          cases hE : decl.params.isEmpty with
+                          | true => rfl
+                          | false => simp [hE] at hValid
+                        · simp [Spec.Module.validDecl, hNm, hLz] at hValid
+                          cases hE : decl.params.isEmpty with
+                          | true => rfl
+                          | false => simp [hE] at hValid
                       have hArgsEmpty : input.args = #[] := by
                         have h0 : decl.params.size = 0 := by simpa [Array.isEmpty] using hEmpty
                         exact Array.eq_empty_of_size_eq_zero (by omega)
@@ -6116,10 +6125,7 @@ theorem owned_cacheReturn_of_accepted
                       | error _ => simp [hKindReq] at hCert
                       | ok pKind =>
                           simp only [hKindReq] at hCert
-                          have hNotEager : (mod.metaOf entry).eager = false := by
-                            rcases pKind.down with hG | ⟨_, hNE⟩
-                            · rw [lazy] at hG; cases hG
-                            · exact hNE
+                          have hKind := pKind.down
                           split at hCert
                           · cases hCert
                           next body hVal =>
@@ -6135,7 +6141,7 @@ theorem owned_cacheReturn_of_accepted
                                       have hGood : ∀ f ∈ names, Spec.RC.Good true .bits32 mod names f := pGood.down
                                       have hChecked : Spec.RC.Checked true .bits32 mod names ty [] [] body := pBody.down
                                       have plan : Spec.GroundFrame mod inRt entry (.cache entry) :=
-                                        .load lazy hNotEager miss
+                                        hKind.elim (.ground · miss) (fun h => .load h.1 h.2 miss)
                                       have hEnterAdv := plan.enter (p := Spec.stickyRcPolicy .bits32) (o := oracle)
                                         (fr := []) found hParamsEmpty repr hVal
                                       have hS1 : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
@@ -6386,11 +6392,7 @@ theorem owned_return_of_accepted_any
                                                               ⟨.ret vM mM, [fr0], rtB⟩ = .ok (.inr sJ) := by
                                                             unfold Spec.step at hAtJ1; split at hAtJ1 <;> cases hAtJ1; assumption
                                                           cases plan with
-                                                          | ground =>
-                                                              simp only [Spec.advance] at hAdvP
-                                                              obtain ⟨h', _, hDone⟩ := bind_success hAdvP; cases hDone
-                                                              exact ⟨{ rtB with heap := h' }, rfl⟩
-                                                          | load =>
+                                                          | ground | load =>
                                                               simp only [Spec.advance] at hAdvP
                                                               obtain ⟨rt', _, hDone⟩ := bind_success hAdvP; cases hDone
                                                               exact ⟨rt', rfl⟩
@@ -6420,8 +6422,7 @@ theorem owned_return_of_accepted_any
                                                 hGood hChecked hOwn0 plan hBaseM
                                             have hGrPop : Spec.GroundRule mod rtMid (.ret v) [fr0] := by
                                               cases plan with
-                                              | ground => exact .ground
-                                              | load => exact .cache
+                                              | ground | load => exact .cache
                                             have hProgPop := hGrPop.progress (p := Spec.stickyRcPolicy .bits32)
                                               (o := oracle) wf admissible hOwnMid
                                             cases hProgPop with
@@ -6429,47 +6430,51 @@ theorem owned_return_of_accepted_any
                                             | more act paid post =>
                                                 rw [act] at hPopStep; cases hPopStep
                                                 exact ⟨post.aligned, Spec.step_ownership wf admissible hOwnMid.heap paid act⟩
-                                        rcases hKind with hGr | ⟨hLazy, hNotEager⟩
-                                        · exact handleCold .ground (.ground hGr)
-                                        · cases hCached : inRt.globals.lookup entry with
-                                          | none => exact handleCold (.cache entry) (.load hLazy hNotEager hCached)
-                                          | some v0 =>
-                                              have hHitAdv := Spec.ground_hit (p := Spec.stickyRcPolicy .bits32)
-                                                (o := oracle) (fr := []) found hParamsEmpty repr hLazy hCached
-                                              have hS1Eq : s1 = ⟨.ret v0, [], inRt⟩ :=
-                                                Sum.inr.inj (hS1.symm.trans (by simp [Spec.step, hHitAdv]))
-                                              subst s1
-                                              have hAt1K : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                                                  ⟨.ret v0, [], inRt⟩ k' = .inr ⟨.ret v, [], rt⟩ := by
-                                                rw [← hShift2 k' _ hS1]; exact hReached0
-                                              cases k' with
-                                              | succ k'' =>
-                                                  have hSt1 : ∃ b, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
-                                                      ⟨.ret v0, [], inRt⟩ = .inl b := by
-                                                    unfold Spec.step Spec.advance
-                                                    cases hObs : Spec.observe inRt.heap v0 with
-                                                    | error e =>
-                                                        cases e with
-                                                        | invalid => exact ⟨.goesWrong inRt.trace, by simp [hObs, bind, Except.bind]⟩
-                                                        | failure w => exact ⟨.definedFail inRt.trace inRt.world w, by simp [hObs, bind, Except.bind]⟩
-                                                    | ok ov => exact ⟨.terminates inRt.trace inRt.world ov, by simp [hObs, bind, Except.bind, pure, Except.pure]⟩
-                                                  obtain ⟨b, hb⟩ := hSt1
-                                                  have hAt1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-                                                      ⟨.ret v0, [], inRt⟩ 1 = .inl b := by
-                                                    simp [Spec.atTime, hb]
-                                                  have hSt := spec_stopped hAt1 (Nat.succ_le_succ (Nat.zero_le k''))
-                                                  rw [hAt1K] at hSt; cases hSt
-                                              | zero =>
-                                                  cases hAt1K
-                                                  have hHitRule : Spec.GroundRule mod rt (.call entry #[]) [] :=
-                                                    .hit found hParamsEmpty repr hVal hLazy hCached
-                                                  have hProg := hHitRule.progress (p := Spec.stickyRcPolicy .bits32)
-                                                    (o := oracle) wf admissible hOwn0
-                                                  cases hProg with
-                                                  | done act => rw [act] at hS1; cases hS1
-                                                  | more act paid post =>
-                                                      rw [act] at hS1; cases hS1
-                                                      exact ⟨post.aligned, Spec.step_ownership wf admissible hOwn0.heap paid act⟩
+                                        cases hCached : inRt.globals.lookup entry with
+                                        | none =>
+                                            have plan : Spec.GroundFrame mod inRt entry (.cache entry) :=
+                                              hKind.elim (.ground · hCached) (fun h => .load h.1 h.2 hCached)
+                                            exact handleCold (.cache entry) plan
+                                        | some v0 =>
+                                            have hClassOr : (mod.metaOf entry).initClass = .simpleGround ∨
+                                                (mod.metaOf entry).initClass = .closedLazy :=
+                                              hKind.imp_right (·.1)
+                                            have hHitAdv := Spec.ground_hit (p := Spec.stickyRcPolicy .bits32)
+                                              (o := oracle) (fr := []) found hParamsEmpty repr hClassOr hCached
+                                            have hS1Eq : s1 = ⟨.ret v0, [], inRt⟩ :=
+                                              Sum.inr.inj (hS1.symm.trans (by simp [Spec.step, hHitAdv]))
+                                            subst s1
+                                            have hAt1K : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                                ⟨.ret v0, [], inRt⟩ k' = .inr ⟨.ret v, [], rt⟩ := by
+                                              rw [← hShift2 k' _ hS1]; exact hReached0
+                                            cases k' with
+                                            | succ k'' =>
+                                                have hSt1 : ∃ b, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
+                                                    ⟨.ret v0, [], inRt⟩ = .inl b := by
+                                                  unfold Spec.step Spec.advance
+                                                  cases hObs : Spec.observe inRt.heap v0 with
+                                                  | error e =>
+                                                      cases e with
+                                                      | invalid => exact ⟨.goesWrong inRt.trace, by simp [hObs, bind, Except.bind]⟩
+                                                      | failure w => exact ⟨.definedFail inRt.trace inRt.world w, by simp [hObs, bind, Except.bind]⟩
+                                                  | ok ov => exact ⟨.terminates inRt.trace inRt.world ov, by simp [hObs, bind, Except.bind, pure, Except.pure]⟩
+                                                obtain ⟨b, hb⟩ := hSt1
+                                                have hAt1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+                                                    ⟨.ret v0, [], inRt⟩ 1 = .inl b := by
+                                                  simp [Spec.atTime, hb]
+                                                have hSt := spec_stopped hAt1 (Nat.succ_le_succ (Nat.zero_le k''))
+                                                rw [hAt1K] at hSt; cases hSt
+                                            | zero =>
+                                                cases hAt1K
+                                                have hHitRule : Spec.GroundRule mod rt (.call entry #[]) [] :=
+                                                  .hit found hParamsEmpty repr hVal hClassOr hCached
+                                                have hProg := hHitRule.progress (p := Spec.stickyRcPolicy .bits32)
+                                                  (o := oracle) wf admissible hOwn0
+                                                cases hProg with
+                                                | done act => rw [act] at hS1; cases hS1
+                                                | more act paid post =>
+                                                    rw [act] at hS1; cases hS1
+                                                    exact ⟨post.aligned, Spec.step_ownership wf admissible hOwn0.heap paid act⟩
                       · -- Non-nullary entry (`decl.params.isEmpty = false`):
                         have hNotEmpty : decl.params.isEmpty = false := by
                           cases h : decl.params.isEmpty with
@@ -7140,7 +7145,6 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
     (relatedHost : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
@@ -7151,7 +7155,6 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
       FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts →
       ∀ (srcOracle : Spec.ExternalOracle .bits32)
         (input : SourceInput) (init : TargetInit) (am0 : AddrMap) (f : Wasm.Function),
-        NoSimpleGround mod →
         Spec.ExternalOracle.Admissible mod srcOracle →
         OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) srcOracle tgt →
         art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f →
@@ -7182,7 +7185,7 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
   obtain ⟨_, _, f, selected, _⟩ := compiled_function art
   refine ⟨general_artifactRefines art accepted admissible resolved services tgt ordinary trapTrace
       (fun input init am0 f' hSel hTr hArgs hOwn hW hRel hAR rows image =>
-        initAndObs resolved oracle input init am0 f' noGround admissible relatedHost hSel hTr hArgs hOwn hW hRel hAR rows image),
+        initAndObs resolved oracle input init am0 f' admissible relatedHost hSel hTr hArgs hOwn hW hRel hAR rows image),
     ?_, general_validCutIsReal art services oracle tgt⟩
   -- The same target run is compared with the budget witness in the second run.
   intro src dst legal start headroom tr w ev exhausted
@@ -7198,7 +7201,7 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
     art accepted legal'.caches related.caches (services.externals tgt)
   have hInitReady := image.initialReady
   obtain ⟨⟨st0⟩, ⟨openObs⟩⟩ :=
-    initAndObs resolved frugalOracle src dst am0 f noGround hAdm2 hosts2.related selected
+    initAndObs resolved frugalOracle src dst am0 f hAdm2 hosts2.related selected
       legal'.trace legal'.args legal'.owned hWorld related hArgs rows image
   exact general_noExhaustion art.artifact art.exportSymbol accepted hAdm2 resolved selected
     services tgt legal'.trace legal'.args legal'.owned hFrugal2 hWithin hSmall2

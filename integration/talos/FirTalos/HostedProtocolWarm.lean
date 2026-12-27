@@ -214,7 +214,8 @@ then use the very same two source steps with the supplied oracle. -/
 private theorem warm_source
     (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[]) (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (args : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (empty : input.rt.trace = #[]) (hit : input.rt.globals.lookup entry = some v) :
@@ -242,7 +243,8 @@ theorem protocol_warm_refines
     (request : entry ∈ entries) (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[]) (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (lowered : Fir.Wasm.lower mod.program = .ok m) (valid : validateModule m = .ok ())
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (legal : LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) src
@@ -281,7 +283,8 @@ theorem compiled_meetsContract_of_closedLazy_cold {reuse : FirTalos.Concrete.Hos
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (coldSimulation : ∀ (m : Fir.Wasm.Module) (pre : AdaptedModule)

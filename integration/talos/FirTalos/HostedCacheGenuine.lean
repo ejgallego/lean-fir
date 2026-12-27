@@ -424,10 +424,11 @@ theorem genuine_checkedValue {m : Spec.Module} {src : Spec.ExternalOracle .bits3
               | simpleGround =>
                   simp only [initClass] at invokeOk
                   obtain ⟨_, _, invokeOk⟩ := Spec.bind_ok invokeOk
+                  rw [lookupNone] at invokeOk
                   cases valueEq : d.value with
                   | code body =>
-                      have plan : Spec.GroundFrame m rt0 n .ground := .ground initClass
-                      have bodyTyped := ground_frame_code_checkedValue plan (Or.inl rfl)
+                      have plan : Spec.GroundFrame m rt0 n (.cache n) := .ground initClass lookupNone
+                      have bodyTyped := ground_frame_code_checkedValue plan (Or.inr ⟨n, rfl⟩)
                         callStep found paramsEmpty declType valueEq atS1
                       exact same_checkedValue sameFinal bodyTyped
                   | «extern» attr =>
@@ -439,7 +440,7 @@ theorem genuine_checkedValue {m : Spec.Module} {src : Spec.ExternalOracle .bits3
                           cases done
                           have externalTyped : Spec.checkedValue externalValue ty = .ok externalValue :=
                             external_checkedValue externalOk
-                          have finalTyped := ret_frame_checkedValue (Or.inl rfl) externalTyped atS1
+                          have finalTyped := ret_frame_checkedValue (Or.inr ⟨n, rfl⟩) externalTyped atS1
                           exact same_checkedValue sameFinal finalTyped
               | closedLazy =>
                   cases eager : (m.metaOf n).eager with

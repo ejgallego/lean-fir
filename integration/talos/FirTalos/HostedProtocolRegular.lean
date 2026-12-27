@@ -89,7 +89,6 @@ private theorem regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -131,7 +130,7 @@ private theorem regular_protocol
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
-  have cache := rowsN.withSlotPolicy noGround
+  have cache := rowsN.withSlotPolicy
   have imageN := routed_artN_instanceImage art order layout adapted image
   have relN : StateRel (MemRel reuse (ClosureTables.ofModule before.symbolic))
       am input.rt init.state input.base init.hostAddrs := by
@@ -180,13 +179,11 @@ private theorem regular_protocol
       imageN.initialReady st steps (runs _ run)
 
 /-- Regular, non-void hosted exports after both compiler transformations.
-Only names requiring a slot must be free of simple ground initializers.
 Pre-tail adaptation follows from the compiled export. -/
 theorem compiled_meetsContract_of_regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -196,7 +193,7 @@ theorem compiled_meetsContract_of_regular_protocol
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (kept : ty ≠ .void) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
-  have both := regular_protocol art src tgt accepted noGround admissible relatedHost
+  have both := regular_protocol art src tgt accepted admissible relatedHost
     found regular code repr kept
   exact compiled_meetsContract_of_protocol art src tgt (fun _ _ _ _ => True)
     (fun m pre lower valid layout input init legal start =>
@@ -248,7 +245,6 @@ theorem compiled_meetsContract_of_nonvoid_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -260,7 +256,7 @@ theorem compiled_meetsContract_of_nonvoid_protocol
     (hostedBackend_abi art (accepted_start accepted).1) result
   cases empty : d.params.isEmpty with
   | false =>
-    exact compiled_meetsContract_of_regular_protocol art src tgt accepted noGround admissible
+    exact compiled_meetsContract_of_regular_protocol art src tgt accepted admissible
       relatedHost found (regular_of_nonempty_params accepted found empty) code repr kept
   | true =>
     have nullary : d.params = #[] := by simpa using empty
@@ -269,12 +265,7 @@ theorem compiled_meetsContract_of_nonvoid_protocol
       intro eq
       rw [eq] at kind
       simp at kind)
-    have mem : entry ∈ cachedDeclarationNames mod.program := by
-      unfold instanceSlots at slotted
-      rwa [cacheDeclarationNames art.artifact, hostedArtifact_initializers_eq art.compiled,
-        Array.mem_toList_iff] at slotted
-    have lazy := (kind.resolve_left (noGround _ mem)).1
     exact compiled_meetsContract_of_closedLazy_cold_full art src tgt request accepted
-      noGround admissible relatedHost slotted found nullary repr lazy code kept
+      admissible relatedHost slotted found nullary repr (kind.imp_right (·.1)) code kept
 
 end FirTalos.HostedSteps

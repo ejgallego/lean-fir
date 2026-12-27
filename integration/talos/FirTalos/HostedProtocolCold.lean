@@ -679,16 +679,11 @@ private theorem routed_artN_protocolBehaves_iff
   · rintro ⟨raw, hRaw, rfl⟩
     exact ⟨raw, (hRawIff raw).mpr hRaw, rfl⟩
 
-/-- A cache policy is needed only for names selected by cache discovery.
-A declaration outside the table cannot be reached through a cache slot. -/
+/-- Build a `CacheLayout` from `CacheRows` for any set of cached names. -/
 theorem CacheRows.withSlotPolicy {mod : Spec.Module} {art : HostedArtifact} {names : Array Name}
-    (rows : CacheRows mod art names)
-    (noGround : ∀ n ∈ names, (mod.metaOf n).initClass ≠ .simpleGround) :
-    CacheLayout mod art names := by
-  refine ⟨rows, ?_⟩
-  intro name _ slot _ index
-  obtain ⟨bound, same, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp index
-  exact noGround _ (beq_iff_eq.mp same ▸ Array.getElem_mem bound)
+    (rows : CacheRows mod art names) :
+    CacheLayout mod art names :=
+  ⟨rows⟩
 
 private theorem routed_artN_cacheRows
     {mod : Spec.Module} {entries : Array Name} {entry : Name}
@@ -1560,7 +1555,6 @@ private theorem routed_coldCall_obligation
     cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
       rfl hVal hComp st.emitted st.nodup st.validated
   have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
-  have notGround := st.cacheLayout.nonGround callee calleeDecl slot found index
   have hProducer : Spec.RC.KeptProducer mod st.sc d :=
     checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
@@ -1568,11 +1562,6 @@ private theorem routed_coldCall_obligation
   obtain ⟨constantDecl, calleeBody, constantFound, calleeCode, classCase⟩ := constantBody
   have sameDecl : constantDecl = calleeDecl := Option.some.inj (constantFound.symm.trans found)
   subst constantDecl
-  have lazyAndNotEager : (mod.metaOf callee).initClass = .closedLazy ∧
-      (mod.metaOf callee).eager = false := by
-    rcases classCase with ground | ⟨lazy, notEager⟩
-    · exact False.elim (notGround ground)
-    · exact ⟨lazy, notEager⟩
   have hCalleeMem : calleeDecl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   have hCalleeName : calleeDecl.name = callee := by simpa using Array.find?_some found
@@ -1733,7 +1722,7 @@ private theorem routed_coldCall_obligation
         rfl
   let call : NullaryCallFacts mod callee d calleeDecl tDecl calleeTy :=
     ⟨hVal, hTyDecl, found, hNullary, hCalleeTy⟩
-  have hSourceLater := call.cold_code hSrcAt lazyAndNotEager.1 lazyAndNotEager.2 hMiss calleeCode
+  have hSourceLater := call.cold_code hSrcAt classCase hMiss calleeCode
   -- Now split on `ShallowPlan` at `cIdx`: either `.original cIdx` (cacheBind) or `.cached s_c alias` (cacheNested)!
   rcases hShallow.2 cIdx hCIdxLtM with hOrigC | ⟨s_c, alias_c, hCachedC, hEvalOrigC, _, _, hSCName, hSCSlot, hSCKind, hSCMark⟩
   · -- Unrouted internal lazy constant: 3 target steps → `GeneralFrameV2.cacheBind`
@@ -1755,7 +1744,7 @@ private theorem routed_coldCall_obligation
         (.call 1 [] st.ls (cachePublishProg setId slot) ::
           .label 0 [] (.globalGet (2 * slot + 1) :: .localSet dest :: (last ++ st.outer)) ::
           (st.curLabels ++ st.restWasm)) st.am kind :=
-      .cacheBind slotRef hCalleeMem hCalleeName lazyAndNotEager.1 hCalleeTy
+      .cacheBind slotRef hCalleeMem hCalleeName (classCase.imp_right (·.1)) hCalleeTy
         st.declMem st.declCode st.lowered st.results (.letTail (hBody ▸ st.bodySub))
         ⟨g', hChkRest⟩ st.declTy st.resEq (kept tDecl hTyDecl) restCompiled restEmitted tailValid
         localLookup findKind compatible st.nodup st.retSound st.emptyStack st.image st.kindSound
@@ -1845,7 +1834,7 @@ private theorem routed_coldCall_obligation
           .call 1 [] st.ls (cachePublishProg setId slot) ::
           .label 0 [] (.globalGet (2 * slot + 1) :: .localSet dest :: (last ++ st.outer)) ::
           (st.curLabels ++ st.restWasm)) st.am kind :=
-      .cacheNested slotRef hCalleeMem hCalleeName lazyAndNotEager.1 hCalleeTy
+      .cacheNested slotRef hCalleeMem hCalleeName (classCase.imp_right (·.1)) hCalleeTy
         (by simp [Wasm.Function.toLocals])
         st.declMem st.declCode st.lowered st.results (.letTail (hBody ▸ st.bodySub))
         ⟨g', hChkRest⟩ st.declTy st.resEq (kept tDecl hTyDecl) restCompiled restEmitted tailValid
@@ -2260,7 +2249,6 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -2268,7 +2256,8 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       route m entries = .ok n →
@@ -2321,7 +2310,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
   let st0 := entry_simStateRel_of_closedLazy_miss (reuse := reuse) (hosts := reached.hosts)
     (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := False)
     accepted admissible found nullary declTy lazy declCode hRoutedEntry hRoutedEval
-    legal.trace legal.args legal.owned start.1 hRelN (hRowsN.withSlotPolicy noGround) hImageN' hMiss
+    legal.trace legal.args legal.owned start.1 hRelN hRowsN.withSlotPolicy hImageN' hMiss
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := False)
     (init := init) (am0 := start.2.choose)
     (entryFn := s.entry artN.adapted.wasmModule.imports.length)
@@ -2356,7 +2345,6 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
     (accepted : Accepted mod entry)
-    (noGround : ∀ n ∈ cachedDeclarationNames mod.program, (mod.metaOf n).initClass ≠ .simpleGround)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -2364,7 +2352,8 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
@@ -2387,7 +2376,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold art src tgt (fun _ _ _ _ => True)
     request accepted found nullary declTy lazy declCode hNotVoid
-    (protocol_cold_simulation art src tgt request accepted noGround admissible relatedHost
+    (protocol_cold_simulation art src tgt request accepted admissible relatedHost
       slotted found nullary declTy lazy declCode hAdaptN)
     coldFits
 

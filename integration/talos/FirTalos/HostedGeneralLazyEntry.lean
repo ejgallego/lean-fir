@@ -90,23 +90,6 @@ theorem accepted_closedLazy_entry
   · rw [lazy] at hGround; cases hGround
   · exact ⟨hInit, hNotEager, hBody⟩
 
-/-- Under `Accepted` + `NoSimpleGround`, every nullary entry is non-eager `.closedLazy` `.code`. -/
-theorem accepted_nullary_entry_of_noSimpleGround
-    {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
-    (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
-    (found : mod.program.findDecl? entry = some decl)
-    (nullary : decl.params = #[]) :
-    (mod.metaOf entry).initClass = .closedLazy ∧ (mod.metaOf entry).eager = false ∧
-    ∃ body, decl.value = .code body := by
-  obtain ⟨_, hClass, hBody⟩ := accepted_nullary_entry_facts accepted found nullary
-  rcases hClass with hGround | ⟨hLazy, hNotEager⟩
-  · have hMem : decl ∈ mod.program.decls := by
-      simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
-    have hName : decl.name = entry := by simpa using Array.find?_some found
-    exact False.elim (noGround decl hMem (by rwa [hName]))
-  · exact ⟨hLazy, hNotEager, hBody⟩
-
 private theorem entryArgs_empty_of_nullary
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {input : SourceInput}
     (found : mod.program.findDecl? entry = some decl)
@@ -121,7 +104,7 @@ private theorem entryArgs_empty_of_nullary
     simpa [nullary] using hLen.symm
   exact Array.eq_empty_of_size_eq_zero hSize
 
-/-- Source warm cache hit for a public `.closedLazy` entry: in two steps,
+/-- Source warm cache hit for a public nullary (`.simpleGround` or `.closedLazy`) entry: in two steps,
 `Spec.start` returns the cached value `v` with unchanged `input.rt` and empty frames
 (for arbitrary result type `evalTy` — scalar, object, tagged, or erased). -/
 theorem source_closedLazy_hit_atTwo
@@ -132,7 +115,8 @@ theorem source_closedLazy_hit_atTwo
     (nullary : decl.params = #[])
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (hit : input.rt.globals.lookup entry = some v) :
     Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 2 =
@@ -145,13 +129,17 @@ theorem source_closedLazy_hit_atTwo
       Bind.bind, Except.bind, pure, Except.pure]
   have hStep2 : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.call entry #[], [], input.rt⟩ = .inr ⟨.ret v, [], input.rt⟩ := by
-    simp [Spec.step, Spec.advance, Spec.invoke, found, nullary, declTy, lazy, hit,
-      Spec.bindParams, Spec.need, Spec.ensure, Bind.bind, Except.bind,
-      pure, Except.pure]
+    rcases lazy with hGr | hLz
+    · simp [Spec.step, Spec.advance, Spec.invoke, found, nullary, declTy, hGr, hit,
+        Spec.bindParams, Spec.need, Spec.ensure, Bind.bind, Except.bind,
+        pure, Except.pure]
+    · simp [Spec.step, Spec.advance, Spec.invoke, found, nullary, declTy, hLz, hit,
+        Spec.bindParams, Spec.need, Spec.ensure, Bind.bind, Except.bind,
+        pure, Except.pure]
   rw [Spec.atTime, hStep1]
   exact hStep2
 
-/-- Source cold cache miss for a public `.closedLazy` entry: in two steps,
+/-- Source cold cache miss for a public nullary (`.simpleGround` or `.closedLazy`) entry: in two steps,
 `Spec.start` enters the evaluator body `body` with empty environment, expected
 result type `some evalTy`, and the top-level publication frame `[.cache entry]`. -/
 theorem source_closedLazy_miss_atTwo
@@ -162,25 +150,30 @@ theorem source_closedLazy_miss_atTwo
     (nullary : decl.params = #[])
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (miss : input.rt.globals.lookup entry = none) :
     Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 2 =
         .inr ⟨.code { env := [], result := some evalTy } body, [.cache entry], input.rt⟩ := by
   have hArgsEmpty := entryArgs_empty_of_nullary found nullary entryArgs
-  obtain ⟨hInitOrd, hNotEager, _⟩ := accepted_closedLazy_entry accepted found nullary lazy
+  obtain ⟨hInitOrd, hKind, _⟩ := accepted_nullary_entry_facts accepted found nullary
   have hStep1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 1 = .inr ⟨.call entry #[], [], input.rt⟩ := by
     simp [Spec.atTime, Spec.step, Spec.advance, Spec.start, Spec.initNext,
       hInitOrd, hArgsEmpty, Bind.bind, Except.bind, pure, Except.pure]
-  have hNotIo : (DeclInitClass.closedLazy == DeclInitClass.ioInit) = false := by decide
   have hStep2 : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.call entry #[], [], input.rt⟩ =
         .inr ⟨.code { env := [], result := some evalTy } body, [.cache entry], input.rt⟩ := by
-    simp [Spec.step, Spec.advance, Spec.invoke, found, nullary, declTy, lazy, hNotEager,
-      hNotIo, miss, declCode, Spec.bindParams, Spec.need, Spec.ensure,
-      Bind.bind, Except.bind, pure, Except.pure]
+    rcases hKind with hGr | ⟨hLz, hNotEager⟩
+    · simp [Spec.step, Spec.advance, Spec.invoke, found, nullary, declTy, hGr,
+        miss, declCode, Spec.bindParams, Spec.need, Spec.ensure,
+        Bind.bind, Except.bind, pure, Except.pure]
+    · have hNotIo : (DeclInitClass.closedLazy == DeclInitClass.ioInit) = false := by decide
+      simp [Spec.step, Spec.advance, Spec.invoke, found, nullary, declTy, hLz, hNotEager,
+        hNotIo, miss, declCode, Spec.bindParams, Spec.need, Spec.ensure,
+        Bind.bind, Except.bind, pure, Except.pure]
   rw [Spec.atTime, hStep1]
   exact hStep2
 
@@ -351,7 +344,8 @@ theorem entry_terminal_of_closedLazy_hit
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (routed : RoutedLazyEntry mod art expSym entry s)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (legal : LegalInput mod entry (instanceSlots art) oracle
@@ -424,7 +418,8 @@ theorem entry_refines_of_closedLazy_hit
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (routed : RoutedLazyEntry mod art expSym entry s)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (legal : LegalInput mod entry (instanceSlots art) oracle
@@ -467,7 +462,8 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (routed : RoutedLazyEntry mod art expSym entry s)
     (eval : RoutedLazyEvaluator mod art (cachedDeclarationNames mod.program) closureCands
@@ -687,12 +683,12 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (routed : RoutedLazyEntry mod art expSym entry s)
     (eval : RoutedLazyEvaluator mod art (cachedDeclarationNames mod.program) closureCands
@@ -710,7 +706,7 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
     let st0 := entry_simStateRel_of_closedLazy_miss (hosts := hosts) (services := services)
       (oracle := oracle) (tgt := tgt) (budgetGuard := budgetGuard)
       accepted admissible found nullary declTy lazy declCode routed eval
-      hTrace entryArgs owned hWorld related (rows.withPolicy noGround) image hMiss
+      hTrace entryArgs owned hWorld related rows.withPolicy image hMiss
     st0.sFrames = [.cache entry] ∧
     st0.restWasm =
       [.call 1 [] (entryLocals (s.entry art.adapted.wasmModule.imports.length) init)
@@ -733,12 +729,12 @@ theorem routed_closedLazy_refines
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (routed : RoutedLazyEntry mod art expSym entry s)
     (eval : RoutedLazyEvaluator mod art (cachedDeclarationNames mod.program) closureCands
@@ -776,7 +772,7 @@ theorem routed_closedLazy_refines
       let st0 := entry_simStateRel_of_closedLazy_miss (hosts := hosts) (services := services)
         (oracle := oracle) (tgt := tgt) (budgetGuard := budgetGuard)
         accepted admissible found nullary declTy lazy declCode routed eval
-        legal.trace legal.args legal.owned hWorld related (rows.withPolicy noGround) image hLook
+        legal.trace legal.args legal.owned hWorld related rows.withPolicy image hLook
       exact general_refines_artifact art expSym abi accepted admissible resolved
         routed.publicRow services tgt ordinary trapTrace legal related image.initialReady
         st0 (openObsOnMiss hLook) run
@@ -794,12 +790,12 @@ theorem routed_closedLazy_noExhaustion
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     (accepted : Accepted mod entry)
-    (noGround : NoSimpleGround mod)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
-    (lazy : (mod.metaOf entry).initClass = .closedLazy)
+    (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
+      (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
     (routed : RoutedLazyEntry mod art expSym entry s)
     (eval : RoutedLazyEvaluator mod art (cachedDeclarationNames mod.program) closureCands
@@ -834,7 +830,7 @@ theorem routed_closedLazy_noExhaustion
       let st0 := entry_simStateRel_of_closedLazy_miss (hosts := hosts) (services := services)
         (oracle := frugalOracle) (tgt := tgt) (budgetGuard := budgetGuard)
         accepted admissible found nullary declTy lazy declCode routed eval
-        hTrace entryArgs owned hWorld related (rows.withPolicy noGround) image hLook
+        hTrace entryArgs owned hWorld related rows.withPolicy image hLook
       exact general_noExhaustion art expSym accepted admissible resolved routed.publicRow
         services tgt hTrace entryArgs owned hGuard hWithin hSmall image.initialReady
         st0 (openObsOnMiss hLook) exhausted

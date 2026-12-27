@@ -225,7 +225,6 @@ theorem generalFrameV2_coldCall
     cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
       rfl hVal hComp st.emitted st.nodup st.validated
   have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
-  have notGround := st.cacheLayout.nonGround callee calleeDecl slot found index
   have hProducer : Spec.RC.KeptProducer mod st.sc d :=
     checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
@@ -233,11 +232,6 @@ theorem generalFrameV2_coldCall
   obtain ⟨constantDecl, calleeBody, constantFound, calleeCode, classCase⟩ := constantBody
   have sameDecl : constantDecl = calleeDecl := Option.some.inj (constantFound.symm.trans found)
   subst constantDecl
-  have lazyAndNotEager : (mod.metaOf callee).initClass = .closedLazy ∧
-      (mod.metaOf callee).eager = false := by
-    rcases classCase with ground | ⟨lazy, notEager⟩
-    · exact False.elim (notGround ground)
-    · exact ⟨lazy, notEager⟩
   have hCalleeMem : calleeDecl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   have hCalleeName : calleeDecl.name = callee := by
@@ -267,7 +261,7 @@ theorem generalFrameV2_coldCall
     e.enterColdCacheEvaluator hCalleeName hNullary evalCall emptySlot st.emptyStack atColdGuard
   let call : NullaryCallFacts mod callee d calleeDecl tDecl calleeTy :=
     ⟨hVal, hTyDecl, found, hNullary, hCalleeTy⟩
-  have sourceLater := call.cold_code hSrcAt lazyAndNotEager.1 lazyAndNotEager.2 hMiss calleeCode
+  have sourceLater := call.cold_code hSrcAt classCase hMiss calleeCode
   have hFnMem : e.fnSym ∈ art.symbolic.functions := Array.mem_of_getElem? e.symAt
   have hValidatedMod := adapt_source_valid art.adaptedFromSource
   have calleeNodup := validateFunction_localsNodup hValidatedMod hFnMem
@@ -291,7 +285,7 @@ theorem generalFrameV2_coldCall
       (.call 1 [] st.ls (cachePublishProg setId slot) ::
         .label 0 [] (.globalGet (2 * slot + 1) :: .localSet dest :: (last ++ st.outer)) ::
         (st.curLabels ++ st.restWasm)) st.am kind := by
-    exact .cacheBind slotRef hCalleeMem hCalleeName lazyAndNotEager.1 hCalleeTy
+    exact .cacheBind slotRef hCalleeMem hCalleeName (classCase.imp_right (·.1)) hCalleeTy
       st.declMem st.declCode st.lowered st.results (.letTail (hBody ▸ st.bodySub))
       ⟨g', hChkRest⟩ st.declTy st.resEq (kept tDecl hTyDecl) restCompiled restEmitted tailValid
       localLookup findKind compatible st.nodup st.retSound st.emptyStack st.image st.kindSound
