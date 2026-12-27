@@ -54,16 +54,21 @@ def IsNatDecisionDecl (n : Name) : Prop :=
   (∃ kind : DecisionKind, n = natDecisionDecl kind) ∨
   (∃ kind : DecisionKind, n = intDecisionDecl kind)
 
-/-- Static declaration evidence for a module whose external declarations are
-all among the six non-allocating `Nat`/`Int` decision primitives with their
-exact Lean signatures `(tobject, tobject) → uint8` and borrowed object parameters. -/
-def NatDecisionDeclarations (m : Spec.Module) : Prop :=
-  ∀ n d, m.program.findDecl? n = some d → ∀ attr, d.value = .extern attr →
+/-- An external declaration of the name `n` is one of the six non-allocating
+`Nat`/`Int` decision primitives with its exact Lean signature
+`(tobject, tobject) → uint8` and borrowed object parameters. -/
+def NatDecisionDeclaration (m : Spec.Module) (n : Name) : Prop :=
+  ∀ d, m.program.findDecl? n = some d → ∀ attr, d.value = .extern attr →
     Spec.isPanicCore n attr = false ∧
     IsNatDecisionDecl n ∧
     d.params.toList.map (fun p => ImpureType.ofExpr? p.type) = [some .tobject, some .tobject] ∧
     d.params.toList.all (·.borrow) = true ∧
     ImpureType.ofExpr? d.type = some (.scalar .uint8)
+
+/-- Static declaration evidence for a module whose external declarations are all
+among the six decision primitives. -/
+def NatDecisionDeclarations (m : Spec.Module) : Prop :=
+  ∀ n, NatDecisionDeclaration m n
 
 theorem IsNatDecisionDecl.not_flat {n : Name} (h : IsNatDecisionDecl n) :
     ¬ ExternalNames.Flat n := by
@@ -188,14 +193,14 @@ private theorem array_to_two {α : Type} {xs : Array α} (h : xs.size = 2) :
 /-- Any well-formed, typed, live private `Nat`/`Int` decision request succeeds
 in `scalarPrimitives.meaning` with a boolean `uint8` scalar and unchanged heap/world. -/
 theorem natDecision_reply_of_typed {mod : Spec.Module} {entry : Name}
-    (typed : NatDecisionDeclarations mod) (accepted : Accepted mod entry)
     {q : Spec.Request .bits32} {h : Spec.Heap .bits32} {w : Nat}
+    (typed : NatDecisionDeclaration mod q.name) (accepted : Accepted mod entry)
     (wf : q.wellFormed mod) (hPriv : q.publicIO = false)
     (hTyped : q.typed h = true) (hLive : LiveArgs h q.args) :
     ∃ b : Bool,
       scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 (if b then 1 else 0))) h w none := by
   obtain ⟨_, d, found, ext, paramsEq, resultEq, pubEq, modeEq, env, bound⟩ := wf
-  obtain ⟨_, hDec, hParamTypes, hBorrow, hRet⟩ := typed q.name d found q.attr ext
+  obtain ⟨_, hDec, hParamTypes, hBorrow, hRet⟩ := typed d found q.attr ext
   have hOwned : q.resultMode = .owned :=
     modeEq.symm.trans (((Spec.checkModule_sound (accepted_start accepted).1).mode found).trans
       hDec.owned)
@@ -532,7 +537,7 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
       refine ⟨(d.params[i]'(by omega), args[i]), ?_, hPt⟩
       rw [← Array.toList_zip, Array.mem_toList_iff]
       exact Array.mem_of_getElem (i := i) (h := by simp only [Array.size_zip]; omega) (by simp)
-    obtain ⟨b, hReply⟩ := natDecision_reply_of_typed typed accepted wf hPriv hQT hLive
+    obtain ⟨b, hReply⟩ := natDecision_reply_of_typed (typed _) accepted wf hPriv hQT hLive
     have hSrc : src q st.rt.heap st.rt.world =
         .ok (.scalar (.uint8 (if b then 1 else 0))) st.rt.heap st.rt.world none :=
       (agrees q st.rt.heap st.rt.world wf hPriv).trans hReply
@@ -5107,14 +5112,14 @@ private theorem instructions_natDecisionCallSite_decode {out : Fir.Wasm.Module}
   refine ⟨leftIdx, rightIdx, resIdx, i, rfl, rfl, rfl, rfl, findFVar_ne_of_ne hNeLR hL hR, ?_⟩
   cases kind <;> (rw [natDecisionCmp, FirTalos.instruction] at htCmp; cases htCmp; rfl)
 
-/-- Extract the exact `ExternalOperation` and ABI signature of a `NatDecisionDeclarations`
+/-- Extract the exact `ExternalOperation` and ABI signature of a `NatDecisionDeclaration`
 external import row in `hosted`. -/
 private theorem natDecision_external_host {mod : Spec.Module} {entry : Name}
     {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact}
     {hosts : Concrete.ResolvedHosts} {l : Nat} {srcImp : Fir.Wasm.Import} {imp : Wasm.ImportDecl} {n : Name}
     (accepted : Accepted mod entry)
     (compiled : compileBinaryArtifact mod.program entries = .ok art)
-    (typed : NatDecisionDeclarations mod)
+    (typed : NatDecisionDeclaration mod n)
     (priv : PrivateScalarImports mod)
     (same : hosted.symbolic.imports = art.source.imports)
     (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
@@ -5132,7 +5137,7 @@ private theorem natDecision_external_host {mod : Spec.Module} {entry : Name}
   have memSrc : srcImp ∈ art.source.imports := by
     rw [← same]; exact Array.mem_of_getElem? srcAt
   obtain ⟨d, attr, found, ext, emitted⟩ := sourceExternal_of_key accepted compiled memSrc key
-  obtain ⟨hNotPanic, _, hParamTys, _, hRetTy⟩ := typed n d found attr ext
+  obtain ⟨hNotPanic, _, hParamTys, _, hRetTy⟩ := typed d found attr ext
   have hPrivN : (mod.metaOf n).publicIO = false := priv n d found attr ext
   have hDName : d.name = n := by
     have hK := (Fir.Wasm.externalImport_names emitted).1
@@ -5195,7 +5200,126 @@ private theorem natDecision_external_host {mod : Spec.Module} {entry : Name}
   · rw [hResultsAdapt, hSigEq]; rfl
 
 /-- Bridge a routed `Linker.table` hit at ANY of the 6 `Nat`/`Int` decision imports
-into a `Linking.Operation` over ANY `ScalarStore` (serving both `HostedStoreRel` and `RoomStore`). -/
+into a `Linking.Operation` over ANY `ScalarStore` (serving both `HostedStoreRel` and `RoomStore`).
+The premises are about this name only. -/
+theorem natDecision_operation_of_code {mod : Spec.Module} {entry : Name}
+    {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact}
+    {before : Fir.Wasm.Module} {rows : List Wasm.Function} {decoded : Wasm.Module}
+    {hosts : Concrete.ResolvedHosts} {c : Linker.Code} {ρ : Nat → Nat} {g : Nat}
+    {R : Wasm.Store Host → Wasm.Store Unit → Prop} {ends : Wasm.Store Host → Prop}
+    {V : Type} {view : Wasm.Store Unit → V} {full : Wasm.Store Unit → Prop}
+    {j l : Nat} {srcImp : Fir.Wasm.Import} {imp : Wasm.ImportDecl} {q : Wasm.Program} {n : Name}
+    (accepted : Accepted mod entry)
+    (compiled : compileBinaryArtifact mod.program entries = .ok art)
+    (typed : NatDecisionDeclaration mod n)
+    (priv : PrivateScalarImports mod)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (same : hosted.symbolic.imports = art.source.imports)
+    (base : before.imports = (BinaryNames.prepare art.source).imports)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) hosted.symbolic = .ok hosts)
+    (hTarget : c (.declaration n) = natDecisionTargetCode n)
+    (cleanDec : ∀ kind : DecisionKind, n = natDecisionDecl kind → ∀ f ∈ before.functions,
+      .declaration n ∈ Linker.targets f.body → NatDecisionLocalsDisjoint f)
+    (store : ScalarStore
+      (canonicalLiveTarget mod (ClosureTables.ofModule hosted.symbolic)
+        (linkedReportFinish art.linked) (scalarExternalTarget mod))
+      (linkedReportFinish art.linked) g R ends)
+    (low : ∀ {a b}, R a b → heapBase ≤ a.host.runtime.heap.heapCursor)
+    (hit : (Linker.table before art.linked c ρ).code j l q)
+    (srcAt : hosted.symbolic.imports[l]? = some srcImp)
+    (imported : hosted.adapted.wasmModule.imports[l]? = some imp)
+    (key : srcImp.key = .external n)
+    (hDec : IsNatDecisionDecl n) :
+    Linking.Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R
+      view full ends ((Linker.table before art.linked c ρ).shape j) l q := by
+  have srcAtArt : art.source.imports[l]? = some srcImp := by rw [← same]; exact srcAt
+  obtain ⟨op, hHost, hOpName, hNotPanic, hPriv, hOpParams, hPLen, hRLen⟩ :=
+    natDecision_external_host accepted compiled typed priv same resolved srcAt imported key
+  have hShips := compiled_natDecision_ships compiled
+  have hClosed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
+  have hEmitted : FirTalos.ExecSteps.Emitted (translated art.linked rows) := translated_emitted d
+  rcases hDec with ⟨kind, rfl⟩ | ⟨kind, rfl⟩
+  · -- Inline `Nat.decEq` / `Nat.decLt` / `Nat.decLe` call site
+    obtain ⟨f, gf, t, L, atF, memG, placed, hCallS, calls, hCode⟩ := hit
+    have extAt : FirTalos.findImportTarget? before (.declaration (natDecisionDecl kind)) = some l := by
+      have pAt := compiled_prepared_external_import_index compiled srcAtArt key
+      unfold FirTalos.findImportTarget? at pAt ⊢; rw [base]; exact pAt
+    cases target_of_external_slot extAt hCallS
+    rw [hTarget, natDecisionTargetCode_nat,
+      show Linker.regl ρ (natDecisionCallSiteBody (natDecisionFunction kind).name (natDecisionCmp kind)) =
+        natDecisionCallSiteBody (natDecisionFunction kind).name (natDecisionCmp kind) by
+        rw [← natDecisionTargetCode_nat]; exact natDecisionTargetCode_still (.inl ⟨kind, rfl⟩) ρ] at hCode
+    obtain ⟨leftIdx, rightIdx, resIdx, i, hL, hR, hRes, hCallIdx, hNeLR, rfl⟩ :=
+      instructions_natDecisionCallSite_decode hCode
+    obtain ⟨kFn, adaptedFn, atIndex, memFn, nameEq, adaptFn, funcAt⟩ :=
+      decoded_func_of_callIndex d hCallIdx
+    obtain ⟨⟨hCore⟩, idx', fn', hIdx', hAdaptOrig', funcAt'⟩ :=
+      natDecisionCoreInstalled_of_decoded compiled d ⟨kFn, memFn, nameEq⟩
+    cases Option.some.inj (hCallIdx.symm.trans hIdx')
+    cases Option.some.inj (funcAt.symm.trans funcAt')
+    -- Compute shape and scratch-local bounds from `cleanDec`
+    obtain ⟨_, _, _, hFindG⟩ := Linker.find_name d.valid memG
+    rw [placed.name] at hFindG
+    have hShape : (Linker.table before art.linked c ρ).shape j =
+        ⟨f.params.size + f.locals.size, gf.locals.size - f.locals.size⟩ := by
+      simp [Linker.table, atF, hFindG]
+    obtain ⟨extra, hExtra⟩ := placed.locals
+    have hLocGe : f.locals.size ≤ gf.locals.size := by
+      have hLen := congrArg List.length hExtra
+      simp only [Linker.slots, List.length_map, List.length_append, Array.length_toList] at hLen
+      omega
+    have hPrefixEq : (gf.params.toList ++ gf.locals.toList).map (·.1) =
+        (f.params.toList ++ f.locals.toList).map (·.1) ++ extra.map (·.1) := by
+      have hMap := congrArg (List.map (·.1)) hExtra
+      simp only [Linker.slots, List.map_append, List.map_map, Function.comp_def] at hMap
+      rw [List.map_append, List.map_append, placed.params, hMap, List.append_assoc]
+    have hCleanF := cleanDec kind rfl f (Array.mem_of_getElem? atF) calls
+    have hNoL : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineDecisionLeftLocal := fun e he =>
+      (List.mem_append.mp he).elim (fun h => (hCleanF.1 e (Array.mem_toList_iff.mp h)).1)
+        (fun h => (hCleanF.2 e (Array.mem_toList_iff.mp h)).1)
+    have hNoR : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineDecisionRightLocal := fun e he =>
+      (List.mem_append.mp he).elim (fun h => (hCleanF.1 e (Array.mem_toList_iff.mp h)).2.1)
+        (fun h => (hCleanF.2 e (Array.mem_toList_iff.mp h)).2.1)
+    have hNoRes : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineDecisionResultLocal := fun e he =>
+      (List.mem_append.mp he).elim (fun h => (hCleanF.1 e (Array.mem_toList_iff.mp h)).2.2)
+        (fun h => (hCleanF.2 e (Array.mem_toList_iff.mp h)).2.2)
+    have hLeftGe : f.params.size + f.locals.size ≤ leftIdx := by
+      simpa using findFVar_ge_of_not_mem_prefix _ _ _ _ _ hPrefixEq hNoL hL
+    have hRightGe : f.params.size + f.locals.size ≤ rightIdx := by
+      simpa using findFVar_ge_of_not_mem_prefix _ _ _ _ _ hPrefixEq hNoR hR
+    have hResGe : f.params.size + f.locals.size ≤ resIdx := by
+      simpa using findFVar_ge_of_not_mem_prefix _ _ _ _ _ hPrefixEq hNoRes hRes
+    have hLeftLt : leftIdx < f.params.size + gf.locals.size := by
+      have := findFVar_bounds _ _ _ hL
+      rw [List.length_append, Array.length_toList, Array.length_toList, placed.params] at this
+      exact this
+    have hRightLt : rightIdx < f.params.size + gf.locals.size := by
+      have := findFVar_bounds _ _ _ hR
+      rw [List.length_append, Array.length_toList, Array.length_toList, placed.params] at this
+      exact this
+    have hResLt : resIdx < f.params.size + gf.locals.size := by
+      have := findFVar_bounds _ _ _ hRes
+      rw [List.length_append, Array.length_toList, Array.length_toList, placed.params] at this
+      exact this
+    rw [hShape]
+    exact operation_natDecision_inline_scalarStore store hClosed hEmitted hCore hAdaptOrig'
+      funcAt imported hPLen hRLen hHost hOpName hNotPanic hPriv hOpParams rfl rfl
+      hLeftGe (by dsimp only; omega) hRightGe (by dsimp only; omega)
+      hResGe (by dsimp only; omega) hNeLR
+  · -- Direct `Int.decEq` / `Int.decLt` / `Int.decLe` call
+    rw [natDecisionTargetCode_int] at hTarget
+    obtain ⟨i, rfl, hCallIdx⟩ :=
+      compiled_prepared_external_call_hit_at compiled base srcAtArt key hit hTarget
+    obtain ⟨kFn, adaptedFn, atIndex, memFn, nameEq, adaptFn, funcAt⟩ :=
+      decoded_func_of_callIndex d hCallIdx
+    obtain ⟨⟨hCore⟩, idx', fn', hIdx', hAdaptOrig', funcAt'⟩ :=
+      intDecisionCoreInstalled_of_decoded compiled d ⟨kFn, memFn, nameEq⟩
+    cases Option.some.inj (hCallIdx.symm.trans hIdx')
+    cases Option.some.inj (funcAt.symm.trans funcAt')
+    exact operation_intDecision_scalarStore store low hClosed hEmitted hCore hAdaptOrig'
+      funcAt imported hRLen hHost hOpName hNotPanic hPriv hOpParams rfl rfl
+
+/-- `natDecision_operation_of_code` for a module whose external declarations are all decisions. -/
 theorem natDecision_operationAt {mod : Spec.Module} {entry : Name}
     {entries : Array Name} {art : BinaryArtifact} {hosted : HostedArtifact}
     {before : Fir.Wasm.Module} {rows : List Wasm.Function} {decoded : Wasm.Module}
@@ -5226,11 +5350,6 @@ theorem natDecision_operationAt {mod : Spec.Module} {entry : Name}
     Linking.Operation hosted.adapted.wasmModule (translated art.linked rows) hosts.env R
       view full ends ((Linker.table before art.linked c ρ).shape j) l q := by
   have srcAtArt : art.source.imports[l]? = some srcImp := by rw [← same]; exact srcAt
-  obtain ⟨op, hHost, hOpName, hNotPanic, hPriv, hOpParams, hPLen, hRLen⟩ :=
-    natDecision_external_host accepted compiled typed priv same resolved srcAt imported key
-  have hShips := compiled_natDecision_ships compiled
-  have hClosed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
-  have hEmitted : FirTalos.ExecSteps.Emitted (translated art.linked rows) := translated_emitted d
   rcases decRes n hDec with hUnchanged | hTarget
   · -- Unchanged: impossible because `n` is absent from `art.linked.functions`
     obtain ⟨_, _, idx⟩ := compiled_prepared_external_call_hit_at compiled base srcAtArt key hit hUnchanged
@@ -5238,90 +5357,16 @@ theorem natDecision_operationAt {mod : Spec.Module} {entry : Name}
     obtain ⟨decl, attr, found, extVal, _⟩ :=
       sourceExternal_of_key accepted compiled (Array.mem_of_getElem? srcAtArt) key
     exact (typed.absent compiled n ⟨decl, found, attr, extVal⟩ _ mem eq).elim
-  · rcases hDec with ⟨kind, rfl⟩ | ⟨kind, rfl⟩
-    · -- Inline `Nat.decEq` / `Nat.decLt` / `Nat.decLe` call site
-      obtain ⟨f, gf, t, L, atF, memG, placed, hCallS, calls, hCode⟩ := hit
-      have extAt : FirTalos.findImportTarget? before (.declaration (natDecisionDecl kind)) = some l := by
-        have pAt := compiled_prepared_external_import_index compiled srcAtArt key
-        unfold FirTalos.findImportTarget? at pAt ⊢; rw [base]; exact pAt
-      cases target_of_external_slot extAt hCallS
-      rw [hTarget, natDecisionTargetCode_nat,
-        show Linker.regl ρ (natDecisionCallSiteBody (natDecisionFunction kind).name (natDecisionCmp kind)) =
-          natDecisionCallSiteBody (natDecisionFunction kind).name (natDecisionCmp kind) by
-          rw [← natDecisionTargetCode_nat]; exact natDecisionTargetCode_still (.inl ⟨kind, rfl⟩) ρ] at hCode
-      obtain ⟨leftIdx, rightIdx, resIdx, i, hL, hR, hRes, hCallIdx, hNeLR, rfl⟩ :=
-        instructions_natDecisionCallSite_decode hCode
-      obtain ⟨kFn, adaptedFn, atIndex, memFn, nameEq, adaptFn, funcAt⟩ :=
-        decoded_func_of_callIndex d hCallIdx
-      obtain ⟨⟨hCore⟩, idx', fn', hIdx', hAdaptOrig', funcAt'⟩ :=
-        natDecisionCoreInstalled_of_decoded compiled d ⟨kFn, memFn, nameEq⟩
-      cases Option.some.inj (hCallIdx.symm.trans hIdx')
-      cases Option.some.inj (funcAt.symm.trans funcAt')
-      -- Compute shape and scratch-local bounds from `cleanDec`
-      obtain ⟨_, _, _, hFindG⟩ := Linker.find_name d.valid memG
-      rw [placed.name] at hFindG
-      have hShape : (Linker.table before art.linked c ρ).shape j =
-          ⟨f.params.size + f.locals.size, gf.locals.size - f.locals.size⟩ := by
-        simp [Linker.table, atF, hFindG]
-      obtain ⟨extra, hExtra⟩ := placed.locals
-      have hLocGe : f.locals.size ≤ gf.locals.size := by
-        have hLen := congrArg List.length hExtra
-        simp only [Linker.slots, List.length_map, List.length_append, Array.length_toList] at hLen
-        omega
-      have hPrefixEq : (gf.params.toList ++ gf.locals.toList).map (·.1) =
-          (f.params.toList ++ f.locals.toList).map (·.1) ++ extra.map (·.1) := by
-        have hMap := congrArg (List.map (·.1)) hExtra
-        simp only [Linker.slots, List.map_append, List.map_map, Function.comp_def] at hMap
-        rw [List.map_append, List.map_append, placed.params, hMap, List.append_assoc]
-      have hImpBefore : HasExtImport before (natDecisionDecl kind) := by
-        obtain ⟨lt, mAt, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp (by
-          simpa [FirTalos.findImportTarget?] using extAt)
-        exact Array.any_eq_true'.mpr ⟨before.imports[l], Array.getElem_mem lt, mAt⟩
-      have hCleanF := cleanDec f (Array.mem_of_getElem? atF) kind hImpBefore calls
-      have hNoL : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineDecisionLeftLocal := fun e he =>
-        (List.mem_append.mp he).elim (fun h => (hCleanF.1 e (Array.mem_toList_iff.mp h)).1)
-          (fun h => (hCleanF.2 e (Array.mem_toList_iff.mp h)).1)
-      have hNoR : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineDecisionRightLocal := fun e he =>
-        (List.mem_append.mp he).elim (fun h => (hCleanF.1 e (Array.mem_toList_iff.mp h)).2.1)
-          (fun h => (hCleanF.2 e (Array.mem_toList_iff.mp h)).2.1)
-      have hNoRes : ∀ e ∈ f.params.toList ++ f.locals.toList, e.1 ≠ inlineDecisionResultLocal := fun e he =>
-        (List.mem_append.mp he).elim (fun h => (hCleanF.1 e (Array.mem_toList_iff.mp h)).2.2)
-          (fun h => (hCleanF.2 e (Array.mem_toList_iff.mp h)).2.2)
-      have hLeftGe : f.params.size + f.locals.size ≤ leftIdx := by
-        simpa using findFVar_ge_of_not_mem_prefix _ _ _ _ _ hPrefixEq hNoL hL
-      have hRightGe : f.params.size + f.locals.size ≤ rightIdx := by
-        simpa using findFVar_ge_of_not_mem_prefix _ _ _ _ _ hPrefixEq hNoR hR
-      have hResGe : f.params.size + f.locals.size ≤ resIdx := by
-        simpa using findFVar_ge_of_not_mem_prefix _ _ _ _ _ hPrefixEq hNoRes hRes
-      have hLeftLt : leftIdx < f.params.size + gf.locals.size := by
-        have := findFVar_bounds _ _ _ hL
-        rw [List.length_append, Array.length_toList, Array.length_toList, placed.params] at this
-        exact this
-      have hRightLt : rightIdx < f.params.size + gf.locals.size := by
-        have := findFVar_bounds _ _ _ hR
-        rw [List.length_append, Array.length_toList, Array.length_toList, placed.params] at this
-        exact this
-      have hResLt : resIdx < f.params.size + gf.locals.size := by
-        have := findFVar_bounds _ _ _ hRes
-        rw [List.length_append, Array.length_toList, Array.length_toList, placed.params] at this
-        exact this
-      rw [hShape]
-      exact operation_natDecision_inline_scalarStore store hClosed hEmitted hCore hAdaptOrig'
-        funcAt imported hPLen hRLen hHost hOpName hNotPanic hPriv hOpParams rfl rfl
-        hLeftGe (by dsimp only; omega) hRightGe (by dsimp only; omega)
-        hResGe (by dsimp only; omega) hNeLR
-    · -- Direct `Int.decEq` / `Int.decLt` / `Int.decLe` call
-      rw [natDecisionTargetCode_int] at hTarget
-      obtain ⟨i, rfl, hCallIdx⟩ :=
-        compiled_prepared_external_call_hit_at compiled base srcAtArt key hit hTarget
-      obtain ⟨kFn, adaptedFn, atIndex, memFn, nameEq, adaptFn, funcAt⟩ :=
-        decoded_func_of_callIndex d hCallIdx
-      obtain ⟨⟨hCore⟩, idx', fn', hIdx', hAdaptOrig', funcAt'⟩ :=
-        intDecisionCoreInstalled_of_decoded compiled d ⟨kFn, memFn, nameEq⟩
-      cases Option.some.inj (hCallIdx.symm.trans hIdx')
-      cases Option.some.inj (funcAt.symm.trans funcAt')
-      exact operation_intDecision_scalarStore store low hClosed hEmitted hCore hAdaptOrig'
-        funcAt imported hRLen hHost hOpName hNotPanic hPriv hOpParams rfl rfl
+  · refine natDecision_operation_of_code accepted compiled (typed n) priv d same base resolved hTarget ?_
+      store low hit srcAt imported key hDec
+    rintro kind rfl f mem calls
+    refine cleanDec f mem kind ?_ calls
+    have extAt : FirTalos.findImportTarget? before (.declaration (natDecisionDecl kind)) = some l := by
+      have pAt := compiled_prepared_external_import_index compiled srcAtArt key
+      unfold FirTalos.findImportTarget? at pAt ⊢; rw [base]; exact pAt
+    obtain ⟨lt, mAt, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp (by
+      simpa [FirTalos.findImportTarget?] using extAt)
+    exact Array.any_eq_true'.mpr ⟨before.imports[l], Array.getElem_mem lt, mAt⟩
 
 /-! ### 5.5 Warm layout, constants kept, and mixed operations (all 6 decisions + core + caches) -/
 
@@ -6099,7 +6144,7 @@ private theorem natDecision_witness_answer
     | 1 => exact hCV1
     | i + 2 => simp at hi
   -- Evaluate `scalarPrimitives` on `qSmall` and `hSmall`
-  obtain ⟨bBool, hSrcSmall⟩ := natDecision_reply_of_typed typed accepted hQSmallWF hPriv hQSmallTyped hSmallLive
+  obtain ⟨bBool, hSrcSmall⟩ := natDecision_reply_of_typed (typed _) accepted hQSmallWF hPriv hQSmallTyped hSmallLive
   let b : UInt8 := if bBool then 1 else 0
   have hSrcSmall' : scalarPrimitives.meaning qSmall hSmall 0 = .ok (.scalar (.uint8 b)) hSmall 0 none :=
     hSrcSmall
@@ -6167,7 +6212,7 @@ private theorem natDecision_witness_answer
     have hPure := scalarPrimitives.pure qSmall q.args hSmall h 0 w hSameArgs
     have hEqReq : { qSmall with args := q.args } = q := by cases q; rfl
     rw [hEqReq, hSrcSmall'] at hPure
-    obtain ⟨b2, hSrc2⟩ := natDecision_reply_of_typed typed accepted wf0 hPriv hTyped hLive
+    obtain ⟨b2, hSrc2⟩ := natDecision_reply_of_typed (typed _) accepted wf0 hPriv hTyped hLive
     rw [hSrc2] at hPure
     obtain ⟨hSV, _, _, _⟩ := hPure
     have hBEq : (if b2 = true then (1 : UInt8) else 0) = b := by
@@ -6748,7 +6793,7 @@ private theorem natDecision_answer_at_call
   have hSrcL : src qL s.rt.heap t.rt.world = .ok (.scalar (.uint8 b)) s.rt.heap t.rt.world none := by
     have hPrivL : qL.publicIO = false := by rw [hSameReq]; exact hPrivR
     rw [agrees qL s.rt.heap t.rt.world wfL hPrivL]
-    obtain ⟨b2, hSrcL2⟩ := natDecision_reply_of_typed typed accepted wfL hPrivL
+    obtain ⟨b2, hSrcL2⟩ := natDecision_reply_of_typed (typed _) accepted wfL hPrivL
       (hTypedIff.trans hTypedR) hLiveL
     have hPure := scalarPrimitives.pure qL qR.args s.rt.heap t.rt.heap t.rt.world t.rt.world hSameLR
     have hEqReq : { qL with args := qR.args } = qR := by rw [hSameReq]

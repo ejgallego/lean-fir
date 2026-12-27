@@ -9,7 +9,8 @@ import FirTalos.Binary.JointTable
 * `StepAt.of_installs`: placement of a helper that calls nothing.
 * `StepAt.of_does`, `HelperInstalled.of_known`: placement of runtime operations.
 * `HelperStore.scalar`, `retarget`: a `ScalarHelperOperation`, proved for the target of
-  one family, holds for the target of the table.
+  one family, holds for the target of the table. `Operation.retarget` is the same for
+  inline code, and the two targets need to agree on related heaps only.
 * `HelperEntry.plain`: the whole entry for helpers that call nothing and
   whose operation is a `ScalarHelperOperation`.
 * `box_from_entry_facts`: the capabilities are enough for an operation that
@@ -162,6 +163,9 @@ target, which agrees with that one at the names of the family or refuses. -/
 
 open private decodePhysicalLanes_error_not_runtime from FirTalos.Binary.LinkerStringRead
 
+def AgreesOn (one all : TargetOracle) (n : Name) (s : MemoryState) : Prop :=
+  ∀ args w, all n args s w = one n args s w ∨ ∃ r, all n args s w = .refuse r
+
 def AgreesAt (one all : TargetOracle) (n : Name) : Prop :=
   ∀ args s w, all n args s w = one n args s w ∨ ∃ r, all n args s w = .refuse r
 
@@ -176,8 +180,8 @@ theorem withTarget_self {tgt : TargetOracle} {a : Store Host}
     withTarget x (withTarget y a) = withTarget x a := rfl
 
 /-- If `all` answers a request, `one` gives the same answer and observation. -/
-theorem AgreesAt.call {one all : TargetOracle} {q : ConcreteExternalRequest} (agrees : AgreesAt one all q.name)
-    (rt : ConcreteRuntimeState) :
+theorem AgreesOn.call {one all : TargetOracle} {q : ConcreteExternalRequest} {rt : ConcreteRuntimeState}
+    (agrees : AgreesOn one all q.name rt.heap) :
     (∀ r, (hostedServices.externals all).call q rt = .ok r →
       (hostedServices.externals one).call q rt = .ok r ∧
         ∀ v w, hostedServices.observe one (q.event rt.heap rt.world v w) = none →
@@ -187,16 +191,16 @@ theorem AgreesAt.call {one all : TargetOracle} {q : ConcreteExternalRequest} (ag
   cases core : q.isPanicCore with
   | true => simp [hostedServices, core, ConcreteExternalRequest.event]
   | false =>
-    rcases agrees (q.args.map ConcreteValue.ofLaneValue) rt.heap rt.world with same | ⟨r, no⟩
+    rcases agrees (q.args.map ConcreteValue.ofLaneValue) rt.world with same | ⟨r, no⟩
     · simp [hostedServices, core, ConcreteExternalRequest.event, ExternalOracleReply, same]
     · refine ⟨fun _ h => ?_, fun e ne h => ?_⟩
       · simp [hostedServices, core, ExternalOracleReply, no] at h
       · simp [hostedServices, core, ExternalOracleReply, no] at h
         exact absurd h.symm (ne _ _)
 
-theorem AgreesAt.invoke {one all : TargetOracle} {op : ExternalOperation} (agrees : AgreesAt one all op.name)
-    {hf : HostFn Host} (row : hf = externalVoidFn op ∨ ∃ k, hf = externalFn op k)
-    {a : Store Host} (pin : a.host.externals = hostedServices.externals all) (args : List Value) :
+theorem AgreesOn.invoke {one all : TargetOracle} {op : ExternalOperation} {a : Store Host}
+    (agrees : AgreesOn one all op.name a.host.runtime.heap)
+    {hf : HostFn Host} (row : hf = externalVoidFn op ∨ ∃ k, hf = externalFn op k) (pin : a.host.externals = hostedServices.externals all) (args : List Value) :
     (∀ vs a', hf.invoke a args = .Return vs a' →
       hf.invoke (withTarget one a) args = .Return vs (withTarget one a') ∧
       a'.host.externals = hostedServices.externals all ∧
@@ -224,8 +228,8 @@ theorem AgreesAt.invoke {one all : TargetOracle} {op : ExternalOperation} (agree
     | ok lanes =>
       simp only [ConcreteExternalImpl.invoke, pin]
       generalize eq : concreteExternalRequest op _ lanes.toArray = q
-      have ag : AgreesAt one all q.name := by rw [← eq]; exact agrees
-      obtain ⟨good, bad⟩ := ag.call a.host.runtime
+      have ag : AgreesOn one all q.name a.host.runtime.heap := by rw [← eq]; exact agrees
+      obtain ⟨good, bad⟩ := ag.call
       cases call : (hostedServices.externals all).call q a.host.runtime with
       | error e =>
         refine ⟨fun _ _ h => by simp [bind, Except.bind, trap] at h, fun msg a' h ended => ?_⟩
@@ -250,37 +254,34 @@ theorem AgreesAt.invoke {one all : TargetOracle} {op : ExternalOperation} (agree
           cases h
           rcases ended with ⟨_, h⟩ | ⟨_, h⟩ <;> simp at h
 
-/-- **An operation of one family holds for the target of the table.** -/
-theorem retarget {one all : TargetOracle} {art : BinaryArtifact} {hosted : HostedArtifact}
-    {n : Name} {l : Nat} {helper : FwFunction} (agrees : AgreesAt one all n)
-    (op : ScalarHelperOperation art hosted one n l helper) : ScalarHelperOperation art hosted all n l helper := by
-  intro rows decoded hosts d sym resolved imp srcImp srcAt impAt key i actual adapted same adapt func g heap
-    R ends store V view full z
-  obtain ⟨types, kind?, host, -, -, -, hostAt, fn⟩ := Concrete.resolveHostsIn_external_at resolved srcAt key
-  have at_ : hosts.env.funcs[l]? = some host.function := by
-    simp [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
-  have row : ∃ o : ExternalOperation, o.name = n ∧
-      (host.function = externalVoidFn o ∨ ∃ k, host.function = externalFn o k) := by
-    cases kind? with
-    | none => exact ⟨_, rfl, .inl fn⟩
-    | some k => exact ⟨_, rfl, .inr ⟨k, fn⟩⟩
-  obtain ⟨o, rfl, row⟩ := row
+/-- **An operation of one family holds for the target of the table.** The two
+targets have to agree on the heaps that `R` allows. `K` is what `R` knows of the
+heap and the operation needs. -/
+theorem Operation.retarget {V : Type} {one all : TargetOracle} {m n : Wasm.Module} {env : HostEnv Host}
+    {start g : Nat} {R : Store Host → Store Unit → Prop} {view : Store Unit → V} {full : Store Unit → Prop}
+    {ends : Store Host → Prop} {z : Shape} {k : Nat} {q : Program} {imp : Wasm.ImportDecl} {hf : HostFn Host}
+    {o : ExternalOperation} (K : MemoryState → Prop) (store : ScalarStore all start g R ends)
+    (agrees : ∀ {a b}, R a b → AgreesOn one all o.name a.host.runtime.heap)
+    (known : ∀ {a b}, R a b → K a.host.runtime.heap)
+    (impAt : m.imports[k]? = some imp) (at_ : env.funcs[k]? = some hf)
+    (row : hf = externalVoidFn o ∨ ∃ k, hf = externalFn o k)
+    (op : ∀ {R' ends'}, ScalarStore one start g R' ends' → (∀ {a b}, R' a b → K a.host.runtime.heap) →
+      Operation m n env R' view full ends' z k q) : Operation m n env R view full ends z k q := by
   -- The relation for one run. A step that the old proof may add and that `all`
   -- would observe is remembered by its place in the trace.
   let R' (N : Nat) (a : Store Host) (b : Store Unit) : Prop :=
-    a.host.externals = hostedServices.externals one ∧ StoreView (linkedReportFinish art.linked) g a b ∧
-    a.host.failure? = none ∧ N ≤ a.host.runtime.trace.size ∧
+    a.host.externals = hostedServices.externals one ∧ StoreView start g a b ∧
+    a.host.failure? = none ∧ N ≤ a.host.runtime.trace.size ∧ K a.host.runtime.heap ∧
     (R (withTarget all a) b ∨ ∃ i e, N ≤ i ∧ a.host.runtime.trace[i]? = some e ∧
       ¬ (hostedServices.observe one e = none → hostedServices.observe all e = none))
-  have store' (N : Nat) : ScalarStore one (linkedReportFinish art.linked) g (R' N)
-      (fun a => ends (withTarget all a)) := {
+  have store' (N : Nat) : ScalarStore one start g (R' N) (fun a => ends (withTarget all a)) := {
     pinned := fun r => r.1
     memory := fun r => r.2.1
     clear := fun r => r.2.2.1
     exhausted := fun a h => show HostedExhausted (withTarget all a) from store.exhausted _ h
     silent := by
-      rintro a b e ⟨pin, mem, clean, size, h⟩ hidden
-      refine ⟨pin, ⟨mem.memory, mem.lists, mem.frontier⟩, rfl, ?_, ?_⟩
+      rintro a b e ⟨pin, mem, clean, size, know, h⟩ hidden
+      refine ⟨pin, ⟨mem.memory, mem.lists, mem.frontier⟩, rfl, ?_, know, ?_⟩
       · show N ≤ (a.host.runtime.trace.push e).size
         simp; omega
       · rcases h with h | ⟨i, e', le, at_, no⟩
@@ -294,28 +295,28 @@ theorem retarget {one all : TargetOracle} {art : BinaryArtifact} {hosted : Hoste
           exact (Array.getElem?_eq_getElem lt).symm.trans at_ }
   have begin_ {a b} (rel : R a b) : R' a.host.runtime.trace.size (withTarget one a) b :=
     ⟨rfl, ⟨(store.memory rel).memory, (store.memory rel).lists, (store.memory rel).frontier⟩,
-      show a.host.failure? = none from store.clear rel, Nat.le_refl _, .inl (by rw [withTarget_twice, withTarget_self (store.pinned rel)]; exact rel)⟩
+      show a.host.failure? = none from store.clear rel, Nat.le_refl _, show K a.host.runtime.heap from known rel,
+      .inl (by rw [withTarget_twice, withTarget_self (store.pinned rel)]; exact rel)⟩
   refine ⟨?_, ?_⟩
   · intro a a' b s s' t fuel rel more run
-    have old := op d sym resolved srcImp srcAt impAt key same adapt func heap (store' a.host.runtime.trace.size)
-      (V := V) (view := view) (full := full) (z := z)
+    have old := op (store' a.host.runtime.trace.size) (fun r => r.2.2.2.2.1)
     cases fuel with
     | zero => rw [execOne.eq_def] at run; cases run
     | succ fuel =>
       rw [FirTalos.ExecSteps.execOne_call_eq] at run
       simp only [Wasm.run, impAt, at_] at run
-      cases inv : host.function.invoke a (s.values.take imp.params.length).reverse with
+      cases inv : hf.invoke a (s.values.take imp.params.length).reverse with
       | Trap => rw [inv] at run; cases run
       | Throw => rw [inv] at run; cases run
       | Return vs a1 =>
         rw [inv] at run
         cases run
-        obtain ⟨inv', pin', e, trace, see⟩ := (agrees.invoke row (store.pinned rel) _).1 _ _ inv
-        have run' : execOne (fuel + 1) hosted.adapted.wasmModule (withTarget one a) s (.call l) hosts.env =
+        obtain ⟨inv', pin', e, trace, see⟩ := ((agrees rel).invoke row (store.pinned rel) _).1 _ _ inv
+        have run' : execOne (fuel + 1) m (withTarget one a) s (.call k) env =
             .Fallthrough (withTarget one a') { s with values := vs.take imp.results.length ++ s.values.drop imp.params.length } := by
           rw [FirTalos.ExecSteps.execOne_call_eq]
           simp only [Wasm.run, impAt, at_, inv']
-        rcases old.returns (begin_ rel) more run' with ⟨b', t', ⟨_, _, _, _, h⟩, more', walk⟩ | out
+        rcases old.returns (begin_ rel) more run' with ⟨b', t', ⟨_, _, _, _, _, h⟩, more', walk⟩ | out
         · refine .inl ⟨b', t', ?_, more', walk⟩
           rcases h with h | ⟨i, e', le, at', no⟩
           · rwa [withTarget_twice, withTarget_self pin'] at h
@@ -330,25 +331,41 @@ theorem retarget {one all : TargetOracle} {art : BinaryArtifact} {hosted : Hoste
             exact absurd see no
         · exact .inr out
   · intro a a' b s t fuel msg rel more run ended
-    have old := op d sym resolved srcImp srcAt impAt key same adapt func heap (store' a.host.runtime.trace.size)
-      (V := V) (view := view) (full := full) (z := z)
+    have old := op (store' a.host.runtime.trace.size) (fun r => r.2.2.2.2.1)
     cases fuel with
     | zero => rw [execOne.eq_def] at run; cases run
     | succ fuel =>
       rw [FirTalos.ExecSteps.execOne_call_eq] at run
       simp only [Wasm.run, impAt, at_] at run
-      cases inv : host.function.invoke a (s.values.take imp.params.length).reverse with
+      cases inv : hf.invoke a (s.values.take imp.params.length).reverse with
       | Return => rw [inv] at run; cases run
       | Throw => rw [inv] at run; cases run
       | Trap a1 m1 =>
         rw [inv] at run
         cases run
-        obtain ⟨inv', pin'⟩ := (agrees.invoke row (store.pinned rel) _).2 _ _ inv (store.exhausted _ ended)
-        have run' : execOne (fuel + 1) hosted.adapted.wasmModule (withTarget one a) s (.call l) hosts.env =
-            .Trap (withTarget one a') msg := by
+        obtain ⟨inv', pin'⟩ := ((agrees rel).invoke row (store.pinned rel) _).2 _ _ inv (store.exhausted _ ended)
+        have run' : execOne (fuel + 1) m (withTarget one a) s (.call k) env = .Trap (withTarget one a') msg := by
           rw [FirTalos.ExecSteps.execOne_call_eq]
           simp only [Wasm.run, impAt, at_, inv']
         exact old.traps (begin_ rel) more run' (by rw [withTarget_twice, withTarget_self pin']; exact ended)
+
+theorem retarget {one all : TargetOracle} {art : BinaryArtifact} {hosted : HostedArtifact}
+    {n : Name} {l : Nat} {helper : FwFunction} (agrees : AgreesAt one all n)
+    (op : ScalarHelperOperation art hosted one n l helper) : ScalarHelperOperation art hosted all n l helper := by
+  intro rows decoded hosts d sym resolved imp srcImp srcAt impAt key i actual adapted same adapt func g heap
+    R ends store V view full z
+  obtain ⟨types, kind?, host, -, -, -, hostAt, fn⟩ := Concrete.resolveHostsIn_external_at resolved srcAt key
+  have at_ : hosts.env.funcs[l]? = some host.function := by
+    simp [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
+  have row : ∃ o : ExternalOperation, o.name = n ∧
+      (host.function = externalVoidFn o ∨ ∃ k, host.function = externalFn o k) := by
+    cases kind? with
+    | none => exact ⟨_, rfl, .inl fn⟩
+    | some k => exact ⟨_, rfl, .inr ⟨k, fn⟩⟩
+  obtain ⟨o, rfl, row⟩ := row
+  exact Operation.retarget (fun _ => True) store (fun {a _} _ args w => agrees args a.host.runtime.heap w)
+    (fun _ => trivial) impAt at_ row
+    (fun store' _ => op d sym resolved srcImp srcAt impAt key same adapt func heap store')
 
 /-! ### Families of plain helpers
 

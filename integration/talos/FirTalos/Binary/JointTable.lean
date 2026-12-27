@@ -19,11 +19,13 @@ What a family has to prove:
 | `names`, `ordinary`, `free`, `falls` | Finite facts about names and code. | `Fixed.entry` |
 | `served` | The host answers as the primitive does, within the memory bound. | `Fixed.served`, `ArraySize.served` |
 | `installed` | What a batch of linker steps does to the calls. | `HelperInstalled.of_steps`, `StepAt.of_installs` |
-| `reserved` | The call site reserves the scratch locals of inline code. | nothing, if `scratch` is empty |
+| `reserved` | The call site reserves the scratch locals of inline code. | `Decision.reserved`; nothing, if `scratch` is empty |
 | `operates` | One call in the linked module agrees with the host call. | `HelperEntry.plain` |
 
 The parts `served`, `installed` and `operates` do not depend on each other.
-`Fixed` is in `JointFixedWidth.lean`, `ArraySize` in `JointArraySize.lean`.
+`Fixed` is in `JointFixedWidth.lean`, `ArraySize` in `JointArraySize.lean`,
+`Decision` in `JointNatDecision.lean`. A number helper takes two steps of the linker, see
+`JointNumberSteps.lean`.
 `JointHelpers.lean` turns proofs of the older forms into these fields: a helper
 that calls nothing needs only `HelperEntry.plain`.
 
