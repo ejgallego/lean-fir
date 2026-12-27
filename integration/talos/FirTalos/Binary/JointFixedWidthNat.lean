@@ -307,40 +307,28 @@ private theorem below_content_of_admits {h : Spec.Heap .bits32} {v : Spec.Value 
   | scalar sv => exact (notScalar sv rfl).elim
   | erased => simp [Spec.ArgType.admits, Spec.indexOf] at adm
 
-/-- Bridge isolating the `Leaf Gone` vs `Spec.checkedValue _ .erased` / `Spec.argTypes`
-gap for the 4 `ofNatLT` primitives (`UInt8.ofNatLT`, `UInt32.ofNatLT`,
-`UInt64.ofNatLT`, `USize.ofNatLT`): guarantees their erased proof argument is `.erased`. -/
-def GoneProofBridge : Prop :=
-  ∀ {m : Spec.Module} {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
-    (k : NonAllocNatConv), k.hasProof = true → q.name = k.declName →
-    q.wellFormed m → q.typed h = true → q.args[1]? = some .erased
-
-/-- **Mechanized counterexample (`Leaf Gone` vs `Spec.argTypes` / `checkedValue`):**
+/-- **Regression witness (`Leaf Gone` accepts `.tagged` erased values):**
 For `UInt8.ofNatLT`, the request with `args = #[.object (.tagged 0 _), .object (.tagged 0 _)]`
 satisfies `checkedValue` for `[.tobject, .erased]` AND `Spec.Request.typed`
-(`argTypes = [.below 256, .any]`), yet `scalarPrimitives.meaning` refuses it with
-`"unsupported arguments"` because `Leaf Gone` (`Fir/Compiler/PrimitiveTable.lean`)
-rejects `.tagged 0 _`! -/
-theorem ofNatLT_gone_refuse_counterexample :
+(`argTypes = [.below 256, .any]`), and `scalarTable` now accepts it via `Leaf Gone.read`. -/
+theorem ofNatLT_gone_accepts_tagged :
     let v0 : Spec.Value .bits32 := .object (.tagged 0 (by decide))
     Spec.checkedValue v0 .tobject = .ok v0 ∧
     Spec.checkedValue v0 .erased = .ok .erased ∧
     Spec.ArgType.admits (#[] : Spec.Heap .bits32) v0 (.below (2 ^ 8)) = true ∧
     Spec.ArgType.admits (#[] : Spec.Heap .bits32) v0 .any = true ∧
-    scalarTable ``UInt8.ofNatLT [.tagged 0 (by decide), .tagged 0 (by decide)] = none := by
+    scalarTable ``UInt8.ofNatLT [.tagged 0 (by decide), .tagged 0 (by decide)] =
+      some (.scalar (.uint8 0)) := by
   refine ⟨rfl, rfl, by decide, rfl, ?_⟩
-  simp [scalarTable, leafTable, natTable, intTable, byteTable, fn2?, Leaf.read,
-    Bind.bind, Option.bind, Option.or]
+  simp [scalarTable, leafTable, natTable, intTable, byteTable, fn2?, below, Leaf.read, Leaf.give,
+    Bind.bind, Option.bind, Option.or, pure]
 
-/-- Every `NonAllocNatConv` answers with a scalar in `tablePrimitives` and
-`scalarPrimitives` (unconditionally for the 8 proof-free ops, and under
-`GoneProofBridge` for the 4 `ofNatLT` ops). -/
+/-- Every `NonAllocNatConv` answers unconditionally with a scalar in
+`tablePrimitives` and `scalarPrimitives` (all 12 ops, including the 4 `ofNatLT` ops). -/
 theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry)
     {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
     (t : NonAllocTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
-    (live : LiveArgs h q.args)
-    (hProof : ∀ (k : NonAllocNatConv), k.hasProof = true → q.name = k.declName →
-      q.args[1]? = some .erased) :
+    (live : LiveArgs h q.args) :
     ∃ x : Spec.ScalarValue .bits32, ∀ w,
       tablePrimitives.meaning q h w = .ok (.scalar x) h w none ∧
       scalarPrimitives.meaning q h w = .ok (.scalar x) h w none := by
@@ -452,7 +440,7 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       simp [NonAllocNatConv.hasProof] at hHasP
   | true =>
     simp only [hHasP, ↓reduceIte] at hParams
-    obtain ⟨p0, p1, hPs, hP0Ty, hBor0, _⟩ := hParams
+    obtain ⟨p0, p1, hPs, hP0Ty, hBor0, hP1Ty⟩ := hParams
     rw [params, hPs] at size each
     obtain ⟨v0, v1, hArgs⟩ : ∃ v0 v1, q.args = #[v0, v1] := by
       rcases eq : q.args with ⟨l⟩
@@ -463,29 +451,39 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       obtain ⟨ty, _, hTy, hChk⟩ := each (p0, v0) (by simp [hArgs])
       cases Option.some.inj (hP0Ty.symm.trans hTy)
       exact checked_word (by intro u h; cases h) hChk
-    have hV1 : v1 = .erased := by
-      have hAt := hProof k hHasP hKName.symm
-      rw [hArgs] at hAt
-      exact Option.some.inj hAt
-    subst hV1
+    obtain ⟨c1, hC1, hGone1, hLoc1⟩ :
+        ∃ c1, content h v1 = some c1 ∧ (Leaf.read c1 : Option Gone) = some {} ∧ v1.loc? = none := by
+      obtain ⟨ty, _, hTy, hChk⟩ := each (p1, v1) (by simp [hArgs])
+      cases Option.some.inj (hP1Ty.symm.trans hTy)
+      cases v1 with
+      | erased => exact ⟨.erased, rfl, rfl, rfl⟩
+      | object r =>
+        cases r with
+        | tagged n p => exact ⟨.tagged n p, rfl, rfl, rfl⟩
+        | heap _ =>
+          simp [Spec.checkedValue, Spec.ensure, Spec.Value.loc?, Spec.Value.matchesType,
+            show (ImpureType.erased == ImpureType.erased) = true from rfl] at hChk
+      | scalar sv =>
+        cases sv <;> simp [Spec.checkedValue, Spec.ensure, Spec.Value.loc?, Spec.Value.matchesType,
+          Spec.ScalarValue.type, show (ImpureType.erased == ImpureType.erased) = true from rfl,
+          show ∀ k, (ImpureType.tobject == ImpureType.scalar k) = false from fun k => by cases k <;> rfl] at hChk
     have hLive0 : LiveValue h v0 := LiveArgs.value live (by simp [hArgs])
     have hLent : allLent q.params q.args = true := by
-      simp [allLent, params, hPs, hArgs, hBor0, Spec.Value.loc?]
+      simp [allLent, params, hPs, hArgs, hBor0, hLoc1]
     have hFinish : ∀ (c0 : Content) (x : Spec.ScalarValue .bits32),
         content h v0 = some c0 →
-        scalarTable k.declName [c0, .erased] = some (.scalar x) →
+        scalarTable k.declName [c0, c1] = some (.scalar x) →
         x.type = k.resultScalar →
         ∃ sv : Spec.ScalarValue .bits32, ∀ w,
           tablePrimitives.meaning q h w = .ok (.scalar sv) h w none ∧
           scalarPrimitives.meaning q h w = .ok (.scalar sv) h w none := by
       intro c0 x hC0 hTab hTy
-      have hCEr : content h .erased = some .erased := rfl
       refine ⟨x, fun w => ⟨(hSelect w).trans ?_, ?_⟩⟩
       all_goals
         show leafMeaning (scalarTable q.name) q h w = _
         unfold leafMeaning
         rw [hLent, owned, ← hKName]
-        simp [contents, hArgs, hC0, hCEr, hTab, answerable, build, res,
+        simp [contents, hArgs, hC0, hC1, hTab, answerable, build, res,
           Spec.Value.matchesType, hTy, Bind.bind, Option.bind, pure,
           show (Spec.ResultMode.owned == Spec.ResultMode.owned) = true from rfl]
         cases k <;> rfl
@@ -499,11 +497,10 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hLt' : n < 256 := hLt
       exact hFinish c0 (.uint8 (UInt8.ofNat n)) hC0
         (by
-          have hStep : scalarTable ``UInt8.ofNatLT [c0, .erased] =
-              fn2? (below (2 ^ 8) UInt8.ofNat) [c0, .erased] := rfl
+          have hStep : scalarTable ``UInt8.ofNatLT [c0, c1] =
+              fn2? (below (2 ^ 8) UInt8.ofNat) [c0, c1] := rfl
           rw [show NonAllocNatConv.uint8OfNatLT.declName = ``UInt8.ofNatLT from rfl, hStep]
-          simp [fn2?, below, hRead, hLt', show (Leaf.read Content.erased : Option Gone) = some {} from rfl,
-            Leaf.give, Bind.bind, Option.bind, pure]) rfl
+          simp [fn2?, below, hRead, hLt', hGone1, Leaf.give, Bind.bind, Option.bind, pure]) rfl
     | uint32OfNatLT =>
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 32)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
@@ -513,11 +510,10 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hLt' : n < 4294967296 := hLt
       exact hFinish c0 (.uint32 (UInt32.ofNat n)) hC0
         (by
-          have hStep : scalarTable ``UInt32.ofNatLT [c0, .erased] =
-              fn2? (below (2 ^ 32) UInt32.ofNat) [c0, .erased] := rfl
+          have hStep : scalarTable ``UInt32.ofNatLT [c0, c1] =
+              fn2? (below (2 ^ 32) UInt32.ofNat) [c0, c1] := rfl
           rw [show NonAllocNatConv.uint32OfNatLT.declName = ``UInt32.ofNatLT from rfl, hStep]
-          simp [fn2?, below, hRead, hLt', show (Leaf.read Content.erased : Option Gone) = some {} from rfl,
-            Leaf.give, Bind.bind, Option.bind, pure]) rfl
+          simp [fn2?, below, hRead, hLt', hGone1, Leaf.give, Bind.bind, Option.bind, pure]) rfl
     | uint64OfNatLT =>
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 64)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
@@ -527,11 +523,10 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hLt' : n < 18446744073709551616 := hLt
       exact hFinish c0 (.uint64 (UInt64.ofNat n)) hC0
         (by
-          have hStep : scalarTable ``UInt64.ofNatLT [c0, .erased] =
-              fn2? (below (2 ^ 64) UInt64.ofNat) [c0, .erased] := rfl
+          have hStep : scalarTable ``UInt64.ofNatLT [c0, c1] =
+              fn2? (below (2 ^ 64) UInt64.ofNat) [c0, c1] := rfl
           rw [show NonAllocNatConv.uint64OfNatLT.declName = ``UInt64.ofNatLT from rfl, hStep]
-          simp [fn2?, below, hRead, hLt', show (Leaf.read Content.erased : Option Gone) = some {} from rfl,
-            Leaf.give, Bind.bind, Option.bind, pure]) rfl
+          simp [fn2?, below, hRead, hLt', hGone1, Leaf.give, Bind.bind, Option.bind, pure]) rfl
     | usizeOfNatLT =>
       have hAdm : Spec.ArgType.admits h v0 (.below (2 ^ 32)) = true := by
         simp only [Spec.Request.typed, pub, ← hKName, NonAllocNatConv.declName, Spec.argTypes,
@@ -541,11 +536,10 @@ theorem nonAlloc_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m
       have hLt' : n < 4294967296 := hLt
       exact hFinish c0 (.usize (BitVec.ofNat 32 n)) hC0
         (by
-          have hStep : scalarTable ``USize.ofNatLT [c0, .erased] =
-              fn2? (below (2 ^ 32) fun n => (BitVec.ofNat 32 n : Word)) [c0, .erased] := rfl
+          have hStep : scalarTable ``USize.ofNatLT [c0, c1] =
+              fn2? (below (2 ^ 32) fun n => (BitVec.ofNat 32 n : Word)) [c0, c1] := rfl
           rw [show NonAllocNatConv.usizeOfNatLT.declName = ``USize.ofNatLT from rfl, hStep]
-          simp [fn2?, below, hRead, hLt', show (Leaf.read Content.erased : Option Gone) = some {} from rfl,
-            Leaf.give, Bind.bind, Option.bind, pure]) rfl
+          simp [fn2?, below, hRead, hLt', hGone1, Leaf.give, Bind.bind, Option.bind, pure]) rfl
     | _ => simp [NonAllocNatConv.hasProof] at hHasP
 
 /-- Unconditional `Served.related` for ALL 12 `NonAllocNatConv` ops (needs no
@@ -596,20 +590,15 @@ theorem nonAlloc_related {m : Spec.Module} {entry : Name} {tables : ClosureTable
 `NonAllocNatConv` ops (`ofNat` / `ofBitVec`, including `USize.ofNat`). -/
 theorem nonAllocNoProofServed : Served tablePrimitives tableHost NonAllocNoProofTyped where
   total w p t wf typed live _ := by
-    obtain ⟨v, eq⟩ := nonAlloc_answers p t.1 wf typed live (fun k hP hEq => by
-      obtain ⟨k', hNP, hEq'⟩ := t.2
-      have hSame : k = k' := by
-        have hNames : k'.declName = k.declName := hEq'.trans hEq
-        cases k <;> cases k' <;> first | rfl | exact absurd hNames (by decide)
-      subst hSame; rw [hNP] at hP; cases hP)
+    obtain ⟨v, eq⟩ := nonAlloc_answers p t.1 wf typed live
     exact ⟨_, _, (eq w).1⟩
   related p t wf _ live mem vals ok := nonAlloc_related p t.1 wf live mem vals ok
 
-/-- **`Served tablePrimitives tableHost`** for all 12 `NonAllocNatConv` ops
-(parameterized only by `GoneProofBridge` for the 4 `ofNatLT` ops). -/
-theorem nonAllocServed (hGone : GoneProofBridge) : Served tablePrimitives tableHost NonAllocTyped where
+/-- **Unconditional `Served tablePrimitives tableHost`** for ALL 12 `NonAllocNatConv` ops
+(including all 4 proof-carrying `ofNatLT` ops). -/
+theorem nonAllocServed : Served tablePrimitives tableHost NonAllocTyped where
   total w p t wf typed live _ := by
-    obtain ⟨v, eq⟩ := nonAlloc_answers p t wf typed live (fun k hP hEq => hGone k hP hEq wf typed)
+    obtain ⟨v, eq⟩ := nonAlloc_answers p t wf typed live
     exact ⟨_, _, (eq w).1⟩
   related p t wf _ live mem vals ok := nonAlloc_related p t wf live mem vals ok
 
@@ -3406,8 +3395,8 @@ noncomputable def nonAllocNoProofEntry_table :
       hit store mode
 
 /-- **Joint `HelperEntry` for ALL 12 `Nat → FixedWidth` conversions** on `tableHost`,
-parameterized only by `GoneProofBridge` for the 4 `ofNatLT` ops. -/
-noncomputable def nonAllocEntry_table (hGone : GoneProofBridge) :
+with **ZERO extra premises**! -/
+noncomputable def nonAllocEntry_table :
     HelperEntry tablePrimitives tableHost where
   covers m t := ∃ n, t = .declaration n ∧ NonAllocTyped m n
   owns t := ∃ n, t = .declaration n ∧ NonAllocOwn n
@@ -3427,8 +3416,8 @@ noncomputable def nonAllocEntry_table (hGone : GoneProofBridge) :
   free := nonAllocMake_free
   falls := nonAllocMake_falls
   served := {
-    total := by rintro m entry tables q h s am w prog ⟨_, eq, t⟩; cases eq; exact (nonAllocServed hGone).total w prog t
-    related := by rintro m entry tables q h h' s am args w v prog ⟨_, eq, t⟩; cases eq; exact (nonAllocServed hGone).related prog t }
+    total := by rintro m entry tables q h s am w prog ⟨_, eq, t⟩; cases eq; exact nonAllocServed.total w prog t
+    related := by rintro m entry tables q h h' s am args w v prog ⟨_, eq, t⟩; cases eq; exact nonAllocServed.related prog t }
   installed := nonAllocInstalled
   operates := nonAllocOperates
 
@@ -3441,23 +3430,17 @@ noncomputable def nonAllocNoProofEntry :
   nonAllocNoProofEntry_table.released (fun ⟨n, eq, _⟩ => ⟨n, eq⟩)
     fun w p ⟨_, eq, t⟩ wf typed live => by
       cases eq
-      obtain ⟨v, hAns⟩ := nonAlloc_answers p t.1 wf typed live (fun k hP hEq => by
-        obtain ⟨k', hNP, hEq'⟩ := t.2
-        have hSame : k = k' := by
-          have hNames : k'.declName = k.declName := hEq'.trans hEq
-          cases k <;> cases k' <;> first | rfl | exact absurd hNames (by decide)
-        subst hSame; rw [hNP] at hP; cases hP)
+      obtain ⟨v, hAns⟩ := nonAlloc_answers p t.1 wf typed live
       exact .inr ⟨_, (hAns w).1⟩
 
 /-- **Joint `HelperEntry` for ALL 12 `Nat → FixedWidth` conversions** targeting
-`(tablePrimitives, tableHostIn)`, parameterized ONLY by `GoneProofBridge`. -/
-noncomputable def nonAllocEntry (hGone : GoneProofBridge) :
+`(tablePrimitives, tableHostIn)` with **ZERO extra premises**! -/
+noncomputable def nonAllocEntry :
     HelperEntry tablePrimitives tableHostIn :=
-  (nonAllocEntry_table hGone).released (fun ⟨n, eq, _⟩ => ⟨n, eq⟩)
+  nonAllocEntry_table.released (fun ⟨n, eq, _⟩ => ⟨n, eq⟩)
     fun w p ⟨_, eq, t⟩ wf typed live => by
       cases eq
       obtain ⟨v, hAns⟩ := nonAlloc_answers p t wf typed live
-        (fun k hP hEq => hGone k hP hEq wf typed)
       exact .inr ⟨_, (hAns w).1⟩
 
 /-! ### 4C. `Operates` and `HelperEntry` for ALL 3 allocating `FixedWidth → Nat` conversions (0 extra premises!) -/
@@ -5088,29 +5071,27 @@ noncomputable def entryNoProof :
     exact nonAlloc_apart_alloc (.declaration k.declName) ⟨k.declName, rfl, k, rfl⟩)
 
 /-- **Unified 15-op `HelperEntry`** covering ALL 15 clean `Nat ↔ FixedWidth` conversions
-(12 `Nat → FixedWidth` + 3 `FixedWidth → Nat`, including both inline `USize.ofNat` and
-inline `USize.toNat`) targeting `(tablePrimitives, tableHostIn)`, parameterized ONLY by
-`GoneProofBridge` for the 4 proof-carrying `ofNatLT` ops! -/
-noncomputable def entry (hGone : GoneProofBridge) :
+(12 `Nat → FixedWidth` + 3 `FixedWidth → Nat`, including both inline `USize.ofNat`,
+inline `USize.toNat`, and all 4 `ofNatLT` ops) targeting `(tablePrimitives, tableHostIn)`
+with **ZERO extra premises**! -/
+noncomputable def entry :
     HelperEntry tablePrimitives tableHostIn :=
-  (nonAllocEntry hGone).union allocEntry (by
+  nonAllocEntry.union allocEntry (by
     intro t hNA
     obtain ⟨n, rfl, k, rfl⟩ := hNA
     exact nonAlloc_apart_alloc (.declaration k.declName) ⟨k.declName, rfl, k, rfl⟩)
 
-/-- **Live union check on `tableHostIn`:** `Fixed.released ∪ Decision.released ∪ entryNoProof`
-(all pure fixed-width ops + all 6 `Nat`/`Int` decision ops + all 11 proof-free
-`Nat ↔ FixedWidth` conversions including inline `USize.ofNat` and `USize.toNat`) —
-**ZERO extra premises**! -/
+/-- **Live union check on `tableHostIn`:** `Fixed.released ∪ Decision.released ∪ entry`
+(all pure fixed-width ops + all 6 `Nat`/`Int` decision ops + ALL 15 clean
+`Nat ↔ FixedWidth` conversions including inline `USize.ofNat`, inline `USize.toNat`,
+and all 4 `ofNatLT` ops) — **ZERO extra premises**! -/
 noncomputable def withFixedAndDecisions :
     HelperEntry tablePrimitives tableHostIn :=
-  (Fixed.released.union Decision.released fixed_apart_decision).union entryNoProof (by
+  (Fixed.released.union Decision.released fixed_apart_decision).union entry (by
     rintro t (hF | hD) (hNA | hAl)
-    · obtain ⟨n, rfl, k, _, rfl⟩ := hNA
-      exact nonAlloc_apart_fixed (.declaration k.declName) ⟨k.declName, rfl, k, rfl⟩ hF
+    · exact nonAlloc_apart_fixed t hNA hF
     · exact alloc_apart_fixed t hAl hF
-    · obtain ⟨n, rfl, k, _, rfl⟩ := hNA
-      exact nonAlloc_apart_decision (.declaration k.declName) ⟨k.declName, rfl, k, rfl⟩ hD
+    · exact nonAlloc_apart_decision t hNA hD
     · exact alloc_apart_decision t hAl hD)
 
 /-- **Live union check on `tableHost`:** `Fixed.entry ∪ nonAllocNoProofEntry_table` —

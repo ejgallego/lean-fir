@@ -161,3 +161,4 @@ import FirTalos.Binary.JointStringPosRaw
 import FirTalos.Binary.JointFixedWidthNat
 import FirTalos.Binary.LinkerByteArray
 import FirTalos.Binary.JointNatAddSub
+import FirTalos.Binary.JointStringSize
