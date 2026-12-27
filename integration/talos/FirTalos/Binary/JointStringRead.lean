@@ -5,9 +5,9 @@ import FirTalos.Binary.StringReadContractAll
 # Zero-Position Non-Allocating `String` / `ByteArray` Read Entries for the Joint Table
 
 Constructs complete `HelperEntry tablePrimitives tableHost` rows for the unconditional
-non-allocating zero-position `String` read externals — with **zero** argument conditions
-in `covers` — combines them with `Fixed.entry` and `ArrayRead.entry` via `HelperEntry.union`,
-and prepares the linker + operation components for `ByteArray.uget`:
+non-allocating zero-position `String` and `ByteArray` read externals — with **zero**
+argument conditions in `covers` — and combines them with `Fixed.entry` and `ArrayRead.entry`
+via `HelperEntry.union`:
 
 1. **`stringCmpEntry` (`String.compare`, `String.decEq`, `String.decidableLT`)**:
    - Signature-only `StringCmpTyped` (no argument conditions).
@@ -20,25 +20,16 @@ and prepares the linker + operation components for `ByteArray.uget`:
      of `stringCmpAll n` and keeping `stringCompareDeps`/`stringDecisionDeps` intact in
      `art.linked`), then applies `stringCompare_operation` / `stringDecEq_operation` /
      `stringDecidableLT_operation` + `JointHelpers.retarget`.
-2. **Combined entry**:
-   - `all := ArrayRead.withFixed.union stringCmpEntry`
-     (`Fixed` + `Array.{size,usize,ugetBorrowed,uget}` + `String.{compare,decEq,decidableLT}`).
-3. **Ready-to-wire `ByteArray.uget` placement & operation (`byteArrayUgetInstalled`,
-   `byteArrayUgetOperates`, `byteArrayUgetEntryOfServed`)**:
-   - All linker (`NoCheckedByteArrayStep` + `LinkerStringRead.byteArrayRead_installs`) and
-     operation (`LinkerStringRead.byteArrayUget_trusted_operation` + `JointHelpers.retarget`)
-     proofs are complete.
-   - **Blocker on `Served.total` (shared spec/table contract)**:
-     `Spec.checkedValue (.object (.tagged 0 _)) .erased` returns `.ok .erased`, so
-     `Spec.Request.wellFormed` (`∃ env, bindParams [] q.params q.args = .ok env`) and
-     `q.typed h = true` (`Spec.argTypes .bits32 ``ByteArray.uget = some [.bytes, .any, .any]`)
-     admit `q.args = #[.object (.heap l), .scalar (.usize 0), .object (.tagged 0 _)]`
-     (whereas real `Spec.invoke` dispatches the normalized `.erased` value from `env`).
-     On that request, `PrimitiveTable.Leaf Gone` (`read | .erased => some {} | _ => none`)
-     returns `none`, causing `scalarPrimitives.meaning` to refuse and falsifying `Served.total`.
-     A 1-line root fix — either allowing `.tagged _ _` in `Leaf Gone.read`, adding `.erased`
-     to `Spec.argTypes`, or requiring `q.args` normalized in `Spec.Request.wellFormed` —
-     immediately closes `ByteArray.uget` via `byteArrayUgetEntryOfServed`.
+2. **`byteArrayUgetEntry` (`ByteArray.uget`)**:
+   - Signature-only `ByteArrayUgetTyped` (no argument conditions).
+   - `Served`: `byteArrayUgetServed` via `Leaf Gone` accepting both `.erased` and `.tagged`
+     proof arguments admitted by `Spec.checkedValue _ .erased`.
+   - `Installed`: `NoCheckedByteArrayStep` + `LinkerStringRead.byteArrayRead_installs`.
+   - `Operates`: `LinkerStringRead.byteArrayUget_trusted_operation` + `JointHelpers.retarget`.
+3. **Combined entry**:
+   - `all := (ArrayRead.withFixed.union stringCmpEntry ...).union byteArrayUgetEntry ...`
+     (`Fixed` + `Array.{size,usize,ugetBorrowed,uget}` + `String.{compare,decEq,decidableLT}`
+     + `ByteArray.uget`).
 
 ## Scope note on `.tagged`-size reads (`ByteArray.size`, `String.utf8ByteSize`, `String.length`)
 
@@ -48,12 +39,11 @@ under 32-bit `MemoryState`), 1-byte-per-element `ByteArray` and `String` objects
 `leafTable` returns `.leaf (.natural len)` rather than `.tagged`:
 - Declaring return type `.tagged` fails `Served.total` on unrestricted `MemRel true`
   (adding a length condition to `covers` is forbidden by `JointTable`).
-- Declaring return type `.tobject` requires an allocating `HelperStore.allocating` proof for
-  `String.utf8ByteSize` and `String.length` (which call `ResidentNumeric.makeNaturalName` to
-  allocate a 1-limb `Natural` when `len ≥ 2^31`), whereas `ResidentByteArray.sizeFunctionFor`
-  traps unmarked (`.unreachable`) on `len ≥ 0x80000000`.
-These three size helpers are therefore intentionally excluded here rather than weakening
-`covers`.
+- Declaring return type `.tobject` requires an allocating `HelperStore.allocating` proof over
+  `tableHostIn` for `String.utf8ByteSize` and `String.length` (handled in `JointStringSize.lean`),
+  whereas `ResidentByteArray.sizeFunctionFor` traps unmarked (`.unreachable`) on `len ≥ 0x80000000`.
+These three size helpers are therefore intentionally excluded from this non-allocating
+`tableHost` entry rather than weakening `covers`.
 -/
 
 set_option autoImplicit false
@@ -566,14 +556,14 @@ private theorem scalarBox_keeps_import {n : Name} (hNe : n ≠ `UInt32.decEq)
   exact hP out ok
 
 open private installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime in
-private theorem preStringCommon_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+theorem preStringCommon_keeps_import {n : Name} (hDecl : StringReadDecl n)
     {s : ResidentLinker.Step} (hMem : s ∈ ResidentLinker.commonSteps.toList)
     {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
     HasExtImport n out := by
   have hNeTag : n ≠ ResidentRuntime.getObjTagNatDeclaration := by
-    rcases hDecl with rfl | rfl | rfl <;> decide
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have hNeU32 : n ≠ `UInt32.decEq := by
-    rcases hDecl with rfl | rfl | rfl <;> decide
+    rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   simp only [ResidentLinker.commonSteps, List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -821,15 +811,15 @@ private theorem byteArraysTrustedAvailable_keeps_import {n : Name}
       all_goals exact hasExtImport_of_contains_filter hM (not_contains_of_filter_subset hNot)
     exact hP out hSel
 
-private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+theorem preStringFamily_keeps_import {n : Name} (hDecl : StringReadDecl n)
     {s : ResidentLinker.Step} (hPre : PreStringFamilyStep s)
     {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
     HasExtImport n out := by
-  have hNeU32 : n ≠ `UInt32.decEq := by rcases hDecl with rfl | rfl | rfl <;> decide
+  have hNeU32 : n ≠ `UInt32.decEq := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   rcases hPre with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · -- numericAvailable
     have hNot : ResidentNumeric.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNumeric.internalizeAvailable m false) := by
@@ -850,7 +840,7 @@ private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n
     exact hP out ok'
   · -- natArithmeticAvailable
     have hNot : ResidentNatArithmetic.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNatArithmetic.internalizeAvailable m false) := by
@@ -863,12 +853,12 @@ private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n
     exact hP out ok'
   · -- fixedWidthAvailable
     have hNot : ResidentFixedWidth.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     exact fixedWidthAvailable_keeps_import hNot h (transform_ok ok)
   · -- floatAvailable
     have hNot : ResidentFloat.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentFloat.internalizeAvailable m false) := by
@@ -882,16 +872,16 @@ private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n
     exact hP out ok'
   · -- arraysTrustedAvailable
     have hNot : ResidentArray.availableExternalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     exact arraysTrustedAvailable_keeps_import hNot h (transform_ok ok)
   · -- byteArraysTrustedAvailable
     have hNot : ResidentByteArray.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     exact byteArraysTrustedAvailable_keeps_import hNeU32 hNot h (transform_ok ok)
   · -- natModAvailable
-    have hNeMod : n ≠ ResidentNatMod.declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    have hNeMod : n ≠ ResidentNatMod.declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNatMod.internalizeAvailable m false) := by
@@ -904,8 +894,8 @@ private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n
             simp [Fir.Wasm.Import.declaration?, hKey, hNeMod])
     exact hP out ok'
   · -- natShiftAvailable
-    have hNeSr : n ≠ ResidentNatShift.declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
-    have hNeLog : n ≠ ResidentNatShift.log2Declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    have hNeSr : n ≠ ResidentNatShift.declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    have hNeLog : n ≠ ResidentNatShift.log2Declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentNatShift.internalizeAvailable m false) := by
@@ -918,7 +908,7 @@ private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n
             simp [Fir.Wasm.Import.declaration?, hKey, hNeSr, hNeLog])
     exact hP out ok'
   · -- platformAvailable
-    have hNePlat : n ≠ ResidentPlatform.declaration := by rcases hDecl with rfl | rfl | rfl <;> decide
+    have hNePlat : n ≠ ResidentPlatform.declaration := by rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentPlatform.internalizeAvailable m false) := by
@@ -932,7 +922,7 @@ private theorem preStringFamily_keeps_import {n : Name} (hDecl : StringCmpDecl n
     exact hP out ok'
   · -- usizeAvailable
     have hNot : ResidentUSize.externalDeclarations.contains n = false := by
-      rcases hDecl with rfl | rfl | rfl <;> decide +kernel
+      rcases hDecl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
     unfold applyStep at ok; dsimp only at ok
     have ok' := transform_ok ok
     have hP : Post (HasExtImport n) (ResidentUSize.internalizeAvailable m false) := by
@@ -967,21 +957,21 @@ private theorem stringCmpAll_invariants {n : Name} (hDecl : StringCmpDecl n) :
   stringReadHelpers_invariants (stringCmp_to_stringRead hDecl) f
     (stringCmpAll_sub_stringReadHelpers hDecl f hf)
 
-private theorem mem_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {xs : Array α} {a b : α}
+theorem mem_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {xs : Array α} {a b : α}
     (h : a ∈ xs) : a ∈ Fir.Wasm.addUnique xs b := by
   unfold Fir.Wasm.addUnique
   split
   · exact h
   · exact Array.mem_push_of_mem b h
 
-private theorem mem_addUnique_self {α : Type} [BEq α] [LawfulBEq α] (xs : Array α) (b : α) :
+theorem mem_addUnique_self {α : Type} [BEq α] [LawfulBEq α] (xs : Array α) (b : α) :
     b ∈ Fir.Wasm.addUnique xs b := by
   unfold Fir.Wasm.addUnique
   split
   · next hC => exact Array.mem_of_contains_eq_true hC
   · exact Array.mem_push_self
 
-private theorem mem_if_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {c : Bool} {xs : Array α} {a b : α}
+theorem mem_if_addUnique_left {α : Type} [BEq α] [LawfulBEq α] {c : Bool} {xs : Array α} {a b : α}
     (h : a ∈ xs) : a ∈ (if c then Fir.Wasm.addUnique xs b else xs) := by
   split <;> [exact mem_addUnique_left h; exact h]
 
@@ -1179,7 +1169,7 @@ private theorem installPanic_keeps_import {n : Name} (hNe : n ≠ ResidentPanicR
 
 open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport in
 /-- `installFunctions` preserves external imports. -/
-private theorem installFunctions_keeps_import {n : Name} (hNe : n ≠ ResidentPanicReport.panicFunction.name)
+theorem installFunctions_keeps_import {n : Name} (hNe : n ≠ ResidentPanicReport.panicFunction.name)
     {cfg : ResidentPanicReport.Config} {m p : FwModule} {d : ResidentPanicReport.Descriptor}
     (h : HasExtImport n m) (ok : ResidentPanicReport.installFunctions cfg m = .ok (p, d)) :
     HasExtImport n p := by
@@ -1222,7 +1212,7 @@ private theorem route_preserves_imports {m out : FwModule} {exports : Array Name
   exact hList exports.toList m out ok
 
 /-- `Linker.Front` preserves external imports. -/
-private theorem front_keeps_import {n : Name} {policy : ResidentLinker.Policy} {p s : FwModule}
+theorem front_keeps_import {n : Name} {policy : ResidentLinker.Policy} {p s : FwModule}
     (h : HasExtImport n p) (front : Linker.Front policy p s) : HasExtImport n s := by
   obtain ⟨routed, hRoute, hTails, _⟩ := front
   have hR : routed.imports = p.imports := by
@@ -1252,14 +1242,14 @@ private theorem front_keeps_import {n : Name} {policy : ResidentLinker.Policy} {
 def PreStringStep (s : ResidentLinker.Step) : Prop :=
   s ∈ ResidentLinker.commonSteps.toList ∨ PreStringFamilyStep s
 
-private theorem preStringStep_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+theorem preStringStep_keeps_import {n : Name} (hDecl : StringReadDecl n)
     {s : ResidentLinker.Step} (hPre : PreStringStep s)
     {m out : FwModule} (h : HasExtImport n m) (ok : applyStep false s m = .ok out) :
     HasExtImport n out :=
   hPre.elim (fun hC => preStringCommon_keeps_import hDecl hC h ok)
     (fun hF => preStringFamily_keeps_import hDecl hF h ok)
 
-private theorem plan_probed_helper_local {xs : Array ResidentLinker.Step}
+theorem plan_probed_helper_local {xs : Array ResidentLinker.Step}
     {m out p : FwModule} {plan : RewritePlan}
     (r : PlanResult xs m out p plan)
     (light : ∀ s ∈ xs, isTailCallStep s = false)
@@ -1295,7 +1285,7 @@ private theorem plan_probed_helper_local {xs : Array ResidentLinker.Step}
     rw [Array.getElem_extract]
     congr 1; omega
 
-private theorem plan_rooted_of_probe_local {xs : Array ResidentLinker.Step}
+theorem plan_rooted_of_probe_local {xs : Array ResidentLinker.Step}
     {m out p : FwModule} {plan : RewritePlan}
     (r : PlanResult xs m out p plan)
     (light : ∀ s ∈ xs, isTailCallStep s = false)
@@ -1311,7 +1301,7 @@ private theorem plan_rooted_of_probe_local {xs : Array ResidentLinker.Step}
     exact hCalls.imp (fun nm ⟨hH, hIn⟩ => plan_probed_helper_local r light hH hIn) _
 
 /-- `PlanResult` preserves `Rooted` helpers already in `m`. -/
-private theorem plan_keeps_rooted {xs : Array ResidentLinker.Step}
+theorem plan_keeps_rooted {xs : Array ResidentLinker.Step}
     {m out p : FwModule} {plan : RewritePlan}
     (r : PlanResult xs m out p plan)
     (light : ∀ s ∈ xs, isTailCallStep s = false)
@@ -1346,7 +1336,7 @@ private theorem steps_stringCmp_progress {n : Name} (hDecl : StringCmpDecl n)
     have lightRest : ∀ t ∈ xs, isTailCallStep t = false := fun t ht => light t (List.mem_cons_of_mem s ht)
     obtain ⟨ihKeep, ihInst⟩ := ih lightRest rest
     refine ⟨fun hAll hM => ihKeep (fun t ht => hAll t (List.mem_cons_of_mem s ht))
-        (preStringStep_keeps_import hDecl (hAll s (by simp)) hM first), ?_⟩
+        (preStringStep_keeps_import (stringCmp_to_stringRead hDecl) (hAll s (by simp)) hM first), ?_⟩
     intro pre post hEq hPre hM
     cases pre with
     | nil =>
@@ -1359,15 +1349,27 @@ private theorem steps_stringCmp_progress {n : Name} (hDecl : StringCmpDecl n)
     | cons p0 pre' =>
       simp only [List.cons_append, List.cons.injEq] at hEq
       obtain ⟨rfl, rfl⟩ := hEq
-      have hA := preStringStep_keeps_import hDecl (hPre s (by simp)) hM first
+      have hA := preStringStep_keeps_import (stringCmp_to_stringRead hDecl) (hPre s (by simp)) hM first
       exact ihInst pre' post rfl (fun t ht => hPre t (List.mem_cons_of_mem s ht)) hA
 
-private theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringCmpDecl n)
+theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringReadDecl n)
     {xs : Array ResidentLinker.Step} {m out : FwModule}
-    (light : ∀ s ∈ xs, isTailCallStep s = false)
+    (_light : ∀ s ∈ xs, isTailCallStep s = false)
     (hPre : ∀ s ∈ xs, PreStringStep s)
     (hImp : HasExtImport n m)
     (ok : applyPersistentPlan xs m = .ok out) : HasExtImport n out := by
+  have hSteps : ∀ (steps : List ResidentLinker.Step) {a b : FwModule},
+      (∀ s ∈ steps, PreStringStep s) → HasExtImport n a →
+      applySteps false steps a = .ok b → HasExtImport n b := by
+    intro steps
+    induction steps with
+    | nil => intro a b _ h ok; rw [applySteps] at ok; cases ok; exact h
+    | cons s tl ih =>
+      intro a b hP h ok
+      rw [applySteps] at ok
+      obtain ⟨mid, h1, h2⟩ := bind_ok ok
+      exact ih (fun t ht => hP t (List.mem_cons_of_mem s ht))
+        (preStringStep_keeps_import hDecl (hP s (by simp)) h h1) h2
   unfold applyPersistentPlan at ok
   split at ok
   · cases ok; exact hImp
@@ -1375,9 +1377,8 @@ private theorem applyPersistentPlan_keeps_import {n : Name} (hDecl : StringCmpDe
     · simp [throw, Except.bind, bind] at ok
     · dsimp only at ok
       obtain ⟨planned, okSteps, ok⟩ := bind_ok ok
-      have hPlanned := (steps_stringCmp_progress hDecl xs.toList
-        (fun s hs => light s (by simpa using hs)) okSteps).1
-        (fun s hs => hPre s (by simpa using hs)) hImp
+      have hPlanned := hSteps xs.toList (fun s hs => hPre s (by simpa using hs))
+        (a := probeModule m) hImp okSteps
       refine (show Post (HasExtImport n) _ from ?_) out ok
       post
       exact hasExtImport_of_runtime_filter hPlanned _
@@ -1471,7 +1472,7 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
           obtain ⟨rfl, hXs⟩ := hTailEq
           have hPrePend : ∀ t ∈ pending, PreStringStep t := fun t ht =>
             hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
-          have hImpA := applyPersistentPlan_keeps_import hDecl light hPrePend hImp first
+          have hImpA := applyPersistentPlan_keeps_import (stringCmp_to_stringRead hDecl) light hPrePend hImp first
           have hImpTail : HasExtImport n (helperTailCalls k a) := hImpA
           exact ihInst pre2' post (by simpa using hXs)
             (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem s ht))) hImpTail
@@ -1503,8 +1504,8 @@ private theorem planned_stringCmp_rooted {n : Name} (hDecl : StringCmpDecl n) (k
           obtain ⟨rfl, hXs⟩ := hTailEq
           have hPrePend : ∀ t ∈ pending, PreStringStep t := fun t ht =>
             hPre t (List.mem_append_left _ (Array.mem_toList_iff.mpr ht))
-          have hImpA := applyPersistentPlan_keeps_import hDecl light hPrePend hImp first
-          have hImpB := preStringCommon_keeps_import hDecl (by simp [ResidentLinker.commonSteps]) hImpA second
+          have hImpA := applyPersistentPlan_keeps_import (stringCmp_to_stringRead hDecl) light hPrePend hImp first
+          have hImpB := preStringCommon_keeps_import (stringCmp_to_stringRead hDecl) (by simp [ResidentLinker.commonSteps]) hImpA second
           exact ihInst pre2' post (by simpa using hXs)
             (fun t ht => hPre t (List.mem_append_right _ (List.mem_cons_of_mem .cacheSets ht))) hImpB
     · rename_i notMat
@@ -1682,40 +1683,7 @@ noncomputable def stringCmpEntry : HelperEntry tablePrimitives tableHost where
       retarget (scalarTarget_agrees_canonicalLive (stringCmp_not_arrayRead hDecl) hIo) hRaw
     exact op site.bytes rfl site.resolved row orig at_ key same adapt func site.frontier store.scalar
 
-/-- **Combined joint-table entry** uniting `Fixed.entry` (fixed-width arithmetic/bitops),
-`ArrayRead.entry` (`Array.{size, usize, ugetBorrowed, uget}`), and `stringCmpEntry`
-(`String.{compare, decEq, decidableLT}`) — all with zero argument conditions in `covers`. -/
-noncomputable def all : HelperEntry tablePrimitives tableHost :=
-  ArrayRead.withFixed.union stringCmpEntry (by
-    intro t hLeft hRight
-    obtain ⟨n, rfl, hStr⟩ := hRight
-    change Fixed.entry.owns (.declaration n) ∨ ArrayRead.entry.owns (.declaration n) at hLeft
-    rcases hLeft with hFix | hArr
-    · change ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
-        FirTalos.Binary.ExternalWords.SupportedWidth k at hFix
-      obtain ⟨_, hEq, hSupp⟩ := hFix
-      cases hEq
-      have hMem := Array.contains_iff_mem.mp hSupp.1
-      have hDisj : FirTalos.Binary.LinkerFixedWidth.allPureFixedWidthDecls.all
-          (fun k => k != ``String.compare && k != ``String.decEq && k != ``String.decidableLT) = true := by
-        decide +kernel
-      have hRes := Array.all_eq_true_iff_forall_mem.mp hDisj n hMem
-      rcases hStr with rfl | rfl | rfl <;> simp at hRes
-    · change (((∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.size) ∨
-        (∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.usize)) ∨
-        (∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.ugetBorrowed)) ∨
-        CallTarget.declaration n = CallTarget.declaration `Array.uget at hArr
-      rcases hArr with ((⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩) | ⟨_, eq, rfl⟩) | eq
-      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
-      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
-      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
-      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide))
-
-/-! ## Section 5: Ready-to-wire `ByteArray.uget` placement & operation components
-
-See module docstring for the 1-line shared-contract blocker (`Leaf Gone` vs `.erased`
-normalization in `Spec.Request.wellFormed`) preventing unconditional `Served.total` today.
-All linker installation and Wasm operation proofs for `ByteArray.uget` are proved below. -/
+/-! ## Section 5: Complete `ByteArray.uget` entry and combined `all` entry -/
 
 def ByteArrayUgetOwn (n : Name) : Prop := n = ``ByteArray.uget
 
@@ -1820,8 +1788,7 @@ theorem byteArrayUgetOperates :
         hOrd.1 hOrd.2)
   exact op site.bytes rfl site.resolved row orig at_ key same adapt func site.frontier store.scalar
 
-/-- Complete `HelperEntry` constructor for `ByteArray.uget`, parameterized only by the
-shared-contract `Served` proof once `.erased` normalization / `Leaf Gone` is fixed. -/
+/-- Complete `HelperEntry` constructor for `ByteArray.uget`, parameterized by `Served`. -/
 noncomputable def byteArrayUgetEntryOfServed
     (served : Served tablePrimitives tableHost ByteArrayUgetTyped) :
     HelperEntry tablePrimitives tableHost where
@@ -1851,5 +1818,236 @@ noncomputable def byteArrayUgetEntryOfServed
     related := by rintro _ _ _ _ _ _ _ _ _ _ _ prog ⟨_, eq, t⟩; cases eq; exact served.related prog t }
   installed := byteArrayUgetInstalled
   operates := byteArrayUgetOperates
+
+private theorem checkedValue_usize {v w : Spec.Value .bits32}
+    (h : Spec.checkedValue v (.scalar .usize) = .ok w) :
+    ∃ i : BitVec 32, v = .scalar (.usize i) := by
+  unfold Spec.checkedValue at h
+  simp only [show (ImpureType.scalar .usize == .erased || ImpureType.scalar .usize == .void) = false by decide,
+    Bool.false_eq_true, ↓reduceIte, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure] at h
+  cases hM : v.matchesType (.scalar .usize)
+  · simp [hM] at h
+  · cases v with
+    | scalar sv =>
+      cases sv with
+      | usize i => exact ⟨i, rfl⟩
+      | uint8 _ | uint16 _ | uint32 _ | uint64 _ | float32 _ | float _ => cases hM
+    | object ref => cases ref <;> cases hM
+    | erased => cases hM
+
+private theorem checkedValue_erased {v w : Spec.Value .bits32}
+    (h : Spec.checkedValue v .erased = .ok w) :
+    v = .erased ∨ ∃ k hB, v = .object (.tagged k hB) := by
+  unfold Spec.checkedValue at h
+  simp only [show (ImpureType.erased == .erased || ImpureType.erased == .void) = true by decide,
+    ↓reduceIte, Spec.ensure, Bind.bind, Except.bind, pure, Except.pure] at h
+  cases hM : (v.loc?.isNone && v.matchesType .tobject)
+  · simp [hM] at h
+  · cases v with
+    | erased => exact .inl rfl
+    | object ov =>
+      cases ov with
+      | tagged k hB => exact .inr ⟨k, hB, rfl⟩
+      | heap l => cases hM
+    | scalar _ => cases hM
+
+/-- Unconditional `tablePrimitives` / `scalarPrimitives` meaning for `ByteArray.uget` on
+every well-formed typed request (accepting both `.erased` and `.tagged` proof arguments
+via `Leaf Gone`). -/
+theorem byteArrayUget_answers {m : Spec.Module} {entry : Name} (prog : ProgramFacts m entry)
+    {q : Spec.Request .bits32} {h : Spec.Heap .bits32}
+    (t : ByteArrayUgetTyped m q.name) (wf : q.wellFormed m) (typed : q.typed h = true)
+    (live : LiveArgs h q.args) :
+    ∃ (b : UInt8), ∀ w,
+      tablePrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none ∧
+      scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 b)) h w none := by
+  obtain ⟨hName, d, attr, p0, p1, p2, found, ext, _, ps, hB0, hT1, hT2, hRet⟩ := t
+  obtain ⟨_, d', found', ext', params, result, io, mode, env, bound⟩ := wf
+  cases Option.some.inj (found.symm.trans found')
+  have hPriv : q.publicIO = false := by
+    rw [← io]; exact prog.priv q.name d found attr ext
+  have hMode : q.resultMode = .owned := by
+    have hM := (Spec.checkModule_sound (accepted_start prog.accepted).1).mode found
+    rw [← mode, hM, hName]; rfl
+  have hRes : q.result = .scalar .uint8 := Option.some.inj (result.symm.trans hRet)
+  have hPs : q.params = #[p0, p1, p2] := params.trans ps
+  obtain ⟨hSzEq, hEach⟩ := Spec.RC.bindParams_typed bound
+  rw [hPs] at hSzEq hEach
+  have hSz : q.args.size = 3 := by simpa using hSzEq.symm
+  obtain ⟨v0, v1, v2, hArgs⟩ : ∃ v0 v1 v2, q.args = #[v0, v1, v2] := by
+    cases hL : q.args.toList with
+    | nil => simp [Array.size_eq_length_toList, hL] at hSz
+    | cons a l1 =>
+      cases l1 with
+      | nil => simp [Array.size_eq_length_toList, hL] at hSz
+      | cons b l2 =>
+        cases l2 with
+        | nil => simp [Array.size_eq_length_toList, hL] at hSz
+        | cons c l3 =>
+          cases l3 with
+          | nil => exact ⟨a, b, c, Array.toList_inj.mp (by simpa using hL)⟩
+          | cons _ _ => simp [Array.size_eq_length_toList, hL] at hSz
+  rw [hArgs] at hEach
+  obtain ⟨t1, w1, hTy1, hChk1⟩ := hEach (p1, v1) (by simp)
+  cases Option.some.inj (hT1.symm.trans hTy1)
+  obtain ⟨i, rfl⟩ := checkedValue_usize hChk1
+  obtain ⟨t2, w2, hTy2, hChk2⟩ := hEach (p2, v2) (by simp)
+  cases Option.some.inj (hT2.symm.trans hTy2)
+  have hV2 := checkedValue_erased hChk2
+  unfold Spec.Request.typed at typed
+  rw [hName, hPriv, hArgs] at typed
+  simp only [Bool.false_or, Bool.and_eq_true, Spec.argTypes, Spec.provedIndex, beq_self_eq_true,
+    Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_or] at typed
+  obtain ⟨⟨_, hAll⟩, hRange⟩ := typed
+  have hAdm0 : Spec.ArgType.admits h v0 .bytes = true := by
+    change ([Spec.ArgType.bytes, .any, .any].zip [v0, .scalar (.usize i), v2]).all
+      (fun (t, v) => t.admits h v) = true at hAll
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hAll
+    exact hAll.1
+  obtain ⟨l, c, b, rfl, hCell, hObj⟩ :
+      ∃ l c b, v0 = .object (.heap l) ∧ h[l]? = some c ∧ c.object = .byteArray b := by
+    cases v0 with
+    | object ov =>
+      cases ov with
+      | heap l =>
+        simp only [Spec.ArgType.admits, Spec.ArgType.admits.kind] at hAdm0
+        cases hC : h[l]? with
+        | none => rw [hC] at hAdm0; cases hAdm0
+        | some c =>
+          rw [hC] at hAdm0; dsimp only at hAdm0
+          cases hO : c.object with
+          | byteArray b => exact ⟨l, c, b, rfl, hC, hO⟩
+          | _ => rw [hO] at hAdm0; cases hAdm0
+      | tagged _ _ => cases hAdm0
+    | scalar _ | erased => cases hAdm0
+  have hLiveL : Spec.LiveAt h l :=
+    live l (.root (v := .object (.heap l)) (by rw [hArgs]; simp) rfl)
+  obtain ⟨c', hCell', hCLive⟩ := hLiveL
+  rw [hCell] at hCell'; cases hCell'
+  cases c with
+  | mk obj rc pers frz liveFlag =>
+    simp only at hObj hCLive
+    subst hObj; subst hCLive
+    change Spec.inRange h [.object (.heap l), .scalar (.usize i), v2] = true at hRange
+    simp only [Spec.inRange, Spec.lengthOf, Spec.indexOf, hCell, decide_eq_true_eq] at hRange
+    have hIf : (if h : i.toNat < b.size then some (b.get i.toNat h) else none) =
+        some (b.get i.toNat hRange) := by
+      split
+      · rfl
+      · contradiction
+    have hCore : ∃ c2, allLent q.params q.args = true ∧
+        contents h q.args = some [.leaf (.byteArray b), .scalar (.usize i), c2] ∧
+        (leafTable q.name).bind (fun f => f [.leaf (.byteArray b), .scalar (.usize i), c2]) =
+          some (.scalar (.uint8 (b.get i.toNat hRange))) := by
+      rcases hV2 with hE | ⟨k, hB, hE⟩
+      · have hv2 : v2 = .erased := hE
+        subst hv2
+        refine ⟨.erased, by simp [allLent, hPs, hArgs, hB0, Spec.Value.loc?],
+          by simp [contents, hArgs, content, hCell, isLeaf], ?_⟩
+        rw [hName]
+        change fn3? (fun (b : ByteArray) (i : BitVec 32) (_ : Gone) =>
+          if h : i.toNat < b.size then some (b.get i.toNat h) else none)
+          [.leaf (.byteArray b), .scalar (.usize i), .erased] =
+          some (.scalar (.uint8 (b.get i.toNat hRange)))
+        simp only [fn3?, Leaf.read, Leaf.give, Bind.bind, Option.bind, pure]
+        rw [hIf]
+      · have hv2 : v2 = .object (.tagged k hB) := hE
+        subst hv2
+        refine ⟨.tagged k hB, by simp [allLent, hPs, hArgs, hB0, Spec.Value.loc?],
+          by simp [contents, hArgs, content, hCell, isLeaf], ?_⟩
+        rw [hName]
+        change fn3? (fun (b : ByteArray) (i : BitVec 32) (_ : Gone) =>
+          if h : i.toNat < b.size then some (b.get i.toNat h) else none)
+          [.leaf (.byteArray b), .scalar (.usize i), .tagged k hB] =
+          some (.scalar (.uint8 (b.get i.toNat hRange)))
+        simp only [fn3?, Leaf.read, Leaf.give, Bind.bind, Option.bind, pure]
+        rw [hIf]
+    obtain ⟨c2, hLent, hCont, hTab⟩ := hCore
+    refine ⟨b.get i.toNat hRange, fun w => ?_⟩
+    have hS : scalarPrimitives.meaning q h w = .ok (.scalar (.uint8 (b.get i.toNat hRange))) h w none := by
+      change leafMeaning (fun args => do (← leafTable q.name) args) q h w = _
+      unfold leafMeaning
+      simp [hLent, hMode, hCont, hTab, answerable, build, hRes, Spec.Value.matchesType,
+        Spec.ScalarValue.type]
+      rfl
+    exact ⟨by rw [meaning_eq_scalar (by rw [hName]; rfl)]; exact hS, hS⟩
+
+/-- Complete unconditional `Served` proof for `ByteArray.uget`. -/
+theorem byteArrayUgetServed : Served tablePrimitives tableHost ByteArrayUgetTyped where
+  total w prog t wf typed live _ :=
+    let ⟨_, eq⟩ := byteArrayUget_answers prog t wf typed live
+    ⟨_, _, (eq w).1⟩
+  related {m entry tables q h h' s am args w v} prog t wf typed live mem vals ok := by
+    obtain ⟨b, eq⟩ := byteArrayUget_answers prog t wf typed live
+    rw [(eq w).1] at ok
+    cases ok
+    refine .inr ⟨lane (.uint8 b), s, am, ?_, Nat.le_refl _, .refl _, mem, lane_rel (.uint8 b),
+      Nat.le_refl _, Nat.le_add_right _ _⟩
+    have hIo : (m.metaOf q.name).publicIO = false := by
+      obtain ⟨_, d, attr, _, _, _, found, ext, _⟩ := t
+      exact prog.priv q.name d found attr ext
+    rw [host_eq_scalar (by rw [t.1]; rfl) hIo]
+    exact scalar_target prog.priv wf live mem.heap vals (eq w).2
+
+/-- **Complete `HelperEntry` for `ByteArray.uget`** with zero argument conditions in `covers`. -/
+noncomputable def byteArrayUgetEntry : HelperEntry tablePrimitives tableHost :=
+  byteArrayUgetEntryOfServed byteArrayUgetServed
+
+/-- **Combined joint-table entry** uniting `Fixed.entry` (fixed-width arithmetic/bitops),
+`ArrayRead.entry` (`Array.{size, usize, ugetBorrowed, uget}`), `stringCmpEntry`
+(`String.{compare, decEq, decidableLT}`), and `byteArrayUgetEntry` (`ByteArray.uget`) —
+all with zero argument conditions in `covers`. -/
+noncomputable def all : HelperEntry tablePrimitives tableHost :=
+  (ArrayRead.withFixed.union stringCmpEntry (by
+    intro t hLeft hRight
+    obtain ⟨n, rfl, hStr⟩ := hRight
+    change Fixed.entry.owns (.declaration n) ∨ ArrayRead.entry.owns (.declaration n) at hLeft
+    rcases hLeft with hFix | hArr
+    · change ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
+        FirTalos.Binary.ExternalWords.SupportedWidth k at hFix
+      obtain ⟨_, hEq, hSupp⟩ := hFix
+      cases hEq
+      have hMem := Array.contains_iff_mem.mp hSupp.1
+      have hDisj : FirTalos.Binary.LinkerFixedWidth.allPureFixedWidthDecls.all
+          (fun k => k != ``String.compare && k != ``String.decEq && k != ``String.decidableLT) = true := by
+        decide +kernel
+      have hRes := Array.all_eq_true_iff_forall_mem.mp hDisj n hMem
+      rcases hStr with rfl | rfl | rfl <;> simp at hRes
+    · change (((∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.size) ∨
+        (∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.usize)) ∨
+        (∃ k, CallTarget.declaration n = CallTarget.declaration k ∧ k = `Array.ugetBorrowed)) ∨
+        CallTarget.declaration n = CallTarget.declaration `Array.uget at hArr
+      rcases hArr with ((⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩) | ⟨_, eq, rfl⟩) | eq
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide)
+      · cases eq; rcases hStr with h | h | h <;> exact absurd h (by decide))).union
+  byteArrayUgetEntry (by
+    intro t hLeft hRight
+    obtain ⟨n, rfl, hBA⟩ := hRight
+    change n = ``ByteArray.uget at hBA
+    subst hBA
+    change (Fixed.entry.owns (.declaration ``ByteArray.uget) ∨
+        ArrayRead.entry.owns (.declaration ``ByteArray.uget)) ∨
+      stringCmpEntry.owns (.declaration ``ByteArray.uget) at hLeft
+    rcases hLeft with (hFix | hArr) | hStr
+    · change ∃ k, CallTarget.declaration ``ByteArray.uget = CallTarget.declaration k ∧
+        FirTalos.Binary.ExternalWords.SupportedWidth k at hFix
+      obtain ⟨_, hEq, hSupp⟩ := hFix
+      cases hEq
+      have hMem := Array.contains_iff_mem.mp hSupp.1
+      have hDisj : FirTalos.Binary.LinkerFixedWidth.allPureFixedWidthDecls.all
+          (fun k => k != ``ByteArray.uget) = true := by decide +kernel
+      have hRes := Array.all_eq_true_iff_forall_mem.mp hDisj ``ByteArray.uget hMem
+      simp at hRes
+    · change (((∃ k, CallTarget.declaration ``ByteArray.uget = CallTarget.declaration k ∧ k = `Array.size) ∨
+        (∃ k, CallTarget.declaration ``ByteArray.uget = CallTarget.declaration k ∧ k = `Array.usize)) ∨
+        (∃ k, CallTarget.declaration ``ByteArray.uget = CallTarget.declaration k ∧ k = `Array.ugetBorrowed)) ∨
+        CallTarget.declaration ``ByteArray.uget = CallTarget.declaration `Array.uget at hArr
+      rcases hArr with ((⟨_, eq, rfl⟩ | ⟨_, eq, rfl⟩) | ⟨_, eq, rfl⟩) | eq <;>
+        exact absurd (CallTarget.declaration.inj eq) (by decide)
+    · obtain ⟨_, eq, hS⟩ := hStr
+      cases eq
+      rcases hS with h | h | h <;> exact absurd h (by decide))
 
 end FirTalos.Linking.Joint.StringRead
