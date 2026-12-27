@@ -89,3 +89,10 @@ does for an object capture. The scalar control leaves the count at 1.
 The test compares the entire linear memory in 31 cases. It includes a
 second consecutive erased-only match, misses, zero, immediates, persistent
 objects and the boundary of the sticky refcount range.
+
+In the [match proof](../integration/talos/FirTalos/Binary/ClosureMatchStep.lean),
+a justified shared hit supplies the capture sequence and its ownership facts.
+`shared_begin` accounts for the change in transfer order. The proof of
+`ClosureEntry.pair` uses that result, the installed checked increment and
+`closureRetain_fold` for the whole sequence. There is no extra premise
+requiring an erased word to be zero.

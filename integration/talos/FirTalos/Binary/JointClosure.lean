@@ -9,15 +9,16 @@ The match and the projections of a closure share state. The lowering puts all
 projections directly behind the match. So an ordinary helper runs only when no
 application is in progress, and it has to keep nothing else.
 
-* `HelperStore.idle`, `Operation.ofIdle`: ordinary entries need no proof about closures.
-* `ClosureEntry`: what the closure operations have to prove.
-* `closureInstalled`, `closureMake_free`, `closureMake_falls`: the linker side, proved.
-* `hostedStoreRel_application`, `PersistentActive`: the store side, for persistent closures.
+`HelperStore.idle` and `Operation.ofIdle` let ordinary helpers assume that
+the application is idle. `ClosureEntry` gives the obligations for the two
+operations that change the application. `closurePairCells` locates their
+globals even with cached constants.
 
-* `ClosureJointPlacement.closurePairCells`: `cells` for modules with cached constants, proved.
-* `ClosureJointProjection.closurePair_projection_operation`: non-releasing projection operation across `HelperStore` and both modes, proved.
-
-Not proved yet: the joint match operation and exclusive closure release.
+`ClosureEntry.pair` in `ClosureEntry.lean` supplies the two operations for
+both execution modes. It uses `closurePair_take_operation` for misses and
+persistent, exclusive and shared hits. It uses `closurePair_project_operation`
+through the last projection, including recycling an exclusive closure.
+The whole-program composition in `JointContract.lean` remains open.
 -/
 
 set_option autoImplicit false

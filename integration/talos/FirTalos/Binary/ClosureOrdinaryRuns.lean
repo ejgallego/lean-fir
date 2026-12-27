@@ -1,6 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.Binary.HostedClosureMatches
-import FirTalos.Binary.ClosureExclusiveBody
+import FirTalos.Binary.ClosureOrdinaryBody
 import FirTalos.Binary.ClosureSharedBody
 import FirTalos.Binary.ClosureRecycleCall
 import FirTalos.Binary.LinkerClosureRead

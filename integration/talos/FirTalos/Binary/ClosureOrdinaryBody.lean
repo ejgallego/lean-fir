@@ -65,7 +65,7 @@ private theorem wp_closureRelease_then
     simpa [Wasm.Locals.get] using obj
   have releaseState : s7 = { b with mem := releaseHeaderMemory b.mem bits } := by
     simp [s7, s6, s5, s4, s3, s2, s1, ResidentMemoryRel.write32Store,
-      releaseHeaderMemory, UInt32.zero_add]
+      releaseHeaderMemory]
   have tail' : Wasm.wp n
       ([.localGet 0, .extendUI32, .wrapI64, .call idx] ++ rest) Q s7
         ({ l with values := [] }) {} := by
@@ -81,22 +81,22 @@ private theorem wp_closureRelease_then
   · simp [headerBytes, headerKindOffset] at inside ⊢
     omega
   · refine wp_closureReleaseStore rfl obj' ?_ ?_
-    · simp [headerBytes, headerFlagsOffset, ResidentMemoryRel.write32Store_pages] at inside ⊢
+    · simp [headerBytes, headerFlagsOffset] at inside ⊢
       omega
     · refine wp_closureReleaseStore rfl obj' ?_ ?_
-      · simp [headerBytes, headerRefCountOffset, ResidentMemoryRel.write32Store_pages] at inside ⊢
+      · simp [headerBytes, headerRefCountOffset] at inside ⊢
         omega
       · refine wp_closureReleaseStore rfl obj' ?_ ?_
-        · simp [headerBytes, headerAux0Offset, ResidentMemoryRel.write32Store_pages] at inside ⊢
+        · simp [headerBytes, headerAux0Offset] at inside ⊢
           omega
         · refine wp_closureReleaseStore rfl obj' ?_ ?_
-          · simp [headerBytes, headerAux1Offset, ResidentMemoryRel.write32Store_pages] at inside ⊢
+          · simp [headerBytes, headerAux1Offset] at inside ⊢
             omega
           · refine wp_closureReleaseStore rfl obj' ?_ ?_
-            · simp [headerBytes, headerAux2Offset, ResidentMemoryRel.write32Store_pages] at inside ⊢
+            · simp [headerBytes, headerAux2Offset] at inside ⊢
               omega
             · refine wp_closureReleaseStore rfl obj' ?_ ?_
-              · simp [headerBytes, headerAux3Offset, ResidentMemoryRel.write32Store_pages] at inside ⊢
+              · simp [headerBytes, headerAux3Offset] at inside ⊢
                 omega
               · simpa [s1, s2, s3, s4, s5, s6, s7] using tail'
 
@@ -296,7 +296,7 @@ theorem wp_closureDescriptorBody_ordinary
                                   Wasm.wp_const_cons, Wasm.wp_load32_cons, hBnd1, ite_false,
                                   hFlRead', Wasm.wp_and_cons]
                                 rw [UInt32.and_comm]
-                                simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons,
+                                simp only [Wasm.wp_eq_cons,
                                   hFlNotPers, ite_false]
                                 apply Wasm.wp_iff_cons rfl
                                 rw [ite_eq_right (by decide)]
@@ -307,9 +307,7 @@ theorem wp_closureDescriptorBody_ordinary
                                 simp only [List.map_append, List.map_cons, List.map_nil,
                                   equalsConst, offset, headerRefCountOffset, rewrite.ifElse,
                                   rewriter_noncall_fixed rewrite,
-                                  FirTalos.Binary.HelperStays.CallsOne, hRecycleFixed',
-                                  FirTalos.instructions, FirTalos.instruction, hObj,
-                                  Bind.bind, Except.bind, pure, Except.pure] at hOrdProg
+                                  FirTalos.Binary.HelperStays.CallsOne] at hOrdProg
                                 obtain ⟨preProg, tailProg, hPreProg, hTailProg, hOrdEq⟩ :=
                                   instructions_append_eq
                                     (xs := [.localGet objectParam,
@@ -321,30 +319,18 @@ theorem wp_closureDescriptorBody_ordinary
                                 obtain ⟨zeroProg, positiveProg, hZeroProg, hPositiveProg, hIfEq⟩ :=
                                   instructions_ifElse_eq hTailProg
                                 simp only [FirTalos.instructions, FirTalos.instruction,
-                                  hObj, hRefLocal, offset, headerRefCountOffset,
+                                  hObj, hRefLocal, headerRefCountOffset,
                                   Bind.bind, Except.bind, pure, Except.pure] at hPreProg
                                 have hPreEq := Except.ok.inj hPreProg
-                                have hRefRead : b.mem.read32
-                                    (a + UInt32.ofNat (4 * 2)) = hdr.refCount := by
-                                  simpa [headerRefCountOffset] using
-                                    (show b.mem.read32
-                                      (a + UInt32.ofNat headerRefCountOffset) = hdr.refCount by
-                                      rw [hm.refCount])
-                                have hRefBound : ¬ (a.toNat + (UInt32.ofNat (4 * 2)).toNat + 4 >
-                                    b.mem.pages * 65536) := hBoundWord 2 (by decide)
                                 have hLoadOK : ¬ b.mem.pages * 65536 < a.toNat + 8 + 4 := by
                                   have hHead := hw.bound
                                   unfold headerBytes wasmPageBytes at hHead
                                   omega
                                 have hRefRead' : b.mem.read32 (a + 8) = hdr.refCount := by
-                                  simpa [headerRefCountOffset] using hRefRead
+                                  simpa [headerRefCountOffset] using hm.refCount
                                 have hLocCount (l : List Value) :
                                     (⟨[.i32 a], [.i32 hdr.refCount], l⟩ : Locals).get 1 =
                                       some (.i32 hdr.refCount) := rfl
-                                have hSetRef :
-                                    (⟨[.i32 a], [.i32 0], [.i32 hdr.refCount]⟩ : Locals).set? 1
-                                        (.i32 hdr.refCount) =
-                                      some ⟨[.i32 a], [.i32 hdr.refCount], [.i32 hdr.refCount]⟩ := rfl
                                 obtain ⟨positivePreProg, innerProg, hPositivePreProg,
                                   hInnerProg, hPositiveEq⟩ :=
                                   instructions_append_eq
@@ -373,7 +359,7 @@ theorem wp_closureDescriptorBody_ordinary
                                         .ok sharedProg := by
                                   simp only [closureSharedBodySource, closureSharedTailSource,
                                     closureSharedClearSource,
-                                    List.map_append, List.append_assoc]
+                                    List.map_append]
                                   rw [hSharedCountMap]
                                   simpa only [hCapEq, List.append_assoc, offset, headerRefCountOffset]
                                     using hSharedProg
@@ -413,17 +399,17 @@ theorem wp_closureDescriptorBody_ordinary
                                 rw [hOrdEq, hIfEq, ← hPreEq]
                                 simp only [List.cons_append, List.nil_append,
                                   Wasm.wp_nil,
-                                  Wasm.wp_localGet_cons, hLoc0,
-                                  Wasm.wp_load32_cons, hRefBound, hLoadOK, ite_false, hRefRead',
-                                  Wasm.wp_localSet_cons, hSetRef,
-                                  Wasm.wp_localGet_cons, hLocCount,
+                                  Wasm.wp_localGet_cons,
+                                  Wasm.wp_load32_cons,
+                                  Wasm.wp_localSet_cons,
+                                  Wasm.wp_localGet_cons,
                                   Wasm.wp_const_cons, Wasm.wp_eq_cons,
                                   Wasm.Locals.set?, Wasm.Locals.get,
-                                  List.length_cons, Nat.zero_lt_one, Nat.lt_irrefl,
+                                  List.length_cons,
                                   List.getElem?_cons_zero]
-                                simp [Wasm.Locals.set?, Wasm.Locals.get, hRefRead', hLoadOK]
+                                simp [hRefRead', hLoadOK]
                                 apply Wasm.wp_iff_cons rfl
-                                rw [ite_eq_right (by simp [hRefRead', hRef])]
+                                rw [ite_eq_right (by simp [hRef])]
                                 simp only [FirTalos.instructions, FirTalos.instruction,
                                   hRefLocal, Bind.bind, Except.bind, pure, Except.pure,
                                   Except.ok.injEq] at hPositivePreProg
@@ -516,7 +502,7 @@ theorem wp_closureDescriptorBody_ordinary
                                       List.map_cons, List.map_nil,
                                       FirTalos.Binary.HelperStays.CallsOne,
                                       rewriter_noncall_fixed rewrite, FirTalos.instructions,
-                                      FirTalos.instruction, hObj, offset, headerRefCountOffset,
+                                      FirTalos.instruction, hObj,
                                       Bind.bind, Except.bind, pure, Except.pure,
                                       Except.ok.injEq] at hExclusiveProg
                                     subst exclusiveProg
@@ -531,7 +517,7 @@ theorem wp_closureDescriptorBody_ordinary
                                       simpa [bPre, wasmPageBytes, headerRefCountOffset] using hLE
                                     refine wp_closureReleaseStore (empty := rfl) (obj := by rfl)
                                       hStoreInside ?_
-                                    simp only [ResidentMemoryRel.write32Store, bPre, hMemEq]
+                                    simp only [ResidentMemoryRel.write32Store]
                                     simp only [Wasm.wp_nil]
                                     simpa [bPre, hZero, hMemEq, headerRefCountOffset, hRefOne] using
                                       hCont pcW hPCEq

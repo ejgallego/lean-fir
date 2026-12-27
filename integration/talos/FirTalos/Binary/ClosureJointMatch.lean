@@ -16,6 +16,51 @@ open Fir.Compiler.Coverage FirTalos.Resident.Reuse
 open FirTalos.GenericTargetMachine Fir.Compiler.Primitives
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 
+open private closureMatchFunction from Fir.Wasm.Emit.ResidentRuntime
+
+/-- Identify the translated matcher from placement and the import-table hit.
+Both the persistent and the releasing simulations need exactly this row. -/
+theorem closurePair_match_hit
+    {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
+    (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
+    {l j : Nat} {row : Fir.Wasm.Import}
+    {fn : Name} {arity fixed : Nat}
+    (src : hosted.symbolic.imports[l]? = some row)
+    (key : row.key = .runtime (.closureMatches fn arity fixed))
+    {fs : List FwFunction}
+    (made : closurePairMake (prepare art.source) (targetOf art.source row)
+      (c (targetOf art.source row)) fs)
+    (there : ∀ u ∈ fs, (∃ h ∈ art.linked.functions, h.name = u.name) →
+          ∃ h ∈ art.linked.functions, Moved ρ u h)
+    {q : Wasm.Program} (hit : (Linker.table before art.linked c ρ).code j l q)
+    : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations ∧
+      ∃ i f wf, q = [.call i] ∧ art.source.closureDispatch.toList.Nodup ∧
+        closureMatchFunction art.source.closureDispatch true (.closureMatches fn arity fixed) = .ok f ∧
+        FirTalos.function art.linked f = .ok wf ∧
+        (translated art.linked rows).funcs[i]? = some wf := by
+  have target := site.imports.index site.compiled src key
+  let op := RuntimeOp.closureMatches (reference art.source fn) arity fixed
+  have name : targetOf art.source row = .runtime op := by
+    unfold targetOf
+    rw [key]
+    rfl
+  rw [name] at made
+  obtain ⟨_, f, _, eq, made, rfl, rfl⟩ := made
+  cases eq
+  have resolved : Resolved (ClosureMatches (prepare art.source).closureDispatch)
+      (· = op) art.linked c ρ := by
+    rintro _ rfl
+    rcases made with ⟨_, _, _, _, _, _, _, _, bad, _⟩ | matchFn
+    · unfold op at bad
+      cases bad
+    refine .inr ⟨f, matchFn, ?_, there f (List.mem_singleton_self _)⟩
+    rw [closureMatch_calls matchFn, Calls, CallsOne, Calls]
+    exact ⟨rfl, trivial⟩
+  have source : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact src
+  have valid := validateModule_of_lowerWithTailCalls_success (compileBinaryArtifact_source site.compiled)
+  have mem := validated_runtime_import_mem valid (Array.mem_of_getElem? source) key
+  exact ⟨mem, closureMatches_hit_at site.compiled site.bytes resolved rfl mem target hit⟩
+
 /-- The placed matcher in both execution modes. Persistence is required only
 for a successful strict call returning one. Mismatches leave the application
 idle, and the trap case cannot be exhaustion. -/
@@ -62,29 +107,8 @@ theorem closurePair_match_operation
   obtain ⟨hf, reuse, host, _, results, _⟩ := host_runtime_at_strict site.resolved impAt src key
   rw [reusingFn?_closureMatches_eq, Option.some.injEq] at reuse
   subst reuse
-  have target := site.imports.index site.compiled src key
-  let op := RuntimeOp.closureMatches (reference art.source fn) arity fixed
-  have name : targetOf art.source row = .runtime op := by
-    unfold targetOf
-    rw [key]
-    rfl
-  rw [name] at made
-  obtain ⟨_, f, _, eq, made, rfl, rfl⟩ := made
-  cases eq
-  have resolved : Resolved (ClosureMatches (prepare art.source).closureDispatch)
-      (· = op) art.linked c ρ := by
-    rintro _ rfl
-    rcases made with ⟨_, _, _, _, _, _, _, _, bad, _⟩ | matchFn
-    · unfold op at bad
-      cases bad
-    refine .inr ⟨f, matchFn, ?_, there f (List.mem_singleton_self _)⟩
-    rw [closureMatch_calls matchFn, Calls, CallsOne, Calls]
-    exact ⟨rfl, trivial⟩
-  have source : art.source.imports[l]? = some row := by rw [← site.imports.same]; exact src
-  have valid := validateModule_of_lowerWithTailCalls_success (compileBinaryArtifact_source site.compiled)
-  have mem := validated_runtime_import_mem valid (Array.mem_of_getElem? source) key
-  obtain ⟨i, matcher, wf, rfl, nodup, emit, adapt, found⟩ :=
-    closureMatches_hit_at site.compiled site.bytes resolved rfl mem target hit
+  obtain ⟨mem, i, matcher, wf, rfl, nodup, emit, adapt, found⟩ :=
+    closurePair_match_hit site src key made there hit
   obtain ⟨idx, recycle, tf, φ, w, atIdx, take, rewrite, adapted, rowAt⟩ :=
     compiled_match_take_row_cached site.compiled site.bytes mem emit adapt
   intro T State persistent mode

@@ -118,5 +118,9 @@ that allocates at the frontier,
 `hostedStoreRel_closureMatches_exclusive_post_memory_diverges`, still holds for
 `closureMatchesFn`.
 
-The proof that the emitted helpers and the reusing host agree after every call
-is not part of this fix. It is still to come.
+The joint operation proof now covers both release points.
+[`ClosureEntry.pair`](../integration/talos/FirTalos/Binary/ClosureEntry.lean)
+uses the compiled recycler, the matched helper and the pending closure region.
+Its projection operation covers the final projection, including release.
+This discharges the two operation laws under the joint table interface.
+Composing the entire table into `JointContract` remains open.
