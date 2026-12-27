@@ -22,7 +22,7 @@ private def retainCaptureProgram (idx : Nat) (off : UInt32) : Wasm.Program :=
 private def retainProgram (idx : Nat) : List AbiKind → Nat → Wasm.Program
   | [], _ => []
   | kind :: kinds, j =>
-      (if kind.isObjectLike then
+      (if kind.isObjectField then
         retainCaptureProgram idx
           (UInt32.ofNat (Fir.Wasm.Concrete.headerBytes + Fir.Wasm.Concrete.captureSlotBytes * j))
        else []) ++ retainProgram idx kinds (j + 1)
@@ -31,16 +31,16 @@ private def retainSource (kinds : List AbiKind) (j : Nat) : List Fir.Wasm.Instru
   match kinds with
   | [] => []
   | kind :: tail =>
-      (if kind.isObjectLike then retainClosureCapture j else []) ++ retainSource tail (j + 1)
+      (if kind.isObjectField then retainClosureCapture j else []) ++ retainSource tail (j + 1)
 
 private theorem retainSource_zipIdx (kinds : List AbiKind) (j : Nat) :
     (kinds.zipIdx j).flatMap (fun (kind, index) =>
-      if kind.isObjectLike then retainClosureCapture index else []) = retainSource kinds j := by
+      if kind.isObjectField then retainClosureCapture index else []) = retainSource kinds j := by
   induction kinds generalizing j with
   | nil => rfl
   | cons kind kinds ih =>
       simp only [List.zipIdx_cons, List.flatMap_cons, retainSource]
-      by_cases h : kind.isObjectLike = true <;> simp [h, ih]
+      by_cases h : kind.isObjectField = true <;> simp [h, ih]
 
 private theorem retainClosureCaptures_eq (descriptor : Array AbiKind) :
     retainClosureCaptures descriptor = retainSource descriptor.toList 0 := by
@@ -134,7 +134,7 @@ private theorem wp_retainSource
       simpa [hOut] using done
   | cons kind kinds ih =>
       simp only [retainSource, List.map_append] at adapted
-      by_cases hKind : kind.isObjectLike = true
+      by_cases hKind : kind.isObjectField = true
       · simp only [hKind, ↓reduceIte] at adapted
         simp only [ClosureRetainPlan, hKind, ↓reduceIte] at plan
         obtain ⟨inside, name, idx, mem, hCall, hIndex, unchanged, run, nextPlan⟩ := plan
@@ -147,7 +147,7 @@ private theorem wp_retainSource
           ih (j := j + 1) (prog := tail) (b := { b with mem := mem }) hTail nextPlan done
         rw [hJoin, hCapture]
         exact wp_retainCapture_then inside unchanged run hTail
-      · have hFalse : kind.isObjectLike = false := Bool.eq_false_iff.mpr hKind
+      · have hFalse : kind.isObjectField = false := Bool.eq_false_iff.mpr hKind
         simp only [hFalse, Bool.false_eq_true, ↓reduceIte] at adapted
         simp only [ClosureRetainPlan, hFalse, Bool.false_eq_true, ↓reduceIte] at plan
         obtain ⟨pre, tail, hPre, hTail, hJoin⟩ :=

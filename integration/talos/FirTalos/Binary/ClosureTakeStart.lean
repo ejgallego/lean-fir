@@ -43,13 +43,13 @@ private theorem retainClosureCaptures_calls
     Calls P (retainClosureCaptures ds) W := by
   have helper : ∀ (i : Nat) (ks : List AbiKind),
       Calls P (ks.zipIdx i |>.flatMap fun p =>
-        if p.1.isObjectLike then retainClosureCapture p.2 else []) W := by
+        if p.1.isObjectField then retainClosureCapture p.2 else []) W := by
     intro i ks
     induction ks generalizing i with
     | nil => simp [Calls]
     | cons k ks ih =>
         simp only [List.zipIdx_cons, List.flatMap_cons]
-        by_cases hk : k.isObjectLike
+        by_cases hk : k.isObjectField
         · simp only [hk, ↓reduceIte]
           rw [calls_append_iff_W]
           constructor

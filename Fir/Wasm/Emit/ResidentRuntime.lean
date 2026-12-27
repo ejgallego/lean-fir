@@ -1096,10 +1096,13 @@ private def retainClosureCapture (index : Nat) : List Instruction :=
       .i32Load .tobject fieldOffset,
       .call (.runtime (.inc 1 true))]]
 
+/-- Match the owned words read by `readClosureOwnedReferences`. An erased
+slot still has a physical word. The per-slot sequence guards the zero sentinel
+and the projection count continues to exclude erased arguments. -/
 private def retainClosureCaptures (descriptor : Array AbiKind) :
     List Instruction :=
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
-    if kind.isObjectLike then retainClosureCapture index else []
+    if kind.isObjectField then retainClosureCapture index else []
 
 private def beginClosureApplication
     (globals : ClosureApplicationGlobals) (descriptor : Array AbiKind)

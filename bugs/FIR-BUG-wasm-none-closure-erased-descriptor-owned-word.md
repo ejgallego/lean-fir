@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-closure-erased-descriptor-owned-word
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -9,13 +9,13 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-27
 reproduction: bugs/repro/ClosureErasedDescriptor.lean
-regression: none
+regression: bugs/repro/ClosureErasedDescriptor.lean
 ---
 
 # Summary
 
-On a shared closure hit the concrete host retains every nonzero owned word.
-The resident helper skips the entire erased lane. The heap relation admits
+Before the repair, on a shared closure hit the concrete host retained every nonzero owned word.
+The resident helper skipped the entire erased lane. The heap relation admits
 a child address in that lane.
 
 ## Minimal reproduction
@@ -29,6 +29,9 @@ Match the parent with the right function, arity 2 and one fixed argument.
 After `make talos-setup` with the repository cache environment set, run
 
 ```sh
+lake build Fir.Wasm.Emit.ResidentReferenceCount Fir.Wasm.Emit.Binary
+lake env lean --run bugs/repro/ClosureTakeInventory.lean
+node bugs/repro/closure-take.mjs
 lake -d .deps/talos-434/project build FirTalos.Binary.HostedClosureMatches
 lake -d .deps/talos-434/project env lean --root=. bugs/repro/ClosureErasedDescriptor.lean
 ```
@@ -41,7 +44,7 @@ change in the linked take helper. Physical zero is an exact no-op.
 ## Actual behavior
 
 `readClosureOwnedReferences` tests `isObjectField`, which includes erased
-slots. `retainClosureCaptures` tests `isObjectLike`, which excludes them.
+slots. At `02f95727e`, `retainClosureCaptures` tested `isObjectLike`, which excludes them.
 The helper has a zero check inside the per-word retain sequence.
 
 ## Proof or differential evidence
@@ -76,4 +79,13 @@ Local.
 
 ## Resolution and regression
 
-Open. Check the nonzero and zero cases independently.
+The emitter uses the same `isObjectField` predicate as the host. The inner
+zero check remains in place. Erased slots still contribute no projections.
+
+The [engine test](repro/closure-take.mjs) instantiates the output of the
+[two linker steps](repro/ClosureTakeInventory.lean). Before the change the
+erased-slot module left the child count at 1. Now it changes to 2, as it
+does for an object capture. The scalar control leaves the count at 1.
+The test compares the entire linear memory in 31 cases. It includes a
+second consecutive erased-only match, misses, zero, immediates, persistent
+objects and the boundary of the sticky refcount range.

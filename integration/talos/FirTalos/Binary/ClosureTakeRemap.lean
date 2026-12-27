@@ -25,7 +25,7 @@ private theorem retainClosureCaptures_regl
   | cons x xs ih =>
       obtain ⟨kind, index⟩ := x
       rw [List.flatMap_cons, FirTalos.Linker.regl_append, ih]
-      cases hKind : kind.isObjectLike <;>
+      cases hKind : kind.isObjectField <;>
         simp [hKind, retainClosureCapture, equalsConst, regl, reglOne]
 
 private theorem beginClosureApplication_regl_ok

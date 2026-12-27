@@ -41,7 +41,7 @@ def inventoryResult (kind : AbiKind) (expected : Array RuntimeOp) : Bool :=
   | _, _ => false
 
 #guard inventoryResult .object #[.inc 1 true]
-#guard inventoryResult .erased #[]
+#guard inventoryResult .erased #[.inc 1 true]
 #guard inventoryResult .uint32 #[]
 
 end ClosureTakeInventory

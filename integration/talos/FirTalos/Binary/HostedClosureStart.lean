@@ -1208,22 +1208,22 @@ private theorem calls_append {P : Name → Prop} {a b : List Fir.Wasm.Instructio
       rw [FirTalos.Binary.HelperStays.Calls] at ha
       exact ⟨ha.1, ih ha.2⟩
 
-private theorem takeClosure_noObjectLike_of_noOps
+private theorem takeClosure_noObjectField_of_noOps
     {ds : Array (Array AbiKind)} {globs : ClosureApplicationGlobals} {recycle : Bool}
     {tf : Fir.Wasm.Function}
     (hTf : takeClosureApplicationFunction ds globs recycle = .ok tf)
     (hNoInc : ∀ op, Fragment [.call (.runtime op)] tf.body → False) :
-    ∀ d ∈ ds, ∀ k ∈ d, k.isObjectLike = false := by
+    ∀ d ∈ ds, ∀ k ∈ d, k.isObjectField = false := by
   have hDesc : ∀ (idx : Nat) (body : List Fir.Wasm.Instruction),
       closureDescriptorApplicationBody ds globs idx recycle = .ok body →
       (∀ op, Fragment [.call (.runtime op)] body → False) →
-      ∀ j, idx ≤ j → (hj : j < ds.size) → ∀ k ∈ ds[j], k.isObjectLike = false := by
+      ∀ j, idx ≤ j → (hj : j < ds.size) → ∀ k ∈ ds[j], k.isObjectField = false := by
     intro idx
     have hRec : ∀ (rem : Nat) (idx : Nat) (body : List Fir.Wasm.Instruction),
         ds.size - idx ≤ rem →
         closureDescriptorApplicationBody ds globs idx recycle = .ok body →
         (∀ op, Fragment [.call (.runtime op)] body → False) →
-        ∀ j, idx ≤ j → (hj : j < ds.size) → ∀ k ∈ ds[j], k.isObjectLike = false := by
+        ∀ j, idx ≤ j → (hj : j < ds.size) → ∀ k ∈ ds[j], k.isObjectField = false := by
       intro rem
       induction rem with
       | zero =>
@@ -1264,7 +1264,7 @@ private theorem takeClosure_noObjectLike_of_noOps
                                   (fragment_cons_of_tail _ (fragment_cons_of_tail _
                                     (fragment_append_right _ (.yes (List.mem_singleton_self _) hFb))))))))
                             by_contra hObj
-                            have hObjTrue : k.isObjectLike = true := Bool.eq_true_of_not_eq_false hObj
+                            have hObjTrue : k.isObjectField = true := Bool.eq_true_of_not_eq_false hObj
                             obtain ⟨ci, hciLt, hciEq⟩ := Array.mem_iff_getElem.mp hk
                             have hInZip : (k, ci) ∈ ds[j].toList.zipIdx := by
                               rw [List.mem_iff_getElem]
@@ -1322,15 +1322,15 @@ private theorem takeClosure_noObjectLike_of_noOps
       obtain ⟨j, hj, rfl⟩ := Array.mem_iff_getElem.mp hd
       exact hDesc 0 dBody hDB hNoDB j (Nat.zero_le _) hj k hk
 
-private theorem takeClosure_noObjectLike_of_emptyOps
+private theorem takeClosure_noObjectField_of_emptyOps
     {m : Fir.Wasm.Module} {globs : ClosureApplicationGlobals} {recycle : Bool}
     {tf : Fir.Wasm.Function}
     (hValid : Fir.Wasm.validateModule m = .ok ())
     (hOps : m.runtimeOperations = #[])
     (hMem : tf ∈ m.functions)
     (hTf : takeClosureApplicationFunction m.closureDescriptors globs recycle = .ok tf) :
-    ∀ d ∈ m.closureDescriptors, ∀ k ∈ d, k.isObjectLike = false := by
-  refine takeClosure_noObjectLike_of_noOps hTf fun op hFrag => ?_
+    ∀ d ∈ m.closureDescriptors, ∀ k ∈ d, k.isObjectField = false := by
+  refine takeClosure_noObjectField_of_noOps hTf fun op hFrag => ?_
   have hIn := collectRuntimeOps_indexed hMem hFrag (List.mem_singleton_self _)
   have hRuntimeMember : op ∈ m.runtimeOperations :=
     ((validateModule_facts hValid).2.2 op).1 hIn
@@ -1425,7 +1425,7 @@ private theorem takeClosure_settled
     {ds : Array (Array AbiKind)} {globs : ClosureApplicationGlobals} {recycle : Bool}
     {tf : Fir.Wasm.Function}
     (hTf : takeClosureApplicationFunction ds globs recycle = .ok tf)
-    (hNoObj : ∀ d ∈ ds, ∀ k ∈ d, k.isObjectLike = false) :
+    (hNoObj : ∀ d ∈ ds, ∀ k ∈ d, k.isObjectField = false) :
     FirTalos.Binary.HelperStays.Settled tf ∧
     FirTalos.Binary.HelperStays.Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName) tf.body := by
   have hRetEmpty : ∀ d ∈ ds, retainClosureCaptures d = [] := by
@@ -1885,7 +1885,7 @@ private theorem internalizeClosureMatches_installs_take
     (hNonEmpty : (m.runtimeOperations.filter isClosureMatch).isEmpty = false)
     (hExist : existingClosureApplicationGlobals m = .ok (ClosureApplicationGlobals.mk 1 2))
     (hDS : m.closureDescriptors = ds)
-    (hNoObj : ∀ d ∈ ds, ∀ k ∈ d, k.isObjectLike = false)
+    (hNoObj : ∀ d ∈ ds, ∀ k ∈ d, k.isObjectField = false)
     (hStep : applyStep false .closureMatches m = .ok out) :
     ∃ recycle₀ tf₀ g0,
       takeClosureApplicationFunction ds (ClosureApplicationGlobals.mk 1 2) recycle₀ = .ok tf₀ ∧
@@ -2324,7 +2324,7 @@ theorem compiled_cacheFree_closureApp_globals
   obtain ⟨hGlobs3, hTake⟩ := hCM hHasCM
   refine ⟨hGlobs3, fun {objGlobal remGlobal recycle tfSym} hTfMem hEmit => ?_⟩
   by_cases hPos : 0 < art.linked.closureDescriptors.size
-  · have hNoObj := takeClosure_noObjectLike_of_emptyOps hValid hOps hTfMem hEmit
+  · have hNoObj := takeClosure_noObjectField_of_emptyOps hValid hOps hTfMem hEmit
     have hTfName : tfSym.name = takeClosureApplicationName := by
       unfold takeClosureApplicationFunction at hEmit
       simp only [Bind.bind, Except.bind] at hEmit

@@ -12,7 +12,7 @@ def ClosureRetainPlan (sm : Fir.Wasm.Module) (n : Wasm.Module)
     (bits : UInt32) (out : Mem) : List AbiKind → Nat → Store Unit → Prop
   | [], _, b => out = b.mem
   | kind :: kinds, j, b =>
-    if kind.isObjectLike then
+    if kind.isObjectField then
       let off := UInt32.ofNat (headerBytes + captureSlotBytes * j)
       let w := b.mem.read32 (bits + off)
       bits.toNat + off.toNat + 4 ≤ b.mem.pages * 65536 ∧

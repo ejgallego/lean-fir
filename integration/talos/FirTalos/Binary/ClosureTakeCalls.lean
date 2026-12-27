@@ -34,7 +34,7 @@ private theorem retainCapture_calls_increment (i : Nat) :
   simp [retainClosureCapture, equalsConst, offset, CallsRuntime, CallsRuntimeOne]
 
 private theorem retainCaptures_calls_increment {desc : Array AbiKind}
-    (has : ∃ k ∈ desc, k.isObjectLike = true) :
+    (has : ∃ k ∈ desc, k.isObjectField = true) :
     CallsRuntime (.inc 1 true) (retainClosureCaptures desc) := by
   obtain ⟨k, hk, hkObj⟩ := has
   have hkList : k ∈ desc.toList := Array.mem_toList_iff.mpr hk
@@ -52,7 +52,7 @@ private theorem retainCaptures_calls_increment {desc : Array AbiKind}
     simp [retained, CallsRuntimeOne, CallsRuntime]
   have retainedFlatMem : retained ∈
       desc.toList.zipIdx.flatMap (fun p =>
-        if p.1.isObjectLike then retainClosureCapture p.2 else []) := by
+        if p.1.isObjectField then retainClosureCapture p.2 else []) := by
     apply List.mem_flatMap.mpr
     refine ⟨(k, i), pairMem, ?_⟩
     simp only [hkObj, ↓reduceIte]
@@ -63,7 +63,7 @@ private theorem retainCaptures_calls_increment {desc : Array AbiKind}
 private theorem beginClosureApplication_calls_increment
     {globs : ClosureApplicationGlobals} {desc : Array AbiKind} {body : List Instruction}
     (hBeg : beginClosureApplication globs desc true = .ok body)
-    (has : ∃ k ∈ desc, k.isObjectLike = true) :
+    (has : ∃ k ∈ desc, k.isObjectField = true) :
     CallsRuntime (.inc 1 true) body := by
   unfold beginClosureApplication at hBeg
   simp only [Bind.bind, Except.bind] at hBeg
@@ -82,7 +82,7 @@ private theorem descriptorBody_calls_increment
     (idx : Nat) (body : List Instruction) (target : Nat) (desc : Array AbiKind)
     (hBody : closureDescriptorApplicationBody ds globs idx true = .ok body)
     (hLe : idx ≤ target) (hAt : ds[target]? = some desc)
-    (hCapture : ∃ k ∈ desc, k.isObjectLike = true) :
+    (hCapture : ∃ k ∈ desc, k.isObjectField = true) :
     CallsRuntime (.inc 1 true) body := by
   have hIdx : idx < ds.size := by
     have hTarget := (Array.getElem?_eq_some_iff.mp hAt).1
@@ -113,7 +113,7 @@ private theorem descriptorBody_calls_increment
                       have hAt'' : some ds[idx] = some desc :=
                         (Array.getElem?_eq_getElem (by omega)).symm.trans hAt'
                       exact Option.some.inj hAt''
-                    have hHere : ∃ k ∈ ds[idx], k.isObjectLike = true := by
+                    have hHere : ∃ k ∈ ds[idx], k.isObjectField = true := by
                       simpa [hDescEq] using hCapture
                     have hBegCalls := beginClosureApplication_calls_increment hBeg hHere
                     have hBegNode : CallsRuntimeOne (.inc 1 true)
@@ -196,12 +196,12 @@ private theorem descriptorBody_calls_increment
 termination_by ds.size - idx
 decreasing_by omega
 
-/-- Any object-like capture in a selected descriptor causes the emitted take
+/-- Any owned capture in a selected descriptor causes the emitted take
 helper to contain a runtime increment call. -/
 theorem take_has_increment {ds : Array (Array AbiKind)} {obj rem : Nat} {tf : Function}
     (emitted : takeClosureApplicationFunction ds
       (ClosureApplicationGlobals.mk obj rem) true = .ok tf)
-    (has : ∃ desc ∈ ds, ∃ k ∈ desc, k.isObjectLike = true) :
+    (has : ∃ desc ∈ ds, ∃ k ∈ desc, k.isObjectField = true) :
     CallsRuntime (.inc 1 true) tf.body := by
   obtain ⟨desc, hDescMem, k, hk, hkObj⟩ := has
   obtain ⟨target, targetLt, targetEq⟩ := Array.mem_iff_getElem.mp hDescMem

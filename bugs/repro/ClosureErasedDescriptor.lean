@@ -56,8 +56,8 @@ def emittedTakeHasIncrement : Bool :=
   | none => false
   | some take => (Fir.Wasm.collectRuntimeOps #[take]).contains (.inc 1 true)
 
--- Pre-fix behavior at d57b62b20. The host retained the child but the helper omitted this call.
-#guard emittedTakeHasIncrement = false
+-- Every owned word uses the same guarded increment, including an erased slot.
+#guard emittedTakeHasIncrement = true
 
 open Lean.Compiler Fir.LeanIR.Spec Fir.Wasm.Concrete.SpecHeap
 open private bind_eq bindList from Fir.LeanIR.Spec.OwnershipParams
