@@ -379,9 +379,9 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
             Free.stable hHeap.2 hObjV hRet
         have hMidRel : mid.released = runtime.heap.released :=
           Keeps.incrementReference mid hInc
-        obtain ⟨finalMem, blocks, hRO, hCurFin, hHeapFin, hHeadersFin, hBlocksFin⟩ :=
-          hHeapMid.dec_blocks (I := fun h s => CanonicalFrom 0 h s am)
-            CanonicalFrom.stable hBlocksMid.headers
+        obtain ⟨finalMem, blocks, hRO, hCurFin, hHeapFin, ⟨hHeadersFin, hNumbersFin⟩, hBlocksFin⟩ :=
+          hHeapMid.dec_blocks (CountStable.and (CanonicalFrom.stable (low := 0)) Numbers.stable)
+            ⟨hBlocksMid.headers, hBlocksMid.numbers⟩
             (hMidRel ▸ hBlocksMid.blocks) hObjMsg hRel
         obtain ⟨addr1, hMap1, _, hdrMid, hReadMid, _, _, hObjRelMid⟩ :=
           hHeapMid.live loc cellRet hAtRet hLiveRet
@@ -396,7 +396,7 @@ theorem hostedServices_panicCoreReporterLaw (mod : Spec.Module) (tables : Closur
           exact hRO
         constructor
         · refine ⟨{ finalMem with released := blocks }, am, ?_, AddrMap.Extends.refl _,
-            ⟨hHeapFin.withReleased blocks, ⟨hBlocksFin.withReleased blocks, hHeadersFin.withReleased blocks⟩⟩,
+            ⟨hHeapFin.withReleased blocks, ⟨hBlocksFin.withReleased blocks, hHeadersFin.withReleased blocks, hNumbersFin⟩⟩,
             .inl (by dsimp only; omega)⟩
           simp [hostedServices, hIsPanic, hArgs, ConcreteValue.toLaneValue, hInc, hROEmpty,
             Bind.bind, Except.bind, pure, Except.pure]

@@ -180,8 +180,8 @@ theorem objectSetStep_of_blocks
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
         Free blocks h initial.host.runtime.heap m → Free blocks h' mem m) := by
-  obtain ⟨mem, ok, cursor, postRel, headers, free⟩ := heap.oset val field step
-  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers⟩⟩
+  obtain ⟨mem, ok, cursor, postRel, headers, free, numbers⟩ := heap.oset val field step
+  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers, numbers old.numbers⟩⟩
   simp [objectSetFn, objectSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
     ok, replaceHeap]
 
@@ -220,8 +220,8 @@ theorem usizeSetStep_of_blocks
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
         Free blocks h initial.host.runtime.heap m → Free blocks h' mem m) := by
-  obtain ⟨mem, ok, cursor, postRel, headers, free⟩ := heap.uset val u step
-  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers⟩⟩
+  obtain ⟨mem, ok, cursor, postRel, headers, free, numbers⟩ := heap.uset val u step
+  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers, numbers old.numbers⟩⟩
   simp [usizeSetFn, usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
     ok, replaceHeap]
 
@@ -259,8 +259,8 @@ theorem scalarSetStep_of_blocks
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
         Free blocks h initial.host.runtime.heap m → Free blocks h' mem m) := by
-  obtain ⟨mem, ok, cursor, postRel, headers, free⟩ := heap.sset val scalar step
-  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers⟩⟩
+  obtain ⟨mem, ok, cursor, postRel, headers, free, numbers⟩ := heap.sset val scalar step
+  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers, numbers old.numbers⟩⟩
   cases scalar with
   | uint8 n =>
       simp only [writeScalarField, Spec.ScalarValue.type] at ok
@@ -326,8 +326,8 @@ theorem setTagStep_of_blocks
       mem.heapCursor = initial.host.runtime.heap.heapCursor ∧
       (HeapRel tables h' mem m ∧ ∀ {blocks : ReleasedBlockIndex},
         Free blocks h initial.host.runtime.heap m → Free blocks h' mem m) := by
-  obtain ⟨mem, ok, cursor, postRel, headers, free⟩ := heap.setTag val fits step
-  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers⟩⟩
+  obtain ⟨mem, ok, cursor, postRel, headers, free, numbers⟩ := heap.setTag val fits step
+  refine ⟨mem, ?_, cursor, postRel, fun old => ⟨free old.blocks, headers old.headers, numbers old.numbers⟩⟩
   simp [setTagFn, setTagStep, clearFailure, Word32.ofUInt32_ofNat_value,
     ok, replaceHeap]
 

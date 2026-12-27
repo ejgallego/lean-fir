@@ -241,7 +241,10 @@ bytes there would trap at the first allocation.
 
 The headers of live objects have exactly the words that FIR writes (`CanonicalFrom`). `HeapRel`
 ignores the count of a persistent object and unknown bits of the flags, but the emitted array and
-number helpers trap when that count is not zero. -/
+number helpers trap when that count is not zero.
+
+Live numbers have the least count of limbs (`Numbers`). `HeapRel` accepts any limbs with the right
+value, but the emitted number helpers trap on, for example, `2^31` stored as the limbs `[2^31, 0]`. -/
 def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRelation :=
   fun h mem addrMap =>
     LiveMappedHeapRel (ClosureTables.ofModule art.source) h mem addrMap ∧
@@ -251,14 +254,21 @@ def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRela
       mem.memory.size ≤ wordModulus ∧
       (∀ l addr, addrMap l = some addr → linkedReportFinish art.linked ≤ addr.value) ∧
       ReleasedBlocks (linkedReportFinish art.linked) h mem addrMap blocks ∧
-      CanonicalFrom 0 h mem addrMap)
+      CanonicalFrom 0 h mem addrMap ∧
+      Numbers h mem addrMap)
 
 /-- A start of the binary has canonical headers. Without this field of the relation, every artifact had a
 related start with a persistent string whose count is 1. -/
 theorem BinaryBlocks.canonical {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32}
     {mem : MemoryState} {addrMap : AddrMap} (related : BinaryBlocks art blocks h mem addrMap)
     (fits : linkedReportFinish art.linked + floorBytes < wordModulus) : CanonicalFrom 0 h mem addrMap :=
-  (related.2 fits).2.2.2.2.2
+  (related.2 fits).2.2.2.2.2.1
+
+/-- A start of the binary has canonical numbers. -/
+theorem BinaryBlocks.numbers {art : BinaryArtifact} {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32}
+    {mem : MemoryState} {addrMap : AddrMap} (related : BinaryBlocks art blocks h mem addrMap)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus) : Numbers h mem addrMap :=
+  (related.2 fits).2.2.2.2.2.2
 
 /-- The heap relation of the binary model: `BinaryBlocks` for some list of released blocks. -/
 def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
@@ -293,7 +303,7 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
       mem.memory.size = mem.heapCursor ∧
       (∀ l addr, addrMap l = some addr → base ≤ addr.value) ∧
       (∀ n < base, mem.memory[n]? = some 0) ∧
-      CanonicalFrom 0 rt.heap mem addrMap := by
+      CanonicalFrom 0 rt.heap mem addrMap ∧ Numbers rt.heap mem addrMap := by
   generalize eh : rt.heap = h at small known
   have total : offset h h.size ≤ floorBytes := Nat.le_trans (offset_le h) small
   have lt_size : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → l < h.size :=
@@ -322,7 +332,8 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
         state.readLiveHeader addr = .ok (s.header c) ∧
           (s.header c).allocationBytes.toNat = cellBytes c.object ∧
           CellRel tables state (placeFromBase base h) addr c ∧
-          (s.header c).ExactWords state.memory addr ∧ ((s.header c).persistent = true → (s.header c).refCount = 0) := by
+          (s.header c).ExactWords state.memory addr ∧ ((s.header c).persistent = true → (s.header c).refCount = 0) ∧
+          NumberShape c.object (s.header c) := by
     intro l
     cases e : h[l]? with
     | none => exact ⟨[], by simp [spanAt, e], by simp⟩
@@ -334,7 +345,7 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
         have bound : cellBytes c.object < 2 ^ 32 := by
           have := offset_next h (lt_size e); rw [span e a] at this
           simp only [wordModulus] at baseRoom; omega
-        obtain ⟨s, len, rel⟩ := object_image (am := placeFromBase base h) coh.1
+        obtain ⟨s, len, made⟩ := object_image (am := placeFromBase base h) coh.1
           (known l c e a) bound (by
             intro v hv child hc
             obtain ⟨j, hj⟩ := Array.getElem?_of_mem hv
@@ -361,9 +372,9 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
           simp [MemoryState.readLiveHeader, heap, stored.left.header, alive, alloc, target,
             aligned, top, fit, bind, Except.bind, pure, Except.pure]
         have rc := rcRel (s := s) coh.2
-        exact ⟨read, alloc, ⟨_, read, by rw [alloc]; exact inside, rc,
-          rel state addr read heap inside rc stored.right.left⟩, stored.left.exactWords,
-          fun p => by have p : c.persistent = true := p; simp [Shape.header, rcWord, p]⟩
+        have ⟨rel, shape⟩ := made state addr read heap inside rc stored.right.left
+        exact ⟨read, alloc, ⟨_, read, by rw [alloc]; exact inside, rc, rel⟩, stored.left.exactWords,
+          (fun p => by have p : c.persistent = true := p; simp [Shape.header, rcWord, p]), shape⟩
   obtain ⟨g, hg⟩ := Classical.axiomOfChoice image
   let bytes := List.replicate base (0 : UInt8) ++ (List.range h.size).flatMap g
   have width : ∀ n, ((List.range n).flatMap g).length = offset h n := by
@@ -386,7 +397,8 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
       addr.value = base + offset h l ∧ ∃ hdr, state.readLiveHeader addr = .ok hdr ∧
         hdr.allocationBytes.toNat = spanAt h l ∧ addr.classify = .heap ∧
         CellRel tables state (placeFromBase base h) addr c ∧
-        hdr.ExactWords state.memory addr ∧ (hdr.persistent = true → hdr.refCount = 0) := by
+        hdr.ExactWords state.memory addr ∧ (hdr.persistent = true → hdr.refCount = 0) ∧
+        NumberShape c.object hdr := by
     intro l c addr e a at_
     obtain ⟨x, hx, val, heap⟩ := placed e a
     obtain rfl : x = addr := Option.some.inj (hx.symm.trans at_)
@@ -440,10 +452,13 @@ private theorem packFromBase {tables : ClosureTables} {m : Spec.Module}
     size,
     fun l addr e => (hLiveMap l addr e).2,
     fun n lt => by simp [state, bytes, List.getElem?_append_left, lt],
-    Nat.zero_le _, fun l c a hdr e live at_ read => ?_⟩
-  obtain ⟨_, _, read', _, _, _, words, zero⟩ := cell (c := c) (l := l) (by first | exact e | (rw [eh] at e; exact e)) live at_
-  cases read'.symm.trans read
-  exact ⟨Nat.zero_le _, words, zero⟩
+    ⟨Nat.zero_le _, fun l c a hdr e live at_ read => ?_⟩, fun l c a hdr e live at_ read => ?_⟩
+  all_goals
+    obtain ⟨_, _, read', _, _, _, words, zero, shape⟩ :=
+      cell (c := c) (l := l) (by first | exact e | (rw [eh] at e; exact e)) live at_
+    cases read'.symm.trans read
+  · exact ⟨Nat.zero_le _, words, zero⟩
+  · exact shape
 
 theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     {rt : Spec.Runtime .bits32} {roots : Spec.Roots}

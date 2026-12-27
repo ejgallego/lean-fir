@@ -21,8 +21,8 @@ Wires all six non-allocating `Nat`/`Int` decision primitives in `scalarPrimitive
 2. **Canonicality counterexamples (`nonCanonicalNatural_discrepancy`,
    `nonCanonicalInteger_discrepancy`, `nonCanonicalNatural_validate_traps`,
    `nonCanonicalInteger_validate_traps`):**
-   Kernel-checked proof that `SpecHeap.ObjectRel` + `CanonicalFrom 0` (used by
-   `binaryHeapRel` / `MemRel`) admit 2-limb non-canonical heap `Natural` (`[2^31, 0]`)
+   Kernel-checked proof that `SpecHeap.ObjectRel` + `CanonicalFrom 0` without `Numbers`
+   (which `binaryHeapRel` and `MemRel true` include) admit 2-limb non-canonical heap `Natural` (`[2^31, 0]`)
    and `Integer` (`[2^30, 0]`) representations on which `Spec` + `leafHost` return
    `true` (`1`) while `ResidentBigNumeric.validateNaturalFunction` / `validateIntegerFunction`
    trap with `"unreachable"`. See `bugs/FIR-BUG-wasm-none-spec-heap-big-numeric-canonical.md`.
@@ -786,12 +786,13 @@ private theorem twoLimbMem_facts (hdr : Header) (loLimb hiLimb : UInt64)
 
 /-- **Counterexample 1 (`SpecHeap.ObjectRel` vs `ResidentBigNumeric.validateNaturalFunction`):**
 A 2-limb heap `Natural` for `2^31` with trailing zero limb (`[2^31, 0]`, `aux1 = 2`,
-`allocationBytes = 48`) satisfies `Spec.ObjectWF`, `SpecHeap.HeapRel`, `LiveMappedHeapRel`,
-`CanonicalFrom 0`, and `MemRel true`, and decodes to `2^31` via `readNatural`, yet
-violates `CanonicalBigNumericHeap` (has no `NaturalValidatorAdmission`). -/
+`allocationBytes = 48`) satisfies `Spec.ObjectWF`, `SpecHeap.HeapRel`, `LiveMappedHeapRel` and
+`CanonicalFrom 0`, and decodes to `2^31` via `readNatural`, yet
+violates `CanonicalBigNumericHeap` (has no `NaturalValidatorAdmission`). `Numbers` excludes
+it from `MemRel true`. -/
 theorem nonCanonicalNatural_discrepancy (mod : Spec.Module) (tables : ClosureTables) :
     Spec.ObjectWF (a := .bits32) mod (.natural (2 ^ 31)) ∧
-    MemRel true tables hNonCanonNat nonCanonNatMem amBase ∧
+    ¬ MemRel true tables hNonCanonNat nonCanonNatMem amBase ∧
     LiveMappedHeapRel tables hNonCanonNat nonCanonNatMem amBase ∧
     CanonicalFrom 0 hNonCanonNat nonCanonNatMem amBase ∧
     readNatural nonCanonNatMem addrBase = .ok (2 ^ 31) ∧
@@ -849,8 +850,13 @@ theorem nonCanonicalNatural_discrepancy (mod : Spec.Module) (tables : ClosureTab
       cases hHdr.symm.trans hRead
       exact ⟨Nat.zero_le _, hExact, fun h => by cases h⟩
     · cases hMap
-  have hMemRel : MemRel true tables hNonCanonNat nonCanonNatMem amBase :=
-    ⟨hHeapRel, .none, hCanon0⟩
+  have hMemRel : ¬ MemRel true tables hNonCanonNat nonCanonNatMem amBase := by
+    intro hRel
+    have hCount := (hRel.2.numbers 0 _ addrBase _ rfl rfl rfl hHdr).2.1
+    have hLen : (naturalLimbs (2 ^ 31)).length = 1 := by
+      unfold naturalLimbs; rfl
+    rw [hLen] at hCount
+    cases hCount
   have hReadNat : readNatural nonCanonNatMem addrBase = .ok (2 ^ 31) := by
     unfold readNatural
     simp only [addrBase_classify, liftMemory, hHdr, nonCanonNatHdr,
@@ -872,12 +878,13 @@ theorem nonCanonicalNatural_discrepancy (mod : Spec.Module) (tables : ClosureTab
 
 /-- **Counterexample 2 (`SpecHeap.ObjectRel` vs `ResidentBigNumeric.validateIntegerFunction`):**
 A 2-limb heap `Integer` for `2^30` with trailing zero limb (`[2^30, 0]`, `aux1 = 2`,
-`allocationBytes = 48`) satisfies `Spec.ObjectWF`, `SpecHeap.HeapRel`, `LiveMappedHeapRel`,
-`CanonicalFrom 0`, and `MemRel true`, and decodes to `2^30` via `readInteger`, yet
-violates `CanonicalBigNumericHeap` (has no `IntegerValidatorAdmission`). -/
+`allocationBytes = 48`) satisfies `Spec.ObjectWF`, `SpecHeap.HeapRel`, `LiveMappedHeapRel` and
+`CanonicalFrom 0`, and decodes to `2^30` via `readInteger`, yet
+violates `CanonicalBigNumericHeap` (has no `IntegerValidatorAdmission`). `Numbers` excludes
+it from `MemRel true`. -/
 theorem nonCanonicalInteger_discrepancy (mod : Spec.Module) (tables : ClosureTables) :
     Spec.ObjectWF (a := .bits32) mod (.integer (2 ^ 30)) ∧
-    MemRel true tables hNonCanonInt nonCanonIntMem amBase ∧
+    ¬ MemRel true tables hNonCanonInt nonCanonIntMem amBase ∧
     LiveMappedHeapRel tables hNonCanonInt nonCanonIntMem amBase ∧
     CanonicalFrom 0 hNonCanonInt nonCanonIntMem amBase ∧
     readInteger nonCanonIntMem addrBase = .ok (2 ^ 30) ∧
@@ -935,8 +942,13 @@ theorem nonCanonicalInteger_discrepancy (mod : Spec.Module) (tables : ClosureTab
       cases hHdr.symm.trans hRead
       exact ⟨Nat.zero_le _, hExact, fun h => by cases h⟩
     · cases hMap
-  have hMemRel : MemRel true tables hNonCanonInt nonCanonIntMem amBase :=
-    ⟨hHeapRel, .none, hCanon0⟩
+  have hMemRel : ¬ MemRel true tables hNonCanonInt nonCanonIntMem amBase := by
+    intro hRel
+    have hCount := (hRel.2.numbers 0 _ addrBase _ rfl rfl rfl hHdr).2
+    have hLen : (naturalLimbs (integerMagnitude (2 ^ 30))).length = 1 := by
+      unfold integerMagnitude naturalLimbs; rfl
+    rw [hLen] at hCount
+    cases hCount
   have hReadInt : readInteger nonCanonIntMem addrBase = .ok (2 ^ 30) := by
     unfold readInteger
     simp only [addrBase_classify, liftMemory, hHdr, nonCanonIntHdr,
@@ -1034,7 +1046,7 @@ set_option maxHeartbeats 600000 in
 /-- **Emitted Wasm trap witness for Counterexample 1:**
 `ResidentBigNumeric.validateNaturalFunction` traps with `"unreachable"` on `nonCanonNatMem`
 at `addrBase` (trailing zero limb `[2^31, 0]`), even though `nonCanonicalNatural_discrepancy`
-proves `nonCanonNatMem` satisfies `MemRel true`, `LiveMappedHeapRel`, `CanonicalFrom 0`,
+proves `nonCanonNatMem` satisfies `LiveMappedHeapRel`, `CanonicalFrom 0`,
 and `readNatural nonCanonNatMem addrBase = .ok (2 ^ 31)`. -/
 theorem nonCanonicalNatural_validate_traps
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
@@ -1169,7 +1181,7 @@ set_option maxHeartbeats 600000 in
 /-- **Emitted Wasm trap witness for Counterexample 2:**
 `ResidentBigNumeric.validateIntegerFunction` traps with `"unreachable"` on `nonCanonIntMem`
 at `addrBase` (trailing zero limb `[2^30, 0]`), even though `nonCanonicalInteger_discrepancy`
-proves `nonCanonIntMem` satisfies `MemRel true`, `LiveMappedHeapRel`, `CanonicalFrom 0`,
+proves `nonCanonIntMem` satisfies `LiveMappedHeapRel`, `CanonicalFrom 0`,
 and `readInteger nonCanonIntMem addrBase = .ok (2 ^ 30)`. -/
 theorem nonCanonicalInteger_validate_traps
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}

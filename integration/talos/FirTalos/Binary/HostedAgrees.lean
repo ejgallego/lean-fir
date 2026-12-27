@@ -71,6 +71,18 @@ private theorem Mirrors.canonical {s t : MemoryState} {h : Spec.Heap .bits32} {a
   obtain ⟨_, words, zero⟩ := canonical.header l c w _ atCell live map before
   exact ⟨Nat.zero_le _, exactWords_of_bytes_eq words fun x lo hi => frame x lo (by omega), zero⟩
 
+/-- The live numbers have the same headers in both memories. -/
+theorem Mirrors.numbers {s t : MemoryState} {h : Spec.Heap .bits32} {am : AddrMap}
+    {tables : ClosureTables} (mirror : Mirrors start s t) (heap : HeapRel tables h s am)
+    (free : Blocks s.released h s am) (numbers : Numbers h s am) : Numbers h t am := by
+  refine numbers.of_kept heap fun l c w old atCell live map before => ?_
+  obtain ⟨_, read, bound, _⟩ := heap.at_live atCell live map
+  cases before.symm.trans read
+  have least := (MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ before).2.2.2.1
+  have inside := heap.frontier.cursorInBounds
+  exact readLiveHeader_of_bytes_eq mirror.size before fun x lo hi =>
+    readByte_of_get (mirror.bytes x (mirror.own free atCell live map before lo (by omega)) (by omega)) (by omega)
+
 /-- A list with one related entry of `gs` for each entry of `cs`, in the order of `cs`. -/
 private theorem pick_related {α β : Type} {R : α → β → Prop} {gs : List α} : ∀ cs : List β,
     (∀ c ∈ cs, ∃ g ∈ gs, R g c) → ∃ gs', Fir.Compiler.Contract.ListRel R gs' cs ∧ ∀ g ∈ gs', g ∈ gs
@@ -120,6 +132,10 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
     refine ⟨Nat.zero_le _, fun l c w hdr atCell live map read => ?_⟩
     rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
     exact state.heap.2.headers.header l c w hdr atCell live map read
+  have numbers : Numbers rt.heap hosted.final.mem (restrictAddrMapToLive rt.heap am) := by
+    intro l c w hdr atCell live map read
+    rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
+    exact state.heap.2.numbers l c w hdr atCell live map read
   obtain ⟨globals, picked, among⟩ := pick_related
       (R := fun g c => c.1 = g.1 ∧ SpecValueRel (restrictAddrMapToLive rt.heap am) c.2 g.2) (gs := rt.globals)
       out.final.caches fun c mem => by
@@ -132,7 +148,8 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
   · refine ⟨hosted.final.mem.released, ⟨link.mirror.heapRel mapped.heap.1 free, mapped.heap.2⟩,
       fun _ => ⟨link.low, link.lists.fits, link.size, ?_,
         ⟨link.lists, link.mirror.blocks mapped.heap.1 free, link.above⟩,
-        link.mirror.canonical mapped.heap.1 free canonical⟩⟩
+        link.mirror.canonical mapped.heap.1 free canonical,
+        link.mirror.numbers mapped.heap.1 free numbers⟩⟩
     intro l w map
     obtain ⟨c, atCell, live⟩ := mapped.heap.2 l w map
     obtain ⟨w', map', _, hdr, read, _⟩ := mapped.heap.1.live l c atCell live

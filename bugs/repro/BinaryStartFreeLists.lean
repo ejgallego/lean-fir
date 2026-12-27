@@ -38,7 +38,8 @@ theorem zero_related (art : BinaryArtifact) :
   · intro _ _ h; simp [AddrMap.empty] at h
   · intro fits
     refine ⟨Nat.le_refl _, by simp only [mem]; omega, by simp only [mem, Array.size_replicate]; omega, ?_,
-      .empty (by simp only [mem]; omega) fun n lt => ?_⟩
+      .empty (by simp only [mem]; omega) fun n lt => ?_, ⟨Nat.zero_le _, fun _ _ _ _ h => by simp at h⟩,
+      fun _ _ _ _ h => by simp at h⟩
     · intro _ _ h; simp [AddrMap.empty] at h
     · have low := linkedReportFinish_ge_heapBase art.linked
       simp only [mem]
@@ -50,7 +51,7 @@ theorem ones_not_related (art : BinaryArtifact) (fits : linkedReportFinish art.l
     (h : Spec.Heap .bits32) (addrMap : AddrMap) :
     ¬ binaryHeapRel art h (mem (linkedReportFinish art.linked) 1) addrMap := by
   rintro ⟨blocks, related⟩
-  obtain ⟨_, _, _, _, free⟩ := related.2 fits
+  obtain ⟨_, _, _, _, free, _⟩ := related.2 fits
   have low : 1024 ≤ linkedReportFinish art.linked := linkedReportFinish_ge_heapBase art.linked
   have one : ∀ n < 1024, (image (mem (linkedReportFinish art.linked) 1)).bytes n = 1 := by
     intro n lt

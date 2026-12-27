@@ -91,9 +91,10 @@ theorem decrement_step (rel : StoreRel tables h store m) (descriptors : store.ho
     (released : Spec.release h v check known = .ok h') :
     ∃ heap blocks, decrementReuse 1 check store [.i32 (UInt32.ofNat a.value)] = .Return [] (setHeap store heap blocks) ∧
       heap.heapCursor = store.host.runtime.heap.heapCursor ∧ StoreRel tables h' (setHeap store heap blocks) m := by
-  obtain ⟨t, blocks, ok, cursor, heap, headers, free⟩ :=
-    rel.heap.dec_blocks (I := fun h s => CanonicalFrom 0 h s m) CanonicalFrom.stable rel.free.headers rel.free.blocks object released
-  refine ⟨t, blocks, ?_, cursor, heap.withReleased _, ⟨free.withReleased _, headers.withReleased _⟩⟩
+  obtain ⟨t, blocks, ok, cursor, heap, ⟨headers, numbers⟩, free⟩ :=
+    rel.heap.dec_blocks (CountStable.and (CanonicalFrom.stable (low := 0)) Numbers.stable)
+      ⟨rel.free.headers, rel.free.numbers⟩ rel.free.blocks object released
+  refine ⟨t, blocks, ?_, cursor, heap.withReleased _, ⟨free.withReleased _, headers.withReleased _, numbers⟩⟩
   rw [← descriptors] at ok
   simp only [decrementReuse, releaseStep, releaseMany, clearFailure, Word32.ofUInt32_ofNat_value,
     List.replicate_succ, List.replicate_zero, List.foldlM_cons, List.foldlM_nil, ok, bind, Except.bind, pure, Except.pure]

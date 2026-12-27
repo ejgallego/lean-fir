@@ -1446,7 +1446,7 @@ theorem preserve_binaryHeapRel_of_disjoint_update
     (hBytesAbove : ∀ addr, desc.finish ≤ addr → t'.memory.readByte addr = t.memory.readByte addr) :
     BinaryBlocks art blocks h t' am := by
   obtain ⟨hLive, hDisj⟩ := rel
-  obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon⟩ := hDisj hRoom
+  obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon, hNum⟩ := hDisj hRoom
   refine ⟨preserve_liveMappedHeapRel_of_disjoint_update hLive
       (Nat.le_trans hDescLe hCursorGe)
       (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
@@ -1457,7 +1457,9 @@ theorem preserve_binaryHeapRel_of_disjoint_update
     hFree.frame hLive.1 (linkedReportFinish_ge_heapBase _) hCursorGe hAddrsGe hCursorEq (Nat.le_of_eq hSizeEq.symm)
       (fun addr place _ => place.elim (hBytesBelow addr) fun ge => hBytesAbove addr (Nat.le_trans hDescLe ge)),
     preserve_canonicalHeaders_of_disjoint_update hCanon (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
-      hCursorEq hSizeEq hBytesAbove⟩
+      hCursorEq hSizeEq hBytesAbove,
+    hNum.of_kept hLive.1 fun l _ a _ _ _ map read => readLiveHeader_of_bytes_eq (Nat.le_of_eq hSizeEq.symm) read
+      fun off lo _ => hBytesAbove off (Nat.le_trans (Nat.le_trans hDescLe (hAddrsGe l a map)) lo)⟩
 
 /-- Corollary: `resetFunction desc` preserves `BinaryBlocks`, `LiveMappedHeapRel`,
 `CanonicalHeaders`, and resets `readPanicReports` to `.ok (#[], false)`. -/
@@ -1748,7 +1750,7 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
       | erased => exact .erased
       | _ => cases hTy
     obtain ⟨hLive, hDisj⟩ := rel
-    obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon⟩ := hDisj hRoom
+    obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon, hNum⟩ := hDisj hRoom
     have hAbove : v.classify = .heap → linkedReportFinish art.linked ≤ v.value := by
       intro hHeap
       cases hObj with
@@ -1773,6 +1775,11 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
     have hFree' : ReleasedBlocks (linkedReportFinish art.linked) h' t' am blocks := by
       obtain ⟨t₂, hInc₂, _, _, hNext⟩ := hLive.1.inc_value_with
         (ReleasedBlocks.stable (linkedReportFinish_ge_heapBase _) hAddrsGe) hFree hObj hStep
+      cases hInc.symm.trans hInc₂
+      exact hNext
+    have hNum' : Numbers h' t' am := by
+      obtain ⟨t₂, hInc₂, _, _, hNext⟩ := hLive.1.inc_value_with (I := fun h s => Numbers h s am)
+        Numbers.stable hNum hObj hStep
       cases hInc.symm.trans hInc₂
       exact hNext
     have hLiveMap' : ∀ l addr, am l = some addr → Spec.LiveAt h' l := by
@@ -1805,7 +1812,7 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
         · exact ⟨d, (array_getElem?_setIfInBounds_other h _ hEq).trans cell, live⟩
     refine ⟨h', ⟨⟨hHeap', hLiveMap'⟩, fun _ => ⟨by rw [hCursorEq]; exact hCursorGe,
       by rw [hCursorEq]; exact hCursorLt, by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
-      hFree', hCan'.weaken⟩⟩,
+      hFree', hCan'.weaken, hNum'⟩⟩,
       hCan', hCursorEq, hSizeEq, hBytesBelow⟩
 
 /-- **End-to-end Tier 3 composition with `ResidentArrayBang.bang_implements`:**

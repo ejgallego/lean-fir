@@ -98,7 +98,7 @@ def hostedModelIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) 
   closures a := moduleClosures a.symbolic
   represents := fun own small known =>
     have ⟨_, map, rel⟩ := HeapRel.represents_canonical (ClosureTables.ofModule_cover _) own small known
-    ⟨_, map, MemRel.emptied reuse rel.1 rel.2⟩
+    ⟨_, map, MemRel.emptied reuse rel.1 rel.2.1 rel.2.2⟩
   abi := hostedBackend_abi
   total := by
     intro tgt a exp start

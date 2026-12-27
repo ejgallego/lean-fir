@@ -30,7 +30,7 @@ theorem HeapRel.roomy_start_canonical {backend : TargetBackend .bits32} {m : Spe
     (art : CompiledArtifact backend m.program entries entry)
     (ok : LegalInput m entry slots src (HeapRel tables) M art.abi input)
     (small : SmallRun m src entry input) :
-    ∃ init, RelatedStart (fun h mem am => HeapRel tables h mem am ∧ CanonicalHeaders h mem am) art input init ∧
+    ∃ init, RelatedStart (fun h mem am => HeapRel tables h mem am ∧ CanonicalHeaders h mem am ∧ Numbers h mem am) art input init ∧
       WithinCharge init.state.mem input.rt.heap ∧
       init.state.mem.heapCursor ≤ heapBase + floorBytes := by
   have limit : heapBytes input.rt.heap ≤ floorBytes := small.heap (n := 0) rfl
@@ -38,7 +38,7 @@ theorem HeapRel.roomy_start_canonical {backend : TargetBackend .bits32} {m : Spe
   obtain ⟨mem, addrMap, rel, bound, canonical⟩ := HeapRel.repack
     (rt := input.rt) ok.owned.heap limit old
   let bounded : HeapRelation := fun h mem am =>
-    (HeapRel tables h mem am ∧ CanonicalHeaders h mem am) ∧ WithinCharge mem h
+    (HeapRel tables h mem am ∧ CanonicalHeaders h mem am ∧ Numbers h mem am) ∧ WithinCharge mem h
   have valid : LegalInput m entry slots src bounded M art.abi input :=
     ⟨ok.abi, ok.trace, ok.args, ok.owned, ok.caches, ok.entrySlot, mem, addrMap, ⟨rel, canonical⟩, bound⟩
   obtain ⟨init, world, map, state, args⟩ :=

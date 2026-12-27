@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-noncanonical-natural-operand
-status: candidate
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -15,8 +15,8 @@ tags: [program-instance, retain-control]
 
 # Summary
 
-`binaryHeapRel` accepts a live natural whose W6 decoder succeeds but whose
-two-limb layout fails the W7 big-numeric validator. The compiled `Nat.decEq`
+`binaryHeapRel` accepted a live natural whose W6 decoder succeeds but whose
+two-limb layout fails the W7 big-numeric validator. It now excludes this layout. The compiled `Nat.decEq`
 control traps on that supplied layout, while its source call and ordinary
 canonical allocation return the expected result.
 
@@ -48,10 +48,10 @@ axioms, then compiles and executes the captured `Nat.decEq` control. It fails
 with a Lean error if the source result, ordinary allocation control, immediate
 control, or noncanonical trap differs from the recorded result.
 
-This is an artifact-specific witness for the confirmed
+This is an artifact-specific witness for the
 [`spec-heap-big-numeric-canonical` discrepancy](FIR-BUG-wasm-none-spec-heap-big-numeric-canonical.md).
-It proves the concrete object satisfies `binaryHeapRel` for any linked
-artifact within the report-floor budget, and the executable checks the
+It proves the concrete object satisfies `LiveMappedHeapRel` and not
+`binaryHeapRel` for any linked artifact within the report-floor budget, and the executable checks the
 captured linked `Nat.decEq` body. It does not prove that the constructed start
 satisfies `LegalInput` or that a source-produced start has this layout.
 
@@ -67,8 +67,8 @@ resident helper.
 ## Actual behavior
 
 W6 `readNatural` accepts the count-2 representation and returns `2^31`.
-`binaryHeapRel` admits a matching singleton heap and memory under the report
-floor budget. The captured linked big-numeric `Nat.decEq` traps with
+Before the fix `binaryHeapRel` admitted a matching singleton heap and memory under
+the report floor budget. The captured linked big-numeric `Nat.decEq` traps with
 `unreachable` on the same two-limb shape. Its post-trap memory still decodes
 the natural successfully. The canonical `allocateNatural` control returns
 false, and the immediate-only control returns true.
@@ -77,8 +77,8 @@ false, and the immediate-only control returns true.
 
 `NaturalOperandShape.lean` proves that for every binary artifact with
 `linkedReportFinish art.linked + floorBytes < wordModulus`, there are a
-singleton `2^31` heap, address map and memory satisfying `binaryHeapRel art`;
-the mapped object starts at `linkedReportFinish`. The proof also establishes
+singleton `2^31` heap, address map and memory satisfying `LiveMappedHeapRel` and
+`CanonicalFrom 0`, but not `binaryHeapRel art`; the mapped object starts at `linkedReportFinish`. The proof also establishes
 `readNatural = .ok (2^31)`, header count 2, reserved words zero, a 48-byte
 allocation, a zero high limb, and failure of `NaturalValidatorAdmission`.
 `#print axioms` reports `[propext, Classical.choice, Quot.sound]` with no
@@ -97,9 +97,9 @@ already proved for natural and integer objects in
 [`NatDecisionContract.lean`](../integration/talos/FirTalos/Binary/NatDecisionContract.lean).
 W6's natural reader accepts redundant high zero limbs, while the W7
 big-numeric validator requires the top limb to be nonzero. Validator
-admission therefore does not follow from `binaryHeapRel` alone.
+admission therefore did not follow from the old `binaryHeapRel` alone.
 
-The checked theorem is about `binaryHeapRel`, and the executable uses a
+The checked theorem is about the heap relations, and the executable uses a
 manually supplied `TargetInit`. This reproduction does **not** establish that
 the constructed state satisfies the full public `LegalInput` predicate or
 that an ordinary source-produced input can have this layout.
@@ -124,11 +124,12 @@ None.
 
 ## Resolution and regression
 
-The broader discrepancy is confirmed in
+Fixed with the broader discrepancy
 [`FIR-BUG-wasm-none-spec-heap-big-numeric-canonical`](FIR-BUG-wasm-none-spec-heap-big-numeric-canonical.md).
-Keep this artifact-specific reproduction as a `retain-control` program-instance
-control. The end-to-end Nat decision theorem in `NatDecisionContract.lean`
-requires a `CanonicalArgsAt` premise for heap operands, and its immediate-only
-variant discharges that premise when all relevant calls use tagged operands.
-This witness does not show that either theorem's `MeetsContract` conclusion
-fails on a `LegalInput`.
+`binaryHeapRel` now includes `Numbers`, which fixes the limb count.
+`binary_noncanonical_natural_witness` in the reproduction proves that the two-limb
+layout is not related. Keep this reproduction as a `retain-control`
+program-instance control. The executable still traps on the layout, as it should.
+
+The older end-to-end Nat decision theorem in `NatDecisionContract.lean` still has
+its `CanonicalArgsAt` premise for heap operands.

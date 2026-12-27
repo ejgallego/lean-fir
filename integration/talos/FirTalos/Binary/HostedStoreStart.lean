@@ -217,6 +217,20 @@ theorem sanitizeStartHeap_canonicalFrom {tables : ClosureTables} {h : Spec.Heap 
   obtain ⟨hLo, hExact, hZero⟩ := canon.header l c w hdr atCell live map before
   exact ⟨hLo, exactWords_of_bytes_eq hExact hBytes, hZero⟩
 
+/-- `sanitizeStartHeap` preserves the numbers. -/
+theorem sanitizeStartHeap_numbers {tables : ClosureTables} {h : Spec.Heap .bits32}
+    {ms : MemoryState} {addrMap : AddrMap} {start pages : Nat} {blocks : ReleasedBlockIndex}
+    (rel : HeapRel tables h ms addrMap) (numbers : Numbers h ms addrMap)
+    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
+    Numbers h (sanitizeStartHeap start blocks ms pages) addrMap := by
+  refine numbers.of_kept rel fun l c w old _ _ map before => ?_
+  have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.1
+  have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.2.2
+  have hAbove := hAddrs l w map
+  exact readLiveHeader_of_bytes_eq (by simpa using hSizeLe) before fun x lo hi =>
+    sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo) (by omega) hSizeLe
+
 /-- For `reuse = false`, `sanitizeStartHeap` satisfies `MemRel false` directly
 from `BinaryBlocks` alone. -/
 theorem sanitizeStartHeap_memRel_frontier {art : BinaryArtifact}
@@ -244,7 +258,8 @@ theorem sanitizeStartHeap_memRel_reuse {art : BinaryArtifact}
   obtain ⟨hLow, _, _, hAddrs, hRelBlocks, _⟩ := related.2 fits
   exact ⟨sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe,
     sanitizeStartHeap_blocks related.1.1 hRelBlocks.free hAddrs hSizeLe,
-    sanitizeStartHeap_canonicalFrom related.1.1 (related.canonical fits) hAddrs hSizeLe⟩
+    sanitizeStartHeap_canonicalFrom related.1.1 (related.canonical fits) hAddrs hSizeLe,
+    sanitizeStartHeap_numbers related.1.1 (related.numbers fits) hAddrs hSizeLe⟩
 
 /-- `StateRel` lifts from `BinaryBlocks` to `MemRel false` under `sanitizeStartHeap`. -/
 theorem sanitizeStartHeap_stateRel_frontier {art : BinaryArtifact}

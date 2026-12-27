@@ -1,5 +1,6 @@
 import Fir.Compiler.PrimitiveHeap
 import Fir.Compiler.HeapClosureCall
+import Fir.Compiler.HeapNumbers
 import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
 import Fir.Wasm.Concrete.SpecHeapPersist
 import Fir.Wasm.Concrete.SpecHeapReleased
@@ -23,10 +24,12 @@ variable {tables : ClosureTables} {h : Spec.Heap .bits32} {s t : MemoryState} {m
   {blocks rest : ReleasedBlockIndex}
 
 /-- The released blocks are free, and the headers of the live objects have canonical words. The emitted
-helpers compare whole header words, and the linked module keeps its lists in the free blocks. -/
+helpers compare whole header words, and the linked module keeps its lists in the free blocks. Live numbers
+have the least count of limbs, because the number helpers trap on any other count. -/
 structure Free (blocks : ReleasedBlockIndex) (h : Spec.Heap .bits32) (s : MemoryState) (m : AddrMap) : Prop where
   blocks : Blocks blocks h s m
   headers : CanonicalFrom 0 h s m
+  numbers : Numbers h s m
 
 theorem CanonicalFrom.weaken {low : Nat} (inv : CanonicalFrom low h s m) : CanonicalFrom 0 h s m :=
   ⟨Nat.zero_le _, fun l c a hdr cell live map read => ⟨Nat.zero_le _, (inv.header l c a hdr cell live map read).2⟩⟩
@@ -35,20 +38,25 @@ theorem CanonicalFrom.withReleased {low : Nat} (inv : CanonicalFrom low h s m) (
     CanonicalFrom low h { s with released := list } m := ⟨inv.cursor, inv.header⟩
 
 theorem Free.withReleased (free : Free blocks h s m) (list : ReleasedBlockIndex) :
-    Free blocks h { s with released := list } m := ⟨free.blocks.withReleased list, free.headers.withReleased list⟩
+    Free blocks h { s with released := list } m :=
+  ⟨free.blocks.withReleased list, free.headers.withReleased list, free.numbers⟩
 
-/-- Every step that writes whole headers of live objects keeps both facts. -/
+/-- Every step that writes whole headers of live objects keeps these facts. -/
 theorem Free.stable : CountStable tables m fun h s => Free blocks h s m := by
   intro h s l c a hdr next new t rel atCell alive map read post counted ok inv
   exact ⟨Blocks.stable rel atCell alive map read post counted ok inv.blocks,
-    CanonicalFrom.stable rel atCell alive map read post counted ok inv.headers⟩
+    CanonicalFrom.stable rel atCell alive map read post counted ok inv.headers,
+    Numbers.stable rel atCell alive map read post counted ok inv.numbers⟩
 
 theorem HeapRel.persist_free (rel : HeapRel tables h s m) {v : Spec.Value .bits32} {h' : Spec.Heap .bits32}
     (val : SpecObjectRel m a v) (step : Spec.persistAt h.size h v = .ok h')
     (ok : markPersistent s a tables.descriptors = .ok t) (free : Free blocks h s m) : Free blocks h' t m := by
   obtain ⟨_, again, _, _, canonical⟩ := rel.persist val step
   cases ok.symm.trans again
-  exact ⟨rel.persist_blocks val step ok free.blocks, canonical free.headers⟩
+  obtain ⟨_, same, _, _, numbers⟩ := rel.persist_with (I := fun h s => Numbers h s m)
+    (CountStable.marks Numbers.stable) free.numbers val step
+  cases ok.symm.trans same
+  exact ⟨rel.persist_blocks val step ok free.blocks, canonical free.headers, numbers⟩
 
 /-- A header that is copied to another address keeps its words. -/
 theorem exactWords_copied {a b : Word32} {hdr : Header} (exact : hdr.ExactWords s.memory a)
@@ -223,7 +231,10 @@ theorem HeapRel.leaf_in (rel : HeapRel tables h s m) (free : Free blocks h s m) 
     obtain ⟨hdr, read, _⟩ := p.cell m
     rw [← size]
     exact ⟨leaf_canonical rel inv fine ok, hdr, read⟩) ran heap
-  exact ⟨ext, heap, val, ⟨free', headers⟩, growth, Nat.le_trans spent (Nat.add_le_add_left (cellBytes_le o) _)⟩
+  have numbers := free.numbers.alloc_in (bytes := cellBytes o) (obj := o) rel free.blocks (fun rel _ ok => by
+    have p := Primitives.allocateLeaf_placed rel fine ok
+    exact ⟨⟨p.frontier, p.growth, p.fresh, p.heap, p.cell _, p.spent⟩, leaf_number rel fine ok⟩) ran
+  exact ⟨ext, heap, val, ⟨free', headers, numbers⟩, growth, Nat.le_trans spent (Nat.add_le_add_left (cellBytes_le o) _)⟩
 
 theorem HeapRel.ctor_in (rel : HeapRel tables h s m) (free : Free blocks h s m)
     {info : LCNF.CtorInfo} {fields : Array Word32} {xs : Array (Spec.Value .bits32)}
@@ -232,20 +243,24 @@ theorem HeapRel.ctor_in (rel : HeapRel tables h s m) (free : Free blocks h s m)
     (words : ∀ (i : Nat) (x : Spec.Value .bits32), xs[i]? = some x → ∃ w, fields[i]? = some w ∧ SpecObjectRel m w x)
     (ran : allocateIn (allocateConstructor · info fields) blocks s = .ok (t, rest, a)) :
     Took tables h s t m a rest (.ctor (newCtor info xs)) := by
+  have made : ∀ {h₀ s₀ t₀ a₀}, HeapRel tables h₀ s₀ m → h₀.size = h.size →
+      allocateConstructor s₀ info fields = .ok (t₀, a₀) →
+      Allocates tables s₀ t₀ (m.extend h.size a₀) a₀ (ConstructorLayout.ofInfo info).allocationBytes
+        (.ctor (newCtor info xs)) := fun {h₀ s₀ t₀ a₀} rel size ok => by
+    have ⟨_, next, _⟩ := rel.alloc_ctor_new fits ref arity count words ok
+    obtain ⟨nonempty, tag, sz, usize, ssize⟩ := layoutFits_bits32_ref_bounds fits ref
+    have growth := allocateConstructor_nonempty_prefixExtension _ _ info fields _ rel.frontier arity nonempty tag sz usize ssize ok
+    obtain ⟨_, alloc, _, _⟩ := allocateConstructor_nonempty_decompose _ _ info fields _ arity nonempty tag sz usize ssize ok
+    rw [← size]
+    exact .of_rel next growth (Nat.le_of_eq (rel.frontier.allocateObject_address alloc).symm)
+      (rel.ctor_spent fits ref arity ok)
   obtain ⟨ext, heap, val, free', growth, spent⟩ := rel.alloc_in (bytes := (ConstructorLayout.ofInfo info).allocationBytes)
     (obj := .ctor (newCtor info xs)) free.blocks
     (fun v mem => by
       obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
       obtain ⟨w, _, val⟩ := words i v at_
       exact ⟨w, val⟩)
-    (fun {h₀ s₀ t₀ a₀} rel size ok => by
-      have ⟨_, next, _⟩ := rel.alloc_ctor_new fits ref arity count words ok
-      obtain ⟨nonempty, tag, sz, usize, ssize⟩ := layoutFits_bits32_ref_bounds fits ref
-      have growth := allocateConstructor_nonempty_prefixExtension _ _ info fields _ rel.frontier arity nonempty tag sz usize ssize ok
-      obtain ⟨_, alloc, _, _⟩ := allocateConstructor_nonempty_decompose _ _ info fields _ arity nonempty tag sz usize ssize ok
-      rw [← size]
-      exact .of_rel next growth (Nat.le_of_eq (rel.frontier.allocateObject_address alloc).symm)
-        (rel.ctor_spent fits ref arity ok)) ran
+    made ran
   have headers := free.headers.alloc_in (obj := .ctor (newCtor info xs)) rel free.blocks (fun {h₀ s₀ t₀ a₀} rel size inv ok => by
     have ⟨ext, next, val⟩ := rel.alloc_ctor_new fits ref arity count words ok
     obtain ⟨w, map, _, hdr, read, _⟩ := next.live h₀.size { object := .ctor (newCtor info xs) } (by simp [Spec.alloc]) rfl
@@ -253,7 +268,8 @@ theorem HeapRel.ctor_in (rel : HeapRel tables h s m) (free : Free blocks h s m)
     cases map
     rw [← size]
     exact ⟨inv.alloc_ctor rel fits arity ok (by simp only [ref, ↓reduceIte]; rfl) ext val, hdr, read⟩) ran heap
-  refine ⟨ext, heap, val, ⟨free', headers⟩, growth, Nat.le_trans spent (Nat.add_le_add_left ?_ _)⟩
+  have numbers := free.numbers.alloc_in rel free.blocks (fun rel size ok => ⟨made rel size ok, fun _ _ => trivial⟩) ran
+  refine ⟨ext, heap, val, ⟨free', headers, numbers⟩, growth, Nat.le_trans spent (Nat.add_le_add_left ?_ _)⟩
   have same : (ConstructorLayout.ofInfo info).allocationBytes = cellBytes (.ctor (newCtor info xs)) := by
     simp [ConstructorLayout.ofInfo, cellBytes, payloadBytes, newCtor, count, Fir.Wasm.Concrete.target, Nat.add_assoc]
   rw [same]
@@ -264,20 +280,24 @@ theorem HeapRel.closure_in (rel : HeapRel tables h s m) (free : Free blocks h s 
     (caps : Captures m ks xs lanes) (lt : xs.size < arity) (fits : arity < UInt32.size) (res : tables.resolves f ks = true)
     (ran : allocateIn (allocateClosure · tables.dispatch tables.descriptors f arity ks lanes) blocks s = .ok (t, rest, a)) :
     Took tables h s t m a rest (.closure f arity xs) := by
+  have made : ∀ {h₀ s₀ t₀ a₀}, HeapRel tables h₀ s₀ m → h₀.size = h.size →
+      allocateClosure s₀ tables.dispatch tables.descriptors f arity ks lanes = .ok (t₀, a₀) →
+      Allocates tables s₀ t₀ (m.extend h.size a₀) a₀ (objectBytes (.closure f arity xs)) (.closure f arity xs) :=
+    fun {h₀ s₀ t₀ a₀} rel size ok => by
+    obtain ⟨_, next, _, spent⟩ := rel.alloc_closure caps lt fits res ok
+    obtain ⟨i, j, hi, hj⟩ := ClosureTables.ids res
+    have lt' : lanes.size < arity := by rw [caps.size]; exact lt
+    have post := allocateClosure_block _ _ tables.dispatch tables.descriptors f arity ks lanes
+      _ i j rel.frontier (caps.count.trans caps.size.symm) lt' hi hj fits (Nat.lt_trans lt' fits) caps.typed ok
+    rw [← size]
+    exact .of_rel next post.frame (Nat.le_of_eq post.fresh.symm) spent
   obtain ⟨ext, heap, val, free', growth, spent⟩ := rel.alloc_in (bytes := objectBytes (.closure f arity xs)) (obj := .closure f arity xs) free.blocks
     (fun v mem => by
       obtain ⟨i, at_⟩ := Array.getElem?_of_mem mem
       have lt := (Array.getElem?_eq_some_iff.mp at_).1
       obtain ⟨_, w, _, val⟩ := caps.slot i _ v (Array.getElem?_eq_getElem (by rw [caps.count]; exact lt)) at_
       exact ⟨w, val⟩)
-    (fun {h₀ s₀ t₀ a₀} rel size ok => by
-      obtain ⟨_, next, _, spent⟩ := rel.alloc_closure caps lt fits res ok
-      obtain ⟨i, j, hi, hj⟩ := ClosureTables.ids res
-      have lt' : lanes.size < arity := by rw [caps.size]; exact lt
-      have post := allocateClosure_block _ _ tables.dispatch tables.descriptors f arity ks lanes
-        _ i j rel.frontier (caps.count.trans caps.size.symm) lt' hi hj fits (Nat.lt_trans lt' fits) caps.typed ok
-      rw [← size]
-      exact .of_rel next post.frame (Nat.le_of_eq post.fresh.symm) spent) ran
+    made ran
   have headers := free.headers.alloc_in (obj := .closure f arity xs) rel free.blocks (fun {h₀ s₀ t₀ a₀} rel size inv ok => by
     obtain ⟨ext, next, val, _⟩ := rel.alloc_closure caps lt fits res ok
     obtain ⟨i, j, hi, hj⟩ := ClosureTables.ids res
@@ -305,7 +325,8 @@ theorem HeapRel.closure_in (rel : HeapRel tables h s m) (free : Free blocks h s 
     rw [← size]
     exact ⟨inv.object rel alloc post.frame written.size
       (fun off high => written.byteFrame off (.inl (by simp only [closureCaptureAddress]; omega))) ext val, hdr, read⟩) ran heap
-  exact ⟨ext, heap, val, ⟨free', headers⟩, growth, spent⟩
+  have numbers := free.numbers.alloc_in rel free.blocks (fun rel size ok => ⟨made rel size ok, fun _ _ => trivial⟩) ran
+  exact ⟨ext, heap, val, ⟨free', headers, numbers⟩, growth, spent⟩
 
 /-- An operation that returns a tagged value leaves the blocks and the heap as they are. -/
 theorem allocateIn_tagged (free : Blocks blocks h s m) {op : MemoryState → Except ConcreteError (MemoryState × Word32)}
@@ -343,7 +364,10 @@ theorem HeapRel.delete_in (rel : HeapRel tables h s m) (free : Free blocks h s m
       simp [Word32.classify, zero] at heap
     have deleted : deleteObject s a = .ok t := by
       simp [deleteObject, nonzero, heap, read, liftMemory, bind, Except.bind, obj.not_promoted read, write]
-    refine ⟨t, blocks.free a hdr, ?_, cursor, image, ?_, free.headers.delete rel (.heap _ _ map heap) live deleted⟩
+    obtain ⟨_, same, _, _, numbers⟩ := rel.update_with (I := fun h s => Numbers h s m) Numbers.stable free.numbers
+      atCell alive map read (next := {c with live := false, rc := 0}) (new := hdr.forRelease) (by simp) (by simp)
+    cases write.symm.trans same
+    refine ⟨t, blocks.free a hdr, ?_, cursor, image, ?_, free.headers.delete rel (.heap _ _ map heap) live deleted, numbers⟩
     · simp [deleteIn, deleteObject, nonzero, heap, read, liftMemory, bind, Except.bind, obj.not_promoted read, write, Except.map]
     · have dead := free.blocks.dead rel atCell alive map read (next := {c with live := false, rc := 0}) rfl write
       unfold ReleasedBlockIndex.free

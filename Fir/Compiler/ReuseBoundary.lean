@@ -15,7 +15,8 @@ namespace Fir.Compiler.Primitives
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 
-/-- `HeapRel`, and with reuse also a correct list of released blocks and canonical headers.
+/-- `HeapRel`, and with reuse also a correct list of released blocks, canonical headers and
+canonical numbers.
 The emitted helpers rely on both. -/
 def MemRel : Bool → ClosureTables → HeapRelation
   | false, tables => HeapRel tables
@@ -30,11 +31,12 @@ theorem MemRel.heap {reuse : Bool} (rel : MemRel reuse tables h mem am) : HeapRe
   · exact rel.1
 
 /-- A related state stays related when its list is made empty. -/
-theorem MemRel.emptied (reuse : Bool) (rel : HeapRel tables h mem am) (canonical : CanonicalHeaders h mem am) :
+theorem MemRel.emptied (reuse : Bool) (rel : HeapRel tables h mem am) (canonical : CanonicalHeaders h mem am)
+    (numbers : Numbers h mem am) :
     MemRel reuse tables h { mem with released := [] } am := by
   cases reuse
   · exact rel.withReleased []
-  · exact ⟨rel.withReleased [], .none, canonical.weaken.withReleased []⟩
+  · exact ⟨rel.withReleased [], .none, canonical.weaken.withReleased [], numbers⟩
 
 theorem legal_of_memRel {reuse : Bool} {Abi : Type} {M : Abi → Spec.Module → Name → Prop} {abi : Abi} {input : SourceInput}
     (ok : LegalInput m entry slots oracle (MemRel reuse tables) M abi input) :
@@ -51,7 +53,7 @@ theorem MemRel.roomy {reuse : Bool} {backend : TargetBackend .bits32} {entries :
     ∃ init, RelatedStart (MemRel reuse tables) art input init ∧ WithinCharge init.state.mem input.rt.heap := by
   obtain ⟨init, ⟨world, map, rel, args⟩, room, _⟩ := HeapRel.roomy_start_canonical art (legal_of_memRel ok) small
   exact ⟨{ init with state := { init.state with mem := { init.state.mem with released := [] } } },
-    ⟨world, map, ⟨MemRel.emptied reuse rel.heap.1 rel.heap.2, rel.caches, rel.host⟩, args⟩, room⟩
+    ⟨world, map, ⟨MemRel.emptied reuse rel.heap.1 rel.heap.2.1 rel.heap.2.2, rel.caches, rel.host⟩, args⟩, room⟩
 
 
 end Fir.Compiler.Primitives

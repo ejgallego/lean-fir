@@ -1,4 +1,5 @@
 import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
+import Fir.Wasm.Concrete.SpecHeapNumbers
 
 set_option autoImplicit false
 
@@ -126,6 +127,28 @@ theorem CanonicalFrom.replace {low : Nat} (inv : CanonicalFrom low h s m) (rel :
       obtain ⟨base, exact, zero⟩ := inv.header i d w r atD liveD mapped oldRead
       exact ⟨base, exactWords_of_bytes_eq exact bytes, zero⟩
 
+/-- A written object that is a constructor has no number in its header. -/
+theorem Numbers.replace (inv : Numbers h s m) (rel : HeapRel tables h s m)
+    (atCell : h[l]? = some c) (live : c.live = true) (map : m l = some a)
+    (read : s.readLiveHeader a = .ok hdr)
+    (writes : WritesOnly s t a.value (a.value + hdr.allocationBytes.toNat)) {k : Spec.Constructor .bits32} :
+    Numbers (h.setIfInBounds l { c with object := .ctor k }) t m := by
+  intro i d w r atD liveD mapped get
+  by_cases eq : i = l
+  · subst i
+    rw [array_getElem?_setIfInBounds_same h _ (Array.getElem?_eq_some_iff.mp atCell).1] at atD
+    cases atD
+    trivial
+  · rw [array_getElem?_setIfInBounds_other h _ eq] at atD
+    obtain ⟨old, oldRead, _⟩ := rel.at_live atD liveD mapped
+    have disj := rel.disjoint _ _ _ _ _ _ _ _ eq atD liveD atCell live mapped map oldRead read
+    have small := (MemoryState.PrefixExtension.readLiveHeader_facts s w old oldRead).2.2.2.1
+    have bytes : ∀ off, w.value ≤ off → off < w.value + headerBytes →
+        t.memory.readByte off = s.memory.readByte off := fun off low high =>
+      writes.frame off (by omega)
+    cases (readLiveHeader_of_bytes_eq (Nat.le_of_eq writes.size.symm) oldRead bytes).symm.trans get
+    exact inv i d w r atD liveD mapped oldRead
+
 /-- Released blocks stay free when a live object is written and keeps its extent. -/
 theorem Blocks.replace {blocks : ReleasedBlockIndex} (free : Blocks blocks h s m) (rel : HeapRel tables h s m)
     (atCell : h[l]? = some c) (live : c.live = true) (map : m l = some a) (read : s.readLiveHeader a = .ok hdr)
@@ -177,7 +200,7 @@ theorem HeapRel.update_ctor (rel : HeapRel tables h s m) (val : SpecValueRel m (
       WritesOnly s t (a.value + headerBytes) (a.value + hdr.allocationBytes.toNat)) :
     ∃ t, run = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧
       (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
-      ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
+      (∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m) ∧ (Numbers h s m → Numbers h' t m) := by
   obtain ⟨l, c, k, k', rfl, atCell, live, _, obj, _, rfl⟩ := spec_modifyCtor_decompose step
   obtain ⟨t, ok, cursor, sub⟩ := sub
   cases val with
@@ -191,7 +214,8 @@ theorem HeapRel.update_ctor (rel : HeapRel tables h s m) (val : SpecValueRel m (
     have same := readLiveHeader_of_bytes_eq (Nat.le_of_eq writes.size.symm) read bytes
     refine ⟨t, ok, cursor, rel.replace_ctor atCell live map read writes (fun r get => ?_) sub,
       fun inv => inv.replace rel atCell live map read writes fun r get => ?_,
-      fun free => free.replace rel atCell live map read writes fun r get => ?_⟩
+      fun free => free.replace rel atCell live map read writes fun r get => ?_,
+      fun inv => inv.replace rel atCell live map read writes⟩
     · cases same.symm.trans get; rfl
     · cases same.symm.trans get
       obtain ⟨_, exact, zero⟩ := inv.header l c a _ atCell live map read
@@ -235,7 +259,7 @@ theorem HeapRel.oset (rel : HeapRel tables h s m) (val : SpecValueRel m (.word32
       return { c with objectFields := c.objectFields.setIfInBounds i x }) = .ok h') :
     ∃ t, writeObjectField s a i w = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧
       (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
-      ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
+      (∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m) ∧ (Numbers h s m → Numbers h' t m) := by
   refine rel.update_ctor val step (spec_oset_refines rel.constructors val field (modifyCtor_view step)) ?_
   intro hdr t ext ok
   have room := ext.fields
@@ -264,7 +288,7 @@ theorem HeapRel.uset (rel : HeapRel tables h s m) (val : SpecValueRel m (.word32
       return { c with usizeFields := c.usizeFields.setIfInBounds idx (some u) }) = .ok h') :
     ∃ t, writeUSizeSlot s a slot (UInt32.ofBitVec u) = .ok t ∧ t.heapCursor = s.heapCursor ∧
       HeapRel tables h' t m ∧ (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
-      ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
+      (∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m) ∧ (Numbers h s m → Numbers h' t m) := by
   refine rel.update_ctor val step (spec_uset_refines rel.constructors val u (modifyCtor_view step)) ?_
   intro hdr t ext ok
   have room := ext.fields
@@ -334,7 +358,7 @@ theorem HeapRel.sset (rel : HeapRel tables h s m) (val : SpecValueRel m (.word32
     {slot off : Nat} (step : Spec.modifyCtor h v (·.write slot off sv) = .ok h') :
     ∃ t, writeScalarField s a slot off cv sv.type = .ok t ∧ t.heapCursor = s.heapCursor ∧
       HeapRel tables h' t m ∧ (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
-      ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
+      (∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m) ∧ (Numbers h s m → Numbers h' t m) := by
   refine rel.update_ctor val step
     (spec_sset_refines rel.constructors val scalar (modifyCtor_view step)) ?_
   intro hdr t ext ok
@@ -354,7 +378,7 @@ theorem HeapRel.setTag (rel : HeapRel tables h s m) (val : SpecValueRel m (.word
     (step : Spec.modifyCtor h v (fun c => .ok { c with tag := tag }) = .ok h') :
     ∃ t, writeTag s a tag = .ok t ∧ t.heapCursor = s.heapCursor ∧ HeapRel tables h' t m ∧
       (∀ {low : Nat}, CanonicalFrom low h s m → CanonicalFrom low h' t m) ∧
-      ∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m := by
+      (∀ {blocks}, Blocks blocks h s m → Blocks blocks h' t m) ∧ (Numbers h s m → Numbers h' t m) := by
   obtain ⟨t, ok, cursor, sub⟩ := spec_setTag_refines rel.constructors val fits (modifyCtor_view step)
   obtain ⟨l, c, k, k', rfl, atCell, live, _, obj, _, rfl⟩ := spec_modifyCtor_decompose step
   cases val with
@@ -382,7 +406,8 @@ theorem HeapRel.setTag (rel : HeapRel tables h s m) (val : SpecValueRel m (.word
       rfl
     refine ⟨_, ok, cursor, rel.replace_ctor atCell live map read writes
       (fun r get => by rw [own r get]) sub, fun inv => inv.replace rel atCell live map read writes
-      fun r get => ?_, fun free => free.replace rel atCell live map read writes fun r get => by rw [own r get]⟩
+      fun r get => ?_, fun free => free.replace rel atCell live map read writes fun r get => by rw [own r get],
+      fun inv => inv.replace rel atCell live map read writes⟩
     cases own r get
     exact ⟨.ofWrite_eq_ok bound write, (inv.header l c a hdr atCell live map read).2.2⟩
 

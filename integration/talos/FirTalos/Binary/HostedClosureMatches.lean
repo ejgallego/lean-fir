@@ -3246,8 +3246,14 @@ theorem closureMatches_hostedStoreRel_persistent_match_nonvacuous :
       refine ⟨?_, hExactHdr, fun _ => rfl⟩
       rw [hVal66568]; simp only [heapBase]; omega
   }
+  have hNum : Numbers hSpec heap am := fun l c addr hdr hAt _ _ _ => by
+    have hl0 : l = 0 :=
+      Nat.lt_one_iff.mp (by simpa [hSpecSize] using (Array.getElem?_eq_some_iff.mp hAt).1)
+    subst hl0
+    cases (Option.some.inj hAt : cell0 = c)
+    trivial
   have hMemRel : MemRel true tables hSpec heap am := by
-    simpa [heap] using MemRel.emptied true hHeapRel hCanon
+    simpa [heap] using MemRel.emptied true hHeapRel hCanon hNum
   have hHosting : ∀ arity fixed, Justified (.closureMatches `f arity fixed) a [.i32 66568] := fun _ _ =>
     ⟨tables, hSpec, am, hMemRel, rfl, rfl, rfl, Word32.ofUInt32 66568, 0, cell0, `f, 1, #[], by simp [objectArg],
       .heap 0 (Word32.ofUInt32 66568) rfl hCls66568, rfl, rfl, by decide, by simp, hSpec, hSpec, rfl, rfl⟩

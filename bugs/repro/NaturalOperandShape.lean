@@ -79,12 +79,16 @@ private theorem emptyAt_canonical (base : Nat) :
   intro loc cell addr hdr atCell live mapped read
   simp at atCell
 
-/-- A two-limb natural can satisfy the binary start relation even though the
-resident natural decision rejects its leading zero limb. -/
+/-- A two-limb natural satisfies the general heap relation, but the resident
+natural decision rejects its leading zero limb. The relation for the start of a
+binary excludes it by `Numbers`. -/
 theorem binary_noncanonical_natural_witness (art : BinaryArtifact)
     (fits : linkedReportFinish art.linked + floorBytes < wordModulus) :
     ∃ (mem : MemoryState) (addrMap : AddrMap) (address : Word32),
-      binaryHeapRel art (#[( { object := .natural (2 ^ 31) } : Spec.HeapCell .bits32)]) mem addrMap ∧
+      LiveMappedHeapRel (ClosureTables.ofModule art.source)
+        (#[( { object := .natural (2 ^ 31) } : Spec.HeapCell .bits32)]) mem addrMap ∧
+      CanonicalFrom 0 (#[( { object := .natural (2 ^ 31) } : Spec.HeapCell .bits32)]) mem addrMap ∧
+      ¬ binaryHeapRel art (#[( { object := .natural (2 ^ 31) } : Spec.HeapCell .bits32)]) mem addrMap ∧
       addrMap 0 = some address ∧
       address.value = linkedReportFinish art.linked ∧
       readNatural mem address = .ok (2 ^ 31) ∧
@@ -239,105 +243,21 @@ theorem binary_noncanonical_natural_witness (art : BinaryArtifact)
     subst loc
     refine ⟨{ object := .natural badValue }, ?_, rfl⟩
     · simp [heap, Spec.alloc]
-  have cursorEq : final.heapCursor = base + 48 := by
-    rw [show final.heapCursor = middle.heapCursor by rfl,
-      MemoryState.allocateObject_extent allocated]
-    have aligned : align8 (headerBytes + payloadBytes) = 48 := by
-      norm_num [payloadBytes, badLimbs, naturalLimbBytes, headerBytes, align8]
-    rw [addressEq, aligned]
-  have cursorLt : final.heapCursor < wordModulus := by
-    rw [cursorEq]
-    have floorLarge : 48 ≤ floorBytes := by norm_num [floorBytes]
-    omega
-  have memorySizeEq : final.memory.size = final.heapCursor := by
-    obtain ⟨raw, rawAllocated, headerWrite, rawCursor, _⟩ :=
-      MemoryState.allocateObject_header start middle .natural payloadBytes false
-        bigNaturalMarker (UInt32.ofNat badLimbs.length) 0 0 address allocated
-    have rawPost := MemoryState.allocate_spec start raw
-      (align8 (headerBytes + payloadBytes)) address rawAllocated
-    have aligned : align8 (headerBytes + payloadBytes) = 48 := by
-      norm_num [payloadBytes, badLimbs, naturalLimbBytes, headerBytes, align8]
-    have doubleAligned : align8 (align8 (headerBytes + payloadBytes)) = 48 := by
-      calc
-        _ = align8 (headerBytes + payloadBytes) := align8_align8 _
-        _ = 48 := aligned
-    have required : align8 start.heapCursor + align8 (align8 (headerBytes + payloadBytes)) =
-        start.memory.size := by
-      have alignBase : align8 start.heapCursor = base := by
-        rw [show start.heapCursor = base by rfl]
-        exact align8_eq_of_mod_eq_zero base baseAligned
-      rw [alignBase, doubleAligned, show start.memory.size = base + 48 by simp [start, emptyAt]]
-    have rawMemory : raw.memory = start.memory := by
-      rw [rawPost.memory, required]
-      rw [LinearMemory.growToFit]
-      split
-      · rfl
-      · omega
-    have rawSize : raw.memory.size = base + 48 := by
-      rw [rawMemory]
-      simp [start, emptyAt]
-    have headerBound : address.value + headerBytes ≤ raw.memory.size := by
-      rw [addressEq, rawSize]
-      norm_num [headerBytes]
-    have middleSize : middle.memory.size = raw.memory.size :=
-      Header.write_preserves_size raw.memory middle.memory address
-        (Header.forAllocation .natural (align8 (headerBytes + payloadBytes)) false
-          bigNaturalMarker (UInt32.ofNat badLimbs.length) 0 0) headerBound headerWrite
-    rw [show final.memory.size = middle.memory.size by exact writePost.size, cursorEq]
-    rw [middleSize, rawSize]
-  have zeroBelow : ∀ n < heapBase, final.memory[n]? = some 0 := by
-    intro n below
-    have belowBase : n < base := Nat.lt_of_lt_of_le below (linkedReportFinish_ge_heapBase art.linked)
-    have frame := writePost.byteFrame n (Or.inl (by rw [addressEq]; omega))
-    have allocFrame := startFrontier.allocateObject_prefixExtension allocated
-    have old : middle.memory.readByte n = start.memory.readByte n :=
-      allocFrame.readByte n (by simpa [start, emptyAt] using belowBase)
-    have finalByte : final.memory.readByte n = start.memory.readByte n := by
-      simp only [final, LinearMemory.readByte]
-      exact frame.trans old
-    have startGet : start.memory[n]? = some 0 := by
-      simp only [start, emptyAt, Array.getElem?_replicate]
-      have inRange : n < base + 48 := by omega
-      simp [inRange]
-    have byteZero : start.memory.readByte n = .ok 0 := by
-      simp only [LinearMemory.readByte, startGet]
-    have readEq : final.memory.readByte n = .ok 0 := finalByte.trans byteZero
-    change (match final.memory[n]? with
-      | some byte => Except.ok byte
-      | none => Except.error (MemoryError.outOfBounds n 1 final.memory.size)) = .ok 0 at readEq
-    cases get : final.memory[n]? with
-    | none => simp [get] at readEq
-    | some byte =>
-        have byteEq : byte = 0 := by simpa [get] using readEq
-        exact congrArg some byteEq
-  have binaryRel : binaryHeapRel art heap final addresses := by
-    refine ⟨[], ?_⟩
-    refine ⟨liveMapped, ?_⟩
-    intro fits'
-    refine ⟨?_, cursorLt, ?_, ?_, ?_, canonical⟩
-    · rw [cursorEq]
-      omega
-    · rw [memorySizeEq]
-      exact Nat.le_of_lt cursorLt
-    · intro loc addr found
-      have locZero : loc = 0 := by
-        by_contra ne
-        change (if loc = 0 then some address else AddrMap.empty loc) = some addr at found
-        have emptyEq : AddrMap.empty loc = some addr := by simpa [ne] using found
-        simp [AddrMap.empty] at emptyEq
-      subst loc
-      have addrEq : addr = address := by simpa [addresses, AddrMap.extend] using found.symm
-      subst addr
-      rw [addressEq]
-    · exact ReleasedBlocks.empty cursorLt zeroBelow
+  have canonicalLen : (naturalLimbs badValue).length = 1 := by
+    simp [naturalLimbs, badValue, UInt64.size]
+  have unrelated : ¬ binaryHeapRel art heap final addresses := by
+    rintro ⟨blocks, related⟩
+    have shape := related.numbers fits 0 { object := .natural badValue } address header
+      (by simp [heap, Spec.alloc]) rfl (by simp [addresses]) headerRead
+    have count : header.aux1.toNat = (naturalLimbs badValue).length := shape.2.1
+    rw [headerCount, canonicalLen] at count
+    norm_num [badLimbs] at count
   have noncanonical : ¬ ∃ other, NaturalValidatorAdmission final address badValue other := by
     intro admitted
     obtain ⟨other, admission⟩ := admitted
     have same : other = header := Except.ok.inj (admission.headerRead.symm.trans headerRead)
     subst other
     have count := admission.limbCount
-    have canonicalLen : (naturalLimbs badValue).length = 1 := by
-      simp [naturalLimbs, badValue, UInt64.size]
     have mismatch : badLimbs.length = (naturalLimbs badValue).length := by
       rw [← headerCount]
       exact count
@@ -346,8 +266,10 @@ theorem binary_noncanonical_natural_witness (art : BinaryArtifact)
       (address.value + headerBytes + naturalLimbBytes) = .ok 0 := by
     have top := writePost.limbAt 1 0 (by simp [badLimbs])
     simpa [final, naturalLimbBytes] using top
-  refine ⟨final, addresses, address, ?_, ?_, addressEq, naturalRead, ?_⟩
-  · simpa [badValue, heap, Spec.alloc] using binaryRel
+  refine ⟨final, addresses, address, ?_, ?_, ?_, ?_, addressEq, naturalRead, ?_⟩
+  · simpa [badValue, heap, Spec.alloc] using liveMapped
+  · simpa [badValue, heap, Spec.alloc] using canonical
+  · simpa [badValue, heap, Spec.alloc] using unrelated
   · simp [addresses]
   · exact ⟨header, headerRead, by rw [headerCount]; norm_num [badLimbs], rfl, rfl,
       by
@@ -394,7 +316,7 @@ run_cmd do
   let badNat := 2 ^ 31
   let base := linkedReportFinish compiled.linked
   unless base + floorBytes < wordModulus do
-    throwError "the control lacks the binaryHeapRel report-floor budget"
+    throwError "the control lacks the report-floor budget"
   logInfo m!"Tier 1 accepted eqZero; Nat.decEq is private and captured as one source import"
   logInfo m!"binary linked the big-numeric Nat.decEq body with no imports; report finish {base}"
 

@@ -301,7 +301,7 @@ theorem release_children {n : Wasm.Module} {self depth fuel stride : Nat} {w : W
 
 theorem Releasing.free_list {h : Spec.Heap .bits32} {r : MemoryState × ReleasedBlockIndex} {b : Store Unit}
     (state : Releasing start g tables am a held h r b) : Free r.2 h r.1 am :=
-  ⟨state.free.blocks.sub (List.sublist_append_right _ _), state.free.headers⟩
+  ⟨state.free.blocks.sub (List.sublist_append_right _ _), state.free.headers, state.free.numbers⟩
 
 /-- Nothing happens on either side. -/
 theorem Released.same {n : Wasm.Module} {self fuel : Nat} {h : Spec.Heap .bits32} {r : MemoryState × ReleasedBlockIndex} {b : Store Unit}
@@ -491,8 +491,9 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
     have fold : cell.object.fields.toList.foldlM (Spec.releaseAt depth) (h.setIfInBounds l {cell with live := false, rc := 0}) = .ok h' := by
       simpa [many, Array.foldlM_toList] using step
     obtain ⟨words, owned, len, children⟩ := obj.owned read
-    obtain ⟨mid, marked, cursor, related, headers⟩ := state.rel.update_with (I := fun h s => CanonicalFrom 0 h s am) CanonicalFrom.stable
-      state.free.headers atCell alive map read (next := {cell with live := false, rc := 0}) (new := head.forRelease)
+    obtain ⟨mid, marked, cursor, related, headers, numbers⟩ := state.rel.update_with
+      (CountStable.and (CanonicalFrom.stable (low := 0)) Numbers.stable)
+      ⟨state.free.headers, state.free.numbers⟩ atCell alive map read (next := {cell with live := false, rc := 0}) (new := head.forRelease)
       (fun impossible => by cases impossible) (fun impossible => by cases impossible)
     have blocks : Blocks ((held ++ [⟨w, head.allocationBytes.toNat⟩]) ++ r.2) (h.setIfInBounds l {cell with live := false, rc := 0}) mid am :=
       (state.free.blocks.dead state.rel atCell alive map read rfl marked).perm (by simpa using List.perm_middle.symm)
@@ -518,7 +519,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
         obtain ⟨room, load⟩ := kids i x hx
         rw [Nat.zero_add]
         refine ⟨room, (read32_congr (by omega) fun k first last => releaseHeader_bytes (by omega) (.inr (by omega))).trans load⟩)
-      ⟨related, ⟨blocks, headers⟩, view⟩ (by omega) fold
+      ⟨related, ⟨blocks, headers, numbers⟩, view⟩ (by omega) fold
     have cursors : r₁.1.heapCursor = r.1.heapCursor := cursor₁.cursor.trans cursor
     have dead₁ := keeps.dead mine dead state.view.lists.fits
     have away : ∀ x ∈ r₁.2, Apart ⟨w, head.allocationBytes.toNat⟩ x := fun x mem =>
@@ -550,7 +551,7 @@ theorem release_linked {n : Wasm.Module} {self release recycle : Nat} {closure :
       ((keeps_releaseHeader least fitsWord apart above room).trans (keeps.sub fun x mem => List.mem_append_left _ mem)).trans
         (keeps_recycled dead₂ state₁.view.lists.fits low apart above (by rw [keeps.pages]; exact room))
     refine ⟨(r₁.1, r₁.2.free w head), recycled mem₁ ⟨w, head.allocationBytes.toNat⟩, ?_, near, by omega,
-      ⟨state₁.rel, ⟨?_, state₁.free.headers⟩, view₂⟩, keepsAll, installed.enter fun Q done => ?_⟩
+      ⟨state₁.rel, ⟨?_, state₁.free.headers, state₁.free.numbers⟩, view₂⟩, keepsAll, installed.enter fun Q done => ?_⟩
     · have single : (head.refCount != 1) = false := by rw [one]; rfl
       rw [releaseFuel]
       simp only [class_, read, obj.not_promoted read, pers, frozen, keep, single, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
