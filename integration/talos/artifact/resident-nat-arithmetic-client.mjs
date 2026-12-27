@@ -98,8 +98,14 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
         if (host.classify(result) === "heap") {
           const header = host.readHeader(result);
           assert.equal(header.rc,
-            header.persistent ? 0 : divisor === 0n ? 2 : 1,
+            header.persistent ? 0 : 1,
             "unknown/zero divisor release must preserve exact ownership");
+          if (host.classify(input) === "heap") {
+            assert.notEqual(result >>> 0, input >>> 0,
+              "remainder must return a fresh object instead of aliasing borrowed input");
+            assert.equal(host.readHeader(input).rc, 1,
+              "borrowed dividend refcount must remain unchanged");
+          }
         }
       }
     }
@@ -462,6 +468,37 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
     "Nat.mul consumed its borrowed left input");
   assert.equal(host.readHeader(borrowedRight).rc, rightHeader.rc,
     "Nat.mul consumed its borrowed right input");
+
+  // Fresh-object ownership and exact-size allocation regressions
+  // (FIR-BUG-wasm-none-nat-div-quadratic-memory).
+  for (const [label, fn, aVal, bVal, expectedVal, exactBytes] of [
+    ["mul 1 * 2^64", mul, 1n, 1n << 64n, 1n << 64n, 48],
+    ["mul 2^64 * 1", mul, 1n << 64n, 1n, 1n << 64n, 48],
+    ["mul 2^64 * 2^64", mul, 1n << 64n, 1n << 64n, 1n << 128n, 56],
+    ["div 2^4000 / 1", div, 1n << 4000n, 1n, 1n << 4000n, 536],
+    ["mod 2^64 % 0", mod, 1n << 64n, 0n, 1n << 64n, 48],
+    ["mod 2^64 % 2^128", mod, 1n << 64n, 1n << 128n, 1n << 64n, 48],
+  ]) {
+    const aWord = naturalInput(host, aVal);
+    const bWord = naturalInput(host, bVal);
+    const before = frontier() >>> 0;
+    const resWord = fn(aWord, bWord) >>> 0;
+    const grown = (frontier() >>> 0) - before;
+    canonicalResult(resWord, expectedVal);
+    assert.notEqual(resWord, aWord >>> 0, `${label} aliased borrowed left operand`);
+    assert.notEqual(resWord, bWord >>> 0, `${label} aliased borrowed right operand`);
+    assert.ok(grown <= exactBytes,
+      `${label} allocated ${grown} bytes, expected at most ${exactBytes}`);
+    if (host.classify(aWord) === "heap") {
+      assert.equal(host.readHeader(aWord).rc, 1, `${label} mutated left rc`);
+    }
+    if (host.classify(bWord) === "heap") {
+      assert.equal(host.readHeader(bWord).rc, 1, `${label} mutated right rc`);
+    }
+    release(resWord);
+    if (host.classify(aWord) === "heap") release(aWord);
+    if (host.classify(bWord) === "heap") release(bWord);
+  }
 
   return "PASS zero-import Wasm-resident arbitrary-precision Nat arithmetic";
 }
