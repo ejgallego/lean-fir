@@ -52,9 +52,15 @@ keeps the object. Before the apply functions the application had no row and trap
 The relation between closure captures (`Captures.slot`) does not hold in the
 state after the partial application, so the general proof needs an answer.
 
-`checkTier1Wide` rejects the fixture, and so do the stricter checks: an object
+`checkTier1Wide` rejects `bridge`, and so do the stricter checks: an object
 local at an erased parameter fails with `call arguments`. Only `checkTier1Erased`
 accepts it.
+
+`checkTier1Wide` accepts a variant (`stored` in the fixture). The certificate
+checks the body of a join point where a jump enters it. The classification also
+reads the body of a join point that is never entered. If the only forwarding call
+stands there, the parameter is refined and the program is accepted. With a direct
+call (`second`), `checkTier1Ownership` accepts it as well.
 
 ## Semantic impact
 
@@ -76,8 +82,9 @@ None; the defect is in FIR.
 
 ## Resolution and regression
 
-Open. For the wide check a lemma is enough: in a certified program no reachable
-function has a refined parameter.
+Open. The certificates do not exclude refined parameters, not even for functions
+that a run enters. The wide check needs a separate test, or it must also check the
+bodies of join points that are never entered.
 
 `checkTier1Erased` needs a change of the lowering: remove the classification, and
 pass the word 0 where argument and parameter disagree on being erased. The word 0 is
