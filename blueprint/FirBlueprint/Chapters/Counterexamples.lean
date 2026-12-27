@@ -150,8 +150,8 @@ closures with `projectedCaptureCount > 0`.
   * Witnessed by {bpref "probe-general-coverage-admissions"}[] in `GeneralCoverage.lean`; motivate the `NoErasedCachedCalls` and `DirectErasedJumpsProgram` side-conditions of {bpref "v2-general-coverage"}[].
 *
   * `FIR-BUG-wasm-none-spec-heap-big-numeric-canonical` & `FIR-BUG-wasm-none-string-pos-multilimb-nat`
-  * `confirmed`
-  * Motivate the canonical-argument guard in {bpref "v2-binary-nat-decisions"}[] (`CanonicalArgsAt`) and the zero-position scope of {bpref "v2-binary-string-reads"}[].
+  * `fixed`
+  * `Numbers` in `Free`/`BinaryBlocks` now enforces canonical heap numerics directly (closing `Decision.entry` without `CanonicalArgsAt`), and `ResidentString` now decodes arbitrary multi-limb `Nat` positions.
 *
   * `FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`
   * `confirmed`

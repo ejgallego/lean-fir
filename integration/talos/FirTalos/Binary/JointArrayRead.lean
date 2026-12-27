@@ -863,7 +863,8 @@ theorem retarget_retaining {one all : TargetOracle} {art : BinaryArtifact} {host
       | Return vs a1 =>
         rw [inv] at run
         cases run
-        obtain ⟨inv', pin', e, trace, see⟩ := (agrees.invoke row (store.pinned rel) _).1 _ _ inv
+        obtain ⟨inv', pin', e, trace, see⟩ :=
+          (AgreesOn.invoke (fun args w => agrees args a.host.runtime.heap w) row (store.pinned rel) _).1 _ _ inv
         have run' : execOne (fuel + 1) hosted.adapted.wasmModule (withTarget one a) s (.call l) hosts.env =
             .Fallthrough (withTarget one a')
               { s with values := vs.take imp.results.length ++ s.values.drop imp.params.length } := by
@@ -897,7 +898,8 @@ theorem retarget_retaining {one all : TargetOracle} {art : BinaryArtifact} {host
       | Trap a1 m1 =>
         rw [inv] at run
         cases run
-        obtain ⟨inv', pin'⟩ := (agrees.invoke row (store.pinned rel) _).2 _ _ inv (store.exhausted _ ended)
+        obtain ⟨inv', pin'⟩ :=
+          (AgreesOn.invoke (fun args w => agrees args a.host.runtime.heap w) row (store.pinned rel) _).2 _ _ inv (store.exhausted _ ended)
         have run' : execOne (fuel + 1) hosted.adapted.wasmModule (withTarget one a) s (.call l) hosts.env =
             .Trap (withTarget one a') msg := by
           rw [FirTalos.ExecSteps.execOne_call_eq]
@@ -1086,39 +1088,36 @@ theorem uget_served : Served tablePrimitives tableHost UgetTyped where
 /-- Linker installation for `Array.uget` (`trustedUgetOwned`) under `NoOtherArraySteps`. -/
 def ugetInstalled : HelperInstalled (fun t => t = .declaration `Array.uget)
     (fun _ t p fs => t = .declaration `Array.uget ∧
-      p = [.call (.declaration trustedUgetOwned.name)] ∧ fs = [trustedUgetOwned]) where
-  Names := NoOtherArraySteps
-  Real := fun _ _ _ => True
-  names := noOtherArraySteps_planInvariant
-  real := fun _ => .any
-  start ok install front := ⟨noOtherArraySteps_start ok install front, trivial⟩
-  step := by
-    rintro source _ rfl s nc light ss m out ready run
-    obtain ⟨hNo1, hNo2, hNo3⟩ := ready s (List.mem_cons_self ..)
-    by_cases h4 : s = .arraysTrustedAvailable
-    · subst h4
-      rcases arraysTrustedAvailable_installs_owned (.inl rfl) run with
-        slots | ⟨f, hf, root, _, slots⟩
-      · refine ⟨_, .inl rfl, fun i g at_ cells => ?_⟩
-        obtain ⟨k, there, slot⟩ := slots i g at_
-        exact ⟨k, there, (slot cells).2⟩
-      · have hEqF : f = trustedUgetOwned := by
-          rcases hf with ⟨_, rfl⟩ | ⟨hBad, _⟩
-          · rfl
-          · exact absurd hBad (by decide)
-        subst hEqF
-        refine ⟨_, .inr ⟨[trustedUgetOwned], ⟨rfl, rfl, rfl⟩, by simpa using root, ?_⟩,
-          fun i g at_ cells => ?_⟩
-        · simp [Calls, CallsOne]
-        · obtain ⟨k, there, slot⟩ := slots i g at_
+      p = [.call (.declaration trustedUgetOwned.name)] ∧ fs = [trustedUgetOwned]) :=
+  .of_steps NoOtherArraySteps (fun _ _ _ => True) noOtherArraySteps_planInvariant (fun _ => .any)
+    (fun ok install front => ⟨noOtherArraySteps_start ok install front, trivial⟩)
+    (by
+      rintro source _ rfl s nc light ss m out ready run
+      obtain ⟨hNo1, hNo2, hNo3⟩ := ready s (List.mem_cons_self ..)
+      by_cases h4 : s = .arraysTrustedAvailable
+      · subst h4
+        rcases arraysTrustedAvailable_installs_owned (.inl rfl) run with
+          slots | ⟨f, hf, root, _, slots⟩
+        · refine ⟨_, .inl rfl, fun i g at_ cells => ?_⟩
+          obtain ⟨k, there, slot⟩ := slots i g at_
           exact ⟨k, there, (slot cells).2⟩
-    · have slots := arrayRead_other_step_slots_id (.inr (.inl rfl)) nc light hNo1 hNo2 hNo3 h4 run
-      refine ⟨_, .inl rfl, fun i g at_ cells => ?_⟩
-      obtain ⟨k, there, slot⟩ := slots i g at_
-      exact ⟨k, there, (slot cells).2⟩
-  finish := by
-    rintro source t p fs x _ ⟨_, _, rfl⟩ _ there
-    exact there trustedUgetOwned rfl
+        · have hEqF : f = trustedUgetOwned := by
+            rcases hf with ⟨_, rfl⟩ | ⟨hBad, _⟩
+            · rfl
+            · exact absurd hBad (by decide)
+          subst hEqF
+          refine ⟨_, .inr ⟨[trustedUgetOwned], ⟨rfl, rfl, rfl⟩, by simpa using root, ?_⟩,
+            fun i g at_ cells => ?_⟩
+          · simp [Calls, CallsOne]
+          · obtain ⟨k, there, slot⟩ := slots i g at_
+            exact ⟨k, there, (slot cells).2⟩
+      · have slots := arrayRead_other_step_slots_id (.inr (.inl rfl)) nc light hNo1 hNo2 hNo3 h4 run
+        refine ⟨_, .inl rfl, fun i g at_ cells => ?_⟩
+        obtain ⟨k, there, slot⟩ := slots i g at_
+        exact ⟨k, there, (slot cells).2⟩)
+    (by
+      rintro source t p fs x _ ⟨_, _, rfl⟩ _ there
+      exact there trustedUgetOwned rfl)
 
 /-- Complete `HelperEntry` for owned `Array.uget` (RC-retaining via `fir_inc_once`), with zero
 conditions on call arguments and zero changes to `JointTable.lean`! -/
@@ -1129,6 +1128,7 @@ noncomputable def ugetEntry : HelperEntry tablePrimitives tableHost where
   make _ t p fs := t = .declaration `Array.uget ∧
     p = [.call (.declaration trustedUgetOwned.name)] ∧ fs = [trustedUgetOwned]
   scratch _ := []
+  reserved := by rintro _ _ h; cases h
   names := by rintro m n ⟨_, eq, h, _⟩; cases eq; subst h; rintro ⟨s, hEq⟩; cases hEq
   ordinary := by
     rintro m n d attr ⟨_, eq, _, d', attr', _, _, _, _, found', ext', ok, _⟩ found ext

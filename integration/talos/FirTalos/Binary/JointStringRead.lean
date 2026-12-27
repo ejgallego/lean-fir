@@ -367,45 +367,42 @@ non-cache, non-tail steps. -/
 def stringCmpInstalled :
     HelperInstalled (fun t => ∃ n, t = .declaration n ∧ StringCmpDecl n)
       (fun _ t p fs => ∃ n, t = .declaration n ∧ StringCmpDecl n ∧
-        p = [.call (.declaration (stringCmpHelper n).name)] ∧ fs = [stringCmpHelper n]) where
-  Names := fun _ _ _ => True
-  Real := fun _ _ _ => True
-  names := fun _ => .any
-  real := fun _ => .any
-  start := fun _ _ _ => ⟨trivial, trivial⟩
-  step := by
-    rintro source _ ⟨n, rfl, hDecl⟩ s nc light ss m out _ run
-    have hSD := stringCmp_to_stringRead hDecl
-    have mkSame : Slots n n m.functions out.functions →
-        StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
-          StringCmpDecl k ∧ p = [.call (.declaration (stringCmpHelper k).name)] ∧
-          fs = [stringCmpHelper k]) (.declaration n) m out := fun rows => by
-      refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩
-      obtain ⟨g, there, slot⟩ := rows i f at_
-      exact ⟨g, there, (slot cells).2⟩
-    have mkInst : Has out.functions (stringReadHelpers n) →
-        Slots n (ResidentString.externalName n) m.functions out.functions →
-        StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
-          StringCmpDecl k ∧ p = [.call (.declaration (stringCmpHelper k).name)] ∧
-          fs = [stringCmpHelper k]) (.declaration n) m out := fun hHas rows => by
-      rw [← stringCmp_helper_name hDecl] at rows
-      refine ⟨_, .inr ⟨[stringCmpHelper n], ⟨n, rfl, hDecl, rfl, rfl⟩,
-        by simpa using stringCmpHelper_rooted_of_has hDecl hHas,
-        by simp [Calls, CallsOne]⟩, fun i f at_ cells => ?_⟩
-      obtain ⟨g, there, slot⟩ := rows i f at_
-      exact ⟨g, there, (slot cells).2⟩
-    by_cases hS1 : s = .stringOperations
-    · rcases stringRead_step_installs (.inl hS1) hSD run with hId | ⟨hHas, hSl⟩
-      · exact mkSame hId
-      · exact mkInst hHas hSl
-    · by_cases hS2 : s = .stringOperationsAvailable
-      · rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
+        p = [.call (.declaration (stringCmpHelper n).name)] ∧ fs = [stringCmpHelper n]) :=
+  .of_steps (fun _ _ _ => True) (fun _ _ _ => True) (fun _ => .any) (fun _ => .any)
+    (fun _ _ _ => ⟨trivial, trivial⟩)
+    (by
+      rintro source _ ⟨n, rfl, hDecl⟩ s nc light ss m out _ run
+      have hSD := stringCmp_to_stringRead hDecl
+      have mkSame : Slots n n m.functions out.functions →
+          StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
+            StringCmpDecl k ∧ p = [.call (.declaration (stringCmpHelper k).name)] ∧
+            fs = [stringCmpHelper k]) (.declaration n) m out := fun rows => by
+        refine ⟨_, .inl rfl, fun i f at_ cells => ?_⟩
+        obtain ⟨g, there, slot⟩ := rows i f at_
+        exact ⟨g, there, (slot cells).2⟩
+      have mkInst : Has out.functions (stringReadHelpers n) →
+          Slots n (ResidentString.externalName n) m.functions out.functions →
+          StepAt (fun p fs => ∃ k, CallTarget.declaration n = CallTarget.declaration k ∧
+            StringCmpDecl k ∧ p = [.call (.declaration (stringCmpHelper k).name)] ∧
+            fs = [stringCmpHelper k]) (.declaration n) m out := fun hHas rows => by
+        rw [← stringCmp_helper_name hDecl] at rows
+        refine ⟨_, .inr ⟨[stringCmpHelper n], ⟨n, rfl, hDecl, rfl, rfl⟩,
+          by simpa using stringCmpHelper_rooted_of_has hDecl hHas,
+          by simp [Calls, CallsOne]⟩, fun i f at_ cells => ?_⟩
+        obtain ⟨g, there, slot⟩ := rows i f at_
+        exact ⟨g, there, (slot cells).2⟩
+      by_cases hS1 : s = .stringOperations
+      · rcases stringRead_step_installs (.inl hS1) hSD run with hId | ⟨hHas, hSl⟩
         · exact mkSame hId
         · exact mkInst hHas hSl
-      · exact mkSame (stringRead_other_step_slots_id nc light hS1 hS2 hSD run)
-  finish := by
-    rintro _ _ _ _ _ _ ⟨_, _, _, _, rfl⟩ _ there
-    exact there _ rfl
+      · by_cases hS2 : s = .stringOperationsAvailable
+        · rcases stringRead_step_installs (.inr hS2) hSD run with hId | ⟨hHas, hSl⟩
+          · exact mkSame hId
+          · exact mkInst hHas hSl
+        · exact mkSame (stringRead_other_step_slots_id nc light hS1 hS2 hSD run))
+    (by
+      rintro _ _ _ _ _ _ ⟨_, _, _, _, rfl⟩ _ there
+      exact there _ rfl)
 
 /-! ## Section 3: Pre-string import preservation & `compiled_stringCmp_kept_deps` -/
 
@@ -1619,6 +1616,7 @@ noncomputable def stringCmpEntry : HelperEntry tablePrimitives tableHost where
   make _ t p fs := ∃ n, t = .declaration n ∧ StringCmpDecl n ∧
     p = [.call (.declaration (stringCmpHelper n).name)] ∧ fs = [stringCmpHelper n]
   scratch _ := []
+  reserved := by rintro _ _ h; cases h
   names := by rintro _ _ ⟨_, eq, t⟩; cases eq; exact stringCmp_not_flat t.1
   ordinary := by
     rintro m n d attr ⟨_, eq, _, d', attr', _, _, found', ext', notPanic, _⟩ found ext
@@ -1760,28 +1758,25 @@ theorem noCheckedByteArrayStep_start {program : ImpureProgram} {entries : Array 
 def byteArrayUgetInstalled :
     HelperInstalled (fun t => ∃ n, t = .declaration n ∧ ByteArrayUgetOwn n)
       (fun _ t p fs => ∃ n f, t = .declaration n ∧ ByteArrayUgetOwn n ∧ ByteArrayUgetHelper n f ∧
-        p = [.call (.declaration f.name)] ∧ fs = [f]) where
-  Names := NoCheckedByteArrayStep
-  Real := fun _ _ _ => True
-  names := noCheckedByteArrayStep_invariant
-  real := fun _ => .any
-  start ok install front := ⟨noCheckedByteArrayStep_start ok install front, trivial⟩
-  step := by
-    rintro source _ ⟨n, rfl, hOwn⟩ s nc light ss m out ready run
-    have hNoChecked : s ≠ .byteArraysAvailable := ready s (by simp)
-    have hInst : Installs ByteArrayUgetHelper n s := by
-      intro m' out' ok'
-      rcases byteArrayRead_installs nc hNoChecked light (.inr hOwn) m' out' ok' with
-        hId | ⟨f, hF, hRoot, hFree, hSl⟩
-      · exact .inl hId
-      · rcases hF with ⟨hBad, _⟩ | ⟨_, rfl⟩
-        · exact absurd (hOwn.symm.trans hBad) (by decide)
-        · exact .inr ⟨byteArrayUgetTrusted, ⟨hOwn, rfl⟩, hRoot, hFree, hSl⟩
-    exact (StepAt.of_installs hInst run).imp
-      fun p fs ⟨f, made, call, eq⟩ => ⟨n, f, rfl, hOwn, made, call, eq⟩
-  finish := by
-    rintro _ _ _ _ _ _ ⟨_, g, _, _, _, _, rfl⟩ _ there
-    exact there g rfl
+        p = [.call (.declaration f.name)] ∧ fs = [f]) :=
+  .of_steps NoCheckedByteArrayStep (fun _ _ _ => True) noCheckedByteArrayStep_invariant (fun _ => .any)
+    (fun ok install front => ⟨noCheckedByteArrayStep_start ok install front, trivial⟩)
+    (by
+      rintro source _ ⟨n, rfl, hOwn⟩ s nc light ss m out ready run
+      have hNoChecked : s ≠ .byteArraysAvailable := ready s (by simp)
+      have hInst : Installs ByteArrayUgetHelper n s := by
+        intro m' out' ok'
+        rcases byteArrayRead_installs nc hNoChecked light (.inr hOwn) m' out' ok' with
+          hId | ⟨f, hF, hRoot, hFree, hSl⟩
+        · exact .inl hId
+        · rcases hF with ⟨hBad, _⟩ | ⟨_, rfl⟩
+          · exact absurd (hOwn.symm.trans hBad) (by decide)
+          · exact .inr ⟨byteArrayUgetTrusted, ⟨hOwn, rfl⟩, hRoot, hFree, hSl⟩
+      exact (StepAt.of_installs hInst run).imp
+        fun p fs ⟨f, made, call, eq⟩ => ⟨n, f, rfl, hOwn, made, call, eq⟩)
+    (by
+      rintro _ _ _ _ _ _ ⟨_, g, _, _, _, _, rfl⟩ _ there
+      exact there g rfl)
 
 /-- Complete `Operates` for `ByteArray.uget` against `tableHost`. -/
 theorem byteArrayUgetOperates :
@@ -1836,6 +1831,7 @@ noncomputable def byteArrayUgetEntryOfServed
   make _ t p fs := ∃ n f, t = .declaration n ∧ ByteArrayUgetOwn n ∧ ByteArrayUgetHelper n f ∧
     p = [.call (.declaration f.name)] ∧ fs = [f]
   scratch _ := []
+  reserved := by rintro _ _ h; cases h
   names := by rintro _ _ ⟨_, eq, h, _⟩ ⟨s, hs⟩; cases eq; rw [h] at hs; cases hs
   ordinary := by
     rintro m n d attr ⟨_, eq, _, d', attr', _, _, _, found', ext', notPanic, _⟩ found ext

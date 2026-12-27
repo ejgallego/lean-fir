@@ -14,7 +14,10 @@ application is in progress, and it has to keep nothing else.
 * `closureInstalled`, `closureMake_free`, `closureMake_falls`: the linker side, proved.
 * `hostedStoreRel_application`, `PersistentActive`: the store side, for persistent closures.
 
-Not proved yet: `cells` for a module with cached constants, and `operates`.
+* `ClosureJointPlacement.closurePairCells`: `cells` for modules with cached constants, proved.
+* `ClosureJointProjection.closurePair_projection_operation`: non-releasing projection operation across `HelperStore` and both modes, proved.
+
+Not proved yet: the joint match operation and exclusive closure release.
 -/
 
 set_option autoImplicit false
