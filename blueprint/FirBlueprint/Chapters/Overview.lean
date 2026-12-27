@@ -263,14 +263,14 @@ commit `68976fe37` via their `strictResolve := true` Blueprint nodes:
   * `FirTalos.Linking.binary_regular_placed_of_smallRun_allResults` (`RuntimeDecrementContract.lean`), `RuntimeDecrementAdapt.front_adaptations_of_checked_binary`
   * {bpref "v2-runtime-decrement-adapt"}[]
 *
-  * Core 15 runtime families + warm/cold constants
+  * Core 17 runtime families + warm/cold constants
   * *Proved* (under `noGround`)
   * `CoreHelperStays.compiled_core_ships`, `binaryMeetsContract_constants_of_binary`
   * {bpref "v2-core-helpers-ship"}[], {bpref "v2-binary-routed-constants"}[], {bpref "v2-hosted-validate"}[]
 *
-  * Unemitted core ops (`.reset`, `.reuse`, `.usizeProj`, `.usizeSet`)
+  * Raw operations excluded from closed code (`.reset`, `.reuse`)
   * *Proved*
-  * `ResetReuseOpsPlaced.link_all_core_and_unemitted`, `LinkerResetReuse.binaryMeetsContract_regular_or_ground_placed_with_unemitted`
+  * `ResetReuseOpsPlaced.link_all_core_and_resetReuse`, `LinkerResetReuse.binaryMeetsContract_regular_or_ground_placed_with_resetReuse`
   * {bpref "v2-reset-reuse-placed"}[]
 *
   * Fixed-width & `USize` scalar externals

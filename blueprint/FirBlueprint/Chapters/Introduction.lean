@@ -63,7 +63,7 @@ today from what remains open toward {bpref "compiler-v2-refinement"}[].
   directly from any checked binary (including generated `apply_n` functions).
 * *Tier 3 decoded-Wasm binary model & core runtime placement ({bpref "v2-binary-target-model"}[], {bpref "v2-core-helpers-ship"}[], {bpref "v2-binary-routed-constants"}[], {bpref "v2-runtime-decrement-adapt"}[], {bpref "v2-reset-reuse-placed"}[]):*
   `FirTalos.Binary.BinaryModel.binaryModel` proves `BytesOnlyRuns binaryModel`
-  and `SelfContained binaryModel`. `compiled_core_ships` proves all 15 core
+  and `SelfContained binaryModel`. `compiled_core_ships` proves all 17 core
   resident helper families ship unchanged; `binaryMeetsContract_constants_of_binary`
   proves full 3-clause `MeetsContract binaryModel` across `.regular`,
   `.closedLazy`, and `.simpleGround` entries (valued and `.void`) with cold and

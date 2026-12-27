@@ -976,11 +976,11 @@ rewriting into a loop (`owned_loop`, `live_loop`, `shipped_runs`)—proves
 
 :::theorem "v2-binary-core-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linker.GetTagCallersClean, FirTalos.Binary.NonAllocatingCoreContract.binaryMeetsContract_regular_nonAllocating, FirTalos.Binary.HelperStays.link_all_core, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed, FirTalos.Linking.binaryMeetsContract_regular_placed, FirTalos.Linking.placed_front_operations, FirTalos.Linking.binary_regular_placed_front")
 *Cache-free decoded-Wasm 3-clause binary contract (`binaryMeetsContract_regular_or_ground_placed`):*
-Combines all 11 non-allocating core ops and all 4 allocating core families
+Combines all 13 non-allocating core ops and all 4 allocating core families
 (`link_all_core`) with inline `getTag` scratch-local cleanliness
 (`GetTagCallersClean`) to establish full 3-clause `MeetsContract binaryModel`
 directly over decoded `.wasm` bytes for regular and `.simpleGround` entries
-(both valued and `.void`) arbitrarily mixing all 15 core runtime families, with
+(both valued and `.void`) arbitrarily mixing all 17 core runtime families, with
 zero `Layout`, `CoreOpSpec`, `ResidentOperations`, `NoReservedGetTagLocals`, or
 `abi.results ≠ []` premises (under `initializers = #[]` and `unchanged`
 checked-`.dec`). `binary_regular_placed_front` drops `unchanged` checked-`.dec`
@@ -1014,7 +1014,7 @@ numeric helper proofs.
 
 :::theorem "v2-binary-external-words" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.binaryMeetsContract_regular_or_ground_with_externals, FirTalos.Linking.binaryMeetsContract_constants_words_via, FirTalos.Linking.binaryMeetsContract_constants_words, FirTalos.Linking.WordRuntimeImports, FirTalos.Linking.binaryMeetsContract_words_of_imports, FirTalos.Linking.binaryMeetsContract_words_of_bounds")
 *Parametric private word/scalar external binary contract:* Extends
-`MeetsContract binaryModel` beyond `RuntimeOnly` to modules mixing all 15 core
+`MeetsContract binaryModel` beyond `RuntimeOnly` to modules mixing all 17 core
 runtime families, cold and warm constants, and private non-allocating
 word/scalar externals across all three entry classes.
 `binaryMeetsContract_words_of_imports` derives `WarmUnchanged` from the absence
@@ -1048,13 +1048,14 @@ the checked binary, covering both valued and `.void` results
 `DecrementPass.SmallRun` obligation remains when the release pass is active.
 :::
 
-:::theorem "v2-reset-reuse-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.HelperStays.IsResetReuse, FirTalos.Binary.HelperStays.IsUnemittedCoreOp, FirTalos.Binary.HelperStays.link_unemittedCore, FirTalos.Binary.HelperStays.link_all_core_and_unemitted, FirTalos.Linking.residentLinker_does_not_emit_reset, FirTalos.Linking.residentLinker_does_not_emit_reuse, FirTalos.Linking.residentLinker_does_not_emit_usizeProj, FirTalos.Linking.residentLinker_does_not_emit_usizeSet, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed_with_unemitted, FirTalos.Linking.binary_regular_placed_front_with_unemitted")
-*Unemitted core operations closed in binary linking (`ResetReuseOpsPlaced`,
-`LinkerResetReuse`):* Proves `ResidentLinker` never emits `.reset`, `.reuse`,
-`.usizeProj`, or `.usizeSet` (`residentLinker_does_not_emit_*`), extends
-`link_all_core` to `link_all_core_and_unemitted`, and discharges
-`binaryMeetsContract_regular_or_ground_placed_with_unemitted` and
-`binary_regular_placed_front_with_unemitted`.
+:::theorem "v2-reset-reuse-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.HelperStays.IsResetReuse, FirTalos.Binary.HelperStays.link_resetReuse, FirTalos.Binary.HelperStays.link_all_core_and_resetReuse, FirTalos.Linking.residentLinker_does_not_emit_reset, FirTalos.Linking.residentLinker_does_not_emit_reuse, FirTalos.Linking.operation_usizeProj_core, FirTalos.Linking.operation_usizeSet_core, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed_with_resetReuse, FirTalos.Linking.binary_regular_placed_front_with_resetReuse")
+*Raw reset and reuse in closed code.* The linker leaves these two calls
+unchanged. A surviving call would need an import slot in the closed module.
+This excludes the call even when a pruned function introduced the import.
+
+USize field reads and writes follow the non-allocating path in
+{bpref "v2-binary-core-placed"}[]. The placement proof supplies real
+helpers. The operation proofs check how each one runs on the related stores.
 :::
 
 :::theorem "v2-binary-fixed-width" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.LinkerFixedWidth.fixedWidth_scalarHelperOperation, FirTalos.Binary.LinkerFixedWidth.fixedWidth_known, FirTalos.Linking.binaryMeetsContract_fixedWidth_of_imports, FirTalos.Linking.binaryMeetsContract_fixedWidth_of_binary, FirTalos.Binary.ExternalWords.CheckedWidth, FirTalos.Binary.ExternalWords.checkedWidth_sound, FirTalos.Binary.ExternalWords.compileWidth")
@@ -1105,11 +1106,11 @@ separate `USize.repr` buffer-capacity discrepancy is recorded in
 :::
 
 :::theorem "tier3-wasm-host-elimination" (parent := "frontier") (owner := "wasm32") (uses := "tier2-boxed-closure-refinement, resident-link-facts")
-*Substantially discharged (Track D).* All 15 core `RuntimeOnly` helper
+*Substantially discharged (Track D).* All 17 core `RuntimeOnly` helper
 families, warm/cold object/scalar/pruned `cacheSet` constants, unconditional
 hosted artifact recovery ({bpref "v2-hosted-validate"}[]), checked-decrement
 front adaptation ({bpref "v2-runtime-decrement-adapt"}[]), unemitted
-`.reset`/`.reuse`/`.usizeProj`/`.usizeSet` ops ({bpref "v2-reset-reuse-placed"}[]),
+`.reset`/`.reuse` ops ({bpref "v2-reset-reuse-placed"}[]),
 fixed-width & `USize` externals ({bpref "v2-binary-fixed-width"}[]),
 `Array.size` ({bpref "v2-binary-array-size"}[]), all 7 zero-position
 `String`/`ByteArray` reads ({bpref "v2-binary-string-reads"}[]), `Nat`/`Int`
@@ -1155,7 +1156,7 @@ discharges `BytesOnlyRuns binaryModel` and `SelfContained binaryModel`;
 {bpref "v2-reset-reuse-placed"}[], {bpref "v2-binary-fixed-width"}[],
 {bpref "v2-binary-array-size"}[], {bpref "v2-binary-string-reads"}[],
 {bpref "v2-binary-nat-decisions"}[], and {bpref "v2-binary-fixed-width-nat"}[]
-cover all 15 core runtime families, warm/cold constants, unemitted core ops,
+cover all 17 core runtime families, warm/cold constants, unemitted core ops,
 and major concrete external families directly in `binaryModel`; and Stages 1–3
 of `Covers` ({bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[],
 {bpref "v2-encode-coverage"}[]) reduce total binary compilation coverage to
@@ -1195,7 +1196,7 @@ At `68976fe37`: `SelfContained binaryModel` and `BytesOnlyRuns binaryModel` are
 proved ({bpref "v2-binary-target-model"}[]); `MeetsContract` is proved for 100%
 of `Accepted` hosted exports under `noGround` ({bpref "v2-hosted-unified-contract"}[]),
 with unconditional binary-to-hosted recovery ({bpref "v2-hosted-validate"}[]),
-all 15 core runtime families + warm/cold constants ({bpref "v2-binary-routed-constants"}[]),
+all 17 core runtime families + warm/cold constants ({bpref "v2-binary-routed-constants"}[]),
 checked-decrement front adaptation ({bpref "v2-runtime-decrement-adapt"}[]),
 unemitted core ops ({bpref "v2-reset-reuse-placed"}[]), fixed-width & `USize`
 externals with certified `compileWidth` ({bpref "v2-binary-fixed-width"}[]),
