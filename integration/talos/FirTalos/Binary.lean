@@ -132,3 +132,5 @@ import FirTalos.Binary.LinkerNatDecision
 import FirTalos.Binary.NatDecisionContract
 import FirTalos.Binary.LinkerFixedWidthNat
 import FirTalos.Binary.FixedWidthNatContract
+import FirTalos.Binary.LinkerNatArith
+import FirTalos.Binary.NatLog2Contract
