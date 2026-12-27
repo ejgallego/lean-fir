@@ -103,9 +103,12 @@ theorem placed_closureProj_hostedStoreRel_walk
   have hClosed : (translated art.linked rows).imports = [] := by
     simp [translated, d.closed]
   have hEmitted : Emitted (translated art.linked rows) := translated_emitted d
-  exact closureProj_hostedStoreRel_nonReleasing_walk
+  exact closureProj_nonReleasing_walk
       (view := view) hClosed hEmitted hEmit hAdapt hFound hImp
-      (by simpa [RuntimeOp.signature] using hResLen) hHost rel (fun _ _ h => .inl h) state more done
+      (by simpa [RuntimeOp.signature] using hResLen) hHost rel.store
+      (fun rem pending sep => hostedStoreRel_closureRemaining
+        (hostedStoreRel_nextClosureGlobals (rem := rem) rel sep) pending)
+      (fun _ _ h => .inl h) state more done
 
 /-- A mismatch stays idle. A persistent match records the application
 whose captures the following projection calls will read. The call site

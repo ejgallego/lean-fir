@@ -2,14 +2,16 @@ import FirTalos.Binary.ClosureJointPlacement
 import FirTalos.Binary.ClosureProjWalk
 import FirTalos.Binary.ClosureReuseTraps
 
-/-! Successful projections at a joint table site, including cached programs. -/
+/-! Non-releasing projections in both modes of the joint table. -/
 set_option autoImplicit false
 
 namespace FirTalos.Linking.Joint
-open Lean Wasm Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
+open Lean Wasm Fir.Compiler.Contract Fir.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
 open FirTalos.Binary.Endless
 open FirTalos.Binary.CompiledTransport FirTalos.Binary.HelperStays FirTalos.Binary.BinaryModel
 open FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps FirTalos.HostedSteps
+open FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.ExternalSlots
+open private nextClosureGlobals_getElem?_ne from FirTalos.Binary.ClosureAppState
 open FirTalos.GenericTargetMachine Fir.Compiler.Primitives
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 
@@ -36,9 +38,8 @@ theorem ClosureActive.keeps {eligible linked obj rem} {a a' : Store Host} {b b' 
   rw [host, one, two]
   exact h
 
-/-- A shared or persistent application can project all its captures. An
-exclusive application can use the same walk up to its releasing projection. -/
-theorem closurePair_projection_walk
+/-- The non-releasing projection operation, in both execution modes. -/
+theorem closurePair_projection_operation
     {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
     (site : Site mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts)
     {l j : Nat} {row : Fir.Wasm.Import} {imp : Wasm.ImportDecl}
@@ -53,26 +54,22 @@ theorem closurePair_projection_walk
           ∃ h ∈ art.linked.functions, Moved ρ u h)
     {q : Wasm.Program} (hit : (Linker.table before art.linked c ρ).code j l q)
     {obj rem : Nat} (cells : AppSlots art.linked obj rem)
-    {V : Type} {view : Store Unit → V} {z : Shape} {eligible : Header → Prop}
-    {a a' : Store Host} {b : Store Unit} {st st' t : Locals} {fuel start world : Nat}
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
-    {low : (Nat → UInt8) → Array ConcreteExternalEvent → Prop}
-    (rel : HostedStoreRel (translated art.linked rows) (Linker.table before art.linked c ρ)
-      start g world dispatch descriptors low a b)
-    (state : ClosureAppStateFor eligible (Linker.table before art.linked c ρ) g obj rem a b)
-    (last : a.host.closureRemaining = 1 → ∀ h, eligible h → SurvivesProjection h)
-    (more : More z st t)
-    (done : execOne fuel hosted.adapted.wasmModule a st (.call l) hosts.env = .Fallthrough a' st') :
-    ∃ b' t',
-      HostedStoreRel (translated art.linked rows) (Linker.table before art.linked c ρ)
-        start g world dispatch descriptors low a' b' ∧
-      ClosureAppStateFor eligible (Linker.table before art.linked c ρ) g obj rem a' b' ∧
-      More z st' t' ∧
-      ∀ rest frames,
-        Walk (translated art.linked rows)
-          (Quiet view (callDepth frames) b') (Quiet view (callDepth frames) b)
-          ⟨b, .running t (q ++ rest), frames⟩
-          ⟨b', .running t' rest, frames⟩ := by
+    {V : Type} {view : Store Unit → V} {R : Store Host → Store Unit → Prop}
+    {tgt : TargetOracle} {full cut : Store Unit → Prop} {ends : Store Host → Prop}
+    {env' : HostEnv Host} {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    (store : HelperStore tgt (translated art.linked rows) (linkedReportFinish art.linked) g
+      dispatch descriptors R view full ends)
+    (update : ∀ {a b} app left globals, R a b →
+      CellsApart (Linker.table before art.linked c ρ) g obj rem a b →
+      globals.length = b.globals.globals.length →
+      (∀ x, x ≠ obj → x ≠ rem → globals[x]? = b.globals.globals[x]?) →
+      R { a with host := { a.host with closureApplication? := app, closureRemaining := left } }
+        { b with globals := { globals := globals } }) :
+    let T := Linker.table before art.linked c ρ
+    let State := fun a b => R a b ∧ (Idle T g obj rem a b ∨
+      (CellsApart T g obj rem a b ∧ ClosureActive SurvivesProjection art.linked obj rem a b))
+    Mode (translated art.linked rows) hosts.env env' g State cut ends →
+    Operation hosted.adapted.wasmModule (translated art.linked rows) env' State view cut ends (T.shape j) l q := by
   obtain ⟨rfl, rfl⟩ := cells
   obtain ⟨hf, reuse, host, _, results, _⟩ := host_runtime_at_strict site.resolved impAt src key
   have eq := reusingFn?_closureProj_of_some reuse
@@ -89,8 +86,48 @@ theorem closurePair_projection_walk
   obtain ⟨i, recycle, f', wf, rfl, emit, adapt, found⟩ :=
     closureProj_cache_hit site.bytes site.placed.floor site.frontier made
       (there f (List.mem_singleton_self _)) target hit
-  exact closureProj_hostedStoreRel_nonReleasing_walk (view := view)
-    (by simp [translated, site.bytes.closed]) (translated_emitted site.bytes)
-    emit adapt found impAt (by simpa [RuntimeOp.signature] using results) host rel last state more done
+  intro T State mode
+  apply mode.lift impAt host
+  refine ⟨?_, ?_⟩
+  · intro a a' b st st' t fuel pre more done
+    obtain ⟨rel, active⟩ := pre
+    have parts : CellsApart T g (art.linked.cacheGlobalCount + 1) (art.linked.cacheGlobalCount + 2) a b :=
+      active.elim (fun h => h.toCellsApart) And.left
+    have sep : ClosureGlobalsSeparate T g (art.linked.cacheGlobalCount + 1)
+        (art.linked.cacheGlobalCount + 2) a b :=
+      ⟨⟨_, List.getElem?_eq_getElem parts.objIn⟩, ⟨_, List.getElem?_eq_getElem parts.remIn⟩,
+        parts.objFront, parts.remFront, parts.distinct, fun i h l => (parts.program i h l).1,
+        fun i h l => (parts.program i h l).2⟩
+    have snap : ClosureAppStateFor SurvivesProjection T g (art.linked.cacheGlobalCount + 1)
+        (art.linked.cacheGlobalCount + 2) a b :=
+      ⟨sep, active.imp (fun h => ⟨h.cell, h.host⟩) And.right⟩
+    have step := closureProj_nonReleasing_walk (view := view) (R := R)
+      (a' := a') (T := T) (s := st) (t := t) (s' := st') (fuel := fuel) (z := T.shape j) (eligible := SurvivesProjection)
+      (n := translated art.linked rows) (by simp [translated, site.bytes.closed])
+      (translated_emitted site.bytes) emit adapt found impAt
+      (by simpa [RuntimeOp.signature] using results) host (store.reading.store rel)
+    have advance : ∀ count left, ClosureGlobalsSeparate T g (art.linked.cacheGlobalCount + 1)
+        (art.linked.cacheGlobalCount + 2) a b →
+        R { clearFailure a with host := { (clearFailure a).host with closureRemaining := left } }
+          { b with globals := { globals :=
+              (nextClosureGlobals (art.linked.cacheGlobalCount + 1) (art.linked.cacheGlobalCount + 2)
+                b.globals.globals count) } } := by
+      intro count left _
+      exact update (clearFailure a).host.closureApplication? left
+        (nextClosureGlobals _ _ b.globals.globals count) (store.reading.clear rel)
+        ⟨parts.objIn, parts.remIn, parts.objFront, parts.remFront, parts.distinct, parts.program⟩
+        (by unfold nextClosureGlobals; split <;> simp)
+        (fun _ x y => nextClosureGlobals_getElem?_ne x y)
+    obtain ⟨b', t', rel', state', more', walk⟩ := step advance (fun _ _ h => h) snap more done
+    refine .inl ⟨b', t', ⟨rel', ?_⟩, more', walk⟩
+    have apart : CellsApart T g (art.linked.cacheGlobalCount + 1) (art.linked.cacheGlobalCount + 2) a' b' := by
+      have h := state'.sep
+      exact ⟨(List.getElem?_eq_some_iff.mp h.objInBounds.choose_spec).1,
+        (List.getElem?_eq_some_iff.mp h.remInBounds.choose_spec).1, h.objNeFront, h.remNeFront, h.objNeRem,
+        fun i h₁ h₂ => ⟨h.objSeparate i h₁ h₂, h.remSeparate i h₁ h₂⟩⟩
+    exact state'.state.imp (fun h => ⟨apart, h.2, h.1⟩) (fun h => ⟨apart, h⟩)
+  · intro a a' b st t fuel msg _ _ trap ends'
+    exact (placed_closureProj_hostedStoreRel_trap site.resolved impAt src key trap
+      (store.exhausted a' ends')).elim
 
 end FirTalos.Linking.Joint
