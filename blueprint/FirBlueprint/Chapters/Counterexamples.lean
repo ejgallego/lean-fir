@@ -4,6 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Chapters.WasmAndBinary
 import Fir.Compiler.TargetProbes
 import Fir.Compiler.PrimitiveHeadroom
+import Fir.Compiler.GeneralCoverage
 import FirTalos.Counterexamples.AddressSpaceZero
 import FirBlueprint.Targets.Admission
 
@@ -67,11 +68,32 @@ admits a related frugal host for the full `scalarPrimitives` table
 (`pow_has_frugal_host`).
 :::
 
-# Live contract boundaries and bug-card status (synced at `9ac8611ab`)
+# Live contract boundaries and bug-card status (synced at `68976fe37`)
 
 Beyond abstract statement probes, FIR maintains executable reproductions and
 kernel-checked counterexamples for semantic and proof-boundary bugs discovered
 during Phase 2:
+
+:::theorem "probe-general-coverage-admissions" (parent := "counterexamples") (owner := "wasm32") (lean := "Fir.Compiler.GeneralCoverage.erasedCachedCall_counterexample, Fir.Compiler.GeneralCoverage.fvarErasedGuardedJump_counterexample, Fir.Compiler.GeneralCoverage.applyNameCollision_counterexample")
+Three kernel-checked Stage 1 coverage admission counterexamples in
+`Fir.Compiler.GeneralCoverage`:
+(1) `erasedCachedCall_counterexample` witnesses `FIR-BUG-wasm-none-erased-cached-call-admission`
+(a cached nullary call in an erased position rejected by lowering);
+(2) `fvarErasedGuardedJump_counterexample` witnesses `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`
+(an erased local passed to a reset-guarded join point); and
+(3) `applyNameCollision_counterexample` proves `NoApplyNameCollision` is
+necessary to prevent source declarations from colliding with generated
+`fir_apply.<n>` dispatcher names.
+:::
+
+:::theorem "probe-usize-repr-capacity-mismatch" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.usizeRepr_allocationBytes_eq_56, FirTalos.Linking.FixedWidthNat.allocateString_usize_bytes_le_48, FirTalos.Linking.FixedWidthNat.usizeRepr_frontier_and_oom_mismatch")
+Kernel-checked counterexample witnessing
+`FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`: resident
+`USize.repr` allocates a 56-byte string buffer (`usizeRepr_allocationBytes_eq_56`)
+while the concrete host allocates at most 48 bytes
+(`allocateString_usize_bytes_le_48`), causing frontier and OOM divergence on
+tight heaps (`usizeRepr_frontier_and_oom_mismatch`).
+:::
 
 :::theorem "probe-closure-matches-obstructions" (parent := "counterexamples") (owner := "wasm32") (lean := "FirTalos.Linking.hostedStoreRel_closureMatches_unjustified_mismatch_rejected, FirTalos.Linking.hostedStoreRel_closureMatches_dirtyGlobal_traps, FirTalos.Linking.hostedStoreRel_closureMatches_exclusive_post_memory_diverges")
 Three kernel-checked boundary theorems in `FirTalos.Binary.HostedClosureMatches`
@@ -90,7 +112,7 @@ closures with `projectedCaptureCount > 0`.
 :::table +header
 *
   * Bug card (`bugs/*.md`)
-  * Status at `9ac8611ab`
+  * Status at `68976fe37`
   * Impact on current end theorems
 *
   * `FIR-BUG-wasm-none-ground-repeat-io` (`bugs/repro/GroundRepeatIO.lean`)
@@ -113,13 +135,33 @@ closures with `projectedCaptureCount > 0`.
   * `fixed`
   * Repaired in `Fir.Wasm.Validate` and `CachedExport.route`: validator checks exact runtime operation membership and assigned import indices, so both declaration orders pass and {bpref "v2-binary-routed-constants"}[] (`validated_route_of_binary`) proves routed symbolic validation from `compileBinaryArtifact`.
 *
+  * `FIR-BUG-wasm-none-excess-closure-arguments` / `FIR-BUG-wasm-none-erased-argument-dispatch` / `FIR-BUG-wasm-none-array-size-erased-shape`
+  * `fixed`
+  * Resolved by generated `apply_n` dispatchers ({bpref "wasm-generated-apply-n"}[]), typed external requests, and the reusing-host closure-application repair.
+*
+  * `FIR-BUG-wasm-none-closure-application-recycle-mismatch`
+  * `fixed`
+  * `reuseStep?` now covers both closure operations and proves reusing-host closure application follows the source (`1160d7e5a`).
+*
   * `FIR-BUG-wasm-none-closure-matches-guard-and-globals`
   * `confirmed` (guard fixed, globals open)
   * Guard half closed at `d5671a6c3` (`hostedStoreRel_closureMatches_unjustified_mismatch_rejected`); untracked stale closure-application globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) remain open in {bpref "probe-closure-matches-obstructions"}[].
 *
-  * `FIR-BUG-wasm-none-closure-application-recycle-mismatch`
-  * `fixed`
-  * `reuseStep?` now covers both closure operations: the reusing host releases an exclusive closure at its last projection and lists the block, as the emitted helpers do. The proof that both sides agree is still to come.
+  * `FIR-BUG-wasm-none-erased-cached-call-admission` & `FIR-BUG-wasm-none-fvar-erased-guarded-join-admission`
+  * `confirmed`
+  * Witnessed by {bpref "probe-general-coverage-admissions"}[] in `GeneralCoverage.lean`; motivate the `NoErasedCachedCalls` and `DirectErasedJumpsProgram` side-conditions of {bpref "v2-general-coverage"}[].
+*
+  * `FIR-BUG-wasm-none-spec-heap-big-numeric-canonical` & `FIR-BUG-wasm-none-string-pos-multilimb-nat`
+  * `confirmed`
+  * Motivate the canonical-argument guard in {bpref "v2-binary-nat-decisions"}[] (`CanonicalArgsAt`) and the zero-position scope of {bpref "v2-binary-string-reads"}[].
+*
+  * `FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`
+  * `confirmed`
+  * Witnessed by {bpref "probe-usize-repr-capacity-mismatch"}[] (`usizeRepr_frontier_and_oom_mismatch`), separating `USize.repr` from the 16 proved `Nat` ↔ fixed-width conversions in {bpref "v2-binary-fixed-width-nat"}[].
+*
+  * `FIR-BUG-impure-none-erased-value-applied` (`bugs/repro/ErasedApplication.lean`)
+  * `confirmed`
+  * Records that Lean can apply an erased value; tracked alongside {bpref "v2-ownership-closures"}[] (`checkTier1Erased`).
 *
   * `FIR-BUG-wasm-none-public-report-collision`
   * `confirmed`

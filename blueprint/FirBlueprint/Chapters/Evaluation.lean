@@ -13,23 +13,23 @@ tag := "evaluation-findings"
 This chapter defines acceptance checks and records measured empirical
 observations from evaluating Verso Blueprint (`vbp`, bumped from `4177c199c670`
 to `0721e601b2d6`, with `verso-cast` `c71d3c6c` and `lean_vir` `f40862f2`)
-on FIR v2's 152-node `autoDeps := true` compiler graph under Lean `v4.37.1`
-(synced at commit `9ac8611ab`).
+on FIR v2's 169-node `autoDeps := true` compiler graph under Lean `v4.37.1`
+(synced at commit `68976fe37`).
 
-# Measured evaluation metrics (Lean `v4.37.1`, commit `9ac8611ab`)
+# Measured evaluation metrics (Lean `v4.37.1`, commit `68976fe37`)
 
 :::table +header
 *
   * Metric
-  * Measured value at `9ac8611ab`
+  * Measured value at `68976fe37`
   * Source / check
 *
   * Blueprint chapters / groups / nodes
-  * 10 chapters, 7 groups, 152 nodes (141 satisfied, 9 open/partial frontier nodes, 2 isolated `BP-FIR-02` draft holes; 0 unassessed)
+  * 11 chapters (including {ref "high-level-overview"}[High-Level Overview of FIR]), 7 groups, 169 nodes (158 satisfied, 9 open/partial frontier nodes, 2 isolated `BP-FIR-02` draft holes; 0 unassessed)
   * `blueprint-manifest.json` (`completion.nodes`)
 *
   * Blueprint checks / `autoDeps` graph
-  * 583/606 checks satisfied; 615 authored Lean refs (0 missing); 3,648 uses, 274 relations, 2,316 requirements, 0 `sourceDiagnostics`, 0 requirement cycles
+  * 659/682 checks satisfied; 707 authored Lean refs (0 missing under `strictResolve := true`); 4,754 uses, 308 relations, 2,676 requirements, 0 `sourceDiagnostics`, 0 requirement cycles
   * `blueprint-manifest.json` + Lean ref audit
 *
   * Open realizations
@@ -37,11 +37,11 @@ on FIR v2's 152-node `autoDeps := true` compiler graph under Lean `v4.37.1`
   * `frontier.openRealizations`
 *
   * Rendered HTML site & link integrity
-  * 585 files, 218 HTML files, 109,048 verified local targets, 49 native xrefs, 0 errors; total 98.8 MB (94.2 MiB); largest file `blueprint-manifest.json` (27.7 MB / 26.5 MiB); largest HTML page Track C (14.7 MB / 14.0 MiB)
+  * 652 files, 252 HTML files (192 source snapshots), 173,066 verified local targets, 61 native xrefs, 0 errors; total 129.0 MB (123.0 MiB); largest file `blueprint-manifest.json` (37.4 MB / 35.7 MiB); largest HTML page Track C (14.7 MB / 14.1 MiB)
   * `check-site.py _out/site/html-multi --base-path /lean-fir/`
 *
   * Build & audit timings
-  * Cold worktree materialization (`VersoBlueprint` + `mathlib` + `FirTalos`): ~22 min; warm `make blueprint` (`blueprint-source-chapters` + `vbp build`): ~12.5 min (`vbp build` / `FirBlueprintMain.lean` alone: ~6 min); `make blueprint-targets` (unit tests + standard-axiom audit + `Tests/V2Contract.lean`): ~21 s
+  * Warm `make blueprint` (`talos-setup` + `vbp discover` + `lake build FirBlueprint` + `vbp build` + queue + link check): 2m 38s (158 s); `make blueprint-targets` (unit tests + standard-axiom audit + `Tests/V2Contract.lean`): 15 s
   * Timed `make blueprint` and `make blueprint-targets`
 *
   * Swarm queue & Python unit tests

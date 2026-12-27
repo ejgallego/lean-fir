@@ -1,8 +1,8 @@
 # FIR v2 compiler correctness Blueprint
 
 This Verso Blueprint presents the FIR v2 compiler correctness architecture as a
-lean, bottom-up `autoDeps := true` DAG (152 nodes across 10 chapters, 615
-authored Lean declaration references, synced at `9ac8611ab`) guiding parallel
+lean, bottom-up `autoDeps := true` DAG (169 nodes across 11 chapters, 707
+authored Lean declaration references, synced at `68976fe37`) guiding parallel
 proof development toward `compiler-v2-refinement` for Pure Wasm32 (`bits32`)
 while keeping `Fir/LeanIR/` and `Fir/Compiler/Target.lean` parametric in
 `WordSize` for future `arm64` and `x86_64` backends.
@@ -10,7 +10,8 @@ while keeping `Fir/LeanIR/` and `Fir/Compiler/Target.lean` parametric in
 Pre-reset Blueprint history (1,240 Lean files / 1,891 labels) is preserved at
 Git tag `archive/pre-phase0-main`.
 
-Start with the [introduction](FirBlueprint/Chapters/Introduction.lean),
+Start with the [High-Level Overview of FIR](FirBlueprint/Chapters/Overview.lean),
+the [introduction](FirBlueprint/Chapters/Introduction.lean),
 [literature rationale](FirBlueprint/Chapters/Literature.lean), and
 [word-size & source machine](FirBlueprint/Chapters/ArchAndSemantics.lean), then
 follow the [parallel Codex proof frontier](FirBlueprint/Chapters/UnifiedFrontier.lean).

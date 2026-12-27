@@ -16,97 +16,101 @@ executable target code. Upstream compilation from Lean source to Final Impure
 LCNF is owned by FRO colleagues; FIR owns the shared word-size-parametric
 impure semantics, behavioral refinement contract, and concrete backend proofs.
 
-# Current verification status (synced at `9ac8611ab`)
+# Current verification status (synced at `68976fe37`)
 
-This Blueprint reports compiled Lean theorems directly and separates what is
-kernel-proved today from what remains open toward {bpref "compiler-v2-refinement"}[].
+For a concise executive map of the compiler pipeline, three-tier proof
+architecture, four-stage `Covers` architecture, TCB, and live scorecard, start
+with the {ref "high-level-overview"}[High-Level Overview of FIR]. This chapter
+provides the detailed multi-target architectural rationale and reading order,
+reporting compiled Lean theorems directly and separating what is kernel-proved
+today from what remains open toward {bpref "compiler-v2-refinement"}[].
 
 ## What is kernel-proved today
 
-* *Target-independent source semantics & contract (`Fir/LeanIR/Spec/`, `Fir/Compiler/`):*
+* *Target-independent source semantics, ownership & contract (`Fir/LeanIR/Spec/`, `Fir/Compiler/`):*
   `WordSize`-parametric Final Impure LCNF operational semantics
   ({bpref "v2-parametric-runtime"}[], {bpref "v2-parametric-step"}[]),
   sound executable module typing ({bpref "typed-impure-program-checker"}[],
-  443/443 corpus entries), Tier 1 ownership preservation
-  ({bpref "v2-source-preservation"}[]), CompCert/CakeML 5+1 behavioral
-  refinement ({bpref "behavior-refines-trans"}[], {bpref "artifact-refines"}[],
-  {bpref "forward-oracle-to-backward"}[]), the top-level contract
-  ({bpref "v2-compiler-goals"}[]: `CompilerV2Goal`, `Correct`, `Covers`,
-  `SelfContained`, `BytesOnlyRuns` with `T.slots a = T.slots b`, `Interprets`),
-  and Lean's leaf-primitive table ({bpref "v2-leaf-primitive-table"}[]:
+  443/443 corpus entries), Tier 1 ownership preservation including persistent
+  parent-backed field loans, borrowed array reads, and closure/wide/erased
+  checking modes ({bpref "v2-source-preservation"}[], {bpref "v2-ownership-loans"}[],
+  {bpref "v2-ownership-closure-rules"}[], {bpref "v2-ownership-closures"}[]),
+  CompCert/CakeML 5+1 behavioral refinement ({bpref "behavior-refines-trans"}[],
+  {bpref "artifact-refines"}[], {bpref "forward-oracle-to-backward"}[]), the
+  top-level contract ({bpref "v2-compiler-goals"}[]: `CompilerV2Goal`, `Correct`,
+  `Covers`, `SelfContained`, `BytesOnlyRuns` with `T.slots a = T.slots b`,
+  `Interprets`), and Lean's leaf-primitive table ({bpref "v2-leaf-primitive-table"}[]:
   `scalarPrimitives`, `leafTable`) with its Wasm32 host
   ({bpref "v2-leaf-primitive-host"}[]).
-* *Tier 1 unified hosted Wasm32 contract ({bpref "v2-hosted-unified-contract"}[]):*
+* *Generated `apply_n` & 4-stage `Covers` pipeline (Stages 1–3 proved):*
+  `Fir.Wasm.lower` synthesizes `fir_apply.<n>` dispatchers for closure sites
+  ({bpref "wasm-generated-apply-n"}[]). Stage 1 ({bpref "v2-general-coverage"}[]),
+  Stage 2 ({bpref "v2-routed-coverage"}[]), and Stage 3 ({bpref "v2-encode-coverage"}[])
+  prove lowering, symbolic validation, self-tail elimination, export routing,
+  name preparation, and binary encoding for accepted modules down to Stage 4
+  resident linking (`compileBinaryArtifact_of_linked_valid`), while locking in
+  3 admission counterexamples ({bpref "probe-general-coverage-admissions"}[]).
+* *Tier 1 unified hosted Wasm32 contract & unconditional binary recovery ({bpref "v2-hosted-unified-contract"}[], {bpref "v2-hosted-validate"}[]):*
   `FirTalos.HostedSteps.compiled_meetsContract_of_noInternalGround` proves
   all three clauses of `MeetsContract` for *100% of `Accepted` compiled exports*
   of `FirTalos.hostedBackend`—`.regular`, `.closedLazy` (slotted and unslotted,
   warm and cold), and `.simpleGround`; both valued and `.void` return types;
   with or without direct self-tail rewrites; across both `Hosting` modes
-  (`.frontier` and `.lists guard`). Its sole side-condition beyond
-  `Contract.Correct` is `noGround`, which is provably irreducible under current
-  `Accepted` (witnessed by `bugs/FIR-BUG-wasm-none-ground-repeat-io.md`).
-* *Tier 3 decoded-Wasm binary model ({bpref "v2-binary-target-model"}[]):*
-  `FirTalos.Binary.BinaryModel.binaryModel : TargetModel typedBinaryBackend`
-  decodes and executes `.wasm` bytes directly (`compileBinaryArtifact_decodes`),
-  supports D1 Option B warm cache-slot installation and pruned-slot readback
-  (closing both `FIR-BUG-wasm-none-binary-model-warm-cache` and
-  `FIR-BUG-wasm-none-warm-cache-returned-list`), and proves
-  `BytesOnlyRuns binaryModel` (`bytesOnly_binaryRuns`, for equal bytes and
-  equal `T.slots`) and `SelfContained binaryModel` (`binary_selfContained`).
-* *Tier 3 warm/cold constants across all three entry classes ({bpref "v2-binary-routed-constants"}[], {bpref "v2-binary-core-placed"}[], {bpref "v2-core-helpers-ship"}[]):*
-  `initializers = #[]` is now *lifted*. `compiled_core_ships` proves all 15
-  proved core resident helper families ship unchanged in `art.linked.functions`.
-  `binaryMeetsContract_constants_compiled` proves full 3-clause
-  `MeetsContract binaryModel` across `.regular`, `.closedLazy`, and
-  `.simpleGround` entries (valued and `.void`) with cold and caller-supplied
-  warm object, scalar, and pruned constants (discharging `MarkerShips`,
-  `floating` floor, warm `HostedStoreRel`, routed layout, and the
-  2-global-per-initializer emitter). `HostedSteps.validated_route_of_binary`
-  proves routing success and symbolic validation directly from
-  `compileBinaryArtifact`, and `binaryMeetsContract_constants_or_targetError`
-  eliminates the hosted compilation hypothesis down to a single Talos
-  `.targetValidation` branch. For cache-free modules,
-  `binaryMeetsContract_regular_or_ground_placed` covers regular and ground
-  entries with arbitrary oracles, and `binary_regular_placed_front` drops
-  `unchanged` checked-`.dec` down to 3 front-adaptation/tagged premises.
-* *Tier 3 parametric private word/scalar externals ({bpref "v2-binary-external-words"}[], {bpref "v2-binary-live-external-guard"}[]):*
-  `binaryMeetsContract_constants_words`, `binaryMeetsContract_words_of_imports`,
-  `binaryMeetsContract_words_of_bounds`, and `binaryMeetsContract_constants_words_via`
-  (plus cache-free `binaryMeetsContract_regular_or_ground_with_externals`) mix
-  core runtime operations, cold/warm constants, and private word/scalar
-  externals with narrow `UInt8`/`UInt16` argument range guards and live source
-  argument recovery (`live_of_return`).
-* *Strict closure guard ({bpref "probe-closure-matches-obstructions"}[]):*
-  Closure tests now require live source closures (`d5671a6c3`,
-  `hostedStoreRel_closureMatches_unjustified_mismatch_rejected`), and closure
-  projections read the in-progress closure application.
+  (`.frontier` and `.lists guard`) under the provably irreducible `noGround`
+  side-condition (`bugs/FIR-BUG-wasm-none-ground-repeat-io.md`).
+  `FirTalos.HostedValidate.artifacts_of_checked_binary` now closes the
+  `.targetValidation` branch unconditionally, recovering hosted artifacts
+  directly from any checked binary (including generated `apply_n` functions).
+* *Tier 3 decoded-Wasm binary model & core runtime placement ({bpref "v2-binary-target-model"}[], {bpref "v2-core-helpers-ship"}[], {bpref "v2-binary-routed-constants"}[], {bpref "v2-runtime-decrement-adapt"}[], {bpref "v2-reset-reuse-placed"}[]):*
+  `FirTalos.Binary.BinaryModel.binaryModel` proves `BytesOnlyRuns binaryModel`
+  and `SelfContained binaryModel`. `compiled_core_ships` proves all 15 core
+  resident helper families ship unchanged; `binaryMeetsContract_constants_of_binary`
+  proves full 3-clause `MeetsContract binaryModel` across `.regular`,
+  `.closedLazy`, and `.simpleGround` entries (valued and `.void`) with cold and
+  warm constants directly from the binary artifact.
+  `RuntimeDecrementAdapt` and `RuntimeDecrementContract.binary_regular_placed_of_smallRun_allResults`
+  derive both front adaptations and initial-frame tagged-local bounds from the
+  checked binary for all result shapes (leaving only dynamic `SmallRun` when the
+  release pass runs), and `ResetReuseOpsPlaced` / `LinkerResetReuse` close
+  unemitted `.reset`, `.reuse`, `.usizeProj`, and `.usizeSet` ops in binary
+  linker placement and operations.
+* *Tier 3 concrete resident external helper contracts ({bpref "v2-binary-external-words"}[], {bpref "v2-binary-fixed-width"}[], {bpref "v2-binary-array-size"}[], {bpref "v2-binary-string-reads"}[], {bpref "v2-binary-nat-decisions"}[], {bpref "v2-binary-fixed-width-nat"}[]):*
+  Beyond the parametric word/scalar bridge, concrete resident helper placement
+  and end-to-end `MeetsContract binaryModel` are now kernel-proved for:
+  (1) fixed-width and `USize` scalar externals (plus the executable certified
+  compiler `ExternalWords.compileWidth`);
+  (2) `Array.size` import-to-helper linkage (`ExternalArraySize`);
+  (3) all 7 zero-position `String` and `ByteArray` reads (`ByteArray.size`,
+  `ByteArray.uget`, `String.compare`, `String.decEq`, `String.decidableLT`,
+  `String.utf8ByteSize`, `String.length`);
+  (4) `Nat` and `Int` decision primitives across warm/cold constants under
+  canonical/immediate arguments (`NatDecisionContract`); and
+  (5) all 16 `Nat` ↔ fixed-width conversions (`LinkerFixedWidthNat`,
+  `FixedWidthNatContract`), alongside the kernel counterexample for
+  `USize.repr` ({bpref "probe-usize-repr-capacity-mismatch"}[]).
 
 ## What remains open toward full `CompilerV2Goal`
 
-1. *Talos target validation (`HostedValidate`):* Close the `.targetValidation`
-   branch in `binaryMeetsContract_constants_or_targetError`
-   (`artifacts_of_binary_or_targetError`) so hosted adaptation follows from
-   symbolic validation unconditionally.
-2. *Checked-decrement specialization (`RuntimeDecrementAdapt` + void `RuntimeDecrementBridge`):*
-   Discharge the 3 front-adaptation/tagged premises and void bridge from
-   `binary_regular_placed_front` to eliminate `unchanged` checked-`.dec`
-   completely.
-3. *Concrete resident external helper placement & `Nat`/`Int` canonicality:*
-   Supply concrete `HelperFacts` and `Installs` into
-   `binaryMeetsContract_constants_words` / `binaryMeetsContract_constants_words_via`
-   for fixed-width / `USize` (`LinkerFixedWidth`), `Nat`/`Int` decisions (once
-   the mirror/operand canonicality gap closes), `String`, and `Array` helpers.
-4. *Linked closures and destructive `reset`/`reuse`:* Close the remaining
-   closure stale-globals invariant (`hostedStoreRel_closureMatches_dirtyGlobal_traps`)
-   and D6 exclusive closure recycling mismatch
-   (`FIR-BUG-wasm-none-closure-application-recycle-mismatch`), prove
-   `closureProj` and `closureApply` end-to-end, and link `reset`/`reuse`
-   (noting that `.usizeProj` and `.usizeSet` have no resident emitter yet).
-5. *General compilation coverage (`Covers`) and boundary decisions:* Prove
-   total `compileBinaryArtifact` coverage on `Supported` modules (up to
-   `maxBinaryBytes = 256 MiB`) and resolve the `noGround`
-   (`FIR-BUG-wasm-none-ground-repeat-io`) and public-report observer
-   (`FIR-BUG-wasm-none-public-report-collision`) boundaries.
+1. *Stage 4 `Covers` (`LinkCoverage`):* Connect Stage 3 (`EncodeCoverage`,
+   `prepared_then_routed_ok_of_accepted`) through `ResidentPanicReport.link`
+   (`ResidentLinker` + `ResidentDeadCode`) to `compileBinaryArtifact_of_linked_valid`,
+   closing `Covers typedBinaryBackend`.
+2. *Dynamic `SmallRun` for checked-decrement specialization:* Discharge the
+   remaining dynamic `DecrementPass.SmallRun` premise in
+   `binary_regular_placed_of_smallRun_allResults` when the release pass is
+   active.
+3. *Remaining resident external helper families:* Prove resident allocating
+   `Nat`/`Int` arithmetic (`add`, `sub`, `mul`, `div`, `mod`, shifts),
+   multi-limb `String` position ops (addressing
+   `FIR-BUG-wasm-none-string-pos-multilimb-nat`), `Array` read/update helpers,
+   and `USize.repr` (`FIR-BUG-wasm-none-usize-repr-storeview-capacity-mismatch`).
+4. *Linked closures:* Close the remaining closure stale-globals invariant
+   (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and prove linked
+   `closureProj` and `closureApply` end-to-end against `HostedStoreRel`.
+5. *Boundary decisions:* Resolve the `noGround`
+   (`FIR-BUG-wasm-none-ground-repeat-io`), public-report observer
+   (`FIR-BUG-wasm-none-public-report-collision`), and erased-admission
+   boundaries ({bpref "probe-general-coverage-admissions"}[]).
 
 # Multi-target architecture: Pure Wasm32 now, arm64 and x86-64 next
 
@@ -148,6 +152,7 @@ This Blueprint is wired as a strict bottom-up import DAG with
 `verso.blueprint.autoDeps := true` enabled per chapter so VBP checks real Lean
 dependencies across chapters:
 
+* {ref "high-level-overview"}[High-Level Overview of FIR] gives a fast visual and tabular guide to the pipeline, 3-tier proof architecture, 4-stage `Covers` architecture, TCB, and live `68976fe37` scorecard.
 * {ref "arch-and-semantics"}[Word-size foundations and source machine] fixes `WordSize`, `ObjectLayoutLimits`, the 12-way `ImpureType` classifier, and the Final Impure LCNF operational model.
 * {ref "source-execution"}[Execution, metering and behavioral refinement] develops exact fuel/meter accounting and proves the CompCert/CakeML refinement algebra (`Behavior.Refines.trans` and `artifactRefines_of_forward_oracle`).
 * {ref "target-refinement"}[Wasm32 lowering, structured Talos and binary round-trip] presents the total `Lower.lean` surface, symbolic validator laws, structured Wasm frame lifting, byte-level binary round-trip, module transport, and resident link facts.

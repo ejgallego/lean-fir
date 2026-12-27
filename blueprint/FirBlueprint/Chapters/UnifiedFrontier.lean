@@ -5,6 +5,9 @@ import FirBlueprint.Chapters.Counterexamples
 import Fir.LeanIR.Spec
 import Fir.Compiler.Contract
 import Fir.Compiler.Simulation.Ranked
+import Fir.Compiler.GeneralCoverage
+import Fir.Compiler.RoutedCoverage
+import Fir.Compiler.EncodeCoverage
 import Fir.Wasm.LowerInversion
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapResult
@@ -174,6 +177,33 @@ remaining register context. An owned recursive call during an unfinished
 destructive update remains a separate obligation.
 :::
 
+:::theorem "v2-ownership-loans" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.RC.Fields.LoanState.keep, Fir.LeanIR.Spec.RC.Fields.Known.keep, Fir.LeanIR.Spec.RC.Fields.hostReply, Fir.LeanIR.Spec.RC.Fields.ask, Fir.LeanIR.Spec.RC.Fields.LoanState.lend, Fir.LeanIR.Spec.RC.Fields.lentKnown, Fir.LeanIR.Spec.RC.Fields.lend")
+Persistent parent-backed field loans and borrowed external-call results
+(`OwnershipLoans` and `OwnershipLend`): after each share-spending step,
+`LoanState.keep` recomputes surviving field loans from parent readability so
+field loans outlast sequences of reads while their parent remains held
+(`Known.keep`), and `LoanState.lend` / `lend` tracks borrowed array-element or
+default-argument results returned by external imports (`hostReply`, `ask`,
+`lentKnown`).
+:::
+
+:::theorem "v2-ownership-closure-rules" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.applyClosure_outcome, Fir.LeanIR.Spec.RC.PendingClosures, Fir.LeanIR.Spec.RC.closure_rules")
+Ownership judgement rules for partial application and closure application
+(`OwnershipClosure`): `applyClosure_outcome` classifies partial, exact, and
+excess closure application at `.apply`, while `PendingClosures` and
+`closure_rules` track shares held in pending application stacks across
+recursive closure entries.
+:::
+
+:::theorem "v2-ownership-closures" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkTier1Closures, Fir.LeanIR.Spec.checkTier1Closures_of_ownership, Fir.LeanIR.Spec.closures_preservation, Fir.LeanIR.Spec.checkTier1Wide, Fir.LeanIR.Spec.checkTier1Wide_of_closures, Fir.LeanIR.Spec.wide_preservation, Fir.LeanIR.Spec.checkTier1Erased, Fir.LeanIR.Spec.checkTier1Erased_of_wide, Fir.LeanIR.Spec.erased_preservation")
+Extended Tier 1 ownership checkers (`OwnershipCheck`): `checkTier1Closures`
+extends `checkTier1Ownership` to bodies building and applying closures
+(`closures_preservation`); `checkTier1Wide` uses case-scrutinee representations
+in wider checks (`wide_preservation`); and `checkTier1Erased` permits passing
+local values at erased parameters (`erased_preservation`), all proved
+parametrically at `bits32` and `bits64`.
+:::
+
 # Track B: Pure Wasm32 migration (retiring `wasm32-lean64`)
 
 :::definition "wasm32-layout-without-promoted-tag" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.encodeTagged, Fir.Wasm.Concrete.allocateNatural, Fir.Wasm.Concrete.boxScalar, Fir.Wasm.Concrete.allocateConstructor")
@@ -192,10 +222,42 @@ all four resident decrement sites plus `ResidentReferenceCount`, and `FirTalos`
 (`wp_liveReleaseProgram_frozen`, `wp_decrementOnceProgram_frozen`).
 :::
 
-:::theorem "wasm32-lower-correctness" (parent := "frontier") (owner := "wasm32") (uses := "wasm32-layout-without-promoted-tag, wasm-validator-laws, wasm-private-validator-laws")
-*Open obligation (Track B):* Prove lowering soundness and symbolic validation
-acceptance for `TypedImpureProgram .bits32` using total `Fir.Wasm.Lower` (zero
-`partial def`s) and `ValidateLaws` without brittle `cbv` blowups.
+:::theorem "wasm32-lower-correctness" (parent := "frontier") (owner := "wasm32") (uses := "wasm32-layout-without-promoted-tag, wasm-validator-laws, wasm-private-validator-laws, v2-general-coverage")
+*Largely discharged (Track B).* {bpref "v2-general-coverage"}[]
+(`Fir.Compiler.GeneralCoverage`) proves total lowering, symbolic validation,
+and direct self-tail elimination (`lower_ok_of_supported`,
+`validateModule_ok_of_lower`, `lowerWithTailCalls_ok_of_accepted`, including
+generated `apply_n` dispatchers) under explicit admission side-conditions
+(`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, `NoApplyNameCollision`),
+leaving only resolution of those admission boundaries
+({bpref "probe-general-coverage-admissions"}[]).
+:::
+
+:::theorem "v2-general-coverage" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.GeneralCoverage.lower_ok_of_supported, Fir.Compiler.GeneralCoverage.validateModule_ok_of_lower, Fir.Compiler.GeneralCoverage.lowerWithTailCalls_ok_of_supported, Fir.Compiler.GeneralCoverage.lowerWithTailCalls_ok_of_accepted")
+*Stage 1 of `Covers` (`GeneralCoverage`):* Proves that every supported
+(and every accepted, under `NoErasedCachedCalls`, `DirectErasedJumpsProgram`,
+and `NoApplyNameCollision`) Final Impure LCNF module lowers cleanly through
+`Fir.Wasm.lower` (including generated `apply_n` dispatchers), passes
+`validateModule`, and succeeds through `lowerWithTailCalls` without `cbv`
+unfolding. The necessity of the three admission guards is witnessed in
+{bpref "probe-general-coverage-admissions"}[].
+:::
+
+:::theorem "v2-routed-coverage" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.RoutedCoverage.validateModule_of_route, Fir.Compiler.RoutedCoverage.route_ok_of_lowerWithTailCalls, Fir.Compiler.RoutedCoverage.routed_ok_of_supported, Fir.Compiler.RoutedCoverage.routed_ok_of_accepted, Fir.Compiler.RoutedCoverage.routed_entry_export_ready_of_accepted")
+*Stage 2 of `Covers` (`RoutedCoverage`):* Proves that `CachedExport.route`
+succeeds on every lowered/tail-eliminated module from Stage 1, preserves
+symbolic `validateModule` and closure/initializer metadata, and leaves every
+requested accepted entry export-ready (`routed_entry_export_ready_of_accepted`).
+:::
+
+:::theorem "v2-encode-coverage" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.EncodeCoverage.encode_ok_of_validateModule, Fir.Compiler.EncodeCoverage.encode_ok_of_validated_closed, Fir.Compiler.EncodeCoverage.prepare_preserves_validateModule, Fir.Compiler.EncodeCoverage.routed_then_prepared_ok_of_accepted, Fir.Compiler.EncodeCoverage.prepared_then_routed_ok_of_accepted, Fir.Compiler.EncodeCoverage.compileBinaryArtifact_of_linked_valid")
+*Stage 3 of `Covers` (`EncodeCoverage`):* Proves `BinaryNames.prepare`
+preserves symbolic validation and cache guards in either order with export
+routing (`routed_then_prepared_ok_of_accepted`,
+`prepared_then_routed_ok_of_accepted`), proves `Fir.Wasm.Emit.encode` succeeds
+on every validated closed module (`encode_ok_of_validated_closed`), and reduces
+`compileBinaryArtifact` coverage directly to Stage 4 resident linking validity
+(`compileBinaryArtifact_of_linked_valid`).
 :::
 
 ## Mixed heaps and captured arguments
@@ -835,33 +897,34 @@ and resolve the remaining `noGround` and public-report boundary items.
 :::
 
 :::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
-*Partially discharged (Track C).* {bpref "v2-binary-routed-constants"}[]
-(`HostedSteps.validated_route_of_binary`, `artifacts_of_binary_or_targetError`)
-derives export routing success and symbolic validation directly from
-`compileBinaryArtifact`, reducing hosted compilation to Talos
-`.targetValidation` alone. Closing `.targetValidation` (`HostedValidate`) and
-proving unconditional `Covers` for `FirTalos.hostedBackend` remain open.
-The separate `PublicImported` premise of correctness requires every declaration
-marked as public I/O, apart from `panicCore`, to remain imported.
+*Largely discharged (Track C).* Stages 1–3 of total compilation coverage
+({bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[],
+{bpref "v2-encode-coverage"}[]) prove lowering, validation, self-tail
+elimination, export routing, name preparation, and binary encoding, while
+{bpref "v2-hosted-validate"}[] (`HostedValidate.artifacts_of_checked_binary`)
+closes `.targetValidation` unconditionally from any checked binary (including
+generated `apply_n` functions). Stage 4 (`LinkCoverage` through
+`ResidentPanicReport.link`) and the `PublicImported` / Stage 1 admission
+boundaries remain open for full unconditional `Covers`.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation")
-Show that the checker guarantees successful lowering, validation, and Talos
-target validation (`.targetValidation`), completing the hosted-from-binary
-reduction begun in {bpref "v2-binary-routed-constants"}[].
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation, v2-general-coverage, v2-routed-coverage, v2-encode-coverage, v2-hosted-validate")
+Combine Stages 1–3 (`GeneralCoverage`, `RoutedCoverage`, `EncodeCoverage`) and
+unconditional Talos physical validation ({bpref "v2-hosted-validate"}[]) with
+Stage 4 `LinkCoverage` to establish total coverage.
 :::
 
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
 
 :::theorem "tier2-boxed-closure-refinement" (parent := "frontier") (owner := "wasm32") (uses := "tier1-core-refinement")
-*Open obligation (Track D).* Complete linked binary dispatch, calls, and
-returns for under-, exact-, and over-application of boxed closures. The strict
-closure guard (`d5671a6c3`) now enforces live source closures and in-progress
-application projections ({bpref "probe-closure-matches-obstructions"}[]);
-remaining open work closes stale closure-application globals
-(`hostedStoreRel_closureMatches_dirtyGlobal_traps`), aligns D6 exclusive
-closure recycling (`FIR-BUG-wasm-none-closure-application-recycle-mismatch`),
-and proves `closureProj` and `closureApply` end-to-end.
+*Partially discharged (Track D).* Generated `apply_n` dispatchers
+({bpref "wasm-generated-apply-n"}[]), reusing-host closure-application
+recycling (`1160d7e5a`, closing
+`FIR-BUG-wasm-none-closure-application-recycle-mismatch`), and the strict
+closure guard (`d5671a6c3`, {bpref "probe-closure-matches-obstructions"}[])
+are landed; remaining open work closes stale closure-application globals
+(`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and proves linked
+`closureProj` and `closureApply` end-to-end against `HostedStoreRel`.
 :::
 
 :::proof "tier2-boxed-closure-refinement" (uses := "v2-closure-transfer, probe-closure-matches-obstructions")
@@ -965,21 +1028,99 @@ simulation through guarded or live-argument hosted oracles. Concrete
 `Array` remain open.
 :::
 
+:::theorem "v2-hosted-validate" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedValidate.strictFlow_of_checked_binary, FirTalos.HostedValidate.artifacts_of_checked_binary, FirTalos.Linking.binaryMeetsContract_constants_of_binary")
+*Unconditional hosted artifact recovery (`HostedValidate`):* Proves strict
+physical stack flow across closure dispatch, generated `apply_n` fallbacks,
+export routing, and tail rewriting (`strictFlow_of_checked_binary`),
+eliminating the `.targetValidation` branch unconditionally
+(`artifacts_of_checked_binary`). `binaryMeetsContract_constants_of_binary`
+establishes full 3-clause `MeetsContract binaryModel` across all three entry
+classes and warm/cold constants directly from the binary artifact alone.
+:::
+
+:::theorem "v2-runtime-decrement-adapt" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.RuntimeDecrementAdapt.front_adaptations_of_checked_binary, FirTalos.Binary.RuntimeDecrementAdapt.taggedKinds_id_of_smallRun, FirTalos.Binary.RuntimeDecrementAdapt.entry_taggedLocalsSmall_of_legal_related, FirTalos.Binary.RuntimeDecrementAdapt.taggedKinds_id_of_noTaggedSlots, FirTalos.Linking.binary_regular_placed_of_smallRun_allResults")
+*Checked-decrement adaptation for all result shapes (`RuntimeDecrementAdapt`,
+`RuntimeDecrementContract`):* Derives both pre- and post-release front
+adaptations (`front_adaptations_of_checked_binary`) and initial-frame
+tagged-local bounds (`entry_taggedLocalsSmall_of_legal_related`) directly from
+the checked binary, covering both valued and `.void` results
+(`binary_regular_placed_of_smallRun_allResults`). Only the dynamic
+`DecrementPass.SmallRun` obligation remains when the release pass is active.
+:::
+
+:::theorem "v2-reset-reuse-placed" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.HelperStays.IsResetReuse, FirTalos.Binary.HelperStays.IsUnemittedCoreOp, FirTalos.Binary.HelperStays.link_unemittedCore, FirTalos.Binary.HelperStays.link_all_core_and_unemitted, FirTalos.Linking.residentLinker_does_not_emit_reset, FirTalos.Linking.residentLinker_does_not_emit_reuse, FirTalos.Linking.residentLinker_does_not_emit_usizeProj, FirTalos.Linking.residentLinker_does_not_emit_usizeSet, FirTalos.Linking.binaryMeetsContract_regular_or_ground_placed_with_unemitted, FirTalos.Linking.binary_regular_placed_front_with_unemitted")
+*Unemitted core operations closed in binary linking (`ResetReuseOpsPlaced`,
+`LinkerResetReuse`):* Proves `ResidentLinker` never emits `.reset`, `.reuse`,
+`.usizeProj`, or `.usizeSet` (`residentLinker_does_not_emit_*`), extends
+`link_all_core` to `link_all_core_and_unemitted`, and discharges
+`binaryMeetsContract_regular_or_ground_placed_with_unemitted` and
+`binary_regular_placed_front_with_unemitted`.
+:::
+
+:::theorem "v2-binary-fixed-width" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.LinkerFixedWidth.fixedWidth_scalarHelperOperation, FirTalos.Binary.LinkerFixedWidth.fixedWidth_known, FirTalos.Linking.binaryMeetsContract_fixedWidth_of_imports, FirTalos.Linking.binaryMeetsContract_fixedWidth_of_binary, FirTalos.Binary.ExternalWords.CheckedWidth, FirTalos.Binary.ExternalWords.checkedWidth_sound, FirTalos.Binary.ExternalWords.compileWidth")
+*Concrete fixed-width & `USize` external binary contract (`LinkerFixedWidth`,
+`ExternalFixedWidthContract`, `ExternalWidthAdmission`):* Proves helper
+refinement and `ResidentLinker` placement for fixed-width and `USize` scalar
+externals, establishes `MeetsContract binaryModel` directly from the checked
+binary (`binaryMeetsContract_fixedWidth_of_binary`), and packages an executable
+certified compiler `compileWidth : ... → Option (CheckedWidth ...)` returning a
+`.wasm` artifact paired with its kernel-checked contract proof (exercised by
+`widen_from_binary` and `CapturedWidth.combine`).
+:::
+
+:::theorem "v2-binary-array-size" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.arraySize_operation, FirTalos.Linking.size_helper_operation, FirTalos.Linking.sizeImport_of_source")
+*`Array.size` binary helper linkage (`ExternalArraySize`):* Relates successful
+private `Array.size` imports directly to the installed resident binary helper
+(`arraySize_operation`, `size_helper_operation`, `sizeImport_of_source`).
+:::
+
+:::theorem "v2-binary-string-reads" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.LinkerStringRead.byteArrayRead_helperFacts, FirTalos.Binary.LinkerStringRead.byteArrayRead_installs, FirTalos.Binary.LinkerStringRead.stringRead_step_installs, FirTalos.Binary.StringReadContract.byteArrayRead_meetsContract, FirTalos.Binary.StringReadContractAll.ZeroPosReadDecl, FirTalos.Binary.StringReadContractAll.zeroPosRead_mixedPlacement, FirTalos.Binary.StringReadContractAll.zeroPosRead_meetsContract")
+*All 7 zero-position `String` & `ByteArray` read externals (`LinkerStringRead`,
+`StringReadContract`, `StringReadContractAll`):* Proves multi-helper `Rooted`
+placement and universally quantified 3-clause `MeetsContract binaryModel` for
+all seven non-allocating zero-position reads (`ByteArray.size`,
+`ByteArray.uget`, `String.compare`, `String.decEq`, `String.decidableLT`,
+`String.utf8ByteSize`, `String.length`) with zero `HelperFacts`, `Installs`,
+`MixedPlacement`, or `Kept` hypotheses (`zeroPosRead_meetsContract`, plus
+closed controls `ugetControl_meetsContract` and `stringEqControl_meetsContract`).
+:::
+
+:::theorem "v2-binary-nat-decisions" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.NatDecision.compiled_natDecision_ships, FirTalos.Binary.NatDecisionContract.CanonicalArgsAt, FirTalos.Binary.NatDecisionContract.binaryArtifactRefines_constants_natDecision, FirTalos.Binary.NatDecisionContract.binaryMeetsContract_natDecision_of_imports, FirTalos.Binary.NatDecisionContract.binaryMeetsContract_natDecision_canonical, FirTalos.Binary.NatDecisionContract.binaryMeetsContract_natDecision_immediate")
+*`Nat` & `Int` decision primitives in binary modules (`LinkerNatDecision`,
+`NatDecisionContract`):* Proves the resident `Nat`/`Int` decision helper group
+ships unchanged (`compiled_natDecision_ships`) and discharges end-to-end
+`MeetsContract binaryModel` across warm/cold constants under canonical
+(`binaryMeetsContract_natDecision_canonical`) or immediate
+(`binaryMeetsContract_natDecision_immediate`) operand representations.
+:::
+
+:::theorem "v2-binary-fixed-width-nat" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Linking.FixedWidthNat.makeNatural_immediate, FirTalos.Linking.FixedWidthNat.makeNatural_large_of_oneLimb, FirTalos.Linking.FixedWidthNat.uint32ToNat_high_of_makeNatural, FirTalos.Linking.FixedWidthNat.usizeToNat_high_of_makeNatural, FirTalos.Linking.FixedWidthNat.uint64ToNat_of_makeNatural, FirTalos.Linking.FixedWidthNat.fixedWidthNat_mixedPlacement, FirTalos.Linking.FixedWidthNat.binaryMeetsContract_regular_or_ground_fixedWidthNat")
+*All 16 `Nat` ↔ fixed-width conversions (`LinkerFixedWidthNat`,
+`FixedWidthNatContract`):* Proves immediate and one-limb heap natural
+allocation (`makeNatural_immediate`, `makeNatural_large_of_oneLimb`) and
+end-to-end `MeetsContract binaryModel` across all 16 `Nat` ↔ fixed-width
+conversions (`binaryMeetsContract_regular_or_ground_fixedWidthNat`). The
+separate `USize.repr` buffer-capacity discrepancy is recorded in
+{bpref "probe-usize-repr-capacity-mismatch"}[].
+:::
+
 :::theorem "tier3-wasm-host-elimination" (parent := "frontier") (owner := "wasm32") (uses := "tier2-boxed-closure-refinement, resident-link-facts")
-*Partially discharged (Track D).* All 15 core `RuntimeOnly` helper families
-and warm/cold object, scalar, and pruned `cacheSet` constants are placed and
-proved end-to-end across all three entry classes in
-{bpref "v2-core-helpers-ship"}[], {bpref "v2-binary-core-placed"}[], and
-{bpref "v2-binary-routed-constants"}[], and the parametric private word/scalar
-external bridge is landed in {bpref "v2-binary-external-words"}[] and
-{bpref "v2-binary-live-external-guard"}[].
-Remaining open work: (1) discharge `RuntimeDecrementAdapt` + void
-`RuntimeDecrementBridge` to drop `unchanged` checked-`.dec` completely;
-(2) supply concrete helper placement (`LinkerFixedWidth`, `Nat`/`Int` decisions
-with mirror/operand canonicality, `String`, `Array`, ...); (3) close closure
-stale globals and D6 exclusive recycling (`closureMatches`, `closureProj`,
-`closureApply`) and link `reset`/`reuse` (noting `.usizeProj`/`.usizeSet` have
-no resident emitter yet).
+*Substantially discharged (Track D).* All 15 core `RuntimeOnly` helper
+families, warm/cold object/scalar/pruned `cacheSet` constants, unconditional
+hosted artifact recovery ({bpref "v2-hosted-validate"}[]), checked-decrement
+front adaptation ({bpref "v2-runtime-decrement-adapt"}[]), unemitted
+`.reset`/`.reuse`/`.usizeProj`/`.usizeSet` ops ({bpref "v2-reset-reuse-placed"}[]),
+fixed-width & `USize` externals ({bpref "v2-binary-fixed-width"}[]),
+`Array.size` ({bpref "v2-binary-array-size"}[]), all 7 zero-position
+`String`/`ByteArray` reads ({bpref "v2-binary-string-reads"}[]), `Nat`/`Int`
+decisions ({bpref "v2-binary-nat-decisions"}[]), and all 16 `Nat` ↔
+fixed-width conversions ({bpref "v2-binary-fixed-width-nat"}[]) are proved
+end-to-end in `binaryModel`.
+Remaining open work: (1) dynamic `DecrementPass.SmallRun` for active release
+specialization; (2) allocating `Nat`/`Int` arithmetic, multi-limb `String`
+position ops, `Array` mutation helpers, and `USize.repr`; (3) closure
+stale-globals (`hostedStoreRel_closureMatches_dirtyGlobal_traps`) and linked
+`closureProj`/`closureApply`.
 :::
 
 :::theorem "v2-compiled-decode" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompiledDecode.maxBytes, FirTalos.Binary.CompiledDecode.decodes_of_encoded, FirTalos.Binary.CompiledDecode.compileBinary_decodes, FirTalos.Binary.CompiledDecode.artifact_of_compileBinary, FirTalos.Binary.CompiledDecode.typedExportLookup, FirTalos.Binary.CompiledDecode.entry_resolves, FirTalos.Binary.CompiledDecode.typedArtifact_of_compileBinary")
@@ -1007,29 +1148,32 @@ decoded binary exports (`binary_abi`).
 :::
 
 :::theorem "tier3-binary-end-to-end" (parent := "frontier") (owner := "wasm32") (uses := "tier3-wasm-host-elimination, wasm-binary-roundtrip, wasm-binary-transport")
-*Partially discharged (Track D).* {bpref "v2-binary-target-model"}[] discharges
-`BytesOnlyRuns binaryModel` and `SelfContained binaryModel`;
-{bpref "v2-binary-routed-constants"}[] lifts `initializers = #[]` across all
-three entry classes (`.regular`, `.closedLazy`, `.simpleGround`) with cold and
-warm constants and reduces hosted compilation to `.targetValidation` alone; and
-{bpref "v2-binary-external-words"}[] adds the parametric private word/scalar
-external contract. Remaining open work: close `.targetValidation`
-(`HostedValidate`), drop `unchanged` checked-`.dec` (`RuntimeDecrementAdapt`),
-supply concrete resident external helper proofs (`LinkerFixedWidth`, `Nat`/`Int`
-canonicality, `String`, `Array`), link closures and `reset`/`reuse`, and prove
-general `Covers` for `typedBinaryBackend`.
+*Substantially discharged (Track D).* {bpref "v2-binary-target-model"}[]
+discharges `BytesOnlyRuns binaryModel` and `SelfContained binaryModel`;
+{bpref "v2-hosted-validate"}[] closes `.targetValidation` unconditionally;
+{bpref "v2-binary-routed-constants"}[], {bpref "v2-runtime-decrement-adapt"}[],
+{bpref "v2-reset-reuse-placed"}[], {bpref "v2-binary-fixed-width"}[],
+{bpref "v2-binary-array-size"}[], {bpref "v2-binary-string-reads"}[],
+{bpref "v2-binary-nat-decisions"}[], and {bpref "v2-binary-fixed-width-nat"}[]
+cover all 15 core runtime families, warm/cold constants, unemitted core ops,
+and major concrete external families directly in `binaryModel`; and Stages 1–3
+of `Covers` ({bpref "v2-general-coverage"}[], {bpref "v2-routed-coverage"}[],
+{bpref "v2-encode-coverage"}[]) reduce total binary compilation coverage to
+Stage 4 `LinkCoverage`. Remaining open work: Stage 4 `LinkCoverage`, dynamic
+`SmallRun` checked-`.dec`, remaining allocating external families (`Nat`/`Int`
+arithmetic, `String` position ops, `Array` mutation, `USize.repr`), and linked
+closure stale globals.
 :::
 
-:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports, v2-compiled-decode, v2-compiled-transport, v2-compiled-binary-abi, v2-binary-target-model, v2-core-helpers-ship, v2-linker-live-globals, v2-binary-cache-marker, v2-binary-core-placed, v2-binary-routed-constants, v2-binary-live-external-guard, v2-binary-external-words")
+:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports, v2-compiled-decode, v2-compiled-transport, v2-compiled-binary-abi, v2-binary-target-model, v2-core-helpers-ship, v2-linker-live-globals, v2-binary-cache-marker, v2-binary-core-placed, v2-binary-routed-constants, v2-binary-live-external-guard, v2-binary-external-words, v2-hosted-validate, v2-runtime-decrement-adapt, v2-reset-reuse-placed, v2-binary-fixed-width, v2-binary-array-size, v2-binary-string-reads, v2-binary-nat-decisions, v2-binary-fixed-width-nat, v2-general-coverage, v2-routed-coverage, v2-encode-coverage")
 Compose import closure, bounded decoding, execution transport, preserved binary
-export ABI, the concrete `binaryModel`, all-entry-classes warm/cold constant
-linking, and the parametric private word/scalar external contract
-({bpref "v2-binary-target-model"}[], {bpref "v2-core-helpers-ship"}[],
-{bpref "v2-linker-live-globals"}[], {bpref "v2-binary-cache-marker"}[],
-{bpref "v2-binary-core-placed"}[], {bpref "v2-binary-routed-constants"}[],
-{bpref "v2-binary-live-external-guard"}[], {bpref "v2-binary-external-words"}[])
-with the remaining target-validation, checked-decrement, concrete external
-helper, closure, `reset`/`reuse`, and general coverage obligations.
+export ABI, the concrete `binaryModel`, unconditional hosted artifact recovery,
+all-entry-classes warm/cold constant linking, checked-decrement adaptation,
+unemitted core op closure, concrete external helper contracts (fixed-width,
+`Array.size`, 7 zero-position `String`/`ByteArray` reads, `Nat`/`Int`
+decisions, 16 `Nat` ↔ fixed-width conversions), and Stages 1–3 of `Covers`
+with the remaining Stage 4 `LinkCoverage`, dynamic `SmallRun`, allocating
+external helper, and closure obligations.
 :::
 
 # Track E: Future 64-bit native ISA backends (`arm64` and `x86_64`)
@@ -1047,16 +1191,23 @@ modifying the source semantics or top-level theorem.
 :::theorem "compiler-v2-refinement" (parent := "frontier") (owner := "root") (uses := "v2-compiler-goals, artifact-refines, no-exhaustion-within-headroom, target-backend")
 *Open obligation.* Establish `CompilerV2Goal binaryModel scalarPrimitives`:
 `Correct binaryModel scalarPrimitives ∧ Covers typedBinaryBackend ∧ SelfContained binaryModel ∧ BytesOnlyRuns binaryModel`.
-`SelfContained binaryModel` and `BytesOnlyRuns binaryModel` are proved
-({bpref "v2-binary-target-model"}[]); `MeetsContract` is proved for 100% of
-`Accepted` hosted exports under `noGround` ({bpref "v2-hosted-unified-contract"}[]),
-for decoded `.wasm` binaries across all three entry classes with cold/warm
-constants and all 15 core runtime families down to `.targetValidation`
-({bpref "v2-binary-routed-constants"}[]), and parametrically for private
-word/scalar externals ({bpref "v2-binary-external-words"}[]). Closing
-`.targetValidation`, `unchanged` checked-`.dec`, concrete resident external
-helpers, linked closures, `reset`/`reuse`, and general `Covers` completes the
-goal.
+At `68976fe37`: `SelfContained binaryModel` and `BytesOnlyRuns binaryModel` are
+proved ({bpref "v2-binary-target-model"}[]); `MeetsContract` is proved for 100%
+of `Accepted` hosted exports under `noGround` ({bpref "v2-hosted-unified-contract"}[]),
+with unconditional binary-to-hosted recovery ({bpref "v2-hosted-validate"}[]),
+all 15 core runtime families + warm/cold constants ({bpref "v2-binary-routed-constants"}[]),
+checked-decrement front adaptation ({bpref "v2-runtime-decrement-adapt"}[]),
+unemitted core ops ({bpref "v2-reset-reuse-placed"}[]), fixed-width & `USize`
+externals with certified `compileWidth` ({bpref "v2-binary-fixed-width"}[]),
+`Array.size` ({bpref "v2-binary-array-size"}[]), all 7 zero-position
+`String`/`ByteArray` reads ({bpref "v2-binary-string-reads"}[]), `Nat`/`Int`
+decisions ({bpref "v2-binary-nat-decisions"}[]), and all 16 `Nat` ↔
+fixed-width conversions ({bpref "v2-binary-fixed-width-nat"}[]); and Stages
+1–3 of `Covers` are proved ({bpref "v2-general-coverage"}[],
+{bpref "v2-routed-coverage"}[], {bpref "v2-encode-coverage"}[]). Closing Stage
+4 `LinkCoverage`, dynamic `SmallRun`, remaining allocating externals, linked
+closure stale globals, and the `noGround`/public-report boundaries completes
+the goal.
 :::
 
 :::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, behavior-refines-trans")
