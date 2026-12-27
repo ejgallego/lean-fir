@@ -1,5 +1,5 @@
 import FirTalos.Binary.ClosureMatchTraps
-import FirTalos.Binary.ClosurePlacedHits
+import FirTalos.Binary.ClosureTakePlacement
 import FirTalos.Binary.ClosureLayout
 import FirTalos.Binary.ClosureReuseTraps
 import FirTalos.Binary.ClosureProjWalk
@@ -20,11 +20,38 @@ open Fir.Wasm.Emit Fir.Wasm.Emit.ResidentRuntime
 open Fir.Wasm.Emit.BinaryNames (prepare reference)
 open FirTalos.Renaming (renOp)
 
-open private ClosureApplicationGlobals ClosureApplicationGlobals.mk
-  closureProjectionFunction takeClosureApplicationName
-  from Fir.Wasm.Emit.ResidentRuntime
-open private callIndex_of_mem_valid_closed from FirTalos.Binary.HostedClosureStart
-open private takeClosureApplicationFunction_name from FirTalos.Binary.ClosureMatchPlaced
+open FirTalos.GenericTargetMachine FirTalos.Linker
+
+/-- The hosted and binary machines start idle at the two slots used by
+both placed operations. -/
+theorem compiled_closure_application_entry
+    {program : ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {entry : Name}
+    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
+    {init : TargetInit} {T : Table} {a : Store Host}
+    {observe : ConcreteExternalEvent → Option Observed}
+    {externals : ConcreteExternalImpl}
+    (ok : compileBinaryArtifact program entries = .ok art)
+    (hosted : CompiledArtifact FirTalos.hostedBackend program entries entry)
+    (empty : art.source.initializers = #[])
+    (matchOp : HasClosureMatchOp art.source)
+    (d : Decoded art.linked art.bytes rows decoded)
+    (related : BinaryBlocks art blocks h init.state.mem addrMap)
+    (start : a = initializeInstance hosted.artifact (binaryHostedInit art rows blocks init) externals) :
+    ∃ k, HeapStart art.linked k ∧
+      HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) k
+        init.world art.source.closureDispatch art.source.closureDescriptors
+        (ReportImage (translated art.linked rows) observe)
+        a (binaryInitialStore (translated art.linked rows) [] init) ∧
+      ClosureAppPersistentState T k 1 2 a
+        (binaryInitialStore (translated art.linked rows) [] init) := by
+  obtain ⟨globals, k, heap, rel⟩ :=
+    compiled_closure_entry (T := T) (observe := observe) ok hosted empty d related start
+  refine ⟨k, heap, rel, (compiled_cacheFree_closureGlobalsIdle
+    ok empty matchOp d heap related globals).toPersistentState ?_⟩
+  obtain ⟨link, _, _⟩ := EntryLink.compiled ok hosted empty
+  rw [start, initializeInstance_empty link.empty]
+  rfl
 
 /-- Transport a successful projection from the strict list-based host to
 the decoded helper for an active persistent closure. -/
@@ -51,17 +78,10 @@ theorem placed_closureProj_hostedStoreRel_walk
     (rel : HostedStoreRel (translated art.linked rows) T start g world0 dispatch descriptors lowInv a b)
     (more : More z s t)
     (done : execOne fuel hosted.adapted.wasmModule a s (.call l) hosts.env = .Fallthrough a' s')
-    (activeAt : ∀ i objGlobal remGlobal recycle f' wf,
-      q = [.call i] →
-      closureProjectionFunction (ClosureApplicationGlobals.mk (ρ objGlobal) (ρ remGlobal)) true
-        index result recycle = .ok f' →
-      FirTalos.function art.linked f' = .ok wf →
-      (translated art.linked rows).funcs[i]? = some wf →
-      ClosureGlobalsSeparate T g (ρ objGlobal) (ρ remGlobal) a b ∧
-      ActivePersistentClosureApp (ρ objGlobal) (ρ remGlobal) a b) :
-    ∃ objLinked remLinked b' t',
+    (state : ClosureAppPersistentState T g 1 2 a b) :
+    ∃ b' t',
       HostedStoreRel (translated art.linked rows) T start g world0 dispatch descriptors lowInv a' b' ∧
-      ClosureAppPersistentState T g objLinked remLinked a' b' ∧
+      ClosureAppPersistentState T g 1 2 a' b' ∧
       More z s' t' ∧
       ∀ rest frames,
         Walk (translated art.linked rows)
@@ -77,20 +97,18 @@ theorem placed_closureProj_hostedStoreRel_walk
   have projection := Or.resolve_right closure (by simp [IsClosureMatch, isClosureMatch])
   have hSupp : ResidentRuntime.supportsClosureProjection
       (.closureProj (reference art.source fn) arity fixed index result) = true := projection
-  obtain ⟨i, objGlobal, remGlobal, recycle, f', wf, rfl, hEmit, hAdapt, hFound⟩ :=
-    closureProj_hit_adapted d layout.projections hSupp target hit
-  obtain ⟨sep, active⟩ := activeAt i objGlobal remGlobal recycle f' wf rfl hEmit hAdapt hFound
+  obtain ⟨i, recycle, f', wf, rfl, hEmit, hAdapt, hFound⟩ :=
+    closureProj_hit_adapted d layout.fixedGlobals layout.projections hSupp target hit
   have hClosed : (translated art.linked rows).imports = [] := by
     simp [translated, d.closed]
   have hEmitted : Emitted (translated art.linked rows) := translated_emitted d
-  obtain ⟨b', t', rel', state', more', walk⟩ :=
-    closureProj_hostedStoreRel_nonReleasing_walk
+  exact closureProj_hostedStoreRel_nonReleasing_walk
       (view := view) hClosed hEmitted hEmit hAdapt hFound hImp
-      (by simpa [RuntimeOp.signature] using hResLen) hHost rel sep active more done
-  exact ⟨ρ objGlobal, ρ remGlobal, b', t', rel', state', more', walk⟩
+      (by simpa [RuntimeOp.signature] using hResLen) hHost rel state more done
 
 /-- A mismatch stays idle. A persistent match records the application
-whose captures the following projection calls will read. -/
+whose captures the following projection calls will read. The call site
+determines the linked take helper, including any rewritten increments. -/
 theorem placed_closureMatches_hostedStoreRel_walk
     {V : Type} {program : ImpureProgram} {entries : Array Name}
     {art : BinaryArtifact}
@@ -113,13 +131,11 @@ theorem placed_closureMatches_hostedStoreRel_walk
     (hKey : srcImp.key = .runtime (.closureMatches fn arity fixed))
     (hit : (Linker.table (prepare art.source) art.linked c ρ).code j l q)
     (empty : art.source.initializers = #[])
-    (installed : TakeInstalled art)
     (rel : HostedStoreRel (translated art.linked rows) T start g world0
       art.source.closureDispatch art.source.closureDescriptors lowInv a b)
     (more : More z s t)
     (done : execOne fuel hosted.adapted.wasmModule a s (.call l) hosts.env = .Fallthrough a' s')
-    (live : ClosureJustified a (s.values.take imp.params.length).reverse)
-    (idle : ClosureGlobalsIdle T g 1 2 a b)
+    (state : ClosureAppPersistentState T g 1 2 a b)
     (persistentOnMatch : ∀ bits md,
       (s.values.take imp.params.length).reverse = [.i32 bits] →
       s'.values = .i32 1 :: s.values.drop imp.params.length →
@@ -144,20 +160,14 @@ theorem placed_closureMatches_hostedStoreRel_walk
   · cases core
   obtain ⟨i, f, wf, rfl, hNodup, hEmit, hAdapt, hFound⟩ :=
     closureMatches_hit_adapted compiled d layout.matchers hOpMem target hit
-  have hasMatch : HasClosureMatchOp art.source := ⟨_, hOpMem, rfl⟩
-  obtain ⟨obj, rem, recycle, tfSym, mem, emit⟩ := installed
-  have emittedTake := ((compiled_cacheFree_closureApp_globals compiled empty hasMatch).2 mem emit).1
-  obtain ⟨takeIdx, tfWasm, hTakeIdx, adaptedTake, row⟩ :=
-    callIndex_of_mem_valid_closed d.valid d.closed d.translated mem
-  rw [takeClosureApplicationFunction_name emittedTake] at hTakeIdx
-  rw [(FirTalos.Binary.ClosureTables.compiled compiled).1] at emittedTake
-  have foundTake : (translated art.linked rows).funcs[takeIdx]? = some tfWasm := row
+  obtain ⟨takeIdx, recycle, tfSym, φ, tfWasm, hTakeIdx, emittedTake, rewrite,
+      adaptedTake, foundTake⟩ := compiled_match_take_row compiled empty d hOpMem hEmit hAdapt
   have hClosed : (translated art.linked rows).imports = [] := by
     simp [translated, d.closed]
   have hEmitted : Emitted (translated art.linked rows) := translated_emitted d
   exact closureMatches_hostedStoreRel_state_walk
-    (view := view) hNodup hClosed hEmitted hEmit hAdapt hTakeIdx emittedTake adaptedTake
+    (view := view) hNodup hClosed hEmitted hEmit hAdapt hTakeIdx emittedTake rewrite adaptedTake
     hFound foundTake hImp (by simpa [RuntimeOp.signature] using hResLen) hHost
-    rel more done live idle persistentOnMatch
+    rel more done state persistentOnMatch
 
 end FirTalos.Linking

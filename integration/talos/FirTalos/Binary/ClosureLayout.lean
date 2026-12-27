@@ -1,5 +1,6 @@
 import FirTalos.Binary.ClosurePlacement
 import FirTalos.Binary.ClosureImports
+import FirTalos.Binary.ClosureSlots
 
 /-! A shared layout for core operations and closure application. -/
 set_option autoImplicit false
@@ -15,6 +16,8 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.Binary.BinaryModel FirTalos.Binary.CompiledDecode FirTalos.Binary.HelperStays
 open FirTalos.Binary.NonAllocatingCoreContract
 open FirTalos.Linker (Falls Layout)
+open private prepare_preserves_storage from FirTalos.Binary.HostedClosureStart
+open private lowerWithTailCalls_empty_storage from FirTalos.Binary.BinaryScalarContract
 open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
 open private rewrite operation from Fir.Wasm.Emit.BinaryNames
 
@@ -50,7 +53,9 @@ private theorem prepare_closure_ops {m : Fir.Wasm.Module}
 layout's code map and global renaming. -/
 structure ClosureLayout (art : BinaryArtifact) (c : Linker.Code) (ρ : Nat → Nat) : Prop where
   layout : Layout (prepare art.source) art.linked c ρ
-  projections : Resolved ClosureProjs IsClosureProj art.linked c ρ
+  fixedGlobals : ρ = id
+  projections : Resolved (ClosureProjsAt (fun obj rem => obj = 1 ∧ rem = 2))
+    IsClosureProj art.linked c ρ
   matchers : Resolved (ClosureMatches (prepare art.source).closureDispatch)
     IsClosureMatch art.linked c ρ
   rows : ∀ j l srcImp op q,
@@ -77,8 +82,23 @@ theorem compiled_closure_layout {program : ImpureProgram} {entries : Array Name}
     let ⟨op, hKey, _⟩ := ops i hi
     ⟨op, hKey⟩
   obtain ⟨dRep, hLinked⟩ := FirTalos.Linker.compiled_link ok
-  obtain ⟨pMod, s, install, front, c, ρ, shape, non, alloc, projection, matcher, falls⟩ :=
-    link_all_core_with_closures rfl (closed_before_allocator _ _) hLinked
+  obtain ⟨_, hg, hi⟩ := prepare_preserves_storage empty
+  have globals := hg.trans (lowerWithTailCalls_empty_storage (compileBinaryArtifact_source ok)).2.1
+  obtain ⟨pMod, s, install, front, c, ρ, shape, non, alloc, projection, matcher,
+      ⟨x, ready, l, _, _, _, places⟩, falls⟩ :=
+    link_all_core_with_closures_at (P := fun obj rem => obj = 1 ∧ rem = 2)
+      rfl (closed_before_allocator _ _) closureSlotReady_invariant
+      (fun p s first front => closureSlotReady_start (prepare art.source)
+        ((front_rest front).1.trans ((install_rest first).1.trans hi))
+        ((front_rest front).2.trans ((install_rest first).2.trans globals)))
+      (fun h => ⟨h.here, by rw [h.here]⟩) hLinked
+  have fixedGlobals : ρ = id := by
+    obtain ⟨live, kept⟩ := places.kept
+    have xi := ready.empty
+    have li : l.initializers = #[] := by simp [kept, xi]
+    funext i
+    simpa [Fir.Wasm.Module.cacheGlobalCount, xi, li] using
+      places.runtime i (by simp [Fir.Wasm.Module.cacheGlobalCount, xi])
   have rtPrep : RuntimeOnly (prepare art.source) :=
     FirTalos.Linker.prepare_runtimeOnly rt
   have ⟨_, _, _, rtP⟩ := FirTalos.Linker.installed_of_runtimeOnly rtPrep install
@@ -102,7 +122,7 @@ theorem compiled_closure_layout {program : ImpureProgram} {entries : Array Name}
   have layout : Layout (prepare art.source) art.linked c ρ :=
     FirTalos.Linker.layout_of_runtime_shape ok empty rt install front shape hUnchRef hFalls
   obtain ⟨rows, decoded, hDec⟩ := compileBinaryArtifact_decodes ok
-  refine ⟨c, ρ, layout, projection, matcher, ?_⟩
+  refine ⟨c, ρ, layout, fixedGlobals, projection, matcher, ?_⟩
   intro j l srcImp op q hit found key
   obtain ⟨op', key', one⟩ := ops srcImp (Array.mem_of_getElem? found)
   rw [key] at key'

@@ -77,8 +77,8 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
       (fun b' out => out = vs ++ tail ∧
         HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b' ∧
         ClosureAppPersistentState T g objGlobal remGlobal a' b') := by
-  obtain ⟨app, actBits, rem, md, hAppEq, hObjAt, hRemAt, hRemNe, hAppObj, hAppFn,
-    hAppArity, hAppKinds, hAppCapsSz, hMdRead, hPers, hLive, hCapsMatch⟩ := active
+  obtain ⟨app, actBits, rem, md, hAppEq, hObjAt, hRemAt, hRemNe, hRemCount, hAppObj,
+    hAppFn, hAppArity, hAppKinds, hAppCapsSz, hMdRead, hPers, hLive, hCapsMatch⟩ := active
 
   have raw := (strict_return ran).2
   change closureProjReuse fn arity fixed index result a args = .Return vs a' at raw
@@ -88,10 +88,23 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
   · next bits =>
     rw [hAppEq] at raw
     cases remaining : a.host.closureRemaining with
-    | zero => rw [remaining] at raw; cases raw
+    | zero =>
+      rw [remaining] at hRemCount
+      have hRemZero : rem = 0 := UInt32.toNat_inj.mp (by simpa using hRemCount)
+      exact (hRemNe hRemZero).elim
     | succ pending =>
       rw [remaining] at raw
+      rw [remaining] at hRemCount
       dsimp only at raw
+      have hRemNat : rem.toNat = pending + 1 := by omega
+      have hRemSub : (rem - 1).toNat = pending := by
+        rw [UInt32.toNat_sub_of_le rem 1 (by
+          rw [UInt32.le_iff_toNat_le]
+          change 1 ≤ rem.toNat
+          omega)]
+        have hOne : (1 : UInt32).toNat = 1 := by decide
+        rw [hOne]
+        omega
       split at raw
       · next lane hProj =>
         obtain ⟨rfl, actualKind, hAk, hRef, hLn⟩ := projected_lane hAppObj hProj
@@ -148,17 +161,31 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
           objSeparate := sep.objSeparate
           remSeparate := sep.remSeparate
         }
-        have hState' : ClosureAppPersistentState T g objGlobal remGlobal (clearFailure a)
+        have hSepPost : ClosureGlobalsSeparate T g objGlobal remGlobal
+            { clearFailure a with host := { (clearFailure a).host with closureRemaining := pending } }
             { b with globals := { globals := nextClosureGlobals objGlobal remGlobal b.globals.globals rem } } := by
-          refine ⟨hSep', ?_⟩
+          refine ⟨hSep'.objInBounds, hSep'.remInBounds, hSep'.objNeFront, hSep'.remNeFront,
+            hSep'.objNeRem, ?_, ?_⟩
+          · intro i alive hLt
+            exact hSep'.objSeparate i alive (by simpa [clearFailure] using hLt)
+          · intro i alive hLt
+            exact hSep'.remSeparate i alive (by simpa [clearFailure] using hLt)
+        have hState' : ClosureAppPersistentState T g objGlobal remGlobal
+            { clearFailure a with host := { (clearFailure a).host with closureRemaining := pending } }
+            { b with globals := { globals := nextClosureGlobals objGlobal remGlobal b.globals.globals rem } } := by
+          refine ⟨hSepPost, ?_⟩
           by_cases hDone : rem - 1 = 0
           · left
-            show (nextClosureGlobals objGlobal remGlobal b.globals.globals rem)[objGlobal]? = some (.i32 0)
-            unfold nextClosureGlobals
-            simp only [hDone, ↓reduceIte]
-            rw [List.getElem?_set_ne sep.objNeRem.symm, List.getElem?_set_self (by simpa using hObjLt)]
+            refine ⟨?_, ?_⟩
+            · show (nextClosureGlobals objGlobal remGlobal b.globals.globals rem)[objGlobal]? = some (.i32 0)
+              unfold nextClosureGlobals
+              simp only [hDone, ↓reduceIte]
+              rw [List.getElem?_set_ne sep.objNeRem.symm, List.getElem?_set_self (by simpa using hObjLt)]
+            · change pending = 0
+              rw [← hRemSub, hDone]
+              rfl
           · right
-            refine ⟨app, bits, rem - 1, md, hAppEq, ?_, ?_, hDone, hAppObj, hAppFn,
+            refine ⟨app, bits, rem - 1, md, hAppEq, ?_, ?_, hDone, hRemSub, hAppObj, hAppFn,
               hAppArity, hAppKinds, hAppCapsSz, hMdRead, hPers, hLive, hCapsMatch⟩
             · show (nextClosureGlobals objGlobal remGlobal b.globals.globals rem)[objGlobal]? =
                 some (.i32 bits)
@@ -173,8 +200,7 @@ theorem closureProj_hostedStoreRel_nonReleasing_return
               exact List.getElem?_set_self hRemLt
         refine ⟨out, _, hRun, by simpa using hOut, ?_, ?_⟩
         · exact hostedStoreRel_closureRemaining hRel' pending
-        · exact ⟨⟨hSep'.objInBounds, hSep'.remInBounds, hSep'.objNeFront, hSep'.remNeFront,
-            hSep'.objNeRem, hSep'.objSeparate, hSep'.remSeparate⟩, hState'.state⟩
+        · exact hState'
       · cases raw
   all_goals cases raw
 
@@ -211,8 +237,7 @@ theorem closureProj_hostedStoreRel_nonReleasing_walk
       { closureProjFn fn arity fixed index result with
         invoke := closureProjReuse fn arity fixed index result }))
     (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
-    (sep : ClosureGlobalsSeparate T g objGlobal remGlobal a b)
-    (active : ActivePersistentClosureApp objGlobal remGlobal a b)
+    (state : ClosureAppPersistentState T g objGlobal remGlobal a b)
     (more : More z s t)
     (done : execOne fuel m a s (.call k) env = .Fallthrough a' s') :
     ∃ b' t',
@@ -234,6 +259,21 @@ theorem closureProj_hostedStoreRel_nonReleasing_walk
       split at ran
       · next vs st' invoked =>
         cases ran
+        have hJust := (strict_return invoked).1
+        have raw := (strict_return invoked).2
+        have sep := state.sep
+        have active : ActivePersistentClosureApp objGlobal remGlobal a b := by
+          rcases state.state with idle | active
+          · obtain ⟨_, hostIdle⟩ := idle
+            obtain ⟨app, _, _, hArgs, _, _, _⟩ := hJust.projection
+            obtain ⟨out, msg, hTrap⟩ := closureProjReuse_idle
+              (store := a) (a := app.object) (fn := fn) (arity := arity)
+              (fixed := fixed) (i := index) (kind := result) hostIdle
+            change closureProjReuse fn arity fixed index result a
+              (List.take imp.params.length s.values).reverse = .Return vs a' at raw
+            rw [hArgs, hTrap] at raw
+            cases raw
+          · exact active
         have hVsLen := closureProj_return_len invoked
         have hTakeVs : vs.take imp.results.length = vs := by
           rw [resultsLen]; exact List.take_of_length_le (Nat.le_of_eq hVsLen)

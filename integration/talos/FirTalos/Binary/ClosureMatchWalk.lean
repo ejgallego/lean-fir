@@ -33,6 +33,29 @@ private theorem closureGlobalsIdle_clearFailure
   ⟨idle.objZero, idle.remInBounds, idle.objNeFront, idle.remNeFront, idle.objNeRem,
     idle.objSeparate, idle.remSeparate⟩
 
+private theorem projectedCaptures_le_size (kinds : Array AbiKind) :
+    projectedCaptures kinds ≤ kinds.size := by
+  unfold projectedCaptures
+  rw [← Array.foldl_toList]
+  have bound : ∀ (xs : List AbiKind) (count : Nat),
+      xs.foldl (fun n kind => if kind == .erased then n else n + 1) count ≤ count + xs.length := by
+    intro xs
+    induction xs with
+    | nil => intro count; simp
+    | cons kind rest ih =>
+        intro count
+        by_cases hErased : kind == .erased
+        · simp only [List.foldl_cons, List.length_cons, hErased, ↓reduceIte]
+          have hRest := ih count
+          omega
+        · simp only [List.foldl_cons, List.length_cons, hErased, Bool.false_eq_true, ↓reduceIte]
+          have hRest := ih (count + 1)
+          omega
+  simpa using bound kinds.toList 0
+
+private theorem projectedCaptures_eq_projectedCaptureCount (kinds : Array AbiKind) :
+    projectedCaptures kinds = projectedCaptureCount kinds := rfl
+
 /-- Pointwise `.Return` transport for `.closureMatches` on `HostedStoreRel`
 extending `closureMatches_hostedStoreRel_mismatch_or_persistent_return` to also
 establish `ClosureAppPersistentState` (staying Idle on mismatch or
@@ -52,11 +75,11 @@ theorem closureMatches_hostedStoreRel_state_return
     (hTakeIdx : FirTalos.callIndex? sm (.declaration takeClosureApplicationName) = some takeIdx)
     (emittedTake : takeClosureApplicationFunction descriptors
       (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym)
-    (adaptedTake : FirTalos.function sm tfSym = .ok tfWasm)
+    {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction} (rewrite : Rewriter φ)
+    (adaptedTake : FirTalos.function sm { tfSym with body := tfSym.body.map φ } = .ok tfWasm)
     (found : n.funcs[i]? = some wf)
     (foundTake : n.funcs[takeIdx]? = some tfWasm)
     (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
-    (live : ClosureJustified a args)
     (idle : ClosureGlobalsIdle T g objGlobal remGlobal a b)
     (ran : (CallGuard.strict.wrap (.closureMatches fn arity fixed)
       { closureMatchesFn fn arity fixed with invoke := closureMatchesReuse fn arity fixed }).invoke a args = .Return vs a')
@@ -69,6 +92,10 @@ theorem closureMatches_hostedStoreRel_state_return
       (fun b' out => out = vs ++ tail ∧
         HostedStoreRel n T start g world0 dispatch descriptors lowInv a' b' ∧
         ClosureAppPersistentState T g objGlobal remGlobal a' b') := by
+  have live := closureJustified_of_strict_return ran
+  have hHostIdle : a.host.closureRemaining = 0 := by
+    obtain ⟨_, _, _, _, hIdle, _, _, _⟩ := (strict_return ran).1.closure
+    exact hIdle
   obtain ⟨_, raw⟩ := strict_return ran
   change closureMatchesReuse fn arity fixed a args = .Return vs a' at raw
   unfold closureMatchesReuse at raw
@@ -136,10 +163,10 @@ theorem closureMatches_hostedStoreRel_state_return
                     have hLnL : caps[idx]? = some lane := by simpa using hLn
                     simpa using hRd idx ak lane hAkL hLnL
               obtain ⟨hHeapEq, hAppObj, hAppFn, hAppAr, hAppKinds, hAppSz, hAppRd⟩ := hTakeFacts
-              have hRuns := closureMatches_linked_persistent_match_runs
+              have hRuns := closureMatches_linked_persistent_match_runs_rewritten
                 (n := n) (f := f) (tfSym := tfSym) (g := wf) (tfWasm := tfWasm)
                 (idx := i) (takeIdx := takeIdx) (tail := tail)
-                nodup hResMem function adapted hTakeIdx emittedTake adaptedTake
+                nodup hResMem function adapted hTakeIdx emittedTake rewrite adaptedTake
                 (by rw [closed]; rfl) (by rw [closed]; exact found)
                 (by rw [closed]; rfl) (by rw [closed]; exact foundTake)
                 hMdT hMatch hPers idle.objZero idle.remInBounds idle.objNeRem
@@ -162,8 +189,32 @@ theorem closureMatches_hostedStoreRel_state_return
                       rel idle) (projectedCaptures md.captureKinds)
               · subst hSt
                 rw [hHeapEq]
+                have hCapSz : md.captureKinds.size = md.header.aux2.toNat := by
+                  obtain ⟨_, _, _, _, _, _, _, h⟩ := closureMetadata_facts hMd
+                  exact h
+                have hCountLt : projectedCaptureCount md.captureKinds < UInt32.size := by
+                  calc
+                    projectedCaptureCount md.captureKinds = projectedCaptures md.captureKinds :=
+                      (projectedCaptures_eq_projectedCaptureCount _).symm
+                    _ ≤ md.captureKinds.size := projectedCaptures_le_size _
+                    _ = md.header.aux2.toNat := hCapSz
+                    _ < UInt32.size := md.header.aux2.toNat_lt
+                have hCountNat :
+                    (UInt32.ofNat (projectedCaptureCount md.captureKinds)).toNat =
+                      projectedCaptures md.captureKinds := by
+                  rw [UInt32.toNat_ofNat_of_lt' hCountLt]
+                  exact (projectedCaptures_eq_projectedCaptureCount _).symm
                 by_cases hZero : (UInt32.ofNat (projectedCaptureCount md.captureKinds) == 0) = true
                 · simp only [hZero, ↓reduceIte]
+                  have hCountZero : projectedCaptures md.captureKinds = 0 := by
+                    have hWordEq : UInt32.ofNat (projectedCaptureCount md.captureKinds) = 0 :=
+                      beq_iff_eq.mp hZero
+                    have hWordNat := congrArg UInt32.toNat hWordEq
+                    rw [UInt32.toNat_ofNat_of_lt' hCountLt] at hWordNat
+                    calc
+                      projectedCaptures md.captureKinds = projectedCaptureCount md.captureKinds :=
+                        projectedCaptures_eq_projectedCaptureCount _
+                      _ = 0 := by simpa using hWordNat
                   refine ⟨{
                     objInBounds := ⟨.i32 0, by
                       rw [List.getElem?_set_ne idle.objNeRem.symm, List.getElem?_set_self hObjLt]⟩
@@ -173,10 +224,12 @@ theorem closureMatches_hostedStoreRel_state_return
                     objNeRem := idle.objNeRem
                     objSeparate := idle.objSeparate
                     remSeparate := idle.remSeparate
-                  }, .inl ?_⟩
+                  }, .inl ⟨?_, ?_⟩⟩
                   show ((b.globals.globals.set objGlobal (.i32 0)).set remGlobal (.i32 0))[objGlobal]? =
                     some (.i32 0)
                   rw [List.getElem?_set_ne idle.objNeRem.symm, List.getElem?_set_self hObjLt]
+                  change projectedCaptures md.captureKinds = 0
+                  exact hCountZero
                 · have hNe0 : UInt32.ofNat (projectedCaptureCount md.captureKinds) ≠ 0 := by
                     intro hEq; exact hZero (beq_iff_eq.mpr hEq)
                   simp only [hZero, Bool.false_eq_true, ↓reduceIte]
@@ -191,12 +244,13 @@ theorem closureMatches_hostedStoreRel_state_return
                     objSeparate := idle.objSeparate
                     remSeparate := idle.remSeparate
                   }, .inr ⟨app, bits, UInt32.ofNat (projectedCaptureCount md.captureKinds), md,
-                    rfl, ?_, List.getElem?_set_self (by simpa using hRemLt), hNe0,
+                    rfl, ?_, List.getElem?_set_self (by simpa using hRemLt), hNe0, ?_,
                     hAppObj, hAppFn, hAppAr, hAppKinds, hAppSz, hMd, hPers, live, hAppRd⟩⟩
                   show ((b.globals.globals.set objGlobal (.i32 bits)).set remGlobal
                     (.i32 (UInt32.ofNat (projectedCaptureCount md.captureKinds))))[objGlobal]? =
                     some (.i32 bits)
                   rw [List.getElem?_set_ne idle.objNeRem.symm, List.getElem?_set_self hObjLt]
+                  · simpa using hCountNat
           · have hMatchF : (md.function == fn && md.arity == arity && md.fixed == fixed) = false :=
               Bool.eq_false_iff.mpr hMatch
             simp only [hMatchF, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
@@ -215,7 +269,8 @@ theorem closureMatches_hostedStoreRel_state_return
             obtain ⟨out, st, hRun, hSt, hOut⟩ := hRuns fuel hle
             subst st
             exact ⟨out, b, hRun, by simpa using hOut, hostedStoreRel_clear rel,
-              (closureGlobalsIdle_clearFailure idle).toPersistentState⟩
+              (closureGlobalsIdle_clearFailure idle).toPersistentState (by
+                simpa [clearFailure] using hHostIdle)⟩
       | _ => simp [trap] at raw
 
 theorem closureMatches_hostedStoreRel_state_walk
@@ -235,7 +290,8 @@ theorem closureMatches_hostedStoreRel_state_walk
     (hTakeIdx : FirTalos.callIndex? sm (.declaration takeClosureApplicationName) = some takeIdx)
     (emittedTake : takeClosureApplicationFunction descriptors
       (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym)
-    (adaptedTake : FirTalos.function sm tfSym = .ok tfWasm)
+    {φ : Fir.Wasm.Instruction → Fir.Wasm.Instruction} (rewrite : Rewriter φ)
+    (adaptedTake : FirTalos.function sm { tfSym with body := tfSym.body.map φ } = .ok tfWasm)
     (found : n.funcs[i]? = some wf)
     (foundTake : n.funcs[takeIdx]? = some tfWasm)
     (imported : m.imports[k]? = some imp)
@@ -245,8 +301,7 @@ theorem closureMatches_hostedStoreRel_state_walk
     (rel : HostedStoreRel n T start g world0 dispatch descriptors lowInv a b)
     (more : More z s t)
     (done : execOne fuel m a s (.call k) env = .Fallthrough a' s')
-    (live : ClosureJustified a (s.values.take imp.params.length).reverse)
-    (idle : ClosureGlobalsIdle T g objGlobal remGlobal a b)
+    (state : ClosureAppPersistentState T g objGlobal remGlobal a b)
     (persistentOnMatch : ∀ bits md,
       (s.values.take imp.params.length).reverse = [.i32 bits] →
       s'.values = .i32 1 :: s.values.drop imp.params.length →
@@ -272,6 +327,16 @@ theorem closureMatches_hostedStoreRel_state_walk
       split at ran
       · next vs st' invoked =>
         cases ran
+        have hHostIdle : a.host.closureRemaining = 0 := by
+          obtain ⟨_, _, _, _, hIdle, _, _, _⟩ := (strict_return invoked).1.closure
+          exact hIdle
+        have idle : ClosureGlobalsIdle T g objGlobal remGlobal a b := by
+          rcases state.state with hIdle | active
+          · exact state.sep.toIdle hIdle.1
+          · obtain ⟨_, _, rem, _, _, _, _, hRemNe, hCount, _⟩ := active
+            have hRemNat : rem.toNat = 0 := by rw [hHostIdle] at hCount; exact hCount
+            have hRemZero : rem = 0 := UInt32.toNat_inj.mp (by simpa using hRemNat)
+            exact (hRemNe hRemZero).elim
         have raw := (strict_return invoked).2
         change closureMatchesReuse fn arity fixed a _ = .Return vs _ at raw
         have hVsLen : vs.length = 1 := (closureMatchesReuse_return raw).arity
@@ -279,8 +344,8 @@ theorem closureMatches_hostedStoreRel_state_walk
           rw [resultsLen]; exact List.take_of_length_le (Nat.le_of_eq hVsLen)
         obtain ⟨N, hTerm⟩ := closureMatches_hostedStoreRel_state_return
           (tail := s.values.drop imp.params.length)
-          nodup closed function adapted hTakeIdx emittedTake adaptedTake found foundTake
-          rel live idle invoked (fun bits md hArgs hVs1 hMd =>
+          nodup closed function adapted hTakeIdx emittedTake rewrite adaptedTake found foundTake
+          rel idle invoked (fun bits md hArgs hVs1 hMd =>
             persistentOnMatch bits md hArgs (by simp [resultsLen, hVs1]) hMd)
         obtain ⟨out, b', hRun, hOut, rel', state'⟩ := hTerm N (Nat.le_refl _)
         have hSplit : (s.values.take imp.params.length).reverse.reverse ++

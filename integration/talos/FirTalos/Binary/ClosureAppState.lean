@@ -243,6 +243,7 @@ def ActivePersistentClosureApp (objGlobal remGlobal : Nat)
     b.globals.globals[objGlobal]? = some (.i32 bits) ∧
     b.globals.globals[remGlobal]? = some (.i32 rem) ∧
     rem ≠ 0 ∧
+    rem.toNat = a.host.closureRemaining ∧
     app.object = Word32.ofUInt32 bits ∧
     app.function = md.function ∧
     app.arity = md.arity ∧
@@ -261,19 +262,20 @@ def ActivePersistentClosureApp (objGlobal remGlobal : Nat)
 
 /-- Two-state invariant for persistent closure applications on `HostedStoreRel`:
 the closure-application globals are separate from `g` and `T.global i`, and are
-either idle (`b.globals[objGlobal]? = some (.i32 0)`) or tracking an active
-persistent closure application. -/
+either idle with no host projections pending or tracking a persistent
+closure application with the same positive count on both sides. -/
 structure ClosureAppPersistentState (T : Table) (g objGlobal remGlobal : Nat)
     (a : Store Host) (b : Store Unit) : Prop where
   sep : ClosureGlobalsSeparate T g objGlobal remGlobal a b
-  state : b.globals.globals[objGlobal]? = some (.i32 0) ∨
+  state : (b.globals.globals[objGlobal]? = some (.i32 0) ∧ a.host.closureRemaining = 0) ∨
     ActivePersistentClosureApp objGlobal remGlobal a b
 
 theorem ClosureGlobalsIdle.toPersistentState {T : Table} {g objGlobal remGlobal : Nat}
     {a : Store Host} {b : Store Unit}
-    (idle : ClosureGlobalsIdle T g objGlobal remGlobal a b) :
+    (idle : ClosureGlobalsIdle T g objGlobal remGlobal a b)
+    (zero : a.host.closureRemaining = 0) :
     ClosureAppPersistentState T g objGlobal remGlobal a b :=
-  ⟨idle.toSeparate, .inl idle.objZero⟩
+  ⟨idle.toSeparate, .inl ⟨idle.objZero, zero⟩⟩
 
 private theorem readClosureCaptures_getElem :
     ∀ (s : MemoryState) (obj : Word32) (base : Nat) (ks : List AbiKind) (lanes : List LaneValue),

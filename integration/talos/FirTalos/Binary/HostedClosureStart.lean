@@ -13,15 +13,9 @@ closure application globals at indices one and two. An installed take
 helper can use those indices even when the descriptor table is empty.
 Nonempty descriptors also determine the original indices uniquely.
 
-The first-call proofs initialize the actual hosted artifact on the
-sanitized binary input. They derive the global state and disjointness
-from the compiled layout. The linked dispatch uses renamed targets,
-while the hosted call and the resulting store relation keep the source
-names. The helper is the same because the dispatch index is preserved.
-
-These proofs require the emitted match helper and a live closure argument.
-Only a successful match needs the original take helper and a persistent
-closure. A mismatch skips the call even if linking rewrote that helper.
+The linker also records how the take function reaches the final module.
+`ClosureTakePlacement` uses that evidence to identify the decoded helper
+and to prove the first-call results.
 -/
 
 set_option autoImplicit false
@@ -1838,6 +1832,26 @@ private theorem internalizeClosureMatches_installs_take
          internalizeOperationsUnchecked_stay hIntCM _ Array.mem_push_self hSettled0
        exact ⟨_, _, g0, hTf0, hG0Mem, hSame0⟩)
 
+/- The compiler introduces the take helper before the increment pass.
+Track the emitted module and the first plan result separately. This lets
+the consumer account for rewritten calls inside the take helper. -/
+open FirTalos.Binary.HelperStays in
+private def TakePath (art : BinaryArtifact) : Prop :=
+  ∃ before middle after : Fir.Wasm.Module,
+    (before.runtimeOperations.filter isClosureMatch).isEmpty = false ∧
+    existingClosureApplicationGlobals before = .ok (ClosureApplicationGlobals.mk 1 2) ∧
+    before.closureDescriptors = art.linked.closureDescriptors ∧
+    applyStep false .closureMatches before = .ok middle ∧
+    applySteps false midPreCacheSteps middle = .ok after ∧
+    ∀ f : Fir.Wasm.Function, f.name = takeClosureApplicationName →
+      Settled f → f.body ≠ [] → Has after.functions [f] →
+      Calls (fun n => n = ResidentRuntime.releasedBlockRecyclerName ∨
+        ∃ h : Fir.Wasm.Function, h.name = n ∧ Settled h ∧ h.body ≠ [] ∧
+          isHelper h.name = true ∧ Has after.functions [h]) f.body →
+      (∃ g ∈ art.linked.functions, g.name = takeClosureApplicationName) →
+      ∃ g ∈ art.linked.functions, Same f g
+
+open FirTalos.Binary.HelperStays in
 private theorem compileBinaryArtifact_cacheFree_core
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
     (ok : compileBinaryArtifact program entries = .ok art)
@@ -1851,14 +1865,7 @@ private theorem compileBinaryArtifact_cacheFree_core
     CacheFreeLinkedGlobals art.linked.globals ∧
     (HasClosureMatchOp art.source →
       art.linked.globals = #[{ kind := .uint32, init := .i32 66568 }, closureObjDecl, closureRemDecl] ∧
-      ((∀ d ∈ art.linked.closureDescriptors, ∀ k ∈ d, k.isObjectLike = false) →
-        (∃ g ∈ art.linked.functions, g.name = takeClosureApplicationName) →
-        ∃ recycle₀ tf₀ tfOut,
-          takeClosureApplicationFunction art.linked.closureDescriptors
-            (ClosureApplicationGlobals.mk 1 2) recycle₀ = .ok tf₀ ∧
-          tfOut ∈ art.linked.functions ∧
-          tfOut.name = takeClosureApplicationName ∧
-          tfOut.body = tf₀.body)) := by
+      TakePath art) := by
   have okOrig := ok
   have hSrcEq := compileBinaryArtifact_source ok
   unfold compileBinaryArtifact at ok
@@ -2143,7 +2150,7 @@ private theorem compileBinaryArtifact_cacheFree_core
         rcases hLGlobCases with ⟨h1, _⟩ | ⟨_, h3⟩
         · rw [hBndGlob, hCPGlob3] at h1; cases h1
         · exact h3
-      refine ⟨hLGlob3, fun hNoObj hSurvive => ?_⟩
+      refine ⟨hLGlob3, ?_⟩
       -- Propagate `opCM` through `.closureProjections` so `.closureMatches` runs its nonempty branch!
       obtain ⟨hCPOp, _⟩ := preMatch_step_preserves_closureMatch (.inr (.inr (.inr (.inr (.inr rfl)))))
         hIsCM hAllocOp hAllocFrag hCProjStep
@@ -2175,57 +2182,41 @@ private theorem compileBinaryArtifact_cacheFree_core
           have hPl := congrArg Prod.snd (FirTalos.Binary.ClosureTables.plannedSteps _ _ #[] s x hPlannedOrig)
           exact hR.trans (hB.trans (hPr.trans hPl))
         exact hPreTab.trans hSLinkedTab.symm
-      obtain ⟨recycle₀, tf₀, g0, hTf0Ok, hG0InCM, hSame0⟩ :=
-        internalizeClosureMatches_installs_take hCMNonEmpty hExistGlobs hDSMatch hNoObj hCMatchStep
-      -- Transport `tf₀` from `pCMatch` through `midPreCacheSteps`, `rPlan1`, `.cacheSets`, `postCacheSteps`, `helperTailCalls`, `pruneToExports`, `installBounds`, `reserveRange`!
-      obtain ⟨hSettled0, hCallsRec0⟩ := takeClosure_settled hTf0Ok hNoObj
-      have hTf0Name : tf₀.name = takeClosureApplicationName := by
-        unfold takeClosureApplicationFunction at hTf0Ok
-        simp only [Bind.bind, Except.bind] at hTf0Ok
-        cases hDB : closureDescriptorApplicationBody art.linked.closureDescriptors _ 0 recycle₀ with
-        | error _ => rw [hDB] at hTf0Ok; cases hTf0Ok
-        | ok _ => rw [hDB] at hTf0Ok; simp only [pure, Except.pure, Except.ok.injEq] at hTf0Ok; rw [← hTf0Ok]
-      obtain ⟨tfPl1, hTfPl1Mem, hSamePl1'⟩ := applySteps_stay hMidSteps g0 hG0InCM (hSame0.settled hSettled0)
-      have hSamePl1 := hSame0.trans hSamePl1'
-      -- `tfPl1` is a NEW function (not in `s` skeletons/probe), so it lands in `m1.functions`!
-      have hInM1 : ∃ tfM1 ∈ m1.functions, FirTalos.Binary.HelperStays.Same tf₀ tfM1 := by
-        have hNew : FirTalos.Binary.HelperStays.Has pl1.functions [tf₀] := fun f hf => by
-          rw [List.mem_singleton.mp hf]; exact ⟨tfPl1, hTfPl1Mem, hSamePl1⟩
-        have hReal : ∀ f ∈ [tf₀], f.body ≠ [] ∧ FirTalos.Binary.HelperStays.isHelper f.name = true := by
-          intro f hf; rw [List.mem_singleton.mp hf]
-          refine ⟨?_, by rw [hTf0Name]; exact isHelper_takeClosureApplicationName⟩
-          unfold takeClosureApplicationFunction at hTf0Ok
-          simp only [Bind.bind, Except.bind] at hTf0Ok
-          cases hDB : closureDescriptorApplicationBody art.linked.closureDescriptors _ 0 recycle₀ with
-          | error _ => rw [hDB] at hTf0Ok; cases hTf0Ok
-          | ok _ => rw [hDB] at hTf0Ok; simp only [pure, Except.pure, Except.ok.injEq] at hTf0Ok; rw [← hTf0Ok]; simp
-        have hHasM1 := FirTalos.Binary.HelperStays.plan_new rPlan1 hNew hReal
-        exact hHasM1 tf₀ (List.mem_singleton_self _)
-      obtain ⟨tfM1, hTfM1Mem, hSameM1⟩ := hInM1
+      refine ⟨pCProj, pCMatch, pl1, hCMNonEmpty, hExistGlobs, hDSMatch,
+        hCMatchStep, hMidSteps, ?_⟩
+      intro tf₀ hTf0Name hSettled0 hReal hInPlan hCalls hSurvive
+      have transfer (f : Fir.Wasm.Function) (hSet : Settled f) (real : f.body ≠ [])
+          (helper : isHelper f.name = true) (here : Has pl1.functions [f]) :
+          ∃ g ∈ m2.functions, Same f g := by
+        have inPlan := plan_new rPlan1 here (by
+          intro h hh
+          rw [List.mem_singleton.mp hh]
+          exact ⟨real, helper⟩)
+        obtain ⟨g, mem, same⟩ := inPlan f (List.mem_singleton_self _)
+        obtain ⟨k, mem, more⟩ := FirTalos.Binary.HelperStays.step .cacheSets m1 m2
+          hCacheStep g mem (same.settled hSet)
+        exact ⟨k, mem, same.trans more⟩
+      obtain ⟨tfM2, hTfM2Mem, hSameM2⟩ := transfer tf₀ hSettled0 hReal
+        (by rw [hTf0Name]; exact isHelper_takeClosureApplicationName) hInPlan
       obtain ⟨gRec, hRecM1, _⟩ := FirTalos.Binary.HelperStays.plan_allocator
         (pre := preAlloc) (mid := .closureProjections :: .closureMatches :: midPreCacheSteps)
         (by simp [List.append_assoc]) hPlan1
-      let grp := [tf₀, ResidentAllocator.recycleFunction gRec, ResidentAllocator.setFrontierFunction gRec]
-      have hGrp : FirTalos.Binary.HelperStays.Group grp := by
-        intro f hf
-        rcases List.mem_cons.mp hf with rfl | hfRest
-        · refine ⟨hSettled0, FirTalos.Binary.HelperStays.Calls.imp ?_ _ hCallsRec0⟩
-          intro n hn
-          exact ⟨ResidentAllocator.recycleFunction gRec, by simp [grp], by rw [hn]; rfl⟩
-        · have hRG := FirTalos.Binary.HelperStays.recycle_group gRec f hfRest
-          refine ⟨hRG.1, FirTalos.Binary.HelperStays.Calls.imp ?_ _ hRG.2⟩
-          intro n ⟨h, hh, hEq⟩
-          exact ⟨h, List.mem_cons_of_mem _ hh, hEq⟩
-      have hHasM1Grp : FirTalos.Binary.HelperStays.Has m1.functions grp := by
-        intro f hf
-        rcases List.mem_cons.mp hf with rfl | hfRest
-        · exact ⟨tfM1, hTfM1Mem, hSameM1⟩
-        · exact hRecM1 f hfRest
-      have hHasM2Grp : FirTalos.Binary.HelperStays.Has m2.functions grp :=
-        hHasM1Grp.stay hGrp (FirTalos.Binary.HelperStays.step .cacheSets m1 m2 hCacheStep)
-      have hHasM3Grp : FirTalos.Binary.HelperStays.Has m3.functions grp :=
-        FirTalos.Binary.HelperStays.plan_keeps hPlan3 hGrp hHasM2Grp
-      obtain ⟨tfM3, hTfM3Mem, hSameM3⟩ := hHasM3Grp tf₀ (List.mem_cons_self ..)
+      have callsM2 : Calls (fun n => ∃ g ∈ m2.functions, g.name = n) tfM2.body := by
+        rw [hSameM2.body]
+        refine Calls.imp ?_ _ hCalls
+        rintro n (rfl | ⟨h, rfl, settled, real, helper, here⟩)
+        · have has := hRecM1.stay (recycle_group gRec)
+            (FirTalos.Binary.HelperStays.step .cacheSets m1 m2 hCacheStep)
+          obtain ⟨g, mem, same⟩ := has _ (List.mem_cons_self ..)
+          exact ⟨g, mem, same.name⟩
+        · obtain ⟨g, mem, same⟩ := transfer h settled real helper here
+          exact ⟨g, mem, same.name⟩
+      have kept : ∃ g ∈ m3.functions, Same tf₀ g := by
+        rcases persistentPlan _ _ _ hPlan3 with ⟨_, rfl⟩ | ⟨_, _, plan⟩
+        · exact ⟨tfM2, hTfM2Mem, hSameM2⟩
+        obtain ⟨g, mem, same⟩ := plan_one plan hTfM2Mem (hSameM2.settled hSettled0) callsM2
+        exact ⟨g, mem, hSameM2.trans same⟩
+      obtain ⟨tfM3, hTfM3Mem, hSameM3⟩ := kept
       obtain ⟨tfX, hTfXMem, hSameX⟩ :=
         FirTalos.Binary.HelperStays.tails_stay s.functions.size m3 tfM3 hTfM3Mem (hSameM3.settled hSettled0)
       have hSameX' := hSameM3.trans hSameX
@@ -2250,7 +2241,7 @@ private theorem compileBinaryArtifact_cacheFree_core
         Linker.installBounds_keeps desc l hTfXPruned hTfXFree
       have hTfXLinked : tfX ∈ art.linked.functions :=
         Linker.reserveRange_keeps hResRange hTfXBnd hTfXFree.1
-      exact ⟨recycle₀, tf₀, tfX, hTf0Ok, hTfXLinked, hTfXName, hSameX'.body⟩
+      exact ⟨tfX, hTfXLinked, hSameX'⟩
 
 /-! ## 6. Public theorems: exact global placement, `ClosureGlobalsIdle`, and first-call consumers -/
 
@@ -2308,8 +2299,21 @@ theorem compiled_cacheFree_closureApp_globals
       cases hDB : closureDescriptorApplicationBody art.linked.closureDescriptors _ 0 recycle with
       | error _ => rw [hDB] at hEmit; cases hEmit
       | ok _ => rw [hDB] at hEmit; simp only [pure, Except.pure, Except.ok.injEq] at hEmit; rw [← hEmit]
-    obtain ⟨recycle₀, tf₀, tfOut, hTf0Ok, hTfOutMem, hTfOutName, hTfOutBody⟩ :=
-      hTake hNoObj ⟨tfSym, hTfMem, hTfName⟩
+    obtain ⟨before, middle, after, nonempty, globs, ds, cm, mid, transfer⟩ := hTake
+    obtain ⟨recycle₀, tf₀, g, hTf0Ok, mem, same⟩ :=
+      internalizeClosureMatches_installs_take nonempty globs ds hNoObj cm
+    obtain ⟨settled, calls⟩ := takeClosure_settled hTf0Ok hNoObj
+    obtain ⟨g', mem', same'⟩ := applySteps_stay mid g mem (same.settled settled)
+    have facts : tf₀.name = takeClosureApplicationName ∧ tf₀.body ≠ [] := by
+      unfold takeClosureApplicationFunction at hTf0Ok
+      obtain ⟨_, _, h⟩ := FirTalos.Linker.bind_ok hTf0Ok
+      cases h
+      exact ⟨rfl, by simp⟩
+    obtain ⟨tfOut, hTfOutMem, kept⟩ := transfer tf₀ facts.1 settled facts.2
+      (by intro f hf; rw [List.mem_singleton.mp hf]; exact ⟨g', mem', same.trans same'⟩)
+      (calls.imp (fun _ h => .inl h) _) ⟨tfSym, hTfMem, hTfName⟩
+    have hTfOutName := kept.name.trans facts.1
+    have hTfOutBody := kept.body
     have hEqOut : tfSym = tfOut :=
       unique_function_of_valid hValid hTfMem hTfOutMem (hTfName.trans hTfOutName.symm)
     have hBodyEq : tfSym.body = tf₀.body := (congrArg Fir.Wasm.Function.body hEqOut).trans hTfOutBody
@@ -2440,154 +2444,5 @@ private theorem callIndex_of_mem_valid_closed
   obtain ⟨wf, hRowAt, hAdapt⟩ := list_mapM_getElem? hTranslated
     (index := idx) (x := f) (by rw [← hEq]; simp [hAtIdx])
   exact ⟨idx, wf, hCallIdx, hAdapt, hRowAt⟩
-
-/-- An unmodified ownership helper, with the descriptor table from the
-binary. Helpers with reference captures can undergo further linking. -/
-def TakeInstalled (art : BinaryArtifact) : Prop :=
-  ∃ objGlobal remGlobal recycle tfSym, tfSym ∈ art.linked.functions ∧
-    takeClosureApplicationFunction art.linked.closureDescriptors
-      (ClosureApplicationGlobals.mk objGlobal remGlobal) recycle = .ok tfSym
-
-/-- The negative flag exits before the call to the ownership helper.
-Only the positive path consumes its implementation and global layout. -/
-theorem compiled_cacheFree_first_closureMatches_return
-    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module}
-    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
-    {init : TargetInit} {T : Table}
-    {observe : ConcreteExternalEvent → Option Observed}
-    {i arity fixed : Nat} {fn : Lean.Name}
-    {f : Fir.Wasm.Function}
-    {a₀ a' : Store Host} {args vs tail : List Value}
-    (ok : compileBinaryArtifact program entries = .ok art)
-    (hCacheFree : art.source.initializers = #[])
-    {entry : Lean.Name} {externals : ConcreteExternalImpl}
-    (hosted : CompiledArtifact FirTalos.hostedBackend program entries entry)
-    (op : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
-    (d : Decoded art.linked art.bytes rows decoded)
-    (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (start : a₀ = initializeInstance hosted.artifact (binaryHostedInit art rows blocks init) externals)
-    (hFAt : art.linked.functions[i]? = some f)
-    (hEmitMatch : closureMatchFunction art.linked.closureDispatch true
-      (.closureMatches (BinaryNames.reference art.source fn) arity fixed) = .ok f)
-    (installed : vs = [.i32 1] → TakeInstalled art)
-    (live : ClosureJustified a₀ args)
-    (ran : (CallGuard.strict.wrap (.closureMatches fn arity fixed)
-      (closureMatchesFn fn arity fixed)).invoke a₀ args = .Return vs a')
-    (persistentOnMatch : ∀ bits md,
-      args = [.i32 bits] → vs = [.i32 1] →
-      readClosureMetadata a₀.host.runtime.heap a₀.host.closureDispatch
-        a₀.host.closureDescriptors (Word32.ofUInt32 bits) = .ok md →
-      md.header.persistent = true) :
-    HeapStart art.linked 0 ∧
-    TerminatesWith {} (translated art.linked rows) i
-      (binaryInitialStore (translated art.linked rows) [] init) (args.reverse ++ tail)
-      (fun b' out => out = vs ++ tail ∧
-        HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) 0
-          init.world art.source.closureDispatch art.source.closureDescriptors
-          (ReportImage (translated art.linked rows) observe) a' b') := by
-  obtain ⟨_, _, _, hStart0, hKUnique, _⟩ := compiled_cacheFree_globals_shape ok hCacheFree
-  obtain ⟨hEmptyGlobals, k, hStartK, hRelK⟩ :=
-    compiled_closure_entry (T := T) (observe := observe) ok hosted hCacheFree d related start
-  have hHasCM : HasClosureMatchOp art.source := ⟨_, op, rfl⟩
-  have hk0 : k = 0 := hKUnique k hStartK
-  subst hk0
-  obtain ⟨hNodup, matchEq⟩ := compiled_match_emission ok d op
-  rw [matchEq] at hEmitMatch
-  have hClosed : (translated art.linked rows).imports = [] := by simp [translated, d.closed]
-  obtain ⟨wf, hRowI, hAdaptF⟩ := list_mapM_getElem? d.translated
-    (index := i) (x := f) (by simpa using hFAt)
-  rcases closureMatches_return_flag ran with miss | hit
-  · have same := closureMatches_hostedStoreRel_mismatch_return
-      (n := translated art.linked rows) (i := i) (tail := tail)
-      hNodup hClosed hEmitMatch hAdaptF (by simpa [translated] using hRowI) hRelK live ran miss
-    obtain ⟨n, steps⟩ := same
-    refine ⟨hStart0, n, fun k ge => ?_⟩
-    obtain ⟨out, b', step, _, values, rel⟩ := steps k ge
-    exact ⟨out, b', step, values, rel⟩
-  obtain ⟨objGlobal, remGlobal, recycle, tfSym, hTfMem, hEmitTake⟩ := installed hit
-  have hIdle := compiled_cacheFree_closureGlobalsIdle (T := T)
-    ok hCacheFree hHasCM d hStartK related hEmptyGlobals
-  obtain ⟨_, hTakeInst⟩ := compiled_cacheFree_closureApp_globals ok hCacheFree hHasCM
-  have hEmitTake12 := (hTakeInst hTfMem hEmitTake).1
-  have hTfName : tfSym.name = takeClosureApplicationName := by
-    unfold takeClosureApplicationFunction at hEmitTake12
-    simp only [Bind.bind, Except.bind] at hEmitTake12
-    cases hDB : closureDescriptorApplicationBody art.linked.closureDescriptors _ 0 recycle with
-    | error _ => rw [hDB] at hEmitTake12; cases hEmitTake12
-    | ok _ => rw [hDB] at hEmitTake12; simp only [pure, Except.pure, Except.ok.injEq] at hEmitTake12; rw [← hEmitTake12]
-  obtain ⟨takeIdx, tfWasm, hTakeIdx, hAdaptTake, hRowTake⟩ :=
-    callIndex_of_mem_valid_closed d.valid d.closed d.translated hTfMem
-  rw [hTfName] at hTakeIdx
-  rw [(FirTalos.Binary.ClosureTables.compiled ok).1] at hEmitTake12
-  exact ⟨hStart0, closureMatches_hostedStoreRel_mismatch_or_persistent_return
-    (n := translated art.linked rows) (T := T)
-    (start := linkedReportFinish art.linked) (g := 0) (world0 := init.world)
-    (objGlobal := 1) (remGlobal := 2) (i := i) (takeIdx := takeIdx) (tail := tail)
-    hNodup hClosed hEmitMatch hAdaptF hTakeIdx hEmitTake12 hAdaptTake
-    (by simpa [translated] using hRowI) (by simpa [translated] using hRowTake)
-    hRelK live hIdle ran persistentOnMatch⟩
-
-/-- Lift the actual return flag to a walk at the initial store, with
-the remaining code and frames supplied by the caller. -/
-theorem compiled_cacheFree_first_closureMatches_walk
-    {V : Type} {m : Wasm.Module} {env : HostEnv Host}
-    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module}
-    {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {addrMap : AddrMap}
-    {init : TargetInit} {T : Table}
-    {observe : ConcreteExternalEvent → Option Observed}
-    {view : Store Unit → V} {z : Shape}
-    {callK i arity fixed fuel : Nat}
-    {fn : Lean.Name} {imp : ImportDecl}
-    {f : Fir.Wasm.Function}
-    {a₀ a' : Store Host} {s s' t : Locals}
-    (ok : compileBinaryArtifact program entries = .ok art)
-    (hCacheFree : art.source.initializers = #[])
-    {entry : Lean.Name} {externals : ConcreteExternalImpl}
-    (hosted : CompiledArtifact FirTalos.hostedBackend program entries entry)
-    (op : RuntimeOp.closureMatches fn arity fixed ∈ art.source.runtimeOperations)
-    (d : Decoded art.linked art.bytes rows decoded)
-    (related : BinaryBlocks art blocks h init.state.mem addrMap)
-    (start : a₀ = initializeInstance hosted.artifact (binaryHostedInit art rows blocks init) externals)
-    (hFAt : art.linked.functions[i]? = some f)
-    (hEmitMatch : closureMatchFunction art.linked.closureDispatch true
-      (.closureMatches (BinaryNames.reference art.source fn) arity fixed) = .ok f)
-    (installed : s'.values = .i32 1 :: s.values.drop imp.params.length → TakeInstalled art)
-    (imported : m.imports[callK]? = some imp)
-    (resultsLen : imp.results.length = 1)
-    (host : env.funcs[callK]? = some (CallGuard.strict.wrap (.closureMatches fn arity fixed)
-      (closureMatchesFn fn arity fixed)))
-    (more : More z s t)
-    (done : execOne fuel m a₀ s (.call callK) env = .Fallthrough a' s')
-    (live : ClosureJustified a₀ (s.values.take imp.params.length).reverse)
-    (persistentOnMatch : ∀ bits md,
-      (s.values.take imp.params.length).reverse = [.i32 bits] →
-      s'.values = .i32 1 :: s.values.drop imp.params.length →
-      readClosureMetadata a₀.host.runtime.heap a₀.host.closureDispatch
-        a₀.host.closureDescriptors (Word32.ofUInt32 bits) = .ok md →
-      md.header.persistent = true) :
-    HeapStart art.linked 0 ∧
-    ∃ b' t',
-      HostedStoreRel (translated art.linked rows) T (linkedReportFinish art.linked) 0
-        init.world art.source.closureDispatch art.source.closureDescriptors
-        (ReportImage (translated art.linked rows) observe) a' b' ∧
-      More z s' t' ∧
-      ∀ rest frames,
-        Walk (translated art.linked rows) (Quiet view (callDepth frames) b')
-          (Quiet view (callDepth frames) (binaryInitialStore (translated art.linked rows) [] init))
-          ⟨binaryInitialStore (translated art.linked rows) [] init, .running t ([.call i] ++ rest), frames⟩
-          ⟨b', .running t' rest, frames⟩ := by
-  refine ⟨(compiled_cacheFree_globals_shape ok hCacheFree).2.2.2.1, ?_⟩
-  refine closureMatches_walk_of_return (by simp [translated, d.closed])
-    (translated_emitted d) imported resultsLen host more done ?_
-  intro vs values invoked
-  refine (compiled_cacheFree_first_closureMatches_return (T := T) (observe := observe)
-    (tail := s.values.drop imp.params.length) ok hCacheFree hosted op d related start hFAt
-    hEmitMatch ?_ live invoked ?_).2
-  · intro hit
-    exact installed (by rw [values, hit]; rfl)
-  · intro bits md args hit read
-    exact persistentOnMatch bits md args (by rw [values, hit]; rfl) read
 
 end FirTalos.Linking
