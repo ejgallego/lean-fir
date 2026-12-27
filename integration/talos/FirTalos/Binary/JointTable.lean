@@ -28,6 +28,9 @@ The parts `served`, `installed` and `operates` do not depend on each other.
 `JointNumberSteps.lean`.
 `JointHelpers.lean` turns proofs of the older forms into these fields: a helper
 that calls nothing needs only `HelperEntry.plain`.
+The final table is over `tableHostIn`, which allocates from the released blocks.
+`JointReleased.lean` moves an entry over `tableHost` there, and has the guide for
+primitives that allocate.
 
 No field may assume anything about a run or about the arguments of a call. The
 theorem supplies `TypedCall`: the arguments are related, live and typed.

@@ -18,6 +18,7 @@ import Fir.Compiler.PrimitiveHeap
 import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.ArrayReads
 import Fir.Compiler.ArrayHost
+import Fir.Compiler.ReleasedHost
 import Fir.Compiler.ArrayDefaultLoan
 import Fir.Compiler.BlockRel
 import Fir.Compiler.LiveBoundary

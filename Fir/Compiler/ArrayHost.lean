@@ -1,5 +1,6 @@
 import Fir.Compiler.ArrayReads
 import Fir.Compiler.PrimitiveHost
+import Fir.Wasm.Concrete.Released
 import Fir.Wasm.Concrete.SpecHeapRC
 
 set_option autoImplicit false
@@ -204,15 +205,17 @@ theorem typed_pairs {ps : Array Spec.Param} {vs : Array (Value .bits32)} {cs : A
     rw [type]
     exact ok
 
-/-- Both sides refuse with the same reason, or both answer, without allocation. -/
-theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+/-- Both sides refuse with the same reason, or both answer, without allocation. The released blocks
+and every fact that a change of a count keeps are kept too. -/
+theorem arrayHost_agrees_with (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    {I : Heap .bits32 → MemoryState → Prop} (stable : CountStable tables am I) (inv : I h s)
     (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
     (vals : TraceRel (SpecValueRel am) args q.args) :
     (∃ r, arrayMeaning q h w = .refuse r ∧ arrayHost m q.name args s w = .refuse r) ∨
     ∃ v h' r x t, arrayMeaning q h w = .ok v h' w r ∧
       arrayHost m q.name args s w = .ok x t w (r.map .report) ∧ h'.size = h.size ∧
       HeapRel tables h' t am ∧ SpecValueRel am x v ∧ t.heapCursor = s.heapCursor ∧
-      heapBytes h' = heapBytes h := by
+      heapBytes h' = heapBytes h ∧ I h' t ∧ t.released = s.released := by
   obtain ⟨_, d, found, _, params, type, _, mode, env, typed⟩ := wf
   have lent := (arguments_eq rel (fun _ mem => LiveArgs.value live mem) typed vals).2
   unfold arrayMeaning arrayHost
@@ -240,10 +243,10 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
         | true =>
           simp only [ite_true]
           cases b with
-          | true => exact .inr ⟨_, _, _, _, _, rfl, rfl, rfl, rel, lane_rel _, rfl, rfl⟩
+          | true => exact .inr ⟨_, _, _, _, _, rfl, rfl, rfl, rel, lane_rel _, rfl, rfl, inv, rfl⟩
           | false =>
             simp only [admits, Bool.and_eq_true, decide_eq_true_eq] at fine
-            refine .inr ⟨_, _, _, _, _, rfl, dite_eq_left fine.2, rfl, rel, ?_, rfl, rfl⟩
+            refine .inr ⟨_, _, _, _, _, rfl, dite_eq_left fine.2, rfl, rel, ?_, rfl, rfl, inv, rfl⟩
             have eq : counted n false = .object (.tagged n fine.2) := by
               unfold counted
               rw [ite_eq_right (by decide), dite_eq_left fine.2]
@@ -258,7 +261,7 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
         | true =>
           simp only [ite_true]
           cases l with
-          | true => exact .inr ⟨_, _, _, _, _, rfl, rfl, rfl, rel, val, rfl, rfl⟩
+          | true => exact .inr ⟨_, _, _, _, _, rfl, rfl, rfl, rel, val, rfl, rfl, inv, rfl⟩
           | false =>
             have word := (item rfl).1
             have run : ∃ k, retains h v = .ok k := by
@@ -278,12 +281,27 @@ theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array C
               | erased => exact ⟨_, rfl, .erased⟩
               | _ => cases word
             obtain ⟨a, rfl, obj⟩ := obj
-            obtain ⟨t, inc, cursor, next⟩ := rel.inc_value obj run
+            obtain ⟨t, inc, cursor, next, kept⟩ := rel.inc_value_with stable inv obj run
             refine .inr ⟨v, k, r, .word32 a, t, by simp only [finish, run], by simp only [arrayAnswer, inc],
-              retains_size run, next, val, cursor, ?_⟩
+              retains_size run, next, val, cursor, ?_, kept,
+              Keeps.incrementReference _ inc⟩
             exact heapBytes_objects (retains_size run) fun i c cell => by
               obtain ⟨d', cell', _, obj, _⟩ := retainsPreserveCell run cell
               exact ⟨d', cell', obj⟩
+
+/-- The same without a further fact. -/
+theorem arrayHost_agrees (m : Spec.Module) {q : Request .bits32} {args : Array ConcreteValue} (w : Nat)
+    (wf : q.wellFormed m) (live : LiveArgs h q.args) (rel : HeapRel tables h s am)
+    (vals : TraceRel (SpecValueRel am) args q.args) :
+    (∃ r, arrayMeaning q h w = .refuse r ∧ arrayHost m q.name args s w = .refuse r) ∨
+    ∃ v h' r x t, arrayMeaning q h w = .ok v h' w r ∧
+      arrayHost m q.name args s w = .ok x t w (r.map .report) ∧ h'.size = h.size ∧
+      HeapRel tables h' t am ∧ SpecValueRel am x v ∧ t.heapCursor = s.heapCursor ∧
+      heapBytes h' = heapBytes h := by
+  rcases arrayHost_agrees_with m w CountStable.trivial True.intro wf live rel vals with
+    no | ⟨v, h', r, x, t, src, tgt, size, next, val, cursor, bytes, _⟩
+  · exact .inl no
+  · exact .inr ⟨v, h', r, x, t, src, tgt, size, next, val, cursor, bytes⟩
 
 /-! ## Hosts side by side -/
 
