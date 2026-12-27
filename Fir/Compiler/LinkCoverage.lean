@@ -30,9 +30,11 @@ purely within `Fir/` (zero `FirTalos` imports):
      `bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):
      `Symbol.binaryPlain` now escapes `"_fir_"` names, so
      `_fir_resident_link_rewrite_probe` links and compiles cleanly;
-   - `bigOprojCounterexample_gap` & `bigSprojCounterexample_gap`
-     (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
-     unbounded `.oproj`/`.sproj` field coordinates hit `projectionOffsetOverflow`;
+   - `bigOprojCounterexample_rejected`, `bigSprojCounterexample_rejected`,
+     `bigOsetCounterexample_rejected`, & `bigSsetCounterexample_rejected`
+     (FIXED regressions for `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
+     `WasmSupported` now rejects `.oproj`/`.sproj`/`.oset`/`.sset` byte offsets
+     `≥ UInt32.size`;
    - `reservedLocalCounterexample_gap`
      (`bugs/FIR-BUG-wasm-none-binary-linker-callsite-reserved-local.md`):
      unprotected local `FVarId`s collide with `ResidentCallSite` temporary locals;
@@ -178,10 +180,6 @@ open_priv Init.Data.ToString.Name Lean.Name.toStringWithSep.maybeEscape as nameM
 open_priv Fir.Compiler.GeneralCoverage Fir.Compiler.GeneralCoverage.lowerDecl_code_eq as gcLowerDeclCodeEq
 
 -- `ResidentRuntime` private helper
-open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.readProjectionFunction as rrReadProjectionFunction
-open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.objectProjectionFunction as rrObjectProjectionFunction
-open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.scalarProjectionFunction as rrScalarProjectionFunction
-open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.checkedProjectionOffset as rrCheckedProjectionOffset
 open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.RuntimeBinding as rrRuntimeBinding
 open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.validateInput as rrValidateInput
 open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.validateOutput as rrValidateOutput
@@ -3663,12 +3661,11 @@ theorem installFunctions_and_route_ok_of_accepted
   obtain ⟨hIdx', hRName, _, _⟩ := hRouteMeta.2.2.2.2.2 idx hIdx
   exact ⟨hBERoutedExp, routed.functions[idx]'hIdx', Array.getElem_mem hIdx', by rw [hRName, hAt, hFnIName]⟩
 
-/-! ## Part 1B: Formal Counterexamples for Gap 2 (`projectionOffsetOverflow`) -/
+/-! ## Part 1B: Fixed Regressions for Gap 2 (`projectionOffsetOverflow`) -/
 
-/-- Counterexample for Gap 2a (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
+/-- Regression program for Gap 2a (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
 `main (p : object, borrow := true) : uint32 := let v : tobject := .oproj (2^30) p; let r : uint32 := .lit (.uint32 0); return r`.
-Accepted and `binaryBackend.Supported`, yet `ResidentRuntime.internalizeReadProjections`
-rejects `headerBytes + objectSlotBytes * 2^30 = 4294967328 ≥ UInt32.size`. -/
+Rejected by `WasmSupported` because `headerBytes + objectSlotBytes * 2^30 = 4294967328 ≥ UInt32.size`. -/
 def bigOprojCounterexampleDecl : LCNF.Decl .impure :=
   let p : FVarId := ⟨`p⟩
   let v : FVarId := ⟨`v⟩
@@ -3690,10 +3687,9 @@ def bigOprojCounterexampleProgram : ImpureProgram :=
 def bigOprojCounterexampleModule : Spec.Module :=
   Spec.Module.ofProgram bigOprojCounterexampleProgram
 
-/-- Counterexample for Gap 2b (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
+/-- Regression program for Gap 2b (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
 `main (p : object, borrow := true) : uint8 := let b : uint8 := .sproj (2^30) 0 p; return b`.
-Accepted and `binaryBackend.Supported`, yet `ResidentRuntime.internalizeReadProjections`
-rejects `headerBytes + objectSlotBytes * 2^30 + 0 = 4294967328 ≥ UInt32.size`. -/
+Rejected by `WasmSupported` because `headerBytes + objectSlotBytes * 2^30 + 0 = 4294967328 ≥ UInt32.size`. -/
 def bigSprojCounterexampleDecl : LCNF.Decl .impure :=
   let p : FVarId := ⟨`p⟩
   let b : FVarId := ⟨`b⟩
@@ -3711,6 +3707,46 @@ def bigSprojCounterexampleProgram : ImpureProgram :=
 
 def bigSprojCounterexampleModule : Spec.Module :=
   Spec.Module.ofProgram bigSprojCounterexampleProgram
+
+/-- Regression program for Gap 2c (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
+`.oset` with index `2^30` (`headerBytes + objectSlotBytes * 2^30 = 4294967328 ≥ UInt32.size`). -/
+def bigOsetCounterexampleDecl : LCNF.Decl .impure :=
+  let p : FVarId := ⟨`p⟩
+  let r : FVarId := ⟨`r⟩
+  let letR : LCNF.LetDecl .impure :=
+    { fvarId := r, binderName := `r, type := LCNF.ImpureType.uint32, value := .lit (.uint32 0) }
+  { name := `main
+    levelParams := []
+    type := LCNF.ImpureType.uint32
+    params := #[{ fvarId := p, binderName := `p, type := LCNF.ImpureType.object, borrow := false }]
+    value := .code (.oset p (2 ^ 30) .erased (.let letR (.return r)))
+    inlineAttr? := none }
+
+def bigOsetCounterexampleProgram : ImpureProgram :=
+  { decls := #[bigOsetCounterexampleDecl] }
+
+def bigOsetCounterexampleModule : Spec.Module :=
+  Spec.Module.ofProgram bigOsetCounterexampleProgram
+
+/-- Regression program for Gap 2d (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
+`.sset` with width `2^30` and offset `0` (`headerBytes + objectSlotBytes * 2^30 + 0 = 4294967328 ≥ UInt32.size`). -/
+def bigSsetCounterexampleDecl : LCNF.Decl .impure :=
+  let p : FVarId := ⟨`p⟩
+  let b : FVarId := ⟨`b⟩
+  let letB : LCNF.LetDecl .impure :=
+    { fvarId := b, binderName := `b, type := LCNF.ImpureType.uint8, value := .lit (.uint8 0) }
+  { name := `main
+    levelParams := []
+    type := LCNF.ImpureType.uint8
+    params := #[{ fvarId := p, binderName := `p, type := LCNF.ImpureType.object, borrow := false }]
+    value := .code (.let letB (.sset p (2 ^ 30) 0 b LCNF.ImpureType.uint8 (.return b)))
+    inlineAttr? := none }
+
+def bigSsetCounterexampleProgram : ImpureProgram :=
+  { decls := #[bigSsetCounterexampleDecl] }
+
+def bigSsetCounterexampleModule : Spec.Module :=
+  Spec.Module.ofProgram bigSsetCounterexampleProgram
 
 private theorem main_toString : (`main : Name).toString = "main" := by
   have hNoEsc : nameNeedsNoEscape "main" (by decide +kernel) = true := by
@@ -3753,936 +3789,98 @@ private theorem main_binaryPlain : binaryPlain `main = true := by
     rw [String.startsWith_string_eq_false_iff]; decide +kernel
   simp [hRead, h1, h2, h3]
 
-private theorem applySteps_readProjections_overflow
-    (op : RuntimeOp) (fn : Function) (hFn : fn.name = `main)
-    (_hNoGetTag : op ≠ .getTag) (_hNoIsShared : op ≠ .isShared)
-    (hOverflow : rrReadProjectionFunction op =
-      .error (.projectionOffsetOverflow 4294967328))
-    (hReadName : (ResidentRuntime.readProjectionName? op).isSome = true) :
-    let raw : Fir.Wasm.Module := {
-      imports := #[Fir.Wasm.runtimeImport 0 op]
-      functions := #[fn]
-      exports := #[`main]
-      initializers := #[]
-      runtimeOperations := #[op] }
-    let installed : Fir.Wasm.Module := {
-      raw with
-      functions := raw.functions ++
-        #[ResidentPanicReport.appendFunction floorReportDescriptor,
-          ResidentPanicReport.resetFunction floorReportDescriptor]
-      exports := raw.exports.push ResidentPanicReport.resetName
-      memory := some ResidentRuntime.residentMemory }
-    rlApplyPersistentPlan
-      #[.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-        .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-        .setters, .increments, .releases, .tagSetters] installed =
-      .error (.manifest
-        s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}") := by
-  intro raw installed
-  unfold rlApplyPersistentPlan
-  have hNotProbe : installed.functions.any (·.name == rlRewriteProbeName) = false := by
-    simp [installed, raw, hFn, rlRewriteProbeName,
-      ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction,
-      ResidentPanicReport.appendName, ResidentPanicReport.resetName]
-  have hNE : (#[ResidentLinker.Step.getObjTagNatAvailable, .readProjections, .allocator,
-      .closureProjections, .closureMatches, .constructors, .immediateNaturals,
-      .partialApplications, .setters, .increments, .releases, .tagSetters]).isEmpty = false := by decide
-  rw [hNE]
-  simp only [Bool.false_eq_true, ↓reduceIte, hNotProbe, Bind.bind, Except.bind]
-  have hStep1 : ∀ (fns : Array Function),
-      rlApplyStep false .getObjTagNatAvailable { installed with functions := fns } =
-      .ok { installed with functions := fns } := by
-    intro fns
-    unfold rlApplyStep rlTransform ResidentRuntime.internalizeGetObjTagNat
-    have hFilt : installed.imports.filter (·.declaration? == some ResidentRuntime.getObjTagNatDeclaration) = #[] := by
-      simp [installed, raw, Fir.Wasm.runtimeImport, Import.declaration?]
-    change (ResidentRuntime.internalizeGetObjTagNat { installed with functions := fns } false).mapError _ = _
-    unfold ResidentRuntime.internalizeGetObjTagNat
-    simp only [hFilt, Array.isEmpty_empty, ↓reduceIte, Except.mapError, Bind.bind, Except.bind,
-      pure, Except.pure]
-    rfl
-  have hStep2 : ∀ (fns : Array Function),
-      rlApplyStep false .readProjections { installed with functions := fns } =
-      .error (.manifest
-        s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}") := by
-    intro fns
-    unfold rlApplyStep rlTransform
-    dsimp only
-    unfold ResidentRuntime.internalizeReadProjections
-    cases hRN : ResidentRuntime.readProjectionName? op with
-    | none => simp [hRN] at hReadName
-    | some rn =>
-        have hFilt : installed.runtimeOperations.filter ResidentRuntime.supportsReadProjection = #[op] := by
-          simp [installed, raw, ResidentRuntime.supportsReadProjection, hRN]
-        have hVI : rrValidateInput false { installed with functions := fns } = .ok () := rfl
-        rw [hVI, hFilt]
-        simp only [Bind.bind, Except.bind, Array.mapM, Array.mapM.map, List.size_toArray,
-          List.length_cons, List.length_nil,           List.getElem_toArray, List.getElem_cons_zero, hRN, hOverflow, Except.mapError]
-        rfl
-  change (rlApplySteps false
-      [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-       .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-       .setters, .increments, .releases, .tagSetters]
-      { installed with functions := _ } >>= _) = _
-  simp only [rlApplySteps, Bind.bind, Except.bind]
-  rw [hStep1]
-  dsimp only
-  rw [hStep2]
-
 private theorem callSiteRewritesForStep_runtime_getTag (s : ResidentLinker.Step) :
     (rlCallSiteRewritesForStep s).all (fun r =>
       match r.target with | .runtime ro => ro == .getTag | .declaration _ => true) = true := by
   cases s <;> (unfold rlCallSiteRewritesForStep; decide +kernel)
 
-private theorem bigOprojCounterexample_accepted :
-    Accepted bigOprojCounterexampleModule `main ∧
-    WasmSupported bigOprojCounterexampleProgram := by
-  have hHyg : ImpureHygiene.declHygienic bigOprojCounterexampleDecl = true := by
-    simp [ImpureHygiene.declHygienic, bigOprojCounterexampleDecl, ImpureHygiene.paramIds,
-      ImpureHygiene.codeBinders, ImpureHygiene.bindersUnique, bindersUnique_go_cons,
-      bindersUnique_go_nil, ImpureHygiene.codeScoped, ImpureHygiene.letValueScoped,
-      LCNF.ImpureType.uint32, LCNF.ImpureType.object, LCNF.ImpureType.tobject]
-  have hAcc : Accepted bigOprojCounterexampleModule `main := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith
-    have hMod : Spec.checkModule .bits32 bigOprojCounterexampleModule = true := by
-      have hChk : (Spec.Check.declaration .bits32 .leanC bigOprojCounterexampleProgram
-          bigOprojCounterexampleDecl).isOk = true := by decide +kernel
-      have hTyped : Spec.checkTypedImpureProgram .bits32 .leanC bigOprojCounterexampleProgram = true := by
-        simp only [Spec.checkTypedImpureProgram, Bool.and_eq_true]
-        refine ⟨⟨by decide, ?_⟩, ?_⟩
-        · rw [Array.all_eq_true']; intro d hd
-          simp only [bigOprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-          subst hd; exact hHyg
-        · rw [Array.all_eq_true']; intro d hd
-          simp only [bigOprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-          subst hd; exact hChk
-      simp only [Spec.checkModule, bigOprojCounterexampleModule, Spec.Module.ofProgram, hTyped,
-        Bool.and_eq_true, List.nodup_nil, decide_true, List.all_nil, and_true, true_and]
-      rw [Array.all_eq_true']; intro d hd
-      simp only [bigOprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-      subst hd; decide +kernel
-    rw [hMod]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have hCert : (Spec.RC.certify true .bits32 bigOprojCounterexampleModule `main).isOk = true := by decide +kernel
-    cases hC : Spec.RC.certify true .bits32 bigOprojCounterexampleModule `main with
-    | ok _ => rfl
-    | error _ => simp [hC, Except.isOk, Except.toBool] at hCert
-  have hWasmSup : WasmSupported bigOprojCounterexampleProgram := by
-    unfold WasmSupported supportedProgram
-    simp only [Bool.and_eq_true]
-    refine ⟨⟨?_, by decide +kernel⟩, by decide +kernel⟩
-    rw [Array.all_eq_true']; intro d hd
-    simp only [bigOprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd
-    simp only [supportedDecl, hHyg]
-    decide +kernel
-  exact ⟨hAcc, hWasmSup⟩
-
-/-- **Part 1B (Gap 2a — Formal Counterexample: Unbounded `.oproj` Offset Overflow):**
-`bigOprojCounterexampleModule` satisfies `Accepted`, `(binaryBackend lookupExport).Supported`,
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`, yet
-`ResidentPanicReport.link` and `compileBinaryArtifact` fail with
-`ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328`.
-Tracked in `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`. -/
-theorem bigOprojCounterexample_gap {Export Abi : Type}
+/-- **Positive Regression (Gap 2a FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
+`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+`.oproj (2^30)` whose byte offset `4294967328 ≥ UInt32.size`. -/
+theorem bigOprojCounterexample_rejected {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
-    Accepted bigOprojCounterexampleModule `main ∧
-    (binaryBackend lookupExport).Supported bigOprojCounterexampleModule.program #[`main] ∧
-    NoErasedCachedCalls bigOprojCounterexampleModule.program ∧
-    DirectErasedJumpsProgram bigOprojCounterexampleModule.program ∧
-    NoApplyNameCollision bigOprojCounterexampleModule.program ∧
-    let err : ResidentPanicReport.Error :=
-      .linker (.manifest
-        s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}")
-    (∃ lowered,
-      lowerWithTailCalls bigOprojCounterexampleModule.program = .ok lowered ∧
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare lowered)
-          (#[`main].map binaryName))
-        (BinaryNames.prepare lowered) = .error err) ∧
-    compileBinaryArtifact bigOprojCounterexampleModule.program #[`main] = .error (reprStr err) := by
-  have ⟨hAcc, hWasmSup⟩ := bigOprojCounterexample_accepted
-  have hSupEntries : SupportedEntries bigOprojCounterexampleModule.program #[`main] := by
-    refine ⟨hWasmSup, by simp, ?_⟩
-    intro e he
-    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-    subst he
-    exact ⟨bigOprojCounterexampleDecl, by simp [bigOprojCounterexampleModule, Spec.Module.ofProgram, bigOprojCounterexampleProgram],
-      rfl, _, rfl⟩
-  have hResExt : ∀ d ∈ bigOprojCounterexampleModule.program.decls, ∀ attr,
-      d.value = .extern attr → residentExtern d = true := by
-    intro d hd attr hExt
-    simp only [bigOprojCounterexampleModule, Spec.Module.ofProgram, bigOprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd; cases hExt
-  have hNoPanic : ∀ d ∈ bigOprojCounterexampleModule.program.decls, ∀ attr,
-      d.value = .extern attr → d.name ≠ `panicCore := by
-    intro d hd attr hExt
-    simp only [bigOprojCounterexampleModule, Spec.Module.ofProgram, bigOprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd; cases hExt
-  have hSup : (binaryBackend lookupExport).Supported bigOprojCounterexampleModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
-  have hNoErased : NoErasedCachedCalls bigOprojCounterexampleModule.program := by
-    intro d hd _ _
-    have hCache : cachedDeclarationNames bigOprojCounterexampleProgram = #[] := by decide +kernel
-    change d ∈ cachedDeclarationNames bigOprojCounterexampleProgram at hd
-    rw [hCache] at hd; simp at hd
-  have hDirect : DirectErasedJumpsProgram bigOprojCounterexampleModule.program := by
-    intro d hd
-    simp only [bigOprojCounterexampleModule, Spec.Module.ofProgram, bigOprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd
-    intro locals _
-    simp [DirectErasedJumpsCode]
-    (split <;> try split) <;> trivial
-  have hNoApply : NoApplyNameCollision bigOprojCounterexampleModule.program := by
-    intro d hd
-    simp only [bigOprojCounterexampleModule, Spec.Module.ofProgram, bigOprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd; rfl
-  obtain ⟨raw, lowered, installed, routed, hLow, hTail, hInst, hValI, _, hRoute, _, _⟩ :=
-    installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
-  let op : RuntimeOp := .objectProj (2 ^ 30) .tobject
-  let fn : Function := {
-    name := `main
-    params := #[(⟨`p⟩, .object)]
-    results := #[.uint32]
-    locals := #[(⟨`v⟩, .tobject), (⟨`r⟩, .uint32)]
-    body := [
-      .localGet ⟨`p⟩, .call (.runtime op), .localSet ⟨`v⟩,
-      .i32Const .uint32 0, .localSet ⟨`r⟩,
-      .localGet ⟨`r⟩, .ret] }
-  let rawC : Fir.Wasm.Module := {
-    imports := #[Fir.Wasm.runtimeImport 0 op]
-    functions := #[fn]
-    exports := #[`main]
-    initializers := #[]
-    runtimeOperations := #[op] }
-  have hLowC : Fir.Wasm.lower bigOprojCounterexampleModule.program = .ok rawC := by
-    change Fir.Wasm.lower bigOprojCounterexampleProgram = .ok rawC
-    rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff]
-    refine ⟨#[fn], #[], ?_, ?_, ?_, ?_, ?_⟩
-    · have hDecl : lowerDeclWithClosureCandidates bigOprojCounterexampleProgram #[] none
-          bigOprojCounterexampleDecl = .ok (some fn) := by
-        exact gcLowerDeclCodeEq
-          (code := .let { fvarId := ⟨`v⟩, binderName := `v, type := LCNF.ImpureType.tobject,
-                          value := .oproj (2 ^ 30) ⟨`p⟩ }
-                    (.let { fvarId := ⟨`r⟩, binderName := `r, type := LCNF.ImpureType.uint32,
-                            value := .lit (.uint32 0) }
-                      (.return ⟨`r⟩)))
-          (params := [(⟨`p⟩, .object)])
-          (collected := [(⟨`r⟩, .uint32), (⟨`v⟩, .tobject)])
-          (refined := [(⟨`r⟩, .uint32), (⟨`v⟩, .tobject)])
-          (resKind := .uint32)
-          rfl rfl
-          (by
-            have h1 : checkedAbiKind LCNF.ImpureType.tobject = .ok .tobject := rfl
-            have h2 : checkedAbiKind LCNF.ImpureType.uint32 = .ok .uint32 := rfl
-            simp only [collectLocals, collectLocalKindInsertions, applyLocalKindInsertions,
-              letValueKind, h1, h2, Bind.bind, Except.bind, pure, Except.pure]
-            rfl)
-          (by simp [refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
-            applyEffectiveLocalKindUpdates, Bind.bind, Except.bind, pure, Except.pure]; rfl)
-          (by unfold compileCode finishCompileResult
-              rw [compileCodeCore.eq_def]; simp only [Bind.bind, pure]
-              rw [compileCodeCore.eq_def]; simp only [Bind.bind, pure]
-              rw [compileCodeCore.eq_def]; rfl)
-          rfl
-      have hCache : cachedDeclarationNames bigOprojCounterexampleProgram = #[] := by decide +kernel
-      dsimp only [Option.map]
-      rw [hCache]
-      change Array.filterMapM _ ([bigOprojCounterexampleDecl].toArray) = _
-      rw [List.filterMapM_toArray]
-      simp [hDecl, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-    · change Array.filterMapM _ ([bigOprojCounterexampleDecl].toArray) = _
-      rw [List.filterMapM_toArray]
-      simp [Fir.Wasm.externalDeclarationRow, bigOprojCounterexampleDecl, pure, Except.pure,
-        Bind.bind, Except.bind, Functor.map, Except.map]
-    · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, op, Instruction.applyCountCode, Instruction.applyCount] at hf
-    · intro o ho
-      have hApp : Fir.Wasm.applyFunctions bigOprojCounterexampleProgram
-          (none.getD bigOprojCounterexampleProgram.decls) #[fn] = #[] := by
-        apply Fir.Wasm.applyFunctions_eq_empty
-        intro g hg
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-        subst hg; rfl
-      dsimp only [Option.map] at ho
-      rw [hApp] at ho
-      have hOps : collectRuntimeOps (#[fn] ++ #[]) = #[op] := by
-        simp [fn, op, collectRuntimeOps, collectRuntimeOpsFrom,
-          collectRuntimeOpsFrom.collectInstruction]
-      rw [hOps] at ho
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at ho
-      subst ho; rfl
-    · have hCache : cachedDeclarationNames bigOprojCounterexampleProgram = #[] := by decide +kernel
-      have hApp : Fir.Wasm.applyFunctions bigOprojCounterexampleProgram
-          bigOprojCounterexampleProgram.decls #[fn] = #[] := by
-        apply Fir.Wasm.applyFunctions_eq_empty
-        intro g hg
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-        subst hg; rfl
-      have hOps : collectRuntimeOps #[fn] = #[op] := by
-        simp [fn, op, collectRuntimeOps, collectRuntimeOpsFrom,
-          collectRuntimeOpsFrom.collectInstruction]
-      dsimp only [Option.map, Option.getD]
-      simp only [Fir.Wasm.loweredModule, hCache, hApp, Array.append_empty, hOps, rawC]
-      simp [fn, op, collectClosureDispatch, collectClosureDescriptors, Fir.Wasm.runtimeImport]
-      exact ⟨rfl, rfl⟩
-  have hRawEq : raw = rawC := Except.ok.inj (hLow.symm.trans hLowC)
-  subst hRawEq
-  have hTailEq : lowered = rawC := by
-    unfold lowerWithTailCalls at hTail
-    rw [hLowC] at hTail
-    simp only [Except.mapError, Bind.bind, Except.bind] at hTail
-    unfold TailCall.eliminateDirectSelfCalls at hTail
-    cases hV1 : Fir.Wasm.validateModule rawC with
-    | error _ => simp [hV1, Bind.bind, Except.bind] at hTail
-    | ok _ =>
-        simp only [hV1, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at hTail
-        have hStep : (TailCall.rewriteFunction fn).1 = fn := by
-          apply tailCall_rewriteFunction_eq_of_no_self
-          intro i hi; simp [fn] at hi
-          rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [NoDirectSelfCall]
-        have hFold : (rawC.functions.foldl (fun (acc : Array Function × Nat) (function : Function) =>
-            let (rewritten, rewrittenCount) := TailCall.rewriteFunction function
-            (acc.1.push rewritten, acc.2 + rewrittenCount))
-            (#[], 0)).1 = rawC.functions := by
-          rw [TailCall.rewriteFold]; simp [rawC, hStep]
-        rw [hFold] at hTail
-        have hModEq : ({ rawC with functions := rawC.functions } : Fir.Wasm.Module) = rawC := rfl
-        rw [hModEq, hV1] at hTail
-        exact (Except.ok.inj hTail).symm
-  subst hTailEq
-  have hPrepEq : BinaryNames.prepare rawC = rawC := by
-    unfold BinaryNames.prepare
-    have hTbl : (bnTable rawC).isEmpty = true := by
-      unfold bnTable bnRegister; simp [rawC, fn, main_binaryPlain]
-    simp [hTbl]
-  rw [hPrepEq] at hInst
-  let installedC : Fir.Wasm.Module := {
-    rawC with
-    functions := rawC.functions ++
-      #[ResidentPanicReport.appendFunction floorReportDescriptor,
-        ResidentPanicReport.resetFunction floorReportDescriptor]
-    exports := rawC.exports.push ResidentPanicReport.resetName
-    memory := some ResidentRuntime.residentMemory }
-  have hInstEq : installed = installedC := by
-    unfold ResidentPanicReport.installFunctions rprValidateInput rprValidateOutput at hInst
-    cases hV : Fir.Wasm.validateModule rawC with
-    | error _ => simp [hV, Except.mapError, Bind.bind, Except.bind] at hInst
-    | ok _ =>
-        have hNoP : rprInstallPanic rawC = .ok rawC := by
-          unfold rprInstallPanic; simp [rawC, Fir.Wasm.runtimeImport, Import.declaration?, pure, Except.pure]
-        have hMemAll : rawC.memory.all (· == ResidentRuntime.residentMemory) = true := rfl
-        have hSegs : rawC.dataSegments = #[] := rfl
-        simp only [hV, hMemAll, hSegs, place_floorReportBytes_empty, hNoP, Except.mapError,
-          Bind.bind, Except.bind, pure, Except.pure, ↓reduceIte] at hInst
-        rw [forIn_list_except_ok (h := by
-          intro nm hnm
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
-          rcases hnm with rfl | rfl | rfl <;>
-            simp [rawC, fn, Fir.Wasm.runtimeImport, Import.declaration?,
-              ResidentPanicReport.appendName, ResidentPanicReport.appendBoundsName,
-              ResidentPanicReport.resetName])] at hInst
-        simp only [] at hInst
-        change (Except.map (fun _ => installedC)
-          (Except.mapError ResidentPanicReport.Error.invalidOutput (Fir.Wasm.validateModule installedC)) >>=
-          fun result => pure (result, floorReportDescriptor)) =
-          .ok (installed, floorReportDescriptor) at hInst
-        cases hVO : Fir.Wasm.validateModule installedC with
-        | error _ => simp [hVO, Except.map, Except.mapError, Bind.bind, Except.bind] at hInst
-        | ok _ =>
-            simp only [hVO, Except.map, Except.mapError, Bind.bind, Except.bind, pure, Except.pure,
-              Except.ok.injEq, Prod.mk.injEq] at hInst
-            exact hInst.1.symm
-  subst hInstEq
-  let err : ResidentPanicReport.Error :=
-    .linker (.manifest
-      s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}")
-  have hLinkErr : ResidentPanicReport.link { capacity := floorReportBytes }
-      (ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName)) rawC =
-      .error err := by
-    unfold ResidentPanicReport.link
-    simp only [hInst, Bind.bind, Except.bind, Except.mapError]
-    have hPolEq :
-        { ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName) with
-          publicExports :=
-            (ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName)).publicExports.map
-              (·.push ResidentPanicReport.resetName) } =
-        closedReportPolicy rawC #[`main] := rfl
-    rw [hPolEq]
-    have hRL : ResidentLinker.linkModule (closedReportPolicy rawC #[`main]) installedC =
-        .error (.manifest
-          s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}") := by
-      unfold ResidentLinker.linkModule
-      have hVP := validatePolicy_closedApplicationAvailable_ok rawC (entries := #[`main]) (by simp)
-      have hRouteC : CachedExport.route installedC
-          ((#[`main].map binaryName ++ ResidentLinker.allocatorExports).push
-            ResidentPanicReport.resetName) = .ok installedC :=
-        route_empty_initializers rfl
-      have hStepsEq : (closedReportPolicy rawC #[`main]).steps =
-          ResidentLinker.availableCommonSteps rawC ++ ResidentLinker.closedApplicationFamilySteps := rfl
-      have hStepsList : (ResidentLinker.availableCommonSteps rawC ++
-          ResidentLinker.closedApplicationFamilySteps).toList =
-          [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-           .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-           .setters, .increments, .releases, .tagSetters, .cacheSets,
-           .scalarBoxesAvailable, .numericAvailable, .bigNumeric, .natArithmeticAvailable,
-           .fixedWidthAvailable, .floatAvailable, .arraysTrustedAvailable,
-           .byteArraysTrustedAvailable, .natModAvailable, .natShiftAvailable,
-           .platformAvailable, .usizeAvailable, .stringOperationsAvailable,
-           .hashAvailable, .nameAvailable, .stringLiterals, .fallbacksAvailable,
-           .directSelfTailCallsAvailable] := by
-        simp [ResidentLinker.availableCommonSteps, ResidentLinker.commonSteps,
-          ResidentLinker.closedApplicationFamilySteps, rawC, op]
-      have hRew : rlAvailableCallSiteRewrites (closedReportPolicy rawC #[`main]).steps installedC = #[] := by
-        unfold rlAvailableCallSiteRewrites
-        have hExt : installedC.imports.filterMap (·.declaration?) = #[] := by
-          simp [installedC, rawC, Fir.Wasm.runtimeImport, Import.declaration?]
-        rw [hExt]
-        rw [Array.filter_eq_empty_iff]
-        intro rw_ hrw
-        cases hT : rw_.target with
-        | declaration _ => simp
-        | runtime ro =>
-            obtain ⟨s, hs, hr⟩ := Array.mem_flatMap.mp hrw
-            have hAll := Array.all_eq_true'.mp (callSiteRewritesForStep_runtime_getTag s) rw_ hr
-            rw [hT] at hAll
-            have hRo : ro = .getTag := beq_iff_eq.mp hAll
-            subst hRo
-            simp [installedC, rawC, op]
-      have hValRew : ResidentCallSite.validateRewrites #[] installedC = .ok () := rfl
-      have hRefine : installedC.functions.map (ResidentCallSite.refineFunctionLocals #[]) =
-          installedC.functions := by
-        apply Array.ext'; rw [Array.toList_map]
-        exact list_map_eq_self_of_forall _ _ (fun f _ => refineFunctionLocals_empty f)
-      have hSpec : ResidentRelease.specializeCheckedDecrements installedC = installedC := by
-        unfold ResidentRelease.specializeCheckedDecrements
-        have hFns : installedC.functions.map ResidentRelease.specializeCheckedDecrementFunction =
-            installedC.functions := by
-          apply Array.ext'; rw [Array.toList_map]
-          apply list_map_eq_self_of_forall; intro f hf
-          unfold ResidentRelease.specializeCheckedDecrementFunction
-          have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
-            apply specializeCheckedDecrementInstructions_no_dec
-            simp only [installedC, rawC, Array.toList_append, List.mem_append, List.mem_cons,
-              List.not_mem_nil, or_false] at hf
-            rcases hf with rfl | rfl | rfl
-            · intro i hi; simp [fn] at hi
-              rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [NoCheckedDecInstr, op]
-            · exact appendFunction_no_checked_dec
-            · exact resetFunction_no_checked_dec
-          rw [hBody]
-        have hOps : collectRuntimeOps installedC.functions = #[op] := by
-          rw [collectRuntimeOps_append_no_ops rawC.functions _ (by
-            intro f hf
-            simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-            rcases hf with rfl | rfl
-            · exact appendFunction_no_runtime_ops
-            · exact resetFunction_no_runtime_ops)]
-          simp [rawC, fn, collectRuntimeOps, collectRuntimeOpsFrom,
-            collectRuntimeOpsFrom.collectInstruction]
-        simp only [hFns, hOps]
-        rfl
-      have hSTC : rlSourceTailCalls (closedReportPolicy rawC #[`main]).steps installedC =
-          .ok installedC := by
-        rw [sourceTailCalls_closedApplicationAvailable_ok]
-        have hNoTC : installedC.functions.map (fun f => (TailCall.rewriteFunction f).1) =
-            installedC.functions := by
-          apply Array.ext'; rw [Array.toList_map]
-          apply list_map_eq_self_of_forall; intro f hf
-          apply tailCall_rewriteFunction_eq_of_no_self
-          simp only [installedC, rawC, Array.toList_append, List.mem_append, List.mem_cons,
-            List.not_mem_nil, or_false] at hf
-          rcases hf with rfl | rfl | rfl
-          · intro i hi; simp [fn] at hi
-            rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [NoDirectSelfCall]
-          · exact appendFunction_no_self_call
-          · exact resetFunction_no_self_call
-        rw [hNoTC]
-      have hPlan : rlApplyStepsPlanned installedC.functions.size
-          (closedReportPolicy rawC #[`main]).steps.toList #[] installedC =
-          .error (.manifest
-            s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}") := by
-        rw [hStepsEq, hStepsList]
-        simp only [rlApplyStepsPlanned, rlIsTailCallStep, rlRequiresMaterializedBodies,
-          Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind]
-        have hP := applySteps_readProjections_overflow op fn rfl
-          (by intro h; dsimp only [op] at h; cases h)
-          (by intro h; dsimp only [op] at h; cases h)
-          (by
-            have hOffEq : Concrete.headerBytes + Concrete.objectSlotBytes * (2 ^ 30) = 4294967328 := by decide
-            have hNotLt : ¬ (4294967328 < UInt32.size) := by decide
-            unfold rrReadProjectionFunction rrObjectProjectionFunction rrCheckedProjectionOffset
-            dsimp only [op]
-            cases hRN : ResidentRuntime.readProjectionName? (.objectProj (2 ^ 30) .tobject) with
-            | none => unfold ResidentRuntime.readProjectionName? at hRN; cases hRN
-            | some rn =>
-                dsimp only
-                rw [hOffEq]
-                simp only [hNotLt, ↓reduceIte, Bind.bind, Except.bind, throw, throwThe,
-                  MonadExceptOf.throw])
-          (by unfold ResidentRuntime.readProjectionName?; rfl)
-        change (rlApplyPersistentPlan
-          #[.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-            .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-            .setters, .increments, .releases, .tagSetters] installedC >>= _) = _
-        rw [hP]
-        rfl
-      rw [hVP]
-      simp only [Bind.bind, Except.bind, pure, Except.pure, hValI]
-      have hPub : (closedReportPolicy rawC #[`main]).publicExports =
-          some ((#[`main].map binaryName ++ ResidentLinker.allocatorExports).push
-            ResidentPanicReport.resetName) := rfl
-      rw [hPub]
-      dsimp only
-      rw [hRouteC]
-      simp only [Except.mapError]
-      rw [hRew, hValRew]
-      simp only [hRefine]
-      have hRelIn : (closedReportPolicy rawC #[`main]).steps.contains .releases = true := by
-        rw [hStepsEq, ← Array.contains_toList, hStepsList]; decide +kernel
-      rw [hRelIn]
-      simp only [↓reduceIte]
-      have hModEq : ({ installedC with functions := installedC.functions } : Fir.Wasm.Module) =
-          installedC := rfl
-      rw [hModEq, hSpec, hSTC]
-      simp only [hValI]
-      have hValEach : (closedReportPolicy rawC #[`main]).validateEachStep = false := rfl
-      rw [hValEach]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hPlan]
-    rw [hRL]
-  have hLinkPrep :
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare rawC)
-          (#[`main].map binaryName))
-        (BinaryNames.prepare rawC) = .error err := by
-    rw [hPrepEq]; exact hLinkErr
-  exact ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, ⟨rawC, hTail, hLinkPrep⟩,
-    compileBinaryArtifact_error_of_link_error hTail hLinkPrep⟩
+    ¬ WasmSupported bigOprojCounterexampleProgram ∧
+    ¬ (binaryBackend lookupExport).Supported bigOprojCounterexampleModule.program #[`main] := by
+  have hNotSup : ¬ WasmSupported bigOprojCounterexampleProgram := by
+    intro hSup
+    have hDecl : supportedDecl bigOprojCounterexampleProgram bigOprojCounterexampleDecl = true := by
+      unfold WasmSupported supportedProgram at hSup
+      simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
+      exact hSup.1.1 bigOprojCounterexampleDecl (by simp [bigOprojCounterexampleProgram])
+    cases hHyg : ImpureHygiene.declHygienic bigOprojCounterexampleDecl with
+    | false => simp [supportedDecl, hHyg] at hDecl
+    | true =>
+        have hF : supportedDecl bigOprojCounterexampleProgram bigOprojCounterexampleDecl = false := by
+          simp only [supportedDecl, hHyg]
+          decide +kernel
+        rw [hF] at hDecl; cases hDecl
+  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
 
-private theorem bigSprojCounterexample_accepted :
-    Accepted bigSprojCounterexampleModule `main ∧
-    WasmSupported bigSprojCounterexampleProgram := by
-  have hHyg : ImpureHygiene.declHygienic bigSprojCounterexampleDecl = true := by
-    simp [ImpureHygiene.declHygienic, bigSprojCounterexampleDecl, ImpureHygiene.paramIds,
-      ImpureHygiene.codeBinders, ImpureHygiene.bindersUnique, bindersUnique_go_cons,
-      bindersUnique_go_nil, ImpureHygiene.codeScoped, ImpureHygiene.letValueScoped,
-      LCNF.ImpureType.uint8, LCNF.ImpureType.object]
-  have hAcc : Accepted bigSprojCounterexampleModule `main := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith
-    have hMod : Spec.checkModule .bits32 bigSprojCounterexampleModule = true := by
-      have hChk : (Spec.Check.declaration .bits32 .leanC bigSprojCounterexampleProgram
-          bigSprojCounterexampleDecl).isOk = true := by decide +kernel
-      have hTyped : Spec.checkTypedImpureProgram .bits32 .leanC bigSprojCounterexampleProgram = true := by
-        simp only [Spec.checkTypedImpureProgram, Bool.and_eq_true]
-        refine ⟨⟨by decide, ?_⟩, ?_⟩
-        · rw [Array.all_eq_true']; intro d hd
-          simp only [bigSprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-          subst hd; exact hHyg
-        · rw [Array.all_eq_true']; intro d hd
-          simp only [bigSprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-          subst hd; exact hChk
-      simp only [Spec.checkModule, bigSprojCounterexampleModule, Spec.Module.ofProgram, hTyped,
-        Bool.and_eq_true, List.nodup_nil, decide_true, List.all_nil, and_true, true_and]
-      rw [Array.all_eq_true']; intro d hd
-      simp only [bigSprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-      subst hd; decide +kernel
-    rw [hMod]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have hCert : (Spec.RC.certify true .bits32 bigSprojCounterexampleModule `main).isOk = true := by decide +kernel
-    cases hC : Spec.RC.certify true .bits32 bigSprojCounterexampleModule `main with
-    | ok _ => rfl
-    | error _ => simp [hC, Except.isOk, Except.toBool] at hCert
-  have hWasmSup : WasmSupported bigSprojCounterexampleProgram := by
-    unfold WasmSupported supportedProgram
-    simp only [Bool.and_eq_true]
-    refine ⟨⟨?_, by decide +kernel⟩, by decide +kernel⟩
-    rw [Array.all_eq_true']; intro d hd
-    simp only [bigSprojCounterexampleProgram, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd
-    simp only [supportedDecl, hHyg]
-    decide +kernel
-  exact ⟨hAcc, hWasmSup⟩
-
-/-- **Part 1B (Gap 2b — Formal Counterexample: Unbounded `.sproj` Offset Overflow):**
-`bigSprojCounterexampleModule` satisfies `Accepted`, `(binaryBackend lookupExport).Supported`,
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`, yet
-`ResidentPanicReport.link` and `compileBinaryArtifact` fail with
-`ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328`.
-Tracked in `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`. -/
-theorem bigSprojCounterexample_gap {Export Abi : Type}
+/-- **Positive Regression (Gap 2b FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
+`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+`.sproj (2^30) 0` whose byte offset `4294967328 ≥ UInt32.size`. -/
+theorem bigSprojCounterexample_rejected {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
-    Accepted bigSprojCounterexampleModule `main ∧
-    (binaryBackend lookupExport).Supported bigSprojCounterexampleModule.program #[`main] ∧
-    NoErasedCachedCalls bigSprojCounterexampleModule.program ∧
-    DirectErasedJumpsProgram bigSprojCounterexampleModule.program ∧
-    NoApplyNameCollision bigSprojCounterexampleModule.program ∧
-    let err : ResidentPanicReport.Error :=
-      .linker (.manifest
-        s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}")
-    (∃ lowered,
-      lowerWithTailCalls bigSprojCounterexampleModule.program = .ok lowered ∧
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare lowered)
-          (#[`main].map binaryName))
-        (BinaryNames.prepare lowered) = .error err) ∧
-    compileBinaryArtifact bigSprojCounterexampleModule.program #[`main] = .error (reprStr err) := by
-  have ⟨hAcc, hWasmSup⟩ := bigSprojCounterexample_accepted
-  have hSupEntries : SupportedEntries bigSprojCounterexampleModule.program #[`main] := by
-    refine ⟨hWasmSup, by simp, ?_⟩
-    intro e he
-    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-    subst he
-    exact ⟨bigSprojCounterexampleDecl, by simp [bigSprojCounterexampleModule, Spec.Module.ofProgram, bigSprojCounterexampleProgram],
-      rfl, _, rfl⟩
-  have hResExt : ∀ d ∈ bigSprojCounterexampleModule.program.decls, ∀ attr,
-      d.value = .extern attr → residentExtern d = true := by
-    intro d hd attr hExt
-    simp only [bigSprojCounterexampleModule, Spec.Module.ofProgram, bigSprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd; cases hExt
-  have hNoPanic : ∀ d ∈ bigSprojCounterexampleModule.program.decls, ∀ attr,
-      d.value = .extern attr → d.name ≠ `panicCore := by
-    intro d hd attr hExt
-    simp only [bigSprojCounterexampleModule, Spec.Module.ofProgram, bigSprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd; cases hExt
-  have hSup : (binaryBackend lookupExport).Supported bigSprojCounterexampleModule.program #[`main] :=
-    ⟨hSupEntries, hResExt⟩
-  have hNoErased : NoErasedCachedCalls bigSprojCounterexampleModule.program := by
-    intro d hd _ _
-    have hCache : cachedDeclarationNames bigSprojCounterexampleProgram = #[] := by decide +kernel
-    change d ∈ cachedDeclarationNames bigSprojCounterexampleProgram at hd
-    rw [hCache] at hd; simp at hd
-  have hDirect : DirectErasedJumpsProgram bigSprojCounterexampleModule.program := by
-    intro d hd
-    simp only [bigSprojCounterexampleModule, Spec.Module.ofProgram, bigSprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd
-    intro locals _
-    simp [DirectErasedJumpsCode]
-    split <;> trivial
-  have hNoApply : NoApplyNameCollision bigSprojCounterexampleModule.program := by
-    intro d hd
-    simp only [bigSprojCounterexampleModule, Spec.Module.ofProgram, bigSprojCounterexampleProgram,
-      List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd; rfl
-  obtain ⟨raw, lowered, installed, routed, hLow, hTail, hInst, hValI, _, hRoute, _, _⟩ :=
-    installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
-  let op : RuntimeOp := .scalarProj (2 ^ 30) 0 .uint8
-  let fn : Function := {
-    name := `main
-    params := #[(⟨`p⟩, .object)]
-    results := #[.uint8]
-    locals := #[(⟨`b⟩, .uint8)]
-    body := [
-      .localGet ⟨`p⟩, .call (.runtime op), .localSet ⟨`b⟩,
-      .localGet ⟨`b⟩, .ret] }
-  let rawC : Fir.Wasm.Module := {
-    imports := #[Fir.Wasm.runtimeImport 0 op]
-    functions := #[fn]
-    exports := #[`main]
-    initializers := #[]
-    runtimeOperations := #[op] }
-  have hLowC : Fir.Wasm.lower bigSprojCounterexampleModule.program = .ok rawC := by
-    change Fir.Wasm.lower bigSprojCounterexampleProgram = .ok rawC
-    rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff]
-    refine ⟨#[fn], #[], ?_, ?_, ?_, ?_, ?_⟩
-    · have hDecl : lowerDeclWithClosureCandidates bigSprojCounterexampleProgram #[] none
-          bigSprojCounterexampleDecl = .ok (some fn) := by
-        exact gcLowerDeclCodeEq
-          (code := .let { fvarId := ⟨`b⟩, binderName := `b, type := LCNF.ImpureType.uint8,
-                          value := .sproj (2 ^ 30) 0 ⟨`p⟩ }
-                    (.return ⟨`b⟩))
-          (params := [(⟨`p⟩, .object)])
-          (collected := [(⟨`b⟩, .uint8)])
-          (refined := [(⟨`b⟩, .uint8)])
-          (resKind := .uint8)
-          rfl rfl
-          (by simp [collectLocals, collectLocalKindInsertions, applyLocalKindInsertions,
-            letValueKind, checkedAbiKind, abiKind, LCNF.ImpureType.uint8,             Bind.bind, Except.bind, pure, Except.pure]; rfl)
-          (by simp [refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
-            applyEffectiveLocalKindUpdates, Bind.bind, Except.bind, pure, Except.pure]; rfl)
-          (by unfold compileCode finishCompileResult
-              rw [compileCodeCore.eq_def]; simp only [Bind.bind, pure]
-              rw [compileCodeCore.eq_def]; rfl)
-          rfl
-      have hCache : cachedDeclarationNames bigSprojCounterexampleProgram = #[] := by decide +kernel
-      dsimp only [Option.map]
-      rw [hCache]
-      change Array.filterMapM _ ([bigSprojCounterexampleDecl].toArray) = _
-      rw [List.filterMapM_toArray]
-      simp [hDecl, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-    · change Array.filterMapM _ ([bigSprojCounterexampleDecl].toArray) = _
-      rw [List.filterMapM_toArray]
-      simp [Fir.Wasm.externalDeclarationRow, bigSprojCounterexampleDecl, pure, Except.pure,
-        Bind.bind, Except.bind, Functor.map, Except.map]
-    · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, op, Instruction.applyCountCode, Instruction.applyCount] at hf
-    · intro o ho
-      have hApp : Fir.Wasm.applyFunctions bigSprojCounterexampleProgram
-          (none.getD bigSprojCounterexampleProgram.decls) #[fn] = #[] := by
-        apply Fir.Wasm.applyFunctions_eq_empty
-        intro g hg
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-        subst hg; rfl
-      dsimp only [Option.map] at ho
-      rw [hApp] at ho
-      have hOps : collectRuntimeOps (#[fn] ++ #[]) = #[op] := by
-        simp [fn, op, collectRuntimeOps, collectRuntimeOpsFrom,
-          collectRuntimeOpsFrom.collectInstruction]
-      rw [hOps] at ho
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at ho
-      subst ho; rfl
-    · have hCache : cachedDeclarationNames bigSprojCounterexampleProgram = #[] := by decide +kernel
-      have hApp : Fir.Wasm.applyFunctions bigSprojCounterexampleProgram
-          bigSprojCounterexampleProgram.decls #[fn] = #[] := by
-        apply Fir.Wasm.applyFunctions_eq_empty
-        intro g hg
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-        subst hg; rfl
-      have hOps : collectRuntimeOps #[fn] = #[op] := by
-        simp [fn, op, collectRuntimeOps, collectRuntimeOpsFrom,
-          collectRuntimeOpsFrom.collectInstruction]
-      dsimp only [Option.map, Option.getD]
-      simp only [Fir.Wasm.loweredModule, hCache, hApp, Array.append_empty, hOps, rawC]
-      simp [fn, op, collectClosureDispatch, collectClosureDescriptors, Fir.Wasm.runtimeImport]
-      exact ⟨rfl, rfl⟩
-  have hRawEq : raw = rawC := Except.ok.inj (hLow.symm.trans hLowC)
-  subst hRawEq
-  have hTailEq : lowered = rawC := by
-    unfold lowerWithTailCalls at hTail
-    rw [hLowC] at hTail
-    simp only [Except.mapError, Bind.bind, Except.bind] at hTail
-    unfold TailCall.eliminateDirectSelfCalls at hTail
-    cases hV1 : Fir.Wasm.validateModule rawC with
-    | error _ => simp [hV1, Bind.bind, Except.bind] at hTail
-    | ok _ =>
-        simp only [hV1, ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure] at hTail
-        have hStep : (TailCall.rewriteFunction fn).1 = fn := by
-          apply tailCall_rewriteFunction_eq_of_no_self
-          intro i hi; simp [fn] at hi
-          rcases hi with rfl | rfl | rfl | rfl | rfl <;> simp [NoDirectSelfCall]
-        have hFold : (rawC.functions.foldl (fun (acc : Array Function × Nat) (function : Function) =>
-            let (rewritten, rewrittenCount) := TailCall.rewriteFunction function
-            (acc.1.push rewritten, acc.2 + rewrittenCount))
-            (#[], 0)).1 = rawC.functions := by
-          rw [TailCall.rewriteFold]; simp [rawC, hStep]
-        rw [hFold] at hTail
-        have hModEq : ({ rawC with functions := rawC.functions } : Fir.Wasm.Module) = rawC := rfl
-        rw [hModEq, hV1] at hTail
-        exact (Except.ok.inj hTail).symm
-  subst hTailEq
-  have hPrepEq : BinaryNames.prepare rawC = rawC := by
-    unfold BinaryNames.prepare
-    have hTbl : (bnTable rawC).isEmpty = true := by
-      unfold bnTable bnRegister; simp [rawC, fn, main_binaryPlain]
-    simp [hTbl]
-  rw [hPrepEq] at hInst
-  let installedC : Fir.Wasm.Module := {
-    rawC with
-    functions := rawC.functions ++
-      #[ResidentPanicReport.appendFunction floorReportDescriptor,
-        ResidentPanicReport.resetFunction floorReportDescriptor]
-    exports := rawC.exports.push ResidentPanicReport.resetName
-    memory := some ResidentRuntime.residentMemory }
-  have hInstEq : installed = installedC := by
-    unfold ResidentPanicReport.installFunctions rprValidateInput rprValidateOutput at hInst
-    cases hV : Fir.Wasm.validateModule rawC with
-    | error _ => simp [hV, Except.mapError, Bind.bind, Except.bind] at hInst
-    | ok _ =>
-        have hNoP : rprInstallPanic rawC = .ok rawC := by
-          unfold rprInstallPanic; simp [rawC, Fir.Wasm.runtimeImport, Import.declaration?, pure, Except.pure]
-        have hMemAll : rawC.memory.all (· == ResidentRuntime.residentMemory) = true := rfl
-        have hSegs : rawC.dataSegments = #[] := rfl
-        simp only [hV, hMemAll, hSegs, place_floorReportBytes_empty, hNoP, Except.mapError,
-          Bind.bind, Except.bind, pure, Except.pure, ↓reduceIte] at hInst
-        rw [forIn_list_except_ok (h := by
-          intro nm hnm
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
-          rcases hnm with rfl | rfl | rfl <;>
-            simp [rawC, fn, Fir.Wasm.runtimeImport, Import.declaration?,
-              ResidentPanicReport.appendName, ResidentPanicReport.appendBoundsName,
-              ResidentPanicReport.resetName])] at hInst
-        simp only [] at hInst
-        change (Except.map (fun _ => installedC)
-          (Except.mapError ResidentPanicReport.Error.invalidOutput (Fir.Wasm.validateModule installedC)) >>=
-          fun result => pure (result, floorReportDescriptor)) =
-          .ok (installed, floorReportDescriptor) at hInst
-        cases hVO : Fir.Wasm.validateModule installedC with
-        | error _ => simp [hVO, Except.map, Except.mapError, Bind.bind, Except.bind] at hInst
-        | ok _ =>
-            simp only [hVO, Except.map, Except.mapError, Bind.bind, Except.bind, pure, Except.pure,
-              Except.ok.injEq, Prod.mk.injEq] at hInst
-            exact hInst.1.symm
-  subst hInstEq
-  let err : ResidentPanicReport.Error :=
-    .linker (.manifest
-      s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}")
-  have hLinkErr : ResidentPanicReport.link { capacity := floorReportBytes }
-      (ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName)) rawC =
-      .error err := by
-    unfold ResidentPanicReport.link
-    simp only [hInst, Bind.bind, Except.bind, Except.mapError]
-    have hPolEq :
-        { ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName) with
-          publicExports :=
-            (ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName)).publicExports.map
-              (·.push ResidentPanicReport.resetName) } =
-        closedReportPolicy rawC #[`main] := rfl
-    rw [hPolEq]
-    have hRL : ResidentLinker.linkModule (closedReportPolicy rawC #[`main]) installedC =
-        .error (.manifest
-          s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}") := by
-      unfold ResidentLinker.linkModule
-      have hVP := validatePolicy_closedApplicationAvailable_ok rawC (entries := #[`main]) (by simp)
-      have hRouteC : CachedExport.route installedC
-          ((#[`main].map binaryName ++ ResidentLinker.allocatorExports).push
-            ResidentPanicReport.resetName) = .ok installedC :=
-        route_empty_initializers rfl
-      have hStepsEq : (closedReportPolicy rawC #[`main]).steps =
-          ResidentLinker.availableCommonSteps rawC ++ ResidentLinker.closedApplicationFamilySteps := rfl
-      have hStepsList : (ResidentLinker.availableCommonSteps rawC ++
-          ResidentLinker.closedApplicationFamilySteps).toList =
-          [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-           .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-           .setters, .increments, .releases, .tagSetters, .cacheSets,
-           .scalarBoxesAvailable, .numericAvailable, .bigNumeric, .natArithmeticAvailable,
-           .fixedWidthAvailable, .floatAvailable, .arraysTrustedAvailable,
-           .byteArraysTrustedAvailable, .natModAvailable, .natShiftAvailable,
-           .platformAvailable, .usizeAvailable, .stringOperationsAvailable,
-           .hashAvailable, .nameAvailable, .stringLiterals, .fallbacksAvailable,
-           .directSelfTailCallsAvailable] := by
-        simp [ResidentLinker.availableCommonSteps, ResidentLinker.commonSteps,
-          ResidentLinker.closedApplicationFamilySteps, rawC, op]
-      have hRew : rlAvailableCallSiteRewrites (closedReportPolicy rawC #[`main]).steps installedC = #[] := by
-        unfold rlAvailableCallSiteRewrites
-        have hExt : installedC.imports.filterMap (·.declaration?) = #[] := by
-          simp [installedC, rawC, Fir.Wasm.runtimeImport, Import.declaration?]
-        rw [hExt]
-        rw [Array.filter_eq_empty_iff]
-        intro rw_ hrw
-        cases hT : rw_.target with
-        | declaration _ => simp
-        | runtime ro =>
-            obtain ⟨s, hs, hr⟩ := Array.mem_flatMap.mp hrw
-            have hAll := Array.all_eq_true'.mp (callSiteRewritesForStep_runtime_getTag s) rw_ hr
-            rw [hT] at hAll
-            have hRo : ro = .getTag := beq_iff_eq.mp hAll
-            subst hRo
-            simp [installedC, rawC, op]
-      have hValRew : ResidentCallSite.validateRewrites #[] installedC = .ok () := rfl
-      have hRefine : installedC.functions.map (ResidentCallSite.refineFunctionLocals #[]) =
-          installedC.functions := by
-        apply Array.ext'; rw [Array.toList_map]
-        exact list_map_eq_self_of_forall _ _ (fun f _ => refineFunctionLocals_empty f)
-      have hSpec : ResidentRelease.specializeCheckedDecrements installedC = installedC := by
-        unfold ResidentRelease.specializeCheckedDecrements
-        have hFns : installedC.functions.map ResidentRelease.specializeCheckedDecrementFunction =
-            installedC.functions := by
-          apply Array.ext'; rw [Array.toList_map]
-          apply list_map_eq_self_of_forall; intro f hf
-          unfold ResidentRelease.specializeCheckedDecrementFunction
-          have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
-            apply specializeCheckedDecrementInstructions_no_dec
-            simp only [installedC, rawC, Array.toList_append, List.mem_append, List.mem_cons,
-              List.not_mem_nil, or_false] at hf
-            rcases hf with rfl | rfl | rfl
-            · intro i hi; simp [fn] at hi
-              rcases hi with rfl | rfl | rfl | rfl | rfl <;> simp [NoCheckedDecInstr, op]
-            · exact appendFunction_no_checked_dec
-            · exact resetFunction_no_checked_dec
-          rw [hBody]
-        have hOps : collectRuntimeOps installedC.functions = #[op] := by
-          rw [collectRuntimeOps_append_no_ops rawC.functions _ (by
-            intro f hf
-            simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-            rcases hf with rfl | rfl
-            · exact appendFunction_no_runtime_ops
-            · exact resetFunction_no_runtime_ops)]
-          simp [rawC, fn, collectRuntimeOps, collectRuntimeOpsFrom,
-            collectRuntimeOpsFrom.collectInstruction]
-        simp only [hFns, hOps]
-        rfl
-      have hSTC : rlSourceTailCalls (closedReportPolicy rawC #[`main]).steps installedC =
-          .ok installedC := by
-        rw [sourceTailCalls_closedApplicationAvailable_ok]
-        have hNoTC : installedC.functions.map (fun f => (TailCall.rewriteFunction f).1) =
-            installedC.functions := by
-          apply Array.ext'; rw [Array.toList_map]
-          apply list_map_eq_self_of_forall; intro f hf
-          apply tailCall_rewriteFunction_eq_of_no_self
-          simp only [installedC, rawC, Array.toList_append, List.mem_append, List.mem_cons,
-            List.not_mem_nil, or_false] at hf
-          rcases hf with rfl | rfl | rfl
-          · intro i hi; simp [fn] at hi
-            rcases hi with rfl | rfl | rfl | rfl | rfl <;> simp [NoDirectSelfCall]
-          · exact appendFunction_no_self_call
-          · exact resetFunction_no_self_call
-        rw [hNoTC]
-      have hPlan : rlApplyStepsPlanned installedC.functions.size
-          (closedReportPolicy rawC #[`main]).steps.toList #[] installedC =
-          .error (.manifest
-            s!"failed to internalize resident read projections: {repr (ResidentRuntime.LinkError.projectionOffsetOverflow 4294967328)}") := by
-        rw [hStepsEq, hStepsList]
-        simp only [rlApplyStepsPlanned, rlIsTailCallStep, rlRequiresMaterializedBodies,
-          Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind]
-        have hP := applySteps_readProjections_overflow op fn rfl
-          (by intro h; dsimp only [op] at h; cases h)
-          (by intro h; dsimp only [op] at h; cases h)
-          (by
-            have hOffEq : Concrete.headerBytes + Concrete.objectSlotBytes * (2 ^ 30) + 0 = 4294967328 := by decide
-            have hNotLt : ¬ (4294967328 < UInt32.size) := by decide
-            unfold rrReadProjectionFunction rrScalarProjectionFunction rrCheckedProjectionOffset
-            dsimp only [op]
-            cases hRN : ResidentRuntime.readProjectionName? (.scalarProj (2 ^ 30) 0 .uint8) with
-            | none => unfold ResidentRuntime.readProjectionName? at hRN; cases hRN
-            | some rn =>
-                dsimp only
-                rw [hOffEq]
-                simp only [hNotLt, ↓reduceIte, Bind.bind, Except.bind, throw, throwThe,
-                  MonadExceptOf.throw])
-          (by unfold ResidentRuntime.readProjectionName?; rfl)
-        change (rlApplyPersistentPlan
-          #[.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-            .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-            .setters, .increments, .releases, .tagSetters] installedC >>= _) = _
-        rw [hP]
-        rfl
-      rw [hVP]
-      simp only [Bind.bind, Except.bind, pure, Except.pure, hValI]
-      have hPub : (closedReportPolicy rawC #[`main]).publicExports =
-          some ((#[`main].map binaryName ++ ResidentLinker.allocatorExports).push
-            ResidentPanicReport.resetName) := rfl
-      rw [hPub]
-      dsimp only
-      rw [hRouteC]
-      simp only [Except.mapError]
-      rw [hRew, hValRew]
-      simp only [hRefine]
-      have hRelIn : (closedReportPolicy rawC #[`main]).steps.contains .releases = true := by
-        rw [hStepsEq, ← Array.contains_toList, hStepsList]; decide +kernel
-      rw [hRelIn]
-      simp only [↓reduceIte]
-      have hModEq : ({ installedC with functions := installedC.functions } : Fir.Wasm.Module) =
-          installedC := rfl
-      rw [hModEq, hSpec, hSTC]
-      simp only [hValI]
-      have hValEach : (closedReportPolicy rawC #[`main]).validateEachStep = false := rfl
-      rw [hValEach]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hPlan]
-    rw [hRL]
-  have hLinkPrep :
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare rawC)
-          (#[`main].map binaryName))
-        (BinaryNames.prepare rawC) = .error err := by
-    rw [hPrepEq]; exact hLinkErr
-  exact ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, ⟨rawC, hTail, hLinkPrep⟩,
-    compileBinaryArtifact_error_of_link_error hTail hLinkPrep⟩
+    ¬ WasmSupported bigSprojCounterexampleProgram ∧
+    ¬ (binaryBackend lookupExport).Supported bigSprojCounterexampleModule.program #[`main] := by
+  have hNotSup : ¬ WasmSupported bigSprojCounterexampleProgram := by
+    intro hSup
+    have hDecl : supportedDecl bigSprojCounterexampleProgram bigSprojCounterexampleDecl = true := by
+      unfold WasmSupported supportedProgram at hSup
+      simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
+      exact hSup.1.1 bigSprojCounterexampleDecl (by simp [bigSprojCounterexampleProgram])
+    cases hHyg : ImpureHygiene.declHygienic bigSprojCounterexampleDecl with
+    | false => simp [supportedDecl, hHyg] at hDecl
+    | true =>
+        have hF : supportedDecl bigSprojCounterexampleProgram bigSprojCounterexampleDecl = false := by
+          simp only [supportedDecl, hHyg]
+          decide +kernel
+        rw [hF] at hDecl; cases hDecl
+  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
+
+/-- **Positive Regression (Gap 2c FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
+`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+`.oset _ (2^30)` whose byte offset `4294967328 ≥ UInt32.size`. -/
+theorem bigOsetCounterexample_rejected {Export Abi : Type}
+    (lookupExport : ByteArray → Name → Option (Export × Abi)) :
+    ¬ WasmSupported bigOsetCounterexampleProgram ∧
+    ¬ (binaryBackend lookupExport).Supported bigOsetCounterexampleModule.program #[`main] := by
+  have hNotSup : ¬ WasmSupported bigOsetCounterexampleProgram := by
+    intro hSup
+    have hDecl : supportedDecl bigOsetCounterexampleProgram bigOsetCounterexampleDecl = true := by
+      unfold WasmSupported supportedProgram at hSup
+      simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
+      exact hSup.1.1 bigOsetCounterexampleDecl (by simp [bigOsetCounterexampleProgram])
+    cases hHyg : ImpureHygiene.declHygienic bigOsetCounterexampleDecl with
+    | false => simp [supportedDecl, hHyg] at hDecl
+    | true =>
+        have hF : supportedDecl bigOsetCounterexampleProgram bigOsetCounterexampleDecl = false := by
+          simp only [supportedDecl, hHyg]
+          decide +kernel
+        rw [hF] at hDecl; cases hDecl
+  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
+
+/-- **Positive Regression (Gap 2d FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):**
+`WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`) rejects
+`.sset _ (2^30) 0` whose byte offset `4294967328 ≥ UInt32.size`. -/
+theorem bigSsetCounterexample_rejected {Export Abi : Type}
+    (lookupExport : ByteArray → Name → Option (Export × Abi)) :
+    ¬ WasmSupported bigSsetCounterexampleProgram ∧
+    ¬ (binaryBackend lookupExport).Supported bigSsetCounterexampleModule.program #[`main] := by
+  have hNotSup : ¬ WasmSupported bigSsetCounterexampleProgram := by
+    intro hSup
+    have hDecl : supportedDecl bigSsetCounterexampleProgram bigSsetCounterexampleDecl = true := by
+      unfold WasmSupported supportedProgram at hSup
+      simp only [Bool.and_eq_true, Array.all_eq_true'] at hSup
+      exact hSup.1.1 bigSsetCounterexampleDecl (by simp [bigSsetCounterexampleProgram])
+    cases hHyg : ImpureHygiene.declHygienic bigSsetCounterexampleDecl with
+    | false => simp [supportedDecl, hHyg] at hDecl
+    | true =>
+        have hF : supportedDecl bigSsetCounterexampleProgram bigSsetCounterexampleDecl = false := by
+          simp only [supportedDecl, hHyg]
+          decide +kernel
+        rw [hF] at hDecl; cases hDecl
+  exact ⟨hNotSup, fun h => hNotSup h.1.1⟩
 
 /-! ## Part 3: General Dead-Code Pruning & Panic-Report Finalization Coverage -/
 

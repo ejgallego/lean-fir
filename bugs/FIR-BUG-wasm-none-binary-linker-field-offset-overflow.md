@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-linker-field-offset-overflow
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9a5c665ceb32a1d211b7a6f69726d1b3632162b7
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Compiler/LinkCoverage.lean
-regression: none
+regression: Fir/Compiler/LinkCoverage.lean
 ---
 
 # Summary
@@ -89,4 +89,17 @@ none
 
 ## Resolution and regression
 
-Open; formal counterexamples proved in `Fir/Compiler/LinkCoverage.lean`.
+Fixed in `Fir/Wasm/WellFormed.lean`: added `objectFieldOffsetFitsU32`
+(`Concrete.headerBytes + Concrete.objectSlotBytes * index < UInt32.size`) on
+`.oproj` and `.oset`, and `scalarFieldOffsetFitsU32`
+(`Concrete.headerBytes + Concrete.objectSlotBytes * width + byteOffset < UInt32.size`,
+which also bounds `width < UInt32.size` and `byteOffset + bytes < UInt32.size` for
+every scalar width `bytes ≤ 8 ≤ Concrete.headerBytes = 32`) on `.sproj` and `.sset`.
+
+Regression proofs in `Fir/Compiler/LinkCoverage.lean`:
+- `bigOprojCounterexample_rejected`
+- `bigSprojCounterexample_rejected`
+- `bigOsetCounterexample_rejected`
+- `bigSsetCounterexample_rejected`
+prove that `WasmSupported` (and therefore `(binaryBackend lookupExport).Supported`)
+now rejects all four overflowing field operations.

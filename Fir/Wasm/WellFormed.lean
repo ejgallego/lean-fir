@@ -164,6 +164,18 @@ def supportedClosureCall (program : Fir.LeanIR.ImpureProgram)
         | none => false
   | _, _ => false
 
+/-- Byte offset of an object field fits in wasm32 `u32` (matching
+`ResidentRuntime.checkedProjectionOffset` and `ResidentMutation.checkedOffset`). -/
+def objectFieldOffsetFitsU32 (index : Nat) : Bool :=
+  decide (Concrete.headerBytes + Concrete.objectSlotBytes * index < UInt32.size)
+
+/-- Byte offset of a scalar field fits in wasm32 `u32` (matching
+`ResidentRuntime.checkedProjectionOffset` and `ResidentMutation.checkedOffset`,
+which also bounds `width < UInt32.size` and `byteOffset + bytes < UInt32.size`
+for every scalar width `bytes ≤ 8 ≤ Concrete.headerBytes`). -/
+def scalarFieldOffsetFitsU32 (width byteOffset : Nat) : Bool :=
+  decide (Concrete.headerBytes + Concrete.objectSlotBytes * width + byteOffset < UInt32.size)
+
 def supportedLetDeclKind? (program : Fir.LeanIR.ImpureProgram)
     (locals : LocalKinds) (decl : LCNF.LetDecl .impure) :
     Option AbiKind := do
@@ -181,9 +193,10 @@ def supportedLetDeclKind? (program : Fir.LeanIR.ImpureProgram)
         some declared
       else
         none
-  | .oproj _ objectId =>
+  | .oproj index objectId =>
       let objectKind ← findLocalKind? locals objectId
-      if (objectKind == .object || objectKind == .tobject) && declared.isObjectField then
+      if objectFieldOffsetFitsU32 index &&
+          (objectKind == .object || objectKind == .tobject) && declared.isObjectField then
         some declared
       else
         none
@@ -193,9 +206,10 @@ def supportedLetDeclKind? (program : Fir.LeanIR.ImpureProgram)
         some declared
       else
         none
-  | .sproj _ _ objectId =>
+  | .sproj width byteOffset objectId =>
       let objectKind ← findLocalKind? locals objectId
-      if (objectKind == .object || objectKind == .tobject) &&
+      if scalarFieldOffsetFitsU32 width byteOffset &&
+          (objectKind == .object || objectKind == .tobject) &&
           supportedScalarProjectionKind declared then
         some declared
       else
@@ -423,21 +437,22 @@ def supportedCodeWithJoins (program : Fir.LeanIR.ImpureProgram)
       | _, _ => false
   | .unreach type =>
       abiTypeKnown type && resultKindCompatible (abiValueKind? type) expectedResult
-  | .oset objectId _ arg continuation =>
+  | .oset objectId index arg continuation =>
       match findLocalKind? locals objectId, supportedArgKind? locals arg with
       | some .object, some fieldKind =>
-          fieldKind.isObjectField &&
+          objectFieldOffsetFitsU32 index && fieldKind.isObjectField &&
             supportedCodeWithJoins program joins locals expectedResult facts sharing continuation
       | _, _ => false
   | .uset objectId _ fieldId continuation =>
       findLocalKind? locals objectId == some .object &&
         findLocalKind? locals fieldId == some .usize &&
         supportedCodeWithJoins program joins locals expectedResult facts sharing continuation
-  | .sset objectId _ _ fieldId type continuation =>
+  | .sset objectId width byteOffset fieldId type continuation =>
       match findLocalKind? locals objectId, findLocalKind? locals fieldId,
           abiValueKind? type with
       | some .object, some fieldKind, some annotationKind =>
-          fieldKind == annotationKind && supportedScalarProjectionKind fieldKind &&
+          scalarFieldOffsetFitsU32 width byteOffset &&
+            fieldKind == annotationKind && supportedScalarProjectionKind fieldKind &&
             supportedCodeWithJoins program joins locals expectedResult facts sharing continuation
       | _, _, _ => false
   | .setTag objectId tag continuation =>

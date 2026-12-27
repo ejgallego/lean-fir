@@ -4313,7 +4313,7 @@ theorem compileCode_ok_of_supported
               · rw [List.cons_append, List.cons_append]
                 refine ⟨trivial, ?_⟩
                 rw [instrsOps_append, instrsOps_append]
-                exact ⟨⟨hArgOps, ⟨⟨hSup.1, rfl⟩, trivial⟩⟩, hRestOps⟩
+                exact ⟨⟨hArgOps, ⟨⟨hSup.1.2, rfl⟩, trivial⟩⟩, hRestOps⟩
               · rw [List.cons_append, List.cons_append, collectLabels_cons, collectLabels_append,
                     collectLabels_append, hArgLab]
                 simpa [collectLabels_cons, collectLabelsInstruction, collectLabels_nil] using hRestLabUniq
@@ -8575,7 +8575,7 @@ private theorem checkInstructions_compileLetValue_ok
               split at hSup
               · next hCond =>
                   have hObjLike : objK.isObjectLike = true := by
-                    have h1 := (Bool.and_eq_true _ _ |>.mp hCond).1
+                    have h1 := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hCond).1).2
                     cases objK <;> simp_all [AbiKind.isObjectLike]
                   have hObjG := hAgree fvarId objK hFL
                   have hObjC := hEnv.localAgree fvarId objK hObjG
@@ -8649,7 +8649,7 @@ private theorem checkInstructions_compileLetValue_ok
               split at hSup
               · next hCond =>
                   have hObjLike : objK.isObjectLike = true := by
-                    have h1 := (Bool.and_eq_true _ _ |>.mp hCond).1
+                    have h1 := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hCond).1).2
                     cases objK <;> simp_all [AbiKind.isObjectLike]
                   have hObjG := hAgree fvarId objK hFL
                   have hObjC := hEnv.localAgree fvarId objK hObjG
