@@ -20,12 +20,9 @@ This module audits and proves the resident-linking stage of
 `ResidentPanicReport.installFunctions` / `installBounds` / `reserveRange`)
 purely within `Fir/` (zero `FirTalos` imports):
 
-1. **Part 1 — Formal Counterexamples & Regressions for `Covers (binaryBackend)`:**
-   Proves minimal `Accepted ∧ binaryBackend.Supported` counterexamples
-   (satisfying `NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and
-   `NoApplyNameCollision`) where `ResidentPanicReport.link` and
-   `compileBinaryArtifact` fail closed, plus positive regression theorems for
-   fixed gaps:
+1. **Part 1 — Regression cases for `Covers (binaryBackend)`:**
+   Checks source admission, helper generation and name separation for the
+   programs that exposed the four original gaps.
    - `probeNameCounterexample_fixed` (FIXED regression for
      `bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):
      `Symbol.binaryPlain` now escapes `"_fir_"` names, so
@@ -40,10 +37,9 @@ purely within `Fir/` (zero `FirTalos` imports):
      `bugs/FIR-BUG-wasm-none-binary-linker-callsite-reserved-local.md`):
      `BinaryNames.prepare` now escapes `_fir_` and `inline` local `FVarId`s so
      `ResidentCallSite.reserveLocals` never fails with `Error.reservedLocal`;
-   - `uprojCounterexample_gap` & `usetCounterexample_gap`
-     (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`):
-     `RuntimeOp.usizeProj` and `RuntimeOp.usizeSet` have no linking step in
-     `closedApplicationAvailablePolicy`.
+   - `constructorField_helpers` proves the selector, name and ABI obligations
+     for all six constructor field operations. The two USize examples check
+     the full compiler including import closure and encoding.
 2. **Part 2 — General Link-Boundary & Pre-Step Coverage:**
    Proves `place_floorReportBytes_empty`, `validatePolicy_closedApplicationAvailable_ok`,
    `sourceTailCalls_closedApplicationAvailable_ok`, `linkModule_postconditions_of_ok`,
@@ -267,6 +263,19 @@ open_priv Fir.Wasm.Emit.ResidentConstructor Fir.Wasm.Emit.ResidentConstructor.in
 open_priv Fir.Wasm.Emit.ResidentLinker Fir.Wasm.Emit.ResidentLinker.rewriteInstructionsBatch as rlRewriteInstrsBatch
 open_priv Fir.Wasm.Emit.ResidentLinker Fir.Wasm.Emit.ResidentLinker.rewriteInstructionBatch as rlRewriteInstrBatch
 open_priv Fir.Wasm.Lower Fir.Wasm.fvarUsesOnlyAtErasedParametersAux as lwFvarUsesOnlyAux
+
+open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.wordProjection as rrWordProjection
+open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.readProjectionFunction as rrReadProjectionFunction
+open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.objectProjectionFunction as rrObjectProjectionFunction
+open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.usizeProjectionFunction as rrUsizeProjectionFunction
+open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.scalarProjectionFunction as rrScalarProjectionFunction
+open_priv Fir.Wasm.Emit.ResidentRuntime Fir.Wasm.Emit.ResidentRuntime.checkedProjectionOffset as rrCheckedProjectionOffset
+open_priv Fir.Wasm.Emit.ResidentMutation Fir.Wasm.Emit.ResidentMutation.objectSetFunction as rmObjectSetFunction
+open_priv Fir.Wasm.Emit.ResidentMutation Fir.Wasm.Emit.ResidentMutation.usizeSetFunction as rmUsizeSetFunction
+open_priv Fir.Wasm.Emit.ResidentMutation Fir.Wasm.Emit.ResidentMutation.scalarSetFunction as rmScalarSetFunction
+open_priv Fir.Wasm.Emit.ResidentMutation Fir.Wasm.Emit.ResidentMutation.checkedOffset as rmCheckedOffset
+open_priv Fir.Wasm.Emit.ResidentMutation Fir.Wasm.Emit.ResidentMutation.scalarBytes as rmScalarBytes
+open_priv Fir.Wasm.Emit.ResidentMutation Fir.Wasm.Emit.ResidentMutation.scalarStore as rmScalarStore
 
 end Internal
 
@@ -5273,7 +5282,7 @@ theorem pruneToExports_ok_of_closed_noInit
 for any external-import-free, initializer-free module whose declarations are unique and closed,
 `ResidentDeadCode.pruneToExports m exports false` succeeds and retains only functions in a
 call-closed superset `S` of `exports`, recomputing `runtimeOperations` and `imports` from the
-retained functions. Used by `uprojCounterexample_gap` and `usetCounterexample_gap`. -/
+retained functions. -/
 private theorem pruneToExports_false_ok_of_runtime_only
     {m : Fir.Wasm.Module} {exports : Array Name} (S : Name → Prop)
     (_hNoExt : m.imports.filter (·.operation?.isNone) = #[])
@@ -7732,8 +7741,7 @@ private theorem binaryName_not_in_residentInstalledHelperNames (n : Name) :
       | str _ _ => rw [hBN] at hFir; cases hFir
       | num _ _ => rw [hBN] at hFir; cases hFir
 
-/-- Operations that are untouched by every step of `closedApplicationAvailablePolicy`
-(e.g. `#[]`, `RuntimeOp.usizeProj`, `RuntimeOp.usizeSet`). -/
+/-- Operations that are untouched by every step of `closedApplicationAvailablePolicy`. -/
 private def UnhandledOp (op : RuntimeOp) : Prop :=
   op ≠ .getTag ∧ op ≠ .isShared ∧
   ResidentRuntime.supportsReadProjection op = false ∧
@@ -9486,7 +9494,7 @@ private theorem plan1_tail6_unhandled_ops (mA : Fir.Wasm.Module) (ops : Array Ru
 
 /-- **Plan 1 Full 12-Step Fold (`getObjTagNatAvailable`..`tagSetters`) on Unhandled Ops:**
 Composes `plan1_head5_unhandled_ops`, `.constructors` (no-op), and `plan1_tail6_unhandled_ops`.
-Reused both by `plan1_persistent_unhandled_ops` and by `reservedLocalCounterexample_gap` (after `.getTag`). -/
+Reused both by `plan1_persistent_unhandled_ops` and by `reservedLocalCounterexample_fixed` (after `.getTag`). -/
 private theorem plan1_fold12_unhandled_ops (m0 : Fir.Wasm.Module) (ops : Array RuntimeOp)
     (hImp : m0.imports = ops.mapIdx Fir.Wasm.runtimeImport)
     (hOps : m0.runtimeOperations = ops)
@@ -12074,16 +12082,77 @@ theorem probeNameCounterexample_fixed {Export Abi : Type}
   · exact Or.inl ⟨art, hArt, hValA, (hExpA _ (by simp)).1⟩
   · exact Or.inr hLarge
 
-/-! ## Part 5: Formal Counterexamples for Remaining Binary Linker Coverage Gaps
+/-! ## Part 5. Constructor field coverage and reserved-local regressions -/
 
-Proves the three remaining gaps discovered by auditing `ResidentLinker.linkModule` and
-`ResidentPanicReport.link`:
-- **Part 5A (Gap 1a):** `uprojCounterexample_gap` + `binaryBackend_not_covers_current`
-  (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`)
-- **Part 5B (Gap 1b):** `usetCounterexample_gap`
-  (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`)
-- **Part 5C (Gap 3):** `reservedLocalCounterexample_gap`
-  (`bugs/FIR-BUG-wasm-none-binary-linker-callsite-reserved-local.md`) -/
+/-- Selection and helper generation for both operations at every coordinate
+admitted by the Wasm source fragment. The actual generated name is the one
+used in the binding and both signatures agree with the lowered calls. -/
+theorem constructorField_helpers (field : ConstructorField) (ordinal : Nat)
+    (supported : match field with
+      | .object index kind => objectFieldOffsetFitsU32 index && kind.isObjectField
+      | .usize index => objectFieldOffsetFitsU32 index
+      | .scalar width off kind =>
+          scalarFieldOffsetFitsU32 width off && supportedScalarProjectionKind kind) :
+    ResidentRuntime.supportsReadProjection field.read = true ∧
+    ResidentMutation.isSetter field.write = true ∧
+    ∃ r w : Fir.Wasm.Function,
+      rrReadProjectionFunction field.read = .ok r ∧
+      ResidentRuntime.readProjectionName? field.read = some r.name ∧
+      r.signature = field.read.signature ∧
+      ResidentMutation.setterFunction ordinal field.write = .ok w ∧
+      w.name = ResidentMutation.setterName ordinal ∧
+      w.signature = field.write.signature := by
+  cases field with
+  | usize i =>
+    have bound : ConstructorField.slotOffset i < UInt32.size := of_decide_eq_true supported
+    have small : i < UInt32.size := by
+      unfold ConstructorField.slotOffset at bound
+      simp only [Concrete.objectSlotBytes_eq] at bound
+      omega
+    refine ⟨rfl, rfl, ?_⟩
+    simp only [ConstructorField.read, ConstructorField.write, rrReadProjectionFunction,
+      ResidentMutation.setterFunction, RuntimeOp.abiWellFormed, RuntimeOp.constructorAccess,
+      rrUsizeProjectionFunction, rmUsizeSetFunction, rrCheckedProjectionOffset, rmCheckedOffset,
+      bound, small, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+    refine ⟨_, _, rfl, rfl, ?_, rfl, rfl, ?_⟩
+    all_goals simp [Function.signature, RuntimeOp.signature, rrWordProjection]
+  | object i k =>
+    change (objectFieldOffsetFitsU32 i && k.isObjectField) = true at supported
+    obtain ⟨fits, accepted⟩ := Bool.and_eq_true _ _ |>.mp supported
+    have bound : ConstructorField.slotOffset i < UInt32.size := of_decide_eq_true fits
+    have small : i < UInt32.size := by
+      unfold ConstructorField.slotOffset at bound
+      simp only [Concrete.objectSlotBytes_eq] at bound
+      omega
+    cases k <;> try contradiction
+    all_goals
+      refine ⟨rfl, rfl, ?_⟩
+      simp only [ConstructorField.read, ConstructorField.write, rrReadProjectionFunction,
+        ResidentMutation.setterFunction, RuntimeOp.abiWellFormed, RuntimeOp.constructorAccess,
+        rrObjectProjectionFunction, rmObjectSetFunction, rrCheckedProjectionOffset, rmCheckedOffset,
+        bound, small, accepted, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+      refine ⟨_, _, rfl, rfl, ?_, rfl, rfl, ?_⟩
+      all_goals simp [Function.signature, RuntimeOp.signature, rrWordProjection]
+  | scalar width off k =>
+    change (scalarFieldOffsetFitsU32 width off && supportedScalarProjectionKind k) = true at supported
+    obtain ⟨fits, accepted⟩ := Bool.and_eq_true _ _ |>.mp supported
+    have bound : ConstructorField.scalarOffset width off < UInt32.size := of_decide_eq_true fits
+    have small : width < UInt32.size ∧ off + 1 < UInt32.size ∧ off + 2 < UInt32.size ∧
+        off + 4 < UInt32.size ∧ off + 8 < UInt32.size := by
+      unfold ConstructorField.scalarOffset ConstructorField.slotOffset at bound
+      simp only [Concrete.objectSlotBytes_eq, Concrete.headerBytes] at bound
+      omega
+    obtain ⟨w, a, b, c, d⟩ := small
+    cases k <;> try contradiction
+    all_goals
+      refine ⟨rfl, rfl, ?_⟩
+      simp only [ConstructorField.read, ConstructorField.write, rrReadProjectionFunction,
+        ResidentMutation.setterFunction, RuntimeOp.abiWellFormed, RuntimeOp.constructorAccess,
+        rrScalarProjectionFunction, rmScalarSetFunction, rrCheckedProjectionOffset, rmCheckedOffset,
+        rmScalarBytes, rmScalarStore, bound, w, a, b, c, d, AbiKind.isScalar, ↓reduceIte,
+        bind, Except.bind, pure, Except.pure]
+      refine ⟨_, _, rfl, rfl, ?_, rfl, rfl, ?_⟩
+      all_goals simp [Function.signature, RuntimeOp.signature]
 
 private theorem collectRuntimeOps_prepend_no_ops (a b : Array Function)
     (hNoA : ∀ f ∈ a, ∀ i ∈ f.body, NoRuntimeOpInstr i) :
@@ -12195,80 +12264,9 @@ private theorem collectRuntimeOps_prepend_no_ops (a b : Array Function)
         exact ih _ _ _ h2
   exact hFns b.toList #[] _ _ (fun op => by simp)
 
-private theorem collectRuntimeOps_singleton_of_unique_op {fns : Array Function}
-    {f0 : Function} {op : RuntimeOp}
-    (hNd : (fns.map (·.name)).toList.Nodup)
-    (hMem : f0 ∈ fns)
-    (hSingle : collectRuntimeOps #[f0] = #[op])
-    (hOtherNo : ∀ f ∈ fns, f ≠ f0 → ∀ i ∈ f.body, NoRuntimeOpInstr i) :
-    collectRuntimeOps fns = #[op] := by
-  obtain ⟨pre, suf, hSplit⟩ := List.append_of_mem (Array.mem_toList_iff.mpr hMem)
-  have hArr : fns = pre.toArray ++ (#[f0] ++ suf.toArray) := by
-    apply Array.ext'; simp [hSplit]
-  have hNoPre : ∀ f ∈ pre.toArray, ∀ i ∈ f.body, NoRuntimeOpInstr i := by
-    intro f hf
-    have hfL : f ∈ pre := by simpa using hf
-    have hfFns : f ∈ fns := Array.mem_toList_iff.mp (hSplit ▸ List.mem_append.mpr (Or.inl hfL))
-    apply hOtherNo f hfFns
-    intro hEq; subst hEq
-    have hNd' : (pre.map (·.name) ++ f.name :: suf.map (·.name)).Nodup := by
-      have hM : (fns.map (·.name)).toList = pre.map (·.name) ++ f.name :: suf.map (·.name) := by
-        rw [Array.toList_map, hSplit, List.map_append, List.map_cons]
-      exact hM ▸ hNd
-    have hDisj := (List.nodup_append.mp hNd').2.2
-    exact hDisj f.name (List.mem_map.mpr ⟨f, hfL, rfl⟩) f.name List.mem_cons_self rfl
-  have hNoSuf : ∀ f ∈ suf.toArray, ∀ i ∈ f.body, NoRuntimeOpInstr i := by
-    intro f hf
-    have hfL : f ∈ suf := by simpa using hf
-    have hfFns : f ∈ fns := Array.mem_toList_iff.mp (hSplit ▸ List.mem_append.mpr (Or.inr (List.mem_cons_of_mem _ hfL)))
-    apply hOtherNo f hfFns
-    intro hEq; subst hEq
-    have hNd' : (pre.map (·.name) ++ f.name :: suf.map (·.name)).Nodup := by
-      have hM : (fns.map (·.name)).toList = pre.map (·.name) ++ f.name :: suf.map (·.name) := by
-        rw [Array.toList_map, hSplit, List.map_append, List.map_cons]
-      exact hM ▸ hNd
-    have hCons := List.nodup_cons.mp (List.nodup_append.mp hNd').2.1
-    exact hCons.1 (List.mem_map.mpr ⟨f, hfL, rfl⟩)
-  rw [hArr, collectRuntimeOps_prepend_no_ops pre.toArray _ hNoPre,
-      collectRuntimeOps_append_no_ops #[f0] suf.toArray hNoSuf, hSingle]
+/-! ### Part 5A. USize projection -/
 
-private theorem rlApplyStepsPlanned_plan1_then_tail
-    (baseCount : Nat) (m m1 m2 : Fir.Wasm.Module)
-    (hP1 : rlApplyPersistentPlan
-      #[.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-        .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-        .setters, .increments, .releases, .tagSetters] m = .ok m1)
-    (hTail : rlApplyStepsPlanned baseCount
-      [.cacheSets, .scalarBoxesAvailable, .numericAvailable, .bigNumeric,
-       .natArithmeticAvailable, .fixedWidthAvailable, .floatAvailable,
-       .arraysTrustedAvailable, .byteArraysTrustedAvailable, .natModAvailable,
-       .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable,
-       .stringLiterals, .fallbacksAvailable, .directSelfTailCallsAvailable] #[] m1 = .ok m2) :
-    rlApplyStepsPlanned baseCount
-      [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-       .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-       .setters, .increments, .releases, .tagSetters, .cacheSets,
-       .scalarBoxesAvailable, .numericAvailable, .bigNumeric,
-       .natArithmeticAvailable, .fixedWidthAvailable, .floatAvailable,
-       .arraysTrustedAvailable, .byteArraysTrustedAvailable, .natModAvailable,
-       .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable,
-       .stringLiterals, .fallbacksAvailable, .directSelfTailCallsAvailable] #[] m = .ok m2 := by
-  simp only [rlApplyStepsPlanned, rlIsTailCallStep, rlRequiresMaterializedBodies,
-    Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind] at hTail ⊢
-  have hP1Arr : ((((((((((((#[] : Array ResidentLinker.Step).push .getObjTagNatAvailable).push
-      .readProjections).push .allocator).push .closureProjections).push .closureMatches).push
-      .constructors).push .immediateNaturals).push .partialApplications).push .setters).push
-      .increments).push .releases).push .tagSetters =
-      #[.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-        .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-        .setters, .increments, .releases, .tagSetters] := rfl
-  rw [hP1Arr, hP1]; dsimp only; exact hTail
-
-/-! ### Part 5A (Gap 1a): `uproj` Unhandled Runtime Operation & Refutation of Current `Covers` -/
-
-/-- Counterexample for Gap 1a (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`):
+/-- Regression for Gap 1a (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`):
 `main (p : object, borrow := true) : usize := let u : usize := .uproj 0 p; return u`. -/
 def uprojCounterexampleDecl : LCNF.Decl .impure :=
   let p : FVarId := ⟨`p⟩
@@ -12331,28 +12329,21 @@ private theorem uprojCounterexample_accepted :
     decide +kernel
   exact ⟨hAcc, hWasmSup⟩
 
-/-- **Part 5A (Gap 1a — Formal Counterexample: Unhandled `RuntimeOp.usizeProj`):**
-`uprojCounterexampleModule` satisfies `Accepted`, `(binaryBackend lookupExport).Supported`,
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`, yet
-`ResidentPanicReport.link` and `compileBinaryArtifact` fail with
-`Source.CompileError.manifest "resident linker left 1 function import(s)"`.
-Tracked in `bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`. -/
-theorem uprojCounterexample_gap {Export Abi : Type}
+/-- The original admitted reader lowers to a selected projection with
+a generated helper at the requested signature. -/
+theorem uprojCounterexample_fixed {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     Accepted uprojCounterexampleModule `main ∧
     (binaryBackend lookupExport).Supported uprojCounterexampleModule.program #[`main] ∧
     NoErasedCachedCalls uprojCounterexampleModule.program ∧
     DirectErasedJumpsProgram uprojCounterexampleModule.program ∧
     NoApplyNameCollision uprojCounterexampleModule.program ∧
-    let err : ResidentPanicReport.Error :=
-      .linker (.manifest "resident linker left 1 function import(s)")
-    (∃ lowered,
-      lowerWithTailCalls uprojCounterexampleModule.program = .ok lowered ∧
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare lowered)
-          (#[`main].map binaryName))
-        (BinaryNames.prepare lowered) = .error err) ∧
-    compileBinaryArtifact uprojCounterexampleModule.program #[`main] = .error (reprStr err) := by
+    ∃ lowered r, lowerWithTailCalls uprojCounterexampleModule.program = .ok lowered ∧
+      lowered.runtimeOperations = #[.usizeProj 0] ∧
+      ResidentRuntime.supportsReadProjection (.usizeProj 0) = true ∧
+      rrReadProjectionFunction (.usizeProj 0) = .ok r ∧
+      ResidentRuntime.readProjectionName? (.usizeProj 0) = some r.name ∧
+      r.signature = (RuntimeOp.usizeProj 0).signature := by
   have ⟨hAcc, hWasmSup⟩ := uprojCounterexample_accepted
   have hSupEntries : SupportedEntries uprojCounterexampleModule.program #[`main] := by
     refine ⟨hWasmSup, by simp, ?_⟩
@@ -12394,7 +12385,7 @@ theorem uprojCounterexample_gap {Export Abi : Type}
     simp only [uprojCounterexampleModule, Spec.Module.ofProgram, uprojCounterexampleProgram,
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; rfl
-  obtain ⟨raw, lowered, installed, _, hLow, hTail, hInst, hValI, _, _, _, _⟩ :=
+  obtain ⟨raw, lowered, _, _, hLow, hTail, _, _, _, _, _, _⟩ :=
     installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
   let op : RuntimeOp := .usizeProj 0
   let fn : Function := {
@@ -12488,473 +12479,13 @@ theorem uprojCounterexample_gap {Export Abi : Type}
         tailCall_rewriteFunction_eq_of_no_self fn hNoSelfFn]
     simp [hMap1]
   subst hLowEq
-  have hPrepId : BinaryNames.prepare rawC = rawC := by
-    unfold BinaryNames.prepare
-    have hTbl : bnTable rawC = {} := by
-      unfold bnTable
-      rw [← Array.foldl_toList]
-      simp only [rawC, fn, List.foldl_cons, List.foldl_nil, bnRegister, main_binaryPlain, ↓reduceIte]
-    have hPl : rawC.functions.all bnFunctionLocalsPlain = true := by
-      simp [rawC, fn, bnFunctionLocalsPlain, bnInstrsLocalsPlain,
-        p_binaryLocalPlain, u_binaryLocalPlain]
-    simp [hTbl, hPl]
-  let instC : Fir.Wasm.Module := {
-    rawC with
-    functions := #[fn, ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor]
-    exports := #[`main, ResidentPanicReport.resetName]
-    memory := some ResidentRuntime.residentMemory }
-  have hInstEq : installed = instC := by
-    have hValR : Fir.Wasm.validateModule rawC = .ok () := by
-      obtain ⟨r', hL', hVR'⟩ := (Coverage.lowerWithTailCalls_success_iff uprojCounterexampleModule.program).mp ⟨rawC, hTail⟩
-      exact (Except.ok.inj (hL'.symm.trans hLowC)) ▸ hVR'
-    have hI2 := (installFunctions_ok_of_valid_no_panic hValR rfl rfl
-      (fun imp himp => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at himp
-        subst himp; simp [Fir.Wasm.runtimeImport, Import.declaration?])
-      (fun imp himp => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at himp
-        subst himp; simp [Fir.Wasm.runtimeImport, Import.declaration?])
-      (fun f hf => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-        subst hf; exact ⟨by decide, by decide, by decide⟩)
-      (fun e he => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-        subst he; exact simple_name_toString_ne_memory "main" (by decide))).1
-    rw [hPrepId] at hInst
-    exact congrArg Prod.fst (Except.ok.inj (hInst.symm.trans hI2))
-  subst hInstEq
-  have hMainBin : binaryName `main = `main := by unfold binaryName; rw [main_binaryPlain]; rfl
-  let policy := ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName)
-  let rprPolicy : ResidentLinker.Policy :=
-    { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) }
-  let pubExports : Array Name :=
-    (#[`main].map binaryName ++ ResidentLinker.allocatorExports).push ResidentPanicReport.resetName
-  have hPubExportsLit : pubExports =
-      #[`main, ResidentAllocator.frontierName, ResidentAllocator.setFrontierName,
-        ResidentAllocator.rewindName, ResidentAllocator.allocateName,
-        ResidentPanicReport.resetName] := by
-    simp [pubExports, ResidentLinker.allocatorExports, hMainBin]
-  have hValPol : rlValidatePolicy rprPolicy = .ok () :=
-    validatePolicy_closedApplicationAvailable_ok rawC (by simp)
-  have hStepsList : rprPolicy.steps.toList =
-      [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-       .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-       .setters, .increments, .releases, .tagSetters, .cacheSets,
-       .scalarBoxesAvailable, .numericAvailable, .bigNumeric,
-       .natArithmeticAvailable, .fixedWidthAvailable, .floatAvailable,
-       .arraysTrustedAvailable, .byteArraysTrustedAvailable, .natModAvailable,
-       .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable,
-       .stringLiterals, .fallbacksAvailable, .directSelfTailCallsAvailable] := by
-    simp [rprPolicy, policy, ResidentLinker.closedApplicationAvailablePolicy,
-      ResidentLinker.availableCommonSteps, ResidentLinker.commonSteps,
-      ResidentLinker.closedApplicationFamilySteps, rawC, op]
-  have hRewEmpty : rlAvailableCallSiteRewrites rprPolicy.steps instC = #[] := by
-    unfold rlAvailableCallSiteRewrites
-    have hNoExt : instC.imports.filterMap (·.declaration?) = #[] := by
-      simp [instC, rawC, Fir.Wasm.runtimeImport, Import.declaration?]
-    rw [hNoExt, Array.filter_eq_empty_iff]
-    intro r hr
-    obtain ⟨s, _, hrIn⟩ := Array.mem_flatMap.mp hr
-    have hT := Array.all_eq_true'.mp (callSiteRewritesForStep_runtime_getTag s) r hrIn
-    cases hRT : r.target with
-    | runtime ro =>
-        rw [hRT] at hT
-        have hRoEq : ro = .getTag := beq_iff_eq.mp hT
-        subst hRoEq
-        simp [instC, rawC, op]
-    | declaration d =>
-        simp
-  have hRefineId : instC.functions.map (ResidentCallSite.refineFunctionLocals #[]) = instC.functions := by
-    apply Array.ext'; rw [Array.toList_map]
-    exact list_map_eq_self_of_forall _ _ (fun f _ => refineFunctionLocals_empty f)
-  have hOpsInst : collectRuntimeOps instC.functions = #[op] := by
-    have hFn1 : collectRuntimeOps #[fn] = #[op] := by
-      simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn, op]
-    change collectRuntimeOps (#[fn] ++ #[ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor]) = #[op]
-    rw [collectRuntimeOps_append_no_ops #[fn] _ (fun f hf => by
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl
-      · exact appendFunction_no_runtime_ops
-      · exact resetFunction_no_runtime_ops)]
-    exact hFn1
-  have hSpecId : ResidentRelease.specializeCheckedDecrements instC = instC := by
-    unfold ResidentRelease.specializeCheckedDecrements
-    have hFns : instC.functions.map ResidentRelease.specializeCheckedDecrementFunction = instC.functions := by
-      apply Array.ext'; rw [Array.toList_map]
-      apply list_map_eq_self_of_forall; intro f hf
-      unfold ResidentRelease.specializeCheckedDecrementFunction
-      have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
-        apply specializeCheckedDecrementInstructions_no_dec
-        simp only [instC, List.mem_cons, List.not_mem_nil, or_false] at hf
-        rcases hf with rfl | rfl | rfl
-        · intro i hi; simp only [fn, List.mem_cons, List.not_mem_nil, or_false] at hi
-          rcases hi with rfl | rfl | rfl | rfl | rfl <;> simp [NoCheckedDecInstr, op]
-        · exact appendFunction_no_checked_dec
-        · exact resetFunction_no_checked_dec
-      rw [hBody]
-    simp only [hFns, hOpsInst]
-    rfl
-  have hSTC : rlSourceTailCalls rprPolicy.steps instC = .ok instC := by
-    change rlSourceTailCalls (closedReportPolicy rawC #[`main]).steps instC = .ok instC
-    rw [sourceTailCalls_closedApplicationAvailable_ok rawC instC #[`main]]
-    have hNoTC : instC.functions.map (fun f => (TailCall.rewriteFunction f).1) = instC.functions := by
-      apply Array.ext'; rw [Array.toList_map]
-      apply list_map_eq_self_of_forall; intro f hf
-      apply tailCall_rewriteFunction_eq_of_no_self
-      simp only [instC, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl
-      · exact hNoSelfFn
-      · exact appendFunction_no_self_call
-      · exact resetFunction_no_self_call
-    rw [hNoTC]
-  have hUnhandledOp : UnhandledOp op := by
-    unfold UnhandledOp
-    refine ⟨(fun h => by simp [op] at h), (fun h => by simp [op] at h), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      by simp [op, rsbRuntimeName?], by simp [op, rfRuntimeName?], rfl, by simp [op, rrIsClosureAppOp]⟩
-  have hInstNoProbe : ∀ f ∈ instC.functions, f.name ≠ rlRewriteProbeName := by
-    intro f hf
-    simp only [instC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl <;> decide
-  have hInstFnDisj : ∀ f ∈ instC.functions, f.name ∉ residentInstalledHelperNames.toList := by
-    intro f hf
-    simp only [instC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl
-    · rw [residentInstalledHelperNames_eq_lit]; decide +kernel
-    · exact residentInstalledHelperNames_facts.2.2.1
-    · exact residentInstalledHelperNames_facts.2.2.2.1
-  have hInstExpDisj : ∀ e ∈ instC.exports, e ∉ residentInstalledHelperNames.toList := by
-    intro e he
-    simp only [instC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · rw [residentInstalledHelperNames_eq_lit]; decide +kernel
-    · exact residentInstalledHelperNames_facts.2.2.2.1
-  have hPlan1 := plan1_persistent_unhandled_ops instC #[op] rfl rfl hOpsInst rfl rfl rfl rfl
-    (fun o ho => by simp at ho; subst ho; exact hUnhandledOp)
-    hInstNoProbe hInstFnDisj hInstExpDisj
-  let m1 : Fir.Wasm.Module := {
-    instC with
-    functions := instC.functions ++ plan1Helpers
-    exports := instC.exports ++ ResidentAllocator.helperNames
-    globals := #[rprHeapStartGlobal]
-    memory := some ResidentRuntime.residentMemory }
-  have hM1ExpDisj : ∀ e ∈ m1.exports,
-      e ∉ (ResidentNumeric.helperNames ++ ResidentBigNumeric.helperNames).toList := by
-    intro e he
-    simp only [m1, Array.mem_append] at he
-    rcases he with hOld | hAlloc
-    · intro hIn
-      apply hInstExpDisj e hOld
-      simp only [residentInstalledHelperNames, Array.toList_append, List.mem_append] at hIn ⊢
-      rcases hIn with h1 | h2
-      · exact Or.inl (Or.inr h1)
-      · exact Or.inr h2
-    · have hAll : (ResidentAllocator.helperNames.toList.all fun x =>
-          !(ResidentNumeric.helperNames ++ ResidentBigNumeric.helperNames).toList.contains x) = true := by
-        rw [Array.toList_append, rnum_helperNames_eq_lit, rbn_helperNames_eq_lit]; decide +kernel
-      intro hIn
-      have h := List.all_eq_true.mp hAll e (Array.mem_toList_iff.mpr hAlloc)
-      rw [List.contains_iff_mem.mpr hIn] at h; cases h
-  obtain ⟨m2, extraHelpers, hTailPlan, hM2Fns, hExtraNames0, hExtraAlloc, _, hExtraInv,
-      hM2Imp, hM2Ops, hM2Init, hM2Glob, hM2Mem, hM2Data, hM2CDs, hM2CD, hM2ExpKeep⟩ :=
-    plan2_and_tail_unhandled_ops instC.functions #[] m1 #[op]
-      (by simp [m1, plan1Helpers]) rfl rfl hOpsInst rfl rfl rfl
-      (fun o ho => by simp at ho; subst ho; exact hUnhandledOp)
-      hInstNoProbe hInstFnDisj hM1ExpDisj ⟨by simp, fun _ h => by simp at h⟩
-  have hExtraNames :
-      (extraHelpers.map (·.name)).toList.Nodup ∧
-      ∀ nm, nm ∈ (extraHelpers.map (·.name)).toList ↔ nm ∈ residentInstalledHelperNames.toList :=
-    ⟨hExtraNames0.1, fun nm => by simpa using hExtraNames0.2 nm⟩
-  have hStepsPlannedOk : rlApplyStepsPlanned instC.functions.size rprPolicy.steps.toList #[] instC =
-      .ok m2 := by
-    rw [hStepsList]
-    exact rlApplyStepsPlanned_plan1_then_tail instC.functions.size instC m1 m2 hPlan1 hTailPlan
-  -- Prune `m2` to `pubExports` using `pruneToExports_false_ok_of_runtime_only`
-  let S : Name → Prop := fun nm => nm ∈ pubExports
-  have hInstFnNd : (instC.functions.map (·.name)).toList.Nodup := by
-    rw [Array.toList_map]
-    simp only [instC, List.map_cons, List.map_nil, fn,
-      ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction]
-    decide
-  have hM2FnNd : (m2.functions.map (·.name)).toList.Nodup := by
-    rw [hM2Fns, Array.map_append, Array.toList_append, List.nodup_append]
-    refine ⟨hInstFnNd, hExtraNames.1, fun x hx y hy hEq => ?_⟩
-    subst hEq
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp (Array.toList_map ▸ hx)
-    exact hInstFnDisj f (Array.mem_toList_iff.mp hf) ((hExtraNames.2 f.name).mp hy)
-  have hInstCallsNil : ∀ f ∈ instC.functions, rdcFunctionCalls f [] = [] := by
-    intro f hf
-    simp only [instC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl
-    · simp [rdcFunctionCalls, rdcInstructionCalls, fn]
-    · decide +kernel
-    · decide +kernel
-  have hExpSubM2 : ∀ e ∈ pubExports, e ∈ m2.exports := by
-    intro e he
-    apply hM2ExpKeep e
-    rw [hPubExportsLit] at he
-    simp only [m1, instC, Array.mem_append, List.mem_toArray, List.mem_cons,
-      List.not_mem_nil, or_false] at he ⊢
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact Or.inl (Or.inl rfl)
-    · exact Or.inr (by simp [ResidentAllocator.helperNames])
-    · exact Or.inr (by simp [ResidentAllocator.helperNames])
-    · exact Or.inr (by simp [ResidentAllocator.helperNames])
-    · exact Or.inr (by simp [ResidentAllocator.helperNames])
-    · exact Or.inl (Or.inr rfl)
-  have hExpDefM2 : ∀ e ∈ pubExports, e ∈ m2.functions.map (·.name) := by
-    intro e he
-    rw [hM2Fns, Array.map_append, Array.mem_append]
-    rw [hPubExportsLit] at he
-    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-    · left; exact Array.mem_map.mpr ⟨fn, by simp [instC], rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.1, rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.2.1, rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.2.2.1, rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.2.2.2, rfl⟩
-    · left; exact Array.mem_map.mpr ⟨ResidentPanicReport.resetFunction floorReportDescriptor,
-        by simp [instC], rfl⟩
-  have hCallsDefM2 : ∀ f ∈ m2.functions, ∀ c ∈ rdcFunctionCalls f [], c ∈ m2.functions.map (·.name) := by
-    intro f hf c hc
-    rw [hM2Fns, Array.mem_append] at hf
-    rw [hM2Fns, Array.map_append, Array.mem_append]
-    rcases hf with hU | hEx
-    · rw [hInstCallsNil f hU] at hc; cases hc
-    · right
-      have hSub := rdcFunctionCalls_subset_of_callsInList residentInstalledHelperNames.toList f
-        (hExtraInv f hEx).2 c hc
-      exact Array.mem_toList_iff.mp (Array.toList_map ▸ (hExtraNames.2 c).mpr hSub)
-  have hSFnM2 : ∀ f ∈ m2.functions, S f.name → ∀ c ∈ rdcFunctionCalls f [], S c := by
-    intro f hf hSf c hc
-    rw [hM2Fns, Array.mem_append] at hf
-    rcases hf with hU | hEx
-    · rw [hInstCallsNil f hU] at hc; cases hc
-    · have hEqOneOf4 : f = ResidentAllocator.frontierFunction 0 ∨
-          f = ResidentAllocator.setFrontierFunction 0 ∨
-          f = ResidentAllocator.rewindFunction 0 ∨
-          f = ResidentAllocator.allocateFunction 0 := by
-        have hUniq : ∀ g ∈ extraHelpers, g.name = f.name → f = g :=
-          fun g hg hNm => fn_eq_of_name_eq_of_nodup hExtraNames.1 hEx hg hNm.symm
-        change f.name ∈ pubExports at hSf
-        rw [hPubExportsLit] at hSf
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hSf
-        rcases hSf with h1 | h2 | h3 | h4 | h5 | h6
-        · have hInR := (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩))
-          rw [h1, residentInstalledHelperNames_eq_lit] at hInR
-          exact absurd hInR (by decide +kernel)
-        · exact Or.inl (hUniq _ hExtraAlloc.1 (by simpa [ResidentAllocator.frontierFunction] using h2.symm))
-        · exact Or.inr (Or.inl (hUniq _ hExtraAlloc.2.1 (by simpa [ResidentAllocator.setFrontierFunction] using h3.symm)))
-        · exact Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.2.2.1 (by simpa [ResidentAllocator.rewindFunction] using h4.symm))))
-        · exact Or.inr (Or.inr (Or.inr (hUniq _ hExtraAlloc.2.2.2 (by simpa [ResidentAllocator.allocateFunction] using h5.symm))))
-        · have hInR := (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩))
-          exact absurd (h6 ▸ hInR) residentInstalledHelperNames_facts.2.2.2.1
-      rcases hEqOneOf4 with rfl | rfl | rfl | rfl
-      · rw [plan1Helpers_facts.2.2.2.2.2.2.1] at hc; cases hc
-      · rw [plan1Helpers_facts.2.2.2.2.2.2.2.1] at hc; cases hc
-      · rw [plan1Helpers_facts.2.2.2.2.2.2.2.2.1] at hc; cases hc
-      · rw [plan1Helpers_facts.2.2.2.2.2.2.2.2.2] at hc; cases hc
-  obtain ⟨pruned, hPruneOk, hPrunedExp, hPrunedOpsEq, hPrunedImpEq, hPrunedInit,
-      hPrunedMem, hPrunedGlob, hPrunedData, hPrunedFnsSub, hPrunedExpSurv, _,
-      hPrunedFnNd, hPrunedCDs, hPrunedCD⟩ :=
-    pruneToExports_false_ok_of_runtime_only S
-      (by rw [hM2Imp]; simp [Fir.Wasm.runtimeImport, Import.operation?])
-      (by rw [hM2Imp]; simp [Fir.Wasm.runtimeImport, Import.declaration?])
-      hM2Init hM2FnNd hExpSubM2 hExpDefM2 hCallsDefM2 (fun _ he => he) hSFnM2
-  have hPrunedClassify : ∀ f ∈ pruned.functions,
-      f = fn ∨
-      f = ResidentPanicReport.resetFunction floorReportDescriptor ∨
-      f = ResidentAllocator.frontierFunction 0 ∨
-      f = ResidentAllocator.setFrontierFunction 0 ∨
-      f = ResidentAllocator.rewindFunction 0 ∨
-      f = ResidentAllocator.allocateFunction 0 := by
-    intro f hf
-    obtain ⟨hInM2, hSf⟩ := hPrunedFnsSub f hf
-    rw [hM2Fns, Array.mem_append] at hInM2
-    change f.name ∈ pubExports at hSf
-    rw [hPubExportsLit] at hSf
-    rcases hInM2 with hU | hEx
-    · simp only [instC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hU
-      rcases hU with rfl | rfl | rfl
-      · exact Or.inl rfl
-      · exfalso
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hSf
-        rcases hSf with h | h | h | h | h | h <;> exact absurd h (by decide)
-      · exact Or.inr (Or.inl rfl)
-    · have hUniq : ∀ g ∈ extraHelpers, g.name = f.name → f = g :=
-        fun g hg hNm => fn_eq_of_name_eq_of_nodup hExtraNames.1 hEx hg hNm.symm
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hSf
-      rcases hSf with h1 | h2 | h3 | h4 | h5 | h6
-      · have hInR := (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩))
-        rw [h1, residentInstalledHelperNames_eq_lit] at hInR
-        exact absurd hInR (by decide +kernel)
-      · exact Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.1 (by simpa [ResidentAllocator.frontierFunction] using h2.symm))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.2.1 (by simpa [ResidentAllocator.setFrontierFunction] using h3.symm)))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.2.2.1 (by simpa [ResidentAllocator.rewindFunction] using h4.symm))))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (hUniq _ hExtraAlloc.2.2.2 (by simpa [ResidentAllocator.allocateFunction] using h5.symm))))))
-      · have hInR := (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩))
-        exact absurd (h6 ▸ hInR) residentInstalledHelperNames_facts.2.2.2.1
-  have hFnInPruned : fn ∈ pruned.functions := by
-    obtain ⟨g, hg, hNm⟩ := hPrunedExpSurv `main (by rw [hPubExportsLit]; simp)
-    have hEq : g = fn := fn_eq_of_name_eq_of_nodup hM2FnNd (hPrunedFnsSub g hg).1
-      (by rw [hM2Fns, Array.mem_append]; left; simp [instC]) hNm
-    exact hEq ▸ hg
-  have hPrunedCollectOps : collectRuntimeOps pruned.functions = #[op] := by
-    apply collectRuntimeOps_singleton_of_unique_op hPrunedFnNd hFnInPruned
-      (by simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn, op])
-    intro f hf hNe
-    rcases hPrunedClassify f hf with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact absurd rfl hNe
-    · exact resetFunction_no_runtime_ops
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.1)) i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.2.1)) i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.2.2.1)) i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.2.2.2)) i hi
-  have hPrunedOps : pruned.runtimeOperations = #[op] := hPrunedOpsEq.trans hPrunedCollectOps
-  have hPrunedImp : pruned.imports = #[Fir.Wasm.runtimeImport 0 op] := by
-    rw [hPrunedImpEq, hPrunedCollectOps]; rfl
-  have hPrunedMemEq : pruned.memory = some ResidentRuntime.residentMemory := hPrunedMem.trans hM2Mem
-  have hPrunedGlobEq : pruned.globals = #[rprHeapStartGlobal] := hPrunedGlob.trans hM2Glob
-  have hPrunedDataEq : pruned.dataSegments = #[] := hPrunedData.trans hM2Data
-  have hValPruned : Fir.Wasm.validateModule pruned = .ok () := by
-    apply validateModule_ok_of_parts
-    · exact hPrunedFnNd
-    · simp [hPrunedCD, hM2CD, m1, instC, rawC]
-    · simp [hPrunedCDs, hM2CDs, m1, instC, rawC]
-    · intro o ho; rw [hPrunedOps] at ho; simp at ho; subst ho; simp [op, RuntimeOp.closureTarget?, RuntimeOp.closureDescriptor?]
-    · simp [hPrunedOps, hPrunedCollectOps, runtimeOperationsCover]
-    · intro o ho; rw [hPrunedOps] at ho; simp at ho; subst ho; rfl
-    · intro o ho; rw [hPrunedOps] at ho; simp at ho; subst ho; rfl
-    · rw [hPrunedImp, hPrunedOps]; rfl
-    · rw [hPrunedImp]; simp
-    · rw [hPrunedImp]; simp
-    · rw [hPrunedImp]; simpa [Fir.Wasm.runtimeImport, Import.declaration?] using hPrunedFnNd
-    · rw [hPrunedExp, hPubExportsLit]; decide
-    · intro e he
-      rw [hPrunedExp] at he
-      obtain ⟨f, hf, hNm⟩ := hPrunedExpSurv e he
-      exact Array.mem_map.mpr ⟨f, hf, hNm⟩
-    · rw [hPrunedMemEq]
-      refine ⟨by decide, (fun _ h => by cases h), ?_, by rw [hPrunedDataEq]; intro d hd; simp at hd⟩
-      intro expName hEN e he
-      have hENEq : expName = "memory" := by simpa [ResidentRuntime.residentMemory] using hEN.symm
-      subst hENEq
-      rw [hPrunedExp, hPubExportsLit] at he
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact simple_name_toString_ne_memory _ (by decide)
-    · rw [hPrunedInit]; simp
-    · intro init hinit; rw [hPrunedInit] at hinit; simp at hinit
-    · simp [Module.lazyCacheInitializersValid, hPrunedInit, listAllUnique]
-    · intro g hg; rw [hPrunedGlobEq] at hg
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-      subst hg; rfl
-    · have hPrunedMemSome : pruned.memory.isSome = true := by rw [hPrunedMemEq]; rfl
-      have hPrunedGlob0 : pruned.globalKinds[0]? = some .uint32 := by
-        simp [Module.globalKinds, Module.cacheGlobalKinds, hPrunedInit, hPrunedGlobEq]; rfl
-      intro f hf
-      rcases hPrunedClassify f hf with rfl | rfl | rfl | rfl | rfl | rfl
-      · refine validateFunction_ok_of_nodup pruned fn (by simp [fn]) (by simp [fn, collectLabels, collectLabelsInstruction])
-          { fallthrough := none, branches := [] } ?_ rfl (fun _ h => by cases h)
-        have hSig : (validationContext pruned.checkIndex pruned fn).callSignature? (.runtime op) =
-            some op.signature := by
-          simp only [validationContext, CheckContext.callSignature?, CheckIndex.callSignature?,
-            Module.checkIndex, hPrunedImp]
-          rw [← Array.foldl_toList]
-          simp [Fir.Wasm.runtimeImport, Import.operation?, op]
-        have hLocNd : ((fn.params ++ fn.locals).toList.map (·.1.name)).Nodup := by simp [fn]
-        have hLocP : (validationContext pruned.checkIndex pruned fn).localKind? ⟨`p⟩ = some .object :=
-          validationContext_localKind_of_nodup pruned.checkIndex pruned fn [] hLocNd (⟨`p⟩, .object) (by simp [fn])
-        have hLocU : (validationContext pruned.checkIndex pruned fn).localKind? ⟨`u⟩ = some .usize :=
-          validationContext_localKind_of_nodup pruned.checkIndex pruned fn [] hLocNd (⟨`u⟩, .usize) (by simp [fn])
-        have hFnRes : (validationContext pruned.checkIndex pruned fn).function.results = #[.usize] := rfl
-        simp [fn, op, hFnRes, checkInstructions_cons, checkInstructions_nil, checkInstruction,
-          hLocP, hLocU, hSig, RuntimeOp.signature, AbiKind.refines,           popKinds, stackMatches, Bind.bind, Except.bind,
-          pure, Except.pure, Option.mapM, Option.map, Functor.map, Except.map]
-      · exact validateFunction_resetFunction hPrunedMemSome
-      · exact validateFunction_frontierFunction hPrunedGlob0
-      · exact validateFunction_setFrontierFunction hPrunedMemSome hPrunedGlob0
-      · exact validateFunction_rewindFunction hPrunedMemSome hPrunedGlob0
-      · exact validateFunction_allocateFunction hPrunedMemSome hPrunedGlob0
-  have hPostCondErr : rlCheckPostconditions rprPolicy pruned =
-      .error (.manifest "resident linker left 1 function import(s)") := by
-    unfold rlCheckPostconditions
-    simp [rprPolicy, policy, ResidentLinker.closedApplicationAvailablePolicy,
-      hValPruned, hPrunedMemEq, hPrunedImp, hMainBin,
-      Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
-    rfl
-  have hLinkModErr : ResidentLinker.linkModule rprPolicy instC =
-      .error (.manifest "resident linker left 1 function import(s)") := by
-    unfold ResidentLinker.linkModule
-    rw [hValPol]; simp only [Bind.bind, Except.bind, pure, Except.pure]
-    rw [hValI]
-    change (CachedExport.route instC pubExports |>.mapError Source.CompileError.manifest) >>= (fun mod => _) = _
-    rw [route_empty_initializers (m := instC) rfl]
-    simp only [Except.mapError, Bind.bind, Except.bind]
-    rw [hRewEmpty]
-    have hVR : ResidentCallSite.validateRewrites #[] instC = .ok () := rfl
-    rw [hVR]; simp only [hRefineId]
-    have hRelIn : rprPolicy.steps.contains .releases = true := by
-      rw [← Array.contains_toList, hStepsList]; decide
-    rw [hRelIn]; simp only [↓reduceIte]
-    have hModId : ({ instC with functions := instC.functions } : Fir.Wasm.Module) = instC := rfl
-    rw [hModId, hSpecId, hSTC]; dsimp only
-    rw [hValI]
-    have hValEach : rprPolicy.validateEachStep = false := rfl
-    rw [hValEach]; simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [hStepsPlannedOk]; dsimp only
-    have hPub : rprPolicy.publicExports = some pubExports := rfl
-    rw [hPub]; dsimp only
-    unfold rlTransform; dsimp only; rw [hPruneOk]
-    simp only [Except.mapError]
-    rw [hPostCondErr]
-  have hLinkErr : ResidentPanicReport.link { capacity := floorReportBytes }
-      (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare rawC) (#[`main].map binaryName))
-      (BinaryNames.prepare rawC) =
-      .error (.linker (.manifest "resident linker left 1 function import(s)")) := by
-    unfold ResidentPanicReport.link
-    rw [hPrepId] at hInst ⊢
-    rw [hInst]; simp only [Bind.bind, Except.bind]
-    have hPolEq : ({ policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } :
-        ResidentLinker.Policy) = rprPolicy := rfl
-    rw [hPolEq, hLinkModErr]; rfl
-  exact ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, ⟨rawC, hTail, hLinkErr⟩,
-    compileBinaryArtifact_error_of_link_error hTail hLinkErr⟩
+  obtain ⟨selected, _, r, _, emitted, name, abi, _⟩ :=
+    constructorField_helpers (.usize 0) 0 (by decide)
+  exact ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, rawC, r, hTail, rfl, selected, emitted, name, abi⟩
 
-/-- **Refutation of `Covers (binaryBackend lookupExport)` on the current compiler:**
-Directly follows from `uprojCounterexample_gap` (`uprojCounterexampleModule` satisfies
-`Accepted`, `(binaryBackend lookupExport).Supported`, and `` `main ∈ #[`main] ``, yet
-`compileBinaryArtifact` fails with `Source.CompileError.manifest "resident linker left 1 function import(s)"`).
-The single `hReprNe` hypothesis isolates Lean's opaque `partial def Std.Format.be` inside
-`reprStr` so the theorem stays 100% within standard axioms (`[propext, Classical.choice, Quot.sound]`). -/
-theorem binaryBackend_not_covers_current {Export Abi : Type}
-    (lookupExport : ByteArray → Name → Option (Export × Abi))
-    (hReprNe :
-      reprStr (ResidentPanicReport.Error.linker (.manifest "resident linker left 1 function import(s)")) ≠
-      binaryTooLargeError) :
-    ¬ Covers (binaryBackend lookupExport) := by
-  intro hCov
-  obtain ⟨hAcc, hSup, _, _, _, _, hCompErr⟩ := uprojCounterexample_gap lookupExport
-  rcases hCov uprojCounterexampleModule `main #[`main] hAcc hSup (by simp) with
-    ⟨art, _⟩ | ⟨e, hErr, hLarge⟩
-  · have hOk := art.compiled
-    simp only [binaryBackend, hCompErr, Bind.bind, Except.bind] at hOk
-    cases hOk
-  · have hEq : reprStr (ResidentPanicReport.Error.linker
-        (.manifest "resident linker left 1 function import(s)")) = e :=
-      Except.error.inj (by simpa [binaryBackend, hCompErr, Bind.bind, Except.bind] using hErr)
-    change e = binaryTooLargeError at hLarge
-    exact hReprNe (hEq.trans hLarge)
+/-! ### Part 5B. USize mutation -/
 
-/-! ### Part 5B (Gap 1b): `uset` Unhandled Runtime Operation -/
-
-/-- Counterexample for Gap 1b (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`):
+/-- Regression for Gap 1b (`bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`):
 `main (u : usize) : object := let p : object := .ctor BoxU.mk #[]; .uset p 0 u (return p)`. -/
 def usetCounterexampleDecl : LCNF.Decl .impure :=
   let u : FVarId := ⟨`u⟩
@@ -12977,358 +12508,6 @@ def usetCounterexampleModule : Spec.Module :=
 
 private def usetBoxCtorOp : RuntimeOp :=
   .allocCtor ⟨`BoxU.mk, 0, 0, 1, 0⟩ #[] .object
-
-private def usetCtorFn : Function :=
-  match ResidentConstructor.constructorFunction 0 usetBoxCtorOp with
-  | .ok f => f
-  | .error _ => { name := `fir_alloc_ctor_0, params := #[], results := #[], locals := #[], body := [] }
-
-private theorem usetCtorFn_ok : ResidentConstructor.constructorFunction 0 usetBoxCtorOp = .ok usetCtorFn := by
-  unfold usetCtorFn
-  have hOk : (ResidentConstructor.constructorFunction 0 usetBoxCtorOp).isOk = true := by decide +kernel
-  cases h : ResidentConstructor.constructorFunction 0 usetBoxCtorOp with
-  | ok f => rfl
-  | error e => simp [h, Except.isOk, Except.toBool] at hOk
-
-private theorem usetCtorFn_facts :
-    usetCtorFn.name = `fir_alloc_ctor_0 ∧
-    usetCtorFn.params = #[] ∧
-    usetCtorFn.results = #[.object] ∧
-    usetCtorFn.name ≠ rlRewriteProbeName ∧
-    usetCtorFn.name ∉ residentInstalledHelperNames.toList ∧
-    noRtListBool usetCtorFn.body = true ∧
-    callsInList residentInstalledHelperNames.toList usetCtorFn.body = true ∧
-    (∀ i ∈ usetCtorFn.body, NoDirectSelfCall usetCtorFn.name i) ∧
-    (∀ i ∈ usetCtorFn.body, NoCheckedDecInstr i) ∧
-    rdcFunctionCalls usetCtorFn [] = [ResidentAllocator.allocateName] := by
-  have hNoSelf : ∀ i ∈ usetCtorFn.body, NoDirectSelfCall usetCtorFn.name i := by
-    have hC : usetCtorFn.body.all (fun i =>
-        match i with
-        | .call (.declaration n) => n != usetCtorFn.name
-        | .block _ _ | .loop _ _ | .ifElse _ _ => false
-        | _ => true) = true := by decide +kernel
-    intro i hi
-    have hi' := List.all_eq_true.mp hC i hi
-    cases i with
-    | call t => cases t <;> simp [NoDirectSelfCall] at hi' ⊢; exact hi'
-    | block _ _ | loop _ _ | ifElse _ _ => simp at hi'
-    | _ => simp [NoDirectSelfCall]
-  have hNoCD : ∀ i ∈ usetCtorFn.body, NoCheckedDecInstr i :=
-    fun i hi => noCheckedDecInstr_of_noRuntimeOpInstr (sizeOf i) i (Nat.le_refl _)
-      (noRuntimeOpInstr_of_noRtListBool usetCtorFn.body (by decide +kernel) i hi)
-  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-    by rw [residentInstalledHelperNames_eq_lit]; decide +kernel,
-    by decide +kernel,
-    by rw [residentInstalledHelperNames_eq_lit]; decide +kernel,
-    hNoSelf, hNoCD, by decide +kernel⟩
-
-private def checkCtorHelperStep (stack? : Option (List AbiKind)) : Instruction → Option (Option (List AbiKind))
-  | .i32Const kind _ =>
-      if kind.valueType == .i32 then some (stack?.map (· ++ [kind])) else none
-  | .localGet fv =>
-      if fv == ⟨`address⟩ then some (stack?.map (· ++ [.uint32])) else none
-  | .localSet fv =>
-      if fv == ⟨`address⟩ then
-        match stack? with
-        | none => some none
-        | some s =>
-            if s.length < 1 then none
-            else
-              let r := s.take (s.length - 1)
-              let o := s.drop (s.length - 1)
-              if o.length == 1 && (o[0]?.map (·.refines .uint32)).getD false then some (some r) else none
-      else none
-  | .call (.declaration nm) =>
-      if nm == ResidentAllocator.allocateName then
-        match stack? with
-        | none => some none
-        | some s =>
-            if s.length < 1 then none
-            else
-              let r := s.take (s.length - 1)
-              let o := s.drop (s.length - 1)
-              if o.length == 1 && (o[0]?.map (·.refines .uint32)).getD false then some (some (r ++ [.uint32])) else none
-      else none
-  | .i32Store8 v _ | .i32Store16 v _ | .i32Store v _ =>
-      if v.valueType == .i32 then
-        match stack? with
-        | none => some none
-        | some s =>
-            if s.length < 2 then none
-            else
-              let r := s.take (s.length - 2)
-              let o := s.drop (s.length - 2)
-              match o[0]?, o[1]? with
-              | some a, some x =>
-                  if a.refines .uint32 && x.refines v then some (some r) else none
-              | _, _ => none
-      else none
-  | .i64ExtendI32U res =>
-      if res.valueType == .i64 then
-        match stack? with
-        | none => some none
-        | some s =>
-            if s.isEmpty then none
-            else
-              let r := s.take (s.length - 1)
-              match s.getLast? with
-              | some a => if a.valueType == .i32 then some (some (r ++ [res])) else none
-              | none => none
-      else none
-  | .i32WrapI64 res =>
-      if res.valueType == .i32 then
-        match stack? with
-        | none => some none
-        | some s =>
-            if s.isEmpty then none
-            else
-              let r := s.take (s.length - 1)
-              match s.getLast? with
-              | some a => if a.valueType == .i64 then some (some (r ++ [res])) else none
-              | none => none
-      else none
-  | .ret =>
-      match stack? with
-      | none => some none
-      | some s =>
-          if s.length == 1 && (s[0]?.map (·.refines .object)).getD false then some none else none
-  | _ => none
-
-private def checkCtorHelperBody (body : List Instruction) (stack? : Option (List AbiKind)) : Bool :=
-  match body with
-  | [] => stack?.isNone
-  | i :: rest =>
-      match checkCtorHelperStep stack? i with
-      | some stack'? => checkCtorHelperBody rest stack'?
-      | none => false
-
-private theorem checkInstructions_of_checkCtorHelperBody
-    (ctx : CheckContext)
-    (hMem : ctx.module.memory.isSome = true)
-    (hAddr : ctx.localKind? ⟨`address⟩ = some .uint32)
-    (hAlloc : ctx.callSignature? (.declaration ResidentAllocator.allocateName) =
-      some { params := #[.uint32], results := #[.uint32] })
-    (hRes : ctx.function.results = #[.object])
-    (body : List Instruction) (stack? : Option (List AbiKind))
-    (hOk : checkCtorHelperBody body stack? = true) :
-    checkInstructions ctx stack? body = .ok { fallthrough := none, branches := [] } := by
-  have hPop1 : ∀ (s : List AbiKind) (k : AbiKind),
-      (¬ s.length < 1) →
-      (s.drop (s.length - 1)).length = 1 →
-      ((s.drop (s.length - 1))[0]?.map (·.refines k)).getD false = true →
-      popKinds ctx.function.name s [k] = .ok (s.take (s.length - 1)) := by
-    intro s k hGe hLen hRef
-    cases hD : s.drop (s.length - 1) with
-    | nil => simp [hD] at hLen
-    | cons a tl =>
-        cases tl with
-        | nil =>
-            simp only [hD, List.getElem?_cons_zero, Option.map_some, Option.getD_some] at hRef
-            unfold popKinds
-            have hNotLt : ¬ s.length < ([k] : List AbiKind).length := by simpa using hGe
-            have hNeNil : s ≠ [] := by intro h; subst h; simp at hGe
-            simp [hNeNil, hD, hRef, stackMatches, List.zip, pure, Except.pure]
-        | cons _ _ => simp [hD] at hLen
-  have hStep : ∀ i st st', checkCtorHelperStep st i = some st' →
-      checkInstruction ctx st i = .ok { fallthrough := st', branches := [] } := by
-    intro i st st' hS
-    cases i with
-    | i32Const kind val =>
-        simp only [checkCtorHelperStep] at hS
-        split at hS
-        · rename_i hVT; simp only [Option.some.injEq] at hS; subst hS
-          simp [checkInstruction, hVT, pure, Except.pure]
-        · cases hS
-    | localGet fv =>
-        simp only [checkCtorHelperStep] at hS
-        split at hS
-        · rename_i hEq; have hFv : fv = ⟨`address⟩ := beq_iff_eq.mp hEq; subst hFv
-          simp only [Option.some.injEq] at hS; subst hS
-          simp [checkInstruction, hAddr, pure, Except.pure]
-        · cases hS
-    | localSet fv =>
-        simp only [checkCtorHelperStep] at hS
-        split at hS
-        · rename_i hEq; have hFv : fv = ⟨`address⟩ := beq_iff_eq.mp hEq; subst hFv
-          cases st with
-          | none =>
-              simp only [Option.some.injEq] at hS; subst hS
-              simp [checkInstruction, hAddr, Option.mapM, Bind.bind, Except.bind, pure, Except.pure]
-          | some s =>
-              simp only at hS
-              split at hS
-              · cases hS
-              · rename_i hGe
-                split at hS
-                · rename_i hCond
-                  simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-                  simp only [Option.some.injEq] at hS; subst hS
-                  simp [checkInstruction, hAddr, hPop1 s .uint32 hGe hCond.1 hCond.2,
-                    Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind, pure, Except.pure]
-                · cases hS
-        · cases hS
-    | call target =>
-        cases target with
-        | runtime _ => simp [checkCtorHelperStep] at hS
-        | declaration nm =>
-            simp only [checkCtorHelperStep] at hS
-            split at hS
-            · rename_i hEq; have hNm : nm = ResidentAllocator.allocateName := beq_iff_eq.mp hEq; subst hNm
-              cases st with
-              | none =>
-                  simp only [Option.some.injEq] at hS; subst hS
-                  simp [checkInstruction, hAlloc, Option.mapM, Bind.bind, Except.bind, pure, Except.pure]
-              | some s =>
-                  simp only at hS
-                  split at hS
-                  · cases hS
-                  · rename_i hGe
-                    split at hS
-                    · rename_i hCond
-                      simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-                      simp only [Option.some.injEq] at hS; subst hS
-                      simp [checkInstruction, hAlloc, hPop1 s .uint32 hGe hCond.1 hCond.2,
-                        Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind, pure, Except.pure]
-                    · cases hS
-            · cases hS
-    | i32Store8 v off | i32Store16 v off | i32Store v off =>
-        simp only [checkCtorHelperStep] at hS
-        split at hS
-        · rename_i hVT
-          cases st with
-          | none =>
-              simp only [Option.some.injEq] at hS; subst hS
-              simp [checkInstruction, valCheckStorePhysical, hVT, hMem, Option.mapM, Bind.bind, Except.bind, pure, Except.pure]
-          | some s =>
-              simp only at hS
-              split at hS
-              · cases hS
-              · rename_i hGe
-                cases hD : s.drop (s.length - 2) with
-                | nil => simp [hD] at hS
-                | cons a tl =>
-                    cases tl with
-                    | nil => simp [hD] at hS
-                    | cons x tl2 =>
-                        have hLen2 : (s.drop (s.length - 2)).length = 2 := by simp; omega
-                        have hTl2 : tl2 = [] := by rw [hD] at hLen2; simpa using hLen2
-                        subst hTl2
-                        simp only [hD, List.getElem?_cons_zero, List.getElem?_cons_succ] at hS
-                        split at hS
-                        · rename_i hCond
-                          simp only [Bool.and_eq_true] at hCond
-                          simp only [Option.some.injEq] at hS; subst hS
-                          have hNotLt : ¬ s.length < 2 := hGe
-                          simp [checkInstruction, valCheckStorePhysical, popKinds, stackMatches, hVT, hMem, hNotLt, hD,
-                            hCond.1, hCond.2, List.zip, Option.mapM, Functor.map, Except.map,
-                            Bind.bind, Except.bind, pure, Except.pure]
-                        · cases hS
-        · cases hS
-    | i64ExtendI32U res =>
-        simp only [checkCtorHelperStep] at hS
-        split at hS
-        · rename_i hVT
-          cases st with
-          | none =>
-              simp only [Option.some.injEq] at hS; subst hS
-              simp [checkInstruction, valCheckUnaryPhysical, hVT, Option.mapM, Bind.bind, Except.bind, pure, Except.pure]
-          | some s =>
-              simp only at hS
-              split at hS
-              · cases hS
-              · rename_i hNE
-                have hNE' : s.isEmpty = false := by cases hE : s.isEmpty <;> simp_all
-                cases hL : s.getLast? with
-                | none => simp [hL] at hS
-                | some a =>
-                    simp only [hL] at hS
-                    split at hS
-                    · rename_i hAT
-                      simp only [Option.some.injEq] at hS; subst hS
-                      simp [checkInstruction, valCheckUnaryPhysical, hVT, hNE', hL, hAT,
-                        Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind, pure, Except.pure]
-                    · cases hS
-        · cases hS
-    | i32WrapI64 res =>
-        simp only [checkCtorHelperStep] at hS
-        split at hS
-        · rename_i hVT
-          cases st with
-          | none =>
-              simp only [Option.some.injEq] at hS; subst hS
-              simp [checkInstruction, valCheckUnaryPhysical, hVT, Option.mapM, Bind.bind, Except.bind, pure, Except.pure]
-          | some s =>
-              simp only at hS
-              split at hS
-              · cases hS
-              · rename_i hNE
-                have hNE' : s.isEmpty = false := by cases hE : s.isEmpty <;> simp_all
-                cases hL : s.getLast? with
-                | none => simp [hL] at hS
-                | some a =>
-                    simp only [hL] at hS
-                    split at hS
-                    · rename_i hAT
-                      simp only [Option.some.injEq] at hS; subst hS
-                      simp [checkInstruction, valCheckUnaryPhysical, hVT, hNE', hL, hAT,
-                        Option.mapM, Functor.map, Except.map, Bind.bind, Except.bind, pure, Except.pure]
-                    · cases hS
-        · cases hS
-    | ret =>
-        simp only [checkCtorHelperStep] at hS
-        cases st with
-        | none =>
-            simp only [Option.some.injEq] at hS; subst hS
-            simp [checkInstruction, pure, Except.pure]
-        | some s =>
-            simp only at hS
-            split at hS
-            · rename_i hCond
-              simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-              simp only [Option.some.injEq] at hS; subst hS
-              cases s with
-              | nil => simp at hCond
-              | cons a tl =>
-                  cases tl with
-                  | nil =>
-                      simp only [List.getElem?_cons_zero, Option.map_some, Option.getD_some] at hCond
-                      simp [checkInstruction, stackMatches, hRes, hCond.2,
-                        List.zip, pure, Except.pure]
-                  | cons _ _ => simp at hCond
-            · cases hS
-    | _ => simp [checkCtorHelperStep] at hS
-  induction body generalizing stack? with
-  | nil =>
-      simp only [checkCtorHelperBody] at hOk
-      cases stack? with
-      | none => simp [checkInstructions_nil]
-      | some _ => simp at hOk
-  | cons i rest ih =>
-      simp only [checkCtorHelperBody] at hOk
-      cases hS : checkCtorHelperStep stack? i with
-      | none => simp [hS] at hOk
-      | some st' =>
-          simp only [hS] at hOk
-          rw [checkInstructions_cons, hStep i stack? st' hS]
-          simp only [Bind.bind, Except.bind, ih st' hOk, List.nil_append, pure, Except.pure]
-
-private theorem validateFunction_usetCtorFn {m : Fir.Wasm.Module}
-    (hMem : m.memory.isSome = true)
-    (hAllocSig : m.checkIndex.callSignature? (.declaration ResidentAllocator.allocateName) =
-      some { params := #[.uint32], results := #[.uint32] }) :
-    Fir.Wasm.validateFunction m usetCtorFn = .ok () := by
-  have hLocNd : ((usetCtorFn.params ++ usetCtorFn.locals).map (·.1)).toList.Nodup := by decide +kernel
-  have hLocNameNd : ((usetCtorFn.params ++ usetCtorFn.locals).toList.map (·.1.name)).Nodup := by decide +kernel
-  have hLblNd : (collectLabels usetCtorFn.body).Nodup := by decide +kernel
-  refine validateFunction_ok_of_nodup m usetCtorFn hLocNd hLblNd
-    { fallthrough := none, branches := [] } ?_ rfl (fun _ h => by cases h)
-  apply checkInstructions_of_checkCtorHelperBody
-  · exact hMem
-  · exact validationContext_localKind_of_nodup m.checkIndex m usetCtorFn [] hLocNameNd
-      (⟨`address⟩, .uint32) (by decide +kernel)
-  · simpa [validationContext, CheckContext.callSignature?] using hAllocSig
-  · exact usetCtorFn_facts.2.2.1
-  · decide +kernel
 
 private theorem usetCounterexample_accepted :
     Accepted usetCounterexampleModule `main ∧
@@ -13373,28 +12552,21 @@ private theorem usetCounterexample_accepted :
     decide +kernel
   exact ⟨hAcc, hWasmSup⟩
 
-/-- **Part 5B (Gap 1b — Formal Counterexample: Unhandled `RuntimeOp.usizeSet`):**
-`usetCounterexampleModule` satisfies `Accepted`, `(binaryBackend lookupExport).Supported`,
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`, yet
-`ResidentPanicReport.link` and `compileBinaryArtifact` fail with
-`Source.CompileError.manifest "resident linker left 1 function import(s)"`.
-Tracked in `bugs/FIR-BUG-wasm-none-binary-linker-usize-field-ops.md`. -/
-theorem usetCounterexample_gap {Export Abi : Type}
+/-- The original admitted writer emits its constructor and an ordinary
+setter. The setter is generated for every linker-assigned ordinal. -/
+theorem usetCounterexample_fixed {Export Abi : Type}
     (lookupExport : ByteArray → Name → Option (Export × Abi)) :
     Accepted usetCounterexampleModule `main ∧
     (binaryBackend lookupExport).Supported usetCounterexampleModule.program #[`main] ∧
     NoErasedCachedCalls usetCounterexampleModule.program ∧
     DirectErasedJumpsProgram usetCounterexampleModule.program ∧
     NoApplyNameCollision usetCounterexampleModule.program ∧
-    let err : ResidentPanicReport.Error :=
-      .linker (.manifest "resident linker left 1 function import(s)")
-    (∃ lowered,
-      lowerWithTailCalls usetCounterexampleModule.program = .ok lowered ∧
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare lowered)
-          (#[`main].map binaryName))
-        (BinaryNames.prepare lowered) = .error err) ∧
-    compileBinaryArtifact usetCounterexampleModule.program #[`main] = .error (reprStr err) := by
+    ∃ lowered, lowerWithTailCalls usetCounterexampleModule.program = .ok lowered ∧
+      lowered.runtimeOperations = #[usetBoxCtorOp, .usizeSet 0] ∧
+      ResidentMutation.isSetter (.usizeSet 0) = true ∧
+      ∀ ordinal, ∃ w, ResidentMutation.setterFunction ordinal (.usizeSet 0) = .ok w ∧
+        w.name = ResidentMutation.setterName ordinal ∧
+        w.signature = (RuntimeOp.usizeSet 0).signature := by
   have ⟨hAcc, hWasmSup⟩ := usetCounterexample_accepted
   have hSupEntries : SupportedEntries usetCounterexampleModule.program #[`main] := by
     refine ⟨hWasmSup, by simp, ?_⟩
@@ -13436,7 +12608,7 @@ theorem usetCounterexample_gap {Export Abi : Type}
     simp only [usetCounterexampleModule, Spec.Module.ofProgram, usetCounterexampleProgram,
       List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hd
     subst hd; rfl
-  obtain ⟨raw, lowered, installed, _, hLow, hTail, hInst, hValI, _, _, _, _⟩ :=
+  obtain ⟨raw, lowered, _, _, hLow, hTail, _, _, _, _, _, _⟩ :=
     installFunctions_and_route_ok_of_accepted hAcc hSupEntries hResExt hNoPanic hNoErased hDirect hNoApply
   let opC : RuntimeOp := usetBoxCtorOp
   let opS : RuntimeOp := .usizeSet 0
@@ -13542,1068 +12714,22 @@ theorem usetCounterexample_gap {Export Abi : Type}
         tailCall_rewriteFunction_eq_of_no_self fn hNoSelfFn]
     simp [hMap1]
   subst hLowEq
-  have hPrepId : BinaryNames.prepare rawC = rawC := by
-    unfold BinaryNames.prepare
-    have hTbl : bnTable rawC = {} := by
-      unfold bnTable
-      rw [← Array.foldl_toList]
-      simp only [rawC, fn, List.foldl_cons, List.foldl_nil, bnRegister, main_binaryPlain, ↓reduceIte]
-    have hPl : rawC.functions.all bnFunctionLocalsPlain = true := by
-      simp [rawC, fn, bnFunctionLocalsPlain, bnInstrsLocalsPlain,
-        u_binaryLocalPlain, p_binaryLocalPlain]
-    simp [hTbl, hPl]
-  let instC : Fir.Wasm.Module := {
-    rawC with
-    functions := #[fn, ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor]
-    exports := #[`main, ResidentPanicReport.resetName]
-    memory := some ResidentRuntime.residentMemory }
-  have hInstEq : installed = instC := by
-    have hValR : Fir.Wasm.validateModule rawC = .ok () := by
-      obtain ⟨r', hL', hVR'⟩ := (Coverage.lowerWithTailCalls_success_iff usetCounterexampleModule.program).mp ⟨rawC, hTail⟩
-      exact (Except.ok.inj (hL'.symm.trans hLowC)) ▸ hVR'
-    have hI2 := (installFunctions_ok_of_valid_no_panic hValR rfl rfl
-      (fun imp himp => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at himp
-        rcases himp with rfl | rfl <;> simp [Fir.Wasm.runtimeImport, Import.declaration?])
-      (fun imp himp => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at himp
-        rcases himp with rfl | rfl <;> simp [Fir.Wasm.runtimeImport, Import.declaration?])
-      (fun f hf => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-        subst hf; exact ⟨by decide, by decide, by decide⟩)
-      (fun e he => by
-        simp only [rawC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-        subst he; exact simple_name_toString_ne_memory "main" (by decide))).1
-    rw [hPrepId] at hInst
-    exact congrArg Prod.fst (Except.ok.inj (hInst.symm.trans hI2))
-  subst hInstEq
-  have hMainBin : binaryName `main = `main := by unfold binaryName; rw [main_binaryPlain]; rfl
-  let policy := ResidentLinker.closedApplicationAvailablePolicy rawC (#[`main].map binaryName)
-  let rprPolicy : ResidentLinker.Policy :=
-    { policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) }
-  let pubExports : Array Name :=
-    (#[`main].map binaryName ++ ResidentLinker.allocatorExports).push ResidentPanicReport.resetName
-  have hPubExportsLit : pubExports =
-      #[`main, ResidentAllocator.frontierName, ResidentAllocator.setFrontierName,
-        ResidentAllocator.rewindName, ResidentAllocator.allocateName,
-        ResidentPanicReport.resetName] := by
-    simp [pubExports, ResidentLinker.allocatorExports, hMainBin]
-  have hValPol : rlValidatePolicy rprPolicy = .ok () :=
-    validatePolicy_closedApplicationAvailable_ok rawC (by simp)
-  have hStepsList : rprPolicy.steps.toList =
-      [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-       .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-       .setters, .increments, .releases, .tagSetters, .cacheSets,
-       .scalarBoxesAvailable, .numericAvailable, .bigNumeric,
-       .natArithmeticAvailable, .fixedWidthAvailable, .floatAvailable,
-       .arraysTrustedAvailable, .byteArraysTrustedAvailable, .natModAvailable,
-       .natShiftAvailable, .platformAvailable, .usizeAvailable,
-       .stringOperationsAvailable, .hashAvailable, .nameAvailable,
-       .stringLiterals, .fallbacksAvailable, .directSelfTailCallsAvailable] := by
-    simp [rprPolicy, policy, ResidentLinker.closedApplicationAvailablePolicy,
-      ResidentLinker.availableCommonSteps, ResidentLinker.commonSteps,
-      ResidentLinker.closedApplicationFamilySteps, rawC, opC, opS, usetBoxCtorOp]
-  have hRewEmpty : rlAvailableCallSiteRewrites rprPolicy.steps instC = #[] := by
-    unfold rlAvailableCallSiteRewrites
-    have hNoExt : instC.imports.filterMap (·.declaration?) = #[] := by
-      simp [instC, rawC, Fir.Wasm.runtimeImport, Import.declaration?]
-    rw [hNoExt, Array.filter_eq_empty_iff]
-    intro r hr
-    obtain ⟨s, _, hrIn⟩ := Array.mem_flatMap.mp hr
-    have hT := Array.all_eq_true'.mp (callSiteRewritesForStep_runtime_getTag s) r hrIn
-    cases hRT : r.target with
-    | runtime ro =>
-        rw [hRT] at hT
-        have hRoEq : ro = .getTag := beq_iff_eq.mp hT
-        subst hRoEq
-        simp [instC, rawC, opC, opS, usetBoxCtorOp]
-    | declaration d =>
-        simp
-  have hRefineId : instC.functions.map (ResidentCallSite.refineFunctionLocals #[]) = instC.functions := by
-    apply Array.ext'; rw [Array.toList_map]
-    exact list_map_eq_self_of_forall _ _ (fun f _ => refineFunctionLocals_empty f)
-  have hOpsInst : collectRuntimeOps instC.functions = #[opC, opS] := by
-    have hFn2 : collectRuntimeOps #[fn] = #[opC, opS] := by
-      have hNe : (opC == opS) = false := by decide
-      simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction,
-        fn, Std.HashSet.contains_insert, hNe]
-    change collectRuntimeOps (#[fn] ++ #[ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor]) = #[opC, opS]
-    rw [collectRuntimeOps_append_no_ops #[fn] _ (fun f hf => by
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl
-      · exact appendFunction_no_runtime_ops
-      · exact resetFunction_no_runtime_ops)]
-    exact hFn2
-  have hSpecId : ResidentRelease.specializeCheckedDecrements instC = instC := by
-    unfold ResidentRelease.specializeCheckedDecrements
-    have hFns : instC.functions.map ResidentRelease.specializeCheckedDecrementFunction = instC.functions := by
-      apply Array.ext'; rw [Array.toList_map]
-      apply list_map_eq_self_of_forall; intro f hf
-      unfold ResidentRelease.specializeCheckedDecrementFunction
-      have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
-        apply specializeCheckedDecrementInstructions_no_dec
-        simp only [instC, List.mem_cons, List.not_mem_nil, or_false] at hf
-        rcases hf with rfl | rfl | rfl
-        · intro i hi; simp only [fn, List.mem_cons, List.not_mem_nil, or_false] at hi
-          rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-            simp [NoCheckedDecInstr, opC, opS, usetBoxCtorOp]
-        · exact appendFunction_no_checked_dec
-        · exact resetFunction_no_checked_dec
-      rw [hBody]
-    simp only [hFns, hOpsInst]
-    rfl
-  have hSTC : rlSourceTailCalls rprPolicy.steps instC = .ok instC := by
-    change rlSourceTailCalls (closedReportPolicy rawC (#[`main].map binaryName)).steps instC = .ok instC
-    rw [sourceTailCalls_closedApplicationAvailable_ok rawC instC (#[`main].map binaryName)]
-    have hNoTC : instC.functions.map (fun f => (TailCall.rewriteFunction f).1) = instC.functions := by
-      apply Array.ext'; rw [Array.toList_map]
-      apply list_map_eq_self_of_forall; intro f hf
-      apply tailCall_rewriteFunction_eq_of_no_self
-      simp only [instC, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl
-      · exact hNoSelfFn
-      · exact appendFunction_no_self_call
-      · exact resetFunction_no_self_call
-    rw [hNoTC]
-  -- Plan 1: steps 1–5 (`plan1_head5_unhandled_ops`), step 6 (`.constructors` -> `usetCtorFn`),
-  -- steps 7–12 (`plan1_tail6_unhandled_ops`), then batch rewrite `fn` -> `fn'`!
-  let fn' : Function := {
-    fn with
-    body := [.call (.declaration `fir_alloc_ctor_0), .localSet ⟨`p⟩,
-             .localGet ⟨`p⟩, .localGet ⟨`u⟩, .call (.runtime opS),
-             .localGet ⟨`p⟩, .ret] }
-  let plan1Steps : Array ResidentLinker.Step :=
-    #[.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-      .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-      .setters, .increments, .releases, .tagSetters]
-  let m1 : Fir.Wasm.Module := {
-    imports := #[Fir.Wasm.runtimeImport 0 opS]
-    functions := #[fn', ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor] ++
-      (ResidentAllocator.functions 0 ++ #[usetCtorFn] ++
-        #[rrcIncOnceFn, ResidentRelease.releaseHeaderFunction, decOnce0])
-    exports := (#[`main, ResidentPanicReport.resetName] ++ ResidentAllocator.helperNames).push `fir_alloc_ctor_0
-    initializers := #[]
-    runtimeOperations := #[opS]
-    closureDispatch := #[]
-    closureDescriptors := #[]
-    memory := some ResidentRuntime.residentMemory
-    dataSegments := #[]
-    globals := #[rprHeapStartGlobal] }
-  have hUnhandledOpS : UnhandledOp opS := by
-    unfold UnhandledOp
-    refine ⟨(fun h => by simp [opS] at h), (fun h => by simp [opS] at h), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      by simp [opS, rsbRuntimeName?], by simp [opS, rfRuntimeName?], rfl, by simp [opS, rrIsClosureAppOp]⟩
-  have hPlan1Ok : rlApplyPersistentPlan plan1Steps instC = .ok m1 := by
-    let skeletons := instC.functions.map fun f => { f with body := [] }
-    let targets : Array CallTarget := #[.runtime opC, .runtime opS]
-    let probe : Function := {
-      name := rlRewriteProbeName, params := #[], results := #[], locals := #[]
-      body := [.block (rlRewriteProbeLabel 0) [.call (.runtime opC)],
-               .block (rlRewriteProbeLabel 1) [.call (.runtime opS)]] }
-    let probe' : Function := {
-      probe with
-      body := [.block (rlRewriteProbeLabel 0) [.call (.declaration `fir_alloc_ctor_0)],
-               .block (rlRewriteProbeLabel 1) [.call (.runtime opS)]] }
-    let m0 : Fir.Wasm.Module := { instC with functions := skeletons.push probe }
-    let mAlloc : Fir.Wasm.Module := {
-      m0 with
-      functions := m0.functions ++ ResidentAllocator.functions 0
-      exports := m0.exports ++ ResidentAllocator.helperNames
-      memory := some ResidentRuntime.residentMemory
-      globals := #[rprHeapStartGlobal] }
-    have hHead5 := plan1_head5_unhandled_ops m0 #[opC, opS] rfl rfl rfl rfl rfl
-      (fun o ho => by
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at ho
-        rcases ho with rfl | rfl
-        · refine ⟨rfl, rfl, rfl, by simp [opC, usetBoxCtorOp, rrIsClosureAppOp]⟩
-        · exact ⟨hUnhandledOpS.2.2.1, hUnhandledOpS.2.2.2.1, hUnhandledOpS.2.2.2.2.1,
-            hUnhandledOpS.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩)
-      (fun f hf => by
-        simp only [m0, skeletons, instC, Array.mem_push, Array.mem_map, List.mem_toArray,
-          List.mem_cons, List.not_mem_nil, or_false] at hf
-        rcases hf with ⟨g, (rfl | rfl | rfl), rfl⟩ | rfl
-        · rw [residentInstalledHelperNames_eq_lit]; decide +kernel
-        · exact residentInstalledHelperNames_facts.2.2.1
-        · exact residentInstalledHelperNames_facts.2.2.2.1
-        · exact residentInstalledHelperNames_facts.2.2.2.2.2.1)
-      (fun e he => by
-        simp only [m0, instC, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl
-        · rw [residentInstalledHelperNames_eq_lit]; decide +kernel
-        · exact residentInstalledHelperNames_facts.2.2.2.1)
-    let mCtor : Fir.Wasm.Module := {
-      mAlloc with
-      imports := #[Fir.Wasm.runtimeImport 0 opS]
-      functions := (skeletons.push probe' ++ ResidentAllocator.functions 0) ++ #[usetCtorFn]
-      exports := mAlloc.exports.push `fir_alloc_ctor_0
-      runtimeOperations := #[opS] }
-    have hStep6 : rlApplyStep false .constructors mAlloc = .ok mCtor := by
-      unfold rlApplyStep rlTransform; dsimp only; unfold ResidentConstructor.internalizeConstructors
-      have hHasAlloc : mAlloc.functions.any (·.name == ResidentAllocator.allocateName) = true := by
-        rw [Array.any_eq_true]
-        have hM : ResidentAllocator.allocateFunction 0 ∈ mAlloc.functions := by
-          simp only [mAlloc, Array.mem_append]; right; simp [ResidentAllocator.functions]
-        obtain ⟨i, hi, hAt⟩ := Array.mem_iff_getElem.mp hM
-        exact ⟨i, hi, by rw [hAt]; rfl⟩
-      have hFiltCtor : mAlloc.runtimeOperations.filter ResidentConstructor.isConstructor = #[opC] := by
-        apply Array.ext'; rw [Array.toList_filter]
-        simp only [mAlloc, m0, instC, rawC, opC, opS, usetBoxCtorOp,
-          List.filter_cons, List.filter_nil, ResidentConstructor.isConstructor, ↓reduceIte,
-          Bool.false_eq_true]
-      have hNotResCtor :
-          (mAlloc.imports.any (·.declaration? == some `fir_alloc_ctor_0) ||
-           mAlloc.functions.any (·.name == `fir_alloc_ctor_0) ||
-           mAlloc.exports.contains `fir_alloc_ctor_0) = false := by
-        have hI : mAlloc.imports.any (·.declaration? == some `fir_alloc_ctor_0) = false := by
-          rw [← Array.any_toList]; rfl
-        have hF : mAlloc.functions.any (·.name == `fir_alloc_ctor_0) = false := by
-          have hAllocNo : (ResidentAllocator.functions 0).any (·.name == `fir_alloc_ctor_0) = false := by
-            decide +kernel
-          have hSkelNo : skeletons.any (·.name == `fir_alloc_ctor_0) = false := by
-            rw [← Array.any_toList, Array.toList_map]
-            simp [instC, fn, ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction,
-              ResidentPanicReport.appendName, ResidentPanicReport.resetName]
-          simp [mAlloc, m0, probe, rlRewriteProbeName, hAllocNo, hSkelNo]
-        have hE : mAlloc.exports.contains `fir_alloc_ctor_0 = false := by
-          have hAllocE : ResidentAllocator.helperNames.contains `fir_alloc_ctor_0 = false := by decide +kernel
-          rw [Array.contains_append, hAllocE, Bool.or_false]
-          rw [← Array.contains_toList]
-          simp [m0, instC, ResidentPanicReport.resetName]
-        rw [hI, hF, hE]; rfl
-      have hCtorName : ResidentConstructor.constructorName 0 = `fir_alloc_ctor_0 := rfl
-      let namesMap : Std.HashMap RuntimeOp Name :=
-        (Std.HashMap.emptyWithCapacity 1).insert opC `fir_alloc_ctor_0
-      have hMapFns : mAlloc.functions.map (rctorRewriteFn namesMap) =
-          skeletons.push probe' ++ ResidentAllocator.functions 0 := by
-        have hRewNoRt : ∀ (f : Function), (∀ i ∈ f.body, NoRuntimeOpInstr i) →
-            rctorRewriteFn namesMap f = f := by
-          intro f hf
-          unfold rctorRewriteFn
-          have hB : f.body.map (rctorRewriteInstr namesMap) = f.body := by
-            have go : ∀ (n : Nat) (i : Instruction), sizeOf i ≤ n → NoRuntimeOpInstr i →
-                rctorRewriteInstr namesMap i = i := by
-              intro n; induction n with
-              | zero => intro i h; cases i <;> simp at h
-              | succ k ih =>
-                  have goL : ∀ (xs : List Instruction), sizeOf xs ≤ k → (∀ x ∈ xs, NoRuntimeOpInstr x) →
-                      xs.map (rctorRewriteInstr namesMap) = xs := by
-                    intro xs; induction xs with
-                    | nil => intro _ _; rfl
-                    | cons a tl ihL =>
-                        intro hSz hNo
-                        rw [List.map_cons, ih a (by simp at hSz; omega) (hNo a List.mem_cons_self),
-                          ihL (by simp at hSz; omega) (fun x hx => hNo x (List.mem_cons_of_mem _ hx))]
-                  intro i hSz hNo
-                  cases i with
-                  | call t => cases t with | runtime _ => unfold NoRuntimeOpInstr at hNo; exact hNo.elim | declaration _ => unfold rctorRewriteInstr; rfl
-                  | block l b => unfold NoRuntimeOpInstr at hNo; unfold rctorRewriteInstr; rw [goL b (by simp at hSz; omega) hNo]
-                  | loop l b => unfold NoRuntimeOpInstr at hNo; unfold rctorRewriteInstr; rw [goL b (by simp at hSz; omega) hNo]
-                  | ifElse t e =>
-                      unfold NoRuntimeOpInstr at hNo; unfold rctorRewriteInstr
-                      rw [goL t (by simp at hSz; omega) hNo.1, goL e (by simp at hSz; omega) hNo.2]
-                  | _ => unfold rctorRewriteInstr; rfl
-            exact list_map_eq_self_of_forall _ _ (fun x hx => go (sizeOf x) x (Nat.le_refl _) (hf x hx))
-          cases f; simp [hB]
-        have hSkelId : skeletons.map (rctorRewriteFn namesMap) = skeletons := by
-          apply Array.ext'; rw [Array.toList_map]
-          apply list_map_eq_self_of_forall; intro f hf
-          obtain ⟨g, _, rfl⟩ := List.mem_map.mp (Array.toList_map ▸ hf)
-          exact hRewNoRt _ (fun _ h => by cases h)
-        have hAllocId : (ResidentAllocator.functions 0).map (rctorRewriteFn namesMap) =
-            ResidentAllocator.functions 0 := by
-          apply Array.ext'; rw [Array.toList_map]
-          apply list_map_eq_self_of_forall; intro f hf
-          exact hRewNoRt f (noRuntimeOpInstr_of_noRtListBool f.body
-            (List.all_eq_true.mp plan1Helpers_facts.2.1 f
-              (by simp only [plan1Helpers, Array.toList_append, List.mem_append]; exact Or.inl hf)))
-        have hProbeRew : rctorRewriteFn namesMap probe = probe' := by
-          have hGetC : namesMap[opC]? = some `fir_alloc_ctor_0 := by
-            simp [namesMap]
-          have hGetS : namesMap[opS]? = none := by
-            have hNe : (opC == opS) = false := by decide
-            simp [namesMap, hNe]
-          simp [rctorRewriteFn, rctorRewriteInstr, probe, probe', hGetC, hGetS]
-        simp only [mAlloc, m0, Array.map_append, Array.map_push, hSkelId, hAllocId, hProbeRew]
-      have hInstBind : rctorInstallBinding (skeletons.push probe' ++ ResidentAllocator.functions 0)
-          (rctorBindingMk opC `fir_alloc_ctor_0 usetCtorFn) =
-          .ok ((skeletons.push probe' ++ ResidentAllocator.functions 0) ++ #[usetCtorFn]) := by
-        unfold rctorInstallBinding
-        have hNo : (skeletons.push probe' ++ ResidentAllocator.functions 0).any (·.name == `fir_alloc_ctor_0) = false := by
-          have hAllocNo : (ResidentAllocator.functions 0).any (·.name == `fir_alloc_ctor_0) = false := by
-            decide +kernel
-          have hSkelNo : skeletons.any (·.name == `fir_alloc_ctor_0) = false := by
-            rw [← Array.any_toList, Array.toList_map]
-            simp [instC, fn, ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction,
-              ResidentPanicReport.appendName, ResidentPanicReport.resetName]
-          simp [probe', probe, rlRewriteProbeName, hAllocNo, hSkelNo]
-        simp only [hNo, Bool.false_eq_true, ↓reduceIte, pure, Except.pure]
-        rw [Array.push_eq_append]
-      have hUpdOps : Fir.Wasm.updateRuntimeOps #[opC, opS] #[opC] #[usetCtorFn] = #[opS] := by
-        unfold Fir.Wasm.updateRuntimeOps
-        have hNe : (opC == opS) = false := by decide
-        have hFilt : (#[opC, opS].filter fun operation =>
-            !(#[opC].foldl (init := Std.HashSet.emptyWithCapacity #[opC].size) fun removed operation =>
-              removed.insert operation).contains operation) = #[opS] := by
-          apply Array.ext'; rw [Array.toList_filter, ← Array.foldl_toList]
-          simp [Std.HashSet.contains_insert, hNe]
-        dsimp only
-        rw [hFilt]
-        unfold collectRuntimeOpsFrom
-        dsimp only
-        rw [← Array.foldl_toList, ← Array.foldl_toList]
-        simp only [List.foldl_cons, List.foldl_nil,
-          collectRuntimeOpsFromInstrs_no_ops usetCtorFn.body _
-            (noRuntimeOpInstr_of_noRtListBool _ usetCtorFn_facts.2.2.2.2.2.1)]
-      have hAddExp : Fir.Wasm.addUnique mAlloc.exports `fir_alloc_ctor_0 = mAlloc.exports.push `fir_alloc_ctor_0 := by
-        unfold Fir.Wasm.addUnique
-        have hNotE : mAlloc.exports.contains `fir_alloc_ctor_0 = false := by
-          have hAllocE : ResidentAllocator.helperNames.contains `fir_alloc_ctor_0 = false := by decide +kernel
-          simp only [mAlloc, m0, instC, Array.contains_append, hAllocE, Bool.or_false]
-          rw [← Array.contains_toList]
-          simp [ResidentPanicReport.resetName]
-        simp only [hNotE, Bool.false_eq_true, ↓reduceIte]
-      have hZip1 : (#[opC] : Array RuntimeOp).toList.zipIdx.toArray = #[(opC, 0)] := rfl
-      simp only [Bool.false_eq_true, ↓reduceIte, hHasAlloc,
-        show mAlloc.memory = some ResidentRuntime.residentMemory from rfl,
-        beq_self_eq_true, hFiltCtor, hZip1]
-      change ((([(opC, 0)].toArray.mapM _ >>= fun bindings => _) : Except ResidentConstructor.LinkError Fir.Wasm.Module) |>.mapError _) = _
-      rw [List.mapM_toArray]
-      simp only [List.mapM_cons, List.mapM_nil, hCtorName, hNotResCtor, opC,
-        Bool.false_eq_true, ↓reduceIte, usetCtorFn_ok, Bind.bind, Except.bind, pure, Except.pure,
-        Functor.map, Except.map, Except.mapError]
-      have hFoldNames :
-          (#[rctorBindingMk opC `fir_alloc_ctor_0 usetCtorFn]).foldl
-            (init := Std.HashMap.emptyWithCapacity 1)
-            (fun names b => names.insert (rctorBindingOp b) (rctorBindingName b)) = namesMap := rfl
-      have hMapFnArr : (#[rctorBindingMk opC `fir_alloc_ctor_0 usetCtorFn]).map rctorBindingFn = #[usetCtorFn] := by
-        simp
-      have hFoldExp :
-          (#[rctorBindingMk opC `fir_alloc_ctor_0 usetCtorFn]).foldl
-            (fun exports b => Fir.Wasm.addUnique exports (rctorBindingName b)) mAlloc.exports =
-          mAlloc.exports.push `fir_alloc_ctor_0 := by
-        rw [← Array.foldl_toList]; simp only [List.foldl_cons, List.foldl_nil, hAddExp]
-      have hExtMAlloc : mAlloc.imports.filter (·.operation?.isNone) = #[] := by
-        simp [mAlloc, m0, instC, rawC, Fir.Wasm.runtimeImport, Import.operation?]
-      have hSz1 : (#[rctorBindingMk opC `fir_alloc_ctor_0 usetCtorFn]).size = 1 := rfl
-      rw [← Array.foldl_toList, ← Array.foldl_toList, ← Array.foldlM_toList, hSz1]
-      simp only [List.foldl_cons, List.foldl_nil, List.foldlM_cons, List.foldlM_nil
-        ]
-      rw [show (Std.HashMap.emptyWithCapacity 1).insert usetBoxCtorOp `fir_alloc_ctor_0 = namesMap from rfl,
-        hMapFns, hInstBind]
-      simp only [Bind.bind, Except.bind, pure, Except.pure,
-        show mAlloc.runtimeOperations = #[opC, opS] from rfl, hExtMAlloc, Array.append_empty, hAddExp]
-      rw [hMapFnArr, hUpdOps]
-      rfl
-    have hOpsCtor : collectRuntimeOps mCtor.functions = #[opS] := by
-      have hProbeOps : collectRuntimeOps (skeletons.push probe') = #[opS] := by
-        have hSkelNo : ∀ f ∈ skeletons, ∀ i ∈ f.body, NoRuntimeOpInstr i := by
-          intro f hf i hi; obtain ⟨_, _, rfl⟩ := Array.mem_map.mp hf; cases hi
-        rw [Array.push_eq_append, collectRuntimeOps_prepend_no_ops skeletons #[probe'] hSkelNo]
-        simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction,
-          probe', probe, opS]
-      have hTailNo : ∀ f ∈ ResidentAllocator.functions 0 ++ #[usetCtorFn],
-          ∀ i ∈ f.body, NoRuntimeOpInstr i := by
-        intro f hf
-        rw [Array.mem_append] at hf
-        rcases hf with hA | hC
-        · exact noRuntimeOpInstr_of_noRtListBool f.body
-            (List.all_eq_true.mp plan1Helpers_facts.2.1 f
-              (by simp only [plan1Helpers, Array.toList_append, List.mem_append]; exact Or.inl (Array.mem_toList_iff.mpr hA)))
-        · simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hC
-          subst hC; exact noRuntimeOpInstr_of_noRtListBool _ usetCtorFn_facts.2.2.2.2.2.1
-      rw [show mCtor.functions = skeletons.push probe' ++ (ResidentAllocator.functions 0 ++ #[usetCtorFn]) by
-        simp [mCtor]]
-      rw [collectRuntimeOps_append_no_ops _ _ hTailNo]
-      exact hProbeOps
-    have hHasAllocCtor : mCtor.functions.any (·.name == ResidentAllocator.allocateName) = true := by
-      rw [Array.any_eq_true]
-      have hM : ResidentAllocator.allocateFunction 0 ∈ mCtor.functions := by
-        simp only [mCtor, Array.mem_append]; left; right; simp [ResidentAllocator.functions]
-      obtain ⟨i, hi, hAt⟩ := Array.mem_iff_getElem.mp hM
-      exact ⟨i, hi, by rw [hAt]; rfl⟩
-    have hHasRecCtor : mCtor.functions.any (·.name == ResidentAllocator.recycleName) = true := by
-      rw [Array.any_eq_true]
-      have hM : ResidentAllocator.recycleFunction 0 ∈ mCtor.functions := by
-        simp only [mCtor, Array.mem_append]; left; right; simp [ResidentAllocator.functions]
-      obtain ⟨i, hi, hAt⟩ := Array.mem_iff_getElem.mp hM
-      exact ⟨i, hi, by rw [hAt]; rfl⟩
-    have hNoCDCtor : ∀ f ∈ mCtor.functions, ∀ i ∈ f.body, NoCheckedDecInstr i := by
-      intro f hf
-      simp only [mCtor, Array.mem_append, Array.mem_push] at hf
-      rcases hf with ((hSk | rfl) | hA) | hC
-      · obtain ⟨_, _, rfl⟩ := Array.mem_map.mp hSk; intro _ hi; cases hi
-      · intro i hi
-        simp only [probe', List.mem_cons, List.not_mem_nil, or_false] at hi
-        rcases hi with rfl | rfl <;> simp [NoCheckedDecInstr, opS]
-      · exact plan1Helpers_facts.2.2.2.1 f
-          (by simp only [plan1Helpers, Array.toList_append, List.mem_append]; exact Or.inl (Array.mem_toList_iff.mpr hA))
-      · simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hC
-        subst hC; exact usetCtorFn_facts.2.2.2.2.2.2.2.2.1
-    have hNotRCCtor : ∀ nm ∈ #[ResidentReferenceCount.incrementOnceName,
-        ResidentRelease.releaseHeaderName, ResidentRelease.decrementOnceName].toList,
-        (mCtor.imports.any (·.declaration? == some nm) ||
-         mCtor.functions.any (·.name == nm) ||
-         mCtor.exports.contains nm) = false := by
-      intro nm hnm
-      have hI : mCtor.imports.any (·.declaration? == some nm) = false := by
-        simp [mCtor, Fir.Wasm.runtimeImport, Import.declaration?]
-      have hAllocF : (ResidentAllocator.functions 0).any (·.name == nm) = false := by
-        have hAll : (#[ResidentReferenceCount.incrementOnceName,
-            ResidentRelease.releaseHeaderName, ResidentRelease.decrementOnceName].toList.all fun x =>
-            !(ResidentAllocator.functions 0).toList.any (·.name == x)) = true := by decide +kernel
-        rw [← Array.any_toList]; simpa using List.all_eq_true.mp hAll nm hnm
-      have hAllocE : ResidentAllocator.helperNames.contains nm = false := by
-        have hAll : (#[ResidentReferenceCount.incrementOnceName,
-            ResidentRelease.releaseHeaderName, ResidentRelease.decrementOnceName].toList.all fun x =>
-            !ResidentAllocator.helperNames.toList.contains x) = true := by decide +kernel
-        rw [← Array.contains_toList]; simpa using List.all_eq_true.mp hAll nm hnm
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
-      have hF : mCtor.functions.any (·.name == nm) = false := by
-        have hSkelNo : skeletons.any (·.name == nm) = false := by
-          rw [← Array.any_toList, Array.toList_map]
-          simp only [instC, fn, List.map_cons, List.map_nil,
-            ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction,
-            ResidentPanicReport.appendName, ResidentPanicReport.resetName]
-          rcases hnm with rfl | rfl | rfl <;> decide
-        simp only [mCtor, probe', probe, Array.any_append, Array.any_push,
-          hAllocF, hSkelNo, Bool.or_false, Bool.false_or]
-        rw [← Array.any_toList]
-        simp only [List.any_cons, List.any_nil, Bool.or_false, usetCtorFn_facts.1]
-        rcases hnm with rfl | rfl | rfl <;> decide
-      have hE : mCtor.exports.contains nm = false := by
-        simp only [mCtor, mAlloc, m0, instC, Array.contains_push, Array.contains_append,
-          hAllocE, Bool.or_false]
-        rw [← Array.contains_toList]
-        simp only [List.contains_cons, List.contains_nil, Bool.or_false]
-        rcases hnm with rfl | rfl | rfl <;> decide
-      rw [hI, hF, hE]; rfl
-    have hTail6 := plan1_tail6_unhandled_ops mCtor #[opS] rfl rfl hOpsCtor rfl rfl
-      (fun o ho => by simp at ho; subst ho; exact hUnhandledOpS)
-      hHasAllocCtor hHasRecCtor hNoCDCtor hNotRCCtor
-    let mRel : Fir.Wasm.Module := {
-      mCtor with
-      functions := mCtor.functions ++ #[rrcIncOnceFn, ResidentRelease.releaseHeaderFunction, decOnce0] }
-    have hAllSteps : rlApplySteps false plan1Steps.toList m0 = .ok mRel := by
-      have hBind : ∀ (s1 s2 : List ResidentLinker.Step) (mod : Fir.Wasm.Module),
-          rlApplySteps false (s1 ++ s2) mod =
-            rlApplySteps false s1 mod >>= rlApplySteps false s2 := by
-        intro s1; induction s1 with
-        | nil => intro _ _; rfl
-        | cons s rest ih =>
-            intro s2 mod; simp only [List.cons_append, rlApplySteps, Bind.bind, Except.bind]
-            cases rlApplyStep false s mod with
-            | error _ => rfl
-            | ok mod' => exact ih s2 mod'
-      have hSp : plan1Steps.toList =
-          [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections, .closureMatches] ++
-          (.constructors :: [.immediateNaturals, .partialApplications, .setters, .increments, .releases, .tagSetters]) := rfl
-      rw [hSp, hBind, hHead5]
-      simp only [Bind.bind, Except.bind, rlApplySteps]
-      rw [hStep6]; dsimp only; exact hTail6
-    -- Unfold `rlApplyPersistentPlan` on `instC`
-    unfold rlApplyPersistentPlan
-    have hNotProbe : instC.functions.any (·.name == rlRewriteProbeName) = false := by
-      simp [instC, fn, ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction,
-        ResidentPanicReport.appendName, ResidentPanicReport.resetName, rlRewriteProbeName]
-    have hNoExt : instC.imports.filterMap (·.declaration?) = #[] := by
-      simp [instC, rawC, Fir.Wasm.runtimeImport, Import.declaration?]
-    have hTargetsEq : instC.runtimeOperations.map CallTarget.runtime = targets := by
-      apply Array.ext'; rw [Array.toList_map]; rfl
-    simp only [hNotProbe, hNoExt, hTargetsEq, show plan1Steps.isEmpty = false from rfl,
-      Bool.false_eq_true, ↓reduceIte, Array.filter_empty, Array.map_empty, Array.append_empty]
-    change (rlApplySteps false plan1Steps.toList m0 >>= fun planned => _) = _
-    rw [hAllSteps]; simp only [Bind.bind, Except.bind]
-    have hPrefLe : (instC.functions.map fun f => { f with body := [] }).size + 1 ≤ mRel.functions.size := by
-      simp [mRel, mCtor, skeletons, instC]
-    simp only [hPrefLe, ↓reduceIte]
-    have hAt : ∀ index, index < skeletons.size →
-        mRel.functions[index]! = skeletons[index]! ∧ skeletons[index]!.body = [] := by
-      intro index hLt
-      have hLt1 : index < (skeletons.push probe').size := by simp; omega
-      have hLt2 : index < mCtor.functions.size := by simp [mCtor]; omega
-      have hLt3 : index < mRel.functions.size := by simp [mRel, mCtor]; omega
-      constructor
-      · simp only [getElem!_pos, hLt, hLt3, mRel, mCtor]
-        rw [Array.getElem_append_left hLt2, Array.getElem_append_left (by simp; omega),
-            Array.getElem_append_left hLt1, Array.getElem_push_lt hLt]
-      · simp only [getElem!_pos, hLt, skeletons, Array.getElem_map]
-    rw [forIn_range_except_ok (h := fun index hLt => by
-      have ⟨hEqFn, hBEmpty⟩ := hAt index hLt
-      simp only [hEqFn, hBEmpty, skeletons, beq_self_eq_true, List.isEmpty_nil, Bool.and_self, ↓reduceIte]; rfl)]
-    dsimp only
-    have hProbeAt : mRel.functions[skeletons.size]! = probe' := by
-      have hLt1 : skeletons.size < (skeletons.push probe').size := by simp
-      have hLt2 : skeletons.size < mCtor.functions.size := by simp [mCtor]; omega
-      have hLt3 : skeletons.size < mRel.functions.size := by simp [mRel, mCtor]; omega
-      simp only [getElem!_pos, hLt3, mRel, mCtor]
-      rw [Array.getElem_append_left hLt2, Array.getElem_append_left (by simp; omega),
-          Array.getElem_append_left hLt1, Array.getElem_push_eq]
-    rw [hProbeAt]
-    have hProbeLen : probe'.body.length = targets.size := rfl
-    simp only [show probe'.name = rlRewriteProbeName from rfl, hProbeLen,
-      beq_self_eq_true, Bool.and_self, ↓reduceIte]
-    -- Trace the 2-element probe boundary loop explicitly!
-    let rewMap : Std.HashMap CallTarget (List Instruction) :=
-      ({} : Std.HashMap CallTarget (List Instruction)).insert (.runtime opC) [.call (.declaration `fir_alloc_ctor_0)]
-    have hZip : (targets.zip probe'.body.toArray).zipIdx.toList =
-        [((.runtime opC, .block (rlRewriteProbeLabel 0) [.call (.declaration `fir_alloc_ctor_0)]), 0),
-         ((.runtime opS, .block (rlRewriteProbeLabel 1) [.call (.runtime opS)]), 1)] := by
-      simp [targets, probe']
-    rw [← Array.forIn_toList, hZip]
-    have hNeT : ((CallTarget.declaration `fir_alloc_ctor_0) == CallTarget.runtime opC) = false := rfl
-    simp only [List.forIn_cons, List.forIn_nil, beq_self_eq_true, hNeT, Bool.false_eq_true,
-      ↓reduceIte, Bind.bind, Except.bind, pure, Except.pure]
-    have hCSR : rlAvailableCallSiteRewrites plan1Steps instC = #[] := by
-      unfold rlAvailableCallSiteRewrites
-      rw [Array.filter_eq_empty_iff]
-      intro r hr
-      obtain ⟨s, hs, hrIn⟩ := Array.mem_flatMap.mp hr
-      have hS : rlCallSiteRewritesForStep s = #[] := by
-        have hs' := Array.mem_toList_iff.mpr hs
-        simp only [plan1Steps, List.mem_cons, List.not_mem_nil, or_false] at hs'
-        rcases hs' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-      rw [hS] at hrIn; simp at hrIn
-    rw [hCSR]
-    have hValRew : ResidentCallSite.validateRewrites #[] instC = .ok () := rfl
-    rw [hValRew]; simp only [Except.mapError]
-    let plan1 := rlRewritePlanMk rewMap #[]
-    have hRewNoRtBatch : ∀ (f : Function), (∀ i ∈ f.body, NoRuntimeOpInstr i) →
-        rlRewriteInstrsBatch plan1 f.body = f.body := by
-      intro f hf
-      have go : ∀ (n : Nat) (i : Instruction), sizeOf i ≤ n → NoRuntimeOpInstr i →
-          rlRewriteInstrBatch plan1 i = [i] := by
-        intro n; induction n with
-        | zero => intro i h; cases i <;> simp at h
-        | succ k ih =>
-            have goL : ∀ (xs : List Instruction), sizeOf xs ≤ k → (∀ x ∈ xs, NoRuntimeOpInstr x) →
-                rlRewriteInstrsBatch plan1 xs = xs := by
-              intro xs; induction xs with
-              | nil => intro _ _; unfold rlRewriteInstrsBatch; rfl
-              | cons a tl ihL =>
-                  intro hSz hNo
-                  unfold rlRewriteInstrsBatch
-                  rw [List.flatMap_cons, ih a (by simp at hSz; omega) (hNo a List.mem_cons_self),
-                    List.cons_append, List.nil_append]
-                  have hTail := ihL (by simp at hSz; omega) (fun x hx => hNo x (List.mem_cons_of_mem _ hx))
-                  unfold rlRewriteInstrsBatch at hTail
-                  exact congrArg (a :: ·) hTail
-            intro i hSz hNo
-            cases i with
-            | call t =>
-                cases t with
-                | runtime _ => unfold NoRuntimeOpInstr at hNo; exact hNo.elim
-                | declaration d =>
-                    have hN : rewMap[CallTarget.declaration d]? = none := by
-                      have hNe : (CallTarget.runtime opC == CallTarget.declaration d) = false := rfl
-                      simp [rewMap, hNe]
-                    unfold rlRewriteInstrBatch
-                    simp [plan1, Std.HashMap.getD_eq_getD_getElem?, hN]
-            | block l b => unfold NoRuntimeOpInstr at hNo; unfold rlRewriteInstrBatch; rw [goL b (by simp at hSz; omega) hNo]
-            | loop l b => unfold NoRuntimeOpInstr at hNo; unfold rlRewriteInstrBatch; rw [goL b (by simp at hSz; omega) hNo]
-            | ifElse t e =>
-                unfold NoRuntimeOpInstr at hNo; unfold rlRewriteInstrBatch
-                rw [goL t (by simp at hSz; omega) hNo.1, goL e (by simp at hSz; omega) hNo.2]
-            | _ => unfold rlRewriteInstrBatch; rfl
-      have goTop : ∀ xs, (∀ x ∈ xs, NoRuntimeOpInstr x) → rlRewriteInstrsBatch plan1 xs = xs := by
-        intro xs; induction xs with
-        | nil => intro _; unfold rlRewriteInstrsBatch; rfl
-        | cons a tl ihL =>
-            intro hNo
-            unfold rlRewriteInstrsBatch
-            rw [List.flatMap_cons, go (sizeOf a) a (Nat.le_refl _) (hNo a List.mem_cons_self),
-              List.cons_append, List.nil_append]
-            have hTail := ihL (fun x hx => hNo x (List.mem_cons_of_mem _ hx))
-            unfold rlRewriteInstrsBatch at hTail
-            exact congrArg (a :: ·) hTail
-      exact goTop f.body hf
-    have hPlanNonEmpty : rewMap.isEmpty = false := by simp [rewMap]
-    have hBatchFn : rlRewriteFunctionBatch plan1 fn = .ok fn' := by
-      unfold rlRewriteFunctionBatch; dsimp only
-      rw [refineFunctionLocals_empty, rcsReserveLocals_ok_of_no_calls #[] fn (fun _ h => by simp at h)]
-      have hGetC : rewMap[CallTarget.runtime opC]? = some [.call (.declaration `fir_alloc_ctor_0)] := by
-        simp [rewMap]
-      have hGetS : rewMap[CallTarget.runtime opS]? = none := by
-        have hNe : (CallTarget.runtime opC == CallTarget.runtime opS) = false := by decide
-        simp [rewMap, hNe]
-      have hBody : rlRewriteInstrsBatch plan1 fn.body = fn'.body := by
-        simp [rlRewriteInstrsBatch, rlRewriteInstrBatch, plan1,           Std.HashMap.getD_eq_getD_getElem?, fn, fn', hGetC, hGetS]
-      simp only [Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
-      rw [hBody]
-      simp only [plan1, hPlanNonEmpty, Bool.false_eq_true, ↓reduceIte]
-      rfl
-    have hBatchApp : rlRewriteFunctionBatch plan1
-        (ResidentPanicReport.appendFunction floorReportDescriptor) =
-        .ok (ResidentPanicReport.appendFunction floorReportDescriptor) := by
-      unfold rlRewriteFunctionBatch; dsimp only
-      rw [refineFunctionLocals_empty, rcsReserveLocals_ok_of_no_calls #[] _ (fun _ h => by simp at h)]
-      simp [plan1, hPlanNonEmpty, Except.mapError, Bind.bind, Except.bind, pure, Except.pure,
-        hRewNoRtBatch _ appendFunction_no_runtime_ops]
-    have hBatchRes : rlRewriteFunctionBatch plan1
-        (ResidentPanicReport.resetFunction floorReportDescriptor) =
-        .ok (ResidentPanicReport.resetFunction floorReportDescriptor) := by
-      unfold rlRewriteFunctionBatch; dsimp only
-      rw [refineFunctionLocals_empty, rcsReserveLocals_ok_of_no_calls #[] _ (fun _ h => by simp at h)]
-      simp [plan1, hPlanNonEmpty, Except.mapError, Bind.bind, Except.bind, pure, Except.pure,
-        hRewNoRtBatch _ resetFunction_no_runtime_ops]
-    have hBatchAll : instC.functions.mapM (rlRewriteFunctionBatch plan1) =
-        .ok #[fn', ResidentPanicReport.appendFunction floorReportDescriptor,
-          ResidentPanicReport.resetFunction floorReportDescriptor] := by
-      simp [instC, List.mapM_toArray, List.mapM_cons, List.mapM_nil,
-        hBatchFn, hBatchApp, hBatchRes, Bind.bind, Except.bind, pure, Except.pure,
-        Functor.map, Except.map]
-    rw [hBatchAll]; simp only []
-    have hNewFns : mRel.functions.extract (skeletons.size + 1) mRel.functions.size =
-        ResidentAllocator.functions 0 ++ #[usetCtorFn] ++
-          #[rrcIncOnceFn, ResidentRelease.releaseHeaderFunction, decOnce0] := by
-      have hSz : skeletons.size + 1 = (skeletons.push probe').size := by simp
-      rw [hSz, show mRel.functions = (skeletons.push probe') ++
-        (ResidentAllocator.functions 0 ++ #[usetCtorFn] ++
-          #[rrcIncOnceFn, ResidentRelease.releaseHeaderFunction, decOnce0]) by
-        simp [mRel, mCtor, Array.append_assoc]]
-      exact array_extract_append_right _ _
-    rw [hNewFns]
-    have hOpsM1 : collectRuntimeOps m1.functions = #[opS] := by
-      have hUserOps : collectRuntimeOps #[fn', ResidentPanicReport.appendFunction floorReportDescriptor,
-          ResidentPanicReport.resetFunction floorReportDescriptor] = #[opS] := by
-        have hF1 : collectRuntimeOps #[fn'] = #[opS] := by
-          simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn', fn]
-        change collectRuntimeOps (#[fn'] ++ #[ResidentPanicReport.appendFunction floorReportDescriptor,
-          ResidentPanicReport.resetFunction floorReportDescriptor]) = #[opS]
-        rw [collectRuntimeOps_append_no_ops #[fn'] _ (fun f hf => by
-          simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-          rcases hf with rfl | rfl
-          · exact appendFunction_no_runtime_ops
-          · exact resetFunction_no_runtime_ops)]
-        exact hF1
-      rw [show m1.functions = #[fn', ResidentPanicReport.appendFunction floorReportDescriptor,
-          ResidentPanicReport.resetFunction floorReportDescriptor] ++
-          (ResidentAllocator.functions 0 ++ #[usetCtorFn] ++
-            #[rrcIncOnceFn, ResidentRelease.releaseHeaderFunction, decOnce0]) from rfl]
-      rw [collectRuntimeOps_append_no_ops _ _ (fun f hf => by
-        simp only [Array.mem_append, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-        rcases hf with (hA | rfl) | (rfl | rfl | rfl)
-        · exact noRuntimeOpInstr_of_noRtListBool _
-            (List.all_eq_true.mp plan1Helpers_facts.2.1 f
-              (by simp only [plan1Helpers, Array.toList_append, List.mem_append]; exact Or.inl (Array.mem_toList_iff.mpr hA)))
-        · exact noRuntimeOpInstr_of_noRtListBool _ usetCtorFn_facts.2.2.2.2.2.1
-        · exact noRuntimeOpInstr_of_noRtListBool _
-            (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (by simp [plan1Helpers]))
-        · exact noRuntimeOpInstr_of_noRtListBool _
-            (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (by simp [plan1Helpers]))
-        · exact noRuntimeOpInstr_of_noRtListBool _
-            (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (by simp [plan1Helpers])))]
-      exact hUserOps
-    have hExtRel : mRel.imports.filter (·.operation?.isNone) = #[] := by
-      simp [mRel, mCtor, Fir.Wasm.runtimeImport, Import.operation?]
-    rw [hOpsM1, hExtRel]
-    simp only [Array.append_empty]
-    rfl
-  -- Now run `.cacheSets` + Plan 2 + `helperTailCalls` (`plan2_and_tail_unhandled_ops` with `p1Mid = #[usetCtorFn]`)!
-  let userFns' : Array Function :=
-    #[fn', ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor]
-  have hUserOps' : collectRuntimeOps userFns' = #[opS] := by
-    have hF1 : collectRuntimeOps #[fn'] = #[opS] := by
-      simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn', fn]
-    change collectRuntimeOps (#[fn'] ++ #[ResidentPanicReport.appendFunction floorReportDescriptor,
-      ResidentPanicReport.resetFunction floorReportDescriptor]) = #[opS]
-    rw [collectRuntimeOps_append_no_ops #[fn'] _ (fun f hf => by
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl
-      · exact appendFunction_no_runtime_ops
-      · exact resetFunction_no_runtime_ops)]
-    exact hF1
-  have hUserNoProbe' : ∀ f ∈ userFns', f.name ≠ rlRewriteProbeName := by
-    intro f hf
-    simp only [userFns', List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl <;> decide
-  have hUserDisj' : ∀ f ∈ userFns', f.name ∉ residentInstalledHelperNames.toList := by
-    intro f hf
-    simp only [userFns', List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl
-    · rw [residentInstalledHelperNames_eq_lit]; decide +kernel
-    · exact residentInstalledHelperNames_facts.2.2.1
-    · exact residentInstalledHelperNames_facts.2.2.2.1
-  have hM1ExpDisj : ∀ e ∈ m1.exports,
-      e ∉ (ResidentNumeric.helperNames ++ ResidentBigNumeric.helperNames).toList := by
-    intro e he
-    simp only [m1, Array.mem_push, Array.mem_append, List.mem_toArray, List.mem_cons,
-      List.not_mem_nil, or_false] at he
-    rw [Array.toList_append, rnum_helperNames_eq_lit, rbn_helperNames_eq_lit]
-    rcases he with ((rfl | rfl) | hA) | rfl
-    · decide +kernel
-    · decide +kernel
-    · have hAll : (ResidentAllocator.helperNames.toList.all fun x =>
-          !(rnumHelperNamesLit ++ rbnHelperNamesLit).contains x) = true := by decide +kernel
-      intro hIn
-      have h := List.all_eq_true.mp hAll e (Array.mem_toList_iff.mpr hA)
-      rw [List.contains_iff_mem.mpr hIn] at h; cases h
-    · decide +kernel
-  obtain ⟨m2, extraHelpers, hTailPlan, hM2Fns, hExtraNames, hExtraAlloc, hExtraMid, hExtraInv,
-      hM2Imp, hM2Ops, hM2Init, hM2Glob, hM2Mem, hM2Data, hM2CDs, hM2CD, hM2ExpKeep⟩ :=
-    plan2_and_tail_unhandled_ops userFns' #[usetCtorFn] m1 #[opS]
-      rfl rfl rfl hUserOps' rfl rfl rfl
-      (fun o ho => by simp at ho; subst ho; exact hUnhandledOpS)
-      hUserNoProbe' hUserDisj' hM1ExpDisj
-      ⟨by simp, fun f hf => by
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-        subst hf
-        exact ⟨usetCtorFn_facts.2.2.2.1, usetCtorFn_facts.2.2.2.2.1,
-               usetCtorFn_facts.2.2.2.2.2.1, usetCtorFn_facts.2.2.2.2.2.2.1⟩⟩
-  have hCtorInExtra : usetCtorFn ∈ extraHelpers := by
-    have hTC : (TailCall.rewriteFunction usetCtorFn).1 = usetCtorFn :=
-      tailCall_rewriteFunction_eq_of_no_self usetCtorFn usetCtorFn_facts.2.2.2.2.2.2.2.1
-    rw [← hTC]
-    exact hExtraMid usetCtorFn (by simp)
-  have hStepsPlannedOk : rlApplyStepsPlanned instC.functions.size rprPolicy.steps.toList #[] instC =
-      .ok m2 := by
-    rw [hStepsList]
-    have hSzEq : instC.functions.size = userFns'.size := rfl
-    rw [hSzEq]
-    exact rlApplyStepsPlanned_plan1_then_tail userFns'.size instC m1 m2 hPlan1Ok hTailPlan
-  -- Prune `m2` to `pubExports` (closure `S nm := nm ∈ pubExports ∨ nm = `fir_alloc_ctor_0`)!
-  let S : Name → Prop := fun nm => nm ∈ pubExports ∨ nm = `fir_alloc_ctor_0
-  have hUserFnNd : (userFns'.map (·.name)).toList.Nodup := by
-    rw [Array.toList_map]
-    simp only [userFns', fn', fn, List.map_cons, List.map_nil,
-      ResidentPanicReport.appendFunction, ResidentPanicReport.resetFunction]
-    decide
-  have hM2FnNd : (m2.functions.map (·.name)).toList.Nodup := by
-    rw [hM2Fns, Array.map_append, Array.toList_append, List.nodup_append]
-    refine ⟨hUserFnNd, hExtraNames.1, fun x hx y hy hEq => ?_⟩
-    subst hEq
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp (Array.toList_map ▸ hx)
-    rcases (hExtraNames.2 f.name).mp hy with hInR | hInMid
-    · exact hUserDisj' f (Array.mem_toList_iff.mp hf) hInR
-    · simp only [Array.toList_map, List.map_cons, List.map_nil, List.mem_singleton,
-        usetCtorFn_facts.1] at hInMid
-      have hf' := Array.mem_toList_iff.mp hf
-      simp only [userFns', List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf'
-      rcases hf' with rfl | rfl | rfl <;> exact absurd hInMid (by decide)
-  have hFnCalls' : rdcFunctionCalls fn' [] = [`fir_alloc_ctor_0] := by
-    simp [rdcFunctionCalls, rdcInstructionCalls, fn']
-  have hExpSubM2 : ∀ e ∈ pubExports, e ∈ m2.exports := by
-    intro e he
-    apply hM2ExpKeep e
-    rw [hPubExportsLit] at he
-    simp only [m1, Array.mem_push, Array.mem_append, List.mem_toArray, List.mem_cons,
-      List.not_mem_nil, or_false] at he ⊢
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact Or.inl (Or.inl (Or.inl rfl))
-    · exact Or.inl (Or.inr (by simp [ResidentAllocator.helperNames]))
-    · exact Or.inl (Or.inr (by simp [ResidentAllocator.helperNames]))
-    · exact Or.inl (Or.inr (by simp [ResidentAllocator.helperNames]))
-    · exact Or.inl (Or.inr (by simp [ResidentAllocator.helperNames]))
-    · exact Or.inl (Or.inl (Or.inr rfl))
-  have hExpDefM2 : ∀ e ∈ pubExports, e ∈ m2.functions.map (·.name) := by
-    intro e he
-    rw [hM2Fns, Array.map_append, Array.mem_append]
-    rw [hPubExportsLit] at he
-    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-    · left; exact Array.mem_map.mpr ⟨fn', by simp [userFns'], rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.1, rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.2.1, rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.2.2.1, rfl⟩
-    · right; exact Array.mem_map.mpr ⟨_, hExtraAlloc.2.2.2, rfl⟩
-    · left; exact Array.mem_map.mpr ⟨ResidentPanicReport.resetFunction floorReportDescriptor,
-        by simp [userFns'], rfl⟩
-  have hCallsDefM2 : ∀ f ∈ m2.functions, ∀ c ∈ rdcFunctionCalls f [], c ∈ m2.functions.map (·.name) := by
-    intro f hf c hc
-    rw [hM2Fns, Array.mem_append] at hf
-    rw [hM2Fns, Array.map_append, Array.mem_append]
-    rcases hf with hU | hEx
-    · simp only [userFns', List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hU
-      rcases hU with rfl | rfl | rfl
-      · rw [hFnCalls'] at hc; simp only [List.mem_singleton] at hc; subst hc
-        right; exact Array.mem_map.mpr ⟨usetCtorFn, hCtorInExtra, usetCtorFn_facts.1⟩
-      · have : rdcFunctionCalls (ResidentPanicReport.appendFunction floorReportDescriptor) [] = [] := by decide +kernel
-        rw [this] at hc; cases hc
-      · have : rdcFunctionCalls (ResidentPanicReport.resetFunction floorReportDescriptor) [] = [] := by decide +kernel
-        rw [this] at hc; cases hc
-    · right
-      have hSub := rdcFunctionCalls_subset_of_callsInList residentInstalledHelperNames.toList f
-        (hExtraInv f hEx).2 c hc
-      exact Array.mem_toList_iff.mp (Array.toList_map ▸ (hExtraNames.2 c).mpr (Or.inl hSub))
-  have hSFnM2 : ∀ f ∈ m2.functions, S f.name → ∀ c ∈ rdcFunctionCalls f [], S c := by
-    intro f hf hSf c hc
-    rw [hM2Fns, Array.mem_append] at hf
-    rcases hf with hU | hEx
-    · simp only [userFns', List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hU
-      rcases hU with rfl | rfl | rfl
-      · rw [hFnCalls'] at hc; simp only [List.mem_singleton] at hc; subst hc; exact Or.inr rfl
-      · have : rdcFunctionCalls (ResidentPanicReport.appendFunction floorReportDescriptor) [] = [] := by decide +kernel
-        rw [this] at hc; cases hc
-      · have : rdcFunctionCalls (ResidentPanicReport.resetFunction floorReportDescriptor) [] = [] := by decide +kernel
-        rw [this] at hc; cases hc
-    · have hUniq : ∀ g ∈ extraHelpers, g.name = f.name → f = g :=
-        fun g hg hNm => fn_eq_of_name_eq_of_nodup hExtraNames.1 hEx hg hNm.symm
-      rcases hSf with hPub | hCtorNm
-      · rw [hPubExportsLit] at hPub
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hPub
-        rcases hPub with h1 | h2 | h3 | h4 | h5 | h6
-        · rcases (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩)) with hInR | hMid
-          · rw [h1, residentInstalledHelperNames_eq_lit] at hInR; exact absurd hInR (by decide +kernel)
-          · simp [usetCtorFn_facts.1, h1] at hMid
-        · have hEq := hUniq _ hExtraAlloc.1 (by simpa [ResidentAllocator.frontierFunction] using h2.symm)
-          subst hEq; rw [plan1Helpers_facts.2.2.2.2.2.2.1] at hc; cases hc
-        · have hEq := hUniq _ hExtraAlloc.2.1 (by simpa [ResidentAllocator.setFrontierFunction] using h3.symm)
-          subst hEq; rw [plan1Helpers_facts.2.2.2.2.2.2.2.1] at hc; cases hc
-        · have hEq := hUniq _ hExtraAlloc.2.2.1 (by simpa [ResidentAllocator.rewindFunction] using h4.symm)
-          subst hEq; rw [plan1Helpers_facts.2.2.2.2.2.2.2.2.1] at hc; cases hc
-        · have hEq := hUniq _ hExtraAlloc.2.2.2 (by simpa [ResidentAllocator.allocateFunction] using h5.symm)
-          subst hEq; rw [plan1Helpers_facts.2.2.2.2.2.2.2.2.2] at hc; cases hc
-        · rcases (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩)) with hInR | hMid
-          · exact absurd (h6 ▸ hInR) residentInstalledHelperNames_facts.2.2.2.1
-          · simp [usetCtorFn_facts.1, h6] at hMid; exact absurd hMid (by decide)
-      · have hEq := hUniq usetCtorFn hCtorInExtra (usetCtorFn_facts.1.trans hCtorNm.symm)
-        subst hEq
-        rw [usetCtorFn_facts.2.2.2.2.2.2.2.2.2] at hc
-        simp only [List.mem_singleton] at hc; subst hc
-        left; rw [hPubExportsLit]; simp
-  obtain ⟨pruned, hPruneOk, hPrunedExp, hPrunedOpsEq, hPrunedImpEq, hPrunedInit,
-      hPrunedMem, hPrunedGlob, hPrunedData, hPrunedFnsSub, hPrunedExpSurv, hPrunedClosed,
-      hPrunedFnNd, hPrunedCDs, hPrunedCD⟩ :=
-    pruneToExports_false_ok_of_runtime_only S
-      (by rw [hM2Imp]; simp [Fir.Wasm.runtimeImport, Import.operation?])
-      (by rw [hM2Imp]; simp [Fir.Wasm.runtimeImport, Import.declaration?])
-      hM2Init hM2FnNd hExpSubM2 hExpDefM2 hCallsDefM2 (fun _ he => Or.inl he) hSFnM2
-  have hPrunedClassify : ∀ f ∈ pruned.functions,
-      f = fn' ∨
-      f = ResidentPanicReport.resetFunction floorReportDescriptor ∨
-      f = usetCtorFn ∨
-      f = ResidentAllocator.frontierFunction 0 ∨
-      f = ResidentAllocator.setFrontierFunction 0 ∨
-      f = ResidentAllocator.rewindFunction 0 ∨
-      f = ResidentAllocator.allocateFunction 0 := by
-    intro f hf
-    obtain ⟨hInM2, hSf⟩ := hPrunedFnsSub f hf
-    rw [hM2Fns, Array.mem_append] at hInM2
-    rcases hInM2 with hU | hEx
-    · simp only [userFns', List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hU
-      rcases hU with rfl | rfl | rfl
-      · exact Or.inl rfl
-      · exfalso
-        rcases hSf with hPub | hC
-        · rw [hPubExportsLit] at hPub
-          simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hPub
-          rcases hPub with h | h | h | h | h | h <;> exact absurd h (by decide)
-        · exact absurd hC (by decide)
-      · exact Or.inr (Or.inl rfl)
-    · have hUniq : ∀ g ∈ extraHelpers, g.name = f.name → f = g :=
-        fun g hg hNm => fn_eq_of_name_eq_of_nodup hExtraNames.1 hEx hg hNm.symm
-      rcases hSf with hPub | hCtorNm
-      · rw [hPubExportsLit] at hPub
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hPub
-        rcases hPub with h1 | h2 | h3 | h4 | h5 | h6
-        · rcases (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩)) with hInR | hMid
-          · rw [h1, residentInstalledHelperNames_eq_lit] at hInR; exact absurd hInR (by decide +kernel)
-          · simp [usetCtorFn_facts.1, h1] at hMid
-        · exact Or.inr (Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.1 (by simpa [ResidentAllocator.frontierFunction] using h2.symm)))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.2.1 (by simpa [ResidentAllocator.setFrontierFunction] using h3.symm))))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (hUniq _ hExtraAlloc.2.2.1 (by simpa [ResidentAllocator.rewindFunction] using h4.symm)))))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (hUniq _ hExtraAlloc.2.2.2 (by simpa [ResidentAllocator.allocateFunction] using h5.symm)))))))
-        · rcases (hExtraNames.2 f.name).mp (Array.mem_toList_iff.mpr (Array.mem_map.mpr ⟨f, hEx, rfl⟩)) with hInR | hMid
-          · exact absurd (h6 ▸ hInR) residentInstalledHelperNames_facts.2.2.2.1
-          · simp [usetCtorFn_facts.1, h6] at hMid; exact absurd hMid (by decide)
-      · exact Or.inr (Or.inr (Or.inl (hUniq usetCtorFn hCtorInExtra (usetCtorFn_facts.1.trans hCtorNm.symm))))
-  have hFnInPruned : fn' ∈ pruned.functions := by
-    obtain ⟨g, hg, hNm⟩ := hPrunedExpSurv `main (by rw [hPubExportsLit]; simp)
-    have hEq : g = fn' := fn_eq_of_name_eq_of_nodup hM2FnNd (hPrunedFnsSub g hg).1
-      (by rw [hM2Fns, Array.mem_append]; left; simp [userFns']) hNm
-    exact hEq ▸ hg
-  have hCtorInPruned : usetCtorFn ∈ pruned.functions := by
-    obtain ⟨g, hg, hNm⟩ := hPrunedClosed fn' hFnInPruned `fir_alloc_ctor_0 (by rw [hFnCalls']; simp)
-    have hEq : g = usetCtorFn := fn_eq_of_name_eq_of_nodup hM2FnNd (hPrunedFnsSub g hg).1
-      (by rw [hM2Fns, Array.mem_append]; right; exact hCtorInExtra) (hNm.trans usetCtorFn_facts.1.symm)
-    exact hEq ▸ hg
-  have hAllocInPruned : ResidentAllocator.allocateFunction 0 ∈ pruned.functions := by
-    obtain ⟨g, hg, hNm⟩ := hPrunedExpSurv ResidentAllocator.allocateName (by rw [hPubExportsLit]; simp)
-    have hEq : g = ResidentAllocator.allocateFunction 0 := fn_eq_of_name_eq_of_nodup hM2FnNd (hPrunedFnsSub g hg).1
-      (by rw [hM2Fns, Array.mem_append]; right; exact hExtraAlloc.2.2.2) hNm
-    exact hEq ▸ hg
-  have hPrunedCollectOps : collectRuntimeOps pruned.functions = #[opS] := by
-    apply collectRuntimeOps_singleton_of_unique_op hPrunedFnNd hFnInPruned
-      (by simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn', fn])
-    intro f hf hNe
-    rcases hPrunedClassify f hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact absurd rfl hNe
-    · exact resetFunction_no_runtime_ops
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _ usetCtorFn_facts.2.2.2.2.2.1 i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.1)) i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.2.1)) i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.2.2.1)) i hi
-    · exact fun i hi => noRuntimeOpInstr_of_noRtListBool _
-        (List.all_eq_true.mp plan1Helpers_facts.2.1 _ (Array.mem_toList_iff.mpr plan1Helpers_facts.2.2.2.2.1.2.2.2)) i hi
-  have hPrunedOps : pruned.runtimeOperations = #[opS] := hPrunedOpsEq.trans hPrunedCollectOps
-  have hPrunedImp : pruned.imports = #[Fir.Wasm.runtimeImport 0 opS] := by
-    rw [hPrunedImpEq, hPrunedCollectOps]; rfl
-  have hPrunedMemEq : pruned.memory = some ResidentRuntime.residentMemory := hPrunedMem.trans hM2Mem
-  have hPrunedGlobEq : pruned.globals = #[rprHeapStartGlobal] := hPrunedGlob.trans hM2Glob
-  have hPrunedDataEq : pruned.dataSegments = #[] := hPrunedData.trans hM2Data
-  have hPrunedDeclSig : ∀ g ∈ pruned.functions,
-      pruned.checkIndex.callSignature? (.declaration g.name) = some g.signature := by
-    intro g hg
-    have hImpNoDecl : pruned.imports.filterMap (·.declaration?) = #[] := by
-      rw [hPrunedImp]; rfl
-    have hFind : pruned.functions.toList.find? (·.name == g.name) = some g := by
-      have hNE : pruned.functions.toList.find? (·.name == g.name) ≠ none := by
-        intro hN; exact List.find?_eq_none.mp hN g (Array.mem_toList_iff.mpr hg) (by simp)
-      cases hF : pruned.functions.toList.find? (·.name == g.name) with
-      | none => exact absurd hF hNE
-      | some g' =>
-          have hM' := Array.mem_toList_iff.mp (List.mem_of_find?_eq_some hF)
-          have hNm' := beq_iff_eq.mp (List.find?_some (p := fun (x : Function) => x.name == g.name) hF)
-          exact congrArg some (fn_eq_of_name_eq_of_nodup hPrunedFnNd hM' hg hNm')
-    have hDeclEq : pruned.checkIndex.callSignature? (.declaration g.name) =
-        (pruned.functions.toList.find? (·.name == g.name)).map Function.signature := by
-      have hNoImp := checkIndex_decl_of_empty_imports { pruned with imports := #[] } rfl hPrunedFnNd g.name
-      have hSame : pruned.checkIndex.callSignature? (.declaration g.name) =
-          ({ pruned with imports := #[] } : Fir.Wasm.Module).checkIndex.callSignature? (.declaration g.name) := by
-        simp only [CheckIndex.callSignature?, Module.checkIndex, hPrunedImp]
-        rw [← Array.foldl_toList, ← Array.foldl_toList, ← Array.foldl_toList, ← Array.foldl_toList]
-        simp only [List.foldl_cons, List.foldl_nil, Fir.Wasm.runtimeImport, Import.declaration?,
-          valInsertDeclCall, Std.HashMap.get?_eq_getElem?]
-        have hEqFold : ∀ (xs : List Function) (s1 s2 : Std.HashMap Name Signature),
-            (∀ (k : Name), s1[k]? = s2[k]?) →
-            (xs.foldl (fun calls (function : Function) =>
-              if calls.contains function.name then calls else calls.insert function.name function.signature) s1)[g.name]? =
-            (xs.foldl (fun calls (function : Function) =>
-              if calls.contains function.name then calls else calls.insert function.name function.signature) s2)[g.name]? := by
-          intro xs; induction xs with
-          | nil => intro s1 s2 h; exact h g.name
-          | cons f rest ih =>
-              intro s1 s2 h
-              simp only [List.foldl_cons]
-              have hC : s1.contains f.name = s2.contains f.name := by
-                rw [Std.HashMap.contains_eq_isSome_getElem?, Std.HashMap.contains_eq_isSome_getElem?, h f.name]
-              rw [hC]; split
-              · exact ih s1 s2 h
-              · exact ih _ _ (fun k => by simp [Std.HashMap.getElem?_insert, h k])
-        exact hEqFold pruned.functions.toList _ _ (fun k => by simp)
-      exact hSame.trans hNoImp
-    rw [hDeclEq, hFind]; rfl
-  have hValPruned : Fir.Wasm.validateModule pruned = .ok () := by
-    apply validateModule_ok_of_parts
-    · exact hPrunedFnNd
-    · simp [hPrunedCD, hM2CD, m1]
-    · simp [hPrunedCDs, hM2CDs, m1]
-    · intro o ho; rw [hPrunedOps] at ho; simp at ho; subst ho; simp [opS, RuntimeOp.closureTarget?, RuntimeOp.closureDescriptor?]
-    · simp [hPrunedOps, hPrunedCollectOps, runtimeOperationsCover]
-    · intro o ho; rw [hPrunedOps] at ho; simp at ho; subst ho; rfl
-    · intro o ho; rw [hPrunedOps] at ho; simp at ho; subst ho; rfl
-    · rw [hPrunedImp, hPrunedOps]; rfl
-    · rw [hPrunedImp]; simp
-    · rw [hPrunedImp]; simp
-    · rw [hPrunedImp]; simpa [Fir.Wasm.runtimeImport, Import.declaration?] using hPrunedFnNd
-    · rw [hPrunedExp, hPubExportsLit]; decide
-    · intro e he
-      rw [hPrunedExp] at he
-      obtain ⟨f, hf, hNm⟩ := hPrunedExpSurv e he
-      exact Array.mem_map.mpr ⟨f, hf, hNm⟩
-    · rw [hPrunedMemEq]
-      refine ⟨by decide, (fun _ h => by cases h), ?_, by rw [hPrunedDataEq]; intro d hd; simp at hd⟩
-      intro expName hEN e he
-      have hENEq : expName = "memory" := by simpa [ResidentRuntime.residentMemory] using hEN.symm
-      subst hENEq
-      rw [hPrunedExp, hPubExportsLit] at he
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact simple_name_toString_ne_memory _ (by decide)
-    · rw [hPrunedInit]; simp
-    · intro init hinit; rw [hPrunedInit] at hinit; simp at hinit
-    · simp [Module.lazyCacheInitializersValid, hPrunedInit, listAllUnique]
-    · intro g hg; rw [hPrunedGlobEq] at hg
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-      subst hg; rfl
-    · have hPrunedMemSome : pruned.memory.isSome = true := by rw [hPrunedMemEq]; rfl
-      have hPrunedGlob0 : pruned.globalKinds[0]? = some .uint32 := by
-        simp [Module.globalKinds, Module.cacheGlobalKinds, hPrunedInit, hPrunedGlobEq]; rfl
-      intro f hf
-      rcases hPrunedClassify f hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · refine validateFunction_ok_of_nodup pruned fn' (by simp [fn', fn])
-          (by simp [fn', collectLabels, collectLabelsInstruction])
-          { fallthrough := none, branches := [] } ?_ rfl (fun _ h => by cases h)
-        have hCtorSig : (validationContext pruned.checkIndex pruned fn').callSignature? (.declaration `fir_alloc_ctor_0) =
-            some { params := #[], results := #[.object] } := by
-          have hS := hPrunedDeclSig usetCtorFn hCtorInPruned
-          rw [usetCtorFn_facts.1] at hS
-          have hSigEq : usetCtorFn.signature = { params := #[], results := #[.object] } := by
-            simp [Function.signature, usetCtorFn_facts.2.1, usetCtorFn_facts.2.2.1]
-          simpa [validationContext, CheckContext.callSignature?, hSigEq] using hS
-        have hOpSig : (validationContext pruned.checkIndex pruned fn').callSignature? (.runtime opS) =
-            some opS.signature := by
-          simp only [validationContext, CheckContext.callSignature?, CheckIndex.callSignature?,
-            Module.checkIndex, hPrunedImp]
-          rw [← Array.foldl_toList]
-          simp [Fir.Wasm.runtimeImport, Import.operation?, opS]
-        have hLocNd : ((fn'.params ++ fn'.locals).toList.map (·.1.name)).Nodup := by simp [fn', fn]
-        have hLocU : (validationContext pruned.checkIndex pruned fn').localKind? ⟨`u⟩ = some .usize :=
-          validationContext_localKind_of_nodup pruned.checkIndex pruned fn' [] hLocNd (⟨`u⟩, .usize) (by simp [fn', fn])
-        have hLocP : (validationContext pruned.checkIndex pruned fn').localKind? ⟨`p⟩ = some .object :=
-          validationContext_localKind_of_nodup pruned.checkIndex pruned fn' [] hLocNd (⟨`p⟩, .object) (by simp [fn', fn])
-        have hFnRes : (validationContext pruned.checkIndex pruned fn').function.results = #[.object] := rfl
-        simp [fn', fn, opS, hFnRes, checkInstructions_cons, checkInstructions_nil, checkInstruction,
-          hLocU, hLocP, hCtorSig, hOpSig, RuntimeOp.signature, AbiKind.refines,           popKinds, stackMatches,
-          Bind.bind, Except.bind, pure, Except.pure, Option.mapM, Option.map, Functor.map, Except.map]
-      · exact validateFunction_resetFunction hPrunedMemSome
-      · exact validateFunction_usetCtorFn hPrunedMemSome (by
-          have hS := hPrunedDeclSig _ hAllocInPruned
-          simpa [ResidentAllocator.allocateFunction, Function.signature] using hS)
-      · exact validateFunction_frontierFunction hPrunedGlob0
-      · exact validateFunction_setFrontierFunction hPrunedMemSome hPrunedGlob0
-      · exact validateFunction_rewindFunction hPrunedMemSome hPrunedGlob0
-      · exact validateFunction_allocateFunction hPrunedMemSome hPrunedGlob0
-  have hPostCondErr : rlCheckPostconditions rprPolicy pruned =
-      .error (.manifest "resident linker left 1 function import(s)") := by
-    unfold rlCheckPostconditions
-    simp [rprPolicy, policy, ResidentLinker.closedApplicationAvailablePolicy,
-      hValPruned, hPrunedMemEq, hPrunedImp, hMainBin,
-      Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
-    rfl
-  have hLinkModErr : ResidentLinker.linkModule rprPolicy instC =
-      .error (.manifest "resident linker left 1 function import(s)") := by
-    unfold ResidentLinker.linkModule
-    rw [hValPol]; simp only [Bind.bind, Except.bind, pure, Except.pure]
-    rw [hValI]
-    change (CachedExport.route instC pubExports |>.mapError Source.CompileError.manifest) >>= (fun mod => _) = _
-    rw [route_empty_initializers (m := instC) rfl]
-    simp only [Except.mapError, Bind.bind, Except.bind]
-    rw [hRewEmpty]
-    have hVR : ResidentCallSite.validateRewrites #[] instC = .ok () := rfl
-    rw [hVR]; simp only [hRefineId]
-    have hRelIn : rprPolicy.steps.contains .releases = true := by
-      rw [← Array.contains_toList, hStepsList]; decide
-    rw [hRelIn]; simp only [↓reduceIte]
-    have hModId : ({ instC with functions := instC.functions } : Fir.Wasm.Module) = instC := rfl
-    rw [hModId, hSpecId, hSTC]; dsimp only
-    rw [hValI]
-    have hValEach : rprPolicy.validateEachStep = false := rfl
-    rw [hValEach]; simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [hStepsPlannedOk]; dsimp only
-    have hPub : rprPolicy.publicExports = some pubExports := rfl
-    rw [hPub]; dsimp only
-    unfold rlTransform; dsimp only; rw [hPruneOk]
-    simp only [Except.mapError]
-    rw [hPostCondErr]
-  have hLinkErr : ResidentPanicReport.link { capacity := floorReportBytes }
-      (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare rawC) (#[`main].map binaryName))
-      (BinaryNames.prepare rawC) =
-      .error (.linker (.manifest "resident linker left 1 function import(s)")) := by
-    unfold ResidentPanicReport.link
-    rw [hPrepId] at hInst ⊢
-    rw [hInst]; simp only [Bind.bind, Except.bind]
-    have hPolEq : ({ policy with publicExports := policy.publicExports.map (·.push ResidentPanicReport.resetName) } :
-        ResidentLinker.Policy) = rprPolicy := rfl
-    rw [hPolEq, hLinkModErr]; rfl
-  exact ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, ⟨rawC, hTail, hLinkErr⟩,
-    compileBinaryArtifact_error_of_link_error hTail hLinkErr⟩
+  refine ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, rawC, hTail, rfl, rfl, ?_⟩
+  intro ordinal
+  obtain ⟨_, _, _, w, _, _, _, emitted, name, abi⟩ :=
+    constructorField_helpers (.usize 0) ordinal (by decide)
+  exact ⟨w, emitted, name, abi⟩
+
+/-- Exercise the full binary pipeline independently of the helper proof. -/
+private def compilesClosed (m : Spec.Module) : Bool :=
+  match compileBinaryArtifact m.program #[`main] with
+  | .error _ => false
+  | .ok art =>
+      art.linked.imports.isEmpty && art.linked.runtimeOperations.isEmpty &&
+        art.linked.exports.contains (binaryName `main) && (validateModule art.linked).isOk
+
+#guard compilesClosed uprojCounterexampleModule
+#guard compilesClosed usetCounterexampleModule
 
 /-! ### Part 5C (Gap 3 FIXED): General Call-Site Reservation & Positive Regression -/
 

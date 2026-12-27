@@ -51,7 +51,8 @@ the emitters use the same offsets before narrowing to Wasm32.
   succeed and both names and signatures agree with the calls. The two
   `…Counterexample_fixed` proofs use it after actual lowering. The proof uses
   only `propext`, `Classical.choice` and `Quot.sound`.
-* **Regression.** The two compiler guards produce closed modules. Independent
+* **Regression.** The [field regression](../bugs/repro/USizeConstructorFields.lean)
+  and the two compiler guards produce closed modules. Independent
   engine checks exercised slot zero and a USize slot between an object and a
   packed UInt32. The 134 input patterns include zero, high-bit and all-ones
   words. Inspecting the memory as well as reading it back catches a read and

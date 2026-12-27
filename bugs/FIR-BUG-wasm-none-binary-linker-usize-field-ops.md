@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-linker-usize-field-ops
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9a5c665ceb32a1d211b7a6f69726d1b3632162b7
@@ -9,10 +9,13 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Compiler/LinkCoverage.lean
-regression: none
+regression: bugs/repro/USizeConstructorFields.lean
 ---
 
 # Summary
+
+At `61a0d66f9` the binary compiler refused both accepted examples below.
+The reproduction and negative theorems describe that revision.
 
 `Fir.LeanIR.Spec.checkTier1Ownership .bits32` (`Accepted`) and
 `Fir.Wasm.WasmSupported` (`binaryBackend.Supported`) both admit `LCNF.LetValue.uproj`
@@ -39,13 +42,15 @@ with `ResidentPanicReport.Error.linker (Source.CompileError.manifest "resident l
 
 ## Exact commands
 
-```text
-LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true lake build Fir.Compiler.LinkCoverage
-```
+From the repository root with the documented cache environment set, run
 
-The theorems `uprojCounterexample_gap`, `usetCounterexample_gap`, and
-`binaryBackend_not_covers_current` in `Fir/Compiler/LinkCoverage.lean` prove this
-discrepancy directly in Lean with only standard axioms.
+```sh
+mkdir -p .deps/tmp
+export TMPDIR="$PWD/.deps/tmp"
+lake build Fir.Compiler.LinkCoverage
+lake env lean --run bugs/repro/USizeConstructorFields.lean
+node bugs/repro/usize-constructor-fields.mjs
+```
 
 ## Expected semantics
 
@@ -66,7 +71,7 @@ imports after all steps of `closedApplicationAvailablePolicy`, causing
 
 ## Proof or differential evidence
 
-Proved in `Fir/Compiler/LinkCoverage.lean`:
+At `61a0d66f9` the proofs in `Fir/Compiler/LinkCoverage.lean` were
 - `uprojCounterexample_gap`
 - `usetCounterexample_gap`
 - `binaryBackend_not_covers_current`: proves `¬ Covers (binaryBackend lookupExport)`
@@ -76,8 +81,8 @@ Proved in `Fir/Compiler/LinkCoverage.lean`:
 
 ## Semantic impact
 
-Directly refutes `Covers (binaryBackend lookupExport)` (a conjunct of `CompilerV2Goal`)
-for any accepted, supported program that reads or writes `USize` constructor fields.
+Each witness refuted binary `Covers` at that revision. A failed compilation
+supplies no artifact for `Correct`.
 
 ## Classification and triage
 
@@ -95,4 +100,17 @@ none
 
 ## Resolution and regression
 
-Open; formal counterexamples proved in `Fir/Compiler/LinkCoverage.lean`.
+The repair at `783c181e0` classifies all six operations via
+`RuntimeOp.constructorAccess`. The two resident passes use the same coordinate
+arithmetic as the Wasm fragment, including the UInt32 immediate bound.
+
+In `Fir/Compiler/LinkCoverage.lean`, `constructorField_helpers` proves selection,
+generation, names and signatures for each supported field and setter ordinal.
+`uprojCounterexample_fixed` and `usetCounterexample_fixed` consume this result
+after lowering. Two separate compiler guards check import closure and encoding.
+These results leave the general linker coverage proof open.
+
+The engine regression checks the raw slot bytes and round-trips 134 values
+through the stand-alone helpers and through a mixed constructor. It also checks
+that adjacent fields survive, that the reserved-local example runs, and that
+the fragment rejects the first slot beyond the immediate boundary.
