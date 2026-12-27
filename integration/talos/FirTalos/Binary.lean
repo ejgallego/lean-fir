@@ -159,3 +159,4 @@ import FirTalos.Binary.LinkerIntArith
 import FirTalos.Binary.JointNumberCodeHas
 import FirTalos.Binary.JointStringPosRaw
 import FirTalos.Binary.JointFixedWidthNat
+import FirTalos.Binary.LinkerByteArray
