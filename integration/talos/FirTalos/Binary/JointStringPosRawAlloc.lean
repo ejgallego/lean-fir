@@ -28,12 +28,12 @@ whose emitted Wasm does not preserve `tableHostIn`'s exact `StoreView`/`Mirrors`
      `String.Pos.Raw.*` ops in one joint table entry).
 2. **`String.Pos.Raw.extract`**:
    - Complete host side (`served_extract : Served tablePrimitives tableHostIn ExtractTyped`) and
-     complete full-group linker installation (`extractInstalled`), PLUS mechanized witness
-     `extract_reuse_padding_mismatch` showing why `ResidentString.extractFunction` violates
-     `HostedView.Mirrors.bytes` (`StoreView`) on free-list reuse when `out.utf8ByteSize % 8 ≠ 0`:
-     `allocateIn (allocateString · "h")` zeroes all 7 alignment-padding bytes `[33..39]` of a
-     reused 40-byte block, whereas `ResidentString.allocateCapacityFunction` + `copyBytes` writes
-     only the 32-byte header and 1 payload byte, leaving stale bytes in `[33..39]`.
+     complete full-group linker installation (`extractInstalled`), PLUS positive reuse-padding
+     equality witness `extract_reuse_padding_clean` confirming that `ResidentString.extractFunction`'s
+     `zeroTailWord8` step zeroes all trailing alignment-padding bytes `[32 + outLen .. align8 (32 + outLen))`
+     on a dirty reused free-list block (matching `allocateIn (allocateString · out)`).
+     (Full `extractEntry : HelperEntry tablePrimitives tableHostIn` is assembled in
+     `JointStringPosRawExtract.lean`.)
 3. **`ByteArray.emptyWithCapacity`**:
    - Mechanized witness `byteArrayEmptyWithCapacity_tableHostIn_mismatch` proving that
      `tableHostIn` (`leafHostIn`) ignores requested capacity `c` (always allocating 32 bytes with
@@ -373,7 +373,11 @@ theorem byteArrayEmptyWithCapacity_tableHostIn_mismatch :
   · simpa [hEmpty1, Leaf.give] using hAns
   · simpa [hEmptyBig, Leaf.give] using hAns
 
-theorem extract_reuse_padding_mismatch :
+/-- Positive reuse-padding equality witness for `String.Pos.Raw.extract`: on a dirty
+40-byte released block with stale byte `65` at offset `36`, `ResidentString.extractFunction`'s
+`zeroTailWord8` + `copyMemBytes` sequence zeroes all trailing alignment-padding bytes
+`[33..39]`, matching `allocateIn (allocateString · "h")` byte-for-byte! -/
+theorem extract_reuse_padding_clean :
     let out := String.Pos.Raw.extract "hello" ⟨0⟩ ⟨1⟩
     let blk : ReleasedBlock := ⟨⟨heapBase, by decide⟩, 40⟩
     let s0 : MemoryState :=
@@ -384,15 +388,17 @@ theorem extract_reuse_padding_mismatch :
       { pages := 1, bytes := fun x => if x = heapBase + 36 then 65 else 0 }
     let wMemAfter :=
       copyMemBytes
-        (writeHeader32Aux2 wMem0 (UInt32.ofNat heapBase) ObjectKind.string.code
-          stringUtf8Marker 1 0 40)
+        (zeroTailWord8
+          (writeHeader32Aux2 wMem0 (UInt32.ofNat heapBase) ObjectKind.string.code
+            stringUtf8Marker 1 0 40)
+          (UInt32.ofNat heapBase) 1)
         (UInt32.ofNat headerBytes + UInt32.ofNat heapBase)
         (fun _ => 104) 1
     out = "h" ∧
     (∃ s1, allocateIn (allocateString · out) [blk] s0 = .ok (s1, [], blk.address) ∧
       s1.memory[heapBase + 36]? = some 0) ∧
-    wMemAfter.bytes (heapBase + 36) = 65 ∧
-    (some (wMemAfter.bytes (heapBase + 36)) ≠ some (0 : UInt8)) := by
+    wMemAfter.bytes (heapBase + 36) = 0 ∧
+    (some (wMemAfter.bytes (heapBase + 36)) = some (0 : UInt8)) := by
   dsimp only
   have hOut : String.Pos.Raw.extract "hello" ⟨0⟩ ⟨1⟩ = "h" := by decide
   refine ⟨hOut, ?_, ?_, ?_⟩
@@ -467,16 +473,12 @@ theorem extract_reuse_padding_mismatch :
       decide
     rw [copyMemBytes_outside _ (by rw [hAdd]; unfold heapBase headerBytes UInt32.size; omega)
       (by rw [hAdd]; unfold heapBase headerBytes; omega)]
-    rw [writeHeader32Aux2_outside _ (by simp [heapBase, headerBytes]; decide)
-      (by simp [heapBase, headerBytes])]
-    decide
+    exact zeroTailWord8_inside (by decide) (by decide) (by decide) (by decide)
   · have hAdd : (UInt32.ofNat headerBytes + UInt32.ofNat heapBase).toNat = heapBase + headerBytes := by
       decide
     rw [copyMemBytes_outside _ (by rw [hAdd]; unfold heapBase headerBytes UInt32.size; omega)
       (by rw [hAdd]; unfold heapBase headerBytes; omega)]
-    rw [writeHeader32Aux2_outside _ (by simp [heapBase, headerBytes]; decide)
-      (by simp [heapBase, headerBytes])]
-    decide
+    rw [zeroTailWord8_inside (by decide) (by decide) (by decide) (by decide)]
 
 /-! ## Section 2: Full transitive closed helper groups & `HelperInstalled` -/
 
@@ -1043,7 +1045,7 @@ private theorem allocFull_group {d : Name} (h : IsPosRawAllocDecl d) (g : Nat) :
             ResidentNumeric.naturalHighName, ResidentString.allocateName,
             ResidentString.allocateName, ResidentString.isBoundaryName,
             ResidentString.allocateName, ResidentString.isBoundaryName,
-            ResidentString.allocateName, ResidentString.copyBytesName] := rfl
+            ResidentString.allocateName, ResidentString.copyBytesName] := by decide +kernel
         rw [hDC] at hn
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
         rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |

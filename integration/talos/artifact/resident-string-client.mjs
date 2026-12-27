@@ -340,6 +340,37 @@ export async function checkResidentString({
       naturalInput(host, 1n),
       naturalInput(host, 2n))),
   "💩λB");
+  const extractSource = stringInput(host, "hello world!");
+  const dirtyReuse40 = stringInput(host, "12345678");
+  assert.equal(host.readHeader(dirtyReuse40).bytes, 40);
+  posOf(dirtyReuse40, 0x7a);
+  assert.equal(host.readHeader(dirtyReuse40, false).live, false,
+    "setup: 40B block must be released before extract reuse check");
+  const reusedExtract40 = extract(
+    extractSource, naturalInput(host, 0n), naturalInput(host, 1n));
+  assert.equal(reusedExtract40, dirtyReuse40,
+    "String.Internal.extract must reuse the released 40B free-list block");
+  assert.equal(stringValue(host, reusedExtract40), "h");
+  const bytes40 = new Uint8Array(host.buffer);
+  for (let off = 33; off < 40; off += 1) {
+    assert.equal(bytes40[reusedExtract40 + off], 0,
+      `String.Internal.extract left non-zero padding at offset ${off} in reused 40B block`);
+  }
+  const dirtyReuse48 = stringInput(host, "1234567890abcdef");
+  assert.equal(host.readHeader(dirtyReuse48).bytes, 48);
+  posOf(dirtyReuse48, 0x7a);
+  assert.equal(host.readHeader(dirtyReuse48, false).live, false,
+    "setup: 48B block must be released before extract reuse check");
+  const reusedExtract48 = extract(
+    extractSource, naturalInput(host, 0n), naturalInput(host, 10n));
+  assert.equal(reusedExtract48, dirtyReuse48,
+    "String.Internal.extract must reuse the released 48B free-list block");
+  assert.equal(stringValue(host, reusedExtract48), "hello worl");
+  const bytes48 = new Uint8Array(host.buffer);
+  for (let off = 42; off < 48; off += 1) {
+    assert.equal(bytes48[reusedExtract48 + off], 0,
+      `String.Internal.extract left non-zero padding at offset ${off} in reused 48B block`);
+  }
   assert.equal(naturalValue(host,
     next(stringInput(host, "A💩λ"), naturalInput(host, 1n))), 5n);
   assert.equal(naturalValue(host,

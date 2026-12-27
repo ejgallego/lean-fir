@@ -1419,7 +1419,28 @@ def extractFunction : Function := {
     .localSet copyLengthLocal,
     .localGet copyLengthLocal,
     .call (.declaration allocateName),
-    .localSet addressLocal] ++
+    .localSet addressLocal,
+    -- Zero the final 8-byte aligned payload word before copying bytes so
+    -- trailing alignment padding `[32 + copyLength .. align8 (32 + copyLength))`
+    -- is zero even when reusing a released free-list block.
+    .localGet addressLocal,
+    .i32Const .uint32 (u32 headerBytes),
+    .i32Add,
+    .localGet copyLengthLocal,
+    .i32Const .uint32 1,
+    .i32Sub,
+    .i32Const .uint32 3,
+    .i32ShrU,
+    .i32Const .uint32 8,
+    .i32Mul,
+    .i32Add,
+    .localSet effectiveEndLocal,
+    .localGet effectiveEndLocal,
+    .i32Const .uint32 0,
+    .i32Store .uint32 0,
+    .localGet effectiveEndLocal,
+    .i32Const .uint32 0,
+    .i32Store .uint32 4] ++
     callCopyPayload addressLocal sourceParam
       [.i32Const .uint32 (u32 headerBytes)]
       [.i32Const .uint32 (u32 headerBytes), .localGet leftLengthLocal, .i32Add]

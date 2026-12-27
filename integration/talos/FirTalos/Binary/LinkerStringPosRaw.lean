@@ -2425,6 +2425,7 @@ def adaptInstr (locals : List (FVarId × AbiKind)) (calls : List (Name × Nat))
   | .i32GtU => some .gtU
   | .i32Add => some .add
   | .i32Sub => some .sub
+  | .i32Mul => some .mul
   | .i32And => some .and
   | .i32ShrU => some .shrU
   | .i32Load _ off => some (.load32 off)
@@ -2497,6 +2498,7 @@ private theorem adaptInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
   | .i32GtU, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32Add, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32Sub, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
+  | .i32Mul, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32And, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32ShrU, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i32Load _ off, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
@@ -2534,7 +2536,7 @@ private theorem adaptInstr_sound (sm : Fir.Wasm.Module) (f : Fir.Wasm.Function)
   | .unreachable, w, h => by cases h; simp [FirTalos.instruction, pure, Except.pure]
   | .i64Const _ _, _, h | .f32Const _, _, h | .f64Const _, _, h | .call (.runtime _), _, h
   | .i32LtS, _, h | .i32GtS, _, h | .i32LeS, _, h | .i32LeU, _, h | .i32GeS, _, h | .i32GeU, _, h
-  | .i32Clz, _, h | .i32Ctz, _, h | .i32Popcnt, _, h | .i32Mul, _, h | .i32DivS, _, h | .i32DivU, _, h
+  | .i32Clz, _, h | .i32Ctz, _, h | .i32Popcnt, _, h | .i32DivS, _, h | .i32DivU, _, h
   | .i32RemS, _, h | .i32RemU, _, h | .i32Or, _, h | .i32Xor, _, h | .i32Shl, _, h | .i32ShrS, _, h
   | .i32Rotl, _, h | .i32Rotr, _, h | .i64Eqz, _, h | .i64Eq, _, h | .i64Ne, _, h | .i64LtS, _, h
   | .i64LtU, _, h | .i64GtS, _, h | .i64GtU, _, h | .i64LeS, _, h | .i64LeU, _, h | .i64GeS, _, h
