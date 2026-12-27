@@ -61,13 +61,17 @@ theorem runtimeOperation_of_callIndex {m : Fir.Wasm.Module} {op : RuntimeOp} {i 
     rw [key] at eq
     cases eq
 
-/-- The pair of an emitted partial application is one that the module packs. -/
-theorem moduleClosures_of_callIndex {m : Fir.Wasm.Module} {f : Name} {arity fixed i : Nat}
-    {ks : Array AbiKind} {result : AbiKind} (valid : validateModule m = .ok ()) (fit : TablesFit m)
-    (called : callIndex? m (.runtime (.partialApply f arity fixed ks result)) = some i) :
-    (f, ks) ∈ moduleClosures m := by
-  have used := runtimeOperation_of_callIndex valid called
-  refine mem_moduleClosures.mpr ⟨⟨_, _, _, used⟩, ?_⟩
+/-- The allocator finds the function and the descriptor of every partial application of the module.
+A successful resolution of the hosts does not give this, because the hosts look up the tables only when
+they run. The linker of the binary checks the same positions for the same operations. -/
+def ClosuresResolve (m : Fir.Wasm.Module) : Prop :=
+  ∀ f arity fixed ks result, RuntimeOp.partialApply f arity fixed ks result ∈ m.runtimeOperations →
+    (ClosureTables.ofModule m).resolves f ks = true
+
+/-- Tables that fit as a whole are enough. -/
+theorem TablesFit.resolve {m : Fir.Wasm.Module} (valid : validateModule m = .ok ()) (fit : TablesFit m) :
+    ClosuresResolve m := by
+  intro f arity fixed ks result used
   obtain ⟨target, layout⟩ := ((Renaming.names_iff m).mp (Renaming.valid_shape valid).1).2.2.2 _
     (Array.mem_toList_iff.mpr used)
   obtain ⟨a, left, alt⟩ := checked_lookup (Array.mem_toList_iff.mp (target f rfl)) fit.dispatch
@@ -75,5 +79,13 @@ theorem moduleClosures_of_callIndex {m : Fir.Wasm.Module} {f : Name} {arity fixe
   simp [ClosureTables.ofModule, ClosureTables.resolves, closureTargetId, closureDescriptorId,
     ClosureDispatchTable.resolve?, ClosureDescriptorTable.resolve?, left, right, uint32Field, alt, blt,
     Except.isOk, Except.toBool, mem_packedShapes.mpr ⟨_, _, _, used⟩]
+
+/-- The pair of an emitted partial application is one that the module packs. -/
+theorem moduleClosures_of_callIndex {m : Fir.Wasm.Module} {f : Name} {arity fixed i : Nat}
+    {ks : Array AbiKind} {result : AbiKind} (valid : validateModule m = .ok ()) (known : ClosuresResolve m)
+    (called : callIndex? m (.runtime (.partialApply f arity fixed ks result)) = some i) :
+    (f, ks) ∈ moduleClosures m :=
+  have used := runtimeOperation_of_callIndex valid called
+  mem_moduleClosures.mpr ⟨⟨_, _, _, used⟩, known _ _ _ _ _ used⟩
 
 end FirTalos.HostedSteps

@@ -131,7 +131,7 @@ theorem pap_ends (pap : d.value = .pap f raw) (program_ : ctx.program = mod.prog
     (compiled : compileCode ctx (.let d tail) = .ok code)
     (emitted : instructions source fn labels code = .ok program)
     (image : LocalImage m sc (fun _ => True) fn ls) (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) (fit : TablesFit source)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) (known : ClosuresResolve source)
     (dispatch : store.host.closureDispatch = source.closureDispatch)
     (descriptors : store.host.closureDescriptors = source.closureDescriptors)
     (rel : MemRel reuse (.ofModule source) rt.heap store.host.runtime.heap m)
@@ -179,7 +179,7 @@ theorem pap_ends (pap : d.value = .pap f raw) (program_ : ctx.program = mod.prog
     cases a.symm.trans valueCompiled
     cases b.symm.trans tailCompiled
     exact eq
-  have shape := moduleClosures_of_callIndex (adapt_source_valid adapted) fit called
+  have shape := moduleClosures_of_callIndex (adapt_source_valid adapted) known called
   have res := (mem_moduleClosures.mp shape).2
   have caps := Captures.of_fields (count.trans len.symm) fields objects values
   have fits : d'.params.size < UInt32.size := Nat.lt_trans

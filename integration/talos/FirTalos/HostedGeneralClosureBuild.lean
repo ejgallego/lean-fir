@@ -83,7 +83,7 @@ theorem checkInstructions_partialApply_push_labels {source : Fir.Wasm.Module} {f
 allocated and bound, or the source faults, or the address space has no room and the source needs
 more than the budget. -/
 theorem general_step_pap (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (tablesEq : tables = .ofModule art.symbolic) (fit : TablesFit art.symbolic)
+    (tablesEq : tables = .ofModule art.symbolic) (known : ClosuresResolve art.symbolic)
     (customFrameMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
@@ -110,7 +110,7 @@ theorem general_step_pap (resolved : FirTalos.Concrete.resolveHostsIn reuse art.
   rcases hProg with ⟨next, hStep⟩ | hFault
   case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl, trivial⟩
   obtain ⟨arity, kinds, kResult, restCode, last, hKind, hSize, hCodeEq, compiledRest, emittedRest, ends⟩ :=
-    pap_ends hVal rfl hStep hComp st.emitted st.image art.adaptedFromSource resolved fit facts.dispatch st.descriptors
+    pap_ends hVal rfl hStep hComp st.emitted st.image art.adaptedFromSource resolved known facts.dispatch st.descriptors
       st.heapRel st.targetAt
   rcases ends with
     ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, hMatch, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |

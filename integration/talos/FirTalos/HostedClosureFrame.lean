@@ -125,10 +125,9 @@ theorem leave_rows {module : Wasm.Module} {env : Wasm.HostEnv Host} {cache : Cac
 
 /-- **Returning from a closure call.** The step pops the frame and binds the result, at every
 number of tests around the row, or the source faults. -/
-theorem general_step_closure_return (accepted : Accepted mod entry)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle)
-    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
-    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spec.Cut .bits32} {clo lax : Bool}
+    (preserved : Spec.Preserved mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) base g clo lax)
     (customFrameMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
@@ -145,7 +144,7 @@ theorem general_step_closure_return (accepted : Accepted mod entry)
   dsimp only at hBody frame idle dispatch
   subst body
   have hFixed : Spec.RC.ReturnFixed sc x :=
-    checked_representation (input := input) accepted entryArgs owned admissible sourceAt
+    preserved.represented n _ sourceAt
   have hProg : (∃ next, Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.code sc (.return x), sFrames, rt⟩ = .inr next) ∨
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
