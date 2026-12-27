@@ -120,8 +120,8 @@ theorem binaryName_not_helper (n : Name) : ¬Helper (Fir.Wasm.Symbol.binaryName 
     subst eq
     simp only [Fir.Wasm.Symbol.binaryPlain, Fir.Wasm.Symbol.ordinary, Bool.and_eq_true,
       beq_iff_eq, Bool.not_eq_true'] at plain
-    have prints := ordinary_simple 'f' _ text (by decide) plain.1.1.1
-    have bad := plain.2
+    have prints := ordinary_simple 'f' _ text (by decide) plain.1.1.1.1
+    have bad := plain.1.2
     rw [prints, String.startsWith_string_eq_false_iff] at bad
     exact bad ⟨tail, pre⟩
   · unfold escapedName at eq

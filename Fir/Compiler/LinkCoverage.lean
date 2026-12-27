@@ -20,14 +20,16 @@ This module audits and proves the resident-linking stage of
 `ResidentPanicReport.installFunctions` / `installBounds` / `reserveRange`)
 purely within `Fir/` (zero `FirTalos` imports):
 
-1. **Part 1 — Formal Counterexamples to `Covers (binaryBackend)` (4 genuine gaps):**
+1. **Part 1 — Formal Counterexamples & Regressions for `Covers (binaryBackend)`:**
    Proves minimal `Accepted ∧ binaryBackend.Supported` counterexamples
    (satisfying `NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and
    `NoApplyNameCollision`) where `ResidentPanicReport.link` and
-   `compileBinaryArtifact` fail closed:
-   - `probeNameCounterexample_gap`
-     (`bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):
-     `Symbol.binaryPlain` does not escape `_fir_resident_link_rewrite_probe`;
+   `compileBinaryArtifact` fail closed, plus positive regression theorems for
+   fixed gaps:
+   - `probeNameCounterexample_fixed` (FIXED regression for
+     `bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):
+     `Symbol.binaryPlain` now escapes `"_fir_"` names, so
+     `_fir_resident_link_rewrite_probe` links and compiles cleanly;
    - `bigOprojCounterexample_gap` & `bigSprojCounterexample_gap`
      (`bugs/FIR-BUG-wasm-none-binary-linker-field-offset-overflow.md`):
      unbounded `.oproj`/`.sproj` field coordinates hit `projectionOffsetOverflow`;
@@ -399,12 +401,6 @@ def closedReportPolicy (m : Fir.Wasm.Module) (entries : Array Name) : ResidentLi
   let base := ResidentLinker.closedApplicationAvailablePolicy m (entries.map binaryName)
   { base with publicExports := base.publicExports.map (·.push ResidentPanicReport.resetName) }
 
-/-- Side condition isolating Gap 4 (`bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):
-no declaration uses `_fir_resident_link_rewrite_probe`, which `Symbol.binaryPlain`
-fails to escape. -/
-def NoProbeNameCollision (program : ImpureProgram) : Prop :=
-  ∀ d ∈ program.decls, d.name ≠ rlRewriteProbeName
-
 private theorem bindersUnique_go_nil (seen : Std.HashSet Name) :
     ImpureHygiene.bindersUnique.go seen [] = true := by
   unfold ImpureHygiene.bindersUnique.go; rfl
@@ -531,7 +527,7 @@ private theorem simple_fir_name_ne_binaryName (e : Name) (suffix : String) :
       · exact Or.inl rfl
     have hToStr : (Name.mkSimple s).toString = s := by
       refine hPrints.resolve_right fun hEsc => ?_
-      have hReads := hPlain.1.1.1
+      have hReads := hPlain.1.1.1.1
       rw [hEsc] at hReads
       unfold symReadOrdinary String.splitOn at hReads
       rw [ite_eq_right (by decide)] at hReads
@@ -559,7 +555,7 @@ private theorem simple_fir_name_ne_binaryName (e : Name) (suffix : String) :
       rw [hSList] at hFirst
       injection hFirst with hChar
       exact absurd hChar (by decide)
-    have hBad := hPlain.2
+    have hBad := hPlain.1.2
     rw [hToStr] at hBad
     have hStarts : s.startsWith "fir_" = true := by simp [s]
     rw [hStarts] at hBad
@@ -1064,27 +1060,12 @@ private theorem probe_toString :
   · rw [hEscPart]; rfl
   · rfl
 
-private theorem probe_binaryPlain : binaryPlain rlRewriteProbeName = true := by
-  unfold binaryPlain ordinary
-  rw [probe_toString]
-  have hNoDot : ∀ c ∈ ("_fir_resident_link_rewrite_probe").toList, c ≠ '.' := by decide +kernel
-  have hRead : symReadOrdinary "_fir_resident_link_rewrite_probe" = rlRewriteProbeName := by
-    unfold symReadOrdinary String.splitOn
-    rw [ite_eq_right (by decide)]
-    rw [splitOnAux_no_dot hNoDot 0]
-    have hNat : ("_fir_resident_link_rewrite_probe").toNat? = none := by
-      simp [String.toNat?, String.Slice.toNat?, String.Slice.isNat]
-    simp [hNat, rlRewriteProbeName]
-  have h1 : "_fir_resident_link_rewrite_probe".startsWith "#fir$" = false := by
-    rw [String.startsWith_string_eq_false_iff]
-    rintro ⟨t, ht⟩
-    simp at ht
-  have h2 : "_fir_resident_link_rewrite_probe".startsWith "fir_" = false := by
-    rw [String.startsWith_string_eq_false_iff]
-    rintro ⟨t, ht⟩
-    simp at ht
-  simp only [hRead, h1, h2, beq_self_eq_true, Bool.not_false, Bool.and_true]
-  decide +kernel
+private theorem binaryName_ne_probe (n : Name) :
+    binaryName n ≠ rlRewriteProbeName := by
+  intro hEq
+  have hNo := Fir.Wasm.Symbol.binaryName_not_underscore_fir n
+  rw [hEq, probe_toString] at hNo
+  exact absurd hNo (by decide +kernel)
 
 private theorem availableCallSiteRewrites_empty_of_empty
     {steps : Array ResidentLinker.Step} {m : Fir.Wasm.Module}
@@ -2229,430 +2210,6 @@ private theorem probeNameCounterexample_supported :
   subst hd
   simp only [supportedDecl, hHyg]
   decide +kernel
-
-/-- **Formal Counterexample (Gap 4 — `bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):**
-`probeNameCounterexampleModule` satisfies `Accepted`, `(binaryBackend lookupExport).Supported`,
-`NoErasedCachedCalls`, `DirectErasedJumpsProgram`, and `NoApplyNameCollision`, yet
-`ResidentPanicReport.link` fails with
-`"reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe"` and
-`compileBinaryArtifact` rejects it with no compiled artifact. -/
-theorem probeNameCounterexample_gap {Export Abi : Type}
-    (lookupExport : ByteArray → Name → Option (Export × Abi)) :
-    let m := probeNameCounterexampleModule
-    let e := `_fir_resident_link_rewrite_probe
-    Accepted m e ∧
-    (binaryBackend lookupExport).Supported m.program #[e] ∧
-    NoErasedCachedCalls m.program ∧
-    DirectErasedJumpsProgram m.program ∧
-    NoApplyNameCollision m.program ∧
-    (∃ source,
-      lowerWithTailCalls m.program = .ok source ∧
-      ResidentPanicReport.link { capacity := floorReportBytes }
-        (ResidentLinker.closedApplicationAvailablePolicy
-          (BinaryNames.prepare source) (#[e].map binaryName))
-        (BinaryNames.prepare source) =
-          .error (.linker (.manifest
-            "reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe"))) ∧
-    compileBinaryArtifact m.program #[e] =
-      .error (reprStr (ResidentPanicReport.Error.linker (.manifest
-        "reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe"))) := by
-  dsimp only
-  have hAcc := probeNameCounterexample_accepted
-  have hSup : (binaryBackend lookupExport).Supported probeNameCounterexampleProgram
-      #[`_fir_resident_link_rewrite_probe] := by
-    refine ⟨⟨probeNameCounterexample_supported, by simp, ?_⟩, ?_⟩
-    · intro e he
-      simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
-      subst he
-      exact ⟨probeNameCounterexampleDecl, by simp [probeNameCounterexampleProgram],
-        rfl, .return ⟨`u⟩, rfl⟩
-    · intro d hd attr hExt
-      simp only [probeNameCounterexampleProgram, List.mem_toArray,
-        List.mem_cons, List.not_mem_nil, or_false] at hd
-      subst hd; simp [probeNameCounterexampleDecl] at hExt
-  have hNoErased : NoErasedCachedCalls probeNameCounterexampleProgram := by
-    intro d hd _ _
-    have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by decide +kernel
-    rw [hCache] at hd; simp at hd
-  have hDirect : DirectErasedJumpsProgram probeNameCounterexampleProgram := by
-    intro d hd
-    simp only [probeNameCounterexampleProgram, List.mem_toArray,
-      List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd
-    intro locals _
-    simp [DirectErasedJumpsCode]
-  have hNoApply : NoApplyNameCollision probeNameCounterexampleProgram := by
-    intro d hd
-    simp only [probeNameCounterexampleProgram, List.mem_toArray,
-      List.mem_cons, List.not_mem_nil, or_false] at hd
-    subst hd
-    rfl
-  let fn : Function := {
-    name := `_fir_resident_link_rewrite_probe
-    params := #[(⟨`u⟩, .uint32)]
-    results := #[.uint32]
-    locals := #[]
-    body := [.localGet ⟨`u⟩, .ret] }
-  let raw : Fir.Wasm.Module := {
-    imports := #[]
-    functions := #[fn]
-    exports := #[`_fir_resident_link_rewrite_probe]
-    initializers := #[]
-    runtimeOperations := #[]
-    closureDispatch := #[]
-    closureDescriptors := #[] }
-  have hLow : Fir.Wasm.lower probeNameCounterexampleProgram = .ok raw := by
-    rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff]
-    refine ⟨#[fn], #[], ?_, ?_, ?_, ?_, ?_⟩
-    · have hDecl : lowerDeclWithClosureCandidates probeNameCounterexampleProgram #[] none
-          probeNameCounterexampleDecl = .ok (some fn) := by
-        exact gcLowerDeclCodeEq (code := .return ⟨`u⟩) (params := [(⟨`u⟩, .uint32)])
-          (collected := []) (refined := []) (resKind := .uint32)
-          rfl rfl
-          (by simp [collectLocals, collectLocalKindInsertions, applyLocalKindInsertions,
-            Bind.bind, Except.bind, pure, Except.pure])
-          (by simp [refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
-            applyEffectiveLocalKindUpdates, Bind.bind, Except.bind, pure, Except.pure])
-          (by unfold compileCode finishCompileResult; rw [compileCodeCore.eq_def]; rfl)
-          rfl
-      have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by
-        decide +kernel
-      dsimp only [Option.map]
-      rw [hCache]
-      change Array.filterMapM _ ([probeNameCounterexampleDecl].toArray) = _
-      rw [List.filterMapM_toArray]
-      simp [hDecl, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
-    · change Array.filterMapM _ ([probeNameCounterexampleDecl].toArray) = _
-      rw [List.filterMapM_toArray]
-      simp [Fir.Wasm.externalDeclarationRow, probeNameCounterexampleDecl, pure, Except.pure,
-        Bind.bind, Except.bind, Functor.map, Except.map]
-    · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, Instruction.applyCountCode, Instruction.applyCount] at hf
-    · intro op hop
-      have hApp : Fir.Wasm.applyFunctions probeNameCounterexampleProgram
-          (none.getD probeNameCounterexampleProgram.decls) #[fn] = #[] := by
-        apply Fir.Wasm.applyFunctions_eq_empty
-        intro g hg
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-        subst hg; rfl
-      dsimp only [Option.map] at hop
-      rw [hApp] at hop
-      have hOps : collectRuntimeOps (#[fn] ++ #[]) = #[] := by
-        apply collectRuntimeOps_eq_empty_of_no_ops
-        intro f hf
-        simp only [Array.append_empty, List.mem_toArray, List.mem_cons, List.not_mem_nil,
-          or_false] at hf
-        subst hf; intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoRuntimeOpInstr]
-      rw [hOps] at hop; simp at hop
-    · have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by
-        decide +kernel
-      have hApp : Fir.Wasm.applyFunctions probeNameCounterexampleProgram
-          probeNameCounterexampleProgram.decls #[fn] = #[] := by
-        apply Fir.Wasm.applyFunctions_eq_empty
-        intro g hg
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
-        subst hg; rfl
-      have hOps : collectRuntimeOps #[fn] = #[] := by
-        apply collectRuntimeOps_eq_empty_of_no_ops
-        intro f hf
-        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
-        subst hf; intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoRuntimeOpInstr]
-      dsimp only [Option.map, Option.getD]
-      simp only [Fir.Wasm.loweredModule, hCache, hApp, Array.append_empty, hOps, raw]
-      simp [fn, collectClosureDispatch, collectClosureDescriptors]
-  have hValRaw : Fir.Wasm.validateModule raw = .ok () := by
-    have hNames := Coverage.accepted_program_names_unique hAcc
-    obtain ⟨raw', _, hLow', hValRaw', _, _⟩ :=
-      GeneralCoverage.lowerWithTailCalls_ok_of_supported probeNameCounterexample_supported hNames
-    have : raw' = raw := Except.ok.inj (hLow'.symm.trans hLow)
-    subst this; exact hValRaw'
-  have hTail : lowerWithTailCalls probeNameCounterexampleProgram = .ok raw := by
-    unfold lowerWithTailCalls
-    simp only [hLow, TailCall.eliminateDirectSelfCalls, hValRaw, Except.mapError, Bind.bind,
-      Except.bind, pure, Except.pure, ↓reduceIte]
-    have hRW : (raw.functions.foldl
-        (fun (acc : Array Function × Nat) (function : Function) =>
-          let (rewritten, rewrittenCount) := TailCall.rewriteFunction function
-          (acc.1.push rewritten, acc.2 + rewrittenCount))
-        (#[], 0)).1 = raw.functions := by
-      rw [TailCall.rewriteFold]
-      apply Array.ext'
-      simp only [Array.toList_map]
-      apply list_map_eq_self_of_forall
-      intro f hf
-      simp only [raw, List.mem_cons, List.not_mem_nil, or_false] at hf
-      subst hf
-      apply tailCall_rewriteFunction_eq_of_no_self
-      intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoDirectSelfCall]
-    simp only [hRW, hValRaw]
-  have hPrep : BinaryNames.prepare raw = raw := by
-    unfold BinaryNames.prepare
-    have hEmpty : (bnTable raw).isEmpty = true := by
-      unfold bnTable
-      change (bnRegister {} fn).isEmpty = true
-      unfold bnRegister
-      change (if binaryPlain rlRewriteProbeName then ({} : Std.HashMap Name Name)
-        else ({} : Std.HashMap Name Name).insert _ _).isEmpty = true
-      rw [probe_binaryPlain]
-      simp
-    simp only [hEmpty, ↓reduceIte]
-  have hLinkErr : ResidentPanicReport.link { capacity := floorReportBytes }
-      (ResidentLinker.closedApplicationAvailablePolicy
-        (BinaryNames.prepare raw) (#[`_fir_resident_link_rewrite_probe].map binaryName))
-      (BinaryNames.prepare raw) =
-        .error (.linker (.manifest
-          "reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe")) := by
-    rw [hPrep]
-    let installed : Fir.Wasm.Module := {
-      raw with
-      functions := raw.functions ++ #[ResidentPanicReport.appendFunction floorReportDescriptor,
-        ResidentPanicReport.resetFunction floorReportDescriptor]
-      exports := raw.exports.push ResidentPanicReport.resetName
-      memory := some ResidentRuntime.residentMemory }
-    have hInstalledOps : collectRuntimeOps installed.functions = #[] := by
-      apply collectRuntimeOps_eq_empty_of_no_ops
-      intro f hf
-      simp only [installed, raw, Array.mem_append, List.mem_toArray, List.mem_cons,
-        List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl
-      · intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoRuntimeOpInstr]
-      · exact appendFunction_no_runtime_ops
-      · exact resetFunction_no_runtime_ops
-    have hValI : Fir.Wasm.validateModule installed = .ok () := by
-      apply validateModule_ok_of_parts
-      · simp [installed, raw, fn, ResidentPanicReport.appendFunction,
-          ResidentPanicReport.resetFunction, ResidentPanicReport.appendName,
-          ResidentPanicReport.resetName]
-      · simp [installed, raw]
-      · simp [installed, raw]
-      · intro op hop; simp [installed, raw] at hop
-      · rw [hInstalledOps]; rfl
-      · intro op hop; simp [installed, raw] at hop
-      · intro op hop; simp [installed, raw] at hop
-      · rfl
-      · simp [installed, raw]
-      · simp [installed, raw]
-      · simp [installed, raw, fn, ResidentPanicReport.appendFunction,
-          ResidentPanicReport.resetFunction, ResidentPanicReport.appendName,
-          ResidentPanicReport.resetName]
-      · simp [installed, raw, ResidentPanicReport.resetName]
-      · intro e he
-        simp only [installed, raw, Array.mem_push, List.mem_toArray, List.mem_cons,
-          List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;>
-          simp [installed, raw, fn, ResidentPanicReport.appendFunction,
-            ResidentPanicReport.resetFunction, ResidentPanicReport.appendName,
-            ResidentPanicReport.resetName]
-      · refine ⟨by decide, fun _ h => by simp [ResidentRuntime.residentMemory] at h,
-          ?_, fun _ h => by simp [installed, raw] at h⟩
-        intro expName hEN e he
-        simp only [ResidentRuntime.residentMemory, Option.some.injEq] at hEN
-        subst hEN
-        simp only [installed, raw, Array.mem_push, List.mem_toArray, List.mem_cons,
-          List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl
-        · change rlRewriteProbeName.toString ≠ "memory"
-          rw [probe_toString]; decide
-        · intro hMemEq
-          have hStr : ResidentPanicReport.resetName.toString = "fir_panic_report_reset" ∨
-              ResidentPanicReport.resetName.toString = nameEscape "fir_panic_report_reset" := by
-            unfold ResidentPanicReport.resetName Name.toString Name.toStringWithToken
-            simp only [Name.toStringWithSep, nameMaybeEscape]
-            split
-            · unfold Name.escapePart
-              split
-              · split
-                · exact Or.inl rfl
-                · split
-                  · exact Or.inl rfl
-                  · exact Or.inr rfl
-              · exact Or.inr rfl
-            · exact Or.inl rfl
-          rcases hStr with hS | hS
-          · rw [hS] at hMemEq; exact absurd hMemEq (by decide)
-          · rw [hS] at hMemEq
-            have hL := congrArg String.toList hMemEq
-            simp [nameEscape, Lean.idBeginEscape, Lean.idEndEscape] at hL
-      · simp [installed, raw]
-      · intro init hinit; simp [installed, raw] at hinit
-      · simp [installed, raw, Module.lazyCacheInitializersValid, listAllUnique]
-      · intro g hg; simp [installed, raw] at hg
-      · intro f hf
-        simp only [installed, raw, Array.mem_append, List.mem_toArray, List.mem_cons,
-          List.not_mem_nil, or_false] at hf
-        rcases hf with rfl | rfl | rfl
-        · refine validateFunction_ok_of_nodup installed fn
-            (by simp [fn])
-            (by simp [fn, collectLabels, collectLabelsInstruction])
-            { fallthrough := none, branches := [] } ?_ rfl (fun _ h => by cases h)
-          let ctxFn : CheckContext := validationContext installed.checkIndex installed fn
-          have hU : ctxFn.localKind? ⟨`u⟩ = some .uint32 :=
-            validationContext_localKind_of_nodup installed.checkIndex installed fn []
-              (by simp [fn]) (⟨`u⟩, .uint32) (by simp [fn])
-          have hCtxFn : ctxFn.function = fn := rfl
-          change checkInstructions ctxFn (some []) [.localGet ⟨`u⟩, .ret] = _
-          simp only [checkInstructions_cons, checkInstructions_nil, checkInstruction,
-            hU, hCtxFn, Bind.bind, Except.bind, pure, Except.pure, Option.map]
-          rfl
-        · exact validateFunction_appendFunction (m := installed) rfl
-        · exact validateFunction_resetFunction (m := installed) rfl
-    have hInst : ResidentPanicReport.installFunctions { capacity := floorReportBytes } raw =
-        .ok (installed, floorReportDescriptor) := by
-      unfold ResidentPanicReport.installFunctions rprValidateInput rprValidateOutput
-      rw [hValRaw, place_floorReportBytes_empty]
-      have hNoPanic : rprInstallPanic raw = .ok raw := by
-        unfold rprInstallPanic; simp [raw, pure, Except.pure]
-      have hMemAll : raw.memory.all (· == ResidentRuntime.residentMemory) = true := rfl
-      rw [hMemAll]
-      dsimp only [Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
-      simp only [↓reduceIte]
-      rw [forIn_list_except_ok (h := by
-        intro nm hnm
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
-        rcases hnm with rfl | rfl | rfl <;>
-          simp [raw, fn, ResidentPanicReport.appendName, ResidentPanicReport.appendBoundsName,
-            ResidentPanicReport.resetName])]
-      dsimp only
-      rw [hNoPanic]
-      change (Except.map (fun _ => installed)
-        ((Fir.Wasm.validateModule installed).mapError ResidentPanicReport.Error.invalidOutput) >>=
-        fun v => Except.ok (v, floorReportDescriptor)) = .ok (installed, floorReportDescriptor)
-      rw [hValI]
-      rfl
-    unfold ResidentPanicReport.link
-    simp only [hInst, Bind.bind, Except.bind, Except.mapError]
-    have hPolEq :
-        { ResidentLinker.closedApplicationAvailablePolicy raw
-            (#[`_fir_resident_link_rewrite_probe].map binaryName) with
-          publicExports :=
-            (ResidentLinker.closedApplicationAvailablePolicy raw
-              (#[`_fir_resident_link_rewrite_probe].map binaryName)).publicExports.map
-              (·.push ResidentPanicReport.resetName) } =
-        closedReportPolicy raw #[`_fir_resident_link_rewrite_probe] := rfl
-    rw [hPolEq]
-    have hRL : ResidentLinker.linkModule
-        (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]) installed =
-        .error (.manifest
-          "reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe") := by
-      unfold ResidentLinker.linkModule
-      have hVP := validatePolicy_closedApplicationAvailable_ok raw
-        (entries := #[`_fir_resident_link_rewrite_probe]) (by simp)
-      have hRoute : CachedExport.route installed
-          ((#[`_fir_resident_link_rewrite_probe].map binaryName ++
-            ResidentLinker.allocatorExports).push ResidentPanicReport.resetName) = .ok installed :=
-        route_empty_initializers rfl
-      have hStepsEq : (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).steps =
-          ResidentLinker.availableCommonSteps raw ++
-            ResidentLinker.closedApplicationFamilySteps := rfl
-      have hStepsList : (ResidentLinker.availableCommonSteps raw ++
-          ResidentLinker.closedApplicationFamilySteps).toList =
-          [.getObjTagNatAvailable, .readProjections, .allocator, .closureProjections,
-           .closureMatches, .constructors, .immediateNaturals, .partialApplications,
-           .setters, .increments, .releases, .tagSetters, .cacheSets,
-           .scalarBoxesAvailable, .numericAvailable, .bigNumeric, .natArithmeticAvailable,
-           .fixedWidthAvailable, .floatAvailable, .arraysTrustedAvailable,
-           .byteArraysTrustedAvailable, .natModAvailable, .natShiftAvailable,
-           .platformAvailable, .usizeAvailable, .stringOperationsAvailable,
-           .hashAvailable, .nameAvailable, .stringLiterals, .fallbacksAvailable,
-           .directSelfTailCallsAvailable] := by
-        simp [ResidentLinker.availableCommonSteps, ResidentLinker.commonSteps,
-          ResidentLinker.closedApplicationFamilySteps, raw]
-      have hRew : rlAvailableCallSiteRewrites
-          (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).steps installed = #[] :=
-        availableCallSiteRewrites_empty_of_empty rfl rfl
-      have hValRew : ResidentCallSite.validateRewrites #[] installed = .ok () := rfl
-      have hRefine : installed.functions.map (ResidentCallSite.refineFunctionLocals #[]) =
-          installed.functions := by
-        apply Array.ext'
-        rw [Array.toList_map]
-        exact list_map_eq_self_of_forall _ _ (fun f _ => refineFunctionLocals_empty f)
-      have hSpec : ResidentRelease.specializeCheckedDecrements installed = installed := by
-        unfold ResidentRelease.specializeCheckedDecrements
-        have hFns : installed.functions.map ResidentRelease.specializeCheckedDecrementFunction =
-            installed.functions := by
-          apply Array.ext'
-          rw [Array.toList_map]
-          apply list_map_eq_self_of_forall
-          intro f hf
-          unfold ResidentRelease.specializeCheckedDecrementFunction
-          have hBody : rrSpecDecInstrs (f.params.toList ++ f.locals.toList) f.body = f.body := by
-            apply specializeCheckedDecrementInstructions_no_dec
-            simp only [installed, raw, Array.toList_append, List.mem_append, List.mem_cons,
-              List.not_mem_nil, or_false] at hf
-            rcases hf with rfl | rfl | rfl
-            · intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoCheckedDecInstr]
-            · exact appendFunction_no_checked_dec
-            · exact resetFunction_no_checked_dec
-          rw [hBody]
-        have hOps : collectRuntimeOps installed.functions = #[] := hInstalledOps
-        simp only [hFns, hOps]
-        rfl
-      have hSTC : rlSourceTailCalls
-          (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).steps installed =
-          .ok installed := by
-        rw [sourceTailCalls_closedApplicationAvailable_ok]
-        have hNoTC : installed.functions.map (fun f => (TailCall.rewriteFunction f).1) =
-            installed.functions := by
-          apply Array.ext'
-          rw [Array.toList_map]
-          apply list_map_eq_self_of_forall
-          intro f hf
-          apply tailCall_rewriteFunction_eq_of_no_self
-          simp only [installed, raw, Array.toList_append, List.mem_append, List.mem_cons,
-            List.not_mem_nil, or_false] at hf
-          rcases hf with rfl | rfl | rfl
-          · intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoDirectSelfCall]
-          · exact appendFunction_no_self_call
-          · exact resetFunction_no_self_call
-        rw [hNoTC]
-      have hPlan : rlApplyStepsPlanned installed.functions.size
-          (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).steps.toList #[] installed =
-          .error (.manifest
-            "reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe") := by
-        have hHasProbe : installed.functions.any (·.name == rlRewriteProbeName) = true := by
-          simp [installed, raw, fn, rlRewriteProbeName]
-        have hFirstPlan : ∀ steps : Array ResidentLinker.Step, steps.isEmpty = false →
-            rlApplyPersistentPlan steps installed =
-            .error (.manifest
-              "reserved linker rewrite-probe declaration _fir_resident_link_rewrite_probe") := by
-          intro steps hNE
-          unfold rlApplyPersistentPlan
-          simp only [hNE, Bool.false_eq_true, ↓reduceIte, hHasProbe,
-            throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind]
-          change Except.error (Source.CompileError.manifest
-            ("reserved linker rewrite-probe declaration " ++ rlRewriteProbeName.toString)) = _
-          rw [probe_toString]
-          rfl
-        rw [hStepsEq, hStepsList]
-        simp only [rlApplyStepsPlanned, rlIsTailCallStep, rlRequiresMaterializedBodies,
-          Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind]
-        rw [hFirstPlan _ (by simp [Array.isEmpty])]
-      rw [hVP]
-      simp only [Bind.bind, Except.bind, pure, Except.pure, hValI]
-      have hPub : (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).publicExports =
-          some ((#[`_fir_resident_link_rewrite_probe].map binaryName ++
-            ResidentLinker.allocatorExports).push ResidentPanicReport.resetName) := rfl
-      rw [hPub]
-      dsimp only
-      rw [hRoute]
-      simp only [Except.mapError]
-      rw [hRew, hValRew]
-      simp only [hRefine]
-      have hRelIn : (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).steps.contains .releases = true := by
-        rw [hStepsEq, ← Array.contains_toList, hStepsList]; decide +kernel
-      rw [hRelIn]
-      simp only [↓reduceIte]
-      have hModEq : ({ installed with functions := installed.functions } : Fir.Wasm.Module) =
-          installed := rfl
-      rw [hModEq, hSpec, hSTC]
-      simp only [hValI]
-      have hValEach : (closedReportPolicy raw #[`_fir_resident_link_rewrite_probe]).validateEachStep = false := rfl
-      rw [hValEach]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hPlan]
-    rw [hRL]
-  exact ⟨hAcc, hSup, hNoErased, hDirect, hNoApply, ⟨raw, hTail, hLinkErr⟩,
-    compileBinaryArtifact_error_of_link_error hTail hLinkErr⟩
 
 /-! ## Part 2B: General `ResidentPanicReport.installFunctions` & Post-Install Routing Coverage -/
 
@@ -4192,7 +3749,9 @@ private theorem main_binaryPlain : binaryPlain `main = true := by
     rw [String.startsWith_string_eq_false_iff]; decide +kernel
   have h2 : "main".startsWith "fir_" = false := by
     rw [String.startsWith_string_eq_false_iff]; decide +kernel
-  simp [hRead, h1, h2]
+  have h3 : "main".startsWith "_fir_" = false := by
+    rw [String.startsWith_string_eq_false_iff]; decide +kernel
+  simp [hRead, h1, h2, h3]
 
 private theorem applySteps_readProjections_overflow
     (op : RuntimeOp) (fn : Function) (hFn : fn.name = `main)
@@ -12107,19 +11666,6 @@ private theorem nodup_map_of_inj {α β : Type} {f : α → β}
       obtain ⟨b, hb, hEq⟩ := List.mem_map.mp hMem
       exact hNotIn (hInj b a hEq ▸ hb)
 
-private theorem binaryName_eq_probe_iff (n : Name) :
-    binaryName n = rlRewriteProbeName ↔ n = rlRewriteProbeName := by
-  have hP : binaryName rlRewriteProbeName = rlRewriteProbeName := by
-    unfold binaryName; rw [probe_binaryPlain]; rfl
-  constructor
-  · intro h
-    exact Fir.Wasm.Symbol.binaryName_inj (congrArg Name.toString (h.trans hP.symm))
-  · intro h; rw [h]; exact hP
-
-private theorem applyName_ne_probe (k : Nat) :
-    Fir.Wasm.applyName k ≠ rlRewriteProbeName := by
-  intro h; cases h
-
 private theorem rdcInstructionCalls_subset_of_check {m : Fir.Wasm.Module} {fn : Function}
     (hImpEmpty : m.imports = #[])
     (hFnNd : (m.functions.map (·.name)).toList.Nodup) :
@@ -12266,8 +11812,8 @@ private theorem noCheckedDecInstr_of_noRuntimeOpInstr :
 
 /-- **Part 4A — Constructive End-to-End `ResidentPanicReport.link` Coverage (Closed Scalar Programs):**
 For EVERY multi-function, possibly recursive, runtime-op-free `Accepted ∧ SupportedEntries`
-program without externs, cached initializers, closure descriptors, or `_fir_resident_link_rewrite_probe`
-name collision (and with deduplicated `entries`):
+program without externs, cached initializers, or closure descriptors (with deduplicated
+`entries`):
 `lowerWithTailCalls`, `BinaryNames.prepare`, and `ResidentPanicReport.link` ALL succeed
 constructively, producing a symbolically valid closed module with 2-page resident memory,
 empty imports, empty runtime operations, and every `binaryName e` (`e ∈ entries`) exported
@@ -12294,7 +11840,6 @@ theorem link_ok_of_closed_scalar_accepted
     (hNoErased : NoErasedCachedCalls m.program)
     (hDirect : DirectErasedJumpsProgram m.program)
     (hNoApply : NoApplyNameCollision m.program)
-    (hNoProbe : ∀ d ∈ m.program.decls, d.name ≠ `_fir_resident_link_rewrite_probe)
     (hClosedScalar : ∀ raw, Fir.Wasm.lower m.program = .ok raw →
       raw.runtimeOperations = #[] ∧ raw.initializers = #[] ∧ raw.closureDescriptors = #[])
     (hEntriesNd : entries.toList.Nodup) :
@@ -12424,127 +11969,10 @@ theorem link_ok_of_closed_scalar_accepted
         ResidentPanicReport.resetName) hInstInit
     exact Except.ok.inj (hRouteInst.symm.trans hR0)
   subst routed
-  have hLowFnNames : ∀ f ∈ lowered.functions,
-      (∃ d ∈ m.program.decls, f.name = d.name) ∨ (∃ k, f.name = Fir.Wasm.applyName k) := by
-    have hSameNames : lowered.functions.map (·.name) = raw.functions.map (·.name) := by
-      unfold lowerWithTailCalls at hTail
-      rw [hLow] at hTail; simp only [Except.mapError, Bind.bind, Except.bind] at hTail
-      unfold TailCall.eliminateDirectSelfCalls at hTail
-      simp only [↓reduceIte, Bind.bind, Except.bind] at hTail
-      cases hV1 : Fir.Wasm.validateModule raw with
-      | error _ => rw [hV1] at hTail; simp at hTail
-      | ok _ =>
-          rw [hV1] at hTail; dsimp only at hTail
-          cases hV2 : Fir.Wasm.validateModule _ with
-          | error _ => rw [hV2] at hTail; simp at hTail
-          | ok _ =>
-              rw [hV2] at hTail; simp only [pure, Except.pure, Except.ok.injEq] at hTail
-              rw [← hTail]; dsimp only
-              rw [TailCall.rewriteFold]; exact TailCall.rewriteFunctions_preservesNames raw.functions
-    intro f hf
-    have hInRaw : f.name ∈ raw.functions.map (·.name) := by
-      rw [← hSameNames]; exact Array.mem_map.mpr ⟨f, hf, rfl⟩
-    obtain ⟨g, hg, hNmG⟩ := Array.mem_map.mp hInRaw
-    rw [hRawMod] at hg
-    simp only [loweredModule, Array.mem_append] at hg
-    rcases hg with hDecl | hApp
-    · have hDeclMem : ∃ d ∈ m.program.decls, g.name = d.name := by
-        have hDeclOk' : m.program.decls.filterMapM
-            (lowerDeclWithClosureCandidates m.program (cachedDeclarationNames m.program) none) =
-            .ok declared := hDeclOk
-        have hListOk : m.program.decls.toList.filterMapM
-            (lowerDeclWithClosureCandidates m.program (cachedDeclarationNames m.program) none) =
-            .ok declared.toList := by
-          rw [← Array.toArray_toList (xs := m.program.decls), List.filterMapM_toArray] at hDeclOk'
-          cases hM : m.program.decls.toList.filterMapM
-              (lowerDeclWithClosureCandidates m.program (cachedDeclarationNames m.program) none) with
-          | error _ => simp [hM, Functor.map, Except.map] at hDeclOk'
-          | ok ys =>
-              rw [hM] at hDeclOk'
-              simp only [Functor.map, Except.map, Except.ok.injEq] at hDeclOk'
-              exact congrArg Except.ok (by simpa using congrArg Array.toList hDeclOk')
-        have go : ∀ (xs : List (LCNF.Decl .impure)) (ys : List Function),
-            xs.filterMapM (lowerDeclWithClosureCandidates m.program (cachedDeclarationNames m.program) none) = .ok ys →
-            ∀ fn ∈ ys, ∃ d ∈ xs, fn.name = d.name := by
-          intro xs
-          induction xs with
-          | nil => intro ys hOk fn hfn; simp [pure, Except.pure] at hOk; subst hOk; cases hfn
-          | cons d rest ih =>
-              intro ys hOk fn hfn
-              rw [List.filterMapM_cons] at hOk
-              cases hD : lowerDeclWithClosureCandidates m.program (cachedDeclarationNames m.program) none d with
-              | error _ => simp [hD, Bind.bind, Except.bind] at hOk
-              | ok opt =>
-                  rw [hD] at hOk; simp only [Bind.bind, Except.bind] at hOk
-                  cases opt with
-                  | none =>
-                      exact let ⟨d', hd', hEqD⟩ := ih ys hOk fn hfn
-                        ⟨d', List.mem_cons_of_mem _ hd', hEqD⟩
-                  | some fn0 =>
-                      cases hR : rest.filterMapM
-                          (lowerDeclWithClosureCandidates m.program (cachedDeclarationNames m.program) none) with
-                      | error _ => simp [hR] at hOk
-                      | ok rs =>
-                          rw [hR] at hOk; simp only [pure, Except.pure, Except.ok.injEq] at hOk
-                          subst hOk
-                          rcases List.mem_cons.mp hfn with rfl | hInR
-                          · have hName0 : fn.name = d.name := by
-                              unfold lowerDeclWithClosureCandidates at hD
-                              cases hV : d.value with
-                              | extern _ => rw [hV] at hD; simp [pure, Except.pure] at hD
-                              | code body =>
-                                  rw [hV] at hD
-                                  simp only [Bind.bind, Except.bind] at hD
-                                  cases h1 : addDeclarationParams m.program d with
-                                  | error _ => simp [h1] at hD
-                                  | ok p1 =>
-                                      rw [h1] at hD; dsimp only at hD
-                                      cases h2 : collectLocals [] body with
-                                      | error _ => simp [h2] at hD
-                                      | ok p2 =>
-                                          rw [h2] at hD; dsimp only at hD
-                                          cases h3 : refineNamedCallLocalKinds m.program p2 body with
-                                          | error _ => simp [h3] at hD
-                                          | ok p3 =>
-                                              rw [h3] at hD; dsimp only at hD
-                                              cases h4 : compileCode
-                                                  { program := m.program, localKinds := p1.reverse ++ p3.reverse,
-                                                    cachedDeclarations := cachedDeclarationNames m.program,
-                                                    closureCandidates? := none } body with
-                                              | error _ => simp [h4] at hD
-                                              | ok b4 =>
-                                                  rw [h4] at hD; dsimp only at hD
-                                                  cases h5 : effectiveDeclarationResultKind? d with
-                                                  | some rk =>
-                                                      rw [h5] at hD
-                                                      simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at hD
-                                                      rw [← hD]
-                                                  | none =>
-                                                      rw [h5] at hD; dsimp only at hD
-                                                      cases h6 : resultKinds d.type with
-                                                      | error _ => simp [h6, throw, throwThe, MonadExceptOf.throw] at hD
-                                                      | ok rks =>
-                                                          rw [h6] at hD
-                                                          simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at hD
-                                                          rw [← hD]
-                            exact ⟨d, List.mem_cons_self, hName0⟩
-                          · obtain ⟨d', hd', hEqD⟩ := ih rs hR fn hInR
-                            exact ⟨d', List.mem_cons_of_mem _ hd', hEqD⟩
-        obtain ⟨d, hd, hEqD⟩ := go m.program.decls.toList declared.toList hListOk g (Array.mem_toList_iff.mpr hDecl)
-        exact ⟨d, Array.mem_toList_iff.mp hd, hEqD⟩
-      obtain ⟨d, hd, hEqD⟩ := hDeclMem
-      left; exact ⟨d, hd, hNmG.symm.trans hEqD⟩
-    · simp only [applyFunctions, Array.mem_map] at hApp
-      obtain ⟨i, _, rfl⟩ := hApp
-      right; exact ⟨i + 1, hNmG.symm⟩
   have hPrepNoProbe : ∀ f ∈ prepared.functions, f.name ≠ rlRewriteProbeName := by
-    intro f hf hEq
-    obtain ⟨orig, horig, hBin⟩ := hPrepFnsBin f hf
-    have hOrigEq : orig.name = rlRewriteProbeName :=
-      (binaryName_eq_probe_iff orig.name).mp (hBin.symm.trans hEq)
-    rcases hLowFnNames orig horig with ⟨d, hd, hD⟩ | ⟨k, hK⟩
-    · exact hNoProbe d hd (hD.symm.trans hOrigEq)
-    · exact applyName_ne_probe k (hK.symm.trans hOrigEq)
+    intro f hf
+    obtain ⟨orig, _, hBin⟩ := hPrepFnsBin f hf
+    exact hBin ▸ binaryName_ne_probe orig.name
   -- Now trace `ResidentLinker.linkModule policy installed`
   let policy := ResidentLinker.closedApplicationAvailablePolicy prepared (entries.map binaryName)
   let rprPolicy : ResidentLinker.Policy := {
@@ -13173,8 +12601,8 @@ theorem link_ok_of_closed_scalar_accepted
 /-- **Part 4B — Constructive End-to-End `compileBinaryArtifact` Coverage (Closed Scalar Programs):**
 Composes `link_ok_of_closed_scalar_accepted` with `compileBinaryArtifact_of_link_ok`:
 every multi-function, possibly recursive, runtime-op-free `Accepted ∧ SupportedEntries`
-program (without externs, initializers, closure descriptors, or `_fir_resident_link_rewrite_probe`
-name collision, with deduplicated `entries`) compiles constructively through the ENTIRE
+program (without externs, initializers, or closure descriptors, with deduplicated
+`entries`) compiles constructively through the ENTIRE
 `lowerWithTailCalls → BinaryNames.prepare → ResidentPanicReport.link → encode → compileBinaryArtifact`
 pipeline, either returning a validated, closed, export-ready `BinaryArtifact` within
 `maxBinaryBytes` or returning `binaryTooLargeError`. -/
@@ -13186,7 +12614,6 @@ theorem compileBinaryArtifact_ok_of_closed_scalar_accepted
     (hNoErased : NoErasedCachedCalls m.program)
     (hDirect : DirectErasedJumpsProgram m.program)
     (hNoApply : NoApplyNameCollision m.program)
-    (hNoProbe : ∀ d ∈ m.program.decls, d.name ≠ `_fir_resident_link_rewrite_probe)
     (hClosedScalar : ∀ raw, Fir.Wasm.lower m.program = .ok raw →
       raw.runtimeOperations = #[] ∧ raw.initializers = #[] ∧ raw.closureDescriptors = #[])
     (hEntriesNd : entries.toList.Nodup) :
@@ -13203,9 +12630,160 @@ theorem compileBinaryArtifact_ok_of_closed_scalar_accepted
     compileBinaryArtifact m.program entries = .error binaryTooLargeError := by
   obtain ⟨source, linked, hTail, hLink, hVal, hMem, hImp, hOps, _⟩ :=
     link_ok_of_closed_scalar_accepted hAcc hSup hNoExterns hNoErased hDirect hNoApply
-      hNoProbe hClosedScalar hEntriesNd
+      hClosedScalar hEntriesNd
   rcases compileBinaryArtifact_of_link_ok hTail hLink with ⟨art, hArt, hL, _, hSz, hExp⟩ | hLarge
   · exact Or.inl ⟨art, hArt, hL ▸ hVal, hL ▸ hMem, hL ▸ hImp, hL ▸ hOps, hSz, hExp⟩
+  · exact Or.inr hLarge
+
+/-- **Positive Regression (Gap 4 FIXED — `bugs/FIR-BUG-wasm-none-binary-linker-rewrite-probe-name.md`):**
+With `Symbol.binaryPlain` escaping `"_fir_"` names, `probeNameCounterexampleModule`
+(whose entry is named `_fir_resident_link_rewrite_probe`) now links cleanly through
+`ResidentPanicReport.link` and compiles through `compileBinaryArtifact` (returning
+a validated, closed, export-ready artifact or `binaryTooLargeError`, never failing
+with the reserved-probe manifest error). -/
+theorem probeNameCounterexample_fixed {Export Abi : Type}
+    (lookupExport : ByteArray → Name → Option (Export × Abi)) :
+    let m := probeNameCounterexampleModule
+    let e := `_fir_resident_link_rewrite_probe
+    Accepted m e ∧
+    (binaryBackend lookupExport).Supported m.program #[e] ∧
+    (∃ source linked,
+      Fir.Compiler.Contract.lowerWithTailCalls m.program = .ok source ∧
+      ResidentPanicReport.link { capacity := floorReportBytes }
+        (ResidentLinker.closedApplicationAvailablePolicy
+          (BinaryNames.prepare source) (#[e].map binaryName))
+        (BinaryNames.prepare source) = .ok (linked, floorReportDescriptor) ∧
+      Fir.Wasm.validateModule linked = .ok () ∧
+      binaryName e ∈ linked.exports) ∧
+    ((∃ art : BinaryArtifact,
+        compileBinaryArtifact m.program #[e] = .ok art ∧
+        Fir.Wasm.validateModule art.linked = .ok () ∧
+        binaryName e ∈ art.linked.exports) ∨
+      compileBinaryArtifact m.program #[e] = .error binaryTooLargeError) := by
+  dsimp only
+  have hAcc := probeNameCounterexample_accepted
+  have hSupEntries : SupportedEntries probeNameCounterexampleProgram
+      #[`_fir_resident_link_rewrite_probe] := by
+    refine ⟨probeNameCounterexample_supported, by simp, ?_⟩
+    intro e he
+    simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at he
+    subst he
+    exact ⟨probeNameCounterexampleDecl, by simp [probeNameCounterexampleProgram],
+      rfl, .return ⟨`u⟩, rfl⟩
+  have hNoExterns : ∀ d ∈ probeNameCounterexampleProgram.decls, ∀ attr,
+      d.value = .extern attr → False := by
+    intro d hd attr hExt
+    simp only [probeNameCounterexampleProgram, List.mem_toArray,
+      List.mem_cons, List.not_mem_nil, or_false] at hd
+    subst hd; simp [probeNameCounterexampleDecl] at hExt
+  have hSup : (binaryBackend lookupExport).Supported probeNameCounterexampleProgram
+      #[`_fir_resident_link_rewrite_probe] :=
+    ⟨hSupEntries, fun d hd attr hExt => False.elim (hNoExterns d hd attr hExt)⟩
+  have hNoErased : NoErasedCachedCalls probeNameCounterexampleProgram := by
+    intro d hd _ _
+    have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by decide +kernel
+    rw [hCache] at hd; simp at hd
+  have hDirect : DirectErasedJumpsProgram probeNameCounterexampleProgram := by
+    intro d hd
+    simp only [probeNameCounterexampleProgram, List.mem_toArray,
+      List.mem_cons, List.not_mem_nil, or_false] at hd
+    subst hd
+    intro locals _
+    simp [DirectErasedJumpsCode]
+  have hNoApply : NoApplyNameCollision probeNameCounterexampleProgram := by
+    intro d hd
+    simp only [probeNameCounterexampleProgram, List.mem_toArray,
+      List.mem_cons, List.not_mem_nil, or_false] at hd
+    subst hd
+    rfl
+  let fn : Function := {
+    name := `_fir_resident_link_rewrite_probe
+    params := #[(⟨`u⟩, .uint32)]
+    results := #[.uint32]
+    locals := #[]
+    body := [.localGet ⟨`u⟩, .ret] }
+  let rawC : Fir.Wasm.Module := {
+    imports := #[]
+    functions := #[fn]
+    exports := #[`_fir_resident_link_rewrite_probe]
+    initializers := #[]
+    runtimeOperations := #[]
+    closureDispatch := #[]
+    closureDescriptors := #[] }
+  have hLowC : Fir.Wasm.lower probeNameCounterexampleProgram = .ok rawC := by
+    rw [Fir.Wasm.lower, Fir.Wasm.lowerWithClosureTargetFilter_ok_iff]
+    refine ⟨#[fn], #[], ?_, ?_, ?_, ?_, ?_⟩
+    · have hDecl : lowerDeclWithClosureCandidates probeNameCounterexampleProgram #[] none
+          probeNameCounterexampleDecl = .ok (some fn) := by
+        exact gcLowerDeclCodeEq (code := .return ⟨`u⟩) (params := [(⟨`u⟩, .uint32)])
+          (collected := []) (refined := []) (resKind := .uint32)
+          rfl rfl
+          (by simp [collectLocals, collectLocalKindInsertions, applyLocalKindInsertions,
+            Bind.bind, Except.bind, pure, Except.pure])
+          (by simp [refineNamedCallLocalKinds, collectEffectiveLocalKindUpdates,
+            applyEffectiveLocalKindUpdates, Bind.bind, Except.bind, pure, Except.pure])
+          (by unfold compileCode finishCompileResult; rw [compileCodeCore.eq_def]; rfl)
+          rfl
+      have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by
+        decide +kernel
+      dsimp only [Option.map]
+      rw [hCache]
+      change Array.filterMapM _ ([probeNameCounterexampleDecl].toArray) = _
+      rw [List.filterMapM_toArray]
+      simp [hDecl, Bind.bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
+    · change Array.filterMapM _ ([probeNameCounterexampleDecl].toArray) = _
+      rw [List.filterMapM_toArray]
+      simp [Fir.Wasm.externalDeclarationRow, probeNameCounterexampleDecl, pure, Except.pure,
+        Bind.bind, Except.bind, Functor.map, Except.map]
+    · intro f hf
+      simp [Fir.Wasm.applyFunctions, fn, Instruction.applyCountCode, Instruction.applyCount] at hf
+    · intro op hop
+      have hApp : Fir.Wasm.applyFunctions probeNameCounterexampleProgram
+          (none.getD probeNameCounterexampleProgram.decls) #[fn] = #[] := by
+        apply Fir.Wasm.applyFunctions_eq_empty
+        intro g hg
+        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
+        subst hg; rfl
+      dsimp only [Option.map] at hop
+      rw [hApp] at hop
+      have hOps : collectRuntimeOps (#[fn] ++ #[]) = #[] := by
+        apply collectRuntimeOps_eq_empty_of_no_ops
+        intro f hf
+        simp only [Array.append_empty, List.mem_toArray, List.mem_cons, List.not_mem_nil,
+          or_false] at hf
+        subst hf; intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoRuntimeOpInstr]
+      rw [hOps] at hop; simp at hop
+    · have hCache : cachedDeclarationNames probeNameCounterexampleProgram = #[] := by
+        decide +kernel
+      have hApp : Fir.Wasm.applyFunctions probeNameCounterexampleProgram
+          probeNameCounterexampleProgram.decls #[fn] = #[] := by
+        apply Fir.Wasm.applyFunctions_eq_empty
+        intro g hg
+        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hg
+        subst hg; rfl
+      have hOps : collectRuntimeOps #[fn] = #[] := by
+        apply collectRuntimeOps_eq_empty_of_no_ops
+        intro f hf
+        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
+        subst hf; intro i hi; simp [fn] at hi; rcases hi with rfl | rfl <;> simp [NoRuntimeOpInstr]
+      dsimp only [Option.map, Option.getD]
+      simp only [Fir.Wasm.loweredModule, hCache, hApp, Array.append_empty, hOps, rawC]
+      simp [fn, collectClosureDispatch, collectClosureDescriptors]
+  have hClosedScalar : ∀ raw, Fir.Wasm.lower probeNameCounterexampleProgram = .ok raw →
+      raw.runtimeOperations = #[] ∧ raw.initializers = #[] ∧ raw.closureDescriptors = #[] := by
+    intro raw hL
+    have : raw = rawC := Except.ok.inj (hL.symm.trans hLowC)
+    subst this; exact ⟨rfl, rfl, rfl⟩
+  have hEntriesNd : (#[`_fir_resident_link_rewrite_probe]).toList.Nodup := by simp
+  obtain ⟨source, linked, hTail, hLink, hVal, _, _, _, hExp⟩ :=
+    link_ok_of_closed_scalar_accepted hAcc hSupEntries hNoExterns hNoErased hDirect hNoApply
+      hClosedScalar hEntriesNd
+  have hComp :=
+    compileBinaryArtifact_ok_of_closed_scalar_accepted hAcc hSupEntries hNoExterns hNoErased
+      hDirect hNoApply hClosedScalar hEntriesNd
+  refine ⟨hAcc, hSup, ⟨source, linked, hTail, hLink, hVal, (hExp _ (by simp)).1⟩, ?_⟩
+  rcases hComp with ⟨art, hArt, hValA, _, _, _, _, hExpA⟩ | hLarge
+  · exact Or.inl ⟨art, hArt, hValA, (hExpA _ (by simp)).1⟩
   · exact Or.inr hLarge
 
 /-! ## Part 5: Formal Counterexamples for Remaining Binary Linker Coverage Gaps

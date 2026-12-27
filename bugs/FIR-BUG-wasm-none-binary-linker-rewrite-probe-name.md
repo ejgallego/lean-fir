@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-binary-linker-rewrite-probe-name
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 9a5c665ceb32a1d211b7a6f69726d1b3632162b7
@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-26
 reproduction: Fir/Compiler/LinkCoverage.lean
-regression: none
+regression: Fir/Compiler/LinkCoverage.lean
 ---
 
 # Summary
@@ -83,4 +83,15 @@ none
 
 ## Resolution and regression
 
-Open; formal counterexample proved in `Fir/Compiler/LinkCoverage.lean`.
+Fixed in `Fir/Wasm/Symbol.lean`: `Fir.Wasm.Symbol.binaryPlain` now rejects names
+starting with `"_fir_"` (in addition to `"memory"` and `"fir_"`), proved via
+`Fir.Wasm.Symbol.binaryName_not_underscore_fir` and guarded with
+`#guard binaryName `_fir_resident_link_rewrite_probe != `_fir_resident_link_rewrite_probe`.
+
+Regression proofs in `Fir/Compiler/LinkCoverage.lean`:
+- `NoProbeNameCollision` has been eliminated from
+  `link_ok_of_closed_scalar_accepted` and
+  `compileBinaryArtifact_ok_of_closed_scalar_accepted`.
+- `probeNameCounterexample_fixed` proves that `probeNameCounterexampleModule`
+  (entry `_fir_resident_link_rewrite_probe`) now links cleanly through
+  `ResidentPanicReport.link` and compiles through `compileBinaryArtifact`.

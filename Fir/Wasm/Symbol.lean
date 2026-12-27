@@ -106,9 +106,11 @@ theorem spelling_inj {a b : Name} (h : spelling a = spelling b) : a = b := by
   · exact escaped_inj h
 
 /-- A user definition in the resident binary must also avoid the names of
-the allocator, runtime helpers and exported linear memory. -/
+the allocator, runtime helpers, internal `_fir_` linker probes/temporaries,
+and exported linear memory. -/
 def binaryPlain (n : Name) : Bool :=
-  ordinary n && n.toString != "memory" && !n.toString.startsWith "fir_"
+  ordinary n && n.toString != "memory" &&
+    !n.toString.startsWith "fir_" && !n.toString.startsWith "_fir_"
 
 private def escapedName (n : Name) : Name :=
   .str (Name.mkSimple "#fir$") (String.ofList (encode n))
@@ -134,7 +136,7 @@ theorem binaryName_inj {a b : Name}
   split at h <;> split at h <;> try simp only [escaped_print] at h
   · rename_i ha hb
     simp [binaryPlain, ordinary] at ha hb
-    exact ha.1.1.1.symm.trans ((congrArg readOrdinary h).trans hb.1.1.1)
+    exact ha.1.1.1.1.symm.trans ((congrArg readOrdinary h).trans hb.1.1.1.1)
   · rename_i ha _
     simp [binaryPlain, ordinary, h, escaped] at ha
   · rename_i _ hb
@@ -148,14 +150,25 @@ theorem binaryName_separate (n : Name) :
   split
   · rename_i h
     simp [binaryPlain] at h
-    exact ⟨h.1.2,by simpa using h.2⟩
+    exact ⟨h.1.1.2, by simpa using h.1.2⟩
   · rw [escaped_print]
     simp [escaped, String.startsWith_string_eq_false_iff, ← String.toList_inj]
+
+theorem binaryName_not_underscore_fir (n : Name) :
+    (binaryName n).toString.startsWith "_fir_" = false := by
+  unfold binaryName
+  split
+  · rename_i h
+    simp [binaryPlain] at h
+    simpa using h.2
+  · rw [escaped_print]
+    simp [escaped, String.startsWith_string_eq_false_iff]
 
 #guard spelling `Nat.add == "Nat.add"
 #guard binaryName `Nat.add == `Nat.add
 #guard binaryName `memory != `memory
 #guard binaryName `fir_heap_frontier != `fir_heap_frontier
+#guard binaryName `_fir_resident_link_rewrite_probe != `_fir_resident_link_rewrite_probe
 #guard (Name.mkSimple "a».b").toString == (Name.str (Name.mkSimple "a»") "b").toString
 #guard spelling (Name.mkSimple "a».b") != spelling (Name.str (Name.mkSimple "a»") "b")
 #guard spelling (.num `xyz 7) != spelling (.str `xyz "7")
