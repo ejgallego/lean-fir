@@ -380,12 +380,7 @@ theorem Ready.uncanonical (soft : tier = true) {xs ws : Array (Value a)} {rt : R
   have pre' : Owned m ⟨.call f ws,fr,rt⟩ c.vars c.slots base :=
     ⟨pre.aligned,by have := pre.heap; rw [roots] at this; exact this⟩
   obtain ⟨dst,rule,next⟩ := ready_step h pre' p
-  refine ⟨dst,.inr ⟨soft,?_,?_⟩,fun o adm next' e => next o adm next' (by rw [← act]; exact e)⟩
-  · intro q at_ host
-    cases at_
-    obtain ⟨_,_,find,ext,_⟩ := host.dispatch
-    cases found.symm.trans find
-    rw [body] at ext; cases ext
+  refine ⟨dst,.inr ⟨soft,.of_body found body,?_⟩,fun o adm next' e => next o adm next' (by rw [← act]; exact e)⟩
   · intro o adm wf
     rw [act]
     rcases rule with plain | ⟨_,_,softly⟩

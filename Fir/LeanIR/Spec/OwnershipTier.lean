@@ -160,6 +160,72 @@ theorem ClosedCall.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Va
   rw [RC.Mismatch.bindAt bad []] at bound
   cases bound
 
+/-- The states in which the entry returns to the host, or to the frame that
+stores the value of a constant entry. -/
+def Final (fr : List (Frame a)) : Prop := fr = [] ∨ fr = [.ground] ∨ ∃ f, fr = [.cache f]
+
+/-- No field is open when the entry returns. -/
+def ClosedReturn (s : State a) (o : OpenSlots) : Prop :=
+  ∀ v mode, s.control = .ret v mode → Final s.frames → o = noSlots
+
+/-- An import whose arguments bind is one that the host answers: it has
+parameters and a value, and is not the panic report. -/
+def Importable (m : Module) (s : State a) : Prop :=
+  ∀ f xs, s.control = .call f xs → ∀ d attr, m.program.findDecl? f = some d → d.value = .extern attr →
+    ∀ env, bindParams [] d.params xs = .ok env →
+      isPanicCore f attr = false ∧ d.params.isEmpty = false ∧
+        ∀ t, ImpureType.ofExpr? d.type = some t → (t == .erased || t == .void) = false
+
+/-- What every state of a checked run satisfies where it meets the host. The
+guards of the erased tier do not change it. -/
+structure Boundary (m : Module) (s : State a) (o : OpenSlots) : Prop where
+  call : ClosedCall m s o
+  returned : ClosedReturn s o
+  importable : Importable m s
+
+theorem Importable.of_code {m : Module} {s : State a} (code : ∀ f xs, s.control ≠ .call f xs) :
+    Importable m s := fun _ _ at_ => (code _ _ at_).elim
+
+theorem Boundary.of_code {m : Module} {s : State a} {o : OpenSlots}
+    (code : ∀ f xs, s.control ≠ .call f xs)
+    (ret : ClosedReturn s o := by
+      first
+        | exact nofun
+        | (intro _ _ _ fin; rcases fin with fin | fin | ⟨_,fin⟩ <;> cases fin)) : Boundary m s o :=
+  ⟨.of_code code,ret,.of_code code⟩
+
+/-- A call of a declaration with a body meets no host. -/
+theorem Boundary.of_body {m : Module} {f : Name} {xs : Array (Value a)} {d : Decl} {k : Code}
+    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots}
+    (found : m.program.findDecl? f = some d) (body : d.value = .code k) :
+    Boundary m ⟨.call f xs,fr,rt⟩ o := by
+  refine ⟨?_,nofun,?_⟩
+  · intro q at_ host
+    cases at_
+    obtain ⟨_,_,find,ext,_⟩ := host.dispatch
+    cases found.symm.trans find
+    rw [body] at ext; cases ext
+  · intro _ _ at_ _ _ find ext
+    cases at_
+    cases found.symm.trans find
+    rw [body] at ext; cases ext
+
+theorem Boundary.of_host {m : Module} {q : Request a} {fr : List (Frame a)} {rt : Runtime a}
+    {o : OpenSlots} (rule : HostRule m q) (shut : ClosedCall m ⟨.call q.name q.args,fr,rt⟩ o) :
+    Boundary m ⟨.call q.name q.args,fr,rt⟩ o := by
+  refine ⟨shut,nofun,?_⟩
+  intro _ _ at_ _ _ find ext env bound
+  cases at_
+  obtain ⟨_,d,find',ext',ps,ty,_⟩ := rule.dispatch
+  cases find.symm.trans find'
+  cases ext.symm.trans ext'
+  refine ⟨rule.leaf,?_,fun t h => ?_⟩
+  · have size := (RC.bindParams_typed bound).1
+    have some := rule.nonempty
+    simpa [Array.isEmpty,size] using some
+  · cases ty.symm.trans h
+    exact rule.value
+
 /-- The machine does not ask the host about a call outside the typing. -/
 theorem HostRule.untyped_stop {m : Module} {q : Request a} (rule : HostRule m q)
     {p : ExclusivityPolicy a} {fr : List (Frame a)} {rt : Runtime a} (bad : q.typed rt.heap = false)
@@ -167,13 +233,38 @@ theorem HostRule.untyped_stop {m : Module} {q : Request a} (rule : HostRule m q)
   rw [step,rule.advance_eq]
   simp [external,ensure,bad,bind,Except.bind]
 
+theorem Boundary.mismatch {m : Module} {f : Name} {d : Decl} {args : Array (Value a)}
+    {fr : List (Frame a)} {rt : Runtime a} {o : OpenSlots} (found : m.program.findDecl? f = some d)
+    (bad : RC.Mismatch d.params.toList args.toList) : Boundary m ⟨.call f args,fr,rt⟩ o := by
+  refine ⟨.mismatch found bad,nofun,?_⟩
+  intro _ _ at_ _ _ find _ env bound
+  cases at_
+  cases found.symm.trans find
+  rw [bad.bindAt []] at bound; cases bound
+
+theorem Instruction.boundary {m : Module} {base : List Location} {s : State a} {c dst : Cut a}
+    (rule : Instruction m base s c dst) : Boundary m s c.slots := by
+  cases rule with
+  | data | framedRetain => exact .of_code nofun
+  | host q rule typed => exact .of_host rule .none
+  | ground rule =>
+    cases rule with
+    | enter found _ _ body => exact .of_body found body
+    | hit found _ _ body => exact .of_body found body
+    | ground | cache => exact .of_code nofun fun _ _ _ _ => rfl
+  | finish => exact .of_code nofun fun _ _ _ _ => rfl
+  | control rule =>
+    cases rule with
+    | enter args code => exact .of_body args.found code
+    | _ => exact .of_code nofun
+
 namespace RC
 
 /-- A plain instruction or a checked Tier 1 step. The latter must account
 for every continuing transition and explain any undefined behavior. -/
 def Permitted (tier : Bool) (m : Module) (base : List Location) (p : ExclusivityPolicy a)
     (s : State a) (c dst : Cut a) : Prop :=
-  Instruction m base s c dst ∨ tier = true ∧ ClosedCall m s c.slots ∧
+  Instruction m base s c dst ∨ tier = true ∧ Boundary m s c.slots ∧
     ∀ o : ExternalOracle a, ExternalOracle.Admissible m o → m.WF a →
       (∀ next, step m p o s = .inr next →
         Aligned dst.vars next.control next.frames ∧ StepUse m s next c.slots dst.slots

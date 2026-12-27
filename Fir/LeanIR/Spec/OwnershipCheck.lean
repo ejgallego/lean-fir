@@ -1946,7 +1946,7 @@ structure Preserved (m : Module) (p : ExclusivityPolicy a) (o : ExternalOracle a
       (locals (g n).vars base) (locals (g (n+1)).vars base)
   guard : ∀ n s, atTime m p o startState n = .inr s → ∀ tr,
     step m p o s = .inl (.goesWrong tr) → ShapeGuard m s
-  closedCall : ∀ n s, atTime m p o startState n = .inr s → ClosedCall m s (g n).slots
+  boundary : ∀ n s, atTime m p o startState n = .inr s → Boundary m s (g n).slots
 
 /-- At every external call of the run, the caller owns or borrows the arguments
 and no object that they reach has an open field. Other objects may have some. -/
@@ -1957,12 +1957,28 @@ theorem Preserved.externalCall {m : Module} {p : ExclusivityPolicy a} {o : Exter
     (at_ : atTime m p o startState n = .inr ⟨.call q.name q.args,fr,rt⟩) (rule : HostRule m q) :
     Ownership m rt (requestRoots (codeRoots m fr (g n).vars base) q) (g n).slots ∧
       ∀ l, Reachable rt.heap q.args l → Closed (g n).slots l := by
-  refine ⟨?_,ok.closedCall n _ at_ q rfl rule⟩
+  refine ⟨?_,(ok.boundary n _ at_).call q rfl rule⟩
   obtain ⟨_,d,find,_,ps,_⟩ := rule.dispatch
   have args : State.roots ⟨.call q.name q.args,fr,rt⟩ m (locals (g n).vars base) =
       requestRoots (codeRoots m fr (g n).vars base) q := by
     simp only [State.roots,Roots.arguments,find,requestRoots,ps]
   exact args ▸ (ok.owned n _ at_).heap
+
+/-- When the entry returns, the result and the shares of the host pay for the
+whole heap, and no field is open. -/
+theorem Preserved.finalReturn {m : Module} {p : ExclusivityPolicy a} {o : ExternalOracle a}
+    {startState : State a} {base : List Location} {g : Nat → Cut a} {clo lax : Bool}
+    (ok : Preserved m p o startState base g clo lax)
+    {n : Nat} {v : Value a} {mode : ResultMode} {fr : List (Frame a)} {rt : Runtime a}
+    (at_ : atTime m p o startState n = .inr ⟨.ret v mode,fr,rt⟩) (final : Final fr) :
+    Owned m ⟨.ret v mode,fr,rt⟩ [] noSlots base := by
+  have own := ok.owned n _ at_
+  have shut : (g n).slots = noSlots := (ok.boundary n _ at_).returned v mode rfl final
+  have bare : (g n).vars = [] := by
+    have al := own.aligned
+    unfold Aligned at al
+    rcases final with rfl | rfl | ⟨_,rfl⟩ <;> simpa [bindings] using al
+  rwa [shut,bare] at own
 
 /-- Any certificate of the erased tier gives one guide for the whole run,
 whether or not its assumptions allow closures. -/
@@ -1985,7 +2001,7 @@ theorem ready_preservation {clo lax : Bool} {R : RC.Assumptions a true clo lax} 
       ∃ d : {d // valid (n+1) d}, ∀ s, atN n = .inr s →
         (∀ next, step m p o s = .inr next →
           StepUse m s next c.val.slots d.val.slots (locals c.val.vars base) (locals d.val.vars base)) ∧
-        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ ClosedCall m s c.val.slots := by
+        (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ Boundary m s c.val.slots := by
     cases now : atN n with
     | inl =>
       refine ⟨⟨initial,?_⟩,by intros; contradiction⟩
@@ -1996,10 +2012,10 @@ theorem ready_preservation {clo lax : Bool} {R : RC.Assumptions a true clo lax} 
       have use : (∀ next, step m p o s = .inr next →
           Aligned dst.vars next.control next.frames ∧ StepUse m s next c.val.slots dst.slots
             (locals c.val.vars base) (locals dst.vars base)) ∧
-          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ ClosedCall m s c.val.slots := by
+          (∀ tr, step m p o s = .inl (.goesWrong tr) → ShapeGuard m s) ∧ Boundary m s c.val.slots := by
         rcases rule with plain | ⟨_,shut,soft⟩
         · have run := plain.progress (policy := p) wf adm own
-          refine ⟨?_,fun tr bad => (run.safe tr bad).elim,plain.closedCall⟩
+          refine ⟨?_,fun tr bad => (run.safe tr bad).elim,plain.boundary⟩
           intro t e
           cases run with
           | done act => rw [act] at e; contradiction
@@ -2095,7 +2111,7 @@ theorem Preserved.closures {m : Module} {p : ExclusivityPolicy a} {o : ExternalO
     {startState : State a} {base : List Location} {g : Nat → Cut a}
     (ok : Preserved m p o startState base g) : Preserved m p o startState base g true :=
   ⟨ok.initial,fun n s e => represented_closures (ok.represented n s e),ok.owned,ok.stepUse,
-    ok.guard,ok.closedCall⟩
+    ok.guard,ok.boundary⟩
 
 /-- A certificate with closures guides the whole run. -/
 theorem certified_closures_preservation {lax : Bool} (wf : m.WF a)
@@ -2233,7 +2249,7 @@ theorem Preserved.relaxed {m : Module} {p : ExclusivityPolicy a} {o : ExternalOr
     {startState : State a} {base : List Location} {g : Nat → Cut a}
     (ok : Preserved m p o startState base g true) : Preserved m p o startState base g true true :=
   ⟨ok.initial,fun n s e => represented_lax (ok.represented n s e),ok.owned,ok.stepUse,
-    ok.guard,ok.closedCall⟩
+    ok.guard,ok.boundary⟩
 
 /-- As `wide_preservation`. Only the binding facts differ: at a call they do
 not say that the argument of an erased parameter is the erased value, since it

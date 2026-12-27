@@ -55,7 +55,7 @@ theorem Take.run {n : Nat} (plan : Take fs x js Γ Δ) (stack : Stack m base fr 
 /-- Reassign the shares before the current instruction. The source and
 machine step are unchanged. A ghost move changes only the proof cut. -/
 theorem before {s : State a} {src dst : Cut a} (soft : tier = true)
-    (code : ∀ f xs, s.control ≠ .call f xs)
+    (code : ∃ sc k, s.control = .code sc k)
     (ghost : Ghost s.rt.heap src.slots (s.roots m (locals src.vars base)).shares
       dst.slots (s.roots m (locals dst.vars base)).shares)
     (align : Aligned dst.vars s.control s.frames)
@@ -69,7 +69,8 @@ theorem before {s : State a} {src dst : Cut a} (soft : tier = true)
   have mid : Owned m s dst.vars dst.slots base :=
     ⟨align,maint.ownership (perm maint) pre.heap.global⟩
   obtain ⟨cut',rule,more⟩ := ready_step tail mid p
-  refine ⟨cut',.inr ⟨soft,.of_code code,fun oracle adm wf => ?_⟩,more⟩
+  refine ⟨cut',.inr ⟨soft,.of_code (by obtain ⟨_,_,e⟩ := code; simp [e])
+    (by obtain ⟨_,_,e⟩ := code; intro _ _ h; rw [e] at h; cases h),fun oracle adm wf => ?_⟩,more⟩
   have check : (∀ next, step m p oracle s = .inr next →
       Aligned cut'.vars next.control next.frames ∧
       StepUse m s next dst.slots cut'.slots (locals dst.vars base) (locals cut'.vars base)) ∧
@@ -94,7 +95,7 @@ theorem finish {ls : LoanState} (soft : tier = true)
   intro base fr σ hold stack cont rt sc γ fund model eq res captured _ stable _
   obtain ⟨δ,plain,same,_,shares⟩ := discharge model stable
   have al := eq.trans same.symm
-  apply before (dst := cut (δ ++ σ)) soft (fun _ _ e => by cases e) _ (stack.align al) _
+  apply before (dst := cut (δ ++ σ)) soft ⟨_,_,rfl⟩ _ (stack.align al) _
     (tail stack cont rt sc δ plain al res captured)
   · change Ghost rt.heap noSlots (codeRoots m fr (γ ++ σ) base).shares
       noSlots (codeRoots m fr (δ ++ σ) base).shares
@@ -183,7 +184,7 @@ theorem transfer {ls : LoanState} (soft : tier = true) (params : d.params = #[to
     rw [codeRoots,stack.saved,(splitRoots dst σ base).2]
     exact fun mem => absent ((List.mem_append.mp mem).elim (model'.loans i) (stack.loans i))
   refine ready_step (before (m := m) (base := base) (s := ⟨.code scope (Reset.send d.fvarId x y true),fr,rt⟩) (src := cut ((⟨y,w,.own 0⟩::γ) ++ σ))
-    (dst := ⟨dst ++ σ,mask i js⟩) soft (fun _ _ e => by cases e) prep (stack.align al')
+    (dst := ⟨dst ++ σ,mask i js⟩) soft ⟨_,_,rfl⟩ prep (stack.align al')
     (fun ok => rights ok old exclusive obj valid positive noLoan (stack.backed model'))
     (jumpPairAt (scope := scope) (fast := true) (v := v) params tokenTy flagTy stack final (al.trans same'.symm)
       rfl hit ?_ rfl ops move

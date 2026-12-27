@@ -16,10 +16,11 @@ any reply. The ownership theorem uses the actual machine transition. -/
 theorem advanceTo (soft : tier = true)
     (act : ∀ o, step m p o s = .inr next) (al : Aligned dst.vars next.control next.frames)
     (use : StepUse m s next c.slots dst.slots (locals c.vars base) (locals dst.vars base))
-    (tail : Ready R m base next dst) :
+    (tail : Ready R m base next dst)
+    (edge : Boundary m s c.slots := by exact .of_code nofun) :
     ∃ out, Permitted tier m base p s c out ∧ ∀ o, ExternalOracle.Admissible m o →
       ∀ st, step m p o s = .inr st → Ready R m base st out := by
-  refine ⟨dst,.inr ⟨soft,.of_step act,fun o _ _ => ⟨?_,fun _ e => by rw [act] at e; contradiction⟩⟩,?_⟩
+  refine ⟨dst,.inr ⟨soft,edge,fun o _ _ => ⟨?_,fun _ e => by rw [act] at e; contradiction⟩⟩,?_⟩
   · intro st e; rw [act] at e; cases e; exact ⟨al,use⟩
   · intro o _ st e; rw [act] at e; cases e; exact tail
 
@@ -45,7 +46,7 @@ private theorem persistStack {frame : Frame a} (soft : tier = true)
   cases plan with
   | ground | load =>
     refine advanceTo (dst := cut σ) (next := ⟨.ret v,fr,{out with heap := h, globals := (f,v)::out.globals}⟩)
-      soft ?_ stack.aligned ?_ (cont _ _ perm)
+      soft ?_ stack.aligned ?_ (cont _ _ perm) (.of_code nofun fun _ _ _ _ => rfl)
     · intro o; simp [step,advance,cache,run,Bind.bind,Except.bind,pure,Except.pure]
     · exact ⟨⟨_,_,_,_,.refl,⟨rfl,rfl⟩,.refl⟩,by
         simp only [State.roots,stack.saved]; exact stack.permissions _ _⟩
@@ -62,6 +63,7 @@ private theorem loadStack {frame : Frame a} (soft : tier = true)
   intro pre p
   refine advanceTo (dst := cut σ) (next := ⟨.code {result := some t} k,frame :: fr,rt⟩) soft ?_
     more.aligned ?_ (proof more (persistStack soft stack plan cont) rt _ [] .nil rfl rfl .nil)
+    (.of_body found body)
   · intro o; rw [step,plan.enter found empty ty body]
   · refine ⟨⟨_,_,_,_,.refl,⟨rfl,fun _ => ?_,fun q _ _ e => by cases e⟩,.refl⟩,?_⟩
     · simp [State.roots,more.saved,stack.saved,Roots.arguments,found,empty]
@@ -89,6 +91,7 @@ theorem enterConstant (soft : tier = true) (found : m.program.findDecl? f = some
       obtain ⟨_,_,eq,_⟩ := List.lookup_eq_some_iff.mp cached
       exact pre.heap.global (f,v) (by simp [eq]) _ pt
     refine advanceTo (dst := cut σ) (next := ⟨.ret v,fr,rt⟩) soft ?_ stack.aligned ?_ (cont _ _ per)
+      (.of_body found body)
     · intro o; rw [step,ground_hit found empty ty (kind.imp_right (·.1)) cached]
     · refine ⟨⟨_,_,_,_,.refl,⟨rfl,fun _ => rfl,?_⟩,.rebind ?_⟩,?_⟩
       · rintro q w ⟨_,d',find,attr,_⟩ _

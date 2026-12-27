@@ -406,7 +406,7 @@ theorem finish (v : Value a) (rt : Runtime a) : Ready R m base ⟨.ret v,[],rt�
 
 theorem stopped {p : ExclusivityPolicy a} (soft : tier = true) (guard : ShapeGuard m s)
     (stop : ∀ (o : ExternalOracle a) next, step m p o s ≠ .inr next)
-    (closed : ClosedCall m s c.slots := by exact .of_code nofun) :
+    (closed : Boundary m s c.slots := by exact .of_code nofun) :
     ∃ dst, Permitted tier m base p s c dst ∧
       ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
         ∀ next, step m p o s = .inr next → Ready R m base next dst :=
@@ -431,7 +431,7 @@ theorem hosted {q : Request a} {γ : Locals a} {p : ExclusivityPolicy a} (rule :
       contradiction
     | true =>
       exact stopped rfl (.domain q rule typed)
-        (fun o next h => by rw [rule.untyped_stop typed] at h; contradiction) .none
+        (fun o next h => by rw [rule.untyped_stop typed] at h; contradiction) (.of_host rule .none)
 
 theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
     (done : spent Δ) : Body R m result Γ (.return x) J := by
