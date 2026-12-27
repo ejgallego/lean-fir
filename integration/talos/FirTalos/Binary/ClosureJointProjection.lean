@@ -38,6 +38,26 @@ theorem ClosureActive.keeps {eligible linked obj rem} {a a' : Store Host} {b b' 
   rw [host, one, two]
   exact h
 
+/-- Both operations use the same cell separation and pending-count invariant. -/
+theorem closureState_iff {eligible : Header → Prop} {linked : FwModule}
+    {T : Table} {g obj rem : Nat} {a : Store Host} {b : Store Unit} :
+    (Idle T g obj rem a b ∨
+      (CellsApart T g obj rem a b ∧ ClosureActive eligible linked obj rem a b)) ↔
+      ClosureAppStateFor eligible T g obj rem a b := by
+  constructor
+  · intro active
+    have parts := active.elim (fun h => h.toCellsApart) And.left
+    exact ⟨⟨⟨_, List.getElem?_eq_getElem parts.objIn⟩, ⟨_, List.getElem?_eq_getElem parts.remIn⟩,
+      parts.objFront, parts.remFront, parts.distinct, fun i h l => (parts.program i h l).1,
+      fun i h l => (parts.program i h l).2⟩, active.imp (fun h => ⟨h.cell, h.host⟩) And.right⟩
+  · intro state
+    have h := state.sep
+    have apart : CellsApart T g obj rem a b :=
+      ⟨(List.getElem?_eq_some_iff.mp h.objInBounds.choose_spec).1,
+        (List.getElem?_eq_some_iff.mp h.remInBounds.choose_spec).1, h.objNeFront, h.remNeFront, h.objNeRem,
+        fun i h₁ h₂ => ⟨h.objSeparate i h₁ h₂, h.remSeparate i h₁ h₂⟩⟩
+    exact state.state.imp (fun h => ⟨apart, h.2, h.1⟩) (fun h => ⟨apart, h⟩)
+
 /-- The non-releasing projection operation, in both execution modes. -/
 theorem closurePair_projection_operation
     {mod entries entry art hosted before p s d c ρ g₀ g rows decoded hosts}
@@ -93,14 +113,7 @@ theorem closurePair_projection_operation
     obtain ⟨rel, active⟩ := pre
     have parts : CellsApart T g (art.linked.cacheGlobalCount + 1) (art.linked.cacheGlobalCount + 2) a b :=
       active.elim (fun h => h.toCellsApart) And.left
-    have sep : ClosureGlobalsSeparate T g (art.linked.cacheGlobalCount + 1)
-        (art.linked.cacheGlobalCount + 2) a b :=
-      ⟨⟨_, List.getElem?_eq_getElem parts.objIn⟩, ⟨_, List.getElem?_eq_getElem parts.remIn⟩,
-        parts.objFront, parts.remFront, parts.distinct, fun i h l => (parts.program i h l).1,
-        fun i h l => (parts.program i h l).2⟩
-    have snap : ClosureAppStateFor SurvivesProjection T g (art.linked.cacheGlobalCount + 1)
-        (art.linked.cacheGlobalCount + 2) a b :=
-      ⟨sep, active.imp (fun h => ⟨h.cell, h.host⟩) And.right⟩
+    have snap := closureState_iff.mp active
     have step := closureProj_nonReleasing_walk (view := view) (R := R)
       (a' := a') (T := T) (s := st) (t := t) (s' := st') (fuel := fuel) (z := T.shape j) (eligible := SurvivesProjection)
       (n := translated art.linked rows) (by simp [translated, site.bytes.closed])
@@ -119,13 +132,7 @@ theorem closurePair_projection_operation
         (by unfold nextClosureGlobals; split <;> simp)
         (fun _ x y => nextClosureGlobals_getElem?_ne x y)
     obtain ⟨b', t', rel', state', more', walk⟩ := step advance (fun _ _ h => h) snap more done
-    refine .inl ⟨b', t', ⟨rel', ?_⟩, more', walk⟩
-    have apart : CellsApart T g (art.linked.cacheGlobalCount + 1) (art.linked.cacheGlobalCount + 2) a' b' := by
-      have h := state'.sep
-      exact ⟨(List.getElem?_eq_some_iff.mp h.objInBounds.choose_spec).1,
-        (List.getElem?_eq_some_iff.mp h.remInBounds.choose_spec).1, h.objNeFront, h.remNeFront, h.objNeRem,
-        fun i h₁ h₂ => ⟨h.objSeparate i h₁ h₂, h.remSeparate i h₁ h₂⟩⟩
-    exact state'.state.imp (fun h => ⟨apart, h.2, h.1⟩) (fun h => ⟨apart, h⟩)
+    exact .inl ⟨b', t', ⟨rel', closureState_iff.mpr state'⟩, more', walk⟩
   · intro a a' b st t fuel msg _ _ trap ends'
     exact (placed_closureProj_hostedStoreRel_trap site.resolved impAt src key trap
       (store.exhausted a' ends')).elim
