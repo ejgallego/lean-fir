@@ -705,23 +705,30 @@ def powFunction : Function := {
     .loop powPartLoop powPartBody] }
 
 /-- Exact arbitrary-precision left shift, expressed through the already
-resident generic arithmetic rather than a bounded machine-word shortcut. -/
+resident generic arithmetic rather than a bounded machine-word shortcut.
+A zero left operand short-circuits after input validation so `0 <<< n` returns
+immediate `0` without computing `2 ^ n`. -/
 def shiftLeftFunction : Function := {
   name := externalName `Nat.shiftLeft
   params := #[(leftParam, .tobject), (rightParam, .tobject)]
   results := #[.tobject]
   locals := #[(factorLocal, .tobject), (resultLocal, .tobject)]
-  body := [
-    .i32Const .tobject 5,
-    .localGet rightParam,
-    .call (.declaration (externalName `Nat.pow)),
-    .localSet factorLocal,
+  body := validateInputs ++ [
     .localGet leftParam,
-    .localGet factorLocal,
-    .call (.declaration (externalName `Nat.mul)),
-    .localSet resultLocal] ++ releaseLocal factorLocal ++ [
-    .localGet resultLocal,
-    .ret] }
+    .i32Const .tobject 1,
+    .i32Eq,
+    .ifElse
+      (returnImmediate 1)
+      ([.i32Const .tobject 5,
+        .localGet rightParam,
+        .call (.declaration (externalName `Nat.pow)),
+        .localSet factorLocal,
+        .localGet leftParam,
+        .localGet factorLocal,
+        .call (.declaration (externalName `Nat.mul)),
+        .localSet resultLocal] ++ releaseLocal factorLocal ++ [
+        .localGet resultLocal,
+        .ret])] }
 
 /-- `withQuotient` is a generator-time choice, never a Wasm branch. Remainder
 does not need the doubled/updated quotient or its allocations and releases. -/
@@ -1024,6 +1031,23 @@ private def callSiteContains (needle : Instruction) :
 #guard !modGenericFunction.body.any (callSiteContains (.localGet quotientLocal))
 #guard !modGenericFunction.body.any (callSiteContains (.localSet quotientLocal))
 #guard divGenericFunction.body.any (callSiteContains (.localGet quotientLocal))
+
+-- Regression check (`FIR-BUG-wasm-none-nat-shiftleft-zero-oom`): `Nat.shiftLeft`
+-- must validate both operands and short-circuit `left == 0` (tagged word 1)
+-- before calling `Nat.pow 2 right`.
+#guard shiftLeftFunction.body.take validateInputs.length == validateInputs
+#guard shiftLeftFunction.body.contains
+  (.ifElse (returnImmediate 1)
+    ([.i32Const .tobject 5,
+      .localGet rightParam,
+      .call (.declaration (externalName `Nat.pow)),
+      .localSet factorLocal,
+      .localGet leftParam,
+      .localGet factorLocal,
+      .call (.declaration (externalName `Nat.mul)),
+      .localSet resultLocal] ++ releaseLocal factorLocal ++ [
+      .localGet resultLocal,
+      .ret]))
 
 def externalFunctions : Array Function := #[
   mulFunction, powFunction, landFunction, lorFunction, divFunction, modFunction,
