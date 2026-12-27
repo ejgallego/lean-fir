@@ -1606,8 +1606,14 @@ private theorem free_of_name (n : Name) (s : String) (heq : n = .str .anonymous 
   simpa [bne_iff_ne] using h4
 
 /-- Non-allocating `String.Pos.Raw` read group (`String.Pos.Raw.get` and `String.Pos.Raw.isValid`
-plus all their internal callees): completely self-contained, zero allocator calls. -/
+plus all their internal callees, including the arbitrary-limb `ResidentBigNumeric` position
+validators/counters): completely self-contained, zero allocator calls. -/
 def stringPosRawReadGroup : List Fir.Wasm.Function := [
+  ResidentBigNumeric.validateCommonFunction,
+  ResidentBigNumeric.validateNaturalFunction,
+  ResidentBigNumeric.naturalCountFunction,
+  ResidentBigNumeric.naturalLowFunction,
+  ResidentBigNumeric.naturalHighFunction,
   ResidentNumeric.validateNaturalFunction,
   ResidentNumeric.naturalLowFunction,
   ResidentNumeric.naturalHighFunction,
@@ -1624,7 +1630,12 @@ theorem stringPosRawReadGroup_isHelper :
     ∀ f ∈ stringPosRawReadGroup, isHelper f.name = true := by
   intro f hf
   simp only [stringPosRawReadGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact isHelper_of_name _ "fir_big_numeric_validate_common" rfl (by decide) (by decide)
+  · exact isHelper_of_name _ "fir_big_numeric_validate_natural" rfl (by decide) (by decide)
+  · exact isHelper_of_name _ "fir_big_numeric_natural_count" rfl (by decide) (by decide)
+  · exact isHelper_of_name _ "fir_big_numeric_natural_low" rfl (by decide) (by decide)
+  · exact isHelper_of_name _ "fir_big_numeric_natural_high" rfl (by decide) (by decide)
   · exact isHelper_of_name _ "fir_numeric_validate_natural" rfl (by decide) (by decide)
   · exact isHelper_of_name _ "fir_numeric_natural_low" rfl (by decide) (by decide)
   · exact isHelper_of_name _ "fir_numeric_natural_high" rfl (by decide) (by decide)
@@ -1641,7 +1652,12 @@ theorem stringPosRawReadGroup_free :
     ∀ f ∈ stringPosRawReadGroup, Free f.name := by
   intro f hf
   simp only [stringPosRawReadGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact free_of_name _ "fir_big_numeric_validate_common" rfl (by decide) (by decide) (by decide)
+  · exact free_of_name _ "fir_big_numeric_validate_natural" rfl (by decide) (by decide) (by decide)
+  · exact free_of_name _ "fir_big_numeric_natural_count" rfl (by decide) (by decide) (by decide)
+  · exact free_of_name _ "fir_big_numeric_natural_low" rfl (by decide) (by decide) (by decide)
+  · exact free_of_name _ "fir_big_numeric_natural_high" rfl (by decide) (by decide) (by decide)
   · exact free_of_name _ "fir_numeric_validate_natural" rfl (by decide) (by decide) (by decide)
   · exact free_of_name _ "fir_numeric_natural_low" rfl (by decide) (by decide) (by decide)
   · exact free_of_name _ "fir_numeric_natural_high" rfl (by decide) (by decide) (by decide)
@@ -1658,14 +1674,14 @@ theorem stringPosRawReadGroup_nonempty :
     ∀ f ∈ stringPosRawReadGroup, f.body ≠ [] := by
   intro f hf
   simp only [stringPosRawReadGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     intro h <;> cases h
 
 theorem stringPosRawReadGroup_still :
     ∀ f ∈ stringPosRawReadGroup, Still f.body := by
   intro f hf
   simp only [stringPosRawReadGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     exact still_of_noGlobals _ (by decide)
 
 private theorem callsIn_of_list_eq {f : Fir.Wasm.Function} {ns : List Name} {cs : List Name}
@@ -1683,21 +1699,32 @@ private theorem callsIn_of_list_eq {f : Fir.Wasm.Function} {ns : List Name} {cs 
 set_option maxRecDepth 2048 in
 theorem stringPosRawReadGroup_group : Group stringPosRawReadGroup := by
   have hNames : stringPosRawReadGroup.map (·.name) = [
+      `fir_big_numeric_validate_common, `fir_big_numeric_validate_natural,
+      `fir_big_numeric_natural_count, `fir_big_numeric_natural_low, `fir_big_numeric_natural_high,
       `fir_numeric_validate_natural, `fir_numeric_natural_low, `fir_numeric_natural_high,
       `fir_string_expected_allocation, `fir_string_validate, `fir_string_byte_length,
       `fir_string_utf8_width, `fir_string_is_boundary, `fir_ext_String_decodeChar,
       `fir_ext_String_Pos_Raw_get, `fir_ext_String_Pos_Raw_isValid] := by
-    simp [stringPosRawReadGroup, ResidentNumeric.validateNaturalFunction, ResidentNumeric.naturalLowFunction,
+    simp [stringPosRawReadGroup,
+      ResidentBigNumeric.validateCommonFunction, ResidentBigNumeric.validateNaturalFunction,
+      ResidentBigNumeric.naturalCountFunction, ResidentBigNumeric.naturalLowFunction,
+      ResidentBigNumeric.naturalHighFunction,
+      ResidentNumeric.validateNaturalFunction, ResidentNumeric.naturalLowFunction,
       ResidentNumeric.naturalHighFunction, ResidentString.expectedAllocationFunction,
       ResidentString.validateFunction, ResidentString.byteLengthFunction,
       ResidentString.utf8WidthFunction, ResidentString.isBoundaryFunction,
       ResidentString.decodeCharFunction, ResidentString.rawGetFunction,
-      ResidentString.rawIsValidFunction, ResidentNumeric.validateNaturalName,
+      ResidentString.rawIsValidFunction,
+      ResidentBigNumeric.validateCommonName, ResidentBigNumeric.validateNaturalName,
+      ResidentBigNumeric.naturalCountName, ResidentBigNumeric.naturalLowName,
+      ResidentBigNumeric.naturalHighName,
+      ResidentNumeric.validateNaturalName,
       ResidentNumeric.naturalLowName, ResidentNumeric.naturalHighName,
       ResidentString.expectedAllocationName, ResidentString.validateName,
       ResidentString.byteLengthName, ResidentString.utf8WidthName,
       ResidentString.isBoundaryName, stringExtName_decodeChar,
       stringExtName_rawGet, stringExtName_rawIsValid]
+    exact ⟨rfl, rfl⟩
   have hMem : ∀ name,
       name ∈ stringPosRawReadGroup.map (·.name) →
       ∃ g ∈ stringPosRawReadGroup, g.name = name := by
@@ -1709,7 +1736,12 @@ theorem stringPosRawReadGroup_group : Group stringPosRawReadGroup := by
   have hCallsIn : Calls (fun n => n ∈ stringPosRawReadGroup.map (·.name) ∧ n ≠ f.name) f.body := by
     rw [hNames]
     simp only [stringPosRawReadGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
@@ -1720,7 +1752,8 @@ theorem stringPosRawReadGroup_group : Group stringPosRawReadGroup := by
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq stringExtName_decodeChar (by decide) rfl (by decide)
     · exact callsIn_of_list_eq stringExtName_rawGet (by decide) (by
-        change [ResidentString.validateName, ResidentNumeric.validateNaturalName,
+        change [ResidentString.validateName, ResidentBigNumeric.validateNaturalName,
+          ResidentBigNumeric.naturalCountName,
           ResidentNumeric.naturalLowName, ResidentNumeric.naturalHighName,
           ResidentString.byteLengthName, ResidentString.isBoundaryName,
           ResidentString.externalName `String.decodeChar] = _
@@ -1740,7 +1773,11 @@ theorem stringPosRawReadGroup_group : Group stringPosRawReadGroup := by
 def stringExtractGroup (g : Nat) : List Fir.Wasm.Function := [
   ResidentAllocator.allocateFunction g,
   ResidentAllocator.oomTrapFunction g,
-  ResidentNumeric.validateNaturalFunction,
+  ResidentBigNumeric.validateCommonFunction,
+  ResidentBigNumeric.validateNaturalFunction,
+  ResidentBigNumeric.naturalCountFunction,
+  ResidentBigNumeric.naturalLowFunction,
+  ResidentBigNumeric.naturalHighFunction,
   ResidentNumeric.naturalLowFunction,
   ResidentNumeric.naturalHighFunction,
   ResidentString.expectedAllocationFunction,
@@ -1773,27 +1810,38 @@ theorem oomTrapFunction_free : Free ResidentAllocator.oomTrapName :=
 theorem isHelper_oomTrapName : isHelper ResidentAllocator.oomTrapName = true :=
   isHelper_of_name _ "fir_heap_oom" rfl (by decide) (by decide)
 
+set_option maxRecDepth 2048 in
 theorem stringExtractGroup_group (g : Nat) : Group (stringExtractGroup g) := by
   have hNames : (stringExtractGroup g).map (·.name) = [
-      `fir_heap_alloc, `fir_heap_oom, `fir_numeric_validate_natural, `fir_numeric_natural_low,
-      `fir_numeric_natural_high, `fir_string_expected_allocation, `fir_string_validate,
+      `fir_heap_alloc, `fir_heap_oom,
+      `fir_big_numeric_validate_common, `fir_big_numeric_validate_natural,
+      `fir_big_numeric_natural_count, `fir_big_numeric_natural_low, `fir_big_numeric_natural_high,
+      `fir_numeric_natural_low, `fir_numeric_natural_high,
+      `fir_string_expected_allocation, `fir_string_validate,
       `fir_string_byte_length, `fir_string_is_boundary, `fir_string_allocate_capacity,
       `fir_string_allocate, `fir_string_copy_bytes, `fir_ext_String_Internal_extract,
       `fir_ext_String_Pos_Raw_extract] := by
     simp [stringExtractGroup, ResidentAllocator.allocateFunction, ResidentAllocator.oomTrapFunction,
-      ResidentNumeric.validateNaturalFunction, ResidentNumeric.naturalLowFunction,
-      ResidentNumeric.naturalHighFunction, ResidentString.expectedAllocationFunction,
+      ResidentBigNumeric.validateCommonFunction, ResidentBigNumeric.validateNaturalFunction,
+      ResidentBigNumeric.naturalCountFunction, ResidentBigNumeric.naturalLowFunction,
+      ResidentBigNumeric.naturalHighFunction,
+      ResidentNumeric.naturalLowFunction, ResidentNumeric.naturalHighFunction,
+      ResidentString.expectedAllocationFunction,
       ResidentString.validateFunction, ResidentString.byteLengthFunction,
       ResidentString.isBoundaryFunction, ResidentString.allocateCapacityFunction,
       ResidentString.allocateFunction, ResidentString.copyBytesFunction,
       ResidentString.extractFunction, ResidentString.rawExtractFunction, extractAliasFunction,
       ResidentAllocator.allocateName, ResidentAllocator.oomTrapName,
-      ResidentNumeric.validateNaturalName, ResidentNumeric.naturalLowName,
-      ResidentNumeric.naturalHighName, ResidentString.expectedAllocationName,
+      ResidentBigNumeric.validateCommonName, ResidentBigNumeric.validateNaturalName,
+      ResidentBigNumeric.naturalCountName, ResidentBigNumeric.naturalLowName,
+      ResidentBigNumeric.naturalHighName,
+      ResidentNumeric.naturalLowName, ResidentNumeric.naturalHighName,
+      ResidentString.expectedAllocationName,
       ResidentString.validateName, ResidentString.byteLengthName,
       ResidentString.isBoundaryName, ResidentString.allocateCapacityName,
       ResidentString.allocateName, ResidentString.copyBytesName,
       stringExtName_internalExtract, stringExtName_rawExtract]
+    exact ⟨rfl, rfl⟩
   have hMem : ∀ name,
       name ∈ (stringExtractGroup g).map (·.name) →
       ∃ fn ∈ stringExtractGroup g, fn.name = name := by
@@ -1803,10 +1851,14 @@ theorem stringExtractGroup_group (g : Nat) : Group (stringExtractGroup g) := by
   have hIsHelper : ∀ fn ∈ stringExtractGroup g, isHelper fn.name = true := by
     intro fn hfn
     simp only [stringExtractGroup, List.mem_cons, List.not_mem_nil, or_false] at hfn
-    rcases hfn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hfn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact isHelper_allocateName
     · exact isHelper_oomTrapName
-    · exact isHelper_of_name _ "fir_numeric_validate_natural" rfl (by decide) (by decide)
+    · exact isHelper_of_name _ "fir_big_numeric_validate_common" rfl (by decide) (by decide)
+    · exact isHelper_of_name _ "fir_big_numeric_validate_natural" rfl (by decide) (by decide)
+    · exact isHelper_of_name _ "fir_big_numeric_natural_count" rfl (by decide) (by decide)
+    · exact isHelper_of_name _ "fir_big_numeric_natural_low" rfl (by decide) (by decide)
+    · exact isHelper_of_name _ "fir_big_numeric_natural_high" rfl (by decide) (by decide)
     · exact isHelper_of_name _ "fir_numeric_natural_low" rfl (by decide) (by decide)
     · exact isHelper_of_name _ "fir_numeric_natural_high" rfl (by decide) (by decide)
     · exact isHelper_of_name _ "fir_string_expected_allocation" rfl (by decide) (by decide)
@@ -1822,9 +1874,13 @@ theorem stringExtractGroup_group (g : Nat) : Group (stringExtractGroup g) := by
   have hCallsIn : Calls (fun n => n ∈ (stringExtractGroup g).map (·.name) ∧ n ≠ f.name) f.body := by
     rw [hNames]
     simp only [stringExtractGroup, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact Calls.imp (fun _ => False.elim) _ (allocateFunction_silent g)
     · exact calls_of_callees_mem _ rfl (by intro n hn; cases hn)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
+    · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)
     · exact callsIn_of_list_eq rfl (by decide) rfl (by decide)

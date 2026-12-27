@@ -1,4 +1,5 @@
 import FirTalos.Binary.LinkerStringPosRaw
+import FirTalos.Binary.LinkerNatArith
 import FirTalos.ConcreteResidentNat
 import FirTalos.ConcreteResidentNatSub
 import FirTalos.Binary.ExternalContract
@@ -11,46 +12,37 @@ import FirTalos.Binary.ExternalNameSteps
 import FirTalos.HostedValidate.Artifact
 
 /-!
-# Binary refinement, end-to-end contract, and multi-limb trap proofs for the remaining 6 `stringTable` primitives
+# All-`Nat` binary refinement, end-to-end contract, and compiled-binary probes for the remaining 6 `stringTable` primitives
 
 Completes 100% (16/16) binary coverage of `stringTable` in `Fir/Compiler/PrimitiveTable.lean`
-alongside `LinkerStringRead.lean`:
+alongside `LinkerStringRead.lean`, upgraded to arbitrary canonical `Nat` positions (immediate,
+1-limb, and multi-limb `p ≥ 2^64`) following the `ResidentString.lean` multi-limb fix
+(`FIR-BUG-wasm-none-string-pos-raw-multilimb-trap`):
 
 1. **`String.Pos.Raw.get`** (non-allocating, returns `Char`/`UInt32`):
-   - `rawGet_runs`: exact refinement to `(String.Pos.Raw.get s ⟨p⟩).val` on all `p < 2^64`.
-   - `rawGet_multilimb_traps`: unmarked `"unreachable"` trap on any live multi-limb `Nat` (`p ≥ 2^64`).
+   - `rawGet_runs`: exact refinement to `(String.Pos.Raw.get s ⟨p⟩).val` for ALL canonical `p : Nat` (including `p ≥ 2^64`, returning `'A'`).
 2. **`String.Pos.Raw.isValid`** (non-allocating, returns `Bool`/`UInt8`):
-   - `rawIsValid_runs`: exact refinement to `if String.Pos.Raw.isValid s ⟨p⟩ then 1 else 0` on all `p < 2^64`.
-   - `rawIsValid_multilimb_traps`: unmarked `"unreachable"` trap on any live multi-limb `Nat` (`p ≥ 2^64`).
+   - `rawIsValid_runs`: exact refinement to `if String.Pos.Raw.isValid s ⟨p⟩ then 1 else 0` for ALL canonical `p : Nat` (including `p ≥ 2^64`, returning `false`).
 3. **`String.Pos.Raw.next`** (returns `String.Pos.Raw`/`Nat`):
-   - `next_immediate_runs`, `rawNext_immediate_runs`: non-allocating refinement when
-     `(String.Pos.Raw.next s ⟨p⟩).byteIdx ≤ maxImmediatePayload`.
-   - `next_general_runs`, `rawNext_general_runs`: general `p < 2^64` refinement parametric on
-     `makeNatural32` / `Nat.add` postconditions (covers both immediate and allocating 1-limb/2-limb outputs).
-   - `next_multilimb_traps`, `rawNext_multilimb_traps`: unmarked `"unreachable"` trap on multi-limb `p ≥ 2^64`.
+   - `next_general_runs`, `rawNext_of_next`: general all-`Nat` refinement parametric on `makeNatural32` / `Nat.add` (covers immediate, 1-limb, and multi-limb `p ≥ 2^64` → `p + 1`).
+   - `next_immediate_runs`: non-allocating immediate refinement.
 4. **`String.Pos.Raw.prev`** (returns `String.Pos.Raw`/`Nat`):
-   - `rawPrev_immediate_runs`: non-allocating refinement when
-     `(String.Pos.Raw.prev s ⟨p⟩).byteIdx ≤ maxImmediatePayload` (proves `stringPrevLoop` via `Wasm.wp_loop_cons`).
-   - `rawPrev_general_runs`: general `p < 2^64` refinement parametric on `makeNatural32` / `Nat.sub`.
-   - `rawPrev_multilimb_traps`: unmarked `"unreachable"` trap on multi-limb `p ≥ 2^64`.
+   - `rawPrev_general_runs`: general all-`Nat` refinement proving `stringPrevLoop` via `Wasm.wp_loop_cons` (covers immediate, 1-limb, and multi-limb `p ≥ 2^64` → `p - 1`).
+   - `rawPrev_immediate_runs`: non-allocating immediate refinement.
 5. **`String.Pos.Raw.extract`** (allocates `String`):
-   - `extract_runs`, `rawExtract_runs`: exact UTF-8 header + copied payload refinement to
-     `String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩` for all `bp < 2^64, ep < 2^64`.
-   - `extract_oom_runs`, `rawExtract_oom_runs`: clean OOM trap propagation.
-   - `extract_storeView_refines`: full reuse, bump, and OOM refinement over `StoreView start g a b`
-     matching `allocateString s (String.Pos.Raw.extract str ⟨bp⟩ ⟨ep⟩)`.
-   - `extract_multilimb_begin_traps`, `extract_multilimb_end_traps`, `rawExtract_multilimb_traps`.
+   - `extract_runs`, `rawExtract_of_extract`: exact UTF-8 header + copied payload refinement to
+     `String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩` for ALL canonical `bp, ep : Nat` (including multi-limb `≥ 2^64`).
+   - `rawExtract_trap_of_extract`: clean OOM trap propagation.
+   - `extract_storeView_bump`: bump-allocation refinement over `StoreView`.
 6. **`ByteArray.emptyWithCapacity`** (allocates `ByteArray`):
    - `byteArrayEmptyWithCapacity_runs`: exact header (`aux0 = byteArrayMarker, aux1 = 0, aux2 = cap`)
-     and allocation (`align8 (32 + cap)`) for all `cap ≤ UInt32.size - 40` (immediate and 1-limb).
+     and allocation (`align8 (32 + cap)`) for all `cap ≤ UInt32.size - 40`.
    - `byteArrayEmptyWithCapacity_oom_large_runs`: clean marked OOM (`setFrontierStore b g oomFrontierMark`)
      for ALL valid oversized `cap` (`UInt32.size - 40 < cap < 2^32`, `2^32 ≤ cap < 2^64`, and multi-limb).
-   - `byteArrayEmptyWithCapacity_oom_alloc_runs`: clean OOM propagation from `ResidentAllocator.allocateFunction`.
-   - `byteArrayEmptyWithCapacity_cellRel_any_cap`: `CellRel` for `.byteArray ByteArray.empty` at ANY `cap ≤ UInt32.size - 40`.
-   - `byteArrayEmptyWithCapacity_storeView_zero_refines`: full reuse, bump, and OOM refinement over
-     `StoreView start g a b` matching `allocateByteArray s ByteArray.empty` (`leafHost`) at `cap = 0`.
-7. **End-to-end `MeetsContract binaryModel` for the non-allocating subset `{String.Pos.Raw.get, String.Pos.Raw.isValid}`**
-   on immediate positions, plus concrete multi-limb counterexample theorem & executable `#guard` probes.
+   - `byteArrayEmptyWithCapacity_cellRel_any_cap`, `byteArrayEmptyWithCapacity_storeView_zero_bump`.
+7. **End-to-end `ScalarHelperOperation` (all canonical `Nat` positions over `canonicalNatLiveTarget`)
+   and `MeetsContract binaryModel` (`binaryMeetsContract_stringPosRawRead{,_of_binary}`)** for
+   `{String.Pos.Raw.get, String.Pos.Raw.isValid}`, plus 16 executable compiled-binary `#guard` probes.
 -/
 
 set_option autoImplicit false
@@ -61,6 +53,9 @@ open Lean Fir.LeanIR Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap Fir.W
 open Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open FirTalos.Concrete FirTalos.Correctness FirTalos.Linking FirTalos.HostedSteps
 open FirTalos.Binary.LinkerStringPosRaw
+open FirTalos.Binary.LinkerNatArith (NaturalRep CanonicalNaturalHeap CanonicalNatLiveCall
+  canonicalNatLiveTarget canonicalNatLive_cursorGrow canonicalNatLive_of_return
+  call_of_canonicalNatLive canonicalNatLive_observe_none naturalRep_of_specValueRel)
 open FirTalos.ResidentArrayReads (HeaderAt headerAt LiveHeader wp_field wp_unless wp_when)
 open FirTalos.Concrete.ResidentAllocator (setFrontierStore)
 open Fir.Wasm.Emit.ResidentAllocator (oomFrontierMark)
@@ -134,21 +129,325 @@ private theorem nat_lt_u32_of_div_u32_zero {p : Nat} (hLt64 : p < 2 ^ 64)
   change p / UInt32.size = 0 at h1
   rw [hU32] at h1 ⊢; omega
 
-/-! ## Section 1: Wasm execution & multi-limb trap proofs for the 4 `String.Pos.Raw` read/step helpers -/
+/-! ### Arbitrary-precision `Nat` position validation & decoding (`loadPositionParts`) -/
+
+private theorem naturalLimbs_nonempty (n : Nat) : naturalLimbs n ≠ [] := by
+  unfold naturalLimbs
+  split <;> simp
+
+private theorem naturalLimbs_length_eq_one_of_lt {n : Nat} (h : n < UInt64.size) :
+    (naturalLimbs n).length = 1 := by
+  rw [naturalLimbs]; simp [h]
+
+private theorem naturalLimbs_length_ge_two_of_ge {n : Nat} (h : UInt64.size ≤ n) :
+    2 ≤ (naturalLimbs n).length := by
+  rw [naturalLimbs]
+  have hNot : ¬ (n < UInt64.size) := by omega
+  simp only [hNot, ↓reduceDIte, List.length_cons]
+  have hNe := naturalLimbs_nonempty (n / UInt64.size)
+  cases hL : naturalLimbs (n / UInt64.size) with
+  | nil => exact absurd hL hNe
+  | cons _ _ => simp
+
+/-- Bridge any canonical `NaturalRep t w p` with `p < 2^64` directly to `Nat64At mem w p`. -/
+theorem nat64At_of_naturalRep {t : MemoryState} {mem : Wasm.Mem} {w : Word32} {p : Nat}
+    (hMem : ResidentMemoryRel t mem) (hRep : NaturalRep t w p) (hLt64 : p < 2 ^ 64) :
+    Nat64At mem w p := by
+  cases hRep with
+  | immediate hFits hW => exact hW ▸ nat64At_of_immediate mem hFits
+  | heap hdr hAdm =>
+    have hU32 : UInt32.size = 2 ^ 32 := rfl
+    have hU64 : UInt64.size = 2 ^ 64 := rfl
+    have hLimbsEq : naturalLimbs p = [UInt64.ofNat p] := by
+      rw [naturalLimbs]
+      exact dite_eq_left (by rw [hU64]; exact hLt64)
+    have hLen1 : (naturalLimbs p).length = 1 := by rw [hLimbsEq]; rfl
+    have hFacts := MemoryState.PrefixExtension.readLiveHeader_facts t w hdr hAdm.headerRead
+    have hAlign8 : w.value % 8 = 0 := by
+      have hHeapW := hFacts.1
+      unfold Word32.classify at hHeapW
+      split at hHeapW
+      · cases hHeapW
+      · split at hHeapW
+        · cases hHeapW
+        · split at hHeapW
+          · next h => exact h
+          · cases hHeapW
+    have hEven : w.value % 2 = 0 := by omega
+    have hWToNat : (UInt32.ofNat w.value).toNat = w.value :=
+      UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using w.isLt)
+    have hAllocEq : hdr.allocationBytes = UInt32.ofNat (headerBytes + naturalLimbBytes) := by
+      apply UInt32.toNat_inj.mp
+      rw [hAdm.allocationBytes, hLen1, Nat.mul_one]
+      rfl
+    have hAux1Eq : hdr.aux1 = 1 := by
+      apply UInt32.toNat_inj.mp
+      rw [hAdm.limbCount, hLen1]; rfl
+    have hEndInMem : w.value + headerBytes + naturalLimbBytes ≤ t.memory.size := by
+      have hExt := hFacts.2.2.2.2.2
+      have hA := hAdm.allocationBytes
+      rw [hLen1, Nat.mul_one] at hA
+      omega
+    have hLiveHdr : LiveHeader (UInt32.ofNat w.value) hdr := {
+      base := by rw [hWToNat]; exact hAdm.addressBase
+      aligned := by
+        apply UInt32.toNat_inj.mp
+        rw [UInt32.toNat_and, hWToNat]
+        change w.value &&& 7 = 0
+        have : w.value &&& 7 = w.value % 8 := by
+          simpa using Nat.and_two_pow_sub_one_eq_mod w.value 3
+        rw [this, hAlign8]
+      live := hFacts.2.2.1
+      count := by
+        have hOwn := hAdm.ownership
+        cases hPers : hdr.persistent with
+        | true => simp [hPers] at hOwn ⊢; exact hOwn
+        | false => simp [hPers] at hOwn ⊢; exact hOwn }
+    have hLimbRd := hAdm.limbAt 0 (UInt64.ofNat p) (by rw [hLimbsEq]; rfl)
+    rw [Nat.mul_zero, Nat.add_zero] at hLimbRd
+    have hInLo : (w.value + headerBytes) + 3 < t.memory.size := by
+      have hB : headerBytes = 32 := rfl; have hNL : naturalLimbBytes = 8 := rfl; omega
+    have hInHi : (w.value + headerBytes + 4) + 3 < t.memory.size := by
+      have hB : headerBytes = 32 := rfl; have hNL : naturalLimbBytes = 8 := rfl; omega
+    set lo := mem.read32 (UInt32.ofNat (w.value + headerBytes))
+    set hi := mem.read32 (UInt32.ofNat (w.value + headerBytes + 4))
+    have hRd64' : t.memory.readUInt64 (w.value + headerBytes) =
+        .ok (lo.toUInt64 + hi.toUInt64 * 4294967296) := by
+      unfold LinearMemory.readUInt64
+      rw [hMem.readUInt32_eq_read32 hInLo, hMem.readUInt32_eq_read32 hInHi]
+      simp only [Bind.bind, Except.bind, pure, Except.pure]; rfl
+    have hU64Eq : lo.toUInt64 + hi.toUInt64 * 4294967296 = UInt64.ofNat p :=
+      Except.ok.inj (hRd64'.symm.trans hLimbRd)
+    have hLoLt : lo.toNat < UInt32.size := UInt32.toNat_lt lo
+    have hHiLt : hi.toNat < UInt32.size := UInt32.toNat_lt hi
+    have hVSum : lo.toNat + UInt32.size * hi.toNat = p := by
+      have hToNat := congrArg UInt64.toNat hU64Eq
+      rw [UInt64.toNat_ofNat_of_lt' (by rw [hU64]; exact hLt64)] at hToNat
+      simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt32.toNat_toUInt64, UInt64.reduceToNat] at hToNat
+      have hPow : (2 : Nat) ^ 32 = 4294967296 := rfl
+      have hP64 : (2 : Nat) ^ 64 = 18446744073709551616 := rfl
+      rw [hU32] at hLoLt hHiLt ⊢
+      omega
+    have hLoEq : lo.toNat = p % UInt32.size := by
+      rw [← hVSum, Nat.mul_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hLoLt]
+    have hHiEq : hi.toNat = p / UInt32.size := by
+      rw [← hVSum, Nat.mul_comm, Nat.add_mul_div_right _ _ (by rw [hU32]; decide),
+        Nat.div_eq_of_lt hLoLt, Nat.zero_add]
+    have hAddrLo : UInt32.ofNat w.value + UInt32.ofNat headerBytes = UInt32.ofNat (w.value + headerBytes) := by
+      rw [← UInt32.ofNat_add]
+    have hAddrHi : UInt32.ofNat w.value + UInt32.ofNat (headerBytes + 4) =
+        UInt32.ofNat (w.value + headerBytes + 4) := by
+      rw [← UInt32.ofNat_add, Nat.add_assoc]
+    refine Or.inr ⟨hAdm.heapBacked, hLt64, hEven, hdr,
+      headerAt hMem hAdm.rawHeader (by have hB : headerBytes = 32 := rfl; have hNL : naturalLimbBytes = 8 := rfl; omega),
+      hLiveHdr, hAdm.headerKind, hAllocEq, hAdm.marker, hAux1Eq, hAdm.reserved3, ?_, ?_, ?_⟩
+    · rw [hWToNat, ← hMem.size_eq]; exact hEndInMem
+    · rw [hAddrLo]
+      apply UInt32.toNat_inj.mp
+      rw [UInt32.toNat_ofNat_of_lt' (Nat.mod_lt _ (by rw [hU32]; decide))]
+      exact hLoEq
+    · rw [hAddrHi]
+      apply UInt32.toNat_inj.mp
+      rw [UInt32.toNat_ofNat_of_lt' (by rw [hU32] at *; omega)]
+      exact hHiEq
+
+/-- Bundle of the 5 `ResidentBigNumeric` helpers + 2 `ResidentNumeric` 64-bit limb extractors
+needed to validate and decode any canonical arbitrary-precision `Nat` position (`NaturalRep`)
+via `ResidentString.validateBigNatural` and `ResidentString.loadPositionParts`. -/
+structure BigPosCallees (sm : Fir.Wasm.Module) (n : Wasm.Module) where
+  bigValCommonIdx : Nat
+  bigValNatIdx : Nat
+  bigCountIdx : Nat
+  bigLowIdx : Nat
+  bigHighIdx : Nat
+  numLowIdx : Nat
+  numHighIdx : Nat
+  bigValCommonActual : Fir.Wasm.Function
+  bigValNatActual : Fir.Wasm.Function
+  bigLowActual : Fir.Wasm.Function
+  bigHighActual : Fir.Wasm.Function
+  bigValCommonFn : Wasm.Function
+  bigValNatFn : Wasm.Function
+  bigCountFn : Wasm.Function
+  bigLowFn : Wasm.Function
+  bigHighFn : Wasm.Function
+  numLowFn : Wasm.Function
+  numHighFn : Wasm.Function
+  bigValCommonCall : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateCommonName) = some bigValCommonIdx
+  bigValNatCall : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some bigValNatIdx
+  bigCountCall : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalCountName) = some bigCountIdx
+  bigLowCall : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalLowName) = some bigLowIdx
+  bigHighCall : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalHighName) = some bigHighIdx
+  numLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some numLowIdx
+  numHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some numHighIdx
+  bigValCommonSame : FirTalos.Binary.HelperStays.Same ResidentBigNumeric.validateCommonFunction bigValCommonActual
+  bigValNatSame : FirTalos.Binary.HelperStays.Same ResidentBigNumeric.validateNaturalFunction bigValNatActual
+  bigLowSame : FirTalos.Binary.HelperStays.Same ResidentBigNumeric.naturalLowFunction bigLowActual
+  bigHighSame : FirTalos.Binary.HelperStays.Same ResidentBigNumeric.naturalHighFunction bigHighActual
+  bigValCommonAdapt : FirTalos.function sm bigValCommonActual = .ok bigValCommonFn
+  bigValNatAdapt : FirTalos.function sm bigValNatActual = .ok bigValNatFn
+  bigCountAdapt : FirTalos.function sm ResidentBigNumeric.naturalCountFunction = .ok bigCountFn
+  bigLowAdapt : FirTalos.function sm bigLowActual = .ok bigLowFn
+  bigHighAdapt : FirTalos.function sm bigHighActual = .ok bigHighFn
+  numLowAdapt : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok numLowFn
+  numHighAdapt : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok numHighFn
+  bigValCommonAt : n.funcs[bigValCommonIdx]? = some bigValCommonFn
+  bigValNatAt : n.funcs[bigValNatIdx]? = some bigValNatFn
+  bigCountAt : n.funcs[bigCountIdx]? = some bigCountFn
+  bigLowAt : n.funcs[bigLowIdx]? = some bigLowFn
+  bigHighAt : n.funcs[bigHighIdx]? = some bigHighFn
+  numLowAt : n.funcs[numLowIdx]? = some numLowFn
+  numHighAt : n.funcs[numHighIdx]? = some numHighFn
+
+theorem BigPosCallees.validateNatural {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    (pos : BigPosCallees sm n) (hClosed : n.imports = [])
+    {t : MemoryState} {b : Wasm.Store Unit} {w : Word32} {p : Nat} {tail : List Wasm.Value}
+    (hMem : ResidentMemoryRel t b.mem) (hRep : NaturalRep t w p) :
+    Wasm.TerminatesWith {} n pos.bigValNatIdx b
+      ([.i32 (UInt32.ofNat w.value)] ++ tail)
+      (fun final values => final = b ∧ values = tail) :=
+  FirTalos.Binary.LinkerNatArith.terminatesWith_validateNatural_of_same
+    pos.bigValNatSame pos.bigValNatAdapt
+    pos.bigValCommonCall pos.bigLowCall pos.bigHighCall
+    (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using pos.bigValNatAt)
+    pos.bigValCommonSame pos.bigValCommonAdapt (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using pos.bigValCommonAt)
+    pos.bigLowSame pos.bigLowAdapt (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using pos.bigLowAt)
+    pos.bigHighSame pos.bigHighAdapt (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using pos.bigHighAt)
+    hMem hRep
+
+theorem BigPosCallees.naturalCount {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    (pos : BigPosCallees sm n) (hClosed : n.imports = [])
+    {t : MemoryState} {b : Wasm.Store Unit} {w : Word32} {p : Nat} {tail : List Wasm.Value}
+    (hMem : ResidentMemoryRel t b.mem) (hRep : NaturalRep t w p) :
+    Wasm.TerminatesWith {} n pos.bigCountIdx b
+      ([.i32 (UInt32.ofNat w.value)] ++ tail)
+      (fun final values =>
+        final = b ∧ values = .i32 (UInt32.ofNat (naturalLimbs p).length) :: tail) := by
+  cases hRep with
+  | immediate hFits hW =>
+    have hLen : (naturalLimbs p).length = 1 := by
+      rw [FirTalos.Binary.LinkerNatArith.NaturalRep.immediate_naturalLimbs hFits]; rfl
+    rw [hLen]
+    exact FirTalos.Concrete.ResidentBigNumeric.terminatesWith_naturalCountImmediate_of_adapted
+      pos.bigCountAdapt (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using pos.bigCountAt)
+      (FirTalos.Binary.LinkerNatArith.NaturalRep.immediate_lowBit hFits hW)
+  | heap hdr hAdm =>
+    have hAux1 : hdr.aux1 = UInt32.ofNat (naturalLimbs p).length := by
+      apply UInt32.toNat_inj.mp
+      rw [hAdm.limbCount]
+      have hLt : (naturalLimbs p).length < UInt32.size := by
+        rw [← hAdm.limbCount]; exact hdr.aux1.toNat_lt
+      exact (UInt32.toNat_ofNat_of_lt' hLt).symm
+    rw [← hAux1]
+    exact FirTalos.Concrete.ResidentBigNumeric.terminatesWith_naturalCount_of_liveHeader
+      pos.bigCountAdapt (by rw [hClosed]; rfl) (by rw [hClosed]; simpa using pos.bigCountAt)
+      hMem hAdm.headerRead
+
+/-- Lowered Wasm instruction sequence for `ResidentString.loadPositionParts`. -/
+def loadPositionPartsProg (bigCountIdx numLowIdx numHighIdx posIdx lowIdx highIdx : Nat) :
+    Wasm.Program := [
+  .const 1,
+  .localGet posIdx,
+  .call bigCountIdx,
+  .ltU,
+  .iff 0 0
+    [.const 0, .localSet lowIdx, .const 1, .localSet highIdx]
+    [.localGet posIdx, .call numLowIdx, .localSet lowIdx,
+     .localGet posIdx, .call numHighIdx, .localSet highIdx]]
+
+/-- Shared `wp` rule for `ResidentString.loadPositionParts`: handles ANY canonical `Nat`
+position `NaturalRep t wp p` (immediate, 1-limb, or arbitrary multi-limb `p ≥ 2^64`) without
+modifying the store, producing `(lowV, highV)` with `highV = 0 → p < 2^32 ∧ lowV = UInt32.ofNat p ∧ Nat64At b.mem wp p`
+and `highV ≠ 0 → 2^32 ≤ p`. -/
+private theorem wp_loadPositionParts {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    (pos : BigPosCallees sm n) (hClosed : n.imports = [])
+    {t : MemoryState} {b : Wasm.Store Unit} {wp : Word32} {p : Nat}
+    {ps ls : List Wasm.Value} {posIdx lowIdx highIdx : Nat}
+    {rest : Wasm.Program} {Q : Wasm.Assertion Unit}
+    (hMem : ResidentMemoryRel t b.mem) (hRep : NaturalRep t wp p)
+    (hPosLt : posIdx < ps.length)
+    (hPosAt : ps[posIdx]? = some (.i32 (UInt32.ofNat wp.value)))
+    (hLowGe : ¬ (lowIdx < ps.length)) (hLowLt : lowIdx < ps.length + ls.length)
+    (hHighGe : ¬ (highIdx < ps.length)) (hHighLt : highIdx < ps.length + ls.length)
+    (hCont : ∀ lowV highV : UInt32,
+      (highV = 0 → p < UInt32.size ∧ lowV = UInt32.ofNat p ∧ Nat64At b.mem wp p) →
+      (highV ≠ 0 → UInt32.size ≤ p) →
+      Wasm.wp n rest Q b
+        { params := ps,
+          locals := (ls.set (lowIdx - ps.length) (.i32 lowV)).set (highIdx - ps.length) (.i32 highV),
+          values := [] } {}) :
+    Wasm.wp n (loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx posIdx lowIdx highIdx ++ rest)
+      Q b { params := ps, locals := ls, values := [] } {} := by
+  simp only [loadPositionPartsProg, List.cons_append, List.nil_append,
+    Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get, hPosLt, ↓reduceIte, hPosAt]
+  refine Wasm.wp_call_tw (pos.naturalCount hClosed hMem hRep) ?_
+  rintro st' _ ⟨hSt', rfl⟩; subst st'
+  simp only [Wasm.wp_ltU_cons]
+  have hU32 : UInt32.size = 2 ^ 32 := rfl
+  have hU64 : UInt64.size = 2 ^ 64 := rfl
+  by_cases hLt64 : p < 2 ^ 64
+  · have hLen1 : (naturalLimbs p).length = 1 :=
+      naturalLimbs_length_eq_one_of_lt (by rw [hU64]; exact hLt64)
+    have hNotLt : ¬ ((1 : UInt32) < UInt32.ofNat (naturalLimbs p).length) := by
+      rw [hLen1]; decide
+    simp only [hNotLt, ↓reduceIte]
+    apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide)]
+    have hNat64 : Nat64At b.mem wp p := nat64At_of_naturalRep hMem hRep hLt64
+    simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons,
+      Wasm.Locals.get, hPosLt, ↓reduceIte, hPosAt]
+    refine Wasm.wp_call_tw (naturalLow_runs hClosed pos.numLowAdapt pos.numLowAt hNat64) ?_
+    rintro st' _ ⟨hSt', rfl⟩; subst st'
+    have hLowSetLen : (ls.set (lowIdx - ps.length) (.i32 (UInt32.ofNat (p % UInt32.size)))).length = ls.length :=
+      List.length_set
+    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, hLowGe, hLowLt, ↓reduceIte,
+      Wasm.wp_localGet_cons, Wasm.Locals.get, hPosLt, hPosAt]
+    refine Wasm.wp_call_tw (naturalHigh_runs hClosed pos.numHighAdapt pos.numHighAt hNat64) ?_
+    rintro st' _ ⟨hSt', rfl⟩; subst st'
+    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, hHighGe, hLowSetLen, hHighLt, ↓reduceIte]
+    simp only [Wasm.wp_nil]
+    refine hCont (UInt32.ofNat (p % UInt32.size)) (UInt32.ofNat (p / UInt32.size)) ?_ ?_
+    · intro hZ
+      have hLt32 := nat_lt_u32_of_div_u32_zero hLt64 hZ
+      exact ⟨hLt32, by rw [Nat.mod_eq_of_lt hLt32], hNat64⟩
+    · intro hNz
+      by_contra hLt32; push Not at hLt32
+      apply hNz; rw [Nat.div_eq_of_lt hLt32]; rfl
+  · have hGe64 : 2 ^ 64 ≤ p := by omega
+    have hLenGe2 : 2 ≤ (naturalLimbs p).length :=
+      naturalLimbs_length_ge_two_of_ge (by rw [hU64]; exact hGe64)
+    have hLenLtU32 : (naturalLimbs p).length < UInt32.size := by
+      cases hRep with
+      | immediate hFits _ =>
+        unfold maxImmediatePayload at hFits; omega
+      | heap hdr hAdm =>
+        rw [← hAdm.limbCount]; exact hdr.aux1.toNat_lt
+    have hLt1 : (1 : UInt32) < UInt32.ofNat (naturalLimbs p).length := by
+      rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hLenLtU32]
+      change 1 < (naturalLimbs p).length; omega
+    simp only [hLt1, ↓reduceIte]
+    apply Wasm.wp_iff_cons rfl; rw [ite_eq_left (by decide)]
+    have hLowSetLen : (ls.set (lowIdx - ps.length) (.i32 0)).length = ls.length := List.length_set
+    simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_const_cons,
+      Wasm.wp_localSet_cons, Wasm.Locals.set?, hLowGe, hLowLt, hHighGe, hLowSetLen, hHighLt, ↓reduceIte]
+    simp only [Wasm.wp_nil]
+    exact hCont 0 1 (fun h => absurd h (by decide)) (fun _ => by rw [hU32]; omega)
+
+/-! ## Section 1: All-`Nat` Wasm execution proofs for the 4 `String.Pos.Raw` read/step helpers -/
 
 section RawReadAndStep
 
-/-- `ResidentString.rawGetFunction` executes on any valid `StringAt b.mem ws s` and
-`Nat64At b.mem wp p` (`p < 2^64`), preserving the store and returning `(String.Pos.Raw.get s ⟨p⟩).val`. -/
+/-- `ResidentString.rawGetFunction` executes on any valid `StringAt b.mem ws s` and ANY
+canonical `NaturalRep t wp p` (immediate, 1-limb, or arbitrary multi-limb `p ≥ 2^64`),
+preserving the store and returning `(String.Pos.Raw.get s ⟨p⟩).val`. -/
 theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx decIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gBnd gDec : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat} {tail : List Wasm.Value}
+    {idx valStrIdx valNatIdx lenIdx bndIdx decIdx : Nat}
+    {gf gValStr gValNat gLen gBnd gDec : Wasm.Function}
+    {t : MemoryState} {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat}
+    {tail : List Wasm.Value}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
     (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
     (hDecCall : FirTalos.callIndex? sm (.declaration (ResidentString.externalName `String.decodeChar)) = some decIdx)
@@ -158,10 +457,6 @@ theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
     (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
     (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hBndA : FirTalos.function sm ResidentString.isBoundaryFunction = .ok gBnd)
@@ -176,43 +471,41 @@ theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
       FirTalos.callIndex? sm (.declaration ResidentString.utf8WidthName) = some wIdx ∧
       FirTalos.function sm ResidentString.utf8WidthFunction = .ok gW ∧
       n.funcs[wIdx]? = some gW)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
-    (hNat : Nat64At b.mem wp p) :
+    (hRep : NaturalRep t wp p) :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail)
       (fun b' out => b' = b ∧ out = .i32 (String.Pos.Raw.get s ⟨p⟩).val :: tail) := by
   obtain ⟨expIdx, gExp, hExpCall, hExpA, hExpF⟩ := hDecExp
   obtain ⟨wIdx, gW, hWCall, hWA, hWF⟩ := hDecW
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 3,
-      .localGet 1, .call highIdx, .localSet 4,
-      .localGet 4, .iff 0 0 [.const 65, .ret] [],
-      .localGet 0, .call lenIdx, .localSet 2,
-      .localGet 3, .localGet 2, .ltU, .eqz, .iff 0 0 [.const 65, .ret] [],
-      .localGet 0, .localGet 2, .localGet 3, .call bndIdx, .eqz, .iff 0 0 [.const 65, .ret] [],
-      .localGet 0, .localGet 1, .const 0, .call decIdx, .ret] ++
+  have hBody : gf.body =
+      [.localGet 0, .call valStrIdx,
+       .localGet 1, .call pos.bigValNatIdx] ++
+      loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx 1 3 4 ++
+      [.localGet 4, .iff 0 0 [.const 65, .ret] [],
+       .localGet 0, .call lenIdx, .localSet 2,
+       .localGet 3, .localGet 2, .ltU, .eqz, .iff 0 0 [.const 65, .ret] [],
+       .localGet 0, .localGet 2, .localGet 3, .call bndIdx, .eqz, .iff 0 0 [.const 65, .ret] [],
+       .localGet 0, .localGet 1, .const 0, .call decIdx, .ret] ++
       FirTalos.functionTerminal sm ResidentString.rawGetFunction :=
     adapted_body_of_map [
       (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
+      (ResidentBigNumeric.validateNaturalName, pos.bigValNatIdx),
+      (ResidentBigNumeric.naturalCountName, pos.bigCountIdx),
+      (ResidentNumeric.naturalLowName, pos.numLowIdx),
+      (ResidentNumeric.naturalHighName, pos.numHighIdx),
       (ResidentString.byteLengthName, lenIdx),
       (ResidentString.isBoundaryName, bndIdx),
       (ResidentString.externalName `String.decodeChar, decIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hDecCall])
+      (by simp [hValStrCall, pos.bigValNatCall, pos.bigCountCall, pos.numLowCall, pos.numHighCall,
+        hLenCall, hBndCall, hDecCall])
       (by simp only [ResidentString.rawGetFunction, stringExtName_decodeChar]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawGetFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.rawGetFunction]
   have hLoc : gf.locals = [.i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentString.rawGetFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
-  have hLt64 : p < 2 ^ 64 := by
-    rcases hNat with ⟨hLe, _⟩ | ⟨_, hLt, _⟩
-    · unfold maxImmediatePayload at hLe; omega
-    · exact hLt
   have hU32 : UInt32.size = 4294967296 := rfl
   obtain ⟨hdrS, hSH⟩ := hStr
   have hStrAt : StringAt b.mem ws s := ⟨hdrS, hSH⟩
@@ -229,35 +522,25 @@ theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         locals := [.i32 0, .i32 0, .i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
+  simp only [List.append_assoc, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hNat) ?_
+  refine Wasm.wp_call_tw (pos.validateNatural hClosed hMem hRep) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalLow_runs hClosed hLowA hLowF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 3 by decide,
-    show 3 - 2 = 1 by decide, show 1 < 2 by decide, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalHigh_runs hClosed hHighA hHighF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (4 < 2) by decide, show 4 < 2 + 3 by decide,
-    show 4 - 2 = 2 by decide, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
+  refine wp_loadPositionParts pos hClosed hMem hRep (by simp) rfl (by simp) (by simp)
+    (by simp) (by simp) ?_
+  intro lowV highV hHighZ hHighNzImp
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.length_nil, show ¬ (4 < 2) by decide, show 4 < 2 + 3 by decide, show 4 - 2 = 2 by decide,
+    show 3 - 2 = 1 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
+    List.getElem?_cons_succ, List.getElem?_cons_zero]
   apply Wasm.wp_iff_cons rfl
-  by_cases hHighNz : UInt32.ofNat (p / UInt32.size) ≠ 0
+  by_cases hHighNz : highV ≠ 0
   · rw [ite_eq_left hHighNz]
-    have hGeU32 : UInt32.size ≤ p := by
-      by_contra hLt; push Not at hLt
-      apply hHighNz
-      rw [Nat.div_eq_of_lt hLt]; rfl
+    have hGeU32 : UInt32.size ≤ p := hHighNzImp hHighNz
     have hNotLt : ¬ (p < s.toByteArray.data.toList.length) := by omega
     simp only [Wasm.wp_const_cons, Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR,
       List.drop_succ_cons, List.drop_zero, List.take_succ_cons, List.take_zero,
@@ -265,9 +548,7 @@ theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     exact ⟨trivial, rfl⟩
   · push Not at hHighNz
     rw [ite_eq_right (by simp [hHighNz]), Wasm.wp_nil]; dsimp only
-    have hPLtU32 : p < UInt32.size := nat_lt_u32_of_div_u32_zero hLt64 hHighNz
-    have hLowEq : UInt32.ofNat (p % UInt32.size) = UInt32.ofNat p := by
-      rw [Nat.mod_eq_of_lt hPLtU32]
+    obtain ⟨hPLtU32, hLowEq, hNat⟩ := hHighZ hHighNz
     simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
       List.length_cons, List.length_nil, show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
     refine Wasm.wp_call_tw (byteLength_runs hClosed hLenA hLenF hStrAt) ?_
@@ -305,10 +586,10 @@ theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
           Wasm.wp_const_cons, List.length_cons, List.length_nil, show 0 < 2 by decide,
           show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ]
-        refine Wasm.wp_call_tw (decodeChar_runs hClosed hValStrCall hValNatCall hLowCall hHighCall
+        refine Wasm.wp_call_tw (decodeChar_runs hClosed hValStrCall hValNatCall pos.numLowCall pos.numHighCall
           hLenCall hWCall hDecA hDecF
           (fun vs => stringValidate_runs (tail := vs) hClosed hExpCall hValStrA hValStrF hExpA hExpF hStrAt)
-          hValNatA hValNatF hLowA hLowF hHighA hHighF
+          hValNatA hValNatF pos.numLowAdapt pos.numLowAt pos.numHighAdapt pos.numHighAt
           hLenA hLenF hWA hWF hStrAt hNat hPLtLen hBnd) ?_
         rintro st' _ ⟨hSt', rfl⟩; subst st'
         have hLtList : p < s.toByteArray.data.toList.length := by omega
@@ -327,86 +608,18 @@ theorem rawGet_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         List.cons_append, List.nil_append, wasmRawGet, hNotLtList]
       exact ⟨trivial, rfl⟩
 
-/-- Genuine compiler bug witness: `ResidentString.rawGetFunction` traps unmarked (`"unreachable"`)
-on ANY live multi-limb `Nat` position (`p ≥ 2^64`), whereas `String.Pos.Raw.get s ⟨p⟩ = 'A'`. -/
-theorem rawGet_multilimb_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx decIdx expIdx : Nat}
-    {gf gValStr gValNat gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
-    (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
-    (hDecCall : FirTalos.callIndex? sm (.declaration (ResidentString.externalName `String.decodeChar)) = some decIdx)
-    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
-    (hAdapt : FirTalos.function sm ResidentString.rawGetFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
-    (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
-    (hExpF : n.funcs[expIdx]? = some gExp)
-    (hStr : StringAt b.mem ws s)
-    (hMulti : NatMultiLimbAt b.mem wp) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 3,
-      .localGet 1, .call highIdx, .localSet 4,
-      .localGet 4, .iff 0 0 [.const 65, .ret] [],
-      .localGet 0, .call lenIdx, .localSet 2,
-      .localGet 3, .localGet 2, .ltU, .eqz, .iff 0 0 [.const 65, .ret] [],
-      .localGet 0, .localGet 2, .localGet 3, .call bndIdx, .eqz, .iff 0 0 [.const 65, .ret] [],
-      .localGet 0, .localGet 1, .const 0, .call decIdx, .ret] ++
-      FirTalos.functionTerminal sm ResidentString.rawGetFunction :=
-    adapted_body_of_map [
-      (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
-      (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.isBoundaryName, bndIdx),
-      (ResidentString.externalName `String.decodeChar, decIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hDecCall])
-      (by simp only [ResidentString.rawGetFunction, stringExtName_decodeChar]; rfl)
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawGetFunction]
-  have hLoc : gf.locals = [.i32, .i32, .i32] := by
-    simp [hSig.2.1, ResidentString.rawGetFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wp.value)],
-        locals := [.i32 0, .i32 0, .i32 0], values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStr) ?_
-  rintro b1 _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  exact wp_call_trap (validateNatural_multilimb_traps hClosed hValNatA hValNatF hMulti) rfl
-
-/-- `ResidentString.rawIsValidFunction` executes on any valid `StringAt b.mem ws s` and
-`Nat64At b.mem wp p` (`p < 2^64`) with `0 < b.mem.pages`, preserving the store bit-for-bit
-and returning `if String.Pos.Raw.isValid s ⟨p⟩ then 1 else 0`. -/
+/-- `ResidentString.rawIsValidFunction` executes on any valid `StringAt b.mem ws s` and ANY
+canonical `NaturalRep t wp p` (immediate, 1-limb, or arbitrary multi-limb `p ≥ 2^64`) with
+`0 < b.mem.pages`, preserving the store bit-for-bit and returning
+`if String.Pos.Raw.isValid s ⟨p⟩ then 1 else 0`. -/
 theorem rawIsValid_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx expIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gBnd gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat} {tail : List Wasm.Value}
+    {idx valStrIdx lenIdx bndIdx expIdx : Nat}
+    {gf gValStr gLen gBnd gExp : Wasm.Function}
+    {t : MemoryState} {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat}
+    {tail : List Wasm.Value}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
     (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
@@ -414,12 +627,6 @@ theorem rawIsValid_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[idx]? = some gf)
     (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hBndA : FirTalos.function sm ResidentString.isBoundaryFunction = .ok gBnd)
@@ -427,43 +634,41 @@ theorem rawIsValid_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
     (hExpF : n.funcs[expIdx]? = some gExp)
     (hPages : 0 < b.mem.pages)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
-    (hNat : Nat64At b.mem wp p) :
+    (hRep : NaturalRep t wp p) :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail)
       (fun b' out => b' = b ∧
         out = .i32 (if String.Pos.Raw.isValid s ⟨p⟩ then 1 else 0) :: tail) := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 3,
-      .localGet 1, .call highIdx, .localSet 4,
-      .const 0, .localSet 5,
-      .localGet 4, .eqz, .iff 0 0 [
-        .localGet 0, .call lenIdx, .localSet 2,
-        .localGet 3, .localGet 2, .eq, .iff 0 0
-          [.const 1, .localSet 5]
-          [.localGet 3, .localGet 2, .ltU, .iff 0 0
-            [.localGet 0, .localGet 2, .localGet 3, .call bndIdx, .localSet 5] []]] [],
-      .localGet 5] ++ retypeRawObjectResultProgram 5 6 7 ++
+  have hBody : gf.body =
+      [.localGet 0, .call valStrIdx,
+       .localGet 1, .call pos.bigValNatIdx] ++
+      loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx 1 3 4 ++
+      [.const 0, .localSet 5,
+       .localGet 4, .eqz, .iff 0 0 [
+         .localGet 0, .call lenIdx, .localSet 2,
+         .localGet 3, .localGet 2, .eq, .iff 0 0
+           [.const 1, .localSet 5]
+           [.localGet 3, .localGet 2, .ltU, .iff 0 0
+             [.localGet 0, .localGet 2, .localGet 3, .call bndIdx, .localSet 5] []]] [],
+       .localGet 5] ++ retypeRawObjectResultProgram 5 6 7 ++
       FirTalos.functionTerminal sm ResidentString.rawIsValidFunction :=
     adapted_body_of_map [
       (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
+      (ResidentBigNumeric.validateNaturalName, pos.bigValNatIdx),
+      (ResidentBigNumeric.naturalCountName, pos.bigCountIdx),
+      (ResidentNumeric.naturalLowName, pos.numLowIdx),
+      (ResidentNumeric.naturalHighName, pos.numHighIdx),
       (ResidentString.byteLengthName, lenIdx),
       (ResidentString.isBoundaryName, bndIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall]) rfl
+      (by simp [hValStrCall, pos.bigValNatCall, pos.bigCountCall, pos.numLowCall, pos.numHighCall,
+        hLenCall, hBndCall]) rfl
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawIsValidFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.rawIsValidFunction]
   have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32] := by
     simp [hSig.2.1, ResidentString.rawIsValidFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
-  have hLt64 : p < 2 ^ 64 := by
-    rcases hNat with ⟨hLe, _⟩ | ⟨_, hLt, _⟩
-    · unfold maxImmediatePayload at hLe; omega
-    · exact hLt
   have hU32 : UInt32.size = 4294967296 := rfl
   obtain ⟨hdrS, hSH⟩ := hStr
   have hStrAt : StringAt b.mem ws s := ⟨hdrS, hSH⟩
@@ -497,37 +702,29 @@ theorem rawIsValid_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
+  simp only [List.append_assoc, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hNat) ?_
+  refine Wasm.wp_call_tw (pos.validateNatural hClosed hMem hRep) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalLow_runs hClosed hLowA hLowF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (3 < 2) by decide, show 3 < 2 + 6 by decide,
-    show 3 - 2 = 1 by decide, show 1 < 2 by decide, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalHigh_runs hClosed hHighA hHighF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_const_cons, Wasm.wp_localGet_cons,
-    Wasm.Locals.get, List.length_cons, List.length_nil,
-    show ¬ (4 < 2) by decide, show 4 < 2 + 6 by decide, show 4 - 2 = 2 by decide,
+  refine wp_loadPositionParts pos hClosed hMem hRep (by simp) rfl (by simp) (by simp)
+    (by simp) (by simp) ?_
+  intro lowV highV hHighZ hHighNzImp
+  simp only [Wasm.wp_const_cons, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+    Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
+    show 3 - 2 = 1 by decide, show 4 - 2 = 2 by decide,
+    show ¬ (4 < 2) by decide, show 4 < 2 + 6 by decide,
     show ¬ (5 < 2) by decide, show 5 < 2 + 6 by decide, show 5 - 2 = 3 by decide, ↓reduceIte,
     List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero,
     Wasm.wp_eqz_cons]
-  by_cases hHighNz : UInt32.ofNat (p / UInt32.size) ≠ 0
+  by_cases hHighNz : highV ≠ 0
   · simp only [hHighNz, ↓reduceIte]
     apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide), Wasm.wp_nil]; dsimp only
     simp only [List.take_zero, List.drop_zero, List.nil_append]
-    have hGeU32 : UInt32.size ≤ p := by
-      by_contra hLt; push Not at hLt
-      apply hHighNz; rw [Nat.div_eq_of_lt hLt]; rfl
+    have hGeU32 : UInt32.size ≤ p := hHighNzImp hHighNz
     have hSize : s.toByteArray.data.toList.length = s.utf8ByteSize := utf8ByteSize_eq_toList_length s
     have hFalse : wasmIsBoundary s.toByteArray.data.toList p = false := by
       unfold wasmIsBoundary
@@ -536,9 +733,7 @@ theorem rawIsValid_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
   · push Not at hHighNz
     simp only [hHighNz, ↓reduceIte]
     apply Wasm.wp_iff_cons rfl; rw [ite_eq_left (by decide)]
-    have hPLtU32 : p < UInt32.size := nat_lt_u32_of_div_u32_zero hLt64 hHighNz
-    have hLowEq : UInt32.ofNat (p % UInt32.size) = UInt32.ofNat p := by
-      rw [Nat.mod_eq_of_lt hPLtU32]
+    obtain ⟨hPLtU32, hLowEq, _⟩ := hHighZ hHighNz
     simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
       List.length_cons, List.length_nil, show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
     refine Wasm.wp_call_tw (byteLength_runs hClosed hLenA hLenF hStrAt) ?_
@@ -603,89 +798,18 @@ theorem rawIsValid_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         simpa only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get] using
           hRetype _ _ _ 0 (by simp [hFalse])
 
-/-- Genuine compiler bug witness: `ResidentString.rawIsValidFunction` traps unmarked
-(`"unreachable"`) on ANY live multi-limb `Nat` position (`p ≥ 2^64`), whereas
-`String.Pos.Raw.isValid s ⟨p⟩ = false`. -/
-theorem rawIsValid_multilimb_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx expIdx : Nat}
-    {gf gValStr gValNat gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
-    (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
-    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
-    (hAdapt : FirTalos.function sm ResidentString.rawIsValidFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
-    (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
-    (hExpF : n.funcs[expIdx]? = some gExp)
-    (hStr : StringAt b.mem ws s)
-    (hMulti : NatMultiLimbAt b.mem wp) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 3,
-      .localGet 1, .call highIdx, .localSet 4,
-      .const 0, .localSet 5,
-      .localGet 4, .eqz, .iff 0 0 [
-        .localGet 0, .call lenIdx, .localSet 2,
-        .localGet 3, .localGet 2, .eq, .iff 0 0
-          [.const 1, .localSet 5]
-          [.localGet 3, .localGet 2, .ltU, .iff 0 0
-            [.localGet 0, .localGet 2, .localGet 3, .call bndIdx, .localSet 5] []]] [],
-      .localGet 5] ++ retypeRawObjectResultProgram 5 6 7 ++
-      FirTalos.functionTerminal sm ResidentString.rawIsValidFunction :=
-    adapted_body_of_map [
-      (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
-      (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.isBoundaryName, bndIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall]) rfl
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawIsValidFunction]
-  have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32] := by
-    simp [hSig.2.1, ResidentString.rawIsValidFunction, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType]
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wp.value)],
-        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStr) ?_
-  rintro b1 _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  exact wp_call_trap (validateNatural_multilimb_traps hClosed hValNatA hValNatF hMulti) rfl
-
-/-- General `ResidentString.nextFunction` execution on any valid `StringAt b.mem ws s` and
-`Nat64At b.mem wp p` (`p < 2^64`), parametric on the result of `makeNatural32` (in-bounds path)
-and `Nat.add(wp, 3)` (out-of-bounds path). Covers both non-allocating immediate outputs and
-allocating 1-limb/2-limb outputs! -/
+/-- General `ResidentString.nextFunction` execution on any valid `StringAt b.mem ws s` and ANY
+canonical `NaturalRep t wp p` (immediate, 1-limb, or arbitrary multi-limb `p ≥ 2^64`),
+parametric on the result of `makeNatural32` (in-bounds path) and `Nat.add(wp, 3)` (out-of-bounds path). -/
 theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx wIdx mkNatIdx natAddIdx expIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gW gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat} {tail : List Wasm.Value}
+    {idx valStrIdx lenIdx wIdx mkNatIdx natAddIdx expIdx : Nat}
+    {gf gValStr gLen gW gExp : Wasm.Function}
+    {t : MemoryState} {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat}
+    {tail : List Wasm.Value}
     {Post : Wasm.Store Unit → List Wasm.Value → Prop}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hWCall : FirTalos.callIndex? sm (.declaration ResidentString.utf8WidthName) = some wIdx)
     (hMkNatCall : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mkNatIdx)
@@ -695,20 +819,15 @@ theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[idx]? = some gf)
     (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hWA : FirTalos.function sm ResidentString.utf8WidthFunction = .ok gW)
     (hWF : n.funcs[wIdx]? = some gW)
     (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
     (hExpF : n.funcs[expIdx]? = some gExp)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
-    (hNat : Nat64At b.mem wp p)
+    (hRep : NaturalRep t wp p)
     (hInBounds : p < s.utf8ByteSize →
       Wasm.TerminatesWith {} n mkNatIdx b
         [.i32 (UInt32.ofNat (String.Pos.Raw.next s ⟨p⟩).byteIdx)]
@@ -719,40 +838,37 @@ theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         (fun b' vs => ∃ res, vs = [.i32 res] ∧ Post b' (.i32 res :: tail))) :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) Post := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 6,
-      .localGet 1, .call highIdx, .localSet 7,
-      .localGet 0, .call lenIdx, .localSet 5,
-      .localGet 7, .iff 0 0
-        [.localGet 1, .const 3, .call natAddIdx, .ret]
-        [.localGet 6, .localGet 5, .ltU, .iff 0 0
-          [.localGet 0, .localGet 6, .add, .load8U (UInt32.ofNat headerBytes),
-            .call wIdx, .localSet 8,
-            .localGet 6, .localGet 8, .add, .call mkNatIdx, .ret]
-          [.localGet 1, .const 3, .call natAddIdx, .ret]]] ++
+  have hBody : gf.body =
+      [.localGet 0, .call valStrIdx,
+       .localGet 1, .call pos.bigValNatIdx] ++
+      loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx 1 6 7 ++
+      [.localGet 0, .call lenIdx, .localSet 5,
+       .localGet 7, .iff 0 0
+         [.localGet 1, .const 3, .call natAddIdx, .ret]
+         [.localGet 6, .localGet 5, .ltU, .iff 0 0
+           [.localGet 0, .localGet 6, .add, .load8U (UInt32.ofNat headerBytes),
+             .call wIdx, .localSet 8,
+             .localGet 6, .localGet 8, .add, .call mkNatIdx, .ret]
+           [.localGet 1, .const 3, .call natAddIdx, .ret]]] ++
       FirTalos.functionTerminal sm ResidentString.nextFunction :=
     adapted_body_of_map [
       (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
+      (ResidentBigNumeric.validateNaturalName, pos.bigValNatIdx),
+      (ResidentBigNumeric.naturalCountName, pos.bigCountIdx),
+      (ResidentNumeric.naturalLowName, pos.numLowIdx),
+      (ResidentNumeric.naturalHighName, pos.numHighIdx),
       (ResidentString.byteLengthName, lenIdx),
       (ResidentString.utf8WidthName, wIdx),
       (ResidentString.makeNatural32Name, mkNatIdx),
       (ResidentBigNumeric.externalName `Nat.add, natAddIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hWCall, hMkNatCall, hAddCall])
+      (by simp [hValStrCall, pos.bigValNatCall, pos.bigCountCall, pos.numLowCall, pos.numHighCall,
+        hLenCall, hWCall, hMkNatCall, hAddCall])
       (by simp only [ResidentString.nextFunction, bigNatExtName_add]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.nextFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.nextFunction]
   have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
     rw [hSig.2.1]; rfl
-  have hLt64 : p < 2 ^ 64 := by
-    rcases hNat with ⟨hLe, _⟩ | ⟨_, hLt, _⟩
-    · unfold maxImmediatePayload at hLe; omega
-    · exact hLt
   have hU32 : UInt32.size = 4294967296 := rfl
   obtain ⟨hdrS, hSH⟩ := hStr
   have hStrAt : StringAt b.mem ws s := ⟨hdrS, hSH⟩
@@ -765,28 +881,21 @@ theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
+  simp only [List.append_assoc, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hNat) ?_
+  refine Wasm.wp_call_tw (pos.validateNatural hClosed hMem hRep) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalLow_runs hClosed hLowA hLowF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (6 < 2) by decide, show 6 < 2 + 7 by decide,
-    show 6 - 2 = 4 by decide, show 1 < 2 by decide, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalHigh_runs hClosed hHighA hHighF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (7 < 2) by decide, show 7 < 2 + 7 by decide,
-    show 7 - 2 = 5 by decide, show 0 < 2 by decide, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_zero]
+  refine wp_loadPositionParts pos hClosed hMem hRep (by simp) rfl (by simp) (by simp)
+    (by simp) (by simp) ?_
+  intro lowV highV hHighZ hHighNzImp
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.length_nil, show 6 - 2 = 4 by decide, show 7 - 2 = 5 by decide,
+    show 0 < 2 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
+    List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (byteLength_runs hClosed hLenA hLenF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
@@ -795,11 +904,9 @@ theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     show ¬ (7 < 2) by decide, show 7 < 2 + 7 by decide, show 7 - 2 = 5 by decide, ↓reduceIte,
     List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
   apply Wasm.wp_iff_cons rfl
-  by_cases hHighNz : UInt32.ofNat (p / UInt32.size) ≠ 0
+  by_cases hHighNz : highV ≠ 0
   · rw [ite_eq_left hHighNz]
-    have hGeU32 : UInt32.size ≤ p := by
-      by_contra hLt; push Not at hLt
-      apply hHighNz; rw [Nat.div_eq_of_lt hLt]; rfl
+    have hGeU32 : UInt32.size ≤ p := hHighNzImp hHighNz
     simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
       Wasm.wp_const_cons, List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
       List.getElem?_cons_succ, List.getElem?_cons_zero]
@@ -810,9 +917,7 @@ theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     exact hPost
   · push Not at hHighNz
     rw [ite_eq_right (by simp [hHighNz])]
-    have hPLtU32 : p < UInt32.size := nat_lt_u32_of_div_u32_zero hLt64 hHighNz
-    have hLowEq : UInt32.ofNat (p % UInt32.size) = UInt32.ofNat p := by
-      rw [Nat.mod_eq_of_lt hPLtU32]
+    obtain ⟨hPLtU32, hLowEq, _⟩ := hHighZ hHighNz
     simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
       List.length_cons, List.length_nil,
       show ¬ (5 < 2) by decide, show 5 < 2 + 7 by decide, show 5 - 2 = 3 by decide,
@@ -900,16 +1005,14 @@ theorem next_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
 returns the exact immediate tagged word `Word32.encodeImmediate (String.Pos.Raw.next s ⟨p⟩).byteIdx`
 with unchanged store! -/
 theorem next_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx wIdx mkNatIdx natAddIdx expIdx
-      makeNatIdx natSumIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gW gExp gMkNat gMakeNat gNatAdd gNatSum : Wasm.Function}
+    {idx valStrIdx lenIdx wIdx mkNatIdx natAddIdx expIdx makeNatIdx natSumIdx : Nat}
+    {gf gValStr gLen gW gExp gMkNat gMakeNat gNatAdd gNatSum : Wasm.Function}
     {sourceFallback : List Fir.Wasm.Instruction} {targetFallback : Wasm.Program}
-    {b : Wasm.Store Unit} {ws : Word32} {s : String} {p : Nat} {tail : List Wasm.Value}
+    {t : MemoryState} {b : Wasm.Store Unit} {ws : Word32} {s : String} {p : Nat}
+    {tail : List Wasm.Value}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hWCall : FirTalos.callIndex? sm (.declaration ResidentString.utf8WidthName) = some wIdx)
     (hMkNatCall : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mkNatIdx)
@@ -921,12 +1024,6 @@ theorem next_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[idx]? = some gf)
     (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hWA : FirTalos.function sm ResidentString.utf8WidthFunction = .ok gW)
@@ -952,6 +1049,7 @@ theorem next_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hAddFb : FirTalos.instructions sm ResidentBigNumeric.natAddFunction [none] sourceFallback =
       .ok targetFallback)
     (hPages : 0 < b.mem.pages)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
     (hOutLe : (String.Pos.Raw.next s ⟨p⟩).byteIdx ≤ maxImmediatePayload) :
     have hPLe : p ≤ maxImmediatePayload := by
@@ -967,10 +1065,10 @@ theorem next_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     have hEq := (wasmRawNext_eq_next s ⟨p⟩).symm
     rw [hEq] at hOutLe; unfold wasmRawNext at hOutLe; dsimp only at hOutLe
     split at hOutLe <;> omega
-  refine next_general_runs hClosed hValStrCall hValNatCall hLowCall hHighCall hLenCall hWCall
-    hMkNatCall hAddCall hExpCall hAdapt hFound hValStrA hValStrF hValNatA hValNatF
-    hLowA hLowF hHighA hHighF hLenA hLenF hWA hWF hExpA hExpF hStr
-    (nat64At_of_immediate b.mem hPLe) ?_ ?_
+  refine next_general_runs pos hClosed hValStrCall hLenCall hWCall
+    hMkNatCall hAddCall hExpCall hAdapt hFound hValStrA hValStrF
+    hLenA hLenF hWA hWF hExpA hExpF hMem hStr
+    (NaturalRep.immediate hPLe rfl) ?_ ?_
   · intro _
     have hMk := makeNatural32_immediate_runs (tail := []) hClosed hMakeNatCall hMkNatA hMkNatF
       hMakeNatA hMakeNatF hOutLe hPages
@@ -1050,125 +1148,19 @@ theorem rawNext_of_next {sm : Fir.Wasm.Module} {n : Wasm.Module}
     List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
   exact hPost
 
-/-- Genuine compiler bug witness: `ResidentString.nextFunction` and `rawNextFunction` trap unmarked
-(`"unreachable"`) on ANY live multi-limb `Nat` position (`p ≥ 2^64`). -/
-theorem next_multilimb_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx wIdx mkNatIdx natAddIdx expIdx : Nat}
-    {gf gValStr gValNat gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
-    (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hWCall : FirTalos.callIndex? sm (.declaration ResidentString.utf8WidthName) = some wIdx)
-    (hMkNatCall : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mkNatIdx)
-    (hAddCall : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Nat.add)) = some natAddIdx)
-    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
-    (hAdapt : FirTalos.function sm ResidentString.nextFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
-    (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
-    (hExpF : n.funcs[expIdx]? = some gExp)
-    (hStr : StringAt b.mem ws s)
-    (hMulti : NatMultiLimbAt b.mem wp) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 6,
-      .localGet 1, .call highIdx, .localSet 7,
-      .localGet 0, .call lenIdx, .localSet 5,
-      .localGet 7, .iff 0 0
-        [.localGet 1, .const 3, .call natAddIdx, .ret]
-        [.localGet 6, .localGet 5, .ltU, .iff 0 0
-          [.localGet 0, .localGet 6, .add, .load8U (UInt32.ofNat headerBytes),
-            .call wIdx, .localSet 8,
-            .localGet 6, .localGet 8, .add, .call mkNatIdx, .ret]
-          [.localGet 1, .const 3, .call natAddIdx, .ret]]] ++
-      FirTalos.functionTerminal sm ResidentString.nextFunction :=
-    adapted_body_of_map [
-      (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
-      (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.utf8WidthName, wIdx),
-      (ResidentString.makeNatural32Name, mkNatIdx),
-      (ResidentBigNumeric.externalName `Nat.add, natAddIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hWCall, hMkNatCall, hAddCall])
-      (by simp only [ResidentString.nextFunction, bigNatExtName_add]; rfl)
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.nextFunction]
-  have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
-    rw [hSig.2.1]; rfl
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wp.value)],
-        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStr) ?_
-  rintro b1 _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  exact wp_call_trap (validateNatural_multilimb_traps hClosed hValNatA hValNatF hMulti) rfl
-
-theorem rawNext_multilimb_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx nextIdx : Nat} {gf : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hNextCall : FirTalos.callIndex? sm (.declaration (ResidentString.externalName `String.Internal.next)) = some nextIdx)
-    (hAdapt : FirTalos.function sm ResidentString.rawNextFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hNextTrap : ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n nextIdx b [.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] {} =
-        .Trap b "unreachable") :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  have hBody : gf.body = [.localGet 0, .localGet 1, .call nextIdx, .ret] ++
-      FirTalos.functionTerminal sm ResidentString.rawNextFunction :=
-    adapted_body_of_map [(ResidentString.externalName `String.Internal.next, nextIdx)] hAdapt
-      (by simp [hNextCall])
-      (by simp only [ResidentString.rawNextFunction, stringExtName_internalNext]; rfl)
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawNextFunction]
-  have hLoc : gf.locals = [] := by simp [hSig.2.1, ResidentString.rawNextFunction]
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wp.value)],
-        locals := [], values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, show 1 < 2 by decide, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ]
-  exact wp_call_trap hNextTrap rfl
-
-/-- General `ResidentString.rawPrevFunction` execution on any valid `StringAt b.mem ws s` and
-`Nat64At b.mem wp p` (`p < 2^64`), proving termination of `stringPrevLoop` via `Wasm.wp_loop_cons`
-and exact equality with `(String.Pos.Raw.prev s ⟨p⟩).byteIdx`! -/
+/-- General `ResidentString.rawPrevFunction` execution on any valid `StringAt b.mem ws s` and ANY
+canonical `NaturalRep t wp p` (immediate, 1-limb, or arbitrary multi-limb `p ≥ 2^64`), proving
+termination of `stringPrevLoop` via `Wasm.wp_loop_cons` and exact equality with
+`(String.Pos.Raw.prev s ⟨p⟩).byteIdx`! -/
 theorem rawPrev_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx mkNatIdx natSubIdx expIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gBnd gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat} {tail : List Wasm.Value}
+    {idx valStrIdx lenIdx bndIdx mkNatIdx natSubIdx expIdx : Nat}
+    {gf gValStr gLen gBnd gExp : Wasm.Function}
+    {t : MemoryState} {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {p : Nat}
+    {tail : List Wasm.Value}
     {Post : Wasm.Store Unit → List Wasm.Value → Prop}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
     (hMkNatCall : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mkNatIdx)
@@ -1178,20 +1170,15 @@ theorem rawPrev_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[idx]? = some gf)
     (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hBndA : FirTalos.function sm ResidentString.isBoundaryFunction = .ok gBnd)
     (hBndF : n.funcs[bndIdx]? = some gBnd)
     (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
     (hExpF : n.funcs[expIdx]? = some gExp)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
-    (hNat : Nat64At b.mem wp p)
+    (hRep : NaturalRep t wp p)
     (hZero : p = 0 → Post b (.i32 1 :: tail))
     (hU32Pos : 0 < p → p < UInt32.size →
       Wasm.TerminatesWith {} n mkNatIdx b
@@ -1203,42 +1190,39 @@ theorem rawPrev_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         (fun b' vs => ∃ res, vs = [.i32 res] ∧ Post b' (.i32 res :: tail))) :
     Wasm.TerminatesWith {} n idx b
       ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) Post := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 6,
-      .localGet 1, .call highIdx, .localSet 7,
-      .localGet 7, .iff 0 0 [.localGet 1, .const 3, .call natSubIdx, .ret] [],
-      .localGet 6, .eqz, .iff 0 0 [.const 1, .ret] [],
-      .localGet 0, .call lenIdx, .localSet 5,
-      .localGet 6, .localGet 5, .gtU, .iff 0 0
-        [.localGet 6, .const 1, .sub, .call mkNatIdx, .ret] [],
-      .localGet 6, .const 1, .sub, .localSet 6,
-      .loop 0 0 [
-        .localGet 0, .localGet 5, .localGet 6, .call bndIdx, .iff 0 0
-          [.localGet 6, .call mkNatIdx, .ret]
-          [.localGet 6, .const 1, .sub, .localSet 6, .br 1]]] ++
+  have hBody : gf.body =
+      [.localGet 0, .call valStrIdx,
+       .localGet 1, .call pos.bigValNatIdx] ++
+      loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx 1 6 7 ++
+      [.localGet 7, .iff 0 0 [.localGet 1, .const 3, .call natSubIdx, .ret] [],
+       .localGet 6, .eqz, .iff 0 0 [.const 1, .ret] [],
+       .localGet 0, .call lenIdx, .localSet 5,
+       .localGet 6, .localGet 5, .gtU, .iff 0 0
+         [.localGet 6, .const 1, .sub, .call mkNatIdx, .ret] [],
+       .localGet 6, .const 1, .sub, .localSet 6,
+       .loop 0 0 [
+         .localGet 0, .localGet 5, .localGet 6, .call bndIdx, .iff 0 0
+           [.localGet 6, .call mkNatIdx, .ret]
+           [.localGet 6, .const 1, .sub, .localSet 6, .br 1]]] ++
       FirTalos.functionTerminal sm ResidentString.rawPrevFunction :=
     adapted_body_of_map [
       (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
+      (ResidentBigNumeric.validateNaturalName, pos.bigValNatIdx),
+      (ResidentBigNumeric.naturalCountName, pos.bigCountIdx),
+      (ResidentNumeric.naturalLowName, pos.numLowIdx),
+      (ResidentNumeric.naturalHighName, pos.numHighIdx),
       (ResidentString.byteLengthName, lenIdx),
       (ResidentString.isBoundaryName, bndIdx),
       (ResidentString.makeNatural32Name, mkNatIdx),
       (ResidentBigNumeric.externalName `Nat.sub, natSubIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hMkNatCall, hSubCall])
+      (by simp [hValStrCall, pos.bigValNatCall, pos.bigCountCall, pos.numLowCall, pos.numHighCall,
+        hLenCall, hBndCall, hMkNatCall, hSubCall])
       (by simp only [ResidentString.rawPrevFunction, bigNatExtName_sub]; rfl)
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawPrevFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.rawPrevFunction]
   have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32] := by
     rw [hSig.2.1]; rfl
-  have hLt64 : p < 2 ^ 64 := by
-    rcases hNat with ⟨hLe, _⟩ | ⟨_, hLt, _⟩
-    · unfold maxImmediatePayload at hLe; omega
-    · exact hLt
   have hU32 : UInt32.size = 4294967296 := rfl
   obtain ⟨hdrS, hSH⟩ := hStr
   have hStrAt : StringAt b.mem ws s := ⟨hdrS, hSH⟩
@@ -1251,34 +1235,25 @@ theorem rawPrev_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
+  simp only [List.append_assoc, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hNat) ?_
+  refine Wasm.wp_call_tw (pos.validateNatural hClosed hMem hRep) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalLow_runs hClosed hLowA hLowF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (6 < 2) by decide, show 6 < 2 + 6 by decide,
-    show 6 - 2 = 4 by decide, show 1 < 2 by decide, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalHigh_runs hClosed hHighA hHighF hNat) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil, show ¬ (7 < 2) by decide, show 7 < 2 + 6 by decide,
-    show 7 - 2 = 5 by decide, ↓reduceIte,
+  refine wp_loadPositionParts pos hClosed hMem hRep (by simp) rfl (by simp) (by simp)
+    (by simp) (by simp) ?_
+  intro lowV highV hHighZ hHighNzImp
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.length_nil, show 6 - 2 = 4 by decide, show 7 - 2 = 5 by decide,
+    show ¬ (7 < 2) by decide, show 7 < 2 + 6 by decide, ↓reduceIte,
     List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
   apply Wasm.wp_iff_cons rfl
-  by_cases hHighNz : UInt32.ofNat (p / UInt32.size) ≠ 0
+  by_cases hHighNz : highV ≠ 0
   · rw [ite_eq_left hHighNz]
-    have hGeU32 : UInt32.size ≤ p := by
-      by_contra hLt; push Not at hLt
-      apply hHighNz; rw [Nat.div_eq_of_lt hLt]; rfl
+    have hGeU32 : UInt32.size ≤ p := hHighNzImp hHighNz
     simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
       Wasm.wp_const_cons, List.length_cons, List.length_nil, show 1 < 2 by decide, ↓reduceIte,
       List.getElem?_cons_succ, List.getElem?_cons_zero]
@@ -1289,9 +1264,7 @@ theorem rawPrev_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     exact hPost
   · push Not at hHighNz
     rw [ite_eq_right (by simp [hHighNz]), Wasm.wp_nil]; dsimp only
-    have hPLtU32 : p < UInt32.size := nat_lt_u32_of_div_u32_zero hLt64 hHighNz
-    have hLowEq : UInt32.ofNat (p % UInt32.size) = UInt32.ofNat p := by
-      rw [Nat.mod_eq_of_lt hPLtU32]
+    obtain ⟨hPLtU32, hLowEq, _⟩ := hHighZ hHighNz
     simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
       List.length_cons, List.length_nil,
       show ¬ (6 < 2) by decide, show 6 < 2 + 6 by decide, show 6 - 2 = 4 by decide, ↓reduceIte,
@@ -1445,14 +1418,13 @@ theorem rawPrev_general_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
 (which automatically guarantees `(String.Pos.Raw.prev s ⟨p⟩).byteIdx ≤ maxImmediatePayload`),
 returns the exact immediate tagged word with unchanged store! -/
 theorem rawPrev_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx mkNatIdx natSubIdx expIdx makeNatIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gBnd gExp gMkNat gMakeNat : Wasm.Function}
-    {b : Wasm.Store Unit} {ws : Word32} {s : String} {p : Nat} {tail : List Wasm.Value}
+    {idx valStrIdx lenIdx bndIdx mkNatIdx natSubIdx expIdx makeNatIdx : Nat}
+    {gf gValStr gLen gBnd gExp gMkNat gMakeNat : Wasm.Function}
+    {t : MemoryState} {b : Wasm.Store Unit} {ws : Word32} {s : String} {p : Nat}
+    {tail : List Wasm.Value}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
     (hMkNatCall : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mkNatIdx)
@@ -1463,12 +1435,6 @@ theorem rawPrev_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[idx]? = some gf)
     (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hBndA : FirTalos.function sm ResidentString.isBoundaryFunction = .ok gBnd)
@@ -1480,6 +1446,7 @@ theorem rawPrev_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hMakeNatA : FirTalos.function sm ResidentNumeric.makeNaturalFunction = .ok gMakeNat)
     (hMakeNatF : n.funcs[makeNatIdx]? = some gMakeNat)
     (hPages : 0 < b.mem.pages)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
     (hPLe : p ≤ maxImmediatePayload) :
     have hOutLe : (String.Pos.Raw.prev s ⟨p⟩).byteIdx ≤ maxImmediatePayload := by
@@ -1517,10 +1484,10 @@ theorem rawPrev_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     · split
       · omega
       · exact Nat.le_trans (hScanLe (p - 1)) (by omega)
-  refine rawPrev_general_runs hClosed hValStrCall hValNatCall hLowCall hHighCall hLenCall hBndCall
-    hMkNatCall hSubCall hExpCall hAdapt hFound hValStrA hValStrF hValNatA hValNatF
-    hLowA hLowF hHighA hHighF hLenA hLenF hBndA hBndF hExpA hExpF hStr
-    (nat64At_of_immediate b.mem hPLe) ?_ ?_ ?_
+  refine rawPrev_general_runs pos hClosed hValStrCall hLenCall hBndCall
+    hMkNatCall hSubCall hExpCall hAdapt hFound hValStrA hValStrF
+    hLenA hLenF hBndA hBndF hExpA hExpF hMem hStr
+    (NaturalRep.immediate hPLe rfl) ?_ ?_ ?_
   · intro h0
     subst h0
     have hPrev0 : (String.Pos.Raw.prev s ⟨0⟩).byteIdx = 0 := by
@@ -1538,84 +1505,9 @@ theorem rawPrev_immediate_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     have : UInt32.size = 4294967296 := rfl
     omega
 
-/-- Genuine compiler bug witness: `ResidentString.rawPrevFunction` traps unmarked
-(`"unreachable"`) on ANY live multi-limb `Nat` position (`p ≥ 2^64`). -/
-theorem rawPrev_multilimb_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx mkNatIdx natSubIdx expIdx : Nat}
-    {gf gValStr gValNat gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wp : Word32} {s : String} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
-    (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
-    (hMkNatCall : FirTalos.callIndex? sm (.declaration ResidentString.makeNatural32Name) = some mkNatIdx)
-    (hSubCall : FirTalos.callIndex? sm (.declaration (ResidentBigNumeric.externalName `Nat.sub)) = some natSubIdx)
-    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
-    (hAdapt : FirTalos.function sm ResidentString.rawPrevFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
-    (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
-    (hExpF : n.funcs[expIdx]? = some gExp)
-    (hStr : StringAt b.mem ws s)
-    (hMulti : NatMultiLimbAt b.mem wp) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b ([.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 1, .call lowIdx, .localSet 6,
-      .localGet 1, .call highIdx, .localSet 7,
-      .localGet 7, .iff 0 0 [.localGet 1, .const 3, .call natSubIdx, .ret] [],
-      .localGet 6, .eqz, .iff 0 0 [.const 1, .ret] [],
-      .localGet 0, .call lenIdx, .localSet 5,
-      .localGet 6, .localGet 5, .gtU, .iff 0 0
-        [.localGet 6, .const 1, .sub, .call mkNatIdx, .ret] [],
-      .localGet 6, .const 1, .sub, .localSet 6,
-      .loop 0 0 [
-        .localGet 0, .localGet 5, .localGet 6, .call bndIdx, .iff 0 0
-          [.localGet 6, .call mkNatIdx, .ret]
-          [.localGet 6, .const 1, .sub, .localSet 6, .br 1]]] ++
-      FirTalos.functionTerminal sm ResidentString.rawPrevFunction :=
-    adapted_body_of_map [
-      (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
-      (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.isBoundaryName, bndIdx),
-      (ResidentString.makeNatural32Name, mkNatIdx),
-      (ResidentBigNumeric.externalName `Nat.sub, natSubIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hMkNatCall, hSubCall])
-      (by simp only [ResidentString.rawPrevFunction, bigNatExtName_sub]; rfl)
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 2 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.rawPrevFunction]
-  have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32] := by
-    rw [hSig.2.1]; rfl
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wp.value)],
-        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0], values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 2 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStr) ?_
-  rintro b1 _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 2 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  exact wp_call_trap (validateNatural_multilimb_traps hClosed hValNatA hValNatF hMulti) rfl
-
 end RawReadAndStep
 
-/-! ## Section 2: `String.Pos.Raw.extract` execution, `StoreView`/`CellRel` refinement, and multi-limb traps -/
+/-! ## Section 2: `String.Pos.Raw.extract` all-`Nat` execution & `StoreView`/`CellRel` refinement -/
 
 section RawExtract
 
@@ -1668,21 +1560,20 @@ theorem extractSliceBounds_spec (s : String) (bp ep : Nat) :
   · simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hOutLen hOutBytes ⊢
     exact ⟨hOutLen, fun h0 => absurd h0 (by omega), fun i hi => absurd hi (by omega)⟩
 
-/-- `ResidentString.extractFunction` executes on any valid `StringAt b.mem ws s`,
-`Nat64At b.mem wb bp`, and `Nat64At b.mem we ep` (`bp, ep < 2^64`).
+/-- `ResidentString.extractFunction` executes on any valid `StringAt b.mem ws s` and ANY
+canonical `NaturalRep t wb bp`, `NaturalRep t we ep` (immediate, 1-limb, or arbitrary multi-limb
+`≥ 2^64`).
 When the resulting slice is empty, it calls `allocateFunction(0)` and retypes the raw address.
 When non-empty, it calls `allocateFunction(out.utf8ByteSize)`, copies the exact slice bytes
 via `copyBytesFunction`, and retypes the raw address! -/
 theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx allocIdx copyIdx expIdx : Nat}
-    {gf gValStr gValNat gLow gHigh gLen gBnd gCopy gExp : Wasm.Function}
-    {b b1 : Wasm.Store Unit} {ws wb we : Word32} {s : String} {bp ep : Nat}
+    {idx valStrIdx lenIdx bndIdx allocIdx copyIdx expIdx : Nat}
+    {gf gValStr gLen gBnd gCopy gExp : Wasm.Function}
+    {t : MemoryState} {b b1 : Wasm.Store Unit} {ws wb we : Word32} {s : String} {bp ep : Nat}
     {addr : UInt32} {tail : List Wasm.Value}
+    (pos : BigPosCallees sm n)
     (hClosed : n.imports = [])
     (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
     (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
     (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
     (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateName) = some allocIdx)
@@ -1692,12 +1583,6 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hFound : n.funcs[idx]? = some gf)
     (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
     (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hLowA : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok gLow)
-    (hLowF : n.funcs[lowIdx]? = some gLow)
-    (hHighA : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok gHigh)
-    (hHighF : n.funcs[highIdx]? = some gHigh)
     (hLenA : FirTalos.function sm ResidentString.byteLengthFunction = .ok gLen)
     (hLenF : n.funcs[lenIdx]? = some gLen)
     (hBndA : FirTalos.function sm ResidentString.isBoundaryFunction = .ok gBnd)
@@ -1706,9 +1591,10 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
     (hCopyF : n.funcs[copyIdx]? = some gCopy)
     (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
     (hExpF : n.funcs[expIdx]? = some gExp)
+    (hMem : ResidentMemoryRel t b.mem)
     (hStr : StringAt b.mem ws s)
-    (hBegin : Nat64At b.mem wb bp)
-    (hEnd : Nat64At b.mem we ep)
+    (hBegin : NaturalRep t wb bp)
+    (hEnd : NaturalRep t we ep)
     (hAllocRun : Wasm.TerminatesWith {} n allocIdx b
       [.i32 (UInt32.ofNat (String.Pos.Raw.extract s ⟨bp⟩ ⟨ep⟩).utf8ByteSize)]
       (fun st' vs => st' = b1 ∧ vs = [.i32 addr]))
@@ -1738,57 +1624,49 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         out = .i32 addr :: tail) := by
   let emptyProg : Wasm.Program :=
     [.const 0, .call allocIdx] ++ retypeRawObjectResultProgram 3 4 5
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 2, .call valNatIdx,
-      .localGet 0, .call lenIdx, .localSet 6,
-      .localGet 1, .call lowIdx, .localSet 12,
-      .localGet 1, .call highIdx, .localSet 8,
-      .localGet 8, .iff 0 0 emptyProg [],
-      .localGet 2, .call lowIdx, .localSet 13,
-      .localGet 2, .call highIdx, .localSet 8,
-      .localGet 8, .const 0, .eq, .iff 0 0
-        [.localGet 12, .localGet 13, .ltU, .const 0, .eq, .iff 0 0 emptyProg []] [],
-      .localGet 12, .localGet 6, .ltU, .const 0, .eq, .iff 0 0 emptyProg [],
-      .localGet 0, .localGet 6, .localGet 12, .call bndIdx, .const 0, .eq, .iff 0 0 emptyProg [],
-      .localGet 8, .iff 0 0
-        [.localGet 6, .localSet 9]
-        [.localGet 6, .localGet 13, .ltU, .iff 0 0
-          [.localGet 6, .localSet 9]
-          [.localGet 0, .localGet 6, .localGet 13, .call bndIdx, .iff 0 0
-            [.localGet 13, .localSet 9]
-            [.localGet 6, .localSet 9]]],
-      .localGet 9, .localGet 12, .sub, .localSet 10,
-      .localGet 10, .call allocIdx, .localSet 11,
-      .localGet 11, .const (UInt32.ofNat headerBytes), .add,
-      .localGet 0, .const (UInt32.ofNat headerBytes), .localGet 12, .add, .add,
-      .localGet 10, .call copyIdx,
-      .localGet 11] ++ retypeRawObjectResultProgram 3 4 5 ++
+  have hBody : gf.body =
+      [.localGet 0, .call valStrIdx,
+       .localGet 1, .call pos.bigValNatIdx,
+       .localGet 2, .call pos.bigValNatIdx,
+       .localGet 0, .call lenIdx, .localSet 6] ++
+      loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx 1 12 8 ++
+      [.localGet 8, .iff 0 0 emptyProg []] ++
+      loadPositionPartsProg pos.bigCountIdx pos.numLowIdx pos.numHighIdx 2 13 8 ++
+      [.localGet 8, .const 0, .eq, .iff 0 0
+         [.localGet 12, .localGet 13, .ltU, .const 0, .eq, .iff 0 0 emptyProg []] [],
+       .localGet 12, .localGet 6, .ltU, .const 0, .eq, .iff 0 0 emptyProg [],
+       .localGet 0, .localGet 6, .localGet 12, .call bndIdx, .const 0, .eq, .iff 0 0 emptyProg [],
+       .localGet 8, .iff 0 0
+         [.localGet 6, .localSet 9]
+         [.localGet 6, .localGet 13, .ltU, .iff 0 0
+           [.localGet 6, .localSet 9]
+           [.localGet 0, .localGet 6, .localGet 13, .call bndIdx, .iff 0 0
+             [.localGet 13, .localSet 9]
+             [.localGet 6, .localSet 9]]],
+       .localGet 9, .localGet 12, .sub, .localSet 10,
+       .localGet 10, .call allocIdx, .localSet 11,
+       .localGet 11, .const (UInt32.ofNat headerBytes), .add,
+       .localGet 0, .const (UInt32.ofNat headerBytes), .localGet 12, .add, .add,
+       .localGet 10, .call copyIdx,
+       .localGet 11] ++ retypeRawObjectResultProgram 3 4 5 ++
       FirTalos.functionTerminal sm ResidentString.extractFunction :=
     adapted_body_of_map [
       (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
+      (ResidentBigNumeric.validateNaturalName, pos.bigValNatIdx),
+      (ResidentBigNumeric.naturalCountName, pos.bigCountIdx),
+      (ResidentNumeric.naturalLowName, pos.numLowIdx),
+      (ResidentNumeric.naturalHighName, pos.numHighIdx),
       (ResidentString.byteLengthName, lenIdx),
       (ResidentString.isBoundaryName, bndIdx),
       (ResidentString.allocateName, allocIdx),
       (ResidentString.copyBytesName, copyIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hAllocCall, hCopyCall]) rfl
+      (by simp [hValStrCall, pos.bigValNatCall, pos.bigCountCall, pos.numLowCall, pos.numHighCall,
+        hLenCall, hBndCall, hAllocCall, hCopyCall]) rfl
   have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
   have hNP : gf.numParams = 3 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.extractFunction]
   have hNR : gf.results.length = 1 := by simp [hSig.2.2, ResidentString.extractFunction]
   have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
     rw [hSig.2.1]; rfl
-  have hBpLt64 : bp < 2 ^ 64 := by
-    rcases hBegin with ⟨hLe, _⟩ | ⟨_, hLt, _⟩
-    · unfold maxImmediatePayload at hLe; omega
-    · exact hLt
-  have hEpLt64 : ep < 2 ^ 64 := by
-    rcases hEnd with ⟨hLe, _⟩ | ⟨_, hLt, _⟩
-    · unfold maxImmediatePayload at hLe; omega
-    · exact hLt
   have hU32 : UInt32.size = 4294967296 := rfl
   obtain ⟨hdrS, hSH⟩ := hStr
   have hStrAt : StringAt b.mem ws s := ⟨hdrS, hSH⟩
@@ -1847,68 +1725,51 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         values := [] } := by
     simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
   rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 3 by decide, ↓reduceIte, List.getElem?_cons_zero]
+  simp only [List.append_assoc, List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    List.length_cons, List.length_nil, show 0 < 3 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 1 < 3 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hBegin) ?_
+  refine Wasm.wp_call_tw (pos.validateNatural hClosed hMem hBegin) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 2 < 3 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hEnd) ?_
+  refine Wasm.wp_call_tw (pos.validateNatural hClosed hMem hEnd) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
     show 0 < 3 by decide, ↓reduceIte, List.getElem?_cons_zero]
   refine Wasm.wp_call_tw (byteLength_runs hClosed hLenA hLenF hStrAt) ?_
   rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil,
-    show ¬ (6 < 3) by decide, show 6 < 3 + 11 by decide, show 6 - 3 = 3 by decide,
-    show 1 < 3 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
-    List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalLow_runs hClosed hLowA hLowF hBegin) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil,
-    show ¬ (12 < 3) by decide, show 12 < 3 + 11 by decide, show 12 - 3 = 9 by decide,
-    show 1 < 3 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
-    List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (naturalHigh_runs hClosed hHighA hHighF hBegin) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.length_cons, List.length_nil,
-    show ¬ (8 < 3) by decide, show 8 < 3 + 11 by decide, show 8 - 3 = 5 by decide, ↓reduceIte,
+  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
+    show ¬ (6 < 3) by decide, show 6 < 3 + 11 by decide, show 6 - 3 = 3 by decide, ↓reduceIte,
+    List.set_cons_succ, List.set_cons_zero]
+  refine wp_loadPositionParts pos hClosed hMem hBegin (by simp) rfl (by simp) (by simp)
+    (by simp) (by simp) ?_
+  intro bpLow bpHigh hBpZ hBpNzImp
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.length_nil, show 12 - 3 = 9 by decide, show 8 - 3 = 5 by decide,
+    show ¬ (8 < 3) by decide, show 8 < 3 + 11 by decide, ↓reduceIte,
     List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
   apply Wasm.wp_iff_cons rfl
-  by_cases hBpHighNz : UInt32.ofNat (bp / UInt32.size) ≠ 0
+  by_cases hBpHighNz : bpHigh ≠ 0
   · rw [ite_eq_left hBpHighNz]
-    have hBpGe : UInt32.size ≤ bp := by
-      by_contra hLt; push Not at hLt; apply hBpHighNz; rw [Nat.div_eq_of_lt hLt]; rfl
+    have hBpGe : UInt32.size ≤ bp := hBpNzImp hBpHighNz
     have hZero : outStr.utf8ByteSize = 0 := by
       rw [hOutLen]; unfold extractSliceBounds
       rw [ite_eq_right (by simp; omega)]
     exact hEmptyArm _ rfl hZero _ (fun _ _ => rfl)
   · push Not at hBpHighNz
     rw [ite_eq_right (by simp [hBpHighNz]), Wasm.wp_nil]
-    have hBpLtU32 : bp < UInt32.size := nat_lt_u32_of_div_u32_zero hBpLt64 hBpHighNz
-    have hBpLow : UInt32.ofNat (bp % UInt32.size) = UInt32.ofNat bp := by rw [Nat.mod_eq_of_lt hBpLtU32]
-    simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      List.length_cons, List.length_nil, show 2 < 3 by decide, ↓reduceIte,
-      List.getElem?_cons_succ, List.getElem?_cons_zero, hBpLow]
-    refine Wasm.wp_call_tw (naturalLow_runs hClosed hLowA hLowF hEnd) ?_
-    rintro st' _ ⟨hSt', rfl⟩; subst st'
-    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
-      List.length_cons, List.length_nil,
-      show ¬ (13 < 3) by decide, show 13 < 3 + 11 by decide, show 13 - 3 = 10 by decide,
-      show 2 < 3 by decide, ↓reduceIte, List.set_cons_succ, List.set_cons_zero,
-      List.getElem?_cons_succ, List.getElem?_cons_zero]
-    refine Wasm.wp_call_tw (naturalHigh_runs hClosed hHighA hHighF hEnd) ?_
-    rintro st' _ ⟨hSt', rfl⟩; subst st'
-    simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, Wasm.wp_localGet_cons, Wasm.Locals.get,
+    obtain ⟨hBpLtU32, hBpLow, _⟩ := hBpZ hBpHighNz
+    simp only [List.take_zero, List.drop_zero, List.nil_append, hBpLow]
+    refine wp_loadPositionParts pos hClosed hMem hEnd (by simp) rfl (by simp) (by simp)
+      (by simp) (by simp) ?_
+    intro epLow epHigh hEpZ hEpNzImp
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get,
       Wasm.wp_const_cons, Wasm.wp_eq_cons, List.length_cons, List.length_nil,
-      show ¬ (8 < 3) by decide, show 8 < 3 + 11 by decide, show 8 - 3 = 5 by decide, ↓reduceIte,
+      show 13 - 3 = 10 by decide, show 8 - 3 = 5 by decide,
+      show ¬ (8 < 3) by decide, show 8 < 3 + 11 by decide, ↓reduceIte,
       List.set_cons_succ, List.set_cons_zero, List.getElem?_cons_succ, List.getElem?_cons_zero]
     -- Helper for the common post-`bp < ep` check: requires `bp < ep`.
     have hAfterOrder : ∀ (hBpLtEp : bp < ep),
@@ -1933,8 +1794,8 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
           { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wb.value),
               .i32 (UInt32.ofNat we.value)],
             locals := [.i32 0, .i32 0, .i32 0, .i32 (UInt32.ofNat s.utf8ByteSize), .i32 0,
-              .i32 (UInt32.ofNat (ep / UInt32.size)), .i32 0, .i32 0, .i32 0,
-              .i32 (UInt32.ofNat bp), .i32 (UInt32.ofNat (ep % UInt32.size))],
+              .i32 epHigh, .i32 0, .i32 0, .i32 0,
+              .i32 (UInt32.ofNat bp), .i32 epLow],
             values := [] } {} := by
       intro hBpLtEp
       simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_ltU_cons,
@@ -1995,8 +1856,8 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
                 { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wb.value),
                     .i32 (UInt32.ofNat we.value)],
                   locals := [.i32 0, .i32 0, .i32 0, .i32 (UInt32.ofNat s.utf8ByteSize), .i32 0,
-                    .i32 (UInt32.ofNat (ep / UInt32.size)), .i32 (UInt32.ofNat effEnd), .i32 0, .i32 0,
-                    .i32 (UInt32.ofNat bp), .i32 (UInt32.ofNat (ep % UInt32.size))],
+                    .i32 epHigh, .i32 (UInt32.ofNat effEnd), .i32 0, .i32 0,
+                    .i32 (UInt32.ofNat bp), .i32 epLow],
                   values := [] } {} := by
             have hEffSub : UInt32.ofNat effEnd - UInt32.ofNat bp = UInt32.ofNat outStr.utf8ByteSize := by
               rw [hEffLen]
@@ -2059,10 +1920,9 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
               show ¬ (outStr.utf8ByteSize = 0) by omega, ↓reduceIte, hSrcEq]
             exact ⟨trivial, trivial⟩
           apply Wasm.wp_iff_cons rfl
-          by_cases hEpHighNz : UInt32.ofNat (ep / UInt32.size) ≠ 0
+          by_cases hEpHighNz : epHigh ≠ 0
           · rw [ite_eq_left hEpHighNz]
-            have hEpGe : UInt32.size ≤ ep := by
-              by_contra hLt; push Not at hLt; apply hEpHighNz; rw [Nat.div_eq_of_lt hLt]; rfl
+            have hEpGe : UInt32.size ≤ ep := hEpNzImp hEpHighNz
             have hEffEq : effEnd = s.utf8ByteSize := by
               dsimp only [effEnd]; rw [ite_eq_right (by simp; omega)]
             simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
@@ -2074,8 +1934,7 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
             simpa only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get] using hAfterEffEnd
           · push Not at hEpHighNz
             rw [ite_eq_right (by simp [hEpHighNz])]
-            have hEpLtU32 : ep < UInt32.size := nat_lt_u32_of_div_u32_zero hEpLt64 hEpHighNz
-            have hEpLow : UInt32.ofNat (ep % UInt32.size) = UInt32.ofNat ep := by rw [Nat.mod_eq_of_lt hEpLtU32]
+            obtain ⟨hEpLtU32, hEpLow, _⟩ := hEpZ hEpHighNz
             simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
               Wasm.wp_ltU_cons, List.length_cons, List.length_nil,
               show ¬ (6 < 3) by decide, show 6 < 3 + 11 by decide, show 6 - 3 = 3 by decide,
@@ -2144,11 +2003,10 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         have hZero : outStr.utf8ByteSize = 0 := by
           rw [hOutLen]; unfold extractSliceBounds; rw [ite_eq_right (by simp; omega)]
         exact hEmptyArm _ rfl hZero _ (fun _ _ => rfl)
-    by_cases hEpHighZ : UInt32.ofNat (ep / UInt32.size) = 0
+    by_cases hEpHighZ : epHigh = 0
     · simp only [hEpHighZ, ↓reduceIte]
       apply Wasm.wp_iff_cons rfl; rw [ite_eq_left (by decide)]
-      have hEpLtU32 : ep < UInt32.size := nat_lt_u32_of_div_u32_zero hEpLt64 hEpHighZ
-      have hEpLow : UInt32.ofNat (ep % UInt32.size) = UInt32.ofNat ep := by rw [Nat.mod_eq_of_lt hEpLtU32]
+      obtain ⟨hEpLtU32, hEpLow, _⟩ := hEpZ hEpHighZ
       simp only [List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_localGet_cons, Wasm.Locals.get,
         Wasm.wp_ltU_cons, Wasm.wp_const_cons, Wasm.wp_eq_cons, List.length_cons, List.length_nil,
         show ¬ (12 < 3) by decide, show 12 < 3 + 11 by decide, show 12 - 3 = 9 by decide,
@@ -2173,8 +2031,7 @@ theorem extract_runs {sm : Fir.Wasm.Module} {n : Wasm.Module}
         exact hEmptyArm _ rfl hZero _ (fun _ _ => rfl)
     · simp only [hEpHighZ, ↓reduceIte]
       apply Wasm.wp_iff_cons rfl; rw [ite_eq_right (by decide), Wasm.wp_nil]
-      have hEpGe : UInt32.size ≤ ep := by
-        by_contra hLt; push Not at hLt; apply hEpHighZ; rw [Nat.div_eq_of_lt hLt]; rfl
+      have hEpGe : UInt32.size ≤ ep := hEpNzImp hEpHighZ
       simp only [List.take_zero, List.drop_zero, List.nil_append]
       exact hAfterOrder (by omega)
 
@@ -2219,197 +2076,6 @@ theorem rawExtract_of_extract {sm : Fir.Wasm.Module} {n : Wasm.Module}
   simp only [Wasm.wp_ret_cons, FunctionBodyPost, hNP, hNR, List.drop_succ_cons, List.drop_zero,
     List.take_succ_cons, List.take_zero, List.cons_append, List.nil_append]
   exact hPost
-
-/-- Genuine compiler bug witness: `ResidentString.extractFunction` traps unmarked (`"unreachable"`)
-when `begin` is a live multi-limb `Nat` (`bp ≥ 2^64`). -/
-theorem extract_multilimb_begin_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx allocIdx copyIdx expIdx : Nat}
-    {gf gValStr gValNat gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wb we : Word32} {s : String} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
-    (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
-    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateName) = some allocIdx)
-    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentString.copyBytesName) = some copyIdx)
-    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
-    (hAdapt : FirTalos.function sm ResidentString.extractFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
-    (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
-    (hExpF : n.funcs[expIdx]? = some gExp)
-    (hStr : StringAt b.mem ws s)
-    (hMulti : NatMultiLimbAt b.mem wb) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b
-        ([.i32 (UInt32.ofNat we.value), .i32 (UInt32.ofNat wb.value),
-          .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  let emptyProg : Wasm.Program :=
-    [.const 0, .call allocIdx] ++ retypeRawObjectResultProgram 3 4 5
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 2, .call valNatIdx,
-      .localGet 0, .call lenIdx, .localSet 6,
-      .localGet 1, .call lowIdx, .localSet 12,
-      .localGet 1, .call highIdx, .localSet 8,
-      .localGet 8, .iff 0 0 emptyProg [],
-      .localGet 2, .call lowIdx, .localSet 13,
-      .localGet 2, .call highIdx, .localSet 8,
-      .localGet 8, .const 0, .eq, .iff 0 0
-        [.localGet 12, .localGet 13, .ltU, .const 0, .eq, .iff 0 0 emptyProg []] [],
-      .localGet 12, .localGet 6, .ltU, .const 0, .eq, .iff 0 0 emptyProg [],
-      .localGet 0, .localGet 6, .localGet 12, .call bndIdx, .const 0, .eq, .iff 0 0 emptyProg [],
-      .localGet 8, .iff 0 0
-        [.localGet 6, .localSet 9]
-        [.localGet 6, .localGet 13, .ltU, .iff 0 0
-          [.localGet 6, .localSet 9]
-          [.localGet 0, .localGet 6, .localGet 13, .call bndIdx, .iff 0 0
-            [.localGet 13, .localSet 9]
-            [.localGet 6, .localSet 9]]],
-      .localGet 9, .localGet 12, .sub, .localSet 10,
-      .localGet 10, .call allocIdx, .localSet 11,
-      .localGet 11, .const (UInt32.ofNat headerBytes), .add,
-      .localGet 0, .const (UInt32.ofNat headerBytes), .localGet 12, .add, .add,
-      .localGet 10, .call copyIdx,
-      .localGet 11] ++ retypeRawObjectResultProgram 3 4 5 ++
-      FirTalos.functionTerminal sm ResidentString.extractFunction :=
-    adapted_body_of_map [
-      (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
-      (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.isBoundaryName, bndIdx),
-      (ResidentString.allocateName, allocIdx),
-      (ResidentString.copyBytesName, copyIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hAllocCall, hCopyCall]) rfl
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 3 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.extractFunction]
-  have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
-    rw [hSig.2.1]; rfl
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat we.value),
-      .i32 (UInt32.ofNat wb.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wb.value),
-          .i32 (UInt32.ofNat we.value)],
-        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
-        values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 3 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStr) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 3 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  exact wp_call_trap (validateNatural_multilimb_traps hClosed hValNatA hValNatF hMulti) rfl
-
-/-- Genuine compiler bug witness: `ResidentString.extractFunction` traps unmarked (`"unreachable"`)
-when `begin` is valid 64-bit (`Nat64At`) and `end` is a live multi-limb `Nat` (`ep ≥ 2^64`). -/
-theorem extract_multilimb_end_traps {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    {idx valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx allocIdx copyIdx expIdx : Nat}
-    {gf gValStr gValNat gExp : Wasm.Function}
-    {b : Wasm.Store Unit} {ws wb we : Word32} {s : String} {bp : Nat} {tail : List Wasm.Value}
-    (hClosed : n.imports = [])
-    (hValStrCall : FirTalos.callIndex? sm (.declaration ResidentString.validateName) = some valStrIdx)
-    (hValNatCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx)
-    (hLowCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalLowName) = some lowIdx)
-    (hHighCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.naturalHighName) = some highIdx)
-    (hLenCall : FirTalos.callIndex? sm (.declaration ResidentString.byteLengthName) = some lenIdx)
-    (hBndCall : FirTalos.callIndex? sm (.declaration ResidentString.isBoundaryName) = some bndIdx)
-    (hAllocCall : FirTalos.callIndex? sm (.declaration ResidentString.allocateName) = some allocIdx)
-    (hCopyCall : FirTalos.callIndex? sm (.declaration ResidentString.copyBytesName) = some copyIdx)
-    (hExpCall : FirTalos.callIndex? sm (.declaration ResidentString.expectedAllocationName) = some expIdx)
-    (hAdapt : FirTalos.function sm ResidentString.extractFunction = .ok gf)
-    (hFound : n.funcs[idx]? = some gf)
-    (hValStrA : FirTalos.function sm ResidentString.validateFunction = .ok gValStr)
-    (hValStrF : n.funcs[valStrIdx]? = some gValStr)
-    (hValNatA : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok gValNat)
-    (hValNatF : n.funcs[valNatIdx]? = some gValNat)
-    (hExpA : FirTalos.function sm ResidentString.expectedAllocationFunction = .ok gExp)
-    (hExpF : n.funcs[expIdx]? = some gExp)
-    (hStr : StringAt b.mem ws s)
-    (hBegin : Nat64At b.mem wb bp)
-    (hMulti : NatMultiLimbAt b.mem we) :
-    ∃ N, ∀ fuel ≥ N,
-      Wasm.run fuel n idx b
-        ([.i32 (UInt32.ofNat we.value), .i32 (UInt32.ofNat wb.value),
-          .i32 (UInt32.ofNat ws.value)] ++ tail) {} =
-        .Trap b "unreachable" := by
-  let emptyProg : Wasm.Program :=
-    [.const 0, .call allocIdx] ++ retypeRawObjectResultProgram 3 4 5
-  have hBody : gf.body = [
-      .localGet 0, .call valStrIdx,
-      .localGet 1, .call valNatIdx,
-      .localGet 2, .call valNatIdx,
-      .localGet 0, .call lenIdx, .localSet 6,
-      .localGet 1, .call lowIdx, .localSet 12,
-      .localGet 1, .call highIdx, .localSet 8,
-      .localGet 8, .iff 0 0 emptyProg [],
-      .localGet 2, .call lowIdx, .localSet 13,
-      .localGet 2, .call highIdx, .localSet 8,
-      .localGet 8, .const 0, .eq, .iff 0 0
-        [.localGet 12, .localGet 13, .ltU, .const 0, .eq, .iff 0 0 emptyProg []] [],
-      .localGet 12, .localGet 6, .ltU, .const 0, .eq, .iff 0 0 emptyProg [],
-      .localGet 0, .localGet 6, .localGet 12, .call bndIdx, .const 0, .eq, .iff 0 0 emptyProg [],
-      .localGet 8, .iff 0 0
-        [.localGet 6, .localSet 9]
-        [.localGet 6, .localGet 13, .ltU, .iff 0 0
-          [.localGet 6, .localSet 9]
-          [.localGet 0, .localGet 6, .localGet 13, .call bndIdx, .iff 0 0
-            [.localGet 13, .localSet 9]
-            [.localGet 6, .localSet 9]]],
-      .localGet 9, .localGet 12, .sub, .localSet 10,
-      .localGet 10, .call allocIdx, .localSet 11,
-      .localGet 11, .const (UInt32.ofNat headerBytes), .add,
-      .localGet 0, .const (UInt32.ofNat headerBytes), .localGet 12, .add, .add,
-      .localGet 10, .call copyIdx,
-      .localGet 11] ++ retypeRawObjectResultProgram 3 4 5 ++
-      FirTalos.functionTerminal sm ResidentString.extractFunction :=
-    adapted_body_of_map [
-      (ResidentString.validateName, valStrIdx),
-      (ResidentNumeric.validateNaturalName, valNatIdx),
-      (ResidentNumeric.naturalLowName, lowIdx),
-      (ResidentNumeric.naturalHighName, highIdx),
-      (ResidentString.byteLengthName, lenIdx),
-      (ResidentString.isBoundaryName, bndIdx),
-      (ResidentString.allocateName, allocIdx),
-      (ResidentString.copyBytesName, copyIdx)] hAdapt
-      (by simp [hValStrCall, hValNatCall, hLowCall, hHighCall, hLenCall, hBndCall, hAllocCall, hCopyCall]) rfl
-  have hSig := FirTalos.Correctness.function_preserves_signature hAdapt
-  have hNP : gf.numParams = 3 := by simp [Wasm.Function.numParams, hSig.1, ResidentString.extractFunction]
-  have hLoc : gf.locals = [.i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32, .i32] := by
-    rw [hSig.2.1]; rfl
-  refine run_trap_of_wp_closed hClosed hFound ?_
-  rw [hBody]
-  have hInitEq : gf.toLocals (([Wasm.Value.i32 (UInt32.ofNat we.value),
-      .i32 (UInt32.ofNat wb.value), .i32 (UInt32.ofNat ws.value)] ++ tail).take gf.numParams).reverse =
-      { params := [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wb.value),
-          .i32 (UInt32.ofNat we.value)],
-        locals := [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0],
-        values := [] } := by
-    simp [Wasm.Function.toLocals, hNP, hLoc, Wasm.ValueType.zero]
-  rw [hInitEq]
-  simp only [List.cons_append, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 0 < 3 by decide, ↓reduceIte, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (stringValidate_runs hClosed hExpCall hValStrA hValStrF hExpA hExpF hStr) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 1 < 3 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  refine Wasm.wp_call_tw (validateNatural_runs hClosed hValNatA hValNatF hBegin) ?_
-  rintro st' _ ⟨hSt', rfl⟩; subst st'
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    show 2 < 3 by decide, ↓reduceIte, List.getElem?_cons_succ, List.getElem?_cons_zero]
-  exact wp_call_trap (validateNatural_multilimb_traps hClosed hValNatA hValNatF hMulti) rfl
 
 /-- OOM trap propagation through `ResidentString.rawExtractFunction`. -/
 theorem rawExtract_trap_of_extract {sm : Fir.Wasm.Module} {n : Wasm.Module}
@@ -3584,17 +3250,35 @@ theorem posRawRead_cursorGrow (mod : Spec.Module) :
       (hostedServices.externals (scalarExternalTarget mod)) :=
   hostedScalar_cursorGrow (mod := mod) posRawRead_noLeaf
 
-/-- Argument guard restricting `String.Pos.Raw.{get, isValid}` position arguments to
-tagged immediate `Nat` words (`w.value % 2 == 1`, i.e., `p ≤ maxImmediatePayload`).
-(As proved in `rawGet_multilimb_traps` / `rawIsValid_multilimb_traps` and filed in
-`bugs/FIR-BUG-wasm-none-string-pos-raw-multilimb-trap.md`, multi-limb `Nat` positions
-`p ≥ 2^64` trap unmarked in the emitted Wasm.) -/
-def posRawImmediateGuard : ArgumentGuard := fun n args =>
-  if n == ``String.Pos.Raw.get || n == ``String.Pos.Raw.isValid then
-    match args[1]? with
-    | some (ConcreteValue.word32 w) => w.value % 2 == 1
-    | _ => false
-  else true
+/-- Every well-formed live source call whose heap satisfies `MemRel true tables` also has
+canonical heap-`Natural` representations (`CanonicalNaturalHeap`), enabling
+`canonicalNatLiveTarget` for ALL canonical `Nat` positions including multi-limb `p ≥ 2^64`. -/
+def CanonicalNatRequests (m : Spec.Module) (tables : ClosureTables) : Prop :=
+  ∀ (q : Spec.Request .bits32) (h : Spec.Heap .bits32) (s : MemoryState) (am : AddrMap)
+    (args : Array ConcreteValue),
+    q.wellFormed m → LiveArgs h q.args →
+    MemRel true tables h s am → TraceRel (SpecValueRel am) args q.args →
+    CanonicalNaturalHeap h s am
+
+theorem canonicalNatLive_oracleRel {m : Spec.Module} {tables : ClosureTables}
+    {tgt : TargetOracle} {src : Spec.ExternalOracle .bits32}
+    (hCanon : CanonicalNatRequests m tables)
+    (rel : OracleRel m (MemRel true tables) src tgt) :
+    OracleRel m (MemRel true tables) src (canonicalNatLiveTarget m tables tgt) := by
+  intro q h s am args w wf typed live mem vals
+  have ok : CanonicalNatLiveCall m tables q.name args s :=
+    ⟨q, h, am, rfl, wf, live, mem, hCanon q h s am args wf live mem vals, vals⟩
+  simpa only [canonicalNatLiveTarget, ok, ↓reduceIte] using rel q h s am args w wf typed live mem vals
+
+theorem canonicalNatLive_frugal {m : Spec.Module} {tables : ClosureTables}
+    {tgt : TargetOracle} {src : Spec.ExternalOracle .bits32}
+    (hCanon : CanonicalNatRequests m tables)
+    (cost : Frugal m (MemRel true tables) src tgt) :
+    Frugal m (MemRel true tables) src (canonicalNatLiveTarget m tables tgt) := by
+  intro q h s am args w wf typed live mem vals
+  have ok : CanonicalNatLiveCall m tables q.name args s :=
+    ⟨q, h, am, rfl, wf, live, mem, hCanon q h s am args wf live mem vals, vals⟩
+  simpa only [canonicalNatLiveTarget, ok, ↓reduceIte] using cost q h s am args w wf typed live mem vals
 
 /-- A helper with no local variables is preserved identically by `HelperStays.Same`. -/
 private theorem eq_of_same_no_locals {f k : Fir.Wasm.Function}
@@ -4062,19 +3746,19 @@ private theorem checkInstructions_decodeChar {linked : Fir.Wasm.Module}
             (checkInstructions_append
               (checkInstructions_append hPre1 hPre2) hPre3) hPre4) hPre5) hPre6) hPre7) hDispatch
 
-/-- Extract all callees of `rawGetFunction` from `Kept linked.functions stringPosRawReadGroup`
-when every callee survives in `linked.functions` (as guaranteed by reachability from `rawGetFunction`). -/
+/-- Extract all callees of `rawGetFunction` and `rawIsValidFunction` (including `BigPosCallees`
+for arbitrary-precision `Nat` position validation/decoding) from
+`Kept linked.functions stringPosRawReadGroup` when every callee survives in `linked.functions`. -/
 private theorem decode_rawGet_callees {linked : Fir.Wasm.Module} {bytes : ByteArray}
     {rows : List Wasm.Function} {decoded : Wasm.Module}
     (d : Decoded linked bytes rows decoded)
     (hKept : Kept linked.functions stringPosRawReadGroup)
     (hPresent : ∀ f ∈ stringPosRawReadGroup, ∃ k ∈ linked.functions, k.name = f.name) :
-    ∃ valStrIdx valNatIdx lowIdx highIdx lenIdx bndIdx decIdx expIdx widthIdx
-      gValStr gValNat gLow gHigh gLen gBnd gDec gExp gWidth,
+    ∃ (_ : BigPosCallees linked (translated linked rows)),
+      ∃ valStrIdx valNatIdx lenIdx bndIdx decIdx expIdx widthIdx
+      gValStr gValNat gLen gBnd gDec gExp gWidth,
       FirTalos.callIndex? linked (.declaration ResidentString.validateName) = some valStrIdx ∧
       FirTalos.callIndex? linked (.declaration ResidentNumeric.validateNaturalName) = some valNatIdx ∧
-      FirTalos.callIndex? linked (.declaration ResidentNumeric.naturalLowName) = some lowIdx ∧
-      FirTalos.callIndex? linked (.declaration ResidentNumeric.naturalHighName) = some highIdx ∧
       FirTalos.callIndex? linked (.declaration ResidentString.byteLengthName) = some lenIdx ∧
       FirTalos.callIndex? linked (.declaration ResidentString.isBoundaryName) = some bndIdx ∧
       FirTalos.callIndex? linked (.declaration (ResidentString.externalName `String.decodeChar)) = some decIdx ∧
@@ -4084,10 +3768,6 @@ private theorem decode_rawGet_callees {linked : Fir.Wasm.Module} {bytes : ByteAr
       (translated linked rows).funcs[valStrIdx]? = some gValStr ∧
       FirTalos.function linked ResidentNumeric.validateNaturalFunction = .ok gValNat ∧
       (translated linked rows).funcs[valNatIdx]? = some gValNat ∧
-      FirTalos.function linked ResidentNumeric.naturalLowFunction = .ok gLow ∧
-      (translated linked rows).funcs[lowIdx]? = some gLow ∧
-      FirTalos.function linked ResidentNumeric.naturalHighFunction = .ok gHigh ∧
-      (translated linked rows).funcs[highIdx]? = some gHigh ∧
       FirTalos.function linked ResidentString.byteLengthFunction = .ok gLen ∧
       (translated linked rows).funcs[lenIdx]? = some gLen ∧
       FirTalos.function linked ResidentString.isBoundaryFunction = .ok gBnd ∧
@@ -4132,44 +3812,137 @@ private theorem decode_rawGet_callees {linked : Fir.Wasm.Module} {bytes : ByteAr
     (sigOf ResidentString.utf8WidthFunction (by simp [stringPosRawReadGroup]))
   obtain ⟨decIdx, gDec, h7, h7a, h7f⟩ := decoded_helper_of_kept (f := ResidentString.decodeCharFunction) d
     (getM _ (by simp [stringPosRawReadGroup])) (.inr (.inr hDecChk))
-  exact ⟨valStrIdx, valNatIdx, lowIdx, highIdx, lenIdx, bndIdx, decIdx, expIdx, widthIdx,
-    gValStr, gValNat, gLow, gHigh, gLen, gBnd, gDec, gExp, gWidth,
-    h1, h2, h3, h4, h5, h6, h7, h8, h9,
-    h1a, h1f, h2a, h2f, h3a, h3f, h4a, h4f, h5a, h5f, h6a, h6f, h7a, h7f, h8a, h8f, h9a, h9f⟩
+  obtain ⟨bigCountIdx, gBigCount, hBC, hBCa, hBCf⟩ :=
+    decoded_helper_of_kept (f := ResidentBigNumeric.naturalCountFunction) d
+      (getM _ (by simp [stringPosRawReadGroup])) (.inr (.inl rfl))
+  obtain ⟨kBVC, hkBVCMem, hBVCSame⟩ :=
+    getM ResidentBigNumeric.validateCommonFunction (by simp [stringPosRawReadGroup])
+  obtain ⟨bvcIdx, gBVC, hBVCCall, _, hBVCAdapt, hBVCAt⟩ := decoded_func_of_mem d hkBVCMem
+  rw [hBVCSame.name] at hBVCCall
+  obtain ⟨kBVN, hkBVNMem, hBVNSame⟩ :=
+    getM ResidentBigNumeric.validateNaturalFunction (by simp [stringPosRawReadGroup])
+  obtain ⟨bvnIdx, gBVN, hBVNCall, _, hBVNAdapt, hBVNAt⟩ := decoded_func_of_mem d hkBVNMem
+  rw [hBVNSame.name] at hBVNCall
+  obtain ⟨kBLo, hkBLoMem, hBLoSame⟩ :=
+    getM ResidentBigNumeric.naturalLowFunction (by simp [stringPosRawReadGroup])
+  obtain ⟨bLoIdx, gBLo, hBLoCall, _, hBLoAdapt, hBLoAt⟩ := decoded_func_of_mem d hkBLoMem
+  rw [hBLoSame.name] at hBLoCall
+  obtain ⟨kBHi, hkBHiMem, hBHiSame⟩ :=
+    getM ResidentBigNumeric.naturalHighFunction (by simp [stringPosRawReadGroup])
+  obtain ⟨bHiIdx, gBHi, hBHiCall, _, hBHiAdapt, hBHiAt⟩ := decoded_func_of_mem d hkBHiMem
+  rw [hBHiSame.name] at hBHiCall
+  let pos : BigPosCallees linked (translated linked rows) := {
+    bigValCommonIdx := bvcIdx
+    bigValNatIdx := bvnIdx
+    bigCountIdx := bigCountIdx
+    bigLowIdx := bLoIdx
+    bigHighIdx := bHiIdx
+    numLowIdx := lowIdx
+    numHighIdx := highIdx
+    bigValCommonActual := kBVC
+    bigValNatActual := kBVN
+    bigLowActual := kBLo
+    bigHighActual := kBHi
+    bigValCommonFn := gBVC
+    bigValNatFn := gBVN
+    bigCountFn := gBigCount
+    bigLowFn := gBLo
+    bigHighFn := gBHi
+    numLowFn := gLow
+    numHighFn := gHigh
+    bigValCommonCall := hBVCCall
+    bigValNatCall := hBVNCall
+    bigCountCall := hBC
+    bigLowCall := hBLoCall
+    bigHighCall := hBHiCall
+    numLowCall := h3
+    numHighCall := h4
+    bigValCommonSame := hBVCSame
+    bigValNatSame := hBVNSame
+    bigLowSame := hBLoSame
+    bigHighSame := hBHiSame
+    bigValCommonAdapt := hBVCAdapt
+    bigValNatAdapt := hBVNAdapt
+    bigCountAdapt := hBCa
+    bigLowAdapt := hBLoAdapt
+    bigHighAdapt := hBHiAdapt
+    numLowAdapt := h3a
+    numHighAdapt := h4a
+    bigValCommonAt := hBVCAt
+    bigValNatAt := hBVNAt
+    bigCountAt := hBCf
+    bigLowAt := hBLoAt
+    bigHighAt := hBHiAt
+    numLowAt := h3f
+    numHighAt := h4f }
+  exact ⟨pos, valStrIdx, valNatIdx, lenIdx, bndIdx, decIdx, expIdx, widthIdx,
+    gValStr, gValNat, gLen, gBnd, gDec, gExp, gWidth,
+    h1, h2, h5, h6, h7, h8, h9,
+    h1a, h1f, h2a, h2f, h5a, h5f, h6a, h6f, h7a, h7f, h8a, h8f, h9a, h9f⟩
 
-/-- Helper: decode two `.object` physical Wasm arguments into `Word32`s. -/
-private theorem decodePhysicalLanes_two_objects {args : List Wasm.Value} {lanes : List LaneValue}
-    (hDec : decodePhysicalLanes 0 [AbiKind.object, AbiKind.object] args = .ok lanes) :
+/-- Helper: decode two i32-typed physical Wasm arguments (e.g. `[.object, .tobject]` or
+`[.object, .object]`) into `Word32`s. -/
+private theorem decodePhysicalLanes_two_i32 {k1 : AbiKind} {args : List Wasm.Value}
+    {lanes : List LaneValue}
+    (hk1 : k1.valueType = .i32)
+    (hDec : decodePhysicalLanes 0 [AbiKind.object, k1] args = .ok lanes) :
     ∃ ws wp : Word32,
       args = [.i32 (UInt32.ofNat ws.value), .i32 (UInt32.ofNat wp.value)] ∧
       lanes = [.word32 ws, .word32 wp] := by
+  have hLane0 : ∀ v, decodePhysicalLane AbiKind.object v =
+      match v with
+      | .i32 bits => .ok (.word32 (Word32.ofUInt32 bits))
+      | _ => .error (.laneMismatch 0 .i32) := by
+    intro v; cases v <;> rfl
+  have hLane1 : ∀ v, decodePhysicalLane k1 v =
+      match v with
+      | .i32 bits => .ok (.word32 (Word32.ofUInt32 bits))
+      | _ => .error (.laneMismatch 0 .i32) := by
+    intro v; unfold decodePhysicalLane; rw [hk1]; cases v <;> rfl
   rcases args with _ | ⟨v0, _ | ⟨v1, _ | _⟩⟩
   · simp [decodePhysicalLanes] at hDec
-  · cases v0 <;> simp [decodePhysicalLanes, decodePhysicalLane, AbiKind.valueType, Bind.bind, Except.bind] at hDec
-  · cases v0 with
+  · unfold decodePhysicalLanes at hDec; rw [hLane0] at hDec
+    cases v0 <;> simp [decodePhysicalLanes, Bind.bind, Except.bind] at hDec
+  · unfold decodePhysicalLanes at hDec; rw [hLane0] at hDec
+    cases v0 with
     | i32 u0 =>
+      simp only [Bind.bind, Except.bind] at hDec
+      unfold decodePhysicalLanes at hDec; rw [hLane1] at hDec
       cases v1 with
       | i32 u1 =>
-        simp only [decodePhysicalLanes, decodePhysicalLane, AbiKind.valueType, Bind.bind, Except.bind,
-          pure, Except.pure, Except.ok.injEq] at hDec
+        simp only [decodePhysicalLanes, Bind.bind, Except.bind, pure, Except.pure,
+          Except.ok.injEq] at hDec
         refine ⟨Word32.ofUInt32 u0, Word32.ofUInt32 u1, ?_, hDec.symm⟩
         simp [Word32.ofUInt32, UInt32.ofNat_toNat]
-      | _ => simp [decodePhysicalLanes, decodePhysicalLane, AbiKind.valueType, Bind.bind, Except.bind] at hDec
-    | _ => simp [decodePhysicalLanes, decodePhysicalLane, AbiKind.valueType, Bind.bind, Except.bind] at hDec
-  · cases v0 <;> cases v1 <;> simp [decodePhysicalLanes, decodePhysicalLane, AbiKind.valueType, Bind.bind, Except.bind] at hDec
+      | _ => simp [Bind.bind, Except.bind] at hDec
+    | _ => simp [Bind.bind, Except.bind] at hDec
+  · unfold decodePhysicalLanes at hDec; rw [hLane0] at hDec
+    cases v0 with
+    | i32 u0 =>
+      simp only [Bind.bind, Except.bind] at hDec
+      unfold decodePhysicalLanes at hDec; rw [hLane1] at hDec
+      cases v1 with
+      | i32 u1 => simp [decodePhysicalLanes, Bind.bind, Except.bind] at hDec
+      | _ => simp [Bind.bind, Except.bind] at hDec
+    | _ => simp [Bind.bind, Except.bind] at hDec
 
-/-- Helper: unpack `SpecValueRel` on an odd immediate `Word32` and a string heap `Word32`
-when `contents h q.args` produces `[.leaf (.string s), cPos]` with `Leaf.read cPos = some ⟨p⟩`. -/
-private theorem unpack_string_and_immediate_pos {h : Spec.Heap .bits32} {am : AddrMap}
+/-- Helper: unpack `SpecValueRel` + `CanonicalNaturalHeap` + `Mirrors` on a string heap `Word32`
+and ANY canonical `Nat` position `Word32` (immediate tagged `< 2^31`, 1-limb heap, OR arbitrary
+multi-limb heap `p ≥ 2^64`) when `contents h qArgs` produces `[.leaf (.string str), cPos]` with
+`Leaf.read cPos = some ⟨p⟩`. -/
+private theorem unpack_string_and_canonical_pos {tables : ClosureTables} {h : Spec.Heap .bits32}
+    {s t : MemoryState} {am : AddrMap} {start : Nat}
     {ws wp : Word32} {qArgs : Array (Spec.Value .bits32)} {cs : List Content}
-    {s : String} {p : Nat}
+    {str : String} {p : Nat}
+    (hView : Mirrors start s t) (hRel : HeapRel tables h s am)
+    (hFree : Blocks s.released h s am) (hCanon : CanonicalNaturalHeap h s am)
+    (hLive : LiveArgs h qArgs)
     (hVals : TraceRel (SpecValueRel am) #[.word32 ws, .word32 wp] qArgs)
-    (hOdd : wp.value % 2 = 1)
     (hContents : contents h qArgs = some cs)
-    (hCs : ∃ c2, cs = [.leaf (.string s), c2] ∧ Leaf.read (α := String.Pos.Raw) c2 = some ⟨p⟩) :
-    ∃ l c hp,
-      h[l]? = some c ∧ c.live = true ∧ c.object = .string s ∧ am l = some ws ∧
-      wp = Word32.encodeImmediate p hp := by
+    (hCs : ∃ c2, cs = [.leaf (.string str), c2] ∧ Leaf.read (α := String.Pos.Raw) c2 = some ⟨p⟩) :
+    ∃ l c,
+      h[l]? = some c ∧ c.live = true ∧ c.object = .string str ∧ am l = some ws ∧
+      NaturalRep t wp p := by
   obtain ⟨c2, rfl, hReadP⟩ := hCs
   have hSz : qArgs.size = 2 := by simpa using hVals.1.symm
   have hRel0 := hVals.2 0 (by simp) (by omega)
@@ -4197,8 +3970,7 @@ private theorem unpack_string_and_immediate_pos {h : Spec.Heap .bits32} {am : Ad
       rw [hC1] at hContents
       simp only [Option.some.injEq, List.cons.injEq, and_true] at hContents
       obtain ⟨rfl, rfl⟩ := hContents
-      -- First arg is a live heap `.string s`
-      have hArg0 : ∃ l c, h[l]? = some c ∧ c.live = true ∧ c.object = .string s ∧ am l = some ws := by
+      have hArg0 : ∃ l c, h[l]? = some c ∧ c.live = true ∧ c.object = .string str ∧ am l = some ws := by
         cases hV0 : qArgs[0]'(by omega) with
         | erased => simp [content, hV0] at hC0
         | scalar _ => simp [content, hV0] at hC0
@@ -4217,37 +3989,50 @@ private theorem unpack_string_and_immediate_pos {h : Spec.Heap .bits32} {am : Ad
               | true =>
                 simp only [Bind.bind, Option.bind, hLv, Bool.true_and] at hC0
                 split at hC0
-                · have hObj : cell.object = .string s := Content.leaf.inj (Option.some.inj hC0)
+                · have hObj : cell.object = .string str := Content.leaf.inj (Option.some.inj hC0)
                   cases hRel0 with
                   | heap _ _ hMap _ => exact ⟨l, cell, hCell, hLv, hObj, hMap⟩
                 · cases hC0
-      -- Second arg is an immediate `.tagged p hp` because `wp.value % 2 = 1`
-      have hArg1 : ∃ hp, wp = Word32.encodeImmediate p hp := by
+      have hArg1Dec : (∃ hb, qArgs[1]'(by omega) = .object (.tagged p hb)) ∨
+          (∃ l c, qArgs[1]'(by omega) = .object (.heap l) ∧ h[l]? = some c ∧ c.object = .natural p) := by
         cases hV1 : qArgs[1]'(by omega) with
-        | erased => rw [hV1] at hRel1; cases hRel1; simp [Word32.zero] at hOdd
+        | erased =>
+          rw [hV1] at hC1; simp only [content, Option.some.injEq] at hC1
+          rw [← hC1] at hReadP; simp [Leaf.read] at hReadP
         | scalar sc =>
-          rw [hV1] at hC1
-          simp only [content, Option.some.injEq] at hC1
+          rw [hV1] at hC1; simp only [content, Option.some.injEq] at hC1
           rw [← hC1] at hReadP; simp [Leaf.read] at hReadP
         | object ref =>
           cases ref with
-          | heap l =>
-            rw [hV1] at hRel1
-            cases hRel1 with
-            | heap _ _ _ hCls =>
-              have hNz : wp.value ≠ 0 := by omega
-              simp [Word32.classify, hNz, hOdd] at hCls
           | tagged n hn =>
-            rw [hV1] at hC1 hRel1
-            simp only [content, Option.some.injEq] at hC1
-            rw [← hC1] at hReadP
-            simp only [Leaf.read] at hReadP
-            cases hReadP
-            cases hRel1
-            exact ⟨hn, rfl⟩
+            rw [hV1] at hC1; simp only [content, Option.some.injEq] at hC1
+            rw [← hC1] at hReadP; simp only [Leaf.read] at hReadP; cases hReadP
+            exact .inl ⟨hn, rfl⟩
+          | heap l1 =>
+            rw [hV1] at hC1; dsimp only [content] at hC1
+            cases hCell1 : h[l1]? with
+            | none => rw [hCell1] at hC1; simp at hC1
+            | some c1 =>
+              rw [hCell1] at hC1
+              cases hLv1 : c1.live with
+              | false => simp [hLv1] at hC1
+              | true =>
+                simp only [Bind.bind, Option.bind, hLv1, Bool.true_and] at hC1
+                split at hC1
+                · have hLeaf1 := Option.some.inj hC1
+                  rw [← hLeaf1] at hReadP
+                  cases hObj1 : c1.object with
+                  | natural n1 =>
+                    rw [hObj1] at hReadP; simp only [Leaf.read] at hReadP; cases hReadP
+                    exact .inr ⟨l1, c1, rfl, hCell1, hObj1⟩
+                  | _ => rw [hObj1] at hReadP; simp [Leaf.read] at hReadP
+                · cases hC1
+      have hLive1 : LiveValue h (qArgs[1]'(by omega)) :=
+        LiveArgs.value hLive (Array.getElem_mem _)
+      have hRep : NaturalRep t wp p :=
+        naturalRep_of_specValueRel hView hRel hFree hCanon hRel1 hLive1 hArg1Dec
       obtain ⟨l, c, hCell, hLv, hObj, hMap⟩ := hArg0
-      obtain ⟨hp, hWp⟩ := hArg1
-      exact ⟨l, c, hp, hCell, hLv, hObj, hMap, hWp⟩
+      exact ⟨l, c, hCell, hLv, hObj, hMap, hRep⟩
 
 private theorem decodePhysicalLanes_error_not_runtime :
     ∀ {idx : Nat} {ks : List AbiKind} {vs : List Wasm.Value} {err : HostFailure},
@@ -4278,7 +4063,7 @@ private theorem decodePhysicalLanes_error_not_runtime :
           exact decodePhysicalLanes_error_not_runtime h2
 
 /-- Neither `String.Pos.Raw.get` nor `String.Pos.Raw.isValid` can ever produce a `HostedExhausted` trap
-under `liveTarget mod tables (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))`. -/
+under `canonicalNatLiveTarget mod tables (scalarExternalTarget mod)`. -/
 private theorem posRawRead_no_exhausted_trap {mod : Spec.Module} {tables : ClosureTables}
     {op : ExternalOperation} {resultKind : AbiKind}
     {a a' : Store Host} {args : List Wasm.Value} {msg : String}
@@ -4286,7 +4071,7 @@ private theorem posRawRead_no_exhausted_trap {mod : Spec.Module} {tables : Closu
     (hMem : posRawReadExt op.name)
     (hOrd : op.isPanicCore = false)
     (hPin : a.host.externals = hostedServices.externals
-      (liveTarget mod tables (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))))
+      (canonicalNatLiveTarget mod tables (scalarExternalTarget mod)))
     (hTrap : (externalFn op resultKind).invoke a args = .Trap a' msg) :
     ¬ HostedExhausted a' := by
   intro hExh
@@ -4324,49 +4109,44 @@ private theorem posRawRead_no_exhausted_trap {mod : Spec.Module} {tables : Closu
         rw [hCall] at hInv; simp only [Bind.bind, Except.bind, Except.error.injEq] at hInv; subst callErr
         rw [hPin] at hCall
         simp only [hostedServices, concreteExternalRequest, hOrd, Bool.false_eq_true, ↓reduceIte,
-          ExternalOracleReply, liveTarget] at hCall
-        by_cases hLiveCall : LiveCall mod tables op.name
+          ExternalOracleReply, canonicalNatLiveTarget] at hCall
+        by_cases hLiveCall : CanonicalNatLiveCall mod tables op.name
             (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap
         · simp only [hLiveCall, ↓reduceIte] at hCall
-          obtain ⟨q, h, am, hName, hWf, hLive, hMemRel, hVals⟩ := hLiveCall
-          simp only [guardedTarget] at hCall
-          by_cases hGuard : posRawImmediateGuard op.name
-              (lanes.toArray.map ConcreteValue.ofLaneValue) = true
-          · simp only [hGuard, ↓reduceIte] at hCall
-            have hLeafEq : scalarExternalTarget mod op.name
-                (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap a.host.runtime.world =
-                leafHost mod scalarTable q.name
-                  (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap a.host.runtime.world := by
-              rw [hName]
-              have hP := privateScalarImports_request_private hPriv hWf
-              have hIO : (mod.metaOf q.name).publicIO = false := by
-                obtain ⟨_, _, _, _, _, _, hPub, _, _⟩ := hWf; rw [hPub, hP]
-              simp [scalarExternalTarget, withPublicHost, hIO]
-            rw [hLeafEq] at hCall
-            rcases leafHost_agrees mod scalarTable a.host.runtime.world hWf hLive hMemRel.1 hVals with
-              ⟨r, _, hRef⟩ | ⟨c, _, hOk, hAns⟩
-            · rw [hRef] at hCall; simp only [Except.error.injEq] at hCall; subst err
-              rcases hExh with ⟨_, hF⟩ | ⟨_, hF⟩ <;> simp [ConcreteError.toTrap] at hF
-            · rw [hAns] at hCall
-              obtain ⟨_, _, ⟨cArgs, tableVal, _, hTab, _, _, _, hHeapEq, _, _⟩⟩ := leafMeaning_ok hOk
-              have hNotLeaf : ∀ o, c ≠ .leaf o := by
-                intro o hc; subst c
-                have hSz := congrArg Array.size hHeapEq
-                cases tableVal with
-                | erased | scalar _ | tagged _ _ => simp [build, Spec.alloc] at hSz
-                | leaf lo => exact posRawRead_noLeaf op.name hMem cArgs (.leaf lo) (hName ▸ hTab) lo rfl
-              cases c with
-              | erased | scalar _ | tagged _ _ => simp [answer] at hCall
-              | leaf o => exact (hNotLeaf o rfl).elim
-          · rw [ite_eq_right hGuard] at hCall
-            simp only [Except.error.injEq] at hCall; subst err
+          obtain ⟨q, h, am, hName, hWf, hLive, hMemRel, _, hVals⟩ := hLiveCall
+          have hLeafEq : scalarExternalTarget mod op.name
+              (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap a.host.runtime.world =
+              leafHost mod scalarTable q.name
+                (lanes.toArray.map ConcreteValue.ofLaneValue) a.host.runtime.heap a.host.runtime.world := by
+            rw [hName]
+            have hP := privateScalarImports_request_private hPriv hWf
+            have hIO : (mod.metaOf q.name).publicIO = false := by
+              obtain ⟨_, _, _, _, _, _, hPub, _, _⟩ := hWf; rw [hPub, hP]
+            simp [scalarExternalTarget, withPublicHost, hIO]
+          rw [hLeafEq] at hCall
+          rcases leafHost_agrees mod scalarTable a.host.runtime.world hWf hLive hMemRel.1 hVals with
+            ⟨r, _, hRef⟩ | ⟨c, _, hOk, hAns⟩
+          · rw [hRef] at hCall; simp only [Except.error.injEq] at hCall; subst err
             rcases hExh with ⟨_, hF⟩ | ⟨_, hF⟩ <;> simp [ConcreteError.toTrap] at hF
+          · rw [hAns] at hCall
+            obtain ⟨_, _, ⟨cArgs, tableVal, _, hTab, _, _, _, hHeapEq, _, _⟩⟩ := leafMeaning_ok hOk
+            have hNotLeaf : ∀ o, c ≠ .leaf o := by
+              intro o hc; subst c
+              have hSz := congrArg Array.size hHeapEq
+              cases tableVal with
+              | erased | scalar _ | tagged _ _ => simp [build, Spec.alloc] at hSz
+              | leaf lo => exact posRawRead_noLeaf op.name hMem cArgs (.leaf lo) (hName ▸ hTab) lo rfl
+            cases c with
+            | erased | scalar _ | tagged _ _ => simp [answer] at hCall
+            | leaf o => exact (hNotLeaf o rfl).elim
         · rw [ite_eq_right hLiveCall] at hCall
           simp only [Except.error.injEq] at hCall; subst err
           rcases hExh with ⟨_, hF⟩ | ⟨_, hF⟩ <;> simp [ConcreteError.toTrap] at hF
 
-/-- End-to-end `ScalarHelperOperation` for `String.Pos.Raw.get` against
-`liveTarget mod tables (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))`! -/
+/-- End-to-end all-`Nat` `ScalarHelperOperation` for `String.Pos.Raw.get` against
+`canonicalNatLiveTarget mod tables (scalarExternalTarget mod)` (covering immediate, 1-limb,
+and arbitrary multi-limb `Nat` positions `p ≥ 2^64`). Plugs directly into the joint
+`ExternalOperations` table. -/
 theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
     {hosted : HostedArtifact} {l : Nat}
     (hPriv : PrivateScalarImports mod)
@@ -4374,18 +4154,18 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
     (hPresent : ∀ f ∈ stringPosRawReadGroup, ∃ k ∈ art.linked.functions, k.name = f.name)
     (hSigImp : ∀ srcImp, hosted.symbolic.imports[l]? = some srcImp →
       srcImp.key = .external ``String.Pos.Raw.get →
-      srcImp.signature.params = #[.object, .object] ∧
+      (∃ k1, srcImp.signature.params = #[.object, k1] ∧ k1.valueType = .i32) ∧
       srcImp.signature.results = #[.uint32] ∧
       (∀ t, srcImp.externalTypes? = some t → t.isPanicCore = false)) :
     ScalarHelperOperation art hosted
-      (liveTarget mod (ClosureTables.ofModule hosted.symbolic)
-        (guardedTarget posRawImmediateGuard (scalarExternalTarget mod)))
+      (canonicalNatLiveTarget mod (ClosureTables.ofModule hosted.symbolic)
+        (scalarExternalTarget mod))
       ``String.Pos.Raw.get l ResidentString.rawGetFunction := by
   intro rows decoded hosts d hSame hRes imp srcImp hOrig hAdaptImp hKey i actual adapted
     hSameFn hAdaptActual hFuncAt g hHeapStart R ends store V view full z
   obtain ⟨types, resOpt, host, hMeta, hResRow, _, hHostAt, hHostFn⟩ :=
     FirTalos.Concrete.resolveHostsIn_external_at hRes hOrig hKey
-  obtain ⟨hParams, hResults, hNotPanic⟩ := hSigImp srcImp hOrig hKey
+  obtain ⟨⟨k1, hParams, hk1⟩, hResults, hNotPanic⟩ := hSigImp srcImp hOrig hKey
   have hResSome : resOpt = some .uint32 := by
     have hEq := hResRow.symm.trans hResults
     cases resOpt with
@@ -4406,10 +4186,10 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
     rfl
   have hClosed : (translated art.linked rows).imports = [] := by
     simp [translated, d.closed]
-  obtain ⟨valStrIdx, valNatIdx, lowIdx, highIdx, lenIdx, bndIdx, decIdx, expIdx, widthIdx,
-    gValStr, gValNat, gLow, gHigh, gLen, gBnd, gDec, gExp, gWidth,
-    hC1, hC2, hC3, hC4, hC5, hC6, hC7, hC8, hC9,
-    hA1, hF1, hA2, hF2, hA3, hF3, hA4, hF4, hA5, hF5, hA6, hF6, hA7, hF7, hA8, hF8, hA9, hF9⟩ :=
+  obtain ⟨pos, valStrIdx, valNatIdx, lenIdx, bndIdx, decIdx, expIdx, widthIdx,
+    gValStr, gValNat, gLen, gBnd, gDec, gExp, gWidth,
+    hC1, hC2, hC5, hC6, hC7, hC8, hC9,
+    hA1, hF1, hA2, hF2, hA5, hF5, hA6, hF6, hA7, hF7, hA8, hF8, hA9, hF9⟩ :=
     decode_rawGet_callees d hKept hPresent
   have hRawGetAdapt : FirTalos.function art.linked ResidentString.rawGetFunction = .ok adapted := by
     have hTermOfRet : ∀ (f : Fir.Wasm.Function), f.body.getLast? = some .ret →
@@ -4446,12 +4226,13 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
     | error _ => rw [hDec] at hInv; simp [trap] at hInv
     | ok lanes =>
       rw [hDec] at hInv; dsimp only at hInv
-      have hDecObj : decodePhysicalLanes 0 [AbiKind.object, AbiKind.object] args = .ok lanes := by
+      have hDecObj : decodePhysicalLanes 0 [AbiKind.object, k1] args = .ok lanes := by
         simpa [op, hParams] using hDec
-      obtain ⟨ws, wp, hArgsEq, hLanesEq⟩ := decodePhysicalLanes_two_objects hDecObj
-      have hLiveCall := live_of_return (m := mod) (tables := ClosureTables.ofModule hosted.symbolic)
+      obtain ⟨ws, wp, hArgsEq, hLanesEq⟩ := decodePhysicalLanes_two_i32 hk1 hDecObj
+      have hLiveCall := canonicalNatLive_of_return (m := mod)
+        (tables := ClosureTables.ofModule hosted.symbolic)
         (store.pinned rel) hOrd hDec hInvCopy
-      obtain ⟨q, h, am, hNameEq, hWf, hLive, hMemRel, hVals⟩ := hLiveCall
+      obtain ⟨q, h, am, hNameEq, hWf, hLive, hMemRel, hCanonNat, hVals⟩ := hLiveCall
       cases hCallInv : a.host.externals.invoke (concreteExternalRequest op .uint32 lanes.toArray)
           a.host.runtime with
       | error _ => rw [hCallInv] at hInv; simp [trap] at hInv
@@ -4470,22 +4251,11 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
             rw [hCall] at hCallInv
             simp only [Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hCallInv
             obtain ⟨rfl, rfl⟩ := hCallInv
-            have hCallGuard := call_of_live (m := mod) (tables := ClosureTables.ofModule hosted.symbolic)
+            have hCallBase := call_of_canonicalNatLive (m := mod)
+              (tables := ClosureTables.ofModule hosted.symbolic)
               (by rwa [store.pinned rel] at hCall)
-            have hGuardPass : posRawImmediateGuard op.name (lanes.toArray.map ConcreteValue.ofLaneValue) = true := by
-              have hOpOrd : op.isPanicCore = false := hOrd
-              cases hG : posRawImmediateGuard op.name (lanes.toArray.map ConcreteValue.ofLaneValue) with
-              | true => rfl
-              | false =>
-                simp only [hostedServices, concreteExternalRequest, hOpOrd, Bool.false_eq_true,
-                  ↓reduceIte, ExternalOracleReply, guardedTarget, hG] at hCallGuard
-                cases hCallGuard
             have hArrEq : lanes.toArray.map ConcreteValue.ofLaneValue = #[.word32 ws, .word32 wp] := by
               rw [hLanesEq]; simp [ConcreteValue.ofLaneValue]
-            have hOdd : wp.value % 2 = 1 := by
-              rw [hArrEq] at hGuardPass
-              simpa [op, posRawImmediateGuard] using hGuardPass
-            have hCallBase := call_of_guarded hCallGuard
             simp only [hostedServices, concreteExternalRequest, op, hOrd, Bool.false_eq_true, ↓reduceIte,
               ExternalOracleReply] at hCallBase
             have hTargetEq : scalarExternalTarget mod ``String.Pos.Raw.get
@@ -4547,18 +4317,18 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
               simp only [answer, lane, Except.ok.injEq] at hCallBase
               subst resp
               rw [hArrEq] at hVals
-              obtain ⟨loc, cell, hp, hCell, hLv, hObjStr, hMap, hWpEq⟩ :=
-                unpack_string_and_immediate_pos hVals hOdd hContents ⟨c2, hCArgsEq, hReadP⟩
               obtain ⟨t, hResMem, hMir⟩ := store.mirror rel
+              obtain ⟨loc, cell, hCell, hLv, hObjStr, hMap, hRep⟩ :=
+                unpack_string_and_canonical_pos hMir hMemRel.1 hMemRel.2.blocks hCanonNat hLive
+                  hVals hContents ⟨c2, hCArgsEq, hReadP⟩
               have hStrAt : StringAt b.mem ws s :=
                 stringAt_of_heapRel (linkedReportFinish_ge_heapBase art.linked)
                   hResMem hMir hMemRel.2 hMemRel.1 hCell hLv hObjStr hMap
-              have hNatAt : Nat64At b.mem wp p := hWpEq ▸ nat64At_of_immediate b.mem hp
-              have hRun := rawGet_runs (tail := tail) hClosed
-                hC1 hC2 hC3 hC4 hC5 hC6 hC7
-                hRawGetAdapt hFuncAt hA1 hF1 hA2 hF2 hA3 hF3 hA4 hF4 hA5 hF5 hA6 hF6 hA7 hF7
+              have hRun := rawGet_runs (tail := tail) pos hClosed
+                hC1 hC2 hC5 hC6 hC7
+                hRawGetAdapt hFuncAt hA1 hF1 hA2 hF2 hA5 hF5 hA6 hF6 hA7 hF7
                 ⟨expIdx, gExp, hC8, hA8, hF8⟩ ⟨widthIdx, gWidth, hC9, hA9, hF9⟩
-                hStrAt hNatAt
+                hResMem hStrAt hRep
               have hArgsRev : args.reverse ++ tail =
                   [.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail := by
                 rw [hArgsEq]; rfl
@@ -4569,7 +4339,7 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
               refine ⟨_, b', hRunEq, ?_, ?_⟩
               · simp [hImpResultsLen, ConcreteValue.toLaneValue, physicalOfLane, Word32.ofUInt32]
               · refine store.response rel rfl rfl ?_
-                refine live_observe_none (guarded_observe_none posRawImmediateGuard ?_)
+                refine canonicalNatLive_observe_none ?_
                 have hObs : hostedServices.observe (scalarExternalTarget mod)
                     ((concreteExternalRequest op .uint32 lanes.toArray).event
                       a.host.runtime.heap a.host.runtime.world
@@ -4585,8 +4355,10 @@ theorem scalarHelperOperation_rawGet {mod : Spec.Module} {art : BinaryArtifact}
     exact (posRawRead_no_exhausted_trap hPriv (.inl rfl) hOrd (store.pinned rel) hTrap
       (store.exhausted a' hEnds)).elim
 
-/-- End-to-end `ScalarHelperOperation` for `String.Pos.Raw.isValid` against
-`liveTarget mod tables (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))`! -/
+/-- End-to-end all-`Nat` `ScalarHelperOperation` for `String.Pos.Raw.isValid` against
+`canonicalNatLiveTarget mod tables (scalarExternalTarget mod)` (covering immediate, 1-limb,
+and arbitrary multi-limb `Nat` positions `p ≥ 2^64`). Plugs directly into the joint
+`ExternalOperations` table. -/
 theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifact}
     {hosted : HostedArtifact} {l : Nat}
     (hPriv : PrivateScalarImports mod)
@@ -4594,18 +4366,18 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
     (hPresent : ∀ f ∈ stringPosRawReadGroup, ∃ k ∈ art.linked.functions, k.name = f.name)
     (hSigImp : ∀ srcImp, hosted.symbolic.imports[l]? = some srcImp →
       srcImp.key = .external ``String.Pos.Raw.isValid →
-      srcImp.signature.params = #[.object, .object] ∧
+      (∃ k1, srcImp.signature.params = #[.object, k1] ∧ k1.valueType = .i32) ∧
       srcImp.signature.results = #[.uint8] ∧
       (∀ t, srcImp.externalTypes? = some t → t.isPanicCore = false)) :
     ScalarHelperOperation art hosted
-      (liveTarget mod (ClosureTables.ofModule hosted.symbolic)
-        (guardedTarget posRawImmediateGuard (scalarExternalTarget mod)))
+      (canonicalNatLiveTarget mod (ClosureTables.ofModule hosted.symbolic)
+        (scalarExternalTarget mod))
       ``String.Pos.Raw.isValid l ResidentString.rawIsValidFunction := by
   intro rows decoded hosts d hSame hRes imp srcImp hOrig hAdaptImp hKey i actual adapted
     hSameFn hAdaptActual hFuncAt g hHeapStart R ends store V view full z
   obtain ⟨types, resOpt, host, hMeta, hResRow, _, hHostAt, hHostFn⟩ :=
     FirTalos.Concrete.resolveHostsIn_external_at hRes hOrig hKey
-  obtain ⟨hParams, hResults, hNotPanic⟩ := hSigImp srcImp hOrig hKey
+  obtain ⟨⟨k1, hParams, hk1⟩, hResults, hNotPanic⟩ := hSigImp srcImp hOrig hKey
   have hResSome : resOpt = some .uint8 := by
     have hEq := hResRow.symm.trans hResults
     cases resOpt with
@@ -4626,10 +4398,10 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
     rfl
   have hClosed : (translated art.linked rows).imports = [] := by
     simp [translated, d.closed]
-  obtain ⟨valStrIdx, valNatIdx, lowIdx, highIdx, lenIdx, bndIdx, _, expIdx, _,
-    gValStr, gValNat, gLow, gHigh, gLen, gBnd, _, gExp, _,
-    hC1, hC2, hC3, hC4, hC5, hC6, _, hC8, _,
-    hA1, hF1, hA2, hF2, hA3, hF3, hA4, hF4, hA5, hF5, hA6, hF6, _, _, hA8, hF8, _, _⟩ :=
+  obtain ⟨pos, valStrIdx, _, lenIdx, bndIdx, _, expIdx, _,
+    gValStr, _, gLen, gBnd, _, gExp, _,
+    hC1, _, hC5, hC6, _, hC8, _,
+    hA1, hF1, _, _, hA5, hF5, hA6, hF6, _, _, hA8, hF8, _, _⟩ :=
     decode_rawGet_callees d hKept hPresent
   have hRawIsValidAdapt : FirTalos.function art.linked ResidentString.rawIsValidFunction = .ok adapted := by
     have hTermOfRet : ∀ (f : Fir.Wasm.Function), f.body.getLast? = some .ret →
@@ -4666,12 +4438,13 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
     | error _ => rw [hDec] at hInv; simp [trap] at hInv
     | ok lanes =>
       rw [hDec] at hInv; dsimp only at hInv
-      have hDecObj : decodePhysicalLanes 0 [AbiKind.object, AbiKind.object] args = .ok lanes := by
+      have hDecObj : decodePhysicalLanes 0 [AbiKind.object, k1] args = .ok lanes := by
         simpa [op, hParams] using hDec
-      obtain ⟨ws, wp, hArgsEq, hLanesEq⟩ := decodePhysicalLanes_two_objects hDecObj
-      have hLiveCall := live_of_return (m := mod) (tables := ClosureTables.ofModule hosted.symbolic)
+      obtain ⟨ws, wp, hArgsEq, hLanesEq⟩ := decodePhysicalLanes_two_i32 hk1 hDecObj
+      have hLiveCall := canonicalNatLive_of_return (m := mod)
+        (tables := ClosureTables.ofModule hosted.symbolic)
         (store.pinned rel) hOrd hDec hInvCopy
-      obtain ⟨q, h, am, hNameEq, hWf, hLive, hMemRel, hVals⟩ := hLiveCall
+      obtain ⟨q, h, am, hNameEq, hWf, hLive, hMemRel, hCanonNat, hVals⟩ := hLiveCall
       cases hCallInv : a.host.externals.invoke (concreteExternalRequest op .uint8 lanes.toArray)
           a.host.runtime with
       | error _ => rw [hCallInv] at hInv; simp [trap] at hInv
@@ -4690,22 +4463,11 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
             rw [hCall] at hCallInv
             simp only [Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hCallInv
             obtain ⟨rfl, rfl⟩ := hCallInv
-            have hCallGuard := call_of_live (m := mod) (tables := ClosureTables.ofModule hosted.symbolic)
+            have hCallBase := call_of_canonicalNatLive (m := mod)
+              (tables := ClosureTables.ofModule hosted.symbolic)
               (by rwa [store.pinned rel] at hCall)
-            have hGuardPass : posRawImmediateGuard op.name (lanes.toArray.map ConcreteValue.ofLaneValue) = true := by
-              have hOpOrd : op.isPanicCore = false := hOrd
-              cases hG : posRawImmediateGuard op.name (lanes.toArray.map ConcreteValue.ofLaneValue) with
-              | true => rfl
-              | false =>
-                simp only [hostedServices, concreteExternalRequest, hOpOrd, Bool.false_eq_true,
-                  ↓reduceIte, ExternalOracleReply, guardedTarget, hG] at hCallGuard
-                cases hCallGuard
             have hArrEq : lanes.toArray.map ConcreteValue.ofLaneValue = #[.word32 ws, .word32 wp] := by
               rw [hLanesEq]; simp [ConcreteValue.ofLaneValue]
-            have hOdd : wp.value % 2 = 1 := by
-              rw [hArrEq] at hGuardPass
-              simpa [op, posRawImmediateGuard] using hGuardPass
-            have hCallBase := call_of_guarded hCallGuard
             simp only [hostedServices, concreteExternalRequest, op, hOrd, Bool.false_eq_true, ↓reduceIte,
               ExternalOracleReply] at hCallBase
             have hTargetEq : scalarExternalTarget mod ``String.Pos.Raw.isValid
@@ -4769,9 +4531,10 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
               simp only [answer, lane, Except.ok.injEq] at hCallBase
               subst resp
               rw [hArrEq] at hVals
-              obtain ⟨loc, cell, hp, hCell, hLv, hObjStr, hMap, hWpEq⟩ :=
-                unpack_string_and_immediate_pos hVals hOdd hContents ⟨c2, hCArgsEq, hReadP⟩
               obtain ⟨t, hResMem, hMir⟩ := store.mirror rel
+              obtain ⟨loc, cell, hCell, hLv, hObjStr, hMap, hRep⟩ :=
+                unpack_string_and_canonical_pos hMir hMemRel.1 hMemRel.2.blocks hCanonNat hLive
+                  hVals hContents ⟨c2, hCArgsEq, hReadP⟩
               have hStrAt : StringAt b.mem ws s :=
                 stringAt_of_heapRel (linkedReportFinish_ge_heapBase art.linked)
                   hResMem hMir hMemRel.2 hMemRel.1 hCell hLv hObjStr hMap
@@ -4783,11 +4546,10 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
                 rw [hPB] at hIn
                 unfold align8 headerBytes at hA
                 omega
-              have hNatAt : Nat64At b.mem wp p := hWpEq ▸ nat64At_of_immediate b.mem hp
-              have hRun := rawIsValid_runs (tail := tail) hClosed
-                hC1 hC2 hC3 hC4 hC5 hC6 hC8
-                hRawIsValidAdapt hFuncAt hA1 hF1 hA2 hF2 hA3 hF3 hA4 hF4 hA5 hF5 hA6 hF6 hA8 hF8
-                hPages hStrAt hNatAt
+              have hRun := rawIsValid_runs (tail := tail) pos hClosed
+                hC1 hC5 hC6 hC8
+                hRawIsValidAdapt hFuncAt hA1 hF1 hA5 hF5 hA6 hF6 hA8 hF8
+                hPages hResMem hStrAt hRep
               have hArgsRev : args.reverse ++ tail =
                   [.i32 (UInt32.ofNat wp.value), .i32 (UInt32.ofNat ws.value)] ++ tail := by
                 rw [hArgsEq]; rfl
@@ -4799,7 +4561,7 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
               · cases String.Pos.Raw.isValid s ⟨p⟩ <;>
                   simp [hImpResultsLen, ConcreteValue.toLaneValue, physicalOfLane, Word32.ofUInt8]
               · refine store.response rel rfl rfl ?_
-                refine live_observe_none (guarded_observe_none posRawImmediateGuard ?_)
+                refine canonicalNatLive_observe_none ?_
                 have hObs : hostedServices.observe (scalarExternalTarget mod)
                     ((concreteExternalRequest op .uint8 lanes.toArray).event
                       a.host.runtime.heap a.host.runtime.world
@@ -4816,12 +4578,12 @@ theorem scalarHelperOperation_rawIsValid {mod : Spec.Module} {art : BinaryArtifa
       (store.exhausted a' hEnds)).elim
 
 set_option maxHeartbeats 1200000 in
-/-- End-to-end `MeetsContract binaryModel` theorem for the non-allocating `String.Pos.Raw`
+/-- End-to-end all-`Nat` `MeetsContract binaryModel` theorem for the non-allocating `String.Pos.Raw`
 read subset `{String.Pos.Raw.get, String.Pos.Raw.isValid}`!
-When a module's external imports are drawn from `posRawReadExt` and every well-formed source
-call uses an immediate `String.Pos.Raw` (`ValidGuard mod posRawImmediateGuard`), the compiled
-binary satisfies all three clauses of `MeetsContract binaryModel` against `scalarExternalTarget mod`
-(behavior refinement, headroom/no-exhaustion, and real valid cuts). -/
+When a module's external imports are drawn from `posRawReadExt` and live heap `Natural`s at
+external calls are canonical (`CanonicalNatRequests`, covering ALL `Nat` positions including
+immediate, 1-limb, and arbitrary multi-limb `p ≥ 2^64`), the compiled binary satisfies all three
+clauses of `MeetsContract binaryModel` against `scalarExternalTarget mod`. -/
 theorem binaryMeetsContract_stringPosRawRead
     {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -4833,20 +4595,20 @@ theorem binaryMeetsContract_stringPosRawRead
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
     (covered : ∀ f d, mod.program.findDecl? f = some d → ∀ attr, d.value = .extern attr → posRawReadExt f)
-    (validGuard : ValidGuard mod posRawImmediateGuard)
+    (canonNat : CanonicalNatRequests mod (ClosureTables.ofModule h.artifact.symbolic))
     (imports : ExternalImports posRawReadExt artifact.artifact.source)
     (fresh : ∀ name, posRawReadExt name → ∀ f ∈ artifact.artifact.source.functions,
       name ≠ BinaryNames.reference artifact.artifact.source f.name)
     (placed : MixedPlacement posRawReadExt entries artifact.artifact h.artifact
-      (liveTarget mod (ClosureTables.ofModule h.artifact.symbolic)
-        (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))))
+      (canonicalNatLiveTarget mod (ClosureTables.ofModule h.artifact.symbolic)
+        (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
       ScalarHandled mod src entry input)
     (transfer : ScalarWitnessTransfer artifact src) :
     MeetsContract binaryModel artifact src (scalarExternalTarget mod) := by
   let tables := ClosureTables.ofModule h.artifact.symbolic
-  let tgt := liveTarget mod tables (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))
+  let tgt := canonicalNatLiveTarget mod tables (scalarExternalTarget mod)
   have noPanic : ¬ posRawReadExt ResidentPanicReport.panicFunction.name := by
     rintro (hEq | hEq) <;> cases hEq
   have calls : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
@@ -4864,12 +4626,12 @@ theorem binaryMeetsContract_stringPosRawRead
     placed.resolve compiled empty imports noPanic fresh
   obtain ⟨link, _, _⟩ := EntryLink.compiled compiled h empty
   have hOracleRel : OracleRel mod (MemRel true tables) src tgt :=
-    live_oracleRel (validGuard.oracleRel.mp
-      (privateScalarLeaf_oracleRel (tables := tables) privateImports noLeaf agrees))
+    canonicalNatLive_oracleRel canonNat
+      (privateScalarLeaf_oracleRel (tables := tables) privateImports noLeaf agrees)
   have hFrugal : Frugal mod (MemRel true tables) src tgt :=
-    live_frugal (validGuard.frugal.mp (privateScalarLeaf_frugal (tables := tables) privateImports agrees))
+    canonicalNatLive_frugal canonNat (privateScalarLeaf_frugal (tables := tables) privateImports agrees)
   have hCursor : ExternalCallCursorGrow posRawReadExt (hostedServices.externals tgt) :=
-    live_cursorGrow (guarded_cursorGrow posRawImmediateGuard (posRawRead_cursorGrow mod))
+    canonicalNatLive_cursorGrow (posRawRead_cursorGrow mod)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt := by
     rcases kind with regular | ground
@@ -4960,7 +4722,8 @@ theorem binaryMeetsContract_stringPosRawRead
 
 /-- `HostedValidate`-backed corollary of `binaryMeetsContract_stringPosRawRead` that
 recovers the hosted artifact directly from the checked binary (dropping the explicit
-`h : CompiledArtifact FirTalos.hostedBackend ...` premise). -/
+`h : CompiledArtifact FirTalos.hostedBackend ...` premise) for ALL canonical `Nat` positions
+including multi-limb `p ≥ 2^64`. -/
 theorem binaryMeetsContract_stringPosRawRead_of_binary
     {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -4971,14 +4734,15 @@ theorem binaryMeetsContract_stringPosRawRead_of_binary
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
     (covered : ∀ f d, mod.program.findDecl? f = some d → ∀ attr, d.value = .extern attr → posRawReadExt f)
-    (validGuard : ValidGuard mod posRawImmediateGuard)
+    (canonNat : ∀ h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry,
+      CanonicalNatRequests mod (ClosureTables.ofModule h.artifact.symbolic))
     (imports : ExternalImports posRawReadExt artifact.artifact.source)
     (fresh : ∀ name, posRawReadExt name → ∀ f ∈ artifact.artifact.source.functions,
       name ≠ BinaryNames.reference artifact.artifact.source f.name)
     (placed : ∀ h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry,
       MixedPlacement posRawReadExt entries artifact.artifact h.artifact
-        (liveTarget mod (ClosureTables.ofModule h.artifact.symbolic)
-          (guardedTarget posRawImmediateGuard (scalarExternalTarget mod))))
+        (canonicalNatLiveTarget mod (ClosureTables.ofModule h.artifact.symbolic)
+          (scalarExternalTarget mod)))
     (handled : ∀ input, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
       ScalarHandled mod src entry input)
@@ -4989,11 +4753,11 @@ theorem binaryMeetsContract_stringPosRawRead_of_binary
   obtain ⟨h⟩ := HostedValidate.artifacts_of_checked_binary compiled
     (accepted_start accepted).1 entry (Binary.CompiledAbi.requested_of_resolved bytes artifact.exported)
   exact binaryMeetsContract_stringPosRawRead artifact h accepted empty kind privateImports
-    admissible agrees covered validGuard imports fresh (placed h) handled transfer
+    admissible agrees covered (canonNat h) imports fresh (placed h) handled transfer
 
 end EndToEndContract
 
-/-! ## Section 5: Multi-limb `Nat` counterexample theorem & executable binary probes -/
+/-! ## Section 5: Multi-limb `Nat` reference theorem & executable binary probes -/
 
 section CounterexampleAndProbes
 
@@ -5003,20 +4767,22 @@ open FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 
 /-- Exact Lean / `scalarPrimitives` outputs on the concrete multi-limb input `s = "a"`,
 `p = 2^64` across all 6 remaining `stringTable` primitives.
-Together with `rawGet_multilimb_traps`, `rawIsValid_multilimb_traps`, `rawNext_multilimb_traps`,
-`rawPrev_multilimb_traps`, and `rawExtract_trap_of_extract`, this witnesses the genuine semantic
-discrepancy filed in `bugs/FIR-BUG-wasm-none-string-pos-raw-multilimb-trap.md`: all 5
-`String.Pos.Raw.*` Wasm helpers trap unmarked (`"unreachable"`) on `p = 2^64` whereas Lean
-returns clean total values; in contrast, `ByteArray.emptyWithCapacity (2^64)` traps cleanly
-through `ResidentAllocator.oomTrapName` (setting `oomFrontierMark`). -/
-theorem rawPos_multilimb_counterexample_lean_values :
+With `ResidentString.validateBigNatural` + `loadPositionParts` fixed
+(cf. `bugs/FIR-BUG-wasm-none-string-pos-raw-multilimb-trap.md`, `status: fixed`),
+all 5 `String.Pos.Raw.*` Wasm helpers now match these exact values on `p = 2^64`
+without trapping (verified both by our all-`Nat` theorems in Sections 1–2 and the
+compiled-binary `#guard` probes below), while `ByteArray.emptyWithCapacity (2^64)`
+traps cleanly through `ResidentAllocator.oomTrapName` (setting `oomFrontierMark`). -/
+theorem rawPos_multilimb_lean_values :
     String.Pos.Raw.get "a" ⟨2 ^ 64⟩ = 'A' ∧
     String.Pos.Raw.isValid "a" ⟨2 ^ 64⟩ = false ∧
     String.Pos.Raw.next "a" ⟨2 ^ 64⟩ = ⟨2 ^ 64 + 1⟩ ∧
     String.Pos.Raw.prev "a" ⟨2 ^ 64⟩ = ⟨2 ^ 64 - 1⟩ ∧
     String.Pos.Raw.extract "a" ⟨0⟩ ⟨2 ^ 64⟩ = "a" ∧
+    String.Pos.Raw.extract "a" ⟨2 ^ 64⟩ ⟨2 ^ 64⟩ = "" ∧
     ByteArray.emptyWithCapacity (2 ^ 64) = ByteArray.empty := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · decide
   · decide
   · decide
   · decide
@@ -5064,7 +4830,7 @@ private def immWord (n : Nat) : ConcreteValue :=
 open LCNF.ImpureType (object tobject uint32 uint8)
 
 -- Probe 1: `String.Pos.Raw.get "a" 0` → `'a'` (`97`); `get "a" 1` → `'A'` (`65`);
--- `get "a" (2^64)` → unmarked `"unreachable"` trap (frontier unchanged!)
+-- `get "a" (2^64)` → `'A'` (`65`) without trapping!
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.get [object, tobject] uint32)
   (fun s _ => #[.word32 s, immWord 0])
   (fun _ _ _ r => match r with | .Success [.i32 v] _ => v == 97 | _ => false)
@@ -5075,12 +4841,10 @@ open LCNF.ImpureType (object tobject uint32 uint8)
 
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.get [object, tobject] uint32)
   (fun s b => #[.word32 s, .word32 b])
-  (fun d _ cur r => match r with
-    | .Trap st "unreachable" => readFrontier d st 0 == cur
-    | _ => false)
+  (fun _ _ _ r => match r with | .Success [.i32 v] _ => v == 65 | _ => false)
 
 -- Probe 2: `String.Pos.Raw.isValid "a" 0` → `1`; `isValid "a" 2` → `0`;
--- `isValid "a" (2^64)` → unmarked `"unreachable"` trap
+-- `isValid "a" (2^64)` → `0` (`false`) without trapping!
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.isValid [object, tobject] uint8)
   (fun s _ => #[.word32 s, immWord 0])
   (fun _ _ _ r => match r with | .Success [.i32 v] _ => v == 1 | _ => false)
@@ -5091,34 +4855,39 @@ open LCNF.ImpureType (object tobject uint32 uint8)
 
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.isValid [object, tobject] uint8)
   (fun s b => #[.word32 s, .word32 b])
-  (fun d _ cur r => match r with
-    | .Trap st "unreachable" => readFrontier d st 0 == cur
-    | _ => false)
+  (fun _ _ _ r => match r with | .Success [.i32 v] _ => v == 0 | _ => false)
 
--- Probe 3: `String.Pos.Raw.next "a" 0` → tagged `1` (`3`); `next "a" (2^64)` → unmarked trap
+-- Probe 3: `String.Pos.Raw.next "a" 0` → tagged `1` (`3`);
+-- `next "a" (2^64)` → fresh 2-limb `Nat` `2^64 + 1` (limbs `[1, 1]`)!
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.next [object, tobject] tobject)
   (fun s _ => #[.word32 s, immWord 0])
   (fun _ _ _ r => match r with | .Success [.i32 v] _ => v == 3 | _ => false)
 
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.next [object, tobject] tobject)
   (fun s b => #[.word32 s, .word32 b])
-  (fun d _ cur r => match r with
-    | .Trap st "unreachable" => readFrontier d st 0 == cur
+  (fun _ _ _ r => match r with
+    | .Success [.i32 addr] st =>
+        st.mem.read32 (addr + 20) == 2 &&
+        st.mem.read32 (addr + 32) == 1 && st.mem.read32 (addr + 36) == 0 &&
+        st.mem.read32 (addr + 40) == 1 && st.mem.read32 (addr + 44) == 0
     | _ => false)
 
--- Probe 4: `String.Pos.Raw.prev "a" 1` → tagged `0` (`1`); `prev "a" (2^64)` → unmarked trap
+-- Probe 4: `String.Pos.Raw.prev "a" 1` → tagged `0` (`1`);
+-- `prev "a" (2^64)` → fresh 1-limb `Nat` `2^64 - 1` (`0xFFFFFFFF_FFFFFFFF`)!
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.prev [object, tobject] tobject)
   (fun s _ => #[.word32 s, immWord 1])
   (fun _ _ _ r => match r with | .Success [.i32 v] _ => v == 1 | _ => false)
 
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.prev [object, tobject] tobject)
   (fun s b => #[.word32 s, .word32 b])
-  (fun d _ cur r => match r with
-    | .Trap st "unreachable" => readFrontier d st 0 == cur
+  (fun _ _ _ r => match r with
+    | .Success [.i32 addr] st =>
+        st.mem.read32 (addr + 20) == 1 &&
+        st.mem.read32 (addr + 32) == 0xFFFFFFFF && st.mem.read32 (addr + 36) == 0xFFFFFFFF
     | _ => false)
 
--- Probe 5: `String.Pos.Raw.extract "a" 0 1` → fresh string at `cur` with byte `'a'` (`97`);
--- `extract "a" 0 (2^64)` → unmarked trap
+-- Probe 5: `String.Pos.Raw.extract "a" 0 1` → `"a"`;
+-- `extract "a" 0 (2^64)` → `"a"`; `extract "a" (2^64) (2^64)` → `""`!
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.extract [object, tobject, tobject] object)
   (fun s _ => #[.word32 s, immWord 0, immWord 1])
   (fun _ _ cur r => match r with
@@ -5128,8 +4897,16 @@ open LCNF.ImpureType (object tobject uint32 uint8)
 
 #guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.extract [object, tobject, tobject] object)
   (fun s b => #[.word32 s, immWord 0, .word32 b])
-  (fun d _ cur r => match r with
-    | .Trap st "unreachable" => readFrontier d st 0 == cur
+  (fun _ _ cur r => match r with
+    | .Success [.i32 addr] st =>
+        addr == UInt32.ofNat cur && st.mem.read32 (addr + 20) == 1 && st.mem.bytes (addr.toNat + 32) == 97
+    | _ => false)
+
+#guard runBinaryProbe (borrowedExternProgram ``String.Pos.Raw.extract [object, tobject, tobject] object)
+  (fun s b => #[.word32 s, .word32 b, .word32 b])
+  (fun _ _ cur r => match r with
+    | .Success [.i32 addr] st =>
+        addr == UInt32.ofNat cur && st.mem.read32 (addr + 20) == 0
     | _ => false)
 
 -- Probe 6: `ByteArray.emptyWithCapacity 0` → fresh `ByteArray` at `cur` (`aux1 = 0, aux2 = 0`);

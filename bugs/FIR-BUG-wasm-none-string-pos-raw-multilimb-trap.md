@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-string-pos-raw-multilimb-trap
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: d4ee54c35
@@ -9,7 +9,7 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-26
 reproduction: integration/talos/FirTalos/Binary/StringPosRawContract.lean
-regression: none
+regression: integration/talos/FirTalos/Binary/StringPosRawContract.lean
 ---
 
 # Summary
@@ -133,4 +133,20 @@ none
 
 ## Resolution and regression
 
-Open.
+Fixed in `Fir/Wasm/Emit/ResidentString.lean` (commit `d5b2cc962`, jointly with
+`FIR-BUG-wasm-none-string-pos-multilimb-nat`): `extractFunction`, `nextFunction`,
+`rawIsValidFunction`, `rawGetFunction`, and `rawPrevFunction` (as well as
+`offsetOfPosFunction`) now validate `Nat` position arguments via
+`ResidentBigNumeric.validateNaturalName` and decode them via `loadPositionParts`
+(branching on `ResidentBigNumeric.naturalCountName > 1` so multi-limb positions
+`≥ 2^64` take the out-of-bounds / big-numeric paths without calling one-limb
+`ResidentNumeric.validateNaturalName`).
+
+Machine-checked all-`Nat` regression proofs and executable compiled-binary
+Talos `#guard` probes in `integration/talos/FirTalos/Binary/StringPosRawContract.lean`
+(`rawGet_runs`, `rawIsValid_runs`, `next_general_runs`, `rawPrev_general_runs`,
+`extract_runs`, `scalarHelperOperation_rawGet`, `scalarHelperOperation_rawIsValid`,
+and compiled-binary probes on `s = "a"`, `p = 2^64`) verify that all five
+`String.Pos.Raw.*` helpers now return exact Lean results (`'A'`, `false`,
+`2^64 + 1`, `2^64 - 1`, `"a"` / `""`) for all canonical `Nat` positions including
+multi-limb `p ≥ 2^64`.
