@@ -40,6 +40,7 @@ import Fir.Compiler.HeapClosureSteps
 import Fir.Compiler.HeapClosureCall
 import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.InventoryProbes
+import Fir.Compiler.PrimitiveSignatureProbes
 import Fir.Compiler.PrimitiveTableProbes
 import Fir.Compiler.PrimitiveHostProbes
 import Fir.Compiler.FloatProbes
