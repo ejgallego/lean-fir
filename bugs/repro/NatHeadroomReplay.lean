@@ -153,8 +153,8 @@ private theorem blank (art : BinaryArtifact) (b : ByteArray)
     refine ⟨valid, pos, fun _ _ e => (nomatch e), ?_, ?_⟩
     · exact fun l c at_ live => (deadOnly l c at_ live).elim
     · exact fun l _ c _ _ _ _ _ _ at_ live => (deadOnly l c at_ live).elim
-  exact ⟨[], ⟨rel, fun _ _ e => (nomatch e)⟩, fun _ =>
-    ⟨low, fits, le_trans (Nat.le_of_eq size) (Nat.le_of_lt fits), fun _ _ e => (nomatch e),
+  exact ⟨[], rel, fun _ =>
+    ⟨low, fits, le_trans (Nat.le_of_eq size) (Nat.le_of_lt fits), fun _ _ _ _ _ e => (nomatch e),
      .empty fits (fun n lt => zero n (lt_of_lt_of_le lt (by decide : heapBase ≤ start))),
      ⟨Nat.zero_le _, fun l c _ _ at_ live => (deadOnly l c at_ live).elim⟩,
      fun l c _ _ at_ live => (deadOnly l c at_ live).elim⟩⟩
@@ -199,7 +199,7 @@ private theorem lent_related {seed : TargetInit} {source : Spec.Module} (b : Byt
   obtain ⟨s, x, t, y, left, right, rfl⟩ := operands_parts (init := empty) ready
   have base := blank art.artifact b low
   have first : answerable (.leaf (.natural dividend)) = true := by decide
-  have fx := allocateLeaf_placed base.choose_spec.1.1 first left
+  have fx := allocateLeaf_placed base.choose_spec.1 first left
   have sx : s.heapCursor = start + 56 := fx.spent.trans (by
     change start + cellBytes (.natural dividend) = _
     rw [show cellBytes (.natural dividend) = 56 by decide +kernel])
@@ -209,7 +209,7 @@ private theorem lent_related {seed : TargetInit} {source : Spec.Module} (b : Byt
   have rel := bump base page0 first left (by rw [sx]; decide)
   obtain ⟨mid, page⟩ := padded rel room
   have second : answerable (.leaf (.natural (2^64+1))) = true := by decide
-  have fy := allocateLeaf_placed mid.choose_spec.1.1 second right
+  have fy := allocateLeaf_placed mid.choose_spec.1 second right
   have fit : t.heapCursor < wordModulus := by
     rw [fy.spent, show (NatHost.pad s).heapCursor = s.heapCursor from rfl, sx,
       show cellBytes (.natural (2^64+1)) = 48 by decide +kernel]
@@ -241,7 +241,7 @@ private theorem extend_start {source : Spec.Module} {input : SourceInput} {seed 
     (aligned : cursor % 8 = 0) :
     RelatedStart (binaryHeapRel art.artifact) art input (fill seed bytes cursor) := by
   obtain ⟨world, am, state, args⟩ := ready
-  have inv := state.heap.choose_spec.1.1.frontier
+  have inv := state.heap.choose_spec.1.frontier
   have limit := Nat.le_trans inv.cursorInBounds size
   exact ⟨world, am, ⟨NatHost.extend_related state.heap (by omega) (by omega)
     limit (by omega) fits aligned, state.caches, state.host⟩, args⟩
@@ -273,15 +273,13 @@ private theorem refutes {a : BinaryArtifact} {m : Wasm.Module}
     ¬ Correct binaryModel scalarPrimitives := by
   let art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero :=
     ⟨a, idx, abi, compiled, exported⟩
-  have room := Nat.lt_of_le_of_lt (Nat.add_le_add_right low floorBytes)
-    (by decide : start + floorBytes < wordModulus)
-  have hosts := NatHost.hosts (art := a) ops room
-  have bound : binaryHeadroom a (NatHost.host source) source `zero input (fill seed bytes cursor) :=
+  have hosts := NatHost.hosts_in (art := a) ops
+  have bound : binaryHeadroom a (leafHostIn source scalarTable) source `zero input (fill seed bytes cursor) :=
     ⟨⟨wordModulus - floorBytes - 8, by decide, budget⟩,
-      scalarPrimitives, scalarPrimitives.meaning, hosts, NatHost.frugal ops room, small⟩
+      scalarPrimitives, scalarPrimitives.meaning, hosts, NatHost.frugal_in source, small⟩
   have related := extend_start (source := source) eq (ready art low seed built) size fits aligned
   obtain ⟨tr, ev, actual⟩ := exhausted eq (by omega) emitted closed hit
-  have run : binaryRuns (NatHost.host source) a idx (fill seed bytes cursor)
+  have run : binaryRuns (leafHostIn source scalarTable) a idx (fill seed bytes cursor)
       (.exhausted tr seed.world ev) := by
     rw [binaryRuns, decoded]
     exact actual
@@ -327,8 +325,10 @@ private theorem accepted_of (name : Name) (borrow : Bool)
     (yes : Spec.checkModule .bits32 (call name borrow) = true)
     (reached : Spec.RC.reach (call name borrow) 3 [`zero] [`zero] = [name, `zero])
     (callee : (Spec.RC.checkDecl true .bits32 (call name borrow) [name, `zero] name).isOk = true)
-    (entry : (Spec.RC.checkDecl true .bits32 (call name borrow) [name, `zero] `zero).isOk = true) :
+    (entry : (Spec.RC.checkDecl true .bits32 (call name borrow) [name, `zero] `zero).isOk = true)
+    (unrefined : Unrefined.unrefined (call name borrow) `zero = true) :
     Accepted (call name borrow) `zero := by
+  refine .of_tier1 ?_ unrefined
   let names := [name, `zero]
   change (Spec.RC.checkDecl true .bits32 _ names _).isOk = true at callee entry
   change Spec.RC.reach (call name borrow) ((call name borrow).program.decls.size + 1)
@@ -357,7 +357,7 @@ private theorem accepted_of (name : Name) (borrow : Bool)
         (Spec.RC.reach (call name borrow) ((call name borrow).program.decls.size + 1) [`zero] [`zero]) = .ok p := by
       rw [reached]; exact ⟨_, a⟩
     obtain ⟨_, checked⟩ := checked
-    simp only [Accepted, Spec.checkTier1Ownership, Spec.checkWith, yes, Bool.not_true, Bool.false_eq_true,
+    simp only [Spec.checkTier1Ownership, Spec.checkWith, yes, Bool.not_true, Bool.false_eq_true,
       ↓reduceIte, Spec.RC.certify, Spec.RC.require, ini, ne, ↓reduceDIte, Bind.bind, Except.bind, pure,
       Except.pure, got found, got ty, checked, reached, mem]
 
@@ -372,7 +372,8 @@ local macro "check_call" : tactic => `(tactic| (
     all_goals delta Fir.LeanIR.Spec.RC.checkLet
     all_goals cbv
     all_goals rw [Spec.RC.checkCode.eq_def]
-    all_goals cbv))
+    all_goals cbv
+  · exact Unrefined.unrefined_of_program (by decide_cbv)))
 
 set_option maxHeartbeats 3200000 in
 private theorem accepted_pow : Accepted (call ``Nat.pow false) `zero := by check_call

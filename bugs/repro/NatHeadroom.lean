@@ -307,10 +307,7 @@ private theorem legal_of {m : Spec.Module} {input : SourceInput}
     (known : ∀ tbl (l : Spec.Location) (c : Spec.HeapCell .bits32), input.rt.heap[l]? = some c → c.live → Known tbl c.object) :
     Legal m input := by
   intro backend T entries art acc src
-  have wf : Spec.checkModule .bits32 m := by
-    cases h : Spec.checkModule .bits32 m with
-    | true => rfl
-    | false => simp [Accepted, Spec.checkTier1Ownership, Spec.checkWith, h] at acc
+  have wf : Spec.checkModule .bits32 m := acc.start.1
   exact {
     abi := T.abi art wf, trace, args, owned
     caches := by intro g h; rw [globals] at h; cases h

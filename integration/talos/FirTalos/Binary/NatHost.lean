@@ -1,5 +1,6 @@
 import Fir.Compiler.HeapReuse
 import Fir.Compiler.PrimitiveHost
+import Fir.Compiler.ReleasedHost
 import Fir.Wasm.Concrete.NatShortDivision
 import FirTalos.Binary.BinaryModel
 
@@ -42,7 +43,7 @@ theorem extend_related {endAt cursor : Nat}
   obtain ⟨blocks, heap, extra⟩ := heap
   let t := extend s endAt cursor
   have size : t.memory.size = endAt := extend_size le
-  have inside := heap.1.frontier.cursorInBounds
+  have inside := heap.frontier.cursorInBounds
   have grow : s.memory.size ≤ t.memory.size := by omega
   have bytes (n : Nat) (lt : n < s.memory.size) : t.memory.readByte n = s.memory.readByte n := by
     have same : t.memory[n]? = s.memory[n]? := Array.getElem?_append_left lt
@@ -56,31 +57,31 @@ theorem extend_related {endAt cursor : Nat}
   have old {l : Nat} {c : Spec.HeapCell .bits32} {a : Word32} {hdr : Header}
       (e : h[l]? = some c) (live : c.live) (map : am l = some a)
       (read : t.readLiveHeader a = .ok hdr) : s.readLiveHeader a = .ok hdr := by
-    obtain ⟨a', at_, _, hdr', r, _⟩ := heap.1.live l c e live
+    obtain ⟨a', at_, _, hdr', r, _⟩ := heap.live l c e live
     cases map.symm.trans at_
     cases read.symm.trans (readLiveHeader_of_bytes_eq grow r (header r))
     exact r
   have rel : HeapRel (ClosureTables.ofModule art.source) h t am := by
     refine ⟨⟨aligned, by change cursor ≤ _; omega, ?_⟩,
-      lt_of_lt_of_le heap.1.cursorPos advance, heap.1.domainBound, ?_, ?_⟩
+      lt_of_lt_of_le heap.cursorPos advance, heap.domainBound, ?_, ?_⟩
     · intro n lo hi
       change cursor ≤ n at lo
       by_cases was : n < s.memory.size
       · rw [show t.memory[n]? = s.memory[n]? from Array.getElem?_append_left was]
-        exact heap.1.frontier.unusedZero n (by omega) was
+        exact heap.frontier.unusedZero n (by omega) was
       simp only [t, extend, Array.getElem?_append_right (Nat.le_of_not_lt was),
         Array.getElem?_replicate]
       split <;> first | rfl | omega
     · intro l c e live
-      obtain ⟨a, map, cls, cell⟩ := heap.1.live l c e live
+      obtain ⟨a, map, cls, cell⟩ := heap.live l c e live
       refine ⟨a, map, cls, cell.of_bytes_eq (.refl _) advance grow ?_⟩
       intro hdr r n _ lt
       obtain ⟨_, _, _, _, _, bounded⟩ := MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ r
       exact bytes n (by omega)
     · intro l k c d a b u v ne e liveE f liveF m n r q
-      exact heap.1.disjoint l k c d a b u v ne e liveE f liveF m n
+      exact heap.disjoint l k c d a b u v ne e liveE f liveF m n
         (old e liveE m r) (old f liveF n q)
-  refine ⟨blocks, ⟨rel, heap.2⟩, fun room => ?_⟩
+  refine ⟨blocks, rel, fun room => ?_⟩
   obtain ⟨low, _, _, addr, free, canon, nums⟩ := extra room
   refine ⟨le_trans low advance, fits, le_trans (le_of_eq size) limit, addr,
     ⟨?_, ⟨?_, free.free.apart, ?_⟩, free.above⟩, ⟨Nat.zero_le _, ?_⟩, ?_⟩
@@ -114,7 +115,7 @@ private theorem padded (rel : binaryHeapRel art h s am)
     unfold wordModulus at *
     omega
   refine ⟨extend_related ⟨bs, mapped, rest⟩ le limit (Nat.le_refl _)
-    (le_trans mapped.1.frontier.cursorInBounds le) cur mapped.1.frontier.cursorAligned, ?_⟩
+    (le_trans mapped.frontier.cursorInBounds le) cur mapped.frontier.cursorAligned, ?_⟩
   rw [pad, extend_size le, pageEnd, Nat.mul_mod_left]
 
 private theorem grows_inside {n : Nat} {a : Word32} (valid : s.FrontierInvariant)
@@ -147,34 +148,24 @@ private theorem bump {a : Word32} {n : Nat}
     (fine : answerable (.leaf (.natural n)) = true)
     (ok : allocateLeaf s (.natural n) = .ok (t, a)) (fits : t.heapCursor < wordModulus) :
     binaryHeapRel art (Spec.alloc h (.natural n)).1 t (am.extend h.size a) := by
-  obtain ⟨blocks, ⟨heap, alive⟩, extra⟩ := rel
+  obtain ⟨blocks, heap, extra⟩ := rel
   have fresh := allocateLeaf_placed heap fine ok
   obtain ⟨_, next, _⟩ := fresh.related heap
-  refine ⟨blocks, ⟨next, ?_⟩, ?_⟩
-  · intro l p map
-    by_cases isNew : l = h.size
-    · subst l
-      exact ⟨{ object := .natural n }, by simp [Spec.alloc], rfl⟩
-    rw [AddrMap.extend_other _ _ isNew] at map
-    obtain ⟨c, at_, live⟩ := alive _ _ map
-    have lt := (Array.getElem?_eq_some_iff.mp at_).1
-    refine ⟨c, ?_, live⟩
-    change (h.push _)[l]? = some c
-    rw [Array.getElem?_push_lt lt]
-    rwa [Array.getElem?_eq_getElem lt] at at_
-  intro room
+  refine ⟨blocks, next, fun room => ?_⟩
   obtain ⟨lo, _, size, addr, free, canon, nums⟩ := extra room
   have grown := grows_inside heap.frontier page size (of_decide_eq_true fine) ok
   refine ⟨le_trans lo fresh.growth.cursor, fits, grown, ?_,
     ⟨?_, ?_, free.above⟩, leaf_canonical heap canon fine ok, ?_⟩
-  · intro l p map
+  · intro l c p e live map
     by_cases isNew : l = h.size
     · subst l
       rw [AddrMap.extend_self] at map
       cases map
       exact le_trans lo fresh.fresh
     rw [AddrMap.extend_other _ _ isNew] at map
-    exact addr _ _ map
+    change (h.push _)[l]? = some c at e
+    rw [Array.getElem?_push, ite_eq_right isNew] at e
+    exact addr _ _ _ e live map
   · refine free_lists_frame free.lists fresh.growth.cursor fits fun i watched => ?_
     have before := (free.watched (linkedReportFinish_ge_heapBase art.linked) lo watched).2
     exact image_congr (fresh.growth.readByte i before)
@@ -272,12 +263,12 @@ private theorem checked_answer {c : Content} (w : Nat)
     have cost := cell_lt_charge n
     by_cases lack : wordModulus - s.heapCursor < cellBytes (.natural n)
     · exact .inl ⟨_, by rw [answer, dite_eq_left lack]; rfl, by omega⟩
-    obtain ⟨t, a, ok⟩ := allocateLeaf_enough r.1.1 fine (Nat.le_of_not_lt lack)
-    have new := allocateLeaf_placed r.1.1 fine ok
+    obtain ⟨t, a, ok⟩ := allocateLeaf_enough r.1 fine (Nat.le_of_not_lt lack)
+    have new := allocateLeaf_placed r.1 fine ok
     have spent := new.spent
     rw [answer, dite_eq_right lack, ok, checkCursor]
     by_cases fits : t.heapCursor < wordModulus
-    · obtain ⟨ext, _, val⟩ := new.related r.1.1
+    · obtain ⟨ext, _, val⟩ := new.related r.1
       exact .inr ⟨_, t, _, dite_eq_left fits, by simp [build, Spec.alloc], ext,
         bump ⟨blocks, r⟩ page fine ok fits, val, by omega⟩
     · exact .inl ⟨_, dite_eq_right fits, by omega⟩
@@ -303,7 +294,7 @@ private theorem agrees (ops : PrivateNat m)
   obtain ⟨bs, heap⟩ := rel'
   obtain ⟨_, f, table⟩ := ops _ wf
   unfold host
-  rcases leafHost_agrees m scalarTable w wf live heap.1.1 vals with
+  rcases leafHost_agrees m scalarTable w wf live heap.1 vals with
     ⟨r, source, target⟩ | ⟨c, fine, source, target⟩
   · exact .inl ⟨r, source, by rw [target]; rfl⟩
   · refine .inr ⟨c, source, ?_⟩
@@ -338,6 +329,43 @@ theorem frugal (ops : PrivateNat m)
     cases ok
     omega
   · rw [done]
+    refine ⟨fun _ _ _ _ _ _ _ no => (nomatch no), ?_⟩
+    intro _ _ _ _ _ _ _ _ ok reply
+    cases ok
+    cases reply
+    omega
+
+/-! ## The laws that the contract asks
+
+`Correct` and the headroom certificate ask the laws in `binaryHostRel`, where the frontier may be at `2^32`.
+There `host` signals exhaustion even for an answer without an allocation. The host that allocates as the
+emitted code does needs no cursor check, because the reply that fills the memory is related. -/
+
+theorem hosts_in (ops : PrivateNat m) :
+    Hosts m scalarPrimitives (binaryHostRel art) scalarPrimitives.meaning (leafHostIn m scalarTable) := by
+  refine ⟨scalarPrimitives.admissible _, fun _ _ _ _ _ => rfl, ?_⟩
+  intro q h s am args w wf _ live rel vals
+  rcases leafHostIn_agrees m scalarTable w wf live rel.heap vals with ⟨r, src, tgt⟩ | ⟨c, fine, src, tgt⟩
+  · rw [show scalarPrimitives.meaning q h w = .refuse r from src, tgt]
+  rw [show scalarPrimitives.meaning q h w = .ok (build h c).2 (build h c).1 w from src, tgt]
+  rcases answerIn_related rel w fine with ⟨e, out, _⟩ | ⟨x, t, am', out, size, ext, next, val, _⟩
+  · exact .inl ⟨e, out⟩
+  · exact .inr ⟨x, t, am', none, out, size, ext, next, val, by simp [(ops _ wf).1]⟩
+
+theorem frugal_in (m : Spec.Module) :
+    Frugal m (binaryHostRel art) scalarPrimitives.meaning (leafHostIn m scalarTable) := by
+  intro q h s am args w wf _ live rel vals
+  rcases leafHostIn_agrees m scalarTable w wf live rel.heap vals with ⟨r, src, tgt⟩ | ⟨c, fine, src, tgt⟩
+  · rw [show scalarPrimitives.meaning q h w = .refuse r from src, tgt]
+    exact ⟨fun _ _ _ _ no => (nomatch no), fun _ _ _ _ _ _ _ _ no => (nomatch no)⟩
+  rw [show scalarPrimitives.meaning q h w = .ok (build h c).2 (build h c).1 w from src, tgt]
+  rcases answerIn_related rel w fine with ⟨e, out, full⟩ | ⟨x, t, am', out, _, _, _, _, _, cost⟩
+  · rw [out]
+    refine ⟨?_, fun _ _ _ _ _ _ _ _ _ no => (nomatch no)⟩
+    intro v h' w' r ok budget
+    cases ok
+    omega
+  · rw [out]
     refine ⟨fun _ _ _ _ _ _ _ no => (nomatch no), ?_⟩
     intro _ _ _ _ _ _ _ _ ok reply
     cases ok

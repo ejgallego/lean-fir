@@ -23,7 +23,7 @@ private theorem raiseFrontier {art : BinaryArtifact} {h : Spec.Heap .bits32}
     ∃ t, binaryHeapRel art h t am ∧ t.heapCursor = cursor ∧ t.memory.size = wordModulus := by
   have inside := heap.1.frontier.cursorInBounds
   have start : binaryHeapRel art h s am := by
-    refine ⟨[], heap, fun _ => ⟨low, by omega, by omega, addr, .empty (by omega) ?_, canon, nums⟩⟩
+    refine ⟨[], heap.1, fun _ => ⟨low, by omega, by omega, fun l _ a _ _ => addr l a, .empty (by omega) ?_, canon, nums⟩⟩
     exact fun n lt => zero n (lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase art.linked))
   have cap := (Nat.le_of_lt fits)
   have size := le_trans le cap
@@ -47,7 +47,7 @@ private theorem startAt {m : Spec.Module} {entries : Array Name} {input : Source
     packFromBase (tables := ClosureTables.ofModule art.artifact.source)
       (linkedReportFinish_pos art.artifact.linked) (linkedReportFinish_mod art.artifact.linked)
       (lt_of_le_of_lt room fits) legal.owned.heap limit (fun l c e alive => by
-        obtain ⟨_, _, _, _, _, _, _, obj⟩ := old.1.1.live l c e alive
+        obtain ⟨_, _, _, _, _, _, _, obj⟩ := old.1.live l c e alive
         exact obj.layout)
   simp only [Spec.start] at live hi zero canon nums
   obtain ⟨t, rel, cur, full⟩ := raiseFrontier (art := art.artifact) live lo addr zero
@@ -88,9 +88,9 @@ def Boundary (m : Spec.Module) (input : SourceInput) (left : Nat) : Prop :=
     linkedReportFinish art.artifact.linked + floorBytes ≤ wordModulus - left →
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art input init ∧
       init.state.mem.heapCursor = wordModulus - left ∧ init.state.mem.memory.size = wordModulus ∧
-      Hosts m scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning (NatHost.host m) ∧
-      Frugal m (binaryHeapRel art.artifact) scalarPrimitives.meaning (NatHost.host m) ∧
-      binaryHeadroom art.artifact (NatHost.host m) m `zero input init
+      Hosts m scalarPrimitives (binaryHostRel art.artifact) scalarPrimitives.meaning (leafHostIn m scalarTable) ∧
+      Frugal m (binaryHostRel art.artifact) scalarPrimitives.meaning (leafHostIn m scalarTable) ∧
+      binaryHeadroom art.artifact (leafHostIn m scalarTable) m `zero input init
 
 private theorem boundary {m input left}
     (ops : NatHost.PrivateNat m) (legal : Legal m input) (small : SmallRun m scalarPrimitives.meaning `zero input)
@@ -100,9 +100,8 @@ private theorem boundary {m input left}
   intro entries art acc room
   obtain ⟨init, related, cursor, size⟩ :=
     startAt art (legal binaryModel art acc _) small room lt aligned
-  have fits := lt_of_le_of_lt room lt
-  have hosts := NatHost.hosts (art := art.artifact) ops fits
-  have frugal := NatHost.frugal (art := art.artifact) ops fits
+  have hosts := NatHost.hosts_in (art := art.artifact) ops
+  have frugal := NatHost.frugal_in (art := art.artifact) m
   exact ⟨init, related, cursor, size, hosts, frugal,
     ⟨wordModulus - floorBytes - 8, by decide, by rw [cursor]; exact budget⟩,
     scalarPrimitives, scalarPrimitives.meaning, hosts, frugal, small⟩
@@ -134,8 +133,8 @@ theorem mod_wide_no_workspace {entries}
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art modWide init ∧
       init.state.mem.heapCursor = wordModulus - 8 ∧
       ¬ init.state.mem.AddressSpaceBudget (payloadBytes (.natural (2^64 + 1))) ∧
-      Hosts mod scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning (NatHost.host mod) ∧
-      binaryHeadroom art.artifact (NatHost.host mod) mod `zero modWide init := by
+      Hosts mod scalarPrimitives (binaryHostRel art.artifact) scalarPrimitives.meaning (leafHostIn mod scalarTable) ∧
+      binaryHeadroom art.artifact (leafHostIn mod scalarTable) mod `zero modWide init := by
   obtain ⟨init, related, cursor, _, hosts, _, cert⟩ := mod_wide_boundary art accepted room
   refine ⟨init, related, cursor, ?_, hosts, cert⟩
   intro budget
@@ -204,7 +203,7 @@ theorem exact_fit_not_related (art : BinaryArtifact)
   intro agrees
   have eq := agrees request #[] s am words 0 wf typed live rel (wordArgs am)
   rw [source_ok] at eq
-  have h := rel.choose_spec.1.1
+  have h := rel.choose_spec.1
   have fine : answerable (.leaf (.natural (2^33))) = true := by decide
   have extent : cellBytes (.natural (2^33)) = 40 := by
     have length : (naturalLimbs (2^33)).length = 1 :=

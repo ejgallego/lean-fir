@@ -63,7 +63,9 @@ from the unsuitability of a particular host.
 
 ## Classification and triage
 
-This is an obstruction to instantiating the binary host law. The
+This is an obstruction to instantiating the host laws in `binaryHeapRel`.
+The contract asks them in `binaryHostRel` (`TargetModel.HostRel`), which
+admits a frontier at 2³². The
 arithmetic helper's own scratch allocations are a separate issue.
 
 ## Workaround
@@ -83,5 +85,8 @@ None.
 The regression still proves the obstruction for the generic leaf host.
 `NatHost.hosts` and `NatHost.frugal` discharge both laws for modules whose
 well-formed requests are all private binary natural operations, provided
-the linked report and the source floor fit. The [arithmetic replays](repro/NatHeadroomReplay.lean)
-use both proofs. A general binary host remains a separate obligation.
+the linked report and the source floor fit. Both are laws in `binaryHeapRel`.
+
+In `binaryHostRel`, `NatHost.hosts_in` and `NatHost.frugal_in` prove the laws
+for `leafHostIn`, which allocates in released blocks and has no cursor check.
+The [arithmetic replays](repro/NatHeadroomReplay.lean) use these two.
