@@ -18,16 +18,10 @@ open Fir.LeanIR Fir.Compiler.PrimitiveSignatures
 
 variable {m : Spec.Module}
 
-private theorem declaredShape {r : Row} (decl : Declared m r) {d : Spec.Decl}
-    (found : m.program.findDecl? r.name = some d) : r.Matches d := by
-  obtain ⟨_, _, known, _, _, ok⟩ := decl
-  cases Option.some.inj (found.symm.trans known)
-  exact ok
-
 private theorem stringResult {r : Row} (decl : Declared m r) (result : r.result = .tagged) :
     ¬ StringSize.StringSizeTyped m r.name := by
   rintro ⟨_, d, _, _, found, _, _, _, _, typ⟩
-  have mismatch := (declaredShape decl found).2.2
+  have mismatch := (decl.shape found).2.2
   rw [typ, result] at mismatch
   contradiction
 
@@ -40,26 +34,20 @@ theorem length (decl : Declared m stringLength) :
 theorem byteArraySize (decl : Declared m arrayBytes) :
     ¬ ByteArraySize.ByteArraySizeTyped m arrayBytes.name := by
   rintro ⟨_, d, _, _, found, _, _, _, _, typ⟩
-  have mismatch := (declaredShape decl found).2.2
+  have mismatch := (decl.shape found).2.2
   rw [typ] at mismatch
   contradiction
-
-private theorem borrows {r : Row} (decl : Declared m r) {d : Spec.Decl}
-    (found : m.program.findDecl? r.name = some d) :
-    d.params.toList.map (·.borrow) = r.params.map Prod.snd := by
-  have eq := congrArg (List.map Prod.snd) (declaredShape decl found).2.1
-  simpa [Spec.RC.signature, Row.expected, Function.comp_def] using eq
 
 theorem getUTF8Byte (decl : Declared m stringByte) :
     ¬ ByteArraySizeAndReads.StringGetUTF8ByteTyped m stringByte.name := by
   rintro ⟨_, d, _, p, q, z, found, _, _, ps, _, borrowed, _⟩
-  have mismatch := borrows decl found
+  have mismatch := (decl.import_and_borrows found).2
   simp [ps, stringByte, borrowed] at mismatch
 
 theorem intNegSucc (decl : Declared m negSucc) :
     ¬ IntArith.OneObject m negSucc.name := by
   rintro ⟨d, _, found, _, _, _, borrowed, _⟩
-  have mismatch := congrArg (fun flags => List.all flags id) (borrows decl found)
+  have mismatch := congrArg (fun flags => List.all flags id) ((decl.import_and_borrows found).2)
   simp [List.all_map, negSucc, borrowed] at mismatch
 
 end FirTalos.Linking.Joint.SignatureGaps
