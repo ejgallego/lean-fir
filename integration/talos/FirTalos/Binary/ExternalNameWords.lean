@@ -85,9 +85,12 @@ private theorem platform_internalize (m : Module) :
 private theorem float_external_functions_helper :
     ∀ f ∈ ResidentFloat.externalFunctions, Helper f.name := by
   intro f member
-  obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp member
-  have hi' : i < 17 := by simpa [ResidentFloat.externalFunctions] using hi
-  interval_cases i <;> helper
+  have every (op : Fir.LeanIR.FloatPrimitives.Op) : Helper (ResidentFloat.helper op).name := by
+    cases op <;> helper
+  rcases Array.mem_push.mp member with mem | rfl
+  · obtain ⟨op, _, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp mem)
+    exact every _
+  · helper
 
 private theorem float_external_functions_flat :
     ∀ f ∈ ResidentFloat.externalFunctions, Flat f.name := by

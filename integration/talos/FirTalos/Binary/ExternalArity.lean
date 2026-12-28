@@ -24,40 +24,23 @@ private theorem RejectsEmpty.combine {x y : Option (List Content → Option Cont
   · exact hy
   · exact hx
 
-private theorem natNonempty (f : Name) : RejectsEmpty (natTable f) := by
-  unfold natTable
-  split <;> rfl
-
-private theorem intNonempty (f : Name) : RejectsEmpty (intTable f) := by
-  unfold intTable
-  split <;> rfl
-
-private theorem byteNonempty (f : Name) : RejectsEmpty (byteTable f) := by
-  unfold byteTable
-  split <;> rfl
-
-private theorem word32Nonempty (f : Name) : RejectsEmpty (word32Table f) := by
-  unfold word32Table
-  split <;> rfl
-
-private theorem word64Nonempty (f : Name) : RejectsEmpty (word64Table f) := by
-  unfold word64Table
-  split <;> rfl
-
-private theorem usizeNonempty (f : Name) : RejectsEmpty (usizeTable f) := by
-  unfold usizeTable
-  split <;> rfl
-
-private theorem stringNonempty (f : Name) : RejectsEmpty (stringTable f) := by
-  unfold stringTable
-  split <;> rfl
+private theorem floatNonempty (found : Option FloatPrimitives.Op) :
+    RejectsEmpty (found.map fun op => floatFunction op.entry.meaning) := by
+  cases found with
+  | none => rfl
+  | some op =>
+    change floatFunction op.entry.meaning [] = none
+    cases op.entry.meaning <;> rfl
 
 theorem scalarTable_empty (f : Name) : scalarTable f [] = none := by
   change RejectsEmpty (leafTable f)
   unfold leafTable
-  exact .combine (natNonempty f) (.combine (intNonempty f) (.combine (byteNonempty f)
-    (.combine (word32Nonempty f) (.combine (word64Nonempty f)
-      (.combine (usizeNonempty f) (stringNonempty f))))))
+  repeat' apply RejectsEmpty.combine
+  all_goals
+    first
+    | exact floatNonempty _
+    | simp only [natTable, intTable, byteTable, word32Table, word64Table, usizeTable, stringTable]
+      split <;> rfl
 
 variable {m : Spec.Module} {entry f : Name} {d : Spec.Decl}
 
