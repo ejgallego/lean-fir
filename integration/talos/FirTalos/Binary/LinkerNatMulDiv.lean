@@ -13,6 +13,7 @@ import FirTalos.Binary.HelperStays
 import FirTalos.Binary.HostedStoreRel
 import FirTalos.Binary.LinkerFixedWidthNat
 import FirTalos.Binary.LinkerLiteral
+import FirTalos.Binary.LinkerNatArith
 import FirTalos.Binary.LinkerNatDecision
 import FirTalos.Binary.MarkerLoop
 import FirTalos.ConcreteResidentBigNumeric
@@ -663,305 +664,71 @@ theorem natMulDivHelpers_nonempty : ∀ f ∈ natMulDivHelpers, f.body ≠ [] :=
   have h := List.all_eq_true.mp hAll f hf
   cases hb : f.body <;> simp [hb] at h ⊢
 
-private theorem bigExtName_isHelper (d : Name) :
-    isHelper (ResidentBigNumeric.externalName d) = true := by
-  have hEq : ResidentBigNumeric.externalName d =
-      .str .anonymous ("fir_big_ext_" ++ d.toString.replace "." "_") := rfl
-  rw [hEq]
-  unfold isHelper
-  rw [Bool.and_eq_true]
-  refine ⟨by rw [String.toList_append]; simp [List.isPrefixOf], ?_⟩
-  rw [Bool.not_eq_true', Bool.eq_false_iff]
-  intro hMem
-  obtain ⟨y, hy, hBEq⟩ := Array.contains_iff_exists_mem_beq.mp hMem
-  obtain ⟨x, _, rfl⟩ := Array.mem_map.mp hy
-  have hEqN := eq_of_beq hBEq
-  rw [extName_str] at hEqN
-  injection hEqN with _ hStr
-  have h4b : ("fir_big_ext_" ++ d.toString.replace "." "_").toList[4]? = some 'b' := by
-    rw [String.toList_append]; rfl
-  have h4e : ("fir_ext_" ++ x.toString.replace "." "_").toList[4]? = some 'e' := by
-    rw [String.toList_append]; rfl
-  rw [← hStr] at h4e; rw [h4e] at h4b; cases h4b
+open FirTalos.Binary.LinkerNatArith
+  (natPow_invariants natMul_invariants natMulGeneric_invariants bigValidateNatural_invariants
+   bigNaturalCount_invariants bigAllocate_invariants bigCompare_invariants makeNatural_invariants)
+open private isStillList still_of_isStillList declCalls calls_of_declCalls hasRuntimeCall
+  decOnce_isHelper from FirTalos.Binary.LinkerNatArith
 
-private theorem calls_nil {P : Name → Prop} : Calls P [] := by rw [Calls]; trivial
+private def divisionHelpers : List Fir.Wasm.Function := [
+  ResidentNatArithmetic.divGenericFunction, ResidentNatArithmetic.modGenericFunction,
+  ResidentNatArithmetic.divFunction, ResidentNatArithmetic.modFunction]
 
-private theorem calls_cons {P : Name → Prop} {i : Fir.Wasm.Instruction}
-    {is : List Fir.Wasm.Instruction} (h1 : CallsOne P i) (h2 : Calls P is) :
-    Calls P (i :: is) := by rw [Calls]; exact ⟨h1, h2⟩
+private def divisionCallees : List Name := [
+  ResidentNatArithmetic.divGenericName, ResidentNatArithmetic.modGenericName,
+  ResidentBigNumeric.validateNaturalName, ResidentBigNumeric.naturalCountName,
+  ResidentBigNumeric.allocateName, ResidentBigNumeric.compareName,
+  ResidentNumeric.makeNaturalName, ResidentRelease.decrementOnceName]
 
-private theorem calls_append {P : Name → Prop} :
-    ∀ {a b : List Fir.Wasm.Instruction}, Calls P a → Calls P b → Calls P (a ++ b)
-  | [], _, _, hb => hb
-  | _ :: _, _, ha, hb => by
-    rw [Calls] at ha
-    exact calls_cons ha.1 (calls_append ha.2 hb)
+private theorem divisionCallees_helper : ∀ n ∈ divisionCallees, isHelper n = true := by
+  intro n hn
+  simp only [divisionCallees, List.mem_cons, List.not_mem_nil, or_false] at hn
+  rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact natMulDivHelpers_isHelper ResidentNatArithmetic.divGenericFunction (by simp [natMulDivHelpers])
+  · exact natMulDivHelpers_isHelper ResidentNatArithmetic.modGenericFunction (by simp [natMulDivHelpers])
+  · exact bigValidateNatural_invariants.helper
+  · exact bigNaturalCount_invariants.helper
+  · exact bigAllocate_invariants.helper
+  · exact bigCompare_invariants.helper
+  · exact makeNatural_invariants.helper
+  · exact decOnce_isHelper
 
-private theorem callsOne_block {P : Name → Prop} {l : FVarId} {b : List Fir.Wasm.Instruction}
-    (hb : Calls P b) : CallsOne P (.block l b) := by rw [CallsOne]; exact hb
-
-private theorem callsOne_loop {P : Name → Prop} {l : FVarId} {b : List Fir.Wasm.Instruction}
-    (hb : Calls P b) : CallsOne P (.loop l b) := by rw [CallsOne]; exact hb
-
-private theorem callsOne_ifElse {P : Name → Prop} {a b : List Fir.Wasm.Instruction}
-    (ha : Calls P a) (hb : Calls P b) : CallsOne P (.ifElse a b) := by
-  rw [CallsOne]; exact ⟨ha, hb⟩
-
-private theorem callsOne_call_decl {P : Name → Prop} {n : Name} (hn : P n) :
-    CallsOne P (.call (.declaration n)) := by rw [CallsOne]; exact hn
-
-private theorem callsOne_other {P : Name → Prop} {i : Fir.Wasm.Instruction}
-    (h : CallsOne P i) : CallsOne P i := h
-
-private def collectCallsAcc (acc : List Name) : List Fir.Wasm.Instruction → List Name
-  | [] => acc
-  | i :: is => collectCallsAcc (collectCallsOneAcc acc i) is
-where
-  collectCallsOneAcc (acc : List Name) : Fir.Wasm.Instruction → List Name
-    | .call (.declaration n) => n :: acc
-    | .block _ b => collectCallsAcc acc b
-    | .loop _ b => collectCallsAcc acc b
-    | .ifElse a b => collectCallsAcc (collectCallsAcc acc a) b
-    | _ => acc
-
-private theorem mem_collectCallsAcc_of_mem {acc : List Name} {n : Name} :
-    ∀ bs, n ∈ acc → n ∈ collectCallsAcc acc bs
-  | [], h => h
-  | i :: is, h => mem_collectCallsAcc_of_mem is (mem_one i h)
-where
-  mem_one (i : Fir.Wasm.Instruction) {acc : List Name} (h : n ∈ acc) :
-      n ∈ collectCallsAcc.collectCallsOneAcc acc i := by
-    cases i with
-    | call t =>
-      cases t with
-      | declaration _ => exact List.mem_cons_of_mem _ h
-      | runtime _ => exact h
-    | block _ b => exact mem_collectCallsAcc_of_mem b h
-    | loop _ b => exact mem_collectCallsAcc_of_mem b h
-    | ifElse a b => exact mem_collectCallsAcc_of_mem b (mem_collectCallsAcc_of_mem a h)
-    | _ => exact h
-
-private def noRuntimeCalls : List Fir.Wasm.Instruction → Bool
-  | [] => true
-  | i :: is => noRuntimeCallsOne i && noRuntimeCalls is
-where
-  noRuntimeCallsOne : Fir.Wasm.Instruction → Bool
-    | .call (.runtime _) => false
-    | .block _ b | .loop _ b => noRuntimeCalls b
-    | .ifElse a b => noRuntimeCalls a && noRuntimeCalls b
-    | _ => true
-
-private theorem calls_of_collectAcc {P : Name → Prop} :
-    ∀ bs (acc : List Name), noRuntimeCalls bs = true →
-      (∀ n ∈ collectCallsAcc acc bs, P n) → Calls P bs
-  | [], _, _, _ => calls_nil
-  | i :: is, acc, hNr, hMem => by
-    simp only [noRuntimeCalls, Bool.and_eq_true] at hNr
-    exact calls_cons
-      (callsOne_of_collectAcc i acc hNr.1 (fun n hn => hMem n (mem_collectCallsAcc_of_mem is hn)))
-      (calls_of_collectAcc is (collectCallsAcc.collectCallsOneAcc acc i) hNr.2 hMem)
-where
-  callsOne_of_collectAcc (i : Fir.Wasm.Instruction) (acc : List Name)
-      (hNr : noRuntimeCalls.noRuntimeCallsOne i = true)
-      (hMem : ∀ n ∈ collectCallsAcc.collectCallsOneAcc acc i, P n) : CallsOne P i := by
-    cases i with
-    | call target =>
-      cases target with
-      | declaration n =>
-        exact callsOne_call_decl (hMem n (by simp [collectCallsAcc.collectCallsOneAcc]))
-      | runtime _ => simp [noRuntimeCalls.noRuntimeCallsOne] at hNr
-    | block _ b => exact callsOne_block (calls_of_collectAcc b acc hNr hMem)
-    | loop _ b => exact callsOne_loop (calls_of_collectAcc b acc hNr hMem)
-    | ifElse a b =>
-      simp only [noRuntimeCalls.noRuntimeCallsOne, Bool.and_eq_true] at hNr
-      exact callsOne_ifElse
-        (calls_of_collectAcc a acc hNr.1 (fun n hn => hMem n (mem_collectCallsAcc_of_mem b hn)))
-        (calls_of_collectAcc b (collectCallsAcc acc a) hNr.2 hMem)
-    | _ => simp [CallsOne]
-
-/-- Helper: check that an instruction list contains no `.globalGet` / `.globalSet`. -/
-private def noGlobals : List Fir.Wasm.Instruction → Bool
-  | [] => true
-  | i :: is => noGlobalsOne i && noGlobals is
-where
-  noGlobalsOne : Fir.Wasm.Instruction → Bool
-    | .globalGet _ _ | .globalSet _ _ => false
-    | .block _ b | .loop _ b => noGlobals b
-    | .ifElse a b => noGlobals a && noGlobals b
-    | _ => true
-
-private theorem still_of_noGlobals :
-    ∀ bs, noGlobals bs = true → ∀ ρ, regl ρ bs = bs
-  | [], _, _ => by unfold regl; rfl
-  | i :: is, h, ρ => by
-    simp only [noGlobals, Bool.and_eq_true] at h
-    unfold regl
-    simp only [stillOne_of_noGlobalsOne i h.1 ρ]
-    congr 1
-    exact still_of_noGlobals is h.2 ρ
-where
-  stillOne_of_noGlobalsOne (i : Fir.Wasm.Instruction) (h : noGlobals.noGlobalsOne i = true) :
-      ∀ ρ, FirTalos.Linker.reglOne ρ i = i := by
-    cases i with
-    | globalGet _ _ => simp [noGlobals.noGlobalsOne] at h
-    | globalSet _ _ => simp [noGlobals.noGlobalsOne] at h
-    | block _ b => intro ρ; rw [FirTalos.Linker.reglOne, still_of_noGlobals b h]
-    | loop _ b => intro ρ; rw [FirTalos.Linker.reglOne, still_of_noGlobals b h]
-    | ifElse a b =>
-      simp only [noGlobals.noGlobalsOne, Bool.and_eq_true] at h
-      intro ρ; rw [FirTalos.Linker.reglOne, still_of_noGlobals a h.1, still_of_noGlobals b h.2]
-    | _ => intro ρ; unfold FirTalos.Linker.reglOne; rfl
-
-/-- None of the 7 `Nat.{mul,div,mod,pow}` helpers reference any global index
-(`Still`), so dead-code pruning leaves their bodies verbatim (`regl ρ f.body = f.body`). -/
+/-- None of the arithmetic helpers depends on a mutable global index. -/
 theorem natMulDivHelpers_still : ∀ f ∈ natMulDivHelpers, ∀ ρ, regl ρ f.body = f.body := by
-  have hAll : natMulDivHelpers.all (fun f => noGlobals f.body) = true := by decide +kernel
-  intro f hf ρ
-  exact still_of_noGlobals f.body (List.all_eq_true.mp hAll f hf) ρ
-
-private theorem helper_callee_isHelper : ∀ n,
-    (n = ResidentNatArithmetic.mulGenericName ∨
-     n = ResidentNatArithmetic.divGenericName ∨
-     n = ResidentNatArithmetic.modGenericName ∨
-     n = ResidentNatArithmetic.externalName `Nat.mul ∨
-     n = ResidentNatArithmetic.externalName `Nat.pow ∨
-     n = ResidentBigNumeric.validateNaturalName ∨
-     n = ResidentBigNumeric.naturalCountName ∨
-     n = ResidentBigNumeric.naturalLowName ∨
-     n = ResidentBigNumeric.naturalHighName ∨
-     n = ResidentBigNumeric.allocateName ∨
-     n = ResidentBigNumeric.compareName ∨
-     n = ResidentBigNumeric.externalName `Nat.add ∨
-     n = ResidentBigNumeric.externalName `Nat.sub ∨
-     n = ResidentNumeric.makeNaturalName ∨
-     n = ResidentReferenceCount.incrementOnceName ∨
-     n = ResidentRelease.decrementOnceName) →
-    isHelper n = true := by
-  rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
-  · exact (simpleFir_isHelper_and_free "fir_nat_mul_generic" 'n' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_nat_div_generic" 'n' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_nat_mod_generic" 'n' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (natMulDiv_extName_isHelper_and_free .mul).1
-  · exact (natMulDiv_extName_isHelper_and_free .pow).1
-  · exact (simpleFir_isHelper_and_free "fir_big_numeric_validate_natural" 'b' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_big_numeric_natural_count" 'b' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_big_numeric_natural_low" 'b' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_big_numeric_natural_high" 'b' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_big_numeric_allocate" 'b' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_big_numeric_compare" 'b' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact bigExtName_isHelper `Nat.add
-  · exact bigExtName_isHelper `Nat.sub
-  · exact (simpleFir_isHelper_and_free "fir_numeric_make_natural" 'n' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_inc_once" 'i' (by decide) (by decide) (by decide) (by decide) (by decide)).1
-  · exact (simpleFir_isHelper_and_free "fir_dec_once" 'd' (by decide) (by decide) (by decide) (by decide) (by decide)).1
+  have hAll : natMulDivHelpers.all (fun f => isStillList f.body) = true := by decide +kernel
+  intro f hf
+  exact still_of_isStillList f.body (List.all_eq_true.mp hAll f hf)
 
 set_option maxRecDepth 8192 in
-/-- Every one of the 7 `Nat.{mul,div,mod,pow}` helpers is `Settled`:
-distinct from `rewindName`, all calls target helper names (zero runtime ops),
-and zero direct self-tail calls. -/
+private theorem division_settled {f : Fir.Wasm.Function} (hf : f ∈ divisionHelpers)
+    (free : Free f.name) : Settled f := by
+  have hTail : divisionHelpers.all (fun f => !containsDirectSelfTailCall f f.body) = true := by
+    decide +kernel
+  have hNoRuntime : divisionHelpers.all (fun f => !hasRuntimeCall f.body) = true := by
+    decide +kernel
+  have hCalls : divisionHelpers.all
+      (fun f => (declCalls f.body).all (divisionCallees.contains ·)) = true := by decide +kernel
+  refine ⟨free.1, calls_of_declCalls _ (by simpa using List.all_eq_true.mp hNoRuntime f hf) ?_,
+    by simpa using List.all_eq_true.mp hTail f hf⟩
+  intro n hn
+  exact divisionCallees_helper n (List.contains_iff_mem.mp
+    (List.all_eq_true.mp (List.all_eq_true.mp hCalls f hf) n hn))
+
+/-- Multiplication and power use the same helper proofs as left shift.
+Division and remainder check membership in the set of allowed callees
+independently of how many branches use each helper. -/
 theorem natMulDivHelpers_settled : ∀ f ∈ natMulDivHelpers, Settled f := by
-  have hTail : natMulDivHelpers.all (fun f => !containsDirectSelfTailCall f f.body) = true := by
-    decide +kernel
-  have hNr : natMulDivHelpers.all (fun f => noRuntimeCalls f.body) = true := by
-    decide +kernel
-  have hMulG : collectCallsAcc [] ResidentNatArithmetic.mulGenericFunction.body =
-      [ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentNumeric.makeNaturalName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.allocateName].reverse := rfl
-  have hDivG : collectCallsAcc [] ResidentNatArithmetic.divGenericFunction.body =
-      [ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.compareName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.allocateName,
-       ResidentNumeric.makeNaturalName,
-       ResidentNumeric.makeNaturalName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.allocateName,
-       ResidentRelease.decrementOnceName,
-       ResidentNumeric.makeNaturalName].reverse := rfl
-  have hModG : collectCallsAcc [] ResidentNatArithmetic.modGenericFunction.body =
-      [ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.compareName,
-       ResidentBigNumeric.allocateName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentNumeric.makeNaturalName,
-       ResidentNumeric.makeNaturalName,
-       ResidentBigNumeric.allocateName,
-       ResidentRelease.decrementOnceName,
-       ResidentRelease.decrementOnceName,
-       ResidentNumeric.makeNaturalName,
-       ResidentBigNumeric.allocateName,
-       ResidentRelease.decrementOnceName].reverse := rfl
-  have hMul : collectCallsAcc [] ResidentNatArithmetic.mulFunction.body =
-      [ResidentNumeric.makeNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentBigNumeric.naturalHighName,
-       ResidentBigNumeric.naturalHighName,
-       ResidentBigNumeric.naturalLowName,
-       ResidentBigNumeric.naturalLowName,
-       ResidentNumeric.makeNaturalName,
-       ResidentNatArithmetic.mulGenericName,
-       ResidentNatArithmetic.mulGenericName].reverse := rfl
-  have hDiv : collectCallsAcc [] ResidentNatArithmetic.divFunction.body =
-      [ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentNatArithmetic.divGenericName].reverse := rfl
-  have hMod : collectCallsAcc [] ResidentNatArithmetic.modFunction.body =
-      [ResidentNumeric.makeNaturalName,
-       ResidentNatArithmetic.modGenericName].reverse := rfl
-  have hPow : collectCallsAcc [] ResidentNatArithmetic.powFunction.body =
-      [ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.validateNaturalName,
-       ResidentBigNumeric.naturalCountName,
-       ResidentReferenceCount.incrementOnceName,
-       ResidentBigNumeric.naturalHighName,
-       ResidentRelease.decrementOnceName,
-       ResidentBigNumeric.naturalHighName,
-       ResidentBigNumeric.naturalLowName,
-       ResidentRelease.decrementOnceName,
-       ResidentNatArithmetic.externalName `Nat.mul,
-       ResidentRelease.decrementOnceName,
-       ResidentRelease.decrementOnceName,
-       ResidentNatArithmetic.externalName `Nat.mul,
-       ResidentRelease.decrementOnceName].reverse := rfl
   intro f hf
-  have hTl : containsDirectSelfTailCall f f.body = false := by
-    have := List.all_eq_true.mp hTail f hf; simpa using this
-  have hN : noRuntimeCalls f.body = true := List.all_eq_true.mp hNr f hf
-  refine ⟨(natMulDivHelpers_free f hf).1, calls_of_collectAcc f.body [] hN ?_, hTl⟩
+  have free := natMulDivHelpers_free f hf
   simp only [natMulDivHelpers, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · intro n hn; rw [hMulG, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp)
-  · intro n hn; rw [hDivG, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp)
-  · intro n hn; rw [hModG, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp)
-  · intro n hn; rw [hMul, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp)
-  · intro n hn; rw [hDiv, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl | rfl <;> simp)
-  · intro n hn; rw [hMod, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl <;> simp)
-  · intro n hn; rw [hPow, List.mem_reverse] at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-    exact helper_callee_isHelper n (by rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp)
+  · exact natMulGeneric_invariants.settled
+  · exact division_settled (by simp [divisionHelpers]) free
+  · exact division_settled (by simp [divisionHelpers]) free
+  · exact natMul_invariants.settled
+  · exact division_settled (by simp [divisionHelpers]) free
+  · exact division_settled (by simp [divisionHelpers]) free
+  · exact natPow_invariants.settled
 
 /-- Every single linker step preserves any `Settled` helper in `natMulDivHelpers`. -/
 theorem step_keeps_natMulDivHelper {s : ResidentLinker.Step} {m out : Fir.Wasm.Module}
@@ -4527,15 +4294,12 @@ theorem natMulDiv_installed_and_pruned
 
 end HostedBridge
 
-/-! ## 5. Mechanized counterexamples for remaining multi-limb `div`/`mod` and `pow` scratch
+/-! ## 5. Historical arithmetic witnesses for scratch allocation
 
-See `bugs/FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch.md`.
-With exact-size Comba `Nat.mul` and in-place `div`/`mod` (commit `3aa3b6e0e`),
-`Nat.mul` allocates exact `cellBytes` with zero scratch and zero aliasing, and
-single-limb `Nat.div`/`Nat.mod` run with zero remainder-buffer scratch.
-Multi-limb `Nat.div`/`Nat.mod` (`nb ≥ 2`) still allocate one `nb`-limb
-temporary remainder buffer (`32 + 8 * nb` bytes), and `Nat.pow` still holds
-transient `factor` and `result` temporaries simultaneously. -/
+The following inequalities record costs of the old algorithms. They do
+not establish related starts or Talos executions. See the aligned source
+and binary witnesses and engine regressions in `bugs/repro/NatHeadroom.lean`,
+`NatHeadroomBinary.lean` and `nat-headroom.mjs`. -/
 
 section Counterexamples
 
@@ -4546,11 +4310,7 @@ private theorem cellBytes_natural_oneLimb {n : Nat} (hPos : 0 < n) (hLt : n < UI
       (by simpa using (show 1 ≤ n by omega)) (by simpa using hLt)
   simp [cellBytes, payloadBytes, hLen, headerBytes, align8]
 
-/-- Multi-limb `Nat.div (2^65) (2^64 + 1) = 1` (`nb = 2`, immediate result!):
-source heap growth is `0`, `reservedBytes = 0`, and `leafHost` allocates `0`
-bytes; `divMultiLimbBody` allocates a 2-limb (`48`-byte) temporary remainder
-buffer `rawLocal` before dividing in place. At `cursor = wordModulus - 17`,
-`leafHost` and `binaryHeadroom` succeed while `divMultiLimbBody` OOM-traps (`48 > 17`). -/
+/-- The former two-limb remainder buffer cost 48 bytes for an immediate quotient. -/
 theorem natDiv_multiLimb_remBuf_exceeds_zero :
     let res := Nat.div (2 ^ 65) (2 ^ 64 + 1)
     let remBufAlloc := headerBytes + naturalLimbBytes * 2
@@ -4563,11 +4323,7 @@ theorem natDiv_multiLimb_remBuf_exceeds_zero :
     wordModulus < cursor + remBufAlloc := by
   decide
 
-/-- Multi-limb `Nat.mod (2^64 + 2) (2^64 + 1) = 1` (`nb = 2`, immediate result!):
-source heap growth is `0`, `reservedBytes = 0`, and `leafHost` allocates `0`
-bytes; `divMultiLimbBody` allocates a 2-limb (`48`-byte) temporary remainder
-buffer `rawLocal` before trimming and releasing it. At `cursor = wordModulus - 17`,
-`leafHost` and `binaryHeadroom` succeed while `divMultiLimbBody` OOM-traps (`48 > 17`). -/
+/-- The former two-limb remainder buffer cost 48 bytes for an immediate remainder. -/
 theorem natMod_multiLimb_remBuf_exceeds_zero :
     let res := Nat.mod (2 ^ 64 + 2) (2 ^ 64 + 1)
     let remBufAlloc := headerBytes + naturalLimbBytes * 2
@@ -4580,11 +4336,7 @@ theorem natMod_multiLimb_remBuf_exceeds_zero :
     wordModulus < cursor + remBufAlloc := by
   decide
 
-/-- `Nat.pow 2 33 = 2^33`: `objectBytes = 52`, `cellBytes = 40`, `reservedBytes = 0`.
-Even with exact-size `Nat.mul`, `powFunction` squares `factor` to `2^32` (`40` bytes)
-and then multiplies `2 * 2^32` (`40` bytes) before releasing `factor` — peak cursor
-advance `80` bytes (`> 52`). At `cursor = wordModulus - 53`, `leafHost` and
-`binaryHeadroom` succeed while `powFunction` OOM-traps (`80 > 53`). -/
+/-- Two simultaneous one-limb products cost 80 bytes for a 40-byte result. -/
 theorem natPow_scratch_exceeds_objectBytes :
     let res := Nat.pow 2 33
     let factorSquare := headerBytes + naturalLimbBytes * 1

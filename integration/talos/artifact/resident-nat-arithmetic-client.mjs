@@ -347,8 +347,15 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
     const ah = snapshot(a), bh = snapshot(b);
     for (const [operation, expected] of [[div, d === 0n ? 0n : n / d],
       [mod, d === 0n ? n : n % d], [modCaller, d === 0n ? n : n % d]]) {
+      const before = frontier() >>> 0;
       const result = operation(a, b);
+      const growth = (frontier() >>> 0) - before;
       canonicalResult(result, expected);
+      if (d < (1n << 64n) || n.toString(2).length - d.toString(2).length < 32) {
+        const bytes = expected <= 0x7fff_ffffn ? 0 : host.readHeader(result).bytes;
+        assert.ok(growth === 0 || growth === bytes,
+          `div/mod grew by ${growth} bytes for a ${bytes}-byte result`);
+      }
       release(result);
       synchronize(host);
       assert.equal(naturalValue(host, a), n, "div/mod changed borrowed dividend");
@@ -377,6 +384,18 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
       (randomWord() << 64n) | randomWord();
     const d = (randomWord() << 64n) | (index % 3 === 0 ? 0n : randomWord());
     divModCase(n, d);
+  }
+  // Short quotients need only their output allocation. Vary both leading
+  // limbs, the number of correction passes and the trimmed remainder size.
+  const skew = ((1n << 31n) + 1n) * (1n << 66n) - 1n;
+  divModCase(0xffff_fffen * skew - 1n, skew); // Two corrections.
+  for (const width of [65n, 95n, 96n, 97n, 127n, 128n, 129n, 4096n]) {
+    const d = (1n << (width - 1n)) | (randomWord() << (width - 65n)) | 1n;
+    for (const q of [1n, 2n, 0x7fff_ffffn, 0x8000_0000n, 0xffff_ffffn, 1n << 32n]) {
+      for (const r of [0n, 1n, 1n << 31n, 1n << 64n, d - 1n]) {
+        divModCase(q * d + r, d);
+      }
+    }
   }
   const recycledLeft = naturalInput(host, dividend), recycledRight = naturalInput(host, divisor);
   const recycle = () => {

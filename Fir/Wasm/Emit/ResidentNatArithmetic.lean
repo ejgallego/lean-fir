@@ -20,7 +20,8 @@ lean-zip Level-1 entry without narrowing Lean Naturals to wasm32. It reuses the
 accepted arbitrary-limb resident layout and the existing stack-safe Nat
 add/sub/compare helpers. Small 32-bit multiplication takes a direct word path;
 larger multiplication uses base-2^32 schoolbook accumulation over the existing
-64-bit limbs. Division retains its structured bit walker.
+64-bit limbs. Division checks short quotients by a streaming subtraction
+before falling back to the structured bit walker.
 -/
 
 inductive LinkError where
@@ -709,7 +710,8 @@ def shiftLeftFunction : Function := {
 /-- In-place arbitrary-precision division and remainder.
 Single-limb divisors (`nb == 1`) divide in registers with zero remainder-buffer
 allocation (`new bytes == exact result cellBytes`). Multi-limb divisors
-(`nb ≥ 2`) allocate a single `nb`-limb remainder buffer once and (for `div` when
+(`nb ≥ 2`) use registers for short quotients. The remaining cases use a
+single `nb`-limb remainder buffer and (for `div` when
 the quotient exceeds 64 bits) a single exact-size quotient buffer once, then
 divide in place. Borrowed operands are never mutated or aliased (`x % 0`,
 `x / 1`, and `x % d` for `x < d` return fresh copies for heap operands). -/
@@ -955,9 +957,98 @@ private def divMultiStep (tag : String) : List Instruction := [
         .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
         .br (divLocal (tag ++ "SubLoop"))])]] []]
 
-/-- Multi-limb divisor (`nb ≥ 2`, `left > right`, `na ≥ nb ≥ 2`): allocates one
-`nb`-limb remainder buffer and (when `withQuotient` and `qCount ≥ 2`) one exact
-`qCount`-limb quotient buffer, dividing completely in place. -/
+/-- Read the most significant 64 bits, left justified. Both operands have at
+least two limbs here. A shift by 64 would wrap to zero in Wasm, so skip the
+second load altogether when the leading limb already has its top bit set. -/
+private def normalizedTop (ptr count top dest : FVarId) : List Instruction := [
+  .localGet top, .i64Clz, .localSet divAux64Local,
+  .localGet top, .localGet divAux64Local, .i64Shl, .localSet dest,
+  .localGet divAux64Local, .i64Eqz,
+  .ifElse [] ([
+    .localGet count, .i32Const .uint32 2, .i32Sub, .localSet indexLocal,
+    .localGet dest] ++ divLimbAddr ptr indexLocal 3 ++ [
+    .i64Load .uint64 0, .i64Const .uint64 64, .localGet divAux64Local, .i64Sub,
+    .i64ShrU, .i64Or, .localSet dest])]
+
+private inductive DigitPass where
+  | compare
+  | measure
+  | write
+
+/-- Subtract q times the divisor in base B = 2^32, low digits first. With
+borrow c and digits xᵢ, yᵢ, the intermediate q*yᵢ + c + (B-1-xᵢ) is at
+most B²-1. Its high word is the next borrow, its complemented low word
+the result digit. The first pass is read-only, including on an overestimate.
+Only the write pass visits a result pointer, with an even digit count. -/
+private def divDigitPass (pass : DigitPass) : List Instruction :=
+  let step := divLocal (match pass with
+    | .compare => "compareDigits"
+    | .measure => "measureDigits"
+    | .write => "writeDigits")
+  [.i32Const .uint32 0, .localSet indexLocal,
+   .i64Const .uint64 0, .localSet divCur64Local] ++
+  (match pass with
+   | .measure => [.i32Const .uint32 0, .localSet countLocal]
+   | _ => []) ++ [
+  .loop step (
+    divLimbAddr rightParam indexLocal 2 ++ [
+    .i32Load .uint32 0, .i64ExtendI32U .uint64, .localGet divB64Local, .i64Mul,
+    .localGet divCur64Local, .i64Add] ++
+    divLimbAddr leftParam indexLocal 2 ++ [
+    .i32Load .uint32 0, .i32Const .uint32 0xffffffff, .i32Xor, .i64ExtendI32U .uint64,
+    .i64Add, .localSet divTmp64Local,
+    .localGet divTmp64Local, .i64Const .uint64 32, .i64ShrU, .localSet divCur64Local] ++
+    (match pass with
+     | .compare => []
+     | .measure => [
+       .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Const .uint32 0xffffffff, .i32Ne,
+       .ifElse [
+         .localGet indexLocal, .i32Const .uint32 1, .i32ShrU,
+         .i32Const .uint32 1, .i32Add, .localSet countLocal] []]
+     | .write => divLimbAddr divOutLocal indexLocal 2 ++ [
+       .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Const .uint32 0xffffffff,
+       .i32Xor, .i32Store .uint32 0]) ++ [
+    .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
+    .localGet indexLocal, .localGet wordLocal, .i32LtU,
+    .ifElse [.br step] []])]
+
+/-- A quotient of at most 32 bits needs no heap workspace. Truncate both
+operands at the bit where the divisor has 32 bits left. The estimate can
+only err upward, by at most two. Correct it by comparing the final borrow
+to the dividend above the scanned digits. For remainder, an accepted pass
+also measures the exact output. Recompute just its low limbs into the final
+allocation, or use one wrapping i64 subtraction when it fits a register. -/
+private def divShortQuotient (withQuotient : Bool) : List Instruction :=
+  let retry := divLocal "correctEstimate"
+  normalizedTop leftParam leftCountLocal divRem64Local divCur64Local ++
+  normalizedTop rightParam rightCountLocal divTmp64Local divB64Local ++ [
+  .localGet divCur64Local,
+  .i32Const .uint32 32, .localGet partCountLocal, .i32Sub, .i64ExtendI32U .uint64, .i64ShrU,
+  .localGet divB64Local, .i64Const .uint64 32, .i64ShrU,
+  .i64DivU, .localSet divB64Local,
+  .localGet leftCountLocal, .localGet rightCountLocal, .i32Eq,
+  .ifElse [.i64Const .uint64 0, .localSet divRem64Local] [],
+  .localGet rightCountLocal, .i32Const .uint32 1, .i32Shl, .localSet wordLocal,
+  .loop retry (
+    divDigitPass (if withQuotient then .compare else .measure) ++ [
+    .localGet divCur64Local, .localGet divRem64Local, .i64GtU,
+    .ifElse [
+      .localGet divB64Local, .i64Const .uint64 1, .i64Sub, .localSet divB64Local,
+      .br retry] []])] ++
+  (if withQuotient then divReturnU64 divB64Local else [
+    .localGet countLocal, .i32Const .uint32 2, .i32LtU,
+    .ifElse ([
+      .localGet leftParam, .i64Load .uint64 (u32 headerBytes),
+      .localGet rightParam, .i64Load .uint64 (u32 headerBytes),
+      .localGet divB64Local, .i64Mul, .i64Sub, .localSet divAux64Local] ++
+      divReturnU64 divAux64Local) []] ++
+    divAllocNatural countLocal divOutLocal ++ [
+    .localGet countLocal, .i32Const .uint32 1, .i32Shl, .localSet wordLocal] ++
+    divDigitPass .write ++ [.localGet divOutLocal] ++ divAsObject ++ [.ret])
+
+/-- Multi-limb divisor with left > right. Every immediate quotient has
+bit-length difference < 32. The wider fallback uses a single divisor-sized
+remainder buffer and, when needed, an exact quotient allocation. -/
 private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
   -- Compute aBits (countLocal), bBits (partCountLocal), shift = aBits - bBits (partCountLocal).
   .localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
@@ -971,6 +1062,12 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
   .i32Const .uint32 64, .localGet divTmp64Local, .i64Clz, .i32WrapI64 .uint32, .i32Sub,
   .i32Add, .localSet partCountLocal,
   .localGet countLocal, .localGet partCountLocal, .i32Sub, .localSet partCountLocal] ++
+  -- Check the limb difference too, so very large bit counts cannot
+  -- wrap into the short path. Within one limb the difference is exact.
+  [.localGet leftCountLocal, .localGet rightCountLocal, .i32Sub,
+   .i32Const .uint32 2, .i32LtU,
+   .localGet partCountLocal, .i32Const .uint32 32, .i32LtU, .i32And,
+   .ifElse (divShortQuotient withQuotient) []] ++
   -- Allocate single nb-limb remainder buffer `rawLocal`.
   divAllocNatural rightCountLocal rawLocal ++ [
   -- Preload rawLocal := leftParam >>> (shift + 1).
