@@ -15,7 +15,8 @@ import FirTalos.HostedValidate.Artifact
 
 `jointNoFailure` in `JointFailure` proves the third. `JointPlaced` covers closures too, but the derivations here
 are for programs without closures (`ClosureEntry.none`). There `jointRefines_of` in `JointRefinement` derives the
-first statement from the second, so only `JointPlaced` is open. With closures the runs also need `HostedIdle`.
+first statement from the second. `jointPlaced` in `JointPlacement` proves the second for every table, and
+`jointContract` puts the parts together. With closures the runs also need `HostedIdle`.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
@@ -98,7 +99,7 @@ end Guard
 variable (prims : Primitives) (host : Spec.Module → TargetOracle)
 
 /-- The first clause of `JointContract`: the binary refines the source run. `jointRefines_of` derives it from
-`JointPlaced`, which is **not proved**. -/
+`JointPlaced`, for a table without closure operations. -/
 def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
@@ -138,7 +139,7 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     ∀ trace world why, ¬ binaryModel.Behaves (host mod) artifact.artifact artifact.exportSymbol init
       (.exhausted trace world why)
 
-/-- **Not proved.** One run of the linker for all entries of the table. It is the counterpart of
+/-- One run of the linker for all entries of the table. `jointPlaced` in `JointPlacement` proves it. It is the counterpart of
 `warm_word_placement`: the parts of the two artifacts fit, and every operation agrees with the guarded host,
 both in the run that observes and in the bounded run. It has no source host and no run.
 

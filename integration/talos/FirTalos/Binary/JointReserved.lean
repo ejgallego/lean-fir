@@ -46,7 +46,7 @@ def Late (n : Name) : Prop :=
 its call is late. -/
 theorem rewrite_late {s : ResidentLinker.Step} (step : s ∈ (artifactFrontPolicy art entries).steps)
     {r : ResidentCallSite.Rewrite} (mem : r ∈ callSiteRewritesForStep s) :
-    r.target = .runtime .getTag ∨ s ∈ batch2Steps ∧ ∀ n, r.target = .declaration n → Late n := by
+    r.target = .runtime .getTag ∨ s ∈ batch2Steps ∧ ∃ n, r.target = .declaration n ∧ Late n := by
   have at_ : s ∈ (artifactFrontPolicy art entries).steps.toList := Array.mem_toList_iff.mpr step
   rw [artifactFrontPolicy_steps_split, List.mem_append, List.mem_append, List.mem_append] at at_
   have none (h : callSiteRewritesForStep s = #[]) : False := by rw [h] at mem; simp at mem
@@ -70,10 +70,7 @@ theorem rewrite_late {s : ResidentLinker.Step} (step : s ∈ (artifactFrontPolic
           ResidentNatArithmetic.callSiteRewrites, ResidentArray.trustedCallSiteRewrites, ResidentNatShift.callSiteRewrites,
           ResidentUSize.callSiteRewrites, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at mem
     all_goals rcases mem with rfl | rfl | rfl | rfl | rfl
-    all_goals
-      intro n eq
-      cases eq
-      exact ⟨by decide, by decide, by decide⟩
+    all_goals exact ⟨_, rfl, by decide, by decide, by decide⟩
   · cases List.mem_singleton.mp tail; exact (none rfl).elim
 
 /-- **The first batch and the step for the caches leave the late calls and their imports.** -/
@@ -157,11 +154,10 @@ theorem callers_apart (ok : compileBinaryArtifact program entries = .ok art)
     (mem : r ∈ callSiteRewritesForStep t) (target : r.target = .declaration n) {v : FVarId}
     (local_ : v ∈ r.locals.map (·.1)) {f : FwFunction} (inside : f ∈ R.functions)
     (calls : .declaration n ∈ targets f.body) : (∀ e ∈ f.params, e.1 ≠ v) ∧ ∀ e ∈ f.locals, e.1 ≠ v := by
-  obtain ⟨which, lates⟩ : t ∈ batch2Steps ∧ ∀ n, r.target = .declaration n → Late n := by
-    rcases rewrite_late step mem with tag | late
+  obtain ⟨which, late⟩ : t ∈ batch2Steps ∧ Late n := by
+    rcases rewrite_late step mem with tag | ⟨which, _, same, late⟩
     · rw [target] at tag; cases tag
-    · exact late
-  have late := lates n target
+    · rw [target] at same; cases same; exact ⟨which, late⟩
   obtain ⟨p, d, s, x, install, front, plan⟩ := compiled_plan ok
   obtain ⟨a1, a2, a3, first, second, third, _⟩ := artifactFrontPolicy_phases plan
   obtain ⟨c, through, stays⟩ := late_calls_stay first second
