@@ -32,7 +32,7 @@ open scoped Fir.LeanIR.Spec.RC
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
-open FirTalos.ClosureShapes (KindsFit)
+open FirTalos.ClosureShapes (KindsFit projects)
 open private split_program from FirTalos.HostedContinuation
 open private bind_success from FirTalos.HostedEntry
 open private bindList bind_eq from Fir.LeanIR.Spec.OwnershipParams
@@ -744,6 +744,7 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (fits : ∀ {f ks d}, mod.program.findDecl? f = some d → (f, ks) ∈ tables.shapes →
       ∃ params, declarationParameterKinds? mod.program d = some params ∧ KindsFit ks params)
+    (accepts : reuse.Fits tables)
     (targets : ∀ ds, closureCands = some ds → ∀ t ∈ ds, t ∈ mod.program.decls)
     (framed : ∀ {sf wf a rk}, ClosureFrame mod art caches closureCands
       (GeneralFrameStackRel mod art caches closureCands CustomFrame) sf wf a rk → CustomFrame sf wf a rk)
@@ -798,6 +799,7 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
   obtain ⟨index, lookup, physical⟩ := st.image.physical inLocals
   obtain ⟨a, rfl⟩ : ∃ a, w = .word32 a := by cases related; exact ⟨_, rfl⟩
   have tests := match_call st.dispatch st.descriptors st.ready st.idle st.heapRel wf related live shape lt transfer
+    accepts
   rcases run_rows tests lookup art.adaptedFromSource resolved physical st.emptyStack _ (fun r mem => (rowOk r mem).1) _ _ _ _ _ emitChain
     reached with ⟨depth, r, labels', rowCode, mem₁, ks, lanes, left, mem, same, emitRow, pending, caps, packed, atRow⟩ |
       ⟨no, _⟩

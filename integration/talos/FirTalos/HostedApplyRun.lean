@@ -19,6 +19,7 @@ open scoped Fir.LeanIR.Spec.RC
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
+open FirTalos.ClosureShapes (projects)
 open private split_program from FirTalos.HostedContinuation
 open private bind_success from FirTalos.HostedEntry
 open private binderNamesUnique_jmp_step from FirTalos.HostedGeneralSimulation

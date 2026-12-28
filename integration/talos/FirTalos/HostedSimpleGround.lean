@@ -99,7 +99,8 @@ theorem compiled_meetsContract_of_simpleGround
     (nullary : decl.params = #[])
     (ground : (mod.metaOf entry).initClass = .simpleGround)
     (code : decl.value = .code body)
-    (repr : ImpureType.ofExpr? decl.type = some ty) :
+    (repr : ImpureType.ofExpr? decl.type = some ty)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   by_cases hSlotted : entry ∈ instanceSlots art.artifact
   · have hReq : entry ∈ entries := covered.resolve_right (fun h => h hSlotted)
@@ -120,7 +121,8 @@ theorem compiled_meetsContract_hosted
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
-      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_all_nonGround art src tgt accepted closures request admissible relatedHost
 
@@ -132,7 +134,8 @@ theorem compiled_meetsContract_of_noInternalGround
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
-      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_hosted art src tgt accepted closures request admissible relatedHost
 

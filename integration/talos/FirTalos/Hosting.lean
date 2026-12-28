@@ -49,6 +49,11 @@ def Takeable (h : Spec.Heap .bits32) (l : Spec.Location) (c : Spec.HeapCell .bit
     (xs : Array (Spec.Value .bits32)) : Prop :=
   xs.size < arity ∧ (∀ v ∈ xs.toList, v.loc? ≠ some l) ∧ ∃ h', Transferred h l c xs h'
 
+/-- Is the operation a test of a closure? -/
+def _root_.Fir.Wasm.RuntimeOp.isClosureTest : RuntimeOp → Bool
+  | .closureMatches .. => true
+  | _ => false
+
 /-- What the source knows about a call: the corresponding step of the source succeeds. -/
 def Fine (tables : ClosureTables) (h : Spec.Heap .bits32) (am : AddrMap) (store : Wasm.Store Host)
     (args : List Wasm.Value) : RuntimeOp → Prop
@@ -121,17 +126,39 @@ theorem Justified.box_range {kind : BoxedScalarKind} {result : AbiKind} {store :
     rw [eq]
     refine Nat.lt_of_le_of_lt (Nat.le_of_eq (UInt32.toNat_ofNat_of_lt' (Nat.lt_trans lt (by decide)))) lt
 
-/-- A test that accepts at least the justified calls. -/
+/-- The call is justified. If it is a test of a closure, the tables that relate the closure satisfy `fits`. -/
+def JustifiedIn (fits : ClosureTables → Prop) (op : RuntimeOp) (store : Wasm.Store Host) (args : List Wasm.Value) : Prop :=
+  ∃ tables h am, MemRel true tables h store.host.runtime.heap am ∧ Fine tables h am store args op ∧
+    (op.isClosureTest = true → fits tables)
+
+theorem JustifiedIn.justified {fits : ClosureTables → Prop} {op : RuntimeOp} {store : Wasm.Store Host} {args : List Wasm.Value}
+    (ok : JustifiedIn fits op store args) : Justified op store args :=
+  have ⟨tables, h, am, rel, fine, _⟩ := ok
+  ⟨tables, h, am, rel, fine⟩
+
+/-- A guard accepts at least the justified calls. It can restrict the tables of the closures that a test takes. -/
 structure CallGuard where
   test : RuntimeOp → Wasm.Store Host → List Wasm.Value → Bool
-  accepts : ∀ {op store args}, Justified op store args → test op store args = true
+  fits : ClosureTables → Prop := fun _ => True
+  accepts : ∀ {op store args}, JustifiedIn fits op store args → test op store args = true
 
 /-- The guard that accepts every call. -/
-def CallGuard.open : CallGuard := ⟨fun _ _ _ => true, fun _ => rfl⟩
+def CallGuard.open : CallGuard where
+  test _ _ _ := true
+  accepts _ := rfl
 
 open Classical in
 /-- The guard that accepts the justified calls only. -/
-noncomputable def CallGuard.strict : CallGuard := ⟨fun op store args => decide (Justified op store args), decide_eq_true⟩
+noncomputable def CallGuard.strict : CallGuard where
+  test op store args := decide (Justified op store args)
+  accepts := fun ⟨tables, h, am, rel, fine, _⟩ => decide_eq_true ⟨tables, h, am, rel, fine⟩
+
+open Classical in
+/-- The guard that accepts the justified calls only, and a test of a closure only with tables that satisfy `fits`. -/
+noncomputable def CallGuard.strictIn (fits : ClosureTables → Prop) : CallGuard where
+  test op store args := decide (JustifiedIn fits op store args)
+  fits := fits
+  accepts := decide_eq_true
 
 def CallGuard.wrap (guard : CallGuard) (op : RuntimeOp) (f : Wasm.HostFn Host) : Wasm.HostFn Host :=
   { f with invoke := fun store args =>
@@ -148,6 +175,11 @@ namespace Hosting
 def reuses : Hosting → Bool
   | frontier => false
   | lists _ => true
+
+/-- The tables of the closures that a test of the hosts accepts. -/
+def Fits : Hosting → ClosureTables → Prop
+  | frontier, _ => True
+  | lists guard, tables => guard.fits tables
 
 instance : Coe Hosting Bool := ⟨reuses⟩
 
@@ -175,11 +207,12 @@ theorem _root_.Fir.Compiler.Primitives.MemRel.plain {mem : MemoryState} (rel : H
     MemRel Hosting.frontier.reuses tables h mem am := rel
 
 /-- A justified call is not refused. -/
-theorem wrap_invoke (rel : MemRel hosting tables h store.host.runtime.heap am) (fine : Fine tables h am store args op) :
+theorem wrap_invoke (rel : MemRel hosting tables h store.host.runtime.heap am) (fine : Fine tables h am store args op)
+    (fits : op.isClosureTest = true → hosting.Fits tables := by nofun) :
     (hosting.wrap op f).invoke store args = f.invoke store args := by
   cases hosting with
   | frontier => rfl
-  | lists guard => exact ite_eq_left (guard.accepts ⟨tables, h, am, rel, fine⟩)
+  | lists guard => exact ite_eq_left (guard.accepts ⟨tables, h, am, rel, fine, fits⟩)
 
 /-! A call is not refused if the source makes the same step. -/
 
@@ -287,12 +320,13 @@ theorem wrap_closureMatches {fn f' : Lean.Name} {arity arity' fixed : Nat} {l : 
     (descriptors : store.host.closureDescriptors = tables.descriptors)
     (val : SpecValueRel am (.word32 w) (.object (.heap l)))
     (live : Spec.live h l = .ok c) (shape : c.object = .closure f' arity' captures)
-    (free : hosting = .frontier ∨ (store.host.closureRemaining = 0 ∧ Takeable h l c arity' captures)) :
+    (free : hosting = .frontier ∨ (store.host.closureRemaining = 0 ∧ Takeable h l c arity' captures))
+    (fits : hosting.Fits tables) :
     (hosting.wrap (.closureMatches fn arity fixed) f).invoke store [objectArg w] = f.invoke store [objectArg w] := by
   rcases free with rfl | ⟨idle, takes⟩
   · rfl
   · exact wrap_invoke (op := .closureMatches fn arity fixed) rel
-      ⟨idle, dispatch, descriptors, w, l, c, f', arity', captures, rfl, val, live, shape, takes⟩
+      ⟨idle, dispatch, descriptors, w, l, c, f', arity', captures, rfl, val, live, shape, takes⟩ fun _ => fits
 
 /-- A projection from the application in progress is not refused. The closure itself need not be live any more: the
 match has taken its captures, and they are what the source still holds. With reuse a projection must be pending, and
@@ -316,8 +350,7 @@ def quiet : RuntimeOp → Bool
   | _ => false
 
 theorem wrap_quiet (shape : quiet op = true) : (hosting.wrap op f).invoke store args = f.invoke store args := by
-  refine wrap_invoke rel ?_
-  cases op <;> first | trivial | cases shape
+  refine wrap_invoke rel ?_ ?_ <;> cases op <;> first | trivial | nofun
 
 end Calls
 
@@ -337,6 +370,14 @@ theorem justified_of_returns {values : List Wasm.Value} {out : Wasm.Store Host}
     Justified op store args ∧ f.invoke store args = .Return values out := by
   obtain ⟨ok, ran⟩ := wrap_returns ran
   exact ⟨of_decide_eq_true ok, ran⟩
+
+open Classical in
+/-- With the guard `strictIn fits`, a call that returns was justified in this sense. -/
+theorem justifiedIn_of_returns {fits : ClosureTables → Prop} {values : List Wasm.Value} {out : Wasm.Store Host}
+    (ran : ((lists (.strictIn fits)).wrap op f).invoke store args = .Return values out) :
+    JustifiedIn fits op store args ∧ f.invoke store args = .Return values out :=
+  have ⟨ok, ran⟩ := wrap_returns ran
+  ⟨of_decide_eq_true ok, ran⟩
 
 /-- A justified test of a closure has a live source closure behind its argument, with the tables of the store. No
 projection is pending, and the source can take the captures. -/

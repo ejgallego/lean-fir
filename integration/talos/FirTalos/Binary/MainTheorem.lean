@@ -123,7 +123,8 @@ theorem hosted_correct_unconditional {reuse : FirTalos.Concrete.Hosting}
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
-      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_hosted art src tgt accepted.wide (.inl accepted.1) request admissible relatedHost
 

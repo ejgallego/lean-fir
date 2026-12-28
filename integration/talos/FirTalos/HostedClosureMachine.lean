@@ -27,7 +27,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compil
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
-open FirTalos.ClosureShapes (KindsFit)
+open FirTalos.ClosureShapes (KindsFit projects)
 open private split_program from FirTalos.HostedContinuation
 open private representedKind from FirTalos.ConcreteResolver
 
@@ -60,22 +60,11 @@ theorem Pending.idle (p : Pending hosting tables h m app cursor heap n 0) : n = 
   | frontier => exact rest
   | lists => exact rest.1
 
-/-- The descriptor of a closure that the host has taken is one that the module packs for its function. -/
-theorem shape_of_take {s t : MemoryState} (rel : HeapRel tables h s m)
+/-- The descriptor of a related closure is one that the module packs for its function. -/
+theorem shape_of_view {s : MemoryState} {md : ClosureMetadata} (rel : HeapRel tables h s m)
     (val : SpecValueRel m (.word32 a) (.object (.heap l))) (live : Spec.live h l = .ok c)
-    (shape : c.object = .closure f arity xs) (lt : xs.size < arity)
-    (take : takeClosureApplication s tables.dispatch tables.descriptors a = .ok (t, ⟨a, f, arity, ks, lanes⟩)) :
-    (f, ks) ∈ tables.shapes := by
-  obtain ⟨md, view⟩ := rel.read_closure val live shape lt
-  have same : md.captureKinds = ks := by
-    obtain ⟨old, read, _⟩ := view.snapshot
-    simp only [takeClosureApplication, view.read, read, bind, Except.bind, pure, Except.pure] at take
-    repeat' split at take
-    all_goals first
-      | (cases take; done)
-      | (cases take; rfl)
-      | (injection take with take; injection take with _ take; injection take with _ _ _ take; exact take)
-  subst same
+    (shape : c.object = .closure f arity xs) (view : Decoded tables s m a c f arity xs md) :
+    (f, md.captureKinds) ∈ tables.shapes := by
   cases val with
   | heap _ _ map heap =>
     obtain ⟨atCell, alive⟩ := spec_live_iff.mp live
@@ -101,6 +90,23 @@ theorem shape_of_take {s t : MemoryState} (rel : HeapRel tables h s m)
         | (cases metadata; exact packed)
         | (rw [← Except.ok.inj metadata]; exact packed)
 
+/-- The descriptor of a closure that the host has taken. -/
+theorem shape_of_take {s t : MemoryState} (rel : HeapRel tables h s m)
+    (val : SpecValueRel m (.word32 a) (.object (.heap l))) (live : Spec.live h l = .ok c)
+    (shape : c.object = .closure f arity xs) (lt : xs.size < arity)
+    (take : takeClosureApplication s tables.dispatch tables.descriptors a = .ok (t, ⟨a, f, arity, ks, lanes⟩)) :
+    (f, ks) ∈ tables.shapes := by
+  obtain ⟨md, view⟩ := rel.read_closure val live shape lt
+  have same : md.captureKinds = ks := by
+    obtain ⟨old, read, _⟩ := view.snapshot
+    simp only [takeClosureApplication, view.read, read, bind, Except.bind, pure, Except.pure] at take
+    repeat' split at take
+    all_goals first
+      | (cases take; done)
+      | (cases take; rfl)
+      | (injection take with take; injection take with _ take; injection take with _ _ _ take; exact take)
+  exact same ▸ shape_of_view rel val live shape view
+
 /-- What a test does in a store, for every function, arity and number of captures. -/
 def Tests (hosting : Hosting) (tables : ClosureTables) (h : Spec.Heap .bits32) (m : AddrMap) (store : Wasm.Store Host)
     (a : Word32) (f : Name) (arity : Nat) (xs : Array (Spec.Value .bits32)) : Prop :=
@@ -121,8 +127,8 @@ theorem match_call {mod : Spec.Module} {rt : Spec.Runtime .bits32} {roots : Spec
     (ready : clearFailure store = store) (idle : store.host.closureRemaining = 0)
     (rel : MemRel hosting tables rt.heap store.host.runtime.heap m) (wf : Spec.HeapWF mod rt roots)
     (val : SpecValueRel m (.word32 a) (.object (.heap l))) (live : Spec.live rt.heap l = .ok c)
-    (shape : c.object = .closure f arity xs) (lt : xs.size < arity) (transfer : Transferred rt.heap l c xs h') :
-    Tests hosting tables h' m store a f arity xs := by
+    (shape : c.object = .closure f arity xs) (lt : xs.size < arity) (transfer : Transferred rt.heap l c xs h')
+    (accepts : hosting.Fits tables) : Tests hosting tables h' m store a f arity xs := by
   intro g n k
   obtain ⟨md, view⟩ := rel.heap.read_closure val live shape lt
   have read := view.matches g n k
@@ -149,7 +155,7 @@ theorem match_call {mod : Spec.Module} {rt : Spec.Runtime .bits32} {roots : Spec
         { closureMatchesFn g n k with invoke := closureMatchesReuse g n k }).invoke store [objectArg a] =
         closureMatchesReuse g n k store [objectArg a] :=
       Hosting.wrap_closureMatches (hosting := .lists guard) rel dispatch descriptors val live shape
-        (.inr ⟨idle, takeable_of_wf wf live shape lt transfer⟩)
+        (.inr ⟨idle, takeable_of_wf wf live shape lt transfer⟩) accepts
     rw [open_]
     refine ⟨fun no => ?_, fun yes => ?_⟩
     · rw [no] at read
@@ -234,12 +240,6 @@ theorem project_call {i left : Nat} {p : AbiKind} {v : Spec.Value .bits32}
         related⟩
       rw [open_]
       exact closureProjReuse_more (store := inApplication base heap ⟨a, f, arity, ks, lanes⟩ (left + 2)) rfl rfl read
-
-/-- The row projects this capture. -/
-def projects (params : Array AbiKind) (i : Nat) : Bool :=
-  match params[i]? with
-  | some .erased => false
-  | _ => true
 
 theorem projects_eq (fit : KindsFit ks params) {i : Nat} {k : AbiKind} (atKind : ks[i]? = some k) :
     projects params i = !(k == .erased) := by

@@ -1125,7 +1125,8 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
       (hostedModelIn reuse hostedServices).FitsHeadroom art.artifact tgt mod entry input init →
       input.rt.globals.lookup entry = some v →
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init
-        (.exhausted tr w ev)) :
+        (.exhausted tr w ev))
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   refine compiled_meetsContract_of_protocol (reuse := reuse) art src tgt cut ?_ ?_
   · intro m pre lowered valid layout input init legal start b beh

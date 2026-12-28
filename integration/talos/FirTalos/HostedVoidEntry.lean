@@ -298,7 +298,8 @@ private theorem void_regular_protocol
     (input : SourceInput) (init : TargetInit)
     (legal : LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
       ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input)
-    (start : RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init) :
+    (start : RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     (∀ b, ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init b →
       ∃ s, SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input s ∧
         Behavior.Refines Eq (ResultRel mod src ((hostedModelIn reuse hostedServices).HeapRel art.artifact))
@@ -383,7 +384,8 @@ theorem compiled_meetsContract_of_void_regular
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (code : decl.value = .code body)
-    (repr : ImpureType.ofExpr? decl.type = some .void) :
+    (repr : ImpureType.ofExpr? decl.type = some .void)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   have both := void_regular_protocol art src tgt accepted closures admissible relatedHost
     found regular code repr
@@ -428,7 +430,8 @@ theorem compiled_meetsContract_of_protocol
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (covered : (mod.metaOf entry).initClass = .regular ∨
-      (entry ∈ entries ∧ entry ∈ instanceSlots art.artifact)) :
+      (entry ∈ entries ∧ entry ∈ instanceSlots art.artifact))
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
   by_cases hVoid : t = .void

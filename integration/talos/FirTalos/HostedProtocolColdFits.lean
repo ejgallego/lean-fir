@@ -70,7 +70,8 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
     (declCode : decl.value = .code body)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     ∀ (m : Fir.Wasm.Module) (pre : AdaptedModule)
       (input : SourceInput) (init : TargetInit) (am0 : AddrMap)
       (frugalOracle : Spec.ExternalOracle .bits32),
@@ -159,7 +160,8 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
     (hNotVoid : evalTy ≠ .void)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_discharged art src tgt
     request accepted closures admissible relatedHost slotted found nullary declTy lazy
@@ -259,7 +261,8 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
     (declCode : decl.value = .code body)
     (hNotVoid : evalTy ≠ .void)
     (noTail : ∀ m n, Fir.Wasm.lower mod.program = .ok m → route m entries = .ok n →
-      ∀ f ∈ n.functions, (rewriteFunction f).1 = f) :
+      ∀ f ∈ n.functions, (rewriteFunction f).1 = f)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_closed art src tgt
     request accepted closures admissible relatedHost slotted found nullary declTy lazy

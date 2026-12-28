@@ -25,7 +25,8 @@ theorem hosted_wide_correct {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Modu
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (accepted : WideAccepted mod entry) (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
-    (related : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
+    (related : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   have known := closuresResolve_of_compile art.compiled
   obtain ⟨_, _, _, order⟩ := reordered_of_compile art

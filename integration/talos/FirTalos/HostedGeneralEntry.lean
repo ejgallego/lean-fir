@@ -555,7 +555,8 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
       (calleeDecl : Spec.Decl) (attr : ExternAttrData),
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
       mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
-      Nonempty (GeneralStepOutcome st)) :
+      Nonempty (GeneralStepOutcome st))
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     Nonempty (SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
       hosts services oracle tgt
       (cachedDeclarationNames mod.program)
@@ -595,7 +596,8 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     (hNotVoid : ty ≠ .void)
     (tgt : TargetOracle)
     (relatedHost : OracleRel mod
-      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt) :
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art oracle tgt := by
   obtain ⟨_, _, hExpAt, _, _, hExpName⟩ := hostedLookupExport_source_fields art.exported
   exact general_meetsContract (reuse := reuse)

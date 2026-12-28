@@ -314,7 +314,8 @@ theorem compiled_meetsContract_of_closedLazy_cold {reuse : FirTalos.Concrete.Hos
       ProtocolColdMissReached reuse mod entries entry decl body evalTy art m pre
         hostedServices frugalOracle tgt input init am0 →
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init
-        (.exhausted tr w ev)) :
+        (.exhausted tr w ev))
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   refine compiled_meetsContract_of_closedLazy_protocol art src tgt cut accepted found nullary
     declTy lazy declCode hNotVoid coldSimulation ?_ coldFits ?_

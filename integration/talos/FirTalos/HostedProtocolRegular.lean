@@ -104,7 +104,8 @@ private theorem regular_protocol
     (input : SourceInput) (init : TargetInit)
     (legal : LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
       ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input)
-    (start : RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init) :
+    (start : RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     (∀ b, ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init b →
       ∃ s, SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input s ∧
         Behavior.Refines Eq (ResultRel mod src ((hostedModelIn reuse hostedServices).HeapRel art.artifact))
@@ -191,7 +192,8 @@ theorem compiled_meetsContract_of_regular_protocol
     (regular : (mod.metaOf entry).initClass = .regular)
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty)
-    (kept : ty ≠ .void) :
+    (kept : ty ≠ .void)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   have both := regular_protocol art src tgt accepted closures admissible relatedHost
     found regular code repr kept
@@ -250,7 +252,8 @@ theorem compiled_meetsContract_of_nonvoid_protocol
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     (covered : (mod.metaOf entry).initClass = .regular ∨
       (entry ∈ entries ∧ entry ∈ instanceSlots art.artifact))
-    (result : (art.abi : HostedAbi).results ≠ []) :
+    (result : (art.abi : HostedAbi).results ≠ [])
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   obtain ⟨d, body, t, found, code, repr, kept⟩ := compiled_nonvoid_entry art accepted
     (hostedBackend_abi art accepted.start.1) result

@@ -1215,7 +1215,8 @@ private theorem unslotted_customFrameReturn_nonTop
     (hBody : st.body = .return x)
     (hNotTop : ¬ (st.sFrames = [.cache entry] ∧ st.restWasm = []))
     (hFrame : UnslottedFrame mod entry art caches closureCands st.sFrames st.restWasm st.am st.retKind)
-    (hReturn : ∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) :
+    (hReturn : ∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     Nonempty (GeneralStepOutcome st) := by
   generalize hS : st.sFrames = sf at hFrame hNotTop
   generalize hW : st.restWasm = wf at hFrame hNotTop
@@ -1426,7 +1427,8 @@ private theorem unslotted_step
       (mod.metaOf entry).initClass = .closedLazy)
     (miss : input.rt.globals.lookup entry = none)
     (oracleRel : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
-    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt) :
+    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
     ∀ (st : SimStateRel mod entry artN (ClosureTables.ofModule n) hosts hostedServices oracle tgt
         (cachedDeclarationNames mod.program) none
@@ -1512,7 +1514,8 @@ private theorem unslotted_lazy_protocol
     (input : SourceInput) (init : TargetInit)
     (legal : LegalInput mod entry ((hostedModelIn reuse hostedServices).slots art.artifact) src
       ((hostedModelIn reuse hostedServices).HeapRel art.artifact) HostedAbiMatches art.abi input)
-    (start : RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init) :
+    (start : RelatedStart ((hostedModelIn reuse hostedServices).HeapRel art.artifact) art input init)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     (∀ b, ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init b →
       ∃ s, SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input s ∧
         Behavior.Refines Eq (ResultRel mod src ((hostedModelIn reuse hostedServices).HeapRel art.artifact))
@@ -1609,7 +1612,8 @@ theorem compiled_meetsContract_of_closedLazy_unslotted
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy)
     (code : decl.value = .code body)
-    (repr : ImpureType.ofExpr? decl.type = some ty) :
+    (repr : ImpureType.ofExpr? decl.type = some ty)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   have both := unslotted_lazy_protocol art src tgt accepted closures admissible relatedHost
     unslotted found nullary lazy code repr
@@ -1632,7 +1636,8 @@ theorem compiled_meetsContract_of_all_nonGround
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
-      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
+      (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   by_cases hReg : (mod.metaOf entry).initClass = .regular
   · exact compiled_meetsContract_of_protocol art src tgt accepted closures admissible

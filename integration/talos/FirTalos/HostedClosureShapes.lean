@@ -1,6 +1,7 @@
 import Fir.Compiler.HeapPartialApply
 import Fir.Wasm.LoweredCalls
 import FirTalos.Binary.RoutedOperationSet
+import FirTalos.Hosting
 
 /-!
 # The descriptor of a related closure fits its function
@@ -44,51 +45,111 @@ theorem KindsFit.refines {ks params : Array AbiKind} (fit : KindsFit ks params) 
   cases Option.some.inj (at_.symm.trans atParam)
   cases k <;> cases p <;> first | rfl | cases compatible
 
+/-- Every descriptor in the tables fits the function that packs it. -/
+def TablesFit (program : ImpureProgram) (tables : Fir.Wasm.Concrete.SpecHeap.ClosureTables) : Prop :=
+  ∀ {f ks d}, program.findDecl? f = some d → (f, ks) ∈ tables.shapes →
+    ∃ params, declarationParameterKinds? program d = some params ∧ KindsFit ks params
+
+/-- The hosts accept the closures of a program: the restriction of the guard to certain tables is no stronger than
+`TablesFit`. -/
+class Serves (program : ImpureProgram) (hosting : FirTalos.Concrete.Hosting) : Prop where
+  accepts : ∀ {tables}, TablesFit program tables → hosting.Fits tables
+
+instance {program : ImpureProgram} : Serves program .frontier := ⟨fun _ => trivial⟩
+instance {program : ImpureProgram} : Serves program (.lists .open) := ⟨fun _ => trivial⟩
+instance {program : ImpureProgram} : Serves program (.lists .strict) := ⟨fun _ => trivial⟩
+instance {program : ImpureProgram} : Serves program (.lists (.strictIn (TablesFit program))) := ⟨id⟩
+instance {program : ImpureProgram} {b : Bool} : Serves program (.ofBool b) := ⟨fun _ => by cases b <;> trivial⟩
+
 /-- `ks` is a descriptor for a proper prefix of the `arity` parameters of a declaration named `f`. -/
 def Shape (program : ImpureProgram) (f : Name) (arity : Nat) (ks : Array AbiKind) : Prop :=
   ∃ d ∈ program.decls, d.name = f ∧ ∃ params, declarationParameterKinds? program d = some params ∧
     params.size = arity ∧ ks.size < arity ∧ KindsFit ks params
 
-/-- The target is not a partial application, or it packs a descriptor that fits. -/
+/-- What a call outside a closure row satisfies. A partial application packs a descriptor that fits. The two closure
+operations occur in rows only. -/
 def Good (program : ImpureProgram) : CallTarget → Prop
   | .runtime (.partialApply f arity _ ks _) => Shape program f arity ks
+  | .runtime (.closureMatches ..) | .runtime (.closureProj ..) => False
   | _ => True
 
-/-- All calls of the code are good. -/
-def Packs (program : ImpureProgram) (code : List Instruction) : Prop := ∀ t ∈ targets code, Good program t
+/-- Does the row emit a projection for capture `i`? It does unless the parameter is erased. -/
+def projects (params : Array AbiKind) (i : Nat) : Bool :=
+  match params[i]? with
+  | some .erased => false
+  | _ => true
+
+/-- A row for `fixed` captures of `f` has `n` projections. -/
+def Projections (program : ImpureProgram) (f : Name) (fixed n : Nat) : Prop :=
+  ∃ d ∈ program.decls, d.name = f ∧ ∃ params, declarationParameterKinds? program d = some params ∧
+    n = (List.range fixed).countP (projects params)
+
+/-- The code of the captures, with `n` projections and no other call. -/
+inductive Loads : Nat → List Instruction → Prop
+  | nil : Loads 0 []
+  | const {n k v c} : Loads n c → Loads n (.i32Const k v :: c)
+  | get {n x c} : Loads n c → Loads n (.localGet x :: c)
+  | proj {n f arity fixed i k c} : Loads n c → Loads (n + 1) (.call (.runtime (.closureProj f arity fixed i k)) :: c)
+
+theorem Loads.append {n k : Nat} {a b : List Instruction} (ha : Loads n a) (hb : Loads k b) : Loads (n + k) (a ++ b) := by
+  induction ha with
+  | nil => simpa using hb
+  | const _ ih => exact .const ih
+  | get _ ih => exact .get ih
+  | proj _ ih => rw [Nat.add_right_comm]; exact .proj ih
+
+/-- **The calls of lowered code.** They are good, and a test of a closure is followed directly by its branch. The branch
+that it takes on a match begins with the projections. -/
+inductive Packs (program : ImpureProgram) : List Instruction → Prop
+  | nil : Packs program []
+  | quiet {i c} : targetsOne i = [] → (∀ l b, i ≠ .block l b) → (∀ l b, i ≠ .loop l b) → (∀ a b, i ≠ .ifElse a b) →
+      Packs program c → Packs program (i :: c)
+  | called {t c} : Good program t → Packs program c → Packs program (.call t :: c)
+  | inBlock {l b c} : Packs program b → Packs program c → Packs program (.block l b :: c)
+  | inLoop {l b c} : Packs program b → Packs program c → Packs program (.loop l b :: c)
+  | branch {a b c} : Packs program a → Packs program b → Packs program c → Packs program (.ifElse a b :: c)
+  | row {f arity fixed n loads body other c} : Projections program f fixed n → Loads n loads → Packs program body →
+      Packs program other → Packs program c →
+      Packs program (.call (.runtime (.closureMatches f arity fixed)) :: .ifElse (loads ++ body) other :: c)
 
 variable {program : ImpureProgram} {a b : List Instruction} {i : Instruction}
 
 namespace Packs
 
-theorem nil : Packs program [] := fun _ h => by simp [targets] at h
-
 theorem append (ha : Packs program a) (hb : Packs program b) : Packs program (a ++ b) := by
-  intro t h
-  obtain ⟨j, mem, h⟩ := RoutedOps.targets_mem.mp h
-  exact (List.mem_append.mp mem).elim (fun mem => ha t (RoutedOps.targets_mem.mpr ⟨j, mem, h⟩))
-    fun mem => hb t (RoutedOps.targets_mem.mpr ⟨j, mem, h⟩)
+  induction ha with
+  | nil => exact hb
+  | quiet h1 h2 h3 h4 _ ih => exact .quiet h1 h2 h3 h4 ih
+  | called h _ ih => exact .called h ih
+  | inBlock h _ _ ih => exact .inBlock h ih
+  | inLoop h _ _ ih => exact .inLoop h ih
+  | branch h h' _ _ _ ih => exact .branch h h' ih
+  | row h1 h2 h3 h4 _ _ _ ih => exact .row h1 h2 h3 h4 ih
 
 theorem cons (hi : Packs program [i]) (hb : Packs program b) : Packs program (i :: b) := hi.append hb
 
-theorem one (h : ∀ t ∈ targetsOne i, Good program t) : Packs program [i] := by
-  intro t mem
-  obtain ⟨j, at_, mem⟩ := RoutedOps.targets_mem.mp mem
-  cases List.mem_singleton.mp at_
-  exact h t mem
+theorem of_silent (c : List Instruction) (h : targets c = []) : Packs program c := by
+  match c with
+  | [] => exact .nil
+  | i :: c =>
+    simp only [targets, List.append_eq_nil_iff] at h
+    have rest := of_silent c h.2
+    cases i with
+    | block l b => exact .inBlock (of_silent b (by simpa only [targetsOne] using h.1)) rest
+    | loop l b => exact .inLoop (of_silent b (by simpa only [targetsOne] using h.1)) rest
+    | ifElse a b =>
+      have both := by simpa only [targetsOne, List.append_eq_nil_iff] using h.1
+      exact .branch (of_silent a both.1) (of_silent b both.2) rest
+    | _ => exact .quiet h.1 nofun nofun nofun rest
+termination_by sizeOf c
 
-theorem flat (h : targetsOne i = []) : Packs program [i] := one fun t mem => by rw [h] at mem; cases mem
+theorem flat (h : targetsOne i = []) : Packs program [i] := of_silent _ (by simp [targets, h])
 
-theorem call {t : CallTarget} (h : Good program t) : Packs program [.call t] :=
-  one fun u mem => by simp only [targetsOne, List.mem_singleton] at mem; exact mem ▸ h
+theorem call {t : CallTarget} (h : Good program t) : Packs program [.call t] := .called h .nil
 
-theorem block {l : FVarId} (h : Packs program a) : Packs program [.block l a] :=
-  one fun t mem => h t (by simpa only [targetsOne] using mem)
+theorem block {l : FVarId} (h : Packs program a) : Packs program [.block l a] := .inBlock h .nil
 
-theorem ifElse (ha : Packs program a) (hb : Packs program b) : Packs program [.ifElse a b] :=
-  one fun t mem => by
-    simp only [targetsOne, List.mem_append] at mem
-    exact mem.elim (ha t) (hb t)
+theorem ifElse (ha : Packs program a) (hb : Packs program b) : Packs program [.ifElse a b] := .branch ha hb .nil
 
 theorem plain (h : ∀ i ∈ a, targetsOne i = []) : Packs program a := by
   induction a with
@@ -96,6 +157,44 @@ theorem plain (h : ∀ i ∈ a, targetsOne i = []) : Packs program a := by
   | cons i a ih => exact .cons (.flat (h i (by simp))) (ih fun j hj => h j (by simp [hj]))
 
 end Packs
+
+private theorem Loads.targets_eq {n : Nat} {c : List Instruction} (h : Loads n c) {f : Name} {arity fixed : Nat}
+    {ks : Array AbiKind} {k : AbiKind} : CallTarget.runtime (.partialApply f arity fixed ks k) ∉ targets c := by
+  induction h with
+  | nil => simp [targets]
+  | const _ ih | get _ ih | proj _ ih => simpa [targets, targetsOne] using ih
+
+/-- A partial application in the code packs a descriptor that fits. -/
+theorem Packs.shape {c : List Instruction} (h : Packs program c) {f : Name} {arity fixed : Nat} {ks : Array AbiKind}
+    {k : AbiKind} (called : CallTarget.runtime (.partialApply f arity fixed ks k) ∈ targets c) :
+    Shape program f arity ks := by
+  have split : ∀ {a b : List Instruction}, CallTarget.runtime (.partialApply f arity fixed ks k) ∈ targets (a ++ b) →
+      CallTarget.runtime (.partialApply f arity fixed ks k) ∈ targets a ∨
+      CallTarget.runtime (.partialApply f arity fixed ks k) ∈ targets b := fun mem => by
+    obtain ⟨i, at_, mem⟩ := RoutedOps.targets_mem.mp mem
+    exact (List.mem_append.mp at_).imp (fun at_ => RoutedOps.targets_mem.mpr ⟨i, at_, mem⟩)
+      fun at_ => RoutedOps.targets_mem.mpr ⟨i, at_, mem⟩
+  induction h with
+  | nil => simp [targets] at called
+  | quiet none_ _ _ _ _ ih => exact ih (by simpa [targets, none_] using called)
+  | called good _ ih =>
+    simp only [targets, targetsOne, List.cons_append, List.nil_append, List.mem_cons] at called
+    rcases called with rfl | called
+    · exact good
+    · exact ih called
+  | inBlock _ _ ih ih' | inLoop _ _ ih ih' =>
+    simp only [targets, targetsOne, List.mem_append] at called
+    exact called.elim ih ih'
+  | branch _ _ _ ih ih' ih'' =>
+    simp only [targets, targetsOne, List.mem_append] at called
+    exact called.elim (·.elim ih ih') ih''
+  | row _ loads _ _ _ ih ih' ih'' =>
+    simp only [targets, targetsOne, List.mem_append, List.cons_append, List.nil_append, List.mem_cons, reduceCtorEq,
+      CallTarget.runtime.injEq, false_or] at called
+    rcases called with (called | called) | called
+    · exact (split called).elim (fun mem => (loads.targets_eq mem).elim) ih
+    · exact ih' called
+    · exact ih'' called
 
 private theorem ok_bind {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
     (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
@@ -165,23 +264,30 @@ private theorem getLocal_flat {ctx : Context} {x : FVarId} {r : Instruction × A
     (ok : getLocal ctx x = .ok r) : targetsOne r.1 = [] := by
   unfold getLocal at ok; split at ok <;> cases ok; simp [targetsOne]
 
-private theorem compileArg_packs {ctx : Context} {x : LCNF.Arg .impure} {r : List Instruction × AbiKind}
-    (ok : compileArg ctx x = .ok r) : Packs program r.1 := by
+private theorem compileArg_flat {ctx : Context} {x : LCNF.Arg .impure} {r : List Instruction × AbiKind}
+    (ok : compileArg ctx x = .ok r) : ∀ i ∈ r.1, targetsOne i = [] := by
   unfold compileArg at ok
   split at ok
-  · cases ok; exact .flat (by simp [targetsOne])
-  · split at ok <;> cases ok; exact .flat (by simp [targetsOne])
+  · cases ok; simp [targetsOne]
+  · split at ok <;> cases ok; simp [targetsOne]
   · contradiction
 
-private theorem compileArgs_packs {ctx : Context} {xs : Array (LCNF.Arg .impure)}
-    {r : List Instruction × Array AbiKind} (ok : compileArgs ctx xs = .ok r) : Packs program r.1 := by
+private theorem compileArg_packs {ctx : Context} {x : LCNF.Arg .impure} {r : List Instruction × AbiKind}
+    (ok : compileArg ctx x = .ok r) : Packs program r.1 := .plain (compileArg_flat ok)
+
+private theorem compileArgs_flat {ctx : Context} {xs : Array (LCNF.Arg .impure)}
+    {r : List Instruction × Array AbiKind} (ok : compileArgs ctx xs = .ok r) : ∀ i ∈ r.1, targetsOne i = [] := by
   unfold compileArgs at ok
   rw [← Array.foldlM_toList] at ok
-  refine fold_keeps (Q := fun r => Packs program r.1) ?_ .nil ok
+  refine fold_keeps (Q := fun r => ∀ i ∈ r.1, targetsOne i = []) ?_ (by simp) ok
   intro s x s' h step
   obtain ⟨r, one, step⟩ := ok_bind step
   cases step
-  exact h.append (compileArg_packs one)
+  exact fun i mem => (List.mem_append.mp mem).elim (h i) (compileArg_flat one i)
+
+private theorem compileArgs_packs {ctx : Context} {xs : Array (LCNF.Arg .impure)}
+    {r : List Instruction × Array AbiKind} (ok : compileArgs ctx xs = .ok r) : Packs program r.1 :=
+  .plain (compileArgs_flat ok)
 
 private theorem declarationArgument_packs {ctx : Context} {p : LCNF.Param .impure}
     {x : LCNF.Arg .impure} {r : List Instruction × AbiKind}
@@ -317,20 +423,32 @@ private theorem compileJump_packs {ctx : Context} {x : FVarId} {xs : Array (LCNF
 
 /-! ### Application of a closure -/
 
-private theorem fixedFields_packs {y : FVarId} {d : LCNF.Decl .impure} {arity fixed : Nat} {ps : Array AbiKind} :
-    Packs program (compileFixedClosureFields y d arity fixed ps) := by
+/-- **The row has one projection for each capture that is not erased.** -/
+theorem fixedFields_loads {y : FVarId} {d : LCNF.Decl .impure} {arity fixed : Nat} {ps : Array AbiKind}
+    (inside : fixed ≤ ps.size) :
+    Loads ((List.range fixed).countP (projects ps)) (compileFixedClosureFields y d arity fixed ps) := by
   unfold compileFixedClosureFields
-  generalize List.range fixed = l
+  have small : ∀ i ∈ List.range fixed, i < ps.size := fun i mem => Nat.lt_of_lt_of_le (List.mem_range.mp mem) inside
+  generalize List.range fixed = l at small
   induction l with
   | nil => exact .nil
   | cons i l ih =>
-    rw [List.flatMap_cons]
-    refine .append ?_ ih
-    unfold compileFixedClosureField
-    split
-    · exact .flat (by simp [targetsOne])
-    · exact .cons (.flat (by simp [targetsOne])) (.call trivial)
-    · exact .nil
+    rw [List.flatMap_cons, List.countP_cons, Nat.add_comm]
+    refine .append ?_ (ih fun j mem => small j (List.mem_cons_of_mem _ mem))
+    have at_ := Array.getElem?_eq_getElem (small i (by simp))
+    unfold compileFixedClosureField projects
+    rw [at_]
+    cases ps[i]'(small i (by simp)) <;> first | exact .const .nil | exact .get (.proj .nil)
+
+/-- A row of a closure application: the test, and the branch of a match with the projections first. -/
+def ClosureRow (program : ImpureProgram) (r : List Instruction × List Instruction) : Prop :=
+  ∃ y f arity fixed n loads body, r.1 = [.localGet y, .call (.runtime (.closureMatches f arity fixed))] ∧
+    r.2 = loads ++ body ∧ Projections program f fixed n ∧ Loads n loads ∧ Packs program body
+
+theorem ClosureRow.append {r : List Instruction × List Instruction} (row : ClosureRow program r)
+    {code : List Instruction} (more : Packs program code) : ClosureRow program (r.1, r.2 ++ code) := by
+  obtain ⟨y, f, arity, fixed, n, loads, body, test, code', count, all, packs⟩ := row
+  exact ⟨y, f, arity, fixed, n, loads, body ++ code, test, by simp [code'], count, all, packs.append more⟩
 
 /-- A row packs the prefix of the parameter kinds. -/
 theorem prefix_fits (params : Array AbiKind) (n : Nat) (each : ∀ p ∈ params, p.leanCompatible p = true) :
@@ -347,19 +465,20 @@ theorem prefix_fits (params : Array AbiKind) (n : Nat) (each : ∀ p ∈ params,
 
 private theorem compatible_refl (k : AbiKind) : k.leanCompatible k = true := by cases k <;> rfl
 
-private theorem candidate_packs {x y : FVarId} {k : AbiKind} {code : List Instruction} {ks : Array AbiKind}
+theorem candidate_packs {x y : FVarId} {k : AbiKind} {code : List Instruction} {ks : Array AbiKind}
     {d : LCNF.Decl .impure} {params : Array AbiKind} {fixed : Nat}
     {r : List Instruction × List Instruction} (known : d ∈ program.decls)
     (kinds : declarationParameterKinds? program d = some params) (args : Packs program code)
-    (ok : compileClosureCandidateAt x y k code ks d params fixed = some r) :
-    Packs program r.1 ∧ Packs program r.2 := by
-  have matcher : Packs program [.localGet y, .call (.runtime (.closureMatches d.name params.size fixed))] :=
-    .cons (.flat (by simp [targetsOne])) (.call trivial)
-  have fields := (fixedFields_packs (program := program) (y := y) (d := d) (arity := params.size)
-    (fixed := fixed) (ps := params)).append args
+    (ok : compileClosureCandidateAt x y k code ks d params fixed = some r) : ClosureRow program r := by
   unfold compileClosureCandidateAt at ok
   split at ok
   · cases ok
+  next inside =>
+  have inside : fixed ≤ params.size := by
+    simp only [ge_iff_le, gt_iff_lt, Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at inside
+    exact Nat.le_of_lt inside.1
+  have fields := fixedFields_loads (y := y) (d := d) (arity := params.size) inside
+  have count : Projections program d.name fixed _ := ⟨d, known, rfl, params, kinds, rfl⟩
   dsimp only at ok
   split at ok
   · cases ok
@@ -368,39 +487,45 @@ private theorem candidate_packs {x y : FVarId} {k : AbiKind} {code : List Instru
     split at ok
     · cases ok
     · cases ok
-      refine ⟨matcher, fields.append (.cons (.call ?_) (.flat (by simp [targetsOne])))⟩
+      refine ⟨y, _, _, _, _, _, _, rfl, List.append_assoc .., count, fields,
+        args.append (.cons (.call ?_) (.flat (by simp [targetsOne])))⟩
       exact ⟨d, known, rfl, params, kinds, rfl, by simp only [Array.size_extract]; omega,
         prefix_fits _ _ fun _ _ => compatible_refl _⟩
   · obtain ⟨_, _, ok⟩ := Option.bind_eq_some_iff.mp ok
     split at ok
     · cases ok
     · cases ok
-      exact ⟨matcher, fields.append (.cons (.call trivial) (.flat (by simp [targetsOne])))⟩
+      exact ⟨y, _, _, _, _, _, _, rfl, List.append_assoc .., count, fields,
+        args.append (.cons (.call trivial) (.flat (by simp [targetsOne])))⟩
 
 private theorem chainFrom_packs {final : List Instruction} {l : List (List Instruction × List Instruction)}
-    (last : Packs program final) (each : ∀ r ∈ l, Packs program r.1 ∧ Packs program r.2) :
+    (last : Packs program final) (each : ∀ r ∈ l, ClosureRow program r) :
     Packs program (compileClosureCandidateChainFrom final l) := by
   unfold compileClosureCandidateChainFrom
   induction l with
   | nil => exact last
   | cons r l ih =>
-    exact (each r (by simp)).1.append (.ifElse (each r (by simp)).2 (ih fun q hq => each q (by simp [hq])))
+    obtain ⟨y, f, arity, fixed, n, loads, body, test, code, count, all, packs⟩ := each r (by simp)
+    have rest := ih fun q hq => each q (by simp [hq])
+    rw [List.foldr_cons, test, code]
+    exact .cons (.flat (by simp [targetsOne])) (.row count all packs rest .nil)
 
 private theorem fallback_packs {ctx : Context} {x y : FVarId} {k : AbiKind} {code : List Instruction}
-    {ks : Array AbiKind} (args : Packs program code) : Packs program (compileClosureFallback ctx x y k code ks) := by
+    {ks : Array AbiKind} (args : ∀ i ∈ code, targetsOne i = []) :
+    Packs program (compileClosureFallback ctx x y k code ks) := by
   unfold compileClosureFallback
   split
-  · refine .append (.append (.flat (by simp [targetsOne])) ?_) (.cons (.call trivial) (.flat (by simp [targetsOne])))
-    intro t mem
-    obtain ⟨i, mem, called⟩ := RoutedOps.targets_mem.mp mem
+  · refine .append (.append (.flat (by simp [targetsOne])) (.plain ?_))
+      (.cons (.call trivial) (.flat (by simp [targetsOne])))
+    intro i mem
     obtain ⟨⟨j, kind⟩, both, rfl⟩ := List.mem_map.mp mem
     by_cases erased : (kind == AbiKind.erased) = true
-    · simp [erased, targetsOne] at called
-    · exact args t (RoutedOps.targets_mem.mpr ⟨j, (List.of_mem_zip both).1, by simpa [erased] using called⟩)
+    · simp [erased, targetsOne]
+    · simpa [erased] using args j (List.of_mem_zip both).1
   · exact .flat (by simp [targetsOne])
 
 private theorem dispatch_packs {ctx : Context} (generic : ctx.closureCandidates? = none)
-    {x y : FVarId} {k : AbiKind} {code : List Instruction} {ks : Array AbiKind} (args : Packs ctx.program code) :
+    {x y : FVarId} {k : AbiKind} {code : List Instruction} {ks : Array AbiKind} (args : ∀ i ∈ code, targetsOne i = []) :
     Packs ctx.program (compileClosureDispatch ctx x y k code ks) := by
   unfold compileClosureDispatch
   dsimp only
@@ -415,14 +540,14 @@ private theorem dispatch_packs {ctx : Context} (generic : ctx.closureCandidates?
   split at h
   · cases h
   obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
-  exact candidate_packs (by simpa using hd) kinds args h
+  exact candidate_packs (by simpa using hd) kinds (.plain args) h
 
 /-! ### Apply functions -/
 
 private theorem applyRow_packs {n fixed : Nat} {d : LCNF.Decl .impure} {params : Array AbiKind}
     {r : List Instruction × List Instruction} (known : d ∈ program.decls)
     (kinds : declarationParameterKinds? program d = some params)
-    (ok : applyCandidateAt n d params fixed = some r) : Packs program r.1 ∧ Packs program r.2 := by
+    (ok : applyCandidateAt n d params fixed = some r) : ClosureRow program r := by
   unfold applyCandidateAt at ok
   dsimp only at ok
   obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
@@ -434,17 +559,17 @@ private theorem applyRow_packs {n fixed : Nat} {d : LCNF.Decl .impure} {params :
       (.cons (.call trivial) (.flat (by simp [targetsOne])))
   split at ok
   · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-    obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
-    have body : Packs program (row.2 ++ [.i32Const .tobject 0, .localSet applyResultId]) :=
-      body.append (.cons (.flat (by simp [targetsOne])) (.flat (by simp [targetsOne])))
+    have body := (candidate_packs known kinds code one).append
+      (.cons (.flat (i := .i32Const .tobject 0) (by simp [targetsOne]))
+        (.flat (i := .localSet applyResultId) (by simp [targetsOne])))
     split at ok
-    · cases ok; exact ⟨matcher, body.append (excess _)⟩
-    · cases ok; exact ⟨matcher, body⟩
+    · cases ok; exact body.append (excess _)
+    · cases ok; exact body
   · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-    obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
+    have body := candidate_packs known kinds code one
     split at ok
-    · cases ok; exact ⟨matcher, body.append (excess _)⟩
-    · cases ok; exact ⟨matcher, body⟩
+    · cases ok; exact body.append (excess _)
+    · cases ok; exact body
 
 /-- An apply function packs only descriptors that fit. -/
 theorem applyFunction_packs {n : Nat} : Packs program (applyFunction program program.decls n).body := by
@@ -483,7 +608,7 @@ private theorem value_packs {ctx : Context} (generic : ctx.closureCandidates? = 
     split at ok
     · cases ok; exact .flat (getLocal_flat get)
     · cases ok
-      exact dispatch_packs generic (compileArgs_packs compiled)
+      exact dispatch_packs generic (compileArgs_flat compiled)
   · dsimp only at ok
     split at ok
     · obtain ⟨args, compiled, ok⟩ := ok_bind ok
@@ -724,22 +849,30 @@ private theorem rows_source {g : LCNF.Decl .impure → Except CompileError (Opti
       · exact ⟨d, one⟩
       · exact ih tail two h
 
+/-- **The code of every function of a lowered module.** -/
+theorem packs_of_lower {out : Fir.Wasm.Module} (lowered : lower program = .ok out) :
+    ∀ f ∈ out.functions, Packs program f.body := by
+  obtain ⟨declared, externals, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
+  intro fn memF
+  rcases Array.mem_append.mp memF with memF | memF
+  · have rows' := congrArg (Functor.map Array.toList) rows
+    rw [Array.toList_filterMapM] at rows'
+    obtain ⟨d, row⟩ := rows_source _ _ rows' (by simpa using memF)
+    exact decl_packs row
+  · obtain ⟨n, rfl⟩ := mem_applyFunctions memF
+    exact applyFunction_packs
+
 /-- The module of a program packs only descriptors that fit a declaration of the program. -/
 theorem shapes_of_lower {out : Fir.Wasm.Module} (lowered : lower program = .ok out) {f : Name} {ks : Array AbiKind}
     (packed : (f, ks) ∈ Fir.Wasm.Concrete.SpecHeap.packedShapes out.runtimeOperations) :
     ∃ arity, Shape program f arity ks := by
   obtain ⟨arity, fixed, result, mem⟩ := Fir.Wasm.Concrete.SpecHeap.mem_packedShapes.mp packed
+  have code := packs_of_lower lowered
   obtain ⟨declared, externals, rows, _, _, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp lowered
   obtain ⟨fn, memF, called⟩ := RoutedOps.mem_collectRuntimeOps.mp mem
-  rcases Array.mem_append.mp memF with memF | memF
-  · have rows' := congrArg (Functor.map Array.toList) rows
-    rw [Array.toList_filterMapM] at rows'
-    obtain ⟨d, row⟩ := rows_source _ _ rows' (by simpa using memF)
-    exact ⟨arity, decl_packs row _ called⟩
-  · obtain ⟨n, rfl⟩ := mem_applyFunctions memF
-    exact ⟨arity, applyFunction_packs _ called⟩
+  exact ⟨arity, (code fn memF).shape called⟩
 
-private theorem same_decl (unique : program.NamesUnique) {d d' : LCNF.Decl .impure} (mem : d ∈ program.decls)
+theorem same_decl (unique : program.NamesUnique) {d d' : LCNF.Decl .impure} (mem : d ∈ program.decls)
     (mem' : d' ∈ program.decls) (name : d.name = d'.name) : d = d' := by
   have go : ∀ l : List (LCNF.Decl .impure), l.Pairwise (fun a b => a.name ≠ b.name) → d ∈ l → d' ∈ l → d = d' := by
     intro l

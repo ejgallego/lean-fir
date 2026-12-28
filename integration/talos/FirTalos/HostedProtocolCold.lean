@@ -1870,7 +1870,8 @@ private theorem generalFrameV2_customFrameReturn_of_resolved
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
-    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
+    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
         caches closureCands (GeneralFrameV2 mod art caches closureCands)
         budgetGuard input init am0 initial reuse)
@@ -1948,7 +1949,8 @@ private noncomputable def routed_openStepObligations
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (oracleRel : OracleRel mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
-    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt) :
+    (frugalOfGuard : budgetGuard → Frugal mod (MemRel reuse (ClosureTables.ofModule n)) oracle tgt)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
     OpenStepObligations mod entry artN (ClosureTables.ofModule n) hosts hostedServices oracle tgt
       (cachedDeclarationNames mod.program) none
@@ -2259,7 +2261,8 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (declCode : decl.value = .code body)
     (hAdaptN : ∀ m n, Fir.Wasm.lower mod.program = .ok m →
       route m entries = .ok n →
-      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
+      ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     ∀ (m : Fir.Wasm.Module) (pre : AdaptedModule)
       (input : SourceInput) (init : TargetInit) (am0 : AddrMap),
       Fir.Wasm.lower mod.program = .ok m → validateModule m = .ok () →
@@ -2370,7 +2373,8 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
       ProtocolColdMissReached reuse mod entries entry decl body evalTy art m pre
         hostedServices frugalOracle tgt input init am0 →
       ∀ tr w ev, ¬ ProtocolBehaves reuse hostedServices tgt m entries pre art.exportSymbol init
-        (.exhausted tr w ev)) :
+        (.exhausted tr w ev))
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold art src tgt (fun _ _ _ _ => True)
     request accepted found nullary declTy lazy declCode hNotVoid

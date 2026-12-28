@@ -417,6 +417,7 @@ theorem general_step_fallback {targets : Array Spec.Decl}
   obtain ⟨index, lookup, physical⟩ := st.image.physical inLocals
   obtain ⟨a, rfl⟩ : ∃ a, w = .word32 a := by cases related; exact ⟨_, rfl⟩
   have tests := match_call st.dispatch st.descriptors st.ready st.idle st.heapRel wf related live shape lt transfer
+    known.accepts
   obtain ⟨params, k, paramKinds, paramCount, passes, resultKind, passK⟩ :=
     boxed_kinds (program := mod.program) boxed
   rw [count] at paramCount

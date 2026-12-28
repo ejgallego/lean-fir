@@ -18,6 +18,7 @@ open scoped Fir.LeanIR.Spec.RC
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
+open FirTalos.ClosureShapes (Serves)
 open private bind_success from FirTalos.HostedEntry
 open private NoFail noFail_pure noFail_bind noFail_need noFail_scopeArg noFail_arrayMapM from FirTalos.HostedBalancedRC
 open private next_or_fault noFail_applyClosure from FirTalos.HostedGeneralClosureCall
@@ -96,8 +97,8 @@ theorem general_step_closures {targets : Array Spec.Decl}
         exact known.inProgram t (sameTargets ▸ mem)
       rcases Nat.lt_or_eq_of_le few with less | same
       · exact general_step_under (CustomFrame := CustomFrame) known.checked known.noInit known.unrefined known.resolved rfl known.known
-          known.fits inside known.mono preserved st hBody hVal read live shape less row
-      · refine general_step_exact (CustomFrame := CustomFrame) known.checked known.noInit known.unrefined known.resolved known.fits
+          known.fits known.accepts inside known.mono preserved st hBody hVal read live shape less row
+      · refine general_step_exact (CustomFrame := CustomFrame) known.checked known.noInit known.unrefined known.resolved known.fits known.accepts
           inside (fun frame => known.framed (.result (.site frame))) preserved st hBody hVal read live shape same ?_ row
         intro decl body found boxed isCode
         have name : decl.name = f := by simpa using Array.find?_some found
@@ -145,17 +146,18 @@ variable (accepted : WideAccepted mod entry)
   (admissible : Spec.ExternalOracle.Admissible mod oracle)
 include accepted resolved tablesEq framed mono
 
-theorem ApplyFacts.module (facts : ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls)) :
+theorem ApplyFacts.module [Serves mod.program reuse] (facts : ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls)) :
     ApplyModule mod entry art tables hosts caches closureCands CustomFrame reuse
       (closureCands.getD mod.program.decls) :=
   { facts with
     checked := accepted.start.1, noInit := accepted.start.2, unrefined := accepted.2
-    resolved, tablesEq, framed := framed facts, mono }
+    resolved, tablesEq, framed := framed facts, mono
+    accepts := Serves.accepts (program := mod.program) (tablesEq ▸ facts.fits) }
 
 include entryArgs owned admissible
 
 /-- **The closure steps of a run.** -/
-theorem closureSteps_of_ready (ready : ClosuresReady mod entry)
+theorem closureSteps_of_ready [Serves mod.program reuse] (ready : ClosuresReady mod entry)
     (facts : (∀ d ∈ mod.program.decls, applyArity? d.name = none) →
       (∀ m, lower mod.program = .ok m → ClosuresResolve m) →
       ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls)) :
@@ -168,7 +170,7 @@ theorem closureSteps_of_ready (ready : ClosuresReady mod entry)
     exact general_step_closures ((facts noApply known).module accepted resolved tablesEq framed mono) rfl preserved
 
 /-- **Returning into the frames of a closure call.** -/
-theorem apply_frame_return
+theorem apply_frame_return [Serves mod.program reuse]
     (facts : ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls))
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse) {x : FVarId} (hBody : st.body = .return x)

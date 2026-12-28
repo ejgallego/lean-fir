@@ -53,7 +53,8 @@ noncomputable def generalFrameV2_openStepObligations
       (calleeDecl : Spec.Decl) (attr : ExternAttrData),
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
       mod.program.findDecl? callee = some calleeDecl → calleeDecl.value = .extern attr →
-      Nonempty (GeneralStepOutcome st)) :
+      Nonempty (GeneralStepOutcome st))
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     OpenStepObligations mod entry art tables hosts services oracle tgt
       (cachedDeclarationNames mod.program)
       (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
@@ -176,7 +177,8 @@ theorem generalFrameV2_general_step
       (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
       (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
-      budgetGuard input init am0 initial reuse) :
+      budgetGuard input init am0 initial reuse)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     Nonempty (GeneralStepOutcome st) := by
   have hOpen := generalFrameV2_openStepObligations hLower hValid tablesEq accepted admissible resolved
     entryArgs owned closures externalCall

@@ -3065,7 +3065,8 @@ theorem generalFrameV2_cacheFrame_return
       st.sFrames st.restWasm st.am st.retKind)
     (hNotErased : ¬ ErasedBindFrameData mod art caches closureCands
       (GeneralFrameV2 mod art caches closureCands) st.sFrames st.restWasm st.am st.retKind)
-    (hRet : ∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true) :
+    (hRet : ∃ v, st.sc.get x = .ok v ∧ v.matchesType st.resTy = true)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     Nonempty (GeneralStepOutcome st) := by
   generalize hSF : st.sFrames = sf at hFrame hNotErased
   generalize hWF : st.restWasm = wf at hFrame hNotErased

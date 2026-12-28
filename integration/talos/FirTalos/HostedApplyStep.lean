@@ -50,6 +50,7 @@ structure ApplyModule (mod : Spec.Module) (entry : Name) (art : HostedArtifact) 
   unrefined : Unrefined.unrefined mod entry = true
   resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts
   tablesEq : tables = .ofModule art.symbolic
+  accepts : reuse.Fits tables
   framed : ∀ {sf wf a k}, ApplyFrame mod art caches closureCands
     (GeneralFrameStackRel mod art caches closureCands CustomFrame) sf wf a k → CustomFrame sf wf a k
   mono : ∀ {sf wf a a' k}, CustomFrame sf wf a k → a.Extends a' → CustomFrame sf wf a' k
@@ -79,8 +80,8 @@ theorem apply_step {targets : Array Spec.Decl}
     (reached : atTime (returnMachine (readInstance art init) (services.trap tgt) art.adapted.wasmModule hosts.env)
       initial time = .inr ⟨store, .running { ls with values := (fieldValues (a :: fields)).reverse }
         (.call callId :: rest), frames⟩) : Nonempty (GeneralStepOutcome st) := by
-  obtain ⟨⟨closures, fits, covers, inProgram, callee, applies⟩, checked, noInit, unrefined, resolved, tablesEq, framed,
-    mono⟩ := known
+  obtain ⟨⟨closures, fits, covers, inProgram, callee, applies⟩, checked, noInit, unrefined, resolved, tablesEq, accepts,
+    framed, mono⟩ := known
   subst tablesEq
   -- the source
   rcases apply_closure source with fault | ⟨loc, c, f, arity, fixed, rfl, live, shape⟩
@@ -111,7 +112,7 @@ theorem apply_step {targets : Array Spec.Decl}
   rw [progEq, lastEq, List.append_assoc] at atBody
   -- the row
   have tests := match_call around.dispatch around.descriptors around.ready around.idle around.heapRel wf related live
-    shape lt effect
+    shape lt effect accepts
   have inTargets : decl ∈ targets := by
     obtain ⟨_, _, _, yes⟩ := tests decl.name arity fixed.size
     obtain ⟨_, ks, _, _, _, _, _, packed⟩ := yes (by simp)

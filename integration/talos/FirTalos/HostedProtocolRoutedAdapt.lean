@@ -6063,7 +6063,8 @@ theorem compiled_meetsContract_of_closedLazy_cold_full {reuse : FirTalos.Concret
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy)
     (declCode : decl.value = .code body)
-    (hNotVoid : evalTy ≠ .void) :
+    (hNotVoid : evalTy ≠ .void)
+    [FirTalos.ClosureShapes.Serves mod.program reuse] :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_closed art src tgt
     request accepted closures admissible relatedHost slotted found nullary declTy lazy
