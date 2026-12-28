@@ -72,6 +72,7 @@ import FirTalos.Binary.HeapMask
 import FirTalos.Binary.DecrementTypes
 import FirTalos.Binary.BinaryNamesPass
 import FirTalos.Binary.BinaryModel
+import FirTalos.Binary.BinaryLiveMap
 import FirTalos.Binary.BinaryModelProbes
 import FirTalos.Binary.BinaryPureBridge
 import FirTalos.Binary.LinkerStart

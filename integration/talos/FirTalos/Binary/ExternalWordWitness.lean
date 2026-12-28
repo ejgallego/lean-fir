@@ -83,7 +83,7 @@ theorem WordDeclarations.witness {art : BinaryArtifact}
     rw [sameRoots]
     exact own
   have target := scalar_target priv wf (fun l hit => (closed rt.heap l hit).elim)
-    rel.choose_spec.1.1 vals (ok rt.heap rt.world)
+    rel.choose_spec.1 vals (ok rt.heap rt.world)
   obtain ⟨a, ans⟩ := initial_answer hosts wf asks tag scalars own' (closed rt.heap) rel vals target
   exact ⟨y, ok k z, reply_of_same hosts wf (privateScalarImports_request_private priv wf)
     (same rt.heap k) ans⟩

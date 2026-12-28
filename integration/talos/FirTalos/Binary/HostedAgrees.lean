@@ -145,7 +145,7 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
   refine ⟨{ rt with globals := globals }, v, base, restrictAddrMapToLive rt.heap am, ⟨?_, picked, mapped.host⟩,
     ?_, world, trace, ⟨owned.aligned, { owned.heap with global := fun p mem => owned.heap.global p (among p mem) }⟩,
     fun g mem => genuine g (among g mem), same, held⟩
-  · refine ⟨hosted.final.mem.released, ⟨link.mirror.heapRel mapped.heap.1 free, mapped.heap.2⟩,
+  · refine ⟨hosted.final.mem.released, link.mirror.heapRel mapped.heap.1 free,
       fun _ => ⟨link.low, link.lists.fits, link.size, ?_,
         ⟨link.lists, link.mirror.blocks mapped.heap.1 free, link.above⟩,
         link.mirror.canonical mapped.heap.1 free canonical,

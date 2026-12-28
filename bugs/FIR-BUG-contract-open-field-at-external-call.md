@@ -79,3 +79,6 @@ Fixed in the contract, with the maintainer's approval (2026-12-25).
 (`LiveArgs`). The hosted model uses `HeapRel` itself, without the condition on
 released objects. `Ownership.liveArgs` proves `LiveArgs` for every checked call,
 also when other objects have open fields.
+
+The binary model kept the old condition. See
+`FIR-BUG-wasm-none-binary-open-field-at-external-call`.

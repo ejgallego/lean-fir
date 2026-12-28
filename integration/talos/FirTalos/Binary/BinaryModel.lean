@@ -227,13 +227,19 @@ theorem ReleasedBlocks.stable {tables : ClosureTables} {base : Nat} {addrMap : A
     subst ok
     exact Header.readByte_of_write_eq_ok_other s.memory memory a new n bound written away
 
-/-- Live-mapped heap relation for Tier 3 binaries, with the list of released blocks as an
-argument: in addition to `LiveMappedHeapRel`, whenever the resident panic-report range leaves
-at least `floorBytes` of wasm32 address space above it, all live heap objects and the
+/-- Heap relation for Tier 3 binaries, with the list of released blocks as an
+argument: in addition to `HeapRel`, whenever the resident panic-report range leaves
+at least `floorBytes` of wasm32 address space above it, all mapped addresses and the
 allocator frontier lie in `[linkedReportFinish linked, wordModulus)` and
 linear memory fits in `wordModulus` bytes. This keeps live Lean objects
 disjoint from the resident panic-report header/payload and prevents 32-bit
 frontier wraparound in `syncInitialFrontier`.
+
+A released object may keep its address, as in the hosted model. An accepted program calls the host
+while a live object still points to a released one. With a map of live objects only, no memory would be
+related to that heap, so the laws of the host would say nothing about the call. All other conditions
+are about live objects, so the address of a released one may lie anywhere from `linkedReportFinish` on.
+See `bugs/FIR-BUG-wasm-none-binary-open-field-at-external-call.md`.
 
 The free lists of the emitted allocator also describe `blocks` (`ReleasedBlocks`). The
 allocator follows them without a check of their origin, so a start with other
@@ -247,7 +253,7 @@ Live numbers have the least count of limbs (`Numbers`). `HeapRel` accepts any li
 value, but the emitted number helpers trap on, for example, `2^31` stored as the limbs `[2^31, 0]`. -/
 def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRelation :=
   fun h mem addrMap =>
-    LiveMappedHeapRel (ClosureTables.ofModule art.source) h mem addrMap ∧
+    HeapRel (ClosureTables.ofModule art.source) h mem addrMap ∧
     (linkedReportFinish art.linked + floorBytes < wordModulus →
       linkedReportFinish art.linked ≤ mem.heapCursor ∧
       mem.heapCursor < wordModulus ∧
@@ -279,7 +285,7 @@ theorem binaryHeapRel_mapped {art : BinaryArtifact} {h : Spec.Heap .bits32}
     (rel : binaryHeapRel art h mem addrMap) (live : Spec.LiveAt h l) :
     ∃ addr, addrMap l = some addr ∧ addr.classify = .heap :=
   let ⟨_, related⟩ := rel
-  HeapRel.mapped related.1.1 live
+  HeapRel.mapped related.1 live
 
 /-- Place each live location sequentially starting at `base`. -/
 private def placeFromBase (base : Nat) (h : Spec.Heap .bits32) : AddrMap := fun l =>
@@ -472,11 +478,11 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
       packFromBase (tables := ClosureTables.ofModule art.source)
         (linkedReportFinish_pos art.linked) (linkedReportFinish_mod art.linked) hFits own small
         (fun l c e live => .of_known (ClosureTables.ofModule_cover art.source) (known l c e live))
-    refine ⟨mem, addrMap, [], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
+    refine ⟨mem, addrMap, [], hLive.1, fun _ => ⟨hGe, by omega, by omega, hAddr,
       .empty (by omega) (fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))), hCanon⟩⟩
   · obtain ⟨mem, addrMap, hLive⟩ :=
       liveMappedHeap_represents (ClosureTables.ofModule_cover art.source) own small known
-    exact ⟨mem, addrMap, [], hLive, fun h => False.elim (hFits h)⟩
+    exact ⟨mem, addrMap, [], hLive.1, fun h => False.elim (hFits h)⟩
 
 /-! ## 2. Resident panic-report range and linear memory conversion -/
 
@@ -1285,7 +1291,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       packFromBase (tables := ClosureTables.ofModule art.artifact.source)
         (linkedReportFinish_pos art.artifact.linked) (linkedReportFinish_mod art.artifact.linked)
         hFits legal.owned.heap limit (fun l c e live => by
-          obtain ⟨_, _, _, _, _, _, _, obj⟩ := old.1.1.live l c e live
+          obtain ⟨_, _, _, _, _, _, _, obj⟩ := old.1.live l c e live
           exact obj.layout)
     have hLe' : mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes input.rt.heap := by
       simpa [Spec.start] using hLe
@@ -1293,7 +1299,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       binaryHeapRel art.artifact h mem am ∧
         mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes h
     have hBin : binaryHeapRel art.artifact input.rt.heap mem addrMap :=
-      ⟨[], hLive, fun _ => ⟨hGe, by omega, by omega, hAddr,
+      ⟨[], hLive.1, fun _ => ⟨hGe, by omega, by omega, hAddr,
       .empty (by omega) (fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))), hCanon⟩⟩
     have valid : LegalInput m entry (binarySlots art.artifact) src bounded
         HostedAbiMatches art.abi input :=
@@ -1306,12 +1312,13 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       ⟨linkedReportFinish art.artifact.linked, hFits, fits⟩,
       prims, src, hosts, frugal, small⟩
   · have liveLegal : LegalInput m entry (binarySlots art.artifact) src
-        (LiveMappedHeapRel (ClosureTables.ofModule art.artifact.source))
+        (HeapRel (ClosureTables.ofModule art.artifact.source))
         HostedAbiMatches art.abi input :=
       ⟨legal.abi, legal.trace, legal.args, legal.owned, legal.caches, legal.entrySlot,
         let ⟨mem, am, _, r⟩ := legal.representable; ⟨mem, am, r.1⟩⟩
-    obtain ⟨start, ⟨world, map, state, args⟩, budget, _⟩ := live_roomy_start art liveLegal small
-    refine ⟨start, ⟨world, map, ⟨⟨[], state.heap, fun h => False.elim (hFits h)⟩,
+    obtain ⟨start, ⟨world, map, state, args⟩, budget, _⟩ :=
+      live_roomy_start art (live_legal_iff.mpr liveLegal) small
+    refine ⟨start, ⟨world, map, ⟨⟨[], state.heap.1, fun h => False.elim (hFits h)⟩,
         state.caches, state.host⟩, args⟩,
       ⟨heapBase, by decide, budget⟩,
       prims, src, hosts, frugal, small⟩

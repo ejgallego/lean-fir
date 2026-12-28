@@ -242,7 +242,7 @@ theorem sanitizeStartHeap_memRel_frontier {art : BinaryArtifact}
     MemRel false (ClosureTables.ofModule art.source) h
       (sanitizeStartHeap (linkedReportFinish art.linked) blocks ms pages) addrMap := by
   obtain ⟨hLow, _, _, hAddrs, _⟩ := related.2 fits
-  exact sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe
+  exact sanitizeStartHeap_heapRel related.1 hLow hAddrs hSizeLe
 
 /-- For `reuse = true`, `sanitizeStartHeap` satisfies `MemRel true` from
 `BinaryBlocks` using the canonical headers of its live objects (see
@@ -256,10 +256,10 @@ theorem sanitizeStartHeap_memRel_reuse {art : BinaryArtifact}
     MemRel true (ClosureTables.ofModule art.source) h
       (sanitizeStartHeap (linkedReportFinish art.linked) blocks ms pages) addrMap := by
   obtain ⟨hLow, _, _, hAddrs, hRelBlocks, _⟩ := related.2 fits
-  exact ⟨sanitizeStartHeap_heapRel related.1.1 hLow hAddrs hSizeLe,
-    sanitizeStartHeap_blocks related.1.1 hRelBlocks.free hAddrs hSizeLe,
-    sanitizeStartHeap_canonicalFrom related.1.1 (related.canonical fits) hAddrs hSizeLe,
-    sanitizeStartHeap_numbers related.1.1 (related.numbers fits) hAddrs hSizeLe⟩
+  exact ⟨sanitizeStartHeap_heapRel related.1 hLow hAddrs hSizeLe,
+    sanitizeStartHeap_blocks related.1 hRelBlocks.free hAddrs hSizeLe,
+    sanitizeStartHeap_canonicalFrom related.1 (related.canonical fits) hAddrs hSizeLe,
+    sanitizeStartHeap_numbers related.1 (related.numbers fits) hAddrs hSizeLe⟩
 
 /-- `StateRel` lifts from `BinaryBlocks` to `MemRel false` under `sanitizeStartHeap`. -/
 theorem sanitizeStartHeap_stateRel_frontier {art : BinaryArtifact}
@@ -352,7 +352,7 @@ private theorem binaryInitialStore_eq_of_blocks {art : BinaryArtifact}
         k (UInt32.ofNat init.state.mem.heapCursor) := by
   obtain ⟨hLow, hHigh, hSize, _, _⟩ := related.2 (linkedReportFinish_fits_of_empty_data hData)
   exact binaryInitialStore_eq d.closed setter hLow hHigh
-    related.1.1.frontier.cursorAligned related.1.1.frontier.cursorInBounds hSize
+    related.1.frontier.cursorAligned related.1.frontier.cursorInBounds hSize
 
 /-- Page, size, and memory-cap bounds on `binaryInitialStore`. Notice that
 `b.mem.pages ≤ b.memoryCap n 0` holds unconditionally because `residentMemory`
@@ -523,11 +523,11 @@ theorem binaryInitialStore_mirrors {art : BinaryArtifact}
     byte_eq := fun addr hIn => by simp [t, readLinearMemory]
   }
   have hTFront : t.FrontierInvariant := {
-    cursorAligned := related.1.1.frontier.cursorAligned
+    cursorAligned := related.1.frontier.cursorAligned
     cursorInBounds := by
       show init.state.mem.heapCursor ≤ (readLinearMemory b.mem).size
       rw [show (readLinearMemory b.mem).size = b.mem.pages * wasmPageBytes by simp [readLinearMemory]]
-      exact Nat.le_trans related.1.1.frontier.cursorInBounds hSizeLe
+      exact Nat.le_trans related.1.frontier.cursorInBounds hSizeLe
     unusedZero := fun addr hGe hLt => by
       change (readLinearMemory b.mem)[addr]? = some 0
       have hLtPages : addr < b.mem.pages * wasmPageBytes := by
@@ -536,7 +536,7 @@ theorem binaryInitialStore_mirrors {art : BinaryArtifact}
         simp [readLinearMemory, hLtPages]]
       rw [binaryInitialStore_bytes_ge_start d setter hData hMem related (Nat.le_trans hLow hGe)]
       by_cases hIn : addr < init.state.mem.memory.size
-      · rw [related.1.1.frontier.unusedZero addr hGe hIn]; rfl
+      · rw [related.1.frontier.unusedZero addr hGe hIn]; rfl
       · rw [Array.getElem?_eq_none (Nat.le_of_not_lt hIn)]; rfl
   }
   have hMir : Mirrors (linkedReportFinish art.linked) s t := {
@@ -650,7 +650,7 @@ theorem binaryInitialStore_hostedStoreRel {art : BinaryArtifact}
     releasedAbove := by rw [hHeap]; exact hRelBlocks.above
     frontier := by
       rw [hHeap]
-      exact sanitizeStartHeap_frontierInvariant related.1.1.frontier hLow hSizeLe
+      exact sanitizeStartHeap_frontierInvariant related.1.frontier hLow hSizeLe
     pageAlign := by
       rw [hHeap]
       exact sanitizeStartHeap_pageAlign ..

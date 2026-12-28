@@ -5817,16 +5817,16 @@ private theorem same_leaf_val {hSmall h : Spec.Heap .bits32}
     · rw [hObj]
     · intro k u w hu _; rw [hObj, hF] at hu; simp at hu
 
-private theorem specValueRel_of_liveMapped {tables : ClosureTables}
+private theorem specValueRel_of_heapRel {tables : ClosureTables}
     {h : Spec.Heap .bits32} {mem : MemoryState} {am : AddrMap}
-    (hRel : LiveMappedHeapRel tables h mem am)
+    (hRel : HeapRel tables h mem am)
     {v : Spec.Value .bits32}
     (hVal : (∃ n b, v = .object (.tagged n b)) ∨
       ∃ i c, v = .object (.heap i) ∧ h[i]? = some c ∧ c.live = true) :
     ∃ cv, SpecValueRel am cv v := by
   rcases hVal with ⟨n, b, rfl⟩ | ⟨i, c, rfl, hAt, hLive⟩
   · exact ⟨.word32 (Word32.encodeImmediate n b), .tagged n b⟩
-  · obtain ⟨addr, hMap, hCls, _⟩ := hRel.1.live i c hAt hLive
+  · obtain ⟨addr, hMap, hCls, _⟩ := hRel.live i c hAt hLive
     exact ⟨.word32 addr, SpecValueRel.heap i addr hMap hCls⟩
 
 /-- Construct a 0-, 1-, or 2-cell persistent heap representing a typed, live
@@ -6136,8 +6136,8 @@ private theorem natDecision_witness_answer
       (Nat.le_trans hBytesLe hSmallBytes)
       (fun l c hAt _ => leafObject_known c.object (hCells l c hAt).2.2.2.2.2)
   -- Build concrete argument words matching `qSmall.args`
-  obtain ⟨cv0, hCV0⟩ := specValueRel_of_liveMapped hBinRel.choose_spec.1 (hUVal u0 (by simp))
-  obtain ⟨cv1, hCV1⟩ := specValueRel_of_liveMapped hBinRel.choose_spec.1 (hUVal u1 (by simp))
+  obtain ⟨cv0, hCV0⟩ := specValueRel_of_heapRel hBinRel.choose_spec.1 (hUVal u0 (by simp))
+  obtain ⟨cv1, hCV1⟩ := specValueRel_of_heapRel hBinRel.choose_spec.1 (hUVal u1 (by simp))
   have hValsRel : TraceRel (SpecValueRel am) #[cv0, cv1] qSmall.args := by
     refine ⟨rfl, fun i hi _ => ?_⟩
     match i with
@@ -6151,7 +6151,7 @@ private theorem natDecision_witness_answer
     hSrcSmall
   -- Apply `scalar_target` on `hSmall`
   have hTarget := ExternalWords.scalar_target priv hQSmallWF hSmallLive
-    hBinRel.choose_spec.1.1 hValsRel hSrcSmall'
+    hBinRel.choose_spec.1 hValsRel hSrcSmall'
   -- Read `other qSmall hSmall 0` from `hosts.related`
   have hResp := hosts.related qSmall hSmall mem am #[cv0, cv1] 0 hQSmallWF hQSmallTyped
     hSmallLive hBinRel hValsRel

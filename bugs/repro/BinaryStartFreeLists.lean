@@ -30,12 +30,11 @@ def start (base : Nat) (b : UInt8) : TargetInit :=
 /-- With zeros below the frontier the start is related. Its free lists are empty. -/
 theorem zero_related (art : BinaryArtifact) :
     binaryHeapRel art #[] (mem (linkedReportFinish art.linked) 0) AddrMap.empty := by
-  refine ⟨[], ⟨⟨⟨linkedReportFinish_mod art.linked, by simp [mem], ?_⟩, linkedReportFinish_pos art.linked, ?_, ?_, ?_⟩, ?_⟩, ?_⟩
+  refine ⟨[], ⟨⟨linkedReportFinish_mod art.linked, by simp [mem], ?_⟩, linkedReportFinish_pos art.linked, ?_, ?_, ?_⟩, ?_⟩
   · intro x low high; simp [mem] at low high; omega
   · intro _ _ h; simp [AddrMap.empty] at h
   · intro _ _ h; simp at h
   · intro _ _ _ _ _ _ _ _ _ h; simp at h
-  · intro _ _ h; simp [AddrMap.empty] at h
   · intro fits
     refine ⟨Nat.le_refl _, by simp only [mem]; omega, by simp only [mem, Array.size_replicate]; omega, ?_,
       .empty (by simp only [mem]; omega) fun n lt => ?_, ⟨Nat.zero_le _, fun _ _ _ _ h => by simp at h⟩,
