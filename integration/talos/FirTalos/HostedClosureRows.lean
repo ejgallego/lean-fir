@@ -104,6 +104,22 @@ theorem kindRows_test {r : List Instruction × List Instruction} (mem : r ∈ ki
   obtain ⟨target, _, params, fixed, _, made⟩ := kindRows_row mem
   exact ⟨_, _, _, (candidate_shape made).1⟩
 
+/-- A site has no rows for closures that take fewer arguments than it passes. -/
+theorem row_size {r : List Instruction × List Instruction} (mem : r ∈ kindRows ctx d x rk ac aks)
+    (test : r.1 = rowTest x f arity fixed) : fixed + aks.size ≤ arity := by
+  obtain ⟨target, known, params, n, found, made⟩ := kindRows_row mem
+  have same := (candidate_shape made).1.symm.trans test
+  simp only [rowTest, List.cons.injEq, Instruction.call.injEq, CallTarget.runtime.injEq,
+    RuntimeOp.closureMatches.injEq, true_and, and_true] at same
+  obtain ⟨name, count, rfl⟩ := same
+  unfold compileClosureCandidateAt at made
+  simp only [bind, Option.bind] at made
+  split at made
+  · cases made
+  rename_i few
+  simp only [ge_iff_le, gt_iff_lt, Bool.or_eq_true, decide_eq_true_eq, not_or] at few
+  omega
+
 /-- **The row of an exact application.** -/
 theorem row_exact {r : List Instruction × List Instruction} (mem : r ∈ kindRows ctx d x rk ac aks)
     (test : r.1 = rowTest x f arity fixed) (size : fixed + aks.size = arity) :
