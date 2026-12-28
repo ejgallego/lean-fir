@@ -3091,7 +3091,7 @@ private theorem prepare_partialApply_mem {m : Fir.Wasm.Module}
   split
   · rename_i empty
     have same := table_reference m fn
-    rw [Std.HashMap.getElem?_of_isEmpty empty] at same
+    rw [Std.HashMap.getElem?_of_isEmpty (Bool.and_eq_true _ _ |>.mp empty).1] at same
     exact same ▸ hMem
   · unfold rewrite
     dsimp only
