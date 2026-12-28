@@ -50,7 +50,8 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
   obtain ⟨_, _, _, _, _, data, _⟩ := FirTalos.Routed.routed_rows compiled h.compiled
   have tables : ClosureTables.ofModule h.artifact.symbolic = ClosureTables.ofModule artifact.artifact.source := by
     unfold ClosureTables.ofModule
-    rw [congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data]
+    rw [congrArg (·.closureDispatch) data, congrArg (·.closureDescriptors) data,
+      congrArg (·.runtimeOperations) data]
   obtain ⟨rows, decoded, d⟩ := compileBinaryArtifact_decodes compiled
   obtain ⟨k, setter, heap⟩ := Linker.compiled_frontierSetter compiled d
   obtain ⟨worldEq, am, state, args⟩ := start

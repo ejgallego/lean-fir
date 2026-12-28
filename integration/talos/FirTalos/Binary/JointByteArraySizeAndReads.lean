@@ -2466,7 +2466,7 @@ theorem stringDecodeChar_refused_on_empty_string :
       LiveArgs h q.args ∧
       MemRel true tables h s am ∧
       tablePrimitives.meaning q h 0 = .refuse "unsupported arguments" := by
-  let tables : ClosureTables := { dispatch := #[], descriptors := #[] }
+  let tables : ClosureTables := { dispatch := #[], descriptors := #[], shapes := [] }
   have hInit : MemRel true tables #[] MemoryState.initial AddrMap.empty := memRel_initial tables
   have hFresh : Fresh tables AddrMap.empty (#[] : Spec.Heap .bits32).size
       (cellBytes (.string "")) (.string "") (allocateLeaf · (.string "")) :=

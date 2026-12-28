@@ -59,7 +59,7 @@ theorem ordinary_key {E : HelperEntry prims host} {K : ClosureEntry host} (stray
   · cases key.symm.trans key'
     rcases core with (plain | alloc) | ⟨_, _, rfl⟩
     · rcases plain with (rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | rfl) |
-        ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rcases own with h | h <;> cases h
+        ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rcases own with h | h <;> cases h
     · rcases alloc with (⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | ⟨_, _, _, _, _, rfl⟩ <;>
         rcases own with h | h <;> cases h
     · rcases own with h | h <;> cases h
@@ -364,7 +364,7 @@ theorem jointContract_all (idle : HostedIdle) (E : HelperEntry prims host) (K : 
     idleRun_of_start idle stray h parts.imports imports accepted request admissible oracle
       (parts.legal accepted legal (parts.start d start)) (parts.start d start) resolved row fallback
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted request admissible oracle
+    compiled_meetsContract_hosted h src tgt accepted.wide (.inl accepted.1) request admissible oracle
   refine ⟨?_, ?_, binaryModel_validCutIsReal artifact src (host mod)⟩
   · refine binaryArtifactRefines_mixed_of_transfer (tgt := tgt) artifact h accepted parts ?_
       (fun _ _ _ legal start _ runs _ behavior =>
