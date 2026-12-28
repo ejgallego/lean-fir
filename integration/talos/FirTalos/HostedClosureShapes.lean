@@ -428,20 +428,22 @@ private theorem applyRow_packs {n fixed : Nat} {d : LCNF.Decl .impure} {params :
   obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
   have code : Packs program args.1 := .plain fun i mem => by
     rcases applyArguments_mem passed i mem with rfl | ⟨_, rfl⟩ <;> simp [targetsOne]
+  have excess : ∀ taken, Packs program (applyExcess n taken) := fun taken =>
+    .append (.append (.flat (by simp [targetsOne])) (.plain (by
+      intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; simp [targetsOne])))
+      (.cons (.call trivial) (.flat (by simp [targetsOne])))
   split at ok
-  · split at ok
-    · cases ok
-    · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-      cases ok
-      obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
-      exact ⟨matcher, body.append (.cons (.flat (by simp [targetsOne])) (.flat (by simp [targetsOne])))⟩
+  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
+    have body : Packs program (row.2 ++ [.i32Const .tobject 0, .localSet applyResultId]) :=
+      body.append (.cons (.flat (by simp [targetsOne])) (.flat (by simp [targetsOne])))
+    split at ok
+    · cases ok; exact ⟨matcher, body.append (excess _)⟩
+    · cases ok; exact ⟨matcher, body⟩
   · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨matcher, body⟩ := candidate_packs known kinds code one
     split at ok
-    · cases ok
-      exact ⟨matcher, .append (.append (.append body (.flat (by simp [targetsOne]))) (.plain (by
-        intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; simp [targetsOne])))
-        (.cons (.call trivial) (.flat (by simp [targetsOne])))⟩
+    · cases ok; exact ⟨matcher, body.append (excess _)⟩
     · cases ok; exact ⟨matcher, body⟩
 
 /-- An apply function packs only descriptors that fit. -/

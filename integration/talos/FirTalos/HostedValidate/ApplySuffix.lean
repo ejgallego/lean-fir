@@ -32,10 +32,7 @@ theorem strictFlow_applySuffix {prog : ImpureProgram} {raw : Fir.Wasm.Module}
     (hCall : physSig? raw fn (.call (.declaration (applyName (n - taken)))) =
       some (List.replicate (n - taken + 1) Wasm.ValueType.i32, [.i32]))
     (hBound : taken < n) (ls : LabelContext) :
-    StrictFlow raw fn (none :: ls) []
-      ([.localGet applyResultId] ++
-        (List.range (n - taken)).map (fun i => .localGet (applyArgId (taken + i))) ++
-        [.call (.declaration (applyName (n - taken))), .localSet applyResultId]) [] := by
+    StrictFlow raw fn (none :: ls) [] (applyExcess n taken) [] := by
   have result : findLocalKind? (fn.params.toList ++ fn.locals.toList) applyResultId =
       some .tobject := by
     rw [hFn]

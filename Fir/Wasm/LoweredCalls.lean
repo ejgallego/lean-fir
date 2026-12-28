@@ -899,27 +899,28 @@ theorem applyCandidateAt_calls {n fixed : Nat} {target : LCNF.Decl .impure} {ps 
   dsimp only at ok
   obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
   have code := applyArguments_calls (P := P) passed
+  have excess : ∀ {d c k a ks row}, compileClosureCandidateAt d c k a ks target ps fixed = some row →
+      min n (ps.size - fixed) < n → CallsOnly P (applyExcess n (min n (ps.size - fixed))) := by
+    intro d c k a ks row one more
+    have small : ¬ (fixed ≥ ps.size) := by
+      intro large
+      unfold compileClosureCandidateAt at one
+      simp [large] at one
+    exact .append (.append (.flat rfl) (.plain (by
+      intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
+      (.cons (.declaration (fewer _ (by omega) (by omega))) (.flat rfl))
   split at ok
-  · split at ok
-    · cases ok
-    · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-      cases ok
-      obtain ⟨matcher, body⟩ := candidate_calls known code one
-      exact ⟨matcher, body.append (.cons (.flat rfl) (.flat rfl))⟩
+  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨matcher, body⟩ := candidate_calls known code one
+    have body := body.append (.cons (.flat rfl) (.flat rfl) :
+      CallsOnly P [.i32Const .tobject 0, .localSet applyResultId])
+    split at ok
+    · next more => cases ok; exact ⟨matcher, body.append (excess one more)⟩
+    · cases ok; exact ⟨matcher, body⟩
   · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨matcher, body⟩ := candidate_calls known code one
     split at ok
-    · next excess =>
-      cases ok
-      have taken : 0 < min n (ps.size - fixed) := by
-        have small : ¬ (fixed ≥ ps.size) := by
-          intro large
-          unfold compileClosureCandidateAt at one
-          simp [large] at one
-        omega
-      exact ⟨matcher, .append (.append (.append body (.flat rfl)) (.plain (by
-        intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
-        (.cons (.declaration (fewer _ (by omega) (by omega))) (.flat rfl))⟩
+    · next more => cases ok; exact ⟨matcher, body.append (excess one more)⟩
     · cases ok; exact ⟨matcher, body⟩
 
 theorem applyFunction_calls {program : Fir.LeanIR.ImpureProgram}

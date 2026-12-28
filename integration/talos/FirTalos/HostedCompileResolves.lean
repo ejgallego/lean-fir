@@ -1822,24 +1822,26 @@ private theorem applyFunction_onlyHostedRuntime (program : ImpureProgram)
     | cons i rest ih =>
       refine onlyHostedRuntime_cons.mpr ⟨?_, ih fun j hj => hAll j (List.mem_cons_of_mem _ hj)⟩
       rcases hAll i (by simp) with rfl | ⟨_, rfl⟩ <;> simp [onlyHostedRuntime]
+  have hExcess : ∀ taken, onlyHostedRuntime (applyExcess n taken) := by
+    intro taken
+    refine onlyHostedRuntime_append (onlyHostedRuntime_append (by simp [onlyHostedRuntime]) ?_)
+      (by simp [onlyHostedRuntime])
+    generalize List.range _ = l
+    induction l with
+    | nil => exact onlyHostedRuntime_nil
+    | cons _ _ ih => exact onlyHostedRuntime_cons.mpr ⟨by simp [onlyHostedRuntime], ih⟩
   split at hAt
-  · split at hAt
-    · simp at hAt
-    · obtain ⟨row, hOne, hAt⟩ := Option.bind_eq_some_iff.mp hAt
-      cases hAt
-      obtain ⟨hMatcher, hBody⟩ := closureCandidateAt_onlyHostedRuntime hArgs hOne
-      exact ⟨hMatcher, onlyHostedRuntime_append hBody (by simp [onlyHostedRuntime])⟩
+  · obtain ⟨row, hOne, hAt⟩ := Option.bind_eq_some_iff.mp hAt
+    obtain ⟨hMatcher, hBody⟩ := closureCandidateAt_onlyHostedRuntime hArgs hOne
+    have hBody : onlyHostedRuntime (row.2 ++ [.i32Const .tobject 0, .localSet applyResultId]) :=
+      onlyHostedRuntime_append hBody (by simp [onlyHostedRuntime])
+    split at hAt
+    · cases hAt; exact ⟨hMatcher, onlyHostedRuntime_append hBody (hExcess _)⟩
+    · cases hAt; exact ⟨hMatcher, hBody⟩
   · obtain ⟨row, hOne, hAt⟩ := Option.bind_eq_some_iff.mp hAt
     obtain ⟨hMatcher, hBody⟩ := closureCandidateAt_onlyHostedRuntime hArgs hOne
     split at hAt
-    · cases hAt
-      refine ⟨hMatcher, onlyHostedRuntime_append (onlyHostedRuntime_append
-        (onlyHostedRuntime_append hBody (by simp [onlyHostedRuntime])) ?_)
-        (by simp [onlyHostedRuntime])⟩
-      generalize List.range _ = l
-      induction l with
-      | nil => exact onlyHostedRuntime_nil
-      | cons _ _ ih => exact onlyHostedRuntime_cons.mpr ⟨by simp [onlyHostedRuntime], ih⟩
+    · cases hAt; exact ⟨hMatcher, onlyHostedRuntime_append hBody (hExcess _)⟩
     · cases hAt; exact ⟨hMatcher, hBody⟩
 
 private theorem caseTagTest_onlyHostedRuntime

@@ -3242,51 +3242,51 @@ private theorem applyCandidateAt_ops_and_labels
       rcases pair with ⟨code, kinds⟩
       simp only [hArgs] at hCand
       have ⟨hArgOps, hArgLab⟩ := applyArguments_ops_and_labels hArgs
-      by_cases hEr : ((fixed + min n (paramKinds.size - fixed) == paramKinds.size) &&
-          (effectiveDeclarationResultKind? target == some .erased)) = true
-      · simp only [hEr, ↓reduceIte] at hCand
-        by_cases hLt : min n (paramKinds.size - fixed) < n
-        · simp [hLt] at hCand
-        · simp only [hLt, ↓reduceIte] at hCand
-          cases hCC : compileClosureCandidateAt applyErasedId applyClosureId .erased
-              code kinds target paramKinds fixed with
-          | none => simp [hCC] at hCand
-          | some mb =>
-              rcases mb with ⟨m0, b0⟩
-              simp only [hCC, pure, Option.some.injEq, Prod.mk.injEq] at hCand
-              rcases hCand with ⟨rfl, rfl⟩
-              have ⟨hMO, hML, hBO, hBL⟩ := compileClosureCandidateAt_ops_and_labels hArgOps hArgLab hCC
-              refine ⟨hMO, hML, instrsOps_append.mpr ⟨hBO, ⟨trivial, trivial, trivial⟩⟩, ?_⟩
-              rw [collectLabels_append, hBL]
-              simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
-      · simp only [hEr, Bool.false_eq_true, ↓reduceIte] at hCand
-        cases hCC : compileClosureCandidateAt applyResultId applyClosureId .tobject
+      have hRange : ∀ (taken : Nat) (ks : List Nat),
+          InstrsOps GoodRuntimeOp (ks.map fun i => .localGet (applyArgId (taken + i))) ∧
+          collectLabels (ks.map fun i => .localGet (applyArgId (taken + i))) = [] := by
+        intro taken ks
+        induction ks with
+        | nil => exact ⟨trivial, collectLabels_nil⟩
+        | cons _ _ ih =>
+            exact ⟨⟨trivial, ih.1⟩, by rw [List.map_cons, collectLabels_cons, ih.2]; simp [collectLabelsInstruction]⟩
+      have hExcess : ∀ taken, InstrsOps GoodRuntimeOp (applyExcess n taken) ∧ collectLabels (applyExcess n taken) = [] := by
+        intro taken
+        have ⟨hRO, hRL⟩ := hRange taken (List.range (n - taken))
+        unfold applyExcess
+        constructor
+        · rw [instrsOps_append, instrsOps_append]
+          exact ⟨⟨⟨trivial, trivial⟩, hRO⟩, ⟨trivial, trivial, trivial⟩⟩
+        · rw [collectLabels_append, collectLabels_append, hRL]
+          simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
+      split at hCand
+      · cases hCC : compileClosureCandidateAt applyErasedId applyClosureId .erased
             code kinds target paramKinds fixed with
         | none => simp [hCC] at hCand
         | some mb =>
             rcases mb with ⟨m0, b0⟩
             simp only [hCC] at hCand
             have ⟨hMO, hML, hBO, hBL⟩ := compileClosureCandidateAt_ops_and_labels hArgOps hArgLab hCC
-            by_cases hLt : min n (paramKinds.size - fixed) < n
-            · simp only [hLt, ↓reduceIte, pure, Option.some.injEq, Prod.mk.injEq] at hCand
-              rcases hCand with ⟨rfl, rfl⟩
-              have hRange : ∀ (ks : List Nat),
-                  InstrsOps GoodRuntimeOp (ks.map fun i => .localGet (applyArgId (min n (paramKinds.size - fixed) + i))) ∧
-                  collectLabels (ks.map fun i => .localGet (applyArgId (min n (paramKinds.size - fixed) + i))) = [] := by
-                intro ks
-                induction ks with
-                | nil => exact ⟨trivial, collectLabels_nil⟩
-                | cons _ _ ih =>
-                    exact ⟨⟨trivial, ih.1⟩, by rw [List.map_cons, collectLabels_cons, ih.2]; simp [collectLabelsInstruction]⟩
-              have ⟨hRO, hRL⟩ := hRange (List.range (n - min n (paramKinds.size - fixed)))
-              refine ⟨hMO, hML, ?_, ?_⟩
-              · rw [instrsOps_append, instrsOps_append, instrsOps_append]
-                exact ⟨⟨⟨hBO, ⟨trivial, trivial⟩⟩, hRO⟩, ⟨trivial, trivial, trivial⟩⟩
-              · rw [collectLabels_append, collectLabels_append, collectLabels_append, hBL, hRL]
-                simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
-            · simp only [hLt, ↓reduceIte, pure, Option.some.injEq, Prod.mk.injEq] at hCand
-              rcases hCand with ⟨rfl, rfl⟩
-              exact ⟨hMO, hML, hBO, hBL⟩
+            have hZO : InstrsOps GoodRuntimeOp (b0 ++ [.i32Const .tobject 0, .localSet applyResultId]) :=
+              instrsOps_append.mpr ⟨hBO, ⟨trivial, trivial, trivial⟩⟩
+            have hZL : collectLabels (b0 ++ [.i32Const .tobject 0, .localSet applyResultId]) = [] := by
+              rw [collectLabels_append, hBL]
+              simp [collectLabels_cons, collectLabelsInstruction, collectLabels_nil]
+            split at hCand <;> cases hCand
+            · exact ⟨hMO, hML, instrsOps_append.mpr ⟨hZO, (hExcess _).1⟩, by
+                rw [collectLabels_append, hZL, (hExcess _).2]; rfl⟩
+            · exact ⟨hMO, hML, hZO, hZL⟩
+      · cases hCC : compileClosureCandidateAt applyResultId applyClosureId .tobject
+            code kinds target paramKinds fixed with
+        | none => simp [hCC] at hCand
+        | some mb =>
+            rcases mb with ⟨m0, b0⟩
+            simp only [hCC] at hCand
+            have ⟨hMO, hML, hBO, hBL⟩ := compileClosureCandidateAt_ops_and_labels hArgOps hArgLab hCC
+            split at hCand <;> cases hCand
+            · exact ⟨hMO, hML, instrsOps_append.mpr ⟨hBO, (hExcess _).1⟩, by
+                rw [collectLabels_append, hBL, (hExcess _).2]; rfl⟩
+            · exact ⟨hMO, hML, hBO, hBL⟩
 
 private theorem applyFunction_ops_and_labels (program : ImpureProgram)
     (targets : Array (LCNF.Decl .impure)) (n : Nat) :
@@ -10844,87 +10844,94 @@ private theorem validateFunction_applyFunction_ok
             have hArgChk : ∀ s, checkInstructions checkCtx s code =
                 .ok { fallthrough := s.map (· ++ kinds.toList), branches := [] } :=
               fun s => checkInstructions_applyArguments_ok hArgLoc hExtractLe hArgs s
-            by_cases hErCase : ((fixed + taken == paramKinds.size) &&
-                (effectiveDeclarationResultKind? target == some .erased)) = true
-            · simp only [hErCase, ↓reduceIte] at hCand
-              by_cases hLt : taken < n
-              · simp [hLt] at hCand
-              · simp only [hLt, ↓reduceIte] at hCand
-                cases hCC : compileClosureCandidateAt applyErasedId applyClosureId .erased
-                    code kinds target paramKinds fixed with
-                | none => simp [hCC] at hCand
-                | some mb =>
-                    rcases mb with ⟨m0, b0⟩
-                    simp only [hCC, pure, Option.some.injEq] at hCand
-                    subst hCand
-                    dsimp only at hOM hOB ⊢
-                    rw [opsOk_append] at hOB
-                    have ⟨hMChk, hB0Chk⟩ := checkInstructions_compileClosureCandidateAt_ok
-                      hEnv hTMem hPK hClo rfl hEr hArgChk hCC hOM hOB.1 (some [])
-                    have hConst := checkInstruction_i32Const checkCtx (some []) .tobject 0 rfl
-                    have hSet := checkInstruction_localSet checkCtx (some []) applyResultId
-                      .tobject .tobject hRes (leanCompatible_refl .tobject)
-                    have hTail : checkInstructions checkCtx (some [])
-                        [.i32Const .tobject 0, .localSet applyResultId] =
-                        .ok { fallthrough := some [], branches := [] } := by
-                      rw [checkInstructions_cons, hConst]
-                      simp only [Bind.bind, Except.bind, List.nil_append]
-                      rw [checkInstructions_singleton checkCtx _ _ _ hSet]; rfl
-                    exact ⟨hMChk, by simpa [List.nil_append] using
-                      checkInstructions_append checkCtx (some []) b0 _ _ _ hB0Chk hTail⟩
-            · simp only [hErCase, Bool.false_eq_true, ↓reduceIte] at hCand
-              cases hCC : compileClosureCandidateAt applyResultId applyClosureId .tobject
+            have hExcess : taken < n → checkInstructions checkCtx (some []) (applyExcess n taken) =
+                .ok { fallthrough := some [], branches := [] } := by
+              intro hLt
+              have hTakenPos : 1 ≤ taken := by omega
+              have hRemPos : 1 ≤ n - taken := by omega
+              have hRemLe : n - taken ≤ applyCountOf declared := by omega
+              have hRemSig : checkCtx.callSignature? (.declaration (applyName (n - taken))) =
+                  some (applySignature (n - taken)) :=
+                loweredModule_apply_signature hFacts hRemPos hRemLe
+              have hGetR := checkInstruction_localGet checkCtx (some []) applyResultId .tobject hRes
+              have hGetArgs := hRangeArgs taken (n - taken) (some [.tobject]) (by omega)
+              have hSigParams : (applySignature (n - taken)).params.toList =
+                  .tobject :: List.replicate (n - taken) .tobject := by
+                unfold applySignature; simp [Array.toList_append]
+              have hCall : checkInstruction checkCtx
+                  (some (.tobject :: List.replicate (n - taken) .tobject))
+                  (.call (.declaration (applyName (n - taken)))) =
+                  .ok { fallthrough := some (applySignature (n - taken)).results.toList, branches := [] } := by
+                simpa using checkInstruction_call checkCtx (some [])
+                  (.declaration (applyName (n - taken))) (applySignature (n - taken))
+                  (.tobject :: List.replicate (n - taken) .tobject) hRemSig
+                  (by rw [hSigParams]; exact stackMatches_refl _)
+              have hSet : checkInstruction checkCtx (some [.tobject])
+                  (.localSet applyResultId) =
+                  .ok { fallthrough := some [], branches := [] } := by
+                simpa using checkInstruction_localSet checkCtx (some []) applyResultId
+                  .tobject .tobject hRes (leanCompatible_refl .tobject)
+              have hTail : checkInstructions checkCtx
+                  (some (.tobject :: List.replicate (n - taken) .tobject))
+                  [.call (.declaration (applyName (n - taken))), .localSet applyResultId] =
+                  .ok { fallthrough := some [], branches := [] } := by
+                rw [checkInstructions_cons, hCall]
+                simp only [applySignature, array_toList_singleton, Bind.bind, Except.bind,
+                  List.nil_append]
+                rw [checkInstructions_singleton checkCtx _ _ _ hSet]; rfl
+              have hStep1 := checkInstructions_append checkCtx (some []) _ _ _ _
+                (checkInstructions_singleton checkCtx _ _ _ hGetR) hGetArgs
+              have hStep2 := checkInstructions_append checkCtx (some []) _ _ _ _ hStep1 hTail
+              simpa [applyExcess, List.nil_append] using hStep2
+            split at hCand
+            · cases hCC : compileClosureCandidateAt applyErasedId applyClosureId .erased
                   code kinds target paramKinds fixed with
               | none => simp [hCC] at hCand
               | some mb =>
                   rcases mb with ⟨m0, b0⟩
                   simp only [hCC] at hCand
-                  by_cases hLt : taken < n
-                  · simp only [hLt, ↓reduceIte, pure, Option.some.injEq] at hCand
-                    subst hCand
+                  have hConst := checkInstruction_i32Const checkCtx (some []) .tobject 0 rfl
+                  have hSet := checkInstruction_localSet checkCtx (some []) applyResultId
+                    .tobject .tobject hRes (leanCompatible_refl .tobject)
+                  have hTail : checkInstructions checkCtx (some [])
+                      [.i32Const .tobject 0, .localSet applyResultId] =
+                      .ok { fallthrough := some [], branches := [] } := by
+                    rw [checkInstructions_cons, hConst]
+                    simp only [Bind.bind, Except.bind, List.nil_append]
+                    rw [checkInstructions_singleton checkCtx _ _ _ hSet]; rfl
+                  split at hCand
+                  · next hLt =>
+                    cases hCand
                     dsimp only at hOM hOB ⊢
-                    rw [opsOk_append, opsOk_append, opsOk_append] at hOB
+                    rw [opsOk_append, opsOk_append] at hOB
                     have ⟨hMChk, hB0Chk⟩ := checkInstructions_compileClosureCandidateAt_ok
-                      hEnv hTMem hPK hClo rfl hRes hArgChk hCC hOM hOB.1.1.1 (some [])
-                    have hTakenPos : 1 ≤ taken := by omega
-                    have hRemPos : 1 ≤ n - taken := by omega
-                    have hRemLe : n - taken ≤ applyCountOf declared := by omega
-                    have hRemSig : checkCtx.callSignature? (.declaration (applyName (n - taken))) =
-                        some (applySignature (n - taken)) :=
-                      loweredModule_apply_signature hFacts hRemPos hRemLe
-                    have hGetR := checkInstruction_localGet checkCtx (some []) applyResultId .tobject hRes
-                    have hGetArgs := hRangeArgs taken (n - taken) (some [.tobject]) (by omega)
-                    have hSigParams : (applySignature (n - taken)).params.toList =
-                        .tobject :: List.replicate (n - taken) .tobject := by
-                      unfold applySignature; simp [Array.toList_append]
-                    have hCall : checkInstruction checkCtx
-                        (some (.tobject :: List.replicate (n - taken) .tobject))
-                        (.call (.declaration (applyName (n - taken)))) =
-                        .ok { fallthrough := some (applySignature (n - taken)).results.toList, branches := [] } := by
-                      simpa using checkInstruction_call checkCtx (some [])
-                        (.declaration (applyName (n - taken))) (applySignature (n - taken))
-                        (.tobject :: List.replicate (n - taken) .tobject) hRemSig
-                        (by rw [hSigParams]; exact stackMatches_refl _)
-                    have hSet : checkInstruction checkCtx (some [.tobject])
-                        (.localSet applyResultId) =
-                        .ok { fallthrough := some [], branches := [] } := by
-                      simpa using checkInstruction_localSet checkCtx (some []) applyResultId
-                        .tobject .tobject hRes (leanCompatible_refl .tobject)
-                    have hStep1 := checkInstructions_append checkCtx (some []) b0 [.localGet applyResultId] _ _
-                      hB0Chk (checkInstructions_singleton checkCtx _ _ _ hGetR)
-                    have hStep2 := checkInstructions_append checkCtx (some []) _ _ _ _ hStep1 hGetArgs
-                    have hTail : checkInstructions checkCtx
-                        (some (.tobject :: List.replicate (n - taken) .tobject))
-                        [.call (.declaration (applyName (n - taken))), .localSet applyResultId] =
-                        .ok { fallthrough := some [], branches := [] } := by
-                      rw [checkInstructions_cons, hCall]
-                      simp only [applySignature, array_toList_singleton, Bind.bind, Except.bind,
-                        List.nil_append]
-                      rw [checkInstructions_singleton checkCtx _ _ _ hSet]; rfl
-                    have hStep3 := checkInstructions_append checkCtx (some []) _ _ _ _ hStep2 hTail
-                    exact ⟨hMChk, by simpa [List.nil_append] using hStep3⟩
-                  · simp only [hLt, ↓reduceIte, pure, Option.some.injEq] at hCand
-                    subst hCand
+                      hEnv hTMem hPK hClo rfl hEr hArgChk hCC hOM hOB.1.1 (some [])
+                    have hStep := checkInstructions_append checkCtx (some []) _ _ _ _
+                      (checkInstructions_append checkCtx (some []) b0 _ _ _ hB0Chk hTail) (hExcess hLt)
+                    exact ⟨hMChk, by simpa [List.nil_append] using hStep⟩
+                  · cases hCand
+                    dsimp only at hOM hOB ⊢
+                    rw [opsOk_append] at hOB
+                    have ⟨hMChk, hB0Chk⟩ := checkInstructions_compileClosureCandidateAt_ok
+                      hEnv hTMem hPK hClo rfl hEr hArgChk hCC hOM hOB.1 (some [])
+                    exact ⟨hMChk, by simpa [List.nil_append] using
+                      checkInstructions_append checkCtx (some []) b0 _ _ _ hB0Chk hTail⟩
+            · cases hCC : compileClosureCandidateAt applyResultId applyClosureId .tobject
+                  code kinds target paramKinds fixed with
+              | none => simp [hCC] at hCand
+              | some mb =>
+                  rcases mb with ⟨m0, b0⟩
+                  simp only [hCC] at hCand
+                  split at hCand
+                  · next hLt =>
+                    cases hCand
+                    dsimp only at hOM hOB ⊢
+                    rw [opsOk_append] at hOB
+                    have ⟨hMChk, hB0Chk⟩ := checkInstructions_compileClosureCandidateAt_ok
+                      hEnv hTMem hPK hClo rfl hRes hArgChk hCC hOM hOB.1 (some [])
+                    exact ⟨hMChk, by simpa [List.nil_append] using
+                      checkInstructions_append checkCtx (some []) b0 _ _ _ hB0Chk (hExcess hLt)⟩
+                  · cases hCand
                     exact checkInstructions_compileClosureCandidateAt_ok
                       hEnv hTMem hPK hClo rfl hRes hArgChk hCC hOM hOB (some [])
   obtain ⟨flChain, hChainChk, hChainEq⟩ :=

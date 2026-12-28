@@ -315,20 +315,22 @@ theorem applyFunction_clean (n : Nat) : Clean p cached (applyFunction p p.decls 
   dsimp only at ok
   obtain ⟨args, passed, ok⟩ := Option.bind_eq_some_iff.mp ok
   have code := applyArguments_clean (p := p) (cached := cached) passed
+  have excess : ∀ taken, Clean p cached (applyExcess n taken) := fun taken =>
+    .append (.append (.flat rfl) (.plain (by
+      intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
+      (.cons (.declaration _) (.flat rfl))
   split at ok
-  · split at ok
-    · cases ok
-    · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
-      cases ok
-      obtain ⟨matcher, body⟩ := candidate_clean known code one
-      exact ⟨matcher, body.append (.cons (.flat rfl) (.flat rfl))⟩
+  · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨matcher, body⟩ := candidate_clean known code one
+    have body : Clean p cached (row.2 ++ [.i32Const .tobject 0, .localSet applyResultId]) :=
+      body.append (.cons (.flat rfl) (.flat rfl))
+    split at ok
+    · cases ok; exact ⟨matcher, body.append (excess _)⟩
+    · cases ok; exact ⟨matcher, body⟩
   · obtain ⟨row, one, ok⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨matcher, body⟩ := candidate_clean known code one
     split at ok
-    · cases ok
-      exact ⟨matcher, .append (.append (.append body (.flat rfl)) (.plain (by
-        intro i mem; obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem; rfl)))
-        (.cons (.declaration _) (.flat rfl))⟩
+    · cases ok; exact ⟨matcher, body.append (excess _)⟩
     · cases ok; exact ⟨matcher, body⟩
 
 /-- Lowering looks for the target of a closure in the declarations of the program. -/

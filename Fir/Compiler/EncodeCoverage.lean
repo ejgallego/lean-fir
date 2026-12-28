@@ -3869,39 +3869,41 @@ private theorem applyFunction_declRefOp {program : ImpureProgram} {n : Nat} :
                                       · cases h1
                                   · exact ih h2 q hq
                     exact hMem hM p hp
+              have hExcess : ∀ taken, ∀ i ∈ Fir.Wasm.applyExcess n taken, InstrRuntimeOpProp (DeclRefOp program) i := by
+                intro taken
+                refine instrRuntimeOpProp_append (instrRuntimeOpProp_append ?_ ?_) ?_
+                · intro i hi; simp only [List.mem_singleton] at hi; subst hi; simp only [InstrRuntimeOpProp]
+                · intro i hi
+                  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hi
+                  simp only [InstrRuntimeOpProp]
+                · intro i hi
+                  simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+                  rcases hi with rfl | rfl <;> simp only [InstrRuntimeOpProp]
               split at hAt
-              · split at hAt; · cases hAt
-                cases hC : Fir.Wasm.compileClosureCandidateAt Fir.Wasm.applyErasedId Fir.Wasm.applyClosureId .erased
+              · cases hC : Fir.Wasm.compileClosureCandidateAt Fir.Wasm.applyErasedId Fir.Wasm.applyClosureId .erased
                     code kinds target paramKinds fixed with
                 | none => simp [hC] at hAt
                 | some mb =>
-                    simp only [hC, Option.some.injEq] at hAt
-                    subst hAt
+                    simp only [hC] at hAt
                     have ⟨hM, hB⟩ := compileClosureCandidateAt_declRefOp hTargetMem hCodeOk hC
-                    refine ⟨hM, instrRuntimeOpProp_append hB ?_⟩
-                    intro i hi
-                    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-                    rcases hi with rfl | rfl <;> simp only [InstrRuntimeOpProp]
+                    have hZero : ∀ i ∈ mb.2 ++ [.i32Const .tobject 0, .localSet Fir.Wasm.applyResultId],
+                        InstrRuntimeOpProp (DeclRefOp program) i := by
+                      refine instrRuntimeOpProp_append hB ?_
+                      intro i hi
+                      simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+                      rcases hi with rfl | rfl <;> simp only [InstrRuntimeOpProp]
+                    split at hAt <;> cases hAt
+                    · exact ⟨hM, instrRuntimeOpProp_append hZero (hExcess _)⟩
+                    · exact ⟨hM, hZero⟩
               · cases hC : Fir.Wasm.compileClosureCandidateAt Fir.Wasm.applyResultId Fir.Wasm.applyClosureId .tobject
                     code kinds target paramKinds fixed with
                 | none => simp [hC] at hAt
                 | some mb =>
                     simp only [hC] at hAt
                     have ⟨hM, hB⟩ := compileClosureCandidateAt_declRefOp hTargetMem hCodeOk hC
-                    split at hAt
-                    · simp only [Option.some.injEq] at hAt
-                      subst hAt
-                      refine ⟨hM, instrRuntimeOpProp_append (instrRuntimeOpProp_append (instrRuntimeOpProp_append hB ?_) ?_) ?_⟩
-                      · intro i hi; simp only [List.mem_singleton] at hi; subst hi; simp only [InstrRuntimeOpProp]
-                      · intro i hi
-                        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hi
-                        simp only [InstrRuntimeOpProp]
-                      · intro i hi
-                        simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-                        rcases hi with rfl | rfl <;> simp only [InstrRuntimeOpProp]
-                    · simp only [Option.some.injEq] at hAt
-                      subst hAt
-                      exact ⟨hM, hB⟩
+                    split at hAt <;> cases hAt
+                    · exact ⟨hM, instrRuntimeOpProp_append hB (hExcess _)⟩
+                    · exact ⟨hM, hB⟩
   · intro i hi
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
     rcases hi with rfl | rfl <;> simp only [InstrRuntimeOpProp]

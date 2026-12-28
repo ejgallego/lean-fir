@@ -92,23 +92,24 @@ theorem strictFlow_applyFunction {mod : Spec.Module} {raw : Fir.Wasm.Module} {n 
           (ts := ts') hWF hLower hVal rfl loc rfl closureLoc argFlow targetMem
           (applyCandidate_mem hPK hArgs fixedTaken takenPos rowAt) hC1 chk
         exact ⟨h.1, h.2.append extra⟩
+      have excess : taken < n → StrictFlow raw fn (none :: ls') [] (applyExcess n taken) [] := fun more =>
+        strictFlow_applySuffix (fn := fn) (prog := mod.program) rfl
+          (apply_call_phys hLower hVal (generated_of_le (k := n - taken) hLower mem fresh (by omega) (by omega)))
+          more ls'
       split at hAt
-      · split at hAt
-        · cases hAt
-        · simp only [Option.bind_eq_some_iff, Option.some.injEq] at hAt
-          obtain ⟨row, rowAt, eq⟩ := hAt
-          apply baseFlow (row := row) (suffix := [.i32Const .tobject 0, .localSet applyResultId])
-            applyErasedLocalKind rowAt eq.symm
-          exact .flat (pre := []) (ins := []) (outs := [.i32]) (by rfl)
+      · obtain ⟨row, rowAt, eq⟩ := Option.bind_eq_some_iff.mp hAt
+        have zero : StrictFlow raw fn (none :: ls') [] [.i32Const .tobject 0, .localSet applyResultId] [] :=
+          .flat (pre := []) (ins := []) (outs := [.i32]) (by rfl)
             (.flat (pre := []) (ins := [.i32]) (outs := []) (by simp [physSig?, resultLoc]; rfl) .nil)
+        split at eq
+        · rename_i more
+          refine baseFlow applyErasedLocalKind rowAt ?_ (zero.append (excess more))
+          simpa only [List.append_assoc] using (Option.some.inj eq).symm
+        · exact baseFlow applyErasedLocalKind rowAt (Option.some.inj eq).symm zero
       · obtain ⟨row, rowAt, eq⟩ := Option.bind_eq_some_iff.mp hAt
         split at eq
         · rename_i more
-          have nextMem := generated_of_le (k := n - taken) hLower mem fresh (by omega) (by omega)
-          have suffix := strictFlow_applySuffix (fn := fn) (taken := taken)
-            (n := n) (prog := mod.program) rfl (apply_call_phys hLower hVal nextMem) more ls'
-          refine baseFlow resultLoc rowAt ?_ suffix
-          simpa only [List.append_assoc] using (Option.some.inj eq).symm
+          exact baseFlow resultLoc rowAt (Option.some.inj eq).symm (excess more)
         · refine baseFlow (suffix := []) resultLoc rowAt ?_ (.nil)
           simpa only [List.append_nil] using (Option.some.inj eq).symm
 

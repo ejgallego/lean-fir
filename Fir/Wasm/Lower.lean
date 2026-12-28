@@ -2269,9 +2269,16 @@ def applyArguments (expected : Array AbiKind) :
   let arguments ← expected.toList.zipIdx.mapM fun (kind, i) => applyArgument kind i
   return (arguments.map (·.fst), (arguments.map (·.snd)).toArray)
 
+/-- Apply the result of a row to the arguments that its target did not take. -/
+def applyExcess (n taken : Nat) : List Instruction :=
+  [.localGet applyResultId] ++
+    (List.range (n - taken)).map (fun i => .localGet (applyArgId (taken + i))) ++
+    [.call (.declaration (applyName (n - taken))), .localSet applyResultId]
+
 /-- The row of `apply_n` for a closure of `target` with `fixed` captures. It is
 the row of an ordinary site for the arguments that the target takes. With too many
-arguments the result is applied to the others. -/
+arguments the result is applied to the others. An erased result is the object word 0.
+No row matches it, so applying it traps after the call, where the source fails. -/
 def applyCandidateAt (n : Nat) (target : LCNF.Decl .impure)
     (paramKinds : Array AbiKind) (fixed : Nat) :
     Option (List Instruction × List Instruction) := do
@@ -2279,16 +2286,14 @@ def applyCandidateAt (n : Nat) (target : LCNF.Decl .impure)
   let (code, kinds) ← applyArguments (paramKinds.extract fixed (fixed + taken))
   if fixed + taken == paramKinds.size &&
       effectiveDeclarationResultKind? target == some .erased then
-    if taken < n then none else
     let (matcher, body) ← compileClosureCandidateAt applyErasedId applyClosureId .erased
       code kinds target paramKinds fixed
-    return (matcher, body ++ [.i32Const .tobject 0, .localSet applyResultId])
+    let body := body ++ [.i32Const .tobject 0, .localSet applyResultId]
+    if taken < n then return (matcher, body ++ applyExcess n taken)
+    return (matcher, body)
   let (matcher, body) ← compileClosureCandidateAt applyResultId applyClosureId .tobject
     code kinds target paramKinds fixed
-  if taken < n then
-    return (matcher, body ++ [.localGet applyResultId] ++
-      (List.range (n - taken)).map (fun i => .localGet (applyArgId (taken + i))) ++
-      [.call (.declaration (applyName (n - taken))), .localSet applyResultId])
+  if taken < n then return (matcher, body ++ applyExcess n taken)
   return (matcher, body)
 
 def applyCandidates (program : Fir.LeanIR.ImpureProgram)

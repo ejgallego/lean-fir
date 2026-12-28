@@ -2825,20 +2825,22 @@ private theorem noRet_applyCandidateAt {n : Nat} {target : LCNF.Decl .impure}
   obtain ⟨⟨code, kinds⟩, arguments, row⟩ := row
   have hArg := flat arguments
   dsimp only at row
+  have excess : NoRet (applyExcess n (min n (paramKinds.size - fixed))) :=
+    noRet_append (noRet_append (by simp [noRet_cons, noRet_nil]) (gets _)) (by simp [noRet_cons, noRet_nil])
   split at row
-  · split at row
-    · cases row
-    · obtain ⟨⟨matcher, body⟩, made, ok⟩ := Option.bind_eq_some_iff.mp row
-      cases ok
-      have h := noRet_compileClosureCandidateAt hArg made
-      exact ⟨h.1, h.2.1, noRet_append h.2.2 (by simp [noRet_cons, noRet_nil])⟩
+  · obtain ⟨⟨matcher, body⟩, made, ok⟩ := Option.bind_eq_some_iff.mp row
+    have h := noRet_compileClosureCandidateAt hArg made
+    have full : NoRet (body ++ [.i32Const .tobject 0, .localSet applyResultId]) :=
+      noRet_append h.2.2 (by simp [noRet_cons, noRet_nil])
+    dsimp only at ok
+    split at ok
+    · cases ok; exact ⟨h.1, h.2.1, noRet_append full excess⟩
+    · cases ok; exact ⟨h.1, h.2.1, full⟩
   · obtain ⟨⟨matcher, body⟩, made, ok⟩ := Option.bind_eq_some_iff.mp row
     have h := noRet_compileClosureCandidateAt hArg made
     dsimp only at ok
     split at ok
-    · cases ok
-      exact ⟨h.1, h.2.1, noRet_append (noRet_append (noRet_append h.2.2
-        (by simp [noRet_cons, noRet_nil])) (gets _)) (by simp [noRet_cons, noRet_nil])⟩
+    · cases ok; exact ⟨h.1, h.2.1, noRet_append h.2.2 excess⟩
     · cases ok; exact h
 
 /-- An apply function returns only at its end, after a branch and not after a call. -/
