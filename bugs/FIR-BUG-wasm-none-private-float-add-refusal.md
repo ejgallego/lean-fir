@@ -140,6 +140,14 @@ preserve payloads at the FIR lane boundary, as required by the resident
 bit-level operations. Lean's native `Float.toBits` canonicalizes NaNs. It
 cannot serve as a raw-payload oracle.
 
+The [helper proof](../integration/talos/FirTalos/Binary/FloatBridge.lean)
+consumes totality of the independent Talos specification. Given an installed,
+adapted helper and positive memory pages, `installed` proves termination and
+an unchanged store for all registered argument bits. For the two bit casts,
+negation and absolute value, `raw_agreement` additionally connects the source
+reply, private scalar target on a represented heap, and the exact helper result.
+It uses FIR's bit-level observation of a lane.
+
 These checks resolve the missing-meaning failure. The all-input equivalence
 of Lean's numeric model and Talos's independent IEEE arithmetic remains a
 proof obligation. `LinkerFloat.FloatFollows` still states the host premise.
