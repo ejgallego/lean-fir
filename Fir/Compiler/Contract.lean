@@ -657,8 +657,13 @@ def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : T
   NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
   ValidCutIsReal art cut legal (RelatedStart (T.HeapRel art.artifact)) (T.Behaves tgt)
 
-/-- The domain: the programs that the wide ownership check certifies, also those that create and apply closures, without
-refined parameters. The checker also excludes initializers. -/
+/-- The domain: the programs that the wide ownership check certifies, also those that create and apply closures.
+The checker also excludes initializers.
+
+`Unrefined.unrefined` is an interim limit of this domain. The lowering gives some object parameters the erased lane.
+An application then drops the reference without releasing it, and the binary leaks the object. The compiler still
+accepts such programs. This defect of the lowering is open, see
+`bugs/FIR-BUG-wasm-none-refined-erased-parameter-reference.md`. The condition can go once it is repaired. -/
 def Accepted (m : Spec.Module) (entry : Name) : Prop :=
   Spec.checkTier1Wide .bits32 m entry = .ok () ∧ Unrefined.unrefined m entry = true
 

@@ -88,7 +88,9 @@ None; the defect is in FIR.
 
 ## Resolution and regression
 
-The contract excludes these programs. `Accepted` also needs `Unrefined.unrefined`: no
+Open. The leak is a defect of the lowering and has no repair yet.
+
+As an interim limit, the contract excludes these programs. `Accepted` also needs `Unrefined.unrefined`: no
 function in the list of the certificates with closures has a refined parameter. The
 list of `RC.reach` would not be enough, because it leaves out closure targets, and
 `stored` is one. `unrefined` rejects both variants of the fixture. In the samples of
