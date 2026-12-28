@@ -237,7 +237,9 @@ private theorem hosted_of_checked_binary
       simpa using congrArg Fir.Wasm.Module.closureDispatch hSymEq
     have hDesc : h.artifact.symbolic.closureDescriptors = artifact.artifact.source.closureDescriptors := by
       simpa using congrArg Fir.Wasm.Module.closureDescriptors hSymEq
-    simp [ClosureTables.ofModule, hDisp, hDesc]
+    have hOps : h.artifact.symbolic.runtimeOperations = artifact.artifact.source.runtimeOperations := by
+      simpa using congrArg Fir.Wasm.Module.runtimeOperations hSymEq
+    simp [ClosureTables.ofModule, hDisp, hDesc, hOps]
 
 /-- Source-level predicate matching `OrdinaryExternalImport` without naming a
 separate `HostedArtifact`. -/
