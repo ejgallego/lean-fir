@@ -179,7 +179,7 @@ theorem ReleasedBlocks.watched {base n : Nat} {h : Spec.Heap .bits32} {mem : Mem
 theorem ReleasedBlocks.frame {tables : ClosureTables} {base : Nat} {h : Spec.Heap .bits32} {s t : MemoryState}
     {addrMap : AddrMap} {blocks : ReleasedBlockIndex} (free : ReleasedBlocks base h s addrMap blocks)
     (rel : HeapRel tables h s addrMap) (low : heapBase ≤ base) (room : base ≤ s.heapCursor)
-    (addrs : ∀ l a, addrMap l = some a → base ≤ a.value)
+    (addrs : ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → base ≤ a.value)
     (cursor : t.heapCursor = s.heapCursor) (size : s.memory.size ≤ t.memory.size)
     (same : ∀ n, n < heapBase ∨ base ≤ n → n < s.memory.size →
       t.memory.readByte n = s.memory.readByte n) :
@@ -193,25 +193,27 @@ theorem ReleasedBlocks.frame {tables : ClosureTables} {base : Nat} {h : Spec.Hea
     obtain ⟨a', map', _, hdr', read', bound, _⟩ := rel.live l c atCell live
     cases map.symm.trans map'
     have least := (MemoryState.PrefixExtension.readLiveHeader_facts s a hdr' read').2.2.2.1
-    have above := addrs l a map
+    have above := addrs l c a atCell live map
     have kept := readLiveHeader_of_bytes_eq size read' fun n lo hi => same n (.inr (by omega)) (by omega)
     cases read.symm.trans kept
     exact free.free.live b member l c a hdr atCell live map read'
 
-/-- The free lists stay when the header of a live object is written. -/
+/-- The free lists, and the lower bound of the live objects, stay when the header of a live object is written. -/
 theorem ReleasedBlocks.stable {tables : ClosureTables} {base : Nat} {addrMap : AddrMap}
-    {blocks : ReleasedBlockIndex} (low : heapBase ≤ base)
-    (addrs : ∀ l a, addrMap l = some a → base ≤ a.value) :
-    CountStable tables addrMap fun h s => ReleasedBlocks base h s addrMap blocks := by
-  intro h s l c a hdr next new t rel atCell alive map read post counted ok free
+    {blocks : ReleasedBlockIndex} (low : heapBase ≤ base) :
+    CountStable tables addrMap fun h s => ReleasedBlocks base h s addrMap blocks ∧
+      ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → base ≤ a.value := by
+  intro h s l c a hdr next new t rel atCell alive map read post counted ok ⟨free, addrs⟩
   have cursor := writeLiveHeader_cursor ok
-  refine ⟨?_, Blocks.stable rel atCell alive map read post counted ok free.free, free.above⟩
+  refine ⟨⟨?_, Blocks.stable rel atCell alive map read post counted ok free.free, free.above⟩,
+    fun k d b at_ live place => if same : l = k then addrs l c b atCell alive (same ▸ place)
+      else addrs k d b (by rwa [Array.getElem?_setIfInBounds_ne same] at at_) live place⟩
   refine free_lists_frame free.lists (Nat.le_of_eq cursor.symm) (cursor ▸ free.lists.fits) fun n at_ => ?_
   obtain ⟨_, _, _, least, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
   have bound : a.value + headerBytes ≤ s.memory.size := by omega
   have away : n < a.value ∨ a.value + headerBytes ≤ n := by
     rcases at_ with table | ⟨b, member, lo, hi⟩
-    · have := addrs l a map
+    · have := addrs l c a atCell alive map
       exact .inl (by omega)
     · have big := free.lists.least b member
       rcases free.free.live b member l c a hdr atCell alive map read with before | after
@@ -229,7 +231,7 @@ theorem ReleasedBlocks.stable {tables : ClosureTables} {base : Nat} {addrMap : A
 
 /-- Heap relation for Tier 3 binaries, with the list of released blocks as an
 argument: in addition to `HeapRel`, whenever the resident panic-report range leaves
-at least `floorBytes` of wasm32 address space above it, all mapped addresses and the
+at least `floorBytes` of wasm32 address space above it, the addresses of all live objects and the
 allocator frontier lie in `[linkedReportFinish linked, wordModulus)` and
 linear memory fits in `wordModulus` bytes. This keeps live Lean objects
 disjoint from the resident panic-report header/payload and prevents 32-bit
@@ -237,8 +239,9 @@ frontier wraparound in `syncInitialFrontier`.
 
 A released object may keep its address, as in the hosted model. An accepted program calls the host
 while a live object still points to a released one. With a map of live objects only, no memory would be
-related to that heap, so the laws of the host would say nothing about the call. All other conditions
-are about live objects, so the address of a released one may lie anywhere from `linkedReportFinish` on.
+related to that heap, so the laws of the host would say nothing about the call. All conditions are
+about live objects, so the address of a released one may lie anywhere. The heaps with no open field
+have the same starts and results as with a map of live objects only (`BinaryLiveMap`).
 See `bugs/FIR-BUG-wasm-none-binary-open-field-at-external-call.md`.
 
 The free lists of the emitted allocator also describe `blocks` (`ReleasedBlocks`). The
@@ -258,7 +261,8 @@ def BinaryBlocks (art : BinaryArtifact) (blocks : ReleasedBlockIndex) : HeapRela
       linkedReportFinish art.linked ≤ mem.heapCursor ∧
       mem.heapCursor < wordModulus ∧
       mem.memory.size ≤ wordModulus ∧
-      (∀ l addr, addrMap l = some addr → linkedReportFinish art.linked ≤ addr.value) ∧
+      (∀ l c addr, h[l]? = some c → c.live = true → addrMap l = some addr →
+        linkedReportFinish art.linked ≤ addr.value) ∧
       ReleasedBlocks (linkedReportFinish art.linked) h mem addrMap blocks ∧
       CanonicalFrom 0 h mem addrMap ∧
       Numbers h mem addrMap)
@@ -478,7 +482,7 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
       packFromBase (tables := ClosureTables.ofModule art.source)
         (linkedReportFinish_pos art.linked) (linkedReportFinish_mod art.linked) hFits own small
         (fun l c e live => .of_known (ClosureTables.ofModule_cover art.source) (known l c e live))
-    refine ⟨mem, addrMap, [], hLive.1, fun _ => ⟨hGe, by omega, by omega, hAddr,
+    refine ⟨mem, addrMap, [], hLive.1, fun _ => ⟨hGe, by omega, by omega, fun l _ a _ _ => hAddr l a,
       .empty (by omega) (fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))), hCanon⟩⟩
   · obtain ⟨mem, addrMap, hLive⟩ :=
       liveMappedHeap_represents (ClosureTables.ofModule_cover art.source) own small known
@@ -1299,7 +1303,7 @@ theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : N
       binaryHeapRel art.artifact h mem am ∧
         mem.heapCursor ≤ linkedReportFinish art.artifact.linked + heapBytes h
     have hBin : binaryHeapRel art.artifact input.rt.heap mem addrMap :=
-      ⟨[], hLive.1, fun _ => ⟨hGe, by omega, by omega, hAddr,
+      ⟨[], hLive.1, fun _ => ⟨hGe, by omega, by omega, fun l _ a _ _ => hAddr l a,
       .empty (by omega) (fun n lt => hZero n (Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase _))), hCanon⟩⟩
     have valid : LegalInput m entry (binarySlots art.artifact) src bounded
         HostedAbiMatches art.abi input :=

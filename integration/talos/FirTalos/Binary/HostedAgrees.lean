@@ -109,55 +109,27 @@ theorem LinkedResult.resultRel {art : BinaryArtifact} {out hosted : RawTargetRes
     (rel : ResultRel m src (MemRel true (ClosureTables.ofModule art.source)) ⟨hosted, host⟩ s) :
     ResultRel m src (binaryHeapRel art) ⟨out, host⟩ s := by
   obtain ⟨rt, v, base, am, state, val, world, trace, owned, genuine, same, held⟩ := rel
-  have ok : Spec.Ownership m rt
-      (Spec.Roots.add {owned := base} v (s.mode == .borrowed)) Spec.noSlots := owned.heap
-  have caller : ∀ l ∈ base, Spec.LiveAt rt.heap l := by
-    intro l mem
-    apply ok.rootsLive
-    unfold Spec.Roots.add
-    split
-    · exact List.mem_append_left _ mem
-    · split <;> simp [mem]
-  have mapped := restrict_state ok caller
-    (state := hosted.final) (am := am) (host := host)
-    (tables := ClosureTables.ofModule art.source) ⟨state.heap.1, state.caches, state.host⟩
-  have free : Blocks hosted.final.mem.released rt.heap hosted.final.mem
-      (restrictAddrMapToLive rt.heap am) := by
-    have old := state.heap.2.blocks
-    refine ⟨old.fits, old.apart, ?_⟩
-    intro r mem l c w hdr atCell live map read
-    rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
-    exact old.live r mem l c w hdr atCell live map read
-  have canonical : CanonicalFrom 0 rt.heap hosted.final.mem (restrictAddrMapToLive rt.heap am) := by
-    refine ⟨Nat.zero_le _, fun l c w hdr atCell live map read => ?_⟩
-    rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
-    exact state.heap.2.headers.header l c w hdr atCell live map read
-  have numbers : Numbers rt.heap hosted.final.mem (restrictAddrMapToLive rt.heap am) := by
-    intro l c w hdr atCell live map read
-    rw [restrictAddrMapToLive_preserves ⟨c, atCell, live⟩] at map
-    exact state.heap.2.numbers l c w hdr atCell live map read
   obtain ⟨globals, picked, among⟩ := pick_related
-      (R := fun g c => c.1 = g.1 ∧ SpecValueRel (restrictAddrMapToLive rt.heap am) c.2 g.2) (gs := rt.globals)
+      (R := fun g c => c.1 = g.1 ∧ SpecValueRel am c.2 g.2) (gs := rt.globals)
       out.final.caches fun c mem => by
     obtain ⟨i, hi, at_⟩ := List.getElem_of_mem (link.caches c mem)
-    have hi' : i < rt.globals.length := mapped.caches.1 ▸ hi
-    exact ⟨_, List.getElem_mem hi', at_ ▸ mapped.caches.2 i hi' hi⟩
-  refine ⟨{ rt with globals := globals }, v, base, restrictAddrMapToLive rt.heap am, ⟨?_, picked, mapped.host⟩,
+    have hi' : i < rt.globals.length := state.caches.1 ▸ hi
+    exact ⟨_, List.getElem_mem hi', at_ ▸ state.caches.2 i hi' hi⟩
+  refine ⟨{ rt with globals := globals }, v, base, am, ⟨?_, picked, state.host⟩,
     ?_, world, trace, ⟨owned.aligned, { owned.heap with global := fun p mem => owned.heap.global p (among p mem) }⟩,
     fun g mem => genuine g (among g mem), same, held⟩
-  · refine ⟨hosted.final.mem.released, link.mirror.heapRel mapped.heap.1 free,
+  · have free := state.heap.2.blocks
+    refine ⟨hosted.final.mem.released, link.mirror.heapRel state.heap.1 free,
       fun _ => ⟨link.low, link.lists.fits, link.size, ?_,
-        ⟨link.lists, link.mirror.blocks mapped.heap.1 free, link.above⟩,
-        link.mirror.canonical mapped.heap.1 free canonical,
-        link.mirror.numbers mapped.heap.1 free numbers⟩⟩
-    intro l w map
-    obtain ⟨c, atCell, live⟩ := mapped.heap.2 l w map
-    obtain ⟨w', map', _, hdr, read, _⟩ := mapped.heap.1.live l c atCell live
-    cases map.symm.trans map'
+        ⟨link.lists, link.mirror.blocks state.heap.1 free, link.above⟩,
+        link.mirror.canonical state.heap.1 free state.heap.2.headers,
+        link.mirror.numbers state.heap.1 free state.heap.2.numbers⟩⟩
+    intro l c w atCell live map
+    obtain ⟨_, read, _⟩ := state.heap.1.at_live atCell live map
     exact link.mirror.above read
   · change SpecValueRel _ out.returned v
     rw [link.lane]
-    exact SpecValueRel.restrictAtLive val fun l point => ok.rootsLive l (Spec.Roots.add_live point)
+    exact val
 
 /-! ## Report area and exhaustion marker -/
 

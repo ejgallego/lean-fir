@@ -1372,7 +1372,7 @@ theorem preserve_heapRel_of_disjoint_update
     {bound : Nat}
     (rel : HeapRel tables h t am)
     (hCursorAbove : bound ≤ t.heapCursor)
-    (hAddrsAbove : ∀ l addr, am l = some addr → bound ≤ addr.value)
+    (hAddrsAbove : ∀ l c addr, h[l]? = some c → c.live = true → am l = some addr → bound ≤ addr.value)
     (hCursorEq : t'.heapCursor = t.heapCursor)
     (hSizeEq : t'.memory.size = t.memory.size)
     (hBytesAbove : ∀ addr, bound ≤ addr → t'.memory.readByte addr = t.memory.readByte addr) :
@@ -1389,10 +1389,10 @@ theorem preserve_heapRel_of_disjoint_update
         Array.getElem?_eq_getElem hHi0, Except.ok.injEq] at hReadEq
       rw [Array.getElem?_eq_getElem hHi, hReadEq, ← Array.getElem?_eq_getElem hHi0]
       exact rel.frontier.unusedZero addr hLo0 hHi0 }
-  have hReadHdr : ∀ l addr hdr, am l = some addr →
+  have hReadHdr : ∀ l c addr hdr, h[l]? = some c → c.live = true → am l = some addr →
       (t.readLiveHeader addr = .ok hdr ↔ t'.readLiveHeader addr = .ok hdr) := by
-    intro l addr hdr hMap
-    have hGe := hAddrsAbove l addr hMap
+    intro l c addr hdr hAt hLive hMap
+    have hGe := hAddrsAbove l c addr hAt hLive hMap
     constructor
     · intro hOk
       exact readLiveHeader_of_bytes_eq (Nat.le_of_eq hSizeEq.symm) hOk
@@ -1407,25 +1407,26 @@ theorem preserve_heapRel_of_disjoint_update
     live := by
       intro l cell hAt hLive
       obtain ⟨addr, hMap, hHeap, hCell⟩ := rel.live l cell hAt hLive
-      have hGe := hAddrsAbove l addr hMap
+      have hGe := hAddrsAbove l cell addr hAt hLive hMap
       refine ⟨addr, hMap, hHeap, hCell.of_bytes_eq (.refl _) (Nat.le_of_eq hCursorEq.symm)
         (Nat.le_of_eq hSizeEq.symm) (fun hdr _ off lo _ => hBytesAbove off (by omega))⟩
     disjoint := by
       intro l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂ hNe at₁ live₁ at₂ live₂ map₁ map₂ r₁ r₂
       exact rel.disjoint l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂ hNe at₁ live₁ at₂ live₂ map₁ map₂
-        ((hReadHdr l₁ a₁ h₁ map₁).mpr r₁) ((hReadHdr l₂ a₂ h₂ map₂).mpr r₂) }
+        ((hReadHdr l₁ c₁ a₁ h₁ at₁ live₁ map₁).mpr r₁)
+        ((hReadHdr l₂ c₂ a₂ h₂ at₂ live₂ map₂).mpr r₂) }
 
 theorem preserve_canonicalHeaders_of_disjoint_update
     {h : Spec.Heap .bits32} {t t' : MemoryState} {am : AddrMap} {bound low : Nat}
     (canonical : CanonicalFrom low h t am)
-    (hAddrsAbove : ∀ l addr, am l = some addr → bound ≤ addr.value)
+    (hAddrsAbove : ∀ l c addr, h[l]? = some c → c.live = true → am l = some addr → bound ≤ addr.value)
     (hCursorEq : t'.heapCursor = t.heapCursor)
     (hSizeEq : t'.memory.size = t.memory.size)
     (hBytesAbove : ∀ addr, bound ≤ addr → t'.memory.readByte addr = t.memory.readByte addr) :
     CanonicalFrom low h t' am where
   cursor := by rw [hCursorEq]; exact canonical.cursor
   header l c addr hdr atCell alive map read' := by
-    have hGe := hAddrsAbove l addr map
+    have hGe := hAddrsAbove l c addr atCell alive map
     have read : t.readLiveHeader addr = .ok hdr :=
       readLiveHeader_of_bytes_eq (Nat.le_of_eq hSizeEq) read'
         (fun off lo _ => (hBytesAbove off (by omega)).symm)
@@ -1448,17 +1449,17 @@ theorem preserve_binaryHeapRel_of_disjoint_update
   obtain ⟨hCursorGe, hCursorLt, hSizeLe, hAddrsGe, hFree, hCanon, hNum⟩ := hDisj hRoom
   refine ⟨preserve_heapRel_of_disjoint_update hLive
       (Nat.le_trans hDescLe hCursorGe)
-      (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
+      (fun l c a cell live map => Nat.le_trans hDescLe (hAddrsGe l c a cell live map))
       hCursorEq hSizeEq hBytesAbove, ?_⟩
   intro _
   exact ⟨by rw [hCursorEq]; exact hCursorGe, by rw [hCursorEq]; exact hCursorLt,
     by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
     hFree.frame hLive (linkedReportFinish_ge_heapBase _) hCursorGe hAddrsGe hCursorEq (Nat.le_of_eq hSizeEq.symm)
       (fun addr place _ => place.elim (hBytesBelow addr) fun ge => hBytesAbove addr (Nat.le_trans hDescLe ge)),
-    preserve_canonicalHeaders_of_disjoint_update hCanon (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map))
+    preserve_canonicalHeaders_of_disjoint_update hCanon (fun l c a cell live map => Nat.le_trans hDescLe (hAddrsGe l c a cell live map))
       hCursorEq hSizeEq hBytesAbove,
-    hNum.of_kept hLive fun l _ a _ _ _ map read => readLiveHeader_of_bytes_eq (Nat.le_of_eq hSizeEq.symm) read
-      fun off lo _ => hBytesAbove off (Nat.le_trans (Nat.le_trans hDescLe (hAddrsGe l a map)) lo)⟩
+    hNum.of_kept hLive fun l c a _ cell live map read => readLiveHeader_of_bytes_eq (Nat.le_of_eq hSizeEq.symm) read
+      fun off lo _ => hBytesAbove off (Nat.le_trans (Nat.le_trans hDescLe (hAddrsGe l c a cell live map)) lo)⟩
 
 /-- Corollary: `resetFunction desc` preserves `BinaryBlocks`,
 `CanonicalHeaders`, and resets `readPanicReports` to `.ok (#[], false)`. -/
@@ -1509,7 +1510,7 @@ theorem resetFunction_preserves_binaryHeapRel {host : Type} {env : Wasm.HostEnv 
     preserve_binaryHeapRel_of_disjoint_update rel hRoom hDescLe rfl
       (syncMemoryBytes_size s mem') hBytesBelow hBytesAbove,
     preserve_canonicalHeaders_of_disjoint_update canonical
-      (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map)) rfl
+      (fun l c a cell live map => Nat.le_trans hDescLe (hAddrsGe l c a cell live map)) rfl
       (syncMemoryBytes_size s mem') hBytesAbove,
     hEmpty⟩
 
@@ -1645,7 +1646,7 @@ theorem appendBounds_reports_binaryHeapRel {host : Type} {env : Wasm.HostEnv hos
     preserve_binaryHeapRel_of_disjoint_update relT hRoom hDescLe hCursorEq hSizeEq
       (fun addr hLt => hFrame addr (Or.inl (Nat.lt_of_lt_of_le hLt hDescGe))) hBytesAbove,
     preserve_canonicalHeaders_of_disjoint_update canonicalT
-      (fun l a map => Nat.le_trans hDescLe (hAddrsGe l a map)) hCursorEq hSizeEq hBytesAbove,
+      (fun l c a cell live map => Nat.le_trans hDescLe (hAddrsGe l c a cell live map)) hCursorEq hSizeEq hBytesAbove,
     hNext⟩
 
 /-- `incrementReference` preserves `heapCursor`, `memory.size`, and every byte
@@ -1755,7 +1756,9 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
     have hAbove : v.classify = .heap → linkedReportFinish art.linked ≤ v.value := by
       intro hHeap
       cases hObj with
-      | heap l _ map _ => exact hAddrsGe l v map
+      | heap l _ map _ =>
+        obtain ⟨d, cell, live⟩ := mapped l v map
+        exact hAddrsGe l d v cell live map
       | tagged p b => simp at hHeap
       | erased => simp at hHeap
     obtain ⟨hCursorEq, hSizeEq, hBytesBelow⟩ :=
@@ -1773,9 +1776,10 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
         exact ⟨h, by simp [Spec.retains, Spec.ensure, Bind.bind, Except.bind, Pure.pure, Except.pure]⟩
     obtain ⟨h', hStep⟩ := hRetains
     obtain ⟨hHeap', hCan'⟩ := canonical.inc_value hLive hObj hStep hInc
-    have hFree' : ReleasedBlocks (linkedReportFinish art.linked) h' t' am blocks := by
+    have hFree' : ReleasedBlocks (linkedReportFinish art.linked) h' t' am blocks ∧
+        ∀ l c a, h'[l]? = some c → c.live = true → am l = some a → linkedReportFinish art.linked ≤ a.value := by
       obtain ⟨t₂, hInc₂, _, _, hNext⟩ := hLive.inc_value_with
-        (ReleasedBlocks.stable (linkedReportFinish_ge_heapBase _) hAddrsGe) hFree hObj hStep
+        (ReleasedBlocks.stable (linkedReportFinish_ge_heapBase _)) ⟨hFree, hAddrsGe⟩ hObj hStep
       cases hInc.symm.trans hInc₂
       exact hNext
     have hNum' : Numbers h' t' am := by
@@ -1784,8 +1788,8 @@ theorem arrayAnswer_preserves_binaryHeapRel_and_reportRange
       cases hInc.symm.trans hInc₂
       exact hNext
     refine ⟨h', ⟨hHeap', fun _ => ⟨by rw [hCursorEq]; exact hCursorGe,
-      by rw [hCursorEq]; exact hCursorLt, by rw [hSizeEq]; exact hSizeLe, hAddrsGe,
-      hFree', hCan'.weaken, hNum'⟩⟩,
+      by rw [hCursorEq]; exact hCursorLt, by rw [hSizeEq]; exact hSizeLe, hFree'.2,
+      hFree'.1, hCan'.weaken, hNum'⟩⟩,
       hCan', hCursorEq, hSizeEq, hBytesBelow⟩
 
 /-- **End-to-end Tier 3 composition with `ResidentArrayBang.bang_implements`:**

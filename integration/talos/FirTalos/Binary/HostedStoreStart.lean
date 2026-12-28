@@ -116,7 +116,7 @@ theorem sanitizeStartHeap_heapRel {tables : ClosureTables} {h : Spec.Heap .bits3
     {blocks : ReleasedBlockIndex}
     (rel : HeapRel tables h ms addrMap)
     (hStartLe : start ≤ ms.heapCursor)
-    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hAddrs : ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → start ≤ a.value)
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     HeapRel tables h (sanitizeStartHeap start blocks ms pages) addrMap := by
   let s := sanitizeStartHeap start blocks ms pages
@@ -128,7 +128,7 @@ theorem sanitizeStartHeap_heapRel {tables : ClosureTables} {h : Spec.Heap .bits3
         CellRel tables s addrMap w c := by
     obtain ⟨w', map', _, cellRel⟩ := rel.live l c atCell live
     cases map.symm.trans map'
-    have hAbove : start ≤ w.value := hAddrs l w map
+    have hAbove : start ≤ w.value := hAddrs l c w atCell live map
     have hFrame : ∀ r, ms.readLiveHeader w = .ok r →
         ∀ x, w.value ≤ x → x < w.value + r.allocationBytes.toNat →
           s.memory.readByte x = ms.memory.readByte x := by
@@ -161,7 +161,7 @@ theorem sanitizeStartHeap_liveMappedHeapRel {tables : ClosureTables} {h : Spec.H
     {blocks : ReleasedBlockIndex}
     (rel : LiveMappedHeapRel tables h ms addrMap)
     (hStartLe : start ≤ ms.heapCursor)
-    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hAddrs : ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → start ≤ a.value)
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     LiveMappedHeapRel tables h (sanitizeStartHeap start blocks ms pages) addrMap :=
   ⟨sanitizeStartHeap_heapRel rel.1 hStartLe hAddrs hSizeLe, rel.2⟩
@@ -172,7 +172,7 @@ theorem sanitizeStartHeap_blocks {tables : ClosureTables} {h : Spec.Heap .bits32
     {blocks : ReleasedBlockIndex}
     (rel : HeapRel tables h ms addrMap)
     (free : Blocks blocks h ms addrMap)
-    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hAddrs : ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → start ≤ a.value)
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     Blocks blocks h (sanitizeStartHeap start blocks ms pages) addrMap := by
   let s := sanitizeStartHeap start blocks ms pages
@@ -184,7 +184,7 @@ theorem sanitizeStartHeap_blocks {tables : ClosureTables} {h : Spec.Heap .bits32
   cases map.symm.trans map'
   have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.1
   have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.2.2
-  have hAbove := hAddrs l w map
+  have hAbove := hAddrs l c w atCell live map
   have hKept := readLiveHeader_of_bytes_eq hSize before fun x lo hi =>
     sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo) (by omega) hSizeLe
   cases read.symm.trans hKept
@@ -196,7 +196,7 @@ theorem sanitizeStartHeap_canonicalFrom {tables : ClosureTables} {h : Spec.Heap 
     {blocks : ReleasedBlockIndex}
     (rel : HeapRel tables h ms addrMap)
     (canon : CanonicalFrom low h ms addrMap)
-    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hAddrs : ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → start ≤ a.value)
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     CanonicalFrom low h (sanitizeStartHeap start blocks ms pages) addrMap := by
   let s := sanitizeStartHeap start blocks ms pages
@@ -208,7 +208,7 @@ theorem sanitizeStartHeap_canonicalFrom {tables : ClosureTables} {h : Spec.Heap 
   cases map.symm.trans map'
   have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.1
   have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.2.2
-  have hAbove := hAddrs l w map
+  have hAbove := hAddrs l c w atCell live map
   have hBytes : ∀ off, w.value ≤ off → off < w.value + headerBytes →
       s.memory.readByte off = ms.memory.readByte off := fun off lo hi =>
     sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo) (by omega) hSizeLe
@@ -221,13 +221,13 @@ theorem sanitizeStartHeap_canonicalFrom {tables : ClosureTables} {h : Spec.Heap 
 theorem sanitizeStartHeap_numbers {tables : ClosureTables} {h : Spec.Heap .bits32}
     {ms : MemoryState} {addrMap : AddrMap} {start pages : Nat} {blocks : ReleasedBlockIndex}
     (rel : HeapRel tables h ms addrMap) (numbers : Numbers h ms addrMap)
-    (hAddrs : ∀ l a, addrMap l = some a → start ≤ a.value)
+    (hAddrs : ∀ l c a, h[l]? = some c → c.live = true → addrMap l = some a → start ≤ a.value)
     (hSizeLe : ms.memory.size ≤ pages * wasmPageBytes) :
     Numbers h (sanitizeStartHeap start blocks ms pages) addrMap := by
-  refine numbers.of_kept rel fun l c w old _ _ map before => ?_
+  refine numbers.of_kept rel fun l c w old atCell live map before => ?_
   have hLeast := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.1
   have hExt := (MemoryState.PrefixExtension.readLiveHeader_facts ms w old before).2.2.2.2.2
-  have hAbove := hAddrs l w map
+  have hAbove := hAddrs l c w atCell live map
   exact readLiveHeader_of_bytes_eq (by simpa using hSizeLe) before fun x lo hi =>
     sanitizeStartHeap_readByte_inBounds (Nat.le_trans hAbove lo) (by omega) hSizeLe
 

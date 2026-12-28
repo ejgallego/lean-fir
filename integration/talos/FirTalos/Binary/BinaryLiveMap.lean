@@ -3,7 +3,7 @@ import FirTalos.Binary.BinaryModel
 /-!
 # Released objects in the address map of the binary
 
-`binaryHeapRel` lets a released object keep its address. The theorems here compare it with the relation
+`binaryHeapRel` lets a released object keep its address, and that address may lie anywhere. The theorems here compare it with the relation
 that maps live objects only. The legal inputs, the related starts and the related results are the same.
 The two relations differ only while an object has an open field, that is, in what the host laws cover.
 -/
@@ -20,6 +20,14 @@ variable {art : BinaryArtifact} {h : Spec.Heap .bits32} {mem : MemoryState} {am 
 def liveBinaryHeapRel (art : BinaryArtifact) : HeapRelation := fun h mem am =>
   binaryHeapRel art h mem am ∧ ∀ l addr, am l = some addr → Spec.LiveAt h l
 
+/-- With a map of live objects only, every address in the map lies from the end of the report range on. -/
+theorem live_addresses (rel : liveBinaryHeapRel art h mem am)
+    (fits : linkedReportFinish art.linked + floorBytes < wordModulus) (l : Spec.Location) (addr : Word32)
+    (map : am l = some addr) : linkedReportFinish art.linked ≤ addr.value :=
+  let ⟨⟨_, related⟩, live⟩ := rel
+  let ⟨c, cell, alive⟩ := live l addr map
+  (related.2 fits).2.2.2.1 l c addr cell alive map
+
 theorem restrict_le {l : Spec.Location} {a : Word32} (map : restrictAddrMapToLive h am l = some a) : am l = some a := by
   rwa [restrictAddrMapToLive_preserves (restrictAddrMapToLive_entry_isLive map)] at map
 
@@ -30,7 +38,7 @@ theorem BinaryBlocks.restrict {m : Spec.Module} {rt : Spec.Runtime .bits32} {roo
     BinaryBlocks art blocks rt.heap mem (restrictAddrMapToLive rt.heap am) := by
   refine ⟨(HeapRel.restrictAtClosed own rel.1).1, fun fits => ?_⟩
   obtain ⟨low, high, size, addrs, free, headers, numbers⟩ := rel.2 fits
-  exact ⟨low, high, size, fun l a map => addrs l a (restrict_le map),
+  exact ⟨low, high, size, fun l c a cell live map => addrs l c a cell live (restrict_le map),
     ⟨free.lists, ⟨free.free.fits, free.free.apart, fun b x l c a hdr cell live map =>
       free.free.live b x l c a hdr cell live (restrict_le map)⟩, free.above⟩,
     ⟨headers.cursor, fun l c a hdr cell live map => headers.header l c a hdr cell live (restrict_le map)⟩,

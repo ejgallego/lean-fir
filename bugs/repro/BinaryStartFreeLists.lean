@@ -39,7 +39,7 @@ theorem zero_related (art : BinaryArtifact) :
     refine ⟨Nat.le_refl _, by simp only [mem]; omega, by simp only [mem, Array.size_replicate]; omega, ?_,
       .empty (by simp only [mem]; omega) fun n lt => ?_, ⟨Nat.zero_le _, fun _ _ _ _ h => by simp at h⟩,
       fun _ _ _ _ h => by simp at h⟩
-    · intro _ _ h; simp [AddrMap.empty] at h
+    · intro _ _ _ h; simp at h
     · have low := linkedReportFinish_ge_heapBase art.linked
       simp only [mem]
       rw [Array.getElem?_replicate, ite_eq_left (by omega)]
