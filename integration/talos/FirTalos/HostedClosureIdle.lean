@@ -160,7 +160,7 @@ private theorem ControlIdle.packs {locals : Wasm.Locals} {code : Wasm.Program} {
 private inductive Front (program : ImpureProgram) (imports : Array Import) (rem : Nat) (locals : Wasm.Locals) :
     Wasm.Instruction → Wasm.Program → Prop
   | proj {l row f arity fixed i k n rest} : imports[l]? = some row → row.key = .runtime (.closureProj f arity fixed i k) →
-      rem = n + 1 → (∀ locals', ControlIdle program imports n (.running locals' rest)) →
+      ProjectedKind k → rem = n + 1 → (∀ locals', ControlIdle program imports n (.running locals' rest)) →
       Front program imports rem locals (.call l) rest
   | quiet {i rest} : (∀ l, i ≠ .call l) → (∀ p q b x y, i ≠ .block p q b x y) → (∀ p q b x y, i ≠ .loop p q b x y) →
       (∀ p q a b x y, i ≠ .iff p q a b x y) → (hostedAtomic i = true ∨ rem = 0) →
@@ -196,7 +196,7 @@ private theorem ControlIdle.front {locals : Wasm.Locals} {i : Wasm.Instruction} 
       | row h1 h2 h3 h4 h5 h6 h7 => exact .row rfl h1 h2 h3 h4 h5 h6 h7
     | const more => cases eq; exact .quiet nofun nofun nofun nofun (.inl rfl) fun _ => .inl ⟨_, _, rfl, more, packs⟩
     | get more => cases eq; exact .quiet nofun nofun nofun nofun (.inl rfl) fun _ => .inl ⟨_, _, rfl, more, packs⟩
-    | proj at_ key more => cases eq; exact .proj at_ key rfl fun _ => .inl ⟨_, _, rfl, more, packs⟩
+    | proj at_ key kind more => cases eq; exact .proj at_ key kind rfl fun _ => .inl ⟨_, _, rfl, more, packs⟩
   · cases eq
     exact .tested h1 h2 h3 h4 h5 h6
 
@@ -337,7 +337,7 @@ theorem StateIdle.step (unique : program.NamesUnique)
             obtain ⟨runtime, external⟩ := function_at resolved at_ found
             cases control.front with
             | quiet h => exact absurd rfl (h _)
-            | proj at_' key count more =>
+            | proj at_' key _ count more =>
               cases Option.some.inj (at_.symm.trans at_')
               obtain ⟨base, picked, rfl⟩ := guarded (runtime _ key).1
               obtain ⟨plain, _, rfl⟩ := Option.map_eq_some_iff.mp picked
@@ -402,7 +402,7 @@ theorem StateIdle.step (unique : program.NamesUnique)
     · cases step
 
 /-- **No other call during a closure application.** Every run of a compiled module with the guard
-`strictIn (TablesFit program)` calls an import other than the two closure operations only with no projection pending.
+`strictIn (TablesFit program)` calls an import other than the projection of a capture only with no projection pending.
 The run need not start from a legal input. -/
 theorem idle_at_call {entries : Array Name} {entry : Name}
     (art : CompiledArtifact FirTalos.hostedBackend program entries entry) (unique : program.NamesUnique)
@@ -414,7 +414,7 @@ theorem idle_at_call {entries : Array Name} {entry : Name}
       (entryFrame (initializeInstance art.artifact start externals) g start) i = .inr s)
     {t : Wasm.Locals} {l : Nat} {rest : Wasm.Program} {row : Import} (control : s.control = .running t (.call l :: rest))
     (found : art.artifact.symbolic.imports[l]? = some row)
-    (other : ∀ op, row.key = .runtime op → isApplication op = false) : s.store.host.closureRemaining = 0 := by
+    (other : ∀ {f arity fixed i k}, row.key = .runtime (.closureProj f arity fixed i k) → ¬ ProjectedKind k) : s.store.host.closureRemaining = 0 := by
   have adapted := art.artifact.adaptedFromSource
   have packs := wasmPacks_of_adapt (packs_of_compile art) adapted
   have all : ∀ {i s}, atTime (returnMachine cache trap art.artifact.adapted.wasmModule hosts.env)
@@ -439,8 +439,8 @@ theorem idle_at_call {entries : Array Name} {entry : Name}
   | quiet h => exact absurd rfl (h _)
   | called idle => exact idle
   | row idle => exact idle
-  | proj at_ key =>
+  | proj at_ key kind =>
     cases Option.some.inj (found.symm.trans at_)
-    cases other _ key
+    exact absurd kind (other key)
 
 end FirTalos.ClosureShapes

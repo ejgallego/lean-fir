@@ -32,7 +32,7 @@ private theorem loads_rewrite {n : Nat} {loads : List Instruction} (h : Loads n 
     (rewriteInstructions f l r (loads ++ body)).1 = loads ++ (rewriteInstructions f l r body).1 := by
   induction h with
   | nil => rfl
-  | const _ ih | get _ ih | proj _ ih => rw [List.cons_append, rw_cons _ rfl, rw1_plain rfl, ih, List.cons_append]
+  | const _ ih | get _ ih | proj _ _ ih => rw [List.cons_append, rw_cons _ rfl, rw1_plain rfl, ih, List.cons_append]
 
 private theorem rw1_block (x : FVarId) (b : List Instruction) :
     (rewriteInstruction f l r (.block x b)).1 = .block x (rewriteInstructions f l r b).1 := by
@@ -154,7 +154,7 @@ inductive WasmLoads (imports : Array Import) : Nat → Wasm.Program → Prop
   | const {n v c} : WasmLoads imports n c → WasmLoads imports n (.const v :: c)
   | get {n x c} : WasmLoads imports n c → WasmLoads imports n (.localGet x :: c)
   | proj {n l row f arity fixed i k c} : imports[l]? = some row → row.key = .runtime (.closureProj f arity fixed i k) →
-      WasmLoads imports n c → WasmLoads imports (n + 1) (.call l :: c)
+      ProjectedKind k → WasmLoads imports n c → WasmLoads imports (n + 1) (.call l :: c)
 
 /-- `Packs` for the code that the adapter emits. -/
 inductive WasmPacks (program : ImpureProgram) (imports : Array Import) : Wasm.Program → Prop
@@ -267,13 +267,13 @@ private theorem loads_adapted {n : Nat} {loads body : List Instruction} (h : Loa
     · cases one
       exact ⟨_ :: loads', body', rfl, .get h, last⟩
     · cases one
-  | proj _ ih =>
+  | proj kind _ ih =>
     intro out ok
     obtain ⟨i, c, one, rest, rfl⟩ := cons_ok ok
     obtain ⟨loads', body', rfl, h, last⟩ := ih rest
     obtain ⟨l, at_, rfl⟩ := call_ok one
     obtain ⟨row, found, key⟩ := runtime_row at_
-    exact ⟨_ :: loads', body', rfl, .proj found key h, last⟩
+    exact ⟨_ :: loads', body', rfl, .proj found key kind h, last⟩
 
 private theorem quiet_adapted {i : Instruction} {i' : Wasm.Instruction} {labels : LabelContext}
     (silent : targetsOne i = []) (h1 : ∀ l b, i ≠ .block l b) (h2 : ∀ l b, i ≠ .loop l b) (h3 : ∀ a b, i ≠ .ifElse a b)

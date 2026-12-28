@@ -1,6 +1,7 @@
 import Fir.Compiler.HeapPartialApply
 import Fir.Wasm.LoweredCalls
 import FirTalos.Binary.RoutedOperationSet
+import FirTalos.HostedLocalKinds
 import FirTalos.Hosting
 
 /-!
@@ -84,19 +85,22 @@ def Projections (program : ImpureProgram) (f : Name) (fixed n : Nat) : Prop :=
   ∃ d ∈ program.decls, d.name = f ∧ ∃ params, declarationParameterKinds? program d = some params ∧
     n = (List.range fixed).countP (projects params)
 
+/-- The kinds of a projection in a row. -/
+def ProjectedKind (k : AbiKind) : Prop := k ≠ .erased ∧ k ≠ .reuseToken
+
 /-- The code of the captures, with `n` projections and no other call. -/
 inductive Loads : Nat → List Instruction → Prop
   | nil : Loads 0 []
   | const {n k v c} : Loads n c → Loads n (.i32Const k v :: c)
   | get {n x c} : Loads n c → Loads n (.localGet x :: c)
-  | proj {n f arity fixed i k c} : Loads n c → Loads (n + 1) (.call (.runtime (.closureProj f arity fixed i k)) :: c)
+  | proj {n f arity fixed i k c} : ProjectedKind k → Loads n c → Loads (n + 1) (.call (.runtime (.closureProj f arity fixed i k)) :: c)
 
 theorem Loads.append {n k : Nat} {a b : List Instruction} (ha : Loads n a) (hb : Loads k b) : Loads (n + k) (a ++ b) := by
   induction ha with
   | nil => simpa using hb
   | const _ ih => exact .const ih
   | get _ ih => exact .get ih
-  | proj _ ih => rw [Nat.add_right_comm]; exact .proj ih
+  | proj kind _ ih => rw [Nat.add_right_comm]; exact .proj kind ih
 
 /-- **The calls of lowered code.** They are good, and a test of a closure is followed directly by its branch. The branch
 that it takes on a match begins with the projections. -/
@@ -162,7 +166,7 @@ private theorem Loads.targets_eq {n : Nat} {c : List Instruction} (h : Loads n c
     {ks : Array AbiKind} {k : AbiKind} : CallTarget.runtime (.partialApply f arity fixed ks k) ∉ targets c := by
   induction h with
   | nil => simp [targets]
-  | const _ ih | get _ ih | proj _ ih => simpa [targets, targetsOne] using ih
+  | const _ ih | get _ ih | proj _ _ ih => simpa [targets, targetsOne] using ih
 
 /-- A partial application in the code packs a descriptor that fits. -/
 theorem Packs.shape {c : List Instruction} (h : Packs program c) {f : Name} {arity fixed : Nat} {ks : Array AbiKind}
@@ -423,9 +427,38 @@ private theorem compileJump_packs {ctx : Context} {x : FVarId} {xs : Array (LCNF
 
 /-! ### Application of a closure -/
 
+/-- No parameter has the kind of a reuse token. -/
+private theorem parameters_not_token {d : LCNF.Decl .impure} {ps : Array AbiKind}
+    (kinds : declarationParameterKinds? program d = some ps) : ∀ k ∈ ps, k ≠ .reuseToken := by
+  have each : ∀ {xs : List (LCNF.Param .impure)} {ks : List AbiKind},
+      xs.mapM (declarationParamKind? program d) = some ks → ∀ k ∈ ks, k ≠ .reuseToken := by
+    intro xs
+    induction xs with
+    | nil => intro ks run; cases run; simp
+    | cons x xs ih =>
+      intro ks run
+      rw [List.mapM_cons] at run
+      obtain ⟨k, one, run⟩ := Option.bind_eq_some_iff.mp run
+      obtain ⟨ks', rest, run⟩ := Option.bind_eq_some_iff.mp run
+      cases run
+      refine List.forall_mem_cons.mpr ⟨?_, ih rest⟩
+      unfold declarationParamKind? at one
+      split at one
+      · cases one; nofun
+      · next type =>
+        split at one
+        · cases one; nofun
+        · cases one; exact FirTalos.HostedSteps.abiKind?_not_token type
+      · cases one
+  unfold declarationParameterKinds? at kinds
+  rw [Array.mapM_eq_mapM_toList] at kinds
+  obtain ⟨ks, run, rfl⟩ := Option.map_eq_some_iff.mp kinds
+  intro k mem
+  exact each run k (by simpa using mem)
+
 /-- **The row has one projection for each capture that is not erased.** -/
 theorem fixedFields_loads {y : FVarId} {d : LCNF.Decl .impure} {arity fixed : Nat} {ps : Array AbiKind}
-    (inside : fixed ≤ ps.size) :
+    (inside : fixed ≤ ps.size) (real : ∀ k ∈ ps, k ≠ .reuseToken) :
     Loads ((List.range fixed).countP (projects ps)) (compileFixedClosureFields y d arity fixed ps) := by
   unfold compileFixedClosureFields
   have small : ∀ i ∈ List.range fixed, i < ps.size := fun i mem => Nat.lt_of_lt_of_le (List.mem_range.mp mem) inside
@@ -438,7 +471,11 @@ theorem fixedFields_loads {y : FVarId} {d : LCNF.Decl .impure} {arity fixed : Na
     have at_ := Array.getElem?_eq_getElem (small i (by simp))
     unfold compileFixedClosureField projects
     rw [at_]
-    cases ps[i]'(small i (by simp)) <;> first | exact .const .nil | exact .get (.proj .nil)
+    have here := real _ (Array.getElem_mem (small i (by simp)))
+    cases kind : ps[i]'(small i (by simp)) <;> first
+      | exact absurd kind here
+      | exact .const .nil
+      | exact .get (.proj ⟨nofun, nofun⟩ .nil)
 
 /-- A row of a closure application: the test, and the branch of a match with the projections first. -/
 def ClosureRow (program : ImpureProgram) (r : List Instruction × List Instruction) : Prop :=
@@ -477,7 +514,7 @@ theorem candidate_packs {x y : FVarId} {k : AbiKind} {code : List Instruction} {
   have inside : fixed ≤ params.size := by
     simp only [ge_iff_le, gt_iff_lt, Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at inside
     exact Nat.le_of_lt inside.1
-  have fields := fixedFields_loads (y := y) (d := d) (arity := params.size) inside
+  have fields := fixedFields_loads (y := y) (d := d) (arity := params.size) inside (parameters_not_token kinds)
   have count : Projections program d.name fixed _ := ⟨d, known, rfl, params, kinds, rfl⟩
   dsimp only at ok
   split at ok
