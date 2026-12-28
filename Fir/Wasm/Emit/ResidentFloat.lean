@@ -5,7 +5,7 @@ namespace Fir.Wasm.Emit.ResidentFloat
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
-open Lean
+open Lean Fir.LeanIR.FloatPrimitives
 
 /-!
 # Wasm-resident Float frontier
@@ -64,10 +64,9 @@ def unboxName : Name := `fir_float_unbox
 def scalarProjectionName (width byteOffset : Nat) : Name :=
   ResidentRuntime.scalarReadName "f64" width byteOffset
 
-def externalDeclarations : Array Name := ExternalRuntime.coreScalarDeclarations ++ #[
-  `Float.round,
-  `Float.toUInt64,
-  `UInt64.toNat]
+/-- The extra conversion allocates a Nat and belongs to the integer table. -/
+def externalDeclarations : Array Name :=
+  Fir.LeanIR.FloatPrimitives.names.push `UInt64.toNat
 
 def externalName (declaration : Name) : Name :=
   Name.mkSimple s!"fir_ext_{declaration.toString.replace "." "_"}"
@@ -442,49 +441,66 @@ def uint64ToNatFunction : Function := {
     .call (.declaration ResidentNumeric.makeNaturalName),
     .localSet raw32Local] ++ retypeNatural }
 
-def externalFunctions : Array Function := #[
-  uint64ToFloatFunction,
-  ofModelFunction,
-  ofBitsFunction,
-  addFunction,
-  subFunction,
-  divFunction,
-  mulFunction,
-  negFunction,
-  beqFunction,
-  decLtFunction,
-  decLeFunction,
-  absFunction,
-  sqrtFunction,
-  floorFunction,
-  roundFunction,
-  toUInt64Function,
-  uint64ToNatFunction]
+/-- Exhaustive lowering. A new source operation needs a helper here. -/
+def helper : Op → Function
+  | .fromUInt64 => uint64ToFloatFunction
+  | .ofModel => ofModelFunction
+  | .ofBits => ofBitsFunction
+  | .add => addFunction
+  | .sub => subFunction
+  | .mul => mulFunction
+  | .div => divFunction
+  | .neg => negFunction
+  | .beq => beqFunction
+  | .decLt => decLtFunction
+  | .decLe => decLeFunction
+  | .abs => absFunction
+  | .sqrt => sqrtFunction
+  | .floor => floorFunction
+  | .round => roundFunction
+  | .toUInt64 => toUInt64Function
+
+/-- Preserve historical function indices. Declaration order has mul before
+div, while function order has div before mul. -/
+private def emissionOrder : Op → Op
+  | .div => .mul
+  | .mul => .div
+  | op => op
+
+def externalFunctions : Array Function :=
+  (Fir.LeanIR.FloatPrimitives.all.map (helper ∘ emissionOrder)).toArray.push uint64ToNatFunction
+
+theorem helper_mem (op : Op) : helper op ∈ externalFunctions := by
+  have inv : emissionOrder (emissionOrder op) = op := by cases op <;> rfl
+  have mem : emissionOrder op ∈ Fir.LeanIR.FloatPrimitives.all := by cases op <;> decide
+  exact Array.mem_push.mpr (.inl (Array.mem_toArray.mpr
+    (List.mem_map.mpr ⟨_, mem, congrArg helper inv⟩)))
 
 private def rewriteExternalInstruction (declarations : Array Name) :
     Instruction → Instruction :=
   Instruction.mapCalls (fun n => if declarations.contains n then externalName n else n) (fun _ => none)
 
+def floatSignature : Meaning → Signature
+  | .fromWord _ => ⟨#[.uint64], #[.float]⟩
+  | .toWord _ => ⟨#[.float], #[.uint64]⟩
+  | .unary _ => ⟨#[.float], #[.float]⟩
+  | .binary _ => ⟨#[.float, .float], #[.float]⟩
+  | .decision _ => ⟨#[.float, .float], #[.uint8]⟩
+
 def expectedSignature? (declaration : Name) : Option Signature :=
-  if declaration == `UInt64.toFloat || declaration == `Float.ofModel ||
-      declaration == `Float.ofBits then
-    some { params := #[.uint64], results := #[.float] }
-  else if declaration == `Float.add || declaration == `Float.sub ||
-      declaration == `Float.div || declaration == `Float.mul then
-    some { params := #[.float, .float], results := #[.float] }
-  else if declaration == `Float.neg || declaration == `Float.abs ||
-      declaration == `Float.sqrt || declaration == `Float.floor then
-    some { params := #[.float], results := #[.float] }
-  else if declaration == `Float.beq || declaration == `Float.decLt ||
-      declaration == `Float.decLe then
-    some { params := #[.float, .float], results := #[.uint8] }
-  else if declaration == `Float.round then
-    some { params := #[.float], results := #[.float] }
-  else if declaration == `Float.toUInt64 then
-    some { params := #[.float], results := #[.uint64] }
-  else if declaration == `UInt64.toNat then
-    some { params := #[.uint64], results := #[.tobject] }
-  else none
+  if declaration == `UInt64.toNat then some uint64ToNatFunction.signature
+  else (Fir.LeanIR.FloatPrimitives.find? declaration).map fun op => floatSignature op.entry.meaning
+
+/-- Check the actual helper against the type of the source function. -/
+theorem helper_spec (op : Op) :
+    (helper op).name = externalName op.entry.name ∧
+    expectedSignature? op.entry.name = some (helper op).signature := by
+  unfold expectedSignature?
+  rw [find_entry]
+  have mapped (ps : Array (FVarId × AbiKind)) : ps.map (·.snd) = (ps.toList.map (·.snd)).toArray := by
+    rw [← Array.toList_map, Array.toArray_toList]
+  simp only [Function.signature, mapped]
+  cases op <;> exact ⟨rfl, rfl⟩
 
 /-- Internalize the exact declaration-and-signature-checked Float frontier. -/
 def internalize (module : Module) (validate : Bool := true) : Except LinkError Module := do

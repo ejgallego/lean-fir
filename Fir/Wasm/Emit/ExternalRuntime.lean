@@ -1,30 +1,19 @@
 import Fir.Wasm.ABI
+import Fir.LeanIR.FloatPrimitives
 
 namespace Fir.Wasm.Emit.ExternalRuntime
 
-open Lean
+open Lean Fir.LeanIR
 
 /-- Standard conversions whose exposed Lean bodies are compiled through final LCNF. -/
 def sourceDeclarations : Array Name := #[
   `Float.ofNat,
   `Float.ofScientific]
 
-/-- Externals whose semantics are exactly one core Wasm scalar operation. -/
-def coreScalarDeclarations : Array Name := #[
-  `UInt64.toFloat,
-  `Float.ofModel,
-  `Float.ofBits,
-  `Float.add,
-  `Float.sub,
-  `Float.mul,
-  `Float.div,
-  `Float.neg,
-  `Float.beq,
-  `Float.decLt,
-  `Float.decLe,
-  `Float.abs,
-  `Float.sqrt,
-  `Float.floor]
+private def coreOps := FloatPrimitives.all.filter (·.entry.core)
+
+def coreScalarDeclarations : Array Name :=
+  (coreOps.map (·.entry.name)).toArray
 
 /-- Genuine libm externals supplied by the separately compiled runtime. -/
 def compiledDeclarations : Array Name := #[
@@ -42,27 +31,11 @@ FIR compiles their real exposed Lean bodies. Resident linking first consumes
 `coreScalarDeclarations`; the separately compiled math runtime then supplies
 only `compiledDeclarations` before producing a zero-import module.
 -/
-def mathDeclarations : Array Name := #[
-  `UInt64.toFloat,
-  `Float.ofModel,
-  `Float.ofBits,
-  `Float.add,
-  `Float.sub,
-  `Float.mul,
-  `Float.div,
-  `Float.neg,
-  `Float.beq,
-  `Float.decLt,
-  `Float.decLe,
-  `Float.abs,
-  `Float.sqrt,
-  `Float.sin,
-  `Float.cos,
-  `Float.acos,
-  `Float.atan2,
-  `Float.cbrt,
-  `Float.log2,
-  `Float.floor]
+def mathDeclarations : Array Name :=
+  -- Preserve the capture order. The libm entries precede floor.
+  (coreOps.flatMap fun op =>
+    if op = .floor then compiledDeclarations.toList ++ [op.entry.name]
+    else [op.entry.name]).toArray
 
 /-- Complete standard Float inventory, including source-compiled conversions. -/
 def allDeclarations : Array Name := sourceDeclarations ++ mathDeclarations
