@@ -75,7 +75,8 @@ theorem jointRefines_of {E : HelperEntry prims host} {K : ClosureEntry host}
       (E.served.strict covers prog admissible agrees tables "b") failed failed' ne runs,
       outcome_world calls empty behavior⟩)
 
-/-- **What is left of the joint contract**: one statement about one run of the linker. -/
+/-- **The joint contract from one statement** about one run of the linker. For a module with closures the statement
+is too strong, see `JointPlaced`. -/
 theorem jointContract_of_placed {E : HelperEntry prims host} {K : ClosureEntry host}
     (placed : JointPlaced prims host E K) : JointContract prims host E K :=
   jointContract_of (jointRefines_of placed) placed (jointNoFailure E)

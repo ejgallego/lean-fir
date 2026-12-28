@@ -159,6 +159,7 @@ import FirTalos.Binary.HostedFailure
 import FirTalos.Binary.JointFailure
 import FirTalos.Binary.SourceQuiet
 import FirTalos.Binary.JointRefinement
+import FirTalos.Binary.ClosureStateNeeded
 import FirTalos.Binary.LinkerNatMulDiv
 import FirTalos.Binary.NatWorkspace
 import FirTalos.Binary.NatBankWalk

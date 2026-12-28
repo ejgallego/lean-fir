@@ -14,7 +14,8 @@ import FirTalos.HostedValidate.Artifact
 * `JointNoFailure`: the source run of a certificate ends in no defined failure.
 
 `jointNoFailure` in `JointFailure` proves the third, and `jointRefines_of` in `JointRefinement` derives the
-first from the second. So only `JointPlaced` is open.
+first from the second. So only `JointPlaced` is open. In its present form it can only hold for modules
+without closures.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
@@ -139,7 +140,11 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
 
 /-- **Not proved.** One run of the linker for all entries of the table. It is the counterpart of
 `warm_word_placement`: the parts of the two artifacts fit, and every operation agrees with the guarded host,
-both in the run that observes and in the bounded run. It has no source host and no run. -/
+both in the run that observes and in the bounded run. It has no source host and no run.
+
+**Too strong for a module with closures.** It asks a projection to be right for every pair of related stores, and
+`roomOperations_no_projection` in `ClosureStateNeeded` refutes that. The operations then need `Idle` or
+`ClosureEntry.Active` in the store relation. -/
 def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
