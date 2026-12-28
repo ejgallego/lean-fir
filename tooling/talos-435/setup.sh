@@ -26,7 +26,8 @@ case "$float_hash" in
     expected_float_hash="$float_hash" ;;
   *) echo "unreviewed ConcreteResidentFloat source: $float_hash" >&2; exit 1 ;;
 esac
-check_hash 9bf758bfd17b60f80896c3445c5ef195315f514500da79829ae2bc2089aa7329 "$root/integration/talos/FirTalos.lean"
+umbrella_hash=3ea25cbbe4fc5784f57d9b515532b3981be45d8c2ecc172fdad54aaff922f9c3
+check_hash "$umbrella_hash" "$root/integration/talos/FirTalos.lean"
 
 if [[ ! -e "$talos/.git" ]]; then
   mkdir -p "$scratch"
@@ -109,7 +110,7 @@ copy_if_changed() {
 bash "$legacy/source-mirror.sh" copy \
   "$root/integration/talos/FirTalos" "$project/FirTalos"
 copy_if_changed "$root/integration/talos/FirTalos.lean" "$project/FirTalos.lean"
-check_hash 9bf758bfd17b60f80896c3445c5ef195315f514500da79829ae2bc2089aa7329 "$project/FirTalos.lean"
+check_hash "$umbrella_hash" "$project/FirTalos.lean"
 for overlay_file in lakefile.toml lean-toolchain lake-manifest.json; do
   copy_if_changed "$overlay/$overlay_file" "$project/$overlay_file"
 done
