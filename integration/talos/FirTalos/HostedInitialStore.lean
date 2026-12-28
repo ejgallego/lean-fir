@@ -115,6 +115,43 @@ theorem initializeInstance_closureDescriptors
     FirTalos.Concrete.initialHost, FirTalos.Concrete.closureDescriptors,
     ClosureTables.ofModule] using h
 
+private theorem initializeCacheSlot_closures (store : Wasm.Store Host) (index : Nat) (name : Name) (kind : AbiKind)
+    (value : ConcreteValue) :
+    (initializeCacheSlot store index name kind value).host.closureRemaining = store.host.closureRemaining ∧
+      (initializeCacheSlot store index name kind value).host.closureDispatch = store.host.closureDispatch := by
+  unfold initializeCacheSlot
+  cases hDec : decodePhysicalLane kind (physicalOfLane value.toLaneValue) with
+  | error _ => simp [hDec, initializationFailure]
+  | ok lane =>
+    cases hWr : store.host.runtime.globals.write name kind lane with
+    | error _ => simp [hDec, hWr, initializationFailure]
+    | ok globals => simp [hDec, hWr, writeWasmGlobal]
+
+private theorem initializeCacheSlots_closures (caches : List (Name × ConcreteValue)) :
+    ∀ (cells : List (Name × AbiKind)) (store : Wasm.Store Host) (index : Nat),
+      (initializeCacheSlots store cells caches index).host.closureRemaining = store.host.closureRemaining ∧
+        (initializeCacheSlots store cells caches index).host.closureDispatch = store.host.closureDispatch := by
+  intro cells
+  induction cells with
+  | nil => intro store index; simp [initializeCacheSlots]
+  | cons head rest ih =>
+    intro store index
+    unfold initializeCacheSlots
+    split
+    · exact ⟨rfl, rfl⟩
+    · cases caches.lookup head.1 with
+      | none => exact ih store (index + 1)
+      | some value =>
+        have one := initializeCacheSlot_closures store index head.1 head.2 value
+        have more := ih (initializeCacheSlot store index head.1 head.2 value) (index + 1)
+        exact ⟨more.1.trans one.1, more.2.trans one.2⟩
+
+/-- A fresh instance has the function table of the module, and no application has started. -/
+theorem initializeInstance_closures (art : HostedArtifact) (init : TargetInit) (externals : ConcreteExternalImpl) :
+    (initializeInstance art init externals).host.closureRemaining = 0 ∧
+      (initializeInstance art init externals).host.closureDispatch = (ClosureTables.ofModule art.symbolic).dispatch :=
+  initializeCacheSlots_closures _ _ (entryStore art init externals) 0
+
 /-- `initializeInstance` preserves the installed external implementation `externals`
 for arbitrary cache initializers. -/
 theorem initializeInstance_externals
