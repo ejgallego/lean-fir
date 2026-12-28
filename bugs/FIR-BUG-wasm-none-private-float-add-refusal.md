@@ -17,7 +17,9 @@ regression: bugs/repro/FloatAddRefusal.lean
 At `8b6b7fa41` an accepted private call to `Float.add` returned 3.0 in
 the binary while `scalarPrimitives` gave a defined source failure. The
 original counterexample to refinement is preserved at `ffc37578c`.
-Both sides now return 3.0. The emitted bytes are unchanged.
+Both sides now return 3.0. The source repair alone preserved the bytes.
+A [separate NaN fix](FIR-BUG-wasm-none-numeric-nan-bits.md) subsequently
+changed the numeric helpers.
 
 ## Minimal reproduction
 

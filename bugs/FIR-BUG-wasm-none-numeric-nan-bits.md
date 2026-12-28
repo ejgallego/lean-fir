@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-numeric-nan-bits
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.1
 lean-revision: 6be762c4573d467cf3159beda61a8e74cc269a36
@@ -72,4 +72,11 @@ Local.
 
 ## Resolution and regression
 
-Compare every private float wrapper on the same operands as the Talos replay.
+The [resident helpers](../Fir/Wasm/Emit/ResidentFloat.lean) compare each
+numeric result with itself. Only an unordered result is replaced with the
+positive quiet NaN. This leaves both zeros, infinities, finite numbers,
+bit casts and sign operations intact. The [Talos proof](../integration/talos/FirTalos/Binary/LinkerFloat.lean)
+checks the shared return sequence and uses it for all seven helpers.
+`make private-float-check` compares the emitted wrappers on the Talos replay
+operands via integer transport. All 336 comparisons now agree on V8.
+This check also runs under `make check`.

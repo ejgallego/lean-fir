@@ -182,6 +182,11 @@ now supplies the source meaning, declaration name, coverage classification
 and signature shape. The emitter checks the installed helper against that
 entry. The [binary replay](../integration/talos/FirTalos/Binary/FloatReplay.lean)
 uses the actual lowered signatures and decoded bytes.
+A [raw-bit comparison](../bugs/FIR-BUG-wasm-none-numeric-nan-bits.md)
+then found 31 V8 results whose NaN signs or payloads differed from the
+source and Talos. The numeric helpers now choose the same quiet NaN before
+returning. `make private-float-check` checks this through integer transport
+so the host cannot hide differences by converting NaNs.
 
 The [primitive checks](../Fir/Compiler/PrimitiveTableProbes.lean) cover the
 entire retained inventory, including successful compilations outside

@@ -457,12 +457,35 @@ theorem emittedFloatHelper_kept_same {a : Array Fir.Wasm.Function}
 
 /-! ## 3. Exact IEEE-754 Specification & `Float.round` Boundary Theorems -/
 
+def canonicalResult (bits : UInt64) : UInt64 :=
+  if Wasm.f64Eq bits bits then bits else 0x7ff8000000000000
+
+def numericReturn : Wasm.Program :=
+  [.localSet 0, .localGet 0, .localGet 0, .f64Eq,
+   .iff 0 0 [] [.f64Const 0x7ff8000000000000, .localSet 0] [] [],
+   .localGet 0, .ret]
+
+theorem wp_numericReturn {host : Type} {env : Wasm.HostEnv host} {n : Wasm.Module}
+    {st : Wasm.Store host} {bits : UInt64} {p : Wasm.Value} {ps ls : List Wasm.Value}
+    {Q : Wasm.Assertion host}
+    (hPost : Q (.Return st [.f64 (canonicalResult bits)])) :
+    Wasm.wp n numericReturn Q st
+      { params := p :: ps, locals := ls, values := [.f64 bits] } env := by
+  simp only [numericReturn, Wasm.wp_localSet_cons, Wasm.wp_localGet_cons,
+    Wasm.wp_f64Eq_cons, Wasm.Locals.get, Wasm.Locals.set?, List.length_cons,
+    Nat.zero_lt_succ, ↓reduceIte, List.getElem?_cons_zero, List.set_cons_zero]
+  apply Wasm.wp_iff_cons rfl
+  cases eq : Wasm.f64Eq bits bits <;>
+    simp [Wasm.wp_nil, Wasm.wp_localGet_cons, Wasm.wp_localSet_cons, Wasm.wp_f64Const_cons,
+      Wasm.wp_ret_cons, Wasm.Locals.get, Wasm.Locals.set?] <;>
+    simpa [canonicalResult, eq] using hPost
+
 /-- Exact IEEE-754 binary64 round-half-away-from-zero matching Lean 4 / C99
 `round` and `ResidentFloat.roundFunction`:
 `t := trunc(x)`; if `|x - t| ≥ 0.5` then `t + copysign(1.0, x)` else `t`. -/
 def floatRoundBits (a : UInt64) : UInt64 :=
   let t := Wasm.f64Trunc a
-  if Wasm.f64Ge (Wasm.f64Abs (Wasm.f64Sub a t)) 0x3fe0000000000000 then
+  canonicalResult <| if Wasm.f64Ge (Wasm.f64Abs (Wasm.f64Sub a t)) 0x3fe0000000000000 then
     Wasm.f64Add t (Wasm.f64Copysign 0x3ff0000000000000 a)
   else
     t
@@ -480,17 +503,17 @@ def floatSpec : Name → List Wasm.Value → Option Wasm.Value
   | `UInt64.toFloat, [.i64 u] => some (.f64 (Wasm.f64ConvertI64U u))
   | `Float.ofModel, [.i64 u] => some (.f64 u)
   | `Float.ofBits, [.i64 u] => some (.f64 u)
-  | `Float.add, [.f64 a, .f64 b] => some (.f64 (Wasm.f64Add a b))
-  | `Float.sub, [.f64 a, .f64 b] => some (.f64 (Wasm.f64Sub a b))
-  | `Float.mul, [.f64 a, .f64 b] => some (.f64 (Wasm.f64Mul a b))
-  | `Float.div, [.f64 a, .f64 b] => some (.f64 (Wasm.f64Div a b))
+  | `Float.add, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Add a b)))
+  | `Float.sub, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Sub a b)))
+  | `Float.mul, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Mul a b)))
+  | `Float.div, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Div a b)))
   | `Float.neg, [.f64 a] => some (.f64 (Wasm.f64Neg a))
   | `Float.beq, [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Eq a b then 1 else 0))
   | `Float.decLt, [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Lt a b then 1 else 0))
   | `Float.decLe, [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Le a b then 1 else 0))
   | `Float.abs, [.f64 a] => some (.f64 (Wasm.f64Abs a))
-  | `Float.sqrt, [.f64 a] => some (.f64 (Wasm.f64Sqrt a))
-  | `Float.floor, [.f64 a] => some (.f64 (Wasm.f64Floor a))
+  | `Float.sqrt, [.f64 a] => some (.f64 (canonicalResult (Wasm.f64Sqrt a)))
+  | `Float.floor, [.f64 a] => some (.f64 (canonicalResult (Wasm.f64Floor a)))
   | `Float.round, [.f64 a] => some (.f64 (floatRoundBits a))
   | `Float.toUInt64, [.f64 a] => some (.i64 (Wasm.i64TruncSatF64U a))
   | _, _ => none
@@ -592,7 +615,7 @@ theorem wp_roundFunction_body {host : Type} {env : Wasm.HostEnv host} {n : Wasm.
     {st : Wasm.Store host} {a : UInt64}
     {Q : Wasm.Assertion host}
     (hPost : Q (.Return st [.f64 (floatRoundBits a)])) :
-    Wasm.wp n [
+    Wasm.wp n ([
       .localGet 0, .f64Trunc, .localSet 1,
       .localGet 0, .localGet 1, .f64Sub, .f64Abs,
       .f64Const 0x3fe0000000000000, .f64Ge,
@@ -600,11 +623,11 @@ theorem wp_roundFunction_body {host : Type} {env : Wasm.HostEnv host} {n : Wasm.
         [.localGet 1, .f64Const 0x3ff0000000000000, .localGet 0,
          .f64Copysign, .f64Add, .localSet 1]
         [] [] [],
-      .localGet 1, .ret]
+      .localGet 1] ++ numericReturn)
       Q st
       { params := [.f64 a], locals := [.f64 0], values := [] }
       env := by
-  simp only [
+  simp only [List.cons_append, List.nil_append,
     Wasm.wp_localGet_cons, Wasm.wp_f64Trunc_cons, Wasm.wp_localSet_cons,
     Wasm.wp_f64Sub_cons, Wasm.wp_f64Abs_cons, Wasm.wp_f64Const_cons,
     Wasm.wp_f64Ge_cons, Wasm.Locals.get, Wasm.Locals.set?,
@@ -614,16 +637,18 @@ theorem wp_roundFunction_body {host : Type} {env : Wasm.HostEnv host} {n : Wasm.
   apply Wasm.wp_iff_cons rfl
   cases hGe : Wasm.f64Ge (Wasm.f64Abs (Wasm.f64Sub a (Wasm.f64Trunc a))) 0x3fe0000000000000
   · simp only [Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false,
-      Wasm.wp_nil, Wasm.wp_localGet_cons, Wasm.wp_ret_cons,
+      Wasm.wp_nil, Wasm.wp_localGet_cons,
       Wasm.Locals.get, List.length_cons, List.length_nil,
       show ¬ (1 < 1) by decide, show 1 - 1 = 0 by decide, List.getElem?_cons_zero]
+    apply wp_numericReturn
     simpa [floatRoundBits, hGe] using hPost
   · simp only [↓reduceIte, ne_eq, show (1 : UInt32) ≠ 0 by decide, not_false_eq_true,
       Wasm.wp_localGet_cons, Wasm.wp_f64Const_cons, Wasm.wp_f64Copysign_cons,
-      Wasm.wp_f64Add_cons, Wasm.wp_localSet_cons, Wasm.wp_nil, Wasm.wp_ret_cons,
+      Wasm.wp_f64Add_cons, Wasm.wp_localSet_cons, Wasm.wp_nil,
       Wasm.Locals.get, Wasm.Locals.set?, List.length_cons, List.length_nil,
       show (0 : Nat) < 1 by decide, show ¬ (1 < 1) by decide, show 1 - 1 = 0 by decide,
       List.getElem?_cons_zero, List.set_cons_zero]
+    apply wp_numericReturn
     simpa [floatRoundBits, hGe] using hPost
 
 /-- General runner for a 1-arg float function with 0 locals. -/
@@ -702,7 +727,7 @@ theorem terminatesWith_roundFunction {sm : Fir.Wasm.Module} {n : Wasm.Module}
   rw [function_same_eq hSame hSilent hRet] at hAdapted
   unfold FirTalos.function at hAdapted
   have hProg : FirTalos.instructions sm ResidentFloat.roundFunction []
-      ResidentFloat.roundFunction.body = .ok [
+      ResidentFloat.roundFunction.body = .ok ([
       .localGet 0, .f64Trunc, .localSet 1,
       .localGet 0, .localGet 1, .f64Sub, .f64Abs,
       .f64Const 0x3fe0000000000000, .f64Ge,
@@ -710,8 +735,8 @@ theorem terminatesWith_roundFunction {sm : Fir.Wasm.Module} {n : Wasm.Module}
         [.localGet 1, .f64Const 0x3ff0000000000000, .localGet 0,
          .f64Copysign, .f64Add, .localSet 1]
         [] [] [],
-      .localGet 1, .ret] := by
-    simp [ResidentFloat.roundFunction, FirTalos.instructions, FirTalos.instruction,
+      .localGet 1] ++ numericReturn) := by
+    simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.roundFunction, FirTalos.instructions, FirTalos.instruction,
       FirTalos.findFVar?, valueParam, floatLocal,
       bind, Except.bind, pure, Except.pure]
   rw [hProg, functionTerminal_of_endsRet sm ResidentFloat.roundFunction hRet] at hAdapted
@@ -842,11 +867,11 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
     match args with
     | [.f64 x, .f64 y] =>
       simp [floatSpec] at hSp; subst res
-      exact terminatesWith_float2 (prog := [.localGet 0, .localGet 1, .f64Add, .ret])
+      exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Add] ++ numericReturn))
         hS hC hR hAdapted hNotImp hFound rfl rfl rfl
-        (by simp [ResidentFloat.helper, ResidentFloat.addFunction, binaryFloatFunction, FirTalos.instructions,
+        (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.addFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
-        (by simp [Wasm.Locals.get])
+        (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
       simp [floatSpec] at hSp
@@ -855,11 +880,11 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
     match args with
     | [.f64 x, .f64 y] =>
       simp [floatSpec] at hSp; subst res
-      exact terminatesWith_float2 (prog := [.localGet 0, .localGet 1, .f64Sub, .ret])
+      exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Sub] ++ numericReturn))
         hS hC hR hAdapted hNotImp hFound rfl rfl rfl
-        (by simp [ResidentFloat.helper, ResidentFloat.subFunction, binaryFloatFunction, FirTalos.instructions,
+        (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.subFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
-        (by simp [Wasm.Locals.get])
+        (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
       simp [floatSpec] at hSp
@@ -868,11 +893,11 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
     match args with
     | [.f64 x, .f64 y] =>
       simp [floatSpec] at hSp; subst res
-      exact terminatesWith_float2 (prog := [.localGet 0, .localGet 1, .f64Mul, .ret])
+      exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Mul] ++ numericReturn))
         hS hC hR hAdapted hNotImp hFound rfl rfl rfl
-        (by simp [ResidentFloat.helper, ResidentFloat.mulFunction, binaryFloatFunction, FirTalos.instructions,
+        (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.mulFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
-        (by simp [Wasm.Locals.get])
+        (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
       simp [floatSpec] at hSp
@@ -881,11 +906,11 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
     match args with
     | [.f64 x, .f64 y] =>
       simp [floatSpec] at hSp; subst res
-      exact terminatesWith_float2 (prog := [.localGet 0, .localGet 1, .f64Div, .ret])
+      exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Div] ++ numericReturn))
         hS hC hR hAdapted hNotImp hFound rfl rfl rfl
-        (by simp [ResidentFloat.helper, ResidentFloat.divFunction, binaryFloatFunction, FirTalos.instructions,
+        (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.divFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
-        (by simp [Wasm.Locals.get])
+        (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
       simp [floatSpec] at hSp
@@ -961,22 +986,22 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
     match args with
     | [.f64 x] =>
       simp [floatSpec] at hSp; subst res
-      exact terminatesWith_float1 (prog := [.localGet 0, .f64Sqrt, .ret])
+      exact terminatesWith_float1 (prog := ([.localGet 0, .f64Sqrt] ++ numericReturn))
         hS hC hR hAdapted hNotImp hFound rfl rfl rfl
-        (by simp [ResidentFloat.helper, ResidentFloat.sqrtFunction, unaryFloatFunction, FirTalos.instructions,
+        (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.sqrtFunction, unaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
-        (by simp [Wasm.Locals.get])
+        (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
   · -- 14. Float.floor
     intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
       simp [floatSpec] at hSp; subst res
-      exact terminatesWith_float1 (prog := [.localGet 0, .f64Floor, .ret])
+      exact terminatesWith_float1 (prog := ([.localGet 0, .f64Floor] ++ numericReturn))
         hS hC hR hAdapted hNotImp hFound rfl rfl rfl
-        (by simp [ResidentFloat.helper, ResidentFloat.floorFunction, unaryFloatFunction, FirTalos.instructions,
+        (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.floorFunction, unaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
-        (by simp [Wasm.Locals.get])
+        (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
   · -- 15. Float.round
     intro f hf hS hC hR hSp; cases hf

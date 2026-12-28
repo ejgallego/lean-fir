@@ -27,7 +27,7 @@ export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR TMPDIR
 LEAN_ZIP_REPO ?= $(CURDIR)/.deps/retained-inputs/lean-zip
 ZIP_COMMON_REPO ?= $(CURDIR)/.deps/retained-inputs/zip-common
 
-.PHONY: help build examples scalar-surface-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint blueprint-targets clean
+.PHONY: help build examples scalar-surface-check private-float-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint blueprint-targets clean
 
 help:
 	@printf '%s\n' 'FIR commands are concise by default; use FIR_VERBOSE=1 for live tool output.' \
@@ -49,6 +49,10 @@ examples:
 scalar-surface-check:
 	@bash scripts/quiet-run.sh scalar-surface-build -- lake exe fir-wasm-scalar-surface _build/wasm-scalar-surface.wasm
 	@bash scripts/quiet-run.sh scalar-surface-check -- node scripts/test_wasm_scalar_surface.mjs _build/wasm-scalar-surface.wasm
+
+private-float-check: build
+	@bash scripts/quiet-run.sh private-float-source -- lake env lean bugs/repro/FloatBits.lean
+	@bash scripts/quiet-run.sh private-float-v8 -- node bugs/repro/float-bits.mjs
 
 inspect:
 	@bash scripts/quiet-run.sh inspect -- lake lean Inspect
@@ -141,7 +145,7 @@ check:
 	@if test "$(FIR_KEEP_VALIDATION)" != 1; then $(MAKE) --no-print-directory clean-validation; fi
 
 # Internal gate graph: consumers finish verifying the same run before cleanup.
-check-run: tooling-unit-check build examples scalar-surface-check validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests no-placeholders
+check-run: tooling-unit-check build examples scalar-surface-check private-float-check validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests no-placeholders
 
 beam:
 	lean-beam sync Fir/LeanIR.lean

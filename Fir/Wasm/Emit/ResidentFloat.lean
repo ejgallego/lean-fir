@@ -333,19 +333,30 @@ private def internalizeRuntime (module : Module) : Except LinkError Module := do
   let operations := module.runtimeOperations.filter (runtimeName? · |>.isSome)
   operations.foldlM (init := module) internalizeRuntimeOne
 
+/-- Wasm arithmetic may choose a NaN payload or sign. Compare the result
+with itself and replace only NaNs, before any consumer can inspect the bits.
+The first parameter is dead and can hold the result. -/
+def numericReturn (slot : FVarId) : List Instruction :=
+  [.localSet slot, .localGet slot, .localGet slot, .f64Eq,
+   .ifElse [] [.f64Const 0x7ff8000000000000, .localSet slot],
+   .localGet slot, .ret]
+
 private def binaryFloatFunction (declaration : Name) (instruction : Instruction) : Function := {
   name := externalName declaration
   params := #[(leftParam, .float), (rightParam, .float)]
   results := #[.float]
   locals := #[]
-  body := [.localGet leftParam, .localGet rightParam, instruction, .ret] }
+  body := [.localGet leftParam, .localGet rightParam, instruction] ++ numericReturn leftParam }
 
 private def unaryFloatFunction (declaration : Name) (instruction : Instruction) : Function := {
   name := externalName declaration
   params := #[(valueParam, .float)]
   results := #[.float]
   locals := #[]
-  body := [.localGet valueParam, instruction, .ret] }
+  body := [.localGet valueParam, instruction] ++
+    match instruction with
+    | .f64Abs | .f64Neg => [.ret]  -- raw sign operations preserve the payload
+    | _ => numericReturn valueParam }
 
 private def decisionFloatFunction (declaration : Name) (instruction : Instruction) : Function := {
   name := externalName declaration
@@ -410,8 +421,7 @@ def roundFunction : Function := {
         .f64Add,
         .localSet floatLocal]
       [],
-    .localGet floatLocal,
-    .ret] }
+    .localGet floatLocal] ++ numericReturn valueParam }
 
 def toUInt64Function : Function := {
   name := externalName `Float.toUInt64
@@ -473,7 +483,7 @@ def externalFunctions : Array Function :=
 theorem helper_mem (op : Op) : helper op ∈ externalFunctions := by
   have inv : emissionOrder (emissionOrder op) = op := by cases op <;> rfl
   have mem : emissionOrder op ∈ Fir.LeanIR.FloatPrimitives.all := by cases op <;> decide
-  exact Array.mem_push.mpr (.inl (Array.mem_toArray.mpr
+  exact Array.mem_push.mpr (.inl (List.mem_toArray.mpr
     (List.mem_map.mpr ⟨_, mem, congrArg helper inv⟩)))
 
 private def rewriteExternalInstruction (declarations : Array Name) :
