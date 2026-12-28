@@ -6,9 +6,7 @@ import FirTalos.HostedSimpleGround
 /-!
 # The refinement clause of the joint contract
 
-`jointRefines_of` derives `JointRefines` from `JointPlacedObserving`. This is `JointPlaced` for the run that
-observes instead of the run within the headroom bound. The older contracts get both from one run of the
-linker (`warm_word_placement`).
+`jointRefines_of` derives `JointRefines` from `JointPlaced`. It uses the operations of the run that observes.
 
 The source run has no bound here. So it can call a primitive on a heap that no memory represents, and there
 the primitive may refuse or report (`Served.total` says nothing about such a heap). The hosted instance is
@@ -27,28 +25,7 @@ open FirTalos.HostedValidate
 open Fir.Wasm.Emit.BinaryNames (prepare)
 open Headroom SourceFailure
 
-variable (prims : Primitives) (host : Spec.Module → TargetOracle)
-
-/-- **Not proved.** `JointPlaced` for the run that observes: every operation of the linked code agrees with
-the guarded host, and the code may exhaust memory. It has no source host and no run. -/
-def JointPlacedObserving (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
-  ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
-    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry),
-    Accepted mod entry →
-    PrivateScalarImports mod →
-    CoversExternals (fun m n => E.covers m (.declaration n)) mod →
-    ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
-    WarmUnchanged artifact.artifact entries →
-    ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R artifact.artifact.linked c ρ ∧
-      FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked d c ρ ∧
-      ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
-      ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
-      PinnedInstanceOperationsAt R artifact.artifact h.artifact c ρ rows hosts
-        (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init
-        (binarySlots artifact.artifact)
-
-variable {prims host}
+variable {prims : Primitives} {host : Spec.Module → TargetOracle}
 
 /-- The guarded host also serves the strict source host, because a primitive of the table answers every
 related request without a report. -/
@@ -67,7 +44,7 @@ theorem Served.strict {covers : Spec.Module → Name → Prop} (served : Served 
 
 /-- **The clause on refinement** follows from one run of the linker. -/
 theorem jointRefines_of {E : HelperEntry prims host} {K : ClosureEntry host}
-    (placed : JointPlacedObserving prims host E K) : JointRefines prims host E K := by
+    (placed : JointPlaced prims host E K) : JointRefines prims host E K := by
   intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
@@ -87,7 +64,7 @@ theorem jointRefines_of {E : HelperEntry prims host} {K : ClosureEntry host}
   have empty := (accepted_start accepted).2
   refine binaryArtifactRefines_constants_transferable (tgt := typedTarget mod tables (host mod)) artifact h
     accepted parts layout linked
-    (fun hosts resolved rows decoded dec _ init _ _ => operations hosts resolved rows decoded dec init)
+    (fun hosts resolved rows decoded dec _ init _ _ => (operations hosts resolved rows decoded dec init).1)
     ?_ hosted.1
   intro input initial _ legal start b runs u behavior
   rcases outcome_or_strict_fails calls empty "a" behavior with quiet | ⟨n, tr, w, why, failed⟩
@@ -98,11 +75,9 @@ theorem jointRefines_of {E : HelperEntry prims host} {K : ClosureEntry host}
       (E.served.strict covers prog admissible agrees tables "b") failed failed' ne runs,
       outcome_world calls empty behavior⟩)
 
-/-- **What is left of the joint contract**: the run of the linker, for the run that observes and for the run
-within the headroom bound. -/
+/-- **What is left of the joint contract**: one statement about one run of the linker. -/
 theorem jointContract_of_placed {E : HelperEntry prims host} {K : ClosureEntry host}
-    (observing : JointPlacedObserving prims host E K) (bounded : JointPlaced prims host E K) :
-    JointContract prims host E K :=
-  jointContract_of (jointRefines_of observing) bounded (jointNoFailure E)
+    (placed : JointPlaced prims host E K) : JointContract prims host E K :=
+  jointContract_of (jointRefines_of placed) placed (jointNoFailure E)
 
 end FirTalos.Linking.Joint

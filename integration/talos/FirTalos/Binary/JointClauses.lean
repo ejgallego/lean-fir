@@ -9,11 +9,12 @@ import FirTalos.HostedValidate.Artifact
 `JointContract` follows from three statements about the table:
 
 * `JointRefines`: the binary refines the source run.
-* `JointPlaced`: one run of the linker places every operation of a program that the table covers.
+* `JointPlaced`: one run of the linker places every operation of a program that the table covers, for the run
+  that observes and for the run within the headroom bound.
 * `JointNoFailure`: the source run of a certificate ends in no defined failure.
 
-`jointNoFailure` in `JointFailure` proves the third. `jointRefines_of` in `JointRefinement` derives the first
-from the counterpart of `JointPlaced` for the run that observes. So only the run of the linker is open.
+`jointNoFailure` in `JointFailure` proves the third, and `jointRefines_of` in `JointRefinement` derives the
+first from the second. So only `JointPlaced` is open.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
@@ -96,7 +97,7 @@ end Guard
 variable (prims : Primitives) (host : Spec.Module → TargetOracle)
 
 /-- The first clause of `JointContract`: the binary refines the source run. `jointRefines_of` derives it from
-one run of the linker, which is **not proved**. -/
+`JointPlaced`, which is **not proved**. -/
 def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
@@ -137,8 +138,8 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
       (.exhausted trace world why)
 
 /-- **Not proved.** One run of the linker for all entries of the table. It is the counterpart of
-`warm_word_placement`: the parts of the two artifacts fit, and every operation of the bounded run agrees
-with the guarded host. It has no source host and no run. -/
+`warm_word_placement`: the parts of the two artifacts fit, and every operation agrees with the guarded host,
+both in the run that observes and in the bounded run. It has no source host and no run. -/
 def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -152,9 +153,10 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
       FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked d c ρ ∧
       ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
       ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
-      PinnedRoomOperationsWarmAt R artifact.artifact h.artifact c ρ rows hosts
-        (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init
-        (binarySlots artifact.artifact)
+      let tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)
+      let slots := binarySlots artifact.artifact
+      PinnedInstanceOperationsAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots ∧
+        PinnedRoomOperationsWarmAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots
 
 /-- The source run of a certificate ends in no defined failure. `jointNoFailure` proves it: the primitives
 of the table answer (`Served.total`), and the laws of the host carry this over to `source`. -/
@@ -215,7 +217,7 @@ theorem jointHeadroom_of {E : HelperEntry prims host} {K : ClosureEntry host}
     (externals_cursorGrow (Ext := fun n => E.covers mod (.declaration n))
       (tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod))
       fun ok => E.served.cursorGrow covers prog ok) layout linked legal start base small noFail
-    (fun hosts resolved rows decoded dec => operations hosts resolved rows decoded dec init)
+    (fun hosts resolved rows decoded dec => (operations hosts resolved rows decoded dec init).2)
 
 /-- The third clause holds for every binary, so the first two are all that is left. -/
 theorem jointContract_of_clauses {E : HelperEntry prims host} {K : ClosureEntry host}
