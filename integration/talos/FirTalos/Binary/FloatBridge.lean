@@ -32,6 +32,18 @@ theorem floatSpec_total (op : FloatPrimitives.Op) (x y : UInt64) :
 def Raw (op : FloatPrimitives.Op) : Prop :=
   op = .ofBits ∨ op = .ofModel ∨ op = .neg ∨ op = .abs
 
+/-- Supply this equation once per operation, independently of any host or program. -/
+def Agrees (op : FloatPrimitives.Op) : Prop :=
+  ∀ x y, let c := floatCall x y op.entry.meaning
+         floatSpec op.entry.name (c.args.toList.map physical) = some (physical c.result)
+
+theorem agrees_raw (op : FloatPrimitives.Op) (raw : Raw op) : Agrees op := by
+  intro x y
+  dsimp only
+  unfold floatSpec
+  rw [FloatPrimitives.find_entry]
+  rcases raw with rfl | rfl | rfl | rfl <;> rfl
+
 /-- All registered shapes reach the installed helper without a host
 specification premise. For the raw operations its result agrees with FIR
 on the entire input space. -/
@@ -60,11 +72,7 @@ theorem installed (op : FloatPrimitives.Op) (x y : UInt64)
   obtain ⟨res, spec⟩ := Option.isSome_iff_exists.mp (floatSpec_total op x y)
   refine ⟨res, spec, terminatesWith_pureFloat pure emitted same adapted localFn found pages spec, ?_⟩
   intro raw
-  apply Option.some.inj
-  rw [← spec]
-  unfold floatSpec
-  rw [FloatPrimitives.find_entry]
-  rcases raw with rfl | rfl | rfl | rfl <;> rfl
+  exact Option.some.inj (spec.symm.trans (agrees_raw op raw x y))
 
 /-- The source answer determines both the hosted call and the installed
 Wasm result, with neither a heap effect nor a change of world. -/
