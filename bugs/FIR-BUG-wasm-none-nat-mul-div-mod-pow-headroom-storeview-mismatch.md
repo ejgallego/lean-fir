@@ -47,7 +47,7 @@ mkdir -p .deps/tmp .deps/nat-headroom
 export TMPDIR="$PWD/.deps/tmp"
 export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
 export LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
-lake build Fir.Compiler.ContractProbes Fir.Compiler.PrimitiveHost Fir.Compiler.NatBanks
+lake build Fir.Compiler.ContractProbes Fir.Compiler.PrimitiveHost Fir.Compiler.NatBankPlan
 lake env lean --root=bugs/repro -o .deps/nat-headroom/NatHeadroom.olean --run bugs/repro/NatHeadroom.lean
 node bugs/repro/nat-headroom.mjs --sweep
 make talos-setup
@@ -60,7 +60,10 @@ lake -d .deps/talos-434/project env lean -M 5000 --root=bugs/repro -o .deps/nat-
 For the experiment only, continue in the same shell.
 
 ```sh
-lake -d .deps/talos-434/project env lean -M 5000 --root=bugs/repro bugs/repro/NatPrivateWorkspace.lean
+lake -d .deps/talos-434/project env lean -M 5000 --root=bugs/repro -o .deps/nat-headroom/NatPrivateWorkspace.olean bugs/repro/NatPrivateWorkspace.lean
+lake -d .deps/talos-434/project env lean --root=bugs/repro bugs/repro/NatBankSelection.lean
+lake -d .deps/talos-434/project env lean --root=bugs/repro bugs/repro/NatMixedBanks.lean
+node bugs/repro/nat-mixed-banks.mjs
 node bugs/repro/nat-headroom.mjs --private --sweep
 ```
 
@@ -144,7 +147,11 @@ test modules with a larger prefix and encodes the specialized helpers
 after validation. They pass 37 boundary calls, including the failing
 margins. Talos returns the correct results at the same three frontiers
 and argument addresses, with 48, 0 and 48 bytes of growth for division,
-remainder and power. General linking still uses the original layout.
+remainder and power. The [selection matrix](repro/NatBankSelection.lean)
+also exercises dead declarations and power retained by a shift. A
+[mixed program](repro/NatMixedBanks.lean) keeps a published remainder live
+while power uses the same workspace. General linking still uses the original
+layout.
 
 ## Upstream tracking
 

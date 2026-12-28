@@ -1,5 +1,5 @@
 import NatHeadroomReplay
-import Fir.Compiler.NatBanks
+import Fir.Compiler.NatBankPlan
 import Batteries.Tactic.OpenPrivate
 
 /-!
@@ -7,12 +7,12 @@ import Batteries.Tactic.OpenPrivate
 
 Use the real linker with a private prefix, then specialize the arithmetic
 helpers symbolically before validating and encoding. The compiler and its
-public headroom definition are unchanged. This experiment takes only the
-three simple wrappers with no pre-existing data or callbacks.
+public headroom definition are unchanged. The experiment uses closed wrappers
+with no pre-existing data or callbacks, including mixed operations.
 
 A multiplication has at most one result. Division needs one temporary remainder.
 Reuse the production limb code and redirect only temporary allocations.
-A private pointer never leaves the helper.
+The final result must not alias a private slot.
 -/
 
 set_option autoImplicit false
@@ -116,11 +116,21 @@ private def power : Function := {
 request (outside the proved small-run bound) uses the regular allocator. -/
 private def remainderSlot : Function := {
   takeSlot with
+  name := `fir_trial_remainder_slot
   locals := #[]
   body := [
     .localGet size, .i32Const .uint32 (UInt32.ofNat remainderBytes), .i32LeU,
     .ifElse [.i32Const .uint32 (UInt32.ofNat first), .ret] [],
     .localGet size, .call (.declaration ResidentAllocator.allocateName), .ret] }
+
+/-- Quotient and remainder share one allocator. Keep the two-slot power
+allocator separate even when the operations share a physical prefix. -/
+private def remainderAllocate : Function :=
+  let f := ResidentBigNumeric.allocateFunction
+  let redirect := fun n => if n == ResidentAllocator.allocateName then remainderSlot.name else n
+  { f with
+    name := `fir_trial_remainder_big
+    body := f.body.map (Instruction.mapCalls redirect (fun _ => none)) }
 
 /-- In the production multi-limb branch the sole top-level allocation is
 the remainder buffer. All answer allocations, including the short path,
@@ -131,13 +141,13 @@ private def division (f : Function) (quotient : Bool) : Except String (Function 
   unless (multi.filter (· == alloc)).length == 1 &&
       multi.any (· == .localSet rawLocal) do throw "unexpected division workspace"
   let body := multi.map fun i =>
-    if i == alloc then Instruction.call (.declaration `fir_trial_big)
+    if i == alloc then Instruction.call (.declaration remainderAllocate.name)
     else i.mapCalls (fun n => if n == ResidentRelease.decrementOnceName then retire.name else n)
       (fun _ => none)
   let original := Instruction.ifElse (divSingleLimbBody quotient) multi
   unless (f.body.filter (· == original)).length == 1 do throw "unexpected division dispatch"
   let code := f.body.map fun i => if i == original then .ifElse (divSingleLimbBody quotient) body else i
-  let worker := { f with name := `fir_trial_divide, body := code }
+  let worker := { f with name := if quotient then `fir_trial_divide else `fir_trial_modulo, body := code }
   -- An untrimmed remainder may be returned in the temporary itself.
   -- All other answers are already final and must not be copied.
   let wrapper := { f with body := [
@@ -145,36 +155,30 @@ private def division (f : Function) (quotient : Bool) : Except String (Function 
     .localGet leftParam, .i32Const .tobject (UInt32.ofNat first), .i32Eq,
     .ifElse [.localGet leftParam, .call (.declaration publish.name), .ret] [],
     .localGet leftParam, .ret] }
-  return (wrapper, #[remainderSlot, scratch ResidentBigNumeric.allocateFunction, publish, worker, retire])
+  return (wrapper, #[worker])
 
 private def powerHelpers : Array Function :=
   #[takeSlot, scratch ResidentBigNumeric.allocateFunction, scratch ResidentNumeric.allocateOneLimbFunction,
-    scratch ResidentNumeric.makeNaturalFunction, publish, multiply]
+    scratch ResidentNumeric.makeNaturalFunction, multiply]
 
-/-- Place the report using the linker's supported reserved prefix.
-Add the end marker after reservation, when the memory has its final size.
-The output must independently validate before it can be encoded. -/
+/-- Share the publication path once per module and each private allocator
+once per family. The planner visits only retained rows. -/
+def specialize (p : Plan) : Except String Plan := do
+  if p.area.isNone then return p
+  let shared := if retained p.linked.functions .division then
+      #[publish, remainderSlot, remainderAllocate, retire]
+    else #[publish]
+  p.specialize (fun
+    | .power => .ok (power, powerHelpers)
+    | .quotient => division divGenericFunction true
+    | .remainder => division modGenericFunction false) shared
+
 def trial (m : Spec.Module) : Except String (Fir.Wasm.Module × ResidentPanicReport.Descriptor) := do
-  let source ← lowerWithTailCalls m.program
-  let base := BinaryNames.prepare source
-  unless base.dataSegments.isEmpty do throw "requires empty static data"
-  let area : Area := if m.program.decls[1]!.name == ``Nat.pow then .power else .division
-  let exports := #[Symbol.binaryName `zero]
-  let (linked, desc) ← (ResidentPanicReport.link
-    { capacity := floorReportBytes, reservedPrefix := area.limit }
-    (ResidentLinker.closedApplicationAvailablePolicy base exports) base).mapError reprStr
-  unless linked.dataSegments.isEmpty && linked.imports.isEmpty && desc.start == area.limit do
-    throw "unexpected link layout"
-  let (replace, added) ← match area with
-    | .power => pure (power, powerHelpers)
-    | .division =>
-      if linked.functions.any (·.name == modGenericName) then division modGenericFunction false
-      else division divGenericFunction true
-  unless linked.functions.any (·.name == replace.name) do throw "missing operation"
-  let functions := linked.functions.map fun f => if f.name == replace.name then replace else f
-  let out := {linked with functions := functions ++ added, dataSegments := #[area.marker]}
-  let _ ← (validateModule out).mapError reprStr
-  return (out, desc)
+  let base := BinaryNames.prepare (← lowerWithTailCalls m.program)
+  let policy := ResidentLinker.closedApplicationAvailablePolicy base #[Symbol.binaryName `zero]
+  let p ← specialize (← Plan.link policy base)
+  unless p.linked.imports.isEmpty do throw "unexpected imports"
+  return (p.linked, p.descriptor)
 
 open FirTalos.Binary.BinaryModel FirTalos.Binary
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
@@ -221,8 +225,8 @@ def returns (source : Spec.Module) (data : Except ConcreteError TargetInit)
 def emit : IO Unit := do
   let dir : System.FilePath := ".deps/nat-headroom/banks"
   IO.FS.createDirAll dir
-  for m in [NatHeadroom.div, NatHeadroom.mod, NatHeadroom.pow] do
-    let name := m.program.decls[1]!.name
+  for (name, m) in [(``Nat.div, NatHeadroom.div), (``Nat.mod, NatHeadroom.mod),
+      (``Nat.pow, NatHeadroom.pow)] do
     let (trialModule, desc) ← IO.ofExcept (trial m)
     let bytes ← IO.ofExcept ((Fir.Wasm.Emit.encode trialModule).mapError reprStr)
     IO.FS.writeBinFile (dir / (name.toString ++ ".wasm")) bytes

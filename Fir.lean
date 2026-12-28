@@ -25,6 +25,7 @@ import Fir.Compiler.LiveBoundary
 import Fir.Compiler.HeapNumbers
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.NatBanks
+import Fir.Compiler.NatBankPlan
 import Fir.Compiler.NumberAdmission
 import Fir.Compiler.HeapResult
 import Fir.Compiler.DirectResult

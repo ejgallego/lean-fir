@@ -155,6 +155,9 @@ import FirTalos.Binary.JointStringRead
 import FirTalos.Binary.LinkerNatMulDiv
 import FirTalos.Binary.NatWorkspace
 import FirTalos.Binary.NatBankWalk
+import FirTalos.Binary.NatBankLayout
+import FirTalos.Binary.NatDivisionWalk
+import FirTalos.Binary.NatPowerLifetime
 import FirTalos.Binary.LinkerArrayRead
 import FirTalos.Binary.LinkerNatAddSubAlloc
 import FirTalos.Binary.LinkerFloat

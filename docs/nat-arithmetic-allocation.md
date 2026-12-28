@@ -123,9 +123,11 @@ mathematical schedules. They do not grant any extra memory to the target.
 
 ## Private trial and next decision
 
-[The experiment](../bugs/repro/NatPrivateWorkspace.lean) reserves only the
-area needed by the selected wrapper. The control builds have two initial
-pages and a heap beginning at byte 66,568.
+[The experiment](../bugs/repro/NatPrivateWorkspace.lean) selects storage
+from the helper functions retained after pruning. With no surviving wide
+operation the [planner](../Fir/Compiler/NatBankPlan.lean) returns the
+original linked module. The control builds have two initial pages and a
+heap beginning at byte 66,568.
 
 | Wrapper | Temporary storage | Pages | Report start | Heap start | Encoded bytes, current → trial |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -162,11 +164,39 @@ the region remains dirty. There is still a premise about the footprint of
 the actual loop. Executing the three examples successfully does not
 discharge that premise for every input.
 
-**Recommendation.** Keep these layouts experimental until the linker can
-derive a single descriptor for existing static data, the optional private
-area, report and heap. Limit the reservation to retained helpers. Prove
-that every private call stays within its slots, cannot reenter the scope,
-and publishes only the exact answer. Keep the same three tight replay
-inputs for the production return checks. Measure runtime and
-repeat the size measurements after helper selection before deciding
-whether to enable the layout by default.
+### Shared layout and proof boundary
+
+The first link discovers the retained rows. If any require storage, the
+experiment reruns the same linker with a reserved prefix so the reset and
+append instructions use the final report addresses. It checks row order,
+marks the private extent, specializes the retained helpers, then validates
+again. The [layout proof](../integration/talos/FirTalos/Binary/NatBankLayout.lean)
+connects the plan to the decoded report and frames division writes in
+either layout. This version requires empty static data.
+
+[Selection checks](../bugs/repro/NatBankSelection.lean) exercise all eight
+subsets of the three operations plus a shift that retains power indirectly.
+The multiplication-only case compares encoded bytes against an ordinary
+link. In the [mixed replay](../bugs/repro/nat-mixed-banks.mjs), four
+calls share an instance. Each call computes two remainders and two powers.
+The first power publishes a 48-byte result. Released blocks are reused,
+so retaining a second public result brings total growth to 96 bytes.
+The test poisons both slots before each call and checks that the live
+result, borrowed inputs and panic report survive.
+
+[Division](../integration/talos/FirTalos/Binary/NatDivisionWalk.lean)
+proves the mathematical quotient and remainder for the high-to-low scan.
+For the small-run domain both input widths are at most 8,388,352 bits.
+The mathematical widths, shift and iteration count fit in 32 bits.
+This leaves the machine calculation of those widths to prove and does
+not extend to inputs outside the source budget.
+[Power](../integration/talos/FirTalos/Binary/NatPowerLifetime.lean)
+tracks the selector and live operand through the abstract product sequence.
+A selector update followed by an in-slot eight-byte write leaves the old
+operand untouched. This still requires the actual destination bounds.
+
+**Recommendation.** Keep the layout experimental. Prove that the emitted
+loops implement those scans, that each allocation and store stays within
+its slot, that no nested call can reuse live storage, and that only the
+exact result escapes. Check the same three tight inputs on production
+output and measure the cost of the second link before enabling the layout.
