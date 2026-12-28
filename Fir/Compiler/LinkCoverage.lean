@@ -2174,7 +2174,8 @@ private theorem probeNameCounterexample_hygienic :
 
 private theorem probeNameCounterexample_accepted :
     Accepted probeNameCounterexampleModule `_fir_resident_link_rewrite_probe := by
-  unfold Accepted Spec.checkTier1Ownership Spec.checkWith
+  refine ⟨?_, by decide +kernel⟩
+  unfold Spec.checkTier1Ownership Spec.checkWith
   have hMod : Spec.checkModule .bits32 probeNameCounterexampleModule = true := by
     have hHyg := probeNameCounterexample_hygienic
     have hChk : (Spec.Check.declaration .bits32 .leanC probeNameCounterexampleProgram
@@ -12062,7 +12063,8 @@ private theorem uprojCounterexample_accepted :
       bindersUnique_go_nil, ImpureHygiene.codeScoped, ImpureHygiene.letValueScoped,
       LCNF.ImpureType.usize, LCNF.ImpureType.object]
   have hAcc : Accepted uprojCounterexampleModule `main := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith
+    refine ⟨?_, by decide +kernel⟩
+    unfold Spec.checkTier1Ownership Spec.checkWith
     have hMod : Spec.checkModule .bits32 uprojCounterexampleModule = true := by
       have hChk : (Spec.Check.declaration .bits32 .leanC uprojCounterexampleProgram
           uprojCounterexampleDecl).isOk = true := by decide +kernel
@@ -12285,7 +12287,8 @@ private theorem usetCounterexample_accepted :
       bindersUnique_go_nil, ImpureHygiene.codeScoped, ImpureHygiene.letValueScoped,
       ImpureHygiene.argsScoped, LCNF.ImpureType.usize, LCNF.ImpureType.object]
   have hAcc : Accepted usetCounterexampleModule `main := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith
+    refine ⟨?_, by decide +kernel⟩
+    unfold Spec.checkTier1Ownership Spec.checkWith
     have hMod : Spec.checkModule .bits32 usetCounterexampleModule = true := by
       have hChk : (Spec.Check.declaration .bits32 .leanC usetCounterexampleProgram
           usetCounterexampleDecl).isOk = true := by decide +kernel
@@ -12737,7 +12740,8 @@ private theorem reservedLocalCounterexample_accepted :
       ImpureHygiene.codeScoped, ImpureHygiene.altsScoped, ImpureHygiene.letValueScoped,
       LCNF.ImpureType.uint32, LCNF.ImpureType.tobject]
   have hAcc : Accepted reservedLocalCounterexampleModule `main := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith
+    refine ⟨?_, by decide +kernel⟩
+    unfold Spec.checkTier1Ownership Spec.checkWith
     have hMod : Spec.checkModule .bits32 reservedLocalCounterexampleModule = true := by
       have hChk : (Spec.Check.declaration .bits32 .leanC reservedLocalCounterexampleProgram
           reservedLocalCounterexampleDecl).isOk = true := by decide +kernel

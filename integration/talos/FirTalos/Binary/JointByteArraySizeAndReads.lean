@@ -2418,7 +2418,8 @@ private theorem decodeCharWitness_wf : Spec.checkModule .bits32 decodeCharWitnes
   cbv
 
 private theorem decodeCharWitness_accepted : Accepted decodeCharWitnessMod `main := by
-  unfold Accepted Spec.checkTier1Ownership
+  refine ⟨?_, by decide +kernel⟩
+  unfold Spec.checkTier1Ownership
   rw [Spec.checkWith, decodeCharWitness_wf]
   have hChk : (match Spec.RC.certify true .bits32 decodeCharWitnessMod `main with
       | .ok _ => true | .error _ => false) = true := by decide +kernel
