@@ -3,12 +3,16 @@ import FirTalos.Binary.ExternalOutcome
 /-!
 # The host causes every defined failure
 
-Take a source host and give each of its refusals and panics another reason. The run of an accepted
-program stays the same up to the first failure, and a failure then has another reason
-(`renamed_atTime`). So a machine that follows both runs cannot meet a failure.
+`Follows` compares two source hosts that differ only in their failures. The run of an accepted program is
+the same under both hosts up to the first failure (`follows_atTime`). The same induction carries a
+property of the trace and the world along the run.
 
-This needs an empty schedule of initializers. A failed initializer is the only defined failure that does
-not come from the host.
+`renamed` is one use. This host gives each refusal and each panic of a host another reason, so a failure
+of the run then has another reason (`renamed_atTime`). A machine that follows both runs cannot meet a
+failure.
+
+All of this needs an empty schedule of initializers. A failed initializer is the only defined failure that
+does not come from the host.
 -/
 
 set_option autoImplicit false
@@ -24,64 +28,54 @@ open private noFail_discriminator_gen from FirTalos.HostedGeneralSimulation
 open private noFail_observe from FirTalos.HostedGeneralExternalCall
 open private fold persist retain release literal from FirTalos.Binary.ExternalOutcome
 
-/-! ## 1. The host with other reasons -/
+/-! ## 1. Two hosts -/
 
-/-- The same host, but every refusal and every panic has another reason. -/
-def renamed (src : Spec.ExternalOracle .bits32) : Spec.ExternalOracle .bits32 := fun q h w =>
-  match src q h w with
-  | .refuse r => .refuse (r ++ "!")
-  | .panic r => .panic (r ++ "!")
-  | reply => reply
+variable {m : Spec.Module} {src a b : Spec.ExternalOracle .bits32}
 
-variable {m : Spec.Module} {src : Spec.ExternalOracle .bits32}
+/-- Where `b` answers, `a` gives the same answer. Where `b` fails, `a` may do anything (`loose`) or
+fails for another reason. -/
+def Follows (loose : Prop) (a b : Spec.ExternalOracle .bits32) : Prop := ∀ q h w,
+  match b q h w with
+  | .ok v h' w' r => a q h w = .ok v h' w' r
+  | .refuse r => loose ∨ ∃ s, s ≠ r ∧ a q h w = .refuse s
+  | .panic r => loose ∨ ∃ s, s ≠ r ∧ a q h w = .panic s
 
-theorem other_reason (r : String) : r ++ "!" ≠ r := by
-  intro same
-  have := congrArg String.length same
-  simp at this
-
-theorem renamed_ok {q : Spec.Request .bits32} {h h' : Spec.Heap .bits32} {w w' : Nat}
-    {v : Spec.Value .bits32} {r : Option String} :
-    renamed src q h w = .ok v h' w' r ↔ src q h w = .ok v h' w' r := by
-  unfold renamed
-  cases src q h w <;> simp
-
-theorem renamed_admissible (ok : Spec.ExternalOracle.Admissible m src) :
-    Spec.ExternalOracle.Admissible m (renamed src) where
-  preserves := fun rt caller q o wf own closed v h w r reply =>
-    ok.preserves rt caller q o wf own closed v h w r (renamed_ok.mp reply)
-  equivariant := by
-    intro ρ q args h k w heaps vals
-    have same := ok.equivariant ρ q args h k w heaps vals
-    unfold renamed
-    cases left : src q h w <;> cases right : src { q with args } k w <;>
-      rw [left, right] at same <;> simp_all [Spec.Renaming.reply]
+/-- What every external call of the module keeps true of the trace and the world. -/
+def Kept (m : Spec.Module) (I : Array (Spec.Event .bits32) → Nat → Prop)
+    (b : Spec.ExternalOracle .bits32) : Prop :=
+  ∀ (q : Spec.Request .bits32) d, m.program.findDecl? q.name = some d → d.value = .extern q.attr →
+    q.publicIO = (m.metaOf q.name).publicIO → ∀ {rt rt' : Spec.Runtime .bits32} {v},
+    Spec.external b q rt = .ok (rt', v) → I rt.trace rt.world → I rt'.trace rt'.world
 
 /-! ## 2. One step -/
 
-/-- No initializer is under way, so no step can end with the failure of an initializer. -/
+/-- No initializer is under way. -/
 private def Plain : List (Spec.Frame .bits32) → Prop
   | [] => True
   | .init .. :: _ => False
   | _ :: fs => Plain fs
 
-private structure Late (s : Spec.State .bits32) : Prop where
+/-- No initializer runs or waits, so no step can end with the failure of an initializer. -/
+private structure Late (I : Array (Spec.Event .bits32) → Nat → Prop) (s : Spec.State .bits32) : Prop where
   frames : Plain s.frames
+  kept : I s.rt.trace s.rt.world
   control : match s.control with
     | .initialize rest .. => rest = []
     | _ => True
 
+variable {loose : Prop} {I : Array (Spec.Event .bits32) → Nat → Prop}
+
 private abbrev Exec := Spec.Exec (Spec.State .bits32)
 
-/-- The first computation does not fail for a defined reason, or the second fails for another. -/
-private def Agree {α : Type} (P : α → Prop) (x y : Spec.Exec α) : Prop :=
-  match x with
-  | .ok v => y = .ok v ∧ P v
-  | .error .invalid => y = .error .invalid
-  | .error (.failure why) => ∃ other, other ≠ why ∧ y = .error (.failure other)
+/-- The first computation belongs to `a`, the second to `b`. -/
+private def Agree (loose : Prop) {α : Type} (P : α → Prop) (x y : Spec.Exec α) : Prop :=
+  match y with
+  | .ok v => x = .ok v ∧ P v
+  | .error .invalid => x = .error .invalid
+  | .error (.failure why) => loose ∨ ∃ other, other ≠ why ∧ x = .error (.failure other)
 
 private theorem bind {α β : Type} {x : Spec.Exec α} {k l : α → Spec.Exec β} {P : β → Prop}
-    (ok : NoFail x) (next : ∀ y, Agree P (k y) (l y)) : Agree P (x >>= k) (x >>= l) := by
+    (ok : NoFail x) (next : ∀ y, Agree loose P (k y) (l y)) : Agree loose P (x >>= k) (x >>= l) := by
   cases x with
   | ok v => exact next v
   | error e => cases e with
@@ -89,29 +83,39 @@ private theorem bind {α β : Type} {x : Spec.Exec α} {k l : α → Spec.Exec �
     | failure f => exact (ok f rfl).elim
 
 private theorem then_ {α β : Type} {x y : Spec.Exec α} {k : α → Spec.Exec β} {P : α → Prop} {Q : β → Prop}
-    (same : Agree P x y) (next : ∀ v, P v → Agree Q (k v) (k v)) : Agree Q (x >>= k) (y >>= k) := by
-  cases x with
+    (same : Agree loose P x y) (next : ∀ v, P v → Agree loose Q (k v) (k v)) :
+    Agree loose Q (x >>= k) (y >>= k) := by
+  cases y with
   | ok v => obtain ⟨rfl, ok⟩ := same; exact next v ok
   | error e => cases e with
     | invalid => cases same; rfl
-    | failure f => obtain ⟨g, ne, rfl⟩ := same; exact ⟨g, ne, rfl⟩
+    | failure f =>
+      rcases same with free | ⟨g, ne, rfl⟩
+      · exact .inl free
+      · exact .inr ⟨g, ne, rfl⟩
 
-private theorem pureOk {α : Type} {P : α → Prop} {v : α} (ok : P v) : Agree P (pure v) (pure v) := ⟨rfl, ok⟩
+private theorem also {α : Type} {x y : Spec.Exec α} {P Q : α → Prop} (same : Agree loose P x y)
+    (more : ∀ v, y = .ok v → Q v) : Agree loose Q x y := by
+  cases y with
+  | ok v => exact ⟨same.1, more v rfl⟩
+  | error e => cases e <;> exact same
+
+private theorem pureOk {α : Type} {P : α → Prop} {v : α} (ok : P v) : Agree loose P (pure v) (pure v) := ⟨rfl, ok⟩
 
 private theorem invalid {α : Type} {P : α → Prop} :
-    Agree P (throw Spec.Fault.invalid) (throw Spec.Fault.invalid) := rfl
+    Agree loose P (throw Spec.Fault.invalid) (throw Spec.Fault.invalid) := rfl
 
-private theorem continueLet {st : Spec.State .bits32} (h : Plain st.frames) (s : Spec.Scope .bits32)
+private theorem continueLet {st : Spec.State .bits32} (h : Plain st.frames ∧ I st.rt.trace st.rt.world) (s : Spec.Scope .bits32)
     (x : FVarId) (t : ImpureType) (k : Spec.Code) (v : Spec.Value .bits32) :
-    Agree Late (Spec.continueLet st s x t k v) (Spec.continueLet st s x t k v) := by
+    Agree loose (Late I) (Spec.continueLet st s x t k v) (Spec.continueLet st s x t k v) := by
   unfold Spec.continueLet
-  exact bind (noFail_checkedValue _ _) fun _ => pureOk ⟨h, trivial⟩
+  exact bind (noFail_checkedValue _ _) fun _ => pureOk ⟨h.1, h.2, trivial⟩
 
 local macro "late_steps " h:ident : tactic => `(tactic|
   repeat' first
     | exact invalid
-    | exact pureOk ⟨$h, trivial⟩
-    | exact continueLet $h _ _ _ _ _
+    | exact pureOk ⟨($h).frames, ($h).kept, trivial⟩
+    | exact continueLet ⟨($h).frames, ($h).kept⟩ _ _ _ _ _
     | exact noFail_pure _
     | exact noFail_need _
     | exact noFail_ensure _ _
@@ -139,21 +143,21 @@ local macro "late_steps " h:ident : tactic => `(tactic|
 variable {π : Spec.ExclusivityPolicy .bits32} {st : Spec.State .bits32}
 
 set_option maxHeartbeats 1000000 in
-private theorem evalLet (h : Plain st.frames) (s : Spec.Scope .bits32)
+private theorem evalLet (h : Late I st) (s : Spec.Scope .bits32)
     (d : Lean.Compiler.LCNF.LetDecl .impure) (k : Spec.Code) :
-    Agree Late (Spec.evalLet m π st s d k) (Spec.evalLet m π st s d k) := by
+    Agree loose (Late I) (Spec.evalLet m π st s d k) (Spec.evalLet m π st s d k) := by
   simp only [Spec.evalLet, Spec.Scope.get, Spec.Constructor.usizeIndex]
   late_steps h
 
 set_option maxHeartbeats 1000000 in
-private theorem runCode (h : Plain st.frames) (s : Spec.Scope .bits32) (k : Spec.Code) :
-    Agree Late (Spec.runCode m π st s k) (Spec.runCode m π st s k) := by
+private theorem runCode (h : Late I st) (s : Spec.Scope .bits32) (k : Spec.Code) :
+    Agree loose (Late I) (Spec.runCode m π st s k) (Spec.runCode m π st s k) := by
   cases k <;> simp only [Spec.runCode, Spec.Scope.get, Spec.Constructor.usizeIndex]
   all_goals first | exact evalLet h _ _ _ | late_steps h
 
-private theorem applyClosure (h : Plain st.frames) (v : Spec.Value .bits32)
+private theorem applyClosure (h : Late I st) (v : Spec.Value .bits32)
     (args : Array (Spec.Value .bits32)) :
-    Agree Late (Spec.applyClosure m st v args) (Spec.applyClosure m st v args) := by
+    Agree loose (Late I) (Spec.applyClosure m st v args) (Spec.applyClosure m st v args) := by
   unfold Spec.applyClosure
   late_steps h
 
@@ -162,7 +166,7 @@ private def Answered : Spec.Reply .bits32 → Prop
   | _ => False
 
 private theorem reportPanic (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32) :
-    Agree Answered (Spec.reportPanic q rt) (Spec.reportPanic q rt) := by
+    Agree loose Answered (Spec.reportPanic q rt) (Spec.reportPanic q rt) := by
   unfold Spec.reportPanic
   repeat' first
     | exact invalid
@@ -200,7 +204,7 @@ private theorem ask_eq (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32) :
     cases reply <;> rfl
 
 private theorem answer_ok (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32) (reply : Spec.Reply .bits32)
-    (ok : Answered reply) : Agree (fun _ => True) (answer q rt reply) (answer q rt reply) := by
+    (ok : Answered reply) : Agree loose (fun _ => True) (answer q rt reply) (answer q rt reply) := by
   cases reply with
   | ok v h w r =>
     unfold answer
@@ -215,51 +219,73 @@ private theorem answer_ok (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32)
       | split
   | _ => exact ok.elim
 
-private theorem external (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32) :
-    Agree (fun _ => True) (Spec.external src q rt) (Spec.external (renamed src) q rt) := by
+private theorem external (rel : Follows loose a b) (q : Spec.Request .bits32) (rt : Spec.Runtime .bits32) :
+    Agree loose (fun _ => True) (Spec.external a q rt) (Spec.external b q rt) := by
   unfold Spec.external
   refine bind (noFail_ensure _ _) fun _ => ?_
   rw [ask_eq, ask_eq]
   split
   · exact then_ (reportPanic q rt) (answer_ok q rt)
   · simp only [pure_bind]
-    unfold renamed
-    cases src q rt.heap rt.world with
-    | ok => exact answer_ok q rt _ trivial
-    | refuse r => exact ⟨_, fun e => other_reason r (by injection e), rfl⟩
-    | panic r => exact ⟨_, fun e => other_reason r (by injection e), rfl⟩
+    have same := rel q rt.heap rt.world
+    cases reply : b q rt.heap rt.world with
+    | ok => rw [reply] at same; rw [same]; exact answer_ok q rt _ trivial
+    | refuse r =>
+      rw [reply] at same
+      rcases same with free | ⟨s, ne, same⟩
+      · exact .inl free
+      · rw [same]; exact .inr ⟨_, fun e => ne (by injection e), rfl⟩
+    | panic r =>
+      rw [reply] at same
+      rcases same with free | ⟨s, ne, same⟩
+      · exact .inl free
+      · rw [same]; exact .inr ⟨_, fun e => ne (by injection e), rfl⟩
 
-private theorem invoke (h : Plain st.frames) (f : Name) (args : Array (Spec.Value .bits32)) :
-    Agree Late (Spec.invoke m src st f args) (Spec.invoke m (renamed src) st f args) := by
+private theorem invoke (rel : Follows loose a b) (keeps : Kept m I b) (h : Late I st) (f : Name)
+    (args : Array (Spec.Value .bits32)) :
+    Agree loose (Late I) (Spec.invoke m a st f args) (Spec.invoke m b st f args) := by
   unfold Spec.invoke
-  repeat' first
-    | exact invalid
-    | exact pureOk ⟨h, trivial⟩
-    | exact noFail_need _
-    | exact noFail_ensure _ _
-    | exact noFail_bindParams
-    | exact noFail_arrayMapM (fun _ => noFail_need _) _
-    | exact then_ (external _ _) fun _ _ => pureOk ⟨h, trivial⟩
-    | refine bind ?_ (fun _ => ?_)
-    | split
+  cases found : m.program.findDecl? f with
+  | none => exact invalid
+  | some d =>
+    have get (k : Spec.Decl → Exec) : (Spec.need (some d) >>= k) = k d := rfl
+    simp only [get]
+    cases value : d.value
+    all_goals
+      dsimp only
+      repeat' first
+        | exact invalid
+        | exact pureOk ⟨h.frames, h.kept, trivial⟩
+        | exact noFail_need _
+        | exact noFail_ensure _ _
+        | exact noFail_bindParams
+        | exact noFail_arrayMapM (fun _ => noFail_need _) _
+        | exact then_ (also (external rel _ _) fun v ok => keeps _ d found value rfl ok h.kept)
+            fun _ kept => pureOk ⟨h.frames, kept, trivial⟩
+        | refine bind ?_ (fun _ => ?_)
+        | split
 
-/-- The relation on the results of a step. -/
-private def Next (x y : Spec.Transition .bits32) : Prop :=
-  match x with
-  | .inr s => y = .inr s ∧ Late s
-  | .inl (.definedFail tr w why) => ∃ other, other ≠ why ∧ y = .inl (.definedFail tr w other)
-  | .inl b => y = .inl b
+/-- The relation on the results of a step: the first belongs to `a`, the second to `b`. -/
+def Next (loose : Prop) (I : Array (Spec.Event .bits32) → Nat → Prop) (x y : Spec.Transition .bits32) : Prop :=
+  match y with
+  | .inr s => x = .inr s ∧ I s.rt.trace s.rt.world
+  | .inl (.definedFail tr w why) => I tr w ∧ (loose ∨ ∃ other, other ≠ why ∧ x = .inl (.definedFail tr w other))
+  | .inl (.terminates tr w r) => x = .inl (.terminates tr w r) ∧ I tr w
+  | .inl (.goesWrong tr) => x = .inl (.goesWrong tr) ∧ ∃ w, I tr w
+  | .inl _ => False
 
-private def Fine : Spec.Transition .bits32 → Prop
-  | .inr s => Late s
-  | .inl (.definedFail ..) => False
-  | .inl _ => True
+private def Fine (I : Array (Spec.Event .bits32) → Nat → Prop) : Spec.Transition .bits32 → Prop
+  | .inr s => Late I s
+  | .inl (.terminates tr w _) => I tr w
+  | .inl _ => False
 
-private theorem lift {x y : Exec} (h : Agree Late x y) :
-    Agree Fine (do return .inr (← x)) (do return .inr (← y)) := then_ h fun _ ok => pureOk ok
+private theorem lift {x y : Exec} (h : Agree loose (Late I) x y) :
+    Agree loose (Fine I) (do return .inr (← x)) (do return .inr (← y)) := then_ h fun _ ok => pureOk ok
 
-private theorem step (h : Late st) : Next (Spec.step m π src st) (Spec.step m π (renamed src) st) := by
-  have all : Agree Fine (Spec.advance m π src st) (Spec.advance m π (renamed src) st) := by
+private theorem step (rel : Follows loose a b) (keeps : Kept m I b) (h : Late I st) :
+    Next loose I (Spec.step m π a st) (Spec.step m π b st) ∧
+      ∀ s, Spec.step m π b st = .inr s → Late I s := by
+  have all : Agree loose (Fine I) (Spec.advance m π a st) (Spec.advance m π b st) := by
     unfold Spec.advance
     have ctrl := h.control
     have fs := h.frames
@@ -268,60 +294,128 @@ private theorem step (h : Late st) : Next (Spec.step m π src st) (Spec.step m �
       rw [eq] at ctrl
       have : ns = [] := ctrl
       subst ns
-      exact lift (x := Spec.initNext m st [] e xs) ⟨rfl, fs, trivial⟩
-    | call f args => exact lift (invoke fs f args)
-    | apply v args => exact lift (applyClosure fs v args)
-    | code sc k => exact lift (runCode fs sc k)
+      exact lift (x := Spec.initNext m st [] e xs) (y := Spec.initNext m st [] e xs) ⟨rfl, fs, h.kept, trivial⟩
+    | call f args => exact lift (invoke rel keeps h f args)
+    | apply v args => exact lift (applyClosure h v args)
+    | code sc k => exact lift (runCode h sc k)
     | ret v mode =>
       cases stack : st.frames with
-      | nil => exact bind (noFail_observe _ _) fun _ => pureOk trivial
+      | nil => exact bind (noFail_observe _ _) fun _ => pureOk h.kept
       | cons frame rest =>
         rw [stack] at fs
         cases frame with
         | init => exact False.elim fs
-        | apply => exact pureOk ⟨fs, trivial⟩
-        | bind s x t k => exact lift (continueLet (st := { st with frames := rest }) fs s x t k v)
-        | ground => exact bind (persist _ _ _) fun _ => pureOk ⟨fs, trivial⟩
+        | apply => exact pureOk ⟨fs, h.kept, trivial⟩
+        | bind s x t k =>
+          exact lift (continueLet (st := { st with frames := rest }) ⟨fs, h.kept⟩ s x t k v)
+        | ground => exact bind (persist _ _ _) fun _ => pureOk ⟨fs, h.kept, trivial⟩
         | cache f =>
           simp only [Spec.cache, bind_assoc, pure_bind]
-          exact bind (persist _ _ _) fun _ => pureOk ⟨fs, trivial⟩
+          exact bind (persist _ _ _) fun _ => pureOk ⟨fs, h.kept, trivial⟩
   unfold Spec.step
-  cases left : Spec.advance m π src st with
+  cases right : Spec.advance m π b st with
   | ok t =>
-    rw [left] at all
-    obtain ⟨right, fine⟩ := all
-    rw [right]
+    rw [right] at all
+    obtain ⟨left, fine⟩ := all
+    rw [left]
     cases t with
-    | inr => exact ⟨rfl, fine⟩
-    | inl b => cases b <;> first | rfl | exact False.elim fine
+    | inr => exact ⟨⟨rfl, fine.kept⟩, fun _ e => by cases e; exact fine⟩
+    | inl o =>
+      refine ⟨?_, fun _ e => by cases e⟩
+      cases o <;> first | exact ⟨rfl, fine⟩ | exact False.elim fine
   | error e =>
-    rw [left] at all
+    rw [right] at all
+    refine ⟨?_, fun _ bad => by cases e <;> cases bad⟩
     cases e with
-    | invalid => rw [show Spec.advance m π (renamed src) st = .error .invalid from all]; rfl
-    | failure why => obtain ⟨other, ne, right⟩ := all; rw [right]; exact ⟨other, ne, rfl⟩
+    | invalid => rw [show Spec.advance m π a st = .error .invalid from all]; exact ⟨rfl, _, h.kept⟩
+    | failure why =>
+      rcases all with free | ⟨other, ne, left⟩
+      · exact ⟨h.kept, .inl free⟩
+      · rw [left]; exact ⟨h.kept, .inr ⟨other, ne, rfl⟩⟩
 
 /-! ## 3. The run -/
 
 variable {entry : Name} {input : SourceInput}
 
-private theorem run (empty : m.initOrder = []) (n : Nat) :
-    Next (Spec.atTime m π src (Spec.start m entry input.args input.rt) n)
-      (Spec.atTime m π (renamed src) (Spec.start m entry input.args input.rt) n) := by
+/-- **The two runs are the same up to the first failure**, and the run of `b` keeps the property. -/
+theorem follows_atTime (rel : Follows loose a b) (keeps : Kept m I b) (empty : m.initOrder = [])
+    (first : I input.rt.trace input.rt.world) (n : Nat) :
+    Next loose I (Spec.atTime m π a (Spec.start m entry input.args input.rt) n)
+      (Spec.atTime m π b (Spec.start m entry input.args input.rt) n) := by
+  suffices all : _ ∧ ∀ s, Spec.atTime m π b (Spec.start m entry input.args input.rt) n = .inr s → Late I s
+    from all.1
   induction n with
-  | zero => exact ⟨rfl, trivial, by simp [Spec.start, empty]⟩
+  | zero =>
+    have late : Late I (Spec.start m entry input.args input.rt) := ⟨trivial, first, by simp [Spec.start, empty]⟩
+    exact ⟨⟨rfl, first⟩, fun _ e => by cases e; exact late⟩
   | succ n ih =>
+    obtain ⟨ih, late⟩ := ih
     rw [Spec.atTime, Spec.atTime]
-    cases at_ : Spec.atTime m π src (Spec.start m entry input.args input.rt) n with
+    cases at_ : Spec.atTime m π b (Spec.start m entry input.args input.rt) n with
     | inr s =>
       rw [at_] at ih
-      obtain ⟨same, late⟩ := ih
-      rw [same]
-      exact step late
-    | inl b =>
+      rw [ih.1]
+      exact step rel keeps (late s at_)
+    | inl o =>
       rw [at_] at ih
-      cases b with
-      | definedFail => obtain ⟨other, ne, same⟩ := ih; rw [same]; exact ⟨other, ne, rfl⟩
-      | _ => rw [show Spec.atTime m π (renamed src) _ n = _ from ih]; rfl
+      refine ⟨?_, fun _ e => by cases e⟩
+      cases o with
+      | definedFail =>
+        obtain ⟨kept, free | ⟨other, ne, same⟩⟩ := ih
+        · exact ⟨kept, .inl free⟩
+        · rw [same]; exact ⟨kept, .inr ⟨other, ne, rfl⟩⟩
+      | terminates => obtain ⟨same, kept⟩ := ih; rw [same]; exact ⟨rfl, kept⟩
+      | goesWrong => obtain ⟨same, kept⟩ := ih; rw [same]; exact ⟨rfl, kept⟩
+      | _ => exact ih.elim
+
+/-- A failure of `b` is a failure of `a` for another reason. -/
+theorem follows_failure (rel : Follows False a b) (empty : m.initOrder = []) {n : Nat}
+    {tr : Array (Spec.Event .bits32)} {w : Nat} {why : DefinedFailure}
+    (failed : Spec.atTime m π b (Spec.start m entry input.args input.rt) n = .inl (.definedFail tr w why)) :
+    ∃ other, other ≠ why ∧
+      Spec.atTime m π a (Spec.start m entry input.args input.rt) n = .inl (.definedFail tr w other) := by
+  have same := follows_atTime (π := π) (entry := entry) (input := input) (I := fun _ _ => True)
+    rel (fun _ _ _ _ _ _ _ _ _ _ => trivial) empty trivial n
+  rw [failed] at same
+  exact same.2.resolve_left id
+
+/-! ## 4. Other reasons -/
+
+/-- The same host, but every refusal and every panic has another reason. -/
+def renamed (src : Spec.ExternalOracle .bits32) : Spec.ExternalOracle .bits32 := fun q h w =>
+  match src q h w with
+  | .refuse r => .refuse (r ++ "!")
+  | .panic r => .panic (r ++ "!")
+  | reply => reply
+
+theorem other_reason (r : String) : r ++ "!" ≠ r := by
+  intro same
+  have := congrArg String.length same
+  simp at this
+
+theorem renamed_ok {q : Spec.Request .bits32} {h h' : Spec.Heap .bits32} {w w' : Nat}
+    {v : Spec.Value .bits32} {r : Option String} :
+    renamed src q h w = .ok v h' w' r ↔ src q h w = .ok v h' w' r := by
+  unfold renamed
+  cases src q h w <;> simp
+
+theorem renamed_admissible (ok : Spec.ExternalOracle.Admissible m src) :
+    Spec.ExternalOracle.Admissible m (renamed src) where
+  preserves := fun rt caller q o wf own closed v h w r reply =>
+    ok.preserves rt caller q o wf own closed v h w r (renamed_ok.mp reply)
+  equivariant := by
+    intro ρ q args h k w heaps vals
+    have same := ok.equivariant ρ q args h k w heaps vals
+    unfold renamed
+    cases left : src q h w <;> cases right : src { q with args } k w <;>
+      rw [left, right] at same <;> simp_all [Spec.Renaming.reply]
+
+theorem renamed_follows : Follows False (renamed src) src := by
+  intro q h w
+  cases reply : src q h w with
+  | ok => exact renamed_ok.mpr reply
+  | refuse r => exact .inr ⟨_, other_reason r, by simp [renamed, reply]⟩
+  | panic r => exact .inr ⟨_, other_reason r, by simp [renamed, reply]⟩
 
 /-- The renamed host makes the same run end with another reason. -/
 theorem renamed_atTime (empty : m.initOrder = []) {n : Nat} {tr : Array (Spec.Event .bits32)} {w : Nat}
@@ -329,35 +423,40 @@ theorem renamed_atTime (empty : m.initOrder = []) {n : Nat} {tr : Array (Spec.Ev
     (failed : Spec.atTime m π src (Spec.start m entry input.args input.rt) n = .inl (.definedFail tr w why)) :
     ∃ other, other ≠ why ∧
       Spec.atTime m π (renamed src) (Spec.start m entry input.args input.rt) n =
-        .inl (.definedFail tr w other) := by
-  have same := run (m := m) (π := π) (src := src) (entry := entry) (input := input) empty n
-  rw [failed] at same
-  exact same
+        .inl (.definedFail tr w other) :=
+  follows_failure renamed_follows empty failed
 
 theorem renamed_small (empty : m.initOrder = []) (small : SmallRun m src entry input) :
     SmallRun m (renamed src) entry input := by
+  have all := follows_atTime (m := m) (π := Spec.stickyRcPolicy .bits32) (entry := entry) (input := input)
+    (I := fun _ _ => True) (renamed_follows (src := src)) (fun _ _ _ _ _ _ _ _ _ _ => trivial) empty trivial
   constructor
   · intro n t wrong
-    have same := run (m := m) (π := Spec.stickyRcPolicy .bits32) (src := src) (entry := entry)
-      (input := input) empty n
+    have same := all n
+    rw [wrong] at same
     cases at_ : Spec.atTime m (Spec.stickyRcPolicy .bits32) src (Spec.start m entry input.args input.rt) n with
-    | inr => rw [at_, wrong] at same; cases same.1
-    | inl b =>
-      rw [at_, wrong] at same
-      cases b with
-      | definedFail => obtain ⟨_, _, bad⟩ := same; cases bad
+    | inr => rw [at_] at same; cases same.1
+    | inl o =>
+      rw [at_] at same
+      cases o with
       | goesWrong => exact small.1 _ _ at_
-      | _ => cases same
+      | definedFail => obtain ⟨_, _, bad⟩ := same.2.resolve_left id; cases bad
+      | terminates => cases same.1
+      | _ => exact same.elim
   · intro n s here
-    have same := run (m := m) (π := Spec.stickyRcPolicy .bits32) (src := src) (entry := entry)
-      (input := input) empty n
+    have same := all n
+    rw [here] at same
     cases at_ : Spec.atTime m (Spec.stickyRcPolicy .bits32) src (Spec.start m entry input.args input.rt) n with
-    | inr => rw [at_, here] at same; cases same.1; exact small.2 _ _ at_
-    | inl b =>
-      rw [at_, here] at same
-      cases b with
-      | definedFail => obtain ⟨_, _, bad⟩ := same; cases bad
-      | _ => cases same
+    | inr => rw [at_] at same; cases same.1; exact small.2 _ _ at_
+    | inl o =>
+      rw [at_] at same
+      cases o with
+      | definedFail => obtain ⟨_, _, bad⟩ := same.2.resolve_left id; cases bad
+      | goesWrong => cases same.1
+      | terminates => cases same.1
+      | _ => exact same.elim
+
+/-! ## 5. The return -/
 
 /-- A return to the host is no defined failure. -/
 theorem return_atTime {n k : Nat} {v : Spec.Value .bits32} {mode : Spec.ResultMode}
@@ -366,7 +465,6 @@ theorem return_atTime {n k : Nat} {v : Spec.Value .bits32} {mode : Spec.ResultMo
     (returned : Spec.atTime m π src s n = .inr ⟨.ret v mode, [], rt⟩) :
     Spec.atTime m π src s k ≠ .inl (.definedFail tr w why) := by
   intro failed
-  have late : Late (⟨.ret v mode, [], rt⟩ : Spec.State .bits32) := ⟨trivial, trivial⟩
   have next : ∃ b, Spec.atTime m π src s (n + 1) = .inl b ∧ ∀ tr w why, b ≠ .definedFail tr w why := by
     rw [Spec.atTime, returned]
     change ∃ b, Spec.step m π src ⟨.ret v mode, [], rt⟩ = .inl b ∧ _

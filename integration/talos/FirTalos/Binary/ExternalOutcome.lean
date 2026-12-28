@@ -315,29 +315,20 @@ theorem atTime (entry : Name) (input : SourceInput)
       exact step (src := src) ih privateImports (fun f args shape =>
         calls n state hstep f args shape)
 
-/-- Source calls to private pure scalar externals preserve the caller world,
-produce no public events, and cannot fail. This conclusion is for the exact
-execution orbit, so it includes object-argument scalar operations. -/
-theorem outcome_privateScalar {entry : Name} {input : SourceInput} {u : SourceBehavior}
-    (empty : m.initOrder = [])
-    (privateImports : PrivateScalarImports m)
-    (calls : PrivatePureScalarCallsFrom m π src entry input)
+/-- The outcome of a run without public events, without defined failures and in the world of the caller. -/
+theorem outcome_of_atTime {entry : Name} {input : SourceInput} {u : SourceBehavior}
+    (all : ∀ n, match Spec.atTime m π src (Spec.start m entry input.args input.rt) n with
+      | .inr s => Spec.publicTrace m s.rt.trace = #[] ∧ s.rt.world = input.rt.world
+      | .inl (.terminates tr w _) => Spec.publicTrace m tr = #[] ∧ w = input.rt.world
+      | .inl (.goesWrong tr) => Spec.publicTrace m tr = #[]
+      | .inl _ => False)
     (behavior : SourceBehaves m π src entry input u) :
     ClosedOutcome input.rt.world u ∨ u = .goesWrong #[] := by
-  obtain ⟨trace, raw, run, matchRun⟩ := behavior
-  have initial : PublicQuiet m input.rt.world (Spec.start m entry input.args input.rt) := by
-    have traceEmpty : Spec.publicTrace m
-        (Spec.start m entry input.args input.rt).rt.trace = #[] := by
-      simp [Spec.start, Spec.publicTrace, trace]
-    have controlEmpty : match (Spec.start m entry input.args input.rt).control with
-        | .initialize rest .. => rest = [] | _ => True := by
-      simp [Spec.start, empty]
-    exact ⟨traceEmpty, rfl, trivial, controlEmpty⟩
+  obtain ⟨_, raw, run, matchRun⟩ := behavior
   cases run with
   | @finite n _ ended =>
-    have ok := atTime (m := m) (π := π) (src := src) entry input empty trace privateImports calls n
+    have ok := all n
     rw [ended] at ok
-    change Stopped m input.rt.world raw at ok
     cases raw with
     | terminates tr w obs =>
       rcases ok with ⟨publicEmpty, worldEq⟩
@@ -356,24 +347,22 @@ theorem outcome_privateScalar {entry : Name} {input : SourceInput} {u : SourceBe
     | _ => exact False.elim ok
   | @silent states tr world path settles =>
     obtain ⟨cut, quietTail⟩ := settles
-    have q := atTime (m := m) (π := π) (src := src) entry input empty trace privateImports calls cut
+    have q := all cut
     rw [path.atTime_eq cut] at q
-    change PublicQuiet m input.rt.world (states cut) at q
     obtain ⟨traceEq, worldEq⟩ := quietTail cut le_rfl
-    have publicEmpty : Spec.publicTrace m tr = #[] := by simpa [traceEq] using q.trace
+    have publicEmpty : Spec.publicTrace m tr = #[] := by simpa [traceEq] using q.1
     dsimp only at matchRun
     rw [publicEmpty] at matchRun
     rw [Array.map_empty] at matchRun
     change u = .silentDiverges #[] world at matchRun
     rw [matchRun]
-    exact Or.inl (by simp [ClosedOutcome, worldEq.symm.trans q.world])
+    exact Or.inl (by simp [ClosedOutcome, worldEq.symm.trans q.2])
   | @reactive states events path emits =>
     have privateTail : Spec.PrivateTail m events 0 := by
       intro i _
       obtain ⟨n, hlt⟩ := emits.2 i
-      have q := atTime (m := m) (π := π) (src := src) entry input empty trace privateImports calls n
+      have q := all n
       rw [path.atTime_eq n] at q
-      change PublicQuiet m input.rt.world (states n) at q
       have get := emits.1 n i hlt
       have member : events i ∈ (states n).rt.trace := Array.mem_of_getElem? get
       cases isPublic : Spec.isPublic m (events i) with
@@ -381,7 +370,7 @@ theorem outcome_privateScalar {entry : Name} {input : SourceInput} {u : SourceBe
       | true =>
         have eventMem : events i ∈ Spec.publicTrace m (states n).rt.trace :=
           Array.mem_filter.mpr ⟨member, isPublic⟩
-        rw [q.trace] at eventMem
+        rw [q.1] at eventMem
         simp at eventMem
     have fin : ¬ Spec.InfinitelyPublic m events := by
       intro infinite
@@ -403,6 +392,21 @@ theorem outcome_privateScalar {entry : Name} {input : SourceInput} {u : SourceBe
     rw [projected'] at matchRun
     cases u <;> simp [mapEvents, ClosedOutcome] at matchRun ⊢
     exact matchRun.2
+
+/-- Source calls to private pure scalar externals preserve the caller world,
+produce no public events, and cannot fail. This conclusion is for the exact
+execution orbit, so it includes object-argument scalar operations. -/
+theorem outcome_privateScalar {entry : Name} {input : SourceInput} {u : SourceBehavior}
+    (empty : m.initOrder = [])
+    (privateImports : PrivateScalarImports m)
+    (calls : PrivatePureScalarCallsFrom m π src entry input)
+    (behavior : SourceBehaves m π src entry input u) :
+    ClosedOutcome input.rt.world u ∨ u = .goesWrong #[] := by
+  refine outcome_of_atTime (fun n => ?_) behavior
+  have ok := atTime (m := m) (π := π) (src := src) entry input empty behavior.1 privateImports calls n
+  cases at_ : Spec.atTime m π src (Spec.start m entry input.args input.rt) n with
+  | inr => rw [at_] at ok; exact ⟨ok.trace, ok.world⟩
+  | inl o => rw [at_] at ok; cases o <;> first | exact ok | exact False.elim ok
 
 /-- Any finite source prefix along a run is free of defined failures. This is
 enough for transfer since finite runs stop only by return or `goesWrong`. -/

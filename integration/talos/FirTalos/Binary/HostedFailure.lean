@@ -5,14 +5,14 @@ import FirTalos.Binary.SourceFailure
 # A defined failure of the source shows in the hosted run
 
 The hosted run of an accepted entry follows the source run. If the source run ends in a defined failure,
-then the hosted run ends in the same one (`hosted_fails`). The run is within the headroom bound, so it
-does not end earlier because memory is exhausted: the general step excludes this itself, and no bound on
+then the hosted run ends in the same one, or memory is exhausted first (`hosted_fails`). A small run
+within the headroom bound does not exhaust memory: the general step excludes this itself, and no bound on
 the whole hosted run is needed.
 
 The target machine is deterministic and does not depend on the source host. So two source hosts cannot
 fail for different reasons on the same start. With `SourceFailure.renamed` this shows that a defined
 failure needs a request, related to a target state, that the source host does not answer
-(`failure_has_request`).
+(`failure_has_request`). Without the headroom bound, the hosted run is exhausted (`hosted_exhausts`).
 -/
 
 set_option autoImplicit false
@@ -38,6 +38,10 @@ open private spec_stopped from FirTalos.HostedBalancedRC
 
 /-! ## 1. Along the simulation -/
 
+/-- The headroom of a start, as the simulation uses it. -/
+def WithinHeadroom (input : SourceInput) (init : TargetInit) : Prop :=
+  ∃ extra, WithinReserve extra init.state.mem input.rt ∧ heapBase + floorBytes + extra < wordModulus
+
 section Simulation
 variable {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
   {tgt : TargetOracle} {input : SourceInput} {init : TargetInit}
@@ -45,48 +49,52 @@ variable {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits3
   {hosts : FirTalos.Concrete.ResolvedHosts} {am0 : AddrMap} {tables : ClosureTables}
   {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
   {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap →
-    Fir.Wasm.AbiKind → Prop}
+    Fir.Wasm.AbiKind → Prop} {guard : Prop}
 
-/-- A simulation within the reserve carries a defined failure of the source to the target. Only the
-outcomes of a step are used, not how the step is made. -/
+/-- A simulation carries a defined failure of the source to the target, or the target runs out of memory.
+Only the outcomes of a step are used, not how the step is made. With `guard` the step knows that the host
+is frugal, and a small run within the reserve is not exhausted. -/
 theorem failure_reaches_target
     (stepFn : ∀ (st : SimStateRel mod entry art tables hosts hostedServices oracle tgt
-        caches closureCands CustomFrame True input init am0 initial (.lists CallGuard.strict)),
+        caches closureCands CustomFrame guard input init am0 initial (.lists CallGuard.strict)),
       Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)))
-    {extra : Nat} (budget : WithinReserve extra init.state.mem input.rt)
-    (room : heapBase + floorBytes + extra < wordModulus)
-    (small : SmallRun mod oracle entry input)
     {n : Nat} {tr : Array (Spec.Event .bits32)} {world : Nat} {why : DefinedFailure}
     (failed : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why))
     (st : SimStateRel mod entry art tables hosts hostedServices oracle tgt
-      caches closureCands CustomFrame True input init am0 initial (.lists CallGuard.strict)) :
-    ∃ time trace, GenericTargetMachine.atTime (returnMachine (readInstance art init)
-        (hostedServices.trap tgt) art.adapted.wasmModule hosts.env) initial time =
-      .inl (.definedFail trace world why) := by
+      caches closureCands CustomFrame guard input init am0 initial (.lists CallGuard.strict)) :
+    ∃ time, (∃ trace, GenericTargetMachine.atTime (returnMachine (readInstance art init)
+          (hostedServices.trap tgt) art.adapted.wasmModule hosts.env) initial time =
+        .inl (.definedFail trace world why)) ∨
+      (∃ trace final witness, GenericTargetMachine.atTime (returnMachine (readInstance art init)
+          (hostedServices.trap tgt) art.adapted.wasmModule hosts.env) initial time =
+        .inl (.exhausted trace final witness)) ∧
+        (guard → WithinHeadroom input init → SmallRun mod oracle entry input → False) := by
   have before {k : Nat} {s} (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) k = .inr s) : k < n := by
     by_contra le
     rw [spec_stopped failed (Nat.le_of_not_lt le)] at at_
     cases at_
+  have same {k : Nat} {b} (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) k = .inl b) :
+      (Sum.inl (.definedFail tr world why) : Spec.Transition .bits32) = .inl b :=
+    (spec_stopped failed (Nat.le_max_left n k)).symm.trans (spec_stopped at_ (Nat.le_max_right n k))
   obtain ⟨out⟩ := stepFn st
   cases out with
   | inl out =>
     cases out with
     | topReturn _ _ _ _ _ _ _ source => exact (SourceFailure.return_atTime source failed).elim
     | definedFail k time _ _ _ trace source _ last =>
-      have same : (Sum.inl (.definedFail tr world why) : Spec.Transition .bits32) = _ :=
-        ((spec_stopped failed (Nat.le_max_left n k)).symm.trans
-          (spec_stopped source (Nat.le_max_right n k)))
-      cases same
-      exact ⟨time, trace, last⟩
-    | exhaustion _ _ _ noRoom _ _ _ _ =>
-      exact (noRoom trivial budget room (fun n s at_ => (small.2 n s at_).1)).elim
-    | sourceFault _ _ fault _ => exact (small.1 _ _ fault).elim
-    | sourceFaultAfter _ _ fault _ _ _ => exact (small.1 _ _ fault).elim
+      cases same source
+      exact ⟨time, .inl ⟨trace, last⟩⟩
+    | exhaustion failAt witness _ noRoom _ _ _ last =>
+      refine ⟨failAt + 1, .inr ⟨⟨_, _, _, last⟩, fun on ⟨extra, budget, room⟩ small => ?_⟩⟩
+      exact noRoom on budget room fun n s at_ => (small.2 n s at_).1
+    | sourceFault _ _ fault _ => cases same fault
+    | sourceFaultAfter _ _ fault _ _ _ => cases same fault
     | next st' later _ _ =>
       have := before st'.sourceAt
-      exact failure_reaches_target stepFn budget room small failed st'
+      exact failure_reaches_target stepFn failed st'
   | inr last => exact (SourceFailure.return_atTime last.hSrc failed).elim
 termination_by n - st.n
 
@@ -113,16 +121,75 @@ theorem cached_never_fails {v : Spec.Value .bits32} {n : Nat} {tr : Array (Spec.
         repr, args, lazy, hit, Spec.need, Spec.bindParams, Spec.ensure, bind, Except.bind, pure, Except.pure]
   exact SourceFailure.return_atTime returned
 
-/-- What a run of `src` needs in order to be followed within the headroom bound. -/
-structure Followed (mod : Spec.Module) (entry : Name) (tables : ClosureTables) (input : SourceInput)
-    (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle) : Prop where
+/-- What a run of `src` needs in order to be followed. With `guard` the host is frugal. -/
+structure Followed (mod : Spec.Module) (tables : ClosureTables) (src : Spec.ExternalOracle .bits32)
+    (tgt : TargetOracle) (guard : Prop) : Prop where
   admissible : Spec.ExternalOracle.Admissible mod src
   related : OracleRel mod (MemRel true tables) src tgt
-  frugal : Frugal mod (MemRel true tables) src tgt
-  small : SmallRun mod src entry input
+  frugal : guard → Frugal mod (MemRel true tables) src tgt
+
+/-- If the machine before tail call elimination ends with exhausted memory, so does the hosted instance. -/
+private theorem exhausted_after_tail {f : Wasm.Function} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {slots : List Name} {HeapRel : HeapRelation} {abi : HostedAbi}
+    {m n : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result} {mid : AdaptedModule}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (order : Reordered art m n r)
+    (adapted : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
+    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts)
+    (selected : mid.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f)
+    (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
+    (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) art input init)
+    (count : init.args.size = (show HostedAbi from art.abi).params.length)
+    {time : Nat} {t : Array ConcreteExternalEvent} {w : Nat} {e : ExhaustionWitness}
+    (stop : GenericTargetMachine.atTime (returnMachine (readInstance art.artifact init) (hostedServices.trap tgt)
+        mid.wasmModule hosts.env)
+      (entryFrame (initializeInstance art.artifact init (hostedServices.externals tgt)) f init) time =
+        .inl (.exhausted t w e))
+    {raw : RawTargetBehavior}
+    (runs : instanceRunsIn (.lists CallGuard.strict) hostedServices tgt art.artifact art.exportSymbol init raw) :
+    ∃ t w e, raw = .exhausted t w e := by
+  have post : AdaptedLayout r.module Fir.Wasm.Symbol.spelling art.artifact.adapted := by
+    rw [← order.output]
+    exact layout_of_adapt art.artifact.adaptedFromSource
+  have rowsLayout := layout_of_adapt adapted
+  have align := adapt_eliminateDirectSelfCalls_of_layout order.elim rowsLayout post
+  have index := (List.getElem?_eq_some_iff.mp selected).1
+  rw [align.funcsLengthSrc] at index
+  have fn := Array.getElem?_eq_getElem index
+  obtain ⟨_, _, old, new, _⟩ := align.funcAligned _ _ fn
+  cases Option.some.inj (old.symm.trans selected)
+  have sound : HostAritySound mid.wasmModule hosts.env :=
+    resolvedHosts_aritySound_of_imports (Tables.of_adapt adapted).imports resolvedN
+  have length : (init.args.toList.map fun c => physicalOfLane c.toLaneValue).length =
+      n.functions[art.exportSymbol.sourceIndex].params.size := by
+    simp only [List.length_map, Array.length_toList]
+    exact order.arity count _ fn
+  have ready := instance_start_clear art accepted legal start (hostedServices.externals tgt)
+  unfold instanceRunsIn at runs
+  dsimp only at runs
+  rw [ready] at runs
+  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rawAtIn, resolved, new] at runs
+  obtain ⟨out, run, rfl⟩ := runs
+  obtain ⟨_, _, both⟩ := tailCall_traceRuns_match_of_layout order.elim rowsLayout post fn old new hosts.env sound
+    hostedAtomic (hostedRestartAtomic _) (fun s => s.host.runtime.trace) (fun s => s.host.runtime.world)
+    (readReturn (readInstance art.artifact init))
+    (classifyHeapTrap (viewEvents id) (hostedServices.trap tgt))
+    (initializeInstance art.artifact init (hostedServices.externals tgt)) _ length
+  rcases both out _ run (.finite stop) with rfl | ⟨i, j, s, rfl, bad⟩
+  · exact ⟨_, _, _, rfl⟩
+  · rcases classifyHeapTrap_cases (viewEvents id) (hostedServices.trap tgt) s with same | ⟨_, same⟩
+    · rw [same j] at bad
+      simp only [hostedServices] at bad
+      split at bad <;> cases bad
+    · rw [same i]
+      exact ⟨_, _, _, rfl⟩
 
 set_option maxHeartbeats 1600000 in
-/-- **One target run follows every source host.** `machine` and `initial` do not depend on `src`. -/
+/-- **One target run follows every source host.** Either no source run fails, or there is a machine that does
+not depend on `src`. It ends as the failed source run, or it is exhausted and then the hosted instance is
+exhausted. -/
 theorem hosted_fails
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -130,15 +197,24 @@ theorem hosted_fails
     (legal : LegalInput mod entry (instanceSlots art.artifact) inputSrc
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) art input init)
-    (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
-      init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) (tgt : TargetOracle) :
+    (tgt : TargetOracle) (guard : Prop) :
+    (∀ src {n tr world why}, Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+        (Spec.start mod entry input.args input.rt) n ≠ .inl (.definedFail tr world why)) ∨
     ∃ (machine : Nat → StructuredWasmState FirTalos.Concrete.Host →
         Sum HostedOutcome (StructuredWasmState FirTalos.Concrete.Host)) (initial : _),
-      ∀ src, Followed mod entry (ClosureTables.ofModule art.artifact.symbolic) input src tgt →
-      ∀ {n tr world why}, Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
-          (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why) →
-        ∃ time trace, GenericTargetMachine.atTime machine initial time =
-          .inl (.definedFail trace world why) := by
+      (∀ src, Followed mod (ClosureTables.ofModule art.artifact.symbolic) src tgt guard →
+        ∀ {n tr world why}, Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+            (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why) →
+          ∃ time, (∃ trace, GenericTargetMachine.atTime machine initial time =
+              .inl (.definedFail trace world why)) ∨
+            (∃ trace final witness, GenericTargetMachine.atTime machine initial time =
+              .inl (.exhausted trace final witness)) ∧
+              (guard → WithinHeadroom input init → SmallRun mod src entry input → False)) ∧
+      ∀ {time trace final witness}, GenericTargetMachine.atTime machine initial time =
+          .inl (.exhausted trace final witness) →
+        ∀ {raw}, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt art.artifact art.exportSymbol
+          init raw → ∃ t w e, raw = .exhausted t w e := by
+  have count := legal_arity art legal start
   obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted art
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
@@ -147,7 +223,7 @@ theorem hosted_fails
   obtain ⟨mid, adapted⟩ := adapt_routed_of_compiled art (accepted_start accepted).1 m n
     order.lowered order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
-  obtain ⟨_, tables, _⟩ := routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
+  obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ := routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
     (hostedServices.externals tgt)
   have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
@@ -162,7 +238,6 @@ theorem hosted_fails
       am input.rt init.state input.base init.hostAddrs := by
     rw [tables]
     exact rel
-  obtain ⟨extra, budget, room⟩ := reserve_of_base (init := init) (input := input) bound
   rw [← tables]
   let machine := returnMachine (readInstance before init) (hostedServices.trap tgt) mid.wasmModule hosts.env
   let frame := GeneralFrameV2 mod before (cachedDeclarationNames mod.program) none
@@ -171,31 +246,35 @@ theorem hosted_fails
       CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
     obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
       regular_row art order adapted accepted uncached found code
-    refine ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init,
-      fun src run {_ _ _ _} failed => ?_⟩
+    refine .inr ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init,
+      fun src run {_ _ _ _} failed => ?_, fun stop => ?_⟩
+    rotate_left
+    · unfold machine at stop
+      rw [cacheEq, storeEq] at stop
+      exact exhausted_after_tail art accepted order adapted resolved resolvedN selected legal startAll count stop
     have first : Nonempty (SimStateRel mod entry before
         (ClosureTables.ofModule before.symbolic) hosts hostedServices src tgt
-        (cachedDeclarationNames mod.program) none frame True input init am
+        (cachedDeclarationNames mod.program) none frame guard input init am
         (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
         (.lists CallGuard.strict)) := by
       by_cases hVoid : t = .void
       · subst t
         exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
           (art := before) (hosts := hosts) (services := hostedServices)
-          (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+          (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := guard)
           accepted found regular code repr mem lowered translated rfl
           legal.trace legal.args legal.owned world relN args cache imageN
       · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
           (art := before) (hosts := hosts) (services := hostedServices)
-          (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
+          (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := guard)
           accepted found regular code repr hVoid mem lowered translated rfl
           legal.trace legal.args legal.owned world relN args cache imageN
     obtain ⟨st⟩ := first
-    let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
+    let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := guard)
       (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
       art order order.lowered order.valid layout adapted accepted run.admissible resolvedN
-      legal.args legal.owned run.related (fun _ => run.frugal)
-    refine failure_reaches_target (art := before) (hosts := hosts) ?_ budget room run.small failed st
+      legal.args legal.owned run.related run.frugal
+    refine failure_reaches_target (art := before) (hosts := hosts) ?_ failed st
     intro state
     obtain ⟨outcome⟩ := general_step before accepted run.admissible resolvedN
       legal.args legal.owned steps state
@@ -217,9 +296,8 @@ theorem hosted_fails
         have := ins.length
         rw [nullary] at this
         exact Array.eq_empty_of_size_eq_zero (by simpa using this.symm)
-      exact ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) default init,
-        fun src _ {_ _ _ _} failed => (cached_never_fails (accepted_start accepted).2 lazy found nullary repr
-          noArgs looked failed).elim⟩
+      exact .inl fun src {_ _ _ _} failed => (cached_never_fails (accepted_start accepted).2 lazy found nullary
+        repr noArgs looked failed).elim
     | none =>
       have kept := slotted_implies_nonvoid art accepted found repr slotted
       obtain ⟨reached⟩ := protocol_coldMiss_reached (reuse := .lists CallGuard.strict)
@@ -228,17 +306,22 @@ theorem hosted_fails
       obtain ⟨s, routedEntry, ⟨routedEval⟩⟩ :=
         routed_entry_and_eval_of_reached art order request slotted code order.lowered order.valid
           layout adapted reached
-      refine ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt))
-        (s.entry mid.wasmModule.imports.length) init, fun src run {_ _ _ _} failed => ?_⟩
+      refine .inr ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt))
+        (s.entry mid.wasmModule.imports.length) init, fun src run {_ _ _ _} failed => ?_, fun stop => ?_⟩
+      rotate_left
+      · unfold machine at stop
+        rw [cacheEq, storeEq] at stop
+        exact exhausted_after_tail art accepted order adapted resolved resolvedN routedEntry.publicRow legal
+          startAll count stop
       let st := entry_simStateRel_of_closedLazy_miss (reuse := .lists CallGuard.strict) (hosts := hosts)
-        (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := True)
+        (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := guard)
         accepted run.admissible found nullary repr lazy code routedEntry routedEval
         legal.trace legal.args legal.owned world relN cache imageN looked
-      let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
+      let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := guard)
         (init := init) (am0 := am) (entryFn := s.entry mid.wasmModule.imports.length)
         art order order.lowered order.valid layout adapted accepted run.admissible resolvedN
-        legal.args legal.owned run.related (fun _ => run.frugal)
-      refine failure_reaches_target (art := before) (hosts := hosts) ?_ budget room run.small failed st
+        legal.args legal.owned run.related run.frugal
+      refine failure_reaches_target (art := before) (hosts := hosts) ?_ failed st
       intro state
       obtain ⟨outcome⟩ := general_step before accepted run.admissible resolvedN
         legal.args legal.owned steps state
@@ -253,18 +336,22 @@ theorem hosted_fails
     have miss := legal.entrySlot.resolve_right slotted
     obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
       regular_row art order adapted accepted uncached found code
-    refine ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init,
-      fun src run {_ _ _ _} failed => ?_⟩
+    refine .inr ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init,
+      fun src run {_ _ _ _} failed => ?_, fun stop => ?_⟩
+    rotate_left
+    · unfold machine at stop
+      rw [cacheEq, storeEq] at stop
+      exact exhausted_after_tail art accepted order adapted resolved resolvedN selected legal startAll count stop
     obtain ⟨st⟩ := mkInitialSimState_of_unslotted_lazy (reuse := .lists CallGuard.strict)
       (art := before) (hosts := hosts) (services := hostedServices)
-      (oracle := src) (tgt := tgt) (budgetGuard := True)
+      (oracle := src) (tgt := tgt) (budgetGuard := guard)
       accepted found lazy nullary code repr miss mem lowered translated rfl
       legal.trace legal.args legal.owned world relN args cache imageN
     exact failure_reaches_target (art := before) (hosts := hosts)
-      (unslotted_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
+      (unslotted_step (reuse := .lists CallGuard.strict) (budgetGuard := guard)
         (init := init) (am0 := am) (entryFn := f) art order order.lowered order.valid layout adapted
-        accepted run.admissible resolvedN legal.args legal.owned lazy miss run.related (fun _ => run.frugal))
-      budget room run.small failed st
+        accepted run.admissible resolvedN legal.args legal.owned lazy miss run.related run.frugal)
+      failed st
 
 /-! ## 3. The request behind a failure -/
 
@@ -279,8 +366,8 @@ theorem failure_has_request
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) art input init)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap)
-    (run : Followed mod entry (ClosureTables.ofModule art.artifact.symbolic) input src tgt)
-    {n : Nat} {tr : Array (Spec.Event .bits32)} {world : Nat} {why : DefinedFailure}
+    (run : Followed mod (ClosureTables.ofModule art.artifact.symbolic) src tgt True)
+    (small : SmallRun mod src entry input) {n : Nat} {tr : Array (Spec.Event .bits32)} {world : Nat} {why : DefinedFailure}
     (failed : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
       (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why)) :
     ∃ (q : Spec.Request .bits32) (h : Spec.Heap .bits32) (s : MemoryState) (am : AddrMap)
@@ -291,9 +378,9 @@ theorem failure_has_request
         ∃ r, src q h w = .panic r ∧ tgt q.name args s w = .panic r) := by
   by_contra none_
   have empty := (accepted_start accepted).2
-  have other : Followed mod entry (ClosureTables.ofModule art.artifact.symbolic) input
-      (SourceFailure.renamed src) tgt := by
-    refine ⟨SourceFailure.renamed_admissible run.admissible, ?_, ?_, SourceFailure.renamed_small empty run.small⟩
+  have other : Followed mod (ClosureTables.ofModule art.artifact.symbolic)
+      (SourceFailure.renamed src) tgt True := by
+    refine ⟨SourceFailure.renamed_admissible run.admissible, ?_, fun _ => ?_⟩
     · intro q h s am args w wf typed live mem vals
       have same := run.related q h s am args w wf typed live mem vals
       cases reply : src q h w with
@@ -305,15 +392,52 @@ theorem failure_has_request
         rw [reply] at same
         exact (none_ ⟨q, h, s, am, args, w, wf, typed, live, mem, vals, .inr ⟨r, reply, same⟩⟩).elim
     · intro q h s am args w wf typed live mem vals
-      have cost := run.frugal q h s am args w wf typed live mem vals
+      have cost := run.frugal trivial q h s am args w wf typed live mem vals
       exact ⟨fun v h' w' r ok => cost.1 v h' w' r (SourceFailure.renamed_ok.mp ok),
         fun v h' w' r x t z e ok => cost.2 v h' w' r x t z e (SourceFailure.renamed_ok.mp ok)⟩
-  obtain ⟨machine, initial, follow⟩ := hosted_fails art accepted request legal start bound tgt
+  rcases hosted_fails art accepted request legal start tgt True with never | ⟨machine, initial, follow, _⟩
+  · exact never src failed
   obtain ⟨why', ne, failed'⟩ := SourceFailure.renamed_atTime empty failed
-  obtain ⟨i, _, left⟩ := follow src run failed
-  obtain ⟨j, _, right⟩ := follow _ other failed'
+  have headroom : WithinHeadroom input init := reserve_of_base bound
+  obtain ⟨i, ⟨_, left⟩ | ⟨_, no⟩⟩ := follow src run failed
+  swap
+  · exact no trivial headroom small
+  obtain ⟨j, ⟨_, right⟩ | ⟨_, no⟩⟩ := follow _ other failed'
+  swap
+  · exact no trivial headroom (SourceFailure.renamed_small empty small)
   have same := (stopped left (Nat.le_max_left i j)).symm.trans (stopped right (Nat.le_max_right i j))
   cases same
   exact ne rfl
+
+/-- **If two source hosts fail for different reasons, the hosted instance is exhausted.** This needs no
+bound on the memory and no small run. -/
+theorem hosted_exhausts {other : Spec.ExternalOracle .bits32}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    (request : entry ∈ entries)
+    (legal : LegalInput mod entry (instanceSlots art.artifact) inputSrc
+      (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
+    (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) art input init)
+    (run : Followed mod (ClosureTables.ofModule art.artifact.symbolic) src tgt False)
+    (run' : Followed mod (ClosureTables.ofModule art.artifact.symbolic) other tgt False)
+    {n n' : Nat} {tr tr' : Array (Spec.Event .bits32)} {world world' : Nat} {why why' : DefinedFailure}
+    (failed : Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
+      (Spec.start mod entry input.args input.rt) n = .inl (.definedFail tr world why))
+    (failed' : Spec.atTime mod (Spec.stickyRcPolicy .bits32) other
+      (Spec.start mod entry input.args input.rt) n' = .inl (.definedFail tr' world' why'))
+    (ne : why' ≠ why) {raw : RawTargetBehavior}
+    (runs : instanceRunsIn (.lists CallGuard.strict) hostedServices tgt art.artifact art.exportSymbol init raw) :
+    ∃ t w e, raw = .exhausted t w e := by
+  rcases hosted_fails art accepted request legal start tgt False with never | ⟨machine, initial, follow, ended⟩
+  · exact (never src failed).elim
+  obtain ⟨i, ⟨_, left⟩ | ⟨⟨_, _, _, stop⟩, _⟩⟩ := follow src run failed
+  swap
+  · exact ended stop runs
+  obtain ⟨j, ⟨_, right⟩ | ⟨⟨_, _, _, stop⟩, _⟩⟩ := follow other run' failed'
+  swap
+  · exact ended stop runs
+  have same := (stopped left (Nat.le_max_left i j)).symm.trans (stopped right (Nat.le_max_right i j))
+  cases same
+  exact (ne rfl).elim
 
 end FirTalos.Linking.Headroom

@@ -12,7 +12,8 @@ import FirTalos.HostedValidate.Artifact
 * `JointPlaced`: one run of the linker places every operation of a program that the table covers.
 * `JointNoFailure`: the source run of a certificate ends in no defined failure.
 
-The first two are open. `jointNoFailure` in `JointFailure` proves the third.
+`jointNoFailure` in `JointFailure` proves the third. `jointRefines_of` in `JointRefinement` derives the first
+from the counterpart of `JointPlaced` for the run that observes. So only the run of the linker is open.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
@@ -94,7 +95,8 @@ end Guard
 
 variable (prims : Primitives) (host : Spec.Module → TargetOracle)
 
-/-- The first clause of `JointContract`, **not proved**: the binary refines the source run. -/
+/-- The first clause of `JointContract`: the binary refines the source run. `jointRefines_of` derives it from
+one run of the linker, which is **not proved**. -/
 def JointRefines (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
@@ -225,7 +227,7 @@ theorem jointContract_of_clauses {E : HelperEntry prims host} {K : ClosureEntry 
   rintro input init legal start ⟨base, prims', source, hosts, frugal, small⟩
   exact headroom artifact accepted priv covers imports unchanged legal start base hosts frugal small
 
-/-- **The joint contract from its three parts.** Only the last one is proved, by `jointNoFailure`. -/
+/-- **The joint contract from its three parts.** The last one is proved, by `jointNoFailure`. -/
 theorem jointContract_of {E : HelperEntry prims host} {K : ClosureEntry host}
     (first : JointRefines prims host E K) (placed : JointPlaced prims host E K)
     (noFailure : JointNoFailure prims host E) : JointContract prims host E K :=

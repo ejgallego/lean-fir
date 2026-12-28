@@ -8,7 +8,7 @@ import FirTalos.Binary.HostedFailure
 panic of the host in a related state. The primitives of the table answer there (`Served.total`), and the
 host answers as they do (`Served.related`).
 
-Two statements are left of the joint contract, `JointRefines` and `JointPlaced`.
+`JointRefinement` treats the clause on refinement.
 -/
 
 set_option autoImplicit false
@@ -79,7 +79,7 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
   unfold binaryHostRel at rel frugal
   rw [← tables] at rel frugal
   obtain ⟨q, heap, s, am, args, w, wf, typed, live, mem, vals, answer⟩ :=
-    failure_has_request h accepted request validH startH base ⟨hosts.admissible, rel, frugal, small⟩ failed
+    failure_has_request h accepted request validH startH base ⟨hosts.admissible, rel, fun _ => frugal⟩ small failed
   have quiet := E.served.answers covers ⟨accepted, priv⟩ w wf typed live mem vals
   rcases answer with ⟨r, _, bad⟩ | ⟨r, _, bad⟩
   · exact (quiet r).1 bad
