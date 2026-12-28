@@ -11800,7 +11800,8 @@ theorem probeNameCounterexample_fixed {Export Abi : Type}
       simp [Fir.Wasm.externalDeclarationRow, probeNameCounterexampleDecl, pure, Except.pure,
         Bind.bind, Except.bind, Functor.map, Except.map]
     · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, Instruction.applyCountCode, Instruction.applyCount] at hf
+      obtain rfl : f = probeNameCounterexampleDecl := by simpa [probeNameCounterexampleProgram] using hf
+      decide +kernel
     · intro op hop
       have hApp : Fir.Wasm.applyFunctions probeNameCounterexampleProgram
           (none.getD probeNameCounterexampleProgram.decls) #[fn] = #[] := by
@@ -12205,7 +12206,8 @@ theorem uprojCounterexample_fixed {Export Abi : Type}
       simp [Fir.Wasm.externalDeclarationRow, uprojCounterexampleDecl, pure, Except.pure,
         Bind.bind, Except.bind, Functor.map, Except.map]
     · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, op, Instruction.applyCountCode, Instruction.applyCount] at hf
+      obtain rfl : f = uprojCounterexampleDecl := by simpa [uprojCounterexampleProgram] using hf
+      decide +kernel
     · intro o ho
       have hOps1 : collectRuntimeOps #[fn] = #[op] := by
         simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction,
@@ -12434,7 +12436,8 @@ theorem usetCounterexample_fixed {Export Abi : Type}
       simp [Fir.Wasm.externalDeclarationRow, usetCounterexampleDecl, pure, Except.pure,
         Bind.bind, Except.bind, Functor.map, Except.map]
     · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, opC, opS, usetBoxCtorOp, Instruction.applyCountCode, Instruction.applyCount] at hf
+      obtain rfl : f = usetCounterexampleDecl := by simpa [usetCounterexampleProgram] using hf
+      decide +kernel
     · intro o ho
       have hOps2 : collectRuntimeOps #[fn] = #[opC, opS] := by
         have hNe : (opC == opS) = false := by decide
@@ -12740,7 +12743,7 @@ private theorem reservedLocalCounterexample_accepted :
       ImpureHygiene.codeScoped, ImpureHygiene.altsScoped, ImpureHygiene.letValueScoped,
       LCNF.ImpureType.uint32, LCNF.ImpureType.tobject]
   have hAcc : Accepted reservedLocalCounterexampleModule `main := by
-    refine ⟨?_, by decide +kernel⟩
+    refine ⟨?_, Unrefined.unrefined_of_program (by decide_cbv)⟩
     unfold Spec.checkTier1Ownership Spec.checkWith
     have hMod : Spec.checkModule .bits32 reservedLocalCounterexampleModule = true := by
       have hChk : (Spec.Check.declaration .bits32 .leanC reservedLocalCounterexampleProgram
@@ -13437,7 +13440,8 @@ theorem reservedLocalCounterexample_fixed {Export Abi : Type}
       simp [Fir.Wasm.externalDeclarationRow, reservedLocalCounterexampleDecl, pure, Except.pure,
         Bind.bind, Except.bind, Functor.map, Except.map]
     · intro f hf
-      simp [Fir.Wasm.applyFunctions, fn, Instruction.applyCountCode, Instruction.applyCount] at hf
+      obtain rfl : f = reservedLocalCounterexampleDecl := by simpa [reservedLocalCounterexampleProgram] using hf
+      decide +kernel
     · intro o ho
       have hOps1 : collectRuntimeOps #[fn] = #[.getTag] := by
         simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fn]
