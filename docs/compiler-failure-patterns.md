@@ -174,6 +174,12 @@ correctness for all programs or inputs. The 14 core exclusions make the
 coverage promise conservative. They do **not** remove obligations under
 `Correct`. The six libm refusals fall outside binary support.
 
+The [private Float.add replay](../bugs/FIR-BUG-wasm-none-private-float-add-refusal.md)
+demonstrates the consequence. The source scalar table refuses 1.0 + 2.0.
+The compiled bytes return 3.0 under Talos and V8. The replay implies a
+failure of `ArtifactRefines` even without a headroom premise. Keep source
+meaning alongside the lowering and signature when reviewing each family.
+
 Derive the inventory and the supported signatures from a common description
 that records which linker supplies each family. Preserve the explicit policy
 choice about which families are promised. Adding the 14 to `Supported`
