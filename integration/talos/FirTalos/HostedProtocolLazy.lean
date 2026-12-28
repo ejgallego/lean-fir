@@ -94,11 +94,11 @@ theorem reordered_of_compile_eq {program : ImpureProgram} {entries : Array Name}
 /-- The compiler refuses the names of apply functions and closure tables that do not resolve. Every compiled program
 therefore has what a run needs for its closures. -/
 theorem closuresReady_of_compile {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) : ClosuresReady mod entry := by
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) : ClosuresReady mod := by
   have known := closuresResolve_of_compile art.compiled
   obtain ⟨_, _, _, order⟩ := reordered_of_compile art
   obtain ⟨_, _, _, _, noApply, _⟩ := lowerWithClosureTargetFilter_ok_iff.mp order.lowered
-  refine .inr ⟨noApply, fun m lowered => ?_⟩
+  refine ⟨noApply, fun m lowered => ?_⟩
   obtain ⟨n, r, order⟩ := reordered_of_compile_eq art lowered
   have routed := (route_image order.valid order.routed).1.data
   have tails := (eliminateDirectSelfCalls_module_eq order.elim).2.2

@@ -109,29 +109,10 @@ theorem general_step_closures {targets : Array Spec.Decl}
 
 /-! ## Premises of the whole runs -/
 
-/-- What a run needs for its closures: the ownership check allows none, or the allocator finds the functions of all
-partial applications and no declaration has the name of an apply function. -/
-def ClosuresReady (mod : Spec.Module) (entry : Name) : Prop :=
-  Spec.checkTier1Ownership .bits32 mod entry = .ok () ∨
-    (∀ d ∈ mod.program.decls, applyArity? d.name = none) ∧
-      ∀ m, lower mod.program = .ok m → ClosuresResolve m
-
-/-- A program that passes the check without closures never makes or applies one. -/
-theorem closureSteps_of_tier1 (checked : Spec.checkTier1Ownership .bits32 mod entry = .ok ())
-    (entryArgs : Spec.EntryArgs mod entry input.args input.base)
-    (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
-    (admissible : Spec.ExternalOracle.Admissible mod oracle) :
-    ClosureSteps mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
-      init am0 initial reuse := by
-  intro st d tail hBody closure
-  obtain ⟨_, _, _, preserved, _⟩ :=
-    Spec.tier1_preservation checked entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
-  have at_ := st.sourceAt
-  rw [hBody] at at_
-  have producer : Spec.RC.KeptProducer mod st.sc d := preserved.represented st.n _ at_
-  cases hVal : d.value with
-  | pap | fvar => simp [Spec.RC.KeptProducer, Spec.RC.NonCall, hVal] at producer
-  | _ => rw [hVal] at closure; cases closure
+/-- What a run needs for its closures: the allocator finds the functions of all partial applications, and no
+declaration has the name of an apply function. `closuresReady_of_compile` proves it for every compiled program. -/
+def ClosuresReady (mod : Spec.Module) : Prop :=
+  (∀ d ∈ mod.program.decls, applyArity? d.name = none) ∧ ∀ m, lower mod.program = .ok m → ClosuresResolve m
 
 section
 variable (accepted : Accepted mod entry)
@@ -157,17 +138,15 @@ theorem ApplyFacts.module [Serves mod.program reuse] (facts : ApplyFacts mod art
 include entryArgs owned admissible
 
 /-- **The closure steps of a run.** -/
-theorem closureSteps_of_ready [Serves mod.program reuse] (ready : ClosuresReady mod entry)
+theorem closureSteps_of_ready [Serves mod.program reuse] (ready : ClosuresReady mod)
     (facts : (∀ d ∈ mod.program.decls, applyArity? d.name = none) →
       (∀ m, lower mod.program = .ok m → ClosuresResolve m) →
       ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls)) :
     ClosureSteps mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse := by
-  rcases ready with checked | ⟨noApply, known⟩
-  · exact closureSteps_of_tier1 checked entryArgs owned admissible
-  · obtain ⟨_, _, _, preserved, _⟩ :=
-      Spec.wide_preservation accepted.1 entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
-    exact general_step_closures ((facts noApply known).module accepted resolved tablesEq framed mono) rfl preserved
+  obtain ⟨_, _, _, preserved, _⟩ :=
+    Spec.wide_preservation accepted.1 entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
+  exact general_step_closures ((facts ready.1 ready.2).module accepted resolved tablesEq framed mono) rfl preserved
 
 /-- **Returning into the frames of a closure call.** -/
 theorem apply_frame_return [Serves mod.program reuse]

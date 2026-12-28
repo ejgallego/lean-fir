@@ -587,7 +587,7 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok art.artifact.symbolic)
-    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
