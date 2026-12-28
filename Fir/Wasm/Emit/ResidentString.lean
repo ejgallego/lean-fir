@@ -1542,7 +1542,10 @@ def getUTF8ByteFunction : Function := {
       .localGet lowLocal,
       .localGet sourceLengthLocal,
       .i32LtU] ++
-    dynamicByteLoad sourceParam lowLocal ++
+    dynamicByteLoad sourceParam lowLocal ++ [
+    .localSet rawLocal] ++
+    ResidentRelease.checkedDecrementLocal positionParam ++ [
+    .localGet rawLocal] ++
     retypeRaw .uint8 decisionResultLocal }
 
 def rawIsValidFunction : Function := {
@@ -2572,12 +2575,12 @@ def exampleModule : Module := {
 def residentExampleModule : Except String Module := do
   let module ← ResidentAllocator.install exampleModule
     |>.mapError fun error => s!"allocator: {repr error}"
+  let module ← ResidentRelease.internalizeReleases module
+    |>.mapError fun error => s!"releases: {repr error}"
   let module ← ResidentNumeric.internalize module
     |>.mapError fun error => s!"numeric: {repr error}"
   let module ← ResidentBigNumeric.internalize module
     |>.mapError fun error => s!"big numeric: {repr error}"
-  let module ← ResidentRelease.internalizeReleases module
-    |>.mapError fun error => s!"releases: {repr error}"
   let module ← internalizeAvailable module
     |>.mapError fun error => s!"string: {repr error}"
   ResidentLiteral.internalizeStrings module

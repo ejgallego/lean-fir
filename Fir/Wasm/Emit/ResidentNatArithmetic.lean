@@ -375,8 +375,7 @@ def intMulFunction : Function := {
     releaseLocal leftNaturalLocal ++ releaseLocal rightNaturalLocal ++ [
     .localGet productLocal,
     .call (.declaration (ResidentBigNumeric.externalName `Int.ofNat)),
-    .localSet integerLocal] ++
-    releaseLocal productLocal ++ [
+    .localSet integerLocal,
     .localGet resultSignLocal,
     .ifElse
       ([.localGet integerLocal,
@@ -1744,7 +1743,8 @@ private def modLiteralCallers : Array Function := #[
     #[true, false, false, true]
 
 def residentExampleModule : Except String Module := do
-  let module ← ResidentBigNumeric.residentExampleModule
+  let module ← ResidentAllocator.install ResidentNumeric.exampleModule
+    |>.mapError fun error => s!"allocator: {repr error}"
   let module := { module with
     imports := module.imports ++ externalDeclarations.map exampleImport ++
       #[exampleImport ResidentNatShift.declaration, log2ExampleImport]
@@ -1760,6 +1760,11 @@ def residentExampleModule : Except String Module := do
     |>.mapError fun error => s!"increments: {repr error}"
   let module ← ResidentRelease.internalizeReleases module
     |>.mapError fun error => s!"releases: {repr error}"
+  let module ← ResidentNumeric.internalize module
+    |>.mapError fun error => s!"numeric: {repr error}"
+  let module := ResidentBigNumeric.withExampleCallers module
+  let module ← ResidentBigNumeric.internalize module
+    |>.mapError fun error => s!"big numeric: {repr error}"
   let module := { module with
     exports := (#[ResidentRelease.decrementOnceName,
       ResidentReferenceCount.incrementOnceName]).foldl Fir.Wasm.addUnique module.exports }

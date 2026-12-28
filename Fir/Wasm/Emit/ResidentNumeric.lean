@@ -1,4 +1,5 @@
 import Fir.Wasm.Emit.ResidentAllocator
+import Fir.Wasm.Emit.ResidentRelease
 
 namespace Fir.Wasm.Emit.ResidentNumeric
 
@@ -22,6 +23,7 @@ The helper is intentionally independent from its W6 refinement theorem.
 inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingAllocator
+  | missingOwnershipHelper (name : Name)
   | reservedDeclaration (name : Name)
   | missingExternal (name : Name)
   | incompatibleExternal (name : Name)
@@ -805,7 +807,10 @@ def intOfNatFunction : Function := {
     .i32Const .uint32 0,
     .localGet lowLocal,
     .localGet highLocal,
-    .call (.declaration makeIntegerName)] ++
+    .call (.declaration makeIntegerName),
+    .localSet rawLocal] ++
+    ResidentRelease.checkedDecrementLocal valueParam ++ [
+    .localGet rawLocal] ++
     retypeRawResult .tobject }
 
 def intNatAbsFunction : Function := {
@@ -951,7 +956,11 @@ def intNegSuccFunction : Function := {
     .i32Const .tobject 1,
     .localGet integerLocal,
     .i32Const .uint32 1,
-    .call (.declaration integerCombineName)] ++
+    .call (.declaration integerCombineName),
+    .localSet rawLocal] ++
+    ResidentRelease.checkedDecrementLocal integerLocal ++
+    ResidentRelease.checkedDecrementLocal valueParam ++ [
+    .localGet rawLocal] ++
     retypeRawResult .tobject }
 
 inductive DecisionKind where
@@ -1148,6 +1157,8 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
     | .error error => throw (.invalidInput error)
   unless module.functions.any (·.name == ResidentAllocator.allocateName) do
     throw .missingAllocator
+  unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
+    throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
   unless module.memory == some ResidentRuntime.residentMemory do
     throw .incompatibleMemory
   for name in helperNames do
@@ -1200,6 +1211,8 @@ def internalizeAvailable (module : Module) (validate : Bool := true) :
     | .error error => throw (.invalidInput error)
   unless module.functions.any (·.name == ResidentAllocator.allocateName) do
     throw .missingAllocator
+  unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
+    throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
   unless module.memory == some ResidentRuntime.residentMemory do
     throw .incompatibleMemory
   for name in helperNames do
@@ -1276,6 +1289,8 @@ def exampleModule : Module := {
 def residentExampleModule : Except String Module := do
   let module ← ResidentAllocator.install exampleModule
     |>.mapError fun error => s!"allocator: {repr error}"
+  let module ← ResidentRelease.internalizeReleases module
+    |>.mapError fun error => s!"releases: {repr error}"
   internalize module
     |>.mapError fun error => s!"numeric: {repr error}"
 

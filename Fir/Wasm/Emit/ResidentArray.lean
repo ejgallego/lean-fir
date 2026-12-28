@@ -2181,25 +2181,27 @@ private def exampleExternalImport (declaration : Name) : Import := {
 
 /-- Common closed generation-only probe input for the resident Array surface. -/
 private def residentExampleInput : Except String Module := do
-  let numeric ← ResidentNumeric.residentExampleModule
-  let numeric : Module := {
-    numeric with
-    imports := numeric.imports.push <|
-      Fir.Wasm.runtimeImport numeric.imports.size exampleReleaseOperation
-    functions := numeric.functions.push exampleReleaseFunction
-    exports := Fir.Wasm.addUnique numeric.exports exampleReleaseName
-    runtimeOperations := numeric.runtimeOperations.push exampleReleaseOperation }
-  let references ← ResidentReferenceCount.internalizeIncrements numeric
+  let allocated ← ResidentAllocator.install ResidentNumeric.exampleModule
+    |>.mapError fun error => s!"array allocator: {repr error}"
+  let withRelease : Module := {
+    allocated with
+    imports := #[Fir.Wasm.runtimeImport 0 exampleReleaseOperation] ++ allocated.imports
+    functions := allocated.functions.push exampleReleaseFunction
+    exports := Fir.Wasm.addUnique allocated.exports exampleReleaseName
+    runtimeOperations := allocated.runtimeOperations.push exampleReleaseOperation }
+  let references ← ResidentReferenceCount.internalizeIncrements withRelease
     |>.mapError fun error => s!"array reference counts: {repr error}"
   let releases ← ResidentRelease.internalizeReleases references
     |>.mapError fun error => s!"array releases: {repr error}"
+  let numeric ← ResidentNumeric.internalize releases
+    |>.mapError fun error => s!"array numeric: {repr error}"
   let module : Module := {
-    releases with
-    imports := releases.imports ++ exampleDeclarations.map exampleExternalImport
-    functions := releases.functions.push setCallerFunction
+    numeric with
+    imports := numeric.imports ++ exampleDeclarations.map exampleExternalImport
+    functions := numeric.functions.push setCallerFunction
       |>.push setBangCallerFunction
     exports := Fir.Wasm.addUnique
-      (Fir.Wasm.addUnique releases.exports setCallerName) setBangCallerName }
+      (Fir.Wasm.addUnique numeric.exports setCallerName) setBangCallerName }
   pure module
 
 /-- Closed checked/public probe for the resident Array surface. -/

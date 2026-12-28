@@ -1513,8 +1513,6 @@ private def residentExampleInput : Except String Module := do
     runtimeOperations := numeric.runtimeOperations.push unboxOperation }
   let scalar ← ResidentScalarBox.internalizeAvailable scalarInput
     |>.mapError fun error => s!"byte-array scalar prerequisite: {repr error}"
-  let scalar ← ResidentRelease.internalizeReleases scalar
-    |>.mapError fun error => s!"byte-array releases: {repr error}"
   return {
     scalar with
     imports := scalar.imports ++ externalDeclarations.map externalImport }

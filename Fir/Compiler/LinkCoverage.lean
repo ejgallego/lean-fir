@@ -7614,7 +7614,8 @@ private theorem numeric_and_bigNumeric_facts :
     simp only [(callsInList_eq_all_collectDeclCalls residentInstalledHelperNamesLit).2]
     have hNegSuccCalls : collectDeclCalls ResidentNumeric.intNegSuccFunction.body =
         [ResidentNumeric.externalName `Nat.add, ResidentNumeric.externalName `Int.ofNat,
-         ResidentNumeric.integerCombineName] := rfl
+         ResidentNumeric.integerCombineName, ResidentRelease.decrementOnceName,
+         ResidentRelease.decrementOnceName] := rfl
     have hNegSuccOk : (collectDeclCalls ResidentNumeric.intNegSuccFunction.body).all
         (residentInstalledHelperNamesLit.contains ·) = true := by
       rw [hNegSuccCalls, rn5, rn1]; decide +kernel
@@ -9856,6 +9857,8 @@ private theorem plan2_and_tail_unhandled_ops
     unfold rlApplyStep rlTransform; dsimp only; unfold ResidentNumeric.internalizeAvailable
     have hAllocIn : m2_0.functions.any (·.name == ResidentAllocator.allocateName) = true :=
       hSkel2Has ResidentAllocator.allocateName (by decide +kernel)
+    have hDecIn : m2_0.functions.any (·.name == ResidentRelease.decrementOnceName) = true :=
+      hSkel2Has ResidentRelease.decrementOnceName (by decide +kernel)
     have hPres : ResidentNumeric.externalDeclarations.filter
         (fun d => m2_0.imports.any (·.declaration? == some d)) = #[] := by
       rw [Array.filter_eq_empty_iff]; intro d _
@@ -9873,7 +9876,7 @@ private theorem plan2_and_tail_unhandled_ops
       cases f; simp [hB]
     have hMatchTrue : ∀ (o : Option Name), (match o with | some _ => true | none => true) = true :=
       fun o => by cases o <;> rfl
-    simp only [Bool.false_eq_true, ↓reduceIte, hAllocIn, m2_0, hMem1, beq_self_eq_true,
+    simp only [Bool.false_eq_true, ↓reduceIte, hAllocIn, hDecIn, m2_0, hMem1, beq_self_eq_true,
       Bind.bind, Except.bind, pure, Except.pure, Except.mapError]
     rw [forIn_array_except_ok (h := fun nm hnm => by
       have hIn : nm ∈ (ResidentNumeric.helperNames ++ ResidentBigNumeric.helperNames).toList := by
@@ -10016,6 +10019,8 @@ private theorem plan2_and_tail_unhandled_ops
       simp [m2_num, hSkel2Has ResidentAllocator.allocateName (by decide +kernel)]
     have hOomIn : m2_num.functions.any (·.name == ResidentAllocator.oomTrapName) = true := by
       simp [m2_num, hSkel2Has ResidentAllocator.oomTrapName (by decide +kernel)]
+    have hDecIn : m2_num.functions.any (·.name == ResidentRelease.decrementOnceName) = true := by
+      simp [m2_num, hSkel2Has ResidentRelease.decrementOnceName (by decide +kernel)]
     have hNumPres : ∀ nm ∈ ResidentNumeric.helperNames, m2_num.functions.any (·.name == nm) = true := by
       intro nm hnm
       have hIn : nm ∈ (numFns.map (·.name)).toList := by
@@ -10185,7 +10190,7 @@ private theorem plan2_and_tail_unhandled_ops
           obtain ⟨op, _, rfl⟩ := List.mem_map.mp (Array.toList_map ▸ hTIn)
           simp [rbnRewriteInstr, Instruction.mapCalls]
         rw [hB]
-    simp only [Bool.false_eq_true, ↓reduceIte, hAllocIn, hOomIn, Bool.and_self,
+    simp only [Bool.false_eq_true, ↓reduceIte, hAllocIn, hOomIn, hDecIn, Bool.and_self,
       show m2_num.memory = some ResidentRuntime.residentMemory from hMem1,
       beq_self_eq_true, Bind.bind, Except.bind, pure, Except.pure, Except.mapError]
     rw [forIn_array_except_ok (h := fun nm hnm => by rw [hNumPres nm hnm]; rfl)]

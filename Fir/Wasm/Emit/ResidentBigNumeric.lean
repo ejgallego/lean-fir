@@ -1,5 +1,6 @@
 import Fir.Wasm.Emit.ResidentCallSite
 import Fir.Wasm.Emit.ResidentNumeric
+import Fir.Wasm.Emit.ResidentRelease
 
 namespace Fir.Wasm.Emit.ResidentBigNumeric
 
@@ -26,6 +27,7 @@ inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingAllocator
   | missingNumericHelper (name : Name)
+  | missingOwnershipHelper (name : Name)
   | reservedDeclaration (name : Name)
   | incompatibleMemory
   | invalidOutput (error : SymbolicError)
@@ -1233,11 +1235,15 @@ def intOfNatFunction : Function := {
         .i32Const .uint32 0,
         .localGet lowLocal,
         .localGet highLocal,
-        .call (.declaration ResidentNumeric.makeIntegerName)] ++
+        .call (.declaration ResidentNumeric.makeIntegerName),
+        .localSet rawLocal] ++
+        ResidentRelease.checkedDecrementLocal valueParam ++ [
+        .localGet rawLocal] ++
         retypeRawResult .tobject objectResultLocal)
       (allocateIntegerConst 0 countLocal ++ [
         .localSet rawLocal] ++
-        copyInto valueParam flavorParam rawLocal countLocal ++ [
+        copyInto valueParam flavorParam rawLocal countLocal ++
+        ResidentRelease.checkedDecrementLocal valueParam ++ [
         .localGet rawLocal] ++
         retypeRawResult .tobject objectResultLocal)] }
 
@@ -1897,7 +1903,8 @@ def intNegSuccFunction : Function := {
         .ifElse
           (storeConstantLimbPart rawLocal countLocal scaledLocal 1 0 ++
             storeConstantLimbPart rawLocal countLocal scaledLocal 0 4)
-          [],
+          []] ++
+        ResidentRelease.checkedDecrementLocal valueParam ++ [
         .localGet rawLocal] ++
         retypeKnownObjectResult)] }
 
@@ -2174,6 +2181,8 @@ def internalize (module : Module) (validate : Bool := true) : Except LinkError M
   for name in ResidentNumeric.helperNames do
     unless module.functions.any (·.name == name) do
       throw (.missingNumericHelper name)
+  unless module.functions.any (·.name == ResidentRelease.decrementOnceName) do
+    throw (.missingOwnershipHelper ResidentRelease.decrementOnceName)
   for name in helperNames do
     if module.imports.any (·.declaration? == some name) ||
         module.functions.any (·.name == name) ||
@@ -2231,16 +2240,18 @@ private def natDecLeCallerFunction : Function :=
   binaryCallerFunction natDecLeCallerName
     (ResidentNumeric.externalName `Nat.decLe) .uint8
 
+def withExampleCallers (module : Module) : Module := {
+  module with
+  functions := module.functions ++ #[natAddCallerFunction,
+    natSubCallerFunction, natDecEqCallerFunction, natDecLtCallerFunction,
+    natDecLeCallerFunction]
+  exports := (#[natAddCallerName, natSubCallerName,
+    natDecEqCallerName, natDecLtCallerName,
+    natDecLeCallerName]).foldl Fir.Wasm.addUnique module.exports }
+
 def residentExampleModule : Except String Module := do
   let numeric ← ResidentNumeric.residentExampleModule
-  let module := { numeric with
-    functions := numeric.functions ++ #[natAddCallerFunction,
-      natSubCallerFunction, natDecEqCallerFunction, natDecLtCallerFunction,
-      natDecLeCallerFunction]
-    exports := (#[natAddCallerName, natSubCallerName,
-      natDecEqCallerName, natDecLtCallerName,
-      natDecLeCallerName]).foldl Fir.Wasm.addUnique numeric.exports }
-  internalize module
+  internalize (withExampleCallers numeric)
     |>.mapError fun error => s!"big numeric: {repr error}"
 
 def manifest : Json :=
