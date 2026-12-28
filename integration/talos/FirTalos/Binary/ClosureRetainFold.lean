@@ -79,7 +79,7 @@ theorem closureRetain_fold {init : MemoryState} {hdr : Header} {bits : UInt32}
       k.isObjectField = true ∧
         ∃ w, init.memory.readClosureCapture
           (closureCaptureAddress (Word32.ofUInt32 bits).value (j + i)) k = .ok (.word32 w) ∧
-          SpecObjectRel am w v)
+          CaptureRel am k w v)
     (transfer : xs.foldlM Spec.retains h = .ok h')
     (closed : n.imports = [])
     (inc : (∃ k ∈ kinds, k.isObjectField = true) → ClosureIncrementInstalled sm n φ) :
@@ -102,23 +102,28 @@ theorem closureRetain_fold {init : MemoryState} {hdr : Header} {bits : UInt32}
     cases xs with
     | nil => simp at len
     | cons v vs =>
-      obtain ⟨owned, w, read, obj⟩ := each 0 k v rfl rfl
+      obtain ⟨owned, w, read, capture⟩ := each 0 k v rfl rfl
+      obtain ⟨x, obj, stands⟩ := capture.stands
       rw [Nat.add_zero] at read
       rw [List.foldlM_cons] at transfer
       cases step : Spec.retains h v with
       | error => simp [step, bind, Except.bind] at transfer
       | ok middle =>
         simp only [step, bind, Except.bind] at transfer
+        have stored : Spec.retains h x = .ok middle := by
+          rcases stands with rfl | ⟨rfl, plain⟩
+          · exact step
+          · exact retains_idle _ _ _ plain step
         obtain ⟨u, retained, _, image, free, untouched, same⟩ :=
           retain_one_with (closureRetain_stable (tables := tables) (s₀ := init)
-            (hdr := hdr) mapped) ⟨live.2, stable, released⟩ live.1 obj step
+            (hdr := hdr) mapped) ⟨live.2, stable, released⟩ live.1 obj stored
         have parent := closureRetain_live (away v (by simp)) alive step
         have slot : headerBytes + captureSlotBytes * (j + 1) ≤ hdr.allocationBytes.toNat :=
           le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left _ (by simp)) _) inside
         obtain ⟨bound, load⟩ :=
           closureRetain_load (writing.store rel) live mapped alive stable slot owned read
         obtain ⟨name, idx, mem, rewrite, index, imageRel, zero, run⟩ :=
-          closureRetain_one writing rel live obj step retained closed (inc ⟨k, by simp, owned⟩)
+          closureRetain_one writing rel live obj stored retained closed (inc ⟨k, by simp, owned⟩)
         obtain ⟨words, t, out, get, rest, related, post, existsParent, untouched', same', plan⟩ :=
           ih (xs := vs) (j := j + 1) (h := middle) imageRel ⟨image, free⟩ parent
             untouched same (by simpa using len)
