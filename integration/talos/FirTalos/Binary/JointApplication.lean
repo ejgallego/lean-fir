@@ -152,7 +152,7 @@ private theorem start_related
         (hosted.adapted.wasmModule.initialStore : Store Host).globals.globals.length
         (art.linked.cacheGlobalKinds.size + art.linked.globals.size) initial
         (binaryInitialStore n (binarySlots art) init) ∧
-      AppState K art.linked T g (some cells) initial (binaryInitialStore n (binarySlots art) init) := by
+      JointAppState K art.linked T g (some cells) initial (binaryInitialStore n (binarySlots art) init) := by
   intro n T initial
   obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked same bare before
   have places := compiled_hostedPlaces (hosted := hosted) compiled linked before same
@@ -164,7 +164,7 @@ private theorem start_related
   have length := warm_globals_length same bare
   refine ⟨g, cells, startG, known, ⟨rel, initializeInstance_globals_length ready,
     compiled_start_globals_length compiled d related _⟩, ?_⟩
-  exact AppState.start (T := T) fit d (startG.frontierSetter compiled d) startG.data related places
+  exact JointAppState.start (T := T) fit d (startG.frontierSetter compiled d) startG.data related places
     (initializeInstance_remaining ..) ((initializeInstance_globals_length ready).trans length)
     (by rw [List.length_map, ← length]; exact hosted_slots_range hosted)
 

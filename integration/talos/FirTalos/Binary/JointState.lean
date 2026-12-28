@@ -4,14 +4,14 @@ import FirTalos.Binary.JointContract
 # The application in progress beside the store relation
 
 The closure operations share two globals of the linked module. So the operations of a module with closures hold
-for the store relation together with `AppState`: no application is in progress, or `ClosureEntry.Active` says
-which one. A module without closures has no such globals, and there `AppState` says nothing.
+for the store relation together with `JointAppState`: no application is in progress, or `ClosureEntry.Active` says
+which one. A module without closures has no such globals, and there `JointAppState` says nothing.
 
 The host answers an ordinary call during an application, but no ordinary helper is right then. A compiled program
 never makes such a call. `idleEnv` refuses it, and `idleRun_of_start` in `JointApplication` says that no hosted run
 notices.
 
-* `AppCells`: where the two globals are. `AppState.start`, `AppState.globalSet`: the state holds at the start, and
+* `AppCells`: where the two globals are. `JointAppState.start`, `JointAppState.globalSet`: the state holds at the start, and
   the program keeps it when it writes a global of its own.
 * `JointOperations`: every operation of one linked module, for the run that observes and for the bounded run.
 -/
@@ -102,12 +102,12 @@ theorem Mode.idle {n : Wasm.Module} {env env' : HostEnv Host} {g : Nat} {R : Sto
 /-! ## 2. The state -/
 
 /-- What the store relation says about the application. `cells` is `none` in a module without closures. -/
-def AppState (K : ClosureEntry host) (linked : FwModule) (T : Table) (g : Nat) :
+def JointAppState (K : ClosureEntry host) (linked : FwModule) (T : Table) (g : Nat) :
     Option (Nat × Nat) → Store Host → Store Unit → Prop
   | none, _, _ => True
   | some (obj, rem), a, b => Idle T g obj rem a b ∨ (CellsApart T g obj rem a b ∧ K.Active linked obj rem a b)
 
-/-- The environment for `AppState`. -/
+/-- The environment for `JointAppState`. -/
 noncomputable def appEnv (ordinary : Nat → Prop) (env : HostEnv Host) : Option (Nat × Nat) → HostEnv Host
   | none => env
   | some _ => idleEnv ordinary env
@@ -123,10 +123,10 @@ def AppCells (K : ClosureEntry host) (linked : FwModule) (n : Wasm.Module) (ρ :
       (n.initialStore : Store Unit).globals.globals[rem]? = some (.i32 0)
 
 /-- A write of the program to its own global keeps the state. -/
-theorem AppState.globalSet {K : ClosureEntry host} {linked : FwModule} {T : Table} {g : Nat}
+theorem JointAppState.globalSet {K : ClosureEntry host} {linked : FwModule} {T : Table} {g : Nat}
     {cells : Option (Nat × Nat)} {a : Store Host} {b : Store Unit} {i : Nat} (v : Wasm.Value)
-    (alive : T.live i) (inside : i < a.globals.globals.length) (state : AppState K linked T g cells a b) :
-    AppState K linked T g cells { a with globals := { globals := a.globals.globals.set i v } }
+    (alive : T.live i) (inside : i < a.globals.globals.length) (state : JointAppState K linked T g cells a b) :
+    JointAppState K linked T g cells { a with globals := { globals := a.globals.globals.set i v } }
       { b with globals := { globals := b.globals.globals.set (T.global i) v } } := by
   obtain _ | ⟨obj, rem⟩ := cells
   · trivial
@@ -144,7 +144,7 @@ theorem AppState.globalSet {K : ClosureEntry host} {linked : FwModule} {T : Tabl
 
 /-- No application is in progress at the start. `initializeInstance_closures`, on the branch of the simulation,
 gives `fresh`. -/
-theorem AppState.start {K : ClosureEntry host} {art : BinaryArtifact} {hosted : HostedArtifact} {T : Table}
+theorem JointAppState.start {K : ClosureEntry host} {art : BinaryArtifact} {hosted : HostedArtifact} {T : Table}
     {rows : List Wasm.Function} {decoded : Wasm.Module} {g count : Nat} {cells : Option (Nat × Nat)}
     {blocks : ReleasedBlockIndex} {h : Spec.Heap .bits32} {am : AddrMap} {init input : TargetInit}
     {externals : ConcreteExternalImpl} {names : List Name}
@@ -155,7 +155,7 @@ theorem AppState.start {K : ClosureEntry host} {art : BinaryArtifact} {hosted : 
     (fresh : (initializeInstance hosted input externals).host.closureRemaining = 0)
     (size : (initializeInstance hosted input externals).globals.globals.length = count)
     (declared : 2 * names.length ≤ count) :
-    AppState K art.linked T g cells (initializeInstance hosted input externals)
+    JointAppState K art.linked T g cells (initializeInstance hosted input externals)
       (binaryInitialStore (translated art.linked rows) (binarySlots art) init) := by
   obtain _ | ⟨obj, rem⟩ := cells
   · trivial
@@ -183,7 +183,7 @@ theorem AppState.start {K : ClosureEntry host} {art : BinaryArtifact} {hosted : 
 def Ordinary (K : ClosureEntry host) (art : BinaryArtifact) (hosted : HostedArtifact) (l : Nat) : Prop :=
   ∀ row, hosted.symbolic.imports[l]? = some row → ¬ K.covers (targetOf art.source row)
 
-/-- Every operation of the linking table, for the store relation `R` together with `AppState`. -/
+/-- Every operation of the linking table, for the store relation `R` together with `JointAppState`. -/
 def OperationsAt {V : Type} (K : ClosureEntry host) (before : FwModule) (art : BinaryArtifact)
     (hosted : HostedArtifact) (c : Linker.Code) (ρ : Nat → Nat) (rows : List Wasm.Function) (g : Nat)
     (cells : Option (Nat × Nat)) (env : HostEnv Host) (tgt : TargetOracle)
@@ -193,7 +193,7 @@ def OperationsAt {V : Type} (K : ClosureEntry host) (before : FwModule) (art : B
   ∀ j l imp q, T.code j l q → hosted.adapted.wasmModule.imports[l]? = some imp →
     Operation hosted.adapted.wasmModule (translated art.linked rows)
       (appEnv (Ordinary K art hosted) env cells)
-      (fun a b => Pinned (hostedServices.externals tgt) R a b ∧ AppState K art.linked T g cells a b)
+      (fun a b => Pinned (hostedServices.externals tgt) R a b ∧ JointAppState K art.linked T g cells a b)
       view full ends (T.shape j) l q
 
 /-- The operations of one linked module, for the run that observes and for the run within the headroom bound. -/

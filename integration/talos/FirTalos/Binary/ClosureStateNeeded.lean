@@ -10,7 +10,7 @@ projection traps while the host still answers.
 
 `rawProjection_false` shows this for one operation, and `roomOperations_no_projection` for all operations of the
 bounded run together: `PinnedRoomOperationsWarmAt` fails for a module as soon as one projection can return. The
-operations of closures need `Idle` or `ClosureEntry.Active` in the relation. `JointPlaced` adds them, as `AppState`.
+operations of closures need `Idle` or `ClosureEntry.Active` in the relation. `JointPlaced` adds them, as `JointAppState`.
 -/
 
 set_option autoImplicit false

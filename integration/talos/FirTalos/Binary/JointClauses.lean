@@ -145,7 +145,7 @@ both in the run that observes and in the bounded run. It has no source host and 
 
 A closure projection is not right for every pair of related stores (`roomOperations_no_projection` in
 `ClosureStateNeeded`). So with a closure operation the module has the two `cells`, and the operations are for the
-store relation together with `AppState`. Without one, `cells` is `none` and the state is gone. -/
+store relation together with `JointAppState`. Without one, `cells` is `none` and the state is gone. -/
 def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
