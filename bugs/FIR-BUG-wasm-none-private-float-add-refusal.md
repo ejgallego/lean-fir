@@ -82,10 +82,28 @@ The example says nothing about a theorem using a different primitive table.
 ## Classification and triage
 
 The defect is a disagreement between the source meaning and the operations
-the binary compiler can install. Review the other core math operations
-listed in the [failure analysis](../docs/compiler-failure-patterns.md).
-Each needs a corresponding source meaning and a refinement argument for its
-actual signature, including the treatment of NaN results where applicable.
+the binary compiler can install. At `0ce69e6aa` a separate
+differential sampled every declaration in `ResidentFloat.externalDeclarations`
+whose signature involves a float. Each private wrapper used the declared
+signature from `expectedSignature?`, passed ownership checking and compiled
+to a validated module with no imports. The source refused all 16 calls with
+`unsupported arguments` at step 7.
+
+| Calls in order | Inputs | V8 returns in order |
+| --- | --- | --- |
+| `UInt64.toFloat` | 1 as UInt64 | 1.0 |
+| `Float.ofModel`, `Float.ofBits` | 0x3ff0000000000000 as UInt64 | 1.0, 1.0 |
+| `Float.add`, `sub`, `mul`, `div` | 1.0, 2.0 | 3.0, −1.0, 2.0, 0.5 |
+| `Float.beq`, `decLt`, `decLe` | 1.0, 2.0 | 0, 1, 1 |
+| `Float.neg`, `abs`, `sqrt`, `floor` | 1.0 | −1.0, 1.0, 1.0, 1.0 |
+| `Float.round`, `Float.toUInt64` | 1.0 | 1.0, 1 as UInt64 |
+
+Only the two declarations in the last row have `residentExtern = true`.
+They illustrate why filtering to supported signatures alone cannot align
+the source and resident tables. The Lean implication above covers only
+`Float.add`. The remaining rows are differential observations. A general
+repair needs a source meaning and a refinement argument for each operation,
+including a policy for NaN results where applicable.
 
 ## Workaround
 
