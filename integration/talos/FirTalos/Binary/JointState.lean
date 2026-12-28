@@ -238,7 +238,9 @@ closure only when no application is in progress. `s` is any state that the run r
 it calls next.
 
 The lowering puts all projections directly behind the match, and the match counts them, so this should hold for
-every legal start. The laws of the source host are there for a proof by the simulation. A proof from the shape of the
+every legal start. `Accepted` admits no closure, so here the statement says nothing yet. It is needed for the wide
+ownership check (`WideAccepted`, on the branch of the simulation), and the proof for that check replaces this
+definition. The laws of the source host are there for a proof by the simulation. A proof from the shape of the
 code can ignore them. -/
 def HostedIdle : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src : Spec.ExternalOracle .bits32}
