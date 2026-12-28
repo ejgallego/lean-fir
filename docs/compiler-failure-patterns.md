@@ -198,6 +198,37 @@ It does not prove that the exceptions have a semantics elsewhere.
 Keep the [wrong-arity test](../bugs/FIR-BUG-wasm-none-resident-signature-coverage.md)
 and test agreement at each actual lowered signature.
 
+#### Float semantics and remaining trust assumptions
+
+[FloatBridge](../integration/talos/FirTalos/Binary/FloatBridge.lean)
+proves that an adapted, installed helper with a positive page count returns
+the Talos result without changing the store. Its `raw_agreement` theorem
+also identifies the exact FIR source and private host result for
+`Float.ofModel`, `Float.ofBits`, `Float.neg` and `Float.abs`, including NaNs.
+There are two distinct observation boundaries.
+
+* FIR transports 64 raw bits. Negating the quiet NaN
+  `0x7ff8000000000000` yields `0xfff8000000000000`. Lean's
+  `Float.Model.ofBits` maps both to the same canonical NaN. A future
+  Lean-facing `toBits` or `toModel` must canonicalize there. The raw integer
+  transport facade intentionally exposes the original bits.
+* Numeric results use a positive canonical quiet NaN. For the opaque
+  `Float.floor` and `Float.round` externs, FIR specifies the integral result
+  by exact significand arithmetic. Agreement with Lean's runtime on all
+  inputs remains a trust assumption. The differential tests check selected
+  inputs, including signed zeros and the representable neighbors of a tie.
+
+The next proof should identify the result of `floatOpSpec op` on the
+physical arguments of `floatCall x y op.entry.meaning` with that call's
+physical result. Keep the two numeric implementations independent. Factor
+out agreement of decoding, then rounding of exact ratios for the operations
+that share it. Square root and ties-away rounding need separate arguments.
+The consumer is the private oracle's `FloatFollows` premise in
+[operation_float](../integration/talos/FirTalos/Binary/LinkerFloat.lean).
+A joint table entry must supply the actual signature and derive the request
+shape and owned result from well-formedness. Stage coverage by the registered
+operation, keeping a single declaration inventory.
+
 ### 5. The same value can have different allocation or ownership effects
 
 The target can compute the right number while allocating too much, aliasing a
