@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedCallFrames
 import FirTalos.HostedGeneralInternalFallback
 import FirTalos.HostedGeneralErasure
 
@@ -1020,13 +1021,13 @@ time `n`, NO `Spec.Frame.init` frame is EVER pushed or reached. Consequently, `G
 needs no `.init` constructor. -/
 theorem init_frame_unreachable_of_accepted
     {mod : Spec.Module} {entry : Name}
-    (hAcc : Accepted mod entry)
+    (hAcc : WideAccepted mod entry)
     (policy : Spec.ExclusivityPolicy .bits32) (oracle : Spec.ExternalOracle .bits32)
     (args : Array (Spec.Value .bits32)) (rt : Spec.Runtime .bits32) :
     ∀ (n : Nat) (s : Spec.State .bits32),
       Spec.atTime mod policy oracle (Spec.start mod entry args rt) n = .inr s →
       NoInitFrame s := by
-  have hInitNil : mod.initOrder = [] := (accepted_start hAcc).2
+  have hInitNil : mod.initOrder = [] := hAcc.start.2
   intro n
   induction n with
   | zero =>
@@ -1072,7 +1073,9 @@ structure CacheSlotRef (art : HostedArtifact) (name : Name) (slot : Nat)
 * `cacheBind` returns through the inline guard and a local write
   (constructed by `HostedGeneralColdCall`).
 * `cacheNested` retains both continuations if the inline guard calls a routed
-  wrapper for the same slot (constructed by routed inline double-publication miss). -/
+  wrapper for the same slot (constructed by routed inline double-publication miss).
+* `apply` holds the frames of a closure call. It carries the facts about the apply functions of the module, so
+  a return needs no premise about closures. -/
 inductive GeneralFrameV2
     (mod : Spec.Module) (art : HostedArtifact)
     (caches : Array Name) (closureCands : Option (Array Spec.Decl)) :
@@ -1273,6 +1276,13 @@ inductive GeneralFrameV2
          (callerCurLabels ++ wRest))
         am kind
 
+  | apply
+      {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {kind : AbiKind}
+      (facts : ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls))
+      (frame : ApplyFrame mod art caches closureCands
+        (GeneralFrameStackRel mod art caches closureCands (GeneralFrameV2 mod art caches closureCands)) sf wf am kind) :
+      GeneralFrameV2 mod art caches closureCands sf wf am kind
+
 /-! ## 4. `AddrMap` Monotonicity & `.erasedBind` Push/Return Realization -/
 
 /-- O(1) `AddrMap` monotonicity for `GeneralFrameV2`, discharging
@@ -1302,6 +1312,7 @@ theorem GeneralFrameV2.mono
   | cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 amExt tailStack =>
       exact .cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22
         (amExt.trans hExt) tailStack
+  | apply facts frame => exact .apply facts (frame.mono hExt)
 
 /-- Exact instantiation of `PushesErasedBind` for `GeneralFrameV2`. -/
 theorem generalFrameV2_pushesErasedBind
@@ -1324,7 +1335,7 @@ theorem generalFrameV2_erasedCall_enter
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt
@@ -1383,6 +1394,7 @@ theorem generalFrameV2_erasedBind_return
     | cacheTop => cases hSf
     | cacheBind => cases hSf
     | cacheNested => cases hSf
+    | apply _ frame => exact (frame.not_erased hSf).elim
   exact erasedBind_return_obligation
     (CustomFrame := GeneralFrameV2 mod art caches closureCands)
     (fun h hE => GeneralFrameV2.mono h hE) st hBody hResEr hData hValErased

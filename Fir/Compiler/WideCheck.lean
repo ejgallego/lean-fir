@@ -135,29 +135,7 @@ theorem wide_represented (checked : checkTier1Wide a m entry = .ok ())
   obtain ⟨_,_,_,ok,_⟩ := wide_preservation checked args init adm p
   exact ok.represented n s at_
 
-/-! ### 5. Evidence for the trace simulation -/
-
-/-- `Tier1Evidence` for the wide check: the binding facts allow partial
-applications and applications. -/
-structure WideEvidence (m : Spec.Module) (entry : Name) (oracle : ExternalOracle .bits32)
-    (policy : ExclusivityPolicy .bits32) (args : Array (Spec.Value .bits32)) (base : List Location)
-    (rt : Runtime .bits32) where
-  invariant : State .bits32 → Cut .bits32 → Prop
-  rules : RC.Rules true m invariant base
-  cuts : Nat → Cut .bits32
-  preserved : Preserved m policy oracle (Spec.start m entry args rt) base cuts (clo := true)
-  invariantAt : ∀ n s, atTime m policy oracle (Spec.start m entry args rt) n = .inr s → invariant s (cuts n)
-
-theorem wideEvidence_of_check {m : Spec.Module} {entry : Name} {oracle : ExternalOracle .bits32}
-    {policy : ExclusivityPolicy .bits32} {args : Array (Spec.Value .bits32)} {base : List Location}
-    {rt : Runtime .bits32} (checked : checkTier1Wide .bits32 m entry = .ok ())
-    (entryArgs : EntryArgs m entry args base)
-    (initial : Owned m (Spec.start m entry args rt) [] noSlots base)
-    (admissible : ExternalOracle.Admissible m oracle) :
-    Nonempty (WideEvidence m entry oracle policy args base rt) := by
-  obtain ⟨invariant,rules,cuts,preserved,invariantAt⟩ :=
-    wide_preservation checked entryArgs initial admissible policy
-  exact ⟨⟨invariant,rules,cuts,preserved,invariantAt⟩⟩
+/-! ### 5. The present check -/
 
 /-- Every entry that the present check accepts, the wide check accepts. -/
 theorem wide_of_tier1 (checked : checkTier1Ownership a m entry = .ok ()) :
@@ -165,3 +143,27 @@ theorem wide_of_tier1 (checked : checkTier1Ownership a m entry = .ok ()) :
   checkTier1Wide_of_closures (checkTier1Closures_of_ownership checked)
 
 end Fir.Compiler.WideCheck
+
+namespace Fir.Compiler.Contract
+open Fir.LeanIR
+
+/-- What `Accepted` is to become: the wide ownership check, and no refined parameters. -/
+def WideAccepted (m : Spec.Module) (entry : Lean.Name) : Prop :=
+  Spec.checkTier1Wide .bits32 m entry = .ok () ∧ Unrefined.unrefined m entry = true
+
+theorem Accepted.wide {m : Spec.Module} {entry : Lean.Name} (accepted : Accepted m entry) :
+    WideAccepted m entry :=
+  ⟨WideCheck.wide_of_tier1 accepted.1, accepted.2⟩
+
+/-- Acceptance gives a checked program without initializers. -/
+theorem WideAccepted.start {m : Spec.Module} {entry : Lean.Name} (accepted : WideAccepted m entry) :
+    Spec.checkModule .bits32 m = true ∧ m.initOrder = [] :=
+  WideCheck.wide_start accepted.1
+
+/-- An accepted entry has no refined parameter. -/
+theorem WideAccepted.entry_unrefined {m : Spec.Module} {entry : Lean.Name} (accepted : WideAccepted m entry)
+    {d : Spec.Decl} (found : m.program.findDecl? entry = some d) :
+    ∀ p ∈ d.params, Fir.Wasm.erasedOnlyParameter m.program d p = false :=
+  Unrefined.unrefined_param accepted.2 Unrefined.entered_entry found
+
+end Fir.Compiler.Contract

@@ -104,21 +104,6 @@ theorem applyScope_arg {n i : Nat} {f v : Spec.Value .bits32} {args : Array (Spe
     (by simp [applyIds, inside]) (by simpa using at_)]
   rfl
 
-/-- The function `apply_n` in the target. -/
-structure ApplyEntry (mod : Spec.Module) (art : HostedArtifact) (targets : Array Spec.Decl) (n : Nat) where
-  idx : Nat
-  fWasm : Wasm.Function
-  prog : Wasm.Program
-  symAt : art.symbolic.functions[idx]? = some (applyFunction mod.program targets n)
-  noImport : findImportTarget? art.symbolic (.declaration (applyName n)) = none
-  callId : callIndex? art.symbolic (.declaration (applyName n)) = some (art.symbolic.imports.size + idx)
-  noWasmImport : art.adapted.wasmModule.imports[art.symbolic.imports.size + idx]? = none
-  funcAt : art.adapted.wasmModule.funcs[idx]? = some fWasm
-  adaptedFn : FirTalos.function art.symbolic (applyFunction mod.program targets n) = .ok fWasm
-  emitted : instructions art.symbolic (applyFunction mod.program targets n) []
-    (applyFunction mod.program targets n).body = .ok prog
-  bodyEq : fWasm.body = prog ++ functionTerminal art.symbolic (applyFunction mod.program targets n)
-
 theorem ApplyEntry.params {mod : Spec.Module} {art : HostedArtifact} {targets : Array Spec.Decl} {n : Nat}
     (e : ApplyEntry mod art targets n) : e.fWasm.numParams = n + 1 ∧ e.fWasm.results.length = 1 := by
   have adapted := e.adaptedFn

@@ -135,7 +135,7 @@ private theorem routed_lookup
     exact fresh.1 (Array.mem_map.mpr ⟨_,Array.getElem_mem hj,beq_iff_eq.mp match'⟩)
 
 private theorem scalar_row (chain : ScalarBody body count)
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body) (nullary : decl.params.isEmpty = true)
     (result : effectiveDeclarationResultKind? decl = some kind)
     (lowered : lowerWithTailCalls mod.program = .ok pre)
@@ -166,7 +166,7 @@ private theorem scalar_row (chain : ScalarBody body count)
   have originalName : original.name = entry :=
     (Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape original).1.symm.trans
       (beq_iff_eq.mp matchesName)
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have declared : decl.name = entry := beq_iff_eq.mp
     (Array.find?_some (p := fun d : Spec.Decl => d.name == entry) (xs := mod.program.decls) found)
   have compiled := lowered_row_of_name (Spec.checkModule_sound checked).typed.names raw
@@ -189,7 +189,7 @@ The source program can contain arbitrary other declarations. -/
 theorem ScalarBody.routedEvaluator
     (chain : ScalarBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program #[entry] entry)
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body) (nullary : decl.params.isEmpty = true)
     (result : effectiveDeclarationResultKind? decl = some kind)
     (single : art.artifact.symbolic.initializers = #[entry]) :

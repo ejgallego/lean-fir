@@ -191,7 +191,7 @@ theorem generalFrameV2_coldCall
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -207,7 +207,7 @@ theorem generalFrameV2_coldCall
     (hMiss : st.rt.globals.lookup callee = none) :
     Nonempty (GeneralStepOutcome st) := by
   classical
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hSrcAt := st.sourceAt
   rw [hBody] at hSrcAt
   have hComp := st.compiled
@@ -225,7 +225,7 @@ theorem generalFrameV2_coldCall
     cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
       rfl hVal hComp st.emitted st.nodup st.validated
   have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
-  have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+  have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
     checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   obtain ⟨constantBody, kept⟩ := hProducer.2 trivial

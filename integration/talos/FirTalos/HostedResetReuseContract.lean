@@ -2643,7 +2643,7 @@ theorem ResetReuseBody.ends_or_validCut
     {hosts : FirTalos.Concrete.ResolvedHosts} {init : TargetInit}
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -2658,7 +2658,7 @@ theorem ResetReuseBody.ends_or_validCut
         wordModulus < init.state.mem.heapCursor + b) := by
   obtain ⟨_, _, f, selected, translated⟩ := compiled_function art
   have lower := chain.lowered art accepted found regular isCode
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨_, compiled⟩ := regular_lower unique isCode lower
   unfold FirTalos.function at translated
   cases prog : instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
@@ -3059,7 +3059,7 @@ theorem owned_return_of_accepted
     {decl : Spec.Decl} {ty : ImpureType}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32}
     {rt : Spec.Runtime .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (repr : ImpureType.ofExpr? decl.type = some ty)
@@ -3070,7 +3070,7 @@ theorem owned_return_of_accepted
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [], rt⟩)
     (hasTy : Spec.checkedValue v ty = .ok v) :
     Spec.Owned mod ⟨.ret v, [], rt⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_return (WideCheck.wide_of_tier1 accepted.tier1) entryArgs initial admissible reached (.inl rfl)
+  WideCheck.wide_return (accepted.1) entryArgs initial admissible reached (.inl rfl)
 
 private theorem mem_of_lookup_eq_some {α β : Type} [BEq α] [LawfulBEq α]
     {x : α} {v : β} {l : List (α × β)} (h : l.lookup x = some v) : (x, v) ∈ l := by
@@ -3177,7 +3177,7 @@ theorem resetReuse_behavior_or_exhaust
     {input : SourceInput} {init : TargetInit}
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -3223,7 +3223,7 @@ theorem resetReuse_behavior_or_exhaust
     regular_start (oracle := oracle) accepted found regular isCode inputs
   rw [repr] at result; cases result
   have lower := chain.lowered art accepted found regular isCode
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have unique := checkedModule_declarationParams_nodup checked found
   obtain ⟨order, compiled⟩ := regular_lower unique isCode lower
   obtain ⟨image⟩ := entry_locals (ty := ty) order unique inputs args translated
@@ -3359,7 +3359,7 @@ theorem ResetReuseProgram.meetsContract
     (fragment : ResetReuseProgram mod.program)
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -3473,7 +3473,7 @@ theorem ResetReuseProgram.meetsContract_of_checkOwnership
     (fragment : ResetReuseProgram mod.program)
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)

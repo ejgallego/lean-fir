@@ -267,7 +267,7 @@ theorem runtime_headroom_front
       atBefore atPost artifact.exported
   obtain ⟨_, _, _, _, w, row, params, _⟩ :=
     requested_entry (code := code) (ρ := ρLoc) compiled dec requested link artifact.exported
-  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
+  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted.wide
   intro input init ok start room tr world ev behavior
   obtain ⟨out, run, matchOut⟩ := behavior
   cases out <;> cases matchOut

@@ -35,7 +35,7 @@ Tier-1 `Accepted` `.simpleGround` entry on a cold start (`input.rt.globals.looku
 theorem owned_groundReturn_of_accepted
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32} {rtMid : Spec.Runtime .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -57,7 +57,7 @@ theorem mkInitialSimState_of_simpleGround {reuse : FirTalos.Concrete.Hosting}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (ground : (mod.metaOf entry).initClass = .simpleGround)
     (nullary : decl.params = #[])
@@ -90,7 +90,7 @@ with NO `noGround` premise. -/
 theorem compiled_meetsContract_of_simpleGround
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -103,9 +103,9 @@ theorem compiled_meetsContract_of_simpleGround
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   by_cases hSlotted : entry ∈ instanceSlots art.artifact
   · have hReq : entry ∈ entries := covered.resolve_right (fun h => h hSlotted)
-    exact compiled_meetsContract_of_protocol art src tgt accepted admissible relatedHost
+    exact compiled_meetsContract_of_protocol art src tgt accepted closures admissible relatedHost
       (.inr ⟨hReq, hSlotted⟩)
-  · exact compiled_meetsContract_of_closedLazy_unslotted art src tgt accepted admissible
+  · exact compiled_meetsContract_of_closedLazy_unslotted art src tgt accepted closures admissible
       relatedHost hSlotted found nullary (.inl ground) code repr
 
 /-- **Complete unified hosted contract (`compiled_meetsContract_hosted`):**
@@ -116,24 +116,24 @@ warm and cold; with or without self-tail rewrites; across BOTH `Hosting` modes
 theorem compiled_meetsContract_hosted
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
-  compiled_meetsContract_of_all_nonGround art src tgt accepted request admissible relatedHost
+  compiled_meetsContract_of_all_nonGround art src tgt accepted closures request admissible relatedHost
 
 /-- Alias for `compiled_meetsContract_hosted` (with the obsolete `noGround` premise removed). -/
 theorem compiled_meetsContract_of_noInternalGround
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
-  compiled_meetsContract_hosted art src tgt accepted request admissible relatedHost
+  compiled_meetsContract_hosted art src tgt accepted closures request admissible relatedHost
 
 end FirTalos.HostedSteps

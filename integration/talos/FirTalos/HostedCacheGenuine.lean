@@ -505,11 +505,11 @@ contain a source value that has passed that declaration's result check. -/
 theorem cacheValues_of_genuine
     {m : Spec.Module} {entry : Name} {art : FirTalos.HostedArtifact}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
-    (accepted : Accepted m entry)
+    (accepted : WideAccepted m entry)
     (sourceFacts : CacheSources m art)
     (genuineCaches : GenuineCaches m oracle input.rt) :
     CacheValues (FirTalos.Concrete.cacheDeclarations art.symbolic) input.rt.globals := by
-  have initEmpty := (accepted_start accepted).2
+  have initEmpty := accepted.start.2
   intro name kind value declared lookup
   obtain ⟨decl, ty, declFound, typeAtDecl, selected⟩ :=
     sourceFacts name kind declared
@@ -528,7 +528,7 @@ theorem initializeInstance_of_genuine
     {m : Spec.Module} {entry : Name} {art : HostedArtifact}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
     {init : TargetInit} {am : AddrMap}
-    (accepted : Accepted m entry)
+    (accepted : WideAccepted m entry)
     (sources : CacheSources m art)
     (genuine : GenuineCaches m oracle input.rt)
     (related : CachesRel am input.rt.globals init.state.caches)
@@ -565,14 +565,14 @@ theorem compiledCacheStart
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
     {init : TargetInit} {am : AddrMap}
     (art : CompiledArtifact FirTalos.hostedBackend m.program entries entry)
-    (accepted : Accepted m entry)
+    (accepted : WideAccepted m entry)
     (genuine : GenuineCaches m oracle input.rt)
     (related : CachesRel am input.rt.globals init.state.caches)
     (externals : ConcreteExternalImpl) :
     CacheRows m art.artifact (Fir.Wasm.cachedDeclarationNames m.program) ∧
     InstanceImage art.artifact init am input.rt.globals
       (initializeInstance art.artifact init externals) := by
-  have sources := cacheSources_of_compile (accepted_start accepted).1 art.compiled
+  have sources := cacheSources_of_compile accepted.start.1 art.compiled
   exact ⟨sources.rows art.compiled, initializeInstance_of_genuine (input := input)
     (init := init) accepted sources genuine related externals⟩
 

@@ -77,7 +77,7 @@ theorem mkInitialSimState
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -97,7 +97,7 @@ theorem mkInitialSimState
     Nonempty (SimStateRel mod entry art.artifact tables hosts services oracle tgt
       #[] none CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init)) := by
-  have hCheckedMod := (accepted_start accepted).1
+  have hCheckedMod := accepted.start.1
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨d', lookup, inputs⟩ := hEntryArgs.params
@@ -254,7 +254,10 @@ theorem mkInitialSimState
       cacheLayout := CacheLayout.empty _ _
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDesc0
-      ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩
+      ready := hReady0
+      idle := by rw [hStoreEq]; rfl
+      dispatch := by rw [hStoreEq, tablesEq]; rfl
+      chargeKeep := hCharge0, targetAt := hTarget0 }⟩
 
 /-! ## 2. Full Closed Fragment `GeneralDirectBody` / `GeneralDirectProgram` -/
 
@@ -1603,7 +1606,7 @@ theorem GeneralDirectProgram.resolved_hosts {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : GeneralDirectProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (hNoUsizeSset : ∀ (d : Spec.Decl) (body : Spec.Code) (fn : Fir.Wasm.Function),
       d ∈ mod.program.decls → d.value = .code body →
       lowerDecl mod.program #[] d = .ok (some fn) →
@@ -1620,7 +1623,7 @@ theorem GeneralDirectProgram.resolved_hosts {mod : Spec.Module}
   have loweredEmpty : lowered.initializers = #[] := initializers.trans sourceEmpty
   have noOp : route lowered entries = .ok lowered := route_empty_dc loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   rw [noCache] at rows
   have rowsList : List.filterMapM (lowerDecl mod.program #[]) mod.program.decls.toList =
@@ -1665,11 +1668,11 @@ theorem GeneralDirectProgram.internalFuncEntry {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : GeneralDirectProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     {d : Spec.Decl} {body : Spec.Code}
     (hMem : d ∈ mod.program.decls) (isCode : d.value = .code body) :
     Nonempty (GeneralInternalFuncEntry mod art.artifact #[] none d body) := by
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have names := (Spec.checkModule_sound checked).typed.names
   have found := findDecl_of_nameUnique_mem names hMem rfl
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
@@ -1821,7 +1824,7 @@ noncomputable def GeneralDirectProgram.openObligations
     {initial : StructuredWasmState Host}
     (fragment : GeneralDirectProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     OpenStepObligations mod entry art.artifact tables hosts services oracle tgt
       #[] none (fun _ _ _ _ => False) budgetGuard input init am0 initial := by
   have hBodyOf : ∀ (st : SimStateRel mod entry art.artifact tables hosts services oracle tgt
@@ -1877,6 +1880,14 @@ noncomputable def GeneralDirectProgram.openObligations
             rw [hVal] at v; cases v
         | read k _ => cases k <;> (rw [hVal] at *; cases ‹_ = _›)
         | persistent skip _ => cases skip
+      closureStep := fun st d tail hBody closure => by
+        have hB := hBodyOf st; rw [hBody] at hB
+        cases hB with
+        | directCall v _ _ _ _ _ _ => rw [v] at closure; cases closure
+        | erased v _ | literal v _ _ | enumCtor v _ _ _ | refCtor v _ _ | box v _ _ =>
+            rw [v] at closure; cases closure
+        | read k _ => cases k <;> simp_all [ClosureLet]
+        | persistent skip _ => cases skip
       customFrameReturn := fun _ _ _ hCF _ => False.elim hCF }
 
 private theorem generalDirect_initAndObs
@@ -1886,7 +1897,7 @@ private theorem generalDirect_initAndObs
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     (fragment : GeneralDirectProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -1920,7 +1931,7 @@ private theorem generalDirect_initAndObs
   have hSameSym : art.exportSymbol.symbolicFunction = hEntry.fnSym := by
     have hNoCache : cachedDeclarationNames mod.program = #[] := fragment.no_cache
     obtain ⟨_, d', raw, hFound', hLow', hRew⟩ :=
-      hostedCompiled_origin art (accepted_start accepted).1
+      hostedCompiled_origin art accepted.start.1
     rw [found] at hFound'; cases hFound'
     rw [hNoCache] at hLow' hRew
     have hRawEq : raw = hEntry.fnSym := Option.some.inj (Except.ok.inj (hLow'.symm.trans hEntry.lowered))
@@ -1946,7 +1957,7 @@ theorem GeneralDirectProgram.artifactRefines
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     (fragment : GeneralDirectProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (oracle : Spec.ExternalOracle .bits32)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
@@ -1980,7 +1991,7 @@ theorem GeneralDirectProgram.meetsContract
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     (fragment : GeneralDirectProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (oracle : Spec.ExternalOracle .bits32)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2046,7 +2057,7 @@ theorem DirectCallProgram.meetsContract_via_general
     {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (oracle : Spec.ExternalOracle .bits32)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2341,8 +2352,8 @@ theorem generalDirectJpBox_meetsContract
         simp [codeSsetVars, altsSsetVars, funDecl, LCNF.FunDecl.value, LCNF.Cases.alts, LCNF.Alt.getCode] at hyIn
       · cases hNil
   obtain ⟨hosts, resolved⟩ :=
-    jpBoxProgram_in_fragment.resolved_hosts art ⟨jpBox_checkWith true, by cbv⟩ hNoSset
-  exact jpBoxProgram_in_fragment.meetsContract art ⟨jpBox_checkWith true, by cbv⟩ (jpBox_checkWith false)
+    jpBoxProgram_in_fragment.resolved_hosts art (Accepted.wide ⟨jpBox_checkWith true, by cbv⟩) hNoSset
+  exact jpBoxProgram_in_fragment.meetsContract art (Accepted.wide ⟨jpBox_checkWith true, by cbv⟩) (jpBox_checkWith false)
     oracle admissible resolved rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 /-! ### Witness 2: Tier-1 Kitchen-Sink Multi-Function Program (`.oset`, `.uset`, `.sset`, `.setTag`, `.del`, `.oproj`, `.uproj`, `.sproj`, `.unbox`, `.isShared`, `.box`, `.erased`, `.jp`/`.jmp`, `.fap`, `objectTag` `.cases`) -/
@@ -2542,8 +2553,8 @@ theorem generalKitchenSink_artifactRefines
         simp [codeSsetVars, altsSsetVars, funDecl, LCNF.FunDecl.value, LCNF.Cases.alts, LCNF.Alt.getCode] at hyIn
       · cases hNil
   obtain ⟨hosts, resolved⟩ :=
-    kitchenSinkProgram_in_fragment.resolved_hosts art kitchenSink_accepted hNoUsizeSset
-  exact kitchenSinkProgram_in_fragment.artifactRefines art kitchenSink_accepted
+    kitchenSinkProgram_in_fragment.resolved_hosts art kitchenSink_accepted.wide hNoUsizeSset
+  exact kitchenSinkProgram_in_fragment.artifactRefines art kitchenSink_accepted.wide
     oracle admissible resolved rfl rfl rfl rfl ⟨by decide, by decide⟩
     services tgt ordinary trapTrace
 

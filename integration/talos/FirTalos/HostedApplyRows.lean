@@ -1,3 +1,4 @@
+import FirTalos.HostedCallFrames
 import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedClosureRows
 
@@ -22,8 +23,6 @@ open Fir.Wasm FirTalos.Correctness
 variable {program : ImpureProgram} {targets : Array Spec.Decl} {d : Spec.Decl} {n fixed taken : Nat}
   {params : Array AbiKind} {k : AbiKind}
 
-/-- The kinds of the parameters and the result of a closure target. -/
-def Passable (k : AbiKind) : Prop := k = .erased ∨ k.isObjectLike = true
 
 /-- Argument `i` of the apply function at a parameter of kind `k`. -/
 def passed (k : AbiKind) (i : Nat) : Instruction :=

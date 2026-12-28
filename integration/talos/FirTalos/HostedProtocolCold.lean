@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedApplyRouted
 import FirTalos.HostedProtocolWarm
 import FirTalos.HostedGeneralLazyEntry
 import FirTalos.HostedGeneralEntry
@@ -864,18 +865,7 @@ private theorem routed_internalFuncEntry_of_nonNullary
   have hRowOrig : (plan m entries).row idx = .original idx :=
     plan_unchanged hIdxLtM (.inl (by rwa [hBangM, hFnName]))
   have hIdxLtN : idx < n.functions.size := Nat.lt_of_lt_of_le hIdxLtM img.stable.size
-  have hSymAtN : n.functions[idx]? = some fnSym := by
-    have hRowEq := img.row idx hIdxLtN
-    rw [hRowOrig] at hRowEq
-    have hNameN : n.functions[idx]!.name = fnSym.name := by
-      rw [img.stable.names idx hIdxLtM, hBangM]
-    have hEq : n.functions[idx]! = fnSym := by
-      rw [hRowEq]
-      dsimp only [Row.symbolic]
-      rw [hBangM]
-      cases fnSym
-      simpa using hNameN
-    rw [Array.getElem?_eq_some_getElem! _ _ hIdxLtN, hEq]
+  have hSymAtN : n.functions[idx]? = some fnSym := routed_row hValid hRouted hSymAtM (hFnName ▸ hNotInit)
   have hFindIdxN : n.functions.findIdx? (·.name == d.name) = some idx :=
     img.stable.index hFindIdxM
   have hNoImpN : findImportTarget? n (.declaration d.name) = none := by
@@ -1391,7 +1381,7 @@ private theorem erasedCall_fallback_of_entry
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code} {tDecl calleeTy : ImpureType}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -1410,7 +1400,7 @@ private theorem erasedCall_fallback_of_entry
     (_hLetVoid : tDecl ≠ .void) (hCalleeVoid : calleeTy ≠ .void)
     (hEv : tDecl = .erased ∨ calleeTy = .erased) :
     Nonempty (GeneralStepOutcome st) := by
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hValidA : validateModule art.symbolic = .ok () := adapt_source_valid art.adaptedFromSource
   have hAlign : ∀ ky,
       findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some ky →
@@ -1424,7 +1414,7 @@ private theorem erasedCall_fallback_of_entry
     · exact ⟨hE, hIff.mp hE⟩
     · exact ⟨hIff.mpr hE, hE⟩
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
-  have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+  have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
     checked_representation accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   exact erasedCall_enter_obligation accepted hChecked hValidA
@@ -1447,7 +1437,7 @@ private theorem routed_internalCallFallback_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -1461,7 +1451,7 @@ private theorem routed_internalCallFallback_obligation
       (hMem : calleeDecl ∈ mod.program.decls) (hCode : calleeDecl.value = .code calleeBody),
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
       mod.program.findDecl? callee = some calleeDecl →
-      (routed_internalFunc? (accepted_start accepted).1 hLower hValid hRouted layout hAdaptN
+      (routed_internalFunc? accepted.start.1 hLower hValid hRouted layout hAdaptN
           calleeDecl calleeBody hMem hCode = none ∨
         (mod.metaOf callee).initClass ≠ .regular ∨
         (∃ t, ImpureType.ofExpr? d.type = some t ∧ (t = .erased ∨ t = .void)) ∨
@@ -1469,7 +1459,7 @@ private theorem routed_internalCallFallback_obligation
       Nonempty (GeneralStepOutcome st) := by
   dsimp only
   let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   intro st d callee args tail calleeDecl calleeBody hMem hCode hBody hVal hEmptyArgs hFind hFall
   by_cases hReg : (mod.metaOf callee).initClass = .regular
   · by_cases hNullary : calleeDecl.params = #[]
@@ -1521,7 +1511,7 @@ private theorem routed_coldCall_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -1537,7 +1527,7 @@ private theorem routed_coldCall_obligation
   classical
   dsimp only
   let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hValidN : validateModule n = .ok () := adapt_source_valid hAdaptN
   have img := (route_image hValid hRouted).1
   have hDisp := route_dispatch hRouted (Tables.of_layout hValid layout) (Tables.of_adapt hAdaptN)
@@ -1556,7 +1546,7 @@ private theorem routed_coldCall_obligation
     cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
       rfl hVal hComp st.emitted st.nodup st.validated
   have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
-  have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+  have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
     checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   obtain ⟨constantBody, kept⟩ := hProducer.2 trivial
@@ -1875,7 +1865,8 @@ private theorem generalFrameV2_customFrameReturn_of_resolved
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
-    (accepted : Accepted mod entry)
+    (tablesEq : tables = .ofModule art.symbolic)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1930,7 +1921,7 @@ private theorem generalFrameV2_customFrameReturn_of_resolved
     exact erasedBind_return_obligation
       (CustomFrame := GeneralFrameV2 mod art caches closureCands)
       (fun h hExt => GeneralFrameV2.mono h hExt) (st := st) hBody hResEr hData hValErased
-  · exact generalFrameV2_cacheFrame_return resolved accepted entryArgs owned admissible
+  · exact generalFrameV2_cacheFrame_return resolved tablesEq accepted entryArgs owned admissible
       st x hBody hFrame hData hReturn
 
 /-- Complete `OpenStepObligations` for the routed pre-tail artifact `artN` over
@@ -1951,7 +1942,7 @@ private noncomputable def routed_openStepObligations
     (hValid : validateModule m = .ok ())
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1967,7 +1958,7 @@ private noncomputable def routed_openStepObligations
       reuse := by
   dsimp only
   let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   let ctxExt : HostedExternalCallContext mod entry artN (ClosureTables.ofModule n) hosts
       hostedServices oracle tgt (cachedDeclarationNames mod.program) none
       (GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none)
@@ -1991,7 +1982,13 @@ private noncomputable def routed_openStepObligations
       (fun h hExt => GeneralFrameV2.mono h hExt) ctxExt
     internalCallFallback := routed_internalCallFallback_obligation hLower hValid reord.routed
       layout hAdaptN accepted admissible entryArgs owned
-    customFrameReturn := generalFrameV2_customFrameReturn_of_resolved (art := artN)
+    closureStep := closureSteps_of_ready
+      (CustomFrame := GeneralFrameV2 mod artN (cachedDeclarationNames mod.program) none) accepted resolvedN rfl
+      (fun facts _ _ _ _ frame => .apply facts frame)
+      (fun h hExt => GeneralFrameV2.mono h hExt) entryArgs owned admissible closures
+      (applyFacts_of_routed hChecked hLower hValid reord.routed hAdaptN fun _ _ mem code some_ _ type kept =>
+        routed_internalFuncEntry_of_nonNullary hChecked hLower hValid reord.routed layout hAdaptN mem code some_ type kept)
+    customFrameReturn := generalFrameV2_customFrameReturn_of_resolved (art := artN) rfl
       accepted admissible resolvedN entryArgs owned
   }
 
@@ -2249,7 +2246,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -2315,7 +2312,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := False)
     (init := init) (am0 := start.2.choose)
     (entryFn := s.entry artN.adapted.wasmModule.imports.length)
-    art reord lowered valid layout hAdapt accepted admissible hResN
+    art reord lowered valid layout hAdapt accepted closures admissible hResN
     legal.args legal.owned hRelHostN (fun h => False.elim h)
   have hBehN : (hostedModelIn reuse hostedServices).Behaves tgt artN expSymN init b :=
     (routed_artN_protocolBehaves_iff art reord layout hAdapt hostedServices tgt init
@@ -2345,7 +2342,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -2377,7 +2374,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold art src tgt (fun _ _ _ _ => True)
     request accepted found nullary declTy lazy declCode hNotVoid
-    (protocol_cold_simulation art src tgt request accepted admissible relatedHost
+    (protocol_cold_simulation art src tgt request accepted closures admissible relatedHost
       slotted found nullary declTy lazy declCode hAdaptN)
     coldFits
 

@@ -32,11 +32,17 @@ noncomputable def generalFrameV2_openStepObligations
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
-    (accepted : Accepted mod entry)
+    (tablesEq : tables = .ofModule art.symbolic)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (closures : ClosureSteps mod entry art tables hosts services oracle tgt (cachedDeclarationNames mod.program)
+      (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
+      (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
+        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
+      budgetGuard input init am0 initial reuse)
     (externalCall : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
         (cachedDeclarationNames mod.program)
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
@@ -54,12 +60,13 @@ noncomputable def generalFrameV2_openStepObligations
       (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
       budgetGuard input init am0 initial reuse := by
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   refine {
     customFrameMono := fun h hExt => GeneralFrameV2.mono h hExt
     internalFunc? := internalFuncOfLower hChecked hLower hValid
     cachedCall := generalFrameV2_coldCall hLower hValid accepted admissible entryArgs owned
     externalCall := externalCall
+    closureStep := closures
     internalCallFallback := ?_
     customFrameReturn := ?_ }
   · intro st d callee args tail calleeDecl calleeBody hMem hCode hBody hVal hNonempty hFind hFall
@@ -72,7 +79,7 @@ noncomputable def generalFrameV2_openStepObligations
         (hBody ▸ st.bodySub) hVal hT hKy
     have hSrcAt := st.sourceAt
     rw [hBody] at hSrcAt
-    have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+    have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
       checked_representation accepted entryArgs owned admissible hSrcAt
     simp only [Spec.RC.KeptProducer, hVal] at hProducer
     exact internalCallFallback_obligation accepted hChecked hLower hValid
@@ -126,7 +133,7 @@ noncomputable def generalFrameV2_openStepObligations
         (CustomFrame := GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
           (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
         (fun h hExt => GeneralFrameV2.mono h hExt) (st := st) hBody hResEr hData hValErased
-    · exact generalFrameV2_cacheFrame_return resolved accepted entryArgs owned admissible
+    · exact generalFrameV2_cacheFrame_return resolved tablesEq accepted entryArgs owned admissible
         st x hBody hFrame hData hReturn
 
 /-- The frame proof consumes the general one-step theorem directly after filling the internal
@@ -142,11 +149,17 @@ theorem generalFrameV2_general_step
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())
-    (accepted : Accepted mod entry)
+    (tablesEq : tables = .ofModule art.symbolic)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
+    (closures : ClosureSteps mod entry art tables hosts services oracle tgt (cachedDeclarationNames mod.program)
+      (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
+      (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
+        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
+      budgetGuard input init am0 initial reuse)
     (externalCall : ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt
         (cachedDeclarationNames mod.program)
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
@@ -165,8 +178,8 @@ theorem generalFrameV2_general_step
         (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
       budgetGuard input init am0 initial reuse) :
     Nonempty (GeneralStepOutcome st) := by
-  have hOpen := generalFrameV2_openStepObligations hLower hValid accepted admissible resolved
-    entryArgs owned externalCall
+  have hOpen := generalFrameV2_openStepObligations hLower hValid tablesEq accepted admissible resolved
+    entryArgs owned closures externalCall
   exact general_step art accepted admissible resolved entryArgs owned hOpen st
 
 end FirTalos.HostedSteps

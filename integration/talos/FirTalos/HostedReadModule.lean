@@ -446,7 +446,7 @@ theorem ReadProgram.empty_initializers (fragment : ReadProgram program)
 
 theorem ReadProgram.artifact_runtime_ops {mod : Spec.Module} (fragment : ReadProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     ∀ op ∈ art.artifact.symbolic.runtimeOperations, ReadRuntimeOp op := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
   obtain ⟨source, sourceLowered, _imports, _exports, initializers, runtimeOps, _functions⟩ :=
@@ -460,7 +460,7 @@ theorem ReadProgram.artifact_runtime_ops {mod : Spec.Module} (fragment : ReadPro
   intro op member
   rw [← same, runtimeOps] at member
   rw [(Fir.Compiler.Coverage.lower_success_field_equations sourceLowered).2.2.1] at member
-  exact fragment.runtime_ops (accepted_start accepted).1 sourceLowered op member
+  exact fragment.runtime_ops accepted.start.1 sourceLowered op member
 
 private theorem ReadRuntimeOp.concrete_resolves {operation : RuntimeOp}
     (readable : ReadRuntimeOp operation) (wellFormed : operation.abiWellFormed = true) :
@@ -552,7 +552,7 @@ private theorem externalImport_result_singleton
 
 theorem ReadProgram.resolved_hosts {mod : Spec.Module} (fragment : ReadProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
   obtain ⟨source, sourceLowered, imports, _exports, initializers, runtimeOps, _functions⟩ :=
@@ -630,7 +630,7 @@ theorem ReadProgram.meetsContract
     (fragment : ReadProgram mod.program)
     (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)

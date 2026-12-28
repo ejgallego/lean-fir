@@ -189,7 +189,7 @@ independent of the host's answers, the cache snapshot, and the cursor. -/
 theorem ScalarProgram.meetsContract
     (fragment : ScalarProgram mod.program)
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -225,7 +225,7 @@ memory and empty cache terminates with a concrete result and no events. -/
 theorem ScalarProgram.unary_terminates
     (fragment : ScalarProgram mod.program)
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -244,7 +244,7 @@ theorem ScalarProgram.unary_terminates
         out = .terminates #[] 0 ⟨⟨init.state,result⟩,[]⟩ := by
   obtain ⟨legal, related⟩ := regularUnaryScalarInput_legal_and_relatedStart
     (slots := instanceSlots compiled.artifact) (src := src)
-    compiled (hostedBackend_abi compiled (accepted_start accepted).1)
+    compiled (hostedBackend_abi compiled accepted.start.1)
     found unary paramType regular (ClosureTables.ofModule compiled.artifact.symbolic)
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found

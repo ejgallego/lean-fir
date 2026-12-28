@@ -28,7 +28,7 @@ theorem InternalDecls.regular_entry_contract
     MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices) h src tgt := by
   apply decls.arbitrary_oracle
   intro oracle admissible
-  exact compiled_meetsContract_of_protocol h oracle tgt accepted admissible
+  exact compiled_meetsContract_of_protocol h oracle tgt accepted.wide (.inl accepted.1) admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
     (.inl regular)
 

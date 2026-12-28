@@ -27,60 +27,24 @@ open FirTalos.ExportRoutingRefinement
 
 /-! ## Source Entry Facts for Tier-1 Accepted `closedLazy` Declarations -/
 
-/-- For any Tier-1 `Accepted` nullary declaration, `Spec.RC.certify` guarantees:
+/-- For any accepted nullary declaration, the ownership check guarantees:
 `mod.initOrder = []`, the entry is either `.simpleGround` or non-eager `.closedLazy`,
 and its definition is `.code body` (nullary `.extern` entries are rejected). -/
 theorem accepted_nullary_entry_facts
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[]) :
     mod.initOrder = [] ∧
     ((mod.metaOf entry).initClass = .simpleGround ∨
       ((mod.metaOf entry).initClass = .closedLazy ∧ (mod.metaOf entry).eager = false)) ∧
-    ∃ body, decl.value = .code body := by
-  have hMod : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
-  have hInitOrd : mod.initOrder = [] := (accepted_start accepted).2
-  have hCert : ∃ p, Spec.RC.certify true .bits32 mod entry = .ok p := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
-    simp only [hMod, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at accepted
-    cases hC : Spec.RC.certify true .bits32 mod entry with
-    | error _ => simp [hC] at accepted
-    | ok p => exact ⟨p, rfl⟩
-  obtain ⟨_, hCert⟩ := hCert
-  unfold Spec.RC.certify at hCert
-  cases hInit : Spec.RC.require (mod.initOrder = []) "initialization" with
-  | error _ => simp [hInit, bind, Except.bind] at hCert
-  | ok pInit =>
-      simp only [hInit, bind, Except.bind] at hCert
-      cases hGetD : Spec.RC.get (mod.program.findDecl? entry) "unknown entry" with
-      | error _ => simp [hGetD] at hCert
-      | ok pDecl =>
-          simp only [hGetD] at hCert
-          rcases pDecl with ⟨d', hFound'⟩
-          have hDeclEq : d' = decl := Option.some.inj (hFound'.symm.trans found)
-          subst d'
-          cases hGetT : Spec.RC.get (ImpureType.ofExpr? decl.type) "entry type" with
-          | error _ => simp [hGetT] at hCert
-          | ok pTy =>
-              simp only [hGetT] at hCert
-              have hEmpty : decl.params.isEmpty = true := by simp [nullary]
-              simp only [hEmpty, ↓reduceDIte] at hCert
-              cases hKind : Spec.RC.require ((mod.metaOf entry).initClass = .simpleGround ∨
-                  (mod.metaOf entry).initClass = .closedLazy ∧ (mod.metaOf entry).eager = false)
-                  "initializer" with
-              | error _ => simp [hKind] at hCert
-              | ok pKind =>
-                  simp only [hKind] at hCert
-                  split at hCert
-                  · cases hCert
-                  · rename_i body hVal
-                    exact ⟨hInitOrd, pKind.down, body, hVal⟩
+    ∃ body, decl.value = .code body :=
+  WideCheck.wide_nullary accepted.1 found nullary
 
 /-- Under `Accepted`, a nullary `.closedLazy` entry is always non-eager and defined by `.code`. -/
 theorem accepted_closedLazy_entry
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (lazy : (mod.metaOf entry).initClass = .closedLazy) :
@@ -110,7 +74,7 @@ private theorem entryArgs_empty_of_nullary
 theorem source_closedLazy_hit_atTwo
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {evalTy : ImpureType}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput} {v : Spec.Value .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -125,7 +89,7 @@ theorem source_closedLazy_hit_atTwo
   have hStep1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 1 = .inr ⟨.call entry #[], [], input.rt⟩ := by
     simp [Spec.atTime, Spec.step, Spec.advance, Spec.start, Spec.initNext,
-      (accepted_start accepted).2, hArgsEmpty,
+      accepted.start.2, hArgsEmpty,
       Bind.bind, Except.bind, pure, Except.pure]
   have hStep2 : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.call entry #[], [], input.rt⟩ = .inr ⟨.ret v, [], input.rt⟩ := by
@@ -145,7 +109,7 @@ result type `some evalTy`, and the top-level publication frame `[.cache entry]`.
 theorem source_closedLazy_miss_atTwo
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code}
     {evalTy : ImpureType} {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -339,7 +303,7 @@ theorem entry_terminal_of_closedLazy_hit
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {v : Spec.Value .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -413,7 +377,7 @@ theorem entry_refines_of_closedLazy_hit
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {v : Spec.Value .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -457,7 +421,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -487,7 +451,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
       reuse := by
   let store := initializeInstance art init (services.externals tgt)
   let guard := s.entry art.adapted.wasmModule.imports.length
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   have hDeclName : decl.name = entry := by simpa using Array.find?_some found
@@ -668,6 +632,8 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     heapRel := by simpa [hStoreHeap] using related.heap
     descriptors := hStoreDesc
     ready := hStoreReady
+    idle := (initializeInstance_closures art init _).1
+    dispatch := (initializeInstance_closures art init _).2
     chargeKeep := fun _ hBudget => by simpa [hStoreHeap] using hBudget
     targetAt := hTarget3
   }
@@ -682,7 +648,7 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -728,7 +694,7 @@ theorem routed_closedLazy_refines
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -789,7 +755,7 @@ theorem routed_closedLazy_noExhaustion
     {frugalOracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])

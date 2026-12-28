@@ -39,26 +39,17 @@ variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : Clo
   {budgetGuard : Prop} {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
   {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
 
-/-- What the module and the lowering give for the apply functions. `targets` are the functions that have rows. -/
+/-- What a run needs for the calls of apply functions. `targets` are the functions that have rows. -/
 structure ApplyModule (mod : Spec.Module) (entry : Name) (art : HostedArtifact) (tables : ClosureTables)
     (hosts : FirTalos.Concrete.ResolvedHosts) (caches : Array Name) (closureCands : Option (Array Spec.Decl))
     (CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop)
-    (reuse : FirTalos.Concrete.Hosting) (targets : Array Spec.Decl) : Prop where
+    (reuse : FirTalos.Concrete.Hosting) (targets : Array Spec.Decl) : Prop
+    extends ApplyFacts mod art caches closureCands targets where
   checked : Spec.checkModule .bits32 mod = true
   noInit : mod.initOrder = []
   unrefined : Unrefined.unrefined mod entry = true
   resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts
   tablesEq : tables = .ofModule art.symbolic
-  known : ClosuresResolve art.symbolic
-  fits : ∀ {f ks d}, mod.program.findDecl? f = some d → (f, ks) ∈ tables.shapes →
-    ∃ params, declarationParameterKinds? mod.program d = some params ∧ KindsFit ks params
-  /-- Every function that a closure can have is a target. -/
-  covers : ∀ {f ks d}, mod.program.findDecl? f = some d → (f, ks) ∈ tables.shapes → d ∈ targets
-  inProgram : ∀ t ∈ targets, t ∈ mod.program.decls
-  callee : ∀ decl body, mod.program.findDecl? decl.name = some decl → Spec.boxedABI decl = true →
-    decl.value = .code body → Nonempty (GeneralInternalFuncEntry mod art caches closureCands decl body)
-  applies : ∀ {n i : Nat}, callIndex? art.symbolic (.declaration (applyName n)) = some i →
-    ∃ e : ApplyEntry mod art targets n, i = art.symbolic.imports.size + e.idx
   framed : ∀ {sf wf a k}, ApplyFrame mod art caches closureCands
     (GeneralFrameStackRel mod art caches closureCands CustomFrame) sf wf a k → CustomFrame sf wf a k
   mono : ∀ {sf wf a a' k}, CustomFrame sf wf a k → a.Extends a' → CustomFrame sf wf a' k
@@ -87,16 +78,16 @@ theorem apply_step {targets : Array Spec.Decl}
     {callId : Nat} (called : callIndex? art.symbolic (.declaration (applyName args.size)) = some callId)
     (reached : atTime (returnMachine (readInstance art init) (services.trap tgt) art.adapted.wasmModule hosts.env)
       initial time = .inr ⟨store, .running { ls with values := (fieldValues (a :: fields)).reverse }
-        (.call callId :: rest), frames⟩) : Stepped st := by
-  obtain ⟨checked, noInit, unrefined, resolved, tablesEq, closures, fits, covers, inProgram, callee, applies, framed,
+        (.call callId :: rest), frames⟩) : Nonempty (GeneralStepOutcome st) := by
+  obtain ⟨⟨closures, fits, covers, inProgram, callee, applies⟩, checked, noInit, unrefined, resolved, tablesEq, framed,
     mono⟩ := known
   subst tablesEq
   -- the source
   rcases apply_closure source with fault | ⟨loc, c, f, arity, fixed, rfl, live, shape⟩
-  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace, trivial⟩
+  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
   rcases apply_object source live shape with fault |
     ⟨decl, env, heap, _, found, boxed, flag, count, lt, bound, effect, atNext⟩
-  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace, trivial⟩
+  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
   have declName : decl.name = f := by simpa using Array.find?_some found
   subst f
@@ -265,7 +256,7 @@ theorem apply_step {targets : Array Spec.Decl}
       rw [newValue]
       exact atNext
     · rw [events, world, sameEvents, sameWorld] at classified stopped
-      refine ⟨.exhaustion failAt witness cut ?_ idxEq classified liveAt stopped, trivial⟩
+      refine ⟨.exhaustion failAt witness cut ?_ idxEq classified liveAt stopped⟩
       intro hG extra hWithin room hSmall
       have hSmallBound := hSmall (n + 1) _ atNext
       dsimp only at hSmallBound noRoom

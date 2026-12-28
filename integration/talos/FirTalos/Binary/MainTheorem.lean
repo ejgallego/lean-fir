@@ -125,7 +125,7 @@ theorem hosted_correct_unconditional {reuse : FirTalos.Concrete.Hosting}
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
-  compiled_meetsContract_hosted art src tgt accepted request admissible relatedHost
+  compiled_meetsContract_hosted art src tgt accepted.wide (.inl accepted.1) request admissible relatedHost
 
 /-- **Stage 1 `Covers` (Lowering & Checked Tail-Call Elimination):**
 Every `Accepted`, `SupportedEntries` module lowers and passes checked self-tail

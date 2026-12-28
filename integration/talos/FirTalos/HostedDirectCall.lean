@@ -1173,7 +1173,7 @@ theorem DirectCallProgram.resolved_hosts {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
   obtain ⟨source, sourceLowered, _imports, _exports, initializers, runtimeOps, _functions⟩ :=
@@ -1184,7 +1184,7 @@ theorem DirectCallProgram.resolved_hosts {mod : Spec.Module}
   have loweredEmpty : lowered.initializers = #[] := initializers.trans sourceEmpty
   have noOp : route lowered entries = .ok lowered := route_empty_dc loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
@@ -1544,11 +1544,11 @@ theorem DirectCallProgram.internalFuncEntry {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     {d : Spec.Decl} {body : Spec.Code}
     (hMem : d ∈ mod.program.decls) (isCode : d.value = .code body) :
     Nonempty (InternalFuncEntry mod art.artifact d body) := by
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have names := (Spec.checkModule_sound checked).typed.names
   have found := findDecl_of_nameUnique_mem names hMem rfl
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled

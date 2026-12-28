@@ -2,7 +2,7 @@ import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedClosureFrame
 import FirTalos.HostedClosureMachine
 import FirTalos.HostedClosureTransfer
-import FirTalos.HostedGeneralEntry
+import FirTalos.HostedGeneralInternalFallback
 import FirTalos.HostedGeneralExternalCall
 
 /-!
@@ -752,15 +752,14 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
       (Spec.start mod entry input.args input.rt) base g true lax)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st)
     {d : LCNF.LetDecl .impure} {tail : Spec.Code} {x : FVarId} {raw : Array Spec.Arg}
     (hBody : st.body = .let d tail) (hVal : d.value = .fvar x raw)
     {loc : Spec.Location} {c : Spec.HeapCell .bits32} {f : Name} {arity : Nat} {fixed : Array (Spec.Value .bits32)}
     (read : st.sc.get x = .ok (.object (.heap loc))) (live : Spec.live st.rt.heap loc = .ok c)
     (shape : c.object = .closure f arity fixed) (size : fixed.size + raw.size = arity)
-    (callee : ∀ decl body, mod.program.findDecl? f = some decl → decl.value = .code body →
+    (callee : ∀ decl body, mod.program.findDecl? f = some decl → Spec.boxedABI decl = true → decl.value = .code body →
       Nonempty (GeneralInternalFuncEntry mod art caches closureCands decl body))
-    (row : ∃ r ∈ siteRows st.ctx d x raw, r.1 = rowTest x f arity fixed.size) : Stepped st := by
+    (row : ∃ r ∈ siteRows st.ctx d x raw, r.1 = rowTest x f arity fixed.size) : Nonempty (GeneralStepOutcome st) := by
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   have hComp : compileCode st.ctx (.let d tail) = .ok st.code := by have h := st.compiled; rwa [hBody] at h
   have hHyg := st.hygiene; rw [hBody] at hHyg; simp only [ImpureHygiene.codeBinders] at hHyg
@@ -773,12 +772,12 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
   rcases apply_exact hSrcAt hVal read live shape size with ⟨N, later, fault⟩ |
     ⟨ty, args, decl, body, resTy, env, heap, type, mapped, found, isCode, boxed, count, lt, result, bound, transfer,
       at1, at3⟩
-  · exact ⟨.sourceFault N st.rt.trace fault rfl, trivial⟩
+  · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
   cases Option.some.inj (hTyDecl.symm.trans type)
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
   have declName : decl.name = f := by simpa using Array.find?_some found
   subst f
-  obtain ⟨entered⟩ := callee decl body found isCode
+  obtain ⟨entered⟩ := callee decl body found boxed isCode
   have wf : ∃ roots, Spec.HeapWF mod st.rt roots := ⟨_, _, (preserved.owned _ _ at1).heap⟩
   obtain ⟨roots, wf⟩ := wf
   have plain : ∀ p ∈ decl.params, erasedOnlyParameter mod.program decl p = false := by
@@ -798,7 +797,7 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
   obtain ⟨w, inLocals, related⟩ := st.image.reads trivial read
   obtain ⟨index, lookup, physical⟩ := st.image.physical inLocals
   obtain ⟨a, rfl⟩ : ∃ a, w = .word32 a := by cases related; exact ⟨_, rfl⟩
-  have tests := match_call facts.dispatch st.descriptors st.ready facts.idle st.heapRel wf related live shape lt transfer
+  have tests := match_call st.dispatch st.descriptors st.ready st.idle st.heapRel wf related live shape lt transfer
   rcases run_rows tests lookup art.adaptedFromSource resolved physical st.emptyStack _ (fun r mem => (rowOk r mem).1) _ _ _ _ _ emitChain
     reached with ⟨depth, r, labels', rowCode, mem₁, ks, lanes, left, mem, same, emitRow, pending, caps, packed, atRow⟩ |
       ⟨no, _⟩
@@ -944,7 +943,7 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
       cachesRel := st.cachesRel.frame (.refl _) ⟨rfl, rfl, rfl⟩, cacheLayout := st.cacheLayout
       genuineLift := fun hGen hP => st.genuineLift hGen (persistentPreserved_trans (transferred_keeps live transfer) hP)
       amExt := st.amExt, heapRel := heapRel
-      descriptors := st.descriptors
+      descriptors := st.descriptors, idle := rfl, dispatch := st.dispatch
       ready := rfl
       chargeKeep := fun hG {extra} b => by
         have before := st.chargeKeep hG b
@@ -953,6 +952,6 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
         rw [cursor, transfer_charge live transfer]
         exact before
       targetAt := atBody }
-    (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega)), ⟨rfl, facts.dispatch⟩⟩
+    (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
 
 end FirTalos.HostedSteps

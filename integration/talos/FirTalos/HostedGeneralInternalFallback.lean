@@ -913,7 +913,7 @@ theorem erasedCall_enter_obligation
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (hCheckedMod : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (hPushErased : PushesErasedBind mod art caches closureCands CustomFrame)
@@ -1132,7 +1132,7 @@ theorem erasedCall_enter_obligation
         traceRel := st.traceRel, worldEq := st.worldEq, hiddenWorld := st.hiddenWorld
         cachesRel := st.cachesRel, cacheLayout := st.cacheLayout, genuineLift := st.genuineLift
         amExt := st.amExt, heapRel := st.heapRel
-        descriptors := st.descriptors, ready := st.ready
+        descriptors := st.descriptors, ready := st.ready, idle := st.idle, dispatch := st.dispatch
         chargeKeep := st.chargeKeep, targetAt := hAfterCall }
       (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
   · exact ⟨.sourceFault faultN st.rt.trace hFaultDC rfl⟩
@@ -1261,7 +1261,7 @@ theorem erasedBind_return_obligation
           traceRel := st.traceRel, worldEq := st.worldEq, hiddenWorld := st.hiddenWorld
           cachesRel := st.cachesRel, cacheLayout := st.cacheLayout, genuineLift := st.genuineLift
           amExt := st.amExt, heapRel := st.heapRel
-          descriptors := st.descriptors, ready := st.ready
+          descriptors := st.descriptors, ready := st.ready, idle := st.idle, dispatch := st.dispatch
           chargeKeep := st.chargeKeep, targetAt := hAfterRet }
         (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
 
@@ -1497,7 +1497,7 @@ theorem internalCallFallback_obligation
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())

@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedCallFrames
 import FirTalos.HostedClosureUnder
 import FirTalos.HostedGeneralClosureBuild
 
@@ -37,76 +38,6 @@ variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : Clo
   {budgetGuard : Prop} {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
   {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
 
-/-- The caller suspended at `let y := …; tail`, without the frames below it. These are the
-fields of `GeneralFrameStackRel.bind`. `rest` is the target code of `tail`, and `inner` are the
-labels around the let. -/
-structure KeptCaller (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name)
-    (closureCands : Option (Array Spec.Decl)) (sc : Spec.Scope .bits32) (y : FVarId) (letTy : ImpureType)
-    (tail : Spec.Code) (ls : Wasm.Locals) (dest : Nat) (rest : Wasm.Program) (inner : List StructuredWasmFrame)
-    (amSaved : AddrMap) (calleeKind callerKind : AbiKind) where
-  decl : Spec.Decl
-  body : Spec.Code
-  fn : Fir.Wasm.Function
-  labels : LabelContext
-  joinsCtx : Fir.Wasm.JoinPoints
-  checkLabels : List Fir.Wasm.LabelTarget
-  flow : Flow
-  resTy : ImpureType
-  code : List Instruction
-  prog : Wasm.Program
-  outer : Wasm.Program
-  ky : AbiKind
-  mem : decl ∈ mod.program.decls
-  isCode : decl.value = .code body
-  lowered : lowerDeclWithClosureCandidates mod.program caches closureCands decl = .ok (some fn)
-  results : resTy ≠ .void → fn.results = #[callerKind]
-  tailSub : SubCode tail body
-  check : ∃ g, Spec.Check.code g tail = .ok ()
-  declTy : ImpureType.ofExpr? decl.type = some resTy
-  resEq : sc.result = some resTy
-  kept : letTy ≠ .erased ∧ letTy ≠ .void
-  compiled : compileCode
-    { program := mod.program, localKinds := fn.params.toList ++ fn.locals.toList, joins := joinsCtx
-      cachedDeclarations := caches, closureCandidates? := closureCands } tail = .ok code
-  emitted : instructions art.symbolic fn labels code = .ok prog
-  restEq : rest = prog ++ outer
-  validated : checkInstructions (fnCheckContextWithLabels art.symbolic fn checkLabels) (some []) code = .ok flow
-  slot : findFVar? (fn.params.toList ++ fn.locals.toList) y = some dest
-  slotKind : findLocalKind? (fn.params.toList ++ fn.locals.toList) y = some ky
-  compat : calleeKind.leanCompatible ky = true
-  nodup : ((fn.params.toList ++ fn.locals.toList).map fun r => r.fst.name).Nodup
-  retSound : ∀ ky' v, callerKind.leanCompatible ky' = true → v.matchesType resTy = true → ValueMatchesKind ky' v
-  image : LocalImage amSaved sc (fun _ => True) fn ls
-  kindSound : KindSound (fn.params.toList ++ fn.locals.toList) sc
-  hygiene : ImpureHygiene.BinderNamesUnique
-    (sc.env.map Prod.fst ++ sc.joins.map Prod.fst ++ (y :: ImpureHygiene.codeBinders tail))
-  labelStack : LabelStackRel mod art.symbolic fn caches closureCands sc.result body labels inner joinsCtx sc.joins
-    sc.env checkLabels flow
-
-/-- The frames of an exact application. The callee returns to the assignment of its row, below
-`depth` enclosing tests and before the reload that follows the chain. `Stack` relates the rest. -/
-inductive ClosureFrame (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name)
-    (closureCands : Option (Array Spec.Decl))
-    (Stack : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop) :
-    List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop where
-  | exact {sc : Spec.Scope .bits32} {y : FVarId} {letTy : ImpureType} {tail : Spec.Code} {ls : Wasm.Locals}
-      {dest : Nat} {rest : Wasm.Program} {inner : List StructuredWasmFrame} {amSaved am : AddrMap}
-      {calleeKind callerKind : AbiKind} {sRest : List (Spec.Frame .bits32)} {wRest : List StructuredWasmFrame}
-      (depth : Nat)
-      (caller : Nonempty (KeptCaller mod art caches closureCands sc y letTy tail ls dest rest inner amSaved calleeKind
-        callerKind))
-      (amExt : amSaved.Extends am) (tailStack : Stack sRest wRest amSaved callerKind) :
-      ClosureFrame mod art caches closureCands Stack (.bind sc y letTy tail :: sRest)
-        (.call 1 [] ls [.localSet dest] :: (List.replicate depth (.label 0 [] []) ++
-          (.label 0 [] (.localGet dest :: .localSet dest :: rest) :: (inner ++ wRest)))) am calleeKind
-
-theorem ClosureFrame.mono {Stack : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
-    {sFrames : List (Spec.Frame .bits32)} {wFrames : List StructuredWasmFrame} {am am' : AddrMap} {kind : AbiKind}
-    (frame : ClosureFrame mod art caches closureCands Stack sFrames wFrames am kind) (ext : am.Extends am') :
-    ClosureFrame mod art caches closureCands Stack sFrames wFrames am' kind := by
-  cases frame with
-  | exact depth caller amExt tailStack => exact .exact depth caller (amExt.trans ext) tailStack
-
 /-- From the end of a row to the code after the let. -/
 theorem leave_rows {module : Wasm.Module} {env : Wasm.HostEnv Host} {cache : CacheProjection}
     {trap : Nat → Wasm.Store Host → HostedOutcome} {start : StructuredWasmState Host} {store : Wasm.Store Host}
@@ -131,17 +62,16 @@ theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spe
     (customFrameMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st) {x : FVarId} (hBody : st.body = .return x)
+    {x : FVarId} (hBody : st.body = .return x)
     (frame : ClosureFrame mod art caches closureCands (GeneralFrameStackRel mod art caches closureCands CustomFrame)
-      st.sFrames st.restWasm st.am st.retKind) : Stepped st := by
-  obtain ⟨idle, dispatch⟩ := facts
+      st.sFrames st.restWasm st.am st.retKind) : Nonempty (GeneralStepOutcome st) := by
   rcases st with ⟨n, time, decl, declBody, fn, labels, joinsCtx, checkLabels, curFlow,
     sc, body, sFrames, rt, am, store, ls, code, prog, outer, curLabels, restWasm,
     resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
     compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
     labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld, cachesRel, cacheLayout,
-    genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
-  dsimp only at hBody frame idle dispatch
+    genuineLift, amExt, heapRel, descriptors, ready, idle, dispatch, chargeKeep, targetAt⟩
+  dsimp only at hBody frame
   subst body
   have hFixed : Spec.RC.ReturnFixed sc x :=
     preserved.represented n _ sourceAt
@@ -156,7 +86,7 @@ theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spe
     | none => exact noFail_pure _
     | some t => exact noFail_bind (noFail_checkedValue v t) fun _ => noFail_pure _
   rcases hProg with ⟨next, hStep⟩ | hFault
-  case inr => exact ⟨.sourceFault (n + 1) rt.trace hFault rfl, trivial⟩
+  case inr => exact ⟨.sourceFault (n + 1) rt.trace hFault rfl⟩
   obtain ⟨v, hGet, hVMatches, hNextEq⟩ : ∃ v, sc.get x = .ok v ∧ v.matchesType resTy = true ∧
       next = ⟨.ret v, sFrames, rt⟩ := by
     have hRun : Spec.advance mod (Spec.stickyRcPolicy .bits32) oracle
@@ -183,7 +113,7 @@ theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spe
       tailStack =>
     obtain ⟨caller⟩ := caller
     rcases return_frame_progress_or_fault hAtRet1 caller.kept with ⟨_, hStepPop⟩ | hFaultPop
-    case inr => exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl, trivial⟩
+    case inr => exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
     have hAtRet2 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n + 2) =
         .inr ⟨.code (Spec.boundScope callerSc y v) tail, sRest, rt⟩ := by
@@ -231,8 +161,8 @@ theorem general_step_closure_return {base : List Spec.Location} {g : Nat → Spe
         traceRel := traceRel, worldEq := worldEq, hiddenWorld := hiddenWorld
         cachesRel := cachesRel, cacheLayout := cacheLayout, genuineLift := genuineLift
         amExt := amExt, heapRel := heapRel
-        descriptors := descriptors, ready := ready
+        descriptors := descriptors, ready := ready, idle := idle, dispatch := dispatch
         chargeKeep := chargeKeep, targetAt := hTargetNext }
-      (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega)), ⟨idle, dispatch⟩⟩
+      (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
 
 end FirTalos.HostedSteps

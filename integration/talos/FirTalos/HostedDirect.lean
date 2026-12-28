@@ -31,17 +31,17 @@ variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.
 both tail-call rewriting and cache routing. -/
 theorem direct_lowered
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (free : entry ∉ cachedDeclarationNames mod.program) :
     lowerDecl mod.program (cachedDeclarationNames mod.program) decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
   obtain ⟨_,d,raw,lookup,lowered,body⟩ :=
-    hostedCompiled_origin art (accepted_start accepted).1
+    hostedCompiled_origin art accepted.start.1
   rw [found] at lookup
   cases lookup
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨_,compiled⟩ := regular_lower unique isCode lowered
   rw [body free, chain.unchanged compiled]
   exact lowered
@@ -73,7 +73,7 @@ def localStepper (art : HostedArtifact) (init : TargetInit)
 /-- Source startup, return, and target return. All memory cursors are allowed. -/
 theorem direct_execution {am : AddrMap}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (evidence : Tier1Evidence mod entry oracle (Spec.stickyRcPolicy .bits32)
       input.args input.base input.rt)
@@ -98,9 +98,9 @@ theorem direct_execution {am : AddrMap}
     regular_start (oracle := oracle) accepted found regular isCode inputs
   rw [scalar] at result
   cases result
-  have free := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
+  have free := CacheArity.regular_not_cached mod entry accepted.start.1 found regular
   have lower := direct_lowered art accepted found isCode chain free
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
   obtain ⟨image⟩ := entry_locals (ty := .scalar t) order unique inputs args translated
   unfold FirTalos.function at translated
@@ -201,7 +201,7 @@ termination and the corresponding source value. No global law about other
 imported calls or bound on the target cursor is used. -/
 theorem direct_behavior
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
@@ -219,7 +219,7 @@ theorem direct_behavior
         out = .terminates #[] input.rt.world ⟨⟨init.state,c⟩,init.hostAddrs⟩ := by
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.1 legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨v,c,final,immediate,val,terminal⟩ :=
     direct_execution art accepted legal.args evidence found regular isCode chain scalar
@@ -234,7 +234,7 @@ Every target run terminates. Zero allocation means all cursors fit and
 there is no valid exhaustion cut. -/
 theorem direct_artifact_refines
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
@@ -266,7 +266,7 @@ theorem direct_artifact_refines
   · intro src dst legal start out run
     obtain ⟨v,c,am,final,immediate,val,related,runs⟩ := execute legal start
     obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-      accepted.tier1 legal.args legal.owned admissible
+      accepted.1 legal.args legal.owned admissible
     have owned := owned_scalar_return evidence final rfl immediate
     rw [(runs out).mp run]
     refine ⟨_, source_of_owned_return legal.trace final owned, ?_, rfl, ?_⟩
@@ -289,7 +289,7 @@ input, every related start, and every execution of the exported row. -/
 theorem ScalarProgram.refines
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))

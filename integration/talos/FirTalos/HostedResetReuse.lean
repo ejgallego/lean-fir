@@ -757,15 +757,15 @@ theorem ResetReuseBody.lowered {mod : Spec.Module} {entry : Name} {entries : Arr
     {decl : Spec.Decl} {body : Spec.Code} {b : Nat}
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body) :
     lowerDecl mod.program (cachedDeclarationNames mod.program) decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
   obtain ⟨_, d, raw, lookup, lowered, row⟩ :=
-    hostedCompiled_origin art (accepted_start accepted).1
+    hostedCompiled_origin art accepted.start.1
   rw [found] at lookup
   cases lookup
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have unique := checkedModule_declarationParams_nodup checked found
   obtain ⟨_, compiled⟩ := regular_lower unique isCode lowered
   have free := CacheArity.regular_not_cached mod entry checked found regular
@@ -2818,7 +2818,7 @@ theorem ResetReuseProgram.resolved_hosts {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : ResetReuseProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
   obtain ⟨source, sourceLowered, _imports, _exports, initializers, runtimeOps, _functions⟩ :=
@@ -2829,7 +2829,7 @@ theorem ResetReuseProgram.resolved_hosts {mod : Spec.Module}
   have loweredEmpty : lowered.initializers = #[] := initializers.trans sourceEmpty
   have noOp : route lowered entries = .ok lowered := route_empty_rr loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =

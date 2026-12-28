@@ -617,7 +617,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
   apply binary_meetsContract_of_pure_termination art tgt
   intro input init legal start
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.wide.1 legal.args legal.owned admissible
   obtain ⟨world, am, related, args⟩ := start
   obtain ⟨d, lookup, inputs⟩ := legal.args.params
   rw [found] at lookup
@@ -627,7 +627,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
   cases fragment decl hMem with
   | @chain body count isCode chain =>
     obtain ⟨ty, result, entered⟩ :=
-      regular_start (oracle := oracle) accepted found regular isCode inputs
+      regular_start (oracle := oracle) accepted.wide found regular isCode inputs
     rw [repr] at result; cases result
     obtain ⟨order, compiled⟩ := regular_lower unique isCode hRow
     obtain ⟨image⟩ := entry_locals (fn := fnBin) (ty := .scalar t)
@@ -651,7 +651,7 @@ theorem ScalarCaseProgram.binary_meetsContract {mod : Spec.Module} {entries : Ar
       hOutState.host (fun _ _ _ a => a) hOutState.heap hOutState.caches legal.caches owned val)
   | @branch cs info x y p ps isCode alts fit tag params which type =>
     obtain ⟨ty, result, entered⟩ :=
-      regular_start (oracle := oracle) accepted found regular isCode inputs
+      regular_start (oracle := oracle) accepted.wide found regular isCode inputs
     rw [repr] at result; cases result
     obtain ⟨⟨value, discr⟩, mode⟩ :=
       caseDefault_discriminator (t := t) (mod := mod) (input := input)
@@ -769,7 +769,7 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
     have hSlot := legal.entrySlot
     simpa [binaryModel, pc.slots_empty] using hSlot
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.wide.1 legal.args legal.owned admissible
   obtain ⟨world, am, related, args⟩ := start
   obtain ⟨d, lookup, inputs⟩ := legal.args.params
   rw [found] at lookup; cases lookup
@@ -777,7 +777,7 @@ theorem ScalarCaseProgram.binary_meetsContract_nullary {mod : Spec.Module} {entr
     have len := inputs.length
     simpa [zero] using len.symm
   obtain ⟨ty, result, sourceAt⟩ :=
-    nullary_start (oracle := oracle) accepted found nullary isCode argsEmpty miss
+    nullary_start (oracle := oracle) accepted.wide found nullary isCode argsEmpty miss
   rw [repr] at result; cases result
   have frame : ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.ground] ∨
       ([Spec.Frame.cache entry] : List (Spec.Frame .bits32)) = [.cache entry] := .inr rfl
@@ -820,7 +820,7 @@ theorem ScalarCaseProgram.binary_meetsContract_anyArity {mod : Spec.Module} {ent
       art accepted admissible found empty repr tgt
   | false =>
     exact ScalarCaseProgram.binary_meetsContract fragment
-      art accepted admissible found (regular_of_nonempty_params accepted found empty) repr tgt
+      art accepted admissible found (regular_of_nonempty_params accepted.wide found empty) repr tgt
 
 /-- Universally quantified Tier 3 `MeetsContract binaryModel` for nullary scalar
 exports (ground constants and lazy constants on source cache miss). -/

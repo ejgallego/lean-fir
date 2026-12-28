@@ -273,7 +273,7 @@ theorem enter_function (checked : Spec.checkModule .bits32 mod = true)
     {callId : Nat} (called : callIndex? art.symbolic (.declaration decl.name) = some callId)
     (reached : atTime (returnMachine (readInstance art init) (services.trap tgt) art.adapted.wasmModule hosts.env)
       initial time = .inr ⟨store, .running { ls with values := (fieldValues words).reverse } (.call callId :: rest),
-        frames⟩) : Stepped st := by
+        frames⟩) : Nonempty (GeneralStepOutcome st) := by
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
   have some_ : 0 < whole.size := by
     rw [full]
@@ -283,7 +283,7 @@ theorem enter_function (checked : Spec.checkModule .bits32 mod = true)
     simp only [Bool.not_eq_true', Array.isEmpty_eq_false_iff] at this
     exact Array.size_pos_iff.mpr this
   rcases source_call source found boxed some_ top with fault | ⟨body, resTy, env, isCode, result, bound, atNext⟩
-  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace, trivial⟩
+  · exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
   obtain ⟨entered⟩ := callee body isCode
   cases Option.some.inj (called.symm.trans entered.callId)
   have paramCount : params.size = decl.params.size := by
@@ -368,7 +368,8 @@ theorem enter_function (checked : Spec.checkModule .bits32 mod = true)
       cachesRel := around.cachesRel, cacheLayout := st.cacheLayout, genuineLift := around.genuineLift
       amExt := around.amExt, heapRel := around.heapRel
       descriptors := around.descriptors, ready := around.ready
+      idle := around.idle, dispatch := around.dispatch
       chargeKeep := around.chargeKeep, targetAt := atBody }
-    (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega)), ⟨around.idle, around.dispatch⟩⟩
+    (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
 
 end FirTalos.HostedSteps

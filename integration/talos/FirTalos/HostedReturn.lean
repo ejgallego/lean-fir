@@ -443,7 +443,7 @@ pointer in this case. The intermediate expressions can allocate. Neither
 the target time of the return nor any intermediate map is an input. -/
 theorem CodeImage.local_return_refines {count : Nat} {last : Spec.State .bits32}
     {v : Spec.Value .bits32}
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (fresh : input.rt.trace = #[]) (empty : input.base = [])
@@ -473,7 +473,7 @@ theorem CodeImage.local_return_refines {count : Nat} {last : Spec.State .bits32}
       Behavior.Refines Eq (ResultRel mod oracle (HeapRel tables)) cut
         (keepHost init (filterMapEvents observe init.world behavior)) b := by
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 entryArgs owned admissible
+    accepted.1 entryArgs owned admissible
   have upto : ∃ t s, CodeImage mod tables seed ctx source fn labels [] outer [] id
         (fun e a => observe e = some a) last s ∧ last.frames = [] ∧ last.rt.globals = [] ∧
         atTime (returnMachine (fun _ => []) trap target.wasmModule hosts.env)

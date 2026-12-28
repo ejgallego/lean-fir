@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import FirTalos.HostedBackend
+import Fir.Compiler.WideCheck
 
 /-!
 # Erased values on a checked source path
@@ -18,15 +19,15 @@ open private list_mapM_getElem? from FirTalos.HostedBackend
 theorem checked_representation
     {m : Spec.Module} {entry : Name} {input : SourceInput}
     {oracle : Spec.ExternalOracle .bits32} {n : Nat} {s : Spec.State .bits32}
-    (accepted : Accepted m entry)
+    (accepted : WideAccepted m entry)
     (args : EntryArgs m entry input.args input.base)
     (owned : Owned m (Spec.start m entry input.args input.rt) [] noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible m oracle)
     (atSource : Spec.atTime m (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start m entry input.args input.rt) n = .inr s) :
-    RC.Represented m s := by
+    RC.Represented m s true := by
   obtain ⟨_, _, _, preserved, _⟩ :=
-    tier1_preservation accepted.tier1 args owned admissible (Spec.stickyRcPolicy .bits32)
+    wide_preservation accepted.1 args owned admissible (Spec.stickyRcPolicy .bits32)
   exact preserved.represented n s atSource
 
 private theorem inputs_erased_position {ps : List Spec.Param}

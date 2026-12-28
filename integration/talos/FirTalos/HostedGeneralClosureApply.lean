@@ -47,10 +47,10 @@ theorem general_step_apply_return {targets : Array Spec.Decl}
       (Spec.start mod entry input.args input.rt) base g true lax)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st) {x : FVarId} (hBody : st.body = .return x)
+    {x : FVarId} (hBody : st.body = .return x)
     (frame : ApplyFrame mod art caches closureCands (GeneralFrameStackRel mod art caches closureCands CustomFrame)
-      st.sFrames st.restWasm st.am st.retKind) : Stepped st := by
-  have around := st.around facts
+      st.sFrames st.restWasm st.am st.retKind) : Nonempty (GeneralStepOutcome st) := by
+  have around := st.around
   generalize sfEq : st.sFrames = sf at frame
   generalize wfEq : st.restWasm = wf at frame
   generalize amEq : st.am = am at frame
@@ -59,10 +59,10 @@ theorem general_step_apply_return {targets : Array Spec.Decl}
   | result frame =>
     rcases frame.passable with direct | passes
     · subst sfEq wfEq amEq kEq
-      exact general_step_closure_return (CustomFrame := CustomFrame) preserved known.mono st facts hBody direct
+      exact general_step_closure_return (CustomFrame := CustomFrame) preserved known.mono st hBody direct
     · rcases return_value preserved st hBody (kEq ▸ passes) (wfEq ▸ frame.top) with
         fault | ⟨v, w, time, later, kind, val, source, back⟩
-      · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl, trivial⟩
+      · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl⟩
       · rw [sfEq] at source
         rw [wfEq] at back
         rw [amEq] at val around
@@ -72,7 +72,7 @@ theorem general_step_apply_return {targets : Array Spec.Decl}
   | @pending sf wf _ _ n taken callee ls outer extra fields depth slots passes more count loads values called below =>
     rcases return_value preserved st hBody (kEq ▸ passes) (wfEq ▸ ⟨_, _, _, rfl⟩) with
       fault | ⟨v, w, time, later, kind, val, source, back⟩
-    · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl, trivial⟩
+    · exact ⟨.sourceFault (st.n + 1) st.rt.trace fault rfl⟩
     rw [sfEq] at source
     rw [wfEq] at back
     rw [amEq] at val around
@@ -387,13 +387,12 @@ theorem general_step_fallback {targets : Array Spec.Decl}
       (Spec.start mod entry input.args input.rt) base g true lax)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st)
     {d : LCNF.LetDecl .impure} {tail : Spec.Code} {x : FVarId} {raw : Array Spec.Arg}
     (hBody : st.body = .let d tail) (hVal : d.value = .fvar x raw)
     {loc : Spec.Location} {c : Spec.HeapCell .bits32} {f : Name} {arity : Nat} {fixed : Array (Spec.Value .bits32)}
     (read : st.sc.get x = .ok (.object (.heap loc))) (live : Spec.live st.rt.heap loc = .ok c)
     (shape : c.object = .closure f arity fixed)
-    (no : ∀ r ∈ siteRows st.ctx d x raw, r.1 ≠ rowTest x f arity fixed.size) : Stepped st := by
+    (no : ∀ r ∈ siteRows st.ctx d x raw, r.1 ≠ rowTest x f arity fixed.size) : Nonempty (GeneralStepOutcome st) := by
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   have hComp : compileCode st.ctx (.let d tail) = .ok st.code := by have h := st.compiled; rwa [hBody] at h
   have hHyg := st.hygiene; rw [hBody] at hHyg; simp only [ImpureHygiene.codeBinders] at hHyg
@@ -405,7 +404,7 @@ theorem general_step_fallback {targets : Array Spec.Decl}
   -- the source
   rcases apply_take hSrcAt hVal read live shape with ⟨N, later, fault⟩ |
     ⟨ty, args, decl, env, heap, type, mapped, found, boxed, flag, count, lt, bound, transfer, at1, _⟩
-  · exact ⟨.sourceFault N st.rt.trace fault rfl, trivial⟩
+  · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
   cases Option.some.inj (hTyDecl.symm.trans type)
   have same : vs = args := Except.ok.inj (mappedVs.symm.trans mapped)
   subst vs
@@ -417,14 +416,14 @@ theorem general_step_fallback {targets : Array Spec.Decl}
   obtain ⟨w, inLocals, related⟩ := st.image.reads trivial read
   obtain ⟨index, lookup, physical⟩ := st.image.physical inLocals
   obtain ⟨a, rfl⟩ : ∃ a, w = .word32 a := by cases related; exact ⟨_, rfl⟩
-  have tests := match_call facts.dispatch st.descriptors st.ready facts.idle st.heapRel wf related live shape lt transfer
+  have tests := match_call st.dispatch st.descriptors st.ready st.idle st.heapRel wf related live shape lt transfer
   obtain ⟨params, k, paramKinds, paramCount, passes, resultKind, passK⟩ :=
     boxed_kinds (program := mod.program) boxed
   rw [count] at paramCount
   have inTargets : decl ∈ st.ctx.closureTargets := by
     obtain ⟨_, _, _, yes⟩ := tests decl.name arity fixed.size
     obtain ⟨_, ks, _, _, _, _, _, packed⟩ := yes (by simp)
-    have := known.covers found packed
+    have := known.covers found (known.tablesEq ▸ packed)
     rw [sameTargets] at this
     rw [closureTargets_eq]
     exact this
@@ -575,12 +574,12 @@ theorem general_step_fallback {targets : Array Spec.Decl}
   cases count_ : (siteRows st.ctx d x raw).length with
   | zero =>
     rw [count_] at atLast
-    exact apply_step (CustomFrame := CustomFrame) known preserved st rfl rfl rfl (st.around facts)
+    exact apply_step (CustomFrame := CustomFrame) known preserved st rfl rfl rfl (st.around)
       (.bare caller (.refl _) st.stackRel) related values (Nat.le_succ _)
       (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) at1 called (load atLast)
   | succ depth =>
     rw [count_] at atLast
-    exact apply_step (CustomFrame := CustomFrame) known preserved st rfl rfl rfl (st.around facts)
+    exact apply_step (CustomFrame := CustomFrame) known preserved st rfl rfl rfl (st.around)
       (.site (.exact depth caller (.refl _) st.stackRel)) related values (Nat.le_succ _)
       (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) at1 called
       (load (code := []) (by simpa using atLast))

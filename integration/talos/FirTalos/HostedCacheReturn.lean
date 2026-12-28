@@ -87,7 +87,7 @@ private theorem Evaluating.advance {st next : Spec.State .bits32}
 
 /-- On a cold caller state the entry runs under the source cache frame. -/
 theorem cachedEntry_start (oracle : Spec.ExternalOracle .bits32)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)
@@ -101,7 +101,7 @@ theorem cachedEntry_start (oracle : Spec.ExternalOracle .bits32)
   have first : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry #[] rt) 1 = .inr ⟨.call entry #[],[],rt⟩ := by
     simp [Spec.atTime, Spec.step, Spec.advance, Spec.start, Spec.initNext,
-      (accepted_start accepted).2, Bind.bind, Except.bind, pure, Except.pure]
+      accepted.start.2, Bind.bind, Except.bind, pure, Except.pure]
   have entered : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry #[] rt) 2 =
         .inr ⟨.code {result := some (.scalar ty)} body,[.cache entry],rt⟩ := by
@@ -117,7 +117,7 @@ when the caller only supplies the historical run inside `Genuine.run`. -/
 theorem ScalarBody.cachedReturnType
     {base : List Spec.Location} {tr : Array Observed} {w : Nat} {r : SourceResult}
     (chain : ScalarBody body count)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)
@@ -140,7 +140,7 @@ theorem ScalarBody.cachedReturnType
     have first : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry #[] rt) 1 = .inr ⟨.call entry #[],[],rt⟩ := by
       simp [Spec.atTime, Spec.step, Spec.advance, Spec.start, Spec.initNext,
-        (accepted_start accepted).2, Bind.bind, Except.bind, pure, Except.pure]
+        accepted.start.2, Bind.bind, Except.bind, pure, Except.pure]
     have entered := cachedEntry_start oracle accepted found nullary code scalar lazy eager miss
     have inv : ∀ k st, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry #[] rt) (2+k) = .inr st → Evaluating entry ty st := by

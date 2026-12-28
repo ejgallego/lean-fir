@@ -693,7 +693,7 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
   obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
   have smallSrc := transfer input init valid start bound prims oracle host cost small
   have operations := ops same tables hosts resolved rows decoded d input init valid start
-  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
+  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted.wide
   have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   obtain ⟨live, target, localFn, offset, f, row, params, _⟩ :=
     requested_entry (code := code) (ρ := ρ) compiled d requested link artifact.exported
@@ -732,20 +732,20 @@ private theorem hostedMeetsContract_regular_or_ground_live {mod : Spec.Module}
   have hRel := live_oracleRel (privateScalarLeaf_oracleRel
     (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees)
   rcases kind with regular | ground
-  · exact compiled_meetsContract_of_protocol art src _ accepted admissible hRel (.inl regular)
+  · exact compiled_meetsContract_of_protocol art src _ accepted.wide (.inl accepted.1) admissible hRel (.inl regular)
   · have unslotted : entry ∉ instanceSlots art.artifact := by
       unfold instanceSlots
       rw [cacheDeclarationNames art.artifact, empty]
       simp
-    obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
+    obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted.wide
     have nullary : d.params = #[] := by
       cases emptyParams : d.params.isEmpty with
       | true => simpa using emptyParams
       | false =>
-        have reg := regular_of_nonempty_params accepted found emptyParams
+        have reg := regular_of_nonempty_params accepted.wide found emptyParams
         rw [ground] at reg
         cases reg
-    exact compiled_meetsContract_of_simpleGround art src _ accepted admissible hRel
+    exact compiled_meetsContract_of_simpleGround art src _ accepted.wide (.inl accepted.1) admissible hRel
       (.inr unslotted) found nullary ground code repr
 
 set_option maxHeartbeats 1200000 in

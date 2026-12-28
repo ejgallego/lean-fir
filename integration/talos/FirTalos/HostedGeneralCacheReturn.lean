@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedGeneralClosureSteps
 import FirTalos.HostedGeneralFrameRelV2
 import FirTalos.HostedMemRel
 import FirTalos.HostedInstanceImage
@@ -1489,7 +1490,7 @@ initial `GenuineCaches`, and ANY reachable step `n`:
 private theorem genuineCaches_and_frames_of_atTime
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -1510,10 +1511,10 @@ private theorem genuineCaches_and_frames_of_atTime
           Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
             (Spec.start mod name #[] rt0) k =
             .inr ⟨s.control, inner ++ [.cache name], { s.rt with trace := suffixTr }⟩) := by
-  obtain ⟨hChecked, hInitNil⟩ := accepted_start accepted
+  obtain ⟨hChecked, hInitNil⟩ := accepted.start
   have hWF := Spec.checkModule_sound hChecked
   obtain ⟨ev⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 entryArgs owned admissible
+    accepted.1 entryArgs owned admissible
   intro n
   induction n with
   | zero =>
@@ -1780,7 +1781,7 @@ At ANY reachable step `n` of ANY `Accepted` program under ANY `Admissible` oracl
 theorem genuineCaches_of_atTime
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {s : Spec.State .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -1795,7 +1796,7 @@ theorem genuineCaches_of_atTime
 theorem genuineLift_of_atTime
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {s : Spec.State .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -1806,7 +1807,7 @@ theorem genuineLift_of_atTime
       GenuineCaches mod oracle { s.rt with heap := h' } := by
   intro h' hGen0 hPres
   obtain ⟨ev⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 entryArgs owned admissible
+    accepted.1 entryArgs owned admissible
   have hOwn := ev.preserved.owned n s hAt
   have hGen := genuineCaches_of_atTime accepted entryArgs owned admissible hGen0 hAt
   exact genuineCaches_of_persistentPreserved_any hOwn.heap hGen rfl hPres
@@ -2019,6 +2020,18 @@ private theorem cachePayload_republish_memRel
             all_goals simpa [persistGlobalValue, ConcreteValue.toLaneValue, clearFailure] using hPersG
           exact hMemRel.persist objRel hPersist hMark hHeap'
 
+/-- Setting a cache slot does not change the state of the closure operations. -/
+private theorem cacheSetStep_closures {name : Name} {kind : AbiKind} {store after : Wasm.Store Host}
+    {args results : List Wasm.Value} (done : cacheSetStep name kind store args = .Return results after) :
+    after.host.closureDispatch = store.host.closureDispatch ∧
+      after.host.closureRemaining = store.host.closureRemaining := by
+  unfold cacheSetStep at done
+  repeat' first
+    | (cases done; exact ⟨rfl, rfl⟩)
+    | cases done
+    | split at done
+    | dsimp only at done
+
 /-- Unified single-slot republish step (works for BOTH empty and previously published
 slots, for EVERY `AbiKind ≠ .reuseToken` including `.erased`, and for BOTH `reuse = .frontier`
 and `reuse = .lists _` hosts!), producing the exact `cacheSetStep` transition, updated
@@ -2054,7 +2067,9 @@ private theorem republish_step_and_image
       publishedStore.host.runtime.world = store.host.runtime.world ∧
       publishedStore.host.runtime.trace = store.host.runtime.trace ∧
       publishedStore.host.failure? = none ∧
-      publishedStore.host.closureDescriptors = store.host.closureDescriptors := by
+      (publishedStore.host.closureDescriptors = store.host.closureDescriptors ∧
+        publishedStore.host.closureDispatch = store.host.closureDispatch ∧
+        publishedStore.host.closureRemaining = store.host.closureRemaining) := by
   -- Recover the existing physical cells and host slot (whether empty or already published).
   have hSlotInfo : ∃ (oldFlag oldVal : Wasm.Value) (prior : Option LaneValue),
       store.globals.globals[2 * slot]? = some oldFlag ∧
@@ -2156,7 +2171,7 @@ private theorem republish_step_and_image
         (cacheDeclarationNames_unique art) hMatchesKind,
       ⟨us, fun p hp => List.mem_cons_of_mem _ (hSub hp), hOut, hPasRel⟩⟩
   exact ⟨oldFlag, oldVal, afterCache, hOldFlag, hOldVal, hOp, hRel', hCur, hBytes,
-    hPubSlot, hInstImg', hW, hTr, hFail, hDesc'⟩
+    hPubSlot, hInstImg', hW, hTr, hFail, hDesc', (cacheSetStep_closures hOp :)⟩
 
 /-! ## 4. Target Machine Step Helpers for Cache Returns (Polymorphic `{reuse : FirTalos.Concrete.Hosting}`) -/
 
@@ -2548,7 +2563,7 @@ theorem generalFrameV2_cacheTop_return
     {x : FVarId} {name : Name} {slot setId : Nat}
     {guardLs : Wasm.Locals}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2649,7 +2664,7 @@ theorem generalFrameV2_cacheBind_return
     {amSaved : AddrMap} {callerRetKind ky : AbiKind}
     (hCustomMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2801,7 +2816,8 @@ theorem generalFrameV2_cacheBind_return
             cachesRel := hInstImg', cacheLayout := st.cacheLayout
             genuineLift := genuineLift_of_atTime accepted entryArgs owned admissible hAtNext
             amExt := st.amExt, heapRel := hMemRel'
-            descriptors := hDesc'.trans st.descriptors
+            descriptors := hDesc'.1.trans st.descriptors
+            idle := hDesc'.2.2.trans st.idle, dispatch := hDesc'.2.1.trans st.dispatch
             ready := clearFailure_of_none publishedStore hFail'
             chargeKeep := hCharge', targetAt := hTargetNext }
         exact ⟨.next st' (by dsimp only [st']; omega) (by dsimp only [st']; omega)
@@ -2838,7 +2854,7 @@ theorem generalFrameV2_cacheNested_return
     {amSaved : AddrMap} {callerRetKind ky : AbiKind}
     (hCustomMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2940,7 +2956,7 @@ theorem generalFrameV2_cacheNested_return
         obtain ⟨oldFlag2, oldVal2, afterCache2, hOldFlag2, hOldVal2, hOp2, hMemRel2, hCur2, _,
             _, hInstImg2Dup, hWorld2, hTrace2, hFail2, hDesc2⟩ :=
           republish_step_and_image (rt := rt') hInstImg1 slotRef hValRel hVMatchesKind hNotReuse hErVal
-            hMemRel1 (hDesc1.trans st.descriptors) hPers2
+            hMemRel1 (hDesc1.1.trans st.descriptors) hPers2
         have hInstImg2 : InstanceImage art init st.am rt'.globals
             (writeWasmGlobal (writeWasmGlobal afterCache2 (2 * slot + 1) (physicalOfLane c.toLaneValue))
               (2 * slot) (.i32 1)) :=
@@ -2955,7 +2971,7 @@ theorem generalFrameV2_cacheNested_return
         have hAfterInner := cacheWrapper_publish_and_ret_in st.heapRel ⟨st.descriptors, c, v, _, rfl, hValRel, hPers, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hGuardEmpty hOp1
           hOldFlag1 hOldVal1 hReturning
         obtain ⟨callerOut, ⟨hCallerImg'⟩, hCallerEmpty, hTargetNext⟩ :=
-          cacheBind_publish_and_set hMemRel1 ⟨hDesc1.trans st.descriptors, c, v, _, rfl, hValRel, hPers2, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
+          cacheBind_publish_and_set hMemRel1 ⟨hDesc1.1.trans st.descriptors, c, v, _, rfl, hValRel, hPers2, no_scalar_of_matchesKind hVMatchesKind hNotReuse⟩ resolved slotRef hOp2 hOldFlag2 hOldVal2 hAfterInner
             hAmSavedExt hValRel hCYSlot hCImg
         obtain ⟨hFreshY, hNextHyg⟩ := binderNamesUnique_let_step hCHyg
         have hEnvExtY : EnvExtends callerSc.env (Spec.boundScope callerSc y v).env :=
@@ -3014,14 +3030,16 @@ theorem generalFrameV2_cacheNested_return
             cachesRel := hInstImg2, cacheLayout := st.cacheLayout
             genuineLift := genuineLift_of_atTime accepted entryArgs owned admissible hAtNext
             amExt := st.amExt, heapRel := hMemRel2
-            descriptors := (hDesc2.trans hDesc1).trans st.descriptors
+            descriptors := (hDesc2.1.trans hDesc1.1).trans st.descriptors
+            idle := (hDesc2.2.2.trans hDesc1.2.2).trans st.idle
+            dispatch := (hDesc2.2.1.trans hDesc1.2.1).trans st.dispatch
             ready := clearFailure_of_none store2 hFail2
             chargeKeep := hCharge', targetAt := hTargetNext }
         exact ⟨.next st' (by dsimp only [st']; omega) (by dsimp only [st']; omega)
           (.inl (by dsimp only [st']; omega))⟩
       · exact ⟨.sourceFault (st.n + 3) st.rt.trace hFaultPop rfl⟩
 
-/-- **Unified 3-way cache-frame return discharge (`{reuse : FirTalos.Concrete.Hosting}`):**
+/-- **Unified return discharge (`{reuse : FirTalos.Concrete.Hosting}`):**
 Discharges ALL non-`erasedBind` `GeneralFrameV2` frames (`cacheTop`, `cacheBind`, `cacheNested`)
 directly against `st.cachesRel : InstanceImage` and `st.heapRel : MemRel reuse`, eliminating
 the `cacheFrameReturn` obligation from `HostedGeneralCases.lean` completely! -/
@@ -3034,7 +3052,8 @@ theorem generalFrameV2_cacheFrame_return
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : Accepted mod entry)
+    (tablesEq : tables = .ofModule art.symbolic)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -3071,5 +3090,10 @@ theorem generalFrameV2_cacheFrame_return
         resolved accepted entryArgs owned admissible
         hBody hSF hWF slotRef guardEmpty a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17
         a19 a20 a21 a22 amExt tailStack hRet
+  | apply facts frame =>
+      subst hSF hWF hAM hRK
+      exact apply_frame_return (CustomFrame := GeneralFrameV2 mod art caches closureCands) accepted resolved tablesEq
+        (fun facts _ _ _ _ frame => .apply facts frame) (fun h hE => GeneralFrameV2.mono h hE)
+        entryArgs owned admissible facts st hBody frame
 
 end FirTalos.HostedSteps

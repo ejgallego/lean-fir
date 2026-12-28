@@ -60,7 +60,7 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (slotted : entry ∈ instanceSlots art.artifact)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -122,7 +122,7 @@ theorem protocol_cold_fits {reuse : FirTalos.Concrete.Hosting}
   let openObs := routed_openStepObligations (reuse := reuse) (budgetGuard := True)
     (init := init) (am0 := start.2.choose)
     (entryFn := s.entry artN.adapted.wasmModule.imports.length)
-    art reord lowered valid layout hAdapt accepted hHosts.admissible hResN
+    art reord lowered valid layout hAdapt accepted closures hHosts.admissible hResN
     legal.args legal.owned hRelHostN (fun _ => hFrugalN)
   have hBehN : (hostedModelIn reuse hostedServices).Behaves tgt artN expSymN init
       (.exhausted tr w ev) :=
@@ -145,7 +145,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -162,9 +162,9 @@ theorem compiled_meetsContract_of_closedLazy_cold_closed {reuse : FirTalos.Concr
       ∃ mid, FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_discharged art src tgt
-    request accepted admissible relatedHost slotted found nullary declTy lazy
+    request accepted closures admissible relatedHost slotted found nullary declTy lazy
     declCode hNotVoid hAdaptN
-    (protocol_cold_fits art src tgt request accepted slotted found nullary declTy
+    (protocol_cold_fits art src tgt request accepted closures slotted found nullary declTy
       lazy declCode hAdaptN)
 
 /-! ## 3. Narrowing and Discharging `hAdaptN` -/
@@ -246,7 +246,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -262,7 +262,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_noTailRewrites
       ∀ f ∈ n.functions, (rewriteFunction f).1 = f) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
   compiled_meetsContract_of_closedLazy_cold_closed art src tgt
-    request accepted admissible relatedHost slotted found nullary declTy lazy
+    request accepted closures admissible relatedHost slotted found nullary declTy lazy
     declCode hNotVoid (hAdaptN_of_noTailRewrites art noTail)
 
 end FirTalos.HostedSteps

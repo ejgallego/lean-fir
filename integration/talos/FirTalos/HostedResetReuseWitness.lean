@@ -255,7 +255,7 @@ theorem updateReuseBox_meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract reuseProgram_resetReuse reuseEntryCode_resetReuse art
-    reuseSpecModule_accepted admissible reuseEntry_findDecl reuseEntry_regular
+    reuseSpecModule_accepted.wide admissible reuseEntry_findDecl reuseEntry_regular
     reuseEntry_isCode reuseEntry_type ⟨by decide, by decide⟩ (by decide)
     services tgt ordinary
 
@@ -429,7 +429,7 @@ theorem expandResetReuseFull_meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract fullReuseProgram_resetReuse fullReuseUpdateCode_resetReuse art
-    fullReuseUpdate_accepted admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
+    fullReuseUpdate_accepted.wide admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
     services tgt ordinary
 
 /-- End-to-end `MeetsContract` witness for `delAfterReset` (`ctor` + `oproj` +
@@ -443,7 +443,7 @@ theorem delAfterReset_meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract fullReuseProgram_resetReuse delAfterResetCode_resetReuse art
-    delAfterReset_accepted admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
+    delAfterReset_accepted.wide admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
     services tgt ordinary
 
 /-! ## Witness 3: Strict `checkOwnership` Branching + Join + Allocation Witness -/
@@ -530,7 +530,7 @@ theorem branchJoinRC_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract_of_checkOwnership branchJoinRCProgram_resetReuse
-    branchJoinRCCode_resetReuse art ⟨branchJoinRC_checkWith true, by cbv⟩ (branchJoinRC_checkWith false)
+    branchJoinRCCode_resetReuse art (Accepted.wide ⟨branchJoinRC_checkWith true, by cbv⟩) (branchJoinRC_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 end FirTalos.HostedResetReuseWitness

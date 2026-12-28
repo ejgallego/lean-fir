@@ -240,7 +240,7 @@ variable {mod : Spec.Module} {entry : Name} {entries : Array Name}
 fail, but the emitted code can only report an ordinary trap or stop. -/
 theorem ReadBody.noExhaustion (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (empty : art.artifact.symbolic.initializers = #[])
@@ -249,7 +249,7 @@ theorem ReadBody.noExhaustion (chain : ReadBody body count cost)
     ¬ (hostedModel services).Behaves tgt art.artifact art.exportSymbol init (.exhausted tr w ev) := by
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   have lower := chain.lowered art accepted found regular isCode
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨_,compiled⟩ := regular_lower unique isCode lower
   unfold FirTalos.function at translated
   cases prog : instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []

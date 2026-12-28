@@ -221,13 +221,12 @@ theorem general_step_under (checked : Spec.checkModule .bits32 mod = true) (noIn
       (Spec.start mod entry input.args input.rt) base g true lax)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st)
     {d : LCNF.LetDecl .impure} {tail : Spec.Code} {x : FVarId} {raw : Array Spec.Arg}
     (hBody : st.body = .let d tail) (hVal : d.value = .fvar x raw)
     {loc : Spec.Location} {c : Spec.HeapCell .bits32} {f : Name} {arity : Nat} {fixed : Array (Spec.Value .bits32)}
     (read : st.sc.get x = .ok (.object (.heap loc))) (live : Spec.live st.rt.heap loc = .ok c)
     (shape : c.object = .closure f arity fixed) (size : fixed.size + raw.size < arity)
-    (row : ∃ r ∈ siteRows st.ctx d x raw, r.1 = rowTest x f arity fixed.size) : Stepped st := by
+    (row : ∃ r ∈ siteRows st.ctx d x raw, r.1 = rowTest x f arity fixed.size) : Nonempty (GeneralStepOutcome st) := by
   subst tablesEq
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   have hComp : compileCode st.ctx (.let d tail) = .ok st.code := by have h := st.compiled; rwa [hBody] at h
@@ -243,7 +242,7 @@ theorem general_step_under (checked : Spec.checkModule .bits32 mod = true) (noIn
   -- the source
   rcases apply_under hSrcAt hVal read live shape size hLetKept with ⟨N, later, fault⟩ |
     ⟨ty, args, decl, env, heap, type, mapped, found, boxed, flag, count, less, bound, transfer, hMatch, at1, at3⟩
-  · exact ⟨.sourceFault N st.rt.trace fault rfl, trivial⟩
+  · exact ⟨.sourceFault N st.rt.trace fault rfl⟩
   cases Option.some.inj (hTyDecl.symm.trans type)
   have lt : fixed.size < arity := by omega
   have declMem : decl ∈ mod.program.decls := Array.mem_of_find?_eq_some found
@@ -261,7 +260,7 @@ theorem general_step_under (checked : Spec.checkModule .bits32 mod = true) (noIn
   obtain ⟨w, inLocals, related⟩ := st.image.reads trivial read
   obtain ⟨index, lookup, physical⟩ := st.image.physical inLocals
   obtain ⟨a, rfl⟩ : ∃ a, w = .word32 a := by cases related; exact ⟨_, rfl⟩
-  have tests := match_call facts.dispatch st.descriptors st.ready facts.idle st.heapRel wf related live shape lt transfer
+  have tests := match_call st.dispatch st.descriptors st.ready st.idle st.heapRel wf related live shape lt transfer
   rcases run_rows tests lookup art.adaptedFromSource resolved physical st.emptyStack _ (fun r mem => (rowOk r mem).1) _ _ _ _ _ emitChain
     reached with ⟨depth, r, labels', rowCode, mem₁, ks, lanes, left, mem, same, emitRow, pending, caps, packed, atRow⟩ |
       ⟨no, _⟩
@@ -340,7 +339,7 @@ theorem general_step_under (checked : Spec.checkModule .bits32 mod = true) (noIn
     (next := ⟨.code (Spec.boundScope st.sc d.fvarId (Spec.alloc heap (.closure decl.name arity (fixed ++ args))).2) tail,
       st.sFrames, { st.rt with heap := (Spec.alloc heap (.closure decl.name arity (fixed ++ args))).1 }⟩)
     (store := inApplication st.store mem₂ ⟨a, decl.name, arity, ks, lanes⟩ 0) (outer := [])
-    art.adaptedFromSource resolved known facts.dispatch st.descriptors rfl heapRel called emitCall newCaps less small
+    art.adaptedFromSource resolved known st.dispatch st.descriptors rfl heapRel called emitCall newCaps less small
     newCaps.count ((List.length_map _).trans wordCount) (by simpa [fieldValues] using decoded) st.image rfl rfl
     (fun t ty => by cases Option.some.inj (hTyDecl.symm.trans ty); exact hMatch)
     (by rw [List.append_nil]; exact atCall)
@@ -397,13 +396,12 @@ theorem general_step_under (checked : Spec.checkModule .bits32 mod = true) (noIn
         genuineLift := fun hGen hP => st.genuineLift hGen
           (persistentPreserved_trans persistent hP)
         amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
-        descriptors := st.descriptors
+        descriptors := st.descriptors, idle := rfl, dispatch := st.dispatch
         chargeKeep := fun hG {extra} b =>
           keepCharge (traceBytes st.rt.trace + extra) (charged _ (st.chargeKeep hG b))
         targetAt := landed }
-      (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega)), ?_⟩
-    exact ⟨rfl, facts.dispatch⟩
-  · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified liveAt stopped, trivial⟩
+      (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+  · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified liveAt stopped⟩
     intro hG extra hWithin room hSmall
     have hSmallBound := hSmall (st.n + 3) _ at3
     dsimp only at hSmallBound noRoom

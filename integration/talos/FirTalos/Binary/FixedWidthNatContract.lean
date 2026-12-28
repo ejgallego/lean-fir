@@ -3138,20 +3138,21 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt := by
     rcases kind with regular | ground
-    · exact compiled_meetsContract_of_protocol h src tgt accepted admissible canonicalRel (.inl regular)
+    · exact compiled_meetsContract_of_protocol h src tgt accepted.wide (.inl accepted.1) admissible
+        canonicalRel (.inl regular)
     · have unslotted : entry ∉ instanceSlots h.artifact := by
         unfold instanceSlots
         rw [cacheDeclarationNames h.artifact, link.empty]
         simp
-      obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry h accepted
+      obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry h accepted.wide
       have nullary : d.params = #[] := by
         cases emptyParams : d.params.isEmpty with
         | true => simpa using emptyParams
         | false =>
-          have reg := regular_of_nonempty_params accepted found emptyParams
+          have reg := regular_of_nonempty_params accepted.wide found emptyParams
           rw [ground] at reg
           cases reg
-      exact compiled_meetsContract_of_simpleGround h src tgt accepted admissible canonicalRel
+      exact compiled_meetsContract_of_simpleGround h src tgt accepted.wide (.inl accepted.1) admissible canonicalRel
         (.inr unslotted) found nullary ground code repr
   have supp : SupportedExternalKeys (ExternalDecl mod) artifact.artifact.source := by
     intro i mem

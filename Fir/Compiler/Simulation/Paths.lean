@@ -934,7 +934,8 @@ theorem exhausted_refines_of_prefix
 open Fir.LeanIR.Spec
 
 /-- The exact cut sequence and typed preservation facts obtained for one
-accepted Tier 1 entry. -/
+entry that the wide ownership check accepts. The binding facts allow partial
+applications and applications. -/
 structure Tier1Evidence
     (m : Spec.Module) (entry : Lean.Name) (oracle : Spec.ExternalOracle .bits32)
     (policy : Spec.ExclusivityPolicy .bits32)
@@ -944,7 +945,7 @@ structure Tier1Evidence
   rules : Spec.RC.Rules true m invariant base
   cuts : Nat → Spec.Cut .bits32
   preserved : Spec.Preserved m policy oracle
-    (Spec.start m entry args rt) base cuts
+    (Spec.start m entry args rt) base cuts (clo := true)
   invariantAt : ∀ n s,
     Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr s →
       invariant s (cuts n)
@@ -956,13 +957,13 @@ theorem tier1Evidence_of_check
     {policy : Spec.ExclusivityPolicy .bits32}
     {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
     {rt : Spec.Runtime .bits32}
-    (checked : Spec.checkTier1Ownership .bits32 m entry = .ok ())
+    (checked : Spec.checkTier1Wide .bits32 m entry = .ok ())
     (entryArgs : Spec.EntryArgs m entry args base)
     (initial : Spec.Owned m (Spec.start m entry args rt) [] Spec.noSlots base)
     (admissible : Spec.ExternalOracle.Admissible m oracle) :
     Nonempty (Tier1Evidence m entry oracle policy args base rt) := by
   obtain ⟨invariant, rules, cuts, preserved, invariantAt⟩ :=
-    Spec.tier1_preservation checked entryArgs initial admissible policy
+    Spec.wide_preservation checked entryArgs initial admissible policy
   exact ⟨⟨invariant, rules, cuts, preserved, invariantAt⟩⟩
 
 /-! The actual Spec machine. -/

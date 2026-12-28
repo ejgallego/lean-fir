@@ -38,7 +38,7 @@ initializer slots. No shape or spare-space assumption on inputs is needed. -/
 theorem ReadBody.meetsContract
     (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -77,7 +77,7 @@ theorem ReadBody.meetsContract
       chain.behavior art accepted admissible found regular isCode repr lane resolved empty
         services tgt legal safe start
     obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-      accepted.tier1 legal.args legal.owned admissible
+      accepted.1 legal.args legal.owned admissible
     have owned := owned_scalar_return evidence final rfl immediate
     rw [(runs out).mp run]
     refine ⟨_, source_of_owned_return legal.trace final owned, ?_, rfl, ?_⟩

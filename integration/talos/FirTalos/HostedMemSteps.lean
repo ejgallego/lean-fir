@@ -111,7 +111,7 @@ theorem box_ends {type : Expr} {y : FVarId} (boxed : d.value = .box type y)
     exact ends.ends state object matched (persistentPreserved_payload_box payload)
 
 theorem ctor_ends {entry : Name} {input : SourceInput} {n : Nat} {info : LCNF.CtorInfo} {raw : Array Spec.Arg}
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle

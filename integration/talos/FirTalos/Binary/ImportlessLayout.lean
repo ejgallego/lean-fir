@@ -287,7 +287,7 @@ theorem binaryArtifactRefines_internal_regular
     exact lower
   apply binaryArtifactRefines_internal artifact h accepted bare
   exact (generalFrameV2_compiled_meetsContract (reuse := .lists CallGuard.strict)
-    h raw accepted admissible found regular isCode repr kept tgt
+    h raw accepted.wide (.inl accepted.1) admissible found regular isCode repr kept tgt
     (fun req _ _ _ _ _ wf => (no_request_internal h (same ▸ bare) req wf).elim)).1
 
 end FirTalos.Linking

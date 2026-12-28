@@ -8,9 +8,7 @@ import FirTalos.HostedResetReuseExec
 
 One step of `SimStateRel` at `let d := f raw` with too few arguments for `f`.
 The step works for every compiled module, with both kinds of hosts, at any
-call depth and after any trace. The state relation needs two more facts about
-the host (`ClosureFacts`): the function table is the one of the module, and no
-arguments of an earlier closure call are pending. The step keeps both.
+call depth and after any trace.
 -/
 
 set_option autoImplicit false
@@ -36,19 +34,6 @@ variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : Clo
   {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
   {budgetGuard : Prop} {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
   {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-
-/-- What a state needs besides `SimStateRel` when the program has closures. -/
-structure ClosureFacts (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-    budgetGuard input init am0 initial reuse) : Prop where
-  idle : st.store.host.closureRemaining = 0
-  dispatch : st.store.host.closureDispatch = tables.dispatch
-
-/-- One step that keeps these facts. -/
-def Stepped (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
-    budgetGuard input init am0 initial reuse) : Prop :=
-  ∃ out : GeneralStepOutcome st, match out with
-    | .next st' _ _ _ => ClosureFacts st'
-    | _ => True
 
 theorem checkInstructions_partialApply_push_labels {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function}
     {checkLabels : List Fir.Wasm.LabelTarget} {f : Name} {arity fixed : Nat} {raw : Array Spec.Arg}
@@ -87,8 +72,8 @@ theorem general_step_pap (resolved : FirTalos.Concrete.resolveHostsIn reuse art.
     (customFrameMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
       init am0 initial reuse)
-    (facts : ClosureFacts st) {d : LCNF.LetDecl .impure} {tail : Spec.Code} {f : Name} {raw : Array Spec.Arg}
-    (hBody : st.body = .let d tail) (hVal : d.value = .pap f raw) : Stepped st := by
+    {d : LCNF.LetDecl .impure} {tail : Spec.Code} {f : Name} {raw : Array Spec.Arg}
+    (hBody : st.body = .let d tail) (hVal : d.value = .pap f raw) : Nonempty (GeneralStepOutcome st) := by
   subst tablesEq
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
   have hComp := st.compiled; rw [hBody] at hComp
@@ -108,9 +93,9 @@ theorem general_step_pap (resolved : FirTalos.Concrete.resolveHostsIn reuse art.
       noFail_bind (noFail_ensure _ _) fun _ => noFail_bind (noFail_arrayMapM (noFail_scopeArg st.sc) raw) fun _ =>
       noFail_bind noFail_bindParams fun _ => noFail_bind (noFail_pure _) fun _ => noFail_continueLet _ _ _ _ _ _
   rcases hProg with ⟨next, hStep⟩ | hFault
-  case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl, trivial⟩
+  case inr => exact ⟨.sourceFault (st.n + 1) st.rt.trace hFault rfl⟩
   obtain ⟨arity, kinds, kResult, restCode, last, hKind, hSize, hCodeEq, compiledRest, emittedRest, ends⟩ :=
-    pap_ends hVal rfl hStep hComp st.emitted st.image art.adaptedFromSource resolved known facts.dispatch st.descriptors
+    pap_ends hVal rfl hStep hComp st.emitted st.image art.adaptedFromSource resolved known st.dispatch st.descriptors
       st.heapRel st.targetAt
   rcases ends with
     ⟨v, out, mem, am', nextEq, ⟨obj, hvObj⟩, hMatch, persStep, ext, postHeap, keepCharge, ⟨img'⟩, stackEq, later⟩ |
@@ -153,8 +138,8 @@ theorem general_step_pap (resolved : FirTalos.Concrete.resolveHostsIn reuse art.
         amExt := st.amExt.trans ext, heapRel := postHeap, ready := rfl
         chargeKeep := fun hG {extra} b => keepCharge (traceBytes st.rt.trace + extra) (st.chargeKeep hG b)
         targetAt := later }
-      (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega)), ⟨facts.idle, facts.dispatch⟩⟩
-  · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped, trivial⟩
+      (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
+  · refine ⟨.exhaustion failAt witness cut ?_ idxEq classified live stopped⟩
     intro hG extra hWithin room hSmall
     have hNextAtOracle : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (st.n + 1) = .inr next := by

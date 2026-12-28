@@ -209,7 +209,7 @@ for a module with import-free rows, irrespective of its size. -/
 theorem ImportFreeProgram.compiled
     (fragment : ImportFreeProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     art.artifact.symbolic.imports = #[] ∧ art.artifact.symbolic.initializers = #[] ∧
       FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok ⟨[]⟩ := by
   obtain ⟨lowered,compiled,routed⟩ := hostedCompile_lower_and_route art.compiled
@@ -221,7 +221,7 @@ theorem ImportFreeProgram.compiled
   rw [route_empty noCache] at routed
   have same := Except.ok.inj routed
   have closed : art.artifact.symbolic.imports = #[] := by
-    rw [← same, imports, fragment.no_imports (accepted_start accepted).1 lowering]
+    rw [← same, imports, fragment.no_imports accepted.start.1 lowering]
   refine ⟨closed, by rw [← same, noCache], ?_⟩
   have valid := adapt_source_valid art.artifact.adaptedFromSource
   simp [FirTalos.Concrete.resolveHosts, FirTalos.Concrete.resolveHostsIn, valid, closed, resolveImports, bind, Except.bind,
@@ -241,7 +241,7 @@ theorem ScalarProgram.no_imports (fragment : ScalarProgram mod.program)
 theorem ScalarProgram.compiled
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     art.artifact.symbolic.imports = #[] ∧ art.artifact.symbolic.initializers = #[] ∧
       FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok ⟨[]⟩ :=
   fragment.importFree.compiled art accepted

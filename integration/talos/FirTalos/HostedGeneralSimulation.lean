@@ -589,6 +589,9 @@ structure SimStateRel
   heapRel : MemRel reuse tables rt.heap store.host.runtime.heap am
   descriptors : store.host.closureDescriptors = tables.descriptors
   ready : clearFailure store = store
+  /-- No application is between its match and its projections. -/
+  idle : store.host.closureRemaining = 0
+  dispatch : store.host.closureDispatch = tables.dispatch
   chargeKeep : budgetGuard → ∀ {extra}, WithinReserve extra init.state.mem input.rt →
     WithinReserve extra store.host.runtime.heap rt
   targetAt : atTime (returnMachine (readInstance art init) (services.trap tgt)
@@ -779,6 +782,24 @@ structure UnslottedTopReturnOutcome
   the cursor bound at the last simulation checkpoint valid through return. -/
   hCursor : finalStore.host.runtime.heap.heapCursor = st.store.host.runtime.heap.heapCursor
 
+/-- The operations on closures. -/
+def ClosureLet : LCNF.LetValue .impure → Prop
+  | .pap .. | .fvar .. => True
+  | _ => False
+
+/-- A step from every state that makes or applies a closure. -/
+def ClosureSteps
+    (mod : Spec.Module) (entry : Name) (art : HostedArtifact)
+    (tables : ClosureTables) (hosts : FirTalos.Concrete.ResolvedHosts)
+    (services : HostServices) (oracle : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
+    (caches : Array Name) (closureCands : Option (Array Spec.Decl))
+    (CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop)
+    (budgetGuard : Prop) (input : SourceInput) (init : TargetInit) (am0 : AddrMap)
+    (initial : StructuredWasmState Host) (reuse : FirTalos.Concrete.Hosting) : Prop :=
+  ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame
+      budgetGuard input init am0 initial reuse) (d : LCNF.LetDecl .impure) (tail : Spec.Code),
+    st.body = .let d tail → ClosureLet d.value → Nonempty (GeneralStepOutcome st)
+
 /-- Semantic cases still needed by the general step theorem. The lookup table
 and frame extension law are shared inputs to the other cases. -/
 structure OpenStepObligations
@@ -797,6 +818,9 @@ structure OpenStepObligations
   internalFunc? : ∀ (d : Spec.Decl) (body : Spec.Code),
     d ∈ mod.program.decls → d.value = .code body →
     Option (GeneralInternalFuncEntry mod art caches closureCands d body)
+  /-- Making a closure and applying one. -/
+  closureStep : ClosureSteps mod entry art tables hosts services oracle tgt caches closureCands
+    CustomFrame budgetGuard input init am0 initial reuse
   /-- A cold nullary constant call. Hits are handled by the general theorem. -/
   cachedCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
@@ -855,6 +879,9 @@ structure OpenStepCore
   internalFunc? : ∀ (d : Spec.Decl) (body : Spec.Code),
     d ∈ mod.program.decls → d.value = .code body →
     Option (GeneralInternalFuncEntry mod art caches closureCands d body)
+  /-- Making a closure and applying one. -/
+  closureStep : ClosureSteps mod entry art tables hosts services oracle tgt caches closureCands
+    CustomFrame budgetGuard input init am0 initial reuse
   cachedCall :
     ∀ (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands
         CustomFrame budgetGuard input init am0 initial reuse)
@@ -1463,7 +1490,7 @@ theorem general_step_with_customReturn
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (art : HostedArtifact)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1478,7 +1505,7 @@ theorem general_step_with_customReturn
       Nonempty (GeneralStepOutcome st)) :
     Nonempty (GeneralStepOutcome st) := by
   have hValidatedMod := adapt_source_valid art.adaptedFromSource
-  have hCheckedMod := (accepted_start accepted).1
+  have hCheckedMod := accepted.start.1
   cases hBody : st.body with
   | «fun» _ _ h => nomatch h
   | unreach ty =>
@@ -1495,7 +1522,7 @@ theorem general_step_with_customReturn
         resTy, retKind, declMem, declCode, lowered, results, bodySub, checkCode, declTy, resEq, retSound,
         compiled, emitted, validated, nodup, image, emptyStack, kindSound, hygiene,
         labelStack, stackRel, sourceAt, traceRel, worldEq, hiddenWorld, cachesRel, cacheLayout,
-        genuineLift, amExt, heapRel, descriptors, ready, chargeKeep, targetAt⟩
+        genuineLift, amExt, heapRel, descriptors, ready, idle, dispatch, chargeKeep, targetAt⟩
       dsimp only at hBody; subst body
       have hFixed : Spec.RC.ReturnFixed sc x :=
         checked_representation (input := input) accepted entryArgs owned admissible sourceAt
@@ -1590,7 +1617,7 @@ theorem general_step_with_customReturn
                   traceRel := traceRel, worldEq := worldEq, hiddenWorld := hiddenWorld
                   cachesRel := cachesRel, cacheLayout := cacheLayout, genuineLift := genuineLift
                   amExt := amExt, heapRel := heapRel
-                  descriptors := descriptors, ready := ready
+                  descriptors := descriptors, ready := ready, idle := idle, dispatch := dispatch
                   chargeKeep := chargeKeep, targetAt := hTargetNext }
                 (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
             · exact ⟨.sourceFault (n + 2) rt.trace hFaultPop rfl⟩
@@ -2468,7 +2495,7 @@ theorem general_step_with_customReturn
         fun v => EnvExtends.cons_fresh fun p hp => hFreshD p.1 (List.mem_map.mpr ⟨p, hp, rfl⟩)
       obtain ⟨g0, hChk0⟩ := st.checkCode; rw [hBody] at hChk0
       obtain ⟨tDecl, g', hTyDecl, hLetChk, hChkRest⟩ := check_let_tail_dc' hChk0
-      have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+      have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
         checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
       cases hVal : d.value with
       | proj _ _ _ h => nomatch h
@@ -3264,7 +3291,7 @@ theorem general_step_with_customReturn
           have law := targetTraceStepLaw (terminal := readReturn (readInstance art init))
             (classifyTrap := classifyHeapTrap (viewEvents id) (services.trap tgt)) imported
           have large : FirTalos.Concrete.BoxedLarge st.rt.heap := by
-            obtain ⟨_, _, _, valid, _⟩ := Spec.tier1_preservation accepted.tier1 entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
+            obtain ⟨_, _, _, valid, _⟩ := Spec.wide_preservation accepted.1 entryArgs owned admissible (Spec.stickyRcPolicy .bits32)
             exact .of_ownership (valid.owned _ _ hSrcAt).heap
           have seg : ∃ advance : SegmentAdvance
               (target := localMachine (readReturn (readInstance art init)) (services.trap tgt) imported)
@@ -3569,8 +3596,7 @@ theorem general_step_with_customReturn
             rw [hTrSame] at hSmallBound
             exact noRoom (traceBytes st.rt.trace + extra) (st.chargeKeep hG hWithin)
               (by omega)
-      | pap _ _ | fvar _ _ =>
-          simp [Spec.RC.KeptProducer, hVal] at hProducer
+      | pap _ _ | fvar _ _ => exact openObs.closureStep st d tail hBody (by rw [hVal]; trivial)
       | fap callee args =>
           cases hEmptyArgs : args.isEmpty with
           | true =>
@@ -3867,6 +3893,7 @@ theorem general_step_with_customReturn
                                       cachesRel := st.cachesRel, cacheLayout := st.cacheLayout, genuineLift := st.genuineLift
                                       amExt := st.amExt, heapRel := st.heapRel
                                       descriptors := st.descriptors, ready := st.ready
+                                      idle := st.idle, dispatch := st.dispatch
                                       chargeKeep := st.chargeKeep, targetAt := hAfterCall }
                                     (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
                                 · have hCTyEv : calleeTy = .erased ∨ calleeTy = .void := by
@@ -3905,7 +3932,7 @@ theorem general_step
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (art : HostedArtifact)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -3918,6 +3945,7 @@ theorem general_step
   general_step_with_customReturn art accepted admissible resolved entryArgs owned
     ({ customFrameMono := openObs.customFrameMono
        internalFunc? := openObs.internalFunc?
+       closureStep := openObs.closureStep
        cachedCall := openObs.cachedCall
        externalCall := openObs.externalCall
        internalCallFallback := openObs.internalCallFallback } :
@@ -4828,7 +4856,7 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard allowUnslotted : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (_accepted : Accepted mod entry)
+    (_accepted : WideAccepted mod entry)
     (_admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -5694,7 +5722,7 @@ theorem general_behavior {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (selected : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f)
@@ -5785,7 +5813,7 @@ uses this for `Contract.ResultRel` at the runtime before the value is stored. -/
 theorem owned_cacheReturn_of_accepted
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32} {rtMid : Spec.Runtime .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -5795,21 +5823,21 @@ theorem owned_cacheReturn_of_accepted
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [.cache entry], rtMid⟩) :
     Spec.Owned mod ⟨.ret v, [], { rtMid with trace := #[] }⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_cacheReturn (WideCheck.wide_of_tier1 accepted.tier1) entryArgs initial admissible (.inr ⟨entry, rfl⟩) reached
+  WideCheck.wide_cacheReturn (accepted.1) entryArgs initial admissible (.inr ⟨entry, rfl⟩) reached
 
 /-- When an accepted entry of any class returns to the host, no field is open and
 the result and the shares of the host pay for the whole heap. -/
 theorem owned_return_of_accepted_any
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32} {rt : Spec.Runtime .bits32}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.ret v, [], rt⟩) :
     Spec.Owned mod ⟨.ret v, [], rt⟩ [] Spec.noSlots input.base :=
-  WideCheck.wide_return (WideCheck.wide_of_tier1 accepted.tier1) entryArgs initial admissible reached (.inl rfl)
+  WideCheck.wide_return (accepted.1) entryArgs initial admissible reached (.inl rfl)
 
 private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting}
     {mod : Spec.Module} {entry : Name}
@@ -5819,7 +5847,7 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
     {budgetGuard allowUnslotted : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6165,7 +6193,7 @@ theorem general_refines_artifact {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6206,7 +6234,7 @@ theorem general_refines_artifact_with_step {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6249,7 +6277,7 @@ theorem general_noExhaustion_with_step {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {frugalOracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6303,7 +6331,7 @@ theorem general_noExhaustion {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {frugalOracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6341,7 +6369,7 @@ theorem general_artifactRefines {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (services : HostServices) (tgt : TargetOracle)
@@ -6412,9 +6440,9 @@ theorem general_validCutIsReal {reuse : FirTalos.Concrete.Hosting}
   exact hostedModel.cut_real cut
 
 private theorem resolveHostsIn_of_accepted {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    (accepted : Accepted mod entry) (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
+    (accepted : WideAccepted mod entry) (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
     ∃ hosts, FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts := by
-  obtain ⟨hosts, resolved⟩ := FirTalos.HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted art
+  obtain ⟨hosts, resolved⟩ := FirTalos.HostedCompileResolves.resolveHosts_of_hostedBackend_compile accepted.start.1 art
   cases reuse
   · exact ⟨hosts, resolved⟩
   · exact FirTalos.Concrete.resolveHosts_reuse resolved
@@ -6434,7 +6462,7 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
     (relatedHost : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
@@ -6507,7 +6535,7 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)

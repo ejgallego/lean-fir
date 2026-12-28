@@ -74,7 +74,7 @@ theorem binaryMeetsContract_constants_words_via
     keepsRel (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted request admissible related
+    compiled_meetsContract_hosted h src tgt accepted.wide (.inl accepted.1) request admissible related
   refine ⟨binaryArtifactRefines_constants_pinned (tgt := tgt) artifact h accepted parts layout linked
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1) ?_ hosted.1,
     external_headroom_constants (scalarExternalTarget mod) artifact h accepted request parts keys admissible

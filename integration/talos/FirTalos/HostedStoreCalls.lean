@@ -162,7 +162,7 @@ private theorem ctor_cost {info : LCNF.CtorInfo} {xs : Array (Spec.Value .bits32
   exact Nat.add_le_add_left (cellBytes_le _) _
 
 theorem ctor_allocated {entry : Name} {input : SourceInput} {n : Nat} {info : LCNF.CtorInfo} {raw : Array Spec.Arg}
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle

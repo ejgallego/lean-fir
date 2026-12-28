@@ -970,7 +970,7 @@ theorem refCtor_step_exec_frames_budget
     {wFrames : List StructuredWasmFrame}
     {initial : StructuredWasmState Host} {ls : Wasm.Locals} {am : AddrMap}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -3622,6 +3622,36 @@ theorem lowerDeclWithClosureCandidates_resultKind_sound {program : ImpureProgram
   have hVMDecl := valueMatchesKind_of_matchesType hKDecl hMatch
   have hVMRet := (valueMatchesKind_of_leanCompatible_iff hRetCompat).mpr hVMDecl
   exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp hVMRet
+
+/-- Generalizes `lowerDeclWithClosureCandidates_resultKind_sound` to every non-`.void`
+return type `ty` (including `ty = .erased`, which lowers to `fn.results = #[.erased]`). -/
+theorem lowerDeclWithClosureCandidates_resultKind_sound_not_void
+    {program : ImpureProgram} {caches : Array Name}
+    {closureCands : Option (Array Spec.Decl)}
+    {decl : Spec.Decl} {body : Spec.Code} {fn : Fir.Wasm.Function} {ty : ImpureType}
+    (isCode : decl.value = .code body)
+    (hTy : ImpureType.ofExpr? decl.type = some ty)
+    (hNotVoid : ty ≠ .void)
+    (hLower : lowerDeclWithClosureCandidates program caches closureCands decl = .ok (some fn)) :
+    ∃ kRet, fn.results = #[kRet] ∧
+      ∀ ky v, kRet.leanCompatible ky = true → v.matchesType ty = true → ValueMatchesKind ky v := by
+  by_cases hErased : ty = .erased
+  · subst ty
+    obtain ⟨_, _, _, _, results, _, _, _, _, hRes, _, _, hFnRes, _, _⟩ :=
+      Fir.Compiler.Coverage.lowerDecl_code_success_fields isCode hLower
+    have hAbi : Fir.Wasm.abiKind? decl.type = .ok (some .erased) := by
+      simpa [Fir.Wasm.impureTypeToAbiKind?] using
+        Fir.Wasm.abiKind?_eq_impureType_ofExpr? decl.type .erased hTy
+    have hEff : Fir.Wasm.effectiveDeclarationResultKind? decl = some .erased := by
+      simp [Fir.Wasm.effectiveDeclarationResultKind?, hAbi]
+    rw [hEff] at hRes
+    have hFnResEq : fn.results = #[.erased] := hFnRes.trans hRes
+    refine ⟨.erased, hFnResEq, ?_⟩
+    intro ky v hCompat hMatch
+    have hVMEr : ValueMatchesKind .erased v :=
+      valueMatchesKind_of_matchesType (ty := .erased) (k := .erased) rfl hMatch
+    exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp hVMEr
+  · exact lowerDeclWithClosureCandidates_resultKind_sound isCode hTy ⟨hErased, hNotVoid⟩ hLower
 
 /-- Generalized `directCall_eval_args` working for ANY `ctx` (arbitrary `joins`,
 `cachedDeclarations`, `closureCandidates?`) and allowing erased-valued local

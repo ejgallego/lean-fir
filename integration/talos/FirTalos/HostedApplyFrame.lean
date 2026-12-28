@@ -3,25 +3,10 @@ import FirTalos.HostedApplyEntry
 import FirTalos.HostedClosureFrame
 
 /-!
-# Frames of the apply functions
+# Running the rows of the apply functions
 
-A site without a row for its closure calls `apply_n`, and a row of `apply_n`
-with too many arguments calls the next apply function. The source has no such
-frames: there the closure is applied at the site.
-
-- `ResultFrame.forward`: a row of an apply function waits for the result. It
-  stores the result and returns it. The source has no frame for it.
-- `ApplyFrame.pending`: a row waits for a function that it will apply to the
-  arguments that are left. The source has the frame `.apply` with these
-  arguments. The frame relates the words in the locals to the values only.
-  Their ownership is a fact of the source, which counts the arguments of an
-  `.apply` frame as roots.
-
-A frame `.apply` of the source stands directly on the frame of a let. So below
-`pending` and `forward` there is no other `pending`.
-
-If the function of a pending row returns an erased value, the source goes wrong
-when it applies this value. So nothing is needed after such a return.
+The target steps from the end of a row to the call frame below it, for the
+frames of `HostedCallFrames`.
 -/
 
 set_option autoImplicit false
@@ -34,22 +19,6 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTal
 open FirTalos.HostedTrace
 open private unwind_under_labels reload_result_local from FirTalos.HostedClosureUnder
 
-/-- The code of `storeResult`. -/
-def storeProg (n : Nat) (k : AbiKind) : Wasm.Program :=
-  if k == .erased then [.localSet (n + 2), .const 0, .localSet (n + 1)] else [.localSet (n + 1)]
-
-/-- The code of `applyExcess`. -/
-def excessProg (n taken callee : Nat) : Wasm.Program :=
-  .localGet (n + 1) :: (List.range (n - taken)).map (fun i => .localGet (taken + i + 1)) ++
-    [.call callee, .localSet (n + 1)]
-
-/-- The frames of a call in a row of `apply_n`, below `depth` other tests. `after` is the code of the row
-after the call. -/
-def rowFrames (n : Nat) (ls : Wasm.Locals) (depth : Nat) (after outer : Wasm.Program)
-    (frames : List StructuredWasmFrame) : List StructuredWasmFrame :=
-  .call 1 [] ls after :: (List.replicate depth (.label 0 [] []) ++
-    .label 0 [] (.localGet (n + 1) :: .ret :: outer) :: frames)
-
 variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : ClosureTables}
   {hosts : FirTalos.Concrete.ResolvedHosts} {services : HostServices} {oracle : Spec.ExternalOracle .bits32}
   {tgt : TargetOracle} {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
@@ -57,67 +26,6 @@ variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : Clo
   {budgetGuard : Prop} {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
   {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
   {Stack : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
-
-/-- The frames that wait for the result of an application: the let of the site, below any number of rows
-that forward the result. The site calls from a row or after its tests (`site`). A site without rows has no tests,
-and it calls the apply function directly (`bare`). -/
-inductive ResultFrame (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name)
-    (closureCands : Option (Array Spec.Decl))
-    (Stack : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop) :
-    List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop where
-  | site {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {k : AbiKind}
-      (frame : ClosureFrame mod art caches closureCands Stack sf wf am k) :
-      ResultFrame mod art caches closureCands Stack sf wf am k
-  | bare {sc : Spec.Scope .bits32} {y : FVarId} {letTy : ImpureType} {tail : Spec.Code} {ls : Wasm.Locals}
-      {dest : Nat} {rest : Wasm.Program} {inner : List StructuredWasmFrame} {amSaved am : AddrMap}
-      {callerKind : AbiKind} {sRest : List (Spec.Frame .bits32)} {wRest : List StructuredWasmFrame}
-      (caller : Nonempty (KeptCaller mod art caches closureCands sc y letTy tail ls dest rest inner amSaved .tobject
-        callerKind))
-      (amExt : amSaved.Extends am) (tailStack : Stack sRest wRest amSaved callerKind) :
-      ResultFrame mod art caches closureCands Stack (.bind sc y letTy tail :: sRest)
-        (.call 1 [] ls (.localSet dest :: .localGet dest :: .localSet dest :: rest) :: (inner ++ wRest)) am .tobject
-  | forward {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {k : AbiKind}
-      {n : Nat} {ls : Wasm.Locals} {outer : Wasm.Program} (depth : Nat)
-      (slots : ls.params.length + ls.locals.length = n + 3) (passes : Passable k)
-      (below : ResultFrame mod art caches closureCands Stack sf wf am .tobject) :
-      ResultFrame mod art caches closureCands Stack sf (rowFrames n ls depth (storeProg n k) outer wf) am k
-
-/-- The frames of a function that a site or a row of an apply function has called. -/
-inductive ApplyFrame (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name)
-    (closureCands : Option (Array Spec.Decl))
-    (Stack : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop) :
-    List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop where
-  | result {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {k : AbiKind}
-      (frame : ResultFrame mod art caches closureCands Stack sf wf am k) :
-      ApplyFrame mod art caches closureCands Stack sf wf am k
-  | pending {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {k : AbiKind}
-      {n taken callee : Nat} {ls : Wasm.Locals} {outer : Wasm.Program} {extra : Array (Spec.Value .bits32)}
-      {fields : List Word32} (depth : Nat)
-      (slots : ls.params.length + ls.locals.length = n + 3) (passes : Passable k)
-      (more : taken < n) (count : extra.size = n - taken)
-      (loads : ∀ (i : Nat) (w : Word32), fields[i]? = some w → ls.get (taken + i + 1) = some (objectArg w))
-      (values : TraceRel (SpecValueRel am) (fields.map ConcreteValue.word32).toArray extra)
-      (called : callIndex? art.symbolic (.declaration (applyName (n - taken))) = some callee)
-      (below : ResultFrame mod art caches closureCands Stack sf wf am .tobject) :
-      ApplyFrame mod art caches closureCands Stack (.apply extra :: sf)
-        (rowFrames n ls depth (storeProg n k ++ excessProg n taken callee) outer wf) am k
-
-theorem ResultFrame.mono {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am am' : AddrMap}
-    {k : AbiKind} (frame : ResultFrame mod art caches closureCands Stack sf wf am k) (ext : am.Extends am') :
-    ResultFrame mod art caches closureCands Stack sf wf am' k := by
-  induction frame with
-  | site frame => exact .site (frame.mono ext)
-  | bare caller amExt tailStack => exact .bare caller (amExt.trans ext) tailStack
-  | forward depth slots passes _ ih => exact .forward depth slots passes (ih ext)
-
-theorem ApplyFrame.mono {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am am' : AddrMap}
-    {k : AbiKind} (frame : ApplyFrame mod art caches closureCands Stack sf wf am k) (ext : am.Extends am') :
-    ApplyFrame mod art caches closureCands Stack sf wf am' k := by
-  cases frame with
-  | result frame => exact .result (frame.mono ext)
-  | pending depth slots passes more count loads values called below =>
-    exact .pending depth slots passes more count loads
-      ⟨values.1, fun i left right => (values.2 i left right).mono ext⟩ called (below.mono ext)
 
 /-- A row of an apply function calls functions with these kinds of results only. -/
 theorem ResultFrame.passable {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap}
@@ -294,22 +202,5 @@ theorem ResultFrame.climb {module : Wasm.Module} {env : Wasm.HostEnv Host} {cach
   obtain ⟨out, time', w', le, empty, _, load, _, val', kind', at'⟩ :=
     store_result (rest := []) slots passes kind val (by rw [List.append_nil]; exact at_)
   exact ⟨_, w', by omega, val', kind', leave_apply below.top load empty at'⟩
-
-/-! ## The frames of a whole run -/
-
-/-- The custom frames of a run with closures. The frames below are general frames, which can again contain these. -/
-inductive ApplyFrames (mod : Spec.Module) (art : HostedArtifact) (caches : Array Name)
-    (closureCands : Option (Array Spec.Decl)) :
-    List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop where
-  | intro {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {k : AbiKind} (frame : ApplyFrame mod art caches closureCands
-      (GeneralFrameStackRel mod art caches closureCands (ApplyFrames mod art caches closureCands)) sf wf am k) :
-      ApplyFrames mod art caches closureCands sf wf am k
-/-- The frames stay related when the address map grows. -/
-theorem ApplyFrames.mono {mod : Spec.Module} {art : HostedArtifact} {caches : Array Name}
-    {closureCands : Option (Array Spec.Decl)} {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame}
-    {am am' : AddrMap} {k : AbiKind}
-    (frame : ApplyFrames mod art caches closureCands sf wf am k) (ext : am.Extends am') :
-    ApplyFrames mod art caches closureCands sf wf am' k := by
-  cases frame with | intro frame => exact .intro (frame.mono ext)
 
 end FirTalos.HostedSteps

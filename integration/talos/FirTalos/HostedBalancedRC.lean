@@ -240,15 +240,15 @@ theorem BalancedRCBody.lowered {mod : Spec.Module} {entry : Name} {entries : Arr
     {decl : Spec.Decl} {body : Spec.Code} {count : Nat}
     (chain : BalancedRCBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body) :
     lowerDecl mod.program (cachedDeclarationNames mod.program) decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
   obtain ⟨_, d, raw, lookup, lowered, row⟩ :=
-    hostedCompiled_origin art (accepted_start accepted).1
+    hostedCompiled_origin art accepted.start.1
   rw [found] at lookup
   cases lookup
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have unique := checkedModule_declarationParams_nodup checked found
   obtain ⟨_, compiled⟩ := regular_lower unique isCode lowered
   have free := CacheArity.regular_not_cached mod entry checked found regular
@@ -583,7 +583,7 @@ theorem BalancedRCProgram.resolved_hosts {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : BalancedRCProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
   obtain ⟨source, sourceLowered, _imports, _exports, initializers, runtimeOps, _functions⟩ :=
@@ -594,7 +594,7 @@ theorem BalancedRCProgram.resolved_hosts {mod : Spec.Module}
   have loweredEmpty : lowered.initializers = #[] := initializers.trans sourceEmpty
   have noOp : route lowered entries = .ok lowered := route_empty_rc loweredEmpty entries
   have same : lowered = art.artifact.symbolic := Except.ok.inj (noOp.symm.trans routeSuccess)
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have rows := lower_functions_of_success fragment.applicationFree sourceLowered
   have rowsList : List.filterMapM
       (lowerDecl mod.program (cachedDeclarationNames mod.program)) mod.program.decls.toList =
@@ -1393,7 +1393,7 @@ private theorem refCtor_step_exec
     {program outer : Wasm.Program} {store : Wasm.Store Host}
     {initial : StructuredWasmState Host} {ls : Wasm.Locals} {am : AddrMap}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -1528,7 +1528,7 @@ theorem BalancedRCBody.run_or_exhaust
     {initial : StructuredWasmState Host} {ls : Wasm.Locals} {am : AddrMap}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     (chain : BalancedRCBody body count)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (safe : NoLocalFault mod entry oracle input)
@@ -2122,7 +2122,7 @@ private theorem balancedRC_source_terminates
 private theorem atTime_oracle_indep_of_balancedRC
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code}
     {o₁ o₂ : Spec.ExternalOracle .bits32} {input : SourceInput}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -2149,10 +2149,10 @@ private theorem atTime_oracle_indep_of_balancedRC
           rw [hPrev2]
           dsimp only
           rcases noCalls k (Nat.lt_succ_self k) prev hPrev with rfl | rfl | ⟨sc, c, hCtrl⟩
-          · have hInit := (accepted_start accepted).2
+          · have hInit := accepted.start.2
             cases hPrev
             simpa [Spec.start, hInit, Spec.step, Spec.advance] using reached
-          · have hInit := (accepted_start accepted).2
+          · have hInit := accepted.start.2
             have hAt1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) o₁
                 (Spec.start mod entry input.args input.rt) 1 =
                 .inr ⟨.call entry input.args, [], input.rt⟩ := by
@@ -2179,7 +2179,7 @@ private theorem balancedRC_noCalls
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code} {count : Nat}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
     (chain : BalancedRCBody body count)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -2254,7 +2254,7 @@ private theorem smallRun_transport_balancedRC
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code} {count : Nat}
     {o₁ o₂ : Spec.ExternalOracle .bits32} {input : SourceInput}
     (chain : BalancedRCBody body count)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -2291,7 +2291,7 @@ private theorem balancedRC_behavior_or_exhaust
     {hosts : FirTalos.Concrete.ResolvedHosts} {input : SourceInput} {init : TargetInit}
     (chain : BalancedRCBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -2337,7 +2337,7 @@ private theorem balancedRC_behavior_or_exhaust
   rw [repr] at result
   cases result
   have lower := chain.lowered art accepted found regular isCode
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨order, compiled⟩ := regular_lower unique isCode lower
   obtain ⟨image⟩ := entry_locals (ty := ty) order unique inputs args translated
   unfold FirTalos.function at translated
@@ -2410,7 +2410,7 @@ theorem BalancedRCProgram.meetsContract
     (fragment : BalancedRCProgram mod.program)
     (chain : BalancedRCBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
@@ -2630,7 +2630,7 @@ theorem allocRcReturnObj_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   BalancedRCProgram.meetsContract balancedRCProgram_in_fragment allocRcReturnObj_body art
-    ⟨allocRcReturnObj_checkWith true, by cbv⟩ (allocRcReturnObj_checkWith false)
+    (Accepted.wide ⟨allocRcReturnObj_checkWith true, by cbv⟩) (allocRcReturnObj_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 /-- Compiled scalar-returning balanced-RC + heap-allocating entry meets the
@@ -2643,7 +2643,7 @@ theorem allocRcReturnScalar_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   BalancedRCProgram.meetsContract balancedRCProgram_in_fragment allocRcReturnScalar_body art
-    ⟨allocRcReturnScalar_checkWith true, by cbv⟩ (allocRcReturnScalar_checkWith false)
+    (Accepted.wide ⟨allocRcReturnScalar_checkWith true, by cbv⟩) (allocRcReturnScalar_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 end FirTalos.BalancedRCWitness

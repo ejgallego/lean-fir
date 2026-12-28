@@ -780,7 +780,7 @@ theorem protocol_coldMiss_reached
     {services : HostServices} {legalOracle srcOracle : Spec.ExternalOracle .bits32}
     {tgt : TargetOracle} {input : SourceInput} {init : TargetInit}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
@@ -804,7 +804,7 @@ theorem protocol_coldMiss_reached
   have hWorld : init.world = input.rt.world := start.1
   have hRel : StateRel ((hostedModelIn reuse services).HeapRel art.artifact)
       am0 input.rt init.state input.base init.hostAddrs := hStartSpec.1
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨n, r, reord⟩ := reordered_of_compile_eq art lowered
@@ -1067,7 +1067,7 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)

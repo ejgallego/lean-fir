@@ -66,7 +66,7 @@ private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
 private theorem nullary_behavior
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -85,7 +85,7 @@ private theorem nullary_behavior
     simpa [instanceSlots, cacheDeclarations_empty empty] using legal.entrySlot
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.1 legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨d,lookup,inputs⟩ := legal.args.params
   rw [found] at lookup
@@ -106,7 +106,7 @@ private theorem nullary_behavior
   have free : entry ∉ cachedDeclarationNames mod.program := by
     simp [fragment.no_cache (mod := mod)]
   have lower := direct_lowered art accepted found isCode chain free
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
   obtain ⟨image⟩ := entry_locals (ty := .scalar t) order unique inputs args translated
   unfold FirTalos.function at translated
@@ -124,7 +124,7 @@ private theorem nullary_behavior
       (initial := entryFrame (entryStore art.artifact init (services.externals target))
         { params := _, results := _, locals := _, body := _ } init)
       evidence sourceAt rfl compiled prog image rfl rfl
-    have owned := owned_nullary_return_frame evidence (accepted_start accepted).2
+    have owned := owned_nullary_return_frame evidence accepted.start.2
       argsEmpty found nullary frame final immediate
     obtain ⟨rt,heap,w,source⟩ := finish_nullary legal.trace frame final immediate
     refine ⟨v,c,rt,source,?_,?_⟩
@@ -142,7 +142,7 @@ including lazy constants evaluated on a source cache miss. -/
 theorem ScalarProgram.meetsContract_nullary
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -170,11 +170,11 @@ theorem ScalarProgram.meetsContract_nullary
 
 /-- Without a scheduled initializer, a non-nullary declaration has the
 regular entry convention. -/
-theorem regular_of_nonempty_params (accepted : Accepted mod entry)
+theorem regular_of_nonempty_params (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nonempty : decl.params.isEmpty = false) :
     (mod.metaOf entry).initClass = .regular := by
-  obtain ⟨checked, noInit⟩ := accepted_start accepted
+  obtain ⟨checked, noInit⟩ := accepted.start
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   have name : decl.name = entry := by
@@ -198,7 +198,7 @@ theorem regular_of_nonempty_params (accepted : Accepted mod entry)
 /-- A scalar result suffices for arbitrary accepted entry arities, including
 ground and lazy exports. The artifact is chosen before services and oracles. -/
 theorem ScalarProgram.compile_meetsContract_anyArity {t : ScalarType}
-    (fragment : ScalarProgram mod.program) (accepted : Accepted mod entry)
+    (fragment : ScalarProgram mod.program) (accepted : WideAccepted mod entry)
     (supported : FirTalos.hostedBackend.Supported mod.program entries) (member : entry ∈ entries)
     (found : mod.program.findDecl? entry = some decl)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t)) :

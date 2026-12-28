@@ -286,7 +286,7 @@ theorem external_headroom {Ext : Name → Prop}
   obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
   have smallSrc := transfer input init valid start bound prims oracle host cost small
   have operations := ops same tables hosts resolved rows decoded d input init valid start
-  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
+  obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted.wide
   have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   obtain ⟨live, target, localFn, offset, f, row, params, _⟩ :=
     requested_entry (code := code) (ρ := ρ) compiled d requested link artifact.exported

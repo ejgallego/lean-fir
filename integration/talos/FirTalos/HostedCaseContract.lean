@@ -28,7 +28,7 @@ variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
 
 private theorem contract_of_scalar_termination
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
     (term : ∀ {input init},
       LegalInput mod entry (instanceSlots art.artifact) oracle
@@ -53,7 +53,7 @@ private theorem contract_of_scalar_termination
   · intro src dst legal start out run
     obtain ⟨_,v,c,am,final,immediate,val,related,runs⟩ := term legal start
     obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-      accepted.tier1 legal.args legal.owned admissible
+      accepted.1 legal.args legal.owned admissible
     have owned := owned_scalar_return evidence final rfl immediate
     rw [(runs out).mp run]
     refine ⟨_, source_of_owned_return legal.trace final owned, ?_, rfl, ?_⟩
@@ -71,7 +71,7 @@ both terminate without calling the host. The result may come from either
 branch and the address map is unchanged. -/
 theorem caseDefault_behavior
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code (.cases cs))
@@ -94,7 +94,7 @@ theorem caseDefault_behavior
         out = .terminates #[] input.rt.world ⟨⟨init.state,c⟩,init.hostAddrs⟩ := by
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.1 legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨d,lookup,inputs⟩ := legal.args.params
   rw [found] at lookup
@@ -103,7 +103,7 @@ theorem caseDefault_behavior
     regular_start (oracle := oracle) accepted found regular isCode inputs
   rw [repr] at result
   cases result
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   have lower := caseDefault_lowered alts art accepted found regular isCode fit
     (fun row => caseDefault_mode (mod := mod) params which type unique row)
   obtain ⟨⟨value,discr⟩,mode⟩ := caseDefault_discriminator (t := t) (mod := mod)
@@ -137,7 +137,7 @@ hosted contract. The first parameter can be any UInt8. The default arm
 handles every value other than the explicit constructor tag. -/
 theorem caseDefault_meetsContract
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code (.cases cs))
@@ -196,7 +196,7 @@ theorem ScalarCaseProgram.importFree {program : ImpureProgram}
 resolution, including for modules that mix both kinds of declaration. -/
 theorem ScalarCaseProgram.meetsContract (fragment : ScalarCaseProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (repr : ImpureType.ofExpr? decl.type = some (.scalar t))

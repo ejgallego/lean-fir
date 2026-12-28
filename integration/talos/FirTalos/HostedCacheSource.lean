@@ -275,7 +275,7 @@ private theorem lookup_none_cache_rel
           exact ih tails tailMiss
 
 private theorem sourceHit_start
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (argsEmpty : input.args = #[])
@@ -289,7 +289,7 @@ private theorem sourceHit_start
   have first : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 1 = .inr ⟨.call entry #[],[],input.rt⟩ := by
     simp [Spec.atTime, Spec.step, Spec.advance, Spec.start, Spec.initNext,
-      (accepted_start accepted).2, argsEmpty,
+      accepted.start.2, argsEmpty,
       Bind.bind, Except.bind, pure, Except.pure]
   have hitStep : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
       ⟨.call entry #[],[],input.rt⟩ = .inr ⟨.ret v,[],input.rt⟩ := by
@@ -461,7 +461,7 @@ result relation uses the same address map as the arbitrary related start and
 keeps the instance memory unchanged. -/
 theorem ScalarProgram.cachedSingleSlotMiss
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body)
@@ -497,7 +497,7 @@ theorem ScalarProgram.cachedSingleSlotMiss
   have argsEmpty := legal_nullary_args_empty legal found nullary
   have targetMiss := lookup_none_cache_rel related.caches miss
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.1 legal.args legal.owned admissible
   have entered0 := cachedEntry_start oracle accepted found nullary code scalar lazy eager miss
   have entered : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) 2 =
@@ -512,7 +512,7 @@ theorem ScalarProgram.cachedSingleSlotMiss
   have sourceEmpty := finish_scalar_cache_miss (call := emptyInput)
     (by simpa [emptyInput] using legal.trace) emptyAt
   have source := finish_scalar_cache_miss (call := input) legal.trace sourceAt
-  have preOwned := owned_nullary_return_frame evidence (accepted_start accepted).2 argsEmpty
+  have preOwned := owned_nullary_return_frame evidence accepted.start.2 argsEmpty
     found nullary (Or.inr rfl) sourceAt rfl
   have owned := owned_with_new_scalar_cache (entry := entry) preOwned
   have fresh := cacheScalar_genuine (entry := entry) sourceEmpty legal.heapWF legal.caches miss
@@ -538,7 +538,7 @@ scalar type. The paired target slot is read unchanged and the call preserves
 the caller's concrete instance state. -/
 theorem ScalarProgram.cachedSingleSlotHit
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body)
@@ -569,7 +569,7 @@ theorem ScalarProgram.cachedSingleSlotHit
   obtain ⟨world, am, related, argsRel⟩ := start
   have argsEmpty := legal_nullary_args_empty legal found nullary
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.1 legal.args legal.owned admissible
   obtain ⟨c, targetHit, valueRel⟩ := lookup_cache_rel related.caches hit
   obtain ⟨left, right, eq, _⟩ := List.lookup_eq_some_iff.mp hit
   have cachedMember : (entry, cached) ∈ input.rt.globals := by

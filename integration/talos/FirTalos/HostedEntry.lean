@@ -143,18 +143,10 @@ variable {oracle : Spec.ExternalOracle .bits32}
 
 /-- Acceptance supplies both static checks and an empty startup schedule. -/
 theorem accepted_start (accepted : Accepted mod entry) :
-    Spec.checkModule .bits32 mod = true ∧ mod.initOrder = [] := by
-  obtain ⟨accepted, _⟩ := accepted
-  unfold Spec.checkTier1Ownership Spec.checkWith at accepted
-  split at accepted
-  · contradiction
-  next passed =>
-    cases cert : Spec.RC.certify true .bits32 mod entry with
-    | error => simp [cert] at accepted
-    | ok result => exact ⟨by simpa using passed, result.down.init⟩
+    Spec.checkModule .bits32 mod = true ∧ mod.initOrder = [] := accepted.wide.start
 
 /-- A function that an accepted run calls directly has no refined parameter. -/
-theorem accepted_callee_unrefined (accepted : Accepted mod entry)
+theorem accepted_callee_unrefined (accepted : WideAccepted mod entry)
     {xs : Array (Spec.Value .bits32)} {rt now : Spec.Runtime .bits32} {n : Nat}
     {policy : Spec.ExclusivityPolicy .bits32} {sc : Spec.Scope .bits32}
     {d : LCNF.LetDecl .impure} {tail : Spec.Code} {frames : List (Spec.Frame .bits32)}
@@ -164,17 +156,17 @@ theorem accepted_callee_unrefined (accepted : Accepted mod entry)
     (value : d.value = .fap callee args) (found : mod.program.findDecl? callee = some target) :
     ∀ p ∈ target.params, Fir.Wasm.erasedOnlyParameter mod.program target p = false :=
   Unrefined.unrefined_param accepted.2
-    (Unrefined.direct_entered (accepted_start accepted).2 reached value) found
+    (Unrefined.direct_entered accepted.start.2 reached value) found
 
 theorem regular_start
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
     (inputs : Spec.RC.Inputs decl.params.toList input.args.toList) :
     ∃ ty, ImpureType.ofExpr? decl.type = some ty ∧
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) 2 =
         .inr ⟨.code (entryScope decl input ty) body, [], input.rt⟩ := by
-  obtain ⟨checked,noInit⟩ := accepted_start accepted
+  obtain ⟨checked,noInit⟩ := accepted.start
   have wf := Spec.checkModule_sound checked
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
@@ -241,7 +233,7 @@ def entryFrame (store : Wasm.Store Host) (f : Wasm.Function) (init : TargetInit)
 and the adapted function's callee frame. No intermediate frame or local
 simulation witness is an input. -/
 theorem regular_entry
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
@@ -262,7 +254,7 @@ theorem regular_entry
   rw [found] at declFound
   cases declFound
   obtain ⟨t,_,entered⟩ := regular_start (oracle := oracle) accepted found regular isCode inputs
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨order,compiled⟩ := regular_lower unique isCode lowered
   have locs := entry_locals (ty := t) order unique inputs args translated
   obtain ⟨program,programEq,definition⟩ := bind_success translated
@@ -330,7 +322,7 @@ variable {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
 frame. The source may take any number of covered steps. The target clock,
 all intermediate code images, and the final return transition are derived. -/
 theorem regular_scalar_return_refines {count : Nat} {t : ScalarType}
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (fresh : input.rt.trace = #[]) (empty : input.base = []) (uncached : input.rt.globals = [])
@@ -363,7 +355,7 @@ theorem regular_scalar_return_refines {count : Nat} {t : ScalarType}
     regular_entry (oracle := oracle) (observe := observe) accepted entryArgs found regular isCode
       lowered translated fresh emptyTrace world atWorld heap start args budget
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 entryArgs owned admissible
+    accepted.1 entryArgs owned admissible
   obtain ⟨kept,v,step,immediate⟩ := scalar_return evidence final ctrl result
   exact CodeImage.local_return_refines (time := 0) accepted admissible entryArgs owned fresh
     empty small start sourceAt root (rt.symm ▸ uncached) current final domain ctrl kept step
@@ -416,7 +408,7 @@ start exists. All charged related starts have a run and refine, including
 when the caller did not choose the packed witness. -/
 theorem compiled_scalar_return {count : Nat} {t : ScalarType} {slots : List Name}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi input)
     (empty : input.base = []) (uncached : input.rt.globals = [])
     (small : SmallRun mod oracle entry input)

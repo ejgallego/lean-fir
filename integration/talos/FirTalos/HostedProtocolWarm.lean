@@ -171,7 +171,7 @@ variable {reuse : FirTalos.Concrete.Hosting} {services : HostServices}
 addresses and the projection of all the other initialized slots. -/
 theorem protocol_warm_result
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (request : entry ∈ entries) (accepted : Accepted mod entry)
+    (request : entry ∈ entries) (accepted : WideAccepted mod entry)
     (lowered : Fir.Wasm.lower mod.program = .ok m) (valid : validateModule m = .ok ())
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (legal : LegalInput mod entry ((hostedModelIn reuse services).slots art.artifact) src
@@ -196,7 +196,7 @@ theorem protocol_warm_result
     art accepted legal.caches start.2.choose_spec.1.caches (services.externals tgt)
   obtain ⟨c, related, published⟩ := image.slot_hit atSlot hit
   obtain ⟨hosts, resolved⟩ := resolveHostsIn_of_lowerProgram reuse
-    (Spec.checkModule_sound (accepted_start accepted).1).typed lowered valid
+    (Spec.checkModule_sound accepted.start.1).typed lowered valid
   have stop := warm_stop (plan m entries) pre.wasmModule hosts.env
     (readInstance art.artifact init) (services.trap tgt) init reads published.flag published.value
   refine ⟨c, related, image.view, ?_⟩
@@ -212,7 +212,7 @@ theorem protocol_warm_result
 /-- A hit uses no external calls. Prove ownership with a refusing oracle,
 then use the very same two source steps with the supplied oracle. -/
 private theorem warm_source
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[]) (declTy : ImpureType.ofExpr? decl.type = some evalTy)
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy)
@@ -240,7 +240,7 @@ hypothesis. The source takes two steps and the target stops at step seven. -/
 theorem protocol_warm_refines
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (cut : Array Observed → Nat → ExhaustionWitness → Prop)
-    (request : entry ∈ entries) (accepted : Accepted mod entry)
+    (request : entry ∈ entries) (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[]) (declTy : ImpureType.ofExpr? decl.type = some evalTy)
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
@@ -279,7 +279,7 @@ theorem compiled_meetsContract_of_closedLazy_cold {reuse : FirTalos.Concrete.Hos
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop)
-    (request : entry ∈ entries) (accepted : Accepted mod entry)
+    (request : entry ∈ entries) (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)

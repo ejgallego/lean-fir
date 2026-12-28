@@ -71,7 +71,7 @@ theorem mkInitialSimState_of_void_row {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -92,7 +92,7 @@ theorem mkInitialSimState_of_void_row {reuse : FirTalos.Concrete.Hosting}
     Nonempty (SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) := by
-  have hCheckedMod := (accepted_start accepted).1
+  have hCheckedMod := accepted.start.1
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨d', lookup, inputs⟩ := hEntryArgs.params
@@ -204,7 +204,10 @@ theorem mkInitialSimState_of_void_row {reuse : FirTalos.Concrete.Hosting}
       cacheLayout := layout
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDescEq
-      ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩
+      ready := hReady0
+      idle := (initializeInstance_closures art init _).1
+      dispatch := (initializeInstance_closures art init _).2.trans (congrArg _ tablesEq.symm)
+      chargeKeep := hCharge0, targetAt := hTarget0 }⟩
 
 /-! ## 2. Slotted Initializers Cannot Be `.void` -/
 
@@ -213,12 +216,12 @@ necessarily has a singleton-result validated initializer signature and therefore
 cannot have source return type `.void`. -/
 theorem slotted_implies_nonvoid
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (slotted : entry ∈ instanceSlots art.artifact) :
     ty ≠ .void := by
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have hValid := adapt_source_valid art.artifact.adaptedFromSource
   have hMemInit : entry ∈ art.artifact.symbolic.initializers.toList := by
     unfold instanceSlots at slotted
@@ -280,7 +283,7 @@ of a regular `.void`-returning export. -/
 private theorem void_regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -305,16 +308,16 @@ private theorem void_regular_protocol
         (.exhausted tr w ev)) := by
   obtain ⟨n, r, order⟩ := reordered_of_compile_eq art lower
   obtain ⟨mid, adapted⟩ :=
-    adapt_routed_of_compiled art (accepted_start accepted).1 m n lower order.routed
+    adapt_routed_of_compiled art accepted.start.1 m n lower order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
-  have uncached := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
+  have uncached := CacheArity.regular_not_cached mod entry accepted.start.1 found regular
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
     regular_row art order adapted accepted uncached found code
   let exp : HostedExport := { art.exportSymbol with symbolicFunction := sym }
   obtain ⟨_, tables, _, slots, resolveEq, _⟩ :=
     routed_artN_facts (reuse := reuse) art order layout adapted init (hostedServices.externals tgt)
   obtain ⟨hosts, resolvedM⟩ := resolveHostsIn_of_lowerProgram reuse
-    (Spec.checkModule_sound (accepted_start accepted).1).typed lower valid
+    (Spec.checkModule_sound accepted.start.1).typed lower valid
   have resolved : FirTalos.Concrete.resolveHostsIn reuse before.symbolic = .ok hosts :=
     resolveEq.trans resolvedM
   obtain ⟨world, am, rel, args⟩ := start
@@ -347,7 +350,7 @@ private theorem void_regular_protocol
     obtain ⟨st⟩ := ready src False
     let steps := routed_openStepObligations (reuse := reuse) (budgetGuard := False)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
-      accepted admissible resolved legal.args legal.owned hostN (fun h => h.elim)
+      accepted closures admissible resolved legal.args legal.owned hostN (fun h => h.elim)
     obtain ⟨s, source, refines⟩ := general_refines_artifact before exp art.abi
       accepted admissible resolved selected hostedServices tgt
       (hostedServices_ordinaryTraps tgt) (hostedServices_trapPreservesTrace tgt)
@@ -363,7 +366,7 @@ private theorem void_regular_protocol
     obtain ⟨st⟩ := ready oracle True
     let steps := routed_openStepObligations (reuse := reuse) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
-      accepted host.admissible resolved legal.args legal.owned hostN (fun _ => budgetN)
+      accepted closures host.admissible resolved legal.args legal.owned hostN (fun _ => budgetN)
     exact general_noExhaustion before exp accepted host.admissible resolved selected
       hostedServices tgt legal.trace legal.args legal.owned trivial within small
       imageN.initialReady st steps (runs _ run)
@@ -373,7 +376,7 @@ elimination, across both `Hosting` modes. -/
 theorem compiled_meetsContract_of_void_regular
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -382,7 +385,7 @@ theorem compiled_meetsContract_of_void_regular
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some .void) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
-  have both := void_regular_protocol art src tgt accepted admissible relatedHost
+  have both := void_regular_protocol art src tgt accepted closures admissible relatedHost
     found regular code repr
   exact FirTalos.ExportRoutingRefinement.compiled_meetsContract_of_protocol
     art src tgt (fun _ _ _ _ => True)
@@ -397,10 +400,10 @@ theorem compiled_meetsContract_of_void_regular
 classified source return type (void or non-void). -/
 private theorem compiled_code_entry
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) :
+    (accepted : WideAccepted mod entry) :
     ∃ d b t, mod.program.findDecl? entry = some d ∧ d.value = .code b ∧
       ImpureType.ofExpr? d.type = some t := by
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   obtain ⟨_, d, _, found, made, _⟩ := hostedCompiled_origin h checked
   have member : d ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
@@ -420,7 +423,7 @@ and `.lists guard`), with NO `(art.abi : HostedAbi).results ≠ []` hypothesis. 
 theorem compiled_meetsContract_of_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -431,12 +434,12 @@ theorem compiled_meetsContract_of_protocol
   by_cases hVoid : t = .void
   · subst hVoid
     rcases covered with hReg | ⟨_, hSlotted⟩
-    · exact compiled_meetsContract_of_void_regular art src tgt accepted admissible
+    · exact compiled_meetsContract_of_void_regular art src tgt accepted closures admissible
         relatedHost found hReg code repr
     · exact absurd rfl (slotted_implies_nonvoid art accepted found repr hSlotted)
   · cases empty : d.params.isEmpty with
     | false =>
-        exact compiled_meetsContract_of_regular_protocol art src tgt accepted admissible
+        exact compiled_meetsContract_of_regular_protocol art src tgt accepted closures admissible
           relatedHost found (regular_of_nonempty_params accepted found empty) code repr hVoid
     | true =>
         have nullary : d.params = #[] := by simpa using empty
@@ -445,7 +448,7 @@ theorem compiled_meetsContract_of_protocol
           intro eq
           rw [eq] at kind
           simp at kind)
-        exact compiled_meetsContract_of_closedLazy_cold_full art src tgt request accepted
+        exact compiled_meetsContract_of_closedLazy_cold_full art src tgt request accepted closures
           admissible relatedHost slotted found nullary repr (kind.imp_right (·.1)) code hVoid
 
 end FirTalos.HostedSteps

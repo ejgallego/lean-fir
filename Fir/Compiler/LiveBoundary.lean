@@ -1,5 +1,6 @@
 import Fir.Compiler.PrimitiveString
 import Fir.Compiler.HeapHeadroom
+import Fir.Compiler.WideCheck
 
 /-!
 # Live address maps at call and return
@@ -76,8 +77,8 @@ theorem _root_.Fir.LeanIR.Spec.Ownership.liveArgs {caller : Spec.Roots} {q : Spe
 
 /-- The host law covers every external call that an accepted program reaches,
 for every host. The caller may have objects with open fields at that moment. -/
-theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Value .bits32)}
-    (accepted : Accepted m entry) (args : Spec.EntryArgs m entry xs base)
+theorem _root_.Fir.Compiler.Contract.WideAccepted.externalCall {xs : Array (Spec.Value .bits32)}
+    (accepted : WideAccepted m entry) (args : Spec.EntryArgs m entry xs base)
     (owned : Spec.Owned m (Spec.start m entry xs rt) [] Spec.noSlots base)
     (adm : Spec.ExternalOracle.Admissible m oracle) {n : Nat} {q : Spec.Request .bits32}
     {frames : List (Spec.Frame .bits32)} {now : Spec.Runtime .bits32}
@@ -85,7 +86,7 @@ theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Val
       .inr ⟨.call q.name q.args, frames, now⟩) (rule : Spec.HostRule m q) :
     LiveArgs now.heap q.args ∧ ∃ caller o, Spec.Ownership m now (Spec.requestRoots caller q) o ∧
       ∀ l, Spec.Reachable now.heap q.args l → Spec.Closed o l := by
-  obtain ⟨_, _, _, ok, _⟩ := Spec.tier1_preservation accepted.tier1 args owned adm (Spec.stickyRcPolicy .bits32)
+  obtain ⟨_, _, _, ok, _⟩ := Spec.wide_preservation accepted.1 args owned adm (Spec.stickyRcPolicy .bits32)
   obtain ⟨own, closed⟩ := ok.externalCall at_ rule
   exact ⟨own.liveArgs rule.valid closed, _, _, own, closed⟩
 

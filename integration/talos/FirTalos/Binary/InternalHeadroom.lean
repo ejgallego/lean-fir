@@ -305,7 +305,7 @@ theorem internal_entry {mod : Spec.Module} {entry : Name}
   have abi : (artifact.abi : HostedAbi) = symbolicFunctionAbi f :=
     congrArg Prod.snd (Option.some.inj lookup)
   rw [← abi] at source
-  exact compiled_nonvoid_entry h accepted source result
+  exact compiled_nonvoid_entry h accepted.wide source result
 
 /-- The binary contract also applies when the first tail pass changes
 the code. Both oracles are unrestricted. The compiler ensures that

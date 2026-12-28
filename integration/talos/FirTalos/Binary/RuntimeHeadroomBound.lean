@@ -119,7 +119,7 @@ theorem cursor_bound
   · apply bounded_earlier grow done
     rw [st.targetAt]
     exact fits
-  obtain ⟨out⟩ := general_step art accepted admissible resolved args owned steps st
+  obtain ⟨out⟩ := general_step art accepted.wide admissible resolved args owned steps st
   cases out with
   | topReturn _ j _ _ _ _ _ _ _ _ _ _ _ _ _ cursor last =>
     rcases le_total k j with le | le

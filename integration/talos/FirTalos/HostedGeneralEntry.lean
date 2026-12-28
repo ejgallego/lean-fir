@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirTalos.HostedApplyModule
 import FirTalos.HostedGeneralCases
 import FirTalos.HostedExternalServiceBridge
 import FirTalos.HostedInitialStore
@@ -30,38 +31,6 @@ open private hostedLookupExport_source_fields from FirTalos.HostedBackend
 open private validateFunction_checked from FirTalos.HostedDirectCall
 open private genuineCaches_of_persistentPreserved from FirTalos.HostedBalancedRC
 open private declarationNames_nodup from Fir.Wasm.Validate
-
-/-! ## Non-Void Result-Kind Soundness (Including `ty = .erased`) -/
-
-/-- Generalizes `lowerDeclWithClosureCandidates_resultKind_sound` to every non-`.void`
-return type `ty` (including `ty = .erased`, which lowers to `fn.results = #[.erased]`). -/
-theorem lowerDeclWithClosureCandidates_resultKind_sound_not_void
-    {program : ImpureProgram} {caches : Array Name}
-    {closureCands : Option (Array Spec.Decl)}
-    {decl : Spec.Decl} {body : Spec.Code} {fn : Fir.Wasm.Function} {ty : ImpureType}
-    (isCode : decl.value = .code body)
-    (hTy : ImpureType.ofExpr? decl.type = some ty)
-    (hNotVoid : ty ≠ .void)
-    (hLower : lowerDeclWithClosureCandidates program caches closureCands decl = .ok (some fn)) :
-    ∃ kRet, fn.results = #[kRet] ∧
-      ∀ ky v, kRet.leanCompatible ky = true → v.matchesType ty = true → ValueMatchesKind ky v := by
-  by_cases hErased : ty = .erased
-  · subst ty
-    obtain ⟨_, _, _, _, results, _, _, _, _, hRes, _, _, hFnRes, _, _⟩ :=
-      Fir.Compiler.Coverage.lowerDecl_code_success_fields isCode hLower
-    have hAbi : Fir.Wasm.abiKind? decl.type = .ok (some .erased) := by
-      simpa [Fir.Wasm.impureTypeToAbiKind?] using
-        Fir.Wasm.abiKind?_eq_impureType_ofExpr? decl.type .erased hTy
-    have hEff : Fir.Wasm.effectiveDeclarationResultKind? decl = some .erased := by
-      simp [Fir.Wasm.effectiveDeclarationResultKind?, hAbi]
-    rw [hEff] at hRes
-    have hFnResEq : fn.results = #[.erased] := hFnRes.trans hRes
-    refine ⟨.erased, hFnResEq, ?_⟩
-    intro ky v hCompat hMatch
-    have hVMEr : ValueMatchesKind .erased v :=
-      valueMatchesKind_of_matchesType (ty := .erased) (k := .erased) rfl hMatch
-    exact (valueMatchesKind_of_leanCompatible_iff hCompat).mp hVMEr
-  · exact lowerDeclWithClosureCandidates_resultKind_sound isCode hTy ⟨hErased, hNotVoid⟩ hLower
 
 /-! ## Entry Hygiene Helper -/
 
@@ -131,7 +100,7 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -153,7 +122,7 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     Nonempty (SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) := by
-  have hCheckedMod := (accepted_start accepted).1
+  have hCheckedMod := accepted.start.1
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨d', lookup, inputs⟩ := hEntryArgs.params
@@ -261,7 +230,10 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
       cacheLayout := layout
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDescEq
-      ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩
+      ready := hReady0
+      idle := (initializeInstance_closures art init _).1
+      dispatch := (initializeInstance_closures art init _).2.trans (congrArg _ tablesEq.symm)
+      chargeKeep := hCharge0, targetAt := hTarget0 }⟩
 
 /-- **Direct general replacement for `HostedGeneralSimulationWitness.mkInitialSimState`:**
 Takes `GeneralInternalFuncEntry mod art caches closureCands decl body` with arbitrary
@@ -277,7 +249,7 @@ theorem mkInitialSimState_general {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -318,7 +290,7 @@ theorem mkInitialSimState_of_compiled {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -360,7 +332,7 @@ theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -402,7 +374,7 @@ theorem mkInitialSimState_of_uncached_noSelfTail {reuse : FirTalos.Concrete.Host
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (regular : (mod.metaOf entry).initClass = .regular)
     (hUncached : entry ∉ cachedDeclarationNames mod.program)
     (hNotVoid : ∀ decl ty, mod.program.findDecl? entry = some decl →
@@ -425,7 +397,7 @@ theorem mkInitialSimState_of_uncached_noSelfTail {reuse : FirTalos.Concrete.Host
       hosts services oracle tgt (cachedDeclarationNames mod.program) none
       CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art.artifact init (services.externals tgt)) f init) reuse) := by
-  have hChecked := (accepted_start accepted).1
+  have hChecked := accepted.start.1
   obtain ⟨_, decl, raw, hFound, hLowerRaw, hExportEq⟩ := hostedCompiled_origin art hChecked
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some hFound
@@ -459,7 +431,7 @@ theorem mkInitialSimState_of_lower {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -484,7 +456,7 @@ theorem mkInitialSimState_of_lower {reuse : FirTalos.Concrete.Hosting}
       (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
       CustomFrame budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) := by
-  have hChecked := (accepted_start accepted).1
+  have hChecked := accepted.start.1
   have hValid := adapt_source_valid art.adaptedFromSource
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
@@ -543,7 +515,7 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (found : mod.program.findDecl? entry = some decl)
@@ -564,6 +536,13 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
     (rows : CacheRows mod art (cachedDeclarationNames mod.program))
     (image : InstanceImage art init am0 input.rt.globals
       (initializeInstance art init (services.externals tgt)))
+    (closures : ClosureSteps mod entry art (ClosureTables.ofModule art.symbolic) hosts services oracle tgt
+      (cachedDeclarationNames mod.program)
+      (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name)
+      (GeneralFrameV2 mod art (cachedDeclarationNames mod.program)
+        (closureTargets?.map fun names => mod.program.decls.filter fun target => names.contains target.name))
+      budgetGuard input init am0
+      (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse)
     (externalCall : ∀ (st : SimStateRel mod entry art (ClosureTables.ofModule art.symbolic)
         hosts services oracle tgt
         (cachedDeclarationNames mod.program)
@@ -596,7 +575,7 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
   ⟨mkInitialSimState_of_lower hLower accepted found regular isCode repr hNotVoid
     hExpAt hExpName hSelected hTrace hEntryArgs hOwned hWorld related hArgs rows image,
    ⟨generalFrameV2_openStepObligations hLower (adapt_source_valid art.adaptedFromSource)
-    accepted admissible resolved hEntryArgs hOwned externalCall⟩⟩
+    rfl accepted admissible resolved hEntryArgs hOwned closures externalCall⟩⟩
 
 /-- Both allocator modes run the same checked service. On a regular
 entry with an unchanged lowering, no target-step cases remain to be supplied
@@ -607,7 +586,7 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok art.artifact.symbolic)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -628,6 +607,10 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
       generalFrameV2_entry_and_openStepObligations (closureTargets? := none)
         hLower accepted hAdm hRes found regular isCode repr hNotVoid
         hExpAt hExpName hSel hTr hArgs hOwn hW hRel hAR rows image
+        (closureSteps_of_ready
+          (CustomFrame := GeneralFrameV2 mod art.artifact (cachedDeclarationNames mod.program) none) accepted hRes rfl
+          (fun facts _ _ _ _ frame => .apply facts frame) (fun h ext => GeneralFrameV2.mono h ext) hArgs hOwn hAdm closures
+          (applyFacts_of_lower accepted.start.1 hLower))
         (hostedServices_externalCall_obligation art accepted hAdm hRes
           (fun h ext => GeneralFrameV2.mono h ext) hArgs hOwn hHost (fun h => h)))
 

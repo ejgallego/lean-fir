@@ -306,15 +306,15 @@ variable {entries : Array Name} {decl : Spec.Decl} {init : TargetInit}
 actual read-only body unchanged, even when they rewrite other functions. -/
 theorem ReadBody.lowered (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body) :
     lowerDecl mod.program (cachedDeclarationNames mod.program) decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
   obtain ⟨_,d,raw,lookup,lowered,row⟩ :=
-    hostedCompiled_origin art (accepted_start accepted).1
+    hostedCompiled_origin art accepted.start.1
   rw [found] at lookup
   cases lookup
-  have checked := (accepted_start accepted).1
+  have checked := accepted.start.1
   have unique := checkedModule_declarationParams_nodup checked found
   obtain ⟨_,compiled⟩ := regular_lower unique isCode lowered
   have free := CacheArity.regular_not_cached mod entry checked found regular
@@ -327,7 +327,7 @@ address list, even at a full allocation cursor. -/
 theorem ReadBody.behavior
     (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -347,7 +347,7 @@ theorem ReadBody.behavior
         out = .terminates #[] input.rt.world ⟨⟨init.state,c⟩,init.hostAddrs⟩ := by
   obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
   obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
-    accepted.tier1 legal.args legal.owned admissible
+    accepted.1 legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨d,lookup,inputs⟩ := legal.args.params
   rw [found] at lookup
@@ -357,7 +357,7 @@ theorem ReadBody.behavior
   rw [repr] at result
   cases result
   have lower := chain.lowered art accepted found regular isCode
-  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  have unique := checkedModule_declarationParams_nodup accepted.start.1 found
   obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
   obtain ⟨image⟩ := entry_locals (ty := ty) order unique inputs args translated
   unfold FirTalos.function at translated

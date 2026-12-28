@@ -32,7 +32,7 @@ variable {mod : Spec.Module} {entry : Name} {art : HostedArtifact} {tables : Clo
   {budgetGuard : Prop} {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
   {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
 
-/-- The facts of `SimStateRel` and `ClosureFacts` about the runtime of the source and the store of the target. -/
+/-- The facts of `SimStateRel` about the runtime of the source and the store of the target. -/
 structure Around (mod : Spec.Module) (art : HostedArtifact) (tables : ClosureTables) (services : HostServices)
     (oracle : Spec.ExternalOracle .bits32) (tgt : TargetOracle) (budgetGuard : Prop) (input : SourceInput)
     (init : TargetInit) (am0 : AddrMap) (reuse : FirTalos.Concrete.Hosting) (rt : Spec.Runtime .bits32)
@@ -64,11 +64,11 @@ structure Around (mod : Spec.Module) (art : HostedArtifact) (tables : ClosureTab
 /-- The facts of a state of the simulation. -/
 theorem SimStateRel.around
     (st : SimStateRel mod entry art tables hosts services oracle tgt caches closureCands CustomFrame budgetGuard input
-      init am0 initial reuse) (facts : ClosureFacts st) :
+      init am0 initial reuse) :
     Around mod art tables services oracle tgt budgetGuard input init am0 reuse st.rt st.am st.store :=
   { traceRel := st.traceRel, worldEq := st.worldEq, hiddenWorld := st.hiddenWorld, cachesRel := st.cachesRel
     genuineLift := st.genuineLift, amExt := st.amExt, heapRel := st.heapRel, descriptors := st.descriptors
-    ready := st.ready, chargeKeep := st.chargeKeep, idle := facts.idle, dispatch := facts.dispatch }
+    ready := st.ready, chargeKeep := st.chargeKeep, idle := st.idle, dispatch := st.dispatch }
 
 theorem KeptCaller.dest_lt {sc : Spec.Scope .bits32} {y : FVarId} {letTy : ImpureType} {tail : Spec.Code}
     {ls : Wasm.Locals} {dest : Nat} {rest : Wasm.Program} {inner : List StructuredWasmFrame} {am : AddrMap}
@@ -99,9 +99,9 @@ theorem resume_let
     (locals : out.locals.length = ls.locals.length) (load : out.get dest = some (objectArg w))
     (keep : ∀ j, j ≠ dest → out.get j = ls.get j)
     (target : atTime (returnMachine (readInstance art init) (services.trap tgt) art.adapted.wasmModule hosts.env)
-      initial time = .inr ⟨store, .running out rest, inner ++ wRest⟩) : Stepped st := by
+      initial time = .inr ⟨store, .running out rest, inner ++ wRest⟩) : Nonempty (GeneralStepOutcome st) := by
   rcases return_frame_progress_or_fault source caller.kept with ⟨_, pop⟩ | fault
-  case inr => exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace, trivial⟩
+  case inr => exact ⟨.sourceFault (n + 1) rt.trace fault sameTrace⟩
   have next : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (n + 1) = .inr ⟨.code (Spec.boundScope sc y v) tail, sRest, rt⟩ := by
     rw [Spec.atTime, source]; exact pop oracle
@@ -139,8 +139,9 @@ theorem resume_let
       cachesRel := around.cachesRel, cacheLayout := st.cacheLayout, genuineLift := around.genuineLift
       amExt := around.amExt, heapRel := around.heapRel
       descriptors := around.descriptors, ready := around.ready
+      idle := around.idle, dispatch := around.dispatch
       chargeKeep := around.chargeKeep, targetAt := target }
-    (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega)), ⟨around.idle, around.dispatch⟩⟩
+    (by dsimp only; omega) (by dsimp only; omega) (.inl (by dsimp only; omega))⟩
 
 /-- **The result of an application is bound at the site.** `st` is the state where the step begins. -/
 theorem finish_result
@@ -157,7 +158,7 @@ theorem finish_result
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle (Spec.start mod entry input.args input.rt) n =
         .inr ⟨.ret v, sf, rt⟩ →
       Back (readInstance art init) (services.trap tgt) art.adapted.wasmModule hosts.env initial store wf w time →
-      Stepped st := by
+      Nonempty (GeneralStepOutcome st) := by
   induction frame with
   | forward depth slots passes below ih =>
     intro n time w nLe timeLe val source back

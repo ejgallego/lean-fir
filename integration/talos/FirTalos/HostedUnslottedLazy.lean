@@ -301,7 +301,8 @@ set_option inductive.autoPromoteIndices false in
   Wasm rest stack `[]` (no cache wrapper exists because `entry ∉ instanceSlots`).
 - `erasedBind`: internal call returning `.erased` (identical to `GeneralFrameV2.erasedBind`).
 - `cacheBind`: internal unrouted cold lazy call (identical to `GeneralFrameV2.cacheBind`).
-- `cacheNested`: internal routed cold lazy call (identical to `GeneralFrameV2.cacheNested`). -/
+- `cacheNested`: internal routed cold lazy call (identical to `GeneralFrameV2.cacheNested`).
+- `apply`: a closure call (identical to `GeneralFrameV2.apply`). -/
 inductive UnslottedFrame
     (mod : Spec.Module) (entry : Name) (art : HostedArtifact)
     (caches : Array Name) (closureCands : Option (Array Spec.Decl)) :
@@ -489,6 +490,13 @@ inductive UnslottedFrame
          (callerCurLabels ++ wRest))
         am kind
 
+  | apply
+      {sf : List (Spec.Frame .bits32)} {wf : List StructuredWasmFrame} {am : AddrMap} {kind : AbiKind}
+      (facts : ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls))
+      (frame : ApplyFrame mod art caches closureCands
+        (GeneralFrameStackRel mod art caches closureCands (UnslottedFrame mod entry art caches closureCands)) sf wf am kind) :
+      UnslottedFrame mod entry art caches closureCands sf wf am kind
+
 /-- `AddrMap` monotonicity for `UnslottedFrame`. -/
 theorem UnslottedFrame.mono
     {mod : Spec.Module} {entry : Name} {art : HostedArtifact}
@@ -509,6 +517,7 @@ theorem UnslottedFrame.mono
   | cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 amExt tailStack =>
       exact .cacheNested s1 d1 d2 d3 d4 g1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22
         (amExt.trans hExt) tailStack
+  | apply facts frame => exact .apply facts (frame.mono hExt)
 
 /-- `PushesErasedBind` instantiation for `UnslottedFrame`. -/
 private theorem unslottedFrame_pushesErasedBind
@@ -533,7 +542,7 @@ theorem mkInitialSimState_of_unslotted_lazy {reuse : FirTalos.Concrete.Hosting}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy)
@@ -557,7 +566,7 @@ theorem mkInitialSimState_of_unslotted_lazy {reuse : FirTalos.Concrete.Hosting}
     Nonempty (SimStateRel mod entry art tables hosts services oracle tgt
       caches closureCands (UnslottedFrame mod entry art caches closureCands) budgetGuard input init am0
       (entryFrame (initializeInstance art init (services.externals tgt)) f init) reuse) := by
-  obtain ⟨hCheckedMod, hNoInit⟩ := accepted_start accepted
+  obtain ⟨hCheckedMod, hNoInit⟩ := accepted.start
   have hDeclMem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨d', lookup, inputs⟩ := hEntryArgs.params
@@ -701,7 +710,10 @@ theorem mkInitialSimState_of_unslotted_lazy {reuse : FirTalos.Concrete.Hosting}
       cacheLayout := layout
       genuineLift := fun hGen hP => genuineCaches_of_persistentPreserved hOwned.heap hGen rfl hP
       amExt := .refl am0, heapRel := hHeap0, descriptors := hDescEq
-      ready := hReady0, chargeKeep := hCharge0, targetAt := hTarget0 }⟩
+      ready := hReady0
+      idle := (initializeInstance_closures art init _).1
+      dispatch := (initializeInstance_closures art init _).2.trans (congrArg _ tablesEq.symm)
+      chargeKeep := hCharge0, targetAt := hTarget0 }⟩
 
 /-! ## 3. Routed Open Step Obligations & Unslotted Top-Return Step -/
 
@@ -715,7 +727,7 @@ private theorem unslotted_erasedCall_fallback
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code} {tDecl calleeTy : ImpureType}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -734,7 +746,7 @@ private theorem unslotted_erasedCall_fallback
     (_hLetVoid : tDecl ≠ .void) (hCalleeVoid : calleeTy ≠ .void)
     (hEv : tDecl = .erased ∨ calleeTy = .erased) :
     Nonempty (GeneralStepOutcome st) := by
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hValidA : validateModule art.symbolic = .ok () := adapt_source_valid art.adaptedFromSource
   have hAlign : ∀ ky,
       findLocalKind? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some ky →
@@ -748,7 +760,7 @@ private theorem unslotted_erasedCall_fallback
     · exact ⟨hE, hIff.mp hE⟩
     · exact ⟨hIff.mpr hE, hE⟩
   have hSrcAt := st.sourceAt; rw [hBody] at hSrcAt
-  have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+  have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
     checked_representation accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   exact erasedCall_enter_obligation accepted hChecked hValidA
@@ -771,7 +783,7 @@ private theorem unslotted_internalCallFallback_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -785,7 +797,7 @@ private theorem unslotted_internalCallFallback_obligation
       (hMem : calleeDecl ∈ mod.program.decls) (hCode : calleeDecl.value = .code calleeBody),
       st.body = .let d tail → d.value = .fap callee args → args.isEmpty = false →
       mod.program.findDecl? callee = some calleeDecl →
-      (routed_internalFunc? (accepted_start accepted).1 hLower hValid hRouted layout hAdaptN
+      (routed_internalFunc? accepted.start.1 hLower hValid hRouted layout hAdaptN
           calleeDecl calleeBody hMem hCode = none ∨
         (mod.metaOf callee).initClass ≠ .regular ∨
         (∃ t, ImpureType.ofExpr? d.type = some t ∧ (t = .erased ∨ t = .void)) ∨
@@ -793,7 +805,7 @@ private theorem unslotted_internalCallFallback_obligation
       Nonempty (GeneralStepOutcome st) := by
   dsimp only
   let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   intro st d callee args tail calleeDecl calleeBody hMem hCode hBody hVal hEmptyArgs hFind hFall
   by_cases hReg : (mod.metaOf callee).initClass = .regular
   · by_cases hNullary : calleeDecl.params = #[]
@@ -844,7 +856,7 @@ private theorem unslotted_coldCall_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -860,7 +872,7 @@ private theorem unslotted_coldCall_obligation
   classical
   dsimp only
   let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have hValidN : validateModule n = .ok () := adapt_source_valid hAdaptN
   have img := (route_image hValid hRouted).1
   have hDisp := route_dispatch hRouted (Tables.of_layout hValid layout) (Tables.of_adapt hAdaptN)
@@ -879,7 +891,7 @@ private theorem unslotted_coldCall_obligation
     cachedCall_validated_continuation (ctx := st.ctx) (mod := mod)
       rfl hVal hComp st.emitted st.nodup st.validated
   have selected := st.cacheLayout.rows callee calleeDecl kind slot found result index
-  have hProducer : Spec.RC.KeptProducer mod st.sc d :=
+  have hProducer : Spec.RC.KeptProducer mod st.sc d true :=
     checked_representation (input := input) accepted entryArgs owned admissible hSrcAt
   simp only [Spec.RC.KeptProducer, hVal] at hProducer
   obtain ⟨constantBody, kept⟩ := hProducer.2 trivial
@@ -1190,7 +1202,8 @@ private theorem unslotted_customFrameReturn_nonTop
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
-    (accepted : Accepted mod entry)
+    (tablesEq : tables = .ofModule art.symbolic)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1259,6 +1272,11 @@ private theorem unslotted_customFrameReturn_nonTop
         resolved accepted entryArgs owned admissible hBody hS hW
         (hR ▸ slotRef) gEmpty a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14
         (hR ▸ a15) a16 a17 a19 a20 a21 a22 (hA ▸ amExt) tailStack hReturn
+  | apply facts frame =>
+      subst hS hW hA hR
+      exact apply_frame_return (CustomFrame := UnslottedFrame mod entry art caches closureCands) accepted resolved
+        tablesEq (fun facts _ _ _ _ frame => .apply facts frame) (fun h hExt => UnslottedFrame.mono h hExt)
+        entryArgs owned admissible facts st hBody frame
 
 /-- Top-level return handler for an unslotted `closedLazy` export:
 when `st.body = .return x`, `st.sFrames = [.cache entry]`, and `st.restWasm = []`,
@@ -1274,7 +1292,7 @@ private theorem unslotted_cacheTop_return
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -1399,7 +1417,7 @@ private theorem unslotted_step
     (hValid : validateModule m = .ok ())
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1420,7 +1438,7 @@ private theorem unslotted_step
   classical
   dsimp only
   let artN : HostedArtifact := ⟨n, mid, hAdaptN⟩
-  have hChecked : Spec.checkModule .bits32 mod = true := (accepted_start accepted).1
+  have hChecked : Spec.checkModule .bits32 mod = true := accepted.start.1
   intro st
   by_cases hTop : (∃ x, st.body = .return x) ∧ st.sFrames = [.cache entry] ∧ st.restWasm = []
   · obtain ⟨⟨x, hBody⟩, hSF, hWF⟩ := hTop
@@ -1454,12 +1472,19 @@ private theorem unslotted_step
         accepted admissible entryArgs owned
       externalCall := externalCall_obligation accepted admissible resolvedN
         (fun h hExt => UnslottedFrame.mono h hExt) ctxExt
+      closureStep := closureSteps_of_ready
+        (CustomFrame := UnslottedFrame mod entry artN (cachedDeclarationNames mod.program) none) accepted resolvedN
+        rfl (fun facts _ _ _ _ frame => .apply facts frame)
+        (fun h hExt => UnslottedFrame.mono h hExt) entryArgs owned admissible closures
+        (applyFacts_of_routed hChecked hLower hValid reord.routed hAdaptN fun _ _ mem code some_ _ type kept =>
+          routed_internalFuncEntry_of_nonNullary hChecked hLower hValid reord.routed layout hAdaptN mem code some_ type
+            kept)
       internalCallFallback := unslotted_internalCallFallback_obligation hLower hValid reord.routed
         layout hAdaptN accepted admissible entryArgs owned
     }
     exact ⟨.inl (Classical.choice (general_step_with_customReturn artN accepted admissible resolvedN
       entryArgs owned openCore st (fun x hBody hFrame hRet =>
-        unslotted_customFrameReturn_nonTop (art := artN) accepted admissible resolvedN
+        unslotted_customFrameReturn_nonTop (art := artN) rfl accepted admissible resolvedN
           entryArgs owned st x hBody (hNotTopOfRet x hBody) hFrame hRet)))⟩
 
 /-! ## 4. Unslotted `closedLazy` Protocol Contract & Unified Non-Ground Consumer -/
@@ -1469,7 +1494,7 @@ of an unslotted `closedLazy` export (`entry ∉ instanceSlots art.artifact`). -/
 private theorem unslotted_lazy_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -1506,7 +1531,7 @@ private theorem unslotted_lazy_protocol
     legal.entrySlot.resolve_right unslotted
   obtain ⟨n, r, order⟩ := reordered_of_compile_eq art lower
   obtain ⟨mid, adapted⟩ :=
-    adapt_routed_of_compiled art (accepted_start accepted).1 m n lower order.routed
+    adapt_routed_of_compiled art accepted.start.1 m n lower order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
     regular_row art order adapted accepted uncached found code
@@ -1514,7 +1539,7 @@ private theorem unslotted_lazy_protocol
   obtain ⟨_, tables, _, slots, resolveEq, _⟩ :=
     routed_artN_facts (reuse := reuse) art order layout adapted init (hostedServices.externals tgt)
   obtain ⟨hosts, resolvedM⟩ := resolveHostsIn_of_lowerProgram reuse
-    (Spec.checkModule_sound (accepted_start accepted).1).typed lower valid
+    (Spec.checkModule_sound accepted.start.1).typed lower valid
   have resolved : FirTalos.Concrete.resolveHostsIn reuse before.symbolic = .ok hosts :=
     resolveEq.trans resolvedM
   obtain ⟨world, am, rel, args⟩ := start
@@ -1546,7 +1571,7 @@ private theorem unslotted_lazy_protocol
     obtain ⟨st⟩ := ready src False
     let stepFn := unslotted_step (reuse := reuse) (budgetGuard := False)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
-      accepted admissible resolved legal.args legal.owned lazy miss hostN (fun h => h.elim)
+      accepted closures admissible resolved legal.args legal.owned lazy miss hostN (fun h => h.elim)
     obtain ⟨s, source, refines⟩ := general_refines_artifact_with_step before exp art.abi
       accepted admissible resolved selected hostedServices tgt
       (hostedServices_ordinaryTraps tgt) (hostedServices_trapPreservesTrace tgt)
@@ -1562,7 +1587,7 @@ private theorem unslotted_lazy_protocol
     obtain ⟨st⟩ := ready oracle True
     let stepFn := unslotted_step (reuse := reuse) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) art order lower valid layout adapted
-      accepted host.admissible resolved legal.args legal.owned lazy miss hostN (fun _ => budgetN)
+      accepted closures host.admissible resolved legal.args legal.owned lazy miss hostN (fun _ => budgetN)
     exact general_noExhaustion_with_step before exp accepted host.admissible resolved selected
       hostedServices tgt legal.trace legal.args legal.owned trivial within small
       imageN.initialReady st stepFn (runs _ run)
@@ -1574,7 +1599,7 @@ routing, self-tail elimination, and BOTH `Hosting` modes (`.frontier` and `.list
 theorem compiled_meetsContract_of_closedLazy_unslotted
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -1586,7 +1611,7 @@ theorem compiled_meetsContract_of_closedLazy_unslotted
     (code : decl.value = .code body)
     (repr : ImpureType.ofExpr? decl.type = some ty) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
-  have both := unslotted_lazy_protocol art src tgt accepted admissible relatedHost
+  have both := unslotted_lazy_protocol art src tgt accepted closures admissible relatedHost
     unslotted found nullary lazy code repr
   exact FirTalos.ExportRoutingRefinement.compiled_meetsContract_of_protocol
     art src tgt (fun _ _ _ _ => True)
@@ -1603,17 +1628,17 @@ extra side-conditions beyond `Contract.Correct`. -/
 theorem compiled_meetsContract_of_all_nonGround
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt) :
     MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
   by_cases hReg : (mod.metaOf entry).initClass = .regular
-  · exact compiled_meetsContract_of_protocol art src tgt accepted admissible
+  · exact compiled_meetsContract_of_protocol art src tgt accepted closures admissible
       relatedHost (.inl hReg)
   · by_cases hSlotted : entry ∈ instanceSlots art.artifact
-    · exact compiled_meetsContract_of_protocol art src tgt accepted admissible
+    · exact compiled_meetsContract_of_protocol art src tgt accepted closures admissible
         relatedHost (.inr ⟨request, hSlotted⟩)
     · obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
       cases empty : d.params.isEmpty with
@@ -1622,7 +1647,7 @@ theorem compiled_meetsContract_of_all_nonGround
       | true =>
           have nullary : d.params = #[] := by simpa using empty
           obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted found nullary
-          exact compiled_meetsContract_of_closedLazy_unslotted art src tgt accepted
+          exact compiled_meetsContract_of_closedLazy_unslotted art src tgt accepted closures
             admissible relatedHost hSlotted found nullary (kind.imp_right (·.1)) code repr
 
 end FirTalos.HostedSteps

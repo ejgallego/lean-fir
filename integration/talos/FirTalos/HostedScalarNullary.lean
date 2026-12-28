@@ -24,12 +24,12 @@ open private literal_compiled from Fir.Compiler.HeapLiterals
 /-- Accepted, unscheduled nullary entries are either ground constants or
 non-eager lazy constants. -/
 private theorem nullary_init_kind
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true) :
     (mod.metaOf entry).initClass = .simpleGround ∨
       ((mod.metaOf entry).initClass = .closedLazy ∧ (mod.metaOf entry).eager = false) := by
-  obtain ⟨checked, noInit⟩ := accepted_start accepted
+  obtain ⟨checked, noInit⟩ := accepted.start
   have wf := Spec.checkModule_sound checked
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
@@ -62,7 +62,7 @@ private theorem nullary_init_kind
 
 /-- A nullary call enters its code with its source cache persistence frame. -/
 private theorem nullary_start
-    (accepted : Accepted mod entry)
+    (accepted : WideAccepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (isCode : decl.value = .code body)
@@ -72,7 +72,7 @@ private theorem nullary_start
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) 2 =
           .inr ⟨.code (entryScope decl input ty) body, [.cache entry], input.rt⟩ := by
-  obtain ⟨checked, noInit⟩ := accepted_start accepted
+  obtain ⟨checked, noInit⟩ := accepted.start
   have wf := Spec.checkModule_sound checked
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
