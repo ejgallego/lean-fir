@@ -96,7 +96,7 @@ references and a nonempty reuse list.
 The [source controls](repro/ClosureApplicationProgram.lean) compile two
 programs with an object capture and a zero erased capture. The source and
 Wasm agree on the result of `isShared` in both cases. Both pass
-`checkTier1Closures`. The current `checkTier1Ownership` used in `Accepted`
+`checkTier1Closures`. `checkTier1Ownership`, which `Accepted` used then,
 rejects both with `"closure"`. The same file proves `inline_erased_argument`
 for every successful inline application row. An erased target lane requires
 an argument classified as erased. This rules out passing a local classified

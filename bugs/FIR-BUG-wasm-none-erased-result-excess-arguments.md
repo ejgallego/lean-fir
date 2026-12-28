@@ -55,8 +55,9 @@ closures.
 
 ## Semantic impact
 
-The present contract uses `checkTier1Ownership` and is not affected. With the wide
-check the theorem would be false for this program. The step of the simulation for too
+When this was found the contract used `checkTier1Ownership` and was not affected.
+`Accepted` now uses the wide check, which admits this program. Without the repair the
+theorem would be false for it. The step of the simulation for too
 many arguments needs a row for every closure that the source calls.
 If the function returns, the source goes wrong, and the trap is harmless.
 

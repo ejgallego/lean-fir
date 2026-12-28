@@ -36,3 +36,10 @@ def row (t : Expr) : Bool := (Fir.Wasm.applyCandidateAt 2 (spin t) #[.tobject, .
 #guard (Fir.Wasm.lower (program erased)).isOk
 #guard row erased
 #guard row tobject
+/- The row with an argument left over is the ordinary row and then the second application. So everything that
+`spin` does comes before the trap. -/
+def callFirst (t : Expr) : Bool :=
+  let at_ n := Fir.Wasm.applyCandidateAt n (spin t) #[.tobject, .tobject] 1
+  (at_ 1).isSome && at_ 2 == (at_ 1).map fun (matcher, body) => (matcher, body ++ Fir.Wasm.applyExcess 2 1)
+#guard callFirst erased
+#guard callFirst tobject
