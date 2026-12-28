@@ -796,11 +796,7 @@ theorem binaryArtifactRefines_of_hostedRefinement
   apply binaryArtifactRefines_of_compiled artifact h accepted empty layout ops
   intro same rs dec d input init ok _ blocks start initial b run
   have hostedStart := binaryHostedInit_related artifact h same d start
-  have checked : Spec.checkModule .bits32 mod = true := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
-    cases eq : Spec.checkModule .bits32 mod with
-    | false => simp [eq] at accepted
-    | true => rfl
+  have checked : Spec.checkModule .bits32 mod = true := accepted.wide.start.1
   have valid : LegalInput mod entry (instanceSlots h.artifact) src
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input := by
     obtain ⟨_, am, state, _⟩ := hostedStart

@@ -379,7 +379,7 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
     (hOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
     ClosedSource.PrivatePureScalarCallsFrom mod (Spec.stickyRcPolicy .bits32) src entry input := by
   obtain ⟨_, _, _, preserved, _⟩ :=
-    Spec.tier1_preservation accepted.tier1 hArgs hOwned admissible (Spec.stickyRcPolicy .bits32)
+    Spec.wide_preservation accepted.wide.1 hArgs hOwned admissible (Spec.stickyRcPolicy .bits32)
   intro n st hAt f args hCall d attr found ext hPriv
   unfold Spec.invoke
   rw [found]
@@ -6847,7 +6847,7 @@ theorem NatDecisionDeclarations.transfer_of_frame
         h.size ≤ k'.size ∧ ∀ i, i < h.size → k'[i]? = h[i]?) :
     ScalarWitnessTransfer artifact src := by
   intro input init legal start _ prims other hosts _ small
-  obtain ⟨_, _, _, preserved, _⟩ := Spec.tier1_preservation accepted.tier1 legal.args legal.owned
+  obtain ⟨_, _, _, preserved, _⟩ := Spec.wide_preservation accepted.wide.1 legal.args legal.owned
     hosts.admissible (Spec.stickyRcPolicy .bits32)
   refine smallRun accepted admissible legal.args legal.owned (start_related legal) ?_ small
   intro n s t atT pair
@@ -6879,7 +6879,7 @@ theorem NatDecisionDeclarations.transfer_immediate
       ∀ v ∈ q.args, ∃ n bound, v = .object (.tagged n bound)) :
     ScalarWitnessTransfer artifact src := by
   intro input init legal start _ prims other hosts _ small
-  obtain ⟨_, _, _, preserved, _⟩ := Spec.tier1_preservation accepted.tier1 legal.args legal.owned
+  obtain ⟨_, _, _, preserved, _⟩ := Spec.wide_preservation accepted.wide.1 legal.args legal.owned
     hosts.admissible (Spec.stickyRcPolicy .bits32)
   refine smallRun accepted admissible legal.args legal.owned (start_related legal) ?_ small
   intro n s t atT pair

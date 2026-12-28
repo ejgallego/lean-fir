@@ -1,4 +1,4 @@
-import Fir.Compiler.Contract
+import Fir.Compiler.WideCheck
 import Fir.Wasm.Validate
 import Fir.Wasm.LowerInversion
 
@@ -17,11 +17,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler.Contract Fir.Wasm
 
 theorem accepted_program_names_unique {m : Spec.Module} {entry : Name}
     (accepted : Accepted m entry) : m.program.NamesUnique := by
-  have moduleChecked : Spec.checkModule .bits32 m = true := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
-    cases h : Spec.checkModule .bits32 m with
-    | false => simp [h] at accepted
-    | true => rfl
+  have moduleChecked : Spec.checkModule .bits32 m = true := accepted.wide.start.1
   exact (Spec.checkModule_sound moduleChecked).typed.names
 
 theorem validateSupportedDecl_succeeds

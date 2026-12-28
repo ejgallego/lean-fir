@@ -176,11 +176,7 @@ theorem binaryArtifactRefines_of_pinned
   obtain ⟨raw, run⟩ := T.total tgt h.artifact h.exportSymbol initial
   have hostedStart := binaryHostedInit_related (init := init) (blocks := blocks)
     (input := input) artifact h same d ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩
-  have checked : Spec.checkModule .bits32 mod = true := by
-    unfold Accepted Spec.checkTier1Ownership Spec.checkWith at accepted
-    cases eq : Spec.checkModule .bits32 mod with
-    | false => simp [eq] at accepted
-    | true => rfl
+  have checked : Spec.checkModule .bits32 mod = true := accepted.wide.start.1
   have valid : LegalInput mod entry (instanceSlots h.artifact) src
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input := by
     obtain ⟨_, am, state, _⟩ := hostedStart
