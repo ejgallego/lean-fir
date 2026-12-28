@@ -158,6 +158,7 @@ import FirTalos.Binary.NatBankWalk
 import FirTalos.Binary.LinkerArrayRead
 import FirTalos.Binary.LinkerNatAddSubAlloc
 import FirTalos.Binary.LinkerFloat
+import FirTalos.Binary.FloatReplay
 import FirTalos.Binary.LinkerArrayWrite
 import FirTalos.Binary.LinkerArrayWriteFull
 import FirTalos.Binary.LinkerIntArith

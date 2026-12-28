@@ -175,17 +175,23 @@ coverage promise conservative. They do **not** remove obligations under
 `Correct`. The six libm refusals fall outside binary support.
 
 The [private Float.add replay](../bugs/FIR-BUG-wasm-none-private-float-add-refusal.md)
-demonstrates the consequence. The source scalar table refuses 1.0 + 2.0.
-The compiled bytes return 3.0 under Talos and V8. The replay implies a
-failure of `ArtifactRefines` even without a headroom premise. Keep source
-meaning alongside the lowering and signature when reviewing each family.
+exposed an independent problem. At `ffc37578c` the source scalar table refused
+1.0 + 2.0 while Talos and V8 returned 3.0. This violated `ArtifactRefines`
+without a headroom premise. The [float registry](../Fir/LeanIR/FloatPrimitives.lean)
+now supplies the source meaning, declaration name, coverage classification
+and signature shape. The emitter checks the installed helper against that
+entry. The [binary replay](../integration/talos/FirTalos/Binary/FloatReplay.lean)
+uses the actual lowered signatures and decoded bytes.
 
-Derive the inventory and the supported signatures from a common description
-that records which linker supplies each family. Preserve the explicit policy
-choice about which families are promised. Adding the 14 to `Supported`
-would extend a theorem. Keep a negative [wrong-arity test](../bugs/FIR-BUG-wasm-none-resident-signature-coverage.md)
-and test agreement at each actual lowered signature. An inventory keyed solely
-by name cannot distinguish unary from binary `Nat.add`.
+The [primitive checks](../Fir/Compiler/PrimitiveTableProbes.lean) cover the
+entire retained inventory, including successful compilations outside
+`Supported`. The current inventory has 134 leaf entries and 55 explicit
+exceptions. These include client operations, stateful calls, libm and open
+source gaps. A missing entry or stale exception fails by name. This catches
+an omission even if a different primitive was added at the same time.
+It does not prove that the exceptions have a semantics elsewhere.
+Keep the [wrong-arity test](../bugs/FIR-BUG-wasm-none-resident-signature-coverage.md)
+and test agreement at each actual lowered signature.
 
 ### 5. The same value can have different allocation or ownership effects
 
