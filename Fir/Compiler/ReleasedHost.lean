@@ -91,7 +91,7 @@ theorem Fresh.place {bytes extra : Nat} {obj : HeapObject .bits32} {what : Strin
     exact .inl ⟨_, by simp only [lack, ↓reduceDIte]; rfl, by omega⟩
   | ok r =>
     obtain ⟨t, rest, a⟩ := r
-    obtain ⟨ext, next, val, left, grow, spent⟩ := heap.alloc_in free.blocks fresh.known
+    obtain ⟨ext, next, val, left, grow, spent⟩ := heap.alloc_in free.blocks (fun v mem _ _ => fresh.known v mem)
       (fun rel size ok => (fresh.made rel size ok).1) ran
     have headers := free.headers.alloc_in (obj := obj) heap free.blocks (fun {h₀ s₀ t₀ a₀} rel₀ size inv ok => by
       obtain ⟨new, shape⟩ := fresh.made rel₀ size ok
