@@ -153,6 +153,7 @@ import FirTalos.Binary.ClosureJointMatch
 import FirTalos.Binary.ClosureEntry
 import FirTalos.Binary.JointArrayRead
 import FirTalos.Binary.JointStringRead
+import FirTalos.Binary.JointClauses
 import FirTalos.Binary.LinkerNatMulDiv
 import FirTalos.Binary.NatWorkspace
 import FirTalos.Binary.NatBankWalk
