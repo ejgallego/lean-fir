@@ -3,6 +3,7 @@ import Fir.Wasm.LoweredCalls
 import Fir.Compiler.Contract
 import Fir.Compiler.Coverage
 import Fir.Compiler.ContractProbes
+import Fir.Compiler.HeapClosures
 import FirTalos.Correctness.Exports
 import FirTalos.HostedRouting
 
@@ -622,8 +623,43 @@ def HostedAbiMatches (abi : HostedAbi) (module : Fir.LeanIR.Spec.Module)
     (entry : Name) : Prop :=
   sourceEntryAbi? module.program entry = some abi
 
-/-- Use the exact production adapter and preserve its symbolic input. -/
+/-- The allocator finds the function and the descriptor of every partial application of the module.
+A successful resolution of the hosts does not give this, because the hosts look up the tables only when
+they run. The linker of the binary checks the same positions for the same operations. -/
+def HostedSteps.ClosuresResolve (m : Fir.Wasm.Module) : Prop :=
+  ∀ f arity fixed ks result, Fir.Wasm.RuntimeOp.partialApply f arity fixed ks result ∈ m.runtimeOperations →
+    (Fir.Wasm.Concrete.SpecHeap.ClosureTables.ofModule m).resolves f ks = true
+
+open HostedSteps (ClosuresResolve)
+
+/-- The check for `ClosuresResolve`. -/
+def closuresResolve (m : Fir.Wasm.Module) : Bool :=
+  let tables := Fir.Wasm.Concrete.SpecHeap.ClosureTables.ofModule m
+  m.runtimeOperations.all fun
+    | .partialApply f _ _ ks _ => tables.resolves f ks
+    | _ => true
+
+theorem closuresResolve_iff {m : Fir.Wasm.Module} : closuresResolve m = true ↔ ClosuresResolve m := by
+  unfold closuresResolve
+  rw [Array.all_eq_true']
+  constructor
+  · intro all f arity fixed ks result used
+    exact all _ used
+  · intro all op used
+    cases op <;> first | rfl | exact all _ _ _ _ _ used
+
+/-- The property depends only on the closure tables and on the operations. -/
+theorem HostedSteps.ClosuresResolve.of_tables {m n : Fir.Wasm.Module} (known : ClosuresResolve m)
+    (dispatch : n.closureDispatch = m.closureDispatch) (descriptors : n.closureDescriptors = m.closureDescriptors)
+    (operations : n.runtimeOperations = m.runtimeOperations) : ClosuresResolve n := by
+  intro f arity fixed ks result used
+  have resolves := known f arity fixed ks result (operations ▸ used)
+  simpa only [Fir.Wasm.Concrete.SpecHeap.ClosureTables.ofModule, dispatch, descriptors, operations] using resolves
+
+/-- Use the exact production adapter and preserve its symbolic input. Refuse closure tables that do not
+fit the header of a closure. -/
 def adaptHosted (source : Fir.Wasm.Module) : Except String HostedArtifact := do
+  unless closuresResolve source do throw Fir.Compiler.Contract.hostedTooLargeError
   match adaptedResult : FirTalos.adapt source Fir.Wasm.Symbol.spelling with
   | .error error => throw (reprStr error)
   | .ok adapted =>
@@ -631,13 +667,22 @@ def adaptHosted (source : Fir.Wasm.Module) : Except String HostedArtifact := do
 
 private theorem adaptHosted_symbolic
     {source : Fir.Wasm.Module} {artifact : HostedArtifact}
-    (adapted : adaptHosted source = .ok artifact) : artifact.symbolic = source := by
+    (adapted : adaptHosted source = .ok artifact) : artifact.symbolic = source ∧ ClosuresResolve source := by
   unfold adaptHosted at adapted
-  split at adapted
-  · contradiction
-  · simp only [pure, Except.pure, Except.ok.injEq] at adapted
+  cases fits : closuresResolve source with
+  | false =>
+    simp only [fits, Bool.false_eq_true, ↓reduceIte] at adapted
     cases adapted
-    rfl
+  | true =>
+    simp only [fits, ↓reduceIte] at adapted
+    change (match _ : FirTalos.adapt source Fir.Wasm.Symbol.spelling with
+      | .error error => throw (reprStr error)
+      | .ok adapted => _) = _ at adapted
+    split at adapted
+    · contradiction
+    · simp only [pure, Except.pure, Except.ok.injEq] at adapted
+      cases adapted
+      exact ⟨rfl, closuresResolve_iff.mp fits⟩
 
 private def originMatchesSourceName : Option FunctionOrigin → Name → Bool
   | some (.definition actual), expected => actual == expected
@@ -713,13 +758,14 @@ function-signature tables. -/
 def hostedBackend : TargetBackend .bits32 :=
   Fir.Compiler.Contract.hostedBackend adaptHosted hostedLookupExport
 
-private theorem hostedCompile_lower_and_route
+private theorem hostedCompile_stages
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {artifact : HostedArtifact}
     (compiled : hostedBackend.compile program entries = .ok artifact) :
     ∃ lowered,
       Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
-      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok artifact.symbolic := by
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok artifact.symbolic ∧
+      ClosuresResolve artifact.symbolic := by
   change (do
     let lowered ← Fir.Compiler.Contract.lowerWithTailCalls program
     let routed ← Fir.Wasm.Emit.CachedExport.route lowered entries
@@ -746,8 +792,25 @@ private theorem hostedCompile_lower_and_route
                   simp only [lookupResult, ↓reduceIte, pure, Except.pure] at compiled
                   have artifactEq : artifact = adapted := (Except.ok.inj compiled).symm
                   subst artifact
-                  have symbolicEq := adaptHosted_symbolic adapterResult
-                  exact ⟨lowered, rfl, by simpa [symbolicEq] using routeResult⟩
+                  obtain ⟨symbolicEq, fits⟩ := adaptHosted_symbolic adapterResult
+                  exact ⟨lowered, rfl, by simpa [symbolicEq] using routeResult, symbolicEq ▸ fits⟩
+
+private theorem hostedCompile_lower_and_route
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {artifact : HostedArtifact}
+    (compiled : hostedBackend.compile program entries = .ok artifact) :
+    ∃ lowered,
+      Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered ∧
+      Fir.Wasm.Emit.CachedExport.route lowered entries = .ok artifact.symbolic := by
+  obtain ⟨lowered, lower, route, _⟩ := hostedCompile_stages compiled
+  exact ⟨lowered, lower, route⟩
+
+/-- The hosted backend refuses a program whose closure tables do not resolve. -/
+theorem HostedSteps.closuresResolve_of_compile
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {artifact : HostedArtifact}
+    (compiled : hostedBackend.compile program entries = .ok artifact) : ClosuresResolve artifact.symbolic := by
+  obtain ⟨_, _, _, fits⟩ := hostedCompile_stages compiled
+  exact fits
 
 /-- A successful adapter run cannot identify two distinct exported source
 names through the same Wasm string. This is established by Talos validation,
@@ -1145,6 +1208,7 @@ private theorem hostedCompile_of_successful_stages
     (entriesHaveCode : EntriesHaveCode program entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (fits : ClosuresResolve routed)
     (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     hostedBackend.compile program entries = .ok ⟨routed, target, adaptedSuccess⟩ := by
   let artifact : HostedArtifact := ⟨routed, target, adaptedSuccess⟩
@@ -1155,6 +1219,10 @@ private theorem hostedCompile_of_successful_stages
     simpa [artifact] using allLookups
   have adaptedHosted : adaptHosted routed = .ok artifact := by
     unfold adaptHosted
+    simp only [closuresResolve_iff.mpr fits, ↓reduceIte]
+    change (match _ : FirTalos.adapt routed Fir.Wasm.Symbol.spelling with
+      | .error error => throw (reprStr error)
+      | .ok adapted => _) = _
     split
     · simp_all [artifact]
     · rename_i adapted adapterResult
@@ -1184,11 +1252,12 @@ theorem hostedBackend_compiles_and_resolves_of_code
     (entryMember : entry ∈ entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (fits : ClosuresResolve routed)
     (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     Nonempty (CompiledArtifact hostedBackend program entries entry) := by
   let artifact : HostedArtifact := ⟨routed, target, adaptedSuccess⟩
   have compiled := hostedCompile_of_successful_stages entriesHaveCode
-    lowerSuccess routeSuccess adaptedSuccess
+    lowerSuccess routeSuccess fits adaptedSuccess
   have allLookups := hostedBackend_allLookups_of_successful_stages entriesHaveCode
     lowerSuccess routeSuccess adaptedSuccess
   have entryLookup : (hostedLookupExport artifact entry).isSome = true := by
@@ -1212,10 +1281,11 @@ theorem hostedBackend_compiles_and_resolves_of_successful_stages
     (entryMember : entry ∈ entries)
     (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls program = .ok lowered)
     (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
+    (fits : ClosuresResolve routed)
     (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     Nonempty (CompiledArtifact hostedBackend program entries entry) :=
   hostedBackend_compiles_and_resolves_of_code supportedEntries.2.2 entryMember
-    lowerSuccess routeSuccess adaptedSuccess
+    lowerSuccess routeSuccess fits adaptedSuccess
 
 theorem hostedRouteNamesHaveRows_of_lower_success
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
@@ -1261,7 +1331,7 @@ theorem hostedBackend_route_success_of_lower_guard
 
 /-- The cache-route success premise can be discharged from the concrete
 lowered initializer rows. Adaptation is still required to succeed on the
-result returned by the route. -/
+result returned by the route, and its closure tables have to resolve. -/
 theorem hostedBackend_compiles_and_resolves_of_lower_guard
     {program : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
     (supportedEntries : Fir.Compiler.Contract.SupportedEntries program.program entries)
@@ -1272,13 +1342,13 @@ theorem hostedBackend_compiles_and_resolves_of_lower_guard
       lowered lowered.initializers entries.toList)
     (adaptedAfterRoute : ∀ {routed},
       Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed →
-      ∃ target, FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
+      ClosuresResolve routed ∧ ∃ target, FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
     Nonempty (CompiledArtifact hostedBackend program.program entries entry) := by
   obtain ⟨routed, routeSuccess⟩ := hostedBackend_route_success_of_lower_guard
     supportedEntries lowerSuccess cacheGuard
-  obtain ⟨target, adaptedSuccess⟩ := adaptedAfterRoute routeSuccess
+  obtain ⟨fits, target, adaptedSuccess⟩ := adaptedAfterRoute routeSuccess
   exact hostedBackend_compiles_and_resolves_of_successful_stages supportedEntries entryMember
-    lowerSuccess routeSuccess adaptedSuccess
+    lowerSuccess routeSuccess fits adaptedSuccess
 
 /-- Recover the checked source declaration and its exact pre-rewrite row.
 An uncached entry exposes the rewritten body at the real lookup index. -/

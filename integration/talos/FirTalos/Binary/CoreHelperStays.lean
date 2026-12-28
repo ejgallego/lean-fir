@@ -1132,7 +1132,7 @@ open private applyStep applySteps applyPersistentPlan applyStepsPlanned
   from Fir.Wasm.Emit.ResidentLinker
 open private routeOne freshEvaluator from Fir.Wasm.Emit.CachedExport
 open private installPanic from Fir.Wasm.Emit.ResidentPanicReport
-open private rewrite operation from Fir.Wasm.Emit.BinaryNames
+open private rewrite operation table table_reference from Fir.Wasm.Emit.BinaryNames
 
 private theorem transform_ok {ε : Type} [Repr ε] {label : String}
     {f : Fir.Wasm.Module → Except ε Fir.Wasm.Module} {m out : Fir.Wasm.Module}
@@ -3084,14 +3084,19 @@ private theorem prepare_op_mem {m : Fir.Wasm.Module} {op : RuntimeOp}
 private theorem prepare_partialApply_mem {m : Fir.Wasm.Module}
     {fn : Name} {arity fixed : Nat} {fields : Array AbiKind} {result : AbiKind}
     (hMem : .partialApply fn arity fixed fields result ∈ m.runtimeOperations) :
-    ∃ fn', .partialApply fn' arity fixed fields result ∈ (BinaryNames.prepare m).runtimeOperations := by
+    .partialApply (BinaryNames.reference m fn) arity fixed fields result ∈
+      (BinaryNames.prepare m).runtimeOperations := by
   unfold BinaryNames.prepare
   dsimp only
   split
-  · exact ⟨fn, hMem⟩
+  · rename_i empty
+    have same := table_reference m fn
+    rw [Std.HashMap.getElem?_of_isEmpty empty] at same
+    exact same ▸ hMem
   · unfold rewrite
     dsimp only
-    exact ⟨_, Array.mem_map_of_mem hMem⟩
+    rw [← table_reference m fn]
+    exact Array.mem_map_of_mem hMem
 
 private theorem compileBinaryArtifact_decomp {program : Fir.LeanIR.ImpureProgram}
     {entries : Array Name} {art : Fir.Compiler.Contract.BinaryArtifact}
@@ -4448,21 +4453,20 @@ theorem compiled_naturalLiteral_ships
   obtain ⟨ord, f, hfIn, hOk⟩ := hP op hOpT hNat
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 
-/-- Every `.partialApply` in `art.source.runtimeOperations` ships its exact
-`ResidentClosureAllocation.partialApplicationFunction` helper (using `art.source.closureDescriptors`)
-unchanged in `art.linked.functions`. -/
-theorem compiled_partialApply_ships
+/-- The step for the partial applications meets every `.partialApply` of the source, with the binary name of its
+function, in a module with the closure tables of the prepared source. -/
+theorem compiled_at_partialApplications {P : Fir.Wasm.Module → List Function → Prop}
+    (spec : CoreStepSpec .partialApplications P)
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
     {art : Fir.Compiler.Contract.BinaryArtifact}
     {fn : Name} {arity fixed : Nat} {fields : Array AbiKind} {result : AbiKind}
     (ok : Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok art)
     (has : .partialApply fn arity fixed fields result ∈ art.source.runtimeOperations) :
-    ∃ ordinal f,
-      ResidentClosureAllocation.partialApplicationFunction
-        (descriptorIndexMap art.source.closureDescriptors) ordinal fields result = .ok f ∧
-      Kept art.linked.functions [f] := by
+    ∃ m fs, ClosureTables.tables m = ClosureTables.tables (BinaryNames.prepare art.source) ∧
+      .partialApply (BinaryNames.reference art.source fn) arity fixed fields result ∈ m.runtimeOperations ∧
+      P m fs ∧ Kept art.linked.functions fs := by
   obtain ⟨d, hLink⟩ := compileBinaryArtifact_decomp ok
-  obtain ⟨fn', hOpPrep⟩ := prepare_partialApply_mem has
+  have hOpPrep := prepare_partialApply_mem has
   have hSplit := availableCommonSteps_filter_split (BinaryNames.prepare art.source)
   obtain ⟨post, hSplit'⟩ : ∃ post, (ResidentLinker.closedApplicationAvailablePolicy (BinaryNames.prepare art.source)
       (entries.map Fir.Wasm.Symbol.binaryName)).steps.toList =
@@ -4480,7 +4484,8 @@ theorem compiled_partialApply_ships
         | .isShared => (BinaryNames.prepare art.source).runtimeOperations.contains .isShared
         | _ => true) ++ [.getObjTagNatAvailable, .readProjections]) ++
         [.closureProjections, .closureMatches, .constructors, .immediateNaturals],
-      isTailCallStep s = false ∧ touches s (.partialApply fn' arity fixed fields result) = false := by
+      isTailCallStep s = false ∧
+        touches s (.partialApply (BinaryNames.reference art.source fn) arity fixed fields result) = false := by
     intro s hs
     rcases List.mem_append.mp hs with h1 | h2
     · rcases List.mem_append.mp h1 with h1a | h1b
@@ -4491,11 +4496,26 @@ theorem compiled_partialApply_ships
         rcases h1b with rfl | rfl <;> exact ⟨rfl, rfl⟩
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
       rcases h2 with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
-  obtain ⟨m_t, fs, hTab, hOpT, hP, hKept⟩ := link_core_ships_op partialApplications_spec rfl
-    (prepare_noRewind art.source) (fun _ _ _ h => by cases h) hOpPrep hSplit' hPres hLink
+  exact link_core_ships_op spec rfl (prepare_noRewind art.source) (fun _ _ _ h => by cases h) hOpPrep hSplit' hPres
+    hLink
+
+/-- Every `.partialApply` in `art.source.runtimeOperations` ships its exact
+`ResidentClosureAllocation.partialApplicationFunction` helper (using `art.source.closureDescriptors`)
+unchanged in `art.linked.functions`. -/
+theorem compiled_partialApply_ships
+    {program : Fir.LeanIR.ImpureProgram} {entries : Array Name}
+    {art : Fir.Compiler.Contract.BinaryArtifact}
+    {fn : Name} {arity fixed : Nat} {fields : Array AbiKind} {result : AbiKind}
+    (ok : Fir.Compiler.Contract.compileBinaryArtifact program entries = .ok art)
+    (has : .partialApply fn arity fixed fields result ∈ art.source.runtimeOperations) :
+    ∃ ordinal f,
+      ResidentClosureAllocation.partialApplicationFunction
+        (descriptorIndexMap art.source.closureDescriptors) ordinal fields result = .ok f ∧
+      Kept art.linked.functions [f] := by
+  obtain ⟨m_t, fs, hTab, hOpT, hP, hKept⟩ := compiled_at_partialApplications partialApplications_spec ok has
   have hDescEq : m_t.closureDescriptors = art.source.closureDescriptors :=
     (congrArg Prod.snd hTab).trans (ClosureTables.prepared art.source).2
-  obtain ⟨ord, f, hfIn, hOk⟩ := hP fn' arity fixed fields result hOpT
+  obtain ⟨ord, f, hfIn, hOk⟩ := hP _ arity fixed fields result hOpT
   rw [hDescEq] at hOk
   exact ⟨ord, f, hOk, Kept.sub_list hKept fun g hg => by rw [List.mem_singleton.mp hg]; exact hfIn⟩
 

@@ -1,3 +1,4 @@
+import FirTalos.Binary.ClosurePositions
 import FirTalos.Binary.RoutedArtifact
 import FirTalos.Binary.RoutedSuccess
 import FirTalos.Binary.ExternalWarmContract
@@ -35,8 +36,13 @@ theorem artifacts_of_binary_or_targetError (compiled : compileBinaryArtifact p e
       (∃ r message, CachedExport.route art.source entries = .ok r ∧
         validateModule r = .ok () ∧ adapt r Fir.Wasm.Symbol.spelling = .error (.targetValidation message)) := by
   obtain ⟨r, routed, valid⟩ := validated_route_of_binary compiled
+  have data := (ExportRoutingRefinement.route_image
+    (Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success (compileBinaryArtifact_source compiled))
+    routed).1.data
   rcases routed_artifacts_or_targetError (RoutedOps.code_of_binary compiled)
-      (compileBinaryArtifact_source compiled) routed with allEntries | ⟨message, bad⟩
+      (compileBinaryArtifact_source compiled) routed
+      ((FirTalos.Binary.HelperStays.closuresResolve_of_binary compiled).of_tables (by rw [data]) (by rw [data])
+        (by rw [data])) with allEntries | ⟨message, bad⟩
   · exact .inl allEntries
   · exact .inr ⟨r, message, routed, valid, bad⟩
 

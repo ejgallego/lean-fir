@@ -3,6 +3,7 @@ import Fir.Compiler.HeapClosures
 import FirTalos.Binary.BinaryNamesTyping
 import FirTalos.ConcreteRuntimeAlignment
 import FirTalos.ExportRoutingRefinementExports
+import FirTalos.HostedBackend
 import FirTalos.HostedReadResolver
 
 /-!
@@ -60,13 +61,6 @@ theorem runtimeOperation_of_callIndex {m : Fir.Wasm.Module} {op : RuntimeOp} {i 
   · obtain ⟨_, _, eq, _⟩ := externals imp mem
     rw [key] at eq
     cases eq
-
-/-- The allocator finds the function and the descriptor of every partial application of the module.
-A successful resolution of the hosts does not give this, because the hosts look up the tables only when
-they run. The linker of the binary checks the same positions for the same operations. -/
-def ClosuresResolve (m : Fir.Wasm.Module) : Prop :=
-  ∀ f arity fixed ks result, RuntimeOp.partialApply f arity fixed ks result ∈ m.runtimeOperations →
-    (ClosureTables.ofModule m).resolves f ks = true
 
 /-- Tables that fit as a whole are enough. -/
 theorem TablesFit.resolve {m : Fir.Wasm.Module} (valid : validateModule m = .ok ()) (fit : TablesFit m) :

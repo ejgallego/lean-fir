@@ -721,8 +721,14 @@ def SupportedEntries (program : ImpureProgram) (entries : Array Name) : Prop :=
   Fir.Wasm.WasmSupported program ∧ entries.toList.Nodup ∧
     ∀ e ∈ entries, ∃ d ∈ program.decls, d.name = e ∧ ∃ code, d.value = .code code
 
+/-- Refusal returned when the position of a closure target or of a capture descriptor
+does not fit the 32-bit field of a closure header. -/
+def hostedTooLargeError : String :=
+  "closure table position exceeds 32 bits"
+
 /-- Tier 1. `integration/talos` supplies `adapt` (`FirTalos.adapt`), the
-export lookup and the Talos model. -/
+export lookup and the Talos model. `adapt` refuses a module with
+`hostedTooLargeError` if it cannot store the positions of its closures. -/
 def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Except String Artifact)
     (lookupExport : Artifact → Name → Option (Export × Abi)) : TargetBackend .bits32 where
   Artifact := Artifact
@@ -736,6 +742,7 @@ def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Exce
     else throw "missing requested export in adapted Wasm32 module"
   lookupExport := lookupExport
   Supported := SupportedEntries
+  tooLarge := fun e => e = hostedTooLargeError
 
 /-- Explicit size limit (256 MiB) for closed `.wasm` binaries. -/
 def maxBinaryBytes : Nat := 2 ^ 28
@@ -859,7 +866,8 @@ def BytesOnlyRuns {Export Abi : Type} {lookupExport : ByteArray → Name → Opt
   ∀ tgt (a b : BinaryArtifact) exp init beh, a.bytes = b.bytes → T.slots a = T.slots b →
     (T.Runs tgt a exp init beh ↔ T.Runs tgt b exp init beh)
 
-/-- Tier 1 coverage is unconditional because `hostedBackend.tooLarge` is `False`. -/
+/-- Tier 1 coverage allows one refusal: the answer `hostedTooLargeError` for closure tables
+whose positions do not fit 32 bits. -/
 theorem hostedBackend_covers_iff {Artifact Export Abi : Type}
     (adapt : Fir.Wasm.Module → Except String Artifact)
     (lookupExport : Artifact → Name → Option (Export × Abi)) :
@@ -867,15 +875,18 @@ theorem hostedBackend_covers_iff {Artifact Export Abi : Type}
       ∀ (m : Spec.Module) (entry : Name) (entries : Array Name),
         Accepted m entry → (hostedBackend adapt lookupExport).Supported m.program entries →
         entry ∈ entries →
-        Nonempty (CompiledArtifact (hostedBackend adapt lookupExport) m.program entries entry) := by
+        Nonempty (CompiledArtifact (hostedBackend adapt lookupExport) m.program entries entry) ∨
+          (hostedBackend adapt lookupExport).compile m.program entries = .error hostedTooLargeError := by
   constructor
   · intro h m entry entries acc sup mem
-    rcases h m entry entries acc sup mem with ⟨art, _⟩ | ⟨_, _, fls⟩
-    · exact ⟨art⟩
-    · exact False.elim fls
+    rcases h m entry entries acc sup mem with ⟨art, _⟩ | ⟨_, failed, rfl⟩
+    · exact .inl ⟨art⟩
+    · exact .inr failed
   · intro h m entry entries acc sup mem
-    obtain ⟨art⟩ := h m entry entries acc sup mem
-    exact Or.inl ⟨art, trivial⟩
+    rcases h m entry entries acc sup mem with compiled | failed
+    · obtain ⟨art⟩ := compiled
+      exact .inl ⟨art, trivial⟩
+    · exact .inr ⟨_, failed, rfl⟩
 
 /-- Tier 1 goal. Prove it for the Talos model and the primitive table. -/
 def Tier1Goal {Artifact Export Abi : Type} {adapt : Fir.Wasm.Module → Except String Artifact}

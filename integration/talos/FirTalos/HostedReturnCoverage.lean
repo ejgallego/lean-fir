@@ -246,12 +246,12 @@ theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
       (∀ f ∈ fs, shape f) →
       ({ funcs := fs, exports := es } : Wasm.Module).validate = .ok ()) :
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
-      source.initializers = #[] ∧
+      source.initializers = #[] ∧ source.runtimeOperations = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
   obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw noApply lowerRow unique
   have checked : validateModule (returnTableModule fs) = .ok () :=
     Coverage.validateReturnTable fs names noCalls (fun f h => (rows f h).1)
-  refine ⟨_, raw, compiledTable raw checked rows, rfl, ?_⟩
+  refine ⟨_, raw, compiledTable raw checked rows, rfl, rfl, ?_⟩
   obtain ⟨targets, len, good, finish⟩ := physicalModule checked rows
   exact finish (validate targets (returnExports fs) (checkReturnInterface fs targets len names) good)
 
@@ -305,7 +305,7 @@ for lowering and both sides of the checked tail-call pass. -/
 theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
     (supported : WasmSupported mod.program) (unique : mod.program.NamesUnique) :
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
-      source.initializers = #[] ∧
+      source.initializers = #[] ∧ source.runtimeOperations = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
   refine fragment.scalar.lowered_of_rows (shape := PhysicalReturn)
     (GeneralCoverage.noApplyNameCollision_of_wasmSupported supported) unique ?_ ?_
@@ -333,10 +333,10 @@ theorem ReturnProgram.covers (fragment : ReturnProgram mod.program)
     (member : entry ∈ entries) :
     Nonempty (CompiledArtifact FirTalos.hostedBackend mod.program entries entry) := by
   change SupportedEntries mod.program entries at supported
-  obtain ⟨source, _, compiled, empty, a, ok⟩ :=
+  obtain ⟨source, _, compiled, empty, idle, a, ok⟩ :=
     fragment.lowered supported.1 (Spec.checkModule_sound (WideCheck.wide_start accepted.1).1).typed.names
   exact hostedBackend_compiles_and_resolves_of_successful_stages supported member compiled
-    (route_empty empty entries) ok
+    (route_empty empty entries) (fun _ _ _ _ _ used => by simp [idle] at used) ok
 
 /-- Starting at the admitted source program, obtain a *single* artifact
 for the scalar entry. It satisfies the public import condition and all

@@ -315,7 +315,8 @@ is then a rejection by the Talos validator itself. -/
 theorem uncached_artifact_or_targetError {p : ImpureProgram} {entries : Array Name}
     {entry : Name} {lowered : Fir.Wasm.Module}
     (supported : SupportedEntries p entries) (member : entry ∈ entries)
-    (compiled : lowerWithTailCalls p = .ok lowered) (empty : cachedDeclarationNames p = #[]) :
+    (compiled : lowerWithTailCalls p = .ok lowered) (empty : cachedDeclarationNames p = #[])
+    (fits : ClosuresResolve lowered) :
     Nonempty (CompiledArtifact FirTalos.hostedBackend p entries entry) ∨
       (∃ message, adapt lowered Fir.Wasm.Symbol.spelling = .error (.targetValidation message)) := by
   obtain ⟨raw, success, _, _, tables, _⟩ :=
@@ -325,7 +326,7 @@ theorem uncached_artifact_or_targetError {p : ImpureProgram} {entries : Array Na
   rcases adapt_or_targetError Fir.Wasm.Symbol.spelling
       (Coverage.validateModule_of_lowerWithTailCalls_success compiled) with ⟨target, ok⟩ | bad
   · exact .inl (hostedBackend_compiles_and_resolves_of_successful_stages
-      supported member compiled (route_empty noSlots entries) ok)
+      supported member compiled (route_empty noSlots entries) fits ok)
   · exact .inr bad
 
 /-- All requested entries of an arbitrary scalar module share one
@@ -335,7 +336,7 @@ theorem ScalarProgram.artifacts_or_targetError {mod : Spec.Module}
     {entries : Array Name} {lowered : Fir.Wasm.Module}
     (fragment : ScalarProgram mod.program)
     (supported : SupportedEntries mod.program entries)
-    (compiled : lowerWithTailCalls mod.program = .ok lowered) :
+    (compiled : lowerWithTailCalls mod.program = .ok lowered) (fits : ClosuresResolve lowered) :
     (∀ entry ∈ entries,
       Nonempty (CompiledArtifact FirTalos.hostedBackend mod.program entries entry)) ∨
       (∃ message, adapt lowered Fir.Wasm.Symbol.spelling = .error (.targetValidation message)) := by
@@ -345,6 +346,6 @@ theorem ScalarProgram.artifacts_or_targetError {mod : Spec.Module}
   · refine .inl ?_
     intro entry member
     exact (uncached_artifact_or_targetError supported member compiled
-      (fragment.no_cache (mod := mod))).resolve_right bad
+      (fragment.no_cache (mod := mod)) fits).resolve_right bad
 
 end FirTalos.HostedSteps
