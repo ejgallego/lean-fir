@@ -168,6 +168,9 @@ import FirTalos.HostedVoidEntry
 import FirTalos.HostedUnslottedLazy
 import FirTalos.HostedSimpleGround
 import FirTalos.HostedClosureShapes
+import FirTalos.HostedClosureCode
+import FirTalos.HostedClosureIdle
+import FirTalos.HostedClosureIdleCheck
 import FirTalos.HostedClosureTables
 import FirTalos.HostedClosurePap
 import FirTalos.HostedClosureMachine
