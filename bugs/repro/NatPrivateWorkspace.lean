@@ -1,4 +1,4 @@
-import NatPowerExhaustion
+import NatHeadroomReplay
 import Fir.Compiler.NatBanks
 import Batteries.Tactic.OpenPrivate
 
@@ -155,30 +155,44 @@ def trial (m : Spec.Module) : Except String (Fir.Wasm.Module × ResidentPanicRep
 open FirTalos.Binary.BinaryModel FirTalos.Binary
 open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
 
-/-- Run the private layout at precisely the public counterexample's
-frontier with the same arguments, sparse initial bytes and report reset.
-Check the decoded descriptor, exported result and the exact heap cost.
-This trial has no imported functions or cached addresses. -/
-def powerResult (fuel : Nat) : Bool := Id.run do
-  let .ok (out, desc) := trial NatHeadroom.pow | return false
+/-- Compare the private layout at each counterexample's actual frontier
+using the same seed, caller shares, operand addresses and report reset.
+No imports or cached addresses occur in these wrappers. -/
+def returns (source : Spec.Module) (data : Except ConcreteError TargetInit)
+    (left expected fuel : Nat) : Bool := Id.run do
+  let .ok seed := data | return false
+  let .ok (out, desc) := trial source | return false
   let .ok bytes := Fir.Wasm.Emit.encode out | return false
   let .ok m := decodeWasmModule bytes | return false
   let some (idx, _) := typedExportLookup bytes (Symbol.binaryName `zero) | return false
+  let cursor := wordModulus - left
   unless m.imports.isEmpty && (reportDescriptor m).start == desc.start &&
       (reportDescriptor m).finish == desc.finish && desc.finish == linkedReportFinish out &&
+      desc.finish ≤ Replay.start && seed.state.mem.memory.size ≤ cursor &&
       m.funcs.all (fun fn => FirTalos.ExecSteps.fits 0 fn.body) do return false
+  let before := Replay.initial m [] seed cursor
   let .Success [.i32 addr] st :=
-    Wasm.run fuel m idx (PowTrap.initial m []) [.i32 83, .i32 7] {} | return false
+    Wasm.run fuel m idx before (binaryEntryArgs seed) {} | return false
   let .ok (reports, false) := readPanicReports st.mem (reportDescriptor m) | return false
+  unless reports.isEmpty && (List.range (seed.state.mem.heapCursor - Replay.start)).all
+      (fun i => st.mem.bytes (Replay.start + i) == before.mem.bytes (Replay.start + i)) do
+    return false
+  if expected ≤ maxImmediatePayload then
+    return addr.toNat == 2 * expected + 1 && readFrontier m st 0 == cursor
+  -- Both non-immediate results in this experiment have exactly two limbs.
   let word := fun off => st.mem.read32 (addr + UInt32.ofNat off)
   let low := st.mem.read64 (addr + UInt32.ofNat headerBytes)
   let high := st.mem.read64 (addr + UInt32.ofNat (headerBytes + naturalLimbBytes))
-  return reports.isEmpty && addr.toNat == PowTrap.frontier &&
-    readFrontier m st 0 == PowTrap.frontier + 48 &&
+  return addr.toNat == cursor && readFrontier m st 0 == cursor + 48 &&
+    word headerKindOffset == ObjectKind.natural.code && word headerFlagsOffset == liveFlag &&
     word headerRefCountOffset == 1 && word headerAllocationBytesOffset == 48 &&
-    word headerAux1Offset == 2 && low.toNat + high.toNat * UInt64.size == 3 ^ 41
+    word headerAux0Offset == bigNaturalMarker && word headerAux1Offset == 2 &&
+    word headerAux2Offset == 0 && word headerAux3Offset == 0 &&
+    high != 0 && low.toNat + high.toNat * UInt64.size == expected
 
-#guard powerResult 256
+#guard returns NatHeadroom.pow (.ok Replay.tagged) 64 (3 ^ 41) 256
+#guard returns NatHeadroom.div Replay.operands 64 (2 ^ 64) 512
+#guard returns NatHeadroom.mod Replay.operands 8 1 512
 
 def emit : IO Unit := do
   let dir : System.FilePath := ".deps/nat-headroom/banks"

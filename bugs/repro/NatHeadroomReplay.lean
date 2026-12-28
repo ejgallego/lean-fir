@@ -1,0 +1,419 @@
+import NatHeadroomBinary
+
+open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
+open FirTalos.Binary.BinaryModel FirTalos.Binary
+open FirTalos.Binary.WasmBinaryDecoder FirTalos.Binary.CompiledDecode
+
+/-!
+# Replay the remaining private arithmetic failures
+
+Each `program-instance` here is a `retain-control` diagnostic. The same
+Boolean given to the soundness theorem runs the Tier 3 compiler, decoder
+and Talos interpreter. The replay uses the real export and initial bytes.
+-/
+
+namespace NatHeadroom.Replay
+
+set_option autoImplicit false
+
+/-- Only the prefix containing the arguments is materialized by the test.
+In the logical initial state it is followed by zeros up to 2³². -/
+-- Leave room for both the ordinary report and the experimental prefix.
+def start := 34 * wasmPageBytes
+
+def empty : MemoryState where
+  memory := Array.replicate start 0
+  heapCursor := start
+
+def tagged : TargetInit where
+  args := #[.word32 (.encodeImmediate 3 (by decide)), .word32 (.encodeImmediate 41 (by decide))]
+  world := 0
+  hostAddrs := []
+  state := { mem := empty }
+
+def lent (s : MemoryState) (x y : Word32) : TargetInit where
+  args := #[.word32 x, .word32 y]
+  world := 0
+  hostAddrs := [x, y]
+  state := { mem := s }
+
+def prepare (init : MemoryState) : Except ConcreteError TargetInit := do
+  let (s, x) ← allocateLeaf init (.natural dividend)
+  let (t, y) ← allocateLeaf (NatHost.pad s) (.natural (2^64+1))
+  return lent t x y
+
+def operands := prepare empty
+
+def fill (seed : TargetInit) (bytes cursor : Nat) : TargetInit :=
+  { seed with state := { seed.state with mem := NatHost.extend seed.state.mem bytes cursor } }
+
+def initial (m : Wasm.Module) (slots : List Name) (seed : TargetInit) (cursor : Nat) : Wasm.Store Unit :=
+  let base : Wasm.Store Unit := m.initialStore
+  let mem := resetReportHeader
+    {pages := max base.mem.pages ((wordModulus + wasmPageBytes - 1) / wasmPageBytes)
+     bytes := fun i =>
+       if i < wordModulus then (seed.state.mem.memory[i]?).getD 0 else base.mem.bytes i}
+    (reportDescriptor m)
+  installCaches slots seed.state.caches (syncInitialFrontier m { base with mem } cursor)
+
+/-- Talos represents memory by a byte function. Do not construct a 4 GiB
+Lean array to run the check. Prove the byte function, the page count, the
+report reset and the frontier update agree with real initialization. -/
+private theorem initial_eq {seed : TargetInit} {bytes : Nat}
+    (eq : bytes = wordModulus) (fits : seed.state.mem.memory.size ≤ bytes)
+    (m : Wasm.Module) (slots : List Name) (cursor : Nat) :
+    binaryInitialStore m slots (fill seed bytes cursor) = initial m slots seed cursor := by
+  have mem (base : Wasm.Mem) : loadMemory base (NatHost.extend seed.state.mem bytes cursor) =
+      { pages := max base.pages ((wordModulus + wasmPageBytes - 1) / wasmPageBytes)
+        bytes := fun i =>
+          if i < wordModulus then (seed.state.mem.memory[i]?).getD 0 else base.bytes i } := by
+    rw [loadMemory, NatHost.extend_size fits, ← eq]
+    dsimp only
+    congr 1
+    funext i
+    by_cases inPrefix : i < seed.state.mem.memory.size
+    · simp [NatHost.extend, Array.getElem?_append, inPrefix, show i < bytes by omega]
+    · have off : i - seed.state.mem.memory.size < bytes - seed.state.mem.memory.size ↔
+          i < bytes := by omega
+      simp only [NatHost.extend, Array.getElem?_append, ite_eq_right inPrefix,
+        Array.getElem?_replicate, off, Array.getElem?_eq_none (Nat.le_of_not_gt inPrefix)]
+      by_cases h : i < bytes <;> simp [h]
+  rw [binaryInitialStore, initial]
+  dsimp only [fill]
+  rw [mem]
+  rfl
+
+def replay (fuel : Nat) (m : Wasm.Module) (slots : List Name)
+    (idx : Nat) (seed : TargetInit) (cursor : Nat) : Bool :=
+  match Wasm.run fuel m idx (initial m slots seed cursor) (binaryEntryArgs seed) {} with
+  | .Trap s _ =>
+    match readPanicReports s.mem (reportDescriptor m) with
+    | .ok (_, false) => readFrontier m s 0 == exhaustedFrontier
+    | _ => false
+  | _ => false
+
+/-- Compile and decode the unmodified artifact. The two size checks
+justify placing the seed before the high frontier on this compilation. -/
+def test (source : Spec.Module) (data : Except ConcreteError TargetInit) (left fuel : Nat) : Bool :=
+  match typedBinaryBackend.compile source.program #[`zero], data with
+  | .ok art, .ok seed =>
+    match typedBinaryBackend.lookupExport art `zero, decodeWasmModule art.bytes with
+    | some (idx, _), .ok m =>
+      decide (linkedReportFinish art.linked ≤ start) &&
+      decide (seed.state.mem.memory.size ≤ wordModulus - left) &&
+      m.imports.isEmpty && m.funcs.all (fun fn => FirTalos.ExecSteps.fits 0 fn.body) &&
+      replay fuel m (binarySlots art) idx seed (wordModulus - left)
+    | _, _ => false
+  | _, _ => false
+
+private theorem exhausted {fuel idx cursor : Nat} {m : Wasm.Module} {slots : List Name}
+    {seed : TargetInit} {bytes : Nat} (eq : bytes = wordModulus)
+    (fits : seed.state.mem.memory.size ≤ bytes)
+    (emitted : FirTalos.ExecSteps.Emitted m) (closed : m.imports = [])
+    (hit : replay fuel m slots idx seed cursor = true) :
+    ∃ tr ev, moduleRuns m slots idx (fill seed bytes cursor) (.exhausted tr seed.world ev) := by
+  unfold replay at hit
+  split at hit
+  next st msg run =>
+    split at hit
+    next reports read =>
+      have exec : Wasm.run fuel m idx (binaryInitialStore m slots (fill seed bytes cursor))
+          (binaryEntryArgs (fill seed bytes cursor)) {} = .Trap st msg := by
+        rw [initial_eq eq fits]
+        exact run
+      obtain ⟨step, actual⟩ := moduleRuns_of_run_exhausted emitted closed exec read hit
+      exact ⟨reports, heapExhaustionWitness step, actual⟩
+    · contradiction
+  · contradiction
+
+private theorem blank (art : BinaryArtifact) (b : ByteArray)
+    (low : linkedReportFinish art.linked ≤ start) :
+    binaryHeapRel art #[dead b] empty AddrMap.empty := by
+  have pos : 0 < start := by decide
+  have fits : start < wordModulus := by decide
+  have size : empty.memory.size = start := Array.size_replicate
+  have zero (i) (hi : i < start) : empty.memory[i]? = some 0 := by
+    change (Array.replicate start (0 : UInt8))[i]? = some 0
+    rw [Array.getElem?_replicate, ite_eq_left hi]
+  have deadOnly (l : Nat) (c : Spec.HeapCell .bits32) (at_ : #[dead b][l]? = some c)
+      (live : c.live = true) : False := by
+    cases l with
+    | zero =>
+      change some (dead _) = some c at at_
+      cases at_
+      cases live
+    | succ i =>
+      rw [Array.getElem?_eq_none (show #[dead b].size ≤ i+1 from Nat.succ_le_succ (Nat.zero_le _))] at at_
+      cases at_
+  have valid : empty.FrontierInvariant :=
+    ⟨by change start % 8 = 0; decide, Nat.le_of_eq size.symm,
+     fun i _ bound => zero i (size ▸ bound)⟩
+  have rel : HeapRel (ClosureTables.ofModule art.source) #[dead b] empty AddrMap.empty := by
+    refine ⟨valid, pos, fun _ _ e => (nomatch e), ?_, ?_⟩
+    · exact fun l c at_ live => (deadOnly l c at_ live).elim
+    · exact fun l _ c _ _ _ _ _ _ at_ live => (deadOnly l c at_ live).elim
+  exact ⟨[], ⟨rel, fun _ _ e => (nomatch e)⟩, fun _ =>
+    ⟨low, fits, le_trans (Nat.le_of_eq size) (Nat.le_of_lt fits), fun _ _ e => (nomatch e),
+     .empty fits (fun n lt => zero n (lt_of_lt_of_le lt (by decide : heapBase ≤ start))),
+     ⟨Nat.zero_le _, fun l c _ _ at_ live => (deadOnly l c at_ live).elim⟩,
+     fun l c _ _ at_ live => (deadOnly l c at_ live).elim⟩⟩
+
+private theorem tagged_related (art : CompiledArtifact typedBinaryBackend pow.program #[`zero] `zero)
+    (low : linkedReportFinish art.artifact.linked ≤ start) :
+    RelatedStart (binaryHeapRel art.artifact) art powWide tagged := by
+  refine ⟨rfl, AddrMap.empty, ⟨blank art.artifact _ low, ⟨rfl, fun i h => (Nat.not_lt_zero i h).elim⟩,
+    ⟨rfl, fun i h => (Nat.not_lt_zero i h).elim⟩⟩, rfl, ?_⟩
+  intro i hi _
+  rcases i with _|_|k
+  · exact .tagged 3 (by decide)
+  · exact .tagged 41 (by decide)
+  · change k + 2 < 2 at hi
+    omega
+
+private theorem operands_parts {init : MemoryState} {seed : TargetInit}
+    (ready : prepare init = .ok seed) :
+    ∃ s x t y, allocateLeaf init (.natural dividend) = .ok (s, x) ∧
+      allocateLeaf (NatHost.pad s) (.natural (2^64+1)) = .ok (t, y) ∧ seed = lent t x y := by
+  cases left : allocateLeaf init (.natural dividend) with
+  | error => simp only [prepare, left, bind, Except.bind] at ready; contradiction
+  | ok pair =>
+    obtain ⟨s, x⟩ := pair
+    cases right : allocateLeaf (NatHost.pad s) (.natural (2^64+1)) with
+    | error => simp only [prepare, left, right, bind, Except.bind] at ready; contradiction
+    | ok pair =>
+      obtain ⟨t, y⟩ := pair
+      simp only [prepare, left, right, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at ready
+      exact ⟨s, x, t, y, rfl, right, ready.symm⟩
+
+open private bump padded from FirTalos.Binary.NatHost in
+/-- Allocate the two lent inputs with the real leaf allocator. The caller
+keeps one share of each. The dead source cell has no target address. -/
+private theorem lent_related {seed : TargetInit} {source : Spec.Module} (b : ByteArray)
+    (art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero)
+    (low : linkedReportFinish art.artifact.linked ≤ start)
+    (ready : operands = .ok seed) :
+    RelatedStart (binaryHeapRel art.artifact) art (wideInput b dividend) seed := by
+  have room := Nat.lt_of_le_of_lt (Nat.add_le_add_right low floorBytes)
+    (by decide : start + floorBytes < wordModulus)
+  obtain ⟨s, x, t, y, left, right, rfl⟩ := operands_parts (init := empty) ready
+  have base := blank art.artifact b low
+  have first : answerable (.leaf (.natural dividend)) = true := by decide
+  have fx := allocateLeaf_placed base.choose_spec.1.1 first left
+  have sx : s.heapCursor = start + 56 := fx.spent.trans (by
+    change start + cellBytes (.natural dividend) = _
+    rw [show cellBytes (.natural dividend) = 56 by decide +kernel])
+  have page0 : empty.memory.size % wasmPageBytes = 0 := by
+    rw [show empty.memory.size = start from Array.size_replicate]
+    decide
+  have rel := bump base page0 first left (by rw [sx]; decide)
+  obtain ⟨mid, page⟩ := padded rel room
+  have second : answerable (.leaf (.natural (2^64+1))) = true := by decide
+  have fy := allocateLeaf_placed mid.choose_spec.1.1 second right
+  have fit : t.heapCursor < wordModulus := by
+    rw [fy.spent, show (NatHost.pad s).heapCursor = s.heapCursor from rfl, sx,
+      show cellBytes (.natural (2^64+1)) = 48 by decide +kernel]
+    decide
+  have final := bump mid page second right fit
+  let am := (AddrMap.empty.extend 1 x).extend 2 y
+  have one : am 1 = some x := by simp [am, AddrMap.extend]
+  have two : am 2 = some y := by simp [am]
+  refine ⟨rfl, am, ⟨final, ⟨rfl, fun i h => (Nat.not_lt_zero i h).elim⟩, rfl, ?_⟩, rfl, ?_⟩
+  · intro i hi _
+    rcases i with _|_|k
+    · exact ⟨one, fx.heap⟩
+    · exact ⟨two, fy.heap⟩
+    · change k + 2 < 2 at hi
+      omega
+  · intro i hi _
+    rcases i with _|_|k
+    · exact .heap _ _ one fx.heap
+    · exact .heap _ _ two fy.heap
+    · change k + 2 < 2 at hi
+      omega
+
+/-- Extending a prefix leaves all addresses and host shares unchanged. -/
+private theorem extend_start {source : Spec.Module} {input : SourceInput} {seed : TargetInit}
+    {art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero}
+    {bytes cursor : Nat} (eq : bytes = wordModulus)
+    (ready : RelatedStart (binaryHeapRel art.artifact) art input seed)
+    (size : seed.state.mem.memory.size ≤ cursor) (fits : cursor < wordModulus)
+    (aligned : cursor % 8 = 0) :
+    RelatedStart (binaryHeapRel art.artifact) art input (fill seed bytes cursor) := by
+  obtain ⟨world, am, state, args⟩ := ready
+  have inv := state.heap.choose_spec.1.1.frontier
+  have limit := Nat.le_trans inv.cursorInBounds size
+  exact ⟨world, am, ⟨NatHost.extend_related state.heap (by omega) (by omega)
+    limit (by omega) fits aligned, state.caches, state.host⟩, args⟩
+
+private def Prepared (source : Spec.Module) (input : SourceInput)
+    (data : Except ConcreteError TargetInit) : Prop :=
+  ∀ (art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero),
+    linkedReportFinish art.artifact.linked ≤ start →
+    ∀ seed, data = .ok seed → RelatedStart (binaryHeapRel art.artifact) art input seed
+
+private theorem refutes {a : BinaryArtifact} {m : Wasm.Module}
+    {idx : Nat} {abi : FirTalos.HostedAbi} {fuel cursor : Nat}
+    {source : Spec.Module} {input : SourceInput} {data : Except ConcreteError TargetInit}
+    {seed : TargetInit} (bytes : Nat) (eq : bytes = wordModulus)
+    (accepted : Accepted source `zero)
+    (privateCall : ∀ imports, PublicImported source imports)
+    (ops : NatHost.PrivateNat source) (legal : Legal source input)
+    (small : SmallRun source scalarPrimitives.meaning `zero input)
+    (ready : Prepared source input data)
+    (fits : cursor < wordModulus) (aligned : cursor % 8 = 0)
+    (budget : cursor ≤ wordModulus - floorBytes - 8 + heapBytes input.rt.heap)
+    (compiled : typedBinaryBackend.compile source.program #[`zero] = .ok a)
+    (built : data = .ok seed)
+    (exported : typedBinaryBackend.lookupExport a `zero = some (idx, abi))
+    (decoded : decodeWasmModule a.bytes = .ok m)
+    (low : linkedReportFinish a.linked ≤ start) (size : seed.state.mem.memory.size ≤ cursor)
+    (emitted : FirTalos.ExecSteps.Emitted m) (closed : m.imports = [])
+    (hit : replay fuel m (binarySlots a) idx seed cursor = true) :
+    ¬ Correct binaryModel scalarPrimitives := by
+  let art : CompiledArtifact typedBinaryBackend source.program #[`zero] `zero :=
+    ⟨a, idx, abi, compiled, exported⟩
+  have room := Nat.lt_of_le_of_lt (Nat.add_le_add_right low floorBytes)
+    (by decide : start + floorBytes < wordModulus)
+  have hosts := NatHost.hosts (art := a) ops room
+  have bound : binaryHeadroom a (NatHost.host source) source `zero input (fill seed bytes cursor) :=
+    ⟨⟨wordModulus - floorBytes - 8, by decide, budget⟩,
+      scalarPrimitives, scalarPrimitives.meaning, hosts, NatHost.frugal ops room, small⟩
+  have related := extend_start (source := source) eq (ready art low seed built) size fits aligned
+  obtain ⟨tr, ev, actual⟩ := exhausted eq (by omega) emitted closed hit
+  have run : binaryRuns (NatHost.host source) a idx (fill seed bytes cursor)
+      (.exhausted tr seed.world ev) := by
+    rw [binaryRuns, decoded]
+    exact actual
+  intro correct
+  have meets := correct source `zero #[`zero] accepted (by simp) art (privateCall _) _ _ hosts
+  exact meets.2.1 input _ (legal binaryModel art accepted _) related bound tr seed.world ev ⟨_, run, rfl⟩
+
+private theorem not_correct {source : Spec.Module} {input : SourceInput}
+    {data : Except ConcreteError TargetInit} {left fuel : Nat}
+    (accepted : Accepted source `zero)
+    (privateCall : ∀ imports, PublicImported source imports)
+    (ops : NatHost.PrivateNat source) (legal : Legal source input)
+    (small : SmallRun source scalarPrimitives.meaning `zero input)
+    (ready : Prepared source input data)
+    (fits : wordModulus - left < wordModulus)
+    (aligned : (wordModulus - left) % 8 = 0)
+    (budget : wordModulus - left ≤ wordModulus - floorBytes - 8 + heapBytes input.rt.heap)
+    (witness : test source data left fuel = true) :
+    ¬ Correct binaryModel scalarPrimitives := by
+  unfold test at witness
+  split at witness
+  next _ _ seed compiled =>
+    split at witness
+    next idx abi m exported decoded =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.all_eq_true] at witness
+      exact refutes wordModulus rfl accepted privateCall ops legal small ready fits aligned budget
+        compiled rfl exported decoded witness.1.1.1.1 witness.1.1.1.2 witness.1.2 witness.1.1.2 witness.2
+    · contradiction
+  · contradiction
+
+/-! ## Acceptance of each real wrapper -/
+
+private theorem got {α : Type} {opt : Option α} {u : α} (h : opt = some u) (msg : String) :
+    Spec.RC.get opt msg = .ok ⟨u, h⟩ := by cases h; rfl
+
+open private Fir.LeanIR.Spec.RC.checkLet from Fir.LeanIR.Spec.OwnershipCheck
+attribute [local cbv_opaque] Fir.LeanIR.Spec.RC.checkLet
+
+/-- The declarations have identical shape for every primitive tested.
+Keep the proof about the checker common and evaluate only four facts
+about the concrete name and borrowing flags. -/
+private theorem accepted_of (name : Name) (borrow : Bool)
+    (yes : Spec.checkModule .bits32 (call name borrow) = true)
+    (reached : Spec.RC.reach (call name borrow) 3 [`zero] [`zero] = [name, `zero])
+    (callee : (Spec.RC.checkDecl true .bits32 (call name borrow) [name, `zero] name).isOk = true)
+    (entry : (Spec.RC.checkDecl true .bits32 (call name borrow) [name, `zero] `zero).isOk = true) :
+    Accepted (call name borrow) `zero := by
+  let names := [name, `zero]
+  change (Spec.RC.checkDecl true .bits32 _ names _).isOk = true at callee entry
+  change Spec.RC.reach (call name borrow) ((call name borrow).program.decls.size + 1)
+    [`zero] [`zero] = names at reached
+  have all : (Spec.RC.checkAll true .bits32 (call name borrow) names names).isOk = true := by
+    cases c : Spec.RC.checkDecl true .bits32 (call name borrow) names name with
+    | error => rw [c] at callee; cases callee
+    | ok =>
+      cases e : Spec.RC.checkDecl true .bits32 (call name borrow) names `zero with
+      | error => rw [e] at entry; cases entry
+      | ok =>
+        change (Spec.RC.checkAll _ _ _ names [name, `zero]).isOk = true
+        simp only [Spec.RC.checkAll, c, e, Bind.bind, Except.bind, pure, Except.pure]
+        rfl
+  have valid : 0 < (call name borrow).program.decls.size := Nat.zero_lt_succ 1
+  have found : (call name borrow).program.findDecl? `zero = some (call name borrow).program.decls[0] := rfl
+  have ty : ImpureType.ofExpr? (call name borrow).program.decls[0].type = some .tobject := rfl
+  have ne : (call name borrow).program.decls[0].params.isEmpty = false := rfl
+  have mem : `zero ∈ names := by simp [names]
+  have ini : (call name borrow).initOrder = [] := rfl
+  cases a : Spec.RC.checkAll true .bits32 (call name borrow) names names with
+  | error => rw [a] at all; cases all
+  | ok =>
+    have checked : ∃ p, Spec.RC.checkAll true .bits32 (call name borrow)
+        (Spec.RC.reach (call name borrow) ((call name borrow).program.decls.size + 1) [`zero] [`zero])
+        (Spec.RC.reach (call name borrow) ((call name borrow).program.decls.size + 1) [`zero] [`zero]) = .ok p := by
+      rw [reached]; exact ⟨_, a⟩
+    obtain ⟨_, checked⟩ := checked
+    simp only [Accepted, Spec.checkTier1Ownership, Spec.checkWith, yes, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, Spec.RC.certify, Spec.RC.require, ini, ne, ↓reduceDIte, Bind.bind, Except.bind, pure,
+      Except.pure, got found, got ty, checked, reached, mem]
+
+local macro "check_call" : tactic => `(tactic| (
+  apply accepted_of
+  · cbv
+  · rw [Spec.RC.reach]; cbv
+  · cbv
+  · cbv
+    all_goals rw [Spec.RC.checkCode.eq_def]
+    all_goals cbv
+    all_goals delta Fir.LeanIR.Spec.RC.checkLet
+    all_goals cbv
+    all_goals rw [Spec.RC.checkCode.eq_def]
+    all_goals cbv))
+
+set_option maxHeartbeats 3200000 in
+private theorem accepted_pow : Accepted (call ``Nat.pow false) `zero := by check_call
+
+set_option maxHeartbeats 3200000 in
+private theorem accepted_div : Accepted (call ``Nat.div true) `zero := by check_call
+
+set_option maxHeartbeats 3200000 in
+private theorem accepted_mod : Accepted (call ``Nat.mod true) `zero := by check_call
+
+open private ops from NatHeadroomBinary
+
+/-- Kernel-checked implications from three independent replays to the
+failure of the no-exhaustion clause. Each test includes compilation, typed
+lookup, decoding, the initial image, and the actual Talos execution. -/
+theorem power_not_correct {fuel : Nat} (hit : test pow (.ok tagged) 64 fuel = true) :
+    ¬ Correct binaryModel scalarPrimitives := by
+  refine not_correct (source := pow) (input := powWide) accepted_pow
+    (private_call _ _) (ops Nat.pow false rfl) pow_wide_legal pow_wide_small.1 ?_
+    (by decide) (by decide) (by rw [pow_wide_charge]; decide) hit
+  intro art low seed ready
+  cases ready
+  exact tagged_related art low
+
+theorem division_not_correct {fuel : Nat} (hit : test div operands 64 fuel = true) :
+    ¬ Correct binaryModel scalarPrimitives := by
+  refine not_correct (source := div) (input := divWide) accepted_div
+    (private_call _ _) (ops Nat.div true rfl) div_wide_legal div_wide_small.1 ?_
+    (by decide) (by decide) (by rw [div_wide_charge]; decide) hit
+  exact fun art low _ ready => lent_related (source := div) _ art low ready
+
+theorem remainder_not_correct {fuel : Nat} (hit : test mod operands 8 fuel = true) :
+    ¬ Correct binaryModel scalarPrimitives := by
+  refine not_correct (source := mod) (input := modWide) accepted_mod
+    (private_call _ _) (ops Nat.mod true rfl) mod_wide_legal mod_wide_small.1 ?_
+    (by decide) (by decide) (by rw [mod_wide_charge]; decide) hit
+  exact fun art low _ ready => lent_related (source := mod) _ art low ready
+
+-- Executable diagnostics. A successful fix should make these false.
+#guard test pow (.ok tagged) 64 64
+#guard test div operands 64 512
+#guard test mod operands 8 512
+
+end NatHeadroom.Replay
