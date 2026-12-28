@@ -617,9 +617,14 @@ structure TargetModel (backend : TargetBackend .bits32) where
   /-- A run fills only slots that exist. -/
   slotted : ∀ {tgt art exp init t w r}, (∀ c ∈ init.state.caches, c.1 ∈ slots art) →
     Runs tgt art exp init (.terminates t w r) → ∀ c ∈ r.final.caches, c.1 ∈ slots art
+  /-- The memory states in which the laws of the host are asked (`OracleRel` and `Frugal`). Starts and
+  results use `HeapRel`. A target may keep bookkeeping in its memory, and then `HeapRel` has conditions on
+  the end of the memory or on free lists that a good reply does not meet. With `HeapRel` here, no host
+  would satisfy the laws. In general neither relation implies the other. -/
+  HostRel : backend.Artifact → HeapRelation
   /-- Small runs fit whenever the host itself does not run out. -/
   roomy : ∀ {m : Spec.Module} {entries entry} (art : CompiledArtifact backend m.program entries entry)
-    {prims src tgt input}, Hosts m prims (HeapRel art.artifact) src tgt → Frugal m (HeapRel art.artifact) src tgt →
+    {prims src tgt input}, Hosts m prims (HostRel art.artifact) src tgt → Frugal m (HostRel art.artifact) src tgt →
     LegalInput m entry (slots art.artifact) src (HeapRel art.artifact) AbiMatches art.abi input → SmallRun m src entry input →
     ∃ init, RelatedStart (HeapRel art.artifact) art input init ∧ FitsHeadroom art.artifact tgt m entry input init
 
@@ -689,7 +694,7 @@ def PublicImported (m : Spec.Module) (imports : List Name) : Prop :=
 def Correct (T : TargetModel backend) (prims : Primitives) : Prop :=
   ∀ (m : Spec.Module) (entry : Name) (entries : Array Name), Accepted m entry → entry ∈ entries →
     ∀ art : CompiledArtifact backend m.program entries entry, PublicImported m (T.imports art.artifact) →
-    ∀ src tgt, Hosts m prims (T.HeapRel art.artifact) src tgt → MeetsContract T art src tgt
+    ∀ src tgt, Hosts m prims (T.HostRel art.artifact) src tgt → MeetsContract T art src tgt
 
 /-- The compiler succeeds on every accepted and supported program, or refuses
 with an explicit `tooLarge` error when the target format limit is exceeded. -/
@@ -953,7 +958,7 @@ theorem Correct.compose {T : TargetModel backend} {prims : Primitives} (fir : Co
     {m : Spec.Module} {entry : Name} {entries : Array Name} (hEntry : entry ∈ entries)
     (art : CompiledArtifact backend m.program entries entry)
     (pub : PublicImported m (T.imports art.artifact))
-    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle} (hosts : Hosts m prims (T.HeapRel art.artifact) src tgt)
+    {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle} (hosts : Hosts m prims (T.HostRel art.artifact) src tgt)
     {L : LeanSemantics} {EventRel : Observed → L.Event → Prop}
     {LeanResultRel : SourceResult → L.Result → Prop}
     {Legal : backend.EntryAbi → L.Input → Prop} {Related : L.Input → SourceInput → Prop}

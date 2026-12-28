@@ -116,6 +116,7 @@ def hostedModelIn (reuse : FirTalos.Concrete.Hosting) (services : HostServices) 
     next fail => rw [ite_eq_left fail] at other; exact run.trans other.symm
     next ok => rw [ite_eq_right ok] at other; exact rawAtIn_unique run other
   slotted := instanceRuns_slotted
+  HostRel a := MemRel reuse (ClosureTables.ofModule a.symbolic)
   roomy := by
     intro m entries entry art prims src tgt input hosts frugal legal small
     exact chargedBudgetIn.roomy art hosts frugal legal small

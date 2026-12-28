@@ -5831,7 +5831,7 @@ private theorem specValueRel_of_heapRel {tables : ClosureTables}
 
 /-- Construct a 0-, 1-, or 2-cell persistent heap representing a typed, live
 `Nat`/`Int` decision request `q` on `h` with `heapBytes h ≤ floorBytes`,
-recover the target answer via `binaryHeapRel_represents` + `hosts.related`,
+recover the target answer via `binaryHostRel_represents` + `hosts.related`,
 and transport it back to `h` via `hosts.interprets` + `prims.pure`. -/
 private theorem natDecision_witness_answer
     {mod : Spec.Module} {entry : Name}
@@ -5839,7 +5839,7 @@ private theorem natDecision_witness_answer
     {q : Spec.Request .bits32} {h : Spec.Heap .bits32} {w : Nat}
     (typed : NatDecisionDeclarations mod) (accepted : Accepted mod entry)
     (priv : PrivateScalarImports mod)
-    (hosts : Hosts mod prims (binaryHeapRel art) other (scalarExternalTarget mod))
+    (hosts : Hosts mod prims (binaryHostRel art) other (scalarExternalTarget mod))
     (wf : q.wellFormed mod) (hPriv : q.publicIO = false)
     (hTyped : q.typed h = true) (hLive : LiveArgs h q.args)
     (hObjWF : ∀ (l : Nat) (c : Spec.HeapCell .bits32), h[l]? = some c → c.live = true → Spec.ObjectWF mod c.object)
@@ -6130,14 +6130,14 @@ private theorem natDecision_witness_answer
     · intro l c j v child hAt _ hF _ _
       have hEmp := leafObject_fields c.object (hCells l c hAt).2.2.2.2.2
       rw [hEmp] at hF; simp at hF
-  -- Represent `hSmall` in `binaryHeapRel art`!
+  -- Represent `hSmall` in `binaryHostRel art`!
   obtain ⟨mem, am, hBinRel⟩ :=
-    BinaryModel.binaryHeapRel_represents (art := art) hOwnSmall
+    BinaryModel.binaryHostRel_represents (art := art) hOwnSmall
       (Nat.le_trans hBytesLe hSmallBytes)
       (fun l c hAt _ => leafObject_known c.object (hCells l c hAt).2.2.2.2.2)
   -- Build concrete argument words matching `qSmall.args`
-  obtain ⟨cv0, hCV0⟩ := specValueRel_of_heapRel hBinRel.choose_spec.1 (hUVal u0 (by simp))
-  obtain ⟨cv1, hCV1⟩ := specValueRel_of_heapRel hBinRel.choose_spec.1 (hUVal u1 (by simp))
+  obtain ⟨cv0, hCV0⟩ := specValueRel_of_heapRel hBinRel.heap (hUVal u0 (by simp))
+  obtain ⟨cv1, hCV1⟩ := specValueRel_of_heapRel hBinRel.heap (hUVal u1 (by simp))
   have hValsRel : TraceRel (SpecValueRel am) #[cv0, cv1] qSmall.args := by
     refine ⟨rfl, fun i hi _ => ?_⟩
     match i with
@@ -6151,7 +6151,7 @@ private theorem natDecision_witness_answer
     hSrcSmall
   -- Apply `scalar_target` on `hSmall`
   have hTarget := ExternalWords.scalar_target priv hQSmallWF hSmallLive
-    hBinRel.choose_spec.1 hValsRel hSrcSmall'
+    hBinRel.heap hValsRel hSrcSmall'
   -- Read `other qSmall hSmall 0` from `hosts.related`
   have hResp := hosts.related qSmall hSmall mem am #[cv0, cv1] 0 hQSmallWF hQSmallTyped
     hSmallLive hBinRel hValsRel
@@ -6526,7 +6526,7 @@ private theorem natDecision_answer_at_call
     {qL qR : Spec.Request .bits32} {roots : Spec.Roots} {o : Spec.OpenSlots}
     (typed : NatDecisionDeclarations mod) (accepted : Accepted mod entry)
     (priv : PrivateScalarImports mod) (agrees : Interprets mod scalarPrimitives src)
-    (hosts : Hosts mod prims (binaryHeapRel art) other (scalarExternalTarget mod))
+    (hosts : Hosts mod prims (binaryHostRel art) other (scalarExternalTarget mod))
     (st : States ρ s t) (hCall : t.control = .call f ys)
     (hOwnT : Spec.Ownership mod t.rt (t.roots mod roots) o)
     (hSmallBytes : Contract.heapBytes t.rt.heap ≤ floorBytes)
@@ -6816,7 +6816,7 @@ theorem NatDecisionDeclarations.transfer_of_frame
     (priv : PrivateScalarImports mod) (admissible : Spec.ExternalOracle.Admissible mod src)
     (agrees : Interprets mod scalarPrimitives src)
     (frame : ∀ {prims : Primitives} {other : Spec.ExternalOracle .bits32},
-      Hosts mod prims (binaryHeapRel artifact.artifact) other (scalarExternalTarget mod) →
+      Hosts mod prims (binaryHostRel artifact.artifact) other (scalarExternalTarget mod) →
       ∀ (q : Spec.Request .bits32) (h : Spec.Heap .bits32) (w : Nat)
         (b : UInt8) (k' : Spec.Heap .bits32),
         IsNatDecisionDecl q.name →
@@ -7057,7 +7057,7 @@ theorem binaryMeetsContract_natDecision_canonical
     (canon : CanonicalArgsAt mod (ClosureTables.ofModule h.artifact.symbolic)
       (linkedReportFinish artifact.artifact.linked))
     (frame : ∀ {prims : Primitives} {other : Spec.ExternalOracle .bits32},
-      Hosts mod prims (binaryHeapRel artifact.artifact) other (scalarExternalTarget mod) →
+      Hosts mod prims (binaryHostRel artifact.artifact) other (scalarExternalTarget mod) →
       ∀ (q : Spec.Request .bits32) (hp : Spec.Heap .bits32) (w : Nat)
         (b : UInt8) (k' : Spec.Heap .bits32),
         IsNatDecisionDecl q.name →

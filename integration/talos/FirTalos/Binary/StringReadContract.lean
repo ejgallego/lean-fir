@@ -657,8 +657,8 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
     (∀ input init, legal artifact.abi input → starts input init →
       (∃ base : Nat, base + floorBytes < wordModulus ∧
         init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHeapRel art) other publicTarget →
-      Frugal mod (binaryHeapRel art) other publicTarget →
+      ∀ prims other, Hosts mod prims (binaryHostRel art) other publicTarget →
+      Frugal mod (binaryHostRel art) other publicTarget →
       SmallRun mod other entry input → SmallRun mod src entry input) →
     (h.artifact.symbolic = art.source →
       Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) →

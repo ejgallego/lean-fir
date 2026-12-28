@@ -391,10 +391,10 @@ theorem binary_fixedWidthNat_meetsContract
       (∃ base : Nat, base + floorBytes < wordModulus ∧
         init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
       ∀ prims other,
-        Hosts mod prims (binaryHeapRel artifact.artifact) other
+        Hosts mod prims (binaryHostRel artifact.artifact) other
           (canonicalNatTarget mod (ClosureTables.ofModule artifact.artifact.source)
             (scalarExternalTarget mod)) →
-        Frugal mod (binaryHeapRel artifact.artifact) other
+        Frugal mod (binaryHostRel artifact.artifact) other
           (canonicalNatTarget mod (ClosureTables.ofModule artifact.artifact.source)
             (scalarExternalTarget mod)) →
         SmallRun mod other entry input → SmallRun mod src entry input) :
@@ -460,7 +460,7 @@ theorem binary_natDecision_meetsContract
     (canon : CanonicalArgsAt mod (ClosureTables.ofModule artifact.artifact.source)
       (linkedReportFinish artifact.artifact.linked))
     (frame : ∀ {prims : Primitives} {other : Spec.ExternalOracle .bits32},
-      Hosts mod prims (binaryHeapRel artifact.artifact) other (scalarExternalTarget mod) →
+      Hosts mod prims (binaryHostRel artifact.artifact) other (scalarExternalTarget mod) →
       ∀ (q : Spec.Request .bits32) (hp : Spec.Heap .bits32) (w : Nat)
         (b : UInt8) (k' : Spec.Heap .bits32),
         IsNatDecisionDecl q.name →

@@ -6,9 +6,10 @@ import FirTalos.Binary.ExternalWordHandled
 /-!
 # Results of private word calls in a binary headroom witness
 
-Use the represented initial heap to read back a primitive table's answer.
-The witness need not use the source oracle used for refinement, nor does
-the current heap have to be representable.
+Use the empty heap to read back a primitive table's answer. The arguments
+are words, so the answer is the same on every heap. The witness need not use
+the source oracle used for refinement, nor does the current heap have to be
+representable.
 -/
 
 set_option autoImplicit false
@@ -29,12 +30,12 @@ scalar service. The input heap supplies both ownership and representation. -/
 private theorem initial_answer {art : BinaryArtifact}
     {rt : Spec.Runtime .bits32} {roots : Spec.Roots} {o : Spec.OpenSlots}
     {mem : MemoryState} {am : AddrMap} {args : Array ConcreteValue}
-    (hosts : Hosts m prims (binaryHeapRel art) other (scalarExternalTarget m))
+    (hosts : Hosts m prims (binaryHostRel art) other (scalarExternalTarget m))
     (wf : q.wellFormed m) (asks : q.typed rt.heap = true) (typed : q.result = .scalar x.type)
     (scalars : ∀ v ∈ q.args, ∃ x, v = .scalar x)
     (owned : Spec.Ownership m rt (Spec.requestRoots roots q) o)
     (closed : ∀ l, ¬ Spec.Reachable rt.heap q.args l)
-    (rel : binaryHeapRel art rt.heap mem am)
+    (rel : binaryHostRel art rt.heap mem am)
     (vals : TraceRel (SpecValueRel am) args q.args)
     (target : scalarExternalTarget m q.name args mem rt.world = .ok (lane x) mem rt.world none) :
     ∃ a, other q rt.heap rt.world = .ok (.scalar x) a rt.world none := by
@@ -65,27 +66,29 @@ private theorem initial_answer {art : BinaryArtifact}
 
 /-- Heap-independent part of a witness answer, on arbitrary heaps. -/
 theorem WordDeclarations.witness {art : BinaryArtifact}
-    {rt : Spec.Runtime .bits32} {roots : Spec.Roots} {o : Spec.OpenSlots}
-    {mem : MemoryState} {am : AddrMap} {n : Name}
+    {n : Name}
     {xs : Array (Spec.Value .bits32)}
     (typed : WordDeclarations m) (accepted : Accepted m entry)
-    (priv : PrivateScalarImports m) (own : Spec.Ownership m rt roots o)
-    (rel : binaryHeapRel art rt.heap mem am)
-    (hosts : Hosts m prims (binaryHeapRel art) other (scalarExternalTarget m))
-    (dispatch : Spec.Dispatched m n xs q) (asks : q.typed rt.heap = true)
+    (priv : PrivateScalarImports m)
+    (hosts : Hosts m prims (binaryHostRel art) other (scalarExternalTarget m))
+    (dispatch : Spec.Dispatched m n xs q) (asks : q.typed #[] = true)
     (k : Spec.Heap .bits32) (z : Nat) :
     ∃ x : Spec.ScalarValue .bits32,
       scalarPrimitives.meaning q k z = .ok (.scalar x) k z none ∧
       ∃ k', other q k z = .ok (.scalar x) k' z none := by
   obtain ⟨wf, scalars, y, tag, ok⟩ := typed.dispatch accepted dispatch
+  have own : Spec.Ownership m ({} : Spec.Runtime .bits32) {} Spec.noSlots :=
+    ⟨by simp, by simp, by simp, fun _ _ e => by simp at e, by simp [Spec.noSlots],
+      ⟨fun _ => 0, fun _ _ _ _ _ e => by simp at e⟩⟩
+  obtain ⟨mem, am, rel⟩ := binaryHostRel_represents (art := art) own (by decide) (by simp)
   obtain ⟨closed, sameRoots, ⟨args, vals⟩, same⟩ := scalar_arguments scalars am
-  have own' : Spec.Ownership m rt (Spec.requestRoots roots q) o := by
+  have own' : Spec.Ownership m ({} : Spec.Runtime .bits32) (Spec.requestRoots {} q) Spec.noSlots := by
     rw [sameRoots]
     exact own
-  have target := scalar_target priv wf (fun l hit => (closed rt.heap l hit).elim)
-    rel.choose_spec.1 vals (ok rt.heap rt.world)
-  obtain ⟨a, ans⟩ := initial_answer hosts wf asks tag scalars own' (closed rt.heap) rel vals target
+  have target := scalar_target priv wf (fun l hit => (closed #[] l hit).elim)
+    rel.heap vals (ok #[] 0)
+  obtain ⟨a, ans⟩ := initial_answer (rt := {}) hosts wf asks tag scalars own' (closed #[]) rel vals target
   exact ⟨y, ok k z, reply_of_same hosts wf (privateScalarImports_request_private priv wf)
-    (same rt.heap k) ans⟩
+    (same #[] k) ans⟩
 
 end FirTalos.Binary.ExternalWords

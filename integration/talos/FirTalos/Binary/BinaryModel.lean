@@ -284,6 +284,17 @@ theorem BinaryBlocks.numbers {art : BinaryArtifact} {blocks : ReleasedBlockIndex
 def binaryHeapRel (art : BinaryArtifact) : HeapRelation :=
   fun h mem addrMap => ∃ blocks, BinaryBlocks art blocks h mem addrMap
 
+/-- The states in which the laws of the host are asked. This is the relation that the hosted run keeps, with
+the list `mem.released` in which the host allocates. `binaryHeapRel` does not fit here: it says nothing
+about that list, and it wants the frontier below `2^32`, but the host may fill the memory to the end. See
+`bugs/FIR-BUG-wasm-none-headroom-certificate-heap-relation.md`.
+
+The two relations are incomparable. This one says nothing about the free lists in memory and the report
+range. That is enough because a linked binary has no imports (`binaryArtifact_selfContained_invariants`),
+so no host runs on its memory. A binary with imports would need these conditions for the reply too. -/
+abbrev binaryHostRel (art : BinaryArtifact) : HeapRelation :=
+  MemRel true (ClosureTables.ofModule art.source)
+
 theorem binaryHeapRel_mapped {art : BinaryArtifact} {h : Spec.Heap .bits32}
     {mem : MemoryState} {addrMap : AddrMap} {l : Spec.Location}
     (rel : binaryHeapRel art h mem addrMap) (live : Spec.LiveAt h l) :
@@ -489,6 +500,16 @@ theorem binaryHeapRel_represents {art : BinaryArtifact} {m : Spec.Module}
     exact ⟨mem, addrMap, [], hLive.1, fun h => False.elim (hFits h)⟩
 
 /-! ## 2. Resident panic-report range and linear memory conversion -/
+
+/-- Every small well-formed heap also has a memory in which the laws of the host hold. -/
+theorem binaryHostRel_represents {art : BinaryArtifact} {m : Spec.Module}
+    {rt : Spec.Runtime .bits32} {roots : Spec.Roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots) (small : heapBytes rt.heap ≤ floorBytes)
+    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true →
+      Known (binaryClosures art) c.object) :
+    ∃ mem addrMap, binaryHostRel art rt.heap mem addrMap :=
+  have ⟨_, map, rel⟩ := HeapRel.represents_canonical (ClosureTables.ofModule_cover art.source) own small known
+  ⟨_, map, MemRel.emptied true rel.1 rel.2.1 rel.2.2⟩
 
 /-- Start offset of the resident panic-report range, computed purely from the
 decoded module's linear memory data segments. -/
@@ -1272,16 +1293,16 @@ def binaryHeadroom (art : BinaryArtifact) (oracle : TargetOracle) (m : Spec.Modu
   (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes src.rt.heap) ∧
   ∃ (prims : Primitives) (source : Spec.ExternalOracle .bits32),
-    Hosts m prims (binaryHeapRel art) source oracle ∧
-    Frugal m (binaryHeapRel art) source oracle ∧
+    Hosts m prims (binaryHostRel art) source oracle ∧
+    Frugal m (binaryHostRel art) source oracle ∧
     SmallRun m source entry src
 
 theorem binaryHeadroom_roomy {m : Spec.Module} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact typedBinaryBackend m.program entries entry)
     {prims : Primitives} {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {input : SourceInput}
-    (hosts : Hosts m prims (binaryHeapRel art.artifact) src tgt)
-    (frugal : Frugal m (binaryHeapRel art.artifact) src tgt)
+    (hosts : Hosts m prims (binaryHostRel art.artifact) src tgt)
+    (frugal : Frugal m (binaryHostRel art.artifact) src tgt)
     (legal : LegalInput m entry (binarySlots art.artifact) src (binaryHeapRel art.artifact)
       HostedAbiMatches art.abi input)
     (small : SmallRun m src entry input) :
@@ -1350,6 +1371,7 @@ def binaryModel : TargetModel typedBinaryBackend where
   total := binaryRuns_total
   deterministic := binaryRuns_deterministic
   slotted := fun _ => binaryRuns_slotted
+  HostRel := binaryHostRel
   roomy := binaryHeadroom_roomy
 
 /-- Execution of `binaryModel` depends only on `art.bytes` and the names of the slots. -/

@@ -3093,10 +3093,10 @@ theorem binaryMeetsContract_regular_or_ground_fixedWidthNat
       (∃ base : Nat, base + floorBytes < wordModulus ∧
         init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
       ∀ prims other,
-        Hosts mod prims (binaryHeapRel artifact.artifact) other
+        Hosts mod prims (binaryHostRel artifact.artifact) other
           (canonicalNatTarget mod (ClosureTables.ofModule h.artifact.symbolic)
             (scalarExternalTarget mod)) →
-        Frugal mod (binaryHeapRel artifact.artifact) other
+        Frugal mod (binaryHostRel artifact.artifact) other
           (canonicalNatTarget mod (ClosureTables.ofModule h.artifact.symbolic)
             (scalarExternalTarget mod)) →
         SmallRun mod other entry input → SmallRun mod src entry input) :

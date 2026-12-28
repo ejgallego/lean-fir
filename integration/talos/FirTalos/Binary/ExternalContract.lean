@@ -72,8 +72,8 @@ def ScalarWitnessAgreement
     RelatedStart (binaryHeapRel art) artifact input init →
     (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-    ∀ prims other, Hosts mod prims (binaryHeapRel art) other (scalarExternalTarget mod) →
-    Frugal mod (binaryHeapRel art) other (scalarExternalTarget mod) →
+    ∀ prims other, Hosts mod prims (binaryHostRel art) other (scalarExternalTarget mod) →
+    Frugal mod (binaryHostRel art) other (scalarExternalTarget mod) →
     SmallRun mod other entry input →
     ∀ n st, Spec.atTime mod (Spec.stickyRcPolicy .bits32) other
       (Spec.start mod entry input.args input.rt) n = .inr st →
@@ -92,8 +92,8 @@ def ScalarWitnessTransfer
     RelatedStart (binaryHeapRel art) artifact input init →
     (∃ base : Nat, base + floorBytes < wordModulus ∧
       init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-    ∀ prims other, Hosts mod prims (binaryHeapRel art) other (scalarExternalTarget mod) →
-    Frugal mod (binaryHeapRel art) other (scalarExternalTarget mod) →
+    ∀ prims other, Hosts mod prims (binaryHostRel art) other (scalarExternalTarget mod) →
+    Frugal mod (binaryHostRel art) other (scalarExternalTarget mod) →
     SmallRun mod other entry input →
     SmallRun mod src entry input
 

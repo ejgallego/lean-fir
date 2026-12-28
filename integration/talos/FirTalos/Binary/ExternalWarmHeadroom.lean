@@ -61,8 +61,8 @@ theorem external_headroom_constants {Ext : Name → Prop} (publicTarget : Target
     (∀ input init, legal artifact.abi input → starts input init →
       (∃ base : Nat, base + floorBytes < wordModulus ∧
         init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHeapRel art) other publicTarget →
-      Frugal mod (binaryHeapRel art) other publicTarget →
+      ∀ prims other, Hosts mod prims (binaryHostRel art) other publicTarget →
+      Frugal mod (binaryHostRel art) other publicTarget →
       SmallRun mod other entry input → SmallRun mod src entry input) →
     (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
       ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,

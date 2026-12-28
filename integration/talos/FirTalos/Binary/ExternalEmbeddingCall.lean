@@ -32,17 +32,15 @@ structure Answer (src other : Spec.ExternalOracle .bits32)
     ∀ i, i < k.size → k'[i]? = k[i]?
 
 theorem witness_answer {entry f : Name} {ys : Array Val} {art : BinaryArtifact}
-    {rt now : Runtime .bits32} {roots r : Roots} {o p : OpenSlots} {prims : Primitives}
-    {mem : Fir.Wasm.Concrete.MemoryState} {am : Fir.Wasm.Concrete.AddrMap}
+    {now : Runtime .bits32} {r : Roots} {p : OpenSlots} {prims : Primitives}
     (typed : WordDeclarations m) (accepted : Accepted m entry)
     (priv : PrivateScalarImports m) (agrees : Interprets m scalarPrimitives src)
-    (owned : Ownership m rt roots o) (rel : binaryHeapRel art rt.heap mem am)
-    (hosts : Hosts m prims (binaryHeapRel art) other (scalarExternalTarget m))
+    (hosts : Hosts m prims (binaryHostRel art) other (scalarExternalTarget m))
     (atCall : Ownership m now r p) (dispatch : Dispatched m f ys q) :
     Answer src other q now.heap now.world := by
   obtain ⟨wf, scalars, x, ty, result⟩ := typed.dispatch accepted dispatch
   refine ⟨wf.1, scalars, fun asks => ?_⟩
-  obtain ⟨y, same, next, reply⟩ := typed.witness accepted priv owned rel hosts dispatch
+  obtain ⟨y, same, next, reply⟩ := typed.witness accepted priv hosts dispatch
     ((Request.typed_scalars scalars _ _).trans asks) now.heap now.world
   have eq : x = y := Value.scalar.inj (Reply.ok.inj
     ((result now.heap now.world).symm.trans same)).1

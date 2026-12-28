@@ -83,15 +83,14 @@ theorem WordDeclarations.transfer {m : Spec.Module} {entry : Name} {entries : Ar
     (typed : WordDeclarations m) (accepted : Accepted m entry)
     (priv : PrivateScalarImports m) (admissible : Spec.ExternalOracle.Admissible m src)
     (agrees : Interprets m scalarPrimitives src) : ScalarWitnessTransfer artifact src := by
-  intro input init legal start _ prims other hosts _ small
-  obtain ⟨am, state, _⟩ := start.2
+  intro input init legal _ _ prims other hosts _ small
   obtain ⟨_, _, _, preserved, _⟩ := Spec.tier1_preservation accepted.tier1 legal.args legal.owned
     hosts.admissible (Spec.stickyRcPolicy .bits32)
   refine smallRun accepted admissible legal.args legal.owned (start_related legal) ?_ small
   intro n s t atT pair
   apply progress pair
   intro f ys _ q dispatch
-  exact witness_answer typed accepted priv agrees legal.owned.heap state.heap hosts
+  exact witness_answer typed accepted priv agrees hosts
     (preserved.owned n t atT).heap dispatch
 
 end FirTalos.Binary.ExternalWords

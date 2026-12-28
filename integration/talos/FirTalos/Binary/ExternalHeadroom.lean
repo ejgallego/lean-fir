@@ -250,8 +250,8 @@ theorem external_headroom {Ext : Name → Prop}
     (∀ input init, legal artifact.abi input → starts input init →
       (∃ base : Nat, base + floorBytes < wordModulus ∧
         init.state.mem.heapCursor ≤ base + heapBytes input.rt.heap) →
-      ∀ prims other, Hosts mod prims (binaryHeapRel art) other tgt →
-      Frugal mod (binaryHeapRel art) other tgt →
+      ∀ prims other, Hosts mod prims (binaryHostRel art) other tgt →
+      Frugal mod (binaryHostRel art) other tgt →
       SmallRun mod other entry input → SmallRun mod src entry input) →
     (h.artifact.symbolic = art.source →
       Renaming.Tables art.source (prepare art.source) (Fir.Wasm.Emit.BinaryNames.reference art.source) →

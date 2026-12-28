@@ -69,11 +69,11 @@ theorem ValidGuard.binary_iff
     unfold binaryHeadroom
     constructor
     · rintro ⟨bound, prims, source, hosts, frugal, small⟩
-      exact ⟨bound, prims, source, (valid.hosts (HeapRel := binaryHeapRel art.artifact)).mp hosts,
-        (valid.frugal (HeapRel := binaryHeapRel art.artifact)).mp frugal, small⟩
+      exact ⟨bound, prims, source, (valid.hosts (HeapRel := binaryHostRel art.artifact)).mp hosts,
+        (valid.frugal (HeapRel := binaryHostRel art.artifact)).mp frugal, small⟩
     · rintro ⟨bound, prims, source, hosts, frugal, small⟩
-      exact ⟨bound, prims, source, (valid.hosts (HeapRel := binaryHeapRel art.artifact)).mpr hosts,
-        (valid.frugal (HeapRel := binaryHeapRel art.artifact)).mpr frugal, small⟩
+      exact ⟨bound, prims, source, (valid.hosts (HeapRel := binaryHostRel art.artifact)).mpr hosts,
+        (valid.frugal (HeapRel := binaryHostRel art.artifact)).mpr frugal, small⟩
   have fits_eq : binaryModel.FitsHeadroom art.artifact tgt m entry =
       binaryModel.FitsHeadroom art.artifact (guardedTarget check tgt) m entry := by
     funext input init

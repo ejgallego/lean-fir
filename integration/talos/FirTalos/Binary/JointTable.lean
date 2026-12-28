@@ -170,6 +170,25 @@ theorem Served.frugal (served : Served prims host covers) (all : CoversExternals
     · rw [out] at bad; cases bad
     · rw [out] at got; cases eq; cases got; exact cost
 
+/-- **A certificate of headroom exists** for every program that the table covers. The laws hold for the
+host itself, because `typedTarget` differs from it only on calls that the laws do not ask about. -/
+theorem Served.certificate (served : Served prims host covers) (all : CoversExternals covers m)
+    (prog : ProgramFacts m entry) (admissible : Spec.ExternalOracle.Admissible m src)
+    (agrees : Interprets m prims src) :
+    Hosts m prims (MemRel true tables) src (host m) ∧ Frugal m (MemRel true tables) src (host m) := by
+  have same {q : Spec.Request .bits32} {h s am args} (w : Nat) (wf : q.wellFormed m) (typed : q.typed h = true)
+      (live : LiveArgs h q.args) (mem : MemRel true tables h s am) (vals : TraceRel (SpecValueRel am) args q.args) :
+      typedTarget m tables (host m) q.name args s w = host m q.name args s w := by
+    have here : TypedCall m tables q.name args s := ⟨q, h, am, rfl, wf, typed, live, mem, vals⟩
+    simp only [typedTarget, here, ↓reduceIte]
+  refine ⟨⟨admissible, agrees, ?_⟩, ?_⟩
+  · intro q h s am args w wf typed live mem vals
+    have := served.oracleRel all prog agrees q h s am args w wf typed live mem vals
+    rwa [same w wf typed live mem vals] at this
+  · intro q h s am args w wf typed live mem vals
+    have := served.frugal all prog agrees q h s am args w wf typed live mem vals
+    rwa [same w wf typed live mem vals] at this
+
 /-- The third premise of the headroom theorem. -/
 theorem Served.cursorGrow (served : Served prims host covers) (all : CoversExternals covers m)
     (prog : ProgramFacts m entry) :

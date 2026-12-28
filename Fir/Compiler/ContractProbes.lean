@@ -318,7 +318,7 @@ theorem correct_zero (T : TargetModel backend) (ok : Correct T refuse) (acc : Ac
     | false => simp [Accepted,Spec.checkTier1Ownership,Spec.checkWith,h] at acc
   have lg : LegalInput constMod `zero (T.slots art.artifact) refuse.meaning (T.HeapRel art.artifact) T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
     zero_legal (T.abi art wf) (T.represents (empty_owned constMod) (by decide) (by simp))
-  have hosts := refusing_hosts constMod (T.HeapRel art.artifact)
+  have hosts := refusing_hosts constMod (T.HostRel art.artifact)
   obtain ⟨init,rel,fits⟩ := T.roomy art hosts (refusing_frugal _ _) lg (zero_small _)
   have pub : PublicImported constMod (T.imports art.artifact) := by
     intro d h a e; simp [constMod,Spec.Module.ofProgram] at h; subst h; cases e
@@ -392,6 +392,7 @@ def wrongTarget (backend : TargetBackend .bits32) : TargetModel backend where
   total _ _ _ _ := ⟨_,rfl⟩
   deterministic a b := a.trans b.symm
   slotted _ run := nomatch run
+  HostRel _ h _ am := h.size ≤ 2 ^ 20 ∧ am = slot
   roomy := by
     intro _ _ _ art _ _ _ _ _ _ ok _
     obtain ⟨init,rel⟩ := relatedStart_exists (H := fun h _ am => h.size ≤ 2 ^ 20 ∧ am = slot)
