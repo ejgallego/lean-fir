@@ -1,8 +1,9 @@
 # FIR compiler failure patterns
 
 28 December 2026 · Field changes through `65c0ff71a`, closure changes through
-`c2a9a03f0` and resident traversal changes through `9d2831329`. The external
-probe below can be rerun as the linker evolves.
+`c2a9a03f0`, resident traversal changes through `9d2831329` and direct
+arithmetic changes through `bf0f07f49`. The [allocation analysis](nat-arithmetic-allocation.md)
+includes the later replay and private workspace checks.
 
 ## Severity
 
@@ -11,14 +12,15 @@ probe below can be rerun as the linker evolves.
 | Missing USize reads and writes | **Compiler coverage failure.** Both accepted programs were rejected by the binary linker. Both now compile, validate and run. |
 | Shared closure with an address in an erased slot | **Wrong reference count on a justified call.** The old helper left the child count at 1 while the host raised it to 2. A complete run under `Correct` reaching this state has not been shown. |
 | Missing increment import in the closure matcher pass | **Standalone linker failure.** The validated step failed. A later pass repaired the list in the normal combined build. |
-| Multi-limb division, remainder and power | **Open exhaustion risk.** The compiled programs trap near the Wasm32 memory limit. The source runs stay within budget. The full host and Talos execution obligations remain open. |
+| Multi-limb division, remainder and power | **Exhaustion within the promised budget.** Talos reproduces three marked traps on accepted programs. Each replay implies a violation of `Correct`. The replay evaluations are executable checks. |
 | Stale Format inventories and Blueprint names | **Validation failures.** They blocked the checks. They supply no evidence of incorrect execution. |
 
 The field selectors now share one description, and 25 resident rewriters use
-one instruction traversal. **Allocation is the next priority.** A helper
-can compute the right number and still exhaust memory earlier than its
-contract permits. The other opportunity is to derive the external signature
-inventory from the families that supply each implementation.
+one instruction traversal. The first ten arithmetic traps are fixed.
+**The remaining priority is temporary storage for wide arithmetic.** The
+trial returns on the three new examples at the cost of eight additional
+minimum pages for division or remainder and 32 for power. The other opportunity is to derive the external
+signature inventory from the families that supply each implementation.
 
 ## Which theorem can fail?
 
@@ -191,18 +193,18 @@ different properties and require distinct checks.
   `String.Pos.Raw.extract` repair at `0bf0baada` clears alignment padding
   visible on reuse. A fresh zero-filled memory can hide this class of error.
 * [Wide arithmetic](../bugs/FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch.md)
-  returned the expected values under normal conditions. Near 4 GiB, ten
-  of 28 [engine trials](../bugs/repro/nat-headroom.mjs) trapped with the
-  exhaustion marker. Division and remainder used 48 temporary bytes to
-  return the immediate 1. Power used 80 bytes for a 40-byte result.
-  The [source checks](../bugs/repro/NatHeadroom.lean) prove `SmallRun` and
-  legality for accepted compilations. The [binary proofs](../bugs/repro/NatHeadroomBinary.lean)
-  construct related starts with 16 and 64 bytes free, assuming room for
-  the report region and source budget. They leave the host laws explicit.
-  The generic leaf host can advance its cursor to 2³² on an exact fit,
-  violating the [binary heap relation](../bugs/FIR-BUG-contract-binary-heap-leaf-exact-fit.md).
-  A suitable host and a matching Talos exhaustion behavior are still needed
-  to refute `Correct`.
+  originally trapped in ten of 28 [engine trials](../bugs/repro/nat-headroom.mjs).
+  All 28 now pass. Division and remainder with a short quotient need no
+  temporary heap block, and 2³³ needs only its final 40-byte block. Six
+  traps in twelve wider trials expose the same failure for other inputs.
+  The [replays](../bugs/repro/NatHeadroomReplay.lean) show that the
+  compiled code exhausts even with the legal source, related initial
+  store and full headroom assumptions. Lean proves each replay implies
+  `¬ Correct binaryModel scalarPrimitives`. The three Boolean equalities
+  are evaluated by `#guard` and remain separate from the kernel proofs.
+  A [binary host](../integration/talos/FirTalos/Binary/NatHost.lean) meets
+  both host laws despite the generic leaf host’s
+  [exact-fit obstruction](../bugs/FIR-BUG-contract-binary-heap-leaf-exact-fit.md).
 * [Closure transfer](../bugs/FIR-BUG-wasm-none-closure-application-recycle-mismatch.md)
   depends on the number of owners and the number of projected values.
   An exclusive closure is recycled at the last projection, immediately if
@@ -231,10 +233,11 @@ row requires an argument classified as erased at every erased parameter.
 That fact alone cannot establish what word is in the local, or rule out every
 related initial heap or host reply. These are separate reachability questions.
 
-Define an allocation plan at the producer with the result extent, temporary
-storage, ownership and release point. Use it for sizing and the host-side
-accounting. Check the actual emitted loads, stores and allocator calls against
-that plan. Exercise exact-fit and just-short headroom, dirty reusable blocks
+Keep result extent, temporary storage, ownership and release point
+together at the producer. The [private trial](../bugs/repro/NatPrivateWorkspace.lean)
+uses one or two slots outside the public heap. Its next proof obligation
+is to confine every temporary write to the reserved area. Exercise
+exact-fit and just-short headroom, dirty reusable blocks
 and immortal or shared operands. Keep the engine and source semantics
 independent as checks on the plan itself.
 

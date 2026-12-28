@@ -12,8 +12,8 @@ commits. Remote publication and destructive cleanup need separate authorization.
 | String extraction and link coverage | Astra, integrated at `65c0ff71a` | Padding, reserved-local hygiene, shared field selection and USize execution proofs are on local main. See the [failure analysis](../docs/compiler-failure-patterns.md). |
 | Closure applications | Astra, integrated at `c2a9a03f0` | The joint match and projection proof at `72d5af524` consumes the shared retain and final recycle proofs. Engine and source controls at `e6c3ab423`. Whole-program composition remains open. |
 | Resident call traversal | Astra, integrated at `1fa6e60b3` | `9d2831329` shares recursion and proof rules for 25 pointwise call replacements. The old and new functions agree on all inputs. Sequence and tail-position rewrites remain separate. |
-| Arithmetic headroom | Astra, `phase2/arithmetic-headroom-audit` in `.worktrees/night-source` | Source witnesses, related binary starts and engine probes at `09ad9cdec`. Host laws remain explicit. |
-| Allocation in resident arithmetic | Astra, `phase2/nat-allocation` in `.worktrees/field-selection` | Own the natural arithmetic emitter, its Talos proofs, the associated resource bounds and regressions. Keep the existing contract and allocator. |
+| Arithmetic headroom | Astra, `phase2/nat-allocation` | `ccae80a57` ties all three marked Talos traps to the no-exhaustion clause. The host laws are proved. The three closed replay equalities are executable checks. The audit at `09ad9cdec` is superseded. |
+| Allocation in resident arithmetic | Astra, `phase2/nat-allocation` in `.worktrees/field-selection` | The direct paths at `8ffe4bb77` and `bf0f07f49` pass the original 28 trials. [Private workspace](../docs/nat-arithmetic-allocation.md) at `c3cde6661` passes the wider inputs in isolation. Production fallbacks remain open. No contract or allocator change. |
 
 Key Phase 1/2 documents:
 - [FIR v2 direction & worker briefs](../docs/fir-v2-direction.md)

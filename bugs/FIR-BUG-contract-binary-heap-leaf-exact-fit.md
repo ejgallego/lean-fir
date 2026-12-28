@@ -68,7 +68,11 @@ arithmetic helper's own scratch allocations are a separate issue.
 
 ## Workaround
 
-None.
+[`NatHost.host`](../integration/talos/FirTalos/Binary/NatHost.lean) pads
+a partial final page with zeros and checks the cursor after the leaf
+call. It signals exhaustion if a successful allocation would leave an
+unrepresentable cursor. A heap natural costs strictly less than its
+source charge, so this refusal cannot deny a funded allocation.
 
 ## Upstream tracking
 
@@ -76,5 +80,8 @@ None.
 
 ## Resolution and regression
 
-The regression proves the obstruction for this host. A binary host that
-handles the frontier limit must also meet the independent frugality law.
+The regression still proves the obstruction for the generic leaf host.
+`NatHost.hosts` and `NatHost.frugal` discharge both laws for modules whose
+well-formed requests are all private binary natural operations, provided
+the linked report and the source floor fit. The [arithmetic replays](repro/NatHeadroomReplay.lean)
+use both proofs. A general binary host remains a separate obligation.
