@@ -397,6 +397,45 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
       }
     }
   }
+  // A single-limb result or a power of two needs only the canonical output.
+  // Include nonzero low limbs below a power-of-two top limb as negative controls.
+  function powerCase(x, y) {
+    const a = naturalInput(host, x), b = naturalInput(host, y);
+    const expected = y === 0n ? 1n : x < 2n ? x : x ** y;
+    const before = frontier() >>> 0;
+    const r = pow(a, b) >>> 0;
+    const growth = (frontier() >>> 0) - before;
+    canonicalResult(r, expected);
+    if (expected < 1n << 64n || (x & (x - 1n)) === 0n) {
+      const bytes = expected <= 0x7fff_ffffn ? 0 : host.readHeader(r).bytes;
+      assert.ok(growth === 0 || growth === bytes,
+        `pow(${x}, ${y}) grew by ${growth} bytes for a ${bytes}-byte result`);
+    }
+    if (host.classify(r) === "heap") {
+      assert.notEqual(r, a >>> 0);
+      assert.notEqual(r, b >>> 0);
+    }
+    release(r);
+    assert.equal(naturalValue(host, a), x);
+    assert.equal(naturalValue(host, b), y);
+    for (const word of [a, b]) {
+      if (host.classify(word) === "heap") assert.equal(host.readHeader(word).rc, 1);
+      release(word);
+    }
+  }
+  for (const x of [0n, 1n]) {
+    for (const y of [0n, 1n, 0x7fff_ffffn, 1n << 65n]) powerCase(x, y);
+  }
+  for (const x of [2n, 3n, 5n, 256n, 0x7fff_ffffn, 0x8000_0000n, 0xffff_ffffn,
+    1n << 32n, (1n << 64n) - 1n, 1n << 64n, (1n << 64n) + 1n, 1n << 131n]) {
+    for (const y of [0n, 1n, 2n, 3n, 7n, 15n, 31n, 32n, 33n, 63n, 64n, 65n]) {
+      powerCase(x, y);
+    }
+  }
+  for (const y of [127n, 255n, 1024n]) powerCase(2n, y);
+  expectTrap(() => pow(0, 1), "Nat.pow malformed base with zero exponent");
+  expectTrap(() => pow(3, 0), "Nat.pow malformed exponent with base one");
+
   const recycledLeft = naturalInput(host, dividend), recycledRight = naturalInput(host, divisor);
   const recycle = () => {
     const result = mod(recycledLeft, recycledRight);

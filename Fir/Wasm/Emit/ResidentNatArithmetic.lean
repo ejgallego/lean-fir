@@ -575,6 +575,35 @@ def lorFunction : Function := {
     .localSet indexLocal] ++ allocateNatural ++ [
     .loop lorWriteLoop lorWriteBody] }
 
+private def asNaturalObject : List Instruction :=
+  [.i64ExtendI32U .uint64, .i32WrapI64 .tobject]
+
+private def limbAddress (ptr idx : FVarId) (shift : UInt32) : List Instruction := [
+  .localGet ptr, .i32Const .uint32 (u32 headerBytes), .i32Add,
+  .localGet idx, .i32Const .uint32 shift, .i32Shl, .i32Add]
+
+private def allocateNaturalLimbs (countVar dest : FVarId) : List Instruction := [
+  .i32Const .uint32 ObjectKind.natural.code,
+  .i32Const .uint32 bigNaturalMarker,
+  .i32Const .uint32 0,
+  .localGet countVar,
+  .call (.declaration ResidentBigNumeric.allocateName),
+  .localSet dest]
+
+/-- Load 64-bit limb `idx` from a validated natural `ptr` (immediate or heap). -/
+private def loadNaturalLimb (ptr idx dest : FVarId) : List Instruction := [
+  .localGet ptr, .i32Const .uint32 1, .i32And,
+  .ifElse
+    [.localGet ptr, .i32Const .uint32 1, .i32ShrU,
+      .i64ExtendI32U .uint64, .localSet dest]
+    (limbAddress ptr idx 3 ++ [.i64Load .uint64 0, .localSet dest])]
+
+/-- Return `makeNatural` of a 64-bit value held in `val64`. -/
+private def returnNatural64 (val64 : FVarId) : List Instruction := [
+  .localGet val64, .i32WrapI64 .uint32,
+  .localGet val64, .i64Const .uint64 32, .i64ShrU, .i32WrapI64 .uint32,
+  .call (.declaration ResidentNumeric.makeNaturalName)] ++ asNaturalObject ++ [.ret]
+
 private def computePartCount (value count : FVarId) : List Instruction := [
   .localGet count,
   .localGet count,
@@ -663,15 +692,8 @@ private def powPartBody : List Instruction := [
   .localSet bitIndexLocal,
   .loop powBitLoop powBitBody]
 
-def powFunction : Function := {
-  name := externalName `Nat.pow
-  params := #[(leftParam, .tobject), (rightParam, .tobject)]
-  results := #[.tobject]
-  locals := #[(rightCountLocal, .uint32), (partCountLocal, .uint32),
-    (partIndexLocal, .uint32), (bitIndexLocal, .uint32),
-    (wordLocal, .uint32), (resultLocal, .tobject),
-    (factorLocal, .tobject), (temporaryLocal, .tobject)]
-  body := validateInputs ++ naturalCount rightParam rightCountLocal ++ [
+private def powGeneric : List Instruction :=
+  naturalCount rightParam rightCountLocal ++ [
     .i32Const .tobject 3,
     .localSet resultLocal,
     .localGet leftParam,
@@ -679,7 +701,107 @@ def powFunction : Function := {
     computePartCount rightParam rightCountLocal ++ [
     .i32Const .uint32 0,
     .localSet partIndexLocal,
-    .loop powPartLoop powPartBody] }
+    .loop powPartLoop powPartBody]
+
+private def powBase64Local : FVarId := ⟨`powBase64⟩
+private def powLimit64Local : FVarId := ⟨`powLimit64⟩
+private def powValue64Local : FVarId := ⟨`powValue64⟩
+private def powWordLoop : FVarId := ⟨`natPowWordLoop⟩
+
+/-- Try a single-limb base and a positive tagged exponent. For a base of
+at least two the loop succeeds or detects overflow within 64 iterations.
+The division is outside the loop. Neither the operands nor memory change
+before the one final conversion, so overflow can fall through safely. -/
+private def powTryWord : List Instruction :=
+  ResidentBigNumeric.immediateNaturalPayload rightParam ++ [
+  .localSet wordLocal,
+  .i64Const .uint64 0xffffffffffffffff, .localGet powBase64Local,
+  .i64DivU, .localSet powLimit64Local,
+  .i64Const .uint64 1, .localSet powValue64Local,
+  .loop powWordLoop [
+    .localGet powLimit64Local, .localGet powValue64Local, .i64LtU,
+    .ifElse [] [
+      .localGet powValue64Local, .localGet powBase64Local, .i64Mul,
+      .localSet powValue64Local,
+      .localGet wordLocal, .i32Const .uint32 1, .i32Sub, .localSet wordLocal,
+      .localGet wordLocal,
+      .ifElse [.br powWordLoop] (returnNatural64 powValue64Local)]]]
+
+/-- A power of two has a single set bit. Check the entire base, including
+the limbs below the leading one. Compute the destination *limb* and bit
+separately so even unrepresentably large powers cannot wrap. -/
+private def powSingleBit : List Instruction :=
+  let generic : FVarId := ⟨`natPowGeneric⟩
+  let checked : FVarId := ⟨`natPowChecked⟩
+  let scan : FVarId := ⟨`natPowScan⟩
+  let write : FVarId := ⟨`natPowWrite⟩
+  [.block generic ([
+    .localGet rightParam, .i32Const .uint32 1, .i32And, .i32Eqz,
+    .ifElse [.br generic] [],
+    .localGet powBase64Local, .localGet powBase64Local, .i64Const .uint64 1, .i64Sub,
+    .i64And, .i64Eqz, .ifElse [] [.br generic],
+    .i32Const .uint32 0, .localSet partIndexLocal,
+    .block checked [
+      .loop scan ([
+        .localGet partIndexLocal, .localGet indexLocal, .i32Eq,
+        .ifElse [.br checked] []] ++
+        limbAddress leftParam partIndexLocal 3 ++ [
+        .i64Load .uint64 0, .i64Eqz, .ifElse [] [.br generic],
+        .localGet partIndexLocal, .i32Const .uint32 1, .i32Add, .localSet partIndexLocal,
+        .br scan])]] ++
+    ResidentBigNumeric.immediateNaturalPayload rightParam ++ [
+    .i64ExtendI32U .uint64, .localSet powLimit64Local,
+    .i64Const .uint64 63, .localGet powBase64Local, .i64Clz, .i64Sub,
+    .localGet powLimit64Local, .i64Mul, .localSet powValue64Local,
+    -- count = topIndex * exponent + (topBit * exponent) / 64 + 1
+    .localGet indexLocal, .i64ExtendI32U .uint64, .localGet powLimit64Local, .i64Mul,
+    .localGet powValue64Local, .i64Const .uint64 6, .i64ShrU, .i64Add,
+    .i64Const .uint64 1, .i64Add, .localSet powLimit64Local,
+    -- Saturate before narrowing. The big-number allocator rejects this
+    -- count with the usual exhaustion marker before any payload write.
+    .localGet powLimit64Local, .i64Const .uint64 0xffffffff, .i64GtU,
+    .ifElse [.i32Const .uint32 0xffffffff, .localSet partCountLocal]
+      [.localGet powLimit64Local, .i32WrapI64 .uint32, .localSet partCountLocal]] ++
+    allocateNaturalLimbs partCountLocal rawLocal ++ [
+    .localGet partCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal,
+    .i32Const .uint32 0, .localSet partIndexLocal,
+    .loop write ([
+      .localGet partIndexLocal, .localGet indexLocal, .i32LtU,
+      .ifElse (limbAddress rawLocal partIndexLocal 3 ++ [
+        .i64Const .uint64 0, .i64Store .uint64 0,
+        .localGet partIndexLocal, .i32Const .uint32 1, .i32Add, .localSet partIndexLocal,
+        .br write]) []])] ++
+    limbAddress rawLocal indexLocal 3 ++ [
+    .i64Const .uint64 1, .localGet powValue64Local, .i64Shl, .i64Store .uint64 0,
+    .localGet rawLocal] ++ asNaturalObject ++ [.ret])]
+
+/-- Validate before taking even an immediate shortcut. After the first two
+tests the base is at least two and the exponent is positive. Its top limb
+also serves to recognize powers of two when the register trial overflows. -/
+private def powDispatch : List Instruction :=
+  validateInputs ++ [
+    .localGet rightParam, .i32Const .tobject 1, .i32Eq,
+    .ifElse (returnImmediate 3) [],
+    .localGet leftParam, .i32Const .uint32 5, .i32LtU,
+    .ifElse [.localGet leftParam, .ret] []] ++
+  naturalCount leftParam leftCountLocal ++ [
+    .localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
+  loadNaturalLimb leftParam indexLocal powBase64Local ++ [
+    .localGet leftCountLocal, .i32Const .uint32 1, .i32Eq,
+    .localGet rightParam, .i32And,
+    .ifElse powTryWord []]
+
+def powFunction : Function := {
+  name := externalName `Nat.pow
+  params := #[(leftParam, .tobject), (rightParam, .tobject)]
+  results := #[.tobject]
+  locals := #[(leftCountLocal, .uint32), (indexLocal, .uint32),
+    (wordLocal, .uint32), (powBase64Local, .uint64),
+    (powLimit64Local, .uint64), (powValue64Local, .uint64),
+    (partCountLocal, .uint32), (partIndexLocal, .uint32), (rawLocal, .uint32),
+    (rightCountLocal, .uint32), (bitIndexLocal, .uint32),
+    (resultLocal, .tobject), (factorLocal, .tobject), (temporaryLocal, .tobject)]
+  body := powDispatch ++ (powSingleBit ++ powGeneric) }
 
 /-- Exact arbitrary-precision left shift, expressed through the already
 resident generic arithmetic rather than a bounded machine-word shortcut.
@@ -727,29 +849,6 @@ private def divQ64Local : FVarId := divLocal "q64"
 private def divOutLocal : FVarId := divLocal "out"
 private def divAddrLocal : FVarId := divLocal "addr"
 
-private def divAsObject : List Instruction :=
-  [.i64ExtendI32U .uint64, .i32WrapI64 .tobject]
-
-private def divLimbAddr (ptr idx : FVarId) (shift : UInt32) : List Instruction := [
-  .localGet ptr, .i32Const .uint32 (u32 headerBytes), .i32Add,
-  .localGet idx, .i32Const .uint32 shift, .i32Shl, .i32Add]
-
-private def divAllocNatural (countVar dest : FVarId) : List Instruction := [
-  .i32Const .uint32 ObjectKind.natural.code,
-  .i32Const .uint32 bigNaturalMarker,
-  .i32Const .uint32 0,
-  .localGet countVar,
-  .call (.declaration ResidentBigNumeric.allocateName),
-  .localSet dest]
-
-/-- Load 64-bit limb `idx` from a validated natural `ptr` (immediate or heap). -/
-private def divLoadLimb64 (ptr idx dest : FVarId) : List Instruction := [
-  .localGet ptr, .i32Const .uint32 1, .i32And,
-  .ifElse
-    [.localGet ptr, .i32Const .uint32 1, .i32ShrU,
-      .i64ExtendI32U .uint64, .localSet dest]
-    (divLimbAddr ptr idx 3 ++ [.i64Load .uint64 0, .localSet dest])]
-
 /-- Load 32-bit digit `idx` (`< 2 * count`) from a validated natural `ptr`. -/
 private def divLoadDigit32 (ptr idx dest : FVarId) : List Instruction := [
   .localGet ptr, .i32Const .uint32 1, .i32And,
@@ -758,35 +857,29 @@ private def divLoadDigit32 (ptr idx dest : FVarId) : List Instruction := [
       .ifElse
         [.localGet ptr, .i32Const .uint32 1, .i32ShrU, .localSet dest]
         [.i32Const .uint32 0, .localSet dest]]
-    (divLimbAddr ptr idx 2 ++ [.i32Load .uint32 0, .localSet dest])]
+    (limbAddress ptr idx 2 ++ [.i32Load .uint32 0, .localSet dest])]
 
 /-- Return a fresh owned canonical copy of `leftParam` (immediate returned
 directly; heap natural copied into an exact-size allocation). -/
 private def divReturnFreshLeft (tag : String) : List Instruction := [
   .localGet leftParam, .i32Const .uint32 1, .i32And,
   .ifElse [.localGet leftParam, .ret] (
-    divAllocNatural leftCountLocal divOutLocal ++ [
+    allocateNaturalLimbs leftCountLocal divOutLocal ++ [
     .i32Const .uint32 0, .localSet indexLocal,
     .block (divLocal (tag ++ "Done")) [
       .loop (divLocal (tag ++ "Loop")) ([
         .localGet indexLocal, .localGet leftCountLocal, .i32Eq,
         .ifElse [.br (divLocal (tag ++ "Done"))] []] ++
-        divLimbAddr divOutLocal indexLocal 3 ++
-        divLimbAddr leftParam indexLocal 3 ++ [
+        limbAddress divOutLocal indexLocal 3 ++
+        limbAddress leftParam indexLocal 3 ++ [
         .i64Load .uint64 0, .i64Store .uint64 0,
         .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
         .br (divLocal (tag ++ "Loop"))])],
-    .localGet divOutLocal] ++ divAsObject ++ [.ret])]
-
-/-- Return `makeNatural` of a 64-bit value held in `val64`. -/
-private def divReturnU64 (val64 : FVarId) : List Instruction := [
-  .localGet val64, .i32WrapI64 .uint32,
-  .localGet val64, .i64Const .uint64 32, .i64ShrU, .i32WrapI64 .uint32,
-  .call (.declaration ResidentNumeric.makeNaturalName)] ++ divAsObject ++ [.ret]
+    .localGet divOutLocal] ++ asNaturalObject ++ [.ret])]
 
 /-- Release the heap remainder buffer held in `rawLocal`. -/
 private def divReleaseRemBuf : List Instruction :=
-  [.localGet rawLocal] ++ divAsObject ++ [.localSet remainderLocal] ++
+  [.localGet rawLocal] ++ asNaturalObject ++ [.localSet remainderLocal] ++
     releaseLocal remainderLocal
 
 /-- Single-limb divisor (`nb == 1`, `left > right ≥ 1`): zero heap scratch. -/
@@ -795,16 +888,16 @@ private def divSingleLimbBody (withQuotient : Bool) : List Instruction := [
   .localGet rightParam, .i32Const .tobject 3, .i32Eq,
   .ifElse (if withQuotient then divReturnFreshLeft "copyOne" else returnImmediate 1) [],
   .i32Const .uint32 0, .localSet indexLocal] ++
-  divLoadLimb64 rightParam indexLocal divB64Local ++
+  loadNaturalLimb rightParam indexLocal divB64Local ++
   (if withQuotient then [
     .localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
-    divLoadLimb64 leftParam indexLocal divRem64Local ++ [
+    loadNaturalLimb leftParam indexLocal divRem64Local ++ [
     .localGet divRem64Local, .localGet divB64Local, .i64LtU,
     .ifElse
       [.localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet divQCountLocal]
       [.localGet leftCountLocal, .localSet divQCountLocal],
     .localGet divQCountLocal, .i32Const .uint32 1, .i32GtU,
-    .ifElse (divAllocNatural divQCountLocal quotientLocal) [],
+    .ifElse (allocateNaturalLimbs divQCountLocal quotientLocal) [],
     .i64Const .uint64 0, .localSet divQ64Local]
   else []) ++ [
   .i64Const .uint64 0, .localSet divRem64Local,
@@ -835,15 +928,15 @@ private def divSingleLimbBody (withQuotient : Bool) : List Instruction := [
                 [.localGet divQ64Local,
                   .localGet divTmp64Local, .i64Const .uint64 32, .i64Shl,
                   .i64Or, .localSet divQ64Local]]
-              (divLimbAddr quotientLocal partIndexLocal 2 ++ [
+              (limbAddress quotientLocal partIndexLocal 2 ++ [
                 .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Store .uint32 0])] []]
         else []) ++ [
         .br (divLocal "s32Loop")])] ] ++
     (if withQuotient then [
       .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-      .ifElse (divReturnU64 divQ64Local)
-        ([.localGet quotientLocal] ++ divAsObject ++ [.ret])]
-    else divReturnU64 divRem64Local))
+      .ifElse (returnNatural64 divQ64Local)
+        ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])]
+    else returnNatural64 divRem64Local))
     -- Subcase 2c: 2^32 ≤ b64 < 2^64 (64-bit register shift-subtract per limb).
     ([.localGet leftCountLocal, .localSet limbIndexLocal,
       .block (divLocal "s64Done") [
@@ -851,7 +944,7 @@ private def divSingleLimbBody (withQuotient : Bool) : List Instruction := [
           .localGet limbIndexLocal, .i32Eqz,
           .ifElse [.br (divLocal "s64Done")] [],
           .localGet limbIndexLocal, .i32Const .uint32 1, .i32Sub, .localSet limbIndexLocal] ++
-          divLoadLimb64 leftParam limbIndexLocal divCur64Local ++ [
+          loadNaturalLimb leftParam limbIndexLocal divCur64Local ++ [
           .i64Const .uint64 0, .localSet divAux64Local,
           .i32Const .uint32 64, .localSet bitIndexLocal,
           .block (divLocal "s64BitDone") [
@@ -881,15 +974,15 @@ private def divSingleLimbBody (withQuotient : Bool) : List Instruction := [
             .ifElse [
               .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
               .ifElse [.localGet divAux64Local, .localSet divQ64Local]
-                (divLimbAddr quotientLocal limbIndexLocal 3 ++ [
+                (limbAddress quotientLocal limbIndexLocal 3 ++ [
                   .localGet divAux64Local, .i64Store .uint64 0])] []]
           else []) ++ [
           .br (divLocal "s64Loop")])] ] ++
       (if withQuotient then [
         .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-        .ifElse (divReturnU64 divQ64Local)
-          ([.localGet quotientLocal] ++ divAsObject ++ [.ret])]
-      else divReturnU64 divRem64Local))]
+        .ifElse (returnNatural64 divQ64Local)
+          ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])]
+      else returnNatural64 divRem64Local))]
 
 /-- One in-place shift-compare-subtract step on `rawLocal` (`nb` 64-bit limbs)
 using bit `partIndexLocal` of heap `leftParam`. Sets `comparisonLocal := 1` if
@@ -897,7 +990,7 @@ using bit `partIndexLocal` of heap `leftParam`. Sets `comparisonLocal := 1` if
 private def divMultiStep (tag : String) : List Instruction := [
   -- Extract bit `partIndexLocal` of heap `leftParam` into divRem64Local (carry64).
   .localGet partIndexLocal, .i32Const .uint32 6, .i32ShrU, .localSet indexLocal] ++
-  divLimbAddr leftParam indexLocal 3 ++ [
+  limbAddress leftParam indexLocal 3 ++ [
   .i64Load .uint64 0,
   .localGet partIndexLocal, .i32Const .uint32 63, .i32And, .i64ExtendI32U .uint64,
   .i64ShrU, .i64Const .uint64 1, .i64And, .localSet divRem64Local,
@@ -907,7 +1000,7 @@ private def divMultiStep (tag : String) : List Instruction := [
     .loop (divLocal (tag ++ "ShlLoop")) ([
       .localGet indexLocal, .localGet rightCountLocal, .i32Eq,
       .ifElse [.br (divLocal (tag ++ "ShlDone"))] []] ++
-      divLimbAddr rawLocal indexLocal 3 ++ [
+      limbAddress rawLocal indexLocal 3 ++ [
       .localSet divAddrLocal,
       .localGet divAddrLocal, .i64Load .uint64 0, .localSet divCur64Local,
       .localGet divAddrLocal,
@@ -926,8 +1019,8 @@ private def divMultiStep (tag : String) : List Instruction := [
         .localGet indexLocal, .i32Eqz,
         .ifElse [.br (divLocal (tag ++ "CmpDone"))] [],
         .localGet indexLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
-        divLimbAddr rawLocal indexLocal 3 ++ [.i64Load .uint64 0, .localSet divB64Local] ++
-        divLimbAddr rightParam indexLocal 3 ++ [.i64Load .uint64 0, .localSet divCur64Local,
+        limbAddress rawLocal indexLocal 3 ++ [.i64Load .uint64 0, .localSet divB64Local] ++
+        limbAddress rightParam indexLocal 3 ++ [.i64Load .uint64 0, .localSet divCur64Local,
         .localGet divB64Local, .localGet divCur64Local, .i64Ne,
         .ifElse [
           .localGet divB64Local, .localGet divCur64Local, .i64LtU,
@@ -943,10 +1036,10 @@ private def divMultiStep (tag : String) : List Instruction := [
       .loop (divLocal (tag ++ "SubLoop")) ([
         .localGet indexLocal, .localGet rightCountLocal, .i32Eq,
         .ifElse [.br (divLocal (tag ++ "SubDone"))] []] ++
-        divLimbAddr rawLocal indexLocal 3 ++ [
+        limbAddress rawLocal indexLocal 3 ++ [
         .localSet divAddrLocal,
         .localGet divAddrLocal, .i64Load .uint64 0, .localSet divB64Local] ++
-        divLimbAddr rightParam indexLocal 3 ++ [
+        limbAddress rightParam indexLocal 3 ++ [
         .i64Load .uint64 0, .localSet divCur64Local,
         .localGet divB64Local, .localGet divCur64Local, .i64Sub, .localSet divTmp64Local,
         .localGet divAddrLocal,
@@ -966,7 +1059,7 @@ private def normalizedTop (ptr count top dest : FVarId) : List Instruction := [
   .localGet divAux64Local, .i64Eqz,
   .ifElse [] ([
     .localGet count, .i32Const .uint32 2, .i32Sub, .localSet indexLocal,
-    .localGet dest] ++ divLimbAddr ptr indexLocal 3 ++ [
+    .localGet dest] ++ limbAddress ptr indexLocal 3 ++ [
     .i64Load .uint64 0, .i64Const .uint64 64, .localGet divAux64Local, .i64Sub,
     .i64ShrU, .i64Or, .localSet dest])]
 
@@ -991,10 +1084,10 @@ private def divDigitPass (pass : DigitPass) : List Instruction :=
    | .measure => [.i32Const .uint32 0, .localSet countLocal]
    | _ => []) ++ [
   .loop step (
-    divLimbAddr rightParam indexLocal 2 ++ [
+    limbAddress rightParam indexLocal 2 ++ [
     .i32Load .uint32 0, .i64ExtendI32U .uint64, .localGet divB64Local, .i64Mul,
     .localGet divCur64Local, .i64Add] ++
-    divLimbAddr leftParam indexLocal 2 ++ [
+    limbAddress leftParam indexLocal 2 ++ [
     .i32Load .uint32 0, .i32Const .uint32 0xffffffff, .i32Xor, .i64ExtendI32U .uint64,
     .i64Add, .localSet divTmp64Local,
     .localGet divTmp64Local, .i64Const .uint64 32, .i64ShrU, .localSet divCur64Local] ++
@@ -1005,7 +1098,7 @@ private def divDigitPass (pass : DigitPass) : List Instruction :=
        .ifElse [
          .localGet indexLocal, .i32Const .uint32 1, .i32ShrU,
          .i32Const .uint32 1, .i32Add, .localSet countLocal] []]
-     | .write => divLimbAddr divOutLocal indexLocal 2 ++ [
+     | .write => limbAddress divOutLocal indexLocal 2 ++ [
        .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Const .uint32 0xffffffff,
        .i32Xor, .i32Store .uint32 0]) ++ [
     .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
@@ -1035,16 +1128,16 @@ private def divShortQuotient (withQuotient : Bool) : List Instruction :=
     .ifElse [
       .localGet divB64Local, .i64Const .uint64 1, .i64Sub, .localSet divB64Local,
       .br retry] []])] ++
-  (if withQuotient then divReturnU64 divB64Local else [
+  (if withQuotient then returnNatural64 divB64Local else [
     .localGet countLocal, .i32Const .uint32 2, .i32LtU,
     .ifElse ([
       .localGet leftParam, .i64Load .uint64 (u32 headerBytes),
       .localGet rightParam, .i64Load .uint64 (u32 headerBytes),
       .localGet divB64Local, .i64Mul, .i64Sub, .localSet divAux64Local] ++
-      divReturnU64 divAux64Local) []] ++
-    divAllocNatural countLocal divOutLocal ++ [
+      returnNatural64 divAux64Local) []] ++
+    allocateNaturalLimbs countLocal divOutLocal ++ [
     .localGet countLocal, .i32Const .uint32 1, .i32Shl, .localSet wordLocal] ++
-    divDigitPass .write ++ [.localGet divOutLocal] ++ divAsObject ++ [.ret])
+    divDigitPass .write ++ [.localGet divOutLocal] ++ asNaturalObject ++ [.ret])
 
 /-- Multi-limb divisor with left > right. Every immediate quotient has
 bit-length difference < 32. The wider fallback uses a single divisor-sized
@@ -1052,12 +1145,12 @@ remainder buffer and, when needed, an exact quotient allocation. -/
 private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
   -- Compute aBits (countLocal), bBits (partCountLocal), shift = aBits - bBits (partCountLocal).
   .localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
-  divLimbAddr leftParam indexLocal 3 ++ [.i64Load .uint64 0, .localSet divRem64Local,
+  limbAddress leftParam indexLocal 3 ++ [.i64Load .uint64 0, .localSet divRem64Local,
   .localGet indexLocal, .i32Const .uint32 6, .i32Shl,
   .i32Const .uint32 64, .localGet divRem64Local, .i64Clz, .i32WrapI64 .uint32, .i32Sub,
   .i32Add, .localSet countLocal,
   .localGet rightCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
-  divLimbAddr rightParam indexLocal 3 ++ [.i64Load .uint64 0, .localSet divTmp64Local,
+  limbAddress rightParam indexLocal 3 ++ [.i64Load .uint64 0, .localSet divTmp64Local,
   .localGet indexLocal, .i32Const .uint32 6, .i32Shl,
   .i32Const .uint32 64, .localGet divTmp64Local, .i64Clz, .i32WrapI64 .uint32, .i32Sub,
   .i32Add, .localSet partCountLocal,
@@ -1069,7 +1162,7 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
    .localGet partCountLocal, .i32Const .uint32 32, .i32LtU, .i32And,
    .ifElse (divShortQuotient withQuotient) []] ++
   -- Allocate single nb-limb remainder buffer `rawLocal`.
-  divAllocNatural rightCountLocal rawLocal ++ [
+  allocateNaturalLimbs rightCountLocal rawLocal ++ [
   -- Preload rawLocal := leftParam >>> (shift + 1).
   .localGet partCountLocal, .i32Const .uint32 1, .i32Add, .localSet wordLocal,
   .localGet wordLocal, .i32Const .uint32 6, .i32ShrU, .localSet limbIndexLocal,
@@ -1082,17 +1175,17 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
       .localGet indexLocal, .localGet limbIndexLocal, .i32Add, .localSet divOutLocal,
       .localGet divOutLocal, .localGet leftCountLocal, .i32LtU,
       .ifElse
-        (divLimbAddr leftParam divOutLocal 3 ++ [.i64Load .uint64 0, .localSet divTmp64Local])
+        (limbAddress leftParam divOutLocal 3 ++ [.i64Load .uint64 0, .localSet divTmp64Local])
         [.i64Const .uint64 0, .localSet divTmp64Local],
       .localGet bitIndexLocal, .i32Eqz,
       .ifElse
-        (divLimbAddr rawLocal indexLocal 3 ++ [.localGet divTmp64Local, .i64Store .uint64 0])
+        (limbAddress rawLocal indexLocal 3 ++ [.localGet divTmp64Local, .i64Store .uint64 0])
         ([.localGet divOutLocal, .i32Const .uint32 1, .i32Add, .localSet divOutLocal,
           .localGet divOutLocal, .localGet leftCountLocal, .i32LtU,
           .ifElse
-            (divLimbAddr leftParam divOutLocal 3 ++ [.i64Load .uint64 0, .localSet divAux64Local])
+            (limbAddress leftParam divOutLocal 3 ++ [.i64Load .uint64 0, .localSet divAux64Local])
             [.i64Const .uint64 0, .localSet divAux64Local]] ++
-          divLimbAddr rawLocal indexLocal 3 ++ [
+          limbAddress rawLocal indexLocal 3 ++ [
           .localGet divTmp64Local, .localGet bitIndexLocal, .i64ExtendI32U .uint64, .i64ShrU,
           .localGet divAux64Local,
           .i32Const .uint32 64, .localGet bitIndexLocal, .i32Sub, .i64ExtendI32U .uint64, .i64Shl,
@@ -1117,20 +1210,20 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
         .i64Const .uint64 1, .localGet partCountLocal, .i64ExtendI32U .uint64,
         .i64Shl, .localSet divQ64Local]
         [.i64Const .uint64 0, .localSet divQ64Local]]
-      (divAllocNatural divQCountLocal quotientLocal ++ [
+      (allocateNaturalLimbs divQCountLocal quotientLocal ++ [
         .i32Const .uint32 0, .localSet indexLocal,
         .block (divLocal "qZeroDone") [
           .loop (divLocal "qZeroLoop") ([
             .localGet indexLocal, .localGet divQCountLocal, .i32Eq,
             .ifElse [.br (divLocal "qZeroDone")] []] ++
-            divLimbAddr quotientLocal indexLocal 3 ++ [
+            limbAddress quotientLocal indexLocal 3 ++ [
             .i64Const .uint64 0, .i64Store .uint64 0,
             .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
             .br (divLocal "qZeroLoop")])],
         .localGet comparisonLocal,
         .ifElse ([
           .localGet partCountLocal, .i32Const .uint32 6, .i32ShrU, .localSet indexLocal] ++
-          divLimbAddr quotientLocal indexLocal 3 ++ [
+          limbAddress quotientLocal indexLocal 3 ++ [
           .i64Const .uint64 1,
           .localGet partCountLocal, .i32Const .uint32 63, .i32And, .i64ExtendI32U .uint64,
           .i64Shl, .i64Store .uint64 0]) []])]
@@ -1151,7 +1244,7 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
             .i64Const .uint64 1, .localGet partIndexLocal, .i64ExtendI32U .uint64,
             .i64Shl, .i64Or, .localSet divQ64Local]
             ([.localGet partIndexLocal, .i32Const .uint32 6, .i32ShrU, .localSet indexLocal] ++
-              divLimbAddr quotientLocal indexLocal 3 ++ [
+              limbAddress quotientLocal indexLocal 3 ++ [
               .localSet divAddrLocal,
               .localGet divAddrLocal,
               .localGet divAddrLocal, .i64Load .uint64 0,
@@ -1164,8 +1257,8 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
   (if withQuotient then
     divReleaseRemBuf ++ [
     .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-    .ifElse (divReturnU64 divQ64Local)
-      ([.localGet quotientLocal] ++ divAsObject ++ [.ret])]
+    .ifElse (returnNatural64 divQ64Local)
+      ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])]
   else [
     -- Trim leading zero limbs from rawLocal.
     .localGet rightCountLocal, .localSet countLocal,
@@ -1174,7 +1267,7 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
         .localGet countLocal, .i32Eqz,
         .ifElse [.br (divLocal "trimDone")] [],
         .localGet countLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
-        divLimbAddr rawLocal indexLocal 3 ++ [.i64Load .uint64 0, .i64Eqz,
+        limbAddress rawLocal indexLocal 3 ++ [.i64Load .uint64 0, .i64Eqz,
         .ifElse [.localGet indexLocal, .localSet countLocal, .br (divLocal "trimLoop")]
           [.br (divLocal "trimDone")]])],
     .localGet countLocal, .i32Eqz,
@@ -1182,21 +1275,21 @@ private def divMultiLimbBody (withQuotient : Bool) : List Instruction := [
     .localGet countLocal, .i32Const .uint32 1, .i32Eq,
     .ifElse ([
       .localGet rawLocal, .i64Load .uint64 (u32 headerBytes), .localSet divRem64Local] ++
-      divReleaseRemBuf ++ divReturnU64 divRem64Local) [],
+      divReleaseRemBuf ++ returnNatural64 divRem64Local) [],
     .localGet countLocal, .localGet rightCountLocal, .i32Eq,
-    .ifElse ([.localGet rawLocal] ++ divAsObject ++ [.ret]) (
-      divAllocNatural countLocal divOutLocal ++ [
+    .ifElse ([.localGet rawLocal] ++ asNaturalObject ++ [.ret]) (
+      allocateNaturalLimbs countLocal divOutLocal ++ [
       .i32Const .uint32 0, .localSet indexLocal,
       .block (divLocal "remCopyDone") [
         .loop (divLocal "remCopyLoop") ([
           .localGet indexLocal, .localGet countLocal, .i32Eq,
           .ifElse [.br (divLocal "remCopyDone")] []] ++
-          divLimbAddr divOutLocal indexLocal 3 ++
-          divLimbAddr rawLocal indexLocal 3 ++ [
+          limbAddress divOutLocal indexLocal 3 ++
+          limbAddress rawLocal indexLocal 3 ++ [
           .i64Load .uint64 0, .i64Store .uint64 0,
           .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
           .br (divLocal "remCopyLoop")])]] ++
-      divReleaseRemBuf ++ [.localGet divOutLocal] ++ divAsObject ++ [.ret])])
+      divReleaseRemBuf ++ [.localGet divOutLocal] ++ asNaturalObject ++ [.ret])])
 
 private def genericDivBody (withQuotient : Bool) : List Instruction :=
   validateInputs ++ naturalCount leftParam leftCountLocal ++

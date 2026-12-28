@@ -46,18 +46,13 @@ Closes the final 4 primitives in `Fir.Compiler.Primitives.scalarPrimitives`
    - `Nat.mod`: `modCallSiteRewrite` (fast + cold), `modFunction` immediate
      (divisor zero + nonzero), `checkedModFallback` zero-divisor retain path,
      and `modGenericFunction` zero-dividend path.
-   - `Nat.div`: `divFunction` zero-divisor (all canonical `x`), zero-dividend
-     (all canonical `y`), and complete bit-by-bit long division loop
-     (`divPartLoop` + `divLeadingLoop` + `divBitLoop`) for all two-immediate
-     pairs `x, y ≤ 2^31 - 1`.
-   - `Nat.pow`: `powFunction` zero-exponent (all canonical `x`) and complete
-     binary exponentiation loop (`powPartLoop` + `powBitLoop`) for every
-     immediate pair with `x ^ y ≤ 2^31 - 1` (plus `0 ^ y` and `1 ^ y`).
-4. **Mechanized counterexamples** for wide-operand scratch allocation and
-   borrowed-input aliasing (see
-   `bugs/FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch.md`):
-   `Nat.mul (2^32) 2`, `Nat.div (2^31) (2^31)`, `Nat.mod (2^32) (2^31 + 1)`,
-   `Nat.pow 2 33`, and `1 * 2^32` / `2^31 % 0` / `(2^32) ^ 1`.
+   - `Nat.div` covers the zero divisor and all two-immediate pairs via the
+     single-limb path. The short-quotient arithmetic is separate.
+   - `Nat.pow` on tagged inputs with a one-limb result reduces to the final
+     conversion. For tagged results the store stays unchanged.
+4. Historical cost inequalities for the old scratch allocations. The aligned
+   source, binary and engine witnesses are in `bugs/repro/NatHeadroom.lean`,
+   `NatHeadroomBinary.lean` and `nat-headroom.mjs`.
 -/
 
 set_option autoImplicit false
@@ -70,6 +65,7 @@ open FirTalos.Concrete FirTalos.Correctness FirTalos.ExecSteps FirTalos.HostedSt
 open FirTalos.Binary.HelperStays
 open FirTalos.Binary.ExternalOracleBridge
 open FirTalos.Linking.NatDecision (NatWordRel)
+open private except_bind_ok instructions_append_inv from FirTalos.Binary.LinkerNatArith
 
 /-! ## 1. `NatMulDivOp` catalog & `PrimitiveTable` / `leafHost` semantics -/
 
@@ -187,13 +183,6 @@ private theorem mapError_ok {ε δ α : Type} {f : ε → δ} {x : Except ε α}
   cases x with
   | error e => simp [Except.mapError] at h
   | ok value => simpa [Except.mapError] using h
-
-private theorem bind_ok_except {ε α β : Type} {left : Except ε α} {next : α → Except ε β}
-    {out : β} (ok : left >>= next = .ok out) :
-    ∃ value, left = .ok value ∧ next value = .ok out := by
-  cases left with
-  | error e => simp [Bind.bind, Except.bind] at ok
-  | ok value => exact ⟨value, rfl, by simpa [Bind.bind, Except.bind] using ok⟩
 
 private theorem sliceFrom_copy_endPos (s : String.Slice) : (s.sliceFrom s.endPos).copy = "" := by
   have h1 : (s.sliceTo s.endPos).copy ++ (s.sliceFrom s.endPos).copy = s.copy := by simp
@@ -809,10 +798,10 @@ theorem natArithmeticAvailable_installs_op (op : NatMulDivOp)
     change (if present.isEmpty = true then pure m else _) = Except.ok out at run
     rw [hNotEmpty] at run
     simp only [Bool.false_eq_true, ite_false] at run
-    obtain ⟨_, _, rest⟩ := bind_ok_except run
-    obtain ⟨_, _, rest⟩ := bind_ok_except rest
-    obtain ⟨_, _, rest⟩ := bind_ok_except rest
-    obtain ⟨fs, _, finish⟩ := bind_ok_except rest
+    obtain ⟨_, _, rest⟩ := except_bind_ok run
+    obtain ⟨_, _, rest⟩ := except_bind_ok rest
+    obtain ⟨_, _, rest⟩ := except_bind_ok rest
+    obtain ⟨fs, _, finish⟩ := except_bind_ok rest
     cases finish
     have hPresentContains : (ResidentNatArithmetic.externalDeclarations.filter fun declaration =>
         m.imports.any (·.declaration? == some declaration)).contains op.declName = true :=
@@ -1023,8 +1012,8 @@ open private immediateMulBody checkedMulBody callGenericMul immediateMod checked
   callGenericDiv callGenericMod rightIsCanonicalZero validateInputs naturalCount naturalPart
   computePartCount compareValues releaseLocal incrementLocal
   returnImmediate makeNaturalResult
-  genericDivBody divSingleLimbBody divMultiLimbBody divReturnFreshLeft divReturnU64
-  divLoadLimb64 divLoadDigit32 divAsObject divLocal
+  genericDivBody divSingleLimbBody divMultiLimbBody divReturnFreshLeft returnNatural64
+  loadNaturalLimb divLoadDigit32 asNaturalObject divLocal
   powFinish replaceWithProduct powBitBody powPartBody
   from Fir.Wasm.Emit.ResidentNatArithmetic
 open private a b na nb na32 nb32 count capacity nOut32 out i iEnd j k x y
@@ -1155,23 +1144,6 @@ theorem box_u64_eq_encNat {v : Nat} (hv : v ≤ maxImmediatePayload) :
   rw [hOrNat, Nat.mod_eq_of_lt (show 2 * v + 1 < 2 ^ 32 by omega),
     UInt32.toNat_ofNat_of_lt' (by omega), encNat_toNat hv]
 
-private theorem instructions_append_ok {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
-    {labels : FirTalos.LabelContext} {xs ys : List Fir.Wasm.Instruction} {out : Wasm.Program}
-    (ok : FirTalos.instructions sm f labels (xs ++ ys) = .ok out) :
-    ∃ px py, FirTalos.instructions sm f labels xs = .ok px ∧
-      FirTalos.instructions sm f labels ys = .ok py ∧ out = px ++ py := by
-  induction xs generalizing out with
-  | nil => exact ⟨[], out, by simp [FirTalos.instructions, pure, Except.pure], ok, rfl⟩
-  | cons x xs ih =>
-    simp only [List.cons_append, FirTalos.instructions] at ok
-    obtain ⟨px1, h1, rest⟩ := bind_ok_except ok
-    obtain ⟨pxs, h2, hEq⟩ := bind_ok_except rest
-    obtain ⟨pTail, py, hTail, hPy, rfl⟩ := ih h2
-    simp only [pure, Except.pure, Except.ok.injEq] at hEq
-    refine ⟨px1 :: pTail, py, ?_, hPy, ?_⟩
-    · simp [FirTalos.instructions, h1, hTail, Bind.bind, Except.bind, pure, Except.pure]
-    · rw [← hEq]; rfl
-
 /-- Extract the adapted branches of a trailing `.ifElse` instruction from
 successful `FirTalos.instructions` adaptation. -/
 private theorem instructions_ifElse_singleton_ok {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
@@ -1181,12 +1153,12 @@ private theorem instructions_ifElse_singleton_ok {sm : Fir.Wasm.Module} {f : Fir
       FirTalos.instructions sm f (none :: labels) b = .ok pb ∧
       out = [.iff 0 0 pa pb] := by
   simp only [FirTalos.instructions, FirTalos.instruction] at ok
-  obtain ⟨p1, h1, rest⟩ := bind_ok_except ok
-  obtain ⟨pa, hA, r1⟩ := bind_ok_except h1
-  obtain ⟨pb, hB, r2⟩ := bind_ok_except r1
+  obtain ⟨p1, h1, rest⟩ := except_bind_ok ok
+  obtain ⟨pa, hA, r1⟩ := except_bind_ok h1
+  obtain ⟨pb, hB, r2⟩ := except_bind_ok r1
   simp only [pure, Except.pure, Except.ok.injEq] at r2
   subst p1
-  obtain ⟨pNil, hNil, hEq⟩ := bind_ok_except rest
+  obtain ⟨pNil, hNil, hEq⟩ := except_bind_ok rest
   simp only [pure, Except.pure, Except.ok.injEq] at hNil hEq
   subst pNil
   exact ⟨pa, pb, hA, hB, by simpa using hEq.symm⟩
@@ -1200,10 +1172,10 @@ private theorem withImmediateNaturalPair_else_ok {sm : Fir.Wasm.Module}
     (shape : f.body = ResidentBigNumeric.withImmediateNaturalPair left right thenSrc elseSrc) :
     ∃ targetElse, FirTalos.instructions sm f [none] elseSrc = .ok targetElse := by
   unfold FirTalos.function at adapted
-  obtain ⟨body, hBody, _⟩ := bind_ok_except adapted
+  obtain ⟨body, hBody, _⟩ := except_bind_ok adapted
   rw [shape] at hBody
   unfold ResidentBigNumeric.withImmediateNaturalPair at hBody
-  obtain ⟨_, pIf, _, hIf, _⟩ := instructions_append_ok hBody
+  obtain ⟨_, pIf, _, hIf, _⟩ := instructions_append_inv hBody
   obtain ⟨_, pb, _, hB, _⟩ := instructions_ifElse_singleton_ok hIf
   exact ⟨pb, hB⟩
 
@@ -1328,11 +1300,11 @@ theorem terminatesWith_incOnce_immediate
   have hElse : ∃ pElse, FirTalos.instructions sm incrementOnceFunction [none] (heapBody 1 true) = .ok pElse := by
     have had := core.incOnceAdapted
     unfold FirTalos.function at had
-    obtain ⟨body, hB, _⟩ := bind_ok_except had
+    obtain ⟨body, hB, _⟩ := except_bind_ok had
     change FirTalos.instructions sm incrementOnceFunction []
       ([.localGet ⟨`object⟩, .i32Const .uint32 1, .i32And] ++
         [.ifElse (checkedImmediateBody true) (heapBody 1 true)]) = .ok body at hB
-    obtain ⟨_, pIf, _, hIf, _⟩ := instructions_append_ok hB
+    obtain ⟨_, pIf, _, hIf, _⟩ := instructions_append_inv hB
     obtain ⟨_, pb, _, hPb, _⟩ := instructions_ifElse_singleton_ok hIf
     exact ⟨pb, hPb⟩
   obtain ⟨pElse, hElse⟩ := hElse
@@ -1648,9 +1620,9 @@ theorem terminatesWith_mulGeneric_zero
       mulGenRest = .ok pRest := by
     have had := core.mulGenericAdapted
     unfold FirTalos.function at had
-    obtain ⟨body, hB, _⟩ := bind_ok_except had
+    obtain ⟨body, hB, _⟩ := except_bind_ok had
     rw [hSplit] at hB
-    obtain ⟨_, pRest, _, hRest, _⟩ := instructions_append_ok hB
+    obtain ⟨_, pRest, _, hRest, _⟩ := instructions_append_inv hB
     exact ⟨pRest, hRest⟩
   obtain ⟨pRest, hRest⟩ := hTailOk
   have hInstrs : FirTalos.instructions sm ResidentNatArithmetic.mulGenericFunction []
@@ -1974,43 +1946,20 @@ open FirTalos.Linking.NatDecision (NatDecisionCoreInstalled CompareCoreInstalled
   terminatesWith_compare immediate_word_odd immediate_word_shr1 immediate_nat_limbs
   MagWordRel cmpCode)
 
-open private checkedDecrementLocalCalls from Fir.Wasm.Emit.ResidentRelease
-
 open private leftParam rightParam resultParam leftCountLocal rightCountLocal
   indexLocal partCountLocal partIndexLocal bitIndexLocal limbIndexLocal wordLocal
   remainderLocal quotientLocal temporaryLocal comparisonLocal resultLocal factorLocal
   divB64Local divRem64Local divCur64Local divTmp64Local divAux64Local
   divQCountLocal divQ64Local divOutLocal
-  powPartLoop powBitLoop
+  powBase64Local powLimit64Local powValue64Local powWordLoop
+  powDispatch powTryWord powSingleBit powGeneric
   validateInputs naturalCount naturalPart computePartCount compareValues
   releaseLocal incrementLocal returnImmediate
   callGenericDiv rightIsCanonicalZero genericDivBody divSingleLimbBody divMultiLimbBody
-  divReturnFreshLeft divReturnU64 divLoadLimb64 divLoadDigit32 divAsObject divLocal
-  divAllocNatural divLimbAddr
+  divReturnFreshLeft returnNatural64 loadNaturalLimb divLoadDigit32 asNaturalObject divLocal
+  allocateNaturalLimbs limbAddress
   powFinish replaceWithProduct powBitBody powPartBody
   from Fir.Wasm.Emit.ResidentNatArithmetic
-
-/-- Helper for `checkedDecrementLocal idx` when local `idx` holds an immediate
-tagged word `encNat v`: takes the empty `[]` branch with zero calls. -/
-private def decCheckedProg (idx decOnceIdx : Nat) : Wasm.Program :=
-  [.localGet idx, .const 1, .and, .iff 0 0 []
-    [.localGet idx, .const 0, .eq, .iff 0 0 [] [.localGet idx, .const 1, .call decOnceIdx]]]
-
-private theorem wp_decChecked_immediate
-    {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    {store : Wasm.Store host} {Q : Wasm.Assertion host}
-    {idx decOnceIdx : Nat} {loc : Wasm.Locals} {v : Nat} {rest : Wasm.Program}
-    (hv : v ≤ maxImmediatePayload)
-    (hGet : loc.get idx = some (.i32 (encNat v)))
-    (hCont : Wasm.wp n rest Q store loc env) :
-    Wasm.wp n (decCheckedProg idx decOnceIdx ++ rest) Q store loc env := by
-  unfold decCheckedProg
-  simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, hGet,
-    Wasm.wp_const_cons, Wasm.wp_and_cons]
-  apply Wasm.wp_iff_cons rfl
-  rw [encNat_odd hv, ifTrue' (by decide : (1 : UInt32) ≠ 0)]
-  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
-  exact hCont
 
 /-! ### 3d. `Nat.div` (`divFunction` + `divGenericFunction`) -/
 
@@ -2071,24 +2020,6 @@ theorem terminatesWith_divFunction_zeroDivisor
     Wasm.Function.numParams, hP, hR, List.take_succ_cons, List.take_zero,
     List.drop_succ_cons, List.drop_zero, List.cons_append, List.nil_append, and_self]
 
-private theorem instructions_append {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
-    {labels : FirTalos.LabelContext} {xs ys : List Fir.Wasm.Instruction} {px py : Wasm.Program}
-    (hx : FirTalos.instructions sm f labels xs = .ok px)
-    (hy : FirTalos.instructions sm f labels ys = .ok py) :
-    FirTalos.instructions sm f labels (xs ++ ys) = .ok (px ++ py) := by
-  induction xs generalizing px with
-  | nil =>
-    simp only [FirTalos.instructions, pure, Except.pure, Except.ok.injEq] at hx
-    subst px; exact hy
-  | cons x xs ih =>
-    simp only [FirTalos.instructions] at hx
-    obtain ⟨px1, h1, rest⟩ := bind_ok_except hx
-    obtain ⟨pxs, h2, hEq⟩ := bind_ok_except rest
-    simp only [pure, Except.pure, Except.ok.injEq] at hEq
-    subst px
-    simp only [List.cons_append, FirTalos.instructions, h1, ih h2,
-      Bind.bind, Except.bind, pure, Except.pure]
-
 private theorem instructions_ifElse_cons {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
     {labels : FirTalos.LabelContext} {a b rest : List Fir.Wasm.Instruction}
     {pa pb prest : Wasm.Program}
@@ -2117,12 +2048,12 @@ private theorem instructions_ifElse_cons_ok {sm : Fir.Wasm.Module} {f : Fir.Wasm
       FirTalos.instructions sm f labels rest = .ok prest ∧
       out = .iff 0 0 pa pb :: prest := by
   simp only [FirTalos.instructions, FirTalos.instruction] at ok
-  obtain ⟨p1, h1, r⟩ := bind_ok_except ok
-  obtain ⟨pa, hA, r1⟩ := bind_ok_except h1
-  obtain ⟨pb, hB, r2⟩ := bind_ok_except r1
+  obtain ⟨p1, h1, r⟩ := except_bind_ok ok
+  obtain ⟨pa, hA, r1⟩ := except_bind_ok h1
+  obtain ⟨pb, hB, r2⟩ := except_bind_ok r1
   simp only [pure, Except.pure, Except.ok.injEq] at r2
   subst p1
-  obtain ⟨prest, hR, hEq⟩ := bind_ok_except r
+  obtain ⟨prest, hR, hEq⟩ := except_bind_ok r
   simp only [pure, Except.pure, Except.ok.injEq] at hEq
   exact ⟨pa, pb, prest, hA, hB, hR, hEq.symm⟩
 
@@ -2177,7 +2108,7 @@ theorem terminatesWith_divGeneric_immediate
   have hAdaptBody : ∃ b, FirTalos.instructions sm f [] f.body = .ok b := by
     have had := core.divGenericAdapted
     unfold FirTalos.function at had
-    obtain ⟨b, hB, _⟩ := bind_ok_except had
+    obtain ⟨b, hB, _⟩ := except_bind_ok had
     exact ⟨b, hB⟩
   obtain ⟨bodyProg, hBodyOk⟩ := hAdaptBody
   have hBodyShape : f.body =
@@ -2192,22 +2123,22 @@ theorem terminatesWith_divGeneric_immediate
       [.ifElse (divSingleLimbBody true) (divMultiLimbBody true), .unreachable] := by
     simp [f, ResidentNatArithmetic.divGenericFunction, genericDivBody, List.append_assoc]
   rw [hBodyShape] at hBodyOk
-  obtain ⟨pPrefix, pIfMain, hPreOk, hIfMainOk, hBodyEq⟩ := instructions_append_ok hBodyOk
+  obtain ⟨pPrefix, pIfMain, hPreOk, hIfMainOk, hBodyEq⟩ := instructions_append_inv hBodyOk
   obtain ⟨pSingle, pMulti, pUnreach, hSingleOk, _, _, hIfMainEq⟩ :=
     instructions_ifElse_cons_ok hIfMainOk
   have hSingleShape : divSingleLimbBody true =
       [.localGet rightParam, .i32Const .tobject 3, .i32Eq] ++
       [.ifElse (divReturnFreshLeft "copyOne") []] ++
       [.i32Const .uint32 0, .localSet indexLocal] ++
-      divLoadLimb64 rightParam indexLocal divB64Local ++
+      loadNaturalLimb rightParam indexLocal divB64Local ++
       [.localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet indexLocal] ++
-      divLoadLimb64 leftParam indexLocal divRem64Local ++
+      loadNaturalLimb leftParam indexLocal divRem64Local ++
       [.localGet divRem64Local, .localGet divB64Local, .i64LtU,
        .ifElse
          [.localGet leftCountLocal, .i32Const .uint32 1, .i32Sub, .localSet divQCountLocal]
          [.localGet leftCountLocal, .localSet divQCountLocal],
        .localGet divQCountLocal, .i32Const .uint32 1, .i32GtU] ++
-      [.ifElse (divAllocNatural divQCountLocal quotientLocal) []] ++
+      [.ifElse (allocateNaturalLimbs divQCountLocal quotientLocal) []] ++
       [.i64Const .uint64 0, .localSet divQ64Local,
        .i64Const .uint64 0, .localSet divRem64Local,
        .localGet divB64Local, .i64Const .uint64 32, .i64ShrU, .i64Eqz] ++
@@ -2235,19 +2166,19 @@ theorem terminatesWith_divGeneric_immediate
                     [.localGet divQ64Local,
                       .localGet divTmp64Local, .i64Const .uint64 32, .i64Shl,
                       .i64Or, .localSet divQ64Local]]
-                  (divLimbAddr quotientLocal partIndexLocal 2 ++ [
+                  (limbAddress quotientLocal partIndexLocal 2 ++ [
                     .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Store .uint32 0])] [],
               .br (divLocal "s32Loop")])],
           .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-          .ifElse (divReturnU64 divQ64Local)
-            ([.localGet quotientLocal] ++ divAsObject ++ [.ret])])
+          .ifElse (returnNatural64 divQ64Local)
+            ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])])
         ([.localGet leftCountLocal, .localSet limbIndexLocal,
           .block (divLocal "s64Done") [
             .loop (divLocal "s64Loop") ([
               .localGet limbIndexLocal, .i32Eqz,
               .ifElse [.br (divLocal "s64Done")] [],
               .localGet limbIndexLocal, .i32Const .uint32 1, .i32Sub, .localSet limbIndexLocal] ++
-              divLoadLimb64 leftParam limbIndexLocal divCur64Local ++ [
+              loadNaturalLimb leftParam limbIndexLocal divCur64Local ++ [
               .i64Const .uint64 0, .localSet divAux64Local,
               .i32Const .uint32 64, .localSet bitIndexLocal,
               .block (divLocal "s64BitDone") [
@@ -2273,65 +2204,65 @@ theorem terminatesWith_divGeneric_immediate
               .ifElse [
                 .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
                 .ifElse [.localGet divAux64Local, .localSet divQ64Local]
-                  (divLimbAddr quotientLocal limbIndexLocal 3 ++ [
+                  (limbAddress quotientLocal limbIndexLocal 3 ++ [
                     .localGet divAux64Local, .i64Store .uint64 0])] [],
               .br (divLocal "s64Loop")])],
           .localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-          .ifElse (divReturnU64 divQ64Local)
-            ([.localGet quotientLocal] ++ divAsObject ++ [.ret])])] := by
+          .ifElse (returnNatural64 divQ64Local)
+            ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])])] := by
     simp [divSingleLimbBody, List.append_assoc]
   rw [hSingleShape] at hSingleOk
   simp only [List.append_assoc] at hSingleOk
-  obtain ⟨pS1, pS1r, hS1, hS1r, rfl⟩ := instructions_append_ok hSingleOk
+  obtain ⟨pS1, pS1r, hS1, hS1r, rfl⟩ := instructions_append_inv hSingleOk
   obtain ⟨pCopyOne, pCopyOneElse, pS2r, hCopyOne, hCopyOneElse, hS2r, rfl⟩ := instructions_ifElse_append_ok hS1r
   have hCopyOneElseEq : pCopyOneElse = [] := by
     simpa [FirTalos.instructions, pure, Except.pure] using hCopyOneElse.symm
   have hCopyOneShape : divReturnFreshLeft "copyOne" =
       [.localGet leftParam, .i32Const .uint32 1, .i32And] ++
       [.ifElse [.localGet leftParam, .ret]
-        (divAllocNatural leftCountLocal divOutLocal ++ [
+        (allocateNaturalLimbs leftCountLocal divOutLocal ++ [
           .i32Const .uint32 0, .localSet indexLocal,
           .block (divLocal ("copyOne" ++ "Done")) [
             .loop (divLocal ("copyOne" ++ "Loop")) ([
               .localGet indexLocal, .localGet leftCountLocal, .i32Eq,
               .ifElse [.br (divLocal ("copyOne" ++ "Done"))] []] ++
-              divLimbAddr divOutLocal indexLocal 3 ++
-              divLimbAddr leftParam indexLocal 3 ++ [
+              limbAddress divOutLocal indexLocal 3 ++
+              limbAddress leftParam indexLocal 3 ++ [
               .i64Load .uint64 0, .i64Store .uint64 0,
               .localGet indexLocal, .i32Const .uint32 1, .i32Add, .localSet indexLocal,
               .br (divLocal ("copyOne" ++ "Loop"))])],
-          .localGet divOutLocal] ++ divAsObject ++ [.ret])] := by
+          .localGet divOutLocal] ++ asNaturalObject ++ [.ret])] := by
     simp [divReturnFreshLeft, List.append_assoc]
   rw [hCopyOneShape] at hCopyOne
-  obtain ⟨pCO1, pCOif, hCO1, hCOif, rfl⟩ := instructions_append_ok hCopyOne
+  obtain ⟨pCO1, pCOif, hCO1, hCOif, rfl⟩ := instructions_append_inv hCopyOne
   obtain ⟨pCOthen, pCOelse, hCOthen, _, rfl⟩ := instructions_ifElse_singleton_ok hCOif
-  obtain ⟨pIdx0, pS3r, hIdx0, hS3r, rfl⟩ := instructions_append_ok hS2r
-  have hLoadRShape : divLoadLimb64 rightParam indexLocal divB64Local =
+  obtain ⟨pIdx0, pS3r, hIdx0, hS3r, rfl⟩ := instructions_append_inv hS2r
+  have hLoadRShape : loadNaturalLimb rightParam indexLocal divB64Local =
       [.localGet rightParam, .i32Const .uint32 1, .i32And] ++
       [.ifElse
         [.localGet rightParam, .i32Const .uint32 1, .i32ShrU,
           .i64ExtendI32U .uint64, .localSet divB64Local]
-        (divLimbAddr rightParam indexLocal 3 ++
+        (limbAddress rightParam indexLocal 3 ++
           [.i64Load .uint64 0, .localSet divB64Local])] := by
-    simp [divLoadLimb64]
+    simp [loadNaturalLimb]
   rw [hLoadRShape, List.append_assoc] at hS3r
-  obtain ⟨pLR1, pS4r, hLR1, hS4r, rfl⟩ := instructions_append_ok hS3r
+  obtain ⟨pLR1, pS4r, hLR1, hS4r, rfl⟩ := instructions_append_inv hS3r
   obtain ⟨pLRthen, pLRelse, pS5r, hLRthen, _, hS5r, rfl⟩ := instructions_ifElse_append_ok hS4r
-  obtain ⟨pIdxL, pS6r, hIdxL, hS6r, rfl⟩ := instructions_append_ok hS5r
-  have hLoadLShape : divLoadLimb64 leftParam indexLocal divRem64Local =
+  obtain ⟨pIdxL, pS6r, hIdxL, hS6r, rfl⟩ := instructions_append_inv hS5r
+  have hLoadLShape : loadNaturalLimb leftParam indexLocal divRem64Local =
       [.localGet leftParam, .i32Const .uint32 1, .i32And] ++
       [.ifElse
         [.localGet leftParam, .i32Const .uint32 1, .i32ShrU,
           .i64ExtendI32U .uint64, .localSet divRem64Local]
-        (divLimbAddr leftParam indexLocal 3 ++
+        (limbAddress leftParam indexLocal 3 ++
           [.i64Load .uint64 0, .localSet divRem64Local])] := by
-    simp [divLoadLimb64]
+    simp [loadNaturalLimb]
   rw [hLoadLShape, List.append_assoc] at hS6r
-  obtain ⟨pLL1, pS7r, hLL1, hS7r, rfl⟩ := instructions_append_ok hS6r
+  obtain ⟨pLL1, pS7r, hLL1, hS7r, rfl⟩ := instructions_append_inv hS6r
   obtain ⟨pLLthen, pLLelse, pS8r, hLLthen, _, hS8r, rfl⟩ := instructions_ifElse_append_ok hS7r
-  obtain ⟨pQSet, pS9r, hQSet, hS9r, rfl⟩ := instructions_append_ok hS8r
+  obtain ⟨pQSet, pS9r, hQSet, hS9r, rfl⟩ := instructions_append_inv hS8r
   obtain ⟨pAllocQ, pAllocQElse, pS10r, _, hAllocQElse, hS10r, rfl⟩ := instructions_ifElse_append_ok hS9r
-  obtain ⟨pZeroRQ, pS11r, hZeroRQ, hS11r, rfl⟩ := instructions_append_ok hS10r
+  obtain ⟨pZeroRQ, pS11r, hZeroRQ, hS11r, rfl⟩ := instructions_append_inv hS10r
   obtain ⟨pS32, pS64, hS32Ok, _, rfl⟩ := instructions_ifElse_singleton_ok hS11r
   have hPreEq : pPrefix =
       [.localGet 0, .call core.validateNaturalIdx,
@@ -2503,14 +2434,14 @@ theorem terminatesWith_divGeneric_immediate
                      [.localGet divQ64Local,
                        .localGet divTmp64Local, .i64Const .uint64 32, .i64Shl,
                        .i64Or, .localSet divQ64Local]]
-                   (divLimbAddr quotientLocal partIndexLocal 2 ++ [
+                   (limbAddress quotientLocal partIndexLocal 2 ++ [
                      .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Store .uint32 0])] [],
                .br (divLocal "s32Loop")])]] ++
           [.localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-           .ifElse (divReturnU64 divQ64Local)
-             ([.localGet quotientLocal] ++ divAsObject ++ [.ret])])) = .ok pS32 at hS32Ok
-    obtain ⟨pInitPi, pRest1, hInitPi, hRest1, rfl⟩ := instructions_append_ok hS32Ok
-    obtain ⟨pBlk, pAfterBlk, hBlk, hAfterBlk, rfl⟩ := instructions_append_ok hRest1
+           .ifElse (returnNatural64 divQ64Local)
+             ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])])) = .ok pS32 at hS32Ok
+    obtain ⟨pInitPi, pRest1, hInitPi, hRest1, rfl⟩ := instructions_append_inv hS32Ok
+    obtain ⟨pBlk, pAfterBlk, hBlk, hAfterBlk, rfl⟩ := instructions_append_inv hRest1
     have hInitPiEq : pInitPi = [.localGet 2, .const 1, .shl, .localSet 6] := by
       have hE : FirTalos.instructions sm f [none, none]
           [.localGet leftCountLocal, .i32Const .uint32 1, .i32Shl, .localSet partIndexLocal] =
@@ -2520,12 +2451,12 @@ theorem terminatesWith_divGeneric_immediate
     -- Extract `pAfterBlk`:
     have hAfterSplit :
         ([.localGet divQCountLocal, .i32Const .uint32 1, .i32Eq,
-          .ifElse (divReturnU64 divQ64Local)
-            ([.localGet quotientLocal] ++ divAsObject ++ [.ret])] : List Fir.Wasm.Instruction) =
+          .ifElse (returnNatural64 divQ64Local)
+            ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])] : List Fir.Wasm.Instruction) =
         [.localGet divQCountLocal, .i32Const .uint32 1, .i32Eq] ++
-        [.ifElse (divReturnU64 divQ64Local) ([.localGet quotientLocal] ++ divAsObject ++ [.ret])] := rfl
+        [.ifElse (returnNatural64 divQ64Local) ([.localGet quotientLocal] ++ asNaturalObject ++ [.ret])] := rfl
     rw [hAfterSplit] at hAfterBlk
-    obtain ⟨pQEq1, pIfRet, hQEq1, hIfRet, rfl⟩ := instructions_append_ok hAfterBlk
+    obtain ⟨pQEq1, pIfRet, hQEq1, hIfRet, rfl⟩ := instructions_append_inv hAfterBlk
     obtain ⟨pRetImm, pRetHeap, hRetImm, _, rfl⟩ := instructions_ifElse_singleton_ok hIfRet
     have hQEq1Eq : pQEq1 = [.localGet 22, .const 1, .eq] := by
       have hE : FirTalos.instructions sm f [none, none]
@@ -2535,32 +2466,32 @@ theorem terminatesWith_divGeneric_immediate
     have hRetImmEq : pRetImm =
         [.localGet 23, .wrapI64, .localGet 23, .constI64 32, .shrUI64, .wrapI64,
          .call core.makeNaturalIdx, .extendUI32, .wrapI64, .ret] := by
-      have hE : FirTalos.instructions sm f [none, none, none] (divReturnU64 divQ64Local) =
+      have hE : FirTalos.instructions sm f [none, none, none] (returnNatural64 divQ64Local) =
           .ok [.localGet 23, .wrapI64, .localGet 23, .constI64 32, .shrUI64, .wrapI64,
                .call core.makeNaturalIdx, .extendUI32, .wrapI64, .ret] := by
-        simp [divReturnU64, divAsObject, FirTalos.instructions, FirTalos.instruction, h23,
+        simp [returnNatural64, asNaturalObject, FirTalos.instructions, FirTalos.instruction, h23,
           core.makeNaturalAt, Bind.bind, Except.bind, pure, Except.pure]
       exact Except.ok.inj (hRetImm.symm.trans hE)
     -- Extract `pBlk` = `[.block 0 0 [.loop 0 0 pLoopBody]]`:
     simp only [FirTalos.instructions, FirTalos.instruction] at hBlk
-    obtain ⟨pB1, hB1, hBrest⟩ := bind_ok_except hBlk
-    obtain ⟨pBlkIn, hBlkIn, hB1Eq⟩ := bind_ok_except hB1
+    obtain ⟨pB1, hB1, hBrest⟩ := except_bind_ok hBlk
+    obtain ⟨pBlkIn, hBlkIn, hB1Eq⟩ := except_bind_ok hB1
     simp only [pure, Except.pure, Except.ok.injEq] at hB1Eq hBrest
     subst pB1
-    obtain ⟨pBNil, hBNil, hBlkEq⟩ := bind_ok_except hBrest
+    obtain ⟨pBNil, hBNil, hBlkEq⟩ := except_bind_ok hBrest
     simp only [Except.ok.injEq] at hBNil hBlkEq
     subst pBNil
-    obtain ⟨pL1, hL1, hLrest⟩ := bind_ok_except hBlkIn
-    obtain ⟨pLoopBody, hLoopBody, hL1Eq⟩ := bind_ok_except hL1
+    obtain ⟨pL1, hL1, hLrest⟩ := except_bind_ok hBlkIn
+    obtain ⟨pLoopBody, hLoopBody, hL1Eq⟩ := except_bind_ok hL1
     simp only [pure, Except.pure, Except.ok.injEq] at hL1Eq hLrest
     subst pL1
-    obtain ⟨pLNil, hLNil, hLoopEq⟩ := bind_ok_except hLrest
+    obtain ⟨pLNil, hLNil, hLoopEq⟩ := except_bind_ok hLrest
     simp only [Except.ok.injEq] at hLNil hLoopEq
     subst pLNil
     -- Split `hLoopBody` into 4 small pieces:
     rw [List.append_assoc] at hLoopBody
-    obtain ⟨pLp1, pLpRest1, hLp1, hLpRest1, rfl⟩ := instructions_append_ok hLoopBody
-    obtain ⟨pLpDig, pLpRest2, hLpDig, hLpRest2, rfl⟩ := instructions_append_ok hLpRest1
+    obtain ⟨pLp1, pLpRest1, hLp1, hLpRest1, rfl⟩ := instructions_append_inv hLoopBody
+    obtain ⟨pLpDig, pLpRest2, hLpDig, hLpRest2, rfl⟩ := instructions_append_inv hLpRest1
     have hLp1Eq : pLp1 =
         [.localGet 6, .eqz, .iff 0 0 [.br 2] [], .localGet 6, .const 1, .sub, .localSet 6] := by
       have hE : FirTalos.instructions sm f [some (divLocal "s32Loop"), some (divLocal "s32Done"), none, none]
@@ -2576,10 +2507,10 @@ theorem terminatesWith_divGeneric_immediate
           [.localGet partIndexLocal, .i32Eqz,
            .ifElse [.localGet leftParam, .i32Const .uint32 1, .i32ShrU, .localSet wordLocal]
              [.i32Const .uint32 0, .localSet wordLocal]]
-          (divLimbAddr leftParam partIndexLocal 2 ++ [.i32Load .uint32 0, .localSet wordLocal])] := by
+          (limbAddress leftParam partIndexLocal 2 ++ [.i32Load .uint32 0, .localSet wordLocal])] := by
       simp [divLoadDigit32]
     rw [hDigShape] at hLpDig
-    obtain ⟨pD1, pDif, hD1, hDif, rfl⟩ := instructions_append_ok hLpDig
+    obtain ⟨pD1, pDif, hD1, hDif, rfl⟩ := instructions_append_inv hLpDig
     obtain ⟨pDthen, pDigElse, hDthen, _, rfl⟩ := instructions_ifElse_singleton_ok hDif
     have hD1Eq : pD1 = [.localGet 0, .const 1, .and] := by
       have hE : FirTalos.instructions sm f [some (divLocal "s32Loop"), some (divLocal "s32Done"), none, none]
@@ -2613,7 +2544,7 @@ theorem terminatesWith_divGeneric_immediate
                 [.localGet divQ64Local,
                   .localGet divTmp64Local, .i64Const .uint64 32, .i64Shl,
                   .i64Or, .localSet divQ64Local]]
-              (divLimbAddr quotientLocal partIndexLocal 2 ++ [
+              (limbAddress quotientLocal partIndexLocal 2 ++ [
                 .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Store .uint32 0])] [],
           .br (divLocal "s32Loop")] : List Fir.Wasm.Instruction) =
         [.localGet divRem64Local, .i64Const .uint64 32, .i64Shl,
@@ -2632,14 +2563,14 @@ theorem terminatesWith_divGeneric_immediate
                   [.localGet divQ64Local,
                     .localGet divTmp64Local, .i64Const .uint64 32, .i64Shl,
                     .i64Or, .localSet divQ64Local]]
-                (divLimbAddr quotientLocal partIndexLocal 2 ++ [
+                (limbAddress quotientLocal partIndexLocal 2 ++ [
                   .localGet divTmp64Local, .i32WrapI64 .uint32, .i32Store .uint32 0])]) []] ++
          [.br (divLocal "s32Loop")]) := rfl
     rw [hR2Shape] at hLpRest2
-    obtain ⟨pCurRem, pQIfBr, hCurRem, hQIfBr, rfl⟩ := instructions_append_ok hLpRest2
+    obtain ⟨pCurRem, pQIfBr, hCurRem, hQIfBr, rfl⟩ := instructions_append_inv hLpRest2
     obtain ⟨pQOuter, pQOuterElse, pBr0, hQOuter, hQOuterElse, hBr0, rfl⟩ :=
       instructions_ifElse_append_ok hQIfBr
-    obtain ⟨pQDiv, pQInnerIf, hQDiv, hQInnerIf, rfl⟩ := instructions_append_ok hQOuter
+    obtain ⟨pQDiv, pQInnerIf, hQDiv, hQInnerIf, rfl⟩ := instructions_append_inv hQOuter
     obtain ⟨pQImm, pQHeap, hQImm, _, rfl⟩ := instructions_ifElse_singleton_ok hQInnerIf
     have hCurRemEq : pCurRem =
         [.localGet 17, .constI64 32, .shlI64, .localGet 11, .extendUI32, .orI64, .localSet 18,
@@ -3206,583 +3137,354 @@ private theorem wp_loop_round_unfold {host : Type} {n : Wasm.Module}
 
 /-! ### 3e. `Nat.pow` (`powFunction`) -/
 
-/-- Adapted Talos program for `ResidentNatArithmetic.powFunction` (`fir_ext_Nat_pow`).
-Local indices: `0=left`, `1=right`, `2=rightCount`, `3=partCount`, `4=partIndex`,
-`5=bitIndex`, `6=word`, `7=result`, `8=factor`, `9=temporary`. -/
-private def powFinishProg (decIdx : Nat) : Wasm.Program :=
-  decCheckedProg 8 decIdx ++ [.localGet 7, .ret]
+/-- The nonzero single-limb case. The first six locals store the count, top
+index, remaining exponent, base, multiplication limit and accumulator. -/
+private def wordPowerLoop (makeIdx : Nat) : Wasm.Program := [
+  .localGet 6, .localGet 7, .ltUI64,
+  .iff 0 0 [] [
+    .localGet 7, .localGet 5, .mulI64, .localSet 7,
+    .localGet 4, .const 1, .sub, .localSet 4,
+    .localGet 4, .iff 0 0 [.br 2] [
+      .localGet 7, .wrapI64,
+      .localGet 7, .constI64 32, .shrUI64, .wrapI64, .call makeIdx,
+      .extendUI32, .wrapI64, .ret]]]
 
-private def powBitProg (mulIdx decIdx : Nat) : Wasm.Program :=
-  [.localGet 4, .const 1, .add, .localGet 3, .eq,
-   .localGet 6, .const 0, .eq, .and,
-   .iff 0 0 (powFinishProg decIdx) [],
-   .localGet 5, .const 32, .eq,
-   .iff 0 0 [.localGet 4, .const 1, .add, .localSet 4, .br 2] [],
-   .localGet 6, .const 1, .and,
-   .iff 0 0
-     ([.localGet 7, .localGet 8, .call mulIdx, .localSet 9] ++
-      decCheckedProg 7 decIdx ++
-      [.localGet 9, .localSet 7]) [],
-   .localGet 6, .const 1, .shrU, .localSet 6,
-   .localGet 4, .const 1, .add, .localGet 3, .eq,
-   .localGet 6, .const 0, .eq, .and,
-   .iff 0 0 (powFinishProg decIdx) [],
-   .localGet 8, .localGet 8, .call mulIdx, .localSet 9] ++
-  decCheckedProg 8 decIdx ++
-  [.localGet 9, .localSet 8,
-   .localGet 5, .const 1, .add, .localSet 5,
-   .br 0]
+private def wordPowerLocals (a b : UInt32) (x w acc : Nat) : Wasm.Locals :=
+  { params := [.i32 a, .i32 b]
+    locals := [.i32 1, .i32 0, .i32 (UInt32.ofNat w), .i64 (UInt64.ofNat x),
+      .i64 (0xffffffffffffffff / UInt64.ofNat x), .i64 (UInt64.ofNat acc),
+      .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0]
+    values := [] }
 
-private def powPartProg (lowIdx highIdx mulIdx decIdx : Nat) : Wasm.Program :=
-  [.localGet 4, .localGet 3, .eq, .iff 0 0 (powFinishProg decIdx) [],
-   .localGet 4, .const 1, .and,
-   .iff 0 0
-     [.localGet 1, .localGet 4, .const 1, .shrU, .call highIdx, .localSet 6]
-     [.localGet 1, .localGet 4, .const 1, .shrU, .call lowIdx, .localSet 6],
-   .const 0, .localSet 5,
-   .loop 0 0 (powBitProg mulIdx decIdx)]
+private theorem wordPower_bounds {acc x w : Nat} (hx : 0 < x)
+    (hAcc : 0 < acc) (fits : acc * x ^ (w + 1) < UInt64.size) :
+    ¬ ((0xffffffffffffffff : UInt64) / UInt64.ofNat x < UInt64.ofNat acc) ∧
+    UInt64.ofNat acc * UInt64.ofNat x = UInt64.ofNat (acc * x) := by
+  rw [Nat.pow_succ', ← Nat.mul_assoc] at fits
+  have bound := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ (Nat.pow_pos hx (n := w))) fits
+  have xlt := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ hAcc) bound
+  have alt := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ hx) bound
+  constructor
+  · rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_div, UInt64.toNat_ofNat_of_lt' xlt,
+      UInt64.toNat_ofNat_of_lt' alt, Nat.not_lt, Nat.le_div_iff_mul_le hx]
+    exact Nat.le_of_lt_succ bound
+  · apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_mul, UInt64.toNat_ofNat_of_lt' alt, UInt64.toNat_ofNat_of_lt' xlt,
+      UInt64.toNat_ofNat_of_lt' bound, Nat.mod_eq_of_lt bound]
 
-private def powProgram (valIdx cntIdx incIdx lowIdx highIdx mulIdx decIdx : Nat) :
-    Wasm.Program := [
-  .localGet 0, .call valIdx,
-  .localGet 1, .call valIdx,
-  .localGet 1, .call cntIdx, .localSet 2,
-  .const 3, .localSet 7,
-  .localGet 0, .localSet 8,
-  .localGet 8, .call incIdx,
-  .localGet 2, .localGet 2, .add, .localSet 3,
-  .localGet 1, .localGet 2, .const 1, .sub, .call highIdx, .const 0, .eq,
-  .iff 0 0 [.localGet 3, .const 1, .sub, .localSet 3] [],
-  .const 0, .localSet 4,
-  .loop 0 0 (powPartProg lowIdx highIdx mulIdx decIdx)]
+private theorem wp_wordPowerLoop
+    {host : Type} {n : Wasm.Module} {env : Wasm.HostEnv host}
+    {st final : Wasm.Store host} {result a b : UInt32} {makeIdx x w acc : Nat}
+    {Q : Wasm.Assertion host} (hx : 0 < x) (hAcc : 0 < acc)
+    (hw : 0 < w) (hw32 : w < UInt32.size) (fits : acc * x ^ w < UInt64.size)
+    (make : TerminatesWith env n makeIdx st
+      [.i32 (UInt32.ofNat (acc * x ^ w / 2^32)), .i32 (UInt32.ofNat (acc * x ^ w))]
+      (fun s vs => s = final ∧ vs = [.i32 result]))
+    (post : Q (.Return final [.i32 result])) :
+    Wasm.wp n [.loop 0 0 (wordPowerLoop makeIdx)] Q st (wordPowerLocals a b x w acc) env := by
+  induction w generalizing acc with
+  | zero => omega
+  | succ w ih =>
+    obtain ⟨le, prod⟩ := wordPower_bounds hx hAcc fits
+    rw [Nat.pow_succ', ← Nat.mul_assoc] at fits make
+    have sub : UInt32.ofNat w.succ - 1 = UInt32.ofNat w := by
+      rw [Nat.succ_eq_add_one, UInt32.ofNat_add]
+      exact UInt32.add_sub_cancel _ _
+    apply wp_loop_round_unfold rfl (show wordPowerLoop makeIdx = _ from rfl)
+    simp only [wordPowerLoop, wordPowerLocals, Wasm.wp_localGet_cons, Wasm.Locals.get,
+      List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+      ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_ltUI64_cons, le]
+    apply Wasm.wp_iff_cons rfl
+    rw [ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+      List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+      ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      List.set_cons_zero, List.set_cons_succ, Wasm.wp_mulI64_cons, prod, Wasm.wp_const_cons,
+      Wasm.wp_sub_cons, sub]
+    apply Wasm.wp_iff_cons rfl
+    by_cases zero : w = 0
+    · subst w
+      rw [ifFalse' (by decide : ¬ UInt32.ofNat 0 ≠ 0)]
+      simp only [Nat.pow_zero, Nat.mul_one] at fits make
+      have lo : UInt32.ofNat ((UInt64.ofNat (acc * x)).toNat % 2 ^ 32) = UInt32.ofNat (acc * x) := by
+        rw [UInt64.toNat_ofNat_of_lt' fits]
+        apply UInt32.toNat_inj.mp
+        simp
+      have hi : UInt32.ofNat ((UInt64.ofNat (acc * x) >>> ((32 : UInt64) % 64)).toNat % 2^32) =
+          UInt32.ofNat (acc * x / 2^32) := by
+        rw [UInt64.toNat_shiftRight, UInt64.toNat_ofNat_of_lt' fits, Nat.shiftRight_eq_div_pow]
+        change UInt32.ofNat (acc * x / 2^32 % 2^32) = _
+        apply UInt32.toNat_inj.mp
+        simp
+      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get,
+        List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+        ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Wasm.wp_constI64_cons, Wasm.wp_shrUI64_cons, Wasm.wp_wrapI64_cons, lo, hi]
+      apply Wasm.wp_call_tw make
+      rintro _ _ ⟨rfl, rfl⟩
+      simp only [Wasm.wp_extendUI32_cons, Wasm.wp_wrapI64_cons, u32_wrap_extend, Wasm.wp_ret_cons]
+      exact post
+    · have hNonzero : UInt32.ofNat w ≠ 0 := by
+        intro h
+        have hn := congrArg UInt32.toNat h
+        rw [UInt32.toNat_ofNat_of_lt' (by omega)] at hn
+        exact zero hn
+      rw [ifTrue' hNonzero, Wasm.wp_br_cons]
+      exact ih (Nat.mul_pos hAcc hx) (by omega) (by omega) fits make
 
-private theorem instructions_powFunction {sm : Fir.Wasm.Module}
-    {valIdx cntIdx incIdx lowIdx highIdx mulIdx decIdx : Nat}
-    (hVal : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.validateNaturalName) = some valIdx)
-    (hCnt : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalCountName) = some cntIdx)
-    (hInc : FirTalos.callIndex? sm (.declaration ResidentReferenceCount.incrementOnceName) = some incIdx)
-    (hLow : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalLowName) = some lowIdx)
-    (hHigh : FirTalos.callIndex? sm (.declaration ResidentBigNumeric.naturalHighName) = some highIdx)
-    (hMul : FirTalos.callIndex? sm (.declaration (ResidentNatArithmetic.externalName `Nat.mul)) = some mulIdx)
-    (hDec : FirTalos.callIndex? sm (.declaration ResidentRelease.decrementOnceName) = some decIdx) :
-    FirTalos.instructions sm ResidentNatArithmetic.powFunction []
-      ResidentNatArithmetic.powFunction.body =
-      .ok (powProgram valIdx cntIdx incIdx lowIdx highIdx mulIdx decIdx) := by
+private def wordPowerCode (makeIdx : Nat) : Wasm.Program := [
+  .localGet 1, .const 1, .shrU, .localSet 4,
+  .constI64 0xffffffffffffffff, .localGet 5, .divUI64, .localSet 6,
+  .constI64 1, .localSet 7, .loop 0 0 (wordPowerLoop makeIdx)]
+
+private def wordPowerPrefix (valIdx cntIdx makeIdx : Nat) : Wasm.Program := [
+  .localGet 0, .call valIdx, .localGet 1, .call valIdx,
+  .localGet 1, .const 1, .eq, .iff 0 0 [.const 3, .ret] [],
+  .localGet 0, .const 5, .ltU, .iff 0 0 [.localGet 0, .ret] [],
+  .localGet 0, .call cntIdx, .localSet 2,
+  .localGet 2, .const 1, .sub, .localSet 3,
+  .localGet 0, .const 1, .and,
+  .iff 0 0 [.localGet 0, .const 1, .shrU, .extendUI32, .localSet 5]
+    [.localGet 0, .const 32, .add, .localGet 3, .const 3, .shl, .add, .load64 0, .localSet 5],
+  .localGet 2, .const 1, .eq, .localGet 1, .and,
+  .iff 0 0 (wordPowerCode makeIdx) []]
+
+/-- Extract the checked prefix of the installed body. Everything after it is
+unreachable for tagged arguments with a result below 2^64. -/
+private theorem wordPower_body {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    (core : NatMulDivCoreInstalled sm n) :
+    ∃ rest, core.powFn.body = wordPowerPrefix core.validateNaturalIdx core.naturalCountIdx
+      core.makeNaturalIdx ++ rest := by
   let f := ResidentNatArithmetic.powFunction
   have h0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide
   have h1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide
-  have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightCountLocal = some 2 := by decide
-  have h3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) partCountLocal = some 3 := by decide
-  have h4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) partIndexLocal = some 4 := by decide
-  have h5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) bitIndexLocal = some 5 := by decide
-  have h6 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 6 := by decide
-  have h7 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) resultLocal = some 7 := by decide
-  have h8 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) factorLocal = some 8 := by decide
-  have h9 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) temporaryLocal = some 9 := by decide
-  have hL0 : FirTalos.findLabel? [none, some powBitLoop, some powPartLoop] powPartLoop = some 2 := by decide
-  have hL1 : FirTalos.findLabel? [some powBitLoop, some powPartLoop] powBitLoop = some 0 := by decide
-  have hDecRes : ∀ ls, FirTalos.instructions sm f ls (releaseLocal resultLocal) =
-      .ok (decCheckedProg 7 decIdx) := fun ls => by
-    simp only [releaseLocal, ResidentRelease.checkedDecrementLocal, checkedDecrementLocalCalls,
-      ResidentRelease.equalsConst, decCheckedProg, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, h7, hDec,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hDecFac : ∀ ls, FirTalos.instructions sm f ls (releaseLocal factorLocal) =
-      .ok (decCheckedProg 8 decIdx) := fun ls => by
-    simp only [releaseLocal, ResidentRelease.checkedDecrementLocal, checkedDecrementLocalCalls,
-      ResidentRelease.equalsConst, decCheckedProg, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, h8, hDec,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hFin : ∀ ls, FirTalos.instructions sm f ls powFinish = .ok (powFinishProg decIdx) := fun ls => by
-    unfold powFinish powFinishProg
-    refine instructions_append (hDecFac ls) ?_
-    simp only [FirTalos.instructions, FirTalos.instruction, h7,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hRepProd : ∀ ls, FirTalos.instructions sm f ls (replaceWithProduct resultLocal factorLocal) =
-      .ok ([.localGet 7, .localGet 8, .call mulIdx, .localSet 9] ++ decCheckedProg 7 decIdx ++
-        [.localGet 9, .localSet 7]) := fun ls => by
-    unfold replaceWithProduct
-    refine instructions_append (instructions_append ?_ (hDecRes ls)) ?_
-    · simp only [FirTalos.instructions, FirTalos.instruction, h7, h8, h9, hMul,
-        Bind.bind, Except.bind, pure, Except.pure]
-    · simp only [FirTalos.instructions, FirTalos.instruction, h9, h7,
-        Bind.bind, Except.bind, pure, Except.pure]
-  have hBit : FirTalos.instructions sm f [some powBitLoop, some powPartLoop] powBitBody =
-      .ok (powBitProg mulIdx decIdx) := by
-    have hB1 : FirTalos.instructions sm f [some powBitLoop, some powPartLoop]
-        [.localGet partIndexLocal, .i32Const .uint32 1, .i32Add, .localGet partCountLocal, .i32Eq,
-         .localGet wordLocal, .i32Const .uint32 0, .i32Eq, .i32And,
-         .ifElse powFinish [],
-         .localGet bitIndexLocal, .i32Const .uint32 32, .i32Eq,
-         .ifElse [.localGet partIndexLocal, .i32Const .uint32 1, .i32Add,
-           .localSet partIndexLocal, .br powPartLoop] [],
-         .localGet wordLocal, .i32Const .uint32 1, .i32And,
-         .ifElse (replaceWithProduct resultLocal factorLocal) [],
-         .localGet wordLocal, .i32Const .uint32 1, .i32ShrU, .localSet wordLocal,
-         .localGet partIndexLocal, .i32Const .uint32 1, .i32Add, .localGet partCountLocal, .i32Eq,
-         .localGet wordLocal, .i32Const .uint32 0, .i32Eq, .i32And,
-         .ifElse powFinish [],
-         .localGet factorLocal, .localGet factorLocal,
-         .call (.declaration (ResidentNatArithmetic.externalName `Nat.mul)),
-         .localSet temporaryLocal] =
-        .ok [.localGet 4, .const 1, .add, .localGet 3, .eq,
-             .localGet 6, .const 0, .eq, .and, .iff 0 0 (powFinishProg decIdx) [],
-             .localGet 5, .const 32, .eq,
-             .iff 0 0 [.localGet 4, .const 1, .add, .localSet 4, .br 2] [],
-             .localGet 6, .const 1, .and,
-             .iff 0 0 ([.localGet 7, .localGet 8, .call mulIdx, .localSet 9] ++
-               decCheckedProg 7 decIdx ++ [.localGet 9, .localSet 7]) [],
-             .localGet 6, .const 1, .shrU, .localSet 6,
-             .localGet 4, .const 1, .add, .localGet 3, .eq,
-             .localGet 6, .const 0, .eq, .and, .iff 0 0 (powFinishProg decIdx) [],
-             .localGet 8, .localGet 8, .call mulIdx, .localSet 9] := by
-      simp only [FirTalos.instructions, FirTalos.instruction, h4, h3, h6, h5, h8, h9,
-        hFin, hL0, hRepProd, hMul, Bind.bind, Except.bind, pure, Except.pure]
-    have hB2 : FirTalos.instructions sm f [some powBitLoop, some powPartLoop]
-        [.localGet temporaryLocal, .localSet factorLocal,
-         .localGet bitIndexLocal, .i32Const .uint32 1, .i32Add, .localSet bitIndexLocal,
-         .br powBitLoop] =
-        .ok [.localGet 9, .localSet 8, .localGet 5, .const 1, .add, .localSet 5, .br 0] := by
-      simp only [FirTalos.instructions, FirTalos.instruction, h9, h8, h5, hL1,
-        Bind.bind, Except.bind, pure, Except.pure]
-    unfold powBitBody powBitProg
-    exact instructions_append (instructions_append hB1 (hDecFac _)) hB2
-  have hPart : FirTalos.instructions sm f [some powPartLoop] powPartBody =
-      .ok (powPartProg lowIdx highIdx mulIdx decIdx) := by
-    unfold powPartBody
-    have hP1 : FirTalos.instructions sm f [some powPartLoop]
-        [.localGet partIndexLocal, .localGet partCountLocal, .i32Eq, .ifElse powFinish []] =
-        .ok [.localGet 4, .localGet 3, .eq, .iff 0 0 (powFinishProg decIdx) []] := by
-      simp only [FirTalos.instructions, FirTalos.instruction, h4, h3, hFin,
-        Bind.bind, Except.bind, pure, Except.pure]
-    have hP2 : FirTalos.instructions sm f [some powPartLoop]
-        (naturalPart rightParam partIndexLocal wordLocal) =
-        .ok [.localGet 4, .const 1, .and,
-             .iff 0 0
-               [.localGet 1, .localGet 4, .const 1, .shrU, .call highIdx, .localSet 6]
-               [.localGet 1, .localGet 4, .const 1, .shrU, .call lowIdx, .localSet 6]] := by
-      simp only [naturalPart, FirTalos.instructions, FirTalos.instruction, h4, h1, h6, hHigh, hLow,
-        Bind.bind, Except.bind, pure, Except.pure]
-    have hP3 : FirTalos.instructions sm f [some powPartLoop]
-        [.i32Const .uint32 0, .localSet bitIndexLocal, .loop powBitLoop powBitBody] =
-        .ok [.const 0, .localSet 5, .loop 0 0 (powBitProg mulIdx decIdx)] := by
-      simp only [FirTalos.instructions, FirTalos.instruction, h5, hBit,
-        Bind.bind, Except.bind, pure, Except.pure]
-    simpa [powPartProg] using instructions_append (instructions_append hP1 hP2) hP3
-  have hPre1 : FirTalos.instructions sm f []
-      (validateInputs ++ naturalCount rightParam rightCountLocal ++
-        [.i32Const .tobject 3, .localSet resultLocal,
-         .localGet leftParam, .localSet factorLocal] ++ incrementLocal factorLocal) =
-      .ok [.localGet 0, .call valIdx, .localGet 1, .call valIdx,
-           .localGet 1, .call cntIdx, .localSet 2,
-           .const 3, .localSet 7, .localGet 0, .localSet 8, .localGet 8, .call incIdx] := by
-    simp only [validateInputs, naturalCount, incrementLocal, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, h0, h1, h2, h7, h8, hVal, hCnt, hInc,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hPre2 : FirTalos.instructions sm f []
-      (computePartCount rightParam rightCountLocal ++ [.i32Const .uint32 0, .localSet partIndexLocal]) =
-      .ok [.localGet 2, .localGet 2, .add, .localSet 3,
-           .localGet 1, .localGet 2, .const 1, .sub, .call highIdx, .const 0, .eq,
-           .iff 0 0 [.localGet 3, .const 1, .sub, .localSet 3] [],
-           .const 0, .localSet 4] := by
-    simp only [computePartCount, List.cons_append, List.nil_append,
-      FirTalos.instructions, FirTalos.instruction, h2, h3, h1, h4, hHigh,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have hBodyEq : f.body =
-      (validateInputs ++ naturalCount rightParam rightCountLocal ++
-        [.i32Const .tobject 3, .localSet resultLocal,
-         .localGet leftParam, .localSet factorLocal] ++ incrementLocal factorLocal) ++
-      (computePartCount rightParam rightCountLocal ++ [.i32Const .uint32 0, .localSet partIndexLocal]) ++
-      [.loop powPartLoop powPartBody] := by
-    simp [f, ResidentNatArithmetic.powFunction, List.append_assoc]
-  change FirTalos.instructions sm f [] f.body = _
-  rw [hBodyEq]
-  simpa [powProgram] using
-    instructions_append (instructions_append hPre1 hPre2) (instructions_loop_singleton hPart)
+  have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide
+  have h3 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) indexLocal = some 3 := by decide
+  have h4 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) wordLocal = some 4 := by decide
+  have h5 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powBase64Local = some 5 := by decide
+  have h6 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powLimit64Local = some 6 := by decide
+  have h7 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) powValue64Local = some 7 := by decide
+  have hL : FirTalos.findLabel? [none, none, some powWordLoop, none] powWordLoop = some 2 := by decide
+  have trial : FirTalos.instructions sm f [none] powTryWord =
+      .ok (wordPowerCode core.makeNaturalIdx) := by
+    simp only [powTryWord, ResidentBigNumeric.immediateNaturalPayload, returnNatural64,
+      asNaturalObject, List.cons_append, List.nil_append, wordPowerCode, wordPowerLoop,
+      FirTalos.instructions, FirTalos.instruction, h1, h4, h5, h6, h7, hL,
+      core.makeNaturalAt, Bind.bind, Except.bind, pure, Except.pure]
+  have pre : FirTalos.instructions sm f [] powDispatch =
+      .ok (wordPowerPrefix core.validateNaturalIdx core.naturalCountIdx core.makeNaturalIdx) := by
+    simp only [powDispatch, validateInputs, returnImmediate, naturalCount, loadNaturalLimb,
+      limbAddress, List.cons_append, List.nil_append, wordPowerPrefix, FirTalos.instructions,
+      FirTalos.instruction, h0, h1, h2, h3, h5, core.validateNaturalAt, core.naturalCountAt,
+      trial, Bind.bind, Except.bind, pure, Except.pure]
+    rfl
+  have had := core.powAdapted
+  unfold FirTalos.function at had
+  obtain ⟨body, hBody, _⟩ := except_bind_ok had
+  change FirTalos.instructions sm f [] (powDispatch ++ (powSingleBit ++ powGeneric)) = .ok body at hBody
+  obtain ⟨_, rest, _, hRest, _⟩ := instructions_append_inv hBody
+  refine ⟨rest ++ FirTalos.functionTerminal sm f, ?_⟩
+  rw [← List.append_assoc]
+  exact ResidentPrimitives.adaptedFunction_body_of_exact core.powAdapted
+    (instructions_append_ok pre hRest)
 
-private theorem powBitProg_unfold (mulIdx decIdx : Nat) :
-    powBitProg mulIdx decIdx =
-    .localGet 4 :: .const 1 :: .add :: .localGet 3 :: .eq ::
-    .localGet 6 :: .const 0 :: .eq :: .and ::
-    .iff 0 0 (powFinishProg decIdx) [] ::
-    .localGet 5 :: .const 32 :: .eq ::
-    .iff 0 0 [.localGet 4, .const 1, .add, .localSet 4, .br 2] [] ::
-    .localGet 6 :: .const 1 :: .and ::
-    .iff 0 0
-      ([.localGet 7, .localGet 8, .call mulIdx, .localSet 9] ++
-       decCheckedProg 7 decIdx ++ [.localGet 9, .localSet 7]) [] ::
-    ([.localGet 6, .const 1, .shrU, .localSet 6,
-      .localGet 4, .const 1, .add, .localGet 3, .eq,
-      .localGet 6, .const 0, .eq, .and,
-      .iff 0 0 (powFinishProg decIdx) [],
-      .localGet 8, .localGet 8, .call mulIdx, .localSet 9] ++
-     decCheckedProg 8 decIdx ++
-     [.localGet 9, .localSet 8,
-      .localGet 5, .const 1, .add, .localSet 5, .br 0]) := by
-  simp only [powBitProg, List.cons_append, List.nil_append]
+/-- For tagged arguments whose mathematical power fits one limb, the only
+heap-producing operation required is the final conversion of that limb.
+Zero, one and a zero exponent may return before the conversion. -/
+theorem terminatesWith_powFunction_word
+    {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
+    (core : NatMulDivCoreInstalled sm n) {s : MemoryState} {store out : Wasm.Store host}
+    {xv yv : Nat} {answer : UInt32} {tail : List Value}
+    (memRel : ResidentMemoryRel s store.mem)
+    (hx : xv ≤ maxImmediatePayload) (hy : yv ≤ maxImmediatePayload)
+    (fits : xv ^ yv < UInt64.size)
+    (early : xv ^ yv ≤ 1 → out = store ∧ answer = encNat (xv ^ yv))
+    (make : TerminatesWith env n core.makeNaturalIdx store
+      [.i32 (UInt32.ofNat (xv ^ yv / 2^32)), .i32 (UInt32.ofNat (xv ^ yv))]
+      (fun st vs => st = out ∧ vs = [.i32 answer])) :
+    TerminatesWith env n core.powIdx store
+      (.i32 (encNat yv) :: .i32 (encNat xv) :: tail)
+      (fun st vs => st = out ∧ vs = .i32 answer :: tail) := by
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
+    FirTalos.Correctness.function_preserves_signature core.powAdapted
+  obtain ⟨rest, hBody⟩ := wordPower_body core
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at core.powNotImport core.powInstalled
+  rw [hBody]
+  have hP : core.powFn.params.length = 2 := by rw [paramsEq]; rfl
+  have hL : core.powFn.locals.map Wasm.ValueType.zero =
+      [.i32 0, .i32 0, .i32 0, .i64 0, .i64 0, .i64 0,
+       .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
+    rw [localsEq]; rfl
+  have hR : core.powFn.results.length = 1 := by rw [resultsEq]; rfl
+  let post : Wasm.Assertion host :=
+    FirTalos.Correctness.FunctionBodyPost core.powFn
+      (.i32 (encNat yv) :: .i32 (encNat xv) :: tail)
+      (fun st vs => st = out ∧ vs = .i32 answer :: tail)
+  have done : post (.Return out [.i32 answer]) := by
+    simp [post, FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
+  simp only [Wasm.Function.numParams, hP, Wasm.Function.toLocals, hL,
+    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append,
+    List.cons_append, wordPowerPrefix, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.getElem?_cons_zero]
+  apply Wasm.wp_call_tw (terminatesWith_validateNatural_immediate core.toNatDecisionCoreInstalled (encNat_odd hx))
+  rintro _ _ ⟨rfl, rfl⟩
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.getElem?_cons_zero, List.getElem?_cons_succ]
+  apply Wasm.wp_call_tw (terminatesWith_validateNatural_immediate core.toNatDecisionCoreInstalled (encNat_odd hy))
+  rintro _ _ ⟨rfl, rfl⟩
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_eq_cons]
+  apply Wasm.wp_iff_cons rfl
+  by_cases y0 : yv = 0
+  · rw [ifTrue' ((encNat_eq_one_iff hy).mpr y0), ifTrue' (by decide : (1 : UInt32) ≠ 0)]
+    simp only [Wasm.wp_const_cons, Wasm.wp_ret_cons]
+    obtain ⟨rfl, rfl⟩ := early (by simp [y0])
+    simpa only [post, y0, Nat.pow_zero, encNat_one] using done
+  rw [ifFalse' (mt (encNat_eq_one_iff hy).mp y0), ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
+  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
+    Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.getElem?_cons_zero,
+    Wasm.wp_const_cons, Wasm.wp_ltU_cons]
+  apply Wasm.wp_iff_cons rfl
+  have lt5 : encNat xv < 5 ↔ xv < 2 := encNat_lt_iff hx (b := 2) (by decide)
+  by_cases small : xv < 2
+  · rw [ifTrue' (lt5.mpr small), ifTrue' (by decide : (1 : UInt32) ≠ 0)]
+    simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
+      List.getElem?_cons_zero, Wasm.wp_ret_cons]
+    have eq : xv ^ yv = xv := by
+      rcases (by omega : xv = 0 ∨ xv = 1) with rfl | rfl
+      · exact Nat.zero_pow (by omega)
+      · exact one_pow _
+    obtain ⟨rfl, rfl⟩ := early (by omega)
+    rw [eq] at done
+    exact done
+  rw [ifFalse' (mt lt5.mp small), ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
+  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
+    Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.getElem?_cons_zero]
+  apply Wasm.wp_call_tw (terminatesWith_naturalCount core.toCompareCoreInstalled memRel (NatWordRel.ofEnc hx))
+  rintro _ _ ⟨rfl, rfl⟩
+  have hLen1 : (naturalLimbs xv).length = 1 := by rw [immediate_nat_limbs xv hx]; rfl
+  rw [hLen1, show UInt32.ofNat 1 = 1 from rfl]
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+    List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+    ↓reduceIte, List.getElem?_cons_zero,
+    List.set_cons_zero, List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_sub_cons,
+    Wasm.wp_and_cons, encNat_odd hx]
+  apply Wasm.wp_iff_cons rfl
+  rw [ifTrue' (by decide : (1 : UInt32) ≠ 0)]
+  have hMax := maxImm_eq; have h32 := u32_size_eq; have h64 := u64_size_eq
+  have xnz : UInt64.ofNat xv ≠ 0 := by
+    intro eq
+    have := congrArg UInt64.toNat eq
+    rw [UInt64.toNat_ofNat_of_lt' (by omega)] at this
+    exact small (by change xv = 0 at this; omega)
+  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
+    List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
+    ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
+    List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_shrU_cons, encNat_shr1_mod32 hx,
+    Wasm.wp_extendUI32_cons, UInt32.toNat_ofNat_of_lt' (by omega : xv < UInt32.size),
+    Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append, Wasm.wp_eq_cons,
+    Wasm.wp_and_cons, encNat_and_one hy]
+  apply Wasm.wp_iff_cons rfl
+  rw [ifTrue' (by decide : (1 : UInt32) ≠ 0)]
+  simp only [wordPowerCode, Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons,
+    Wasm.Locals.set?, List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
+    Nat.reduceSub, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ, List.set_cons_zero,
+    List.set_cons_succ, Wasm.wp_const_cons, Wasm.wp_shrU_cons, encNat_shr1_mod32 hy,
+    Wasm.wp_constI64_cons, Wasm.wp_divUI64_cons, xnz]
+  apply wp_wordPowerLoop (x := xv) (acc := 1) (w := yv) (a := encNat xv) (b := encNat yv)
+    (result := answer) (final := out) (by omega) (by decide) (by omega) (by omega)
+    (by simpa) (by simpa using make)
+  exact done
 
-private theorem powPartProg_unfold (lowIdx highIdx mulIdx decIdx : Nat) :
-    powPartProg lowIdx highIdx mulIdx decIdx =
-    .localGet 4 :: .localGet 3 :: .eq :: .iff 0 0 (powFinishProg decIdx) [] ::
-    .localGet 4 :: .const 1 :: .and ::
-    .iff 0 0
-      [.localGet 1, .localGet 4, .const 1, .shrU, .call highIdx, .localSet 6]
-      [.localGet 1, .localGet 4, .const 1, .shrU, .call lowIdx, .localSet 6] ::
-    .const 0 :: .localSet 5 ::
-    .loop 0 0 (powBitProg mulIdx decIdx) :: [] := rfl
-
-/-- Complete non-allocating binary exponentiation proof for `ResidentNatArithmetic.powFunction`
-(`fir_ext_Nat_pow`) on EVERY immediate pair `x, y ≤ maxImmediatePayload` whose
-power fits in `maxImmediatePayload` (`x ^ y ≤ maxImmediatePayload`, including
-`x ^ 0 = 1`, `0 ^ y`, `1 ^ y`, and all general small powers), with `0 < store.mem.pages`.
-Proves the early-exit check before final squaring ensures zero intermediate
-allocations and leaves `store` completely unchanged. -/
+/-- On tagged inputs with a tagged result, the conversion is allocation-free.
+This retains the domain of the previous binary exponentiation proof. -/
 theorem terminatesWith_powFunction_immediate
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
     (core : NatMulDivCoreInstalled sm n) {s : MemoryState} {store : Wasm.Store host}
     {xv yv : Nat} {tail : List Value}
     (memRel : ResidentMemoryRel s store.mem)
     (hx : xv ≤ maxImmediatePayload) (hy : yv ≤ maxImmediatePayload)
-    (hPow : xv ^ yv ≤ maxImmediatePayload) (pagesPos : 0 < store.mem.pages) :
+    (hPow : xv ^ yv ≤ maxImmediatePayload) (_pagesPos : 0 < store.mem.pages) :
     TerminatesWith env n core.powIdx store
       (.i32 (encNat yv) :: .i32 (encNat xv) :: tail)
       (fun final values => final = store ∧ values = .i32 (encNat (xv ^ yv)) :: tail) := by
-  obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
-    FirTalos.Correctness.function_preserves_signature core.powAdapted
-  have hBody := ResidentPrimitives.adaptedFunction_body_of_exact core.powAdapted
-    (instructions_powFunction core.validateNaturalAt core.naturalCountAt core.incOnceAt
-      core.naturalLowAt core.naturalHighAt core.mulAt core.decOnceAt)
-  apply FirTalos.Correctness.terminatesWith_of_wp_body_at core.powNotImport core.powInstalled
-  rw [hBody]
-  have hP : core.powFn.params.length = 2 := by rw [paramsEq]; rfl
-  have hL : core.powFn.locals.map Wasm.ValueType.zero =
-      [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
-    rw [localsEq]; rfl
-  have hR : core.powFn.results.length = 1 := by rw [resultsEq]; rfl
-  let post : Wasm.Assertion host :=
-    FirTalos.Correctness.FunctionBodyPost core.powFn
-      (.i32 (encNat yv) :: .i32 (encNat xv) :: tail)
-      (fun final values => final = store ∧ values = .i32 (encNat (xv ^ yv)) :: tail)
-  have hRetPost : ∀ (r : Nat), r = xv ^ yv → post (.Return store [.i32 (encNat r)]) := by
-    rintro r rfl
-    simp [post, FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, hP, hR]
-  have hMax := maxImm_eq; have h32 := u32_size_eq; have h64 := u64_size_eq
-  let mkLoc : UInt32 → UInt32 → UInt32 → UInt32 → UInt32 → Wasm.Locals :=
-    fun bitIdx wordV resV facV tmpV => {
-      params := [.i32 (encNat xv), .i32 (encNat yv)]
-      locals := [.i32 1, .i32 1, .i32 0, .i32 bitIdx, .i32 wordV, .i32 resV, .i32 facV, .i32 tmpV]
-      values := [] }
-  have hBitLoop : ∀ (Qbit : Wasm.Assertion host),
-      (∀ (r : Nat), r = xv ^ yv → Qbit (.Return store [.i32 (encNat r)])) →
-      ∀ (w : Nat) (b res fac : Nat) (tmpV : UInt32),
-      b ≤ 32 → w < 2 ^ (32 - b) →
-      res ≤ maxImmediatePayload → fac ≤ maxImmediatePayload →
-      res * fac ^ w = xv ^ yv →
-      (fac = 0 ∨ 1 ≤ res) →
-      Wasm.wp n [.loop 0 0 (powBitProg core.mulIdx core.decOnceIdx)]
-        Qbit
-        store (mkLoc (UInt32.ofNat b) (UInt32.ofNat w) (encNat res) (encNat fac) tmpV) env := by
-    intro Qbit hQret w
-    induction w using Nat.strongRecOn with
-    | ind w ih =>
-      intro b res fac tmpV hb hWlt hResFits hFacFits hInv hPosOrZero
-      have hWlt32 : w < UInt32.size := by
-        have : 2 ^ (32 - b) ≤ 2 ^ 32 := Nat.pow_le_pow_right (by decide) (by omega)
-        omega
-      apply wp_loop_round_unfold rfl (powBitProg_unfold core.mulIdx core.decOnceIdx)
-      simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, mkLoc, List.length_cons, List.length_nil,
-        Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-        List.getElem?_cons_zero, List.getElem?_cons_succ,
-        Wasm.wp_const_cons, Wasm.wp_add_cons, Wasm.wp_eq_cons, Wasm.wp_and_cons]
-      apply Wasm.wp_iff_cons rfl
-      by_cases hw0 : w = 0
-      · subst hw0
-        have hInv0 : res = xv ^ yv := by simpa using hInv
-        rw [ifTrue' (by decide : (1 + (0 : UInt32)) = 1), ifTrue' (by decide : UInt32.ofNat 0 = 0)]
-        rw [ifTrue' (by decide : ((1 : UInt32) &&& 1) ≠ 0)]
-        unfold powFinishProg
-        apply wp_decChecked_immediate hFacFits (by simp [Wasm.Locals.get])
-        simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-          Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_ret_cons]
-        exact hQret res hInv0
-      · have hWne0 : UInt32.ofNat w ≠ 0 := by
-          intro h; apply hw0
-          have hN := congrArg UInt32.toNat h
-          rw [UInt32.toNat_ofNat_of_lt' hWlt32] at hN; exact hN
-        have hbLt32 : b < 32 := by
-          by_contra hGe
-          have hEq : 32 - b = 0 := by omega
-          rw [hEq] at hWlt; omega
-        have hbNe32 : UInt32.ofNat b ≠ 32 := by
-          intro h
-          have hN := congrArg UInt32.toNat h
-          rw [UInt32.toNat_ofNat_of_lt' (by omega)] at hN
-          change b = 32 at hN; omega
-        rw [ifTrue' (by decide : (1 + (0 : UInt32)) = 1), ifFalse' hWne0]
-        rw [ifFalse' (by decide : ¬ ((0 : UInt32) &&& 1) ≠ 0)]
-        simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-          Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-          Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_eq_cons]
-        apply Wasm.wp_iff_cons rfl
-        rw [ifFalse' hbNe32, ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
-        simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-          Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-          Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_and_cons]
-        have hAfterOdd : ∀ (Qloop : Wasm.Assertion host) (res' : Nat) (tmp1 : UInt32),
-            res' ≤ maxImmediatePayload →
-            res' * fac ^ (2 * (w / 2)) = xv ^ yv →
-            (fac = 0 ∨ 1 ≤ res') →
-            (∀ (r : Nat), r = xv ^ yv → Qloop (.Return store [.i32 (encNat r)])) →
-            (∀ (facSq : Nat),
-              facSq = fac * fac →
-              facSq ≤ maxImmediatePayload →
-              res' * facSq ^ (w / 2) = xv ^ yv →
-              (facSq = 0 ∨ 1 ≤ res') →
-              w / 2 < 2 ^ (32 - (b + 1)) →
-              Qloop (.Break 0 store
-                (mkLoc (UInt32.ofNat (b + 1)) (UInt32.ofNat (w / 2))
-                  (encNat res') (encNat facSq) (encNat facSq)))) →
-            Wasm.wp n
-              ([.localGet 6, .const 1, .shrU, .localSet 6,
-                .localGet 4, .const 1, .add, .localGet 3, .eq,
-                .localGet 6, .const 0, .eq, .and,
-                .iff 0 0 (powFinishProg core.decOnceIdx) [],
-                .localGet 8, .localGet 8, .call core.mulIdx, .localSet 9] ++
-                decCheckedProg 8 core.decOnceIdx ++
-                [.localGet 9, .localSet 8,
-                 .localGet 5, .const 1, .add, .localSet 5, .br 0])
-              Qloop
-              store (mkLoc (UInt32.ofNat b) (UInt32.ofNat w) (encNat res') (encNat fac) tmp1) env := by
-          intro Qloop res' tmp1 hRes'Fits hInv' hPosOrZero' hQret hQbr0
-          have hShrW : UInt32.ofNat w >>> ((1 : UInt32) % 32) = UInt32.ofNat (w / 2) := by
-            apply UInt32.toNat_inj.mp
-            rw [show ((1 : UInt32) % 32) = 1 from rfl, UInt32.toNat_shiftRight,
-              UInt32.toNat_ofNat_of_lt' hWlt32, UInt32.toNat_ofNat_of_lt' (by omega)]
-            change w >>> (1 % 32) = w / 2
-            rw [Nat.shiftRight_eq_div_pow]
-          simp only [List.cons_append, List.nil_append,
-            Wasm.wp_localGet_cons, Wasm.Locals.get,
-            mkLoc, List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT,
-            Nat.reduceSub, ↓reduceIte, List.getElem?_cons_zero, List.getElem?_cons_succ,
-            Wasm.wp_const_cons, Wasm.wp_shrU_cons, hShrW,
-            Wasm.wp_localSet_cons, Wasm.Locals.set?, List.set_cons_succ, List.set_cons_zero,
-            Wasm.wp_add_cons, Wasm.wp_eq_cons, Wasm.wp_and_cons]
-          apply Wasm.wp_iff_cons rfl
-          by_cases hw2 : w / 2 = 0
-          · have hResEq : res' = xv ^ yv := by simpa [hw2] using hInv'
-            rw [hw2, ifTrue' (by decide : UInt32.ofNat 0 = 0),
-              ifTrue' (by decide : (1 : UInt32) + 0 = 1),
-              ifTrue' (by decide : ((1 : UInt32) &&& 1) ≠ 0)]
-            unfold powFinishProg
-            apply wp_decChecked_immediate hFacFits (by simp [Wasm.Locals.get])
-            simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-              Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-              List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_ret_cons]
-            exact hQret res' hResEq
-          · have hW2ne0 : UInt32.ofNat (w / 2) ≠ 0 := by
-              intro h; apply hw2
-              have hN := congrArg UInt32.toNat h
-              rw [UInt32.toNat_ofNat_of_lt' (by omega)] at hN; exact hN
-            rw [ifTrue' (by decide : (1 + (0 : UInt32)) = 1), ifFalse' hW2ne0]
-            rw [ifFalse' (by decide : ¬ ((0 : UInt32) &&& 1) ≠ 0)]
-            simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-              Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-              Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-              List.getElem?_cons_zero, List.getElem?_cons_succ]
-            have hFacSqFits : fac * fac ≤ maxImmediatePayload := by
-              rcases hPosOrZero' with rfl | hResPos
-              · simp
-              · by_cases hFac0 : fac = 0
-                · simp [hFac0]
-                · have hFacPos : 1 ≤ fac := Nat.pos_of_ne_zero hFac0
-                  have hW2Pos : 1 ≤ w / 2 := Nat.pos_of_ne_zero hw2
-                  have hSqLePow : fac * fac ≤ (fac * fac) ^ (w / 2) := by
-                    calc fac * fac = (fac * fac) ^ 1 := (Nat.pow_one _).symm
-                      _ ≤ (fac * fac) ^ (w / 2) :=
-                        Nat.pow_le_pow_right (Nat.mul_pos hFacPos hFacPos) hW2Pos
-                  have hPowEq : (fac * fac) ^ (w / 2) = fac ^ (2 * (w / 2)) := by
-                    rw [← Nat.pow_two, ← Nat.pow_mul]
-                  have hLeRes : (fac * fac) ^ (w / 2) ≤ res' * (fac * fac) ^ (w / 2) :=
-                    Nat.le_mul_of_pos_left _ hResPos
-                  rw [hPowEq] at hSqLePow hLeRes
-                  rw [hInv'] at hLeRes
-                  exact Nat.le_trans hSqLePow (Nat.le_trans hLeRes hPow)
-            apply Wasm.wp_call_tw (terminatesWith_mulFunction_immediate core hFacFits hFacFits hFacSqFits pagesPos)
-            rintro store _ ⟨rfl, rfl⟩
-            simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
-              Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-              List.set_cons_succ, List.set_cons_zero]
-            apply wp_decChecked_immediate hFacFits (by simp [Wasm.Locals.get])
-            simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-              Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-              List.getElem?_cons_zero, List.getElem?_cons_succ,
-              Wasm.wp_localSet_cons, Wasm.Locals.set?, List.set_cons_succ, List.set_cons_zero,
-              Wasm.wp_const_cons, Wasm.wp_add_cons, Wasm.wp_br_cons]
-            have hBadd : (1 : UInt32) + UInt32.ofNat b = UInt32.ofNat (b + 1) := by
-              apply UInt32.toNat_inj.mp
-              rw [UInt32.toNat_add, UInt32.toNat_ofNat_of_lt' (by omega),
-                UInt32.toNat_ofNat_of_lt' (by omega)]
-              change (1 + b) % UInt32.size = b + 1
-              rw [Nat.mod_eq_of_lt (by omega)]; omega
-            have hW2Lt : w / 2 < 2 ^ (32 - (b + 1)) := by
-              rw [Nat.div_lt_iff_lt_mul (by decide)]
-              have hEq : 2 ^ (32 - (b + 1)) * 2 = 2 ^ (32 - b) := by
-                rw [← Nat.pow_succ]; congr 1; omega
-              rw [hEq]; exact hWlt
-            have hInv2 : res' * (fac * fac) ^ (w / 2) = xv ^ yv := by
-              rw [← Nat.pow_two, ← Nat.pow_mul]; exact hInv'
-            have hPosOrZero2 : fac * fac = 0 ∨ 1 ≤ res' := by
-              rcases hPosOrZero' with rfl | h1
-              · exact .inl (by simp)
-              · exact .inr h1
-            rw [hBadd]
-            simpa only [mkLoc] using hQbr0 (fac * fac) rfl hFacSqFits hInv2 hPosOrZero2 hW2Lt
-        have hAnd1 : (1 : UInt32) &&& UInt32.ofNat w = UInt32.ofNat (w % 2) := by
-          apply UInt32.toNat_inj.mp
-          rw [UInt32.toNat_and, UInt32.toNat_ofNat_of_lt' hWlt32,
-            UInt32.toNat_ofNat_of_lt' (by omega)]
-          change 1 &&& w = w % 2
-          rw [Nat.and_comm, Nat.and_one_is_mod]
-        apply Wasm.wp_iff_cons rfl
-        rw [hAnd1]
-        by_cases hOdd : w % 2 = 1
-        · rw [hOdd, ifTrue' (by decide : (UInt32.ofNat 1) ≠ 0)]
-          rw [List.append_assoc, List.cons_append, List.cons_append, List.cons_append,
-            List.cons_append, List.nil_append, Wasm.wp_localGet_cons]
-          simp only [Wasm.Locals.get, List.length_cons, List.length_nil, Nat.zero_add,
-            Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-            List.getElem?_cons_zero, List.getElem?_cons_succ]
-          rw [Wasm.wp_localGet_cons]
-          simp only [Wasm.Locals.get, List.length_cons, List.length_nil, Nat.zero_add,
-            Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-            List.getElem?_cons_zero, List.getElem?_cons_succ]
-          have hMulFits : res * fac ≤ maxImmediatePayload := by
-            by_cases hFac0 : fac = 0
-            · simp [hFac0]
-            · have hFacPos : 1 ≤ fac := Nat.pos_of_ne_zero hFac0
-              have hWpos : 1 ≤ w := Nat.pos_of_ne_zero hw0
-              have hLe : res * fac ≤ res * fac ^ w :=
-                Nat.mul_le_mul_left res (by
-                  calc fac = fac ^ 1 := (Nat.pow_one _).symm
-                    _ ≤ fac ^ w := Nat.pow_le_pow_right hFacPos hWpos)
-              rw [hInv] at hLe
-              exact Nat.le_trans hLe hPow
-          apply Wasm.wp_call_tw (terminatesWith_mulFunction_immediate core hResFits hFacFits hMulFits pagesPos)
-          rintro store _ ⟨rfl, rfl⟩
-          simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
-            Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-            List.set_cons_succ, List.set_cons_zero]
-          apply wp_decChecked_immediate hResFits (by simp [Wasm.Locals.get])
-          rw [Wasm.wp_localGet_cons]
-          simp only [Wasm.Locals.get, List.length_cons, List.length_nil,
-            Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-            List.getElem?_cons_zero, List.getElem?_cons_succ,
-            Wasm.wp_localSet_cons, Wasm.Locals.set?, List.set_cons_succ, List.set_cons_zero]
-          simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
-          have hInv' : (res * fac) * fac ^ (2 * (w / 2)) = xv ^ yv := by
-            rw [Nat.mul_assoc, ← Nat.pow_succ', Nat.succ_eq_add_one,
-              show 2 * (w / 2) + 1 = w by omega]; exact hInv
-          have hPosOrZero' : fac = 0 ∨ 1 ≤ res * fac := by
-            rcases hPosOrZero with rfl | h1
-            · exact .inl rfl
-            · by_cases hf0 : fac = 0
-              · exact .inl hf0
-              · exact .inr (Nat.mul_pos h1 (Nat.pos_of_ne_zero hf0))
-          apply hAfterOdd _ (res * fac) (encNat (res * fac)) hMulFits hInv' hPosOrZero'
-          · exact hQret
-          · intro facSq _ hFacSqFits hInv2 hPosOrZero2 hW2Lt
-            simpa only [List.take_zero, List.nil_append] using
-              ih (w / 2) (by omega) (b + 1) (res * fac) facSq (encNat facSq)
-                (by omega) hW2Lt hMulFits hFacSqFits hInv2 hPosOrZero2
-        · have hEven : w % 2 = 0 := by omega
-          rw [hEven, ifFalse' (by decide : ¬ (UInt32.ofNat 0) ≠ 0)]
-          simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
-          have hInv' : res * fac ^ (2 * (w / 2)) = xv ^ yv := by
-            rw [show 2 * (w / 2) = w by omega]; exact hInv
-          apply hAfterOdd _ res tmpV hResFits hInv' hPosOrZero
-          · exact hQret
-          · intro facSq _ hFacSqFits hInv2 hPosOrZero2 hW2Lt
-            simpa only [List.take_zero, List.nil_append] using
-              ih (w / 2) (by omega) (b + 1) res facSq (encNat facSq)
-                (by omega) hW2Lt hResFits hFacSqFits hInv2 hPosOrZero2
-  simp only [Wasm.Function.numParams, hP, Wasm.Function.toLocals, hL,
-    List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append,
-    List.cons_append, powProgram, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
-    List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, ↓reduceIte,
-    List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (terminatesWith_validateNatural_immediate core.toNatDecisionCoreInstalled (encNat_odd hx))
-  rintro store _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ]
-  apply Wasm.wp_call_tw (terminatesWith_validateNatural_immediate core.toNatDecisionCoreInstalled (encNat_odd hy))
-  rintro store _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ]
-  apply Wasm.wp_call_tw (terminatesWith_naturalCount core.toCompareCoreInstalled memRel (NatWordRel.ofEnc hy))
-  rintro store _ ⟨rfl, rfl⟩
-  have hLen1 : (naturalLimbs yv).length = 1 := by rw [immediate_nat_limbs yv hy]; rfl
-  rw [hLen1, show UInt32.ofNat 1 = 1 from rfl]
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, Wasm.wp_const_cons, Wasm.wp_localGet_cons, Wasm.Locals.get,
-    List.getElem?_cons_zero, List.getElem?_cons_succ]
-  apply Wasm.wp_call_tw (terminatesWith_incOnce_immediate core (encNat_odd hx))
-  rintro store _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_add_cons,
-    Wasm.wp_localSet_cons, Wasm.Locals.set?, List.set_cons_succ, List.set_cons_zero,
-    Wasm.wp_const_cons, Wasm.wp_sub_cons]
-  rw [show (1 : UInt32) + 1 = 2 from rfl, show (1 : UInt32) - 1 = 0 from rfl]
-  have hHigh0 := terminatesWith_naturalLimb_immediate (env := env) (store := store) (tail := [])
-    core.toCompareCoreInstalled hy (part := .high) (idx := 0) rfl
-  rw [← encNat_eq_encodeImmediate hy] at hHigh0
-  apply Wasm.wp_call_tw hHigh0
-  rintro store _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons]
-  apply Wasm.wp_iff_cons rfl
-  simp only [↓reduceIte]
-  rw [ifTrue' (by decide : (1 : UInt32) ≠ 0)]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_sub_cons,
-    Wasm.wp_localSet_cons, Wasm.Locals.set?, List.set_cons_succ, List.set_cons_zero,
-    Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append]
-  rw [show (2 : UInt32) - 1 = 1 from rfl]
-  apply wp_loop_round_unfold rfl (powPartProg_unfold core.naturalLowIdx core.naturalHighIdx core.mulIdx core.decOnceIdx)
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_eq_cons]
-  apply Wasm.wp_iff_cons rfl
-  rw [ifFalse' (by decide : (0 : UInt32) ≠ 1), ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
-  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-    Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_and_cons]
-  apply Wasm.wp_iff_cons rfl
-  rw [ifFalse' (by decide : ¬ (1 &&& (0 : UInt32)) ≠ 0)]
-  simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_shrU_cons]
-  have hShr0 : (0 : UInt32) >>> ((1 : UInt32) % 32) = 0 := rfl
-  rw [hShr0]
-  have hLow0 := terminatesWith_naturalLimb_immediate (env := env) (store := store) (tail := [])
-    core.toCompareCoreInstalled hy (part := .low) (idx := 0) rfl
-  rw [← encNat_eq_encodeImmediate hy] at hLow0
-  apply Wasm.wp_call_tw hLow0
-  rintro store _ ⟨rfl, rfl⟩
-  simp only [Wasm.wp_localSet_cons, Wasm.Locals.set?, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub, ↓reduceIte,
-    List.set_cons_succ, List.set_cons_zero, Wasm.wp_nil, List.take_zero, List.drop_zero,
-    List.nil_append]
-  rw [show (3 : UInt32) = encNat 1 from rfl]
-  apply hBitLoop _ _ yv 0 1 xv 0 (by decide) (by omega) (by omega) hx (by simp) (.inr (by decide))
-  exact hRetPost
+  have hMax := maxImm_eq
+  apply terminatesWith_powFunction_word core memRel hx hy
+    (by have := u64_size_eq; omega) (by intro; exact ⟨rfl, rfl⟩)
+  have hMk := ResidentNat.terminatesWith_makeNaturalImmediate_of_adapted
+    (env := env) (store := store) (payload := xv ^ yv) (tail := [])
+    core.makeNaturalAdapted hPow core.makeNaturalNotImport core.makeNaturalInstalled
+  rw [Nat.div_eq_of_lt (by omega : xv ^ yv < 2^32), encNat_eq_encodeImmediate hPow]
+  exact hMk
+
+open FirTalos.Resident.Reuse (pagesFor)
+open FirTalos.Linking.FixedWidthNat (limbPairValue makeNatural_storeView_reuse makeNatural_storeView_bump)
+
+/-- A tagged power between 2^31 and 2^64 uses exactly the allocation made
+by the host. A matching released block needs no space at the frontier.
+Otherwise one 40-byte block suffices, including when pages must grow. -/
+theorem powFunction_runs_storeView_word
+    {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    (core : NatMulDivCoreInstalled sm n)
+    {start g allocIdx oneLimbIdx : Nat} {alloc oneLimb : Wasm.Function}
+    {a : Store Host} {b : Store Unit} {x y : Nat} {tail : List Wasm.Value}
+    (sv : StoreView start g a b)
+    (low : heapBase ≤ start) (before : start ≤ a.host.runtime.heap.heapCursor)
+    (above : ∀ r ∈ a.host.runtime.heap.released, start ≤ r.address.value)
+    (frontier : a.host.runtime.heap.FrontierInvariant)
+    (aligned : a.host.runtime.heap.memory.size % wasmPageBytes = 0)
+    (zero : ZeroTail b) (cap : b.mem.pages ≤ b.memoryCap n 0)
+    (memory32 : n.memIs64 = false)
+    (allocAdapted : FirTalos.function sm (ResidentAllocator.allocateFunction g) = .ok alloc)
+    (allocNotImport : n.imports[allocIdx]? = none)
+    (allocFound : n.funcs[allocIdx - n.imports.length]? = some alloc)
+    (allocCall : FirTalos.callIndex? sm (.declaration ResidentAllocator.allocateName) = some allocIdx)
+    (oneAdapted : FirTalos.function sm ResidentNumeric.allocateOneLimbFunction = .ok oneLimb)
+    (oneNotImport : n.imports[oneLimbIdx]? = none)
+    (oneFound : n.funcs[oneLimbIdx - n.imports.length]? = some oneLimb)
+    (oneCall : FirTalos.callIndex? sm (.declaration ResidentNumeric.allocateOneLimbName) = some oneLimbIdx)
+    (hx : x ≤ maxImmediatePayload) (hy : y ≤ maxImmediatePayload)
+    (large : maxImmediatePayload < x ^ y) (fits : x ^ y < UInt64.size)
+    (room : ReleasedBlockIndex.takeExact a.host.runtime.heap.released 40 = none →
+      a.host.runtime.heap.heapCursor + 40 < UInt32.size ∧
+      pagesFor (a.host.runtime.heap.heapCursor + 40) ≤ b.memoryCap n 0) :
+    ∃ s' rest addr b',
+      allocateIn (allocateNatural · (x ^ y))
+        a.host.runtime.heap.released a.host.runtime.heap = .ok (s', rest, addr) ∧
+      StoreView start g (setHeap (clearFailure a) s' rest) b' ∧
+      TerminatesWith {} n core.powIdx b (.i32 (encNat y) :: .i32 (encNat x) :: tail)
+        (fun st vs => st = b' ∧ vs = .i32 (UInt32.ofNat addr.value) :: tail) := by
+  let lo := UInt32.ofNat (x ^ y)
+  let hi := UInt32.ofNat (x ^ y / 2^32)
+  have pair : limbPairValue lo hi = x ^ y := by
+    have size := u64_size_eq
+    have high : x ^ y / 2^32 < UInt32.size := by rw [u32_size_eq]; omega
+    unfold limbPairValue lo hi
+    rw [UInt32.toNat_ofNat_of_lt' high, UInt32.toNat_ofNat']
+    exact Nat.mod_add_div _ _
+  have big : maxImmediatePayload < limbPairValue lo hi := by rw [pair]; exact large
+  obtain ⟨t, rel, _⟩ := sv.memory
+  have base := Nat.le_trans low before
+  have early : x ^ y ≤ 1 → False := by have := maxImm_eq; omega
+  cases take : ReleasedBlockIndex.takeExact a.host.runtime.heap.released 40 with
+  | none =>
+    obtain ⟨limit, grow⟩ := room take
+    obtain ⟨s', b', allocOk, view, run⟩ := makeNatural_storeView_bump (tail := [])
+      sv base low before frontier aligned zero cap allocAdapted allocNotImport allocFound memory32
+      oneAdapted allocCall oneNotImport oneFound core.makeNaturalAdapted oneCall
+      core.makeNaturalNotImport core.makeNaturalInstalled big take limit grow
+    rw [pair] at allocOk
+    exact ⟨s', _, _, b', allocOk, view, terminatesWith_powFunction_word core rel hx hy fits
+      (fun h => (early h).elim) run⟩
+  | some result =>
+    obtain ⟨blk, rest⟩ := result
+    obtain ⟨s', b', allocOk, view, run⟩ := makeNatural_storeView_reuse (tail := [])
+      sv low base above frontier aligned zero allocAdapted allocNotImport allocFound
+      oneAdapted allocCall oneNotImport oneFound core.makeNaturalAdapted oneCall
+      core.makeNaturalNotImport core.makeNaturalInstalled big take
+    rw [pair] at allocOk
+    exact ⟨s', rest, blk.address, b', allocOk, view, terminatesWith_powFunction_word core rel hx hy fits
+      (fun h => (early h).elim) run⟩
 
 /-- Unified execution theorem covering ALL FOUR `Nat.{mul,div,mod,pow}` resident
 helpers on immediate operands with immediate results (`op.specFn xv yv ≤ maxImmediatePayload`):
@@ -6120,13 +5822,6 @@ private theorem setMulLocal_len (ls : Wasm.Locals) (idx : Nat) (v : Value) :
 private theorem setMulLocal_values (ls : Wasm.Locals) (idx : Nat) (v : Value) :
     (setMulLocal ls idx v).values = ls.values := rfl
 
-private theorem instructions_append_exact {sm : Fir.Wasm.Module} {f : Fir.Wasm.Function}
-    {lbls : FirTalos.LabelContext} {xs ys : List Fir.Wasm.Instruction} {a b : Wasm.Program}
-    (hx : FirTalos.instructions sm f lbls xs = .ok a)
-    (hy : FirTalos.instructions sm f lbls ys = .ok b) :
-    FirTalos.instructions sm f lbls (xs ++ ys) = .ok (a ++ b) := by
-  rw [FirTalos.Correctness.instructions_append, hx, hy]; rfl
-
 private theorem u32_one_add_ofNat {a : Nat} (hFit : a + 1 < UInt32.size) :
     (1 : UInt32) + UInt32.ofNat a = UInt32.ofNat (a + 1) := by
   rw [UInt32.add_comm]; exact u32_ofNat_add_one hFit
@@ -6443,7 +6138,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
       FirTalos.findFVar? (f.params.toList ++ f.locals.toList) dest = some dIdx →
       FirTalos.instructions sm f lbls (loadLimb64 ptr idx dest) = .ok (mulLoadLimb64Prog pIdx iIdx dIdx) := by
     intro lbls ptr idx dest pIdx iIdx dIdx hp hi hd
-    have hE := instructions_append_exact (hAddr (lbls := none :: lbls) (shift := 3) hp hi)
+    have hE := instructions_append_ok (hAddr (lbls := none :: lbls) (shift := 3) hp hi)
       (by simp [FirTalos.instructions, FirTalos.instruction, hd, Bind.bind, Except.bind, pure, Except.pure] :
         FirTalos.instructions sm f (none :: lbls) [.i64Load .uint64 0, .localSet dest] =
           .ok [.load64 0, .localSet dIdx])
@@ -6455,7 +6150,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
       FirTalos.findFVar? (f.params.toList ++ f.locals.toList) dest = some dIdx →
       FirTalos.instructions sm f lbls (digit ptr idx dest) = .ok (mulDigitProg pIdx iIdx dIdx) := by
     intro lbls ptr idx dest pIdx iIdx dIdx hp hi hd
-    have hE := instructions_append_exact (hAddr (lbls := none :: lbls) (shift := 2) hp hi)
+    have hE := instructions_append_ok (hAddr (lbls := none :: lbls) (shift := 2) hp hi)
       (by simp [FirTalos.instructions, FirTalos.instruction, hd, Bind.bind, Except.bind, pure, Except.pure] :
         FirTalos.instructions sm f (none :: lbls) [.i32Load .uint32 0, .localSet dest] =
           .ok [.load32 0, .localSet dIdx])
@@ -6506,7 +6201,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
              .localGet 26, .constI64 32, .shrUI64, .addI64, .localSet 28] := by
       simp [FirTalos.instructions, FirTalos.instruction, h22, h23, h24, h25, h26, h27, h28,
         Bind.bind, Except.bind, pure, Except.pure]
-    exact instructions_append_exact (instructions_append_exact hA1 hA2) hA3
+    exact instructions_append_ok (instructions_append_ok hA1 hA2) hA3
   have hAllocI : ∀ {lbls}, FirTalos.instructions sm f lbls (allocate count out) =
       .ok (mulAllocProg 6 9 bigAllocIdx) := by
     intro lbls
@@ -6540,8 +6235,8 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
           .ok [.load64 0, .store64 0, .localGet 10, .const 1, .add, .localSet 10, .br 0] := by
         simp [advance, FirTalos.instructions, FirTalos.instruction, h10, hBrLoop,
           Bind.bind, Except.bind, pure, Except.pure]
-      have hAll := instructions_append_exact
-        (instructions_append_exact (instructions_append_exact h1' (hAddr (shift := 3) h9 h10))
+      have hAll := instructions_append_ok
+        (instructions_append_ok (instructions_append_ok h1' (hAddr (shift := 3) h9 h10))
           (hAddr (shift := 3) ho h10)) h2'
       simpa [List.append_assoc] using hAll
     have hBlk : FirTalos.instructions sm f (none :: none :: lbls)
@@ -6576,8 +6271,8 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
           .ok ([.localGet 9] ++ mulAsObjectProg ++ [.ret]) := by
         simp [asObject, mulAsObjectProg, FirTalos.instructions, FirTalos.instruction, h9,
           Bind.bind, Except.bind, pure, Except.pure]
-      have hAll := instructions_append_exact (instructions_append_exact
-        (instructions_append_exact (instructions_append_exact hp1 hAllocI) hp2) hBlk) hp4
+      have hAll := instructions_append_ok (instructions_append_ok
+        (instructions_append_ok (instructions_append_ok hp1 hAllocI) hp2) hBlk) hp4
       simpa [List.append_assoc] using hAll
     have hInnerIf : FirTalos.instructions sm f (none :: lbls)
         [.localGet other, .i32Const .uint32 1, .i32And,
@@ -6619,7 +6314,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
                   .localGet 9] ++ mulAsObjectProg ++ [.ret])] := by
         simp only [FirTalos.instructions, FirTalos.instruction, hRetO, hElseBody,
           Bind.bind, Except.bind, pure, Except.pure]
-      exact instructions_append_exact hPre1 hIf1
+      exact instructions_append_ok hPre1 hIf1
     unfold copyOtherIfOne mulCopyOtherIfOneProg
     have hPre0 : FirTalos.instructions sm f lbls [.localGet unit, .i32Const .tobject 3, .i32Eq] =
         .ok [.localGet uIdx, .const 3, .eq] := by
@@ -6645,7 +6340,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
               .localGet 9] ++ mulAsObjectProg ++ [.ret])] []] := by
       simp only [FirTalos.instructions, FirTalos.instruction, hInnerIf, hNil0,
         Bind.bind, Except.bind, pure, Except.pure]
-    exact instructions_append_exact hPre0 hIf0
+    exact instructions_append_ok hPre0 hIf0
   have hOneByOne : FirTalos.instructions sm f [] oneByOnePath = .ok (mulOneByOneProg makeNatIdx bigAllocIdx) := by
     have hThen : FirTalos.instructions sm f [none]
         (set32 k 0 ++ loadLimb64 a k topA ++ loadLimb64 b k topB ++ mul128Top ++ [
@@ -6696,7 +6391,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
               .localGet 9] ++ mulAsObjectProg ++ [.ret]) := by
           simp [asObject, mulAsObjectProg, FirTalos.instructions, FirTalos.instruction,
             h9, h27, h28, Bind.bind, Except.bind, pure, Except.pure]
-        have hAll := instructions_append_exact (instructions_append_exact ha hAllocI) hc
+        have hAll := instructions_append_ok (instructions_append_ok ha hAllocI) hc
         simpa [List.append_assoc] using hAll
       have hpTailPre : FirTalos.instructions sm f [none] [.localGet hi64, .i64Eqz] =
           .ok [.localGet 28, .eqzI64] := by
@@ -6718,9 +6413,9 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
                 .localGet 9] ++ mulAsObjectProg ++ [.ret])] := by
         simp only [FirTalos.instructions, FirTalos.instruction, hpThenIn, hpElse,
           Bind.bind, Except.bind, pure, Except.pure]
-      exact instructions_append_exact (instructions_append_exact (instructions_append_exact
-        (instructions_append_exact hp1 (hLoad h0 h13 h16)) (hLoad h1 h13 h17)) h128)
-        (instructions_append_exact hpTailPre hpTailIf)
+      exact instructions_append_ok (instructions_append_ok (instructions_append_ok
+        (instructions_append_ok hp1 (hLoad h0 h13 h16)) (hLoad h1 h13 h17)) h128)
+        (instructions_append_ok hpTailPre hpTailIf)
     unfold oneByOnePath mulOneByOneProg
     have hCond : FirTalos.instructions sm f []
         [.localGet na, .i32Const .uint32 1, .i32Eq,
@@ -6750,7 +6445,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
               .localGet 9] ++ mulAsObjectProg ++ [.ret])]) []] := by
       simp only [FirTalos.instructions, FirTalos.instruction, hThen, hNil,
         Bind.bind, Except.bind, pure, Except.pure]
-    exact instructions_append_exact hCond hIf
+    exact instructions_append_ok hCond hIf
   have hComba : ∀ {lbls writeOut} (outerLbl doneOuter innerLbl doneInner : Lean.FVarId),
       outerLbl.name ≠ doneOuter.name → innerLbl.name ≠ doneInner.name →
       FirTalos.instructions sm f lbls (combaPass writeOut outerLbl doneOuter innerLbl doneInner) =
@@ -6796,7 +6491,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
                .localGet 10, .const 1, .add, .localSet 10, .br 0] := by
         simp [advance, FirTalos.instructions, FirTalos.instruction, h10, h14, h15, h31, h32, h33, h34, hBrIL,
           Bind.bind, Except.bind, pure, Except.pure]
-      have hAll := instructions_append_exact (instructions_append_exact (instructions_append_exact hp1
+      have hAll := instructions_append_ok (instructions_append_ok (instructions_append_ok hp1
         (hDig h0 h10 h14)) (hDig h1 h12 h15)) hp4
       simpa [mulCombaInnerBodyProg, List.append_assoc] using hAll
     have hInnerBlk : FirTalos.instructions sm f (some outerLbl :: some doneOuter :: lbls)
@@ -6848,7 +6543,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
                .localGet 4, .localGet 11, .ltU, .iff 0 0 [.localGet 4, .localSet 11] []] := by
         simp [set32, FirTalos.instructions, FirTalos.instruction,
           h4, h5, h8, h10, h11, h13, hBrDO, Bind.bind, Except.bind, pure, Except.pure]
-      have hp1 := instructions_append_exact hp1a hInnerBlk
+      have hp1 := instructions_append_ok hp1a hInnerBlk
       have hp2 : FirTalos.instructions sm f (some outerLbl :: some doneOuter :: lbls)
           (if writeOut then address out k 2 ++ [.localGet accLo, .i32WrapI64 .uint32, .i32Store .uint32 0]
            else [.localGet k, .localGet nOut32, .i32Const .uint32 2, .i32Sub, .i32GeU,
@@ -6859,7 +6554,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
         cases writeOut
         · simp [set32, FirTalos.instructions, FirTalos.instruction, h8, h13, h31, h35,
             Bind.bind, Except.bind, pure, Except.pure]
-        · exact instructions_append_exact (hAddr h9 h13)
+        · exact instructions_append_ok (hAddr h9 h13)
             (by simp [FirTalos.instructions, FirTalos.instruction, h31, Bind.bind, Except.bind, pure, Except.pure])
       have hp3 : FirTalos.instructions sm f (some outerLbl :: some doneOuter :: lbls)
           ([.localGet accLo, .i64Const .uint64 32, .i64ShrU,
@@ -6871,7 +6566,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
                .localGet 13, .const 1, .add, .localSet 13, .br 0] := by
         simp [advance, FirTalos.instructions, FirTalos.instruction, h13, h31, h32, hBrOL,
           Bind.bind, Except.bind, pure, Except.pure]
-      have hAll := instructions_append_exact (instructions_append_exact hp1 hp2) hp3
+      have hAll := instructions_append_ok (instructions_append_ok hp1 hp2) hp3
       simpa [mulCombaOuterBodyProg, List.append_assoc] using hAll
     have hOuterBlk : FirTalos.instructions sm f lbls
         [.block doneOuter [.loop outerLbl
@@ -6905,7 +6600,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
         simp [set32, FirTalos.instructions, FirTalos.instruction, h13, h31, h32, h35,
           Bind.bind, Except.bind, pure, Except.pure]
     unfold combaPass mulCombaPassProg
-    have hAll := instructions_append_exact hInit hOuterBlk
+    have hAll := instructions_append_ok hInit hOuterBlk
     simpa [List.append_assoc] using hAll
   have hDet : FirTalos.instructions sm f [] determineExactCount = .ok mulDetermineExactCountProg := by
     have hDry := hComba (lbls := [none, none]) (writeOut := false)
@@ -6936,7 +6631,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
           .ok [.localGet 35,
                .iff 0 0 [.localGet 7, .localSet 6] [.localGet 7, .const 1, .sub, .localSet 6]] := by
         simp [FirTalos.instructions, FirTalos.instruction, h6, h7, h35, Bind.bind, Except.bind, pure, Except.pure]
-      exact instructions_append_exact (instructions_append_exact ha hDry) hc
+      exact instructions_append_ok (instructions_append_ok ha hDry) hc
     have hOvfPre : FirTalos.instructions sm f [none] [
         .localGet lo64, .localGet topA, .i64Add, .localSet s1,
         .localGet s1, .localGet topB, .i64Add, .localSet s2,
@@ -6989,7 +6684,7 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
               .localGet 35,
               .iff 0 0 [.localGet 7, .localSet 6] [.localGet 7, .const 1, .sub, .localSet 6]])
             [.localGet 7, .const 1, .sub, .localSet 6]] := by
-      simpa only [List.cons_append, List.nil_append] using instructions_append_exact hOvfPre hOvfIf
+      simpa only [List.cons_append, List.nil_append] using instructions_append_ok hOvfPre hOvfIf
     have hDetElse : FirTalos.instructions sm f [none] [.localGet capacity, .localSet count] =
         .ok [.localGet 7, .localSet 6] := by
       simp [FirTalos.instructions, FirTalos.instruction, h6, h7, Bind.bind, Except.bind, pure, Except.pure]
@@ -7023,9 +6718,9 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
           [.localGet 7, .localSet 6]] := by
       simp only [FirTalos.instructions, FirTalos.instruction, hDetThen, hDetElse,
         Bind.bind, Except.bind, pure, Except.pure]
-    exact instructions_append_exact (instructions_append_exact (instructions_append_exact
-      (instructions_append_exact (instructions_append_exact hp1 (hLoad h0 h13 h16)) hp3)
-      (hLoad h1 h13 h17)) h128) (instructions_append_exact hDetPre hDetIf)
+    exact instructions_append_ok (instructions_append_ok (instructions_append_ok
+      (instructions_append_ok (instructions_append_ok hp1 (hLoad h0 h13 h16)) hp3)
+      (hLoad h1 h13 h17)) h128) (instructions_append_ok hDetPre hDetIf)
   have hBodyInstrs : FirTalos.instructions sm f [] f.body =
       .ok (mulGenericBodyProg validateIdx countIdx makeNatIdx bigAllocIdx) := by
     have hPre : FirTalos.instructions sm f [] [
@@ -7066,10 +6761,10 @@ theorem mulGeneric_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Function}
     have hWrite := hComba (lbls := []) (writeOut := true)
       colLoop doneCol innerLoop doneInner (by decide) (by decide)
     have hAll :=
-      instructions_append_exact (instructions_append_exact (instructions_append_exact
-      (instructions_append_exact (instructions_append_exact (instructions_append_exact
-      (instructions_append_exact (instructions_append_exact (instructions_append_exact
-      (instructions_append_exact hPre (hCopy copyLoopA doneCopyA h0 h1 (by decide)))
+      instructions_append_ok (instructions_append_ok (instructions_append_ok
+      (instructions_append_ok (instructions_append_ok (instructions_append_ok
+      (instructions_append_ok (instructions_append_ok (instructions_append_ok
+      (instructions_append_ok hPre (hCopy copyLoopA doneCopyA h0 h1 (by decide)))
       (hCopy copyLoopB doneCopyB h1 h0 (by decide))) hCnts) hOneByOne) hCap) hDet) hAllocI) hSetNOut) hWrite) hRetOut
     simpa [f, ResidentNatArithmetic.mulGenericFunction, ResidentNatMultiplication.function,
       mulGenericBodyProg, List.append_assoc] using hAll
@@ -10508,7 +10203,7 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
       simp [ResidentBigNumeric.immediateNaturalPayload, FirTalos.instructions, FirTalos.instruction,
         h0, h1, h12, h13, h20, Bind.bind, Except.bind, pure, Except.pure]
     unfold immediateMulBody mulFnImmediateProg
-    have hAll := instructions_append_exact hp1 hMakeRes
+    have hAll := instructions_append_ok hp1 hMakeRes
     simpa [List.append_assoc] using hAll
   have hSmallI : FirTalos.instructions sm f [none, none, none] smallMulBody =
       .ok (mulFnSmallProg lowIdx makeNatIdx) := by
@@ -10528,7 +10223,7 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
           .ok [.iff 0 0 (mulFnMakeResultProg makeNatIdx) []] := by
         simp only [FirTalos.instructions, FirTalos.instruction, hMakeRes, hNil,
           Bind.bind, Except.bind, pure, Except.pure]
-      exact instructions_append_exact hp hIf
+      exact instructions_append_ok hp hIf
     have hLoopRest : FirTalos.instructions sm f [some mulSmallLoop, none, none, none] [
         .localGet wordLocal, .i32Const .uint32 1, .i32And,
         .ifElse [
@@ -10554,7 +10249,7 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
           .br 0] := by
       simp [FirTalos.instructions, FirTalos.instruction, h8, h9, h10, h11, h12, h13, h14, hBr,
         Bind.bind, Except.bind, pure, Except.pure]
-    have hLoopBody := instructions_append_exact hIfDone hLoopRest
+    have hLoopBody := instructions_append_ok hIfDone hLoopRest
     have hLoop : FirTalos.instructions sm f [none, none, none] [.loop mulSmallLoop _] =
         .ok [.loop 0 0 _] := instructions_loop_singleton hLoopBody
     have hPre : FirTalos.instructions sm f [none, none, none] [
@@ -10567,7 +10262,7 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
       simp [FirTalos.instructions, FirTalos.instruction, h0, h1, h8, h9, h10, h12, h13, hLow,
         Bind.bind, Except.bind, pure, Except.pure]
     unfold smallMulBody mulFnSmallProg
-    simpa [List.append_assoc] using instructions_append_exact hPre hLoop
+    simpa [List.append_assoc] using instructions_append_ok hPre hLoop
   have hChkI : FirTalos.instructions sm f [none] checkedMulBody =
       .ok (mulFnCheckedProg valIdx cntIdx lowIdx highIdx makeNatIdx mulGenIdx) := by
     have hCallGen : ∀ {lbls}, FirTalos.instructions sm f lbls callGenericMul =
@@ -10588,7 +10283,7 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
         .ok [.iff 0 0 (mulFnSmallProg lowIdx makeNatIdx) [.localGet 0, .localGet 1, .call mulGenIdx, .ret]] := by
       simp only [FirTalos.instructions, FirTalos.instruction, hSmallI, hCallGen,
         Bind.bind, Except.bind, pure, Except.pure]
-    have hInner := instructions_append_exact hInnerPre hInnerIf
+    have hInner := instructions_append_ok hInnerPre hInnerIf
     have hOuterPre : FirTalos.instructions sm f [none]
         (validateInputs ++ naturalCount leftParam leftCountLocal ++ naturalCount rightParam rightCountLocal ++
          [.localGet leftCountLocal, .i32Const .uint32 1, .i32Eq,
@@ -10610,7 +10305,7 @@ private theorem mulFunction_adapted_body {sm : Fir.Wasm.Module} {fn : Wasm.Funct
       simp only [FirTalos.instructions, FirTalos.instruction, hInner, hCallGen,
         Bind.bind, Except.bind, pure, Except.pure]
     unfold checkedMulBody mulFnCheckedProg
-    simpa [List.append_assoc] using instructions_append_exact hOuterPre hOuterIf
+    simpa [List.append_assoc] using instructions_append_ok hOuterPre hOuterIf
   have hBodyInstrs : FirTalos.instructions sm f [] f.body =
       .ok (ResidentPrimitives.immediateNaturalPairDispatch 0 1
         (mulFnImmediateProg makeNatIdx)
