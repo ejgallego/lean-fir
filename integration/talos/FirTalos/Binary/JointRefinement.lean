@@ -43,8 +43,8 @@ theorem Served.strict {covers : Spec.Module → Name → Prop} (served : Served 
   exact same
 
 /-- Every source outcome that belongs to a hosted run of the table can be compared with the binary. -/
-theorem transferable_of_table {E : HelperEntry prims host} {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    {src : Spec.ExternalOracle .bits32} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+theorem transferable_of_table {calls : CallGuard} {E : HelperEntry prims host} {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    [FirTalos.ClosureShapes.Serves mod.program (.lists calls)] {src : Spec.ExternalOracle .bits32} (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry) (request : entry ∈ entries) (priv : PrivateScalarImports mod)
     (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
     (admissible : Spec.ExternalOracle.Admissible mod src) (agrees : Interprets mod prims src)
@@ -52,7 +52,7 @@ theorem transferable_of_table {E : HelperEntry prims host} {mod : Spec.Module} {
     (legal : LegalInput mod entry (instanceSlots h.artifact) src
       (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial)
-    {b : RawTargetBehavior} (runs : instanceRunsIn (.lists CallGuard.strict) hostedServices
+    {b : RawTargetBehavior} (runs : instanceRunsIn (.lists calls) hostedServices
       (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) h.artifact h.exportSymbol initial b)
     {u : SourceBehavior} (behavior : SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry input u) :
     Transferable input.rt.world b u := by

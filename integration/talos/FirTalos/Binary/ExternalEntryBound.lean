@@ -12,7 +12,7 @@ open FirTalos.Binary.Endless
 
 variable {m : Wasm.Module} {env : Wasm.HostEnv FirTalos.Concrete.Host}
   {cache : CacheProjection} {tgt : TargetOracle}
-  {initial : StructuredWasmState FirTalos.Concrete.Host}
+  {initial : StructuredWasmState FirTalos.Concrete.Host} {calls : CallGuard}
 
 private theorem bounded_before_at {i : Nat} {s : StructuredWasmState FirTalos.Concrete.Host}
     {externals : ConcreteExternalImpl}
@@ -84,7 +84,7 @@ theorem cursor_bound_external
       Fir.Wasm.AbiKind → Prop}
     {extra : Nat} {externals : ConcreteExternalImpl}
     (stepFn : ∀ (st : SimStateRel mod entry art tables hosts hostedServices oracle tgt
-        caches closureCands CustomFrame True input init am0 initial (.lists CallGuard.strict)),
+        caches closureCands CustomFrame True input init am0 initial (.lists calls)),
       Nonempty (Sum (GeneralStepOutcome st) (UnslottedTopReturnOutcome st)))
     (grow : GrowingAt art.adapted.wasmModule hosts.env externals)
     (externalState : ∀ {i s},
@@ -100,7 +100,7 @@ theorem cursor_bound_external
           .inl (.definedFail tr world why))
     (k : Nat)
     (st : SimStateRel mod entry art tables hosts hostedServices oracle tgt
-      caches closureCands CustomFrame True input init am0 initial (.lists CallGuard.strict)) :
+      caches closureCands CustomFrame True input init am0 initial (.lists calls)) :
     Bounded (GenericTargetMachine.atTime
       (returnMachine (readInstance art init) (hostedServices.trap tgt)
         art.adapted.wasmModule hosts.env) initial k) := by

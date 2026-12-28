@@ -55,7 +55,7 @@ def RoutedEntryGrowth
   ∀ {m n : Fir.Wasm.Module} {r : Fir.Wasm.Emit.TailCall.Result} {mid : AdaptedModule},
     (order : Reordered art m n r) →
     (adapted : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid) →
-    resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts →
+    ∀ {calls : CallGuard}, resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts →
     GrowingAt mid.wasmModule hosts.env (hostedServices.externals tgt)
 
 set_option maxHeartbeats 1200000 in

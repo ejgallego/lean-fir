@@ -148,15 +148,15 @@ theorem growing_of_importedCallsGrow {m : Wasm.Module} {env : Wasm.HostEnv Host}
             | _ => rw [executed] at step; cases step
           · cases step
 
-theorem importedCallsGrow_of_resolved_runtime
+theorem importedCallsGrow_of_resolved_runtime {calls : CallGuard}
     {source : Fir.Wasm.Module} {mid : FirTalos.AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (adapted : FirTalos.adapt source Fir.Wasm.Symbol.spelling = .ok mid)
     (resolved : FirTalos.Concrete.resolveHostsIn
-      (.lists FirTalos.Concrete.CallGuard.strict) source = .ok hosts)
+      (.lists calls) source = .ok hosts)
     (runtimeOnly : FirTalos.Linking.RuntimeOnly source)
     (runtimeGrows : ∀ {operation function},
-      FirTalos.Concrete.hostFnIn? (.lists FirTalos.Concrete.CallGuard.strict) operation =
+      FirTalos.Concrete.hostFnIn? (.lists calls) operation =
         some function → HostCursorGrow function) :
     ImportedCallsGrow mid.wasmModule hosts.env := by
   intro id imp before after locals nextLocals imported executed
@@ -380,10 +380,10 @@ private theorem reusingRuntimeHostCursorGrow
     exact deleteReuse_cursor returned
   case getTag => exact getTagFn_cursor_mono
 
-/-- Cursor growth for every executable runtime import selected by the strict
-list-host resolver. Unsupported runtime identities have no selected host. -/
-theorem runtimeHostCursorGrow {operation : RuntimeOp} {function : Wasm.HostFn Host}
-    (selected : hostFnIn? (.lists CallGuard.strict) operation = some function) :
+/-- Cursor growth for every executable runtime import selected by a
+list-host resolver, with any guard. Unsupported runtime identities have no selected host. -/
+theorem runtimeHostCursorGrow {calls : CallGuard} {operation : RuntimeOp} {function : Wasm.HostFn Host}
+    (selected : hostFnIn? (.lists calls) operation = some function) :
     HostCursorGrow function := by
   cases picked : reusingFn? operation with
   | none => simp [hostFnIn?, picked] at selected
@@ -394,11 +394,11 @@ theorem runtimeHostCursorGrow {operation : RuntimeOp} {function : Wasm.HostFn Ho
 
 /-- The resolver and the runtime-only import restriction suffice on every
 successful machine step, independently of the program's execution history. -/
-theorem growing_of_runtime
+theorem growing_of_runtime {calls : CallGuard}
     {source : Fir.Wasm.Module} {mid : FirTalos.AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (adapted : FirTalos.adapt source Fir.Wasm.Symbol.spelling = .ok mid)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) source = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) source = .ok hosts)
     (runtimeOnly : RuntimeOnly source) :
     Growing mid.wasmModule hosts.env :=
   growing_of_importedCallsGrow

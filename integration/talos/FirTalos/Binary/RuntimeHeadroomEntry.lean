@@ -72,8 +72,8 @@ theorem entry_bounded {postFn : Wasm.Function}
       decls quiet n
     rw [failure] at stop
     exact stop
-  · intro m n r mid order adapted resolution
-    have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+  · intro m n r mid order adapted calls resolution
+    have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
       rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
     have runtimeN : RuntimeOnly n := by
       obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim

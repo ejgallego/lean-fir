@@ -679,8 +679,8 @@ theorem external_headroom_via {Ext : Name → Prop} {mod : Spec.Module}
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   have importsH : SupportedExternalKeys Ext h.artifact.symbolic := same.symm ▸ imports
   have route : RoutedEntryGrowth h hosts tgt := by
-    intro m n r mid order adapted resolution
-    have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+    intro m n r mid order adapted calls resolution
+    have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
       rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
     have importsN : SupportedExternalKeys Ext n := by
       obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim

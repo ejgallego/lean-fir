@@ -147,12 +147,12 @@ private theorem importedCall_cursorGrowAt
 /-- Resolve mixed runtime and scalar-external imports into the fixed external
 implementation's one-step cursor premise. Runtime hosts use the established
 unconditional runtime lemma; external hosts are constrained by `externals`. -/
-theorem importedCallsGrowAt_of_resolved_externalImports
+theorem importedCallsGrowAt_of_resolved_externalImports {calls : CallGuard}
     {source : Fir.Wasm.Module} {mid : FirTalos.AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts} {Ext : Name → Prop}
     {externals : ConcreteExternalImpl}
     (adapted : FirTalos.adapt source Fir.Wasm.Symbol.spelling = .ok mid)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) source = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) source = .ok hosts)
     (imports : SupportedExternalKeys Ext source)
     (externalGrows : ExternalCallCursorGrow Ext externals) :
     ImportedCallsGrowAt mid.wasmModule hosts.env externals := by

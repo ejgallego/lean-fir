@@ -34,7 +34,8 @@ set_option maxHeartbeats 1200000 in
 /-- One start of a routed binary does not exhaust memory if a small run of the source is related to it. The
 run belongs to `src`. `excludes` compares the binary with a bounded hosted run. The legal input can
 belong to another source host, because a bounded run uses a cached value only through the heap. -/
-theorem start_excludes_of_bounded {Ext : Name → Prop} {inputSrc : Spec.ExternalOracle .bits32}
+theorem start_excludes_of_bounded {calls : CallGuard} [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
+    {Ext : Name → Prop} {inputSrc : Spec.ExternalOracle .bits32}
     (publicTarget : TargetOracle)
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
@@ -60,7 +61,7 @@ theorem start_excludes_of_bounded {Ext : Name → Prop} {inputSrc : Spec.Externa
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) src
         (Spec.start mod entry input.args input.rt) n ≠ .inl (.definedFail tr world why))
     (excludes : ∀ {hosts rows decoded blocks f out},
-      resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      resolveHostsIn (.lists calls) h.artifact.symbolic = .ok hosts →
       Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded →
       RelatedStart (BinaryBlocks artifact.artifact blocks) artifact input init →
       let hostInput := binaryHostedInit artifact.artifact rows blocks init
@@ -84,15 +85,15 @@ theorem start_excludes_of_bounded {Ext : Name → Prop} {inputSrc : Spec.Externa
     typedExportLookup artifact.compiled
   obtain ⟨rows, decoded, d⟩ := compileBinaryArtifact_decodes compiled
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
-  obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
+  obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists calls) resolve
   have importsH : SupportedExternalKeys Ext h.artifact.symbolic := by
     unfold SupportedExternalKeys
     intro imp mem
     rw [parts.imports] at mem
     exact imports imp mem
   have route : RoutedEntryGrowth h hosts tgt := by
-    intro m n r mid order adapted resolution
-    have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+    intro m n r mid order adapted calls resolution
+    have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
       rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
     have importsN : SupportedExternalKeys Ext n := by
       obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim
@@ -166,7 +167,7 @@ theorem routed_start_excludes {Ext : Name → Prop} {inputSrc : Spec.ExternalOra
         (binarySlots artifact.artifact))
     {tr : Array Observed} {w : Nat} {ev : ExhaustionWitness} :
     ¬ binaryModel.Behaves publicTarget artifact.artifact artifact.exportSymbol init (.exhausted tr w ev) := by
-  refine start_excludes_of_bounded publicTarget artifact h accepted request parts imports admissible oracleRel frugal
+  refine start_excludes_of_bounded (calls := .strict) publicTarget artifact h accepted request parts imports admissible oracleRel frugal
     grows valid start bound smallSrc noFail ?_
   intro hosts rows decoded blocks f out resolved d ⟨_, _, state, _⟩ hostInput initial ready localFn _ row count outer run
   obtain ⟨compiled, _⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp

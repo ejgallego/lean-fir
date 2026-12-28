@@ -261,7 +261,7 @@ private theorem replay_exhausted {raw : RawTargetBehavior} {source : SourceBehav
 
 /-- **Refinement of the source from the hosted run and one transfer.** `transfer` compares a run of the decoded binary
 with the safe hosted run from the same start. How the linker made the binary matters only there. -/
-theorem binaryArtifactRefines_of_transfer
+theorem binaryArtifactRefines_of_transfer {calls : CallGuard}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (arity : ∀ {input : SourceInput}, LegalInput mod entry (binarySlots artifact.artifact) src
       (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
@@ -274,7 +274,7 @@ theorem binaryArtifactRefines_of_transfer
       legal artifact.abi input → starts input init → ∀ blocks,
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       init.args.size = sym.symbolicFunction.params.size → ∀ raw out,
-      instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
+      instanceRunsIn (.lists calls) hostedServices tgt hosted sym
         (binaryHostedInit art rows blocks init) raw →
       raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
       binaryRuns tgt art artifact.exportSymbol init out →
@@ -284,10 +284,10 @@ theorem binaryArtifactRefines_of_transfer
       legal artifact.abi input → starts input init → ∀ blocks,
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
-      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
+      ∀ b, instanceRunsIn (.lists calls) hostedServices tgt hosted sym initial b →
         ∃ u, source input u ∧ Transferable input.rt.world b u ∧
           Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
-            (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
+            (instanceCutIn (.lists calls) hostedServices tgt hosted sym initial)
             (keepHost initial b) u) →
     ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
       (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
@@ -307,7 +307,7 @@ theorem binaryArtifactRefines_of_transfer
   let initial := binaryHostedInit art rs blocks init
   have blockStart : RelatedStart (BinaryBlocks art blocks) artifact input init :=
     ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩
-  obtain ⟨raw, run⟩ := (hostedModelIn (.lists CallGuard.strict) hostedServices).total
+  obtain ⟨raw, run⟩ := (hostedModelIn (.lists calls) hostedServices).total
     tgt hosted sym initial
   obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
     ⟨world, am, state, args⟩ blocks blockStart raw run

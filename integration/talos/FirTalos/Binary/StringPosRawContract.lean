@@ -5238,8 +5238,8 @@ theorem binaryMeetsContract_stringPosRawRead
     obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
     have importsH : SupportedExternalKeys posRawReadExt h.artifact.symbolic := same.symm ▸ hSupp
     have route : RoutedEntryGrowth h hosts tgt := by
-      intro m n r mid order adapted resolution
-      have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+      intro m n r mid order adapted calls resolution
+      have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
         rwa [order.output, FirTalos.TailCallRefinement.resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
       have importsN : SupportedExternalKeys posRawReadExt n := by
         obtain ⟨_, _, moduleEq⟩ := FirTalos.TailCallRefinement.eliminateDirectSelfCalls_module_eq order.elim

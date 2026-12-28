@@ -46,6 +46,7 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {decl : Spec.Decl} {body : Spec.Code} {ty : ImpureType}
   {hosts : FirTalos.Concrete.ResolvedHosts} {input : SourceInput}
   {init : TargetInit} {src inputSrc : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
+  {calls : CallGuard} [FirTalos.ClosureShapes.Serves mod.program (.lists calls)]
 
 /-- A legal input on a related start restores the instance without a
 recorded failure, whatever caches the caller supplies. -/
@@ -75,7 +76,7 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -103,9 +104,9 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
     regular_row art order adapted accepted.wide uncached found code
   obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
-    routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
+    routed_artN_facts (reuse := .lists calls) art order layout adapted init
       (hostedServices.externals tgt)
-  have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+  have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   obtain ⟨world, am, rel, args⟩ := start
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted.wide legal.caches rel.caches
@@ -147,21 +148,21 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
         (ClosureTables.ofModule before.symbolic) hosts hostedServices src tgt
         (cachedDeclarationNames mod.program) none frame True input init am
         (entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init)
-        (.lists CallGuard.strict)) := by
+        (.lists calls)) := by
       by_cases hVoid : ty = .void
       · subst ty
-        exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
+        exact mkInitialSimState_of_void_row (reuse := .lists calls)
           (art := before) (hosts := hosts) (services := hostedServices)
           (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
           accepted.wide found regular code repr mem lowered translated rfl
           legal.trace legal.args legal.owned world relN args cache imageN
-      · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
+      · exact mkInitialSimState_of_row (reuse := .lists calls)
           (art := before) (hosts := hosts) (services := hostedServices)
           (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
           accepted.wide found regular code repr hVoid mem lowered translated rfl
           legal.trace legal.args legal.owned world relN args cache imageN
     obtain ⟨st⟩ := initialSimState
-    let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
+    let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
       art order order.lowered order.valid layout adapted accepted.wide (.inl accepted.1) admissible resolvedN
       legal.args legal.owned oracleRelN (fun _ => frugalN)
@@ -208,7 +209,7 @@ theorem entry_bounded_with_externals_of_constants {postFn : Wasm.Function}
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -238,7 +239,7 @@ private theorem bounded_after_tail {postFn f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (order : Reordered art m n r)
     (adapted : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts)
+    (resolvedN : resolveHostsIn (.lists calls) n = .ok hosts)
     (selected : mid.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
@@ -287,7 +288,7 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -313,13 +314,13 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
     regular_row art order adapted accepted.wide uncached found code
   obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
-    routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
+    routed_artN_facts (reuse := .lists calls) art order layout adapted init
       (hostedServices.externals tgt)
   obtain ⟨world, am, rel, args⟩ := start
   obtain ⟨rows, image⟩ := compiledCacheStart art accepted.wide legal.caches rel.caches
     (hostedServices.externals tgt)
   let initial := entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init
-  have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+  have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   have rowsN := routed_artN_cacheRows art order layout adapted rows
   have cache := rowsN.withSlotPolicy
@@ -349,12 +350,12 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
     exact (marker_empty_in adapted resolvedN initialFailure i atTime).2.trans initialExternals
   have grow : GrowingAt mid.wasmModule hosts.env (hostedServices.externals tgt) :=
     growth (m := m) (n := n) (r := r) (mid := mid) order adapted resolved
-  obtain ⟨st⟩ := mkInitialSimState_of_unslotted_lazy (reuse := .lists CallGuard.strict)
+  obtain ⟨st⟩ := mkInitialSimState_of_unslotted_lazy (reuse := .lists calls)
     (art := before) (hosts := hosts) (services := hostedServices)
     (oracle := src) (tgt := tgt) (budgetGuard := True)
     accepted.wide found lazy nullary code repr miss mem lowered translated rfl
     legal.trace legal.args legal.owned world relN args cache imageN
-  let stepFn := unslotted_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
+  let stepFn := unslotted_step (reuse := .lists calls) (budgetGuard := True)
     (init := init) (am0 := am) (entryFn := f) art order order.lowered order.valid layout adapted
     accepted.wide (.inl accepted.1) admissible resolvedN legal.args legal.owned lazy miss oracleRelN (fun _ => frugalN)
   have beforeBound : ∀ i, Bounded (GenericTargetMachine.atTime
@@ -385,7 +386,7 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -409,14 +410,14 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
     order.lowered order.routed
   let before : HostedArtifact := ⟨n, mid, adapted⟩
   have kept := slotted_implies_nonvoid art accepted.wide found repr slotted
-  obtain ⟨reached⟩ := protocol_coldMiss_reached (reuse := .lists CallGuard.strict)
+  obtain ⟨reached⟩ := protocol_coldMiss_reached (reuse := .lists calls)
     (services := hostedServices) (srcOracle := src) (tgt := tgt)
     art accepted.wide found nullary repr lazy code kept order.lowered order.valid layout legal start miss
   obtain ⟨s, routedEntry, ⟨routedEval⟩⟩ :=
     routed_entry_and_eval_of_reached art order request slotted code order.lowered order.valid
       layout adapted reached
   obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
-    routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
+    routed_artN_facts (reuse := .lists calls) art order layout adapted init
       (hostedServices.externals tgt)
   have world := start.1
   let am := start.2.choose
@@ -426,7 +427,7 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
     (hostedServices.externals tgt)
   let f := s.entry mid.wasmModule.imports.length
   let initial := entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init
-  have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+  have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   have rowsN := routed_artN_cacheRows art order layout adapted rows
   have cache := rowsN.withSlotPolicy
@@ -456,11 +457,11 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
     exact (marker_empty_in adapted resolvedN initialFailure i atTime).2.trans initialExternals
   have grow : GrowingAt mid.wasmModule hosts.env (hostedServices.externals tgt) :=
     growth (m := m) (n := n) (r := r) (mid := mid) order adapted resolved
-  let st := entry_simStateRel_of_closedLazy_miss (reuse := .lists CallGuard.strict) (hosts := hosts)
+  let st := entry_simStateRel_of_closedLazy_miss (reuse := .lists calls) (hosts := hosts)
     (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := True)
     accepted.wide admissible found nullary repr lazy code routedEntry routedEval
     legal.trace legal.args legal.owned world relN cache imageN miss
-  let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
+  let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := True)
     (init := init) (am0 := am) (entryFn := f)
     art order order.lowered order.valid layout adapted accepted.wide (.inl accepted.1) admissible resolvedN
     legal.args legal.owned oracleRelN (fun _ => frugalN)
@@ -491,7 +492,7 @@ theorem entry_bounded_slotted_hit {postFn : Wasm.Function}
     (legal : LegalInput mod entry slots inputSrc HeapRel HostedAbiMatches abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -506,11 +507,11 @@ theorem entry_bounded_slotted_hit {postFn : Wasm.Function}
   obtain ⟨pre, layout⟩ := layout_of_checked m Fir.Wasm.Symbol.spelling order.valid
   obtain ⟨mid, adapted⟩ := adapt_routed_of_compiled art (accepted_start accepted).1 m n
     order.lowered order.routed
-  have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+  have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   obtain ⟨slot, kind, f, atSlot, lookup, reads⟩ := warm_row art request order.lowered layout slotted
   obtain ⟨_, _, _, _, _, _, _, _, dispatch⟩ :=
-    routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
+    routed_artN_facts (reuse := .lists calls) art order layout adapted init
       (hostedServices.externals tgt)
   obtain ⟨_, am, rel, _⟩ := start
   obtain ⟨_, image⟩ := compiledCacheStart art accepted.wide legal.caches rel.caches
@@ -571,7 +572,7 @@ theorem entry_bounded_all {postFn : Wasm.Function}
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -631,7 +632,7 @@ theorem entry_bounded_runtime {postFn : Wasm.Function}
       (MemRel true (ClosureTables.ofModule art.artifact.symbolic)) HostedAbiMatches art.abi input)
     (start : RelatedStart (MemRel true (ClosureTables.ofModule art.artifact.symbolic))
       art input init)
-    (resolved : resolveHostsIn (.lists CallGuard.strict) art.artifact.symbolic = .ok hosts)
+    (resolved : resolveHostsIn (.lists calls) art.artifact.symbolic = .ok hosts)
     (row : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some postFn)
     (arity : init.args.size = postFn.numParams)
     (bound : ∃ base : Nat, base + floorBytes < wordModulus ∧
@@ -655,8 +656,8 @@ theorem entry_bounded_runtime {postFn : Wasm.Function}
       decls quiet n
     rw [failure] at stop
     exact stop
-  · intro m n r mid order adapted resolution
-    have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
+  · intro m n r mid order adapted calls resolution
+    have resolvedN : resolveHostsIn (.lists calls) n = .ok hosts := by
       rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolution
     have runtimeN : RuntimeOnly n := by
       obtain ⟨_, _, moduleEq⟩ := eliminateDirectSelfCalls_module_eq order.elim

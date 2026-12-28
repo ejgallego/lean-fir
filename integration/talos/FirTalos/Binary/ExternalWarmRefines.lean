@@ -32,7 +32,7 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
 
 /-- **The refinement clause from one transfer.** `parts` supplies the mixed link and the legal start of the hosted
 instance. `transfer` compares the run of the binary with the safe hosted run from that start. -/
-theorem binaryArtifactRefines_mixed_of_transfer
+theorem binaryArtifactRefines_mixed_of_transfer {calls : CallGuard}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -46,7 +46,7 @@ theorem binaryArtifactRefines_mixed_of_transfer
       legal artifact.abi input → starts input init → ∀ blocks,
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       init.args.size = h.exportSymbol.symbolicFunction.params.size → ∀ raw out,
-      instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol
+      instanceRunsIn (.lists calls) hostedServices tgt h.artifact h.exportSymbol
         (binaryHostedInit art rows blocks init) raw →
       raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
       binaryRuns tgt art artifact.exportSymbol init out →
@@ -55,9 +55,9 @@ theorem binaryArtifactRefines_mixed_of_transfer
     (∀ input initial, legal artifact.abi input → LegalInput mod entry (instanceSlots h.artifact) src
         (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input →
       RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial →
-      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial b →
+      ∀ b, instanceRunsIn (.lists calls) hostedServices tgt h.artifact h.exportSymbol initial b →
       ∀ u, source input u → Transferable input.rt.world b u) →
-    let T := hostedModelIn (.lists CallGuard.strict) hostedServices
+    let T := hostedModelIn (.lists calls) hostedServices
     ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
       (T.ValidCut tgt h.artifact h.exportSymbol)
       (LegalInput mod entry (T.slots h.artifact) src (T.HeapRel h.artifact) T.AbiMatches)
@@ -81,7 +81,7 @@ theorem binaryArtifactRefines_mixed_of_transfer
         (keepHost initial b) ⟨b, run, rfl⟩
       have refined : Behavior.Refines Eq (ResultRel mod src
           (MemRel true (ClosureTables.ofModule art.source)))
-          (instanceCutIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial)
+          (instanceCutIn (.lists calls) hostedServices tgt h.artifact h.exportSymbol initial)
           (keepHost initial b) u := by
         rw [← parts.tables]
         exact result
