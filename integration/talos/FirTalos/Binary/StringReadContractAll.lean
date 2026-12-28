@@ -527,7 +527,7 @@ private theorem hostedMeetsContract_regular_or_ground_live_typed {Ext : Name →
   have hRel := canonicalLive_oracleRel (typedNonLeaf_oracleRel
     (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports covered typedNonLeaf agrees)
   rcases kind with regular | ground
-  · exact compiled_meetsContract_of_protocol art src _ accepted.wide (.inl accepted.1) admissible hRel (.inl regular)
+  · exact compiled_meetsContract_of_protocol art src _ accepted.wide (closuresReady_of_compile art) admissible hRel (.inl regular)
   · have unslotted : entry ∉ instanceSlots art.artifact := by
       unfold instanceSlots
       rw [cacheDeclarationNames art.artifact, empty]
@@ -540,7 +540,7 @@ private theorem hostedMeetsContract_regular_or_ground_live_typed {Ext : Name →
         have reg := regular_of_nonempty_params accepted.wide found emptyParams
         rw [ground] at reg
         cases reg
-    exact compiled_meetsContract_of_simpleGround art src _ accepted.wide (.inl accepted.1) admissible hRel
+    exact compiled_meetsContract_of_simpleGround art src _ accepted.wide (closuresReady_of_compile art) admissible hRel
       (.inr unslotted) found nullary ground code repr
 
 set_option maxHeartbeats 1200000 in

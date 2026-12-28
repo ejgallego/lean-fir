@@ -368,7 +368,7 @@ theorem jointContract_all (E : HelperEntry prims host) (K : ClosureEntry host)
     | some cells => exact ⟨cells, fit, all init⟩
   have checked := (accepted_start accepted).1
   have hosted : MeetsContract (hostedModelIn (.lists (fitGuard mod)) hostedServices) h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted.wide (.inl accepted.1) request admissible oracle
+    compiled_meetsContract_hosted h src tgt accepted.wide (closuresReady_of_compile h) request admissible oracle
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted h
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   obtain ⟨hosts', guarded⟩ := resolveHosts_reuse (reuse := .lists (fitGuard mod)) resolve

@@ -5191,7 +5191,7 @@ theorem binaryMeetsContract_stringPosRawRead
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt := by
     rcases kind with regular | ground
-    · exact compiled_meetsContract_of_protocol h src tgt accepted.wide (.inl accepted.1) admissible hOracleRel
+    · exact compiled_meetsContract_of_protocol h src tgt accepted.wide (closuresReady_of_compile h) admissible hOracleRel
         (.inl regular)
     · have unslotted : entry ∉ instanceSlots h.artifact := by
         unfold instanceSlots
@@ -5204,7 +5204,7 @@ theorem binaryMeetsContract_stringPosRawRead
         | false =>
           have reg := regular_of_nonempty_params accepted.wide found emptyParams
           rw [ground] at reg; cases reg
-      exact compiled_meetsContract_of_simpleGround h src tgt accepted.wide (.inl accepted.1) admissible
+      exact compiled_meetsContract_of_simpleGround h src tgt accepted.wide (closuresReady_of_compile h) admissible
         hOracleRel (.inr unslotted) found nullary ground code repr
   have hSupp : SupportedExternalKeys posRawReadExt artifact.artifact.source := by
     intro i mem

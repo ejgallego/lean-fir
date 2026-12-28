@@ -81,7 +81,7 @@ theorem binaryMeetsContract_simpleGround_core
               have regular := regular_of_nonempty_params accepted.wide found emptyParams
               rw [ground] at regular
               cases regular
-          compiled_meetsContract_of_simpleGround h oracle tgt accepted.wide (.inl accepted.1) admissible
+          compiled_meetsContract_of_simpleGround h oracle tgt accepted.wide (closuresReady_of_compile h) admissible
             (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
             (.inr unslotted) found nullary ground code repr)).1
   refine ⟨refinement,

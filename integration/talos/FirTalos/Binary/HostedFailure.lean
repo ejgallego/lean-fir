@@ -274,7 +274,7 @@ theorem hosted_fails
     obtain ⟨st⟩ := first
     let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := guard)
       (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-      art order order.lowered order.valid layout adapted accepted.wide (.inl accepted.1) run.admissible resolvedN
+      art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) run.admissible resolvedN
       legal.args legal.owned run.related run.frugal
     refine failure_reaches_target (art := before) (hosts := hosts) ?_ failed st
     intro state
@@ -321,7 +321,7 @@ theorem hosted_fails
         legal.trace legal.args legal.owned world relN cache imageN looked
       let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := guard)
         (init := init) (am0 := am) (entryFn := s.entry mid.wasmModule.imports.length)
-        art order order.lowered order.valid layout adapted accepted.wide (.inl accepted.1) run.admissible resolvedN
+        art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) run.admissible resolvedN
         legal.args legal.owned run.related run.frugal
       refine failure_reaches_target (art := before) (hosts := hosts) ?_ failed st
       intro state
@@ -352,7 +352,7 @@ theorem hosted_fails
     exact failure_reaches_target (art := before) (hosts := hosts)
       (unslotted_step (reuse := .lists calls) (budgetGuard := guard)
         (init := init) (am0 := am) (entryFn := f) art order order.lowered order.valid layout adapted
-        accepted.wide (.inl accepted.1) run.admissible resolvedN legal.args legal.owned lazy miss run.related run.frugal)
+        accepted.wide (closuresReady_of_compile art) run.admissible resolvedN legal.args legal.owned lazy miss run.related run.frugal)
       failed st
 
 /-! ## 3. The request behind a failure -/

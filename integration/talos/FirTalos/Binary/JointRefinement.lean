@@ -85,7 +85,7 @@ theorem jointRefines_of {E : HelperEntry prims host}
     E.served.oracleRel covers prog agrees
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src (typedTarget mod tables (host mod)) :=
-    compiled_meetsContract_hosted h src _ accepted.wide (.inl accepted.1) request admissible related
+    compiled_meetsContract_hosted h src _ accepted.wide (closuresReady_of_compile h) request admissible related
   refine binaryArtifactRefines_constants_transferable (tgt := typedTarget mod tables (host mod)) artifact h
     accepted parts layout linked
     (fun hosts resolved rows decoded dec _ init _ _ => (operations hosts resolved rows decoded dec init).1)

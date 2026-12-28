@@ -27,20 +27,8 @@ theorem hosted_wide_correct {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Modu
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (related : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
-    MeetsContract (hostedModelIn reuse hostedServices) art src tgt := by
-  have known := closuresResolve_of_compile art.compiled
-  obtain ⟨_, _, _, order⟩ := reordered_of_compile art
-  obtain ⟨_, _, _, _, noApply, _⟩ := lowerWithClosureTargetFilter_ok_iff.mp order.lowered
-  refine compiled_meetsContract_hosted art src tgt accepted (.inr ⟨noApply, fun m lowered => ?_⟩) request admissible
-    related
-  obtain ⟨n, r, order⟩ := reordered_of_compile_eq art lowered
-  have routed := (route_image order.valid order.routed).1.data
-  have tails := (eliminateDirectSelfCalls_module_eq order.elim).2.2
-  have dispatch : r.module.closureDispatch = m.closureDispatch := by rw [tails, routed]
-  have descriptors : r.module.closureDescriptors = m.closureDescriptors := by rw [tails, routed]
-  have ops : r.module.runtimeOperations = m.runtimeOperations := by rw [tails, routed]
-  rw [order.output] at known
-  exact known.of_tables dispatch.symm descriptors.symm ops.symm
+    MeetsContract (hostedModelIn reuse hostedServices) art src tgt :=
+  compiled_meetsContract_hosted art src tgt accepted (closuresReady_of_compile art) request admissible related
 
 /-- **Why the hosted backend checks `ClosuresResolve`.** The position of a function in the closure table is a
 natural number, and neither the lowering nor the routing bounds it. If a partial application uses

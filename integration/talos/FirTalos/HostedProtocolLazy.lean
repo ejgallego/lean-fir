@@ -91,6 +91,23 @@ theorem reordered_of_compile_eq {program : ImpureProgram} {entries : Array Name}
   subst m'
   exact ⟨n, r, hReord⟩
 
+/-- The compiler refuses the names of apply functions and closure tables that do not resolve. Every compiled program
+therefore has what a run needs for its closures. -/
+theorem closuresReady_of_compile {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) : ClosuresReady mod entry := by
+  have known := closuresResolve_of_compile art.compiled
+  obtain ⟨_, _, _, order⟩ := reordered_of_compile art
+  obtain ⟨_, _, _, _, noApply, _⟩ := lowerWithClosureTargetFilter_ok_iff.mp order.lowered
+  refine .inr ⟨noApply, fun m lowered => ?_⟩
+  obtain ⟨n, r, order⟩ := reordered_of_compile_eq art lowered
+  have routed := (route_image order.valid order.routed).1.data
+  have tails := (eliminateDirectSelfCalls_module_eq order.elim).2.2
+  have dispatch : r.module.closureDispatch = m.closureDispatch := by rw [tails, routed]
+  have descriptors : r.module.closureDescriptors = m.closureDescriptors := by rw [tails, routed]
+  have ops : r.module.runtimeOperations = m.runtimeOperations := by rw [tails, routed]
+  rw [order.output] at known
+  exact known.of_tables dispatch.symm descriptors.symm ops.symm
+
 /-- Closure tables and cache declarations of the compiled artifact agree with
 the plain lowering `m`. -/
 theorem reordered_tables_and_start {program : ImpureProgram} {entries : Array Name} {entry : Name}

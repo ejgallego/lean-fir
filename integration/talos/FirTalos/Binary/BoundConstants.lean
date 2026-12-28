@@ -164,7 +164,7 @@ theorem entry_bounded_constants {postFn : Wasm.Function}
     obtain ⟨st⟩ := initialSimState
     let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := True)
       (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-      art order order.lowered order.valid layout adapted accepted.wide (.inl accepted.1) admissible resolvedN
+      art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) admissible resolvedN
       legal.args legal.owned oracleRelN (fun _ => frugalN)
     intro i
     refine cursor_bound_external (art := before) (hosts := hosts) (init := init) (initial := initial)
@@ -357,7 +357,7 @@ theorem entry_bounded_unslotted {postFn : Wasm.Function}
     legal.trace legal.args legal.owned world relN args cache imageN
   let stepFn := unslotted_step (reuse := .lists calls) (budgetGuard := True)
     (init := init) (am0 := am) (entryFn := f) art order order.lowered order.valid layout adapted
-    accepted.wide (.inl accepted.1) admissible resolvedN legal.args legal.owned lazy miss oracleRelN (fun _ => frugalN)
+    accepted.wide (closuresReady_of_compile art) admissible resolvedN legal.args legal.owned lazy miss oracleRelN (fun _ => frugalN)
   have beforeBound : ∀ i, Bounded (GenericTargetMachine.atTime
       (returnMachine (readInstance before init) (hostedServices.trap tgt)
         mid.wasmModule hosts.env) initial i) :=
@@ -463,7 +463,7 @@ theorem entry_bounded_slotted_miss {postFn : Wasm.Function}
     legal.trace legal.args legal.owned world relN cache imageN miss
   let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := True)
     (init := init) (am0 := am) (entryFn := f)
-    art order order.lowered order.valid layout adapted accepted.wide (.inl accepted.1) admissible resolvedN
+    art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) admissible resolvedN
     legal.args legal.owned oracleRelN (fun _ => frugalN)
   have beforeBound : ∀ i, Bounded (GenericTargetMachine.atTime
       (returnMachine (readInstance before init) (hostedServices.trap tgt)

@@ -118,7 +118,7 @@ theorem hosted_contract_runtime
   have decls := RuntimeOnly.internal h runtime
   apply decls.arbitrary_oracle
   intro oracle admissible
-  exact compiled_meetsContract_hosted h oracle tgt accepted.wide (.inl accepted.1) request admissible
+  exact compiled_meetsContract_hosted h oracle tgt accepted.wide (closuresReady_of_compile h) request admissible
     (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
 
 /-- **Closed calls of every compiled binary with constants refine the source**, when all imports are runtime
