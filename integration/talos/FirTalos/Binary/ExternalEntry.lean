@@ -99,14 +99,14 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
     rw [← hostedArtifact_initializers_eq art.compiled, empty]
   have uncached : entry ∉ cachedDeclarationNames mod.program := by simp [noSlots]
   obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
-    regular_row art order adapted accepted.wide uncached found code
+    regular_row art order adapted accepted uncached found code
   obtain ⟨_, tables, _, _, _, storeEq, cacheEq, _⟩ :=
     routed_artN_facts (reuse := .lists CallGuard.strict) art order layout adapted init
       (hostedServices.externals tgt)
   have resolvedN : resolveHostsIn (.lists CallGuard.strict) n = .ok hosts := by
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   obtain ⟨world, am, rel, args⟩ := start
-  obtain ⟨rows, image⟩ := compiledCacheStart art accepted.wide legal.caches rel.caches
+  obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
   have cache := rowsN.withSlotPolicy
@@ -153,31 +153,31 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
           exact mkInitialSimState_of_void_row (reuse := .lists CallGuard.strict)
             (art := before) (hosts := hosts) (services := hostedServices)
             (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-            accepted.wide found regular code repr mem lowered translated rfl
+            accepted found regular code repr mem lowered translated rfl
             legal.trace legal.args legal.owned world relN args cache imageN
         · exact mkInitialSimState_of_row (reuse := .lists CallGuard.strict)
             (art := before) (hosts := hosts) (services := hostedServices)
             (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := True)
-            accepted.wide found regular code repr hVoid mem lowered translated rfl
+            accepted found regular code repr hVoid mem lowered translated rfl
             legal.trace legal.args legal.owned world relN args cache imageN
       obtain ⟨st⟩ := initialSimState
       let steps := routed_openStepObligations (reuse := .lists CallGuard.strict) (budgetGuard := True)
         (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-        art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) admissible resolvedN
+        art order order.lowered order.valid layout adapted accepted (closuresReady_of_compile art) admissible resolvedN
         legal.args legal.owned oracleRelN (fun _ => frugalN)
       intro i
       refine cursor_bound_external (art := before) (hosts := hosts) (init := init) (initial := initial)
         ?_
         grow externalState budget room small noDefinedFail i st
       intro state
-      obtain ⟨outcome⟩ := general_step before accepted.wide admissible resolvedN
+      obtain ⟨outcome⟩ := general_step before accepted admissible resolvedN
         legal.args legal.owned steps state
       exact ⟨.inl outcome⟩
     · have nullary : decl.params = #[] := by
         cases h : decl.params.isEmpty with
         | true => simpa using h
         | false =>
-          have bad := regular_of_nonempty_params accepted.wide found h
+          have bad := regular_of_nonempty_params accepted found h
           rw [ground] at bad
           cases bad
       have miss : input.rt.globals.lookup entry = none :=
@@ -185,11 +185,11 @@ theorem entry_bounded_with_externals {postFn : Wasm.Function}
       obtain ⟨st⟩ := mkInitialSimState_of_unslotted_lazy (reuse := .lists CallGuard.strict)
         (art := before) (hosts := hosts) (services := hostedServices)
         (oracle := src) (tgt := tgt) (budgetGuard := True)
-        accepted.wide found (.inl ground) nullary code repr miss mem lowered translated rfl
+        accepted found (.inl ground) nullary code repr miss mem lowered translated rfl
         legal.trace legal.args legal.owned world relN args cache imageN
       let stepFn := unslotted_step (reuse := .lists CallGuard.strict) (budgetGuard := True)
         (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-        art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) admissible resolvedN
+        art order order.lowered order.valid layout adapted accepted (closuresReady_of_compile art) admissible resolvedN
         legal.args legal.owned (.inl ground) miss oracleRelN (fun _ => frugalN)
       exact fun i => cursor_bound_external (art := before) (hosts := hosts) (init := init)
         (initial := initial) stepFn

@@ -67,7 +67,7 @@ open private route_empty from FirTalos.HostedScalarModule
 /-- The hosted backend satisfies the coverage obligation on all
 inline scalar-literal modules and every admitted export set. -/
 theorem ScalarProgram.covers (fragment : ScalarProgram mod.program)
-    (accepted : WideAccepted mod entry) (supported : FirTalos.hostedBackend.Supported mod.program entries)
+    (accepted : Accepted mod entry) (supported : FirTalos.hostedBackend.Supported mod.program entries)
     (member : entry ∈ entries) :
     Nonempty (CompiledArtifact FirTalos.hostedBackend mod.program entries entry) := by
   change SupportedEntries mod.program entries at supported
@@ -80,7 +80,7 @@ theorem ScalarProgram.covers (fragment : ScalarProgram mod.program)
 for the regular scalar entry. It satisfies the public import condition and all
 fixed-artifact duties for every choice of hosted services and oracles. -/
 theorem ScalarProgram.compile_meetsContract {t : ScalarType}
-    (fragment : ScalarProgram mod.program) (accepted : WideAccepted mod entry)
+    (fragment : ScalarProgram mod.program) (accepted : Accepted mod entry)
     (supported : FirTalos.hostedBackend.Supported mod.program entries) (member : entry ∈ entries)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)

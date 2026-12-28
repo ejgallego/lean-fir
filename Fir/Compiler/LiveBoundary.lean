@@ -77,8 +77,8 @@ theorem _root_.Fir.LeanIR.Spec.Ownership.liveArgs {caller : Spec.Roots} {q : Spe
 
 /-- The host law covers every external call that an accepted program reaches,
 for every host. The caller may have objects with open fields at that moment. -/
-theorem _root_.Fir.Compiler.Contract.WideAccepted.externalCall {xs : Array (Spec.Value .bits32)}
-    (accepted : WideAccepted m entry) (args : Spec.EntryArgs m entry xs base)
+theorem _root_.Fir.Compiler.Contract.Accepted.externalCall {xs : Array (Spec.Value .bits32)}
+    (accepted : Accepted m entry) (args : Spec.EntryArgs m entry xs base)
     (owned : Spec.Owned m (Spec.start m entry xs rt) [] Spec.noSlots base)
     (adm : Spec.ExternalOracle.Admissible m oracle) {n : Nat} {q : Spec.Request .bits32}
     {frames : List (Spec.Frame .bits32)} {now : Spec.Runtime .bits32}

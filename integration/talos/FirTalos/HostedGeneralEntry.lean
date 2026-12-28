@@ -100,7 +100,7 @@ theorem mkInitialSimState_of_row {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -249,7 +249,7 @@ theorem mkInitialSimState_general {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -290,7 +290,7 @@ theorem mkInitialSimState_of_compiled {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -332,7 +332,7 @@ theorem mkInitialSimState_of_compiled_entry {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -374,7 +374,7 @@ theorem mkInitialSimState_of_uncached_noSelfTail {reuse : FirTalos.Concrete.Host
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (regular : (mod.metaOf entry).initClass = .regular)
     (hUncached : entry ∉ cachedDeclarationNames mod.program)
     (hNotVoid : ∀ decl ty, mod.program.findDecl? entry = some decl →
@@ -431,7 +431,7 @@ theorem mkInitialSimState_of_lower {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -515,7 +515,7 @@ theorem generalFrameV2_entry_and_openStepObligations {reuse : FirTalos.Concrete.
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (found : mod.program.findDecl? entry = some decl)
@@ -587,7 +587,7 @@ theorem generalFrameV2_compiled_meetsContract {reuse : FirTalos.Concrete.Hosting
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program none = .ok art.artifact.symbolic)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)

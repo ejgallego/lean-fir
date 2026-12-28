@@ -3043,7 +3043,7 @@ theorem resolveHosts_of_hostedBackend_accepted
     (accepted : Accepted mod entry)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
     ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts := by
-  have checked : Spec.checkModule .bits32 mod = true := accepted.wide.start.1
+  have checked : Spec.checkModule .bits32 mod = true := accepted.start.1
   exact resolveHosts_of_hostedBackend_compile checked art
 
 end FirTalos.HostedCompileResolves

@@ -1360,7 +1360,7 @@ private theorem refCtor_step_exec_frames
     {wFrames : List StructuredWasmFrame}
     {initial : StructuredWasmState Host} {ls : Wasm.Locals} {am : AddrMap}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -1712,7 +1712,7 @@ theorem directCall_step
     {initial : StructuredWasmState Host}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (safe : NoLocalFault mod entry oracle input)
@@ -3040,7 +3040,7 @@ private theorem directCall_init_state
     {services : HostServices} {tgt : TargetOracle}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -3201,7 +3201,7 @@ theorem DirectCallProgram.behavior
     {hosts : FirTalos.Concrete.ResolvedHosts} {input : SourceInput} {init : TargetInit}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -3475,7 +3475,7 @@ theorem DirectCallProgram.meetsContract
     {ty : ImpureType}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
@@ -4064,7 +4064,7 @@ theorem callerWrap_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   DirectCallProgram.meetsContract helperCallProgram_in_fragment art
-    (Accepted.wide ⟨callerWrap_checkWith true, by cbv⟩) (callerWrap_checkWith false)
+    (Accepted.of_tier1 (callerWrap_checkWith true) (by cbv)) (callerWrap_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem countdownModule_wf : Spec.checkModule .bits32 countdownModule = true := by
@@ -4112,7 +4112,7 @@ theorem countdownWrap_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   DirectCallProgram.meetsContract countdownProgram_in_fragment art
-    (Accepted.wide ⟨countdownWrap_checkWith true, by cbv⟩) (countdownWrap_checkWith false)
+    (Accepted.of_tier1 (countdownWrap_checkWith true) (by cbv)) (countdownWrap_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem mutualDivModule_wf : Spec.checkModule .bits32 mutualDivModule = true := by
@@ -4165,7 +4165,7 @@ theorem ping_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   DirectCallProgram.meetsContract mutualDivProgram_in_fragment art
-    (Accepted.wide ⟨ping_checkWith true, by cbv⟩) (ping_checkWith false)
+    (Accepted.of_tier1 (ping_checkWith true) (by cbv)) (ping_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 private theorem copyChainModule_wf : Spec.checkModule .bits32 copyChainModule = true := by
@@ -4194,7 +4194,7 @@ private theorem copyChainModule_wf : Spec.checkModule .bits32 copyChainModule = 
     hyg, dec1, md1, show copyChainModule.initOrder = [] from rfl]
 
 private theorem copyChain_accepted : Accepted copyChainModule `copyChain := by
-  refine ⟨?_, by cbv⟩
+  refine .of_tier1 ?_ (by cbv)
   unfold Spec.checkTier1Ownership
   rw [Spec.checkWith, copyChainModule_wf]
   apply ok_of_isOk
@@ -4239,9 +4239,9 @@ theorem copyChain_behavior
         (.silentDiverges #[] input.rt.world) ∧
       ∀ out, (hostedModel services).Behaves tgt art.artifact art.exportSymbol init out ↔
         out = .silentDiverges #[] input.rt.world) := by
-  obtain ⟨hosts, resolved⟩ := copyChainProgram_in_fragment.resolved_hosts art copyChain_accepted.wide
+  obtain ⟨hosts, resolved⟩ := copyChainProgram_in_fragment.resolved_hosts art copyChain_accepted
   have empty := copyChainProgram_in_fragment.empty_initializers art
-  exact DirectCallProgram.behavior copyChainProgram_in_fragment art copyChain_accepted.wide
+  exact DirectCallProgram.behavior copyChainProgram_in_fragment art copyChain_accepted
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ resolved empty rfl services tgt legal safe start
 
 end FirTalos.DirectCallWitness

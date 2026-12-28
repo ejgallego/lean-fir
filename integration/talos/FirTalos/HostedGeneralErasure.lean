@@ -19,7 +19,7 @@ open private list_mapM_getElem? from FirTalos.HostedBackend
 theorem checked_representation
     {m : Spec.Module} {entry : Name} {input : SourceInput}
     {oracle : Spec.ExternalOracle .bits32} {n : Nat} {s : Spec.State .bits32}
-    (accepted : WideAccepted m entry)
+    (accepted : Accepted m entry)
     (args : EntryArgs m entry input.args input.base)
     (owned : Owned m (Spec.start m entry input.args input.rt) [] noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible m oracle)

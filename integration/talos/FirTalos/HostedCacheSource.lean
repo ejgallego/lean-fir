@@ -275,7 +275,7 @@ private theorem lookup_none_cache_rel
           exact ih tails tailMiss
 
 private theorem sourceHit_start
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (argsEmpty : input.args = #[])
@@ -461,7 +461,7 @@ result relation uses the same address map as the arbitrary related start and
 keeps the instance memory unchanged. -/
 theorem ScalarProgram.cachedSingleSlotMiss
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body)
@@ -538,7 +538,7 @@ scalar type. The paired target slot is read unchanged and the call preserves
 the caller's concrete instance state. -/
 theorem ScalarProgram.cachedSingleSlotHit
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body)

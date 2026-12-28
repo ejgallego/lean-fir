@@ -542,7 +542,7 @@ theorem mkInitialSimState_of_unslotted_lazy {reuse : FirTalos.Concrete.Hosting}
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy)
@@ -727,7 +727,7 @@ private theorem unslotted_erasedCall_fallback
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code} {tDecl calleeTy : ImpureType}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -783,7 +783,7 @@ private theorem unslotted_internalCallFallback_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -856,7 +856,7 @@ private theorem unslotted_coldCall_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -1203,7 +1203,7 @@ private theorem unslotted_customFrameReturn_nonTop
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
     (tablesEq : tables = .ofModule art.symbolic)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1293,7 +1293,7 @@ private theorem unslotted_cacheTop_return
     {caches : Array Name} {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -1418,7 +1418,7 @@ private theorem unslotted_step
     (hValid : validateModule m = .ok ())
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1496,7 +1496,7 @@ of an unslotted `closedLazy` export (`entry ∉ instanceSlots art.artifact`). -/
 private theorem unslotted_lazy_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -1602,7 +1602,7 @@ routing, self-tail elimination, and BOTH `Hosting` modes (`.frontier` and `.list
 theorem compiled_meetsContract_of_closedLazy_unslotted
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -1632,7 +1632,7 @@ extra side-conditions beyond `Contract.Correct`. -/
 theorem compiled_meetsContract_of_all_nonGround
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod

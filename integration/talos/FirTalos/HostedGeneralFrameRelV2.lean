@@ -1021,7 +1021,7 @@ time `n`, NO `Spec.Frame.init` frame is EVER pushed or reached. Consequently, `G
 needs no `.init` constructor. -/
 theorem init_frame_unreachable_of_accepted
     {mod : Spec.Module} {entry : Name}
-    (hAcc : WideAccepted mod entry)
+    (hAcc : Accepted mod entry)
     (policy : Spec.ExclusivityPolicy .bits32) (oracle : Spec.ExternalOracle .bits32)
     (args : Array (Spec.Value .bits32)) (rt : Spec.Runtime .bits32) :
     ∀ (n : Nat) (s : Spec.State .bits32),
@@ -1335,7 +1335,7 @@ theorem generalFrameV2_erasedCall_enter
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (st : SimStateRel mod entry art tables hosts services oracle tgt

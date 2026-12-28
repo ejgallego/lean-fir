@@ -3041,7 +3041,7 @@ private theorem binaryArtifactRefines_regular_runtime_front_core
     tgt h.artifact h.exportSymbol initial
   have hostedStart := binaryHostedInit_related artifact h same dDec
     ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩
-  have checked : Spec.checkModule .bits32 mod = true := accepted.wide.start.1
+  have checked : Spec.checkModule .bits32 mod = true := accepted.start.1
   have validInput : LegalInput mod entry (instanceSlots h.artifact) src
       (Fir.Compiler.Primitives.MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input := by
     obtain ⟨_, am', state', _⟩ := hostedStart

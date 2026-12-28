@@ -279,7 +279,7 @@ private theorem ReturnProgram.parameters (fragment : ReturnProgram p)
 return requires at least one parameter. Together these facts rule
 out all initializer classes for every declaration of the module. -/
 theorem ReturnProgram.regular (fragment : ReturnProgram mod.program)
-    (accepted : WideAccepted mod entry) (supported : WasmSupported mod.program)
+    (accepted : Accepted mod entry) (supported : WasmSupported mod.program)
     (member : decl ∈ mod.program.decls) : (mod.metaOf decl.name).initClass = .regular := by
   obtain ⟨checked, empty⟩ := accepted.start
   have valid := (Spec.checkModule_sound checked).metadata decl member
@@ -329,7 +329,7 @@ open private route_empty from FirTalos.HostedScalarModule
 /-- The hosted backend satisfies the coverage obligation on all
 direct-return modules and every admitted export set. -/
 theorem ReturnProgram.covers (fragment : ReturnProgram mod.program)
-    (accepted : WideAccepted mod entry) (supported : FirTalos.hostedBackend.Supported mod.program entries)
+    (accepted : Accepted mod entry) (supported : FirTalos.hostedBackend.Supported mod.program entries)
     (member : entry ∈ entries) :
     Nonempty (CompiledArtifact FirTalos.hostedBackend mod.program entries entry) := by
   change SupportedEntries mod.program entries at supported
@@ -342,7 +342,7 @@ theorem ReturnProgram.covers (fragment : ReturnProgram mod.program)
 for the scalar entry. It satisfies the public import condition and all
 fixed-artifact duties for every choice of hosted services and oracles. -/
 theorem ReturnProgram.compile_meetsContract {t : ScalarType}
-    (fragment : ReturnProgram mod.program) (accepted : WideAccepted mod entry)
+    (fragment : ReturnProgram mod.program) (accepted : Accepted mod entry)
     (supported : FirTalos.hostedBackend.Supported mod.program entries) (member : entry ∈ entries)
     (found : mod.program.findDecl? entry = some decl)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t)) :

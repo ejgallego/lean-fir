@@ -38,7 +38,7 @@ initializer slots. No shape or spare-space assumption on inputs is needed. -/
 theorem ReadBody.meetsContract
     (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)

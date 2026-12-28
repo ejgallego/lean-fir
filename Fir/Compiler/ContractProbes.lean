@@ -312,7 +312,7 @@ theorem correct_zero (T : TargetModel backend) (ok : Correct T refuse) (acc : Ac
     {entries} (mem : `zero ∈ entries) (art : CompiledArtifact backend constMod.program entries `zero) :
     ∃ init r, T.Runs refusing art.artifact art.exportSymbol init (.terminates #[] 0 r) ∧
       r.returned = .word32 (Word32.encodeImmediate 0 (by decide)) := by
-  have wf : Spec.checkModule .bits32 constMod := acc.wide.start.1
+  have wf : Spec.checkModule .bits32 constMod := acc.start.1
   have lg : LegalInput constMod `zero (T.slots art.artifact) refuse.meaning (T.HeapRel art.artifact) T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
     zero_legal (T.abi art wf) (T.represents (empty_owned constMod) (by decide) (by simp))
   have hosts := refusing_hosts constMod (T.HostRel art.artifact)

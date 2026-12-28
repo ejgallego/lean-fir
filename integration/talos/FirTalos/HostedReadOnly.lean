@@ -306,7 +306,7 @@ variable {entries : Array Name} {decl : Spec.Decl} {init : TargetInit}
 actual read-only body unchanged, even when they rewrite other functions. -/
 theorem ReadBody.lowered (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body) :
     lowerDecl mod.program (cachedDeclarationNames mod.program) decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
@@ -327,7 +327,7 @@ address list, even at a full allocation cursor. -/
 theorem ReadBody.behavior
     (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)

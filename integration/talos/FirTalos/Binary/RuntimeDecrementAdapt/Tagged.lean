@@ -402,7 +402,7 @@ theorem entry_taggedLocalsSmall_of_legal_related
   have hCompiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
   obtain ⟨_, hSame, _⟩ := EntryLink.compiled hCompiled h empty
-  have checked : Spec.checkModule .bits32 mod = true := accepted.wide.start.1
+  have checked : Spec.checkModule .bits32 mod = true := accepted.start.1
   obtain ⟨_, decl, raw, hDecl, hLowerDecl, hSymEq⟩ := hostedCompiled_origin h checked
   have hNoCached : entry ∉ Fir.Wasm.cachedDeclarationNames mod.program := by
     have hInitEq : h.artifact.symbolic.initializers = #[] := by rw [hSame, empty]

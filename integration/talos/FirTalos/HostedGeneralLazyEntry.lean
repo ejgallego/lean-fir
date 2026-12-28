@@ -32,7 +32,7 @@ open FirTalos.ExportRoutingRefinement
 and its definition is `.code body` (nullary `.extern` entries are rejected). -/
 theorem accepted_nullary_entry_facts
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[]) :
     mod.initOrder = [] ∧
@@ -44,7 +44,7 @@ theorem accepted_nullary_entry_facts
 /-- Under `Accepted`, a nullary `.closedLazy` entry is always non-eager and defined by `.code`. -/
 theorem accepted_closedLazy_entry
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (lazy : (mod.metaOf entry).initClass = .closedLazy) :
@@ -74,7 +74,7 @@ private theorem entryArgs_empty_of_nullary
 theorem source_closedLazy_hit_atTwo
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {evalTy : ImpureType}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput} {v : Spec.Value .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -109,7 +109,7 @@ result type `some evalTy`, and the top-level publication frame `[.cache entry]`.
 theorem source_closedLazy_miss_atTwo
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code}
     {evalTy : ImpureType} {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -303,7 +303,7 @@ theorem entry_terminal_of_closedLazy_hit
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {v : Spec.Value .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -377,7 +377,7 @@ theorem entry_refines_of_closedLazy_hit
     {s : ExportRoutingRefinement.Slot} {services : HostServices}
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {v : Spec.Value .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -421,7 +421,7 @@ noncomputable def entry_simStateRel_of_closedLazy_miss
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -648,7 +648,7 @@ theorem entry_simStateRel_of_closedLazy_miss_frames
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -694,7 +694,7 @@ theorem routed_closedLazy_refines
     {oracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
@@ -755,7 +755,7 @@ theorem routed_closedLazy_noExhaustion
     {frugalOracle : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
     {closureCands : Option (Array Spec.Decl)} {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])

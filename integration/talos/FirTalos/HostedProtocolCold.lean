@@ -1381,7 +1381,7 @@ private theorem erasedCall_fallback_of_entry
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     {d : LCNF.LetDecl .impure} {callee : Name} {args : Array Spec.Arg} {tail : Spec.Code}
     {calleeDecl : Spec.Decl} {calleeBody : Spec.Code} {tDecl calleeTy : ImpureType}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
@@ -1437,7 +1437,7 @@ private theorem routed_internalCallFallback_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -1511,7 +1511,7 @@ private theorem routed_coldCall_obligation
     (hRouted : route m entries = .ok n)
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
@@ -1866,7 +1866,7 @@ private theorem generalFrameV2_customFrameReturn_of_resolved
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host}
     (tablesEq : tables = .ofModule art.symbolic)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -1943,7 +1943,7 @@ private noncomputable def routed_openStepObligations
     (hValid : validateModule m = .ok ())
     (layout : AdaptedLayout m Fir.Wasm.Symbol.spelling pre)
     (hAdaptN : FirTalos.adapt n Fir.Wasm.Symbol.spelling = .ok mid)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolvedN : FirTalos.Concrete.resolveHostsIn reuse n = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -2248,7 +2248,7 @@ theorem protocol_cold_simulation {reuse : FirTalos.Concrete.Hosting}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -2345,7 +2345,7 @@ theorem compiled_meetsContract_of_closedLazy_cold_discharged {reuse : FirTalos.C
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (request : entry ∈ entries)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)

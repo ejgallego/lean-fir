@@ -24,7 +24,7 @@ open private literal_compiled from Fir.Compiler.HeapLiterals
 /-- Accepted, unscheduled nullary entries are either ground constants or
 non-eager lazy constants. -/
 private theorem nullary_init_kind
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true) :
     (mod.metaOf entry).initClass = .simpleGround ∨
@@ -62,7 +62,7 @@ private theorem nullary_init_kind
 
 /-- A nullary call enters its code with its source cache persistence frame. -/
 private theorem nullary_start
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (isCode : decl.value = .code body)

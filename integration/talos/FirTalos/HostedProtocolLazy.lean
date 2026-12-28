@@ -797,7 +797,7 @@ theorem protocol_coldMiss_reached
     {services : HostServices} {legalOracle srcOracle : Spec.ExternalOracle .bits32}
     {tgt : TargetOracle} {input : SourceInput} {init : TargetInit}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)
@@ -1084,7 +1084,7 @@ theorem compiled_meetsContract_of_closedLazy_protocol {reuse : FirTalos.Concrete
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
     (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params = #[])
     (declTy : ImpureType.ofExpr? decl.type = some evalTy)

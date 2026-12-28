@@ -66,7 +66,7 @@ private theorem finish_nullary {v : Spec.Value .bits32} {n : Nat}
 private theorem nullary_behavior
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -142,7 +142,7 @@ including lazy constants evaluated on a source cache miss. -/
 theorem ScalarProgram.meetsContract_nullary
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -170,7 +170,7 @@ theorem ScalarProgram.meetsContract_nullary
 
 /-- Without a scheduled initializer, a non-nullary declaration has the
 regular entry convention. -/
-theorem regular_of_nonempty_params (accepted : WideAccepted mod entry)
+theorem regular_of_nonempty_params (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nonempty : decl.params.isEmpty = false) :
     (mod.metaOf entry).initClass = .regular := by
@@ -198,7 +198,7 @@ theorem regular_of_nonempty_params (accepted : WideAccepted mod entry)
 /-- A scalar result suffices for arbitrary accepted entry arities, including
 ground and lazy exports. The artifact is chosen before services and oracles. -/
 theorem ScalarProgram.compile_meetsContract_anyArity {t : ScalarType}
-    (fragment : ScalarProgram mod.program) (accepted : WideAccepted mod entry)
+    (fragment : ScalarProgram mod.program) (accepted : Accepted mod entry)
     (supported : FirTalos.hostedBackend.Supported mod.program entries) (member : entry ∈ entries)
     (found : mod.program.findDecl? entry = some decl)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t)) :

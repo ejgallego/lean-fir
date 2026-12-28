@@ -216,7 +216,7 @@ private theorem declHygienic_erasedCached :
 
 private theorem erasedCachedModule_accepted :
     Accepted erasedCachedModule `entry := by
-  refine ⟨?_, by decide +kernel⟩
+  refine .of_tier1 ?_ (by decide +kernel)
   unfold Spec.checkTier1Ownership Spec.checkWith
   have hMod : Spec.checkModule .bits32 erasedCachedModule = true := by
     have hHyg := declHygienic_erasedCached
@@ -522,7 +522,7 @@ private theorem declHygienic_fvarErasedJump :
 
 private theorem fvarErasedJumpModule_accepted :
     Accepted fvarErasedJumpModule `entry := by
-  refine ⟨?_, by decide +kernel⟩
+  refine .of_tier1 ?_ (by decide +kernel)
   unfold Spec.checkTier1Ownership Spec.checkWith
   have hMod : Spec.checkModule .bits32 fvarErasedJumpModule = true := by
     have hHyg1 := declHygienic_erasedCached.1
@@ -894,7 +894,7 @@ private theorem declHygienic_applyCollision :
 
 private theorem applyCollisionModule_accepted :
     Accepted applyCollisionModule `entry := by
-  refine ⟨?_, by decide +kernel⟩
+  refine .of_tier1 ?_ (by decide +kernel)
   unfold Spec.checkTier1Ownership Spec.checkWith
   have hMod : Spec.checkModule .bits32 applyCollisionModule = true := by
     have hHygE := declHygienic_erasedCached.1

@@ -30,7 +30,7 @@ source entry declaration and scalar body. -/
 theorem ScalarBody.singleCacheDeclaration
     (chain : ScalarBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program #[entry] entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body)
     (nullary : decl.params.isEmpty = true)

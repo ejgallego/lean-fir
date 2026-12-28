@@ -160,7 +160,7 @@ theorem ReadsLocals.fields (read : ReadsLocals m sc locals raw)
 the actual runtime call and the related field words. The only dynamic
 environment premise is correspondence for locals read by this let. -/
 theorem constructor_operands {entry : Name} {input : SourceInput} {n : Nat}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod policy oracle (Spec.start mod entry input.args input.rt) n = .inr st)

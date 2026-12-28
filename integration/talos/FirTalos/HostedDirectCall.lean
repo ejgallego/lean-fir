@@ -1173,7 +1173,7 @@ theorem DirectCallProgram.resolved_hosts {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) :
+    (accepted : Accepted mod entry) :
     ∃ hosts, FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route art.compiled
   obtain ⟨source, sourceLowered, _imports, _exports, initializers, runtimeOps, _functions⟩ :=
@@ -1544,7 +1544,7 @@ theorem DirectCallProgram.internalFuncEntry {mod : Spec.Module}
     {entries : Array Name} {entry : Name}
     (fragment : DirectCallProgram mod)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     {d : Spec.Decl} {body : Spec.Code}
     (hMem : d ∈ mod.program.decls) (isCode : d.value = .code body) :
     Nonempty (InternalFuncEntry mod art.artifact d body) := by

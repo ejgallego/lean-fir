@@ -379,7 +379,7 @@ theorem NatDecisionDeclarations.privateScalarCalls {mod : Spec.Module} {entry : 
     (hOwned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base) :
     ClosedSource.PrivatePureScalarCallsFrom mod (Spec.stickyRcPolicy .bits32) src entry input := by
   obtain ⟨_, _, _, preserved, _⟩ :=
-    Spec.wide_preservation accepted.wide.1 hArgs hOwned admissible (Spec.stickyRcPolicy .bits32)
+    Spec.wide_preservation accepted.1 hArgs hOwned admissible (Spec.stickyRcPolicy .bits32)
   intro n st hAt f args hCall d attr found ext hPriv
   unfold Spec.invoke
   rw [found]
@@ -6847,7 +6847,7 @@ theorem NatDecisionDeclarations.transfer_of_frame
         h.size ≤ k'.size ∧ ∀ i, i < h.size → k'[i]? = h[i]?) :
     ScalarWitnessTransfer artifact src := by
   intro input init legal start _ prims other hosts _ small
-  obtain ⟨_, _, _, preserved, _⟩ := Spec.wide_preservation accepted.wide.1 legal.args legal.owned
+  obtain ⟨_, _, _, preserved, _⟩ := Spec.wide_preservation accepted.1 legal.args legal.owned
     hosts.admissible (Spec.stickyRcPolicy .bits32)
   refine smallRun accepted admissible legal.args legal.owned (start_related legal) ?_ small
   intro n s t atT pair
@@ -6879,7 +6879,7 @@ theorem NatDecisionDeclarations.transfer_immediate
       ∀ v ∈ q.args, ∃ n bound, v = .object (.tagged n bound)) :
     ScalarWitnessTransfer artifact src := by
   intro input init legal start _ prims other hosts _ small
-  obtain ⟨_, _, _, preserved, _⟩ := Spec.wide_preservation accepted.wide.1 legal.args legal.owned
+  obtain ⟨_, _, _, preserved, _⟩ := Spec.wide_preservation accepted.1 legal.args legal.owned
     hosts.admissible (Spec.stickyRcPolicy .bits32)
   refine smallRun accepted admissible legal.args legal.owned (start_related legal) ?_ small
   intro n s t atT pair
@@ -6977,7 +6977,7 @@ theorem binaryArtifactRefines_constants_natDecision
     keepsRel (privateScalarLeaf_oracleRel privateImports typed.moduleNoLeaf agrees)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted.wide (closuresReady_of_compile h) request admissible related
+    compiled_meetsContract_hosted h src tgt accepted (closuresReady_of_compile h) request admissible related
   exact binaryArtifactRefines_constants_pinned (tgt := tgt) artifact h accepted parts layout linked
     (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1)
     (fun input legal u run =>
@@ -7023,7 +7023,7 @@ theorem binaryMeetsContract_constants_natDecision_via
     keepsRel (privateScalarLeaf_oracleRel privateImports typed.moduleNoLeaf agrees)
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt :=
-    compiled_meetsContract_hosted h src tgt accepted.wide (closuresReady_of_compile h) request admissible related
+    compiled_meetsContract_hosted h src tgt accepted (closuresReady_of_compile h) request admissible related
   refine ⟨binaryArtifactRefines_constants_pinned (tgt := tgt) artifact h accepted parts layout linked
       (fun _ resolved _ _ dec _ init _ _ => (operations dec resolved init _).1) ?_ hosted.1,
     external_headroom_constants (scalarExternalTarget mod) artifact h accepted request

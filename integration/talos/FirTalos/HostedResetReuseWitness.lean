@@ -236,7 +236,7 @@ theorem reuseSpecModule_accepted : Accepted reuseSpecModule reuseEntryName := by
   have hParams : reuseProgram.decls[0]!.params.toList =
       [⟨u 1, `b, Expr.const `obj [], false⟩, ⟨u 2, `newMod, Expr.const `UInt32 [], false⟩] := by
     cbv
-  refine ⟨?_, by cbv⟩
+  refine .of_tier1 ?_ (by cbv)
   refine checkWith_of_single_regular reuseModule_checked rfl reuseEntry_findDecl
     reuseEntry_type reuseEntry_regular (by cbv) reuseEntry_isCode (by cbv) (by cbv) ?_
   rw [hParams, reuseCode_eq]
@@ -255,7 +255,7 @@ theorem updateReuseBox_meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract reuseProgram_resetReuse reuseEntryCode_resetReuse art
-    reuseSpecModule_accepted.wide admissible reuseEntry_findDecl reuseEntry_regular
+    reuseSpecModule_accepted admissible reuseEntry_findDecl reuseEntry_regular
     reuseEntry_isCode reuseEntry_type ⟨by decide, by decide⟩ (by decide)
     services tgt ordinary
 
@@ -405,13 +405,13 @@ private theorem ok_of_isOk {x : Except String Unit} (h : x.isOk = true) : x = .o
 -- The kernel cannot evaluate this one: the check of the open slots does not reduce.
 set_option maxHeartbeats 2000000 in
 private theorem fullReuseUpdate_accepted : Accepted fullReuseModule `fullReuseUpdate := by
-  refine ⟨?_, by cbv⟩
+  refine .of_tier1 ?_ (by cbv)
   refine checkWith_of_single_regular (d := fullReuseUpdateDecl) fullReuseModule_wf rfl rfl rfl rfl rfl rfl rfl (by cbv) ?_
   unfold Spec.RC.runCodeCheck fullReuseUpdateCode
   solve_runCodeCheck_isOk
 
 private theorem delAfterReset_accepted : Accepted fullReuseModule `delAfterReset := by
-  refine ⟨?_, by cbv⟩
+  refine .of_tier1 ?_ (by cbv)
   unfold Spec.checkTier1Ownership
   rw [Spec.checkWith, fullReuseModule_wf]
   apply ok_of_isOk
@@ -429,7 +429,7 @@ theorem expandResetReuseFull_meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract fullReuseProgram_resetReuse fullReuseUpdateCode_resetReuse art
-    fullReuseUpdate_accepted.wide admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
+    fullReuseUpdate_accepted admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
     services tgt ordinary
 
 /-- End-to-end `MeetsContract` witness for `delAfterReset` (`ctor` + `oproj` +
@@ -443,7 +443,7 @@ theorem delAfterReset_meetsContract
     (ordinary : OrdinaryTraps (services.trap tgt)) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract fullReuseProgram_resetReuse delAfterResetCode_resetReuse art
-    delAfterReset_accepted.wide admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
+    delAfterReset_accepted admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ (by decide)
     services tgt ordinary
 
 /-! ## Witness 3: Strict `checkOwnership` Branching + Join + Allocation Witness -/
@@ -530,7 +530,7 @@ theorem branchJoinRC_meetsContract
     (services : HostServices) (tgt : TargetOracle) :
     MeetsContract (hostedModel services) art oracle tgt :=
   ResetReuseProgram.meetsContract_of_checkOwnership branchJoinRCProgram_resetReuse
-    branchJoinRCCode_resetReuse art (Accepted.wide ⟨branchJoinRC_checkWith true, by cbv⟩) (branchJoinRC_checkWith false)
+    branchJoinRCCode_resetReuse art (Accepted.of_tier1 (branchJoinRC_checkWith true) (by cbv)) (branchJoinRC_checkWith false)
     admissible rfl rfl rfl rfl ⟨by decide, by decide⟩ services tgt
 
 end FirTalos.HostedResetReuseWitness

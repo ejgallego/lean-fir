@@ -1490,7 +1490,7 @@ theorem general_step_with_customReturn
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (art : HostedArtifact)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -3932,7 +3932,7 @@ theorem general_step
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (art : HostedArtifact)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
@@ -4856,7 +4856,7 @@ private theorem general_behavior_core {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard allowUnslotted : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (_accepted : WideAccepted mod entry)
+    (_accepted : Accepted mod entry)
     (_admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -5722,7 +5722,7 @@ theorem general_behavior {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (selected : art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f)
@@ -5813,7 +5813,7 @@ uses this for `Contract.ResultRel` at the runtime before the value is stored. -/
 theorem owned_cacheReturn_of_accepted
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32} {rtMid : Spec.Runtime .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -5830,7 +5830,7 @@ the result and the shares of the host pay for the whole heap. -/
 theorem owned_return_of_accepted_any
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32} {rt : Spec.Runtime .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (initial : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -5847,7 +5847,7 @@ private theorem general_refines_artifact_core {reuse : FirTalos.Concrete.Hosting
     {budgetGuard allowUnslotted : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6193,7 +6193,7 @@ theorem general_refines_artifact {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6234,7 +6234,7 @@ theorem general_refines_artifact_with_step {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {oracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport) (abi : HostedAbi)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6277,7 +6277,7 @@ theorem general_noExhaustion_with_step {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {frugalOracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6331,7 +6331,7 @@ theorem general_noExhaustion {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {frugalOracle : Spec.ExternalOracle .bits32} {f : Wasm.Function}
     (art : HostedArtifact) (expSym : HostedExport)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod frugalOracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (selected : art.adapted.wasmModule.funcs[expSym.sourceIndex]? = some f)
@@ -6369,7 +6369,7 @@ theorem general_artifactRefines {reuse : FirTalos.Concrete.Hosting}
     {budgetGuard : Prop}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)
     (services : HostServices) (tgt : TargetOracle)
@@ -6440,7 +6440,7 @@ theorem general_validCutIsReal {reuse : FirTalos.Concrete.Hosting}
   exact hostedModel.cut_real cut
 
 private theorem resolveHostsIn_of_accepted {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name} {entry : Name}
-    (accepted : WideAccepted mod entry) (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
+    (accepted : Accepted mod entry) (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
     ∃ hosts, FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts := by
   obtain ⟨hosts, resolved⟩ := FirTalos.HostedCompileResolves.resolveHosts_of_hostedBackend_compile accepted.start.1 art
   cases reuse
@@ -6462,7 +6462,7 @@ theorem general_meetsContract {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
     (relatedHost : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) oracle tgt)
@@ -6535,7 +6535,7 @@ theorem general_meetsContract_of_checkOwnership {reuse : FirTalos.Concrete.Hosti
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {oracle : Spec.ExternalOracle .bits32}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.artifact.symbolic = .ok hosts)

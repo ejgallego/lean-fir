@@ -209,7 +209,7 @@ for a module with import-free rows, irrespective of its size. -/
 theorem ImportFreeProgram.compiled
     (fragment : ImportFreeProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) :
+    (accepted : Accepted mod entry) :
     art.artifact.symbolic.imports = #[] ∧ art.artifact.symbolic.initializers = #[] ∧
       FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok ⟨[]⟩ := by
   obtain ⟨lowered,compiled,routed⟩ := hostedCompile_lower_and_route art.compiled
@@ -241,7 +241,7 @@ theorem ScalarProgram.no_imports (fragment : ScalarProgram mod.program)
 theorem ScalarProgram.compiled
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) :
+    (accepted : Accepted mod entry) :
     art.artifact.symbolic.imports = #[] ∧ art.artifact.symbolic.initializers = #[] ∧
       FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok ⟨[]⟩ :=
   fragment.importFree.compiled art accepted

@@ -970,7 +970,7 @@ theorem refCtor_step_exec_frames_budget
     {wFrames : List StructuredWasmFrame}
     {initial : StructuredWasmState Host} {ls : Wasm.Locals} {am : AddrMap}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle

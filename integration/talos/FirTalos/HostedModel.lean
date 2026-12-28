@@ -189,7 +189,7 @@ independent of the host's answers, the cache snapshot, and the cursor. -/
 theorem ScalarProgram.meetsContract
     (fragment : ScalarProgram mod.program)
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
@@ -225,7 +225,7 @@ memory and empty cache terminates with a concrete result and no events. -/
 theorem ScalarProgram.unary_terminates
     (fragment : ScalarProgram mod.program)
     (compiled : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod src)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))

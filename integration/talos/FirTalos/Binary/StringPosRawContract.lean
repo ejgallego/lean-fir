@@ -5191,20 +5191,20 @@ theorem binaryMeetsContract_stringPosRawRead
   have hosted : MeetsContract (hostedModelIn (.lists CallGuard.strict) hostedServices)
       h src tgt := by
     rcases kind with regular | ground
-    · exact compiled_meetsContract_of_protocol h src tgt accepted.wide (closuresReady_of_compile h) admissible hOracleRel
+    · exact compiled_meetsContract_of_protocol h src tgt accepted (closuresReady_of_compile h) admissible hOracleRel
         (.inl regular)
     · have unslotted : entry ∉ instanceSlots h.artifact := by
         unfold instanceSlots
         rw [cacheDeclarationNames h.artifact, link.empty]
         simp
-      obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry h accepted.wide
+      obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry h accepted
       have nullary : d.params = #[] := by
         cases emptyParams : d.params.isEmpty with
         | true => simpa using emptyParams
         | false =>
-          have reg := regular_of_nonempty_params accepted.wide found emptyParams
+          have reg := regular_of_nonempty_params accepted found emptyParams
           rw [ground] at reg; cases reg
-      exact compiled_meetsContract_of_simpleGround h src tgt accepted.wide (closuresReady_of_compile h) admissible
+      exact compiled_meetsContract_of_simpleGround h src tgt accepted (closuresReady_of_compile h) admissible
         hOracleRel (.inr unslotted) found nullary ground code repr
   have hSupp : SupportedExternalKeys posRawReadExt artifact.artifact.source := by
     intro i mem
@@ -5252,7 +5252,7 @@ theorem binaryMeetsContract_stringPosRawRead
     obtain ⟨bound, prims, oracle, host, cost, small⟩ := room
     have smallSrc := transfer input init valid start bound prims oracle host cost small
     have operations := (external.operations compiled' imports runtime same tables' resolved d init).2
-    obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted.wide
+    obtain ⟨_, _, _, found, isCode, repr⟩ := compiled_code_entry h accepted
     have requested := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
     obtain ⟨live, target, localFn, offset, f, row, params, _⟩ :=
       requested_entry (code := c) (ρ := ρ) compiled' d requested link' artifact.exported

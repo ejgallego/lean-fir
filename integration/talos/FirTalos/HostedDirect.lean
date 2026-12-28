@@ -31,7 +31,7 @@ variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.
 both tail-call rewriting and cache routing. -/
 theorem direct_lowered
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (free : entry ∉ cachedDeclarationNames mod.program) :
@@ -73,7 +73,7 @@ def localStepper (art : HostedArtifact) (init : TargetInit)
 /-- Source startup, return, and target return. All memory cursors are allowed. -/
 theorem direct_execution {am : AddrMap}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (evidence : Tier1Evidence mod entry oracle (Spec.stickyRcPolicy .bits32)
       input.args input.base input.rt)
@@ -201,7 +201,7 @@ termination and the corresponding source value. No global law about other
 imported calls or bound on the target cursor is used. -/
 theorem direct_behavior
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
@@ -234,7 +234,7 @@ Every target run terminates. Zero allocation means all cursors fit and
 there is no valid exhaustion cut. -/
 theorem direct_artifact_refines
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
@@ -289,7 +289,7 @@ input, every related start, and every execution of the exported row. -/
 theorem ScalarProgram.refines
     (fragment : ScalarProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))

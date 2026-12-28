@@ -135,35 +135,14 @@ theorem wide_represented (checked : checkTier1Wide a m entry = .ok ())
   obtain ⟨_,_,_,ok,_⟩ := wide_preservation checked args init adm p
   exact ok.represented n s at_
 
-/-! ### 5. The present check -/
-
-/-- Every entry that the present check accepts, the wide check accepts. -/
-theorem wide_of_tier1 (checked : checkTier1Ownership a m entry = .ok ()) :
-    checkTier1Wide a m entry = .ok () :=
-  checkTier1Wide_of_closures (checkTier1Closures_of_ownership checked)
-
 end Fir.Compiler.WideCheck
 
 namespace Fir.Compiler.Contract
 open Fir.LeanIR
 
-/-- What `Accepted` is to become: the wide ownership check, and no refined parameters. -/
-def WideAccepted (m : Spec.Module) (entry : Lean.Name) : Prop :=
-  Spec.checkTier1Wide .bits32 m entry = .ok () ∧ Unrefined.unrefined m entry = true
-
-theorem Accepted.wide {m : Spec.Module} {entry : Lean.Name} (accepted : Accepted m entry) :
-    WideAccepted m entry :=
-  ⟨WideCheck.wide_of_tier1 accepted.1, accepted.2⟩
-
 /-- Acceptance gives a checked program without initializers. -/
-theorem WideAccepted.start {m : Spec.Module} {entry : Lean.Name} (accepted : WideAccepted m entry) :
+theorem Accepted.start {m : Spec.Module} {entry : Lean.Name} (accepted : Accepted m entry) :
     Spec.checkModule .bits32 m = true ∧ m.initOrder = [] :=
   WideCheck.wide_start accepted.1
-
-/-- An accepted entry has no refined parameter. -/
-theorem WideAccepted.entry_unrefined {m : Spec.Module} {entry : Lean.Name} (accepted : WideAccepted m entry)
-    {d : Spec.Decl} (found : m.program.findDecl? entry = some d) :
-    ∀ p ∈ d.params, Fir.Wasm.erasedOnlyParameter m.program d p = false :=
-  Unrefined.unrefined_param accepted.2 Unrefined.entered_entry found
 
 end Fir.Compiler.Contract

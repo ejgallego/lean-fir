@@ -24,7 +24,7 @@ open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {input : SourceInput} {decl : Spec.Decl} {art : CompiledArtifact hostedBackend mod.program entries entry}
-  {accepted : WideAccepted mod entry} {ctx : Fir.Wasm.Context} {fn : Fir.Wasm.Function}
+  {accepted : Accepted mod entry} {ctx : Fir.Wasm.Context} {fn : Fir.Wasm.Function}
   {cs : LCNF.Cases .impure} {info : LCNF.CtorInfo} {x y : FVarId}
   {code : List Fir.Wasm.Instruction}
 
@@ -143,7 +143,7 @@ lowerings so callers can discharge it from the source declaration's ABI. -/
 theorem caseDefault_lowered
     (alts : cs.alts.toList = [.ctorAlt info (.return x), .default (.return y)])
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code (.cases cs))
     (fit : constructorTagFitsUInt8 info = true)

@@ -240,7 +240,7 @@ variable {mod : Spec.Module} {entry : Name} {entries : Array Name}
 fail, but the emitted code can only report an ordinary trap or stop. -/
 theorem ReadBody.noExhaustion (chain : ReadBody body count cost)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (empty : art.artifact.symbolic.initializers = #[])

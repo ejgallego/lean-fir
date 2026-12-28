@@ -108,7 +108,7 @@ theorem CodeImage.advance_let {n : Nat}
     (current : CodeImage mod tables seed ctx source fn labels stack outer frames view event st before)
     (ctrl : st.control = .code sc (.let decl tail))
     (kind : LocalBinding decl)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (small : SmallRun mod oracle entry input)
@@ -286,7 +286,7 @@ abbrev localMachine
 opcode, emitted prefix, resolved call index or trace-law hypotheses remain
 for the caller to supply individually. -/
 theorem CodeImage.advance {n : Nat}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (small : SmallRun mod oracle entry input)
@@ -322,7 +322,7 @@ executes as one actual target interval. Successful execution at the final
 source index determines every preceding step. The caller supplies no
 intermediate source state, target time, instruction split or heap map. -/
 theorem CodeImage.advance_prefix {n count : Nat}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (small : SmallRun mod oracle entry input)

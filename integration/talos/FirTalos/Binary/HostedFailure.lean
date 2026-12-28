@@ -217,7 +217,7 @@ theorem hosted_fails
         ∀ {raw}, instanceRunsIn (.lists calls) hostedServices tgt art.artifact art.exportSymbol
           init raw → ∃ t w e, raw = .exhausted t w e := by
   have count := legal_arity art legal start
-  obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted.wide
+  obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
   obtain ⟨_, resolve⟩ := HostedCompileResolves.resolveHosts_of_hostedBackend_accepted accepted art
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists calls) resolve
   obtain ⟨m, n, r, order⟩ := reordered_of_compile art
@@ -231,7 +231,7 @@ theorem hosted_fails
     rwa [order.output, resolveHostsIn_eliminateDirectSelfCalls _ order.elim] at resolved
   have startAll := start
   obtain ⟨world, am, rel, args⟩ := start
-  obtain ⟨rows, image⟩ := compiledCacheStart art accepted.wide legal.caches rel.caches
+  obtain ⟨rows, image⟩ := compiledCacheStart art accepted legal.caches rel.caches
     (hostedServices.externals tgt)
   have rowsN := routed_artN_cacheRows art order layout adapted rows
   have cache := rowsN.withSlotPolicy
@@ -247,7 +247,7 @@ theorem hosted_fails
   · have uncached : entry ∉ cachedDeclarationNames mod.program :=
       CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
     obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
-      regular_row art order adapted accepted.wide uncached found code
+      regular_row art order adapted accepted uncached found code
     refine .inr ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init,
       fun src run {_ _ _ _} failed => ?_, fun stop => ?_⟩
     rotate_left
@@ -264,28 +264,28 @@ theorem hosted_fails
         exact mkInitialSimState_of_void_row (reuse := .lists calls)
           (art := before) (hosts := hosts) (services := hostedServices)
           (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := guard)
-          accepted.wide found regular code repr mem lowered translated rfl
+          accepted found regular code repr mem lowered translated rfl
           legal.trace legal.args legal.owned world relN args cache imageN
       · exact mkInitialSimState_of_row (reuse := .lists calls)
           (art := before) (hosts := hosts) (services := hostedServices)
           (oracle := src) (tgt := tgt) (CustomFrame := frame) (budgetGuard := guard)
-          accepted.wide found regular code repr hVoid mem lowered translated rfl
+          accepted found regular code repr hVoid mem lowered translated rfl
           legal.trace legal.args legal.owned world relN args cache imageN
     obtain ⟨st⟩ := first
     let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := guard)
       (init := init) (am0 := am) (entryFn := f) (tgt := tgt)
-      art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) run.admissible resolvedN
+      art order order.lowered order.valid layout adapted accepted (closuresReady_of_compile art) run.admissible resolvedN
       legal.args legal.owned run.related run.frugal
     refine failure_reaches_target (art := before) (hosts := hosts) ?_ failed st
     intro state
-    obtain ⟨outcome⟩ := general_step before accepted.wide run.admissible resolvedN
+    obtain ⟨outcome⟩ := general_step before accepted run.admissible resolvedN
       legal.args legal.owned steps state
     exact ⟨.inl outcome⟩
   have nullary : d.params = #[] := by
     cases empty : d.params.isEmpty with
-    | false => exact (regular (regular_of_nonempty_params accepted.wide found empty)).elim
+    | false => exact (regular (regular_of_nonempty_params accepted found empty)).elim
     | true => simpa using empty
-  obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted.wide found nullary
+  obtain ⟨_, kind, _⟩ := accepted_nullary_entry_facts accepted found nullary
   have lazy : (mod.metaOf entry).initClass = .simpleGround ∨
       (mod.metaOf entry).initClass = .closedLazy := kind.imp_right (·.1)
   by_cases slotted : entry ∈ instanceSlots art.artifact
@@ -301,10 +301,10 @@ theorem hosted_fails
       exact .inl fun src {_ _ _ _} failed => (cached_never_fails (accepted_start accepted).2 lazy found nullary
         repr noArgs looked failed).elim
     | none =>
-      have kept := slotted_implies_nonvoid art accepted.wide found repr slotted
+      have kept := slotted_implies_nonvoid art accepted found repr slotted
       obtain ⟨reached⟩ := protocol_coldMiss_reached (reuse := .lists calls)
         (services := hostedServices) (srcOracle := inputSrc) (tgt := tgt)
-        art accepted.wide found nullary repr lazy code kept order.lowered order.valid layout legal startAll looked
+        art accepted found nullary repr lazy code kept order.lowered order.valid layout legal startAll looked
       obtain ⟨s, routedEntry, ⟨routedEval⟩⟩ :=
         routed_entry_and_eval_of_reached art order request slotted code order.lowered order.valid
           layout adapted reached
@@ -317,15 +317,15 @@ theorem hosted_fails
           startAll count stop
       let st := entry_simStateRel_of_closedLazy_miss (reuse := .lists calls) (hosts := hosts)
         (services := hostedServices) (oracle := src) (tgt := tgt) (budgetGuard := guard)
-        accepted.wide run.admissible found nullary repr lazy code routedEntry routedEval
+        accepted run.admissible found nullary repr lazy code routedEntry routedEval
         legal.trace legal.args legal.owned world relN cache imageN looked
       let steps := routed_openStepObligations (reuse := .lists calls) (budgetGuard := guard)
         (init := init) (am0 := am) (entryFn := s.entry mid.wasmModule.imports.length)
-        art order order.lowered order.valid layout adapted accepted.wide (closuresReady_of_compile art) run.admissible resolvedN
+        art order order.lowered order.valid layout adapted accepted (closuresReady_of_compile art) run.admissible resolvedN
         legal.args legal.owned run.related run.frugal
       refine failure_reaches_target (art := before) (hosts := hosts) ?_ failed st
       intro state
-      obtain ⟨outcome⟩ := general_step before accepted.wide run.admissible resolvedN
+      obtain ⟨outcome⟩ := general_step before accepted run.admissible resolvedN
         legal.args legal.owned steps state
       exact ⟨.inl outcome⟩
   · have uncached : entry ∉ cachedDeclarationNames mod.program := by
@@ -337,7 +337,7 @@ theorem hosted_fails
       exact mem
     have miss := legal.entrySlot.resolve_right slotted
     obtain ⟨sym, mem, f, lowered, translated, selected⟩ :=
-      regular_row art order adapted accepted.wide uncached found code
+      regular_row art order adapted accepted uncached found code
     refine .inr ⟨machine, entryFrame (initializeInstance before init (hostedServices.externals tgt)) f init,
       fun src run {_ _ _ _} failed => ?_, fun stop => ?_⟩
     rotate_left
@@ -347,12 +347,12 @@ theorem hosted_fails
     obtain ⟨st⟩ := mkInitialSimState_of_unslotted_lazy (reuse := .lists calls)
       (art := before) (hosts := hosts) (services := hostedServices)
       (oracle := src) (tgt := tgt) (budgetGuard := guard)
-      accepted.wide found lazy nullary code repr miss mem lowered translated rfl
+      accepted found lazy nullary code repr miss mem lowered translated rfl
       legal.trace legal.args legal.owned world relN args cache imageN
     exact failure_reaches_target (art := before) (hosts := hosts)
       (unslotted_step (reuse := .lists calls) (budgetGuard := guard)
         (init := init) (am0 := am) (entryFn := f) art order order.lowered order.valid layout adapted
-        accepted.wide (closuresReady_of_compile art) run.admissible resolvedN legal.args legal.owned lazy miss run.related run.frugal)
+        accepted (closuresReady_of_compile art) run.admissible resolvedN legal.args legal.owned lazy miss run.related run.frugal)
       failed st
 
 /-! ## 3. The request behind a failure -/

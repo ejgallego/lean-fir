@@ -445,7 +445,7 @@ theorem hostedServices_externalCall_obligation {reuse : FirTalos.Concrete.Hostin
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {entryFn : Wasm.Function}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse compiled.artifact.symbolic = .ok hosts)
     (customFrameMono :

@@ -28,7 +28,7 @@ variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
 
 private theorem contract_of_scalar_termination
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (services : HostServices) (tgt : TargetOracle)
     (term : ∀ {input init},
       LegalInput mod entry (instanceSlots art.artifact) oracle
@@ -71,7 +71,7 @@ both terminate without calling the host. The result may come from either
 branch and the address map is unchanged. -/
 theorem caseDefault_behavior
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code (.cases cs))
@@ -137,7 +137,7 @@ hosted contract. The first parameter can be any UInt8. The default arm
 handles every value other than the explicit constructor tag. -/
 theorem caseDefault_meetsContract
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code (.cases cs))
@@ -196,7 +196,7 @@ theorem ScalarCaseProgram.importFree {program : ImpureProgram}
 resolution, including for modules that mix both kinds of declaration. -/
 theorem ScalarCaseProgram.meetsContract (fragment : ScalarCaseProgram mod.program)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (repr : ImpureType.ofExpr? decl.type = some (.scalar t))

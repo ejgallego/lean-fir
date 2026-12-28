@@ -73,15 +73,15 @@ theorem binaryMeetsContract_simpleGround_core
       | fault => exact Or.inr rfl
     · exact (decls.arbitrary_oracle (T := hostedModelIn (.lists CallGuard.strict) hostedServices)
         (art := h) (tgt := tgt) (fun oracle admissible =>
-          let ⟨d, body, ty, found, code, repr⟩ := compiled_code_entry h accepted.wide
+          let ⟨d, body, ty, found, code, repr⟩ := compiled_code_entry h accepted
           let nullary : d.params = #[] := by
             cases emptyParams : d.params.isEmpty with
             | true => simpa using emptyParams
             | false =>
-              have regular := regular_of_nonempty_params accepted.wide found emptyParams
+              have regular := regular_of_nonempty_params accepted found emptyParams
               rw [ground] at regular
               cases regular
-          compiled_meetsContract_of_simpleGround h oracle tgt accepted.wide (closuresReady_of_compile h) admissible
+          compiled_meetsContract_of_simpleGround h oracle tgt accepted (closuresReady_of_compile h) admissible
             (fun req _ _ _ _ _ wf => (decls.no_request req wf).elim)
             (.inr unslotted) found nullary ground code repr)).1
   refine ⟨refinement,

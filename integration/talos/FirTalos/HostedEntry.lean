@@ -143,10 +143,10 @@ variable {oracle : Spec.ExternalOracle .bits32}
 
 /-- Acceptance supplies both static checks and an empty startup schedule. -/
 theorem accepted_start (accepted : Accepted mod entry) :
-    Spec.checkModule .bits32 mod = true ∧ mod.initOrder = [] := accepted.wide.start
+    Spec.checkModule .bits32 mod = true ∧ mod.initOrder = [] := accepted.start
 
 /-- A function that an accepted run calls directly has no refined parameter. -/
-theorem accepted_callee_unrefined (accepted : WideAccepted mod entry)
+theorem accepted_callee_unrefined (accepted : Accepted mod entry)
     {xs : Array (Spec.Value .bits32)} {rt now : Spec.Runtime .bits32} {n : Nat}
     {policy : Spec.ExclusivityPolicy .bits32} {sc : Spec.Scope .bits32}
     {d : LCNF.LetDecl .impure} {tail : Spec.Code} {frames : List (Spec.Frame .bits32)}
@@ -159,7 +159,7 @@ theorem accepted_callee_unrefined (accepted : WideAccepted mod entry)
     (Unrefined.direct_entered accepted.start.2 reached value) found
 
 theorem regular_start
-    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
     (inputs : Spec.RC.Inputs decl.params.toList input.args.toList) :
     ∃ ty, ImpureType.ofExpr? decl.type = some ty ∧
@@ -233,7 +233,7 @@ def entryFrame (store : Wasm.Store Host) (f : Wasm.Function) (init : TargetInit)
 and the adapted function's callee frame. No intermediate frame or local
 simulation witness is an input. -/
 theorem regular_entry
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
@@ -322,7 +322,7 @@ variable {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
 frame. The source may take any number of covered steps. The target clock,
 all intermediate code images, and the final return transition are derived. -/
 theorem regular_scalar_return_refines {count : Nat} {t : ScalarType}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (fresh : input.rt.trace = #[]) (empty : input.base = []) (uncached : input.rt.globals = [])
@@ -408,7 +408,7 @@ start exists. All charged related starts have a run and refine, including
 when the caller did not choose the packed witness. -/
 theorem compiled_scalar_return {count : Nat} {t : ScalarType} {slots : List Name}
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi input)
     (empty : input.base = []) (uncached : input.rt.globals = [])
     (small : SmallRun mod oracle entry input)

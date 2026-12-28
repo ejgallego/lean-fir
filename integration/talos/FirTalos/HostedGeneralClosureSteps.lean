@@ -134,7 +134,7 @@ theorem closureSteps_of_tier1 (checked : Spec.checkTier1Ownership .bits32 mod en
   | _ => rw [hVal] at closure; cases closure
 
 section
-variable (accepted : WideAccepted mod entry)
+variable (accepted : Accepted mod entry)
   (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
   (tablesEq : tables = .ofModule art.symbolic)
   (framed : ApplyFacts mod art caches closureCands (closureCands.getD mod.program.decls) →

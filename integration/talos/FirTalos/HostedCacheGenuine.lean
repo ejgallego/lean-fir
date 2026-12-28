@@ -505,7 +505,7 @@ contain a source value that has passed that declaration's result check. -/
 theorem cacheValues_of_genuine
     {m : Spec.Module} {entry : Name} {art : FirTalos.HostedArtifact}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
-    (accepted : WideAccepted m entry)
+    (accepted : Accepted m entry)
     (sourceFacts : CacheSources m art)
     (genuineCaches : GenuineCaches m oracle input.rt) :
     CacheValues (FirTalos.Concrete.cacheDeclarations art.symbolic) input.rt.globals := by
@@ -528,7 +528,7 @@ theorem initializeInstance_of_genuine
     {m : Spec.Module} {entry : Name} {art : HostedArtifact}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
     {init : TargetInit} {am : AddrMap}
-    (accepted : WideAccepted m entry)
+    (accepted : Accepted m entry)
     (sources : CacheSources m art)
     (genuine : GenuineCaches m oracle input.rt)
     (related : CachesRel am input.rt.globals init.state.caches)
@@ -565,7 +565,7 @@ theorem compiledCacheStart
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
     {init : TargetInit} {am : AddrMap}
     (art : CompiledArtifact FirTalos.hostedBackend m.program entries entry)
-    (accepted : WideAccepted m entry)
+    (accepted : Accepted m entry)
     (genuine : GenuineCaches m oracle input.rt)
     (related : CachesRel am input.rt.globals init.state.caches)
     (externals : ConcreteExternalImpl) :

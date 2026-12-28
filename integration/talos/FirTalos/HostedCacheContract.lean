@@ -28,7 +28,7 @@ variable {mod : Spec.Module} {entry : Name} {decl : Spec.Decl}
 private theorem cached_target {c : ConcreteValue} {am : AddrMap} {s : Spec.ScalarValue .bits32}
     (chain : ScalarBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program #[entry] entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)
@@ -91,7 +91,7 @@ open private concrete_scalar_related from FirTalos.HostedCacheSource
 private theorem cache_behavior
     (chain : ScalarBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program #[entry] entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)
@@ -151,7 +151,7 @@ instance, with arbitrary caller roots and unslotted cache entries. -/
 theorem ScalarBody.meetsContract_cached
     (chain : ScalarBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program #[entry] entry)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)

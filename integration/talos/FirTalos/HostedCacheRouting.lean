@@ -135,7 +135,7 @@ private theorem routed_lookup
     exact fresh.1 (Array.mem_map.mpr ⟨_,Array.getElem_mem hj,beq_iff_eq.mp match'⟩)
 
 private theorem scalar_row (chain : ScalarBody body count)
-    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body) (nullary : decl.params.isEmpty = true)
     (result : effectiveDeclarationResultKind? decl = some kind)
     (lowered : lowerWithTailCalls mod.program = .ok pre)
@@ -189,7 +189,7 @@ The source program can contain arbitrary other declarations. -/
 theorem ScalarBody.routedEvaluator
     (chain : ScalarBody body count)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program #[entry] entry)
-    (accepted : WideAccepted mod entry) (found : mod.program.findDecl? entry = some decl)
+    (accepted : Accepted mod entry) (found : mod.program.findDecl? entry = some decl)
     (code : decl.value = .code body) (nullary : decl.params.isEmpty = true)
     (result : effectiveDeclarationResultKind? decl = some kind)
     (single : art.artifact.symbolic.initializers = #[entry]) :

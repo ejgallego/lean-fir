@@ -2643,7 +2643,7 @@ theorem ResetReuseBody.ends_or_validCut
     {hosts : FirTalos.Concrete.ResolvedHosts} {init : TargetInit}
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -3059,7 +3059,7 @@ theorem owned_return_of_accepted
     {decl : Spec.Decl} {ty : ImpureType}
     {input : SourceInput} {n : Nat} {v : Spec.Value .bits32}
     {rt : Spec.Runtime .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (repr : ImpureType.ofExpr? decl.type = some ty)
@@ -3177,7 +3177,7 @@ theorem resetReuse_behavior_or_exhaust
     {input : SourceInput} {init : TargetInit}
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -3359,7 +3359,7 @@ theorem ResetReuseProgram.meetsContract
     (fragment : ResetReuseProgram mod.program)
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
@@ -3473,7 +3473,7 @@ theorem ResetReuseProgram.meetsContract_of_checkOwnership
     (fragment : ResetReuseProgram mod.program)
     (chain : ResetReuseBody body b)
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (strict : Spec.checkOwnership .bits32 mod entry = .ok ())
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)

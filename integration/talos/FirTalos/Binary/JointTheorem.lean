@@ -15,8 +15,8 @@ namespace FirTalos.Linking.Joint
 open Fir.Compiler.Primitives
 
 /-- **The binary meets the contract** for every accepted program whose private imports are closure operations or
-operations of `All.entry`. The premises are listed at `JointContract`. `Accepted` still admits no program that creates
-a closure. -/
+operations of `All.entry`. The premises are listed at `JointContract`. `Accepted` also admits programs that create and
+apply closures. -/
 theorem tableContract : JointContract tablePrimitives tableHostIn All.entry (.pair tableHostIn) :=
   jointContract_closures All.entry (.pair tableHostIn) rfl
 

@@ -180,7 +180,7 @@ theorem hostedMeetsContract_regular_with_externals
     (regular : (mod.metaOf entry).initClass = .regular) :
     MeetsContract (hostedModelIn (.lists FirTalos.Concrete.CallGuard.strict) hostedServices)
       art src (scalarExternalTarget mod) := by
-  exact compiled_meetsContract_of_protocol art src (scalarExternalTarget mod) accepted.wide (closuresReady_of_compile art) admissible
+  exact compiled_meetsContract_of_protocol art src (scalarExternalTarget mod) accepted (closuresReady_of_compile art) admissible
     (privateScalarLeaf_oracleRel
       (tables := ClosureTables.ofModule art.artifact.symbolic) privateImports noLeaf agrees)
     (.inl regular)
@@ -205,15 +205,15 @@ theorem hostedMeetsContract_ground_with_externals
     unfold instanceSlots
     rw [cacheDeclarationNames art.artifact, empty]
     simp
-  obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted.wide
+  obtain ⟨d, body, t, found, code, repr⟩ := compiled_code_entry art accepted
   have nullary : d.params = #[] := by
     cases emptyParams : d.params.isEmpty with
     | true => simpa using emptyParams
     | false =>
-      have reg := regular_of_nonempty_params accepted.wide found emptyParams
+      have reg := regular_of_nonempty_params accepted found emptyParams
       rw [ground] at reg
       cases reg
-  exact compiled_meetsContract_of_simpleGround art src (scalarExternalTarget mod) accepted.wide (closuresReady_of_compile art)
+  exact compiled_meetsContract_of_simpleGround art src (scalarExternalTarget mod) accepted (closuresReady_of_compile art)
     admissible (privateScalarLeaf_oracleRel privateImports noLeaf agrees)
     (.inr unslotted) found nullary ground code repr
 

@@ -1486,7 +1486,7 @@ private theorem refCtor_step_exec_frames
     {frames : List StructuredWasmFrame} {store : Wasm.Store Host}
     {initial : StructuredWasmState Host} {ls : Wasm.Locals} {am : AddrMap}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -2530,7 +2530,7 @@ private theorem run_or_exhaust_aux
     {initial : StructuredWasmState Host}
     {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
     {vctx : Fir.Wasm.CheckContext}
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (safe : NoLocalFault mod entry oracle input)
@@ -4390,7 +4390,7 @@ theorem ResetReuseBody.run_or_exhaust
     {vctx : Fir.Wasm.CheckContext} {vLabels : List Fir.Wasm.LabelTarget}
     {sValid : Fir.Wasm.OperandStack} {flValid : Fir.Wasm.Flow}
     (chain : ResetReuseBody body b)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (safe : NoLocalFault mod entry oracle input)
@@ -4659,7 +4659,7 @@ private theorem resetReuse_noCalls
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code} {b : Nat}
     {oracle : Spec.ExternalOracle .bits32} {input : SourceInput}
     (chain : ResetReuseBody body b)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -4701,7 +4701,7 @@ private theorem resetReuse_noCalls
 private theorem atTime_oracle_indep_of_resetReuse
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code}
     {o₁ o₂ : Spec.ExternalOracle .bits32} {input : SourceInput}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -4760,7 +4760,7 @@ theorem smallRun_transport_resetReuse
     {mod : Spec.Module} {entry : Name} {decl : Spec.Decl} {body : Spec.Code} {b : Nat}
     {o₁ o₂ : Spec.ExternalOracle .bits32} {input : SourceInput}
     (chain : ResetReuseBody body b)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)

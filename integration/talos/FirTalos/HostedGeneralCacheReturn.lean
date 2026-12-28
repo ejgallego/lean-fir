@@ -1490,7 +1490,7 @@ initial `GenuineCaches`, and ANY reachable step `n`:
 private theorem genuineCaches_and_frames_of_atTime
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -1781,7 +1781,7 @@ At ANY reachable step `n` of ANY `Accepted` program under ANY `Admissible` oracl
 theorem genuineCaches_of_atTime
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {s : Spec.State .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -1796,7 +1796,7 @@ theorem genuineCaches_of_atTime
 theorem genuineLift_of_atTime
     {mod : Spec.Module} {entry : Name} {oracle : Spec.ExternalOracle .bits32}
     {input : SourceInput} {n : Nat} {s : Spec.State .bits32}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2563,7 +2563,7 @@ theorem generalFrameV2_cacheTop_return
     {x : FVarId} {name : Name} {slot setId : Nat}
     {guardLs : Wasm.Locals}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2664,7 +2664,7 @@ theorem generalFrameV2_cacheBind_return
     {amSaved : AddrMap} {callerRetKind ky : AbiKind}
     (hCustomMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -2854,7 +2854,7 @@ theorem generalFrameV2_cacheNested_return
     {amSaved : AddrMap} {callerRetKind ky : AbiKind}
     (hCustomMono : ∀ {sf wf a a' rk}, CustomFrame sf wf a rk → a.Extends a' → CustomFrame sf wf a' rk)
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)
@@ -3053,7 +3053,7 @@ theorem generalFrameV2_cacheFrame_return
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
     (resolved : FirTalos.Concrete.resolveHostsIn reuse art.symbolic = .ok hosts)
     (tablesEq : tables = .ofModule art.symbolic)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (admissible : Spec.ExternalOracle.Admissible mod oracle)

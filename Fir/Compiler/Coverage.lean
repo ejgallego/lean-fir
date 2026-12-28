@@ -17,7 +17,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler.Contract Fir.Wasm
 
 theorem accepted_program_names_unique {m : Spec.Module} {entry : Name}
     (accepted : Accepted m entry) : m.program.NamesUnique := by
-  have moduleChecked : Spec.checkModule .bits32 m = true := accepted.wide.start.1
+  have moduleChecked : Spec.checkModule .bits32 m = true := accepted.start.1
   exact (Spec.checkModule_sound moduleChecked).typed.names
 
 theorem validateSupportedDecl_succeeds

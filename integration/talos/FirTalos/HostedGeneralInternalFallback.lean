@@ -913,7 +913,7 @@ theorem erasedCall_enter_obligation
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (hCheckedMod : Spec.checkModule .bits32 mod = true)
     (hValid : validateModule art.symbolic = .ok ())
     (hPushErased : PushesErasedBind mod art caches closureCands CustomFrame)
@@ -1497,7 +1497,7 @@ theorem internalCallFallback_obligation
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap}
     {initial : StructuredWasmState Host} {reuse : FirTalos.Concrete.Hosting}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (hChecked : Spec.checkModule .bits32 mod = true)
     (hLower : Fir.Wasm.lowerWithClosureTargetFilter mod.program closureTargets? = .ok art.symbolic)
     (hValid : validateModule art.symbolic = .ok ())

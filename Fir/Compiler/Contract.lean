@@ -657,26 +657,28 @@ def MeetsContract {m : Spec.Module} {entries : Array Name} {entry : Name} (T : T
   NoExhaustionWithinHeadroom art legal (RelatedStart (T.HeapRel art.artifact)) (T.FitsHeadroom art.artifact tgt m entry) (T.Behaves tgt) ∧
   ValidCutIsReal art cut legal (RelatedStart (T.HeapRel art.artifact)) (T.Behaves tgt)
 
-/-- The domain: what A5 certifies, without refined parameters. The checker also
-excludes initializers. -/
+/-- The domain: the programs that the wide ownership check certifies, also those that create and apply closures, without
+refined parameters. The checker also excludes initializers. -/
 def Accepted (m : Spec.Module) (entry : Name) : Prop :=
-  Spec.checkTier1Ownership .bits32 m entry = .ok () ∧ Unrefined.unrefined m entry = true
+  Spec.checkTier1Wide .bits32 m entry = .ok () ∧ Unrefined.unrefined m entry = true
 
 /-- `Accepted` as one check. -/
 def accepts (m : Spec.Module) (entry : Name) : Bool :=
-  (Spec.checkTier1Ownership .bits32 m entry).isOk && Unrefined.unrefined m entry
+  (Spec.checkTier1Wide .bits32 m entry).isOk && Unrefined.unrefined m entry
 
 theorem accepted_of_accepts {m : Spec.Module} {entry : Name} (ok : accepts m entry = true) :
     Accepted m entry := by
   simp only [accepts,Bool.and_eq_true] at ok
   refine ⟨?_,ok.2⟩
-  cases run : Spec.checkTier1Ownership .bits32 m entry with
+  cases run : Spec.checkTier1Wide .bits32 m entry with
   | ok _ => rfl
   | error _ => rw [run] at ok; cases ok.1
 
-/-- What A5 certifies. -/
-theorem Accepted.tier1 {m : Spec.Module} {entry : Name} (accepted : Accepted m entry) :
-    Spec.checkTier1Ownership .bits32 m entry = .ok () := accepted.1
+/-- The check without closures is enough. -/
+theorem Accepted.of_tier1 {m : Spec.Module} {entry : Name}
+    (checked : Spec.checkTier1Ownership .bits32 m entry = .ok ()) (unrefined : Unrefined.unrefined m entry = true) :
+    Accepted m entry :=
+  ⟨Spec.checkTier1Wide_of_closures (Spec.checkTier1Closures_of_ownership checked), unrefined⟩
 
 /-- An accepted entry has no refined parameter. -/
 theorem Accepted.entry_unrefined {m : Spec.Module} {entry : Name} (accepted : Accepted m entry)

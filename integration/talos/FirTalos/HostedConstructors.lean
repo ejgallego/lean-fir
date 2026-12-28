@@ -63,7 +63,7 @@ private theorem load_constructor
     (fallback : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
     (target : AdaptedModule) (hosts : FirTalos.Concrete.ResolvedHosts)
     (initial : Wasm.Store Host) (rest : Wasm.Program) (frames : List StructuredWasmFrame)
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -114,7 +114,7 @@ private theorem load_constructor
 public simulation from the first argument load to the instruction after
 the assignment. The source arity determines the complete segment length. -/
 theorem constructor_segment
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
@@ -182,7 +182,7 @@ theorem constructor_segment
 execution excludes an earlier wrong step at the allocation. The failed
 call then determines the exact exhaustion index, byte charge and trace. -/
 theorem constructor_exhaustion
-    (accepted : WideAccepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (entryArgs : Spec.EntryArgs mod entry input.args input.base)
     (owned : Spec.Owned mod (Spec.start mod entry input.args input.rt) [] Spec.noSlots input.base)
     (reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle

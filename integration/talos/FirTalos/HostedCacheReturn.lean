@@ -87,7 +87,7 @@ private theorem Evaluating.advance {st next : Spec.State .bits32}
 
 /-- On a cold caller state the entry runs under the source cache frame. -/
 theorem cachedEntry_start (oracle : Spec.ExternalOracle .bits32)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)
@@ -117,7 +117,7 @@ when the caller only supplies the historical run inside `Genuine.run`. -/
 theorem ScalarBody.cachedReturnType
     {base : List Spec.Location} {tr : Array Observed} {w : Nat} {r : SourceResult}
     (chain : ScalarBody body count)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (nullary : decl.params.isEmpty = true)
     (code : decl.value = .code body)

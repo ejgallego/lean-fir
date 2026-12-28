@@ -71,7 +71,7 @@ theorem mkInitialSimState_of_void_row {reuse : FirTalos.Concrete.Hosting}
     {CustomFrame : List (Spec.Frame .bits32) → List StructuredWasmFrame → AddrMap → AbiKind → Prop}
     {budgetGuard : Prop}
     {input : SourceInput} {init : TargetInit} {am0 : AddrMap} {f : Wasm.Function}
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
@@ -216,7 +216,7 @@ necessarily has a singleton-result validated initializer signature and therefore
 cannot have source return type `.void`. -/
 theorem slotted_implies_nonvoid
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry)
+    (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
     (repr : ImpureType.ofExpr? decl.type = some ty)
     (slotted : entry ∈ instanceSlots art.artifact) :
@@ -283,7 +283,7 @@ of a regular `.void`-returning export. -/
 private theorem void_regular_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -377,7 +377,7 @@ elimination, across both `Hosting` modes. -/
 theorem compiled_meetsContract_of_void_regular
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
@@ -402,7 +402,7 @@ theorem compiled_meetsContract_of_void_regular
 classified source return type (void or non-void). -/
 private theorem compiled_code_entry
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
-    (accepted : WideAccepted mod entry) :
+    (accepted : Accepted mod entry) :
     ∃ d b t, mod.program.findDecl? entry = some d ∧ d.value = .code b ∧
       ImpureType.ofExpr? d.type = some t := by
   have checked := accepted.start.1
@@ -425,7 +425,7 @@ and `.lists guard`), with NO `(art.abi : HostedAbi).results ≠ []` hypothesis. 
 theorem compiled_meetsContract_of_protocol
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (closures : ClosuresReady mod entry)
+    (accepted : Accepted mod entry) (closures : ClosuresReady mod entry)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (relatedHost : OracleRel mod
       (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)

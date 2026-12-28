@@ -23,7 +23,7 @@ names of apply functions and closure tables that do not resolve. -/
 theorem hosted_wide_correct {reuse : FirTalos.Concrete.Hosting} {mod : Spec.Module} {entries : Array Name}
     {entry : Name} (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (src : Spec.ExternalOracle .bits32) (tgt : TargetOracle)
-    (accepted : WideAccepted mod entry) (request : entry ∈ entries)
+    (accepted : Accepted mod entry) (request : entry ∈ entries)
     (admissible : Spec.ExternalOracle.Admissible mod src)
     (related : OracleRel mod (MemRel reuse (ClosureTables.ofModule art.artifact.symbolic)) src tgt)
     [FirTalos.ClosureShapes.Serves mod.program reuse] :
