@@ -139,6 +139,35 @@ theorem div_boundary : Boundary div divStart 16 :=
 theorem mod_boundary : Boundary mod modStart 16 :=
   boundary mod_legal mod_small.1 (by decide) (by decide) (by rw [mod_charge]; decide)
 
+theorem div_wide_boundary : Boundary div divWide 64 :=
+  boundary div_wide_legal div_wide_small.1 (by decide) (by decide) (by rw [div_wide_charge]; decide)
+
+theorem mod_wide_boundary : Boundary mod modWide 8 :=
+  boundary mod_wide_legal mod_wide_small.1 (by decide) (by decide) (by rw [mod_wide_charge]; decide)
+
+theorem pow_wide_boundary : Boundary pow powWide 64 :=
+  boundary pow_wide_legal pow_wide_small.1 (by decide) (by decide) (by rw [pow_wide_charge]; decide)
+
+/-- Even a headerless two-limb remainder buffer would go past the last
+address. The source run and the related initial heap do not depend on
+selecting a host. The last implication retains both host obligations. -/
+theorem mod_wide_no_workspace {entries}
+    (art : CompiledArtifact typedBinaryBackend mod.program entries `zero)
+    (accepted : Accepted mod `zero)
+    (room : linkedReportFinish art.artifact.linked + floorBytes ≤ wordModulus - 8) :
+    ∃ init, RelatedStart (binaryHeapRel art.artifact) art modWide init ∧
+      init.state.mem.heapCursor = wordModulus - 8 ∧
+      ¬ init.state.mem.AddressSpaceBudget (payloadBytes (.natural (2^64 + 1))) ∧
+      (∀ tgt, Hosts mod scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning tgt →
+        Frugal mod (binaryHeapRel art.artifact) scalarPrimitives.meaning tgt →
+        binaryHeadroom art.artifact tgt mod `zero modWide init) := by
+  obtain ⟨init, related, cursor, _, cert⟩ := mod_wide_boundary art accepted room
+  refine ⟨init, related, cursor, ?_, cert⟩
+  intro budget
+  have limit := budget.endWithinAddressSpace
+  rw [cursor, show payloadBytes (.natural (2^64 + 1)) = 16 by decide +kernel] at limit
+  exact (by decide : ¬ wordModulus - 8 + 16 ≤ wordModulus) limit
+
 private def request : Spec.Request .bits32 := {
   name := ``Nat.pow
   params := #[⟨⟨.num `x 0⟩, `x, tobject, false⟩, ⟨⟨.num `x 1⟩, `x, tobject, false⟩]

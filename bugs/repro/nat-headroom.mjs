@@ -12,16 +12,27 @@ const budgets = new Map([
   ["Nat.pow", [56, 64, 72, 80, 88, 96]],
 ])
 
+// These are diagnostic probes for the remaining fallbacks. The last
+// margin in each row must still succeed if their workspace changes.
+const wideBudgets = new Map([
+  ["Nat.div", [64, 96, 104]],
+  ["Nat.mod", [8, 48, 56]],
+  ["Nat.pow", [64, 88, 96]],
+])
+
 // Each input and result here comes directly from the source run in Lean.
-const rows = readFileSync(".deps/nat-headroom/samples.tsv", "utf8").trimEnd().split("\n")
-const samples = rows.map(row => {
-  const [name, x, y, result, charge] = row.split("\t")
-  assert(budgets.has(name))
-  const margins = budgets.get(name)
-  assert(2 ** 20 - Number(charge) < margins[0])
-  return {name, x: BigInt(x), y: BigInt(y), result: BigInt(result), margins}
-})
-assert.deepEqual(samples.map(s => s.name), Array.from(budgets.keys()))
+function samples(file, limits) {
+  const rows = readFileSync(`.deps/nat-headroom/${file}.tsv`, "utf8").trimEnd().split("\n")
+  const data = rows.map(row => {
+    const [name, x, y, result, charge] = row.split("\t")
+    assert(limits.has(name))
+    const margins = limits.get(name)
+    assert(0 <= 2 ** 20 - Number(charge) && 2 ** 20 - Number(charge) < margins[0])
+    return {name, x: BigInt(x), y: BigInt(y), result: BigInt(result), margins}
+  })
+  assert.deepEqual(data.map(s => s.name), Array.from(limits.keys()))
+  return data
+}
 
 // Controls for the exact-size product and the single-limb divisor path.
 const controls = [
@@ -29,6 +40,11 @@ const controls = [
   {name: "Nat.div", x: 2n ** 33n, y: 2n ** 32n + 1n, margins: [16, 96]},
   {name: "Nat.mod", x: 2n ** 32n + 2n, y: 2n ** 32n + 1n, margins: [16, 96]},
 ]
+
+function resultBytes(value) {
+  if (value < 2n ** 31n) return 0
+  return 32 + 8 * Math.ceil(value.toString(2).length / 64)
+}
 
 function execute(module, x, y, slack, expected) {
   const e = new WebAssembly.Instance(module).exports
@@ -64,34 +80,50 @@ function execute(module, x, y, slack, expected) {
     ? host.decodeImmediate(reply)
     : host.readNatural(reply, host.readHeader(reply))
   assert.equal(actual, expected)
+  if (resultBytes(expected) === 0) {
+    assert.equal(host.classify(reply), "immediate")
+  } else {
+    assert(reply >= start, "expected a fresh result")
+    const header = host.readHeader(reply)
+    assert.equal(header.rc, 1)
+    assert.equal(header.bytes, resultBytes(expected))
+  }
   for (const [p, copy] of kept) {
     assert.deepEqual(new Uint8Array(e.memory.buffer, p, copy.length), copy, "borrowed input changed")
   }
   return (e.fir_heap_frontier() >>> 0) - start
 }
 
-let trials = 0, traps = 0
-for (const {name, x, y, margins, result} of [...samples, ...controls]) {
-  const bytes = readFileSync(`.deps/nat-headroom/${name}.wasm`)
-  assert(WebAssembly.validate(bytes))
-  const module = new WebAssembly.Module(bytes)
-  assert.deepEqual(WebAssembly.Module.imports(module), [])
-  const value = {
-    "Nat.div": () => x / y, "Nat.mod": () => x % y,
-    "Nat.pow": () => x ** y, "Nat.mul": () => x * y,
-  }[name]()
-  if (result !== undefined) assert.equal(result, value, "source disagrees with BigInt")
-  const results = []
-  for (const margin of [undefined, ...margins]) {
-    const growth = execute(module, x, y, margin, value)
-    ++trials
-    if (growth === "OOM") {
-      ++traps
-      // An implementation that uses less scratch can pass every probe.
-      assert(result !== undefined && margin < 96, "a control or roomy run trapped")
+function probe(inputs, diagnostic) {
+  let trials = 0, traps = 0
+  for (const {name, x, y, margins, result} of inputs) {
+    const bytes = readFileSync(`.deps/nat-headroom/${name}.wasm`)
+    assert(WebAssembly.validate(bytes))
+    const module = new WebAssembly.Module(bytes)
+    assert.deepEqual(WebAssembly.Module.imports(module), [])
+    const value = {
+      "Nat.div": () => x / y, "Nat.mod": () => x % y,
+      "Nat.pow": () => x ** y, "Nat.mul": () => x * y,
+    }[name]()
+    if (result !== undefined) assert.equal(result, value, "source disagrees with BigInt")
+    const results = []
+    for (const margin of [undefined, ...margins]) {
+      const growth = execute(module, x, y, margin, value)
+      ++trials
+      if (growth === "OOM") {
+        ++traps
+        assert(diagnostic && margin < margins.at(-1), "unexpected exhaustion")
+      } else if (diagnostic) {
+        assert(growth >= resultBytes(value) && growth < margins.at(-1))
+      } else {
+        assert.equal(growth, resultBytes(value), "extra frontier growth")
+      }
+      results.push(`${margin ?? "normal"}=${growth}`)
     }
-    results.push(`${margin ?? "normal"}=${growth}`)
+    console.log(`${name} ${x} ${y} → ${value}   ${results.join(" ")}`)
   }
-  console.log(`${name} ${x} ${y} → ${value}   ${results.join(" ")}`)
+  console.log(`${trials} ${diagnostic ? "fallback" : "regression"} trials, ${traps} marked exhaustion traps.`)
 }
-console.log(`${trials} trials, ${traps} marked exhaustion traps. Each pair shows free bytes and cursor growth.`)
+
+probe([...samples("samples", budgets), ...controls], false)
+probe(samples("wide", wideBudgets), true)
