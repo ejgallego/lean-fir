@@ -1,11 +1,12 @@
 import FirTalos.Binary.JointAll
-import FirTalos.Binary.JointPlacement
+import FirTalos.Binary.JointApplication
+import FirTalos.Binary.ClosureEntry
 
 /-!
 # The contract of the final binary for the table of helpers
 
 One theorem for all programs whose imports the table covers. It has no case for a family of helpers:
-a new entry of `All.entry` extends it without a new proof.
+a new entry of `All.entry` extends it without a new proof. `ClosureEntry.pair` covers the two closure operations.
 -/
 
 set_option autoImplicit false
@@ -13,9 +14,10 @@ namespace FirTalos.Linking.Joint
 
 open Fir.Compiler.Primitives
 
-/-- **The binary meets the contract** for every accepted program without closures whose private imports
-`All.entry` covers. The premises are listed at `JointContract`. -/
-theorem tableContract : JointContract tablePrimitives tableHostIn All.entry (.none tableHostIn) :=
-  jointContract All.entry
+/-- **The binary meets the contract** for every accepted program whose private imports are closure operations or
+operations of `All.entry`. The premises are listed at `JointContract`. `Accepted` still admits no program that creates
+a closure. -/
+theorem tableContract : JointContract tablePrimitives tableHostIn All.entry (.pair tableHostIn) :=
+  jointContract_closures All.entry (.pair tableHostIn) rfl
 
 end FirTalos.Linking.Joint
