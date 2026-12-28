@@ -1,3 +1,4 @@
+import Fir.Compiler.GeneralCoverage
 import FirTalos.HostedAdapterCoverage
 import FirTalos.HostedModel
 import FirTalos.ReturnShape
@@ -149,6 +150,7 @@ open Fir.Compiler.Coverage
 open private returnTableModule from FirTalos.ReturnShape
 
 private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
+    (noApply : ∀ d ∈ mod.program.decls, applyArity? d.name = none)
     (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
     (unique : mod.program.NamesUnique) :
     ∃ fs : Array Fir.Wasm.Function,
@@ -165,9 +167,7 @@ private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
     have none_ : applyFunctions mod.program mod.program.decls fs = #[] :=
       applyFunctions_eq_empty fun fn mem => (facts fn mem).2.2.2.1
     refine lowerWithClosureTargetFilter_ok_iff.mpr
-      ⟨fs, #[], by rw [empty]; exact rows, no_external fragment, ?_, ?_, ?_⟩
-    · change ∀ f ∈ applyFunctions mod.program mod.program.decls fs, _
-      rw [none_]; simp
+      ⟨fs, #[], by rw [empty]; exact rows, no_external fragment, noApply, ?_, ?_⟩
     · change ∀ op ∈ collectRuntimeOps (fs ++ applyFunctions mod.program mod.program.decls fs), _
       rw [none_, Array.append_empty, closed]; simp
     · change _ = loweredModule mod.program fs (applyFunctions mod.program mod.program.decls fs) #[]
@@ -238,6 +238,7 @@ private theorem compiledTable {fs : Array Fir.Wasm.Function}
 complete pipeline. A scalar body makes both tail-call rewriting and cache
 routing inert. The two concrete validators still run on the emitted module. -/
 theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
+    (noApply : ∀ d ∈ mod.program.decls, applyArity? d.name = none)
     (unique : mod.program.NamesUnique)
     (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
     (validate : ∀ (fs : List Wasm.Function) (es : List Wasm.Export),
@@ -247,7 +248,7 @@ theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
       source.initializers = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
-  obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw lowerRow unique
+  obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw noApply lowerRow unique
   have checked : validateModule (returnTableModule fs) = .ok () :=
     Coverage.validateReturnTable fs names noCalls (fun f h => (rows f h).1)
   refine ⟨_, raw, compiledTable raw checked rows, rfl, ?_⟩
@@ -306,7 +307,8 @@ theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
       source.initializers = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
-  refine fragment.scalar.lowered_of_rows (shape := PhysicalReturn) unique ?_ ?_
+  refine fragment.scalar.lowered_of_rows (shape := PhysicalReturn)
+    (GeneralCoverage.noApplyNameCollision_of_wasmSupported supported) unique ?_ ?_
   · intro d member
     obtain ⟨x, ret⟩ := fragment d member
     obtain ⟨fn, result, validates⟩ := Coverage.lowerDecl_supported_return_validated

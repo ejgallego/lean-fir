@@ -59,7 +59,8 @@ theorem ScalarProgram.lowered (fragment : ScalarProgram mod.program)
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
       source.initializers = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a :=
-  fragment.lowered_of_rows unique (fragment.row supported) validateScalars
+  fragment.lowered_of_rows (GeneralCoverage.noApplyNameCollision_of_wasmSupported supported) unique
+    (fragment.row supported) validateScalars
 
 open private route_empty from FirTalos.HostedScalarModule
 

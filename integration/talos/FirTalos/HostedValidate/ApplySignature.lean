@@ -70,7 +70,7 @@ theorem generated_of_called (low : Fir.Wasm.lower prog = .ok raw)
     (mem : fn ∈ raw.functions.toList) (source : ∃ d ∈ prog.decls, d.name = fn.name) :
     ApplyRows prog raw fn.body := by
   obtain ⟨declared, _, _, _, fresh, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp low
-  change ∀ f ∈ applyFunctions prog prog.decls declared, _ at fresh
+  replace fresh := applyFunctions_fresh (targets := prog.decls) (functions := declared) fresh
   have orig : fn ∈ declared := by
     change fn ∈ (declared ++ applyFunctions prog prog.decls declared).toList at mem
     rcases Array.mem_append.mp (Array.mem_toList_iff.mp mem) with orig | gen

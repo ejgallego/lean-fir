@@ -1512,7 +1512,7 @@ theorem lower_success_function_source
   · exact .inl (filterMapM_source_of_mem rows member)
   · obtain ⟨n, same⟩ := mem_applyFunctions member
     refine .inr ⟨n, same, fun decl declMember eq => ?_⟩
-    have none_ := Array.find?_eq_none.mp (fresh function member) decl declMember
+    have none_ := Array.find?_eq_none.mp (applyFunctions_fresh fresh function member) decl declMember
     simp [eq] at none_
 
 /-- The function of the module with the name of a declaration is its lowering. -/

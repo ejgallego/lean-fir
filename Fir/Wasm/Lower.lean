@@ -3259,7 +3259,7 @@ def lowerWithClosureTargetFilter (program : Fir.LeanIR.ImpureProgram)
   let declared ← program.decls.filterMapM
     (lowerDeclWithClosureCandidates program cachedDeclarations closureCandidates?)
   let applied := applyFunctions program (closureCandidates?.getD program.decls) declared
-  unless applied.all fun function => (program.findDecl? function.name).isNone do
+  unless program.decls.all fun decl => (applyArity? decl.name).isNone do
     throw (.malformed "a declaration uses the name of a generated apply function")
   let functions := declared ++ applied
   let operations := collectRuntimeOps functions

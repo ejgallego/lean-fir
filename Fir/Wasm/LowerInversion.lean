@@ -115,7 +115,7 @@ theorem lowerWithClosureTargetFilter_ok_iff {program : Fir.LeanIR.ImpureProgram}
         program.decls.filterMapM (lowerDeclWithClosureCandidates program
           (cachedDeclarationNames program) candidates?) = .ok declared ∧
         program.decls.filterMapM externalDeclarationRow = .ok externals ∧
-        (∀ f ∈ applied, program.findDecl? f.name = none) ∧
+        (∀ decl ∈ program.decls, applyArity? decl.name = none) ∧
         (∀ op ∈ collectRuntimeOps (declared ++ applied), op.abiWellFormed = true) ∧
         module = loweredModule program declared applied externals := by
   unfold lowerWithClosureTargetFilter
@@ -126,8 +126,7 @@ theorem lowerWithClosureTargetFilter_ok_iff {program : Fir.LeanIR.ImpureProgram}
   | error e => simp [Bind.bind, Except.bind]
   | ok declared =>
     simp only [Bind.bind, Except.bind]
-    by_cases fresh : (applyFunctions program (candidates?.getD program.decls) declared).all
-        (fun function => (program.findDecl? function.name).isNone) = true
+    by_cases fresh : program.decls.all (fun decl => (applyArity? decl.name).isNone) = true
     · by_cases formed : (collectRuntimeOps (declared ++
           applyFunctions program (candidates?.getD program.decls) declared)).all
           RuntimeOp.abiWellFormed = true
@@ -167,6 +166,20 @@ theorem mem_applyFunctions {program : Fir.LeanIR.ImpureProgram}
   simp only [applyFunctions, Array.mem_map] at mem
   obtain ⟨n, _, rfl⟩ := mem
   exact ⟨n, rfl⟩
+
+/-- The name of an apply function is no name of a declaration. -/
+theorem applyFunctions_fresh {program : Fir.LeanIR.ImpureProgram}
+    {targets : Array (LCNF.Decl .impure)} {functions : Array Function}
+    (noApply : ∀ decl ∈ program.decls, applyArity? decl.name = none) :
+    ∀ f ∈ applyFunctions program targets functions, program.findDecl? f.name = none := by
+  intro f mem
+  obtain ⟨n, rfl⟩ := mem_applyFunctions mem
+  refine Array.find?_eq_none.mpr fun d inside => ?_
+  simp only [beq_iff_eq]
+  intro same
+  have none_ := noApply d inside
+  rw [same] at none_
+  simp [applyFunction] at none_
 
 /-- Code that calls no apply function needs none. -/
 theorem applyFunctions_eq_empty {program : Fir.LeanIR.ImpureProgram}

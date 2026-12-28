@@ -58,22 +58,6 @@ by `applyFunctions`. -/
 def NoApplyNameCollision (program : ImpureProgram) : Prop :=
   ∀ decl ∈ program.decls, applyArity? decl.name = none
 
-private theorem findDecl?_eq_none_of_mem_applyFunctions
-    {program : ImpureProgram} (hNoApply : NoApplyNameCollision program)
-    {targets : Array (LCNF.Decl .impure)} {functions : Array Fir.Wasm.Function}
-    {f : Fir.Wasm.Function} (hf : f ∈ applyFunctions program targets functions) :
-    program.findDecl? f.name = none := by
-  obtain ⟨n, rfl⟩ := mem_applyFunctions hf
-  apply Array.find?_eq_none.mpr
-  intro d hd
-  simp only [beq_iff_eq]
-  intro hEq
-  have hAr := hNoApply d hd
-  rw [hEq] at hAr
-  dsimp only [applyFunction] at hAr
-  rw [applyArity?_applyName] at hAr
-  cases hAr
-
 /-- No nullary cached call in `program` targets a declaration whose effective
 result kind is `.erased`. This rules out `.cacheSet _ .erased`, which fails
 `RuntimeOp.abiWellFormed`. -/
@@ -442,7 +426,9 @@ private theorem erasedCachedProgram_lower_error :
     intro f hf
     simp only [fs, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl <;> rfl
-  simp only [hApp, Array.append_empty, Array.all_empty, ↓reduceIte]
+  have hNames : erasedCachedProgram.decls.all (fun decl => (applyArity? decl.name).isNone) = true := by
+    decide +kernel
+  simp only [hApp, Array.append_empty, hNames, ↓reduceIte]
   have hOps : collectRuntimeOps fs = #[.cacheSet `deadConst .erased] := by
     simp [collectRuntimeOps, collectRuntimeOpsFrom, collectRuntimeOpsFrom.collectInstruction, fs,
       Std.HashSet.contains_emptyWithCapacity]
@@ -1114,8 +1100,7 @@ private theorem applyCollisionProgram_lower_error :
     rw [List.filterMapM_toArray, hL]
     rfl
   have hNotFresh :
-      (applyFunctions applyCollisionProgram (none.getD applyCollisionProgram.decls) fs).all
-        (fun function => (applyCollisionProgram.findDecl? function.name).isNone) = false := by
+      applyCollisionProgram.decls.all (fun decl => (applyArity? decl.name).isNone) = false := by
     decide +kernel
   unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter
   rw [hCache]
@@ -5315,7 +5300,7 @@ theorem lower_ok_of_supported
   obtain ⟨extImports, hExt, _, _⟩ := filterMapM_ok_of_all program.decls hExtAll
   refine ⟨loweredModule program declared applied extImports, ?_⟩
   exact lowerWithClosureTargetFilter_ok_iff.mpr ⟨declared, extImports, hFns, hExt,
-    fun f hf => findDecl?_eq_none_of_mem_applyFunctions hNoApply hf,
+    hNoApply,
     fun op hop => (hOpsSpec.1 op hop).1, rfl⟩
 
 /-! ## Section 5: General symbolic validation and `lowerWithTailCalls` coverage -/
@@ -6410,7 +6395,8 @@ private theorem loweredModuleFacts_of_lower
     ∃ declared extImports, LoweredModuleFacts program m declared extImports := by
   obtain ⟨declared0, extImports0, hFns0, hExt0, hFresh0, _, hModEq⟩ :=
     lowerWithClosureTargetFilter_ok_iff.mp hLow
-  dsimp only [Option.map_none, Option.getD_none] at hFns0 hFresh0 hModEq
+  dsimp only [Option.map_none, Option.getD_none] at hFns0 hModEq
+  replace hFresh0 := applyFunctions_fresh (targets := program.decls) (functions := declared0) hFresh0
   have hAllDecl : ∀ d ∈ program.decls, supportedDecl program d = true := by
     simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
     exact Array.all_eq_true'.mp hSup.1.1

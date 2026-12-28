@@ -2249,7 +2249,7 @@ theorem initializer_rewriteFunction_identity_of_lower_validate
   have functionParamsEmpty := initializerFunctionParamsEmpty valid member initializer
   obtain ⟨declared, _, rows, _, fresh, _, made⟩ :=
     Fir.Wasm.lowerWithClosureTargetFilter_ok_iff.mp lowered
-  change ∀ f ∈ Fir.Wasm.applyFunctions program program.decls declared, _ at fresh
+  replace fresh := Fir.Wasm.applyFunctions_fresh (targets := program.decls) (functions := declared) fresh
   have functions : module.functions = declared ++
       Fir.Wasm.applyFunctions program program.decls declared := by rw [made]; rfl
   have memberDeclared : function ∈ declared := by

@@ -738,7 +738,7 @@ theorem applyFunctions_empty_of_lower {program : Fir.LeanIR.ImpureProgram} {modu
       (cachedDeclarationNames program) none) = .ok module.functions := by
   obtain ⟨declared, externals, rows, _, fresh, _, rfl⟩ :=
     lowerWithClosureTargetFilter_ok_iff.mp lowered
-  change ∀ f ∈ applyFunctions program program.decls declared, _ at fresh
+  replace fresh := applyFunctions_fresh (targets := program.decls) (functions := declared) fresh
   change program.decls.filterMapM (lowerDeclWithClosureCandidates program
       (cachedDeclarationNames program) none) =
     .ok (declared ++ applyFunctions program program.decls declared)

@@ -754,7 +754,8 @@ theorem sliceWasmModule_eq_expected :
   have hApply : applyFunctions sliceProgram (none.getD sliceProgram.decls)
       #[sliceFn0, sliceFn1, sliceFn2, sliceFn3, sliceFn4] = #[] := by cbv
   rw [hFuncs]
-  simp only [hApply, Array.append_empty, Array.all_empty, ↓reduceIte, sliceCollectRuntimeOps]
+  have hNames : sliceProgram.decls.all (fun decl => (applyArity? decl.name).isNone) = true := by cbv
+  simp only [hApply, Array.append_empty, hNames, ↓reduceIte, sliceCollectRuntimeOps]
   have hWell : sliceRuntimeOps.all RuntimeOp.abiWellFormed = true := by cbv
   rw [hWell]
   simp only [↓reduceIte]

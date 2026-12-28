@@ -77,7 +77,7 @@ theorem lower_tables {p : ImpureProgram} {m : Mod} (ok : lower p = .ok m) :
   obtain ⟨declared, ext, rows, more, fresh, _, rfl⟩ := lowerWithClosureTargetFilter_ok_iff.mp ok
   refine ⟨declared, ext, rows, rfl, ?_, ?_, rfl, rfl⟩
   · intro f mem d inside same
-    have := Array.find?_eq_none.mp (fresh f mem) d inside
+    have := Array.find?_eq_none.mp (applyFunctions_fresh fresh f mem) d inside
     simp [same] at this
   · rw [← more]; rfl
 

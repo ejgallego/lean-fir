@@ -655,7 +655,8 @@ theorem reuseWasmModule_eq_expected :
   have hApply : applyFunctions reuseProgram (none.getD reuseProgram.decls)
       #[reuseFn0] = #[] := by cbv
   rw [hFuncs]
-  simp only [hApply, Array.append_empty, Array.all_empty, ↓reduceIte, reuseCollectRuntimeOps]
+  have hNames : reuseProgram.decls.all (fun decl => (applyArity? decl.name).isNone) = true := by cbv
+  simp only [hApply, Array.append_empty, hNames, ↓reduceIte, reuseCollectRuntimeOps]
   have hWell : reuseRuntimeOps.all RuntimeOp.abiWellFormed = true := by cbv
   rw [hWell]
   simp only [↓reduceIte]

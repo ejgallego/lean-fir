@@ -124,7 +124,7 @@ theorem lowerWithClosureTargetFilter_function_of_name
   rcases Array.mem_append.mp hFn with hFn | hFn
   · obtain ⟨d', hd', row⟩ := Fir.Compiler.Coverage.filterMapM_source_of_mem rows hFn
     exact ⟨d', hd', (Fir.Compiler.Coverage.lowerDecl_success_name row).1.symm.trans hName, row⟩
-  · have := Array.find?_eq_none.mp (fresh fn hFn) d hMem
+  · have := Array.find?_eq_none.mp (applyFunctions_fresh fresh fn hFn) d hMem
     simp [hName] at this
 
 private theorem lowerDeclWithClosureCandidates_name_eq
