@@ -24,7 +24,7 @@ import FirTalos.ConcreteResidentNatMul
 /-!
 # Resident `Nat.mul`, `Nat.div`, `Nat.mod`, and `Nat.pow` binary linker proofs
 
-Closes the final 4 primitives in `Fir.Compiler.Primitives.scalarPrimitives`
+Covers selected cases of the four natural arithmetic primitives in `Fir.Compiler.Primitives.scalarPrimitives`
 (`Nat.mul`, `Nat.div`, `Nat.mod`, `Nat.pow`), implemented by
 `Fir.Wasm.Emit.ResidentNatArithmetic` and
 `Fir.Wasm.Emit.ResidentNatMultiplication`:
@@ -38,7 +38,7 @@ Closes the final 4 primitives in `Fir.Compiler.Primitives.scalarPrimitives`
    `modFunction`, `modGenericFunction`, `powFunction`) by
    `.natArithmeticAvailable`, import removal, `.natModAvailable` no-op
    afterward, and survival through all later linker steps and dead-code pruning.
-3. **Complete Talos Wasm execution refinement** (`Wasm.TerminatesWith`, `Wasm.wp`,
+3. **Talos Wasm execution by operand and result class** (`Wasm.TerminatesWith`, `Wasm.wp`,
    and `Linking.Operation` on `Pinned ... HostedStoreRel`):
    - `Nat.mul`: `mulCallSiteRewrite` (fast + cold), `mulFunction` immediate
      (tagged + allocating via `makeNatural`), `smallMulBody` (complete 32-bit
@@ -3249,13 +3249,90 @@ private def wordPowerPrefix (valIdx cntIdx makeIdx : Nat) : Wasm.Program := [
   .localGet 2, .const 1, .eq, .localGet 1, .and,
   .iff 0 0 (wordPowerCode makeIdx) []]
 
+open FirTalos.Binary.LinkerNatArith (NatCoreInstalled function_decomp_of_same)
+open private instruction_eq_of_same from FirTalos.Binary.LinkerNatArith
+
+/-- Only the surviving numeric helpers and the actual linked power row
+are needed here. In particular a power-only program can drop the other
+arithmetic entry points. -/
+structure PowerInstalled (sm : Fir.Wasm.Module) (n : Wasm.Module)
+    extends NatCoreInstalled sm n where
+  powIdx : Nat
+  powActual : Fir.Wasm.Function
+  powFn : Wasm.Function
+  powSame : Same ResidentNatArithmetic.powFunction powActual
+  powAt : FirTalos.callIndex? sm (.declaration (ResidentNatArithmetic.externalName `Nat.pow)) = some powIdx
+  powAdapted : FirTalos.function sm powActual = .ok powFn
+  powNotImport : n.imports[powIdx]? = none
+  powInstalled : n.funcs[powIdx - n.imports.length]? = some powFn
+
+/-- Reuse the same proof at the broader immediate-arithmetic consumer. -/
+def NatMulDivCoreInstalled.power {sm : Fir.Wasm.Module} {n : Wasm.Module}
+    (c : NatMulDivCoreInstalled sm n) : PowerInstalled sm n where
+  powIdx := c.powIdx
+  powActual := ResidentNatArithmetic.powFunction
+  powFn := c.powFn
+  powSame := .refl _
+  powAt := c.powAt
+  powAdapted := c.powAdapted
+  powNotImport := c.powNotImport
+  powInstalled := c.powInstalled
+  validateCommonIdx := c.validateCommonIdx
+  validateCommonFn := c.validateCommonFn
+  validateCommonFound := c.validateCommonAt
+  validateCommonActual := ResidentBigNumeric.validateCommonFunction
+  validateCommonSame := .refl _
+  validateCommonAdapted := c.validateCommonAdapted
+  validateCommonNotImp := c.validateCommonNotImport
+  validateCommonAt := c.validateCommonInstalled
+  validateNaturalIdx := c.validateNaturalIdx
+  validateNaturalFn := c.validateNaturalFn
+  validateNaturalFound := c.validateNaturalAt
+  validateNaturalActual := ResidentBigNumeric.validateNaturalFunction
+  validateNaturalSame := .refl _
+  validateNaturalAdapted := c.validateNaturalAdapted
+  validateNaturalNotImp := c.validateNaturalNotImport
+  validateNaturalAt := c.validateNaturalInstalled
+  naturalCountIdx := c.naturalCountIdx
+  naturalCountFn := c.naturalCountFn
+  naturalCountFound := c.naturalCountAt
+  naturalCountAdapted := c.naturalCountAdapted
+  naturalCountNotImp := c.naturalCountNotImport
+  naturalCountAt := c.naturalCountInstalled
+  naturalLowIdx := c.naturalLowIdx
+  naturalLowFn := c.naturalLowFn
+  naturalLowFound := c.naturalLowAt
+  naturalLowActual := ResidentBigNumeric.naturalLowFunction
+  naturalLowSame := .refl _
+  naturalLowAdapted := c.naturalLowAdapted
+  naturalLowNotImp := c.naturalLowNotImport
+  naturalLowAt := c.naturalLowInstalled
+  naturalHighIdx := c.naturalHighIdx
+  naturalHighFn := c.naturalHighFn
+  naturalHighFound := c.naturalHighAt
+  naturalHighActual := ResidentBigNumeric.naturalHighFunction
+  naturalHighSame := .refl _
+  naturalHighAdapted := c.naturalHighAdapted
+  naturalHighNotImp := c.naturalHighNotImport
+  naturalHighAt := c.naturalHighInstalled
+  makeNaturalIdx := c.makeNaturalIdx
+  makeNaturalFn := c.makeNaturalFn
+  makeNaturalFound := c.makeNaturalAt
+  makeNaturalAdapted := c.makeNaturalAdapted
+  makeNaturalNotImp := c.makeNaturalNotImport
+  makeNaturalAt := c.makeNaturalInstalled
+
 /-- Extract the checked prefix of the installed body. Everything after it is
 unreachable for tagged arguments with a result below 2^64. -/
 private theorem wordPower_body {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    (core : NatMulDivCoreInstalled sm n) :
+    (core : PowerInstalled sm n) :
+    let f := ResidentNatArithmetic.powFunction
+    core.powFn.params = f.params.toList.map (fun b => FirTalos.abiKind b.2) ∧
+    core.powFn.locals = f.locals.toList.map (fun b => FirTalos.abiKind b.2) ∧
+    core.powFn.results = f.results.toList.map FirTalos.abiKind ∧
     ∃ rest, core.powFn.body = wordPowerPrefix core.validateNaturalIdx core.naturalCountIdx
       core.makeNaturalIdx ++ rest := by
-  let f := ResidentNatArithmetic.powFunction
+  intro f
   have h0 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftParam = some 0 := by decide
   have h1 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) rightParam = some 1 := by decide
   have h2 : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) leftCountLocal = some 2 := by decide
@@ -3270,30 +3347,33 @@ private theorem wordPower_body {sm : Fir.Wasm.Module} {n : Wasm.Module}
     simp only [powTryWord, ResidentBigNumeric.immediateNaturalPayload, returnNatural64,
       asNaturalObject, List.cons_append, List.nil_append, wordPowerCode, wordPowerLoop,
       FirTalos.instructions, FirTalos.instruction, h1, h4, h5, h6, h7, hL,
-      core.makeNaturalAt, Bind.bind, Except.bind, pure, Except.pure]
+      core.makeNaturalFound, Bind.bind, Except.bind, pure, Except.pure]
   have pre : FirTalos.instructions sm f [] powDispatch =
       .ok (wordPowerPrefix core.validateNaturalIdx core.naturalCountIdx core.makeNaturalIdx) := by
     simp only [powDispatch, validateInputs, returnImmediate, naturalCount, loadNaturalLimb,
       limbAddress, List.cons_append, List.nil_append, wordPowerPrefix, FirTalos.instructions,
-      FirTalos.instruction, h0, h1, h2, h3, h5, core.validateNaturalAt, core.naturalCountAt,
+      FirTalos.instruction, h0, h1, h2, h3, h5, core.validateNaturalFound, core.naturalCountFound,
       trial, Bind.bind, Except.bind, pure, Except.pure]
     rfl
   have had := core.powAdapted
   unfold FirTalos.function at had
   obtain ⟨body, hBody, _⟩ := except_bind_ok had
+  rw [core.powSame.body, (instruction_eq_of_same (sm := sm) core.powSame).2] at hBody
   change FirTalos.instructions sm f [] (powDispatch ++ (powSingleBit ++ powGeneric)) = .ok body at hBody
   obtain ⟨_, rest, _, hRest, _⟩ := instructions_append_inv hBody
-  refine ⟨rest ++ FirTalos.functionTerminal sm f, ?_⟩
-  rw [← List.append_assoc]
-  exact ResidentPrimitives.adaptedFunction_body_of_exact core.powAdapted
-    (instructions_append_ok pre hRest)
+  obtain ⟨params, locals, results, body⟩ :=
+    function_decomp_of_same core.powSame core.powAdapted hBody
+  refine ⟨params, locals, results, rest ++ FirTalos.functionTerminal sm core.powActual, ?_⟩
+  rw [body, ← List.append_assoc]
+  have same := Except.ok.inj (hBody.symm.trans (instructions_append_ok pre hRest))
+  rw [same]
 
 /-- For tagged arguments whose mathematical power fits one limb, the only
 heap-producing operation required is the final conversion of that limb.
 Zero, one and a zero exponent may return before the conversion. -/
 theorem terminatesWith_powFunction_word
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (core : NatMulDivCoreInstalled sm n) {s : MemoryState} {store out : Wasm.Store host}
+    (core : PowerInstalled sm n) {s : MemoryState} {store out : Wasm.Store host}
     {xv yv : Nat} {answer : UInt32} {tail : List Value}
     (memRel : ResidentMemoryRel s store.mem)
     (hx : xv ≤ maxImmediatePayload) (hy : yv ≤ maxImmediatePayload)
@@ -3305,9 +3385,7 @@ theorem terminatesWith_powFunction_word
     TerminatesWith env n core.powIdx store
       (.i32 (encNat yv) :: .i32 (encNat xv) :: tail)
       (fun st vs => st = out ∧ vs = .i32 answer :: tail) := by
-  obtain ⟨paramsEq, localsEq, resultsEq⟩ :=
-    FirTalos.Correctness.function_preserves_signature core.powAdapted
-  obtain ⟨rest, hBody⟩ := wordPower_body core
+  obtain ⟨paramsEq, localsEq, resultsEq, rest, hBody⟩ := wordPower_body core
   apply FirTalos.Correctness.terminatesWith_of_wp_body_at core.powNotImport core.powInstalled
   rw [hBody]
   have hP : core.powFn.params.length = 2 := by rw [paramsEq]; rfl
@@ -3326,11 +3404,16 @@ theorem terminatesWith_powFunction_word
     List.take_succ_cons, List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append,
     List.cons_append, wordPowerPrefix, Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
     List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (terminatesWith_validateNatural_immediate core.toNatDecisionCoreInstalled (encNat_odd hx))
+  have validate {u : Nat} (hu : u ≤ maxImmediatePayload) (tl : List Wasm.Value) :
+      TerminatesWith env n core.validateNaturalIdx store (.i32 (encNat u) :: tl)
+        (fun final values => final = store ∧ values = tl) := by
+    rw [encNat_eq_encodeImmediate hu]
+    exact core.validateNatural memRel (.immediate hu rfl)
+  apply Wasm.wp_call_tw (validate hx _)
   rintro _ _ ⟨rfl, rfl⟩
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
     List.getElem?_cons_zero, List.getElem?_cons_succ]
-  apply Wasm.wp_call_tw (terminatesWith_validateNatural_immediate core.toNatDecisionCoreInstalled (encNat_odd hy))
+  apply Wasm.wp_call_tw (validate hy _)
   rintro _ _ ⟨rfl, rfl⟩
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Wasm.wp_const_cons, Wasm.wp_eq_cons]
@@ -3360,10 +3443,9 @@ theorem terminatesWith_powFunction_word
   rw [ifFalse' (mt lt5.mp small), ifFalse' (by decide : ¬ (0 : UInt32) ≠ 0)]
   simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
     Wasm.wp_localGet_cons, Wasm.Locals.get, List.length_cons, List.getElem?_cons_zero]
-  apply Wasm.wp_call_tw (terminatesWith_naturalCount core.toCompareCoreInstalled memRel (NatWordRel.ofEnc hx))
+  apply Wasm.wp_call_tw (ResidentBigNumeric.terminatesWith_naturalCountImmediate_of_adapted
+    core.naturalCountAdapted core.naturalCountNotImp core.naturalCountAt (encNat_odd hx))
   rintro _ _ ⟨rfl, rfl⟩
-  have hLen1 : (naturalLimbs xv).length = 1 := by rw [immediate_nat_limbs xv hx]; rfl
-  rw [hLen1, show UInt32.ofNat 1 = 1 from rfl]
   simp only [Wasm.wp_localGet_cons, Wasm.Locals.get, Wasm.wp_localSet_cons, Wasm.Locals.set?,
     List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd, Nat.reduceLT, Nat.reduceSub,
     ↓reduceIte, List.getElem?_cons_zero,
@@ -3400,11 +3482,11 @@ theorem terminatesWith_powFunction_word
 This retains the domain of the previous binary exponentiation proof. -/
 theorem terminatesWith_powFunction_immediate
     {host : Type} {sm : Fir.Wasm.Module} {n : Wasm.Module} {env : Wasm.HostEnv host}
-    (core : NatMulDivCoreInstalled sm n) {s : MemoryState} {store : Wasm.Store host}
+    (core : PowerInstalled sm n) {s : MemoryState} {store : Wasm.Store host}
     {xv yv : Nat} {tail : List Value}
     (memRel : ResidentMemoryRel s store.mem)
     (hx : xv ≤ maxImmediatePayload) (hy : yv ≤ maxImmediatePayload)
-    (hPow : xv ^ yv ≤ maxImmediatePayload) (_pagesPos : 0 < store.mem.pages) :
+    (hPow : xv ^ yv ≤ maxImmediatePayload) :
     TerminatesWith env n core.powIdx store
       (.i32 (encNat yv) :: .i32 (encNat xv) :: tail)
       (fun final values => final = store ∧ values = .i32 (encNat (xv ^ yv)) :: tail) := by
@@ -3413,7 +3495,7 @@ theorem terminatesWith_powFunction_immediate
     (by have := u64_size_eq; omega) (by intro; exact ⟨rfl, rfl⟩)
   have hMk := ResidentNat.terminatesWith_makeNaturalImmediate_of_adapted
     (env := env) (store := store) (payload := xv ^ yv) (tail := [])
-    core.makeNaturalAdapted hPow core.makeNaturalNotImport core.makeNaturalInstalled
+    core.makeNaturalAdapted hPow core.makeNaturalNotImp core.makeNaturalAt
   rw [Nat.div_eq_of_lt (by omega : xv ^ yv < 2^32), encNat_eq_encodeImmediate hPow]
   exact hMk
 
@@ -3425,7 +3507,7 @@ by the host. A matching released block needs no space at the frontier.
 Otherwise one 40-byte block suffices, including when pages must grow. -/
 theorem powFunction_runs_storeView_word
     {sm : Fir.Wasm.Module} {n : Wasm.Module}
-    (core : NatMulDivCoreInstalled sm n)
+    (core : PowerInstalled sm n)
     {start g allocIdx oneLimbIdx : Nat} {alloc oneLimb : Wasm.Function}
     {a : Store Host} {b : Store Unit} {x y : Nat} {tail : List Wasm.Value}
     (sv : StoreView start g a b)
@@ -3472,7 +3554,7 @@ theorem powFunction_runs_storeView_word
     obtain ⟨s', b', allocOk, view, run⟩ := makeNatural_storeView_bump (tail := [])
       sv base low before frontier aligned zero cap allocAdapted allocNotImport allocFound memory32
       oneAdapted allocCall oneNotImport oneFound core.makeNaturalAdapted oneCall
-      core.makeNaturalNotImport core.makeNaturalInstalled big take limit grow
+      core.makeNaturalNotImp core.makeNaturalAt big take limit grow
     rw [pair] at allocOk
     exact ⟨s', _, _, b', allocOk, view, terminatesWith_powFunction_word core rel hx hy fits
       (fun h => (early h).elim) run⟩
@@ -3481,7 +3563,7 @@ theorem powFunction_runs_storeView_word
     obtain ⟨s', b', allocOk, view, run⟩ := makeNatural_storeView_reuse (tail := [])
       sv low base above frontier aligned zero allocAdapted allocNotImport allocFound
       oneAdapted allocCall oneNotImport oneFound core.makeNaturalAdapted oneCall
-      core.makeNaturalNotImport core.makeNaturalInstalled big take
+      core.makeNaturalNotImp core.makeNaturalAt big take
     rw [pair] at allocOk
     exact ⟨s', rest, blk.address, b', allocOk, view, terminatesWith_powFunction_word core rel hx hy fits
       (fun h => (early h).elim) run⟩
@@ -3503,7 +3585,7 @@ theorem natMulDiv_runs_immediate
   | mul => exact terminatesWith_mulFunction_immediate core hx hy hRes pagesPos
   | div => exact terminatesWith_divFunction_immediate core memRel hx hy pagesPos
   | mod => exact terminatesWith_modFunction_immediate core hx hy pagesPos
-  | pow => exact terminatesWith_powFunction_immediate core memRel hx hy hRes pagesPos
+  | pow => exact terminatesWith_powFunction_immediate core.power memRel hx hy hRes
 
 end ExecutionDivPow
 
