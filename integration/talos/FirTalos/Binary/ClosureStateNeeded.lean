@@ -25,8 +25,6 @@ open FirTalos.Binary.BinaryPureBridge FirTalos.Resident.Reuse
 open Fir.Wasm.Emit.ResidentPanicReport Headroom
 open private ClosureApplicationGlobals ClosureApplicationGlobals.mk closureProjectionFunction
   from Fir.Wasm.Emit.ResidentRuntime
-open private closureProjLinked_adapted closureProjectionFunction_fields closureProjLinkedProgram
-  from FirTalos.Binary.LinkerClosureRead
 open private traps_of_wp_body_at wp_trap_if_zero from FirTalos.Binary.LinkerUnbox
 open private reportDescriptor_translated_eq from FirTalos.Binary.HostedStoreStart
 
@@ -37,7 +35,7 @@ theorem projection_traps {sm : FwModule} {n : Wasm.Module} {obj rem index i : Na
     (adapted : FirTalos.function sm f = .ok g) (closed : n.imports = []) (found : n.funcs[i]? = some g)
     (current : b.globals.globals[obj]? = some (.i32 other)) (ne : other ≠ bits) :
     ∃ fuel, Wasm.run fuel n i b (.i32 bits :: tail) {} = .Trap b "unreachable" := by
-  obtain ⟨_, release, body⟩ := closureProjLinked_adapted made adapted
+  obtain ⟨_, release, _, body⟩ := closureProjLinked_adapted made adapted
   obtain ⟨_, _, params, _, _, _⟩ := closureProjectionFunction_fields made
   have one : g.params.length = 1 := by
     rw [(FirTalos.Correctness.function_preserves_signature adapted).1, params]; rfl
