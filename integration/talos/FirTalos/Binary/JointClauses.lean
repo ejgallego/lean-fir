@@ -1,4 +1,4 @@
-import FirTalos.Binary.JointContract
+import FirTalos.Binary.JointState
 import FirTalos.Binary.ExternalWarmHeadroom
 import FirTalos.Binary.ExternalWordSource
 import FirTalos.HostedValidate.Artifact
@@ -13,9 +13,9 @@ import FirTalos.HostedValidate.Artifact
   that observes and for the run within the headroom bound.
 * `JointNoFailure`: the source run of a certificate ends in no defined failure.
 
-`jointNoFailure` in `JointFailure` proves the third, and `jointRefines_of` in `JointRefinement` derives the
-first from the second. So only `JointPlaced` is open. In its present form it can only hold for modules
-without closures.
+`jointNoFailure` in `JointFailure` proves the third. `JointPlaced` covers closures too, but the derivations here
+are for programs without closures (`ClosureEntry.none`). There `jointRefines_of` in `JointRefinement` derives the
+first statement from the second, so only `JointPlaced` is open. With closures the runs also need `HostedIdle`.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
@@ -142,9 +142,9 @@ def JointHeadroom (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
 `warm_word_placement`: the parts of the two artifacts fit, and every operation agrees with the guarded host,
 both in the run that observes and in the bounded run. It has no source host and no run.
 
-**Too strong for a module with closures.** It asks a projection to be right for every pair of related stores, and
-`roomOperations_no_projection` in `ClosureStateNeeded` refutes that. The operations then need `Idle` or
-`ClosureEntry.Active` in the store relation. -/
+A closure projection is not right for every pair of related stores (`roomOperations_no_projection` in
+`ClosureStateNeeded`). So with a closure operation the module has the two `cells`, and the operations are for the
+store relation together with `AppState`. Without one, `cells` is `none` and the state is gone. -/
 def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -154,14 +154,16 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
     CoversExternals (fun m n => E.covers m (.declaration n)) mod →
     ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source →
     WarmUnchanged artifact.artifact entries →
-    ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R artifact.artifact.linked c ρ ∧
-      FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked d c ρ ∧
+    let art := artifact.artifact
+    ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R art.linked c ρ ∧
+      FloorLinked (prepare art.source) art.linked d c ρ ∧
       ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
-      ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
-      let tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)
-      let slots := binarySlots artifact.artifact
-      PinnedInstanceOperationsAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots ∧
-        PinnedRoomOperationsWarmAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ g, Linker.HeapStart art.linked g →
+      ∃ cells, (cells.isSome = true ↔ ∃ row ∈ art.source.imports, K.covers (targetOf art.source row)) ∧
+        AppCells K art.linked (FirTalos.Binary.CompiledTransport.translated art.linked rows) ρ
+          art.source.cacheGlobalCount g cells ∧
+        ∀ init, JointOperations K R art h.artifact c ρ rows hosts
+          (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init (binarySlots art) g cells
 
 /-- The source run of a certificate ends in no defined failure. `jointNoFailure` proves it: the primitives
 of the table answer (`Served.total`), and the laws of the host carry this over to `source`. -/
@@ -199,10 +201,37 @@ theorem supported_of_covers {covers : Spec.Module → Name → Prop} {mod : Spec
     obtain ⟨d, attr, found, ext, _⟩ := sourceExternal_of_key accepted compiled mem key
     exact .inr ⟨n, rfl, all n ⟨d, found, attr, ext⟩⟩
 
+/-- For a program without closure operations the added state is gone. -/
+theorem JointPlaced.plain {E : HelperEntry prims host} {K : ClosureEntry host} (placed : JointPlaced prims host E K)
+    {mod : Spec.Module} {entries : Array Name} {entry : Name}
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (priv : PrivateScalarImports mod)
+    (covers : CoversExternals (fun m n => E.covers m (.declaration n)) mod)
+    (imports : ImportsCovered (fun m t => E.covers m t ∨ K.covers t) mod artifact.artifact.source)
+    (unchanged : WarmUnchanged artifact.artifact entries)
+    (bare : ∀ row ∈ artifact.artifact.source.imports, ¬ K.covers (targetOf artifact.artifact.source row)) :
+    ∃ R c ρ d, MixedParts artifact h R ∧ Linker.Layout R artifact.artifact.linked c ρ ∧
+      FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked d c ρ ∧
+      ∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded artifact.artifact.linked artifact.artifact.bytes rows decoded → ∀ init,
+      let tgt := typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)
+      let slots := binarySlots artifact.artifact
+      PinnedInstanceOperationsAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots ∧
+        PinnedRoomOperationsWarmAt R artifact.artifact h.artifact c ρ rows hosts tgt init slots := by
+  obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
+    placed artifact h accepted priv covers imports unchanged
+  refine ⟨R, c, ρ, d, parts, layout, linked, fun hosts resolved rows decoded dec init =>
+    JointOperations.plain (K := K) fun g heap => ?_⟩
+  obtain ⟨cells, used, _, all⟩ := operations hosts resolved rows decoded dec g heap
+  cases cells with
+  | none => exact all init
+  | some => obtain ⟨row, mem, covered⟩ := used.mp rfl; exact absurd covered (bare row mem)
+
 /-- **The clause on headroom** follows from one run of the linker and the absence of defined failures. -/
-theorem jointHeadroom_of {E : HelperEntry prims host} {K : ClosureEntry host}
-    (placed : JointPlaced prims host E K) (noFailure : JointNoFailure prims host E) :
-    JointHeadroom prims host E K := by
+theorem jointHeadroom_of {E : HelperEntry prims host}
+    (placed : JointPlaced prims host E (.none host)) (noFailure : JointNoFailure prims host E) :
+    JointHeadroom prims host E (.none host) := by
   intro mod entries entry src source prims' artifact accepted priv covers imports unchanged input init
     legal start base hosts frugal small trace world why
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
@@ -210,7 +239,7 @@ theorem jointHeadroom_of {E : HelperEntry prims host} {K : ClosureEntry host}
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   obtain ⟨h⟩ := artifacts_of_checked_binary compiled (accepted_start accepted).1 entry request
   obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
-    placed artifact h accepted priv covers imports unchanged
+    placed.plain artifact h accepted priv covers imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   have noFail := noFailure artifact accepted priv covers legal start base hosts frugal small
   have related := hosts.related
@@ -234,10 +263,10 @@ theorem jointContract_of_clauses {E : HelperEntry prims host} {K : ClosureEntry 
   rintro input init legal start ⟨base, prims', source, hosts, frugal, small⟩
   exact headroom artifact accepted priv covers imports unchanged legal start base hosts frugal small
 
-/-- **The joint contract from its three parts.** The last one is proved, by `jointNoFailure`. -/
-theorem jointContract_of {E : HelperEntry prims host} {K : ClosureEntry host}
-    (first : JointRefines prims host E K) (placed : JointPlaced prims host E K)
-    (noFailure : JointNoFailure prims host E) : JointContract prims host E K :=
+/-- **The joint contract from its three parts**, for programs without closures. The last one is proved, by `jointNoFailure`. -/
+theorem jointContract_of {E : HelperEntry prims host}
+    (first : JointRefines prims host E (.none host)) (placed : JointPlaced prims host E (.none host))
+    (noFailure : JointNoFailure prims host E) : JointContract prims host E (.none host) :=
   jointContract_of_clauses first (jointHeadroom_of placed noFailure)
 
 /-- The clauses ask for no more than the contract: the first is a part of it. -/

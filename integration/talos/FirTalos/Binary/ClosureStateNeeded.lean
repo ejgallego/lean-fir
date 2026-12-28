@@ -10,7 +10,7 @@ projection traps while the host still answers.
 
 `rawProjection_false` shows this for one operation, and `roomOperations_no_projection` for all operations of the
 bounded run together: `PinnedRoomOperationsWarmAt` fails for a module as soon as one projection can return. The
-operations of closures need `Idle` or `ClosureEntry.Active` in the relation, as in `ClosureEntry.operates`.
+operations of closures need `Idle` or `ClosureEntry.Active` in the relation. `JointPlaced` adds them, as `AppState`.
 -/
 
 set_option autoImplicit false
@@ -95,7 +95,7 @@ theorem rawProjection_false {V : Type} {m n : Wasm.Module} {env : HostEnv Host}
     exact bad
 
 /-- **The bounded run cannot have all its operations as soon as a projection can return.** A run that applies
-a closure with a captured value goes through such stores, so the conclusion of `JointPlaced` fails for its module.
+a closure with a captured value goes through such stores, so `JointPlaced` cannot ask for these operations.
 No concrete program is run here: `rel`, `apart` and `ran` are premises. -/
 theorem roomOperations_no_projection {before : FwModule} {art : BinaryArtifact} {hosted : HostedArtifact}
     {program : ImpureProgram} {entries : Array Name} {c : Linker.Code} {ρ : Nat → Nat} {rows : List Wasm.Function}

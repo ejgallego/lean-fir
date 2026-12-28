@@ -85,9 +85,9 @@ theorem jointNoFailure (E : HelperEntry prims host) : JointNoFailure prims host 
   · exact (quiet r).1 bad
   · exact (quiet r).2 bad
 
-/-- The clause on headroom needs only the run of the linker. -/
-theorem jointHeadroom_of_placed {E : HelperEntry prims host} {K : ClosureEntry host}
-    (placed : JointPlaced prims host E K) : JointHeadroom prims host E K :=
+/-- The clause on headroom needs only the run of the linker, for programs without closures. -/
+theorem jointHeadroom_of_placed {E : HelperEntry prims host}
+    (placed : JointPlaced prims host E (.none host)) : JointHeadroom prims host E (.none host) :=
   jointHeadroom_of placed (jointNoFailure E)
 
 end FirTalos.Linking.Joint

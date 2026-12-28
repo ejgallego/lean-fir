@@ -42,16 +42,16 @@ theorem Served.strict {covers : Spec.Module → Name → Prop} (served : Served 
   rw [strict_ok.mpr ⟨ok, rfl⟩]
   exact same
 
-/-- **The clause on refinement** follows from one run of the linker. -/
-theorem jointRefines_of {E : HelperEntry prims host} {K : ClosureEntry host}
-    (placed : JointPlaced prims host E K) : JointRefines prims host E K := by
+/-- **The clause on refinement** follows from one run of the linker, for programs without closures. -/
+theorem jointRefines_of {E : HelperEntry prims host}
+    (placed : JointPlaced prims host E (.none host)) : JointRefines prims host E (.none host) := by
   intro mod entries entry src artifact accepted priv admissible agrees covers imports unchanged
   obtain ⟨compiled, bytes⟩ := Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled
   have request : entry ∈ entries := Binary.CompiledAbi.requested_of_resolved bytes artifact.exported
   obtain ⟨h⟩ := artifacts_of_checked_binary compiled (accepted_start accepted).1 entry request
   obtain ⟨R, c, ρ, d, parts, layout, linked, operations⟩ :=
-    placed artifact h accepted priv covers imports unchanged
+    placed.plain artifact h accepted priv covers imports unchanged fun _ _ => id
   have prog : ProgramFacts mod entry := ⟨accepted, priv⟩
   let tables := ClosureTables.ofModule h.artifact.symbolic
   have related : OracleRel mod (MemRel true tables) src (typedTarget mod tables (host mod)) :=
@@ -75,10 +75,9 @@ theorem jointRefines_of {E : HelperEntry prims host} {K : ClosureEntry host}
       (E.served.strict covers prog admissible agrees tables "b") failed failed' ne runs,
       outcome_world calls empty behavior⟩)
 
-/-- **The joint contract from one statement** about one run of the linker. For a module with closures the statement
-is too strong, see `JointPlaced`. -/
-theorem jointContract_of_placed {E : HelperEntry prims host} {K : ClosureEntry host}
-    (placed : JointPlaced prims host E K) : JointContract prims host E K :=
+/-- **The joint contract from one statement** about one run of the linker, for programs without closures. -/
+theorem jointContract_of_placed {E : HelperEntry prims host}
+    (placed : JointPlaced prims host E (.none host)) : JointContract prims host E (.none host) :=
   jointContract_of (jointRefines_of placed) placed (jointNoFailure E)
 
 end FirTalos.Linking.Joint
