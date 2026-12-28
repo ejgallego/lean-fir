@@ -42,5 +42,6 @@ import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.InventoryProbes
 import Fir.Compiler.PrimitiveTableProbes
 import Fir.Compiler.PrimitiveHostProbes
+import Fir.Compiler.FloatProbes
 import Fir.Compiler.ArrayHostProbes
 import Fir.Wasm
