@@ -348,7 +348,7 @@ theorem byteArrayEmptyWithCapacity_tableHostIn_mismatch :
       UInt32.size - (headerBytes + target.heapAlignment) < UInt32.size - 39) := by
   have hEmpty1 : ByteArray.emptyWithCapacity 1 = ByteArray.empty := rfl
   have hEmptyBig : ByteArray.emptyWithCapacity (UInt32.size - 39) = ByteArray.empty := rfl
-  have hInitHeap : HeapRel { dispatch := {}, descriptors := {} } #[] MemoryState.initial AddrMap.empty := {
+  have hInitHeap : HeapRel { dispatch := {}, descriptors := {}, shapes := [] } #[] MemoryState.initial AddrMap.empty := {
     frontier := MemoryState.initial_frontierInvariant
     cursorPos := by simp [MemoryState.initial, heapBase]
     domainBound := fun _ _ h => by simp [AddrMap.empty] at h
