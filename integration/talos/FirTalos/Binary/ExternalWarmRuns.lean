@@ -232,6 +232,33 @@ open Fir.LeanIR
 
 variable {mod : Spec.Module} {src : Spec.ExternalOracle .bits32}
 
+/-- A finite source outcome ends in the world of the caller. -/
+def KeepsWorld (initial : Nat) : SourceBehavior → Prop
+  | .terminates _ w _ | .silentDiverges _ w | .definedFail _ w _ => w = initial
+  | _ => True
+
+/-- When the transfer to the binary works for the hosted run `raw` and the source outcome `u`. The source may
+fail in any way if the hosted run is exhausted, because then the binary is exhausted too. -/
+def Transferable (initial : Nat) (raw : RawTargetBehavior) (u : SourceBehavior) : Prop :=
+  ClosedOutcome initial u ∨ u = .goesWrong #[] ∨ (∃ t w e, raw = .exhausted t w e) ∧ KeepsWorld initial u
+
+private theorem replay_exhausted {raw : RawTargetBehavior} {source : SourceBehavior}
+    {input : TargetInit} {rel : TargetResult → SourceResult → Prop}
+    {cut : Array Observed → Nat → ExhaustionWitness → Prop}
+    (full : ∃ t w e, raw = .exhausted t w e) (world : KeepsWorld input.world source)
+    (sim : Behavior.Refines Eq rel cut (keepHost input raw) source) :
+    raw.isSafe ∧ (∀ tr w err, raw ≠ .definedFail tr w err) ∧
+    Behavior.Refines Eq rel (fun t _ e => ∃ w, cut t w e)
+      (keepHost input (atWorld input.world raw)) source := by
+  obtain ⟨t, w, e, rfl⟩ := full
+  refine ⟨trivial, nofun, ?_⟩
+  cases source <;> simp only [KeepsWorld, keepHost, atWorld, Behavior.Refines,
+    Behavior.MatchesWrongPrefix] at world sim ⊢
+  all_goals first
+    | exact ⟨⟨_, sim.1⟩, sim.2.1, fun _ => world.symm⟩
+    | exact ⟨⟨_, sim.1⟩, sim.2⟩
+    | exact Empty.elim (by assumption)
+
 theorem pinned_binaryArtifactRefines_of_hosted_warm
     {before : Fir.Wasm.Module}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -258,7 +285,7 @@ theorem pinned_binaryArtifactRefines_of_hosted_warm
       RelatedStart (BinaryBlocks art blocks) artifact input init →
       let initial := binaryHostedInit art rows blocks init
       ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
-        ∃ u, source input u ∧ (ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) ∧
+        ∃ u, source input u ∧ Transferable input.rt.world b u ∧
           Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
             (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
             (keepHost initial b) u) →
@@ -282,17 +309,17 @@ theorem pinned_binaryArtifactRefines_of_hosted_warm
     tgt hosted sym initial
   obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
     ⟨world, am, state, args⟩ blocks ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩ raw run
-  rcases closed with closed | eq
-  case inr =>
-    subst u
-    exact ⟨_, behavior, binary_refines_initial_fault binary⟩
-  rw [← world] at closed
-  obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
-  have linked := pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
-    link artifact.exported layout resolved related
-    (args.1.trans (binary_instance_arity compiled link artifact.exported ok))
-    places (globals rs decoded d) distinct sep
-    (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
-  exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
+  rcases closed with closed | rfl | ⟨full, kept⟩
+  case inr.inl => exact ⟨_, behavior, binary_refines_initial_fault binary⟩
+  all_goals
+    first
+      | rw [← world] at closed; obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
+      | rw [← world] at kept; obtain ⟨safe, noFail, replay⟩ := replay_exhausted full kept sim
+    have linked := pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
+      link artifact.exported layout resolved related
+      (args.1.trans (binary_instance_arity compiled link artifact.exported ok))
+      places (globals rs decoded d) distinct sep
+      (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
+    exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
 
 end FirTalos.Linking

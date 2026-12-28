@@ -34,8 +34,9 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
 pinned operations at the routed module.** `parts` supplies the mixed link,
 the initializer layout, the constant layout, and matching closure tables.
 The caller supplies the pinned operation family and the hosted refinement.
+The source may fail where the hosted instance is exhausted (`Transferable`).
 -/
-theorem binaryArtifactRefines_constants_pinned
+theorem binaryArtifactRefines_constants_transferable
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
     (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
@@ -51,8 +52,11 @@ theorem binaryArtifactRefines_constants_pinned
       ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
       legal artifact.abi input → starts input init →
       PinnedInstanceOperationsAt R art h.artifact code ρ rows hosts tgt init (binarySlots art)) →
-    (∀ input, legal artifact.abi input →
-      ∀ u, source input u → ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) →
+    (∀ input initial, legal artifact.abi input → LegalInput mod entry (instanceSlots h.artifact) src
+        (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input →
+      RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial →
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial b →
+      ∀ u, source input u → Transferable input.rt.world b u) →
     let T := hostedModelIn (.lists CallGuard.strict) hostedServices
     ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
       (T.ValidCut tgt h.artifact h.exportSymbol)
@@ -88,6 +92,37 @@ theorem binaryArtifactRefines_constants_pinned
           (keepHost initial b) u := by
         rw [← parts.tables]
         exact result
-      exact ⟨u, behavior, closed input ok u behavior, refined⟩)
+      exact ⟨u, behavior, closed input initial ok hostedLegal hostedStart b run u behavior, refined⟩)
+
+/-- `binaryArtifactRefines_constants_transferable` for a source whose calls always succeed. -/
+theorem binaryArtifactRefines_constants_pinned
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    {R : Fir.Wasm.Module}
+    (parts : MixedParts artifact h R)
+    (layout : Linker.Layout R artifact.artifact.linked code ρ)
+    (linked : FloorLinked (prepare artifact.artifact.source) artifact.artifact.linked dsc code ρ) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (∀ hosts, resolveHostsIn (.lists CallGuard.strict) h.artifact.symbolic = .ok hosts →
+      ∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init →
+      PinnedInstanceOperationsAt R art h.artifact code ρ rows hosts tgt init (binarySlots art)) →
+    (∀ input, legal artifact.abi input →
+      ∀ u, source input u → ClosedOutcome input.rt.world u ∨ u = .goesWrong #[]) →
+    let T := hostedModelIn (.lists CallGuard.strict) hostedServices
+    ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
+      (T.ValidCut tgt h.artifact h.exportSymbol)
+      (LegalInput mod entry (T.slots h.artifact) src (T.HeapRel h.artifact) T.AbiMatches)
+      (RelatedStart (T.HeapRel h.artifact)) source (T.Behaves tgt) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source ops closed T simulation
+  exact binaryArtifactRefines_constants_transferable artifact h accepted parts layout linked ops
+    (fun input _ ok _ _ _ _ u run => (closed input ok u run).imp_right .inl) simulation
 
 end FirTalos.Linking
