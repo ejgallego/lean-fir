@@ -197,3 +197,4 @@ import FirTalos.Binary.NatHost
 import FirTalos.Binary.JointByteArraySize
 import FirTalos.Binary.JointUSizeRepr
 import FirTalos.Binary.JointAll
+import FirTalos.Binary.JointTheorem
