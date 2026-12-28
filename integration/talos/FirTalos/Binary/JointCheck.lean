@@ -1,0 +1,370 @@
+import FirTalos.Binary.CoreRuntimeCheck
+import FirTalos.Binary.JointTheorem
+
+/-!
+# The program premises of the table contract as one check
+
+`tableContract?` decides the premises of `tableContract` on the program and on its compiled binary. An answer `some`
+carries the proof, so that the check needs no lemma of its own. The two premises on the source oracle stay open.
+
+The program at the end creates a closure and applies it. It is a regression check that such programs are in the domain.
+The theorem does not depend on it.
+-/
+
+set_option autoImplicit false
+namespace FirTalos.Linking.Joint.Check
+
+open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
+open Fir.Wasm Fir.Wasm.Emit
+open FirTalos.Binary FirTalos.Binary.BinaryModel FirTalos.Binary.HelperStays FirTalos.Binary.ExternalSlots
+open FirTalos.Binary.ExternalWords FirTalos.Binary.ExternalOracleBridge FirTalos.Binary.NonAllocatingCoreContract
+open FirTalos.Linking FirTalos.Linking.Joint FirTalos.Linker
+open FirTalos.Binary.NatDecisionContract FirTalos.Linking.NatDecision FirTalos.Linking.FixedWidthNat
+open Fir.Wasm.Emit.BinaryNames (prepare)
+open private availableCallSiteRewrites from Fir.Wasm.Emit.ResidentLinker
+
+/-- A decision that keeps only the positive proof. -/
+local notation:max "Proof" p:max => Option (PLift p)
+
+private def check (p : Prop) [Decidable p] : Proof p := if h : p then some ⟨h⟩ else none
+private def orElse {p q : Prop} (a : Proof p) (b : Unit → Proof q) : Proof (p ∨ q) :=
+  match a with
+  | some ⟨h⟩ => some ⟨.inl h⟩
+  | none => (b ()).map fun ⟨h⟩ => ⟨.inr h⟩
+
+private def each {α : Type} {p : α → Prop} (f : ∀ x, Proof (p x)) : (xs : List α) → Proof (∀ x ∈ xs, p x)
+  | [] => some ⟨fun _ h => nomatch h⟩
+  | x :: xs => do
+    let ⟨h⟩ ← f x
+    let ⟨t⟩ ← each f xs
+    return ⟨fun _ m => (List.mem_cons.mp m).elim (fun e => e ▸ h) (t _)⟩
+
+/-! ## The signatures of the table -/
+
+section
+variable (m : Spec.Module) (n : Name)
+
+/-- The external declaration of a name. -/
+private structure Ext where
+  d : Spec.Decl
+  attr : ExternAttrData
+  found : m.program.findDecl? n = some d
+  ext : d.value = .extern attr
+  quiet : Spec.isPanicCore n attr = false
+
+private def ext? : Option (Ext m n) :=
+  match found : m.program.findDecl? n with
+  | none => none
+  | some d =>
+    match ext : d.value with
+    | .code _ => none
+    | .extern attr => if quiet : Spec.isPanicCore n attr = false then some ⟨d, attr, found, ext, quiet⟩ else none
+
+variable {m n}
+
+private theorem Ext.unique (e : Ext m n) {d : Spec.Decl} (found : m.program.findDecl? n = some d) : d = e.d :=
+  Option.some.inj (found.symm.trans e.found)
+
+private theorem Ext.attr_unique (e : Ext m n) {attr : ExternAttrData} (ext : e.d.value = .extern attr) :
+    attr = e.attr := by
+  have := ext.symm.trans e.ext
+  cases this; rfl
+
+private abbrev ty (p : Spec.Param) := ImpureType.ofExpr? p.type
+
+variable (e : Ext m n)
+
+private def fixed? : Proof (Fixed.Typed m n) :=
+  let _ : Decidable (SupportedWidth n) := by unfold SupportedWidth; infer_instance
+  if width : SupportedWidth n then
+    match made : LinkerFixedWidth.emittedHelper n with
+    | none => none
+    | some f =>
+      let _ : Decidable (DeclSignature e.d f) := by unfold DeclSignature; infer_instance
+      if sig : DeclSignature e.d f then
+        some ⟨e.d, e.attr, e.found, e.ext, width, e.quiet, fun g made' => by
+          cases made.symm.trans made'; exact sig⟩
+      else none
+  else none
+
+private def isDecision? : Proof (IsNatDecisionDecl n) :=
+  let kinds : List DecisionKind := [.eq, .lt, .le]
+  kinds.findSome? fun k =>
+    if h : n = natDecisionDecl k then some ⟨.inl ⟨k, h⟩⟩
+    else if h : n = intDecisionDecl k then some ⟨.inr ⟨k, h⟩⟩ else none
+
+private def decision? : Proof (Decision.Typed m n) := do
+  let ⟨name⟩ ← isDecision? (n := n)
+  let ⟨a⟩ ← check (e.d.params.toList.map ty = [some .tobject, some .tobject])
+  let ⟨b⟩ ← check (e.d.params.toList.all (·.borrow) = true)
+  let ⟨c⟩ ← check (ImpureType.ofExpr? e.d.type = some (.scalar .uint8))
+  return ⟨name, fun d found attr ext => by
+    cases e.unique found; cases e.attr_unique ext; exact ⟨e.quiet, name, a, b, c⟩⟩
+
+private def arraySize? : Proof (ArraySize.Typed m n) := do
+  let ⟨name⟩ ← check (n = `Array.size)
+  match ps : e.d.params with
+  | #[a, p] =>
+    let ⟨h⟩ ← check (ty a = some .erased ∧ p.borrow = true ∧ ImpureType.ofExpr? e.d.type = some .tagged)
+    return ⟨name, e.d, e.attr, a, p, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def arrayUsize? : Proof (ArrayRead.UsizeTyped m n) := do
+  let ⟨name⟩ ← check (n = `Array.usize)
+  match ps : e.d.params with
+  | #[a, p] =>
+    let ⟨h⟩ ← check (ty a = some .erased ∧ p.borrow = true ∧ ImpureType.ofExpr? e.d.type = some (.scalar .usize))
+    return ⟨name, e.d, e.attr, a, p, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+/-- The four reads of an array element have the same shape. -/
+private def element? (name : Name) (index : ImpureType) : Proof (n = name ∧ ∃ d attr a arr idx prf,
+    m.program.findDecl? n = some d ∧ d.value = .extern attr ∧ Spec.isPanicCore n attr = false ∧
+    d.params = #[a, arr, idx, prf] ∧ ImpureType.ofExpr? a.type = some .erased ∧ arr.borrow = true ∧
+    ImpureType.ofExpr? idx.type = some index ∧ ImpureType.ofExpr? prf.type = some .erased ∧
+    ImpureType.ofExpr? d.type = some .tobject) := do
+  let ⟨name⟩ ← check (n = name)
+  match ps : e.d.params with
+  | #[a, arr, idx, prf] =>
+    let ⟨h⟩ ← check (ty a = some .erased ∧ arr.borrow = true ∧ ty idx = some index ∧ ty prf = some .erased ∧
+      ImpureType.ofExpr? e.d.type = some .tobject)
+    return ⟨name, e.d, e.attr, a, arr, idx, prf, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def stringCmp? : Proof (StringRead.StringCmpTyped m n) := do
+  let ⟨name⟩ ← check (n = ``String.compare ∨ n = ``String.decEq ∨ n = ``String.decidableLT)
+  match ps : e.d.params with
+  | #[a, b] =>
+    let ⟨h⟩ ← check (a.borrow = true ∧ b.borrow = true ∧ ImpureType.ofExpr? e.d.type = some (.scalar .uint8))
+    return ⟨name, e.d, e.attr, a, b, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def posRaw? : Proof (StringPosRaw.ReadTyped m n) := do
+  let ⟨name⟩ ← check (n = ``String.Pos.Raw.get ∨ n = ``String.Pos.Raw.isValid)
+  let ⟨a⟩ ← check (e.d.params.toList.map ty = [some .object, some .tobject])
+  let ⟨b⟩ ← check (e.d.params.toList.all (·.borrow) = true)
+  let ⟨c⟩ ← check (ImpureType.ofExpr? e.d.type =
+    some (if n = ``String.Pos.Raw.get then .scalar .uint32 else .scalar .uint8))
+  return ⟨name, fun d found attr ext => by
+    cases e.unique found; cases e.attr_unique ext; exact ⟨e.quiet, a, b, c⟩⟩
+
+private def objects? (k : Nat) : Proof (∃ d attr, m.program.findDecl? n = some d ∧ d.value = .extern attr ∧
+    Spec.isPanicCore n attr = false ∧
+    d.params.toList.map (fun p => ImpureType.ofExpr? p.type) = List.replicate k (some .tobject) ∧
+    d.params.toList.all (·.borrow) = true ∧ ImpureType.ofExpr? d.type = some .tobject) := do
+  let ⟨h⟩ ← check (e.d.params.toList.map ty = List.replicate k (some .tobject) ∧
+    e.d.params.toList.all (·.borrow) = true ∧ ImpureType.ofExpr? e.d.type = some .tobject)
+  return ⟨e.d, e.attr, e.found, e.ext, e.quiet, h⟩
+
+private def byteUget? : Proof (StringRead.ByteArrayUgetTyped m n) := do
+  let ⟨name⟩ ← check (n = ``ByteArray.uget)
+  match ps : e.d.params with
+  | #[a, b, c] =>
+    let ⟨h⟩ ← check (a.borrow = true ∧ ty b = some (.scalar .usize) ∧ ty c = some .erased ∧
+      ImpureType.ofExpr? e.d.type = some (.scalar .uint8))
+    return ⟨name, e.d, e.attr, a, b, c, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def fromNat? (k : NonAllocNatConv) : Proof (FixedWidthNat.NonAllocTyped m n) := do
+  let ⟨name⟩ ← check (k.declName = n)
+  let ⟨r⟩ ← check (ImpureType.ofExpr? e.d.type = some (.scalar k.resultScalar))
+  if proof : k.hasProof = true then
+    match ps : e.d.params with
+    | #[a, b] =>
+      let ⟨h⟩ ← check (ty a = some .tobject ∧ a.borrow = true ∧ ty b = some .erased)
+      return ⟨k, name, e.d, e.attr, e.found, e.ext, e.quiet, by rw [if_pos proof]; exact ⟨a, b, ps, h⟩, r⟩
+    | _ => none
+  else
+    match ps : e.d.params with
+    | #[a] =>
+      let ⟨h⟩ ← check (ty a = some .tobject ∧ a.borrow = true)
+      return ⟨k, name, e.d, e.attr, e.found, e.ext, e.quiet, by rw [if_neg proof]; exact ⟨a, ps, h⟩, r⟩
+    | _ => none
+
+private def toNat? (k : AllocNatConv) : Proof (FixedWidthNat.AllocTyped m n) := do
+  let ⟨name⟩ ← check (k.declName = n)
+  match ps : e.d.params with
+  | #[a] =>
+    let ⟨h⟩ ← check (ty a = some (.scalar (FixedWidthNat.allocParamScalar k)) ∧
+      ImpureType.ofExpr? e.d.type = some .tobject)
+    return ⟨k, name, e.d, e.attr, a, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def int? (op : IntArith.CleanIntOp) : Proof (IntArith.CleanIntTyped m n) := do
+  let ⟨name⟩ ← check (n = op.declName)
+  if one : op.isUnary = true then
+    let ⟨h⟩ ← objects? e 1
+    return ⟨op, name, by rw [if_pos one]; exact h⟩
+  else
+    let ⟨h⟩ ← objects? e 2
+    return ⟨op, name, by rw [if_neg one]; exact h⟩
+
+private def stringSize? : Proof (StringSize.StringSizeTyped m n) := do
+  let ⟨name⟩ ← check (n = ``String.utf8ByteSize ∨ n = ``String.length)
+  match ps : e.d.params with
+  | #[a] =>
+    let ⟨h⟩ ← check (a.borrow = true ∧ ImpureType.ofExpr? e.d.type = some .tobject)
+    return ⟨name, e.d, e.attr, a, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+private def byteAt? (name : Name) : Proof (n = name ∧ ∃ d attr p0 p1 p2, m.program.findDecl? n = some d ∧
+    d.value = .extern attr ∧ Spec.isPanicCore n attr = false ∧ d.params = #[p0, p1, p2] ∧ p0.borrow = true ∧
+    p1.borrow = true ∧ ImpureType.ofExpr? p2.type = some .erased ∧
+    ImpureType.ofExpr? d.type = some (.scalar .uint8)) := do
+  let ⟨name⟩ ← check (n = name)
+  match ps : e.d.params with
+  | #[a, b, c] =>
+    let ⟨h⟩ ← check (a.borrow = true ∧ b.borrow = true ∧ ty c = some .erased ∧
+      ImpureType.ofExpr? e.d.type = some (.scalar .uint8))
+    return ⟨name, e.d, e.attr, a, b, c, e.found, e.ext, e.quiet, ps, h⟩
+  | _ => none
+
+variable (m n)
+
+/-- The table covers an external declaration. The order is that of `All.entry`. -/
+def covers? : Proof (All.entry.covers m (.declaration n)) := do
+  let e ← ext? m n
+  let named {p : Prop} (x : Proof p) : Proof (∃ k, CallTarget.declaration n = .declaration k ∧ p) :=
+    x.map fun ⟨h⟩ => ⟨n, rfl, h⟩
+  let some' {p : Name → Prop} (x : Proof (p n)) : Proof (∃ k, CallTarget.declaration n = .declaration k ∧ p k) :=
+    x.map fun ⟨h⟩ => ⟨n, rfl, h⟩
+  let reads := orElse (orElse (orElse (some' (arraySize? e)) fun _ => some' (arrayUsize? e))
+    fun _ => some' (element? e `Array.ugetBorrowed (.scalar .usize))) fun _ => some' (element? e `Array.uget (.scalar .usize))
+  let sums := orElse (some' (p := Add.Typed m) (do let ⟨a⟩ ← check (n = ``Nat.add); let ⟨h⟩ ← objects? e 2; return ⟨a, h⟩))
+    fun _ => some' (p := NatAddSub.Sub.Typed m) (do let ⟨a⟩ ← check (n = ``Nat.sub); let ⟨h⟩ ← objects? e 2; return ⟨a, h⟩)
+  let first := orElse (orElse (orElse (orElse (orElse (some' (p := Fixed.Typed m) (fixed? e))
+    fun _ => some' (p := Decision.Typed m) (decision? e)) fun _ => reads) fun _ => some' (stringCmp? e))
+    fun _ => some' (posRaw? e)) fun _ => sums
+  let conversions := orElse (some' (p := FixedWidthNat.NonAllocTyped m) ([.uint8OfBitVec, .uint8OfNat, .uint8OfNatLT, .uint16OfNat,
+      .uint32OfBitVec, .uint32OfNat, .uint32OfNatLT, .uint64OfBitVec, .uint64OfNat, .uint64OfNatLT, .usizeOfNat,
+      .usizeOfNatLT].findSome? (fromNat? e)))
+    fun _ => some' (p := FixedWidthNat.AllocTyped m) ([.uint32ToNat, .uint64ToNat, .usizeToNat].findSome? (toNat? e))
+  let internal := orElse (some' (element? e `Array.getInternalBorrowed .tobject))
+    fun _ => some' (element? e `Array.getInternal .tobject)
+  let bytes := orElse (some' (byteAt? e ``ByteArray.get)) fun _ => some' (byteAt? e ``String.getUTF8Byte)
+  let ⟨h⟩ ← orElse (orElse (orElse (orElse (orElse (orElse first fun _ => some' (byteUget? e)) fun _ => conversions)
+    fun _ => some' (p := IntArith.CleanIntTyped m) ([.natAbs, .neg, .negSucc, .add, .sub].findSome? (int? e)))
+    fun _ => internal) fun _ => some' (stringSize? e)) fun _ => bytes
+  return ⟨h⟩
+end
+
+/-! ## The whole check -/
+
+private def import? (mod : Spec.Module) (source : FwModule) (i : Fir.Wasm.Import) :
+    Proof ((∃ op, i.key = .runtime op ∧ ((NonAllocatingOps op ∨ AllocatingOps op) ∨ IsCacheSet op)) ∨
+      (All.entry.covers mod (targetOf source i) ∨ (ClosureEntry.pair tableHostIn).covers (targetOf source i))) :=
+  match key : i.key with
+  | .external n => (covers? mod n).map fun ⟨h⟩ => ⟨.inr (.inl (by unfold targetOf; rw [key]; exact h))⟩
+  | .runtime op =>
+    if core : coreOrCache op = true then some ⟨.inl ⟨op, rfl, (coreOrCache_iff op).mp core⟩⟩
+    else
+      let op' := Renaming.renOp (BinaryNames.reference source) op
+      if closure : ResidentRuntime.supportsClosureProjection op' = true ∨ ResidentRuntime.isClosureMatch op' = true then
+        some ⟨.inr (.inr ⟨op', by unfold targetOf; rw [key], closure⟩)⟩
+      else none
+
+private def warm? (art : BinaryArtifact) (entries : Array Name) : Proof (WarmUnchanged art entries) :=
+  match route : CachedExport.route (prepare art.source) (entries.map Fir.Wasm.Symbol.binaryName) with
+  | .error _ => some ⟨fun _ h => by cases route.symm.trans h⟩
+  | .ok R =>
+    match install : ResidentPanicReport.installFunctions { capacity := floorReportBytes } (prepare art.source) with
+    | .error _ => some ⟨fun _ _ _ _ h => by cases install.symm.trans h⟩
+    | .ok (p, _) =>
+      let finish (Rp : FwModule) (routed : RoutedOf (artifactFrontPolicy art entries) p Rp) :
+          Proof (WarmUnchanged art entries) := do
+        let kept := fun f => ResidentCallSite.refineFunctionLocals
+          (availableCallSiteRewrites (artifactFrontPolicy art entries).steps Rp) f
+        let ⟨h⟩ ← check (R.functions.toList.all
+          (fun f => ResidentRelease.specializeCheckedDecrementFunction (kept f) == kept f) = true)
+        return ⟨fun R' hR p' d' hp Rp' hRp f mem => by
+          cases route.symm.trans hR
+          cases install.symm.trans hp
+          cases routed.unique hRp
+          exact LawfulBEq.eq_of_beq (List.all_eq_true.mp h f (Array.mem_toList_iff.mpr mem))⟩
+      match exports : (artifactFrontPolicy art entries).publicExports with
+      | none => finish p (by unfold RoutedOf; rw [exports])
+      | some names =>
+        match again : CachedExport.route p names with
+        | .error _ => some ⟨fun _ _ _ _ hp _ hRp => by
+            cases install.symm.trans hp
+            unfold RoutedOf at hRp; rw [exports] at hRp; cases again.symm.trans hRp⟩
+        | .ok Rp => finish Rp (by unfold RoutedOf; rw [exports]; exact again)
+
+private def private? (mod : Spec.Module) : Proof (PrivateScalarImports mod) := do
+  let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → (mod.metaOf d.name).publicIO = false)
+    (fun d => match value : d.value with
+      | .code _ => some ⟨fun _ e => by cases e⟩
+      | .extern _ => if io : (mod.metaOf d.name).publicIO = false then some ⟨fun _ _ => io⟩ else none)
+    mod.program.decls.toList
+  return ⟨fun f d found attr ext => by
+    have name : d.name = f := by simpa [Program.findDecl?] using Array.find?_some found
+    subst name
+    exact h d (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) attr ext⟩
+
+private def externals? (mod : Spec.Module) :
+    Proof (CoversExternals (fun m n => All.entry.covers m (.declaration n)) mod) := do
+  let ⟨h⟩ ← each (p := fun d => ∀ attr, d.value = .extern attr → All.entry.covers mod (.declaration d.name))
+    (fun d => match value : d.value with
+      | .code _ => some ⟨fun _ e => by cases e⟩
+      | .extern _ => (covers? mod d.name).map fun ⟨c⟩ => ⟨fun _ _ => c⟩)
+    mod.program.decls.toList
+  return ⟨fun n ⟨d, found, attr, ext⟩ => by
+    have name : d.name = n := by simpa [Program.findDecl?] using Array.find?_some found
+    subst name
+    exact h d (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) attr ext⟩
+
+/-- A compiled entry with its contract, for every source oracle that agrees with the table. -/
+structure Covered (mod : Spec.Module) (entries : Array Name) (entry : Name) where
+  artifact : CompiledArtifact typedBinaryBackend mod.program entries entry
+  contract : ∀ src, Spec.ExternalOracle.Admissible mod src → Interprets mod tablePrimitives src →
+    MeetsContract binaryModel artifact src (tableHostIn mod)
+
+/-- Compile the program and decide the premises of `tableContract`. The error names the first premise that fails. -/
+def tableContract? (mod : Spec.Module) (entries : Array Name) (entry : Name) : Except String (Covered mod entries entry) :=
+  let need {p : Prop} (what : String) : Proof p → Except String (PLift p)
+    | some h => .ok h
+    | none => .error what
+  if accepted : accepts mod entry = true then
+    match compiled : typedBinaryBackend.compile mod.program entries with
+    | .error _ => .error "compile"
+    | .ok art =>
+      match exported : typedBinaryBackend.lookupExport art entry with
+      | none => .error "export"
+      | some (symbol, abi) => do
+        let ⟨priv⟩ ← need "private" (private? mod)
+        let ⟨externals⟩ ← need "externals" (externals? mod)
+        let ⟨imports⟩ ← need "imports" (each (import? mod art.source) art.source.imports.toList)
+        let ⟨warm⟩ ← need "warm" (warm? art entries)
+        return ⟨⟨art, symbol, abi, compiled, exported⟩, fun _ admissible agrees =>
+          tableContract _ (accepted_of_accepts accepted) priv admissible agrees externals
+            (fun i mem => imports i (Array.mem_toList_iff.mpr mem)) warm⟩
+  else .error "accepted"
+
+/-! ## A program that creates and applies a closure -/
+
+open Lean.Compiler.LCNF.ImpureType (object tobject)
+
+private def v (n : Name) : FVarId := ⟨n⟩
+private def param (n : Name) (t : Expr) : Spec.Param := ⟨v n, n, t, false⟩
+private def decl (n : Name) (ps : Array Spec.Param) (body : Spec.Code) : Spec.Decl :=
+  { name := n, params := ps, levelParams := [], type := tobject, inlineAttr? := none, value := .code body }
+
+/-- The function of the closure drops its first argument and returns the second one. -/
+private def second := decl `second #[param `x tobject, param `y tobject]
+  (.dec (v `x) 1 true false none (.return (v `y)))
+/-- `entry x y = (second x) y`, where `second x` is a closure. -/
+private def entry := decl `entry #[param `x tobject, param `y tobject]
+  (.let ⟨v `k, `k, object, .pap `second #[.fvar (v `x)]⟩
+    (.let ⟨v `r, `r, tobject, .fvar (v `k) #[.fvar (v `y)]⟩ (.return (v `r))))
+private def mod := Spec.Module.ofProgram ⟨#[second, entry]⟩
+
+#guard match tableContract? mod #[`entry] `entry with
+  | .error _ => false
+  | .ok ⟨compiled, _⟩ =>
+    let uses (p : RuntimeOp → Bool) := compiled.artifact.source.imports.any fun i =>
+      match i.key with | .runtime op => p op | .external _ => false
+    uses (fun | .partialApply .. => true | _ => false) && uses ResidentRuntime.isClosureMatch
+-- The check without closures refuses it.
+#guard !(Spec.checkTier1Ownership .bits32 mod `entry).isOk
+
+end FirTalos.Linking.Joint.Check
