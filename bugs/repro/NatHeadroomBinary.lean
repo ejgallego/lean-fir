@@ -1,10 +1,10 @@
 import NatHeadroom
-import FirTalos.Binary.BinaryModel
+import FirTalos.Binary.NatHost
 import Batteries.Tactic.OpenPrivate
 
 open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
-open FirTalos.Binary.BinaryModel
+open FirTalos.Binary.BinaryModel FirTalos.Binary
 open Fir.Compiler.ContractProbes
 open Lean.Compiler.LCNF.ImpureType (tobject)
 
@@ -21,58 +21,14 @@ private theorem raiseFrontier {art : BinaryArtifact} {h : Spec.Heap .bits32}
     (canon : CanonicalFrom 0 h s am) (nums : Numbers h s am)
     (le : s.memory.size ≤ cursor) (fits : cursor < wordModulus) (aligned : cursor % 8 = 0) :
     ∃ t, binaryHeapRel art h t am ∧ t.heapCursor = cursor ∧ t.memory.size = wordModulus := by
-  let t : MemoryState := {s with
-    memory := s.memory ++ Array.replicate (wordModulus - s.memory.size) 0
-    heapCursor := cursor}
-  have size : t.memory.size = wordModulus := by
-    simp only [t, Array.size_append, Array.size_replicate]; omega
   have inside := heap.1.frontier.cursorInBounds
-  have grow : s.memory.size ≤ t.memory.size := by omega
-  have before (n : Nat) (lt : n < s.memory.size) : t.memory[n]? = s.memory[n]? :=
-    Array.getElem?_append_left lt
-  have bytes (n : Nat) (lt : n < s.memory.size) : t.memory.readByte n = s.memory.readByte n := by
-    simp [LinearMemory.readByte, before n lt, Array.getElem?_eq_getElem lt]
-  have header {a : Word32} {hdr : Header} (read : s.readLiveHeader a = .ok hdr)
-      (n : Nat) (_ : a.value ≤ n) (lt : n < a.value + headerBytes) :
-      t.memory.readByte n = s.memory.readByte n := by
-    obtain ⟨_, _, _, least, _, bounded⟩ :=
-      MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ read
-    exact bytes n (by omega)
-  have old {l : Nat} {c : Spec.HeapCell .bits32} {a : Word32} {hdr : Header}
-      (e : h[l]? = some c) (live : c.live) (map : am l = some a)
-      (read : t.readLiveHeader a = .ok hdr) : s.readLiveHeader a = .ok hdr := by
-    obtain ⟨a', at_, _, hdr', r, _⟩ := heap.1.live l c e live
-    cases map.symm.trans at_
-    cases read.symm.trans (readLiveHeader_of_bytes_eq grow r (header r))
-    exact r
-  have rel : HeapRel (ClosureTables.ofModule art.source) h t am := by
-    refine ⟨⟨aligned, by change cursor ≤ _; omega, ?_⟩, lt_of_lt_of_le heap.1.cursorPos
-      (le_trans inside le), heap.1.domainBound, ?_, ?_⟩
-    · intro n lo hi
-      change cursor ≤ n at lo
-      simp only [t, Array.getElem?_append_right (le_trans le lo), Array.getElem?_replicate]
-      split <;> first | rfl | omega
-    · intro l c e live
-      obtain ⟨a, map, cls, cell⟩ := heap.1.live l c e live
-      refine ⟨a, map, cls, cell.of_bytes_eq (.refl _) (le_trans inside le) grow ?_⟩
-      intro hdr r n _ lt
-      obtain ⟨_, _, _, _, _, bounded⟩ := MemoryState.PrefixExtension.readLiveHeader_facts _ _ _ r
-      exact bytes n (by omega)
-    · intro l k c d a b u v ne e liveE f liveF m n r q
-      exact heap.1.disjoint l k c d a b u v ne e liveE f liveF m n
-        (old e liveE m r) (old f liveF n q)
-  refine ⟨t, ⟨[], ⟨rel, heap.2⟩, fun _ =>
-    ⟨le_trans low (le_trans inside le), fits, le_of_eq size, addr,
-      .empty fits ?_, ⟨Nat.zero_le _, ?_⟩, ?_⟩⟩, rfl, size⟩
-  · intro n lt
-    have below := Nat.lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase art.linked)
-    exact (before n (by omega)).trans (zero n below)
-  · intro l c a hdr e live map read
-    have prev := old e live map read
-    obtain ⟨lo, words, count⟩ := canon.header l c a hdr e live map prev
-    exact ⟨lo, exactWords_of_bytes_eq words (header prev), count⟩
-  · intro l c a hdr e live map read
-    exact nums l c a hdr e live map (old e live map read)
+  have start : binaryHeapRel art h s am := by
+    refine ⟨[], heap, fun _ => ⟨low, by omega, by omega, addr, .empty (by omega) ?_, canon, nums⟩⟩
+    exact fun n lt => zero n (lt_of_lt_of_le lt (linkedReportFinish_ge_heapBase art.linked))
+  have cap := (Nat.le_of_lt fits)
+  have size := le_trans le cap
+  exact ⟨_, NatHost.extend_related start size (Nat.le_refl _) (le_trans inside le) cap fits aligned,
+    rfl, NatHost.extend_size size⟩
 
 open private packFromBase from FirTalos.Binary.BinaryModel in
 /-- Start with the model's own packing. No address is attached to a dead cell. -/
@@ -106,51 +62,71 @@ private theorem startAt {m : Spec.Module} {entries : Array Name} {input : Source
     relatedStart_exists (H := H) (fun r => binaryHeapRel_mapped r.1) art input a
   exact ⟨init, ⟨world, map, ⟨state.heap.1, state.caches, state.host⟩, args⟩, state.heap.2⟩
 
-/-- The arithmetic and state premises of binary headroom. The implication
-keeps both host laws visible. It does not assert a target execution. -/
+/-- The wrapper has exactly one external declaration. This is a fact
+about every well-formed request to the module, not only the sample. -/
+private theorem ops {name : Name} (f : Nat → Nat → Nat) (lent : Bool)
+    (table : leafTable name = some (fn2 f)) : NatHost.PrivateNat (call name lent) := by
+  intro q wf
+  obtain ⟨_, d, found, ext, _, _, pub, _⟩ := wf
+  refine ⟨pub.symm, f, ?_⟩
+  unfold Program.findDecl? at found
+  have named := Array.find?_some found
+  change (d.name == q.name) = true at named
+  rw [beq_iff_eq] at named
+  have mem := Array.mem_of_find?_eq_some found
+  simp [call, Spec.Module.ofProgram] at mem
+  rcases mem with rfl | rfl
+  · cases ext
+  · rw [← named]
+    exact table
+
+/-- All input, host and headroom obligations, for any accepted compilation
+whose report range fits. This statement has no target-execution premise. -/
 def Boundary (m : Spec.Module) (input : SourceInput) (left : Nat) : Prop :=
   ∀ {entries} (art : CompiledArtifact typedBinaryBackend m.program entries `zero),
     Accepted m `zero →
     linkedReportFinish art.artifact.linked + floorBytes ≤ wordModulus - left →
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art input init ∧
       init.state.mem.heapCursor = wordModulus - left ∧ init.state.mem.memory.size = wordModulus ∧
-      (∀ tgt, Hosts m scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning tgt →
-        Frugal m (binaryHeapRel art.artifact) scalarPrimitives.meaning tgt →
-        binaryHeadroom art.artifact tgt m `zero input init)
+      Hosts m scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning (NatHost.host m) ∧
+      Frugal m (binaryHeapRel art.artifact) scalarPrimitives.meaning (NatHost.host m) ∧
+      binaryHeadroom art.artifact (NatHost.host m) m `zero input init
 
 private theorem boundary {m input left}
-    (legal : Legal m input) (small : SmallRun m scalarPrimitives.meaning `zero input)
+    (ops : NatHost.PrivateNat m) (legal : Legal m input) (small : SmallRun m scalarPrimitives.meaning `zero input)
     (lt : wordModulus - left < wordModulus) (aligned : (wordModulus - left) % 8 = 0)
     (budget : wordModulus - left ≤ wordModulus - floorBytes - 8 + heapBytes input.rt.heap) :
     Boundary m input left := by
   intro entries art acc room
   obtain ⟨init, related, cursor, size⟩ :=
     startAt art (legal binaryModel art acc _) small room lt aligned
-  refine ⟨init, related, cursor, size, fun tgt hosts frugal => ?_⟩
-  exact ⟨⟨wordModulus - floorBytes - 8, by decide, by rw [cursor]; exact budget⟩,
+  have fits := lt_of_le_of_lt room lt
+  have hosts := NatHost.hosts (art := art.artifact) ops fits
+  have frugal := NatHost.frugal (art := art.artifact) ops fits
+  exact ⟨init, related, cursor, size, hosts, frugal,
+    ⟨wordModulus - floorBytes - 8, by decide, by rw [cursor]; exact budget⟩,
     scalarPrimitives, scalarPrimitives.meaning, hosts, frugal, small⟩
 
 theorem pow_boundary : Boundary pow powStart 64 :=
-  boundary pow_legal pow_small.1 (by decide) (by decide) (by rw [pow_charge]; decide)
+  boundary (ops Nat.pow false rfl) pow_legal pow_small.1 (by decide) (by decide) (by rw [pow_charge]; decide)
 
 theorem div_boundary : Boundary div divStart 16 :=
-  boundary div_legal div_small.1 (by decide) (by decide) (by rw [div_charge]; decide)
+  boundary (ops Nat.div true rfl) div_legal div_small.1 (by decide) (by decide) (by rw [div_charge]; decide)
 
 theorem mod_boundary : Boundary mod modStart 16 :=
-  boundary mod_legal mod_small.1 (by decide) (by decide) (by rw [mod_charge]; decide)
+  boundary (ops Nat.mod true rfl) mod_legal mod_small.1 (by decide) (by decide) (by rw [mod_charge]; decide)
 
 theorem div_wide_boundary : Boundary div divWide 64 :=
-  boundary div_wide_legal div_wide_small.1 (by decide) (by decide) (by rw [div_wide_charge]; decide)
+  boundary (ops Nat.div true rfl) div_wide_legal div_wide_small.1 (by decide) (by decide) (by rw [div_wide_charge]; decide)
 
 theorem mod_wide_boundary : Boundary mod modWide 8 :=
-  boundary mod_wide_legal mod_wide_small.1 (by decide) (by decide) (by rw [mod_wide_charge]; decide)
+  boundary (ops Nat.mod true rfl) mod_wide_legal mod_wide_small.1 (by decide) (by decide) (by rw [mod_wide_charge]; decide)
 
 theorem pow_wide_boundary : Boundary pow powWide 64 :=
-  boundary pow_wide_legal pow_wide_small.1 (by decide) (by decide) (by rw [pow_wide_charge]; decide)
+  boundary (ops Nat.pow false rfl) pow_wide_legal pow_wide_small.1 (by decide) (by decide) (by rw [pow_wide_charge]; decide)
 
 /-- Even a headerless two-limb remainder buffer would go past the last
-address. The source run and the related initial heap do not depend on
-selecting a host. The last implication retains both host obligations. -/
+address. This start satisfies the complete binary headroom certificate. -/
 theorem mod_wide_no_workspace {entries}
     (art : CompiledArtifact typedBinaryBackend mod.program entries `zero)
     (accepted : Accepted mod `zero)
@@ -158,11 +134,10 @@ theorem mod_wide_no_workspace {entries}
     ∃ init, RelatedStart (binaryHeapRel art.artifact) art modWide init ∧
       init.state.mem.heapCursor = wordModulus - 8 ∧
       ¬ init.state.mem.AddressSpaceBudget (payloadBytes (.natural (2^64 + 1))) ∧
-      (∀ tgt, Hosts mod scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning tgt →
-        Frugal mod (binaryHeapRel art.artifact) scalarPrimitives.meaning tgt →
-        binaryHeadroom art.artifact tgt mod `zero modWide init) := by
-  obtain ⟨init, related, cursor, _, cert⟩ := mod_wide_boundary art accepted room
-  refine ⟨init, related, cursor, ?_, cert⟩
+      Hosts mod scalarPrimitives (binaryHeapRel art.artifact) scalarPrimitives.meaning (NatHost.host mod) ∧
+      binaryHeadroom art.artifact (NatHost.host mod) mod `zero modWide init := by
+  obtain ⟨init, related, cursor, _, hosts, _, cert⟩ := mod_wide_boundary art accepted room
+  refine ⟨init, related, cursor, ?_, hosts, cert⟩
   intro budget
   have limit := budget.endWithinAddressSpace
   rw [cursor, show payloadBytes (.natural (2^64 + 1)) = 16 by decide +kernel] at limit
