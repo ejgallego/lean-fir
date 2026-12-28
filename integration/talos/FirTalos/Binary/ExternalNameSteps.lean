@@ -30,7 +30,15 @@ open private applyStep from Fir.Wasm.Emit.ResidentLinker
 theorem ExternalWords.WordRow.not_flat {n : Name} {ts : List ScalarType} {r : ScalarType}
     (row : ExternalWords.WordRow n ts r) : ¬ ExternalNames.Flat n := by
   rintro ⟨s, rfl⟩
-  have empty : leafTable (.str .anonymous s) = none := rfl
+  have miss : FloatPrimitives.find? (.str .anonymous s) = none := by
+    apply List.find?_eq_none.mpr
+    intro op _
+    rw [beq_iff_eq]
+    cases op <;> intro eq <;> cases eq
+  have empty : leafTable (.str .anonymous s) = none := by
+    unfold leafTable
+    rw [miss]
+    rfl
   cases row with
   | unary _ table | binary _ table => rw [empty] at table; cases table
 
