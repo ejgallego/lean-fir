@@ -1,9 +1,8 @@
 # FIR compiler failure patterns
 
-27 December 2026 · Field changes through `65c0ff71a`, closure changes
-through `e6c3ab423`. The external count and call traversal inventory were
-measured on the field branch. The probes below can be rerun as the linker
-evolves.
+28 December 2026 · Field changes through `65c0ff71a`, closure changes through
+`c2a9a03f0` and resident traversal changes through `9d2831329`. The external
+probe below can be rerun as the linker evolves.
 
 ## Severity
 
@@ -14,11 +13,11 @@ evolves.
 | Missing increment import in the closure matcher pass | **Standalone linker failure.** The validated step failed. A later pass repaired the list in the normal combined build. |
 | Stale Format inventories and Blueprint names | **Validation failures.** They blocked the checks. They supply no evidence of incorrect execution. |
 
-**The first repair is to make lowering, selection and helper generation share a
-field description.** The next two places to apply the same principle are the
-resident call traversal and the allocation plan used by a helper and its proof.
-The former has failed repeatedly. The latter can change the behavior of a
-compiled program even when every generated module validates.
+The field selectors now share one description, and 25 resident rewriters use
+one instruction traversal. **Allocation is the next priority.** A helper
+can compute the right number and still exhaust memory earlier than its
+contract permits. The other opportunity is to derive the external signature
+inventory from the families that supply each implementation.
 
 ## Which theorem can fail?
 
@@ -99,24 +98,43 @@ for decoded export lookup. Exercise both the collision and a regular name.
 Adding another reserved spelling at an individual call site would leave the
 same failure possible in the next helper.
 
-### 3. Every resident family walks the instruction tree again
+### 3. A missed recursive case can affect many resident families
 
-A source scan of `Fir/Wasm/Emit/Resident*.lean` found **25** recursive
-`Instruction → Instruction` call rewriters across **23** files. Sixteen
-rewrite declaration calls and nine rewrite runtime calls. All 25 currently
-descend into blocks, loops and both arms of conditionals. This is a count of
-definitions, with a check of their recursive branches, not a proof of traversal
-correctness. [A prior missed loop](../bugs/FIR-BUG-wasm-none-resident-linker-loop-rewrite.md)
-and the [cache case](../bugs/FIR-BUG-wasm-none-cache-set-in-loop.md) illustrate
-the cost. Commit `04ed7b2d0` repaired separate cache, numeric and runtime walkers.
+[A prior missed loop](../bugs/FIR-BUG-wasm-none-resident-linker-loop-rewrite.md)
+and the [cache case](../bugs/FIR-BUG-wasm-none-cache-set-in-loop.md) required
+repairs to separate cache, numeric and runtime walkers. At `c2a9a03f0` there
+were still **25** recursive pointwise call rewriters across **23** files.
+Fifteen renamed declaration calls, nine resolved runtime calls, and
+`ResidentScalarBox` did both.
 
-**Recommended next change.** Put recursion over nested instructions in
-`Instruction.mapCalls`. Pass the family-specific target function as an
-argument. Prove [`HelperStays.Rewriter`](../integration/talos/FirTalos/Binary/HelperStays.lean)
-once. Keep sequence expansion and tail-position rewrites separate because
-they require different information. Compare emitted code and call order under
-a nested block, loop and both conditional arms, including an untouched call.
-Derive runtime imports from the transformed functions in first-use order.
+At `9d2831329`, [`Instruction.mapCalls`](../Fir/Wasm/Emit/MapCalls.lean)
+visits blocks, loops and both conditional arms in order. Each family supplies
+its own choice of names and operations. It rewrites each original call once.
+A runtime call that resolves to a name being renamed elsewhere keeps the
+chosen helper name. The nested regression checks that case, the order and
+an unresolved runtime call. Rewrites that expand one call to several
+instructions or depend on tail position have separate contracts.
+
+* **General proofs.** The closed scalar coverage proof uses the identity
+  laws and `rename_preserves_calls`. The compiled core and constants proofs
+  use [`Rewriter.mapCalls` and `link_mapCalls`](../integration/talos/FirTalos/Binary/HelperStays.lean)
+  and [`mapCalls_subst`](../integration/talos/FirTalos/Binary/LinkerCache.lean),
+  which relates the traversal to the linker's substitution. The closure
+  entry proof uses the first two. The byte-array installation proof uses
+  [`Slots.mapBody`](../integration/talos/FirTalos/Binary/ExternalSlots.lean)
+  to follow calls at the same indices through the transformation.
+* **One-time equivalence check.** Lean compared the previous 25 definitions
+  with their replacements for every instruction and every choice of arguments.
+  The comparison used fresh names for the previous definitions and only
+  `propext`, `Classical.choice` and `Quot.sound`. It establishes equality of
+  the rewriters. It says nothing about whether a particular helper was the
+  right choice. The old definitions remain available in Git.
+* **Generated bytes.** All 339 Wasm outputs matched byte for byte across the
+  two revisions, covering 255 distinct binaries. There were 183 external
+  probes, 146 files from the artifact checks, six closure files and four
+  field and naming probes.
+
+Derive runtime imports from transformed functions in first-use order.
 The [cached export ordering bug](../bugs/FIR-BUG-wasm-none-cached-export-operation-order.md)
 shows why retaining a second pre-rewrite list is unsafe.
 

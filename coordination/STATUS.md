@@ -10,8 +10,9 @@ commits. Remote publication and destructive cleanup need separate authorization.
 | Work | Owner and branch | Boundary |
 | --- | --- | --- |
 | String extraction and link coverage | Astra, integrated at `65c0ff71a` | Padding, reserved-local hygiene, shared field selection and USize execution proofs are on local main. See the [failure analysis](../docs/compiler-failure-patterns.md). |
-| Closure applications | Astra, `phase2/closure-release` in `.worktrees/night-source` | The joint match and projection proof at `72d5af524` consumes the shared retain and final recycle proofs. Engine and source controls at `e6c3ab423`. Whole-program composition remains open. |
-| Resident call traversal | Astra, `phase2/resident-call-traversal` in `.worktrees/field-selection` | Share recursion and its proof across pointwise call replacements. Preserve the selection rules, byte output and separate sequence rewrites. |
+| Closure applications | Astra, integrated at `c2a9a03f0` | The joint match and projection proof at `72d5af524` consumes the shared retain and final recycle proofs. Engine and source controls at `e6c3ab423`. Whole-program composition remains open. |
+| Resident call traversal | Astra, `phase2/resident-call-traversal` in `.worktrees/field-selection` | `9d2831329` shares recursion and proof rules for 25 pointwise call replacements. The old and new functions agree on all inputs. Sequence and tail-position rewrites remain separate. |
+| Arithmetic headroom | Astra, `phase2/arithmetic-headroom-audit` in `.worktrees/night-source` | Check the source, binary starting states and engine observations for multi-limb division, remainder and power. Preserve the current headroom and host laws. |
 
 Key Phase 1/2 documents:
 - [FIR v2 direction & worker briefs](../docs/fir-v2-direction.md)
