@@ -19,8 +19,34 @@ The field selectors now share one description, and 25 resident rewriters use
 one instruction traversal. The first ten arithmetic traps are fixed.
 **The remaining priority is temporary storage for wide arithmetic.** The
 trial returns on the three new examples at the cost of eight additional
-minimum pages for division or remainder and 32 for power. The other opportunity is to derive the external
-signature inventory from the families that supply each implementation.
+minimum pages for division or remainder and 32 for power. The [signature audit](../bugs/FIR-BUG-contract-primitive-signature-gaps.md)
+also shows why a linker ABI check cannot establish coverage by the proof table.
+
+## Priorities for removing duplicate definitions
+
+1. **Primitive call signatures and ownership.** Five actual declarations
+   disagree with the proof families. Start with the shared
+   [signature rows](../Fir/Compiler/PrimitiveSignatures.lean). They use the
+   ownership checker's ordered type and borrow pairs. The executable
+   `declared?` check returns evidence for `Declared`. The
+   [probes](../Fir/Compiler/PrimitiveSignatureProbes.lean) compare each
+   row with the pinned compiler and the resident implementation. Changing
+   a borrow flag breaks the source check even though the ABI stays the same.
+   The [negative proofs](../integration/talos/FirTalos/Binary/SignatureGaps.lean)
+   identify the exact family predicates to replace as their preconditions
+   are established. The helpers still need to account for owned arguments
+   and tagged result ranges. Keep value conditions in `Spec.argTypes`.
+2. **Allocated block size.** Derive host allocations and emitted requests
+   from the same concrete layout, with explicit capacity for growable
+   containers. Check exact fits and shortfalls at payloads 0, 1, 8 and 9
+   and symbolically on either side of the capacity limit. Keep the promised
+   budget independent of implementation size so the inequality between
+   them remains a meaningful proof obligation.
+3. **Linker families and installation order.** A family should specify
+   its installing step alongside its names and signatures. Keep order
+   explicit. Test omission of a step and require unchanged bytes on existing
+   inputs. This is a risk identified in review, with no known current
+   instance of a missing family step.
 
 ## Which theorem can fail?
 
@@ -218,16 +244,23 @@ There are two distinct observation boundaries.
   inputs remains a trust assumption. The differential tests check selected
   inputs, including signed zeros and the representable neighbors of a tie.
 
-The next proof should identify the result of `floatOpSpec op` on the
-physical arguments of `floatCall x y op.entry.meaning` with that call's
-physical result. Keep the two numeric implementations independent. Factor
-out agreement of decoding, then rounding of exact ratios for the operations
-that share it. Square root and ties-away rounding need separate arguments.
-The consumer is the private oracle's `FloatFollows` premise in
+[JointFloat](../integration/talos/FirTalos/Binary/JointFloat.lean)
+derives argument shape and owned results from binding, the actual helper
+signature and the module check. `served` supplies the source and host
+obligations for any stage of registered float operations. `follows`
+transfers the per-operation equation `FloatBridge.Agrees` to the typed
+private host. It uses `TypedCall` because the unguarded host can
+[ignore extra arguments](../bugs/FIR-BUG-contract-float-host-arity.md).
+`follows_raw` discharges that equation for both casts and sign operations.
+The family still needs an installation and operation proof in a joint
+entry and inclusion in `All.entry`.
+
+For the remaining operations, keep the two numeric implementations
+independent. Factor out agreement of decoding, then rounding of exact
+ratios for the operations that share it. Square root and ties-away rounding
+need separate arguments. The consumer is the private oracle's
+`FloatFollows` premise in
 [operation_float](../integration/talos/FirTalos/Binary/LinkerFloat.lean).
-A joint table entry must supply the actual signature and derive the request
-shape and owned result from well-formedness. Stage coverage by the registered
-operation, keeping a single declaration inventory.
 
 ### 5. The same value can have different allocation or ownership effects
 
