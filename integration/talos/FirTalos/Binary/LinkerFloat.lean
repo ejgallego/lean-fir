@@ -116,16 +116,6 @@ private theorem helper_of_pure {decl : Name} {f : Fir.Wasm.Function}
   rw [Fir.LeanIR.FloatPrimitives.find_entry] at hf
   exact ⟨op, rfl, Option.some.inj hf⟩
 
-/-- 16-way case eliminator for `PureFloatExt`. -/
-theorem pureFloatExt_cases {P : Name → Prop} {decl : Name} (h : PureFloatExt decl)
-    (h01 : P `UInt64.toFloat) (h02 : P `Float.ofModel) (h03 : P `Float.ofBits)
-    (h04 : P `Float.add) (h05 : P `Float.sub) (h06 : P `Float.mul) (h07 : P `Float.div)
-    (h08 : P `Float.neg) (h09 : P `Float.beq) (h10 : P `Float.decLt) (h11 : P `Float.decLe)
-    (h12 : P `Float.abs) (h13 : P `Float.sqrt) (h14 : P `Float.floor)
-    (h15 : P `Float.round) (h16 : P `Float.toUInt64) : P decl := by
-  obtain ⟨op, rfl⟩ := op_of_pure h
-  cases op <;> assumption
-
 theorem pureFloatExt_mem_externalDeclarations {decl : Name} (h : PureFloatExt decl) :
     decl ∈ ResidentFloat.externalDeclarations :=
   Array.mem_push.mpr (.inl (Array.contains_iff_mem.mp h))
@@ -258,10 +248,8 @@ private def floatBodyChecksOk (f : Fir.Wasm.Function) : Bool :=
 private theorem floatBodyChecksOk_of_pure {decl : Name} {f : Fir.Wasm.Function}
     (h : PureFloatExt decl) (hf : emittedFloatHelper decl = some f) :
     floatBodyChecksOk f = true := by
-  refine pureFloatExt_cases (P := fun d => ∀ f, emittedFloatHelper d = some f →
-      floatBodyChecksOk f = true) h
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ f hf <;>
-    (intro g hg; cases hg; decide +kernel)
+  obtain ⟨op, rfl, rfl⟩ := helper_of_pure h hf
+  cases op <;> decide +kernel
 
 /-- Every `PureFloatExt` helper makes zero function calls. -/
 theorem emittedFloatHelper_calls_false {decl : Name} {f : Fir.Wasm.Function}
@@ -379,10 +367,8 @@ private theorem emittedFloatHelper_under {decl : Name} {f : Fir.Wasm.Function}
   have hNm := emittedFloatHelper_name h hf
   rw [hNm]
   unfold ResidentFloat.externalName
-  refine pureFloatExt_cases (P := fun d =>
-      Under "fir_ext_U" (Name.mkSimple s!"fir_ext_{d.toString.replace "." "_"}") = true ∨
-      Under "fir_ext_F" (Name.mkSimple s!"fir_ext_{d.toString.replace "." "_"}") = true) h
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  obtain ⟨op, rfl⟩ := op_of_pure h
+  cases op
   · exact .inl (under_fir_ext_U_of_prefix "UInt64" "toFloat" "Int64" rfl hId_UInt64 (by decide +kernel))
   all_goals exact .inr (under_fir_ext_F_of_prefix _)
 
@@ -412,10 +398,8 @@ theorem emittedFloatHelper_nonempty {decl : Name} {f : Fir.Wasm.Function}
 theorem emittedFloatHelper_noSelfTailCall {decl : Name} {f : Fir.Wasm.Function}
     (h : PureFloatExt decl) (hf : emittedFloatHelper decl = some f) :
     containsDirectSelfTailCall f f.body = false := by
-  refine pureFloatExt_cases (P := fun d => ∀ f, emittedFloatHelper d = some f →
-      containsDirectSelfTailCall f f.body = false) h
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ f hf <;>
-    (intro g hg; cases hg; decide +kernel)
+  obtain ⟨op, rfl, rfl⟩ := helper_of_pure h hf
+  cases op <;> decide +kernel
 
 /-- Every `PureFloatExt` helper is `HelperStays.Settled`. -/
 theorem emittedFloatHelper_settled {decl : Name} {f : Fir.Wasm.Function}
@@ -499,24 +483,27 @@ theorem floatRoundBits_neg_two_pow_52_plus_1 :
     floatRoundBits 0xc330000000000001 = 0xc330000000000001 := by decide
 
 /-- Bit-exact physical Wasm-value specification for all 16 `PureFloatExt` declarations. -/
-def floatSpec : Name → List Wasm.Value → Option Wasm.Value
-  | `UInt64.toFloat, [.i64 u] => some (.f64 (Wasm.f64ConvertI64U u))
-  | `Float.ofModel, [.i64 u] => some (.f64 u)
-  | `Float.ofBits, [.i64 u] => some (.f64 u)
-  | `Float.add, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Add a b)))
-  | `Float.sub, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Sub a b)))
-  | `Float.mul, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Mul a b)))
-  | `Float.div, [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Div a b)))
-  | `Float.neg, [.f64 a] => some (.f64 (Wasm.f64Neg a))
-  | `Float.beq, [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Eq a b then 1 else 0))
-  | `Float.decLt, [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Lt a b then 1 else 0))
-  | `Float.decLe, [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Le a b then 1 else 0))
-  | `Float.abs, [.f64 a] => some (.f64 (Wasm.f64Abs a))
-  | `Float.sqrt, [.f64 a] => some (.f64 (canonicalResult (Wasm.f64Sqrt a)))
-  | `Float.floor, [.f64 a] => some (.f64 (canonicalResult (Wasm.f64Floor a)))
-  | `Float.round, [.f64 a] => some (.f64 (floatRoundBits a))
-  | `Float.toUInt64, [.f64 a] => some (.i64 (Wasm.i64TruncSatF64U a))
-  | _, _ => none
+def floatOpSpec : Fir.LeanIR.FloatPrimitives.Op → List Wasm.Value → Option Wasm.Value
+  | .fromUInt64 => fun | [.i64 u] => some (.f64 (Wasm.f64ConvertI64U u)) | _ => none
+  | .ofModel => fun | [.i64 u] => some (.f64 u) | _ => none
+  | .ofBits => fun | [.i64 u] => some (.f64 u) | _ => none
+  | .add => fun | [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Add a b))) | _ => none
+  | .sub => fun | [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Sub a b))) | _ => none
+  | .mul => fun | [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Mul a b))) | _ => none
+  | .div => fun | [.f64 a, .f64 b] => some (.f64 (canonicalResult (Wasm.f64Div a b))) | _ => none
+  | .neg => fun | [.f64 a] => some (.f64 (Wasm.f64Neg a)) | _ => none
+  | .beq => fun | [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Eq a b then 1 else 0)) | _ => none
+  | .decLt => fun | [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Lt a b then 1 else 0)) | _ => none
+  | .decLe => fun | [.f64 a, .f64 b] => some (.i32 (if Wasm.f64Le a b then 1 else 0)) | _ => none
+  | .abs => fun | [.f64 a] => some (.f64 (Wasm.f64Abs a)) | _ => none
+  | .sqrt => fun | [.f64 a] => some (.f64 (canonicalResult (Wasm.f64Sqrt a))) | _ => none
+  | .floor => fun | [.f64 a] => some (.f64 (canonicalResult (Wasm.f64Floor a))) | _ => none
+  | .round => fun | [.f64 a] => some (.f64 (floatRoundBits a)) | _ => none
+  | .toUInt64 => fun | [.f64 a] => some (.i64 (Wasm.i64TruncSatF64U a)) | _ => none
+
+def floatSpec (decl : Name) (args : List Wasm.Value) : Option Wasm.Value := do
+  let op ← Fir.LeanIR.FloatPrimitives.find? decl
+  floatOpSpec op args
 
 private theorem reencode {index : Nat} {ks : List AbiKind} {xs : List Wasm.Value} {ls : List LaneValue}
     (h : decodePhysicalLanes index ks xs = .ok ls) : ls.map physicalOfLane = xs := by
@@ -823,114 +810,104 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
       (fun final values => final = b ∧ values = res :: tail) := by
   have hSilent := emittedFloatHelper_calls_false hPure hf
   have hRet := emittedFloatHelper_getLast_ret hPure hf
-  refine pureFloatExt_cases (P := fun d => ∀ f, emittedFloatHelper d = some f →
-      Same f h → Calls (fun _ => False) f.body → f.body.getLast? = some .ret →
-      floatSpec d args = some res →
-      TerminatesWith {} n idx b (args.reverse ++ tail)
-        (fun final values => final = b ∧ values = res :: tail)) hPure
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ f hf hSame hSilent hRet hSpec
+  obtain ⟨op, rfl, rfl⟩ := helper_of_pure hPure hf
+  unfold floatSpec at hSpec
+  rw [Fir.LeanIR.FloatPrimitives.find_entry] at hSpec
+  change floatOpSpec op args = some res at hSpec
+  cases op
   · -- 1. UInt64.toFloat
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.i64 u] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := [.localGet 0, .f64ConvertI64U, .ret])
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.uint64ToFloatFunction, FirTalos.instructions, FirTalos.instruction,
               FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get])
-    | [] | [.i32 _] | [.f32 _] | [.f64 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.f32 _] | [.f64 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 2. Float.ofModel
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.i64 u] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := [.localGet 0, .f64ReinterpretI64, .ret])
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.ofModelFunction, bitsToFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get])
-    | [] | [.i32 _] | [.f32 _] | [.f64 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.f32 _] | [.f64 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 3. Float.ofBits
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.i64 u] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := [.localGet 0, .f64ReinterpretI64, .ret])
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.ofBitsFunction, bitsToFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get])
-    | [] | [.i32 _] | [.f32 _] | [.f64 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.f32 _] | [.f64 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 4. Float.add
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Add] ++ numericReturn))
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.addFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 5. Float.sub
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Sub] ++ numericReturn))
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.subFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 6. Float.mul
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Mul] ++ numericReturn))
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.mulFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 7. Float.div
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float2 (prog := ([.localGet 0, .localGet 1, .f64Div] ++ numericReturn))
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.divFunction, binaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, leftParam, rightParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 8. Float.neg
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := [.localGet 0, .f64Neg, .ret])
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.negFunction, unaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get])
-    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 9. Float.beq
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
-      exact terminatesWith_floatDecision hS hC hR hAdapted hNotImp hFound hPages
+      simp [floatOpSpec] at hSpec; subst res
+      exact terminatesWith_floatDecision hSame hSilent hRet hAdapted hNotImp hFound hPages
         rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.beqFunction, decisionFloatFunction, retypeUInt8,
               FirTalos.instructions, FirTalos.instruction, FirTalos.findFVar?,
@@ -939,13 +916,12 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
         (fun _ _ _ _ _ => Wasm.wp_f64Eq_cons)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 10. Float.decLt
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
-      exact terminatesWith_floatDecision hS hC hR hAdapted hNotImp hFound hPages
+      simp [floatOpSpec] at hSpec; subst res
+      exact terminatesWith_floatDecision hSame hSilent hRet hAdapted hNotImp hFound hPages
         rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.decLtFunction, decisionFloatFunction, retypeUInt8,
               FirTalos.instructions, FirTalos.instruction, FirTalos.findFVar?,
@@ -954,13 +930,12 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
         (fun _ _ _ _ _ => Wasm.wp_f64Lt_cons)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 11. Float.decLe
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x, .f64 y] =>
-      simp [floatSpec] at hSp; subst res
-      exact terminatesWith_floatDecision hS hC hR hAdapted hNotImp hFound hPages
+      simp [floatOpSpec] at hSpec; subst res
+      exact terminatesWith_floatDecision hSame hSilent hRet hAdapted hNotImp hFound hPages
         rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.decLeFunction, decisionFloatFunction, retypeUInt8,
               FirTalos.instructions, FirTalos.instruction, FirTalos.findFVar?,
@@ -969,58 +944,53 @@ theorem terminatesWith_pureFloat {sm : Fir.Wasm.Module} {n : Wasm.Module}
         (fun _ _ _ _ _ => Wasm.wp_f64Le_cons)
     | [] | [_] | [.i32 _, _] | [.i64 _, _] | [.f32 _, _]
     | [.f64 _, .i32 _] | [.f64 _, .i64 _] | [.f64 _, .f32 _] | _ :: _ :: _ :: _ =>
-      simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec
   · -- 12. Float.abs
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := [.localGet 0, .f64Abs, .ret])
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.absFunction, unaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get])
-    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 13. Float.sqrt
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := ([.localGet 0, .f64Sqrt] ++ numericReturn))
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.sqrtFunction, unaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
-    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 14. Float.floor
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := ([.localGet 0, .f64Floor] ++ numericReturn))
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [numericReturn, ResidentFloat.numericReturn, ResidentFloat.helper, ResidentFloat.floorFunction, unaryFloatFunction, FirTalos.instructions,
               FirTalos.instruction, FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get]; exact wp_numericReturn rfl)
-    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 15. Float.round
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
-      simp [floatSpec] at hSp; subst res
-      exact terminatesWith_roundFunction hS hAdapted hNotImp hFound
-    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+      simp [floatOpSpec] at hSpec; subst res
+      exact terminatesWith_roundFunction hSame hAdapted hNotImp hFound
+    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
   · -- 16. Float.toUInt64
-    intro f hf hS hC hR hSp; cases hf
     match args with
     | [.f64 x] =>
-      simp [floatSpec] at hSp; subst res
+      simp [floatOpSpec] at hSpec; subst res
       exact terminatesWith_float1 (prog := [.localGet 0, .i64TruncSatF64U, .ret])
-        hS hC hR hAdapted hNotImp hFound rfl rfl rfl
+        hSame hSilent hRet hAdapted hNotImp hFound rfl rfl rfl
         (by simp [ResidentFloat.helper, ResidentFloat.toUInt64Function, FirTalos.instructions, FirTalos.instruction,
               FirTalos.findFVar?, valueParam, bind, Except.bind, pure, Except.pure])
         (by simp [Wasm.Locals.get])
-    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatSpec] at hSp
+    | [] | [.i32 _] | [.i64 _] | [.f32 _] | _ :: _ :: _ => simp [floatOpSpec] at hSpec
 
 /-- Zero-allocation frame corollary: every `PureFloatExt` call leaves the Wasm
 store (`mem`, `pages`, `globals`, frontier) identically unchanged (`final = b`),

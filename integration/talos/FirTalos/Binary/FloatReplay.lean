@@ -15,6 +15,17 @@ open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.HostedSteps
 open FirTalos.Binary.BinaryModel FirTalos.Binary.WasmBinaryDecoder
 
+/-- No registered source call can miss the independent Talos specification,
+even on arguments outside the differential corpus. This proves definedness,
+leaving numerical agreement as a separate obligation. -/
+theorem floatSpec_total (op : FloatPrimitives.Op) (x y : UInt64) :
+    (LinkerFloat.floatSpec op.entry.name
+      ((floatCall x y op.entry.meaning).args.toList.map
+        fun v => FirTalos.Concrete.physicalOfLane (lane v).toLaneValue)).isSome = true := by
+  unfold LinkerFloat.floatSpec
+  rw [FloatPrimitives.find_entry]
+  cases op <;> rfl
+
 def check (op : FloatPrimitives.Op) : CoreM Unit := do
   let src ← FloatProbes.wrapper op
   let name := op.entry.name
