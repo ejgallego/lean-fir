@@ -189,17 +189,16 @@ theorem compiled_heapStart {program : Fir.LeanIR.ImpureProgram} {entries : Array
   rw [empty] at data placed
   exact ⟨k, same ▸ reserved.heapStart data placed⟩
 
-/-- The exported function that sets the frontier works on every artifact without external functions. -/
-theorem compiled_frontierSetter {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
-    {rows : List Wasm.Function} {decoded : Wasm.Module}
+/-- The exported function that sets the frontier writes the frontier global. -/
+theorem HeapStart.frontierSetter {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {k : Nat} (start : HeapStart art.linked k)
     (ok : compileBinaryArtifact program entries = .ok art) (d : CompiledDecode.Decoded art.linked art.bytes rows decoded) :
-    ∃ k, BinaryPureBridge.FrontierSetter art.linked rows k ∧ HeapStart art.linked k := by
-  obtain ⟨k, start⟩ := compiled_heapStart ok
+    BinaryPureBridge.FrontierSetter art.linked rows k := by
   have exports := CompilerExports.compileBinaryArtifact_success_has_linked_exports _ _ _ ok
   have exported : ResidentAllocator.setFrontierName ∈ art.linked.exports := by
     rw [exports.2.2.1]
     simp [ResidentLinker.allocatorExports]
-  refine ⟨k, ⟨?_, ?_, ?_, ?_⟩, start⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · obtain ⟨index, row, found, adapted, at_⟩ := findExport_of_mem_exports_unique d.closed d.valid exports.2.2.1 d.translated
       exported (fun n member same => helper_export_unique_str (.inr rfl) (exports.2.2.1 ▸ member) same)
       (start.setFrontier exported) rfl
@@ -211,6 +210,14 @@ theorem compiled_frontierSetter {program : Fir.LeanIR.ImpureProgram} {entries : 
     rfl
   · simp [translated, Wasm.Module.memIs64, start.memory]
   · simp [Wasm.Module.initialStore, translated, start.memory, start.data, Wasm.Mem.empty]
+
+/-- The exported function that sets the frontier works on every artifact without external functions. -/
+theorem compiled_frontierSetter {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {art : BinaryArtifact}
+    {rows : List Wasm.Function} {decoded : Wasm.Module}
+    (ok : compileBinaryArtifact program entries = .ok art) (d : CompiledDecode.Decoded art.linked art.bytes rows decoded) :
+    ∃ k, BinaryPureBridge.FrontierSetter art.linked rows k ∧ HeapStart art.linked k := by
+  obtain ⟨k, start⟩ := compiled_heapStart ok
+  exact ⟨k, start.frontierSetter ok d, start⟩
 
 /-- A run of any artifact without external functions starts with the free lists and the frontier of its
 initial memory. -/

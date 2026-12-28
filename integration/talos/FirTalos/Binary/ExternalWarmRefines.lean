@@ -30,6 +30,63 @@ variable {mod : Spec.Module} {entries : Array Name} {entry : Name}
   {src : Spec.ExternalOracle .bits32} {tgt : TargetOracle}
   {dsc : ResidentPanicReport.Descriptor} {code : Linker.Code} {ρ : Nat → Nat}
 
+/-- **The refinement clause from one transfer.** `parts` supplies the mixed link and the legal start of the hosted
+instance. `transfer` compares the run of the binary with the safe hosted run from that start. -/
+theorem binaryArtifactRefines_mixed_of_transfer
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (h : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry)
+    {R : Fir.Wasm.Module}
+    (parts : MixedParts artifact h R) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
+      init.args.size = h.exportSymbol.symbolicFunction.params.size → ∀ raw out,
+      instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol
+        (binaryHostedInit art rows blocks init) raw →
+      raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+      binaryRuns tgt art artifact.exportSymbol init out →
+      Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked))
+        (binaryValidCut tgt art artifact.exportSymbol init) out (atWorld init.world raw)) →
+    (∀ input initial, legal artifact.abi input → LegalInput mod entry (instanceSlots h.artifact) src
+        (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input →
+      RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial →
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial b →
+      ∀ u, source input u → Transferable input.rt.world b u) →
+    let T := hostedModelIn (.lists CallGuard.strict) hostedServices
+    ArtifactRefines h Eq (ResultRel mod src (T.HeapRel h.artifact))
+      (T.ValidCut tgt h.artifact h.exportSymbol)
+      (LegalInput mod entry (T.slots h.artifact) src (T.HeapRel h.artifact) T.AbiMatches)
+      (RelatedStart (T.HeapRel h.artifact)) source (T.Behaves tgt) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source transfer closed T simulation
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  exact binaryArtifactRefines_of_transfer artifact
+    (fun ok => binary_instance_arity compiled parts.link artifact.exported ok) transfer
+    (by
+      intro rows' decoded' d' input init ok start blocks blockStart initial b run
+      have hostedStart : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial :=
+        parts.start d' blockStart
+      have hostedLegal : LegalInput mod entry (instanceSlots h.artifact) src
+          (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input :=
+        parts.legal accepted ok hostedStart
+      obtain ⟨u, behavior, result⟩ := simulation.allRelatedRefine input initial hostedLegal hostedStart
+        (keepHost initial b) ⟨b, run, rfl⟩
+      have refined : Behavior.Refines Eq (ResultRel mod src
+          (MemRel true (ClosureTables.ofModule art.source)))
+          (instanceCutIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial)
+          (keepHost initial b) u := by
+        rw [← parts.tables]
+        exact result
+      exact ⟨u, behavior, closed input initial ok hostedLegal hostedStart b run u behavior, refined⟩)
+
 /-- **Constants in a warm binary transfer to the hosted artifact through
 pinned operations at the routed module.** `parts` supplies the mixed link,
 the initializer layout, the constant layout, and matching closure tables.
@@ -73,26 +130,12 @@ theorem binaryArtifactRefines_constants_transferable
   obtain ⟨hosts, resolved⟩ := resolveHosts_reuse (reuse := .lists CallGuard.strict) resolve
   let places := compiled_hostedPlaces compiled linked R parts.same
   obtain ⟨distinct, sep⟩ := compiled_hosted_apart compiled d linked parts.same parts.bare R
-  exact pinned_binaryArtifactRefines_of_hosted_warm artifact parts.link layout resolved places
-    (fun _ _ d' => compiled_hosted_globals compiled d' linked parts.same parts.bare parts.constants R)
-    distinct sep
-    (fun rows' decoded' d' input init ok start => ops hosts resolved rows' decoded' d' input init ok start)
-    (by
-      intro rows' decoded' d' input init ok start blocks blockStart initial b run
-      have hostedStart : RelatedStart (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) h input initial :=
-        parts.start d' blockStart
-      have hostedLegal : LegalInput mod entry (instanceSlots h.artifact) src
-          (MemRel true (ClosureTables.ofModule h.artifact.symbolic)) HostedAbiMatches h.abi input :=
-        parts.legal accepted ok hostedStart
-      obtain ⟨u, behavior, result⟩ := simulation.allRelatedRefine input initial hostedLegal hostedStart
-        (keepHost initial b) ⟨b, run, rfl⟩
-      have refined : Behavior.Refines Eq (ResultRel mod src
-          (MemRel true (ClosureTables.ofModule art.source)))
-          (instanceCutIn (.lists CallGuard.strict) hostedServices tgt h.artifact h.exportSymbol initial)
-          (keepHost initial b) u := by
-        rw [← parts.tables]
-        exact result
-      exact ⟨u, behavior, closed input initial ok hostedLegal hostedStart b run u behavior, refined⟩)
+  refine binaryArtifactRefines_mixed_of_transfer artifact h accepted parts ?_ closed simulation
+  intro rows decoded d input init ok start blocks ⟨_, _, state, _⟩ args raw out run safe noFail binary
+  exact pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
+    parts.link artifact.exported layout resolved state.heap args places
+    (compiled_hosted_globals compiled d linked parts.same parts.bare parts.constants R) distinct sep
+    (ops hosts resolved rows decoded d input init ok start) run safe noFail binary
 
 /-- `binaryArtifactRefines_constants_transferable` for a source whose calls always succeed. -/
 theorem binaryArtifactRefines_constants_pinned

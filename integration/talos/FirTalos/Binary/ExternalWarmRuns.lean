@@ -259,6 +259,67 @@ private theorem replay_exhausted {raw : RawTargetBehavior} {source : SourceBehav
     | exact ⟨⟨_, sim.1⟩, sim.2⟩
     | exact Empty.elim (by assumption)
 
+/-- **Refinement of the source from the hosted run and one transfer.** `transfer` compares a run of the decoded binary
+with the safe hosted run from the same start. How the linker made the binary matters only there. -/
+theorem binaryArtifactRefines_of_transfer
+    (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
+    (arity : ∀ {input : SourceInput}, LegalInput mod entry (binarySlots artifact.artifact) src
+      (binaryHeapRel artifact.artifact) HostedAbiMatches artifact.abi input →
+      input.args.size = sym.symbolicFunction.params.size) :
+    let art := artifact.artifact
+    let legal := LegalInput mod entry (binarySlots art) src (binaryHeapRel art) HostedAbiMatches
+    let starts := RelatedStart (binaryHeapRel art) artifact
+    let source := SourceBehaves mod (Spec.stickyRcPolicy .bits32) src entry
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
+      init.args.size = sym.symbolicFunction.params.size → ∀ raw out,
+      instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym
+        (binaryHostedInit art rows blocks init) raw →
+      raw.isSafe → (∀ tr w err, raw ≠ .definedFail tr w err) →
+      binaryRuns tgt art artifact.exportSymbol init out →
+      Behavior.Refines Eq (LinkedResult (linkedReportFinish art.linked))
+        (binaryValidCut tgt art artifact.exportSymbol init) out (atWorld init.world raw)) →
+    (∀ rows decoded, Decoded art.linked art.bytes rows decoded → ∀ input init,
+      legal artifact.abi input → starts input init → ∀ blocks,
+      RelatedStart (BinaryBlocks art blocks) artifact input init →
+      let initial := binaryHostedInit art rows blocks init
+      ∀ b, instanceRunsIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial b →
+        ∃ u, source input u ∧ Transferable input.rt.world b u ∧
+          Behavior.Refines Eq (ResultRel mod src (MemRel true (ClosureTables.ofModule art.source)))
+            (instanceCutIn (.lists CallGuard.strict) hostedServices tgt hosted sym initial)
+            (keepHost initial b) u) →
+    ArtifactRefines artifact Eq (ResultRel mod src (binaryHeapRel art))
+      (binaryValidCut tgt art artifact.exportSymbol) legal (RelatedStart (binaryHeapRel art))
+      source (binaryModel.Behaves tgt) := by
+  intro art legal starts source transfer simulation
+  have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
+    typedExportLookup artifact.compiled).1
+  obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
+  refine ⟨fun input ok => binaryModel.startExists artifact input ok, ?_, ?_⟩
+  · intro input init _ _
+    obtain ⟨out, run⟩ := binaryRuns_total tgt art artifact.exportSymbol init
+    exact ⟨_, out, run, rfl⟩
+  intro input init ok start b behaves
+  obtain ⟨out, binary, rfl⟩ := behaves
+  obtain ⟨world, am, state, args⟩ := start
+  obtain ⟨blocks, related⟩ := state.heap
+  let initial := binaryHostedInit art rs blocks init
+  have blockStart : RelatedStart (BinaryBlocks art blocks) artifact input init :=
+    ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩
+  obtain ⟨raw, run⟩ := (hostedModelIn (.lists CallGuard.strict) hostedServices).total
+    tgt hosted sym initial
+  obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
+    ⟨world, am, state, args⟩ blocks blockStart raw run
+  rcases closed with closed | rfl | ⟨full, kept⟩
+  case inr.inl => exact ⟨_, behavior, binary_refines_initial_fault binary⟩
+  all_goals
+    first
+      | rw [← world] at closed; obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
+      | rw [← world] at kept; obtain ⟨safe, noFail, replay⟩ := replay_exhausted full kept sim
+    exact ⟨u, behavior, linked_refines_source rfl (transfer rs decoded d input init ok ⟨world, am, state, args⟩ blocks
+      blockStart (args.1.trans (arity ok)) raw out run safe noFail binary) replay⟩
+
 theorem pinned_binaryArtifactRefines_of_hosted_warm
     {before : Fir.Wasm.Module}
     (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry)
@@ -295,31 +356,11 @@ theorem pinned_binaryArtifactRefines_of_hosted_warm
   intro art legal starts source T gs places globals distinct sep ops simulation
   have compiled := (Binary.CompilerImports.binaryBackend_compile_ok_decomp
     typedExportLookup artifact.compiled).1
-  obtain ⟨rs, decoded, d⟩ := compileBinaryArtifact_decodes compiled
-  refine ⟨fun input ok => binaryModel.startExists artifact input ok, ?_, ?_⟩
-  · intro input init _ _
-    obtain ⟨out, run⟩ := binaryRuns_total tgt art artifact.exportSymbol init
-    exact ⟨_, out, run, rfl⟩
-  intro input init ok start b behaves
-  obtain ⟨out, binary, rfl⟩ := behaves
-  obtain ⟨world, am, state, args⟩ := start
-  obtain ⟨blocks, related⟩ := state.heap
-  let initial := binaryHostedInit art rs blocks init
-  obtain ⟨raw, run⟩ := (hostedModelIn (.lists CallGuard.strict) hostedServices).total
-    tgt hosted sym initial
-  obtain ⟨u, behavior, closed, sim⟩ := simulation rs decoded d input init ok
-    ⟨world, am, state, args⟩ blocks ⟨world, am, ⟨related, state.caches, state.host⟩, args⟩ raw run
-  rcases closed with closed | rfl | ⟨full, kept⟩
-  case inr.inl => exact ⟨_, behavior, binary_refines_initial_fault binary⟩
-  all_goals
-    first
-      | rw [← world] at closed; obtain ⟨safe, noFail, replay⟩ := replay_closed closed sim
-      | rw [← world] at kept; obtain ⟨safe, noFail, replay⟩ := replay_exhausted full kept sim
-    have linked := pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
-      link artifact.exported layout resolved related
-      (args.1.trans (binary_instance_arity compiled link artifact.exported ok))
-      places (globals rs decoded d) distinct sep
-      (ops rs decoded d input init ok ⟨world, am, state, args⟩) run safe noFail binary
-    exact ⟨u, behavior, linked_refines_source rfl linked replay⟩
+  refine binaryArtifactRefines_of_transfer artifact
+    (fun ok => binary_instance_arity compiled link artifact.exported ok) ?_ simulation
+  intro rows decoded d input init ok start blocks ⟨_, _, state, _⟩ args raw out run safe noFail binary
+  exact pinned_hostedInstance_binaryRuns_warm (tgt := tgt) (init := init) compiled d
+    link artifact.exported layout resolved state.heap args places (globals rows decoded d) distinct sep
+    (ops rows decoded d input init ok start) run safe noFail binary
 
 end FirTalos.Linking
