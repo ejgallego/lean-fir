@@ -1,12 +1,12 @@
 import Fir.Compiler.LeafPrimitives
+import Fir.LeanIR.FloatPrimitives
 
 set_option autoImplicit false
 
 /-!
 # The table of private primitives
 
-Each entry is Lean's own definition of the primitive, applied to the contents of
-its arguments. `leafPrimitives` supplies the ownership and purity laws.
+Each entry applies a Lean function to the contents of its arguments. `leafPrimitives` supplies the ownership and purity laws.
 
 An owned argument may be a scalar or an immediate value, not a heap object: the
 primitive would have to release it. Arrays, whose elements refer to other
@@ -337,11 +337,32 @@ def stringTable : Name → Option (List Content → Option Content)
       if h : i.toNat < b.size then some (b.get i.toNat h) else none
   | _ => none
 
-/-- Every entry is Lean's own definition. A primitive that Lean leaves opaque,
-such as `String.hash` or an operation on floats, has no entry. -/
+instance : Leaf FloatPrimitives.Bits where
+  read | .scalar (.float x) => some ⟨x⟩ | _ => none
+  give x := .scalar (.float x.val)
+  read_give _ := rfl
+  allowed _ := rfl
+
+/-- The same constructor determines the argument decoder, result encoder and
+resident signature. In particular a raw word cannot be passed as a float. -/
+def floatFunction : FloatPrimitives.Meaning → List Content → Option Content
+  | .fromWord f => fn1 f
+  | .toWord f => fn1 f
+  | .unary f => fn1 f
+  | .binary f => fn2 f
+  | .decision f => fn2 f
+
 def leafTable (f : Name) : Option (List Content → Option Content) :=
   natTable f <|> intTable f <|> byteTable f <|> word32Table f <|> word64Table f <|>
-    usizeTable f <|> stringTable f
+    usizeTable f <|> stringTable f <|>
+    (FloatPrimitives.find? f).map (fun op => floatFunction op.entry.meaning)
+
+/-- Check the actual dispatch, including possible shadowing by earlier families. -/
+theorem leafTable_float (op : FloatPrimitives.Op) :
+    leafTable op.entry.name = some (floatFunction op.entry.meaning) := by
+  unfold leafTable
+  rw [FloatPrimitives.find_entry]
+  cases op <;> rfl
 
 def scalarPrimitives : Primitives := leafPrimitives fun f args => do (← leafTable f) args
 

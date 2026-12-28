@@ -51,16 +51,13 @@ def call (sig : LCNF.Signature .impure) (args : Array (Value .bits32)) : Except 
   | _, _ => throw "no answer"
 
 run_cmd Elab.Command.liftCoreM do
-  let mut answered : Nat := 0
-  for name in inventory do
-    if (leafTable name).isNone then continue
+  for name in PrimitiveTableProbes.tested do
     let some sig ← LCNF.getImpureSignature? name | throwError "{name}: no signature"
     let some args := sig.params.mapIdxM fun i p => do
       PrimitiveTableProbes.sample name i (← ImpureType.ofExpr? p.type) | throwError "{name}: no sample"
     match call sig args with
-    | .ok _ => answered := answered + 1
+    | .ok _ => pure ()
     | .error e => throwError "{name}: {e}"
-  unless answered == 118 do throwError "{answered} answered"
   -- A result that needs a new object: 3 ^ 100.
   let some pow ← LCNF.getImpureSignature? ``Nat.pow | throwError "no signature"
   match call pow #[.object (.tagged 3 (by decide)), .object (.tagged 100 (by decide))] with

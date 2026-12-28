@@ -31,16 +31,44 @@ def call (sig : LCNF.Signature .impure) : Option (Reply .bits32) := do
   return scalarPrimitives.meaning
     { name := sig.name, params := sig.params, result, args, publicIO := false, attr := ⟨[]⟩ } heap 0
 
+/-- Known omissions from the *leaf* table. Some have separate, stateful
+semantics. Libm is linked separately. Keep the outstanding names explicit so
+a new omission cannot be hidden by adding an unrelated entry. -/
+def outsideLeaf : Array Name := clientDeclarations ++ #[
+  `Float.sin, `Float.cos, `Float.acos,
+  `Float.atan2, `Float.cbrt, `Float.log2,
+  `getObjTagNat, `Array.size, `Array.get!InternalBorrowed,
+  `Array.emptyWithCapacity, `Array.mkEmpty, `Array.getInternalBorrowed,
+  `Array.push, `Array.get!Internal, `Array.usize,
+  `Array.ugetBorrowed, `Array.uget, `Array.uset,
+  `Array.replicate, `Array.pop, `Array.getInternal,
+  `Array.set, `Array.set!, `Array.swap,
+  `Array.mk, `Array.toList, `ByteArray.copySlice,
+  `ByteArray.mk, `ByteArray.push, `System.Platform.getNumBits,
+  `String.Internal.pushn, `String.Internal.append, `String.Internal.length,
+  `String.Internal.posOf, `String.Internal.offsetOfPos, `String.Internal.extract,
+  `String.Internal.next, `String.append, `String.push,
+  `String.Pos.next, `String.ofList, `String.extract,
+  `String.Internal.contains, `String.Slice.Pattern.Internal.memcmpStr, `String.hash,
+  `mixHash, `Lean.Name.beq, `panicCore]
+
+/-- Include calls outside the coverage promise. A successful compilation
+still has to refine the source. -/
+def retained := Fir.Wasm.Emit.ResidentLinker.closedApplicationExternalDeclarations
+
+def tested := retained.filter fun n => !outsideLeaf.contains n
+
 run_cmd Elab.Command.liftCoreM do
-  let mut answered : Nat := 0
-  let mut absent : Array Name := #[]
-  for name in inventory do
-    if (leafTable name).isNone then absent := absent.push name; continue
+  for name in outsideLeaf do
+    unless retained.contains name && (leafTable name).isNone do
+      throwError "{name}: stale exception to private primitive testing"
+  for name in tested do
+    unless (leafTable name).isSome do
+      throwError "{name}: retained without a private primitive meaning"
     let some sig ← LCNF.getImpureSignature? name | throwError "{name}: no signature"
     match call sig with
-    | some (.ok ..) => answered := answered + 1
+    | some (.ok ..) => pure ()
     | some (.refuse s) => throwError "{name}: {s}"
     | _ => throwError "{name}: no sample call"
-  unless answered == 118 do throwError "{answered} answered; without an entry: {absent}"
 
 end Fir.Compiler.PrimitiveTableProbes
