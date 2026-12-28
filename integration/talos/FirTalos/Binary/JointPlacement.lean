@@ -9,8 +9,8 @@ the linker places the whole table, and then every operation agrees with the guar
 
 `jointContract` is the joint contract for a table without closure operations. `jointContract_bare` is the same for a
 table with them, if the program imports none: the two globals and the state of the application are then gone. For a
-program that does import them, `jointPlaced` already gives the operations. The two clauses about runs are still open
-there, and they also need the fact that `HostedIdle` states.
+program that does import them, `jointPlaced` already gives the operations. `jointContract_all` in
+`JointApplication` is the contract for them. It has `HostedIdle` as a premise.
 -/
 
 set_option autoImplicit false

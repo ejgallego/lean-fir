@@ -164,6 +164,8 @@ import FirTalos.Binary.JointLink
 import FirTalos.Binary.JointReserved
 import FirTalos.Binary.JointRows
 import FirTalos.Binary.JointPlacement
+import FirTalos.Binary.JointIdle
+import FirTalos.Binary.JointApplication
 import FirTalos.Binary.ClosureStateNeeded
 import FirTalos.Binary.LinkerNatMulDiv
 import FirTalos.Binary.NatWorkspace

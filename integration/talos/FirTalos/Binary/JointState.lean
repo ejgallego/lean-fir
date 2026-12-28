@@ -13,7 +13,7 @@ never makes such a call. `idleEnv` refuses it, and `HostedIdle` is the statement
 * `AppCells`: where the two globals are. `AppState.start`, `AppState.globalSet`: the state holds at the start, and
   the program keeps it when it writes a global of its own.
 * `JointOperations`: every operation of one linked module, for the run that observes and for the bounded run.
-* `HostedIdle`: the open fact about hosted runs. Only a module with closures needs it.
+* `HostedIdle`: the open fact about hosted runs. Only a module with closures needs it, in `JointApplication`.
 -/
 
 set_option autoImplicit false

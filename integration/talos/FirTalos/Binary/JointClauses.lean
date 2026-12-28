@@ -16,7 +16,8 @@ import FirTalos.HostedValidate.Artifact
 `jointNoFailure` in `JointFailure` proves the third. `JointPlaced` covers closures too, but the derivations here
 are for programs without closures (`ClosureEntry.none`). There `jointRefines_of` in `JointRefinement` derives the
 first statement from the second. `jointPlaced` in `JointPlacement` proves the second for every table, and
-`jointContract` puts the parts together. With closures the runs also need `HostedIdle`.
+`jointContract` puts the parts together. With closures the runs also need `HostedIdle`, and
+`jointContract_all` in `JointApplication` takes it as a premise.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.

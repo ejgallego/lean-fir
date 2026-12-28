@@ -29,7 +29,8 @@ def ImportsCovered (covers : Spec.Module → CallTarget → Prop) (mod : Spec.Mo
     covers mod (targetOf source i)
 
 /-- The goal. `jointContract` in `JointPlacement` proves it for `K = .none`. With
-closure operations it is **not proved**. All premises after `Accepted` are about the
+closure operations `jointContract_all` in `JointApplication` proves it from `HostedIdle`,
+which is **not proved**. All premises after `Accepted` are about the
 imports of the program, about its cached constants or about the host. None is
 about a run. `OracleRel`, `Frugal` and the monotone frontier follow from `E.served`. -/
 def JointContract (prims : Primitives) (host : Spec.Module → TargetOracle)
