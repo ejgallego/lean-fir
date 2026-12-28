@@ -1,0 +1,323 @@
+import Fir.Compiler.ContractProbes
+import Fir.Compiler.PrimitiveHost
+
+/-!
+Reproduce the headroom examples from the wide arithmetic bug card.
+The dead byte array charges prior allocation to the source heap. It has no
+fields, roots or target address. The two live inputs to division and remainder
+are lent by the caller, which keeps both shares. Power uses two tagged values.
+-/
+
+open Lean Fir.LeanIR Fir.Compiler.Contract Fir.Compiler.ContractProbes Fir.Compiler.Primitives
+open Lean.Compiler.LCNF.ImpureType (tobject)
+open Fir.Wasm
+
+namespace NatHeadroom
+
+def call (name : Name) (lent : Bool) : Spec.Module :=
+  let a : Spec.Param := ⟨⟨.num `x 0⟩, `x, tobject, lent⟩
+  let b : Spec.Param := ⟨⟨.num `x 1⟩, `x, tobject, lent⟩
+  let op := .fap name #[.fvar a.fvarId, .fvar b.fvarId]
+  Spec.Module.ofProgram ⟨#[{ constDecl with
+      params := #[a, b]
+      value := .code (.let ⟨y, `y, tobject, op⟩ (.return y)) },
+    { constDecl with name, params := #[a, b], value := .extern ⟨[]⟩ }]⟩
+    (fun _ => {publicIO := false})
+
+theorem private_call (name : Name) (lent : Bool) (imports : List Name) :
+    PublicImported (call name lent) imports := by
+  intro _ _ _ _ _ isPublic
+  cases isPublic
+
+def dead (b : ByteArray) : Spec.HeapCell .bits32 :=
+  {object := .byteArray b, live := false, rc := 0}
+
+def powInput (b : ByteArray) : SourceInput :=
+  ⟨#[tag 2, tag 33], [], {heap := #[dead b]}⟩
+
+def wideInput (b : ByteArray) (x : Nat) : SourceInput :=
+  ⟨#[.object (.heap 1), .object (.heap 2)], [1, 2],
+    {heap := #[dead b, {object := .natural x}, {object := .natural (2^64+1)}]}⟩
+
+def bytes (n : Nat) : ByteArray := ⟨Array.replicate n 0⟩
+
+def pow := call ``Nat.pow false
+def div := call ``Nat.div true
+def mod := call ``Nat.mod true
+
+-- The power result costs 52 bytes. The two wide runs do not grow the source heap.
+def powStart := powInput (bytes 524238)
+def divStart := wideInput (bytes 524204) (2^65)
+def modStart := wideInput (bytes 524204) (2^64+2)
+
+def run (m : Spec.Module) (input : SourceInput) :=
+  Spec.atTime m pol scalarPrimitives.meaning (Spec.start m `zero input.args input.rt)
+
+private def within (m : Spec.Module) : Spec.Transition .bits32 → Bool
+  | .inr s =>
+      decide (heapBytes s.rt.heap + traceBytes s.rt.trace ≤ floorBytes ∧
+        s.frames.length ≤ floorDepth ∧ reportBytes m s.rt.trace ≤ floorReportBytes)
+  | _ => false
+
+private def result : Spec.Transition .bits32 → Option Nat
+  | .inl (.terminates _ 0 (.natural v)) | .inl (.terminates _ 0 (.tagged v)) => some v
+  | _ => none
+
+def Returns (m : Spec.Module) (input : SourceInput) (answer : Nat) : Prop :=
+  ∃ t v, run m input 7 = .inl (.terminates t 0 v) ∧ (v = .natural answer ∨ v = .tagged answer)
+
+private def check (m : Spec.Module) (input : SourceInput) (answer : Nat) :=
+  (List.range 7).all (fun n => within m (run m input n)) &&
+    (result (run m input 7) == some answer)
+
+/-- Check each live state and use termination to cover every later time. -/
+private theorem checked {m : Spec.Module} {input : SourceInput} {answer : Nat}
+    (ok : check m input answer = true) :
+    SmallRun m scalarPrimitives.meaning `zero input ∧ Returns m input answer := by
+  rw [check, Bool.and_eq_true] at ok
+  obtain ⟨steps, last⟩ := ok
+  have terminal : Returns m input answer := by
+    have hr := eq_of_beq last
+    unfold result at hr
+    split at hr <;> first | contradiction | cases hr; exact ⟨_, _, by assumption, by simp⟩
+  refine ⟨?_, terminal⟩
+  obtain ⟨t, v, stop, _⟩ := terminal
+  have stopped : ∀ n, 7 ≤ n → run m input n = .inl (.terminates t 0 v) := by
+    intro n ge
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le ge
+    clear ge
+    induction k with
+    | zero => exact stop
+    | succ k ih =>
+      unfold run at ih ⊢
+      rw [← Nat.add_assoc, Spec.atTime, ih]
+  constructor
+  · intro n t' at_
+    change run m input n = _ at at_
+    by_cases h : n < 7
+    · have h' := List.all_eq_true.mp steps n (List.mem_range.mpr h)
+      rw [at_] at h'; contradiction
+    · rw [stopped n (by omega)] at at_
+      cases at_
+  · intro n s at_
+    change run m input n = _ at at_
+    by_cases h : n < 7
+    · have h' := List.all_eq_true.mp steps n (List.mem_range.mpr h)
+      rw [at_] at h'
+      exact of_decide_eq_true h'
+    · rw [stopped n (by omega)] at at_
+      cases at_
+
+set_option maxHeartbeats 2000000 in
+theorem pow_small : SmallRun pow scalarPrimitives.meaning `zero powStart ∧
+    Returns pow powStart (2^33) :=
+  checked (by decide +kernel)
+
+set_option maxHeartbeats 2000000 in
+theorem div_small : SmallRun div scalarPrimitives.meaning `zero divStart ∧
+    Returns div divStart 1 :=
+  checked (by decide +kernel)
+
+set_option maxHeartbeats 2000000 in
+theorem mod_small : SmallRun mod scalarPrimitives.meaning `zero modStart ∧
+    Returns mod modStart 1 :=
+  checked (by decide +kernel)
+
+private theorem argsRoot {r : Spec.Roots} (a : r.owned = []) (b : r.borrowed = []) :
+    r = {} := by cases r; simp_all
+
+private theorem pow_roots :
+    Spec.Roots.arguments {} pow `zero powStart.args = {} :=
+  argsRoot (by decide +kernel) (by decide +kernel)
+
+private theorem pow_args : Spec.EntryArgs pow `zero powStart.args powStart.base := by
+  constructor
+  · refine ⟨_, rfl, ?_⟩
+    refine .cons (t := .tobject) ?_ ?_ (.cons (t := .tobject) ?_ ?_ .nil) <;> rfl
+  · intro l h
+    change l ∈ (Spec.Roots.arguments {} pow `zero powStart.args).borrowed at h
+    rw [pow_roots] at h
+    cases h
+
+private theorem pow_dead {l : Nat} {c : Spec.HeapCell .bits32}
+    (at_ : powStart.rt.heap[l]? = some c) (live : c.live) : False := by
+  cases l with
+  | zero =>
+    change some (dead _) = some c at at_
+    cases at_; cases live
+  | succ l =>
+    rw [Array.getElem?_eq_none (show powStart.rt.heap.size ≤ l+1 from Nat.succ_le_succ (Nat.zero_le _))] at at_
+    cases at_
+
+private theorem pow_owned :
+    Spec.Owned pow (Spec.start pow `zero powStart.args powStart.rt) [] Spec.noSlots powStart.base := by
+  refine ⟨rfl, ?_⟩
+  change Spec.Ownership pow powStart.rt (Spec.Roots.arguments {} pow `zero powStart.args) _
+  rw [pow_roots]
+  refine ⟨?_, ?_, ?_, fun _ _ f l => (pow_dead f l).elim, ?_,
+    ⟨fun _ => 0, fun _ _ _ _ _ f l => (pow_dead f l).elim⟩⟩
+  · intro l h; cases h
+  · intro l h; cases h
+  · intro g h; cases h
+  · intro l j h; cases h
+
+private def lentRoots : Spec.Roots := {owned := [1, 2], borrowed := [2, 1]}
+
+private theorem wide_roots (name : Name) (b : ByteArray) (x : Nat) :
+    Spec.Roots.arguments {owned := [1, 2]} (call name true) `zero (wideInput b x).args = lentRoots := by
+  have valid : 0 < (call name true).program.decls.size := Nat.zero_lt_succ 1
+  have decl : (call name true).program.findDecl? `zero =
+      some (call name true).program.decls[0] := rfl
+  unfold Spec.Roots.arguments
+  rw [decl]
+  change ((#[(⟨⟨.num `x 0⟩, `x, tobject, true⟩ : Spec.Param), ⟨⟨.num `x 1⟩, `x, tobject, true⟩].zip
+    (#[.object (.heap 1), .object (.heap 2)] : Array V)).foldl
+      (fun r p => Spec.Roots.add r p.2 p.1.borrow) {owned := [1, 2]}) = lentRoots
+  rw [← Array.foldl_toList, Array.toList_zip]
+  rfl
+
+private theorem wide_args (name : Name) (b : ByteArray) (x : Nat) :
+    Spec.EntryArgs (call name true) `zero (wideInput b x).args [1, 2] := by
+  constructor
+  · refine ⟨_, rfl, ?_⟩
+    refine .cons (t := .tobject) ?_ ?_ (.cons (t := .tobject) ?_ ?_ .nil) <;> rfl
+  · intro l h
+    rw [wide_roots] at h
+    simpa [lentRoots, or_comm] using h
+
+private theorem wide_live {b : ByteArray} {x l : Nat} {c : Spec.HeapCell .bits32}
+    (at_ : (wideInput b x).rt.heap[l]? = some c) (live : c.live) :
+    (l = 1 ∧ c = {object := .natural x}) ∨
+    (l = 2 ∧ c = {object := .natural (2^64+1)}) := by
+  rcases l with _|_|_|l
+  · change some (dead _) = some c at at_
+    cases at_; cases live
+  · exact .inl ⟨rfl, (Option.some.inj at_).symm⟩
+  · exact .inr ⟨rfl, (Option.some.inj at_).symm⟩
+  · rw [Array.getElem?_eq_none (show (wideInput b x).rt.heap.size ≤ _ by
+      change 3 ≤ _; omega)] at at_
+    cases at_
+
+private theorem wide_owned (name : Name) (b : ByteArray) (x : Nat)
+    (hx : x > WordSize.bits32.maxTaggedPayload) :
+    Spec.Owned (call name true)
+      (Spec.start (call name true) `zero (wideInput b x).args (wideInput b x).rt) [] Spec.noSlots [1, 2] := by
+  refine ⟨rfl, ?_⟩
+  change Spec.Ownership (call name true) (wideInput b x).rt
+    (Spec.Roots.arguments {owned := [1, 2]} (call name true) `zero (wideInput b x).args) _
+  rw [wide_roots]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ⟨fun _ => 0, ?_⟩⟩
+  · intro l h
+    have mem : l = 1 ∨ l = 2 := by simp [lentRoots] at h; grind
+    rcases mem with rfl | rfl <;> exact ⟨_, rfl, rfl⟩
+  · intro l h
+    simp [lentRoots] at h
+    rcases h with rfl | rfl <;> exact ⟨_, rfl, .inl (by decide)⟩
+  · intro g h; cases h
+  · intro l c at_ live
+    rcases wide_live at_ live with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨hx, .inr (.inr ⟨rfl, rfl, Nat.zero_lt_succ 0, (by decide : 1 ≤ Spec.maxExactRC), rfl⟩)⟩
+    · exact ⟨show 2^64+1 > WordSize.bits32.maxTaggedPayload by decide,
+        .inr (.inr ⟨rfl, rfl, Nat.zero_lt_succ 0, (by decide : 1 ≤ Spec.maxExactRC), rfl⟩)⟩
+  · intro l j h; cases h
+  · intro l c j v k at_ live field
+    rcases wide_live at_ live with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      simp [Spec.HeapObject.fields] at field
+
+private theorem bytes_size (n : Nat) : (bytes n).size = n := by simp [ByteArray.size, bytes]
+
+theorem pow_charge : heapBytes powStart.rt.heap = floorBytes - 52 := by
+  have formula (b : ByteArray) : heapBytes (powInput b).rt.heap = 32 + 2 * b.size + 16 := by
+    change 0 + (32 + 2 * b.size + 16) = _
+    rw [Nat.zero_add]
+  rw [powStart, formula, bytes_size]
+  rfl
+
+private theorem wide_charge (x : Nat) (size : Nat.log2 x / 8 = 8) :
+    heapBytes (wideInput (bytes 524204) x).rt.heap = floorBytes - 8 := by
+  have formula (b : ByteArray) : heapBytes (wideInput b x).rt.heap =
+      32 + 2 * b.size + 16 + (32 + Nat.log2 x / 8 + 16) + 56 := by
+    change 0 + (32 + 2 * b.size + 16) + (32 + Nat.log2 x / 8 + 16) + 56 = _
+    rw [Nat.zero_add]
+  rw [formula, bytes_size, size]
+  rfl
+
+theorem div_charge : heapBytes divStart.rt.heap = floorBytes - 8 :=
+  wide_charge _ (by decide)
+
+theorem mod_charge : heapBytes modStart.rt.heap = floorBytes - 8 :=
+  wide_charge _ (by decide)
+
+/-- Every accepted compilation has a legal source input for this example.
+Representability concerns some memory. The near-limit instance is separate. -/
+def Legal (m : Spec.Module) (input : SourceInput) : Prop :=
+  ∀ {backend : Fir.Compiler.TargetBackend .bits32} (T : TargetModel backend) {entries : Array Name}
+    (art : Fir.Compiler.CompiledArtifact backend m.program entries `zero),
+    Accepted m `zero → ∀ src, LegalInput m `zero (T.slots art.artifact) src
+      (T.HeapRel art.artifact) T.AbiMatches art.abi input
+
+private theorem legal_of {m : Spec.Module} {input : SourceInput}
+    (args : Spec.EntryArgs m `zero input.args input.base)
+    (owned : Spec.Owned m (Spec.start m `zero input.args input.rt) [] Spec.noSlots input.base)
+    (trace : input.rt.trace = #[]) (globals : input.rt.globals = [])
+    (bound : heapBytes input.rt.heap ≤ floorBytes)
+    (known : ∀ tbl (l : Spec.Location) (c : Spec.HeapCell .bits32), input.rt.heap[l]? = some c → c.live → Known tbl c.object) :
+    Legal m input := by
+  intro backend T entries art acc src
+  have wf : Spec.checkModule .bits32 m := by
+    cases h : Spec.checkModule .bits32 m with
+    | true => rfl
+    | false => simp [Accepted, Spec.checkTier1Ownership, Spec.checkWith, h] at acc
+  exact {
+    abi := T.abi art wf, trace, args, owned
+    caches := by intro g h; rw [globals] at h; cases h
+    entrySlot := .inl (by rw [globals]; rfl)
+    representable := T.represents owned.heap bound (known _) }
+
+theorem pow_legal : Legal pow powStart := by
+  refine legal_of pow_args pow_owned rfl rfl (by rw [pow_charge]; decide) ?_
+  exact fun _ _ _ a l => (pow_dead a l).elim
+
+private theorem wide_legal (name : Name) (x : Nat) (hx : x > WordSize.bits32.maxTaggedPayload)
+    (size : Nat.log2 x / 8 = 8) : Legal (call name true) (wideInput (bytes 524204) x) := by
+  refine legal_of (wide_args name _ x) (wide_owned name _ x hx) rfl rfl
+    (by rw [wide_charge x size]; decide) ?_
+  intro tbl l c a live
+  rcases wide_live a live with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact True.intro
+
+theorem div_legal : Legal div divStart := wide_legal _ _ (by decide) (by decide)
+theorem mod_legal : Legal mod modStart := wide_legal _ _ (by decide) (by decide)
+
+/-- Compile exactly the modules exercised above, and one multiplication control. -/
+def emit (dir : System.FilePath) (name : Name) (m : Spec.Module) : IO Unit := do
+  let .ok () := Spec.checkTier1Ownership .bits32 m `zero
+    | throw (IO.userError s!"{name} rejected by Tier 1")
+  unless supportedProgram m.program && residentExtern m.program.decls[1]! do
+    throw (IO.userError s!"{name} outside the resident fragment")
+  let .ok a := compileBinaryArtifact m.program #[`zero]
+    | throw (IO.userError s!"{name} did not compile")
+  unless a.linked.imports.isEmpty && (validateModule a.linked).isOk do
+    throw (IO.userError s!"{name} did not validate as a closed artifact")
+  IO.FS.writeBinFile (dir / (name.toString ++ ".wasm")) a.bytes
+
+def sample (dir : System.FilePath) (m : Spec.Module) (input : SourceInput) : IO String := do
+  let name := m.program.decls[1]!.name
+  let some #[x, y] := input.args.mapM (Spec.indexOf input.rt.heap)
+    | throw (IO.userError s!"{name} expected two natural numbers")
+  let some out := result (run m input 7)
+    | throw (IO.userError s!"{name} did not return a natural number")
+  emit dir name m
+  return s!"{name}\t{x}\t{y}\t{out}\t{heapBytes input.rt.heap}\n"
+
+end NatHeadroom
+
+def main : IO Unit := do
+  let dir : System.FilePath := ".deps/nat-headroom"
+  IO.FS.createDirAll dir
+  let mut rows := ""
+  for (m, input) in [(NatHeadroom.div, NatHeadroom.divStart),
+      (NatHeadroom.mod, NatHeadroom.modStart), (NatHeadroom.pow, NatHeadroom.powStart)] do
+    rows := rows ++ (← NatHeadroom.sample dir m input)
+  NatHeadroom.emit dir ``Nat.mul (NatHeadroom.call ``Nat.mul true)
+  IO.FS.writeFile (dir / "samples.tsv") rows
+  IO.print rows

@@ -11,6 +11,7 @@ probe below can be rerun as the linker evolves.
 | Missing USize reads and writes | **Compiler coverage failure.** Both accepted programs were rejected by the binary linker. Both now compile, validate and run. |
 | Shared closure with an address in an erased slot | **Wrong reference count on a justified call.** The old helper left the child count at 1 while the host raised it to 2. A complete run under `Correct` reaching this state has not been shown. |
 | Missing increment import in the closure matcher pass | **Standalone linker failure.** The validated step failed. A later pass repaired the list in the normal combined build. |
+| Multi-limb division, remainder and power | **Open exhaustion risk.** The compiled programs trap near the Wasm32 memory limit. The source runs stay within budget. The full host and Talos execution obligations remain open. |
 | Stale Format inventories and Blueprint names | **Validation failures.** They blocked the checks. They supply no evidence of incorrect execution. |
 
 The field selectors now share one description, and 25 resident rewriters use
@@ -190,12 +191,18 @@ different properties and require distinct checks.
   `String.Pos.Raw.extract` repair at `0bf0baada` clears alignment padding
   visible on reuse. A fresh zero-filled memory can hide this class of error.
 * [Wide arithmetic](../bugs/FIR-BUG-wasm-none-nat-mul-div-mod-pow-headroom-storeview-mismatch.md)
-  includes a concrete example where dividing 2⁶⁵ by 2⁶⁴ + 1 gives the tagged
-  result 1, but a two-limb remainder buffer takes 48 bytes. The arithmetic
-  card records the unresolved multi-limb scratch and power cases separately
-  from the repaired multiplication and aliasing cases. An arbitrary local
-  near-limit state still needs a legal start and a covered run to refute
-  top-level `Correct`.
+  returned the expected values under normal conditions. Near 4 GiB, ten
+  of 28 [engine trials](../bugs/repro/nat-headroom.mjs) trapped with the
+  exhaustion marker. Division and remainder used 48 temporary bytes to
+  return the immediate 1. Power used 80 bytes for a 40-byte result.
+  The [source checks](../bugs/repro/NatHeadroom.lean) prove `SmallRun` and
+  legality for accepted compilations. The [binary proofs](../bugs/repro/NatHeadroomBinary.lean)
+  construct related starts with 16 and 64 bytes free, assuming room for
+  the report region and source budget. They leave the host laws explicit.
+  The generic leaf host can advance its cursor to 2³² on an exact fit,
+  violating the [binary heap relation](../bugs/FIR-BUG-contract-binary-heap-leaf-exact-fit.md).
+  A suitable host and a matching Talos exhaustion behavior are still needed
+  to refute `Correct`.
 * [Closure transfer](../bugs/FIR-BUG-wasm-none-closure-application-recycle-mismatch.md)
   depends on the number of owners and the number of projected values.
   An exclusive closure is recycled at the last projection, immediately if

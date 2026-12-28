@@ -9,7 +9,7 @@ pass: none
 discovered-by: refinement-proof
 first-seen: 2026-12-26
 reproduction: integration/talos/FirTalos/Binary/LinkerNatMulDiv.lean
-regression: none
+regression: bugs/repro/nat-headroom.mjs
 ---
 
 # Summary
@@ -32,107 +32,80 @@ buffer) and `Nat.pow` (transient `factor`/`result` scratch) remain open.
 
 ## Minimal reproduction
 
-Consider a `StoreView` / `binaryHeadroom` state with empty released lists and
-`base = wordModulus - floorBytes - 1` (`base + floorBytes < wordModulus`):
-
-1. **`Nat.div (2^128) (2^64 + 1) = 2^64 - 1`** (`divFunction` -> `divGenericFunction`, `nb = 2`):
-   - `divMultiLimbBody` allocates a single `2`-limb (`48`-byte) remainder buffer
-     `rawLocal` before dividing in place, even for immediate-result quotients
-     such as `Nat.div (2^65) (2^64 + 1) = 1` (`0` source heap growth,
-     `reservedBytes = 0`, `leafHost` allocates `0` bytes, while
-     `divMultiLimbBody` allocates `48` bytes).
-   - At `heapCursor = wordModulus - 17`, `leafHost` succeeds (`0 ≤ 17`) while
-     `divMultiLimbBody` OOM-traps (`48 > 17`).
-
-2. **`Nat.mod (2^65) (2^64 + 1) = 2^64 - 1`** / **`Nat.mod (2^64 + 2) (2^64 + 1) = 1`** (`modFunction` -> `modGenericFunction`, `nb = 2`):
-   - Result `1 ≤ maxTaggedPayload` is immediate (`0` bytes in `leafHost`), while
-     `divMultiLimbBody` allocates a `2`-limb (`48`-byte) remainder buffer
-     `rawLocal` before trimming and releasing it; OOM-traps at
-     `heapCursor = wordModulus - 17`.
-   - (Note: `x % 0` aliasing is now FIXED in `1316ab1cc`: `divReturnFreshLeft`
-     allocates a fresh copy for heap operands.)
-
-3. **`Nat.mul` (FIXED in `1316ab1cc` / `3aa3b6e0e`):**
-   - Exact-size Comba multiplication now allocates once at exact `cellBytes`
-     with zero scratch and zero operand aliasing (`1 * x` copies heap operands).
-     Full arbitrary-precision `Nat.mul` refinement is proved in
-     `integration/talos/FirTalos/Binary/LinkerNatMulDiv.lean`.
-
-4. **`Nat.pow 2 33 = 2^33`** (`powFunction`):
-   - `objectBytes (.natural (2^33)) = 52`, `cellBytes (.natural (2^33)) = 40`,
-     and `reservedBytes ``Nat.pow _ = 0`.
-   - Even with exact-size `Nat.mul`, `powFunction` squares `factor` to `2^32`
-     (`40` bytes) and then computes `2 * 2^32` (`40` bytes) *before* releasing
-     `factor` — peak cursor advance `80` bytes (`> 52` and `> 40`).
-   - At `heapCursor = wordModulus - 53`, `SmallRun`, `binaryHeadroom`, and
-     `leafHost` (`40 ≤ 53`) all succeed while `powFunction` OOM-traps (`80 > 53`).
+Compile a two-argument wrapper around each private primitive. Lend the
+two heap operands to division and remainder. Power takes two tagged
+values. Use a dead byte array to account for earlier allocation in the
+source heap. It needs no address in the binary heap. This matters because
+a tiny initial source heap alone cannot justify a near-limit cursor.
 
 ## Exact commands
 
+Run from the worktree root on a 64-bit engine that supports 65,536 Wasm
+pages. Each trial uses a fresh instance. No Wasm bytes are patched.
+
 ```sh
-mkdir -p .deps/tmp && export TMPDIR="$PWD/.deps/tmp"
+mkdir -p .deps/tmp .deps/nat-headroom
+export TMPDIR="$PWD/.deps/tmp"
+export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
+export LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
+lake build Fir.Compiler.ContractProbes Fir.Compiler.PrimitiveHost
+lake env lean --root=bugs/repro -o .deps/nat-headroom/NatHeadroom.olean --run bugs/repro/NatHeadroom.lean
+node bugs/repro/nat-headroom.mjs
 make talos-setup
-export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
-lake -d .deps/talos-434/project build FirTalos.Binary.LinkerNatMulDiv
+lake -d .deps/talos-434/project build FirTalos.Binary.BinaryModel
+LEAN_PATH="$PWD/.deps/nat-headroom${LEAN_PATH:+:$LEAN_PATH}" lake -d .deps/talos-434/project env lean --root=bugs/repro bugs/repro/NatHeadroomBinary.lean
 ```
 
 ## Expected semantics
 
-Every resident helper implementing a `scalarPrimitives` operation must stay
-within the `Contract.objectBytes` + `Contract.reservedBytes` headroom budget
-promised by `SmallRun` / `binaryHeadroom`, and any helper verified via exact
-`StoreView` / `HostedStoreRel` must match `leafHost`'s cursor, free-list, and
-refcount transitions.
+`NoExhaustionWithinHeadroom` excludes exhaustion given a legal input,
+a related start and a headroom witness. The last condition includes
+`Hosts`, `Frugal` and `SmallRun` in addition to the cursor inequality.
 
 ## Actual behavior
 
-- Mathematical values, canonical encodings, reference-count balances, and
-  marked OOM traps (`oomFrontierMark`) are all sound across `Nat.mul`,
-  `Nat.div`, `Nat.mod`, and `Nat.pow`.
-- However, wide/generic paths allocate transient intermediate heap `Natural`s
-  (40–128+ bytes beyond `objectBytes`, released back to free lists before
-  return) and retain-alias borrowed inputs on unit/zero-divisor shortcuts,
-  causing both `StoreView` divergence and `NoExhaustionWithinHeadroom`
-  violations near `wordModulus`.
+| Expression | Result | Source growth | Cursor growth | Last failing margin tested | First successful margin tested |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2⁶⁵ / (2⁶⁴ + 1) | 1 | 0 | 48 | 48 | 56 |
+| (2⁶⁴ + 2) % (2⁶⁴ + 1) | 1 | 0 | 48 | 48 | 56 |
+| 2³³ | 8,589,934,592 | 52 | 80 | 80 | 88 |
+
+All sizes are in bytes. Division and remainder allocate a two-limb
+remainder buffer even when returning an immediate. Power holds two
+40-byte blocks while multiplying the factor 2³² by 2. At the exact
+end of memory a Wasm32 cursor cannot represent the next position.
 
 ## Proof or differential evidence
 
-Mechanized counterexample theorems in
-`integration/talos/FirTalos/Binary/LinkerNatMulDiv.lean`:
-
-- `natDiv_multiLimb_remBuf_exceeds_zero` (`48 > 0` for `Nat.div (2^65) (2^64 + 1) = 1`,
-  OOM at `wordModulus - 17`).
-- `natMod_multiLimb_remBuf_exceeds_zero` (`48 > 0` for `Nat.mod (2^64 + 2) (2^64 + 1) = 1`,
-  OOM at `wordModulus - 17`).
-- `natPow_scratch_exceeds_objectBytes` (`80 > 52` for `2 ^ 33 = 2^33`,
-  OOM at `wordModulus - 53`).
-
-(`Nat.mul` scratch and `1 * x` / `x % 0` aliasing counterexamples were retired
-after `1316ab1cc` fixed them and full arbitrary-precision `Nat.mul` refinement
-was proved.)
+* [Source](repro/NatHeadroom.lean) checks Tier 1 acceptance and compiles
+  import-free artifacts. Lean proves the private metadata satisfies
+  `PublicImported`, the result at step seven and `SmallRun` at all times.
+  For any accepted compilation the inputs satisfy `LegalInput`.
+* [Binary starts](repro/NatHeadroomBinary.lean) uses the model's packing
+  and extends it with zeros. Given acceptance, a compiled entry and room
+  for the report region, it constructs related full-size starts with
+  16 bytes free for division and remainder and 64 for power. All cursors
+  are aligned. With base 2³² − 2²⁰ − 8 the initial heap charges of
+  1,048,568 and 1,048,524 bytes suffice. The host laws remain premises.
+* [Engine](repro/nat-headroom.mjs) reads the operands and results from
+  Lean. Of 28 calls, 10 produced marked exhaustion. The 18 successful
+  calls agreed with independent BigInt arithmetic and preserved borrowed
+  inputs. Multiplication used 40 bytes. Both single-limb controls used zero.
+* The three inequalities in `LinkerNatMulDiv.lean` are arithmetic checks.
+  The original margins of 17 and 53 bytes leave misaligned cursors.
 
 ## Semantic impact
 
-Observable arithmetic values are unaffected when linear memory has ample
-headroom. However, `MeetsContract binaryModel` (`NoExhaustionWithinHeadroom`)
-and exact `StoreView` / `HostedStoreRel` refinement against `leafHost` cannot
-hold for arbitrary-precision `Nat.mul`, `Nat.div`, `Nat.mod`, or `Nat.pow`
-without either:
-
-1. charging transient scratch bytes for wide `Nat.mul`/`Nat.div`/`Nat.mod`/`Nat.pow`
-   in `Contract.reservedBytes` / `SmallRun` (and weakening `StoreView` or
-   updating `leafHost` for transient free-list churn and borrowed-input
-   retaining), or
-2. keeping transient scratch out of the bump cursor (e.g., rewinding /
-   in-place resizing / stack-or-arena scratch) and avoiding aliasing on
-   `returnOtherIfOne` / `checkedModFallback`.
+The engine failures are reproducible. A counterexample to `Correct`
+still requires a suitable host and a matching Talos exhaustion behavior.
+The [exact-fit host case](FIR-BUG-contract-binary-heap-leaf-exact-fit.md)
+prevents using the generic leaf host directly. It does not exclude every host.
 
 ## Classification and triage
 
-`fir-semantics`: contract headroom (`Contract.objectBytes` / `reservedBytes` /
-`binaryHeadroom`) and `StoreView` vs wide `ResidentNatArithmetic` /
-`ResidentNatMultiplication` scratch allocation and borrowed-input aliasing.
-Requires a root/W6/W7 contract decision.
+Keep the existing contract while evaluating how to eliminate the scratch
+allocation. Charging temporary storage instead would change the promised
+budget and still require accounting for cursor and free-list changes.
 
 ## Workaround
 
