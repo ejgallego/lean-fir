@@ -83,7 +83,7 @@ theorem short_division {x y : Nat} (hxy : y ≤ x) (hy : 2^64 ≤ y)
   · exact fit.2
   · exact fit.1
 
-private theorem member_cost {xs : List (Spec.HeapObject .bits32)} {o} (mem : o ∈ xs) :
+theorem member_cost {xs : List (Spec.HeapObject .bits32)} {o} (mem : o ∈ xs) :
     objectBytes o ≤ (xs.map objectBytes).sum := by
   induction xs with
   | nil => contradiction

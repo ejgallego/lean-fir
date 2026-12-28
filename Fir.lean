@@ -24,7 +24,7 @@ import Fir.Compiler.BlockRel
 import Fir.Compiler.LiveBoundary
 import Fir.Compiler.HeapNumbers
 import Fir.Compiler.HeapRepresents
-import Fir.Compiler.NatSourceBudget
+import Fir.Compiler.NatBanks
 import Fir.Compiler.NumberAdmission
 import Fir.Compiler.HeapResult
 import Fir.Compiler.DirectResult

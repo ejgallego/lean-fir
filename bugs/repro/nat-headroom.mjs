@@ -1,9 +1,18 @@
 // Run NatHeadroom.lean first. These optional boundary probes require a 64-bit
-// engine that can grow Wasm32 memory to 65536 pages. Each case starts fresh.
+// engine that can grow Wasm32 memory to 65536 pages. Each boundary case starts fresh.
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {ConcreteHost} from "../../integration/talos/artifact/concrete-host.mjs"
 
+// --private runs the isolated linked experiment. Demand the same cold
+// allocation bound for the wider inputs and poison all temporary bytes.
+const privateTrial = process.argv[2] === "--private"
+const mixed = process.argv.at(-1) === "--sweep"
+assert.deepEqual(process.argv.slice(2), [privateTrial && "--private", mixed && "--sweep"].filter(Boolean))
+const directory = ".deps/nat-headroom"
+const layout = privateTrial
+  ? readFileSync(`${directory}/banks/layout.tsv`, "utf8").trim().split("\t").map(Number)
+  : undefined
 const modulus = 2 ** 32
 const page = 2 ** 16
 const budgets = new Map([
@@ -22,7 +31,7 @@ const wideBudgets = new Map([
 
 // Each input and result here comes directly from the source run in Lean.
 function samples(file, limits) {
-  const rows = readFileSync(`.deps/nat-headroom/${file}.tsv`, "utf8").trimEnd().split("\n")
+  const rows = readFileSync(`${directory}/${file}.tsv`, "utf8").trimEnd().split("\n")
   const data = rows.map(row => {
     const [name, x, y, result, charge] = row.split("\t")
     assert(limits.has(name))
@@ -46,11 +55,34 @@ function resultBytes(value) {
   return 32 + 8 * Math.ceil(value.toString(2).length / 64)
 }
 
-function execute(module, x, y, slack, expected) {
+function load(name) {
+  const bytes = readFileSync(`${directory}/${privateTrial ? "banks/" : ""}${name}.wasm`)
+  assert(WebAssembly.validate(bytes))
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  return module
+}
+
+function instantiate(module) {
   const e = new WebAssembly.Instance(module).exports
   const host = new ConcreteHost()
   host.attachMemory(e.memory)
   host.attachResidentFrontier(e.fir_heap_frontier, e.fir_heap_set_frontier)
+  let frame
+  if (layout) {
+    const [tableEnd, first, second, report, heap] = layout
+    assert.deepEqual([first, second, report, heap],
+      [tableEnd + 8, first + 2 ** 20, second + 2 ** 20, report + 65544])
+    assert.equal(e.fir_heap_frontier() >>> 0, heap)
+    const low = new Uint8Array(e.memory.buffer, 0, heap)
+    low.fill(0xa5, tableEnd, report)
+    low.fill(0x5a, report + 8)
+    frame = [[0, low.slice(0, tableEnd)], [report, low.slice(report)]]
+  }
+  return {e, host, frame}
+}
+
+function execute({e, host, frame}, x, y, slack, expected, repeated = false) {
   const a = host.allocateNatural(x), b = host.allocateNatural(y)
   host.synchronizeResidentFrontierBeforeImport()
   if (slack !== undefined) {
@@ -83,13 +115,16 @@ function execute(module, x, y, slack, expected) {
   if (resultBytes(expected) === 0) {
     assert.equal(host.classify(reply), "immediate")
   } else {
-    assert(reply >= start, "expected a fresh result")
+    assert.notEqual(reply, a)
+    assert.notEqual(reply, b)
+    if (!repeated || privateTrial) assert(reply >= start, "expected a fresh result")
+    if (privateTrial) assert.equal(reply, start)
     const header = host.readHeader(reply)
     assert.equal(header.rc, 1)
     assert.equal(header.bytes, resultBytes(expected))
   }
-  for (const [p, copy] of kept) {
-    assert.deepEqual(new Uint8Array(e.memory.buffer, p, copy.length), copy, "borrowed input changed")
+  for (const [p, copy] of kept.concat(frame ?? [])) {
+    assert.deepEqual(new Uint8Array(e.memory.buffer, p, copy.length), copy, "protected bytes changed")
   }
   return (e.fir_heap_frontier() >>> 0) - start
 }
@@ -97,10 +132,7 @@ function execute(module, x, y, slack, expected) {
 function probe(inputs, diagnostic) {
   let trials = 0, traps = 0
   for (const {name, x, y, margins, result} of inputs) {
-    const bytes = readFileSync(`.deps/nat-headroom/${name}.wasm`)
-    assert(WebAssembly.validate(bytes))
-    const module = new WebAssembly.Module(bytes)
-    assert.deepEqual(WebAssembly.Module.imports(module), [])
+    const module = load(name)
     const value = {
       "Nat.div": () => x / y, "Nat.mod": () => x % y,
       "Nat.pow": () => x ** y, "Nat.mul": () => x * y,
@@ -108,7 +140,7 @@ function probe(inputs, diagnostic) {
     if (result !== undefined) assert.equal(result, value, "source disagrees with BigInt")
     const results = []
     for (const margin of [undefined, ...margins]) {
-      const growth = execute(module, x, y, margin, value)
+      const growth = execute(instantiate(module), x, y, margin, value)
       ++trials
       if (growth === "OOM") {
         ++traps
@@ -125,5 +157,92 @@ function probe(inputs, diagnostic) {
   console.log(`${trials} ${diagnostic ? "fallback" : "regression"} trials, ${traps} marked exhaustion traps.`)
 }
 
-probe([...samples("samples", budgets), ...controls], false)
-probe(samples("wide", wideBudgets), true)
+const fixed = samples("samples", budgets)
+const wide = samples("wide", wideBudgets)
+if (privateTrial) {
+  probe([...fixed, ...controls.filter(c => c.name !== "Nat.mul"), ...wide], false)
+} else {
+  probe([...fixed, ...controls], false)
+  probe(wide, true)
+}
+
+// Reuse a single instance of each operation. In particular every new
+// power starts with whatever selector and limbs the last call left.
+function sweep() {
+  const states = new Map()
+  const corrections = [0, 0, 0]
+  let calls = 0, bounded = 0
+  function check(name, x, y, value, direct) {
+    if (!states.has(name)) states.set(name, instantiate(load(name)))
+    const growth = execute(states.get(name), x, y, undefined, value, true)
+    assert.notEqual(growth, "OOM")
+    if (privateTrial || direct) {
+      // The public fallback may have released a block of this size.
+      assert(growth === resultBytes(value) || (!privateTrial && growth === 0),
+        `${name} with ${x} and ${y} advanced by ${growth} bytes`)
+      ++bounded
+    }
+    ++calls
+  }
+  let seed = 0x1234fedcba987650n
+  function random() {
+    seed = BigInt.asUintN(64, seed * 6364136223846793005n + 0x721n)
+    return seed
+  }
+  function bits(width) {
+    let n = 1n
+    for (let i = 1; i < width; i += 64) n = (n << 64n) | random()
+    return BigInt.asUintN(width - 1, n) | (1n << BigInt(width - 1))
+  }
+  function division(x, y) {
+    const width = y.toString(2).length
+    const short = x.toString(2).length - width < 32
+    if (x > y && short) {
+      const shift = BigInt(width - 32)
+      const delta = Number((x >> shift) / (y >> shift) - x / y)
+      assert(delta >= 0 && delta <= 2)
+      ++corrections[delta]
+    }
+    check("Nat.div", x, y, x / y, short)
+    check("Nat.mod", x, y, x % y, short)
+  }
+  const quotients = [1n, 2n, 0x7fffffffn, 0x80000000n, 0xfffffffdn, 0xffffffffn, 0x100000000n, 0x100000001n]
+  for (const width of [65, 66, 95, 96, 97, 125, 126, 127, 128, 129, 130, 191, 192, 193, 259, 384, 512, 1025, 4096]) {
+    const high = 1n << BigInt(width - 1)
+    for (const y of [high, high + 1n, high + (high >> 31n) - 1n, 2n * high - 1n, bits(width)]) {
+      for (const q of quotients) {
+        for (const r of [0n, 1n, 2n ** 31n - 1n, 2n ** 31n, 2n ** 64n - 1n, 2n ** 64n, y - 1n]) {
+          division(q * y + r, y)
+        }
+      }
+    }
+  }
+  for (let i = 0; i < 2500; ++i) {
+    const width = 65 + Number(random() % 961n)
+    const y = bits(width)
+    division(bits(1 + Number(random() % 40n)) * y + bits(1 + Number(random() % BigInt(width))) % y, y)
+  }
+  assert(corrections.every(n => n > 0))
+  function power(x, y) {
+    const result = y === 0n ? 1n : x < 2n ? x : x ** y
+    check("Nat.pow", x, y, result, result < 2n ** 64n || !(x & (x - 1n)) || y <= 1n)
+  }
+  const bases = [0n, 1n, 2n, 3n, 4n, 5n, 15n, 19n, 255n, 256n, 65535n, 65536n,
+    2n ** 31n - 1n, 2n ** 31n, 2n ** 31n + 1n, 2n ** 32n - 1n, 2n ** 32n,
+    2n ** 32n + 1n, 2n ** 63n - 1n, 2n ** 63n, 2n ** 64n - 1n, 2n ** 64n,
+    2n ** 64n + 1n, 2n ** 127n, 2n ** 128n, 2n ** 128n + 3n, 2n ** 130n]
+  for (const x of bases) {
+    for (const y of [0n, 1n, 2n, 3n, 4n, 7n, 8n, 13n, 16n, 20n, 30n, 31n, 32n, 33n,
+      40n, 62n, 63n, 64n, 65n, 127n, 129n, 255n, 257n]) power(x, y)
+  }
+  for (const x of [0n, 1n]) {
+    for (const y of [2n ** 31n - 1n, 2n ** 31n, 2n ** 64n, 2n ** 255n + 37n]) power(x, y)
+  }
+  seed = 0x1234fedcba987650n
+  for (let i = 0; i < 1200; ++i) power(bits(1 + Number(random() % 136n)), random() % 61n)
+  for (let i = 1n; i < 500n; i += 3n) power(1n << i, 1n + random() % 261n)
+  for (const y of [1024n, 65535n, 65536n, 65537n]) power(2n, y)
+  console.log(`${calls} mixed calls, ${bounded} allocation bounds checked, corrections 0/1/2 = ${corrections.join("/")}`)
+}
+
+if (mixed) sweep()

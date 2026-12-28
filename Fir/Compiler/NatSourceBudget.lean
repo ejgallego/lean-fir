@@ -81,7 +81,8 @@ private theorem in_heap {h : Spec.Heap .bits32} {v : Spec.Value .bits32} {n : Na
           by simpa using read⟩
       · contradiction
 
-private theorem operand {h : Spec.Heap .bits32} {n : Nat}
+/-- An argument too large for a tag must be backed by a source cell. -/
+theorem operand {h : Spec.Heap .bits32} {n : Nat}
     (big : 2^64 ≤ n) {vs : List (Spec.Value .bits32)} {cs : List Content}
     (read : vs.mapM (content h) = some cs) (mem : Leaf.give n ∈ cs) :
     .natural n ∈ h.toList.map (·.object) := by
