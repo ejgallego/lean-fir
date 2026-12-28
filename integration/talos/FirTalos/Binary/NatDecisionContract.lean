@@ -2678,9 +2678,9 @@ end StepKeepsHelpers
 open private validateOutput installClosureApplicationGlobals from Fir.Wasm.Emit.ResidentRuntime in
 /-- Every step in `commonSteps` before `.cacheSets`, as well as `.scalarBoxesAvailable`,
 preserves both `[.call (.declaration n)]` probe blocks and `HasExtImport · n` for every
-`Nat`/`Int` decision declaration `n`. -/
-private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Name}
-    (hDec : IsNatDecisionDecl n)
+declaration `n` except the two that these steps replace. -/
+private theorem preNumericStep_keeps {s : ResidentLinker.Step} {n : Name}
+    (hNotGetObj : n ≠ ResidentRuntime.getObjTagNatDeclaration) (hNotU32 : n ≠ `UInt32.decEq)
     (hStep : s ∈ #[ResidentLinker.Step.getTag, .isShared, .getObjTagNatAvailable,
       .readProjections, .allocator, .closureProjections, .closureMatches,
       .constructors, .immediateNaturals, .partialApplications, .setters,
@@ -2688,10 +2688,6 @@ private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Nam
     {m out : Fir.Wasm.Module} (ok : applyStep false s m = .ok out) :
     CodeSlots [.call (.declaration n)] [.call (.declaration n)] m.functions out.functions ∧
     (HasExtImport m n → HasExtImport out n) := by
-  have hNotGetObj : n ≠ ResidentRuntime.getObjTagNatDeclaration := by
-    rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide
-  have hNotU32 : n ≠ `UInt32.decEq := by
-    rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide
   have hOpUnchecked : ∀ op name fn m0,
       Post (fun out0 =>
         CodeSlots [.call (.declaration n)] [.call (.declaration n)] m0.functions out0.functions ∧
@@ -2852,6 +2848,21 @@ private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Nam
   · unfold applyStep at ok; exact step_keeps_rel (CompiledAbi.transform_ok ok)
   · unfold applyStep at ok; exact step_keeps_mutation (.inr (CompiledAbi.transform_ok ok))
   · unfold applyStep at ok; exact step_keeps_scalarBox hNotU32 (CompiledAbi.transform_ok ok)
+
+private theorem IsNatDecisionDecl.stays {n : Name} (hDec : IsNatDecisionDecl n) :
+    n ≠ ResidentRuntime.getObjTagNatDeclaration ∧ n ≠ `UInt32.decEq := by
+  rcases hDec with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;> cases k <;> decide
+
+private theorem preNumericStep_keeps_decision {s : ResidentLinker.Step} {n : Name}
+    (hDec : IsNatDecisionDecl n)
+    (hStep : s ∈ #[ResidentLinker.Step.getTag, .isShared, .getObjTagNatAvailable,
+      .readProjections, .allocator, .closureProjections, .closureMatches,
+      .constructors, .immediateNaturals, .partialApplications, .setters,
+      .increments, .releases, .tagSetters, .scalarBoxesAvailable])
+    {m out : Fir.Wasm.Module} (ok : applyStep false s m = .ok out) :
+    CodeSlots [.call (.declaration n)] [.call (.declaration n)] m.functions out.functions ∧
+    (HasExtImport m n → HasExtImport out n) :=
+  preNumericStep_keeps hDec.stays.1 hDec.stays.2 hStep ok
 
 open private rewriteInstruction rewriteFunction from Fir.Wasm.Emit.ResidentNumeric in
 /-- `.numericAvailable` rewrites `[.call (.declaration n)]` to
@@ -3329,7 +3340,8 @@ private def batch2Steps : Array ResidentLinker.Step :=
 
 /-- Every non-`cacheSets`, non-tail step in `preCache` leaves `[.call (.declaration n)]`
 unchanged on probe blocks and preserves `HasExtImport · n`. -/
-private theorem preCache_steps_keeps_decision {n : Name} (hDec : IsNatDecisionDecl n) :
+private theorem preCache_steps_keeps {n : Name}
+    (hNotGetObj : n ≠ ResidentRuntime.getObjTagNatDeclaration) (hNotU32 : n ≠ `UInt32.decEq) :
     ∀ (xs : List ResidentLinker.Step) (m out : Fir.Wasm.Module),
       (∀ s ∈ xs, s ∈ #[ResidentLinker.Step.getTag, .isShared, .getObjTagNatAvailable,
         .readProjections, .allocator, .closureProjections, .closureMatches,
@@ -3348,9 +3360,20 @@ private theorem preCache_steps_keeps_decision {n : Name} (hDec : IsNatDecisionDe
     intro m out hSub ok
     rw [applySteps] at ok
     obtain ⟨mid, hFirst, hRest⟩ := Linker.bind_ok ok
-    obtain ⟨hC1, hI1⟩ := preNumericStep_keeps_decision hDec (hSub s (by simp)) hFirst
+    obtain ⟨hC1, hI1⟩ := preNumericStep_keeps hNotGetObj hNotU32 (hSub s (by simp)) hFirst
     obtain ⟨hC2, hI2⟩ := ih mid out (fun t ht => hSub t (by simp [ht])) hRest
     exact ⟨hC1.trans hC2, fun h => hI2 (hI1 h)⟩
+
+private theorem preCache_steps_keeps_decision {n : Name} (hDec : IsNatDecisionDecl n) :
+    ∀ (xs : List ResidentLinker.Step) (m out : Fir.Wasm.Module),
+      (∀ s ∈ xs, s ∈ #[ResidentLinker.Step.getTag, .isShared, .getObjTagNatAvailable,
+        .readProjections, .allocator, .closureProjections, .closureMatches,
+        .constructors, .immediateNaturals, .partialApplications, .setters,
+        .increments, .releases, .tagSetters, .scalarBoxesAvailable]) →
+      applySteps false xs m = .ok out →
+      CodeSlots [.call (.declaration n)] [.call (.declaration n)] m.functions out.functions ∧
+      (HasExtImport m n → HasExtImport out n) :=
+  preCache_steps_keeps hDec.stays.1 hDec.stays.2
 
 /-- Extract `planCode plan (.declaration n)` from a `CodeSlots` proof on `probeModule m`. -/
 private theorem planCode_of_codeSlots {xs : Array ResidentLinker.Step}
