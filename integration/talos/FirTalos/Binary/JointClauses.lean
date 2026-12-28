@@ -6,11 +6,13 @@ import FirTalos.HostedValidate.Artifact
 /-!
 # The clauses of the joint contract
 
-`JointContract` follows from three open statements about the table:
+`JointContract` follows from three statements about the table:
 
 * `JointRefines`: the binary refines the source run.
 * `JointPlaced`: one run of the linker places every operation of a program that the table covers.
 * `JointNoFailure`: the source run of a certificate ends in no defined failure.
+
+The first two are open. `jointNoFailure` in `JointFailure` proves the third.
 
 `jointHeadroom_of` derives the clause on headroom from the last two. It uses the source host of the
 certificate for the whole proof. No theorem has to compare the runs of two source hosts.
@@ -152,9 +154,8 @@ def JointPlaced (E : HelperEntry prims host) (K : ClosureEntry host) : Prop :=
         (typedTarget mod (ClosureTables.ofModule h.artifact.symbolic) (host mod)) init
         (binarySlots artifact.artifact)
 
-/-- **Not proved.** The source run of a certificate ends in no defined failure. `Served.total` says that
-the primitives of the table answer, and the laws of the host carry this over to `source`. A proof needs a
-related memory at each call. It can take the memory of the hosted run up to that call. -/
+/-- The source run of a certificate ends in no defined failure. `jointNoFailure` proves it: the primitives
+of the table answer (`Served.total`), and the laws of the host carry this over to `source`. -/
 def JointNoFailure (E : HelperEntry prims host) : Prop :=
   ∀ {mod : Spec.Module} {entries : Array Name} {entry : Name} {src source : Spec.ExternalOracle .bits32}
     {prims' : Primitives} (artifact : CompiledArtifact typedBinaryBackend mod.program entries entry),
@@ -224,7 +225,7 @@ theorem jointContract_of_clauses {E : HelperEntry prims host} {K : ClosureEntry 
   rintro input init legal start ⟨base, prims', source, hosts, frugal, small⟩
   exact headroom artifact accepted priv covers imports unchanged legal start base hosts frugal small
 
-/-- **What is left of the joint contract**: three statements, none of them proved here. -/
+/-- **The joint contract from its three parts.** Only the last one is proved, by `jointNoFailure`. -/
 theorem jointContract_of {E : HelperEntry prims host} {K : ClosureEntry host}
     (first : JointRefines prims host E K) (placed : JointPlaced prims host E K)
     (noFailure : JointNoFailure prims host E) : JointContract prims host E K :=

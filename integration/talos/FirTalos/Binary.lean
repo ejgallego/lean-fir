@@ -154,6 +154,9 @@ import FirTalos.Binary.ClosureEntry
 import FirTalos.Binary.JointArrayRead
 import FirTalos.Binary.JointStringRead
 import FirTalos.Binary.JointClauses
+import FirTalos.Binary.SourceFailure
+import FirTalos.Binary.HostedFailure
+import FirTalos.Binary.JointFailure
 import FirTalos.Binary.LinkerNatMulDiv
 import FirTalos.Binary.NatWorkspace
 import FirTalos.Binary.NatBankWalk
