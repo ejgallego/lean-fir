@@ -125,6 +125,72 @@ theorem pap_trace (pap : d.value = .pap f raw)
   obtain ⟨_, _, _, _, _, _, _, _, state⟩ := source_pap pap rfl step
   rw [state]
 
+/-- **The two ends of one emitted partial application**, for any captures on the stack. The source state
+`next` binds the new closure. -/
+theorem pap_call_ends {h : Spec.Heap .bits32} {kinds : Array AbiKind} {result : AbiKind} {arity fixed id_ : Nat}
+    {xs : Array (Spec.Value .bits32)} {lanes : Array LaneValue} {args : List Wasm.Value}
+    (adapted : adapt source spell = .ok target)
+    (resolved : FirTalos.Concrete.resolveHostsIn reuse source = .ok hosts) (known : ClosuresResolve source)
+    (dispatch : store.host.closureDispatch = source.closureDispatch)
+    (descriptors : store.host.closureDescriptors = source.closureDescriptors)
+    (heap : rt.heap = h) (rel : MemRel reuse (.ofModule source) h store.host.runtime.heap m)
+    (called : callIndex? source (.runtime (.partialApply f arity fixed kinds result)) = some id_)
+    (emittedCall : instructions source fn labels
+      [.call (.runtime (.partialApply f arity fixed kinds result)), .localSet d.fvarId] = .ok program)
+    (caps : Captures m kinds xs lanes) (lt : xs.size < arity) (fits : arity < UInt32.size)
+    (count : kinds.size = fixed) (physical : args.length = fixed)
+    (decoded : decodePhysicalLanes 0 kinds.toList args = .ok lanes.toList)
+    (image : LocalImage m sc (fun _ => True) fn ls)
+    (heapEq : next.rt.heap = (Spec.alloc h (.closure f arity xs)).1)
+    (state : next = ⟨.code (Spec.boundScope sc d.fvarId (Spec.alloc h (.closure f arity xs)).2) tail,
+      sFrames, { rt with heap := next.rt.heap }⟩)
+    (matched : ∀ t, ImpureType.ofExpr? d.type = some t →
+      ((Spec.alloc h (.closure f arity xs)).2).matchesType t = true)
+    (atCall : atTime (returnMachine cache trap target.wasmModule hosts.env) initial time =
+      .inr ⟨store, .running { ls with values := args.reverse ++ ls.values } (program ++ outer), wFrames⟩) :
+    LetEnds reuse (.ofModule source) target hosts fn cache trap initial store ls outer wFrames m d tail sFrames sc rt
+      next (fun v => ∀ t, ImpureType.ofExpr? d.type = some t → v.matchesType t = true) (time + 2) := by
+  subst h
+  have shape := moduleClosures_of_callIndex (adapt_source_valid adapted) known called
+  have res := (mem_moduleClosures.mp shape).2
+  have persistent : PersistentPreserved rt.heap next.rt.heap := heapEq ▸ persistentPreserved_alloc
+  have cost : heapBytes rt.heap + (ClosureLayout.ofCaptures kinds).allocationBytes = heapBytes next.rt.heap := by
+    rw [heapEq, heapBytes_alloc, objectBytes_closure _ _ _ kinds caps.count]
+  cases reuse with
+  | lists guard =>
+    obtain ⟨g, selected, ran⟩ := pap_host (guard := guard) (f := f) (arity := arity) result rel.toStore dispatch
+      descriptors physical decoded
+    have grown := pap_grown rel.toStore caps lt fits res
+    dsimp only at grown
+    rw [← heapEq, ← ran] at grown
+    have ends := call_grown adapted resolved emittedCall selected
+      (by simp [RuntimeOp.signature, count, physical]) (by simp [RuntimeOp.signature]) image (Nat.le_of_eq cost) grown
+      (outer := outer) atCall
+    exact Allocated.ends state ⟨_, rfl⟩ matched persistent ends
+  | frontier =>
+    have rel_ : HeapRel (.ofModule source) rt.heap store.host.runtime.heap m := rel
+    by_cases room : store.host.runtime.heap.heapCursor + (ClosureLayout.ofCaptures kinds).allocationBytes ≤ wordModulus
+    · obtain ⟨mem, a, alloc⟩ := rel_.closure_room caps lt fits res room
+      obtain ⟨ext, post, val, cursor⟩ := rel_.alloc_closure caps lt fits res alloc
+      obtain ⟨_, out, found, update, pars, locals, vals, _, times⟩ :=
+        partialApply_call_set_segment (isAtomic := hostedAtomic) (observe := viewEvents id)
+          (terminal := readReturn cache) (fallback := trap) (rest := outer) (frames := wFrames)
+          adapted resolved emittedCall dispatch descriptors count.symm (physical.trans count.symm) decoded alloc
+          image.shape (fun _ => rfl)
+      let img := image.assign found ext val update pars locals
+      rw [objectBytes_closure _ _ _ kinds caps.count] at cursor
+      refine .inl ⟨_, out, mem, _, state, ⟨_, rfl⟩, matched, persistent, ext, ?_, fun reserve budget => by omega,
+        ⟨{ img with reads := fun _ get => img.reads (.inr trivial) get }⟩, vals, times initial time atCall⟩
+      rw [heapEq]; exact MemRel.plain post
+    · have pos := closure_bytes_pos kinds
+      have lack : wordModulus - store.host.runtime.heap.heapCursor <
+          (ClosureLayout.ofCaptures kinds).allocationBytes := by omega
+      obtain ⟨id', index, called', _, rfl⟩ := adapted_call_set emittedCall
+      obtain ⟨witness, cut, idx, classified, live, stopped, _⟩ :=
+        partialApply_exhaustion adapted resolved called' dispatch descriptors rel_ shape caps lt fits count.symm
+          (physical.trans count.symm) decoded lack atCall
+      exact .inr ⟨time, witness, cut, fun reserve budget bound => by omega, idx, classified, ⟨_, live⟩, stopped⟩
+
 /-- What compilation emits for `let d := f raw`, and the two ends of its run. -/
 theorem pap_ends (pap : d.value = .pap f raw) (program_ : ctx.program = mod.program)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle ⟨.code sc (.let d tail), sFrames, rt⟩ = .inr next)
@@ -179,8 +245,6 @@ theorem pap_ends (pap : d.value = .pap f raw) (program_ : ctx.program = mod.prog
     cases a.symm.trans valueCompiled
     cases b.symm.trans tailCompiled
     exact eq
-  have shape := moduleClosures_of_callIndex (adapt_source_valid adapted) known called
-  have res := (mem_moduleClosures.mp shape).2
   have caps := Captures.of_fields (count.trans len.symm) fields objects values
   have fits : d'.params.size < UInt32.size := Nat.lt_trans
     (of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp boxed).1).1).2)
@@ -194,50 +258,14 @@ theorem pap_ends (pap : d.value = .pap f raw) (program_ : ctx.program = mod.prog
   have heapEq : next.rt.heap = (Spec.alloc rt.heap (.closure f d'.params.size xs)).1 := by rw [nextEq]
   have state : next = ⟨.code (Spec.boundScope sc d.fvarId (Spec.alloc rt.heap (.closure f d'.params.size xs)).2) tail,
       sFrames, { rt with heap := next.rt.heap }⟩ := by rw [heapEq]; exact nextEq
-  have known : ∀ t, ImpureType.ofExpr? d.type = some t →
+  have matched : ∀ t, ImpureType.ofExpr? d.type = some t →
       ((Spec.alloc rt.heap (.closure f d'.params.size xs)).2).matchesType t = true :=
     fun t type => pap_matches pap (step.trans (congrArg _ state)) type
-  have persistent : PersistentPreserved rt.heap next.rt.heap := heapEq ▸ persistentPreserved_alloc
   refine ⟨d'.params.size, kinds, result, tailCode, tailProgram, resultKind, count, codeShape ▸ whole, tailCompiled,
     tailEmitted, ?_⟩
-  have cost : heapBytes rt.heap + (ClosureLayout.ofCaptures kinds).allocationBytes = heapBytes next.rt.heap := by
-    rw [heapEq, heapBytes_alloc, objectBytes_closure _ _ _ kinds caps.count]
-  cases reuse with
-  | lists guard =>
-    obtain ⟨g, selected, ran⟩ := pap_host (guard := guard) (f := f) (arity := d'.params.size) result rel.toStore dispatch
-      descriptors physical decoded
-    have grown := pap_grown rel.toStore caps lt' fits res
-    dsimp only at grown
-    rw [← heapEq, ← ran] at grown
-    have ends := call_grown adapted resolved emittedCall selected
-      (by simp [RuntimeOp.signature, count, physical]) (by simp [RuntimeOp.signature]) image (Nat.le_of_eq cost) grown
-      (outer := tailProgram ++ outer) atCall
-    rw [show time + (raw.size + 2) = time + raw.size + 2 by omega]
-    exact Allocated.ends state ⟨_, rfl⟩ known persistent ends
-  | frontier =>
-    have rel_ : HeapRel (.ofModule source) rt.heap store.host.runtime.heap m := rel
-    by_cases room : store.host.runtime.heap.heapCursor + (ClosureLayout.ofCaptures kinds).allocationBytes ≤ wordModulus
-    · obtain ⟨mem, a, alloc⟩ := rel_.closure_room caps lt' fits res room
-      obtain ⟨ext, post, val, cursor⟩ := rel_.alloc_closure caps lt' fits res alloc
-      obtain ⟨_, out, found, update, pars, locals, vals, _, times⟩ :=
-        partialApply_call_set_segment (isAtomic := hostedAtomic) (observe := viewEvents id)
-          (terminal := readReturn cache) (fallback := trap) (rest := tailProgram ++ outer) (frames := wFrames)
-          adapted resolved emittedCall dispatch descriptors count.symm (physical.trans count.symm) decoded alloc
-          image.shape (fun _ => rfl)
-      let img := image.assign found ext val update pars locals
-      rw [objectBytes_closure _ _ _ kinds caps.count] at cursor
-      refine .inl ⟨_, out, mem, _, state, ⟨_, rfl⟩, known, persistent, ext, ?_, fun reserve budget => by omega,
-        ⟨{ img with reads := fun _ get => img.reads (.inr trivial) get }⟩, vals, ?_⟩
-      · rw [heapEq]; exact MemRel.plain post
-      · rw [show time + (raw.size + 2) = time + raw.size + 2 by omega]
-        exact times initial (time + raw.size) atCall
-    · have pos := closure_bytes_pos kinds
-      have lack : wordModulus - store.host.runtime.heap.heapCursor <
-          (ClosureLayout.ofCaptures kinds).allocationBytes := by omega
-      obtain ⟨witness, cut, idx, classified, live, stopped, _⟩ :=
-        partialApply_exhaustion adapted resolved called dispatch descriptors rel_ shape caps lt' fits count.symm
-          (physical.trans count.symm) decoded lack atCall
-      exact .inr ⟨time + raw.size, witness, cut, fun reserve budget bound => by omega, idx, classified, ⟨_, live⟩, stopped⟩
+  rw [show time + (raw.size + 2) = time + raw.size + 2 by omega]
+  exact pap_call_ends adapted resolved known dispatch descriptors rfl rel called emittedCall caps lt' fits count
+    physical decoded image heapEq state matched atCall
 
 end Let
 end FirTalos.HostedReuse

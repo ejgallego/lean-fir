@@ -9,6 +9,8 @@ what the simulation needs to know about them.
 
 - `row_exact`: a row for the closure that needs no more arguments passes the
   captures and the arguments to the function and stores its result.
+- `row_under`: a row for a closure that needs more arguments packs the captures
+  and the arguments into a new closure.
 - `rows_checked`: the validator has checked every row on the empty stack, and
   the code after the rows starts with the empty stack.
 -/
@@ -45,7 +47,7 @@ theorem site_code {code : List Instruction} (rhs : d.value = .fvar x raw) (nonem
     (compiled : compileCode ctx (.let d tail) = .ok code) :
     ∃ rk ac aks last rest, letValueKind d = .ok rk ∧ compileArgs ctx raw = .ok (ac, aks) ∧
       siteRows ctx d x raw = kindRows ctx d x rk ac aks ∧ compileCode ctx tail = .ok rest ∧
-      code = compileClosureCandidateChainFrom last (siteRows ctx d x raw) ++
+      last = compileClosureFallback ctx d.fvarId x rk ac aks ∧ code = compileClosureCandidateChainFrom last (siteRows ctx d x raw) ++
         [.localGet d.fvarId] ++ [.localSet d.fvarId] ++ rest := by
   obtain ⟨head, rest, first, cont, rfl⟩ := compileCode_let_inv compiled
   unfold compileLetValue at first
@@ -62,7 +64,7 @@ theorem site_code {code : List Instruction} (rhs : d.value = .fvar x raw) (nonem
         obtain ⟨ac, aks⟩ := args
         simp [result, localRead, built, nonempty, bind, Except.bind, pure, Except.pure] at first
         have rows : siteRows ctx d x raw = kindRows ctx d x rk ac aks := by simp only [siteRows, result, built]
-        refine ⟨rk, ac, aks, compileClosureFallback ctx d.fvarId x rk ac aks, rest, rfl, rfl, rows, cont, ?_⟩
+        refine ⟨rk, ac, aks, compileClosureFallback ctx d.fvarId x rk ac aks, rest, rfl, rfl, rows, cont, rfl, ?_⟩
         rw [← first, rows]
         rfl
 
@@ -139,6 +141,28 @@ theorem row_exact {r : List Instruction × List Instruction} (mem : r ∈ kindRo
     · cases made
       rw [count]
 
+/-- **The row of an application with too few arguments.** It packs the kinds of the parameters. -/
+theorem row_under {r : List Instruction × List Instruction} (mem : r ∈ kindRows ctx d x rk ac aks)
+    (test : r.1 = rowTest x f arity fixed) (size : fixed + aks.size < arity) :
+    ∃ target ∈ ctx.closureTargets, ∃ params, target.name = f ∧
+      declarationParameterKinds? ctx.program target = some params ∧ params.size = arity ∧
+      r.2 = compileFixedClosureFields x target arity fixed params ++ ac ++
+        [.call (.runtime (.partialApply target.name arity (fixed + aks.size) (params.extract 0 (fixed + aks.size)) rk)),
+          .localSet d.fvarId] := by
+  obtain ⟨target, known, params, n, found, made⟩ := kindRows_row mem
+  have same := (candidate_shape made).1.symm.trans test
+  simp only [rowTest, List.cons.injEq, Instruction.call.injEq, CallTarget.runtime.injEq,
+    RuntimeOp.closureMatches.injEq, true_and, and_true] at same
+  obtain ⟨name, count, rfl⟩ := same
+  subst count
+  refine ⟨target, known, params, name, found, rfl, ?_⟩
+  unfold compileClosureCandidateAt at made
+  simp only [bind, Option.bind, ite_eq_left size] at made
+  repeat' split at made
+  all_goals first
+    | (cases made; done)
+    | (cases made; rfl)
+
 /-! ## Validation -/
 
 theorem simple_some : ∀ (code : List Instruction) (_ : ∀ i ∈ code, i.hasSimpleFallthrough) (s : OperandStack)
@@ -187,7 +211,8 @@ private theorem test_stack {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {
     (op := .closureMatches g n k) (p := .tobject) (kRes := .uint32) rfl [] flow ok
   exact ⟨_, eq, rfl⟩
 
-/-- **The validator has checked every row.** The code after the rows starts with the empty stack. -/
+/-- **The validator has checked every row**, and the code for the case that no row matches. The code after the rows
+starts with the empty stack. -/
 theorem rows_checked {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {checkLabels : List LabelTarget}
     {last : List Instruction} :
     ∀ (rows : List (List Instruction × List Instruction)) (_ : ∀ r ∈ rows, ∃ g n k, r.1 = rowTest x g n k)
@@ -195,10 +220,11 @@ theorem rows_checked {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {checkL
       checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some [])
         (compileClosureCandidateChainFrom last rows) = .ok flow →
       (∀ r ∈ rows, ∃ inner, checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some []) r.2 =
-        .ok inner) ∧ (rows ≠ [] → flow.fallthrough = some []) := by
+        .ok inner) ∧ (rows ≠ [] → flow.fallthrough = some []) ∧
+      ∃ inner, checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some []) last = .ok inner := by
   intro rows
   induction rows with
-  | nil => intro _ _ flow _; exact ⟨by simp, by simp⟩
+  | nil => intro _ _ flow ok; exact ⟨by simp, by simp, _, ok⟩
   | cons r rows ih =>
     intro shaped simple flow ok
     obtain ⟨g, n, k, test⟩ := shaped r (by simp)
@@ -224,8 +250,9 @@ theorem rows_checked {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {checkL
       | error => simp [yes, no] at branch
       | ok elseFlow =>
         obtain ⟨t, reach⟩ := simple_some r.2 (simple r (by simp)) [] thenFlow yes
-        have later := (ih (fun r mem => shaped r (by simp [mem])) (fun r mem => simple r (by simp [mem])) elseFlow no).1
-        refine ⟨fun r' mem => ?_, fun _ => ?_⟩
+        obtain ⟨later, _, final⟩ :=
+          ih (fun r mem => shaped r (by simp [mem])) (fun r mem => simple r (by simp [mem])) elseFlow no
+        refine ⟨fun r' mem => ?_, fun _ => ?_, final⟩
         · rcases List.mem_cons.mp mem with rfl | mem
           · exact ⟨_, yes⟩
           · exact later r' mem
@@ -279,5 +306,20 @@ theorem row_result {before : List Instruction} {callee : CallTarget} {flow : Flo
     · exact fit
     · simp [slot, popKinds, stackMatches, fit, Option.mapM, bind, Except.bind, throw, throwThe, MonadExceptOf.throw,
         Functor.map, Except.map] at set
+
+/-- The row of a validated site calls a runtime function that the module knows. -/
+theorem row_runtime {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {labels : List LabelTarget}
+    {before : List Instruction} {op : RuntimeOp} {flow : Flow} (simple : ∀ i ∈ before, i.hasSimpleFallthrough)
+    (ok : checkInstructions (fnCheckContextWithLabels source fn labels) (some [])
+      (before ++ [.call (.runtime op), .localSet y]) = .ok flow) :
+    (fnCheckContextWithLabels source fn labels).callSignature? (.runtime op) = some op.signature := by
+  rw [checkInstructions_append] at ok
+  obtain ⟨f1, first, ok⟩ := bind_success ok
+  obtain ⟨f2, second, _⟩ := bind_success ok
+  obtain ⟨t, reach⟩ := simple_some before simple [] f1 first
+  rw [reach, show ([.call (.runtime op), .localSet y] : List Instruction) = [.call (.runtime op)] ++ [.localSet y]
+    from rfl, checkInstructions_append] at second
+  obtain ⟨f3, call, _⟩ := bind_success second
+  exact checkInstructions_runtimeCall_sig_labels call
 
 end FirTalos.HostedSteps

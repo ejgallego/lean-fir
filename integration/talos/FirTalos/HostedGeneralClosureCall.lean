@@ -81,14 +81,14 @@ private theorem mapM_at (mapped : raw.mapM sc.arg = .ok args) :
 private theorem args_kind {ctx : Fir.Wasm.Context} {code : List Instruction} {kinds : Array AbiKind}
     (compiled : compileArgs ctx raw = .ok (code, kinds)) {j : Nat} {a : Spec.Arg} {k : AbiKind}
     (atRaw : raw[j]? = some a) (atKind : kinds[j]? = some k) :
-    a = .erased ∨ ∃ y, a = .fvar y ∧ findLocalKind? ctx.localKinds y = some k := by
+    (a = .erased ∧ k = .erased) ∨ ∃ y, a = .fvar y ∧ findLocalKind? ctx.localKinds y = some k := by
   have go : ∀ (xs : List Spec.Arg) (acc out : List Instruction × Array AbiKind),
       xs.foldlM (fun (acc : List Instruction × Array AbiKind) arg => do
         let (argument, kind) ← compileArg ctx arg
         return (acc.1 ++ argument, acc.2.push kind)) acc = .ok out →
       (∀ i, i < acc.2.size → out.2[i]? = acc.2[i]?) ∧
       ∀ (j : Nat) a k, xs[j]? = some a → out.2[acc.2.size + j]? = some k →
-        a = .erased ∨ ∃ y, a = .fvar y ∧ findLocalKind? ctx.localKinds y = some k := by
+        (a = .erased ∧ k = .erased) ∨ ∃ y, a = .fvar y ∧ findLocalKind? ctx.localKinds y = some k := by
     intro xs
     induction xs with
     | nil =>
@@ -114,7 +114,7 @@ private theorem args_kind {ctx : Fir.Wasm.Context} {code : List Instruction} {ki
           simp only [Array.getElem?_push_size, Option.some.injEq] at here
           subst k
           cases a with
-          | erased => exact .inl rfl
+          | erased => cases one; exact .inl ⟨rfl, rfl⟩
           | type _ h => nomatch h
           | fvar y =>
             simp only [compileArg] at one
@@ -311,7 +311,7 @@ private theorem call_words {program : ImpureProgram} {decl : Spec.Decl} {ctx : F
       obtain ⟨w, atW, read⟩ := argAt _ _ (Array.getElem?_eq_getElem inRaw)
       cases Option.some.inj (atW.symm.trans atValue)
       have empty : v = .erased := by
-        rcases args_kind compiled (Array.getElem?_eq_getElem inRaw) atArgKind with e | ⟨y, e, found⟩
+        rcases args_kind compiled (Array.getElem?_eq_getElem inRaw) atArgKind with ⟨e, _⟩ | ⟨y, e, found⟩
         · rw [e] at read; exact (Except.ok.inj read).symm
         · rw [e] at read; exact sound read found
       rw [checked_erased gone value]
@@ -354,23 +354,123 @@ private theorem noFail_retainAll (xs : Array (Spec.Value .bits32)) (h : Spec.Hea
   | nil => exact noFail_pure _
   | cons v l ih => rw [List.foldlM_cons]; exact noFail_bind (noFail_retains _ _) fun _ => ih _
 
-/-- **The source at an exact application.** It faults, or after three steps it is in the body of the function,
-with the captures and the arguments bound and the let suspended. -/
-theorem apply_exact
+private theorem noFail_applyClosure (st : Spec.State .bits32) (v : Spec.Value .bits32)
+    (args : Array (Spec.Value .bits32)) : NoFail (Spec.applyClosure mod st v args) := by
+  unfold Spec.applyClosure
+  refine noFail_bind (noFail_need _) fun l => noFail_bind (noFail_live _ _) fun c => ?_
+  dsimp only
+  split
+  · refine noFail_bind (noFail_need _) fun decl => noFail_bind (noFail_ensure _ _) fun _ =>
+      noFail_bind noFail_bindParams fun _ => ?_
+    repeat' first
+      | exact noFail_pure _
+      | exact noFail_retainAll _ _
+      | exact noFail_release _ _
+      | (refine noFail_bind ?_ fun _ => ?_)
+      | split
+  · intro _ e; cases e
+
+/-- The source applies closures only, or it faults. -/
+theorem apply_closure {v : Spec.Value .bits32} {args : Array (Spec.Value .bits32)}
+    (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.apply v args, fr, rt⟩) :
+    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) = .inl (.goesWrong rt.trace) ∨
+    ∃ loc c f arity fixed, v = .object (.heap loc) ∧ Spec.live rt.heap loc = .ok c ∧
+      c.object = .closure f arity fixed := by
+  rcases next_or_fault at_ rfl (noFail_applyClosure _ _ _) with ⟨s, run, _⟩ | fault
+  case inr => exact .inl fault
+  right
+  unfold Spec.applyClosure at run
+  obtain ⟨l, ptr, run⟩ := bind_success run
+  obtain ⟨c, live, run⟩ := bind_success run
+  have ptr := Spec.need_ok ptr
+  have isHeap : v = .object (.heap l) := by
+    cases v with
+    | object o => cases o with
+      | heap l' => cases ptr; rfl
+      | tagged => cases ptr
+    | _ => cases ptr
+  dsimp only at run
+  split at run
+  next f arity fixed shape => exact ⟨l, c, f, arity, fixed, isHeap, live, shape⟩
+  next => cases run
+
+/-- **The source takes a closure.** It faults, or one step later the closure is taken and there are three cases:
+too few arguments, enough, or too many. -/
+theorem apply_object {args : Array (Spec.Value .bits32)}
+    (at1 : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.apply (.object (.heap loc)) args, fr, rt⟩)
+    (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed) :
+    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) = .inl (.goesWrong rt.trace) ∨
+    ∃ decl env heap, args.isEmpty = false ∧
+      mod.program.findDecl? f = some decl ∧ Spec.boxedABI decl = true ∧ (mod.metaOf f).boxedABI = true ∧
+      decl.params.size = arity ∧ fixed.size < arity ∧
+      Spec.bindParams [] (decl.params.extract 0 (fixed ++ args).size) ((fixed ++ args).extract 0 arity) = .ok env ∧
+      Transferred rt.heap loc c fixed heap ∧
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) = .inr (
+        if (fixed ++ args).size < arity then
+          ⟨.ret (Spec.alloc heap (.closure f arity (fixed ++ args))).2, fr,
+            { rt with heap := (Spec.alloc heap (.closure f arity (fixed ++ args))).1 }⟩
+        else ⟨.call f ((fixed ++ args).extract 0 arity),
+          if arity < (fixed ++ args).size then .apply ((fixed ++ args).extract arity (fixed ++ args).size) :: fr
+          else fr, { rt with heap := heap }⟩) := by
+  rcases next_or_fault at1 rfl (noFail_applyClosure _ _ _) with ⟨s2, run, at2⟩ | fault
+  case inr => exact .inl fault
+  unfold Spec.applyClosure at run
+  obtain ⟨l, ptr, run⟩ := bind_success run
+  cases Option.some.inj (Spec.need_ok ptr)
+  obtain ⟨c', live', run⟩ := bind_success run
+  cases Except.ok.inj (live.symm.trans live')
+  simp only [shape] at run
+  obtain ⟨decl, find, run⟩ := bind_success run
+  obtain ⟨_, guard, run⟩ := bind_success run
+  have checks := Spec.ensure_ok guard
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at checks
+  obtain ⟨⟨⟨⟨some_, flag⟩, boxed⟩, count⟩, lt⟩ := checks
+  obtain ⟨env, bound, run⟩ := bind_success run
+  have pull {α β γ : Type} (b : Prop) [Decidable b] (u : Spec.Exec α) (v : Spec.Exec β)
+      (z : β → Spec.Exec α) (j : α → Spec.Exec γ) :
+      (if b then u >>= j else v >>= fun a => z a >>= j) =
+      ((if b then u else v >>= z) >>= j) := by split <;> simp [bind_assoc]
+  rw [pull] at run
+  obtain ⟨heap, consume, run⟩ := bind_success run
+  have effect : Transferred rt.heap loc c fixed heap := by
+    unfold Transferred
+    split at consume
+    next ex => rw [ite_eq_left ex]; cases consume; rw [← shape]
+    next shared =>
+      rw [ite_eq_right shared]
+      obtain ⟨mid, keep, drop⟩ := bind_success consume
+      rw [← Array.foldlM_toList] at keep
+      exact ⟨mid, keep, drop⟩
+  refine .inr ⟨decl, env, heap, by simpa using some_, Spec.need_ok find, boxed, flag, count, lt, bound,
+    effect, ?_⟩
+  rw [at2]
+  congr 1
+  split at run
+  next less => rw [ite_eq_left less]; cases run; rfl
+  next more => rw [ite_eq_right more]; cases run; rfl
+
+/-- **The source at any application** of a closure with an argument. It faults, or after two steps it has
+taken the closure. The rest is one of three cases: too few arguments, enough, or too many. -/
+theorem apply_take
     (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.code sc (.let d tail), fr, rt⟩)
     (rhs : d.value = .fvar x raw) (read : sc.get x = .ok (.object (.heap loc)))
-    (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed)
-    (size : fixed.size + raw.size = arity) :
+    (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed) :
     (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace)) ∨
-    ∃ ty args decl body resTy env heap, ImpureType.ofExpr? d.type = some ty ∧ raw.mapM sc.arg = .ok args ∧
-      mod.program.findDecl? f = some decl ∧ decl.value = .code body ∧ Spec.boxedABI decl = true ∧
-      decl.params.size = arity ∧ fixed.size < arity ∧ ImpureType.ofExpr? decl.type = some resTy ∧
-      Spec.bindParams [] decl.params (fixed ++ args) = .ok env ∧ Transferred rt.heap loc c fixed heap ∧
+    ∃ ty args decl env heap, ImpureType.ofExpr? d.type = some ty ∧ raw.mapM sc.arg = .ok args ∧
+      mod.program.findDecl? f = some decl ∧ Spec.boxedABI decl = true ∧ (mod.metaOf f).boxedABI = true ∧
+      decl.params.size = arity ∧ fixed.size < arity ∧
+      Spec.bindParams [] (decl.params.extract 0 (fixed ++ args).size) ((fixed ++ args).extract 0 arity) = .ok env ∧
+      Transferred rt.heap loc c fixed heap ∧
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) =
         .inr ⟨.apply (.object (.heap loc)) args, .bind sc d.fvarId ty tail :: fr, rt⟩ ∧
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 3) =
-        .inr ⟨.code { env := env, result := some resTy } body, .bind sc d.fvarId ty tail :: fr,
-          { rt with heap := heap }⟩ := by
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 2) = .inr (
+        if (fixed ++ args).size < arity then
+          ⟨.ret (Spec.alloc heap (.closure f arity (fixed ++ args))).2, .bind sc d.fvarId ty tail :: fr,
+            { rt with heap := (Spec.alloc heap (.closure f arity (fixed ++ args))).1 }⟩
+        else ⟨.call f ((fixed ++ args).extract 0 arity),
+          if arity < (fixed ++ args).size then
+            .apply ((fixed ++ args).extract arity (fixed ++ args).size) :: .bind sc d.fvarId ty tail :: fr
+          else .bind sc d.fvarId ty tail :: fr, { rt with heap := heap }⟩) := by
   -- the let suspends
   rcases next_or_fault at_ rfl (by
     simp only [Spec.runCode]; unfold Spec.evalLet; rw [rhs]
@@ -388,97 +488,91 @@ theorem apply_exact
   obtain ⟨args, mapped, run⟩ := bind_success run
   cases run
   -- the closure is taken
-  rcases next_or_fault (run := Spec.applyClosure mod
-      ⟨.apply (.object (.heap loc)) args, .bind sc d.fvarId ty tail :: fr, rt⟩ (.object (.heap loc)) args) at1 rfl (by
-    unfold Spec.applyClosure
-    refine noFail_bind (noFail_need _) fun l => noFail_bind (noFail_live _ _) fun c => ?_
-    dsimp only
-    split
-    · refine noFail_bind (noFail_need _) fun decl => noFail_bind (noFail_ensure _ _) fun _ =>
-        noFail_bind noFail_bindParams fun _ => ?_
-      repeat' first
-        | exact noFail_pure _
-        | exact noFail_retainAll _ _
-        | exact noFail_release _ _
-        | (refine noFail_bind ?_ fun _ => ?_)
-        | split
-    · intro _ e; cases e) with ⟨s2, run, at2⟩ | fault
-  case inr => exact .inl ⟨_, by omega, fault⟩
-  unfold Spec.applyClosure at run
-  obtain ⟨l, ptr, run⟩ := bind_success run
-  cases Option.some.inj (Spec.need_ok ptr)
-  obtain ⟨c', live', run⟩ := bind_success run
-  cases Except.ok.inj (live.symm.trans live')
-  simp only [shape] at run
-  obtain ⟨decl, find, run⟩ := bind_success run
-  obtain ⟨_, guard, run⟩ := bind_success run
-  have checks := Spec.ensure_ok guard
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at checks
-  obtain ⟨⟨⟨⟨_, _⟩, boxed⟩, count⟩, lt⟩ := checks
-  obtain ⟨_, _, run⟩ := bind_success run
-  have pull {α β γ : Type} (b : Prop) [Decidable b] (u : Spec.Exec α) (v : Spec.Exec β)
-      (z : β → Spec.Exec α) (j : α → Spec.Exec γ) :
-      (if b then u >>= j else v >>= fun a => z a >>= j) =
-      ((if b then u else v >>= z) >>= j) := by split <;> simp [bind_assoc]
-  rw [pull] at run
-  obtain ⟨heap, consume, run⟩ := bind_success run
-  have effect : Transferred rt.heap loc c fixed heap := by
-    unfold Transferred
-    split at consume
-    next ex => rw [ite_eq_left ex]; cases consume; rw [← shape]
-    next shared =>
-      rw [ite_eq_right shared]
-      obtain ⟨mid, keep, drop⟩ := bind_success consume
-      rw [← Array.foldlM_toList] at keep
-      exact ⟨mid, keep, drop⟩
-  have full : (fixed ++ args).size = arity := by rw [Array.size_append, (mapM_at mapped).1, size]
-  have whole : (fixed ++ args).extract 0 arity = fixed ++ args := by rw [← full, Array.extract_size]
-  rw [ite_eq_right (by omega), ite_eq_right (by omega), whole] at run
-  cases run
-  -- the function is entered
+  rcases apply_object at1 live shape with fault |
+    ⟨decl, env, heap, _, find, boxed, flag, count, lt, bound, effect, at2⟩
+  · exact .inl ⟨_, by omega, fault⟩
+  exact .inr ⟨ty, args, decl, env, heap, Spec.need_ok type, mapped, find, boxed, flag, count, lt, bound, effect, at1,
+    at2⟩
+
+/-- **The source calls a function that closures may have.** It faults, or one step later it is in the body. -/
+theorem source_call {decl : Spec.Decl} {vs : Array (Spec.Value .bits32)}
+    (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.call f vs, fr, rt⟩)
+    (found : mod.program.findDecl? f = some decl) (boxed : Spec.boxedABI decl = true) (some_ : 0 < vs.size)
+    (top : (∃ sc y t k rest, fr = .bind sc y t k :: rest) ∨ ∃ xs rest, fr = .apply xs :: rest) :
+    Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) = .inl (.goesWrong rt.trace) ∨
+    ∃ body resTy env, decl.value = .code body ∧ ImpureType.ofExpr? decl.type = some resTy ∧
+      Spec.bindParams [] decl.params vs = .ok env ∧
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) =
+        .inr ⟨.code { env := env, result := some resTy } body, fr, rt⟩ := by
   obtain ⟨body, isCode⟩ : ∃ body, decl.value = .code body := by
     unfold Spec.boxedABI at boxed
     cases value : decl.value with
     | code body => exact ⟨body, rfl⟩
     | extern => simp [value] at boxed
-  have positive : (fixed ++ args).isEmpty = false := by
-    simp only [Array.isEmpty, full]
-    have ne : arity ≠ 0 := by omega
-    simp [ne]
-  have found := Spec.need_ok find
+  have positive : vs.isEmpty = false := by
+    have ne : vs.size ≠ 0 := by omega
+    simp [Array.isEmpty, ne]
   have enter : (∃ resTy env, ImpureType.ofExpr? decl.type = some resTy ∧
-      Spec.bindParams [] decl.params (fixed ++ args) = .ok env ∧
-      Spec.invoke mod oracle ⟨.call f (fixed ++ args), .bind sc d.fvarId ty tail :: fr, { rt with heap := heap }⟩ f
-        (fixed ++ args) = .ok ⟨.code { env := env, result := some resTy } body, .bind sc d.fvarId ty tail :: fr,
-          { rt with heap := heap }⟩) ∨
-      Spec.invoke mod oracle ⟨.call f (fixed ++ args), .bind sc d.fvarId ty tail :: fr, { rt with heap := heap }⟩ f
-        (fixed ++ args) = .error .invalid := by
+      Spec.bindParams [] decl.params vs = .ok env ∧
+      Spec.invoke mod oracle ⟨.call f vs, fr, rt⟩ f vs =
+        .ok ⟨.code { env := env, result := some resTy } body, fr, rt⟩) ∨
+      Spec.invoke mod oracle ⟨.call f vs, fr, rt⟩ f vs = .error .invalid := by
     unfold Spec.invoke
-    cases bound : Spec.bindParams [] decl.params (fixed ++ args) with
-    | error e =>
-      cases e with
-      | failure why => exact (noFail_bindParams why bound).elim
-      | invalid => right; simp [found, Spec.need, bound, bind, Except.bind]
-    | ok env =>
-      cases result : ImpureType.ofExpr? decl.type with
-      | none => right; simp [found, Spec.need, bound, result, bind, Except.bind]
-      | some resTy =>
-        cases cls : (mod.metaOf f).initClass with
-        | regular =>
-          left
-          refine ⟨resTy, env, rfl, rfl, ?_⟩
-          simp [found, Spec.need, Spec.ensure, bound, result, cls, positive, isCode, bind, Except.bind, pure, Except.pure]
-        | _ =>
-          right
-          simp [found, Spec.need, Spec.ensure, bound, result, cls, positive, bind, Except.bind]
+    rcases top with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, rfl⟩
+    all_goals
+      cases bound : Spec.bindParams [] decl.params vs with
+      | error e =>
+        cases e with
+        | failure why => exact (noFail_bindParams why bound).elim
+        | invalid => right; simp [found, Spec.need, bound, bind, Except.bind]
+      | ok env =>
+        cases result : ImpureType.ofExpr? decl.type with
+        | none => right; simp [found, Spec.need, bound, result, bind, Except.bind]
+        | some resTy =>
+          cases cls : (mod.metaOf f).initClass with
+          | regular =>
+            left
+            refine ⟨resTy, env, rfl, rfl, ?_⟩
+            simp [found, Spec.need, Spec.ensure, bound, result, cls, positive, isCode, bind, Except.bind, pure, Except.pure]
+          | _ =>
+            right
+            simp [found, Spec.need, Spec.ensure, bound, result, cls, positive, bind, Except.bind]
   rcases enter with ⟨resTy, env, result, bound, run⟩ | bad
-  · refine .inr ⟨ty, args, decl, body, resTy, env, heap, Spec.need_ok type, mapped, found, isCode, boxed, count, lt,
-      result, bound, effect, at1, ?_⟩
-    rw [Spec.atTime, at2]
+  · refine .inr ⟨body, resTy, env, isCode, result, bound, ?_⟩
+    rw [Spec.atTime, at_]
     simp [Spec.step, Spec.advance, run, bind, Except.bind, pure, Except.pure]
-  · refine .inl ⟨n + 3, by omega, ?_⟩
-    rw [Spec.atTime, at2]
+  · left
+    rw [Spec.atTime, at_]
     simp [Spec.step, Spec.advance, bad, bind, Except.bind]
+
+/-- **The source at an exact application.** It faults, or after three steps it is in the body of the function,
+with the captures and the arguments bound and the let suspended. -/
+theorem apply_exact
+    (at_ : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start n = .inr ⟨.code sc (.let d tail), fr, rt⟩)
+    (rhs : d.value = .fvar x raw) (read : sc.get x = .ok (.object (.heap loc)))
+    (live : Spec.live rt.heap loc = .ok c) (shape : c.object = .closure f arity fixed)
+    (size : fixed.size + raw.size = arity) :
+    (∃ N, n < N ∧ Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start N = .inl (.goesWrong rt.trace)) ∨
+    ∃ ty args decl body resTy env heap, ImpureType.ofExpr? d.type = some ty ∧ raw.mapM sc.arg = .ok args ∧
+      mod.program.findDecl? f = some decl ∧ decl.value = .code body ∧ Spec.boxedABI decl = true ∧
+      decl.params.size = arity ∧ fixed.size < arity ∧ ImpureType.ofExpr? decl.type = some resTy ∧
+      Spec.bindParams [] decl.params (fixed ++ args) = .ok env ∧ Transferred rt.heap loc c fixed heap ∧
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 1) =
+        .inr ⟨.apply (.object (.heap loc)) args, .bind sc d.fvarId ty tail :: fr, rt⟩ ∧
+      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle start (n + 3) =
+        .inr ⟨.code { env := env, result := some resTy } body, .bind sc d.fvarId ty tail :: fr,
+          { rt with heap := heap }⟩ := by
+  rcases apply_take at_ rhs read live shape with fault |
+    ⟨ty, args, decl, _, heap, type, mapped, found, boxed, _, count, lt, _, effect, at1, at2⟩
+  · exact .inl fault
+  have full : (fixed ++ args).size = arity := by rw [Array.size_append, (mapM_at mapped).1, size]
+  have whole : (fixed ++ args).extract 0 arity = fixed ++ args := by rw [← full, Array.extract_size]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), whole] at at2
+  -- the function is entered
+  rcases source_call at2 found boxed (by omega) (.inl ⟨_, _, _, _, _, rfl⟩) with fault | ⟨body, resTy, env, isCode, result, bound, at3⟩
+  · exact .inl ⟨_, by omega, fault⟩
+  exact .inr ⟨ty, args, decl, body, resTy, env, heap, type, mapped, found, isCode, boxed, count, lt,
+    result, bound, effect, at1, at3⟩
 end
 
 /-- Taking a closure keeps every live persistent cell. -/
@@ -498,6 +592,98 @@ private theorem transferred_keeps {h h' : Spec.Heap .bits32} {l : Spec.Location}
     exact Spec.fold_ok (P := fun t => PersistentPreserved h t)
       (fun _ _ _ kept step => persistentPreserved_trans kept (persistentPreserved_retains step))
       (persistentPreserved_refl h) retain
+
+/-! ## The code of a site -/
+
+/-- **The emitted and validated code of a site**: the rows, a load of the result and the rest. Each row falls
+through and passes the validator by itself, and so does the code for the case that no row matches. A site without
+rows has only this code, and it must fall through with the empty stack. -/
+theorem site_split {ctx : Fir.Wasm.Context} {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {labels : LabelContext}
+    {checkLabels : List LabelTarget} {code : List Instruction} {prog : Wasm.Program} {flow : Flow}
+    {d : LCNF.LetDecl .impure} {tail : Spec.Code} {x : FVarId} {raw : Array Spec.Arg}
+    (rhs : d.value = .fvar x raw) (nonempty : raw.isEmpty = false)
+    (falls : siteRows ctx d x raw ≠ [] ∨ ∀ rk ac aks inner, letValueKind d = .ok rk → compileArgs ctx raw = .ok (ac, aks) →
+      checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some [])
+        (compileClosureFallback ctx d.fvarId x rk ac aks) = .ok inner → inner.fallthrough = some [])
+    (compiled : compileCode ctx (.let d tail) = .ok code)
+    (emitted : instructions source fn labels code = .ok prog)
+    (valid : checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some []) code = .ok flow)
+    (nodup : ((fn.params.toList ++ fn.locals.toList).map fun r => r.fst.name).Nodup) :
+    ∃ rk ac aks last rest chain dest restProg ky flowRest,
+      letValueKind d = .ok rk ∧ compileArgs ctx raw = .ok (ac, aks) ∧
+      siteRows ctx d x raw = kindRows ctx d x rk ac aks ∧ compileCode ctx tail = .ok rest ∧
+      instructions source fn labels (compileClosureCandidateChainFrom last (siteRows ctx d x raw)) = .ok chain ∧
+      prog = chain ++ .localGet dest :: .localSet dest :: restProg ∧
+      findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId = some dest ∧
+      instructions source fn labels rest = .ok restProg ∧
+      findLocalKind? (fn.params.toList ++ fn.locals.toList) d.fvarId = some ky ∧
+      checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some []) rest = .ok flowRest ∧
+      (∀ l ∈ flowRest.branches, l ∈ flow.branches) ∧
+      (∀ r ∈ siteRows ctx d x raw, (∃ g n k, r.1 = rowTest x g n k) ∧ (∀ i ∈ r.2, i.hasSimpleFallthrough) ∧
+        ∃ rowFlow, checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some []) r.2 = .ok rowFlow) ∧
+      last = compileClosureFallback ctx d.fvarId x rk ac aks ∧
+      ∃ inner, checkInstructions (fnCheckContextWithLabels source fn checkLabels) (some []) last = .ok inner := by
+  obtain ⟨rk, ac, aks, last, rest, hKind, hArgs, rowsEq, hRest, lastEq, codeEq⟩ := site_code rhs nonempty compiled
+  rw [codeEq, List.append_assoc, List.append_assoc] at emitted
+  obtain ⟨chain, after, emitChain, emitAfter, progEq⟩ := split_program emitted
+  obtain ⟨dest, restProg, slot, emitRest, rfl⟩ : ∃ dest restProg,
+      findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId = some dest ∧
+      instructions source fn labels rest = .ok restProg ∧
+      after = .localGet dest :: .localSet dest :: restProg := by
+    simp only [List.cons_append, List.nil_append, instructions, instruction, bind, Except.bind, pure, Except.pure]
+      at emitAfter
+    cases slot : findFVar? (fn.params.toList ++ fn.locals.toList) d.fvarId with
+    | none => simp [slot, throw, throwThe, MonadExceptOf.throw] at emitAfter
+    | some dest =>
+      cases final : instructions source fn labels rest with
+      | error => simp [slot, final] at emitAfter
+      | ok restProg =>
+        simp [slot, final] at emitAfter
+        exact ⟨dest, restProg, rfl, rfl, emitAfter.symm⟩
+  have shaped : ∀ r ∈ siteRows ctx d x raw, ∃ g n k, r.1 = rowTest x g n k := by
+    intro r mem; rw [rowsEq] at mem; exact kindRows_test mem
+  rw [codeEq, List.append_assoc, List.append_assoc, checkInstructions_append] at valid
+  obtain ⟨chainFlow, validChain, valid⟩ := bind_success valid
+  obtain ⟨afterFlow, validAfter, flowEq⟩ := bind_success valid
+  simp only [pure, Except.pure, Except.ok.injEq] at flowEq
+  have simple : ∀ r ∈ siteRows ctx d x raw, ∀ i ∈ r.2, i.hasSimpleFallthrough := by
+    intro r mem
+    rw [rowsEq] at mem
+    obtain ⟨_, _, _, _, _, made⟩ := kindRows_row mem
+    refine candidate_simple ?_ made
+    rw [(Fir.Wasm.Concrete.SpecHeap.compileArgs_shape hArgs).1]
+    intro i mem
+    rw [Array.toList_map] at mem
+    obtain ⟨arg, _, rfl⟩ := List.mem_map.mp mem
+    cases arg with
+    | erased => trivial
+    | fvar => trivial
+    | type _ h => nomatch h
+  obtain ⟨validRows, some_, validLast⟩ := rows_checked _ shaped simple _ validChain
+  have reach : chainFlow.fallthrough = some [] := by
+    by_cases none_ : siteRows ctx d x raw = []
+    · rw [none_] at validChain
+      refine falls.resolve_left (fun ne => ne none_) _ _ _ _ hKind hArgs ?_
+      rw [← lastEq]
+      exact validChain
+    · exact some_ none_
+  rw [reach] at validAfter
+  obtain ⟨_, ky, flowRest, _, hFindY, _, hValRest, hBrSub⟩ :=
+    checkInstructions_let_rest_kind_labels (P := fun _ => True) (valCode := [.localGet d.fvarId]) nodup (by
+      intro s flow ok
+      obtain ⟨f1, f2, first, second, rfl⟩ := checkInstructions_cons_ok ok
+      rw [symbolicValidatorLocalGet] at first
+      split at first
+      · cases first
+      · cases first
+        simp only [Option.map_some, checkInstructions, pure, Except.pure, Except.ok.injEq] at second
+        subst f2
+        exact ⟨_, rfl, trivial⟩) (by simpa [List.append_assoc] using validAfter)
+  refine ⟨rk, ac, aks, last, rest, chain, dest, restProg, ky, flowRest, hKind, hArgs, rowsEq, hRest, emitChain, progEq,
+    slot, emitRest, hFindY, hValRest, fun l mem => ?_, fun r mem => ⟨shaped r mem, simple r mem, validRows r mem⟩,
+    lastEq, validLast⟩
+  rw [← flowEq]
+  exact List.mem_append_right _ (hBrSub l mem)
 
 /-! ## The target -/
 
@@ -603,24 +789,9 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
     obtain ⟨_, _, _, flag, _⟩ := formed
     exact Unrefined.unrefined_param unrefined (Unrefined.applied_entered noInit at1 found boxed flag) found
   -- the code of the site
-  obtain ⟨rk, ac, aks, last, rest, hKind, hArgs, rowsEq, hRest, codeEq⟩ := site_code hVal nonempty hComp
-  have emitted := st.emitted
-  rw [codeEq, List.append_assoc, List.append_assoc] at emitted
-  obtain ⟨chain, after, emitChain, emitAfter, progEq⟩ := split_program emitted
-  obtain ⟨dest, restProg, slot, emitRest, rfl⟩ : ∃ dest restProg,
-      findFVar? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId = some dest ∧
-      instructions art.symbolic st.fn st.labels rest = .ok restProg ∧
-      after = .localGet dest :: .localSet dest :: restProg := by
-    simp only [List.cons_append, List.nil_append, instructions, instruction, bind, Except.bind, pure, Except.pure]
-      at emitAfter
-    cases slot : findFVar? (st.fn.params.toList ++ st.fn.locals.toList) d.fvarId with
-    | none => simp [slot, throw, throwThe, MonadExceptOf.throw] at emitAfter
-    | some dest =>
-      cases final : instructions art.symbolic st.fn st.labels rest with
-      | error => simp [slot, final] at emitAfter
-      | ok restProg =>
-        simp [slot, final] at emitAfter
-        exact ⟨dest, restProg, rfl, rfl, emitAfter.symm⟩
+  obtain ⟨rk, ac, aks, last, rest, chain, dest, restProg, ky, flowRest, hKind, hArgs, rowsEq, hRest, emitChain, progEq,
+    slot, emitRest, hFindY, hValRest, hBr, rowOk, _⟩ := site_split hVal nonempty
+      (.inl (by obtain ⟨r, mem, _⟩ := row; exact List.ne_nil_of_mem mem)) hComp st.emitted st.validated st.nodup
   have reached := st.targetAt
   rw [progEq, List.append_assoc] at reached
   -- the closure in the target
@@ -628,12 +799,11 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
   obtain ⟨index, lookup, physical⟩ := st.image.physical inLocals
   obtain ⟨a, rfl⟩ : ∃ a, w = .word32 a := by cases related; exact ⟨_, rfl⟩
   have tests := match_call facts.dispatch st.descriptors st.ready facts.idle st.heapRel wf related live shape lt transfer
-  have shaped : ∀ r ∈ siteRows st.ctx d x raw, ∃ g n k, r.1 = rowTest x g n k := by
-    intro r mem; rw [rowsEq] at mem; exact kindRows_test mem
-  rcases run_rows tests lookup art.adaptedFromSource resolved physical st.emptyStack _ shaped _ _ _ _ _ emitChain
+  rcases run_rows tests lookup art.adaptedFromSource resolved physical st.emptyStack _ (fun r mem => (rowOk r mem).1) _ _ _ _ _ emitChain
     reached with ⟨depth, r, labels', rowCode, mem₁, ks, lanes, left, mem, same, emitRow, pending, caps, packed, atRow⟩ |
       ⟨no, _⟩
   case inr => obtain ⟨r, mem, same⟩ := row; exact absurd same (no r mem)
+  have memSite := mem
   rw [rowsEq] at mem
   have kindCount := (Fir.Wasm.Concrete.SpecHeap.compileArgs_shape hArgs).2
   obtain ⟨target, known, params, output, name, paramKinds, paramCount, compat, _, _, rowEq⟩ :=
@@ -718,42 +888,8 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
       (binderNamesUnique_jmp_step (jcEnv := []) (jcJoins := []) rfl
         (by rw [Array.length_toList]; exact bsCount)
         (by simpa [ImpureHygiene.paramIds] using names)).2
-  -- the validator at the site
-  have valid := st.validated
-  rw [codeEq, List.append_assoc, List.append_assoc, checkInstructions_append] at valid
-  obtain ⟨chainFlow, validChain, valid⟩ := bind_success valid
-  obtain ⟨afterFlow, validAfter, flowEq⟩ := bind_success valid
-  simp only [pure, Except.pure, Except.ok.injEq] at flowEq
-  have simple : ∀ r ∈ siteRows st.ctx d x raw, ∀ i ∈ r.2, i.hasSimpleFallthrough := by
-    intro r mem
-    rw [rowsEq] at mem
-    obtain ⟨_, _, _, _, _, made⟩ := kindRows_row mem
-    refine candidate_simple ?_ made
-    rw [(Fir.Wasm.Concrete.SpecHeap.compileArgs_shape hArgs).1]
-    intro i mem
-    rw [Array.toList_map] at mem
-    obtain ⟨arg, _, rfl⟩ := List.mem_map.mp mem
-    cases arg with
-    | erased => trivial
-    | fvar => trivial
-    | type _ h => nomatch h
-  obtain ⟨validRows, falls⟩ := rows_checked _ shaped simple _ validChain
-  have memSite : r ∈ siteRows st.ctx d x raw := by rw [rowsEq]; exact mem
-  rw [falls (List.ne_nil_of_mem memSite)] at validAfter
-  obtain ⟨_, ky, flowRest, _, hFindY, _, hValRest, hBrSub⟩ :=
-    checkInstructions_let_rest_kind_labels (P := fun _ => True) (valCode := [.localGet d.fvarId]) st.nodup (by
-      intro s flow ok
-      obtain ⟨f1, f2, first, second, rfl⟩ := checkInstructions_cons_ok ok
-      rw [symbolicValidatorLocalGet] at first
-      split at first
-      · cases first
-      · cases first
-        simp only [Option.map_some, checkInstructions, pure, Except.pure, Except.ok.injEq] at second
-        subst f2
-        exact ⟨_, rfl, trivial⟩) (by simpa [List.append_assoc] using validAfter)
   have compatY : calleeKind.leanCompatible ky = true := by
-    obtain ⟨rowFlow, validRow⟩ := validRows r memSite
-    have simpleRow := simple r memSite
+    obtain ⟨_, simpleRow, rowFlow, validRow⟩ := rowOk r memSite
     rw [rowEq] at validRow simpleRow
     obtain ⟨ky', slotKind, ok⟩ := row_result (fun i mem => simpleRow i (List.mem_append_left _ mem))
       (fnCheckContextWithLabels_callSignature?_decl hValidatedMod entered.noImport fnMem entered.nameEq)
@@ -761,10 +897,6 @@ theorem general_step_exact (checked : Spec.checkModule .bits32 mod = true) (noIn
     rw [fnCheckContextWithLabels_localKind?_eq st.nodup] at slotKind
     cases Option.some.inj (slotKind.symm.trans hFindY)
     exact ok
-  have hBr : ∀ l ∈ flowRest.branches, l ∈ st.curFlow.branches := by
-    intro l mem
-    rw [← flowEq]
-    exact List.mem_append_right _ (hBrSub l mem)
   have callerImage : LocalImage st.am st.sc (fun _ => True) st.fn
       { st.ls with values :=
         (((words ++ fields).map ConcreteValue.word32).map fun c => physicalOfLane c.toLaneValue).reverse } :=
